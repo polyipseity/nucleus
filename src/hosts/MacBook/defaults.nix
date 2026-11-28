@@ -412,6 +412,78 @@ in
         "BootstrapDaemon" = true;
         # Enable "Open in iTerm" Finder right-click context menu.
         "EnableFindersService" = true;
+        # Source: iTerm2 3.7.3 plists/DefaultGlobalKeyMap.plist (shipped tuples)
+        # and api/library/python/iterm2/gen_binding.py (action ids).
+        # WHY: iTerm2 uses the user GlobalKeyMap wholesale when the key exists
+        # (sources/Keyboard/iTermKeyMappings.m: ensureGlobalKeyMapInitialized),
+        # so the shipped bindings are restated here and only these differ:
+        # Cmd+Ctrl+Left/Right select tabs, Cmd+Left/Right go to line start/end.
+        "GlobalKeyMap" = {
+          "0x19-0x60000" = {
+            Action = 39;
+            Text = "";
+          };
+          "0x9-0x40000" = {
+            Action = 32;
+            Text = "";
+          };
+          "0xf700-0x300000" = {
+            Action = 7;
+            Text = "";
+          };
+          "0xf701-0x300000" = {
+            Action = 6;
+            Text = "";
+          };
+          "0xf702-0x300000" = {
+            Action = 11;
+            Text = "0x1";
+          };
+          "0xf702-0x320000" = {
+            Action = 33;
+            Text = "";
+          };
+          "0xf702-0x340000" = {
+            Action = 2;
+            Text = "";
+          };
+          "0xf703-0x300000" = {
+            Action = 11;
+            Text = "0x5";
+          };
+          "0xf703-0x320000" = {
+            Action = 34;
+            Text = "";
+          };
+          "0xf703-0x340000" = {
+            Action = 0;
+            Text = "";
+          };
+          "0xf729-0x100000" = {
+            Action = 5;
+            Text = "";
+          };
+          "0xf72b-0x100000" = {
+            Action = 4;
+            Text = "";
+          };
+          "0xf72c-0x100000" = {
+            Action = 9;
+            Text = "";
+          };
+          "0xf72c-0x20000" = {
+            Action = 9;
+            Text = "";
+          };
+          "0xf72d-0x100000" = {
+            Action = 8;
+            Text = "";
+          };
+          "0xf72d-0x20000" = {
+            Action = 8;
+            Text = "";
+          };
+        };
         # Pre-answer the first-launch tips prompt so a fresh provision goes
         # straight to showing tips.
         "NoSyncPermissionToShowTip" = true;

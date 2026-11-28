@@ -1,9 +1,23 @@
 {
   "Profiles": [
     {
-      "Name": "Default",
       "Guid": "9B6E253F-0528-4F8A-A025-4FD279C73DB1",
+      "Keyboard Map": {
+        "0x7f-0x80000": {
+          "Action": 11,
+          "Text": "0x1b 0x7f"
+        },
+        "f702-0x280000": {
+          "Action": 10,
+          "Text": "b"
+        },
+        "f703-0x280000": {
+          "Action": 10,
+          "Text": "f"
+        }
+      },
       "Minimum Contrast": 0.30,
+      "Name": "Default",
       "Non Ascii Font": "JetBrainsMonoNFM-Regular 13",
       "Normal Font": "JetBrainsMonoNFM-Regular 13",
       "Option Key Sends": 2,
