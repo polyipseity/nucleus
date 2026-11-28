@@ -1,0 +1,32 @@
+{
+  "$schema": "./bands.schema.json",
+  "profiles": {
+    "commit-message": {
+      "ari_max": 4.0,
+      "cli_max": 4.0,
+      "dale_chall_max": 4.0,
+      "flesch_min": 80.0,
+      "fk_max": 4.0,
+      "fog_max": 6.0,
+      "smog_max": 4.0
+    },
+    "general": {
+      "ari_max": 6.0,
+      "cli_max": 6.0,
+      "dale_chall_max": 5.0,
+      "flesch_min": 70.0,
+      "fk_max": 6.0,
+      "fog_max": 8.0,
+      "smog_max": 6.0
+    },
+    "technical-docs": {
+      "ari_max": 10.0,
+      "cli_max": 10.0,
+      "dale_chall_max": 7.0,
+      "flesch_min": 60.0,
+      "fk_max": 10.0,
+      "fog_max": 10.0,
+      "smog_max": 10.0
+    }
+  }
+}

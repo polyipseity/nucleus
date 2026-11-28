@@ -1,0 +1,83 @@
+{
+  "$defs": {
+    "band": {
+      "additionalProperties": false,
+      "description": "Seven readability thresholds for one band profile.",
+      "properties": {
+        "ari_max": {
+          "description": "Maximum automated readability index.",
+          "type": "number"
+        },
+        "cli_max": {
+          "description": "Maximum Coleman-Liau index.",
+          "type": "number"
+        },
+        "dale_chall_max": {
+          "description": "Maximum Dale-Chall readability score.",
+          "type": "number"
+        },
+        "fk_max": {
+          "description": "Maximum Flesch-Kincaid grade level.",
+          "type": "number"
+        },
+        "flesch_min": {
+          "description": "Minimum Flesch reading ease score.",
+          "type": "number"
+        },
+        "fog_max": {
+          "description": "Maximum Gunning fog index.",
+          "type": "number"
+        },
+        "smog_max": {
+          "description": "Maximum SMOG grade level.",
+          "type": "number"
+        }
+      },
+      "required": [
+        "ari_max",
+        "cli_max",
+        "dale_chall_max",
+        "fk_max",
+        "flesch_min",
+        "fog_max",
+        "smog_max"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Readability band profiles shipped with the writing-lint skill.",
+  "properties": {
+    "$schema": {
+      "description": "Reference to this schema.",
+      "type": "string"
+    },
+    "profiles": {
+      "additionalProperties": false,
+      "description": "Exactly the three supported band profiles.",
+      "properties": {
+        "commit-message": {
+          "$ref": "#/$defs/band"
+        },
+        "general": {
+          "$ref": "#/$defs/band"
+        },
+        "technical-docs": {
+          "$ref": "#/$defs/band"
+        }
+      },
+      "required": [
+        "commit-message",
+        "general",
+        "technical-docs"
+      ],
+      "type": "object"
+    }
+  },
+  "required": [
+    "profiles"
+  ],
+  "title": "writing-lint readability bands",
+  "type": "object"
+}
