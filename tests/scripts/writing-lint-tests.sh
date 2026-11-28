@@ -893,6 +893,25 @@ _t_suppression_without_reason_is_a_finding() {
   fi
 }
 
+_t_empty_reason_html_comment_suppression_is_rejected() {
+  local dir="$TMP_ROOT/suppression-empty-reason" out="$TMP_ROOT/suppression-empty.out"
+  local err="$TMP_ROOT/suppression-empty.err" reasons readability rc=0
+  mkdir -p "$dir"
+  {
+    printf '%s\n' '<!-- agents-skill-writing-lint: ignore-file[readability]: -->'
+    printf '%s\n' "$HARD_TEXT"
+  } >"$dir/notes.md"
+  _run_lint "$out" "$err" --mode files "$dir/notes.md" || rc=$?
+  reasons="$(_count_findings "$out" suppression-without-reason)"
+  readability="$(_count_findings "$out" readability)"
+  if [ "$rc" -eq 0 ] && [ "$reasons" = 1 ] && [ "$readability" = 1 ]; then
+    assert_pass "an empty-reason HTML-comment suppression is rejected"
+  else
+    assert_fail "an empty-reason HTML-comment suppression is rejected" \
+      "rc=$rc reasons=$reasons readability=$readability stderr=[$(cat "$err")]"
+  fi
+}
+
 _t_suppression_with_reason_exempts_the_readability_finding() {
   local dir="$TMP_ROOT/suppression-good" out="$TMP_ROOT/suppression-good.out"
   local err="$TMP_ROOT/suppression-good.err" readability suppressions rc=0
@@ -1075,6 +1094,7 @@ _t_unknown_text_files_get_their_own_warning_type
 
 section 11 "suppressions"
 _t_suppression_without_reason_is_a_finding
+_t_empty_reason_html_comment_suppression_is_rejected
 _t_suppression_with_reason_exempts_the_readability_finding
 
 section 12 "autofix tiers"

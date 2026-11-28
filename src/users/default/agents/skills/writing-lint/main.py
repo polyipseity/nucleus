@@ -464,7 +464,9 @@ def parse_suppressions(text: str) -> list[dict[str, Any]]:
     for number, line in enumerate(text.splitlines(), 1):
         if SUPPRESSION_MARKER not in line:
             continue
-        match = SUPPRESSION_RE.search(line)
+        # WHY: the HTML comment terminator must not be read as the reason.
+        candidate = line.split("-->", 1)[0]
+        match = SUPPRESSION_RE.search(candidate)
         if match is None:
             suppressions.append(
                 {
