@@ -297,7 +297,13 @@ function Send-HarnessNotification {
     return
   }
 
-  $script:notifyChannels = @(@($config.channels) | ForEach-Object { [string]$_ })
+  # WHY normalize here: a null config or a null/empty entry is not a target;
+  # the emitted document and the delivery loop must name the same channels.
+  $script:notifyChannels = @(
+    @($config.channels) |
+      ForEach-Object { [string]$_ } |
+      Where-Object { -not [string]::IsNullOrEmpty($_) }
+  )
   if (-not $config.enable) {
     Write-HarnessNotifyDocument -Status 'disabled'
     return
@@ -320,6 +326,7 @@ function Send-HarnessNotification {
   $hermes = Get-Command -Name 'hermes' -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1  # check-suppress:suppression_doc: absence is the expected case and is reported right below
   $subject = "[$Harness] $label"
   $desktopDone = $false
+  $hermesNeeded = $false
 
   foreach ($target in $script:notifyChannels) {
     if ([string]::IsNullOrWhiteSpace($target)) { continue }
@@ -336,6 +343,7 @@ function Send-HarnessNotification {
     }
     if ($null -eq $hermes) {
       $script:notifyFailed += @($target)
+      $hermesNeeded = $true
       continue
     }
     $Text | & $hermes.Source send --to $target --subject $subject --file - --quiet
@@ -348,7 +356,7 @@ function Send-HarnessNotification {
     }
   }
 
-  if ($script:notifyFailed.Count -gt 0 -and $null -eq $hermes) {
+  if ($hermesNeeded) {
     Write-HarnessBridgeWarning -CommandName 'send-notification' -Message 'hermes is not on PATH: notification dropped'
   }
   if ($script:notifyDelivered.Count -eq 0) {

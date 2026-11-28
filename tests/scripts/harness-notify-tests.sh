@@ -62,6 +62,10 @@ cat >"$DESKTOP_BIN/osascript" <<'DESKTOP_STUB'
 #!/usr/bin/env bash
 # Simulates osascript writing its own status line to stdout; the hook's JSON
 # document must still be the only thing on stdout.
+# The opt-in failure switch exercises desktop delivery failure without Hermes.
+if [ -n "${HARNESS_NOTIFY_DESKTOP_FAIL-}" ]; then
+  exit 1
+fi
 printf 'osascript noise\n'
 {
   printf 'ARGS'
@@ -346,6 +350,116 @@ test_ps1_desktop_never_invokes_hermes() {
   fi
 }
 
+test_malformed_config_json_parity() {
+  # A malformed config must produce the same typed document on both twins.
+  write_config '{not json'
+  local sh_out="" ps_out="" sh_rc=0 ps_rc=0
+  sh_out="$(printf '' | HOME="$TMPDIR_ROOT/home" PATH="$TMPDIR_ROOT/bin:$PATH" \
+    bash "$NOTIFY" pi 'done' 'malformed config body' --json \
+    2>"$TMPDIR_ROOT/malformed-sh-err")" || sh_rc=$?
+  ps_out="$(printf '' | HOME="$TMPDIR_ROOT/home" PATH="$TMPDIR_ROOT/bin:$PATH" \
+    pwsh -NoProfile -File "$NOTIFY_PS1" pi 'done' 'malformed config body' -Json \
+    2>"$TMPDIR_ROOT/malformed-ps-err")" || ps_rc=$?
+  printf '%s' "$sh_out" >"$TMPDIR_ROOT/malformed-sh.json"
+  printf '%s' "$ps_out" >"$TMPDIR_ROOT/malformed-ps.json"
+  if [ "$sh_rc" -eq 0 ] && [ "$ps_rc" -eq 0 ] &&
+    cmp -s "$TMPDIR_ROOT/malformed-sh.json" "$TMPDIR_ROOT/malformed-ps.json" &&
+    jq -eM '.status == "invalid" and .channels == [] and .delivered == [] and
+      .failed == [] and .message == "malformed config body"' \
+      <"$TMPDIR_ROOT/malformed-sh.json" >/dev/null; then
+    assert_pass "malformed config: both twins emit the same invalid document"
+  else
+    assert_fail "malformed-config-parity" "sh_rc=$sh_rc ps_rc=$ps_rc sh=$sh_out ps=$ps_out sh_err=$(cat "$TMPDIR_ROOT/malformed-sh-err") ps_err=$(cat "$TMPDIR_ROOT/malformed-ps-err")"
+  fi
+}
+
+test_unreadable_config_emits_invalid_document() {
+  # An unreadable config takes the same invalid exit as malformed JSON, so an
+  # explicit --json hook still receives a document instead of empty stdout.
+  write_config '{"harness-notify":{"channels":["telegram"]}}'
+  reset_log
+  chmod 000 "$TMPDIR_ROOT/home/.local/state/nucleus/config.json"
+  local out="" rc=0
+  out="$(printf '' | HOME="$TMPDIR_ROOT/home" PATH="$TMPDIR_ROOT/bin:$PATH" \
+    bash "$NOTIFY" pi 'done' 'unreadable config body' --json \
+    2>"$TMPDIR_ROOT/unreadable-json-err")" || rc=$?
+  chmod 600 "$TMPDIR_ROOT/home/.local/state/nucleus/config.json"
+  if [ "$rc" -eq 0 ] && [ ! -s "$HARNESS_NOTIFY_LOG" ] &&
+    jq -eM '.status == "invalid" and .message == "unreadable config body"' \
+      <<<"$out" >/dev/null; then
+    assert_pass "unreadable config emits an invalid document under --json"
+  else
+    assert_fail "unreadable-config-json" "rc=$rc out=$out err=$(cat "$TMPDIR_ROOT/unreadable-json-err")"
+  fi
+}
+
+test_channels_null_parity() {
+  # `channels: null` is an empty channel list, not a channel named "".
+  write_config '{"harness-notify":{"channels":null}}'
+  local sh_out="" ps_out="" sh_rc=0 ps_rc=0
+  sh_out="$(run_desktop_sh pi 'done' 'null channels body' \
+    2>"$TMPDIR_ROOT/null-channels-sh-err")" || sh_rc=$?
+  ps_out="$(run_desktop_ps1 pi 'done' 'null channels body' \
+    2>"$TMPDIR_ROOT/null-channels-ps-err")" || ps_rc=$?
+  if [ "$sh_rc" -eq 0 ] && [ "$ps_rc" -eq 0 ] && [ "$sh_out" = "$ps_out" ] &&
+    jq -eM '.status == "dropped" and .channels == [] and .delivered == []' \
+      <<<"$sh_out" >/dev/null; then
+    assert_pass "channels null: both twins emit an empty channels array"
+  else
+    assert_fail "channels-null-parity" "sh_rc=$sh_rc ps_rc=$ps_rc sh=$sh_out ps=$ps_out sh_err=$(cat "$TMPDIR_ROOT/null-channels-sh-err") ps_err=$(cat "$TMPDIR_ROOT/null-channels-ps-err")"
+  fi
+}
+
+test_channels_empty_entries_parity() {
+  # Empty and null entries are not targets; only real channels are emitted.
+  write_config '{"harness-notify":{"channels":["","telegram",null]}}'
+  reset_log
+  local sh_out="" ps_out="" sh_rc=0 ps_rc=0
+  sh_out="$(printf '' | HOME="$TMPDIR_ROOT/home" PATH="$TMPDIR_ROOT/bin:$PATH" \
+    bash "$NOTIFY" pi 'done' 'empty channels body' --json \
+    2>"$TMPDIR_ROOT/empty-channels-sh-err")" || sh_rc=$?
+  ps_out="$(printf '' | HOME="$TMPDIR_ROOT/home" PATH="$TMPDIR_ROOT/bin:$PATH" \
+    pwsh -NoProfile -File "$NOTIFY_PS1" pi 'done' 'empty channels body' -Json \
+    2>"$TMPDIR_ROOT/empty-channels-ps-err")" || ps_rc=$?
+  if [ "$sh_rc" -eq 0 ] && [ "$ps_rc" -eq 0 ] && [ "$sh_out" = "$ps_out" ] &&
+    jq -eM '.channels == ["telegram"] and .delivered == ["telegram"]' \
+      <<<"$sh_out" >/dev/null; then
+    assert_pass "empty channel entries: both twins normalize to real targets"
+  else
+    assert_fail "empty-channels-parity" "sh_rc=$sh_rc ps_rc=$ps_rc sh=$sh_out ps=$ps_out sh_err=$(cat "$TMPDIR_ROOT/empty-channels-sh-err") ps_err=$(cat "$TMPDIR_ROOT/empty-channels-ps-err")"
+  fi
+}
+
+test_desktop_only_failure_has_no_hermes_warning() {
+  # A desktop-only failure must not claim Hermes was missing: no Hermes target
+  # was configured, so neither twin should print that diagnostic.
+  write_config '{"harness-notify":{"channels":["desktop"]}}'
+  reset_desktop_log
+  reset_log
+  local sh_out="" ps_out="" sh_err="" ps_err="" sh_rc=0 ps_rc=0
+  local sh_warning=no ps_warning=no
+  sh_out="$(printf '' | HARNESS_NOTIFY_DESKTOP_FAIL=1 HOME="$TMPDIR_ROOT/home" \
+    PATH="$DESKTOP_BIN:/usr/bin:/bin" bash "$NOTIFY" pi 'done' 'desktop failure body' --json \
+    2>"$TMPDIR_ROOT/desktop-fail-sh-err")" || sh_rc=$?
+  ps_out="$(printf '' | HARNESS_NOTIFY_DESKTOP_FAIL=1 HOME="$TMPDIR_ROOT/home" \
+    PATH="$DESKTOP_BIN:/usr/bin:/bin" pwsh -NoProfile -File "$NOTIFY_PS1" \
+    pi 'done' 'desktop failure body' -Json \
+    2>"$TMPDIR_ROOT/desktop-fail-ps-err")" || ps_rc=$?
+  sh_err="$(cat "$TMPDIR_ROOT/desktop-fail-sh-err")"
+  ps_err="$(cat "$TMPDIR_ROOT/desktop-fail-ps-err")"
+  case "$sh_err" in *'hermes is not on PATH'*) sh_warning=yes ;; esac
+  case "$ps_err" in *'hermes is not on PATH'*) ps_warning=yes ;; esac
+  if [ "$sh_rc" -eq 0 ] && [ "$ps_rc" -eq 0 ] && [ "$sh_out" = "$ps_out" ] &&
+    [ "$sh_warning" = no ] && [ "$ps_warning" = no ] &&
+    [ ! -s "$HARNESS_NOTIFY_LOG" ] &&
+    jq -eM '.status == "dropped" and .delivered == [] and .failed == ["desktop"]' \
+      <<<"$sh_out" >/dev/null; then
+    assert_pass "desktop-only failure: neither twin warns about missing Hermes"
+  else
+    assert_fail "desktop-only-hermes-warning" "sh_rc=$sh_rc ps_rc=$ps_rc sh_warning=$sh_warning ps_warning=$ps_warning sh=$sh_out ps=$ps_out sh_err=$sh_err ps_err=$ps_err"
+  fi
+}
+
 test_missing_hermes_is_non_fatal() {
   write_config '{"harness-notify":{"channels":["telegram"]}}'
   reset_log
@@ -399,6 +513,11 @@ test_desktop_events_without_hermes
 test_desktop_error_event_kept
 test_json_parity_sh_and_ps1
 test_json_parity_across_statuses
+test_malformed_config_json_parity
+test_unreadable_config_emits_invalid_document
+test_channels_null_parity
+test_channels_empty_entries_parity
+test_desktop_only_failure_has_no_hermes_warning
 test_ps1_desktop_never_invokes_hermes
 test_single_channel_delivery
 test_channel_fan_out

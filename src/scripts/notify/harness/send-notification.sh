@@ -134,6 +134,7 @@ if [ -f "$HOME/.local/state/nucleus/config.json" ]; then
   #   hook before it writes anything.
   if ! _hn_user_config="$(cat "$HOME/.local/state/nucleus/config.json")"; then
     warn "could not parse nucleus config: not notifying"
+    _hn_emit "invalid"
     exit 0
   fi
 fi
@@ -142,10 +143,13 @@ _hn_config="$(
     '$defaults * ($user["harness-notify"] // {})' <<<'{}'
 )" || {
   warn "could not parse nucleus config: not notifying"
+  _hn_emit "invalid"
   exit 0
 }
 
-_hn_channels_json="$(jq -c '."channels" // []' <<<"$_hn_config")" || {
+# WHY normalize here: the emitted document and the delivery loop must name the
+# same channels, so a null config or a null/empty entry never becomes a target.
+_hn_channels_json="$(jq -c '[(."channels" // [])[] | select(. != null and . != "")]' <<<"$_hn_config")" || {
   warn "could not parse nucleus config: not notifying"
   _hn_emit "invalid"
   exit 0
@@ -226,7 +230,7 @@ _hn_targets=()
 while IFS= read -r _hn_target; do
   [ -n "$_hn_target" ] || continue
   _hn_targets+=("$_hn_target")
-done < <(jq -r '.channels[]' <<<"$_hn_config")
+done < <(jq -r '.[]' <<<"$_hn_channels_json")
 
 _hn_desktop_done=0
 _hn_missing_hermes=0
