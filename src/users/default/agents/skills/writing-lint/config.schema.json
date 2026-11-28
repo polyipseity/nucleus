@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Per-repository writing-lint config. The schema ships with the skill, not with the consuming repository.",
+  "properties": {
+    "$schema": {
+      "description": "Reference to this schema.",
+      "type": "string"
+    },
+    "profile": {
+      "description": "Readability band profile for prose checks.",
+      "enum": [
+        "commit-message",
+        "general",
+        "technical-docs"
+      ],
+      "type": "string"
+    },
+    "version": {
+      "const": 1,
+      "description": "Config format version.",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "version"
+  ],
+  "title": "writing-lint per-repository config",
+  "type": "object"
+}
