@@ -11,6 +11,8 @@ const DENY_REASON = "all approval sources timed out (hermes 300s, prompt 600s)";
 const DENY_DOCUMENT =
   `{"version":1,"decision":"deny","reason":"${DENY_REASON}","source":"all-timeouts","timeouts":{"hermes":300,"prompt":600},"timedOutSources":["hermes","prompt"]}`;
 const DENY_WITH_EXTRA_KEY = `${DENY_DOCUMENT.slice(0, -1)},"extra":"unexpected"}`;
+const ASK_DOCUMENT =
+  '{"version":1,"decision":"ask","reason":"","source":"none","timeouts":{"hermes":300,"prompt":600},"timedOutSources":[]}';
 let approvalStdout = DENY_DOCUMENT;
 let approvalArgs: readonly string[] = [];
 type NotificationCall = { event: string; text: string };
@@ -82,9 +84,37 @@ describe("opencode v2 plugins", () => {
     expect(replies).toEqual([]);
     expect(
       notificationCalls.some(
-        (call) => call.event === "approval" && call.text.includes("no remote answer"),
+        (call) => call.event === "needs-input" && call.text.includes("no remote answer"),
       ),
     ).toBe(true);
+  });
+
+  test("an unanswered permission question emits one needs-input and no duplicate approval", async () => {
+    approvalStdout = ASK_DOCUMENT;
+    notificationCalls = [];
+    const replies: unknown[] = [];
+    const { default: plugin } = await import(
+      join(repoRoot, "src/users/default/opencode/plugins/harness-notify/server.js")
+    );
+    async function* events() {
+      yield {
+        type: "permission.asked",
+        data: { id: "req-9", sessionID: "sess-9", action: "bash", message: "rm x" },
+      };
+    }
+    const teardown = await plugin.setup({
+      location: { directory: "/tmp/project" },
+      event: { subscribe: events },
+      permission: { reply: async (answer: unknown) => replies.push(answer) },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    await teardown();
+
+    expect(notificationCalls.map((call) => call.event)).toEqual(["needs-input"]);
+    expect(notificationCalls[0]?.text).toContain(
+      "permission requested — rm x (no remote answer)",
+    );
+    expect(replies).toEqual([]);
   });
 
   test("a typed deny reaches permission.reply as reject, not a local ask", async () => {

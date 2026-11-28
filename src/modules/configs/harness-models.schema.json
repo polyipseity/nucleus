@@ -69,7 +69,8 @@
             "dotted-key",
             "named-array-item",
             "yaml-named-item",
-            "toml-provider-table"
+            "toml-provider-table",
+            "toml-notify"
           ]
         },
         "path": {
@@ -97,6 +98,9 @@
           "type": "string"
         },
         "table": {
+          "type": "string"
+        },
+        "key": {
           "type": "string"
         }
       },
@@ -160,6 +164,21 @@
           "then": {
             "required": [
               "kind"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "toml-notify"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "kind",
+              "key"
             ]
           }
         }

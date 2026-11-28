@@ -17,6 +17,17 @@
     "ANTHROPIC_MODEL": "default"
   },
   "hooks": {
+    "Notification": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "nucleus-utils harness send-notification claude needs-input",
+            "timeout": 130
+          }
+        ]
+      }
+    ],
     "PreToolUse": [
       {
         "matcher": "Bash",
@@ -25,6 +36,17 @@
             "type": "command",
             "command": "nucleus-utils harness decide-call claude",
             "timeout": 3600
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "nucleus-utils harness continue-turn claude",
+            "timeout": 130
           }
         ]
       }

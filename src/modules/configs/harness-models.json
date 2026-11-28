@@ -92,6 +92,16 @@
         "table": "model_providers.litellm"
       },
       "payload": "src/users/default/codex/litellm-config.toml"
+    },
+    {
+      "harness": "codex-notify",
+      "path": "~/.codex/config.toml",
+      "format": "toml",
+      "slot": {
+        "kind": "toml-notify",
+        "key": "notify"
+      },
+      "payload": "src/users/default/codex/notify-config.toml"
     }
   ]
 }

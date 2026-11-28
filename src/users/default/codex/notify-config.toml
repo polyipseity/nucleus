@@ -1,0 +1,10 @@
+# WHY: Codex appends its own event JSON as the last argv of `notify`, which the
+# shared contract receives as the notification body; needs-input is the signal
+# that the agent is waiting for the user.
+notify = [
+  "nucleus-utils",
+  "harness",
+  "send-notification",
+  "codex",
+  "needs-input",
+]

@@ -40,14 +40,34 @@
         "path": { "type": "string", "minLength": 1 }
       }
     },
+    "notification": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["event", "surface", "path"],
+      "properties": {
+        "event": {
+          "type": "string",
+          "enum": ["needs-input", "approval", "done"]
+        },
+        "surface": {
+          "type": "string",
+          "enum": ["extension", "plugin", "hook", "config"]
+        },
+        "path": { "type": "string", "minLength": 1 }
+      }
+    },
     "harness": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["commands"],
+      "required": ["commands", "notifications"],
       "properties": {
         "commands": {
           "type": "array",
           "items": { "$ref": "#/$defs/command" }
+        },
+        "notifications": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/notification" }
         },
         "verdict": { "type": "string", "minLength": 1 }
       },

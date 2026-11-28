@@ -767,4 +767,120 @@ else
   assert_fail "symlink: --check still reports drift" "rc=$link_rc out=$(cat "$link_out") err=$(cat "$link_err")"
 fi
 
+# ---- TOML notify slot (Codex notify adapter) ------------------------------
+
+notify_home="$WORK/toml-notify-home"
+notify_registry="$WORK/toml-notify-registry.json"
+notify_payload="$WORK/toml-notify-payload.toml"
+notify_target="$notify_home/.codex/config.toml"
+mkdir -p "$(dirname "$notify_target")"
+
+cat >"$notify_payload" <<'TOML'
+notify = ["nucleus-utils", "harness", "send-notification", "codex", "needs-input"]
+TOML
+
+cat >"$notify_registry" <<'JSON'
+{
+  "version": 1,
+  "harnesses": [
+    {
+      "harness": "toml-notify-harness",
+      "path": "~/.codex/config.toml",
+      "format": "toml",
+      "slot": { "kind": "toml-notify", "key": "notify" },
+      "payload": "IGNORED"
+    }
+  ]
+}
+JSON
+python3 - "$notify_registry" "$notify_payload" <<'PY'
+import json, sys
+reg, payload = sys.argv[1], sys.argv[2]
+d = json.load(open(reg))
+d['harnesses'][0]['payload'] = payload
+json.dump(d, open(reg, 'w'))
+PY
+
+cat >"$notify_target" <<'TOML'
+# top comment
+model_provider = "litellm"
+
+[profile.dev]
+model = "keep-me"
+
+[model_providers.litellm]
+name = "litellm"
+base_url = "http://127.0.0.1:4000/v1"
+
+[other.section]
+keep = true
+TOML
+
+notify_out="$WORK/toml-notify.out"
+notify_err="$WORK/toml-notify.err"
+notify_rc="$(run_merge "$notify_registry" "$notify_home" "$notify_out" "$notify_err")"
+if [ "$notify_rc" -eq 0 ]; then
+  assert_pass "toml-notify: merge exits 0"
+else
+  assert_fail "toml-notify: merge exits 0" "rc=$notify_rc err=$(cat "$notify_err")"
+fi
+
+if grep -Fq 'notify = ["nucleus-utils", "harness", "send-notification", "codex", "needs-input"]' "$notify_target"; then
+  assert_pass "toml-notify: owned notify key is replaced"
+else
+  assert_fail "toml-notify: owned notify key is replaced" "$(cat "$notify_target")"
+fi
+
+if grep -q '# top comment' "$notify_target" &&
+  grep -q 'model_provider = "litellm"' "$notify_target" &&
+  grep -q '\[profile.dev\]' "$notify_target" &&
+  grep -q 'model = "keep-me"' "$notify_target" &&
+  grep -q 'base_url = "http://127.0.0.1:4000/v1"' "$notify_target" &&
+  grep -q '\[other.section\]' "$notify_target" &&
+  grep -q 'keep = true' "$notify_target"; then
+  assert_pass "toml-notify: unrelated comments, keys and tables survive merge"
+else
+  assert_fail "toml-notify: unrelated comments, keys and tables survive merge" "$(cat "$notify_target")"
+fi
+
+cp "$notify_target" "$WORK/toml-notify.before"
+notify_rc="$(run_merge "$notify_registry" "$notify_home" "$notify_out" "$notify_err")"
+if [ "$notify_rc" -eq 0 ] && cmp -s "$WORK/toml-notify.before" "$notify_target"; then
+  assert_pass "toml-notify: second run is idempotent"
+else
+  assert_fail "toml-notify: second run is idempotent" "rc=$notify_rc err=$(cat "$notify_err")"
+fi
+
+python3 - "$notify_target" <<'PY'
+import sys
+p = sys.argv[1]
+text = open(p).read().replace('"needs-input"', '"approval"')
+open(p, 'w').write(text)
+PY
+notify_rc="$(run_merge "$notify_registry" "$notify_home" "$notify_out" "$notify_err" --check)"
+if [ "$notify_rc" -ne 0 ] && grep -q 'drift' "$notify_out"; then
+  assert_pass "toml-notify: --check detects one-token drift"
+else
+  assert_fail "toml-notify: --check detects one-token drift" "rc=$notify_rc out=$(cat "$notify_out") err=$(cat "$notify_err")"
+fi
+
+notify_missing_home="$WORK/toml-notify-missing-home"
+notify_rc="$(run_merge "$notify_registry" "$notify_missing_home" "$notify_out" "$notify_err")"
+if [ "$notify_rc" -eq 0 ] && grep -Fq 'notify = ["nucleus-utils", "harness", "send-notification", "codex", "needs-input"]' "$notify_missing_home/.codex/config.toml"; then
+  assert_pass "toml-notify: missing file is created with only the owned key"
+else
+  assert_fail "toml-notify: missing file is created with only the owned key" "rc=$notify_rc err=$(cat "$notify_err")"
+fi
+
+cat >"$notify_target" <<'TOML'
+notify = ["nucleus-utils"
+TOML
+cp "$notify_target" "$WORK/toml-notify.corrupt.before"
+notify_rc="$(run_merge "$notify_registry" "$notify_home" "$notify_out" "$notify_err")"
+if [ "$notify_rc" -ne 0 ] && cmp -s "$WORK/toml-notify.corrupt.before" "$notify_target"; then
+  assert_pass "toml-notify: corrupt file errors and is not overwritten"
+else
+  assert_fail "toml-notify: corrupt file errors and is not overwritten" "rc=$notify_rc changed=$(cmp -s "$WORK/toml-notify.corrupt.before" "$notify_target" && echo no || echo yes) err=$(cat "$notify_err")"
+fi
+
 finish_tests

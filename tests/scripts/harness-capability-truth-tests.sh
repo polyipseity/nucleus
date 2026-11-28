@@ -58,4 +58,43 @@ else
   assert_pass "no prompt file implements a prompt-tools command" ""
 fi
 
+# Rule 7: every harness declares notification rows that point at real adapters.
+if notification_failures="$(
+  python3 - "$matrix" "$REPO_ROOT" <<'PY'
+import json
+import os
+import sys
+
+matrix = json.load(open(sys.argv[1], encoding='utf-8'))
+root = sys.argv[2]
+failures = []
+allowed = {'needs-input', 'approval', 'done'}
+for harness, value in matrix['harnesses'].items():
+    rows = value.get('notifications')
+    if not isinstance(rows, list):
+        failures.append(f'{harness}: missing notification rows')
+        continue
+    for row in rows:
+        event = row.get('event')
+        path = row.get('path')
+        if event not in allowed:
+            failures.append(f'{harness}: notification event {event!r} is not in the contract')
+        if not isinstance(path, str) or not os.path.isfile(os.path.join(root, path)):
+            failures.append(f'{harness}: notification adapter path is missing: {path!r}')
+            continue
+        text = open(os.path.join(root, path), encoding='utf-8').read()
+        if 'send-notification' not in text and 'continue-turn' not in text:
+            failures.append(f'{harness}: {path} does not invoke the notification contract')
+codex_rows = matrix['harnesses'].get('codex', {}).get('notifications', [])
+if not any(row.get('event') == 'needs-input' for row in codex_rows):
+    failures.append('codex: no needs-input notification row')
+print('\n'.join(failures))
+sys.exit(1 if failures else 0)
+PY
+)"; then
+  assert_pass "every harness has truthful notification adapter rows" ""
+else
+  assert_fail "every harness has truthful notification adapter rows" "$notification_failures"
+fi
+
 finish_tests

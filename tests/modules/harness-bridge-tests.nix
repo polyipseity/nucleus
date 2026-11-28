@@ -149,6 +149,18 @@ in
     (assert' (all (entry: entry ? timeout) claudeEntries)
       "every Claude hook entry must declare a timeout, or the harness applies a budget of its own and the filter can be killed before the approval window"
     )
+    (assert' (
+      builtins.length claudeHooks.Stop == 1
+      &&
+        (builtins.head ((builtins.head claudeHooks.Stop).hooks)).command
+        == "nucleus-utils harness continue-turn claude"
+    ) "Claude Stop must end the turn through nucleus-utils, which notifies and injects a queued prompt")
+    (assert' (
+      builtins.length claudeHooks.Notification == 1
+      &&
+        (builtins.head ((builtins.head claudeHooks.Notification).hooks)).command
+        == "nucleus-utils harness send-notification claude needs-input"
+    ) "Claude Notification must announce needs-input through the shared contract")
 
     # --- Copilot wiring ---
     (assert' (

@@ -44,7 +44,8 @@ make_fixture() { # <name>
     opencode/opencode.jsonc claude/settings.json \
     vscode/litellm-entry.json vscode/chatLanguageModels.MacBook.json \
     vscode/chatLanguageModels.NixOS.json vscode/chatLanguageModels.Windows.json \
-    copilot/litellm-providers.json hermes/litellm-config.yaml codex/litellm-config.toml; do
+    copilot/litellm-providers.json hermes/litellm-config.yaml codex/litellm-config.toml \
+    codex/notify-config.toml; do
     mkdir -p "$FIXTURE/src/users/default/$(dirname "$file")"
     cp "$REPO_ROOT/src/users/default/$file" "$FIXTURE/src/users/default/$file"
   done

@@ -14,7 +14,9 @@ Contract (plan B2):
   keep every other item verbatim.
 - TOML: replace the [model_providers.litellm] table and the top-level
   model_provider scalar by surgical text splice. Refuse rather than
-  reformatting unrelated bytes.
+  reformatting unrelated bytes. The toml-notify kind replaces one owned
+  top-level key (Codex's notify argv array) the same way, so unrelated
+  config.toml keys survive.
 - Missing target file is created with only the owned slot.
 - Corrupt/unparseable file is a hard error naming file and parse position;
   never replaced.
@@ -209,6 +211,13 @@ def _payload_value(entry: HarnessEntry, repo_root: Path) -> Any:
             if found and isinstance(current, dict):
                 normalized[table] = current
         value = normalized
+    if entry.fmt == "toml" and entry.slot.get("kind") == "toml-notify":
+        key = entry.slot.get("key")
+        if not isinstance(key, str) or not key:
+            raise MergeError(f"toml-notify slot missing key for {entry.harness}")
+        if not isinstance(value, dict) or key not in value:
+            raise MergeError(f"toml-notify payload missing '{key}' for {entry.harness}")
+        value = {key: value[key]}
     return value
 
 
@@ -666,8 +675,8 @@ def _toml_key_match(line: str, key: str) -> bool:
 
 
 def _replace_toml_top_level_key(text: str, key: str, value: Any, path: Path) -> str:
-    if not isinstance(value, str):
-        raise MergeError(f"TOML top-level key '{key}' payload must be string for {path}")
+    # A scalar for the provider slot, an argv array for toml-notify; both go
+    # through the same renderer so the replaced line keeps its original ending.
     lines = text.splitlines(keepends=True)
     out: list[str] = []
     replaced = False
@@ -676,7 +685,7 @@ def _replace_toml_top_level_key(text: str, key: str, value: Any, path: Path) -> 
         line = lines[i]
         if _toml_key_match(line, key):
             indent = line[: len(line) - len(line.lstrip(" \t"))]
-            rendered = f"{indent}{key} = {json.dumps(value)}"
+            rendered = f"{indent}{key} = {_toml_scalar(value, path)}"
             # Preserve trailing newline style of original line.
             ending = "\n" if line.endswith("\n") else ""
             out.append(rendered + ending)
@@ -694,7 +703,7 @@ def _replace_toml_top_level_key(text: str, key: str, value: Any, path: Path) -> 
                 break
         else:
             insert_at = len(out)
-        out.insert(insert_at, f"{key} = {json.dumps(value)}\n")
+        out.insert(insert_at, f"{key} = {_toml_scalar(value, path)}\n")
     return "".join(out)
 
 
@@ -932,6 +941,13 @@ def _create_minimal_file(entry: HarnessEntry, target: Path, value: Any) -> str:
                 parts.append("")
             parts.append(_render_toml_table(table, table_val, target).rstrip("\n"))
         return "\n".join(parts).rstrip("\n") + "\n"
+    if kind == "toml-notify":
+        key = slot.get("key")
+        if not isinstance(key, str) or not key:
+            raise MergeError(f"toml-notify slot missing key for {entry.harness}")
+        if not isinstance(value, dict) or key not in value:
+            raise MergeError(f"toml-notify payload missing '{key}' for {entry.harness}")
+        return f"{key} = {_toml_scalar(value[key], target)}\n"
     raise MergeError(f"unsupported slot kind '{kind}' for {entry.harness}")
 
 
@@ -1063,6 +1079,14 @@ def _merge_text(entry: HarnessEntry, target: Path, text: str, value: Any) -> str
                 )
             out = _replace_toml_table(out, table, table_val, target)
         return out
+    if kind == "toml-notify":
+        _validate_toml_text(text, target)
+        key = slot.get("key")
+        if not isinstance(key, str) or not key:
+            raise MergeError(f"toml-notify slot missing key for {entry.harness}")
+        if not isinstance(value, dict) or key not in value:
+            raise MergeError(f"toml-notify payload missing '{key}' for {entry.harness}")
+        return _replace_toml_top_level_key(text, key, value[key], target)
     raise MergeError(f"unsupported slot kind '{kind}' for {entry.harness}")
 
 
@@ -1081,6 +1105,15 @@ def _extract_slot(entry: HarnessEntry, target: Path, text: str) -> Any:
         return _extract_yaml_named_item(text, slot, target)
     if kind == "toml-provider-table":
         return _extract_toml_slot(text, slot, target)
+    if kind == "toml-notify":
+        _validate_toml_text(text, target)
+        key = slot.get("key")
+        if not isinstance(key, str) or not key:
+            raise MergeError(f"toml-notify slot missing key for {entry.harness}")
+        data = tomllib.loads(text)
+        if key not in data:
+            raise MergeError(f"missing TOML key '{key}' in {target}")
+        return {key: data[key]}
     raise MergeError(f"unsupported slot kind '{kind}' for {entry.harness}")
 
 

@@ -273,16 +273,18 @@ async function handleEvent(event, context, project) {
       const sessionID = asId(data.sessionID);
       const requestID = asId(data.id);
       if (sessionID === null || requestID === null) {
-        // Without both ids the answer could not be applied, so the request is
-        // only announced; OpenCode keeps its own prompt.
-        notify("approval", `${project} — permission requested${detail}`);
+        // Without both ids the answer could not be applied, so the question is
+        // announced as needs-input; OpenCode keeps its own prompt.
+        notify("needs-input", `${project} — permission requested${detail}`);
         return;
       }
       const tool = asId(data.action) ?? "permission";
       const answer = await decideRemotely(tool, `${project}${detail}`);
       if (answer.decision === "ask") {
+        // WHY: the user must answer OpenCode's own prompt, so this is a
+        // needs-input signal, not a second approval announcement.
         notify(
-          "approval",
+          "needs-input",
           `${project} — permission requested${detail} (no remote answer)`,
         );
         return;
