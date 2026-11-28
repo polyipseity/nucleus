@@ -7,6 +7,8 @@ alwaysApply: true
 
 Write for readability in raw form, not for rendered aesthetics.
 
+`writing-lint` is the deterministic gate for human-facing prose, commit subjects and bodies, and agent chat and reports. Prefer it where its checks apply, then use `humanizer` for the judgement it cannot make. This is skill and instructions guidance only; no hook or check step enforces it globally.
+
 ## Markdown line wrapping
 
 Write each paragraph as one continuous line and let the viewer wrap it. Hard line breaks only make the raw file harder to navigate and edit. When a validator enforces a maximum line length, that wins.

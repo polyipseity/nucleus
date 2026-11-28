@@ -11,6 +11,7 @@ Default operating mode for all agent interactions.
 
 - Respond in English unless the user asks for another language.
 - Keep responses short, direct, and actionable. No motivational padding, repeated plans, or restatements.
+- Agent chat and reports are human-facing prose: apply the `writing-lint` gate where its checks apply (see `authoring.instructions.md`).
 
 ## Execution
 

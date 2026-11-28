@@ -19,8 +19,9 @@ If validation fails, fix the message and re-validate. Do not commit until it pas
 
 ## Message content
 
-Commitlint validates structure only; content quality is governed here plus the `humanizer` skill.
+Commitlint validates structure only; content quality is governed here plus the `writing-lint` gate and the `humanizer` skill.
 
+- Run `writing-lint` on the drafted subject and any body as the deterministic gate (see `authoring.instructions.md`), before the `humanizer` pass.
 - Invoke the `humanizer` skill on every drafted message and apply its filler, AI-vocabulary, rule-of-three, and generic-conclusion checks (skip promotional-language checks, which do not apply to commits).
 - Subject line is the default: around 50 chars, a concrete verb plus object, no filler words.
 - A body is allowed only when the change is non-obvious (rationale not evident from the diff) and/or very large (touches many files or subsystems). Body lines stay at 72 chars or fewer and explain why; never enumerate files or changes.
