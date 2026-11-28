@@ -84,7 +84,7 @@ _na_manifest_build_cmp() {
       rmdir "$_lock" 2>/dev/null || true # check-suppress:suppression_doc: best-effort release of shared nucleus-apps manifest lock
       return 0
     fi
-    if _mout="$(nucleus_nix_locked nix build --no-link --print-out-paths ./src#nucleus-apps)"; then
+    if _mout="$(run_nix nucleus_nix_locked nix build --no-link --print-out-paths ./src#nucleus-apps)"; then
       if cmp -s "$_mout" src/modules/completions/nucleus-apps.json; then
         _mstatus=ok
       else
@@ -113,7 +113,7 @@ _na_manifest_build_cmp() {
   done
   # Fallback: perform the check locally if sharing did not complete.
   _mstate=built
-  if _mout="$(nucleus_nix_locked nix build --no-link --print-out-paths ./src#nucleus-apps)"; then
+  if _mout="$(run_nix nucleus_nix_locked nix build --no-link --print-out-paths ./src#nucleus-apps)"; then
     if cmp -s "$_mout" src/modules/completions/nucleus-apps.json; then
       _mstatus=ok
     else
@@ -168,8 +168,8 @@ run_nix_flake_eval() {
     # and follows a configured `system = ...` exactly as `nix build` would.
     local sys
     _ne_t0=$(_ne_now_ms)
-    sys="$(nucleus_nix_locked nix config show system)"
-    if ! nucleus_nix_locked nix eval "path:./src#packages.$sys" >/dev/null; then
+    sys="$(run_nix nucleus_nix_locked nix config show system)"
+    if ! run_nix nucleus_nix_locked nix eval "path:./src#packages.$sys" >/dev/null; then
       _ne_exit=1
     else
       say "nix flake evaluation passed."
@@ -214,7 +214,7 @@ run_nix_flake_eval() {
     if [ "$sys" != "aarch64-darwin" ]; then
       say "winget allow-list freshness not checked: ./src#winget-packages is an aarch64-darwin derivation (host system: $sys)."
       say "nix-flake-eval: winget-packages build+cmp (aarch64-darwin): $(_ne_dur_s $(($(_ne_now_ms) - _ne_t0))) (not checked)"
-    elif _ne_ga_out="$(nucleus_nix_locked nix build --no-link --print-out-paths ./src#winget-packages)"; then
+    elif _ne_ga_out="$(run_nix nucleus_nix_locked nix build --no-link --print-out-paths ./src#winget-packages)"; then
       if ! cmp -s "$_ne_ga_out" src/hosts/Windows/system/winget-packages.json; then
         error "src/hosts/Windows/system/winget-packages.json is stale — regenerate it from its derivation (see .agents/instructions/winget-dsc.instructions.md)"
         _ne_exit=1
@@ -280,7 +280,7 @@ nix_conf_flavor_state() { # <host> <state-var> <probe-stderr-var>
     _ncfs_state=skip
     return 0
   fi
-  if _ncfs_err="$(nucleus_nix_locked nix config show lazy-trees 2>&1 >/dev/null)"; then
+  if _ncfs_err="$(run_nix nucleus_nix_locked nix config show lazy-trees 2>&1 >/dev/null)"; then
     _ncfs_state=consumes
     _ncfs_err=""
     return 0
@@ -362,7 +362,7 @@ run_nix_conf_key_check() {
   # governs them all. The lock guards the shared SQLite eval cache, which this
   # parse never reads; waiting behind an unrelated flake eval is the accepted
   # cost of that uniformity.
-  if ! _nc_err="$(NIX_CONFIG="$(cat "$_nc_file")" nucleus_nix_locked nix config show max-jobs 2>&1 >/dev/null)"; then
+  if ! _nc_err="$(NIX_CONFIG="$(cat "$_nc_file")" run_nix nucleus_nix_locked nix config show max-jobs 2>&1 >/dev/null)"; then
     error "$_nc_rel: nix rejected the managed config: $_nc_err"
     return 1
   fi
@@ -435,8 +435,7 @@ run_hermetic_eval() {
     _target="${_hermetic_target%%:*}"
     _label="${_hermetic_target#*:}"
     _t0=$(_ne_now_ms)
-    if nucleus_nix_locked env -u NUCLEUS_REPO_ROOT \
-      NIX_CONFIG="$_nix_cfg" \
+    if NIX_CONFIG="$_nix_cfg" run_nix nucleus_nix_locked env -u NUCLEUS_REPO_ROOT \
       nix eval --raw "${_label}.drvPath" \
       >"$_hermetic_out" 2>&1; then
       say "hermetic eval: $_target toplevel passed ($(_ne_dur_s $(($(_ne_now_ms) - _t0))))"

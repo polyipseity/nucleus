@@ -20,6 +20,12 @@ bash_guard_require 5 1 check
 # shellcheck source=../lib/step-runner.sh
 . "$_NUCLEUS_LIB_DIR/step-runner.sh"
 
+# WHY: check.sh exports NIX_CONFIG once; never rebuild it here, so the repair's
+# retry extends exactly the config the caller chose.
+run_nix() {
+  run_nix_with_eval_cache_repair "$@"
+}
+
 # Check-specific defaults
 export FAIL_FAST=false
 REPO_ROOT=$(derive_repo_root)

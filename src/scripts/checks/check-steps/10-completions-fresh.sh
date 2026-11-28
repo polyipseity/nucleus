@@ -60,7 +60,7 @@ _check_manifest_matches_flake() {
   local _root="${1:-$_repo_root}"
   local _manifest _out
   _manifest="$_root/src/modules/completions/nucleus-apps.json"
-  _out="$(nucleus_nix_locked nix build --no-link --print-out-paths "$_root/src#nucleus-apps")" || return 1
+  _out="$(run_nix nucleus_nix_locked nix build --no-link --print-out-paths "$_root/src#nucleus-apps")" || return 1
   if ! cmp -s "$_out" "$_manifest"; then
     error "src/modules/completions/nucleus-apps.json is stale — regenerate it from ./src#nucleus-apps"
     return 1
@@ -139,7 +139,7 @@ _cf_na_manifest_check() {
       rmdir "$_lock" 2>/dev/null || true # check-suppress:suppression_doc: best-effort release of shared nucleus-apps manifest lock
       return 0
     fi
-    if _mout="$(nucleus_nix_locked nix build --no-link --print-out-paths "$_root/src#nucleus-apps")"; then
+    if _mout="$(run_nix nucleus_nix_locked nix build --no-link --print-out-paths "$_root/src#nucleus-apps")"; then
       if cmp -s "$_mout" "$_manifest"; then
         _mstatus=ok
       else

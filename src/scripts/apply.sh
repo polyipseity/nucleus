@@ -480,24 +480,32 @@ _ash_script_dir="$(cd "$(dirname -- "$0")" && pwd -P)"
 run_nix() {
   # WHY min-free 0: the NIX_CONFIG override may not reach the config file before
   # eval reads it, and the CLI flag always wins, so auto-GC stays off for apply.
-  NIX_CONFIG="$(merge_nix_config)" NIX_PATH="nixpkgs=flake:nixpkgs" nix --option warn-dirty false --option min-free 0 "$@"
+  NIX_CONFIG="$(merge_nix_config)" NIX_PATH="nixpkgs=flake:nixpkgs" \
+    run_nix_with_eval_cache_repair nix --option warn-dirty false --option min-free 0 "$@"
 }
 
-run_nix_as_root() {
+# WHY: the repair sets its retry NIX_CONFIG inside its own subshell, so the
+# escalated command must read the variable at call time; capturing it in
+# run_nix_as_root would pin the first attempt's config onto the retry.
+_run_nix_as_root_nix() {
   # WHY pass the color vars: empty values read as unset to _nuc_color_init, so
   # non-color runs stay byte-identical. Activation scripts never see them, since
   # nix-darwin's activate script runs under `#!/usr/bin/env -i`.
   # Nix eval is hermetic here: the env catalog is a static attrset in the repo
   # tree, so no NUCLEUS_REPO_ROOT forwarding is needed and --impure is dropped.
-  NIX_CONFIG_VALUE="$(merge_nix_config)"
   sudo -H env \
-    "NIX_CONFIG=$NIX_CONFIG_VALUE" \
+    "NIX_CONFIG=${NIX_CONFIG:-}" \
     "NIX_PATH=nixpkgs=flake:nixpkgs" \
     "FORCE_COLOR=${FORCE_COLOR:-}" \
     "NO_COLOR=${NO_COLOR:-}" \
     "CLICOLOR_FORCE=${CLICOLOR_FORCE:-}" \
     "TERM=${TERM:-}" \
     nix --option warn-dirty false --option min-free 0 "$@"
+}
+
+run_nix_as_root() {
+  NIX_CONFIG="$(merge_nix_config)" \
+    run_nix_with_eval_cache_repair _run_nix_as_root_nix "$@"
 }
 
 start_sudo_keepalive() {
