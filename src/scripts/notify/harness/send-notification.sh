@@ -8,18 +8,24 @@
 # config the gateway already owns (~/.hermes/.env, ~/.hermes/config.yaml). nucleus
 # stores no bot tokens of its own and needs no running gateway.
 #
-# Usage: nucleus-utils harness send-notification <harness> <event> [text]
+# Usage: nucleus-utils harness send-notification <harness> <event> [text] [--json]
 #   harness  pi | opencode | cursor | copilot
-#   event    done | needs-input | approval | error
+#   event    needs-input | approval | done; error remains for existing callers
 #   text     Optional body. When omitted, stdin is read: raw text, or a hook
 #            JSON object from which a message field is extracted.
+#   --json   Print one typed result document instead of keeping stdout empty.
+#
+# The `desktop` channel is reserved for the native OS notifier and never invokes
+# Hermes; every other channel is a `hermes send` target. The JSON document is
+# {version, harness, event, status, channels, delivered, failed, message} with
+# status one of delivered, partial, dropped, disabled, or invalid.
 #
 # Always exits 0. A hook runner in some harnesses reads a non-zero exit as a
 # denial, so a failed notification must never block the harness that emitted it.
 #
 # Config (~/.local/state/nucleus/config.json, `nucleus-config`):
 #   harness-notify.enable    boolean, default true
-#   harness-notify.channels  hermes send targets, default
+#   harness-notify.channels  `desktop` and hermes send targets, default
 #                            ["telegram", "ntfy", "discord"]; a channel the host
 #                            has not set up fails delivery and warns
 #   harness-notify.max-chars integer body cap, default 1200
@@ -61,12 +67,50 @@ _hn_audit() {
   fi
 }
 
+# --json is opt-in: Stop hooks read stdout as their own protocol document, so a
+# notification printed by default would corrupt the caller's output.
+_hn_json=0
+_hn_args=()
+for _hn_arg in "$@"; do
+  case "$_hn_arg" in
+  --json) _hn_json=1 ;;
+  *) _hn_args+=("$_hn_arg") ;;
+  esac
+done
+set -- "${_hn_args[@]}"
+
 _hn_harness="${1-}"
 _hn_event="${2-}"
 _hn_text="${3-}"
+_hn_channels_json='[]'
+_hn_delivered=()
+_hn_failed=()
+
+_hn_json_array() {
+  printf '%s\n' "$@" | jq -Rsc 'split("\n") | map(select(length > 0))'
+}
+
+_hn_emit() { # <status>
+  [ "$_hn_json" -eq 1 ] || return 0
+  local _hn_delivered_json _hn_failed_json
+  _hn_delivered_json="$(_hn_json_array "${_hn_delivered[@]}")"
+  _hn_failed_json="$(_hn_json_array "${_hn_failed[@]}")"
+  if ! jq -cnM \
+    --arg harness "$_hn_harness" --arg event "$_hn_event" \
+    --arg status "$1" --arg message "${_hn_text-}" \
+    --argjson channels "$_hn_channels_json" \
+    --argjson delivered "$_hn_delivered_json" \
+    --argjson failed "$_hn_failed_json" \
+    '{version: 1, harness: $harness, event: $event, status: $status,
+      channels: $channels, delivered: $delivered, failed: $failed,
+      message: $message}'; then
+    warn "could not render the notification document"
+  fi
+}
 
 if [ -z "$_hn_harness" ] || [ -z "$_hn_event" ]; then
   warn "usage: nucleus-utils harness send-notification <harness> <event> [text]"
+  _hn_emit "invalid"
   exit 0
 fi
 
@@ -74,6 +118,7 @@ case "$_hn_event" in
 done | needs-input | approval | error) ;;
 *)
   warn "unknown event '$_hn_event': not notifying"
+  _hn_emit "invalid"
   exit 0
   ;;
 esac
@@ -100,7 +145,14 @@ _hn_config="$(
   exit 0
 }
 
+_hn_channels_json="$(jq -c '."channels" // []' <<<"$_hn_config")" || {
+  warn "could not parse nucleus config: not notifying"
+  _hn_emit "invalid"
+  exit 0
+}
+
 if [ "$(jq -r '.enable' <<<"$_hn_config")" != "true" ]; then
+  _hn_emit "disabled"
   exit 0
 fi
 
@@ -134,26 +186,91 @@ if [ -z "${_hn_text//[[:space:]]/}" ]; then
 fi
 _hn_text="${_hn_text:0:_hn_max_chars}"
 
+_hn_subject="[$_hn_harness] $_hn_label"
+
+_hn_deliver_desktop() {
+  local _hn_platform
+  _hn_platform="$(uname -s)"
+  case "$_hn_platform" in
+  Darwin)
+    if ! command -v osascript >/dev/null; then
+      warn "osascript is not on PATH: desktop notification dropped"
+      return 1
+    fi
+    # WHY argv, not interpolated AppleScript: a harness body with a quote or
+    # backslash would otherwise become a syntax error in the notification.
+    osascript -e 'on run argv' \
+      -e 'display notification (item 2 of argv) with title (item 1 of argv)' \
+      -e 'end run' "$_hn_subject" "$_hn_text" 1>&2
+    ;;
+  Linux)
+    if ! command -v notify-send >/dev/null; then
+      warn "notify-send is not on PATH: desktop notification dropped"
+      return 1
+    fi
+    notify-send "$_hn_subject" "$_hn_text" 1>&2
+    ;;
+  *)
+    warn "desktop notifications are unsupported on $_hn_platform"
+    return 1
+    ;;
+  esac
+}
+
 _hn_hermes=""
 if command -v hermes >/dev/null; then
   _hn_hermes="$(command -v hermes)"
 fi
 
-if [ -z "$_hn_hermes" ]; then
-  warn "hermes is not on PATH: notification dropped"
-  _hn_audit "$_hn_label: notification dropped (hermes is not on PATH)"
-  exit 0
-fi
-
-_hn_subject="[$_hn_harness] $_hn_label"
+_hn_targets=()
 while IFS= read -r _hn_target; do
   [ -n "$_hn_target" ] || continue
-  if ! printf '%s\n' "$_hn_text" |
-    "$_hn_hermes" send --to "$_hn_target" --subject "$_hn_subject" --file - --quiet; then
-    warn "delivery to '$_hn_target' failed"
-  fi
+  _hn_targets+=("$_hn_target")
 done < <(jq -r '.channels[]' <<<"$_hn_config")
 
-_hn_audit "$_hn_label: $_hn_text"
+_hn_desktop_done=0
+_hn_missing_hermes=0
+for _hn_target in "${_hn_targets[@]}"; do
+  if [ "$_hn_target" = "desktop" ]; then
+    [ "$_hn_desktop_done" -eq 1 ] && continue
+    _hn_desktop_done=1
+    if _hn_deliver_desktop; then
+      _hn_delivered+=("desktop")
+    else
+      _hn_failed+=("desktop")
+    fi
+    continue
+  fi
+  if [ -z "$_hn_hermes" ]; then
+    _hn_failed+=("$_hn_target")
+    _hn_missing_hermes=1
+    continue
+  fi
+  if printf '%s\n' "$_hn_text" |
+    "$_hn_hermes" send --to "$_hn_target" --subject "$_hn_subject" --file - --quiet; then
+    _hn_delivered+=("$_hn_target")
+  else
+    _hn_failed+=("$_hn_target")
+    warn "delivery to '$_hn_target' failed"
+  fi
+done
+
+if [ "$_hn_missing_hermes" -eq 1 ]; then
+  warn "hermes is not on PATH: notification dropped"
+fi
+
+if [ "${#_hn_delivered[@]}" -eq 0 ]; then
+  _hn_audit "$_hn_label: notification dropped"
+else
+  _hn_audit "$_hn_label: $_hn_text"
+fi
+
+if [ "${#_hn_delivered[@]}" -gt 0 ] && [ "${#_hn_failed[@]}" -eq 0 ]; then
+  _hn_emit "delivered"
+elif [ "${#_hn_delivered[@]}" -gt 0 ]; then
+  _hn_emit "partial"
+else
+  _hn_emit "dropped"
+fi
 
 exit 0
