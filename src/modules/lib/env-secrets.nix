@@ -360,6 +360,23 @@ let
       why = "Cross-OS parity: nixpkgs flake lookup via <nixpkgs> in Nix expressions.";
     };
 
+    NLTK_DATA = {
+      values = {
+        MacBook = "${resolvedHomeDirectory}/Library/Application Support/nucleus/corpora/nltk";
+        NixOS = "${resolvedHomeDirectory}/.local/share/nucleus/corpora/nltk";
+        Windows = "%LOCALAPPDATA%\\nucleus\\corpora\\nltk";
+      };
+      userSpecific = true;
+      why = "Apply-time cmudict corpus lives under the per-user nucleus root; NLTK's default ~/nltk_data is not srt-writable, and its proxied fetch times out here even though curl succeeds. No default value: the managed directory is asserted explicitly.";
+    };
+
+    NLTK_ALLOW_PROXIED_URLOPEN = {
+      values = {
+        default = "1";
+      };
+      why = "Documented fallback for NLTK's proxied fetch; that fetch times out on this host even though curl succeeds, so apply provisions cmudict instead of downloading at runtime. The default ~/nltk_data path is not srt-writable.";
+    };
+
     PLAYWRIGHT_BROWSERS_PATH = {
       values = {
         MacBook = "${macLinkDir}/playwright-browsers";

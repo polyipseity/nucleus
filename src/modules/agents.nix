@@ -57,6 +57,19 @@ let
 
   activationBundle = pkgs.callPackage ./lib/script-tree.nix { };
 
+  # check-suppress:config-method: method 4 (runtime direct read) -- builtins.readFile embeds the pinned URL and hash at eval
+  # time; the JSON is provisioning input, not an app config file to deploy.
+  nltkCorpusPin = builtins.fromJSON (builtins.readFile ./configs/nltk-corpus.json);
+
+  # WHY: NLTK's proxied fetch times out on this host even though curl succeeds,
+  # and the default ~/nltk_data path is not srt-writable. The corpus is anchored
+  # in the per-user root, matching the NLTK_DATA entry in env-secrets.nix.
+  nltkDataDir =
+    if hostName == "MacBook" then
+      "${config.home.homeDirectory}/Library/Application Support/nucleus/corpora/nltk"
+    else
+      "${config.home.homeDirectory}/.local/share/nucleus/corpora/nltk";
+
   # WHY: merge-harness-models.py imports PyYAML, which the bare python3 attr
   # does not carry. The check pipeline already depends on the same package set.
   harnessModelsPython = pkgs.python3.withPackages (p: [ p.pyyaml ]);
@@ -129,6 +142,18 @@ in
     # repo tree. A name collision with a fetched skill fails fast.
     installAgentSkills = lib.hm.dag.entryAfter [ "symlinkAgentConfig" ] ''
       "${activationBundle}/src/scripts/agents/install-agent-skills.sh" "${repoRoot}" "${effectiveUsername}"
+    '';
+
+    # The writing-lint skill needs corpora/cmudict under NLTK_DATA. The script
+    # verifies the shared pin and skips work on repeated applies.
+    provisionNltkCorpus = lib.hm.dag.entryAfter [ "installAgentSkills" ] ''
+      "${activationBundle}/src/scripts/agents/provision-nltk-corpus.sh" \
+        "${nltkDataDir}" \
+        "${pkgs.curl}/bin/curl" \
+        "${pkgs.coreutils}/bin/sha256sum" \
+        "${pkgs.unzip}/bin/unzip" \
+        "${nltkCorpusPin.cmudict.url}" \
+        "${nltkCorpusPin.cmudict.sha256}"
     '';
 
     # Pi discovers skills natively from ~/.agents/skills/, so none is symlinked.

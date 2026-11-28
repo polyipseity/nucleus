@@ -1,0 +1,245 @@
+# tests/modules/nltk-corpus-config-tests.nix: apply-time cmudict pin, managed
+# NLTK_DATA resolution, and cross-host wiring.
+#
+# Asserts that NLTK_DATA is declared in the env catalog from the managed corpus
+# directory rather than left to an NLTK default, that both env vars reach every
+# host, and that srt can write the corpus directory on each host.
+let
+  inherit (import ../lib.nix) assert';
+
+  repoRoot = ../..;
+  readRepo = path: builtins.readFile (repoRoot + "/${path}");
+  pathExists = path: builtins.pathExists (repoRoot + "/${path}");
+  readIfExists = path: if pathExists path then readRepo path else "";
+
+  # Environment variables are evaluated with a minimal lib/pkgs stub: the
+  # catalog is pure data and must not need a nixpkgs download in a focused test.
+  recursiveUpdate =
+    a: b:
+    if builtins.isAttrs a && builtins.isAttrs b then
+      builtins.listToAttrs (
+        map (name: {
+          inherit name;
+          value =
+            if builtins.hasAttr name a && builtins.hasAttr name b then
+              recursiveUpdate a.${name} b.${name}
+            else if builtins.hasAttr name a then
+              a.${name}
+            else
+              b.${name};
+        }) (builtins.attrNames (a // b))
+      )
+    else
+      b;
+
+  libStub = {
+    concatStringsSep = sep: list: builtins.concatStringsSep sep list;
+    concatMapStringsSep =
+      sep: f: list:
+      builtins.concatStringsSep sep (map f list);
+    filter = builtins.filter;
+    filterAttrs =
+      pred: attrs:
+      builtins.listToAttrs (
+        map (name: {
+          inherit name;
+          value = attrs.${name};
+        }) (builtins.filter (name: pred name attrs.${name}) (builtins.attrNames attrs))
+      );
+    genAttrs =
+      names: f:
+      builtins.listToAttrs (
+        map (name: {
+          inherit name;
+          value = f name;
+        }) names
+      );
+    hasInfix =
+      needle: hay:
+      let
+        escape =
+          builtins.replaceStrings
+            [
+              "\\"
+              "."
+              "["
+              "]"
+              "("
+              ")"
+              "*"
+              "+"
+              "?"
+              "^"
+              "$"
+              "|"
+            ]
+            [
+              "\\\\"
+              "\\."
+              "\\["
+              "\\]"
+              "\\("
+              "\\)"
+              "\\*"
+              "\\+"
+              "\\?"
+              "\\^"
+              "\\$"
+              "\\|"
+            ];
+      in
+      builtins.match ".*${escape needle}.*" hay != null;
+    optionalAttrs = cond: attrs: if cond then attrs else { };
+    optionalString = cond: str: if cond then str else "";
+    recursiveUpdate = recursiveUpdate;
+    strings = {
+      escapeShellArg = s: "'${builtins.replaceStrings [ "'" ] [ "'\\''" ] s}'";
+    };
+    unique = list: builtins.foldl' (acc: x: if builtins.elem x acc then acc else acc ++ [ x ]) [ ] list;
+  };
+
+  pkgsStub = {
+    lib = libStub;
+    stdenv.hostPlatform.isDarwin = false;
+  };
+
+  mkEnvVars =
+    hostName:
+    import ../../src/modules/lib/env-secrets.nix {
+      pkgs = pkgsStub;
+      lib = libStub;
+      config = { };
+      inherit hostName;
+      username = "test";
+    };
+
+  envVars = mkEnvVars "NixOS";
+  envVarsMac = mkEnvVars "MacBook";
+
+  rootsFor =
+    isDarwin:
+    import ../../src/modules/lib/nucleus-roots.nix {
+      lib = libStub;
+      pkgs = {
+        stdenv.hostPlatform.isDarwin = isDarwin;
+      };
+    };
+
+  darwinRoot = (rootsFor true).nucleusUserRootFor "/Users/test";
+  nixosRoot = (rootsFor false).nucleusUserRootFor "/home/test";
+  corpusRel = "/corpora/nltk";
+
+  pinPath = "src/modules/configs/nltk-corpus.json";
+  pin = if pathExists pinPath then builtins.fromJSON (readRepo pinPath) else { };
+  cmudictPin = pin.cmudict or { };
+
+  srtPath = "src/users/default/srt/settings.json";
+  srt = if pathExists srtPath then builtins.fromJSON (readRepo srtPath) else { };
+  allowWrite = srt.filesystem.allowWrite or [ ];
+
+  agentsNix = readIfExists "src/modules/agents.nix";
+  posixScriptPath = "src/scripts/agents/provision-nltk-corpus.sh";
+  windowsModulePath = "src/platforms/Windows/modules/user/Sync-NltkCorpus.ps1";
+  windowsModule = readIfExists windowsModulePath;
+  applyPs1 = readIfExists "src/hosts/Windows/apply.ps1";
+  userDsc = readIfExists "src/hosts/Windows/user/env.dsc.yml";
+  systemDsc = readIfExists "src/hosts/Windows/system/env.dsc.yml";
+
+  expectedUrl = "https://raw.githubusercontent.com/nltk/nltk_data/gh-pages/packages/corpora/cmudict.zip";
+  expectedSha = "d07cca47fd72ad32ea9d8ad1219f85301eeaf4568f8b6b73747506a71fb5afd6";
+
+  nltkDataEntry = envVars.catalog.NLTK_DATA or { };
+  macDataEntry = envVarsMac.catalog.NLTK_DATA or { };
+
+  test_pin_url = assert' (
+    cmudictPin.url or "" == expectedUrl
+  ) "cmudict pin url must match the nltk_data index entry, found: ${cmudictPin.url or "<missing>"}";
+
+  test_pin_sha256 =
+    assert' (cmudictPin.sha256 or "" == expectedSha)
+      "cmudict pin sha256 must match the nltk_data index entry, found: ${
+        cmudictPin.sha256 or "<missing>"
+      }";
+
+  test_nltk_data_is_user_specific = assert' (
+    nltkDataEntry ? userSpecific && nltkDataEntry.userSpecific == true
+  ) "NLTK_DATA must be user-specific because the corpus lives under the per-user nucleus root";
+
+  test_nltk_data_has_no_default = assert' (
+    !(nltkDataEntry.values or { } ? default)
+  ) "NLTK_DATA must resolve from explicit per-host values, never a runtime default";
+
+  test_nltk_data_macos = assert' (
+    (macDataEntry.values or { }).MacBook or "" == "${darwinRoot}${corpusRel}"
+  ) "NLTK_DATA on macOS must point at the managed corpus directory under the USER root";
+
+  test_nltk_data_nixos = assert' (
+    (nltkDataEntry.values or { }).NixOS or "" == "${nixosRoot}${corpusRel}"
+  ) "NLTK_DATA on NixOS must point at the managed corpus directory under the USER root";
+
+  test_nltk_data_windows = assert' (
+    (nltkDataEntry.values or { }).Windows or "" == "%LOCALAPPDATA%\\nucleus\\corpora\\nltk"
+  ) "NLTK_DATA on Windows must point at the managed corpus directory under the USER root";
+
+  test_nltk_data_resolved = assert' (
+    envVars.resolveValue "NLTK_DATA" "NixOS" == "${nixosRoot}${corpusRel}"
+  ) "the catalog resolver must return the managed NLTK_DATA path";
+
+  test_proxied_urlopen_all_hosts = assert' (builtins.all
+    (host: envVars.resolveValue "NLTK_ALLOW_PROXIED_URLOPEN" host == "1")
+    [
+      "MacBook"
+      "NixOS"
+      "Windows"
+    ]
+  ) "NLTK_ALLOW_PROXIED_URLOPEN must be 1 on every host";
+
+  test_srt_grants_corpus_directory = assert' (builtins.all (entry: builtins.elem entry allowWrite) [
+    "~/Library/Application Support/nucleus/corpora/nltk"
+    "~/.local/share/nucleus/corpora/nltk"
+    "~/AppData/Local/nucleus/corpora/nltk"
+  ]) "srt filesystem.allowWrite must grant the corpus directory on every host";
+
+  test_posix_script_present = assert' (pathExists posixScriptPath) "${posixScriptPath} must exist for POSIX apply-time provisioning";
+
+  test_posix_activation_wired = assert' (
+    libStub.hasInfix "provisionNltkCorpus" agentsNix && libStub.hasInfix posixScriptPath agentsNix
+  ) "agents.nix must wire provisionNltkCorpus to the bundled provisioning script";
+
+  test_windows_module_present = assert' (pathExists windowsModulePath) "${windowsModulePath} must exist for Windows apply-time provisioning";
+
+  test_windows_module_reads_shared_pin = assert' (libStub.hasInfix "src/modules/configs/nltk-corpus.json" windowsModule) "the Windows provisioning module must read the same pinned URL and hash as POSIX";
+
+  test_windows_apply_wired = assert' (
+    libStub.hasInfix "Sync-NltkCorpus" applyPs1 && libStub.hasInfix "EnableNltkCorpusParity" applyPs1
+  ) "apply.ps1 must dot-source and call Sync-NltkCorpus behind an enable/disable toggle";
+
+  test_windows_dsc_wired = assert' (
+    libStub.hasInfix "name: NLTK_DATA" userDsc
+    && libStub.hasInfix "name: NLTK_ALLOW_PROXIED_URLOPEN" systemDsc
+  ) "Windows DSC must set NLTK_DATA at User scope and NLTK_ALLOW_PROXIED_URLOPEN at Machine scope";
+
+  allTests = [
+    test_pin_url
+    test_pin_sha256
+    test_nltk_data_is_user_specific
+    test_nltk_data_has_no_default
+    test_nltk_data_macos
+    test_nltk_data_nixos
+    test_nltk_data_windows
+    test_nltk_data_resolved
+    test_proxied_urlopen_all_hosts
+    test_srt_grants_corpus_directory
+    test_posix_script_present
+    test_posix_activation_wired
+    test_windows_module_present
+    test_windows_module_reads_shared_pin
+    test_windows_apply_wired
+    test_windows_dsc_wired
+  ];
+in
+builtins.seq (builtins.deepSeq allTests null) {
+  success = true;
+  testCount = builtins.length allTests;
+  message = "All ${toString (builtins.length allTests)} nltk corpus config tests passed";
+}
