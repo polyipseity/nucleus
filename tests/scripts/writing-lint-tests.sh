@@ -24,6 +24,14 @@ SAMPLE_TEXT="$SAMPLE_BLOCK $SAMPLE_BLOCK $SAMPLE_BLOCK $SAMPLE_BLOCK"
 readonly SAMPLE_TEXT
 SHORT_TEXT='The quick brown fox jumps over the lazy dog.'
 readonly SHORT_TEXT
+HARD_SENTENCE='The extraordinarily perplexing obfuscation necessitates an incomprehensibly convoluted implementation notwithstanding considerably heterogeneous considerations.'
+readonly HARD_SENTENCE
+HARD_TEXT=''
+for _index in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16; do
+  HARD_TEXT="$HARD_TEXT $HARD_SENTENCE"
+done
+HARD_TEXT="${HARD_TEXT# }"
+readonly HARD_TEXT
 
 require_command uv "writing-lint is a PEP 723 script run through uv"
 require_command python3 "config fixtures and results are JSON"
@@ -86,6 +94,62 @@ with open(destination, "w") as handle:
 ' "$BANDS_JSON" "$1" "$2"
 }
 
+_count_findings() { # <result-file> <kind>
+  python3 -c '
+import json
+import os
+import sys
+
+if not os.path.getsize(sys.argv[1]):
+    print("bad")
+    raise SystemExit(0)
+document = json.load(open(sys.argv[1]))
+print(sum(1 for finding in document["findings"] if finding["kind"] == sys.argv[2]))
+' "$1" "$2"
+}
+
+_result_paths() { # <result-file>
+  python3 -c '
+import json
+import os
+import sys
+
+if not os.path.getsize(sys.argv[1]):
+    print("bad")
+    raise SystemExit(0)
+document = json.load(open(sys.argv[1]))
+print(",".join(sorted(os.path.basename(result["path"]) for result in document["results"])))
+' "$1"
+}
+
+_warning_kinds() { # <result-file>
+  python3 -c '
+import json
+import os
+import sys
+
+if not os.path.getsize(sys.argv[1]):
+    print("bad")
+    raise SystemExit(0)
+document = json.load(open(sys.argv[1]))
+print(",".join(sorted({warning["kind"] for warning in document["warnings"]})))
+' "$1"
+}
+
+_changed_count() { # <result-file>
+  python3 -c '
+import json
+import os
+import sys
+
+if not os.path.getsize(sys.argv[1]):
+    print("bad")
+    raise SystemExit(0)
+document = json.load(open(sys.argv[1]))
+print(len(document["changed"]))
+' "$1"
+}
+
 _make_corpus_fixture() { # <nltk-data>
   mkdir -p "$1/corpora/cmudict"
   cat >"$1/corpora/cmudict/cmudict" <<'CMUDICT'
@@ -118,6 +182,24 @@ TODAY 1 T AH0 D EY1
 WITH 1 W IH1 DH
 YELLOW 1 Y EH1 L OW0
 CMUDICT
+}
+
+LINT_HOME="$TMP_ROOT/lint-home"
+LINT_NLTK="$TMP_ROOT/lint-nltk"
+mkdir -p "$LINT_HOME"
+_make_corpus_fixture "$LINT_NLTK"
+readonly LINT_HOME LINT_NLTK
+
+_run_lint() { # <stdout-file> <stderr-file> <args...>
+  local out="$1" err="$2"
+  shift 2
+  (cd "$REPO_ROOT" && HOME="$LINT_HOME" NLTK_DATA="$LINT_NLTK" uv run --offline --script "$MAIN_PY" "$@") >"$out" 2>"$err"
+}
+
+_run_lint_stdin() { # <input> <stdout-file> <stderr-file> <args...>
+  local input="$1" out="$2" err="$3"
+  shift 3
+  (cd "$REPO_ROOT" && HOME="$LINT_HOME" NLTK_DATA="$LINT_NLTK" uv run --offline --script "$MAIN_PY" "$@") <"$input" >"$out" 2>"$err"
 }
 
 _t_help_lists_every_mode_and_the_suppression_marker() {
@@ -454,6 +536,488 @@ _t_bands_schema_rejects_a_non_numeric_threshold() {
   fi
 }
 
+_t_help_documents_scope_ext_conservative_and_diff_source() {
+  local out="$TMP_ROOT/help-modes.out" err="$TMP_ROOT/help-modes.err" text rc=0
+  _run_main "$out" "$err" --help || rc=$?
+  text="$(cat "$out")"
+  if [ "$rc" -eq 0 ] && [[ "$text" == *"--scope"* ]] && [[ "$text" == *"--ext"* ]] &&
+    [[ "$text" == *"--conservative"* ]] && [[ "$text" == *"unified diff"* ]]; then
+    assert_pass "help documents scope, ext, conservative, and the diff input contract"
+  else
+    assert_fail "help documents scope, ext, conservative, and the diff input contract" \
+      "rc=$rc stdout=[$text] stderr=[$(cat "$err")]"
+  fi
+}
+
+_t_files_mode_reports_a_readability_finding_for_hard_prose() {
+  local dir="$TMP_ROOT/files-mode" out="$TMP_ROOT/files.out" err="$TMP_ROOT/files.err"
+  local actual rc=0
+  mkdir -p "$dir"
+  printf '%s\n' "$HARD_TEXT" >"$dir/notes.md"
+  _run_lint "$out" "$err" --mode files "$dir/notes.md" || rc=$?
+  actual="$(_count_findings "$out" readability)"
+  if [ "$rc" -eq 0 ] && [ "$actual" = 1 ]; then
+    assert_pass "files mode reports one readability finding for hard Markdown prose"
+  else
+    assert_fail "files mode reports one readability finding for hard Markdown prose" \
+      "rc=$rc findings=$actual stderr=[$(cat "$err")]"
+  fi
+}
+
+_t_stdin_mode_uses_the_named_virtual_extension() {
+  local input="$TMP_ROOT/stdin.txt" out="$TMP_ROOT/stdin.out" err="$TMP_ROOT/stdin.err"
+  local actual rc=0
+  printf '%s\n' "$HARD_TEXT" >"$input"
+  _run_lint_stdin "$input" "$out" "$err" --mode stdin --as .md || rc=$?
+  actual="$(_count_findings "$out" readability)"
+  if [ "$rc" -eq 0 ] && [ "$actual" = 1 ]; then
+    assert_pass "stdin mode applies the virtual extension to piped text"
+  else
+    assert_fail "stdin mode applies the virtual extension to piped text" \
+      "rc=$rc findings=$actual stderr=[$(cat "$err")]"
+  fi
+}
+
+_t_diff_mode_analyzes_added_lines_and_names_the_file() {
+  local input="$TMP_ROOT/added.diff" out="$TMP_ROOT/added.out" err="$TMP_ROOT/added.err"
+  local actual rc=0
+  {
+    printf '%s\n' '--- a/notes.md' '+++ b/notes.md' '@@ -0,0 +1,16 @@'
+    for _index in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16; do
+      printf '+%s\n' "$HARD_SENTENCE"
+    done
+  } >"$input"
+  _run_lint_stdin "$input" "$out" "$err" --mode diff || rc=$?
+  actual="$(python3 -c '
+import json
+import os
+import sys
+
+if not os.path.getsize(sys.argv[1]):
+    print("bad")
+    raise SystemExit(0)
+document = json.load(open(sys.argv[1]))
+findings = [item for item in document["findings"] if item["kind"] == "readability"]
+print(findings[0]["path"] if len(findings) == 1 else "bad")
+' "$out")"
+  if [ "$rc" -eq 0 ] && [ "$actual" = notes.md ]; then
+    assert_pass "diff mode analyzes added lines and names the file from the header"
+  else
+    assert_fail "diff mode analyzes added lines and names the file from the header" \
+      "rc=$rc path=$actual stderr=[$(cat "$err")]"
+  fi
+}
+
+_t_diff_mode_ignores_removed_lines() {
+  local input="$TMP_ROOT/removed.diff" out="$TMP_ROOT/removed.out" err="$TMP_ROOT/removed.err"
+  local actual rc=0
+  {
+    printf '%s\n' '--- a/notes.md' '+++ b/notes.md' '@@ -1,16 +0,0 @@'
+    for _index in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16; do
+      printf '%s\n' "-$HARD_SENTENCE"
+    done
+  } >"$input"
+  _run_lint_stdin "$input" "$out" "$err" --mode diff || rc=$?
+  actual="$(_count_findings "$out" readability)"
+  if [ "$rc" -eq 0 ] && [ "$actual" = 0 ]; then
+    assert_pass "diff mode ignores removed lines"
+  else
+    assert_fail "diff mode ignores removed lines" \
+      "rc=$rc findings=$actual stderr=[$(cat "$err")]"
+  fi
+}
+
+_t_fenced_code_block_with_long_lines_has_no_readability_finding() {
+  local dir="$TMP_ROOT/fenced" out="$TMP_ROOT/fenced.out" err="$TMP_ROOT/fenced.err"
+  local actual rc=0
+  mkdir -p "$dir"
+  {
+    printf '%s\n' '# Notes' '```text'
+    printf '%s\n' "$HARD_TEXT"
+    printf '%s\n' '```'
+  } >"$dir/notes.md"
+  _run_lint "$out" "$err" --mode files "$dir/notes.md" || rc=$?
+  actual="$(_count_findings "$out" readability)"
+  if [ "$rc" -eq 0 ] && [ "$actual" = 0 ]; then
+    assert_pass "a fenced code block with long lines produces no readability finding"
+  else
+    assert_fail "a fenced code block with long lines produces no readability finding" \
+      "rc=$rc findings=$actual stderr=[$(cat "$err")]"
+  fi
+}
+
+_t_unfenced_hard_lines_have_a_readability_finding() {
+  local dir="$TMP_ROOT/unfenced" out="$TMP_ROOT/unfenced.out" err="$TMP_ROOT/unfenced.err"
+  local actual rc=0
+  mkdir -p "$dir"
+  {
+    printf '%s\n' '# Notes'
+    printf '%s\n' "$HARD_TEXT"
+  } >"$dir/notes.md"
+  _run_lint "$out" "$err" --mode files "$dir/notes.md" || rc=$?
+  actual="$(_count_findings "$out" readability)"
+  if [ "$rc" -eq 0 ] && [ "$actual" = 1 ]; then
+    assert_pass "the same long lines outside a fence do produce a readability finding"
+  else
+    assert_fail "the same long lines outside a fence do produce a readability finding" \
+      "rc=$rc findings=$actual stderr=[$(cat "$err")]"
+  fi
+}
+
+_t_python_docstrings_are_analyzed_but_string_literals_are_not() {
+  local dir="$TMP_ROOT/code-extract" out="$TMP_ROOT/code.out" err="$TMP_ROOT/code.err"
+  local doc_actual literal_actual rc=0
+  mkdir -p "$dir"
+  {
+    printf '%s\n' '"""'
+    printf '%s\n' "$HARD_TEXT"
+    printf '%s\n' '"""'
+  } >"$dir/docstring.py"
+  printf 'VALUE = "%s"\n' "$HARD_TEXT" >"$dir/literal.py"
+  _run_lint "$out" "$err" --mode files "$dir/docstring.py" "$dir/literal.py" || rc=$?
+  doc_actual="$(python3 -c '
+import json
+import os
+import sys
+
+if not os.path.getsize(sys.argv[1]):
+    print("bad")
+    raise SystemExit(0)
+document = json.load(open(sys.argv[1]))
+print(sum(1 for item in document["findings"] if item["kind"] == "readability" and item["path"].endswith("docstring.py")))
+' "$out")"
+  literal_actual="$(python3 -c '
+import json
+import os
+import sys
+
+if not os.path.getsize(sys.argv[1]):
+    print("bad")
+    raise SystemExit(0)
+document = json.load(open(sys.argv[1]))
+print(sum(1 for item in document["findings"] if item["kind"] == "readability" and item["path"].endswith("literal.py")))
+' "$out")"
+  if [ "$rc" -eq 0 ] && [ "$doc_actual" = 1 ] && [ "$literal_actual" = 0 ]; then
+    assert_pass "code extraction reads docstrings and ignores plain string literals"
+  else
+    assert_fail "code extraction reads docstrings and ignores plain string literals" \
+      "rc=$rc docstring=$doc_actual literal=$literal_actual stderr=[$(cat "$err")]"
+  fi
+}
+
+_t_hash_comment_code_files_are_analyzed() {
+  local dir="$TMP_ROOT/hash-comments" out="$TMP_ROOT/hash-comments.out"
+  local err="$TMP_ROOT/hash-comments.err" ps_actual nix_actual rc=0
+  mkdir -p "$dir"
+  printf '# %s\n' "$HARD_TEXT" >"$dir/config.ps1"
+  printf '# %s\n' "$HARD_TEXT" >"$dir/config.nix"
+  _run_lint "$out" "$err" --mode files "$dir/config.ps1" "$dir/config.nix" || rc=$?
+  ps_actual="$(python3 -c '
+import json
+import os
+import sys
+
+if not os.path.getsize(sys.argv[1]):
+    print("bad")
+    raise SystemExit(0)
+document = json.load(open(sys.argv[1]))
+print(sum(1 for item in document["findings"] if item["kind"] == "readability" and item["path"].endswith("config.ps1")))
+' "$out")"
+  nix_actual="$(python3 -c '
+import json
+import os
+import sys
+
+if not os.path.getsize(sys.argv[1]):
+    print("bad")
+    raise SystemExit(0)
+document = json.load(open(sys.argv[1]))
+print(sum(1 for item in document["findings"] if item["kind"] == "readability" and item["path"].endswith("config.nix")))
+' "$out")"
+  if [ "$rc" -eq 0 ] && [ "$ps_actual" = 1 ] && [ "$nix_actual" = 1 ]; then
+    assert_pass "hash-comment code files contribute prose from PowerShell and Nix"
+  else
+    assert_fail "hash-comment code files contribute prose from PowerShell and Nix" \
+      "rc=$rc powershell=$ps_actual nix=$nix_actual stderr=[$(cat "$err")]"
+  fi
+}
+
+_t_data_files_contribute_only_prose_valued_fields() {
+  local dir="$TMP_ROOT/data-extract" out="$TMP_ROOT/data.out" err="$TMP_ROOT/data.err"
+  local actual rc=0
+  mkdir -p "$dir"
+  python3 -c '
+import json
+import sys
+
+with open(sys.argv[2], "w") as handle:
+    json.dump({"title": "Notes", "description": sys.argv[1]}, handle)
+' "$HARD_TEXT" "$dir/data.json"
+  _run_lint "$out" "$err" --mode files "$dir/data.json" || rc=$?
+  actual="$(_count_findings "$out" readability)"
+  if [ "$rc" -eq 0 ] && [ "$actual" = 1 ]; then
+    assert_pass "data extraction reads prose-valued fields"
+  else
+    assert_fail "data extraction reads prose-valued fields" \
+      "rc=$rc findings=$actual stderr=[$(cat "$err")]"
+  fi
+}
+
+_t_sweep_defaults_to_markdown_and_code() {
+  local dir="$TMP_ROOT/sweep-default" out="$TMP_ROOT/sweep-default.out"
+  local err="$TMP_ROOT/sweep-default.err" actual rc=0
+  mkdir -p "$dir"
+  printf '%s\n' "$HARD_TEXT" >"$dir/notes.md"
+  printf '# %s\n' "$HARD_TEXT" >"$dir/code.py"
+  python3 -c '
+import json
+import sys
+
+with open(sys.argv[1], "w") as handle:
+    json.dump({"description": sys.argv[2]}, handle)
+' "$dir/data.json" "$HARD_TEXT"
+  _run_lint "$out" "$err" --mode sweep "$dir" || rc=$?
+  actual="$(_result_paths "$out")"
+  if [ "$rc" -eq 0 ] && [ "$actual" = 'code.py,notes.md' ]; then
+    assert_pass "sweep defaults to Markdown and code, excluding data files"
+  else
+    assert_fail "sweep defaults to Markdown and code, excluding data files" \
+      "rc=$rc paths=$actual stderr=[$(cat "$err")]"
+  fi
+}
+
+_t_sweep_md_scope_narrows_the_file_set() {
+  local dir="$TMP_ROOT/sweep-scope" out="$TMP_ROOT/sweep-scope.out" err="$TMP_ROOT/sweep-scope.err"
+  local actual rc=0
+  mkdir -p "$dir"
+  printf '%s\n' "$HARD_TEXT" >"$dir/notes.md"
+  printf '# %s\n' "$HARD_TEXT" >"$dir/code.py"
+  _run_lint "$out" "$err" --mode sweep --scope md "$dir" || rc=$?
+  actual="$(_result_paths "$out")"
+  if [ "$rc" -eq 0 ] && [ "$actual" = notes.md ]; then
+    assert_pass "scope md narrows sweep to Markdown"
+  else
+    assert_fail "scope md narrows sweep to Markdown" \
+      "rc=$rc paths=$actual stderr=[$(cat "$err")]"
+  fi
+}
+
+_t_sweep_ext_adds_an_extension_to_the_scope() {
+  local dir="$TMP_ROOT/sweep-ext" out="$TMP_ROOT/sweep-ext.out" err="$TMP_ROOT/sweep-ext.err"
+  local actual rc=0
+  mkdir -p "$dir"
+  printf '%s\n' "$HARD_TEXT" >"$dir/notes.md"
+  printf '%s\n' "$HARD_TEXT" >"$dir/notes.rst"
+  _run_lint "$out" "$err" --mode sweep --ext .rst "$dir" || rc=$?
+  actual="$(_result_paths "$out")"
+  if [ "$rc" -eq 0 ] && [ "$actual" = 'notes.md,notes.rst' ]; then
+    assert_pass "ext adds an extension to the selected sweep scope"
+  else
+    assert_fail "ext adds an extension to the selected sweep scope" \
+      "rc=$rc paths=$actual stderr=[$(cat "$err")]"
+  fi
+}
+
+_t_sweep_all_scope_includes_data_and_unknown_text() {
+  local dir="$TMP_ROOT/sweep-all" out="$TMP_ROOT/sweep-all.out" err="$TMP_ROOT/sweep-all.err"
+  local actual rc=0
+  mkdir -p "$dir"
+  printf '%s\n' "$HARD_TEXT" >"$dir/notes.md"
+  printf '# %s\n' "$HARD_TEXT" >"$dir/code.py"
+  printf '%s\n' "$HARD_TEXT" >"$dir/notes.rst"
+  python3 -c '
+import json
+import sys
+
+with open(sys.argv[1], "w") as handle:
+    json.dump({"description": sys.argv[2]}, handle)
+' "$dir/data.json" "$HARD_TEXT"
+  _run_lint "$out" "$err" --mode sweep --scope all "$dir" || rc=$?
+  actual="$(_result_paths "$out")"
+  if [ "$rc" -eq 0 ] && [ "$actual" = 'code.py,data.json,notes.md,notes.rst' ]; then
+    assert_pass "scope all includes data files and unknown text formats"
+  else
+    assert_fail "scope all includes data files and unknown text formats" \
+      "rc=$rc paths=$actual stderr=[$(cat "$err")]"
+  fi
+}
+
+_t_binary_files_are_skipped_with_a_distinct_warning() {
+  local dir="$TMP_ROOT/binary" out="$TMP_ROOT/binary.out" err="$TMP_ROOT/binary.err"
+  local warnings paths rc=0
+  mkdir -p "$dir"
+  printf '%s\n' "$HARD_TEXT" >"$dir/notes.md"
+  python3 -c 'import sys; open(sys.argv[1], "wb").write(bytes([0, 1, 2, 255]))' "$dir/blob.bin"
+  _run_lint "$out" "$err" --mode sweep --scope all "$dir" || rc=$?
+  warnings="$(_warning_kinds "$out")"
+  paths="$(_result_paths "$out")"
+  if [ "$rc" -eq 0 ] && [ "$warnings" = binary-skipped ] && [ "$paths" = notes.md ]; then
+    assert_pass "binary files are skipped with a binary-skipped warning"
+  else
+    assert_fail "binary files are skipped with a binary-skipped warning" \
+      "rc=$rc warnings=$warnings paths=$paths stderr=[$(cat "$err")]"
+  fi
+}
+
+_t_unknown_text_files_get_their_own_warning_type() {
+  local dir="$TMP_ROOT/unknown-text" out="$TMP_ROOT/unknown.out" err="$TMP_ROOT/unknown.err"
+  local warnings paths rc=0
+  mkdir -p "$dir"
+  printf '%s\n' "$HARD_TEXT" >"$dir/notes.rst"
+  _run_lint "$out" "$err" --mode sweep --scope all "$dir" || rc=$?
+  warnings="$(_warning_kinds "$out")"
+  paths="$(_result_paths "$out")"
+  if [ "$rc" -eq 0 ] && [ "$warnings" = unknown-format ] && [ "$paths" = notes.rst ]; then
+    assert_pass "unknown text files are swept with an unknown-format warning"
+  else
+    assert_fail "unknown text files are swept with an unknown-format warning" \
+      "rc=$rc warnings=$warnings paths=$paths stderr=[$(cat "$err")]"
+  fi
+}
+
+_t_suppression_without_reason_is_a_finding() {
+  local dir="$TMP_ROOT/suppression-bad" out="$TMP_ROOT/suppression-bad.out"
+  local err="$TMP_ROOT/suppression-bad.err" actual rc=0
+  mkdir -p "$dir"
+  {
+    printf '%s\n' '<!-- agents-skill-writing-lint: ignore-line[readability] -->'
+    printf '%s\n' "$HARD_TEXT"
+  } >"$dir/notes.md"
+  _run_lint "$out" "$err" --mode files "$dir/notes.md" || rc=$?
+  actual="$(_count_findings "$out" suppression-without-reason)"
+  if [ "$rc" -eq 0 ] && [ "$actual" = 1 ]; then
+    assert_pass "a suppression marker without a reason is itself a finding"
+  else
+    assert_fail "a suppression marker without a reason is itself a finding" \
+      "rc=$rc findings=$actual stderr=[$(cat "$err")]"
+  fi
+}
+
+_t_suppression_with_reason_exempts_the_readability_finding() {
+  local dir="$TMP_ROOT/suppression-good" out="$TMP_ROOT/suppression-good.out"
+  local err="$TMP_ROOT/suppression-good.err" readability suppressions rc=0
+  mkdir -p "$dir"
+  {
+    printf '%s\n' '<!-- agents-skill-writing-lint: ignore-file[readability]: owner approval -->'
+    printf '%s\n' "$HARD_TEXT"
+  } >"$dir/notes.md"
+  _run_lint "$out" "$err" --mode files "$dir/notes.md" || rc=$?
+  readability="$(_count_findings "$out" readability)"
+  suppressions="$(python3 -c '
+import json
+import os
+import sys
+
+if not os.path.getsize(sys.argv[1]):
+    print("bad")
+    raise SystemExit(0)
+document = json.load(open(sys.argv[1]))
+print(len(document["results"][0]["suppressions"]))
+' "$out")"
+  if [ "$rc" -eq 0 ] && [ "$readability" = 0 ] && [ "$suppressions" = 1 ]; then
+    assert_pass "a reasoned suppression exempts the readability finding and is recorded"
+  else
+    assert_fail "a reasoned suppression exempts the readability finding and is recorded" \
+      "rc=$rc readability=$readability suppressions=$suppressions stderr=[$(cat "$err")]"
+  fi
+}
+
+_t_autofix_applies_mechanical_fixes_without_conservative_rewrites() {
+  local dir="$TMP_ROOT/autofix-mechanical" out="$TMP_ROOT/autofix-mechanical.out"
+  local err="$TMP_ROOT/autofix-mechanical.err" changed actual rc=0
+  mkdir -p "$dir"
+  {
+    printf '%s\n' '#  fix this heading   '
+    printf '%s\n' 'A  a  b.   '
+    printf '%s\n' ''
+    printf '%s\n' '-  first' '*  second'
+    printf '%s\n' ''
+    printf '%s\n' 'hard wrapped' 'paragraph here'
+  } >"$dir/notes.md"
+  _run_lint "$out" "$err" --mode autofix "$dir/notes.md" || rc=$?
+  changed="$(_changed_count "$out")"
+  actual="$(cat "$dir/notes.md")"
+  if [ "$rc" -eq 0 ] && [ "$changed" = 1 ] && [ "$actual" = '# Fix this heading
+A a b.
+
+- first
+- second
+
+hard wrapped paragraph here' ]; then
+    assert_pass "autofix applies mechanical fixes without conservative rewrites"
+  else
+    assert_fail "autofix applies mechanical fixes without conservative rewrites" \
+      "rc=$rc changed=$changed content=[$actual] stderr=[$(cat "$err")]"
+  fi
+}
+
+_t_autofix_is_idempotent() {
+  local dir="$TMP_ROOT/autofix-idempotent" out="$TMP_ROOT/autofix-idempotent.out"
+  local err="$TMP_ROOT/autofix-idempotent.err" first second
+  local changed after rc=0
+  mkdir -p "$dir"
+  printf '%s\n' 'Some  text  here.   ' >"$dir/notes.md"
+  _run_lint "$out" "$err" --mode autofix "$dir/notes.md" || rc=$?
+  first="$(cat "$dir/notes.md")"
+  _run_lint "$out" "$err" --mode autofix "$dir/notes.md" || rc=$?
+  second="$(cat "$dir/notes.md")"
+  changed="$(_changed_count "$out")"
+  after="$(cat "$dir/notes.md")"
+  if [ "$rc" -eq 0 ] && [ "$first" = "$second" ] && [ "$changed" = 0 ] && [ "$after" = 'Some text here.' ]; then
+    assert_pass "a second autofix pass makes no changes"
+  else
+    assert_fail "a second autofix pass makes no changes" \
+      "rc=$rc changed=$changed first=[$first] second=[$second] stderr=[$(cat "$err")]"
+  fi
+}
+
+_t_autofix_conservative_rewrites_are_explicit_and_idempotent() {
+  local dir="$TMP_ROOT/autofix-conservative" out="$TMP_ROOT/autofix-conservative.out"
+  local err="$TMP_ROOT/autofix-conservative.err" original actual changed rc=0
+  mkdir -p "$dir"
+  {
+    printf '%s\n' 'We utilize the tool in order to work.'
+    printf '%s\n' ''
+    printf '%s\n' 'This considerably long sentence includes several clauses, and it continues with a coordinating conjunction that should probably be divided into two sentences for clarity and to keep the documentation readable for our readers today.'
+  } >"$dir/notes.md"
+  cp "$dir/notes.md" "$dir/original.md"
+  _run_lint "$out" "$err" --mode autofix "$dir/notes.md" || rc=$?
+  if ! cmp -s "$dir/notes.md" "$dir/original.md"; then
+    assert_fail "conservative rewrites require the explicit flag" "file changed without --conservative"
+    return
+  fi
+  _run_lint "$out" "$err" --mode autofix --conservative "$dir/notes.md" || rc=$?
+  actual="$(cat "$dir/notes.md")"
+  cp "$dir/notes.md" "$dir/rewritten.md"
+  _run_lint "$out" "$err" --mode autofix --conservative "$dir/notes.md" || rc=$?
+  changed="$(_changed_count "$out")"
+  if [ "$rc" -eq 0 ] && [ "$actual" = 'We use the tool to work.
+
+This considerably long sentence includes several clauses. It continues with a coordinating conjunction that should probably be divided into two sentences for clarity and to keep the documentation readable for our readers today.' ] &&
+    [ "$changed" = 0 ] && cmp -s "$dir/notes.md" "$dir/rewritten.md"; then
+    assert_pass "conservative rewrites are explicit and idempotent"
+  else
+    assert_fail "conservative rewrites are explicit and idempotent" \
+      "rc=$rc changed=$changed content=[$actual] stderr=[$(cat "$err")]"
+  fi
+}
+
+_t_autofix_skips_binary_files_with_a_warning() {
+  local dir="$TMP_ROOT/autofix-binary" out="$TMP_ROOT/autofix-binary.out"
+  local err="$TMP_ROOT/autofix-binary.err" warnings changed rc=0
+  mkdir -p "$dir"
+  python3 -c 'import sys; open(sys.argv[1], "wb").write(bytes([0, 1, 2, 255]))' "$dir/blob.bin"
+  _run_lint "$out" "$err" --mode autofix "$dir/blob.bin" || rc=$?
+  warnings="$(_warning_kinds "$out")"
+  changed="$(_changed_count "$out")"
+  if [ "$rc" -eq 0 ] && [ "$warnings" = binary-skipped ] && [ "$changed" = 0 ]; then
+    assert_pass "autofix skips binary files with a binary-skipped warning"
+  else
+    assert_fail "autofix skips binary files with a binary-skipped warning" \
+      "rc=$rc warnings=$warnings changed=$changed stderr=[$(cat "$err")]"
+  fi
+}
+
 section 1 "writing-lint skeleton"
 _t_help_lists_every_mode_and_the_suppression_marker
 section 2 "config migration"
@@ -486,5 +1050,37 @@ _t_bands_schema_rejects_a_missing_threshold
 _t_bands_schema_rejects_a_missing_profile
 _t_bands_schema_rejects_an_extra_profile
 _t_bands_schema_rejects_a_non_numeric_threshold
+
+section 8 "operation modes"
+_t_help_documents_scope_ext_conservative_and_diff_source
+_t_files_mode_reports_a_readability_finding_for_hard_prose
+_t_stdin_mode_uses_the_named_virtual_extension
+_t_diff_mode_analyzes_added_lines_and_names_the_file
+_t_diff_mode_ignores_removed_lines
+
+section 9 "per-format extraction"
+_t_fenced_code_block_with_long_lines_has_no_readability_finding
+_t_unfenced_hard_lines_have_a_readability_finding
+_t_python_docstrings_are_analyzed_but_string_literals_are_not
+_t_hash_comment_code_files_are_analyzed
+_t_data_files_contribute_only_prose_valued_fields
+
+section 10 "sweep scope and warnings"
+_t_sweep_defaults_to_markdown_and_code
+_t_sweep_md_scope_narrows_the_file_set
+_t_sweep_ext_adds_an_extension_to_the_scope
+_t_sweep_all_scope_includes_data_and_unknown_text
+_t_binary_files_are_skipped_with_a_distinct_warning
+_t_unknown_text_files_get_their_own_warning_type
+
+section 11 "suppressions"
+_t_suppression_without_reason_is_a_finding
+_t_suppression_with_reason_exempts_the_readability_finding
+
+section 12 "autofix tiers"
+_t_autofix_applies_mechanical_fixes_without_conservative_rewrites
+_t_autofix_is_idempotent
+_t_autofix_conservative_rewrites_are_explicit_and_idempotent
+_t_autofix_skips_binary_files_with_a_warning
 
 finish_tests
