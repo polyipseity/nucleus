@@ -347,6 +347,60 @@ merge_nix_config() {
   fi
 }
 
+# WHY: targeted repair for one named defect class, tracked as NixOS/nix PR
+# #15616: a keep-derivations GC pass can remove a derivation the eval cache
+# still names, and that combination reports the signature below. This is not a
+# fallback: the signature must match before the single eval-cache-disabled retry.
+NUCLEUS_EVAL_CACHE_REPAIR_SIGNATURE="don't know how to recreate store derivation"
+
+run_nix_with_eval_cache_repair() {
+  # WHY: the body is a subshell so the retry's NIX_CONFIG stays local, and it
+  # exits (never returns) so the EXIT trap removes the temp files on every path.
+  (
+    _nwecr_stderr="$(mktemp "${TMPDIR:-/tmp}/nucleus-eval-cache-repair.XXXXXX")" || exit 1
+    trap 'rm -f -- "$_nwecr_stderr"' EXIT
+    _nwecr_status="$(mktemp "${TMPDIR:-/tmp}/nucleus-eval-cache-repair-status.XXXXXX")" || exit 1
+    trap 'rm -f -- "$_nwecr_stderr" "$_nwecr_status"' EXIT
+
+    # WHY: fd 3 keeps the caller's stdout while tee copies the command's
+    # stderr to the caller's stderr; the status file carries the command's
+    # exit code out of the pipeline, since POSIX sh has no PIPESTATUS.
+    (
+      exec 3>&1
+      (
+        "$@" 2>&1 >&3
+        printf '%s\n' "$?" >"$_nwecr_status"
+      ) | tee "$_nwecr_stderr" >&2
+    )
+    _nwecr_rc="$(cat "$_nwecr_status")" || exit 1
+    if [ "$_nwecr_rc" -eq 0 ]; then
+      exit 0
+    fi
+
+    grep -q -F -- "$NUCLEUS_EVAL_CACHE_REPAIR_SIGNATURE" "$_nwecr_stderr" ||
+      exit "$_nwecr_rc"
+
+    warn "detected $NUCLEUS_EVAL_CACHE_REPAIR_SIGNATURE (NixOS/nix PR #15616, keep-derivations GC); retrying once with eval-cache = false"
+    _nwecr_retry_config="eval-cache = false"
+    if [ -n "${NIX_CONFIG:-}" ]; then
+      _nwecr_retry_config="$NIX_CONFIG
+$_nwecr_retry_config"
+    fi
+    (
+      exec 3>&1
+      (
+        NIX_CONFIG="$_nwecr_retry_config" "$@" 2>&1 >&3
+        printf '%s\n' "$?" >"$_nwecr_status"
+      ) | tee "$_nwecr_stderr" >&2
+    )
+    _nwecr_retry_rc="$(cat "$_nwecr_status")" || exit 1
+    if [ "$_nwecr_retry_rc" -eq 0 ]; then
+      exit 0
+    fi
+    exit "$_nwecr_rc"
+  )
+}
+
 require_command() {
   if ! command -v "$1" >/dev/null 2>&1; then
     die "$1 is required but was not found in PATH"
