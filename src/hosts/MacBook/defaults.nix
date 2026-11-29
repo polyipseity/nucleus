@@ -406,6 +406,7 @@ in
         # is selected.
         # check-suppress:config-method: method 1 (writable symlink) -- src/users/default/iterm2/DynamicProfiles/default-profile.json via iterm2.nix
         "Default Bookmark Guid" = "9B6E253F-0528-4F8A-A025-4FD279C73DB1";
+        AICompletionsEnabled = false;
         # Allow clipboard access from terminal applications.
         "AllowClipboardAccess" = true;
         # Supports shell integration without a full app launch.
@@ -510,6 +511,7 @@ in
         "PreventEscapeSequenceFromChangingProfile" = false;
         # Blocks other processes from reading keystrokes.
         "Secure Input" = true;
+        SpellChecking = true;
         # Disable in-app update checks; updates are managed declaratively.
         "SUCheckAtStartup" = false;
         "SUEnableAutomaticChecks" = false;
