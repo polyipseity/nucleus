@@ -129,9 +129,10 @@ let
   nixosRoot = (rootsFor false).nucleusUserRootFor "/home/test";
   corpusRel = "/corpora/nltk";
 
-  pinPath = "src/modules/configs/nltk-corpus.json";
-  pin = if pathExists pinPath then builtins.fromJSON (readRepo pinPath) else { };
-  cmudictPin = pin.cmudict or { };
+  pinPath = "src/lockfiles/lockfile.json";
+  pin = builtins.fromJSON (readRepo pinPath);
+  cmudictPin = pin.nltk.cmudict or { };
+  schema = builtins.fromJSON (readRepo "src/lockfiles/lockfile.schema.json");
 
   srtPath = "src/users/default/srt/settings.json";
   srt = if pathExists srtPath then builtins.fromJSON (readRepo srtPath) else { };
@@ -146,7 +147,7 @@ let
   systemDsc = readIfExists "src/hosts/Windows/system/env.dsc.yml";
 
   expectedUrl = "https://raw.githubusercontent.com/nltk/nltk_data/gh-pages/packages/corpora/cmudict.zip";
-  expectedSha = "d07cca47fd72ad32ea9d8ad1219f85301eeaf4568f8b6b73747506a71fb5afd6";
+  expectedHash = "sha256-0HzKR/1yrTLqnYrRIZ+FMB7q9FaPi2tzdHUGpx+1r9Y=";
 
   nltkDataEntry = envVars.catalog.NLTK_DATA or { };
   macDataEntry = envVarsMac.catalog.NLTK_DATA or { };
@@ -155,11 +156,23 @@ let
     cmudictPin.url or "" == expectedUrl
   ) "cmudict pin url must match the nltk_data index entry, found: ${cmudictPin.url or "<missing>"}";
 
-  test_pin_sha256 =
-    assert' (cmudictPin.sha256 or "" == expectedSha)
-      "cmudict pin sha256 must match the nltk_data index entry, found: ${
-        cmudictPin.sha256 or "<missing>"
-      }";
+  test_pin_hash =
+    assert' (cmudictPin.hash or "" == expectedHash)
+      "cmudict pin hash must match the nltk_data index entry in SRI form, found: ${cmudictPin.hash or "<missing>"}";
+
+  test_old_pin_removed = assert' (
+    !pathExists "src/modules/configs/nltk-corpus.json"
+    && !pathExists "src/modules/configs/nltk-corpus.schema.json"
+  ) "the cmudict pin must live only in the lockfile, not in src/modules/configs/";
+
+  test_schema_declares_nltk = assert' (
+    builtins.hasAttr "nltk" (schema.properties or { })
+    && builtins.elem "nltk" (schema.required or [ ])
+    && schema.properties.nltk.properties.cmudict.properties.url.const or "" == expectedUrl
+    &&
+      (schema.properties.nltk.properties.cmudict.properties.hash.pattern or "")
+      == "^sha256-[A-Za-z0-9+/]{43}=$"
+  ) "the lockfile schema must require nltk.cmudict with the exact URL and an SRI hash";
 
   test_nltk_data_is_user_specific = assert' (
     nltkDataEntry ? userSpecific && nltkDataEntry.userSpecific == true
@@ -203,12 +216,23 @@ let
   test_posix_script_present = assert' (pathExists posixScriptPath) "${posixScriptPath} must exist for POSIX apply-time provisioning";
 
   test_posix_activation_wired = assert' (
-    libStub.hasInfix "provisionNltkCorpus" agentsNix && libStub.hasInfix posixScriptPath agentsNix
-  ) "agents.nix must wire provisionNltkCorpus to the bundled provisioning script";
+    libStub.hasInfix "provisionNltkCorpus" agentsNix
+    && libStub.hasInfix posixScriptPath agentsNix
+    && libStub.hasInfix "nltkCorpusArchive" agentsNix
+  ) "agents.nix must pass the fetched cmudict store path to the bundled provisioning script";
+
+  test_posix_fetchurl_wired = assert' (
+    libStub.hasInfix "lockfile.nltk.cmudict" agentsNix
+    && libStub.hasInfix "pkgs.fetchurl" agentsNix
+    && libStub.hasInfix "cmudict.zip" agentsNix
+  ) "the POSIX provision must fetch the lockfile pin with pkgs.fetchurl";
 
   test_windows_module_present = assert' (pathExists windowsModulePath) "${windowsModulePath} must exist for Windows apply-time provisioning";
 
-  test_windows_module_reads_shared_pin = assert' (libStub.hasInfix "src/modules/configs/nltk-corpus.json" windowsModule) "the Windows provisioning module must read the same pinned URL and hash as POSIX";
+  test_windows_module_reads_shared_pin = assert' (
+    libStub.hasInfix "src\\lockfiles\\lockfile.json" windowsModule
+    && libStub.hasInfix "lockfile.nltk.cmudict" windowsModule
+  ) "the Windows provisioning module must read the same lockfile pin as POSIX";
 
   test_windows_apply_wired = assert' (
     libStub.hasInfix "Sync-NltkCorpus" applyPs1 && libStub.hasInfix "EnableNltkCorpusParity" applyPs1
@@ -221,7 +245,9 @@ let
 
   allTests = [
     test_pin_url
-    test_pin_sha256
+    test_pin_hash
+    test_old_pin_removed
+    test_schema_declares_nltk
     test_nltk_data_is_user_specific
     test_nltk_data_has_no_default
     test_nltk_data_macos
@@ -232,6 +258,7 @@ let
     test_srt_grants_corpus_directory
     test_posix_script_present
     test_posix_activation_wired
+    test_posix_fetchurl_wired
     test_windows_module_present
     test_windows_module_reads_shared_pin
     test_windows_apply_wired

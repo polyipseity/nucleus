@@ -38,6 +38,12 @@
       "url": "https://github.com/nix-community/nix-index-database/releases/download/2026-11-22-102233/index-x86_64-linux"
     }
   },
+  "nltk": {
+    "cmudict": {
+      "hash": "sha256-0HzKR/1yrTLqnYrRIZ+FMB7q9FaPi2tzdHUGpx+1r9Y=",
+      "url": "https://raw.githubusercontent.com/nltk/nltk_data/gh-pages/packages/corpora/cmudict.zip"
+    }
+  },
   "pi": {
     "@getpipher/vision": "0.5.3",
     "@juicesharp/rpiv-ask-user-question": "2.15.0",

@@ -1,7 +1,0 @@
-{
-  "$schema": "./nltk-corpus.schema.json",
-  "cmudict": {
-    "sha256": "d07cca47fd72ad32ea9d8ad1219f85301eeaf4568f8b6b73747506a71fb5afd6",
-    "url": "https://raw.githubusercontent.com/nltk/nltk_data/gh-pages/packages/corpora/cmudict.zip"
-  }
-}

@@ -16,6 +16,7 @@ Describe 'Sync-NltkCorpus' {
     $script:moduleRoot = Join-Path -Path $PSScriptRoot -ChildPath '../../../../../src/platforms/Windows/modules'
     Import-Module (Join-Path -Path $script:moduleRoot -ChildPath 'Format-NucleusOutput.psm1') -Force
     . (Join-Path -Path $script:moduleRoot -ChildPath 'ManagedPaths.ps1')
+    . (Join-Path -Path $script:moduleRoot -ChildPath 'lib\PsGalleryPin.ps1')
     . (Join-Path -Path $script:moduleRoot -ChildPath 'user\Sync-NltkCorpus.ps1')
 
     $script:tempRoot = Join-Path ([System.IO.Path]::GetTempPath()) ('nucleus-nltk-' + [guid]::NewGuid().ToString('N'))
@@ -36,7 +37,7 @@ Describe 'Sync-NltkCorpus' {
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $script:fixtureZip = Join-Path $script:tempRoot 'cmudict.zip'
     [System.IO.Compression.ZipFile]::CreateFromDirectory($archiveRoot, $script:fixtureZip)
-    $script:fixtureSha = (Get-FileHash -LiteralPath $script:fixtureZip -Algorithm SHA256).Hash.ToLowerInvariant()
+    $script:fixtureSri = Get-NucleusSriHash -Path $script:fixtureZip
 
     $script:curlStub = Join-Path $script:tempRoot 'curl-stub.ps1'
     @'
@@ -53,14 +54,14 @@ $global:LASTEXITCODE = 0
     $env:NLTK_FIXTURE_ZIP = $script:fixtureZip
 
     function Get-NltkFixtureRepo {
-      param([string]$Sha256)
+      param([string]$Sri)
       $repo = Join-Path $script:tempRoot ('repo-' + [guid]::NewGuid().ToString('N'))
-      $pinDir = Join-Path $repo 'src/modules/configs'
+      $pinDir = Join-Path $repo 'src/lockfiles'
       $null = New-Item -ItemType Directory -Path $pinDir -Force
-      $pinSource = Join-Path $PSScriptRoot '../../../../../src/modules/configs/nltk-corpus.json'
-      $pin = Get-Content -LiteralPath $pinSource -Raw | ConvertFrom-Json -AsHashtable
-      $pin.cmudict.sha256 = $Sha256
-      ($pin | ConvertTo-Json -Depth 6) | Set-Content -LiteralPath (Join-Path $pinDir 'nltk-corpus.json')
+      $lockSource = Join-Path $PSScriptRoot '../../../../../src/lockfiles/lockfile.json'
+      $lockfile = Get-Content -LiteralPath $lockSource -Raw | ConvertFrom-Json -AsHashtable
+      $lockfile.nltk.cmudict.hash = $Sri
+      ($lockfile | ConvertTo-Json -Depth 8) | Set-Content -LiteralPath (Join-Path $pinDir 'lockfile.json')
       return $repo
     }
 
@@ -80,8 +81,8 @@ $global:LASTEXITCODE = 0
       Sync-NltkCorpus @arguments 6>&1
     }
 
-    $script:goodRepo = Get-NltkFixtureRepo -Sha256 $script:fixtureSha
-    $script:badRepo = Get-NltkFixtureRepo -Sha256 ('0' * 64)
+    $script:goodRepo = Get-NltkFixtureRepo -Sri $script:fixtureSri
+    $script:badRepo = Get-NltkFixtureRepo -Sri ('sha256-' + [System.Convert]::ToBase64String([byte[]](1..32)))
   }
 
   AfterAll {
@@ -108,6 +109,13 @@ $global:LASTEXITCODE = 0
     $localAppData = Join-Path $script:tempRoot 'localappdata-bad-hash'
     Invoke-NltkSync -Repo $script:badRepo -LocalAppData $localAppData -ExpectThrow
     Join-NltkPath $localAppData @('nucleus', 'corpora', 'nltk', 'corpora', 'cmudict', 'cmudict') | Should -Not -Exist
-    Join-NltkPath $localAppData @('nucleus', 'corpora', 'nltk', 'corpora', 'cmudict', '.nucleus-sha256') | Should -Not -Exist
+    Join-NltkPath $localAppData @('nucleus', 'corpora', 'nltk', 'corpora', 'cmudict', '.nucleus-sri') | Should -Not -Exist
+  }
+
+  It 'reads the cmudict pin from the lockfile' {
+    $lockSource = Join-Path $PSScriptRoot '../../../../../src/lockfiles/lockfile.json'
+    $lockfile = Get-Content -LiteralPath $lockSource -Raw | ConvertFrom-Json -AsHashtable
+    $lockfile.nltk.cmudict.url | Should -Be 'https://raw.githubusercontent.com/nltk/nltk_data/gh-pages/packages/corpora/cmudict.zip'
+    $lockfile.nltk.cmudict.hash | Should -Be 'sha256-0HzKR/1yrTLqnYrRIZ+FMB7q9FaPi2tzdHUGpx+1r9Y='
   }
 }

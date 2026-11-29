@@ -672,7 +672,7 @@ Register-Step -Id "repo-policy-pattern" -Name "Repository policy (pattern-based)
 
   # Artifact provisioning under src/scripts/agents uses pkgs.fetchurl with an
   # SRI pin, so a fetch or hash failure breaks the build before activation.
-  # The NLTK provision stays exempt until Task 9 converts it.
+  # There are no exemptions.
   Write-Message "--- curl provisioning policy ---"
   $cpErrors = 0
   $cpCandidates = @()
@@ -690,7 +690,6 @@ Register-Step -Id "repo-policy-pattern" -Name "Repository policy (pattern-based)
     } else {
       ($cpCandidate -replace '\\', '/')
     }
-    if ($cpRel -eq 'src/scripts/agents/provision-nltk-corpus.sh') { continue }
     $cpFull = if ([IO.Path]::IsPathRooted($cpCandidate)) { $cpCandidate } else { Join-Path $r $cpCandidate }
     if (-not (Test-Path -LiteralPath $cpFull -PathType Leaf)) { continue }
     $cpLines = @(Get-Content -LiteralPath $cpFull)

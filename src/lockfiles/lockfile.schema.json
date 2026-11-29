@@ -88,6 +88,35 @@
       "description": "DeepFilterNet3 ONNX model weights. Model file name -> {url, revision, hash}. No package manager ships these; the lockfile is the only pin authority.",
       "type": "object"
     },
+    "nltk": {
+      "additionalProperties": false,
+      "properties": {
+        "cmudict": {
+          "additionalProperties": false,
+          "properties": {
+            "hash": {
+              "description": "SHA-256 of cmudict.zip in SRI form.",
+              "pattern": "^sha256-[A-Za-z0-9+/]{43}=$",
+              "type": "string"
+            },
+            "url": {
+              "const": "https://raw.githubusercontent.com/nltk/nltk_data/gh-pages/packages/corpora/cmudict.zip",
+              "description": "Exact nltk_data index URL; do not substitute a mirror.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "hash",
+            "url"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "cmudict"
+      ],
+      "type": "object"
+    },
     "pi": {
       "additionalProperties": {
         "$ref": "#/definitions/versionOrHash"
@@ -451,6 +480,7 @@
     "cursor",
     "deepfilternet",
     "nix-index-database",
+    "nltk",
     "psgallery",
     "qmd",
     "rustup",

@@ -717,8 +717,7 @@ run_python_interpreter_policy() {
 
 # Artifact provisioning under src/scripts/agents/ uses pkgs.fetchurl and a
 # pinned SRI hash, so a network or hash failure breaks the activation build
-# before any step runs. The NLTK provision is the one exception until Task 9
-# converts it; this pattern then loses that exception rather than gaining a twin.
+# before any step runs. There are no exemptions.
 # ref: nix-authoring.instructions.md -- verified fetch shape
 run_curl_artifact_provisioning_policy() {
   local _has_args="$1" _repo_root="$2"
@@ -760,9 +759,6 @@ run_curl_artifact_provisioning_policy() {
       _hit_file="${_hit%%:*}"
       _hit_line="${_hit#*:}"
       _hit_line="${_hit_line%%:*}"
-      case "$_hit_file" in
-      src/scripts/agents/provision-nltk-corpus.sh) continue ;;
-      esac
       _errors=$((_errors + 1))
       error "curl provisioning: '$_hit_file:$_hit_line' invokes curl in src/scripts/agents/; use pkgs.fetchurl with a pinned SRI hash in src/lockfiles/lockfile.json (nix-authoring.instructions.md)"
     done <<<"$_hits"

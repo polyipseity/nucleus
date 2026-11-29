@@ -1678,9 +1678,8 @@ test_step12_instruction_scope_user_instructions_out_of_scope() {
 }
 
 # --- curl artifact provisioning policy ---
-# Task 8 adds the pattern with one exemption: the existing NLTK provision is
-# converted by Task 9, which removes the exemption rather than adding a second
-# pattern. These cases pin both the finding and that single carve-out.
+# The pattern covers every artifact provision under src/scripts/agents/, with
+# no exemptions. The NLTK provision must fail the same way as any new curl call.
 
 curl_policy_available() {
   declare -F run_curl_artifact_provisioning_policy >/dev/null 2>&1
@@ -1710,7 +1709,7 @@ test_step12_curl_provisioning_new_script_fails() {
   return 0
 }
 
-test_step12_curl_provisioning_existing_script_exempt() {
+test_step12_curl_provisioning_nltk_script_fails() {
   local _tmp _out _ret
   if ! curl_policy_available; then
     echo 'FAIL: run_curl_artifact_provisioning_policy is not defined'
@@ -1722,8 +1721,8 @@ test_step12_curl_provisioning_existing_script_exempt() {
   printf '%s\n' 'curl --fail --output artifact https://example.invalid/artifact' >"$_tmp/src/scripts/agents/provision-nltk-corpus.sh"
   run_curl_artifact_provisioning_policy true "$_tmp" "src/scripts/agents/provision-nltk-corpus.sh" >"$_out" 2>&1
   _ret=$?
-  if [ "$_ret" -ne 0 ] || ! grep -qF 'curl provisioning policy passed.' "$_out"; then
-    echo 'FAIL: the one existing curl provision must stay exempt until Task 9'
+  if [ "$_ret" -eq 0 ] || ! grep -qF 'curl provisioning:' "$_out" || ! grep -qF 'src/scripts/agents/provision-nltk-corpus.sh:1' "$_out"; then
+    echo 'FAIL: the NLTK provision must fail the curl policy without an exemption'
     cat "$_out"
     rm -rf "$_tmp"
     rm -f "$_out"
@@ -1762,7 +1761,7 @@ test_step12_curl_provisioning_clean_script_passes() {
 failures=0
 for test in \
   test_step12_curl_provisioning_new_script_fails \
-  test_step12_curl_provisioning_existing_script_exempt \
+  test_step12_curl_provisioning_nltk_script_fails \
   test_step12_curl_provisioning_clean_script_passes \
   test_step12_python_python3_shebang_fails \
   test_step12_python_plain_shebang_passes \

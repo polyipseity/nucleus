@@ -577,20 +577,21 @@ try {
     Assert-Pass 'step 12: a new curl artifact provision is reported'
   }
 
-  # 17. The existing NLTK provision stays exempt until Task 9 converts it.
-  $cpExemptPath = Join-Path -Path $cpAgents -ChildPath 'provision-nltk-corpus.sh'
-  Set-Content -Path $cpExemptPath -Value @(
+  # 17. The NLTK provision has no exemption and fails like any other curl call.
+  $cpNltkPath = Join-Path -Path $cpAgents -ChildPath 'provision-nltk-corpus.sh'
+  Set-Content -Path $cpNltkPath -Value @(
     '#!/usr/bin/env bash',
     'curl --fail --output artifact https://example.invalid/artifact'
   )
-  $cpExempt = Invoke-CapturedStepAction -ContextValues @{
+  $cpNltk = Invoke-CapturedStepAction -ContextValues @{
     HasArgs = $true; RepoRoot = $cpRoot; PositionalArgs = @('src/scripts/agents/provision-nltk-corpus.sh'); NixFiles = @()
   } -PushLocationPath $cpRoot
-  if ($cpExempt.Output -match 'curl provisioning: ' -or
-    $cpExempt.Output -notmatch 'curl provisioning policy passed\.') {
-    Assert-Fail 'step 12: the existing curl provision exemption' "exit $($cpExempt.Status); $($cpExempt.Output.Trim())"
+  $cpNltkFinding = "curl provisioning: 'src/scripts/agents/provision-nltk-corpus.sh:2'"
+  if ($cpNltk.Output -notmatch [regex]::Escape($cpNltkFinding) -or
+    $cpNltk.Output -notlike '*curl provisioning policy check failed*') {
+    Assert-Fail 'step 12: the NLTK curl provision' "exit $($cpNltk.Status); $($cpNltk.Output.Trim())"
   } else {
-    Assert-Pass 'step 12: the existing curl provision exemption passes'
+    Assert-Pass 'step 12: the NLTK curl provision is reported'
   }
 
   # 18. A copy-only provision passes the same rule.
