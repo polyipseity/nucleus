@@ -230,7 +230,7 @@ in
     };
   };
 
-  # Daily quick Hermes backup at 12:00. Upstream keeps its own snapshots under
+  # Daily quick Hermes backup at 12:00. Snapshots use upstream keep 20 under
   # HERMES_HOME/state-snapshots, so this job passes no output path or retention.
   launchd.agents."hermes-backup-quick" = {
     enable = true;

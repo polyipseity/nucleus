@@ -538,6 +538,17 @@ function Sync-HermesSkillRegistry {
   }
 }
 
+function Invoke-HermesRestore {
+  <#
+  .SYNOPSIS
+    Runs the shared restore helper for a Hermes home with no live state.
+  #>
+  [CmdletBinding()]
+  param()
+
+  & (Join-Path -Path $PSScriptRoot -ChildPath '..\..\..\..\scripts\agents\hermes-restore.ps1')
+}
+
 function Initialize-HermesLocalFile {
   <#
   .SYNOPSIS
@@ -630,6 +641,13 @@ function Sync-HermesConfig {
     Write-NucleusNotice "[$label] created directory: $hermesHomePath"
   }
 
+  # A fresh home has no live state to protect, so populate it from the newest
+  # full archive before any seeding. An existing state.db skips the helper.
+  $stateDbPath = Join-Path -Path $hermesHomePath -ChildPath 'state.db'
+  if (-not (Test-Path -LiteralPath $stateDbPath -PathType Leaf)) {
+    Invoke-HermesRestore
+  }
+
   # WHY: the CLI resolves its config and user-data home from HERMES_HOME, so
   # the User-scope value and this process's copy both point at the managed
   # ~/.hermes root that carries the profile tree.
@@ -665,12 +683,27 @@ function Sync-HermesConfig {
     New-Item -ItemType Directory -Path $gatewayProfileDir -Force > $null
   }
 
-  # WHY: each file starts as a real local copy. Hermes owns every later edit,
-  # so the seed never replaces a file that is already present.
+  # WHY: config.yaml is a writable symlink into the live repo so Hermes edits
+  # land in the per-user overlay. SOUL.md is a real local file seeded only when
+  # absent, because it can hold operator secrets.
+  $hermesConfigLinks = @(
+    @{ Name = 'hermes-cli-config'; RelativePath = 'config.yaml'; TargetPath = (Join-Path -Path $hermesHomePath -ChildPath 'config.yaml') }
+    @{ Name = 'hermes-gateway-config'; RelativePath = 'profiles/gateway/config.yaml'; TargetPath = (Join-Path -Path $gatewayProfileDir -ChildPath 'config.yaml') }
+  )
+  foreach ($link in $hermesConfigLinks) {
+    # WHY: Deploy-WritableSymlink replaces the target, so clear protection first.
+    # check-suppress:suppression_doc: probe -- a missing link is the expected first-provision case.
+    $existingLink = Get-Item -LiteralPath $link.TargetPath -Force -ErrorAction SilentlyContinue
+    if ($null -ne $existingLink) {
+      Remove-ManagedSymlinkDeleteProtection -Context $label -Path $link.TargetPath
+    }
+    $deployment = Deploy-UserWritableSymlink -Name $link.Name -User $User -ConfigName 'hermes' -RelativePath $link.RelativePath -RepoRoot $RepoRoot -TargetPath $link.TargetPath
+    Set-ManagedSymlinkDeleteProtection -Context $label -Path $link.TargetPath
+    Write-NucleusNotice "[$label] $($deployment.Message)"
+  }
+
   $hermesSeededFiles = @(
-    @{ RelativePath = 'config.yaml'; TargetPath = (Join-Path -Path $hermesHomePath -ChildPath 'config.yaml') }
     @{ RelativePath = 'SOUL.md'; TargetPath = (Join-Path -Path $hermesHomePath -ChildPath 'SOUL.md') }
-    @{ RelativePath = 'profiles/gateway/config.yaml'; TargetPath = (Join-Path -Path $gatewayProfileDir -ChildPath 'config.yaml') }
     @{ RelativePath = 'SOUL.md'; TargetPath = (Join-Path -Path $gatewayProfileDir -ChildPath 'SOUL.md') }
   )
   foreach ($seededFile in $hermesSeededFiles) {

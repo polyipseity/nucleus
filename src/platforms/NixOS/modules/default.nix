@@ -273,7 +273,7 @@ lib.mkIf pkgs.stdenv.hostPlatform.isLinux {
     };
   };
 
-  # Daily quick Hermes backup at 12:00. Upstream keeps its own snapshots under
+  # Daily quick Hermes backup at 12:00. Snapshots use upstream keep 20 under
   # HERMES_HOME/state-snapshots, so this unit passes no output path or retention.
   systemd.user.services."hermes-backup-quick" = {
     Unit = {

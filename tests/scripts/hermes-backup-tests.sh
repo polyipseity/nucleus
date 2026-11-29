@@ -94,6 +94,36 @@ else
   assert_fail "quick backup calls hermes backup --quick without -o or -k" "argv: $(tr '\n' ' ' <"$CALL_LOG")"
 fi
 
+if _keep20_check="$(
+  python - "$REPO_ROOT" 2>&1 <<'PY'
+import sys
+from pathlib import Path
+
+root = Path(sys.argv[1])
+files = (
+    "src/scripts/agents/hermes-backup.sh",
+    "src/scripts/agents/hermes-backup.ps1",
+    "src/platforms/macOS/modules/launchd-agents.nix",
+    "src/platforms/NixOS/modules/default.nix",
+    "src/hosts/Windows/system/scheduler.dsc.yml",
+    "src/hosts/MacBook/MANUAL.md",
+    "src/hosts/NixOS/MANUAL.md",
+    "src/hosts/Windows/MANUAL.md",
+)
+for rel in files:
+    text = (root / rel).read_text(encoding="utf-8")
+    if "keep 20" not in text:
+        raise SystemExit(f"{rel} does not document upstream keep 20")
+    for stale in ("under upstream retention", "with its own retention", "keeps its own snapshots"):
+        if stale in text:
+            raise SystemExit(f"{rel} still says '{stale}'")
+PY
+)"; then
+  assert_pass "quick keep 20 is stated in wrappers, platform comments, and MANUALs"
+else
+  assert_fail "quick keep 20 is stated in wrappers, platform comments, and MANUALs" "$_keep20_check"
+fi
+
 section 2 "POSIX restore guard"
 
 _older="$BACKUP_DIR/hermes-backup-full-20260101-000000.zip"
@@ -148,6 +178,31 @@ section 3 "Apply restore gating"
 
 MODULE="$REPO_ROOT/src/modules/hermes-agent.nix"
 readonly MODULE
+
+if _windows_gate_check="$(
+  python - "$REPO_ROOT" 2>&1 <<'PY'
+import sys
+from pathlib import Path
+
+root = Path(sys.argv[1])
+module = (root / "src/platforms/Windows/modules/user/Sync-HermesConfig.ps1").read_text(encoding="utf-8")
+helper = root / "src/scripts/agents/hermes-restore.ps1"
+if "function Invoke-HermesRestore" not in module:
+    raise SystemExit("Windows apply has no restore boundary")
+if "hermes-restore.ps1" not in module:
+    raise SystemExit("Windows restore boundary does not name the helper")
+if not helper.is_file():
+    raise SystemExit(f"restore helper is missing at {helper}")
+seed_at = module.find("$hermesSeededFiles")
+call_at = module.find("Invoke-HermesRestore", module.find("function Sync-HermesConfig"))
+if seed_at < 0 or call_at < 0 or call_at > seed_at:
+    raise SystemExit("Windows restore call is not before local seeding")
+PY
+)"; then
+  assert_pass "Windows apply calls the shipped restore helper before seeding"
+else
+  assert_fail "Windows apply calls the shipped restore helper before seeding" "$_windows_gate_check"
+fi
 
 if _gate_check="$(
   python - "$MODULE" "$TMP_ROOT/restore-gate.sh" 2>&1 <<'PY'
@@ -206,10 +261,28 @@ fi
 
 section 4 "Hermes home and service registry wiring"
 
-if grep -Fq 'seed-writable-symlink.sh' "$MODULE"; then
-  assert_fail "Hermes home has no writable-symlink provisioning" "seed helper still referenced"
+if _file_provisioning_check="$(
+  python - "$MODULE" 2>&1 <<'PY'
+import sys
+from pathlib import Path
+
+text = Path(sys.argv[1]).read_text(encoding="utf-8")
+required = (
+    '"$_seed" "$HOME/.hermes/config.yaml"',
+    '"$_seed" "$HOME/.hermes/profiles/gateway/config.yaml"',
+    '_seed_local "$HOME/.hermes/SOUL.md"',
+    '_seed_local "$HOME/.hermes/profiles/gateway/SOUL.md"',
+)
+missing = [line for line in required if line not in text]
+if missing:
+    raise SystemExit("missing provisioning: " + ", ".join(missing))
+if '_seed_local "$HOME/.hermes/config.yaml"' in text:
+    raise SystemExit("config.yaml is still copied as a local file")
+PY
+)"; then
+  assert_pass "config.yaml is a writable symlink and SOUL.md stays a local file"
 else
-  assert_pass "Hermes home has no writable-symlink provisioning"
+  assert_fail "config.yaml is a writable symlink and SOUL.md stays a local file" "$_file_provisioning_check"
 fi
 # shellcheck disable=SC2016 # reason: literal Nix source text matched by grep -F, not a shell expansion
 if grep -Fq 'mkdir -p "${config.home.homeDirectory}/.hermes"' "$MODULE"; then
@@ -217,6 +290,42 @@ if grep -Fq 'mkdir -p "${config.home.homeDirectory}/.hermes"' "$MODULE"; then
 else
   assert_fail "Hermes home is created as a real directory" "no mkdir for ~/.hermes"
 fi
+
+if _guard_check="$(
+  python - "$MODULE" "$TMP_ROOT/prepare-guard.sh" 2>&1 <<'PY'
+import re
+import sys
+from pathlib import Path
+
+text = Path(sys.argv[1]).read_text(encoding="utf-8")
+block = text[
+    text.index("home.activation.prepareHermesProfileDirs"):text.index(
+        "home.activation.seedHermesUserConfig"
+    )
+]
+body = re.search(r"entryBefore.*?''(.*?)''", block, re.S)
+if body is None:
+    raise SystemExit("prepare block has no shell body")
+shell = body.group(1).replace("${config.home.homeDirectory}", "$HOME")
+Path(sys.argv[2]).write_text(shell + "\n", encoding="utf-8")
+PY
+)"; then
+  assert_pass "POSIX prepare body extracts for the symlink guard test"
+else
+  assert_fail "POSIX prepare body extracts for the symlink guard test" "$_guard_check"
+fi
+
+mkdir -p "$TMP_ROOT/guard-home"
+ln -s "$TMP_ROOT/no-such-hermes-target" "$TMP_ROOT/guard-home/.hermes"
+if _guard_output="$(HOME="$TMP_ROOT/guard-home" sh "$TMP_ROOT/prepare-guard.sh" 2>&1)"; then
+  assert_fail "POSIX apply refuses an old ~/.hermes symlink" "guard exited zero"
+else
+  assert_pass "POSIX apply refuses an old ~/.hermes symlink"
+fi
+case "$_guard_output" in
+*symlink*"move it aside"*) assert_pass "POSIX symlink guard names the operator remedy" ;;
+*) assert_fail "POSIX symlink guard names the operator remedy" "$_guard_output" ;;
+esac
 
 if _service_check="$(
   python - "$REPO_ROOT" 2>&1 <<'PY'

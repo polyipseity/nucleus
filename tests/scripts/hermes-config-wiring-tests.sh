@@ -124,6 +124,39 @@ else
   assert_fail "prepare precedes sops-nix and seed follows prepare and linkGeneration" "$_order_check"
 fi
 
+if _provision_check="$(
+  python3 - "$MODULE" 2>&1 <<'PY'
+import re
+import sys
+from pathlib import Path
+
+text = Path(sys.argv[1]).read_text(encoding="utf-8")
+starts = list(re.finditer(r'^  home\.activation\.([A-Za-z0-9_]+)\s*=', text, re.M))
+seed = next(
+    (
+        text[match.end() : starts[i + 1].start() if i + 1 < len(starts) else len(text)]
+        for i, match in enumerate(starts)
+        if match.group(1) == "seedHermesUserConfig"
+    ),
+    None,
+)
+if seed is None:
+    raise SystemExit("no seedHermesUserConfig activation entry")
+for rel in ("config.yaml", "profiles/gateway/config.yaml"):
+    call = f'"$_seed" "$HOME/.hermes/{rel}"'
+    if call not in seed:
+        raise SystemExit(f"no writable-symlink seed for {rel}")
+for rel in ("SOUL.md", "profiles/gateway/SOUL.md"):
+    call = f'_seed_local "$HOME/.hermes/{rel}"'
+    if call not in seed:
+        raise SystemExit(f"no local-file seed for {rel}")
+PY
+)"; then
+  assert_pass "both config.yaml files are linked and both SOUL.md files stay local"
+else
+  assert_fail "both config.yaml files are linked and both SOUL.md files stay local" "$_provision_check"
+fi
+
 section 3 "Hermes harness model registry"
 
 if _registry_check="$(

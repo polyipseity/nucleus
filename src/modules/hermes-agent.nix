@@ -393,19 +393,34 @@ in
   # SOPS renders both .env templates directly, so their parent directories must
   # exist before the sops-nix activation entry. Skills directories are created
   # later by the registry linker so old whole-tree links can be replaced.
+  # WHY guard before mkdir: the old ~/.hermes -> ~/data/hermes-agent symlink
+  # would silently carry writable links into the data tree. This is a guard,
+  # not migration logic; the operator moves the old link aside.
   home.activation.prepareHermesProfileDirs = lib.mkIf config.programs.hermes-agent.enable (
     lib.hm.dag.entryBefore [ "sops-nix" ] ''
+      if [ -L "$HOME/.hermes" ]; then
+        printf '%s\n' "hermes-agent: $HOME/.hermes is a symlink; move it aside and re-apply" >&2
+        exit 1
+      fi
       mkdir -p "${config.home.homeDirectory}/.hermes" \
         "${config.home.homeDirectory}/.hermes/profiles/gateway"
     ''
   );
 
-  # Seed config.yaml and SOUL.md as local files only when absent. Hermes owns
-  # every later edit; hermesAgentSetup still merges the Nix settings afterward.
+  # config.yaml stays a writable symlink into the live repo so Hermes edits
+  # land in the per-user overlay. SOUL.md is a real local file, seeded only
+  # when absent, because it can hold operator secrets. hermesAgentSetup still
+  # merges the Nix settings into config.yaml afterward.
   home.activation.seedHermesUserConfig = lib.mkIf config.programs.hermes-agent.enable (
     lib.hm.dag.entryBetween [ "hermesAgentSetup" ] [ "prepareHermesProfileDirs" "linkGeneration" ] ''
       printf '%s\n' ${lib.escapeShellArg hermesRestoreShell} |
         sh -s -- "$HOME/.hermes" "${activationBundle}/src/scripts/agents/hermes-restore.sh"
+
+      _seed="${activationBundle}/src/scripts/configs/seed-writable-symlink.sh"
+      "$_seed" "$HOME/.hermes/config.yaml" \
+        "${overlay.toRepoRelPath (overlay.selectFile "hermes" "config.yaml")}" "${hostName}"
+      "$_seed" "$HOME/.hermes/profiles/gateway/config.yaml" \
+        "${overlay.toRepoRelPath (overlay.selectFile "hermes" "profiles/gateway/config.yaml")}" "${hostName}"
 
       _seed_local() {
         _target=$1
@@ -416,9 +431,7 @@ in
         mkdir -p "$(dirname "$_target")"
         "${pkgs.coreutils}/bin/cp" "$_source" "$_target"
       }
-      _seed_local "$HOME/.hermes/config.yaml" "${overlay.selectFile "hermes" "config.yaml"}"
       _seed_local "$HOME/.hermes/SOUL.md" "${overlay.selectFile "hermes" "SOUL.md"}"
-      _seed_local "$HOME/.hermes/profiles/gateway/config.yaml" "${overlay.selectFile "hermes" "profiles/gateway/config.yaml"}"
       _seed_local "$HOME/.hermes/profiles/gateway/SOUL.md" "${overlay.selectFile "hermes" "SOUL.md"}"
 
       . "${activationBundle}/src/scripts/lib/lib.sh"

@@ -122,8 +122,8 @@ properties:
     - resource: Microsoft.Windows.Settings/TaskScheduler
       directives:
         description: >-
-          Daily quick Hermes backup at 12:00 local time. Upstream keeps native
-          snapshots in HERMES_HOME/state-snapshots with its own retention.
+          Daily quick Hermes backup at 12:00 local time. Native snapshots in
+          HERMES_HOME/state-snapshots use upstream keep 20.
       settings:
         TaskPath: \nucleus\
         TaskName: hermes-backup-quick

@@ -5,7 +5,7 @@
 .DESCRIPTION
   Full archives go under data/hermes-agent/backups with a generated name and
   upstream retention of three. Quick backups stay in HERMES_HOME/state-snapshots
-  with upstream retention and receive no output path or retention flag.
+  under upstream keep 20 and receive no output path or retention flag.
 
 .EXAMPLE
   ./hermes-backup.ps1 -Mode full

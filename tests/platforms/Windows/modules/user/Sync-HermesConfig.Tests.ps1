@@ -114,6 +114,8 @@ Describe 'Sync-HermesConfig harness-bridge plugin link' {
         }
         $script:hermesExpectedEnvLines = @($script:hermesCatalogSecrets | ForEach-Object { "$($_.envVar)=fixture:$($_.name)" })
         $script:hermesDecryptCalls = @()
+        $script:hermesRestoreCalls = 0
+        $script:restoreSawSeededConfig = $false
         function Get-HermesDecryptedUserSecret {
             [CmdletBinding()]
             param(
@@ -143,17 +145,19 @@ Describe 'Sync-HermesConfig harness-bridge plugin link' {
         $gatewayHome = Join-Path $hermesHome 'profiles\gateway'
         $script:hermesCliSkillsPath = Join-Path $hermesHome 'skills'
         $script:hermesRepoLink = Join-Path $hermesHome 'repo'
-        $script:hermesSeededFiles = @(
-            (Join-Path $hermesHome 'config.yaml'),
+        $script:hermesConfigLinks = @{
+            (Join-Path $hermesHome 'config.yaml') = 'config.yaml'
+            (Join-Path $gatewayHome 'config.yaml') = 'profiles/gateway/config.yaml'
+        }
+        $script:hermesSoulFiles = @(
             (Join-Path $hermesHome 'SOUL.md'),
-            (Join-Path $gatewayHome 'config.yaml'),
             (Join-Path $gatewayHome 'SOUL.md')
         )
         $script:hermesEnvPaths = @(
             (Join-Path $hermesHome '.env'),
             (Join-Path $gatewayHome '.env')
         )
-        $script:hermesLinkPaths = @($script:hermesRepoLink) + @($script:hermesCliSkillSources.Keys) + @($script:hermesGatewaySkillSources.Keys)
+        $script:hermesLinkPaths = @($script:hermesRepoLink) + @($script:hermesConfigLinks.Keys) + @($script:hermesCliSkillSources.Keys) + @($script:hermesGatewaySkillSources.Keys)
 
         # A stand-in hermes CLI lets the autostart case reach the plugin gate
         # without leaving the test host; an enabled plugin needs no further
@@ -234,6 +238,11 @@ Describe 'Sync-HermesConfig harness-bridge plugin link' {
         $script:scmRemovals = 0
         $script:runValues = @{}
         $script:runValueRemovals = @()
+        Mock Invoke-HermesRestore {
+            $script:hermesRestoreCalls++
+            $seeded = @($script:hermesConfigLinks.Keys | Where-Object { Test-Path -LiteralPath $_ })
+            if ($seeded.Count -gt 0) { $script:restoreSawSeededConfig = $true }
+        }
         function Invoke-HermesGatewayServiceRemoval { $script:scmRemovals++ }
         function Invoke-HermesGatewayRunValueWrite {
             param([string]$Name, [string]$Command)
@@ -253,7 +262,7 @@ Describe 'Sync-HermesConfig harness-bridge plugin link' {
                     }
                 }
                 $seededFiles = @{}
-                foreach ($path in $script:hermesSeededFiles) {
+                foreach ($path in $script:hermesSoulFiles) {
                     if (Test-Path -LiteralPath $path -PathType Leaf) {
                         $seededFiles[$path] = Get-Content -LiteralPath $path -Raw
                     }
@@ -289,10 +298,16 @@ Describe 'Sync-HermesConfig harness-bridge plugin link' {
         $script:runValueRemovals = @()
         $script:runTimeHermesLayout = $null
         $script:hermesDecryptCalls = @()
+        $script:hermesRestoreCalls = 0
+        $script:restoreSawSeededConfig = $false
         Write-HermesSkillRegistryFixture
         Clear-HermesTestPath -Path $script:pluginLink
         Clear-HermesTestPath -Path $script:hermesCliSkillsPath
         Clear-HermesTestPath -Path (Join-Path (Join-Path $script:homeRoot '.hermes') 'profiles\gateway\skills')
+        foreach ($path in $script:hermesConfigLinks.Keys) {
+            Clear-HermesTestPath -Path $path
+        }
+        Clear-HermesTestPath -Path (Join-Path $script:managedHermesHome 'state.db')
     }
 
     It 'replaces the SCM service with a per-user gateway Run value' {
@@ -375,18 +390,41 @@ Describe 'Sync-HermesConfig harness-bridge plugin link' {
         $script:runValueRemovals[0] | Should -Be 'nucleus-hermes-gateway'
     }
 
-    It 'seeds local files once and leaves later edits alone' {
+    It 'links both config.yaml files and seeds SOUL.md once' {
         Sync-HermesConfig -Enabled:$true -User 'testuser' -RepoRoot $script:repoRoot > $null
-        foreach ($path in $script:hermesSeededFiles) {
+        foreach ($path in $script:hermesSoulFiles) {
             (Get-Item -LiteralPath $path -Force).LinkType | Should -BeNullOrEmpty -Because "$path is a real file"
         }
+        foreach ($path in $script:hermesConfigLinks.Keys) {
+            $item = Get-Item -LiteralPath $path -Force
+            $item.LinkType | Should -Be 'SymbolicLink' -Because "$path links into the repo"
+            $repoRel = "src\users\default\hermes\" + ($script:hermesConfigLinks[$path] -replace '/', '\')
+            $item.Target | Should -Be (Join-Path $script:repoRoot $repoRel)
+        }
 
-        $cliConfig = $script:hermesSeededFiles[0]
-        Set-Content -LiteralPath $cliConfig -Value 'operator: edited' -NoNewline
+        $soul = $script:hermesSoulFiles[0]
+        Set-Content -LiteralPath $soul -Value 'operator: edited' -NoNewline
         Sync-HermesConfig -Enabled:$true -User 'testuser' -RepoRoot $script:repoRoot > $null
 
-        (Get-Content -LiteralPath $cliConfig -Raw) | Should -Be 'operator: edited'
-        $script:hermesProtectionEvents | Should -Not -Contain "set:$cliConfig"
+        (Get-Content -LiteralPath $soul -Raw) | Should -Be 'operator: edited'
+        $script:hermesProtectionEvents | Should -Not -Contain "set:$soul"
+    }
+
+    It 'restores a fresh home from the newest full archive before seeding' {
+        Sync-HermesConfig -Enabled:$true -User 'testuser' -RepoRoot $script:repoRoot > $null
+
+        $script:hermesRestoreCalls | Should -Be 1
+        $script:restoreSawSeededConfig | Should -BeFalse
+
+        $stateDb = Join-Path $script:managedHermesHome 'state.db'
+        $null = New-Item -ItemType File -Path $stateDb -Force  # check-suppress:suppression_doc: New-Item returns FileInfo, discarded in test setup
+        try {
+            $script:hermesRestoreCalls = 0
+            Sync-HermesConfig -Enabled:$true -User 'testuser' -RepoRoot $script:repoRoot > $null
+            $script:hermesRestoreCalls | Should -Be 0
+        } finally {
+            Clear-HermesTestPath -Path $stateDb
+        }
     }
 
     It 'removes stale gateway autostart when symlink privilege is denied' {
@@ -426,9 +464,13 @@ Describe 'Sync-HermesConfig harness-bridge plugin link' {
         $layout = $script:runTimeHermesLayout
         $layout | Should -Not -BeNullOrEmpty
         (Get-Item -LiteralPath $script:managedHermesHome -Force).LinkType | Should -BeNullOrEmpty
-        foreach ($path in $script:hermesSeededFiles) {
+        foreach ($path in $script:hermesSoulFiles) {
             $layout.SeededFiles.ContainsKey($path) | Should -BeTrue -Because "expected a seeded file at $path when the Run value was written"
             $layout.Links.ContainsKey($path) | Should -BeFalse -Because "$path is a local file, not a link"
+        }
+        foreach ($path in $script:hermesConfigLinks.Keys) {
+            $layout.Links.ContainsKey($path) | Should -BeTrue -Because "expected a config symlink at $path when the Run value was written"
+            $layout.Links[$path].LinkType | Should -Be 'SymbolicLink'
         }
         foreach ($path in $script:hermesLinkPaths) {
             $layout.Links.ContainsKey($path) | Should -BeTrue -Because "expected a link at $path when the Run value was written"
