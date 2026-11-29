@@ -153,6 +153,7 @@ $EnablePiExtensionsParity = -not $noUserStateParity
 $EnableOpenCodeConfigParity = -not $noUserStateParity
 $EnableSuperpowersParity = -not $noUserStateParity
 $EnableDeepFilterNetModelParity = -not $noUserStateParity
+$EnableQmdModelsParity = -not $noUserStateParity
 $EnableWhisperModelParity = -not $noUserStateParity
 $EnableNltkCorpusParity = -not $noUserStateParity
 $EnableBunParity = -not $noUserStateParity
@@ -308,6 +309,7 @@ try {
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-OpenCodeConfig.ps1")
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-SuperpowersPlugin.ps1")
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-DeepFilterNetModel.ps1")
+. (Join-Path -Path $userModuleDir -ChildPath "Sync-QmdModels.ps1")
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-WhisperModel.ps1")
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-NltkCorpus.ps1")
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-SymlinkManifest.ps1")
@@ -689,6 +691,7 @@ $superpowersSkillsSource = Join-Path -Path (Get-NucleusUserRoot) -ChildPath 'plu
 Sync-AgentsConfig -RepoRoot $repoRoot -User $sessionUser -Enabled:$EnableAgentsConfigParity
 Sync-SuperpowersPlugin -RepoRoot $repoRoot -Enabled:$EnableSuperpowersParity
 Sync-DeepFilterNetModel -RepoRoot $repoRoot -Enabled:$EnableDeepFilterNetModelParity
+Sync-QmdModel -RepoRoot $repoRoot -Enabled:$EnableQmdModelsParity
 Sync-WhisperModel -RepoRoot $repoRoot -Enabled:$EnableWhisperModelParity
 Sync-NltkCorpus -RepoRoot $repoRoot -Enabled:$EnableNltkCorpusParity
 Sync-OpenCodeConfig -RepoRoot $repoRoot -User $sessionUser -Enabled:$EnableOpenCodeConfigParity

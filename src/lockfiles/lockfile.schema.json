@@ -143,7 +143,7 @@
           },
           "url": {
             "description": "Download URL, which must embed the revision.",
-            "pattern": "^https://",
+            "pattern": "^https://[^/]+/.*/resolve/[0-9a-f]{40}/.+$",
             "type": "string"
           }
         },

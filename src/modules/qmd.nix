@@ -46,6 +46,11 @@ in
 
   config = mkIf cfg.provisionModels {
     home.activation.fetchQmdModels = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+      # QMD_CONFIG_DIR and INDEX_PATH point here; the pinned index is durable
+      # state, not a cache, so both parents must exist before the first run.
+      "${pkgs.coreutils}/bin/mkdir" -p \
+        "${nucleusUserRoot}/config/qmd" \
+        "${nucleusUserRoot}/state/qmd"
       "${activationBundle}/src/scripts/agents/provision-qmd-models.sh" \
         "${nucleusUserRoot}/models/qmd" \
         "${pkgs.coreutils}/bin/sha256sum" \

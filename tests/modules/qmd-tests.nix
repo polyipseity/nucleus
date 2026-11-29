@@ -5,7 +5,10 @@
 #   - the schema declares qmd as a property and a required root field
 #   - the Home Manager module and activation copy script exist and are wired
 #   - the qmd option defaults to true and fetchurl is used for each pin
+#   - POSIX activation and the Windows sync module create the model, config,
+#     and state roots; apply.ps1 wires the Windows module with an enable toggle
 #   - qmd model, config, and index environment variables reach all hosts
+#   - the schema requires a 40-character resolve revision in every qmd URL
 #   - the step 12 curl-provisioning pattern is present in both step twins
 #
 # Run with:
@@ -57,6 +60,10 @@ let
 
   schemaHasProperty = lib.hasAttrByPath [ "properties" "qmd" ] schema;
   schemaRequiresSection = lib.elem "qmd" (schema.required or [ ]);
+  schemaUrlPattern = schema.properties.qmd.additionalProperties.properties.url.pattern or "";
+  schemaPinsResolveRevision =
+    lib.hasPrefix "^https://" schemaUrlPattern
+    && lib.hasInfix "/resolve/[0-9a-f]{40}/" schemaUrlPattern;
 
   modulePath = "src/modules/qmd.nix";
   moduleText = if hasPath modulePath then readRepo modulePath else "";
@@ -67,6 +74,23 @@ let
   fetchurlWired = lib.hasInfix "pkgs.fetchurl" moduleText;
   activationWired = lib.hasInfix "fetchQmdModels" moduleText;
   modelsTargetWired = lib.hasInfix "models/qmd" moduleText;
+  posixCreatesParents =
+    lib.hasInfix "mkdir" moduleText
+    && lib.hasInfix "config/qmd" moduleText
+    && lib.hasInfix "state/qmd" moduleText;
+
+  syncPath = "src/platforms/Windows/modules/user/Sync-QmdModels.ps1";
+  syncText = if hasPath syncPath then readRepo syncPath else "";
+  applyText = readRepo "src/hosts/Windows/apply.ps1";
+  syncReadsPins = lib.hasInfix "lockfile.qmd" syncText;
+  syncCreatesParents =
+    lib.hasInfix "'models\\qmd'" syncText
+    && lib.hasInfix "'config\\qmd'" syncText
+    && lib.hasInfix "'state\\qmd'" syncText;
+  applyWiresSync =
+    lib.hasInfix "Sync-QmdModels.ps1" applyText
+    && lib.hasInfix "Sync-QmdModel -RepoRoot" applyText
+    && lib.hasInfix "$EnableQmdModelsParity" applyText;
 
   envText = readRepo "src/modules/lib/env-secrets.nix";
   dscText = readRepo "src/hosts/Windows/user/env.dsc.yml";
@@ -103,6 +127,12 @@ let
     (assert' (envVarWired "QMD_CONFIG_DIR") "QMD_CONFIG_DIR must be catalogued and set on Windows")
     (assert' (envVarWired "INDEX_PATH") "INDEX_PATH must be catalogued and set on Windows")
     (assert' (lib.hasInfix "state/qmd/index.sqlite" envText) "the managed index must live at state/qmd/index.sqlite")
+    (assert' posixCreatesParents "the POSIX activation must create the managed config and state parents")
+    (assert' (hasPath syncPath) "src/platforms/Windows/modules/user/Sync-QmdModels.ps1 must exist")
+    (assert' syncReadsPins "the Windows sync module must read the lockfile qmd pins")
+    (assert' syncCreatesParents "the Windows sync module must create the model, config, and state roots")
+    (assert' applyWiresSync "apply.ps1 must dot-source, enable, and call Sync-QmdModel")
+    (assert' schemaPinsResolveRevision "the qmd URL schema must require a /resolve/40-hex-revision/ path")
     (assert' srtWired "srt must allow the HuggingFace CDN domains")
     (assert' curlPatternWired "step 12 must reject new curl-based artifact provisioning in both twins")
   ]
