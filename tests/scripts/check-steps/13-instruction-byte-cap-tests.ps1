@@ -64,9 +64,10 @@ function New-ByteCapFixture {
   $instructions = Join-Path $root '.agents/instructions'
   $null = New-Item -ItemType Directory -Path $instructions -Force
   $null = New-Item -ItemType SymbolicLink -Path (Join-Path $root 'src') -Target (Join-Path $repoRoot 'src')
+  $null = New-Item -ItemType SymbolicLink -Path (Join-Path $root '.agents/skills') -Target (Join-Path $repoRoot '.agents/skills')
   $null = New-Item -ItemType SymbolicLink -Path (Join-Path $instructions 'upstream-workarounds.instructions.md') -Target (Join-Path $repoRoot '.agents/instructions/upstream-workarounds.instructions.md')
-  # WHY: the staleness sub-check reads the registry through the src link to
-  # the live tree; only the instruction pointer is fixture-local.
+  # WHY: the staleness sub-check reads the registry from the project skill tree
+  # through a link to the live tree; only the instruction pointer is fixture-local.
   $upstreamTarget = Join-Path $repoRoot '.agents/instructions/upstream-workarounds.instructions.md'
   $upstreamSize = (Get-Item -LiteralPath $upstreamTarget).Length
   $conditionalSize = if ($OverCap) { 20000 } else { 100000 - 2000 - 60000 - 30000 - $upstreamSize }

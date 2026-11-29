@@ -345,14 +345,14 @@ function Sync-HermesConfig {
   $managedHermesHome = $hermesSymlinkTarget
   $hermesPluginRelPath = 'plugins\harness-bridge'
   # WHY mirrored from hermes-agent.nix: the gateway profile carries the same six
-  # user-scope bundles as the CLI, so the overlay paths are resolved per host.
+  # project-scope bundles as the CLI, so the paths resolve from the repo root.
   $hermesSkillNames = @(
-    'nucleus-citation-reference'
-    'nucleus-harness-reference'
-    'nucleus-platform-reference'
-    'nucleus-policy-reference'
-    'nucleus-service-reference'
-    'nucleus-vm-reference'
+    'nucleus-citation'
+    'nucleus-harness'
+    'nucleus-platform'
+    'nucleus-policy'
+    'nucleus-service'
+    'nucleus-vm'
   )
   $pluginLink = Join-Path -Path (Join-Path -Path $managedHermesHome -ChildPath 'plugins') -ChildPath 'harness-bridge'
 
@@ -476,7 +476,7 @@ function Sync-HermesConfig {
     New-Item -ItemType Directory -Path $gatewaySkillsDir -Force > $null
   }
   foreach ($name in $hermesSkillNames) {
-    $skillSource = Resolve-UserConfigFile -User $User -ConfigName 'agents' -RelativePath "skills/$name" -RepoRoot $RepoRoot
+    $skillSource = Join-Path -Path $RepoRoot -ChildPath ".agents\skills\$name"
     Deploy-HermesDirectoryLink -Name "hermes-gateway-$name" -SourcePath $skillSource -LinkPath (Join-Path -Path $gatewaySkillsDir -ChildPath $name)
   }
 

@@ -1,5 +1,5 @@
 ---
-name: nucleus-citation-reference
+name: nucleus-citation
 description: Use when a repo comment or document needs an external citation, when writing documentation, comment annotations, embedded content, or when checking tooling and validation instructions.
 ---
 

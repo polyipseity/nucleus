@@ -1,5 +1,5 @@
 ---
-name: nucleus-harness-reference
+name: nucleus-harness
 description: Use when a prompt names a harness capability, when working on agents and skills provisioning or harness bridge hooks, prompt tools, sandbox context, or comparing harness surfaces.
 ---
 

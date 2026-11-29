@@ -1,5 +1,5 @@
 ---
-name: nucleus-service-reference
+name: nucleus-service
 description: Use when adding or reviewing a nucleus service, classifying a periodic oneshot, or auditing which supervisor owns crash recovery, liveness, or repair.
 ---
 

@@ -63,6 +63,6 @@ Managed adapters are recorded in `src/modules/configs/harness-capabilities.json`
 
 The local CLI profile uses `~/.hermes/config.yaml`, `~/.hermes/SOUL.md`, `~/.hermes/.env`, and `~/.hermes/skills/`. The gateway profile uses `~/.hermes/profiles/gateway/config.yaml`, `~/.hermes/profiles/gateway/SOUL.md`, `~/.hermes/profiles/gateway/.env`, and `~/.hermes/profiles/gateway/skills/`. Each profile reads its own `.env`. Use `hermes model` for the CLI model picker and `hermes --profile gateway gateway status` for the gateway.
 
-The six nucleus skill bundles live in `src/users/default/agents/skills/<name>/SKILL.md`: `nucleus-citation-reference`, `nucleus-harness-reference`, `nucleus-platform-reference`, `nucleus-policy-reference`, `nucleus-service-reference`, and `nucleus-vm-reference`. Hermes gets relative symlinks at `src/users/default/hermes/skills/<name>` that point at `../../agents/skills/<name>`. On POSIX hosts, apply seeds those bundles into both Hermes profiles.
+The six nucleus skill bundles live in `.agents/skills/<name>/SKILL.md`: `nucleus-citation`, `nucleus-harness`, `nucleus-platform`, `nucleus-policy`, `nucleus-service`, and `nucleus-vm`. Hermes links resolve those project-scope bundles into both the CLI and gateway profiles. On POSIX hosts, apply seeds the bundles into both Hermes profiles.
 
 On Windows, apply writes the gateway autostart to the HKCU Run value `nucleus-hermes-gateway` with the command `hermes --profile gateway gateway run --replace`. Log off and on after a command change.

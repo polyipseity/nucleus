@@ -643,6 +643,33 @@ Register-Step -Id "repo-policy-pattern" -Name "Repository policy (pattern-based)
     Write-Message "python interpreter policy passed."
   }
 
+  # Project instructions cite project-scope bundles. One stale path proves the
+  # split regressed, so the scan reads every instruction in both modes.
+  Write-Message "--- instruction skill scope ---"
+  $issErrors = 0
+  $issDir = Join-Path $r '.agents\instructions'
+  $issFiles = @()
+  if (Test-Path -LiteralPath $issDir -PathType Container) {
+    $issFiles = @(Get-ChildItem -LiteralPath $issDir -File -Filter '*.md' | Select-GitIgnored)
+  }
+  $issPattern = [regex]::Escape('src/users/default/agents/skills/')
+  foreach ($issFile in $issFiles) {
+    $issRel = $issFile.Substring($r.Length + 1) -replace '\\', '/'
+    $issLines = @(Get-Content -LiteralPath $issFile)
+    for ($issI = 0; $issI -lt $issLines.Count; $issI++) {
+      if ($issLines[$issI] -match $issPattern) {
+        Write-ErrorMessage "instruction skill scope: '$issRel`:$($issI + 1)' references src/users/default/agents/skills/; use .agents/skills/ instead (agents-and-skills.instructions.md)"
+        $issErrors++
+      }
+    }
+  }
+  if ($issErrors -gt 0) {
+    Write-ErrorMessage "instruction skill scope check failed with $issErrors error(s)"
+    $failed = $true
+  } else {
+    Write-Message "instruction skill scope passed."
+  }
+
   if ($failed) {
     Write-ErrorMessage "repository policy (pattern-based) check failed"
     return $false

@@ -526,6 +526,35 @@ try {
   } else {
     Assert-Pass 'step 12: plain shebang and reasoned future import pass'
   }
+
+  # 14. Project instructions may not point back into the user-scope skill tree.
+  #     WHY a fixture root: the rule reads .agents/instructions and nothing else.
+  $issRoot = Join-Path -Path $fixtureDir -ChildPath 'iss-root'
+  $issInstructions = Join-Path -Path $issRoot -ChildPath '.agents/instructions'
+  New-Item -ItemType Directory -Path $issInstructions -Force > $null
+  Set-Content -Path (Join-Path -Path $issInstructions -ChildPath 'scope.instructions.md') -Value 'Details: src/users/default/agents/skills/nucleus-platform-reference/references/testing.md'
+  $issViolation = Invoke-CapturedStepAction -ContextValues @{
+    HasArgs = $true; RepoRoot = $issRoot; PositionalArgs = @(); NixFiles = @()
+  } -PushLocationPath $issRoot
+  $issFinding = "instruction skill scope: '.agents/instructions/scope.instructions.md:1'"
+  if ($issViolation.Output -notmatch [regex]::Escape($issFinding) -or
+    $issViolation.Output -notlike '*instruction skill scope check failed*') {
+    Assert-Fail 'step 12: project instruction referencing the user skill tree' "exit $($issViolation.Status); $($issViolation.Output.Trim())"
+  } else {
+    Assert-Pass 'step 12: project instruction referencing the user skill tree is reported'
+  }
+
+  # 15. A project-scope reference passes the same rule.
+  Set-Content -Path (Join-Path -Path $issInstructions -ChildPath 'scope.instructions.md') -Value 'Details: .agents/skills/nucleus-platform/references/testing.md'
+  $issAllowed = Invoke-CapturedStepAction -ContextValues @{
+    HasArgs = $true; RepoRoot = $issRoot; PositionalArgs = @(); NixFiles = @()
+  } -PushLocationPath $issRoot
+  if ($issAllowed.Output -match 'instruction skill scope: ' -or
+    $issAllowed.Output -notmatch 'instruction skill scope passed\.') {
+    Assert-Fail 'step 12: project instruction referencing a project skill' "exit $($issAllowed.Status); $($issAllowed.Output.Trim())"
+  } else {
+    Assert-Pass 'step 12: project instruction referencing a project skill passes'
+  }
 } finally {
   if (Test-Path -LiteralPath $fixtureDir) {
     Remove-Item -Path $fixtureDir -Recurse -Force

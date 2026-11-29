@@ -32,7 +32,7 @@ Inspect the tree before assuming files, tests, or commands. Keep this file short
 - Git scope: "global" is `git --system`, "user" is `git --global`; never use "global" for `--global` (`git-scope-terminology.instructions.md`).
 - Share POSIX behavior in shared modules. Windows uses PowerShell, POSIX uses bash, never bash on Windows; parity across all three hosts comes first (`cross-host-feature-parity.instructions.md`).
 - Centralize daemon and service restarts per OS; restart each daemon at most once per activation.
-- Services are persistent daemons by default; firing policy is in `src/users/default/agents/skills/nucleus-service-reference/references/service-firing-policy.md`.
+- Services are persistent daemons by default; firing policy is in `.agents/skills/nucleus-service/references/service-firing-policy.md`.
 - `lockfile.json` must not duplicate `flake.lock`; `suggestions.vscode` is the sole exception. See `lockfile-enforcement.instructions.md`.
 - Sort unordered lists alphabetically; preserve semantic or load order. Service lists stay hand-written in declared order (alphabetical by name, PDF presets quality-descending), never auto-sorted.
 - Sentence case for user-facing labels (`documentation.instructions.md`). YAML uses `.yml`, except required `.sops.yaml`.

@@ -225,23 +225,21 @@ names = re.findall(r'"([^"]+)"', names_block.group(1))
 if not names:
     raise SystemExit("hermesSkillNames has no entries")
 
-# Bundles are nested under agents/skills, so selectFile must split the path.
-if 'overlay.selectFile "agents" "skills/${name}"' not in text:
-    raise SystemExit("skill seeding does not select agents/skills/${name}")
-if 'overlay.selectFirstLevelEntry "agents"' in text:
-    raise SystemExit('skill seeding still calls selectFirstLevelEntry "agents"')
+# Bundles live at project scope and the seed takes a repo-relative path.
+if '".agents/skills/${name}"' not in text:
+    raise SystemExit('skill seeding does not use .agents/skills/${name}')
 if 'overlay.selectFirstLevelEntry "hermes" "skills"' not in text:
     raise SystemExit('hermes skills directory must still use selectFirstLevelEntry "hermes" "skills"')
 
-skills_dir = repo / "src/users/default/agents/skills"
+skills_dir = repo / ".agents/skills"
 for name in names:
     if not (skills_dir / name).is_dir():
-        raise SystemExit(f"no skill bundle at src/users/default/agents/skills/{name}")
+        raise SystemExit(f"no skill bundle at .agents/skills/{name}")
 PY
 )"; then
-  assert_pass "skill bundles resolve through agents/skills"
+  assert_pass "skill bundles resolve through .agents/skills"
 else
-  assert_fail "skill bundles resolve through agents/skills" "$_skill_check"
+  assert_fail "skill bundles resolve through .agents/skills" "$_skill_check"
 fi
 
 finish_tests

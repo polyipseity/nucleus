@@ -114,12 +114,12 @@ let
   hermesEnvContent = hermesSecretUtils.renderHermesEnv config.sops.placeholder hermesUserSecrets;
 
   hermesSkillNames = [
-    "nucleus-citation-reference"
-    "nucleus-harness-reference"
-    "nucleus-platform-reference"
-    "nucleus-policy-reference"
-    "nucleus-service-reference"
-    "nucleus-vm-reference"
+    "nucleus-citation"
+    "nucleus-harness"
+    "nucleus-platform"
+    "nucleus-policy"
+    "nucleus-service"
+    "nucleus-vm"
   ];
 in
 {
@@ -248,7 +248,7 @@ in
       "$_seed" "$HOME/.hermes/profiles/gateway/SOUL.md" \
         "${overlay.toRepoRelPath (overlay.selectFile "hermes" "SOUL.md")}" "${hostName}"
       ${lib.concatMapStringsSep "\n" (name: ''
-        _skill_source="${overlay.toRepoRelPath (overlay.selectFile "agents" "skills/${name}")}"
+        _skill_source=".agents/skills/${name}"
         # The seeded skills directory already carries relative links for the CLI.
         if [ ! -e "$HOME/.hermes/skills/${name}" ] && [ ! -L "$HOME/.hermes/skills/${name}" ]; then
           "$_seed" "$HOME/.hermes/skills/${name}" "$_skill_source" "${hostName}"

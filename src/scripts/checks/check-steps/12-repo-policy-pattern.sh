@@ -26,6 +26,7 @@ _POLICY_PATTERN_CHECKS=(
   "envrc ban policy|run_envrc_ban_policy|files"
   "prompt template contract|run_prompt_template_contract|files"
   "python interpreter policy|run_python_interpreter_policy|files"
+  "instruction skill scope|run_instruction_skill_scope_policy|files"
 )
 
 run_repo_policy_pattern() {
@@ -710,5 +711,40 @@ run_python_interpreter_policy() {
     return 1
   fi
   say "python interpreter policy passed."
+  return 0
+}
+
+# Project instructions cite project-scope skill bundles. A line pointing back
+# into the user overlay hides the split, so the scan reads every project
+# instruction in both modes: one stale path proves the regression.
+run_instruction_skill_scope_policy() {
+  local _repo_root="$2"
+  shift 2
+  cd "$_repo_root" || return 1
+
+  local _iss_errors=0
+  local _iss_dir=".agents/instructions"
+  local _iss_files=()
+  if [ -d "$_iss_dir" ]; then
+    mapfile -t _iss_files < <(find "$_iss_dir" -maxdepth 1 -type f -name '*.md' -print | sort)
+  fi
+
+  local _f _hits _hit _line
+  for _f in "${_iss_files[@]}"; do
+    if _hits=$(grep -nF 'src/users/default/agents/skills/' "$_f"); then
+      while IFS= read -r _hit; do
+        [ -n "$_hit" ] || continue
+        _line="${_hit%%:*}"
+        _iss_errors=$((_iss_errors + 1))
+        error "instruction skill scope: '$_f:$_line' references src/users/default/agents/skills/; use .agents/skills/ instead (agents-and-skills.instructions.md)"
+      done <<<"$_hits"
+    fi
+  done
+
+  if [ "$_iss_errors" -gt 0 ]; then
+    error "instruction skill scope check failed with $_iss_errors error(s)"
+    return 1
+  fi
+  say "instruction skill scope passed."
   return 0
 }

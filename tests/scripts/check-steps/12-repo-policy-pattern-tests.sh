@@ -1611,6 +1611,72 @@ test_step12_python_extensionless_shebang_fails() {
   return 0
 }
 
+# --- instruction skill scope policy behavioral tests ---
+
+# Project instructions cite project-scope bundles. A stale link back to the
+# user-scope tree hides the split, so the rule reads .agents/instructions only.
+test_step12_instruction_scope_old_user_path_fails() {
+  local _tmp _out _ret
+  _tmp=$(mktemp -d)
+  mkdir -p "$_tmp/.agents/instructions"
+  # shellcheck disable=SC2016 # reason: the fixture writes literal backticks, not a shell expansion
+  printf '%s\n' 'Details: `src/users/default/agents/skills/nucleus-platform-reference/references/testing.md`.' >"$_tmp/.agents/instructions/testing.instructions.md"
+  _out=$(mktemp)
+  run_instruction_skill_scope_policy false "$_tmp" >"$_out" 2>&1
+  _ret=$?
+  if [ "$_ret" -eq 0 ] || ! grep -qF "instruction skill scope: '.agents/instructions/testing.instructions.md:1'" "$_out"; then
+    echo "FAIL: an instruction reference to the user skill tree must fail and name its file and line"
+    cat "$_out"
+    rm -rf "$_tmp"
+    rm -f "$_out"
+    return 1
+  fi
+  rm -rf "$_tmp"
+  rm -f "$_out"
+  return 0
+}
+
+test_step12_instruction_scope_project_path_passes() {
+  local _tmp _out _ret
+  _tmp=$(mktemp -d)
+  mkdir -p "$_tmp/.agents/instructions"
+  # shellcheck disable=SC2016 # reason: the fixture writes literal backticks, not a shell expansion
+  printf '%s\n' 'Details: `.agents/skills/nucleus-platform/references/testing.md`.' >"$_tmp/.agents/instructions/testing.instructions.md"
+  _out=$(mktemp)
+  run_instruction_skill_scope_policy false "$_tmp" >"$_out" 2>&1
+  _ret=$?
+  if [ "$_ret" -ne 0 ] || ! grep -qF 'instruction skill scope passed.' "$_out"; then
+    echo "FAIL: a project-scope skill reference must pass"
+    cat "$_out"
+    rm -rf "$_tmp"
+    rm -f "$_out"
+    return 1
+  fi
+  rm -rf "$_tmp"
+  rm -f "$_out"
+  return 0
+}
+
+test_step12_instruction_scope_user_instructions_out_of_scope() {
+  local _tmp _out _ret
+  _tmp=$(mktemp -d)
+  mkdir -p "$_tmp/src/users/default/agents/instructions"
+  printf '%s\n' 'source: src/users/default/agents/skills/nucleus-platform-reference/references/testing.md' >"$_tmp/src/users/default/agents/instructions/probe.md"
+  _out=$(mktemp)
+  run_instruction_skill_scope_policy false "$_tmp" >"$_out" 2>&1
+  _ret=$?
+  if [ "$_ret" -ne 0 ] || ! grep -qF 'instruction skill scope passed.' "$_out"; then
+    echo "FAIL: only project instructions are in scope; user-scope files may cite user skills"
+    cat "$_out"
+    rm -rf "$_tmp"
+    rm -f "$_out"
+    return 1
+  fi
+  rm -rf "$_tmp"
+  rm -f "$_out"
+  return 0
+}
+
 failures=0
 for test in \
   test_step12_python_python3_shebang_fails \
@@ -1668,7 +1734,10 @@ for test in \
   test_step12_envrc_ban_nested_fails \
   test_step12_envrc_ban_clean_tree_passes \
   test_step12_envrc_ban_scoped_mode_fails \
-  test_step12_envrc_ban_pruned_decoys_ignored; do
+  test_step12_envrc_ban_pruned_decoys_ignored \
+  test_step12_instruction_scope_old_user_path_fails \
+  test_step12_instruction_scope_project_path_passes \
+  test_step12_instruction_scope_user_instructions_out_of_scope; do
   if ! $test; then
     failures=$((failures + 1))
   fi

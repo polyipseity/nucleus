@@ -1,5 +1,5 @@
 ---
-name: nucleus-policy-reference
+name: nucleus-policy
 description: Use when auditing allowlists or denylists, lockfiles, package and supply-chain policy, output handling, file deletion safety, or fixing PSScriptAnalyzer findings.
 ---
 

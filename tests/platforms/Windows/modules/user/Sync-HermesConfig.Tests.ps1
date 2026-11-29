@@ -52,13 +52,13 @@ Describe 'Sync-HermesConfig harness-bridge plugin link' {
         $null = Set-Content -Path (Join-Path $pluginSourceDir 'plugin.yaml') -Value 'name: harness-bridge' -NoNewline  # check-suppress:suppression_doc: Set-Content returns nothing useful, discarded in test setup
         $script:pluginSource = $pluginSourceDir
 
-        # The same first-level overlay entries POSIX seeds before gateway start.
+        # The same project-scope bundles POSIX seeds before gateway start.
         # The catalog is read from the real default domain, then extended with
         # entries that must not reach either .env file.
         $script:hermesSkillNames = @(
-            'nucleus-citation-reference', 'nucleus-harness-reference',
-            'nucleus-platform-reference', 'nucleus-policy-reference',
-            'nucleus-service-reference', 'nucleus-vm-reference'
+            'nucleus-citation', 'nucleus-harness',
+            'nucleus-platform', 'nucleus-policy',
+            'nucleus-service', 'nucleus-vm'
         )
         $hermesOverlay = Join-Path $script:repoRoot 'src\users\default\hermes'
         foreach ($relative in @('config.yaml', 'SOUL.md', 'profiles\gateway\config.yaml')) {
@@ -71,7 +71,7 @@ Describe 'Sync-HermesConfig harness-bridge plugin link' {
         $script:hermesGatewaySkillSources = @{}
         $gatewaySkillsHome = Join-Path (Join-Path (Join-Path $script:homeRoot '.hermes') 'profiles\gateway') 'skills'
         foreach ($name in $script:hermesSkillNames) {
-            $source = Join-Path $script:repoRoot "src\users\default\agents\skills\$name"
+            $source = Join-Path $script:repoRoot ".agents\skills\$name"
             $null = New-Item -ItemType Directory -Path $source -Force  # check-suppress:suppression_doc: New-Item returns DirectoryInfo, discarded in test setup
             $script:hermesGatewaySkillSources[(Join-Path $gatewaySkillsHome $name)] = $source
         }

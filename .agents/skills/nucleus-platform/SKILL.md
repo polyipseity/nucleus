@@ -1,5 +1,5 @@
 ---
-name: nucleus-platform-reference
+name: nucleus-platform
 description: Use when working across macOS, NixOS, and Windows: host and platform naming, Nix or activation authoring, launchd, WinGet DSC, env vars, app autostart, command surface, GC, tests, and step runners.
 ---
 

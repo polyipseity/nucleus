@@ -1,5 +1,5 @@
 ---
-name: nucleus-vm-reference
+name: nucleus-vm
 description: Use when adding a VM, changing a VM manifest or port forward, debugging a host and guest backend, working with VM size strings, or running a VM workflow command.
 ---
 

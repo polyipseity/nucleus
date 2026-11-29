@@ -12,28 +12,30 @@ readonly REPO_ROOT
 
 section 1 "Hermes skill layout"
 
-for name in nucleus-citation-reference nucleus-harness-reference nucleus-platform-reference \
-  nucleus-policy-reference nucleus-service-reference nucleus-vm-reference; do
-  if test -f "$REPO_ROOT/src/users/default/agents/skills/$name/SKILL.md"; then
-    assert_pass "user skill exists: $name"
+# The links keep their old names here; the registry replace comes later.
+for topic in citation harness platform policy service vm; do
+  name="nucleus-$topic"
+  link_name="$name-reference"
+  if test -f "$REPO_ROOT/.agents/skills/$name/SKILL.md"; then
+    assert_pass "project skill exists: $name"
   else
-    assert_fail "user skill exists: $name" "missing src/users/default/agents/skills/$name/SKILL.md"
+    assert_fail "project skill exists: $name" "missing .agents/skills/$name/SKILL.md"
   fi
 
-  if test ! -e "$REPO_ROOT/.agents/skills/$name"; then
-    assert_pass "project skill removed: $name"
+  if test ! -e "$REPO_ROOT/src/users/default/agents/skills/$link_name"; then
+    assert_pass "user skill removed: $name"
   else
-    assert_fail "project skill removed: $name" ".agents/skills/$name still exists"
+    assert_fail "user skill removed: $name" "src/users/default/agents/skills/$link_name still exists"
   fi
 
-  link="$REPO_ROOT/src/users/default/hermes/skills/$name"
+  link="$REPO_ROOT/src/users/default/hermes/skills/$link_name"
   if test -L "$link"; then
     assert_pass "hermes skill symlink exists: $name"
   else
     assert_fail "hermes skill symlink exists: $name" "missing symlink $link"
   fi
 
-  if test "$(readlink "$link" 2>/dev/null)" = "../../agents/skills/$name"; then
+  if test "$(readlink "$link" 2>/dev/null)" = "../../../../../.agents/skills/$name"; then
     assert_pass "hermes skill symlink is relative: $name"
   else
     assert_fail "hermes skill symlink is relative: $name" "got '$(readlink "$link" 2>/dev/null)'"
