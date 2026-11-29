@@ -8,22 +8,17 @@ let
   moduleText = builtins.readFile ../../src/modules/hermes-agent.nix;
 
   # A small substring check keeps this suite pure: no nixpkgs import and no
-  # regex escaping of the Nix expressions the module must declare.
+  # regex escaping of the Nix expressions the module must declare. Builtins do
+  # the iteration: a Nix-level recursion here overflows max-call-depth on the
+  # full module text.
   contains =
     needle: haystack:
     let
       n = builtins.stringLength needle;
       h = builtins.stringLength haystack;
-      go =
-        i:
-        if i + n > h then
-          false
-        else if builtins.substring i n haystack == needle then
-          true
-        else
-          go (i + 1);
+      starts = builtins.genList (i: i) (if n > h then 0 else h - n + 1);
     in
-    go 0;
+    builtins.any (i: builtins.substring i n haystack == needle) starts;
 
   declarations = [
     "services.hermes-agent.settings.terminal.backend = \"local\""

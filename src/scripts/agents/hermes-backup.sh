@@ -2,6 +2,11 @@
 # Hermes backup entry point for scheduled tasks and manual use.
 set -euo pipefail
 
+SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)"
+# shellcheck source=../lib/bash-guard.sh
+. "$SCRIPT_DIR/../lib/bash-guard.sh"
+bash_guard_require 5 1 hermes-backup
+
 usage() {
   printf 'usage: hermes-backup.sh {full|quick}\n' >&2
   exit 2

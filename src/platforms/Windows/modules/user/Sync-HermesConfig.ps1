@@ -653,10 +653,22 @@ function Sync-HermesConfig {
   $env:HERMES_HOME = $managedHermesHome
 
   # A fresh home has no live state to protect, so populate it from the newest
-  # full archive before any seeding. An existing state.db skips the helper.
+  # full archive before any seeding. An existing state.db skips the helper, and
+  # a first-provision host with no archive or no CLI still seeds. The helper's
+  # own hard errors stay in place for a direct/manual restore.
   $stateDbPath = Join-Path -Path $hermesHomePath -ChildPath 'state.db'
   if (-not (Test-Path -LiteralPath $stateDbPath -PathType Leaf)) {
-    Invoke-HermesRestore
+    $backupDir = Join-Path -Path $hermesDataDir -ChildPath 'backups'
+    $fullArchives = @()
+    if (Test-Path -LiteralPath $backupDir -PathType Container) {
+      $fullArchives = @(Get-ChildItem -LiteralPath $backupDir -Filter 'hermes-backup-full-*.zip' -File)
+    }
+    $hermesCli = Get-HermesCliPath
+    if ($fullArchives.Count -gt 0 -and $null -ne $hermesCli) {
+      Invoke-HermesRestore
+    } else {
+      Write-NucleusNotice "[$label] no Hermes full archive or hermes CLI; skipping restore and continuing to seed"
+    }
   }
 
   # WHY: a Scheduled Task from an earlier `hermes gateway install` conflicts with

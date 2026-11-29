@@ -318,6 +318,7 @@ Describe 'Sync-HermesConfig harness-bridge plugin link' {
             Clear-HermesTestPath -Path $path
         }
         Clear-HermesTestPath -Path (Join-Path $script:managedHermesHome 'state.db')
+        Clear-HermesTestPath -Path (Join-Path -Path $script:homeRoot -ChildPath 'data\hermes-agent\backups')
     }
 
     It 'replaces the SCM service with a per-user gateway Run value' {
@@ -421,6 +422,11 @@ Describe 'Sync-HermesConfig harness-bridge plugin link' {
     }
 
     It 'restores a fresh home from the newest full archive before seeding' {
+        Mock Get-HermesCliPath { return $script:standInHermes }
+        $backupDir = Join-Path -Path $script:homeRoot -ChildPath 'data\hermes-agent\backups'
+        $null = New-Item -ItemType Directory -Path $backupDir -Force  # check-suppress:suppression_doc: New-Item returns DirectoryInfo, discarded in test setup
+        $null = New-Item -ItemType File -Path (Join-Path $backupDir 'hermes-backup-full-20260104-000000.zip') -Force  # check-suppress:suppression_doc: New-Item returns FileInfo, discarded in test setup
+
         Sync-HermesConfig -Enabled:$true -User 'testuser' -RepoRoot $script:repoRoot > $null
 
         $script:hermesRestoreCalls | Should -Be 1
@@ -434,6 +440,15 @@ Describe 'Sync-HermesConfig harness-bridge plugin link' {
             $script:hermesRestoreCalls | Should -Be 0
         } finally {
             Clear-HermesTestPath -Path $stateDb
+        }
+    }
+
+    It 'seeds a fresh home when no full archive exists' {
+        Sync-HermesConfig -Enabled:$true -User 'testuser' -RepoRoot $script:repoRoot > $null
+
+        $script:hermesRestoreCalls | Should -Be 0
+        foreach ($path in $script:hermesConfigLinks.Keys) {
+            Test-Path -LiteralPath $path | Should -BeTrue -Because "seeding must continue without an archive at $path"
         }
     }
 
@@ -454,6 +469,10 @@ Describe 'Sync-HermesConfig harness-bridge plugin link' {
     }
 
     It 'pins HERMES_HOME to the managed home before the restore helper runs' {
+        Mock Get-HermesCliPath { return $script:standInHermes }
+        $backupDir = Join-Path -Path $script:homeRoot -ChildPath 'data\hermes-agent\backups'
+        $null = New-Item -ItemType Directory -Path $backupDir -Force  # check-suppress:suppression_doc: New-Item returns DirectoryInfo, discarded in test setup
+        $null = New-Item -ItemType File -Path (Join-Path $backupDir 'hermes-backup-full-20260104-000000.zip') -Force  # check-suppress:suppression_doc: New-Item returns FileInfo, discarded in test setup
         $staleHome = Join-Path $script:repoRoot 'stale-hermes-home'
         $previousHermesHome = $env:HERMES_HOME
         $env:HERMES_HOME = $staleHome

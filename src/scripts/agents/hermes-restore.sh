@@ -2,6 +2,11 @@
 # Restore the newest Hermes full archive, guarded against newer live state.
 set -euo pipefail
 
+SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)"
+# shellcheck source=../lib/bash-guard.sh
+. "$SCRIPT_DIR/../lib/bash-guard.sh"
+bash_guard_require 5 1 hermes-restore
+
 usage() {
   printf 'usage: hermes-restore.sh [--force]\n' >&2
   exit 2

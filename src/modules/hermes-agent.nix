@@ -264,7 +264,22 @@ let
     hermes_home=$1
     restore_helper=$2
     if [ ! -f "$hermes_home/state.db" ]; then
-      "$restore_helper"
+      # A first-provision host may have no archive and no CLI yet. Notice that
+      # case and let the rest of activation seed; the helper keeps its own hard
+      # errors when a person invokes it directly.
+      backup_dir="$HOME/data/hermes-agent/backups"
+      has_archive=false
+      for archive in "$backup_dir"/hermes-backup-full-*.zip; do
+        if [ -f "$archive" ]; then
+          has_archive=true
+          break
+        fi
+      done
+      if [ "$has_archive" = true ] && command -v hermes >/dev/null; then
+        "$restore_helper"
+      else
+        printf '%s\n' 'hermes-agent: no full archive or hermes CLI; skipping restore and continuing to seed'
+      fi
     fi
     # hermes-restore-shell-end
   '';

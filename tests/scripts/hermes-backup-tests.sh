@@ -231,18 +231,35 @@ printf 'restore\n' >>"$HERMES_TEST_LOG"
 SH
 chmod 700 "$TMP_ROOT/stub-restore.sh"
 
-mkdir -p "$TMP_ROOT/empty-home/.hermes"
+mkdir -p "$TMP_ROOT/empty-home/.hermes" "$TMP_ROOT/empty-home/data/hermes-agent/backups"
+printf '%s\n' fixture >"$TMP_ROOT/empty-home/data/hermes-agent/backups/hermes-backup-full-20260104-000000.zip"
 reset_log
-if HOME="$TMP_ROOT/empty-home" HERMES_TEST_LOG="$CALL_LOG" \
+if HOME="$TMP_ROOT/empty-home" HERMES_TEST_LOG="$CALL_LOG" PATH="$STUB_BIN:$PATH" \
   sh "$TMP_ROOT/restore-gate.sh" "$TMP_ROOT/empty-home/.hermes" "$TMP_ROOT/stub-restore.sh"; then
-  assert_pass "restore gate runs for an empty home"
+  assert_pass "restore gate runs for an empty home with a full archive"
 else
-  assert_fail "restore gate runs for an empty home" "gate exited non-zero"
+  assert_fail "restore gate runs for an empty home with a full archive" "gate exited non-zero"
 fi
 if [ "$(cat "$CALL_LOG")" = "restore" ]; then
-  assert_pass "empty home calls the restore helper"
+  assert_pass "empty home with an archive calls the restore helper"
 else
-  assert_fail "empty home calls the restore helper" "stub was not called"
+  assert_fail "empty home with an archive calls the restore helper" "stub was not called"
+fi
+
+# A first-provision host has no archive yet. The gate must notice that and let
+# the rest of activation continue seeding instead of hard-failing.
+mkdir -p "$TMP_ROOT/fresh-home/.hermes"
+reset_log
+if HOME="$TMP_ROOT/fresh-home" HERMES_TEST_LOG="$CALL_LOG" PATH="$STUB_BIN:$PATH" \
+  sh "$TMP_ROOT/restore-gate.sh" "$TMP_ROOT/fresh-home/.hermes" "$TMP_ROOT/stub-restore.sh"; then
+  assert_pass "restore gate succeeds for a fresh home with no archive"
+else
+  assert_fail "restore gate succeeds for a fresh home with no archive" "gate exited non-zero"
+fi
+if [ ! -s "$CALL_LOG" ]; then
+  assert_pass "fresh home with no archive does not call the restore helper"
+else
+  assert_fail "fresh home with no archive does not call the restore helper" "stub was called"
 fi
 
 printf '%s\n' fixture >"$TMP_ROOT/empty-home/.hermes/state.db"
