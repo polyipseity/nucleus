@@ -362,17 +362,23 @@ _t_ci_provisions_and_caches_uv() {
 
 _t_per_test_timings_are_always_emitted() {
   local _probe="$TMP_ROOT/timing-probe.sh" _out="$TMP_ROOT/timing-probe.out"
+  local _second_line _second_ms
   cat >"$_probe" <<'PROBE'
 #!/usr/bin/env bash
 . "$1/tests/scripts/test-lib.sh"
-assert_pass "timing probe"
+assert_pass "timing probe first"
+sleep 1
+assert_pass "timing probe second"
 finish_tests
 PROBE
   bash "$_probe" "$REPO_ROOT" >"$_out" 2>&1
-  if grep -qE '^✓ timing probe \[[0-9]+ ms\]$' "$_out"; then
-    assert_pass "each assertion prints its elapsed time without a verbose flag"
+  _second_line="$(grep -E '^✓ timing probe second \[[0-9]+ ms\]$' "$_out")"
+  _second_ms="$(printf '%s\n' "$_second_line" | grep -oE '[0-9]+')"
+  if grep -qE '^✓ timing probe first \[[0-9]+ ms\]$' "$_out" &&
+    [[ "$_second_ms" =~ ^[0-9]+$ ]] && [ "$_second_ms" -gt 0 ]; then
+    assert_pass "each assertion prints a nonzero elapsed time without a verbose flag"
   else
-    assert_fail "each assertion prints its elapsed time without a verbose flag" "output=[$(cat "$_out")]"
+    assert_fail "each assertion prints a nonzero elapsed time without a verbose flag" "output=[$(cat "$_out")]"
   fi
 }
 
