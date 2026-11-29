@@ -249,9 +249,10 @@ in
         "${overlay.toRepoRelPath (overlay.selectFile "hermes" "SOUL.md")}" "${hostName}"
       ${lib.concatMapStringsSep "\n" (name: ''
         _skill_source=".agents/skills/${name}"
-        # The seeded skills directory already carries relative links for the CLI.
-        if [ ! -e "$HOME/.hermes/skills/${name}" ] && [ ! -L "$HOME/.hermes/skills/${name}" ]; then
-          "$_seed" "$HOME/.hermes/skills/${name}" "$_skill_source" "${hostName}"
+        # WHY: the CLI skills tree still carries -reference link names until registry
+        # links replace them; seeding new names would write into the tracked tree.
+        if [ ! -e "$HOME/.hermes/skills/${name}-reference" ] && [ ! -L "$HOME/.hermes/skills/${name}-reference" ]; then
+          "$_seed" "$HOME/.hermes/skills/${name}-reference" "$_skill_source" "${hostName}"
         fi
         "$_seed" "$HOME/.hermes/profiles/gateway/skills/${name}" "$_skill_source" "${hostName}"
       '') hermesSkillNames}

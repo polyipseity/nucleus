@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Nucleus skill bundles live in user scope; Hermes overlays them with relative links.
+# Nucleus skill bundles live in project scope; Hermes overlays them with relative links.
 
 set -Eeuo pipefail
 
@@ -51,5 +51,37 @@ if [ "$_entries" = 6 ]; then
 else
   assert_fail "hermes skills directory holds exactly six entries" "found $_entries"
 fi
+
+section 2 "Hermes activation skill names"
+
+# Text-only assertion: no apply runs in this suite, the paths are Nix syntax
+# markers, a failure names the wrong loop target, and no other check compares
+# the CLI and gateway targets.
+_module="$REPO_ROOT/src/modules/hermes-agent.nix"
+for wiring in cli_guard cli_target gateway_target skill_source; do
+  case "$wiring" in
+  cli_guard)
+    # shellcheck disable=SC2016 # reason: the pattern is literal Nix source text, not a shell expansion
+    pattern='        if [ ! -e "$HOME/.hermes/skills/${name}-reference" ] && [ ! -L "$HOME/.hermes/skills/${name}-reference" ]; then'
+    ;;
+  cli_target)
+    # shellcheck disable=SC2016 # reason: the pattern is literal Nix source text, not a shell expansion
+    pattern='          "$_seed" "$HOME/.hermes/skills/${name}-reference" "$_skill_source" "${hostName}"'
+    ;;
+  gateway_target)
+    # shellcheck disable=SC2016 # reason: the pattern is literal Nix source text, not a shell expansion
+    pattern='        "$_seed" "$HOME/.hermes/profiles/gateway/skills/${name}" "$_skill_source" "${hostName}"'
+    ;;
+  skill_source)
+    # shellcheck disable=SC2016 # reason: the pattern is literal Nix source text, not a shell expansion
+    pattern='        _skill_source=".agents/skills/${name}"'
+    ;;
+  esac
+  if grep -Fqx -- "$pattern" "$_module"; then
+    assert_pass "activation $wiring matches the skill name split"
+  else
+    assert_fail "activation $wiring matches the skill name split" "missing exact line: $pattern"
+  fi
+done
 
 finish_tests
