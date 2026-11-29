@@ -21,6 +21,12 @@ BANDS_JSON="$SKILL_DIR/bands.json"
 readonly BANDS_JSON
 BANDS_SCHEMA="$SKILL_DIR/bands.schema.json"
 readonly BANDS_SCHEMA
+CONFIG_SCHEMA="$SKILL_DIR/config.schema.json"
+readonly CONFIG_SCHEMA
+DEFAULT_CONFIG="$SKILL_DIR/config.default.json"
+readonly DEFAULT_CONFIG
+EM_DASH=$'\u2014'
+readonly EM_DASH
 SAMPLE_BLOCK='The quick brown fox jumps over the lazy dog. A cat sat on the soft mat today. The happy child plays with a yellow ball. A good friend can make a hard day easy.'
 readonly SAMPLE_BLOCK
 SAMPLE_TEXT="$SAMPLE_BLOCK $SAMPLE_BLOCK $SAMPLE_BLOCK $SAMPLE_BLOCK"
@@ -51,24 +57,24 @@ export TMP_ROOT
 _run_main() { # <stdout-file> <stderr-file> <args...>
   local out="$1" err="$2"
   shift 2
-  (cd "$REPO_ROOT" && uv run --offline --script "$MAIN_PY" "$@") >"$out" 2>"$err"
+  (cd "$REPO_ROOT" && PYTHONDONTWRITEBYTECODE=1 uv run --offline --script "$MAIN_PY" "$@") >"$out" 2>"$err"
 }
 
 _run_main_isolated() { # <home> <nltk-data> <stdout-file> <stderr-file> <args...>
   local home="$1" data="$2" out="$3" err="$4"
   shift 4
-  (cd "$REPO_ROOT" && HOME="$home" NLTK_DATA="$data" uv run --offline --script "$MAIN_PY" "$@") >"$out" 2>"$err"
+  (cd "$REPO_ROOT" && HOME="$home" NLTK_DATA="$data" PYTHONDONTWRITEBYTECODE=1 uv run --offline --script "$MAIN_PY" "$@") >"$out" 2>"$err"
 }
 
 _run_main_stdin() { # <home> <nltk-data> <input> <stdout-file> <stderr-file> <args...>
   local home="$1" data="$2" input="$3" out="$4" err="$5"
   shift 5
-  (cd "$REPO_ROOT" && HOME="$home" NLTK_DATA="$data" uv run --offline --script "$MAIN_PY" "$@") <"$input" >"$out" 2>"$err"
+  (cd "$REPO_ROOT" && HOME="$home" NLTK_DATA="$data" PYTHONDONTWRITEBYTECODE=1 uv run --offline --script "$MAIN_PY" "$@") <"$input" >"$out" 2>"$err"
 }
 
-_run_schema_check() { # <instance> <stdout-file> <stderr-file>
-  local instance="$1" out="$2" err="$3"
-  check-jsonschema --schemafile "$BANDS_SCHEMA" "$instance" >"$out" 2>"$err"
+_run_schema_check() { # <instance> <stdout-file> <stderr-file> [schema-file]
+  local instance="$1" out="$2" err="$3" schema="${4:-$BANDS_SCHEMA}"
+  check-jsonschema --schemafile "$schema" "$instance" >"$out" 2>"$err"
 }
 
 _make_bands_fixture() { # <fixture> <mutation>
@@ -196,13 +202,78 @@ readonly LINT_HOME LINT_NLTK
 _run_lint() { # <stdout-file> <stderr-file> <args...>
   local out="$1" err="$2"
   shift 2
-  (cd "$REPO_ROOT" && HOME="$LINT_HOME" NLTK_DATA="$LINT_NLTK" uv run --offline --script "$MAIN_PY" "$@") >"$out" 2>"$err"
+  (cd "$REPO_ROOT" && HOME="$LINT_HOME" NLTK_DATA="$LINT_NLTK" PYTHONDONTWRITEBYTECODE=1 uv run --offline --script "$MAIN_PY" "$@") >"$out" 2>"$err"
 }
 
 _run_lint_stdin() { # <input> <stdout-file> <stderr-file> <args...>
   local input="$1" out="$2" err="$3"
   shift 3
-  (cd "$REPO_ROOT" && HOME="$LINT_HOME" NLTK_DATA="$LINT_NLTK" uv run --offline --script "$MAIN_PY" "$@") <"$input" >"$out" 2>"$err"
+  (cd "$REPO_ROOT" && HOME="$LINT_HOME" NLTK_DATA="$LINT_NLTK" PYTHONDONTWRITEBYTECODE=1 uv run --offline --script "$MAIN_PY" "$@") <"$input" >"$out" 2>"$err"
+}
+
+_run_module() { # <stdout-file> <stderr-file> <args...>
+  local out="$1" err="$2"
+  shift 2
+  (cd "$REPO_ROOT" && PYTHONPATH="$SKILL_DIR" NLTK_DATA="$LINT_NLTK" PYTHONDONTWRITEBYTECODE=1 uv run --offline --with 'jsonschema==4.26.0' --with 'nltk==3.10.4' --with 'textstat==0.7.10' python -m writing_lint "$@") >"$out" 2>"$err"
+}
+
+_finding_summary() { # <result-file> <kind> <field>
+  python3 -c '
+import json
+import os
+import sys
+
+if not os.path.getsize(sys.argv[1]):
+    print("bad")
+    raise SystemExit(0)
+document = json.load(open(sys.argv[1]))
+items = [item for item in document["findings"] if item["kind"] == sys.argv[2]]
+print(",".join(str(item.get(sys.argv[3], "")) for item in items) if items else "none")
+' "$1" "$2" "$3"
+}
+
+_finding_kinds() { # <result-file>
+  python3 -c '
+import json
+import os
+import sys
+
+if not os.path.getsize(sys.argv[1]):
+    print("bad")
+    raise SystemExit(0)
+document = json.load(open(sys.argv[1]))
+print(",".join(sorted({item["kind"] for item in document["findings"]})))
+' "$1"
+}
+
+_metric_presence() { # <result-file>
+  python3 -c '
+import json
+import os
+import sys
+
+if not os.path.getsize(sys.argv[1]):
+    print("bad")
+    raise SystemExit(0)
+document = json.load(open(sys.argv[1]))
+keys = ("ari", "cli", "dale_chall", "flesch", "fk", "fog", "smog")
+print("ok" if all(isinstance(document.get(key), (int, float)) for key in keys) else "bad")
+' "$1"
+}
+
+_six_metrics_without_smog() { # <result-file>
+  python3 -c '
+import json
+import os
+import sys
+
+if not os.path.getsize(sys.argv[1]):
+    print("bad")
+    raise SystemExit(0)
+document = json.load(open(sys.argv[1]))
+keys = ("ari", "cli", "dale_chall", "flesch", "fk", "fog")
+print("ok" if document.get("smog") is None and document.get("gated") is False and all(isinstance(document.get(key), (int, float)) for key in keys) else "bad")
+' "$1"
 }
 
 _t_help_lists_every_mode_and_the_suppression_marker() {
@@ -1097,6 +1168,277 @@ _t_autofix_skips_binary_files_with_a_warning() {
   fi
 }
 
+_t_all_seven_metrics_are_present() {
+  local input="$TMP_ROOT/metrics.txt" out="$TMP_ROOT/metrics.out"
+  local err="$TMP_ROOT/metrics.err" actual rc=0
+  printf '%s\n' "$SAMPLE_TEXT" >"$input"
+  _run_lint_stdin "$input" "$out" "$err" --analyze || rc=$?
+  actual="$(_metric_presence "$out")"
+  if [ "$rc" -eq 0 ] && [ "$actual" = ok ]; then
+    assert_pass "analysis reports all seven readability metrics"
+  else
+    assert_fail "analysis reports all seven readability metrics" \
+      "rc=$rc actual=$actual stderr=[$(cat "$err")]"
+  fi
+}
+
+_t_familiar_word_list_excludes_common_words() {
+  local input="$TMP_ROOT/familiar.txt" out="$TMP_ROOT/familiar.out"
+  local err="$TMP_ROOT/familiar.err" actual rc=0
+  printf '%s\n' 'the cat sat on the mat' >"$input"
+  _run_lint_stdin "$input" "$out" "$err" --analyze || rc=$?
+  actual="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["difficult_words"])' "$out" 2>/dev/null)"
+  if [ "$rc" -eq 0 ] && [ "$actual" = 0 ]; then
+    assert_pass "the ported familiar-word list excludes common words"
+  else
+    assert_fail "the ported familiar-word list excludes common words" \
+      "rc=$rc actual=[$actual] stderr=[$(cat "$err")]"
+  fi
+}
+
+_t_syllable_override_keeps_business_simple() {
+  local input="$TMP_ROOT/syllables.txt" out="$TMP_ROOT/syllables.out"
+  local err="$TMP_ROOT/syllables.err" actual rc=0
+  printf '%s\n' 'business' >"$input"
+  _run_lint_stdin "$input" "$out" "$err" --analyze || rc=$?
+  actual="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["complex_words"])' "$out" 2>/dev/null)"
+  if [ "$rc" -eq 0 ] && [ "$actual" = 0 ]; then
+    assert_pass "the syllable override keeps business out of complex words"
+  else
+    assert_fail "the syllable override keeps business out of complex words" \
+      "rc=$rc actual=[$actual] stderr=[$(cat "$err")]"
+  fi
+}
+
+_t_smog_is_withheld_below_ten_sentences() {
+  local input="$TMP_ROOT/smog-short.txt" out="$TMP_ROOT/smog-short.out"
+  local err="$TMP_ROOT/smog-short.err" actual rc=0
+  for _index in 1 2 3 4 5 6 7 8; do
+    printf '%s\n' 'The quick brown fox jumps over the lazy dog with a yellow ball, a good friend, a soft mat today.' >>"$input"
+  done
+  _run_lint_stdin "$input" "$out" "$err" --analyze || rc=$?
+  actual="$(_six_metrics_without_smog "$out")"
+  if [ "$rc" -eq 0 ] && [ "$actual" = ok ]; then
+    assert_pass "SMOG stays withheld below ten sentences while six metrics remain"
+  else
+    assert_fail "SMOG stays withheld below ten sentences while six metrics remain" \
+      "rc=$rc actual=$actual stderr=[$(cat "$err")]"
+  fi
+}
+
+_t_bands_json_declares_direction_for_every_metric() {
+  local actual expected rc=0
+  actual="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(" ".join("%s:%s" % (k, d["directions"][k]) for k in sorted(d["directions"])))' "$BANDS_JSON")" || rc=$?
+  expected='ari:above cli:above dale_chall:above fk:above flesch:below fog:above smog:above'
+  if [ "$rc" -eq 0 ] && [ "$actual" = "$expected" ]; then
+    assert_pass "bands declare an explicit direction for all seven metrics"
+  else
+    assert_fail "bands declare an explicit direction for all seven metrics" \
+      "rc=$rc actual=[$actual] expected=[$expected]"
+  fi
+}
+
+_t_band_direction_controls_the_verdict() {
+  local fixture="$TMP_ROOT/bands-flipped.json" input="$TMP_ROOT/direction.txt"
+  local out="$TMP_ROOT/direction.out" err="$TMP_ROOT/direction.err"
+  local actual rc=0
+  python3 -c '
+import json
+import sys
+
+document = json.load(open(sys.argv[1]))
+document["directions"]["flesch"] = "above"
+with open(sys.argv[2], "w") as handle:
+    json.dump(document, handle, sort_keys=True, indent=2)
+' "$BANDS_JSON" "$fixture"
+  printf '%s\n' "$SAMPLE_TEXT" >"$input"
+  _run_lint_stdin "$input" "$out" "$err" --analyze --bands "$fixture" || rc=$?
+  actual="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["scores_within_band"])' "$out" 2>/dev/null)"
+  if [ "$rc" -eq 0 ] && [ "$actual" = False ]; then
+    assert_pass "flipping a band direction flips the within-band verdict"
+  else
+    assert_fail "flipping a band direction flips the within-band verdict" \
+      "rc=$rc actual=[$actual] stderr=[$(cat "$err")]"
+  fi
+}
+
+_t_default_config_carries_reference_bands() {
+  local out="$TMP_ROOT/default-schema.out" err="$TMP_ROOT/default-schema.err"
+  local actual expected rc=0
+  actual="$(python3 -c '
+import json
+import sys
+
+bands = json.load(open(sys.argv[1]))["bands"]
+print(" ".join("%s:%s:%s" % (key, bands[key]["limit"], str(bands[key]["below"]).lower()) for key in sorted(bands)))
+' "$DEFAULT_CONFIG")" || rc=$?
+  expected='ari:13.5:false cli:14.5:false dale_chall:8.8:false fk:13.0:false flesch:35.0:true fog:13.5:false smog:13.0:false'
+  _run_schema_check "$DEFAULT_CONFIG" "$out" "$err" "$CONFIG_SCHEMA" || rc=$?
+  if [ "$rc" -eq 0 ] && [ "$actual" = "$expected" ]; then
+    assert_pass "the shipped default config carries the reference bands and validates"
+  else
+    assert_fail "the shipped default config carries the reference bands and validates" \
+      "rc=$rc actual=[$actual] schema=[$(cat "$out") $(cat "$err")]"
+  fi
+}
+
+_t_default_config_merges_under_repo_config() {
+  local cfg="$TMP_ROOT/merge.json" out="$TMP_ROOT/merge.out" err="$TMP_ROOT/merge.err"
+  local ids detail rc=0
+  printf '%s\n' '{"version":1,"rules":{"em-dash":{"severity":"error"}}}' >"$cfg"
+  _run_lint "$out" "$err" --effective-config --config "$cfg" || rc=$?
+  ids="$(python3 -c 'import json,sys; print(",".join(sorted(json.load(open(sys.argv[1]))["rules"])))' "$out" 2>/dev/null)"
+  detail="$(python3 -c '
+import json
+import sys
+
+rules = json.load(open(sys.argv[1]))["rules"]
+print(rules["em-dash"]["severity"], rules["em-dash"]["threshold"], rules["ai-filler"]["severity"])
+' "$out" 2>/dev/null)"
+  expected='ai-filler,em-dash,hedge,long-paragraph,long-sentence,nominalization,repeated-opening,rule-of-three'
+  if [ "$rc" -eq 0 ] && [ "$ids" = "$expected" ] && [ "$detail" = 'error 0 warn' ]; then
+    assert_pass "repo config merges over the shipped defaults without dropping rules"
+  else
+    assert_fail "repo config merges over the shipped defaults without dropping rules" \
+      "rc=$rc ids=[$ids] detail=[$detail] stderr=[$(cat "$err")]"
+  fi
+}
+
+_t_rule_severity_controls_findings() {
+  local input="$TMP_ROOT/severity.txt" cfg="$TMP_ROOT/severity.json"
+  local out="$TMP_ROOT/severity.out" err="$TMP_ROOT/severity.err"
+  local level actual results="" rc=0
+  printf 'The result is fast%sreliable. The team shipped it today.\n' "$EM_DASH" >"$input"
+  for level in off warn error; do
+    printf '{"version":1,"rules":{"em-dash":{"severity":"%s"}}}' "$level" >"$cfg"
+    rc=0
+    _run_lint_stdin "$input" "$out" "$err" --mode stdin --as .md --config "$cfg" || rc=$?
+    actual="$(_finding_summary "$out" em-dash severity)"
+    results="$results $level=$actual"
+  done
+  if [ "$results" = ' off=none warn=warn error=error' ]; then
+    assert_pass "rule severity off, warn, and error change the finding output"
+  else
+    assert_fail "rule severity off, warn, and error change the finding output" \
+      "results=[$results] stderr=[$(cat "$err")]"
+  fi
+}
+
+_t_vocabulary_rules_flag_filler_and_hedges() {
+  local input="$TMP_ROOT/vocabulary.txt" out="$TMP_ROOT/vocabulary.out"
+  local err="$TMP_ROOT/vocabulary.err" kinds rc=0
+  printf '%s\n' 'We leverage the tool to showcase results. It might perhaps seem somewhat useful.' >"$input"
+  _run_lint_stdin "$input" "$out" "$err" --mode stdin --as .md || rc=$?
+  kinds="$(_finding_kinds "$out")"
+  if [ "$rc" -eq 0 ] && [[ "$kinds" == *ai-filler* ]] && [[ "$kinds" == *hedge* ]]; then
+    assert_pass "vocabulary rules flag filler words and hedges"
+  else
+    assert_fail "vocabulary rules flag filler words and hedges" \
+      "rc=$rc kinds=[$kinds] stderr=[$(cat "$err")]"
+  fi
+}
+
+_t_punctuation_rules_flag_dash_and_rule_of_three() {
+  local input="$TMP_ROOT/punctuation.txt" out="$TMP_ROOT/punctuation.out"
+  local err="$TMP_ROOT/punctuation.err" kinds rc=0
+  printf 'The tool is fast, secure, and reliable%sadoption grew.\n' "$EM_DASH" >"$input"
+  _run_lint_stdin "$input" "$out" "$err" --mode stdin --as .md || rc=$?
+  kinds="$(_finding_kinds "$out")"
+  if [ "$rc" -eq 0 ] && [[ "$kinds" == *em-dash* ]] && [[ "$kinds" == *rule-of-three* ]]; then
+    assert_pass "punctuation rules flag an em dash and a forced group of three"
+  else
+    assert_fail "punctuation rules flag an em dash and a forced group of three" \
+      "rc=$rc kinds=[$kinds] stderr=[$(cat "$err")]"
+  fi
+}
+
+_t_structure_rules_flag_four_patterns() {
+  local input="$TMP_ROOT/structure.txt" out="$TMP_ROOT/structure.out"
+  local err="$TMP_ROOT/structure.err" kinds rc=0
+  python3 -c '
+import sys
+
+long_sentence = "The %s details are documented here." % " ".join(["useful"] * 100)
+paragraph = " ".join([
+    long_sentence,
+    "The approach needs a second look before release.",
+    "The approach also needs a name that fits.",
+    "The implementation and configuration required evaluation of optimization.",
+])
+open(sys.argv[1], "w").write(paragraph + "\n")
+' "$input"
+  _run_lint_stdin "$input" "$out" "$err" --mode stdin --as .md || rc=$?
+  kinds="$(_finding_kinds "$out")"
+  if [ "$rc" -eq 0 ] && [[ "$kinds" == *long-sentence* ]] && [[ "$kinds" == *long-paragraph* ]] &&
+    [[ "$kinds" == *repeated-opening* ]] && [[ "$kinds" == *nominalization* ]]; then
+    assert_pass "structure rules flag long units, repeated openings, and nominalizations"
+  else
+    assert_fail "structure rules flag long units, repeated openings, and nominalizations" \
+      "rc=$rc kinds=[$kinds] stderr=[$(cat "$err")]"
+  fi
+}
+
+_t_both_entry_points_agree_on_findings() {
+  local dir="$TMP_ROOT/entry-points" out="$TMP_ROOT/entry.out"
+  local err="$TMP_ROOT/entry.err" module_out="$TMP_ROOT/module.out"
+  local module_err="$TMP_ROOT/module.err" rc=0 module_rc=0
+  mkdir -p "$dir"
+  printf '%s\n' "$HARD_TEXT" >"$dir/notes.md"
+  _run_lint "$out" "$err" --mode files "$dir/notes.md" || rc=$?
+  _run_module "$module_out" "$module_err" --mode files "$dir/notes.md" || module_rc=$?
+  if [ "$rc" -eq 0 ] && [ "$module_rc" -eq 0 ] && cmp -s "$out" "$module_out"; then
+    assert_pass "the script entry point and python -m writing_lint agree on findings"
+  else
+    assert_fail "the script entry point and python -m writing_lint agree on findings" \
+      "rc=$rc module_rc=$module_rc script=[$(head -c 160 "$out")] module=[$(head -c 160 "$module_out")] stderr=[$(cat "$module_err")]"
+  fi
+}
+
+_t_abbreviation_aware_sentence_splitting() {
+  local input="$TMP_ROOT/abbreviation.txt" out="$TMP_ROOT/abbreviation.out"
+  local err="$TMP_ROOT/abbreviation.err" actual rc=0
+  printf '%s\n' 'We used e.g. sample data. The next sentence is here.' >"$input"
+  _run_lint_stdin "$input" "$out" "$err" --sentences || rc=$?
+  actual="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(len(d), "|", d[0])' "$out" 2>/dev/null)"
+  if [ "$rc" -eq 0 ] && [ "$actual" = '2 | We used e.g. sample data' ]; then
+    assert_pass "sentence splitting keeps abbreviations intact"
+  else
+    assert_fail "sentence splitting keeps abbreviations intact" \
+      "rc=$rc actual=[$actual] stderr=[$(cat "$err")]"
+  fi
+}
+
+_t_markup_cleaning_removes_links_code_and_tables() {
+  local input="$TMP_ROOT/markup.txt" out="$TMP_ROOT/markup.out"
+  local err="$TMP_ROOT/markup.err" actual rc=0
+  cat >"$input" <<'MARKUP'
+# Notes
+The [quick fox](https://example.invalid) jumps over the lazy dog.
+`inline code` and more words here.
+| col |
+| --- |
+| table content stays out |
+```text
+fenced content stays out
+```
+MARKUP
+  _run_lint_stdin "$input" "$out" "$err" --extract || rc=$?
+  actual="$(python3 -c '
+import json
+import sys
+
+prose = json.load(open(sys.argv[1]))["prose"]
+excluded = ("example.invalid", "inline code", "table content", "fenced content")
+print("ok" if "quick fox" in prose and all(item not in prose for item in excluded) else "bad")
+' "$out" 2>/dev/null)"
+  if [ "$rc" -eq 0 ] && [ "$actual" = ok ]; then
+    assert_pass "markdown cleaning keeps link labels but drops code, targets, and tables"
+  else
+    assert_fail "markdown cleaning keeps link labels but drops code, targets, and tables" \
+      "rc=$rc actual=[$actual] stderr=[$(cat "$err")]"
+  fi
+}
+
 section 1 "writing-lint skeleton"
 _t_help_lists_every_mode_and_the_suppression_marker
 section 2 "config migration"
@@ -1165,5 +1507,26 @@ _t_autofix_applies_mechanical_fixes_without_conservative_rewrites
 _t_autofix_is_idempotent
 _t_autofix_conservative_rewrites_are_explicit_and_idempotent
 _t_autofix_skips_binary_files_with_a_warning
+
+section 13 "seven metrics and band direction"
+_t_all_seven_metrics_are_present
+_t_familiar_word_list_excludes_common_words
+_t_syllable_override_keeps_business_simple
+_t_smog_is_withheld_below_ten_sentences
+_t_bands_json_declares_direction_for_every_metric
+_t_band_direction_controls_the_verdict
+_t_default_config_carries_reference_bands
+
+section 14 "rules and defaults"
+_t_default_config_merges_under_repo_config
+_t_rule_severity_controls_findings
+_t_vocabulary_rules_flag_filler_and_hedges
+_t_punctuation_rules_flag_dash_and_rule_of_three
+_t_structure_rules_flag_four_patterns
+
+section 15 "entry points and ported extraction"
+_t_both_entry_points_agree_on_findings
+_t_abbreviation_aware_sentence_splitting
+_t_markup_cleaning_removes_links_code_and_tables
 
 finish_tests

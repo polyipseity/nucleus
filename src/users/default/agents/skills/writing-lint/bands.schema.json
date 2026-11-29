@@ -53,6 +53,71 @@
       "description": "Reference to this schema.",
       "type": "string"
     },
+    "directions": {
+      "additionalProperties": false,
+      "description": "Which side of a limit counts as too dense for each metric.",
+      "properties": {
+        "ari": {
+          "enum": [
+            "above",
+            "below"
+          ],
+          "type": "string"
+        },
+        "cli": {
+          "enum": [
+            "above",
+            "below"
+          ],
+          "type": "string"
+        },
+        "dale_chall": {
+          "enum": [
+            "above",
+            "below"
+          ],
+          "type": "string"
+        },
+        "fk": {
+          "enum": [
+            "above",
+            "below"
+          ],
+          "type": "string"
+        },
+        "flesch": {
+          "enum": [
+            "above",
+            "below"
+          ],
+          "type": "string"
+        },
+        "fog": {
+          "enum": [
+            "above",
+            "below"
+          ],
+          "type": "string"
+        },
+        "smog": {
+          "enum": [
+            "above",
+            "below"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "ari",
+        "cli",
+        "dale_chall",
+        "fk",
+        "flesch",
+        "fog",
+        "smog"
+      ],
+      "type": "object"
+    },
     "profiles": {
       "additionalProperties": false,
       "description": "Exactly the three supported band profiles.",
@@ -76,6 +141,7 @@
     }
   },
   "required": [
+    "directions",
     "profiles"
   ],
   "title": "writing-lint readability bands",

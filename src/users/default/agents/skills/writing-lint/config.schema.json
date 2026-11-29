@@ -1,4 +1,49 @@
 {
+  "$defs": {
+    "band": {
+      "additionalProperties": false,
+      "description": "One metric limit and the side of it that is too dense.",
+      "properties": {
+        "below": {
+          "description": "True when a lower value is harder to read.",
+          "type": "boolean"
+        },
+        "limit": {
+          "description": "Reference limit for the metric.",
+          "type": "number"
+        }
+      },
+      "required": [
+        "below",
+        "limit"
+      ],
+      "type": "object"
+    },
+    "rule": {
+      "additionalProperties": false,
+      "description": "Severity and trigger threshold for one writing rule.",
+      "properties": {
+        "severity": {
+          "description": "Findings are omitted, warned, or reported as errors.",
+          "enum": [
+            "off",
+            "warn",
+            "error"
+          ],
+          "type": "string"
+        },
+        "threshold": {
+          "description": "Smallest measured value that triggers the rule.",
+          "minimum": 0,
+          "type": "number"
+        }
+      },
+      "required": [
+        "severity"
+      ],
+      "type": "object"
+    }
+  },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Per-repository writing-lint config. The schema ships with the skill, not with the consuming repository.",
@@ -6,6 +51,43 @@
     "$schema": {
       "description": "Reference to this schema.",
       "type": "string"
+    },
+    "bands": {
+      "additionalProperties": false,
+      "description": "Reference limits for all seven readability metrics.",
+      "properties": {
+        "ari": {
+          "$ref": "#/$defs/band"
+        },
+        "cli": {
+          "$ref": "#/$defs/band"
+        },
+        "dale_chall": {
+          "$ref": "#/$defs/band"
+        },
+        "flesch": {
+          "$ref": "#/$defs/band"
+        },
+        "fk": {
+          "$ref": "#/$defs/band"
+        },
+        "fog": {
+          "$ref": "#/$defs/band"
+        },
+        "smog": {
+          "$ref": "#/$defs/band"
+        }
+      },
+      "required": [
+        "ari",
+        "cli",
+        "dale_chall",
+        "flesch",
+        "fk",
+        "fog",
+        "smog"
+      ],
+      "type": "object"
     },
     "profile": {
       "description": "Readability band profile for prose checks.",
@@ -15,6 +97,25 @@
         "technical-docs"
       ],
       "type": "string"
+    },
+    "rules": {
+      "additionalProperties": {
+        "$ref": "#/$defs/rule"
+      },
+      "description": "Rule settings merged over the shipped defaults.",
+      "propertyNames": {
+        "enum": [
+          "ai-filler",
+          "em-dash",
+          "hedge",
+          "long-paragraph",
+          "long-sentence",
+          "nominalization",
+          "repeated-opening",
+          "rule-of-three"
+        ]
+      },
+      "type": "object"
     },
     "version": {
       "const": 1,

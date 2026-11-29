@@ -1,0 +1,69 @@
+{
+  "$schema": "./config.schema.json",
+  "bands": {
+    "ari": {
+      "below": false,
+      "limit": 13.5
+    },
+    "cli": {
+      "below": false,
+      "limit": 14.5
+    },
+    "dale_chall": {
+      "below": false,
+      "limit": 8.8
+    },
+    "flesch": {
+      "below": true,
+      "limit": 35.0
+    },
+    "fk": {
+      "below": false,
+      "limit": 13.0
+    },
+    "fog": {
+      "below": false,
+      "limit": 13.5
+    },
+    "smog": {
+      "below": false,
+      "limit": 13.0
+    }
+  },
+  "profile": "general",
+  "rules": {
+    "ai-filler": {
+      "severity": "warn",
+      "threshold": 1
+    },
+    "em-dash": {
+      "severity": "warn",
+      "threshold": 0
+    },
+    "hedge": {
+      "severity": "warn",
+      "threshold": 2
+    },
+    "long-paragraph": {
+      "severity": "warn",
+      "threshold": 120
+    },
+    "long-sentence": {
+      "severity": "warn",
+      "threshold": 30
+    },
+    "nominalization": {
+      "severity": "warn",
+      "threshold": 3
+    },
+    "repeated-opening": {
+      "severity": "warn",
+      "threshold": 0
+    },
+    "rule-of-three": {
+      "severity": "warn",
+      "threshold": 0
+    }
+  },
+  "version": 1
+}

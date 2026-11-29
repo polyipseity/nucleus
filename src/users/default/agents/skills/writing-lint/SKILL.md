@@ -7,14 +7,25 @@ description: "Use when human-facing prose needs deterministic readability checks
 
 ## Overview
 
-`writing-lint` is a deterministic readability gate for human-facing text. It runs as one PEP 723 Python script through `uv` and uses only a local corpus. Use `humanizer` for judgement calls this tool cannot make.
+`writing-lint` is a deterministic readability gate for human-facing text. It scores prose with textstat, checks it against seven metric bands, and reports vocabulary, punctuation, and structure rules. It uses a local cmudict corpus and makes no network call. Use `humanizer` for judgement calls this tool cannot make.
+
+The code lives in the `writing_lint/` package beside `main.py`. There are two entry points. The script entry point resolves the pinned dependencies through uv:
+
+```bash
+uv run --script <skill-dir>/main.py --mode files path/to/file.md
+```
+
+The module entry point needs the same dependencies installed and `<skill-dir>` on `PYTHONPATH`:
+
+```bash
+PYTHONPATH=<skill-dir> python -m writing_lint --mode files path/to/file.md
+```
 
 ## Quick reference
 
 ```bash
 uv run --script <skill-dir>/main.py --help
 uv run --script <skill-dir>/main.py --check-corpus
-uv run --script <skill-dir>/main.py --mode files path/to/file.md
 uv run --script <skill-dir>/main.py --mode stdin --as .md < text.txt
 uv run --script <skill-dir>/main.py --mode sweep --scope all --ext .rst .
 uv run --script <skill-dir>/main.py --mode diff --profile commit-message < changes.diff
@@ -40,7 +51,38 @@ uv run --script <skill-dir>/main.py --mode migrate-config --config .agents/skill
 
 `--scope` selects the `sweep` and `autofix` file set: `md` (Markdown), `md+code` (default), or `all` (Markdown, code, and data). `--ext` is repeatable and adds an extension to the selected set. Explicit `files` and `autofix` paths are always read.
 
-Markdown prose excludes YAML frontmatter, fenced code blocks, HTML comments, and tables. Python contributes comments and docstrings, not ordinary string literals. Other code files contribute line and block comments. JSON, JSONC, TOML, and YAML contribute prose-valued fields, not keys. Unknown text is read as prose under `--scope all`, with a warning.
+Markdown prose excludes YAML frontmatter, fenced code blocks, HTML comments, and tables. Inline code, math, link targets, image lines, and table cells leave no reading difficulty. Sentence splitting protects abbreviations such as `e.g.` and decimal points. Python contributes comments and docstrings, not ordinary string literals. Other code files contribute line and block comments. JSON, JSONC, TOML, and YAML contribute prose-valued fields, not keys. Unknown text is read as prose under `--scope all`, with a warning.
+
+## Readability bands
+
+`bands.json` holds three profiles: `commit-message`, `general`, and `technical-docs`. Each profile carries seven thresholds. `bands.schema.json` requires a direction for every metric.
+
+| Metric | Key | Direction |
+| --- | --- | --- |
+| Flesch reading ease | `flesch` | below the limit is too dense |
+| Flesch-Kincaid grade | `fk` | above the limit is too dense |
+| Gunning fog | `fog` | above the limit is too dense |
+| SMOG | `smog` | above the limit is too dense |
+| Coleman-Liau | `cli` | above the limit is too dense |
+| Automated readability index | `ari` | above the limit is too dense |
+| Dale-Chall | `dale_chall` | above the limit is too dense |
+
+Scores are withheld below 120 words or 8 sentences. SMOG is withheld below 10 sentences even when the other six scores are present. The familiar-word list and syllable overrides in `writing_lint/data/` describe word difficulty without replacing textstat as the scoring engine.
+
+## Writing rules
+
+| Family | Rule | Default trigger |
+| --- | --- | --- |
+| vocabulary | `ai-filler` | more than 1 filler term |
+| vocabulary | `hedge` | more than 2 stacked hedges |
+| punctuation | `em-dash` | any em dash |
+| punctuation | `rule-of-three` | any forced group of three |
+| structure | `long-sentence` | more than 30 words in a sentence |
+| structure | `long-paragraph` | more than 120 words in a paragraph |
+| structure | `repeated-opening` | a repeated two-word sentence opening |
+| structure | `nominalization` | more than 3 nominalizations |
+
+Each rule accepts a `severity` of `off`, `warn`, or `error`, plus a numeric `threshold`. Findings are reported in JSON; a check failure uses exit code 2 and a missing corpus is a check failure.
 
 ## Warnings
 
@@ -59,11 +101,11 @@ Mechanical fixes always run: strip trailing whitespace, collapse repeated inner 
 
 The suppression marker is `agents-skill-writing-lint:`. Example: `<!-- agents-skill-writing-lint: ignore-file[readability]: owner approval -->`. A suppression without a reason is itself a finding.
 
-Accepted scopes are `ignore-file` and `ignore-line`, and accepted rules are `readability` or `*`. Both scopes exempt the file's readability finding because the readability check is document-level, not line-level. Invalid markers never suppress anything.
+Accepted scopes are `ignore-file` and `ignore-line`. Accepted rules are a rule id, `readability`, or `*`. Both scopes exempt the named finding because the checks are document-level. Invalid markers never suppress anything.
 
 ## Configuration
 
-Per-repo config lives at `.agents/skills/writing-lint/config.json` and uses `version: 1`. The schema ships with the skill as `config.schema.json`; unknown config keys are rejected. Set `$schema` in the config to that schema's installed path so editors can validate it.
+Per-repo config lives at `.agents/skills/writing-lint/config.json` and uses `version: 1`. `config.default.json` carries the shipped bands, thresholds, and severities. Repo settings merge over those defaults, so an unconfigured repository still gets every rule. The schema ships with the skill as `config.schema.json`; unknown config keys and unknown rule ids are rejected. Set `$schema` in the config to that schema's installed path so editors can validate it.
 
 ## Corpus
 
@@ -78,3 +120,4 @@ Per-repo config lives at `.agents/skills/writing-lint/config.json` and uses `ver
 - Passing `--mode md` expecting a scope change; use `--scope md`.
 - Expecting a code fence to be checked as prose, or a conservative rewrite without `--conservative`.
 - Treating `binary-skipped` and `unknown-format` as one warning type.
+- Expecting `python -m writing_lint` to resolve dependencies without the pinned environment.

@@ -1,5 +1,14 @@
 {
   "$schema": "./bands.schema.json",
+  "directions": {
+    "ari": "above",
+    "cli": "above",
+    "dale_chall": "above",
+    "flesch": "below",
+    "fk": "above",
+    "fog": "above",
+    "smog": "above"
+  },
   "profiles": {
     "commit-message": {
       "ari_max": 4.0,
