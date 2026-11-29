@@ -13,8 +13,8 @@ readonly REPO_ROOT
 require_command python3 "registry and activation wiring checks are Python-based"
 require_command check-jsonschema "Hermes skill registry validation needs check-jsonschema"
 
-CLI_CONFIG="$REPO_ROOT/src/users/default/hermes/config.yaml"
-GATEWAY_CONFIG="$REPO_ROOT/src/users/default/hermes/profiles/gateway/config.yaml"
+CLI_CONFIG="$REPO_ROOT/src/users/default/hermes/config.yml"
+GATEWAY_CONFIG="$REPO_ROOT/src/users/default/hermes/profiles/gateway/config.yml"
 SOUL="$REPO_ROOT/src/users/default/hermes/SOUL.md"
 MODULE="$REPO_ROOT/src/modules/hermes-agent.nix"
 REGISTRY="$REPO_ROOT/src/modules/configs/harness-models.json"
@@ -28,19 +28,19 @@ section 1 "Hermes profile payloads"
 if test -f "$CLI_CONFIG"; then
   assert_pass "cli config exists" test -f "$CLI_CONFIG"
 else
-  assert_fail "cli config exists" "missing src/users/default/hermes/config.yaml"
+  assert_fail "cli config exists" "missing src/users/default/hermes/config.yml"
 fi
 
 if test -f "$GATEWAY_CONFIG"; then
   assert_pass "gateway config exists" test -f "$GATEWAY_CONFIG"
 else
-  assert_fail "gateway config exists" "missing src/users/default/hermes/profiles/gateway/config.yaml"
+  assert_fail "gateway config exists" "missing src/users/default/hermes/profiles/gateway/config.yml"
 fi
 
 if test -f "$CLI_CONFIG" && grep -q 'backend: local' "$CLI_CONFIG"; then
   assert_pass "cli terminal is local" grep -q 'backend: local' "$CLI_CONFIG"
 else
-  assert_fail "cli terminal is local" "no 'backend: local' in src/users/default/hermes/config.yaml"
+  assert_fail "cli terminal is local" "no 'backend: local' in src/users/default/hermes/config.yml"
 fi
 
 if test -f "$GATEWAY_CONFIG" && grep -q 'backend: docker' "$GATEWAY_CONFIG"; then

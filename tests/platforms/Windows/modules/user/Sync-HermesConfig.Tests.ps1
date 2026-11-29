@@ -68,7 +68,7 @@ Describe 'Sync-HermesConfig harness-bridge plugin link' {
         $script:homeRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("nucleus-hermeshome-" + [guid]::NewGuid().ToString('N'))
         $pluginSourceDir = Join-Path $script:repoRoot 'src\users\default\hermes\plugins\harness-bridge'
         $null = New-Item -ItemType Directory -Path $pluginSourceDir -Force  # check-suppress:suppression_doc: New-Item returns DirectoryInfo, discarded in test setup
-        $null = Set-Content -Path (Join-Path $pluginSourceDir 'plugin.yaml') -Value 'name: harness-bridge' -NoNewline  # check-suppress:suppression_doc: Set-Content returns nothing useful, discarded in test setup
+        $null = Set-Content -Path (Join-Path $pluginSourceDir 'plugin.yml') -Value 'name: harness-bridge' -NoNewline  # check-suppress:suppression_doc: Set-Content returns nothing useful, discarded in test setup
         $script:pluginSource = $pluginSourceDir
 
         # The same project-scope bundles POSIX links from the registry.

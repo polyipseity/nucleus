@@ -684,9 +684,10 @@ function Sync-HermesConfig {
     New-Item -ItemType Directory -Path $gatewayProfileDir -Force > $null
   }
 
-  # WHY: config.yaml is a writable symlink into the live repo so Hermes edits
-  # land in the per-user overlay. SOUL.md is a real local file seeded only when
-  # absent, because it can hold operator secrets.
+  # WHY: Hermes reads config.yaml at these upstream paths; the repo sources
+  # are config.yml. The deployed config.yaml is a writable symlink into the
+  # live repo so Hermes edits land in the per-user overlay. SOUL.md is a real
+  # local file seeded only when absent, because it can hold operator secrets.
   $hermesConfigLinks = @(
     @{ Name = 'hermes-cli-config'; RelativePath = 'config.yaml'; TargetPath = (Join-Path -Path $hermesHomePath -ChildPath 'config.yaml') }
     @{ Name = 'hermes-gateway-config'; RelativePath = 'profiles/gateway/config.yaml'; TargetPath = (Join-Path -Path $gatewayProfileDir -ChildPath 'config.yaml') }

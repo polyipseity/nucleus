@@ -1,5 +1,8 @@
 # Hermes channel credentials
 
+<!-- WHY: the live config.yaml paths in harness-models.json are upstream Hermes names;
+the tracked profile sources are config.yml. -->
+
 The `gateway` profile enables Telegram, Discord, and ntfy. It carries no
 credentials: activation materializes the SOPS-backed `.env` beside the profile,
 and Hermes reads the values from there. The names below come from the pinned

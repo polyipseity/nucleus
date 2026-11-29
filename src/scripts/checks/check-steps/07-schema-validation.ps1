@@ -22,7 +22,7 @@ Register-Step -Id "schema-validation" -Name "Schema validation (JSON/YAML)" -Pla
       $f -like '*users\*\agents\hooks\*.json' -or $f -like '*users/*/agents/hooks/*.json' -or
       $f -like '*users\*\agents\skills\*\_meta.json' -or $f -like '*users/*/agents/skills/*/_meta.json' -or
       $f -like '*configs\litellm\*' -or $f -like '*configs/litellm/*' -or
-      $f -like '*users\*\hermes\plugins\*\plugin.yaml' -or $f -like '*users/*/hermes/plugins/*/plugin.yaml' -or
+      $f -like '*users\*\hermes\plugins\*\plugin.yml' -or $f -like '*users/*/hermes/plugins/*/plugin.yml' -or
       $f -like '*users\*\claude\plugins\*\.claude-plugin\plugin.json' -or $f -like '*users/*/claude/plugins/*/.claude-plugin/plugin.json' -or
       $f -like '*users\*\claude\plugins\*\hooks\hooks.json' -or $f -like '*users/*/claude/plugins/*/hooks/hooks.json' -or
       $f -like '*users\*\claude\.claude-plugin\marketplace.json' -or $f -like '*users/*/claude/.claude-plugin/marketplace.json' -or
@@ -34,7 +34,7 @@ Register-Step -Id "schema-validation" -Name "Schema validation (JSON/YAML)" -Pla
       $f -like '*users\*\claude\litellm-env.json' -or $f -like '*users/*/claude/litellm-env.json' -or
       $f -like '*users\*\vscode\litellm-entry.json' -or $f -like '*users/*/vscode/litellm-entry.json' -or
       $f -like '*users\*\copilot\litellm-providers.json' -or $f -like '*users/*/copilot/litellm-providers.json' -or
-      $f -like '*users\*\hermes\litellm-config.yaml' -or $f -like '*users/*/hermes/litellm-config.yaml' -or
+      $f -like '*users\*\hermes\litellm-config.yml' -or $f -like '*users/*/hermes/litellm-config.yml' -or
       $f -like '*\.sops.yaml' -or $f -like '*/.sops.yaml' -or
       $f -like '*.yamllint.yml' -or
       # Infrastructure

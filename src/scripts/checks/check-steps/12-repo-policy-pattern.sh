@@ -28,6 +28,7 @@ _POLICY_PATTERN_CHECKS=(
   "python interpreter policy|run_python_interpreter_policy|files"
   "instruction skill scope|run_instruction_skill_scope_policy|files"
   "curl provisioning policy|run_curl_artifact_provisioning_policy|files"
+  "yaml extension policy|run_yaml_extension_policy|files"
 )
 
 run_repo_policy_pattern() {
@@ -804,5 +805,45 @@ run_instruction_skill_scope_policy() {
     return 1
   fi
   say "instruction skill scope passed."
+  return 0
+}
+
+# Repository-owned YAML uses .yml. .sops.yaml is the required exception; any
+# other upstream-default .yaml must carry a `# WHY:` line in the file itself.
+run_yaml_extension_policy() {
+  local _has_args="$1" _repo_root="$2"
+  shift 2
+  local _files=("$@")
+  cd "$_repo_root" || return 1
+
+  local _candidates=() _f _errors=0
+  if $_has_args; then
+    for _f in "${_files[@]}"; do
+      case "$_f" in
+      *.yaml) _candidates+=("$_f") ;;
+      esac
+    done
+  else
+    while IFS= read -r -d '' _f; do
+      _candidates+=("${_f#./}")
+    done < <(find . -type f -name '*.yaml' -not -path './.git/*' -print0)
+  fi
+
+  for _f in "${_candidates[@]}"; do
+    [ -f "$_f" ] || continue
+    case "$(basename "$_f")" in
+    .sops.yaml) continue ;;
+    esac
+    if ! grep -qE '^[[:space:]]*# WHY:' "$_f"; then
+      _errors=$((_errors + 1))
+      error "yaml extension policy: '$_f' is repo-owned .yaml; rename to .yml or add a # WHY: exception comment"
+    fi
+  done
+
+  if [ "$_errors" -gt 0 ]; then
+    error "yaml extension policy check failed with $_errors error(s)"
+    return 1
+  fi
+  say "yaml extension policy passed."
   return 0
 }

@@ -68,8 +68,9 @@ function Sync-DiscordMusicRPC {
   $configDir = Join-Path -Path $env:LOCALAPPDATA -ChildPath "discord-music-rpc"
   # check-suppress:suppression_doc: New-Item returns DirectoryInfo, discarded
   $null = New-Item -Path $configDir -ItemType Directory -Force
+  # WHY: the app reads the upstream filename config.yaml; the repo source is config.yml.
   $configPath = Join-Path -Path $configDir -ChildPath "config.yaml"
-  $configSource = Resolve-UserConfigFile -User $User -ConfigName 'discord-music-rpc' -RelativePath 'config.yaml' -RepoRoot $RepoRoot
+  $configSource = Resolve-UserConfigFile -User $User -ConfigName 'discord-music-rpc' -RelativePath 'config.yml' -RepoRoot $RepoRoot
   if (Test-Path -Path $configPath) { Remove-Item -Path $configPath -Force }
   New-Item -Path $configPath -ItemType SymbolicLink -Target $configSource -Force > $null
 

@@ -407,10 +407,11 @@ in
     ''
   );
 
-  # config.yaml stays a writable symlink into the live repo so Hermes edits
-  # land in the per-user overlay. SOUL.md is a real local file, seeded only
-  # when absent, because it can hold operator secrets. hermesAgentSetup still
-  # merges the Nix settings into config.yaml afterward.
+  # WHY: Hermes reads config.yaml at these upstream paths; the repo sources
+  # are config.yml. The deployed names stay writable symlinks into the live
+  # repo so Hermes edits land in the per-user overlay. SOUL.md is a real local
+  # file, seeded only when absent, because it can hold operator secrets.
+  # hermesAgentSetup still merges the Nix settings into config.yaml afterward.
   home.activation.seedHermesUserConfig = lib.mkIf config.programs.hermes-agent.enable (
     lib.hm.dag.entryBetween [ "hermesAgentSetup" ] [ "prepareHermesProfileDirs" "linkGeneration" ] ''
       printf '%s\n' ${lib.escapeShellArg hermesRestoreShell} |
@@ -418,9 +419,9 @@ in
 
       _seed="${activationBundle}/src/scripts/configs/seed-writable-symlink.sh"
       "$_seed" "$HOME/.hermes/config.yaml" \
-        "${overlay.toRepoRelPath (overlay.selectFile "hermes" "config.yaml")}" "${hostName}"
+        "${overlay.toRepoRelPath (overlay.selectFile "hermes" "config.yml")}" "${hostName}"
       "$_seed" "$HOME/.hermes/profiles/gateway/config.yaml" \
-        "${overlay.toRepoRelPath (overlay.selectFile "hermes" "profiles/gateway/config.yaml")}" "${hostName}"
+        "${overlay.toRepoRelPath (overlay.selectFile "hermes" "profiles/gateway/config.yml")}" "${hostName}"
 
       _seed_local() {
         _target=$1

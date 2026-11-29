@@ -710,6 +710,32 @@ Register-Step -Id "repo-policy-pattern" -Name "Repository policy (pattern-based)
     Write-Message "curl provisioning policy passed."
   }
 
+  # Repository-owned YAML uses .yml. .sops.yaml is the required exception; any
+  # other upstream-default .yaml must carry a `# WHY:` line in the file itself.
+  Write-Message "--- yaml extension policy ---"
+  $yeErrors = 0
+  $yeCandidates = @(if ($HasArgs) {
+    @($PositionalArgs | Where-Object { $_ -like '*.yaml' })
+  } else {
+    @(git ls-files -- '*.yaml' | Select-GitIgnored)
+  })
+  foreach ($yeCandidate in $yeCandidates) {
+    $yeFull = if ([IO.Path]::IsPathRooted($yeCandidate)) { $yeCandidate } else { Join-Path $r $yeCandidate }
+    if (-not (Test-Path -LiteralPath $yeFull -PathType Leaf)) { continue }
+    if ((Split-Path -Leaf $yeFull) -eq '.sops.yaml') { continue }
+    $yeContent = Get-Content -LiteralPath $yeFull -Raw
+    if ($yeContent -notmatch '(?m)^\s*# WHY:') {
+      $yeErrors++
+      Write-ErrorMessage "yaml extension policy: '$yeCandidate' is repo-owned .yaml; rename to .yml or add a # WHY: exception comment"
+    }
+  }
+  if ($yeErrors -gt 0) {
+    Write-ErrorMessage "yaml extension policy check failed with $yeErrors error(s)"
+    $failed = $true
+  } else {
+    Write-Message "yaml extension policy passed."
+  }
+
   if ($failed) {
     Write-ErrorMessage "repository policy (pattern-based) check failed"
     return $false

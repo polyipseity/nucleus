@@ -22,7 +22,7 @@ let
     inherit effectiveUsername repoRoot;
   };
 
-  discordMusicRpcConfigFile = overlay.selectFile "discord-music-rpc" "config.yaml";
+  discordMusicRpcConfigFile = overlay.selectFile "discord-music-rpc" "config.yml";
 
   # The helper resolves the LIVE repo root at activation time, not at eval.
   activationBundle = pkgs.callPackage ./lib/script-tree.nix { };
@@ -100,6 +100,8 @@ in
       # managedSymlinkPaths; this runs before protectOutOfStoreSymlinks.
       # check-suppress:config-method: method 1 (writable symlink) -- repo changes take effect without rebuild.
       home.activation.seedDiscordMusicRpcConfig = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
+        # WHY: the deployed name stays config.yaml because the app reads that
+        # upstream filename; only the repo source is config.yml.
         "${activationBundle}/src/scripts/configs/seed-writable-symlink.sh" \
           "${config.home.homeDirectory}/.config/discord-music-rpc/config.yaml" \
           "${overlay.toRepoRelPath discordMusicRpcConfigFile}" \

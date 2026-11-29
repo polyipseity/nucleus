@@ -68,7 +68,7 @@
         "itemKey": "name",
         "itemName": "litellm"
       },
-      "payload": "src/users/default/hermes/litellm-config.yaml"
+      "payload": "src/users/default/hermes/litellm-config.yml"
     },
     {
       "harness": "hermes-gateway",
@@ -80,7 +80,7 @@
         "itemKey": "name",
         "itemName": "litellm"
       },
-      "payload": "src/users/default/hermes/litellm-config.yaml"
+      "payload": "src/users/default/hermes/litellm-config.yml"
     },
     {
       "harness": "codex",

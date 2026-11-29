@@ -2,7 +2,7 @@
 extends: default
 
 ignore: |
-  src/users/*/discord-music-rpc/config.yaml
+  src/users/*/discord-music-rpc/config.yml
   src/secrets/
   vendor/**
 
