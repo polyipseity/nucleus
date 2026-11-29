@@ -243,7 +243,7 @@ function Invoke-LockfileBump {
   # Shared by --list-sections and token validation so the two cannot drift.
   # whisper and deepfilternet have no updater: a (revision, hash) pair has to be
   # chosen together, so nothing can recompute one from the other.
-  $validSectionsCsv = 'bun,cargo,cargo-binstall,cursor,deepfilternet,nix-index-database,pi,psgallery,rustup,scoop,source-builds,uv,version,vm-setup,vm-setup.nixos-iso,vm-setup.tart-images,vscode,whisper,winget,suggestions.cursor,suggestions.homebrew,suggestions.homebrew.masApps,suggestions.ollama,suggestions.opencode,suggestions.vscode,suggestions.vm-setup.windows'
+  $validSectionsCsv = 'bun,cargo,cargo-binstall,cursor,deepfilternet,nix-index-database,nltk,pi,psgallery,qmd,rustup,scoop,source-builds,uv,version,vm-setup,vm-setup.nixos-iso,vm-setup.tart-images,vscode,whisper,winget,suggestions.cursor,suggestions.homebrew,suggestions.homebrew.masApps,suggestions.ollama,suggestions.opencode,suggestions.vscode,suggestions.vm-setup.windows'
 
   # Exits before any lockfile read, matching the bash twin.
   if ($ListSections) {

@@ -262,6 +262,16 @@ try {
   Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
 }
 
+Write-Output "`n=== [5a] update section CSV parity (POSIX vs Windows) ==="
+# WHY: --list-sections is generated from one literal CSV per twin. Compare the
+# declarations themselves so drift is caught without depending on live output.
+$shUpdateSource = Get-Content -LiteralPath (Join-Path $repoRoot 'scripts/update.sh') -Raw
+$ps1UpdateSource = Get-Content -LiteralPath (Join-Path $repoRoot 'scripts/update.ps1') -Raw
+$shSectionCsv = [regex]::Match($shUpdateSource, '_VALID_SECTIONS_CSV="(?<csv>[^"]+)"').Groups['csv'].Value
+$ps1SectionCsv = [regex]::Match($ps1UpdateSource, 'validSectionsCsv = ''(?<csv>[^'']+)''').Groups['csv'].Value
+$csvParity = ($shSectionCsv.Length -gt 0 -and $shSectionCsv -ceq $ps1SectionCsv)
+Assert-True -cond $csvParity -name 'update.sh and update.ps1 declare the same section CSV' -detail "sh=$shSectionCsv ps1=$ps1SectionCsv"
+
 Write-Output "`n=== [6] kebab flag binding (param-block scripts) ==="
 $kebabCases = @(
   @{ name='ai.ps1 --no-gc-only --help binds'; args=@('--no-gc-only','--help') ; cmd='scripts/ai.ps1' },
