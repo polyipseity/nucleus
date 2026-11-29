@@ -589,6 +589,60 @@ Register-Step -Id "repo-policy-pattern" -Name "Repository policy (pattern-based)
     Write-Message "prompt template contract passed."
   }
 
+  # Python interpreter policy: Python sources use the plain `python` entry
+  # point, and a future annotations import needs a reason on its own line.
+  Write-Message "--- python interpreter policy ---"
+  $pyErrors = 0
+  $pyExcluded = @($selfLeaf, $selfShLeaf) + $allStepLeaves + $allStepShLeaves
+  $pyCandidates = @(if ($HasArgs) {
+      @($PositionalArgs)
+    } else {
+      @(git ls-files | Select-GitIgnored)
+    })
+  # WHY: List rather than += on an array: a repo-wide candidate set is large.
+  $pySources = [System.Collections.Generic.List[string]]::new()
+  foreach ($pyCandidate in $pyCandidates) {
+    $pyNorm = $pyCandidate -replace '\\', '/'
+    if ($pyNorm -match '(^|/)(vendor|src/secrets|tests/fixtures)(/|$)' -or $pyNorm -match '\.md$') { continue }
+    $pyLeaf = Split-Path -Leaf $pyNorm
+    if ($pyLeaf -in $pyExcluded) { continue }
+    $pyFull = if ([IO.Path]::IsPathRooted($pyCandidate)) { $pyCandidate } else { Join-Path $r $pyCandidate }
+    if (-not (Test-Path -LiteralPath $pyFull -PathType Leaf)) { continue }
+    if ($pyLeaf -like '*.py') { $pySources.Add($pyFull); continue }
+    if ($pyLeaf -like '*.*') { continue }
+    # WHY: extensionless scripts are Python sources only when they start with
+    # a Python shebang; other extensionless files are shell or data files.
+    $pyFirst = Get-Content -LiteralPath $pyFull -TotalCount 1
+    if ($pyFirst -match '^#!.*python') { $pySources.Add($pyFull) }
+  }
+
+  foreach ($pySource in $pySources) {
+    $pyRel = if ($pySource.StartsWith($r, [StringComparison]::Ordinal)) {
+      ([IO.Path]::GetRelativePath($r, $pySource) -replace '\\', '/')
+    } else {
+      ($pySource -replace '\\', '/')
+    }
+    $pyLines = @(Get-Content -LiteralPath $pySource)
+    for ($pyI = 0; $pyI -lt $pyLines.Count; $pyI++) {
+      $pyLine = $pyLines[$pyI]
+      $pyLoc = "$pyRel`:$($pyI + 1)"
+      if ($pyLine -match '^#!.*env\s+python3([^A-Za-z0-9_]|$)') {
+        Write-ErrorMessage "python interpreter policy: '$pyLoc' uses a python3 shebang; use '#!/usr/bin/env python'"
+        $pyErrors++
+      } elseif ($pyLine -match '^\s*from\s+__future__\s+import\s+annotations([^A-Za-z0-9_]|$)' -and $pyLine -notmatch '# WHY:') {
+        Write-ErrorMessage "python interpreter policy: '$pyLoc' imports annotations from __future__ without a '# WHY:' reason; remove the import or name the forward reference"
+        $pyErrors++
+      }
+    }
+  }
+
+  if ($pyErrors -gt 0) {
+    Write-ErrorMessage "python interpreter policy check failed with $pyErrors error(s)"
+    $failed = $true
+  } else {
+    Write-Message "python interpreter policy passed."
+  }
+
   if ($failed) {
     Write-ErrorMessage "repository policy (pattern-based) check failed"
     return $false

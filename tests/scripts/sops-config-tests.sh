@@ -23,8 +23,8 @@ MARKER='    # -- machine keys end; personal SSH backup key below --'
 readonly MARKER
 
 require_command grep "counting YAML aliases needs grep"
-require_command python3 "anchor shapes are parsed with PyYAML"
-if ! python3 -c "import yaml" 2>/dev/null; then
+require_command python "anchor shapes are parsed with PyYAML"
+if ! python -c "import yaml" 2>/dev/null; then
   assert_fail "prerequisite: PyYAML" "PyYAML is required to parse anchor shapes"
   finish_tests
 fi
@@ -58,7 +58,7 @@ expect_count() { # <label> <literal> <expected-count>
 # anchor_kind <anchor-name>: print the PyYAML type name of keys.<anchor-name>.
 # An absent key prints "missing" so the assertion names what went away.
 anchor_kind() {
-  python3 -c "
+  python -c "
 import sys, yaml
 cfg = yaml.safe_load(open(sys.argv[1]))
 keys = cfg.get('keys') or {}

@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env python
 """Trust directories in pi coding agent's project trust database (trust.json).
 
 Reads the shared trust path list from trust-paths.json and inserts trust

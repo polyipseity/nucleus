@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env python
 # /// script
 # requires-python = ">=3.11"
 # dependencies = [
@@ -8,8 +8,6 @@
 # ]
 # ///
 """Deterministic readability checks for human-facing text."""
-
-from __future__ import annotations
 
 import argparse
 import ast

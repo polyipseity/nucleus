@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env python
 """Merge LiteLLM model slots into harness config files.
 
 The tool is registry-driven: src/modules/configs/harness-models.json describes
@@ -28,8 +28,6 @@ Contract (plan B2):
 - --host limits host-split path maps to one host key, so activation never
   creates a config file for a platform that is not running.
 """
-
-from __future__ import annotations
 
 import argparse
 import json

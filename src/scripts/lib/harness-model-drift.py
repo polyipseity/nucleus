@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env python
 """Validate harness model payloads against the LiteLLM gateway and its registries.
 
 Run from either check twin with --repo-root. The validator reads B1's alias
@@ -8,8 +8,6 @@ it. It also checks the two method-1 tracked sources already carry their owned
 slots, so a symlink target cannot depend on a write the merge tool refuses.
 It never writes to the repository.
 """
-
-from __future__ import annotations
 
 import argparse
 import importlib.util

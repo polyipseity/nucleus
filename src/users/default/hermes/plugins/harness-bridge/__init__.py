@@ -28,8 +28,6 @@ harness process directly, so a harness that is not running simply leaves its
 requests unanswered and the adapter falls back to asking locally.
 """
 
-from __future__ import annotations
-
 import json
 import os
 import platform

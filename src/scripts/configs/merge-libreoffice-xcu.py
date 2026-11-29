@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env python
 """Merge managed entries into LibreOffice's registrymodifications.xcu.
 
 Each entry is a "path|name|value" triple:

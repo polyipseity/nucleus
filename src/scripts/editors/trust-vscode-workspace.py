@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env python
 """Trust directories in VS Code's workspace trust database (state.vscdb).
 
 Reads the shared trust path list from trust-paths.json and inserts trust

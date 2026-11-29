@@ -486,6 +486,46 @@ try {
   } else {
     Assert-Pass 'step 12: a config missing its method annotation is reported'
   }
+
+  # 12. Python interpreter policy: a python3 shebang and a reasonless future
+  #     annotations import are reported. WHY a scoped path: the policy reads
+  #     PositionalArgs, so the clean file added below stays out of this case.
+  $pyRoot = Join-Path -Path $fixtureDir -ChildPath 'py-root'
+  New-Item -ItemType Directory -Path (Join-Path -Path $pyRoot 'src/modules/configs') -Force > $null
+  Set-Content -Path (Join-Path -Path $pyRoot 'src/violation.py') -Value @(
+    '#!/usr/bin/env python3',
+    'from __future__ import annotations',
+    'value = 1'
+  )
+  $pyViolation = Invoke-CapturedStepAction -ContextValues @{
+    HasArgs = $true; RepoRoot = $pyRoot; PositionalArgs = @('src/violation.py'); NixFiles = @()
+  } -PushLocationPath $pyRoot -ClearNucleusRepoRoot
+  $pyShebangFinding = "python interpreter policy: 'src/violation.py:1' uses a python3 shebang"
+  $pyFutureFinding = "python interpreter policy: 'src/violation.py:2' imports annotations from __future__ without a '# WHY:' reason"
+  if ($pyViolation.Output -notmatch [regex]::Escape($pyShebangFinding) -or
+    $pyViolation.Output -notmatch [regex]::Escape($pyFutureFinding) -or
+    $pyViolation.Output -notlike '*python interpreter policy check failed*') {
+    Assert-Fail 'step 12: python3 shebang and reasonless future import' "exit $($pyViolation.Status); $($pyViolation.Output.Trim())"
+  } else {
+    Assert-Pass 'step 12: python3 shebang and reasonless future import are reported'
+  }
+
+  # 13. The allowed forms pass: a plain python shebang and a future annotations
+  #     import carrying the reason the policy requires on the same line.
+  Set-Content -Path (Join-Path -Path $pyRoot 'src/allowed.py') -Value @(
+    '#!/usr/bin/env python',
+    'from __future__ import annotations  # WHY: Node is annotated before its class',
+    'value = 1'
+  )
+  $pyAllowed = Invoke-CapturedStepAction -ContextValues @{
+    HasArgs = $true; RepoRoot = $pyRoot; PositionalArgs = @('src/allowed.py'); NixFiles = @()
+  } -PushLocationPath $pyRoot -ClearNucleusRepoRoot
+  if ($pyAllowed.Output -match "python interpreter policy: '" -or
+    $pyAllowed.Output -notmatch 'python interpreter policy passed\.') {
+    Assert-Fail 'step 12: plain shebang and reasoned future import' "exit $($pyAllowed.Status); $($pyAllowed.Output.Trim())"
+  } else {
+    Assert-Pass 'step 12: plain shebang and reasoned future import pass'
+  }
 } finally {
   if (Test-Path -LiteralPath $fixtureDir) {
     Remove-Item -Path $fixtureDir -Recurse -Force

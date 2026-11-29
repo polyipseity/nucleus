@@ -1509,8 +1509,115 @@ test_step12_capture_pair_counts_reset_per_file() {
   return 0
 }
 
+# --- python interpreter policy behavioral tests ---
+
+# Build a fixture root with one Python source. $1 is the basename; the rest
+# become the file's lines. Prints the root for the policy call.
+python_policy_fixture() {
+  local _root _name="$1"
+  shift
+  _root=$(mktemp -d)
+  printf '%s\n' "$@" >"$_root/$_name"
+  printf '%s\n' "$_root"
+}
+
+test_step12_python_python3_shebang_fails() {
+  local _tmp _out _ret
+  _tmp=$(python_policy_fixture probe.py '#!/usr/bin/env python3' 'value = 1')
+  _out=$(mktemp)
+  run_python_interpreter_policy true "$_tmp" "$_tmp/probe.py" >"$_out" 2>&1
+  _ret=$?
+  if [ "$_ret" -eq 0 ] || ! grep -qF 'uses a python3 shebang' "$_out"; then
+    echo "FAIL: a python3 shebang must fail the python interpreter policy"
+    cat "$_out"
+    rm -rf "$_tmp"
+    rm -f "$_out"
+    return 1
+  fi
+  rm -rf "$_tmp"
+  rm -f "$_out"
+  return 0
+}
+
+test_step12_python_plain_shebang_passes() {
+  local _tmp _out _ret
+  _tmp=$(python_policy_fixture probe.py '#!/usr/bin/env python' 'value = 1')
+  _out=$(mktemp)
+  run_python_interpreter_policy true "$_tmp" "$_tmp/probe.py" >"$_out" 2>&1
+  _ret=$?
+  if [ "$_ret" -ne 0 ] || ! grep -qF 'python interpreter policy passed.' "$_out"; then
+    echo "FAIL: a plain python shebang must pass the python interpreter policy"
+    cat "$_out"
+    rm -rf "$_tmp"
+    rm -f "$_out"
+    return 1
+  fi
+  rm -rf "$_tmp"
+  rm -f "$_out"
+  return 0
+}
+
+test_step12_python_future_import_without_why_fails() {
+  local _tmp _out _ret
+  _tmp=$(python_policy_fixture probe.py 'from __future__ import annotations' 'value: int = 1')
+  _out=$(mktemp)
+  run_python_interpreter_policy true "$_tmp" "$_tmp/probe.py" >"$_out" 2>&1
+  _ret=$?
+  if [ "$_ret" -eq 0 ] || ! grep -qF "without a '# WHY:' reason" "$_out"; then
+    echo "FAIL: a future annotations import without a reason must fail"
+    cat "$_out"
+    rm -rf "$_tmp"
+    rm -f "$_out"
+    return 1
+  fi
+  rm -rf "$_tmp"
+  rm -f "$_out"
+  return 0
+}
+
+test_step12_python_future_import_with_why_passes() {
+  local _tmp _out _ret
+  _tmp=$(python_policy_fixture probe.py 'from __future__ import annotations  # WHY: Node is annotated before its class' 'value: int = 1')
+  _out=$(mktemp)
+  run_python_interpreter_policy true "$_tmp" "$_tmp/probe.py" >"$_out" 2>&1
+  _ret=$?
+  if [ "$_ret" -ne 0 ] || ! grep -qF 'python interpreter policy passed.' "$_out"; then
+    echo "FAIL: a future annotations import with a reason must pass"
+    cat "$_out"
+    rm -rf "$_tmp"
+    rm -f "$_out"
+    return 1
+  fi
+  rm -rf "$_tmp"
+  rm -f "$_out"
+  return 0
+}
+
+test_step12_python_extensionless_shebang_fails() {
+  local _tmp _out _ret
+  _tmp=$(python_policy_fixture probe '#!/usr/bin/env python3' 'value = 1')
+  _out=$(mktemp)
+  run_python_interpreter_policy true "$_tmp" "$_tmp/probe" >"$_out" 2>&1
+  _ret=$?
+  if [ "$_ret" -eq 0 ] || ! grep -qF 'uses a python3 shebang' "$_out"; then
+    echo "FAIL: an extensionless script with a python3 shebang must fail"
+    cat "$_out"
+    rm -rf "$_tmp"
+    rm -f "$_out"
+    return 1
+  fi
+  rm -rf "$_tmp"
+  rm -f "$_out"
+  return 0
+}
+
 failures=0
 for test in \
+  test_step12_python_python3_shebang_fails \
+  test_step12_python_plain_shebang_passes \
+  test_step12_python_future_import_without_why_fails \
+  test_step12_python_future_import_with_why_passes \
+  test_step12_python_extensionless_shebang_fails \
   test_step12_capture_pair_all_stream_positions_pass \
   test_step12_capture_pair_discard_message_is_exact \
   test_step12_capture_pair_merged_message_is_exact \

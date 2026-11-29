@@ -25,6 +25,7 @@ _POLICY_PATTERN_CHECKS=(
   "log capture pair policy|run_log_capture_pair_policy|files"
   "envrc ban policy|run_envrc_ban_policy|files"
   "prompt template contract|run_prompt_template_contract|files"
+  "python interpreter policy|run_python_interpreter_policy|files"
 )
 
 run_repo_policy_pattern() {
@@ -632,5 +633,82 @@ run_prompt_template_contract() {
     return 1
   fi
   say "prompt template contract passed."
+  return 0
+}
+
+# Python sources are .py files and extensionless scripts with a Python shebang.
+# Markdown carries the pattern text as documentation, so it stays out of the
+# scan along with policy files and the step twins.
+# ref: allow-and-deny-lists.instructions.md#B6 -- structural invariants; vendored, secret and fixture files are separate concerns
+_python_policy_target() {
+  local _ppt_file="$1"
+  case "$_ppt_file" in
+  vendor/* | src/secrets/* | tests/fixtures/* | *.md) return 1 ;;
+  esac
+  path_basename "$_ppt_file"
+  case "$REPLY" in
+  "$_POLICY_STEP_SELF_SH" | "$_POLICY_STEP_SELF_PS1" | 11-repo-policy-grep.ps1 | 13-repo-policy-data.ps1) return 1 ;;
+  esac
+  case "$REPLY" in
+  *.py) return 0 ;;
+  *.*) return 1 ;;
+  esac
+  [ -f "$_ppt_file" ] && grep -qE -m1 '^#!.*python' "$_ppt_file"
+}
+
+run_python_interpreter_policy() {
+  local _has_args="$1" _repo_root="$2"
+  shift 2
+  local _files=("$@")
+  cd "$_repo_root" || return 1
+
+  local _errors=0 _f _hit _scan=() _hits=""
+  local _hit_file _hit_rest _hit_line _hit_loc _hit_text
+  if $_has_args; then
+    for _f in "${_files[@]}"; do
+      if _python_policy_target "$_f"; then _scan+=("$_f"); fi
+    done
+  else
+    while IFS= read -r _f; do
+      if _python_policy_target "$_f"; then _scan+=("$_f"); fi
+    done < <(git ls-files | filter_gitignored)
+  fi
+
+  if [ "${#_scan[@]}" -gt 0 ]; then
+    # One scan for both patterns; only the future import has an escape hatch,
+    # so the hits are told apart below.
+    _hits=$(grep -HnE '^#!.*env[[:space:]]+python3([^[:alnum:]_]|$)|^[[:space:]]*from[[:space:]]+__future__[[:space:]]+import[[:space:]]+annotations([^[:alnum:]_]|$)' -- "${_scan[@]}") || true # check-suppress:suppression_doc: grep exits 1 when no source carries either pattern; an empty hit set is the clean state
+    while IFS= read -r _hit; do
+      [ -n "$_hit" ] || continue
+      _hit_file="${_hit%%:*}"
+      _hit_rest="${_hit#*:}"
+      _hit_line="${_hit_rest%%:*}"
+      _hit_text="${_hit_rest#*:}"
+      _hit_loc="$_hit_file:$_hit_line"
+      case "$_hit_text" in
+      \#!*)
+        _errors=$((_errors + 1))
+        error "python interpreter policy: '$_hit_loc' uses a python3 shebang; use '#!/usr/bin/env python'"
+        ;;
+      *)
+        # WHY: the reason sits on the import line, so a file-level waiver
+        # cannot excuse a second import later in the same file.
+        case "$_hit_text" in
+        *'# WHY:'*) ;;
+        *)
+          _errors=$((_errors + 1))
+          error "python interpreter policy: '$_hit_loc' imports annotations from __future__ without a '# WHY:' reason; remove the import or name the forward reference"
+          ;;
+        esac
+        ;;
+      esac
+    done <<<"$_hits"
+  fi
+
+  if [ "$_errors" -gt 0 ]; then
+    error "python interpreter policy check failed with $_errors error(s)"
+    return 1
+  fi
+  say "python interpreter policy passed."
   return 0
 }

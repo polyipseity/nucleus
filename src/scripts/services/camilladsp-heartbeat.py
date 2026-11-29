@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env python
 """camilladsp-heartbeat.py: resident playback-device binding loop for CamillaDSP.
 
 This is the only component that pushes the config. It replaces the former bash
@@ -29,8 +29,6 @@ string, which flips between ticks.
 Toggles come from `~/.local/state/nucleus/config.json`: `camilladsp.heartbeat`
 gates the loop, `camilladsp.enable` gates device binding.
 """
-
-from __future__ import annotations
 
 import argparse
 import ctypes

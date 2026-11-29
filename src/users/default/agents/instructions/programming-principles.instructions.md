@@ -11,6 +11,7 @@ Default coding policy for all code. Principles are tiered by priority: higher ti
 
 - **Chesterton's Fence:** Never delete, bypass, or refactor legacy code, timing delays, or defensive checks until you have verified why they exist. Find the reason before removing it.
 - **KISS and YAGNI:** Implement the minimal correct solution for the current requirement. Reject premature abstractions, custom frameworks, and dynamic configuration systems unless asked. Prefer straight-line code and standard library calls over pattern-heavy architectures. Do not anticipate future requirements.
+- **Python entry point:** Write `python` in shebangs and invocations, not `python3`. Check step 12 enforces the spelling.
 - **Make invalid states unrepresentable:** Use sum types (enums, tagged unions), constrained wrappers, and narrow domain types so illegal states cannot compile. Runtime validation still repeats at every boundary.
 - **Parse, don't validate:** Convert untrusted input (String, Int, JSON) into typed domain objects at system boundaries (API handlers, CLI entry points, file readers). Internal functions then take typed input. `typing-conventions.instructions.md` covers the untyped-boundary hierarchy.
 - **SRP and separation of concerns:** One clear reason to change per module, class, or function. Keep business logic apart from I/O, database access, and UI formatting. Isolate side effects at the edges.

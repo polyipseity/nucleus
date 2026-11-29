@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env python
 """Emit the LiteLLM alias limit table consumed by harness model provisioning.
 
 Reads src/modules/configs/litellm/config.yml and writes one JSON object to
@@ -16,8 +16,6 @@ Rules:
 - Conflicting non-null limits that cannot be reconciled are a hard error naming
   both deployments.
 """
-
-from __future__ import annotations
 
 import argparse
 import json
