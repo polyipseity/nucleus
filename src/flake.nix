@@ -855,6 +855,8 @@
               # WHY: pi-context-cap-tests runs bun test over the extension source.
               pkgs.bun
               pkgs.check-jsonschema
+              # WHY: the TypeScript baseline suite runs deno check to enforce new findings.
+              pkgs.deno
               pkgs.findutils
               pkgs.git
               pkgs.jq

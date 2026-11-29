@@ -65,5 +65,8 @@ A catch-all type arriving from an untyped source gets handled in this order. Lev
 TypeScript findings from `deno check --no-config` are recorded in
 `tests/fixtures/typescript-findings.baseline`. The baseline tracks the legacy
 set; `tests/scripts/typescript-baseline-tests.sh` fails on any new finding, so
-the suite enforces rather than advises. Update the baseline only when a finding
-is fixed, never to hide a new one.
+the suite enforces rather than advises. Regenerate the baseline after source edits
+only when the finding set changed legitimately: a fixed finding, a line shift
+in an edited file, or a deleted source file. Review the regenerated diff
+against those edits, and never hand-edit a line away or regenerate to hide a
+new finding.

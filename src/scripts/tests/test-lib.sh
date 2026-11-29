@@ -188,6 +188,9 @@ preflight_check() {
   require_command xargs
   require_command jq
   require_command check-jsonschema
+  # WHY: the TypeScript baseline suite calls deno check; skipping that suite
+  # would stop enforcing new findings under the test runtime.
+  require_command deno
   # WHY: writing-lint-tests.sh runs PEP 723 scripts through uv. Failing here
   # names the missing tool once instead of hiding it in a slow parallel suite.
   require_command uv

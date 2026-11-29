@@ -1005,6 +1005,26 @@ Describe 'Dispatch' {
       Should -Invoke Write-NucleusInfo -Exactly 1 -ParameterFilter { $Message -match 'verify hermes-agent — user-autostart' }
       Should -Invoke Write-NucleusInfo -Exactly 0 -ParameterFilter { $Message -match 'verify hermes-agent — active' }
       Should -Invoke Write-NucleusWarning -Exactly 0
+      Should -Invoke Write-NucleusInfo -Exactly 1 -ParameterFilter { $Message -match '^verify summary: 0 changed, 1 unchanged$' }
+    }
+
+    It 'counts a skipped system row as changed in the verify summary' {
+      Mock Resolve-ServiceName {
+        return @(New-TestRow -RegistryKey 'ollama' -DisplayName 'Ollama' -InstanceId 'ollama' -Class 'live' -HostEntry @{ type = 'windows-native'; service = 'ollama'; scope = 'system' })
+      }
+      Mock Write-NucleusInfo { }
+      Mock Write-NucleusWarning { }
+
+      try {
+        $Script:SkipSystemScope = $true
+        { Invoke-Dispatch -Action verify -ServiceName @('ollama') } | Should -Throw
+      } finally {
+        $Script:SkipSystemScope = $false
+      }
+
+      Should -Invoke Write-NucleusWarning -Exactly 1 -ParameterFilter { $Message -match 'system-scope operation skipped' }
+      Should -Invoke Write-NucleusInfo -Exactly 1 -ParameterFilter { $Message -match '^verify summary: 1 changed, 0 unchanged$' }
+      Should -Invoke Write-NucleusInfo -Exactly 0 -ParameterFilter { $Message -match '^all services active$' }
     }
   }
 

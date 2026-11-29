@@ -1102,6 +1102,8 @@ switch ($Action) {
       }
       if ($SkipSystemScope -and (Test-ServiceIsSystemScope -ResolvedEntry $entry)) {
         Write-NucleusWarning "$($entry.instanceId) — system-scope operation skipped (elevation unavailable)"
+        $hasInactive = $true
+        $changed++
         continue
       }
       $status = Get-ServiceStatus -HostEntry $entry.hostEntry

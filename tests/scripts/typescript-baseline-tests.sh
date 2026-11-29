@@ -70,4 +70,55 @@ else
   assert_fail "no new TypeScript findings beyond the recorded baseline" "$(head -20 "$_tmp/diff")"
 fi
 
+section 3 "the test runtime declares deno"
+
+require_command nix-instantiate "the runtime declaration check uses focused Nix eval"
+
+# The app wrapper is a derivation, so eval its buildCommand rather than text:
+# makeBinPath embeds each runtimeInput as a store path on the exported PATH.
+# shellcheck disable=SC2016 # reason: ${system} is Nix interpolation, not shell expansion
+_runtime_expr='let
+  flakeInputs = (builtins.getFlake (builtins.toPath "'"$REPO_ROOT"'/src")).inputs;
+  outputs = (import '"$REPO_ROOT"'/src/flake.nix).outputs flakeInputs;
+  systems = [ "aarch64-darwin" "x86_64-linux" ];
+  declaresDeno = system: builtins.match ".*deno-[0-9][^/]*/bin.*" outputs.packages.${system}.nucleus-test.buildCommand != null;
+in if builtins.all declaresDeno systems then "yes" else "no"'
+if _runtime_result="$(nix-instantiate --eval --raw --strict --expr "$_runtime_expr" 2>"$_tmp/nix-eval.err")" &&
+  [ "$_runtime_result" = "yes" ]; then
+  assert_pass "nucleus-test runtimeInputs include deno on both systems"
+else
+  assert_fail "nucleus-test runtimeInputs include deno on both systems" "eval=$_runtime_result $(cat "$_tmp/nix-eval.err")"
+fi
+
+# WHY: preflight_check is the central gate in src/scripts/tests/test-lib.sh, so
+# a probe that records require_command calls fails if deno is dropped there.
+_preflight_probe="$_tmp/preflight-probe.sh"
+cat >"$_preflight_probe" <<'PROBE'
+set -euo pipefail
+. "$1/src/scripts/tests/test-lib.sh"
+require_command() { printf '%s\n' "$1"; }
+python3() { return 0; }
+preflight_check
+PROBE
+if _calls="$(NUCLEUS_REPO_ROOT="$REPO_ROOT" bash "$_preflight_probe" "$REPO_ROOT" 2>"$_tmp/preflight.err")"; then
+  if printf '%s\n' "$_calls" | grep -qx deno; then
+    assert_pass "test preflight requires deno"
+  else
+    assert_fail "test preflight requires deno" "preflight calls: $_calls"
+  fi
+else
+  assert_fail "test preflight requires deno" "probe failed: $(cat "$_tmp/preflight.err")"
+fi
+
+section 4 "baseline guidance covers source edits"
+
+_guidance="$REPO_ROOT/src/users/default/agents/instructions/typing-conventions.instructions.md"
+if grep -qF 'Regenerate the baseline after source edits' "$_guidance" &&
+  grep -qF 'a line shift' "$_guidance" &&
+  grep -qF 'a deleted source file' "$_guidance"; then
+  assert_pass "typing-conventions covers line shifts and deletions"
+else
+  assert_fail "typing-conventions covers line shifts and deletions" "missing regeneration guidance"
+fi
+
 finish_tests
