@@ -377,6 +377,56 @@ let
       why = "Documented fallback for NLTK's proxied fetch; that fetch times out on this host even though curl succeeds, so apply provisions cmudict instead of downloading at runtime. The default ~/nltk_data path is not srt-writable.";
     };
 
+    QMD_CONFIG_DIR = {
+      values = {
+        MacBook = "${resolvedHomeDirectory}/Library/Application Support/nucleus/config/qmd";
+        NixOS = "${resolvedHomeDirectory}/.local/share/nucleus/config/qmd";
+        Windows = "%LOCALAPPDATA%\\nucleus\\config\\qmd";
+      };
+      userSpecific = true;
+      why = "Keep qmd collections in the managed config root. A fresh config has no models block, so the pinned env paths below win over a stale ~/.config/qmd/index.yml.";
+    };
+
+    QMD_EMBED_MODEL = {
+      values = {
+        MacBook = "${resolvedHomeDirectory}/Library/Application Support/nucleus/models/qmd/embeddinggemma-300M-Q8_0.gguf";
+        NixOS = "${resolvedHomeDirectory}/.local/share/nucleus/models/qmd/embeddinggemma-300M-Q8_0.gguf";
+        Windows = "%LOCALAPPDATA%\\nucleus\\models\\qmd\\embeddinggemma-300M-Q8_0.gguf";
+      };
+      userSpecific = true;
+      why = "Point qmd at the Nix-verified GGUF copy instead of downloading a model at first use.";
+    };
+
+    QMD_GENERATE_MODEL = {
+      values = {
+        MacBook = "${resolvedHomeDirectory}/Library/Application Support/nucleus/models/qmd/qmd-query-expansion-1.7B-q4_k_m.gguf";
+        NixOS = "${resolvedHomeDirectory}/.local/share/nucleus/models/qmd/qmd-query-expansion-1.7B-q4_k_m.gguf";
+        Windows = "%LOCALAPPDATA%\\nucleus\\models\\qmd\\qmd-query-expansion-1.7B-q4_k_m.gguf";
+      };
+      userSpecific = true;
+      why = "Point qmd at the Nix-verified query-expansion GGUF instead of downloading a model at first use.";
+    };
+
+    QMD_RERANK_MODEL = {
+      values = {
+        MacBook = "${resolvedHomeDirectory}/Library/Application Support/nucleus/models/qmd/qwen3-reranker-0.6b-q8_0.gguf";
+        NixOS = "${resolvedHomeDirectory}/.local/share/nucleus/models/qmd/qwen3-reranker-0.6b-q8_0.gguf";
+        Windows = "%LOCALAPPDATA%\\nucleus\\models\\qmd\\qwen3-reranker-0.6b-q8_0.gguf";
+      };
+      userSpecific = true;
+      why = "Point qmd at the Nix-verified reranker GGUF instead of downloading a model at first use.";
+    };
+
+    INDEX_PATH = {
+      values = {
+        MacBook = "${resolvedHomeDirectory}/Library/Application Support/nucleus/state/qmd/index.sqlite";
+        NixOS = "${resolvedHomeDirectory}/.local/share/nucleus/state/qmd/index.sqlite";
+        Windows = "%LOCALAPPDATA%\\nucleus\\state\\qmd\\index.sqlite";
+      };
+      userSpecific = true;
+      why = "qmd resolves its SQLite index from INDEX_PATH before XDG_CACHE_HOME. The index is durable state, not a cache, so it belongs under the nucleus state root.";
+    };
+
     PLAYWRIGHT_BROWSERS_PATH = {
       values = {
         MacBook = "${macLinkDir}/playwright-browsers";

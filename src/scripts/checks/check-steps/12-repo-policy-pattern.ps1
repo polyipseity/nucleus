@@ -670,6 +670,47 @@ Register-Step -Id "repo-policy-pattern" -Name "Repository policy (pattern-based)
     Write-Message "instruction skill scope passed."
   }
 
+  # Artifact provisioning under src/scripts/agents uses pkgs.fetchurl with an
+  # SRI pin, so a fetch or hash failure breaks the build before activation.
+  # The NLTK provision stays exempt until Task 9 converts it.
+  Write-Message "--- curl provisioning policy ---"
+  $cpErrors = 0
+  $cpCandidates = @()
+  if ($HasArgs) {
+    foreach ($cpArg in @($PositionalArgs)) {
+      $cpNormArg = ($cpArg -replace '\\', '/')
+      if ($cpNormArg -like 'src/scripts/agents/*.sh') { $cpCandidates += $cpArg }
+    }
+  } else {
+    $cpCandidates = @(git ls-files -- 'src/scripts/agents/*.sh' | Select-GitIgnored)
+  }
+  foreach ($cpCandidate in $cpCandidates) {
+    $cpRel = if ([IO.Path]::IsPathRooted($cpCandidate)) {
+      ([IO.Path]::GetRelativePath($r, $cpCandidate) -replace '\\', '/')
+    } else {
+      ($cpCandidate -replace '\\', '/')
+    }
+    if ($cpRel -eq 'src/scripts/agents/provision-nltk-corpus.sh') { continue }
+    $cpFull = if ([IO.Path]::IsPathRooted($cpCandidate)) { $cpCandidate } else { Join-Path $r $cpCandidate }
+    if (-not (Test-Path -LiteralPath $cpFull -PathType Leaf)) { continue }
+    $cpLines = @(Get-Content -LiteralPath $cpFull)
+    for ($cpI = 0; $cpI -lt $cpLines.Count; $cpI++) {
+      $cpLine = $cpLines[$cpI]
+      if ($cpLine -match '^\s*#') { continue }
+      $cpTokens = @([regex]::Split($cpLine, '[\s;|&()"${}]+') | Where-Object { $_ -and $_ -match 'curl' })
+      if ($cpTokens.Count -gt 0) {
+        $cpErrors++
+        Write-ErrorMessage "curl provisioning: '$cpRel`:$($cpI + 1)' invokes curl in src/scripts/agents/; use pkgs.fetchurl with a pinned SRI hash in src/lockfiles/lockfile.json (nix-authoring.instructions.md)"
+      }
+    }
+  }
+  if ($cpErrors -gt 0) {
+    Write-ErrorMessage "curl provisioning policy check failed with $cpErrors error(s)"
+    $failed = $true
+  } else {
+    Write-Message "curl provisioning policy passed."
+  }
+
   if ($failed) {
     Write-ErrorMessage "repository policy (pattern-based) check failed"
     return $false

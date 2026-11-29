@@ -1677,8 +1677,93 @@ test_step12_instruction_scope_user_instructions_out_of_scope() {
   return 0
 }
 
+# --- curl artifact provisioning policy ---
+# Task 8 adds the pattern with one exemption: the existing NLTK provision is
+# converted by Task 9, which removes the exemption rather than adding a second
+# pattern. These cases pin both the finding and that single carve-out.
+
+curl_policy_available() {
+  declare -F run_curl_artifact_provisioning_policy >/dev/null 2>&1
+}
+
+test_step12_curl_provisioning_new_script_fails() {
+  local _tmp _out _ret
+  if ! curl_policy_available; then
+    echo 'FAIL: run_curl_artifact_provisioning_policy is not defined'
+    return 1
+  fi
+  _tmp=$(mktemp -d)
+  _out=$(mktemp)
+  mkdir -p "$_tmp/src/scripts/agents"
+  printf '%s\n' 'curl --fail --silent --show-error --location --output artifact https://example.invalid/artifact' >"$_tmp/src/scripts/agents/provision-new-artifact.sh"
+  run_curl_artifact_provisioning_policy true "$_tmp" "src/scripts/agents/provision-new-artifact.sh" >"$_out" 2>&1
+  _ret=$?
+  if [ "$_ret" -eq 0 ] || ! grep -qF 'curl provisioning:' "$_out" || ! grep -qF 'src/scripts/agents/provision-new-artifact.sh:1' "$_out"; then
+    echo 'FAIL: a new curl provision must fail with the file and line'
+    cat "$_out"
+    rm -rf "$_tmp"
+    rm -f "$_out"
+    return 1
+  fi
+  rm -rf "$_tmp"
+  rm -f "$_out"
+  return 0
+}
+
+test_step12_curl_provisioning_existing_script_exempt() {
+  local _tmp _out _ret
+  if ! curl_policy_available; then
+    echo 'FAIL: run_curl_artifact_provisioning_policy is not defined'
+    return 1
+  fi
+  _tmp=$(mktemp -d)
+  _out=$(mktemp)
+  mkdir -p "$_tmp/src/scripts/agents"
+  printf '%s\n' 'curl --fail --output artifact https://example.invalid/artifact' >"$_tmp/src/scripts/agents/provision-nltk-corpus.sh"
+  run_curl_artifact_provisioning_policy true "$_tmp" "src/scripts/agents/provision-nltk-corpus.sh" >"$_out" 2>&1
+  _ret=$?
+  if [ "$_ret" -ne 0 ] || ! grep -qF 'curl provisioning policy passed.' "$_out"; then
+    echo 'FAIL: the one existing curl provision must stay exempt until Task 9'
+    cat "$_out"
+    rm -rf "$_tmp"
+    rm -f "$_out"
+    return 1
+  fi
+  rm -rf "$_tmp"
+  rm -f "$_out"
+  return 0
+}
+
+test_step12_curl_provisioning_clean_script_passes() {
+  local _tmp _out _ret
+  if ! curl_policy_available; then
+    echo 'FAIL: run_curl_artifact_provisioning_policy is not defined'
+    return 1
+  fi
+  _tmp=$(mktemp -d)
+  _out=$(mktemp)
+  mkdir -p "$_tmp/src/scripts/agents"
+  # shellcheck disable=SC2016 # reason: the fixture holds a literal install command
+  printf '%s\n' 'install -m 644 "$1" "$2"' >"$_tmp/src/scripts/agents/provision-qmd-models.sh"
+  run_curl_artifact_provisioning_policy true "$_tmp" "src/scripts/agents/provision-qmd-models.sh" >"$_out" 2>&1
+  _ret=$?
+  if [ "$_ret" -ne 0 ] || ! grep -qF 'curl provisioning policy passed.' "$_out"; then
+    echo 'FAIL: a copy-only provision must pass the curl policy'
+    cat "$_out"
+    rm -rf "$_tmp"
+    rm -f "$_out"
+    return 1
+  fi
+  rm -rf "$_tmp"
+  rm -f "$_out"
+  return 0
+}
+
 failures=0
 for test in \
+  test_step12_curl_provisioning_new_script_fails \
+  test_step12_curl_provisioning_existing_script_exempt \
+  test_step12_curl_provisioning_clean_script_passes \
   test_step12_python_python3_shebang_fails \
   test_step12_python_plain_shebang_passes \
   test_step12_python_future_import_without_why_fails \

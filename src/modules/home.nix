@@ -218,6 +218,7 @@ in
     ./posix/logging.nix
     ../platforms/macOS/modules
     ./pwsh.nix
+    ./qmd.nix
     ./secrets.nix
     ./shell
     ./shell

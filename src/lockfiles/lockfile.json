@@ -59,6 +59,23 @@
     "Pester": "6.2.0",
     "powershell-yaml": "0.4.12"
   },
+  "qmd": {
+    "embeddinggemma-300M-Q8_0.gguf": {
+      "hash": "sha256-tc6dd6P8Szs5zLVkPDZ3eRHMTrRqZpYurfo/X2BJDWM=",
+      "revision": "0f741b5a6585bd53aeb15cd1372c56f2a0f65e12",
+      "url": "https://huggingface.co/ggml-org/embeddinggemma-300M-GGUF/resolve/0f741b5a6585bd53aeb15cd1372c56f2a0f65e12/embeddinggemma-300M-Q8_0.gguf"
+    },
+    "qmd-query-expansion-1.7B-q4_k_m.gguf": {
+      "hash": "sha256-AA37HAbvpqBJ6fZLqSHDdA4kVPYqurb6EOd70wuyvMA=",
+      "revision": "7816de0b72572c6c860ca1eddf97ba9e7fb8cc65",
+      "url": "https://huggingface.co/tobil/qmd-query-expansion-1.7B-gguf/resolve/7816de0b72572c6c860ca1eddf97ba9e7fb8cc65/qmd-query-expansion-1.7B-q4_k_m.gguf"
+    },
+    "qwen3-reranker-0.6b-q8_0.gguf": {
+      "hash": "sha256-IsmXnOT7zcWs3DEMZkHDJ5fv8aqYC496Lbio6iNCmkg=",
+      "revision": "a02f48bb4f057028298c21fa033da2b30d7742d5",
+      "url": "https://huggingface.co/ggml-org/Qwen3-Reranker-0.6B-Q8_0-GGUF/resolve/a02f48bb4f057028298c21fa033da2b30d7742d5/qwen3-reranker-0.6b-q8_0.gguf"
+    }
+  },
   "rustup": {
     "stable": "1.95.0"
   },

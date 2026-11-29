@@ -1,0 +1,118 @@
+# tests/modules/qmd-tests.nix: qmd GGUF pins, deployment wiring, and durable index.
+#
+# Verifies:
+#   - the lockfile qmd section pins the three GGUFs with revision URLs and SRI hashes
+#   - the schema declares qmd as a property and a required root field
+#   - the Home Manager module and activation copy script exist and are wired
+#   - the qmd option defaults to true and fetchurl is used for each pin
+#   - qmd model, config, and index environment variables reach all hosts
+#   - the step 12 curl-provisioning pattern is present in both step twins
+#
+# Run with:
+#   NIX_PATH="nixpkgs=/nix/store/pnb7zm1bb7a7i5005i7h5r1gh45p554i-source" \
+#     nix-instantiate --eval --strict tests/modules/qmd-tests.nix
+
+let
+  inherit (import ../lib.nix) assert';
+
+  lib = import <nixpkgs/lib>;
+
+  repoRoot = ../..;
+  readRepo = path: builtins.readFile (repoRoot + "/${path}");
+  hasPath = path: builtins.pathExists (repoRoot + "/${path}");
+
+  lockfile = builtins.fromJSON (readRepo "src/lockfiles/lockfile.json");
+  schema = builtins.fromJSON (readRepo "src/lockfiles/lockfile.schema.json");
+  srt = builtins.fromJSON (readRepo "src/users/default/srt/settings.json");
+
+  qmdPins = lockfile.qmd or { };
+  expectedPins = {
+    "embeddinggemma-300M-Q8_0.gguf" = {
+      revision = "0f741b5a6585bd53aeb15cd1372c56f2a0f65e12";
+      hash = "sha256-tc6dd6P8Szs5zLVkPDZ3eRHMTrRqZpYurfo/X2BJDWM=";
+    };
+    "qmd-query-expansion-1.7B-q4_k_m.gguf" = {
+      revision = "7816de0b72572c6c860ca1eddf97ba9e7fb8cc65";
+      hash = "sha256-AA37HAbvpqBJ6fZLqSHDdA4kVPYqurb6EOd70wuyvMA=";
+    };
+    "qwen3-reranker-0.6b-q8_0.gguf" = {
+      revision = "a02f48bb4f057028298c21fa033da2b30d7742d5";
+      hash = "sha256-IsmXnOT7zcWs3DEMZkHDJ5fv8aqYC496Lbio6iNCmkg=";
+    };
+  };
+
+  pinIsWellFormed =
+    name:
+    let
+      pin = qmdPins.${name} or { };
+      expected = expectedPins.${name};
+      url = pin.url or "";
+    in
+    lib.isAttrs pin
+    && pin.revision or "" == expected.revision
+    && pin.hash or "" == expected.hash
+    && lib.hasPrefix "https://huggingface.co/" url
+    && lib.hasInfix "/resolve/${expected.revision}/" url
+    && lib.hasInfix name url;
+
+  schemaHasProperty = lib.hasAttrByPath [ "properties" "qmd" ] schema;
+  schemaRequiresSection = lib.elem "qmd" (schema.required or [ ]);
+
+  modulePath = "src/modules/qmd.nix";
+  moduleText = if hasPath modulePath then readRepo modulePath else "";
+  homeNixText = readRepo "src/modules/home.nix";
+  scriptPath = "src/scripts/agents/provision-qmd-models.sh";
+
+  optionDefaultsTrue = lib.hasInfix "default = true;" moduleText;
+  fetchurlWired = lib.hasInfix "pkgs.fetchurl" moduleText;
+  activationWired = lib.hasInfix "fetchQmdModels" moduleText;
+  modelsTargetWired = lib.hasInfix "models/qmd" moduleText;
+
+  envText = readRepo "src/modules/lib/env-secrets.nix";
+  dscText = readRepo "src/hosts/Windows/user/env.dsc.yml";
+  envVarWired = name: lib.hasInfix "${name} = {" envText && lib.hasInfix "name: ${name}" dscText;
+
+  allowedDomains = srt.network.allowedDomains or [ ];
+  srtWired =
+    builtins.elem "*.hf.co" allowedDomains && builtins.elem "cas-server.xethub.hf.co" allowedDomains;
+
+  patternShText = readRepo "src/scripts/checks/check-steps/12-repo-policy-pattern.sh";
+  patternPsText = readRepo "src/scripts/checks/check-steps/12-repo-policy-pattern.ps1";
+  curlPatternWired =
+    lib.hasInfix "run_curl_artifact_provisioning_policy" patternShText
+    && lib.hasInfix "curl provisioning policy" patternShText
+    && lib.hasInfix "curl provisioning policy" patternPsText;
+
+  allTests = [
+    (assert' (
+      builtins.attrNames qmdPins == builtins.attrNames expectedPins
+    ) "the qmd lockfile section must pin exactly the three expected GGUF files")
+    (assert' schemaHasProperty "lockfile schema must declare a qmd property")
+    (assert' schemaRequiresSection "lockfile schema must require the qmd section")
+    (assert' (hasPath modulePath) "src/modules/qmd.nix must exist")
+    (assert' (lib.hasInfix "./qmd.nix" homeNixText) "src/modules/home.nix must import ./qmd.nix")
+    (assert' (hasPath scriptPath) "src/scripts/agents/provision-qmd-models.sh must exist")
+    (assert' (lib.hasInfix "programs.qmd.provisionModels" moduleText) "the module must declare programs.qmd.provisionModels")
+    (assert' optionDefaultsTrue "programs.qmd.provisionModels must default to true")
+    (assert' fetchurlWired "the qmd pins must be fetched with pkgs.fetchurl")
+    (assert' activationWired "the module must wire an activation copy entry")
+    (assert' modelsTargetWired "the activation copy must deploy under models/qmd")
+    (assert' (envVarWired "QMD_EMBED_MODEL") "QMD_EMBED_MODEL must be catalogued and set on Windows")
+    (assert' (envVarWired "QMD_RERANK_MODEL") "QMD_RERANK_MODEL must be catalogued and set on Windows")
+    (assert' (envVarWired "QMD_GENERATE_MODEL") "QMD_GENERATE_MODEL must be catalogued and set on Windows")
+    (assert' (envVarWired "QMD_CONFIG_DIR") "QMD_CONFIG_DIR must be catalogued and set on Windows")
+    (assert' (envVarWired "INDEX_PATH") "INDEX_PATH must be catalogued and set on Windows")
+    (assert' (lib.hasInfix "state/qmd/index.sqlite" envText) "the managed index must live at state/qmd/index.sqlite")
+    (assert' srtWired "srt must allow the HuggingFace CDN domains")
+    (assert' curlPatternWired "step 12 must reject new curl-based artifact provisioning in both twins")
+  ]
+  ++ lib.map (
+    name:
+    assert' (pinIsWellFormed name) "qmd.$name must pin the API-reported revision, SRI hash, and revision URL"
+  ) (builtins.attrNames expectedPins);
+in
+builtins.seq (builtins.deepSeq allTests null) {
+  success = true;
+  testCount = builtins.length allTests;
+  message = "All ${toString (builtins.length allTests)} qmd provisioning tests passed (${toString (builtins.length (lib.attrNames expectedPins))} hashed model pins)";
+}

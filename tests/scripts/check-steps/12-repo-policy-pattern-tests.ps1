@@ -555,6 +555,59 @@ try {
   } else {
     Assert-Pass 'step 12: project instruction referencing a project skill passes'
   }
+  # 16. A new curl provision under src/scripts/agents is rejected with its
+  #     file and line. Scoped mode keeps the fixture narrow: only the listed
+  #     source file is inspected by this new policy.
+  $cpRoot = Join-Path -Path $fixtureDir -ChildPath 'cp-root'
+  $cpAgents = Join-Path -Path $cpRoot 'src/scripts/agents'
+  New-Item -ItemType Directory -Path $cpAgents -Force > $null
+  $cpViolationPath = Join-Path -Path $cpAgents -ChildPath 'provision-new-artifact.sh'
+  Set-Content -Path $cpViolationPath -Value @(
+    '#!/usr/bin/env bash',
+    'curl --fail --output artifact https://example.invalid/artifact'
+  )
+  $cpViolation = Invoke-CapturedStepAction -ContextValues @{
+    HasArgs = $true; RepoRoot = $cpRoot; PositionalArgs = @('src/scripts/agents/provision-new-artifact.sh'); NixFiles = @()
+  } -PushLocationPath $cpRoot
+  $cpFinding = "curl provisioning: 'src/scripts/agents/provision-new-artifact.sh:2'"
+  if ($cpViolation.Output -notmatch [regex]::Escape($cpFinding) -or
+    $cpViolation.Output -notlike '*curl provisioning policy check failed*') {
+    Assert-Fail 'step 12: a new curl artifact provision' "exit $($cpViolation.Status); $($cpViolation.Output.Trim())"
+  } else {
+    Assert-Pass 'step 12: a new curl artifact provision is reported'
+  }
+
+  # 17. The existing NLTK provision stays exempt until Task 9 converts it.
+  $cpExemptPath = Join-Path -Path $cpAgents -ChildPath 'provision-nltk-corpus.sh'
+  Set-Content -Path $cpExemptPath -Value @(
+    '#!/usr/bin/env bash',
+    'curl --fail --output artifact https://example.invalid/artifact'
+  )
+  $cpExempt = Invoke-CapturedStepAction -ContextValues @{
+    HasArgs = $true; RepoRoot = $cpRoot; PositionalArgs = @('src/scripts/agents/provision-nltk-corpus.sh'); NixFiles = @()
+  } -PushLocationPath $cpRoot
+  if ($cpExempt.Output -match 'curl provisioning: ' -or
+    $cpExempt.Output -notmatch 'curl provisioning policy passed\.') {
+    Assert-Fail 'step 12: the existing curl provision exemption' "exit $($cpExempt.Status); $($cpExempt.Output.Trim())"
+  } else {
+    Assert-Pass 'step 12: the existing curl provision exemption passes'
+  }
+
+  # 18. A copy-only provision passes the same rule.
+  $cpCleanPath = Join-Path -Path $cpAgents -ChildPath 'provision-qmd-models.sh'
+  Set-Content -Path $cpCleanPath -Value @(
+    '#!/usr/bin/env bash',
+    'install -m 644 "$1" "$2"'
+  )
+  $cpClean = Invoke-CapturedStepAction -ContextValues @{
+    HasArgs = $true; RepoRoot = $cpRoot; PositionalArgs = @('src/scripts/agents/provision-qmd-models.sh'); NixFiles = @()
+  } -PushLocationPath $cpRoot
+  if ($cpClean.Output -match 'curl provisioning: ' -or
+    $cpClean.Output -notmatch 'curl provisioning policy passed\.') {
+    Assert-Fail 'step 12: a copy-only provision' "exit $($cpClean.Status); $($cpClean.Output.Trim())"
+  } else {
+    Assert-Pass 'step 12: a copy-only provision passes'
+  }
 } finally {
   if (Test-Path -LiteralPath $fixtureDir) {
     Remove-Item -Path $fixtureDir -Recurse -Force

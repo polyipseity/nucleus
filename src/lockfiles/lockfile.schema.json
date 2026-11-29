@@ -127,6 +127,36 @@
       "description": "PowerShell module versions from PSGallery. Module name \u2192 version string or {version, hash} object.",
       "type": "object"
     },
+    "qmd": {
+      "additionalProperties": {
+        "additionalProperties": false,
+        "properties": {
+          "hash": {
+            "description": "SHA256 of the GGUF file in SRI form (sha256-<base64>).",
+            "pattern": "^sha256-[A-Za-z0-9+/]{43}=$",
+            "type": "string"
+          },
+          "revision": {
+            "description": "HuggingFace commit the resolve URL pins. A main ref is mutable, so the revision is what makes the download reproducible.",
+            "pattern": "^[0-9a-f]{40}$",
+            "type": "string"
+          },
+          "url": {
+            "description": "Download URL, which must embed the revision.",
+            "pattern": "^https://",
+            "type": "string"
+          }
+        },
+        "required": [
+          "hash",
+          "revision",
+          "url"
+        ],
+        "type": "object"
+      },
+      "description": "qmd GGUF model weights. Model file name -> {url, revision, hash}. No package manager ships these; the lockfile is the only pin authority.",
+      "type": "object"
+    },
     "rustup": {
       "additionalProperties": {
         "minLength": 1,
@@ -422,6 +452,7 @@
     "deepfilternet",
     "nix-index-database",
     "psgallery",
+    "qmd",
     "rustup",
     "scoop",
     "source-builds",

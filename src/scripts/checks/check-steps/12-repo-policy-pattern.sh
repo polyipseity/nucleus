@@ -27,6 +27,7 @@ _POLICY_PATTERN_CHECKS=(
   "prompt template contract|run_prompt_template_contract|files"
   "python interpreter policy|run_python_interpreter_policy|files"
   "instruction skill scope|run_instruction_skill_scope_policy|files"
+  "curl provisioning policy|run_curl_artifact_provisioning_policy|files"
 )
 
 run_repo_policy_pattern() {
@@ -711,6 +712,67 @@ run_python_interpreter_policy() {
     return 1
   fi
   say "python interpreter policy passed."
+  return 0
+}
+
+# Artifact provisioning under src/scripts/agents/ uses pkgs.fetchurl and a
+# pinned SRI hash, so a network or hash failure breaks the activation build
+# before any step runs. The NLTK provision is the one exception until Task 9
+# converts it; this pattern then loses that exception rather than gaining a twin.
+# ref: nix-authoring.instructions.md -- verified fetch shape
+run_curl_artifact_provisioning_policy() {
+  local _has_args="$1" _repo_root="$2"
+  shift 2
+  cd "$_repo_root" || return 1
+
+  local _errors=0 _f _hits _hit _hit_file _hit_line
+  local _files=()
+  if $_has_args; then
+    for _f in "$@"; do
+      case "$_f" in
+      src/scripts/agents/*.sh) _files+=("$_f") ;;
+      esac
+    done
+  else
+    while IFS= read -r _f; do
+      _files+=("$_f")
+    done < <(git ls-files 'src/scripts/agents/*.sh' | filter_gitignored)
+  fi
+
+  # One awk pass over the candidate files. A token carrying `curl` is a fetch
+  # command or a command variable; comment lines only describe it.
+  if [ "${#_files[@]}" -gt 0 ]; then
+    _hits=$(awk '
+      /^[[:space:]]*#/ { next }
+      {
+        line = tolower($0)
+        n = split(line, tokens, /[[:space:];|&()"${}]+/)
+        for (i = 1; i <= n; i++) {
+          if (tokens[i] ~ /curl/) {
+            print FILENAME ":" FNR ":" $0
+            break
+          }
+        }
+      }
+    ' "${_files[@]}") || true # check-suppress:suppression_doc: awk prints nothing for a clean file set; an empty hit list is the pass state
+    while IFS= read -r _hit; do
+      [ -n "$_hit" ] || continue
+      _hit_file="${_hit%%:*}"
+      _hit_line="${_hit#*:}"
+      _hit_line="${_hit_line%%:*}"
+      case "$_hit_file" in
+      src/scripts/agents/provision-nltk-corpus.sh) continue ;;
+      esac
+      _errors=$((_errors + 1))
+      error "curl provisioning: '$_hit_file:$_hit_line' invokes curl in src/scripts/agents/; use pkgs.fetchurl with a pinned SRI hash in src/lockfiles/lockfile.json (nix-authoring.instructions.md)"
+    done <<<"$_hits"
+  fi
+
+  if [ "$_errors" -gt 0 ]; then
+    error "curl provisioning policy check failed with $_errors error(s)"
+    return 1
+  fi
+  say "curl provisioning policy passed."
   return 0
 }
 
