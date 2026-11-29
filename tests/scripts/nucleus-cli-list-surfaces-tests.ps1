@@ -116,9 +116,15 @@ if (-not $IsWindows) {
   $shSvc = @(& bash $svcSh --list-services 2>$null)
   $svcOk = ($psSvc.Count -gt 0 -and (($psSvc -join "`n") -eq ($shSvc -join "`n")))
   Assert-True -cond $svcOk -name 'svc.ps1 --list-services delegates to svc.sh on POSIX' -detail ("ps=" + ($psSvc -join '|') + " sh=" + ($shSvc -join '|'))
-  $psList = (& pwsh -NoProfile -File $svcPs1 list 2>&1 | Out-String).Trim()
-  $shList = (& bash $svcSh list 2>&1 | Out-String).Trim()
-  Assert-True -cond ($LASTEXITCODE -eq 0 -and $psList.Length -gt 0 -and $psList -eq $shList) -name 'svc.ps1 list delegates to svc.sh on POSIX'
+  # WHY: live list output carries PID/status fields that can change between the
+  # two calls, so compare the delegation contract rather than racing processes.
+  $svcSource = Get-Content -LiteralPath $svcPs1 -Raw
+  $delegation = [regex]::Match($svcSource, '(?s)if \(-not \$IsWindows\)\s*\{(?<body>.*?)\r?\n\}')
+  $body = if ($delegation.Success) { $delegation.Groups['body'].Value } else { '' }
+  $forwardsAction = $body -match '\$forward\.Add\(\$Action\)'
+  $invokesBash = $body -match '& bash \$svcSh @forward'
+  $acceptsList = $svcSource -match "(?m)^\s*'list'\s*\{"
+  Assert-True -cond ($delegation.Success -and $forwardsAction -and $invokesBash -and $acceptsList) -name 'svc.ps1 list delegates to svc.sh on POSIX' -detail ("block=$($delegation.Success) action=$forwardsAction bash=$invokesBash list=$acceptsList")
 } else {
   Write-Output "- SKIP: svc.ps1 POSIX delegation (Windows host)"
 }

@@ -26,6 +26,8 @@ Everything not in the oneshot list below fires this way, so a new service defaul
 | Service | Cadence | Why not a daemon |
 | --- | --- | --- |
 | `gc-weekly` | `StartInterval=86400`, Sun 12:00, `Persistent=true` | full `gc.sh` as root plus the user homedir via `sudo -u` |
+| `hermes-backup-full` | `StartCalendarInterval` daily 12:00, no `KeepAlive` | daily full archive; timer/oneshot, needs no crash recovery |
+| `hermes-backup-quick` | `StartCalendarInterval` daily 12:00, no `KeepAlive` | daily native snapshot; timer/oneshot, needs no crash recovery |
 | `log-gc-system` | `StartInterval=86400`, daily 12:00 | system log rotation of root-owned logs |
 | `log-gc-user` | `StartInterval=86400`, daily 12:00 | user log rotation |
 | `nix-index-update` | `StartCalendarInterval`, daily 12:00 | Nix ecosystem only; Windows uses Scoop |
@@ -87,6 +89,8 @@ Native supervisors own crash recovery. The watchdog owns liveness probes, repair
 | `ds-store-gc` | launchd agent oneshot (`StartCalendarInterval`, no `KeepAlive`) | omitted | omitted | not a persistent daemon | periodic cleanup script run by timer | timer/oneshot |
 | `gc-weekly` | omitted in managed service set | omitted | omitted | n/a | periodic job (platform-defined) | timer/oneshot |
 | `gui-env` | launchd agent login oneshot (`RunAtLoad`, no `KeepAlive`) | omitted | omitted | not a persistent daemon | activation/login env propagation scripts | oneshot |
+| `hermes-backup-full` | launchd agent oneshot (`StartCalendarInterval` daily 12:00, `RunAtLoad=false`, no `KeepAlive`) | systemd user timer `OnCalendar=12:00:00`, `Persistent=true`, `Type=oneshot` service | scheduled task `\nucleus\hermes-backup-full`, daily 12:00 | not a persistent daemon | `src/scripts/agents/hermes-backup.sh` (full) / `src/scripts/agents/hermes-backup.ps1` (`-Mode full`): one backup pass, no loop | timer/oneshot; script owns archive name and retention |
+| `hermes-backup-quick` | launchd agent oneshot (`StartCalendarInterval` daily 12:00, `RunAtLoad=false`, no `KeepAlive`) | systemd user timer `OnCalendar=12:00:00`, `Persistent=true`, `Type=oneshot` service | scheduled task `\nucleus\hermes-backup-quick`, daily 12:00 | not a persistent daemon | `src/scripts/agents/hermes-backup.sh` (quick) / `src/scripts/agents/hermes-backup.ps1` (`-Mode quick`): one snapshot pass, no loop | timer/oneshot; upstream owns snapshot retention |
 | `hermes-agent` | launchd agent, `RunAtLoad`+`KeepAlive` | systemd user, `Restart=always` | HKCU Run value `nucleus-hermes-gateway` (per-user logon carrier, no SCM service) | not supervised; watchdog skips it (no SCM/schtask supervisor kind) | no audited restart loop | native=crash recovery on macOS/NixOS; Windows=logon carrier, no daemon |
 | `icloud-exclusions` | launchd agent periodic oneshot (`StartInterval`, no `KeepAlive`) | omitted | omitted | not a persistent daemon | periodic script | timer/oneshot |
 | `jellyfin` | launchd daemon `org.nixos.jellyfin`, `RunAtLoad`+`KeepAlive` | systemd `jellyfin.service`, `Restart=always` | SCM `JellyfinServer` | supervised | no audited restart loop | native=crash recovery |
