@@ -1,0 +1,33 @@
+{
+  "$schema": "./hermes-skills.schema.json",
+  "blacklist": {
+    "categories": [],
+    "names": []
+  },
+  "links": [
+    {
+      "name": "nucleus-citation",
+      "source": ".agents/skills/nucleus-citation"
+    },
+    {
+      "name": "nucleus-harness",
+      "source": ".agents/skills/nucleus-harness"
+    },
+    {
+      "name": "nucleus-platform",
+      "source": ".agents/skills/nucleus-platform"
+    },
+    {
+      "name": "nucleus-policy",
+      "source": ".agents/skills/nucleus-policy"
+    },
+    {
+      "name": "nucleus-service",
+      "source": ".agents/skills/nucleus-service"
+    },
+    {
+      "name": "nucleus-vm",
+      "source": ".agents/skills/nucleus-vm"
+    }
+  ]
+}

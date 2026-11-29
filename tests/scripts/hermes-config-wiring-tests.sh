@@ -11,14 +11,17 @@ REPO_ROOT="$(CDPATH='' cd -- "$SCRIPT_DIR/../.." && pwd -P)"
 readonly REPO_ROOT
 
 require_command python3 "registry and activation wiring checks are Python-based"
+require_command check-jsonschema "Hermes skill registry validation needs check-jsonschema"
 
 CLI_CONFIG="$REPO_ROOT/src/users/default/hermes/config.yaml"
 GATEWAY_CONFIG="$REPO_ROOT/src/users/default/hermes/profiles/gateway/config.yaml"
 SOUL="$REPO_ROOT/src/users/default/hermes/SOUL.md"
 MODULE="$REPO_ROOT/src/modules/hermes-agent.nix"
 REGISTRY="$REPO_ROOT/src/modules/configs/harness-models.json"
+SKILLS_REGISTRY="$REPO_ROOT/src/modules/configs/hermes-skills.json"
+SKILLS_SCHEMA="$REPO_ROOT/src/modules/configs/hermes-skills.schema.json"
 MERGE_PY="$REPO_ROOT/src/scripts/agents/merge-harness-models.py"
-readonly CLI_CONFIG GATEWAY_CONFIG SOUL MODULE REGISTRY MERGE_PY
+readonly CLI_CONFIG GATEWAY_CONFIG SOUL MODULE REGISTRY SKILLS_REGISTRY SKILLS_SCHEMA MERGE_PY
 
 section 1 "Hermes profile payloads"
 
@@ -212,34 +215,119 @@ section 4 "Hermes skill bundle sources"
 
 if _skill_check="$(
   python3 - "$REPO_ROOT" "$MODULE" 2>&1 <<'PY'
+import json
 import re
 import sys
 from pathlib import Path
 
 repo = Path(sys.argv[1])
 text = Path(sys.argv[2]).read_text(encoding="utf-8")
-names_block = re.search(r'^  hermesSkillNames = \[(.*?)^  \];', text, re.M | re.S)
-if names_block is None:
-    raise SystemExit("no hermesSkillNames declaration in module")
-names = re.findall(r'"([^"]+)"', names_block.group(1))
-if not names:
-    raise SystemExit("hermesSkillNames has no entries")
+registry = json.loads((repo / "src/modules/configs/hermes-skills.json").read_text(encoding="utf-8"))
 
-# Bundles live at project scope and the seed takes a repo-relative path.
-if '".agents/skills/${name}"' not in text:
-    raise SystemExit('skill seeding does not use .agents/skills/${name}')
-if 'overlay.selectFirstLevelEntry "hermes" "skills"' not in text:
-    raise SystemExit('hermes skills directory must still use selectFirstLevelEntry "hermes" "skills"')
+if 'src/modules/configs/hermes-skills.json' not in text:
+    raise SystemExit('activation does not pin the Hermes skill registry')
+if 'overlay.selectFirstLevelEntry "hermes" "skills"' in text:
+    raise SystemExit('hermes skills still seed the whole overlay directory')
+if '${name}-reference' in text:
+    raise SystemExit('transitional -reference link names remain in the activation')
+if 'hermesSkills.allowBuiltinSkills' not in text:
+    raise SystemExit('activation does not read allowBuiltinSkills')
 
 skills_dir = repo / ".agents/skills"
-for name in names:
-    if not (skills_dir / name).is_dir():
-        raise SystemExit(f"no skill bundle at .agents/skills/{name}")
+for entry in registry["links"]:
+    source = repo / entry["source"]
+    if not source.is_dir():
+        raise SystemExit(f"no skill bundle at {entry['source']}")
+    if not (skills_dir / entry["name"]).is_dir():
+        raise SystemExit(f"registry name has no matching bundle: {entry['name']}")
 PY
 )"; then
   assert_pass "skill bundles resolve through .agents/skills"
 else
   assert_fail "skill bundles resolve through .agents/skills" "$_skill_check"
 fi
+
+section 5 "Hermes skill registry and schema"
+
+if _skills_registry_check="$(
+  python3 - "$REPO_ROOT" "$SKILLS_REGISTRY" "$MODULE" 2>&1 <<'PY'
+import json
+import re
+import sys
+from pathlib import Path
+
+repo = Path(sys.argv[1])
+registry_path = Path(sys.argv[2])
+module_text = Path(sys.argv[3]).read_text(encoding="utf-8")
+
+if registry_path.name != "hermes-skills.json":
+    raise SystemExit("registry file has the wrong name")
+registry = json.loads(registry_path.read_text(encoding="utf-8"))
+if registry.get("$schema") != "./hermes-skills.schema.json":
+    raise SystemExit("registry does not name its co-located schema")
+if set(registry) != {"$schema", "blacklist", "links"}:
+    raise SystemExit(f"unexpected registry keys: {sorted(registry)}")
+
+expected = {
+    "nucleus-citation": ".agents/skills/nucleus-citation",
+    "nucleus-harness": ".agents/skills/nucleus-harness",
+    "nucleus-platform": ".agents/skills/nucleus-platform",
+    "nucleus-policy": ".agents/skills/nucleus-policy",
+    "nucleus-service": ".agents/skills/nucleus-service",
+    "nucleus-vm": ".agents/skills/nucleus-vm",
+}
+links = {entry["name"]: entry["source"] for entry in registry["links"]}
+if links != expected:
+    raise SystemExit(f"registry links {links} != {expected}")
+for entry in registry["links"]:
+    if set(entry) != {"name", "source"}:
+        raise SystemExit(f"unexpected link keys: {sorted(entry)}")
+    if not (repo / entry["source"]).is_dir():
+        raise SystemExit(f"registry source is missing: {entry['source']}")
+
+blacklist = registry["blacklist"]
+if set(blacklist) != {"categories", "names"}:
+    raise SystemExit(f"unexpected blacklist keys: {sorted(blacklist)}")
+for key in ("categories", "names"):
+    if not isinstance(blacklist[key], list):
+        raise SystemExit(f"blacklist.{key} is not an array")
+
+if "options.hermesSkills.allowBuiltinSkills = lib.mkOption {" not in module_text:
+    raise SystemExit("no hermesSkills.allowBuiltinSkills option declaration")
+option = re.search(
+    r"options\.hermesSkills\.allowBuiltinSkills = lib\.mkOption \{(.*?)\n  \};",
+    module_text,
+    re.S,
+)
+if option is None:
+    raise SystemExit("could not read the allowBuiltinSkills option body")
+if "type = lib.types.bool;" not in option.group(1):
+    raise SystemExit("allowBuiltinSkills is not a boolean option")
+if "default = true;" not in option.group(1):
+    raise SystemExit("allowBuiltinSkills does not default to true")
+if "src/modules/configs/hermes-skills.json" not in module_text:
+    raise SystemExit("activation does not pin the skill registry path")
+PY
+)"; then
+  assert_pass "registry declares six links, both blacklists, and a default-true option"
+else
+  assert_fail "registry declares six links, both blacklists, and a default-true option" "$_skills_registry_check"
+fi
+
+if check-jsonschema --schemafile "$SKILLS_SCHEMA" "$SKILLS_REGISTRY" >/dev/null 2>&1; then
+  assert_pass "shipped registry validates against its co-located schema"
+else
+  assert_fail "shipped registry validates against its co-located schema" "check-jsonschema rejected $SKILLS_REGISTRY"
+fi
+
+_bad_registry="$(mktemp)"
+# shellcheck disable=SC2016 # reason: the JSON fixture carries a literal schema key
+printf '%s\n' '{"$schema": "./hermes-skills.schema.json", "links": [], "blacklist": {"names": []}}' >"$_bad_registry"
+if check-jsonschema --schemafile "$SKILLS_SCHEMA" "$_bad_registry" >/dev/null 2>&1; then
+  assert_fail "schema rejects a registry missing blacklist.categories" "check-jsonschema accepted the fixture"
+else
+  assert_pass "schema rejects a registry missing blacklist.categories"
+fi
+rip -f -- "$_bad_registry"
 
 finish_tests

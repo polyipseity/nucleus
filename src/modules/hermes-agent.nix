@@ -113,18 +113,156 @@ let
   hermesGatewayEnvPath = "${config.home.homeDirectory}/.hermes/profiles/gateway/.env";
   hermesEnvContent = hermesSecretUtils.renderHermesEnv config.sops.placeholder hermesUserSecrets;
 
-  hermesSkillNames = [
-    "nucleus-citation"
-    "nucleus-harness"
-    "nucleus-platform"
-    "nucleus-policy"
-    "nucleus-service"
-    "nucleus-vm"
-  ];
+  # Plain sh, passed to sh -s so activation needs no extra script file. The
+  # layout test extracts this block and runs it against a temp profile tree.
+  hermesSkillsShell = ''
+    # hermes-skills-shell-begin
+    # shellcheck shell=sh
+    # Args: <registry> <cli-skills> <gateway-skills> <allow-builtin> <seed> <rip> <jq> <host>
+    set -eu
+    registry_path=$1
+    cli_skills=$2
+    gateway_skills=$3
+    allow_builtin=$4
+    seed_tool=$5
+    rip_tool=$6
+    jq_tool=$7
+    host_name=$8
+
+    cli_root=$(dirname "$cli_skills")
+    gateway_root=$(dirname "$gateway_skills")
+
+    # WHY: the previous layout linked the whole overlay tree. A writable profile
+    # directory is needed so upstream seeding and suppression stay local.
+    if [ -L "$cli_skills" ]; then
+      "$rip_tool" -f -- "$cli_skills"
+    fi
+    if [ -L "$gateway_skills" ]; then
+      "$rip_tool" -f -- "$gateway_skills"
+    fi
+    mkdir -p "$cli_skills" "$gateway_skills"
+
+    # ref: hermes-agent 0.21.5 tools/skills_sync.py:71,368 -- marker presence is the opt-out
+    for profile_root in "$cli_root" "$gateway_root"; do
+      marker="$profile_root/.no-bundled-skills"
+      if [ "$allow_builtin" = true ]; then
+        if [ -e "$marker" ] || [ -L "$marker" ]; then
+          "$rip_tool" -f -- "$marker"
+        fi
+      else
+        mkdir -p "$profile_root"
+        printf '%s\n' 'This profile opted out of bundled-skill seeding.' 'Delete this file to re-enable sync.' > "$marker"
+      fi
+    done
+
+    blacklist_names=$("$jq_tool" -r '.blacklist.names[]' "$registry_path")
+    blacklist_categories=$("$jq_tool" -r '.blacklist.categories[]' "$registry_path")
+
+    is_blacklisted() {
+      candidate_name=$1
+      candidate_category=$2
+      for blocked in $blacklist_names; do
+        if [ "$candidate_name" = "$blocked" ]; then
+          return 0
+        fi
+      done
+      for blocked in $blacklist_categories; do
+        if [ "$candidate_category" = "$blocked" ]; then
+          return 0
+        fi
+      done
+      return 1
+    }
+
+    # ref: hermes-agent 0.21.5 tools/skill_usage.py:194,755 -- sync reads .curator_suppressed
+    record_suppressed() {
+      suppress_root=$1
+      suppress_name=$2
+      suppress_file="$suppress_root/.curator_suppressed"
+      if [ -f "$suppress_file" ] && grep -Fxq "$suppress_name" "$suppress_file"; then
+        return 0
+      fi
+      temp_file="$suppress_root/.curator_suppressed.tmp"
+      {
+        if [ -f "$suppress_file" ]; then
+          cat "$suppress_file"
+        fi
+        printf '%s\n' "$suppress_name"
+      } | sort -u > "$temp_file"
+      mv "$temp_file" "$suppress_file"
+    }
+
+    # ref: hermes-agent 0.21.5 tools/skills_tool.py:126 -- category is the first path part
+    prune_profile() {
+      skills_root=$1
+      for skill_md in "$skills_root"/*/SKILL.md; do
+        if [ ! -f "$skill_md" ]; then
+          continue
+        fi
+        skill_dir=$(dirname "$skill_md")
+        if [ -L "$skill_dir" ]; then
+          continue
+        fi
+        skill_name=$(basename "$skill_dir")
+        if is_blacklisted "$skill_name" ""; then
+          record_suppressed "$skills_root" "$skill_name"
+          "$rip_tool" -f -- "$skill_dir"
+        fi
+      done
+      for skill_md in "$skills_root"/*/*/SKILL.md; do
+        if [ ! -f "$skill_md" ]; then
+          continue
+        fi
+        skill_dir=$(dirname "$skill_md")
+        category_dir=$(dirname "$skill_dir")
+        if [ -L "$category_dir" ] || [ -L "$skill_dir" ]; then
+          continue
+        fi
+        category_name=$(basename "$category_dir")
+        skill_name=$(basename "$skill_dir")
+        if is_blacklisted "$skill_name" "$category_name"; then
+          record_suppressed "$skills_root" "$skill_name"
+          "$rip_tool" -f -- "$skill_dir"
+        fi
+      done
+    }
+
+    "$jq_tool" -r '.links[] | .name + " " + .source' "$registry_path" | while IFS=' ' read -r link_name link_source; do
+      if [ -z "$link_name" ]; then
+        continue
+      fi
+      stale="$cli_skills/$link_name-reference"
+      if [ -L "$stale" ]; then
+        "$rip_tool" -f -- "$stale"
+      fi
+      if is_blacklisted "$link_name" ""; then
+        record_suppressed "$cli_skills" "$link_name"
+        record_suppressed "$gateway_skills" "$link_name"
+        continue
+      fi
+      "$seed_tool" "$cli_skills/$link_name" "$link_source" "$host_name"
+      "$seed_tool" "$gateway_skills/$link_name" "$link_source" "$host_name"
+    done
+
+    prune_profile "$cli_skills"
+    prune_profile "$gateway_skills"
+    # hermes-skills-shell-end
+  '';
 in
 {
 
-  imports = [ upstreamModule ];
+  # WHY a separate imported module: this module's top level stays config-only,
+  # as it was before the option was added, so Nix accepts its activation keys.
+  imports = [
+    upstreamModule
+    {
+      options.hermesSkills.allowBuiltinSkills = lib.mkOption {
+        type = lib.types.bool;
+        default = true;
+        description = "Whether Hermes seeds its bundled skills into the active profiles.";
+      };
+    }
+  ];
 
   # Assert declared hermes secret key names exist in the SOPS file.
   assertions = [
@@ -220,9 +358,8 @@ in
     hostName == "MacBook" || hostName == "NixOS" || hostName == "Windows";
 
   # SOPS renders both .env templates directly, so their parent directories must
-  # exist before the sops-nix activation entry. Only create parents here: the
-  # seed links ~/.hermes/skills and the gateway skills path itself, and a
-  # pre-created directory there would block those links.
+  # exist before the sops-nix activation entry. Skills directories are created
+  # later by the registry linker so old whole-tree links can be replaced.
   home.activation.prepareHermesProfileDirs = lib.mkIf config.programs.hermes-agent.enable (
     lib.hm.dag.entryBefore [ "sops-nix" ] ''
       mkdir -p "${config.home.homeDirectory}/.hermes" \
@@ -241,21 +378,21 @@ in
         "${overlay.toRepoRelPath (overlay.selectFile "hermes" "config.yaml")}" "${hostName}"
       "$_seed" "$HOME/.hermes/SOUL.md" \
         "${overlay.toRepoRelPath (overlay.selectFile "hermes" "SOUL.md")}" "${hostName}"
-      "$_seed" "$HOME/.hermes/skills" \
-        "${overlay.toRepoRelPath (overlay.selectFirstLevelEntry "hermes" "skills")}" "${hostName}"
       "$_seed" "$HOME/.hermes/profiles/gateway/config.yaml" \
         "${overlay.toRepoRelPath (overlay.selectFile "hermes" "profiles/gateway/config.yaml")}" "${hostName}"
       "$_seed" "$HOME/.hermes/profiles/gateway/SOUL.md" \
         "${overlay.toRepoRelPath (overlay.selectFile "hermes" "SOUL.md")}" "${hostName}"
-      ${lib.concatMapStringsSep "\n" (name: ''
-        _skill_source=".agents/skills/${name}"
-        # WHY: the CLI skills tree still carries -reference link names until registry
-        # links replace them; seeding new names would write into the tracked tree.
-        if [ ! -e "$HOME/.hermes/skills/${name}-reference" ] && [ ! -L "$HOME/.hermes/skills/${name}-reference" ]; then
-          "$_seed" "$HOME/.hermes/skills/${name}-reference" "$_skill_source" "${hostName}"
-        fi
-        "$_seed" "$HOME/.hermes/profiles/gateway/skills/${name}" "$_skill_source" "${hostName}"
-      '') hermesSkillNames}
+      # check-suppress:config-method: method 4 (runtime direct read) -- the registry is read from the live checkout at activation so both profiles see edits without a rebuild
+      printf '%s\n' ${lib.escapeShellArg hermesSkillsShell} |
+        sh -s -- \
+          "${repoRoot}/src/modules/configs/hermes-skills.json" \
+          "$HOME/.hermes/skills" \
+          "$HOME/.hermes/profiles/gateway/skills" \
+          ${if config.hermesSkills.allowBuiltinSkills then "true" else "false"} \
+          "$_seed" \
+          "${pkgs.rip2}/bin/rip" \
+          "${pkgs.jq}/bin/jq" \
+          "${hostName}"
 
       # The gateway mounts the live checkout through $HERMES_HOME/repo.
       . "${activationBundle}/src/scripts/lib/lib.sh"

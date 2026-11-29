@@ -24,7 +24,7 @@
 
 # WHY: fixture cleanup must not depend on the interactive profile's safe-delete
 # wrapper; these paths are all built from this suite's temp roots.
-function Clear-HermesTestPath {
+function script:Clear-HermesTestPath {
     param([Parameter(Mandatory)][string]$Path)
 
     if (-not (Test-Path -LiteralPath $Path)) { return }
@@ -36,6 +36,25 @@ function Clear-HermesTestPath {
     } else {
         [System.IO.File]::Delete($Path)
     }
+}
+
+function script:Write-HermesSkillRegistryFixture {
+    param(
+        [string[]]$BlacklistNames = @(),
+        [string[]]$BlacklistCategories = @()
+    )
+
+    $configDir = Join-Path -Path $script:repoRoot -ChildPath 'src/modules/configs'
+    $null = New-Item -ItemType Directory -Path $configDir -Force  # check-suppress:suppression_doc: New-Item returns DirectoryInfo, discarded in test setup
+    $links = @(foreach ($name in $script:hermesSkillNames) {
+        [pscustomobject]@{ name = $name; source = ".agents/skills/$name" }
+    })
+    $registry = [ordered]@{
+        '$schema' = './hermes-skills.schema.json'
+        blacklist = [ordered]@{ categories = @($BlacklistCategories); names = @($BlacklistNames) }
+        links = $links
+    }
+    Set-Content -Path (Join-Path $configDir 'hermes-skills.json') -Value ($registry | ConvertTo-Json -Depth 5)  # check-suppress:suppression_doc: Set-Content returns nothing useful, discarded in test setup
 }
 
 Describe 'Sync-HermesConfig harness-bridge plugin link' {
@@ -52,9 +71,7 @@ Describe 'Sync-HermesConfig harness-bridge plugin link' {
         $null = Set-Content -Path (Join-Path $pluginSourceDir 'plugin.yaml') -Value 'name: harness-bridge' -NoNewline  # check-suppress:suppression_doc: Set-Content returns nothing useful, discarded in test setup
         $script:pluginSource = $pluginSourceDir
 
-        # The same project-scope bundles POSIX seeds before gateway start.
-        # The catalog is read from the real default domain, then extended with
-        # entries that must not reach either .env file.
+        # The same project-scope bundles POSIX links from the registry.
         $script:hermesSkillNames = @(
             'nucleus-citation', 'nucleus-harness',
             'nucleus-platform', 'nucleus-policy',
@@ -66,15 +83,17 @@ Describe 'Sync-HermesConfig harness-bridge plugin link' {
             $null = New-Item -ItemType Directory -Path (Split-Path -Path $path -Parent) -Force  # check-suppress:suppression_doc: New-Item returns DirectoryInfo, discarded in test setup
             $null = Set-Content -Path $path -Value ("fixture: $relative") -NoNewline  # check-suppress:suppression_doc: Set-Content returns nothing useful, discarded in test setup
         }
-        $script:hermesSkillsOverlay = Join-Path $hermesOverlay 'skills'
-        $null = New-Item -ItemType Directory -Path $script:hermesSkillsOverlay -Force  # check-suppress:suppression_doc: New-Item returns DirectoryInfo, discarded in test setup
         $script:hermesGatewaySkillSources = @{}
         $gatewaySkillsHome = Join-Path (Join-Path (Join-Path $script:homeRoot '.hermes') 'profiles\gateway') 'skills'
+        $script:hermesCliSkillSources = @{}
+        $cliSkillsHome = Join-Path (Join-Path $script:homeRoot '.hermes') 'skills'
         foreach ($name in $script:hermesSkillNames) {
             $source = Join-Path $script:repoRoot ".agents\skills\$name"
             $null = New-Item -ItemType Directory -Path $source -Force  # check-suppress:suppression_doc: New-Item returns DirectoryInfo, discarded in test setup
             $script:hermesGatewaySkillSources[(Join-Path $gatewaySkillsHome $name)] = $source
+            $script:hermesCliSkillSources[(Join-Path $cliSkillsHome $name)] = $source
         }
+        Write-HermesSkillRegistryFixture
 
         $defaultCatalogPath = Join-Path $PSScriptRoot '..\..\..\..\..\src\users\default\env-secrets.json'
         $script:hermesCatalogSecrets = @(
@@ -137,12 +156,10 @@ Describe 'Sync-HermesConfig harness-bridge plugin link' {
         $script:hermesLinkPaths = @(
             (Join-Path $hermesHome 'config.yaml'),
             (Join-Path $hermesHome 'SOUL.md'),
-            $script:hermesCliSkillsPath,
             $script:hermesRepoLink,
             (Join-Path $gatewayHome 'config.yaml'),
-            (Join-Path $gatewayHome 'SOUL.md'),
-            (Join-Path $gatewayHome 'skills')
-        ) + @($script:hermesGatewaySkillSources.Keys)
+            (Join-Path $gatewayHome 'SOUL.md')
+        ) + @($script:hermesCliSkillSources.Keys) + @($script:hermesGatewaySkillSources.Keys)
 
         # A stand-in hermes CLI lets the autostart case reach the plugin gate
         # without leaving the test host; an enabled plugin needs no further
@@ -272,7 +289,10 @@ Describe 'Sync-HermesConfig harness-bridge plugin link' {
         $script:runValueRemovals = @()
         $script:runTimeHermesLayout = $null
         $script:hermesDecryptCalls = @()
+        Write-HermesSkillRegistryFixture
         Clear-HermesTestPath -Path $script:pluginLink
+        Clear-HermesTestPath -Path $script:hermesCliSkillsPath
+        Clear-HermesTestPath -Path (Join-Path (Join-Path $script:homeRoot '.hermes') 'profiles\gateway\skills')
     }
 
     It 'replaces the SCM service with a per-user gateway Run value' {
@@ -417,8 +437,10 @@ Describe 'Sync-HermesConfig harness-bridge plugin link' {
         foreach ($path in $script:hermesLinkPaths) {
             $layout.Links.ContainsKey($path) | Should -BeTrue -Because "expected a link at $path when the Run value was written"
         }
-        $layout.Links[$script:hermesCliSkillsPath].LinkType | Should -Be 'SymbolicLink'
-        $layout.Links[$script:hermesCliSkillsPath].Target | Should -Be $script:hermesSkillsOverlay
+        $layout.Links.ContainsKey($script:hermesCliSkillsPath) | Should -BeFalse -Because 'the CLI skills directory is writable, not an overlay symlink'
+        foreach ($linkPath in $script:hermesCliSkillSources.Keys) {
+            $layout.Links[$linkPath].Target | Should -Be $script:hermesCliSkillSources[$linkPath]
+        }
         foreach ($linkPath in $script:hermesGatewaySkillSources.Keys) {
             $layout.Links[$linkPath].Target | Should -Be $script:hermesGatewaySkillSources[$linkPath]
         }
@@ -476,5 +498,67 @@ Describe 'Sync-HermesConfig harness-bridge plugin link' {
         (Get-Content -Raw -LiteralPath $script:BunRecordPath) | Should -Match 'install chromium'
         ($warnings -join ' ') | Should -Match 'leaving PLAYWRIGHT_BROWSERS_PATH unchanged'
         $envWrites | Should -Not -Contain 'PLAYWRIGHT_BROWSERS_PATH'
+    }
+
+    It 'links each registry skill under the same name in both profiles' {
+        Sync-HermesConfig -Enabled:$true -User 'testuser' -RepoRoot $script:repoRoot > $null
+
+        foreach ($name in $script:hermesSkillNames) {
+            foreach ($root in @($script:hermesCliSkillsPath, (Join-Path (Join-Path $script:homeRoot '.hermes') 'profiles\gateway\skills'))) {
+                $link = Join-Path $root $name
+                (Get-Item -LiteralPath $link -Force).LinkType | Should -Be 'SymbolicLink'
+                (Get-Item -LiteralPath $link -Force).Target | Should -Be (Join-Path $script:repoRoot ".agents\skills\$name")
+            }
+        }
+        Test-Path -LiteralPath (Join-Path $script:hermesCliSkillsPath 'nucleus-vm-reference') | Should -BeFalse
+    }
+
+    It 'removes a blacklisted name from both profiles and records the removal' {
+        Write-HermesSkillRegistryFixture -BlacklistNames @('nucleus-vm', 'seed-by-name')
+        foreach ($root in @($script:hermesCliSkillsPath, (Join-Path (Join-Path $script:homeRoot '.hermes') 'profiles\gateway\skills'))) {
+            $seeded = Join-Path $root 'seed-by-name'
+            $null = New-Item -ItemType Directory -Path $seeded -Force  # check-suppress:suppression_doc: New-Item returns DirectoryInfo, discarded in test setup
+            $null = Set-Content -Path (Join-Path $seeded 'SKILL.md') -Value 'name: seed-by-name'  # check-suppress:suppression_doc: Set-Content returns nothing useful, discarded in test setup
+        }
+
+        Sync-HermesConfig -Enabled:$true -User 'testuser' -RepoRoot $script:repoRoot > $null
+
+        foreach ($root in @($script:hermesCliSkillsPath, (Join-Path (Join-Path $script:homeRoot '.hermes') 'profiles\gateway\skills'))) {
+            Test-Path -LiteralPath (Join-Path $root 'nucleus-vm') | Should -BeFalse
+            Test-Path -LiteralPath (Join-Path $root 'seed-by-name') | Should -BeFalse
+            $suppressed = Get-Content -LiteralPath (Join-Path $root '.curator_suppressed')
+            $suppressed | Should -Contain 'nucleus-vm'
+            $suppressed | Should -Contain 'seed-by-name'
+            Test-Path -LiteralPath (Join-Path $root 'nucleus-policy') | Should -BeTrue
+        }
+    }
+
+    It 'removes a blacklisted category from both profiles and records the removal' {
+        Write-HermesSkillRegistryFixture -BlacklistCategories @('risky')
+        foreach ($root in @($script:hermesCliSkillsPath, (Join-Path (Join-Path $script:homeRoot '.hermes') 'profiles\gateway\skills'))) {
+            $seeded = Join-Path (Join-Path $root 'risky') 'seed-by-category'
+            $null = New-Item -ItemType Directory -Path $seeded -Force  # check-suppress:suppression_doc: New-Item returns DirectoryInfo, discarded in test setup
+            $null = Set-Content -Path (Join-Path $seeded 'SKILL.md') -Value 'name: seed-by-category'  # check-suppress:suppression_doc: Set-Content returns nothing useful, discarded in test setup
+        }
+
+        Sync-HermesConfig -Enabled:$true -User 'testuser' -RepoRoot $script:repoRoot > $null
+
+        foreach ($root in @($script:hermesCliSkillsPath, (Join-Path (Join-Path $script:homeRoot '.hermes') 'profiles\gateway\skills'))) {
+            Test-Path -LiteralPath (Join-Path (Join-Path $root 'risky') 'seed-by-category') | Should -BeFalse
+            (Get-Content -LiteralPath (Join-Path $root '.curator_suppressed')) | Should -Contain 'seed-by-category'
+        }
+    }
+
+    It 'writes and removes the bundled-skill marker with the toggle' {
+        $hermesRoot = Join-Path $script:homeRoot '.hermes'
+        $gatewayRoot = Join-Path $hermesRoot 'profiles\gateway'
+
+        Sync-HermesConfig -Enabled:$true -User 'testuser' -RepoRoot $script:repoRoot -AllowBuiltinSkills:$false > $null
+        Test-Path -LiteralPath (Join-Path $hermesRoot '.no-bundled-skills') | Should -BeTrue
+        Test-Path -LiteralPath (Join-Path $gatewayRoot '.no-bundled-skills') | Should -BeTrue
+
+        Sync-HermesConfig -Enabled:$true -User 'testuser' -RepoRoot $script:repoRoot -AllowBuiltinSkills:$true > $null
+        Test-Path -LiteralPath (Join-Path $hermesRoot '.no-bundled-skills') | Should -BeFalse
+        Test-Path -LiteralPath (Join-Path $gatewayRoot '.no-bundled-skills') | Should -BeFalse
     }
 }

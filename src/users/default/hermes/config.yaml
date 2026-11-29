@@ -50,6 +50,9 @@ plugins:
   enabled:
     - harness-bridge
 
+# Nucleus links its skills into ~/.hermes/skills from the shared registry.
+# Upstream keeps seeding its bundled set unless the host disables it.
+
 # The free alias goes first. A request that exhausts it falls through to the
 # paid alias on the same LiteLLM endpoint.
 fallback_providers:

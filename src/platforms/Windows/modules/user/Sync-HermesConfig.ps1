@@ -324,6 +324,210 @@ function Write-HermesEnvFile {
   }
 }
 
+function Get-HermesSkillRegistry {
+  <#
+  .SYNOPSIS
+    Reads the shared Hermes skill registry from the live repository.
+  #>
+  [CmdletBinding()]
+  [OutputType([object])]
+  param(
+    [Parameter(Mandatory)][string]$RepoRoot
+  )
+
+  # check-suppress:config-method: method 4 (runtime direct read) -- the registry is read from the live checkout at activation so both profiles see edits without a rebuild
+  $registryPath = Join-Path -Path $RepoRoot -ChildPath 'src/modules/configs/hermes-skills.json'
+  if (-not (Test-Path -LiteralPath $registryPath -PathType Leaf)) {
+    throw "hermes-config: skill registry not found at $registryPath"
+  }
+  $registry = Get-Content -LiteralPath $registryPath -Raw -Encoding UTF8 | ConvertFrom-Json
+  if ($null -eq $registry.links -or $null -eq $registry.blacklist) {
+    throw "hermes-config: skill registry needs links and blacklist: $registryPath"
+  }
+  if ($null -eq $registry.blacklist.names -or $null -eq $registry.blacklist.categories) {
+    throw "hermes-config: skill registry needs blacklist.names and blacklist.categories: $registryPath"
+  }
+  return $registry
+}
+
+function Test-HermesSkillBlacklisted {
+  <#
+  .SYNOPSIS
+    Applies the name and category blacklists with OR semantics.
+  #>
+  [CmdletBinding()]
+  [OutputType([bool])]
+  param(
+    [Parameter(Mandatory)][object]$Registry,
+    [Parameter(Mandatory)][string]$Name,
+    [string]$Category = ''
+  )
+
+  $names = @($Registry.blacklist.names)
+  $categories = @($Registry.blacklist.categories)
+  return ($names -contains $Name -or $categories -contains $Category)
+}
+
+function Add-HermesSkillSuppression {
+  <#
+  .SYNOPSIS
+    Records a removed skill so Hermes does not seed it again.
+  #>
+  [CmdletBinding()]
+  param(
+    [Parameter(Mandatory)][string]$SkillsDirectory,
+    [Parameter(Mandatory)][string]$Name
+  )
+
+  # ref: hermes-agent 0.21.5 tools/skill_usage.py:194,755 -- sync reads .curator_suppressed
+  $suppressionPath = Join-Path -Path $SkillsDirectory -ChildPath '.curator_suppressed'
+  $names = @()
+  if (Test-Path -LiteralPath $suppressionPath -PathType Leaf) {
+    $names = @(Get-Content -LiteralPath $suppressionPath | Where-Object { $_ -and $_ -notmatch '^#' })
+  }
+  if ($names -contains $Name) { return }
+  $names += $Name
+  Set-Content -LiteralPath $suppressionPath -Value @($names | Sort-Object -Unique) -Encoding UTF8
+}
+
+function Initialize-HermesSkillDirectory {
+  <#
+  .SYNOPSIS
+    Converges a Hermes skills path to a writable profile directory.
+  #>
+  [CmdletBinding()]
+  param(
+    [Parameter(Mandatory)][string]$Context,
+    [Parameter(Mandatory)][string]$Path
+  )
+
+  # check-suppress:suppression_doc: probe -- a missing skills directory is the expected first-provision case
+  $existing = Get-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue
+  if ($null -ne $existing -and $existing.LinkType -eq 'SymbolicLink') {
+    Remove-ManagedSymlinkDeleteProtection -Context $Context -Path $Path
+    Remove-Item -LiteralPath $Path -Force
+  } elseif ($null -ne $existing -and -not $existing.PSIsContainer) {
+    throw "[$Context] refusing to replace the file $Path"
+  }
+  if (-not (Test-Path -LiteralPath $Path)) {
+    New-Item -ItemType Directory -Path $Path -Force > $null
+  }
+}
+
+function Set-HermesBuiltinSkillsMarker {
+  <#
+  .SYNOPSIS
+    Writes or removes the marker that controls bundled-skill seeding.
+  #>
+  [CmdletBinding(SupportsShouldProcess)]
+  param(
+    [Parameter(Mandatory)][bool]$AllowBuiltinSkills,
+    [Parameter(Mandatory)][string]$ProfileDirectory
+  )
+
+  # ref: hermes-agent 0.21.5 tools/skills_sync.py:71,368 -- marker presence is the opt-out
+  $marker = Join-Path -Path $ProfileDirectory -ChildPath '.no-bundled-skills'
+  if ($AllowBuiltinSkills) {
+    # check-suppress:suppression_doc: probe -- a marker is expected only when the option is false
+    $existing = Get-Item -LiteralPath $marker -Force -ErrorAction SilentlyContinue
+    if ($null -ne $existing -and $PSCmdlet.ShouldProcess($marker, 'Remove bundled-skill opt-out marker')) {
+      Remove-Item -LiteralPath $marker -Force
+    }
+    return
+  }
+  if ($PSCmdlet.ShouldProcess($marker, 'Set bundled-skill opt-out marker')) {
+    Set-Content -LiteralPath $marker -Encoding UTF8 -Value @(
+      'This profile opted out of bundled-skill seeding.',
+      'Delete this file to re-enable sync.'
+    )
+  }
+}
+
+function Remove-HermesBlacklistedSkill {
+  <#
+  .SYNOPSIS
+    Removes an upstream-seeded skill directory, never a managed symlink.
+  #>
+  [CmdletBinding(SupportsShouldProcess)]
+  param(
+    [Parameter(Mandatory)][string]$Path
+  )
+
+  # check-suppress:suppression_doc: probe -- an absent skill is the expected case on a fresh profile
+  $item = Get-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue
+  if ($null -eq $item -or $item.LinkType -eq 'SymbolicLink') { return }
+  if ($PSCmdlet.ShouldProcess($Path, 'Remove blacklisted skill')) {
+    Remove-Item -LiteralPath $Path -Recurse -Force
+  }
+}
+
+function Sync-HermesSkillRegistry {
+  <#
+  .SYNOPSIS
+    Links registry skills and prunes blacklisted upstream copies in both profiles.
+  #>
+  [CmdletBinding()]
+  param(
+    [Parameter(Mandatory)][object]$Registry,
+    [Parameter(Mandatory)][string]$RepoRoot,
+    [Parameter(Mandatory)][string]$CliSkillsDirectory,
+    [Parameter(Mandatory)][string]$GatewaySkillsDirectory,
+    [Parameter(Mandatory)][bool]$AllowBuiltinSkills,
+    [Parameter(Mandatory)][string]$Context
+  )
+
+  Initialize-HermesSkillDirectory -Context $Context -Path $CliSkillsDirectory
+  Initialize-HermesSkillDirectory -Context $Context -Path $GatewaySkillsDirectory
+  Set-HermesBuiltinSkillsMarker -AllowBuiltinSkills $AllowBuiltinSkills -ProfileDirectory (Split-Path -Path $CliSkillsDirectory -Parent)
+  Set-HermesBuiltinSkillsMarker -AllowBuiltinSkills $AllowBuiltinSkills -ProfileDirectory (Split-Path -Path $GatewaySkillsDirectory -Parent)
+
+  foreach ($entry in @($Registry.links)) {
+    $name = [string]$entry.name
+    $source = Join-Path -Path $RepoRoot -ChildPath (([string]$entry.source) -replace '/', '\')
+    $stale = Join-Path -Path $CliSkillsDirectory -ChildPath "$name-reference"
+    # check-suppress:suppression_doc: probe -- a stale link exists only on hosts provisioned before the registry
+    $staleItem = Get-Item -LiteralPath $stale -Force -ErrorAction SilentlyContinue
+    if ($null -ne $staleItem -and $staleItem.LinkType -eq 'SymbolicLink') {
+      Remove-ManagedSymlinkDeleteProtection -Context $Context -Path $stale
+      Remove-Item -LiteralPath $stale -Force
+    }
+
+    if (Test-HermesSkillBlacklisted -Registry $Registry -Name $name) {
+      Add-HermesSkillSuppression -SkillsDirectory $CliSkillsDirectory -Name $name
+      Add-HermesSkillSuppression -SkillsDirectory $GatewaySkillsDirectory -Name $name
+      continue
+    }
+    if (-not (Test-Path -LiteralPath $source -PathType Container)) {
+      throw "[$Context] registry skill source not found: $source"
+    }
+    Deploy-HermesDirectoryLink -Name "$Context-cli-$name" -SourcePath $source -LinkPath (Join-Path -Path $CliSkillsDirectory -ChildPath $name)
+    Deploy-HermesDirectoryLink -Name "$Context-gateway-$name" -SourcePath $source -LinkPath (Join-Path -Path $GatewaySkillsDirectory -ChildPath $name)
+  }
+
+  foreach ($skillsDirectory in @($CliSkillsDirectory, $GatewaySkillsDirectory)) {
+    foreach ($item in @(Get-ChildItem -LiteralPath $skillsDirectory -Directory -Force)) {
+      if ($item.LinkType -eq 'SymbolicLink') { continue }
+      $flatSkill = Join-Path -Path $item.FullName -ChildPath 'SKILL.md'
+      if (Test-Path -LiteralPath $flatSkill -PathType Leaf) {
+        if (Test-HermesSkillBlacklisted -Registry $Registry -Name $item.Name) {
+          Add-HermesSkillSuppression -SkillsDirectory $skillsDirectory -Name $item.Name
+          Remove-HermesBlacklistedSkill -Path $item.FullName
+        }
+        continue
+      }
+      foreach ($child in @(Get-ChildItem -LiteralPath $item.FullName -Directory -Force)) {
+        if ($child.LinkType -eq 'SymbolicLink') { continue }
+        $nestedSkill = Join-Path -Path $child.FullName -ChildPath 'SKILL.md'
+        if (-not (Test-Path -LiteralPath $nestedSkill -PathType Leaf)) { continue }
+        if (Test-HermesSkillBlacklisted -Registry $Registry -Name $child.Name -Category $item.Name) {
+          Add-HermesSkillSuppression -SkillsDirectory $skillsDirectory -Name $child.Name
+          Remove-HermesBlacklistedSkill -Path $child.FullName
+        }
+      }
+    }
+  }
+}
+
 function Sync-HermesConfig {
   [CmdletBinding()]
   param(
@@ -334,7 +538,9 @@ function Sync-HermesConfig {
     [string]$RepoRoot,
 
     [Parameter(Mandatory)]
-    [string]$User
+    [string]$User,
+
+    [bool]$AllowBuiltinSkills = $true
   )
 
   $label = 'hermes-config'
@@ -344,16 +550,6 @@ function Sync-HermesConfig {
   $hermesSymlinkTarget = Join-Path -Path $HOME -ChildPath '.hermes'
   $managedHermesHome = $hermesSymlinkTarget
   $hermesPluginRelPath = 'plugins\harness-bridge'
-  # WHY mirrored from hermes-agent.nix: the gateway profile carries the same six
-  # project-scope bundles as the CLI, so the paths resolve from the repo root.
-  $hermesSkillNames = @(
-    'nucleus-citation'
-    'nucleus-harness'
-    'nucleus-platform'
-    'nucleus-policy'
-    'nucleus-service'
-    'nucleus-vm'
-  )
   $pluginLink = Join-Path -Path (Join-Path -Path $managedHermesHome -ChildPath 'plugins') -ChildPath 'harness-bridge'
 
   if (-not $Enabled) {
@@ -466,19 +662,13 @@ function Sync-HermesConfig {
     Write-NucleusNotice "[$label] $($deployment.Message)"
   }
 
-  $cliSkillsSource = Resolve-UserConfigFirstLevelEntry -User $User -ConfigName 'hermes' -EntryName 'skills' -RepoRoot $RepoRoot
-  Deploy-HermesDirectoryLink -Name 'hermes-cli-skills' -SourcePath $cliSkillsSource -LinkPath (Join-Path -Path $hermesSymlinkTarget -ChildPath 'skills')
+  $skillRegistry = Get-HermesSkillRegistry -RepoRoot $RepoRoot
   # WHY: POSIX exposes the live checkout through $HERMES_HOME/repo for the
   # gateway; the same managed-link pattern keeps it replaceable on re-apply.
   Deploy-HermesDirectoryLink -Name 'hermes-repo' -SourcePath $RepoRoot -LinkPath (Join-Path -Path $managedHermesHome -ChildPath 'repo')
-  $gatewaySkillsDir = Join-Path -Path $gatewayProfileDir -ChildPath 'skills'
-  if (-not (Test-Path -LiteralPath $gatewaySkillsDir -PathType Container)) {
-    New-Item -ItemType Directory -Path $gatewaySkillsDir -Force > $null
-  }
-  foreach ($name in $hermesSkillNames) {
-    $skillSource = Join-Path -Path $RepoRoot -ChildPath ".agents\skills\$name"
-    Deploy-HermesDirectoryLink -Name "hermes-gateway-$name" -SourcePath $skillSource -LinkPath (Join-Path -Path $gatewaySkillsDir -ChildPath $name)
-  }
+  $cliSkillsDirectory = Join-Path -Path $hermesSymlinkTarget -ChildPath 'skills'
+  $gatewaySkillsDirectory = Join-Path -Path $gatewayProfileDir -ChildPath 'skills'
+  Sync-HermesSkillRegistry -Registry $skillRegistry -RepoRoot $RepoRoot -CliSkillsDirectory $cliSkillsDirectory -GatewaySkillsDirectory $gatewaySkillsDirectory -AllowBuiltinSkills $AllowBuiltinSkills -Context $label
 
   $envSpecs = Get-HermesEnvSecretSpec -RepoRoot $RepoRoot -User $User
   if ($envSpecs.Count -gt 0) {
