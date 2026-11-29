@@ -538,6 +538,31 @@ function Sync-HermesSkillRegistry {
   }
 }
 
+function Initialize-HermesLocalFile {
+  <#
+  .SYNOPSIS
+    Seeds one Hermes file from the resolved overlay payload when it is absent.
+  #>
+  [CmdletBinding()]
+  param(
+    [Parameter(Mandatory)][string]$RepoRoot,
+    [Parameter(Mandatory)][string]$User,
+    [Parameter(Mandatory)][string]$RelativePath,
+    [Parameter(Mandatory)][string]$TargetPath
+  )
+
+  # check-suppress:suppression_doc: probe -- an absent file is the expected first-provision case.
+  $existing = Get-Item -LiteralPath $TargetPath -Force -ErrorAction SilentlyContinue
+  if ($null -ne $existing) { return }
+
+  $sourcePath = Resolve-UserConfigFile -User $User -ConfigName 'hermes' -RelativePath $RelativePath -RepoRoot $RepoRoot
+  $parent = Split-Path -Path $TargetPath -Parent
+  if (-not (Test-Path -LiteralPath $parent -PathType Container)) {
+    New-Item -ItemType Directory -Path $parent -Force > $null
+  }
+  Copy-Item -LiteralPath $sourcePath -Destination $TargetPath
+}
+
 function Sync-HermesConfig {
   [CmdletBinding()]
   param(
@@ -557,8 +582,8 @@ function Sync-HermesConfig {
   # WHY: HERMES_HOME is the authoritative resolver for the CLI's config and
   # user-data home, including profiles. Nucleus points it at the managed
   # ~/.hermes root so the config, profile, and plugin paths share one home.
-  $hermesSymlinkTarget = Join-Path -Path $HOME -ChildPath '.hermes'
-  $managedHermesHome = $hermesSymlinkTarget
+  $hermesHomePath = Join-Path -Path $HOME -ChildPath '.hermes'
+  $managedHermesHome = $hermesHomePath
   $hermesPluginRelPath = 'plugins\harness-bridge'
   $pluginLink = Join-Path -Path (Join-Path -Path $managedHermesHome -ChildPath 'plugins') -ChildPath 'harness-bridge'
 
@@ -570,7 +595,7 @@ function Sync-HermesConfig {
     }
     Remove-HermesGatewayService
     Remove-HermesGatewayRunValue -Name 'nucleus-hermes-gateway'
-    Write-NucleusNotice "[$label] disabled — skipping"
+    Write-NucleusNotice "[$label] disabled - skipping"
     return
   }
 
@@ -582,10 +607,10 @@ function Sync-HermesConfig {
     Write-NucleusNotice "[$label] created directory: data/hermes-agent"
   }
 
-  # WHY: the guard and stale autostart cleanup precede the ~/.hermes symlink
-  # attempt so a host without the privilege gets the warning, not a .NET error.
-  # WHY: the Run value starts the gateway with this profile, so a run that cannot
-  # create links must still clear a stale autostart carrier.
+  # WHY: the guard and stale autostart cleanup precede the managed links so a
+  # host without the privilege gets the warning, not a .NET error. The Run value
+  # starts the gateway with this profile, so a run that cannot create links must
+  # still clear a stale autostart carrier.
   Remove-HermesGatewayService
   Remove-HermesGatewayRunValue -Name 'nucleus-hermes-gateway'
   if (-not (Test-HermesSymlinkPrivilege)) {
@@ -593,30 +618,16 @@ function Sync-HermesConfig {
     return
   }
 
-  # WHY no -PathType: pwsh 7 dropped that enumerator, so LinkType decides, and a
-  # link whose target is gone is replaced rather than left in place.
-  # check-suppress:suppression_doc: probing an optional path; absence is the expected signal and the null check below handles it.
-  $hermesTargetItem = Get-Item -LiteralPath $hermesSymlinkTarget -Force -ErrorAction SilentlyContinue
-  if ($null -ne $hermesTargetItem -and $hermesTargetItem.LinkType -eq 'SymbolicLink') {
-    if (-not (Test-Path -LiteralPath $hermesSymlinkTarget)) {
-      Remove-Item -LiteralPath $hermesSymlinkTarget -Force
-      Write-NucleusNotice "[$label] removed the broken ~/.hermes symlink"
-      $hermesTargetItem = $null
-    }
-  } elseif ($null -ne $hermesTargetItem -and $hermesTargetItem.PSIsContainer) {
-    # WHY: a real directory was used here before the symlink layout.
-    Remove-Item -Path $HOME\.hermes -Recurse -Force
-    Write-NucleusNotice "[$label] removed real ~/.hermes directory (creating symlink)"
-    $hermesTargetItem = $null
-  } elseif ($null -ne $hermesTargetItem) {
-    Remove-Item -LiteralPath $hermesSymlinkTarget -Force
-    Write-NucleusNotice "[$label] removed the stale ~/.hermes entry (creating symlink)"
-    $hermesTargetItem = $null
+  # WHY: ~/.hermes is a normal local directory. Durable data stays under
+  # ~/data for full archives only, so no live state is bound into the home.
+  # check-suppress:suppression_doc: probe -- an absent home is the first-provision case.
+  $hermesTargetItem = Get-Item -LiteralPath $hermesHomePath -Force -ErrorAction SilentlyContinue
+  if ($null -ne $hermesTargetItem -and ($hermesTargetItem.LinkType -eq 'SymbolicLink' -or -not $hermesTargetItem.PSIsContainer)) {
+    throw "[$label] $hermesHomePath is not a real directory; remove it and re-apply"
   }
-  if ($null -eq $hermesTargetItem) {
-    New-Item -ItemType Directory -Path (Split-Path -Path $hermesSymlinkTarget -Parent) -Force > $null
-    New-Item -ItemType SymbolicLink -Path $hermesSymlinkTarget -Target $hermesDataDir > $null
-    Write-NucleusNotice "[$label] created symlink: $hermesSymlinkTarget -> $hermesDataDir"
+  if (-not (Test-Path -LiteralPath $hermesHomePath -PathType Container)) {
+    New-Item -ItemType Directory -Path $hermesHomePath -Force > $null
+    Write-NucleusNotice "[$label] created directory: $hermesHomePath"
   }
 
   # WHY: the CLI resolves its config and user-data home from HERMES_HOME, so
@@ -649,34 +660,28 @@ function Sync-HermesConfig {
   # WHY: --profile gateway is on the Run command line, so the profile and its
   # secrets have to be materialized before the value is written. A host that
   # cannot create the links must not advertise a gateway that cannot start.
-  $gatewayProfileDir = Join-Path -Path (Join-Path -Path $hermesSymlinkTarget -ChildPath 'profiles') -ChildPath 'gateway'
+  $gatewayProfileDir = Join-Path -Path (Join-Path -Path $hermesHomePath -ChildPath 'profiles') -ChildPath 'gateway'
   if (-not (Test-Path -LiteralPath $gatewayProfileDir -PathType Container)) {
     New-Item -ItemType Directory -Path $gatewayProfileDir -Force > $null
   }
-  $hermesFileLinks = @(
-    @{ Name = 'hermes-cli-config'; RelativePath = 'config.yaml'; TargetPath = (Join-Path -Path $hermesSymlinkTarget -ChildPath 'config.yaml') }
-    @{ Name = 'hermes-cli-soul'; RelativePath = 'SOUL.md'; TargetPath = (Join-Path -Path $hermesSymlinkTarget -ChildPath 'SOUL.md') }
-    @{ Name = 'hermes-gateway-config'; RelativePath = 'profiles/gateway/config.yaml'; TargetPath = (Join-Path -Path $gatewayProfileDir -ChildPath 'config.yaml') }
-    @{ Name = 'hermes-gateway-soul'; RelativePath = 'SOUL.md'; TargetPath = (Join-Path -Path $gatewayProfileDir -ChildPath 'SOUL.md') }
+
+  # WHY: each file starts as a real local copy. Hermes owns every later edit,
+  # so the seed never replaces a file that is already present.
+  $hermesSeededFiles = @(
+    @{ RelativePath = 'config.yaml'; TargetPath = (Join-Path -Path $hermesHomePath -ChildPath 'config.yaml') }
+    @{ RelativePath = 'SOUL.md'; TargetPath = (Join-Path -Path $hermesHomePath -ChildPath 'SOUL.md') }
+    @{ RelativePath = 'profiles/gateway/config.yaml'; TargetPath = (Join-Path -Path $gatewayProfileDir -ChildPath 'config.yaml') }
+    @{ RelativePath = 'SOUL.md'; TargetPath = (Join-Path -Path $gatewayProfileDir -ChildPath 'SOUL.md') }
   )
-  foreach ($link in $hermesFileLinks) {
-    # WHY: Deploy-WritableSymlink removes the current target before linking, and
-    # the delete-protection ACL has to be cleared first on a second activation.
-    # check-suppress:suppression_doc: probe -- a missing link is the expected first-provision case.
-    $existingLink = Get-Item -LiteralPath $link.TargetPath -Force -ErrorAction SilentlyContinue
-    if ($null -ne $existingLink) {
-      Remove-ManagedSymlinkDeleteProtection -Context $label -Path $link.TargetPath
-    }
-    $deployment = Deploy-UserWritableSymlink -Name $link.Name -User $User -ConfigName 'hermes' -RelativePath $link.RelativePath -RepoRoot $RepoRoot -TargetPath $link.TargetPath
-    Set-ManagedSymlinkDeleteProtection -Context $label -Path $link.TargetPath
-    Write-NucleusNotice "[$label] $($deployment.Message)"
+  foreach ($seededFile in $hermesSeededFiles) {
+    Initialize-HermesLocalFile -RepoRoot $RepoRoot -User $User -RelativePath $seededFile.RelativePath -TargetPath $seededFile.TargetPath
   }
 
   $skillRegistry = Get-HermesSkillRegistry -RepoRoot $RepoRoot
   # WHY: POSIX exposes the live checkout through $HERMES_HOME/repo for the
   # gateway; the same managed-link pattern keeps it replaceable on re-apply.
   Deploy-HermesDirectoryLink -Name 'hermes-repo' -SourcePath $RepoRoot -LinkPath (Join-Path -Path $managedHermesHome -ChildPath 'repo')
-  $cliSkillsDirectory = Join-Path -Path $hermesSymlinkTarget -ChildPath 'skills'
+  $cliSkillsDirectory = Join-Path -Path $hermesHomePath -ChildPath 'skills'
   $gatewaySkillsDirectory = Join-Path -Path $gatewayProfileDir -ChildPath 'skills'
   Sync-HermesSkillRegistry -Registry $skillRegistry -RepoRoot $RepoRoot -CliSkillsDirectory $cliSkillsDirectory -GatewaySkillsDirectory $gatewaySkillsDirectory -AllowBuiltinSkills $AllowBuiltinSkills -Context $label
 
@@ -684,7 +689,7 @@ function Sync-HermesConfig {
   if ($envSpecs.Count -gt 0) {
     $decryptedSecrets = Get-HermesDecryptedUserSecret -RepoRoot $RepoRoot -User $User
     Write-HermesEnvFile -TargetPaths @(
-      (Join-Path -Path $hermesSymlinkTarget -ChildPath '.env'),
+      (Join-Path -Path $hermesHomePath -ChildPath '.env'),
       (Join-Path -Path $gatewayProfileDir -ChildPath '.env')
     ) -SecretSpecs $envSpecs -DecryptedSecrets $decryptedSecrets
   }

@@ -441,6 +441,88 @@
       }
     }
   },
+  "hermes-backup-full": {
+    "description": "Daily full Hermes backup to the data backup tree",
+    "displayName": "Hermes backup (full)",
+    "logging": {
+      "capture": "all",
+      "dirs": {
+        "system": [],
+        "user": [
+          "hermes-backup-full"
+        ]
+      }
+    },
+    "hosts": {
+      "MacBook": {
+        "scope": "user",
+        "launchdDomain": "gui",
+        "service": "local.hermes-backup-full",
+        "type": "macos-launchctl",
+        "platform": "macOS",
+        "justification": "User agent: archives live under the user data tree and need the user's HOME.",
+        "unitPath": "~/Library/LaunchAgents/local.hermes-backup-full.plist"
+      },
+      "NixOS": {
+        "scope": "user",
+        "service": "hermes-backup-full.service",
+        "type": "nixos-systemctl",
+        "platform": "NixOS",
+        "justification": "User timer: archives live under the user data tree and need the user's HOME.",
+        "unitPath": "~/.config/systemd/user/hermes-backup-full.service"
+      },
+      "Windows": {
+        "scope": "user",
+        "service": "hermes-backup-full",
+        "taskPath": "\\nucleus\\",
+        "type": "windows-schtask",
+        "platform": "Windows",
+        "justification": "User scheduled task: archives live under the user data tree and need HERMES_HOME."
+      }
+    },
+    "firing": "timer"
+  },
+  "hermes-backup-quick": {
+    "description": "Daily quick Hermes backup to native state snapshots",
+    "displayName": "Hermes backup (quick)",
+    "logging": {
+      "capture": "all",
+      "dirs": {
+        "system": [],
+        "user": [
+          "hermes-backup-quick"
+        ]
+      }
+    },
+    "hosts": {
+      "MacBook": {
+        "scope": "user",
+        "launchdDomain": "gui",
+        "service": "local.hermes-backup-quick",
+        "type": "macos-launchctl",
+        "platform": "macOS",
+        "justification": "User agent: quick snapshots stay in the user's HERMES_HOME.",
+        "unitPath": "~/Library/LaunchAgents/local.hermes-backup-quick.plist"
+      },
+      "NixOS": {
+        "scope": "user",
+        "service": "hermes-backup-quick.service",
+        "type": "nixos-systemctl",
+        "platform": "NixOS",
+        "justification": "User timer: quick snapshots stay in the user's HERMES_HOME.",
+        "unitPath": "~/.config/systemd/user/hermes-backup-quick.service"
+      },
+      "Windows": {
+        "scope": "user",
+        "service": "hermes-backup-quick",
+        "taskPath": "\\nucleus\\",
+        "type": "windows-schtask",
+        "platform": "Windows",
+        "justification": "User scheduled task: quick snapshots stay in the user's HERMES_HOME."
+      }
+    },
+    "firing": "timer"
+  },
   "icloud-exclusions": {
     "description": "Hourly correction of Finder metadata-ignore markers on iCloud Drive roots",
     "displayName": "iCloud exclusions",

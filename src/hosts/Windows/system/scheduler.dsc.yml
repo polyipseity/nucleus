@@ -93,6 +93,63 @@ properties:
     - resource: Microsoft.Windows.Settings/TaskScheduler
       directives:
         description: >-
+          Daily full Hermes backup at 12:00 local time. The wrapper writes
+          hermes-backup-full-<ts>.zip under data/hermes-agent/backups and keeps
+          three full archives.
+      settings:
+        TaskPath: \nucleus\
+        TaskName: hermes-backup-full
+        TaskDescriptionLiteral: Daily full Hermes backup
+        Action: |
+          $RepoRoot = $env:NUCLEUS_REPO_ROOT
+          if (-not $RepoRoot) {
+            Write-Output "hermes-backup-full: NUCLEUS_REPO_ROOT not set; run via apply.ps1"
+            exit 1
+          }
+          $BackupScript = Join-Path $RepoRoot "src\scripts\agents\hermes-backup.ps1"
+          if (-not (Test-Path -LiteralPath $BackupScript -PathType Leaf)) {
+            Write-Output "hermes-backup-full: src/scripts/agents/hermes-backup.ps1 not found"
+            exit 1
+          }
+          & $BackupScript -Mode full
+        Trigger: Daily
+        AtTime: 12:00
+        DaysInterval: 1
+        Enabled: true
+        RunWithHighestPrivileges: false
+        RunOnlyIfLoggedOn: true
+
+    - resource: Microsoft.Windows.Settings/TaskScheduler
+      directives:
+        description: >-
+          Daily quick Hermes backup at 12:00 local time. Upstream keeps native
+          snapshots in HERMES_HOME/state-snapshots with its own retention.
+      settings:
+        TaskPath: \nucleus\
+        TaskName: hermes-backup-quick
+        TaskDescriptionLiteral: Daily quick Hermes backup
+        Action: |
+          $RepoRoot = $env:NUCLEUS_REPO_ROOT
+          if (-not $RepoRoot) {
+            Write-Output "hermes-backup-quick: NUCLEUS_REPO_ROOT not set; run via apply.ps1"
+            exit 1
+          }
+          $BackupScript = Join-Path $RepoRoot "src\scripts\agents\hermes-backup.ps1"
+          if (-not (Test-Path -LiteralPath $BackupScript -PathType Leaf)) {
+            Write-Output "hermes-backup-quick: src/scripts/agents/hermes-backup.ps1 not found"
+            exit 1
+          }
+          & $BackupScript -Mode quick
+        Trigger: Daily
+        AtTime: 12:00
+        DaysInterval: 1
+        Enabled: true
+        RunWithHighestPrivileges: false
+        RunOnlyIfLoggedOn: true
+
+    - resource: Microsoft.Windows.Settings/TaskScheduler
+      directives:
+        description: >-
           Daily system log rotation at 12:00 local time. Mirrors macOS launchd
           daemon and NixOS systemd timer for root-owned nucleus service logs.
       settings:

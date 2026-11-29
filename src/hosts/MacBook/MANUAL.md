@@ -58,6 +58,8 @@ Steps `nucleus-apply` cannot do. Everything else is already converged.
 
 ## harness bridge
 
+`~/.hermes` is a normal local directory. Apply seeds `config.yaml` and `SOUL.md` from the per-user overlay only when absent, then leaves later edits to Hermes. Two daily jobs at 12:00 run `bash src/scripts/agents/hermes-backup.sh full` and `bash src/scripts/agents/hermes-backup.sh quick`. Full archives land in `~/data/hermes-agent/backups/hermes-backup-full-<ts>.zip` with three kept; quick backups leave native snapshots in `$HERMES_HOME/state-snapshots` under upstream retention. To restore, stop the gateway and run `bash src/scripts/agents/hermes-restore.sh`. It imports the newest full archive and refuses when live `state.db` is newer; pass `--force` to override. Apply runs the same helper only when `~/.hermes/state.db` is absent.
+
 Apply installs the `harness-bridge` plugin. To provision a channel once: seal `TELEGRAM_BOT_TOKEN`, or `NTFY_TOPIC` with `NTFY_TOKEN`, or `DISCORD_BOT_TOKEN` in your SOPS file, list it in `src/users/<user>/env-secrets.json` with `consumers: ["hermes-agent"]`, set `platforms.<name>.enabled` in the gateway config, then re-run `nucleus-apply`.
 
 Approval sources default to `["prompt","hermes"]`. Hermes waits 300 seconds and the terminal prompt waits 600 seconds as independent races, so the first answer wins. An all-timeout decision is a typed deny with source `all-timeouts` and reason `all approval sources timed out (hermes 300s, prompt 600s)`. `nucleus-config get harness-notify.channels` lists the notification channels; `nucleus-config set harness-notify.enable false` stops the bridge on this machine. The six-field decision contract and native rendering live in `.agents/instructions/harness-adapters.reference.md`.

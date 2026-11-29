@@ -12,6 +12,16 @@ let
     scriptName = "src/scripts/services/sccache-gc";
   };
 
+  hermesBackupFull = pkgs.writeNucleusShellApplication {
+    name = "hermes-backup-full";
+    scriptName = "src/scripts/agents/hermes-backup";
+  };
+
+  hermesBackupQuick = pkgs.writeNucleusShellApplication {
+    name = "hermes-backup-quick";
+    scriptName = "src/scripts/agents/hermes-backup";
+  };
+
   activationBundle = pkgs.callPackage ../../../modules/lib/script-tree.nix { };
 in
 lib.mkIf pkgs.stdenv.hostPlatform.isLinux {
@@ -230,6 +240,60 @@ lib.mkIf pkgs.stdenv.hostPlatform.isLinux {
       OnCalendar = "12:00:00";
       Persistent = true;
       Unit = "sccache-gc.service";
+    };
+    Install = {
+      WantedBy = [ "timers.target" ];
+    };
+  };
+
+  # Daily full Hermes backup at 12:00, matching the macOS agent and the
+  # Windows scheduled task. The wrapper owns the archive name and retention.
+  systemd.user.services."hermes-backup-full" = {
+    Unit = {
+      Description = "Daily full Hermes backup";
+    };
+    Service = {
+      Type = "oneshot";
+      Environment = [ "PATH=${config.home.profileDirectory}/bin:${pkgs.coreutils}/bin:${pkgs.bash}/bin" ];
+      ExecStart = "${hermesBackupFull}/bin/nucleus-hermes-backup-full full";
+    };
+  };
+
+  systemd.user.timers."hermes-backup-full" = {
+    Unit = {
+      Description = "Daily full Hermes backup timer";
+    };
+    Timer = {
+      OnCalendar = "12:00:00";
+      Persistent = true;
+      Unit = "hermes-backup-full.service";
+    };
+    Install = {
+      WantedBy = [ "timers.target" ];
+    };
+  };
+
+  # Daily quick Hermes backup at 12:00. Upstream keeps its own snapshots under
+  # HERMES_HOME/state-snapshots, so this unit passes no output path or retention.
+  systemd.user.services."hermes-backup-quick" = {
+    Unit = {
+      Description = "Daily quick Hermes backup";
+    };
+    Service = {
+      Type = "oneshot";
+      Environment = [ "PATH=${config.home.profileDirectory}/bin:${pkgs.coreutils}/bin:${pkgs.bash}/bin" ];
+      ExecStart = "${hermesBackupQuick}/bin/nucleus-hermes-backup-quick quick";
+    };
+  };
+
+  systemd.user.timers."hermes-backup-quick" = {
+    Unit = {
+      Description = "Daily quick Hermes backup timer";
+    };
+    Timer = {
+      OnCalendar = "12:00:00";
+      Persistent = true;
+      Unit = "hermes-backup-quick.service";
     };
     Install = {
       WantedBy = [ "timers.target" ];

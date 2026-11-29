@@ -253,6 +253,34 @@ let
     prune_profile "$gateway_skills"
     # hermes-skills-shell-end
   '';
+
+  # Plain sh, passed to sh -s so activation needs no extra script file. The
+  # layout test extracts this block and runs it against a temp Hermes home.
+  hermesRestoreShell = ''
+    # hermes-restore-shell-begin
+    # shellcheck shell=sh
+    # Args: <hermes-home> <restore-helper>
+    set -eu
+    hermes_home=$1
+    restore_helper=$2
+    if [ ! -f "$hermes_home/state.db" ]; then
+      "$restore_helper"
+    fi
+    # hermes-restore-shell-end
+  '';
+
+  # WHY: the registry passes three arguments, and the host name is unused by
+  # this local linker. NUCLEUS_REPO_ROOT must be the live checkout, not a
+  # store path, so the deployed link stays writable.
+  hermesSkillsSeeder = pkgs.writeNucleusShellApplication {
+    name = "hermes-skills-seed";
+    runtimeInputs = [ pkgs.coreutils ];
+    text = ''
+      : "''${NUCLEUS_REPO_ROOT:?NUCLEUS_REPO_ROOT must point at the live checkout}"
+      mkdir -p "$(dirname "$1")"
+      ln -sfn "$NUCLEUS_REPO_ROOT/$2" "$1"
+    '';
+  };
 in
 {
 
@@ -372,21 +400,31 @@ in
     ''
   );
 
-  # Writable symlinks into the live repo tree. entryBetween lists runs-before
-  # names first: the seed runs before hermesAgentSetup, which merges Nix
-  # settings into config.yaml, and after the parent directories are prepared
-  # and linkGeneration has run.
+  # Seed config.yaml and SOUL.md as local files only when absent. Hermes owns
+  # every later edit; hermesAgentSetup still merges the Nix settings afterward.
   home.activation.seedHermesUserConfig = lib.mkIf config.programs.hermes-agent.enable (
     lib.hm.dag.entryBetween [ "hermesAgentSetup" ] [ "prepareHermesProfileDirs" "linkGeneration" ] ''
-      _seed="${activationBundle}/src/scripts/configs/seed-writable-symlink.sh"
-      "$_seed" "$HOME/.hermes/config.yaml" \
-        "${overlay.toRepoRelPath (overlay.selectFile "hermes" "config.yaml")}" "${hostName}"
-      "$_seed" "$HOME/.hermes/SOUL.md" \
-        "${overlay.toRepoRelPath (overlay.selectFile "hermes" "SOUL.md")}" "${hostName}"
-      "$_seed" "$HOME/.hermes/profiles/gateway/config.yaml" \
-        "${overlay.toRepoRelPath (overlay.selectFile "hermes" "profiles/gateway/config.yaml")}" "${hostName}"
-      "$_seed" "$HOME/.hermes/profiles/gateway/SOUL.md" \
-        "${overlay.toRepoRelPath (overlay.selectFile "hermes" "SOUL.md")}" "${hostName}"
+      printf '%s\n' ${lib.escapeShellArg hermesRestoreShell} |
+        sh -s -- "$HOME/.hermes" "${activationBundle}/src/scripts/agents/hermes-restore.sh"
+
+      _seed_local() {
+        _target=$1
+        _source=$2
+        if [ -e "$_target" ] || [ -L "$_target" ]; then
+          return 0
+        fi
+        mkdir -p "$(dirname "$_target")"
+        "${pkgs.coreutils}/bin/cp" "$_source" "$_target"
+      }
+      _seed_local "$HOME/.hermes/config.yaml" "${overlay.selectFile "hermes" "config.yaml"}"
+      _seed_local "$HOME/.hermes/SOUL.md" "${overlay.selectFile "hermes" "SOUL.md"}"
+      _seed_local "$HOME/.hermes/profiles/gateway/config.yaml" "${overlay.selectFile "hermes" "profiles/gateway/config.yaml"}"
+      _seed_local "$HOME/.hermes/profiles/gateway/SOUL.md" "${overlay.selectFile "hermes" "SOUL.md"}"
+
+      . "${activationBundle}/src/scripts/lib/lib.sh"
+      _hermes_live_root="$(derive_repo_root)" || exit 1
+      export NUCLEUS_REPO_ROOT="$_hermes_live_root"
+
       # check-suppress:config-method: method 4 (runtime direct read) -- the registry is read from the live checkout at activation so both profiles see edits without a rebuild
       printf '%s\n' ${lib.escapeShellArg hermesSkillsShell} |
         sh -s -- \
@@ -394,25 +432,29 @@ in
           "$HOME/.hermes/skills" \
           "$HOME/.hermes/profiles/gateway/skills" \
           ${if config.hermesSkills.allowBuiltinSkills then "true" else "false"} \
-          "$_seed" \
+          "${hermesSkillsSeeder}/bin/nucleus-hermes-skills-seed" \
           "${pkgs.rip2}/bin/rip" \
           "${pkgs.jq}/bin/jq" \
           "${hostName}"
 
       # The gateway mounts the live checkout through $HERMES_HOME/repo.
-      . "${activationBundle}/src/scripts/lib/lib.sh"
-      _hermes_live_root="$(derive_repo_root)" || exit 1
       ln -sfn "$_hermes_live_root" "$HOME/.hermes/repo"
     ''
   );
 
-  # Writable symlink into the live repo tree, so the plugin edits without a rebuild.
+  # The plugin link points at the live checkout so edits need no rebuild.
   home.activation.seedHermesHarnessBridgePlugin = lib.mkIf config.programs.hermes-agent.enable (
     lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-      "${activationBundle}/src/scripts/configs/seed-writable-symlink.sh" \
-        "$HOME/.hermes/plugins/harness-bridge" \
-        "${overlay.toRepoRelPath (overlay.selectFile "hermes" "plugins/harness-bridge")}" \
-        "${hostName}"
+      . "${activationBundle}/src/scripts/lib/lib.sh"
+      _live_root="$(derive_repo_root)" || exit 1
+      _bridge_source="$_live_root/${overlay.toRepoRelPath (overlay.selectFile "hermes" "plugins/harness-bridge")}"
+      _bridge_link="$HOME/.hermes/plugins/harness-bridge"
+      if [ -e "$_bridge_link" ] && [ ! -L "$_bridge_link" ]; then
+        printf '%s\n' "hermes-agent: $_bridge_link is not a managed symlink; remove it and re-apply" >&2
+        exit 1
+      fi
+      mkdir -p "$(dirname "$_bridge_link")"
+      ln -sfn "$_bridge_source" "$_bridge_link"
     ''
   );
 

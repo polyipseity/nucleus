@@ -158,6 +158,20 @@ let
     scriptName = "src/scripts/services/sccache-gc";
   };
 
+  hermesBackupFull = pkgs.writeNucleusShellApplication {
+    name = "hermes-backup-full";
+    scriptName = "src/scripts/agents/hermes-backup";
+  };
+
+  hermesBackupQuick = pkgs.writeNucleusShellApplication {
+    name = "hermes-backup-quick";
+    scriptName = "src/scripts/agents/hermes-backup";
+  };
+
+  # WHY: launchd does not inherit the user's shell PATH, so the CLI installed
+  # in the Home Manager profile has to be named explicitly for the wrappers.
+  hermesAgentPath = "${config.home.profileDirectory}/bin:${pkgs.coreutils}/bin:${pkgs.bash}/bin";
+
   # WHY: logGc is centralized in gc-activations.nix for cross-host reuse.
   gcApps = import ../../../modules/gc-activations.nix { inherit pkgs; };
   inherit (gcApps) logGc;
@@ -186,6 +200,60 @@ in
           Minute = 0;
         }
       ];
+    };
+  };
+
+  # Daily full Hermes backup at 12:00, matching the NixOS timer and the
+  # Windows scheduled task. The wrapper owns the archive name and retention.
+  launchd.agents."hermes-backup-full" = {
+    enable = true;
+    domain = "gui";
+    config = {
+      Label = "local.hermes-backup-full";
+      ProgramArguments = [
+        "${hermesBackupFull}/bin/nucleus-hermes-backup-full"
+        "full"
+      ];
+      EnvironmentVariables = {
+        PATH = hermesAgentPath;
+      };
+      RunAtLoad = false;
+      KeepAlive = false;
+      StartCalendarInterval = [
+        {
+          Hour = 12;
+          Minute = 0;
+        }
+      ];
+      StandardOutPath = "${config.nucleus.logging.logDir}/hermes-backup-full/stdout.log";
+      StandardErrorPath = "${config.nucleus.logging.logDir}/hermes-backup-full/stderr.log";
+    };
+  };
+
+  # Daily quick Hermes backup at 12:00. Upstream keeps its own snapshots under
+  # HERMES_HOME/state-snapshots, so this job passes no output path or retention.
+  launchd.agents."hermes-backup-quick" = {
+    enable = true;
+    domain = "gui";
+    config = {
+      Label = "local.hermes-backup-quick";
+      ProgramArguments = [
+        "${hermesBackupQuick}/bin/nucleus-hermes-backup-quick"
+        "quick"
+      ];
+      EnvironmentVariables = {
+        PATH = hermesAgentPath;
+      };
+      RunAtLoad = false;
+      KeepAlive = false;
+      StartCalendarInterval = [
+        {
+          Hour = 12;
+          Minute = 0;
+        }
+      ];
+      StandardOutPath = "${config.nucleus.logging.logDir}/hermes-backup-quick/stdout.log";
+      StandardErrorPath = "${config.nucleus.logging.logDir}/hermes-backup-quick/stderr.log";
     };
   };
 

@@ -143,7 +143,7 @@ Describe 'Sync-HermesConfig harness-bridge plugin link' {
         $gatewayHome = Join-Path $hermesHome 'profiles\gateway'
         $script:hermesCliSkillsPath = Join-Path $hermesHome 'skills'
         $script:hermesRepoLink = Join-Path $hermesHome 'repo'
-        $script:hermesManagedFileLinks = @(
+        $script:hermesSeededFiles = @(
             (Join-Path $hermesHome 'config.yaml'),
             (Join-Path $hermesHome 'SOUL.md'),
             (Join-Path $gatewayHome 'config.yaml'),
@@ -153,13 +153,7 @@ Describe 'Sync-HermesConfig harness-bridge plugin link' {
             (Join-Path $hermesHome '.env'),
             (Join-Path $gatewayHome '.env')
         )
-        $script:hermesLinkPaths = @(
-            (Join-Path $hermesHome 'config.yaml'),
-            (Join-Path $hermesHome 'SOUL.md'),
-            $script:hermesRepoLink,
-            (Join-Path $gatewayHome 'config.yaml'),
-            (Join-Path $gatewayHome 'SOUL.md')
-        ) + @($script:hermesCliSkillSources.Keys) + @($script:hermesGatewaySkillSources.Keys)
+        $script:hermesLinkPaths = @($script:hermesRepoLink) + @($script:hermesCliSkillSources.Keys) + @($script:hermesGatewaySkillSources.Keys)
 
         # A stand-in hermes CLI lets the autostart case reach the plugin gate
         # without leaving the test host; an enabled plugin needs no further
@@ -258,7 +252,13 @@ Describe 'Sync-HermesConfig harness-bridge plugin link' {
                         $envFiles[$path] = Get-Content -LiteralPath $path -Raw
                     }
                 }
-                $script:runTimeHermesLayout = @{ Links = $links; EnvFiles = $envFiles }
+                $seededFiles = @{}
+                foreach ($path in $script:hermesSeededFiles) {
+                    if (Test-Path -LiteralPath $path -PathType Leaf) {
+                        $seededFiles[$path] = Get-Content -LiteralPath $path -Raw
+                    }
+                }
+                $script:runTimeHermesLayout = @{ Links = $links; EnvFiles = $envFiles; SeededFiles = $seededFiles }
             }
         }
         function Invoke-HermesGatewayRunValueRemoval {
@@ -375,27 +375,18 @@ Describe 'Sync-HermesConfig harness-bridge plugin link' {
         $script:runValueRemovals[0] | Should -Be 'nucleus-hermes-gateway'
     }
 
-    It 'clears delete protection before redeploying managed file links on a second activation' {
+    It 'seeds local files once and leaves later edits alone' {
         Sync-HermesConfig -Enabled:$true -User 'testuser' -RepoRoot $script:repoRoot > $null
-        $firstEventCount = $script:hermesProtectionEvents.Count
-        foreach ($path in $script:hermesManagedFileLinks) {
-            $script:hermesProtection[$path] | Should -BeTrue -Because "$path is protected after the first activation"
+        foreach ($path in $script:hermesSeededFiles) {
+            (Get-Item -LiteralPath $path -Force).LinkType | Should -BeNullOrEmpty -Because "$path is a real file"
         }
 
-        { Sync-HermesConfig -Enabled:$true -User 'testuser' -RepoRoot $script:repoRoot > $null } | Should -Not -Throw
-        $secondEvents = @()
-        for ($i = $firstEventCount; $i -lt $script:hermesProtectionEvents.Count; $i++) {
-            $secondEvents += $script:hermesProtectionEvents[$i]
-        }
-        # WHY: protection is restored right after Deploy-UserWritableSymlink,
-        # so that event marks redeployment for each link.
-        foreach ($path in $script:hermesManagedFileLinks) {
-            $removeAt = [array]::IndexOf($secondEvents, "remove:$path")
-            $setAt = [array]::IndexOf($secondEvents, "set:$path")
-            $removeAt | Should -BeGreaterThan -1 -Because "$path must be unprotected on the second activation"
-            $setAt | Should -BeGreaterThan $removeAt -Because "$path must be unprotected before it is redeployed"
-            (Get-Item -LiteralPath $path -Force).LinkType | Should -Be 'SymbolicLink'
-        }
+        $cliConfig = $script:hermesSeededFiles[0]
+        Set-Content -LiteralPath $cliConfig -Value 'operator: edited' -NoNewline
+        Sync-HermesConfig -Enabled:$true -User 'testuser' -RepoRoot $script:repoRoot > $null
+
+        (Get-Content -LiteralPath $cliConfig -Raw) | Should -Be 'operator: edited'
+        $script:hermesProtectionEvents | Should -Not -Contain "set:$cliConfig"
     }
 
     It 'removes stale gateway autostart when symlink privilege is denied' {
@@ -428,12 +419,17 @@ Describe 'Sync-HermesConfig harness-bridge plugin link' {
         $deniedHomeSymlinkCreated | Should -BeFalse
     }
 
-    It 'deploys the overlay-owned Hermes files and skill links before writing the gateway Run value' {
+    It 'seeds local files and skill links before writing the gateway Run value' {
         Mock Get-HermesCliPath { return $script:standInHermes }
         Sync-HermesConfig -Enabled:$true -User 'testuser' -RepoRoot $script:repoRoot > $null
 
         $layout = $script:runTimeHermesLayout
         $layout | Should -Not -BeNullOrEmpty
+        (Get-Item -LiteralPath $script:managedHermesHome -Force).LinkType | Should -BeNullOrEmpty
+        foreach ($path in $script:hermesSeededFiles) {
+            $layout.SeededFiles.ContainsKey($path) | Should -BeTrue -Because "expected a seeded file at $path when the Run value was written"
+            $layout.Links.ContainsKey($path) | Should -BeFalse -Because "$path is a local file, not a link"
+        }
         foreach ($path in $script:hermesLinkPaths) {
             $layout.Links.ContainsKey($path) | Should -BeTrue -Because "expected a link at $path when the Run value was written"
         }
