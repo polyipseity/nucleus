@@ -549,6 +549,73 @@ Describe 'Sync-HermesConfig harness-bridge plugin link' {
         }
     }
 
+    It 'removes a deployed registry link when its name becomes blacklisted' {
+        $roots = @(
+            $script:hermesCliSkillsPath,
+            (Join-Path (Join-Path $script:homeRoot '.hermes') 'profiles\gateway\skills')
+        )
+        Sync-HermesConfig -Enabled:$true -User 'testuser' -RepoRoot $script:repoRoot > $null
+        foreach ($root in $roots) {
+            (Get-Item -LiteralPath (Join-Path $root 'nucleus-vm') -Force).LinkType | Should -Be 'SymbolicLink'
+        }
+
+        Write-HermesSkillRegistryFixture -BlacklistNames @('nucleus-vm')
+        Sync-HermesConfig -Enabled:$true -User 'testuser' -RepoRoot $script:repoRoot > $null
+
+        foreach ($root in $roots) {
+            $removedLink = Join-Path $root 'nucleus-vm'
+            Test-Path -LiteralPath $removedLink | Should -BeFalse -Because "$removedLink was deployed before blacklisting"
+            $script:hermesProtection[$removedLink] | Should -BeFalse -Because 'delete protection must be cleared before removal'
+            (Get-Content -LiteralPath (Join-Path $root '.curator_suppressed')) | Should -Contain 'nucleus-vm'
+            Test-Path -LiteralPath (Join-Path $root 'nucleus-policy') | Should -BeTrue
+        }
+    }
+
+    It 'matches blacklist names and categories case-sensitively' {
+        Write-HermesSkillRegistryFixture -BlacklistNames @('NUCLEUS-VM') -BlacklistCategories @('RISKY')
+        $roots = @(
+            $script:hermesCliSkillsPath,
+            (Join-Path (Join-Path $script:homeRoot '.hermes') 'profiles\gateway\skills')
+        )
+        foreach ($root in $roots) {
+            $seeded = Join-Path (Join-Path $root 'risky') 'seed-by-category'
+            $null = New-Item -ItemType Directory -Path $seeded -Force  # check-suppress:suppression_doc: New-Item returns DirectoryInfo, discarded in test setup
+            $null = Set-Content -Path (Join-Path $seeded 'SKILL.md') -Value 'name: seed-by-category'  # check-suppress:suppression_doc: Set-Content returns nothing useful, discarded in test setup
+        }
+
+        Sync-HermesConfig -Enabled:$true -User 'testuser' -RepoRoot $script:repoRoot > $null
+
+        foreach ($root in $roots) {
+            (Get-Item -LiteralPath (Join-Path $root 'nucleus-vm') -Force).LinkType | Should -Be 'SymbolicLink'
+            Test-Path -LiteralPath (Join-Path $root 'risky\seed-by-category\SKILL.md') | Should -BeTrue
+            $suppressionPath = Join-Path $root '.curator_suppressed'
+            $suppressed = if (Test-Path -LiteralPath $suppressionPath) { @(Get-Content -LiteralPath $suppressionPath) } else { @() }
+            $suppressed | Should -Not -Contain 'nucleus-vm'
+            $suppressed | Should -Not -Contain 'seed-by-category'
+        }
+    }
+
+    It 'records an exact-case suppression entry when only a differently cased entry exists' {
+        $roots = @(
+            $script:hermesCliSkillsPath,
+            (Join-Path (Join-Path $script:homeRoot '.hermes') 'profiles\gateway\skills')
+        )
+        Sync-HermesConfig -Enabled:$true -User 'testuser' -RepoRoot $script:repoRoot > $null
+        Write-HermesSkillRegistryFixture -BlacklistNames @('nucleus-vm')
+        foreach ($root in $roots) {
+            $null = Set-Content -Path (Join-Path $root '.curator_suppressed') -Value 'NUCLEUS-VM'  # check-suppress:suppression_doc: Set-Content returns nothing useful, discarded in test setup
+        }
+
+        Sync-HermesConfig -Enabled:$true -User 'testuser' -RepoRoot $script:repoRoot > $null
+
+        foreach ($root in $roots) {
+            Test-Path -LiteralPath (Join-Path $root 'nucleus-vm') | Should -BeFalse
+            $suppressed = @(Get-Content -LiteralPath (Join-Path $root '.curator_suppressed'))
+            ($suppressed -ccontains 'NUCLEUS-VM') | Should -BeTrue
+            ($suppressed -ccontains 'nucleus-vm') | Should -BeTrue -Because 'the duplicate check must compare case-sensitively'
+        }
+    }
+
     It 'writes and removes the bundled-skill marker with the toggle' {
         $hermesRoot = Join-Path $script:homeRoot '.hermes'
         $gatewayRoot = Join-Path $hermesRoot 'profiles\gateway'

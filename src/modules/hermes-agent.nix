@@ -236,6 +236,11 @@ let
         "$rip_tool" -f -- "$stale"
       fi
       if is_blacklisted "$link_name" ""; then
+        for profile_skills in "$cli_skills" "$gateway_skills"; do
+          if [ -L "$profile_skills/$link_name" ]; then
+            "$rip_tool" -f -- "$profile_skills/$link_name"
+          fi
+        done
         record_suppressed "$cli_skills" "$link_name"
         record_suppressed "$gateway_skills" "$link_name"
         continue

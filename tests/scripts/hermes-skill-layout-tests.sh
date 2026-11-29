@@ -162,7 +162,7 @@ write_registry() {
 }
 
 run_linking() {
-  sh "$SKILLS_SH" "$TMP_ROOT/registry.json" "$CLI" "$GATEWAY" "$1" \
+  sh "$SKILLS_SH" "$TMP_ROOT/registry.json" "${2:-$CLI}" "${3:-$GATEWAY}" "$1" \
     "$STUB_SEED" "$STUB_RIP" "$(command -v jq)" "MacBook"
 }
 
@@ -258,5 +258,87 @@ if [ ! -e "$TMP_ROOT/home/.hermes/.no-bundled-skills" ] &&
 else
   assert_fail "a stale opt-out marker is removed on re-enable" "marker survived allow=true"
 fi
+
+section 4 "Late blacklist changes and case sensitivity"
+
+AFTER_CLI="$TMP_ROOT/after-home/.hermes/skills"
+AFTER_GATEWAY="$TMP_ROOT/after-home/.hermes/profiles/gateway/skills"
+mkdir -p "$(dirname "$AFTER_CLI")" "$(dirname "$AFTER_GATEWAY")"
+
+write_registry '[]' '[]'
+if run_linking true "$AFTER_CLI" "$AFTER_GATEWAY"; then
+  assert_pass "registry links deploy before a blacklist change"
+else
+  assert_fail "registry links deploy before a blacklist change" "linking script failed"
+fi
+
+if [ -L "$AFTER_CLI/nucleus-vm" ] && [ -L "$AFTER_GATEWAY/nucleus-vm" ]; then
+  assert_pass "deployed links exist in both profiles before blacklisting"
+else
+  assert_fail "deployed links exist in both profiles before blacklisting" "a link was not deployed"
+fi
+
+write_registry '["nucleus-vm"]' '[]'
+if run_linking true "$AFTER_CLI" "$AFTER_GATEWAY"; then
+  assert_pass "registry linking runs after a name is blacklisted"
+else
+  assert_fail "registry linking runs after a name is blacklisted" "linking script failed"
+fi
+
+for skills_dir in "$AFTER_CLI" "$AFTER_GATEWAY"; do
+  label="$(basename "$(dirname "$skills_dir")")"
+  if [ ! -e "$skills_dir/nucleus-vm" ] && [ ! -L "$skills_dir/nucleus-vm" ] &&
+    grep -Fxq 'nucleus-vm' "$skills_dir/.curator_suppressed"; then
+    assert_pass "$label: a name blacklisted after deployment is unlinked and suppressed"
+  else
+    assert_fail "$label: a name blacklisted after deployment is unlinked and suppressed" "link survived or suppression is missing"
+  fi
+  if [ -L "$skills_dir/nucleus-policy" ]; then
+    assert_pass "$label: an unblacklisted link survives a late blacklist"
+  else
+    assert_fail "$label: an unblacklisted link survives a late blacklist" "unblacklisted link was removed"
+  fi
+done
+
+CASE_CLI="$TMP_ROOT/case-home/.hermes/skills"
+CASE_GATEWAY="$TMP_ROOT/case-home/.hermes/profiles/gateway/skills"
+mkdir -p "$(dirname "$CASE_CLI")" "$(dirname "$CASE_GATEWAY")"
+for skills_dir in "$CASE_CLI" "$CASE_GATEWAY"; do
+  mkdir -p "$skills_dir/risky/seed-by-category"
+  printf '%s\n' 'name: seed-by-category' >"$skills_dir/risky/seed-by-category/SKILL.md"
+  printf '%s\n' 'NUCLEUS-VM' 'RISKY' >"$skills_dir/.curator_suppressed"
+done
+
+write_registry '["NUCLEUS-VM"]' '["RISKY"]'
+if run_linking true "$CASE_CLI" "$CASE_GATEWAY"; then
+  assert_pass "registry linking runs with differently cased blacklist entries"
+else
+  assert_fail "registry linking runs with differently cased blacklist entries" "linking script failed"
+fi
+
+if [ -L "$CASE_CLI/nucleus-vm" ] && [ -L "$CASE_GATEWAY/nucleus-vm" ] &&
+  [ -f "$CASE_CLI/risky/seed-by-category/SKILL.md" ] &&
+  [ -f "$CASE_GATEWAY/risky/seed-by-category/SKILL.md" ]; then
+  assert_pass "blacklist matching is case-sensitive in both profiles"
+else
+  assert_fail "blacklist matching is case-sensitive in both profiles" "a differently cased entry was matched"
+fi
+
+write_registry '["nucleus-vm"]' '["risky"]'
+if run_linking true "$CASE_CLI" "$CASE_GATEWAY"; then
+  assert_pass "registry linking runs with exact-case blacklist entries"
+else
+  assert_fail "registry linking runs with exact-case blacklist entries" "linking script failed"
+fi
+
+for skills_dir in "$CASE_CLI" "$CASE_GATEWAY"; do
+  label="$(basename "$(dirname "$skills_dir")")"
+  if grep -Fxq 'NUCLEUS-VM' "$skills_dir/.curator_suppressed" &&
+    grep -Fxq 'nucleus-vm' "$skills_dir/.curator_suppressed"; then
+    assert_pass "$label: exact-case suppression entry is appended"
+  else
+    assert_fail "$label: exact-case suppression entry is appended" "case-different entry blocked the exact match"
+  fi
+done
 
 finish_tests

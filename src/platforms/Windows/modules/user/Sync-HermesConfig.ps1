@@ -365,7 +365,7 @@ function Test-HermesSkillBlacklisted {
 
   $names = @($Registry.blacklist.names)
   $categories = @($Registry.blacklist.categories)
-  return ($names -contains $Name -or $categories -contains $Category)
+  return ($names -ccontains $Name -or $categories -ccontains $Category)
 }
 
 function Add-HermesSkillSuppression {
@@ -385,9 +385,10 @@ function Add-HermesSkillSuppression {
   if (Test-Path -LiteralPath $suppressionPath -PathType Leaf) {
     $names = @(Get-Content -LiteralPath $suppressionPath | Where-Object { $_ -and $_ -notmatch '^#' })
   }
-  if ($names -contains $Name) { return }
+  if ($names -ccontains $Name) { return }
   $names += $Name
-  Set-Content -LiteralPath $suppressionPath -Value @($names | Sort-Object -Unique) -Encoding UTF8
+  # WHY -CaseSensitive: the POSIX writer uses sort -u, so differently cased names stay distinct.
+  Set-Content -LiteralPath $suppressionPath -Value @($names | Sort-Object -Unique -CaseSensitive) -Encoding UTF8
 }
 
 function Initialize-HermesSkillDirectory {
@@ -493,6 +494,15 @@ function Sync-HermesSkillRegistry {
     }
 
     if (Test-HermesSkillBlacklisted -Registry $Registry -Name $name) {
+      foreach ($skillsDirectory in @($CliSkillsDirectory, $GatewaySkillsDirectory)) {
+        $deployedLink = Join-Path -Path $skillsDirectory -ChildPath $name
+        # check-suppress:suppression_doc: probe -- a deployed link exists only when the name was blacklisted after an earlier activation
+        $deployedItem = Get-Item -LiteralPath $deployedLink -Force -ErrorAction SilentlyContinue
+        if ($null -ne $deployedItem -and $deployedItem.LinkType -eq 'SymbolicLink') {
+          Remove-ManagedSymlinkDeleteProtection -Context $Context -Path $deployedLink
+          Remove-Item -LiteralPath $deployedLink -Force
+        }
+      }
       Add-HermesSkillSuppression -SkillsDirectory $CliSkillsDirectory -Name $name
       Add-HermesSkillSuppression -SkillsDirectory $GatewaySkillsDirectory -Name $name
       continue
