@@ -78,7 +78,7 @@ Describe 'Sync-HermesConfig harness-bridge plugin link' {
             'nucleus-service', 'nucleus-vm'
         )
         $hermesOverlay = Join-Path $script:repoRoot 'src\users\default\hermes'
-        foreach ($relative in @('config.yaml', 'SOUL.md', 'profiles\gateway\config.yaml')) {
+        foreach ($relative in @('config.yml', 'SOUL.md', 'profiles\gateway\config.yml')) {
             $path = Join-Path $hermesOverlay $relative
             $null = New-Item -ItemType Directory -Path (Split-Path -Path $path -Parent) -Force  # check-suppress:suppression_doc: New-Item returns DirectoryInfo, discarded in test setup
             $null = Set-Content -Path $path -Value ("fixture: $relative") -NoNewline  # check-suppress:suppression_doc: Set-Content returns nothing useful, discarded in test setup
@@ -147,9 +147,10 @@ Describe 'Sync-HermesConfig harness-bridge plugin link' {
         $gatewayHome = Join-Path $hermesHome 'profiles\gateway'
         $script:hermesCliSkillsPath = Join-Path $hermesHome 'skills'
         $script:hermesRepoLink = Join-Path $hermesHome 'repo'
+        # WHY: keys are the upstream-deployed config.yaml paths; values are the repo source config.yml paths.
         $script:hermesConfigLinks = @{
-            (Join-Path $hermesHome 'config.yaml') = 'config.yaml'
-            (Join-Path $gatewayHome 'config.yaml') = 'profiles/gateway/config.yaml'
+            (Join-Path $hermesHome 'config.yaml') = 'config.yml'
+            (Join-Path $gatewayHome 'config.yaml') = 'profiles/gateway/config.yml'
         }
         $script:hermesSoulFiles = @(
             (Join-Path $hermesHome 'SOUL.md'),

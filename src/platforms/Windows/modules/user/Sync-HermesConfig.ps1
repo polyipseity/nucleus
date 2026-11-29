@@ -689,8 +689,8 @@ function Sync-HermesConfig {
   # live repo so Hermes edits land in the per-user overlay. SOUL.md is a real
   # local file seeded only when absent, because it can hold operator secrets.
   $hermesConfigLinks = @(
-    @{ Name = 'hermes-cli-config'; RelativePath = 'config.yaml'; TargetPath = (Join-Path -Path $hermesHomePath -ChildPath 'config.yaml') }
-    @{ Name = 'hermes-gateway-config'; RelativePath = 'profiles/gateway/config.yaml'; TargetPath = (Join-Path -Path $gatewayProfileDir -ChildPath 'config.yaml') }
+    @{ Name = 'hermes-cli-config'; RelativePath = 'config.yml'; TargetPath = (Join-Path -Path $hermesHomePath -ChildPath 'config.yaml') }
+    @{ Name = 'hermes-gateway-config'; RelativePath = 'profiles/gateway/config.yml'; TargetPath = (Join-Path -Path $gatewayProfileDir -ChildPath 'config.yaml') }
   )
   foreach ($link in $hermesConfigLinks) {
     # check-suppress:suppression_doc: probe -- a missing link is the expected first-provision case.
