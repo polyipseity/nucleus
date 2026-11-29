@@ -194,8 +194,12 @@ def analyze_text(
     band = result["band"]
 
     def within(name: str) -> bool:
-        limit_key = f"{name}_min" if name == "flesch" else f"{name}_max"
         value = result[name]
+        # WHY: SMOG is withheld below ten sentences, so a withheld score must
+        # not be compared against a numeric band limit.
+        if value is None:
+            return True
+        limit_key = f"{name}_min" if name == "flesch" else f"{name}_max"
         return value >= band[limit_key] if direction[name] else value <= band[limit_key]
 
     result["scores_within_band"] = all(within(name) for name in METRICS)

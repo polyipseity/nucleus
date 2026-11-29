@@ -1226,6 +1226,35 @@ _t_smog_is_withheld_below_ten_sentences() {
   fi
 }
 
+_t_withheld_smog_keeps_the_band_verdict() {
+  local input="$TMP_ROOT/smog-verdict.txt" out="$TMP_ROOT/smog-verdict.out"
+  local err="$TMP_ROOT/smog-verdict.err" actual rc=0
+  for _index in 1 2 3 4 5 6 7 8 9; do
+    printf '%s\n' 'The cat and the dog play with a ball on a soft mat today.' >>"$input"
+  done
+  _run_lint_stdin "$input" "$out" "$err" --analyze || rc=$?
+  actual="$(python3 -c '
+import json
+import os
+import sys
+
+if not os.path.getsize(sys.argv[1]):
+    print("bad")
+    raise SystemExit(0)
+document = json.load(open(sys.argv[1]))
+keys = ("ari", "cli", "dale_chall", "flesch", "fk", "fog")
+print("ok" if document["smog"] is None and document["gated"] is False and
+      document["scores_within_band"] is True and
+      all(isinstance(document[key], (int, float)) for key in keys) else "bad")
+' "$out" 2>/dev/null)"
+  if [ "$rc" -eq 0 ] && [ "$actual" = ok ]; then
+    assert_pass "a withheld SMOG keeps the band verdict on valid input"
+  else
+    assert_fail "a withheld SMOG keeps the band verdict on valid input" \
+      "rc=$rc actual=[$actual] stderr=[$(cat "$err")]"
+  fi
+}
+
 _t_bands_json_declares_direction_for_every_metric() {
   local actual expected rc=0
   actual="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(" ".join("%s:%s" % (k, d["directions"][k]) for k in sorted(d["directions"])))' "$BANDS_JSON")" || rc=$?
@@ -1513,6 +1542,7 @@ _t_all_seven_metrics_are_present
 _t_familiar_word_list_excludes_common_words
 _t_syllable_override_keeps_business_simple
 _t_smog_is_withheld_below_ten_sentences
+_t_withheld_smog_keeps_the_band_verdict
 _t_bands_json_declares_direction_for_every_metric
 _t_band_direction_controls_the_verdict
 _t_default_config_carries_reference_bands
