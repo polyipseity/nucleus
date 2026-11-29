@@ -7,16 +7,15 @@ keys:
     - age1sx4st6vwpgd56500379qjt3tnvnc5j9q5hmcuehxelu65q6ytvesmh06dk
     # -- machine keys end; personal SSH backup key below --
     - age19swk9khuy2t2t7z6u5j7krj87l2t6t5m9wk7r7dnp6p4xcwz9ucq8zlxp7
-  pgp_primary: &pgp_primary F45098829935F40E47717018FBA5C89B3E700B7339A67CD0E1AD1361C25E7CFD
+  pgp_primary: &pgp_primary
+    - F45098829935F40E47717018FBA5C89B3E700B7339A67CD0E1AD1361C25E7CFD
 
 creation_rules:
   - path_regex: src[/\\]users[/\\].*[/\\]wallpapers[/\\]encrypted[/\\].*\.(gif|jpeg|jpg|png|sops|webp)$
     key_groups:
       - age: *age_primary
-        pgp:
-          - *pgp_primary
+        pgp: *pgp_primary
   - path_regex: src[/\\]secrets[/\\].*\.yml$
     key_groups:
       - age: *age_primary
-        pgp:
-          - *pgp_primary
+        pgp: *pgp_primary
