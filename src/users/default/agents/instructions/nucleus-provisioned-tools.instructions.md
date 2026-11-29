@@ -76,6 +76,7 @@ Each tool below is installed on this machine. Links go to official documentation
 - [`duti`](https://github.com/moretension/duti): default application handler on macOS.
 - [`eza`](https://eza.rocks/): directory listing.
 - [`fzf`](https://junegunn.github.io/fzf/): fuzzy finder.
+- [`libnotify`](https://gitlab.gnome.org/GNOME/libnotify): Linux desktop notification backend (`notify-send`).
 - [`ncdu`](https://dev.yorhel.nl/ncdu/man): disk usage browser.
 - [`rclone`](https://rclone.org/docs/): cloud and remote file sync.
 - [`sqlite`](https://www.sqlite.org/docs.html): SQLite database engine.

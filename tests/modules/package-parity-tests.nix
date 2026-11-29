@@ -255,6 +255,20 @@ let
   # deep-filter must be registered as a managed POSIX package.
   test_deep_filter_registered = assert' (builtins.elem "deep-filter" extractedNames) "managedPackages must include deep-filter";
 
+  # notify-send is the Linux desktop channel's backend, so the package belongs
+  # in the managed CLI registry with a Linux-only platform. macOS uses the
+  # built-in osascript and must not pick up a second desktop backend.
+  test_libnotify_registered_for_linux =
+    let
+      block = entryBlocks.libnotify or "";
+    in
+    assert' (
+      lib.strings.hasInfix "platforms = [ \"linux\" ]" block
+      && lib.strings.hasInfix "nixpkgs = \"libnotify\"" block
+      && !lib.strings.hasInfix "homebrew = {" block
+      && !lib.strings.hasInfix "winget =" block
+    ) "managedPackages must register libnotify as a Linux-only CLI backend";
+
   # All nixpkgs attrs extracted from core.nix must resolve, or be provided by
   # the flake overlay when absent from upstream nixpkgs.
   test_managed_nixpkgs_attrs_resolve =
@@ -387,6 +401,7 @@ let
     test_registry_names_sorted
     test_no_duplicate_names
     test_deep_filter_registered
+    test_libnotify_registered_for_linux
     test_managed_nixpkgs_attrs_resolve
     test_dotted_nixpkgs_paths_resolve
     test_darwin_only_packages_platform_marked

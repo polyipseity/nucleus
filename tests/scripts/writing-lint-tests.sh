@@ -10,6 +10,9 @@ SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)"
 
 REPO_ROOT="${NUCLEUS_REPO_ROOT:-$(CDPATH='' cd -- "$SCRIPT_DIR/../.." && pwd -P)}"
 readonly REPO_ROOT
+
+ensure_safe_rm_env
+
 SKILL_DIR="$REPO_ROOT/src/users/default/agents/skills/writing-lint"
 readonly SKILL_DIR
 MAIN_PY="$SKILL_DIR/main.py"
@@ -319,6 +322,57 @@ _t_present_corpus_probe_succeeds() {
   else
     assert_fail "a corpus under NLTK_DATA satisfies the probe" \
       "rc=$rc stdout=[$(cat "$out")] stderr=[$(cat "$err")]"
+  fi
+}
+
+_t_test_preflight_declares_uv() {
+  local _preflight="$REPO_ROOT/src/scripts/tests/test-lib.sh" _out
+  _out=$(mktemp)
+  sed -n '/^preflight_check()/,/^}/p' "$_preflight" >"$_out"
+  if grep -qF 'require_command uv' "$_out"; then
+    assert_pass "the POSIX test preflight declares uv"
+  else
+    assert_fail "the POSIX test preflight declares uv" "no require_command uv in preflight_check"
+  fi
+  rm -f "$_out"
+}
+
+_t_ci_provisions_and_caches_uv() {
+  local _flake="$REPO_ROOT/src/flake.nix" _ci="$REPO_ROOT/.github/workflows/ci.yml"
+  local _mac_bootstrap _linux_bootstrap _ci_extract _out_dir
+  _out_dir=$(mktemp -d)
+  _mac_bootstrap="$_out_dir/mac.txt"
+  _linux_bootstrap="$_out_dir/linux.txt"
+  _ci_extract="$_out_dir/ci.txt"
+  sed -n '/bootstrap-deps = pkgsMac.symlinkJoin/,/};/p' "$_flake" >"$_mac_bootstrap"
+  sed -n '/bootstrap-deps = pkgsLinux.symlinkJoin/,/};/p' "$_flake" >"$_linux_bootstrap"
+  cp "$_ci" "$_ci_extract"
+  if grep -qF 'pkgsMac.uv' "$_mac_bootstrap" &&
+    grep -qF 'pkgsLinux.uv' "$_linux_bootstrap" &&
+    grep -qF 'UV_CACHE_DIR:' "$_ci_extract" &&
+    grep -qF 'actions/cache@' "$_ci_extract" &&
+    grep -qF "path: \${{ env.UV_CACHE_DIR }}" "$_ci_extract"; then
+    assert_pass "bootstrap provisions uv on both POSIX runners and CI caches its directory"
+  else
+    assert_fail "bootstrap provisions uv on both POSIX runners and CI caches its directory" \
+      "mac=$(grep -cF 'pkgsMac.uv' "$_mac_bootstrap") linux=$(grep -cF 'pkgsLinux.uv' "$_linux_bootstrap") env=$(grep -cF 'UV_CACHE_DIR:' "$_ci_extract") cache=$(grep -cF 'actions/cache@' "$_ci_extract")"
+  fi
+  rm -rf "$_out_dir"
+}
+
+_t_per_test_timings_are_always_emitted() {
+  local _probe="$TMP_ROOT/timing-probe.sh" _out="$TMP_ROOT/timing-probe.out"
+  cat >"$_probe" <<'PROBE'
+#!/usr/bin/env bash
+. "$1/tests/scripts/test-lib.sh"
+assert_pass "timing probe"
+finish_tests
+PROBE
+  bash "$_probe" "$REPO_ROOT" >"$_out" 2>&1
+  if grep -qE '^✓ timing probe \[[0-9]+ ms\]$' "$_out"; then
+    assert_pass "each assertion prints its elapsed time without a verbose flag"
+  else
+    assert_fail "each assertion prints its elapsed time without a verbose flag" "output=[$(cat "$_out")]"
   fi
 }
 
@@ -1050,6 +1104,9 @@ _t_missing_corpus_error_names_nltk_data
 _t_present_corpus_probe_succeeds
 section 4 "dependency artifacts"
 _t_uv_leaves_no_dependency_artifacts_in_the_skill_tree
+_t_test_preflight_declares_uv
+_t_ci_provisions_and_caches_uv
+_t_per_test_timings_are_always_emitted
 
 section 5 "readability analysis"
 _t_analysis_pins_reference_scores_for_the_fixed_sample

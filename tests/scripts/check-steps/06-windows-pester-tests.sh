@@ -7,6 +7,8 @@
 REPO_ROOT="$(CDPATH='' cd -- "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd -P)"
 STEP_FILE="$REPO_ROOT/src/scripts/tests/test-steps/06-windows-pester.ps1"
 
+ensure_safe_rm_env
+
 test_block_failure_reports_blockfailed_line() {
   local _tmp _runner _fixture _out _exit=0
   _tmp=$(mktemp -d)
@@ -43,4 +45,35 @@ EOF
 }
 
 test_block_failure_reports_blockfailed_line
+
+test_hanging_suite_fails_fast_and_names_its_file() {
+  local _tmp _runner _fixture _out _exit=0 _start _end
+  _tmp=$(mktemp -d)
+  _runner="$_tmp/runner.ps1"
+  _fixture="$_tmp/hanging.Tests.ps1"
+  tr -d '\r' <"$STEP_FILE" | sed -n "/runnerSource = @'/,/^'@\$/p" | sed '1d;$d' >"$_runner"
+  cat >"$_fixture" <<'EOF'
+Describe 'hanging fixture' {
+  It 'never finishes' { Start-Sleep -Seconds 30 }
+}
+EOF
+  _start=$(date +%s)
+  _out=$(perl -e 'alarm 30; exec @ARGV' pwsh -NoLogo -NoProfile -NonInteractive \
+    -File "$_runner" -SuitePath "$_fixture" -TimeoutSeconds 2 2>&1) || _exit=$?
+  _end=$(date +%s)
+  if [ "$_exit" -ne 1 ]; then
+    assert_fail "a hanging suite times out, names its file, and prints its timing" "exit=$_exit output=[$_out]"
+  elif [ "$((_end - _start))" -ge 20 ]; then
+    assert_fail "a hanging suite times out, names its file, and prints its timing" "ran $((_end - _start))s, so the 2s bound did not fire: $_out"
+  elif ! printf '%s\n' "$_out" | grep -qF "nucleus-pester timeout: $_fixture"; then
+    assert_fail "a hanging suite times out, names its file, and prints its timing" "no timeout line with the file name: $_out"
+  elif ! printf '%s\n' "$_out" | grep -qE '^nucleus-pester timing: .+ [0-9]+ms$'; then
+    assert_fail "a hanging suite times out, names its file, and prints its timing" "no timing line: $_out"
+  else
+    assert_pass "a hanging suite times out, names its file, and prints its timing"
+  fi
+  rm -rf "$_tmp"
+}
+
+test_hanging_suite_fails_fast_and_names_its_file
 finish_tests

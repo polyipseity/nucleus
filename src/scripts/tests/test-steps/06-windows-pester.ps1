@@ -32,10 +32,34 @@ Register-Step -Id "windows-pester" -Name "Windows Pester tests" -Platform window
   # the bash harness provides REPO_ROOT.
   $runnerPath = Join-Path -Path ([System.IO.Path]::GetTempPath()) -ChildPath "nucleus-pester-runner-$([System.Guid]::NewGuid().ToString('N')).ps1"
   $runnerSource = @'
-param([Parameter(Mandatory)][string]$SuitePath)
+param(
+  [Parameter(Mandatory)][string]$SuitePath,
+  [int]$TimeoutSeconds = 120
+)
 
-Import-Module Pester -MinimumVersion 5.0
-$result = Invoke-Pester -Path $SuitePath -PassThru -Output None
+# WHY a nested runspace: a suite that stalls inside Pester cannot be interrupted
+# from the parent thread. Stop() ends the pipeline, and this runner still names
+# the file and prints the time it spent before the bound fired.
+$worker = [powershell]::Create()
+$null = $worker.AddScript({
+  param([string]$SuitePath)
+  Import-Module Pester -MinimumVersion 5.0
+  Invoke-Pester -Path $SuitePath -PassThru -Output None
+}).AddArgument($SuitePath)
+
+$watch = [System.Diagnostics.Stopwatch]::StartNew()
+$pending = $worker.BeginInvoke()
+if (-not $pending.AsyncWaitHandle.WaitOne($TimeoutSeconds * 1000)) {
+  $null = $worker.Stop()  # check-suppress:suppression_doc: Stop() is a best-effort end to a stalled pipeline; the timeout result is authoritative
+  $watch.Stop()
+  Write-Output "nucleus-pester timeout: $SuitePath exceeded ${TimeoutSeconds}s"
+  Write-Output "nucleus-pester timing: $SuitePath $($watch.ElapsedMilliseconds)ms"
+  exit 1
+}
+$result = $worker.EndInvoke($pending) | Select-Object -Last 1
+$watch.Stop()
+Write-Output "nucleus-pester timing: $SuitePath $($watch.ElapsedMilliseconds)ms"
+$worker.Dispose()
 
 Write-Output "nucleus-pester result total=$($result.TotalCount) failed=$($result.FailedCount) skipped=$($result.SkippedCount)"
 foreach ($failed in $result.Failed) {
@@ -88,11 +112,14 @@ exit 0
     $process.WaitForExit()
 
     $result = $null
+    $timing = $null
     $failures = [System.Collections.Generic.List[string]]::new()
     $noise = [System.Collections.Generic.List[string]]::new()
     foreach ($line in ($stdout.Result -split "`r?`n")) {
       if ($line -match '^nucleus-pester result total=(\d+) failed=(\d+) skipped=(\d+)$') {
         $result = [pscustomobject]@{ Total = [int]$Matches[1]; Failed = [int]$Matches[2]; Skipped = [int]$Matches[3] }
+      } elseif ($line -match '^nucleus-pester timing: (.*) (\d+)ms$') {
+        $timing = [pscustomobject]@{ Suite = $Matches[1]; Milliseconds = [long]$Matches[2] }
       } elseif ($line -match '^nucleus-pester failed: (.*)$') {
         $failures.Add($Matches[1])
       } elseif ($line.Trim()) {
@@ -103,6 +130,7 @@ exit 0
     return [pscustomobject]@{
       ExitCode = $process.ExitCode
       Result   = $result
+      Timing   = $timing
       Failures = $failures
       Noise    = $noise
       Errors   = $stderr.Result
@@ -166,6 +194,9 @@ exit 0
 
       foreach ($line in $outcome.Noise) { Write-Message $line }
       if ($outcome.Errors.Trim()) { Write-ErrorMessage $outcome.Errors.Trim() }
+      if ($outcome.Timing) {
+        Write-Message ("Pester: {0} took {1} ms" -f $suiteName, $outcome.Timing.Milliseconds)
+      }
 
       if (-not $outcome.Result) {
         # A suite that reported no result did not run.

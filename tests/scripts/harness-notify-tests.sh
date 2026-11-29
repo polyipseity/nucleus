@@ -80,6 +80,23 @@ for _desktop_tool in bash pwsh jq cat date dirname uname shasum sha256sum cut od
   _desktop_tool_path="$(command -v "$_desktop_tool")" || continue
   [ -n "$_desktop_tool_path" ] && ln -s "$_desktop_tool_path" "$DESKTOP_BIN/$_desktop_tool"
 done
+# notify-send is the Linux backend. The recording stub keeps the delivery
+# contract host-independent, so a runner without a desktop bus still exercises
+# the same argv boundary. The real tool is provisioned for runtime use.
+cat >"$DESKTOP_BIN/notify-send" <<'NOTIFY_SEND_STUB'
+#!/usr/bin/env bash
+{
+  printf 'ARGS'
+  for _arg in "$@"; do printf '\037%s' "$_arg"; done
+  printf '\n'
+} >>"$HARNESS_NOTIFY_LOG"
+if [ -n "${HARNESS_NOTIFY_DESKTOP_FAIL-}" ]; then
+  exit 1
+fi
+printf 'notify-send noise\n'
+NOTIFY_SEND_STUB
+chmod +x "$DESKTOP_BIN/notify-send"
+
 _hermes_on_desktop_path="$(env PATH="$DESKTOP_BIN:/usr/bin:/bin" bash -c 'command -v hermes')" || _hermes_on_desktop_path=''
 if [ -n "$_hermes_on_desktop_path" ]; then
   assert_fail "desktop fixture has no Hermes on PATH" "found $_hermes_on_desktop_path"
@@ -97,6 +114,30 @@ run_desktop_sh() { # <harness> <event> <text>
 run_desktop_ps1() { # <harness> <event> <text>
   printf '' | HOME="$TMPDIR_ROOT/home" PATH="$DESKTOP_BIN:/usr/bin:/bin" \
     pwsh -NoProfile -File "$NOTIFY_PS1" "$@" -Json
+}
+
+# Linux backend fixture: uname reports Linux, and notify-send records argv in
+# its own log. PowerShell's platform check reads the host OS, so this fixture
+# drives the shell twin on any developer machine.
+LINUX_DESKTOP_BIN="$TMPDIR_ROOT/linux-desktop-bin"
+HARNESS_LINUX_LOG="$TMPDIR_ROOT/linux-desktop.log"
+export HARNESS_LINUX_LOG
+mkdir -p "$LINUX_DESKTOP_BIN"
+for _linux_tool in bash jq cat date dirname shasum sha256sum cut od tr sed wc mkdir mktemp mv; do
+  _linux_tool_path="$(command -v "$_linux_tool")" || continue
+  [ -n "$_linux_tool_path" ] && ln -s "$_linux_tool_path" "$LINUX_DESKTOP_BIN/$_linux_tool"
+done
+cp "$DESKTOP_BIN/notify-send" "$LINUX_DESKTOP_BIN/notify-send"
+cat >"$LINUX_DESKTOP_BIN/uname" <<'UNAME_STUB'
+#!/usr/bin/env bash
+printf 'Linux\n'
+UNAME_STUB
+chmod +x "$LINUX_DESKTOP_BIN/uname"
+: >"$HARNESS_LINUX_LOG"
+
+run_linux_desktop_sh() { # <harness> <event> <text>
+  printf '' | HARNESS_NOTIFY_LOG="$HARNESS_LINUX_LOG" HOME="$TMPDIR_ROOT/home" \
+    PATH="$LINUX_DESKTOP_BIN:/usr/bin:/bin" bash "$NOTIFY" "$@" --json
 }
 
 test_single_channel_delivery() {
@@ -460,6 +501,38 @@ test_desktop_only_failure_has_no_hermes_warning() {
   fi
 }
 
+test_linux_desktop_backend_uses_notify_send() {
+  write_config '{"harness-notify":{"channels":["desktop"]}}'
+  : >"$HARNESS_LINUX_LOG"
+  local rc=0 out=""
+  out="$(run_linux_desktop_sh pi 'done' 'linux body' 2>"$TMPDIR_ROOT/linux-err")" || rc=$?
+  if [ "$rc" -eq 0 ] && jq -eM \
+    '.event == "done" and .status == "delivered" and .channels == ["desktop"] and
+     .delivered == ["desktop"] and .message == "linux body"' \
+    <<<"$out" >/dev/null &&
+    grep -qF $'\037[pi] finished\037linux body' "$HARNESS_LINUX_LOG"; then
+    assert_pass "the Linux desktop backend delivers through notify-send"
+  else
+    assert_fail "the Linux desktop backend delivers through notify-send" \
+      "rc=$rc out=$out log=$(cat "$HARNESS_LINUX_LOG") err=$(cat "$TMPDIR_ROOT/linux-err")"
+  fi
+}
+
+test_bootstrap_provisions_libnotify_for_linux_only() {
+  local _flake="$SCRIPT_DIR/../../src/flake.nix" _mac _linux
+  _mac="$(mktemp)"
+  _linux="$(mktemp)"
+  sed -n '/bootstrap-deps = pkgsMac.symlinkJoin/,/};/p' "$_flake" >"$_mac"
+  sed -n '/bootstrap-deps = pkgsLinux.symlinkJoin/,/};/p' "$_flake" >"$_linux"
+  if grep -qF 'pkgsLinux.libnotify' "$_linux" && ! grep -qF 'libnotify' "$_mac"; then
+    assert_pass "bootstrap provisions libnotify on Linux and not on macOS"
+  else
+    assert_fail "bootstrap provisions libnotify on Linux and not on macOS" \
+      "linux=$(grep -cF 'libnotify' "$_linux") mac=$(grep -cF 'libnotify' "$_mac")"
+  fi
+  rm -f "$_mac" "$_linux"
+}
+
 test_missing_hermes_is_non_fatal() {
   write_config '{"harness-notify":{"channels":["telegram"]}}'
   reset_log
@@ -510,6 +583,8 @@ test_unreadable_config_is_non_fatal() {
 }
 
 test_desktop_events_without_hermes
+test_linux_desktop_backend_uses_notify_send
+test_bootstrap_provisions_libnotify_for_linux_only
 test_desktop_error_event_kept
 test_json_parity_sh_and_ps1
 test_json_parity_across_statuses

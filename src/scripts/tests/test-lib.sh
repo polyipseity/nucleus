@@ -188,6 +188,9 @@ preflight_check() {
   require_command xargs
   require_command jq
   require_command check-jsonschema
+  # WHY: writing-lint-tests.sh runs PEP 723 scripts through uv. Failing here
+  # names the missing tool once instead of hiding it in a slow parallel suite.
+  require_command uv
   # WHY: the camilladsp heartbeat suite parses YAML fixtures, so declaring it here
   # fails the pipeline once, up front, instead of as one suite among many in step 05.
   # The module probe is a second line because require_command tests command presence only.

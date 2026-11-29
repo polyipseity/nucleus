@@ -59,12 +59,27 @@ fi
 TESTS_PASSED=0
 TESTS_FAILED=0
 
+# Per-assertion timing stays on by default. A step runner hides a passing
+# suite's output, so a slow case was invisible until the step hit its ceiling.
+# EPOCHREALTIME is a bash 5 feature, already required of every test suite.
+_NUCLEUS_TEST_LAST_MS=""
+_nucleus_test_elapsed_ms() {
+  local _raw="${EPOCHREALTIME/./}" _now _last="$_NUCLEUS_TEST_LAST_MS"
+  _now=$((10#${_raw:0:${#_raw}-3}))
+  if [ -z "$_last" ]; then
+    _last="$_now"
+  fi
+  _NUCLEUS_TEST_LAST_MS="$_now"
+  printf '%s\n' "$((_now - _last))"
+}
+
 assert_pass() {
-  local test_name="$1"
+  local test_name="$1" _elapsed
+  _elapsed="$(_nucleus_test_elapsed_ms)"
   if [ "$TEST_COLOR" -eq 1 ]; then
-    printf '%s✓%s %s\n' "$GREEN" "$NC" "$test_name"
+    printf '%s✓%s %s [%s ms]\n' "$GREEN" "$NC" "$test_name" "$_elapsed"
   else
-    echo "✓ $test_name"
+    printf '✓ %s [%s ms]\n' "$test_name" "$_elapsed"
   fi
   ((++TESTS_PASSED))
 }
@@ -72,10 +87,12 @@ assert_pass() {
 assert_fail() {
   local test_name="$1"
   local reason="$2"
+  local _elapsed
+  _elapsed="$(_nucleus_test_elapsed_ms)"
   if [ "$TEST_COLOR" -eq 1 ]; then
-    printf '%s✗%s %s: %s\n' "$RED" "$NC" "$test_name" "$reason"
+    printf '%s✗%s %s: %s [%s ms]\n' "$RED" "$NC" "$test_name" "$reason" "$_elapsed"
   else
-    echo "✗ $test_name: $reason"
+    printf '✗ %s: %s [%s ms]\n' "$test_name" "$reason" "$_elapsed"
   fi
   ((++TESTS_FAILED))
 }

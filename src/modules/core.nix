@@ -484,6 +484,13 @@ let
       category = "gui";
       winget = "qarmin.krokiet";
     };
+    libnotify = {
+      # Linux desktop notifications go through notify-send. macOS keeps the
+      # built-in osascript backend, so this package stays Linux-only.
+      category = "cli";
+      platforms = [ "linux" ];
+      nixpkgs = "libnotify";
+    };
     libreoffice = {
       category = "gui";
       homebrew = {

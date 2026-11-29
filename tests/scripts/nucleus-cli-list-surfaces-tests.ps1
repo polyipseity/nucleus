@@ -127,6 +127,22 @@ Write-Output "`n=== [4a] svc.ps1 registry filter ==="
 # WHY: Get-NucleusHostServiceEntries owns the registry filter now. Call that
 # function so the fixtures exercise the same code svc.ps1 uses on Windows.
 . (Join-Path $repoRoot 'src/platforms/Windows/modules/Enable-ManagedServiceSet.ps1')
+# svc.ps1 owns the scope helper, but dot-sourcing a module into this suite does
+# not import svc.ps1's script scope. Load only that function from its source so
+# the fixture does not depend on a caller having defined it.
+$svcTokens = $null
+$svcErrors = $null
+$svcAst = [System.Management.Automation.Language.Parser]::ParseFile(
+  (Join-Path $repoRoot 'scripts/svc.ps1'), [ref]$svcTokens, [ref]$svcErrors)
+if ($svcErrors.Count -gt 0) { throw "cannot parse scripts/svc.ps1: $($svcErrors[0].Message)" }
+$scopeFunctions = @($svcAst.FindAll({
+    param($node)
+    $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
+    $node.Name -eq 'Test-ServiceIsSystemScope'
+  }, $true))
+if ($scopeFunctions.Count -eq 0) { throw 'scripts/svc.ps1 no longer defines Test-ServiceIsSystemScope' }
+. ([scriptblock]::Create($scopeFunctions[0].Extent.Text))
+Assert-True -cond ($null -ne (Get-Command -Name 'Test-ServiceIsSystemScope' -ErrorAction SilentlyContinue)) -name 'svc.ps1 system-scope helper is loaded from its owning file'
 
 $fixtureWithService = @{
   '$schema'  = './services.schema.json'
@@ -152,14 +168,16 @@ New-Item -ItemType Directory -Path (Join-Path -Path $fixtureRoot -ChildPath 'src
   '$schema'  = './services.schema.json'
   '$logging' = @{ capture = 'all' }
 } | ConvertTo-Json -Depth 4 | Set-Content -Path (Join-Path -Path $fixtureRoot -ChildPath 'src' -AdditionalChildPath 'modules', 'services.json') -Encoding utf8
+$moduleCopies = @(
+  'src/platforms/Windows/modules/Invoke-LogManagement.ps1'
+  'src/platforms/Windows/modules/Get-NucleusHostPlatform.ps1'
+  'src/platforms/Windows/modules/Enable-ManagedServiceSet.ps1'
+  'src/platforms/Windows/modules/Get-NucleusServiceInstance.ps1'
+  'src/platforms/Windows/modules/ServiceHealth.ps1'
+  'src/scripts/lib/ServiceLiveness.ps1'
+)
+Assert-True -cond ($moduleCopies -contains 'src/platforms/Windows/modules/Enable-ManagedServiceSet.ps1') -name 'svc fixture copies the managed-service module' -detail ($moduleCopies -join '|')
 if ($IsWindows) {
-  $moduleCopies = @(
-    'src/platforms/Windows/modules/Invoke-LogManagement.ps1'
-    'src/platforms/Windows/modules/Get-NucleusHostPlatform.ps1'
-    'src/platforms/Windows/modules/Get-NucleusServiceInstance.ps1'
-    'src/platforms/Windows/modules/ServiceHealth.ps1'
-    'src/scripts/lib/ServiceLiveness.ps1'
-  )
   foreach ($relative in $moduleCopies) {
     $destination = Join-Path $fixtureRoot ($relative -replace '/', '\')
     New-Item -ItemType Directory -Path (Split-Path -Parent $destination) -Force > $null

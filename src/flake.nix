@@ -1080,6 +1080,7 @@
                 pkgsMac.gnupg
                 pkgsMac.sops
                 pkgsMac.ssh-to-age
+                pkgsMac.uv
                 (mkTreefmtWrapper systems.mac pkgsMac)
               ];
             };
@@ -1110,8 +1111,10 @@
               name = "bootstrap-deps";
               paths = [
                 pkgsLinux.gnupg
+                pkgsLinux.libnotify
                 pkgsLinux.sops
                 pkgsLinux.ssh-to-age
+                pkgsLinux.uv
                 (mkTreefmtWrapper systems.linux pkgsLinux)
               ];
             };
