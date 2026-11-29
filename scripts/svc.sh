@@ -1244,11 +1244,13 @@ do_verify() {
   local entries
   entries=$(resolve_service_names "$registry" "${service_names[@]}")
   local any_inactive=false
+  local changed=0 unchanged=0
 
   while IFS=$'\t' read -r key display svc_json instance row_class; do
     if [ "$row_class" = "error" ]; then
       warn "$instance — $(echo "$svc_json" | jq -r '.error')"
       any_inactive=true
+      changed=$((changed + 1))
       continue
     fi
     if [ "$row_class" = "pseudo" ]; then
@@ -1257,6 +1259,7 @@ do_verify() {
     fi
     if [ "$row_class" = "configured" ]; then
       any_inactive=true
+      changed=$((changed + 1))
       warn "$instance — configured but not loaded (run 'nucleus-apply', or start it with the service manager)"
       continue
     fi
@@ -1265,6 +1268,7 @@ do_verify() {
     if [ "$_d_domain" = "system" ] && [ "$EUID" -ne 0 ] && ! $SUDO_BIN_AVAILABLE; then
       error "$instance — system-domain operations require sudo; run as root or with sudo"
       any_inactive=true
+      changed=$((changed + 1))
       continue
     fi
     local status_json
@@ -1274,12 +1278,18 @@ do_verify() {
     running=$(printf '%s' "$status_json" | jq -r '.running // "false"' 2>/dev/null) || running="false" # check-suppress:suppression_doc: malformed status JSON must not abort verify.
     if [ "$running" != "true" ]; then
       any_inactive=true
+      changed=$((changed + 1))
       local diag
       diag=$(service_diagnostic "$svc_json") || diag="unreadable"
       warn "$instance — inactive ($diag); check 'nucleus-svc logs $instance'"
+    else
+      unchanged=$((unchanged + 1))
     fi
   done <<<"$entries"
 
+  # WHY: only rows whose state needs correction count as changed; pseudo rows
+  #   are not instances, so neither counter can claim a state they never had.
+  say "verify summary: $changed changed, $unchanged unchanged"
   if $any_inactive; then
     return 1
   fi

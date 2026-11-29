@@ -63,7 +63,7 @@ try {
   # tracked symlink to src/users/default, so a recursive walk yields paths git
   # cannot address. All three paths go through ONE call: git rejects the whole
   # batch, and a per-path call would never produce the failure being pinned.
-  $beyondLink = Join-Path $repoRoot 'tests/fixtures/user-registry/src/users/default/discord-music-rpc/config.yaml'
+  $beyondLink = Join-Path $repoRoot 'tests/fixtures/user-registry/src/users/default/discord-music-rpc/config.yml'
   $symlinkWarnings = @()
   $symlinkBatch = @('result', $tracked, $beyondLink |
     Select-GitIgnored -WarningVariable symlinkWarnings -WarningAction SilentlyContinue)

@@ -115,6 +115,7 @@ let
       writable = true;
     }
     { path = "${resolvedHomeDirectory}/.config/camillagui-backend/config.yml"; }
+    # WHY: the app reads the upstream filename config.yaml; the repo source is config.yml.
     {
       path = "${resolvedHomeDirectory}/.config/discord-music-rpc/config.yaml";
       writable = true;

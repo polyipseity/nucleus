@@ -1080,10 +1080,13 @@ switch ($Action) {
   'verify' {
     $resolved = Resolve-ServiceName -Names $ServiceName
     $hasInactive = $false
+    $changed = 0
+    $unchanged = 0
     foreach ($entry in $resolved) {
       if ($entry.class -eq 'error') {
         Write-NucleusWarning "$($entry.displayName) — $($entry.hostEntry.error)"
         $hasInactive = $true
+        $changed++
         continue
       }
       if ($entry.class -eq 'pseudo') {
@@ -1094,6 +1097,7 @@ switch ($Action) {
       if ($entry.class -eq 'configured') {
         Write-NucleusWarning "$($entry.instanceId) — configured but not loaded (run 'nucleus-apply', or start it with the service manager)"
         $hasInactive = $true
+        $changed++
         continue
       }
       if ($SkipSystemScope -and (Test-ServiceIsSystemScope -ResolvedEntry $entry)) {
@@ -1104,16 +1108,22 @@ switch ($Action) {
       if ($status.running) {
         $pidStr = if ($status.pid) { " (pid $($status.pid))" } else { '' }
         Write-NucleusInfo -CommandName 'svc' "verify $($entry.instanceId) — active$pidStr"
+        $unchanged++
       } elseif ($status.status -eq 'user-autostart' -and $status.enabled) {
         # WHY: an HKCU Run value is a logon carrier, not a daemon. Its enabled
         # command is what verify can check; no process has to be running yet.
         Write-NucleusInfo -CommandName 'svc' "verify $($entry.instanceId) — user-autostart (enabled, not running)"
+        $unchanged++
       } else {
         $diag = if ($status.status) { " ($($status.status))" } else { '' }
         Write-NucleusWarning "$($entry.instanceId) — inactive$diag"
         $hasInactive = $true
+        $changed++
       }
     }
+    # WHY: only rows whose state needs correction count as changed; pseudo rows
+    #   are not instances, so neither counter can claim a state they never had.
+    Write-NucleusInfo -CommandName 'svc' "verify summary: $changed changed, $unchanged unchanged"
     if (-not $hasInactive) {
       Write-NucleusInfo -CommandName 'svc' "all services active"
     }

@@ -5,6 +5,7 @@
 # one definition.
 #
 # Delivery goes through `hermes send`, which reuses the credentials and channel
+# WHY: Hermes reads the upstream filename config.yaml; the repo source is config.yml.
 # config the gateway already owns (~/.hermes/.env, ~/.hermes/config.yaml). nucleus
 # stores no bot tokens of its own and needs no running gateway.
 #

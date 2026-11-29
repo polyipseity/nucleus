@@ -310,6 +310,7 @@ assert_contains "the failure names the prefix" "$captured_output" "no instances 
 run_cli verify cloud-drive
 assert_eq "verify with no instances is not a failure" 0 "$captured_status"
 assert_contains "verify reports the empty expansion" "$captured_output" "no instances found"
+assert_contains "verify counts no rows as changed or unchanged" "$captured_output" "verify summary: 0 changed, 0 unchanged"
 
 section 4 "Unknown names"
 run_cli status cloud-driv
@@ -419,6 +420,7 @@ assert_eq "a declared mount is never loaded by an action" 0 "$(wc -l <"$_tmp/lau
 run_cli verify cloud-drive
 assert_eq "verify fails while a declared mount is not loaded" 1 "$captured_status"
 assert_contains "verify explains the unmet declaration" "$captured_output" "configured but not loaded"
+assert_contains "verify counts every configured row as changed" "$captured_output" "verify summary: 3 changed, 0 unchanged"
 
 run_cli status local.cloud-mount.NotDeclared
 assert_eq "an undeclared instance id still fails" 1 "$captured_status"
@@ -433,6 +435,12 @@ run_cli verify plain-service
 assert_eq "verify exits 1 when a service diagnostic probe fails" 1 "$captured_status"
 assert_contains "verify warns that the service is inactive" "$captured_output" "plain-service"
 assert_contains "verify includes inactive diagnostic context" "$captured_output" "inactive"
+assert_contains "verify counts the inactive row as changed" "$captured_output" "verify summary: 1 changed, 0 unchanged"
+
 FAKE_FAILING=""
+FAKE_LIVE="local.plain"
+run_cli verify plain-service
+assert_eq "verify exits 0 for an active service" 0 "$captured_status"
+assert_contains "verify counts the active row as unchanged" "$captured_output" "verify summary: 0 changed, 1 unchanged"
 
 finish_tests

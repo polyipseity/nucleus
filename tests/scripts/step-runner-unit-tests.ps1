@@ -808,7 +808,7 @@ function Test-SaveFileListCache-NoPathBeyondSymlink {
     # clear the warning while quietly dropping the files the link points at, so
     # the real locations have to still be in the cache.
     $cached = @($script:CachedYamlFiles)
-    $twins = @('config.yaml', 'plugin.yaml')
+    $twins = @('config.yml', 'plugin.yml')
     $missed = @($twins | Where-Object {
             $leaf = $_
             -not ($cached | Where-Object { (Split-Path -Leaf $_) -eq $leaf -and $_ -notlike '*user-registry*' })

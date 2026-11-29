@@ -87,6 +87,22 @@
       },
       "type": "object"
     },
+    "platforms": {
+      "description": "Gateway channel settings. Each channel type enumerates its required fields so a misspelled key fails validation.",
+      "additionalProperties": false,
+      "properties": {
+        "discord": {
+          "$ref": "#/definitions/discordChannel"
+        },
+        "ntfy": {
+          "$ref": "#/definitions/ntfyChannel"
+        },
+        "telegram": {
+          "$ref": "#/definitions/telegramChannel"
+        }
+      },
+      "type": "object"
+    },
     "plugins": {
       "properties": {
         "enabled": {
@@ -129,5 +145,154 @@
       "type": "array"
     }
   },
-  "type": "object"
+  "type": "object",
+  "definitions": {
+    "discordChannel": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "extra": {
+              "additionalProperties": false,
+              "properties": {
+                "allow_admin_from": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "allow_from": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "allowed_channels": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "allowed_roles": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "require_admin_for_exec_approval": {
+                  "type": "boolean"
+                },
+                "require_mention": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "allow_admin_from",
+                "allow_from",
+                "allowed_channels",
+                "allowed_roles",
+                "require_admin_for_exec_approval",
+                "require_mention"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "enabled",
+            "extra"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "ntfyChannel": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "allow_from": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "enabled": {
+              "type": "boolean"
+            },
+            "extra": {
+              "additionalProperties": false,
+              "properties": {
+                "markdown": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "markdown"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "allow_from",
+            "enabled",
+            "extra"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "telegramChannel": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "allow_from": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "enabled": {
+              "type": "boolean"
+            },
+            "extra": {
+              "additionalProperties": false,
+              "properties": {
+                "unauthorized_dm_behavior": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "unauthorized_dm_behavior"
+              ],
+              "type": "object"
+            },
+            "group_allow_from": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "group_allowed_chats": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "allow_from",
+            "enabled",
+            "extra",
+            "group_allow_from",
+            "group_allowed_chats"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  }
 }

@@ -61,3 +61,9 @@ A catch-all type arriving from an untyped source gets handled in this order. Lev
 | `Any` from an untyped boundary (Python) | `isinstance(x, T)`, or `cast(T, x)` with reason |
 | `object`/`dynamic` (C#) | `is` pattern match |
 | Test idiom suppression | `// eslint-disable-next-line -- <why intentional>` |
+
+TypeScript findings from `deno check --no-config` are recorded in
+`tests/fixtures/typescript-findings.baseline`. The baseline tracks the legacy
+set; `tests/scripts/typescript-baseline-tests.sh` fails on any new finding, so
+the suite enforces rather than advises. Update the baseline only when a finding
+is fixed, never to hide a new one.

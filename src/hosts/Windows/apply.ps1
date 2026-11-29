@@ -82,17 +82,6 @@ if ($ParamsJson -and (Test-Path $ParamsJson)) {
   $Elevated = $true
 }
 
-  # Load first: every module below emits Write-Nucleus* messages.
-$resolvedModuleDir = (Resolve-Path -Path $ModuleDir).Path
-Import-Module (Join-Path -Path $resolvedModuleDir -ChildPath "Format-NucleusOutput.psm1")
-
-# Refuse to run as Administrator; elevation is managed internally.
-$isAdmin = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
-if ($isAdmin -and -not $Elevated) {
-  Write-NucleusError -CommandName apply "This script must not be run as Administrator. Run as a regular user (elevation is managed internally when needed)."
-  exit 1
-}
-
 $actionRepoRoot = (Resolve-Path -Path (Join-Path -Path $PSScriptRoot -ChildPath "..\..\..")).Path
 $applyScript = Join-Path -Path $actionRepoRoot -ChildPath "scripts\apply.ps1"
 switch ($Action) {
@@ -101,7 +90,7 @@ switch ($Action) {
       & $applyScript health-check @RemainingArgs
       exit $LASTEXITCODE
     } else {
-      Write-NucleusInfo -CommandName health-check "scripts/apply.ps1 not found; health-check is not yet implemented for Windows; exiting 0"
+      Write-Output "scripts/apply.ps1 not found; health-check is not yet implemented for Windows; exiting 0"
       exit 0
     }
   }
@@ -110,7 +99,7 @@ switch ($Action) {
       & $applyScript audit-store @RemainingArgs
       exit $LASTEXITCODE
     } else {
-      Write-NucleusInfo -CommandName audit-store "scripts/apply.ps1 not found; audit-store is not yet implemented for Windows; exiting 0"
+      Write-Output "scripts/apply.ps1 not found; audit-store is not yet implemented for Windows; exiting 0"
       exit 0
     }
   }
@@ -118,7 +107,7 @@ switch ($Action) {
     if (Test-Path -LiteralPath $applyScript) {
       & $applyScript status @RemainingArgs
     } else {
-      Write-NucleusError -CommandName status "scripts/apply.ps1 not found; status is unavailable."
+      Write-Error "scripts/apply.ps1 not found; status is unavailable."
       exit 1
     }
     exit $LASTEXITCODE
@@ -126,12 +115,60 @@ switch ($Action) {
   "apply" {
   }
   default {
-    Write-NucleusError -CommandName apply "Unknown action '$Action'. Valid actions: apply, status, health-check, audit-store."
+    Write-Error "Unknown action '$Action'. Valid actions: apply, status, health-check, audit-store."
     exit 1
   }
 }
-
 if ($Help) { Get-Help $PSCommandPath -Detailed; return }
+
+# WHY: the privilege probe and the RunAs re-launch run before module imports
+#   and parity flags, so an unelevated apply cannot change state first.
+# Refuse to run as Administrator; elevation is managed internally.
+$isAdmin = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+if ($isAdmin -and -not $Elevated) {
+  Write-Error "This script must not be run as Administrator. Run as a regular user (elevation is managed internally when needed)."
+  exit 1
+}
+
+if (-not $Elevated) {
+  $params = @{
+    ConfigDir        = $ConfigDir
+    ConfigFiles      = $ConfigFiles
+    ModuleDir        = $ModuleDir
+    Users            = $Users
+    NoOptionalParity  = $NoOptionalParity
+    NoSecretsParity   = $NoSecretsParity
+    NoUserStateParity = $NoUserStateParity
+    NoSystemParity    = $NoSystemParity
+    MinFreeDiskGB     = $MinFreeDiskGB
+    NoAISync         = $NoAISync
+    ReplicaSync      = $ReplicaSync
+    NoVMSync         = $NoVMSync
+    VMSetup          = $VMSetup
+    Elevated         = $true
+  }
+  $paramsJsonPath = [System.IO.Path]::GetTempFileName() + ".json"
+  $params | ConvertTo-Json -Compress | Set-Content $paramsJsonPath -Encoding utf8 -NoNewline
+
+  $psi = New-Object System.Diagnostics.ProcessStartInfo
+  $psi.FileName = (Get-Process -Id $PID).Path
+  $psi.Arguments = "-NoProfile -File `"$PSCommandPath`" -ParamsJson `"$paramsJsonPath`""
+  $psi.Verb = "RunAs"
+  $psi.UseShellExecute = $true
+  $proc = [System.Diagnostics.Process]::Start($psi)
+  if ($null -eq $proc) {
+    Remove-Item $paramsJsonPath -Force -ErrorAction SilentlyContinue  # check-suppress:suppression_doc: cleanup of temp file; failure is harmless (OS will eventually clean %TEMP%)
+    throw "User cancelled the elevation prompt (UAC). nucleus-apply requires elevation for system configuration."
+  }
+  $proc.WaitForExit()
+  $exitCode = $proc.ExitCode
+  Remove-Item $paramsJsonPath -Force -ErrorAction SilentlyContinue  # check-suppress:suppression_doc: same -- temp file in %TEMP%; child may have already cleaned up
+  exit $exitCode
+}
+
+  # Load first: every module below emits Write-Nucleus* messages.
+$resolvedModuleDir = (Resolve-Path -Path $ModuleDir).Path
+Import-Module (Join-Path -Path $resolvedModuleDir -ChildPath "Format-NucleusOutput.psm1")
 
 $noOptionalParity = $NoOptionalParity
 $noSecretsParity = $NoSecretsParity -or $noOptionalParity
@@ -188,41 +225,6 @@ $userModuleDir = Join-Path -Path $resolvedModuleDir -ChildPath "user"
 $editorsModuleDir = Join-Path -Path $resolvedModuleDir -ChildPath "editors"
 $wallpapersModuleDir = Join-Path -Path $resolvedModuleDir -ChildPath "wallpapers"
 
-if (-not $Elevated) {
-  $params = @{
-    ConfigDir        = $ConfigDir
-    ConfigFiles      = $ConfigFiles
-    ModuleDir        = $ModuleDir
-    Users            = $Users
-    NoOptionalParity  = $NoOptionalParity
-    NoSecretsParity   = $NoSecretsParity
-    NoUserStateParity = $NoUserStateParity
-    NoSystemParity    = $NoSystemParity
-    MinFreeDiskGB     = $MinFreeDiskGB
-    NoAISync         = $NoAISync
-    ReplicaSync      = $ReplicaSync
-    NoVMSync         = $NoVMSync
-    VMSetup          = $VMSetup
-    Elevated         = $true
-  }
-  $paramsJsonPath = [System.IO.Path]::GetTempFileName() + ".json"
-  $params | ConvertTo-Json -Compress | Set-Content $paramsJsonPath -Encoding utf8 -NoNewline
-
-  $psi = New-Object System.Diagnostics.ProcessStartInfo
-  $psi.FileName = (Get-Process -Id $PID).Path
-  $psi.Arguments = "-NoProfile -File `"$PSCommandPath`" -ParamsJson `"$paramsJsonPath`""
-  $psi.Verb = "RunAs"
-  $psi.UseShellExecute = $true
-  $proc = [System.Diagnostics.Process]::Start($psi)
-  if ($null -eq $proc) {
-    Remove-Item $paramsJsonPath -Force -ErrorAction SilentlyContinue  # check-suppress:suppression_doc: cleanup of temp file; failure is harmless (OS will eventually clean %TEMP%)
-    throw "User cancelled the elevation prompt (UAC). nucleus-apply requires elevation for system configuration."
-  }
-  $proc.WaitForExit()
-  $exitCode = $proc.ExitCode
-  Remove-Item $paramsJsonPath -Force -ErrorAction SilentlyContinue  # check-suppress:suppression_doc: same -- temp file in %TEMP%; child may have already cleaned up
-  exit $exitCode
-}
 
 . (Join-Path -Path $PSScriptRoot -ChildPath "..\..\scripts\lib\apply-history.ps1")
 
