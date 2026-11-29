@@ -283,7 +283,7 @@ function Invoke-LockfileBump {
 
   # Sections with no updater stay manual; warn instead of skipping silently.
   foreach ($tok in $sectionTokens) {
-    if (",source-builds,cursor,deepfilternet,nix-index-database,vscode,whisper,suggestions.homebrew.masApps,suggestions.opencode,suggestions.vm-setup.windows,version," -match ",$tok,") {
+    if (",source-builds,cursor,deepfilternet,nix-index-database,nltk,qmd,vscode,whisper,suggestions.homebrew.masApps,suggestions.opencode,suggestions.vm-setup.windows,version," -match ",$tok,") {
       Write-NucleusWarning "section '$tok' has no updater — kept manual"
     }
   }

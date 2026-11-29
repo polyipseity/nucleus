@@ -336,7 +336,7 @@ EOF
   if [ -n "$SECTIONS" ]; then
     IFS=',' read -ra _tokens <<<"$SECTIONS"
     for _tok in "${_tokens[@]}"; do
-      if [[ ",source-builds,cursor,deepfilternet,vscode,whisper,suggestions.homebrew.masApps,suggestions.opencode,suggestions.vm-setup.windows,version," == *",$_tok,"* ]]; then
+      if [[ ",source-builds,cursor,deepfilternet,nltk,qmd,vscode,whisper,suggestions.homebrew.masApps,suggestions.opencode,suggestions.vm-setup.windows,version," == *",$_tok,"* ]]; then
         warn "section '$_tok' has no updater — kept manual"
       fi
     done

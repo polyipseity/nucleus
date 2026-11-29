@@ -272,6 +272,13 @@ $ps1SectionCsv = [regex]::Match($ps1UpdateSource, 'validSectionsCsv = ''(?<csv>[
 $csvParity = ($shSectionCsv.Length -gt 0 -and $shSectionCsv -ceq $ps1SectionCsv)
 Assert-True -cond $csvParity -name 'update.sh and update.ps1 declare the same section CSV' -detail "sh=$shSectionCsv ps1=$ps1SectionCsv"
 
+Write-Output "`n=== [5b] update no-updater warning coverage (POSIX vs Windows) ==="
+# WHY: valid sections with no updater must warn rather than silently update nothing.
+$shNoUpdaterCsv = [regex]::Match($shUpdateSource, '\[\[ "(?<csv>,[^"]+)" ==').Groups['csv'].Value
+$ps1NoUpdaterCsv = [regex]::Match($ps1UpdateSource, 'if \("(?<csv>,[^"]+)" -match').Groups['csv'].Value
+Assert-True -cond ($shNoUpdaterCsv -match ',nltk,' -and $shNoUpdaterCsv -match ',qmd,') -name 'update.sh no-updater warning covers nltk and qmd' -detail "list=$shNoUpdaterCsv"
+Assert-True -cond ($ps1NoUpdaterCsv -match ',nltk,' -and $ps1NoUpdaterCsv -match ',qmd,') -name 'update.ps1 no-updater warning covers nltk and qmd' -detail "list=$ps1NoUpdaterCsv"
+
 Write-Output "`n=== [6] kebab flag binding (param-block scripts) ==="
 $kebabCases = @(
   @{ name='ai.ps1 --no-gc-only --help binds'; args=@('--no-gc-only','--help') ; cmd='scripts/ai.ps1' },
