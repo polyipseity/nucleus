@@ -116,6 +116,8 @@ Describe 'Sync-HermesConfig harness-bridge plugin link' {
         $script:hermesDecryptCalls = @()
         $script:hermesRestoreCalls = 0
         $script:restoreSawSeededConfig = $false
+        $script:hermesRestoreEnvHomes = @()
+        $script:hermesEventOrder = @()
         function Get-HermesDecryptedUserSecret {
             [CmdletBinding()]
             param(
@@ -215,7 +217,10 @@ Describe 'Sync-HermesConfig harness-bridge plugin link' {
         $script:hermesProtectionEvents = @()
         Mock Test-HermesSymlinkPrivilege { return $true }
         Mock Get-HermesUserEnvVar { return $null }
-        Mock Write-HermesUserEnvVar { $script:hermesEnvWrites[$Name] = $Value }
+        Mock Write-HermesUserEnvVar {
+            $script:hermesEnvWrites[$Name] = $Value
+            if ($Name -eq 'HERMES_HOME') { $script:hermesEventOrder += 'env-write' }
+        }
         Mock Set-ManagedSymlinkDeleteProtection {
             $script:hermesProtection[$Path] = $true
             $script:hermesProtectionEvents += "set:$Path"
@@ -240,6 +245,8 @@ Describe 'Sync-HermesConfig harness-bridge plugin link' {
         $script:runValueRemovals = @()
         Mock Invoke-HermesRestore {
             $script:hermesRestoreCalls++
+            $script:hermesRestoreEnvHomes += $env:HERMES_HOME
+            $script:hermesEventOrder += 'restore'
             $seeded = @($script:hermesConfigLinks.Keys | Where-Object { Test-Path -LiteralPath $_ })
             if ($seeded.Count -gt 0) { $script:restoreSawSeededConfig = $true }
         }
@@ -300,6 +307,8 @@ Describe 'Sync-HermesConfig harness-bridge plugin link' {
         $script:hermesDecryptCalls = @()
         $script:hermesRestoreCalls = 0
         $script:restoreSawSeededConfig = $false
+        $script:hermesRestoreEnvHomes = @()
+        $script:hermesEventOrder = @()
         Write-HermesSkillRegistryFixture
         Clear-HermesTestPath -Path $script:pluginLink
         Clear-HermesTestPath -Path $script:hermesCliSkillsPath
@@ -424,6 +433,38 @@ Describe 'Sync-HermesConfig harness-bridge plugin link' {
             $script:hermesRestoreCalls | Should -Be 0
         } finally {
             Clear-HermesTestPath -Path $stateDb
+        }
+    }
+
+    It 'refuses a real config.yaml instead of deleting operator edits' {
+        foreach ($path in $script:hermesConfigLinks.Keys) {
+            $null = New-Item -ItemType File -Path $path -Force  # check-suppress:suppression_doc: New-Item returns FileInfo, discarded in test setup
+            Set-Content -LiteralPath $path -Value 'operator: edited' -NoNewline  # check-suppress:suppression_doc: Set-Content returns nothing useful, discarded in test setup
+        }
+
+        { Sync-HermesConfig -Enabled:$true -User 'testuser' -RepoRoot $script:repoRoot } |
+            Should -Throw '*exists and is not a symlink; fix manually and re-apply*'
+
+        foreach ($path in $script:hermesConfigLinks.Keys) {
+            (Get-Content -LiteralPath $path -Raw) | Should -Be 'operator: edited' -Because "$path must not be deleted when it holds operator edits"
+            (Get-Item -LiteralPath $path -Force).LinkType | Should -BeNullOrEmpty
+            $script:hermesProtectionEvents | Should -Not -Contain "remove:$path"
+        }
+    }
+
+    It 'pins HERMES_HOME to the managed home before the restore helper runs' {
+        $staleHome = Join-Path $script:repoRoot 'stale-hermes-home'
+        $previousHermesHome = $env:HERMES_HOME
+        $env:HERMES_HOME = $staleHome
+        try {
+            Sync-HermesConfig -Enabled:$true -User 'testuser' -RepoRoot $script:repoRoot > $null
+
+            $script:hermesRestoreCalls | Should -Be 1
+            $script:hermesRestoreEnvHomes | Should -Be @($script:managedHermesHome)
+            $script:hermesEventOrder | Should -Be @('env-write', 'restore')
+            $env:HERMES_HOME | Should -Be $script:managedHermesHome
+        } finally {
+            $env:HERMES_HOME = $previousHermesHome
         }
     }
 

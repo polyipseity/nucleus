@@ -641,22 +641,23 @@ function Sync-HermesConfig {
     Write-NucleusNotice "[$label] created directory: $hermesHomePath"
   }
 
-  # A fresh home has no live state to protect, so populate it from the newest
-  # full archive before any seeding. An existing state.db skips the helper.
-  $stateDbPath = Join-Path -Path $hermesHomePath -ChildPath 'state.db'
-  if (-not (Test-Path -LiteralPath $stateDbPath -PathType Leaf)) {
-    Invoke-HermesRestore
-  }
-
-  # WHY: the CLI resolves its config and user-data home from HERMES_HOME, so
-  # the User-scope value and this process's copy both point at the managed
-  # ~/.hermes root that carries the profile tree.
+  # WHY: the CLI resolves its config and user-data home from HERMES_HOME, and
+  # hermes-restore.ps1 reads the same variable to locate live state.db. Pin the
+  # User-scope value and this process's copy to the managed ~/.hermes root
+  # before the restore helper or any seeding runs.
   $currentHermesHome = Get-HermesUserEnvVar -Name 'HERMES_HOME'
   if ($null -eq $currentHermesHome -or $currentHermesHome -ne $managedHermesHome) {
     Write-HermesUserEnvVar -Name 'HERMES_HOME' -Value $managedHermesHome
     Write-NucleusNotice "[$label] set HERMES_HOME to $managedHermesHome"
   }
   $env:HERMES_HOME = $managedHermesHome
+
+  # A fresh home has no live state to protect, so populate it from the newest
+  # full archive before any seeding. An existing state.db skips the helper.
+  $stateDbPath = Join-Path -Path $hermesHomePath -ChildPath 'state.db'
+  if (-not (Test-Path -LiteralPath $stateDbPath -PathType Leaf)) {
+    Invoke-HermesRestore
+  }
 
   # WHY: a Scheduled Task from an earlier `hermes gateway install` conflicts with
   # the user Run key installed below. Cleanup, not migration.
@@ -691,9 +692,14 @@ function Sync-HermesConfig {
     @{ Name = 'hermes-gateway-config'; RelativePath = 'profiles/gateway/config.yaml'; TargetPath = (Join-Path -Path $gatewayProfileDir -ChildPath 'config.yaml') }
   )
   foreach ($link in $hermesConfigLinks) {
-    # WHY: Deploy-WritableSymlink replaces the target, so clear protection first.
     # check-suppress:suppression_doc: probe -- a missing link is the expected first-provision case.
     $existingLink = Get-Item -LiteralPath $link.TargetPath -Force -ErrorAction SilentlyContinue
+    # WHY: Deploy-WritableSymlink deletes any existing item, so a real
+    # config.yaml with operator edits must stop apply, not be replaced.
+    if ($null -ne $existingLink -and $existingLink.LinkType -ne 'SymbolicLink') {
+      throw "[$label] $($link.TargetPath) exists and is not a symlink; fix manually and re-apply"
+    }
+    # WHY: Deploy-WritableSymlink replaces the target, so clear protection first.
     if ($null -ne $existingLink) {
       Remove-ManagedSymlinkDeleteProtection -Context $label -Path $link.TargetPath
     }
