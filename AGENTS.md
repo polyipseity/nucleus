@@ -23,7 +23,7 @@ Inspect the tree before assuming files, tests, or commands. Keep this file short
 - `nucleus-bootstrap` installs Nix and base deps only and never depends on apply; it may call apply via `--apply`/`-Apply` after deps exist.
 - Never filter or truncate `nucleus-apply` output: capture stdout and stderr, ignore the direnv dump at the end, and on non-zero exit read the last activation step instead of rerunning.
 - Nix is unavailable on Windows: keep Nix changes small and isolated, lean on CI.
-- Temporary nixpkgs overrides use `nixpkgs-next` in `src/modules/packages/nixpkgs-overrides.nix`; see `nixpkgs-overrides.instructions.md`.
+- Temporary nixpkgs overrides use `nixpkgs-next` or a local recipe in `src/modules/packages/nixpkgs-overrides.nix`; see `nixpkgs-overrides.instructions.md`.
 
 ## Core conventions
 

@@ -147,7 +147,10 @@ model_list:
       model: opencode_go/deepseek-v4.1-flash
       api_key: os.environ/KEY_AI_OPENCODE_GO
       # WHY: add_provider_affinity_header leaves headers unchanged without a session
-      # id, so send the header explicitly for session-less clients.
+      # id, so send the header explicitly for session-less clients. Accepted
+      # tradeoff: every session-less client shares the nucleus-go affinity bucket,
+      # preserving provider affinity/prompt-cache stickiness at the cost of
+      # per-client load distribution.
       extra_headers:
         x-opencode-session: nucleus-go
       order: 2
@@ -188,7 +191,10 @@ model_list:
       model: opencode_go/iceman-contributor-free
       api_key: os.environ/KEY_AI_OPENCODE_GO
       # WHY: add_provider_affinity_header leaves headers unchanged without a session
-      # id, so send the header explicitly for session-less clients.
+      # id, so send the header explicitly for session-less clients. Accepted
+      # tradeoff: every session-less client shares the nucleus-go affinity bucket,
+      # preserving provider affinity/prompt-cache stickiness at the cost of
+      # per-client load distribution.
       extra_headers:
         x-opencode-session: nucleus-go
       order: 1

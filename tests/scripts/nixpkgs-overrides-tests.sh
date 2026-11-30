@@ -140,11 +140,31 @@ NIX
   fi
 }
 
+_t_unmarked_four_space_entry_is_detected() {
+  local entry_line
+  entry_line="$(
+    _overlay_entry_without_markers <<'NIX'
+{ ... }:
+{
+  overlay = _final: prev: {
+    litellm = prev.callPackage ./litellm.nix { };
+  };
+}
+NIX
+  )"
+  if [ "$entry_line" = "    litellm = prev.callPackage ./litellm.nix { };" ]; then
+    assert_pass "unmarked four-space override entry is detected"
+  else
+    assert_fail "unmarked four-space override entry is detected" "got: $entry_line"
+  fi
+}
+
 _t_override_file_exists
 _t_mechanism_header_present
 _t_imported_by_flake
 _t_discovery_points_present
 _t_entries_have_required_markers
 _t_nested_let_binding_is_not_an_entry
+_t_unmarked_four_space_entry_is_detected
 
 finish_tests
