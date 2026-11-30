@@ -23,6 +23,29 @@ function Assert-Fail {
     $script:failCount++
 }
 
+function Invoke-ChildPwsh {
+    param(
+        [Parameter(Mandatory)][string]$PwshPath,
+        [Parameter(Mandatory)][string[]]$Arguments
+    )
+    $psi = [System.Diagnostics.ProcessStartInfo]::new()
+    $psi.FileName = $PwshPath
+    $psi.UseShellExecute = $false
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
+    foreach ($argument in $Arguments) { $psi.ArgumentList.Add($argument) }
+    $process = [System.Diagnostics.Process]::Start($psi)
+    # WHY both reads are started before WaitForExit: bounded pipe buffers deadlock
+    # a child that fills stderr while the parent drains stdout.
+    $stdout = $process.StandardOutput.ReadToEndAsync()
+    $stderr = $process.StandardError.ReadToEndAsync()
+    $process.WaitForExit()
+    return [pscustomobject]@{
+        Out = ($stdout.Result + $stderr.Result)
+        Code = $process.ExitCode
+    }
+}
+
 # ---- Spec A: Step ID registration (-Id form) ----
 
 function Test-RegisterStep-WithId {
@@ -598,8 +621,9 @@ Invoke-StepPipeline
     Set-Content -LiteralPath $driver -Value $driverText -Encoding utf8
     try {
         $pwshExe = Join-Path -Path $PSHOME -ChildPath $(if ($IsWindows) { 'pwsh.exe' } else { 'pwsh' })
-        $out = & $pwshExe -NoLogo -NoProfile -NonInteractive -File $driver -RepoRoot $repoRoot -WalkDir $walkDir 2>&1 | Out-String
-        $code = $LASTEXITCODE
+        $run = Invoke-ChildPwsh -PwshPath $pwshExe -Arguments @('-NoLogo', '-NoProfile', '-NonInteractive', '-File', $driver, '-RepoRoot', $repoRoot, '-WalkDir', $walkDir)
+        $out = $run.Out
+        $code = $run.Code
         # Launch order is 1 then 2; step 2 fails first (300 ms) while step 1 is
         # still failing at 3000 ms, so a completion-ordered report prints 2 1.
         $rightOrder = $out -match 'some checks failed: steps 1 2 '
@@ -669,8 +693,10 @@ try {
     Set-Content -LiteralPath $driver -Value $driverText -Encoding utf8
     try {
         $pwshExe = Join-Path -Path $PSHOME -ChildPath $(if ($IsWindows) { 'pwsh.exe' } else { 'pwsh' })
-        $out = & $pwshExe -NoLogo -NoProfile -NonInteractive -File $driver -RepoRoot $RepoRoot -LibPath (Join-Path $tempDir 'src/scripts/checks/failing-lib.ps1') -WalkDir $tempDir 2>&1 | Out-String
-        return @{ Out = $out; Code = $LASTEXITCODE }
+        $run = Invoke-ChildPwsh -PwshPath $pwshExe -Arguments @('-NoLogo', '-NoProfile', '-NonInteractive', '-File', $driver, '-RepoRoot', $RepoRoot, '-LibPath', (Join-Path $tempDir 'src/scripts/checks/failing-lib.ps1'), '-WalkDir', $tempDir)
+        $out = $run.Out
+        $code = $run.Code
+        return @{ Out = $out; Code = $code }
     } finally {
         Remove-Item -LiteralPath $driver -Force
         Remove-Item -LiteralPath $tempDir -Recurse -Force
@@ -731,8 +757,9 @@ Format-StepSummary
     Set-Content -LiteralPath $driver -Value $driverText -Encoding utf8
     try {
         $pwshExe = Join-Path -Path $PSHOME -ChildPath $(if ($IsWindows) { 'pwsh.exe' } else { 'pwsh' })
-        $out = & $pwshExe -NoLogo -NoProfile -NonInteractive -File $driver -RepoRoot $repoRoot -OutputDir $outputDir -FixtureDir $testHome 2>&1 | Out-String
-        $code = $LASTEXITCODE
+        $run = Invoke-ChildPwsh -PwshPath $pwshExe -Arguments @('-NoLogo', '-NoProfile', '-NonInteractive', '-File', $driver, '-RepoRoot', $repoRoot, '-OutputDir', $outputDir, '-FixtureDir', $testHome)
+        $out = $run.Out
+        $code = $run.Code
         $waveMatch = [regex]::Match($out, '(?m)^WAVE=(.+)$')
         $waveDir = if ($waveMatch.Success) { $waveMatch.Groups[1].Value.Trim() } else { '' }
         $artifact = Join-Path $outputDir 'step-1.out'
@@ -845,8 +872,9 @@ Invoke-StepPipeline
     $oldProgress = $env:NUCLEUS_STEP_PROGRESS_INTERVAL
     try {
         $pwshExe = Join-Path -Path $PSHOME -ChildPath $(if ($IsWindows) { 'pwsh.exe' } else { 'pwsh' })
-        $out = & $pwshExe -NoLogo -NoProfile -NonInteractive -File $driver -RepoRoot $repoRoot -WalkDir $walkDir 2>&1 | Out-String
-        $code = $LASTEXITCODE
+        $run = Invoke-ChildPwsh -PwshPath $pwshExe -Arguments @('-NoLogo', '-NoProfile', '-NonInteractive', '-File', $driver, '-RepoRoot', $repoRoot, '-WalkDir', $walkDir)
+        $out = $run.Out
+        $code = $run.Code
         $fast = [regex]::Match($out, '(?m)^.*step 5 finished').Index
         $slow = [regex]::Match($out, '(?m)^.*step 6 finished').Index
         $hasFast = $out -match 'step 5 finished'
@@ -897,9 +925,10 @@ if (Test-Path -LiteralPath $outFile) { Get-Content -LiteralPath $outFile | ForEa
     try {
         $pwshExe = Join-Path -Path $PSHOME -ChildPath $(if ($IsWindows) { 'pwsh.exe' } else { 'pwsh' })
         $sw = [System.Diagnostics.Stopwatch]::StartNew()
-        $out = & $pwshExe -NoLogo -NoProfile -NonInteractive -File $driver -RepoRoot $repoRoot -WalkDir $walkDir 2>&1 | Out-String
+        $run = Invoke-ChildPwsh -PwshPath $pwshExe -Arguments @('-NoLogo', '-NoProfile', '-NonInteractive', '-File', $driver, '-RepoRoot', $repoRoot, '-WalkDir', $walkDir)
         $sw.Stop()
-        $code = $LASTEXITCODE
+        $out = $run.Out
+        $code = $run.Code
         $hasExit124 = $out -match 'exitfile=124'
         $namesBound = $out -match 'exceeded NUCLEUS_STEP_TIMEOUT=2s'
         $under10 = $sw.Elapsed.TotalSeconds -lt 10
@@ -944,8 +973,9 @@ Invoke-StepPipeline
     $oldProgress = $env:NUCLEUS_STEP_PROGRESS_INTERVAL
     try {
         $pwshExe = Join-Path -Path $PSHOME -ChildPath $(if ($IsWindows) { 'pwsh.exe' } else { 'pwsh' })
-        $out = & $pwshExe -NoLogo -NoProfile -NonInteractive -File $driver -RepoRoot $repoRoot -WalkDir $walkDir 2>&1 | Out-String
-        $code = $LASTEXITCODE
+        $run = Invoke-ChildPwsh -PwshPath $pwshExe -Arguments @('-NoLogo', '-NoProfile', '-NonInteractive', '-File', $driver, '-RepoRoot', $repoRoot, '-WalkDir', $walkDir)
+        $out = $run.Out
+        $code = $run.Code
         $namesVar = $out -match 'NUCLEUS_STEP_TIMEOUT must be whole seconds'
         if ($code -eq 2 -and $namesVar) {
             Assert-Pass "non-numeric NUCLEUS_STEP_TIMEOUT is a hard error before launch"
@@ -992,8 +1022,9 @@ if (Test-Path -LiteralPath $outFile) { Get-Content -LiteralPath $outFile | ForEa
     $oldProgress = $env:NUCLEUS_STEP_PROGRESS_INTERVAL
     try {
         $pwshExe = Join-Path -Path $PSHOME -ChildPath $(if ($IsWindows) { 'pwsh.exe' } else { 'pwsh' })
-        $out = & $pwshExe -NoLogo -NoProfile -NonInteractive -File $driver -RepoRoot $repoRoot -WalkDir $walkDir 2>&1 | Out-String
-        $code = $LASTEXITCODE
+        $run = Invoke-ChildPwsh -PwshPath $pwshExe -Arguments @('-NoLogo', '-NoProfile', '-NonInteractive', '-File', $driver, '-RepoRoot', $repoRoot, '-WalkDir', $walkDir)
+        $out = $run.Out
+        $code = $run.Code
         $hasExit0 = $out -match 'exitfile=0'
         $hasExceeded = $out -match 'exceeded NUCLEUS_STEP_TIMEOUT'
         if ($code -eq 0 -and $hasExit0 -and -not $hasExceeded) {
@@ -1037,8 +1068,9 @@ Invoke-StepPipeline
     $oldProgress = $env:NUCLEUS_STEP_PROGRESS_INTERVAL
     try {
         $pwshExe = Join-Path -Path $PSHOME -ChildPath $(if ($IsWindows) { 'pwsh.exe' } else { 'pwsh' })
-        $out = & $pwshExe -NoLogo -NoProfile -NonInteractive -File $driver -RepoRoot $repoRoot -WalkDir $walkDir 2>&1 | Out-String
-        $code = $LASTEXITCODE
+        $run = Invoke-ChildPwsh -PwshPath $pwshExe -Arguments @('-NoLogo', '-NoProfile', '-NonInteractive', '-File', $driver, '-RepoRoot', $repoRoot, '-WalkDir', $walkDir)
+        $out = $run.Out
+        $code = $run.Code
         $namesVar = $out -match "NUCLEUS_STEP_PROGRESS_INTERVAL must be whole seconds \(got 'abc'\)"
         $started = $out -match 'step 5 started'
         if ($code -eq 2 -and $namesVar -and -not $started) {
@@ -1082,8 +1114,9 @@ Invoke-StepPipeline
     $oldProgress = $env:NUCLEUS_STEP_PROGRESS_INTERVAL
     try {
         $pwshExe = Join-Path -Path $PSHOME -ChildPath $(if ($IsWindows) { 'pwsh.exe' } else { 'pwsh' })
-        $out = & $pwshExe -NoLogo -NoProfile -NonInteractive -File $driver -RepoRoot $repoRoot -WalkDir $walkDir 2>&1 | Out-String
-        $code = $LASTEXITCODE
+        $run = Invoke-ChildPwsh -PwshPath $pwshExe -Arguments @('-NoLogo', '-NoProfile', '-NonInteractive', '-File', $driver, '-RepoRoot', $repoRoot, '-WalkDir', $walkDir)
+        $out = $run.Out
+        $code = $run.Code
         $namesVar = $out -match "NUCLEUS_STEP_PROGRESS_INTERVAL must be whole seconds \(got '-1'\)"
         $started = $out -match 'step 5 started'
         if ($code -eq 2 -and $namesVar -and -not $started) {
@@ -1144,8 +1177,9 @@ try {
     Set-Content -LiteralPath $driver -Value $driverText -Encoding utf8
     try {
         $pwshExe = Join-Path -Path $PSHOME -ChildPath $(if ($IsWindows) { 'pwsh.exe' } else { 'pwsh' })
-        $out = & $pwshExe -NoLogo -NoProfile -NonInteractive -File $driver -RepoRoot $repoRoot -WalkDir $walkDir 2>&1 | Out-String
-        $code = $LASTEXITCODE
+        $run = Invoke-ChildPwsh -PwshPath $pwshExe -Arguments @('-NoLogo', '-NoProfile', '-NonInteractive', '-File', $driver, '-RepoRoot', $repoRoot, '-WalkDir', $walkDir)
+        $out = $run.Out
+        $code = $run.Code
         if ($code -eq 1 -and $out -match 'runner aborted before any step started' -and $out -match 'forced pre-launch failure') {
             Assert-Pass "runner abort before any step started reports diagnostic"
         } else {
