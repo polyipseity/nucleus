@@ -299,6 +299,11 @@
           "description": "Install dependencies only"
         },
         {
+          "long": "--with-check-deps",
+          "takesValue": false,
+          "description": "Also install check-only dependencies"
+        },
+        {
           "long": "--ai-sync",
           "takesValue": false,
           "description": "Run AI sync"

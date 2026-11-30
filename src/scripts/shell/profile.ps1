@@ -789,7 +789,8 @@ $nucleusBootstrapFlags = @(
   '--no-ai-sync',
   '--no-apply',
   '--no-replica-sync',
-  '--replica-sync'
+  '--replica-sync',
+  '--with-check-deps'
 )
 
 $nucleusCheckFlags = @(

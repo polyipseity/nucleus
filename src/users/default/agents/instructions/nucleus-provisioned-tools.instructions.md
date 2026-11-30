@@ -114,6 +114,7 @@ Each tool below is installed on this machine. Links go to official documentation
 - [`shellcheck`](https://www.shellcheck.net/): shell script linting.
 - [`shfmt`](https://github.com/mvdan/sh#shfmt): shell formatting.
 - [`taplo`](https://taplo.tamasfe.dev/): TOML tooling.
+- [`treefmt`](https://treefmt.com/): formatter multiplexer.
 - [`ty`](https://docs.astral.sh/ty/): Python type checking.
 - [`typst`](https://typst.app/docs/): document typesetting.
 - [`yamllint`](https://yamllint.readthedocs.io/): YAML linting.

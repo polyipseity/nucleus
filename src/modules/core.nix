@@ -1011,6 +1011,10 @@ let
       nixpkgs = "telegram-desktop";
       winget = "Telegram.TelegramDesktop.Beta";
     };
+    treefmt = {
+      category = "cli";
+      nixpkgs = "treefmt";
+    };
     ty = {
       category = "cli";
       homebrew = {

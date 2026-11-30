@@ -115,13 +115,15 @@ jobs:
         if: runner.os != 'Windows'
         uses: DeterminateSystems/flake-checker-action@52880e9a632c10558027febd64b43dd5a56d7fca  # v12.0.0
 
+      # WHY the explicit flag: bootstrap defaults to the provision route, but
+      # the checks in the next steps need the check-only tools at bootstrap time.
       - name: Provision bootstrap dependencies (POSIX)
         if: runner.os != 'Windows'
-        run: bash scripts/bootstrap.sh --no-apply --no-ai-sync --force-admin
+        run: bash scripts/bootstrap.sh --no-apply --no-ai-sync --force-admin --with-check-deps
 
       - name: Provision bootstrap dependencies (Windows)
         if: runner.os == 'Windows'
-        run: pwsh -NoLogo -NoProfile -NonInteractive -File scripts/bootstrap.ps1 -ForceAdmin
+        run: pwsh -NoLogo -NoProfile -NonInteractive -File scripts/bootstrap.ps1 -ForceAdmin -WithCheckDeps
 
       # WHY: the writing-lint suite runs `uv run --offline --script`; an offline
       # resolve only succeeds when the pinned dependencies are already in

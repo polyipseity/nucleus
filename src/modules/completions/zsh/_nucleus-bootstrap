@@ -6,6 +6,7 @@ _arguments \
   '(-h --help)'{--help,-h}'[Show usage]' \
   '--apply[Also run the apply flow]' \
   '--no-apply[Install dependencies only]' \
+  '--with-check-deps[Also install check-only dependencies]' \
   '--ai-sync[Run AI sync]' \
   '--no-ai-sync[Skip AI sync]' \
   '--replica-sync[Run replica sync]' \

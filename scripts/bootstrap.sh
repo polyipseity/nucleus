@@ -35,10 +35,14 @@ force_admin=false
 ai_sync="${NUCLEUS_AI_SYNC:-true}"
 replica_sync="${NUCLEUS_REPLICA_SYNC:-false}"
 target_user="${NUCLEUS_TARGET_USER:-}"
+with_check_deps="${NUCLEUS_BOOTSTRAP_CHECK_DEPS:-false}"
 _apply_args=""
 
+BOOTSTRAP_PROVISION_MARKER='# --- PROVISION: always installed -------------------------------------------'
+BOOTSTRAP_CHECK_MARKER='# --- CHECK-ONLY: installed only with --with-check-deps ----------------------'
+
 usage() {
-  usage_std "bootstrap.sh" "[-h|--help] [--apply|--no-apply] [--ai-sync|--no-ai-sync] [--replica-sync|--no-replica-sync] [--force-admin] [--target-user=<name>] [-- <apply-args>...]" "Installs Nix (if absent) and the Nix-managed bootstrap dependencies. By default installs dependencies only. Pass --apply to also run the apply flow."
+  usage_std "bootstrap.sh" "[-h|--help] [--apply|--no-apply] [--ai-sync|--no-ai-sync] [--replica-sync|--no-replica-sync] [--with-check-deps] [--force-admin] [--target-user=<name>] [-- <apply-args>...]" "Installs Nix (if absent) and the Nix-managed bootstrap dependencies. By default installs dependencies only. Pass --with-check-deps to add the check-only dependencies, or --apply to also run the apply flow."
 }
 
 while [ "$#" -gt 0 ]; do
@@ -64,6 +68,9 @@ while [ "$#" -gt 0 ]; do
     ;;
   --no-replica-sync)
     replica_sync=false
+    ;;
+  --with-check-deps)
+    with_check_deps=true
     ;;
   --force-admin)
     force_admin=true
@@ -110,6 +117,36 @@ run_nix() {
     nix "${_nix_quiet_flags[@]}" --option warn-dirty false "$@"
 }
 
+# Section keys are the declaration of membership; the installer attrs are
+# derived from the same sections in src/flake.nix.
+bootstrap_section_keys() {
+  awk -v start="$1" '
+    $0 == start { inside = 1; next }
+    /^# ---/ { inside = 0 }
+    inside && /^NUCLEUS_[A-Z0-9_]+=/ { sub(/=.*/, ""); print }
+  ' "$VERSIONS_FILE"
+}
+
+bootstrap_tool_scope() {
+  local _tool="$1" _scope_key
+  _scope_key="NUCLEUS_$(printf '%s' "$_tool" | tr '[:lower:]' '[:upper:]' | tr '-' '_')_SCOPE"
+  awk -v key="$_scope_key" '$0 ~ "^" key "=" { sub(/^[^=]*=/, ""); print; exit }' "$VERSIONS_FILE"
+}
+
+bootstrap_tool_for_key() {
+  local _key="${1#NUCLEUS_}"
+  case "$_key" in
+  *_INSTALLER_DATE) _key="${_key%_INSTALLER_DATE}" ;;
+  *_INSTALLER_SHA256) _key="${_key%_INSTALLER_SHA256}" ;;
+  *_INSTALLER_URL) _key="${_key%_INSTALLER_URL}" ;;
+  *_VERSION) _key="${_key%_VERSION}" ;;
+  *_SCOPE) _key="${_key%_SCOPE}" ;;
+  *_SHA256) _key="${_key%_SHA256}" ;;
+  *_URL) _key="${_key%_URL}" ;;
+  esac
+  printf '%s\n' "$_key" | tr '[:upper:]' '[:lower:]' | tr '_' '-'
+}
+
 load_bootstrap_versions() {
   # `set -a` auto-exports every variable, so the pins reach the installer child.
   # Both NUCLEUS_NIX_INSTALLER_SHA256 and NUCLEUS_NIX_INSTALLER_URL are
@@ -133,6 +170,60 @@ load_bootstrap_versions() {
 
   NIX_INSTALLER_SHA256="$NUCLEUS_NIX_INSTALLER_SHA256"
   NIX_INSTALLER_URL="$NUCLEUS_NIX_INSTALLER_URL"
+}
+
+# The env file cannot choose nixpkgs versions, but it can prove that every
+# declared tool resolved onto PATH. A missing check-only binary is an error
+# only when the flag selected that section.
+verify_bootstrap_deps() {
+  local _sections="provision" _section _marker _key _tool _binary _scope _missing=""
+  local _platform=linux
+  if [ "$(uname -s)" = Darwin ]; then
+    _platform=darwin
+  fi
+  if [ "$with_check_deps" = true ]; then
+    _sections="provision check"
+  fi
+
+  case ":$PATH:" in
+  *":$HOME/.nix-profile/bin:"*) ;;
+  *) PATH="$HOME/.nix-profile/bin:$PATH" ;;
+  esac
+
+  for _section in $_sections; do
+    case "$_section" in
+    provision) _marker="$BOOTSTRAP_PROVISION_MARKER" ;;
+    check) _marker="$BOOTSTRAP_CHECK_MARKER" ;;
+    esac
+    while IFS= read -r _key; do
+      [ -n "$_key" ] || continue
+      case "$_key" in
+      NUCLEUS_NIX_INSTALLER_*) continue ;;
+      esac
+      _tool="$(bootstrap_tool_for_key "$_key")"
+      _scope="$(bootstrap_tool_scope "$_tool")"
+      if [ -n "$_scope" ] && [ "$_scope" != "$_platform" ]; then
+        continue
+      fi
+      case "$_tool" in
+      gnupg) _binary=gpg ;;
+      libnotify) _binary=notify-send ;;
+      *) _binary="$_tool" ;;
+      esac
+      case " $_missing " in
+      *" $_binary "*) continue ;;
+      esac
+      if ! command -v "$_binary" >/dev/null 2>&1; then
+        _missing="$_missing $_binary"
+      fi
+    done < <(bootstrap_section_keys "$_marker")
+  done
+
+  if [ -n "$_missing" ]; then
+    error "bootstrap dependencies missing from PATH after profile add:$_missing"
+    exit 1
+  fi
+  say "Bootstrap dependency binaries verified from $VERSIONS_FILE."
 }
 
 bootstrap_nix_if_missing() {
@@ -207,6 +298,19 @@ if ! run_nix profile list 2>/dev/null | grep -q "bootstrap-deps"; then
 else
   say "Bootstrap dependencies already present, skipping installation."
 fi
+
+# Check-only tools are a separate attr so the default profile add cannot drag
+# them in. The flag is the only route to this second install.
+if [ "$with_check_deps" = true ]; then
+  if ! run_nix profile list 2>/dev/null | grep -q "bootstrap-check-deps"; then
+    say "Installing check-only bootstrap dependencies..."
+    run_nix profile add "$REPO_ROOT/src#bootstrap-check-deps"
+  else
+    say "Check-only bootstrap dependencies already present, skipping installation."
+  fi
+fi
+
+verify_bootstrap_deps
 
 # PowerShell module provisioning, mirror of Invoke-PowerShellModuleSetup.ps1.
 # Reads the lockfile.json psgallery section and installs each module at its

@@ -3,8 +3,9 @@
   Install bootstrap dependencies for the nucleus environment on Windows.
 
 .DESCRIPTION
-  Installs GnuPG (directly from the NSIS installer) and SOPS via winget using
-  pinned versions from scripts/bootstrap-versions.env.
+  Installs the PROVISION section of scripts/bootstrap-versions.env: GnuPG
+  (directly from the NSIS installer), SOPS, Packer and Bun via winget, and uv.
+  The CHECK-ONLY section is installed only with -WithCheckDeps.
 
 .PARAMETER ApplyArgs
   Optional arguments passed through to src/hosts/Windows/apply.ps1 (default: empty).
@@ -19,6 +20,10 @@
 .PARAMETER NoAISync
   Do not run AI model sync after apply when -Apply is used.
 
+.PARAMETER WithCheckDeps
+  Also install the check-only dependencies declared in bootstrap-versions.env
+  (default: from NUCLEUS_BOOTSTRAP_CHECK_DEPS; off when absent).
+
 .PARAMETER ForceAdmin
   Override the guard that refuses to run as Administrator.
 
@@ -29,7 +34,8 @@
   Do not run replica sync after apply when -Apply is used.
 
 .NOTES
-  Environment variables: NUCLEUS_APPLY, NUCLEUS_AI_SYNC, NUCLEUS_REPLICA_SYNC.
+  Environment variables: NUCLEUS_APPLY, NUCLEUS_AI_SYNC, NUCLEUS_REPLICA_SYNC,
+  NUCLEUS_BOOTSTRAP_CHECK_DEPS.
 #>
 
 [CmdletBinding()]
@@ -50,6 +56,9 @@ param(
 
   [Parameter()]
   [switch]$NoAISync = $(if ($env:NUCLEUS_AI_SYNC -eq 'false') { $true } else { $false }),
+
+  [Parameter()]
+  [switch]$WithCheckDeps = $(if ($env:NUCLEUS_BOOTSTRAP_CHECK_DEPS -eq 'true') { $true } else { $false }),
 
   [Parameter()]
   [switch]$ForceAdmin,
@@ -97,6 +106,8 @@ if ($isAdmin -and -not $ForceAdmin) {
 }
 
 $VersionsFilePath = Join-Path -Path $PSScriptRoot -ChildPath "bootstrap-versions.env"
+$BootstrapProvisionMarker = '# --- PROVISION: always installed -------------------------------------------'
+$BootstrapCheckMarker = '# --- CHECK-ONLY: installed only with --with-check-deps ----------------------'
 
 function Get-RequiredVersionSetting {
   <#
@@ -171,6 +182,89 @@ function Import-BootstrapVersionTable {
   }
 
   return $settings
+}
+
+function ConvertFrom-BootstrapKeyToTool {
+  <#
+  .SYNOPSIS
+    Maps an env key to the tool it declares.
+  #>
+  param(
+    [Parameter(Mandatory = $true)]
+    [string]$Key
+  )
+
+  $name = $Key -replace '^NUCLEUS_', ''
+  $name = $name -replace '_(INSTALLER_DATE|INSTALLER_SHA256|INSTALLER_URL|VERSION|SCOPE|SHA256|URL)$', ''
+  return (($name.ToLowerInvariant()) -replace '_', '-')
+}
+
+function Import-BootstrapSectionToolList {
+  <#
+  .SYNOPSIS
+    Reads the ordered, de-duplicated tool list from one env-file section.
+  #>
+  param(
+    [Parameter(Mandatory = $true)]
+    [ValidateSet('provision', 'check')]
+    [string]$Section
+  )
+
+  $marker = if ($Section -eq 'provision') { $BootstrapProvisionMarker } else { $BootstrapCheckMarker }
+  $tools = [System.Collections.Generic.List[string]]::new()
+  $inside = $false
+  foreach ($line in Get-Content -LiteralPath $VersionsFilePath) {
+    if ($line -eq $marker) {
+      $inside = $true
+      continue
+    }
+    if ($line.StartsWith('# ---')) {
+      $inside = $false
+      continue
+    }
+    if (-not $inside -or $line -notmatch '^NUCLEUS_[A-Z0-9_]+=') {
+      continue
+    }
+    $tool = ConvertFrom-BootstrapKeyToTool -Key ($line -replace '=.*$', '')
+    if ($tool -and -not $tools.Contains($tool)) {
+      $tools.Add($tool)
+    }
+  }
+  return @($tools)
+}
+
+function Get-BootstrapToolVersion {
+  <#
+  .SYNOPSIS
+    Returns the declared version of a tool from the parsed env table.
+  #>
+  param(
+    [Parameter(Mandatory = $true)]
+    [string]$Tool
+  )
+
+  $key = 'NUCLEUS_' + (($Tool -replace '-', '_').ToUpperInvariant()) + '_VERSION'
+  return Get-RequiredVersionSetting -Settings $BootstrapVersions -Key $key
+}
+
+function Install-BootstrapWingetTool {
+  <#
+  .SYNOPSIS
+    Installs a declared tool whose version comes from the env file.
+  #>
+  param(
+    [Parameter(Mandatory = $true)]
+    [string]$Id,
+
+    [Parameter(Mandatory = $true)]
+    [string]$Version
+  )
+
+  if ($Version -eq 'latest') {
+    Invoke-WingetPackageInstall -Id $Id
+    return
+  }
+  Invoke-WingetPackageInstall -Id $Id -Version $Version
 }
 
 function Invoke-WingetPackageInstall {
@@ -443,6 +537,30 @@ function Install-Uv {
   Write-NucleusInfo "uv installed successfully at $uvDir"
 }
 
+function Install-BootstrapUvTool {
+  <#
+  .SYNOPSIS
+    Installs a declared Python check tool with uv tool install.
+  #>
+  param(
+    [Parameter(Mandatory = $true)]
+    [string]$Name,
+
+    [Parameter(Mandatory = $true)]
+    [string]$Version
+  )
+
+  # check-suppress:suppression_doc: probe whether uv is installed; Get-Command throws when absent.
+  if (-not (Get-Command -Name uv -ErrorAction SilentlyContinue)) {
+    throw "uv is required to install $Name"
+  }
+  $spec = if ($Version -eq 'latest') { $Name } else { "$Name==$Version" }
+  & uv tool install $spec
+  if ($LASTEXITCODE -ne 0) {
+    throw "failed to install $Name via 'uv tool install $spec' (exit $LASTEXITCODE)"
+  }
+}
+
 # check-suppress:suppression_doc: probe whether tool is installed; Get-Command throws when absent.
 if (-not (Get-Command -Name winget -ErrorAction SilentlyContinue)) {
   throw "winget is required but was not found in PATH."
@@ -456,16 +574,34 @@ $BootstrapVersions = Import-BootstrapVersionTable -FilePath $VersionsFilePath
 $gnupgVersion = Get-RequiredVersionSetting -Settings $BootstrapVersions -Key "NUCLEUS_GNUPG_VERSION"
 $gnupgDate = Get-RequiredVersionSetting -Settings $BootstrapVersions -Key "NUCLEUS_GNUPG_INSTALLER_DATE"
 $gnupgHash = Get-RequiredVersionSetting -Settings $BootstrapVersions -Key "NUCLEUS_GNUPG_INSTALLER_SHA256"
-Install-GnuPGDirect -Version $gnupgVersion -InstallerDate $gnupgDate -InstallerSha256 $gnupgHash
+$provisionTools = Import-BootstrapSectionToolList -Section 'provision'
 
-$BootstrapPackageVersions = [ordered]@{
-  "Hashicorp.Packer" = Get-RequiredVersionSetting -Settings $BootstrapVersions -Key "NUCLEUS_PACKER_VERSION"
-  "Oven-sh.Bun" = Get-RequiredVersionSetting -Settings $BootstrapVersions -Key "NUCLEUS_BUN_VERSION"
-  "SecretsOPerationS.SOPS" = Get-RequiredVersionSetting -Settings $BootstrapVersions -Key "NUCLEUS_SOPS_VERSION"
-}
-
-foreach ($package in $BootstrapPackageVersions.GetEnumerator()) {
-  Invoke-WingetPackageInstall -Id $package.Key -Version $package.Value
+# --- PROVISION: always installed -------------------------------------------
+foreach ($tool in $provisionTools) {
+  switch ($tool) {
+    'bun' { Install-BootstrapWingetTool -Id 'Oven-sh.Bun' -Version (Get-BootstrapToolVersion -Tool 'bun') }
+    'gnupg' { Install-GnuPGDirect -Version $gnupgVersion -InstallerDate $gnupgDate -InstallerSha256 $gnupgHash }
+    'libnotify' {
+      # WHY: notify-send is Linux-only; the shared key has scope=linux and the
+      # POSIX bootstrap mounts pkgs.libnotify there.
+      Write-NucleusInfo "libnotify is Linux-only; no Windows install."
+    }
+    'packer' { Install-BootstrapWingetTool -Id 'Hashicorp.Packer' -Version (Get-BootstrapToolVersion -Tool 'packer') }
+    'sops' { Install-BootstrapWingetTool -Id 'SecretsOPerationS.SOPS' -Version (Get-BootstrapToolVersion -Tool 'sops') }
+    'ssh-to-age' {
+      # WHY: Windows apply converts SSH keys with
+      # ConvertFrom-SshEd25519PublicKeyToAgePubKey.ps1, so no ssh-to-age binary
+      # carrier is needed here. The key stays shared for exact-match parity.
+      Write-NucleusInfo "ssh-to-age is POSIX-only; Windows apply uses the PowerShell converter."
+    }
+    'treefmt' {
+      # WHY: treefmt is a POSIX Nix wrapper; Windows checks do not use treefmt.
+      # The key stays shared for exact-match parity.
+      Write-NucleusInfo "treefmt is POSIX-only; Windows checks do not use it."
+    }
+    'uv' { Install-Uv }
+    default { throw "PROVISION tool '$tool' has no Windows install mapping in bootstrap.ps1" }
+  }
 }
 
 # Provisioning: install lockfile-pinned PowerShell modules (Pester,
@@ -477,20 +613,6 @@ if (Test-Path -Path $moduleSetupPath) {
   Invoke-PowerShellModuleSetup
 }
 
-# Check pipeline tools. Same WinGet IDs as
-# src/hosts/Windows/system/packages.dsc.yml; yamllint comes from uv (no WinGet
-# ID).
-$checkTools = @(
-    'rhysd.actionlint'
-    'suzuki-shunsuke.pinact'
-    'mvdan.shfmt'
-    'tamasfe.taplo'
-    'MikeFarah.yq'
-    'zizmor.zizmor'
-)
-foreach ($tool in $checkTools) {
-    Invoke-WingetPackageInstall -Id $tool
-}
 # WHY: WinGet writes PATH in the registry, invisible to this and child
 # processes until the terminal restarts (winget-cli#549). GITHUB_PATH is the
 # only mechanism that propagates PATH additions across CI steps.
@@ -499,10 +621,8 @@ $uvToolBin = Join-Path $env:USERPROFILE '.local\bin'
 if ($env:PATH -notlike "*$uvToolBin*") {
     $env:PATH = "$uvToolBin;$env:PATH"
 }
-# WHY before the uv tool installs below: CI runners ship no uv and it is
-# required for yamllint and check-jsonschema.
-Install-Uv
-# WHY after uv: the harness Python venv installs its pinned PyYAML through uv
+# WHY after uv (installed from the PROVISION section): the harness Python venv
+# installs its pinned PyYAML through uv
 # and is read by the check pipeline in later CI steps.
 $harnessPythonSetupPath = Join-Path $PSScriptRoot '..\src\platforms\Windows\modules\setup\Invoke-HarnessPythonSetup.ps1'
 . $harnessPythonSetupPath
@@ -527,25 +647,25 @@ if ($env:GITHUB_PATH) {
     # the check pipeline; the resolver in check step 13 prefers it on apply.
     Add-Content -Path $env:GITHUB_PATH -Value $harnessPythonSetup.VenvScriptsDir
 }
-# yamllint: Python package, no WinGet ID. Requires uv on PATH.
-# check-suppress:suppression_doc: probe whether uv is installed; warns when absent
-if (Get-Command -Name uv -ErrorAction SilentlyContinue) {
-    & uv tool install yamllint
-    if ($LASTEXITCODE -ne 0) {
-        Write-NucleusWarning "failed to install yamllint via uv tool install"
+# --- CHECK-ONLY: installed only with --with-check-deps ----------------------
+# Same WinGet IDs as src/hosts/Windows/system/packages.dsc.yml; the two Python
+# packages have no WinGet ID and come from the uv installed above. Every tool
+# here is installed only when the check route is explicitly requested.
+if ($WithCheckDeps) {
+  $checkOnlyTools = Import-BootstrapSectionToolList -Section 'check'
+  foreach ($tool in $checkOnlyTools) {
+    switch ($tool) {
+      'actionlint' { Install-BootstrapWingetTool -Id 'rhysd.actionlint' -Version (Get-BootstrapToolVersion -Tool 'actionlint') }
+      'check-jsonschema' { Install-BootstrapUvTool -Name 'check-jsonschema' -Version (Get-BootstrapToolVersion -Tool 'check-jsonschema') }
+      'pinact' { Install-BootstrapWingetTool -Id 'suzuki-shunsuke.pinact' -Version (Get-BootstrapToolVersion -Tool 'pinact') }
+      'shfmt' { Install-BootstrapWingetTool -Id 'mvdan.shfmt' -Version (Get-BootstrapToolVersion -Tool 'shfmt') }
+      'taplo' { Install-BootstrapWingetTool -Id 'tamasfe.taplo' -Version (Get-BootstrapToolVersion -Tool 'taplo') }
+      'yamllint' { Install-BootstrapUvTool -Name 'yamllint' -Version (Get-BootstrapToolVersion -Tool 'yamllint') }
+      'yq' { Install-BootstrapWingetTool -Id 'MikeFarah.yq' -Version (Get-BootstrapToolVersion -Tool 'yq') }
+      'zizmor' { Install-BootstrapWingetTool -Id 'zizmor.zizmor' -Version (Get-BootstrapToolVersion -Tool 'zizmor') }
+      default { throw "CHECK-ONLY tool '$tool' has no Windows install mapping in bootstrap.ps1" }
     }
-} else {
-    Write-NucleusWarning "uv not found: yamllint will not be installed"
-}
-# check-jsonschema: Python package, no WinGet ID. Requires uv on PATH.
-# check-suppress:suppression_doc: probe whether uv is installed; warns when absent
-if (Get-Command -Name uv -ErrorAction SilentlyContinue) {
-    & uv tool install check-jsonschema
-    if ($LASTEXITCODE -ne 0) {
-        Write-NucleusWarning "failed to install check-jsonschema via uv tool install"
-    }
-} else {
-    Write-NucleusWarning "uv not found: check-jsonschema will not be installed"
+  }
 }
 
 if ($Apply) {

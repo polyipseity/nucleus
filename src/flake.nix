@@ -732,6 +732,100 @@
 
       mkTreefmtWrapper = _system: pkgs: treefmt-nix.lib.mkWrapper pkgs ./treefmt.nix;
 
+      # The env file is the single declaration of bootstrap membership. Both
+      # attrs below are derived from its ordered keys, split at the section
+      # markers; neither attr carries a hand-maintained tool list.
+      bootstrapEnvLines = builtins.split "\n" (builtins.readFile ../scripts/bootstrap-versions.env);
+      bootstrapProvisionMarker = "# --- PROVISION: always installed -------------------------------------------";
+      bootstrapCheckMarker = "# --- CHECK-ONLY: installed only with --with-check-deps ----------------------";
+      bootstrapKeyLine =
+        line:
+        builtins.isString line
+        && nixpkgs.lib.strings.hasPrefix "NUCLEUS_" line
+        && builtins.match "NUCLEUS_[A-Z0-9_]+=.*" line != null;
+      bootstrapKeyName = line: builtins.head (nixpkgs.lib.strings.splitString "=" line);
+      bootstrapEnvValues = builtins.listToAttrs (
+        builtins.filter (entry: entry != null) (
+          map (
+            line:
+            if bootstrapKeyLine line then
+              {
+                name = bootstrapKeyName line;
+                value = nixpkgs.lib.strings.concatStringsSep "=" (
+                  builtins.tail (nixpkgs.lib.strings.splitString "=" line)
+                );
+              }
+            else
+              null
+          ) bootstrapEnvLines
+        )
+      );
+      bootstrapSections =
+        builtins.foldl'
+          (
+            state: line:
+            if line == bootstrapProvisionMarker then
+              state // { section = "provision"; }
+            else if line == bootstrapCheckMarker then
+              state // { section = "check"; }
+            else if state.section == null || !(bootstrapKeyLine line) then
+              state
+            else
+              state // { ${state.section} = state.${state.section} ++ [ (bootstrapKeyName line) ]; }
+          )
+          {
+            section = null;
+            provision = [ ];
+            check = [ ];
+          }
+          bootstrapEnvLines;
+      bootstrapToolFromKey =
+        key:
+        nixpkgs.lib.strings.toLower (
+          builtins.replaceStrings [ "_" ] [ "-" ] (
+            builtins.foldl' (name: suffix: nixpkgs.lib.strings.removeSuffix suffix name)
+              (nixpkgs.lib.strings.removePrefix "NUCLEUS_" key)
+              [
+                "_INSTALLER_DATE"
+                "_INSTALLER_SHA256"
+                "_INSTALLER_URL"
+                "_VERSION"
+                "_SCOPE"
+                "_SHA256"
+                "_URL"
+              ]
+          )
+        );
+      bootstrapUnique = builtins.foldl' (
+        acc: tool: if builtins.elem tool acc then acc else acc ++ [ tool ]
+      ) [ ];
+      bootstrapSectionTools =
+        section: bootstrapUnique (map bootstrapToolFromKey bootstrapSections.${section});
+      bootstrapToolScope =
+        tool:
+        let
+          key = "NUCLEUS_${builtins.replaceStrings [ "-" ] [ "_" ] (nixpkgs.lib.strings.toUpper tool)}_SCOPE";
+        in
+        if builtins.hasAttr key bootstrapEnvValues then builtins.getAttr key bootstrapEnvValues else null;
+      bootstrapToolsForPlatform =
+        section: platform:
+        builtins.filter (
+          tool:
+          tool != "nix"
+          && (
+            let
+              scope = bootstrapToolScope tool;
+            in
+            scope == null || scope == platform
+          )
+        ) (bootstrapSectionTools section);
+      # WHY yq is the go implementation in nixpkgs; other tools keep their
+      # env-file name as the attr name.
+      bootstrapNixpkgsAttr = tool: if tool == "yq" then "yq-go" else tool;
+      bootstrapToolPath =
+        system: pkgs: tool:
+        if tool == "treefmt" then mkTreefmtWrapper system pkgs else pkgs.${bootstrapNixpkgsAttr tool};
+
       # Single registration surface for every nucleus-* command.
       mkNucleusApps =
         pkgs: treefmtWrapper:
@@ -1076,13 +1170,15 @@
             treefmt = mkTreefmtWrapper systems.mac pkgsMac;
             bootstrap-deps = pkgsMac.symlinkJoin {
               name = "bootstrap-deps";
-              paths = [
-                pkgsMac.gnupg
-                pkgsMac.sops
-                pkgsMac.ssh-to-age
-                pkgsMac.uv
-                (mkTreefmtWrapper systems.mac pkgsMac)
-              ];
+              paths = map (bootstrapToolPath systems.mac pkgsMac) (
+                bootstrapToolsForPlatform "provision" "darwin"
+              );
+              passthru.toolNames = bootstrapToolsForPlatform "provision" "darwin";
+            };
+            bootstrap-check-deps = pkgsMac.symlinkJoin {
+              name = "bootstrap-check-deps";
+              paths = map (bootstrapToolPath systems.mac pkgsMac) (bootstrapToolsForPlatform "check" "darwin");
+              passthru.toolNames = bootstrapToolsForPlatform "check" "darwin";
             };
             nucleus-apps = nucleusAppsJson;
           }
@@ -1109,14 +1205,15 @@
             treefmt = mkTreefmtWrapper systems.linux pkgsLinux;
             bootstrap-deps = pkgsLinux.symlinkJoin {
               name = "bootstrap-deps";
-              paths = [
-                pkgsLinux.gnupg
-                pkgsLinux.libnotify
-                pkgsLinux.sops
-                pkgsLinux.ssh-to-age
-                pkgsLinux.uv
-                (mkTreefmtWrapper systems.linux pkgsLinux)
-              ];
+              paths = map (bootstrapToolPath systems.linux pkgsLinux) (
+                bootstrapToolsForPlatform "provision" "linux"
+              );
+              passthru.toolNames = bootstrapToolsForPlatform "provision" "linux";
+            };
+            bootstrap-check-deps = pkgsLinux.symlinkJoin {
+              name = "bootstrap-check-deps";
+              paths = map (bootstrapToolPath systems.linux pkgsLinux) (bootstrapToolsForPlatform "check" "linux");
+              passthru.toolNames = bootstrapToolsForPlatform "check" "linux";
             };
             nucleus-apps = nucleusAppsJson;
           }
