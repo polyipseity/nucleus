@@ -1014,7 +1014,8 @@ let
     treefmt = {
       category = "cli";
       nixpkgs = "treefmt";
-    };
+    }
+    // lib.optionalAttrs (treefmtPackage != null) { nixpkgsPackage = treefmtPackage; };
     ty = {
       category = "cli";
       homebrew = {
@@ -1401,8 +1402,7 @@ let
     # WHY: the flake overlay is the only source, and a plain nixpkgs eval
     # (the nixos-generators guest) does not carry it.
     ++ (lib.optionals (pkgs ? camillagui-backend) [ pkgs.camillagui-backend ])
-    ++ (lib.optionals (pkgs ? rimsort) [ pkgs.rimsort ])
-    ++ lib.optional (treefmtPackage != null) treefmtPackage;
+    ++ (lib.optionals (pkgs ? rimsort) [ pkgs.rimsort ]);
 in
 {
   options.nucleus.packages.selection = {

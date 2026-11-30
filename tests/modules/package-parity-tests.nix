@@ -252,6 +252,20 @@ let
     builtins.length extractedNames == builtins.length (lib.unique extractedNames)
   ) "No duplicate package names in managedPackages";
 
+  # treefmt is carried by the managedPackages registry entry (via nixpkgsPackage
+  # when a wrapper is passed), not as a separate sharedPackages append. A second
+  # carrier collides in buildEnv's paths.
+  test_treefmt_single_carrier =
+    let
+      treefmtBlock = entryBlocks.treefmt or "";
+      separateAppend = "++ lib.optional (treefmtPackage != null) treefmtPackage";
+      hasNixpkgsPackageHook =
+        lib.hasInfix "nixpkgsPackage = treefmtPackage" treefmtBlock
+        && lib.hasInfix "treefmtPackage != null" treefmtBlock;
+    in
+    assert' (!lib.hasInfix separateAppend coreModuleText && hasNixpkgsPackageHook)
+      "managedPackages.treefmt must be the single treefmt carrier: the separate sharedPackages append must be absent and the treefmt entry must carry nixpkgsPackage = treefmtPackage when treefmtPackage != null";
+
   # deep-filter must be registered as a managed POSIX package.
   test_deep_filter_registered = assert' (builtins.elem "deep-filter" extractedNames) "managedPackages must include deep-filter";
 
@@ -400,6 +414,7 @@ let
     test_entry_names_valid
     test_registry_names_sorted
     test_no_duplicate_names
+    test_treefmt_single_carrier
     test_deep_filter_registered
     test_libnotify_registered_for_linux
     test_managed_nixpkgs_attrs_resolve
