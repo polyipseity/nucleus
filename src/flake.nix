@@ -733,11 +733,13 @@
       mkTreefmtWrapper = _system: pkgs: treefmt-nix.lib.mkWrapper pkgs ./treefmt.nix;
 
       # The env file is the single declaration of bootstrap membership. Both
-      # attrs below are derived from its ordered keys, split at the section
-      # markers; neither attr carries a hand-maintained tool list.
+      # families below are derived from its ordered keys, split at the section
+      # markers; neither family carries a hand-maintained tool list.
       bootstrapEnvLines = builtins.split "\n" (builtins.readFile ../scripts/bootstrap-versions.env);
-      bootstrapProvisionMarker = "# --- PROVISION: always installed -------------------------------------------";
-      bootstrapCheckMarker = "# --- CHECK-ONLY: installed only with --with-check-deps ----------------------";
+      bootstrapPosixProvisionMarker = "# --- PROVISION: POSIX -----------------------------------------------------";
+      bootstrapPosixCheckMarker = "# --- CHECK-ONLY: POSIX ----------------------------------------------------";
+      bootstrapWindowsProvisionMarker = "# --- PROVISION: WINDOWS ---------------------------------------------------";
+      bootstrapWindowsCheckMarker = "# --- CHECK-ONLY: WINDOWS --------------------------------------------------";
       bootstrapKeyLine =
         line:
         builtins.isString line
@@ -764,10 +766,14 @@
         builtins.foldl'
           (
             state: line:
-            if line == bootstrapProvisionMarker then
-              state // { section = "provision"; }
-            else if line == bootstrapCheckMarker then
-              state // { section = "check"; }
+            if line == bootstrapPosixProvisionMarker then
+              state // { section = "posixProvision"; }
+            else if line == bootstrapPosixCheckMarker then
+              state // { section = "posixCheck"; }
+            else if line == bootstrapWindowsProvisionMarker then
+              state // { section = "windowsProvision"; }
+            else if line == bootstrapWindowsCheckMarker then
+              state // { section = "windowsCheck"; }
             else if state.section == null || !(bootstrapKeyLine line) then
               state
             else
@@ -775,8 +781,10 @@
           )
           {
             section = null;
-            provision = [ ];
-            check = [ ];
+            posixProvision = [ ];
+            posixCheck = [ ];
+            windowsProvision = [ ];
+            windowsCheck = [ ];
           }
           bootstrapEnvLines;
       bootstrapToolFromKey =
@@ -807,8 +815,18 @@
           key = "NUCLEUS_${builtins.replaceStrings [ "-" ] [ "_" ] (nixpkgs.lib.strings.toUpper tool)}_SCOPE";
         in
         if builtins.hasAttr key bootstrapEnvValues then builtins.getAttr key bootstrapEnvValues else null;
+      bootstrapFamilySection =
+        family: section:
+        let
+          familyPrefix = if family == "windows" then "windows" else "posix";
+          sectionSuffix = if section == "check" then "Check" else "Provision";
+        in
+        "${familyPrefix}${sectionSuffix}";
       bootstrapToolsForPlatform =
         section: platform:
+        let
+          family = if platform == "windows" then "windows" else "posix";
+        in
         builtins.filter (
           tool:
           tool != "nix"
@@ -818,7 +836,7 @@
             in
             scope == null || scope == platform
           )
-        ) (bootstrapSectionTools section);
+        ) (bootstrapSectionTools (bootstrapFamilySection family section));
       # WHY yq is the go implementation in nixpkgs; other tools keep their
       # env-file name as the attr name.
       bootstrapNixpkgsAttr = tool: if tool == "yq" then "yq-go" else tool;

@@ -527,7 +527,7 @@ test_bootstrap_provisions_libnotify_for_linux_only() {
   _linux="$(mktemp)"
   sed -n '/bootstrap-deps = pkgsMac.symlinkJoin/,/};/p' "$_flake" >"$_mac"
   sed -n '/bootstrap-deps = pkgsLinux.symlinkJoin/,/};/p' "$_flake" >"$_linux"
-  _provision="$(awk -v start='# --- PROVISION: always installed -------------------------------------------' '
+  _provision="$(awk -v start='# --- PROVISION: POSIX -----------------------------------------------------' '
     $0 == start { inside = 1; next }
     /^# ---/ { inside = 0 }
     inside { print }

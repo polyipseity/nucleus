@@ -106,8 +106,8 @@ if ($isAdmin -and -not $ForceAdmin) {
 }
 
 $VersionsFilePath = Join-Path -Path $PSScriptRoot -ChildPath "bootstrap-versions.env"
-$BootstrapProvisionMarker = '# --- PROVISION: always installed -------------------------------------------'
-$BootstrapCheckMarker = '# --- CHECK-ONLY: installed only with --with-check-deps ----------------------'
+$BootstrapWindowsProvisionMarker = '# --- PROVISION: WINDOWS ---------------------------------------------------'
+$BootstrapWindowsCheckMarker = '# --- CHECK-ONLY: WINDOWS --------------------------------------------------'
 
 function Get-RequiredVersionSetting {
   <#
@@ -210,7 +210,7 @@ function Import-BootstrapSectionToolList {
     [string]$Section
   )
 
-  $marker = if ($Section -eq 'provision') { $BootstrapProvisionMarker } else { $BootstrapCheckMarker }
+  $marker = if ($Section -eq 'provision') { $BootstrapWindowsProvisionMarker } else { $BootstrapWindowsCheckMarker }
   $tools = [System.Collections.Generic.List[string]]::new()
   $inside = $false
   foreach ($line in Get-Content -LiteralPath $VersionsFilePath) {
@@ -576,16 +576,11 @@ $gnupgDate = Get-RequiredVersionSetting -Settings $BootstrapVersions -Key "NUCLE
 $gnupgHash = Get-RequiredVersionSetting -Settings $BootstrapVersions -Key "NUCLEUS_GNUPG_INSTALLER_SHA256"
 $provisionTools = Import-BootstrapSectionToolList -Section 'provision'
 
-# --- PROVISION: always installed -------------------------------------------
+# --- PROVISION: WINDOWS ---------------------------------------------------
 foreach ($tool in $provisionTools) {
   switch ($tool) {
     'bun' { Install-BootstrapWingetTool -Id 'Oven-sh.Bun' -Version (Get-BootstrapToolVersion -Tool 'bun') }
     'gnupg' { Install-GnuPGDirect -Version $gnupgVersion -InstallerDate $gnupgDate -InstallerSha256 $gnupgHash }
-    'libnotify' {
-      # WHY: notify-send is Linux-only; the shared key has scope=linux and the
-      # POSIX bootstrap mounts pkgs.libnotify there.
-      Write-NucleusInfo "libnotify is Linux-only; no Windows install."
-    }
     'packer' { Install-BootstrapWingetTool -Id 'Hashicorp.Packer' -Version (Get-BootstrapToolVersion -Tool 'packer') }
     'sops' { Install-BootstrapWingetTool -Id 'SecretsOPerationS.SOPS' -Version (Get-BootstrapToolVersion -Tool 'sops') }
     'ssh-to-age' {
@@ -647,7 +642,7 @@ if ($env:GITHUB_PATH) {
     # the check pipeline; the resolver in check step 13 prefers it on apply.
     Add-Content -Path $env:GITHUB_PATH -Value $harnessPythonSetup.VenvScriptsDir
 }
-# --- CHECK-ONLY: installed only with --with-check-deps ----------------------
+# --- CHECK-ONLY: WINDOWS --------------------------------------------------
 # Same WinGet IDs as src/hosts/Windows/system/packages.dsc.yml; the two Python
 # packages have no WinGet ID and come from the uv installed above. Every tool
 # here is installed only when the check route is explicitly requested.

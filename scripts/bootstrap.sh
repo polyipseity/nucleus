@@ -38,8 +38,8 @@ target_user="${NUCLEUS_TARGET_USER:-}"
 with_check_deps="${NUCLEUS_BOOTSTRAP_CHECK_DEPS:-false}"
 _apply_args=""
 
-BOOTSTRAP_PROVISION_MARKER='# --- PROVISION: always installed -------------------------------------------'
-BOOTSTRAP_CHECK_MARKER='# --- CHECK-ONLY: installed only with --with-check-deps ----------------------'
+BOOTSTRAP_POSIX_PROVISION_MARKER='# --- PROVISION: POSIX -----------------------------------------------------'
+BOOTSTRAP_POSIX_CHECK_MARKER='# --- CHECK-ONLY: POSIX ----------------------------------------------------'
 
 usage() {
   usage_std "bootstrap.sh" "[-h|--help] [--apply|--no-apply] [--ai-sync|--no-ai-sync] [--replica-sync|--no-replica-sync] [--with-check-deps] [--force-admin] [--target-user=<name>] [-- <apply-args>...]" "Installs Nix (if absent) and the Nix-managed bootstrap dependencies. By default installs dependencies only. Pass --with-check-deps to add the check-only dependencies, or --apply to also run the apply flow."
@@ -192,8 +192,8 @@ verify_bootstrap_deps() {
 
   for _section in $_sections; do
     case "$_section" in
-    provision) _marker="$BOOTSTRAP_PROVISION_MARKER" ;;
-    check) _marker="$BOOTSTRAP_CHECK_MARKER" ;;
+    provision) _marker="$BOOTSTRAP_POSIX_PROVISION_MARKER" ;;
+    check) _marker="$BOOTSTRAP_POSIX_CHECK_MARKER" ;;
     esac
     while IFS= read -r _key; do
       [ -n "$_key" ] || continue

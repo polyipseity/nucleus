@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# Task 17: bootstrap-versions.env is the exact, bidirectional bootstrap set.
-# The four conditions for these structural assertions: (1) no behavioural
-# enforcement point exists for membership across three installers, (2) matches
-# anchor to section markers, key syntax and declared tool lists, (3) every
-# failure names the missing or undeclared tool, and (4) no other suite compares
-# env keys with installer lists. The flake attrs are derived from the same env
-# file; this suite proves neither installer can drift from it.
+# Bootstrap-versions.env is the exact, bidirectional bootstrap set split into
+# two platform families (POSIX, Windows). The four conditions for these
+# structural assertions: (1) no behavioural enforcement point exists for
+# membership across three installers, (2) matches anchor to section markers,
+# key syntax and declared tool lists, (3) every failure names the missing or
+# undeclared tool, and (4) no other suite compares env keys with installer
+# lists. The flake attrs are derived from the same env file; this suite proves
+# neither installer can drift from it.
 set -euo pipefail
 
 SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)"
@@ -29,19 +30,23 @@ SPEC="$REPO_ROOT/src/modules/completions/nucleus-cli-spec.json"
 CI="$REPO_ROOT/.github/workflows/ci.yml"
 COMPLETIONS="$REPO_ROOT/src/scripts/completions/gen-completions.sh"
 
-MARKER_PROVISION='# --- PROVISION: always installed -------------------------------------------'
-MARKER_CHECK='# --- CHECK-ONLY: installed only with --with-check-deps ----------------------'
+MARKER_POSIX_PROVISION='# --- PROVISION: POSIX -----------------------------------------------------'
+MARKER_POSIX_CHECK='# --- CHECK-ONLY: POSIX ----------------------------------------------------'
+MARKER_WINDOWS_PROVISION='# --- PROVISION: WINDOWS ---------------------------------------------------'
+MARKER_WINDOWS_CHECK='# --- CHECK-ONLY: WINDOWS --------------------------------------------------'
 
-PROVISION_TOOLS='bun gnupg libnotify packer sops ssh-to-age treefmt uv'
-CHECK_TOOLS='actionlint check-jsonschema pinact shfmt taplo yamllint yq zizmor'
+POSIX_PROVISION_TOOLS='bun gnupg libnotify packer sops ssh-to-age treefmt uv'
+POSIX_CHECK_TOOLS='actionlint check-jsonschema pinact shfmt taplo yamllint yq zizmor'
+WINDOWS_PROVISION_TOOLS='bun gnupg packer sops ssh-to-age treefmt uv'
+WINDOWS_CHECK_TOOLS='actionlint check-jsonschema pinact shfmt taplo yamllint yq zizmor'
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/empty-home"
 
-section 1 "one env file with two non-empty, exact sections"
+section 1 "one env file with four non-empty, family-scoped sections"
 
-for _marker in "$MARKER_PROVISION" "$MARKER_CHECK"; do
+for _marker in "$MARKER_POSIX_PROVISION" "$MARKER_POSIX_CHECK" "$MARKER_WINDOWS_PROVISION" "$MARKER_WINDOWS_CHECK"; do
   if grep -Fxq -- "$_marker" "$ENV_FILE"; then
     assert_pass "env file declares section marker: $_marker"
   else
@@ -56,14 +61,22 @@ extract_section() { # <marker>
     inside && /^[A-Z][A-Z0-9_]*=/ { sub(/=.*/, ""); print }
   ' "$ENV_FILE"
 }
-provision_keys="$(extract_section "$MARKER_PROVISION")"
-check_keys="$(extract_section "$MARKER_CHECK")"
 
-if [ -n "$provision_keys" ] && [ -n "$check_keys" ]; then
-  assert_pass "both env sections contain keys"
-else
-  assert_fail "both env sections contain keys" "provision=$(printf '%s' "$provision_keys" | wc -l | tr -d ' ') keys, check=$(printf '%s' "$check_keys" | wc -l | tr -d ' ') keys"
-fi
+posix_provision_keys="$(extract_section "$MARKER_POSIX_PROVISION")"
+posix_check_keys="$(extract_section "$MARKER_POSIX_CHECK")"
+windows_provision_keys="$(extract_section "$MARKER_WINDOWS_PROVISION")"
+windows_check_keys="$(extract_section "$MARKER_WINDOWS_CHECK")"
+
+for _family in posix windows; do
+  for _kind in provision check; do
+    _keys_var="${_family}_${_kind}_keys"
+    if [ -n "${!_keys_var}" ]; then
+      assert_pass "$_family $_kind section contains keys"
+    else
+      assert_fail "$_family $_kind section contains keys" "no keys found in $_family $_kind section"
+    fi
+  done
+done
 
 outside_keys="$(awk '
   /^# ---/ { in_section = 1; next }
@@ -89,7 +102,7 @@ key_tool() { # <KEY> -> tool slug
   printf '%s\n' "$_key" | tr '[:upper:]' '[:lower:]' | tr '_' '-'
 }
 
-section_keys_to_tools() { # <keys Text>
+section_keys_to_tools() { # <keys text>
   printf '%s\n' "$1" | while IFS= read -r _key; do
     [ -n "$_key" ] || continue
     case "$_key" in
@@ -98,28 +111,53 @@ section_keys_to_tools() { # <keys Text>
     key_tool "$_key"
   done | LC_ALL=C sort -u
 }
-require_provision_key() { # <tool>
-  local _tool="$1" _token
+
+require_section_key() { # <family> <kind> <keys text> <tool>
+  local _family="$1" _kind="$2" _keys="$3" _tool="$4" _token
   _token="${_tool^^}"
   _token="${_token//-/_}"
-  if printf '%s\n' "$provision_keys" | grep -Eq "^NUCLEUS_.*${_token}" >/dev/null; then
-    assert_pass "provision section declares $_tool"
+  if printf '%s\n' "$_keys" | grep -Eq "^NUCLEUS_.*${_token}" >/dev/null; then
+    assert_pass "$_family $_kind section declares $_tool"
   else
-    assert_fail "provision section declares $_tool" "no provision-section key names $_tool"
+    assert_fail "$_family $_kind section declares $_tool" "no $_family $_kind key names $_tool"
   fi
 }
-require_check_key() { # <tool>
-  local _tool="$1" _token
-  _token="${_tool^^}"
-  _token="${_token//-/_}"
-  if printf '%s\n' "$check_keys" | grep -Eq "^NUCLEUS_.*${_token}" >/dev/null; then
-    assert_pass "check-only section declares $_tool"
-  else
-    assert_fail "check-only section declares $_tool" "no check-only-section key names $_tool"
-  fi
-}
-for _tool in $PROVISION_TOOLS; do require_provision_key "$_tool"; done
-for _tool in $CHECK_TOOLS; do require_check_key "$_tool"; done
+
+for _tool in $POSIX_PROVISION_TOOLS; do
+  require_section_key "posix" "provision" "$posix_provision_keys" "$_tool"
+done
+for _tool in $POSIX_CHECK_TOOLS; do
+  require_section_key "posix" "check" "$posix_check_keys" "$_tool"
+done
+for _tool in $WINDOWS_PROVISION_TOOLS; do
+  require_section_key "windows" "provision" "$windows_provision_keys" "$_tool"
+done
+for _tool in $WINDOWS_CHECK_TOOLS; do
+  require_section_key "windows" "check" "$windows_check_keys" "$_tool"
+done
+
+if printf '%s\n' "$posix_provision_keys" | grep -Eq '^NUCLEUS_NIX_INSTALLER_SHA256$' &&
+  printf '%s\n' "$posix_provision_keys" | grep -Eq '^NUCLEUS_NIX_INSTALLER_URL$'; then
+  assert_pass "POSIX provision declares Nix installer keys"
+else
+  assert_fail "POSIX provision declares Nix installer keys" "missing NUCLEUS_NIX_INSTALLER_SHA256 or NUCLEUS_NIX_INSTALLER_URL"
+fi
+if printf '%s\n' "$windows_provision_keys" | grep -Eq '^NUCLEUS_NIX_INSTALLER_'; then
+  assert_fail "Windows provision has no Nix installer keys" "$(printf '%s\n' "$windows_provision_keys" | grep '^NUCLEUS_NIX_INSTALLER_' | tr '\n' ' ')"
+else
+  assert_pass "Windows provision has no Nix installer keys"
+fi
+_windows_provision_tools="$(section_keys_to_tools "$windows_provision_keys")"
+if printf '%s\n' "$_windows_provision_tools" | grep -qx 'nix'; then
+  assert_fail "Windows tool list shows no nix" "derived Windows provision tools contain nix"
+else
+  assert_pass "Windows tool list shows no nix"
+fi
+if printf '%s\n' "$windows_provision_keys" | grep -Eq '^NUCLEUS_LIBNOTIFY_'; then
+  assert_fail "Windows provision has no libnotify keys" "$(printf '%s\n' "$windows_provision_keys" | grep '^NUCLEUS_LIBNOTIFY_' | tr '\n' ' ')"
+else
+  assert_pass "Windows provision has no libnotify keys"
+fi
 
 section 2 "flake tool lists and env keys are bidirectionally equal"
 
@@ -165,11 +203,11 @@ compare_tool_sets() { # <label> <expected tools text> <actual tools text>
 }
 
 for _system in x86_64-linux aarch64-darwin; do
-  for _pair in 'bootstrap-deps:provision:Linux' 'bootstrap-check-deps:check:Linux'; do
+  for _pair in 'bootstrap-deps:posixProvision:Linux' 'bootstrap-check-deps:posixCheck:Linux'; do
     _attr="${_pair%%:*}" _rest="${_pair#*:}" _pkgs="${_pair##*:}"
     _section="${_rest%%:*}"
-    _expected="$(section_keys_to_tools "$([ "$_section" = provision ] && printf '%s\n' "$provision_keys" || printf '%s\n' "$check_keys")")"
-    if [ "$_system" = aarch64-darwin ] && [ "$_section" = provision ]; then
+    _expected="$(section_keys_to_tools "$([ "$_section" = posixProvision ] && printf '%s\n' "$posix_provision_keys" || printf '%s\n' "$posix_check_keys")")"
+    if [ "$_system" = aarch64-darwin ] && [ "$_section" = posixProvision ]; then
       _expected="$(printf '%s\n' "$_expected" | grep -vx 'libnotify' || true)"
     fi
     if _actual="$(nix_tools "$_attr" "$_system")"; then
@@ -185,7 +223,7 @@ done
 if grep -Eq '^NUCLEUS_LIBNOTIFY_SCOPE=linux$' "$ENV_FILE"; then
   assert_pass "libnotify scope key declares linux"
 else
-  assert_fail "libnotify scope key declares linux" "missing NUCLEUS_LIBNOTIFY_SCOPE=linux in provision section"
+  assert_fail "libnotify scope key declares linux" "missing NUCLEUS_LIBNOTIFY_SCOPE=linux in POSIX provision section"
 fi
 _linux_tools="$(nix_tools bootstrap-deps x86_64-linux 2>/dev/null || true)"
 _mac_tools="$(nix_tools bootstrap-deps aarch64-darwin 2>/dev/null || true)"
@@ -199,36 +237,35 @@ section 3 "PowerShell install routing follows the same sections"
 
 # shellcheck disable=SC2016 # reason: grepping for the literal removed variable name.
 if grep -q '\$checkTools' "$PS_INSTALLER"; then
-  for _tool in $CHECK_TOOLS; do
+  for _tool in $WINDOWS_CHECK_TOOLS; do
     assert_fail "check tool $_tool is installed from a declared key" "hardcoded \$checkTools block in $PS_INSTALLER bypasses the env file"
   done
 else
   assert_pass "bootstrap.ps1 has no hardcoded \$checkTools list"
 fi
 
-if grep -Fq -- "$MARKER_PROVISION" "$PS_INSTALLER" && grep -Fq -- "$MARKER_CHECK" "$PS_INSTALLER"; then
+if grep -Fq -- "$MARKER_WINDOWS_PROVISION" "$PS_INSTALLER" && grep -Fq -- "$MARKER_WINDOWS_CHECK" "$PS_INSTALLER"; then
   assert_pass "bootstrap.ps1 declares provision and check-only install section markers"
-  awk -v start="$MARKER_PROVISION" -v stop="$MARKER_CHECK" '
+  awk -v start="$MARKER_WINDOWS_PROVISION" -v stop="$MARKER_WINDOWS_CHECK" '
     { sub(/\r$/, "") }
     $0 == start { inside = 1; next }
     $0 == stop { inside = 0 }
     inside { print }
   ' "$PS_INSTALLER" >"$tmp/ps-provision.txt"
-  awk -v start="$MARKER_CHECK" '
+  awk -v start="$MARKER_WINDOWS_CHECK" '
     { sub(/\r$/, "") }
     $0 == start { inside = 1; next }
     inside && /^# ---/ { inside = 0 }
     inside { print }
   ' "$PS_INSTALLER" >"$tmp/ps-check.txt"
-  for _tool in $PROVISION_TOOLS; do
-    [ "$_tool" = nix ] && continue
+  for _tool in $WINDOWS_PROVISION_TOOLS; do
     if grep -Fiq -- "'$_tool'" "$tmp/ps-provision.txt"; then
       assert_pass "bootstrap.ps1 routes provision tool $_tool unconditionally"
     else
       assert_fail "bootstrap.ps1 routes provision tool $_tool unconditionally" "no '$_tool' case in provision install section"
     fi
   done
-  for _tool in $CHECK_TOOLS; do
+  for _tool in $WINDOWS_CHECK_TOOLS; do
     if grep -Fiq -- "'$_tool'" "$tmp/ps-check.txt"; then
       assert_pass "bootstrap.ps1 routes check tool $_tool from the check-only section"
     else
@@ -251,13 +288,13 @@ fi
 
 section 4 "host tokens and catalog coverage"
 
-if printf '%s\n' "$provision_keys" "$check_keys" | grep -v '^NUCLEUS_LIBNOTIFY_SCOPE=linux$' | grep -Eqi 'MACOS|LINUX|WINDOWS|DARWIN'; then
-  assert_fail "no key carries a host token" "$(printf '%s\n' "$provision_keys" "$check_keys" | grep -Ei 'MACOS|LINUX|WINDOWS|DARWIN' | tr '\n' ' ')"
+if printf '%s\n' "$posix_provision_keys" "$posix_check_keys" "$windows_provision_keys" "$windows_check_keys" | grep -v '^NUCLEUS_LIBNOTIFY_SCOPE=linux$' | grep -Eqi 'MACOS|LINUX|WINDOWS|DARWIN'; then
+  assert_fail "no key carries a host token" "$(printf '%s\n' "$posix_provision_keys" "$posix_check_keys" "$windows_provision_keys" "$windows_check_keys" | grep -Ei 'MACOS|LINUX|WINDOWS|DARWIN' | tr '\n' ' ')"
 else
   assert_pass "no key carries a host token"
 fi
 
-for _tool in $(printf '%s\n' "$provision_keys" "$check_keys" | while IFS= read -r _key; do
+for _tool in $(printf '%s\n' "$posix_provision_keys" "$posix_check_keys" "$windows_provision_keys" "$windows_check_keys" | while IFS= read -r _key; do
   case "$_key" in NUCLEUS_NIX_INSTALLER_*) continue ;; esac
   key_tool "$_key"
 done | LC_ALL=C sort -u); do

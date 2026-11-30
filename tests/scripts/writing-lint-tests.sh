@@ -421,7 +421,7 @@ _t_ci_provisions_and_caches_uv() {
   sed -n '/bootstrap-deps = pkgsMac.symlinkJoin/,/};/p' "$_flake" >"$_mac_bootstrap"
   sed -n '/bootstrap-deps = pkgsLinux.symlinkJoin/,/};/p' "$_flake" >"$_linux_bootstrap"
   cp "$_ci" "$_ci_extract"
-  _provision="$(awk -v start='# --- PROVISION: always installed -------------------------------------------' '
+  _provision="$(awk -v start='# --- PROVISION: POSIX -----------------------------------------------------' '
     $0 == start { inside = 1; next }
     /^# ---/ { inside = 0 }
     inside { print }
