@@ -90,7 +90,7 @@ in
           "with" = w;
         }) autocorrectWords;
 
-        TISCapslockLanguageSwitch = true;
+        TISCapslockLanguageSwitch = false;
       };
 
       "com.apple.ActivityMonitor" = {
