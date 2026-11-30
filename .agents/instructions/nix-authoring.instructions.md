@@ -6,7 +6,7 @@ applyTo: "src/**/*.nix, src/modules/**/*.nix, src/hosts/**/*.nix"
 
 # Nix authoring
 
-# Upstream workarounds registry: .agents/instructions/upstream-workarounds.instructions.md
+## Upstream workarounds registry: .agents/instructions/upstream-workarounds.instructions.md
 
 Every flake input follows nixpkgs; keep `username` and system strings in the top `let`; `allowUnfree` only in `mkPkgs`; run `nix flake lock` from `src/` after input changes; no `builtins.fetchTarball` for pinned inputs. Every host imports `../../modules/core.nix`; POSIX hosts import `../../modules/posix` but not `posix/security.nix`, which NixOS imports directly. Keep drivers and kernel args in host files, `system.stateVersion` at bootstrap value, and real `hardware-configuration.nix` after first install.
 

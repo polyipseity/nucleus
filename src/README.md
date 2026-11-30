@@ -44,7 +44,7 @@ Nucleus owns at most **two native roots per host**: one USER root and one SYSTEM
 
 **Hard rule: nucleus code references only root paths** (`<root>/logs`, `<root>/state`, `<root>/config`, `<root>/run`, `<root>/caddy`). The physical conventional locations (`/var/log/nucleus`, `~/Library/Logs/nucleus`, `/run/nucleus`, `~/.local/state/nucleus`, …) are reached only via root→conventional symlinks created by activation (and by systemd `StateDirectory`/`LogsDirectory`/`RuntimeDirectory`). They must never appear in service runtime code. Symlink direction is fixed: `~/.nucleus` → roots, and roots → conventional targets. Never reversed. `~/.nucleus` is never a data root and is never written to by services.
 
-```
+```text
 macOS
   ~/.nucleus/user    -> ~/Library/Application Support/nucleus
   ~/.nucleus/system  -> /Library/Application Support/nucleus

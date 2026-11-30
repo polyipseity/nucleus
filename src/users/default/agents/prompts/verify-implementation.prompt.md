@@ -40,7 +40,7 @@ Then stop, present the findings and the remediation plan, and remind the user to
 
 ## Output format
 
-```
+```text
 ## Verification result: OK
 
 Plan "<title>" is fully implemented.
@@ -50,7 +50,7 @@ Plan "<title>" is fully implemented.
 - Phase 2: <summary>: verified
 ```
 
-```
+```text
 ## Verification result: GAPS FOUND
 
 ### Missing or incomplete

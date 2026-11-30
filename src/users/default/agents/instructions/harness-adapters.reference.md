@@ -55,7 +55,6 @@ On Windows, apply writes the gateway autostart to the HKCU Run value `nucleus-he
 
 The machine-checked capability matrix is `src/modules/configs/harness-capabilities.json` (schema `harness-capabilities.schema.json`); truthfulness rules are enforced by `tests/scripts/harness-capability-truth-tests.sh`.
 
-
 Commands and modes, where implemented: `/continue`, `/copy-user-prompt [sent|queued|pick]`, `/repeat-user-prompt [sent|queued|pick]` (default `sent`). `pick` resolves by the harness-specific implementation described below; cancel/empty states are one-line/no-op as implemented.
 
 | Harness | Status | Implementation / evidence | Notes |
@@ -78,7 +77,7 @@ Pi derives the command name from the filename, so `commit-staged.prompt.md` is i
 | Harness | Injection hook | Recording | Notes |
 | --- | --- | --- | --- |
 | Pi | `context` event in `src/users/default/pi/extensions/sandbox-context.ts` when the last message is a user message (`--format text`) | Yes | Session id defaults to `default` when unavailable. |
-| Claude Code | `UserPromptSubmit` hook in `src/users/default/claude/settings.json` (`--format claude`, `hookSpecificOutput.additionalContext`) | Yes | Verified against Claude Code hooks documentation: `UserPromptSubmit` hooks inject prompt-visible context via `{"hookSpecificOutput":{"hookEventName":"UserPromptSubmit","additionalContext":"..."}}` (https://code.claude.com/docs/en/hooks-guide, "Automate actions with hooks" JSON output example). |
+| Claude Code | `UserPromptSubmit` hook in `src/users/default/claude/settings.json` (`--format claude`, `hookSpecificOutput.additionalContext`) | Yes | Verified against Claude Code hooks documentation: `UserPromptSubmit` hooks inject prompt-visible context via `{"hookSpecificOutput":{"hookEventName":"UserPromptSubmit","additionalContext":"..."}}` (<https://code.claude.com/docs/en/hooks-guide>, "Automate actions with hooks" JSON output example). |
 | Cursor | None wired | Yes, via `harness decide-call`/`harness continue-turn` side effects (`--format check`) | `beforeSubmitPrompt` prompt-visible context injection protocol was not verified for prompt-visible context injection in this repository, so no prompt-injection hook is wired and `--format cursor` records without emitting. Missing prompt-injection hook: a verified `beforeSubmitPrompt` (or equivalent) prompt-visible context-injection protocol. |
 | VS Code Copilot | None | Yes, via `harness decide-call`/`harness continue-turn` side effects (`--format check`) | No prompt-submission context-injection hook is available in the configured hook set (`PreToolUse`/`Stop` only). Missing hook: a prompt-submission context-injection hook. |
 | OpenCode | None wired | Yes, best-effort via `src/users/default/opencode/plugins/harness-notify/server.js` (`harness report-sandbox opencode --format check` on observed v2 bus events) | Prompt-visible context injection hook not verified for the v2 plugin/TUI contract; prompt injection remains record-only. |

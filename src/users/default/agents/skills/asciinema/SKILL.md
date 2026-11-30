@@ -252,6 +252,7 @@ processAsciicast('input.cast', 'ai_ready_timeline.md');
 ```
 
 **Caveats**:
+
 - `@xterm/headless` is experimental per its own docs. The API may change between versions.
 - Requires Node.js 18+.
 
@@ -274,6 +275,7 @@ grep '"o"' recording.cast | cut -d, -f1 | tr -d '[' | head -20  # timestamps onl
 ```
 
 Common quirks:
+
 - **Bulk data at t=0**: Most terminals dump the entire initial state at `0.000` seconds. The actual animation may be a short burst (e.g., 0.050–0.072s). You must replay through a terminal emulator to resolve it.
 - **Scrollback**: Default avt `save_screen` captures 100 history lines. Use `scrollback_limit(0)` for visible screen only.
 

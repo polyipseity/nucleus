@@ -10,7 +10,6 @@ The machine-checked capability matrix is `src/modules/configs/harness-capabiliti
 
 Every harness also declares `notifications`: each row names a contract event (`needs-input`, `approval`, `done`), the surface, and the tracked adapter path that invokes `nucleus-utils harness send-notification` or `nucleus-utils harness continue-turn`. An empty list means the harness has no notification adapter. The truth suite rejects a row whose path is missing or does not reach the contract. The copy-paste recipe for an unmanaged harness is in `harness-adapters.md`.
 
-
 Commands and modes, where implemented: `/continue`, `/copy-user-prompt [sent|queued|pick]`, `/repeat-user-prompt [sent|queued|pick]` (default `sent`). `pick` resolves by the harness-specific implementation described below; cancel/empty states are one-line/no-op as implemented.
 
 | Harness | Status | Implementation / evidence | Notes |

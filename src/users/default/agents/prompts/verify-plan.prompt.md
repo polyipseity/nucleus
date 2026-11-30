@@ -38,7 +38,7 @@ With issues: name each problem with its evidence (URLs or search summaries) and 
 
 ## Output format
 
-```
+```text
 ## Verification result: OK
 
 Plan "<title>" verified, no issues found.
@@ -48,7 +48,7 @@ Plan "<title>" verified, no issues found.
 - Phase 2: <summary>: verified
 ```
 
-```
+```text
 ## Verification result: Issues found
 
 Plan "<title>" has <N> issue(s) that should be addressed before implementation.

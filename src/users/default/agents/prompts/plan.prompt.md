@@ -48,7 +48,7 @@ Invoke the checkpoint skill (`skill: "checkpoint"`) first to persist the researc
 
 Frontmatter must match what `implement-plan` expects:
 
-```
+```text
 ---
 status: in-progress
 committed: no

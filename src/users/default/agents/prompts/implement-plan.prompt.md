@@ -23,7 +23,7 @@ If the session memory capability is unavailable, stop and report it. Do not writ
 
 Frontmatter:
 
-```
+```text
 ---
 status: in-progress
 committed: no

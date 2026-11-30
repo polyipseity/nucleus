@@ -38,6 +38,7 @@ When given text to humanize, do this in order:
 Removing patterns is necessary but not sufficient. The rewrite should still sound like a person wrote it.
 
 Use this voice checklist:
+
 - Vary sentence length and rhythm
 - Allow clear perspective (including first person when appropriate)
 - Acknowledge uncertainty or mixed feelings when the source implies them
@@ -335,6 +336,7 @@ Use this voice checklist:
 ### 22. Filler Phrases
 
 **Before → After:**
+
 - "In order to achieve this goal" → "To achieve this"
 - "Due to the fact that it was raining" → "Because it was raining"
 - "At this point in time" → "Now"
@@ -374,14 +376,15 @@ Use this voice checklist:
 2. Mark all matching patterns.
 3. Rewrite the smallest spans needed to fix them.
 4. Final-check that the result:
-  - preserves meaning and factual claims,
-  - sounds natural when read aloud,
-  - uses specific wording over vague claims,
-  - keeps tone and audience fit.
+    - preserves meaning and factual claims,
+    - sounds natural when read aloud,
+    - uses specific wording over vague claims,
+    - keeps tone and audience fit.
 
 ## Output
 
 Return:
+
 1. The rewritten text
 2. An optional brief summary of major edits
 

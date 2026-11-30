@@ -6,7 +6,7 @@ applyTo: "src/**/*.nix, src/modules/**/*.nix, src/hosts/**/*.nix"
 
 # Nix authoring
 
-# Upstream workarounds registry: .agents/instructions/upstream-workarounds.instructions.md
+## Upstream workarounds registry: .agents/instructions/upstream-workarounds.instructions.md
 
 Every input follows nixpkgs (`inputs.<name>.follows = "nixpkgs"`). Keep `username` and system strings in the top `let` of `flake.nix`; `config.allowUnfree = true` only in `mkPkgs`. Run `nix flake lock` from `src/` after input changes; `builtins.fetchTarball` is banned for pinned inputs.
 

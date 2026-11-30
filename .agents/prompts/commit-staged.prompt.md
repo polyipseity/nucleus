@@ -37,7 +37,7 @@ Proceed automatically with best-effort defaults and context.
      echo "<full message>" | (cd "$tmpdir" && bun run commitlint)
      ```
 
-     Copy whichever lockfile exists (`bun.lock`, `package-lock.json`, `yarn.lock`); with no manifest, write a minimal `package.json` carrying `@commitlint/cli` and `@commitlint/config-conventional` instead of the `cp` line. The commitlint config must live inside the temp dir, because `extends` resolves relative to the config file, not the cwd. Use `bun run commitlint`, since no `node` binary is assumed. Never create or modify `package.json`, `bun.lock`, or `node_modules` in the project.
+   Copy whichever lockfile exists (`bun.lock`, `package-lock.json`, `yarn.lock`); with no manifest, write a minimal `package.json` carrying `@commitlint/cli` and `@commitlint/config-conventional` instead of the `cp` line. The commitlint config must live inside the temp dir, because `extends` resolves relative to the config file, not the cwd. Use `bun run commitlint`, since no `node` binary is assumed. Never create or modify `package.json`, `bun.lock`, or `node_modules` in the project.
 
    A structural check of the `type(scope): subject` shape is the last resort, for when bun is unavailable or the temp install cannot complete. On a lint failure, fix the message and re-run, and do not commit until it passes; on a tool error, report it and stop.
 

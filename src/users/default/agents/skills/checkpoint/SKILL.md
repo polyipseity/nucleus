@@ -20,6 +20,7 @@ description: |
 Write a checkpoint file to session memory as `checkpoint-<datetime>.md`. The directory and the operation names come from the session-memory capability, which `~/.agents/instructions/harness-adapters.reference.md` maps for the running harness.
 
 Each checkpoint captures:
+
 - **Standing orders:** the boundary in force, quoted from `~/.agents/instructions/standing-orders.instructions.md`, or `none` when no boundary is active
 - **Step context:** current plan step/phase, plan file path, frontmatter state
 - **Work done:** 2-3 sentence summary of what was accomplished this session

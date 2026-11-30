@@ -4,7 +4,7 @@ This directory stores VM artifacts managed by `nucleus-vm setup`. Lifecycle, pac
 
 ## Layout
 
-```
+```text
 __VM_DIR_DISPLAY__/
 ├── tart/                              : Tart VM store (macOS only; symlinked from ~/.tart)
 ├── src/                               : per-guest-type source payloads and build outputs

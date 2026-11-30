@@ -6,7 +6,7 @@ applyTo: "src/modules/**/*.json, src/modules/**/*.nix, src/hosts/**/*.nix, src/h
 
 # Cross-host feature parity
 
-# Upstream workarounds registry: .agents/instructions/upstream-workarounds.instructions.md
+## Upstream workarounds registry: .agents/instructions/upstream-workarounds.instructions.md
 
 Same capability on every host. Shared POSIX behavior lives in `src/modules/` or `src/scripts/`; Windows uses PowerShell under `src/platforms/Windows/modules/` with orchestration-only `apply.ps1`, never `.sh` paths. A difference needs `# WHY:`. Evaluate MacBook, NixOS, and Windows before writing and implement all applicable hosts together; state implemented, already in parity, or not practical yet. Sweep packages, tooling, security, desktop, remote access, secrets, editor, git, power, network, and automation.
 

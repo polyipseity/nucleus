@@ -35,6 +35,7 @@ When reporting a commit, also verify the message was humanized: subject around 5
 Why: a failed commit means HEAD did not move. `git commit --amend` modifies whatever HEAD currently points to, which is a pre-existing commit, not the one the user tried to create. This destroys history by altering an existing commit.
 
 The ONLY safe use of `git commit --amend`:
+
 1. A `git commit` just succeeded (exit code 0).
 2. Verification confirmed the hash is new.
 3. The user needs to amend the message of that NEW commit.
@@ -45,6 +46,7 @@ The ONLY safe use of `git commit --amend`:
 When a commit fails (pre-commit hook, commitlint, etc.), the commit was NOT created. HEAD is still at the previous commit.
 
 Recovery:
+
 1. Read the hook output to identify the root cause.
 2. If an auto-formatting hook modified staged files, tell the user to re-stage them: `git add <files>`.
 3. If a lint/validation hook rejected the message, identify the format issue (add type prefix, wrap lines at 72 chars).
