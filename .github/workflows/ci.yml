@@ -164,6 +164,8 @@ jobs:
           REPO_ROOT: ${{ github.workspace }}
         run: |
           set -euo pipefail
+          # Paths mirror nucleus_machine_age_key_path() in src/scripts/lib/lib.sh,
+          # derived from src/modules/services.json systemLogDir.
           case "$(uname -s)" in
             Darwin)
               host=MacBook
@@ -189,7 +191,7 @@ jobs:
           trap 'rm -rf -- "$tmpdir"' EXIT
 
           # shellcheck disable=SC2016 # reason: bash -c body is intentionally single-quoted; variables expand in the inner shell.
-          nix shell nixpkgs#age nixpkgs#sops --command bash -euo pipefail -c '
+          nix shell --inputs-from "$REPO_ROOT/src" nixpkgs#age nixpkgs#sops --command bash -euo pipefail -c '
             tmpdir="$1"
             key_path="$2"
             host="$3"

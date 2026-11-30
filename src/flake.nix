@@ -972,6 +972,8 @@
               pkgs.jq
               pkgs.powershell
               pkgs.ripgrep
+              # WHY: system-config-build decrypts host sops secrets through this runner.
+              pkgs.sops
               # WHY: the runner image ships no zsh, and two suites need it.
               pkgs.zsh
               # WHY: android-config-tests needs zip, which Ubuntu does not ship.

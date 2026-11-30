@@ -4,6 +4,7 @@
 bash_guard_require 5 1 test
 
 register_step "system-config-build" "System config build" run_system_config_build any any sops-machine-key
+register_step_tools "system-config-build" "sops nix jq"
 
 # _sops_secrets_available <host> <repo-root>
 # 0 when every secret in src/hosts/<host>/sops.nix is decryptable from its
