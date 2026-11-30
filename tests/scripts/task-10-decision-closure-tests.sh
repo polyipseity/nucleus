@@ -128,21 +128,30 @@ run_yaml_policy() {
 
 _policy_fixture="$_tmp/yaml-policy"
 mkdir -p "$_policy_fixture"
+(cd "$_policy_fixture" && git init -q)
 printf 'a: 1\n' >"$_policy_fixture/bad.yaml"
+if run_yaml_policy "$_policy_fixture" "$_tmp/untracked.log"; then
+  assert_pass "step 12 ignores an untracked .yaml outside the repo inventory"
+else
+  assert_fail "step 12 ignores an untracked .yaml outside the repo inventory" "$(cat "$_tmp/untracked.log")"
+fi
+
+(cd "$_policy_fixture" && git add bad.yaml)
 if run_yaml_policy "$_policy_fixture" "$_tmp/bad.log" &&
   grep -qF 'bad.yaml' "$_tmp/bad.log"; then
-  assert_fail "step 12 rejects a repo-owned .yaml without an exception" "policy passed"
+  assert_fail "step 12 rejects a tracked .yaml without an exception" "policy passed"
 else
-  assert_pass "step 12 rejects a repo-owned .yaml without an exception"
+  assert_pass "step 12 rejects a tracked .yaml without an exception"
 fi
 
 rm "$_policy_fixture/bad.yaml"
 printf '# WHY: upstream default filename\na: 1\n' >"$_policy_fixture/good.yaml"
 printf 'a: 1\n' >"$_policy_fixture/.sops.yaml"
+(cd "$_policy_fixture" && git add good.yaml .sops.yaml)
 if run_yaml_policy "$_policy_fixture" "$_tmp/good.log"; then
-  assert_pass "step 12 accepts .sops.yaml and an explicit exception comment"
+  assert_pass "step 12 accepts tracked .sops.yaml and an explicit exception comment"
 else
-  assert_fail "step 12 accepts .sops.yaml and an explicit exception comment" "$(cat "$_tmp/good.log")"
+  assert_fail "step 12 accepts tracked .sops.yaml and an explicit exception comment" "$(cat "$_tmp/good.log")"
 fi
 
 finish_tests

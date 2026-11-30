@@ -824,9 +824,12 @@ run_yaml_extension_policy() {
       esac
     done
   else
-    while IFS= read -r -d '' _f; do
-      _candidates+=("${_f#./}")
-    done < <(find . -type f -name '*.yaml' -not -path './.git/*' -print0)
+    # WHY tracked only: the message below says "repo-owned", and an ignored or
+    # untracked .yaml (a writable-symlink target an app rewrites, a local scratch
+    # file) is not repo-owned. The .ps1 twin already used git ls-files.
+    while IFS= read -r _f; do
+      _candidates+=("$_f")
+    done < <(git ls-files -- '*.yaml' | filter_gitignored)
   fi
 
   for _f in "${_candidates[@]}"; do
