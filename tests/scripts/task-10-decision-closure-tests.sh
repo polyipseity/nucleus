@@ -137,11 +137,12 @@ else
 fi
 
 (cd "$_policy_fixture" && git add bad.yaml)
-if run_yaml_policy "$_policy_fixture" "$_tmp/bad.log" &&
-  grep -qF 'bad.yaml' "$_tmp/bad.log"; then
+if run_yaml_policy "$_policy_fixture" "$_tmp/bad.log"; then
   assert_fail "step 12 rejects a tracked .yaml without an exception" "policy passed"
-else
+elif grep -qF "yaml extension policy: 'bad.yaml'" "$_tmp/bad.log"; then
   assert_pass "step 12 rejects a tracked .yaml without an exception"
+else
+  assert_fail "step 12 rejects a tracked .yaml without an exception" "$(cat "$_tmp/bad.log")"
 fi
 
 rm "$_policy_fixture/bad.yaml"
