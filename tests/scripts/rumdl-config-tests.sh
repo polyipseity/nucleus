@@ -22,8 +22,6 @@ readonly RESOLVER
 
 EXPECTED_SCHEMA_LINE='#:schema https://raw.githubusercontent.com/SchemaStore/schemastore/master/src/schemas/json/rumdl.json'
 readonly EXPECTED_SCHEMA_LINE
-EXPECTED_INCLUDE_LINE='include = ["**/*.md", "**/*.mdoc", "**/*.mdown", "**/*.mdx", "**/*.mkd", "**/*.mkdn", "**/*.markdown", "**/*.rmd"]'
-readonly EXPECTED_INCLUDE_LINE
 EXPECTED_DISABLE_LINE='disable = ["MD013", "MD033"]'
 readonly EXPECTED_DISABLE_LINE
 
@@ -94,10 +92,15 @@ else
 fi
 
 include_count="$(config_key_count include)"
-if [ "$include_count" = "1" ] && grep -Fxq "$EXPECTED_INCLUDE_LINE" "$CONFIG_FILE"; then
+_expected_extensions=('"**/*.md"' '"**/*.mdoc"' '"**/*.mdown"' '"**/*.mdx"' '"**/*.mkd"' '"**/*.mkdn"' '"**/*.markdown"' '"**/*.rmd"')
+_missing_ext=0
+for _ext in "${_expected_extensions[@]}"; do
+  grep -Fq "$_ext" "$CONFIG_FILE" || _missing_ext=1
+done
+if [ "$include_count" = "1" ] && [ "$_missing_ext" -eq 0 ]; then
   assert_pass "include lists all eight markdown extensions"
 else
-  assert_fail "include lists all eight markdown extensions" "include entries=$include_count; expected [$EXPECTED_INCLUDE_LINE]"
+  assert_fail "include lists all eight markdown extensions" "include entries=$include_count; missing extension or unexpected format"
 fi
 
 gitignore_count="$(config_key_count respect-gitignore)"

@@ -79,7 +79,7 @@ require_command nix-instantiate "the runtime declaration check uses focused Nix 
 # shellcheck disable=SC2016 # reason: ${system} is Nix interpolation, not shell expansion
 _runtime_expr='let
   flakeInputs = (builtins.getFlake (builtins.toPath "'"$REPO_ROOT"'/src")).inputs;
-  outputs = (import '"$REPO_ROOT"'/src/flake.nix).outputs flakeInputs;
+  outputs = (import (builtins.toPath ("'"$REPO_ROOT"'/src/flake.nix"))).outputs flakeInputs;
   systems = [ "aarch64-darwin" "x86_64-linux" ];
   declaresDeno = system: builtins.match ".*deno-[0-9][^/]*/bin.*" outputs.packages.${system}.nucleus-test.buildCommand != null;
 in if builtins.all declaresDeno systems then "yes" else "no"'

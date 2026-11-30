@@ -17,7 +17,7 @@ trap 'rm -rf "$_tmp"' EXIT
 
 section 1 "repository-owned YAML inventory"
 
-_yaml_list="$(cd "$REPO_ROOT" && find . -name '*.yaml' -type f -not -path './.git/*' -print | LC_ALL=C sort)"
+_yaml_list="$(cd "$REPO_ROOT" && git ls-files -- '*.yaml' '**/*.yaml' | LC_ALL=C sort | sed 's#^#./#')"
 _yaml_bad=0
 while IFS= read -r _yaml_file; do
   [ -n "$_yaml_file" ] || continue
