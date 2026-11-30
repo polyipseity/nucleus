@@ -125,11 +125,18 @@ section 2 "flake tool lists and env keys are bidirectionally equal"
 
 nix_tools() { # <passthru attr> <system>
   local _attr="$1" _system="$2" _out
-  if ! _out="$(nix --option warn-dirty false eval --json "./src#packages.$_system.$_attr.passthru.toolNames" 2>&1)"; then
-    printf 'EVALFAILED:%s\n' "$_out"
+  if ! nix --option warn-dirty false eval --json "./src#packages.$_system.$_attr.passthru.toolNames" \
+    >"$tmp/nix-eval.json" 2>"$tmp/nix-eval.stderr"; then
+    printf 'EVALFAILED: nix eval failed for %s %s; stderr: %s\n' \
+      "$_attr" "$_system" "$(cat "$tmp/nix-eval.stderr")"
     return 1
   fi
-  printf '%s\n' "$_out" | jq -r '.[]'
+  if ! _out="$(jq -r '.[]' <"$tmp/nix-eval.json" 2>"$tmp/nix-eval-jq.stderr")"; then
+    printf 'EVALFAILED: jq could not parse nix eval output for %s %s; stderr: %s; nix stderr: %s\n' \
+      "$_attr" "$_system" "$(cat "$tmp/nix-eval-jq.stderr")" "$(cat "$tmp/nix-eval.stderr")"
+    return 1
+  fi
+  printf '%s\n' "$_out"
 }
 
 # RED fallback: the pre-change flake has literal paths lists, so read those to

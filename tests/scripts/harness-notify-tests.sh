@@ -519,16 +519,29 @@ test_linux_desktop_backend_uses_notify_send() {
 }
 
 test_bootstrap_provisions_libnotify_for_linux_only() {
-  local _flake="$SCRIPT_DIR/../../src/flake.nix" _mac _linux
+  local _flake="$SCRIPT_DIR/../../src/flake.nix"
+  local _env="$SCRIPT_DIR/../../scripts/bootstrap-versions.env"
+  local _mac _linux _provision
+  local _scope=no _linux_derived=no _mac_derived=no _mac_literal=no
   _mac="$(mktemp)"
   _linux="$(mktemp)"
   sed -n '/bootstrap-deps = pkgsMac.symlinkJoin/,/};/p' "$_flake" >"$_mac"
   sed -n '/bootstrap-deps = pkgsLinux.symlinkJoin/,/};/p' "$_flake" >"$_linux"
-  if grep -qF 'pkgsLinux.libnotify' "$_linux" && ! grep -qF 'libnotify' "$_mac"; then
+  _provision="$(awk -v start='# --- PROVISION: always installed -------------------------------------------' '
+    $0 == start { inside = 1; next }
+    /^# ---/ { inside = 0 }
+    inside { print }
+  ' "$_env")"
+  if printf '%s\n' "$_provision" | grep -qFx 'NUCLEUS_LIBNOTIFY_SCOPE=linux'; then _scope=yes; fi
+  if grep -qF 'bootstrapToolsForPlatform "provision" "linux"' "$_linux"; then _linux_derived=yes; fi
+  if grep -qF 'bootstrapToolsForPlatform "provision" "darwin"' "$_mac"; then _mac_derived=yes; fi
+  if grep -qF 'libnotify' "$_mac"; then _mac_literal=yes; fi
+  if [ "$_scope" = yes ] && [ "$_linux_derived" = yes ] &&
+    [ "$_mac_derived" = yes ] && [ "$_mac_literal" = no ]; then
     assert_pass "bootstrap provisions libnotify on Linux and not on macOS"
   else
     assert_fail "bootstrap provisions libnotify on Linux and not on macOS" \
-      "linux=$(grep -cF 'libnotify' "$_linux") mac=$(grep -cF 'libnotify' "$_mac")"
+      "scope=$_scope linux=$_linux_derived mac=$_mac_derived mac_literal=$_mac_literal"
   fi
   rm -f "$_mac" "$_linux"
 }

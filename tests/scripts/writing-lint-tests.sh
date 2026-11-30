@@ -410,7 +410,10 @@ _t_test_preflight_declares_uv() {
 
 _t_ci_provisions_and_caches_uv() {
   local _flake="$REPO_ROOT/src/flake.nix" _ci="$REPO_ROOT/.github/workflows/ci.yml"
-  local _mac_bootstrap _linux_bootstrap _ci_extract _out_dir
+  local _env="$REPO_ROOT/scripts/bootstrap-versions.env"
+  local _mac_bootstrap _linux_bootstrap _ci_extract _out_dir _provision
+  local _uv_key=no _mac_derived=no _linux_derived=no
+  local _ci_env=no _ci_cache=no _ci_path=no
   _out_dir=$(mktemp -d)
   _mac_bootstrap="$_out_dir/mac.txt"
   _linux_bootstrap="$_out_dir/linux.txt"
@@ -418,15 +421,23 @@ _t_ci_provisions_and_caches_uv() {
   sed -n '/bootstrap-deps = pkgsMac.symlinkJoin/,/};/p' "$_flake" >"$_mac_bootstrap"
   sed -n '/bootstrap-deps = pkgsLinux.symlinkJoin/,/};/p' "$_flake" >"$_linux_bootstrap"
   cp "$_ci" "$_ci_extract"
-  if grep -qF 'pkgsMac.uv' "$_mac_bootstrap" &&
-    grep -qF 'pkgsLinux.uv' "$_linux_bootstrap" &&
-    grep -qF 'UV_CACHE_DIR:' "$_ci_extract" &&
-    grep -qF 'actions/cache@' "$_ci_extract" &&
-    grep -qF "path: \${{ env.UV_CACHE_DIR }}" "$_ci_extract"; then
+  _provision="$(awk -v start='# --- PROVISION: always installed -------------------------------------------' '
+    $0 == start { inside = 1; next }
+    /^# ---/ { inside = 0 }
+    inside { print }
+  ' "$_env")"
+  if printf '%s\n' "$_provision" | grep -qE '^NUCLEUS_UV_VERSION='; then _uv_key=yes; fi
+  if grep -qF 'bootstrapToolsForPlatform "provision" "darwin"' "$_mac_bootstrap"; then _mac_derived=yes; fi
+  if grep -qF 'bootstrapToolsForPlatform "provision" "linux"' "$_linux_bootstrap"; then _linux_derived=yes; fi
+  if grep -qF 'UV_CACHE_DIR:' "$_ci_extract"; then _ci_env=yes; fi
+  if grep -qF 'actions/cache@' "$_ci_extract"; then _ci_cache=yes; fi
+  if grep -qF "path: \${{ env.UV_CACHE_DIR }}" "$_ci_extract"; then _ci_path=yes; fi
+  if [ "$_uv_key" = yes ] && [ "$_mac_derived" = yes ] && [ "$_linux_derived" = yes ] &&
+    [ "$_ci_env" = yes ] && [ "$_ci_cache" = yes ] && [ "$_ci_path" = yes ]; then
     assert_pass "bootstrap provisions uv on both POSIX runners and CI caches its directory"
   else
     assert_fail "bootstrap provisions uv on both POSIX runners and CI caches its directory" \
-      "mac=$(grep -cF 'pkgsMac.uv' "$_mac_bootstrap") linux=$(grep -cF 'pkgsLinux.uv' "$_linux_bootstrap") env=$(grep -cF 'UV_CACHE_DIR:' "$_ci_extract") cache=$(grep -cF 'actions/cache@' "$_ci_extract")"
+      "env=$_uv_key mac=$_mac_derived linux=$_linux_derived ci_env=$_ci_env ci_cache=$_ci_cache ci_path=$_ci_path"
   fi
   rm -rf "$_out_dir"
 }

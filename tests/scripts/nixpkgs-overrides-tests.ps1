@@ -22,6 +22,28 @@ function Assert-Fail([string]$Name, [string]$Reason) {
   $script:failed++
 }
 
+function Get-UnmarkedOverlayEntry {
+  param([string[]]$Lines)
+  $inOverlay = $false
+  $markers = ''
+  foreach ($line in $Lines) {
+    if ($line -match 'overlay = ') { $inOverlay = $true; $markers = ''; continue }
+    if (-not $inOverlay) { continue }
+    if ($line -match '^\s{2}\};\s*$') { break }
+    if ($line -match '# TEMPORARY') { $markers += 'T' }
+    if ($line -match '# REMOVE WHEN') { $markers += 'R' }
+    if ($line -match '# WHY') { $markers += 'W' }
+    # Package entries sit at four spaces; deeper `let` bindings are not entries.
+    if ($line -match '^ {4}[A-Za-z0-9._+-]+\s*=') {
+      if (-not (($markers -match 'T') -and ($markers -match 'R') -and ($markers -match 'W'))) {
+        return $line
+      }
+      $markers = ''
+    }
+  }
+  return ''
+}
+
 if (Test-Path -LiteralPath $overrides) {
   Assert-Pass 'nixpkgs-overrides.nix exists'
 } else {
@@ -41,26 +63,8 @@ if (Test-Path -LiteralPath $overrides) {
     Assert-Fail 'nixpkgs-overrides.nix header' 'missing required discovery or removal text'
   }
 
-  $inOverlay = $false
-  $markers = ''
-  $entryFailed = $false
-  $entryLine = ''
-  foreach ($line in (Get-Content -LiteralPath $overrides)) {
-    if ($line -match 'overlay = ') { $inOverlay = $true; $markers = ''; continue }
-    if (-not $inOverlay) { continue }
-    if ($line -match '^\s{2}\};\s*$') { break }
-    if ($line -match '# TEMPORARY') { $markers += 'T' }
-    if ($line -match '# REMOVE WHEN') { $markers += 'R' }
-    if ($line -match '# WHY') { $markers += 'W' }
-    if ($line -match '^\s+[A-Za-z0-9._+-]+\s*=') {
-      if (-not (($markers -match 'T') -and ($markers -match 'R') -and ($markers -match 'W'))) {
-        $entryFailed = $true
-        $entryLine = $line
-      }
-      $markers = ''
-    }
-  }
-  if (-not $entryFailed) {
+  $entryLine = Get-UnmarkedOverlayEntry -Lines (Get-Content -LiteralPath $overrides)
+  if ([string]::IsNullOrEmpty($entryLine)) {
     Assert-Pass 'every nixpkgs override entry has TEMPORARY, REMOVE WHEN, and WHY markers'
   } else {
     Assert-Fail 'override entry markers' "missing required markers near: $entryLine"
@@ -80,6 +84,28 @@ if ($discoveryOk) {
   Assert-Pass 'all discovery points reference nixpkgs-overrides'
 } else {
   Assert-Fail 'discovery points' 'missing instruction or AGENTS bullet'
+}
+
+$nestedLines = @(
+  '{ ... }:',
+  '{',
+  '  overlay = _final: prev: {',
+  '    # TEMPORARY: fixture entry.',
+  '    # REMOVE WHEN: never, this is only a fixture.',
+  '    # WHY: prove that a nested binding needs no marker block.',
+  '    pkg =',
+  '      let',
+  '        nextPkgs = nixpkgsNext.legacyPackages.${prev.stdenv.hostPlatform.system};',
+  '      in',
+  '      nextPkgs.callPackage ./pkg.nix { };',
+  '  };',
+  '}'
+)
+$entryLine = Get-UnmarkedOverlayEntry -Lines $nestedLines
+if ([string]::IsNullOrEmpty($entryLine)) {
+  Assert-Pass 'nested let bindings are not treated as override entries'
+} else {
+  Assert-Fail 'nested let bindings are not treated as override entries' "nested binding flagged: $entryLine"
 }
 
 Write-Output ""

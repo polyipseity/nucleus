@@ -55,14 +55,13 @@ _t_discovery_points_present() {
 }
 
 # Each non-comment overlay entry must carry TEMPORARY, REMOVE WHEN, and WHY markers.
-# An entry is a line assigning a package attr inside the overlay body (name = ...;).
-# Comment-only and structural lines are ignored, so an empty overlay is valid.
-_t_entries_have_required_markers() {
+# An entry is a package assignment at four spaces, the first level inside the
+# overlay attrset. Deeper bindings, such as a local `let` inside a recipe, are not
+# entries and carry no marker requirement. An empty overlay is valid.
+_overlay_entry_without_markers() { # < overlay text; prints the first offending entry
   local in_overlay=0
   local markers=""
   local line
-  local failed=0
-  local entry_line=""
 
   while IFS= read -r line || [ -n "$line" ]; do
     case "$line" in
@@ -91,25 +90,53 @@ _t_entries_have_required_markers() {
       ;;
     esac
 
-    # A package entry is an assignment inside the overlay body (indented).
-    if printf '%s\n' "$line" | grep -Eq '^[[:space:]]+[A-Za-z0-9._+-]+[[:space:]]*='; then
-      # Ignore the overlay's own structural assignments if any appear oddly; package
-      # entries live under the overlay body and are not comment lines.
+    if printf '%s\n' "$line" | grep -Eq '^    [A-Za-z0-9._+-]+[[:space:]]*='; then
       case "$markers" in
       *T*R*W* | *T*W*R* | *R*T*W* | *R*W*T* | *W*T*R* | *W*R*T*) ;;
       *)
-        failed=1
-        entry_line="$line"
+        printf '%s\n' "$line"
+        return 0
         ;;
       esac
       markers=""
     fi
-  done <"$OVERRIDES"
+  done
+}
 
-  if [ "$failed" -eq 0 ]; then
+_t_entries_have_required_markers() {
+  local entry_line
+  entry_line="$(_overlay_entry_without_markers <"$OVERRIDES")"
+  if [ -z "$entry_line" ]; then
     assert_pass "every nixpkgs override entry has TEMPORARY, REMOVE WHEN, and WHY markers"
   else
     assert_fail "override entry markers" "missing required markers near: $entry_line"
+  fi
+}
+
+_t_nested_let_binding_is_not_an_entry() {
+  local entry_line
+  entry_line="$(
+    _overlay_entry_without_markers <<'NIX'
+{ ... }:
+{
+  overlay = _final: prev: {
+    # TEMPORARY: fixture entry.
+    # REMOVE WHEN: never, this is only a fixture.
+    # WHY: prove that a nested binding needs no marker block.
+    pkg =
+      let
+        nextPkgs = nixpkgsNext.legacyPackages.${prev.stdenv.hostPlatform.system};
+      in
+      nextPkgs.callPackage ./pkg.nix { };
+  };
+}
+NIX
+  )"
+  if [ -z "$entry_line" ]; then
+    assert_pass "nested let bindings are not treated as override entries"
+  else
+    assert_fail "nested let bindings are not treated as override entries" \
+      "nested binding flagged: $entry_line"
   fi
 }
 
@@ -118,5 +145,6 @@ _t_mechanism_header_present
 _t_imported_by_flake
 _t_discovery_points_present
 _t_entries_have_required_markers
+_t_nested_let_binding_is_not_an_entry
 
 finish_tests
