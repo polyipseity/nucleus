@@ -89,7 +89,7 @@ cat >"$DESKTOP_BIN/notify-send" <<'NOTIFY_SEND_STUB'
   printf 'ARGS'
   for _arg in "$@"; do printf '\037%s' "$_arg"; done
   printf '\n'
-} >>"$HARNESS_NOTIFY_LOG"
+} >>"$HARNESS_DESKTOP_LOG"
 if [ -n "${HARNESS_NOTIFY_DESKTOP_FAIL-}" ]; then
   exit 1
 fi
@@ -136,8 +136,8 @@ chmod +x "$LINUX_DESKTOP_BIN/uname"
 : >"$HARNESS_LINUX_LOG"
 
 run_linux_desktop_sh() { # <harness> <event> <text>
-  printf '' | HARNESS_NOTIFY_LOG="$HARNESS_LINUX_LOG" HOME="$TMPDIR_ROOT/home" \
-    PATH="$LINUX_DESKTOP_BIN:/usr/bin:/bin" bash "$NOTIFY" "$@" --json
+  printf '' | HARNESS_NOTIFY_LOG="$HARNESS_LINUX_LOG" HARNESS_DESKTOP_LOG="$HARNESS_LINUX_LOG" \
+    HOME="$TMPDIR_ROOT/home" PATH="$LINUX_DESKTOP_BIN:/usr/bin:/bin" bash "$NOTIFY" "$@" --json
 }
 
 test_single_channel_delivery() {
