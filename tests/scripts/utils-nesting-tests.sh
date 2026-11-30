@@ -141,17 +141,20 @@ test_send_notification_reaches_implementation() {
 }
 
 test_decide_call_reaches_implementation() {
-  local rc out err
+  local rc out err home
+  home="$(mktemp -d)"
+  mkdir -p "$home/.local/state/nucleus"
+  printf '%s\n' '{"harness-notify":{"enable":false}}' >"$home/.local/state/nucleus/config.json"
   out="$(mktemp)"
   err="$(mktemp)"
   rc=0
-  printf '{}' | "$TEST_BASH" "$UTILS_SH" harness decide-call cursor >"$out" 2>"$err" || rc=$?
+  printf '{}' | HOME="$home" "$TEST_BASH" "$UTILS_SH" harness decide-call cursor >"$out" 2>"$err" || rc=$?
   if [ "$rc" -eq 0 ] && grep -q '"permission"' "$out"; then
     assert_pass "decide-call reaches decide-call implementation"
   else
     assert_fail "decide-call reaches decide-call implementation" "rc=$rc out=$(cat "$out") err=$(cat "$err")"
   fi
-  rm -f "$out" "$err"
+  rm -rf "$home" "$out" "$err"
 }
 
 test_request_approval_reaches_implementation() {
