@@ -46,21 +46,27 @@ for target in \
   fi
 done
 
-for absent in "$HOME_DIR/.copilot" "$HOME_DIR/.hermes" "$HOME_DIR/.codex" "$HOME_DIR/Library" "$HOME_DIR/AppData"; do
-  if [ -e "$absent" ]; then
-    assert_fail "no directory for absent harness at $absent" 'path was created'
+for created in "$HOME_DIR/.copilot" "$HOME_DIR/.codex"; do
+  if [ -d "$created" ]; then
+    assert_pass "created config directory $created"
   else
-    assert_pass "no directory for absent harness at $absent"
+    assert_fail "created config directory $created" 'directory is absent'
   fi
 done
 
-for harness in copilot hermes codex; do
-  if grep -q "skipped $harness: no config directory" "$OUT"; then
-    assert_pass "reported skipped harness $harness"
+for absent in "$HOME_DIR/.hermes" "$HOME_DIR/Library" "$HOME_DIR/AppData"; do
+  if [ -e "$absent" ]; then
+    assert_fail "no directory for unregistered harness at $absent" 'path was created'
   else
-    assert_fail "reported skipped harness $harness" "out=$(cat "$OUT")"
+    assert_pass "no directory for unregistered harness at $absent"
   fi
 done
+
+if grep -q 'no config directory' "$OUT"; then
+  assert_fail 'no harness is skipped for a missing directory' "out=$(cat "$OUT")"
+else
+  assert_pass 'no harness is skipped for a missing directory'
+fi
 
 CODEX_HOME="$WORK/codex-home"
 mkdir -p "$CODEX_HOME/.codex"
@@ -133,19 +139,25 @@ else
 fi
 
 if "$ENTRYPOINT" "$PYTHON_BIN" "$JQ_BIN" "$REPO_ROOT" "$REGISTRY" "$HOST_KEY" "$EMPTY_HOME" >"$OUT" 2>"$ERR"; then
-  if grep -q 'no installed harness config directories' "$OUT"; then
-    assert_pass 'no installed harnesses is a reported skip'
+  missing=()
+  for target in \
+    "$EMPTY_HOME/.pi/agent/models.json" \
+    "$EMPTY_HOME/.config/opencode/opencode.jsonc" \
+    "$EMPTY_HOME/.claude/settings.json" \
+    "$EMPTY_HOME/.config/Code/User/chatLanguageModels.json" \
+    "$EMPTY_HOME/.copilot/providers.json" \
+    "$EMPTY_HOME/.codex/config.toml"; do
+    if [ ! -f "$target" ]; then
+      missing+=("$target")
+    fi
+  done
+  if [ "${#missing[@]}" -eq 0 ] && ! grep -q 'no config directory' "$OUT"; then
+    assert_pass 'every registered config is created in an empty home'
   else
-    assert_fail 'no installed harnesses is a reported skip' "out=$(cat "$OUT")"
+    assert_fail 'every registered config is created in an empty home' "missing=${missing[*]} out=$(cat "$OUT") err=$(cat "$ERR")"
   fi
 else
-  assert_fail 'no installed harnesses is a reported skip' "rc=$? err=$(cat "$ERR")"
-fi
-
-if [ -n "$(find "$EMPTY_HOME" -mindepth 1 -print -quit)" ]; then
-  assert_fail 'empty home stays empty' 'entrypoint created a harness directory'
-else
-  assert_pass 'empty home stays empty'
+  assert_fail 'every registered config is created in an empty home' "rc=$? out=$(cat "$OUT") err=$(cat "$ERR")"
 fi
 
 finish_tests

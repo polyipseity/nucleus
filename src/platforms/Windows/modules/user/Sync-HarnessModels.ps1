@@ -9,9 +9,9 @@ function Sync-HarnessModel {
 
   .DESCRIPTION
     Windows twin of the POSIX provisionHarnessModels activation. The registry
-    is the single list of harnesses and target paths. A harness with no config
-    directory is reported and skipped; a missing interpreter, registry, or merge
-    tool is a hard error. No directory is created for an absent harness.
+    is the single list of harnesses and target paths. Every registry row gets
+    its config directory created before the merge; a missing interpreter,
+    registry, or merge tool is a hard error.
 
   .PARAMETER Enabled
     Whether harness model provisioning is managed in this apply.
@@ -103,11 +103,10 @@ function Sync-HarnessModel {
       $configFile = $configuredPath
     }
     $configDir = Split-Path -Path $configFile -Parent
-    if (-not (Test-Path -LiteralPath $configDir -PathType Container)) {
-      # WHY: a harness whose install is disabled has no config directory. Creating one here would leave an empty stub that makes that harness look configured.
-      Write-NucleusNotice -CommandName $label "skipped $($entry.harness): no config directory $configDir"
-      continue
-    }
+    # WHY create: the registry row is the declaration of intent, so a missing
+    # install directory must not silently downgrade a managed harness into an
+    # unmanaged one. The merge writes the minimal owned payload and no stub.
+    New-Item -ItemType Directory -Path $configDir -Force > $null
     $installed += [string]$entry.harness
   }
 

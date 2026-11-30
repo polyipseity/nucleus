@@ -185,6 +185,88 @@ else
   assert_fail "json: corrupt file error names parse position" "$(cat "$json_err")"
 fi
 
+cat >"$json_target" <<'JSON'
+{ "unrelated":   "keep-me",
+  "nested": [1, 2, 3]
+}
+JSON
+cp "$json_target" "$WORK/json.missing-slot.before"
+json_rc="$(run_merge "$json_registry" "$json_home" "$json_out" "$json_err" --check)"
+if [ "$json_rc" -ne 0 ] && grep -q "missing slot path" "$json_err"; then
+  assert_pass "json: --check reports an absent dotted slot"
+else
+  assert_fail "json: --check reports an absent dotted slot" "rc=$json_rc err=$(cat "$json_err")"
+fi
+
+json_rc="$(run_merge "$json_registry" "$json_home" "$json_out" "$json_err")"
+if [ "$json_rc" -eq 0 ] && [ "$(json_get "$json_target" 'providers.litellm.baseUrl')" = '"http://127.0.0.1:4000/v1"' ]; then
+  assert_pass "json: absent dotted slot is inserted"
+else
+  assert_fail "json: absent dotted slot is inserted" "rc=$json_rc err=$(cat "$json_err") target=$(cat "$json_target")"
+fi
+
+if python3 - "$WORK/json.missing-slot.before" "$json_target" <<'PY'
+import sys
+
+before, after = (open(path, encoding='utf-8').read() for path in sys.argv[1:3])
+assert after.startswith(before[0])
+assert after.endswith(before[1:])
+assert len(after) > len(before)
+PY
+then
+  assert_pass "json: insertion preserves every byte outside the new slot"
+else
+  assert_fail "json: insertion preserves every byte outside the new slot" "target=$(cat "$json_target")"
+fi
+
+cp "$json_target" "$WORK/json.inserted.before"
+json_rc="$(run_merge "$json_registry" "$json_home" "$json_out" "$json_err")"
+if [ "$json_rc" -eq 0 ] && cmp -s "$WORK/json.inserted.before" "$json_target"; then
+  assert_pass "json: inserted slot remerges without a rewrite"
+else
+  assert_fail "json: inserted slot remerges without a rewrite" "rc=$json_rc err=$(cat "$json_err")"
+fi
+
+json_rc="$(run_merge "$json_registry" "$json_home" "$json_out" "$json_err" --check)"
+if [ "$json_rc" -eq 0 ]; then
+  assert_pass "json: inserted slot passes --check"
+else
+  assert_fail "json: inserted slot passes --check" "rc=$json_rc out=$(cat "$json_out") err=$(cat "$json_err")"
+fi
+
+cat >"$json_target" <<'JSON'
+{
+  "providers": {
+    "other": { "keep": true }
+  },
+  "tail": "keep-me"
+}
+JSON
+cp "$json_target" "$WORK/json.missing-leaf.before"
+json_rc="$(run_merge "$json_registry" "$json_home" "$json_out" "$json_err")"
+if [ "$json_rc" -eq 0 ] &&
+  [ "$(json_get "$json_target" 'providers.litellm.baseUrl')" = '"http://127.0.0.1:4000/v1"' ] &&
+  [ "$(json_get "$json_target" 'providers.other.keep')" = 'true' ] &&
+  [ "$(json_get "$json_target" 'tail')" = '"keep-me"' ]; then
+  assert_pass "json: absent leaf key is inserted into an existing parent"
+else
+  assert_fail "json: absent leaf key is inserted into an existing parent" "rc=$json_rc err=$(cat "$json_err") target=$(cat "$json_target")"
+fi
+
+if python3 - "$WORK/json.missing-leaf.before" "$json_target" <<'PY'
+import sys
+
+before, after = (open(path, encoding='utf-8').read() for path in sys.argv[1:3])
+cut = before.index('"providers": {') + len('"providers": {')
+assert after[:cut] == before[:cut]
+assert after.endswith(before[cut:])
+PY
+then
+  assert_pass "json: leaf insertion preserves every byte outside the new slot"
+else
+  assert_fail "json: leaf insertion preserves every byte outside the new slot" "target=$(cat "$json_target")"
+fi
+
 # ---- JSONC format ----------------------------------------------------------
 
 jsonc_home="$WORK/jsonc-home"
@@ -361,6 +443,43 @@ else
   assert_fail "jsonc: double comma error names the parse failure" "$(cat "$jsonc_err")"
 fi
 
+cat >"$jsonc_target" <<'JSONC'
+{
+  // keep top comment
+  "plugin": "keep", // keep inline comment
+  "provider": {
+    // keep inner comment
+    "other": true,
+  },
+}
+JSONC
+jsonc_rc="$(run_merge "$jsonc_registry" "$jsonc_home" "$jsonc_out" "$jsonc_err")"
+if [ "$jsonc_rc" -eq 0 ] &&
+  grep -Fq '"baseURL": "http://127.0.0.1:4000/v1"' "$jsonc_target" &&
+  grep -Fq '// keep top comment' "$jsonc_target" &&
+  grep -Fq '"plugin": "keep", // keep inline comment' "$jsonc_target" &&
+  grep -Fq '// keep inner comment' "$jsonc_target" &&
+  grep -Fq '"other": true,' "$jsonc_target"; then
+  assert_pass "jsonc: absent slot is inserted without touching comments or trailing commas"
+else
+  assert_fail "jsonc: absent slot is inserted without touching comments or trailing commas" "rc=$jsonc_rc err=$(cat "$jsonc_err") target=$(cat "$jsonc_target")"
+fi
+
+cp "$jsonc_target" "$WORK/jsonc.inserted.before"
+jsonc_rc="$(run_merge "$jsonc_registry" "$jsonc_home" "$jsonc_out" "$jsonc_err")"
+if [ "$jsonc_rc" -eq 0 ] && cmp -s "$WORK/jsonc.inserted.before" "$jsonc_target"; then
+  assert_pass "jsonc: inserted slot remerges without a rewrite"
+else
+  assert_fail "jsonc: inserted slot remerges without a rewrite" "rc=$jsonc_rc err=$(cat "$jsonc_err")"
+fi
+
+jsonc_rc="$(run_merge "$jsonc_registry" "$jsonc_home" "$jsonc_out" "$jsonc_err" --check)"
+if [ "$jsonc_rc" -eq 0 ]; then
+  assert_pass "jsonc: inserted slot passes --check"
+else
+  assert_fail "jsonc: inserted slot passes --check" "rc=$jsonc_rc out=$(cat "$jsonc_out") err=$(cat "$jsonc_err")"
+fi
+
 # ---- YAML format -----------------------------------------------------------
 
 yaml_home="$WORK/yaml-home"
@@ -473,6 +592,57 @@ if [ "$yaml_rc" -ne 0 ] && cmp -s "$WORK/yaml.corrupt.before" "$yaml_target"; th
   assert_pass "yaml: corrupt file errors and is not overwritten"
 else
   assert_fail "yaml: corrupt file errors and is not overwritten" "rc=$yaml_rc changed=$(cmp -s "$WORK/yaml.corrupt.before" "$yaml_target" && echo no || echo yes) err=$(cat "$yaml_err")"
+fi
+
+cat >"$yaml_target" <<'YAML'
+# top-level comment
+other_key: keep-me
+YAML
+cp "$yaml_target" "$WORK/yaml.no-list-key.before"
+yaml_rc="$(run_merge "$yaml_registry" "$yaml_home" "$yaml_out" "$yaml_err" --check)"
+if [ "$yaml_rc" -ne 0 ] && grep -q "missing YAML key" "$yaml_err"; then
+  assert_pass "yaml: --check reports an absent list key"
+else
+  assert_fail "yaml: --check reports an absent list key" "rc=$yaml_rc err=$(cat "$yaml_err")"
+fi
+
+yaml_rc="$(run_merge "$yaml_registry" "$yaml_home" "$yaml_out" "$yaml_err")"
+if [ "$yaml_rc" -eq 0 ] &&
+  grep -Fq "# top-level comment" "$yaml_target" &&
+  grep -Fq "other_key: keep-me" "$yaml_target" &&
+  grep -Fq "base_url: http://127.0.0.1:4000/v1" "$yaml_target" &&
+  grep -Fq "default-free" "$yaml_target"; then
+  assert_pass "yaml: absent list key is appended"
+else
+  assert_fail "yaml: absent list key is appended" "rc=$yaml_rc err=$(cat "$yaml_err") target=$(cat "$yaml_target")"
+fi
+
+if python3 - "$WORK/yaml.no-list-key.before" "$yaml_target" <<'PY'
+import sys
+
+before, after = (open(path, encoding='utf-8').read() for path in sys.argv[1:3])
+assert after.startswith(before)
+assert len(after) > len(before)
+PY
+then
+  assert_pass "yaml: append preserves every byte before the new list"
+else
+  assert_fail "yaml: append preserves every byte before the new list" "target=$(cat "$yaml_target")"
+fi
+
+cp "$yaml_target" "$WORK/yaml.appended.before"
+yaml_rc="$(run_merge "$yaml_registry" "$yaml_home" "$yaml_out" "$yaml_err")"
+if [ "$yaml_rc" -eq 0 ] && cmp -s "$WORK/yaml.appended.before" "$yaml_target"; then
+  assert_pass "yaml: appended list remerges without a rewrite"
+else
+  assert_fail "yaml: appended list remerges without a rewrite" "rc=$yaml_rc err=$(cat "$yaml_err")"
+fi
+
+yaml_rc="$(run_merge "$yaml_registry" "$yaml_home" "$yaml_out" "$yaml_err" --check)"
+if [ "$yaml_rc" -eq 0 ]; then
+  assert_pass "yaml: appended list passes --check"
+else
+  assert_fail "yaml: appended list passes --check" "rc=$yaml_rc out=$(cat "$yaml_out") err=$(cat "$yaml_err")"
 fi
 
 # ---- TOML format -----------------------------------------------------------
@@ -683,6 +853,51 @@ if [ "$arr_rc" -ne 0 ] && grep -q drift "$arr_out"; then
   assert_pass "json: named-array-item --check detects drift"
 else
   assert_fail "json: named-array-item --check detects drift" "rc=$arr_rc out=$(cat "$arr_out") err=$(cat "$arr_err")"
+fi
+
+# ---- missing target file, both slot shapes ---------------------------------
+
+json_new_home="$WORK/json-new-home"
+json_new_target="$json_new_home/.config/harness/config.json"
+json_new_absent=1
+[ ! -e "$json_new_home" ] || json_new_absent=0
+json_rc="$(run_merge "$json_registry" "$json_new_home" "$json_out" "$json_err")"
+if [ "$json_new_absent" -eq 1 ] && [ "$json_rc" -eq 0 ] && [ -f "$json_new_target" ] &&
+  python3 - "$json_new_target" <<'PY'
+import json
+import sys
+
+data = json.load(open(sys.argv[1], encoding='utf-8'))
+assert set(data) == {'providers'}
+assert set(data['providers']) == {'litellm'}
+assert data['providers']['litellm']['baseUrl'] == 'http://127.0.0.1:4000/v1'
+PY
+then
+  assert_pass "dotted-key: missing target file is created with only the owned slot"
+else
+  assert_fail "dotted-key: missing target file is created with only the owned slot" "absent_before=$json_new_absent rc=$json_rc err=$(cat "$json_err")"
+fi
+
+yaml_new_home="$WORK/yaml-new-home"
+yaml_new_target="$yaml_new_home/.hermes/config.yaml"
+yaml_new_absent=1
+[ ! -e "$yaml_new_home" ] || yaml_new_absent=0
+yaml_rc="$(run_merge "$yaml_registry" "$yaml_new_home" "$yaml_out" "$yaml_err")"
+if [ "$yaml_new_absent" -eq 1 ] && [ "$yaml_rc" -eq 0 ] && [ -f "$yaml_new_target" ] &&
+  python3 - "$yaml_new_target" <<'PY'
+import sys
+
+import yaml
+
+data = yaml.safe_load(open(sys.argv[1], encoding='utf-8'))
+assert set(data) == {'custom_providers'}
+assert [item['name'] for item in data['custom_providers']] == ['litellm']
+assert data['custom_providers'][0]['base_url'] == 'http://127.0.0.1:4000/v1'
+PY
+then
+  assert_pass "yaml-named-item: missing target file is created with only the owned slot"
+else
+  assert_fail "yaml-named-item: missing target file is created with only the owned slot" "absent_before=$yaml_new_absent rc=$yaml_rc err=$(cat "$yaml_err")"
 fi
 
 # ---- missing target created (YAML/TOML) ------------------------------------

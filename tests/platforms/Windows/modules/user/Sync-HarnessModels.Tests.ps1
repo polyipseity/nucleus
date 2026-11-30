@@ -4,7 +4,7 @@
 .DESCRIPTION
     Drives Sync-HarnessModel against a fixture registry, home directory, and a
     Python stub. The assertions cover harness selection, host-split path
-    selection, absent harness skips, hard errors, and merge failure propagation.
+    selection, config directory creation, hard errors, and merge failure propagation.
 .NOTES
     Environment variables: a temporary Python stub log, exit code, and the original argument log are set at script scope and restored afterward.
     Exit codes: 0 on success; 1 on failure
@@ -99,7 +99,7 @@ if ($env:HARNESS_PY_EXIT) {
         }
     }
 
-    It 'merges only installed harnesses and only the current host path' {
+    It 'merges every registered harness and only the current host path' {
         Set-Content -Path $script:argsLog -Value ''
         @(Sync-HarnessModel -Enabled:$true -RepoRoot $script:repoRoot -PythonExe $script:pythonStub -HostName 'Windows' -HomeDirectory $script:homeDir) > $null
 
@@ -107,21 +107,27 @@ if ($env:HARNESS_PY_EXIT) {
         $argsText | Should -Match -- '--harness\s+pi'
         $argsText | Should -Match -- '--harness\s+vscode'
         $argsText | Should -Match -- '--harness\s+codex'
-        $argsText | Should -Not -Match -- '--harness\s+copilot'
+        $argsText | Should -Match -- '--harness\s+copilot'
         $argsText | Should -Match -- '--host\s+Windows'
         $argsText | Should -Match -- "--home\s+$([regex]::Escape($script:homeDir))"
         $argsText | Should -Match -- "--registry\s+$([regex]::Escape($script:registryPath))"
-        (Test-Path -LiteralPath (Join-Path -Path $script:homeDir -ChildPath '.copilot')) | Should -BeFalse
+        (Test-Path -LiteralPath (Join-Path -Path $script:homeDir -ChildPath '.copilot')) | Should -BeTrue
         (Test-Path -LiteralPath (Join-Path -Path $script:homeDir -ChildPath 'Library')) | Should -BeFalse
         (Test-Path -LiteralPath (Join-Path -Path $script:homeDir -ChildPath '.config')) | Should -BeFalse
     }
 
-    It 'reports and skips every harness when no config directory exists' {
+    It 'creates config directories and merges every harness when none exist' {
         Set-Content -Path $script:argsLog -Value ''
         $lines = @(Sync-HarnessModel -Enabled:$true -RepoRoot $script:repoRoot -PythonExe $script:pythonStub -HostName 'Windows' -HomeDirectory $script:emptyHome)
-        ($lines -join "`n") | Should -Match 'no installed harness config directories'
-        (Get-Content -LiteralPath $script:argsLog -Raw).Trim() | Should -BeNullOrEmpty
-        (Get-ChildItem -LiteralPath $script:emptyHome -Force | Measure-Object).Count | Should -Be 0
+        $argsText = Get-Content -LiteralPath $script:argsLog -Raw
+        $argsText | Should -Match -- '--harness\s+pi'
+        $argsText | Should -Match -- '--harness\s+vscode'
+        $argsText | Should -Match -- '--harness\s+copilot'
+        $argsText | Should -Match -- '--harness\s+codex'
+        ($lines -join "`n") | Should -Not -Match 'no installed harness config directories'
+        foreach ($relative in @('.pi\agent', '.copilot', '.codex', 'AppData\Roaming\Code\User')) {
+            (Test-Path -LiteralPath (Join-Path -Path $script:emptyHome -ChildPath $relative) -PathType Container) | Should -BeTrue
+        }
     }
 
     It 'fails hard when the registry is missing' {
@@ -186,7 +192,7 @@ exit 0
             $env:NUCLEUS_TEST_MANAGED_PY_MARKER = $savedMarker
             $env:HARNESS_PY_ARGS_LOG = $savedArgsLog
         }
-        ($lines -join "`n") | Should -Match 'merged model slots for 3 harness'
+        ($lines -join "`n") | Should -Match 'merged model slots for 4 harness'
         (Get-Content -LiteralPath $markerPath -Raw) | Should -Match 'managed-python'
         (Test-Path -LiteralPath $unusedArgsLog) | Should -BeFalse
     }

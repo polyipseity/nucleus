@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Merge LiteLLM model slots into harness configs whose install directory exists.
+# Merge LiteLLM model slots into harness configs named in the registry.
 # Args: <python3> <jq> <repo-root> <registry> <host> <home>
-# Exit: non-zero when python, jq, the registry, or the merge tool is missing, when a registry path is absent for the current host, or when the merge fails. A harness with no config directory is skipped.
+# Exit: non-zero when python, jq, the registry, or the merge tool is missing, when a registry path is absent for the current host, or when the merge fails. A missing config directory is created.
 set -euo pipefail
 
 SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)"
@@ -43,11 +43,10 @@ while IFS=$'\t' read -r _pm_id _pm_config_file; do
     die -l harness-models "registry has no config path for host '$_pm_host' (harness '$_pm_id')"
   fi
   _pm_config_dir="$(dirname -- "$_pm_config_file")"
-  if [ ! -d "$_pm_config_dir" ]; then
-    # WHY: a harness whose install is disabled has no config directory. Creating one here would leave an empty stub that makes that harness look configured.
-    notice -l harness-models "skipped $_pm_id: no config directory $_pm_config_dir"
-    continue
-  fi
+  # WHY create: the registry row is the declaration of intent, so a missing
+  # install directory must not silently downgrade a managed harness into an
+  # unmanaged one. The merge writes the minimal owned payload and no stub.
+  mkdir -p "$_pm_config_dir"
   _pm_installed+=("$_pm_id")
 done <<<"$_pm_targets"
 

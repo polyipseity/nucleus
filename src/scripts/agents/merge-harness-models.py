@@ -491,6 +491,29 @@ def _render_json_value(value: Any, indent: str, key_col: int) -> str:
     return "\n".join([lines[0], *[pad + line for line in lines[1:]]])
 
 
+def _insert_dotted_json_path(
+    text: str, obj_start: int, keys: list[str], value: Any, allow_comments: bool
+) -> str:
+    """Add a missing key chain to an existing object without rewriting it."""
+    nested: Any = value
+    for key in reversed(keys):
+        nested = {key: nested}
+    inner = _skip_ws_comments(text, obj_start + 1, allow_comments)
+    has_members = inner < len(text) and text[inner] != "}"
+    if has_members:
+        key_col = inner - (text.rfind("\n", 0, inner) + 1)
+    else:
+        brace_col = obj_start - (text.rfind("\n", 0, obj_start) + 1)
+        key_col = brace_col + 2
+    rendered = _render_json_value(nested, "  ", max(0, key_col - 2))
+    # Drop the wrapper braces: the object that owns the slot already exists.
+    body = "\n".join(rendered.splitlines()[1:-1])
+    separator = "," if has_members else ""
+    # Insert after the opening brace so existing keys and comments keep their
+    # bytes and their order.
+    return text[: obj_start + 1] + "\n" + body + separator + text[obj_start + 1 :]
+
+
 def _replace_dotted_json_key_preserving_between(
     text: str, dotted: str, value: Any, path: Path, allow_comments: bool
 ) -> str:
@@ -504,15 +527,15 @@ def _replace_dotted_json_key_preserving_between(
     if obj_start >= len(text) or text[obj_start] != "{":
         raise MergeError(f"top-level JSON value must be object: {path}")
     current_obj = obj_start
-    for key in keys[:-1]:
+    for index, key in enumerate(keys[:-1]):
         try:
             _, _, value_start, _value_end = _find_object_key_span(
                 text, current_obj, key, allow_comments, path
             )
-        except KeyError as exc:
-            raise MergeError(
-                f"missing slot path '{dotted}' in {path}: '{key}' not found"
-            ) from exc
+        except KeyError:
+            return _insert_dotted_json_path(
+                text, current_obj, keys[index:], value, allow_comments
+            )
         inner_start = _skip_ws_comments(text, value_start, allow_comments)
         if inner_start >= len(text) or text[inner_start] != "{":
             raise MergeError(
@@ -521,11 +544,13 @@ def _replace_dotted_json_key_preserving_between(
         current_obj = inner_start
     leaf = keys[-1]
     try:
-        key_start, colon_end, value_start, value_end = _find_object_key_span(
+        key_start, _colon_end, value_start, value_end = _find_object_key_span(
             text, current_obj, leaf, allow_comments, path
         )
-    except KeyError as exc:
-        raise MergeError(f"missing slot key '{leaf}' in {path}") from exc
+    except KeyError:
+        return _insert_dotted_json_path(
+            text, current_obj, [leaf], value, allow_comments
+        )
     key_col = key_start - (text.rfind("\n", 0, key_start) + 1)
     rendered = _render_json_value(value, "  ", key_col)
     # Preserve exact bytes between colon and the old value start (typically a space).
@@ -625,7 +650,16 @@ def _replace_yaml_named_item(text: str, slot: dict[str, Any], value: Any, path: 
     if not isinstance(data, dict):
         raise MergeError(f"top-level YAML must be mapping: {path}")
 
-    start, end = _yaml_item_range(text, list_key, item_key, item_name, path)
+    try:
+        start, end = _yaml_item_range(text, list_key, item_key, item_name, path)
+    except MergeError as exc:
+        if "missing YAML key" not in str(exc):
+            raise
+        # An absent list key is a slot that does not exist yet, not a malformed
+        # file. Append it so the next run can replace the item in place.
+        if not text.endswith("\n"):
+            text += "\n"
+        return text + f"{list_key}:\n" + _render_yaml_item(value, "  ")
     # Determine item indentation from actual item.
     m = re.match(r"[ \t]*", text[start:])
     item_indent = m.group(0) if m else "  "
