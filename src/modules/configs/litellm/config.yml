@@ -110,7 +110,11 @@ model_list:
 
   - model_name: default
     litellm_params:
-      model: cline/cline-pass/mimo-v2.6-flash
+      # The `cline/` prefix selects our custom_provider_map entry and is stripped by
+      # litellm before the handler runs; the handler sends the remainder as the wire
+      # model, so `cline-pass/...` must stay. Dropping `cline/` sends `cline-pass/...`
+      # to the OpenAI provider with no matching base URL.
+      model: cline/cline-pass/deepseek-v4.1-flash-1017
       api_base: https://api.cline.bot/api/v1
       api_key: os.environ/KEY_AI_CLINE
       order: 2

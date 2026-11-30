@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Tests for the cooldown configuration in src/modules/configs/litellm/config.yml.
+# Tests for the LiteLLM config in src/modules/configs/litellm/config.yml.
 #
-# These pin the state left behind after cooldown_handler.py (the
+# Cooldown assertions pin the state left behind after cooldown_handler.py (the
 # _is_cooldown_required monkey-patch) was deleted in favour of litellm's native
 # per-deployment allowed_fails_policy:
 #   1. litellm_settings no longer registers a cooldown callback;
@@ -12,6 +12,10 @@
 # effect: litellm 1.100.1 reads the policy only from the deployment's own
 # model_info (router_utils/cooldown_handlers.py::_get_deployment_cooldown_policy),
 # so the identical key under litellm_params is silently inert.
+#
+# Cline assertions pin the deployed model id and its `cline/` routing prefix;
+# without the prefix litellm sends `cline-pass/...` to the OpenAI provider with
+# no matching base URL.
 #
 # Run with: bash tests/scripts/litellm-config-tests.sh
 set -euo pipefail
@@ -24,6 +28,8 @@ REPO_ROOT="$(CDPATH='' cd -- "$SCRIPT_DIR/../.." && pwd)"
 readonly REPO_ROOT
 CONFIG_YML="$REPO_ROOT/src/modules/configs/litellm/config.yml"
 readonly CONFIG_YML
+EXPECTED_CLINE_MODEL='cline/cline-pass/deepseek-v4.1-flash-1017'
+readonly EXPECTED_CLINE_MODEL
 
 require_command python3 "litellm config tests parse config.yml with Python"
 if ! python3 -c "import yaml" 2>/dev/null; then
@@ -61,6 +67,24 @@ print('present' if nested.get('allowed_fails_policy') is not None else 'absent')
 " "$CONFIG_YML" "$1" "$2"
 }
 
+# Read the model of the Cline deployment, keyed by its API base. Prints NO-MATCH
+# unless exactly one deployment uses that base, so a missing or duplicated entry
+# cannot pass either Cline assertion.
+cline_model() {
+  python3 -c "
+import sys, yaml
+cfg = yaml.safe_load(open(sys.argv[1]))
+matches = [
+    m for m in cfg.get('model_list', [])
+    if (m.get('litellm_params') or {}).get('api_base') == 'https://api.cline.bot/api/v1'
+]
+if len(matches) != 1:
+    print('NO-MATCH')
+    raise SystemExit(0)
+print((matches[0].get('litellm_params') or {}).get('model', 'MISSING'))
+" "$CONFIG_YML"
+}
+
 section "litellm-config" "cooldown configuration"
 
 callbacks="$(callbacks_count)"
@@ -91,5 +115,23 @@ if [ ! -e "$REPO_ROOT/src/modules/configs/litellm/cooldown_handler.py" ]; then
 else
   assert_fail "cooldown_handler.py is gone" "file still present"
 fi
+
+section "litellm-config" "Cline deployment"
+
+cline_model_value="$(cline_model)"
+if [ "$cline_model_value" = "$EXPECTED_CLINE_MODEL" ]; then
+  assert_pass "Cline deployment model is $EXPECTED_CLINE_MODEL"
+else
+  assert_fail "Cline deployment model is $EXPECTED_CLINE_MODEL" "got [$cline_model_value]"
+fi
+
+case "$cline_model_value" in
+cline/*)
+  assert_pass "Cline deployment model keeps the cline/ provider prefix"
+  ;;
+*)
+  assert_fail "Cline deployment model keeps the cline/ provider prefix" "got [$cline_model_value]; without cline/ the custom handler is not selected"
+  ;;
+esac
 
 finish_tests
