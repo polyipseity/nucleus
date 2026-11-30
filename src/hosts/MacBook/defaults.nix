@@ -126,6 +126,9 @@ in
       };
 
       "com.apple.HIToolbox" = {
+        # Globe/Fn key: 0 Do Nothing, 1 Change Input Source, 2 Emoji & Symbols, 3 Start Dictation.
+        # Dictation requires a double press of the Globe key.
+        AppleFnUsageType = 3;
         AppleDictationAutoEnable = true; # auto-enable dictation system-wide
         AppleEnabledInputSources = inputMethods;
         AppleSelectedInputSources = [ (builtins.head inputMethods) ];
@@ -167,8 +170,6 @@ in
       "com.apple.TextEdit" = {
         RichText = false;
       };
-
-      "com.apple.TextInput.Kybd".FnKeyUsage = 1;
 
       "com.apple.TextInputMenu".visible = false;
 
