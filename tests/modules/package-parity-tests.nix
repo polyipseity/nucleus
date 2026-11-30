@@ -252,19 +252,45 @@ let
     builtins.length extractedNames == builtins.length (lib.unique extractedNames)
   ) "No duplicate package names in managedPackages";
 
-  # treefmt is carried by the managedPackages registry entry (via nixpkgsPackage
-  # when a wrapper is passed), not as a separate sharedPackages append. A second
-  # carrier collides in buildEnv's paths.
-  test_treefmt_single_carrier =
+  # A managedPackages entry whose nixpkgsPackage is supplied by a dedicated
+  # wrapper module arg (*Package ? null) is the single carrier. A separate
+  # sharedPackages append would duplicate it in buildEnv's paths.
+  test_wrapper_packages_single_carrier =
     let
-      treefmtBlock = entryBlocks.treefmt or "";
-      separateAppend = "++ lib.optional (treefmtPackage != null) treefmtPackage";
-      hasNixpkgsPackageHook =
-        lib.hasInfix "nixpkgsPackage = treefmtPackage" treefmtBlock
-        && lib.hasInfix "treefmtPackage != null" treefmtBlock;
+      wrapperArgMatches = builtins.split "([a-zA-Z][a-zA-Z0-9]*Package) *[?] *null" coreModuleText;
+      wrapperArgs = lib.unique (map builtins.head (builtins.filter builtins.isList wrapperArgMatches));
+      sharedPackagesText =
+        let
+          after = lib.lists.drop 1 (lib.strings.splitString "\n  sharedPackages =" coreModuleText);
+        in
+        if after == [ ] then "" else builtins.head (lib.strings.splitString "\nin\n" (builtins.head after));
+      carrierEntriesFor =
+        arg:
+        builtins.filter (name: lib.hasInfix "nixpkgsPackage = ${arg}" (entryBlocks.${name} or "")) (
+          builtins.attrNames entryBlocks
+        );
+      wrappedCarriers = builtins.concatLists (map carrierEntriesFor wrapperArgs);
+      badAppendArgs = builtins.filter (
+        arg: carrierEntriesFor arg != [ ] && lib.hasInfix arg sharedPackagesText
+      ) wrapperArgs;
+      unguardedCarriers = builtins.filter (
+        name:
+        builtins.any (
+          arg:
+          lib.hasInfix "nixpkgsPackage = ${arg}" (entryBlocks.${name} or "")
+          && !lib.hasInfix "${arg} != null" (entryBlocks.${name} or "")
+        ) wrapperArgs
+      ) wrappedCarriers;
     in
-    assert' (!lib.hasInfix separateAppend coreModuleText && hasNixpkgsPackageHook)
-      "managedPackages.treefmt must be the single treefmt carrier: the separate sharedPackages append must be absent and the treefmt entry must carry nixpkgsPackage = treefmtPackage when treefmtPackage != null";
+    assert'
+      (
+        builtins.length wrapperArgs > 0
+        && wrappedCarriers != [ ]
+        && sharedPackagesText != ""
+        && badAppendArgs == [ ]
+        && unguardedCarriers == [ ]
+      )
+      "managedPackages entries with a dedicated wrapper module arg must be the single carrier; wrapper args: ${lib.strings.concatStringsSep ", " wrapperArgs}; carrier entries: ${lib.strings.concatStringsSep ", " wrappedCarriers}; separate sharedPackages append args: ${lib.strings.concatStringsSep ", " badAppendArgs}; unguarded carrier entries: ${lib.strings.concatStringsSep ", " unguardedCarriers}";
 
   # deep-filter must be registered as a managed POSIX package.
   test_deep_filter_registered = assert' (builtins.elem "deep-filter" extractedNames) "managedPackages must include deep-filter";
@@ -414,7 +440,7 @@ let
     test_entry_names_valid
     test_registry_names_sorted
     test_no_duplicate_names
-    test_treefmt_single_carrier
+    test_wrapper_packages_single_carrier
     test_deep_filter_registered
     test_libnotify_registered_for_linux
     test_managed_nixpkgs_attrs_resolve
