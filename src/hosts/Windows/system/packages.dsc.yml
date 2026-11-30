@@ -568,6 +568,13 @@ properties:
         id: Rustlang.Rustup
         source: winget
 
+    - resource: Microsoft.WinGet.Client/Package
+      directives:
+        description: Ensure rumdl is installed for cross-host Markdown lint and formatting parity with macOS and NixOS
+      settings:
+        id: rvben.rumdl
+        source: winget
+
     - resource: PSDscResources/Script
       id: ScoopInstall
       directives:

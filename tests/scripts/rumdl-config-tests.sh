@@ -68,6 +68,9 @@ fi
 
 last_two_hex="$(tail -c 2 "$CONFIG_FILE" | od -An -v -tx1 | tr -d '[:space:]')"
 case "$last_two_hex" in
+0a0a | 0d0a)
+  assert_fail "rumdl config ends with exactly one newline" "last two bytes [$last_two_hex]"
+  ;;
 ??0a)
   assert_pass "rumdl config ends with exactly one newline"
   ;;

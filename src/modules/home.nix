@@ -121,8 +121,8 @@ let
       writable = true;
     }
     { path = "${resolvedHomeDirectory}/.config/starship.toml"; }
-    # WHY writable: rumdl rewrites its config when the user runs `rumdl config set`,
-    # and the repo file is the source of truth, matching starship.toml and uv.toml.
+    # WHY writable: method 1 (writable symlink) keeps the repo-selected config
+    # authoritative while first-level per-user overlays replace it through the standard selector.
     {
       path = "${resolvedHomeDirectory}/.config/rumdl/rumdl.toml";
       writable = true;
