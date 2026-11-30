@@ -4,7 +4,7 @@
 # dependencies = [
 #   "jsonschema==4.26.0",
 #   "nltk==3.10.4",
-#   "textstat==0.7.10",
+#   "textstat==0.7.13",
 # ]
 # ///
 """Deterministic readability checks for human-facing text."""

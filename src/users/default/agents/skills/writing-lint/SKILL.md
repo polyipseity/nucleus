@@ -109,7 +109,7 @@ Per-repo config lives at `.agents/skills/writing-lint/config.json` and uses `ver
 
 ## Corpus
 
-`--check-corpus` verifies that NLTK can find `corpora/cmudict`. A missing corpus exits non-zero and names `NLTK_DATA`. textstat calls `nltk.download('cmudict', quiet=True)` for English syllable counts (textstat 0.7.10, `textstat/backend/utils/_get_cmudict.py`), so provision the corpus instead of allowing a runtime download.
+`--check-corpus` verifies that NLTK can find `corpora/cmudict`. A missing corpus exits non-zero and names `NLTK_DATA`. textstat 0.7.13 guards the cmudict lookup but still downloads it on LookupError for English syllable counts (textstat/backend/utils/_get_cmudict.py), so provision the corpus instead of allowing a runtime download.
 
 ## Common mistakes
 

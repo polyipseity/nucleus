@@ -12,6 +12,7 @@ REPO_ROOT="$(CDPATH='' cd -- "$SCRIPT_DIR/../.." && pwd -P)"
 . "$REPO_ROOT/src/scripts/lib/bash-guard.sh"
 bash_guard_require 5 1 test
 init_test_state
+ensure_safe_rm_env
 # shellcheck source=../../src/scripts/lib/lib.sh
 . "$REPO_ROOT/src/scripts/lib/lib.sh"
 # shellcheck source=../../src/scripts/lib/gc-nix.sh

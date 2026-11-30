@@ -52,9 +52,10 @@ _FAMILIAR_WORDS_PATH = Path(__file__).resolve().parent / "data" / "dale_chall_wo
 
 
 def require_corpus() -> None:
-    # WHY: textstat 0.7.10 calls nltk.download('cmudict', quiet=True) for English
-    # syllable counts (textstat/backend/utils/_get_cmudict.py), so a missing
-    # corpus would turn a check into a runtime download.
+    # WHY: textstat 0.7.13 guards the cmudict lookup but still downloads it on
+    # LookupError for English syllable counts
+    # (textstat/backend/utils/_get_cmudict.py), so a missing corpus must fail
+    # fast instead of triggering a runtime download.
     try:
         nltk.data.find("corpora/cmudict")
     except LookupError as exc:
@@ -156,8 +157,9 @@ def complex_word_count(text: str) -> int:
 def analyze_text(
     text: str, profile: str, bands_path: Path | None = None
 ) -> dict[str, Any]:
-    # WHY: textstat 0.7.10 downloads cmudict on demand; the corpus probe must
-    # finish before any formula can reach that download path.
+    # WHY: textstat 0.7.13 guards the cmudict lookup but still downloads on
+    # LookupError; the corpus probe must finish before any formula can reach
+    # that download path.
     require_corpus()
     profiles = bands.load_bands(bands_path)
     direction = bands.load_directions(bands_path)

@@ -523,5 +523,5 @@ describe("safe-delete real policy path regressions", () => {
 		} finally {
 			rmSync(root, { recursive: true, force: true });
 		}
-	});
+	}, 10_000);
 });

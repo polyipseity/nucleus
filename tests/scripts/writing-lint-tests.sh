@@ -214,7 +214,7 @@ _run_lint_stdin() { # <input> <stdout-file> <stderr-file> <args...>
 _run_module() { # <stdout-file> <stderr-file> <args...>
   local out="$1" err="$2"
   shift 2
-  (cd "$REPO_ROOT" && PYTHONPATH="$SKILL_DIR" NLTK_DATA="$LINT_NLTK" PYTHONDONTWRITEBYTECODE=1 uv run --offline --with 'jsonschema==4.26.0' --with 'nltk==3.10.4' --with 'textstat==0.7.10' python -m writing_lint "$@") >"$out" 2>"$err"
+  (cd "$REPO_ROOT" && PYTHONPATH="$SKILL_DIR" NLTK_DATA="$LINT_NLTK" PYTHONDONTWRITEBYTECODE=1 uv run --offline --with 'jsonschema==4.26.0' --with 'nltk==3.10.4' --with 'textstat==0.7.13' python -m writing_lint "$@") >"$out" 2>"$err"
 }
 
 _finding_summary() { # <result-file> <kind> <field>
