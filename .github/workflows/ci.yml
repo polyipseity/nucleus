@@ -123,6 +123,13 @@ jobs:
         if: runner.os == 'Windows'
         run: pwsh -NoLogo -NoProfile -NonInteractive -File scripts/bootstrap.ps1 -ForceAdmin
 
+      # WHY: the writing-lint suite runs `uv run --offline --script`; an offline
+      # resolve only succeeds when the pinned dependencies are already in
+      # UV_CACHE_DIR. Nothing else in the job fetches them, so a cold cache made
+      # every offline invocation fail with "jsonschema was not found in the cache".
+      - name: Warm uv dependency cache
+        run: uv run --script src/users/default/agents/skills/writing-lint/main.py --help
+
       - name: Run repository checks (POSIX)
         if: runner.os != 'Windows'
         env:
