@@ -88,6 +88,29 @@ else
   assert_fail "no env key sits outside a section marker" "$(printf '%s\n' "$outside_keys" | tr '\n' ' ')"
 fi
 
+_dup_key_conflicts=''
+_all_section_keys="$(printf '%s\n' "$posix_provision_keys" "$posix_check_keys" "$windows_provision_keys" "$windows_check_keys")"
+while IFS= read -r _key; do
+  [ -n "$_key" ] || continue
+  _in_posix=false _in_windows=false
+  printf '%s\n' "$posix_provision_keys" "$posix_check_keys" | grep -qx -- "$_key" && _in_posix=true
+  printf '%s\n' "$windows_provision_keys" "$windows_check_keys" | grep -qx -- "$_key" && _in_windows=true
+  if [ "$_in_posix" = true ] && [ "$_in_windows" = true ]; then
+    _values="$(grep -F -- "${_key}=" "$ENV_FILE" | sed "s/^${_key}=//" | LC_ALL=C sort -u)"
+    _nvals="$(printf '%s\n' "$_values" | wc -l | tr -d ' ')"
+    if [ "$_nvals" -gt 1 ]; then
+      _dup_key_conflicts="${_dup_key_conflicts} ${_key}"
+    fi
+  fi
+done <<EOF_KEYS
+$(printf '%s\n' "$_all_section_keys" | LC_ALL=C sort -u)
+EOF_KEYS
+if [ -z "$_dup_key_conflicts" ]; then
+  assert_pass "duplicated keys across families have identical values"
+else
+  assert_fail "duplicated keys across families have identical values" "conflicting:${_dup_key_conflicts}"
+fi
+
 key_tool() { # <KEY> -> tool slug
   local _key="${1#NUCLEUS_}"
   case "$_key" in
