@@ -6,6 +6,7 @@ set -Eeuo pipefail
 SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)"
 # shellcheck source=./test-lib.sh
 . "$SCRIPT_DIR/test-lib.sh"
+ensure_safe_rm_env
 
 REPO_ROOT="$(CDPATH='' cd -- "$SCRIPT_DIR/../.." && pwd -P)"
 readonly REPO_ROOT
@@ -361,6 +362,6 @@ if check-jsonschema --schemafile "$SKILLS_SCHEMA" "$_bad_registry" >/dev/null 2>
 else
   assert_pass "schema rejects a registry missing blacklist.categories"
 fi
-rip -f -- "$_bad_registry"
+rm -f -- "$_bad_registry"
 
 finish_tests

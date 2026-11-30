@@ -6,6 +6,7 @@ set -Eeuo pipefail
 SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)"
 # shellcheck source=./test-lib.sh
 . "$SCRIPT_DIR/test-lib.sh"
+ensure_safe_rm_env
 
 REPO_ROOT="$(CDPATH='' cd -- "$SCRIPT_DIR/../.." && pwd -P)"
 readonly REPO_ROOT
@@ -86,7 +87,7 @@ section 3 "Registry linking and blacklists"
 
 TMP_ROOT="$(mktemp -d)"
 readonly TMP_ROOT
-trap 'rip -f -- "$TMP_ROOT"' EXIT
+trap 'rm -rf "$TMP_ROOT"' EXIT
 
 FIXTURE_REPO="$TMP_ROOT/repo"
 SKILLS_SH="$TMP_ROOT/hermes-skills.sh"

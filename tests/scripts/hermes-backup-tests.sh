@@ -7,17 +7,17 @@ set -Eeuo pipefail
 SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)"
 # shellcheck source=./test-lib.sh
 . "$SCRIPT_DIR/test-lib.sh"
+ensure_safe_rm_env
 
 REPO_ROOT="${NUCLEUS_REPO_ROOT:-$(CDPATH='' cd -- "$SCRIPT_DIR/../.." && pwd -P)}"
 readonly REPO_ROOT
 
 require_command python "service and module wiring checks are Python-based"
 require_command jq "the manifest check reads services.json"
-require_command rip "fixture cleanup uses the managed remover"
 
 TMP_ROOT="$(mktemp -d)"
 readonly TMP_ROOT
-trap 'rip -f -- "$TMP_ROOT"' EXIT
+trap 'rm -rf "$TMP_ROOT"' EXIT
 
 STUB_BIN="$TMP_ROOT/bin"
 FAKE_HOME="$TMP_ROOT/home"
