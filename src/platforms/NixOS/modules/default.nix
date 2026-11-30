@@ -30,7 +30,8 @@ lib.mkIf pkgs.stdenv.hostPlatform.isLinux {
   dconf.enable = true;
 
   dconf.settings = {
-    # US layout as the default source; extra IME engines come from ibus.
+    # Base keyboard layout for GNOME; fcitx5 manages the full input-source list
+    # (U.S. keyboard + Cangjie 5) via i18n.inputMethod.fcitx5.settings.inputMethod.
     "org/gnome/desktop/input-sources" = {
       sources = [
         (lib.hm.gvariant.mkTuple [
@@ -136,6 +137,9 @@ lib.mkIf pkgs.stdenv.hostPlatform.isLinux {
     # User extensions stay enabled so shell capabilities are not hidden by default.
     "org/gnome/shell" = {
       disable-user-extensions = false;
+      enabled-extensions = [
+        "kimpanel@kde.org"
+      ];
     };
 
     # Night Shift, 18:00 to 06:00 at a warm tone.

@@ -33,6 +33,34 @@ in
   # One display manager for both sessions.
   services.displayManager.gdm.enable = true;
 
+  # fcitx5 is the input method framework, paired with kimpanel for GNOME
+  # Wayland candidate-window positioning. The profile declares U.S. and
+  # Cangjie 5, replacing the previous single xkb us input-source setup.
+  i18n.inputMethod = {
+    enable = true;
+    type = "fcitx5";
+    fcitx5 = {
+      addons = [ pkgs.fcitx5-table-extra ];
+      waylandFrontend = true;
+      settings = {
+        globalOptions = {
+          Hotkey.EnumerateWithTriggerKeys = true;
+          "Hotkey/TriggerKeys"."0" = "Control+space";
+        };
+        inputMethod = {
+          "Groups/0" = {
+            Name = "Default";
+            "Default Layout" = "us";
+            DefaultIM = "keyboard-us";
+          };
+          "Groups/0/Items/0".Name = "keyboard-us";
+          "Groups/0/Items/1".Name = "cangjie5";
+          GroupOrder."0" = "Default";
+        };
+      };
+    };
+  };
+
   # seahorse (GNOME) and ksshaskpass (Plasma) both set programs.ssh.askPassword;
   # pinning one implementation keeps full toplevel evaluation from failing on
   # conflicting values while both desktops are enabled.
@@ -41,6 +69,7 @@ in
   environment.systemPackages =
     (with pkgs; [
       file-roller
+      gnomeExtensions.kimpanel
       kdePackages.ark
 
       # Terminal emulators for the "Open in Terminal" context menu action.
