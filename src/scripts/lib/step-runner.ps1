@@ -659,14 +659,18 @@ function Invoke-StepPipelineBody {
           # dot-sourced) so its Write-* calls resolve to the lib helpers, not the
           # absent main-session function table.
           $stepBlock = [scriptblock]::Create($ActionText)
-          $stepOutput = & $stepBlock $Context 2>&1
+          # WHY: stream each object into step-N.out as the action emits it. A
+          # timeout Stop() ends the runspace before a post-action write could
+          # run, which silently dropped output the step had already produced.
           $isVerbose = $Context.VerboseIds -contains '*' -or $Context.VerboseIds -contains $Context.StepId
-          foreach ($line in $stepOutput) {
+          $stepOutput = & $stepBlock $Context 2>&1 | ForEach-Object {
+            $line = $_
             $text = if ($line -is [System.Management.Automation.ErrorRecord]) { $line.ToString() } else { "$line" }
             Add-Content -Path $outFile -Value $text
             if ($isVerbose) {
               Write-Error ("{0}[step {1,2}]{2} {3}" -f $Dim, $Number, $Reset, $text)
             }
+            $line
           }
           $status = @($stepOutput)[-1]
           if ($status -eq $false) { $exitCode = 1 }
