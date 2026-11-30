@@ -128,6 +128,10 @@ jobs:
       # UV_CACHE_DIR. Nothing else in the job fetches them, so a cold cache made
       # every offline invocation fail with "jsonschema was not found in the cache".
       - name: Warm uv dependency cache
+        # The writing-lint suite asserts no __pycache__ in the skill tree, so
+        # this invocation must not leave bytecode behind for it to find.
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
         run: uv run --script src/users/default/agents/skills/writing-lint/main.py --help
 
       - name: Run repository checks (POSIX)
