@@ -15,55 +15,6 @@
       },
       "type": "object"
     },
-    "custom_providers": {
-      "description": "Custom provider definitions merged into Hermes.",
-      "items": {
-        "properties": {
-          "api_key": {
-            "type": "string"
-          },
-          "base_url": {
-            "type": "string"
-          },
-          "models": {
-            "additionalProperties": {
-              "properties": {
-                "maxInputTokens": {
-                  "type": "integer"
-                },
-                "maxOutputTokens": {
-                  "type": "integer"
-                }
-              },
-              "type": "object"
-            },
-            "type": "object"
-          },
-          "name": {
-            "type": "string"
-          }
-        },
-        "required": ["name"],
-        "type": "object"
-      },
-      "type": "array"
-    },
-    "direct_provider_pool": {
-      "description": "Ordered provider environment keys Hermes auto-detects.",
-      "items": {
-        "properties": {
-          "env": {
-            "type": "string"
-          },
-          "skip_when_empty": {
-            "type": "boolean"
-          }
-        },
-        "required": ["env"],
-        "type": "object"
-      },
-      "type": "array"
-    },
     "fallback_providers": {
       "items": {
         "properties": {
@@ -84,6 +35,16 @@
         "provider": {
           "type": "string"
         }
+      },
+      "type": "object"
+    },
+    "platform_toolsets": {
+      "description": "Toolset names enabled for each platform.",
+      "additionalProperties": {
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
       },
       "type": "object"
     },
@@ -114,6 +75,65 @@
       },
       "type": "object"
     },
+    "providers": {
+      "description": "Named provider blocks with transport settings and model metadata.",
+      "additionalProperties": {
+        "properties": {
+          "api": {
+            "type": "string"
+          },
+          "api_key": {
+            "type": "string"
+          },
+          "catalog_provider": {
+            "type": "string"
+          },
+          "default_model": {
+            "type": "string"
+          },
+          "discover_models": {
+            "type": "boolean"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "extra_body": {
+            "type": "object"
+          },
+          "extra_headers": {
+            "type": "object"
+          },
+          "key_cmd": {
+            "type": "string"
+          },
+          "key_env": {
+            "type": "string"
+          },
+          "models": {
+            "additionalProperties": {
+              "properties": {
+                "context_length": {
+                  "type": "integer"
+                }
+              },
+              "type": "object"
+            },
+            "type": "object"
+          },
+          "ssl_ca_cert": {
+            "type": "string"
+          },
+          "ssl_verify": {
+            "type": "boolean"
+          },
+          "transport": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "type": "object"
+    },
     "terminal": {
       "description": "CLI uses local; the gateway profile runs commands in Docker.",
       "properties": {
@@ -139,6 +159,7 @@
       "type": "object"
     },
     "toolsets": {
+      "description": "Deprecated: use platform_toolsets; still accepted so older hosts validate.",
       "items": {
         "type": "string"
       },

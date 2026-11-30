@@ -1,23 +1,6 @@
 $schema: ../../config.schema.json
 # Nucleus Hermes gateway profile. The provider, toolset, and approval policy
 # match the CLI profile; only the terminal backend changes.
-direct_provider_pool:
-  - env: AI_GATEWAY_API_KEY
-    skip_when_empty: true
-  - env: ANTHROPIC_API_KEY
-    skip_when_empty: true
-  - env: OPENAI_API_KEY
-    skip_when_empty: true
-  - env: OPENAI_BASE_URL
-    skip_when_empty: true
-  - env: NOUS_API_KEY
-    skip_when_empty: true
-  - env: HF_TOKEN
-    skip_when_empty: true
-  - env: GITHUB_TOKEN
-    skip_when_empty: true
-  - env: OPENROUTER_API_KEY
-    skip_when_empty: true
 
 model:
   provider: auto
@@ -25,19 +8,10 @@ model:
 # Policy areas: web, terminal/files, browser, media, orchestration, memory,
 # automation, MCP, and plugins. Hermes names several of these differently.
 # MCP and plugin tools register themselves once their servers/plugins load.
-toolsets:
-  - web
-  - terminal
-  - file
-  - browser
-  - vision
-  - image_gen
-  - tts
-  - delegation
-  - kanban
-  - memory
-  - cronjob
-  - skills
+platform_toolsets:
+  cli: [web, terminal, file, browser, vision, image_gen, tts, delegation, kanban, memory, cronjob, skills]
+  telegram: [hermes-telegram]
+  discord: [hermes-discord]
 
 terminal:
   backend: docker
@@ -63,17 +37,16 @@ fallback_providers:
   - provider: custom:litellm
     model: default
 
-custom_providers:
-  - name: litellm
+providers:
+  litellm:
+    api: http://127.0.0.1:4000/v1
     api_key: sk-nucleus-dummy-litellm
-    base_url: http://127.0.0.1:4000/v1
+    default_model: default
     models:
       default:
-        maxInputTokens: 256000
-        maxOutputTokens: 16000
+        context_length: 256000
       default-free:
-        maxInputTokens: 256000
-        maxOutputTokens: 16000
+        context_length: 256000
 
 # WHY: Telegram and Discord pair unknown users instead of trusting ambient
 # identity. The allowlists stay empty here and are filled in a user overlay.
