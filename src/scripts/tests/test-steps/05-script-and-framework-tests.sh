@@ -3,7 +3,9 @@
 . "$(CDPATH='' cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../test-lib.sh"
 bash_guard_require 5 1 test
 
-register_step "script-and-framework-tests" "Script and framework tests" run_script_and_framework_tests
+# WHY darwin 1.5x: Ubuntu 435.070 s, macOS killed at 600.525 s (NUCLEUS_STEP_TIMEOUT=600);
+# macOS step 2 PSSA green at 368.103 s. Multiplier is darwin-only because Linux is under 600 s.
+register_step "script-and-framework-tests" "Script and framework tests" run_script_and_framework_tests any any none 1.5 darwin
 
 # Discover tests/scripts/**/*-tests.{sh,ps1} in stable order: priority framework
 # suites first (both twins), then everything else lexicographically. Excludes

@@ -746,6 +746,86 @@ test_nucleus_pin_nixpkgs_exports_nix_path_when_prepinned() {
   fi
 }
 
+# ---- Timeout multipliers ----
+
+test_register_step_default_timeout_multiplier() {
+  local result
+  result=$(
+    . "$REPO_ROOT/src/scripts/lib/step-runner.sh"
+    register_step "plain" 1 "Plain" plain_run
+    printf '%s %s\n' "${_STEP_TIMEOUT_MULTIPLIERS[0]}" "${_STEP_TIMEOUT_SCOPES[0]}"
+  )
+  if [ "$result" = "1 any" ]; then
+    assert_pass "register_step defaults timeout multiplier to 1 and scope to any"
+  else
+    assert_fail "register_step default timeout multiplier" "Expected '1 any', got: $result"
+  fi
+}
+
+test_register_step_explicit_timeout_multiplier() {
+  local result _tmp
+  _tmp="$(mktemp -d)"
+  trap 'rm -rf "$_tmp"' EXIT
+  cat >"$_tmp/05-fake.sh" <<EOF
+. "$REPO_ROOT/src/scripts/lib/step-runner.sh"
+register_step "slow" "Slow" slow_run any any none 1.5 darwin
+printf '%s %s %s\n' "\${_STEP_TIMEOUT_MULTIPLIERS[0]}" "\${_STEP_TIMEOUT_SCOPES[0]}" "\$(_step_effective_timeout_seconds 600 "\${_STEP_TIMEOUT_MULTIPLIERS[0]}" "\${_STEP_TIMEOUT_SCOPES[0]}" darwin)"
+EOF
+  result="$(bash "$_tmp/05-fake.sh" 2>/dev/null)"
+  rm -rf "$_tmp"
+  trap - EXIT
+  if [ "$result" = "1.5 darwin 900" ]; then
+    assert_pass "register_step stores an explicit multiplier and computes the effective timeout"
+  else
+    assert_fail "register_step explicit timeout multiplier" "Expected '1.5 darwin 900', got: $result"
+  fi
+}
+
+test_register_step_platform_scoped_timeout_multiplier() {
+  local on_darwin on_linux
+  on_darwin=$(
+    . "$REPO_ROOT/src/scripts/lib/step-runner.sh"
+    _step_effective_timeout_seconds 600 1.5 darwin darwin
+  )
+  on_linux=$(
+    . "$REPO_ROOT/src/scripts/lib/step-runner.sh"
+    _step_effective_timeout_seconds 600 1.5 darwin linux
+  )
+  if [ "$on_darwin" = "900" ] && [ "$on_linux" = "600" ]; then
+    assert_pass "platform-scoped timeout multiplier applies only on its target platform"
+  else
+    assert_fail "platform-scoped timeout multiplier" "darwin=$on_darwin linux=$on_linux"
+  fi
+}
+
+test_step_timeout_base_times_multiplier() {
+  local result
+  result=$(
+    . "$REPO_ROOT/src/scripts/lib/step-runner.sh"
+    printf '%s %s %s\n' \
+      "$(_step_effective_timeout_seconds 600 1 any)" \
+      "$(_step_effective_timeout_seconds 300 1.5 any)" \
+      "$(_step_effective_timeout_seconds 0 1.5 any)"
+  )
+  if [ "$result" = "600 450 0" ]; then
+    assert_pass "effective step timeout is base * multiplier (NUCLEUS_STEP_TIMEOUT override as base)"
+  else
+    assert_fail "effective step timeout is base * multiplier" "Expected '600 450 0', got: $result"
+  fi
+}
+
+test_register_step_timeout_multiplier_unknown_scope_rejected() {
+  assert_register_step_rejects "unknown timeout scope token 'macos' (expected any|posix|windows|darwin|linux)" \
+    "register_step rejects an unknown timeout scope token" \
+    "bad" "Bad" run_bad any any none 1.5 macos
+}
+
+test_register_step_timeout_multiplier_invalid_rejected() {
+  assert_register_step_rejects "timeout multiplier must be a positive number" \
+    "register_step rejects an invalid timeout multiplier" \
+    "bad" "Bad" run_bad any any none nope darwin
+}
+
 # ---- Run tests ----
 section 1 "Framework core unit tests (POSIX)"
 echo "Registration arity, token validation, applicability matrix, --only-steps."
@@ -764,6 +844,14 @@ test_register_step_empty_id_errors
 test_register_step_non_numeric_number_errors
 test_register_step_duplicate_id_errors
 test_register_step_duplicate_number_errors
+
+echo "--- Timeout multipliers ---"
+test_register_step_default_timeout_multiplier
+test_register_step_explicit_timeout_multiplier
+test_register_step_platform_scoped_timeout_multiplier
+test_step_timeout_base_times_multiplier
+test_register_step_timeout_multiplier_unknown_scope_rejected
+test_register_step_timeout_multiplier_invalid_rejected
 
 echo "--- Step number derivation (3-arg form) ---"
 test_register_step_derives_number_from_filename

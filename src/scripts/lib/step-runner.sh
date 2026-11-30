@@ -25,11 +25,16 @@ declare -a _STEP_REQUIRES=()
 # that will actually run, so a path-scoped or --only-steps run never demands a
 # tool its selected steps do not use.
 declare -a _STEP_TOOLS=()
+# Per-step timeout multiplier applied to the effective base timeout. Default 1.
+# The multiplier is only applied when the host matches _STEP_TIMEOUT_SCOPES.
+declare -a _STEP_TIMEOUT_MULTIPLIERS=()
+# Platform scope for the timeout multiplier: any|darwin|linux. Default any.
+declare -a _STEP_TIMEOUT_SCOPES=()
 # Populated at dispatch, rendered by aggregate_results as '–'.
 declare -A _NOT_RUN_STATES=()
 
 register_step() {
-  local _id _n _name _func _base _platform=any _mode=any _requires=none
+  local _id _n _name _func _base _platform=any _mode=any _requires=none _timeout_multiplier=1 _timeout_scope=any
 
   case "$#" in
   3)
@@ -41,8 +46,14 @@ register_step() {
   6)
     _id="$1" _name="$2" _func="$3" _platform="$4" _mode="$5" _requires="$6"
     ;;
+  7)
+    _id="$1" _name="$2" _func="$3" _platform="$4" _mode="$5" _requires="$6" _timeout_multiplier="$7"
+    ;;
+  8)
+    _id="$1" _name="$2" _func="$3" _platform="$4" _mode="$5" _requires="$6" _timeout_multiplier="$7" _timeout_scope="$8"
+    ;;
   *)
-    printf '%s\n' "register_step: expected 3, 4 or 6 arguments (id [number] name func [platform mode requires]), got $#: $*" >&2
+    printf '%s\n' "register_step: expected 3, 4, 6, 7 or 8 arguments (id [number] name func [platform mode requires [multiplier [scope]]]), got $#: $*" >&2
     return 1
     ;;
   esac
@@ -68,8 +79,29 @@ register_step() {
     exit 1
     ;;
   esac
+  case "$_timeout_scope" in
+  any | posix | windows | darwin | linux) ;;
+  *)
+    error "register_step: unknown timeout scope token '$_timeout_scope' (expected any|posix|windows|darwin|linux)"
+    exit 1
+    ;;
+  esac
+  case "$_timeout_multiplier" in
+  '' | *[!0-9.]* | *.*.*)
+    error "register_step: timeout multiplier must be a positive number (got '$_timeout_multiplier')"
+    exit 1
+    ;;
+  . | 0 | 0. | 0.0 | 0.00)
+    error "register_step: timeout multiplier must be greater than 0 (got '$_timeout_multiplier')"
+    exit 1
+    ;;
+  esac
+  if ! awk -v m="$_timeout_multiplier" 'BEGIN { exit !(m + 0 > 0) }'; then
+    error "register_step: timeout multiplier must be greater than 0 (got '$_timeout_multiplier')"
+    exit 1
+  fi
 
-  # 3- and 6-arg forms carry no number; derive it from the caller file's NN- prefix.
+  # 3- and 6/7/8-arg forms carry no number; derive it from the caller file's NN- prefix.
   if [ "$#" -ne 4 ]; then
     if [ -z "${BASH_SOURCE[1]:-}" ]; then
       printf '%s\n' "register_step: cannot derive step number from '' (expected NN- prefix); pass the number explicitly" >&2
@@ -126,6 +158,8 @@ register_step() {
   _STEP_MODES+=("$_mode")
   _STEP_REQUIRES+=("$_requires")
   _STEP_TOOLS+=("")
+  _STEP_TIMEOUT_MULTIPLIERS+=("$_timeout_multiplier")
+  _STEP_TIMEOUT_SCOPES+=("$_timeout_scope")
 }
 
 # register_step_tools <id> <space-separated tools>
@@ -295,7 +329,39 @@ ONLINE=${ONLINE:-false}
 VERBOSE_IDS=()
 ONLY_STEPS=()
 _step_timeout_default_seconds=600
+# Effective base timeout in whole seconds. NUCLEUS_STEP_TIMEOUT overrides the
+# default base; per-step multipliers are applied on top of this base.
 _step_timeout_seconds="$_step_timeout_default_seconds"
+
+_step_effective_timeout_seconds() {
+  local _base="$1" _multiplier="${2:-1}" _scope="${3:-any}" _host="${4:-}"
+  local _applies=false
+  if [ -z "$_host" ]; then
+    case "$(uname -s)" in
+    Darwin) _host=darwin ;;
+    Linux) _host=linux ;;
+    MINGW* | MSYS* | CYGWIN*) _host=windows ;;
+    *) _host=unknown ;;
+    esac
+  fi
+  case "$_scope" in
+  any) _applies=true ;;
+  posix) [ "$_host" = "darwin" ] || [ "$_host" = "linux" ] && _applies=true ;;
+  windows) [ "$_host" = "windows" ] && _applies=true ;;
+  darwin | linux) [ "$_scope" = "$_host" ] && _applies=true ;;
+  *) _applies=false ;;
+  esac
+  if [ "$_applies" = true ]; then
+    awk -v base="$_base" -v mult="$_multiplier" 'BEGIN {
+      t = base * mult
+      if (base > 0 && t < 1) t = 1
+      if (t < 0) t = 0
+      printf "%d\n", (t + 0.5)
+    }'
+  else
+    printf '%s\n' "$_base"
+  fi
+}
 
 _step_now_ms() {
   if [ -n "${EPOCHREALTIME-}" ]; then
@@ -317,8 +383,8 @@ _format_duration_s() {
 }
 
 _run_step() {
-  local _n="$1" _name="$2" _func="$3" _id="$4"
-  shift 4
+  local _n="$1" _name="$2" _func="$3" _id="$4" _step_timeout="${5:-$_step_timeout_seconds}"
+  shift 5
   local _step_start_ms _elapsed_ms _exit_code _fifo _reader_pid
 
   _step_start_ms=$(_step_now_ms)
@@ -347,7 +413,7 @@ _run_step() {
   # WHY: only a bounded run needs its own process group, because only then does
   # the runner kill the step's children. Without job control the group kill is a
   # no-op and a stalled nix child would outlive the step it belongs to.
-  if [ "$_step_timeout_seconds" -gt 0 ]; then
+  if [ "$_step_timeout" -gt 0 ]; then
     set -m
   fi
   (
@@ -358,7 +424,7 @@ _run_step() {
     fi
   ) >"$_fifo" 2>&1 &
   local _func_pid=$!
-  if [ "$_step_timeout_seconds" -gt 0 ]; then
+  if [ "$_step_timeout" -gt 0 ]; then
     set +m
   fi
 
@@ -373,18 +439,18 @@ _run_step() {
   fi
 
   _exit_code=0
-  if [ "$_step_timeout_seconds" -gt 0 ]; then
+  if [ "$_step_timeout" -gt 0 ]; then
     # WHY wall clock rather than a tick count: each tick also does read -t,
     # kill -0 and date, so a counted 0.25 s tick costs more than 0.25 s and the
     # drift lands on the deadline: a 2 s bound reported 2.290 s idle and 9 s
     # under the runner's own parallel fan-out. step-runner.ps1 already computes
     # a wall-clock deadline from the stopwatch, so this is the parity fix.
-    local _bound_ms=$((_step_timeout_seconds * 1000)) _step_now
+    local _bound_ms=$((_step_timeout * 1000)) _step_now
     while kill -0 "$_func_pid" 2>/dev/null; do
       _step_now=$(_step_now_ms)
       if [ $((_step_now - _step_start_ms)) -ge "$_bound_ms" ]; then
-        printf 'step %s exceeded NUCLEUS_STEP_TIMEOUT=%ss\n' "$_n" "$_step_timeout_seconds" >>"$_wave_tmpdir/step-$_n.out"
-        printf 'step %s exceeded NUCLEUS_STEP_TIMEOUT=%ss\n' "$_n" "$_step_timeout_seconds"
+        printf 'step %s exceeded NUCLEUS_STEP_TIMEOUT=%ss\n' "$_n" "$_step_timeout" >>"$_wave_tmpdir/step-$_n.out"
+        printf 'step %s exceeded NUCLEUS_STEP_TIMEOUT=%ss\n' "$_n" "$_step_timeout"
         # check-suppress:suppression_doc: the process already outlived its bound; a failing signal must not change the 124 answer
         kill -TERM -- "-$_func_pid" "$_func_pid" 2>/dev/null || true
         sleep 0.2
@@ -747,7 +813,9 @@ run_all_steps() {
       _id="${_STEP_IDS[$_i]}"
       _started=$((_started + 1))
       _runner_steps_started="$_started"
-      _run_step "$_n" "$_name" "${_STEP_FUNCS[$_i]}" "$_id" "${POSITIONAL_ARGS[@]+${POSITIONAL_ARGS[@]}}" &
+      local _step_effective_timeout
+      _step_effective_timeout="$(_step_effective_timeout_seconds "$_step_timeout_seconds" "${_STEP_TIMEOUT_MULTIPLIERS[$_i]:-1}" "${_STEP_TIMEOUT_SCOPES[$_i]:-any}")"
+      _run_step "$_n" "$_name" "${_STEP_FUNCS[$_i]}" "$_id" "$_step_effective_timeout" "${POSITIONAL_ARGS[@]+${POSITIONAL_ARGS[@]}}" &
       _run_pids+=($!)
       _run_positions+=("$_launch_pos")
       _launched_positions+=("$_launch_pos")
