@@ -21,8 +21,7 @@ MODULE="$REPO_ROOT/src/modules/hermes-agent.nix"
 REGISTRY="$REPO_ROOT/src/modules/configs/harness-models.json"
 SKILLS_REGISTRY="$REPO_ROOT/src/modules/configs/hermes-skills.json"
 SKILLS_SCHEMA="$REPO_ROOT/src/modules/configs/hermes-skills.schema.json"
-MERGE_PY="$REPO_ROOT/src/scripts/agents/merge-harness-models.py"
-readonly CLI_CONFIG GATEWAY_CONFIG SOUL MODULE REGISTRY SKILLS_REGISTRY SKILLS_SCHEMA MERGE_PY
+readonly CLI_CONFIG GATEWAY_CONFIG SOUL MODULE REGISTRY SKILLS_REGISTRY SKILLS_SCHEMA
 
 section 1 "Hermes profile payloads"
 
@@ -158,91 +157,30 @@ else
   assert_fail "both config.yaml files are linked and both SOUL.md files stay local" "$_provision_check"
 fi
 
-section 3 "Hermes harness model registry"
+section 3 "Hermes owns its provider block"
 
 if _registry_check="$(
-  python3 - "$REPO_ROOT" "$REGISTRY" "$MERGE_PY" 2>&1 <<'PY'
+  python3 - "$REGISTRY" "$REPO_ROOT" <<'PY'
 import json
-import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
-import yaml
-
-repo = Path(sys.argv[1])
-registry = Path(sys.argv[2])
-merge_py = Path(sys.argv[3])
-entries = json.loads(registry.read_text(encoding="utf-8"))["harnesses"]
-rows = {entry["harness"]: entry for entry in entries if entry["harness"].startswith("hermes")}
-expected_paths = {
-    "hermes": "~/.hermes/config.yaml",
-    "hermes-gateway": "~/.hermes/profiles/gateway/config.yaml",
-}
-if set(rows) != set(expected_paths):
-    raise SystemExit(
-        f"expected Hermes ids {sorted(expected_paths)}, got {sorted(rows)}"
-    )
-
-for harness, path in expected_paths.items():
-    row = rows[harness]
-    if row["path"] != path:
-        raise SystemExit(f"{harness}: path is {row['path']}, expected {path}")
-    if row["format"] != "yaml":
-        raise SystemExit(f"{harness}: format is {row['format']}, expected yaml")
-    slot = row["slot"]
-    actual_slot = (
-        slot.get("kind"),
-        slot.get("listKey"),
-        slot.get("itemKey"),
-        slot.get("itemName"),
-    )
-    if actual_slot != ("yaml-named-item", "custom_providers", "name", "litellm"):
-        raise SystemExit(f"{harness}: wrong slot {actual_slot}")
-
-if rows["hermes"]["payload"] != rows["hermes-gateway"]["payload"]:
-    raise SystemExit("the two Hermes rows name different payloads")
-payload = yaml.safe_load((repo / rows["hermes"]["payload"]).read_text(encoding="utf-8"))
-
-with tempfile.TemporaryDirectory(prefix="hermes-harness-rows-") as tmp:
-    home = Path(tmp)
-    targets = {}
-    for harness, path in expected_paths.items():
-        target = home / path[2:]
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(
-            "custom_providers:\n  - name: litellm\n    base_url: http://old\n",
-            encoding="utf-8",
-        )
-        targets[harness] = target
-
-    result = subprocess.run(
-        [
-            sys.executable,
-            str(merge_py),
-            "--registry", str(registry),
-            "--repo-root", str(repo),
-            "--home", str(home),
-            "--harness", "hermes",
-            "--harness", "hermes-gateway",
-        ],
-        capture_output=True,
-        text=True,
-    )
-    if result.returncode:
-        raise SystemExit(f"merge failed: {result.stderr.strip()}")
-    for harness, target in targets.items():
-        merged = yaml.safe_load(target.read_text(encoding="utf-8"))
-        owned = [item for item in merged["custom_providers"] if item.get("name") == "litellm"]
-        if len(owned) != 1:
-            raise SystemExit(f"{harness}: found {len(owned)} litellm items")
-        if owned[0] != payload:
-            raise SystemExit(f"{harness}: merged item {owned[0]} != payload {payload}")
+registry, repo = Path(sys.argv[1]), Path(sys.argv[2])
+rows = json.loads(registry.read_text(encoding="utf-8"))["harnesses"]
+hermes = [row for row in rows if row["harness"].startswith("hermes")]
+if hermes:
+    raise SystemExit(f"harness-models.json still merges Hermes rows: {[r['harness'] for r in hermes]}")
+payload = repo / "src/users/default/hermes/litellm-config.yml"
+if payload.exists():
+    raise SystemExit(f"stale merge payload still present: {payload}")
+cli = (repo / "src/users/default/hermes/config.yml").read_text(encoding="utf-8")
+if "providers:" not in cli or "custom_providers:" in cli:
+    raise SystemExit("the CLI profile must define providers: and no legacy custom_providers:")
 PY
 )"; then
-  assert_pass "both Hermes paths merge their registered payload"
+  assert_pass "Hermes rows are gone and the profile owns its provider block"
 else
-  assert_fail "both Hermes paths merge their registered payload" "$_registry_check"
+  assert_fail "Hermes rows are gone and the profile owns its provider block" "$_registry_check"
 fi
 
 section 4 "Hermes skill bundle sources"

@@ -34,7 +34,6 @@ Register-Step -Id "schema-validation" -Name "Schema validation (JSON/YAML)" -Pla
       $f -like '*users\*\claude\litellm-env.json' -or $f -like '*users/*/claude/litellm-env.json' -or
       $f -like '*users\*\vscode\litellm-entry.json' -or $f -like '*users/*/vscode/litellm-entry.json' -or
       $f -like '*users\*\copilot\litellm-providers.json' -or $f -like '*users/*/copilot/litellm-providers.json' -or
-      $f -like '*users\*\hermes\litellm-config.yml' -or $f -like '*users/*/hermes/litellm-config.yml' -or
       $f -like '*\.sops.yaml' -or $f -like '*/.sops.yaml' -or
       $f -like '*.yamllint.yml' -or
       # Infrastructure

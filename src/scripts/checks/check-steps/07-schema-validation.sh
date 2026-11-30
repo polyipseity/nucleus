@@ -38,7 +38,7 @@ run_schema_validation() {
       return 0
       ;;
     # ref: allow-and-deny-lists.instructions.md#A8 -- harness slot payloads merged into external config
-    */users/*/pi/litellm-models.json | */users/*/opencode/litellm-provider.json | */users/*/claude/litellm-env.json | */users/*/vscode/litellm-entry.json | */users/*/copilot/litellm-providers.json | */users/*/hermes/litellm-config.yml) return 0 ;;
+    */users/*/pi/litellm-models.json | */users/*/opencode/litellm-provider.json | */users/*/claude/litellm-env.json | */users/*/vscode/litellm-entry.json | */users/*/copilot/litellm-providers.json) return 0 ;;
     # Infrastructure
     */vendor/* | */secrets/* | */.github/*) return 0 ;;
     esac

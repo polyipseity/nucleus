@@ -34,6 +34,10 @@ METHOD1_TRACKED_SOURCES = {
     "opencode": "src/users/default/opencode/opencode.jsonc",
 }
 
+# Hermes runs its prompt command from its own plugin and owns its provider
+# block, so it has no harness-model payload to register.
+CAPABILITY_ONLY_HARNESSES = frozenset({"hermes"})
+
 
 class DriftError(ValueError):
     """Raised for a registry or payload shape the validator cannot trust."""
@@ -337,7 +341,11 @@ def _check_registry_parity(root: Path, entries: list[dict[str, Any]], errors: li
             errors.append(f"registry: model harness '{harness}' missing from capabilities")
     for harness, value in sorted(capability_ids.items()):
         commands = value.get("commands", []) if isinstance(value, dict) else []
-        if commands and harness not in model_ids:
+        if (
+            commands
+            and harness not in model_ids
+            and harness not in CAPABILITY_ONLY_HARNESSES
+        ):
             errors.append(f"capabilities: harness '{harness}' declares prompt commands but has no model payload")
 
 

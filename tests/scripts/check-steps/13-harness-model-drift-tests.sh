@@ -44,7 +44,7 @@ make_fixture() { # <name>
     opencode/opencode.jsonc claude/settings.json \
     vscode/litellm-entry.json vscode/chatLanguageModels.MacBook.json \
     vscode/chatLanguageModels.NixOS.json vscode/chatLanguageModels.Windows.json \
-    copilot/litellm-providers.json hermes/litellm-config.yml codex/litellm-config.toml \
+    copilot/litellm-providers.json codex/litellm-config.toml \
     codex/notify-config.toml; do
     mkdir -p "$FIXTURE/src/users/default/$(dirname "$file")"
     cp "$REPO_ROOT/src/users/default/$file" "$FIXTURE/src/users/default/$file"
@@ -272,6 +272,21 @@ test_prompt_capability_without_payload_fails() {
   remove_tree "$FIXTURE"
 }
 
+test_capability_exception_is_hermes_only() {
+  make_fixture hermes-exception
+  mutate_json "$FIXTURE/src/modules/configs/harness-capabilities.json" \
+    "data['harnesses']['hermes-gateway']['commands'] = data['harnesses']['hermes']['commands']"
+  local out="$WORK/hermes-exception.out"
+  local rc
+  rc="$(run_validator "$FIXTURE" "$out")"
+  if [ "$rc" -ne 0 ] && grep -q "capabilities: harness 'hermes-gateway' declares prompt commands but has no model payload" "$out"; then
+    assert_pass "only Hermes is exempt from the model payload rule"
+  else
+    assert_fail "only Hermes is exempt from the model payload rule" "rc=$rc output=[$(cat "$out")]"
+  fi
+  remove_tree "$FIXTURE"
+}
+
 test_merge_drift_fails() {
   make_fixture drift
   cp "$FIXTURE/src/users/default/pi/litellm-models.json" "$FIXTURE/src/users/default/pi/litellm-models-second.json"
@@ -368,6 +383,7 @@ test_codex_stale_pin_fails
 section 3 "registry drift"
 test_registry_id_missing_from_capabilities_fails
 test_prompt_capability_without_payload_fails
+test_capability_exception_is_hermes_only
 
 section 4 "tracked source slots"
 test_missing_tracked_source_slot_fails
