@@ -103,6 +103,32 @@ function Test-RegisterStep-UndeclaredDefault {
     }
 }
 
+function Test-RegisterStep-DeclaredTimeout {
+    Initialize-StepState
+    . $stepRunner
+
+    Register-Step -Id "long-step" -Number 1 -Name "Long step" -TimeoutSeconds 1800 -Action { $true }
+
+    if ($script:StepTimeouts.Count -eq 1 -and $script:StepTimeouts[0] -eq 1800) {
+        Assert-Pass "Register-Step -TimeoutSeconds stores the declared bound on its index"
+    } else {
+        Assert-Fail "Register-Step declared timeout" "expected [1800], got [$($script:StepTimeouts -join ',')]"
+    }
+}
+
+function Test-RegisterStep-DefaultTimeout {
+    Initialize-StepState
+    . $stepRunner
+
+    Register-Step -Id "plain-step" -Number 1 -Name "Plain step" -Action { $true }
+
+    if ($script:StepTimeouts.Count -eq 1 -and $script:StepTimeouts[0] -eq 0) {
+        Assert-Pass "Register-Step without -TimeoutSeconds stores 0 (inherit pipeline default)"
+    } else {
+        Assert-Fail "Register-Step default timeout" "expected [0], got [$($script:StepTimeouts -join ',')]"
+    }
+}
+
 function Test-RegisterStep-UnknownToken {
     $cases = @(
         @{ Name = 'platform'; Arguments = @{ Platform = 'darwin' }; Message = "unknown platform token 'darwin' (expected posix|windows|any)" },
@@ -549,6 +575,7 @@ function Initialize-StepState {
     $script:StepModes = [System.Collections.Generic.List[string]]::new()
     $script:StepRequires = [System.Collections.Generic.List[string]]::new()
     $script:StepTools = [System.Collections.Generic.List[string]]::new()
+    $script:StepTimeouts = [System.Collections.Generic.List[int]]::new()
     $script:OnlySteps = @()
     $script:NotRunStates = @{}
     $script:ONLINE = $false
@@ -784,6 +811,8 @@ Test-RegisterStep-WithId
 Test-RegisterStep-MultipleWithId
 Test-RegisterStep-DeclaredToken
 Test-RegisterStep-UndeclaredDefault
+Test-RegisterStep-DeclaredTimeout
+Test-RegisterStep-DefaultTimeout
 Test-RegisterStep-UnknownToken
 Test-RegisterStep-IdWithDigitError
 Test-RegisterStep-EmptyIdError

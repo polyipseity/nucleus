@@ -54,6 +54,8 @@ $script:StepRequires = [System.Collections.Generic.List[string]]::new()
 # that will actually run, so a path-scoped or --only-steps run never demands a
 # tool its selected steps do not use.
 $script:StepTools = [System.Collections.Generic.List[string]]::new()
+# A step may declare its own bound; 0 means use the pipeline default.
+$script:StepTimeouts = [System.Collections.Generic.List[int]]::new()
 $script:StepLibPath = $null
 $script:OnlySteps = @()
 $script:NotRunStates = @{}
@@ -80,6 +82,8 @@ function Register-Step {
     [string]$Mode = 'any',
     # none, nix, network, sops-machine-key, deployed-host.
     [string]$Requires = 'none',
+    # Whole seconds; 0 inherits NUCLEUS_STEP_TIMEOUT.
+    [int]$TimeoutSeconds = 0,
     [Parameter(Mandatory)]
     [scriptblock]$Action
   )
@@ -132,6 +136,7 @@ function Register-Step {
   $script:StepModes.Add($Mode)
   $script:StepRequires.Add($Requires)
   $script:StepTools.Add('')
+  $script:StepTimeouts.Add($TimeoutSeconds)
 }
 
 function Register-StepToolManifest {
@@ -688,11 +693,13 @@ function Invoke-StepPipelineBody {
         Reset      = $script:NucStyleReset
       })
       $handle = $ps.BeginInvoke()
+      # A step may declare a longer bound than the pipeline default; 0 means inherit.
+      $stepTimeout = if ($script:StepTimeouts[$i] -gt 0) { $script:StepTimeouts[$i] } else { $stepTimeoutSeconds }
       $deadlineMs = 0
-      if ($stepTimeoutSeconds -gt 0) {
-        $deadlineMs = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() + ([int64]$stepTimeoutSeconds * 1000)
+      if ($stepTimeout -gt 0) {
+        $deadlineMs = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() + ([int64]$stepTimeout * 1000)
       }
-      $null = $active.Add(@{ PowerShell = $ps; AsyncResult = $handle; Number = $n; DeadlineMs = $deadlineMs })  # check-suppress:suppression_doc: List.Add return discarded; mutation is the side effect
+      $null = $active.Add(@{ PowerShell = $ps; AsyncResult = $handle; Number = $n; DeadlineMs = $deadlineMs; TimeoutSeconds = $stepTimeout })  # check-suppress:suppression_doc: List.Add return discarded; mutation is the side effect
       $startedSteps++
       $null = $spawnedNumbers.Add($n)  # check-suppress:suppression_doc: List.Add return discarded; mutation is the side effect
       Write-Output ("$($script:NucStyleDim)[{0}/{1}] step {2} {3} started$($script:NucStyleReset)" -f $startedSteps, $totalSteps, $n, $name)
@@ -733,11 +740,12 @@ function Invoke-StepPipelineBody {
           $outFile = Join-Path $script:WaveTmpDir ("step-{0}.out" -f $rs.Number)
           $exitFile = Join-Path $script:WaveTmpDir ("step-{0}.exit" -f $rs.Number)
           $timeFile = Join-Path $script:WaveTmpDir ("step-{0}.time" -f $rs.Number)
-          $msg = "step $($rs.Number) exceeded NUCLEUS_STEP_TIMEOUT=${stepTimeoutSeconds}s"
+          $boundSeconds = $rs.TimeoutSeconds
+          $msg = "step $($rs.Number) exceeded NUCLEUS_STEP_TIMEOUT=${boundSeconds}s"
           Add-Content -Path $outFile -Value $msg -Encoding utf8
           "124" | Out-File -FilePath $exitFile -Encoding utf8 -NoNewline
           if (-not (Test-Path -LiteralPath $timeFile)) {
-            "$($stepTimeoutSeconds * 1000)" | Out-File -FilePath $timeFile -Encoding utf8 -NoNewline
+            "$($boundSeconds * 1000)" | Out-File -FilePath $timeFile -Encoding utf8 -NoNewline
           }
           Write-Output $msg
           $null = $failFastNumbers.Add($rs.Number)  # check-suppress:suppression_doc: HashSet.Add returns bool; membership is the only effect needed

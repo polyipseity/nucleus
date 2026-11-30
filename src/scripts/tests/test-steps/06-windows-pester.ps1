@@ -1,4 +1,4 @@
-Register-Step -Id "windows-pester" -Name "Windows Pester tests" -Platform windows -Action {
+Register-Step -Id "windows-pester" -Name "Windows Pester tests" -Platform windows -TimeoutSeconds 1800 -Action {
   param([Parameter(Mandatory)][PSObject]$Context)
 
   # These suites cover Windows-only behavior. -Platform windows keeps the step off
@@ -191,6 +191,15 @@ exit 0
         $failedSuites.Add($suiteName)
         continue
       }
+
+      # Report each suite on arrival. A later suite can still stall, so the
+      # completed work must not wait for the final summary to become visible.
+      $resultLine = if ($outcome.Result) {
+        "total=$($outcome.Result.Total) failed=$($outcome.Result.Failed) skipped=$($outcome.Result.Skipped)"
+      } else {
+        'no result'
+      }
+      Write-Message ("Pester: {0} {1} (exit {2})." -f $suiteName, $resultLine, $outcome.ExitCode)
 
       foreach ($line in $outcome.Noise) { Write-Message $line }
       if ($outcome.Errors.Trim()) { Write-ErrorMessage $outcome.Errors.Trim() }
