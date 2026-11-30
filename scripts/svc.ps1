@@ -365,6 +365,15 @@ function Resolve-ServiceName {
   return $rows
 }
 
+function Test-ServiceIsSystemScope {
+  param(
+    [hashtable]$ResolvedEntry
+  )
+  $plat = $ResolvedEntry.hostEntry
+  if ($null -eq $plat -or -not $plat.ContainsKey('scope')) { return $false }
+  return $plat.scope -eq 'system'
+}
+
 if ($ListServices) {
   $domainFilter = 'all'
   if ($User) { $domainFilter = 'user' }
@@ -493,15 +502,6 @@ function New-StatusRow {
   $status.displayName = $ResolvedRow.displayName
   $status.liveness = Get-ServiceLiveness -ResolvedRow $ResolvedRow
   return $status
-}
-
-function Test-ServiceIsSystemScope {
-  param(
-    [hashtable]$ResolvedEntry
-  )
-  $plat = $ResolvedEntry.hostEntry
-  if ($null -eq $plat -or -not $plat.ContainsKey('scope')) { return $false }
-  return $plat.scope -eq 'system'
 }
 
 function Get-UserAutostartCommand {

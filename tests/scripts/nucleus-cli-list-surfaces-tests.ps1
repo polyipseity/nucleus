@@ -177,8 +177,10 @@ New-Item -ItemType Directory -Path (Join-Path -Path $fixtureRoot -ChildPath 'src
 $moduleCopies = @(
   'src/platforms/Windows/modules/Invoke-LogManagement.ps1'
   'src/platforms/Windows/modules/Get-NucleusHostPlatform.ps1'
+  'src/platforms/Windows/modules/Set-NucleusService.ps1'
   'src/platforms/Windows/modules/Enable-ManagedServiceSet.ps1'
   'src/platforms/Windows/modules/Get-NucleusServiceInstance.ps1'
+  'src/platforms/Windows/modules/Supervisor-Schtask.ps1'
   'src/platforms/Windows/modules/ServiceHealth.ps1'
   'src/scripts/lib/ServiceLiveness.ps1'
 )
