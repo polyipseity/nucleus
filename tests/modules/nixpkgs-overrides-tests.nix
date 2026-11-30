@@ -2,13 +2,14 @@
 # mechanism's documentation, and the Darwin strip fix it must preserve.
 #
 # Verifies:
-#   - the recipe is the nixpkgs-next 1.108 source bumped to 1.109 with both
-#     hashes computed from that tag, and its patch and maturin fix stay in place
+#   - the recipe pins 1.109.0 with fixed source and cargo vendor hashes, and
+#     keeps its patch and maturin fix in place (hashes are not recomputed here)
 #   - the overlay entry calls the local recipe and carries all three markers
 #   - both override docs cover any package, both entry shapes, the markers,
 #     the removal rule, and the never-delete invariant
 #   - the flake still applies stripExclude through optionalAttrs on Darwin
-#   - both OpenCode Go deployments use the first-class provider without api_base
+#   - both OpenCode Go deployments use the first-class provider without api_base,
+#     carry the static session-id fallback, and match the Windows uv pin
 #
 # Run with:
 #   NIX_PATH="nixpkgs=/nix/store/pnb7zm1bb7a7i5005i7h5r1gh45p554i-source" \
@@ -26,6 +27,8 @@ let
   recipe = readRepo "src/modules/packages/litellm-1.109.nix";
   flake = readRepo "src/flake.nix";
   config = readRepo "src/modules/configs/litellm/config.yml";
+  lockfile = builtins.fromJSON (readRepo "src/lockfiles/lockfile.json");
+  windowsUvSetup = readRepo "src/platforms/Windows/modules/setup/Invoke-UvSetup.ps1";
   instruction = readRepo ".agents/instructions/nixpkgs-overrides.instructions.md";
   reference = readRepo ".agents/skills/nucleus-platform/references/nixpkgs-overrides.md";
 
@@ -80,6 +83,15 @@ let
       commentCount "api_key: os.environ/KEY_AI_OPENCODE_GO" == 2
     ) "both opencode deployments must keep their key")
     (assert' (commentCount "# WHY: OpenCode Go rejects" == 1) "session-id rationale must appear once")
+    (assert' (
+      commentCount "extra_headers:" == 2 && commentCount "x-opencode-session: nucleus-go" == 2
+    ) "both opencode_go deployments must declare the static session fallback")
+    (assert' (
+      lockfile.uv.litellm == "1.109.0"
+      && lib.hasInfix "opencode_go/deepseek-v4.1-flash" config
+      && lib.hasInfix "opencode_go/iceman-contributor-free" config
+      && lib.hasInfix "\$lockfile.uv" windowsUvSetup
+    ) "Windows uv litellm pin must serve the shared config's opencode_go providers")
   ];
 in
 {

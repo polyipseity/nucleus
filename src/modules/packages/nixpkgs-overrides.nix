@@ -29,8 +29,9 @@
     # sends the `x-opencode-session` header OpenCode Go requires; the pinned
     # nixpkgs resolves 1.102.1 and nixpkgs-next 1.108.0; neither has an opencode
     # provider at all, so LiteLLM's `openai/` + api_base route cannot be fixed in config.
-    # REMOVE WHEN: the pinned nixpkgs provides litellm >= 1.109; delete this entry
-    # and local-litellm-1.109.nix in the same commit that bumps the pin.
+    # REMOVE WHEN: the pinned nixpkgs provides litellm >= 1.109; delete this entry,
+    # litellm-1.109.nix, and model-cost-map-retry-wait-for-import.patch in the
+    # same commit that bumps the pin.
     # WHY a local recipe rather than nixpkgs-next: no nixpkgs branch (unstable,
     # master, or any PR) carries 1.109+, so there is no upstream source to point at.
     # WHY next's python scope: the recipe's proxy extras are absent from the
