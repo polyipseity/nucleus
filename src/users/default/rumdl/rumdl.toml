@@ -1,0 +1,10 @@
+#:schema https://raw.githubusercontent.com/SchemaStore/schemastore/master/src/schemas/json/rumdl.json
+
+[global]
+include = ["**/*.md", "**/*.mdoc", "**/*.mdown", "**/*.mdx", "**/*.mkd", "**/*.mkdn", "**/*.markdown", "**/*.rmd"]
+respect-gitignore = true
+
+disable = ["MD013", "MD033"]
+
+[MD007]
+indent = 4

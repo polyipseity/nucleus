@@ -121,6 +121,12 @@ let
       writable = true;
     }
     { path = "${resolvedHomeDirectory}/.config/starship.toml"; }
+    # WHY writable: rumdl rewrites its config when the user runs `rumdl config set`,
+    # and the repo file is the source of truth, matching starship.toml and uv.toml.
+    {
+      path = "${resolvedHomeDirectory}/.config/rumdl/rumdl.toml";
+      writable = true;
+    }
     { path = "${resolvedHomeDirectory}/Library/Application Support/iTerm2/DynamicProfiles"; }
     {
       # check-suppress:config-method: method 1 (writable symlink) -- srt settings are user-overridable via the standard overlay pattern.
@@ -369,6 +375,13 @@ in
         "${overlay.toRepoRelPath (overlay.selectFile "srt" "settings.json")}"
     '';
 
+    # check-suppress:config-method: method 1 (writable symlink) -- rumdl config is user-overridable via the standard overlay pattern.
+    home.activation.seedRumdlConfig = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
+      "${activationBundle}/src/scripts/configs/seed-writable-symlink.sh" \
+        "${config.home.homeDirectory}/.config/rumdl/rumdl.toml" \
+        "${overlay.toRepoRelPath (overlay.selectFile "rumdl" "rumdl.toml")}"
+    '';
+
     # check-suppress:config-method: method 1 (writable symlink) -- safe-rm config is user-overridable via the standard overlay pattern.
     home.activation.seedSafeRmConfig = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
       "${activationBundle}/src/scripts/configs/seed-writable-symlink.sh" \
@@ -405,6 +418,7 @@ in
           "seedDiscordMusicRpcConfig"
           "seedIterm2DynamicProfiles"
           "seedLitellmConfig"
+          "seedRumdlConfig"
           "seedSafeRmConfig"
           "seedSrtSettings"
         ]

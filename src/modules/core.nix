@@ -836,6 +836,15 @@ let
       nixpkgs = "ruff";
       winget = "astral-sh.ruff";
     };
+    rumdl = {
+      category = "cli";
+      homebrew = {
+        kind = "formula";
+        name = "rumdl";
+      };
+      nixpkgs = "rumdl";
+      winget = "rvben.rumdl";
+    };
     rustup = {
       category = "cli";
       homebrew = {

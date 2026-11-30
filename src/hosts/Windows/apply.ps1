@@ -329,6 +329,7 @@ try {
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-QtPassConfig.ps1")
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-BunConfig.ps1")
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-UvConfig.ps1")
+. (Join-Path -Path $userModuleDir -ChildPath "Sync-RumdlConfig.ps1")
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-ShellProfile.ps1")
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-NextestConfig.ps1")
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-DirenvConfig.ps1")
@@ -735,6 +736,7 @@ Sync-ShellProfile -Enabled:$EnableShellParity -User $sessionUser -RepoRoot $repo
 # check-suppress:config-method: method 1 (writable symlink) -- bun and uv configs symlinked to repo files.
 Sync-BunConfig -Enabled:$EnableShellParity -User $sessionUser -RepoRoot $repoRoot
 Sync-UvConfig -Enabled:$EnableShellParity -User $sessionUser -RepoRoot $repoRoot
+Sync-RumdlConfig -Enabled:$EnableShellParity -User $sessionUser -RepoRoot $repoRoot
 Sync-NextestConfig -Enabled:$EnableShellParity -User $sessionUser -RepoRoot $repoRoot
 # check-suppress:config-method: method 1 (writable symlink) -- direnvrc cross-platform base config.
 Sync-DirenvConfig -Enabled:$EnableShellParity -User $sessionUser -RepoRoot $repoRoot

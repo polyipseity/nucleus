@@ -109,6 +109,7 @@ Each tool below is installed on this machine. Links go to official documentation
 - [`pinact`](https://github.com/suzuki-shunsuke/pinact#readme): GitHub Actions pinning.
 - [`prek`](https://github.com/j178/prek#readme): pre-commit hook runner.
 - [`ruff`](https://docs.astral.sh/ruff/): Python linting and formatting.
+- [`rumdl`](https://github.com/rvben/rumdl): Markdown linting and formatting.
 - [`sccache`](https://github.com/mozilla/sccache#readme): compiler cache.
 - [`shellcheck`](https://www.shellcheck.net/): shell script linting.
 - [`shfmt`](https://github.com/mvdan/sh#shfmt): shell formatting.

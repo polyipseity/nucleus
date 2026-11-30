@@ -11,7 +11,7 @@ trim_trailing_whitespace = true
 end_of_line = crlf
 
 [*.md]
-end_of_line = lf
+indent_size = 4
 
 [*.ps1]
 end_of_line = crlf
