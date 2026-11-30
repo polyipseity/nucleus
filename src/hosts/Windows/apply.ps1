@@ -342,6 +342,7 @@ try {
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-SafeDelete.ps1")
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-ClaudeConfig.ps1")
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-UserPath.ps1")
+. (Join-Path -Path $userModuleDir -ChildPath "Sync-WinUserLanguageList.ps1")
 # editors/: VS Code configuration and workspace management.
 . (Join-Path -Path $editorsModuleDir -ChildPath "Set-VSCodeWorkspaceTrust.ps1")
 . (Join-Path -Path $editorsModuleDir -ChildPath "Set-PiProjectTrust.ps1")
@@ -775,6 +776,9 @@ Sync-CamillaDSPHeartbeatService -Enabled:$EnableCamillaDSPHeartbeatServiceParity
 Sync-CamillaGUIService -Enabled:$EnableCamillaGUIServiceParity
 Sync-AppAutostart -Enabled:$EnableAppAutostartParity -RepoRoot $repoRoot
 Sync-MenuBar -Enabled:$EnableMenuBarParity -RepoRoot $repoRoot
+# Input parity: en-US + zh-HK Cangjie. Win+Space is the switch key because
+# Windows reserves it; single accepted deviation from Ctrl+Space (see module).
+Sync-WinUserLanguageList -Enabled:$true
 Sync-LiteLLMService -RepoRoot $repoRoot -Enabled:`$true -GpgExe $gpgExe -HostKeyPath $machineSshHostKeyPath -SopsExe $sopsExe -PrimarySshKeyPath $primarySshKeyPath -SecretsDir $secretsDir
 Sync-RedisService -RepoRoot $repoRoot -Enabled:`$true
 Sync-ReplicaSyncScheduledTask -RepoRoot $repoRoot -Enabled:$EnableCloudDrivesParity
