@@ -586,7 +586,7 @@ run_pin_flake_inputs() {
   _rpfi_profile="/nix/var/nix/profiles/flake-inputs"
   say -l flake-inputs "pinning flake inputs to $_rpfi_profile..."
   if ! run_nix_as_root build --profile "$_rpfi_profile" "$REPO_ROOT/src#flakeInputs"; then
-    # WHY: flake-inputs pinning is a GC optimization; inputs re-fetch next apply if unpinned.
+    # WHY: flake inputs re-fetch next apply, so that pin really is a GC optimization; the devShell is the dev environment, so its failure is fatal.
     warn -l flake-inputs "flakeInputs build failed (inputs may re-fetch next apply)"
   fi
 }
@@ -608,8 +608,7 @@ run_pin_devshell() {
   _rpds_profile="/nix/var/nix/profiles/nucleus-devshell"
   say -l devshell "pinning devShell closure to $_rpds_profile..."
   if ! run_nix_as_root build --profile "$_rpds_profile" "$REPO_ROOT/src#devShells.$_rpds_system.default"; then
-    # WHY: devShell pinning is a GC optimization; the devShell re-evaluates next apply if unpinned.
-    warn -l devshell "devShell build failed (devShell may re-evaluate next apply)"
+    die -l devshell "devShell build failed — aborting apply"
   fi
 }
 
