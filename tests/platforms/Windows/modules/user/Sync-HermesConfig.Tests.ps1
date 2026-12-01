@@ -78,7 +78,7 @@ Describe 'Sync-HermesConfig harness-bridge plugin link' {
             'nucleus-service', 'nucleus-vm'
         )
         $hermesOverlay = Join-Path $script:repoRoot 'src\users\default\hermes'
-        foreach ($relative in @('config.yml', 'SOUL.md', 'profiles\gateway\config.yml')) {
+        foreach ($relative in @('config.yml', 'profiles\gateway\config.yml')) {
             $path = Join-Path $hermesOverlay $relative
             $null = New-Item -ItemType Directory -Path (Split-Path -Path $path -Parent) -Force  # check-suppress:suppression_doc: New-Item returns DirectoryInfo, discarded in test setup
             $null = Set-Content -Path $path -Value ("fixture: $relative") -NoNewline  # check-suppress:suppression_doc: Set-Content returns nothing useful, discarded in test setup
@@ -152,10 +152,6 @@ Describe 'Sync-HermesConfig harness-bridge plugin link' {
             (Join-Path $hermesHome 'config.yaml') = 'config.yml'
             (Join-Path $gatewayHome 'config.yaml') = 'profiles/gateway/config.yml'
         }
-        $script:hermesSoulFiles = @(
-            (Join-Path $hermesHome 'SOUL.md'),
-            (Join-Path $gatewayHome 'SOUL.md')
-        )
         $script:hermesEnvPaths = @(
             (Join-Path $hermesHome '.env'),
             (Join-Path $gatewayHome '.env')
@@ -269,13 +265,7 @@ Describe 'Sync-HermesConfig harness-bridge plugin link' {
                         $envFiles[$path] = Get-Content -LiteralPath $path -Raw
                     }
                 }
-                $seededFiles = @{}
-                foreach ($path in $script:hermesSoulFiles) {
-                    if (Test-Path -LiteralPath $path -PathType Leaf) {
-                        $seededFiles[$path] = Get-Content -LiteralPath $path -Raw
-                    }
-                }
-                $script:runTimeHermesLayout = @{ Links = $links; EnvFiles = $envFiles; SeededFiles = $seededFiles }
+                $script:runTimeHermesLayout = @{ Links = $links; EnvFiles = $envFiles }
             }
         }
         function Invoke-HermesGatewayRunValueRemoval {
@@ -401,24 +391,19 @@ Describe 'Sync-HermesConfig harness-bridge plugin link' {
         $script:runValueRemovals[0] | Should -Be 'nucleus-hermes-gateway'
     }
 
-    It 'links both config.yaml files and seeds SOUL.md once' {
+    It 'links both config.yaml files and does not seed SOUL.md' {
         Sync-HermesConfig -Enabled:$true -User 'testuser' -RepoRoot $script:repoRoot > $null
-        foreach ($path in $script:hermesSoulFiles) {
-            (Get-Item -LiteralPath $path -Force).LinkType | Should -BeNullOrEmpty -Because "$path is a real file"
-        }
         foreach ($path in $script:hermesConfigLinks.Keys) {
             $item = Get-Item -LiteralPath $path -Force
             $item.LinkType | Should -Be 'SymbolicLink' -Because "$path links into the repo"
             $repoRel = "src\users\default\hermes\" + ($script:hermesConfigLinks[$path] -replace '/', '\')
             $item.Target | Should -Be (Join-Path $script:repoRoot $repoRel)
         }
-
-        $soul = $script:hermesSoulFiles[0]
-        Set-Content -LiteralPath $soul -Value 'operator: edited' -NoNewline
-        Sync-HermesConfig -Enabled:$true -User 'testuser' -RepoRoot $script:repoRoot > $null
-
-        (Get-Content -LiteralPath $soul -Raw) | Should -Be 'operator: edited'
-        $script:hermesProtectionEvents | Should -Not -Contain "set:$soul"
+        # Hermes owns SOUL.md and seeds it when absent; the repo must not seed it.
+        foreach ($name in @('SOUL.md', 'profiles\gateway\SOUL.md')) {
+            $path = Join-Path $script:managedHermesHome $name
+            Test-Path -LiteralPath $path | Should -BeFalse -Because "$path is Hermes-owned, not repo-seeded"
+        }
     }
 
     It 'restores a fresh home from the newest full archive before seeding' {
@@ -518,16 +503,18 @@ Describe 'Sync-HermesConfig harness-bridge plugin link' {
         $deniedHomeSymlinkCreated | Should -BeFalse
     }
 
-    It 'seeds local files and skill links before writing the gateway Run value' {
+    It 'links config and skills before writing the gateway Run value' {
         Mock Get-HermesCliPath { return $script:standInHermes }
         Sync-HermesConfig -Enabled:$true -User 'testuser' -RepoRoot $script:repoRoot > $null
 
         $layout = $script:runTimeHermesLayout
         $layout | Should -Not -BeNullOrEmpty
         (Get-Item -LiteralPath $script:managedHermesHome -Force).LinkType | Should -BeNullOrEmpty
-        foreach ($path in $script:hermesSoulFiles) {
-            $layout.SeededFiles.ContainsKey($path) | Should -BeTrue -Because "expected a seeded file at $path when the Run value was written"
-            $layout.Links.ContainsKey($path) | Should -BeFalse -Because "$path is a local file, not a link"
+        # Hermes owns SOUL.md; the repo must not seed it before the gateway starts.
+        foreach ($name in @('SOUL.md', 'profiles\gateway\SOUL.md')) {
+            $path = Join-Path $script:managedHermesHome $name
+            $layout.Links.ContainsKey($path) | Should -BeFalse -Because "$path is Hermes-owned, not a managed link"
+            (Test-Path -LiteralPath $path) | Should -BeFalse -Because "$path is Hermes-owned, not repo-seeded"
         }
         foreach ($path in $script:hermesConfigLinks.Keys) {
             $layout.Links.ContainsKey($path) | Should -BeTrue -Because "expected a config symlink at $path when the Run value was written"

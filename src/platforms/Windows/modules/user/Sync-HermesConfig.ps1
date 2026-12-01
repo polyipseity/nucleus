@@ -549,31 +549,6 @@ function Invoke-HermesRestore {
   & (Join-Path -Path $PSScriptRoot -ChildPath '..\..\..\..\scripts\agents\hermes-restore.ps1')
 }
 
-function Initialize-HermesLocalFile {
-  <#
-  .SYNOPSIS
-    Seeds one Hermes file from the resolved overlay payload when it is absent.
-  #>
-  [CmdletBinding()]
-  param(
-    [Parameter(Mandatory)][string]$RepoRoot,
-    [Parameter(Mandatory)][string]$User,
-    [Parameter(Mandatory)][string]$RelativePath,
-    [Parameter(Mandatory)][string]$TargetPath
-  )
-
-  # check-suppress:suppression_doc: probe -- an absent file is the expected first-provision case.
-  $existing = Get-Item -LiteralPath $TargetPath -Force -ErrorAction SilentlyContinue
-  if ($null -ne $existing) { return }
-
-  $sourcePath = Resolve-UserConfigFile -User $User -ConfigName 'hermes' -RelativePath $RelativePath -RepoRoot $RepoRoot
-  $parent = Split-Path -Path $TargetPath -Parent
-  if (-not (Test-Path -LiteralPath $parent -PathType Container)) {
-    New-Item -ItemType Directory -Path $parent -Force > $null
-  }
-  Copy-Item -LiteralPath $sourcePath -Destination $TargetPath
-}
-
 function Sync-HermesConfig {
   [CmdletBinding()]
   param(
@@ -698,8 +673,8 @@ function Sync-HermesConfig {
 
   # WHY: Hermes reads config.yaml at these upstream paths; the repo sources
   # are config.yml. The deployed config.yaml is a writable symlink into the
-  # live repo so Hermes edits land in the per-user overlay. SOUL.md is a real
-  # local file seeded only when absent, because it can hold operator secrets.
+  # live repo so Hermes edits land in the per-user overlay.
+  # Hermes owns SOUL.md and seeds it when absent.
   $hermesConfigLinks = @(
     @{ Name = 'hermes-cli-config'; RelativePath = 'config.yml'; TargetPath = (Join-Path -Path $hermesHomePath -ChildPath 'config.yaml') }
     @{ Name = 'hermes-gateway-config'; RelativePath = 'profiles/gateway/config.yml'; TargetPath = (Join-Path -Path $gatewayProfileDir -ChildPath 'config.yaml') }
@@ -719,14 +694,6 @@ function Sync-HermesConfig {
     $deployment = Deploy-UserWritableSymlink -Name $link.Name -User $User -ConfigName 'hermes' -RelativePath $link.RelativePath -RepoRoot $RepoRoot -TargetPath $link.TargetPath
     Set-ManagedSymlinkDeleteProtection -Context $label -Path $link.TargetPath
     Write-NucleusNotice "[$label] $($deployment.Message)"
-  }
-
-  $hermesSeededFiles = @(
-    @{ RelativePath = 'SOUL.md'; TargetPath = (Join-Path -Path $hermesHomePath -ChildPath 'SOUL.md') }
-    @{ RelativePath = 'SOUL.md'; TargetPath = (Join-Path -Path $gatewayProfileDir -ChildPath 'SOUL.md') }
-  )
-  foreach ($seededFile in $hermesSeededFiles) {
-    Initialize-HermesLocalFile -RepoRoot $RepoRoot -User $User -RelativePath $seededFile.RelativePath -TargetPath $seededFile.TargetPath
   }
 
   $skillRegistry = Get-HermesSkillRegistry -RepoRoot $RepoRoot

@@ -424,8 +424,8 @@ in
 
   # WHY: Hermes reads config.yaml at these upstream paths; the repo sources
   # are config.yml. The deployed names stay writable symlinks into the live
-  # repo so Hermes edits land in the per-user overlay. SOUL.md is a real local
-  # file, seeded only when absent, because it can hold operator secrets.
+  # repo so Hermes edits land in the per-user overlay. Hermes owns SOUL.md and
+  # seeds it when absent.
   # hermesAgentSetup still merges the Nix settings into config.yaml afterward.
   home.activation.seedHermesUserConfig = lib.mkIf config.programs.hermes-agent.enable (
     lib.hm.dag.entryBetween [ "hermesAgentSetup" ] [ "prepareHermesProfileDirs" "linkGeneration" ] ''
@@ -437,18 +437,6 @@ in
         "${overlay.toRepoRelPath (overlay.selectFile "hermes" "config.yml")}" "${hostName}"
       "$_seed" "$HOME/.hermes/profiles/gateway/config.yaml" \
         "${overlay.toRepoRelPath (overlay.selectFile "hermes" "profiles/gateway/config.yml")}" "${hostName}"
-
-      _seed_local() {
-        _target=$1
-        _source=$2
-        if [ -e "$_target" ] || [ -L "$_target" ]; then
-          return 0
-        fi
-        mkdir -p "$(dirname "$_target")"
-        "${pkgs.coreutils}/bin/cp" "$_source" "$_target"
-      }
-      _seed_local "$HOME/.hermes/SOUL.md" "${overlay.selectFile "hermes" "SOUL.md"}"
-      _seed_local "$HOME/.hermes/profiles/gateway/SOUL.md" "${overlay.selectFile "hermes" "SOUL.md"}"
 
       . "${activationBundle}/src/scripts/lib/lib.sh"
       _hermes_live_root="$(derive_repo_root)" || exit 1

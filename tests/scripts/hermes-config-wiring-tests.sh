@@ -55,10 +55,10 @@ else
   assert_fail "gateway uses smart approvals" "no 'mode: smart' in gateway config.yaml"
 fi
 
-if test -f "$SOUL"; then
-  assert_pass "soul exists" test -f "$SOUL"
+if [ ! -e "$SOUL" ]; then
+  assert_pass "repo does not carry Hermes-owned SOUL.md"
 else
-  assert_fail "soul exists" "missing src/users/default/hermes/SOUL.md"
+  assert_fail "repo does not carry Hermes-owned SOUL.md" "$SOUL should be absent; Hermes seeds it when absent"
 fi
 
 section 2 "Activation wiring"
@@ -147,14 +147,15 @@ for rel in ("config.yaml", "profiles/gateway/config.yaml"):
     if call not in seed:
         raise SystemExit(f"no writable-symlink seed for {rel}")
 for rel in ("SOUL.md", "profiles/gateway/SOUL.md"):
-    call = f'_seed_local "$HOME/.hermes/{rel}"'
-    if call not in seed:
-        raise SystemExit(f"no local-file seed for {rel}")
+    if f'_seed_local "$HOME/.hermes/{rel}"' in seed:
+        raise SystemExit(f"activation seeds Hermes-owned {rel}")
+if 'selectFile "hermes" "SOUL.md"' in seed:
+    raise SystemExit("activation selects Hermes-owned SOUL.md for seeding")
 PY
 )"; then
-  assert_pass "both config.yaml files are linked and both SOUL.md files stay local"
+  assert_pass "both config.yaml files are linked and SOUL.md is not seeded"
 else
-  assert_fail "both config.yaml files are linked and both SOUL.md files stay local" "$_provision_check"
+  assert_fail "both config.yaml files are linked and SOUL.md is not seeded" "$_provision_check"
 fi
 
 section 3 "Hermes owns its provider block"

@@ -193,15 +193,15 @@ if "hermes-restore.ps1" not in module:
     raise SystemExit("Windows restore boundary does not name the helper")
 if not helper.is_file():
     raise SystemExit(f"restore helper is missing at {helper}")
-seed_at = module.find("$hermesSeededFiles")
+provision_at = module.find("$hermesConfigLinks")
 call_at = module.find("Invoke-HermesRestore", module.find("function Sync-HermesConfig"))
-if seed_at < 0 or call_at < 0 or call_at > seed_at:
-    raise SystemExit("Windows restore call is not before local seeding")
+if provision_at < 0 or call_at < 0 or call_at > provision_at:
+    raise SystemExit("Windows restore call is not before config provisioning")
 PY
 )"; then
-  assert_pass "Windows apply calls the shipped restore helper before seeding"
+  assert_pass "Windows apply calls the shipped restore helper before config provisioning"
 else
-  assert_fail "Windows apply calls the shipped restore helper before seeding" "$_windows_gate_check"
+  assert_fail "Windows apply calls the shipped restore helper before config provisioning" "$_windows_gate_check"
 fi
 
 if _gate_check="$(
@@ -287,19 +287,22 @@ text = Path(sys.argv[1]).read_text(encoding="utf-8")
 required = (
     '"$_seed" "$HOME/.hermes/config.yaml"',
     '"$_seed" "$HOME/.hermes/profiles/gateway/config.yaml"',
-    '_seed_local "$HOME/.hermes/SOUL.md"',
-    '_seed_local "$HOME/.hermes/profiles/gateway/SOUL.md"',
 )
 missing = [line for line in required if line not in text]
 if missing:
     raise SystemExit("missing provisioning: " + ", ".join(missing))
 if '_seed_local "$HOME/.hermes/config.yaml"' in text:
     raise SystemExit("config.yaml is still copied as a local file")
+for rel in ("SOUL.md", "profiles/gateway/SOUL.md"):
+    if f'_seed_local "$HOME/.hermes/{rel}"' in text:
+        raise SystemExit(f"activation seeds Hermes-owned {rel}")
+if 'selectFile "hermes" "SOUL.md"' in text:
+    raise SystemExit("activation selects Hermes-owned SOUL.md for seeding")
 PY
 )"; then
-  assert_pass "config.yaml is a writable symlink and SOUL.md stays a local file"
+  assert_pass "config.yaml is a writable symlink and SOUL.md is not seeded"
 else
-  assert_fail "config.yaml is a writable symlink and SOUL.md stays a local file" "$_file_provisioning_check"
+  assert_fail "config.yaml is a writable symlink and SOUL.md is not seeded" "$_file_provisioning_check"
 fi
 # shellcheck disable=SC2016 # reason: literal Nix source text matched by grep -F, not a shell expansion
 if grep -Fq 'mkdir -p "${config.home.homeDirectory}/.hermes"' "$MODULE"; then
