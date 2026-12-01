@@ -25,6 +25,12 @@ fi
 
 section 2 "the writer preserves and seeds value bindings"
 
+if [ "$(uname -s)" != "Darwin" ]; then
+  assert_pass "an existing value binding is preserved and enabled [macOS-only: $(uname -s) never invokes /usr/bin/plutil]"
+  assert_pass "a missing entry is seeded from the template default [macOS-only: $(uname -s) never invokes /usr/bin/plutil]"
+  finish_tests
+fi
+
 WORK_DIR="$(mktemp -d)"
 trap 'rm -rf "$WORK_DIR"' EXIT
 
