@@ -139,11 +139,93 @@ _case_invalid_deadline_falls_back_to_the_default() {
   fi
 }
 
+_case_partial_line_reassembly() {
+  cat >"$_stub" <<'STUB'
+#!/usr/bin/env bash
+printf 'waiting for the big garbage'
+sleep 0.3
+printf ' collector lock...\n'
+sleep 0.5
+STUB
+  chmod +x "$_stub"
+  local _out _rc
+  _out="$(NUCLEUS_GC_LOCK_WAIT_DEADLINE=5 NUCLEUS_GC_LOCK_WAIT_PROGRESS_INTERVAL=10 \
+    run_nix_gc_with_wait_progress 7d 2>&1)"
+  _rc=$?
+  cat >"$_stub" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$$" >"${_STUB_DIR:?}/pid"
+sleep "${STUB_START_DELAY:-0}"
+printf 'stub-pid=%s\n' "$$"
+printf 'arguments=%s\n' "$*"
+printf 'waiting for the big garbage collector lock...\n'
+exec sleep "${STUB_SLEEP:-0}"
+STUB
+  chmod +x "$_stub"
+  if [ "$_rc" -eq 0 ]; then
+    assert_pass "split-line run exits 0"
+  else
+    assert_fail "split-line run exits 0" "rc=$_rc output=$_out"
+  fi
+  case "$_out" in
+  *"waiting for the big garbage collector lock"*) assert_pass "split line reassembled" ;;
+  *) assert_fail "split line reassembled" "output: $_out" ;;
+  esac
+}
+
+_case_progress_stops_after_finding_roots() {
+  cat >"$_stub" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$$" >"${_STUB_DIR:?}/pid"
+printf 'waiting for the big garbage collector lock...\n'
+printf 'finding garbage collector roots\n'
+sleep 3
+STUB
+  chmod +x "$_stub"
+  local _out _rc
+  _out="$(NUCLEUS_GC_LOCK_WAIT_DEADLINE=10 NUCLEUS_GC_LOCK_WAIT_PROGRESS_INTERVAL=1 \
+    run_nix_gc_with_wait_progress 7d 2>&1)"
+  _rc=$?
+  cat >"$_stub" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$$" >"${_STUB_DIR:?}/pid"
+sleep "${STUB_START_DELAY:-0}"
+printf 'stub-pid=%s\n' "$$"
+printf 'arguments=%s\n' "$*"
+printf 'waiting for the big garbage collector lock...\n'
+exec sleep "${STUB_SLEEP:-0}"
+STUB
+  chmod +x "$_stub"
+  if [ "$_rc" -eq 0 ]; then
+    assert_pass "finding-roots case exits 0"
+  else
+    assert_fail "finding-roots case exits 0" "rc=$_rc output=$_out"
+  fi
+  case "$_out" in
+  *"finding garbage collector roots"*)
+    _after="${_out#*"finding garbage collector roots"}"
+    case "$_after" in
+    *"waiting for the Nix garbage collector lock (elapsed"*)
+      assert_fail "no progress after finding garbage collector roots" "after: $_after"
+      ;;
+    *)
+      assert_pass "no progress after finding garbage collector roots"
+      ;;
+    esac
+    ;;
+  *)
+    assert_fail "finding garbage collector roots appeared" "output: $_out"
+    ;;
+  esac
+}
+
 section "1" "bounded nix-collect-garbage"
 _case_deadline_kills_the_child
 _case_deadline_fires_before_the_child_speaks
 _case_success_passes_output_through
 _case_zero_deadline_disables_the_bound
 _case_invalid_deadline_falls_back_to_the_default
+_case_partial_line_reassembly
+_case_progress_stops_after_finding_roots
 
 finish_tests

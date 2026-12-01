@@ -27,6 +27,7 @@ run_nix_gc_with_wait_progress() {
   _rngc_bin="${NUCLEUS_NIX_COLLECT_GARBAGE_BIN:-nix-collect-garbage}"
   _rngc_lock_msg="waiting for the big garbage collector lock"
   _rngc_saw_lock=false
+  _rngc_partial=""
   _rngc_last_progress=0
   _rngc_rc=0
 
@@ -54,12 +55,19 @@ run_nix_gc_with_wait_progress() {
     _rngc_read_rc=0
     IFS= read -r -t 1 _rngc_line <&3 || _rngc_read_rc=$?
     if [ "$_rngc_read_rc" -eq 0 ] || { [ "$_rngc_read_rc" -eq 1 ] && [ -n "${_rngc_line:-}" ]; }; then
+      _rngc_line="${_rngc_partial}${_rngc_line}"
+      _rngc_partial=""
       printf '%s\n' "$_rngc_line"
       case "$_rngc_line" in
       *"$_rngc_lock_msg"*)
         _rngc_saw_lock=true
         ;;
+      *"finding garbage collector roots"*)
+        _rngc_saw_lock=false
+        ;;
       esac
+    elif [ "$_rngc_read_rc" -gt 128 ] && [ -n "${_rngc_line:-}" ]; then
+      _rngc_partial="${_rngc_partial}${_rngc_line}"
     fi
     _rngc_now="$(date +%s)"
     _rngc_elapsed=$((_rngc_now - _rngc_start))
@@ -81,9 +89,13 @@ run_nix_gc_with_wait_progress() {
 
   # check-suppress:suppression_doc: drain buffered output after gc process exit
   while IFS= read -r _rngc_line <&3 || {
+    _rngc_line="${_rngc_partial}${_rngc_line}"
+    _rngc_partial=""
     [ -n "${_rngc_line:-}" ] && printf '%s\n' "$_rngc_line"
     false
   }; do
+    _rngc_line="${_rngc_partial}${_rngc_line}"
+    _rngc_partial=""
     printf '%s\n' "$_rngc_line"
     # check-suppress:suppression_doc: read returns non-zero at EOF after the last buffered line is drained
   done || true
