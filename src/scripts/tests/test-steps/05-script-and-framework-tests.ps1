@@ -3,6 +3,14 @@ Register-Step -Id "script-and-framework-tests" -Name "Script and framework tests
 
   $RepoRoot = $Context.RepoRoot
 
+  # WHY: step 4 provisions CI sops material at file top level and exports
+  # NUCLEUS_MACHINE_AGE_KEY_FILE and NUCLEUS_SOPS_NIX_FILE in the parent process;
+  # step-runner sources step files in the parent so step 5 inherits them and
+  # breaks the step-runner-unit-tests.ps1 "prerequisite posix root" assertion,
+  # which expects the documented root when no override is in effect.
+  Remove-Item Env:NUCLEUS_MACHINE_AGE_KEY_FILE -ErrorAction SilentlyContinue  # check-suppress:suppression_doc: env var may be absent; removing a missing env var is benign
+  Remove-Item Env:NUCLEUS_SOPS_NIX_FILE -ErrorAction SilentlyContinue  # check-suppress:suppression_doc: env var may be absent; removing a missing env var is benign
+
   $exitCode = 0
   $testDir = Join-Path -Path $RepoRoot -ChildPath 'tests' -AdditionalChildPath 'scripts'
 

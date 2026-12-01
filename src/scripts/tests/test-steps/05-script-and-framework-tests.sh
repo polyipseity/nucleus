@@ -230,6 +230,13 @@ run_script_and_framework_tests() {
   local -a _all_scripts=() _priority_scripts=() _parallel_scripts=()
   local _test_script _timing_list _start_ms _end_ms
 
+  # WHY: step 4 provisions CI sops material at file top level and exports
+  # NUCLEUS_MACHINE_AGE_KEY_FILE and NUCLEUS_SOPS_NIX_FILE in the parent process;
+  # step-runner sources step files in the parent so step 5 inherits them and
+  # breaks the step-runner-unit-tests.ps1 "prerequisite posix root" assertion,
+  # which expects the documented root when no override is in effect.
+  unset NUCLEUS_MACHINE_AGE_KEY_FILE NUCLEUS_SOPS_NIX_FILE
+
   while IFS= read -r -d '' _test_script; do
     [ -n "$_test_script" ] || continue
     _all_scripts+=("$_test_script")
