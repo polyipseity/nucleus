@@ -972,7 +972,9 @@
               pkgs.jq
               pkgs.powershell
               pkgs.ripgrep
-              # WHY: system-config-build decrypts host sops secrets through this runner.
+              # WHY: the system-config-build step generates a throwaway age key
+              # for CI and decrypts host sops secrets through this runner.
+              pkgs.age
               pkgs.sops
               # WHY: the runner image ships no zsh, and two suites need it.
               pkgs.zsh
