@@ -1,3 +1,0 @@
-home.activation = {
-  probe-y = lib.hm.dag.entryAfter ["writeBoundary"] "x";
-};

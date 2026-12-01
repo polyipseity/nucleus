@@ -160,14 +160,22 @@ test_activation_naming_mode_ignores_comment_brace() {
     "$WORK_DIR/activation-comment-fixture.nix" "probe-after"
 }
 
-# A bare operand shaped like name=value is an awk variable assignment, so a repo
-# file literally named x=y would never be opened. The bare form is what a
-# root-level file contributes to a relative path list, so the case runs from the
-# fixture directory; an empty stdin pipe keeps an assignment-only operand
-# list from falling through to stdin and hanging the case.
+# A bare operand shaped like name=value is an awk variable assignment, so a file
+# literally named that way would never be opened. The bare form is what a
+# root-level file contributes to a relative path list, so the case runs from a
+# directory holding one such file; an empty stdin pipe keeps an assignment-only
+# operand list from falling through to stdin and hanging the case. The file is
+# generated here because a committed fixture of that name breaks every
+# path-shaped tool in the repository.
 test_activation_naming_mode_reads_assignment_named_file() {
-  local _out
-  _out="$(cd "$REPO_ROOT/tests/fixtures" && printf '' | scan activation-naming x=y)"
+  local _out _dir
+  _dir="$(mktemp -d "$WORK_DIR/xeq.XXXXXX")"
+  cat >"$_dir/x=y" <<'FIXTURE'
+home.activation = {
+  probe-y = lib.hm.dag.entryAfter ["writeBoundary"] "x";
+};
+FIXTURE
+  _out="$(cd "$_dir" && printf '' | scan activation-naming x=y)"
   if printf '%s\n' "$_out" | grep -qF -- "probe-y"; then
     assert_pass "activation-naming mode reads a file named x=y"
   else
