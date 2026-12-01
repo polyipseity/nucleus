@@ -176,6 +176,15 @@ run_nix_flake_eval() {
     fi
     say "nix-flake-eval: nix eval packages.${sys:-unknown}: $(_ne_dur_s $(($(_ne_now_ms) - _ne_t0)))"
 
+    _ne_t0=$(_ne_now_ms)
+    if ! run_nix nucleus_nix_locked nix eval --raw "path:./src#devShells.${sys}.default.drvPath" >/dev/null; then
+      error "nix flake evaluation failed for devShells.${sys}.default.drvPath"
+      _ne_exit=1
+    else
+      say "nix devShell evaluation passed."
+    fi
+    say "nix-flake-eval: nix eval devShells.${sys:-unknown}.default.drvPath: $(_ne_dur_s $(($(_ne_now_ms) - _ne_t0)))"
+
     # Committed generated artifacts must equal their flake derivation.
     # WHY: src/modules/completions/nucleus-apps.json is the cross-platform command
     # manifest consumed on hosts without nix (Windows completion generation/checks).
