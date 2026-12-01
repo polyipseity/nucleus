@@ -143,7 +143,7 @@ _case_partial_line_reassembly() {
   cat >"$_stub" <<'STUB'
 #!/usr/bin/env bash
 printf 'waiting for the big garbage'
-sleep 0.3
+sleep 1.5
 printf ' collector lock...\n'
 sleep 0.5
 STUB
