@@ -5,7 +5,7 @@
 # Usage: configure-input-config
 set -euo pipefail
 
-SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)"
+SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]:-$0}")" && pwd -P)"
 # shellcheck source=../../../scripts/lib/lib.sh
 . "$SCRIPT_DIR/../../../scripts/lib/lib.sh"
 . "$SCRIPT_DIR/../../../scripts/lib/macos-launch-services.sh"
@@ -15,53 +15,79 @@ SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)"
 # 60 = previous input source (⌃Space), 61 = next input source (⌃⌥Space),
 # 176 = emoji picker (⌃⌘Space). Keep 64/65 disabled in macos-disable-spotlight.sh.
 #
-# WHY read-modify-write: -dict-add replaces the whole hotkey entry. Writing
-# only {enabled=true} drops the value/parameters binding, which leaves the
-# hotkey enabled but unbound. Preserve the existing value when present; seed
-# the system-template default when the entry is missing or has no value.
+# WHY plutil, not python: Home Manager activation does not inherit the login
+# PATH, so only /usr/bin survives there and /usr/bin/python3 needs Command Line
+# Tools. plutil and defaults ship with macOS itself.
+#
+# NUCLEUS_HOTKEY_PLIST  operate on this plist instead of the live domain
+# NUCLEUS_HOTKEY_TMPDIR scratch directory (default: a fresh mktemp -d)
 enable_symbolic_hotkey() {
   local hotkey="$1"
   local default_entry="$2"
-  local entry
+  local work="${NUCLEUS_HOTKEY_TMPDIR:-}" cleanup=false
 
-  entry="$(
-    python3 -c '
-import plistlib, subprocess, sys
-hotkey, default_xml = sys.argv[1], sys.argv[2]
-p = subprocess.run(["/usr/bin/defaults", "export", "com.apple.symbolichotkeys", "-"], capture_output=True)
-entry = {}
-if p.returncode == 0:
-    try:
-        d = plistlib.loads(p.stdout)
-        entry = dict(d.get("AppleSymbolicHotKeys", {}).get(hotkey, {}))
-    except Exception:
-        entry = {}
-if "value" not in entry:
-    try:
-        payload = default_xml.encode()
-        if not payload.lstrip().startswith(b"<?xml"):
-            payload = b"<?xml version=\"1.0\" encoding=\"UTF-8\"?><plist version=\"1.0\">" + payload + b"</plist>"
-        entry = dict(plistlib.loads(payload))
-    except Exception:
-        entry = {}
-entry["enabled"] = True
-sys.stdout.buffer.write(plistlib.dumps(entry, fmt=plistlib.FMT_XML))
-' "$hotkey" "$default_entry"
-  )" || die "failed to read symbolic hotkey $hotkey."
+  if [ -z "$work" ]; then
+    work="$(mktemp -d)"
+    cleanup=true
+  fi
 
-  if ! /usr/bin/defaults write com.apple.symbolichotkeys AppleSymbolicHotKeys -dict-add "$hotkey" "$entry"; then
+  local plist="${NUCLEUS_HOTKEY_PLIST:-}" entry="$work/entry-$hotkey.plist"
+
+  if [ -z "$plist" ]; then
+    plist="$work/full.plist"
+    if ! /usr/bin/defaults export com.apple.symbolichotkeys - >"$plist"; then
+      if $cleanup; then /bin/rm -rf -- "$work"; fi
+      die "failed to read symbolic hotkey $hotkey."
+    fi
+  fi
+
+  local default_plist="$work/default-$hotkey.plist" value_plist="$work/value-$hotkey.plist"
+  printf '%s\n' \
+    '<?xml version="1.0" encoding="UTF-8"?>' \
+    '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">' \
+    '<plist version="1.0">' \
+    "$default_entry" \
+    '</plist>' >"$default_plist"
+  if /usr/bin/plutil -extract value xml1 -o "$value_plist" "$default_plist" 2>/dev/null; then
+    :
+  else
+    /usr/bin/plutil -extract . xml1 -o "$value_plist" "$default_plist"
+  fi
+
+  if ! /usr/bin/plutil -extract "AppleSymbolicHotKeys.$hotkey" xml1 -o "$entry" "$plist" 2>/dev/null; then
+    /usr/bin/plutil -create xml1 "$entry"
+    /usr/bin/plutil -insert enabled -bool YES "$entry"
+    /usr/bin/plutil -insert value -xml "$(cat "$value_plist")" "$entry"
+  elif ! /usr/bin/plutil -extract value raw "$entry" >/dev/null 2>&1; then
+    /usr/bin/plutil -insert value -xml "$(cat "$value_plist")" "$entry"
+    /usr/bin/plutil -replace enabled -bool YES "$entry"
+  else
+    /usr/bin/plutil -replace enabled -bool YES "$entry"
+  fi
+
+  local write_target="com.apple.symbolichotkeys"
+  if [ -n "${NUCLEUS_HOTKEY_PLIST:-}" ]; then
+    write_target="$plist"
+  fi
+  if ! /usr/bin/defaults write "$write_target" AppleSymbolicHotKeys \
+    -dict-add "$hotkey" "$(cat "$entry")"; then
+    if $cleanup; then /bin/rm -rf -- "$work"; fi
     die "failed to enable symbolic hotkey $hotkey."
   fi
+
+  if $cleanup; then /bin/rm -rf -- "$work"; fi
 }
 
 # Defaults from /System/Library/User Template/English.lproj/Library/Preferences/com.apple.symbolichotkeys.plist
 # 176 default is not present in that template; use the standard emoji-picker value observed on macOS.
-enable_symbolic_hotkey 60 '<dict><key>enabled</key><false/><key>value</key><dict><key>parameters</key><array><integer>32</integer><integer>49</integer><integer>262144</integer></array><key>type</key><string>standard</string></dict></dict>'
-enable_symbolic_hotkey 61 '<dict><key>enabled</key><false/><key>value</key><dict><key>parameters</key><array><integer>32</integer><integer>49</integer><integer>786432</integer></array><key>type</key><string>standard</string></dict></dict>'
-enable_symbolic_hotkey 176 '<dict><key>enabled</key><false/><key>value</key><dict><key>parameters</key><array><integer>32</integer><integer>55</integer><integer>1048600</integer></array><key>type</key><string>SAE1.0</string></dict></dict>'
+if [[ "${BASH_SOURCE[0]:-$0}" == "$0" ]]; then
+  enable_symbolic_hotkey 60 '<dict><key>enabled</key><false/><key>value</key><dict><key>parameters</key><array><integer>32</integer><integer>49</integer><integer>262144</integer></array><key>type</key><string>standard</string></dict></dict>'
+  enable_symbolic_hotkey 61 '<dict><key>enabled</key><false/><key>value</key><dict><key>parameters</key><array><integer>32</integer><integer>49</integer><integer>786432</integer></array><key>type</key><string>standard</string></dict></dict>'
+  enable_symbolic_hotkey 176 '<dict><key>enabled</key><false/><key>value</key><dict><key>parameters</key><array><integer>32</integer><integer>55</integer><integer>1048600</integer></array><key>type</key><string>SAE1.0</string></dict></dict>'
 
-if ! /System/Library/PrivateFrameworks/SystemAdministration.framework/Resources/activateSettings -u; then
-  die "activateSettings -u failed; input settings may apply on next login."
+  if ! /System/Library/PrivateFrameworks/SystemAdministration.framework/Resources/activateSettings -u; then
+    die "activateSettings -u failed; input settings may apply on next login."
+  fi
+
+  refresh_tiswitcher
 fi
-
-refresh_tiswitcher
