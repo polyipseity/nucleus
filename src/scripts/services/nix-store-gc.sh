@@ -8,6 +8,15 @@ SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)"
 bash_guard_require 5 1 nix-store-gc
 # shellcheck source=../lib/lib.sh
 . "$SCRIPT_DIR/../lib/lib.sh"
+# WHY: min-free=0 prevents Nix auto-GC on a permanently-full disk, which would
+# hold the store lock and stall concurrent nix commands during gc.
+case "${NIX_CONFIG:-}" in
+*'min-free = 0'*) ;;
+*)
+  NIX_CONFIG="$(merge_nix_config)"
+  export NIX_CONFIG
+  ;;
+esac
 # shellcheck source=../lib/expire-profile-generations.sh
 . "$SCRIPT_DIR/../lib/expire-profile-generations.sh"
 # shellcheck source=../lib/gc-nix.sh

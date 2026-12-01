@@ -27,6 +27,12 @@ bash_guard_require 5 1 apply
 # shellcheck source=lib/supervisor-systemd.sh
 . "$SCRIPT_DIR/lib/supervisor-systemd.sh"
 
+# WHY: min-free=0 prevents Nix auto-GC on a permanently-full disk during apply,
+# which would hold the store lock and stall every concurrent nix command. The
+# export is the single suppression source; sudo calls forward it explicitly.
+NIX_CONFIG="$(merge_nix_config)"
+export NIX_CONFIG
+
 usage() {
   cat "$SCRIPT_DIR/apply-usage.txt"
   exit 0
@@ -478,10 +484,8 @@ unset _nix_profile_bin
 _ash_script_dir="$(cd "$(dirname -- "$0")" && pwd -P)"
 
 run_nix() {
-  # WHY min-free 0: the NIX_CONFIG override may not reach the config file before
-  # eval reads it, and the CLI flag always wins, so auto-GC stays off for apply.
-  NIX_CONFIG="$(merge_nix_config)" NIX_PATH="nixpkgs=flake:nixpkgs" \
-    run_nix_with_eval_cache_repair nix --option warn-dirty false --option min-free 0 "$@"
+  NIX_PATH="nixpkgs=flake:nixpkgs" \
+    run_nix_with_eval_cache_repair nix --option warn-dirty false "$@"
 }
 
 # WHY: the repair sets its retry NIX_CONFIG inside its own subshell, so the
@@ -500,12 +504,11 @@ _run_nix_as_root_nix() {
     "NO_COLOR=${NO_COLOR:-}" \
     "CLICOLOR_FORCE=${CLICOLOR_FORCE:-}" \
     "TERM=${TERM:-}" \
-    nix --option warn-dirty false --option min-free 0 "$@"
+    nix --option warn-dirty false "$@"
 }
 
 run_nix_as_root() {
-  NIX_CONFIG="$(merge_nix_config)" \
-    run_nix_with_eval_cache_repair _run_nix_as_root_nix "$@"
+  run_nix_with_eval_cache_repair _run_nix_as_root_nix "$@"
 }
 
 start_sudo_keepalive() {

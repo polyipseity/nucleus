@@ -20,6 +20,10 @@ bash_guard_require 5 1 gc
 
 # shellcheck source=../src/scripts/lib/lib.sh
 . "$SCRIPT_DIR/../src/scripts/lib/lib.sh"
+# WHY: min-free=0 prevents Nix auto-GC on a permanently-full disk, which would
+# hold the store lock and stall every concurrent nix command during gc.
+NIX_CONFIG="$(merge_nix_config)"
+export NIX_CONFIG
 # shellcheck source=../src/scripts/lib/log-expiry.sh
 . "$SCRIPT_DIR/../src/scripts/lib/log-expiry.sh"
 # shellcheck source=../src/scripts/lib/gc-nix.sh
@@ -331,6 +335,7 @@ _gc_dispatch_user_gc() {
     NUCLEUS_GC_USER_ONLY=true \
     NUCLEUS_REPO_ROOT="$REPO_ROOT" \
     REPO_ROOT="$REPO_ROOT" \
+    NIX_CONFIG="${NIX_CONFIG:-}" \
     "$0" "$@"
 }
 
@@ -831,6 +836,7 @@ gc_logs() {
     elif command -v sudo >/dev/null 2>&1 && [ "$(id -u)" -ne 0 ]; then
       say "system log dir '$_gl_system_log_dir' not writable by current user; escalating to root"
       sudo env NUCLEUS_REPO_ROOT="$REPO_ROOT" NUCLEUS_LOG_EXPIRY="$_gl_expiry" \
+        NIX_CONFIG="${NIX_CONFIG:-}" \
         "$REPO_ROOT/src/scripts/services/log-gc.sh" system
     else
       warn "system log dir '$_gl_system_log_dir' not writable and cannot escalate; skipping"

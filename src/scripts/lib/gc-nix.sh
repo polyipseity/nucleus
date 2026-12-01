@@ -7,6 +7,17 @@
 #   expiry                    value passed to --delete-older-than
 #   deadline_seconds          default ${NUCLEUS_GC_LOCK_WAIT_DEADLINE:-600}, 0 disables
 #   progress_interval_seconds default ${NUCLEUS_GC_LOCK_WAIT_PROGRESS_INTERVAL:-30}
+
+# WHY: min-free=0 prevents Nix auto-GC on a permanently-full disk, which would
+# hold the store lock and stall concurrent nix commands during apply or gc.
+case "${NIX_CONFIG:-}" in
+*'min-free = 0'*) ;;
+*)
+  NIX_CONFIG="$(merge_nix_config)"
+  export NIX_CONFIG
+  ;;
+esac
+
 run_nix_gc_with_wait_progress() {
   # WHY: nix-collect-garbage can block on the Nix GC lock and emit a single line,
   # so a bounded progress reporter is the only sign that anything is happening.

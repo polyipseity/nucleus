@@ -8,6 +8,16 @@
   return 1
 }
 
+# WHY: min-free=0 prevents Nix auto-GC on a permanently-full disk, which would
+# hold the store lock and stall concurrent nix commands during apply or gc.
+case "${NIX_CONFIG:-}" in
+*'min-free = 0'*) ;;
+*)
+  NIX_CONFIG="$(merge_nix_config)"
+  export NIX_CONFIG
+  ;;
+esac
+
 _audit_store_tmpfile() {
   mktemp "${TMPDIR:-/tmp}/nucleus-audit-store.XXXXXX"
 }
