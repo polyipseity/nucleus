@@ -1,8 +1,9 @@
-# LibreOffice metadata-stripping baseline: configured across all platforms
-# by merging managed entries into registrymodifications.xcu.
+# LibreOffice managed XCU baseline: configured across all platforms by merging
+# managed entries into registrymodifications.xcu.
 #
 # RemovePersonalInfoOnSaving strips author, timestamps, and editing duration on
 # save; clearing UserProfile/Data keeps identity fields out in the first place.
+# Welcome suppression disables the first-run and "What's New" dialogs.
 {
   lib,
   libreOfficeDefaultSettings,
@@ -38,6 +39,20 @@ let
   # XCU item path for the save-time metadata stripping toggle.
   scriptingPath = "/org.openoffice.Office.Common/Security/Scripting";
 
+  # Suppress the first-run welcome and "What's New" dialogs.
+  welcomeSuppressionEntries = [
+    {
+      path = "/org.openoffice.Office.Common/Misc";
+      name = "FirstRun";
+      value = "false";
+    }
+    {
+      path = "/org.openoffice.Setup/Product";
+      name = "WhatsNewDialog";
+      value = "false";
+    }
+  ];
+
   # Managed entries from the per-user overlay settings.
   removePersonalInfoEntries =
     if libreOfficeDefaultSettings.removePersonalInfoOnSave then
@@ -64,7 +79,8 @@ let
   extraEntries = libreOfficeDefaultSettings.extraSettings or [ ];
 
   # Combined list of all managed XCU entries.
-  libreOfficeManagedXcuEntries = removePersonalInfoEntries ++ clearUserProfileEntries ++ extraEntries;
+  libreOfficeManagedXcuEntries =
+    welcomeSuppressionEntries ++ removePersonalInfoEntries ++ clearUserProfileEntries ++ extraEntries;
 
   # Rendered as "path|name|value" triples.
   renderXcuEntry = entry: "${entry.path}|${entry.name}|${entry.value}";

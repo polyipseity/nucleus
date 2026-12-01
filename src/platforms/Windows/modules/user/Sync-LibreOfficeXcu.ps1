@@ -1,11 +1,11 @@
 function Sync-LibreOfficeXcu {
   <#
   .SYNOPSIS
-    Applies repository-managed LibreOffice metadata-stripping entries into each managed user's registrymodifications.xcu.
+    Applies repository-managed LibreOffice XCU entries into each managed user's registrymodifications.xcu.
 
   .DESCRIPTION
-    Converges managed XCU entries (RemovePersonalInfoOnSave and user profile data
-    fields) into each managed user's
+    Converges managed XCU entries (welcome suppression, RemovePersonalInfoOnSave,
+    and user profile data fields) into each managed user's
     %APPDATA%\LibreOffice\4\user\registrymodifications.xcu. The file is created
     when absent; disabling removes only managed entries.
 
@@ -82,6 +82,18 @@ function Sync-LibreOfficeXcu {
     $settings = Get-Content -Path $settingsPath -Raw | ConvertFrom-Json
 
     $entries = New-Object 'System.Collections.Generic.List[pscustomobject]'
+
+    # Suppress the first-run welcome and "What's New" dialogs.
+    $entries.Add([pscustomobject]@{
+        Path  = '/org.openoffice.Office.Common/Misc'
+        Name  = 'FirstRun'
+        Value = 'false'
+      })
+    $entries.Add([pscustomobject]@{
+        Path  = '/org.openoffice.Setup/Product'
+        Name  = 'WhatsNewDialog'
+        Value = 'false'
+      })
 
     if ($settings.removePersonalInfoOnSave -eq $true) {
       $entries.Add([pscustomobject]@{

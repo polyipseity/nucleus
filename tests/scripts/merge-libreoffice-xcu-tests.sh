@@ -120,6 +120,111 @@ test_empty_string_value() {
   fi
 }
 
+# ── Test: welcome suppression entries land, everything else untouched ──
+test_welcome_suppression_entries() {
+  local xcu="$TMPDIR_TEST/welcome.xcu"
+  # Seed with FirstRun=true (simulates live state) and unrelated entries.
+  "$PYTHON3" "$MERGE_SCRIPT" "$xcu" \
+    "/org.openoffice.Office.Common/Misc|FirstRun|true" \
+    "/org.openoffice.Office.Common/Misc|ShowTipOfTheDay|true" \
+    "/org.openoffice.UserProfile/Data|givenname|Alice" 2>&1
+  local before="$TMPDIR_TEST/welcome.before.xcu"
+  cp "$xcu" "$before"
+
+  "$PYTHON3" "$MERGE_SCRIPT" "$xcu" \
+    "/org.openoffice.Office.Common/Misc|FirstRun|false" \
+    "/org.openoffice.Setup/Product|WhatsNewDialog|false" 2>&1
+
+  if grep 'FirstRun' "$xcu" | grep -q '>false<'; then
+    assert_pass "welcome_suppression: FirstRun set to false"
+  else
+    assert_fail "welcome_suppression: FirstRun set to false" "FirstRun not false"
+  fi
+
+  if grep -q 'oor:name="WhatsNewDialog"' "$xcu" && grep 'WhatsNewDialog' "$xcu" | grep -q '>false<'; then
+    assert_pass "welcome_suppression: WhatsNewDialog=false present"
+  else
+    assert_fail "welcome_suppression: WhatsNewDialog=false present" "WhatsNewDialog not found"
+  fi
+
+  # Everything else untouched: diff should only mention the two managed entries.
+  local diff_output unexpected
+  diff_output="$(diff -u "$before" "$xcu" | grep '^[+-]' | grep -v '^[+-][+-][+-]' || true)"
+  unexpected="$(printf '%s\n' "$diff_output" | grep -v 'FirstRun' | grep -v 'WhatsNewDialog' || true)"
+  if [ -z "$unexpected" ]; then
+    assert_pass "welcome_suppression: no unrelated changes in diff"
+  else
+    assert_fail "welcome_suppression: no unrelated changes in diff" "unexpected: $unexpected"
+  fi
+}
+
+# ── Test: live XCU round-trip proof ──────────────────────────────────
+test_welcome_suppression_live_xcu() {
+  local live_xcu="$HOME/Library/Application Support/LibreOffice/4/user/registrymodifications.xcu"
+  if [ ! -f "$live_xcu" ]; then
+    assert_pass "welcome_live_xcu: skipped (live XCU not present)"
+    return
+  fi
+
+  local before="$TMPDIR_TEST/live.before.xcu"
+  local after="$TMPDIR_TEST/live.after.xcu"
+  cp "$live_xcu" "$before"
+  cp "$live_xcu" "$after"
+
+  "$PYTHON3" "$MERGE_SCRIPT" "$after" \
+    "/org.openoffice.Office.Common/Misc|FirstRun|false" \
+    "/org.openoffice.Setup/Product|WhatsNewDialog|false" 2>&1
+
+  if grep 'FirstRun' "$after" | grep -q '>false<'; then
+    assert_pass "welcome_live_xcu: FirstRun set to false"
+  else
+    assert_fail "welcome_live_xcu: FirstRun set to false" "FirstRun not false"
+  fi
+
+  if grep -q 'oor:name="WhatsNewDialog"' "$after" && grep 'WhatsNewDialog' "$after" | grep -q '>false<'; then
+    assert_pass "welcome_live_xcu: WhatsNewDialog=false present"
+  else
+    assert_fail "welcome_live_xcu: WhatsNewDialog=false present" "WhatsNewDialog not found"
+  fi
+
+  local hunk_count
+  hunk_count="$(diff -u "$before" "$after" | grep -c '^@@' || true)"
+  if [ "$hunk_count" -eq 2 ]; then
+    assert_pass "welcome_live_xcu: diff shows exactly the two managed entry changes"
+  else
+    assert_fail "welcome_live_xcu: diff shows exactly the two managed entry changes" "expected 2 hunks, got $hunk_count"
+  fi
+
+  # Every changed line belongs to a hunk that touches a managed entry.
+  # Per-line filtering is too strict here because LibreOffice can pack multiple
+  # props onto one <item> line; adding WhatsNewDialog to a shared Setup/Product
+  # line makes the untouched sibling prop appear in the diff.
+  local rc=0
+  "$PYTHON3" - "$before" "$after" <<'PY'
+import difflib, sys
+before = open(sys.argv[1], encoding='utf-8').readlines()
+after = open(sys.argv[2], encoding='utf-8').readlines()
+hunks, current = [], []
+for line in difflib.unified_diff(before, after):
+    if line.startswith('@@'):
+        if current:
+            hunks.append(current)
+        current = []
+    elif line.startswith(('+', '-')) and not line.startswith(('+++', '---')):
+        current.append(line)
+if current:
+    hunks.append(current)
+bad = [h for h in hunks if not any('FirstRun' in l or 'WhatsNewDialog' in l for l in h)]
+sys.exit(1 if bad else 0)
+PY
+  rc=$?
+  if [ "$rc" -eq 0 ]; then
+    assert_pass "welcome_live_xcu: every diff hunk touches a managed entry"
+  else
+    assert_fail "welcome_live_xcu: every diff hunk touches a managed entry" "found hunk without managed entry"
+  fi
+}
+
 # ── Run all tests ────────────────────────────────────────────────────
 section "merge-libreoffice-xcu" "Python XCU merge script tests"
 
@@ -128,6 +233,8 @@ test_update_existing_value
 test_insert_prop_into_existing_item
 test_create_new_item
 test_empty_string_value
+test_welcome_suppression_entries
+test_welcome_suppression_live_xcu
 
 # ── Summary ──────────────────────────────────────────────────────────
 finish_tests
