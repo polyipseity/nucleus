@@ -29,6 +29,7 @@ _POLICY_PATTERN_CHECKS=(
   "instruction skill scope|run_instruction_skill_scope_policy|files"
   "curl provisioning policy|run_curl_artifact_provisioning_policy|files"
   "yaml extension policy|run_yaml_extension_policy|files"
+  "fixture shape policy|run_fixture_shape_policy|files"
 )
 
 run_repo_policy_pattern() {
@@ -713,6 +714,55 @@ run_python_interpreter_policy() {
     return 1
   fi
   say "python interpreter policy passed."
+  return 0
+}
+
+# Fixtures are inputs a test cannot generate, never scratch state. A name
+# containing '=' parses as an awk variable assignment at every operand list that
+# receives it, and an absolute home path pins the fixture to one machine.
+# Neither is visible when the file is added, so both are caught here.
+run_fixture_shape_policy() {
+  local _has_args="$1" _repo_root="$2"
+  shift 2
+  local _files=()
+  if $_has_args; then
+    _files=("$@")
+  else
+    while IFS= read -r _f; do
+      _files+=("$_f")
+    done < <(git ls-files 'tests/fixtures/*' | filter_gitignored)
+  fi
+
+  local _errors=0 _f _base _first
+  for _f in "${_files[@]}"; do
+    [ -n "$_f" ] || continue
+    case "$_f" in
+    tests/fixtures/*) ;;
+    *) continue ;;
+    esac
+    _base="${_f##*/}"
+    case "$_base" in
+    *=*)
+      _errors=$((_errors + 1))
+      error "$_f: fixture name contains '=', which awk reads as a variable assignment; generate it at runtime instead"
+      ;;
+    esac
+    if [ -f "$_f" ]; then
+      _first="$(head -n 1 -- "$_f")"
+      case "$_first" in
+      *"/Users/"* | *"/home/"*)
+        _errors=$((_errors + 1))
+        error "$_f: fixture contains an absolute home path; store a repo-relative form"
+        ;;
+      esac
+    fi
+  done
+
+  if [ "$_errors" -gt 0 ]; then
+    error "fixture shape policy check failed with $_errors error(s)"
+    return 1
+  fi
+  say "fixture shape policy passed."
   return 0
 }
 

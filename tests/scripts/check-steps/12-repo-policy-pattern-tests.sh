@@ -1758,6 +1758,52 @@ test_step12_curl_provisioning_clean_script_passes() {
   return 0
 }
 
+# Brief-specified tests use assert_pass/assert_fail; this file's runner counts
+# failures by return code, so the shim returns 1 on failure.
+assert_pass() { printf 'PASS: %s\n' "$1"; }
+assert_fail() {
+  printf 'FAIL: %s: %s\n' "$1" "${2:-}"
+  return 1
+}
+
+test_fixture_shape_policy_rejects_assignment_names() {
+  local _dir _out _ret
+  _dir="$(mktemp -d)"
+  git -C "$_dir" init -q
+  mkdir -p "$_dir/tests/fixtures"
+  printf 'x\n' >"$_dir/tests/fixtures/a=b"
+  git -C "$_dir" add tests/fixtures
+  _out="$(cd "$_dir" && run_fixture_shape_policy false "$_dir" 2>&1)"
+  _ret=$?
+  if [ "$_ret" -ne 0 ] && printf '%s\n' "$_out" | grep -qF 'a=b'; then
+    assert_pass "fixture shape policy rejects an assignment-shaped name"
+    rm -rf "$_dir"
+    return 0
+  fi
+  assert_fail "fixture shape policy rejects an assignment-shaped name" "$_out"
+  rm -rf "$_dir"
+  return 1
+}
+
+test_fixture_shape_policy_rejects_absolute_home_paths() {
+  local _dir _out _ret
+  _dir="$(mktemp -d)"
+  git -C "$_dir" init -q
+  mkdir -p "$_dir/tests/fixtures"
+  printf '/Users/someone/data/x\n' >"$_dir/tests/fixtures/with-home-path.txt"
+  git -C "$_dir" add tests/fixtures
+  _out="$(cd "$_dir" && run_fixture_shape_policy false "$_dir" 2>&1)"
+  _ret=$?
+  if [ "$_ret" -ne 0 ] && printf '%s\n' "$_out" | grep -qF 'with-home-path.txt'; then
+    assert_pass "fixture shape policy rejects an absolute home path"
+    rm -rf "$_dir"
+    return 0
+  fi
+  assert_fail "fixture shape policy rejects an absolute home path" "$_out"
+  rm -rf "$_dir"
+  return 1
+}
+
 failures=0
 for test in \
   test_step12_curl_provisioning_new_script_fails \
@@ -1821,7 +1867,9 @@ for test in \
   test_step12_envrc_ban_pruned_decoys_ignored \
   test_step12_instruction_scope_old_user_path_fails \
   test_step12_instruction_scope_project_path_passes \
-  test_step12_instruction_scope_user_instructions_out_of_scope; do
+  test_step12_instruction_scope_user_instructions_out_of_scope \
+  test_fixture_shape_policy_rejects_assignment_names \
+  test_fixture_shape_policy_rejects_absolute_home_paths; do
   if ! $test; then
     failures=$((failures + 1))
   fi

@@ -736,6 +736,33 @@ Register-Step -Id "repo-policy-pattern" -Name "Repository policy (pattern-based)
     Write-Message "yaml extension policy passed."
   }
 
+    Write-Message "--- fixture shape policy ---"
+    $fxErrors = 0
+    $fxCandidates = if ($HasArgs) { $PositionalArgs } else { @(git ls-files 'tests/fixtures/*' | Select-GitIgnored) }
+    foreach ($fxCandidate in $fxCandidates) {
+        $fxNorm = $fxCandidate -replace '\\', '/'
+        if ($fxNorm -notmatch '^tests/fixtures/') { continue }
+        $fxLeaf = Split-Path -Leaf $fxNorm
+        if ($fxLeaf -match '=') {
+            Write-ErrorMessage "$fxNorm`: fixture name contains '=', which awk reads as a variable assignment; generate it at runtime instead"
+            $fxErrors++
+        }
+        $fxFull = if ([IO.Path]::IsPathRooted($fxCandidate)) { $fxCandidate } else { Join-Path $r $fxCandidate }
+        if (Test-Path -LiteralPath $fxFull -PathType Leaf) {
+            $fxFirst = Get-Content -LiteralPath $fxFull -TotalCount 1
+            if ($fxFirst -match '/Users/|/home/') {
+                Write-ErrorMessage "$fxNorm`: fixture contains an absolute home path; store a repo-relative form"
+                $fxErrors++
+            }
+        }
+    }
+    if ($fxErrors -gt 0) {
+        Write-ErrorMessage "fixture shape policy check failed with $fxErrors error(s)"
+        $failed = $true
+    } else {
+        Write-Message "fixture shape policy passed."
+    }
+
   if ($failed) {
     Write-ErrorMessage "repository policy (pattern-based) check failed"
     return $false

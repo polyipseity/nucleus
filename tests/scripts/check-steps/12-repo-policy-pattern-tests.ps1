@@ -609,6 +609,35 @@ try {
   } else {
     Assert-Pass 'step 12: a copy-only provision passes'
   }
+
+  # 19. Fixture shape policy: an assignment-shaped name is rejected.
+  $fxRoot = Join-Path -Path $fixtureDir -ChildPath 'fx-root'
+  New-Item -ItemType Directory -Path (Join-Path -Path $fxRoot -ChildPath 'tests/fixtures') -Force > $null
+  Set-Content -Path (Join-Path -Path $fxRoot -ChildPath 'tests/fixtures/a=b') -Value 'x'
+  $fxAssign = Invoke-CapturedStepAction -ContextValues @{
+    HasArgs = $true; RepoRoot = $fxRoot; PositionalArgs = @('tests/fixtures/a=b'); NixFiles = @()
+  } -PushLocationPath $fxRoot
+  if ($fxAssign.Output -notmatch 'fixture name contains ''=''') {
+    Assert-Fail 'step 12: a fixture name containing = is rejected' "exit $($fxAssign.Status); $($fxAssign.Output.Trim())"
+  } elseif ($fxAssign.Output -notlike '*fixture shape policy check failed*') {
+    Assert-Fail 'step 12: a fixture name containing = is rejected' 'the fixture shape policy must report the fixture as a failure'
+  } else {
+    Assert-Pass 'step 12: a fixture name containing = is rejected'
+  }
+
+  # 20. Fixture shape policy: an absolute home path in the first line is rejected.
+  $fxHomePath = Join-Path -Path $fxRoot -ChildPath 'tests/fixtures/with-home-path.txt'
+  Set-Content -Path $fxHomePath -Value '/Users/someone/data/x'
+  $fxHome = Invoke-CapturedStepAction -ContextValues @{
+    HasArgs = $true; RepoRoot = $fxRoot; PositionalArgs = @('tests/fixtures/with-home-path.txt'); NixFiles = @()
+  } -PushLocationPath $fxRoot
+  if ($fxHome.Output -notmatch 'fixture contains an absolute home path') {
+    Assert-Fail 'step 12: a fixture containing an absolute home path is rejected' "exit $($fxHome.Status); $($fxHome.Output.Trim())"
+  } elseif ($fxHome.Output -notlike '*fixture shape policy check failed*') {
+    Assert-Fail 'step 12: a fixture containing an absolute home path is rejected' 'the fixture shape policy must report the fixture as a failure'
+  } else {
+    Assert-Pass 'step 12: a fixture containing an absolute home path is rejected'
+  }
 } finally {
   if (Test-Path -LiteralPath $fixtureDir) {
     Remove-Item -Path $fixtureDir -Recurse -Force
