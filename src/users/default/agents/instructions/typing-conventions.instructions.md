@@ -62,11 +62,4 @@ A catch-all type arriving from an untyped source gets handled in this order. Lev
 | `object`/`dynamic` (C#) | `is` pattern match |
 | Test idiom suppression | `// eslint-disable-next-line -- <why intentional>` |
 
-TypeScript findings from `deno check --no-config` are recorded in
-`tests/fixtures/typescript-findings.baseline`. The baseline tracks the legacy
-set; `tests/scripts/typescript-baseline-tests.sh` fails on any new finding, so
-the suite enforces rather than advises. Regenerate the baseline after source edits
-only when the finding set changed legitimately: a fixed finding, a line shift
-in an edited file, or a deleted source file. Review the regenerated diff
-against those edits, and never hand-edit a line away or regenerate to hide a
-new finding.
+Type-aware checking of the pi extensions needs pi's whole runtime dependency closure. Mapping only its published declarations leaves 40 or more errors inside pi itself, so a type check here reports pi's shape rather than this repository's. The gate for that code is behaviour: the bun suites under `tests/users/default/pi/extensions/` execute it. Shape invariants that need no resolver live in `tests/scripts/typescript-extension-tests.sh`.
