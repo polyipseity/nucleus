@@ -82,10 +82,12 @@ let
     (assert' (
       commentCount "api_key: os.environ/KEY_AI_OPENCODE_GO" == 2
     ) "both opencode deployments must keep their key")
-    (assert' (commentCount "# WHY: OpenCode Go rejects" == 1) "session-id rationale must appear once")
     (assert' (
-      commentCount "extra_headers:" == 2 && commentCount "x-opencode-session: nucleus-go" == 2
-    ) "both opencode_go deployments must declare the static session fallback")
+      commentCount "OpenCode Go wants a stable per-conversation session id." == 1
+    ) "session-id rationale must appear once")
+    (assert' (
+      commentCount "x-opencode-session" == 0
+    ) "opencode_go deployments must not declare a literal session header")
     (assert' (
       lockfile.uv.litellm == "1.109.0"
       && lib.hasInfix "opencode_go/deepseek-v4.1-flash" config
