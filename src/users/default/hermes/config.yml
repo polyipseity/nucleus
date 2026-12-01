@@ -10,8 +10,7 @@ model:
 platform_toolsets:
   cli: [web, terminal, file, browser, vision, image_gen, tts, delegation, kanban, memory, cronjob, skills]
 
-terminal:
-  backend: local
+terminal: {backend: local, cwd: auto}
 
 approvals:
   mode: smart
