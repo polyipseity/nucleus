@@ -1375,7 +1375,11 @@
             hermes-agent
             ;
           users = usersNixOS;
+          nucleusApps = nucleusAppsLinux // {
+            nucleus-service-watchdog = serviceWatchdogPkgLinux;
+          };
           vsCodeMarketplace = vsCodeMarketplaceLinux;
+          treefmtPackage = mkTreefmtWrapper systems.linux pkgsLinux;
         };
         modules = [
           {
