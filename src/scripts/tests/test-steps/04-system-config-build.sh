@@ -3,7 +3,7 @@
 . "$(CDPATH='' cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../test-lib.sh"
 bash_guard_require 5 1 test
 
-register_step "system-config-build" "System config build" run_system_config_build any any sops-machine-key
+register_step "system-config-build" "System config build" run_system_config_build any any sops-machine-key 1.5 darwin
 register_step_tools "system-config-build" "sops nix jq"
 
 # _sops_secrets_available <host> <repo-root>
@@ -11,7 +11,7 @@ register_step_tools "system-config-build" "sops nix jq"
 # sopsFile with the machine age key, 1 otherwise.
 _sops_secrets_available() {
   local _host="$1" _repo_root="$2"
-  local _sops_nix="$_repo_root/src/hosts/$_host/sops.nix"
+  local _sops_nix="${NUCLEUS_SOPS_NIX_FILE:-$_repo_root/src/hosts/$_host/sops.nix}"
   [ -f "$_sops_nix" ] || return 0 # no host sops overrides → nothing to verify
 
   local _sops_dir

@@ -24,7 +24,13 @@ export NUCLEUS_USER_ROOT
 
 # Derived from the host SSH key by src/scripts/secrets/derive-host-age-key.sh.
 # Shares the services.json system root with the log dir, so one edit moves both.
+# NUCLEUS_MACHINE_AGE_KEY_FILE is the CI and test override; production never sets
+# it, and an empty value is ignored rather than treated as a path.
 nucleus_machine_age_key_path() {
+  if [ -n "${NUCLEUS_MACHINE_AGE_KEY_FILE:-}" ]; then
+    printf '%s\n' "$NUCLEUS_MACHINE_AGE_KEY_FILE"
+    return 0
+  fi
   _nmakp_root="$(dirname -- "$(nucleus_system_log_dir)")" || return 1
   printf '%s\n' "$_nmakp_root/sops/age/machine.txt"
 }

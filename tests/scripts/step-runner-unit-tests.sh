@@ -349,6 +349,41 @@ test_run_state_requires_sops_machine_key() {
   fi
 }
 
+test_machine_age_key_path_honors_the_override() {
+  local _out
+  _out="$(
+    # shellcheck disable=SC2030 # check-suppress:suppression_doc: subshell-local env override is intentional
+    NUCLEUS_MACHINE_AGE_KEY_FILE=/tmp/override-only/machine.txt
+    . "$REPO_ROOT/src/scripts/lib/lib.sh"
+    nucleus_machine_age_key_path
+  )"
+  if [ "$_out" = "/tmp/override-only/machine.txt" ]; then
+    assert_pass "nucleus_machine_age_key_path honors NUCLEUS_MACHINE_AGE_KEY_FILE"
+  else
+    assert_fail "nucleus_machine_age_key_path honors NUCLEUS_MACHINE_AGE_KEY_FILE" "got='$_out'"
+  fi
+}
+
+test_machine_age_key_path_defaults_without_the_override() {
+  local _out _expected _log_dir
+  _out="$(
+    . "$REPO_ROOT/src/scripts/lib/lib.sh"
+    unset NUCLEUS_MACHINE_AGE_KEY_FILE
+    nucleus_machine_age_key_path
+  )"
+  _log_dir="$(
+    . "$REPO_ROOT/src/scripts/lib/lib.sh"
+    unset NUCLEUS_MACHINE_AGE_KEY_FILE
+    nucleus_system_log_dir
+  )"
+  _expected="$(dirname -- "$_log_dir")/sops/age/machine.txt"
+  if [ "$_out" = "$_expected" ]; then
+    assert_pass "nucleus_machine_age_key_path falls back to the derived host path"
+  else
+    assert_fail "nucleus_machine_age_key_path falls back to the derived host path" "got='$_out' want='$_expected'"
+  fi
+}
+
 test_run_state_requires_deployed_host() {
   local _home _off _on _root
   _home="$(mktemp -d)"
@@ -863,6 +898,8 @@ test_run_state_mode
 test_run_state_requires_network
 test_run_state_requires_nix
 test_run_state_requires_sops_machine_key
+test_machine_age_key_path_honors_the_override
+test_machine_age_key_path_defaults_without_the_override
 test_run_state_requires_deployed_host
 test_run_state_not_selected
 test_run_state_selection_precedence

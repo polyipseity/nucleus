@@ -208,6 +208,11 @@ function Test-StepPrerequisite {
     }
     'network' { [bool]$script:ONLINE }
     'sops-machine-key' {
+      # Mirrors nucleus_machine_age_key_path in lib.sh: CI and tests point at a
+      # throwaway key, production never sets this variable.
+      if (-not [string]::IsNullOrWhiteSpace($env:NUCLEUS_MACHINE_AGE_KEY_FILE)) {
+        return (Test-Path -LiteralPath $env:NUCLEUS_MACHINE_AGE_KEY_FILE -PathType Leaf)
+      }
       # System-root machine age key, mirroring sops.age.keyFile in
       # src/modules/secrets.nix. Get-Secret.ps1 declares the Windows form of the
       # same path, so the three forms below are the declared nucleus system roots.

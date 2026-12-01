@@ -453,6 +453,35 @@ function Test-StepPrerequisite-FileProbeMatrix {
     }
 }
 
+function Test-StepPrerequisiteSopsMachineKeyHonorsOverride {
+    Initialize-StepState
+    . $stepRunner
+
+    $dir = Join-Path ([System.IO.Path]::GetTempPath()) "nucleus-sops-key-$([System.IO.Path]::GetRandomFileName())"
+    $null = New-Item -ItemType Directory -Path $dir -Force  # check-suppress:suppression_doc: New-Item returns DirectoryInfo, discarded
+    $key = Join-Path $dir 'machine.txt'
+    Set-Content -LiteralPath $key -Value 'AGE-SECRET-KEY-PLACEHOLDER' -Encoding utf8
+    $old = $env:NUCLEUS_MACHINE_AGE_KEY_FILE
+    try {
+        $env:NUCLEUS_MACHINE_AGE_KEY_FILE = $key
+        if (Test-StepPrerequisite -Requires 'sops-machine-key') {
+            Assert-Pass "sops-machine-key is met when NUCLEUS_MACHINE_AGE_KEY_FILE points at a real file"
+        } else {
+            Assert-Fail "sops-machine-key override" "the override was ignored"
+        }
+        $env:NUCLEUS_MACHINE_AGE_KEY_FILE = Join-Path $dir 'absent.txt'
+        if (-not (Test-StepPrerequisite -Requires 'sops-machine-key')) {
+            Assert-Pass "sops-machine-key is blocked when the overridden key is absent"
+        } else {
+            Assert-Fail "sops-machine-key override" "an absent overridden key still reported met"
+        }
+    } finally {
+        if ($null -eq $old) { Remove-Item Env:NUCLEUS_MACHINE_AGE_KEY_FILE -ErrorAction SilentlyContinue } else { $env:NUCLEUS_MACHINE_AGE_KEY_FILE = $old }  # check-suppress:suppression_doc: env var may not exist; removing a missing env var is benign
+        # check-suppress:suppression_doc: best-effort temp cleanup; path may already be gone
+        Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
 function Test-RunState-NotSelected {
     Initialize-StepState
     . $stepRunner
@@ -827,6 +856,7 @@ Test-RunState-Prerequisite
 Test-StepPrerequisite-TokenMatrix
 Test-StepPrerequisite-NixProbesPath
 Test-StepPrerequisite-FileProbeMatrix
+Test-StepPrerequisiteSopsMachineKeyHonorsOverride
 Test-RunState-NotSelected
 Test-RunState-SelectionPrecedence
 
