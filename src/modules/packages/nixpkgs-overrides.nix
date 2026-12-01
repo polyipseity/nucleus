@@ -25,10 +25,10 @@
     # WHY: OpenCode v2 is required for the harness and plugin contract migration.
     opencode = nixpkgsNext.legacyPackages.${prev.stdenv.hostPlatform.system}.opencode;
 
-    # TEMPORARY: litellm 1.109 adds the first-class `opencode_go` provider, which
-    # sends the `x-opencode-session` header OpenCode Go requires; the pinned
-    # nixpkgs resolves 1.102.1 and nixpkgs-next 1.108.0; neither has an opencode
-    # provider at all, so LiteLLM's `openai/` + api_base route cannot be fixed in config.
+    # TEMPORARY: litellm 1.109 adds the first-class `opencode_go` provider; the
+    # pinned nixpkgs resolves 1.102.1 and nixpkgs-next 1.108.0, and neither has
+    # an opencode provider at all, so LiteLLM's `openai/` + api_base route cannot
+    # be fixed in config.
     # REMOVE WHEN: the pinned nixpkgs provides litellm >= 1.109; delete this entry,
     # litellm-1.109.nix, and model-cost-map-retry-wait-for-import.patch in the
     # same commit that bumps the pin.

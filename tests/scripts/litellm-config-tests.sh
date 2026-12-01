@@ -30,6 +30,8 @@ CONFIG_YML="$REPO_ROOT/src/modules/configs/litellm/config.yml"
 readonly CONFIG_YML
 EXPECTED_CLINE_MODEL='cline/cline-pass/deepseek-v4.1-flash-1017'
 readonly EXPECTED_CLINE_MODEL
+OVERRIDES="$REPO_ROOT/src/modules/packages/nixpkgs-overrides.nix"
+readonly OVERRIDES
 
 require_command python3 "litellm config tests parse config.yml with Python"
 if ! python3 -c "import yaml" 2>/dev/null; then
@@ -133,5 +135,28 @@ cline/*)
   assert_fail "Cline deployment model keeps the cline/ provider prefix" "got [$cline_model_value]; without cline/ the custom handler is not selected"
   ;;
 esac
+
+section "litellm-config" "provider-affinity header"
+
+session_hits="$(grep -n 'x-opencode-session' "$CONFIG_YML" || true)"
+if [ -n "$session_hits" ]; then
+  assert_fail "config declares no literal x-opencode-session header" "$session_hits"
+else
+  assert_pass "config declares no literal x-opencode-session header"
+fi
+
+accepted_hits="$(grep -n 'Accepted' "$CONFIG_YML" || true)"
+if [ -n "$accepted_hits" ]; then
+  assert_fail "no comment claims an accepted tradeoff" "$accepted_hits"
+else
+  assert_pass "no comment claims an accepted tradeoff"
+fi
+
+override_hits="$(grep -n 'x-opencode-session' "$OVERRIDES" || true)"
+if [ -n "$override_hits" ]; then
+  assert_fail "the nixpkgs override does not mention the header" "$override_hits"
+else
+  assert_pass "the nixpkgs override does not mention the header"
+fi
 
 finish_tests
