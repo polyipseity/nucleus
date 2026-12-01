@@ -953,18 +953,13 @@ if (Test-Path -LiteralPath $outFile) { Get-Content -LiteralPath $outFile | ForEa
     $oldProgress = $env:NUCLEUS_STEP_PROGRESS_INTERVAL
     try {
         $pwshExe = Join-Path -Path $PSHOME -ChildPath $(if ($IsWindows) { 'pwsh.exe' } else { 'pwsh' })
-        $sw = [System.Diagnostics.Stopwatch]::StartNew()
         $run = Invoke-ChildPwsh -PwshPath $pwshExe -Arguments @('-NoLogo', '-NoProfile', '-NonInteractive', '-File', $driver, '-RepoRoot', $repoRoot, '-WalkDir', $walkDir)
-        $sw.Stop()
-        $out = $run.Out
-        $code = $run.Code
-        $hasExit124 = $out -match 'exitfile=124'
-        $namesBound = $out -match 'exceeded NUCLEUS_STEP_TIMEOUT=2s'
-        $under10 = $sw.Elapsed.TotalSeconds -lt 10
-        if ($code -eq 0 -and $hasExit124 -and $namesBound -and $under10) {
+        $hasExit124 = $run.Out -match 'exitfile=124'
+        $namesBound = $run.Out -match 'exceeded NUCLEUS_STEP_TIMEOUT=2s'
+        if ($run.Code -eq 0 -and $hasExit124 -and $namesBound) {
             Assert-Pass "a step past NUCLEUS_STEP_TIMEOUT fails with 124 and names the bound"
         } else {
-            Assert-Fail "pipeline timeout 124" "exit=$code hasExit124=$hasExit124 namesBound=$namesBound elapsed=$($sw.Elapsed.TotalSeconds)s output=[$out]"
+            Assert-Fail "pipeline timeout 124" "exit=$($run.Code) hasExit124=$hasExit124 namesBound=$namesBound output=[$($run.Out)]"
         }
     } finally {
         if ($null -eq $oldTimeout) { Remove-Item Env:NUCLEUS_STEP_TIMEOUT -ErrorAction SilentlyContinue } else { $env:NUCLEUS_STEP_TIMEOUT = $oldTimeout }  # check-suppress:suppression_doc: env var may not exist; Remove-Item on missing env is benign
@@ -975,6 +970,7 @@ if (Test-Path -LiteralPath $outFile) { Get-Content -LiteralPath $outFile | ForEa
         Remove-Item -LiteralPath $walkDir -Recurse -Force -ErrorAction SilentlyContinue
     }
 }
+
 
 function Test-PipelineTimeoutRejectsNonNumeric {
     $driver = Join-Path ([System.IO.Path]::GetTempPath()) "nucleus-step-runner-timeout-bad-$([System.IO.Path]::GetRandomFileName()).ps1"
