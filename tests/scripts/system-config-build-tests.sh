@@ -10,27 +10,27 @@ SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)"
 STEP="$SCRIPT_DIR/../../src/scripts/tests/test-steps/04-system-config-build.sh"
 RUNNER="$SCRIPT_DIR/../../src/scripts/lib/step-runner.sh"
 
-section 1 "the macOS bound is 1.5x the base"
+section 1 "the macOS bound is 2.0x the base"
 
-if grep -qF 'any any sops-machine-key 1.5 darwin' "$STEP"; then
-  assert_pass "system-config-build registers the 1.5 darwin multiplier"
+if grep -qF 'any any sops-machine-key 2.0 darwin' "$STEP"; then
+  assert_pass "system-config-build registers the 2.0 darwin multiplier"
 else
-  assert_fail "system-config-build registers the 1.5 darwin multiplier" "$(grep 'register_step' "$STEP")"
+  assert_fail "system-config-build registers the 2.0 darwin multiplier" "$(grep 'register_step' "$STEP")"
 fi
 
-section 2 "the effective darwin timeout is 900s and linux stays 600s"
+section 2 "the effective darwin timeout is 1200s and linux stays 600s"
 
 _darwin="$(
   # shellcheck source=../../src/scripts/lib/step-runner.sh
   . "$RUNNER"
-  _step_effective_timeout_seconds 600 1.5 darwin darwin
+  _step_effective_timeout_seconds 600 2.0 darwin darwin
 )"
 _linux="$(
   # shellcheck source=../../src/scripts/lib/step-runner.sh
   . "$RUNNER"
-  _step_effective_timeout_seconds 600 1.5 darwin linux
+  _step_effective_timeout_seconds 600 2.0 darwin linux
 )"
-if [ "$_darwin" = "900" ] && [ "$_linux" = "600" ]; then
+if [ "$_darwin" = "1200" ] && [ "$_linux" = "600" ]; then
   assert_pass "the multiplier applies on darwin only"
 else
   assert_fail "the multiplier applies on darwin only" "darwin=$_darwin linux=$_linux"

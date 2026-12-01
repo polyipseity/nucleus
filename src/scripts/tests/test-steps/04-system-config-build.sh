@@ -2,8 +2,11 @@
 # shellcheck source=../test-lib.sh
 . "$(CDPATH='' cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../test-lib.sh"
 bash_guard_require 5 1 test
-
-register_step "system-config-build" "System config build" run_system_config_build any any sops-machine-key 1.5 darwin
+# WHY: 2.0 darwin: CI step 4 timed out at 900.705 s, which exceeded the
+# 1.5 x 600 s budget on the first run where the sops-machine-key gate made the
+# step applicable in CI; the cache was disabled after HTTP 418 and the build
+# evaluated 93 derivations.
+register_step "system-config-build" "System config build" run_system_config_build any any sops-machine-key 2.0 darwin
 register_step_tools "system-config-build" "sops nix jq"
 
 # CI has no host machine key, so the prerequisite gate in step-runner.sh would
