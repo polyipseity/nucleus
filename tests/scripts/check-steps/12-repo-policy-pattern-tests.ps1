@@ -638,6 +638,20 @@ try {
   } else {
     Assert-Pass 'step 12: a fixture containing an absolute home path is rejected'
   }
+
+  # 21. Fixture shape policy: a first line mentioning src/users/<name>/ in prose passes.
+  $fxProsePath = Join-Path -Path $fxRoot -ChildPath 'tests/fixtures/prose-users-path.txt'
+  Set-Content -Path $fxProsePath -Value '# Policy: tests must not reference real src/users/<name>/ identities; use test-user fixture only.'
+  $fxProse = Invoke-CapturedStepAction -ContextValues @{
+    HasArgs = $true; RepoRoot = $fxRoot; PositionalArgs = @('tests/fixtures/prose-users-path.txt'); NixFiles = @()
+  } -PushLocationPath $fxRoot
+  if ($fxProse.Output -match 'fixture contains an absolute home path') {
+    Assert-Fail 'step 12: a fixture first line mentioning src/users/<name>/ in prose passes' "exit $($fxProse.Status); $($fxProse.Output.Trim())"
+  } elseif ($fxProse.Output -notmatch 'fixture shape policy passed\.') {
+    Assert-Fail 'step 12: a fixture first line mentioning src/users/<name>/ in prose passes' 'fixture shape policy did not pass'
+  } else {
+    Assert-Pass 'step 12: a fixture first line mentioning src/users/<name>/ in prose passes'
+  }
 } finally {
   if (Test-Path -LiteralPath $fixtureDir) {
     Remove-Item -Path $fixtureDir -Recurse -Force

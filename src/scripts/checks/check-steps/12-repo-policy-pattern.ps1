@@ -750,7 +750,7 @@ Register-Step -Id "repo-policy-pattern" -Name "Repository policy (pattern-based)
         $fxFull = if ([IO.Path]::IsPathRooted($fxCandidate)) { $fxCandidate } else { Join-Path $r $fxCandidate }
         if (Test-Path -LiteralPath $fxFull -PathType Leaf) {
             $fxFirst = Get-Content -LiteralPath $fxFull -TotalCount 1
-            if ($fxFirst -match '/Users/|/home/') {
+            if ($fxFirst -cmatch '/Users/|/home/') {
                 Write-ErrorMessage "$fxNorm`: fixture contains an absolute home path; store a repo-relative form"
                 $fxErrors++
             }
