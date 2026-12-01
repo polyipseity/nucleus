@@ -125,16 +125,49 @@ jobs:
         if: runner.os == 'Windows'
         run: pwsh -NoLogo -NoProfile -NonInteractive -File scripts/bootstrap.ps1 -ForceAdmin -WithCheckDeps
 
-      # WHY: the writing-lint suite runs `uv run --offline --script`; an offline
-      # resolve only succeeds when the pinned dependencies are already in
-      # UV_CACHE_DIR. Nothing else in the job fetches them, so a cold cache made
-      # every offline invocation fail with "jsonschema was not found in the cache".
+      # WHY: the writing-lint suite runs `uv run --offline --script` and the
+      # module test resolves with `--with` deps derived from main.py's PEP 723
+      # block. A cold cache made offline resolution fail because neither the
+      # script env nor the --with env had been warmed. Warm both here, deriving
+      # --with args from main.py so this step stays in sync with the suite.
       - name: Warm uv dependency cache
         # The writing-lint suite asserts no __pycache__ in the skill tree, so
         # this invocation must not leave bytecode behind for it to find.
         env:
           PYTHONDONTWRITEBYTECODE: '1'
-        run: uv run --script src/users/default/agents/skills/writing-lint/main.py --help
+        shell: bash
+        run: |
+          set -euo pipefail
+          main_py=src/users/default/agents/skills/writing-lint/main.py
+          uv run --script "$main_py" --help
+          with_args=()
+          while IFS= read -r dep; do
+            with_args+=(--with "$dep")
+          done < <(python3 -c '
+          import sys, tomllib
+          from pathlib import Path
+          path = Path(sys.argv[1])
+          lines, inside = [], False
+          for line in path.read_text(encoding="utf-8").splitlines():
+              if line == "# /// script":
+                  inside = True
+                  continue
+              if line == "# ///" and inside:
+                  break
+              if inside:
+                  if line.startswith("# "):
+                      lines.append(line[2:])
+                  elif line == "#":
+                      lines.append("")
+                  else:
+                      lines.append(line.lstrip("#"))
+          deps = tomllib.loads("\n".join(lines)).get("dependencies", [])
+          if not deps:
+              raise SystemExit(f"no PEP 723 dependencies in {path}")
+          for dep in deps:
+              print(dep)
+          ' "$main_py")
+          uv run "${with_args[@]}" python -c 'pass'
 
       - name: Run repository checks (POSIX)
         if: runner.os != 'Windows'

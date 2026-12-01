@@ -46,6 +46,46 @@ require_command uv "writing-lint is a PEP 723 script run through uv"
 require_command python3 "config fixtures and results are JSON"
 require_command check-jsonschema "band schema validation runs through check-jsonschema"
 
+_writing_lint_pep723_deps() { # prints one dependency per line from main.py PEP 723
+  python3 - "$MAIN_PY" <<'PY'
+import sys
+import tomllib
+from pathlib import Path
+
+path = Path(sys.argv[1])
+lines = []
+inside = False
+for line in path.read_text(encoding="utf-8").splitlines():
+    if line == "# /// script":
+        inside = True
+        continue
+    if line == "# ///" and inside:
+        break
+    if inside:
+        if line.startswith("# "):
+            lines.append(line[2:])
+        elif line == "#":
+            lines.append("")
+        else:
+            lines.append(line.lstrip("#"))
+data = tomllib.loads("\n".join(lines))
+deps = data.get("dependencies")
+if not isinstance(deps, list) or not deps:
+    raise SystemExit(f"no PEP 723 dependencies in {path}")
+for dep in deps:
+    if not isinstance(dep, str) or not dep:
+        raise SystemExit(f"invalid PEP 723 dependency in {path}: {dep!r}")
+    print(dep)
+PY
+}
+
+WRITING_LINT_WITH_ARGS=()
+while IFS= read -r _dep; do
+  WRITING_LINT_WITH_ARGS+=(--with "$_dep")
+done < <(_writing_lint_pep723_deps)
+unset _dep
+readonly WRITING_LINT_WITH_ARGS
+
 # Pin uv's cache before redirecting HOME for the corpus probes. uv resolves the
 # script's pinned dependencies from this cache, and --offline forbids a fetch.
 UV_CACHE_DIR="$(uv cache dir)"
@@ -214,7 +254,7 @@ _run_lint_stdin() { # <input> <stdout-file> <stderr-file> <args...>
 _run_module() { # <stdout-file> <stderr-file> <args...>
   local out="$1" err="$2"
   shift 2
-  (cd "$REPO_ROOT" && PYTHONPATH="$SKILL_DIR" NLTK_DATA="$LINT_NLTK" PYTHONDONTWRITEBYTECODE=1 uv run --offline --with 'jsonschema==4.26.0' --with 'nltk==3.10.4' --with 'textstat==0.7.13' python -m writing_lint "$@") >"$out" 2>"$err"
+  (cd "$REPO_ROOT" && PYTHONPATH="$SKILL_DIR" NLTK_DATA="$LINT_NLTK" PYTHONDONTWRITEBYTECODE=1 uv run --offline "${WRITING_LINT_WITH_ARGS[@]}" python -m writing_lint "$@") >"$out" 2>"$err"
 }
 
 _finding_summary() { # <result-file> <kind> <field>
@@ -440,6 +480,36 @@ _t_ci_provisions_and_caches_uv() {
       "env=$_uv_key mac=$_mac_derived linux=$_linux_derived ci_env=$_ci_env ci_cache=$_ci_cache ci_path=$_ci_path"
   fi
   rm -rf "$_out_dir"
+}
+
+_t_ci_warm_derives_writing_lint_deps_from_main_py() {
+  local _ci="$REPO_ROOT/.github/workflows/ci.yml"
+  local _warm _has_script _derives_from_main _has_module_warm _hardcoded_in_ci _hardcoded_in_suite _with_pin
+  _warm="$(awk '
+    /- name: Warm uv dependency cache/ { inside = 1 }
+    inside && /^[[:space:]]*- name:/ && !/- name: Warm uv dependency cache/ { inside = 0 }
+    inside { print }
+  ' "$_ci")"
+  _has_script=no
+  _derives_from_main=no
+  _has_module_warm=no
+  _hardcoded_in_ci=no
+  _hardcoded_in_suite=no
+  _with_pin="--with '"
+  if printf '%s\n' "$_warm" | grep -qF -- '--script' && printf '%s\n' "$_warm" | grep -qF 'writing-lint/main.py'; then _has_script=yes; fi
+  if printf '%s\n' "$_warm" | grep -qF 'writing-lint/main.py' && printf '%s\n' "$_warm" | grep -qF 'dependencies'; then _derives_from_main=yes; fi
+  if printf '%s\n' "$_warm" | grep -qF -- '--with' && printf '%s\n' "$_warm" | grep -qF "python -c 'pass'"; then _has_module_warm=yes; fi
+  if printf '%s\n' "$_warm" | grep -qE 'jsonschema==|nltk==|textstat=='; then _hardcoded_in_ci=yes; fi
+  if grep -qF -- "${_with_pin}jsonschema==" "$REPO_ROOT/tests/scripts/writing-lint-tests.sh" ||
+    grep -qF -- "${_with_pin}nltk==" "$REPO_ROOT/tests/scripts/writing-lint-tests.sh" ||
+    grep -qF -- "${_with_pin}textstat==" "$REPO_ROOT/tests/scripts/writing-lint-tests.sh"; then _hardcoded_in_suite=yes; fi
+  if [ "$_has_script" = yes ] && [ "$_derives_from_main" = yes ] && [ "$_has_module_warm" = yes ] &&
+    [ "$_hardcoded_in_ci" = no ] && [ "$_hardcoded_in_suite" = no ]; then
+    assert_pass "CI warm and the test suite derive writing-lint deps from main.py PEP 723"
+  else
+    assert_fail "CI warm and the test suite derive writing-lint deps from main.py PEP 723" \
+      "script=$_has_script derives_from_main=$_derives_from_main module_warm=$_has_module_warm hardcoded_in_ci=$_hardcoded_in_ci hardcoded_in_suite=$_hardcoded_in_suite"
+  fi
 }
 
 _t_per_test_timings_are_always_emitted() {
@@ -1494,6 +1564,7 @@ section 4 "dependency artifacts"
 _t_uv_leaves_no_dependency_artifacts_in_the_skill_tree
 _t_test_preflight_declares_uv
 _t_ci_provisions_and_caches_uv
+_t_ci_warm_derives_writing_lint_deps_from_main_py
 _t_per_test_timings_are_always_emitted
 
 section 5 "readability analysis"
