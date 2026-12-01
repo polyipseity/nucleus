@@ -347,7 +347,7 @@ hm_generations_keep="${hm_generations_keep_arg:-${NUCLEUS_GC_HM_GENERATIONS_KEEP
 
 _gc_run_as_target_user() {
   if [ "$(id -u)" -eq 0 ] && [ -n "${NUCLEUS_USERNAME:-}" ]; then
-    sudo -u "$NUCLEUS_USERNAME" -H "$@"
+    sudo -u "$NUCLEUS_USERNAME" -H env NIX_CONFIG="${NIX_CONFIG:-}" "$@"
   else
     "$@"
   fi

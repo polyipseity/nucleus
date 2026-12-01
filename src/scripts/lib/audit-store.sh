@@ -427,7 +427,7 @@ audit_linux_builder_store() {
     return 1
   fi
 
-  _as_builder_remote='command -v nix >/dev/null 2>&1 || { printf "%s\n" "linux-builder guest: nix not in PATH" >&2; exit 127; }; exec nix --extra-experimental-features nix-command path-info --json-format 1 --json --all --closure-size'
+  _as_builder_remote='command -v nix >/dev/null 2>&1 || { printf "%s\n" "linux-builder guest: nix not in PATH" >&2; exit 127; }; exec nix --option min-free 0 --extra-experimental-features nix-command path-info --json-format 1 --json --all --closure-size'
 
   _as_builder_out="$(_audit_store_tmpfile)"
   _as_builder_err="$(_audit_store_tmpfile)"
