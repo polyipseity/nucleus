@@ -759,7 +759,7 @@ if [ "$nix_gc" = true ]; then
     _rc=0
     run_nix_gc_if_available || _rc=$?
     if [ "$_rc" -ne 0 ]; then
-      warn "gc: nix-collect-garbage exited $_rc (expiry=$nix_expiry)"
+      warn "nix-collect-garbage exited $_rc (expiry=$nix_expiry)"
       _gc_failed_steps+=("nix-collect-garbage (expiry=$nix_expiry)")
     fi
   fi
@@ -769,7 +769,7 @@ if [ "$_gc_root_scheduler" = true ] && [ "$duperemove_gc" = true ]; then
   _rc=0
   gc_duperemove_store_if_available || _rc=$?
   if [ "$_rc" -ne 0 ]; then
-    warn "gc: duperemove-store exited $_rc"
+    warn "duperemove-store exited $_rc"
     _gc_failed_steps+=("duperemove-store")
   fi
 fi
@@ -821,7 +821,7 @@ if [ "$_gc_skip_user_steps" != true ] && [ "$vm_gc" = true ]; then
   _rc=0
   gc_vm_artifacts_if_present || _rc=$?
   if [ "$_rc" -ne 0 ]; then
-    warn "gc: vm-artifacts exited $_rc"
+    warn "vm-artifacts exited $_rc"
     _gc_failed_steps+=("vm-artifacts")
   fi
 fi
@@ -834,6 +834,7 @@ gc_logs() {
     return 0
   fi
 
+  _gl_rc=0
   _gl_maxsize="${log_max_size:-$(jq -r '.definitions.loggingEntry.properties.maxSize.default // 10000000' "$services_schema_json")}" # bytes
   _gl_maxfiles="${log_max_files:-$(jq -r '.definitions.loggingEntry.properties.maxFiles.default // 4' "$services_schema_json")}"
   _gl_compress="${log_compress:-$(jq -r '.definitions.loggingEntry.properties.compress.default // "true"' "$services_schema_json")}"
@@ -843,22 +844,24 @@ gc_logs() {
   _gl_expiry="$(resolve_log_expiry)"
   _gl_logs="${NUCLEUS_LOGS_BIN:-"$REPO_ROOT/scripts/logs.sh"}"
 
-  "$_gl_logs" rotate --scope user --max-size "$_gl_maxsize" --max-files "$_gl_maxfiles" --compress "$_gl_compress"
-  "$_gl_logs" expire --scope user --expiry "$_gl_expiry"
+  "$_gl_logs" rotate --scope user --max-size "$_gl_maxsize" --max-files "$_gl_maxfiles" --compress "$_gl_compress" || _gl_rc=$?
+  "$_gl_logs" expire --scope user --expiry "$_gl_expiry" || _gl_rc=$?
 
   if [ -n "$_gl_system_log_dir" ] && [ "$_gl_system_log_dir" != "$_gl_log_dir" ]; then
     if [ -w "$_gl_system_log_dir" ]; then
-      "$_gl_logs" rotate --scope system --max-size "$_gl_maxsize" --max-files "$_gl_maxfiles" --compress "$_gl_compress"
-      "$_gl_logs" expire --scope system --expiry "$_gl_expiry"
+      "$_gl_logs" rotate --scope system --max-size "$_gl_maxsize" --max-files "$_gl_maxfiles" --compress "$_gl_compress" || _gl_rc=$?
+      "$_gl_logs" expire --scope system --expiry "$_gl_expiry" || _gl_rc=$?
     elif command -v sudo >/dev/null 2>&1 && [ "$(id -u)" -ne 0 ]; then
       say "system log dir '$_gl_system_log_dir' not writable by current user; escalating to root"
       sudo env NUCLEUS_REPO_ROOT="$REPO_ROOT" NUCLEUS_LOG_EXPIRY="$_gl_expiry" \
         NIX_CONFIG="${NIX_CONFIG:-}" \
-        "$REPO_ROOT/src/scripts/services/log-gc.sh" system
+        "$REPO_ROOT/src/scripts/services/log-gc.sh" system || _gl_rc=$?
     else
       warn "system log dir '$_gl_system_log_dir' not writable and cannot escalate; skipping"
     fi
   fi
+
+  return "$_gl_rc"
 }
 
 if [ "$_gc_skip_user_steps" != true ] && [ "$log_gc" = true ]; then
@@ -868,7 +871,7 @@ if [ "$_gc_skip_user_steps" != true ] && [ "$log_gc" = true ]; then
     _rc=0
     gc_logs || _rc=$?
     if [ "$_rc" -ne 0 ]; then
-      warn "gc: logs exited $_rc"
+      warn "logs exited $_rc"
       _gc_failed_steps+=("logs")
     fi
   fi
@@ -910,8 +913,7 @@ if [ "${#_gc_failed_steps[@]}" -gt 0 ]; then
       _joined="$_s"
     fi
   done
-  error "gc: failed steps: $_joined"
-  exit 1
+  die "failed steps: $_joined"
 fi
 
 nuc_done "$@"
