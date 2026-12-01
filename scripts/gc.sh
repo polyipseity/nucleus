@@ -316,6 +316,8 @@ hm_expiry="${hm_expiry_arg:-${NUCLEUS_GC_HM_EXPIRY:-${expiry_arg:-${NUCLEUS_GC_E
 nix_expiry="${nix_expiry_arg:-${NUCLEUS_GC_NIX_EXPIRY:-${expiry_arg:-${NUCLEUS_GC_EXPIRY:-7d}}}}"
 system_expiry="${expiry_arg:-${NUCLEUS_GC_EXPIRY:-7d}}"
 
+declare -a _gc_failed_steps=()
+
 _gc_user_only_pass=false
 _gc_root_scheduler=false
 if [ "${NUCLEUS_GC_USER_ONLY:-}" = true ]; then
@@ -754,12 +756,22 @@ if [ "$nix_gc" = true ]; then
   if [ "$dry_run" = true ]; then
     dry_run "would run nix-collect-garbage --delete-older-than $nix_expiry"
   else
-    run_nix_gc_if_available
+    _rc=0
+    run_nix_gc_if_available || _rc=$?
+    if [ "$_rc" -ne 0 ]; then
+      warn "gc: nix-collect-garbage exited $_rc (expiry=$nix_expiry)"
+      _gc_failed_steps+=("nix-collect-garbage (expiry=$nix_expiry)")
+    fi
   fi
 fi
 
 if [ "$_gc_root_scheduler" = true ] && [ "$duperemove_gc" = true ]; then
-  gc_duperemove_store_if_available
+  _rc=0
+  gc_duperemove_store_if_available || _rc=$?
+  if [ "$_rc" -ne 0 ]; then
+    warn "gc: duperemove-store exited $_rc"
+    _gc_failed_steps+=("duperemove-store")
+  fi
 fi
 
 if [ "$_gc_root_scheduler" = true ]; then
@@ -806,7 +818,12 @@ if [ "$_gc_skip_user_steps" != true ] && [ "$sccache_gc" = true ]; then
 fi
 
 if [ "$_gc_skip_user_steps" != true ] && [ "$vm_gc" = true ]; then
-  gc_vm_artifacts_if_present
+  _rc=0
+  gc_vm_artifacts_if_present || _rc=$?
+  if [ "$_rc" -ne 0 ]; then
+    warn "gc: vm-artifacts exited $_rc"
+    _gc_failed_steps+=("vm-artifacts")
+  fi
 fi
 
 gc_logs() {
@@ -848,7 +865,12 @@ if [ "$_gc_skip_user_steps" != true ] && [ "$log_gc" = true ]; then
   if [ "$dry_run" = true ]; then
     dry_run "would rotate managed logs"
   else
-    gc_logs
+    _rc=0
+    gc_logs || _rc=$?
+    if [ "$_rc" -ne 0 ]; then
+      warn "gc: logs exited $_rc"
+      _gc_failed_steps+=("logs")
+    fi
   fi
 fi
 
@@ -877,6 +899,19 @@ fi
 # set across hosts should learn it did nothing here.
 if [ "$scoop_gc" = false ]; then
   warn "--no-scoop-gc accepted but ignored on POSIX (Scoop is Windows-only)"
+fi
+
+if [ "${#_gc_failed_steps[@]}" -gt 0 ]; then
+  _joined=""
+  for _s in "${_gc_failed_steps[@]}"; do
+    if [ -n "$_joined" ]; then
+      _joined="$_joined, $_s"
+    else
+      _joined="$_s"
+    fi
+  done
+  error "gc: failed steps: $_joined"
+  exit 1
 fi
 
 nuc_done "$@"
