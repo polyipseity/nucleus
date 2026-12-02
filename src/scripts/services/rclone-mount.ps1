@@ -16,9 +16,9 @@
     '\NucleusCloudMount\NucleusCloudMount-iCloud') used in the loop's own
     messages.
 .PARAMETER LogFile
-    Full path of the retained mount log. Created with its parent directories
-    on first start; rclone's merged output appends here and the file is never
-    deleted by this wrapper.
+    Full path of the retained mount log. The wrapper creates the file and its
+    parent directories before the first attempt; rclone's merged output appends
+    here and the file is never deleted by this wrapper.
 .PARAMETER MountPoint
     Directory rclone mounts onto. The file system driver tears the mount down
     with its process, so there is no clean pass: process death is the
@@ -70,6 +70,13 @@ if ($logDir -and -not (Test-Path -LiteralPath $logDir)) {
     # check-suppress:suppression_doc: New-Item returns DirectoryInfo, discarded
     $null = New-Item -ItemType Directory -Path $logDir -Force
 }
+
+# WHY create the file before the first attempt: Tee-Object creates nothing when
+# the pipeline emits no output (proved locally: Test-Path is false after an empty
+# pipeline), so a mount that fails silently would leave no failure surface at
+# all, while the POSIX wrapper's `>>` opens the log at redirect time. The
+# documented contract is that the log exists from first start.
+$null = New-Item -ItemType File -Path $LogFile -Force # check-suppress:suppression_doc: New-Item returns FileInfo, discarded
 
 $fullArgs = @($RemoteSpec, $MountPoint) + $RcloneArgs
 

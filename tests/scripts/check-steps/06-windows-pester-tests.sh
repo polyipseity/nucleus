@@ -28,7 +28,7 @@ Describe 'block failure fixture' {
   It 'never runs' { $true | Should -Be $true }
 }
 EOF
-    _out=$(pwsh -NoLogo -NoProfile -NonInteractive -File "$_runner" -SuitePath "$_fixture" 2>&1) || _exit=$?
+    _out=$(pwsh -NoLogo -NoProfile -NonInteractive -File "$_runner" -SuitePath "$_fixture" -TimeoutSeconds 120 2>&1) || _exit=$?
     if [ "$_exit" -ne 1 ]; then
       assert_fail "a BeforeAll throw prints nucleus-pester blockfailed with the thrown message" "exit=$_exit output=[$_out]"
     elif ! printf '%s\n' "$_out" | grep -qF 'blockfailed:'; then
@@ -76,4 +76,28 @@ EOF
 }
 
 test_hanging_suite_fails_fast_and_names_its_file
+
+test_runner_timeout_is_single_sourced() {
+  local _out
+  # shellcheck disable=SC2016 # reason: grep -F matches the literal dollar sign in the step file
+  if ! grep -qF '$SuiteTimeoutSeconds' "$STEP_FILE"; then
+    assert_fail "06-windows-pester declares one SuiteTimeoutSeconds and passes it to the child runner" "missing \$SuiteTimeoutSeconds in $STEP_FILE"
+    return
+  fi
+  # The extracted runner invocation must forward the bound; grepping the step file
+  # keeps the plumbing from being dropped during a refactor.
+  _out=$(grep -nF -- '-TimeoutSeconds' "$STEP_FILE" || true)
+  if [ -z "$_out" ]; then
+    assert_fail "06-windows-pester declares one SuiteTimeoutSeconds and passes it to the child runner" "missing -TimeoutSeconds argument in $STEP_FILE"
+    return
+  fi
+  # shellcheck disable=SC2016 # reason: grep -F matches the literal dollar sign in the step file
+  if ! grep -qF '($SuiteTimeoutSeconds + 120) * 1000' "$STEP_FILE"; then
+    assert_fail "06-windows-pester declares one SuiteTimeoutSeconds and passes it to the child runner" "outer bound is not derived from \$SuiteTimeoutSeconds"
+    return
+  fi
+  assert_pass "06-windows-pester declares one SuiteTimeoutSeconds and passes it to the child runner"
+}
+
+test_runner_timeout_is_single_sourced
 finish_tests

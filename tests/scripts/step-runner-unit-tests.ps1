@@ -34,6 +34,11 @@ function Invoke-ChildPwsh {
     $psi.RedirectStandardOutput = $true
     $psi.RedirectStandardError = $true
     foreach ($argument in $Arguments) { $psi.ArgumentList.Add($argument) }
+    # WHY: CI exports NUCLEUS_STEP_OUTPUT_DIR job-wide, and these fixture runs
+    # write step-1.* etc. under fixture-controlled names, which would overwrite
+    # the real artifact snapshot. A nested runner never owns the parent's
+    # artifact directory.
+    $null = $psi.Environment.Remove('NUCLEUS_STEP_OUTPUT_DIR') # check-suppress:suppression_doc: Remove returns bool, discarded
     $process = [System.Diagnostics.Process]::Start($psi)
     # WHY both reads are started before WaitForExit: bounded pipe buffers deadlock
     # a child that fills stderr while the parent drains stdout.
@@ -821,10 +826,37 @@ Format-StepSummary
         $artifact = Join-Path $outputDir 'step-1.out'
         $preserved = (Test-Path -LiteralPath $artifact) -and (((Get-Content -LiteralPath $artifact -Raw).Trim()) -eq 'ARTIFACT-CONTENT')
         $removed = $waveDir -and -not (Test-Path -LiteralPath $waveDir)
-        if ($code -eq 0 -and $preserved -and $removed) {
+        $leakDir = Join-Path $testHome 'leak-output'
+        $null = New-Item -ItemType Directory -Path $leakDir -Force  # check-suppress:suppression_doc: New-Item returns DirectoryInfo, discarded
+        $leakDriver = Join-Path $testHome 'leak-driver.ps1'
+        $leakDriverText = @'
+param([string]$RepoRoot, [string]$FixtureDir)
+$ErrorActionPreference = 'Stop'
+Set-Location $FixtureDir
+. (Join-Path $RepoRoot 'src/scripts/lib/step-runner.ps1')
+Initialize-WaveTempDir
+Set-Content -LiteralPath (Join-Path $script:WaveTmpDir 'step-1.out') -Value 'LEAK' -Encoding utf8
+Save-WaveStepOutput
+Remove-WaveTempDir
+'@
+        Set-Content -LiteralPath $leakDriver -Value $leakDriverText -Encoding utf8
+        $savedStepOutputDir = $env:NUCLEUS_STEP_OUTPUT_DIR
+        try {
+            $env:NUCLEUS_STEP_OUTPUT_DIR = $leakDir
+            $leakRun = Invoke-ChildPwsh -PwshPath $pwshExe -Arguments @('-NoLogo', '-NoProfile', '-NonInteractive', '-File', $leakDriver, '-RepoRoot', $repoRoot, '-FixtureDir', $testHome)
+        } finally {
+            if ($null -eq $savedStepOutputDir) {
+                Remove-Item Env:NUCLEUS_STEP_OUTPUT_DIR -ErrorAction SilentlyContinue  # check-suppress:suppression_doc: env var may not exist; removing a missing env var is benign
+            } else {
+                $env:NUCLEUS_STEP_OUTPUT_DIR = $savedStepOutputDir
+            }
+        }
+        $leakArtifact = Join-Path $leakDir 'step-1.out'
+        $noLeak = -not (Test-Path -LiteralPath $leakArtifact)
+        if ($code -eq 0 -and $preserved -and $removed -and $leakRun.Code -eq 0 -and $noLeak) {
             Assert-Pass "Format-StepSummary preserves step output and removes the wave dir on hard exit"
         } else {
-            Assert-Fail "step summary hard-exit cleanup" "exit=$code preserved=$preserved removed=$removed wave=[$waveDir] output=[$out]"
+            Assert-Fail "step summary hard-exit cleanup" "exit=$code preserved=$preserved removed=$removed wave=[$waveDir] leakCode=$($leakRun.Code) noLeak=$noLeak output=[$out] leak=[$($leakRun.Out)]"
         }
     } finally {
         Remove-Item -LiteralPath $testHome -Recurse -Force

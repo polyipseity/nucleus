@@ -10,18 +10,8 @@
   the POSIX pty suite; the Hermes cases here need only a response file.
 
 .NOTES
-  Run with: pwsh -File tests/platforms/Windows/modules/harness/HarnessApproval.Tests.ps1
-  Exit codes: 0 when every case passes, otherwise the number of failed cases.
+  Run with: pwsh -NoProfile -Command "Invoke-Pester -Path tests/platforms/Windows/modules/harness/HarnessApproval.Tests.ps1 -Output Detailed"
 #>
-
-# Invoke-Pester dot-sources this file, so the marker keeps a direct run from
-# starting a second nested invocation of the same tests.
-if ($env:NUCLEUS_HARNESS_APPROVAL_PESTER -ne '1') {
-  $env:NUCLEUS_HARNESS_APPROVAL_PESTER = '1'
-  Import-Module Pester -MinimumVersion 5.0
-  $result = Invoke-Pester -Path $PSCommandPath -Output Detailed -PassThru
-  exit $result.FailedCount
-}
 
 BeforeAll {
   $script:RepoRootPath = (Resolve-Path (Join-Path -Path $PSScriptRoot -ChildPath '..\..\..\..\..')).Path

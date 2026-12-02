@@ -333,6 +333,10 @@ function Initialize-WaveTempDir {
 function Save-WaveStepOutput {
   [CmdletBinding(SupportsShouldProcess)]
   param()
+  # WHY: CI exports NUCLEUS_STEP_OUTPUT_DIR at job scope so the artifact upload
+  # step can collect per-step output after the run. This function writes into
+  # that directory by design; nested fixture runners must clear the variable in
+  # their child environment so they never overwrite the real snapshot.
   $outputDir = $env:NUCLEUS_STEP_OUTPUT_DIR
   if ([string]::IsNullOrWhiteSpace($outputDir)) { return }
   if (-not $script:WaveTmpDir -or -not (Test-Path -LiteralPath $script:WaveTmpDir)) { return }

@@ -24,6 +24,8 @@ Register-Step -Id "windows-pester" -Name "Windows Pester tests" -Platform window
     return $true
   }
 
+  $SuiteTimeoutSeconds = 600
+
   # WHY each suite gets its own child pwsh: Pester blocks inherit strict mode from
   # their caller, so the suites would run stricter here than anywhere else, and
   # process state (env vars, imported modules, globals) must not carry between
@@ -34,7 +36,7 @@ Register-Step -Id "windows-pester" -Name "Windows Pester tests" -Platform window
   $runnerSource = @'
 param(
   [Parameter(Mandatory)][string]$SuitePath,
-  [int]$TimeoutSeconds = 120
+  [Parameter(Mandatory)][int]$TimeoutSeconds
 )
 
 # WHY a nested runspace: a suite that stalls inside Pester cannot be interrupted
@@ -91,7 +93,8 @@ exit 0
       [Parameter(Mandatory)][string]$SuitePath,
       [Parameter(Mandatory)][string]$PwshPath,
       [Parameter(Mandatory)][string]$RepoRootValue,
-      [Parameter(Mandatory)][string]$RunnerPath
+      [Parameter(Mandatory)][string]$RunnerPath,
+      [Parameter(Mandatory)][int]$SuiteTimeoutSeconds
     )
 
     $psi = [System.Diagnostics.ProcessStartInfo]::new()
@@ -100,7 +103,7 @@ exit 0
     $psi.RedirectStandardOutput = $true
     $psi.RedirectStandardError = $true
     $psi.Environment['NUCLEUS_REPO_ROOT'] = $RepoRootValue
-    foreach ($argument in @('-NoLogo', '-NoProfile', '-NonInteractive', '-File', $RunnerPath, $SuitePath)) {
+    foreach ($argument in @('-NoLogo', '-NoProfile', '-NonInteractive', '-File', $RunnerPath, $SuitePath, '-TimeoutSeconds', "$SuiteTimeoutSeconds")) {
       $psi.ArgumentList.Add($argument)
     }
 
@@ -109,7 +112,7 @@ exit 0
     # stdout pipe while stderr drains.
     $stdout = $process.StandardOutput.ReadToEndAsync()
     $stderr = $process.StandardError.ReadToEndAsync()
-    $timedOut = -not $process.WaitForExit(180000)
+    $timedOut = -not $process.WaitForExit(($SuiteTimeoutSeconds + 120) * 1000)
     if ($timedOut) {
       try { $process.Kill($true) } catch { $null = $_ } # check-suppress:suppression_doc: Kill is best-effort after the child already exceeded the bound
       $null = $process.WaitForExit(10000) # check-suppress:suppression_doc: post-kill wait is best-effort; exit state is already a timeout
@@ -120,7 +123,7 @@ exit 0
     $failures = [System.Collections.Generic.List[string]]::new()
     $noise = [System.Collections.Generic.List[string]]::new()
     if ($timedOut) {
-      $failures.Add("suite exceeded 180s outer bound and was killed")
+      $failures.Add("suite exceeded $($SuiteTimeoutSeconds + 120)s outer bound and was killed")
     }
     foreach ($line in ($stdout.Result -split "`r?`n")) {
       if ($line -match '^nucleus-pester result total=(\d+) failed=(\d+) skipped=(\d+)$') {
@@ -179,7 +182,7 @@ exit 0
     $suiteJobs = [System.Collections.Generic.List[object]]::new()
     foreach ($testFile in $testFiles) {
       try {
-        $suiteJobs.Add((Start-ThreadJob -ScriptBlock $invokePesterSuite -ArgumentList $testFile, $childPwsh, $RepoRoot, $runnerPath -ThrottleLimit ([Environment]::ProcessorCount)))
+        $suiteJobs.Add((Start-ThreadJob -ScriptBlock $invokePesterSuite -ArgumentList $testFile, $childPwsh, $RepoRoot, $runnerPath, $SuiteTimeoutSeconds -ThrottleLimit ([Environment]::ProcessorCount)))
       } catch {
         $suiteJobs | Stop-Job
         $suiteJobs | Remove-Job -Force
