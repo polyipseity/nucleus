@@ -1,4 +1,5 @@
 {
+  "apiKey": "__NUCLEUS_LITELLM_MASTER_KEY__",
   "apiType": "chat-completions",
   "models": [
     {

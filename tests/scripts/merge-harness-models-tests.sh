@@ -1098,4 +1098,90 @@ else
   assert_fail "toml-notify: corrupt file errors and is not overwritten" "rc=$notify_rc changed=$(cmp -s "$WORK/toml-notify.corrupt.before" "$notify_target" && echo no || echo yes) err=$(cat "$notify_err")"
 fi
 
+# ---- LiteLLM master key placeholder substitution --------------------------
+
+placeholder_home="$WORK/placeholder-home"
+placeholder_registry="$WORK/placeholder-registry.json"
+placeholder_payload="$WORK/placeholder-payload.json"
+placeholder_target="$placeholder_home/.config/harness/placeholder.json"
+placeholder_key="$WORK/litellm-master-key"
+mkdir -p "$(dirname "$placeholder_target")"
+printf 'test-litellm-master-key\n' >"$placeholder_key"
+
+cat >"$placeholder_payload" <<'JSON'
+{
+  "apiKey": "__NUCLEUS_LITELLM_MASTER_KEY__",
+  "baseURL": "http://127.0.0.1:4000/v1"
+}
+JSON
+
+cat >"$placeholder_registry" <<JSON
+{
+  "harnesses": [
+    {
+      "harness": "placeholder-test",
+      "path": "~/.config/harness/placeholder.json",
+      "format": "json",
+      "slot": { "kind": "dotted-key", "path": "providers.litellm" },
+      "payload": "$placeholder_payload"
+    }
+  ]
+}
+JSON
+
+cat >"$placeholder_target" <<'JSON'
+{"providers":{}}
+JSON
+
+placeholder_out="$WORK/placeholder.out"
+placeholder_err="$WORK/placeholder.err"
+placeholder_rc="$(run_merge "$placeholder_registry" "$placeholder_home" "$placeholder_out" "$placeholder_err" --litellm-master-key-file "$placeholder_key")"
+if [ "$placeholder_rc" -eq 0 ]; then
+  assert_pass "placeholder: merge exits 0 with master key file"
+else
+  assert_fail "placeholder: merge exits 0 with master key file" "rc=$placeholder_rc err=$(cat "$placeholder_err")"
+fi
+
+if python3 - "$placeholder_target" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1]))
+v = d.get('providers', {}).get('litellm', {}).get('apiKey')
+sys.exit(0 if v == 'test-litellm-master-key' else 1)
+PY
+then
+  assert_pass "placeholder: resolved slot contains substituted key"
+else
+  assert_fail "placeholder: resolved slot contains substituted key" "$(cat "$placeholder_target")"
+fi
+
+if grep -q '__NUCLEUS_LITELLM_MASTER_KEY__' "$placeholder_target"; then
+  assert_fail "placeholder: resolved slot never contains placeholder" "$(cat "$placeholder_target")"
+else
+  assert_pass "placeholder: resolved slot never contains placeholder"
+fi
+
+# --check resolves placeholder before comparing.
+placeholder_rc="$(run_merge "$placeholder_registry" "$placeholder_home" "$placeholder_out" "$placeholder_err" --check --litellm-master-key-file "$placeholder_key")"
+if [ "$placeholder_rc" -eq 0 ]; then
+  assert_pass "placeholder: --check passes with substituted key"
+else
+  assert_fail "placeholder: --check passes with substituted key" "rc=$placeholder_rc out=$(cat "$placeholder_out") err=$(cat "$placeholder_err")"
+fi
+
+# Missing keyfile arg with placeholder is a hard error.
+placeholder_rc="$(run_merge "$placeholder_registry" "$placeholder_home" "$placeholder_out" "$placeholder_err")"
+if [ "$placeholder_rc" -ne 0 ] && grep -q 'no --litellm-master-key-file was provided' "$placeholder_err"; then
+  assert_pass "placeholder: missing keyfile arg is a hard error"
+else
+  assert_fail "placeholder: missing keyfile arg is a hard error" "rc=$placeholder_rc err=$(cat "$placeholder_err")"
+fi
+
+# Missing keyfile path is a hard error naming the path.
+placeholder_rc="$(run_merge "$placeholder_registry" "$placeholder_home" "$placeholder_out" "$placeholder_err" --litellm-master-key-file "$WORK/no-such-key")"
+if [ "$placeholder_rc" -ne 0 ] && grep -q 'litellm master key file not found' "$placeholder_err" && grep -q "$WORK/no-such-key" "$placeholder_err"; then
+  assert_pass "placeholder: missing keyfile is a hard error naming the path"
+else
+  assert_fail "placeholder: missing keyfile is a hard error naming the path" "rc=$placeholder_rc err=$(cat "$placeholder_err")"
+fi
+
 finish_tests

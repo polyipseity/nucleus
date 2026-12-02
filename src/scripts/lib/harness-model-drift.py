@@ -375,7 +375,7 @@ def _check_tracked_sources(root: Path, errors: list[str]) -> None:
             errors.append(f"{harness}: tracked source {relative} slot is missing or stale: {exc}")
 
 
-def _run_merge(root: Path, home: Path, check: bool) -> subprocess.CompletedProcess[str]:
+def _run_merge(root: Path, home: Path, check: bool, key_file: Path | None = None) -> subprocess.CompletedProcess[str]:
     command = [
         sys.executable,
         str(root / "src/scripts/agents/merge-harness-models.py"),
@@ -384,6 +384,8 @@ def _run_merge(root: Path, home: Path, check: bool) -> subprocess.CompletedProce
         "--home",
         str(home),
     ]
+    if key_file is not None:
+        command.extend(["--litellm-master-key-file", str(key_file)])
     if check:
         command.append("--check")
     return subprocess.run(command, capture_output=True, text=True, check=False)
@@ -392,10 +394,15 @@ def _run_merge(root: Path, home: Path, check: bool) -> subprocess.CompletedProce
 def _check_merge(root: Path, errors: list[str]) -> None:
     label = "merge"
     with tempfile.TemporaryDirectory(prefix="harness-model-drift-") as tmp:
-        home = Path(tmp) / "home"
+        tmp_path = Path(tmp)
+        home = tmp_path / "home"
         home.mkdir()
-        seed = _run_merge(root, home, check=False)
-        check = _run_merge(root, home, check=True)
+        # WHY: real-file payloads use __NUCLEUS_LITELLM_MASTER_KEY__ placeholders;
+        # drift validation substitutes a deterministic dummy key, not a SOPS secret.
+        key_file = tmp_path / "litellm-master-key"
+        key_file.write_text("drift-check-master-key\n", encoding="utf-8")
+        seed = _run_merge(root, home, check=False, key_file=key_file)
+        check = _run_merge(root, home, check=True, key_file=key_file)
         detail = [
             *[line for line in seed.stdout.splitlines() if line],
             *[line for line in seed.stderr.splitlines() if line],

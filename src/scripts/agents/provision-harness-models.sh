@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Merge LiteLLM model slots into harness configs named in the registry.
-# Args: <python3> <jq> <repo-root> <registry> <host> <home>
+# Args: <python3> <jq> <repo-root> <registry> <host> <home> [master-key-file]
 # Exit: non-zero when python, jq, the registry, or the merge tool is missing, when a registry path is absent for the current host, or when the merge fails. A missing config directory is created.
 set -euo pipefail
 
@@ -17,6 +17,7 @@ _pm_repo_root="$3"
 _pm_registry="$4"
 _pm_host="$5"
 _pm_home="$6"
+_pm_master_key_file="${7:-}"
 
 if [ ! -x "$_pm_python_bin" ]; then
   die -l harness-models "python interpreter not found: $_pm_python_bin"
@@ -62,6 +63,9 @@ _pm_merge_args=(
   --home "$_pm_home"
   --host "$_pm_host"
 )
+if [ -n "$_pm_master_key_file" ]; then
+  _pm_merge_args+=(--litellm-master-key-file "$_pm_master_key_file")
+fi
 for _pm_id in "${_pm_installed[@]}"; do
   _pm_merge_args+=(--harness "$_pm_id")
 done

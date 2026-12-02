@@ -288,7 +288,12 @@ in
             "${repoRoot}" \
             "${repoRoot}/src/modules/configs/harness-models.json" \
             "${hostName}" \
-            "${config.home.homeDirectory}"
+            "${config.home.homeDirectory}" \
+            "${
+              lib.optionalString (
+                config.sops.secrets ? env_litellm_master_key
+              ) config.sops.secrets.env_litellm_master_key.path
+            }"
         '';
 
   };

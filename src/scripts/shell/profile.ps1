@@ -8,6 +8,22 @@
 __NUCLEUS_PREPEND_PATH__
 __NUCLEUS_APPEND_PATH__
 
+# LiteLLM master key for env-ref clients (hermes key_env, opencode/cursor {env:...}, codex env_key).
+# sops-nix materialises the keyfile on POSIX; Windows apply materialises it under ProgramData.
+$litellmMasterKeyFile = if ($IsWindows) {
+  Join-Path $env:ProgramData 'nucleus\secrets\env_litellm_master_key'
+} else {
+  '/run/secrets/env_litellm_master_key'
+}
+if (Test-Path -LiteralPath $litellmMasterKeyFile -PathType Leaf) {
+  $litellmMasterKey = (Get-Content -LiteralPath $litellmMasterKeyFile -Raw).Trim()
+  if (-not [string]::IsNullOrEmpty($litellmMasterKey)) {
+    $env:LITELLM_MASTER_KEY = $litellmMasterKey
+  } else {
+    [Console]::Error.WriteLine('nucleus: env_litellm_master_key is empty; LITELLM_MASTER_KEY not exported')
+  }
+}
+
 # File deletion safety: recycle on Windows, delegate to rip/safe-rm on POSIX.
 # Applies on every host because pwsh is installable on all three (macOS, NixOS, Windows).
 if (-not (Test-Path Variable:Script:OriginalRemoveItem)) {

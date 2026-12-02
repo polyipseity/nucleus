@@ -749,9 +749,13 @@ Sync-HermesConfig -Enabled:$true -User $sessionUser -RepoRoot $repoRoot
 Sync-NucleusAppShim -Enabled:$EnableHarnessBridgeParity -RepoRoot $repoRoot
 Sync-SafeDelete -Enabled:$true -RepoRoot $repoRoot -UserRoot (Get-NucleusUserRoot) -UserProfile $HOME
 Sync-ClaudeConfig -Enabled:$true -RepoRoot $repoRoot -UserProfile $HOME
+# Materialise LiteLLM secrets before harness model merge, which substitutes
+# the master key into real-file harness targets.
+Sync-LiteLLMService -RepoRoot $repoRoot -Enabled:`$true -GpgExe $gpgExe -HostKeyPath $machineSshHostKeyPath -SopsExe $sopsExe -PrimarySshKeyPath $primarySshKeyPath -SecretsDir $secretsDir
 # After the harness config syncs above, so a harness whose config file is
 # deployed by sync has its final shape before the model slots are merged.
-Sync-HarnessModel -Enabled:$EnableHarnessModelsParity -RepoRoot $repoRoot -PythonExe '' -HostName $env:NUCLEUS_HOST -HomeDirectory $sessionUserRecord.homeDirectory
+$litellmMasterKeyFile = Join-Path -Path $env:ProgramData -ChildPath "nucleus\secrets\env_litellm_master_key"
+Sync-HarnessModel -Enabled:$EnableHarnessModelsParity -RepoRoot $repoRoot -PythonExe '' -HostName $env:NUCLEUS_HOST -HomeDirectory $sessionUserRecord.homeDirectory -MasterKeyFile $litellmMasterKeyFile
 if ($EnableCloudDrivesParity) {
   foreach ($userRecord in $selectedUserRecords) {
     Sync-CloudDriveCatalog -UserConfig $userRecord -HomeDirectory $userRecord.homeDirectory
@@ -779,7 +783,6 @@ Sync-MenuBar -Enabled:$EnableMenuBarParity -RepoRoot $repoRoot
 # Input parity: en-US + zh-HK Cangjie. Win+Space is the switch key because
 # Windows reserves it; single accepted deviation from Ctrl+Space (see module).
 Sync-WinUserLanguageList -Enabled:$true
-Sync-LiteLLMService -RepoRoot $repoRoot -Enabled:`$true -GpgExe $gpgExe -HostKeyPath $machineSshHostKeyPath -SopsExe $sopsExe -PrimarySshKeyPath $primarySshKeyPath -SecretsDir $secretsDir
 Sync-RedisService -RepoRoot $repoRoot -Enabled:`$true
 Sync-ReplicaSyncScheduledTask -RepoRoot $repoRoot -Enabled:$EnableCloudDrivesParity
 Sync-OpenSSHServer -Enabled:$EnableRemoteAccessParity

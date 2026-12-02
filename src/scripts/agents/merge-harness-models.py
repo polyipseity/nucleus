@@ -71,8 +71,40 @@ def _default_registry() -> Path:
     return _repo_root() / "src/modules/configs/harness-models.json"
 
 
+LITELLM_MASTER_KEY_PLACEHOLDER = "__NUCLEUS_LITELLM_MASTER_KEY__"
+
+
 def _eprint(msg: str) -> None:
     print(f"merge-harness-models: {msg}", file=sys.stderr)
+
+
+def _read_master_key(path: Path) -> str:
+    try:
+        raw = path.read_text(encoding="utf-8")
+    except FileNotFoundError as exc:
+        raise MergeError(f"litellm master key file not found: {path}") from exc
+    except OSError as exc:
+        raise MergeError(f"cannot read litellm master key file {path}: {exc}") from exc
+    key = raw.strip()
+    if not key:
+        raise MergeError(f"litellm master key file is empty: {path}")
+    return key
+
+
+def _substitute_master_key(value: Any, key: str | None, source: str) -> Any:
+    if isinstance(value, str):
+        if LITELLM_MASTER_KEY_PLACEHOLDER in value:
+            if key is None:
+                raise MergeError(
+                    f"{source} contains {LITELLM_MASTER_KEY_PLACEHOLDER} but no --litellm-master-key-file was provided"
+                )
+            return value.replace(LITELLM_MASTER_KEY_PLACEHOLDER, key)
+        return value
+    if isinstance(value, list):
+        return [_substitute_master_key(v, key, source) for v in value]
+    if isinstance(value, dict):
+        return {k: _substitute_master_key(v, key, source) for k, v in value.items()}
+    return value
 
 
 def _load_json_file(path: Path, label: str) -> Any:
@@ -1205,13 +1237,19 @@ def _payload_for_target(entry: HarnessEntry, repo_root: Path, target_label: str)
 
 
 def _process_entry(
-    entry: HarnessEntry, repo_root: Path, home: Path, check: bool, host: str | None
+    entry: HarnessEntry,
+    repo_root: Path,
+    home: Path,
+    check: bool,
+    host: str | None,
+    master_key: str | None = None,
 ) -> tuple[list[str], list[str]]:
     changed: list[str] = []
     errors: list[str] = []
     for label, target in _target_paths(entry, home, host):
         try:
             payload = _payload_for_target(entry, repo_root, label)
+            payload = _substitute_master_key(payload, master_key, label)
         except Exception as exc:
             errors.append(f"{label}: {exc}")
             continue
@@ -1311,6 +1349,12 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         default=None,
         help="Limit host-split config paths to this host key (default: all hosts).",
     )
+    parser.add_argument(
+        "--litellm-master-key-file",
+        type=Path,
+        default=None,
+        help="Read the LiteLLM master key from this file and substitute __NUCLEUS_LITELLM_MASTER_KEY__ in payloads.",
+    )
     return parser.parse_args(argv)
 
 
@@ -1335,10 +1379,20 @@ def main(argv: list[str]) -> int:
             return 1
         entries = [e for e in entries if e.harness in selected]
 
+    master_key: str | None = None
+    if args.litellm_master_key_file is not None:
+        try:
+            master_key = _read_master_key(args.litellm_master_key_file.resolve())
+        except MergeError as exc:
+            _eprint(str(exc))
+            return 1
+
     all_changed: list[str] = []
     all_errors: list[str] = []
     for entry in entries:
-        changed, errors = _process_entry(entry, repo_root, home, args.check, args.host)
+        changed, errors = _process_entry(
+            entry, repo_root, home, args.check, args.host, master_key
+        )
         all_changed.extend(changed)
         all_errors.extend(errors)
 

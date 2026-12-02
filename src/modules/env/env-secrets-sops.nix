@@ -33,7 +33,10 @@ let
       name = entry.name;
       value = {
         inherit sopsFile owner;
-        mode = "0400";
+        # WHY: env-ref clients (hermes key_env, opencode/cursor env refs, codex env_key)
+        # read this keyfile as the user; litellm daemon also reads it. 0444 keeps it
+        # local-readable without widening other secrets.
+        mode = if entry.name == "env_litellm_master_key" then "0444" else "0400";
       };
     });
 in

@@ -45,6 +45,10 @@ litellm_settings:
       custom_handler: cline_handler.cline_handler
 
 general_settings:
+  # WHY: the proxy binds 127.0.0.1 only; the key is the single credential for a
+  # local gateway. It lives only in the SOPS-materialized keyfile (mode 0444 for
+  # env_litellm_master_key so env-ref clients can read it), never in a tracked file.
+  master_key: os.environ/LITELLM_MASTER_KEY
   environment_variables:
     # WARNING drops per-request INFO chatter while keeping errors and startup diagnostics.
     LITELLM_LOG: WARNING

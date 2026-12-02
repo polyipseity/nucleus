@@ -197,6 +197,17 @@ exit 0
         (Test-Path -LiteralPath $unusedArgsLog) | Should -BeFalse
     }
 
+    It 'forwards MasterKeyFile to merge-harness-models' {
+        Set-Content -Path $script:argsLog -Value ''
+        $masterKeyFile = Join-Path -Path $script:tempRoot -ChildPath 'secrets\env_litellm_master_key'
+        $null = New-Item -ItemType Directory -Path (Split-Path -Path $masterKeyFile -Parent) -Force # check-suppress:suppression_doc: New-Item returns DirectoryInfo, discarded in test setup
+        Set-Content -LiteralPath $masterKeyFile -Value 'test-litellm-master-key' -NoNewline
+        @(Sync-HarnessModel -Enabled:$true -RepoRoot $script:repoRoot -PythonExe $script:pythonStub -HostName 'Windows' -HomeDirectory $script:homeDir -MasterKeyFile $masterKeyFile) > $null
+        $argsText = Get-Content -LiteralPath $script:argsLog -Raw
+        $argsText | Should -Match -- '--litellm-master-key-file'
+        $argsText | Should -Match -- ([regex]::Escape($masterKeyFile))
+    }
+
     It 'does nothing when disabled' {
         Set-Content -Path $script:argsLog -Value ''
         @(Sync-HarnessModel -Enabled:$false -RepoRoot $script:repoRoot -PythonExe $script:pythonStub -HostName 'Windows' -HomeDirectory $script:homeDir) > $null

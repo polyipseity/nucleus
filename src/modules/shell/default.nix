@@ -264,6 +264,15 @@ in
   # by all zsh instances (interactive and non-interactive).
   programs.zsh.envExtra = ''
     rm() { safe-rm "$@"; }
+    if [ -r "/run/secrets/env_litellm_master_key" ]; then
+      _nucleus_litellm_master_key="$(cat /run/secrets/env_litellm_master_key 2>/dev/null)"
+      if [ -n "$_nucleus_litellm_master_key" ]; then
+        export LITELLM_MASTER_KEY="$_nucleus_litellm_master_key"
+      else
+        printf '%s\n' 'nucleus: env_litellm_master_key is empty; LITELLM_MASTER_KEY not exported' >&2
+      fi
+      unset _nucleus_litellm_master_key
+    fi
   '';
 
   # Probes each tool's Nix store binary, skips regeneration when the completion

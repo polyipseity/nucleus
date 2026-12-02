@@ -24,11 +24,13 @@ trap 'rm -rf "$WORK"' EXIT
 HOME_DIR="$WORK/home"
 EMPTY_HOME="$WORK/empty-home"
 mkdir -p "$HOME_DIR/.pi/agent" "$HOME_DIR/.config/opencode" "$HOME_DIR/.claude" "$HOME_DIR/.config/Code/User" "$EMPTY_HOME"
+MASTER_KEY_FILE="$WORK/litellm-master-key"
+printf 'test-litellm-master-key\n' >"$MASTER_KEY_FILE"
 
 OUT="$WORK/out"
 ERR="$WORK/err"
 
-if "$ENTRYPOINT" "$PYTHON_BIN" "$JQ_BIN" "$REPO_ROOT" "$REGISTRY" "$HOST_KEY" "$HOME_DIR" >"$OUT" 2>"$ERR"; then
+if "$ENTRYPOINT" "$PYTHON_BIN" "$JQ_BIN" "$REPO_ROOT" "$REGISTRY" "$HOST_KEY" "$HOME_DIR" "$MASTER_KEY_FILE" >"$OUT" 2>"$ERR"; then
   assert_pass 'entrypoint merges installed harnesses'
 else
   assert_fail 'entrypoint merges installed harnesses' "rc=$? out=$(cat "$OUT") err=$(cat "$ERR")"
@@ -72,7 +74,7 @@ CODEX_HOME="$WORK/codex-home"
 mkdir -p "$CODEX_HOME/.codex"
 : >"$CODEX_HOME/.codex/config.toml"
 
-if "$ENTRYPOINT" "$PYTHON_BIN" "$JQ_BIN" "$REPO_ROOT" "$REGISTRY" "$HOST_KEY" "$CODEX_HOME" >"$OUT" 2>"$ERR"; then
+if "$ENTRYPOINT" "$PYTHON_BIN" "$JQ_BIN" "$REPO_ROOT" "$REGISTRY" "$HOST_KEY" "$CODEX_HOME" "$MASTER_KEY_FILE" >"$OUT" 2>"$ERR"; then
   if grep -q "skipped codex: no config directory" "$OUT"; then
     assert_fail 'config-only codex is merged without an install' "out=$(cat "$OUT")"
   elif grep -q 'model_provider = "litellm"' "$CODEX_HOME/.codex/config.toml" &&
@@ -105,7 +107,7 @@ else
 fi
 
 cp "$HOME_DIR/.pi/agent/models.json" "$WORK/models.snapshot"
-if "$ENTRYPOINT" "$PYTHON_BIN" "$JQ_BIN" "$REPO_ROOT" "$REGISTRY" "$HOST_KEY" "$HOME_DIR" >"$OUT" 2>"$ERR"; then
+if "$ENTRYPOINT" "$PYTHON_BIN" "$JQ_BIN" "$REPO_ROOT" "$REGISTRY" "$HOST_KEY" "$HOME_DIR" "$MASTER_KEY_FILE" >"$OUT" 2>"$ERR"; then
   if cmp -s "$WORK/models.snapshot" "$HOME_DIR/.pi/agent/models.json"; then
     assert_pass 'repeated activation is idempotent'
   else
@@ -116,13 +118,14 @@ else
 fi
 
 if "$PYTHON_BIN" "$MERGE_TOOL" --check --repo-root "$REPO_ROOT" --home "$HOME_DIR" --host "$HOST_KEY" \
+  --litellm-master-key-file "$MASTER_KEY_FILE" \
   --harness pi --harness opencode --harness claude --harness vscode >"$OUT" 2>"$ERR"; then
   assert_pass 'merge --check passes for the installed harnesses'
 else
   assert_fail 'merge --check passes for the installed harnesses' "out=$(cat "$OUT") err=$(cat "$ERR")"
 fi
 
-if "$ENTRYPOINT" "$WORK/no-python" "$JQ_BIN" "$REPO_ROOT" "$REGISTRY" "$HOST_KEY" "$HOME_DIR" >"$OUT" 2>"$ERR"; then
+if "$ENTRYPOINT" "$WORK/no-python" "$JQ_BIN" "$REPO_ROOT" "$REGISTRY" "$HOST_KEY" "$HOME_DIR" "$MASTER_KEY_FILE" >"$OUT" 2>"$ERR"; then
   assert_fail 'missing python is a hard error' "rc=0 out=$(cat "$OUT")"
 elif grep -q 'python interpreter not found' "$ERR"; then
   assert_pass 'missing python is a hard error'
@@ -130,7 +133,7 @@ else
   assert_fail 'missing python is a hard error' "err=$(cat "$ERR")"
 fi
 
-if "$ENTRYPOINT" "$PYTHON_BIN" "$JQ_BIN" "$REPO_ROOT" "$WORK/no-registry.json" "$HOST_KEY" "$HOME_DIR" >"$OUT" 2>"$ERR"; then
+if "$ENTRYPOINT" "$PYTHON_BIN" "$JQ_BIN" "$REPO_ROOT" "$WORK/no-registry.json" "$HOST_KEY" "$HOME_DIR" "$MASTER_KEY_FILE" >"$OUT" 2>"$ERR"; then
   assert_fail 'missing registry is a hard error' "rc=0 out=$(cat "$OUT")"
 elif grep -q 'registry not found' "$ERR"; then
   assert_pass 'missing registry is a hard error'
@@ -138,7 +141,7 @@ else
   assert_fail 'missing registry is a hard error' "err=$(cat "$ERR")"
 fi
 
-if "$ENTRYPOINT" "$PYTHON_BIN" "$JQ_BIN" "$REPO_ROOT" "$REGISTRY" "$HOST_KEY" "$EMPTY_HOME" >"$OUT" 2>"$ERR"; then
+if "$ENTRYPOINT" "$PYTHON_BIN" "$JQ_BIN" "$REPO_ROOT" "$REGISTRY" "$HOST_KEY" "$EMPTY_HOME" "$MASTER_KEY_FILE" >"$OUT" 2>"$ERR"; then
   missing=()
   for target in \
     "$EMPTY_HOME/.pi/agent/models.json" \

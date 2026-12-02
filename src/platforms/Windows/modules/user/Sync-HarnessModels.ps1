@@ -48,7 +48,11 @@ function Sync-HarnessModel {
     [string]$HostName,
 
     [Parameter(Mandatory = $true)]
-    [string]$HomeDirectory
+    [string]$HomeDirectory,
+
+    [Parameter(Mandatory = $false)]
+    [AllowEmptyString()]
+    [string]$MasterKeyFile = ''
   )
 
   $label = 'harness-models'
@@ -122,6 +126,9 @@ function Sync-HarnessModel {
     '--home', $HomeDirectory
     '--host', $HostName
   )
+  if (-not [string]::IsNullOrWhiteSpace($MasterKeyFile)) {
+    $mergeArgs += @('--litellm-master-key-file', $MasterKeyFile)
+  }
   foreach ($harnessId in $installed) {
     $mergeArgs += @('--harness', $harnessId)
   }

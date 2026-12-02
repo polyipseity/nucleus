@@ -5,3 +5,5 @@ name = "litellm"
 base_url = "http://127.0.0.1:4000/v1"
 wire_api = "responses"
 model = "default"
+# WHY: real-file merge substitutes the SOPS-sourced key at activation; never commit the literal.
+experimental_bearer_token = "__NUCLEUS_LITELLM_MASTER_KEY__"
