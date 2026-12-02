@@ -549,19 +549,6 @@
             })
             (
               _final: prev:
-              prev.lib.optionalAttrs prev.stdenv.hostPlatform.isDarwin {
-                # WHY: Darwin strip inflates .ico/.cur files to hundreds of MB, so
-                # exclude them until https://github.com/NixOS/nixpkgs/pull/539458 lands.
-                litellm = prev.litellm.overridePythonAttrs (_: {
-                  stripExclude = [
-                    "*.ico"
-                    "*.cur"
-                  ];
-                });
-              }
-            )
-            (
-              _final: prev:
               let
                 # WHY: pinned to 2.5.x so PQC/Kyber subkeys decrypt. The nixpkgs
                 # patch stack is dropped because it targets the 2.4 branch only.

@@ -7,7 +7,7 @@
 #   - the overlay entry calls the local recipe and carries all three markers
 #   - both override docs cover any package, both entry shapes, the markers,
 #     the removal rule, and the never-delete invariant
-#   - the flake still applies stripExclude through optionalAttrs on Darwin
+#   - the litellm overlay keeps the Darwin stripExclude fix scoped to Darwin
 #   - both OpenCode Go deployments use the first-class provider without api_base,
 #     carry the static session-id fallback, and match the Windows uv pin
 #
@@ -25,14 +25,13 @@ let
 
   overrides = readRepo "src/modules/packages/nixpkgs-overrides.nix";
   recipe = readRepo "src/modules/packages/litellm-1.109.nix";
-  flake = readRepo "src/flake.nix";
   config = readRepo "src/modules/configs/litellm/config.yml";
   lockfile = builtins.fromJSON (readRepo "src/lockfiles/lockfile.json");
   windowsUvSetup = readRepo "src/platforms/Windows/modules/setup/Invoke-UvSetup.ps1";
   instruction = readRepo ".agents/instructions/nixpkgs-overrides.instructions.md";
   reference = readRepo ".agents/skills/nucleus-platform/references/nixpkgs-overrides.md";
 
-  litellmEntry = lib.substring 0 900 (
+  litellmEntry = lib.substring 0 2200 (
     lib.last (lib.splitString "# TEMPORARY: litellm 1.109" overrides)
   );
   markerCount = marker: builtins.length (lib.splitString marker overrides) - 1;
@@ -67,13 +66,18 @@ let
     ) "every override entry needs all three markers")
     (assert' (docsCoverMechanism instruction) "instruction must cover any package, both shapes, markers, and removal")
     (assert' (docsCoverMechanism reference) "reference must cover any package, both shapes, markers, and removal")
-    (assert' (lib.hasInfix "prev.lib.optionalAttrs prev.stdenv.hostPlatform.isDarwin" flake) "Darwin strip fix must stay scoped to Darwin")
-    (assert' (lib.hasInfix "litellm = prev.litellm.overridePythonAttrs" flake) "Darwin fix must compose on the overridden litellm")
+    (assert' (lib.hasInfix "prev.lib.optionalAttrs prev.stdenv.hostPlatform.isDarwin" litellmEntry) "Darwin strip fix must stay scoped to Darwin")
+    (assert' (lib.hasInfix "toPythonApplication" litellmEntry) "overlay must expose litellm as a Python application")
     (assert' (
-      lib.hasInfix "stripExclude" flake
-      && lib.hasInfix "\"*.ico\"" flake
-      && lib.hasInfix "\"*.cur\"" flake
-    ) "Darwin fix must keep both strip exclusions")
+      lib.hasInfix "optional-dependencies.proxy" litellmEntry
+      && lib.hasInfix "optional-dependencies.extra_proxy" litellmEntry
+      && lib.hasInfix "optional-dependencies.proxy-runtime" litellmEntry
+    ) "overlay must merge litellm proxy extras into dependencies")
+    (assert' (
+      lib.hasInfix "stripExclude" litellmEntry
+      && lib.hasInfix "\"*.ico\"" litellmEntry
+      && lib.hasInfix "\"*.cur\"" litellmEntry
+    ) "Darwin strip fix must keep both strip exclusions")
     (assert' (lib.hasInfix "model: opencode_go/deepseek-v4.1-flash" config) "flash deployment must use opencode_go")
     (assert' (lib.hasInfix "model: opencode_go/iceman-contributor-free" config) "free deployment must use opencode_go")
     (assert' (

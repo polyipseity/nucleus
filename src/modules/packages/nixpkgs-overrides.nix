@@ -36,10 +36,33 @@
     # master, or any PR) carries 1.109+, so there is no upstream source to point at.
     # WHY next's python scope: the recipe's proxy extras are absent from the
     # pinned python set, and mixing Python patch versions breaks their imports.
+    # WHY merge proxy extras: the litellm daemon runs as a proxy; without
+    # proxy/extra_proxy/proxy-runtime deps it crashes on startup (missing
+    # websockets/uvicorn/fastapi).
+    # WHY stripExclude on Darwin: Darwin strip inflates .ico/.cur files to
+    # hundreds of MB, so exclude them until https://github.com/NixOS/nixpkgs/pull/539458 lands.
     litellm =
       let
         nextPkgs = nixpkgsNext.legacyPackages.${prev.stdenv.hostPlatform.system};
+        litellmPkg = nextPkgs.python3Packages.callPackage ./litellm-1.109.nix { };
       in
-      nextPkgs.python3Packages.callPackage ./litellm-1.109.nix { };
+      nextPkgs.python3Packages.toPythonApplication (
+        litellmPkg.overridePythonAttrs (
+          oldAttrs:
+          {
+            dependencies =
+              (oldAttrs.dependencies or [ ])
+              ++ litellmPkg.optional-dependencies.proxy
+              ++ litellmPkg.optional-dependencies.extra_proxy
+              ++ litellmPkg.optional-dependencies.proxy-runtime;
+          }
+          // prev.lib.optionalAttrs prev.stdenv.hostPlatform.isDarwin {
+            stripExclude = (oldAttrs.stripExclude or [ ]) ++ [
+              "*.ico"
+              "*.cur"
+            ];
+          }
+        )
+      );
   };
 }
