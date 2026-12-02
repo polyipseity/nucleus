@@ -2,11 +2,13 @@
 # shellcheck source=../test-lib.sh
 . "$(CDPATH='' cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../test-lib.sh"
 bash_guard_require 5 1 test
-# WHY: 2.0x: a cold system closure (zoom, discord-canary, qtbase, jdk,
-# python3.14; 1783 derivations on ubuntu) can exceed the 600 s base budget on
-# loaded CI runners. Darwin hit 900.705 s with cache disabled; ubuntu step 4
-# hit the 600 s budget at 467b0cf4 with openapv building in the closure.
-register_step "system-config-build" "System config build" run_system_config_build any any sops-machine-key 2.0
+# WHY unscoped 6.0: a cold cache has never fit. Ubuntu built 1331 of 1783
+# derivations in 1200 s (about 0.9 s each, so about 1600 s total); macOS built
+# 608 of 1640 in 1201.794 s (about 2.0 s each, so about 3200 s total). Each
+# runner has its own cache key, so macOS cannot borrow ubuntu's save, and the
+# store cache only saves once a run gets far enough to reach the save step. A
+# budget below cold turns a cache miss into a deadlock.
+register_step "system-config-build" "System config build" run_system_config_build any any sops-machine-key 6.0
 register_step_tools "system-config-build" "sops nix jq"
 
 # CI has no host machine key, so the prerequisite gate in step-runner.sh would

@@ -3,9 +3,12 @@
 . "$(CDPATH='' cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../test-lib.sh"
 bash_guard_require 5 1 test
 
-# WHY darwin 1.5x: Ubuntu 435.070 s, macOS killed at 600.525 s (NUCLEUS_STEP_TIMEOUT=600);
-# macOS step 2 PSSA green at 368.103 s. Multiplier is darwin-only because Linux is under 600 s.
-register_step "script-and-framework-tests" "Script and framework tests" run_script_and_framework_tests any any none 1.5 darwin
+# WHY unscoped 3.0: Ubuntu was killed at 600.423 s inside writing-lint-tests.sh
+# and macOS at 900.355 s with 121 of 174 suites finished (about 1290 s
+# projected). The old darwin-only 1.5x assumed Linux stayed under 600 s, which
+# the writing-lint suite alone disproved. The ceiling matches step 4 so a cold
+# run cannot fail on one budget while passing on the other.
+register_step "script-and-framework-tests" "Script and framework tests" run_script_and_framework_tests any any none 3.0
 
 # Discover tests/scripts/**/*-tests.{sh,ps1} in stable order: priority framework
 # suites first (both twins), then everything else lexicographically. Excludes

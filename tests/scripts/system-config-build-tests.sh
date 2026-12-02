@@ -10,30 +10,31 @@ SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)"
 STEP="$SCRIPT_DIR/../../src/scripts/tests/test-steps/04-system-config-build.sh"
 RUNNER="$SCRIPT_DIR/../../src/scripts/lib/step-runner.sh"
 
-section 1 "the macOS bound is 2.0x the base"
+section 1 "the multiplier is unscoped 6.0x"
 
-if grep -qF 'any any sops-machine-key 2.0 darwin' "$STEP"; then
-  assert_pass "system-config-build registers the 2.0 darwin multiplier"
+if grep -qF 'any any sops-machine-key 6.0' "$STEP" &&
+  ! grep -qE 'sops-machine-key 6\.0 (darwin|linux|posix|windows)' "$STEP"; then
+  assert_pass "system-config-build registers an unscoped 6.0 multiplier"
 else
-  assert_fail "system-config-build registers the 2.0 darwin multiplier" "$(grep 'register_step' "$STEP")"
+  assert_fail "system-config-build registers an unscoped 6.0 multiplier" "$(grep 'register_step' "$STEP")"
 fi
 
-section 2 "the effective darwin timeout is 1200s and linux stays 600s"
+section 2 "the effective timeout is 3600s on both POSIX hosts"
 
 _darwin="$(
   # shellcheck source=../../src/scripts/lib/step-runner.sh
   . "$RUNNER"
-  _step_effective_timeout_seconds 600 2.0 darwin darwin
+  _step_effective_timeout_seconds 600 6.0 any darwin
 )"
 _linux="$(
   # shellcheck source=../../src/scripts/lib/step-runner.sh
   . "$RUNNER"
-  _step_effective_timeout_seconds 600 2.0 darwin linux
+  _step_effective_timeout_seconds 600 6.0 any linux
 )"
-if [ "$_darwin" = "1200" ] && [ "$_linux" = "600" ]; then
-  assert_pass "the multiplier applies on darwin only"
+if [ "$_darwin" = "3600" ] && [ "$_linux" = "3600" ]; then
+  assert_pass "the multiplier applies on both POSIX hosts"
 else
-  assert_fail "the multiplier applies on darwin only" "darwin=$_darwin linux=$_linux"
+  assert_fail "the multiplier applies on both POSIX hosts" "darwin=$_darwin linux=$_linux"
 fi
 
 section 3 "the sops check honors NUCLEUS_SOPS_NIX_FILE"
@@ -92,6 +93,25 @@ if CI="" TMPDIR="$_guard_dir" bash -c '
   fi
 else
   assert_fail "no key is generated outside CI" "$(cat /tmp/t5-guard.log)"
+fi
+
+section 6 "step 5 covers a cold macOS run"
+
+STEP5="$SCRIPT_DIR/../../src/scripts/tests/test-steps/05-script-and-framework-tests.sh"
+if grep -qF 'run_script_and_framework_tests any any none 3.0' "$STEP5" &&
+  ! grep -qE 'run_script_and_framework_tests any any none 3\.0 (darwin|linux|posix|windows)' "$STEP5"; then
+  _s5="$(
+    # shellcheck source=../../src/scripts/lib/step-runner.sh
+    . "$RUNNER"
+    _step_effective_timeout_seconds 600 3.0 any darwin
+  )"
+  if [ "$_s5" = "1800" ]; then
+    assert_pass "script-and-framework-tests gets 1800s on macOS"
+  else
+    assert_fail "script-and-framework-tests gets 1800s on macOS" "effective=$_s5"
+  fi
+else
+  assert_fail "script-and-framework-tests registers an unscoped 3.0 multiplier" "$(grep 'register_step' "$STEP5")"
 fi
 
 finish_tests
