@@ -46,7 +46,7 @@ function Get-DesiredWinUserLanguageList {
     WinUserLanguage element type so Set-WinUserLanguageList accepts it.
   #>
   [CmdletBinding()]
-  [OutputType([System.Collections.IList])]
+  [OutputType([System.Collections.IList], [System.Object[]])]
   param()
 
   $enItems = @(New-WinUserLanguageList -Language 'en-US')
@@ -72,8 +72,7 @@ function Get-DesiredWinUserLanguageList {
   foreach ($item in $desiredItems) {
     $null = $typedList.Add($item) # check-suppress:suppression_doc: List.Add returns index, intentionally discarded.
   }
-  $PSCmdlet.WriteObject($typedList, $false)
-  return
+  return ,$typedList
 }
 
 function Test-WinUserLanguageListMatch {
