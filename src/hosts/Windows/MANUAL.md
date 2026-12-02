@@ -44,6 +44,16 @@ WHY: Hermes reads the upstream filename config.yaml; the repo sources are config
 
 Apply writes the gateway as a nucleus-managed HKCU Run value named `nucleus-hermes-gateway`, with the command `hermes --profile gateway gateway run --replace`. It starts when that user logs on, so `nucleus-svc` reports the carrier's state but does not start or stop it; log off and on to pick up a changed command. Apply also enables the `harness-bridge` plugin and deploys the hook entry points as `.cmd` shims in `%USERPROFILE%\.local\bin`. To provision a channel once: seal `TELEGRAM_BOT_TOKEN`, or `NTFY_TOPIC` with `NTFY_TOKEN`, or `DISCORD_BOT_TOKEN` in your SOPS file, list it in `src/users/<user>/env-secrets.json` with `consumers: ["hermes-agent"]`, set `platforms.<name>.enabled` in the gateway config, then re-run `nucleus-apply`.
 
+Gateway channel credentials live in the SOPS-backed `.env` materialized beside the profile. Hermes reads them from there. Names below come from the pinned Hermes `v2026.9.24` platform manifests and adapters.
+
+| Channel | Environment names | Notes |
+| --- | --- | --- |
+| Telegram | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_ALLOWED_USERS` | Unknown direct messages get a pairing code; the repo allowlist is empty. |
+| Discord | `DISCORD_BOT_TOKEN`, `DISCORD_ALLOWED_USERS`, `DISCORD_ALLOWED_ROLES`, `DISCORD_ALLOWED_CHANNELS` | Slash commands fail closed until an allowlist names a user, role, or channel. |
+| ntfy | `NTFY_TOPIC`, `NTFY_TOKEN`, optional `NTFY_SERVER_URL` | Use a private topic and its read token. ntfy has no native user identity. The topic and token are the trust boundary. |
+
+Discord admin IDs for exec approvals go in `platforms.discord.extra.allow_admin_from` in a user overlay. The repo leaves that list empty and `require_admin_for_exec_approval` on, so approval buttons stay unavailable until an admin is named. Fixed allowlists in the gateway profile are empty on purpose. Fill them in a user overlay after the owner has confirmed the paired identity. Do not set any `allow_all_users` flag.
+
 Approval sources default to `["prompt","hermes"]`. Hermes waits 300 seconds and the terminal prompt waits 600 seconds as independent races, so the first answer wins. An all-timeout decision is a typed deny with source `all-timeouts` and reason `all approval sources timed out (hermes 300s, prompt 600s)`. `nucleus-config get harness-notify.channels` lists the notification channels; `nucleus-config set harness-notify.enable false` stops the bridge on this machine, and `nucleus-apply -NoUserStateParity` removes the shims entirely. The six-field decision contract and native rendering live in `.agents/instructions/harness-adapters.reference.md`. After an apply, trigger one deletion and confirm the approval prompt waits for Enter rather than accepting a single keypress: it reads `CONIN$` directly, so no unattended run can answer it, and `settings.unproven` defaults to `ask`, which puts that read on the default path for every deletion a harness runs on Windows.
 
 Proof autostart after logon with `Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name nucleus-hermes-gateway` and `hermes --profile gateway gateway status`.
