@@ -16,7 +16,7 @@ Steps `nucleus-apply` cannot do. Everything else is already converged.
 10. LuLu's icon is hidden through `noIconMode`, so reopening LuLu restores its preferences window.
 11. The nix daemon's priority cannot be tuned from `nix.custom.conf`: `daemon-nice-level` and `daemon-ionice-level` are NixOS systemd options rather than settings this nix reads. A wrong name there now fails the check pipeline.
 12. pi reports its sandbox state through the `sandbox` status indicator: `SANDBOX: srt` inside the srt sandbox and `SANDBOX: NONE (unsandboxed)` outside it. Run `/sandbox-status` for the evidence, mode, resolved `rm`, `safe-rm`/`rip` presence, and the `safe-delete` filter's `unproven` setting. The unsandboxed warning is emitted once per process.
-13. Caps Lock uses `NSGlobalDomain.TISRomanSwitchState = 0`, set by defaults. `hidutil property --set '{"CapsLockDelayOverride":0}'` controls the separate long-press delay (`kCapsLockDelayMS 75` in `IOHIDKeyboardFilter.mm`). It is not the same knob as this switch.
+13. Caps Lock uses `NSGlobalDomain.TISRomanSwitchState = 0`, written by defaults and hot-applied by `src/hosts/MacBook/scripts/macos-configure-caps-lock.sh` during activation via the private HIToolbox `TISSetRomanSwitchState` path. `TISSetRomanSwitchState` is process-local and TextInput agent restart is SIP-blocked, so an app that cached the old state may still need relaunch or next login. `hidutil property --set '{"CapsLockDelayOverride":0}'` controls the separate long-press delay (`kCapsLockDelayMS 75` in `IOHIDKeyboardFilter.mm`). It is not the same knob as this switch.
 
 ## macOS settings with no API
 

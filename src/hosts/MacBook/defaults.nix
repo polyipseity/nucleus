@@ -93,6 +93,8 @@ in
         # WHY: the old Caps Lock language-switch default had no effect on this OS;
         # TISIsRomanSwitchEnabled() follows TISRomanSwitchState only (measured:
         # value 1 => enabled 1, value 0 => enabled 0, regardless of that old key).
+        # Activation hot-applies it for the console session via
+        # macos-configure-caps-lock.sh because running processes cache the state.
         TISRomanSwitchState = 0;
       };
 

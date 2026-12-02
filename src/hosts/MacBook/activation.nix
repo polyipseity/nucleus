@@ -250,6 +250,19 @@ in
     # ---- configure-mission-control-spans-displays ----------------------------------
     "${activationBundle}/src/hosts/MacBook/scripts/macos-configure-mission-control.sh"
 
+    # ---- configure-caps-lock-roman-switch -----------------------------------------
+    # WHY: NSGlobalDomain.TISRomanSwitchState is written declaratively by
+    # nix-darwin, but already-running processes keep cached HIToolbox state
+    # (measured on macOS 26/Darwin 25: defaults=0 and a fresh process sees
+    # TISIsRomanSwitchEnabled() == 0, while a running process keeps its stale
+    # state). TISSetRomanSwitchState exists but is process-local, and
+    # launchctl kickstart -k for com.apple.imklaunchagent,
+    # com.apple.TextInputMenuAgent, and com.apple.TextInputSwitcher fails with
+    # SIP "Operation not permitted while System Integrity Protection is engaged".
+    # The helper calls the private HIToolbox path autostart uses in the console
+    # user's GUI session; next-login-only application was rejected by the owner.
+    "${activationBundle}/src/hosts/MacBook/scripts/macos-configure-caps-lock.sh" "0"
+
     # ---- configure-monitor-color-profile ------------------------------------------
     # WHY the guard: `defaults delete` on a missing domain prints a noisy
     # "Domain not found" that is neither a real failure nor actionable.
