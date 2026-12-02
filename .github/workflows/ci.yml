@@ -97,7 +97,7 @@ jobs:
           determinate: false
 
       - name: Cache uv downloads
-        uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809  # v4.2.4 # zizmor: ignore[cache-poisoning] pinned dependency downloads only, restored and saved on trusted CI runners
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v4.2.4 # zizmor: ignore[cache-poisoning] pinned dependency downloads only, restored and saved on trusted CI runners
         with:
           path: ${{ env.UV_CACHE_DIR }}
           key: ${{ runner.os }}-uv-${{ hashFiles('src/users/default/agents/skills/writing-lint/main.py') }}
@@ -112,7 +112,7 @@ jobs:
 
       - name: Check Nix flake inputs freshness (POSIX)
         if: runner.os != 'Windows'
-        uses: DeterminateSystems/flake-checker-action@52880e9a632c10558027febd64b43dd5a56d7fca  # v12.0.0
+        uses: DeterminateSystems/flake-checker-action@5b2d34ccdd3612df34a20066f6170a6480746220  # v12.0.0
 
       # WHY the explicit flag: bootstrap defaults to the provision route, but
       # the checks in the next steps need the check-only tools at bootstrap time.
@@ -201,7 +201,7 @@ jobs:
 
       - name: Upload step output on failure
         if: failure()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: nucleus-step-output-${{ matrix.os }}
           path: ${{ runner.temp }}/nucleus-step-output
