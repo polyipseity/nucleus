@@ -161,7 +161,9 @@ if ($env:HARNESS_PY_EXIT) {
         $managedLocalAppData = Join-Path -Path $script:tempRoot -ChildPath 'managed-user-root'
         $managedUserRoot = Join-Path -Path $managedLocalAppData -ChildPath 'nucleus'
         $managedPython = Get-NucleusHarnessPythonExe -UserRoot $managedUserRoot
+        # check-suppress:suppression_doc: New-Item returns DirectoryInfo, discarded
         $null = New-Item -ItemType Directory -Path (Split-Path -Path $managedPython -Parent) -Force
+        # check-suppress:suppression_doc: New-Item returns FileInfo, discarded
         $null = New-Item -ItemType File -Path $managedPython -Force
         $savedLocalAppData = $env:LOCALAPPDATA
         try {

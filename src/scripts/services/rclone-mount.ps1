@@ -71,12 +71,17 @@ if ($logDir -and -not (Test-Path -LiteralPath $logDir)) {
     $null = New-Item -ItemType Directory -Path $logDir -Force
 }
 
-# WHY create the file before the first attempt: Tee-Object creates nothing when
-# the pipeline emits no output (proved locally: Test-Path is false after an empty
-# pipeline), so a mount that fails silently would leave no failure surface at
-# all, while the POSIX wrapper's `>>` opens the log at redirect time. The
-# documented contract is that the log exists from first start.
-$null = New-Item -ItemType File -Path $LogFile -Force # check-suppress:suppression_doc: New-Item returns FileInfo, discarded
+# WHY ensure the log file exists before the first attempt: Tee-Object creates
+# nothing when the pipeline emits no output (proved locally: Test-Path is false
+# after an empty pipeline), so a mount that fails silently would leave no
+# failure surface at all, while the POSIX wrapper's `>>` opens the log at
+# redirect time without truncation. Create the file only when missing so a
+# wrapper restart keeps prior failure surface. The documented contract is that
+# the log exists from first start.
+if (-not (Test-Path -LiteralPath $LogFile)) {
+    # check-suppress:suppression_doc: New-Item returns FileInfo, discarded
+    $null = New-Item -ItemType File -Path $LogFile -Force
+}
 
 $fullArgs = @($RemoteSpec, $MountPoint) + $RcloneArgs
 
