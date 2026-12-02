@@ -70,9 +70,9 @@
     # migration (diff-driven, stat-cached), so treefmt should not touch the
     # managed file; it only manages files that the project owns exclusively.
     "src/users/*/discord-music-rpc/config.yml"
-    # WHY: Hermes rewrites these config.yml files on every save
-    # (hermes_cli/config.py save_config, strip_defaults=True), so Hermes owns
-    # their formatting; the excludes work (emitted 0 files for processing).
+    # WHY: Hermes rewrites both config.yaml symlink targets on every save
+    # (hermes_cli/config.py save_config, strip_defaults=True), so the repo does
+    # not own their formatting; linting them here would fail on Hermes' own dump.
     "src/users/*/hermes/config.yml"
     "src/users/*/hermes/profiles/gateway/config.yml"
     # WHY: the managed rumdl config is byte-pinned by the owner's block, and

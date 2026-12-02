@@ -1,35 +1,33 @@
 $schema: ./config.schema.json
-# Default Nucleus Hermes CLI profile.
-
 model:
   provider: auto
-
-# Policy areas: web, terminal/files, browser, media, orchestration, memory,
-# automation, MCP, and plugins. Hermes names several of these differently.
-# MCP and plugin tools register themselves once their servers/plugins load.
 platform_toolsets:
-  cli: [web, terminal, file, browser, vision, image_gen, tts, delegation, kanban, memory, cronjob, skills]
-
-terminal: {backend: local, cwd: auto}
-
+  cli:
+  - web
+  - terminal
+  - file
+  - browser
+  - vision
+  - image_gen
+  - tts
+  - delegation
+  - kanban
+  - memory
+  - cronjob
+  - skills
+terminal:
+  backend: local
+  cwd: /Users/polyipseity
 approvals:
   mode: smart
-
 plugins:
   enabled:
-    - harness-bridge
-
-# Nucleus links its skills into ~/.hermes/skills from the shared registry.
-# Upstream keeps seeding its bundled set unless the host disables it.
-
-# The free alias goes first. A request that exhausts it falls through to the
-# paid alias on the same LiteLLM endpoint.
+  - harness-bridge
 fallback_providers:
-  - provider: custom:litellm
-    model: default-free
-  - provider: custom:litellm
-    model: default
-
+- provider: custom:litellm
+  model: default-free
+- provider: custom:litellm
+  model: default
 providers:
   litellm:
     api: http://127.0.0.1:4000/v1
