@@ -28,6 +28,8 @@ let
   );
 
   managedPaths = import ./lib/managed-paths.nix { inherit pkgs; };
+  sopsUtils = import ./lib/sops-utils.nix;
+  litellmMasterKeyPath = sopsUtils.systemSecretPath "env_litellm_master_key";
 
   # Mirrors pwsh.nix.
   lockfile = builtins.fromJSON (builtins.readFile ../lockfiles/lockfile.json);
@@ -289,11 +291,20 @@ in
             "${repoRoot}/src/modules/configs/harness-models.json" \
             "${hostName}" \
             "${config.home.homeDirectory}" \
-            "${
-              lib.optionalString (
-                config.sops.secrets ? env_litellm_master_key
-              ) config.sops.secrets.env_litellm_master_key.path
-            }"
+            "${litellmMasterKeyPath}"
+        '';
+
+    # WHY: macOS sops-nix materializes secrets from an async LaunchAgent, so
+    # entryAfter does not guarantee the file exists at read time. entryBetween
+    # lists BEFORE first: this runs before provisionHarnessModels and after
+    # setupLaunchAgents (which copies the plist in before bootstrap) and sops-nix.
+    # setupLaunchAgents is absent on Linux, where sops-nix runs synchronously.
+    # home-manager modules/lib/dag.nix: entryBetween = before: after: data: ...
+    waitForLitellmMasterKey =
+      lib.hm.dag.entryBetween [ "provisionHarnessModels" ] [ "setupLaunchAgents" "sops-nix" ]
+        ''
+          "${activationBundle}/src/scripts/secrets/wait-for-sops-secrets.sh" \
+            ${lib.escapeShellArg litellmMasterKeyPath}
         '';
 
   };

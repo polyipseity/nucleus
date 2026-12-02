@@ -23,6 +23,7 @@ let
   # Alias/env fragments stay isolated so sort order can be audited on its own.
   shellAliases = import ./aliases.nix { };
   managedPaths = import ../lib/managed-paths.nix { inherit pkgs; };
+  sopsUtils = import ../lib/sops-utils.nix;
   envVarsHelpers = import ../lib/env-secrets.nix {
     inherit
       config
@@ -264,8 +265,8 @@ in
   # by all zsh instances (interactive and non-interactive).
   programs.zsh.envExtra = ''
     rm() { safe-rm "$@"; }
-    if [ -r "/run/secrets/env_litellm_master_key" ]; then
-      _nucleus_litellm_master_key="$(cat /run/secrets/env_litellm_master_key 2>/dev/null)"
+    if [ -r "${sopsUtils.systemSecretPath "env_litellm_master_key"}" ]; then
+      _nucleus_litellm_master_key="$(cat ${sopsUtils.systemSecretPath "env_litellm_master_key"} 2>/dev/null)"
       if [ -n "$_nucleus_litellm_master_key" ]; then
         export LITELLM_MASTER_KEY="$_nucleus_litellm_master_key"
       else

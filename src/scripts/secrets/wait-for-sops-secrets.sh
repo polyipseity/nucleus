@@ -35,7 +35,7 @@ while :; do
   done
   [ -n "$_wss_missing" ] || break
   if [ "$_wss_waited" -ge "$_wss_deadline" ]; then
-    die -l wait-for-sops-secrets "timed out after ${_wss_deadline} s waiting for sops-nix to materialize:$_wss_missing — sops-install-secrets may have failed, or the machine age key may be absent."
+    die -l wait-for-sops-secrets "timed out after ${_wss_deadline} s waiting for sops-nix to materialize:$_wss_missing -- sops-install-secrets may have failed, or the machine age key may be absent."
   fi
   sleep 1
   _wss_waited=$((_wss_waited + 1))

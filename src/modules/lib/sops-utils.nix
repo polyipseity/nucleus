@@ -37,6 +37,12 @@
       )
     );
 
+  # sops-nix's system module materializes every secret under /run/secrets by
+  # default (modules/sops/default.nix), while the Home Manager module uses
+  # ~/.config/sops-nix/secrets. The POSIX readers and the activation gate must
+  # agree on one literal, so they all call this instead of spelling it out.
+  systemSecretPath = name: "/run/secrets/${name}";
+
   # Declared names missing from the parsed keys. Takes parseSopsKeys output and
   # entries carrying `.name`.
   missingSopsKeys =
