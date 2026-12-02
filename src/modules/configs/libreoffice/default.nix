@@ -3,7 +3,8 @@
 #
 # RemovePersonalInfoOnSaving strips author, timestamps, and editing duration on
 # save; clearing UserProfile/Data keeps identity fields out in the first place.
-# Welcome suppression disables the first-run and "What's New" dialogs.
+# Welcome suppression disables the first-run and "What's New" dialogs, and
+# update-check entries silence the background update nag.
 {
   lib,
   libreOfficeDefaultSettings,
@@ -53,6 +54,25 @@ let
     }
   ];
 
+  # Disable the online update check and auto-download nag.
+  # WHY: nucleus manages LibreOffice through the host package manager; the
+  # in-app updater is redundant and produces a nag dialog.
+  # ref: /Applications/LibreOffice.app/Contents/Resources/registry/onlineupdate.xcd
+  # Jobs/Jobs/UpdateCheck/Arguments AutoCheckEnabled (default true) and
+  # AutoDownloadEnabled (default false).
+  updateCheckEntries = [
+    {
+      path = "/org.openoffice.Office.Jobs/Jobs/UpdateCheck/Arguments";
+      name = "AutoCheckEnabled";
+      value = "false";
+    }
+    {
+      path = "/org.openoffice.Office.Jobs/Jobs/UpdateCheck/Arguments";
+      name = "AutoDownloadEnabled";
+      value = "false";
+    }
+  ];
+
   # Managed entries from the per-user overlay settings.
   removePersonalInfoEntries =
     if libreOfficeDefaultSettings.removePersonalInfoOnSave then
@@ -80,7 +100,11 @@ let
 
   # Combined list of all managed XCU entries.
   libreOfficeManagedXcuEntries =
-    welcomeSuppressionEntries ++ removePersonalInfoEntries ++ clearUserProfileEntries ++ extraEntries;
+    welcomeSuppressionEntries
+    ++ updateCheckEntries
+    ++ removePersonalInfoEntries
+    ++ clearUserProfileEntries
+    ++ extraEntries;
 
   # Rendered as "path|name|value" triples.
   renderXcuEntry = entry: "${entry.path}|${entry.name}|${entry.value}";

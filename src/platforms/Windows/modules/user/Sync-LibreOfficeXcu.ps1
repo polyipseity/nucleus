@@ -4,8 +4,8 @@ function Sync-LibreOfficeXcu {
     Applies repository-managed LibreOffice XCU entries into each managed user's registrymodifications.xcu.
 
   .DESCRIPTION
-    Converges managed XCU entries (welcome suppression, RemovePersonalInfoOnSave,
-    and user profile data fields) into each managed user's
+    Converges managed XCU entries (welcome suppression, update-check suppression,
+    RemovePersonalInfoOnSave, and user profile data fields) into each managed user's
     %APPDATA%\LibreOffice\4\user\registrymodifications.xcu. The file is created
     when absent; disabling removes only managed entries.
 
@@ -92,6 +92,23 @@ function Sync-LibreOfficeXcu {
     $entries.Add([pscustomobject]@{
         Path  = '/org.openoffice.Setup/Product'
         Name  = 'WhatsNewDialog'
+        Value = 'false'
+      })
+
+    # Disable the online update check and auto-download nag.
+    # WHY: nucleus manages LibreOffice through the host package manager; the
+    # in-app updater is redundant and produces a nag dialog.
+    # ref: /Applications/LibreOffice.app/Contents/Resources/registry/onlineupdate.xcd
+    # Jobs/Jobs/UpdateCheck/Arguments AutoCheckEnabled (default true) and
+    # AutoDownloadEnabled (default false).
+    $entries.Add([pscustomobject]@{
+        Path  = '/org.openoffice.Office.Jobs/Jobs/UpdateCheck/Arguments'
+        Name  = 'AutoCheckEnabled'
+        Value = 'false'
+      })
+    $entries.Add([pscustomobject]@{
+        Path  = '/org.openoffice.Office.Jobs/Jobs/UpdateCheck/Arguments'
+        Name  = 'AutoDownloadEnabled'
         Value = 'false'
       })
 

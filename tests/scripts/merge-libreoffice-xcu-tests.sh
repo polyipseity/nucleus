@@ -190,6 +190,42 @@ test_welcome_suppression_entries() {
   fi
 }
 
+# ── Test: update check suppression entries ───────────────────────────
+test_update_check_entries() {
+  local xcu="$TMPDIR_TEST/update-check.xcu"
+  # Seed with AutoCheckEnabled=true (simulates default) and an unrelated entry.
+  "$PYTHON3" "$MERGE_SCRIPT" "$xcu" \
+    "/org.openoffice.Office.Jobs/Jobs/UpdateCheck/Arguments|AutoCheckEnabled|true" \
+    "/org.openoffice.Office.Common/Misc|ShowTipOfTheDay|true" 2>&1
+  local before="$TMPDIR_TEST/update-check.before.xcu"
+  cp "$xcu" "$before"
+
+  "$PYTHON3" "$MERGE_SCRIPT" "$xcu" \
+    "/org.openoffice.Office.Jobs/Jobs/UpdateCheck/Arguments|AutoCheckEnabled|false" \
+    "/org.openoffice.Office.Jobs/Jobs/UpdateCheck/Arguments|AutoDownloadEnabled|false" 2>&1
+
+  if grep 'AutoCheckEnabled' "$xcu" | grep -q '>false<'; then
+    assert_pass "update_check: AutoCheckEnabled set to false"
+  else
+    assert_fail "update_check: AutoCheckEnabled set to false" "AutoCheckEnabled not false"
+  fi
+
+  if grep -q 'oor:name="AutoDownloadEnabled"' "$xcu" && grep 'AutoDownloadEnabled' "$xcu" | grep -q '>false<'; then
+    assert_pass "update_check: AutoDownloadEnabled=false present"
+  else
+    assert_fail "update_check: AutoDownloadEnabled=false present" "AutoDownloadEnabled not found"
+  fi
+
+  local diff_output unexpected
+  diff_output="$(diff -u "$before" "$xcu" | grep '^[+-]' | grep -v '^[+-][+-][+-]' || true)"
+  unexpected="$(printf '%s\n' "$diff_output" | grep -v 'AutoCheckEnabled' | grep -v 'AutoDownloadEnabled' || true)"
+  if [ -z "$unexpected" ]; then
+    assert_pass "update_check: no unrelated changes in diff"
+  else
+    assert_fail "update_check: no unrelated changes in diff" "unexpected: $unexpected"
+  fi
+}
+
 # ── Test: live XCU round-trip proof ──────────────────────────────────
 test_welcome_suppression_live_xcu() {
   local live_xcu="$HOME/Library/Application Support/LibreOffice/4/user/registrymodifications.xcu"
@@ -278,6 +314,7 @@ test_create_new_item
 test_empty_string_value
 test_idempotent_noop
 test_welcome_suppression_entries
+test_update_check_entries
 test_welcome_suppression_live_xcu
 
 # ── Summary ──────────────────────────────────────────────────────────
