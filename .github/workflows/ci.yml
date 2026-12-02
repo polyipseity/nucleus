@@ -138,7 +138,7 @@ jobs:
         run: |
           set -euo pipefail
           main_py=src/users/default/agents/skills/writing-lint/main.py
-          uv run --script "$main_py" --help
+          uv run --python 3.14 --script "$main_py" --help
           with_args=()
           while IFS= read -r dep; do
             with_args+=(--with "$dep")
@@ -166,7 +166,7 @@ jobs:
           for dep in deps:
               print(dep)
           ' "$main_py")
-          uv run "${with_args[@]}" python -c 'pass'
+          uv run --python 3.14 "${with_args[@]}" python -c 'pass'
 
       - name: Run repository checks (POSIX)
         if: runner.os != 'Windows'

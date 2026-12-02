@@ -27,10 +27,14 @@
 function script:Clear-HermesTestPath {
     param([Parameter(Mandatory)][string]$Path)
 
-    if (-not (Test-Path -LiteralPath $Path)) { return }
-    $item = Get-Item -LiteralPath $Path -Force
+    $item = Get-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue # check-suppress:suppression_doc: missing paths and dangling links are expected in fixture cleanup; absence is checked below
+    if (-not $item) { return }
     if ($item.LinkType -eq 'SymbolicLink') {
-        [System.IO.File]::Delete($Path)
+        if ($item.PSIsContainer) {
+            [System.IO.Directory]::Delete($Path, $false)
+        } else {
+            [System.IO.File]::Delete($Path)
+        }
     } elseif ($item.PSIsContainer) {
         [System.IO.Directory]::Delete($Path, $true)
     } else {

@@ -266,6 +266,7 @@ BeforeAll {
     $previousLogDir = $env:NUCLEUS_LOG_DIR
     $previousHome = [Environment]::GetEnvironmentVariable('HOME', 'Process')
     $previousLocalAppData = [Environment]::GetEnvironmentVariable('LOCALAPPDATA', 'Process')
+    $previousUserProfile = [Environment]::GetEnvironmentVariable('USERPROFILE', 'Process')
     $previousPath = [Environment]::GetEnvironmentVariable('PATH', 'Process')
     $env:NUCLEUS_REPO_ROOT = $Root
     $env:NUCLEUS_LOG_DIR = Join-Path -Path $Root 'logs'
@@ -273,6 +274,7 @@ BeforeAll {
     [Environment]::SetEnvironmentVariable('HOME', $HomePath, 'Process')
     if ($IsWindows) {
       [Environment]::SetEnvironmentVariable('LOCALAPPDATA', (Join-Path -Path $HomePath -ChildPath 'AppData/Local'), 'Process')
+      [Environment]::SetEnvironmentVariable('USERPROFILE', $HomePath, 'Process')
       [Environment]::SetEnvironmentVariable('PATH', "$fixtureBin;$previousPath", 'Process')
     }
     else {
@@ -288,6 +290,7 @@ BeforeAll {
       $env:NUCLEUS_LOG_DIR = $previousLogDir
       [Environment]::SetEnvironmentVariable('HOME', $previousHome, 'Process')
       [Environment]::SetEnvironmentVariable('LOCALAPPDATA', $previousLocalAppData, 'Process')
+      [Environment]::SetEnvironmentVariable('USERPROFILE', $previousUserProfile, 'Process')
       [Environment]::SetEnvironmentVariable('PATH', $previousPath, 'Process')
     }
   }

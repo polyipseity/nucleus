@@ -165,6 +165,9 @@ if ($env:HARNESS_PY_EXIT) {
         $markerPath = Join-Path -Path $script:tempRoot -ChildPath 'managed-python.log'
         Set-Content -LiteralPath $markerPath -Value ''
         if ($IsWindows) {
+            # WHY: a copied pwsh apphost needs the adjacent runtime files; copying
+            # only pwsh.exe fails at startup with hostfxr 0x8000809A.
+            Copy-Item -Path (Join-Path -Path $PSHOME -ChildPath '*') -Destination (Split-Path -Path $managedPython -Parent) -Recurse -Force
             Copy-Item -LiteralPath ([Environment]::ProcessPath) -Destination $managedPython -Force
             $fixtureTool = Join-Path -Path $script:repoRoot -ChildPath 'src\scripts\agents\merge-harness-models.py'
             Set-Content -LiteralPath $fixtureTool -Value @'

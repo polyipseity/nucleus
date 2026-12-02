@@ -64,7 +64,7 @@ _tree_files_before="$(find src/modules/completions -type f | LC_ALL=C sort)"
 sleep 1
 
 # 1. --help exits 0 and prints a usage: line.
-if _help_out="$(bash "$_gen_script" --help 2>&1)" && printf '%s\n' "$_help_out" | grep -q '^usage: '; then
+if _help_out="$(bash "$_gen_script" --help 2>&1)" && grep -q '^usage: ' <<<"$_help_out"; then
   assert_pass "gen-completions: --help exits 0 and prints usage line"
 else
   assert_fail "gen-completions: --help contract" "exit code or usage line missing"

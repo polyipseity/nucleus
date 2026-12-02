@@ -25,6 +25,16 @@
     # WHY: OpenCode v2 is required for the harness and plugin contract migration.
     opencode = nixpkgsNext.legacyPackages.${prev.stdenv.hostPlatform.system}.opencode;
 
+    # TEMPORARY: skip openapv check phase on loaded CI runners.
+    # REMOVE WHEN: openapv's check phase passes reliably under the CI system
+    # config build closure (no decode_qp_C timeout on 4-vCPU ubuntu runners).
+    # WHY: at 467b0cf4 ubuntu step 4 hit CTest timeout in decode_qp_C (1/16
+    # failed) while 1783 derivations built concurrently; the failure is
+    # load-induced, not a functional regression in the package.
+    openapv = prev.openapv.overrideAttrs (_: {
+      doCheck = false;
+    });
+
     # TEMPORARY: litellm 1.109 adds the first-class `opencode_go` provider; the
     # pinned nixpkgs resolves 1.102.1 and nixpkgs-next 1.108.0, and neither has
     # an opencode provider at all, so LiteLLM's `openai/` + api_base route cannot

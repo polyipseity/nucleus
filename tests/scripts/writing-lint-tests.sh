@@ -242,19 +242,19 @@ readonly LINT_HOME LINT_NLTK
 _run_lint() { # <stdout-file> <stderr-file> <args...>
   local out="$1" err="$2"
   shift 2
-  (cd "$REPO_ROOT" && HOME="$LINT_HOME" NLTK_DATA="$LINT_NLTK" PYTHONDONTWRITEBYTECODE=1 uv run --offline --script "$MAIN_PY" "$@") >"$out" 2>"$err"
+  (cd "$REPO_ROOT" && HOME="$LINT_HOME" NLTK_DATA="$LINT_NLTK" PYTHONDONTWRITEBYTECODE=1 uv run --offline --python 3.14 --script "$MAIN_PY" "$@") >"$out" 2>"$err"
 }
 
 _run_lint_stdin() { # <input> <stdout-file> <stderr-file> <args...>
   local input="$1" out="$2" err="$3"
   shift 3
-  (cd "$REPO_ROOT" && HOME="$LINT_HOME" NLTK_DATA="$LINT_NLTK" PYTHONDONTWRITEBYTECODE=1 uv run --offline --script "$MAIN_PY" "$@") <"$input" >"$out" 2>"$err"
+  (cd "$REPO_ROOT" && HOME="$LINT_HOME" NLTK_DATA="$LINT_NLTK" PYTHONDONTWRITEBYTECODE=1 uv run --offline --python 3.14 --script "$MAIN_PY" "$@") <"$input" >"$out" 2>"$err"
 }
 
 _run_module() { # <stdout-file> <stderr-file> <args...>
   local out="$1" err="$2"
   shift 2
-  (cd "$REPO_ROOT" && PYTHONPATH="$SKILL_DIR" NLTK_DATA="$LINT_NLTK" PYTHONDONTWRITEBYTECODE=1 uv run --offline "${WRITING_LINT_WITH_ARGS[@]}" python -m writing_lint "$@") >"$out" 2>"$err"
+  (cd "$REPO_ROOT" && PYTHONPATH="$SKILL_DIR" NLTK_DATA="$LINT_NLTK" PYTHONDONTWRITEBYTECODE=1 uv run --offline --python 3.14 "${WRITING_LINT_WITH_ARGS[@]}" python -m writing_lint "$@") >"$out" 2>"$err"
 }
 
 _finding_summary() { # <result-file> <kind> <field>

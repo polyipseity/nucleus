@@ -61,7 +61,7 @@ list_text="$("$SVC_SH" list)"
 missing=0
 while IFS= read -r id; do
   [ -z "$id" ] && continue
-  if ! printf '%s\n' "$list_text" | grep -Fq "$id"; then
+  if ! grep -Fq -- "$id" <<<"$list_text"; then
     assert_fail "text list contains service id: $id" "not found in text output"
     missing=1
   fi

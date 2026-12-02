@@ -22,12 +22,12 @@ let
       config.home.username;
 
   # Pinned iTerm2 zsh shell integration script. Enables command marks, history,
-  # directory reporting, and in-terminal images in iTerm2 sessions. Update the
-  # hash when iTerm2 publishes a new revision:
-  #   nix-prefetch-url https://iterm2.com/shell_integration/zsh
+  # directory reporting, and in-terminal images in iTerm2 sessions.
+  # WHY: the versionless https://iterm2.com/shell_integration/zsh URL is mutable
+  # and its hash drifted in CI; pin to an immutable commit in the upstream repo.
   iterm2ZshIntegration = pkgs.fetchurl {
-    url = "https://iterm2.com/shell_integration/zsh";
-    sha256 = "0yhfnaigim95sk1idrc3hpwii8hfhjl5m3lyc0ip3vi1a9npq0li";
+    url = "https://raw.githubusercontent.com/gnachman/iTerm2-shell-integration/ef4c5d42c6602311a3361844775c22c67c3b3c5b/shell_integration/zsh";
+    sha256 = "0xlxksbd4j5qc6fixirb6bifd4jm63sr2qj49jp338g1n4lsslv5";
   };
   # Root of the nucleus repository, set by apply.sh at activation time.
 

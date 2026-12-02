@@ -109,12 +109,19 @@ exit 0
     # stdout pipe while stderr drains.
     $stdout = $process.StandardOutput.ReadToEndAsync()
     $stderr = $process.StandardError.ReadToEndAsync()
-    $process.WaitForExit()
+    $timedOut = -not $process.WaitForExit(180000)
+    if ($timedOut) {
+      try { $process.Kill($true) } catch { $null = $_ } # check-suppress:suppression_doc: Kill is best-effort after the child already exceeded the bound
+      $null = $process.WaitForExit(10000) # check-suppress:suppression_doc: post-kill wait is best-effort; exit state is already a timeout
+    }
 
     $result = $null
     $timing = $null
     $failures = [System.Collections.Generic.List[string]]::new()
     $noise = [System.Collections.Generic.List[string]]::new()
+    if ($timedOut) {
+      $failures.Add("suite exceeded 180s outer bound and was killed")
+    }
     foreach ($line in ($stdout.Result -split "`r?`n")) {
       if ($line -match '^nucleus-pester result total=(\d+) failed=(\d+) skipped=(\d+)$') {
         $result = [pscustomobject]@{ Total = [int]$Matches[1]; Failed = [int]$Matches[2]; Skipped = [int]$Matches[3] }
@@ -212,6 +219,10 @@ exit 0
         Write-ErrorMessage "Pester: $suiteName reported no result (exit $($outcome.ExitCode))."
         $failedSuites.Add($suiteName)
         continue
+      }
+      if ($outcome.Result.Total -eq 0) {
+        Write-ErrorMessage "Pester: $suiteName reported 0 tests; a suite cannot vanish silently."
+        $failedSuites.Add($suiteName)
       }
 
       $totalTests += $outcome.Result.Total

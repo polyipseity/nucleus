@@ -2,11 +2,11 @@
 # shellcheck source=../test-lib.sh
 . "$(CDPATH='' cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../test-lib.sh"
 bash_guard_require 5 1 test
-# WHY: 2.0 darwin: CI step 4 timed out at 900.705 s, which exceeded the
-# 1.5 x 600 s budget on the first run where the sops-machine-key gate made the
-# step applicable in CI; the cache was disabled after HTTP 418 and the build
-# evaluated 93 derivations.
-register_step "system-config-build" "System config build" run_system_config_build any any sops-machine-key 2.0 darwin
+# WHY: 2.0x: a cold system closure (zoom, discord-canary, qtbase, jdk,
+# python3.14; 1783 derivations on ubuntu) can exceed the 600 s base budget on
+# loaded CI runners. Darwin hit 900.705 s with cache disabled; ubuntu step 4
+# hit the 600 s budget at 467b0cf4 with openapv building in the closure.
+register_step "system-config-build" "System config build" run_system_config_build any any sops-machine-key 2.0
 register_step_tools "system-config-build" "sops nix jq"
 
 # CI has no host machine key, so the prerequisite gate in step-runner.sh would
