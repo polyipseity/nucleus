@@ -99,7 +99,7 @@ test_step_over_the_bound_fails_with_124() {
     assert_fail "a step past the bound exits 124" "got: $_out"
   fi
   assert_elapsed_below "the bound is enforced in seconds not minutes" 20 "$_elapsed" 30
-  if printf '%s\n' "$_out" | grep -q 'exceeded NUCLEUS_STEP_TIMEOUT=2s'; then
+  if printf '%s\n' "$_out" | grep -q 'exceeded its 2s timeout'; then
     assert_pass "the step's captured output names the bound"
   else
     assert_fail "the step's captured output names the bound" "got: $_out"
@@ -258,7 +258,7 @@ test_verbose_step_over_the_bound_fails_with_124() {
     assert_fail "a verbose step past the bound exits 124" "got: $_out"
   fi
   assert_elapsed_below "a verbose bound is enforced in seconds not minutes" 20 "$_elapsed" 30
-  if printf '%s\n' "$_out" | grep -q 'step 5 exceeded NUCLEUS_STEP_TIMEOUT=2s'; then
+  if printf '%s\n' "$_out" | grep -q 'step 5 exceeded its 2s timeout'; then
     assert_pass "the verbose step's captured output names the bound"
   else
     assert_fail "the verbose step's captured output names the bound" "got: $_out"
@@ -411,7 +411,7 @@ test_timeout_zero_disables_bound() {
   else
     assert_fail "NUCLEUS_STEP_TIMEOUT=0 disables the bound" "rc=$_rc out=$_out"
   fi
-  if printf '%s\n' "$_out" | grep -q 'exitfile=0' && ! printf '%s\n' "$_out" | grep -q 'exceeded NUCLEUS_STEP_TIMEOUT'; then
+  if printf '%s\n' "$_out" | grep -q 'exitfile=0' && ! printf '%s\n' "$_out" | grep -q 'exceeded its [0-9][0-9]*s timeout'; then
     assert_pass "NUCLEUS_STEP_TIMEOUT=0 lets a 3 s step complete without exceeded"
   else
     assert_fail "NUCLEUS_STEP_TIMEOUT=0 lets a 3 s step complete without exceeded" "got: $_out"

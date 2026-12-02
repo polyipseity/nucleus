@@ -985,7 +985,7 @@ if (Test-Path -LiteralPath $outFile) { Get-Content -LiteralPath $outFile | ForEa
         $pwshExe = Join-Path -Path $PSHOME -ChildPath $(if ($IsWindows) { 'pwsh.exe' } else { 'pwsh' })
         $run = Invoke-ChildPwsh -PwshPath $pwshExe -Arguments @('-NoLogo', '-NoProfile', '-NonInteractive', '-File', $driver, '-RepoRoot', $repoRoot, '-WalkDir', $walkDir)
         $hasExit124 = $run.Out -match 'exitfile=124'
-        $namesBound = $run.Out -match 'exceeded NUCLEUS_STEP_TIMEOUT=2s'
+        $namesBound = $run.Out -match 'exceeded its 2s timeout'
         if ($run.Code -eq 0 -and $hasExit124 -and $namesBound) {
             Assert-Pass "a step past NUCLEUS_STEP_TIMEOUT fails with 124 and names the bound"
         } else {
@@ -1081,7 +1081,7 @@ if (Test-Path -LiteralPath $outFile) { Get-Content -LiteralPath $outFile | ForEa
         $out = $run.Out
         $code = $run.Code
         $hasExit0 = $out -match 'exitfile=0'
-        $hasExceeded = $out -match 'exceeded NUCLEUS_STEP_TIMEOUT'
+        $hasExceeded = $out -match 'exceeded its \d+s timeout'
         if ($code -eq 0 -and $hasExit0 -and -not $hasExceeded) {
             Assert-Pass "NUCLEUS_STEP_TIMEOUT=0 disables the bound"
         } else {

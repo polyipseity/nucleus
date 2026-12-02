@@ -750,7 +750,7 @@ function Invoke-StepPipelineBody {
           $exitFile = Join-Path $script:WaveTmpDir ("step-{0}.exit" -f $rs.Number)
           $timeFile = Join-Path $script:WaveTmpDir ("step-{0}.time" -f $rs.Number)
           $boundSeconds = $rs.TimeoutSeconds
-          $msg = "step $($rs.Number) exceeded NUCLEUS_STEP_TIMEOUT=${boundSeconds}s"
+          $msg = "step $($rs.Number) exceeded its ${boundSeconds}s timeout"
           Add-Content -Path $outFile -Value $msg -Encoding utf8
           "124" | Out-File -FilePath $exitFile -Encoding utf8 -NoNewline
           if (-not (Test-Path -LiteralPath $timeFile)) {

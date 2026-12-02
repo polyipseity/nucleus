@@ -27,7 +27,7 @@ enable_symbolic_hotkey() {
   local work="${NUCLEUS_HOTKEY_TMPDIR:-}" cleanup=false
 
   if [ -z "$work" ]; then
-    work="$(mktemp -d)"
+    work="$(/usr/bin/mktemp -d)"
     cleanup=true
   fi
 
@@ -57,9 +57,9 @@ enable_symbolic_hotkey() {
   if ! /usr/bin/plutil -extract "AppleSymbolicHotKeys.$hotkey" xml1 -o "$entry" "$plist" 2>/dev/null; then
     /usr/bin/plutil -create xml1 "$entry"
     /usr/bin/plutil -insert enabled -bool YES "$entry"
-    /usr/bin/plutil -insert value -xml "$(cat "$value_plist")" "$entry"
+    /usr/bin/plutil -insert value -xml "$(/bin/cat "$value_plist")" "$entry"
   elif ! /usr/bin/plutil -extract value raw "$entry" >/dev/null 2>&1; then
-    /usr/bin/plutil -insert value -xml "$(cat "$value_plist")" "$entry"
+    /usr/bin/plutil -insert value -xml "$(/bin/cat "$value_plist")" "$entry"
     /usr/bin/plutil -replace enabled -bool YES "$entry"
   else
     /usr/bin/plutil -replace enabled -bool YES "$entry"
@@ -70,7 +70,7 @@ enable_symbolic_hotkey() {
     write_target="$plist"
   fi
   if ! /usr/bin/defaults write "$write_target" AppleSymbolicHotKeys \
-    -dict-add "$hotkey" "$(cat "$entry")"; then
+    -dict-add "$hotkey" "$(/bin/cat "$entry")"; then
     if $cleanup; then /bin/rm -rf -- "$work"; fi
     die "failed to enable symbolic hotkey $hotkey."
   fi

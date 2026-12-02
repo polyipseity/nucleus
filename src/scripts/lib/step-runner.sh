@@ -449,8 +449,8 @@ _run_step() {
     while kill -0 "$_func_pid" 2>/dev/null; do
       _step_now=$(_step_now_ms)
       if [ $((_step_now - _step_start_ms)) -ge "$_bound_ms" ]; then
-        printf 'step %s exceeded NUCLEUS_STEP_TIMEOUT=%ss\n' "$_n" "$_step_timeout" >>"$_wave_tmpdir/step-$_n.out"
-        printf 'step %s exceeded NUCLEUS_STEP_TIMEOUT=%ss\n' "$_n" "$_step_timeout"
+        printf 'step %s exceeded its %ss timeout\n' "$_n" "$_step_timeout" >>"$_wave_tmpdir/step-$_n.out"
+        printf 'step %s exceeded its %ss timeout\n' "$_n" "$_step_timeout"
         # check-suppress:suppression_doc: the process already outlived its bound; a failing signal must not change the 124 answer
         kill -TERM -- "-$_func_pid" "$_func_pid" 2>/dev/null || true
         sleep 0.2
