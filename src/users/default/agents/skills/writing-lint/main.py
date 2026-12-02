@@ -3,7 +3,8 @@
 # requires-python = ">=3.11"
 # dependencies = [
 #   "jsonschema==4.26.0",
-#   "nltk==3.10.4",
+#   # WHY: nltk tracks the flake-locked nixpkgs pin; tests/scripts/writing-lint-tests.sh fails when the two drift.
+#   "nltk==3.10.3",
 #   "textstat==0.7.13",
 # ]
 # ///

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Focused tests for the writing-lint skeleton: CLI help, config migration, corpus probe,
-# and the promise that uv leaves no dependency artifacts in the skill tree.
+# and dependency artifact checks.
 
 set -uo pipefail
 
@@ -42,54 +42,8 @@ done
 HARD_TEXT="${HARD_TEXT# }"
 readonly HARD_TEXT
 
-require_command uv "writing-lint is a PEP 723 script run through uv"
 require_command python3 "config fixtures and results are JSON"
 require_command check-jsonschema "band schema validation runs through check-jsonschema"
-
-_writing_lint_pep723_deps() { # prints one dependency per line from main.py PEP 723
-  python3 - "$MAIN_PY" <<'PY'
-import sys
-import tomllib
-from pathlib import Path
-
-path = Path(sys.argv[1])
-lines = []
-inside = False
-for line in path.read_text(encoding="utf-8").splitlines():
-    if line == "# /// script":
-        inside = True
-        continue
-    if line == "# ///" and inside:
-        break
-    if inside:
-        if line.startswith("# "):
-            lines.append(line[2:])
-        elif line == "#":
-            lines.append("")
-        else:
-            lines.append(line.lstrip("#"))
-data = tomllib.loads("\n".join(lines))
-deps = data.get("dependencies")
-if not isinstance(deps, list) or not deps:
-    raise SystemExit(f"no PEP 723 dependencies in {path}")
-for dep in deps:
-    if not isinstance(dep, str) or not dep:
-        raise SystemExit(f"invalid PEP 723 dependency in {path}: {dep!r}")
-    print(dep)
-PY
-}
-
-WRITING_LINT_WITH_ARGS=()
-while IFS= read -r _dep; do
-  WRITING_LINT_WITH_ARGS+=(--with "$_dep")
-done < <(_writing_lint_pep723_deps)
-unset _dep
-readonly WRITING_LINT_WITH_ARGS
-
-# Pin uv's cache before redirecting HOME for the corpus probes. uv resolves the
-# script's pinned dependencies from this cache, and --offline forbids a fetch.
-UV_CACHE_DIR="$(uv cache dir)"
-export UV_CACHE_DIR
 
 TMP_ROOT="$(mktemp -d)"
 export TMP_ROOT
@@ -97,19 +51,19 @@ export TMP_ROOT
 _run_main() { # <stdout-file> <stderr-file> <args...>
   local out="$1" err="$2"
   shift 2
-  (cd "$REPO_ROOT" && PYTHONDONTWRITEBYTECODE=1 uv run --offline --script "$MAIN_PY" "$@") >"$out" 2>"$err"
+  (cd "$REPO_ROOT" && PYTHONDONTWRITEBYTECODE=1 python3 "$MAIN_PY" "$@") >"$out" 2>"$err"
 }
 
 _run_main_isolated() { # <home> <nltk-data> <stdout-file> <stderr-file> <args...>
   local home="$1" data="$2" out="$3" err="$4"
   shift 4
-  (cd "$REPO_ROOT" && HOME="$home" NLTK_DATA="$data" PYTHONDONTWRITEBYTECODE=1 uv run --offline --script "$MAIN_PY" "$@") >"$out" 2>"$err"
+  (cd "$REPO_ROOT" && HOME="$home" NLTK_DATA="$data" PYTHONDONTWRITEBYTECODE=1 python3 "$MAIN_PY" "$@") >"$out" 2>"$err"
 }
 
 _run_main_stdin() { # <home> <nltk-data> <input> <stdout-file> <stderr-file> <args...>
   local home="$1" data="$2" input="$3" out="$4" err="$5"
   shift 5
-  (cd "$REPO_ROOT" && HOME="$home" NLTK_DATA="$data" PYTHONDONTWRITEBYTECODE=1 uv run --offline --script "$MAIN_PY" "$@") <"$input" >"$out" 2>"$err"
+  (cd "$REPO_ROOT" && HOME="$home" NLTK_DATA="$data" PYTHONDONTWRITEBYTECODE=1 python3 "$MAIN_PY" "$@") <"$input" >"$out" 2>"$err"
 }
 
 _run_schema_check() { # <instance> <stdout-file> <stderr-file> [schema-file]
@@ -242,19 +196,19 @@ readonly LINT_HOME LINT_NLTK
 _run_lint() { # <stdout-file> <stderr-file> <args...>
   local out="$1" err="$2"
   shift 2
-  (cd "$REPO_ROOT" && HOME="$LINT_HOME" NLTK_DATA="$LINT_NLTK" PYTHONDONTWRITEBYTECODE=1 uv run --offline --python 3.14 --script "$MAIN_PY" "$@") >"$out" 2>"$err"
+  (cd "$REPO_ROOT" && HOME="$LINT_HOME" NLTK_DATA="$LINT_NLTK" PYTHONDONTWRITEBYTECODE=1 python3 "$MAIN_PY" "$@") >"$out" 2>"$err"
 }
 
 _run_lint_stdin() { # <input> <stdout-file> <stderr-file> <args...>
   local input="$1" out="$2" err="$3"
   shift 3
-  (cd "$REPO_ROOT" && HOME="$LINT_HOME" NLTK_DATA="$LINT_NLTK" PYTHONDONTWRITEBYTECODE=1 uv run --offline --python 3.14 --script "$MAIN_PY" "$@") <"$input" >"$out" 2>"$err"
+  (cd "$REPO_ROOT" && HOME="$LINT_HOME" NLTK_DATA="$LINT_NLTK" PYTHONDONTWRITEBYTECODE=1 python3 "$MAIN_PY" "$@") <"$input" >"$out" 2>"$err"
 }
 
 _run_module() { # <stdout-file> <stderr-file> <args...>
   local out="$1" err="$2"
   shift 2
-  (cd "$REPO_ROOT" && PYTHONPATH="$SKILL_DIR" NLTK_DATA="$LINT_NLTK" PYTHONDONTWRITEBYTECODE=1 uv run --offline --python 3.14 "${WRITING_LINT_WITH_ARGS[@]}" python -m writing_lint "$@") >"$out" 2>"$err"
+  (cd "$REPO_ROOT" && PYTHONPATH="$SKILL_DIR" NLTK_DATA="$LINT_NLTK" PYTHONDONTWRITEBYTECODE=1 python3 -m writing_lint "$@") >"$out" 2>"$err"
 }
 
 _finding_summary() { # <result-file> <kind> <field>
@@ -436,31 +390,57 @@ _t_present_corpus_probe_succeeds() {
   fi
 }
 
-_t_test_preflight_declares_uv() {
-  local _preflight="$REPO_ROOT/src/scripts/tests/test-lib.sh" _out
-  _out=$(mktemp)
-  sed -n '/^preflight_check()/,/^}/p' "$_preflight" >"$_out"
-  if grep -qF 'require_command uv' "$_out"; then
-    assert_pass "the POSIX test preflight declares uv"
+_t_pep723_pins_match_the_test_interpreter() {
+  local _rc=0 _out
+  _out="$(
+    python3 - "$MAIN_PY" <<'PY'
+import importlib.metadata as md
+import sys
+import tomllib
+from pathlib import Path
+
+path = Path(sys.argv[1])
+block, inside = [], False
+for line in path.read_text(encoding="utf-8").splitlines():
+    if line == "# /// script":
+        inside = True
+        continue
+    if line == "# ///" and inside:
+        break
+    if inside:
+        block.append(line[2:] if line.startswith("# ") else line.lstrip("#"))
+deps = tomllib.loads("\n".join(block)).get("dependencies", [])
+if not deps:
+    raise SystemExit(f"no PEP 723 dependencies in {path}")
+bad = []
+for dep in deps:
+    name, _, pinned = dep.partition("==")
+    if not pinned:
+        bad.append(f"{dep}: not an exact pin")
+        continue
+    installed = md.version(name)
+    if installed != pinned:
+        bad.append(f"{name}: pinned {pinned}, installed {installed}")
+print("\n".join(bad))
+PY
+  )" || _rc=$?
+  if [ "$_rc" -eq 0 ] && [ -z "$_out" ]; then
+    assert_pass "the PEP 723 pins match the interpreter running the suite"
   else
-    assert_fail "the POSIX test preflight declares uv" "no require_command uv in preflight_check"
+    assert_fail "the PEP 723 pins match the interpreter running the suite" "rc=$_rc ${_out}"
   fi
-  rm -f "$_out"
 }
 
-_t_ci_provisions_and_caches_uv() {
-  local _flake="$REPO_ROOT/src/flake.nix" _ci="$REPO_ROOT/.github/workflows/ci.yml"
+_t_bootstrap_provisions_uv() {
+  local _flake="$REPO_ROOT/src/flake.nix"
   local _env="$REPO_ROOT/scripts/bootstrap-versions.env"
-  local _mac_bootstrap _linux_bootstrap _ci_extract _out_dir _provision
+  local _mac_bootstrap _linux_bootstrap _out_dir _provision
   local _uv_key=no _mac_derived=no _linux_derived=no
-  local _ci_env=no _ci_cache=no _ci_path=no
   _out_dir=$(mktemp -d)
   _mac_bootstrap="$_out_dir/mac.txt"
   _linux_bootstrap="$_out_dir/linux.txt"
-  _ci_extract="$_out_dir/ci.txt"
   sed -n '/bootstrap-deps = pkgsMac.symlinkJoin/,/};/p' "$_flake" >"$_mac_bootstrap"
   sed -n '/bootstrap-deps = pkgsLinux.symlinkJoin/,/};/p' "$_flake" >"$_linux_bootstrap"
-  cp "$_ci" "$_ci_extract"
   _provision="$(awk -v start='# --- PROVISION: POSIX -----------------------------------------------------' '
     $0 == start { inside = 1; next }
     /^# ---/ { inside = 0 }
@@ -469,47 +449,13 @@ _t_ci_provisions_and_caches_uv() {
   if printf '%s\n' "$_provision" | grep -qE '^NUCLEUS_UV_VERSION='; then _uv_key=yes; fi
   if grep -qF 'bootstrapToolsForPlatform "provision" "darwin"' "$_mac_bootstrap"; then _mac_derived=yes; fi
   if grep -qF 'bootstrapToolsForPlatform "provision" "linux"' "$_linux_bootstrap"; then _linux_derived=yes; fi
-  if grep -qF 'UV_CACHE_DIR:' "$_ci_extract"; then _ci_env=yes; fi
-  if grep -qF 'actions/cache@' "$_ci_extract"; then _ci_cache=yes; fi
-  if grep -qF "path: \${{ env.UV_CACHE_DIR }}" "$_ci_extract"; then _ci_path=yes; fi
-  if [ "$_uv_key" = yes ] && [ "$_mac_derived" = yes ] && [ "$_linux_derived" = yes ] &&
-    [ "$_ci_env" = yes ] && [ "$_ci_cache" = yes ] && [ "$_ci_path" = yes ]; then
-    assert_pass "bootstrap provisions uv on both POSIX runners and CI caches its directory"
+  if [ "$_uv_key" = yes ] && [ "$_mac_derived" = yes ] && [ "$_linux_derived" = yes ]; then
+    assert_pass "bootstrap provisions uv on both POSIX runners"
   else
-    assert_fail "bootstrap provisions uv on both POSIX runners and CI caches its directory" \
-      "env=$_uv_key mac=$_mac_derived linux=$_linux_derived ci_env=$_ci_env ci_cache=$_ci_cache ci_path=$_ci_path"
+    assert_fail "bootstrap provisions uv on both POSIX runners" \
+      "env=$_uv_key mac=$_mac_derived linux=$_linux_derived"
   fi
   rm -rf "$_out_dir"
-}
-
-_t_ci_warm_derives_writing_lint_deps_from_main_py() {
-  local _ci="$REPO_ROOT/.github/workflows/ci.yml"
-  local _warm _has_script _derives_from_main _has_module_warm _hardcoded_in_ci _hardcoded_in_suite _with_pin
-  _warm="$(awk '
-    /- name: Warm uv dependency cache/ { inside = 1 }
-    inside && /^[[:space:]]*- name:/ && !/- name: Warm uv dependency cache/ { inside = 0 }
-    inside { print }
-  ' "$_ci")"
-  _has_script=no
-  _derives_from_main=no
-  _has_module_warm=no
-  _hardcoded_in_ci=no
-  _hardcoded_in_suite=no
-  _with_pin="--with '"
-  if printf '%s\n' "$_warm" | grep -qF -- '--script' && printf '%s\n' "$_warm" | grep -qF 'writing-lint/main.py'; then _has_script=yes; fi
-  if printf '%s\n' "$_warm" | grep -qF 'writing-lint/main.py' && printf '%s\n' "$_warm" | grep -qF 'dependencies'; then _derives_from_main=yes; fi
-  if printf '%s\n' "$_warm" | grep -qF -- '--with' && printf '%s\n' "$_warm" | grep -qF "python -c 'pass'"; then _has_module_warm=yes; fi
-  if printf '%s\n' "$_warm" | grep -qE 'jsonschema==|nltk==|textstat=='; then _hardcoded_in_ci=yes; fi
-  if grep -qF -- "${_with_pin}jsonschema==" "$REPO_ROOT/tests/scripts/writing-lint-tests.sh" ||
-    grep -qF -- "${_with_pin}nltk==" "$REPO_ROOT/tests/scripts/writing-lint-tests.sh" ||
-    grep -qF -- "${_with_pin}textstat==" "$REPO_ROOT/tests/scripts/writing-lint-tests.sh"; then _hardcoded_in_suite=yes; fi
-  if [ "$_has_script" = yes ] && [ "$_derives_from_main" = yes ] && [ "$_has_module_warm" = yes ] &&
-    [ "$_hardcoded_in_ci" = no ] && [ "$_hardcoded_in_suite" = no ]; then
-    assert_pass "CI warm and the test suite derive writing-lint deps from main.py PEP 723"
-  else
-    assert_fail "CI warm and the test suite derive writing-lint deps from main.py PEP 723" \
-      "script=$_has_script derives_from_main=$_derives_from_main module_warm=$_has_module_warm hardcoded_in_ci=$_hardcoded_in_ci hardcoded_in_suite=$_hardcoded_in_suite"
-  fi
 }
 
 _t_per_test_timings_are_always_emitted() {
@@ -534,13 +480,13 @@ PROBE
   fi
 }
 
-_t_uv_leaves_no_dependency_artifacts_in_the_skill_tree() {
+_t_no_dependency_artifacts_in_the_skill_tree() {
   local artifacts
   artifacts="$(find "$SKILL_DIR" -mindepth 1 \( -name '.venv' -o -name 'uv.lock' -o -name '__pycache__' \) -print)"
   if [ -z "$artifacts" ]; then
-    assert_pass "uv leaves no .venv, uv.lock, or __pycache__ in the skill tree"
+    assert_pass "the skill tree contains no .venv, uv.lock, or __pycache__"
   else
-    assert_fail "uv leaves no .venv, uv.lock, or __pycache__ in the skill tree" "$artifacts"
+    assert_fail "the skill tree contains no .venv, uv.lock, or __pycache__" "$artifacts"
   fi
 }
 
@@ -1560,11 +1506,10 @@ _t_boolean_version_is_rejected
 section 3 "corpus probe"
 _t_missing_corpus_error_names_nltk_data
 _t_present_corpus_probe_succeeds
+_t_pep723_pins_match_the_test_interpreter
 section 4 "dependency artifacts"
-_t_uv_leaves_no_dependency_artifacts_in_the_skill_tree
-_t_test_preflight_declares_uv
-_t_ci_provisions_and_caches_uv
-_t_ci_warm_derives_writing_lint_deps_from_main_py
+_t_no_dependency_artifacts_in_the_skill_tree
+_t_bootstrap_provisions_uv
 _t_per_test_timings_are_always_emitted
 
 section 5 "readability analysis"

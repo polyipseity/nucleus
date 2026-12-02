@@ -870,7 +870,7 @@
             # wrapper prepends runtimeInputs to an inherited PATH, so alsa-utils has to
             # be carried here instead of resolving from the ambient systemd user PATH.
             runtimeInputs = [
-              (import ./modules/lib/camilladsp-python.nix { inherit pkgs; })
+              (import ./modules/lib/python-env.nix { inherit pkgs; })
             ]
             ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux [ pkgs.alsa-utils ];
           };
@@ -887,9 +887,10 @@
               pkgs.pinact
               pkgs.powershell
               pkgs.check-jsonschema
-              # WHY: step 10 requires python3 and runs camilladsp-heartbeat.sh --help,
-              # whose Python payload imports PyYAML.
-              (pkgs.python3.withPackages (p: [ p.pyyaml ]))
+              # WHY: one managed Python env for the check, test, and utility runtimes
+              # (step 10/camilladsp heartbeat, harness merge-models, heartbeat suite
+              # fixtures, and writing-lint) so no step guesses a package subset.
+              (import ./modules/lib/python-env.nix { inherit pkgs; })
               pkgs.shfmt
               pkgs.taplo
               treefmtWrapper
@@ -915,8 +916,7 @@
             runtimeInputs = [
               pkgs.ghostscript
               pkgs.perlPackages.ImageExifTool
-              # WHY: the nested harness merge-models verb parses YAML model payloads.
-              (pkgs.python3.withPackages (p: [ p.pyyaml ]))
+              (import ./modules/lib/python-env.nix { inherit pkgs; })
             ];
           };
           nucleus-gc = nucleusApp {
@@ -965,8 +965,7 @@
               pkgs.zsh
               # WHY: android-config-tests needs zip, which Ubuntu does not ship.
               pkgs.zip
-              # WHY: the heartbeat suite parses YAML fixtures, and PATH is exported once.
-              (pkgs.python3.withPackages (p: [ p.pyyaml ]))
+              (import ./modules/lib/python-env.nix { inherit pkgs; })
               treefmtWrapper
             ];
           };

@@ -21,6 +21,8 @@ The module entry point needs the same dependencies installed and `<skill-dir>` o
 PYTHONPATH=<skill-dir> python -m writing_lint --mode files path/to/file.md
 ```
 
+The managed interpreter also carries the pinned packages, so `python3 <skill-dir>/main.py` works without uv.
+
 ## Quick reference
 
 ```bash
@@ -120,4 +122,4 @@ Per-repo config lives at `.agents/skills/writing-lint/config.json` and uses `ver
 - Passing `--mode md` expecting a scope change; use `--scope md`.
 - Expecting a code fence to be checked as prose, or a conservative rewrite without `--conservative`.
 - Treating `binary-skipped` and `unknown-format` as one warning type.
-- Expecting `python -m writing_lint` to resolve dependencies without the pinned environment.
+- Expecting an ambient Python to carry the pinned packages; the managed interpreter does, and the test suite's drift guard compares its versions with the PEP 723 block.

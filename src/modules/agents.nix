@@ -80,7 +80,7 @@ let
 
   # WHY: merge-harness-models.py imports PyYAML, which the bare python3 attr
   # does not carry. The check pipeline already depends on the same package set.
-  harnessModelsPython = pkgs.python3.withPackages (p: [ p.pyyaml ]);
+  harnessModelsPython = import ./lib/python-env.nix { inherit pkgs; };
 
 in
 {

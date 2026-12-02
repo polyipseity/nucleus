@@ -188,19 +188,16 @@ preflight_check() {
   require_command xargs
   require_command jq
   require_command check-jsonschema
-  # WHY: writing-lint-tests.sh runs PEP 723 scripts through uv. Failing here
-  # names the missing tool once instead of hiding it in a slow parallel suite.
-  require_command uv
   # WHY: the camilladsp heartbeat suite parses YAML fixtures, so declaring it here
   # fails the pipeline once, up front, instead of as one suite among many in step 05.
   # The module probe is a second line because require_command tests command presence only.
   require_command python3
-  if ! python3 -c 'import yaml' >/dev/null 2>&1; then
-    error "python3 cannot import yaml (PyYAML missing from the test runtime)"
-    error "hint: rerun with a runtime that provides PyYAML and bash >= 4, for example:"
+  if ! python3 -c 'import yaml, jsonschema, nltk, textstat' >/dev/null 2>&1; then
+    error "python3 is missing a package the test runtime needs (PyYAML, jsonschema, nltk, textstat)"
+    error "hint: rerun with a runtime that provides PyYAML, jsonschema, nltk, and textstat, for example:"
     # shellcheck disable=SC2016 # reason: show literal $USER/$PATH in copy-pastable remediation
     error '  PATH="/etc/profiles/per-user/$USER/bin:/run/current-system/sw/bin:$PATH" /run/current-system/sw/bin/bash ./scripts/test.sh'
-    die "test preflight failed: python3 cannot import yaml"
+    die "test preflight failed: python3 is missing required packages"
   fi
 }
 
