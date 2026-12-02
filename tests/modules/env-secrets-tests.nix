@@ -37,6 +37,44 @@ let
     builtins.elemAt parts (builtins.length parts - 1);
   pairPattern = pair: builtins.match "^/run/secrets\\.d/15/[a-z0-9_]+:[A-Z][A-Z0-9_]*$" pair;
 
+  # One list drives both the count and the presence assertion, so a catalog entry
+  # without an expectation fails as one message instead of two that disagree.
+  expectedProviders = [
+    {
+      name = "env_key_ai_cline";
+      envVar = "KEY_AI_CLINE";
+    }
+    {
+      name = "env_key_ai_command_code";
+      envVar = "KEY_AI_COMMAND_CODE";
+    }
+    {
+      name = "env_key_ai_opencode_go";
+      envVar = "KEY_AI_OPENCODE_GO";
+    }
+    {
+      name = "env_key_ai_opencode_zen";
+      envVar = "KEY_AI_OPENCODE_ZEN";
+    }
+    {
+      name = "env_key_ai_openrouter";
+      envVar = "KEY_AI_OPENROUTER";
+    }
+    {
+      name = "env_litellm_master_key";
+      envVar = "LITELLM_MASTER_KEY";
+    }
+    {
+      name = "env_redis_password";
+      envVar = "REDIS_PASSWORD";
+    }
+    {
+      name = "env_redis_user_litellm_password";
+      envVar = "REDIS_USER_LITELLM_PASSWORD";
+    }
+  ];
+  expectedCount = builtins.length expectedProviders;
+
 in
 {
   # === Schema structure ===
@@ -80,42 +118,13 @@ in
   # === Expected key count and providers ===
 
   test_key_count = assert' (
-    builtins.length entries == 7
-  ) "env-secrets must contain exactly 7 entries";
+    builtins.length entries == expectedCount
+  ) "env-secrets must contain exactly ${toString expectedCount} entries";
 
   test_expected_providers_present = assert' (builtins.all
     (expected: builtins.any (e: e.name == expected.name && e.envVar == expected.envVar) entries)
-    [
-      {
-        name = "env_key_ai_cline";
-        envVar = "KEY_AI_CLINE";
-      }
-      {
-        name = "env_key_ai_command_code";
-        envVar = "KEY_AI_COMMAND_CODE";
-      }
-      {
-        name = "env_key_ai_opencode_go";
-        envVar = "KEY_AI_OPENCODE_GO";
-      }
-      {
-        name = "env_key_ai_opencode_zen";
-        envVar = "KEY_AI_OPENCODE_ZEN";
-      }
-      {
-        name = "env_key_ai_openrouter";
-        envVar = "KEY_AI_OPENROUTER";
-      }
-      {
-        name = "env_redis_password";
-        envVar = "REDIS_PASSWORD";
-      }
-      {
-        name = "env_redis_user_litellm_password";
-        envVar = "REDIS_USER_LITELLM_PASSWORD";
-      }
-    ]
-  ) "all 7 expected entries with correct envVar mappings must be present";
+    expectedProviders
+  ) "all ${toString expectedCount} expected entries with correct envVar mappings must be present";
 
   # === Consumer scoping ===
 
