@@ -411,6 +411,12 @@ in
         # check-suppress:config-method: method 1 (writable symlink) -- src/users/default/iterm2/DynamicProfiles/default-profile.json via iterm2.nix
         "Default Bookmark Guid" = "9B6E253F-0528-4F8A-A025-4FD279C73DB1";
         AICompletionsEnabled = false;
+        # WHY: hold-to-quit is not an iTerm2 3.7.3 capability; the binary exposes
+        # only PromptOnQuit, ConfirmQuitPreferenceEnabled, and QuitWhenAllWindowsClosed,
+        # and has zero hold-related quit strings.
+        "PromptOnQuit" = true;
+        "PromptOnQuitEvenIfThereAreNoWindows" = true;
+        "QuitWhenAllWindowsClosed" = true;
         # Allow clipboard access from terminal applications.
         "AllowClipboardAccess" = true;
         # Supports shell integration without a full app launch.
