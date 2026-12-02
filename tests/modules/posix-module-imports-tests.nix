@@ -101,7 +101,7 @@ let
   # needed. `users` is a module ARGUMENT (the managed user attrs the group grant
   # iterates) and is distinct from the `users` OPTION the module writes to.
   # The host is selected purely by the pkgs passed in: sops.nix reads
-  # stdenv.isDarwin, so linuxPkgs yields the NixOS shape (the nucleus-sops group
+  # stdenv.hostPlatform.isDarwin, so linuxPkgs yields the NixOS shape (the nucleus-sops group
   # and a group: owner spec) and darwinPkgs yields the macOS shape (no group, a
   # user: owner spec). Verified by fault injection: pointing the darwin eval at
   # linuxPkgs fails the group assertion, so the two evals really do differ.
