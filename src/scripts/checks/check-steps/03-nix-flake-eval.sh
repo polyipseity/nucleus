@@ -279,7 +279,7 @@ run_nix_flake_eval() {
 # WHY: both accepted upstream answers put the quoted probe name directly after
 # the phrase, so the match pins that adjacency. The runner's nix.conf carries
 # settings this nix does not know and warns about them on every run
-# (`.github/workflows/ci.yml:82`), so unrelated warning text must not classify a
+# (the `Install Nix (POSIX)` step's `nix.conf` in `.github/workflows/ci.yml`), so unrelated warning text must not classify a
 # broken probe as upstream and switch the check off.
 nix_conf_flavor_state() { # <host> <state-var> <probe-stderr-var>
   local _ncfs_host="$1"

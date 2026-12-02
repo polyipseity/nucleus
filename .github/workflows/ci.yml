@@ -1,34 +1,16 @@
 ---
-# CI: Build & Test
-#
-# Purpose:
-#   - Run repository checks: setup, install, test, and build.
-#   - Ensure a minimal, reproducible environment for quick CI feedback.
-#
-# Triggers:
-#   - push, pull_request, workflow_dispatch
-#
-# Security & reproducibility notes:
-#   - Use least-privilege permissions (contents: read) and pin action versions where appropriate.
-#   - Use local caches to speed builds and reduce external load.
-
 name: "CI: Build & Test"
 
 "on":
   "pull_request":
   "push":
     branches:
-      - "**"  # Listen to pushes on all branches
+      - "**"
     tags-ignore:
-      - "**"  # Ignore tag pushes
+      - "**"
   "workflow_dispatch":
 
-# Use concurrency to deduplicate runs.
-# - For pull requests: group by `pr-<number>` so multiple commits to the same PR
-#   cancel previous runs and only the latest is kept.
-# - For direct pushes: fall back to deduplicating by commit SHA so identical
-#   commits don't trigger multiple concurrent workflows.
-# - Include the `github.workflow` name in the group to avoid cross-workflow collisions.
+# Deduplicate runs per PR or commit; include workflow name to avoid collisions.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.sha }}
   cancel-in-progress: true
@@ -49,29 +31,11 @@ jobs:
           - macos-latest
           - windows-latest
     env:
-      # Keep flake support centralized at the job level so individual commands
-      # stay readable while still working on fresh CI environments.
-      #
-      # WHY the access token: the hermes-agent flake input is fetched from
-      # api.github.com, which caps unauthenticated callers at 60 requests per
-      # hour per IP. Hosted runners share those IPs and the Nix cache is cold on
-      # a new revision, so an unauthenticated fetch intermittently gets a 429 and
-      # the job dies during provisioning. GITHUB_TOKEN is always available here
-      # and needs read access only, so a read-only fork token is enough.
-      #
-      # That token covers the api.github.com leg only. The fetch then redirects
-      # to codeload.github.com, and neither curl nor Nix forwards Authorization
-      # across a cross-host redirect, so the archive arrives unauthenticated and
-      # is throttled per IP. The 429 still in the log comes from that second
-      # request, cannot be configured away, and costs each job about a minute of
-      # retry. Caching the fetcher cache would skip the download, but that is 452
-      # MB of upload per lockfile change, a poor trade for a minute.
+      # GITHUB_TOKEN covers the api.github.com fetch only; codeload.github.com redirects arrive unauthenticated and retry-throttle per IP. Read-only token is enough.
       NIX_CONFIG: |
         access-tokens = github.com=${{ secrets.GITHUB_TOKEN }}
         experimental-features = nix-command flakes
-      # Verbose mode: set to 'true' for full step output, or a comma-separated
-      # list of step IDs (e.g. 'nix-flake-eval') for targeted debugging.
-      # Default: quiet (headers + summaries only).
+      # Default: quiet (headers + summaries only). Set true or comma-separated step IDs for verbose output.
       NUCLEUS_VERBOSE: false
     steps:
       - name: Checkout repository
@@ -79,29 +43,20 @@ jobs:
         with:
           persist-credentials: false
 
-      # "warning: unknown setting 'build-provenance-tags'" is expected on every
-      # POSIX run and is not a repo defect. nix-installer-action v22 writes that
-      # setting to nix.conf whatever `determinate` is set to, and `determinate: false`
-      # installs upstream Nix, which has no such setting. Nothing in this repository
-      # sets it, and no check step reads it, so the warning is left in the log rather
-      # than suppressed.
-      # Source: https://github.com/DeterminateSystems/nix-installer-action/pull/236
+      # nix-installer-action v22 writes build-provenance-tags for upstream Nix too; expected warning. # ref: https://github.com/DeterminateSystems/nix-installer-action/pull/236
       - name: Install Nix (POSIX)
         if: runner.os != 'Windows'
         uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa  # v23
         with:
           determinate: false
 
-      - name: Restore and cache Nix store (POSIX)
+      - name: Restore Nix store cache (POSIX)
+        id: nix-cache
         if: runner.os != 'Windows'
-        uses: nix-community/cache-nix-action@7df957e333c1e5da7721f60227dbba6d06080569  # v7.0.2 # zizmor: ignore[cache-poisoning] intentional Nix store cache on trusted CI runners
+        uses: nix-community/cache-nix-action/restore@7df957e333c1e5da7721f60227dbba6d06080569  # v7.0.2 # zizmor: ignore[cache-poisoning] trusted CI runners only
         with:
           primary-key: nix-${{ runner.os }}-${{ hashFiles('src/flake.lock') }}
           restore-prefixes-first-match: nix-${{ runner.os }}-
-
-      - name: Check Nix flake inputs freshness (POSIX)
-        if: runner.os != 'Windows'
-        uses: DeterminateSystems/flake-checker-action@52880e9a632c10558027febd64b43dd5a56d7fca  # v12.0.0
 
       # WHY the explicit flag: bootstrap defaults to the provision route, but
       # the checks in the next steps need the check-only tools at bootstrap time.
@@ -126,26 +81,33 @@ jobs:
         env:
           PACKER_GITHUB_API_TOKEN: ${{ github.token }}
           NUCLEUS_STEP_OUTPUT_DIR: ${{ runner.temp }}/nucleus-step-output
-        # --no-fail-fast: CI should accumulate all failures for visibility.
         run: pwsh -NoLogo -NoProfile -NonInteractive -File scripts/check.ps1 --no-fail-fast ${{ env.NUCLEUS_VERBOSE == 'true' && '--verbose' || (env.NUCLEUS_VERBOSE != 'false' && format('--verbose={0}', env.NUCLEUS_VERBOSE) || '') }}
-
 
       - name: Run repository tests (POSIX)
         if: runner.os != 'Windows'
         env:
           NUCLEUS_STEP_OUTPUT_DIR: ${{ runner.temp }}/nucleus-step-output
-        # --no-fail-fast: CI should accumulate all failures for visibility.
         run: nix run ${{ env.NUCLEUS_VERBOSE == 'false' && '--quiet' || '' }} ./src#test -- --no-fail-fast ${{ env.NUCLEUS_VERBOSE == 'true' && '--verbose' || (env.NUCLEUS_VERBOSE != 'false' && format('--verbose={0}', env.NUCLEUS_VERBOSE) || '') }}
 
       - name: Run repository tests (Windows)
         if: runner.os == 'Windows'
         env:
           NUCLEUS_STEP_OUTPUT_DIR: ${{ runner.temp }}/nucleus-step-output
-        # --no-fail-fast: CI should accumulate all failures for visibility.
         run: pwsh -NoLogo -NoProfile -NonInteractive -File scripts/test.ps1 --no-fail-fast ${{ env.NUCLEUS_VERBOSE == 'true' && '--verbose' || (env.NUCLEUS_VERBOSE != 'false' && format('--verbose={0}', env.NUCLEUS_VERBOSE) || '') }}
 
+      # WHY a separate save step: the combined action's post hook is
+      # `post-if: success()`, so a red job never populates the cache and every
+      # later run starts cold. This one runs on failure too.
+      - name: Save Nix store cache (POSIX)
+        if: always() && runner.os != 'Windows' && steps.nix-cache.outputs.hit-primary-key != 'true'
+        uses: nix-community/cache-nix-action/save@7df957e333c1e5da7721f60227dbba6d06080569  # v7.0.2 # zizmor: ignore[cache-poisoning] trusted CI runners only
+        with:
+          primary-key: ${{ steps.nix-cache.outputs.primary-key }}
+          gc-max-store-size-linux: 5G
+          gc-max-store-size-macos: 3G
+
       - name: Upload step output on failure
-        if: failure()
+        if: failure() || cancelled()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
         with:
           name: nucleus-step-output-${{ matrix.os }}

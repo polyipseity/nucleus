@@ -152,16 +152,9 @@ _run_parallel_script_tests() {
     . "$repo_root/src/scripts/lib/step-runner.sh"
     run_one() {
       if [ "$base" = "nucleus-apps-smoke-tests.sh" ]; then
-        . "$repo_root/src/scripts/lib/step-runner.sh"
-        if [ "$quiet_mode" = true ]; then
-          nucleus_nix_locked bash "$script"
-        else
-          nucleus_nix_locked bash "$script"
-        fi
+        nucleus_nix_locked bash "$script"
       elif [ "${base##*.}" = "ps1" ]; then
         pwsh -NoProfile -File "$script"
-      elif [ "$quiet_mode" = true ]; then
-        bash "$script"
       else
         bash "$script"
       fi

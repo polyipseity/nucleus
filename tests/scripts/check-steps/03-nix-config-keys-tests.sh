@@ -239,7 +239,7 @@ test_unrelated_unknown_setting_warning_does_not_classify_the_probe() {
   local out rc=0 calls=""
   make_fixture
   # The runner's own nix.conf carries a setting this nix does not know and warns
-  # about it on every run (`.github/workflows/ci.yml:82`), so the probe's stderr
+  # about it on every run (the `Install Nix (POSIX)` step's `nix.conf` in `.github/workflows/ci.yml`), so the probe's stderr
   # can hold an `unknown setting` warning about another name before its real
   # failure. Only the classified phrase with the quoted probe name inline counts
   # as the upstream answer; anything else is a broken probe that must fail loudly
