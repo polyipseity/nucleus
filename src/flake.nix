@@ -41,7 +41,7 @@
     nix-homebrew.url = "github:zhaofengli/nix-homebrew";
     nix-homebrew.inputs.brew-src.follows = "brew-src";
     brew-src = {
-      url = "github:Homebrew/brew/7.0.13";
+      url = "github:Homebrew/brew/7.0.16";
       flake = false;
     };
     homebrew-core = {
