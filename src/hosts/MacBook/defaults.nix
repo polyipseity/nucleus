@@ -90,7 +90,10 @@ in
           "with" = w;
         }) autocorrectWords;
 
-        TISCapslockLanguageSwitch = false;
+        # WHY: the old Caps Lock language-switch default had no effect on this OS;
+        # TISIsRomanSwitchEnabled() follows TISRomanSwitchState only (measured:
+        # value 1 => enabled 1, value 0 => enabled 0, regardless of that old key).
+        TISRomanSwitchState = 0;
       };
 
       "com.apple.ActivityMonitor" = {
