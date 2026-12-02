@@ -49,14 +49,25 @@ def _find_prop_in_items(items_elem, item_path, prop_name):
     return None
 
 
-def _set_value(prop_elem, value):
-    """Set or replace the <value> text within a <prop>."""
+def _current_value(prop_elem):
+    """Return the current text value of a <prop>, normalizing empty to ''."""
     value_elem = prop_elem.find("value")
-    if value_elem is not None:
-        value_elem.text = value
-    else:
+    if value_elem is None:
+        return None
+    return value_elem.text or ""
+
+
+def _set_value(prop_elem, value):
+    """Set or replace the <value> text within a <prop>. Return True if changed."""
+    desired = value or ""
+    current = _current_value(prop_elem)
+    if current == desired:
+        return False
+    value_elem = prop_elem.find("value")
+    if value_elem is None:
         value_elem = ET.SubElement(prop_elem, "value")
-        value_elem.text = value
+    value_elem.text = value
+    return True
 
 
 def _ensure_item(items_elem, item_path):
@@ -73,8 +84,10 @@ def merge_entries(xcu_path, entries):
     """Merge entries into the XCU file at xcu_path.
 
     entries: list of (path, name, value) tuples.
+    Return True when the file was written.
     """
     xcu_file = Path(xcu_path)
+    changed = False
 
     if xcu_file.exists():
         tree = ET.parse(xcu_file)
@@ -84,23 +97,29 @@ def merge_entries(xcu_path, entries):
         )
         if items_elem is None:
             items_elem = ET.SubElement(root, f"{{{NS['oor']}}}items")
+            changed = True
     else:
         xcu_file.parent.mkdir(parents=True, exist_ok=True)
         root = ET.fromstring(XCU_HEADER)
         items_elem = root
         tree = ET.ElementTree(root)
+        changed = True
 
     for item_path, prop_name, value in entries:
         prop = _find_prop_in_items(items_elem, item_path, prop_name)
         if prop is not None:
-            _set_value(prop, value)
+            if _set_value(prop, value):
+                changed = True
         else:
             item = _ensure_item(items_elem, item_path)
             prop = ET.SubElement(item, "prop")
             prop.set(f"{{{NS['oor']}}}name", prop_name)
-            _set_value(prop, value)
+            if _set_value(prop, value):
+                changed = True
 
-    tree.write(xcu_file, xml_declaration=True, encoding="UTF-8")
+    if changed:
+        tree.write(xcu_file, xml_declaration=True, encoding="UTF-8")
+    return changed
 
 
 def main():

@@ -120,6 +120,38 @@ test_empty_string_value() {
   fi
 }
 
+# ── Test: idempotent no-op when values already hold ──────────────────
+test_idempotent_noop() {
+  local xcu="$TMPDIR_TEST/idempotent.xcu"
+  "$PYTHON3" "$MERGE_SCRIPT" "$xcu" \
+    "/org.openoffice.Office.Common/Misc|FirstRun|false" \
+    "/org.openoffice.Setup/Product|WhatsNewDialog|false" 2>&1
+
+  local before_hash after_hash before_mtime after_mtime
+  before_hash="$(shasum "$xcu" | awk '{print $1}')"
+  before_mtime="$(stat -f %m "$xcu" 2>/dev/null || stat -c %Y "$xcu")"
+
+  sleep 1
+  "$PYTHON3" "$MERGE_SCRIPT" "$xcu" \
+    "/org.openoffice.Office.Common/Misc|FirstRun|false" \
+    "/org.openoffice.Setup/Product|WhatsNewDialog|false" 2>&1
+
+  after_hash="$(shasum "$xcu" | awk '{print $1}')"
+  after_mtime="$(stat -f %m "$xcu" 2>/dev/null || stat -c %Y "$xcu")"
+
+  if [ "$before_hash" = "$after_hash" ]; then
+    assert_pass "idempotent_noop: second run leaves file byte-identical"
+  else
+    assert_fail "idempotent_noop: second run leaves file byte-identical" "hash changed"
+  fi
+
+  if [ "$before_mtime" = "$after_mtime" ]; then
+    assert_pass "idempotent_noop: second run leaves mtime unchanged"
+  else
+    assert_fail "idempotent_noop: second run leaves mtime unchanged" "mtime $before_mtime -> $after_mtime"
+  fi
+}
+
 # ── Test: welcome suppression entries land, everything else untouched ──
 test_welcome_suppression_entries() {
   local xcu="$TMPDIR_TEST/welcome.xcu"
@@ -174,6 +206,17 @@ test_welcome_suppression_live_xcu() {
   "$PYTHON3" "$MERGE_SCRIPT" "$after" \
     "/org.openoffice.Office.Common/Misc|FirstRun|false" \
     "/org.openoffice.Setup/Product|WhatsNewDialog|false" 2>&1
+
+  # Canonicalize through the same serializer so the diff reflects content
+  # changes, not formatting differences between LibreOffice and ElementTree.
+  "$PYTHON3" - "$before" "$after" <<'PY'
+import sys, xml.etree.ElementTree as ET
+for path in sys.argv[1:]:
+    ET.register_namespace('oor', 'http://openoffice.org/2001/registry')
+    ET.register_namespace('xlink', 'http://www.w3.org/1999/xlink')
+    tree = ET.parse(path)
+    tree.write(path, xml_declaration=True, encoding='UTF-8')
+PY
 
   if grep 'FirstRun' "$after" | grep -q '>false<'; then
     assert_pass "welcome_live_xcu: FirstRun set to false"
@@ -233,6 +276,7 @@ test_update_existing_value
 test_insert_prop_into_existing_item
 test_create_new_item
 test_empty_string_value
+test_idempotent_noop
 test_welcome_suppression_entries
 test_welcome_suppression_live_xcu
 

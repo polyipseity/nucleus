@@ -287,6 +287,11 @@ in
     # Merge applies managed metadata-stripping defaults while preserving
     # any user-configured settings outside managed keys.
     home.activation.mergeLibreofficeXcu = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+      if "${
+        if pkgs.stdenv.hostPlatform.isDarwin then "/usr/bin/pgrep" else "${pkgs.procps}/bin/pgrep"
+      }" -x soffice >/dev/null; then
+        printf '%s\n' "merge-libreoffice-xcu: warning: LibreOffice is running; managed XCU entries may be overwritten when it exits. Quit LibreOffice, then re-run nucleus-apply." >&2 # check-suppress:suppression_doc: best-effort warning; merge still runs because a running LibreOffice may overwrite the profile on exit
+      fi
       "${activationBundle}/src/scripts/configs/merge-libreoffice-xcu.sh" \
         "${pkgs.python3}/bin/python3" \
         "${
