@@ -46,19 +46,19 @@
   },
   "pi": {
     "@getpipher/vision": "0.5.3",
-    "@juicesharp/rpiv-ask-user-question": "2.15.0",
-    "@narumitw/pi-plan-mode": "0.59.4",
-    "@narumitw/pi-usage": "0.68.1",
+    "@juicesharp/rpiv-ask-user-question": "2.16.0",
+    "@narumitw/pi-plan-mode": "0.64.0",
+    "@narumitw/pi-usage": "0.70.5",
     "better-custom": "0.4.2",
     "pi-background-tasks": "2.6.10",
     "pi-extmgr": "0.4.2",
-    "pi-goal-x": "0.34.0",
+    "pi-goal-x": "0.35.5",
     "pi-memory": "0.4.2",
-    "pi-powerline-footer": "0.21.0",
-    "pi-provider-litellm": "4.5.0",
+    "pi-powerline-footer": "0.22.0",
+    "pi-provider-litellm": "4.9.0",
     "pi-simplify": "0.2.3",
-    "pi-subagents": "0.82.1",
-    "pi-web-access": "0.44.0"
+    "pi-subagents": "0.90.0",
+    "pi-web-access": "0.48.0"
   },
   "psgallery": {
     "PSScriptAnalyzer": "1.25.0",
