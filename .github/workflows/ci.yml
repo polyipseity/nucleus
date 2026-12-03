@@ -103,6 +103,14 @@ jobs:
       # below bounds growth. The purge must be prefix-based because
       # `purge-primary-key: always` cannot match a key that does not exist on
       # a miss.
+      # WHY: CI run 47060402660 showed tar aborting on root-owned
+      # /nix/store/*-scripts.lock with "Cannot open: Permission denied".
+      # These stale lock files are left by prior Nix builds and must be
+      # removed before cache save so tar can archive the store.
+      - name: Remove stale Nix store lock files (POSIX)
+        if: always() && runner.os != 'Windows'
+        run: sudo find /nix/store -maxdepth 1 -name '*-scripts.lock' -delete
+
       - name: Save Nix store cache (POSIX)
         id: nix-save
         if: always() && github.ref == 'refs/heads/main' && runner.os != 'Windows' && steps.nix-cache.outputs.hit-primary-key != 'true'
