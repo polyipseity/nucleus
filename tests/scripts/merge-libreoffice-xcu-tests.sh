@@ -120,6 +120,20 @@ test_empty_string_value() {
   fi
 }
 
+mtime_of() {
+  local _mtime
+  # GNU `stat -f` means --file-system and exits 0, so never branch on exit
+  # status alone. Validate both candidates as bare integers.
+  for _mtime in "$(stat -c %Y "$1" 2>/dev/null)" "$(stat -f %m "$1" 2>/dev/null)"; do
+    case "$_mtime" in
+    '' | *[!0-9]*) continue ;;
+    esac
+    printf '%s' "$_mtime"
+    return 0
+  done
+  return 1
+}
+
 # ── Test: idempotent no-op when values already hold ──────────────────
 test_idempotent_noop() {
   local xcu="$TMPDIR_TEST/idempotent.xcu"
@@ -129,7 +143,7 @@ test_idempotent_noop() {
 
   local before_hash after_hash before_mtime after_mtime
   before_hash="$(shasum "$xcu" | awk '{print $1}')"
-  before_mtime="$(stat -f %m "$xcu" 2>/dev/null || stat -c %Y "$xcu")"
+  before_mtime="$(mtime_of "$xcu")"
 
   sleep 1
   "$PYTHON3" "$MERGE_SCRIPT" "$xcu" \
@@ -137,7 +151,7 @@ test_idempotent_noop() {
     "/org.openoffice.Setup/Product|WhatsNewDialog|false" 2>&1
 
   after_hash="$(shasum "$xcu" | awk '{print $1}')"
-  after_mtime="$(stat -f %m "$xcu" 2>/dev/null || stat -c %Y "$xcu")"
+  after_mtime="$(mtime_of "$xcu")"
 
   if [ "$before_hash" = "$after_hash" ]; then
     assert_pass "idempotent_noop: second run leaves file byte-identical"
@@ -145,10 +159,14 @@ test_idempotent_noop() {
     assert_fail "idempotent_noop: second run leaves file byte-identical" "hash changed"
   fi
 
-  if [ "$before_mtime" = "$after_mtime" ]; then
-    assert_pass "idempotent_noop: second run leaves mtime unchanged"
-  else
-    assert_fail "idempotent_noop: second run leaves mtime unchanged" "mtime $before_mtime -> $after_mtime"
+  # Mtime is only a stable signal when the content is unchanged; a rewrite can
+  # land in the same second on second-resolution filesystems.
+  if [ "$before_hash" = "$after_hash" ]; then
+    if [ "$before_mtime" = "$after_mtime" ]; then
+      assert_pass "idempotent_noop: second run leaves mtime unchanged"
+    else
+      assert_fail "idempotent_noop: second run leaves mtime unchanged" "mtime $before_mtime -> $after_mtime"
+    fi
   fi
 }
 
