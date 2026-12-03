@@ -49,7 +49,7 @@ Recovery:
 
 1. Read the hook output to identify the root cause.
 2. If an auto-formatting hook modified staged files, tell the user to re-stage them: `git add <files>`.
-3. If a lint/validation hook rejected the message, identify the format issue (add type prefix, wrap lines at 72 chars).
+3. If a lint/validation hook rejected the message, identify the format issue (add type prefix, wrap lines at 100 chars (the commitlint config's enforced `body-max-line-length` limit)).
 4. Recommend retry with a fresh `git commit`. NEVER recommend `git commit --amend`.
 
 ## Concrete failure modes

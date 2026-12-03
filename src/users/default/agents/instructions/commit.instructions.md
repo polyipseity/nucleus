@@ -24,7 +24,7 @@ Commitlint validates structure only; content quality is governed here plus the `
 - Run `writing-lint` on the drafted subject and any body as the deterministic gate (see `authoring.instructions.md`), before the `humanizer` pass.
 - Invoke the `humanizer` skill on every drafted message and apply its filler, AI-vocabulary, rule-of-three, and generic-conclusion checks (skip promotional-language checks, which do not apply to commits).
 - Subject line is the default: around 50 chars, a concrete verb plus object, no filler words.
-- A body is allowed only when the change is non-obvious (rationale not evident from the diff) and/or very large (touches many files or subsystems). Body lines stay at 72 chars or fewer and explain why; never enumerate files or changes.
+- A body is allowed only when the change is non-obvious (rationale not evident from the diff) and/or very large (touches many files or subsystems). Body lines stay at 100 chars or fewer (the commitlint config's enforced `body-max-line-length` limit) and explain why; never enumerate files or changes.
 - Footer (`BREAKING CHANGE`, `Refs`, ticket) only when relevant.
 
 Bad: `feat: add new feature for handling user authentication and improve error messages and update tests`. Good: `feat(auth): add session expiry handling`.
