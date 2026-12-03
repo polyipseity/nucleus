@@ -626,17 +626,29 @@ export function getCachedServerWindow(agentDir: string, provider: string, modelI
   return { value: entry.value, source: entry.source, reason: entry.reason };
 }
 
+interface FetchError {
+  kind: "fetch-error";
+  status: number | null;
+  message: string;
+}
+
+function isFetchError(value: unknown): value is FetchError {
+  return typeof value === "object" && value !== null && (value as FetchError).kind === "fetch-error";
+}
+
 async function fetchJson(
   url: string,
   init: RequestInit,
   fetchImpl: ServerFetch,
   timeoutMs: number,
-): Promise<unknown> {
+): Promise<unknown | FetchError> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const response = await fetchImpl(url, { ...init, signal: controller.signal });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    if (!response.ok) {
+      return { kind: "fetch-error", status: response.status, message: `HTTP ${response.status}` };
+    }
     return (await response.json()) as unknown;
   } finally {
     clearTimeout(timer);
@@ -674,13 +686,19 @@ export async function probeServerContext(
   const init: RequestInit = { method: "GET", headers };
 
   try {
-    const modelsBody = await fetchJson(endpointUrl(baseUrl, "/models"), init, fetchImpl, timeoutMs);
-    const fromModels = parseServerContextFromModels(modelsBody, model.id);
+    const modelsResult = await fetchJson(endpointUrl(baseUrl, "/models"), init, fetchImpl, timeoutMs);
+    if (isFetchError(modelsResult)) {
+      return { value: null, source: "unset", reason: modelsResult.message };
+    }
+    const fromModels = parseServerContextFromModels(modelsResult, model.id);
     if (fromModels !== null) return { value: fromModels, source: "live" };
 
     try {
-      const infoBody = await fetchJson(endpointUrl(baseUrl, "/model/info"), init, fetchImpl, timeoutMs);
-      const fromInfo = parseServerContextFromModelInfo(infoBody, model.id);
+      const infoResult = await fetchJson(endpointUrl(baseUrl, "/model/info"), init, fetchImpl, timeoutMs);
+      if (isFetchError(infoResult)) {
+        return { value: null, source: "unset", reason: infoResult.message };
+      }
+      const fromInfo = parseServerContextFromModelInfo(infoResult, model.id);
       if (fromInfo !== null) return { value: fromInfo, source: "live" };
     } catch {
       // /model/info is optional; absence leaves the /models result as authoritative miss.

@@ -1676,6 +1676,14 @@ describe("server context limit", () => {
     expect(notOk.source).toBe("unset");
     expect(notOk.reason).toContain("503");
 
+    const badRequest = await probeServerContext(
+      { provider: "opencode-go", id: "glm-5.1", api: "openai-completions", baseUrl: "https://example.invalid/v1" },
+      { fetch: async () => new Response("bad request", { status: 400 }) },
+    );
+    expect(badRequest.value).toBeNull();
+    expect(badRequest.source).toBe("unset");
+    expect(badRequest.reason).toBe("HTTP 400");
+
     const unsupported = await probeServerContext({ provider: "x", id: "y", api: "anthropic-messages" });
     expect(unsupported.value).toBeNull();
     expect(unsupported.reason).toContain("unsupported");
