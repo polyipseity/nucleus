@@ -12,6 +12,7 @@ It never writes to the repository.
 import argparse
 import importlib.util
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -178,6 +179,26 @@ def _model_map(payload: Any, label: str) -> dict[str, Any] | None:
     raise DriftError(f"{label}: models must be a mapping or a list")
 
 
+def _check_pi_api_key(
+    payload: Any,
+    label: str,
+    errors: list[str],
+) -> None:
+    """Validate that the pi payload uses env interpolation for apiKey, not a literal sk- key."""
+    if not isinstance(payload, dict):
+        return
+    api_key = payload.get("apiKey")
+    if not isinstance(api_key, str):
+        return
+    if api_key == "${LITELLM_MASTER_KEY}":
+        return
+    # Literal sk- keys are prohibited in tracked pi payloads.
+    if re.match(r"^sk-[A-Za-z0-9-]{4,}$", api_key):
+        errors.append(
+            f"{label}: apiKey uses a literal sk- key; must be ${{LITELLM_MASTER_KEY}}"
+        )
+
+
 def _check_payload(
     root: Path,
     entry: dict[str, Any],
@@ -191,6 +212,9 @@ def _check_payload(
     except DriftError as exc:
         errors.append(str(exc))
         return
+
+    if label == "pi":
+        _check_pi_api_key(payload, label, errors)
 
     if models is None:
         if label == "claude":

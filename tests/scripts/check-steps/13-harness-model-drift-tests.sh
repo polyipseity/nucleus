@@ -242,6 +242,21 @@ PY
   remove_tree "$FIXTURE"
 }
 
+test_pi_literal_api_key_fails() {
+  make_fixture pi-literal-key
+  mutate_json "$FIXTURE/src/users/default/pi/litellm-models.json" \
+    "data['apiKey'] = 'sk-test-master-key'"
+  local out="$WORK/pi-literal.out"
+  local rc
+  rc="$(run_validator "$FIXTURE" "$out")"
+  if [ "$rc" -ne 0 ] && grep -q 'pi: apiKey uses a literal sk- key' "$out"; then
+    assert_pass "a literal sk- apiKey in the pi payload fails"
+  else
+    assert_fail "a literal sk- apiKey in the pi payload fails" "rc=$rc output=[$(cat "$out")]"
+  fi
+  remove_tree "$FIXTURE"
+}
+
 test_registry_id_missing_from_capabilities_fails() {
   make_fixture registry
   mutate_json "$FIXTURE/src/modules/configs/harness-capabilities.json" \
@@ -379,6 +394,7 @@ test_vscode_suffixed_live_path_fails
 test_vscode_duplicate_live_path_fails
 test_claude_stale_pin_fails
 test_codex_stale_pin_fails
+test_pi_literal_api_key_fails
 
 section 3 "registry drift"
 test_registry_id_missing_from_capabilities_fails
