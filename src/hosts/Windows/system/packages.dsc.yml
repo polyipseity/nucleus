@@ -778,3 +778,27 @@ properties:
       settings:
         id: Zoom.Zoom
         source: winget
+
+    - resource: Microsoft.WinGet.Client/Package
+      directives:
+        description: >-
+          R 4.6.1 runtime for Windows; POSIX uses a nixpkgs R.withPackages carrier.
+      settings:
+        id: RProject.R
+        source: winget
+
+    - resource: Microsoft.WinGet.Client/Package
+      directives:
+        description: >-
+          Quarto CLI for technical publishing; POSIX uses nixpkgs quarto.
+      settings:
+        id: Posit.Quarto
+        source: winget
+
+    - resource: Microsoft.WinGet.Client/Package
+      directives:
+        description: >-
+          rv R project package manager for Windows; POSIX workflow is handled by T18.
+      settings:
+        id: A2-Ai.rv
+        source: winget

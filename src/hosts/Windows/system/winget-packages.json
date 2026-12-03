@@ -3,6 +3,7 @@
   "packages": [
     "7zip.7zip",
     "9NBDXK71NK08",
+    "A2-Ai.rv",
     "Anomaly.OpenCode",
     "Anthropic.ClaudeCode",
     "Audacity.Audacity",
@@ -49,7 +50,9 @@
     "Ollama.Ollama",
     "Oven-sh.Bun",
     "Parsec.Parsec",
+    "Posit.Quarto",
     "Python.Python.3.13",
+    "RProject.R",
     "Rclone.Rclone",
     "Redis.Redis",
     "RimSort.RimSort",

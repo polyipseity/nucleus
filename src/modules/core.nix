@@ -783,6 +783,19 @@ let
       nixpkgs = "qtpass";
       winget = "IJHack.QtPass";
     };
+    quarto = {
+      category = "cli";
+      nixpkgs = "quarto";
+      winget = "Posit.Quarto";
+    };
+    R = {
+      category = "cli";
+      nixpkgs = "R";
+      # WHY: single wrapped R keeps the T16-confirmed package set explicit and
+      # avoids ad-hoc per-user installs.
+      nixpkgsPackage = import ./r.nix { inherit pkgs; };
+      winget = "RProject.R";
+    };
     rclone = {
       category = "cli";
       homebrew = {
@@ -854,6 +867,17 @@ let
       };
       nixpkgs = "rustup";
       winget = "Rustlang.Rustup";
+    };
+    rv = {
+      # WHY: R project package manager; Windows provisions via WinGet, POSIX
+      # workflow is handled in T18.
+      enable = {
+        MacBook = false;
+        NixOS = false;
+        Windows = true;
+      };
+      category = "cli";
+      winget = "A2-Ai.rv";
     };
     "sandbox-runtime" = {
       category = "cli";

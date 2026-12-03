@@ -58,6 +58,7 @@ Each tool below is installed on this machine. Links go to official documentation
 - [`cargo-binstall`](https://github.com/cargo-bins/cargo-binstall#readme): install prebuilt Rust binaries.
 - [`rustup`](https://rust-lang.github.io/rustup/): Rust toolchain manager.
 - [`python`](https://docs.python.org/3/): Python runtime.
+- [`R`](https://www.r-project.org/): R language runtime.
 - [`dotnet-runtime-6`](https://learn.microsoft.com/dotnet/core/whats-new/dotnet-6): .NET 6 runtime.
 - [`jdk`](https://adoptium.net/docs/): Java development kit.
 
@@ -108,8 +109,10 @@ Each tool below is installed on this machine. Links go to official documentation
 - [`pay-respects`](https://github.com/iffse/pay-respects#readme): command-line typo correction.
 - [`pinact`](https://github.com/suzuki-shunsuke/pinact#readme): GitHub Actions pinning.
 - [`prek`](https://github.com/j178/prek#readme): pre-commit hook runner.
+- [`quarto`](https://quarto.org/docs/): technical publishing system.
 - [`ruff`](https://docs.astral.sh/ruff/): Python linting and formatting.
 - [`rumdl`](https://github.com/rvben/rumdl): Markdown linting and formatting.
+- [`rv`](https://github.com/A2-ai/rv): R project package manager.
 - [`sccache`](https://github.com/mozilla/sccache#readme): compiler cache.
 - [`shellcheck`](https://www.shellcheck.net/): shell script linting.
 - [`shfmt`](https://github.com/mvdan/sh#shfmt): shell formatting.
@@ -177,7 +180,7 @@ Each tool below is installed on this machine. Links go to official documentation
 These names come from the managed package manifests and may be libraries, plugins, or package identities installed by their manager.
 
 - Bun globals: [`@anthropic-ai/sandbox-runtime`](https://github.com/anthropic-experimental/sandbox-runtime), [`@earendil-works/pi-coding-agent`](https://github.com/badlogic/pi-mono), [`@tobilu/qmd`](https://github.com/tobilu/qmd), [`clawhub`](https://clawhub.ai/).
-- uv tools: [`discord-music-rpc`](https://github.com/patryk-ku/discord-music-rpc), [`hermes-agent`](https://github.com/NousResearch/hermes-agent).
+- uv tools: [`discord-music-rpc`](https://github.com/patryk-ku/discord-music-rpc), [`hermes-agent`](https://github.com/NousResearch/hermes-agent), [`radian`](https://github.com/randy3k/radian).
 - pi extensions and packages: [`@getpipher/vision`](https://www.npmjs.com/package/@getpipher/vision), [`@juicesharp/rpiv-ask-user-question`](https://www.npmjs.com/package/@juicesharp/rpiv-ask-user-question), [`@narumitw/pi-plan-mode`](https://www.npmjs.com/package/@narumitw/pi-plan-mode), [`@narumitw/pi-usage`](https://www.npmjs.com/package/@narumitw/pi-usage), [`better-custom`](https://www.npmjs.com/package/better-custom), [`pi-background-tasks`](https://www.npmjs.com/package/pi-background-tasks), [`pi-extmgr`](https://www.npmjs.com/package/pi-extmgr), [`pi-goal-x`](https://www.npmjs.com/package/pi-goal-x), [`pi-memory`](https://www.npmjs.com/package/pi-memory), [`pi-powerline-footer`](https://www.npmjs.com/package/pi-powerline-footer), [`pi-provider-litellm`](https://www.npmjs.com/package/pi-provider-litellm), [`pi-simplify`](https://www.npmjs.com/package/pi-simplify), [`pi-subagents`](https://www.npmjs.com/package/pi-subagents), [`pi-web-access`](https://www.npmjs.com/package/pi-web-access), [`pi-coding-agent`](https://github.com/badlogic/pi-mono).
 - Scoop and manifest package names: [`inter`](https://rsms.me/inter/), [`iwck`](https://github.com/Nigh/I-wanna-clean-keyboard), [`notosanscjk`](https://github.com/notofonts/noto-cjk), [`notoserifcjk`](https://github.com/notofonts/noto-cjk), [`source-serif`](https://github.com/adobe-fonts/source-serif), [`zig`](https://ziglang.org/documentation/master/).
 

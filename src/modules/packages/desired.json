@@ -327,6 +327,10 @@
         "name": "paddleocr",
         "python": "3.11",
         "why": "Cross-platform OCR with GPU auto-detection; pinned to Python 3.11 because its dependency opencv-contrib-python cannot build on Python >=3.12 (distutils removed)."
+      },
+      {
+        "name": "radian",
+        "why": "Modern R console for POSIX hosts; provisioned via uv tool per T17 R carrier."
       }
     ],
     "NixOS": [
@@ -334,6 +338,10 @@
         "name": "paddleocr",
         "python": "3.11",
         "why": "Cross-platform OCR with GPU auto-detection; pinned to Python 3.11 because its dependency opencv-contrib-python cannot build on Python >=3.12 (distutils removed)."
+      },
+      {
+        "name": "radian",
+        "why": "Modern R console for POSIX hosts; provisioned via uv tool per T17 R carrier."
       }
     ],
     "Windows": [
