@@ -73,6 +73,7 @@ export interface Layers {
   baseline: number;
   session: number | null;
   explicit: number | null;
+  provider: number | null;
   cap: number | null;
 }
 
@@ -298,7 +299,8 @@ export interface ResolvedWindow {
 function resolveClientWindow(layers: Layers): { window: number; source: Exclude<Source, "server"> } {
   if (layers.session !== null) return { window: layers.session, source: "session" };
   if (layers.explicit !== null) return { window: layers.explicit, source: "model" };
-  if (layers.cap !== null && layers.baseline > layers.cap) return { window: layers.cap, source: "global" };
+  if (layers.provider !== null) return { window: layers.provider, source: "provider" };
+  if (layers.cap !== null) return { window: layers.cap, source: "global" };
   return { window: layers.baseline, source: "native" };
 }
 
@@ -364,6 +366,28 @@ export function setModelWindow(models: Json, provider: string, modelId: string, 
   const entry = asObject(overrides[modelId]) ?? {};
   entry.contextWindow = value;
   overrides[modelId] = entry;
+}
+
+export function setProviderWindow(models: Json, provider: string, value: number | null): void {
+  let providers = asObject(models.providers);
+  if (!providers) {
+    if (value === null) return;
+    providers = {};
+    models.providers = providers;
+  }
+  let section = asObject(providers[provider]);
+  if (!section) {
+    if (value === null) return;
+    section = {};
+    providers[provider] = section;
+  }
+  if (value === null) {
+    delete section.contextWindow;
+    if (Object.keys(section).length === 0) delete providers[provider];
+    if (providers && Object.keys(providers).length === 0) delete models.providers;
+    return;
+  }
+  section.contextWindow = value;
 }
 
 function formatValue(value: number | null): string {
@@ -861,6 +885,7 @@ export function effectiveWindow(model: ActiveModel, input: WindowInput): Resolve
     baseline: input.baseline,
     session: input.session,
     explicit: modelWindow(input.models, model.provider, model.id),
+    provider: providerWindowValue(input.models, model.provider),
     cap: resolveCap(input.settings),
     server: input.server ?? null,
   });
@@ -946,11 +971,23 @@ function providerModelIds(catalog: ModelCatalog, provider: string, models: Json 
   return [...ids].sort();
 }
 
+// Provider-level window read directly from models.json (separate from per-model overrides).
+export function providerWindowValue(models: Json | null, provider: string): number | null {
+  const section = asObject(asObject(models?.providers)?.[provider]);
+  const value = section?.contextWindow;
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : null;
+}
+
 export function providerWindow(
   catalog: ModelCatalog,
   provider: string,
   models: Json | null,
 ): ProviderStatus {
+  const dedicated = providerWindowValue(models, provider);
+  if (dedicated !== null) {
+    const ids = providerModelIds(catalog, provider, models);
+    return { value: dedicated, count: ids.length };
+  }
   const ids = providerModelIds(catalog, provider, models);
   if (ids.length === 0) return null;
   const values = ids.map((id) => modelWindow(models, provider, id));
@@ -992,10 +1029,19 @@ export function applyToFiles(command: Command, paths: FilePaths, catalog: ModelC
     return { kind: "refused", message: `${basename(paths.models)} is missing or unreadable, nothing written` };
   }
   const provider = command.provider;
-  const ids = command.scope === "model" ? [command.model] : providerModelIds(catalog, provider, models);
-  if (ids.length === 0) {
-    return { kind: "refused", message: `no models found for provider ${provider}, nothing written` };
+  if (command.scope === "provider") {
+    setProviderWindow(models, provider, value);
+    if (value === null) {
+      const ids = providerModelIds(catalog, provider, models);
+      for (const id of ids) setModelWindow(models, provider, id, null);
+    }
+    return writeJson(paths.models, models, {
+      kind: "written",
+      target: "models",
+      message: `provider window ${describe(value)} for ${provider}; run /model to reload models.json`,
+    });
   }
+  const ids = [command.model];
   for (const id of ids) setModelWindow(models, provider, id, value);
   const plural = ids.length === 1 ? "" : "s";
   return writeJson(paths.models, models, {
@@ -1282,6 +1328,7 @@ export default function (pi: ExtensionAPI) {
         baseline,
         session: sessionOverride,
         explicit: modelWindow(models, active.provider, active.id),
+        provider: providerWindowValue(models, active.provider),
         cap: readCap(settings),
         server: server.value,
       });

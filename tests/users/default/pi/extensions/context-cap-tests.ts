@@ -228,7 +228,7 @@ describe("parseCommand", () => {
 
 describe("resolveWindow", () => {
   test("session wins over everything", () => {
-    expect(resolveWindow({ baseline: 1000000, session: 300000, explicit: 900000, cap: 256000 })).toEqual({
+    expect(resolveWindow({ baseline: 1000000, session: 300000, explicit: 900000, provider: null, cap: 256000 })).toEqual({
       window: 300000,
       source: "session",
       clientWindow: 300000,
@@ -237,7 +237,7 @@ describe("resolveWindow", () => {
   });
 
   test("an explicit model window wins over the ceiling", () => {
-    expect(resolveWindow({ baseline: 1000000, session: null, explicit: 900000, cap: 256000 })).toEqual({
+    expect(resolveWindow({ baseline: 1000000, session: null, explicit: 900000, provider: null, cap: 256000 })).toEqual({
       window: 900000,
       source: "model",
       clientWindow: 900000,
@@ -245,27 +245,89 @@ describe("resolveWindow", () => {
     });
   });
 
-  test("the ceiling applies only when the baseline is bigger", () => {
-    expect(resolveWindow({ baseline: 1000000, session: null, explicit: null, cap: 256000 })).toEqual({
+  test("global wins over native when set, regardless of baseline size", () => {
+    expect(resolveWindow({ baseline: 1000000, session: null, explicit: null, provider: null, cap: 256000 })).toEqual({
       window: 256000,
       source: "global",
       clientWindow: 256000,
       clientSource: "global",
     });
-    expect(resolveWindow({ baseline: 100000, session: null, explicit: null, cap: 256000 })).toEqual({
-      window: 100000,
-      source: "native",
-      clientWindow: 100000,
-      clientSource: "native",
+    expect(resolveWindow({ baseline: 100000, session: null, explicit: null, provider: null, cap: 256000 })).toEqual({
+      window: 256000,
+      source: "global",
+      clientWindow: 256000,
+      clientSource: "global",
     });
   });
 
   test("no ceiling means the baseline", () => {
-    expect(resolveWindow({ baseline: 200000, session: null, explicit: null, cap: null })).toEqual({
+    expect(resolveWindow({ baseline: 200000, session: null, explicit: null, provider: null, cap: null })).toEqual({
       window: 200000,
       source: "native",
       clientWindow: 200000,
       clientSource: "native",
+    });
+  });
+
+  test("precedence: session > model > provider > global > native", () => {
+    const cases: Array<{
+      name: string;
+      layers: { baseline: number; session: number | null; explicit: number | null; provider: number | null; cap: number | null };
+      expected: { window: number; source: "session" | "model" | "provider" | "global" | "native" };
+    }> = [
+      {
+        name: "session wins over model",
+        layers: { baseline: 100000, session: 50000, explicit: 60000, provider: 70000, cap: 80000 },
+        expected: { window: 50000, source: "session" },
+      },
+      {
+        name: "model wins over provider",
+        layers: { baseline: 100000, session: null, explicit: 60000, provider: 70000, cap: 80000 },
+        expected: { window: 60000, source: "model" },
+      },
+      {
+        name: "provider wins over global",
+        layers: { baseline: 100000, session: null, explicit: null, provider: 70000, cap: 80000 },
+        expected: { window: 70000, source: "provider" },
+      },
+      {
+        name: "global wins over native",
+        layers: { baseline: 100000, session: null, explicit: null, provider: null, cap: 80000 },
+        expected: { window: 80000, source: "global" },
+      },
+      {
+        name: "native used only when no scope is set",
+        layers: { baseline: 100000, session: null, explicit: null, provider: null, cap: null },
+        expected: { window: 100000, source: "native" },
+      },
+    ];
+    for (const c of cases) {
+      const result = resolveWindow(c.layers);
+      expect(result.window, c.name).toBe(c.expected.window);
+      expect(result.source, c.name).toBe(c.expected.source);
+    }
+  });
+
+  test("server clamp: min(chosen, server) downward only", () => {
+    const serverBelow: { baseline: number; session: number | null; explicit: number | null; provider: number | null; cap: number | null; server: number | null } = {
+      baseline: 100000, session: 120000, explicit: null, provider: null, cap: null, server: 80000,
+    };
+    expect(resolveWindow(serverBelow)).toEqual({
+      window: 80000, source: "server", clientWindow: 120000, clientSource: "session",
+    });
+
+    const serverAbove: typeof serverBelow = {
+      baseline: 100000, session: 120000, explicit: null, provider: null, cap: null, server: 200000,
+    };
+    expect(resolveWindow(serverAbove)).toEqual({
+      window: 120000, source: "session", clientWindow: 120000, clientSource: "session",
+    });
+
+    const serverUnset: typeof serverBelow = {
+      baseline: 100000, session: 120000, explicit: null, provider: null, cap: null, server: null,
+    };
+    expect(resolveWindow(serverUnset)).toEqual({
+      window: 120000, source: "session", clientWindow: 120000, clientSource: "session",
     });
   });
 });
@@ -291,13 +353,13 @@ describe("readGlobalCap", () => {
   test("an explicit window at a scope wins over the global cap", () => {
     const settings = { contextWindowCap: 256000 };
     expect(readGlobalCap(settings)).toBe(256000);
-    expect(resolveWindow({ baseline: 1000000, session: 300000, explicit: null, cap: readGlobalCap(settings) })).toEqual({
+    expect(resolveWindow({ baseline: 1000000, session: 300000, explicit: null, provider: null, cap: readGlobalCap(settings) })).toEqual({
       window: 300000,
       source: "session",
       clientWindow: 300000,
       clientSource: "session",
     });
-    expect(resolveWindow({ baseline: 1000000, session: null, explicit: 900000, cap: readGlobalCap(settings) })).toEqual({
+    expect(resolveWindow({ baseline: 1000000, session: null, explicit: 900000, provider: null, cap: readGlobalCap(settings) })).toEqual({
       window: 900000,
       source: "model",
       clientWindow: 900000,
@@ -665,7 +727,7 @@ describe("syncModelWindow", () => {
     applyToFiles(parseCommand("200000 provider opencode-go", active), paths, catalog);
     const models = JSON.parse(readFileSync(paths.models, "utf8")) as Json;
     const explicit = syncModelWindow(model, 1000000, null, models, {});
-    expect(explicit).toEqual({ changed: true, window: 200000, source: "model", clientWindow: 200000, clientSource: "model" });
+    expect(explicit).toEqual({ changed: true, window: 200000, source: "provider", clientWindow: 200000, clientSource: "provider" });
     expect(model.contextWindow).toBe(200000);
 
     applyToFiles(parseCommand("-1 provider opencode-go", active), paths, catalog);
@@ -709,7 +771,7 @@ describe("applyToFiles", () => {
     });
   });
 
-  test("provider set covers catalog ids, listed models, and existing overrides", () => {
+  test("provider set writes a provider-level contextWindow", () => {
     const paths = tempPaths({
       models: JSON.stringify({
         providers: {
@@ -727,12 +789,9 @@ describe("applyToFiles", () => {
       providers: {
         anthropic: {
           apiKey: "env:ANTHROPIC_API_KEY",
+          contextWindow: 200000,
           models: [{ id: "claude-haiku-5" }],
-          modelOverrides: {
-            "claude-haiku-5": { contextWindow: 200000 },
-            "claude-sonnet-5": { contextWindow: 200000 },
-            "retired-model": { contextWindow: 200000 },
-          },
+          modelOverrides: { "retired-model": { contextWindow: 1 } },
         },
         other: { modelOverrides: { x: { contextWindow: 1 } } },
       },
@@ -785,11 +844,13 @@ describe("applyToFiles", () => {
     expect(readFileSync(paths.models, "utf8")).toBe("{not json");
   });
 
-  test("a provider with no known models writes nothing", () => {
+  test("a provider with no known models still writes provider-level contextWindow", () => {
     const paths = tempPaths({ models: "{}\n" });
     const outcome = applyToFiles(parseCommand("200000 provider nobody", active), paths, catalog);
-    expect(outcome.kind).toBe("refused");
-    expect(readFileSync(paths.models, "utf8")).toBe("{}\n");
+    expect(outcome.kind).toBe("written");
+    expect(JSON.parse(readFileSync(paths.models, "utf8"))).toEqual({
+      providers: { nobody: { contextWindow: 200000 } },
+    });
   });
 
   test("a session command touches no file", () => {
@@ -1611,19 +1672,19 @@ describe("server context limit", () => {
   });
 
   test("resolveWindow clamps client effective by server when server is lower", () => {
-    expect(resolveWindow({ baseline: 1000000, session: 1200000, explicit: null, cap: null, server: 1048576 })).toEqual({
+    expect(resolveWindow({ baseline: 1000000, session: 1200000, explicit: null, provider: null, cap: null, server: 1048576 })).toEqual({
       window: 1048576,
       source: "server",
       clientWindow: 1200000,
       clientSource: "session",
     });
-    expect(resolveWindow({ baseline: 1000000, session: null, explicit: null, cap: 256000, server: 1048576 })).toEqual({
+    expect(resolveWindow({ baseline: 1000000, session: null, explicit: null, provider: null, cap: 256000, server: 1048576 })).toEqual({
       window: 256000,
       source: "global",
       clientWindow: 256000,
       clientSource: "global",
     });
-    expect(resolveWindow({ baseline: 1000000, session: null, explicit: null, cap: 256000, server: null })).toEqual({
+    expect(resolveWindow({ baseline: 1000000, session: null, explicit: null, provider: null, cap: 256000, server: null })).toEqual({
       window: 256000,
       source: "global",
       clientWindow: 256000,
