@@ -68,7 +68,7 @@ else
 fi
 
 test_steps="$("$TEST_SH" --list-steps 2>/dev/null)"
-if [ "$test_steps" = $'nix-tests\npowershell-lint-test\nsystem-config-build\nscript-and-framework-tests' ]; then
+if [ "$test_steps" = $'nix-tests\npowershell-lint-test\nsystem-config-eval\nscript-and-framework-tests' ]; then
   assert_pass "test --list-steps prints registered test step IDs in order"
 else
   assert_fail "test --list-steps prints registered test step IDs in order" "got: $(printf '%s' "$test_steps" | tr '\n' '|')"

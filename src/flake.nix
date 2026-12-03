@@ -957,7 +957,7 @@
               pkgs.jq
               pkgs.powershell
               pkgs.ripgrep
-              # WHY: the system-config-build step generates a throwaway age key
+              # WHY: the system-config-eval step generates a throwaway age key
               # for CI and decrypts host sops secrets through this runner.
               pkgs.age
               pkgs.sops

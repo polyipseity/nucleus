@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests for the system-config-build step registration and its sops overrides.
+# Tests for the system-config-eval step registration and its sops overrides.
 
 set -euo pipefail
 
@@ -7,31 +7,31 @@ SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)"
 # shellcheck source=./test-lib.sh
 . "$SCRIPT_DIR/test-lib.sh"
 
-STEP="$SCRIPT_DIR/../../src/scripts/tests/test-steps/04-system-config-build.sh"
+STEP="$SCRIPT_DIR/../../src/scripts/tests/test-steps/04-system-config-eval.sh"
 RUNNER="$SCRIPT_DIR/../../src/scripts/lib/step-runner.sh"
 
-section 1 "the multiplier is unscoped 6.0x"
+section 1 "the multiplier is unscoped 2.0x"
 
-if grep -qF 'any any sops-machine-key 6.0' "$STEP" &&
-  ! grep -qE 'sops-machine-key 6\.0 (darwin|linux|posix|windows)' "$STEP"; then
-  assert_pass "system-config-build registers an unscoped 6.0 multiplier"
+if grep -qF 'any any sops-machine-key 2.0' "$STEP" &&
+  ! grep -qE 'sops-machine-key 2\.0 (darwin|linux|posix|windows)' "$STEP"; then
+  assert_pass "system-config-eval registers an unscoped 2.0 multiplier"
 else
-  assert_fail "system-config-build registers an unscoped 6.0 multiplier" "$(grep 'register_step' "$STEP")"
+  assert_fail "system-config-eval registers an unscoped 2.0 multiplier" "$(grep 'register_step' "$STEP")"
 fi
 
-section 2 "the effective timeout is 3600s on both POSIX hosts"
+section 2 "the effective timeout is 1200s on both POSIX hosts"
 
 _darwin="$(
   # shellcheck source=../../src/scripts/lib/step-runner.sh
   . "$RUNNER"
-  _step_effective_timeout_seconds 600 6.0 any darwin
+  _step_effective_timeout_seconds 600 2.0 any darwin
 )"
 _linux="$(
   # shellcheck source=../../src/scripts/lib/step-runner.sh
   . "$RUNNER"
-  _step_effective_timeout_seconds 600 6.0 any linux
+  _step_effective_timeout_seconds 600 2.0 any linux
 )"
-if [ "$_darwin" = "3600" ] && [ "$_linux" = "3600" ]; then
+if [ "$_darwin" = "1200" ] && [ "$_linux" = "1200" ]; then
   assert_pass "the multiplier applies on both POSIX hosts"
 else
   assert_fail "the multiplier applies on both POSIX hosts" "darwin=$_darwin linux=$_linux"
@@ -54,9 +54,9 @@ else
 fi
 
 # The prerequisite gate resolves the key path in the parent before any step is
-# forked, so a call inside run_system_config_build would always run too late.
+# forked, so a call inside run_system_config_eval would always run too late.
 _top_level_call="$(grep -nE '^_provision_ci_sops_material' "$STEP" | grep -v '()' || true)"
-_fn_def_line="$(grep -nE '^run_system_config_build\(\)' "$STEP" | cut -d: -f1)"
+_fn_def_line="$(grep -nE '^run_system_config_eval\(\)' "$STEP" | cut -d: -f1)"
 if [ -n "$_top_level_call" ] && [ -n "$_fn_def_line" ]; then
   _call_line="$(printf '%s\n' "$_top_level_call" | cut -d: -f1)"
   if [ "$_call_line" -lt "$_fn_def_line" ]; then
@@ -112,6 +112,53 @@ if grep -qF 'run_script_and_framework_tests any any none 3.0' "$STEP5" &&
   fi
 else
   assert_fail "script-and-framework-tests registers an unscoped 3.0 multiplier" "$(grep 'register_step' "$STEP5")"
+fi
+
+section 7 "the step evaluates and dry-runs per target"
+
+if grep -qF 'nix eval --raw' "$STEP" && grep -qF '.drvPath' "$STEP"; then
+  assert_pass "the step evaluates drvPath per target"
+else
+  assert_fail "the step evaluates drvPath per target" "missing nix eval --raw .drvPath"
+fi
+if grep -qF 'nix build --dry-run' "$STEP"; then
+  assert_pass "the step dry-runs the derivation graph per target"
+else
+  assert_fail "the step dry-runs the derivation graph per target" "missing nix build --dry-run"
+fi
+if grep -qF 'darwinConfigurations.MacBook.system' "$STEP" &&
+  grep -qF 'nixosConfigurations.NixOS.config.system.build.toplevel' "$STEP" &&
+  grep -qF 'activationPackage' "$STEP"; then
+  assert_pass "the step covers MacBook, NixOS toplevel, and NixOS HM activationPackage targets"
+else
+  assert_fail "the step covers MacBook, NixOS toplevel, and NixOS HM activationPackage targets" "missing expected target attrs"
+fi
+if awk '/^  NixOS\)/,/^  \*\)/ {print}' "$STEP" | grep -qF 'nixosConfigurations.NixOS.config.system.build.toplevel' &&
+  awk '/^  NixOS\)/,/^  \*\)/ {print}' "$STEP" | grep -qF 'activationPackage'; then
+  assert_pass "the NixOS branch checks both toplevel and activationPackage"
+else
+  assert_fail "the NixOS branch checks both toplevel and activationPackage" "NixOS branch missing one of the required targets"
+fi
+
+section 8 "the step records toplevel coverage and Windows CI boundary"
+
+if grep -qF '67.2 GiB' "$STEP" && grep -qF '54.0 GiB' "$STEP" && grep -qF '22,940' "$STEP" && grep -qF '19,517' "$STEP"; then
+  assert_pass "the step records the toplevel-vs-activationPackage measurement"
+else
+  assert_fail "the step records the toplevel-vs-activationPackage measurement" "missing measured closure sizes"
+fi
+if grep -qi 'windows' "$STEP" && grep -qF 'winget-packages.json' "$STEP"; then
+  assert_pass "the step documents the Windows CI coverage boundary"
+else
+  assert_fail "the step documents the Windows CI coverage boundary" "missing Windows coverage note"
+fi
+
+section 9 "the step names every target it checks"
+
+if grep -qF 'system-config-eval: checking' "$STEP" && grep -qF 'system-config-eval: ok' "$STEP"; then
+  assert_pass "the step emits per-target check and ok messages"
+else
+  assert_fail "the step emits per-target check and ok messages" "missing per-target output lines"
 fi
 
 finish_tests

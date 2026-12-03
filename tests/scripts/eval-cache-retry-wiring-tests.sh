@@ -231,7 +231,7 @@ _wiring_begin_case step-files
 for _rel in \
   src/scripts/checks/check-steps/03-nix-flake-eval.sh \
   src/scripts/checks/check-steps/10-completions-fresh.sh \
-  src/scripts/tests/test-steps/04-system-config-build.sh; do
+  src/scripts/tests/test-steps/04-system-config-eval.sh; do
   _scan_out="$HOME/wiring-scan-$_wiring_case_no-$(basename "$_rel")"
   if python3 "$_WIRING_SCAN_PY" "$REPO_ROOT/$_rel" >"$_scan_out"; then
     assert_pass "no bare nix call in $_rel"
