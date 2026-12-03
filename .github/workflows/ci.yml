@@ -97,14 +97,29 @@ jobs:
 
       # WHY a separate save step: the combined action's post hook is
       # `post-if: success()`, so a red job never populates the cache and every
-      # later run starts cold. This one runs on failure too.
+      # later run starts cold. This one runs on failure too. Keep one
+      # generation per OS: measured 0.89 GB kept of 70.96 GB on Linux and
+      # 0.72 GB cache on macOS, so the tail is small and the prefix purge
+      # below bounds growth. The purge must be prefix-based because
+      # `purge-primary-key: always` cannot match a key that does not exist on
+      # a miss.
       - name: Save Nix store cache (POSIX)
-        if: always() && runner.os != 'Windows' && steps.nix-cache.outputs.hit-primary-key != 'true'
+        id: nix-save
+        if: always() && github.ref == 'refs/heads/main' && runner.os != 'Windows' && steps.nix-cache.outputs.hit-primary-key != 'true'
         uses: nix-community/cache-nix-action/save@7df957e333c1e5da7721f60227dbba6d06080569  # v7.0.2 # zizmor: ignore[cache-poisoning] trusted CI runners only
         with:
           primary-key: ${{ steps.nix-cache.outputs.primary-key }}
-          gc-max-store-size-linux: 5G
-          gc-max-store-size-macos: 3G
+          gc-max-store-size: 5G
+
+      - name: Drop old Nix store cache generations (POSIX)
+        if: always() && steps.nix-save.outcome == 'success'
+        uses: nix-community/cache-nix-action/save@7df957e333c1e5da7721f60227dbba6d06080569  # v7.0.2 # zizmor: ignore[cache-poisoning] trusted CI runners only
+        with:
+          save: false
+          purge: true
+          purge-prefixes: nix-${{ runner.os }}-
+          purge-created: 0
+          purge-primary-key: never
 
       - name: Upload step output on failure
         if: failure() || cancelled()
