@@ -1,4 +1,12 @@
 {
   "$schema": "./dummy-keys.schema.json",
-  "dummyKeys": {}
+  "dummyKeys": {
+    "test-litellm-master-key": {
+      "consumers": [
+        "tests/scripts/utils-nesting-tests.sh"
+      ],
+      "note": "Fixture master key for utils-nesting merge-models round-trip tests; satisfies T2 placeholder-substitution contract without a real secret.",
+      "value": "sk-test-master-key"
+    }
+  }
 }

@@ -193,25 +193,40 @@ test_continue_turn_reaches_implementation() {
 }
 
 test_merge_models_round_trip_with_isolated_home() {
-  local home target out err rc payload_ok
+  local home target out err rc payload_ok key_file
   home="$(mktemp -d)"
   mkdir -p "$home/.pi/agent"
+  key_file="$home/litellm-master-key"
+  printf '%s\n' 'sk-test-master-key' >"$key_file"
   target="$home/.pi/agent/models.json"
   out="$home/merge.out"
   err="$home/merge.err"
 
   rc=0
-  "$TEST_BASH" "$UTILS_SH" harness merge-models --home "$home" --repo-root "$REPO_ROOT" --harness pi >"$out" 2>"$err" || rc=$?
+  "$TEST_BASH" "$UTILS_SH" harness merge-models --home "$home" --repo-root "$REPO_ROOT" --harness pi --litellm-master-key-file "$key_file" >"$out" 2>"$err" || rc=$?
   payload_ok=0
   if [ "$rc" -eq 0 ] && [ -f "$target" ]; then
-    if python3 - "$target" "$REPO_ROOT/src/users/default/pi/litellm-models.json" <<'PY'
+    if python3 - "$target" "$REPO_ROOT/src/users/default/pi/litellm-models.json" "$key_file" <<'PY'
 import json
 import sys
 from pathlib import Path
 
 target = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
 payload = json.loads(Path(sys.argv[2]).read_text(encoding="utf-8"))
-assert target["providers"]["litellm"] == payload
+key = Path(sys.argv[3]).read_text(encoding="utf-8").strip()
+
+
+def sub(value):
+    if isinstance(value, str):
+        return value.replace("__NUCLEUS_LITELLM_MASTER_KEY__", key)
+    if isinstance(value, list):
+        return [sub(item) for item in value]
+    if isinstance(value, dict):
+        return {k: sub(v) for k, v in value.items()}
+    return value
+
+
+assert target["providers"]["litellm"] == sub(payload)
 PY
     then
       payload_ok=1
@@ -224,7 +239,7 @@ PY
   fi
 
   rc=0
-  "$TEST_BASH" "$UTILS_SH" harness merge-models --home "$home" --repo-root "$REPO_ROOT" --harness pi --check >"$out" 2>"$err" || rc=$?
+  "$TEST_BASH" "$UTILS_SH" harness merge-models --home "$home" --repo-root "$REPO_ROOT" --harness pi --check --litellm-master-key-file "$key_file" >"$out" 2>"$err" || rc=$?
   if [ "$rc" -eq 0 ]; then
     assert_pass "merge-models --check accepts the merged isolated home"
   else
@@ -242,7 +257,7 @@ data["providers"]["litellm"]["api"] = "stale-api"
 path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
 PY
   rc=0
-  "$TEST_BASH" "$UTILS_SH" harness merge-models --home "$home" --repo-root "$REPO_ROOT" --harness pi --check >"$out" 2>"$err" || rc=$?
+  "$TEST_BASH" "$UTILS_SH" harness merge-models --home "$home" --repo-root "$REPO_ROOT" --harness pi --check --litellm-master-key-file "$key_file" >"$out" 2>"$err" || rc=$?
   if [ "$rc" -ne 0 ]; then
     assert_pass "merge-models --check rejects a drifted isolated home"
   else
