@@ -25,6 +25,13 @@
     # WHY: OpenCode v2 is required for the harness and plugin contract migration.
     opencode = nixpkgsNext.legacyPackages.${prev.stdenv.hostPlatform.system}.opencode;
 
+    # TEMPORARY: pull pi-coding-agent from nixpkgs-next for the 1.5.2 bump.
+    # REMOVE WHEN: the pinned nixpkgs provides pi-coding-agent >= 1.5.2.
+    # WHY: the slice requires pi 1.5.2 before plugin bumps; the pinned nixpkgs
+    # lags behind and nixpkgs-next (nixos-unstable, d5cc6833999746cffdfe0598f7bc801a57b887a9)
+    # carries 1.5.2.
+    pi-coding-agent = nixpkgsNext.legacyPackages.${prev.stdenv.hostPlatform.system}.pi-coding-agent;
+
     # TEMPORARY: skip openapv check phase on loaded CI runners.
     # REMOVE WHEN: openapv's check phase passes reliably under the CI system
     # config build closure (no decode_qp_C timeout on 4-vCPU ubuntu runners).
