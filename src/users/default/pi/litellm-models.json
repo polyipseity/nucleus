@@ -1,6 +1,6 @@
 {
   "api": "openai-completions",
-  "apiKey": "__NUCLEUS_LITELLM_MASTER_KEY__",
+  "apiKey": "${LITELLM_MASTER_KEY}",
   "baseUrl": "http://127.0.0.1:4000/v1",
   "models": [
     {

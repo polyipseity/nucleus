@@ -72,6 +72,9 @@ def _default_registry() -> Path:
 
 
 LITELLM_MASTER_KEY_PLACEHOLDER = "__NUCLEUS_LITELLM_MASTER_KEY__"
+# pi payload uses env interpolation (${LITELLM_MASTER_KEY}) instead of the
+# placeholder, so _substitute_master_key is a no-op for pi. vscode and codex
+# still carry __NUCLEUS_LITELLM_MASTER_KEY__ and need literal substitution.
 
 
 def _eprint(msg: str) -> None:

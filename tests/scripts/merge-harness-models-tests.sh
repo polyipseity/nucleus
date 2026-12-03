@@ -1184,4 +1184,83 @@ else
   assert_fail "placeholder: missing keyfile is a hard error naming the path" "rc=$placeholder_rc err=$(cat "$placeholder_err")"
 fi
 
+# ---- Pi env interpolation (no literal substitution) ----------------------
+
+pi_home="$WORK/pi-home"
+pi_registry="$WORK/pi-registry.json"
+pi_payload="$WORK/pi-payload.json"
+pi_target="$pi_home/.pi/agent/models.json"
+pi_key="$WORK/pi-master-key"
+mkdir -p "$(dirname "$pi_target")"
+printf 'test-litellm-master-key\n' >"$pi_key"
+
+cat >"$pi_payload" <<'JSON'
+{
+  "apiKey": "${LITELLM_MASTER_KEY}",
+  "baseUrl": "http://127.0.0.1:4000/v1",
+  "models": [
+    {"id": "default"}
+  ]
+}
+JSON
+
+cat >"$pi_registry" <<JSON
+{
+  "harnesses": [
+    {
+      "harness": "pi",
+      "path": "~/.pi/agent/models.json",
+      "format": "json",
+      "slot": { "kind": "dotted-key", "path": "providers.litellm" },
+      "payload": "$pi_payload"
+    }
+  ]
+}
+JSON
+
+cat >"$pi_target" <<'JSON'
+{"providers":{}}
+JSON
+
+pi_out="$WORK/pi.out"
+pi_err="$WORK/pi.err"
+pi_rc="$(run_merge "$pi_registry" "$pi_home" "$pi_out" "$pi_err")"
+if [ "$pi_rc" -eq 0 ]; then
+  assert_pass "pi: merge exits 0 without key file"
+else
+  assert_fail "pi: merge exits 0 without key file" "rc=$pi_rc err=$(cat "$pi_err")"
+fi
+
+if python3 - "$pi_target" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1]))
+v = d.get('providers', {}).get('litellm', {}).get('apiKey')
+sys.exit(0 if v == '${LITELLM_MASTER_KEY}' else 1)
+PY
+then
+  assert_pass "pi: merged slot contains \${LITELLM_MASTER_KEY}"
+else
+  assert_fail "pi: merged slot contains \${LITELLM_MASTER_KEY}" "$(cat "$pi_target")"
+fi
+
+if grep -q 'sk-' "$pi_target"; then
+  assert_fail "pi: merged slot contains no literal sk- value" "$(cat "$pi_target")"
+else
+  assert_pass "pi: merged slot contains no literal sk- value"
+fi
+
+# With key file provided, substitution is still a no-op for pi (no placeholder).
+pi_rc="$(run_merge "$pi_registry" "$pi_home" "$pi_out" "$pi_err" --litellm-master-key-file "$pi_key")"
+if [ "$pi_rc" -eq 0 ] && python3 - "$pi_target" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1]))
+v = d.get('providers', {}).get('litellm', {}).get('apiKey')
+sys.exit(0 if v == '${LITELLM_MASTER_KEY}' else 1)
+PY
+then
+  assert_pass "pi: merge with key file still leaves \${LITELLM_MASTER_KEY}"
+else
+  assert_fail "pi: merge with key file still leaves \${LITELLM_MASTER_KEY}" "rc=$pi_rc target=$(cat "$pi_target") err=$(cat "$pi_err")"
+fi
+
 finish_tests
