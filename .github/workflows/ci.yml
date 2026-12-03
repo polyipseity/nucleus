@@ -103,6 +103,14 @@ jobs:
       # below bounds growth. The purge must be prefix-based because
       # `purge-primary-key: always` cannot match a key that does not exist on
       # a miss.
+      # WHY: Nix creates .lock files in /nix/store during store operations.
+      # When Nix processes are killed (e.g. by step timeouts or crashes),
+      # these locks are left behind owned by root. The cache save's tar
+      # runs as the runner user and cannot read root-owned files, causing
+      # "Cannot open: Permission denied". Remove stale root-owned locks.
+      - name: Clean stale Nix store lock files (POSIX)
+        if: always() && runner.os != 'Windows'
+        run: sudo find /nix/store -maxdepth 1 -name '*.lock' -user root -delete
       - name: Save Nix store cache (POSIX)
         id: nix-save
         if: always() && github.ref == 'refs/heads/main' && runner.os != 'Windows' && steps.nix-cache.outputs.hit-primary-key != 'true'
