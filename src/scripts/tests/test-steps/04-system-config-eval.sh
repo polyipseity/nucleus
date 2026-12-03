@@ -130,7 +130,7 @@ _sops_secrets_available() {
   return 0
 }
 
-# _eval_and_dry_run_target <ctx_name> <attr> <label>
+# _eval_and_dry_run_target <attr> <label>
 # Evaluate the .drvPath and dry-run the derivation graph for one host target.
 _eval_and_dry_run_target() {
   local _attr="$1" _label="$2"
