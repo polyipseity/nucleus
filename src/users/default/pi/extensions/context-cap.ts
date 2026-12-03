@@ -3,13 +3,17 @@
 // four scopes, and re-select the model when the effective window changes so the
 // user's footer recomputes it. Model and provider windows are models.json
 // entries that pi applies itself, so this file reads them only to report and
-// writes them only on request. Client precedence: session > explicit model
-// window > global ceiling > native. The server context limit is read-only
-// (live probe, then models-store.json, else unset) and clamps the effective
-// window to min(client, server). Each `as` below narrows a value this file
-// already checked with asObject or a string guard. This extension installs no
-// footer of its own: the footer belongs to the user's pi-powerline-footer
-// package, whose component is single-owner.
+// writes them only on request. Client precedence: session > model > provider >
+// global > native; native applies only when no scope is set. The server
+// context limit is read-only (live probe, then models-store.json, else unset)
+// and clamps the effective window to min(client, server) downward only.
+// Known unknown: a 200000 native context window was observed in-session when
+// no scope was set; its upstream source was not identified in pi 0.99.2 dist,
+// pi-ai provider data, or repo litellm-models.json (checked 2026-12-03). Each
+// `as` below narrows a value this file already checked with asObject or a
+// string guard. This extension installs no footer of its own: the footer
+// belongs to the user's pi-powerline-footer package, whose component is
+// single-owner.
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
