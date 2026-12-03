@@ -84,14 +84,14 @@ function Invoke-CodeFormatting {
 }
 
 $tmpRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("nucleus-yamllint-step-" + [guid]::NewGuid().ToString('N'))
-New-Item -ItemType Directory -Path $tmpRoot -Force | Out-Null
+$null = New-Item -ItemType Directory -Path $tmpRoot -Force # check-suppress:suppression_doc: discard New-Item output
 
 try {
   # Case 1: absolute path to an ignored bad YAML file must not trigger yamllint.
   # Regression for ignore bypass: yamllint matched ignores against the path as
   # given, so absolute paths bypassed repo-relative ignore patterns.
   $ignoredFixtureRepo = Join-Path $tmpRoot 'ignored-repo'
-  New-Item -ItemType Directory -Path (Join-Path $ignoredFixtureRepo 'src/users/default/hermes') -Force | Out-Null
+  $null = New-Item -ItemType Directory -Path (Join-Path $ignoredFixtureRepo 'src/users/default/hermes') -Force # check-suppress:suppression_doc: discard New-Item output
   Copy-Item (Join-Path $repoRoot '.yamllint.yml') (Join-Path $ignoredFixtureRepo '.yamllint.yml')
   $ignoredBad = Join-Path $ignoredFixtureRepo 'src/users/default/hermes/config.yml'
   # Known indentation error under .yamllint.yml extends: default.
@@ -107,7 +107,7 @@ try {
 
   # Case 2: a failing yamllint run must fail the step (no silent pass).
   $fixtureRepo = Join-Path $tmpRoot 'repo'
-  New-Item -ItemType Directory -Path (Join-Path $fixtureRepo 'src') -Force | Out-Null
+  $null = New-Item -ItemType Directory -Path (Join-Path $fixtureRepo 'src') -Force # check-suppress:suppression_doc: discard New-Item output
   Copy-Item (Join-Path $repoRoot '.yamllint.yml') (Join-Path $fixtureRepo '.yamllint.yml')
   $bad = Join-Path $fixtureRepo 'src/bad.yml'
   # Known indentation error under .yamllint.yml extends: default.
