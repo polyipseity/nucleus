@@ -2,11 +2,11 @@
 extends: default
 
 ignore: |
-  src/users/*/discord-music-rpc/config.yml
-  src/users/*/hermes/config.yml
-  src/users/*/hermes/profiles/gateway/config.yml
-  src/secrets/
-  vendor/**
+  **/src/users/*/discord-music-rpc/config.yml
+  **/src/users/*/hermes/config.yml
+  **/src/users/*/hermes/profiles/gateway/config.yml
+  **/src/secrets/
+  **/vendor/**
 
 rules:
   line-length: disable

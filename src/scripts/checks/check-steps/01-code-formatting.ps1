@@ -18,12 +18,16 @@ Register-Step -Id "code-formatting" -Name "Code formatting and linting" -Platfor
       [object[]]$ScopedFiles,
       [ref]$ToolCount,
       [ref]$InapplicableTools,
-      [ref]$ExitCode
+      [ref]$ExitCode,
+      [ref]$StepFailed
     )
     $ToolCount.Value++
     if ($ScopedFiles.Count -gt 0) {
       & $Run $ScopedFiles
-      if ($LASTEXITCODE -ne 0) { $ExitCode.Value = $LASTEXITCODE }
+      if ($LASTEXITCODE -ne 0) {
+        $ExitCode.Value = $LASTEXITCODE
+        if ($StepFailed) { $StepFailed.Value = $true }
+      }
       return
     }
     if ($HasArgs) {
@@ -32,7 +36,10 @@ Register-Step -Id "code-formatting" -Name "Code formatting and linting" -Platfor
       return
     }
     & $Run
-    if ($LASTEXITCODE -ne 0) { $ExitCode.Value = $LASTEXITCODE }
+    if ($LASTEXITCODE -ne 0) {
+      $ExitCode.Value = $LASTEXITCODE
+      if ($StepFailed) { $StepFailed.Value = $true }
+    }
   }
 
   $shFiles = @(
@@ -48,7 +55,7 @@ Register-Step -Id "code-formatting" -Name "Code formatting and linting" -Platfor
       @($fromCache + $envrc) | Sort-Object -Unique
     }
   )
-  Invoke-ScopedTool -InapplicableMessage '0 shell files in scope — shfmt not run.' -ScopedFiles $shFiles -ToolCount ([ref]$toolCount) -InapplicableTools ([ref]$inapplicableTools) -ExitCode ([ref]$exitCode) -Run {
+  Invoke-ScopedTool -InapplicableMessage '0 shell files in scope — shfmt not run.' -ScopedFiles $shFiles -ToolCount ([ref]$toolCount) -InapplicableTools ([ref]$inapplicableTools) -ExitCode ([ref]$exitCode) -StepFailed ([ref]$stepFailed) -Run {
     param($Files)
     if ($Files) {
       shfmt -w @Files
@@ -63,30 +70,38 @@ Register-Step -Id "code-formatting" -Name "Code formatting and linting" -Platfor
 
   $yamlFiles = @(
     if ($HasArgs) {
-      $PositionalArgs | Where-Object { $_ -like '*.yml' -or $_ -like '*.yaml' }
+      $PositionalArgs |
+        Where-Object { $_ -like '*.yml' -or $_ -like '*.yaml' } |
+        ForEach-Object { [System.IO.Path]::GetRelativePath($r, $_) -replace '\\', '/' }
     } else {
       if ($Context.CachedYamlFiles) {
         $Context.CachedYamlFiles |
-          Where-Object { $_ -notmatch '[/\\]secrets[/\\]' }
+          Where-Object { $_ -notmatch '[/\\]secrets[/\\]' } |
+          ForEach-Object { [System.IO.Path]::GetRelativePath($r, $_) -replace '\\', '/' }
       } else {
         Get-ChildItem -Recurse -Path $r -Include '*.yml', '*.yaml' |
           Where-Object { $_.FullName -notmatch '[/\\]vendor[/\\]' -and $_.FullName -notmatch '[/\\]secrets[/\\]' } |  # ref: allow-and-deny-lists.instructions.md#B2 -- structural invariant
-          Sort-Object FullName | ForEach-Object { $_.FullName }
+          Sort-Object FullName |
+          ForEach-Object { [System.IO.Path]::GetRelativePath($r, $_.FullName) -replace '\\', '/' }
       }
     }
   )
   if (-not $stepFailed) {
-    Invoke-ScopedTool -InapplicableMessage '0 YAML files in scope — yamllint not run.' -ScopedFiles $yamlFiles -ToolCount ([ref]$toolCount) -InapplicableTools ([ref]$inapplicableTools) -ExitCode ([ref]$exitCode) -Run {
+    Invoke-ScopedTool -InapplicableMessage '0 YAML files in scope — yamllint not run.' -ScopedFiles $yamlFiles -ToolCount ([ref]$toolCount) -InapplicableTools ([ref]$inapplicableTools) -ExitCode ([ref]$exitCode) -StepFailed ([ref]$stepFailed) -Run {
       param($Files)
-      $ylExit = 0
-      foreach ($yf in $Files) {
-        yamllint $yf 2>&1 | ForEach-Object { Write-Message $_ }
-        if ($LASTEXITCODE -ne 0) { $ylExit = $LASTEXITCODE }
+      Push-Location -LiteralPath $r
+      try {
+        $ylExit = 0
+        foreach ($yf in $Files) {
+          yamllint $yf 2>&1 | ForEach-Object { Write-Message $_ }
+          if ($LASTEXITCODE -ne 0) { $ylExit = $LASTEXITCODE }
+        }
+        $global:LASTEXITCODE = $ylExit
+      } finally {
+        Pop-Location
       }
-      if ($ylExit -ne 0) {
+      if ($LASTEXITCODE -ne 0) {
         Write-ErrorMessage 'yamllint found issues in YAML files.'
-        $stepFailed = $true
-        if ($stepFailed) { } # check-suppress:suppression_doc: make outer-scope read visible to PSSA
       }
     }
   }
@@ -101,13 +116,11 @@ Register-Step -Id "code-formatting" -Name "Code formatting and linting" -Platfor
     }
   )
   if (-not $stepFailed) {
-    Invoke-ScopedTool -InapplicableMessage '0 TOML files in scope — taplo not run.' -ScopedFiles $tomlFiles -ToolCount ([ref]$toolCount) -InapplicableTools ([ref]$inapplicableTools) -ExitCode ([ref]$exitCode) -Run {
+    Invoke-ScopedTool -InapplicableMessage '0 TOML files in scope — taplo not run.' -ScopedFiles $tomlFiles -ToolCount ([ref]$toolCount) -InapplicableTools ([ref]$inapplicableTools) -ExitCode ([ref]$exitCode) -StepFailed ([ref]$stepFailed) -Run {
       param($Files)
       taplo fmt @Files
       if ($LASTEXITCODE -ne 0) {
         Write-ErrorMessage 'taplo fmt failed.'
-        $stepFailed = $true
-        if ($stepFailed) { } # check-suppress:suppression_doc: make outer-scope read visible to PSSA
       }
     }
   }
@@ -122,13 +135,11 @@ Register-Step -Id "code-formatting" -Name "Code formatting and linting" -Platfor
     }
   )
   if (-not $stepFailed) {
-    Invoke-ScopedTool -InapplicableMessage '0 Packer templates in scope — packer fmt not run.' -ScopedFiles $pkrFiles -ToolCount ([ref]$toolCount) -InapplicableTools ([ref]$inapplicableTools) -ExitCode ([ref]$exitCode) -Run {
+    Invoke-ScopedTool -InapplicableMessage '0 Packer templates in scope — packer fmt not run.' -ScopedFiles $pkrFiles -ToolCount ([ref]$toolCount) -InapplicableTools ([ref]$inapplicableTools) -ExitCode ([ref]$exitCode) -StepFailed ([ref]$stepFailed) -Run {
       param($Files)
       packer fmt @Files
       if ($LASTEXITCODE -ne 0) {
         Write-ErrorMessage 'packer fmt failed.'
-        $stepFailed = $true
-        if ($stepFailed) { } # check-suppress:suppression_doc: make outer-scope read visible to PSSA
       }
     }
   }
@@ -149,19 +160,17 @@ Register-Step -Id "code-formatting" -Name "Code formatting and linting" -Platfor
     }
   )
   if (-not $stepFailed) {
-    Invoke-ScopedTool -InapplicableMessage '0 workflow files in scope — actionlint not run.' -ScopedFiles $workflowFiles -ToolCount ([ref]$toolCount) -InapplicableTools ([ref]$inapplicableTools) -ExitCode ([ref]$exitCode) -Run {
+    Invoke-ScopedTool -InapplicableMessage '0 workflow files in scope — actionlint not run.' -ScopedFiles $workflowFiles -ToolCount ([ref]$toolCount) -InapplicableTools ([ref]$inapplicableTools) -ExitCode ([ref]$exitCode) -StepFailed ([ref]$stepFailed) -Run {
       param($Files)
       actionlint @Files
       if ($LASTEXITCODE -ne 0) {
         Write-ErrorMessage 'actionlint failed.'
-        $stepFailed = $true
-        if ($stepFailed) { } # check-suppress:suppression_doc: make outer-scope read visible to PSSA
       }
     }
   }
 
   if (-not $stepFailed) {
-    Invoke-ScopedTool -InapplicableMessage '0 workflow files in scope — pinact not run.' -ScopedFiles $workflowFiles -ToolCount ([ref]$toolCount) -InapplicableTools ([ref]$inapplicableTools) -ExitCode ([ref]$exitCode) -Run {
+    Invoke-ScopedTool -InapplicableMessage '0 workflow files in scope — pinact not run.' -ScopedFiles $workflowFiles -ToolCount ([ref]$toolCount) -InapplicableTools ([ref]$inapplicableTools) -ExitCode ([ref]$exitCode) -StepFailed ([ref]$stepFailed) -Run {
       param($Files)
       if ($Files) {
         pinact run --fix=false --no-api @Files
@@ -170,20 +179,16 @@ Register-Step -Id "code-formatting" -Name "Code formatting and linting" -Platfor
       }
       if ($LASTEXITCODE -ne 0) {
         Write-ErrorMessage 'pinact failed.'
-        $stepFailed = $true
-        if ($stepFailed) { } # check-suppress:suppression_doc: make outer-scope read visible to PSSA
       }
     }
   }
 
   if (-not $stepFailed) {
-    Invoke-ScopedTool -InapplicableMessage '0 workflow files in scope — zizmor not run.' -ScopedFiles $workflowFiles -ToolCount ([ref]$toolCount) -InapplicableTools ([ref]$inapplicableTools) -ExitCode ([ref]$exitCode) -Run {
+    Invoke-ScopedTool -InapplicableMessage '0 workflow files in scope — zizmor not run.' -ScopedFiles $workflowFiles -ToolCount ([ref]$toolCount) -InapplicableTools ([ref]$inapplicableTools) -ExitCode ([ref]$exitCode) -StepFailed ([ref]$stepFailed) -Run {
       param($Files)
       zizmor @Files
       if ($LASTEXITCODE -ne 0) {
         Write-ErrorMessage 'zizmor failed.'
-        $stepFailed = $true
-        if ($stepFailed) { } # check-suppress:suppression_doc: make outer-scope read visible to PSSA
       }
     }
   }
