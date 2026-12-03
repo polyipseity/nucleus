@@ -68,7 +68,10 @@ BeforeAll {
     $startInfo.UseShellExecute = $false
     $startInfo.RedirectStandardOutput = $true
     $startInfo.RedirectStandardError = $true
+    # WHY: PowerShell resolves $HOME from USERPROFILE on Windows; set both so the
+    # child resolves the fixture config path on POSIX and Windows.
     $startInfo.EnvironmentVariables['HOME'] = $Fixture.Home
+    $startInfo.EnvironmentVariables['USERPROFILE'] = $Fixture.Home
     $startInfo.EnvironmentVariables['LOCALAPPDATA'] = $Fixture.LocalAppData
     $startInfo.EnvironmentVariables['NUCLEUS_LOG_DIR'] = $Fixture.Logs
     $startInfo.EnvironmentVariables['NUCLEUS_REPO_ROOT'] = $Fixture.Root
