@@ -115,6 +115,7 @@ jobs:
         if: always() && steps.nix-save.outcome == 'success'
         uses: nix-community/cache-nix-action/save@7df957e333c1e5da7721f60227dbba6d06080569  # v7.0.2 # zizmor: ignore[cache-poisoning] trusted CI runners only
         with:
+          primary-key: ${{ steps.nix-cache.outputs.primary-key }}
           save: false
           purge: true
           purge-prefixes: nix-${{ runner.os }}-
@@ -128,4 +129,4 @@ jobs:
           name: nucleus-step-output-${{ matrix.os }}
           path: ${{ runner.temp }}/nucleus-step-output
           if-no-files-found: ignore
-          retention-days: 14
+          retention-days: 7
