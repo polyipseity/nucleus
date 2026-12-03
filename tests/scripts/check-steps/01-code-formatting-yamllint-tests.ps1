@@ -87,22 +87,22 @@ $tmpRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("nucleus-yamllint-step-"
 New-Item -ItemType Directory -Path $tmpRoot -Force | Out-Null
 
 try {
-  # Case 1: absolute/backslash path to an ignored file must not fail.
-  $ignoredRel = 'src/users/default/hermes/config.yml'
-  $ignoredAbs = Join-Path $repoRoot $ignoredRel
-  $ignoredBackslash = $ignoredAbs -replace '/', '\'
-  $r1 = Invoke-CodeFormatting -WorkingRepo $repoRoot -Paths @($ignoredBackslash)
-  if ($r1.Output -match 'yamllint found issues|step failed') {
-    Assert-Fail 'ignored absolute windows path bypasses yamllint ignore' $r1.Output.Trim()
-  } elseif ($r1.Output -notmatch '0 YAML files in scope|Code formatting and linting passed\.|yamllint not run') {
-    # A clean ignored file should be lint-clean or skipped by scope; never a yamllint failure.
-    if ($r1.Output -match 'error:') {
-      Assert-Fail 'ignored absolute windows path bypasses yamllint ignore' $r1.Output.Trim()
-    } else {
-      Assert-Pass 'ignored absolute windows path bypasses yamllint ignore'
-    }
+  # Case 1: absolute path to an ignored bad YAML file must not trigger yamllint.
+  # Regression for ignore bypass: yamllint matched ignores against the path as
+  # given, so absolute paths bypassed repo-relative ignore patterns.
+  $ignoredFixtureRepo = Join-Path $tmpRoot 'ignored-repo'
+  New-Item -ItemType Directory -Path (Join-Path $ignoredFixtureRepo 'src/users/default/hermes') -Force | Out-Null
+  Copy-Item (Join-Path $repoRoot '.yamllint.yml') (Join-Path $ignoredFixtureRepo '.yamllint.yml')
+  $ignoredBad = Join-Path $ignoredFixtureRepo 'src/users/default/hermes/config.yml'
+  # Known indentation error under .yamllint.yml extends: default.
+  Set-Content -LiteralPath $ignoredBad -Value @('root:', '  child:', '   bad: 1') -NoNewline:$false
+  $ignoredBadAbs = (Resolve-Path -LiteralPath $ignoredBad).Path
+  $ignoredBadArg = if ($IsWindows) { $ignoredBadAbs -replace '/', '\' } else { $ignoredBadAbs }
+  $r1 = Invoke-CodeFormatting -WorkingRepo $ignoredFixtureRepo -Paths @($ignoredBadArg)
+  if ($r1.Output -match 'yamllint found issues|Code formatting and linting failed') {
+    Assert-Fail 'ignored absolute path does not trigger yamllint failure' $r1.Output.Trim()
   } else {
-    Assert-Pass 'ignored absolute windows path bypasses yamllint ignore'
+    Assert-Pass 'ignored absolute path does not trigger yamllint failure'
   }
 
   # Case 2: a failing yamllint run must fail the step (no silent pass).
