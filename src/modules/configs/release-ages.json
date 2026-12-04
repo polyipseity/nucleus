@@ -26,5 +26,10 @@
     "installTimeEnforced": true,
     "minimumReleaseAge": 432000,
     "unit": "seconds"
+  },
+  "pi": {
+    "installTimeEnforced": true,
+    "minimumReleaseAge": 432000,
+    "unit": "seconds"
   }
 }

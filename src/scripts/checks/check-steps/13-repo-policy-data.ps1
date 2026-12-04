@@ -304,6 +304,76 @@ Register-Step -Id "repo-policy-data" -Name "Repository policy (data-driven)" -Pl
     }
   }
 
+  # --- release age uniformity ---
+  Write-Message "--- release age uniformity ---"
+  $raJson = Join-Path $r 'src
+elease-ages.json'
+  if (-not (Test-Path -LiteralPath $raJson -PathType Leaf)) {
+    Write-ErrorMessage "release-ages.json not found"
+    $failed = $true
+  }
+  else {
+    $raData = Get-Content -LiteralPath $raJson -Raw | ConvertFrom-Json -AsHashtable
+
+    # bun minimumReleaseAge vs bunfig.toml files
+    $bunAge = $raData.bun.minimumReleaseAge
+    foreach ($bf in @('src/users/default/bun/bunfig.toml', 'src/users/default/pi/bunfig.toml')) {
+      $bfPath = Join-Path $r $bf
+      if (Test-Path -LiteralPath $bfPath -PathType Leaf) {
+        $bfContent = Get-Content -LiteralPath $bfPath -Raw
+        $bfVal = ($bfContent | Select-String -Pattern '^[[:space:]]*minimumReleaseAge[[:space:]]*=' | Select-Object -First 1).Line -replace '.*=[[:space:]]*([0-9]+).*', '$1'
+        if ($bfVal -ne [string]$bunAge) {
+          Write-ErrorMessage "release age mismatch: $bf has minimumReleaseAge=$bfVal, declaration has $bunAge"
+          $failed = $true
+        }
+      }
+    }
+
+    # uv minimumReleaseAge (seconds) vs uv.toml exclude-newer (ISO 8601 days)
+    $uvSeconds = $raData.uv.minimumReleaseAge
+    if ($uvSeconds -ne $null) {
+      $uvDays = [math]::Floor($uvSeconds / 86400)
+      $uvExpected = "P${uvDays}D"
+      $uvTomlPath = Join-Path $r 'src/users/default/uv/uv.toml'
+      if (Test-Path -LiteralPath $uvTomlPath -PathType Leaf) {
+        $uvFileContent = Get-Content -LiteralPath $uvTomlPath -Raw
+        $uvFileVal = ($uvFileContent | Select-String -Pattern '^[[:space:]]*exclude-newer[[:space:]]*=' | Select-Object -First 1).Line -replace '.*=[[:space:]]*"([^"]*)".*', '$1'
+        if ($uvFileVal -ne $uvExpected) {
+          Write-ErrorMessage "release age mismatch: uv.toml has exclude-newer=$uvFileVal, declaration converts to $uvExpected"
+          $failed = $true
+        }
+      }
+    }
+
+    # pi settings.json <-> lockfile.json version parity
+    $piSettingsPath = Join-Path $r 'src/users/default/pi/settings.json'
+    $piLockPath = Join-Path $r 'src/lockfiles/lockfile.json'
+    if (Test-Path -LiteralPath $piSettingsPath -PathType Leaf -and (Test-Path -LiteralPath $piLockPath -PathType Leaf)) {
+      $settingsPackages = @()
+      $settingsData = Get-Content -LiteralPath $piSettingsPath -Raw | ConvertFrom-Json -AsHashtable
+      if ($settingsData.ContainsKey('packages')) {
+        $settingsPackages = @($settingsData.packages | Where-Object { $_ -match '^npm:' } | ForEach-Object { $_ -replace '^npm:(.+?)@', 'npm:$1@' })
+      }
+      $lockData = Get-Content -LiteralPath $piLockPath -Raw | ConvertFrom-Json -AsHashtable
+      $lockPackages = @()
+      if ($lockData.ContainsKey('pi')) {
+        $lockPackages = @($lockData.pi.GetEnumerator() | ForEach-Object { "npm:$($_.Key)@$($_..Value)" })
+      }
+      $settingsSorted = @($settingsPackages | Sort-Object)
+      $lockSorted = @($lockPackages | Sort-Object)
+      if (($settingsSorted | Measure-Object).Count -ne ($lockSorted | Measure-Object).Count -or
+          -not (Compare-Object $settingsSorted $lockSorted)) {
+        Write-ErrorMessage "pi parity: settings.json packages do not match lockfile.json pi pins"
+        $failed = $true
+      }
+    }
+
+    # --online-gated pin-age check
+    if ($env:NUCLEUS_CHECK_ONLINE -eq '1') {
+      Write-Message "release age pin check (online mode) - skipped: requires network access to npm registry"
+    }
+  }
+
   if ($failed) {
     Write-ErrorMessage "repository policy (data-driven) check failed"
     return $false

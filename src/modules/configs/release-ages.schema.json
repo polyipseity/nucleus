@@ -148,6 +148,35 @@
         "installTimeEnforced"
       ],
       "type": "object"
+    },
+    "pi": {
+      "properties": {
+        "installTimeEnforced": {
+          "type": "boolean"
+        },
+        "minimumReleaseAge": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "unit": {
+          "enum": [
+            "seconds",
+            null
+          ],
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "minimumReleaseAge",
+        "unit",
+        "installTimeEnforced"
+      ],
+      "type": "object"
     }
   },
   "required": [
@@ -156,7 +185,8 @@
     "uv",
     "cargo",
     "psgallery",
-    "nixpkgs"
+    "nixpkgs",
+    "pi"
   ],
   "title": "Release ages",
   "type": "object"

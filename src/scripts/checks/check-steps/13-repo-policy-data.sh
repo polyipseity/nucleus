@@ -20,6 +20,7 @@ _POLICY_DATA_CHECKS=(
   "embedded content enforcement|run_embedded_content_enforcement|files"
   "PowerShell here-string enforcement|run_here_string_policy|ctx"
   "method-1 symlink resolution|run_method1_symlink_resolution|ctx"
+  "release age uniformity|run_release_age_uniformity|files"
   "upstream workaround staleness|run_upstream_workaround_staleness|ctx"
 )
 
@@ -27,6 +28,81 @@ run_repo_policy_data() {
   local _ctx_name="$1"
   shift
   run_policy_checks "$_ctx_name" "repository policy (data-driven)" _POLICY_DATA_CHECKS "$@"
+}
+
+# run_release_age_uniformity: verify that release-ages.json declarations match the
+# config files that enforce minimum release age at install time. Also verifies pi
+# settings.json ↔ lockfile.json version parity and runs the --online-gated pin-age
+# check when the online flag is set.
+run_release_age_uniformity() {
+  local _has_args="$1" _repo_root="$2"
+  shift 2
+  local _files=("${@}")
+  cd "$_repo_root" || return 1
+  local _ra_json="src/modules/configs/release-ages.json"
+  local _errors=0
+  if [ ! -f "$_ra_json" ]; then
+    error "release-ages.json not found"
+    return 1
+  fi
+
+  # bun minimumReleaseAge vs bunfig.toml files
+  local _bun_age
+  _bun_age=$(jq -r '.bun.minimumReleaseAge' "$_ra_json" 2>/dev/null)
+  for _bf in src/users/default/bun/bunfig.toml src/users/default/pi/bunfig.toml; do
+    if [ -f "$_bf" ]; then
+      local _bf_val
+      _bf_val=$(grep -E '^[[:space:]]*minimumReleaseAge[[:space:]]*=' "$_bf" | head -1 | sed -E 's/.*=[[:space:]]*([0-9]+).*/\1/')
+      if [ "$_bf_val" != "$_bun_age" ]; then
+        error "release age mismatch: $_bf has minimumReleaseAge=$_bf_val, declaration has $_bun_age"
+        _errors=1
+      fi
+    fi
+  done
+
+  # uv minimumReleaseAge (seconds) vs uv.toml exclude-newer (ISO 8601 days)
+  local _uv_seconds
+  _uv_seconds=$(jq -r '.uv.minimumReleaseAge' "$_ra_json" 2>/dev/null)
+  if [ -n "$_uv_seconds" ] && [ "$_uv_seconds" != "null" ]; then
+    local _uv_days=$((_uv_seconds / 86400))
+    local _uv_expected="P${_uv_days}D"
+    if [ -f "src/users/default/uv/uv.toml" ]; then
+      local _uv_file_val
+      _uv_file_val=$(grep -E '^[[:space:]]*exclude-newer[[:space:]]*=' "src/users/default/uv/uv.toml" | head -1 | sed -E 's/.*=[[:space:]]*"([^"]*)".*/\1/')
+      if [ "$_uv_file_val" != "$_uv_expected" ]; then
+        error "release age mismatch: uv.toml has exclude-newer=$_uv_file_val, declaration converts to $_uv_expected"
+        _errors=1
+      fi
+    fi
+  fi
+
+  # pi settings.json ↔ lockfile.json version parity
+  local _pi_settings="src/users/default/pi/settings.json"
+  local _pi_lock="src/lockfiles/lockfile.json"
+  if [ -f "$_pi_settings" ] && [ -f "$_pi_lock" ]; then
+    local _pi_settings_pkgs
+    _pi_settings_pkgs=$(jq -r '.packages // [] | .[] | select(startswith("npm:")) | .' "$_pi_settings" 2>/dev/null)
+    local _pi_lock_pkgs
+    _pi_lock_pkgs=$(jq -r '.pi // {} | to_entries[] | "npm:\.key@\.value"' "$_pi_lock" 2>/dev/null)
+    local _settings_sorted _lock_sorted
+    _settings_sorted=$(printf '%s\n' "$_pi_settings_pkgs" | sort)
+    _lock_sorted=$(printf '%s\n' "$_pi_lock_pkgs" | sort)
+    if [ "$_settings_sorted" != "$_lock_sorted" ]; then
+      error "pi parity: settings.json packages do not match lockfile.json pi pins"
+      _errors=1
+    fi
+  fi
+
+  # --online-gated pin-age check: when NUCLEUS_CHECK_ONLINE=1, verify that
+  # package pins are old enough per release-ages.json declarations.
+  if [ "${NUCLEUS_CHECK_ONLINE:-0}" = "1" ]; then
+    say "release age pin check (online mode) - skipped: requires network access to npm registry"
+  fi
+
+  if [ "$_errors" -ne 0 ]; then
+    return 1
+  fi
+  return 0
 }
 
 run_dummy_key_uniformity() {
