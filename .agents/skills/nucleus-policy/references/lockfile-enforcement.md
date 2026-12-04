@@ -16,6 +16,8 @@ Pinned root is authoritative; enforcement compares installed versions and hard-f
 
 No cross-lockfile duplication: `flake.lock` owns nixpkgs and Homebrew tap revisions. Nix modules naming packages are not lockfiles. `suggestions.vscode` is the intentional exception because Windows cannot evaluate Nix and `code --install-extension` needs a version; its probe `_lfe_check_vscode` is warn-only.
 
+rv commits `src/lockfiles/rv/rv.lock` beside `src/lockfiles/rv/rproject.toml`; apply generates the lockfile when it is absent and runs `rv sync --locked` when it is present. uv tool locks are preview-gated and per-tool, so uv versions stay in `lockfile.json`. Homebrew, Scoop, and WinGet have no repo-committable lockfile; WinGet stays ID-based on purpose.
+
 ## PSGallery and whisper
 
 `psgallery` is pinned from PSGallery itself: nixpkgs ships `pwsh` but none of `psini`, `pester`, `powershell-yaml`, `PSScriptAnalyzer`, `psframework`, `importexcel`, `PSResourceGet`. PSGallery has no release-age delay, so entries are a version string or `{version, hash}`; `hash` is the SRI of the SHA256 for `https://www.powershellgallery.com/api/v2/package/<Name>/<Version>`, as recorded by `nix store prefetch-file --json --hash-type sha256`. `_lfe_check_psgallery` checks installed module versions only; the extracted module cannot verify the nupkg hash, which pins the declarative fetch.
