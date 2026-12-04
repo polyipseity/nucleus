@@ -281,6 +281,7 @@ try {
 . (Join-Path -Path $systemModuleDir -ChildPath "Sync-CaddyService.ps1")
 . (Join-Path -Path $systemModuleDir -ChildPath "Sync-LiteLLMService.ps1")
 . (Join-Path -Path $systemModuleDir -ChildPath "Sync-RedisService.ps1")
+. (Join-Path -Path $systemModuleDir -ChildPath "Sync-PostgresService.ps1")
 . (Join-Path -Path $systemModuleDir -ChildPath "Sync-ReplicaSyncScheduledTask.ps1")
 . (Join-Path -Path $systemModuleDir -ChildPath "Sync-OpenSSHServer.ps1")
 . (Join-Path -Path $systemModuleDir -ChildPath "Sync-PowerPolicy.ps1")
@@ -786,6 +787,7 @@ Sync-MenuBar -Enabled:$EnableMenuBarParity -RepoRoot $repoRoot
 # Windows reserves it; single accepted deviation from Ctrl+Space (see module).
 Sync-WinUserLanguageList -Enabled:$true
 Sync-RedisService -RepoRoot $repoRoot -Enabled:`$true
+Sync-PostgresService -RepoRoot $repoRoot -Enabled:$true
 Sync-ReplicaSyncScheduledTask -RepoRoot $repoRoot -Enabled:$EnableCloudDrivesParity
 Sync-OpenSSHServer -Enabled:$EnableRemoteAccessParity
 # Re-run after Sync-OpenSSHServer has started sshd, which generates host keys

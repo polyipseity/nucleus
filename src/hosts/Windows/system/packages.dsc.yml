@@ -549,6 +549,13 @@ properties:
 
     - resource: Microsoft.WinGet.Client/Package
       directives:
+        description: Ensure PostgreSQL is installed as the local loopback database for cross-service persistence, matching the NixOS postgresql service and macOS local postgres daemon
+      settings:
+        id: PostgreSQL.PostgreSQL.18
+        source: winget
+
+    - resource: Microsoft.WinGet.Client/Package
+      directives:
         description: Ensure actionlint is installed for cross-host GitHub Actions workflow lint parity with macOS and NixOS
       settings:
         id: rhysd.actionlint

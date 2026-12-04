@@ -51,6 +51,7 @@
     "Oven-sh.Bun",
     "Parsec.Parsec",
     "Posit.Quarto",
+    "PostgreSQL.PostgreSQL.18",
     "Python.Python.3.13",
     "RProject.R",
     "Rclone.Rclone",

@@ -819,6 +819,11 @@ let
       nixpkgs = "redis";
       winget = "Redis.Redis";
     };
+    postgresql = {
+      category = "cli";
+      nixpkgs = "postgresql_18";
+      winget = "PostgreSQL.PostgreSQL.18";
+    };
     rimsort = {
       category = "gui";
       nixpkgs = "rimsort";

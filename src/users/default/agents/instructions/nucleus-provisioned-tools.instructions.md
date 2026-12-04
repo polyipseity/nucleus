@@ -154,6 +154,7 @@ Each tool below is installed on this machine. Links go to official documentation
 - [`litellm`](https://docs.litellm.ai/): LLM proxy and gateway.
 - [`ollama`](https://github.com/ollama/ollama/tree/main/docs): local model runtime.
 - [`qemu`](https://www.qemu.org/documentation/): machine emulator and virtualizer.
+- [`postgresql`](https://www.postgresql.org/docs/): relational database.
 - [`redis`](https://redis.io/docs/latest/): in-memory data store.
 - [`sandbox-runtime`](https://github.com/anthropic-experimental/sandbox-runtime): process sandbox runtime.
 - [`vagrant`](https://developer.hashicorp.com/vagrant/docs): development environment manager.
