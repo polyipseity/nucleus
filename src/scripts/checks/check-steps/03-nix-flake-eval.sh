@@ -440,6 +440,7 @@ run_hermetic_eval() {
   # WHY: eval must register evaluated paths in the store so path literals and
   # builtins.path outputs are valid in a cold CI store. --read-only skips
   # registration and fails with "path ... is not valid" in that case.
+  # ref: src/scripts/lib/nix-env.sh merge_nix_config() -- NIX_CONFIG is the caller-owned config surface.
   for _hermetic_target in "${_hermetic_targets[@]}"; do
     _target="${_hermetic_target%%:*}"
     _label="${_hermetic_target#*:}"

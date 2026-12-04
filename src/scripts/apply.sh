@@ -30,6 +30,7 @@ bash_guard_require 5 1 apply
 # WHY: min-free=0 prevents Nix auto-GC on a permanently-full disk during apply,
 # which would hold the store lock and stall every concurrent nix command. The
 # export is the single suppression source; sudo calls forward it explicitly.
+# macOS system tools (mktemp/defaults/plutil/cat) resolve from the standard PATH; no absolute-path pin needed here.
 NIX_CONFIG="$(merge_nix_config)"
 export NIX_CONFIG
 

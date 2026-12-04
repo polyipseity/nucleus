@@ -326,6 +326,7 @@ export function readCap(settings: unknown): number | null {
 
 export const DEFAULT_GLOBAL_CAP: number | null = null;
 
+// WHY: keep the global cap reader named/exported for tests and status reporting; model/provider windows come from models.json.
 export function readGlobalCap(settings: unknown): number | null {
   return readCap(settings);
 }

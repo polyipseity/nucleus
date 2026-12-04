@@ -326,6 +326,7 @@ $script:WaveTmpDir = $null
 
 function Initialize-WaveTempDir {
   $script:WaveTmpDir = Join-Path ([System.IO.Path]::GetTempPath()) "nucleus-wave-$([System.IO.Path]::GetRandomFileName())"
+  # WHY: create-if-missing is atomic enough here; a concurrent creator is benign because the directory is shared temp state.
   $null = New-Item -ItemType Directory -Path $script:WaveTmpDir -Force  # check-suppress:suppression_doc: New-Item returns DirectoryInfo, discarded
   Register-EngineEvent -SourceIdentifier PowerShell.Exiting -Action { Remove-WaveTempDir } > $null
 }

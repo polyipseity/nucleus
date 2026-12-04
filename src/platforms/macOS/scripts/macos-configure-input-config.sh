@@ -55,6 +55,7 @@ enable_symbolic_hotkey() {
   fi
 
   if ! /usr/bin/plutil -extract "AppleSymbolicHotKeys.$hotkey" xml1 -o "$entry" "$plist" 2>/dev/null; then
+    # WHY: symbolic hot-key entries are only consumed for enabled/value; seeding other fields would invent state.
     /usr/bin/plutil -create xml1 "$entry"
     /usr/bin/plutil -insert enabled -bool YES "$entry"
     /usr/bin/plutil -insert value -xml "$(/bin/cat "$value_plist")" "$entry"

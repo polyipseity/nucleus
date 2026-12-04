@@ -382,6 +382,7 @@ _format_duration_s() {
   awk -v ms="${1:-0}" 'BEGIN { printf "%.3f s", ms / 1000 }'
 }
 
+# WHY: this helper takes 5 fixed args before any positional file args; callers must pass all 5 to avoid shifting the timeout into args.
 _run_step() {
   local _n="$1" _name="$2" _func="$3" _id="$4" _step_timeout="${5:-$_step_timeout_seconds}"
   shift 5
