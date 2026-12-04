@@ -294,6 +294,14 @@ in
             "${litellmMasterKeyPath}"
         '';
 
+    # WHY: rv is a Windows-first gap fallback. When the POSIX gap manifest has
+    # no dependencies the provisioner no-ops; when it does, the committed
+    # rv.lock makes the sync deterministic.
+    provisionRvPackages = lib.hm.dag.entryAfter [ "provisionHarnessModels" ] ''
+      "${activationBundle}/src/scripts/agents/provision-rv-packages.sh" \
+        "${repoRoot}/src/lockfiles/rv"
+    '';
+
     # WHY: macOS sops-nix materializes secrets from an async LaunchAgent, so
     # entryAfter does not guarantee the file exists at read time. entryBetween
     # lists BEFORE first: this runs before provisionHarnessModels and after
