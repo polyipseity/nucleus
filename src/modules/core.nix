@@ -32,6 +32,14 @@ let
       nixpkgs = "p7zip";
       winget = "7zip.7zip";
     };
+    R = {
+      category = "cli";
+      nixpkgs = "R";
+      # WHY: single wrapped R keeps the T16-confirmed package set explicit and
+      # avoids ad-hoc per-user installs.
+      nixpkgsPackage = import ./r.nix { inherit pkgs; };
+      winget = "RProject.R";
+    };
     actionlint = {
       category = "cli";
       homebrew = {
@@ -709,6 +717,11 @@ let
       platforms = [ "darwin" ];
       nixpkgs = "pinentry_mac";
     };
+    postgresql = {
+      category = "cli";
+      nixpkgs = "postgresql_18";
+      winget = "PostgreSQL.PostgreSQL.18";
+    };
     powersession = {
       # WHY: absent from nixpkgs, so disable nix routing on the other hosts.
       enable = {
@@ -788,14 +801,6 @@ let
       nixpkgs = "quarto";
       winget = "Posit.Quarto";
     };
-    R = {
-      category = "cli";
-      nixpkgs = "R";
-      # WHY: single wrapped R keeps the T16-confirmed package set explicit and
-      # avoids ad-hoc per-user installs.
-      nixpkgsPackage = import ./r.nix { inherit pkgs; };
-      winget = "RProject.R";
-    };
     rclone = {
       category = "cli";
       homebrew = {
@@ -818,11 +823,6 @@ let
       category = "cli";
       nixpkgs = "redis";
       winget = "Redis.Redis";
-    };
-    postgresql = {
-      category = "cli";
-      nixpkgs = "postgresql_18";
-      winget = "PostgreSQL.PostgreSQL.18";
     };
     rimsort = {
       category = "gui";
