@@ -22,6 +22,14 @@ properties:
 
     - resource: Microsoft.WinGet.Client/Package
       directives:
+        description: >-
+          rv R project package manager for Windows; POSIX workflow is handled by T18.
+      settings:
+        id: A2-Ai.rv
+        source: winget
+
+    - resource: Microsoft.WinGet.Client/Package
+      directives:
         description: Ensure zoxide is installed for cross-host shell navigation parity with macOS and NixOS
       settings:
         id: ajeetdsouza.zoxide
@@ -166,6 +174,33 @@ properties:
         id: eza-community.eza
         source: winget
 
+    - resource: PSDscResources/Script
+      id: FontAwesomeInstall
+      directives:
+        description: >-
+          Install Font Awesome 7 Free OTF fonts (Regular, Solid, Brands) from
+          GitHub releases for Typst CV icon glyphs; no WinGet package exists
+          for Font Awesome, so we download and install directly; matches
+          pkgs.font-awesome on POSIX hosts
+      settings:
+        GetScript: |
+          return @{ Result = if (Test-Path "$env:WINDIR\Fonts\Font Awesome 7 Free-Solid-900.otf") { "Present" } else { "Absent" } }
+        TestScript: |
+          return Test-Path "$env:WINDIR\Fonts\Font Awesome 7 Free-Solid-900.otf"
+        SetScript: |
+          $zipUrl = "https://github.com/FortAwesome/Font-Awesome/releases/download/7.3.1/fontawesome-free-7.3.1-desktop.zip"
+          $zipPath = Join-Path $env:TEMP "fontawesome-free-desktop.zip"
+          $extractPath = Join-Path $env:TEMP "fontawesome-extract"
+          Invoke-WebRequest -Uri $zipUrl -OutFile $zipPath
+          Expand-Archive -Path $zipPath -DestinationPath $extractPath -Force
+          $otfDir = Join-Path $extractPath "fontawesome-free-7.3.1-desktop" "otfs"
+          Get-ChildItem -Path $otfDir -Filter "*.otf" | ForEach-Object {
+            Copy-Item $_.FullName "$env:WINDIR\Fonts" -Force
+            New-ItemProperty -Path "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts" -Name $_.Name -Value $_.Name -PropertyType String -Force
+          }
+          Remove-Item $zipPath -Force -ErrorAction SilentlyContinue
+          Remove-Item $extractPath -Recurse -Force -ErrorAction SilentlyContinue
+
     - resource: Microsoft.WinGet.Client/Package
       directives:
         description: >-
@@ -258,33 +293,6 @@ properties:
       settings:
         id: Hashicorp.Vagrant
         source: winget
-
-    - resource: PSDscResources/Script
-      id: FontAwesomeInstall
-      directives:
-        description: >-
-          Install Font Awesome 7 Free OTF fonts (Regular, Solid, Brands) from
-          GitHub releases for Typst CV icon glyphs; no WinGet package exists
-          for Font Awesome, so we download and install directly; matches
-          pkgs.font-awesome on POSIX hosts
-      settings:
-        GetScript: |
-          return @{ Result = if (Test-Path "$env:WINDIR\Fonts\Font Awesome 7 Free-Solid-900.otf") { "Present" } else { "Absent" } }
-        TestScript: |
-          return Test-Path "$env:WINDIR\Fonts\Font Awesome 7 Free-Solid-900.otf"
-        SetScript: |
-          $zipUrl = "https://github.com/FortAwesome/Font-Awesome/releases/download/7.3.1/fontawesome-free-7.3.1-desktop.zip"
-          $zipPath = Join-Path $env:TEMP "fontawesome-free-desktop.zip"
-          $extractPath = Join-Path $env:TEMP "fontawesome-extract"
-          Invoke-WebRequest -Uri $zipUrl -OutFile $zipPath
-          Expand-Archive -Path $zipPath -DestinationPath $extractPath -Force
-          $otfDir = Join-Path $extractPath "fontawesome-free-7.3.1-desktop" "otfs"
-          Get-ChildItem -Path $otfDir -Filter "*.otf" | ForEach-Object {
-            Copy-Item $_.FullName "$env:WINDIR\Fonts" -Force
-            New-ItemProperty -Path "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts" -Name $_.Name -Value $_.Name -PropertyType String -Force
-          }
-          Remove-Item $zipPath -Force -ErrorAction SilentlyContinue
-          Remove-Item $extractPath -Recurse -Force -ErrorAction SilentlyContinue
 
     - resource: Microsoft.WinGet.Client/Package
       directives:
@@ -508,6 +516,21 @@ properties:
 
     - resource: Microsoft.WinGet.Client/Package
       directives:
+        description: >-
+          Quarto CLI for technical publishing; POSIX uses nixpkgs quarto.
+      settings:
+        id: Posit.Quarto
+        source: winget
+
+    - resource: Microsoft.WinGet.Client/Package
+      directives:
+        description: Ensure PostgreSQL is installed as the local loopback database for cross-service persistence, matching the NixOS postgresql service and macOS local postgres daemon
+      settings:
+        id: PostgreSQL.PostgreSQL.18
+        source: winget
+
+    - resource: Microsoft.WinGet.Client/Package
+      directives:
         description: Ensure Python 3.13 is installed for cross-host Python interpreter parity with macOS and NixOS (pkgs.python3)
       settings:
         id: Python.Python.3.13
@@ -549,13 +572,6 @@ properties:
 
     - resource: Microsoft.WinGet.Client/Package
       directives:
-        description: Ensure PostgreSQL is installed as the local loopback database for cross-service persistence, matching the NixOS postgresql service and macOS local postgres daemon
-      settings:
-        id: PostgreSQL.PostgreSQL.18
-        source: winget
-
-    - resource: Microsoft.WinGet.Client/Package
-      directives:
         description: Ensure actionlint is installed for cross-host GitHub Actions workflow lint parity with macOS and NixOS
       settings:
         id: rhysd.actionlint
@@ -566,6 +582,14 @@ properties:
         description: Ensure RimSort is installed as the RimWorld mod manager for mod management parity with macOS and NixOS
       settings:
         id: RimSort.RimSort
+        source: winget
+
+    - resource: Microsoft.WinGet.Client/Package
+      directives:
+        description: >-
+          R 4.6.1 runtime for Windows; POSIX uses a nixpkgs R.withPackages carrier.
+      settings:
+        id: RProject.R
         source: winget
 
     - resource: Microsoft.WinGet.Client/Package
@@ -784,28 +808,4 @@ properties:
           cask) and NixOS (nixpkgs zoom-us).
       settings:
         id: Zoom.Zoom
-        source: winget
-
-    - resource: Microsoft.WinGet.Client/Package
-      directives:
-        description: >-
-          R 4.6.1 runtime for Windows; POSIX uses a nixpkgs R.withPackages carrier.
-      settings:
-        id: RProject.R
-        source: winget
-
-    - resource: Microsoft.WinGet.Client/Package
-      directives:
-        description: >-
-          Quarto CLI for technical publishing; POSIX uses nixpkgs quarto.
-      settings:
-        id: Posit.Quarto
-        source: winget
-
-    - resource: Microsoft.WinGet.Client/Package
-      directives:
-        description: >-
-          rv R project package manager for Windows; POSIX workflow is handled by T18.
-      settings:
-        id: A2-Ai.rv
         source: winget
