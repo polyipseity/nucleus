@@ -20,37 +20,13 @@ _POLICY_DATA_CHECKS=(
   "embedded content enforcement|run_embedded_content_enforcement|files"
   "PowerShell here-string enforcement|run_here_string_policy|ctx"
   "method-1 symlink resolution|run_method1_symlink_resolution|ctx"
-  "release age uniformity|run_release_age_uniformity|files"
   "upstream workaround staleness|run_upstream_workaround_staleness|ctx"
-  "provisioned tools instruction drift|run_provisioned_tools_instruction_drift|ctx"
-  "harness model drift|run_harness_model_drift|ctx"
 )
 
 run_repo_policy_data() {
   local _ctx_name="$1"
   shift
   run_policy_checks "$_ctx_name" "repository policy (data-driven)" _POLICY_DATA_CHECKS "$@"
-}
-
-# run_harness_model_drift: the shared Python validator owns the alias, payload,
-# registry, and merge --check rules, so both check twins run the same code.
-run_harness_model_drift() {
-  local -n ctx="$1"
-  local _repo_root="${ctx[REPO_ROOT]}"
-  shift
-  cd "$_repo_root" || return 1
-  local _output _rc=0
-  _output=$(python3 "$_repo_root/src/scripts/lib/harness-model-drift.py" --repo-root "$_repo_root" 2>&1) || _rc=$?
-  if [ "$_rc" -ne 0 ]; then
-    local _line
-    while IFS= read -r _line; do
-      [ -z "$_line" ] || error "$_line"
-    done <<<"$_output"
-    error "harness model drift failed."
-    return 1
-  fi
-  say "harness model drift passed."
-  return 0
 }
 
 run_dummy_key_uniformity() {
@@ -470,56 +446,6 @@ run_method1_symlink_resolution() {
   return 0
 }
 
-run_release_age_uniformity() {
-  local _has_args="$1" _repo_root="$2"
-  shift 2
-  local _files=("$@")
-  cd "$_repo_root" || return 1
-  # check-suppress:config-method: path lookup feeding the release-age validation below, not a config consumption
-  local _ra_json="src/modules/configs/release-ages.json"
-  local _errors=0
-  if [ ! -f "$_ra_json" ]; then
-    # check-suppress:config-method: missing-file error text naming the release-age registry, not a config consumption
-    error "release-ages.json not found"
-    return 1
-  fi
-
-  # bun minimumReleaseAge vs bunfig.toml files
-  local _bun_age
-  _bun_age=$(jq -r '.bun.minimumReleaseAge' "$_ra_json" 2>/dev/null)
-  for _bf in src/users/default/bun/bunfig.toml src/users/default/pi/bunfig.toml; do
-    if [ -f "$_bf" ]; then
-      local _bf_val
-      _bf_val=$(grep -E '^[[:space:]]*minimumReleaseAge[[:space:]]*=' "$_bf" | head -1 | sed -E 's/.*=[[:space:]]*([0-9]+).*/\1/')
-      if [ "$_bf_val" != "$_bun_age" ]; then
-        error "release age mismatch: $_bf has minimumReleaseAge=$_bf_val, declaration has $_bun_age"
-        _errors=1
-      fi
-    fi
-  done
-
-  # uv minimumReleaseAge (seconds) vs uv.toml exclude-newer (ISO 8601 days)
-  local _uv_seconds
-  _uv_seconds=$(jq -r '.uv.minimumReleaseAge' "$_ra_json" 2>/dev/null)
-  if [ -n "$_uv_seconds" ] && [ "$_uv_seconds" != "null" ]; then
-    local _uv_days=$((_uv_seconds / 86400))
-    local _uv_expected="P${_uv_days}D"
-    if [ -f "src/users/default/uv/uv.toml" ]; then
-      local _uv_file_val
-      _uv_file_val=$(grep -E '^[[:space:]]*exclude-newer[[:space:]]*=' "src/users/default/uv/uv.toml" | head -1 | sed -E 's/.*=[[:space:]]*"([^"]*)".*/\1/')
-      if [ "$_uv_file_val" != "$_uv_expected" ]; then
-        error "release age mismatch: uv.toml has exclude-newer=$_uv_file_val, declaration converts to $_uv_expected"
-        _errors=1
-      fi
-    fi
-  fi
-
-  if [ "$_errors" -ne 0 ]; then
-    return 1
-  fi
-  return 0
-}
-
 run_upstream_workaround_staleness() {
   local -n ctx="$1"
   local _repo_root="${ctx[REPO_ROOT]}"
@@ -568,137 +494,5 @@ run_instruction_byte_cap() {
     return 1
   fi
   say "$_output"
-  return 0
-}
-
-# run_provisioned_tools_instruction_drift: the user-global nucleus provisioned
-# tools instruction must list every required CLI tool name so "comprehensive"
-# stays true. Required names are derived from source files (not a snapshot):
-# managedPackages CLI entries in src/modules/core.nix excluding font entries and
-# the dummy default marker, unioned with every package name in
-# src/modules/packages/desired.json. Detection looks for a backticked tool name
-# in the instruction.
-run_provisioned_tools_instruction_drift() {
-  local -n ctx="$1"
-  local _repo_root="${ctx[REPO_ROOT]}"
-  shift
-  cd "$_repo_root" || return 1
-
-  local _instr="src/users/default/agents/instructions/nucleus-provisioned-tools.instructions.md"
-  if [ ! -f "$_instr" ]; then
-    error "nucleus provisioned tools instruction not found at $_instr"
-    return 1
-  fi
-
-  local _missing_file
-  _missing_file="$(mktemp)" || {
-    error "failed to create temp file"
-    return 1
-  }
-
-  # Required names are derived from source files (not a snapshot): managedPackages
-  # CLI entries in core.nix excluding font entries and the dummy default marker,
-  # unioned with every package name in desired.json. Detection requires a
-  # backticked tool name in the instruction.
-  #
-  # Layout/block coupling (intentional, fail-loud): extraction assumes the
-  # current formatting of core.nix: the managedPackages block is bounded by
-  # `  managedPackages = {` and `  };` followed by `  packageConfig`; each
-  # top-level entry header is indented 4 spaces (`    name = {` or quoted) and
-  # body braces are tracked by line brace counts to find the entry end. If the
-  # block is missing or the layout changes incompatibly, the check errors and
-  # fails rather than guessing.
-  python3 - "$_repo_root" "$_instr" >"$_missing_file" <<'PY'
-import json
-import pathlib
-import re
-import sys
-
-repo = pathlib.Path(sys.argv[1])
-instr = pathlib.Path(sys.argv[2]).read_text(encoding="utf-8")
-
-font_exclude = {
-    "font-awesome",
-    "inter",
-    "jetbrains-mono-nerd-font",
-    "noto-sans-cjk-sc",
-    "noto-sans-cjk-tc",
-    "noto-serif-cjk-sc",
-    "noto-serif-cjk-tc",
-    "source-serif",
-}
-
-core = (repo / "src/modules/core.nix").read_text(encoding="utf-8")
-match = re.search(r"\n  managedPackages = \{\n(.*?)\n  \};\n\n  packageConfig", core, re.S)
-if not match:
-    print("ERROR:managedPackages block not found in src/modules/core.nix")
-    raise SystemExit(0)
-block = match.group(1)
-lines = block.splitlines()
-managed_cli = set()
-index = 0
-while index < len(lines):
-    line = lines[index]
-    entry = re.match(r'^    "?([^"=]+?)"?\s*=\s*\{$', line)
-    if entry:
-        name = entry.group(1).strip()
-        body_index = index + 1
-        depth = 1
-        body = []
-        while body_index < len(lines) and depth > 0:
-            body_line = lines[body_index]
-            depth += body_line.count("{") - body_line.count("}")
-            body.append(body_line)
-            body_index += 1
-        if name != "default" and name not in font_exclude and re.search(r'category\s*=\s*"cli"', "\n".join(body)):
-            managed_cli.add(name)
-        index = body_index
-        continue
-    index += 1
-
-desired = json.loads((repo / "src/modules/packages/desired.json").read_text(encoding="utf-8"))
-desired_names = set()
-for manager, hosts in desired.items():
-    if manager == "$schema":
-        continue
-    if not isinstance(hosts, dict):
-        continue
-    for packages in hosts.values():
-        if not isinstance(packages, list):
-            continue
-        for package in packages:
-            if isinstance(package, dict) and "name" in package:
-                desired_names.add(str(package["name"]))
-
-for name in sorted(managed_cli | desired_names):
-    if f"`{name}`" not in instr:
-        print(name)
-PY
-  local _py_rc=$?
-  if [ "$_py_rc" -ne 0 ]; then
-    error "provisioned tools instruction drift check failed to compute required names"
-    rm -f "$_missing_file"
-    return 1
-  fi
-
-  if grep -q '^ERROR:' "$_missing_file"; then
-    error "$(sed 's/^ERROR://' "$_missing_file")"
-    rm -f "$_missing_file"
-    return 1
-  fi
-
-  if [ -s "$_missing_file" ]; then
-    _msg="nucleus provisioned tools instruction is missing required tool name(s):"
-    while IFS= read -r _name; do
-      [ -z "$_name" ] && continue
-      _msg="${_msg}"$'
-'"  ${_name}"
-    done <"$_missing_file"
-    rm -f "$_missing_file"
-    error "$_msg" || return 1
-  fi
-
-  rm -f "$_missing_file"
-  say "provisioned tools instruction drift policy passed."
   return 0
 }

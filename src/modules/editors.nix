@@ -115,6 +115,7 @@ let
       "$HOME/.config/Code - Insiders/User";
 
   # Per-host overlay files, same pattern as chatLanguageModels.
+  # check-suppress:config-method: template helper for host overlay filenames, not a config consumption
   vsCodeHostFile = name: "${name}.${hostName}.json";
   # check-suppress:config-method: method 1 (writable symlink) -- repo changes take effect without rebuild.
   vsCodeKeybindingsFile = vsCodeHostFile "keybindings";

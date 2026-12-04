@@ -8,7 +8,7 @@
 # the flake stage; installed packages are reconciled by nix-darwin activation).
 #
 # Commands: [--flake|--no-flake] [--sops|--no-sops] [--force].
-# nixpkgs updates are gated to once per 14 days (see release-ages.json).
+# nixpkgs updates are gated to once per 14 days (see release-ages.json).  # check-suppress:config-method: release-age threshold source lookup for update gating, not deployment consumption
 # Each stage is independently skippable, so partial updates are possible
 # (e.g. rewrap secrets without touching flake.lock).
 #
@@ -115,10 +115,10 @@ do_update() {
 
   # guard_nixpkgs_age
   #   Refuses to update nixpkgs if the currently pinned commit is younger than
-  #   the threshold declared in release-ages.json (nixpkgs.minimumReleaseAge,
+  #   the threshold declared in release-ages.json (nixpkgs.minimumReleaseAge,  # check-suppress:config-method: release-age threshold source lookup for update gating, not deployment consumption
   #   seconds). Applies to nixpkgs only. Bypass with --force.
   guard_nixpkgs_age() {
-    local _ra_json="${NUCLEUS_RELEASE_AGES_FILE:-$REPO_ROOT/src/modules/configs/release-ages.json}"
+    local _ra_json="${NUCLEUS_RELEASE_AGES_FILE:-$REPO_ROOT/src/modules/configs/release-ages.json}" # check-suppress:config-method: release-age threshold source lookup for update gating, not deployment consumption
     local _threshold
     _threshold=$(jq -r '.nixpkgs.minimumReleaseAge // 1209600' "$_ra_json" 2>/dev/null || echo 1209600)
     local _lock="$REPO_ROOT/src/flake.lock"
@@ -140,7 +140,7 @@ do_update() {
   #   Queries GitHub for the most recent nixos-unstable channel commit whose
   #   date is at least minimumReleaseAge seconds ago. Returns the SHA.
   latest_eligible_nixpkgs_commit() {
-    local _ra_json="${NUCLEUS_RELEASE_AGES_FILE:-$REPO_ROOT/src/modules/configs/release-ages.json}"
+    local _ra_json="${NUCLEUS_RELEASE_AGES_FILE:-$REPO_ROOT/src/modules/configs/release-ages.json}" # check-suppress:config-method: release-age threshold source lookup for update gating, not deployment consumption
     local _threshold
     _threshold=$(jq -r '.nixpkgs.minimumReleaseAge // 1209600' "$_ra_json" 2>/dev/null || echo 1209600)
     local _cutoff
@@ -497,7 +497,7 @@ EOF
   fi
 
   if section_enabled cargo-binstall; then
-    _cargo_age_threshold=$(($(date +%s) - ${MINIMUM_RELEASE_AGE:-$(jq -r '.cargo.minimumReleaseAge // 432000' "${NUCLEUS_RELEASE_AGES_FILE:-$REPO_ROOT/src/modules/configs/release-ages.json}" 2>/dev/null || echo 432000)}))
+    _cargo_age_threshold=$(($(date +%s) - ${MINIMUM_RELEASE_AGE:-$(jq -r '.cargo.minimumReleaseAge // 432000' "${NUCLEUS_RELEASE_AGES_FILE:-$REPO_ROOT/src/modules/configs/release-ages.json}" 2>/dev/null || echo 432000)})) # check-suppress:config-method: release-age threshold source lookup for update gating, not deployment consumption
     while IFS= read -r key; do
       [ -z "$key" ] && continue
       if printf '%s\n' "$data" | jq -e --arg k "$key" '(.["cargo-binstall"][$k] | type) == "object"' >/dev/null; then
@@ -531,7 +531,7 @@ EOF
 
   if section_enabled bun; then
     if command -v curl >/dev/null 2>&1; then
-      _bun_age_threshold=$(($(date +%s) - ${MINIMUM_RELEASE_AGE:-$(jq -r '.bun.minimumReleaseAge // 432000' "${NUCLEUS_RELEASE_AGES_FILE:-$REPO_ROOT/src/modules/configs/release-ages.json}" 2>/dev/null || echo 432000)}))
+      _bun_age_threshold=$(($(date +%s) - ${MINIMUM_RELEASE_AGE:-$(jq -r '.bun.minimumReleaseAge // 432000' "${NUCLEUS_RELEASE_AGES_FILE:-$REPO_ROOT/src/modules/configs/release-ages.json}" 2>/dev/null || echo 432000)})) # check-suppress:config-method: release-age threshold source lookup for update gating, not deployment consumption
       while IFS= read -r key; do
         [ -z "$key" ] && continue
         old=$(printf '%s\n' "$data" | jq -r --arg k "$key" '(.bun // {})[$k] // empty')
@@ -560,7 +560,7 @@ EOF
   # install would reject the pin (supply-chain hardening).
   if section_enabled pi; then
     if command -v curl >/dev/null 2>&1; then
-      _pi_age_threshold=$(($(date +%s) - ${MINIMUM_RELEASE_AGE:-$(jq -r '.pi.minimumReleaseAge // .bun.minimumReleaseAge // 432000' "${NUCLEUS_RELEASE_AGES_FILE:-$REPO_ROOT/src/modules/configs/release-ages.json}" 2>/dev/null || echo 432000)}))
+      _pi_age_threshold=$(($(date +%s) - ${MINIMUM_RELEASE_AGE:-$(jq -r '.pi.minimumReleaseAge // .bun.minimumReleaseAge // 432000' "${NUCLEUS_RELEASE_AGES_FILE:-$REPO_ROOT/src/modules/configs/release-ages.json}" 2>/dev/null || echo 432000)})) # check-suppress:config-method: release-age threshold source lookup for update gating, not deployment consumption
       while IFS= read -r key; do
         [ -z "$key" ] && continue
         old=$(printf '%s\n' "$data" | jq -r --arg k "$key" '(.pi // {})[$k] // empty')

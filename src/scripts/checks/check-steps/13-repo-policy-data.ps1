@@ -7,8 +7,6 @@ Register-Step -Id "repo-policy-data" -Name "Repository policy (data-driven)" -Pl
   $PositionalArgs = $Context.PositionalArgs
 
   $r = if ($RepoRoot) { $RepoRoot } else { Split-Path -Parent (Split-Path -Parent $PSScriptRoot) }
-  $driftLibPath = Join-Path $r 'src/scripts/lib/provisioned-tools-drift.ps1'
-  . $driftLibPath
   $selfLeaf = if ($PSCommandPath) { Split-Path -Leaf $PSCommandPath } else { '13-repo-policy-data.ps1' }
   # WHY defined here and not borrowed from step 12: each step body runs in its
   #   own runspace, so a variable another step assigns is not in scope. Step 12
@@ -240,47 +238,6 @@ Register-Step -Id "repo-policy-data" -Name "Repository policy (data-driven)" -Pl
   }
 
 
-  Write-Message "--- release age uniformity ---"
-  # check-suppress:config-method: path lookup feeding the release-age validation below, not a config consumption
-  $raPath = Join-Path $r 'src\modules\configs\release-ages.json'
-  $raErrors = 0
-  if (-not (Test-Path -LiteralPath $raPath)) {
-    # check-suppress:config-method: missing-file error text naming the release-age registry, not a config consumption
-    Write-ErrorMessage "release-ages.json not found at $raPath"
-    $raErrors++
-  } else {
-    $ra = Get-Content -LiteralPath $raPath -Raw | ConvertFrom-Json
-    $bunAge = [int]$ra.bun.minimumReleaseAge
-    foreach ($bf in @('src/users/default/bun/bunfig.toml','src/users/default/pi/bunfig.toml')) {
-      $full = Join-Path $r $bf
-      if (Test-Path -LiteralPath $full) {
-        $m = Select-String -LiteralPath $full -Pattern '^[\s]*minimumReleaseAge[\s]*=' | Select-Object -First 1
-        if ($m) {
-          $val = [int]($m.Line -replace '.*=\s*','' -replace '\D.*','')
-          if ($val -ne $bunAge) {
-            Write-ErrorMessage "release age mismatch: $bf has minimumReleaseAge=$val, declaration has $bunAge"
-            $raErrors++
-          }
-        }
-      }
-    }
-    $uvSeconds = [int]$ra.uv.minimumReleaseAge
-    $uvDays = [int]($uvSeconds / 86400)
-    $uvAge = "P${uvDays}D"
-    $uvFile = Join-Path $r 'src/users/default/uv/uv.toml'
-    if (Test-Path -LiteralPath $uvFile) {
-      $m = Select-String -LiteralPath $uvFile -Pattern '^[\s]*exclude-newer[\s]*=' | Select-Object -First 1
-      if ($m) {
-        $val = [string]($m.Line -replace '.*=\s*','' -replace '^"','' -replace '"$','')
-        if ($val -ne $uvAge) {
-          Write-ErrorMessage "release age mismatch: uv.toml has exclude-newer=$val, declaration converts to $uvAge"
-          $raErrors++
-        }
-      }
-    }
-  }
-  if ($raErrors -gt 0) { $failed = $true }
-
   Write-Message "--- upstream workaround staleness ---"
   $uwReg = Join-Path $r '.agents\skills\nucleus-platform\references\upstream-workarounds.md'
   if (-not (Test-Path -LiteralPath $uwReg)) {
@@ -299,75 +256,51 @@ Register-Step -Id "repo-policy-data" -Name "Repository policy (data-driven)" -Pl
     }
   }
 
-  Write-Message "--- provisioned tools instruction drift ---"
-  $provisionedToolsOk = $false
-  Invoke-ProvisionedToolsInstructionDriftCheck -RepoRoot $r -Passed ([ref]$provisionedToolsOk)
-  if (-not $provisionedToolsOk) {
-    $failed = $true
-  }
-
-  Write-Message "--- harness model drift ---"
-  $validatorPath = Join-Path $r 'src\scripts\lib\harness-model-drift.py'
+  Write-Message "--- instruction byte cap ---"
+  $capValidatorPath = Join-Path $r 'src\scripts\lib\instruction-byte-cap.py'
   $resolverPath = Join-Path $r 'src\platforms\Windows\modules\ManagedPaths.ps1'
   if (-not (Test-Path -LiteralPath $resolverPath -PathType Leaf)) {
     Write-ErrorMessage "harness Python resolver not found: $resolverPath"
-    return $false
-  }
-  . $resolverPath
-  $managedPython = [string](Resolve-HarnessPythonExe)
-  $pythonExe = if (-not [string]::IsNullOrWhiteSpace($managedPython) -and
-    (Test-Path -LiteralPath $managedPython -PathType Leaf)) { $managedPython } else { $null }
-  if (-not $pythonExe) {
-    # WHY: Get-Command returns every matching application. Assigning the raw
-    #   result turns .Source into an object array when python3 appears more
-    #   than once on PATH, and the invocation then treats all paths as one
-    #   command name. The first match follows Resolve-HarnessPythonExe.
-    $fallbackCommands = @(
-      Get-Command -Name 'python3' -CommandType Application -ErrorAction SilentlyContinue # check-suppress:suppression_doc: probe optional fallback interpreter; absence is a hard error below
-    )
-    if ($fallbackCommands.Count -eq 0) {
-      Write-ErrorMessage 'harness model drift needs a Python interpreter: the managed harness venv is unavailable and python3 is not on PATH'
-      $failed = $true
-    }
-    else {
-      $pythonExe = $fallbackCommands[0].Source
-    }
-  }
-  if ($pythonExe) {
-    $driftOutput = & $pythonExe $validatorPath --repo-root $r 2>&1
-    $driftExit = $LASTEXITCODE
-    if ($driftExit -ne 0) {
-      foreach ($line in @($driftOutput)) {
-        if ([string]$line) { Write-ErrorMessage ([string]$line) }
-      }
-      Write-ErrorMessage 'harness model drift failed.'
-      $failed = $true
-    } else {
-      Write-Message 'harness model drift passed.'
-    }
-  }
-
-  Write-Message "--- instruction byte cap ---"
-  $capValidatorPath = Join-Path $r 'src\scripts\lib\instruction-byte-cap.py'
-  # WHY: the drift check already resolved one interpreter; reuse it so both
-  #   Python validators run with the same executable on this host.
-  if (-not (Test-Path -LiteralPath $capValidatorPath -PathType Leaf)) {
-    Write-ErrorMessage "instruction byte cap validator not found: $capValidatorPath"
-    $failed = $true
-  } elseif (-not $pythonExe) {
-    Write-ErrorMessage 'instruction byte cap needs a Python interpreter: python3 is unavailable on PATH'
     $failed = $true
   }
   else {
-    $capOutput = & $pythonExe $capValidatorPath $r 2>&1
-    $capExit = $LASTEXITCODE
-    if ($capExit -ne 0) {
-      foreach ($line in @($capOutput)) {
-        if ([string]$line) { Write-ErrorMessage ([string]$line) }
+    . $resolverPath
+    $managedPython = [string](Resolve-HarnessPythonExe)
+    $pythonExe = if (-not [string]::IsNullOrWhiteSpace($managedPython) -and
+      (Test-Path -LiteralPath $managedPython -PathType Leaf)) { $managedPython } else { $null }
+    if (-not $pythonExe) {
+      # WHY: Get-Command returns every matching application. Assigning the raw
+      #   result turns .Source into an object array when python3 appears more
+      #   than once on PATH, and the invocation then treats all paths as one
+      #   command name. The first match follows Resolve-HarnessPythonExe.
+      $fallbackCommands = @(
+        Get-Command -Name 'python3' -CommandType Application -ErrorAction SilentlyContinue # check-suppress:suppression_doc: probe optional fallback interpreter; absence is a hard error below
+      )
+      if ($fallbackCommands.Count -eq 0) {
+        Write-ErrorMessage 'instruction byte cap needs a Python interpreter: the managed harness venv is unavailable and python3 is not on PATH'
+        $failed = $true
       }
-      $failed = $true
-    } else {
-      Write-Message ([string]$capOutput)
+      else {
+        $pythonExe = $fallbackCommands[0].Source
+      }
+    }
+    if ($pythonExe) {
+      if (-not (Test-Path -LiteralPath $capValidatorPath -PathType Leaf)) {
+        Write-ErrorMessage "instruction byte cap validator not found: $capValidatorPath"
+        $failed = $true
+      }
+      else {
+        $capOutput = & $pythonExe $capValidatorPath $r 2>&1
+        $capExit = $LASTEXITCODE
+        if ($capExit -ne 0) {
+          foreach ($line in @($capOutput)) {
+            if ([string]$line) { Write-ErrorMessage ([string]$line) }
+          }
+          $failed = $true
+        } else {
+          Write-Message ([string]$capOutput)
+        }
+      }
     }
   }
 

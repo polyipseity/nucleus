@@ -494,7 +494,7 @@ function Invoke-LockfileBump {
           $resp = Invoke-RestMethod -Uri "https://crates.io/api/v1/crates/$key" -Headers @{ 'User-Agent' = 'nucleus-update-lockfile' }
           if ($resp.versions -and $resp.versions.Count -gt 0) {
             $ageSeconds = if ($env:MINIMUM_RELEASE_AGE) { [int]$env:MINIMUM_RELEASE_AGE } else {
-              $raFile = if ($env:NUCLEUS_RELEASE_AGES_FILE) { $env:NUCLEUS_RELEASE_AGES_FILE } else { Join-Path $repoRoot 'src/modules/configs/release-ages.json' }
+              $raFile = if ($env:NUCLEUS_RELEASE_AGES_FILE) { $env:NUCLEUS_RELEASE_AGES_FILE } else { Join-Path $repoRoot 'src/modules/configs/release-ages.json' }  # check-suppress:config-method: release-age threshold source lookup for update gating, not deployment consumption
               $raVal = 432000
               if (Test-Path -LiteralPath $raFile) { try { $raVal = [int]((Get-Content -Raw -LiteralPath $raFile | ConvertFrom-Json).cargo.minimumReleaseAge) } catch { $raVal = 432000 } }
               if ($raVal -le 0) { $raVal = 432000 }
@@ -540,7 +540,7 @@ function Invoke-LockfileBump {
     if (Get-Command -Name 'curl' -ErrorAction SilentlyContinue) {  # check-suppress:suppression_doc: probe -- tool may not be installed on this platform; the else branch warns and skips the section
       if ($ht.ContainsKey('bun') -and $ht['bun'] -is [hashtable]) {
         $ageSeconds = if ($env:MINIMUM_RELEASE_AGE) { [int]$env:MINIMUM_RELEASE_AGE } else {
-          $raFile = if ($env:NUCLEUS_RELEASE_AGES_FILE) { $env:NUCLEUS_RELEASE_AGES_FILE } else { Join-Path $repoRoot 'src/modules/configs/release-ages.json' }
+          $raFile = if ($env:NUCLEUS_RELEASE_AGES_FILE) { $env:NUCLEUS_RELEASE_AGES_FILE } else { Join-Path $repoRoot 'src/modules/configs/release-ages.json' }  # check-suppress:config-method: release-age threshold source lookup for update gating, not deployment consumption
           $raVal = 432000
           if (Test-Path -LiteralPath $raFile) { try { $raVal = [int]((Get-Content -Raw -LiteralPath $raFile | ConvertFrom-Json).bun.minimumReleaseAge) } catch { $raVal = 432000 } }
           if ($raVal -le 0) { $raVal = 432000 }
@@ -582,7 +582,7 @@ function Invoke-LockfileBump {
     if (Get-Command -Name 'curl' -ErrorAction SilentlyContinue) {  # check-suppress:suppression_doc: probe -- tool may not be installed on this platform; the else branch warns and skips the section
       if ($ht.ContainsKey('pi') -and $ht['pi'] -is [hashtable]) {
         $ageSeconds = if ($env:MINIMUM_RELEASE_AGE) { [int]$env:MINIMUM_RELEASE_AGE } else {
-          $raFile = if ($env:NUCLEUS_RELEASE_AGES_FILE) { $env:NUCLEUS_RELEASE_AGES_FILE } else { Join-Path $repoRoot 'src/modules/configs/release-ages.json' }
+          $raFile = if ($env:NUCLEUS_RELEASE_AGES_FILE) { $env:NUCLEUS_RELEASE_AGES_FILE } else { Join-Path $repoRoot 'src/modules/configs/release-ages.json' }  # check-suppress:config-method: release-age threshold source lookup for update gating, not deployment consumption
           $raVal = 432000
           if (Test-Path -LiteralPath $raFile) { try { $raVal = [int]((Get-Content -Raw -LiteralPath $raFile | ConvertFrom-Json).bun.minimumReleaseAge) } catch { $raVal = 432000 } }
           if ($raVal -le 0) { $raVal = 432000 }

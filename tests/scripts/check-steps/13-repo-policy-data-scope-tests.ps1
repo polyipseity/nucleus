@@ -69,7 +69,7 @@ $context = [pscustomobject]@{
 }
 
 # The two-wrapper python3 fixture is set up before the first body invocation:
-# the harness-model drift check in the body needs a usable interpreter, and a
+# the instruction byte cap check in the body needs a usable interpreter, and a
 # host without python3 would make tests 1-3 fail for an unrelated reason.
 $hostIsWindows = [System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform(
   [System.Runtime.InteropServices.OSPlatform]::Windows
