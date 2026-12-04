@@ -20,6 +20,11 @@ let
   postgresCfg = servicesJSON.postgres.network.default;
 
   hasLaunchdDaemonsOption = options ? launchd && options.launchd ? daemons;
+  # WHY platform-gate: nix-darwin exposes a services.postgresql option, so an
+  # option-presence check alone would fire both the launchd daemon and the
+  # nix-darwin module on macOS. The services.postgresql branch is gated with
+  # lib.mkIf pkgs.stdenv.isLinux so the launchd wrapper stays the sole macOS
+  # path.
   hasPostgresqlOption = options ? services && options.services ? postgresql;
 in
 {
@@ -92,28 +97,30 @@ in
       };
     })
 
-    # NixOS: native postgresql module.
-    (lib.optionalAttrs hasPostgresqlOption {
-      services.postgresql = {
-        enable = true;
-        package = pkgs.postgresql_18;
-        enableTCPIP = true;
-        settings = {
-          listen_addresses = lib.mkForce postgresCfg.host;
-          port = postgresCfg.port;
+    # NixOS: native postgresql module (Linux only; nix-darwin uses launchd).
+    (lib.optionalAttrs hasPostgresqlOption (
+      lib.mkIf pkgs.stdenv.isLinux {
+        services.postgresql = {
+          enable = true;
+          package = pkgs.postgresql_18;
+          enableTCPIP = true;
+          settings = {
+            listen_addresses = lib.mkForce postgresCfg.host;
+            port = postgresCfg.port;
+          };
+          ensureDatabases = [ "litellm" ];
+          ensureUsers = [
+            {
+              name = "litellm";
+              ensureDBOwnership = true;
+            }
+          ];
         };
-        ensureDatabases = [ "litellm" ];
-        ensureUsers = [
-          {
-            name = "litellm";
-            ensureDBOwnership = true;
-          }
-        ];
-      };
 
-      # Password sync is deferred until env_postgres_password exists in the SOPS
-      # catalog and src/secrets/system.yml. The role is created passwordless for
-      # local peer/trust bootstrap; a follow-up task wires the secret.
-    })
+        # Password sync is deferred until env_postgres_password exists in the SOPS
+        # catalog and src/secrets/system.yml. The role is created passwordless for
+        # local peer/trust bootstrap; a follow-up task wires the secret.
+      }
+    ))
   ];
 }
