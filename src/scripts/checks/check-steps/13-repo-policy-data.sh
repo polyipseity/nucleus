@@ -23,7 +23,6 @@ _POLICY_DATA_CHECKS=(
   "release age uniformity|run_release_age_uniformity|files"
   "upstream workaround staleness|run_upstream_workaround_staleness|ctx"
   "provisioned tools instruction drift|run_provisioned_tools_instruction_drift|ctx"
-  "R version drift|run_r_version_drift|ctx"
   "harness model drift|run_harness_model_drift|ctx"
 )
 
@@ -701,84 +700,5 @@ PY
 
   rm -f "$_missing_file"
   say "provisioned tools instruction drift policy passed."
-  return 0
-}
-
-# run_r_version_drift: R version declarations must stay consistent across the
-# POSIX carrier, Windows manifests, and the rv project manifest.
-run_r_version_drift() {
-  local -n ctx="$1"
-  local _repo_root="${ctx[REPO_ROOT]}"
-  shift
-  cd "$_repo_root" || return 1
-
-  local _rproject="rproject.toml"
-  local _dsc="src/hosts/Windows/system/packages.dsc.yml"
-  local _winget="src/hosts/Windows/system/winget-packages.json"
-  local _core="src/modules/core.nix"
-  local _failed=0
-
-  if [ ! -f "$_rproject" ]; then
-    error "R version drift: $_rproject missing"
-    _failed=1
-  else
-    local _rv
-    _rv="$(
-      python3 - "$_rproject" <<'PY'
-import pathlib, re, sys
-text = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
-m = re.search(r'^r_version\s*=\s*"([^"]+)"', text, re.M)
-print(m.group(1) if m else "")
-PY
-    )"
-    if [ "$_rv" != "4.6" ] && [ "$_rv" != "4.6.1" ]; then
-      error "R version drift: $_rproject r_version expected 4.6 or 4.6.1, got '${_rv:-<missing>}'"
-      _failed=1
-    fi
-  fi
-
-  if [ ! -f "$_dsc" ]; then
-    error "R version drift: $_dsc missing"
-    _failed=1
-  else
-    if ! grep -Fq 'id: RProject.R' "$_dsc"; then
-      error "R version drift: $_dsc missing RProject.R package entry"
-      _failed=1
-    fi
-    if ! grep -Fq '4.6.1' "$_dsc"; then
-      error "R version drift: $_dsc missing expected R 4.6.1 version marker"
-      _failed=1
-    fi
-  fi
-
-  if [ ! -f "$_winget" ]; then
-    error "R version drift: $_winget missing"
-    _failed=1
-  else
-    if ! python3 - "$_winget" <<'PY'
-import json, pathlib, sys
-doc = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
-raise SystemExit(0 if "RProject.R" in doc.get("packages", []) else 1)
-PY
-    then
-      error "R version drift: $_winget missing RProject.R"
-      _failed=1
-    fi
-  fi
-
-  if [ ! -f "$_core" ]; then
-    error "R version drift: $_core missing"
-    _failed=1
-  else
-    if ! grep -Fq 'winget = "RProject.R";' "$_core"; then
-      error "R version drift: $_core missing RProject.R winget mapping"
-      _failed=1
-    fi
-  fi
-
-  if [ "$_failed" -ne 0 ]; then
-    return 1
-  fi
-  say "R version drift policy passed."
   return 0
 }

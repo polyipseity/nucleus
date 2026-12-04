@@ -3,7 +3,7 @@ name = "nucleus-r"
 r_version = "4.6"
 
 repositories = [
-  { alias = "P3M", url = "https://packagemanager.posit.co/cran/latest" },
+  { alias = "P3M", url = "https://packagemanager.posit.co/cran/2026-11-01" },
 ]
 
 dependencies = [

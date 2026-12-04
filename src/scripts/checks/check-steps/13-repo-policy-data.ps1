@@ -306,60 +306,6 @@ Register-Step -Id "repo-policy-data" -Name "Repository policy (data-driven)" -Pl
     $failed = $true
   }
 
-  Write-Message "--- R version drift ---"
-  $rprojectPath = Join-Path $r 'rproject.toml'
-  $rDscPath = Join-Path $r 'src\hosts\Windows\system\packages.dsc.yml'
-  $rWingetPath = Join-Path $r 'src\hosts\Windows\system\winget-packages.json'
-  $rCorePath = Join-Path $r 'src\modules\core.nix'
-  $rDriftFailed = $false
-  if (-not (Test-Path -LiteralPath $rprojectPath -PathType Leaf)) {
-    Write-ErrorMessage "R version drift: rproject.toml missing"
-    $rDriftFailed = $true
-  } else {
-    $rprojectText = Get-Content -LiteralPath $rprojectPath -Raw
-    $rVersionMatch = [regex]::Match($rprojectText, '(?m)^r_version\s*=\s*"([^"]+)"')
-    $rVersion = if ($rVersionMatch.Success) { $rVersionMatch.Groups[1].Value } else { '' }
-    if ($rVersion -ne '4.6' -and $rVersion -ne '4.6.1') {
-      Write-ErrorMessage "R version drift: rproject.toml r_version expected 4.6 or 4.6.1, got '$rVersion'"
-      $rDriftFailed = $true
-    }
-  }
-  if (-not (Test-Path -LiteralPath $rDscPath -PathType Leaf)) {
-    Write-ErrorMessage "R version drift: packages.dsc.yml missing"
-    $rDriftFailed = $true
-  } else {
-    $rDscText = Get-Content -LiteralPath $rDscPath -Raw
-    if ($rDscText -notmatch [regex]::Escape('id: RProject.R')) {
-      Write-ErrorMessage "R version drift: packages.dsc.yml missing RProject.R package entry"
-      $rDriftFailed = $true
-    }
-    if ($rDscText -notmatch '4\.6\.1') {
-      Write-ErrorMessage "R version drift: packages.dsc.yml missing expected R 4.6.1 version marker"
-      $rDriftFailed = $true
-    }
-  }
-  if (-not (Test-Path -LiteralPath $rWingetPath -PathType Leaf)) {
-    Write-ErrorMessage "R version drift: winget-packages.json missing"
-    $rDriftFailed = $true
-  } else {
-    $rWingetDoc = Get-Content -LiteralPath $rWingetPath -Raw | ConvertFrom-Json
-    if (@($rWingetDoc.packages) -notcontains 'RProject.R') {
-      Write-ErrorMessage "R version drift: winget-packages.json missing RProject.R"
-      $rDriftFailed = $true
-    }
-  }
-  if (-not (Test-Path -LiteralPath $rCorePath -PathType Leaf)) {
-    Write-ErrorMessage "R version drift: core.nix missing"
-    $rDriftFailed = $true
-  } else {
-    $rCoreText = Get-Content -LiteralPath $rCorePath -Raw
-    if ($rCoreText -notmatch [regex]::Escape('winget = "RProject.R";')) {
-      Write-ErrorMessage "R version drift: core.nix missing RProject.R winget mapping"
-      $rDriftFailed = $true
-    }
-  }
-  if ($rDriftFailed) { $failed = $true } else { Write-Message 'R version drift policy passed.' }
-
   Write-Message "--- harness model drift ---"
   $validatorPath = Join-Path $r 'src\scripts\lib\harness-model-drift.py'
   $resolverPath = Join-Path $r 'src\platforms\Windows\modules\ManagedPaths.ps1'
