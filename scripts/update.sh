@@ -110,7 +110,10 @@ do_update() {
     # would otherwise clear it, overriding the nix-path config option.
     # WHY: --option warn-dirty false keeps dirty-repo warnings out of update
     # output; merge_nix_config preserves any user NIX_CONFIG additions.
-    NIX_CONFIG="$(merge_nix_config)" NIX_PATH="nixpkgs=flake:nixpkgs" nix --option warn-dirty false "$@"
+    # Point <nixpkgs> at the flake-locked input so update does not resolve it through
+    # a rolling channel. NUCLEUS_FLAKE_INPUTS_NIXPKGS is set from flake.lock if available.
+    _nixpkgs_path="${NUCLEUS_FLAKE_INPUTS_NIXPKGS:-$(nix eval --raw --impure '#{self.flakeInputs.nixpkgs.outPath}' 2>/dev/null || echo '/nix/store/placeholder-nixpkgs')}"
+    NIX_CONFIG="$(merge_nix_config)" NIX_PATH="nixpkgs=${_nixpkgs_path}" nix --option warn-dirty false "$@"
   }
 
   # guard_nixpkgs_age

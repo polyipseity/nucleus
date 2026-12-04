@@ -485,7 +485,7 @@ unset _nix_profile_bin
 _ash_script_dir="$(cd "$(dirname -- "$0")" && pwd -P)"
 
 run_nix() {
-  NIX_PATH="nixpkgs=flake:nixpkgs" \
+  NIX_PATH="nixpkgs=${NUCLEUS_FLAKE_INPUTS_NIXPKGS:-$(nix eval --raw --impure '#{self.flakeInputs.nixpkgs.outPath}' 2>/dev/null || echo '/nix/store/placeholder-nixpkgs')}" \
     run_nix_with_eval_cache_repair nix --option warn-dirty false "$@"
 }
 
@@ -498,9 +498,12 @@ _run_nix_as_root_nix() {
   # nix-darwin's activate script runs under `#!/usr/bin/env -i`.
   # Nix eval is hermetic here: the env catalog is a static attrset in the repo
   # tree, so no NUCLEUS_REPO_ROOT forwarding is needed and --impure is dropped.
+  # Point <nixpkgs> at the flake-locked input so apply does not resolve it through
+  # a rolling channel. NUCLEUS_FLAKE_INPUTS_NIXPKGS is set by run_pin_flake_inputs.
+  _nixpkgs_path="${NUCLEUS_FLAKE_INPUTS_NIXPKGS:-$(nix eval --raw --impure '#{self.flakeInputs.nixpkgs.outPath}' --apply p: p 2>/dev/null || echo '/nix/store/placeholder-nixpkgs')}"
   sudo -H env \
     "NIX_CONFIG=${NIX_CONFIG:-}" \
-    "NIX_PATH=nixpkgs=flake:nixpkgs" \
+    "NIX_PATH=nixpkgs=${_nixpkgs_path}" \
     "FORCE_COLOR=${FORCE_COLOR:-}" \
     "NO_COLOR=${NO_COLOR:-}" \
     "CLICOLOR_FORCE=${CLICOLOR_FORCE:-}" \
@@ -592,6 +595,12 @@ run_pin_flake_inputs() {
   if ! run_nix_as_root build --profile "$_rpfi_profile" "$REPO_ROOT/src#flakeInputs"; then
     # WHY: flake inputs re-fetch next apply, so that pin really is a GC optimization; the devShell is the dev environment, so its failure is fatal.
     warn -l flake-inputs "flakeInputs build failed (inputs may re-fetch next apply)"
+  else
+    # Set NUCLEUS_FLAKE_INPUTS_NIXPKGS to the flake-locked nixpkgs path so that
+    # <nixpkgs> resolves to the pinned commit from src/flake.lock, not a rolling channel.
+    if [ -d "$_rpfi_profile/nixpkgs" ]; then
+      export NUCLEUS_FLAKE_INPUTS_NIXPKGS="$_rpfi_profile/nixpkgs"
+    fi
   fi
 }
 
