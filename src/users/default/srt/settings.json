@@ -320,5 +320,10 @@
       "~/.gnupg/S.gpg-agent.extra"
     ],
     "deniedDomains": []
-  }
+  },
+  "allowedDomains": [
+    "binaries.prisma.sh",
+    "nodejs.org",
+    "registry.npmjs.org"
+  ]
 }
