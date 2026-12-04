@@ -37,7 +37,7 @@ let
       nixpkgs = "R";
       # WHY: single wrapped R keeps the T16-confirmed package set explicit and
       # avoids ad-hoc per-user installs.
-      nixpkgsPackage = import ./r.nix { inherit pkgs; };
+      nixpkgsPackage = (import ./r.nix { inherit pkgs; }).R;
       winget = "RProject.R";
     };
     actionlint = {
@@ -800,6 +800,11 @@ let
       category = "cli";
       nixpkgs = "quarto";
       winget = "Posit.Quarto";
+    };
+    radian = {
+      category = "cli";
+      nixpkgs = "radian";
+      nixpkgsPackage = (import ./r.nix { inherit pkgs; }).radian;
     };
     rclone = {
       category = "cli";

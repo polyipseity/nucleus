@@ -8,8 +8,8 @@
 # texlive-2025-final-env), not through this module. R's manual and tex checks
 # depend on it; upstream intends this and it is not stripped here.
 { pkgs }:
-pkgs.rWrapper.override {
-  packages = with pkgs.rPackages; [
+let
+  rPackages = with pkgs.rPackages; [
     DBI
     RSQLite
     broom
@@ -28,4 +28,12 @@ pkgs.rWrapper.override {
     tidyverse
     xml2
   ];
+in
+{
+  R = pkgs.rWrapper.override {
+    packages = rPackages;
+  };
+  radian = pkgs.radianWrapper.override {
+    packages = rPackages;
+  };
 }
