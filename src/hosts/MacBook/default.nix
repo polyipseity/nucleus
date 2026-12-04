@@ -15,6 +15,7 @@
     ../../modules/posix
     ../../modules/https-proxy.nix
     ../../modules/redis.nix
+    ../../modules/postgres.nix
     ../../modules/camillagui-backend.nix
     ./activation.nix
     ./ai.nix

@@ -403,7 +403,7 @@
     "firing": "daemon"
   },
   "hermes-agent": {
-    "description": "AI agent gateway \u2014 messaging integrations (Telegram, Discord, ntfy) and cron jobs",
+    "description": "AI agent gateway — messaging integrations (Telegram, Discord, ntfy) and cron jobs",
     "displayName": "Hermes Agent",
     "logging": {
       "capture": "all",
@@ -908,6 +908,49 @@
       }
     }
   },
+  "postgres": {
+    "description": "Local loopback PostgreSQL database for cross-service persistence",
+    "displayName": "PostgreSQL",
+    "network": {
+      "default": {
+        "host": "127.0.0.1",
+        "port": 5432,
+        "protocol": "tcp"
+      }
+    },
+    "logging": {
+      "capture": "all",
+      "dirs": {
+        "system": [
+          "postgres"
+        ],
+        "user": []
+      }
+    },
+    "hosts": {
+      "MacBook": {
+        "scope": "system",
+        "service": "local.postgres",
+        "type": "macos-launchctl",
+        "platform": "macOS",
+        "unitPath": "/Library/LaunchDaemons/local.postgres.plist",
+        "runAsUser": true
+      },
+      "NixOS": {
+        "scope": "system",
+        "service": "postgresql.service",
+        "type": "nixos-systemctl",
+        "platform": "NixOS",
+        "unitPath": "/etc/systemd/system/postgresql.service"
+      },
+      "Windows": {
+        "service": "nucleus-postgres",
+        "type": "windows-native",
+        "platform": "Windows",
+        "scope": "system"
+      }
+    }
+  },
   "rdp": {
     "description": "Remote Desktop Protocol server",
     "displayName": "Remote Desktop",
@@ -1045,7 +1088,7 @@
         "unitPath": "~/.config/systemd/user/nucleus-service-watchdog-user.service"
       },
       "Windows": {
-        "justification": "User-scope watchdog not needed on Windows \u2014 scheduled task runs with system scope",
+        "justification": "User-scope watchdog not needed on Windows — scheduled task runs with system scope",
         "type": "omitted",
         "platform": "Windows"
       }

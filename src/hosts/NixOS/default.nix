@@ -10,6 +10,7 @@
     ../../modules/posix/security.nix
     ../../modules/https-proxy.nix
     ../../modules/redis.nix
+    ../../modules/postgres.nix
     ../../modules/camillagui-backend.nix
     ./ai.nix
     ./base.nix
