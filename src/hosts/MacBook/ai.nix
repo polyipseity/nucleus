@@ -63,6 +63,7 @@ let
 
   servicesJSON = builtins.fromJSON (builtins.readFile ../../modules/services.json);
   redisCfg = servicesJSON.redis.network.default;
+  postgresCfg = servicesJSON.postgres.network.default;
 in
 {
   # The Redis server is declared by src/modules/redis.nix, not here.
@@ -94,6 +95,10 @@ in
         LITELLM_REDIS_PORT = toString redisCfg.port;
         LITELLM_LOG_CONFIG = litellmLogConfig;
         PYTHONPATH = "${userHome}/Library/Application Support/nucleus";
+        LITELLM_POSTGRES_HOST = postgresCfg.host;
+        LITELLM_POSTGRES_PORT = toString postgresCfg.port;
+        LITELLM_POSTGRES_DATABASE = "litellm";
+        LITELLM_POSTGRES_USER = username;
       };
       StandardOutPath = "${config.nucleus.logging.systemLogDir}/litellm/stdout.log";
       StandardErrorPath = "${config.nucleus.logging.systemLogDir}/litellm/stderr.log";

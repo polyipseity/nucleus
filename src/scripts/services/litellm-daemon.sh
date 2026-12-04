@@ -61,6 +61,14 @@ for _spec in "$@"; do
   fi
 done
 
+# Construct DATABASE_URL for LiteLLM's store_model_in_db. The host/port/db/user come
+# from the static launchd EnvironmentVariables (set by ai.nix); the password comes from
+# the SOPS-decrypted POSTGRES_PASSWORD exported by the keyfile loop above. Owner must
+# replace the placeholder value in src/secrets/system.yml with a real postgres password.
+if [ -n "${LITELLM_POSTGRES_HOST:-}" ] && [ -n "${LITELLM_POSTGRES_PORT:-}" ] && [ -n "${LITELLM_POSTGRES_DATABASE:-}" ] && [ -n "${LITELLM_POSTGRES_USER:-}" ] && [ -n "${POSTGRES_PASSWORD:-}" ]; then
+  export DATABASE_URL="postgresql://${LITELLM_POSTGRES_USER}:${POSTGRES_PASSWORD}@${LITELLM_POSTGRES_HOST}:${LITELLM_POSTGRES_PORT}/${LITELLM_POSTGRES_DATABASE}"
+fi
+
 # Opt-in Redis readiness gate, covering the macOS boot-time race between local.redis and
 # local.litellm; systemd orders via After=/Wants= instead. launchd has no ordering primitive,
 # so LITELLM_REDIS_POLL_TICKS waits for a TCP connect. No-op when unset.
