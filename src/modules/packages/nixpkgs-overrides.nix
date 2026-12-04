@@ -42,6 +42,18 @@
       doCheck = false;
     });
 
+    # TEMPORARY: R 4.6.1 cannot be checked on aarch64-darwin.
+    # REMOVE WHEN: cache.nixos.org serves R-4.6.1 for aarch64-darwin, or the upstream suite passes.
+    # WHY: the store path is uncached, so R builds locally and its own reg-encodings.R check aborts apply at
+    # nchar(short_error(call. = FALSE)) == 101L. Linux keeps its checks.
+    R =
+      if prev.stdenv.hostPlatform.isDarwin then
+        prev.R.overrideAttrs (_: {
+          doCheck = false;
+        })
+      else
+        prev.R;
+
     # TEMPORARY: litellm 1.109 adds the first-class `opencode_go` provider; the
     # pinned nixpkgs resolves 1.102.1 and nixpkgs-next 1.108.0, and neither has
     # an opencode provider at all, so LiteLLM's `openai/` + api_base route cannot

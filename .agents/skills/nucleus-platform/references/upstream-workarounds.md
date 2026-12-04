@@ -47,6 +47,7 @@ A workaround compensates for an upstream limitation. Two categories:
 |----|----------|------------|--------|
 | W23 | src/vms (android) | fake-wifi guest scripts | guest has no Nix store; structural |
 | W24 | src/flake.nix:489 | SIP launchd daemon /bin/sh wrapper | SIP policy; permanent |
+| W25 | src/modules/packages/nixpkgs-overrides.nix | R doCheck = false on Darwin | R 4.6.1 is uncached for aarch64-darwin and its own check fails in the Nix sandbox |
 
 ## How to check
 
