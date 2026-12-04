@@ -338,6 +338,7 @@ try {
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-SrtConfig.ps1")
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-HermesConfig.ps1")
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-HarnessModels.ps1")
+. (Join-Path -Path $userModuleDir -ChildPath "Sync-RvPackages.ps1")
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-NucleusAppShim.ps1")
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-SafeDelete.ps1")
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-ClaudeConfig.ps1")
@@ -756,6 +757,7 @@ Sync-LiteLLMService -RepoRoot $repoRoot -Enabled:`$true -GpgExe $gpgExe -HostKey
 # deployed by sync has its final shape before the model slots are merged.
 $litellmMasterKeyFile = Join-Path -Path $env:ProgramData -ChildPath "nucleus\secrets\env_litellm_master_key"
 Sync-HarnessModel -Enabled:$EnableHarnessModelsParity -RepoRoot $repoRoot -PythonExe '' -HostName $env:NUCLEUS_HOST -HomeDirectory $sessionUserRecord.homeDirectory -MasterKeyFile $litellmMasterKeyFile
+Sync-RvPackage -Enabled:$true -RepoRoot $repoRoot
 if ($EnableCloudDrivesParity) {
   foreach ($userRecord in $selectedUserRecords) {
     Sync-CloudDriveCatalog -UserConfig $userRecord -HomeDirectory $userRecord.homeDirectory
