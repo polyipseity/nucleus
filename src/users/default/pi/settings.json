@@ -20,19 +20,19 @@
     "bun"
   ],
   "packages": [
-    "npm:@juicesharp/rpiv-ask-user-question@2.15.0",
-    "npm:@narumitw/pi-plan-mode@0.59.4",
+    "npm:@juicesharp/rpiv-ask-user-question@2.16.0",
+    "npm:@narumitw/pi-plan-mode@0.63.3",
     "npm:pi-background-tasks@2.6.10",
     "npm:pi-extmgr@0.4.2",
-    "npm:pi-goal-x@0.34.0",
+    "npm:pi-goal-x@0.35.4",
     "npm:pi-memory@0.4.2",
-    "npm:pi-powerline-footer@0.21.0",
+    "npm:pi-powerline-footer@0.22.0",
     "npm:pi-simplify@0.2.3",
-    "npm:pi-subagents@0.82.1",
-    "npm:pi-web-access@0.44.0",
-    "npm:@narumitw/pi-usage@0.68.1",
+    "npm:pi-subagents@0.90.0",
+    "npm:pi-web-access@0.48.0",
+    "npm:@narumitw/pi-usage@0.70.4",
     "npm:better-custom@0.4.2",
-    "npm:pi-provider-litellm@4.5.0",
+    "npm:pi-provider-litellm@4.9.0",
     "npm:@getpipher/vision@0.5.3"
   ],
   "prompts": [
