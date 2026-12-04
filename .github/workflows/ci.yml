@@ -58,6 +58,26 @@ jobs:
           primary-key: nix-${{ runner.os }}-${{ hashFiles('src/flake.lock') }}
           restore-prefixes-first-match: nix-${{ runner.os }}-
 
+      # WHY: a partial cache restore (a first-match tarball that extracts but
+      # omits paths it advertised, such as catm-1.9.1.drv) surfaces downstream
+      # as a cryptic step failure. Probe the restored store with
+      # `nix-store --verify-path` on the flake's locked inputs so the job fails
+      # closed at the restore boundary instead.
+      - name: Verify Nix store cache integrity (POSIX)
+        if: runner.os != 'Windows' && steps.nix-cache.outputs.hit == 'true'
+        run: |
+          set -euo pipefail
+          echo "Verifying restored Nix store paths..."
+          # Resolve each locked input to its store path and verify presence.
+          nix flake archive --json 2>/dev/null | jq -r '.inputs | to_entries[] | .value.path' | while read -r p; do
+            [ -n "$p" ] || continue
+            nix-store --verify-path "$p" || {
+              echo "Restored cache is missing expected path: $p" >&2
+              exit 1
+            }
+          done
+          echo "Nix store cache verification passed."
+
       # WHY the explicit flag: bootstrap defaults to the provision route, but
       # the checks in the next steps need the check-only tools at bootstrap time.
       - name: Provision bootstrap dependencies (POSIX)
