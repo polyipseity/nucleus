@@ -49,6 +49,10 @@ general_settings:
   # local gateway. It lives only in the SOPS-materialized keyfile (mode 0444 for
   # env_litellm_master_key so env-ref clients can read it), never in a tracked file.
   master_key: os.environ/LITELLM_MASTER_KEY
+  # ref: https://docs.litellm.ai/docs/proxy/config_settings -- database_url and store_model_in_db are general_settings keys; verified in litellm 1.109.0 proxy_server.py:7116,7195 and proxy_server_config.yaml from nixpkgs source.
+  # Task 9 blocker: env_postgres_password is not in env-secrets.json/SOPS and DATABASE_URL is not wired into litellm service env. Keep store_model_in_db off until runtime wiring lands.
+  database_url: "os.environ/DATABASE_URL"
+  store_model_in_db: false
   environment_variables:
     # WARNING drops per-request INFO chatter while keeping errors and startup diagnostics.
     LITELLM_LOG: WARNING

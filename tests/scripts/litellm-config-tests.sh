@@ -159,4 +159,29 @@ else
   assert_pass "the nixpkgs override does not mention the header"
 fi
 
+section "litellm-config" "postgres control plane"
+
+database_url="$(python3 -c "
+import sys, yaml
+cfg = yaml.safe_load(open(sys.argv[1]))
+print((cfg.get('general_settings') or {}).get('database_url', 'MISSING'))
+" "$CONFIG_YML")"
+if [ "$database_url" = "os.environ/DATABASE_URL" ]; then
+  assert_pass "general_settings.database_url uses env indirection"
+else
+  assert_fail "general_settings.database_url uses env indirection" "got [$database_url]"
+fi
+
+store_model_in_db="$(python3 -c "
+import sys, yaml
+cfg = yaml.safe_load(open(sys.argv[1]))
+print((cfg.get('general_settings') or {}).get('store_model_in_db', 'MISSING'))
+" "$CONFIG_YML")"
+# Task 9 blocker: DATABASE_URL/secret wiring is not present yet; keep DB mode off.
+if [ "$store_model_in_db" = "False" ] || [ "$store_model_in_db" = "false" ]; then
+  assert_pass "general_settings.store_model_in_db is false until DB wiring lands"
+else
+  assert_fail "general_settings.store_model_in_db is false until DB wiring lands" "got [$store_model_in_db]"
+fi
+
 finish_tests
