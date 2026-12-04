@@ -3,6 +3,10 @@
 # WHY: a single wrapped R keeps the package set explicit and lets core.nix
 # expose it as one managed package. The list is the T16 owner-confirmed
 # baseline (2026-12-03); changes go through the same size/confirmation gate.
+#
+# WHY: texlive arrives through nixpkgs' R derivation (its buildInputs include
+# texlive-2025-final-env), not through this module. R's manual and tex checks
+# depend on it; upstream intends this and it is not stripped here.
 { pkgs }:
 pkgs.rWrapper.override {
   packages = with pkgs.rPackages; [
