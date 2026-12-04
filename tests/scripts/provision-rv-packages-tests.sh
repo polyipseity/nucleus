@@ -88,8 +88,4 @@ else
   assert_fail 'present lockfile uses --locked' "rc=$? err=$(cat "$WORK/err4")"
 fi
 
-if [ "$TESTS_FAILED" -gt 0 ]; then
-  printf 'FAILED %s/%s\n' "$TESTS_FAILED" "$((TESTS_PASSED + TESTS_FAILED))"
-  exit 1
-fi
-printf 'PASSED %s\n' "$TESTS_PASSED"
+finish_tests
