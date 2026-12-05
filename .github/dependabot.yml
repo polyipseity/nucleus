@@ -67,3 +67,24 @@ updates:
           - "*"
     cooldown:
       default-days: 5
+
+  # Python (pyproject.toml)
+  - package-ecosystem: "uv"
+    directories:
+      - "**/*"
+    schedule:
+      interval: "monthly"
+    commit-message:
+      prefix: "build"
+      prefix-development: "chore"
+      include: "scope"
+    groups:
+      uv:
+        patterns:
+          - "*"
+      uv-security:
+        applies-to: "security-updates"
+        patterns:
+          - "*"
+    cooldown:
+      default-days: 5
