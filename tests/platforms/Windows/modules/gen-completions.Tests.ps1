@@ -357,7 +357,7 @@ Describe 'gen-completions.ps1 generated inventory' {
     $profileText | Should -Not -Match '--no-windows-iso-source'
   }
 
-  It 'Windows nucleus-ai completer mirrors ai.ps1 params and profile aliases' {
+  It 'Windows nucleus-ai completer mirrors the ai flags and profile aliases' {
     $null = Invoke-GenCompletion  # check-suppress:suppression_doc: Invoke-GenCompletion returns the generated profile text; output discarded because the test reads the fixture file instead
     $profileText = Get-FixtureProfile
     $aiBlock = [regex]::Match(
@@ -366,8 +366,8 @@ Describe 'gen-completions.ps1 generated inventory' {
       [System.Text.RegularExpressions.RegexOptions]::Singleline
     ).Value
     $aiBlock | Should -Not -Be ''
-    # Windows flags must bind to scripts/ai.ps1 params (DryRun, GcOnly,
-    # AiProfile, Json, Help) and accepted profile aliases.
+    # The generated flag set must offer the ai actions' flags (dry-run,
+    # gc-only, ai-profile, json, help) and the accepted profile aliases.
     $aiBlock | Should -Match ([regex]::Escape("'--ai-profile'"))
     $aiBlock | Should -Match ([regex]::Escape("'--dry-run'"))
     $aiBlock | Should -Match ([regex]::Escape("'--gc-only'"))

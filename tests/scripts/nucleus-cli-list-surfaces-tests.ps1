@@ -69,7 +69,22 @@ function Invoke-LogCommandWithoutRepoRoot {
 }
 
 Write-Output "`n=== [1] config list --json ==="
-$configJson = & pwsh -NoProfile -File (Join-Path $repoRoot 'scripts/config.ps1') list --json 2>$null
+# WHY a private HOME: config reads $HOME/.local/state/nucleus/config.json, and a
+# developer's real file must not decide this suite's verdict.
+$configHome = Join-Path ([System.IO.Path]::GetTempPath()) ("nucleus-config-list-" + [Guid]::NewGuid().ToString('n'))
+New-Item -ItemType Directory -Path $configHome -Force > $null
+$prevConfigHome = $env:HOME
+$configJson = ''
+try {
+  $env:HOME = $configHome
+  # WHY -join: the command prints the object then a blank line, so stringing the
+  # child's lines back together is what ConvertFrom-Json needs.
+  $configJson = (& pwsh -NoProfile -File (Join-Path $repoRoot 'scripts/config.ps1') list --json 2>$null) -join "`n"
+} finally {
+  $env:HOME = $prevConfigHome
+  # check-suppress:suppression_doc: cleanup of test-owned state must not fail the test when already gone
+  Remove-Item -Recurse -Force $configHome -ErrorAction SilentlyContinue
+}
 $cfgOk = $false
 $cfgDetail = ''
 try {
@@ -88,7 +103,7 @@ $checkNumbers = @($checkSteps | ForEach-Object { ($_.ToString() -split ' ', 2)[0
 Assert-True -cond (($checkNumbers -join ',') -eq '01,02,03,05,07,08,10,11,12,13,15') -name 'check.ps1 --list-steps prints every check step number' -detail ($checkNumbers -join '|')
 
 $testSteps = @(& pwsh -NoProfile -File (Join-Path $repoRoot 'scripts/test.ps1') --list-steps 2>$null)
-Assert-True -cond ($testSteps -contains 'nix-tests' -and $testSteps -contains 'windows-pester') -name 'test.ps1 --list-steps prints Windows test step IDs'
+Assert-True -cond ($testSteps -contains 'nix-tests' -and $testSteps -contains 'script-and-framework-tests') -name 'test.ps1 --list-steps prints the Python step IDs'
 
 Write-Output "`n=== [3] logs --list-logs ==="
 $tmp = Join-Path ([System.IO.Path]::GetTempPath()) ("nucleus-logs-list-" + [Guid]::NewGuid().ToString('n'))
@@ -287,7 +302,7 @@ Assert-True -cond ($ps1NoUpdaterCsv -match ',nltk,' -and $ps1NoUpdaterCsv -match
 
 Write-Output "`n=== [6] kebab flag binding (param-block scripts) ==="
 $kebabCases = @(
-  @{ name='ai.ps1 --no-gc-only --help binds'; args=@('--no-gc-only','--help') ; cmd='scripts/ai.ps1' },
+  @{ name='ai.ps1 list --json --profile binds'; args=@('list','--json','--profile','MacBook'); cmd='scripts/ai.ps1' },
   @{ name='bootstrap.ps1 --no-replica-sync --help binds'; args=@('--no-replica-sync','--help') ; cmd='scripts/bootstrap.ps1' },
   @{ name='bootstrap.ps1 --no-apply --unknown-passthrough --help passes unknown flag through'; args=@('--no-apply','--unknown-passthrough','--help') ; cmd='scripts/bootstrap.ps1' },
   @{ name='cloud.ps1 --dry-run --list-replicas binds'; args=@('--dry-run','--list-replicas') ; cmd='scripts/cloud.ps1' },

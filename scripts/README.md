@@ -1,6 +1,6 @@
 # Scripts
 
-This directory holds the user-facing `nucleus-*` command entry points. Each app is either a paired `.sh` (POSIX) and `.ps1` (Windows) entry point kept in lockstep or, once ported, one Python package under `src/`. The only files here that are not app entry points are non-app resource/config files and this README.
+This directory holds the user-facing `nucleus-*` command entry points. Each app is either a paired `.sh` (POSIX) and `.ps1` (Windows) entry point kept in lockstep or one Python package under `src/`. A ported app keeps its `.ps1` only where Windows still needs a PowerShell implementation; where the port covers Windows, the `.ps1` is a handover shim that runs the same Python package as the `.sh`. The only files here that are not app entry points are non-app resource/config files and this README.
 
 ## Cross-platform parity
 
@@ -29,7 +29,7 @@ Wrappers bundle both trees so commands work from a dev checkout or an installed 
 
 ## Orchestrators
 
-`test.sh` / `test.ps1` are thin drivers. They load the framework from `src/scripts/tests/` and auto-discover steps. `check` is a ported Python command under `src/nucleus_check/`, and the PowerShell lint path (`check pwsh`) it runs lives at `src/scripts/checks/check-pwsh.ps1`.
+`test.sh` / `test.ps1` are thin drivers for the ported `src/nucleus_test/` command, which loads the framework from `src/scripts/tests/` and auto-discovers steps. `check` is a ported Python command under `src/nucleus_check/`, and the PowerShell lint path (`check pwsh`) it runs lives at `src/scripts/checks/check-pwsh.ps1`.
 
 Most shell scripts here source `src/scripts/lib/lib.sh` for `derive_repo_root`, usage helpers, and host detection (`resolve_nucleus_host`).
 

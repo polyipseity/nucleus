@@ -85,7 +85,8 @@ def run_test(files: list[str], repo_root: Path) -> int:
     """Run the test suite.
 
     On POSIX, delegates to ``nix run ./src#test``.  On Windows, runs
-    ``scripts/test.ps1`` as a placeholder (future Windows test support).
+    ``scripts/test.ps1``, which hands the same suite over to the ported
+    ``nucleus_test`` command.
 
     The test suite runs the full suite and does not accept file arguments —
     the ``files`` parameter is accepted for API consistency but ignored.
@@ -113,7 +114,7 @@ def run_test(files: list[str], repo_root: Path) -> int:
             return result.returncode
         return 0
 
-    # Windows: placeholder
+    # Windows: the .ps1 is a handover shim to the ported nucleus_test command.
     cmd = [
         "pwsh",
         "-NoLogo",

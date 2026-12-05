@@ -31,6 +31,7 @@ Describe 'Assert-NucleusPowerShell (F2)' {
       'src/scripts/lib/discord-tray.ps1',
       'src/scripts/lib/nix-test-eval.ps1',
       'src/scripts/lib/pwsh-guard.ps1',
+      'src/scripts/lib/python-handover.ps1',
       'src/scripts/lib/step-runner.ps1',
       'src/scripts/notify/harness-bridge-common.ps1',
       'src/scripts/tests/test-lib.ps1',

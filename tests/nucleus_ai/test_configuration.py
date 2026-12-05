@@ -2,8 +2,11 @@
 
 import json
 from collections.abc import Callable
+from pathlib import Path
 
 import pytest
+
+from nucleus_ai import context
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -61,3 +64,9 @@ def test_the_json_document_carries_the_same_values(
             "AI_SYNC_PROFILE": "",
         },
     }
+
+
+def test_the_declared_manifest_path_resolves_in_the_checkout() -> None:
+    """The one manifest every profile reads is the shipped models file."""
+    root = Path(__file__).resolve().parents[2]
+    assert (root / context.MODELS_MANIFEST).is_file()

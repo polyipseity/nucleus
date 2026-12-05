@@ -1,8 +1,12 @@
 #!/usr/bin/env bash
 # Tests for the help and missing-input paths of the PowerShell entry points
-# scripts/ai.ps1, svc.ps1, vm.ps1, and check.ps1 unknown-token
-# rejection/path regression (F6). The three grouped entry points are the Windows
-# twins of scripts/<name>.sh.
+# scripts/svc.ps1, scripts/vm.ps1, and scripts/ai.ps1, plus check.ps1
+# unknown-token rejection/path regression (F6).
+#
+# ai.ps1 is a handover to the Python command now, so it has no PowerShell help
+# block and no action vocabulary of its own: its cases assert that the shim
+# answers exactly as scripts/ai.sh does, which is the parity the old twin
+# comparison covered by reading two implementations.
 #
 # Why a bash suite drives pwsh: the contract is "the two platforms answer the
 # same invocation the same way", so the twin that runs everywhere (the .sh one)
@@ -116,7 +120,7 @@ stderr_carries_error() {
 }
 
 section 1 "-Help prints the help block, exits 0, and stays off stderr"
-for _script in ai svc vm; do
+for _script in svc vm; do
   run_ps "$_script.ps1" -Help
   if [ "$PS_EXIT" -eq 0 ]; then
     assert_pass "$_script.ps1 -Help: exits 0"
@@ -144,18 +148,21 @@ for _script in ai svc vm; do
   fi
 done
 
-section 2 "A bare invocation carries the twin's severity"
+section 2 "A bare invocation answers like the POSIX shim"
 for _script in "${USAGE_SUMMARY_SCRIPTS[@]}"; do
+  run_sh "$_script.sh"
+  SH_OUT="$SH_STDOUT"
+  SH_STATUS="$SH_EXIT"
   run_ps "$_script.ps1"
-  if [ "$PS_EXIT" -eq 0 ]; then
-    assert_pass "$_script.ps1 (no action): exits 0"
+  if [ "$PS_EXIT" -eq "$SH_STATUS" ]; then
+    assert_pass "$_script.ps1 (no action): exit status matches $_script.sh ($SH_STATUS)"
   else
-    assert_fail "$_script.ps1 (no action): exit status" "expected 0, got $PS_EXIT"
+    assert_fail "$_script.ps1 (no action): exit status" "$_script.sh=$SH_STATUS $_script.ps1=$PS_EXIT"
   fi
-  if grep -qF "usage: $_script.ps1 " <<<"$PS_STDOUT"; then
-    assert_pass "$_script.ps1 (no action): prints the usage summary on stdout"
+  if [ "$PS_STDOUT" = "$SH_OUT" ]; then
+    assert_pass "$_script.ps1 (no action): prints the same usage summary as $_script.sh"
   else
-    assert_fail "$_script.ps1 (no action): usage summary" "stdout did not name $_script.ps1: $(printf '%s' "$PS_STDOUT" | head -1 | cut -c1-100)"
+    assert_fail "$_script.ps1 (no action): usage summary" "ps=[$(printf '%s' "$PS_STDOUT" | head -1 | cut -c1-120)] sh=[$(printf '%s' "$SH_OUT" | head -1 | cut -c1-120)]"
   fi
   if stderr_carries_error "$PS_STDERR"; then
     assert_fail "$_script.ps1 (no action): stderr contract" \
@@ -246,7 +253,7 @@ section 4 "every entry point keeps its help block first in the file"
 # opens the file. A single line before it is enough to reduce -Help to the bare
 # syntax line. Pinned for all three so re-adding such a line fails with the cause
 # instead of with a puzzling "no REMARKS" from section 1.
-for _script in ai svc vm; do
+for _script in svc vm; do
   _first_line="$(head -1 "$SCRIPTS_DIR/$_script.ps1" | tr -d '\r')"
   if [ "$_first_line" = '<#' ]; then
     assert_pass "$_script.ps1: comment-based help block is the first line"

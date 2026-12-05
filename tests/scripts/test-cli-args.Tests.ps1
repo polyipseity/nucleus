@@ -20,8 +20,8 @@ Describe 'test.ps1 argument parsing (E4)' {
     $text | Should -Match 'nix-tests'
   }
 
-  It 'accepts --scoped --full --no-verbose --only-steps with --list-steps' {
-    $out = & $Script:Pwsh -NoProfile -File $Script:Test --scoped --full --no-verbose --only-steps=nix-tests --list-steps 2>&1
+  It 'accepts flags and an action with --list-steps' {
+    $out = & $Script:Pwsh -NoProfile -File $Script:Test --no-verbose --only-steps=nix-tests --list-steps 2>&1
     $text = $out -join "`n"
     $text | Should -Not -Match 'parameter cannot be found'
     $text | Should -Match 'nix-tests'

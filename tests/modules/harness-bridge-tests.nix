@@ -53,8 +53,9 @@ let
   # against; the ceiling is declared here and compared against every filter entry.
   hookCeiling = 3600;
   # The POSIX nucleus-config defaults now live in the ported Python module.
-  flatConfigPy = flatten (read "/src/nucleus_config/defaults.py");
-  flatConfigPs1 = flatten (read "/scripts/config.ps1");
+  # WHY no flattened PowerShell twin: scripts/config.ps1 only hands the command
+  # over to that module now, so its own text carries no defaults to compare.
+  flatConfigPy = flatten (read "src/nucleus_config/defaults.py");
   flatApprovalScript = flatten (read "/src/scripts/notify/harness/request-approval.sh");
   flatApprovalScriptPs1 = flatten (read "/src/scripts/notify/harness/request-approval.ps1");
 
@@ -201,9 +202,9 @@ in
     )
 
     # --- Per-action gates: master on, approval defaults, drive on ---
-    # WHY: defaults are declared independently in nucleus-config implementations
-    # and in the resolver scripts with nothing shared between them, so this file
-    # pins declarations; script fallback gates are asserted by harness suites.
+    # WHY: defaults are declared independently in the config document and in the
+    # resolver scripts with nothing shared between them, so this file pins
+    # declarations; script fallback gates are asserted by harness suites.
     (assert'
       (
         builtins.match ".*\"harness-approval\": [{][ ]*\"sources\": [[]\"prompt\", \"hermes\"],[ ]*\"timeout-seconds\": [{][ ]*\"hermes\": 300,[ ]*\"prompt\": 600.*" flatConfigPy
@@ -214,10 +215,6 @@ in
     (assert' (builtins.match ".*\"harness-drive\": [{][^}]*\"enable\": true.*" flatConfigPy != null)
       "nucleus-config DEFAULTS must ship harness-drive.enable=true, so a finished turn is announced and remote driving keeps working"
     )
-    (assert' (
-      builtins.match ".*'harness-approval' = @[{][ ]*sources = @[(]'prompt', 'hermes'[)][ ]*'timeout-seconds' = @[{][ ]*hermes = 300[ ]*prompt = 600.*" flatConfigPs1
-      != null
-    ) "the PowerShell nucleus-config DEFAULTS must ship the same sources and 300/600 timeouts")
     (assert'
       (
         builtins.match ".*'harness-approval' = @[{][ ]*sources[ ]*= @[(]'prompt', 'hermes'[)][ ]*'timeout-seconds' = @[{][ ]*hermes = 300; prompt = 600.*" flatApprovalScriptPs1
@@ -225,9 +222,6 @@ in
       )
       "request-approval.ps1 carries its own copy of the defaults, and a hook that runs without a config file falls back to it, so it must ship the same source list and per-source timeouts"
     )
-    (assert' (
-      builtins.match ".*'harness-drive' += @[{][^}]*enable = \\$true.*" flatConfigPs1 != null
-    ) "the PowerShell nucleus-config DEFAULTS must ship the same harness-drive.enable=true")
 
     # --- Source default parity ---
     (assert'
