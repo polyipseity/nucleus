@@ -336,7 +336,7 @@ def test_pwsh_module_listing_failure_fails_the_run(
 def test_pwsh_module_provisioning_without_sudo_is_a_hard_error(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Without a resolved privilege command the run stops before the helper."""
+    """A pin that needs installing without a privilege command stops the run."""
     lockfile = tmp_path / "src" / "lockfiles" / "lockfile.json"
     lockfile.parent.mkdir(parents=True)
     lockfile.write_text("{}", encoding="utf-8")
@@ -347,8 +347,10 @@ def test_pwsh_module_provisioning_without_sudo_is_a_hard_error(
     calls: list[tuple[str, ...]] = []
 
     def fake_run(argv: tuple[str, ...], **options: bool) -> process.Completed:
-        """Record any child, which must not be spawned."""
+        """Answer the listing with one pin, then record any helper call."""
         calls.append(argv)
+        if argv[0] == "/usr/bin/pwsh":
+            return _completed(stdout="Pester|5.7.1\n")
         return _completed()
 
     monkeypatch.setattr(posix.process, "run", fake_run)
@@ -356,7 +358,30 @@ def test_pwsh_module_provisioning_without_sudo_is_a_hard_error(
         posix.provision_pwsh_modules(tmp_path)
     assert raised.value.code == 1
     assert "sudo is required" in capsys.readouterr().err
-    assert calls == []
+    assert len(calls) == 1
+
+
+def test_pwsh_module_provisioning_without_pins_needs_no_privilege(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A listing with nothing to install never demands a privilege command."""
+    lockfile = tmp_path / "src" / "lockfiles" / "lockfile.json"
+    lockfile.parent.mkdir(parents=True)
+    lockfile.write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(
+        posix.shutil, "which", lambda name: "/usr/bin/pwsh" if name == "pwsh" else None
+    )
+    monkeypatch.delenv("NUCLEUS_PRIVILEGE_COMMAND", raising=False)
+    calls: list[tuple[str, ...]] = []
+
+    def fake_run(argv: tuple[str, ...], **options: bool) -> process.Completed:
+        """Answer the listing with no pins."""
+        calls.append(argv)
+        return _completed()
+
+    monkeypatch.setattr(posix.process, "run", fake_run)
+    posix.provision_pwsh_modules(tmp_path)
+    assert len(calls) == 1
 
 
 def test_pwsh_module_provisioning_is_skipped_without_pwsh(

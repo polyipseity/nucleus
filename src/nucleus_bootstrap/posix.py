@@ -246,7 +246,6 @@ def provision_pwsh_modules(root: Path) -> None:
     lockfile = root / "src" / "lockfiles" / "lockfile.json"
     if not lockfile.is_file():
         return
-    privilege = _privilege_command("install the pinned PowerShell modules")
     command = _PWSh_MODULE_LIST.replace("__LOCKFILE__", _quote_pwsh(str(lockfile)))
     listed = process.run((pwsh, "-NoProfile", "-Command", command), check=False)
     if not listed.ok:
@@ -255,10 +254,15 @@ def provision_pwsh_modules(root: Path) -> None:
             f"pwsh exited with status {listed.returncode}"
         )
     helper = root / "src" / "scripts" / "packages" / "install-pwsh-module.sh"
+    privilege = ""
     for line in listed.stdout.splitlines():
         name, separator, version = line.partition("|")
         if not separator or not name:
             continue
+        # WHY: resolved only once a module is actually installed, so a host with
+        # nothing to install never needs a privilege command.
+        if not privilege:
+            privilege = _privilege_command("install the pinned PowerShell modules")
         completed = process.run(
             (str(helper), pwsh, name, version, privilege), check=False
         )
