@@ -16,7 +16,6 @@
 BeforeAll {
   $script:RepoRootPath = (Resolve-Path (Join-Path -Path $PSScriptRoot -ChildPath '..\..\..\..\..')).Path
   $script:ResolverPath = Join-Path -Path $script:RepoRootPath -ChildPath 'src\scripts\notify\harness\request-approval.ps1'
-  $script:WrapperPath = Join-Path -Path $script:RepoRootPath -ChildPath 'scripts\utils.ps1'
   $script:ConfigPath = Join-Path -Path $script:RepoRootPath -ChildPath 'scripts\config.ps1'
   $script:PwshPath = [Environment]::ProcessPath
 
@@ -223,15 +222,5 @@ Describe 'Windows approval resolver contract' {
     . ([scriptblock]::Create($converter.Extent.Text))
     $document = ConvertTo-HarnessApprovalDocument -Decision 'deny' -Reason 'all approval sources timed out (hermes 300s, prompt 600s)' -Source 'all-timeouts' -TimedOutSources @('prompt', 'hermes')
     $document | Should -Be '{"version":1,"decision":"deny","reason":"all approval sources timed out (hermes 300s, prompt 600s)","source":"all-timeouts","timeouts":{"hermes":300,"prompt":600},"timedOutSources":["hermes","prompt"]}'
-  }
-
-  It 'turns an invalid wrapper timeout into a typed resolver-error document' {
-    $script:ApprovalFixture = Initialize-ApprovalFixture
-    Write-ApprovalConfig -Fixture $script:ApprovalFixture -Document '{"harness-approval":{"sources":[],"timeout-seconds":{"hermes":30,"prompt":1}}}'
-    $arguments = @('-NoProfile', '-File', $script:WrapperPath, 'harness', 'request-approval', 'pi', 'bash', 'rm x', 'later')
-    $process = New-ApprovalProcess -FilePath $script:PwshPath -Arguments $arguments -Fixture $script:ApprovalFixture
-    $result = Read-ApprovalProcess -Process $process
-    $result.ExitCode | Should -Be 0
-    $result.Document | Should -Be '{"version":1,"decision":"deny","reason":"the timeout argument must be a whole number of seconds","source":"resolver-error","timeouts":{"hermes":300,"prompt":600},"timedOutSources":[]}'
   }
 }

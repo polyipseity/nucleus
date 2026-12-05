@@ -4,7 +4,7 @@
 # One verb plus one command per Office extension, kept in manual alphabetical
 # order rather than auto-sorted.
 #
-# -Dialog is required: the verb runs -WindowStyle Hidden, so its stdout and stderr
+# --dialog is required: the verb runs -WindowStyle Hidden, so its stdout and stderr
 # are discarded and the modal popup is the only feedback when a selected file
 # (legacy OLE2, or a PDF on the command line) was not processed.
 $schema: https://aka.ms/configuration-dsc-schema/0.2
@@ -27,7 +27,7 @@ properties:
         keyPath: HKCU\Software\Classes\SystemFileAssociations\.docx\shell\strip metadata\command
         valueData: >-
           powershell.exe -NoProfile -WindowStyle Hidden -Command
-          "nucleus-utils strip-metadata -Dialog '%1'"
+          "nucleus-utils strip-metadata --dialog '%1'"
         valueType: String
 
     - resource: Microsoft.Windows.Registry/RegistryValue
@@ -46,7 +46,7 @@ properties:
         keyPath: HKCU\Software\Classes\SystemFileAssociations\.xls\shell\strip metadata\command
         valueData: >-
           powershell.exe -NoProfile -WindowStyle Hidden -Command
-          "nucleus-utils strip-metadata -Dialog '%1'"
+          "nucleus-utils strip-metadata --dialog '%1'"
         valueType: String
 
     - resource: Microsoft.Windows.Registry/RegistryValue
@@ -65,7 +65,7 @@ properties:
         keyPath: HKCU\Software\Classes\SystemFileAssociations\.xlsx\shell\strip metadata\command
         valueData: >-
           powershell.exe -NoProfile -WindowStyle Hidden -Command
-          "nucleus-utils strip-metadata -Dialog '%1'"
+          "nucleus-utils strip-metadata --dialog '%1'"
         valueType: String
 
     - resource: Microsoft.Windows.Registry/RegistryValue
@@ -84,7 +84,7 @@ properties:
         keyPath: HKCU\Software\Classes\SystemFileAssociations\.ppt\shell\strip metadata\command
         valueData: >-
           powershell.exe -NoProfile -WindowStyle Hidden -Command
-          "nucleus-utils strip-metadata -Dialog '%1'"
+          "nucleus-utils strip-metadata --dialog '%1'"
         valueType: String
 
     - resource: Microsoft.Windows.Registry/RegistryValue
@@ -103,7 +103,7 @@ properties:
         keyPath: HKCU\Software\Classes\SystemFileAssociations\.pptx\shell\strip metadata\command
         valueData: >-
           powershell.exe -NoProfile -WindowStyle Hidden -Command
-          "nucleus-utils strip-metadata -Dialog '%1'"
+          "nucleus-utils strip-metadata --dialog '%1'"
         valueType: String
 
     - resource: Microsoft.Windows.Registry/RegistryValue
@@ -122,5 +122,5 @@ properties:
         keyPath: HKCU\Software\Classes\SystemFileAssociations\.doc\shell\strip metadata\command
         valueData: >-
           powershell.exe -NoProfile -WindowStyle Hidden -Command
-          "nucleus-utils strip-metadata -Dialog '%1'"
+          "nucleus-utils strip-metadata --dialog '%1'"
         valueType: String

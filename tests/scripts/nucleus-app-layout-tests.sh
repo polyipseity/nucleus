@@ -12,8 +12,8 @@
 # Representative packages:
 #   - nucleus-gc            (scripts/-prefixed entry: scripts/gc)
 #   - nucleus-apply         (src/-prefixed entry: src/scripts/apply)
-#   nucleus-check         (pwsh subcommand: text= wrapper, no scriptName)
 #   - nucleus-check         (pwsh subcommand: text= wrapper, no scriptName)
+#   - nucleus-utils         (ported Python command: text= wrapper, no scriptName)
 #
 # Dependencies: nix (with flakes enabled), jq.
 
@@ -49,7 +49,6 @@ declare -A ENTRY_SCRIPT=(
   ["nucleus-bootstrap"]=scripts/bootstrap.sh
   ["nucleus-check"]=scripts/check.sh
   ["nucleus-config"]=scripts/config.sh
-  ["nucleus-utils"]=scripts/utils.sh
   ["nucleus-gc"]=scripts/gc.sh
   ["nucleus-logs"]=scripts/logs.sh
   ["nucleus-svc"]=scripts/svc.sh
@@ -60,9 +59,8 @@ declare -A ENTRY_SCRIPT=(
 )
 # Text-mode packages: script is inlined into $out/bin/nucleus-<name> (no
 # $out/<scriptName>.sh). The uniform $out/scripts + $out/src still apply.
-# The merged command surface has no text-mode packages.
 declare -A TEXT_PKG=(
-
+  ["nucleus-utils"]=1
 )
 
 echo "Building ${#LAYOUT_PACKAGES[@]} nucleus packages..."

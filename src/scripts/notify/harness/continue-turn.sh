@@ -128,12 +128,8 @@ fi
 
 # Record sandbox state for this harness so a transition seen by one agent is
 # reported to the next. Best-effort: recording must never affect driving.
-if [ -n "$_hd_harness" ]; then
-  if [ -f "$SCRIPT_DIR/../../../../scripts/utils.sh" ]; then
-    printf '%s' "$_hd_payload" | bash "$SCRIPT_DIR/../../../../scripts/utils.sh" harness report-sandbox "$_hd_harness" --format check >/dev/null 2>&1 || true # check-suppress:suppression_doc: sandbox-context recording is best-effort and must not change driving
-  elif command -v nucleus-utils >/dev/null 2>&1; then
-    printf '%s' "$_hd_payload" | nucleus-utils harness report-sandbox "$_hd_harness" --format check >/dev/null 2>&1 || true # check-suppress:suppression_doc: sandbox-context recording is best-effort and must not change driving
-  fi
+if [ -n "$_hd_harness" ] && command -v nucleus-utils >/dev/null 2>&1; then
+  printf '%s' "$_hd_payload" | nucleus-utils harness report-sandbox "$_hd_harness" --format check >/dev/null 2>&1 || true # check-suppress:suppression_doc: sandbox-context recording is best-effort and must not change driving
 fi
 
 # The notification half shares one implementation; an empty payload still means

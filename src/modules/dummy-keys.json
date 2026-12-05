@@ -3,9 +3,9 @@
   "dummyKeys": {
     "test-litellm-master-key": {
       "consumers": [
-        "tests/scripts/utils-nesting-tests.sh"
+        "tests/nucleus_utils/test_harness.py"
       ],
-      "note": "Fixture master key for utils-nesting merge-models round-trip tests; satisfies T2 placeholder-substitution contract without a real secret.",
+      "note": "Fixture master key for the merge-models round-trip test; satisfies T2 placeholder-substitution contract without a real secret.",
       "value": "sk-test-master-key"
     }
   }

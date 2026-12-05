@@ -1,14 +1,14 @@
 # Scripts
 
-This directory holds the user-facing `nucleus-*` command entry points. Every `nucleus-*` command is a nucleus app, and each app is a paired `.sh` (POSIX) and `.ps1` (Windows) entry point kept in lockstep. The only files here that are not app entry points are non-app resource/config files and this README.
+This directory holds the user-facing `nucleus-*` command entry points. Each app is either a paired `.sh` (POSIX) and `.ps1` (Windows) entry point kept in lockstep or, once ported, one Python package under `src/`. The only files here that are not app entry points are non-app resource/config files and this README.
 
 ## Cross-platform parity
 
-Each nucleus app ships both a `.sh` and a `.ps1` twin. The `.sh` runs on POSIX hosts (macOS, NixOS); the `.ps1` runs on Windows. The two are maintained in lockstep so the same command surface exists on every platform. The exceptions are non-app resource/config files: `bootstrap-versions.env` (shared tool version pins for bootstrap), the `*.PSScriptAnalyzerSettings.psd1` settings files (consumed by `check pwsh`), and `prek-hooks.py` (pre-commit hook helper).
+Each shell-backed nucleus app ships both a `.sh` and a `.ps1` twin. The `.sh` runs on POSIX hosts (macOS, NixOS); the `.ps1` runs on Windows. The two are maintained in lockstep so the same command surface exists on every platform. A ported command is one Python package that runs on all three. The exceptions are non-app resource/config files: `bootstrap-versions.env` (shared tool version pins for bootstrap), the `*.PSScriptAnalyzerSettings.psd1` settings files (consumed by `check pwsh`), and `prek-hooks.py` (pre-commit hook helper).
 
 ## `nucleus-*` commands
 
-The flake wraps each paired `.sh` / `.ps1` pair as `nucleus-<name>` (for example `nucleus-gc` → `scripts/gc.sh` + `scripts/gc.ps1`). The one exception is `nucleus-apply`: its POSIX entry point lives at `src/scripts/apply.sh`, with its Windows twin at `scripts/apply.ps1`. `nucleus-utils` groups user utilities; `optimize-pdf` is its first subcommand (run as `nucleus-utils optimize-pdf`).
+The flake wraps each paired `.sh` / `.ps1` pair as `nucleus-<name>` (for example `nucleus-gc` → `scripts/gc.sh` + `scripts/gc.ps1`). The one exception is `nucleus-apply`: its POSIX entry point lives at `src/scripts/apply.sh`, with its Windows twin at `scripts/apply.ps1`. `nucleus-utils` is a ported Python command under `src/nucleus_utils/`; it groups user utilities such as `optimize-pdf` and `strip-metadata`.
 
 | App | POSIX | Windows |
 |-----|-------|---------|
@@ -19,7 +19,7 @@ The flake wraps each paired `.sh` / `.ps1` pair as `nucleus-<name>` (for example
 | `nucleus-cloud` | `scripts/cloud.sh` | `scripts/cloud.ps1` |
 | `nucleus-config` | `scripts/config.sh` | `scripts/config.ps1` |
 | `nucleus-gc` | `scripts/gc.sh` | `scripts/gc.ps1` |
-| `nucleus-utils` | `scripts/utils.sh` | `scripts/utils.ps1` |
+| `nucleus-utils` | `src/nucleus_utils/` | `src/nucleus_utils/` |
 | `nucleus-svc` | `scripts/svc.sh` | `scripts/svc.ps1` |
 | `nucleus-test` | `scripts/test.sh` | `scripts/test.ps1` |
 | `nucleus-update` | `scripts/update.sh` | `scripts/update.ps1` |

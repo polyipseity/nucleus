@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Tests for the help and missing-input paths of the PowerShell entry points
-# scripts/utils.ps1, ai.ps1, svc.ps1, vm.ps1, and check.ps1 unknown-token
-# rejection/path regression (F6). The four grouped entry points are the Windows
+# scripts/ai.ps1, svc.ps1, vm.ps1, and check.ps1 unknown-token
+# rejection/path regression (F6). The three grouped entry points are the Windows
 # twins of scripts/<name>.sh.
 #
 # Why a bash suite drives pwsh: the contract is "the two platforms answer the
@@ -15,7 +15,7 @@
 #     the help block is the first thing in the file, so a leading `#!` line, or
 #     a missing-action error raised before Get-Help runs, silently degrades the
 #     request to the bare syntax line. Section 1 and section 4 cover both.
-#   * A bare invocation must carry the twin's severity: utils/ai print a usage
+#   * A bare invocation must carry the twin's severity: ai prints a usage
 #     summary and exit 0 (asking which subcommand to run is not a failure),
 #     svc/vm report a missing action and exit 1 (their callers act on the result
 #     of an operation, so a run that did nothing must not read as success).
@@ -27,7 +27,7 @@
 #     wording cannot drift apart one script at a time.
 #
 # Every case runs the real script through pwsh; nothing is stubbed, and no
-# Windows-only path is reached (all four exit or print before platform init).
+# Windows-only path is reached (all three exit or print before platform init).
 
 set -euo pipefail
 
@@ -45,8 +45,9 @@ require_command pwsh "script-help: the PowerShell entry points under test"
 # Subcommands each entry point advertises on its no-argument path. They are the
 # ones the .sh twin prints; section 3 re-reads the twin, so a subcommand added
 # there and not here shows up as a parity failure instead of going unnoticed.
-UTILS_SUBCOMMANDS=(optimize-pdf strip-metadata)
 AI_SUBCOMMANDS=(sync list status endpoint config)
+# Entry points that print a usage summary and exit 0 on a bare invocation.
+USAGE_SUMMARY_SCRIPTS=(ai)
 
 _PS_OUT="$(mktemp)"
 _PS_ERR="$(mktemp)"
@@ -102,7 +103,6 @@ action_list() {
 # subcommands_for <script>: the subcommand list this entry point advertises.
 subcommands_for() {
   case "$1" in
-  utils) printf '%s\n' "${UTILS_SUBCOMMANDS[@]}" ;;
   ai) printf '%s\n' "${AI_SUBCOMMANDS[@]}" ;;
   *) printf '' ;;
   esac
@@ -116,7 +116,7 @@ stderr_carries_error() {
 }
 
 section 1 "-Help prints the help block, exits 0, and stays off stderr"
-for _script in utils ai svc vm; do
+for _script in ai svc vm; do
   run_ps "$_script.ps1" -Help
   if [ "$PS_EXIT" -eq 0 ]; then
     assert_pass "$_script.ps1 -Help: exits 0"
@@ -144,16 +144,8 @@ for _script in utils ai svc vm; do
   fi
 done
 
-# The bundled alias has to reach the same branch, not a subcommand named "h".
-run_ps utils.ps1 -h
-if [ "$PS_EXIT" -eq 0 ] && grep -q '^SYNOPSIS' <<<"$PS_STDOUT" && ! stderr_carries_error "$PS_STDERR"; then
-  assert_pass "utils.ps1 -h: alias behaves like -Help"
-else
-  assert_fail "utils.ps1 -h: alias" "exit=$PS_EXIT stderr=$(printf '%s' "$PS_STDERR" | one_line | cut -c1-80)"
-fi
-
 section 2 "A bare invocation carries the twin's severity"
-for _script in utils ai; do
+for _script in "${USAGE_SUMMARY_SCRIPTS[@]}"; do
   run_ps "$_script.ps1"
   if [ "$PS_EXIT" -eq 0 ]; then
     assert_pass "$_script.ps1 (no action): exits 0"
@@ -213,7 +205,7 @@ for _script in svc vm; do
   fi
 done
 
-for _script in utils ai; do
+for _script in "${USAGE_SUMMARY_SCRIPTS[@]}"; do
   run_sh "$_script.sh"
   SH_STATUS="$SH_EXIT"
   SH_MISSING=""
@@ -251,12 +243,10 @@ done
 
 section 4 "every entry point keeps its help block first in the file"
 # WHY: Get-Help finds a script's comment-based help only when the help block
-# opens the file. utils.ps1 carried a `#!/usr/bin/env pwsh` line -- the only .ps1
-# shebang in the repo, on a file the repo keeps non-executed -- and that one line
-# was enough to reduce -Help to the bare syntax line. Pinned for all four so
-# re-adding such a line fails with the cause instead of with a puzzling
-# "no REMARKS" from section 1.
-for _script in utils ai svc vm; do
+# opens the file. A single line before it is enough to reduce -Help to the bare
+# syntax line. Pinned for all three so re-adding such a line fails with the cause
+# instead of with a puzzling "no REMARKS" from section 1.
+for _script in ai svc vm; do
   _first_line="$(head -1 "$SCRIPTS_DIR/$_script.ps1" | tr -d '\r')"
   if [ "$_first_line" = '<#' ]; then
     assert_pass "$_script.ps1: comment-based help block is the first line"

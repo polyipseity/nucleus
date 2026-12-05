@@ -1,7 +1,7 @@
 # tests/modules/harness-bridge-tests.nix: harness bridge wiring and default parity.
 #
 # Hook JSON files call nested nucleus-utils harness subcommands (harness decide-call and harness continue-turn) by bare PATH name, so one shared hook definition drives every platform.
-# The implementations stay in src/scripts/notify/harness/ and are dispatched by scripts/utils.sh and scripts/utils.ps1.
+# The implementations stay in src/scripts/notify/harness/ and are dispatched by the ported `nucleus utils harness` command.
 #
 # Failures this test makes loud:
 #   1. a hook that names a command/shape no platform deploys: silent no-op;

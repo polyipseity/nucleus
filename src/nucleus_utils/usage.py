@@ -1,0 +1,91 @@
+"""The two usage texts ``nucleus utils`` prints."""
+
+"""Public API of this module."""
+__all__ = ("HARNESS", "COMMAND")
+
+"""Top-level help: the subcommand surface, the presets, and the shared options."""
+COMMAND = """usage: nucleus utils optimize-pdf [--preset <name>] [--rm-bak] <file>... | strip-metadata [--rm-bak] [--dialog] <file>... | harness <verb> [args...]
+  Grouped nucleus user utilities. optimize-pdf/strip-metadata process files; harness groups notification, approval, filter, drive, sandbox reporting, deletion checking, and model merge verbs.
+
+  -h|--help  Show usage.
+
+Subcommands:
+  optimize-pdf [--preset <name>] [--rm-bak] <file>...
+              Optimize PDF files using Ghostscript. Keeps a .bak backup by default.
+
+  strip-metadata [--rm-bak] [--dialog] <file>...
+              Strip personal metadata from files. Uses mat2 for OOXML
+              (.docx/.xlsx/.pptx) and exiftool for other formats.
+              ICC color profiles are preserved for correct color rendering.
+              Legacy OLE2 files (.doc/.xls/.ppt) and PDF files are skipped
+              with a warning.
+
+  harness <verb> [args...]
+              Harness bridge and guard entry points. Run `nucleus-utils harness --help` for verbs.
+
+  optimize-pdf presets (default: default):
+    default   - high quality
+    ebook     - medium quality (good for e-readers)
+    prepress  - high quality (preserves color, suitable for printing)
+    printer   - medium quality for printing
+    screen    - low quality (smallest file)
+
+  Common options:
+    --rm-bak  Remove the .bak backup on success (kept by default).
+    --dialog  Show one popup listing the inputs that were not processed
+              (strip-metadata only). Needed by GUI callers: a Finder Quick
+              Action discards the action's stdout and stderr, so a modal
+              dialog is the only feedback the user cannot miss.
+
+  Inputs that cannot be processed are listed at the end; with --dialog the list
+  is shown in a modal popup. If a .bak file already exists for an input, that
+  input is refused. On failure, the original file is restored from backup.
+"""
+
+"""Harness help: every verb, its arguments, and where it dispatches."""
+HARNESS = """usage: nucleus utils harness <verb> [args...]
+
+Harness bridge and guard verbs.
+
+Verbs:
+  send-notification <harness> <event> [text]
+              Normalize a harness lifecycle event into a Hermes notification.
+              Dispatches to src/scripts/notify/harness/send-notification.sh.
+
+  decide-call <harness>
+              Read a harness hook payload on stdin and print a decision document.
+              Dispatches to src/scripts/notify/harness/decide-call.sh.
+
+  request-approval <harness> <tool> <summary> [timeout-seconds]
+              Request an approval decision and print one typed JSON document.
+              Dispatches to src/scripts/notify/harness/request-approval.sh.
+
+  continue-turn <harness>
+              End a harness turn: notify and inject one queued remote prompt.
+              Dispatches to src/scripts/notify/harness/continue-turn.sh.
+
+  report-sandbox <harness> [--format <text|claude|cursor|check>] [--session-id <id>]
+              Detect the current sandbox state, compare it with the recorded
+              state for the harness session, emit context on a change or first
+              observation, and update the record.
+    --format <text|claude|cursor|check>  Output format.
+    --session-id <id>  Harness session identifier.
+
+  check-deletion [--settings <json>] [--command <text>] [--hook]
+              Evaluate deletion commands against the safe-delete policy.
+              Dispatches to src/scripts/notify/filters/safe-delete.ts.
+    --settings <json>  Filter settings JSON.
+    --command <text>   Command text to evaluate.
+    --hook             Read hook payload on stdin and emit hook protocol output.
+
+  merge-models [--check] [--registry <path>] [--home <dir>] [--repo-root <dir>] [--harness <id>] [--host <host>]
+              Merge LiteLLM gateway model aliases into harness config files.
+              # check-suppress:config-method: method 4 (runtime direct read) -- registry is read by merge-harness-models.py at runtime.
+              Registry: src/modules/configs/harness-models.json.
+    --check            Verify merged state without writing; exit non-zero on drift.
+    --registry <path>  Registry JSON path.
+    --home <dir>       Home directory for resolving target paths.
+    --repo-root <dir>  Repository root for resolving payload and registry paths.
+    --harness <id>     Only process this harness id (repeatable).
+    --host <host>      Limit host-split config paths to this host key.
+"""

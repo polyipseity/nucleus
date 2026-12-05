@@ -27,6 +27,11 @@ pkgs.runCommand "nucleus-script-tree"
     mkdir -p "$out/src"
     cp -r "${../../scripts}" "$out/src/scripts"
     cp -r "${../../platforms}" "$out/src/platforms"
+    # The Python command modules live beside the script tree so a command's
+    # `__file__` walk reaches src/scripts/notify from the store, exactly as it
+    # reaches it from a checkout.
+    cp -r "${../../nucleus}" "$out/src/nucleus"
+    cp -r "${../../nucleus_utils}" "$out/src/nucleus_utils"
     ${lib.concatMapStrings (entry: ''
       mkdir -p "$out/src/hosts/${entry.host}"
       cp -r "${entry.scripts}" "$out/src/hosts/${entry.host}/scripts"

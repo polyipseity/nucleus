@@ -836,6 +836,10 @@
         pkgs: treefmtWrapper:
         let
           nucleusApp = args: writeNucleusShellApplication pkgs args;
+          # WHY: one managed Python env for the check, test, and utility runtimes
+          # (step 10/camilladsp heartbeat, harness merge-models, heartbeat suite
+          # fixtures, and writing-lint) so no step guesses a package subset.
+          pythonEnv = import ./modules/lib/python-env.nix { inherit pkgs; };
           # WHY: nucleus-gc needs the domain list without importing preference-gc.nix.
           managedPrefDomains = import ./platforms/macOS/modules/preference-gc.nix { };
         in
@@ -887,10 +891,7 @@
               pkgs.pinact
               pkgs.powershell
               pkgs.check-jsonschema
-              # WHY: one managed Python env for the check, test, and utility runtimes
-              # (step 10/camilladsp heartbeat, harness merge-models, heartbeat suite
-              # fixtures, and writing-lint) so no step guesses a package subset.
-              (import ./modules/lib/python-env.nix { inherit pkgs; })
+              pythonEnv
               pkgs.shfmt
               pkgs.taplo
               treefmtWrapper
@@ -913,10 +914,16 @@
           };
           nucleus-utils = nucleusApp {
             name = "utils";
+            # WHY: one binary, one command tree. The wrapper puts src/ on sys.path
+            # and calls the command module directly: the store carries no
+            # installed-distribution metadata for the entry-point lookup.
+            text = ''
+              exec ${pythonEnv}/bin/python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from nucleus import Invocation; from nucleus_utils import main; raise SystemExit(main(Invocation("utils", tuple(sys.argv[2:]), frozenset(), {})))' ${placeholder "out"}/src "$@"
+            '';
             runtimeInputs = [
               pkgs.ghostscript
               pkgs.perlPackages.ImageExifTool
-              (import ./modules/lib/python-env.nix { inherit pkgs; })
+              pythonEnv
             ];
           };
           nucleus-gc = nucleusApp {

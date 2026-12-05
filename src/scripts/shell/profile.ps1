@@ -1083,7 +1083,13 @@ if ($IsWindows) {
     # check-suppress:SuppressMessageAttribute: PSUseApprovedVerbs -- intentional: wrapper function name is the fixed nucleus CLI contract
     [System.Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseApprovedVerbs', '')]
     param()
-    Invoke-NucleusRepoScript 'scripts\utils.ps1' @Args
+    $repoRoot = Resolve-NucleusRepoRoot
+    $python = Join-Path $env:LOCALAPPDATA 'nucleus\envs\harness-python\Scripts\python.exe'
+    if (-not (Test-Path -LiteralPath $python -PathType Leaf)) {
+      throw "nucleus-utils: harness python not found at $python; run nucleus-apply"
+    }
+    $sourceRoot = Join-Path $repoRoot 'src'
+    & $python -c 'import sys; sys.path.insert(0, sys.argv[1]); from nucleus import Invocation; from nucleus_utils import main; raise SystemExit(main(Invocation("utils", tuple(sys.argv[2:]), frozenset(), {})))' $sourceRoot @Args
   }
 }
 

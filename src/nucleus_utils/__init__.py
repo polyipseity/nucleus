@@ -1,4 +1,6 @@
-"""The ``nucleus utils`` command."""
+"""The ``nucleus utils`` command: PDF optimization, metadata stripping, and the harness bridge."""
 
-"""Public API of this module (empty)."""
-__all__ = ()
+from nucleus_utils.cli import main
+
+"""Public API of this module."""
+__all__ = ("main",)

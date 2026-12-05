@@ -4,9 +4,10 @@
 # coverage, generated headers + zsh syntax,
 # update lockfile --list-* dynamic wiring, flag-extraction correctness pins,
 # spec-word escaping of shell metacharacters in subcommand descriptions, and the
-# six hand-coded subcommand lists (gc, svc, config, logs, utils, vm): the zsh
-# table against the app's scripts/<cmd>.sh dispatch, the PowerShell array against
-# the app's scripts/<cmd>.ps1 subcommand constraint.
+# hand-coded subcommand lists (gc, svc, config, logs, vm): the zsh table against
+# the app's scripts/<cmd>.sh dispatch, the PowerShell array against the app's
+# scripts/<cmd>.ps1 subcommand constraint. The ported utils list is compared
+# against the CLI spec and the profile completer instead.
 #
 # Also guards the PowerShell twin (src/scripts/completions/gen-completions.ps1):
 # its command list matches the canonical set, every Register-ArgumentCompleter
@@ -625,11 +626,23 @@ gc|scripts/gc.sh|case "$action" in|first|scripts/gc.ps1|validateset
 svc|scripts/svc.sh|case "$action" in|first|scripts/svc.ps1|validateset
 config|scripts/config.sh|case "${1:-}" in|first|scripts/config.ps1|switch:switch ($Command) {
 logs|scripts/logs.sh|  case "$_logs_action" in|last|scripts/logs.ps1|validateset
-utils|scripts/utils.sh|  case "$subcommand" in|first|scripts/utils.ps1|validateset
 vm|scripts/vm.sh|case "$action" in|first|scripts/vm.ps1|validateset
 SUBCOMMAND_SOURCES
 if [ "$_subcommand_ok" -eq 1 ]; then
-  assert_pass "gen-completions: six hand-coded subcommand lists match their zsh and PowerShell sources"
+  assert_pass "gen-completions: the hand-coded subcommand lists match their zsh and PowerShell sources"
+fi
+
+# utils is a ported Python command, so its dispatch lives in the CLI spec rather
+# than in a shell dispatch. Compare the spec, the generated zsh completion, and
+# the PowerShell completer list the profile keeps by hand.
+_utils_spec="$(jq -r '.apps[] | select(.name == "utils") | .subcommands[].name' "$REPO_ROOT/src/modules/completions/nucleus-cli-spec.json" | LC_ALL=C sort)"
+_utils_zsh="$(_completion_subcommand_labels "$_COMPLETIONS_DIR/_nucleus-utils" | LC_ALL=C sort)"
+_utils_profile="$(_profile_subcommand_labels utils | LC_ALL=C sort)"
+if [ -n "$_utils_spec" ] && [ "$_utils_spec" = "$_utils_zsh" ] && [ "$_utils_zsh" = "$_utils_profile" ]; then
+  assert_pass "gen-completions: utils subcommand lists match the spec, zsh completion, and profile.ps1"
+else
+  assert_fail "gen-completions: utils subcommand lists" \
+    "spec: [${_utils_spec//$'\n'/ }]|zsh: [${_utils_zsh//$'\n'/ }]|profile.ps1: [${_utils_profile//$'\n'/ }]"
 fi
 
 # 15b. E2: every schema valueSource token has a generator arm (representative coverage).

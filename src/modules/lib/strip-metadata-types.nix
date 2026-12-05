@@ -15,7 +15,7 @@
 # inclusion-only (Apple defines no exclusion key), so the refusal is expressed
 # as an allow-list. Where it cannot (Nautilus Scripts declare no type filter)
 # the caller reports the refusal in a modal dialog: see `--dialog` in
-# scripts/utils.sh.
+# src/nucleus_utils/metadata.py.
 #
 # WHY: Apple's media supertypes are listed alongside the specific UTIs they
 # cover. A third-party format with no type declaration gets a dyn.* UTI that
