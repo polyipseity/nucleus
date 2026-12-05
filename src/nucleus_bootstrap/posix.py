@@ -26,6 +26,7 @@ __all__ = (
     "CHECK_DEPS",
     "ensure_macos_nix_mount",
     "install_nix_if_missing",
+    "load_environment",
     "merge_nix_config",
     "provision_pwsh_modules",
     "run",
@@ -53,6 +54,9 @@ _NIX_PATH = "nixpkgs=flake:nixpkgs"
 
 """The tools whose binary name differs from the env-file name."""
 _BINARY_NAMES = {"gnupg": "gpg", "libnotify": "notify-send"}
+
+"""The environment variable through which the shim supplies a resolved ``sudo``."""
+_PRIVILEGE_ENVIRONMENT = "NUCLEUS_PRIVILEGE_COMMAND"
 
 
 def run(
@@ -144,12 +148,10 @@ def ensure_macos_nix_mount() -> None:
         return
     console.say("macOS requires /nix before Nix installation can proceed.")
     if not _synthetic_conf_declares_nix():
-        sudo = shutil.which("sudo")
-        if sudo is None:
-            console.error("sudo is required to write /etc/synthetic.conf on macOS")
+        privilege = _privilege_command("write /etc/synthetic.conf on macOS")
         console.say("Adding 'nix' to /etc/synthetic.conf (sudo may prompt).")
         completed = process.run(
-            (sudo, "tee", "-a", "/etc/synthetic.conf"),
+            (privilege, "tee", "-a", "/etc/synthetic.conf"),
             input="nix\n",
             check=False,
         )
@@ -203,7 +205,7 @@ def install_nix_if_missing(pinned: versions.Versions) -> None:
 
 def verify_deps(root: Path, pinned: versions.Versions, with_check_deps: bool) -> None:
     """Prove every declared binary for the selected sections resolves on ``PATH``."""
-    platform = "darwin" if sys.platform == "darwin" else "linux"
+    platform = _platform_scope()
     section = "posixCheck" if with_check_deps else None
     _add_profile_to_path()
     missing: list[str] = []
@@ -244,17 +246,22 @@ def provision_pwsh_modules(root: Path) -> None:
     lockfile = root / "src" / "lockfiles" / "lockfile.json"
     if not lockfile.is_file():
         return
-    sudo = shutil.which("sudo") or ""
+    privilege = _privilege_command("install the pinned PowerShell modules")
     command = _PWSh_MODULE_LIST.replace("__LOCKFILE__", _quote_pwsh(str(lockfile)))
     listed = process.run((pwsh, "-NoProfile", "-Command", command), check=False)
     if not listed.ok:
-        return
+        console.error(
+            f"failed to list the PowerShell module pins from {lockfile}: "
+            f"pwsh exited with status {listed.returncode}"
+        )
     helper = root / "src" / "scripts" / "packages" / "install-pwsh-module.sh"
     for line in listed.stdout.splitlines():
         name, separator, version = line.partition("|")
         if not separator or not name:
             continue
-        completed = process.run((str(helper), pwsh, name, version, sudo), check=False)
+        completed = process.run(
+            (str(helper), pwsh, name, version, privilege), check=False
+        )
         if not completed.ok:
             raise BootstrapError("", completed.returncode, reported=True)
 
@@ -262,11 +269,66 @@ def provision_pwsh_modules(root: Path) -> None:
 def _install_profile(root: Path, attribute: str, installing: str, present: str) -> None:
     """Add ``attribute`` to the profile, or say it is already present."""
     listed = run_nix(("profile", "list"), forward=False, check=False)
-    if attribute in listed.stdout:
+    if _profile_has_attribute(listed.stdout, attribute):
         console.say(present)
         return
     console.say(installing)
     run_nix(("profile", "add", f"{root}/src#{attribute}"))
+
+
+def _profile_has_attribute(listed: str, attribute: str) -> bool:
+    """Return whether a ``nix profile list`` entry names ``attribute`` exactly.
+
+    WHY the entry and not the text: the shell grepped the whole listing, so an
+    installed ``bootstrap-deps-extra`` read as ``bootstrap-deps`` present and
+    the add it needed was skipped.
+    """
+    for line in listed.splitlines():
+        for field in line.partition(":")[2].split():
+            if _attribute_name(field) == attribute:
+                return True
+    return False
+
+
+def _attribute_name(field: str) -> str:
+    """Return the attribute name ``field`` ends with, or empty when it is no entry."""
+    if "/" in field:
+        return ""
+    _, _, fragment = field.rpartition("#")
+    return fragment.rpartition(".")[2]
+
+
+def _platform_scope() -> str:
+    """Return the pin scope this host declares, or abandon the run naming the host.
+
+    WHY explicit: a ``darwin``-else-``linux`` ternary reads FreeBSD as Linux,
+    and then verifies a dependency set this host does not have.
+    """
+    if sys.platform == "darwin":
+        return "darwin"
+    if sys.platform == "linux":
+        return "linux"
+    console.error(
+        f"bootstrap has no dependency scope for platform '{sys.platform}'; "
+        "only macOS and Linux are supported"
+    )
+
+
+def _privilege_command(purpose: str) -> str:
+    """Return the privilege command the script layer resolved, or abandon the run.
+
+    WHY here and not in this module: privilege escalation belongs to the
+    user-facing script layer, so ``scripts/bootstrap.sh`` resolves ``sudo`` and
+    exports it. This module only consumes the result, and a step that needs one
+    and receives none is a hard error rather than an empty program name.
+    """
+    command = os.environ.get(_PRIVILEGE_ENVIRONMENT)
+    if not command:
+        console.error(
+            f"sudo is required to {purpose}, and no privilege command was supplied "
+            f"in {_PRIVILEGE_ENVIRONMENT}; run scripts/bootstrap.sh, which resolves it"
+        )
+    return command
 
 
 def _hand_off(root: Path, options: Options) -> None:

@@ -9,6 +9,15 @@ SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 . "$SCRIPT_DIR/../src/scripts/lib/bash-guard.sh"
 bash_guard_require 3 2 bootstrap
 
+# WHY: escalation belongs to this user-facing script layer, not to the Python
+#   module it hands over to. The flow consumes this resolved command and
+#   hard-errors on a step that needs one when it is empty.
+_s6_privilege=''
+if command -v sudo >/dev/null; then
+  _s6_privilege="$(command -v sudo)"
+fi
+export NUCLEUS_PRIVILEGE_COMMAND="$_s6_privilege"
+
 _s6_python=''
 for _s6_candidate in python3.14 python3.13 python3.12 python3 python; do
   # check-suppress:suppression_doc: probing candidate interpreters; a missing one is expected and the next candidate is tried
@@ -30,6 +39,7 @@ if [ -z "$_s6_python" ]; then
   exit 1
 fi
 
+# check-suppress:embedded-content: exception 2 (trivial static content) -- interpreter driver under 10 lines
 exec "$_s6_python" -c 'import sys
 sys.path.insert(0, sys.argv[1])
 from nucleus import Invocation

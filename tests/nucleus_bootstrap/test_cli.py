@@ -98,10 +98,10 @@ def test_target_user_refuses_an_empty_value(
     )
 
 
-def test_passthrough_is_word_split_like_the_shell() -> None:
-    """Arguments after ``--`` are joined and split, matching unquoted ``$*``."""
+def test_passthrough_keeps_each_argument_intact() -> None:
+    """An apply argument holding a space stays one argument."""
     options = cli._parse(("--", "--no-health-check", "two words"))
-    assert options.passthrough == ("--no-health-check", "two", "words")
+    assert options.passthrough == ("--no-health-check", "two words")
 
 
 def test_unknown_argument_reports_then_prints_usage(

@@ -2,8 +2,8 @@
 
 Both scripts fed the same five values to their platform flows, so one immutable
 record carries them instead of a per-platform copy. ``passthrough`` holds the
-arguments after ``--`` already word-split the way the shell's unquoted ``$*``
-split them.
+arguments after ``--`` exactly as they arrived, so an argument containing a
+space stays one argument.
 """
 
 from dataclasses import dataclass

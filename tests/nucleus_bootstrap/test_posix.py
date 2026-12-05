@@ -64,9 +64,7 @@ def test_macos_mount_appends_nix_and_stops(
     monkeypatch.setattr(posix.sys, "platform", "darwin")
     monkeypatch.setattr(posix, "_nix_mount_present", lambda: False)
     monkeypatch.setattr(posix, "_synthetic_conf_declares_nix", lambda: False)
-    monkeypatch.setattr(
-        posix.shutil, "which", lambda name: "/usr/bin/sudo" if name == "sudo" else None
-    )
+    monkeypatch.setenv("NUCLEUS_PRIVILEGE_COMMAND", "/usr/bin/sudo")
     calls: list[tuple[tuple[str, ...], str | None]] = []
 
     def fake_run(argv: tuple[str, ...], **options: str) -> process.Completed:
@@ -89,7 +87,7 @@ def test_macos_mount_without_sudo_is_a_hard_error(
     monkeypatch.setattr(posix.sys, "platform", "darwin")
     monkeypatch.setattr(posix, "_nix_mount_present", lambda: False)
     monkeypatch.setattr(posix, "_synthetic_conf_declares_nix", lambda: False)
-    monkeypatch.setattr(posix.shutil, "which", lambda name: None)
+    monkeypatch.delenv("NUCLEUS_PRIVILEGE_COMMAND", raising=False)
     with pytest.raises(BootstrapError):
         posix.ensure_macos_nix_mount()
     assert "sudo is required to write /etc/synthetic.conf" in capsys.readouterr().err
@@ -164,26 +162,31 @@ def test_install_rejects_a_checksum_mismatch(
 
 
 @pytest.mark.parametrize(
-    ("present", "message"),
+    ("listing", "present"),
     (
-        (True, "Bootstrap dependencies already present, skipping installation."),
-        (False, "Installing bootstrap-managed dependencies..."),
+        (
+            "Name:               bootstrap-deps\n"
+            "Flake attribute:    packages.aarch64-darwin.bootstrap-deps\n",
+            True,
+        ),
+        ("Flake attribute:    packages.aarch64-darwin.bootstrap-deps-extra\n", False),
+        ("", False),
     ),
 )
 def test_profile_add_only_runs_when_the_attribute_is_absent(
+    listing: str,
     present: bool,
-    message: str,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """An attribute already in the profile is left alone."""
+    """Only a whole attribute entry counts, so a longer name is not present."""
     calls: list[tuple[str, ...]] = []
 
     def fake_nix(arguments: tuple[str, ...], **options: bool) -> process.Completed:
-        """Answer the profile probe and record the add."""
+        """Answer the profile probe with ``listing`` and record the add."""
         calls.append(arguments)
-        return _completed(stdout="bootstrap-deps" if present else "")
+        return _completed(stdout=listing)
 
     monkeypatch.setattr(posix, "run_nix", fake_nix)
     posix._install_profile(
@@ -192,7 +195,8 @@ def test_profile_add_only_runs_when_the_attribute_is_absent(
         "Installing bootstrap-managed dependencies...",
         "Bootstrap dependencies already present, skipping installation.",
     )
-    assert message in capsys.readouterr().out
+    captured = capsys.readouterr().out
+    assert ("Bootstrap dependencies already present" in captured) is present
     assert len(calls) == (1 if present else 2)
     assert (
         ("profile", "add", f"{tmp_path}/src#bootstrap-deps") in calls
@@ -210,6 +214,17 @@ def test_verify_deps_names_the_first_missing_binary(
     with pytest.raises(BootstrapError):
         posix.verify_deps(tmp_path, _pinned(tmp_path), with_check_deps=False)
     assert "missing from PATH after profile add: bun" in capsys.readouterr().err
+
+
+def test_verify_deps_refuses_an_unsupported_platform(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A host that is neither macOS nor Linux is named rather than read as Linux."""
+    monkeypatch.setattr(posix, "_add_profile_to_path", lambda: None)
+    monkeypatch.setattr(posix.sys, "platform", "freebsd15")
+    with pytest.raises(BootstrapError):
+        posix.verify_deps(tmp_path, _pinned(tmp_path), with_check_deps=False)
+    assert "freebsd15" in capsys.readouterr().err
 
 
 def test_verify_deps_reports_success(
@@ -233,7 +248,7 @@ def test_handoff_forwards_every_selected_flag(
         ai_sync=False,
         replica_sync=True,
         target_user="guest",
-        passthrough=("--store-audit",),
+        passthrough=("--store-audit", "two words"),
     )
     posix._hand_off(tmp_path, options)
     assert calls[0] == (
@@ -245,6 +260,7 @@ def test_handoff_forwards_every_selected_flag(
         "--target-user",
         "guest",
         "--store-audit",
+        "two words",
     )
 
 
@@ -261,6 +277,7 @@ def test_pwsh_modules_install_each_lockfile_pin(
     monkeypatch.setattr(
         posix.shutil, "which", lambda name: "/usr/bin/pwsh" if name == "pwsh" else None
     )
+    monkeypatch.setenv("NUCLEUS_PRIVILEGE_COMMAND", "/usr/bin/sudo")
     calls: list[tuple[str, ...]] = []
 
     def fake_run(argv: tuple[str, ...], **options: bool) -> process.Completed:
@@ -272,8 +289,74 @@ def test_pwsh_modules_install_each_lockfile_pin(
 
     monkeypatch.setattr(posix.process, "run", fake_run)
     posix.provision_pwsh_modules(tmp_path)
-    assert calls[1] == (str(helper), "/usr/bin/pwsh", "Pester", "5.7.1", "")
-    assert calls[2] == (str(helper), "/usr/bin/pwsh", "PSScriptAnalyzer", "1.25.0", "")
+    assert calls[1] == (
+        str(helper),
+        "/usr/bin/pwsh",
+        "Pester",
+        "5.7.1",
+        "/usr/bin/sudo",
+    )
+    assert calls[2] == (
+        str(helper),
+        "/usr/bin/pwsh",
+        "PSScriptAnalyzer",
+        "1.25.0",
+        "/usr/bin/sudo",
+    )
+
+
+def test_pwsh_module_listing_failure_fails_the_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A failed listing is a named error, never a silent success with no install."""
+    lockfile = tmp_path / "src" / "lockfiles" / "lockfile.json"
+    lockfile.parent.mkdir(parents=True)
+    lockfile.write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(
+        posix.shutil, "which", lambda name: "/usr/bin/pwsh" if name == "pwsh" else None
+    )
+    monkeypatch.setenv("NUCLEUS_PRIVILEGE_COMMAND", "/usr/bin/sudo")
+    calls: list[tuple[str, ...]] = []
+
+    def fake_run(argv: tuple[str, ...], **options: bool) -> process.Completed:
+        """Fail the listing and record that no helper was invoked."""
+        calls.append(argv)
+        return _completed(status=2, stderr="boom")
+
+    monkeypatch.setattr(posix.process, "run", fake_run)
+    with pytest.raises(BootstrapError) as raised:
+        posix.provision_pwsh_modules(tmp_path)
+    assert raised.value.code == 1
+    assert f"failed to list the PowerShell module pins from {lockfile}" in (
+        capsys.readouterr().err
+    )
+    assert len(calls) == 1
+
+
+def test_pwsh_module_provisioning_without_sudo_is_a_hard_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Without a resolved privilege command the run stops before the helper."""
+    lockfile = tmp_path / "src" / "lockfiles" / "lockfile.json"
+    lockfile.parent.mkdir(parents=True)
+    lockfile.write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(
+        posix.shutil, "which", lambda name: "/usr/bin/pwsh" if name == "pwsh" else None
+    )
+    monkeypatch.delenv("NUCLEUS_PRIVILEGE_COMMAND", raising=False)
+    calls: list[tuple[str, ...]] = []
+
+    def fake_run(argv: tuple[str, ...], **options: bool) -> process.Completed:
+        """Record any child, which must not be spawned."""
+        calls.append(argv)
+        return _completed()
+
+    monkeypatch.setattr(posix.process, "run", fake_run)
+    with pytest.raises(BootstrapError) as raised:
+        posix.provision_pwsh_modules(tmp_path)
+    assert raised.value.code == 1
+    assert "sudo is required" in capsys.readouterr().err
+    assert calls == []
 
 
 def test_pwsh_module_provisioning_is_skipped_without_pwsh(

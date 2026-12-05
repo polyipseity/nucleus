@@ -145,7 +145,7 @@ def _parse(arguments: Sequence[str]) -> Options:
                 if not target_user:
                     console.error("--target-user requires a non-empty value")
             case "--":
-                passthrough = tuple(" ".join(arguments[index + 1 :]).split())
+                passthrough = tuple(arguments[index + 1 :])
                 break
             case _:
                 console.write_error(f"unsupported argument '{arguments[index]}'")
