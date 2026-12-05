@@ -20,9 +20,20 @@ from dataclasses import dataclass
 from fnmatch import fnmatchcase
 
 from nucleus_check import report
-from nucleus_check.policy import RuleReport, Tree, TreeError, collect, scan_target
+from nucleus_check.policy import (
+    RuleReport,
+    Suppressions,
+    Tree,
+    TreeError,
+    collect,
+    scan_target,
+)
 from nucleus_check.policy.findings import Finding, Report
-from nucleus_check.policy.tree import split_lines
+from nucleus_check.policy.tree import (
+    POLICY_STEP_LEAVES,
+    SCAN_EXCLUDED_PREFIXES,
+    split_lines,
+)
 from nucleus_check.registration import StepContext
 
 """Public API of this module."""
@@ -271,7 +282,11 @@ def _record(record: str) -> tuple[str, int, str]:
 
 
 def _walked_nix(tree: Tree, directories: Sequence[str]) -> tuple[str, ...]:
-    """Return the tracked Nix files under ``directories``, in ``find`` order."""
+    """Return the working-tree Nix files under ``directories``, in ``find`` order.
+
+    The walk reads the working tree, so it also sees untracked files, and it
+    therefore filters the gitignore rules the way ``filter_gitignored`` did.
+    """
     return tree.gitignored(
         tree.files(directories, names=("*.nix",), exclude=("*/vendor/*",))
     )
@@ -282,8 +297,14 @@ def _walked_nix(tree: Tree, directories: Sequence[str]) -> tuple[str, ...]:
 """The config directory whose files must be annotated where they are consumed."""
 _CONFIG_DIR = "src/modules/configs"
 
+"""The id the config-method annotation carries."""
+_CONFIG_RULE = "config-method"
+
 """The annotation that documents how a config is deployed."""
-_CONFIG_ANNOTATION = "# check-suppress:config-method"
+_CONFIG_ANNOTATION = f"# check-suppress:{_CONFIG_RULE}"
+
+"""How many lines above a reference line the annotation may sit."""
+_CONFIG_WINDOW = 10
 
 """The config basenames that are infrastructure rather than deployment config."""
 _CONFIG_INFRASTRUCTURE = frozenset(
@@ -332,14 +353,12 @@ def _config_method(tree: Tree, _has_args: bool, _paths: tuple[str, ...]) -> _Sca
     templates = tuple(_template(base) for base in bases)
     base_needles = tuple(base.lower() for base in bases)
     template_needles = tuple(template.lower() for template in templates if template)
+    suppressions = Suppressions.read(_CONFIG_RULE, sources, tree=tree)
     reference_index: list[_IndexEntry] = []
     template_index: list[_IndexEntry] = []
-    annotations: set[tuple[str, int]] = set()
     for path in sources:
         for number, line in enumerate(tree.lines(path), start=1):
             lowered = line.lower()
-            if _CONFIG_ANNOTATION in lowered:
-                annotations.add((path, number))
             formatted = f"{path}:{number}:{line}"
             if any(needle in lowered for needle in base_needles):
                 reference_index.append(_IndexEntry(formatted, path, number))
@@ -358,18 +377,33 @@ def _config_method(tree: Tree, _has_args: bool, _paths: tuple[str, ...]) -> _Sca
         if not references:
             continue
         matched += 1
-        if any(_annotated(annotations, entry.path, entry.line) for entry in references):
-            continue
-        findings.append(
-            Finding(
-                rule=title,
-                path=rel,
-                message=(
-                    f"{rel} : referenced but no '{_CONFIG_ANNOTATION}' comment "
-                    "found on or before reference lines"
-                ),
-            )
+        message = (
+            f"{rel} : referenced but no '{_CONFIG_ANNOTATION}' comment "
+            "found on or before reference lines"
         )
+        # WHY: the shell reported one finding per config, while the annotation
+        #   is read per reference line and accepts the config as soon as one
+        #   reference carries it. The collector counts the references an
+        #   annotation covers, so the config is reported only when none is.
+        uncovered = collect(
+            title,
+            (
+                Finding(
+                    rule=title,
+                    path=entry.path,
+                    line=entry.line,
+                    message=message,
+                )
+                for entry in references
+            ),
+            suppressions=suppressions,
+            window=_CONFIG_WINDOW,
+        )
+        if not uncovered.totals.suppressed:
+            findings.append(Finding(rule=title, path=rel, message=message))
+    # WHY: matched counts every referenced config, including one an annotation
+    #   accepted, so the report is built here rather than collected from the
+    #   findings above.
     return _Scanned(
         RuleReport(rule=title, findings=tuple(findings), matched=matched),
         pass_line,
@@ -403,13 +437,6 @@ def _tier(index: Sequence[_IndexEntry], needle: str) -> list[_IndexEntry]:
     """Return the index entries whose grep-shaped text contains ``needle``."""
     lowered = needle.lower()
     return [entry for entry in index if lowered in entry.formatted.lower()]
-
-
-def _annotated(annotations: set[tuple[str, int]], path: str, line: int) -> bool:
-    """Return whether an annotation covers ``path`` at ``line`` or 10 lines above."""
-    return any(
-        (path, number) in annotations for number in range(max(1, line - 10), line + 1)
-    )
 
 
 # --- logging format policy ----------------------------------------------------
@@ -846,21 +873,14 @@ def _prompt_block_balance(tree: Tree) -> str | None:
 """The Python path extension the interpreter scan excludes."""
 _PYTHON_IGNORED_EXTENSIONS = (".md",)
 
+"""A shebang that names any Python interpreter, which selects the script."""
+_PYTHON_SHEBANG = re.compile(r"^#!.*python")
+
 """A shebang that runs the ``python3`` name rather than the ``python`` command."""
 _PYTHON3_SHEBANG = re.compile(r"^#!.*env\s+python3(\W|$)")
 
 """The future import that needs a reason on its own line."""
 _PYTHON_FUTURE = re.compile(r"^\s*from\s+__future__\s+import\s+annotations(\W|$)")
-
-"""The policy step files whose pattern text is not source under test."""
-_PYTHON_POLICY_LEAVES = frozenset(
-    {
-        "11-repo-policy-grep.ps1",
-        "12-repo-policy-pattern.sh",
-        "12-repo-policy-pattern.ps1",
-        "13-repo-policy-data.ps1",
-    }
-)
 
 
 def _python_interpreter_policy(
@@ -913,15 +933,15 @@ def _python_target(tree: Tree, path: str) -> bool:
     """Return whether the interpreter scan may read ``path``.
 
     A Python source is a ``.py`` file, or an extensionless script whose first
-    shebang names Python. Markdown documents the patterns rather than running
-    them, and the policy step files carry the pattern text itself.
+    shebang names any Python interpreter. Markdown documents the patterns rather
+    than running them, and the policy step files carry the pattern text itself.
     """
-    if path.startswith(("vendor/", "src/secrets/", "tests/fixtures/")):
+    if path.startswith(SCAN_EXCLUDED_PREFIXES):
         return False
     if path.endswith(_PYTHON_IGNORED_EXTENSIONS):
         return False
     name = path.rsplit("/", 1)[-1]
-    if name in _PYTHON_POLICY_LEAVES:
+    if name in POLICY_STEP_LEAVES:
         return False
     if name.endswith(".py"):
         return True
@@ -929,7 +949,7 @@ def _python_target(tree: Tree, path: str) -> bool:
         return False
     if not (tree.root / path).is_file():
         return False
-    return any(_PYTHON3_SHEBANG.search(line) for line in tree.lines(path))
+    return any(_PYTHON_SHEBANG.search(line) for line in tree.lines(path))
 
 
 # --- instruction skill scope --------------------------------------------------

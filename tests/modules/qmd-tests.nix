@@ -9,7 +9,8 @@
 #     and state roots; apply.ps1 wires the Windows module with an enable toggle
 #   - qmd model, config, and index environment variables reach all hosts
 #   - the schema requires a 40-character resolve revision in every qmd URL
-#   - the step 12 curl-provisioning pattern is present in both step twins
+#   - the step 12 curl-provisioning pattern is present in the POSIX port and the
+#     PowerShell twin
 #
 # Run with:
 #   NIX_PATH="nixpkgs=/nix/store/pnb7zm1bb7a7i5005i7h5r1gh45p554i-source" \
@@ -100,11 +101,11 @@ let
   srtWired =
     builtins.elem "*.hf.co" allowedDomains && builtins.elem "cas-server.xethub.hf.co" allowedDomains;
 
-  patternShText = readRepo "src/scripts/checks/check-steps/12-repo-policy-pattern.sh";
+  patternPosixText = readRepo "src/nucleus_check/checks/repo_policy_pattern.py";
   patternPsText = readRepo "src/scripts/checks/check-steps/12-repo-policy-pattern.ps1";
   curlPatternWired =
-    lib.hasInfix "run_curl_artifact_provisioning_policy" patternShText
-    && lib.hasInfix "curl provisioning policy" patternShText
+    lib.hasInfix "_curl_artifact_provisioning" patternPosixText
+    && lib.hasInfix "curl provisioning policy" patternPosixText
     && lib.hasInfix "curl provisioning policy" patternPsText;
 
   allTests = [

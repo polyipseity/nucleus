@@ -5,8 +5,8 @@ The annotation grammar and its categories are in
 module adds is the reading the rules share: an annotation attaches to the line
 it sits on, never to a later line, and a finding about a file as a whole is
 accepted by an annotation anywhere in that file. A rule that also looks upward,
-such as the config-method rule's ten-line window, passes its own distance into
-:meth:`Suppressions.covers` instead of the reader guessing it.
+such as the config-method rule's ten-line window, passes its own distance as the
+suppression window instead of the reader guessing it.
 
 Reading matches the shell scans: a line carries the annotation when it contains
 the literal ``# check-suppress:<id>``, case-insensitively, which is what

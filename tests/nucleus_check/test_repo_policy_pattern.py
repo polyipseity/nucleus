@@ -229,6 +229,31 @@ def test_config_method_keeps_a_suppressed_reference_in_its_count(
     assert scanned.report.totals.suppressed == 1
 
 
+def test_config_method_accepts_a_config_annotated_at_one_reference(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """One annotated reference accepts the config, as the shell's reference loop did."""
+    _write(tmp_path, "src/modules/configs/probe/settings.json", "{}\n")
+    _write(
+        tmp_path,
+        "src/plain.sh",
+        'deploy "src/modules/configs/probe/settings.json"\n',
+    )
+    _write(
+        tmp_path,
+        "src/annotated.sh",
+        'deploy "src/modules/configs/probe/settings.json"'
+        " # check-suppress:config-method: method 1\n",
+    )
+    _stub_git(monkeypatch)
+
+    scanned = repo_policy_pattern._config_method(_tree(tmp_path), False, ())
+
+    assert scanned.report.findings == ()
+    assert scanned.report.matched == 1
+    assert scanned.report.totals.suppressed == 1
+
+
 def test_activation_naming_reports_a_kebab_case_name_and_stays_quiet_on_camel(
     tmp_path: Path,
 ) -> None:
@@ -399,7 +424,7 @@ def test_envrc_ban_reports_root_and_nested_files_but_prunes_git(
 
     scanned = repo_policy_pattern._envrc_ban(_tree(tmp_path), False, ())
 
-    assert [finding.path for finding in scanned.report.findings] == [
+    assert sorted(finding.path for finding in scanned.report.findings) == [
         ".envrc",
         "sub/.envrc",
     ]
@@ -460,6 +485,39 @@ def test_python_interpreter_policy_needs_a_reason_for_the_future_import(
     )
 
     assert [finding.path for finding in scanned.report.findings] == ["src/plain.py"]
+
+
+def test_python_interpreter_policy_scans_a_non_env_shebang(tmp_path: Path) -> None:
+    """Any python shebang selects the script, so a bare future import is reported."""
+    future = "from " + "__future__ import annotations\n"
+    _write(tmp_path, "src/probe", f"#!/usr/bin/python3\n{future}")
+
+    scanned = repo_policy_pattern._python_interpreter_policy(
+        _tree(tmp_path), True, ("src/probe",)
+    )
+
+    assert [finding.message for finding in scanned.report.findings] == [
+        "python interpreter policy: 'src/probe:2' imports annotations from "
+        "__future__ without a '# WHY:' reason; remove the import or name the "
+        "forward reference"
+    ]
+
+
+def test_python_target_accepts_any_python_shebang(tmp_path: Path) -> None:
+    """An extensionless script is a target whichever interpreter its shebang names."""
+    _write(tmp_path, "src/bare", "#!/usr/bin/python\nvalue = 1\n")
+    _write(tmp_path, "src/three", "#!/usr/bin/python3\nvalue = 1\n")
+    _write(tmp_path, "src/env", "#!/usr/bin/env python3\nvalue = 1\n")
+    _write(tmp_path, "src/shell", "#!/bin/sh\nvalue = 1\n")
+    _write(tmp_path, "src/name.with.dots", "#!/usr/bin/env python3\nvalue = 1\n")
+    tree = _tree(tmp_path)
+
+    assert [
+        repo_policy_pattern._python_target(tree, path)
+        for path in ("src/bare", "src/three", "src/env")
+    ] == [True, True, True]
+    assert not repo_policy_pattern._python_target(tree, "src/shell")
+    assert not repo_policy_pattern._python_target(tree, "src/name.with.dots")
 
 
 def test_instruction_skill_scope_reads_only_the_top_level_instructions(
