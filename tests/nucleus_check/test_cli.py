@@ -1,0 +1,295 @@
+"""Tests for the ``nucleus check`` entry point's arguments and exit codes."""
+
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+
+import pytest
+
+from nucleus import Invocation
+from nucleus_check import cli
+from nucleus_check.steps import discover
+from tests.nucleus_check._steps import write_files, write_step
+
+"""Public API of this test module (empty)."""
+__all__ = ()
+
+
+def _invocation(
+    *args: str,
+    flags: frozenset[str] = frozenset(),
+    values: Mapping[str, str] | None = None,
+) -> Invocation:
+    """Return a ``check`` invocation carrying ``args`` and ``flags``."""
+    return Invocation(
+        command="check",
+        args=args,
+        flags=flags,
+        values={} if values is None else values,
+    )
+
+
+def _prepare_tree(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    steps: Sequence[tuple[str, str, str]],
+) -> None:
+    """Point the runner at a fixture tree and a fake preparation step.
+
+    Each item is ``(file name, display name, function body)``; the body decides
+    the verdict. Preparation writes empty file lists, so no child touches the
+    repository's own check state.
+    """
+    monkeypatch.setenv("NO_COLOR", "1")
+    steps_dir = tmp_path / "check-steps"
+    steps_dir.mkdir()
+    for filename, name, body in steps:
+        write_step(
+            steps_dir,
+            filename,
+            name=name,
+            function=f"run_{Path(filename).stem.replace('-', '_')}",
+            body=body,
+        )
+    discovered = discover(steps_dir)
+    repo_root = tmp_path / "repo"
+    (repo_root / "src").mkdir(parents=True)
+    (repo_root / "src" / "flake.nix").write_text("", encoding="utf-8")
+    monkeypatch.setattr(cli, "discover", lambda _checks_dir: discovered)
+    monkeypatch.setattr(cli, "_repository_root", lambda: repo_root)
+    monkeypatch.setattr(
+        cli,
+        "prepare",
+        lambda _repo_root, _checks_dir, run_dir: write_files(run_dir),
+    )
+
+
+def test_a_passing_run_returns_zero(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """One passing fixture step exits 0 and reports its green row."""
+    _prepare_tree(monkeypatch, tmp_path, (("01-one.sh", "One", "return 0"),))
+
+    code = cli.main(_invocation())
+
+    captured = capsys.readouterr()
+    assert code == 0
+    assert "=== [01] One ===" in captured.out
+    assert "  step  1  ✓" in captured.out
+    assert captured.out.endswith("check: all checks passed.\n")
+    assert captured.err == ""
+
+
+def test_a_failing_step_returns_one(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A non-zero fixture step exits 1 and names the failed step."""
+    _prepare_tree(
+        monkeypatch,
+        tmp_path,
+        (
+            ("01-one.sh", "One", "return 0"),
+            ("02-two.sh", "Two", "printf 'boom\\n'; return 3"),
+        ),
+    )
+
+    code = cli.main(_invocation())
+
+    captured = capsys.readouterr()
+    assert code == 1
+    assert "  step  2  ✗" in captured.out
+    assert "boom\n" in captured.out
+    assert "  Failed steps: 2\n" in captured.out
+    assert "some checks failed: steps 2" in captured.err
+
+
+def test_only_steps_runs_the_named_step_and_marks_the_rest_skipped(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """An unselected step keeps a dash row and gets no section header."""
+    _prepare_tree(
+        monkeypatch,
+        tmp_path,
+        (
+            ("01-one.sh", "One", "return 0"),
+            ("02-two.sh", "Two", "return 0"),
+        ),
+    )
+
+    code = cli.main(_invocation("--only-steps", "02"))
+
+    captured = capsys.readouterr()
+    assert code == 0
+    assert "=== [02] Two ===" in captured.out
+    assert "=== [01] One ===" not in captured.out
+    assert "  step  1  –" in captured.out
+    assert "  step  2  ✓" in captured.out
+
+
+def test_only_steps_accepts_the_equals_form(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """``--only-steps=01`` means the same as the space-separated form."""
+    _prepare_tree(
+        monkeypatch,
+        tmp_path,
+        (
+            ("01-one.sh", "One", "return 0"),
+            ("02-two.sh", "Two", "return 0"),
+        ),
+    )
+
+    code = cli.main(_invocation("--only-steps=01"))
+
+    captured = capsys.readouterr()
+    assert code == 0
+    assert "=== [01] One ===" in captured.out
+    assert "=== [02] Two ===" not in captured.out
+
+
+def test_the_global_only_steps_value_is_honoured(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Dispatch may consume ``--only-steps`` before the command; it still applies."""
+    _prepare_tree(
+        monkeypatch,
+        tmp_path,
+        (
+            ("01-one.sh", "One", "return 0"),
+            ("02-two.sh", "Two", "return 0"),
+        ),
+    )
+
+    code = cli.main(_invocation(values={"only-steps": "02"}))
+
+    captured = capsys.readouterr()
+    assert code == 0
+    assert "=== [02] Two ===" in captured.out
+    assert "=== [01] One ===" not in captured.out
+
+
+def test_an_unknown_step_number_exits_two(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A number no step file declares is a usage error with the known list."""
+    _prepare_tree(monkeypatch, tmp_path, (("01-one.sh", "One", "return 0"),))
+
+    code = cli.main(_invocation("--only-steps", "09"))
+
+    captured = capsys.readouterr()
+    assert code == 2
+    assert "unknown step number '09'" in captured.err
+    assert "known: 01" in captured.err
+    assert "usage: nucleus check" in captured.err
+    assert captured.out == ""
+
+
+def test_an_unsupported_argument_exits_two(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The narrow surface rejects an argument it cannot honour."""
+    _prepare_tree(monkeypatch, tmp_path, (("01-one.sh", "One", "return 0"),))
+
+    code = cli.main(_invocation("--frobnicate"))
+
+    captured = capsys.readouterr()
+    assert code == 2
+    assert "unsupported argument '--frobnicate'" in captured.err
+    assert "usage: nucleus check" in captured.err
+
+
+def test_an_unsupported_global_flag_exits_two(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A flag dispatch accepted but the runner cannot honour is reported, not ignored."""
+    _prepare_tree(monkeypatch, tmp_path, (("01-one.sh", "One", "return 0"),))
+
+    code = cli.main(_invocation(flags=frozenset({"verbose"})))
+
+    captured = capsys.readouterr()
+    assert code == 2
+    assert "--verbose is not supported by nucleus check" in captured.err
+
+
+def test_help_prints_the_usage_and_exits_zero(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """``--help`` is harmless and prints the surface."""
+    code = cli.main(_invocation("--help"))
+
+    captured = capsys.readouterr()
+    assert code == 0
+    assert captured.out.startswith("usage: nucleus check")
+    assert captured.err == ""
+
+
+def test_a_malformed_timeout_exits_two(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """``NUCLEUS_STEP_TIMEOUT`` must be whole seconds, as the shell requires."""
+    monkeypatch.setenv("NUCLEUS_STEP_TIMEOUT", "soon")
+
+    code = cli.main(_invocation())
+
+    captured = capsys.readouterr()
+    assert code == 2
+    assert "NUCLEUS_STEP_TIMEOUT must be whole seconds" in captured.err
+    assert "usage: nucleus check" in captured.err
+
+
+def test_a_fired_timeout_fails_the_run(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The environment deadline reaches the child and a breach fails the run."""
+    _prepare_tree(monkeypatch, tmp_path, (("01-slow.sh", "Slow", "sleep 5"),))
+    monkeypatch.setenv("NUCLEUS_STEP_TIMEOUT", "1")
+
+    code = cli.main(_invocation())
+
+    captured = capsys.readouterr()
+    assert code == 1
+    assert "step 01 exceeded its 1s timeout" in captured.out
+    assert "  step  1  ✗" in captured.out
+
+
+def test_the_recorded_repository_root_reaches_the_live_checkout(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """An installed command finds the checkout the system file records."""
+    repo_root = tmp_path / "repo"
+    (repo_root / "src").mkdir(parents=True)
+    (repo_root / "src" / "flake.nix").write_text("", encoding="utf-8")
+    recorded = tmp_path / "repo-root"
+    recorded.write_text(f"{repo_root}\n", encoding="utf-8")
+    monkeypatch.delenv("NUCLEUS_REPO_ROOT", raising=False)
+    monkeypatch.setenv("NUCLEUS_REPO_ROOT_SYSTEM_FILE", str(recorded))
+
+    assert cli._repository_root() == repo_root
+
+
+def test_a_root_that_is_not_a_checkout_is_reported(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A caller-supplied root is validated, never trusted."""
+    monkeypatch.setenv("NUCLEUS_REPO_ROOT", str(tmp_path))
+
+    with pytest.raises(cli.RunnerError, match="is not a nucleus checkout"):
+        cli._repository_root()

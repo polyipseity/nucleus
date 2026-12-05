@@ -881,6 +881,16 @@
           };
           nucleus-check = nucleusApp {
             name = "check";
+            # WHY: same dispatch as the utils entry, for the same reason: a store
+            # tree carries no installed-distribution metadata for the entry-point
+            # lookup, so the wrapper calls the module directly.
+            pythonPackages = [
+              "nucleus"
+              "nucleus_check"
+            ];
+            text = ''
+              exec ${pythonEnv}/bin/python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from nucleus import Invocation; from nucleus_check import main; raise SystemExit(main(Invocation("check", tuple(sys.argv[2:]), frozenset(), {})))' ${placeholder "out"}/src "$@"
+            '';
             runtimeInputs = [
               pkgs.actionlint
               pkgs.bash

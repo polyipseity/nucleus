@@ -1,4 +1,6 @@
-"""The ``nucleus check`` command."""
+"""The ``nucleus check`` command: repository validation steps and their runner."""
 
-"""Public API of this module (empty)."""
-__all__ = ()
+from nucleus_check.cli import main
+
+"""Public API of this module."""
+__all__ = ("main",)

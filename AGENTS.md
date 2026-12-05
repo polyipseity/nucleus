@@ -16,7 +16,7 @@ Inspect the tree before assuming files, tests, or commands. Keep this file short
 ## Build and validation
 
 - Discover commands in the repo. See `tooling-and-validation.instructions.md`.
-- Every external tool used by `check.sh` or `check.ps1` is declared in preflight; missing tools hard-fail.
+- Every external tool used by `check.sh` is declared in preflight; missing tools hard-fail.
 - Every JSON and YAML data file needs inline `$schema` pointing at its co-located schema. JSONC with an embedded one is exempt.
 - `cargo-nextest` is the managed Rust runner; limits in `src/users/default/nextest/config.toml`.
 - Declare each `nucleus-*` command once in `mkNucleusApps` (`src/flake.nix`); PATH, `nix run`, and `packages` derive from it. No second registration.

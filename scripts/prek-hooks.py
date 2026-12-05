@@ -5,8 +5,9 @@
 # ///
 """Cross-platform Python wrapper for prek hooks.
 
-On POSIX, runs ``scripts/check.sh`` directly. On Windows, uses pwsh for
-PowerShell-based checks.
+On POSIX, runs ``scripts/check.sh`` directly. On Windows, runs the ``check``
+command from ``src/nucleus_check`` through the same dispatch body the app shim
+uses.
 """
 
 import argparse
@@ -17,6 +18,13 @@ from pathlib import Path
 
 """Public API of this module (empty)."""
 __all__ = ()
+
+"""The Windows dispatch body of ``Sync-NucleusAppShim.ps1`` with ``check`` substituted."""
+_CHECK_DISPATCH = (
+    "import sys; sys.path.insert(0, sys.argv[1]); "
+    "from nucleus import Invocation; from nucleus_check import main; "
+    "raise SystemExit(main(Invocation('check', tuple(sys.argv[2:]), frozenset(), {})))"
+)
 
 
 def get_repo_root() -> Path:
@@ -35,9 +43,9 @@ def run_check(files: list[str], repo_root: Path, scoped: bool = False) -> int:
     """Run the check hook.
 
     On POSIX, delegates to ``scripts/check.sh`` directly (tools are available
-    via the user profile or direnv dev shell).  On Windows, delegates to
-    ``scripts/check.ps1`` (which internally handles extension routing to
-    ``check-pwsh.ps1`` and ``check-packer.ps1``).
+    via the user profile or direnv dev shell).  On Windows, delegates to the
+    ``check`` command in ``src/nucleus_check`` with the shim's Python dispatch
+    body, because a ported command has no PowerShell twin left to run.
 
     Args:
         files: List of file paths (relative or absolute) to check.  May be
@@ -71,14 +79,14 @@ def run_check(files: list[str], repo_root: Path, scoped: bool = False) -> int:
             return result.returncode
         return 0
 
-    # Windows — check.ps1 handles extension routing internally (same as check.sh)
+    # Windows — no PowerShell twin survives for a ported command, so the
+    # dispatch body reads the package from the checkout's src, which carries no
+    # installed-distribution metadata for the entry-point lookup.
     cmd = [
-        "pwsh",
-        "-NoLogo",
-        "-NoProfile",
-        "-NonInteractive",
-        "-File",
-        str(repo_root / "scripts" / "check.ps1"),
+        sys.executable,
+        "-c",
+        _CHECK_DISPATCH,
+        str(repo_root / "src"),
     ]
     if scoped:
         cmd.append("--scoped")

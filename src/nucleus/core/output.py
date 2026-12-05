@@ -23,6 +23,7 @@ __all__ = (
     "Style",
     "emit",
     "format_message",
+    "format_section",
     "format_step_marker",
     "palette",
     "write_json",
@@ -166,6 +167,16 @@ def format_message(
         parts.append(f"{marker}{': ' if level in _COLON_MARKERS else ' '}")
     parts.append(message)
     return "".join(parts)
+
+
+def format_section(title: str, *, paint: Palette | None = None) -> str:
+    """Return one F3 header: a bold cyan ``=== <title> ===`` with no prefix.
+
+    This mirrors ``section`` in ``src/scripts/lib/lib.sh`` byte for byte: bold
+    and cyan open the line as two escapes, and one reset closes it.
+    """
+    active = paint if paint is not None else palette()
+    return _paint_emphatic(active.stdout_enabled, Style.CYAN, f"=== {title} ===")
 
 
 def format_step_marker(

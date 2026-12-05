@@ -1,0 +1,129 @@
+"""Tests for running one shell step child and recording its outcome."""
+
+from pathlib import Path
+
+import pytest
+
+from nucleus_check.execute import execute
+from nucleus_check.steps import Status, discover
+from tests.nucleus_check._steps import write_files, write_step
+
+"""Public API of this test module (empty)."""
+__all__ = ()
+
+
+def test_a_zero_exit_is_a_pass_and_stays_quiet(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A passing step records its duration and prints nothing itself."""
+    steps_dir = tmp_path / "check-steps"
+    steps_dir.mkdir()
+    write_step(steps_dir, "01-ok.sh", name="OK", function="run_ok")
+    step = discover(steps_dir)[0]
+
+    outcome = execute(step, repo_root=tmp_path, files=write_files(tmp_path), timeout=10)
+
+    captured = capsys.readouterr()
+    assert outcome.status is Status.PASS
+    assert outcome.detail == ""
+    assert outcome.seconds >= 0
+    assert captured.out == ""
+    assert captured.err == ""
+
+
+def test_a_non_zero_exit_is_a_failure_and_replays_its_output(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A failing step keeps its status and shows the child's two streams."""
+    steps_dir = tmp_path / "check-steps"
+    steps_dir.mkdir()
+    write_step(
+        steps_dir,
+        "01-bad.sh",
+        name="Bad",
+        function="run_bad",
+        body='printf "out\\n"; printf "err\\n" >&2; return 3',
+    )
+    step = discover(steps_dir)[0]
+
+    outcome = execute(step, repo_root=tmp_path, files=write_files(tmp_path), timeout=10)
+
+    captured = capsys.readouterr()
+    assert outcome.status is Status.FAIL
+    assert outcome.detail == "exited with status 3"
+    assert captured.out == "out\n"
+    assert captured.err == "err\n"
+
+
+def test_a_child_gets_the_context_and_the_cached_file_lists(
+    tmp_path: Path,
+) -> None:
+    """The shared ``STEP_CTX`` names the root and carries the prepared lists."""
+    steps_dir = tmp_path / "check-steps"
+    steps_dir.mkdir()
+    repo_root = tmp_path / "repo"
+    repo_root.mkdir()
+    body = (
+        '[[ "${STEP_CTX[REPO_ROOT]}" == "' + str(repo_root) + '" ]]'
+        ' && [[ "$1" == "STEP_CTX" ]]'
+        ' && [[ "${CACHED_NIX_FILES[0]}" == "a.nix" ]]'
+        ' && [[ "${CACHED_NIX_FILES[1]}" == "b.nix" ]]'
+    )
+    write_step(
+        steps_dir, "01-context.sh", name="Context", function="run_context", body=body
+    )
+    step = discover(steps_dir)[0]
+    files = write_files(tmp_path)
+    (files.cache / "CACHED_NIX_FILES").write_bytes(b"a.nix\0b.nix\0")
+
+    outcome = execute(step, repo_root=repo_root, files=files, timeout=10)
+
+    assert outcome.status is Status.PASS
+
+
+def test_an_unchecked_failing_command_does_not_end_the_step(tmp_path: Path) -> None:
+    """The verdict is the step's own return, as ``step-runner.sh`` calls it.
+
+    The shell runner calls the registered function as an ``if`` condition, which
+    suspends errexit inside it; a bare call would abort on the ``false`` here and
+    fail a step that reports success.
+    """
+    steps_dir = tmp_path / "check-steps"
+    steps_dir.mkdir()
+    write_step(
+        steps_dir,
+        "01-probe.sh",
+        name="Probe",
+        function="run_probe",
+        body="false; return 0",
+    )
+    step = discover(steps_dir)[0]
+
+    outcome = execute(step, repo_root=tmp_path, files=write_files(tmp_path), timeout=10)
+
+    assert outcome.status is Status.PASS
+
+
+def test_a_child_that_overruns_its_deadline_fails_with_the_shell_message(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The deadline kills the child and reports the shell runner's message."""
+    steps_dir = tmp_path / "check-steps"
+    steps_dir.mkdir()
+    write_step(
+        steps_dir,
+        "01-slow.sh",
+        name="Slow",
+        function="run_slow",
+        body="sleep 5",
+    )
+    step = discover(steps_dir)[0]
+
+    outcome = execute(
+        step, repo_root=tmp_path, files=write_files(tmp_path), timeout=0.2
+    )
+
+    captured = capsys.readouterr()
+    assert outcome.status is Status.FAIL
+    assert outcome.detail == "step 01 exceeded its 0.2s timeout"
+    assert captured.out == "step 01 exceeded its 0.2s timeout\n"
