@@ -50,16 +50,15 @@ BeforeAll {
   $Script:PwshExe = (Get-Command pwsh).Source
 
   # The six commands whose PowerShell completer keeps its subcommand list by
-  # hand, with where the app keeps that list: a ValidateSet on the entry-point
-  # parameter, the command switch in config.ps1, or the Python command package
-  # once an app is ported. The spec remains the accepted-label source.
+  # hand, with the profile.ps1 variable that holds it. The spec remains the
+  # accepted-label source.
   $Script:SubcommandSources = [ordered]@{
-    'gc'     = @{ App = 'scripts/gc.ps1'; Mechanism = 'ValidateSet'; Anchor = ''; Variable = 'nucleusGcCommands' }
-    'svc'    = @{ App = 'scripts/svc.ps1'; Mechanism = 'ValidateSet'; Anchor = ''; Variable = 'nucleusSvcCommands' }
-    'config' = @{ App = 'scripts/config.ps1'; Mechanism = 'switch'; Anchor = 'switch ($Command) {'; Variable = 'nucleusConfigCommands' }
-    'logs'   = @{ App = 'scripts/logs.ps1'; Mechanism = 'ValidateSet'; Anchor = ''; Variable = 'nucleusLogsCommands' }
-    'utils'  = @{ App = 'src/nucleus_utils'; Mechanism = 'python'; Anchor = ''; Variable = 'nucleusUtilsCommands' }
-    'vm'     = @{ App = 'scripts/vm.ps1'; Mechanism = 'ValidateSet'; Anchor = ''; Variable = 'nucleusVmCommands' }
+    'gc'     = @{ Anchor = ''; Variable = 'nucleusGcCommands' }
+    'svc'    = @{ Anchor = ''; Variable = 'nucleusSvcCommands' }
+    'config' = @{ Anchor = 'switch ($Command) {'; Variable = 'nucleusConfigCommands' }
+    'logs'   = @{ Anchor = ''; Variable = 'nucleusLogsCommands' }
+    'utils'  = @{ Anchor = ''; Variable = 'nucleusUtilsCommands' }
+    'vm'     = @{ Anchor = ''; Variable = 'nucleusVmCommands' }
   }
 
   function New-FixtureProfile {

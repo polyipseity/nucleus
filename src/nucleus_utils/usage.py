@@ -21,7 +21,7 @@ Subcommands:
               with a warning.
 
   harness <verb> [args...]
-              Harness bridge and guard entry points. Run `nucleus-utils harness --help` for verbs.
+              Harness bridge and guard entry points. Run `nucleus utils harness --help` for verbs.
 
   optimize-pdf presets (default: default):
     default   - high quality
@@ -80,7 +80,6 @@ Verbs:
 
   merge-models [--check] [--registry <path>] [--home <dir>] [--repo-root <dir>] [--harness <id>] [--host <host>]
               Merge LiteLLM gateway model aliases into harness config files.
-              # check-suppress:config-method: method 4 (runtime direct read) -- registry is read by merge-harness-models.py at runtime.
               Registry: src/modules/configs/harness-models.json.
     --check            Verify merged state without writing; exit non-zero on drift.
     --registry <path>  Registry JSON path.

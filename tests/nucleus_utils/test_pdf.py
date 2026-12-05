@@ -37,8 +37,11 @@ def _prepare(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> tuple[Path, Pat
     return bin_dir, log
 
 
-def _ghostscript_stub(path: Path, log: Path, status: int, payload: str) -> None:
+def _ghostscript_stub(
+    path: Path, log: Path, status: int, payload: str, message: str = ""
+) -> None:
     """Write a ``gs`` stand-in that records its argv and writes ``payload`` to its output."""
+    diagnostic = f"printf '%s\\n' {shlex.quote(message)} >&2\n" if message else ""
     path.write_text(
         "#!/bin/sh\n"
         f"printf '%s\\n' \"$0 $*\" >>{shlex.quote(str(log))}\n"
@@ -49,6 +52,7 @@ def _ghostscript_stub(path: Path, log: Path, status: int, payload: str) -> None:
         "    ;;\n"
         "  esac\n"
         "done\n"
+        f"{diagnostic}"
         f"exit {status}\n",
         encoding="utf-8",
     )
@@ -187,6 +191,29 @@ def test_a_failing_ghostscript_restores_the_original_and_leaves_no_backup(
     assert pdf.read_text(encoding="utf-8") == "original-bytes\n"
     assert captured.err.count("error:") == 1
     assert "optimization failed, restored original" in captured.err
+
+
+def test_a_failing_ghostscript_explains_itself_on_stderr(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A non-zero gs run prints the tool's own message and restores the original."""
+    bin_dir, log = _prepare(monkeypatch, tmp_path)
+    _ghostscript_stub(
+        bin_dir / "gs",
+        log,
+        7,
+        "half-written-by-failed-stub",
+        message="gs: cannot open the input file",
+    )
+    pdf = _fixture(tmp_path)
+
+    assert _invoke("optimize-pdf", str(pdf)) == 1
+
+    captured = capsys.readouterr()
+    assert "gs: cannot open the input file" in captured.err
+    assert "optimization failed, restored original" in captured.err
+    assert pdf.read_text(encoding="utf-8") == "original-bytes\n"
+    assert not Path(f"{pdf}.bak").exists()
 
 
 def test_an_empty_file_list_is_refused_before_ghostscript_runs(

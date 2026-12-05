@@ -31,6 +31,9 @@ _HOOK_VERBS = (
     "send-notification",
 )
 
+"""Whether the hook twins this host dispatches to are the PowerShell ones."""
+_WINDOWS = sys.platform == "win32"
+
 
 def run(args: tuple[str, ...]) -> int:
     """Dispatch one harness verb, or print the harness help, and return its exit code."""
@@ -70,7 +73,7 @@ def run(args: tuple[str, ...]) -> int:
 
 def _run_hook(verb: str, args: tuple[str, ...]) -> int:
     """Hand ``verb`` off to the platform implementation under ``_SCRIPT_ROOT``."""
-    if sys.platform != "win32":
+    if not _WINDOWS:
         return _execute((str(_script(verb, ".sh")), *args))
     pwsh = shutil.which("pwsh")
     if pwsh is None:

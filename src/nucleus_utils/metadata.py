@@ -72,6 +72,10 @@ def run(args: tuple[str, ...]) -> int:
             failed += 1
             continue
 
+        # WHY: fold the suffix's case: Windows resolves a context-menu target
+        # as REPORT.DOCX, and the PowerShell twin this module replaced matched
+        # suffixes case-insensitively, so an upper-case OOXML name still takes
+        # the mat2 branch there.
         suffix = Path(raw).suffix.lower()
         if suffix in _OOXML:
             if mat2 is None:
@@ -140,13 +144,16 @@ def _strip(
     except OSError as exc:
         error(f"cannot run {argv[0]}: {exc}")
         completed = None
+    # WHY: the tool's own message is the diagnostic, so it is printed before
+    # the restore branch and a failure still explains itself.
+    if completed is not None:
+        sys.stdout.write(completed.stdout)
+        sys.stderr.write(completed.stderr)
     if completed is None or completed.returncode != 0:
         Path(backup).replace(raw)
         error(f"metadata stripping failed, restored original: {raw}")
         unprocessed.append(("metadata stripping failed, original restored", raw))
         return processed, failed + 1
-    sys.stdout.write(completed.stdout)
-    sys.stderr.write(completed.stderr)
     if remove_backup:
         Path(backup).unlink(missing_ok=True)
     say(f"stripped metadata: {raw}")

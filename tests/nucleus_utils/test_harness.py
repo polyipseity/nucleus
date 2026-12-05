@@ -1,7 +1,7 @@
 """Behaviour of ``nucleus utils harness``: verb listing, routing, and the timeout guard."""
 
-import io
-import shutil
+import os
+import shlex
 import sys
 import time
 from collections.abc import Mapping
@@ -145,19 +145,75 @@ def test_merge_models_routes_to_the_agent_script(
     assert capsys.readouterr().out == "merged:--check\n"
 
 
-def test_check_deletion_routes_to_the_safe_delete_filter(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+def test_check_deletion_forwards_the_shipped_filter_and_its_status(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The real filter allows an obviously safe command in hook mode."""
-    if shutil.which("bun") is None:
-        pytest.skip("bun is not installed")
-    monkeypatch.setattr(
-        sys, "stdin", io.StringIO('{"tool_input":{"command":"echo hi"}}')
+    """The router runs the shipped filter with the caller's argv and returns its status."""
+    if sys.platform == "win32":
+        pytest.skip("the bun stub is a POSIX shell script")
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    argv_log = tmp_path / "bun.argv"
+    bun = bin_dir / "bun"
+    bun.write_text(
+        "#!/bin/sh\n"
+        f'for _arg in "$@"; do printf \'%s\\n\' "$_arg" >>{shlex.quote(str(argv_log))}; done\n'
+        'printf "filter-output\\n"\n'
+        "exit 5\n",
+        encoding="utf-8",
     )
+    bun.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
 
-    assert _invoke("harness", "check-deletion", "--hook") == 0
+    assert _invoke("harness", "check-deletion", "--hook") == 5
 
-    assert capsys.readouterr().out == ""
+    filter_script = (
+        _REPO_ROOT / "src" / "scripts" / "notify" / "filters" / "safe-delete.ts"
+    )
+    assert argv_log.read_text(encoding="utf-8").splitlines() == [
+        str(filter_script),
+        "--hook",
+    ]
+    assert capsys.readouterr().out == "filter-output\n"
+
+
+def test_request_approval_rewrites_a_non_numeric_timeout_for_the_guard(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``-2`` reaches request-approval.ps1 and the resolver's document comes back with 0."""
+    if sys.platform == "win32":
+        pytest.skip("the pwsh stub is a POSIX shell script")
+    monkeypatch.setattr(harness, "_SCRIPT_ROOT", tmp_path)
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    argv_log = tmp_path / "pwsh.argv"
+    pwsh = bin_dir / "pwsh"
+    pwsh.write_text(
+        "#!/bin/sh\n"
+        f'for _arg in "$@"; do printf \'%s\\n\' "$_arg" >>{shlex.quote(str(argv_log))}; done\n'
+        'printf \'%s\\n\' \'{"source":"resolver-error","reason":"invalid timeout"}\'\n'
+        "exit 0\n",
+        encoding="utf-8",
+    )
+    pwsh.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.setattr(harness, "_WINDOWS", True)
+
+    assert _invoke("harness", "request-approval", "pi", "bash", "rm x", "later") == 0
+
+    script = tmp_path / "scripts" / "notify" / "harness" / "request-approval.ps1"
+    assert argv_log.read_text(encoding="utf-8").splitlines() == [
+        "-NoProfile",
+        "-File",
+        str(script),
+        "pi",
+        "bash",
+        "rm x",
+        "-2",
+    ]
+    assert capsys.readouterr().out == (
+        '{"source":"resolver-error","reason":"invalid timeout"}\n'
+    )
 
 
 def test_a_non_numeric_approval_timeout_becomes_a_typed_error_value() -> None:

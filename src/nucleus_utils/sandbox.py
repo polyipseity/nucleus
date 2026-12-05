@@ -33,7 +33,7 @@ _SANDBOXED_CONTEXT = (
     "'Put Back' is unavailable because Apple Events are denied). If a command "
     "fails with a permission or socket error, assume the fence before assuming a "
     "bug, say what you need, and use `pi-unrestricted` only when the task "
-    "genuinely needs the unsandboxed host."
+    "genuinely needs the unsandboxed host.\n"
 )
 
 """The block an unsandboxed session receives."""
@@ -41,7 +41,7 @@ _UNSANDBOXED_CONTEXT = (
     "You are outside the srt sandbox, so the full host is reachable. That is more "
     "power than the sandboxed default, so treat deletions, secrets, and network "
     "calls with extra care; the safe-delete rules still apply, and a command that "
-    "worked here may be blocked in the sandbox when you switch back."
+    "worked here may be blocked in the sandbox when you switch back.\n"
 )
 
 """The payload keys a session identifier is read from, in precedence order."""
@@ -118,7 +118,7 @@ def run(args: tuple[str, ...]) -> int:
     inject = _inject_on_change()
 
     path = _record_path(harness)
-    prior, _was_corrupt, document = _prior(path, session)
+    prior, _, document = _prior(path, session)
 
     if prior == state:
         # Unchanged: emit nothing and do not rewrite the file.

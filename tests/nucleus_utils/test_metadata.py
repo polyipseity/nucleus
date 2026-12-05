@@ -24,12 +24,16 @@ def _invoke(*args: str) -> int:
     return main(Invocation("utils", args, frozenset(), {}))
 
 
-def _exit_stub(bin_dir: Path, name: str, log: Path, status: int) -> None:
+def _exit_stub(
+    bin_dir: Path, name: str, log: Path, status: int, message: str = ""
+) -> None:
     """Write a ``name`` stand-in that records its argv and exits with ``status``."""
     path = bin_dir / name
+    diagnostic = f"printf '%s\\n' {shlex.quote(message)} >&2\n" if message else ""
     path.write_text(
         "#!/bin/sh\n"
         f"printf '%s\\n' \"{name} $*\" >>{shlex.quote(str(log))}\n"
+        f"{diagnostic}"
         f"exit {status}\n",
         encoding="utf-8",
     )
@@ -46,14 +50,18 @@ class _Recorder:
 
 
 def _prepare(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, exiftool_status: int = 0
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    exiftool_status: int = 0,
+    exiftool_message: str = "",
 ) -> tuple[Path, Path, Path, _Recorder]:
     """Install the tool stubs, isolate ``PATH``, and capture feedback."""
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     tool_log = tmp_path / "tools.log"
     _exit_stub(bin_dir, "mat2", tool_log, 0)
-    _exit_stub(bin_dir, "exiftool", tool_log, exiftool_status)
+    _exit_stub(bin_dir, "exiftool", tool_log, exiftool_status, message=exiftool_message)
     monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
     recorder = _Recorder()
     monkeypatch.setattr(
@@ -169,6 +177,27 @@ def test_a_failing_input_does_not_abandon_the_remaining_files(
     assert broken.read_text(encoding="utf-8") == "fixture\n"
     assert not Path(f"{broken}.bak").exists()
     assert capsys.readouterr().err.count("error:") == 1
+
+
+def test_a_failing_tool_explains_itself_on_stderr(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A non-zero strip prints the tool's own message and restores the original."""
+    _prepare(
+        tmp_path,
+        monkeypatch,
+        exiftool_status=1,
+        exiftool_message="Error: File format error",
+    )
+    image = _file(tmp_path / "work" / "broken.jpg")
+
+    assert _invoke("strip-metadata", str(image)) == 1
+
+    captured = capsys.readouterr()
+    assert "Error: File format error" in captured.err
+    assert "metadata stripping failed, restored original" in captured.err
+    assert image.read_text(encoding="utf-8") == "fixture\n"
+    assert not Path(f"{image}.bak").exists()
 
 
 def test_a_refused_input_is_reported_instead_of_silently_skipped(

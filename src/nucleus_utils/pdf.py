@@ -88,12 +88,14 @@ def run(args: tuple[str, ...]) -> int:
         if completed is None:
             os.replace(backup, raw)
             return 1
+        # WHY: Ghostscript's own message is the diagnostic, so it is printed
+        # before the restore branch and a failure still explains itself.
+        sys.stdout.write(completed.stdout)
+        sys.stderr.write(completed.stderr)
         if completed.returncode != 0:
             os.replace(backup, raw)
             error(f"optimization failed, restored original: {raw}")
             return 1
-        sys.stdout.write(completed.stdout)
-        sys.stderr.write(completed.stderr)
         # The .bak is kept by default so a quality regression can be reverted;
         # --rm-bak removes it only after a verified success.
         if remove_backup:
