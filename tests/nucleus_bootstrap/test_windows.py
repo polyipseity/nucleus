@@ -1,5 +1,6 @@
 """Tests for the Windows bootstrap flow, with winget and PowerShell stubbed."""
 
+import os
 from pathlib import Path
 
 import pytest
@@ -291,6 +292,10 @@ def test_refresh_path_reads_machine_and_user_values(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """WinGet's registry write is rebuilt into this process's ``PATH``."""
+    # WHY: ``_refresh_path`` assigns ``os.environ`` directly, so the original
+    # PATH has to be captured for monkeypatch to put back. Without this the
+    # whole test process loses its PATH and every later child spawn fails.
+    monkeypatch.setenv("PATH", os.environ["PATH"])
     monkeypatch.setattr(
         windows.process,
         "run",
