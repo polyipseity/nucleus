@@ -1,7 +1,7 @@
 ---
 description: "Use when editing pyproject.toml, prek.toml, CI workflows, commitlint config, or dependency automation. Preserves UV-first tooling contracts and lockfile-safe workflows."
 name: "UV and Tooling Contracts"
-applyTo: "pyproject.toml, prek.toml, opencode.jsonc, .commitlintrc.mjs, .github/workflows/**/*.yml"
+applyTo: "pyproject.toml, prek.toml, opencode.jsonc, .commitlintrc.mjs, .github/workflows/**/*.yml, .github/dependabot.yml"
 ---
 
 # UV and Tooling Contracts
