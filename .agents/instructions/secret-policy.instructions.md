@@ -25,6 +25,23 @@ printf 'nuc-%s\n' "$(openssl rand -base64 48 | tr -d '\n' | head -c 64)"
 
 `openssl rand -base64 48` produces 64 base64 characters (32 bytes -> 44 base64 chars, padded to 48 with `=`; strip padding and take first 64). This yields 64 chars after `nuc-`.
 
+## Secret key generation
+
+Secret keys (signing, HMAC, encryption) use prefix `sk-nuc-`:
+
+```
+sk-nuc-<64 chars base64>
+```
+
+- Same 64 chars base64 after `sk-nuc-` (68 total after prefix).
+- Generation command:
+
+```bash
+printf 'sk-nuc-%s\n' "$(openssl rand -base64 48 | tr -d '\n' | head -c 64)"
+```
+
+- Consumers strip `sk-nuc-` prefix before passing bytes to crypto library.
+
 ## Storage
 
 - Secrets are never plaintext in git. Store encrypted values in `src/secrets/system.yml` via `sops --set '["<key>"] "<value>"' src/secrets/system.yml`.
