@@ -21,7 +21,7 @@ def run(argv: Sequence[str]) -> int:
     """Run the registry CLI's ``apply`` action through ``argv[0]``."""
     if not argv:
         _support.fail(NAME, f"usage: {NAME} <bash>")
-    bash = argv[0]
+    bash = _support.require_executable(NAME, argv[0])
     root = _support.repo_root()
     if root is None:
         _support.fail(

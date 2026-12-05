@@ -51,13 +51,19 @@ def _write_threshold(path: Path, value: int) -> None:
 
 def run(argv: Sequence[str]) -> int:
     """Set the ceiling and resume level on every supporting battery."""
-    root = Path(argv[0]) if argv else _support.DEFAULT_POWER_SUPPLY_ROOT
+    # WHY the argument is required: a bare manual run must not fall back to the
+    # real sysfs class, where a write touches the host's own hardware.
+    if not argv:
+        _support.fail(NAME, f"usage: {NAME} <power_supply_root>")
+    root = Path(argv[0])
     if not root.is_dir():
         _support.fail(NAME, f"power supply root '{root}' does not exist.")
     batteries = 0
+    present: list[str] = []
     for battery in sorted(root.glob("BAT*")):
         if not battery.is_dir():
             continue
+        present.append(battery.name)
         end_path = battery / "charge_control_end_threshold"
         if not end_path.exists():
             continue
@@ -67,10 +73,19 @@ def run(argv: Sequence[str]) -> int:
         start_path = battery / "charge_control_start_threshold"
         if start_path.exists():
             _write_threshold(start_path, START_THRESHOLD)
-    if batteries == 0:
+    # WHY two messages: "no battery here" and "batteries without the attribute"
+    # have different causes, and one message for both names the wrong one.
+    if not present:
         _support.notice(
             NAME,
-            "no battery exposes charge_control_end_threshold; the charge limit "
-            "is not supported on this hardware.",
+            f"no battery (BAT*) is present under {root}; the charge limit is "
+            "not supported on this hardware.",
+        )
+    elif batteries == 0:
+        _support.notice(
+            NAME,
+            "charge_control_end_threshold is missing from every battery supply "
+            f"under {root} ({', '.join(present)}); the charge limit is not "
+            "supported on this hardware.",
         )
     return 0

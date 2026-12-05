@@ -15,11 +15,16 @@ let
 
   # WHY the store interpreter and bundle tree: activation keeps no checkout on
   # PATH, and the steps import nucleus_nixos rather than a shell script.
+  # WHY escaping lives here: every argument is shell-escaped before joining, so
+  # a call site passes a raw value and must never pre-escape it.
   nixosStep =
     module: args:
     "PYTHONPATH=${lib.escapeShellArg "${activationBundle}/src"} "
-    + "${lib.escapeShellArg "${pkgs.python3}/bin/python3"} -m nucleus_nixos ${module}"
-    + lib.optionalString (args != [ ]) (" " + lib.concatStringsSep " " args);
+    + "${lib.escapeShellArg "${pkgs.python3}/bin/python3"} -m nucleus_nixos "
+    + lib.escapeShellArg module
+    + lib.optionalString (args != [ ]) (
+      " " + lib.concatStringsSep " " (map lib.escapeShellArg args)
+    );
 in
 {
   # vkms gives a software-only display when no monitor is attached, mirroring the
@@ -136,9 +141,7 @@ in
   # without the attributes is reported rather than failed, so the switch still
   # succeeds there.  macOS converges the same ceiling through the `battery` CLI.
   system.activationScripts.nixosConfigureChargeLimit.text = lib.mkAfter ''
-    ${nixosStep "charge_limit" [
-      (lib.escapeShellArg "/sys/class/power_supply")
-    ]}
+    ${nixosStep "charge_limit" [ "/sys/class/power_supply" ]}
   '';
 
   # Keep the machine awake with the lid closed on every power source, so
@@ -187,13 +190,13 @@ in
   # XDG-autostart state, neutralizing any app-shipped .desktop (e.g.
   # steam.desktop) so only our mechanism remains.
   system.activationScripts.nixosConfigureAppAutostart.text = lib.mkAfter ''
-    ${nixosStep "app_autostart" [ (lib.escapeShellArg "${pkgs.bash}/bin/bash") ]}
+    ${nixosStep "app_autostart" [ "${pkgs.bash}/bin/bash" ]}
   '';
 
   # Registry-driven menu-bar and tray icon convergence, mirroring the macOS
   # mechanism.  Most entries are omitted on NixOS, so this no-ops by default.
   system.activationScripts.nixosConfigureMenuBar.text = lib.mkAfter ''
-    ${nixosStep "menu_bar" [ (lib.escapeShellArg "${pkgs.bash}/bin/bash") ]}
+    ${nixosStep "menu_bar" [ "${pkgs.bash}/bin/bash" ]}
   '';
 
   # EasyEffects: PipeWire audio processing GUI.  Add a Limiter or Compressor under

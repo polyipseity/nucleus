@@ -22,8 +22,13 @@ _PORTED = {
 """The repository root, from this file's location."""
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 
-"""The interpreter Nix passes to the two registry steps."""
-_BASH = "/nix/store/bash/bin/bash"
+
+def interpreter(tmp_path: Path) -> str:
+    """Create the executable the two registry steps take as ``argv[0]``."""
+    path = tmp_path / "bash"
+    path.write_text("", encoding="utf-8")
+    path.chmod(0o755)
+    return str(path)
 
 
 @dataclass
@@ -71,6 +76,7 @@ def test_app_autostart_runs_the_registry_cli(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The step runs ``autostart.sh apply`` through the interpreter it is given."""
+    bash = interpreter(tmp_path)
     isolate(monkeypatch, tmp_path)
     root = checkout(tmp_path)
     cli = root / "src/scripts/autostart.sh"
@@ -78,18 +84,58 @@ def test_app_autostart_runs_the_registry_cli(
     monkeypatch.setenv("NUCLEUS_REPO_ROOT", str(root))
     recorded = record(monkeypatch)
 
-    assert app_autostart.run((_BASH,)) == 0
+    assert app_autostart.run((bash,)) == 0
 
     argv, env = recorded.calls[0]
-    assert argv == (_BASH, str(cli), "apply")
+    assert argv == (bash, str(cli), "apply")
     assert env is not None
     assert env["NUCLEUS_REPO_ROOT"] == str(root.resolve())
+
+
+def test_app_autostart_fails_on_a_missing_interpreter(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An absent interpreter is one F1 line, never an ``OSError`` traceback."""
+    isolate(monkeypatch, tmp_path)
+    monkeypatch.setenv("NUCLEUS_REPO_ROOT", str(checkout(tmp_path)))
+    recorded = record(monkeypatch)
+
+    with pytest.raises(_support.ActivationError):
+        app_autostart.run((str(tmp_path / "absent-bash"),))
+
+    captured = capsys.readouterr()
+    assert recorded.calls == []
+    assert captured.err.count("error:") == 1
+    assert "is not a file" in captured.err
+    assert "Traceback" not in captured.err
+
+
+def test_app_autostart_fails_on_a_non_executable_interpreter(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An interpreter without the execute bit is one F1 line too."""
+    isolate(monkeypatch, tmp_path)
+    bash = tmp_path / "bash"
+    bash.write_text("", encoding="utf-8")
+    bash.chmod(0o644)
+    monkeypatch.setenv("NUCLEUS_REPO_ROOT", str(checkout(tmp_path)))
+    recorded = record(monkeypatch)
+
+    with pytest.raises(_support.ActivationError):
+        app_autostart.run((str(bash),))
+
+    captured = capsys.readouterr()
+    assert recorded.calls == []
+    assert captured.err.count("error:") == 1
+    assert "is not executable" in captured.err
+    assert "Traceback" not in captured.err
 
 
 def test_menu_bar_runs_the_registry_cli(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The step runs ``menu-bar.sh apply`` through the interpreter it is given."""
+    bash = interpreter(tmp_path)
     isolate(monkeypatch, tmp_path)
     root = checkout(tmp_path)
     cli = root / "src/scripts/menu-bar.sh"
@@ -97,12 +143,30 @@ def test_menu_bar_runs_the_registry_cli(
     monkeypatch.setenv("NUCLEUS_REPO_ROOT", str(root))
     recorded = record(monkeypatch)
 
-    assert menu_bar.run((_BASH,)) == 0
+    assert menu_bar.run((bash,)) == 0
 
     argv, env = recorded.calls[0]
-    assert argv == (_BASH, str(cli), "apply")
+    assert argv == (bash, str(cli), "apply")
     assert env is not None
     assert env["NUCLEUS_REPO_ROOT"] == str(root.resolve())
+
+
+def test_menu_bar_fails_on_a_missing_interpreter(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The sibling step refuses an absent interpreter the same way."""
+    isolate(monkeypatch, tmp_path)
+    monkeypatch.setenv("NUCLEUS_REPO_ROOT", str(checkout(tmp_path)))
+    recorded = record(monkeypatch)
+
+    with pytest.raises(_support.ActivationError):
+        menu_bar.run((str(tmp_path / "absent-bash"),))
+
+    captured = capsys.readouterr()
+    assert recorded.calls == []
+    assert captured.err.count("error:") == 1
+    assert "is not a file" in captured.err
+    assert "Traceback" not in captured.err
 
 
 def test_app_autostart_skips_a_missing_registry_cli(
@@ -114,7 +178,7 @@ def test_app_autostart_skips_a_missing_registry_cli(
     monkeypatch.setenv("NUCLEUS_REPO_ROOT", str(root))
     recorded = record(monkeypatch)
 
-    assert app_autostart.run((_BASH,)) == 0
+    assert app_autostart.run((interpreter(tmp_path),)) == 0
 
     assert recorded.calls == []
     assert "registry CLI not found" in capsys.readouterr().err
@@ -131,7 +195,20 @@ def test_menu_bar_fails_when_the_cli_fails(
     record(monkeypatch, status=1)
 
     with pytest.raises(_support.ActivationError):
-        menu_bar.run((_BASH,))
+        menu_bar.run((interpreter(tmp_path),))
+
+
+def test_charge_limit_requires_the_power_supply_root(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """An empty argv is a usage error, never a fallback to the real sysfs class."""
+    with pytest.raises(_support.ActivationError):
+        charge_limit.run(())
+
+    assert (
+        "error: usage: nixos-configure-charge-limit <power_supply_root>"
+        in capsys.readouterr().err
+    )
 
 
 def test_charge_limit_converges_ceiling_and_resume(tmp_path: Path) -> None:
@@ -179,14 +256,28 @@ def test_charge_limit_converges_every_battery(tmp_path: Path) -> None:
 def test_charge_limit_reports_unsupported_hardware(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A battery without the attribute is a notice, not a failure."""
+    """A battery without the attribute is a notice that names the attribute."""
     battery = tmp_path / "BAT0"
     battery.mkdir()
     (battery / "capacity").write_text("100\n", encoding="utf-8")
 
     assert charge_limit.run((str(tmp_path),)) == 0
 
-    assert "not supported on this hardware" in capsys.readouterr().out
+    output = capsys.readouterr().out
+    assert "charge_control_end_threshold is missing" in output
+    assert "BAT0" in output
+    assert "no battery (BAT*)" not in output
+
+
+def test_charge_limit_reports_an_absent_battery(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A root with no BAT* supply says so instead of blaming the attribute."""
+    assert charge_limit.run((str(tmp_path),)) == 0
+
+    output = capsys.readouterr().out
+    assert "no battery (BAT*)" in output
+    assert "charge_control_end_threshold" not in output
 
 
 def test_charge_limit_fails_when_the_write_is_refused(
