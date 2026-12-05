@@ -46,6 +46,12 @@ _EXPECTED = (
 """The skip constructs, composed at runtime so this file is not its own finding."""
 _SKIP_TOKEN = "skip" + "_step"
 
+"""The test harness's skip assertion, composed for the same reason."""
+_SKIP_ASSERTION_TOKEN = "assert" + "_skip"
+
+"""The test harness's skip tally, composed for the same reason."""
+_SKIP_TALLY_TOKEN = "TESTS_" + "SKIPPED"
+
 
 @pytest.fixture(autouse=True)
 def _plain_output(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -347,6 +353,32 @@ def test_removed_skip_mechanism_reports_a_construct_and_skips_the_runner(
     assert [finding.message for finding in scanned.report.findings] == [
         "tests/probe.py:1: removed skip mechanism '" + _SKIP_TOKEN + "'; declare "
         "applicability at registration (-Platform/-Mode/-Requires)"
+    ]
+
+
+def test_removed_skip_mechanism_reports_the_harness_skip_tokens(
+    tmp_path: Path,
+) -> None:
+    """The harness skip tokens are reported, and a clean shell file stays silent."""
+    _write(
+        tmp_path,
+        "tests/probe.sh",
+        f"{_SKIP_ASSERTION_TOKEN} case-name case-reason\n"
+        f'echo "${_SKIP_TALLY_TOKEN}"\n',
+    )
+    _write(tmp_path, "tests/clean.sh", "plain_function() { :; }\n")
+
+    scanned = repo_policy_pattern._removed_skip_mechanism(
+        _tree(tmp_path),
+        True,
+        ("tests/probe.sh", "tests/clean.sh"),
+    )
+
+    assert [finding.message for finding in scanned.report.findings] == [
+        "tests/probe.sh:1: removed skip mechanism '" + _SKIP_ASSERTION_TOKEN + "'; "
+        "declare applicability at registration (-Platform/-Mode/-Requires)",
+        "tests/probe.sh:2: removed skip mechanism '" + _SKIP_TALLY_TOKEN + "'; "
+        "declare applicability at registration (-Platform/-Mode/-Requires)",
     ]
 
 
