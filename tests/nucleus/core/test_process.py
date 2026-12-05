@@ -1,6 +1,8 @@
 """Behavioural tests for `nucleus.core.process`."""
 
+import copy
 import os
+import pickle
 import sys
 from dataclasses import FrozenInstanceError
 from pathlib import Path
@@ -83,6 +85,26 @@ def test_command_failed_keeps_its_message_through_raise_and_except() -> None:
     assert raised.value.completed is completed
     assert raised.value.args == (str(raised.value),)
     assert "6" in raised.value.args[0]
+
+
+def test_command_failed_survives_pickling() -> None:
+    """A round-tripped exception keeps its record and its message in `args`."""
+    completed = run([sys.executable, "-c", "raise SystemExit(7)"], check=False)
+    original = CommandFailed(completed)
+    restored = pickle.loads(pickle.dumps(original))
+    assert isinstance(restored, CommandFailed)
+    assert restored.completed == original.completed
+    assert restored.args == (str(original),)
+
+
+def test_command_failed_survives_shallow_and_deep_copy() -> None:
+    """Both copy modes reconstruct the record instead of reusing `args` as arguments."""
+    completed = run([sys.executable, "-c", "raise SystemExit(8)"], check=False)
+    original = CommandFailed(completed)
+    for duplicate in (copy.copy(original), copy.deepcopy(original)):
+        assert isinstance(duplicate, CommandFailed)
+        assert duplicate.completed == original.completed
+        assert duplicate.args == (str(original),)
 
 
 def test_run_replaces_undecodable_output() -> None:

@@ -31,8 +31,16 @@ class CommandFailed(Exception):
     completed: Completed
 
     def __post_init__(self) -> None:
-        """Carry the message into ``args``, which the generated init leaves empty."""
+        """Put the message in ``args``.
+
+        The generated dataclass init skips ``Exception.__init__``, so the base
+        constructor argument stays ``completed`` until this runs.
+        """
         super().__init__(self.__str__())
+
+    def __reduce__(self) -> tuple[type[CommandFailed], tuple[Completed]]:
+        """Reconstruct from ``completed``, since ``args`` holds only the message."""
+        return (type(self), (self.completed,))
 
     def __str__(self) -> str:
         """Name the executed program and its exit status."""
