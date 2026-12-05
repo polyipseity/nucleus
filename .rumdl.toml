@@ -1,0 +1,13 @@
+#:schema https://raw.githubusercontent.com/SchemaStore/schemastore/master/src/schemas/json/rumdl.json
+
+[global]
+include = ["**/*.md", "**/*.mdoc", "**/*.mdown", "**/*.mdx", "**/*.mkd", "**/*.mkdn", "**/*.markdown", "**/*.rmd"]
+respect-gitignore = true
+# WHY: the paths below cannot pass MD057/MD040 without content rewrites that a later
+# slice owns; drop each line when its content is rewritten.
+exclude = [".agents/skills/nucleus-platform/references/nix-store-space.md", "src/users/default/agents/**", ".superpowers/**", "vendor/**"]
+
+disable = ["MD013", "MD033"]
+
+[MD007]
+indent = 4

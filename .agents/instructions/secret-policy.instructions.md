@@ -10,7 +10,7 @@ applyTo: "src/secrets/**, src/modules/env/env-secrets.json, src/modules/env/env-
 
 Every service password (postgres, redis, litellm, etc.) is generated as:
 
-```
+```text
 nuc-<64 chars base64>
 ```
 
@@ -29,7 +29,7 @@ printf 'nuc-%s\n' "$(openssl rand -base64 48 | tr -d '\n' | head -c 64)"
 
 Secret keys (signing, HMAC, encryption) use prefix `sk-nuc-`:
 
-```
+```text
 sk-nuc-<64 chars base64>
 ```
 

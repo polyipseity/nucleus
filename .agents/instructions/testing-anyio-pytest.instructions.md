@@ -1,5 +1,5 @@
 ---
-description: "Use when creating or updating tests in tests/** or .agents/skills/. Covers pytest, anyio async test patterns, deterministic assertions, and repository test command expectations."
+description: "Use when creating or updating tests in tests/** or .agents/skills/**. Covers pytest, anyio async test patterns, deterministic assertions, and repository test command expectations."
 name: "Testing with Pytest and AnyIO"
 applyTo: "tests/**/*.py, .agents/skills/**/tests_*.py"
 ---

@@ -15,6 +15,9 @@ import subprocess
 import sys
 from pathlib import Path
 
+"""Public API of this module (empty)."""
+__all__ = ()
+
 
 def get_repo_root() -> Path:
     """Return the repository root directory.

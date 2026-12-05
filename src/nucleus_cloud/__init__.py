@@ -1,1 +1,4 @@
-"""nucleus_cloud package."""
+"""The ``nucleus cloud`` command."""
+
+"""Public API of this module (empty)."""
+__all__ = ()

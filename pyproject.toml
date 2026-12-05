@@ -2,31 +2,48 @@
 requires = ["uv_build>=0.11.0,<0.12"]
 build-backend = "uv_build"
 
-[tool.uv.workspace]
-members = [
-  "src/nucleus",
-  "src/nucleus_ai",
-  "src/nucleus_apply",
-  "src/nucleus_bootstrap",
-  "src/nucleus_check",
-  "src/nucleus_cloud",
-  "src/nucleus_config",
-  "src/nucleus_gc",
-  "src/nucleus_logs",
-  "src/nucleus_svc",
-  "src/nucleus_test",
-  "src/nucleus_update",
-  "src/nucleus_utils",
-  "src/nucleus_vm",
+[project]
+name = "nucleus-b948a0fa-ce82-43bd-90c7-0f49f61521ab"
+version = "0.0.0"
+requires-python = ">=3.14.0"
+description = "Declarative cross-host provisioning for macOS, NixOS, and Windows."
+license = { file = "LICENSE.txt" }
+readme = "README.md"
+dependencies = ["anyio>=4.14.1", "asyncer>=0.0.18", "asyncstdlib>=3.12.0", "httpx>=0.28.1", "structlog>=25.1.0"]
+
+[project.optional-dependencies]
+uvloop = [
+  "uvloop>=0.22.0; platform_system != 'Windows'",
+  "winloop>=0.6.3; platform_system == 'Windows'",
 ]
 
-[tool.uv]
-add-bounds = "exact"
-exclude-newer = "P5D"
-package = true
-required-version = ">=0.11.0"
+[project.scripts]
+nucleus = "nucleus:main"
+
+[project.entry-points."nucleus.commands"]
+ai = "nucleus_ai"
+apply = "nucleus_apply"
+bootstrap = "nucleus_bootstrap"
+check = "nucleus_check"
+cloud = "nucleus_cloud"
+config = "nucleus_config"
+gc = "nucleus_gc"
+logs = "nucleus_logs"
+svc = "nucleus_svc"
+test = "nucleus_test"
+update = "nucleus_update"
+utils = "nucleus_utils"
+vm = "nucleus_vm"
+
+[project.urls]
+repository = "https://github.com/polyipseity/nucleus"
 
 [dependency-groups]
+# WHY the lock, not the manifest, pins these tools: `uv.lock` holds ruff 0.15.7 and
+# ty 0.0.31 because the adopted template tests are clean only under those versions
+# (ruff >= 0.16 enables ~350 more default rules; ty >= 0.0.114 adds rules that fire
+# inside the verbatim template tests). Upgrading either is a deliberate change that
+# also updates the template tests upstream, never a bare `uv lock --upgrade`.
 dev = [
   "hypothesis>=6.151.0",
   "prek>=0.3.0",
@@ -37,12 +54,7 @@ dev = [
   "rumdl>=0.1.20",
   "ty>=0.0.31",
 ]
-
-[tool.ruff]
-line-length = 88
-
-[tool.ruff.lint]
-extend-select = ["I", "PLC0415"]
+uvloop = ["nucleus-b948a0fa-ce82-43bd-90c7-0f49f61521ab[uvloop]"]
 
 [tool.pytest.ini_options]
 addopts = [
@@ -55,6 +67,21 @@ addopts = [
 testpaths = [".agents/skills/**/tests_*", "tests"]
 python_files = "test_*.py"
 
+[tool.ruff]
+line-length = 88
+extend-exclude = [
+  # self
+  # WHY: trees a later slice deletes (plan S2-S18); drop each line in the commit that removes its owner.
+  "src/modules",
+  "src/scripts",
+  "src/users",
+]
+
+[tool.ruff.lint]
+# Enable Pylint-derived rule that disallows imports outside module top-level
+# (import-outside-top-level / PLC0415). Ruff 0.12.0+ provides this rule.
+extend-select = ["I", "PLC0415"]
+
 [tool.ty.environment]
 python-platform = "all"
 
@@ -62,4 +89,44 @@ python-platform = "all"
 all = "error"
 
 [tool.ty.src]
-exclude = ["**/node_modules", "**/__pycache__", "**/.*", ".venv"]
+exclude = [
+  "**/node_modules",
+  "**/__pycache__",
+  "**/.*",
+  ".venv",
+  # self
+  # WHY: same not-yet-ported trees as [tool.ruff].extend-exclude.
+  "src/modules",
+  "src/scripts",
+  "src/users",
+]
+
+[tool.uv]
+add-bounds = "exact"
+exclude-newer = "P5D"
+default-groups = ["dev", "uvloop"]
+package = true
+required-version = ">=0.11.0"
+
+[tool.uv.build-backend]
+# WHY a module-name list: uv_build otherwise derives the module name from the
+# distribution name, which carries the UUID, and would look for
+# src/nucleus_b948a0fa_.../. The list is the only working expression of one
+# distribution over the plan's 14 flat modules.
+module-root = "src"
+module-name = [
+  "nucleus",
+  "nucleus_ai",
+  "nucleus_apply",
+  "nucleus_bootstrap",
+  "nucleus_check",
+  "nucleus_cloud",
+  "nucleus_config",
+  "nucleus_gc",
+  "nucleus_logs",
+  "nucleus_svc",
+  "nucleus_test",
+  "nucleus_update",
+  "nucleus_utils",
+  "nucleus_vm",
+]

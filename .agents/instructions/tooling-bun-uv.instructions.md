@@ -20,5 +20,6 @@ applyTo: "pyproject.toml, prek.toml, opencode.jsonc, .commitlintrc.mjs, .github/
     - `uv build`
 - Prefer `uv run --locked ...` for Python lint/format/test commands.
 - Keep commit-message conventions compatible with `.commitlintrc.mjs` (`@commitlint/config-conventional`).
-- When changing dependency config, ensure `uv.lock` stays in sync.
+- When changing dependency config, ensure `uv.lock` stays in sync and `dependabot.yml` remains accurate.
 - Keep `opencode.jsonc` instruction/skill paths valid when moving directories.
+- If Bun or other JS orchestration is introduced later, update `AGENTS.md` and this instruction intentionally instead of assuming it is always present.

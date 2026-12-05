@@ -1,9 +1,8 @@
 # Prek native configuration: preferred as the canonical configuration for pre-commit-style hooks.
-# Pre-commit-style configuration for common checks and Python formatting.
-# Mirrors the project's conventions: enable the recommended hooks from pre-commit-hooks and use Ruff
-# for Python formatting and linting. Adjust or opt-out of any hooks as needed per team preference.
-# This file replaces `.pre-commit-config.yml`; that file has been removed to avoid duplication.
-# Note: `prek` can read `.pre-commit-config.yml` for compatibility, but `prek.toml` is preferred.
+# Prek is a Rust-based, drop-in replacement for pre-commit with support for TOML config.
+# Configuration mirrors project conventions: baseline checks, formatting, linting, and CI validation.
+# For details on prek, see: https://prek.j178.dev/
+# Note: `prek` can also read `.pre-commit-config.yaml` for compatibility, but `prek.toml` is preferred.
 
 default_install_hook_types = ["commit-msg", "pre-commit", "pre-push"]
 default_stages = ["pre-commit"]
@@ -49,31 +48,33 @@ hooks = [
   ] },
 ]
 
-# check-jsonschema workflow/dependabot hooks disabled: repo-check step 07 (schema-validation)
-# already validates .github/workflows/*.yml and dependabot.yml via check-jsonschema
-# builtin schemas on every commit. Keeping both caused duplicate validation when those
-# files change.
-# [[repos]]
-# repo = "https://github.com/python-jsonschema/check-jsonschema.git"
-# rev = "566da04e213ef56343b4c1eb5a303da9cf1c0a8d"
-# hooks = [{ id = "check-dependabot" }, { id = "check-github-workflows" }]
+[[repos]]
+repo = "https://github.com/python-jsonschema/check-jsonschema.git"
+rev = "4cec9aea9b0dd197127811e7d29bd48d761a9370"
+hooks = [{ id = "check-dependabot" }, { id = "check-github-workflows" }]
+
+# Markdown linting using rumdl (high-performance Rust linter). These hooks
+# use the official pre-commit bridge which installs rumdl into an isolated
+# environment automatically. Keep `.markdownlint.jsonc` for compatibility;
+# rumdl auto-discovers and can import markdownlint configs via `rumdl import`.
+[[repos]]
+repo = "https://github.com/rvben/rumdl-pre-commit.git"
+rev = "59d5dafbf6b16f065b4c86cbbff836f5c4a75a71"
+hooks = [{ id = "rumdl-fmt" }]
+
+[[repos]]
+repo = "https://github.com/astral-sh/uv-pre-commit.git"
+rev = "92791afd0b37b081bdc48d250ecc6aed11b6beac"
+hooks = [{ id = "uv-lock" }]
+
+[[repos]]
+repo = "https://github.com/astral-sh/ruff-pre-commit.git"
+rev = "0470f7c8a653e950f7cc5a653204ceb3fde4c02a"
+hooks = [{ id = "ruff-check", args = ["--fix"] }, { id = "ruff-format" }]
 
 [[repos]]
 repo = "local"
 hooks = [
-  # Consolidated check for shell, PowerShell, Packer, and Nix files.
-  # Uses default behavior (accumulate-all) since check runs on every commit.
-  { id = "repo-check", name = "repository checks", language = "python", always_run = true, require_serial = true, entry = "python scripts/prek-hooks.py check", args = [
-    "--scoped",
-  ], additional_dependencies = [
-    "pyyaml",
-  ] },
-  # Repository test suite — runs Nix test suite evaluation under tests/.
-  # Uses default behavior (fail-fast). CI explicitly passes --no-fail-fast.
-  # Always runs on pre-push regardless of changed files.
-  { id = "repo-test", name = "repository tests", language = "python", always_run = true, require_serial = true, stages = [
-    "pre-push",
-  ], entry = "python scripts/prek-hooks.py test" },
   # Type checkers need global context, not individual files
   { id = "ty-check", name = "ty check", entry = "uv run --locked ty check", language = "system", types_or = [
     "cython",
@@ -84,16 +85,14 @@ hooks = [
   { id = "test-pytest", name = "test with Pytest", entry = "uv run --locked pytest", language = "system", pass_filenames = false, always_run = true, stages = [
     "pre-push",
   ] },
+  # Repository check and test entry points keep firing through the existing
+  # Python wrapper until the check and test commands are ported.
+  { id = "repo-check", name = "repository checks", language = "python", always_run = true, require_serial = true, entry = "python scripts/prek-hooks.py check", args = [
+    "--scoped",
+  ], additional_dependencies = [
+    "pyyaml",
+  ] },
+  { id = "repo-test", name = "repository tests", language = "python", always_run = true, require_serial = true, stages = [
+    "pre-push",
+  ], entry = "python scripts/prek-hooks.py test" },
 ]
-
-# Ruff linting and formatting via official pre-commit bridge
-[[repos]]
-repo = "https://github.com/astral-sh/ruff-pre-commit.git"
-rev = "0470f7c8a653e950f7cc5a653204ceb3fde4c02a"
-hooks = [{ id = "ruff-check", args = ["--fix"] }, { id = "ruff-format" }]
-
-# uv lock file check via official pre-commit bridge
-[[repos]]
-repo = "https://github.com/astral-sh/uv-pre-commit.git"
-rev = "92791afd0b37b081bdc48d250ecc6aed11b6beac"
-hooks = [{ id = "uv-lock" }]
