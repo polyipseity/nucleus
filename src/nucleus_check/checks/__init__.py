@@ -10,6 +10,7 @@ from nucleus_check.checks import (
     code_formatting,
     completions_fresh,
     lockfile_validation,
+    nix_flake_eval,
     powershell_lint,
     repo_policy_data,
     repo_policy_pattern,
@@ -30,6 +31,12 @@ asked about decide the run's verdict.
 _STEPS: tuple[tuple[int, str, Mode, StepFn], ...] = (
     (1, "Code formatting and linting", Mode.ANY, code_formatting.run),
     (2, "PowerShell syntax", Mode.ANY, powershell_lint.run),
+    (
+        3,
+        "Nix flake evaluation and managed config keys",
+        Mode.ANY,
+        nix_flake_eval.run,
+    ),
     (5, "Lockfile validation", Mode.ANY, lockfile_validation.run),
     (7, "Schema validation (JSON/YAML)", Mode.ANY, schema_validation.run),
     (8, "Service registry validation", Mode.FULL, service_registry.run),

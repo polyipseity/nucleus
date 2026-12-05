@@ -523,6 +523,7 @@ def test_the_table_declares_the_scope_each_step_runs_in() -> None:
     assert modes == {
         1: Mode.ANY,
         2: Mode.ANY,
+        3: Mode.ANY,
         5: Mode.ANY,
         7: Mode.ANY,
         8: Mode.FULL,

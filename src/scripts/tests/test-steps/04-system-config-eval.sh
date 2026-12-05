@@ -216,7 +216,7 @@ run_system_config_eval() {
   # WHY Windows is documented, not eval'd here: resolve_nucleus_host returns
   # MacBook/NixOS on POSIX runners, and the Windows package graph is not a Nix
   # flake output evaluated by this POSIX step. CI covers Windows through its own
-  # Windows jobs: check-steps/03-nix-flake-eval.sh verifies
+  # Windows jobs: check step 03 verifies
   # src/hosts/Windows/system/winget-packages.json freshness on aarch64-darwin
   # (and reports not-checked elsewhere), and Windows CI runs bootstrap/check/test
   # PowerShell paths. Do not invent a fake POSIX eval for Windows.

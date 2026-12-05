@@ -226,10 +226,9 @@ bash -c '
 ' _ "$REPO_ROOT"
 _wiring_assert_repair "test-lib run_nix" "max-jobs = 4" "min-free = 0"
 
-# Case 5: every build-like nix call in the three step files is wrapped.
+# Case 5: every build-like nix call in the remaining step file is wrapped.
 _wiring_begin_case step-files
 for _rel in \
-  src/scripts/checks/check-steps/03-nix-flake-eval.sh \
   src/scripts/tests/test-steps/04-system-config-eval.sh; do
   _scan_out="$HOME/wiring-scan-$_wiring_case_no-$(basename "$_rel")"
   if python3 "$_WIRING_SCAN_PY" "$REPO_ROOT/$_rel" >"$_scan_out"; then
