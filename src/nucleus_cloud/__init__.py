@@ -1,4 +1,6 @@
-"""The ``nucleus cloud`` command."""
+"""The ``nucleus cloud`` command: manage cloud mounts and replica sync."""
 
-"""Public API of this module (empty)."""
-__all__ = ()
+from nucleus_cloud.cli import main
+
+"""Public API of this module."""
+__all__ = ("main",)

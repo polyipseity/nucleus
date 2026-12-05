@@ -1,0 +1,536 @@
+"""``cloud sync``: the pull-only replica sync from remote to local.
+
+Replicas are pull-only by policy, a push would overwrite cloud state. A replica
+tree is read-only between runs, so the run unlocks it, syncs, and locks it
+again; a filters file that cannot be found is a hard failure for a read-only
+replica. Those are the shell's rules, kept here.
+"""
+
+import os
+import tempfile
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+
+from nucleus.core import jsonio, process
+from nucleus_cloud import console, context, registry, usage
+
+"""Public API of this module."""
+__all__ = ("run",)
+
+"""The ``lsf`` flags every bounded probe carries, after the depth and kind."""
+_LSF_FLAGS: tuple[str, ...] = (
+    "--disable",
+    "ListR",
+    "--log-level",
+    "ERROR",
+    "--retries",
+    "1",
+    "--low-level-retries",
+    "1",
+    "--timeout",
+    "30s",
+    "--contimeout",
+    "10s",
+    "--max-duration",
+    "1m",
+)
+
+
+def run(arguments: Sequence[str]) -> int:
+    """Run ``cloud sync`` and return its exit code."""
+    dry_run = False
+    replica_filter = ""
+    repo_argument = ""
+    index = 0
+    while index < len(arguments):
+        token = arguments[index]
+        match token:
+            case "--dry-run":
+                dry_run = True
+            case "--replica-id":
+                index += 1
+                if index >= len(arguments) or not arguments[index]:
+                    console.error("--replica-id requires a value")
+                replica_filter = arguments[index]
+            case "--repo-root":
+                index += 1
+                if index >= len(arguments) or not arguments[index]:
+                    console.error("--repo-root requires a value")
+                repo_argument = arguments[index]
+            case "-h" | "--help":
+                usage.write()
+                return 0
+            case _ if token.startswith("--repo-root="):
+                repo_argument = token.removeprefix("--repo-root=")
+                if not repo_argument:
+                    console.error("--repo-root requires a non-empty value")
+            case _:
+                console.error(f"unsupported argument '{token}'", show_usage=True)
+        index += 1
+    root = Path(repo_argument) if repo_argument else context.repository_root()
+    users_root = root / "src" / "users"
+    if not users_root.is_dir():
+        console.error(f"users registry root not found at {users_root}")
+    document = registry.load(root)
+    environment = context.rclone_environment()
+    name = context.username()
+    host = context.host_name()
+    rows = _replica_rows(document, name)
+    if not rows:
+        console.say(f"no enabled replicas for user '{name}'")
+        return 0
+    failures = _sync_replicas(
+        rows, document, name, host, replica_filter, dry_run, environment
+    )
+    if failures:
+        console.error(f"completed with {failures} failure(s)")
+    console.say("completed successfully")
+    return 0
+
+
+def _replica_rows(
+    document: Mapping[str, jsonio.JSON], name: str
+) -> tuple[tuple[str, str, str, str, str, str, str, bool, str], ...]:
+    """Return one tuple per enabled replica, in the shell's field order.
+
+    The fields are ``id``, ``direction``, ``localPath``, ``remotePath``,
+    ``provider``, ``iCloudService``, ``filtersFile``, ``readWrite``, and the
+    display name. Every default is the one the shell's ``jq`` program applied,
+    so ``//`` substitutes on a false flag exactly as it did there.
+    """
+    rows: list[tuple[str, str, str, str, str, str, str, bool, str]] = []
+    for item in registry.replicas(document, name):
+        entry = context.object_of(item)
+        if entry is None or entry.get("enable") is not True:
+            continue
+        mount_id = _text(entry.get("id"))
+        display = _default(entry.get("name"), entry.get("id"))
+        rows.append(
+            (
+                mount_id,
+                _text(_default(entry.get("direction"), "pull")),
+                _text(entry.get("localPath")),
+                _text(_default(entry.get("remotePath"), "/")),
+                _text(entry.get("provider")),
+                _text(_default(entry.get("iCloudService"), "drive")),
+                _text(entry.get("filtersFile")),
+                entry.get("readWrite") is True,
+                _text(display),
+            )
+        )
+    return tuple(rows)
+
+
+def _sync_replicas(
+    rows: tuple[tuple[str, str, str, str, str, str, str, bool, str], ...],
+    document: Mapping[str, jsonio.JSON],
+    name: str,
+    host: str,
+    replica_filter: str,
+    dry_run: bool,
+    environment: Mapping[str, str] | None,
+) -> int:
+    """Sync every selected replica, counting the failures."""
+    failures = 0
+    home = context.home()
+    for (
+        mount_id,
+        direction,
+        local_path,
+        remote_path,
+        provider,
+        service,
+        filters_file,
+        read_write,
+        display,
+    ) in rows:
+        if replica_filter and mount_id != replica_filter:
+            continue
+        # WHY skip: native iCloud already syncs this tree through the replica
+        # symlink, so a second pull would race the platform's own copy.
+        if host == "MacBook" and provider == "iCloud" and mount_id == "iCloud":
+            if not _ensure_icloud_symlink(local_path, dry_run):
+                failures += 1
+            console.say(f"[{display}] skipping on macOS (native iCloud handles sync)")
+            continue
+        file_globs = registry.replica_gc(document, name, provider, "files")
+        dir_names = registry.replica_gc(document, name, provider, "dirs")
+        remote_excludes = registry.replica_gc(
+            document, name, provider, "remoteExcludes"
+        )
+        blocked_roots = registry.replica_gc(document, name, provider, "blockedRoots")
+        if direction != "pull":
+            console.warn(
+                f"[{display}] unsupported direction '{direction}'; "
+                "replicas are pull-only by policy"
+            )
+            failures += 1
+            continue
+        local_dir = home / local_path
+        remote_ref = f"{mount_id}:{remote_path}"
+        resolved_filters = _resolve_filter_path(filters_file)
+        try:
+            local_dir.mkdir(parents=True, exist_ok=True)
+        except OSError as error:
+            console.error(
+                f"[{display}] cannot create replica tree '{local_dir}': {error}"
+            )
+        if not _set_tree_writable(local_dir, dry_run):
+            console.warn(f"[{display}] failed to unlock replica tree '{local_dir}'")
+            failures += 1
+            continue
+        # A missing filters file is a hard failure for a read-only replica.
+        if resolved_filters and not resolved_filters.is_file():
+            console.warn(
+                f"filters file '{resolved_filters}' not found for replica '{display}'"
+            )
+            if not read_write:
+                if not _set_tree_read_only(local_dir, dry_run):
+                    console.warn(
+                        f"[{display}] failed to re-lock replica tree '{local_dir}' "
+                        "after filter validation failure"
+                    )
+                    failures += 1
+            failures += 1
+            continue
+        _gc_local_artifacts(local_dir, file_globs, dir_names, dry_run)
+        options, runtime_filter = _sync_options(
+            display,
+            local_dir,
+            remote_ref,
+            remote_path,
+            provider,
+            service,
+            resolved_filters,
+            remote_excludes,
+            blocked_roots,
+            dry_run,
+            environment,
+        )
+        console.say(f"[{display}] pull {remote_ref} -> {local_dir}")
+        if not _run(
+            ("rclone", "sync", remote_ref, str(local_dir), *options),
+            dry_run,
+            environment,
+        ):
+            failures += 1
+        if runtime_filter is not None and runtime_filter.is_file():
+            # WHY unchecked: the file lives in the temporary directory, and a
+            # leftover filter cannot affect the next run.
+            process.run(("rm", "-f", str(runtime_filter)), check=False)
+        # Restore the read-only invariant after the run so replica trees stay
+        # protected between runs.
+        if not read_write and not _set_tree_read_only(local_dir, dry_run):
+            console.warn(f"[{display}] failed to lock replica tree '{local_dir}'")
+            failures += 1
+    return failures
+
+
+def _sync_options(
+    display: str,
+    local_dir: Path,
+    remote_ref: str,
+    remote_path: str,
+    provider: str,
+    service: str,
+    resolved_filters: Path | None,
+    remote_excludes: Sequence[str],
+    blocked_roots: Sequence[str],
+    dry_run: bool,
+    environment: Mapping[str, str] | None,
+) -> tuple[tuple[str, ...], Path | None]:
+    """Return the extra ``rclone sync`` arguments and any runtime filter file."""
+    options: list[str] = ["--log-level", "ERROR"]
+    if provider == "iCloud":
+        options += ["--iclouddrive-service", service]
+    runtime_filter: Path | None = None
+    if provider == "OneDrive":
+        if remote_path == "/":
+            runtime_filter = _onedrive_root_filter(
+                display,
+                local_dir,
+                remote_ref,
+                remote_excludes,
+                blocked_roots,
+                dry_run,
+                environment,
+            )
+            if resolved_filters:
+                options += ["--filter-from", str(resolved_filters)]
+            options += ["--filter-from", str(runtime_filter)]
+        elif resolved_filters:
+            options += ["--filter-from", str(resolved_filters)]
+    else:
+        for pattern in registry.words(remote_excludes):
+            options += ["--exclude", pattern]
+        if resolved_filters:
+            options += ["--filter-from", str(resolved_filters)]
+    return tuple(options), runtime_filter
+
+
+def _onedrive_root_filter(
+    display: str,
+    local_dir: Path,
+    remote_ref: str,
+    remote_excludes: Sequence[str],
+    blocked_roots: Sequence[str],
+    dry_run: bool,
+    environment: Mapping[str, str] | None,
+) -> Path:
+    """Build the closed-world root filter a OneDrive mount at ``/`` needs.
+
+    Only entries the provider actually serves are admitted: OneDrive refuses a
+    full remote listing, so the root entries are probed one at a time and the
+    trailing ``- **`` makes the filter exclude everything unproven.
+    """
+    filter_path = _temporary_file()
+    lines: list[str] = [f"- {pattern}" for pattern in registry.words(remote_excludes)]
+    blocked = registry.words(blocked_roots)
+    dir_entries: list[str] = []
+    file_entries: list[str] = []
+    if not dry_run:
+        for remote_dir in _lsf(remote_ref, dirs_only=True, environment=environment):
+            name = remote_dir.removesuffix("/")
+            if not name:
+                continue
+            if _blocked(name, blocked):
+                console.warn(
+                    f"[{display}] skipping inaccessible OneDrive root entry '{name}'"
+                )
+                continue
+            if _top_level_accessible(remote_ref, name, environment):
+                _record(dir_entries, name)
+            else:
+                console.warn(
+                    f"[{display}] skipping inaccessible OneDrive root entry '{name}'"
+                )
+    if not dry_run:
+        for remote_file in _lsf(remote_ref, dirs_only=False, environment=environment):
+            if _blocked(remote_file, blocked):
+                console.warn(
+                    f"[{display}] skipping inaccessible OneDrive root entry "
+                    f"'{remote_file}'"
+                )
+                continue
+            _record(file_entries, remote_file)
+    for local_entry in _local_entries(local_dir):
+        name = local_entry.name
+        if _blocked(name, blocked):
+            console.warn(
+                f"[{display}] skipping inaccessible OneDrive root entry '{name}'"
+            )
+            continue
+        _record(dir_entries if local_entry.is_dir() else file_entries, name)
+    for name in dir_entries:
+        lines += [f"+ /{name}/", f"+ /{name}/**"]
+    lines += [f"+ /{name}" for name in file_entries]
+    lines.append("- **")
+    filter_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return filter_path
+
+
+def _lsf(
+    remote_ref: str, *, dirs_only: bool, environment: Mapping[str, str] | None
+) -> tuple[str, ...]:
+    """Return one `rclone lsf` shallow listing, or nothing when it fails."""
+    kind = "--dirs-only" if dirs_only else "--files-only"
+    completed = process.run(
+        ("rclone", "lsf", remote_ref, "--max-depth", "1", kind, *_LSF_FLAGS),
+        check=False,
+        env=environment,
+    )
+    if not completed.ok:
+        return ()
+    return tuple(line for line in completed.stdout.splitlines() if line)
+
+
+def _top_level_accessible(
+    remote_ref: str, name: str, environment: Mapping[str, str] | None
+) -> bool:
+    """Return whether one root entry answers a shallow listing."""
+    probe = f"{remote_ref.removesuffix('/')}/{name}"
+    return process.run(
+        ("rclone", "lsf", probe, "--max-depth", "1", "--disable", *_LSF_FLAGS),
+        check=False,
+        env=environment,
+    ).ok
+
+
+def _gc_local_artifacts(
+    local_dir: Path,
+    file_globs: Sequence[str],
+    dir_names: Sequence[str],
+    dry_run: bool,
+) -> None:
+    """Remove the provider's local metadata files and directories."""
+    if not local_dir.is_dir():
+        return
+    if dry_run:
+        console.dry_run(f"local metadata gc in {local_dir}")
+        return
+    for pattern in registry.words(file_globs):
+        # WHY find: the same argv as the shell, so the deletion set is identical,
+        # and the pattern is a glob no Python path walk reproduces exactly.
+        process.run(
+            ("find", str(local_dir), "-type", "f", "-name", pattern, "-delete"),
+            check=False,
+        )
+    for dir_name in registry.words(dir_names):
+        process.run(
+            (
+                "find",
+                str(local_dir),
+                "-type",
+                "d",
+                "-name",
+                dir_name,
+                "-prune",
+                "-exec",
+                "rm",
+                "-rf",
+                "--",
+                "{}",
+                "+",
+            ),
+            check=False,
+        )
+
+
+def _set_tree_writable(local_dir: Path, dry_run: bool) -> bool:
+    """Unlock a replica tree for one sync run, reporting whether it now is."""
+    if not local_dir.is_dir():
+        return True
+    if dry_run:
+        console.dry_run(f"unlock replica tree {local_dir} (owner write for sync run)")
+        return True
+    owner = process.run(("chmod", "u+w", str(local_dir)), check=False).ok
+    dirs = _chmod_tree(local_dir, "d", "u+rwx")
+    files = _chmod_tree(local_dir, "f", "u+rw")
+    # WHY every step: the shell's `if ! set_replica_tree_writable` read only the
+    # last `find`, so a failing `chmod` on the tree root passed silently. A tree
+    # left partly read-only fails the sync anyway, and naming the failure here
+    # is the difference between a warning and an unexplained permission error.
+    return owner and dirs and files
+
+
+def _set_tree_read_only(local_dir: Path, dry_run: bool) -> bool:
+    """Lock a replica tree between runs."""
+    if not local_dir.is_dir():
+        return True
+    if dry_run:
+        console.dry_run(f"lock replica tree {local_dir} (remove write perms)")
+        return True
+    return process.run(("chmod", "-R", "a-w", str(local_dir)), check=False).ok
+
+
+def _chmod_tree(local_dir: Path, kind: str, mode: str) -> bool:
+    """Apply one owner mode to every entry of ``kind`` under ``local_dir``."""
+    return process.run(
+        ("find", str(local_dir), "-type", kind, "-exec", "chmod", mode, "{}", "+"),
+        check=False,
+    ).ok
+
+
+def _ensure_icloud_symlink(relative_path: str, dry_run: bool) -> bool:
+    """Keep ``~/<localPath>`` pointing at the native iCloud Drive directory."""
+    native = context.home() / "Library" / "Mobile Documents"
+    replica = context.home() / relative_path
+    if not native.is_dir():
+        console.error_line(
+            f"[iCloud] native target missing at {native}; "
+            "cannot protect iCloudReplica symlink"
+        )
+        return False
+    if replica.is_symlink():
+        current = os.readlink(replica)
+        if current == str(native):
+            return True
+        console.error_line(
+            f"[iCloud] {replica} must symlink to {native} (found {current}); "
+            "fix manually and re-run sync"
+        )
+        return False
+    if replica.exists():
+        console.error_line(
+            f"[iCloud] {replica} exists and is not the native iCloud symlink; "
+            "fix manually and re-run sync"
+        )
+        return False
+    if dry_run:
+        console.dry_run(f"would create iCloudReplica symlink {replica} -> {native}")
+        return True
+    if not process.run(("ln", "-s", str(native), str(replica)), check=False).ok:
+        return False
+    console.say(f"[iCloud] linked {replica} -> {native}")
+    return True
+
+
+def _resolve_filter_path(candidate: str) -> Path | None:
+    """Expand a ``filtersFile`` entry the way the shell resolved it."""
+    if not candidate:
+        return None
+    if candidate == "~":
+        return context.home()
+    if candidate.startswith("~/"):
+        return context.home() / candidate.removeprefix("~/")
+    if candidate.startswith("/"):
+        return Path(candidate)
+    return context.home() / candidate
+
+
+def _local_entries(local_dir: Path) -> tuple[Path, ...]:
+    """Return the root entries a shell glob would have described.
+
+    The shell expanded ``dir/*``, ``dir/.[!.]*`` and ``dir/..?*``, in that
+    order, so plain names come first, then single-dot names, then ``..`` names.
+    """
+    try:
+        entries = list(local_dir.iterdir())
+    except OSError:
+        return ()
+    plain = sorted(entry for entry in entries if not entry.name.startswith("."))
+    single = sorted(
+        entry
+        for entry in entries
+        if entry.name.startswith(".") and not entry.name.startswith("..")
+    )
+    double = sorted(entry for entry in entries if entry.name.startswith(".."))
+    return tuple(entry for entry in (*plain, *single, *double) if entry.exists())
+
+
+def _blocked(name: str, blocked: Sequence[str]) -> bool:
+    """Return whether ``name`` is one of the blocked root entries."""
+    return bool(blocked) and name.lower() in blocked
+
+
+def _record(names: list[str], name: str) -> None:
+    """Append ``name`` unless it is already recorded."""
+    if name and name not in names:
+        names.append(name)
+
+
+def _run(
+    arguments: Sequence[str], dry_run: bool, environment: Mapping[str, str] | None
+) -> bool:
+    """Run ``arguments``, or report them when ``dry_run`` is on."""
+    if dry_run:
+        console.dry_run(f"would run: {' '.join(arguments)}")
+        return True
+    return process.run(arguments, check=False, env=environment).ok
+
+
+def _temporary_file() -> Path:
+    """Return a fresh temporary file path."""
+    handle, name = tempfile.mkstemp(prefix="nucleus-cloud-")
+    os.close(handle)
+    return Path(name)
+
+
+def _default(value: jsonio.JSON | None, fallback: jsonio.JSON) -> jsonio.JSON:
+    """Return ``value`` unless ``jq``'s ``//`` would have substituted ``fallback``."""
+    return fallback if value is None or value is False else value
+
+
+def _text(value: jsonio.JSON | None) -> str:
+    """Return a registry field as the ``jq -r`` interpolation printed it."""
+    return "" if value is None else str(value)
