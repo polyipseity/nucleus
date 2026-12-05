@@ -30,6 +30,7 @@ __all__ = (
     "print_header",
     "print_step_error",
     "print_step_message",
+    "print_step_notice",
     "print_step_output",
     "print_step_warning",
     "print_summary",
@@ -79,6 +80,15 @@ def print_step_error(
     active = paint if paint is not None else palette()
     line = format_message(_COMMAND, message, level=Level.ERROR, paint=active)
     _write(sys.stderr, format_step_marker(context.number, line, paint=active) + "\n")
+
+
+def print_step_notice(
+    context: StepContext, message: str, *, paint: Palette | None = None
+) -> None:
+    """Write one F2 line carrying an F1 notice, on stdout where notices belong."""
+    active = paint if paint is not None else palette()
+    line = format_message(_COMMAND, message, level=Level.NOTICE, paint=active)
+    _write(sys.stdout, format_step_marker(context.number, line, paint=active) + "\n")
 
 
 def print_step_warning(

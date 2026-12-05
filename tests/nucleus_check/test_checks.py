@@ -1,12 +1,16 @@
 """Tests for the ported step bodies: what they run and what they report."""
 
+import os
 import re
+import stat
+import sys
 from collections.abc import Mapping
 from pathlib import Path
 from typing import cast
 
 import pytest
 
+from nucleus.core.process import Completed
 from nucleus_check import checks
 from nucleus_check.checks import code_formatting, powershell_lint
 from nucleus_check.registration import Mode
@@ -29,6 +33,47 @@ _TWINS = {
 }
 
 
+def _validated_directories() -> int:
+    """Return how many VM templates this platform validates."""
+    return 3 if sys.platform == "darwin" else 2
+
+
+def _packer_results(directories: int) -> list[Completed]:
+    """Return one success per child a passing run starts.
+
+    That is one formatter, one preflight init per directory, and then an init
+    and a validate for each directory in turn.
+    """
+    return [completed() for _ in range(1 + 3 * directories)]
+
+
+def _packer_repository(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Write the lockfile, the VM directories, and a ``packer`` the lookup finds.
+
+    ``process.run`` is stubbed in these tests, so the executable only has to
+    exist for ``shutil.which``; no test starts it.
+    """
+    root = tmp_path / "repo"
+    lockfile = root / "src" / "lockfiles" / "lockfile.json"
+    lockfile.parent.mkdir(parents=True)
+    lockfile.write_text(
+        '{"vm-setup": {"nixos-iso": {'
+        '"aarch64-linux": {"digest": "sha256:aarch64"}, '
+        '"x86_64-linux": {"digest": "sha256:x86_64"}}}}',
+        encoding="utf-8",
+    )
+    for name in ("NixOS", "Windows", "macOS"):
+        (root / "src" / "vms" / name).mkdir(parents=True)
+    binary = tmp_path / "bin"
+    binary.mkdir()
+    packer = binary / "packer"
+    packer.write_text("#!/bin/sh\n", encoding="utf-8")
+    packer.chmod(packer.stat().st_mode | stat.S_IXUSR)
+    monkeypatch.setenv("PATH", f"{binary}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.delenv("SANDBOX_RUNTIME", raising=False)
+    return root
+
+
 @pytest.fixture(autouse=True)
 def _plain_output(monkeypatch: pytest.MonkeyPatch) -> None:
     """Turn colour off so each assertion reads the line itself."""
@@ -40,31 +85,22 @@ def test_step_01_formats_the_caller_paths_then_validates_the_templates(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """A scoped run formats the paths it was given and validates their templates."""
+    """A scoped run formats the paths it was given and validates the VM templates."""
     template = "src/vms/macOS/packer.pkr.hcl"
-    calls = stub_run(
-        monkeypatch,
-        completed(stdout="formatted 2 files (1 changed) in 12ms\n"),
-        completed(stdout="check: [notice] validating src/vms/macOS...\n"),
+    root = _packer_repository(tmp_path, monkeypatch)
+    calls = stub_run(monkeypatch, *_packer_results(_validated_directories()))
+    context = make_context(
+        tmp_path, repo_root=root, has_args=True, packer_paths=(template,)
     )
-    context = make_context(tmp_path, has_args=True, packer_paths=(template,))
 
     code = code_formatting.run(context, ("AGENTS.md", template))
 
     captured = capsys.readouterr()
     assert code == 0
     assert calls[0] == ("treefmt", "AGENTS.md", template)
-    assert calls[1][:4] == (
-        "bash",
-        str(tmp_path / "scripts" / "check.sh"),
-        "packer",
-        "--validate-only",
-    )
-    assert calls[1][4:] == (template,)
-    assert captured.out == (
-        "[step 01] formatted 2 files (1 changed) in 12ms\n"
-        "[step 01] check: treefmt OK.\n"
-        "[step 01] check: [notice] validating src/vms/macOS...\n"
+    assert calls[1][1:] == ("init", ".")
+    assert any(call[1] == "validate" for call in calls[1:])
+    assert captured.out.endswith(
         "[step 01] check: Packer template validation passed.\n"
     )
     assert captured.err == ""
@@ -76,15 +112,18 @@ def test_step_01_formats_the_whole_tree_when_it_gets_no_paths(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """A whole-tree run hands ``treefmt`` no arguments and validates every template."""
-    calls = stub_run(monkeypatch, completed(), completed())
-    context = make_context(tmp_path)
+    root = _packer_repository(tmp_path, monkeypatch)
+    calls = stub_run(monkeypatch, *_packer_results(_validated_directories()))
+    context = make_context(tmp_path, repo_root=root)
 
     code = code_formatting.run(context, ())
 
     captured = capsys.readouterr()
     assert code == 0
     assert calls[0] == ("treefmt",)
-    assert calls[1][4:] == ()
+    assert len([call for call in calls if call[1:2] == ("validate",)]) == (
+        _validated_directories()
+    )
     assert "check: Packer template validation passed.\n" in captured.out
 
 
@@ -136,19 +175,22 @@ def test_step_01_returns_the_packer_code_and_reports_no_pass(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """A Packer failure keeps the verb's own words and drops the passing line."""
-    calls = stub_run(
-        monkeypatch,
-        completed(),
-        completed(1, stderr="check: error: Packer validation failed with 1 error(s)\n"),
+    """A validation failure fails the step and drops the passing line."""
+    directories = _validated_directories()
+    root = _packer_repository(tmp_path, monkeypatch)
+    results = _packer_results(directories)
+    results[directories + 2] = completed(1, stderr="Error: template broken\n")
+    calls = stub_run(monkeypatch, *results)
+    context = make_context(
+        tmp_path, repo_root=root, has_args=True, packer_paths=("a.pkr.hcl",)
     )
-    context = make_context(tmp_path, has_args=True, packer_paths=("a.pkr.hcl",))
 
     code = code_formatting.run(context, ("a.pkr.hcl",))
 
     captured = capsys.readouterr()
     assert code == 1
-    assert len(calls) == 2
+    assert len(calls) == 1 + 3 * directories
+    assert "Error: template broken" in captured.err
     assert "Packer validation failed with 1 error(s)" in captured.err
     assert "Packer template validation passed." not in captured.out
 
@@ -441,13 +483,19 @@ def test_step_01_starts_each_child_in_its_own_process_group(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """A deadline takes the formatter's and Packer's grandchildren with it."""
+    directories = _validated_directories()
+    root = _packer_repository(tmp_path, monkeypatch)
     options: list[_Options] = []
-    stub_run(monkeypatch, completed(), completed(), options=options)
-    context = make_context(tmp_path, has_args=True, packer_paths=("a.pkr.hcl",))
+    stub_run(monkeypatch, *_packer_results(directories), options=options)
+    context = make_context(
+        tmp_path, repo_root=root, has_args=True, packer_paths=("a.pkr.hcl",)
+    )
 
     code_formatting.run(context, ("a.pkr.hcl",))
 
-    assert [option["new_session"] for option in options] == [True, True]
+    assert [option["new_session"] for option in options] == [True] * (
+        1 + 3 * directories
+    )
 
 
 def test_step_02_starts_each_child_in_its_own_process_group(

@@ -5,9 +5,8 @@
 # ///
 """Cross-platform Python wrapper for prek hooks.
 
-On POSIX, runs ``scripts/check.sh`` directly. On Windows, runs the ``check``
-command from ``src/nucleus_check`` through the same dispatch body the app shim
-uses.
+Runs the ``check`` command from ``src/nucleus_check`` through the same dispatch
+body the app shim uses, and ``nix run ./src#test`` for the test suite.
 """
 
 import argparse
@@ -19,7 +18,7 @@ from pathlib import Path
 """Public API of this module (empty)."""
 __all__ = ()
 
-"""The Windows dispatch body of ``Sync-NucleusAppShim.ps1`` with ``check`` substituted."""
+"""The dispatch body of ``Sync-NucleusAppShim.ps1`` with ``check`` substituted."""
 _CHECK_DISPATCH = (
     "import sys; sys.path.insert(0, sys.argv[1]); "
     "from nucleus import Invocation; from nucleus_check import main; "
@@ -42,16 +41,17 @@ def get_repo_root() -> Path:
 def run_check(files: list[str], repo_root: Path, scoped: bool = False) -> int:
     """Run the check hook.
 
-    On POSIX, delegates to ``scripts/check.sh`` directly (tools are available
-    via the user profile or direnv dev shell).  On Windows, delegates to the
-    ``check`` command in ``src/nucleus_check`` with the shim's Python dispatch
-    body, because a ported command has no PowerShell twin left to run.
+    The command is Python on every host, so the hook calls the package from the
+    checkout's ``src`` with the shim's dispatch body; a ported command has no
+    PowerShell or shell twin left to run. The runtime tools the steps start
+    (treefmt, pwsh, packer, nix) come from PATH via bootstrap-deps, core.nix
+    sharedPackages, and the dev shell.
 
     Args:
         files: List of file paths (relative or absolute) to check.  May be
             empty, in which case all available checks are run.
         repo_root: Absolute path to the repository root, used to locate
-            the check scripts.
+            the check package.
         scoped: If True, pass ``--scoped`` to run in scoped mode
             (skip whole-repo checks).
 
@@ -59,29 +59,8 @@ def run_check(files: list[str], repo_root: Path, scoped: bool = False) -> int:
         Exit code from the underlying check process(es).  0 on success,
         non-zero on failure.
     """
-    if sys.platform != "win32":
-        # Direct call is safe because required tools (treefmt, pwsh, packer)
-        # are provisioned on PATH via bootstrap-deps and core.nix sharedPackages
-        # (flake mkTreefmtWrapper), not only the Nix dev shell.
-        # Intentionally NOT passing --no-fail-fast: check accumulates by default
-        # (no-fail-fast). Runs on every commit — should report all issues.
-        cmd = [str(repo_root / "scripts" / "check.sh")]
-        if scoped:
-            cmd.append("--scoped")
-        if files:
-            cmd.extend(files)
-        result = subprocess.run(cmd, cwd=repo_root, shell=False, check=False)
-        if result.returncode != 0:
-            print(
-                f"scripts/prek-hooks.py: error: check failed (exit {result.returncode})",
-                file=sys.stderr,
-            )
-            return result.returncode
-        return 0
-
-    # Windows — no PowerShell twin survives for a ported command, so the
-    # dispatch body reads the package from the checkout's src, which carries no
-    # installed-distribution metadata for the entry-point lookup.
+    # Intentionally NOT passing --no-fail-fast: check accumulates by default
+    # (no-fail-fast). Runs on every commit — should report all issues.
     cmd = [
         sys.executable,
         "-c",
@@ -92,7 +71,7 @@ def run_check(files: list[str], repo_root: Path, scoped: bool = False) -> int:
         cmd.append("--scoped")
     if files:
         cmd.extend(files)
-    result = subprocess.run(cmd, shell=False, check=False)
+    result = subprocess.run(cmd, cwd=repo_root, shell=False, check=False)
     if result.returncode != 0:
         print(
             f"scripts/prek-hooks.py: error: check failed (exit {result.returncode})",

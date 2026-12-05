@@ -206,16 +206,6 @@ else
   assert_fail "apply run_nix_as_root: uses sudo -H env on both attempts" "found $_sudo_h_env of $(cat "$WIRING_SUDO_LOG")"
 fi
 
-# Case 3: check-lib's wrapper retries and keeps the NIX_CONFIG check.sh exported.
-_wiring_begin_case check-lib
-bash -c '
-  set -uo pipefail
-  . "$1/src/scripts/checks/check-lib.sh"
-  run_nix nix build ./src#probe >"$WIRING_OUT" 2>"$WIRING_ERR"
-  printf "%s\n" "$?" >"$WIRING_RC"
-' _ "$REPO_ROOT"
-_wiring_assert_repair "check-lib run_nix" "max-jobs = 4" "min-free = 0"
-
 # Case 4: test-lib's wrapper retries and keeps the NIX_CONFIG test.sh exported.
 _wiring_begin_case test-lib
 bash -c '
@@ -228,14 +218,12 @@ _wiring_assert_repair "test-lib run_nix" "max-jobs = 4" "min-free = 0"
 
 # Case 5: every build-like nix call in the remaining step file is wrapped.
 _wiring_begin_case step-files
-for _rel in \
-  src/scripts/tests/test-steps/04-system-config-eval.sh; do
-  _scan_out="$HOME/wiring-scan-$_wiring_case_no-$(basename "$_rel")"
-  if python3 "$_WIRING_SCAN_PY" "$REPO_ROOT/$_rel" >"$_scan_out"; then
-    assert_pass "no bare nix call in $_rel"
-  else
-    assert_fail "no bare nix call in $_rel" "$(cat "$_scan_out")"
-  fi
-done
+_rel=src/scripts/tests/test-steps/04-system-config-eval.sh
+_scan_out="$HOME/wiring-scan-$_wiring_case_no-$(basename "$_rel")"
+if python3 "$_WIRING_SCAN_PY" "$REPO_ROOT/$_rel" >"$_scan_out"; then
+  assert_pass "no bare nix call in $_rel"
+else
+  assert_fail "no bare nix call in $_rel" "$(cat "$_scan_out")"
+fi
 
 finish_tests

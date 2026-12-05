@@ -436,8 +436,8 @@ def _shell_scripts(
     """Return the shell scripts the heredoc scan reads.
 
     A scoped run keeps the caller's paths under ``src/scripts``; a whole-tree run
-    walks that directory and applies the gitignore filter, as ``discover_files``
-    did. The policy step that carries the pattern text is never a target.
+    walks that directory and applies the gitignore filter, as the shell walk did.
+    The policy step that carries the pattern text is never a target.
     """
     if context.has_args:
         return tuple(
@@ -450,9 +450,9 @@ def _shell_scripts(
     walked = tree.gitignored(
         tree.files((_EMBEDDED_DIR,), names=("*.sh",), exclude=("*/vendor/*",))
     )
-    # WHY: `discover_files` walked from `$repo_root`, so its operands, and with
-    #   them the awk engine's `$FILENAME`, were absolute paths. The scoped list
-    #   keeps the caller's relative paths, as `filter_scoped_files` did.
+    # WHY: the shell walk resolved from the checkout root, so its operands, and
+    #   with them the awk engine's `$FILENAME`, were absolute paths. The scoped
+    #   list keeps the caller's relative paths, as the shell's did.
     return tuple(
         f"{tree.root}/{path}" for path in walked if _leaf(path) not in _EMBEDDED_LEAVES
     )

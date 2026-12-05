@@ -112,13 +112,13 @@ SCRIPT
   fi
 }
 
-# Running scripts/check.sh under /bin/bash must behave correctly for that
+# Running scripts/test.sh under /bin/bash must behave correctly for that
 # /bin/bash version: below 5.1 it must print remediation and exit 1 with no
 # syntax error; at or above 5.1 it must list steps successfully via
 # --list-steps (handled before preflight) with no guard-remediation text.
-_t_check_sh_under_bin_bash() {
+_t_test_sh_under_bin_bash() {
   if [ ! -x /bin/bash ]; then
-    assert_fail "scripts/check.sh under /bin/bash" "/bin/bash not available"
+    assert_fail "scripts/test.sh under /bin/bash" "/bin/bash not available"
     return
   fi
   local ver_out major minor out="" rc=0
@@ -126,22 +126,22 @@ _t_check_sh_under_bin_bash() {
   major="${ver_out%% *}"
   minor="${ver_out##* }"
   if [ "$major" -lt 5 ] || { [ "$major" -eq 5 ] && [ "$minor" -lt 1 ]; }; then
-    out="$(cd "$REPO_ROOT" && /bin/bash scripts/check.sh 2>&1)" || rc=$?
+    out="$(cd "$REPO_ROOT" && /bin/bash scripts/test.sh 2>&1)" || rc=$?
     local syntax=0
     case "$out" in
     *"syntax error"* | *"unexpected"* | *"Syntax error"*) syntax=1 ;;
     esac
     if [ "$rc" -eq 1 ] && [ "$syntax" -eq 0 ] && printf '%s\n' "$out" | grep -q '5\.1'; then
-      assert_pass "scripts/check.sh exits 1 under /bin/bash < 5.1 with remediation and no syntax error"
+      assert_pass "scripts/test.sh exits 1 under /bin/bash < 5.1 with remediation and no syntax error"
     else
-      assert_fail "scripts/check.sh under /bin/bash < 5.1" "rc=$rc syntax=$syntax output=[$out]"
+      assert_fail "scripts/test.sh under /bin/bash < 5.1" "rc=$rc syntax=$syntax output=[$out]"
     fi
   else
-    out="$(cd "$REPO_ROOT" && /bin/bash scripts/check.sh --list-steps 2>&1)" || rc=$?
+    out="$(cd "$REPO_ROOT" && /bin/bash scripts/test.sh --list-steps 2>&1)" || rc=$?
     if [ "$rc" -eq 0 ] && [ -n "$out" ] && ! printf '%s\n' "$out" | grep -q 'requires bash >='; then
-      assert_pass "scripts/check.sh --list-steps succeeds under /bin/bash >= 5.1 with no guard-remediation text"
+      assert_pass "scripts/test.sh --list-steps succeeds under /bin/bash >= 5.1 with no guard-remediation text"
     else
-      assert_fail "scripts/check.sh --list-steps under /bin/bash >= 5.1" "rc=$rc output=[$out]"
+      assert_fail "scripts/test.sh --list-steps under /bin/bash >= 5.1" "rc=$rc output=[$out]"
     fi
   fi
 }
@@ -181,7 +181,6 @@ _t_no_duplicated_inline_guards() {
   local dup=0
   local f
   for f in \
-    "$REPO_ROOT/scripts/check.sh" \
     "$REPO_ROOT/scripts/test.sh" \
     "$REPO_ROOT/scripts/update.sh"; do
     # Old D5 inline pattern used BASH_VERSINFO checks directly in the script.
@@ -190,7 +189,7 @@ _t_no_duplicated_inline_guards() {
     fi
   done
   if [ "$dup" -eq 0 ]; then
-    assert_pass "check.sh, test.sh, and update.sh have no duplicated inline D5 guards"
+    assert_pass "test.sh and update.sh have no duplicated inline D5 guards"
   else
     assert_fail "no duplicated inline guards" "found legacy D5 guard marker"
   fi
@@ -250,7 +249,7 @@ _t_guard_parses_under_bash32
 _t_require_fails_with_message
 _t_require_passes_when_met
 _t_require_names_actual_script_outside_scripts
-_t_check_sh_under_bin_bash
+_t_test_sh_under_bin_bash
 _t_bootstrap_help_under_bash32
 _t_bootstrap_no_modern_bash_constructs
 _t_no_duplicated_inline_guards

@@ -47,7 +47,6 @@ declare -A ENTRY_SCRIPT=(
   ["nucleus-apply"]=src/scripts/apply.sh
   ["nucleus-ai"]=scripts/ai.sh
   ["nucleus-bootstrap"]=scripts/bootstrap.sh
-  ["nucleus-check"]=scripts/check.sh
   ["nucleus-config"]=scripts/config.sh
   ["nucleus-gc"]=scripts/gc.sh
   ["nucleus-logs"]=scripts/logs.sh
@@ -60,6 +59,7 @@ declare -A ENTRY_SCRIPT=(
 # Text-mode packages: script is inlined into $out/bin/nucleus-<name> (no
 # $out/<scriptName>.sh). The uniform $out/scripts + $out/src still apply.
 declare -A TEXT_PKG=(
+  ["nucleus-check"]=1
   ["nucleus-utils"]=1
 )
 
@@ -256,7 +256,7 @@ test_bundled_bash_shebang_pinning() {
     assert_fail "sample $script uses store bash" "missing"
   fi
 
-  script="$out/scripts/check.sh"
+  script="$out/scripts/test.sh"
   if [ -f "$script" ]; then
     first=$(sed -n '1p' "$script")
     case "$first" in

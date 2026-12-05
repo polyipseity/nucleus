@@ -141,7 +141,7 @@ in
       "${sudoCommand}"
   '';
 
-  # Needed by the locked DSC validation phase in scripts/check.ps1.
+  # Needed by the DSC validation phase in src/scripts/checks/check-steps/07-schema-validation.ps1.
   home.activation.installPwshYaml = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
     "${activationBundle}/src/scripts/packages/install-pwsh-module.sh" \
       "${pkgs.powershell}/bin/pwsh" \

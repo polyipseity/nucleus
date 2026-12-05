@@ -15,7 +15,7 @@ The flake wraps each paired `.sh` / `.ps1` pair as `nucleus-<name>` (for example
 | `nucleus-ai` | `scripts/ai.sh` | `scripts/ai.ps1` |
 | `nucleus-apply` | `src/scripts/apply.sh` | `scripts/apply.ps1` |
 | `nucleus-bootstrap` | `scripts/bootstrap.sh` | `scripts/bootstrap.ps1` |
-| `nucleus-check` | `scripts/check.sh` | `scripts/check.ps1` |
+| `nucleus-check` | `src/nucleus_check/` | `src/nucleus_check/` |
 | `nucleus-cloud` | `scripts/cloud.sh` | `scripts/cloud.ps1` |
 | `nucleus-config` | `scripts/config.sh` | `scripts/config.ps1` |
 | `nucleus-gc` | `scripts/gc.sh` | `scripts/gc.ps1` |
@@ -29,7 +29,7 @@ Wrappers bundle both trees so commands work from a dev checkout or an installed 
 
 ## Orchestrators
 
-`check.sh` / `check.ps1` and `test.sh` / `test.ps1` are thin drivers. They load frameworks from `src/scripts/checks/` and `src/scripts/tests/` and auto-discover steps. The PowerShell lint path (`check pwsh`) is inlined into `check` and lives at `src/scripts/checks/check-pwsh.ps1`.
+`test.sh` / `test.ps1` are thin drivers. They load the framework from `src/scripts/tests/` and auto-discover steps. `check` is a ported Python command under `src/nucleus_check/`, and the PowerShell lint path (`check pwsh`) it runs lives at `src/scripts/checks/check-pwsh.ps1`.
 
 Most shell scripts here source `src/scripts/lib/lib.sh` for `derive_repo_root`, usage helpers, and host detection (`resolve_nucleus_host`).
 

@@ -1,12 +1,11 @@
 """Step 02: PowerShell syntax validation, then the analyzer's lint pass.
 
-The shell step ran ``scripts/check.sh pwsh``, whose engine selected the files,
-parsed them, and linted them. Selection, path resolution, the syntax report, and
-the exit code live here now. The parser stays ``pwsh``, because parsing
-PowerShell is PowerShell's job and the step reports what that parser found. The
-lint pass still runs the engine's analyzer, because PSScriptAnalyzer, its
-settings file, and the process fan-out it needs are PowerShell work; its output
-is passed through as the analyzer wrote it.
+Selection, path resolution, the syntax report, and the exit code live here. The
+parser stays ``pwsh``, because parsing PowerShell is PowerShell's job and the
+step reports what that parser found. The lint pass still runs the shell's
+analyzer engine, because PSScriptAnalyzer, its settings file, and the process
+fan-out it needs are PowerShell work; its output is passed through as the
+analyzer wrote it.
 """
 
 from collections.abc import Mapping

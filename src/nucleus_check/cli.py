@@ -187,7 +187,7 @@ def _run(options: _Options, paint: Palette) -> int:
     steps = discover(checks_dir / "check-steps", registered_steps())
     chosen = steps if options.only is None else select(steps, options.only)
     with tempfile.TemporaryDirectory(prefix="nucleus-check-") as temporary:
-        files = prepare(repo_root, checks_dir, Path(temporary))
+        files = prepare(repo_root, Path(temporary))
         return _run_steps(
             steps,
             chosen,
@@ -262,7 +262,7 @@ def _run_steps(
 
 
 def _checks_directory(repo_root: Path) -> Path:
-    """Return the check library directory, which holds ``check-lib.sh`` and the steps.
+    """Return the check library directory, which holds the step twins and helpers.
 
     WHY the repository root, not ``__file__``: an installed command ships a
     frozen store snapshot of ``src``, so a ``__file__``-relative directory would

@@ -157,6 +157,7 @@ class Tree:
         names: Sequence[str] = (),
         exclude: Sequence[str] = (),
         prune: Sequence[str] = (),
+        entries: bool = False,
     ) -> tuple[str, ...]:
         """Return the files under ``directories``, in ``find`` order.
 
@@ -164,14 +165,18 @@ class Tree:
         are patterns matched against the whole relative path; ``prune`` are
         directory names that are never entered. A directory that does not exist
         contributes nothing, which is a fixture tree's normal state for the
-        scans whose directory is optional.
+        scans whose directory is optional. ``entries`` matches a name whatever
+        the entry's type, as ``find -name`` does, so a symbolic link to a file
+        is listed; the default keeps regular files only.
         """
         found: list[str] = []
         for directory in directories:
             base = self.root if directory == "." else self.root / directory
             if not base.is_dir():
                 continue
-            found.extend(_walk(base, directory, names, exclude, frozenset(prune)))
+            found.extend(
+                _walk(base, directory, names, exclude, frozenset(prune), entries)
+            )
         return tuple(found)
 
     def text(self, path: str) -> str:
@@ -218,21 +223,22 @@ def _walk(
     names: Sequence[str],
     exclude: Sequence[str],
     prune: frozenset[str],
+    entries: bool,
 ) -> Iterator[str]:
     """Yield the files under ``directory`` in ``find`` order, as ``relative`` paths."""
     try:
-        entries = tuple(os.scandir(directory))
+        scanned = tuple(os.scandir(directory))
     except OSError as error:
         raise TreeError(f"{relative}: cannot be listed: {error}") from error
-    for entry in entries:
+    for entry in scanned:
         path = f"{relative}/{entry.name}"
         try:
             if entry.is_dir(follow_symlinks=False):
                 if entry.name in prune:
                     continue
-                yield from _walk(Path(entry.path), path, names, exclude, prune)
+                yield from _walk(Path(entry.path), path, names, exclude, prune, entries)
                 continue
-            if not entry.is_file(follow_symlinks=False):
+            if not entries and not entry.is_file(follow_symlinks=False):
                 continue
         except OSError as error:
             raise TreeError(f"{path}: cannot be inspected: {error}") from error

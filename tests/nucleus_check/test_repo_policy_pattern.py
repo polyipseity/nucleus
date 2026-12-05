@@ -489,6 +489,85 @@ def test_prompt_template_contract_reports_a_missing_slot_and_a_vscode_variable(
     ]
 
 
+def test_prompt_template_contract_accepts_a_balanced_child_prompt_block(
+    tmp_path: Path,
+) -> None:
+    """A balanced marker pair is not a violation, and the rule prints its pass line."""
+    _write(tmp_path, ".agents/prompts/one.prompt.md", "Do the thing with $1.\n")
+    _write(
+        tmp_path,
+        "src/users/default/agents/instructions/standing-orders.instructions.md",
+        "<!-- child-prompt-block:begin -->\nblock\n<!-- child-prompt-block:end -->\n",
+    )
+
+    scanned = repo_policy_pattern._prompt_template_contract(
+        _tree(tmp_path), True, (".agents/prompts/one.prompt.md",)
+    )
+
+    assert scanned.report.findings == ()
+    assert scanned.passed == "prompt template contract passed."
+
+
+def test_prompt_template_contract_reports_an_unbalanced_child_prompt_block(
+    tmp_path: Path,
+) -> None:
+    """An opened block with no end marker fails and names the policy file."""
+    _write(tmp_path, ".agents/prompts/one.prompt.md", "Do the thing with $@.\n")
+    _write(
+        tmp_path,
+        "src/users/default/agents/instructions/standing-orders.instructions.md",
+        "<!-- child-prompt-block:begin -->\nblock\n",
+    )
+
+    scanned = repo_policy_pattern._prompt_template_contract(
+        _tree(tmp_path), True, (".agents/prompts/one.prompt.md",)
+    )
+
+    assert [finding.message for finding in scanned.report.findings] == [
+        "src/users/default/agents/instructions/standing-orders.instructions.md: "
+        "child-prompt-block markers are unbalanced"
+    ]
+    assert scanned.report.findings[0].path == (
+        "src/users/default/agents/instructions/standing-orders.instructions.md"
+    )
+
+
+def test_prompt_template_contract_scans_the_user_prompts_directory(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A whole-tree run reads both directories, and a missing policy file passes."""
+    _stub_git(monkeypatch)
+    _write(tmp_path, ".agents/prompts/one.prompt.md", "Use $1.\n")
+    _write(tmp_path, "src/users/default/agents/prompts/two.prompt.md", "No slot.\n")
+
+    scanned = repo_policy_pattern._prompt_template_contract(_tree(tmp_path), False, ())
+
+    assert [finding.message for finding in scanned.report.findings] == [
+        "src/users/default/agents/prompts/two.prompt.md: no argument slot; text "
+        "typed after the command is discarded"
+    ]
+
+
+def test_prompt_template_contract_needs_a_template_in_a_whole_tree_run(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A whole-tree run with neither directory fails instead of passing green."""
+    _stub_git(monkeypatch)
+    _write(
+        tmp_path,
+        "src/users/default/agents/instructions/standing-orders.instructions.md",
+        "<!-- child-prompt-block:begin -->\nblock\n<!-- child-prompt-block:end -->\n",
+    )
+
+    scanned = repo_policy_pattern._prompt_template_contract(_tree(tmp_path), False, ())
+
+    assert [finding.message for finding in scanned.report.findings] == [
+        "no prompt templates found under .agents/prompts or "
+        "src/users/default/agents/prompts"
+    ]
+    assert scanned.report.findings[0].path == ".agents/prompts"
+
+
 def test_python_interpreter_policy_reports_a_python3_shebang(tmp_path: Path) -> None:
     """An extensionless script whose shebang names python3 fails the policy."""
     _write(tmp_path, "src/probe", "#!/usr/bin/env python3\nvalue = 1\n")
@@ -612,6 +691,27 @@ def test_yaml_extension_reports_repo_owned_yaml_and_exempts_sops_and_why(
 
     assert [finding.message for finding in scanned.report.findings] == [
         "yaml extension policy: 'src/plain.yaml' is repo-owned .yaml; rename to "
+        ".yml or add a # WHY: exception comment"
+    ]
+
+
+def test_yaml_extension_reports_only_the_yaml_files_git_tracks(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A whole-tree run reads the index, so an untracked ``.yaml`` passes."""
+    _write(tmp_path, "bad.yaml", "value: 1\n")
+    calls = _stub_git(monkeypatch)
+
+    untracked = repo_policy_pattern._yaml_extension(_tree(tmp_path), False, ())
+
+    assert untracked.report.findings == ()
+    assert calls == [("git", "-C", str(tmp_path), "ls-files", "--", "*.yaml")]
+
+    _stub_git(monkeypatch, tracked=("bad.yaml",))
+    tracked = repo_policy_pattern._yaml_extension(_tree(tmp_path), False, ())
+
+    assert [finding.message for finding in tracked.report.findings] == [
+        "yaml extension policy: 'bad.yaml' is repo-owned .yaml; rename to "
         ".yml or add a # WHY: exception comment"
     ]
 

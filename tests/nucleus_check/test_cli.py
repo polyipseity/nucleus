@@ -1,5 +1,7 @@
 """Tests for the ``nucleus check`` entry point's arguments and exit codes."""
 
+import sys
+import time
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
@@ -8,12 +10,50 @@ import pytest
 from nucleus import Invocation
 from nucleus_check import cli, report
 from nucleus_check.checks import registered as registered_steps
-from nucleus_check.registration import Registered, StepContext
-from nucleus_check.steps import discover
+from nucleus_check.registration import Registered, StepContext, StepFn
+from nucleus_check.steps import Mode, Step, discover
 from tests.nucleus_check._steps import write_files, write_step
 
 """Public API of this test module (empty)."""
 __all__ = ()
+
+
+def _pass(_context: StepContext, _paths: tuple[str, ...]) -> int:
+    """Pass without writing anything."""
+    return 0
+
+
+def _boom(_context: StepContext, _paths: tuple[str, ...]) -> int:
+    """Write ``boom`` and fail with status 3, as the shell step fixture did."""
+    sys.stdout.write("boom\n")
+    return 3
+
+
+def _sleep(_context: StepContext, _paths: tuple[str, ...]) -> int:
+    """Sleep well past any deadline the test sets, then pass."""
+    time.sleep(5)
+    return 0
+
+
+def _assert_paths(expected: tuple[str, ...]) -> StepFn:
+    """Return a body that passes only when the run hands it ``expected``."""
+
+    def body(context: StepContext, paths: tuple[str, ...]) -> int:
+        """Pass when the scope is what the test expects."""
+        return 0 if context.has_args and paths == expected else 1
+
+    return body
+
+
+def _step(
+    number: int,
+    name: str,
+    run: StepFn = _pass,
+    *,
+    mode: Mode = Mode.ANY,
+) -> Step:
+    """Return a fixture step carrying a Python body, so no shell file is discovered."""
+    return Step(number=number, name=name, run=run, mode=mode)
 
 
 def _invocation(
@@ -33,38 +73,20 @@ def _invocation(
 def _prepare_tree(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
-    steps: Sequence[tuple[str, str, str]],
-    *,
-    mode: str = "any",
+    steps: Sequence[Step],
 ) -> None:
     """Point the runner at a fixture tree and a fake preparation step.
 
-    Each item is ``(file name, display name, function body)``; the body decides
-    the verdict. ``mode`` is the mode every fixture step declares. Preparation
-    writes empty file lists, so no child touches the repository's own check state.
+    ``steps`` is the fixture table discovery returns; preparation hands back
+    empty file lists, so no child touches the repository's own check state.
     """
     monkeypatch.setenv("NO_COLOR", "1")
-    steps_dir = tmp_path / "check-steps"
-    steps_dir.mkdir()
-    for filename, name, body in steps:
-        write_step(
-            steps_dir,
-            filename,
-            name=name,
-            function=f"run_{Path(filename).stem.replace('-', '_')}",
-            body=body,
-            mode=mode,
-        )
-    discovered = discover(steps_dir)
     repo_root = tmp_path / "repo"
-    (repo_root / "src" / "scripts" / "checks").mkdir(parents=True)
-    (repo_root / "src" / "flake.nix").write_text("", encoding="utf-8")
-    monkeypatch.setattr(cli, "discover", lambda _checks_dir, _registered: discovered)
+    repo_root.mkdir()
+    monkeypatch.setattr(cli, "discover", lambda _checks_dir, _registered: tuple(steps))
     monkeypatch.setattr(cli, "_repository_root", lambda: repo_root)
     monkeypatch.setattr(
-        cli,
-        "prepare",
-        lambda _repo_root, _checks_dir, run_dir: write_files(run_dir),
+        cli, "prepare", lambda _repo_root, run_dir: write_files(run_dir)
     )
 
 
@@ -81,7 +103,7 @@ def test_a_registered_python_step_runs_and_reports_its_own_lines(
     (repo_root / "src" / "flake.nix").write_text("", encoding="utf-8")
     monkeypatch.setattr(cli, "_repository_root", lambda: repo_root)
     monkeypatch.setattr(
-        cli, "prepare", lambda _repo_root, _checks_dir, run_dir: write_files(run_dir)
+        cli, "prepare", lambda _repo_root, run_dir: write_files(run_dir)
     )
 
     def body(context: StepContext, _paths: tuple[str, ...]) -> int:
@@ -111,7 +133,7 @@ def test_a_passing_run_returns_zero(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """One passing fixture step exits 0 and reports its green row."""
-    _prepare_tree(monkeypatch, tmp_path, (("01-one.sh", "One", "return 0"),))
+    _prepare_tree(monkeypatch, tmp_path, (_step(1, "One"),))
 
     code = cli.main(_invocation())
 
@@ -133,8 +155,8 @@ def test_a_failing_step_returns_one(
         monkeypatch,
         tmp_path,
         (
-            ("01-one.sh", "One", "return 0"),
-            ("02-two.sh", "Two", "printf 'boom\\n'; return 3"),
+            _step(1, "One"),
+            _step(2, "Two", _boom),
         ),
     )
 
@@ -158,8 +180,8 @@ def test_only_steps_runs_the_named_step_and_marks_the_rest_skipped(
         monkeypatch,
         tmp_path,
         (
-            ("01-one.sh", "One", "return 0"),
-            ("02-two.sh", "Two", "return 0"),
+            _step(1, "One"),
+            _step(2, "Two"),
         ),
     )
 
@@ -183,8 +205,8 @@ def test_only_steps_accepts_the_equals_form(
         monkeypatch,
         tmp_path,
         (
-            ("01-one.sh", "One", "return 0"),
-            ("02-two.sh", "Two", "return 0"),
+            _step(1, "One"),
+            _step(2, "Two"),
         ),
     )
 
@@ -206,8 +228,8 @@ def test_the_global_only_steps_value_is_honoured(
         monkeypatch,
         tmp_path,
         (
-            ("01-one.sh", "One", "return 0"),
-            ("02-two.sh", "Two", "return 0"),
+            _step(1, "One"),
+            _step(2, "Two"),
         ),
     )
 
@@ -225,7 +247,7 @@ def test_an_unknown_step_number_exits_two(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """A number no step file declares is a usage error with the known list."""
-    _prepare_tree(monkeypatch, tmp_path, (("01-one.sh", "One", "return 0"),))
+    _prepare_tree(monkeypatch, tmp_path, (_step(1, "One"),))
 
     code = cli.main(_invocation("--only-steps", "09"))
 
@@ -243,7 +265,7 @@ def test_an_unsupported_argument_exits_two(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """The narrow surface rejects an argument it cannot honour."""
-    _prepare_tree(monkeypatch, tmp_path, (("01-one.sh", "One", "return 0"),))
+    _prepare_tree(monkeypatch, tmp_path, (_step(1, "One"),))
 
     code = cli.main(_invocation("--frobnicate"))
 
@@ -262,13 +284,7 @@ def test_a_positional_path_reaches_the_step_arguments(
     _prepare_tree(
         monkeypatch,
         tmp_path,
-        (
-            (
-                "01-one.sh",
-                "One",
-                '[[ "${STEP_CTX[HAS_ARGS]}" == "true" ]] && [[ "$2" == "AGENTS.md" ]]',
-            ),
-        ),
+        (_step(1, "One", _assert_paths(("AGENTS.md",))),),
     )
 
     code = cli.main(_invocation("AGENTS.md"))
@@ -288,7 +304,7 @@ def test_scoped_with_a_path_exits_zero(
     _prepare_tree(
         monkeypatch,
         tmp_path,
-        (("01-one.sh", "One", '[[ "$2" == "one.sh" ]]'),),
+        (_step(1, "One", _assert_paths(("one.sh",))),),
     )
 
     code = cli.main(_invocation("--scoped", "one.sh"))
@@ -312,7 +328,7 @@ def test_scoped_with_no_paths_is_an_empty_scope(
     (repo_root / "src" / "flake.nix").write_text("", encoding="utf-8")
     monkeypatch.setattr(cli, "_repository_root", lambda: repo_root)
     monkeypatch.setattr(
-        cli, "prepare", lambda _repo_root, _checks_dir, run_dir: write_files(run_dir)
+        cli, "prepare", lambda _repo_root, run_dir: write_files(run_dir)
     )
     seen: list[tuple[bool, tuple[str, ...]]] = []
 
@@ -345,9 +361,7 @@ def test_a_scoped_run_skips_a_whole_repository_step(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """A ``full`` step reads the whole tree, so a scoped run reports the reason."""
-    _prepare_tree(
-        monkeypatch, tmp_path, (("01-one.sh", "One", "return 0"),), mode="full"
-    )
+    _prepare_tree(monkeypatch, tmp_path, (_step(1, "One", mode=Mode.FULL),))
 
     code = cli.main(_invocation("--scoped"))
 
@@ -365,9 +379,7 @@ def test_a_whole_tree_run_runs_a_whole_repository_step(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """The same step runs when the caller narrowed nothing."""
-    _prepare_tree(
-        monkeypatch, tmp_path, (("01-one.sh", "One", "return 0"),), mode="full"
-    )
+    _prepare_tree(monkeypatch, tmp_path, (_step(1, "One", mode=Mode.FULL),))
 
     code = cli.main(_invocation())
 
@@ -384,9 +396,7 @@ def test_a_whole_tree_run_skips_a_step_that_needs_the_callers_paths(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """A ``scoped`` step needs a scope, so a whole-tree run does not start it."""
-    _prepare_tree(
-        monkeypatch, tmp_path, (("01-one.sh", "One", "return 0"),), mode="scoped"
-    )
+    _prepare_tree(monkeypatch, tmp_path, (_step(1, "One", mode=Mode.SCOPED),))
 
     code = cli.main(_invocation())
 
@@ -405,8 +415,7 @@ def test_a_scoped_run_runs_a_step_that_needs_the_callers_paths(
     _prepare_tree(
         monkeypatch,
         tmp_path,
-        (("01-one.sh", "One", '[[ "$2" == "AGENTS.md" ]]'),),
-        mode="scoped",
+        (_step(1, "One", _assert_paths(("AGENTS.md",)), mode=Mode.SCOPED),),
     )
 
     code = cli.main(_invocation("AGENTS.md"))
@@ -423,9 +432,7 @@ def test_naming_a_whole_repository_step_runs_it_in_a_scoped_run(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """Selection comes before the mode, as it did in ``step-runner.sh``."""
-    _prepare_tree(
-        monkeypatch, tmp_path, (("01-one.sh", "One", "return 0"),), mode="full"
-    )
+    _prepare_tree(monkeypatch, tmp_path, (_step(1, "One", mode=Mode.FULL),))
 
     code = cli.main(_invocation("--scoped", "--only-steps", "01"))
 
@@ -453,7 +460,7 @@ def test_the_registry_steps_run_only_when_the_whole_tree_is_in_scope(
     (repo_root / "src" / "flake.nix").write_text("", encoding="utf-8")
     monkeypatch.setattr(cli, "_repository_root", lambda: repo_root)
     monkeypatch.setattr(
-        cli, "prepare", lambda _repo_root, _checks_dir, run_dir: write_files(run_dir)
+        cli, "prepare", lambda _repo_root, run_dir: write_files(run_dir)
     )
     registry_steps = tuple(
         step for step in registered_steps() if step.number in (8, 15)
@@ -506,7 +513,7 @@ def test_an_unsupported_global_flag_exits_two(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """A flag dispatch accepted but the runner cannot honour is reported, not ignored."""
-    _prepare_tree(monkeypatch, tmp_path, (("01-one.sh", "One", "return 0"),))
+    _prepare_tree(monkeypatch, tmp_path, (_step(1, "One"),))
 
     code = cli.main(_invocation(flags=frozenset({"verbose"})))
 
@@ -525,8 +532,8 @@ def test_scoped_is_accepted_in_both_invocation_forms(
         monkeypatch,
         tmp_path,
         (
-            ("01-one.sh", "One", "return 0"),
-            ("02-two.sh", "Two", "return 0"),
+            _step(1, "One"),
+            _step(2, "Two"),
         ),
     )
 
@@ -552,8 +559,8 @@ def test_list_steps_prints_numbers_and_names_and_runs_nothing(
         monkeypatch,
         tmp_path,
         (
-            ("01-one.sh", "One", "return 0"),
-            ("02-two.sh", "Two", "return 0"),
+            _step(1, "One"),
+            _step(2, "Two"),
         ),
     )
 
@@ -571,7 +578,7 @@ def test_the_list_steps_flag_from_dispatch_is_honoured(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """Dispatch may consume ``--list-steps`` before the command; it still applies."""
-    _prepare_tree(monkeypatch, tmp_path, (("01-one.sh", "One", "return 0"),))
+    _prepare_tree(monkeypatch, tmp_path, (_step(1, "One"),))
 
     code = cli.main(_invocation(flags=frozenset({"list-steps"})))
 
@@ -631,7 +638,7 @@ def test_a_fired_timeout_fails_the_run(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """The environment deadline reaches the child and a breach fails the run."""
-    _prepare_tree(monkeypatch, tmp_path, (("01-slow.sh", "Slow", "sleep 5"),))
+    _prepare_tree(monkeypatch, tmp_path, (_step(1, "Slow", _sleep),))
     monkeypatch.setenv("NUCLEUS_STEP_TIMEOUT", "1")
 
     code = cli.main(_invocation())

@@ -50,19 +50,17 @@ def write_step(
 
 
 def write_files(directory: Path) -> Files:
-    """Create the run files a step child reads and return them."""
-    cache = directory / "cache"
+    """Create the run directory a step writes into and return the prepared state."""
     wave = directory / "wave"
-    cache.mkdir(parents=True, exist_ok=True)
     wave.mkdir(parents=True, exist_ok=True)
-    for name in (
-        "CACHED_NIX_FILES",
-        "CACHED_YAML_FILES",
-        "CACHED_JSON_FILES",
-        "CACHED_SHELL_FILES",
-    ):
-        (cache / name).write_bytes(b"")
-    return Files(cache=cache, wave=wave, nix_config="")
+    return Files(
+        wave=wave,
+        nix_config="",
+        cached_nix_paths=(),
+        cached_yaml_paths=(),
+        cached_json_paths=(),
+        cached_shell_paths=(),
+    )
 
 
 def isolated_registry(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -94,7 +92,6 @@ def make_context(
     return StepContext(
         number=number,
         repo_root=root,
-        cache=tmp_path / "cache",
         wave=tmp_path / "wave",
         nix_config=nix_config,
         has_args=has_args,

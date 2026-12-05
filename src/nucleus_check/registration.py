@@ -33,20 +33,18 @@ class StepContext:
 
     ``number`` is the step's two-digit position, which the F2 marker prefixes to
     every line the step writes. ``repo_root`` is the checkout the step operates
-    on, and ``cache``, ``wave``, and ``nix_config`` are the prepared run state
-    the shell child also received. ``has_args`` says whether the caller scoped
-    the run, by paths or by ``--scoped``, which is what tells a whole-tree run
-    from a scoped one; a scoped run that named no paths is a scope that is empty.
-    The four ``*_paths`` lists are the caller's paths split by extension,
-    and the four ``cached_*_paths`` lists are the prepared whole-tree
-    discoveries, both exactly as ``STEP_CTX`` held them. ``deadline`` is the
-    ``time.monotonic()`` instant the step must finish by, or ``None`` when the
-    run set no limit.
+    on, and ``wave`` and ``nix_config`` are the prepared run state. ``has_args``
+    says whether the caller scoped the run, by paths or by ``--scoped``, which is
+    what tells a whole-tree run from a scoped one; a scoped run that named no
+    paths is a scope that is empty. The four ``*_paths`` lists are the caller's
+    paths split by extension, and the four ``cached_*_paths`` lists are the
+    prepared whole-tree discoveries, both exactly as ``STEP_CTX`` held them.
+    ``deadline`` is the ``time.monotonic()`` instant the step must finish by, or
+    ``None`` when the run set no limit.
     """
 
     number: int
     repo_root: Path
-    cache: Path
     wave: Path
     nix_config: str
     has_args: bool

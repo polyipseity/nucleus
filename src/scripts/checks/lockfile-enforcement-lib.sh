@@ -4,7 +4,7 @@
 # Windows-only pin is never reported as drift on macOS. verify_installed_versions
 # is the standalone entry point.
 #
-# Requires: say, warn, error (from lib.sh / check-lib.sh) and jq on PATH.
+# Requires: say, warn, error (from lib.sh) and jq on PATH.
 
 # Package names this host manages, from the shared registry. An unreadable
 # registry is fatal: a silent fallback would re-introduce cross-host false drift.

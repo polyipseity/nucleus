@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Gitignore-aware denylist library for POSIX shell, sourced by step-runner.sh
-# and check-lib.sh. filter_gitignored drops the paths git ignores;
+# and nix-test-eval.sh. filter_gitignored drops the paths git ignores;
 # find_git_tracked runs find through the same filter.
 #
 # Guard against re-sourcing.
