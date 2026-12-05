@@ -624,7 +624,6 @@ while IFS='|' read -r _cmd _script _anchor _which _ps1 _mechanism; do
 done <<'SUBCOMMAND_SOURCES'
 svc|scripts/svc.sh|case "$action" in|first|scripts/svc.ps1|validateset
 config|scripts/config.sh|case "${1:-}" in|first|scripts/config.ps1|switch:switch ($Command) {
-logs|scripts/logs.sh|  case "$_logs_action" in|last|scripts/logs.ps1|validateset
 vm|scripts/vm.sh|case "$action" in|first|scripts/vm.ps1|validateset
 SUBCOMMAND_SOURCES
 if [ "$_subcommand_ok" -eq 1 ]; then
@@ -656,6 +655,21 @@ if [ -n "$_gc_spec" ] && [ "$_gc_spec" = "$_gc_zsh" ] && [ "$_gc_zsh" = "$_gc_pr
 else
   assert_fail "gen-completions: gc subcommand lists" \
     "spec: [${_gc_spec//$'\n'/ }]|zsh: [${_gc_zsh//$'\n'/ }]|profile.ps1: [${_gc_profile//$'\n'/ }]|gc.ps1: [${_gc_app//$'\n'/ }]"
+fi
+
+# logs is a ported Python command too, so its dispatch also lives in the CLI
+# spec. Compare the spec, the generated zsh completion, the profile.ps1
+# completer list, and logs.ps1's own $ValidActions, which the shell-dispatch row
+# used to check.
+_logs_spec="$(jq -r '.apps[] | select(.name == "logs") | .subcommands[].name' "$REPO_ROOT/src/modules/completions/nucleus-cli-spec.json" | LC_ALL=C sort)"
+_logs_zsh="$(_completion_subcommand_labels "$_COMPLETIONS_DIR/_nucleus-logs" | LC_ALL=C sort)"
+_logs_profile="$(_profile_subcommand_labels logs | LC_ALL=C sort)"
+_logs_app="$(_validate_set_labels scripts/logs.ps1 | LC_ALL=C sort)"
+if [ -n "$_logs_spec" ] && [ "$_logs_spec" = "$_logs_zsh" ] && [ "$_logs_zsh" = "$_logs_profile" ] && [ "$_logs_profile" = "$_logs_app" ]; then
+  assert_pass "gen-completions: logs subcommand lists match the spec, zsh completion, profile.ps1, and logs.ps1"
+else
+  assert_fail "gen-completions: logs subcommand lists" \
+    "spec: [${_logs_spec//$'\n'/ }]|zsh: [${_logs_zsh//$'\n'/ }]|profile.ps1: [${_logs_profile//$'\n'/ }]|logs.ps1: [${_logs_app//$'\n'/ }]"
 fi
 
 # 15b. E2: every schema valueSource token has a generator arm (representative coverage).

@@ -10,7 +10,7 @@
 # shared tree, and every app built from it, on any edit under src/).
 #
 # Representative packages:
-#   - nucleus-logs          (scripts/-prefixed entry: scripts/logs)
+#   - nucleus-cloud         (scripts/-prefixed entry: scripts/cloud)
 #   - nucleus-apply         (ported Python command: text= wrapper)
 #   - nucleus-bootstrap     (ported Python command: text= wrapper)
 #   - nucleus-check         (pwsh subcommand: text= wrapper, no scriptName)
@@ -48,7 +48,6 @@ declare -a LAYOUT_PACKAGES=(
 declare -A ENTRY_SCRIPT=(
   ["nucleus-ai"]=scripts/ai.sh
   ["nucleus-config"]=scripts/config.sh
-  ["nucleus-logs"]=scripts/logs.sh
   ["nucleus-svc"]=scripts/svc.sh
   ["nucleus-update"]=scripts/update.sh
   ["nucleus-vm"]=scripts/vm.sh
@@ -61,6 +60,7 @@ declare -A TEXT_PKG=(
   ["nucleus-bootstrap"]=1
   ["nucleus-check"]=1
   ["nucleus-gc"]=1
+  ["nucleus-logs"]=1
   ["nucleus-test"]=1
   ["nucleus-utils"]=1
 )

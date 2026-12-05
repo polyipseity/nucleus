@@ -1,4 +1,6 @@
-"""The ``nucleus logs`` command."""
+"""The ``nucleus logs`` command: append, inspect, rotate, and expire JSONL logs."""
 
-"""Public API of this module (empty)."""
-__all__ = ()
+from nucleus_logs.cli import main
+
+"""Public API of this module."""
+__all__ = ("main",)
