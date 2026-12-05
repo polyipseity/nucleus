@@ -27,8 +27,12 @@ __all__ = ()
 """The dummy key fixtures, composed so this file is not its own finding."""
 _KEY_PREFIX = "sk-"
 
-"""One unregistered key: the prefix plus a body the registry never declares."""
-_UNREGISTERED = _KEY_PREFIX + "nuc-abcd"
+"""One unregistered key: the prefix plus a body the registry never declares.
+
+WHY the long body: a literal is key-shaped only with the body a real key carries,
+so a short one is a documented shape rather than a key and is not a finding.
+"""
+_UNREGISTERED = _KEY_PREFIX + "nuc-" + "a" * 64
 
 """The repository root these tests read the live tree through."""
 _REPO = Path(__file__).resolve().parents[2]
@@ -147,9 +151,9 @@ def _release_fixture(
 ) -> None:
     """Write a release-age declaration that agrees with its consumers.
 
-    The settings fixture declares no ``npm:`` pin, because the pi parity rule
-    reports every pin a settings file does declare; a case that wants the finding
-    passes ``settings``.
+    The two pin lists agree by default, because the pi parity rule compares them
+    both ways now; a case that wants a finding passes ``settings`` without
+    ``lock``, or a lock pin with no settings entry.
     """
     _write(
         root,
@@ -165,7 +169,7 @@ def _release_fixture(
     _write(root, "src/users/default/uv/uv.toml", f'exclude-newer = "{uv}"\n')
     packages = "[]" if settings is None else f'["{settings}"]'
     _write(root, "src/users/default/pi/settings.json", f'{{"packages": {packages}}}\n')
-    pins = '{"probe": "1.0.0"}' if lock else "{}"
+    pins = '{"probe": "1.0.0"}' if lock and settings is not None else "{}"
     _write(root, "src/lockfiles/lockfile.json", f'{{"pi": {pins}}}\n')
 
 
@@ -1085,19 +1089,33 @@ def test_pi_pins_that_disagree_are_reported(
     )
 
 
-def test_an_aligned_settings_pin_is_still_reported(
+def test_an_aligned_settings_pin_passes(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """The rule reports any settings pin, because the lock side was never read.
+    """Both sides are read, so a pin the lockfile also carries is agreement.
 
     The shell built the lock side with a ``jq`` program whose ``\\.`` escape jq
-    rejects, so jq exited 3 and printed nothing and the lock list was empty on
-    every run. This tree's settings file declares pins that its lockfile carries
-    exactly, and the shell still reported the mismatch; this fixture is that
-    shape, and it is the case the port must reproduce.
+    rejects, so jq exited 3 and printed nothing, and every pin looked unpaired.
+    That program is gone with the PowerShell twin, so the comparison is now the
+    one the two files describe.
     """
     _release_fixture(tmp_path, settings="npm:probe@1.0.0")
+
+    failed = _release_report(tmp_path)
+
+    captured = capsys.readouterr()
+    assert not failed
+    assert "pi parity" not in captured.err
+
+
+def test_a_lockfile_pin_with_no_settings_entry_is_reported(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A pin only the lockfile carries is drift the other direction."""
+    _release_fixture(tmp_path)
+    _write(tmp_path, "src/lockfiles/lockfile.json", '{"pi": {"probe": "1.0.0"}}\n')
 
     failed = _release_report(tmp_path)
 

@@ -94,8 +94,14 @@ def run(context: StepContext, paths: tuple[str, ...]) -> int:
 """The registry every hard-coded ``sk-`` literal must be declared in."""
 _DUMMY_REGISTRY = "src/modules/dummy-keys.json"
 
-"""A hard-coded API key literal, which may only be a registered dummy value."""
-_DUMMY_LITERAL = re.compile(r"\bsk-[A-Za-z0-9-]{4,}")
+"""A hard-coded API key literal, which may only be a registered dummy value.
+
+WHY the length floor: the short form matched the documented *shape* of a key —
+`sk-nuc-` followed by a placeholder — and flagged the instructions that teach
+it. A real key carries 64 base64 characters after the prefix, so a run that
+short cannot be one.
+"""
+_DUMMY_LITERAL = re.compile(r"\bsk-[A-Za-z0-9-]{20,}")
 
 """The path prefixes whose files are not policy targets."""
 _DUMMY_EXCLUDED_PREFIXES = ("src/secrets/", "vendor/", "tests/fixtures/")
@@ -942,13 +948,28 @@ def _pi_pins_differ(tree: Tree) -> bool:
         for package in packages
         if isinstance(package, str) and package.startswith("npm:")
     )
-    # WHY: `lockfile.json` contributed no pin, because the program that read it
-    #   exited without output. Correcting the comparison here would put this
-    #   runner's step 13 out of step with the PowerShell twin and with the
-    #   output the shell step printed, so the empty side stays until all three
-    #   lanes are fixed together.
-    locked: tuple[str, ...] = ()
-    return tuple(pinned) != locked
+    # WHY the lock side is read now: the shell never read it, because its `jq`
+    #   program carried an escape jq rejects, and the port reproduced that while
+    #   the PowerShell twin still held the third lane. That twin is gone, so the
+    #   rule can finally compare the two lists the files actually carry.
+    locked = sorted(_pi_lockfile_pins(tree))
+    return tuple(pinned) != tuple(locked)
+
+
+def _pi_lockfile_pins(tree: Tree) -> tuple[str, ...]:
+    """Return the ``npm:`` pins ``lockfile.json`` declares for pi."""
+    payload = _load_object(tree, _LOCKFILE)
+    entries = payload.get("pi")
+    if entries is None:
+        return ()
+    if not isinstance(entries, Mapping):
+        raise _DataError(f"{_LOCKFILE}: pi is not an object")
+    pins: list[str] = []
+    for name, version in _object(entries, where=f"{_LOCKFILE}: pi").items():
+        if not isinstance(version, str):
+            raise _DataError(f"{_LOCKFILE}: pi {name} has no string version")
+        pins.append(f"npm:{name}@{version}")
+    return tuple(pins)
 
 
 # --- upstream workaround staleness --------------------------------------------
