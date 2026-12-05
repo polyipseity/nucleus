@@ -27,6 +27,7 @@ real step uses. Each answer is one environment variable, which keeps a test's
 arrangement next to the assertion it supports.
 """
 _STUB = """#!/usr/bin/env python
+import json
 import os
 import sys
 
@@ -41,6 +42,10 @@ if log:
 def value(name):
     return os.environ.get(name, "")
 
+if os.environ.get("STUB_ENV_LOG"):
+    with open(os.environ["STUB_ENV_LOG"], "a", encoding="utf-8") as handle:
+        handle.write(json.dumps([line, value("NIX_CONFIG")]) + "\\n")
+
 
 for prefix in value("STUB_FAIL").splitlines():
     if prefix and line.startswith(prefix):
@@ -48,7 +53,7 @@ for prefix in value("STUB_FAIL").splitlines():
         sys.exit(1)
 
 if line == "config show system":
-    print(value("STUB_SYSTEM") or "aarch64-darwin")
+    print(value("STUB_SYSTEM"))
     sys.exit(0)
 if line == "config show lazy-trees":
     sys.stderr.write(value("STUB_PROBE_STDERR"))
@@ -139,6 +144,7 @@ def _fixture(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("NUCLEUS_HOST", "MacBook")
     monkeypatch.delenv("NUCLEUS_PINNED_NIXPKGS", raising=False)
     monkeypatch.setenv("STUB_LOG", str(tmp_path / "nix.log"))
+    monkeypatch.setenv("STUB_ENV_LOG", str(tmp_path / "nix-env.log"))
     monkeypatch.setenv("STUB_SYSTEM", "aarch64-darwin")
     monkeypatch.setenv("STUB_FLAKE_INPUTS", str(flake_inputs))
     monkeypatch.setenv("STUB_APPS", str(tmp_path / "apps.json"))
@@ -164,6 +170,19 @@ def _recorded(tmp_path: Path) -> tuple[str, ...]:
     except OSError:
         return ()
     return tuple(line for line in text.splitlines() if line)
+
+
+def _recorded_configs(tmp_path: Path) -> tuple[tuple[str, str], ...]:
+    """Return each recorded call with the ``NIX_CONFIG`` its child inherited."""
+    try:
+        text = (tmp_path / "nix-env.log").read_text(encoding="utf-8")
+    except OSError:
+        return ()
+    recorded: list[tuple[str, str]] = []
+    for line in text.splitlines():
+        entry = json.loads(line)
+        recorded.append((entry[0], entry[1]))
+    return tuple(recorded)
 
 
 def test_step_03_passes_every_phase_and_reports_its_timings(
@@ -534,3 +553,103 @@ def test_step_03_reports_nixf_tidy_issues_with_their_file(
     captured = capsys.readouterr()
     assert code == 1
     assert "src/one.nix: W01: bad binding" in captured.err
+
+
+def test_step_03_reports_a_failed_system_probe_and_evaluates_no_attribute(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A probe that names no system is reported, never turned into an attribute path."""
+    root = _fixture(tmp_path, monkeypatch)
+    monkeypatch.setenv("STUB_FAIL", "config show system")
+    monkeypatch.setenv(
+        "STUB_FAIL_STDERR",
+        "error: opening lock file '/nix/var/nix/db/big-lock': Permission denied\n",
+    )
+
+    code = nix_flake_eval.run(_context(root), ())
+
+    captured = capsys.readouterr()
+    assert code == 1
+    assert "nix config show system failed (exit 1)" in captured.err
+    assert "Permission denied" in captured.err
+    assert "path:./src#packages." not in captured.err
+    assert ".drvPath" not in captured.err
+    assert "nix devShell evaluation passed." not in captured.out
+    assert "nix eval devShells." not in captured.out
+    recorded = _recorded(tmp_path)
+    assert not any(call.startswith("eval path:./src#packages.") for call in recorded)
+    assert not any(
+        call.startswith("eval --raw path:./src#devShells") for call in recorded
+    )
+    assert (
+        "winget allow-list freshness not checked: nix config show system"
+        in captured.out
+    )
+
+
+def test_step_03_reports_a_probe_that_names_no_system(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A probe that exits zero with empty output is broken too, not evaluated."""
+    root = _fixture(tmp_path, monkeypatch)
+    monkeypatch.setenv("STUB_SYSTEM", "")
+
+    code = nix_flake_eval.run(_context(root), ())
+
+    captured = capsys.readouterr()
+    assert code == 1
+    assert "nix config show system printed no system" in captured.err
+    assert "path:./src#packages." not in captured.err
+
+
+def test_step_03_prints_a_failed_nixf_tidy_run_own_output(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A failing lint run names the file and exit, then prints what it said."""
+    root = _fixture(tmp_path, monkeypatch)
+    _write(root / "src/one.nix", "{ }\n")
+    monkeypatch.setenv("STUB_NIXF_RC", "1")
+    monkeypatch.setenv("STUB_NIXF_OUT", "partial output\n")
+    monkeypatch.setenv("STUB_NIXF_STDERR", "error: parse error at 1:1\n")
+    context = make_context(root, number=3, cached_nix_paths=("src/one.nix",))
+
+    code = nix_flake_eval.run(context, ())
+
+    captured = capsys.readouterr()
+    assert code == 1
+    assert "src/one.nix: nixf-tidy failed (exit 1):" in captured.err
+    assert "partial output" in captured.err
+    assert "error: parse error at 1:1" in captured.err
+    assert "nixf-tidy lint passed." not in captured.out
+
+
+def test_step_03_hermetic_phase_inherits_the_runner_nix_config(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The hermetic child reads the session's config, including what the step added."""
+    root = _fixture(tmp_path, monkeypatch)
+    session = nix_flake_eval._Session(_context(root))
+    session.environment["NIX_CONFIG"] = "connect-timeout = 5\neval-cache = false"
+
+    assert nix_flake_eval._hermetic(session) is True
+
+    captured = capsys.readouterr()
+    assert "hermetic eval: darwin toplevel passed" in captured.out
+    inherited = {
+        line: config
+        for line, config in _recorded_configs(tmp_path)
+        if line.startswith("eval --raw ./src#")
+    }
+    assert set(inherited) == {
+        "eval --raw ./src#darwinConfigurations.MacBook.config.system.build.toplevel.drvPath",
+        "eval --raw ./src#nixosConfigurations.NixOS.config.system.build.toplevel.drvPath",
+    }
+    assert set(inherited.values()) == {"connect-timeout = 5\neval-cache = false"}

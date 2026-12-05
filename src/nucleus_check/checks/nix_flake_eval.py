@@ -111,7 +111,13 @@ def run(context: StepContext, paths: tuple[str, ...]) -> int:
             failed = True
         if not _nucleus_apps(session):
             failed = True
-        if not _winget(session, system):
+        if system is None:
+            report.print_step_message(
+                context,
+                "winget allow-list freshness not checked: nix config show system "
+                "named no host system.",
+            )
+        elif not _winget(session, system):
             failed = True
         if not _hermetic(session):
             failed = True
@@ -196,15 +202,33 @@ def _pin(session: _Session) -> bool:
     return ok
 
 
-def _flake_eval(session: _Session) -> tuple[bool, str]:
+def _flake_eval(session: _Session) -> tuple[bool, str | None]:
     """Evaluate the package set and the dev shell for this host's system.
 
-    Returns the phase verdict and the system either way, because the winget
-    phase decides from that system whether its derivation is buildable here.
+    Returns the phase verdict and the system, because the winget phase decides
+    from that system whether its derivation is buildable here. ``None`` means
+    the probe named no system, and then no attribute below it is evaluated: an
+    attribute keyed by an empty system fails on the attribute path, which names
+    the wrong cause.
     """
     started = time.monotonic()
     shown = _run_nix(session, ("nix", "config", "show", "system"))
     system = shown.stdout.strip()
+    if not shown.ok:
+        report.print_step_error(
+            session.context,
+            f"nix config show system failed (exit {shown.returncode}): cannot "
+            "evaluate the package set or the dev shell without a host system:",
+        )
+        _raw(shown.stderr)
+        return False, None
+    if not system:
+        report.print_step_error(
+            session.context,
+            "nix config show system printed no system: cannot evaluate the "
+            "package set or the dev shell without one",
+        )
+        return False, None
     packages = _run_nix(session, ("nix", "eval", f"path:./src#packages.{system}"))
     ok = packages.ok
     if ok:
@@ -213,8 +237,7 @@ def _flake_eval(session: _Session) -> tuple[bool, str]:
         _raw(packages.stdout + packages.stderr)
     report.print_step_message(
         session.context,
-        f"nix-flake-eval: nix eval packages.{system or 'unknown'}: "
-        f"{_duration(started)}",
+        f"nix-flake-eval: nix eval packages.{system}: {_duration(started)}",
     )
 
     started = time.monotonic()
@@ -233,8 +256,8 @@ def _flake_eval(session: _Session) -> tuple[bool, str]:
         report.print_step_message(session.context, "nix devShell evaluation passed.")
     report.print_step_message(
         session.context,
-        f"nix-flake-eval: nix eval devShells.{system or 'unknown'}"
-        f".default.drvPath: {_duration(started)}",
+        f"nix-flake-eval: nix eval devShells.{system}.default.drvPath: "
+        f"{_duration(started)}",
     )
     return ok, system
 
@@ -351,13 +374,7 @@ def _hermetic(session: _Session) -> bool:
     evaluation must register the paths it produces for a cold store.
     """
     context = session.context
-    if context.has_args and not context.nix_paths:
-        report.print_step_message(
-            context, "0 Nix files in scope — nothing to evaluate hermetically."
-        )
-        return True
     environment = dict(session.environment)
-    environment["NIX_CONFIG"] = context.nix_config
     environment.pop("NUCLEUS_REPO_ROOT", None)
     ok = True
     for target, attribute in _HERMETIC_TARGETS:
@@ -418,7 +435,11 @@ def _nixf_tidy(session: _Session) -> bool:
         # helper has no stdin argument, so the redirection stays one tiny form.
         completed = session.call(("bash", "-c", 'nixf-tidy < "$1"', "_", relative))
         if not completed.ok:
-            report.print_step_error(context, f"{relative}: nixf-tidy failed")
+            report.print_step_error(
+                context,
+                f"{relative}: nixf-tidy failed (exit {completed.returncode}):",
+            )
+            _raw(completed.stdout + completed.stderr)
             failed += 1
             continue
         try:
