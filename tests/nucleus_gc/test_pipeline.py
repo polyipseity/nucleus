@@ -1,5 +1,6 @@
 """Tests for the ordered gc pipeline, its dry-run text, and its failure report."""
 
+from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
@@ -186,7 +187,7 @@ def test_root_scheduler_runs_duperemove_then_the_user_pass(
         nixgc, "duperemove", lambda _root, *, dry_run: order.append("duperemove") or 0
     )
 
-    def dispatch(_root: object) -> int:
+    def dispatch(_root: object, _arguments: object) -> int:
         """Record the dispatched user pass and succeed."""
         order.append("dispatch")
         return 0
@@ -206,7 +207,7 @@ def test_root_scheduler_aborts_when_the_user_pass_fails(
     monkeypatch.setattr(context, "is_root", lambda: True)
     monkeypatch.setenv("NUCLEUS_USERNAME", "admin")
     monkeypatch.setattr(nixgc, "duperemove", lambda _root, *, dry_run: 0)
-    monkeypatch.setattr(cli, "_dispatch_user", lambda _root: 5)
+    monkeypatch.setattr(cli, "_dispatch_user", lambda _root, _arguments: 5)
     arguments = tuple(token for token in DISABLE if token != "--no-duperemove-gc")
     assert _run(*arguments) == 5
     assert capsys.readouterr().out == ""
@@ -221,6 +222,70 @@ def test_system_expiry_aborts_on_a_nix_env_failure(
     monkeypatch.setattr(cli, "_SYSTEM_PROFILES", (system,))
     monkeypatch.setattr(nixgc, "expire_generations", lambda *args, **kwargs: 4)
     arguments = tuple(token for token in DISABLE if token != "--no-system-gc")
+    assert _run(*arguments) == 4
+
+
+def test_root_scheduler_forwards_its_flags_to_the_user_pass(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A root-scheduled dry run re-runs the user pass as a dry run too."""
+    monkeypatch.setattr(context, "is_root", lambda: True)
+    monkeypatch.setenv("NUCLEUS_USERNAME", "admin")
+    recorded: list[tuple[str, ...]] = []
+
+    def forward(argv: Sequence[str], **_options: object) -> int:
+        """Record the dispatched argv instead of running it."""
+        recorded.append(tuple(argv))
+        return 0
+
+    monkeypatch.setattr(cli.runner, "forward", forward)
+    arguments = (*DISABLE, "--dry-run")
+    assert _run(*arguments) == 0
+    (dispatch,) = recorded
+    assert dispatch[:10] == (
+        "sudo",
+        "-u",
+        "admin",
+        "-H",
+        "env",
+        "NUCLEUS_GC_USER_ONLY=true",
+        f"NUCLEUS_REPO_ROOT={repo}",
+        f"REPO_ROOT={repo}",
+        "NIX_CONFIG=experimental-features = nix-command flakes\nmin-free = 0",
+        str(repo / "scripts" / "gc.sh"),
+    )
+    assert dispatch[10:] == arguments
+
+
+def test_dispatched_pass_keeps_a_spaced_argument_whole(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An argument carrying a space stays a single argv entry."""
+    monkeypatch.setenv("NUCLEUS_USERNAME", "admin")
+    recorded: list[tuple[str, ...]] = []
+
+    def forward(argv: Sequence[str], **_options: object) -> int:
+        """Record the dispatched argv instead of running it."""
+        recorded.append(tuple(argv))
+        return 0
+
+    monkeypatch.setattr(cli.runner, "forward", forward)
+    assert cli._dispatch_user(repo, ("--note", "two words")) == 0
+    assert recorded[0][-2:] == ("--note", "two words")
+
+
+def test_home_manager_expiry_aborts_on_a_nix_env_failure(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A failing HM generation expiry ends the run, as it did under ``set -e``."""
+    home = tmp_path / "home"
+    profile = home / ".local" / "state" / "nix" / "profiles" / "home-manager"
+    profile.parent.mkdir(parents=True)
+    profile.write_text("")
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setattr(context, "login_name", lambda: "admin")
+    monkeypatch.setattr(nixgc, "expire_generations", lambda *args, **kwargs: 4)
+    arguments = tuple(token for token in DISABLE if token != "--no-hm-gc")
     assert _run(*arguments) == 4
 
 
@@ -280,7 +345,7 @@ def test_duperemove_failure_is_summarised(
     monkeypatch.setattr(context, "is_root", lambda: True)
     monkeypatch.setenv("NUCLEUS_USERNAME", "admin")
     monkeypatch.setattr(nixgc, "duperemove", lambda _root, *, dry_run: 1)
-    monkeypatch.setattr(cli, "_dispatch_user", lambda _root: 0)
+    monkeypatch.setattr(cli, "_dispatch_user", lambda _root, _arguments: 0)
     arguments = tuple(token for token in DISABLE if token != "--no-duperemove-gc")
     assert _run(*arguments) == 1
     assert capsys.readouterr().err.splitlines()[-1] == (

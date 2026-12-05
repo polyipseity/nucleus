@@ -118,7 +118,7 @@ def _dispatch(arguments: Sequence[str]) -> int:
         case "preferences":
             return _preferences(rest)
         case _:
-            return _pipeline(options.parse(arguments))
+            return _pipeline(options.parse(arguments), arguments)
 
 
 def _delegate_logs(arguments: Sequence[str]) -> int:
@@ -162,8 +162,12 @@ def _preferences(arguments: Sequence[str]) -> int:
     return runner.forward((str(script),))
 
 
-def _pipeline(flags: Options) -> int:
-    """Run the ordered GC steps and report the steps that failed."""
+def _pipeline(flags: Options, arguments: Sequence[str]) -> int:
+    """Run the ordered GC steps and report the steps that failed.
+
+    ``arguments`` are the flags as typed, forwarded unchanged to the user pass
+    a root scheduler dispatches.
+    """
     if flags.help:
         sys.stdout.write(_USAGE)
         return 0
@@ -193,9 +197,11 @@ def _pipeline(flags: Options) -> int:
         if status:
             return status
     if flags.hm_gc:
-        _expire_home_manager(
+        status = _expire_home_manager(
             schedule, dry_run=flags.dry_run, root_scheduler=root_scheduler
         )
+        if status:
+            return status
     if flags.nix_artifacts_gc:
         if flags.dry_run:
             console.dry_run("would remove stale Nix build result symlinks")
@@ -220,7 +226,7 @@ def _pipeline(flags: Options) -> int:
             failures.append("duperemove-store")
     skip_user = root_scheduler
     if root_scheduler:
-        status = _dispatch_user(root)
+        status = _dispatch_user(root, arguments)
         if status:
             return status
     if not skip_user and flags.wallpaper_gc:
@@ -302,7 +308,7 @@ def _expire_system(schedule: Schedule, *, dry_run: bool) -> int:
 
 def _expire_home_manager(
     schedule: Schedule, *, dry_run: bool, root_scheduler: bool
-) -> None:
+) -> int:
     """Expire Home Manager generations, as the invoking user unless root schedules."""
     target = os.environ.get("NUCLEUS_USERNAME") if root_scheduler else None
     if target is None:
@@ -314,10 +320,10 @@ def _expire_home_manager(
     profile = _hm_profile(home, username)
     if profile is None:
         console.say("no Home Manager profile found; skipping HM generation expiry")
-        return
-    # WHY the status is ignored: the shell ran this body in a child shell without
-    # errexit, so a failing nix-env there never ended the run.
-    nixgc.expire_generations(
+        return 0
+    # WHY this status ends the run: the shell called the expiry body unguarded
+    # under ``set -e``, so a failing nix-env stopped it there too.
+    return nixgc.expire_generations(
         profile,
         schedule.hm_generations_keep,
         schedule.hm_expiry,
@@ -335,7 +341,7 @@ def _hm_profile(home: Path, username: str) -> Path | None:
     return next((candidate for candidate in candidates if candidate.exists()), None)
 
 
-def _dispatch_user(root: Path) -> int:
+def _dispatch_user(root: Path, arguments: Sequence[str]) -> int:
     """Run the user-scope pass as the recorded user after the root-only steps."""
     username = os.environ["NUCLEUS_USERNAME"]
     return runner.forward(
@@ -350,5 +356,6 @@ def _dispatch_user(root: Path) -> int:
             f"REPO_ROOT={root}",
             f"NIX_CONFIG={os.environ.get('NIX_CONFIG', '')}",
             str(root / "scripts" / "gc.sh"),
+            *arguments,
         )
     )
