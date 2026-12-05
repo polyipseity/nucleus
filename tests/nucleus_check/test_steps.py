@@ -143,7 +143,7 @@ def test_discovery_rejects_a_step_file_it_cannot_read(
 def test_discovery_ignores_the_mode_bit_and_the_first_line(
     tmp_path: Path, mode: int, first_line: str
 ) -> None:
-    """The child runs a step as ``bash <file>``, so neither bit nor line decides."""
+    """Nothing sources a step file, so neither the mode bit nor the line decides."""
     path = write_step(tmp_path, "01-mode.sh", name="Mode", function="run_mode")
     path.write_text(
         first_line + "\n" + path.read_text(encoding="utf-8"), encoding="utf-8"

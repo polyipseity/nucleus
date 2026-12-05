@@ -1,14 +1,14 @@
 """Step records, discovery of the numbered steps, and selection.
 
-The shell runner discovers a step by sourcing its file, which calls
-``register_step``; Python cannot source shell, so discovery reads the same
-declaration and validates it before anything runs. The declaration names the
-step, the function the child calls, and the applicability tokens the shell
-runner used, so a malformed or duplicated step file fails loudly instead of
-disappearing from the run. A ported step is registered from
-``nucleus_check.checks`` instead of declaring itself in a file, and the two
-kinds share one record so selection, the mode, the deadline, and the table do
-not care which one a number names.
+A step file declares its step through ``register_step``, and Python cannot
+source shell, so discovery reads that declaration and validates it before
+anything runs. The declaration names the step, the function it registers, and
+the applicability tokens, so a malformed or duplicated step file fails loudly
+instead of disappearing from the run. Every live step is ported and registered
+from ``nucleus_check.checks``; a numbered file that declares a step still
+becomes a record that cannot run, and the two kinds share one record so
+selection, the mode, the deadline, and the table do not care which one a number
+names.
 
 The mode is the runner's decision, taken here rather than in a step body:
 ``step-runner.sh`` asked each declared mode whether the run's scope suited it,
@@ -52,8 +52,10 @@ class Status(StrEnum):
 class Step:
     """One check step: its number and name, its mode, and its file or its body.
 
-    A shell step carries ``path``, the numbered file the child sources; a
-    Python step carries ``run``, the body the runner calls in this process.
+    A ported step carries ``run``, the body the runner calls in this process. A
+    numbered declaration file yields a record with ``path`` instead: nothing
+    sources that file any more, so the record cannot run, and it exists so the
+    runner names the file rather than ignoring a step that never executes.
     Exactly one is set, so a caller cannot write a step that runs twice or not
     at all. ``mode`` says which runs the step applies to.
     """
@@ -108,7 +110,12 @@ _UNSUPPORTED_COUNTS = frozenset({7, 8})
 
 @dataclass(frozen=True, slots=True)
 class _Declaration:
-    """The parts of a ``register_step`` call the runner acts on."""
+    """The parts of a ``register_step`` call discovery reads.
+
+    Nothing calls ``function`` any more, because no step file is sourced, but
+    every field stays validated so a malformed declaration still fails loudly
+    instead of passing as a step that would never run.
+    """
 
     name: str
     function: str
@@ -131,13 +138,12 @@ def discover(
     a hard error naming the file, as is one that declares no step, declares
     more than one, or carries a malformed declaration; so is a duplicate
     number among the files or in ``registered``. Twins (``.ps1``, ``.py``) and
-    names outside that pattern are ignored, as the shell ignored them.
+    names outside that pattern are ignored, as the shell runner ignored them.
 
-    The permission bit and the first line are not part of the contract: the
-    child always runs a step as ``bash <file>``, so neither decides anything.
-    The live steps split both ways (six are ``0644`` with
-    ``# shellcheck shell=bash``, three are ``0755`` with a shebang), which is
-    exactly why discovery must not read either.
+    The permission bit and the first line are not part of the contract: no
+    step file is sourced any more, so neither decides anything. Discovery reads
+    the declaration alone, and the body of a step lives in
+    ``nucleus_check.checks``, where the file names nothing.
 
     A checks directory that cannot be listed is a hard error naming the path,
     never a traceback out of the iteration.
@@ -197,10 +203,12 @@ def discover(
 
 
 def function_of(step: Step) -> str:
-    """Return the shell function ``step`` registers for its child to call.
+    """Return the shell function ``step``'s declaration names.
 
-    Only a shell step declares one; a Python step carries its body instead, so
-    asking for its function is a caller mistake, not an empty answer.
+    Only a file-form step declares one, and no step file is sourced any more,
+    so this answer serves the discovery error path alone. A ported step carries
+    its body instead, which makes asking for its function a caller mistake
+    rather than an empty answer.
     """
     if step.path is None:
         raise ValueError(
@@ -266,7 +274,12 @@ def skip_state(step: Step, *, scoped: bool) -> str | None:
 
 
 def _declaration(path: Path) -> _Declaration:
-    """Return the step ``path`` declares, or raise naming the file and the defect."""
+    """Return the step ``path`` declares, or raise naming the file and the defect.
+
+    Nothing runs the declaration this reads: every live step carries its body in
+    Python, so the answer only ever accompanies the error naming a numbered file
+    discovery has to reject.
+    """
     try:
         text = path.read_text(encoding="utf-8")
     except OSError as error:

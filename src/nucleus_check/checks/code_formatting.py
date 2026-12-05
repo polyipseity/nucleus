@@ -113,9 +113,8 @@ def run(context: StepContext, paths: tuple[str, ...]) -> int:
         report.print_step_message(
             context, "0 Packer templates in scope — check-packer not run."
         )
-        packer_exit = 0
-    else:
-        packer_exit = _validate_packer(context)
+        return 0
+    packer_exit = _validate_packer(context)
     if packer_exit == 0:
         report.print_step_message(context, "Packer template validation passed.")
     return packer_exit
@@ -379,16 +378,24 @@ def _filtered(text: str) -> str:
     A checksum value of ``none`` is the only value Microsoft's unstable Windows
     11 ISO downloads allow the template to ship, so Packer's warning is expected
     there; the annotation gate above proves the warning is authorized before the
-    filter hides it. The exit code still covers every failure.
+    filter hides it. The exit code still covers every failure. A block that never
+    reaches ``(source code not available)`` is not the documented warning, so it
+    replays unchanged rather than truncating the output.
     """
     kept: list[str] = []
+    hidden: list[str] = []
     skipping = False
     for line in text.splitlines():
         if _WARNING_START.search(line):
             skipping = True
-        if skipping and _WARNING_END.search(line):
-            skipping = False
+        if skipping:
+            if _WARNING_END.search(line):
+                skipping = False
+                hidden.clear()
+            else:
+                hidden.append(line)
             continue
-        if not skipping:
-            kept.append(line)
+        kept.append(line)
+    if skipping:
+        kept.extend(hidden)
     return "\n".join(kept)

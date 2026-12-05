@@ -226,12 +226,35 @@ def test_known_checksum_warning_is_filtered(
     assert "after the warning" in captured.err
 
 
+def test_an_unterminated_warning_block_is_replayed_unchanged(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A warning with no end marker is not the documented block, so nothing is hidden."""
+    root = _fixture(tmp_path, monkeypatch)
+    monkeypatch.setenv(
+        "STUB_WARNING",
+        "Warning: A checksum of 'none' was specified for the ISO\n"
+        "  the block never ends\n"
+        "last line of the stream",
+    )
+
+    code = code_formatting.run(make_context(tmp_path, repo_root=root), ())
+
+    captured = capsys.readouterr()
+    assert code == 0
+    assert "Warning: A checksum of 'none' was specified" in captured.err
+    assert "the block never ends" in captured.err
+    assert "last line of the stream" in captured.err
+
+
 def test_scoped_run_without_templates_reports_the_skip(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """A scoped run with no template in scope says so and starts no Packer child."""
+    """A scoped run with no template in scope says so and claims no validation."""
     root = _fixture(tmp_path, monkeypatch)
 
     context = make_context(tmp_path, repo_root=root, has_args=True)
@@ -240,6 +263,7 @@ def test_scoped_run_without_templates_reports_the_skip(
     captured = capsys.readouterr()
     assert code == 0
     assert "0 Packer templates in scope — check-packer not run." in captured.out
+    assert "Packer template validation passed." not in captured.out
     assert _calls(tmp_path) == ()
 
 

@@ -49,8 +49,8 @@ _SKIP_TOKEN = "skip" + "_step"
 """The test harness's skip assertion, composed for the same reason."""
 _SKIP_ASSERTION_TOKEN = "assert" + "_skip"
 
-"""The test harness's skip tally, composed for the same reason."""
-_SKIP_TALLY_TOKEN = "TESTS_" + "SKIPPED"
+"""The test harness's skip tally, split so this file is not its own finding."""
+_SKIP_TALLY_TOKEN = "TESTS_" + "SKIP" + "PED"
 
 
 @pytest.fixture(autouse=True)

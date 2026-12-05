@@ -44,18 +44,22 @@ _NIX_FEATURES = "experimental-features = nix-command flakes"
 """The vendored tree no prepared list may name."""
 _VENDOR = "*/vendor/*"
 
+"""The one vendored directory the ``.nix`` and ``.sh`` lists stop at."""
+_TOP_LEVEL_VENDOR = "./vendor"
+
 
 def prepare(repo_root: Path, run_dir: Path) -> Files:
     """Build the shared file lists and Nix config for one run, under ``run_dir``.
 
-    Each list is the shell runner's ``cache_file_lists`` exactly: a ``find``
-    name match from the checkout, the gitignore filter, and a sort. The ``.nix``
-    and ``.sh`` lists prune ``./vendor``, the YAML list excludes ``*/vendor/*``,
-    and the JSON list reads ``src`` only and drops ``*.schema.json``. A symlink
-    whose name matches is listed, because ``find -name`` printed it. The Nix
-    config is ``merge_nix_config``'s: the caller's inherited ``NIX_CONFIG``, the
-    feature set, and ``min-free = 0``, which keeps Nix auto-GC from deleting a
-    flake input mid-run.
+    Each list comes from a name match over the checkout, the gitignore filter,
+    and a sort. The ``.nix`` and ``.sh`` lists skip the top-level ``./vendor``
+    only, which is ``find . -path ./vendor -prune``: a ``vendor`` directory
+    further down stays part of the list. The YAML list excludes ``*/vendor/*``
+    at any depth, and the JSON list reads ``src`` only and drops
+    ``*.schema.json``. A symlink whose name matches is listed, because
+    ``find -name`` printed it. The Nix config carries the caller's inherited
+    ``NIX_CONFIG``, the feature set, and ``min-free = 0``, which keeps Nix
+    auto-GC from deleting a flake input mid-run.
     """
     wave = run_dir / "wave"
     wave.mkdir()
@@ -64,7 +68,9 @@ def prepare(repo_root: Path, run_dir: Path) -> Files:
         return Files(
             wave=wave,
             nix_config=_nix_config(os.environ.get("NIX_CONFIG")),
-            cached_nix_paths=_listed(tree, ".", ("*.nix",), prune=("vendor",)),
+            cached_nix_paths=_listed(
+                tree, ".", ("*.nix",), prune_paths=(_TOP_LEVEL_VENDOR,)
+            ),
             cached_yaml_paths=_listed(
                 tree, ".", ("*.yml", "*.yaml"), exclude=(_VENDOR,)
             ),
@@ -74,7 +80,9 @@ def prepare(repo_root: Path, run_dir: Path) -> Files:
                 ("*.json",),
                 exclude=(_VENDOR, "*.schema.json"),
             ),
-            cached_shell_paths=_listed(tree, ".", ("*.sh",), prune=("vendor",)),
+            cached_shell_paths=_listed(
+                tree, ".", ("*.sh",), prune_paths=(_TOP_LEVEL_VENDOR,)
+            ),
         )
     except TreeError as error:
         raise RunnerError(f"cannot prepare the check file lists: {error}") from error
@@ -97,10 +105,8 @@ def execute(
     context and writes as it goes; an overrun is reported with the shell
     runner's message, and ``timeout`` of ``None`` sets no deadline.
     ``arguments`` are the caller's positional paths, which a step receives after
-    its own inputs, exactly as ``step-runner.sh`` passed ``POSITIONAL_ARGS``.
-    ``scoped`` says the caller asked for a scoped run, so an empty path list
-    means an empty scope rather than a whole-tree run, which is what the shell
-    runner's ``--scoped`` decided.
+    its own inputs. ``scoped`` says the caller asked for a scoped run, so an
+    empty path list means an empty scope rather than a whole-tree run.
     """
     if step.run is None:
         raise RunnerError(
@@ -217,10 +223,16 @@ def _listed(
     *,
     exclude: tuple[str, ...] = (),
     prune: tuple[str, ...] = (),
+    prune_paths: tuple[str, ...] = (),
 ) -> tuple[str, ...]:
     """Return the ``directory`` entries matching ``names``, minus the ignored ones."""
     found = tree.files(
-        (directory,), names=names, exclude=exclude, prune=prune, entries=True
+        (directory,),
+        names=names,
+        exclude=exclude,
+        prune=prune,
+        prune_paths=prune_paths,
+        entries=True,
     )
     return tuple(sorted(tree.gitignored(found)))
 

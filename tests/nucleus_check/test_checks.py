@@ -132,7 +132,7 @@ def test_step_01_reports_no_template_in_scope_without_running_the_verb(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """A scoped run with no template validates nothing and says so."""
+    """A scoped run with no template validates nothing and claims no validation."""
     calls = stub_run(monkeypatch, completed())
     context = make_context(tmp_path, has_args=True)
 
@@ -144,7 +144,6 @@ def test_step_01_reports_no_template_in_scope_without_running_the_verb(
     assert captured.out == (
         "[step 01] check: treefmt OK.\n"
         "[step 01] check: 0 Packer templates in scope — check-packer not run.\n"
-        "[step 01] check: Packer template validation passed.\n"
     )
 
 

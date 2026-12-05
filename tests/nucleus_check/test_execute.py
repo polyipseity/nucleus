@@ -26,12 +26,17 @@ def _write(root: Path, name: str, text: str = "") -> None:
     path.write_text(text, encoding="utf-8")
 
 
-def _git(monkeypatch: pytest.MonkeyPatch, ignored: tuple[str, ...] = ()) -> None:
+def _git(
+    monkeypatch: pytest.MonkeyPatch,
+    ignored: tuple[str, ...] = (),
+    tracked: tuple[str, ...] = (),
+) -> None:
     """Answer the git queries the prepared lists make, ignoring ``ignored``.
 
-    ``rev-parse`` reports a work tree, and ``check-ignore`` names every queried
-    path in ``ignored`` and exits 1 otherwise, which is what git does when
-    nothing in a batch is ignored.
+    ``rev-parse`` reports a work tree, ``check-ignore`` names every queried path
+    in ``ignored`` and exits 1 otherwise, which is what git does when nothing in
+    a batch is ignored, and ``ls-files`` names ``tracked`` so a test can tell an
+    index reader from a worktree walk.
     """
 
     def fake_run(
@@ -41,6 +46,8 @@ def _git(monkeypatch: pytest.MonkeyPatch, ignored: tuple[str, ...] = ()) -> None
         """Answer one git query by the subcommand it asks for."""
         if "rev-parse" in argv:
             return completed(stdout="true\n")
+        if "ls-files" in argv:
+            return completed(stdout="".join(f"{path}\n" for path in tracked))
         if "check-ignore" in argv:
             queried = argv[argv.index("--") + 1 :]
             flagged = tuple(path for path in queried if path in ignored)
@@ -126,6 +133,54 @@ def test_prepare_keeps_the_callers_nix_config(
     assert files.nix_config == (
         "max-jobs = 4\nexperimental-features = nix-command flakes\nmin-free = 0"
     )
+
+
+def test_prepare_lists_the_paths_git_would_not_ignore_and_drops_the_rest(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The walk decides what is listed; the index never does.
+
+    ``filter_gitignored`` subtracted what ``git check-ignore`` named and passed
+    the whole input through when it named nothing, so a path absent from the
+    index still passed while a path in the index but absent from disk was never
+    printed. The fixture keeps an index-only path and a disk-only path apart so
+    an index reader would fail both assertions.
+    """
+    _write(tmp_path, "src/tracked.nix")
+    _write(tmp_path, "src/disk_only.nix")
+    _write(tmp_path, "src/ignored.nix")
+    _write(tmp_path, "src/scripts/kept.sh")
+    _git(
+        monkeypatch,
+        ignored=("./src/ignored.nix",),
+        tracked=("src/index_only.nix", "src/tracked.nix"),
+    )
+
+    files = prepare(tmp_path, tmp_path)
+
+    assert files.cached_nix_paths == ("./src/disk_only.nix", "./src/tracked.nix")
+    assert files.cached_shell_paths == ("./src/scripts/kept.sh",)
+
+
+def test_prepare_prunes_only_the_top_level_vendor_directory(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A nested ``vendor`` survives, because ``find -path ./vendor`` only pruned one.
+
+    The ``.nix`` and ``.sh`` lists stop at the checkout's own ``vendor`` and walk
+    every other one, so a vendored directory under a platform directory still
+    reaches steps 03 and 12.
+    """
+    _write(tmp_path, "vendor/root.nix")
+    _write(tmp_path, "vendor/deep/root.sh")
+    _write(tmp_path, "src/platforms/macOS/vendor/tool.nix")
+    _write(tmp_path, "src/platforms/macOS/vendor/tool.sh")
+    _git(monkeypatch)
+
+    files = prepare(tmp_path, tmp_path)
+
+    assert files.cached_nix_paths == ("./src/platforms/macOS/vendor/tool.nix",)
+    assert files.cached_shell_paths == ("./src/platforms/macOS/vendor/tool.sh",)
 
 
 def test_prepare_reports_a_git_failure_as_a_runner_error(

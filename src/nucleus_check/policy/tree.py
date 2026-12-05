@@ -157,17 +157,22 @@ class Tree:
         names: Sequence[str] = (),
         exclude: Sequence[str] = (),
         prune: Sequence[str] = (),
+        prune_paths: Sequence[str] = (),
         entries: bool = False,
     ) -> tuple[str, ...]:
         """Return the files under ``directories``, in ``find`` order.
 
         ``names`` are basename patterns, empty meaning every file; ``exclude``
         are patterns matched against the whole relative path; ``prune`` are
-        directory names that are never entered. A directory that does not exist
-        contributes nothing, which is a fixture tree's normal state for the
-        scans whose directory is optional. ``entries`` matches a name whatever
-        the entry's type, as ``find -name`` does, so a symbolic link to a file
-        is listed; the default keeps regular files only.
+        directory names that are never entered at any depth; ``prune_paths``
+        are relative paths whose subtree is never entered. The two are
+        ``find``'s own split: ``-name vendor -prune`` stops at every directory
+        named ``vendor``, ``-path ./vendor -prune`` only at the one the walk
+        spells ``./vendor``. A directory that does not exist contributes
+        nothing, which is a fixture tree's normal state for the scans whose
+        directory is optional. ``entries`` matches a name whatever the entry's
+        type, as ``find -name`` does, so a symbolic link to a file is listed;
+        the default keeps regular files only.
         """
         found: list[str] = []
         for directory in directories:
@@ -175,7 +180,15 @@ class Tree:
             if not base.is_dir():
                 continue
             found.extend(
-                _walk(base, directory, names, exclude, frozenset(prune), entries)
+                _walk(
+                    base,
+                    directory,
+                    names,
+                    exclude,
+                    frozenset(prune),
+                    frozenset(prune_paths),
+                    entries,
+                )
             )
         return tuple(found)
 
@@ -223,6 +236,7 @@ def _walk(
     names: Sequence[str],
     exclude: Sequence[str],
     prune: frozenset[str],
+    prune_paths: frozenset[str],
     entries: bool,
 ) -> Iterator[str]:
     """Yield the files under ``directory`` in ``find`` order, as ``relative`` paths."""
@@ -234,9 +248,17 @@ def _walk(
         path = f"{relative}/{entry.name}"
         try:
             if entry.is_dir(follow_symlinks=False):
-                if entry.name in prune:
+                if entry.name in prune or path in prune_paths:
                     continue
-                yield from _walk(Path(entry.path), path, names, exclude, prune, entries)
+                yield from _walk(
+                    Path(entry.path),
+                    path,
+                    names,
+                    exclude,
+                    prune,
+                    prune_paths,
+                    entries,
+                )
                 continue
             if not entries and not entry.is_file(follow_symlinks=False):
                 continue
