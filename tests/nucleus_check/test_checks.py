@@ -1,5 +1,6 @@
-"""Tests for the two ported step bodies: what they run and what they report."""
+"""Tests for the ported step bodies: what they run and what they report."""
 
+import re
 from collections.abc import Mapping
 from pathlib import Path
 from typing import cast
@@ -17,6 +18,15 @@ __all__ = ()
 
 """The keyword options one recorded child was started with."""
 type _Options = dict[str, Mapping[str, str] | Path | float | bool | None]
+
+"""The repository the step files live in."""
+_REPO = Path(__file__).resolve().parents[2]
+
+"""The Windows check step declarations, keyed by step number."""
+_TWINS = {
+    int(path.name[:2]): path
+    for path in (_REPO / "src/scripts/checks/check-steps").glob("*.ps1")
+}
 
 
 @pytest.fixture(autouse=True)
@@ -528,10 +538,32 @@ def test_the_table_declares_the_scope_each_step_runs_in() -> None:
         7: Mode.ANY,
         8: Mode.FULL,
         10: Mode.FULL,
+        11: Mode.ANY,
         12: Mode.ANY,
         13: Mode.ANY,
         15: Mode.FULL,
     }
+
+
+def test_each_step_declares_the_mode_its_windows_twin_declares() -> None:
+    """A step is one answer, not two: its twin must declare the same mode.
+
+    The POSIX declaration used to carry the mode, and a shell suite compared it
+    with the twin's ``-Mode``. The Python table carries it now, so the same
+    comparison runs over this table instead. A step with no Windows twin, such
+    as the Nix flake evaluation, has nothing to compare and is skipped.
+    """
+    assert _TWINS
+    compared = 0
+    for step in checks.registered():
+        twin = _TWINS.get(step.number)
+        if twin is None:
+            continue
+        declared = re.search(r"-Mode (\w+)", twin.read_text(encoding="utf-8"))
+        assert declared is not None, twin
+        assert declared.group(1) == step.mode.value, twin
+        compared += 1
+    assert compared
 
 
 @pytest.mark.parametrize("number", (8, 15))

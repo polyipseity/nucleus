@@ -13,6 +13,7 @@ from nucleus_check.checks import (
     nix_flake_eval,
     powershell_lint,
     repo_policy_data,
+    repo_policy_grep,
     repo_policy_pattern,
     schema_validation,
     service_registry,
@@ -46,6 +47,7 @@ _STEPS: tuple[tuple[int, str, Mode, StepFn], ...] = (
         Mode.FULL,
         completions_fresh.run,
     ),
+    (11, "Repository policy (grep-heavy)", Mode.ANY, repo_policy_grep.run),
     (
         12,
         "Repository policy (pattern-based)",
