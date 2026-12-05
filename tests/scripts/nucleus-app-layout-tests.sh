@@ -12,6 +12,7 @@
 # Representative packages:
 #   - nucleus-gc            (scripts/-prefixed entry: scripts/gc)
 #   - nucleus-apply         (ported Python command: text= wrapper)
+#   - nucleus-bootstrap     (ported Python command: text= wrapper)
 #   - nucleus-check         (pwsh subcommand: text= wrapper, no scriptName)
 #   - nucleus-utils         (ported Python command: text= wrapper, no scriptName)
 #
@@ -45,7 +46,6 @@ declare -a LAYOUT_PACKAGES=(
 # Non-text packages: entry script reachable at $out/<scriptName>.sh.
 declare -A ENTRY_SCRIPT=(
   ["nucleus-ai"]=scripts/ai.sh
-  ["nucleus-bootstrap"]=scripts/bootstrap.sh
   ["nucleus-config"]=scripts/config.sh
   ["nucleus-gc"]=scripts/gc.sh
   ["nucleus-logs"]=scripts/logs.sh
@@ -58,6 +58,7 @@ declare -A ENTRY_SCRIPT=(
 # $out/<scriptName>.sh). The uniform $out/scripts + $out/src still apply.
 declare -A TEXT_PKG=(
   ["nucleus-apply"]=1
+  ["nucleus-bootstrap"]=1
   ["nucleus-check"]=1
   ["nucleus-test"]=1
   ["nucleus-utils"]=1

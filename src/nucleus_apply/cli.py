@@ -135,7 +135,7 @@ class _HistoryState:
         """
         try:
             history.record("failure", self.phase, self.root, self.host, self.user)
-        except (history.HistoryError, OSError):
+        except history.HistoryError, OSError:
             return
         self.recorded = True
 
