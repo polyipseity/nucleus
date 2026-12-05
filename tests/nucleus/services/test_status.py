@@ -129,3 +129,28 @@ def test_all_statuses_passes_the_context_to_every_status() -> None:
     context = _context()
     all_statuses(context)
     assert seen == [context, context]
+
+
+def test_all_statuses_names_the_exception_type_when_it_has_no_message() -> None:
+    """An exception raised without a message still leaves an explanatory detail."""
+
+    def broken(context: Context) -> ServiceStatus:
+        """Raise a bare failure, the way a library assertion often does."""
+        raise RuntimeError
+
+    register(name="broken", status=broken)
+    assert all_statuses(_context()) == (
+        ServiceStatus(name="broken", state=ServiceState.UNKNOWN, detail="RuntimeError"),
+    )
+
+
+def test_all_statuses_does_not_degrade_an_interrupt() -> None:
+    """A ``KeyboardInterrupt`` is the operator stopping the run, not a broken service."""
+
+    def interrupted(context: Context) -> ServiceStatus:
+        """Raise the signal a ``Ctrl-C`` delivers to the process."""
+        raise KeyboardInterrupt
+
+    register(name="interrupted", status=interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        all_statuses(_context())

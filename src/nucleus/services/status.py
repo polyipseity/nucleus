@@ -33,7 +33,8 @@ def all_statuses(context: Context) -> tuple[ServiceStatus, ...]:
 
     A ``status`` callable that raises does not abort the collection: its failure
     becomes ``ServiceState.UNKNOWN`` with the exception's message as the detail,
-    so one broken service never hides the others.
+    so one broken service never hides the others. An exception raised without a
+    message contributes its type name instead, so the detail is never blank.
     """
     return tuple(_status_of(service, context) for service in registered())
 
@@ -45,6 +46,9 @@ def _status_of(service: Service, context: Context) -> ServiceStatus:
     try:
         return service.status(context)
     except Exception as error:
+        message = str(error)
         return ServiceStatus(
-            name=service.name, state=ServiceState.UNKNOWN, detail=str(error)
+            name=service.name,
+            state=ServiceState.UNKNOWN,
+            detail=message if message else type(error).__name__,
         )

@@ -28,8 +28,11 @@ class Service:
 """Every service registered so far, in registration order."""
 _SERVICES: list[Service] = []
 
-"""The name a service may carry: ASCII lowercase letters, digits, and hyphens."""
-_NAME_PATTERN = re.compile(r"[a-z0-9-]+")
+"""The name a service may carry: runs of ASCII lowercase letters or digits joined by single hyphens."""
+# WHY: a leading or trailing hyphen reads as an option to a conventional flag
+# parser, and a lone `-` collides with the stdin convention, so a hyphen must
+# join two runs rather than stand alone.
+_NAME_PATTERN = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 
 
 def register(
@@ -42,8 +45,8 @@ def register(
 
     Validation runs before the record joins the registry, so a rejected
     registration leaves it exactly as it was. A duplicate name, an empty name,
-    or a name that is not a single lowercase token of letters, digits, and
-    hyphens raises ``ValueError``.
+    or a name that is not a single lowercase token of letters and digits, with
+    hyphens only joining two runs, raises ``ValueError``.
     """
     _validate(name)
     service = Service(name=name, run=run, status=status)
@@ -75,8 +78,8 @@ def _validate(name: str) -> None:
         raise ValueError("service name must not be empty")
     if _NAME_PATTERN.fullmatch(name) is None:
         raise ValueError(
-            f"service name {name!r} must be a single lowercase token of letters, "
-            "digits, and hyphens"
+            f"service name {name!r} must be a single lowercase token of letters "
+            "and digits, with hyphens only joining two runs"
         )
     if any(service.name == name for service in _SERVICES):
         raise ValueError(f"duplicate service name {name!r}")

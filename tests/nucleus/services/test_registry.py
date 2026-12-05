@@ -101,10 +101,22 @@ def test_register_rejects_an_empty_name() -> None:
 
 @pytest.mark.parametrize(
     "name",
-    ["Jellyfin", "jelly fin", "jelly_fin", "jelly.fin", "jelly/fin", "jelly fin\t"],
+    [
+        "Jellyfin",
+        "jelly fin",
+        "jelly_fin",
+        "jelly.fin",
+        "jelly/fin",
+        "jelly fin\t",
+        "-foo",
+        "foo-",
+        "-",
+        "--",
+        "a--b",
+    ],
 )
 def test_register_rejects_a_name_that_is_not_a_lowercase_token(name: str) -> None:
-    """Only ASCII lowercase letters, digits, and hyphens can spell a service name."""
+    """Only lowercase letters, digits, and joining hyphens can spell a service name."""
     with pytest.raises(ValueError, match="lowercase token"):
         register(name=name, status=_reporting(name, ServiceState.RUNNING))
     assert registered() == ()
@@ -114,6 +126,15 @@ def test_register_keeps_a_digits_and_hyphens_name() -> None:
     """Digits and hyphens are part of the allowed alphabet."""
     register(name="caddy-2024", status=_reporting("caddy-2024", ServiceState.RUNNING))
     assert [service.name for service in registered()] == ["caddy-2024"]
+
+
+def test_register_keeps_a_two_part_name() -> None:
+    """A hyphen joining two runs of letters is a valid service name."""
+    register(
+        name="campfire-heartbeat",
+        status=_reporting("campfire-heartbeat", ServiceState.RUNNING),
+    )
+    assert [service.name for service in registered()] == ["campfire-heartbeat"]
 
 
 def test_run_service_returns_the_services_exit_code() -> None:
