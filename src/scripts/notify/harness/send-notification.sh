@@ -124,7 +124,7 @@ done | needs-input | approval | error) ;;
   ;;
 esac
 
-# WHY: defaults are mirrored from scripts/config.sh DEFAULTS, the SSOT for
+# WHY: defaults are mirrored from nucleus_config.defaults (TEXT), the SSOT for
 #   runtime toggles. Reading the file directly keeps this path usable from
 #   harness hooks, which run outside any nucleus activation context.
 _hn_defaults='{"enable":true,"channels":["telegram","ntfy","discord"],"max-chars":1200}'

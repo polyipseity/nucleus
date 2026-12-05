@@ -47,7 +47,6 @@ declare -a LAYOUT_PACKAGES=(
 # Non-text packages: entry script reachable at $out/<scriptName>.sh.
 declare -A ENTRY_SCRIPT=(
   ["nucleus-ai"]=scripts/ai.sh
-  ["nucleus-config"]=scripts/config.sh
   ["nucleus-svc"]=scripts/svc.sh
   ["nucleus-vm"]=scripts/vm.sh
   ["nucleus-cloud"]=scripts/cloud.sh
@@ -58,6 +57,7 @@ declare -A TEXT_PKG=(
   ["nucleus-apply"]=1
   ["nucleus-bootstrap"]=1
   ["nucleus-check"]=1
+  ["nucleus-config"]=1
   ["nucleus-gc"]=1
   ["nucleus-logs"]=1
   ["nucleus-test"]=1

@@ -623,7 +623,6 @@ while IFS='|' read -r _cmd _script _anchor _which _ps1 _mechanism; do
     _subcommand_ok=0
   fi
 done <<'SUBCOMMAND_SOURCES'
-config|scripts/config.sh|case "${1:-}" in|first|scripts/config.ps1|switch:switch ($Command) {
 vm|scripts/vm.sh|case "$action" in|first|scripts/vm.ps1|validateset
 SUBCOMMAND_SOURCES
 if [ "$_subcommand_ok" -eq 1 ]; then
@@ -641,6 +640,20 @@ if [ -n "$_utils_spec" ] && [ "$_utils_spec" = "$_utils_zsh" ] && [ "$_utils_zsh
 else
   assert_fail "gen-completions: utils subcommand lists" \
     "spec: [${_utils_spec//$'\n'/ }]|zsh: [${_utils_zsh//$'\n'/ }]|profile.ps1: [${_utils_profile//$'\n'/ }]"
+fi
+
+# config is a ported Python command too, so its dispatch also lives in the CLI
+# spec. Its PowerShell twin has no ValidateSet, so compare the spec, the
+# generated zsh completion, and the profile.ps1 completer list, which the
+# shell-dispatch row used to check.
+_config_spec="$(jq -r '.apps[] | select(.name == "config") | .subcommands[].name' "$REPO_ROOT/src/modules/completions/nucleus-cli-spec.json" | LC_ALL=C sort)"
+_config_zsh="$(_completion_subcommand_labels "$_COMPLETIONS_DIR/_nucleus-config" | LC_ALL=C sort)"
+_config_profile="$(_profile_subcommand_labels config | LC_ALL=C sort)"
+if [ -n "$_config_spec" ] && [ "$_config_spec" = "$_config_zsh" ] && [ "$_config_zsh" = "$_config_profile" ]; then
+  assert_pass "gen-completions: config subcommand lists match the spec, zsh completion, and profile.ps1"
+else
+  assert_fail "gen-completions: config subcommand lists" \
+    "spec: [${_config_spec//$'\n'/ }]|zsh: [${_config_zsh//$'\n'/ }]|profile.ps1: [${_config_profile//$'\n'/ }]"
 fi
 
 # gc is a ported Python command too, so its dispatch also lives in the CLI spec.

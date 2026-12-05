@@ -1,4 +1,6 @@
-"""The ``nucleus config`` command."""
+"""The ``nucleus config`` command: read and write nucleus runtime configuration."""
 
-"""Public API of this module (empty)."""
-__all__ = ()
+from nucleus_config.cli import main
+
+"""Public API of this module."""
+__all__ = ("main",)

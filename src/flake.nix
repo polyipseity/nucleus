@@ -939,7 +939,16 @@
           };
           nucleus-config = nucleusApp {
             name = "config";
-            runtimeInputs = [ pkgs.jq ];
+            # Windows twin: scripts/config.ps1.
+            # WHY the direct module call: a store tree carries no installed
+            # distribution metadata for the entry-point lookup.
+            pythonPackages = [
+              "nucleus"
+              "nucleus_config"
+            ];
+            text = ''
+              exec ${pythonEnv}/bin/python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from nucleus import Invocation; from nucleus_config import main; raise SystemExit(main(Invocation("config", tuple(sys.argv[2:]), frozenset(), {})))' ${placeholder "out"}/src "$@"
+            '';
           };
           nucleus-utils = nucleusApp {
             name = "utils";

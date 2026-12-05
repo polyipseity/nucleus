@@ -52,7 +52,8 @@ let
   # WHY: text reads, not behavior. The hook budget has no runtime surface to test
   # against; the ceiling is declared here and compared against every filter entry.
   hookCeiling = 3600;
-  flatConfigSh = flatten (read "/scripts/config.sh");
+  # The POSIX nucleus-config defaults now live in the ported Python module.
+  flatConfigPy = flatten (read "/src/nucleus_config/defaults.py");
   flatConfigPs1 = flatten (read "/scripts/config.ps1");
   flatApprovalScript = flatten (read "/src/scripts/notify/harness/request-approval.sh");
   flatApprovalScriptPs1 = flatten (read "/src/scripts/notify/harness/request-approval.ps1");
@@ -205,12 +206,12 @@ in
     # pins declarations; script fallback gates are asserted by harness suites.
     (assert'
       (
-        builtins.match ".*\"harness-approval\": [{][ ]*\"sources\": [[]\"prompt\", \"hermes\"],[ ]*\"timeout-seconds\": [{][ ]*\"hermes\": 300,[ ]*\"prompt\": 600.*" flatConfigSh
+        builtins.match ".*\"harness-approval\": [{][ ]*\"sources\": [[]\"prompt\", \"hermes\"],[ ]*\"timeout-seconds\": [{][ ]*\"hermes\": 300,[ ]*\"prompt\": 600.*" flatConfigPy
         != null
       )
       "nucleus-config DEFAULTS must ship harness-approval.sources=[\"prompt\",\"hermes\"] with hermes=300 and prompt=600 timeouts"
     )
-    (assert' (builtins.match ".*\"harness-drive\": [{][^}]*\"enable\": true.*" flatConfigSh != null)
+    (assert' (builtins.match ".*\"harness-drive\": [{][^}]*\"enable\": true.*" flatConfigPy != null)
       "nucleus-config DEFAULTS must ship harness-drive.enable=true, so a finished turn is announced and remote driving keeps working"
     )
     (assert' (
