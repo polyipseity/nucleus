@@ -80,6 +80,10 @@ def record(
         program = Path(call[0]).name
         if program in answers:
             return answers[program]
+        if program == "id":
+            return subprocess.CompletedProcess(
+                list(call), 0, "1000\n" if call[1] == "-u" else "tester\n", ""
+            )
         return subprocess.CompletedProcess(list(call), 0, "", "")
 
     monkeypatch.setattr(_support, "run", fake)
@@ -91,6 +95,14 @@ def answer(
 ) -> subprocess.CompletedProcess[str]:
     """Build one canned child result."""
     return subprocess.CompletedProcess(list(argv), returncode, stdout, stderr)
+
+
+def _fake_mysides(tmp_path: Path) -> Path:
+    """Write an executable stand-in so the availability check passes."""
+    mysides = tmp_path / "mysides"
+    mysides.write_text("", encoding="utf-8")
+    mysides.chmod(0o755)
+    return mysides
 
 
 def test_linearmouse_links_both_locations(
@@ -162,6 +174,29 @@ def test_spotlight_marks_directories(
     assert spotlight.run(()) == 0
 
 
+def test_spotlight_explains_a_refused_marker(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A refused marker write reaches the Full Disk Access guide and ``fail``."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("SPOTLIGHT_EXCLUDED_DIR_NAMES", "node_modules")
+    (tmp_path / "dev" / "node_modules").mkdir(parents=True)
+    original = Path.touch
+
+    def refuse(self: Path, mode: int = 0o666, exist_ok: bool = True) -> None:
+        """Refuse the marker the way a missing grant does."""
+        if self.name == ".metadata_never_index":
+            raise PermissionError(1, "Operation not permitted", str(self))
+        original(self, mode, exist_ok=exist_ok)
+
+    monkeypatch.setattr(Path, "touch", refuse)
+    with pytest.raises(_support.ActivationError):
+        spotlight.run(())
+    stderr = capsys.readouterr().err
+    assert "Full Disk Access Required: Nucleus cannot write" in stderr
+    assert "failed to create" in stderr
+
+
 def test_icloud_exclusions_sets_xattr(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -222,9 +257,7 @@ def test_finder_sidebar_reconciles(
 ) -> None:
     """Managed favorites are added and the reported order is verified."""
     monkeypatch.setenv("HOME", str(tmp_path))
-    mysides = tmp_path / "mysides"
-    mysides.write_text("", encoding="utf-8")
-    mysides.chmod(0o755)
+    mysides = _fake_mysides(tmp_path)
     document = json.dumps(
         [
             {"name": "Projects", "url": "file:///tmp/projects"},
@@ -241,14 +274,106 @@ def test_finder_sidebar_reconciles(
     assert (str(mysides), "add", "Notes", "file:///tmp/notes") in recorded.calls
 
 
+def test_finder_sidebar_reports_a_failed_listing_probe(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A failed ``mysides list`` names its cause instead of an empty sidebar."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    mysides = _fake_mysides(tmp_path)
+    document = json.dumps([{"name": "Projects", "url": "file:///tmp/projects"}])
+    record(
+        monkeypatch,
+        {"mysides": answer(("mysides",), 3, "", "segmentation fault")},
+    )
+    with pytest.raises(_support.ActivationError):
+        finder_sidebar.run((document, "jq", str(mysides), "Projects", "1"))
+    assert "mysides list failed (exit 3: segmentation fault)" in capsys.readouterr().err
+
+
+def test_finder_sidebar_keeps_a_managed_user_named_favorite(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The post-add default cleanup never removes a managed favorite."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    mysides = _fake_mysides(tmp_path)
+    document = json.dumps([{"name": "tester", "url": "file:///Users/tester"}])
+    recorded = record(
+        monkeypatch,
+        {"mysides": answer(("mysides",), 0, "tester -> file:///Users/tester\n")},
+    )
+    assert finder_sidebar.run((document, "jq", str(mysides), "tester", "1")) == 0
+    added = recorded.calls.index(
+        (str(mysides), "add", "tester", "file:///Users/tester")
+    )
+    assert not any(
+        call[1:] == ("remove", "tester") for call in recorded.calls[added + 1 :]
+    )
+
+
+def test_finder_sidebar_rejects_a_bad_managed_count(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A non-numeric managed count fails with one error line, before any change."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    mysides = _fake_mysides(tmp_path)
+    recorded = record(monkeypatch)
+    document = json.dumps([{"name": "Projects", "url": "file:///tmp/projects"}])
+    with pytest.raises(_support.ActivationError):
+        finder_sidebar.run((document, "jq", str(mysides), "Projects", "two"))
+    assert "managed-count must be a whole number" in capsys.readouterr().err
+    assert recorded.calls == []
+
+
+def test_finder_sidebar_explains_a_refused_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A refused directory write reaches the Full Disk Access guide and ``fail``."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    mysides = _fake_mysides(tmp_path)
+    document = json.dumps(
+        [{"name": "Documents", "url": "file:///Users/tester/Documents"}]
+    )
+    original = Path.mkdir
+
+    def refuse(
+        self: Path, mode: int = 0o777, parents: bool = False, exist_ok: bool = False
+    ) -> None:
+        """Refuse the managed directory the way a missing grant does."""
+        if self == tmp_path / "Documents":
+            raise PermissionError(1, "Operation not permitted", str(self))
+        original(self, mode, parents=parents, exist_ok=exist_ok)
+
+    monkeypatch.setattr(Path, "mkdir", refuse)
+    with pytest.raises(_support.ActivationError):
+        finder_sidebar.run((document, "jq", str(mysides), "Documents", "1"))
+    stderr = capsys.readouterr().err
+    assert "Full Disk Access Required: Nucleus cannot write" in stderr
+    assert "failed to create" in stderr
+
+
+def test_finder_sidebar_leaves_a_dangling_symlink_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A symlink whose target is missing is left in place, not created over."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    mysides = _fake_mysides(tmp_path)
+    link = tmp_path / "dev"
+    link.symlink_to(tmp_path / "missing")
+    document = json.dumps([{"name": "dev", "url": "file:///Users/tester/dev"}])
+    record(
+        monkeypatch,
+        {"mysides": answer(("mysides",), 0, "dev -> file:///Users/tester/dev\n")},
+    )
+    assert finder_sidebar.run((document, "jq", str(mysides), "dev", "1")) == 0
+    assert link.is_symlink()
+
+
 def test_relaunch_desktop_services_refreshes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The desktop services restart before the best-effort reconcile."""
     monkeypatch.setenv("HOME", str(tmp_path))
-    mysides = tmp_path / "mysides"
-    mysides.write_text("", encoding="utf-8")
-    mysides.chmod(0o755)
+    mysides = _fake_mysides(tmp_path)
     recorded = record(
         monkeypatch, {"mysides": answer(("mysides",), 0, "Projects -> x\n")}
     )
@@ -256,6 +381,21 @@ def test_relaunch_desktop_services_refreshes(
     assert relaunch_desktop_services.run((document, "jq", str(mysides))) == 0
     assert recorded.calls[0][0] == "/usr/bin/id"
     assert (str(mysides), "add", "Projects", "file:///tmp/projects") in recorded.calls
+
+
+def test_relaunch_desktop_services_reports_a_failed_id(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A failing ``id -u`` becomes one error line, not a traceback."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    mysides = _fake_mysides(tmp_path)
+    record(monkeypatch, {"id": answer(("id",), 1, "", "no such user")})
+    document = json.dumps([])
+    with pytest.raises(_support.ActivationError):
+        relaunch_desktop_services.run((document, "jq", str(mysides)))
+    assert "/usr/bin/id -u produced no value (exit 1): no such user" in (
+        capsys.readouterr().err
+    )
 
 
 def test_purge_preferences_deletes_managed_domains(

@@ -38,6 +38,7 @@ def run(argv: Sequence[str]) -> int:
         argv[3],
         argv[4],
     )
+    count = _managed_count(managed_count)
     if not _executable(mysides):
         _support.warn(
             NAME,
@@ -45,12 +46,12 @@ def run(argv: Sequence[str]) -> int:
         )
         return 0
     entries = favorites(document)
-    names = [entry["name"] for entry in entries]
+    names = favorite_names(entries)
     failed = False
     _ensure_directories(names)
     failed |= not _reconcile_strict(entries, mysides)
     listing = _list(mysides)
-    actual = "|".join(_listed_names(listing)[: int(managed_count)])
+    actual = "|".join(_listed_names(listing)[:count])
     if actual != expected_order:
         _support.warn(
             NAME,
@@ -102,12 +103,12 @@ def reconcile_best_effort(entries: Sequence[dict[str, str]], mysides: str) -> No
     _clear_all(mysides)
     for entry in entries:
         _support.run((mysides, "add", entry["name"], entry["url"]))
-    _remove_default_extras(mysides)
+    _remove_default_extras(mysides, names)
 
 
 def refresh_desktop_services() -> None:
     """Restart Finder and the menu-bar processes without ending the session."""
-    uid = _support.run(("/usr/bin/id", "-u")).stdout.strip()
+    uid = _id("-u")
     _support.run(("/bin/launchctl", "kickstart", "-k", f"gui/{uid}/com.apple.Finder"))
     for process in ("SystemUIServer", "WindowManager"):
         _support.run((_support.KILLALL, process))
@@ -115,7 +116,8 @@ def refresh_desktop_services() -> None:
 
 def _reconcile_strict(entries: Sequence[dict[str, str]], mysides: str) -> bool:
     """Replace the sidebar and return whether every managed add succeeded."""
-    _pre_remove(favorite_names(entries), mysides)
+    names = favorite_names(entries)
+    _pre_remove(names, mysides)
     _clear_all(mysides)
     failed = False
     for entry in entries:
@@ -126,7 +128,7 @@ def _reconcile_strict(entries: Sequence[dict[str, str]], mysides: str) -> bool:
                 f"failed to add Finder favorite '{entry['name']}' ({entry['url']}).",
             )
             failed = True
-    _remove_default_extras(mysides)
+    _remove_default_extras(mysides, names)
     return not failed
 
 
@@ -141,25 +143,35 @@ def _ensure_directories(names: Sequence[str]) -> None:
         "Music",
         "Pictures",
     }
+    emitted = False
     for name in names:
         path = _support.home() / name
         if name in system_names:
-            path.mkdir(parents=True, exist_ok=True)
+            emitted = _support.create_directory(path, NAME, emitted)
         elif not path.is_dir() and not path.is_symlink():
-            path.mkdir(parents=True, exist_ok=True)
+            # WHY: exist_ok tolerates an existing directory but not a dangling
+            # symlink, and the managed tree may link a favorite before its
+            # target exists, so the link is left in place instead of failing.
+            emitted = _support.create_directory(path, NAME, emitted)
 
 
 def _pre_remove(names: Sequence[str], mysides: str) -> None:
     """Remove managed names plus the defaults that a daemon restart recreates."""
     for name in names:
         _support.run((mysides, "remove", name))
-    _remove_default_extras(mysides)
+    _remove_default_extras(mysides, names)
 
 
-def _remove_default_extras(mysides: str) -> None:
-    """Remove the root, user-home, and trash entries Finder always restores."""
+def _remove_default_extras(mysides: str, managed: Sequence[str]) -> None:
+    """Remove the root, user-home, and trash entries Finder always restores.
+
+    A managed favorite carrying one of those names is kept: the login user's
+    name is also a legal favorite name, and removing it would delete a
+    favorite this run just added.
+    """
     for name in (*_DEFAULT_EXTRAS, _user_name()):
-        _support.run((mysides, "remove", name))
+        if name not in managed:
+            _support.run((mysides, "remove", name))
 
 
 def _clear_all(mysides: str) -> None:
@@ -170,11 +182,18 @@ def _clear_all(mysides: str) -> None:
 
 
 def _list(mysides: str) -> str:
-    """Return ``mysides list`` output, or an empty string when the probe fails."""
+    """Return ``mysides list`` output, reporting a failed probe as a warning."""
     completed = _support.run((mysides, "list"))
-    if completed.returncode != 0:
-        return ""
-    return completed.stdout
+    if completed.returncode == 0:
+        return completed.stdout
+    detail = completed.stderr.strip()
+    reason = f": {detail}" if detail else ""
+    _support.warn(
+        NAME,
+        f"mysides list failed (exit {completed.returncode}{reason}); "
+        "the current sidebar could not be read.",
+    )
+    return ""
 
 
 def _listed_names(listing: str) -> list[str]:
@@ -182,9 +201,34 @@ def _listed_names(listing: str) -> list[str]:
     return [line.split(" -> ", 1)[0] for line in listing.splitlines()]
 
 
+def _managed_count(value: str) -> int:
+    """Return the parsed favorite count, failing on anything not a whole number."""
+    try:
+        count = int(value)
+    except ValueError:
+        _support.fail(NAME, f"managed-count must be a whole number, not '{value}'.")
+    if count < 0:
+        _support.fail(NAME, f"managed-count must not be negative (got {count}).")
+    return count
+
+
 def _user_name() -> str:
     """Return the invoking user's login name, as ``id -un`` does."""
-    return _support.run(("/usr/bin/id", "-un")).stdout.strip()
+    return _id("-un")
+
+
+def _id(flag: str) -> str:
+    """Return the trimmed ``/usr/bin/id <flag>`` output, failing on a bad result."""
+    completed = _support.run(("/usr/bin/id", flag))
+    value = completed.stdout.strip()
+    if completed.returncode == 0 and value:
+        return value
+    detail = completed.stderr.strip()
+    reason = f": {detail}" if detail else ""
+    _support.fail(
+        NAME,
+        f"/usr/bin/id {flag} produced no value (exit {completed.returncode}){reason}.",
+    )
 
 
 def _executable(path: str) -> bool:

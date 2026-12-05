@@ -22,14 +22,16 @@ __all__ = (
     "PLUTIL",
     "XATTR",
     "ActivationError",
+    "create_directory",
+    "create_file",
     "entry",
     "error",
     "fail",
     "fda_warning",
     "home",
     "run",
-    "user_root",
     "say",
+    "user_root",
     "warn",
 )
 
@@ -126,3 +128,27 @@ def fda_warning(label: str, target: str, emitted: bool) -> bool:
         "  3. If already enabled, remove and re-add it, then restart the terminal",
     )
     return True
+
+
+def create_directory(path: Path, label: str, emitted: bool) -> bool:
+    """Create ``path`` as a directory, explaining a refused write once."""
+    try:
+        path.mkdir(parents=True, exist_ok=True)
+    except PermissionError as cause:
+        emitted = fda_warning(label, str(path), emitted)
+        fail(label, f"failed to create {path} ({cause}).")
+    except OSError as cause:
+        fail(label, f"failed to create {path} ({cause}).")
+    return emitted
+
+
+def create_file(path: Path, label: str, emitted: bool) -> bool:
+    """Create ``path`` as an empty file, explaining a refused write once."""
+    try:
+        path.touch()
+    except PermissionError as cause:
+        emitted = fda_warning(label, str(path), emitted)
+        fail(label, f"failed to create {path} ({cause}).")
+    except OSError as cause:
+        fail(label, f"failed to create {path} ({cause}).")
+    return emitted

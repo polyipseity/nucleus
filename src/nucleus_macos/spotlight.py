@@ -23,7 +23,7 @@ def run(argv: Sequence[str]) -> int:
             "usage: macos-configure-spotlight-exclusions '<name> [name ...]>'",
         )
     dev_root = _support.home() / "dev"
-    dev_root.mkdir(parents=True, exist_ok=True)
+    emitted = _support.create_directory(dev_root, NAME, False)
     updated = 0
     for directory, _subdirectories, _files in os.walk(dev_root):
         if Path(directory).name not in names:
@@ -31,7 +31,7 @@ def run(argv: Sequence[str]) -> int:
         marker = Path(directory) / ".metadata_never_index"
         if marker.is_file():
             continue
-        marker.touch()
+        emitted = _support.create_file(marker, NAME, emitted)
         updated += 1
     if updated > 0:
         _support.say(
