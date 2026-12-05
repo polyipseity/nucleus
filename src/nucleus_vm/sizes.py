@@ -37,8 +37,9 @@ _FACTORS: Mapping[str, int] = MappingProxyType(
 def parse_size(text: str) -> int:
     """Return the byte count ``text`` names, or abandon the run when malformed.
 
-    Raises:
-        VmError: When ``text`` does not match the shared grammar.
+    A malformed string reaches ``console.error``, which writes the message and
+    raises ``VmError``; the raise lives there so the message and the exit stay
+    in one place.
     """
     match = _PATTERN.fullmatch(text)
     if match is None:

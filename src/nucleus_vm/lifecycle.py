@@ -22,8 +22,11 @@ from nucleus_vm.options import Options
 __all__ = ("start", "stop")
 
 
-def start(options: Options) -> int:
-    """Start one VM, through its generated script when setup wrote one."""
+def start(options: Options) -> NoReturn:
+    """Start one VM, through its generated script when setup wrote one.
+
+    Every path replaces this process or abandons it, so nothing here returns.
+    """
     resolved = context.build(options)
     vm = _one_vm(options, resolved, "start requires a VM name")
     script = resolved.scripts_dir / f"start-{vm.id}.sh"
@@ -40,7 +43,6 @@ def start(options: Options) -> int:
             _start_windows(resolved, vm.id)
         case other:
             console.error(f"cannot start '{vm.id}' on platform {other}")
-    return 0
 
 
 def stop(options: Options) -> int:
