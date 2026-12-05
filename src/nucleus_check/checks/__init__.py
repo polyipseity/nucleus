@@ -10,6 +10,7 @@ from nucleus_check.checks import (
     code_formatting,
     lockfile_validation,
     powershell_lint,
+    repo_policy_pattern,
     schema_validation,
     service_registry,
 )
@@ -30,6 +31,12 @@ _STEPS: tuple[tuple[int, str, Mode, StepFn], ...] = (
     (5, "Lockfile validation", Mode.ANY, lockfile_validation.run),
     (7, "Schema validation (JSON/YAML)", Mode.ANY, schema_validation.run),
     (8, "Service registry validation", Mode.FULL, service_registry.run),
+    (
+        12,
+        "Repository policy (pattern-based)",
+        Mode.ANY,
+        repo_policy_pattern.run,
+    ),
     (15, "App auto-start registry validation", Mode.FULL, app_registry.run),
 )
 
