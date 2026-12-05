@@ -260,9 +260,11 @@ section 4 "Reload goes through the helper"
 # helper". The pattern matches an invocation (an argument follows launchctl)
 # and not a message that merely names the command.
 # The watchdog delegates reload to the launchd supervisor backend, so the site
-# that owns the reload there is src/scripts/lib/supervisor-launchd.sh.
+# that owns the reload there is src/scripts/lib/supervisor-launchd.sh. The svc
+# reload itself lives in src/nucleus_svc/supervisor.py, which the Python suite
+# covers, so only the shell call sites are checked here.
 _reload_invocation="launchctl (bootstrap|bootout)( --wait)? [\"'$]"
-for _site in scripts/svc.sh src/scripts/lib/supervisor-launchd.sh src/scripts/services/caddy-trust.sh; do
+for _site in src/scripts/lib/supervisor-launchd.sh src/scripts/services/caddy-trust.sh; do
   _body="$(cat "$REPO_ROOT/$_site")"
   if ! contains "$_body" "launchctl_bootout_wait" || ! contains "$_body" "launchctl_bootstrap_plist"; then
     assert_fail "svc-reload-through-helper" "$(basename "$_site") does not reload through both shared helpers"
@@ -294,13 +296,15 @@ assert_mentions() { # <slug> <haystack> <needle>
   fi
 }
 
-# WHY: the ordering under test lives inside scripts/svc.sh (stop the mount, wait
+# WHY: the ordering under test lives inside the svc CLI (stop the mount, wait
 # until the volume left the mount table, only then bootout+bootstrap), so the
 # contract is exercised through the CLI: a stub registry, the shared user-registry
 # fixture, and fakes that append every call to ONE timeline, which is what makes
 # the order of a mount probe and a bootstrap observable.
 _cli="$_tmp/cli"
 mkdir -p "$_cli/repo/src/modules" "$_cli/bin" "$_cli/home" "$_cli/log"
+: >"$_cli/repo/src/flake.nix"
+ln -sfn "$REPO_ROOT/src/scripts" "$_cli/repo/src/scripts"
 ln -sfn "$REPO_ROOT/tests/fixtures/user-registry/src/users" "$_cli/repo/src/users"
 cat >"$_cli/repo/src/modules/services.json" <<JSON
 {

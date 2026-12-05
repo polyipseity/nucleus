@@ -4,10 +4,11 @@
 # coverage, generated headers + zsh syntax,
 # update lockfile --list-* dynamic wiring, flag-extraction correctness pins,
 # spec-word escaping of shell metacharacters in subcommand descriptions, and the
-# hand-coded subcommand lists (gc, svc, config, logs, vm): the zsh table against
+# hand-coded subcommand lists (config, vm): the zsh table against
 # the app's scripts/<cmd>.sh dispatch, the PowerShell array against the app's
 # scripts/<cmd>.ps1 subcommand constraint. The ported utils list is compared
-# against the CLI spec and the profile completer instead.
+# against the CLI spec and the profile completer instead, as are svc, gc, and
+# logs.
 #
 # Also guards the PowerShell twin (src/scripts/completions/gen-completions.ps1):
 # its command list matches the canonical set, every Register-ArgumentCompleter
@@ -622,7 +623,6 @@ while IFS='|' read -r _cmd _script _anchor _which _ps1 _mechanism; do
     _subcommand_ok=0
   fi
 done <<'SUBCOMMAND_SOURCES'
-svc|scripts/svc.sh|case "$action" in|first|scripts/svc.ps1|validateset
 config|scripts/config.sh|case "${1:-}" in|first|scripts/config.ps1|switch:switch ($Command) {
 vm|scripts/vm.sh|case "$action" in|first|scripts/vm.ps1|validateset
 SUBCOMMAND_SOURCES
@@ -655,6 +655,21 @@ if [ -n "$_gc_spec" ] && [ "$_gc_spec" = "$_gc_zsh" ] && [ "$_gc_zsh" = "$_gc_pr
 else
   assert_fail "gen-completions: gc subcommand lists" \
     "spec: [${_gc_spec//$'\n'/ }]|zsh: [${_gc_zsh//$'\n'/ }]|profile.ps1: [${_gc_profile//$'\n'/ }]|gc.ps1: [${_gc_app//$'\n'/ }]"
+fi
+
+# svc is a ported Python command too, so its dispatch also lives in the CLI
+# spec. Compare the spec, the generated zsh completion, the profile.ps1
+# completer list, and svc.ps1's own ValidateSet, which the shell-dispatch row
+# used to check.
+_svc_spec="$(jq -r '.apps[] | select(.name == "svc") | .subcommands[].name' "$REPO_ROOT/src/modules/completions/nucleus-cli-spec.json" | LC_ALL=C sort)"
+_svc_zsh="$(_completion_subcommand_labels "$_COMPLETIONS_DIR/_nucleus-svc" | LC_ALL=C sort)"
+_svc_profile="$(_profile_subcommand_labels svc | LC_ALL=C sort)"
+_svc_app="$(_validate_set_labels scripts/svc.ps1 | LC_ALL=C sort)"
+if [ -n "$_svc_spec" ] && [ "$_svc_spec" = "$_svc_zsh" ] && [ "$_svc_zsh" = "$_svc_profile" ] && [ "$_svc_profile" = "$_svc_app" ]; then
+  assert_pass "gen-completions: svc subcommand lists match the spec, zsh completion, profile.ps1, and svc.ps1"
+else
+  assert_fail "gen-completions: svc subcommand lists" \
+    "spec: [${_svc_spec//$'\n'/ }]|zsh: [${_svc_zsh//$'\n'/ }]|profile.ps1: [${_svc_profile//$'\n'/ }]|svc.ps1: [${_svc_app//$'\n'/ }]"
 fi
 
 # logs is a ported Python command too, so its dispatch also lives in the CLI

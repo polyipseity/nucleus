@@ -1,18 +1,17 @@
 #!/usr/bin/env bash
 # Tests for launchctl_service_enabled in
-# src/scripts/lib/macos-launch-services.sh and for the macOS branch of
-# svc_status in scripts/svc.sh: the disabled gate that `launchctl enable` and
-# `launchctl disable` write. `launchctl list` shows loaded-ness, so a status
-# derived from it cannot see the gate at all, which is why `nucleus-svc enable`
-# and `disable` looked inert. The assertions describe the contract: two exact
-# override lines are read, every other shape including a failed command is
-# unknown, and status keeps that verdict tri-state.
+# src/scripts/lib/macos-launch-services.sh: the disabled gate that
+# `launchctl enable` and `launchctl disable` write. `launchctl list` shows
+# loaded-ness, so a status derived from it cannot see the gate at all, which is
+# why `nucleus-svc enable` and `disable` looked inert. The assertions describe
+# the contract: two exact override lines are read and every other shape,
+# including a failed command, is unknown. The tri-state status projection that
+# consumes this verdict is asserted in tests/nucleus_svc/test_actions.py.
 
 set -euo pipefail
 
 SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)"
-REPO_ROOT="$(CDPATH='' cd -- "$SCRIPT_DIR/../.." && pwd -P)"
-readonly SCRIPT_DIR REPO_ROOT
+readonly SCRIPT_DIR
 # shellcheck source=./test-lib.sh
 . "$SCRIPT_DIR/test-lib.sh"
 
@@ -27,7 +26,6 @@ init_test_state
 
 require_command jq "the status projection reads the JSON svc_status emits"
 
-SVC_SH="$REPO_ROOT/scripts/svc.sh"
 # svc_status runs as root against the console user's session; the suite is not
 # root, but the name stays defined so the branch cannot trip `set -u`.
 # shellcheck disable=SC2034 # reason: read by the extracted svc_status body, not by this file
@@ -224,110 +222,5 @@ else
   assert_fail "a system probe reads the system domain target through the sudo prefix" \
     "rc=$_rc log=[$(tr '\n' ';' <"$FAKE_LOG")]"
 fi
-
-section 4 "status reports the gate, not loaded-ness"
-
-# svc_status is exercised as the script defines it: sourcing scripts/svc.sh would
-# run the CLI, and the defect this section guards is in that function's body.
-STATUS_FUNC="$(extract_func svc_status "$SVC_SH")"
-if [ -z "$STATUS_FUNC" ]; then
-  assert_fail "the status function is defined in scripts/svc.sh" \
-    "extract_func svc_status returned nothing from $SVC_SH"
-  finish_tests
-fi
-eval "$STATUS_FUNC"
-
-status_entry='{"type":"macos-launchctl","service":"local.demo","scope":"user","launchdDomain":"gui"}'
-
-# status_field <field> <entry_json>: one svc_status call projected to one field.
-# A non-zero status is printed as the projection, so the assertion reports the
-# failure instead of aborting the suite before the tally.
-status_field() { # <field> <entry_json>
-  local _out _rc=0
-  _out=$(svc_status demo "$2") || _rc=$?
-  if [ "$_rc" -ne 0 ]; then
-    printf 'status failed rc=%s' "$_rc"
-    return 0
-  fi
-  printf '%s' "$_out" | jq -r "$1"
-}
-
-FAKE_LOADED=local.demo
-serve 0 '"local.demo" => disabled'
-assert_eq "false" "$(status_field .enabled "$status_entry")" \
-  "a running job with the gate disabled reports enabled=false"
-assert_eq "true" "$(status_field .running "$status_entry")" \
-  "the disabled gate leaves running untouched"
-assert_eq "active" "$(status_field .status "$status_entry")" \
-  "the disabled gate leaves status untouched"
-
-serve 0 '"local.demo" => enabled'
-assert_eq "true" "$(status_field .enabled "$status_entry")" \
-  "a gate the database marks enabled reports enabled=true"
-
-serve 0 '"local.other" => enabled'
-assert_eq "null" "$(status_field .enabled "$status_entry")" \
-  "a label missing from the database reports enabled=null"
-
-serve 1 '"local.demo" => disabled'
-assert_eq "null" "$(status_field .enabled "$status_entry")" \
-  "an unreadable database reports enabled=null, not disabled"
-
-FAKE_LOADED=""
-serve 0 '"local.demo" => disabled'
-assert_eq "false" "$(status_field .running "$status_entry")" \
-  "an unloaded job is still reported as not running"
-assert_eq "false" "$(status_field .enabled "$status_entry")" \
-  "an unloaded and disabled job reports enabled=false"
-
-serve 0 '"local.demo" => enabled'
-assert_eq "true" "$(status_field .enabled "$status_entry")" \
-  "an unloaded job leaves the enabled verdict to the database"
-
-section 5 "system-scope read-only probes are best-effort and never false inactive"
-
-system_status_entry='{"type":"macos-launchctl","service":"local.demo","scope":"system","launchdDomain":"gui"}'
-
-# Case 1: unprivileged print is definitive running even when sudo is unavailable.
-serve 0 '"local.demo" => enabled'
-FAKE_LOADED=local.demo
-FAKE_SUDO_RC=1
-FAKE_PRINT_INCONCLUSIVE_WITHOUT_SUDO=0
-assert_eq "active" "$(status_field .status "$system_status_entry")" \
-  "system-scope: unprivileged running print reports active even when sudo is unavailable"
-assert_eq "true" "$(status_field .running "$system_status_entry")" \
-  "system-scope: unprivileged running print reports running=true even when sudo is unavailable"
-
-# Case 2: unprivileged inconclusive and sudo unavailable -> unknown, not inactive.
-serve 0 '"local.demo" => enabled'
-FAKE_LOADED=""
-FAKE_SUDO_RC=1
-FAKE_PRINT_INCONCLUSIVE_WITHOUT_SUDO=1
-assert_eq "unknown" "$(status_field .status "$system_status_entry")" \
-  "system-scope: inconclusive probes report unknown, not inactive, when sudo is unavailable"
-assert_eq "false" "$(status_field .running "$system_status_entry")" \
-  "system-scope: inconclusive probes report running=false under unknown convention"
-assert_eq "null" "$(status_field .enabled "$system_status_entry")" \
-  "system-scope: inconclusive probes report enabled=null under unknown convention"
-
-# Escalation: unprivileged inconclusive, sudo -n available and definitive.
-serve 0 '"local.demo" => disabled'
-FAKE_LOADED=local.demo
-FAKE_SUDO_RC=0
-FAKE_PRINT_INCONCLUSIVE_WITHOUT_SUDO=1
-assert_eq "active" "$(status_field .status "$system_status_entry")" \
-  "system-scope: sudo -n escalation reports active when unprivileged print is inconclusive"
-assert_eq "false" "$(status_field .enabled "$system_status_entry")" \
-  "system-scope: sudo -n escalation reads enabled gate when unprivileged read is inconclusive"
-
-# Definitive not-found: unprivileged print reports Could not find service.
-serve 0 '"local.demo" => enabled'
-FAKE_LOADED=""
-FAKE_SUDO_RC=1
-FAKE_PRINT_INCONCLUSIVE_WITHOUT_SUDO=0
-assert_eq "inactive" "$(status_field .status "$system_status_entry")" \
-  "system-scope: definitive not-found print reports inactive even without sudo"
-assert_eq "false" "$(status_field .running "$system_status_entry")" \
-  "system-scope: definitive not-found print reports running=false"
 
 finish_tests

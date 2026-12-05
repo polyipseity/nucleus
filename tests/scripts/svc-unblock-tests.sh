@@ -47,6 +47,8 @@ record_state() {
 }
 
 mkdir -p "$_tmp/repo/src/modules" "$_tmp/bin" "$_tmp/home" "$_tmp/log"
+: >"$_tmp/repo/src/flake.nix"
+ln -sfn "$REPO_ROOT/src/scripts" "$_tmp/repo/src/scripts"
 
 cat >"$_tmp/repo/src/modules/services.json" <<JSON
 {

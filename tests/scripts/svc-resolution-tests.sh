@@ -18,6 +18,8 @@ SVC_SH="$SCRIPT_DIR/../../scripts/svc.sh"
 _tmp="$(mktemp -d)"
 trap 'rm -rf "$_tmp"' EXIT
 mkdir -p "$_tmp/repo/src/modules" "$_tmp/bin" "$_tmp/home" "$_tmp/log"
+: >"$_tmp/repo/src/flake.nix"
+ln -sfn "$REPO_ROOT/src/scripts" "$_tmp/repo/src/scripts"
 
 # The user registry is discovery's source of truth, so the stub repo needs a
 # users tree. The default resolving user has no entry there (no mounts); section

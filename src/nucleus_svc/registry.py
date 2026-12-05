@@ -1,0 +1,286 @@
+"""The service registry: host filtering, name resolution, and prefix expansion.
+
+This mirrors ``service_registry_for_host`` and ``service_targets_for_host`` in
+``src/scripts/lib/service-targets.sh`` plus ``resolve_entry`` and
+``resolve_service_names`` in ``scripts/svc.sh``. A prefix-match entry stands in
+for one runtime service per configured mount or live instance, so every
+consumer expands it the same way.
+"""
+
+import getpass
+import os
+import sys
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+
+from nucleus.core import jsonio, process
+from nucleus_svc import console, context, entries, supervisor
+
+"""Public API of this module."""
+__all__ = (
+    "Registry",
+    "Row",
+    "live_targets",
+    "scope_of",
+)
+
+"""Every service type the shared host filter accepts."""
+_ACCEPTED_TYPES = frozenset(
+    {
+        "macos-launchctl",
+        "nixos-systemctl",
+        "windows-native",
+        "windows-schtask",
+        "windows-user-autostart",
+    }
+)
+
+
+@dataclass(frozen=True, slots=True)
+class Row:
+    """One line of registry resolution: a service, an instance, or a name error."""
+
+    key: str
+    display: str
+    entry: Mapping[str, jsonio.JSON]
+    instance: str
+    row_class: str
+
+    @property
+    def is_error(self) -> bool:
+        """Return whether the row names a service the registry does not hold."""
+        return self.row_class == "error"
+
+    @property
+    def error(self) -> str:
+        """Return the error text of an error row."""
+        message = self.entry.get("error")
+        return message if isinstance(message, str) else ""
+
+
+@dataclass(frozen=True, slots=True)
+class Registry:
+    """The host-filtered registry plus the mounts a prefix-match entry expands to."""
+
+    document: Mapping[str, jsonio.JSON]
+    host: str
+    mounts: tuple[jsonio.JSON, ...]
+
+    @classmethod
+    def load(cls, host: str) -> "Registry":
+        """Read, host-filter, and validate the registry, expanding its mounts once."""
+        document = _for_host(context.services_document(), host, context.services_json())
+        expands = False
+        for value in document.values():
+            if _host_entry(value).get("prefixMatch") is True:
+                expands = True
+                break
+        mounts = _configured_mounts(host) if expands else ()
+        return cls(document=document, host=host, mounts=mounts)
+
+    def resolve(self, names: Sequence[str]) -> tuple[Row, ...]:
+        """Return the rows ``names`` select, or every registry row when none is named."""
+        if not names:
+            rows: list[Row] = []
+            for key, value in self.document.items():
+                rows.extend(self._expand(key, value))
+            return tuple(rows)
+        rows = []
+        for name in names:
+            if name in self.document:
+                rows.extend(self._expand(name, self.document[name]))
+                continue
+            rows.append(self._resolve_instance(name))
+        return tuple(rows)
+
+    def mount_point(
+        self, prefix_entry: Mapping[str, jsonio.JSON], instance: str
+    ) -> str:
+        """Return the mount point ``instance`` mounts, or the empty string."""
+        home = os.environ.get("HOME", "")
+        if not home:
+            return ""
+        suffix = entries.instance_suffix(prefix_entry, instance)
+        for mount in self.mounts:
+            declared = context.object_of(mount)
+            if declared is None or declared.get("id") != suffix:
+                continue
+            local_path = declared.get("localPath")
+            if isinstance(local_path, str) and local_path:
+                return f"{home.rstrip('/')}/{local_path}"
+            return ""
+        return ""
+
+    def _expand(self, key: str, value: jsonio.JSON) -> tuple[Row, ...]:
+        """Return every row one registry entry stands for."""
+        display = _display(value)
+        platform = _host_entry(value)
+        if platform.get("prefixMatch") is not True:
+            return (Row(key, display, platform, key, "live"),)
+        live = supervisor.live_instances(platform)
+        configured = entries.configured_instance_ids(platform, self.mounts)
+        rows: list[Row] = [
+            _instance_row(key, display, platform, instance, "live") for instance in live
+        ]
+        rows.extend(
+            _instance_row(key, display, platform, instance, "configured")
+            for instance in configured
+            if instance not in live
+        )
+        if not live and not configured:
+            rows.append(Row(key, display, platform, key, "pseudo"))
+        return tuple(rows)
+
+    def _resolve_instance(self, name: str) -> Row:
+        """Resolve a concrete instance id through the entry whose prefix it carries."""
+        found: tuple[str, jsonio.JSON, Mapping[str, jsonio.JSON]] | None = None
+        for key, value in self.document.items():
+            platform = _host_entry(value)
+            if platform.get("prefixMatch") is not True:
+                continue
+            prefix = entries.text(platform, "service")
+            if prefix and name.startswith(prefix):
+                found = (key, value, platform)
+                break
+        if found is None:
+            return _error_row(name, "service not found in registry")
+        key, value, platform = found
+        if name in supervisor.live_instances(platform):
+            return _instance_row(key, _display(value), platform, name, "live")
+        for expected in entries.configured_instance_ids(platform, self.mounts):
+            if expected == name:
+                return _instance_row(key, _display(value), platform, name, "configured")
+        prefix = entries.text(platform, "service")
+        return _error_row(
+            name, f"no such instance (prefix '{prefix}'); run 'nucleus-svc list'"
+        )
+
+
+def live_targets(host: str) -> tuple[str, ...]:
+    """Return every concrete target ``host`` declares, expanding live instances."""
+    document = _for_host(context.services_document(), host, context.services_json())
+    targets: list[str] = []
+    for key, value in document.items():
+        instances = supervisor.live_instances(_host_entry(value))
+        targets.extend(instances if instances else (key,))
+    return tuple(targets)
+
+
+def scope_of(registry: Registry, target: str) -> str:
+    """Return the scope ``target`` runs under, defaulting to the system domain."""
+    if target in registry.document:
+        return entries.text(_host_entry(registry.document[target]), "scope", "system")
+    for value in registry.document.values():
+        platform = _host_entry(value)
+        if platform.get("prefixMatch") is not True:
+            continue
+        prefix = entries.text(platform, "service")
+        if prefix and target.startswith(prefix):
+            return entries.text(platform, "scope", "system")
+    return "system"
+
+
+def _for_host(
+    document: Mapping[str, jsonio.JSON], host: str, path: Path
+) -> Mapping[str, jsonio.JSON]:
+    """Return the registry rows ``host`` declares, refusing an unsupported type."""
+    if not path.is_file():
+        sys.stderr.write(f"services registry not found at {path}\n")
+        raise console.SvcError(f"cannot read services registry at {path}")
+    filtered: dict[str, jsonio.JSON] = {}
+    for key, value in document.items():
+        service = context.object_of(value)
+        if service is None:
+            continue
+        hosts = context.object_of(service.get("hosts"))
+        if hosts is None or host not in hosts:
+            continue
+        declared = context.object_of(hosts.get(host))
+        if declared is None or declared.get("type") == "omitted":
+            continue
+        svc_type = declared.get("type")
+        if not isinstance(svc_type, str) or svc_type not in _ACCEPTED_TYPES:
+            sys.stderr.write(f"unsupported service type {svc_type} in {path}\n")
+            raise console.SvcError(f"cannot read services registry at {path}")
+        filtered[key] = {
+            "displayName": service.get("displayName"),
+            "description": service.get("description"),
+            "network": service.get("network"),
+            "hostEntry": declared,
+        }
+    return filtered
+
+
+def _configured_mounts(host: str) -> tuple[jsonio.JSON, ...]:
+    """Return the invoking user's configured cloud mounts for ``host``."""
+    root = context.repository_root()
+    loader = root / "src" / "scripts" / "lib" / "load-user-registry.sh"
+    completed = process.run(
+        (str(loader), "--host", host, "--repo-root", str(root)), check=False
+    )
+    if not completed.ok:
+        raise console.SvcError(f"cannot read the user registry for {host}")
+    try:
+        document = jsonio.loads(completed.stdout, source=str(loader))
+    except ValueError as error:
+        raise console.SvcError(f"cannot read the user registry for {host}") from error
+    users = context.object_of(document)
+    if users is None:
+        raise console.SvcError(f"cannot read the user registry for {host}")
+    username = os.environ.get("SUDO_USER") or getpass.getuser()
+    user = context.object_of(users.get(username))
+    if user is None:
+        return ()
+    cloud = context.object_of(user.get("cloudDrives"))
+    if cloud is None:
+        return ()
+    mounts = cloud.get("mounts")
+    return tuple(mounts) if isinstance(mounts, list) else ()
+
+
+def _instance_row(
+    key: str,
+    display: str,
+    platform: Mapping[str, jsonio.JSON],
+    instance: str,
+    row_class: str,
+) -> Row:
+    """Return one expanded prefix-match row."""
+    suffix = entries.instance_suffix(platform, instance)
+    return Row(
+        key=key,
+        display=f"{display} ({suffix})",
+        entry=entries.instance_entry(platform, instance),
+        instance=instance,
+        row_class=row_class,
+    )
+
+
+def _error_row(name: str, message: str) -> Row:
+    """Return the row that carries an unresolvable name."""
+    return Row(
+        key=f"ERROR:{name}",
+        display=name,
+        entry={"error": message},
+        instance=name,
+        row_class="error",
+    )
+
+
+def _display(value: jsonio.JSON) -> str:
+    """Return one registry row's display name."""
+    service = context.object_of(value)
+    if service is None:
+        return ""
+    name = service.get("displayName")
+    return name if isinstance(name, str) else ""
+
+
+def _host_entry(value: jsonio.JSON) -> Mapping[str, jsonio.JSON]:
+    """Return one host-filtered registry row's host entry."""
+    service = context.object_of(value)
+    if service is None:
+        return {}
+    platform = context.object_of(service.get("hostEntry"))
+    return platform if platform is not None else {}

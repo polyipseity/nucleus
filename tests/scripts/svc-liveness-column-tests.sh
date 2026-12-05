@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# C6: nucleus-svc list/status liveness column.
-# Covers: live probe => live, dead probe => dead, unknown => unknown, no endpoint => '-',
-# and non-live placeholder rows => n/a. The probe is mocked via the exported function
-# guard so the real service-liveness lib is not sourced.
+# The liveness column of `nucleus svc list` and `status`: a service whose
+# declared endpoint refuses the connection is dead, a service with no declared
+# endpoint is '-', and the column never claims a verdict it did not probe. The
+# probe itself (live, unknown, timeout) is asserted in
+# tests/nucleus_svc/test_probes.py, next to the code that runs it.
 
 set -euo pipefail
 
@@ -12,114 +13,110 @@ readonly SCRIPT_DIR REPO_ROOT
 # shellcheck source=./test-lib.sh
 . "$SCRIPT_DIR/test-lib.sh"
 
-require_command jq "svc liveness column tests require jq"
+require_command jq "the liveness column is projected with jq"
 
 SVC_SH="$REPO_ROOT/scripts/svc.sh"
-SERVICES_JSON="$REPO_ROOT/src/modules/services.json"
 
-section 1 "mocked liveness probe maps rc to live/dead/unknown"
+_tmp="$(mktemp -d)"
+trap 'rm -rf "$_tmp"' EXIT
 
-# Pick a service that has a network.default endpoint on this host.
-endpoint_service="$(
-  jq -r --arg host "$(uname -s | sed 's/Darwin/MacBook/;s/Linux/NixOS/')" '
-    to_entries[]
-    | select(.key | startswith("$") | not)
-    | select(.value.hosts[$host] != null)
-    | select(.value.hosts[$host].type != "omitted")
-    | select(.value.network.default.host != null)
-    | .key
-  ' "$SERVICES_JSON" | head -n 1
-)"
-if [ -z "$endpoint_service" ]; then
-  # Fallback: any service with a default endpoint.
-  endpoint_service="$(
-    jq -r '
-      to_entries[]
-      | select(.key | startswith("$") | not)
-      | select(.value.network.default.host != null)
-      | .key
-    ' "$SERVICES_JSON" | head -n 1
-  )"
-fi
+mkdir -p "$_tmp/repo/src/modules" "$_tmp/bin" "$_tmp/home" "$_tmp/log"
+: >"$_tmp/repo/src/flake.nix"
+ln -sfn "$REPO_ROOT/src/scripts" "$_tmp/repo/src/scripts"
 
-if [ -z "$endpoint_service" ]; then
-  assert_fail "found service with network.default endpoint" "none found in registry"
-else
-  assert_pass "found service with network.default endpoint ($endpoint_service)"
-
-  run_with_mock() {
-    local mock_rc="$1" mock_reason="$2" expected="$3" label="$4"
-    local out
-    # shellcheck disable=SC2030 # reason: intentional subshell export for mock child process # check-suppress:suppression_doc: subshell-local mock env
-    out="$(
-      export _NUCLEUS_SERVICE_LIVENESS_SOURCED=1
-      eval "svc_liveness_probe_endpoint() { printf '%s\n' '$mock_reason'; return $mock_rc; }"
-      export -f svc_liveness_probe_endpoint
-      "$SVC_SH" status --json "$endpoint_service" 2>/dev/null
-    )"
-    local got
-    got="$(printf '%s' "$out" | jq -r --arg s "$endpoint_service" '.services[$s].liveness // empty' 2>/dev/null || true)"
-    if [ "$got" = "$expected" ]; then
-      assert_pass "$label"
-    else
-      assert_fail "$label" "expected $expected, got '$got' for $endpoint_service"
-    fi
-  }
-
-  run_with_mock 0 "live" "live" "live probe => liveness live"
-  run_with_mock 1 "dead:connect-failed" "dead" "dead probe => liveness dead"
-  run_with_mock 2 "unknown:timeout" "unknown" "unknown probe => liveness unknown"
-fi
-
-section 2 "no endpoint => '-' for live row"
-
-# Pick a live (non-prefix, non-omitted) service without network.default.
-no_endpoint_service="$(
-  jq -r --arg host "$(uname -s | sed 's/Darwin/MacBook/;s/Linux/NixOS/')" '
-    to_entries[]
-    | select(.key | startswith("$") | not)
-    | select(.value.hosts[$host] != null)
-    | select(.value.hosts[$host].type != "omitted")
-    | select((.value.hosts[$host].prefixMatch // false) != true)
-    | select(.value.network.default == null)
-    | .key
-  ' "$SERVICES_JSON" | head -n 1
-)"
-if [ -z "$no_endpoint_service" ]; then
-  assert_fail "found service without network.default endpoint" "none found in registry"
-else
-  assert_pass "found service without network.default endpoint ($no_endpoint_service)"
-  # shellcheck disable=SC2031 # reason: intentional subshell export for mock child process # check-suppress:suppression_doc: subshell-local mock env
-  out="$(
-    export _NUCLEUS_SERVICE_LIVENESS_SOURCED=1
-    # shellcheck disable=SC2329 # reason: exported for mock in subshell child process # check-suppress:suppression_doc: subshell-exported mock
-    svc_liveness_probe_endpoint() {
-      printf 'live\n'
-      return 0
+# 127.0.0.1:1 refuses every connection, so the probe answer is a confident dead
+# without depending on a real service or on this host's registry.
+cat >"$_tmp/repo/src/modules/services.json" <<JSON
+{
+  "\$logging": {
+    "MacBook": {
+      "logDir": "$_tmp/log",
+      "systemLogDir": "$_tmp/syslog"
     }
-    export -f svc_liveness_probe_endpoint
-    "$SVC_SH" status --json "$no_endpoint_service" 2>/dev/null
-  )"
-  got="$(printf '%s' "$out" | jq -r --arg s "$no_endpoint_service" '.services[$s].liveness // empty' 2>/dev/null || true)"
-  if [ "$got" = "-" ]; then
-    assert_pass "no endpoint => liveness '-'"
-  else
-    assert_fail "no endpoint => liveness '-'" "expected -, got '$got' for $no_endpoint_service"
-  fi
+  },
+  "dead-endpoint": {
+    "displayName": "Dead Endpoint",
+    "network": {
+      "default": {"host": "127.0.0.1", "port": 1, "protocol": "tcp"}
+    },
+    "hosts": {
+      "MacBook": {
+        "type": "macos-launchctl",
+        "service": "local.dead-endpoint",
+        "scope": "user",
+        "launchdDomain": "gui"
+      }
+    }
+  },
+  "no-endpoint": {
+    "displayName": "No Endpoint",
+    "hosts": {
+      "MacBook": {
+        "type": "macos-launchctl",
+        "service": "local.no-endpoint",
+        "scope": "user",
+        "launchdDomain": "gui"
+      }
+    }
+  }
+}
+JSON
+
+run_svc() { # <svc.sh args...>
+  env NUCLEUS_HOST=MacBook \
+    NUCLEUS_REPO_ROOT="$_tmp/repo" \
+    HOME="$_tmp/home" \
+    NUCLEUS_LOG_DIR="$_tmp/log" \
+    bash "$SVC_SH" "$@"
+}
+
+section 1 "An endpoint that refuses the connection reports dead"
+
+dead_json="$(run_svc status --json dead-endpoint)"
+if printf '%s' "$dead_json" | jq -e '.services["dead-endpoint"].liveness == "dead"' >/dev/null; then
+  assert_pass "a refused TCP connection reports liveness=dead"
+else
+  assert_fail "a refused TCP connection reports liveness=dead" "$dead_json"
 fi
 
-section 3 "list --json includes liveness for all services"
-
-list_json="$("$SVC_SH" list --json 2>/dev/null)"
-if printf '%s' "$list_json" | jq -e '.services | length > 0' >/dev/null 2>&1; then
-  assert_pass "list --json returns services"
-  if printf '%s' "$list_json" | jq -e '[.services[] | has("liveness")] | all' >/dev/null 2>&1; then
-    assert_pass "every service row has liveness field"
-  else
-    assert_fail "every service row has liveness field" "$(printf '%s' "$list_json" | jq -c '[.services | to_entries[] | select(.value | has("liveness") | not) | .key]' 2>/dev/null | head -c 200)"
-  fi
+list_json="$(run_svc list --json)"
+if printf '%s' "$list_json" | jq -e '.services["dead-endpoint"].liveness == "dead"' >/dev/null; then
+  assert_pass "list reports the same dead verdict"
 else
-  assert_fail "list --json returns services" "no services in output"
+  assert_fail "list reports the same dead verdict" "$list_json"
+fi
+
+section 2 "A service with no declared endpoint reports a dash"
+
+if printf '%s' "$list_json" | jq -e '.services["no-endpoint"].liveness == "-"' >/dev/null; then
+  assert_pass "no declared endpoint reports liveness=-"
+else
+  assert_fail "no declared endpoint reports liveness=-" "$list_json"
+fi
+
+no_json="$(run_svc status --json no-endpoint)"
+if printf '%s' "$no_json" | jq -e '.services["no-endpoint"].liveness == "-"' >/dev/null; then
+  assert_pass "status does not probe a service with no endpoint"
+else
+  assert_fail "status does not probe a service with no endpoint" "$no_json"
+fi
+
+section 3 "The text listing carries the column and the JSON keys stay complete"
+
+text="$(run_svc list)"
+if printf '%s\n' "$text" | head -n 1 | grep -q 'Liveness'; then
+  assert_pass "the text header names the liveness column"
+else
+  assert_fail "the text header names the liveness column" "$(printf '%s\n' "$text" | head -n 1)"
+fi
+
+if printf '%s' "$list_json" | jq -e '[.services[] |
+  (.liveness | type == "string") and
+  (.liveness == "live" or .liveness == "dead" or .liveness == "unknown" or .liveness == "-" or .liveness == "n/a")
+] | all' >/dev/null; then
+  assert_pass "every liveness value is one of the five documented verdicts"
+else
+  assert_fail "every liveness value is one of the five documented verdicts" "$list_json"
 fi
 
 finish_tests

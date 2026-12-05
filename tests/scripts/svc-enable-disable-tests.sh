@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Tests for launchctl_service_disable and launchctl_service_enable in
-# src/scripts/lib/macos-launch-services.sh, and for the macOS enable/disable
-# arms of svc_action in scripts/svc.sh. `launchctl disable` writes a load-time
+# src/scripts/lib/macos-launch-services.sh, the helpers the svc CLI enable and
+# disable verbs call. `launchctl disable` writes a load-time
 # gate and changes nothing else, so a running KeepAlive job kept running and the
 # verb looked inert; `disable` has to unload the job, `enable` has to clear the
 # gate without starting anything, and a launchctl failure has to reach the exit
@@ -12,8 +12,7 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)"
-REPO_ROOT="$(CDPATH='' cd -- "$SCRIPT_DIR/../.." && pwd -P)"
-readonly SCRIPT_DIR REPO_ROOT
+readonly SCRIPT_DIR
 # shellcheck source=./test-lib.sh
 . "$SCRIPT_DIR/test-lib.sh"
 
@@ -21,8 +20,6 @@ ensure_safe_rm_env
 init_test_state
 # shellcheck source=../../src/scripts/lib/macos-launch-services.sh
 . "$SCRIPT_DIR/../../src/scripts/lib/macos-launch-services.sh"
-
-SVC_SH="$REPO_ROOT/scripts/svc.sh"
 
 _tmp="$(mktemp -d)"
 trap 'rm -rf "$_tmp"' EXIT
@@ -288,35 +285,5 @@ reset_fixture loaded enabled
 launchctl bootout "$_TARGET" >/dev/null 2>&1
 assert_eq "loaded" "$(job_state demo)" \
   "control: a KeepAlive job respawns when the bootout arrives before the gate"
-
-section 8 "The CLI arms route through the helpers"
-
-# The defect was the two arms in svc_action swallowing launchctl's result, so the
-# contract is exercised on the script text: each arm calls its helper, reports the
-# failure, and suppresses nothing.
-arm_body() { # <action>
-  awk -v a="    $1)" 'index($0, a) == 1 { p = 1 } p { print } p && /;;[[:space:]]*$/ { exit }' "$SVC_SH"
-}
-
-for _action in enable disable; do
-  _arm="$(arm_body "$_action")"
-  # Matches an invocation (`launchctl <verb> "$target"`), not the failure message
-  # that merely names the command.
-  _invocation="launchctl $_action \"\$target\""
-  if [ -z "$_arm" ]; then
-    assert_fail "the $_action arm of svc_action is defined in scripts/svc.sh" \
-      "arm_body $_action returned nothing from $SVC_SH"
-  elif ! contains "$_arm" "launchctl_service_$_action"; then
-    assert_fail "the $_action arm calls launchctl_service_$_action" "$_arm"
-  elif contains "$_arm" "$_invocation"; then
-    assert_fail "the $_action arm never calls launchctl $_action directly" "$_arm"
-  elif contains "$_arm" ">/dev/null" || contains "$_arm" "2>&1"; then
-    assert_fail "the $_action arm suppresses nothing" "$_arm"
-  elif ! contains "$_arm" "return 1" || ! contains "$_arm" "error "; then
-    assert_fail "the $_action arm reports a failure and returns 1" "$_arm"
-  else
-    assert_pass "the $_action arm calls launchctl_service_$_action, reports its failure and suppresses nothing"
-  fi
-done
 
 finish_tests

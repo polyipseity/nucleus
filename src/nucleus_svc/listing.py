@@ -1,0 +1,344 @@
+"""The read-only tables ``list``, ``status`` and ``verify`` print.
+
+The columns, widths, JSON shapes and exit codes mirror ``do_list``,
+``do_status`` and ``do_verify`` in ``scripts/svc.sh``. ``status --json`` reuses
+the list renderer, so the JSON shape lives in one place, exactly as the shell
+made ``do_status`` call ``do_list``.
+"""
+
+import json
+import sys
+from collections.abc import Mapping, Sequence
+
+from nucleus.core import jsonio
+from nucleus_svc import (
+    console,
+    health,
+    liveness,
+    supervisor,
+)
+from nucleus_svc import (
+    registry as registry_module,
+)
+
+"""Public API of this module."""
+__all__ = (
+    "placeholder",
+    "render_list",
+    "render_status",
+    "render_verify",
+    "status_json",
+)
+
+"""The dashes under the list header, wide enough for the seven fixed columns."""
+_RULE_WIDTH = 102
+
+"""The placeholder rows, in the shell's key order."""
+_PLACEHOLDERS: Mapping[str, tuple[tuple[str, jsonio.JSON], ...]] = {
+    "pseudo": (
+        ("status", "n/a"),
+        ("running", False),
+        ("enabled", False),
+        ("pid", None),
+        ("crashLoop", "-"),
+        ("liveness", "n/a"),
+    ),
+    "configured": (
+        ("status", "not-loaded"),
+        ("running", False),
+        ("enabled", False),
+        ("pid", None),
+        ("configured", True),
+        ("crashLoop", "-"),
+        ("liveness", "n/a"),
+    ),
+}
+
+
+def placeholder(row_class: str) -> dict[str, jsonio.JSON]:
+    """Return the typed row a non-live instance reports."""
+    return dict(_PLACEHOLDERS[row_class])
+
+
+def status_json(
+    registry: registry_module.Registry, row: registry_module.Row
+) -> dict[str, jsonio.JSON]:
+    """Return one live row's supervisor status with the health and liveness cells."""
+    status = supervisor.status(row.instance, row.entry)
+    status["crashLoop"] = health.status(row.instance, quiet=True)
+    status["liveness"] = liveness.column(registry.document, row.key, row.row_class)
+    return status
+
+
+def render_list(
+    registry: registry_module.Registry,
+    rows: Sequence[registry_module.Row],
+    *,
+    as_json: bool,
+    domain_filter: str,
+    elevated: bool,
+    sudo_available: bool,
+    warning: str,
+) -> int:
+    """Print the list table and return 1 when any name failed to resolve."""
+    if as_json:
+        return _render_json(registry, rows, domain_filter, elevated, sudo_available)
+    print(
+        f"{'ID':<20} {'Name':<24} {'Status':<10} {'Running':<8} "
+        f"{'PID':<10} {'CrashLoop':<10} Liveness"
+    )
+    print("-" * _RULE_WIDTH)
+    has_error = False
+    for row in rows:
+        if row.is_error:
+            print(_row_line(row.instance, "", "n/a", "-", "-", "-", "n/a"))
+            has_error = True
+            continue
+        if not _include(row, domain_filter):
+            continue
+        _refuse_unqueryable(row, domain_filter, elevated, sudo_available)
+        if row.row_class != "live":
+            status = placeholder(row.row_class)
+            print(
+                _row_line(
+                    row.instance,
+                    row.display,
+                    str(status["status"]),
+                    "-",
+                    "-",
+                    "-",
+                    "n/a",
+                )
+            )
+            continue
+        status = status_json(registry, row)
+        print(_live_line(row, status))
+        _print_blocked_note(status)
+    if warning:
+        print()
+        console.warn(warning)
+    return 1 if has_error else 0
+
+
+def render_status(
+    registry: registry_module.Registry,
+    rows: Sequence[registry_module.Row],
+    *,
+    as_json: bool,
+    domain_filter: str,
+    elevated: bool,
+    sudo_available: bool,
+) -> int:
+    """Print the per-service status lines and return 1 when any name failed to resolve."""
+    if as_json:
+        return _render_json(registry, rows, domain_filter, elevated, sudo_available)
+    has_error = False
+    for row in rows:
+        if row.is_error:
+            console.warn(f"{row.instance} — {row.error}")
+            has_error = True
+            continue
+        if not _include(row, domain_filter):
+            continue
+        _refuse_unqueryable(row, domain_filter, elevated, sudo_available)
+        if row.row_class != "live":
+            status = placeholder(row.row_class)
+            print(
+                _row_line(
+                    row.instance,
+                    row.display,
+                    str(status["status"]),
+                    "-",
+                    "-",
+                    "-",
+                    "n/a",
+                )
+            )
+            continue
+        status = status_json(registry, row)
+        print(_live_line(row, status))
+        _print_blocked_note(status)
+    return 1 if has_error else 0
+
+
+def render_verify(
+    rows: Sequence[registry_module.Row],
+    *,
+    domain_filter: str,
+    elevated: bool,
+    sudo_available: bool,
+) -> int:
+    """Report every inactive instance and return non-zero so cron or CI can alert."""
+    any_inactive = False
+    changed = 0
+    unchanged = 0
+    for row in rows:
+        if row.is_error:
+            console.warn(f"{row.instance} — {row.error}")
+            any_inactive = True
+            changed += 1
+            continue
+        if row.row_class == "pseudo":
+            prefix = _text(row.entry, "service")
+            console.notice(
+                f"{row.instance} — no instances found (prefix '{prefix}'); "
+                "nothing to verify"
+            )
+            continue
+        if row.row_class == "configured":
+            any_inactive = True
+            changed += 1
+            console.warn(
+                f"{row.instance} — configured but not loaded (run 'nucleus-apply', "
+                "or start it with the service manager)"
+            )
+            continue
+        if not _include(row, domain_filter):
+            continue
+        if _unqueryable(row, elevated, sudo_available):
+            console.error_line(
+                f"{row.instance} — system-domain operations require sudo; "
+                "run as root or with sudo"
+            )
+            any_inactive = True
+            changed += 1
+            continue
+        status = supervisor.status(row.instance, row.entry)
+        if status.get("running") is not True:
+            any_inactive = True
+            changed += 1
+            console.warn(
+                f"{row.instance} — inactive ({supervisor.diagnostic(row.entry)}); "
+                f"check 'nucleus-svc logs {row.instance}'"
+            )
+        else:
+            unchanged += 1
+    console.say(f"verify summary: {changed} changed, {unchanged} unchanged")
+    if any_inactive:
+        return 1
+    console.say("all services active")
+    return 0
+
+
+def _render_json(
+    registry: registry_module.Registry,
+    rows: Sequence[registry_module.Row],
+    domain_filter: str,
+    elevated: bool,
+    sudo_available: bool,
+) -> int:
+    """Print the one-line ``{version, services}`` document the shell emitted."""
+    has_error = False
+    services: dict[str, jsonio.JSON] = {}
+    for row in rows:
+        if row.is_error:
+            has_error = True
+            continue
+        if not _include(row, domain_filter):
+            continue
+        _refuse_unqueryable(row, domain_filter, elevated, sudo_available)
+        if row.row_class == "live":
+            services[row.instance] = status_json(registry, row)
+        else:
+            services[row.instance] = placeholder(row.row_class)
+    document: dict[str, jsonio.JSON] = {"version": 1, "services": services}
+    sys.stdout.write(
+        json.dumps(document, ensure_ascii=False, separators=(",", ":")) + "\n"
+    )
+    return 1 if has_error else 0
+
+
+def _include(row: registry_module.Row, domain_filter: str) -> bool:
+    """Return whether the domain filter shows ``row``."""
+    domain = _text(row.entry, "scope", "system")
+    if domain_filter == "user" and domain != "user":
+        return False
+    if domain_filter == "system" and domain != "system":
+        return False
+    return True
+
+
+def _unqueryable(
+    row: registry_module.Row, elevated: bool, sudo_available: bool
+) -> bool:
+    """Return whether ``row`` needs a privilege this process does not have."""
+    return (
+        _text(row.entry, "scope", "system") == "system"
+        and not elevated
+        and not sudo_available
+    )
+
+
+def _refuse_unqueryable(
+    row: registry_module.Row,
+    domain_filter: str,
+    elevated: bool,
+    sudo_available: bool,
+) -> None:
+    """Abandon a listing that must report a system row it cannot probe."""
+    if domain_filter == "all" and _unqueryable(row, elevated, sudo_available):
+        console.error("system-domain operations require sudo; run as root or with sudo")
+
+
+def _live_line(row: registry_module.Row, status: Mapping[str, jsonio.JSON]) -> str:
+    """Return one live row's seven fixed-width columns."""
+    return _row_line(
+        row.instance,
+        row.display,
+        _cell(status.get("status"), "unknown"),
+        _cell(status.get("running"), "false"),
+        _pid_cell(status),
+        _cell(status.get("crashLoop"), "unknown"),
+        _cell(status.get("liveness"), "-"),
+    )
+
+
+def _row_line(
+    instance: str,
+    display: str,
+    status: str,
+    running: str,
+    pid: str,
+    crash_loop: str,
+    liveness: str,
+) -> str:
+    """Return one formatted table row."""
+    return (
+        f"{instance:<20} {display:<24} {status:<10} {running:<8} "
+        f"{pid:<10} {crash_loop:<10} {liveness}"
+    )
+
+
+def _pid_cell(status: Mapping[str, jsonio.JSON]) -> str:
+    """Return the PID cell, which carries the exit status when the service is stopped."""
+    exit_code = status.get("exitCode")
+    if exit_code is not None:
+        return f"exit {exit_code}"
+    pid = status.get("pid")
+    return "-" if pid is None else str(pid)
+
+
+def _print_blocked_note(status: Mapping[str, jsonio.JSON]) -> None:
+    """Print the blocked class and remedy under its row, where the columns do not fit."""
+    blocked = status.get("blocked")
+    if not blocked:
+        return
+    remedy = status.get("blockedRemedy")
+    print(f"{'':<20} blocked ({blocked}): {'' if remedy is None else remedy}")
+
+
+def _cell(value: jsonio.JSON, fallback: str) -> str:
+    """Return one status value as the table spells it."""
+    if value is None:
+        return fallback
+    if value is True:
+        return "true"
+    if value is False:
+        return "false"
+    return str(value)
+
+
+def _text(entry: Mapping[str, jsonio.JSON], key: str, default: str = "") -> str:
+    """Return ``entry[key]`` when it is a string, else ``default``."""
+    value = entry.get(key)
+    return value if isinstance(value, str) else default

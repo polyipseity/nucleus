@@ -1,14 +1,11 @@
 #!/usr/bin/env bash
-# Tests for svc_action_warning in scripts/svc.sh and for the stop/start switches
-# --disable and --enable. A stop that the service manager undoes looks like a
-# success, so the warning names the platform mechanism and the remedy flag. The
-# table below is the contract: a macos-launchctl entry without onDemand warns,
-# while an onDemand entry and a nixos-systemctl unit stay silent. start warns
-# whenever the enabled probe named the service disabled. Windows rows live in
-# svc.ps1, which is the CLI that serves those entry types.
+# Tests for the stop/start switches --disable and --enable of the svc CLI. A
+# stop that the service manager undoes looks like a success, so the warning
+# names the platform mechanism and the remedy flag. The warning table itself is
+# asserted in tests/nucleus_svc/test_actions.py, next to the code that emits it.
 #
-# The flag cases run the real CLI against a stub registry and a fake launchctl
-# that models the unload and the gate, so argument order, rejection on the wrong
+# These cases run the real CLI against a stub registry and a fake launchctl that
+# models the unload and the gate, so argument order, rejection on the wrong
 # action and call order are observed end to end rather than on script text.
 
 set -euo pipefail
@@ -21,8 +18,6 @@ readonly SCRIPT_DIR REPO_ROOT
 
 ensure_safe_rm_env
 init_test_state
-
-require_command jq "the warning helper reads the entry JSON with jq"
 
 SVC_SH="$REPO_ROOT/scripts/svc.sh"
 
@@ -45,73 +40,11 @@ assert_eq() { # <expected> <actual> <name>
   fi
 }
 
-# warning <action> <entry-json> [enabled]: the helper's output, with the optional
-# third argument forwarded only when supplied so its default stays covered.
-warning() { # <action> <entry-json> [enabled]
-  if [ "$#" -gt 2 ]; then
-    svc_action_warning "$1" "$2" "$3"
-  else
-    svc_action_warning "$1" "$2"
-  fi
-}
-
-section 1 "stop warns only where the platform brings the service back"
-
-WARNING_FUNC="$(extract_func svc_action_warning "$SVC_SH")"
-if [ -z "$WARNING_FUNC" ]; then
-  assert_fail "svc_action_warning is defined in scripts/svc.sh" \
-    "extract_func svc_action_warning returned nothing from $SVC_SH"
-  finish_tests
-fi
-eval "$WARNING_FUNC"
-
-macos_entry='{"type":"macos-launchctl","service":"local.demo","scope":"user","launchdDomain":"gui"}'
-macos_ondemand='{"type":"macos-launchctl","service":"local.demo","scope":"user","launchdDomain":"gui","onDemand":true}'
-schtask_absent='{"type":"windows-schtask","taskPath":"\\nucleus\\demo"}'
-systemctl_entry='{"type":"nixos-systemctl","service":"demo.service","scope":"system"}'
-
-_macos_stop="$(warning stop "$macos_entry")"
-if contains "$_macos_stop" "--disable" && contains "$_macos_stop" "launchd"; then
-  assert_pass "a persistent launchd job warns that launchd restarts it and names --disable"
-else
-  assert_fail "a persistent launchd job warns that launchd restarts it and names --disable" "$_macos_stop"
-fi
-
-assert_eq "" "$(warning stop "$macos_ondemand")" \
-  "an onDemand launchd entry is silent, because it is started explicitly"
-
-_schtask_stop="$(warning stop "$schtask_absent")"
-assert_eq "" "$_schtask_stop" \
-  "a Windows entry is silent here, because svc.ps1 owns the Windows consequence table"
-
-assert_eq "" "$(warning stop "$systemctl_entry")" \
-  "a systemd unit is silent, because systemd honors an explicit stop"
-
-assert_eq "" "$(warning stop '{"type":"something-else"}')" \
-  "an unknown service type is silent rather than claiming a consequence"
-
-section 2 "start warns whenever the probe named the service disabled"
-
-for _type_entry in "$macos_entry" "$systemctl_entry"; do
-  _type="$(printf '%s' "$_type_entry" | jq -r '.type')"
-  _start_warning="$(warning start "$_type_entry" false)"
-  if contains "$_start_warning" "--enable" && contains "$_start_warning" "not enabled"; then
-    assert_pass "start on a disabled $_type names --enable"
-  else
-    assert_fail "start on a disabled $_type names --enable" "$_start_warning"
-  fi
-done
-
-assert_eq "" "$(warning start "$macos_entry" true)" \
-  "start on an enabled service is silent"
-assert_eq "" "$(warning start "$macos_entry" "")" \
-  "start on an unknown enabled state is silent, because no read claimed it"
-assert_eq "" "$(warning start "$macos_entry")" \
-  "start without an enabled verdict is silent"
-
 section 3 "The switches parse in both orders and reject the wrong action"
 
 mkdir -p "$_tmp/repo/src/modules" "$_tmp/bin" "$_tmp/home" "$_tmp/log"
+: >"$_tmp/repo/src/flake.nix"
+ln -sfn "$REPO_ROOT/src/scripts" "$_tmp/repo/src/scripts"
 cat >"$_tmp/repo/src/modules/services.json" <<JSON
 {
   "\$logging": {
