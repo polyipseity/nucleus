@@ -1009,9 +1009,9 @@ def test_the_manifest_writer_exists_and_is_executable() -> None:
 # --- release age uniformity ---------------------------------------------------
 
 
-def _release_report(tmp_path: Path) -> bool:
+def _release_report(tmp_path: Path, *, online: bool = False) -> bool:
     """Run the release-age rule against the fixture already written."""
-    context = make_context(tmp_path, number=13)
+    context = make_context(tmp_path, number=13, online=online)
     return repo_policy_data._release_age_uniformity(context, _tree(tmp_path), ())
 
 
@@ -1138,15 +1138,13 @@ def test_a_missing_release_age_declaration_fails(
 
 
 def test_the_online_probe_reports_what_it_did_not_do(
-    monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """``NUCLEUS_CHECK_ONLINE=1`` prints the skipped-probe notice, nothing more."""
+    """``--online`` prints the skipped-probe notice, and nothing else reports."""
     _release_fixture(tmp_path)
-    monkeypatch.setenv("NUCLEUS_CHECK_ONLINE", "1")
 
-    failed = _release_report(tmp_path)
+    failed = _release_report(tmp_path, online=True)
 
     captured = capsys.readouterr()
     assert not failed

@@ -147,15 +147,17 @@ jobs:
         env:
           PACKER_GITHUB_API_TOKEN: ${{ github.token }}
           NUCLEUS_STEP_OUTPUT_DIR: ${{ runner.temp }}/nucleus-step-output
-        # A full run always reports every step, so check takes no fail-fast flag.
-        run: nix run ${{ env.NUCLEUS_VERBOSE == 'false' && '--quiet' || '' }} ./src#check
+        # WHY the explicit flag: the default accumulates every failure, and
+        # naming it keeps a later default change from silently truncating the
+        # report. --verbose is the same selection the test run uses below.
+        run: nix run ${{ env.NUCLEUS_VERBOSE == 'false' && '--quiet' || '' }} ./src#check -- --no-fail-fast ${{ env.NUCLEUS_VERBOSE == 'true' && '--verbose' || (env.NUCLEUS_VERBOSE != 'false' && format('--verbose={0}', env.NUCLEUS_VERBOSE) || '') }}
 
       - name: Run repository checks (Windows)
         if: runner.os == 'Windows'
         env:
           PACKER_GITHUB_API_TOKEN: ${{ github.token }}
           NUCLEUS_STEP_OUTPUT_DIR: ${{ runner.temp }}/nucleus-step-output
-        run: pwsh -NoLogo -NoProfile -NonInteractive -File scripts/check.ps1
+        run: pwsh -NoLogo -NoProfile -NonInteractive -File scripts/check.ps1 --no-fail-fast ${{ env.NUCLEUS_VERBOSE == 'true' && '--verbose' || (env.NUCLEUS_VERBOSE != 'false' && format('--verbose={0}', env.NUCLEUS_VERBOSE) || '') }}
 
       - name: Run repository tests (POSIX)
         if: runner.os != 'Windows'

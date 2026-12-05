@@ -26,7 +26,7 @@ from nucleus_check import report
 from nucleus_check.registration import StepContext
 
 """Public API of this module."""
-__all__ = ("run",)
+__all__ = ("run", "run_packer", "run_shell")
 
 """The templates a run validates, relative to the checkout."""
 _VM_DIRECTORIES = ("src/vms/NixOS", "src/vms/Windows")
@@ -116,6 +116,59 @@ def run(context: StepContext, paths: tuple[str, ...]) -> int:
     if packer_exit == 0:
         report.print_step_message(context, "Packer template validation passed.")
     return packer_exit
+
+
+def run_packer(
+    context: StepContext, paths: tuple[str, ...], *, validate_only: bool
+) -> int:
+    """Format-check the templates, then validate them, as ``nucleus check packer`` did.
+
+    With no paths the format check is recursive over ``src/vms/``; with paths it
+    covers only those. ``validate_only`` skips the format phase, and validation
+    always covers every template, exactly as the deleted verb behaved. A
+    sandboxed run cannot validate at all, because Packer needs Unix sockets, so
+    it reports the skip before it looks for the binary.
+    """
+    if os.environ.get("SANDBOX_RUNTIME") == "1":
+        report.print_step_notice(
+            context, "Packer validation skipped (SRT sandbox blocks Unix sockets)"
+        )
+        return 0
+    packer = shutil.which("packer")
+    if packer is None:
+        report.print_step_error(context, "packer is required but was not found in PATH")
+        return 1
+    if not validate_only:
+        code = _fmt_check(context, packer, paths)
+        if code != 0:
+            return code
+    code = _validate_packer(context)
+    if code == 0:
+        report.print_step_message(context, "Packer template validation passed.")
+    return code
+
+
+def _fmt_check(context: StepContext, packer: str, paths: tuple[str, ...]) -> int:
+    """Run ``packer fmt -check`` over ``paths`` or the whole VM tree, and return its code."""
+    argv = (
+        (packer, "fmt", "-check", *paths)
+        if paths
+        else (packer, "fmt", "-check", "-recursive", "src/vms/")
+    )
+    completed = process.run(
+        argv,
+        cwd=context.repo_root,
+        env=context.environment(),
+        timeout=context.remaining(),
+        check=False,
+        new_session=True,
+    )
+    report.print_step_output(context, completed)
+    if not completed.ok:
+        report.print_step_error(
+            context, f"packer fmt -check failed with exit code {completed.returncode}"
+        )
+    return completed.returncode
 
 
 def _treefmt_host() -> bool:
@@ -673,3 +726,40 @@ _PHASES: tuple[_Phase, ...] = (
         "zizmor failed.",
     ),
 )
+
+
+# --- the check subcommands' shared work ---------------------------------------
+
+
+def run_shell(context: StepContext, files: tuple[str, ...]) -> int:
+    """Format-check ``files`` and return the phase's exit code.
+
+    POSIX hands them to ``treefmt --fail-on-change``, which owns ShellCheck and
+    ``shfmt`` there. Windows has no ``treefmt``, so it runs the same ``shfmt``
+    phase step 01 runs. ``files`` is the caller's explicit list, so this never
+    discovers a scope of its own.
+    """
+    if _treefmt_host():
+        completed = process.run(
+            ("treefmt", "--fail-on-change", *files),
+            cwd=context.repo_root,
+            env=context.environment(),
+            timeout=context.remaining(),
+            check=False,
+            new_session=True,
+        )
+        report.print_step_output(context, completed)
+        if not completed.ok:
+            report.print_step_error(
+                context, f"treefmt failed with exit code {completed.returncode}"
+            )
+            return completed.returncode
+    else:
+        # WHY the first phase: _PHASES opens with the shell files' shfmt run.
+        code = _run_phase(context, _PHASES[0], files)
+        if code != 0:
+            return code
+    report.print_step_message(
+        context, f"shell script check passed for {len(files)} files."
+    )
+    return 0

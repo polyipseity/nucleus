@@ -73,6 +73,7 @@ def run[ContextT](
     policy: Policy,
     unmet: Callable[[str], bool] = lambda _token: False,
     verbose_ids: Sequence[str] = (),
+    verbose_key: Callable[[Step[ContextT]], str] = lambda step: step.id,
     replay: Callable[[Outcome[ContextT], Capture], bool] | None = None,
 ) -> int:
     """Dispatch ``chosen`` and return 1 when any step failed, 0 otherwise.
@@ -82,7 +83,9 @@ def run[ContextT](
     reason is skipped with that reason in its header and a dash row. The loop
     prints the skip headers where the policy says, dispatches the runnable steps,
     and closes with the summary; ``replay`` decides which captures the summary
-    carries, and ``verbose_ids`` streams a capture as the step ends.
+    carries, and ``verbose_ids`` streams a capture as the step ends. A command
+    that streams by another name passes ``verbose_key``: ``test`` streams by id
+    while ``check`` streams by number.
     """
     paint = output.palette()
     ordered = (
@@ -136,10 +139,17 @@ def run[ContextT](
         outcomes[step.number] = outcome
         if policy.capture:
             captures[step.number] = capture
-            if _is_verbose(step, verbose_ids):
-                reporter.capture(
-                    capture, paint=paint, marker=step.number, stream=sys.stderr
-                )
+            if _is_verbose(step, verbose_ids, verbose_key):
+                # WHY the branch: a reporter that marks its own lines (``check``)
+                # captured them already marked, so the stream repeats them as the
+                # summary would; one that does not (``test``) marks them here and
+                # sends them to stderr, keeping its own stdout clean.
+                if reporter.marker:
+                    reporter.capture(capture, paint=paint)
+                else:
+                    reporter.capture(
+                        capture, paint=paint, marker=step.number, stream=sys.stderr
+                    )
         if policy.progress:
             reporter.message(
                 f"step {step.number:02d} finished ({_duration(outcome.seconds)})",
@@ -198,9 +208,17 @@ def _report_fail_fast[ContextT](
     reporter.failure((step.number,), paint=paint)
 
 
-def _is_verbose[ContextT](step: Step[ContextT], verbose_ids: Sequence[str]) -> bool:
-    """Return whether this step's output streams while it runs."""
-    return "*" in verbose_ids or step.id in verbose_ids
+def _is_verbose[ContextT](
+    step: Step[ContextT],
+    verbose_ids: Sequence[str],
+    key: Callable[[Step[ContextT]], str],
+) -> bool:
+    """Return whether this step's output streams while it runs.
+
+    The wildcard streams every step; otherwise ``key`` names the step the way
+    the caller spelled it in ``--verbose=<ids>``.
+    """
+    return "*" in verbose_ids or key(step) in verbose_ids
 
 
 def _duration(seconds: float) -> str:

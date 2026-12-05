@@ -5,7 +5,9 @@
 $ErrorActionPreference = "Stop"
 
 $root = Split-Path -Parent $PSScriptRoot
-$src = Join-Path $PSScriptRoot "..\src"
+# The interpreter receives this on sys.path, so it must be an absolute path;
+# GetFullPath collapses the ".." segment the join leaves behind.
+$src = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot "..\src"))
 
 $python = $null
 foreach ($candidate in @("python3.14", "python3.13", "python3.12", "python3", "python")) {
@@ -24,8 +26,11 @@ if (-not $python) {
         & $uv.Source run --locked --project $root nucleus check @args
         exit $LASTEXITCODE
     }
-    Write-Error "check: error: nucleus check needs Python 3.14 or newer, and uv is not available either."
-    Write-Error "hint: install Python 3.14 or uv, then re-run this script."
+    # WHY -ErrorAction Continue: $ErrorActionPreference = "Stop" makes the first
+    # Write-Error terminating, which would drop the hint line. Both lines are
+    # written, then the script exits 1.
+    Write-Error "check: error: nucleus check needs Python 3.14 or newer, and uv is not available either." -ErrorAction Continue
+    Write-Error "hint: install Python 3.14 or uv, then re-run this script." -ErrorAction Continue
     exit 1
 }
 

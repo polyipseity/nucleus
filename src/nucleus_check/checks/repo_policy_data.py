@@ -790,9 +790,6 @@ _PI_SETTINGS = "src/users/default/pi/settings.json"
 """The lockfile whose presence gates the pi pin rule."""
 _LOCKFILE = "src/lockfiles/lockfile.json"
 
-"""The environment flag that gates the online pin-age probe."""
-_ONLINE = "NUCLEUS_CHECK_ONLINE"
-
 
 def _release_age_uniformity(
     context: StepContext, tree: Tree, _paths: tuple[str, ...]
@@ -832,7 +829,7 @@ def _release_age_uniformity(
             "pi parity: settings.json packages do not match lockfile.json pi pins",
         )
         failed = True
-    if context.environment().get(_ONLINE, "0") == "1":
+    if context.online:
         report.print_step_message(
             context,
             "release age pin check (online mode) - skipped: requires network "

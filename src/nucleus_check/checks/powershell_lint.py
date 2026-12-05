@@ -70,11 +70,14 @@ def run(context: StepContext, paths: tuple[str, ...]) -> int:
 def _tracked(context: StepContext) -> tuple[str, ...] | None:
     """Return every tracked PowerShell file, or none after reporting why it cannot.
 
-    The gitignore-style exclusion is the engine's, and the paths stay relative to
-    the checkout so the resolution below treats them like the caller's own.
+    ``git ls-files`` lists tracked files only, so an ignored path is already
+    absent and no exclusion repeats ``.gitignore``. A submodule's files are not
+    listed either, which is why the vendored trees need no exclusion here. The
+    paths stay relative to the checkout, so the resolution below treats them
+    like the caller's own.
     """
     completed = process.run(
-        ("git", "-C", str(context.repo_root), "ls-files", "*.ps1", ":(exclude)vendor/"),
+        ("git", "-C", str(context.repo_root), "ls-files", "*.ps1"),
         cwd=context.repo_root,
         env=context.environment(),
         timeout=context.remaining(),
@@ -196,7 +199,17 @@ def _lint(context: StepContext, resolved: tuple[Path, ...]) -> int:
         new_session=True,
     )
     report.print_step_output(context, completed)
-    return completed.returncode
+    if not completed.ok:
+        report.print_step_error(
+            context,
+            "PowerShell analyzer pass failed: pwsh exited with status "
+            f"{completed.returncode}",
+        )
+        return completed.returncode
+    report.print_step_message(
+        context, f"PowerShell analyzer pass passed for {len(resolved)} files."
+    )
+    return 0
 
 
 def _parse(payload: str) -> tuple[_Diagnostic, ...]:

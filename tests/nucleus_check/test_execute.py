@@ -228,6 +228,7 @@ def test_a_python_step_gets_the_paths_and_the_prepared_lists(
         files=files,
         timeout=10,
         arguments=("AGENTS.md", "a.sh", "b.nix"),
+        scoped=True,
     )
 
     captured = capsys.readouterr()

@@ -228,6 +228,7 @@ def test_step_02_parses_the_scoped_files_then_runs_the_analyzer(
     assert calls[1][-1] == str(script)
     assert captured.out == (
         "[step 02] check: PowerShell syntax check passed for 1 files.\n"
+        "[step 02] check: PowerShell analyzer pass passed for 1 files.\n"
     )
     assert captured.err == ""
 
@@ -341,17 +342,11 @@ def test_step_02_lists_the_tracked_files_when_it_gets_no_paths(
 
     captured = capsys.readouterr()
     assert code == 0
-    assert calls[0] == (
-        "git",
-        "-C",
-        str(tmp_path),
-        "ls-files",
-        "*.ps1",
-        ":(exclude)vendor/",
-    )
+    assert calls[0] == ("git", "-C", str(tmp_path), "ls-files", "*.ps1")
     assert calls[1][-2:] == (str(tmp_path / "one.ps1"), str(tmp_path / "two.ps1"))
     assert captured.out == (
         "[step 02] check: PowerShell syntax check passed for 2 files.\n"
+        "[step 02] check: PowerShell analyzer pass passed for 2 files.\n"
     )
 
 
@@ -465,6 +460,7 @@ def test_step_02_returns_the_analyzers_code_and_forwards_its_findings(
     assert "PSSA" in calls[1]
     assert captured.err == (
         "[step 02] check-pwsh: error: /repo/one.ps1:3:1: [Warning] Use approved verbs\n"
+        "[step 02] check: error: PowerShell analyzer pass failed: pwsh exited with status 1\n"
     )
 
 

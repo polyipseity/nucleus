@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 
 from nucleus_check.checks import code_formatting
-from tests.nucleus_check._steps import make_context
+from tests.nucleus_check._steps import completed, make_context, stub_run
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -311,3 +311,131 @@ def test_sandbox_skips_validation_before_reading_the_template(
     )
     assert "iso_checksum resolves to 'none'" not in captured.err
     assert _calls(tmp_path) == ()
+
+
+def _packer_context(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Point ``shutil.which`` at a stub Packer and leave the sandbox off."""
+    monkeypatch.delenv("SANDBOX_RUNTIME", raising=False)
+    monkeypatch.setattr(code_formatting.shutil, "which", lambda _name: "/stub/packer")
+    monkeypatch.setattr(code_formatting, "_validate_packer", lambda _context: 0)
+    return tmp_path
+
+
+def test_packer_validate_only_skips_the_format_check(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """``--validate-only`` runs no ``packer fmt`` call and still validates."""
+    calls = stub_run(monkeypatch, completed())
+    root = _packer_context(tmp_path, monkeypatch)
+
+    code = code_formatting.run_packer(
+        make_context(tmp_path, repo_root=root), (), validate_only=True
+    )
+
+    captured = capsys.readouterr()
+    assert code == 0
+    assert calls == []
+    assert "Packer template validation passed." in captured.out
+
+
+def test_packer_check_formats_the_whole_vm_tree_by_default(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """With no paths the format phase is recursive over ``src/vms/``."""
+    calls = stub_run(monkeypatch, completed())
+    root = _packer_context(tmp_path, monkeypatch)
+
+    code = code_formatting.run_packer(
+        make_context(tmp_path, repo_root=root), (), validate_only=False
+    )
+
+    captured = capsys.readouterr()
+    assert code == 0
+    assert calls == [("/stub/packer", "fmt", "-check", "-recursive", "src/vms/")]
+    assert captured.err == ""
+
+
+def test_packer_check_formats_only_the_named_paths(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A named path narrows the format phase without narrowing validation."""
+    calls = stub_run(monkeypatch, completed())
+    root = _packer_context(tmp_path, monkeypatch)
+
+    code = code_formatting.run_packer(
+        make_context(tmp_path, repo_root=root),
+        ("src/vms/Windows/packer.pkr.hcl",),
+        validate_only=False,
+    )
+
+    captured = capsys.readouterr()
+    assert code == 0
+    assert calls == [
+        (
+            "/stub/packer",
+            "fmt",
+            "-check",
+            "src/vms/Windows/packer.pkr.hcl",
+        )
+    ]
+    assert captured.err == ""
+
+
+def test_packer_check_reports_a_format_failure_and_stops(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A formatting failure returns before validation, as the deleted verb did."""
+    calls = stub_run(monkeypatch, completed(5, stderr="needs formatting\n"))
+    root = _packer_context(tmp_path, monkeypatch)
+
+    code = code_formatting.run_packer(
+        make_context(tmp_path, repo_root=root), (), validate_only=False
+    )
+
+    captured = capsys.readouterr()
+    assert code == 5
+    assert len(calls) == 1
+    assert "packer fmt -check failed with exit code 5" in captured.err
+
+
+def test_shell_check_hands_the_named_files_to_treefmt(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """POSIX trees format-check through ``treefmt --fail-on-change``."""
+    calls = stub_run(monkeypatch, completed())
+    monkeypatch.setattr(code_formatting, "_treefmt_host", lambda: True)
+
+    code = code_formatting.run_shell(
+        make_context(tmp_path, has_args=True), ("a.sh", "b.sh")
+    )
+
+    captured = capsys.readouterr()
+    assert code == 0
+    assert calls == [("treefmt", "--fail-on-change", "a.sh", "b.sh")]
+    assert "shell script check passed for 2 files." in captured.out
+
+
+def test_shell_check_returns_the_formatters_code(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A non-zero formatter exit is the check's verdict, never a pass."""
+    stub_run(monkeypatch, completed(7, stderr="a.sh: style\n"))
+    monkeypatch.setattr(code_formatting, "_treefmt_host", lambda: True)
+
+    code = code_formatting.run_shell(make_context(tmp_path, has_args=True), ("a.sh",))
+
+    captured = capsys.readouterr()
+    assert code == 7
+    assert "treefmt failed with exit code 7" in captured.err

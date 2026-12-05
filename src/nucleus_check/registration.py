@@ -33,7 +33,9 @@ class StepContext:
     paths split by extension, and the four ``cached_*_paths`` lists are the
     prepared whole-tree discoveries, both exactly as ``STEP_CTX`` held them.
     ``deadline`` is the ``time.monotonic()`` instant the step must finish by, or
-    ``None`` when the run set no limit.
+    ``None`` when the run set no limit. ``online`` says the caller asked for the
+    network-gated checks, so a step that would need the network reads it and
+    reports what it could not do instead of ignoring the request.
     """
 
     number: int
@@ -50,6 +52,7 @@ class StepContext:
     cached_yaml_paths: tuple[str, ...]
     cached_json_paths: tuple[str, ...]
     cached_shell_paths: tuple[str, ...]
+    online: bool = False
 
     def environment(self) -> dict[str, str]:
         """Return this process's environment with the run's root and Nix config set.
