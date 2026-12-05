@@ -178,6 +178,7 @@
       "astral.sh",
       "auth.openai.com",
       "auth.x.ai",
+      "binaries.prisma.sh",
       "brave.com",
       "brightdata.com",
       "cache.flakehub.com",
@@ -228,6 +229,7 @@
       "mediawiki.org",
       "musicbrainz.org",
       "nix-community.cachix.org",
+      "nodejs.org",
       "npmjs.org",
       "ntfy.sh",
       "ollama.com",
@@ -244,6 +246,7 @@
       "platform.valyu.ai",
       "pypi.org",
       "r.jina.ai",
+      "registry.npmjs.org",
       "registry.ollama.ai",
       "releases.nixos.org",
       "repo.jellyfin.org",
@@ -320,10 +323,5 @@
       "~/.gnupg/S.gpg-agent.extra"
     ],
     "deniedDomains": []
-  },
-  "allowedDomains": [
-    "binaries.prisma.sh",
-    "nodejs.org",
-    "registry.npmjs.org"
-  ]
+  }
 }
