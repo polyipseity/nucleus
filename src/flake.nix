@@ -629,12 +629,12 @@
           runtimeInputs ? [ ],
           extraEnv ? { },
           text ? null,
-          pythonPackages ? [ ],
+          pythonModules ? [ ],
           meta ? { },
         }:
         let
           inherit (pkgs) lib;
-          thisScriptTree = pkgs.callPackage ./modules/lib/script-tree.nix { inherit pythonPackages; };
+          thisScriptTree = pkgs.callPackage ./modules/lib/script-tree.nix { inherit pythonModules; };
           thisScriptsBundle = pkgs.callPackage ./modules/lib/scripts-bundle.nix {
             scriptTree = thisScriptTree;
           };
@@ -847,10 +847,11 @@
         {
           nucleus-apply = nucleusApp {
             name = "apply";
-            # Windows twin: scripts/apply.ps1.
+            # Windows host entry point: scripts/apply.ps1, whose status
+            # hands over to this app.
             # WHY the direct module call: a store tree carries no installed
             # distribution metadata for the entry-point lookup.
-            pythonPackages = [
+            pythonModules = [
               "nucleus"
               "nucleus_apply"
             ];
@@ -870,10 +871,10 @@
           };
           nucleus-ai = nucleusApp {
             name = "ai";
-            # Windows twin: scripts/ai.ps1.
+            # Windows entry point: scripts/ai.ps1, a handover shim.
             # WHY the direct module call: a store tree carries no installed
             # distribution metadata for the entry-point lookup.
-            pythonPackages = [
+            pythonModules = [
               "nucleus"
               "nucleus_ai"
             ];
@@ -886,7 +887,7 @@
             # Windows twin: scripts/bootstrap.ps1.
             # WHY the direct module call: a store tree carries no installed
             # distribution metadata for the entry-point lookup.
-            pythonPackages = [
+            pythonModules = [
               "nucleus"
               "nucleus_bootstrap"
             ];
@@ -911,7 +912,7 @@
             # WHY: same dispatch as the utils entry, for the same reason: a store
             # tree carries no installed-distribution metadata for the entry-point
             # lookup, so the wrapper calls the module directly.
-            pythonPackages = [
+            pythonModules = [
               "nucleus"
               "nucleus_check"
             ];
@@ -948,10 +949,10 @@
           };
           nucleus-config = nucleusApp {
             name = "config";
-            # Windows twin: scripts/config.ps1.
+            # Windows entry point: scripts/config.ps1, a handover shim.
             # WHY the direct module call: a store tree carries no installed
             # distribution metadata for the entry-point lookup.
-            pythonPackages = [
+            pythonModules = [
               "nucleus"
               "nucleus_config"
             ];
@@ -964,7 +965,7 @@
             # WHY: one binary, one command tree. The wrapper puts src/ on sys.path
             # and calls the command module directly: the store carries no
             # installed-distribution metadata for the entry-point lookup.
-            pythonPackages = [
+            pythonModules = [
               "nucleus"
               "nucleus_utils"
             ];
@@ -982,7 +983,7 @@
             # Windows twin: scripts/gc.ps1.
             # WHY the direct module call: a store tree carries no installed
             # distribution metadata for the entry-point lookup.
-            pythonPackages = [
+            pythonModules = [
               "nucleus"
               "nucleus_gc"
             ];
@@ -1007,7 +1008,7 @@
             # Windows twin: scripts/logs.ps1.
             # WHY the direct module call: a store tree carries no installed
             # distribution metadata for the entry-point lookup.
-            pythonPackages = [
+            pythonModules = [
               "nucleus"
               "nucleus_logs"
             ];
@@ -1022,7 +1023,7 @@
             # Windows twin: scripts/svc.ps1.
             # WHY the direct module call: a store tree carries no installed-
             # distribution metadata for the entry-point lookup.
-            pythonPackages = [
+            pythonModules = [
               "nucleus"
               "nucleus_svc"
             ];
@@ -1036,7 +1037,7 @@
             # WHY: same dispatch as the check entry, for the same reason: a store
             # tree carries no installed-distribution metadata for the entry-point
             # lookup, so the wrapper calls the module directly.
-            pythonPackages = [
+            pythonModules = [
               "nucleus"
               "nucleus_test"
             ];
@@ -1070,7 +1071,7 @@
             # Windows twin: scripts/update.ps1.
             # WHY the direct module call: a store tree carries no installed
             # distribution metadata for the entry-point lookup.
-            pythonPackages = [
+            pythonModules = [
               "nucleus"
               "nucleus_update"
             ];

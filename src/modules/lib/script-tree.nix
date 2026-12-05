@@ -1,11 +1,11 @@
-# WHY pythonPackages is a parameter: a ported Python command imports its
+# WHY pythonModules is a parameter: a ported Python command imports its
 # packages from $out/src, so only the app whose wrapper runs Python passes
 # them. Keeping them out of the default tree leaves it keyed on the script
 # directories alone, so a change under src/nucleus* rebuilds one app instead
 # of every activation bundle.
 {
   pkgs,
-  pythonPackages ? [ ],
+  pythonModules ? [ ],
 }:
 
 let
@@ -44,7 +44,7 @@ pkgs.runCommand "nucleus-script-tree"
     # never enters the store as a source.
     ${lib.concatMapStrings (name: ''
       cp -r "${srcRoot + "/${name}"}" "$out/src/${name}"
-    '') pythonPackages}
+    '') pythonModules}
     ${lib.concatMapStrings (entry: ''
       mkdir -p "$out/src/hosts/${entry.host}"
       cp -r "${entry.scripts}" "$out/src/hosts/${entry.host}/scripts"

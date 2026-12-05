@@ -143,7 +143,7 @@ let
     # WHY python3: launchd does not inherit the user's shell PATH, so the step
     # cannot rely on the managed interpreter being visible.
     runtimeInputs = [ pkgs.python3 ];
-    pythonPackages = [ "nucleus_macos" ];
+    pythonModules = [ "nucleus_macos" ];
     text = ''
       export PYTHONPATH="$(/usr/bin/dirname -- "$(/usr/bin/dirname -- "$0")")/src"
       exec python3 -m nucleus_macos spotlight "$@"
@@ -189,7 +189,7 @@ let
     # WHY python3: launchd does not inherit the user's shell PATH, so the step
     # cannot rely on the managed interpreter being visible.
     runtimeInputs = [ pkgs.python3 ];
-    pythonPackages = [ "nucleus_macos" ];
+    pythonModules = [ "nucleus_macos" ];
     text = ''
       export PYTHONPATH="$(/usr/bin/dirname -- "$(/usr/bin/dirname -- "$0")")/src"
       exec python3 -m nucleus_macos gui_env "$@"
