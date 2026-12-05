@@ -52,13 +52,22 @@ class _DataError(Exception):
     """A data file the rule must read is missing the shape the rule requires."""
 
 
+"""The policy step files that carry a rule's own pattern text.
+
+ref: allow-and-deny-lists.instructions.md#C5 -- self-references are dynamic
+"""
+_SELF_LEAVES = frozenset({"13-repo-policy-data.ps1", Path(__file__).name})
+
+
 def run(context: StepContext, paths: tuple[str, ...]) -> int:
     """Run every data-driven rule in the shell step's order and return the verdict.
 
     Each rule prints its title first, then its findings, then its own pass line
     or failure summary, exactly as ``run_policy_checks`` did. A rule that fails
     never stops the next one: the shell loop set a flag and continued, which is
-    what keeps a run's findings complete.
+    what keeps a run's findings complete. An input the rule cannot read is a
+    failure of that rule alone, whether it is data of the wrong shape or a file
+    the tree will not hand over.
     """
     tree = Tree.of(context)
     failed = False
@@ -67,7 +76,7 @@ def run(context: StepContext, paths: tuple[str, ...]) -> int:
             report.print_step_message(context, f"--- {title} ---")
             try:
                 failed = body(context, tree, paths) or failed
-            except _DataError as error:
+            except (_DataError, TreeError) as error:
                 report.print_step_error(context, str(error))
                 failed = True
     except TreeError as error:
@@ -90,12 +99,6 @@ _DUMMY_LITERAL = re.compile(r"\bsk-[A-Za-z0-9-]{4,}")
 
 """The path prefixes whose files are not policy targets."""
 _DUMMY_EXCLUDED_PREFIXES = ("src/secrets/", "vendor/", "tests/fixtures/")
-
-"""The files that carry the literal pattern themselves.
-
-ref: allow-and-deny-lists.instructions.md#C5 -- self-references are dynamic
-"""
-_DUMMY_SELF_LEAVES = frozenset({"13-repo-policy-data.ps1"})
 
 
 def _dummy_key_uniformity(
@@ -157,8 +160,7 @@ def _dummy_files(context: StepContext, tree: Tree, paths: tuple[str, ...]) -> li
         for path in candidates
         if not path.startswith(_DUMMY_EXCLUDED_PREFIXES)
         and not path.endswith(".schema.json")
-        and _leaf(path) not in _DUMMY_SELF_LEAVES
-        and _leaf(path) != Path(__file__).name
+        and _leaf(path) not in _SELF_LEAVES
     ]
 
 
@@ -168,7 +170,11 @@ def _dummy_findings(
     """Return one finding per unregistered literal, in file and line order."""
     findings: list[Finding] = []
     for path in files:
-        if not (tree.root / path).is_file():
+        location = tree.root / path
+        if not location.exists():
+            findings.append(_absent_listed("dummy key uniformity", path))
+            continue
+        if not location.is_file():
             continue
         for number, line in enumerate(tree.lines(path), start=1):
             for match in _DUMMY_LITERAL.finditer(line):
@@ -195,12 +201,6 @@ def _dummy_findings(
 """A preflight probe that offers an install command instead of failing hard."""
 _PREFLIGHT_INSTALL = re.compile(r"Assert-ToolAvailable.*-InstallCommand")
 
-"""The step twin whose own source carries the pattern.
-
-ref: allow-and-deny-lists.instructions.md#C5 -- self-references are dynamic
-"""
-_PREFLIGHT_SELF = frozenset({"13-repo-policy-data.ps1"})
-
 
 def _preflight_install_commands(
     context: StepContext, tree: Tree, _paths: tuple[str, ...]
@@ -209,11 +209,15 @@ def _preflight_install_commands(
     files = [
         path
         for path in _powershell_files(context, tree)
-        if _leaf(path) not in _PREFLIGHT_SELF
+        if _leaf(path) not in _SELF_LEAVES
     ]
     findings: list[Finding] = []
     for path in files:
-        if not (tree.root / path).is_file():
+        location = tree.root / path
+        if not location.exists():
+            findings.append(_absent_listed("preflight install command policy", path))
+            continue
+        if not location.is_file():
             continue
         for number, line in enumerate(tree.lines(path), start=1):
             if _PREFLIGHT_INSTALL.search(line) is None:
@@ -261,32 +265,35 @@ _FIELD = re.compile(r"^(description|name|applyTo): *")
 
 
 def _agents_policy(context: StepContext, tree: Tree, _paths: tuple[str, ...]) -> bool:
-    """Report invalid instruction frontmatter and instruction links that dangle."""
-    errors: list[tuple[str, str]] = []
+    """Report invalid frontmatter and dangling instruction links, index included."""
+    errors: list[str] = []
     for path in tree.files((_AGENTS_DIR,), names=(_AGENTS_SUFFIX,)):
         lines = tree.lines(path)
         if not lines or _FRONTMATTER.search(lines[0]) is None:
-            errors.append((path, f"{path}: missing YAML frontmatter opener"))
+            errors.append(f"{path}: missing YAML frontmatter opener")
             continue
         description = _frontmatter_field(lines, "description")
         name = _frontmatter_field(lines, "name")
         applies = _frontmatter_field(lines, "applyTo")
         if not description.startswith("Use when"):
-            errors.append((path, f'{path}: description must start with "Use when"'))
+            errors.append(f'{path}: description must start with "Use when"')
         if not name:
-            errors.append((path, f"{path}: missing name frontmatter field"))
+            errors.append(f"{path}: missing name frontmatter field")
         if not applies:
-            errors.append((path, f"{path}: missing applyTo frontmatter field"))
-    for path, message in errors:
+            errors.append(f"{path}: missing applyTo frontmatter field")
+    present = (tree.root / _AGENTS_MD).is_file()
+    missing = _missing_instruction_links(tree) if present else ()
+    if not present:
+        errors.append(f"{_AGENTS_MD}: not found")
+    for message in errors:
         report.print_step_error(context, message)
-    missing = _missing_instruction_links(tree)
     if missing:
         report.print_step_error(
             context, f"{_AGENTS_MD} references missing instruction files:"
         )
         for link in missing:
             report.print_step_error(context, f"  {link}")
-    else:
+    elif present:
         report.print_step_message(context, f"{_AGENTS_MD} instruction links resolve.")
     if errors or missing:
         count = len(errors) + (1 if missing else 0)
@@ -320,10 +327,11 @@ def _frontmatter_field(lines: Sequence[str], field: str) -> str:
 
 
 def _missing_instruction_links(tree: Tree) -> tuple[str, ...]:
-    """Return the sorted instruction links ``AGENTS.md`` names but the tree lacks."""
-    index = tree.root / _AGENTS_MD
-    if not index.is_file():
-        return ()
+    """Return the sorted instruction links ``AGENTS.md`` names but the tree lacks.
+
+    The caller checks that the index exists first: an absent ``AGENTS.md`` is its
+    own error, never an empty link set that would read as a pass.
+    """
     links = sorted(set(_AGENTS_LINK.findall(tree.text(_AGENTS_MD))))
     return tuple(link for link in links if not (tree.root / link).is_file())
 
@@ -461,7 +469,11 @@ def _heredoc_findings(tree: Tree, files: Sequence[str]) -> tuple[Finding, ...]:
     """
     findings: list[Finding] = []
     for path in files:
-        if not (tree.root / path).is_file():
+        location = tree.root / path
+        if not location.exists():
+            findings.append(_absent_listed("embedded content enforcement", path))
+            continue
+        if not location.is_file():
             continue
         tag = ""
         dash = False
@@ -554,14 +566,21 @@ def _here_string_report(tree: Tree, files: Sequence[str]) -> RuleReport:
     ``Tee-Object``, or an ``[IO.File]::WriteAll*``/``AppendAll*`` member call
     (cap 10); a script handed to a subprocess is skipped. The annotation sits
     within ten lines above the opener, which is the window the PowerShell twin
-    applies, and a match it accepts stays counted.
+    applies, and a match it accepts stays counted. A listed file the tree does
+    not hold is a finding of its own, and it has no annotation to read.
     """
     findings: list[Finding] = []
+    present: list[str] = []
     for path in files:
-        if not (tree.root / path).is_file():
+        location = tree.root / path
+        if not location.exists():
+            findings.append(_absent_listed("PowerShell here-string enforcement", path))
             continue
+        if not location.is_file():
+            continue
+        present.append(path)
         findings.extend(_here_string_findings(path, tree.lines(path)))
-    suppressions = Suppressions.read(_HERE_STRING_RULE, files, tree=tree)
+    suppressions = Suppressions.read(_HERE_STRING_RULE, present, tree=tree)
     return collect(
         "PowerShell here-string enforcement",
         findings,
@@ -598,8 +617,8 @@ def _here_string_findings(path: str, lines: Sequence[str]) -> list[Finding]:
                         line=opener_line,
                         message=(
                             f"{path}:{opener_line}: here-string with {body} "
-                            "content lines (limit 10) — extract to a shared file "
-                            "per the embedded-content policy"
+                            f"content lines (limit {limit}) — extract to a "
+                            "shared file per the embedded-content policy"
                         ),
                     )
                 )
@@ -983,6 +1002,19 @@ def _upstream_workarounds(
 
 
 # --- shared readers -----------------------------------------------------------
+
+
+def _absent_listed(rule: str, path: str) -> Finding:
+    """Return the finding for a listed name the tree does not hold.
+
+    The shell piped each rule's list into ``grep``, which printed its own error
+    for a name it could not open and went on with the rest, so a missing entry is
+    that rule's finding rather than a silent skip. A name that is present but is
+    not a file, such as the tracked symlink to a directory ``git ls-files``
+    reports at ``.opencode/agents``, is not this helper's case: the scan skips it,
+    and the shell step's captured output carries no directory error either.
+    """
+    return Finding(rule=rule, path=path, message=f"{path}: listed file does not exist")
 
 
 def _load_object(tree: Tree, path: str) -> Mapping[str, JSON]:

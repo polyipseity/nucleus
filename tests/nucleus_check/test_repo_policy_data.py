@@ -17,7 +17,7 @@ import pytest
 from nucleus.core import process
 from nucleus.core.process import Completed
 from nucleus_check.checks import registered, repo_policy_data
-from nucleus_check.policy import Tree
+from nucleus_check.policy import Tree, TreeError
 from nucleus_check.registration import Mode
 from tests.nucleus_check._steps import completed, make_context
 
@@ -279,6 +279,31 @@ def test_the_dummy_scan_skips_secrets_fixtures_and_schemas(
     assert findings == ()
 
 
+def test_a_listed_file_the_tree_lacks_is_a_finding(tmp_path: Path) -> None:
+    """``grep`` reported a name it could not open, so the port reports it too."""
+    findings = repo_policy_data._dummy_findings(
+        _tree(tmp_path), frozenset(), ("gone.md",)
+    )
+
+    assert [finding.message for finding in findings] == [
+        "gone.md: listed file does not exist"
+    ]
+
+
+def test_a_listed_directory_is_not_a_missing_file(tmp_path: Path) -> None:
+    """``git ls-files`` lists tracked symlinks, and a link to a directory is no text.
+
+    ``.opencode/agents`` is such a link in this repository, so a rule that called
+    every non-regular path missing would fail the step on a clean tree.
+    """
+    (tmp_path / "agents").mkdir()
+    (tmp_path / "link").symlink_to("agents")
+
+    findings = repo_policy_data._dummy_findings(_tree(tmp_path), frozenset(), ("link",))
+
+    assert findings == ()
+
+
 # --- preflight install command policy -----------------------------------------
 
 
@@ -330,6 +355,23 @@ def test_preflight_skips_the_policy_twin(
     assert captured.err == ""
 
 
+def test_a_listed_probe_the_tree_lacks_is_reported(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A scoped path that names no file is reported rather than skipped."""
+    context = make_context(
+        tmp_path, number=13, has_args=True, powershell_paths=("gone.ps1",)
+    )
+
+    failed = repo_policy_data._preflight_install_commands(context, _tree(tmp_path), ())
+
+    captured = capsys.readouterr()
+    assert failed
+    assert (
+        captured.err == "[step 13] check: error: gone.ps1: listed file does not exist\n"
+    )
+
+
 # --- agents policy ------------------------------------------------------------
 
 
@@ -361,6 +403,7 @@ def test_agents_policy_reports_a_missing_opener(
 ) -> None:
     """A file whose first line is not ``---`` reports the opener and nothing else."""
     _write(tmp_path, _INSTRUCTIONS, 'description: "Use when testing."\n')
+    _write(tmp_path, "AGENTS.md", "Repository instructions.\n")
     context = make_context(tmp_path, number=13)
 
     failed = repo_policy_data._agents_policy(context, _tree(tmp_path), ())
@@ -379,6 +422,7 @@ def test_agents_policy_reports_each_missing_field(
 ) -> None:
     """A block without the three fields reports one error per field."""
     _write(tmp_path, _INSTRUCTIONS, "---\ndescription: Nope\n---\n")
+    _write(tmp_path, "AGENTS.md", "Repository instructions.\n")
     context = make_context(tmp_path, number=13)
 
     failed = repo_policy_data._agents_policy(context, _tree(tmp_path), ())
@@ -410,6 +454,24 @@ def test_agents_policy_reports_a_dangling_instruction_link(
     assert captured.err == (
         "[step 13] check: error: AGENTS.md references missing instruction files:\n"
         "[step 13] check: error:   .agents/instructions/gone.instructions.md\n"
+        "[step 13] check: error: agents policy check failed with 1 error(s)\n"
+    )
+
+
+def test_agents_policy_reports_a_missing_index(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An index that is not there is an error naming it, never a resolving pass."""
+    _write(tmp_path, _INSTRUCTIONS, _FRONTMATTER)
+    context = make_context(tmp_path, number=13)
+
+    failed = repo_policy_data._agents_policy(context, _tree(tmp_path), ())
+
+    captured = capsys.readouterr()
+    assert failed
+    assert captured.out == ""
+    assert captured.err == (
+        "[step 13] check: error: AGENTS.md: not found\n"
         "[step 13] check: error: agents policy check failed with 1 error(s)\n"
     )
 
@@ -533,6 +595,15 @@ def test_a_second_heredoc_is_counted_from_its_own_opener(tmp_path: Path) -> None
     ]
 
 
+def test_a_listed_script_the_tree_lacks_is_a_finding(tmp_path: Path) -> None:
+    """A scoped path that names no script is a finding, not a silent pass."""
+    findings = repo_policy_data._heredoc_findings(_tree(tmp_path), ("gone.sh",))
+
+    assert [finding.message for finding in findings] == [
+        "gone.sh: listed file does not exist"
+    ]
+
+
 # --- PowerShell here-string enforcement ---------------------------------------
 
 
@@ -568,10 +639,13 @@ def test_an_interop_block_at_the_cap_passes(tmp_path: Path) -> None:
 
 
 def test_an_interop_block_one_line_past_the_cap_fails(tmp_path: Path) -> None:
-    """The 26th content line of an interop block is reported."""
+    """The 26th content line of an interop block is reported at its own cap."""
     collected = _here_report(tmp_path, _here_string('Add-Type @"', 26, '"@'))
 
-    assert [finding.line for finding in collected.findings] == [1]
+    assert [finding.message for finding in collected.findings] == [
+        "probe.ps1:1: here-string with 26 content lines (limit 25) — extract to "
+        "a shared file per the embedded-content policy"
+    ]
 
 
 def test_an_interop_marker_on_the_line_above_raises_the_cap(tmp_path: Path) -> None:
@@ -632,6 +706,17 @@ def test_two_oversized_here_strings_are_both_reported(tmp_path: Path) -> None:
     collected = _here_report(tmp_path, text)
 
     assert [finding.line for finding in collected.findings] == [1, 14]
+
+
+def test_a_listed_here_string_file_the_tree_lacks_is_a_finding(
+    tmp_path: Path,
+) -> None:
+    """The missing name is reported, and only present files are read for citations."""
+    collected = repo_policy_data._here_string_report(_tree(tmp_path), ("gone.ps1",))
+
+    assert [finding.message for finding in collected.findings] == [
+        "gone.ps1: listed file does not exist"
+    ]
 
 
 def _cited(gap: int, count: int = 11) -> str:
@@ -957,7 +1042,6 @@ def _release_report(tmp_path: Path) -> bool:
 
 
 def test_matching_release_ages_and_pins_pass(
-    monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
@@ -973,7 +1057,6 @@ def test_matching_release_ages_and_pins_pass(
 
 
 def test_a_bun_release_age_mismatch_is_reported(
-    monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
@@ -995,7 +1078,6 @@ def test_a_bun_release_age_mismatch_is_reported(
 
 
 def test_a_uv_release_age_mismatch_is_reported(
-    monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
@@ -1013,7 +1095,6 @@ def test_a_uv_release_age_mismatch_is_reported(
 
 
 def test_pi_pins_that_disagree_are_reported(
-    monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
@@ -1031,7 +1112,6 @@ def test_pi_pins_that_disagree_are_reported(
 
 
 def test_an_aligned_settings_pin_is_still_reported(
-    monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
@@ -1056,7 +1136,6 @@ def test_an_aligned_settings_pin_is_still_reported(
 
 
 def test_a_settings_file_without_a_packages_key_stays_quiet(
-    monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
@@ -1073,7 +1152,6 @@ def test_a_settings_file_without_a_packages_key_stays_quiet(
 
 
 def test_a_missing_release_age_declaration_fails(
-    monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
@@ -1203,6 +1281,7 @@ def test_step_13_registers_under_the_shell_step_number_and_mode() -> None:
 def _clean_tree(tmp_path: Path) -> None:
     """Write a tree on which every rule passes."""
     _registry(tmp_path)
+    _write(tmp_path, "AGENTS.md", "Repository instructions.\n")
     _write(
         tmp_path,
         _UPSTREAM,
@@ -1294,3 +1373,37 @@ def test_the_step_reports_a_rule_that_cannot_read_its_data(
     assert code == 1
     assert "invalid JSON" in captured.err
     assert "--- upstream workaround staleness ---" in captured.out
+
+
+def test_the_step_keeps_checking_after_a_rule_cannot_read_a_file(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A file the tree will not hand over fails its own rule, not the whole step."""
+    _clean_tree(tmp_path)
+    read = Tree.text
+
+    def failing_text(tree: Tree, path: str) -> str:
+        """Fail one rule's read the way an unreadable file would."""
+        if path == _RELEASE_AGES:
+            raise TreeError(f"{path}: cannot be read: permission denied")
+        return read(tree, path)
+
+    _stub_children(monkeypatch)
+    monkeypatch.setattr(Tree, "text", failing_text)
+    monkeypatch.setattr(repo_policy_data, "_user_root", lambda: tmp_path / "user-root")
+    context = make_context(tmp_path, number=13)
+
+    code = repo_policy_data.run(context, ())
+
+    captured = capsys.readouterr()
+    assert code == 1
+    assert (
+        "[step 13] check: error: src/modules/configs/release-ages.json: cannot be "
+        "read: permission denied\n" in captured.err
+    )
+    assert "--- upstream workaround staleness ---" in captured.out
+    assert captured.err.endswith(
+        "[step 13] check: error: repository policy (data-driven) check failed\n"
+    )
