@@ -234,9 +234,13 @@ def test_palette_forces_both_streams_with_force_color(
 def test_palette_ignores_force_color_zero(
     monkeypatch: pytest.MonkeyPatch, colours: None
 ) -> None:
-    """`FORCE_COLOR=0` falls through to the terminal checks, as the shell helper does."""
+    """`FORCE_COLOR=0` falls through to the terminal checks, which then enable both."""
     monkeypatch.setenv("FORCE_COLOR", "0")
-    assert palette() == Palette(stdout_enabled=False, stderr_enabled=False)
+    # WHY: patch in the test body; the call phase reinstalls pytest's capture
+    # stream after fixtures run, so a fixture-level patch would be discarded.
+    monkeypatch.setattr(sys, "stdout", _Terminal())
+    monkeypatch.setattr(sys, "stderr", _Terminal())
+    assert palette() == Palette(stdout_enabled=True, stderr_enabled=True)
 
 
 def test_palette_enables_only_streams_that_are_terminals(
