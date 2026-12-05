@@ -870,7 +870,16 @@
           };
           nucleus-ai = nucleusApp {
             name = "ai";
-            runtimeInputs = [ pkgs.jq ];
+            # Windows twin: scripts/ai.ps1.
+            # WHY the direct module call: a store tree carries no installed
+            # distribution metadata for the entry-point lookup.
+            pythonPackages = [
+              "nucleus"
+              "nucleus_ai"
+            ];
+            text = ''
+              exec ${pythonEnv}/bin/python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from nucleus import Invocation; from nucleus_ai import main; raise SystemExit(main(Invocation("ai", tuple(sys.argv[2:]), frozenset(), {})))' ${placeholder "out"}/src "$@"
+            '';
           };
           nucleus-bootstrap = nucleusApp {
             name = "bootstrap";

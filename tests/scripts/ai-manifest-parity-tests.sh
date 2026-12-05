@@ -3,7 +3,8 @@
 # twins: each declares its own model manifest path, and nothing reported the
 # disagreement. The broken path lives in the Windows script, which no POSIX
 # gate can invoke, so the only observable surface is the two sources compared
-# against each other and against the working tree.
+# against each other and against the working tree. The POSIX twin is the
+# nucleus_ai module now; scripts/ai.sh is only its live-repo shim.
 #
 # Every assertion runs over *all* paths a twin declares, not just the first.
 # A script can carry a correct assignment and then a second, wrong one that
@@ -14,18 +15,17 @@
 . "$(CDPATH='' cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)/test-lib.sh"
 
 REPO_ROOT="$(CDPATH='' cd -- "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-AI_SH="$REPO_ROOT/scripts/ai.sh"
+AI_PY="$REPO_ROOT/src/nucleus_ai/context.py"
 AI_PS1="$REPO_ROOT/scripts/ai.ps1"
 
 require_command git "the tracked-file assertion runs git ls-files"
 
-# The paths ai.sh hands to jq, forward slashes as written, one per line. The
-# trailing .*$ is deliberate: ai.ps1 is CRLF per .gitattributes, so a $ anchor
-# would never match there, and a twin comparison must not depend on line-ending
-# style.
-_ai_sh_manifests() {
-  # shellcheck disable=SC2016 # reason: $REPO_ROOT is a literal in the sed pattern, not shell expansion
-  sed -n 's/^[[:space:]]*MANIFEST="\$REPO_ROOT\/\([^"]*\)".*$/\1/p' "$AI_SH"
+# The paths the Python twin declares, forward slashes as written, one per line.
+# The trailing .*$ is deliberate: ai.ps1 is CRLF per .gitattributes, so a $
+# anchor would never match there, and a twin comparison must not depend on
+# line-ending style.
+_ai_py_manifests() {
+  sed -n 's/^MODELS_MANIFEST = "\([^"]*\)".*$/\1/p' "$AI_PY"
 }
 
 # The paths ai.ps1 hands to Test-Path, normalised from backslashes so they
@@ -70,18 +70,18 @@ _ai_union() { # <list> <list>
 
 test_ai_manifest_paths_resolve() {
   local _sh _ps1 _path
-  _sh="$(_ai_sh_manifests)"
+  _sh="$(_ai_py_manifests)"
   _ps1="$(_ai_ps1_manifests)"
   if [ -z "$_sh" ]; then
     # shellcheck disable=SC2016 # reason: the message quotes the literal text it is looking for
-    assert_fail "ai.sh declares a manifest path" 'no MANIFEST="$REPO_ROOT/..." assignment'
+    assert_fail "nucleus_ai declares a manifest path" 'no MODELS_MANIFEST = "..." assignment'
   else
     while IFS= read -r _path; do
       [ -n "$_path" ] || continue
       if [ -f "$REPO_ROOT/$_path" ]; then
-        assert_pass "ai.sh manifest path resolves ($_path)"
+        assert_pass "nucleus_ai manifest path resolves ($_path)"
       else
-        assert_fail "ai.sh manifest path resolves" "no such file: $_path"
+        assert_fail "nucleus_ai manifest path resolves" "no such file: $_path"
       fi
     done <<<"$_sh"
   fi
@@ -102,7 +102,7 @@ test_ai_manifest_paths_resolve() {
 
 test_ai_manifest_paths_are_tracked() {
   local _candidates _path
-  _candidates="$(_ai_union "$(_ai_sh_manifests)" "$(_ai_ps1_manifests)")"
+  _candidates="$(_ai_union "$(_ai_py_manifests)" "$(_ai_ps1_manifests)")"
   # An empty set would pass vacuously through a loop that never runs, so the
   # empty case is a failure of this assertion rather than of nothing.
   if [ -z "$_candidates" ]; then
@@ -121,7 +121,7 @@ test_ai_manifest_paths_are_tracked() {
 
 test_ai_manifest_paths_agree_across_twins() {
   local _sh _ps1 _sh_set _ps1_set _sh_flat _ps1_flat
-  _sh="$(_ai_sh_manifests)"
+  _sh="$(_ai_py_manifests)"
   _ps1="$(_ai_ps1_manifests)"
   if [ -z "$_sh" ] || [ -z "$_ps1" ]; then
     assert_fail "ai twins declare the same manifest paths" 'extraction failed on at least one twin'
@@ -133,7 +133,7 @@ test_ai_manifest_paths_agree_across_twins() {
     if [ "$_sh_set" = "$_ps1_set" ]; then
       assert_pass "ai twins declare the same manifest paths ($_ps1_flat)"
     else
-      assert_fail "ai twins declare the same manifest paths" "ai.sh=[$_sh_flat] ai.ps1=[$_ps1_flat]"
+      assert_fail "ai twins declare the same manifest paths" "nucleus_ai=[$_sh_flat] ai.ps1=[$_ps1_flat]"
     fi
   fi
 }

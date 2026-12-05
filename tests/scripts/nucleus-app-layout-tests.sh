@@ -46,7 +46,6 @@ declare -a LAYOUT_PACKAGES=(
 )
 # Non-text packages: entry script reachable at $out/<scriptName>.sh.
 declare -A ENTRY_SCRIPT=(
-  ["nucleus-ai"]=scripts/ai.sh
   ["nucleus-svc"]=scripts/svc.sh
   ["nucleus-vm"]=scripts/vm.sh
   ["nucleus-cloud"]=scripts/cloud.sh
@@ -54,6 +53,7 @@ declare -A ENTRY_SCRIPT=(
 # Text-mode packages: script is inlined into $out/bin/nucleus-<name> (no
 # $out/<scriptName>.sh). The uniform $out/scripts + $out/src still apply.
 declare -A TEXT_PKG=(
+  ["nucleus-ai"]=1
   ["nucleus-apply"]=1
   ["nucleus-bootstrap"]=1
   ["nucleus-check"]=1

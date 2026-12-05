@@ -169,33 +169,15 @@ def test_journald_is_best_effort(
         assert message in capsys.readouterr().out
 
 
-@pytest.mark.parametrize(
-    ("ollama", "jq", "message"),
-    (
-        (False, True, "ollama unavailable; skipping ollama model gc"),
-        (True, False, "jq unavailable; skipping ollama model gc"),
-    ),
-)
 def test_ollama_skips_are_reported(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
-    ollama: bool,
-    jq: bool,
-    message: str,
 ) -> None:
-    """A missing prerequisite is a skip with its own line."""
-    monkeypatch.setattr(
-        caches.shutil,
-        "which",
-        lambda name: (
-            f"/bin/{name}"
-            if (name == "ollama" and ollama) or (name == "jq" and jq)
-            else None
-        ),
-    )
+    """A missing client is a skip with its own line."""
+    monkeypatch.setattr(caches.shutil, "which", lambda _name: None)
     assert caches.ollama(tmp_path) == 0
-    assert message in capsys.readouterr().out
+    assert "ollama unavailable; skipping ollama model gc" in capsys.readouterr().out
 
 
 def test_ollama_delegates_to_the_ai_command(

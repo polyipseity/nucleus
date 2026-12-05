@@ -1,4 +1,6 @@
-"""The ``nucleus ai`` command."""
+"""The ``nucleus ai`` command: model sync, profiles, status, endpoints, config."""
 
-"""Public API of this module (empty)."""
-__all__ = ()
+from nucleus_ai.cli import main
+
+"""Public API of this module."""
+__all__ = ("main",)

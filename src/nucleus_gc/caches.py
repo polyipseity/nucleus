@@ -66,9 +66,6 @@ def ollama(root: Path) -> int:
     if shutil.which("ollama") is None:
         console.say("ollama unavailable; skipping ollama model gc")
         return 0
-    if shutil.which("jq") is None:
-        console.say("jq unavailable; skipping ollama model gc")
-        return 0
     return runner.forward((str(root / "scripts" / "ai.sh"), "sync", "--gc-only"))
 
 

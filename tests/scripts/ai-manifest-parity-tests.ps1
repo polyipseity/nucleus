@@ -9,6 +9,8 @@
 # PowerShell lets a later assignment silently shadow an earlier one, so a
 # script can carry a correct manifest path and then a wrong one that wins at
 # runtime, and a first-match-only guard reads green on that broken script.
+# The POSIX twin is the nucleus_ai module now; scripts/ai.sh is only its
+# live-repo shim.
 # Windows twin of ai-manifest-parity-tests.sh.
 
 [CmdletBinding()]
@@ -20,7 +22,7 @@ $script:failCount = 0
 $script:AiDocumentedManifest = ''
 
 $repoRoot = (Resolve-Path -Path (Join-Path -Path $PSScriptRoot -ChildPath '../..')).Path
-$aiSh = Join-Path -Path $repoRoot -ChildPath 'scripts/ai.sh'
+$aiPy = Join-Path -Path $repoRoot -ChildPath 'src/nucleus_ai/context.py'
 $aiPs1 = Join-Path -Path $repoRoot -ChildPath 'scripts/ai.ps1'
 
 $git = Get-Command -Name git -ErrorAction SilentlyContinue  # check-suppress:suppression_doc: git may be absent; explicit throw below
@@ -40,11 +42,11 @@ function Assert-Fail {
   $script:failCount++
 }
 
-# Every manifest path ai.sh declares, forward slashes as written. An empty
-# result means the assignment shape changed and nothing is being guarded.
-function Get-AiShManifestList {
-  $text = Get-Content -LiteralPath $aiSh -Raw
-  $found = [regex]::Matches($text, '(?m)^[ \t]*MANIFEST="\$REPO_ROOT/([^"]+)"')
+# Every manifest path the Python twin declares, forward slashes as written. An
+# empty result means the assignment shape changed and nothing is being guarded.
+function Get-AiPythonManifestList {
+  $text = Get-Content -LiteralPath $aiPy -Raw
+  $found = [regex]::Matches($text, '(?m)^MODELS_MANIFEST = "([^"]+)"')
   return @($found | ForEach-Object { $_.Groups[1].Value })
 }
 
@@ -80,12 +82,12 @@ function Get-NormalizedSet {
   return @($Paths | Where-Object { $_ } | Sort-Object -Unique)
 }
 
-function Assert-ShPathResolve {
+function Assert-PythonPathResolve {
   param([string]$Path)
   if (Test-Path -LiteralPath (Join-Path -Path $repoRoot -ChildPath $Path)) {
-    Assert-Pass -Name "ai.sh manifest path resolves ($Path)"
+    Assert-Pass -Name "nucleus_ai manifest path resolves ($Path)"
   } else {
-    Assert-Fail -Name 'ai.sh manifest path resolves' -Reason "no such file: $Path"
+    Assert-Fail -Name 'nucleus_ai manifest path resolves' -Reason "no such file: $Path"
   }
 }
 
@@ -118,12 +120,12 @@ function Assert-Ps1PathDocumented {
 }
 
 function Test-AiManifestPathResolve {
-  $shPaths = @(Get-AiShManifestList)
+  $pyPaths = @(Get-AiPythonManifestList)
   $ps1Paths = @(Get-AiPs1ManifestList)
-  if ($shPaths.Count -eq 0) {
-    Assert-Fail -Name 'ai.sh declares a manifest path' -Reason 'no MANIFEST="$REPO_ROOT/..." assignment'
+  if ($pyPaths.Count -eq 0) {
+    Assert-Fail -Name 'nucleus_ai declares a manifest path' -Reason 'no MODELS_MANIFEST = "..." assignment'
   } else {
-    foreach ($p in $shPaths) { Assert-ShPathResolve -Path $p }
+    foreach ($p in $pyPaths) { Assert-PythonPathResolve -Path $p }
   }
   if ($ps1Paths.Count -eq 0) {
     Assert-Fail -Name 'ai.ps1 declares a manifest path' -Reason 'no $ModelsJson = Join-Path $RepoRoot "..." assignment'
@@ -136,7 +138,7 @@ function Test-AiManifestPathTracked {
   # @() on both operands: PowerShell unrolls a one-element array on return, and
   # string + array concatenates rather than joining, which would fuse every
   # path into one bogus path instead of reporting each one.
-  $candidates = @(Get-NormalizedSet -Paths (@(Get-AiShManifestList) + @(Get-AiPs1ManifestList)))
+  $candidates = @(Get-NormalizedSet -Paths (@(Get-AiPythonManifestList) + @(Get-AiPs1ManifestList)))
   # An empty set would pass vacuously through a loop that never runs, so the
   # empty case is a failure of this assertion rather than of nothing.
   if ($candidates.Count -eq 0) {
@@ -147,9 +149,9 @@ function Test-AiManifestPathTracked {
 }
 
 function Test-AiManifestPathParity {
-  $shPaths = @(Get-AiShManifestList)
+  $pyPaths = @(Get-AiPythonManifestList)
   $ps1Paths = @(Get-AiPs1ManifestList)
-  if ($shPaths.Count -eq 0 -or $ps1Paths.Count -eq 0) {
+  if ($pyPaths.Count -eq 0 -or $ps1Paths.Count -eq 0) {
     Assert-Fail -Name 'ai twins declare the same manifest paths' -Reason 'extraction failed on at least one twin'
     return
   }
@@ -157,14 +159,14 @@ function Test-AiManifestPathParity {
   # and a single path containing a space would flatten to the same string, so a
   # space-joined compare can pass for two different declarations. The
   # space-joined form is for the message only, matching the sh twin.
-  $shNorm = @(Get-NormalizedSet -Paths $shPaths)
+  $pyNorm = @(Get-NormalizedSet -Paths $pyPaths)
   $ps1Norm = @(Get-NormalizedSet -Paths $ps1Paths)
-  $shFlat = $shNorm -join ' '
+  $pyFlat = $pyNorm -join ' '
   $ps1Flat = $ps1Norm -join ' '
-  if (($shNorm -join "`n") -eq ($ps1Norm -join "`n")) {
+  if (($pyNorm -join "`n") -eq ($ps1Norm -join "`n")) {
     Assert-Pass -Name "ai twins declare the same manifest paths ($ps1Flat)"
   } else {
-    Assert-Fail -Name 'ai twins declare the same manifest paths' -Reason "ai.sh=[$shFlat] ai.ps1=[$ps1Flat]"
+    Assert-Fail -Name 'ai twins declare the same manifest paths' -Reason "nucleus_ai=[$pyFlat] ai.ps1=[$ps1Flat]"
   }
 }
 
