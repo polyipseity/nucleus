@@ -1,5 +1,7 @@
 """Tests for running one shell step child and recording its outcome."""
 
+import os
+import time
 from pathlib import Path
 
 import pytest
@@ -127,3 +129,33 @@ def test_a_child_that_overruns_its_deadline_fails_with_the_shell_message(
     assert outcome.status is Status.FAIL
     assert outcome.detail == "step 01 exceeded its 0.2s timeout"
     assert captured.out == "step 01 exceeded its 0.2s timeout\n"
+
+
+def test_a_timed_out_step_takes_its_grandchild_with_it(tmp_path: Path) -> None:
+    """A stalled grandchild does not outlive the step's deadline."""
+    steps_dir = tmp_path / "check-steps"
+    steps_dir.mkdir()
+    pid_file = tmp_path / "grandchild.pid"
+    write_step(
+        steps_dir,
+        "01-stall.sh",
+        name="Stall",
+        function="run_stall",
+        body=f"sleep 300 & echo $! >{pid_file}; wait",
+    )
+    step = discover(steps_dir)[0]
+
+    outcome = execute(
+        step, repo_root=tmp_path, files=write_files(tmp_path), timeout=0.3
+    )
+
+    assert outcome.status is Status.FAIL
+    grandchild = int(pid_file.read_text(encoding="utf-8"))
+    for _ in range(100):
+        try:
+            os.kill(grandchild, 0)
+        except ProcessLookupError:
+            break
+        time.sleep(0.05)
+    else:
+        pytest.fail(f"grandchild {grandchild} survived the step's deadline")

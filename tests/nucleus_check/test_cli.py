@@ -52,7 +52,7 @@ def _prepare_tree(
         )
     discovered = discover(steps_dir)
     repo_root = tmp_path / "repo"
-    (repo_root / "src").mkdir(parents=True)
+    (repo_root / "src" / "scripts" / "checks").mkdir(parents=True)
     (repo_root / "src" / "flake.nix").write_text("", encoding="utf-8")
     monkeypatch.setattr(cli, "discover", lambda _checks_dir: discovered)
     monkeypatch.setattr(cli, "_repository_root", lambda: repo_root)
@@ -224,6 +224,89 @@ def test_an_unsupported_global_flag_exits_two(
     captured = capsys.readouterr()
     assert code == 2
     assert "--verbose is not supported by nucleus check" in captured.err
+
+
+def test_scoped_is_accepted_and_means_the_whole_repository(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """``--scoped`` runs every step, in the argument and dispatch-flag forms."""
+    _prepare_tree(
+        monkeypatch,
+        tmp_path,
+        (
+            ("01-one.sh", "One", "return 0"),
+            ("02-two.sh", "Two", "return 0"),
+        ),
+    )
+
+    for invocation in (
+        _invocation("--scoped"),
+        _invocation(flags=frozenset({"scoped"})),
+    ):
+        code = cli.main(invocation)
+        captured = capsys.readouterr()
+        assert code == 0
+        assert "=== [01] One ===" in captured.out
+        assert "=== [02] Two ===" in captured.out
+        assert captured.err == ""
+
+
+def test_list_steps_prints_numbers_and_names_and_runs_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """``--list-steps`` names each step once and exits without a header or table."""
+    _prepare_tree(
+        monkeypatch,
+        tmp_path,
+        (
+            ("01-one.sh", "One", "return 0"),
+            ("02-two.sh", "Two", "return 0"),
+        ),
+    )
+
+    code = cli.main(_invocation("--list-steps"))
+
+    captured = capsys.readouterr()
+    assert code == 0
+    assert captured.out == "01 One\n02 Two\n"
+    assert captured.err == ""
+
+
+def test_the_list_steps_flag_from_dispatch_is_honoured(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Dispatch may consume ``--list-steps`` before the command; it still applies."""
+    _prepare_tree(monkeypatch, tmp_path, (("01-one.sh", "One", "return 0"),))
+
+    code = cli.main(_invocation(flags=frozenset({"list-steps"})))
+
+    captured = capsys.readouterr()
+    assert code == 0
+    assert captured.out == "01 One\n"
+    assert captured.err == ""
+
+
+def test_the_checks_directory_follows_the_checkout(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Discovery reads the checkout's steps, not the package's frozen snapshot."""
+    repo_root = tmp_path / "repo"
+    checks = repo_root / "src" / "scripts" / "checks"
+    (checks / "check-steps").mkdir(parents=True)
+    (repo_root / "src" / "flake.nix").write_text("", encoding="utf-8")
+    write_step(checks / "check-steps", "42-live.sh", name="Live", function="run_live")
+    monkeypatch.setenv("NUCLEUS_REPO_ROOT", str(repo_root))
+
+    resolved = cli._checks_directory(cli._repository_root())
+
+    assert resolved == checks
+    assert tuple(step.number for step in discover(resolved / "check-steps")) == (42,)
 
 
 def test_help_prints_the_usage_and_exits_zero(

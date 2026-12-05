@@ -8,8 +8,10 @@ runner used, so a malformed or duplicated step file fails loudly instead of
 disappearing from the run.
 """
 
+import os
 import re
 import shlex
+import stat
 from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import StrEnum
@@ -73,7 +75,13 @@ _REGISTER = "register_step"
 _REGISTER_TOOLS = "register_step_tools"
 
 """The argument counts ``register_step`` accepts after its own name."""
-_ARGUMENT_COUNTS = frozenset({3, 4, 6, 7, 8})
+_ARGUMENT_COUNTS = frozenset({3, 4, 6})
+
+"""The argument counts the runner does not honour, naming what they carry."""
+_UNSUPPORTED_COUNTS = frozenset({7, 8})
+
+"""The marker a step file carries when it declares its own interpreter."""
+_SHEBANG = "#!"
 
 
 @dataclass(frozen=True, slots=True)
@@ -91,6 +99,13 @@ def discover(checks_dir: Path) -> tuple[Step, ...]:
     candidate. A candidate that declares no step, declares more than one, or
     carries a malformed declaration is a hard error naming the file; so is a
     duplicate number. Twins (``.ps1``, ``.py``) and helper files are ignored.
+
+    A step file that starts with a shebang declares its own interpreter, so it
+    is a script in its own right and must carry the executable bit; losing the
+    bit is a hard error naming the file and its mode, never a silent run.
+    A step file without a shebang is a library the child sources under bash
+    (``# shellcheck shell=bash``, as the runner's own steps do), and the mode
+    bit is not part of that contract.
     """
     candidates: list[tuple[int, Path]] = []
     for path in checks_dir.iterdir():
@@ -151,6 +166,12 @@ def _declaration(path: Path) -> _Declaration:
         text = path.read_text(encoding="utf-8")
     except OSError as error:
         raise DiscoveryError(f"{path.name}: cannot be read: {error}") from error
+    if text.startswith(_SHEBANG) and not os.access(path, os.X_OK):
+        mode = stat.S_IMODE(path.stat().st_mode)
+        raise DiscoveryError(
+            f"{path.name}: step file declares its own interpreter but is not "
+            f"executable (mode {mode:04o})"
+        )
     lines = [
         line.strip()
         for line in text.splitlines()
@@ -172,9 +193,15 @@ def _declaration(path: Path) -> _Declaration:
             f"{path.name}: malformed {_REGISTER} declaration: {error}"
         ) from error
     arguments = parts[1:]
+    if len(arguments) in _UNSUPPORTED_COUNTS:
+        raise DiscoveryError(
+            f"{path.name}: {_REGISTER} with a timeout multiplier and a timeout "
+            f"scope is not supported yet (found {len(arguments)} arguments); "
+            "declare 3, 4, or 6"
+        )
     if len(arguments) not in _ARGUMENT_COUNTS:
         raise DiscoveryError(
-            f"{path.name}: {_REGISTER} takes 3, 4, 6, 7, or 8 arguments, "
+            f"{path.name}: {_REGISTER} takes 3, 4, or 6 arguments, "
             f"found {len(arguments)}"
         )
     if len(arguments) == 4:

@@ -31,9 +31,12 @@ __all__ = ("main",)
 _COMMAND = "check"
 
 """The usage line and description printed for ``--help`` and a usage error."""
-_USAGE = """usage: nucleus check [-h|--help] [--only-steps <number>[,...]]
+_USAGE = """usage: nucleus check [-h|--help] [--only-steps <number>[,...]] [--scoped]
+                     [--list-steps]
   Run repository validation steps with the numbered shell step files.
   --only-steps <number>[,...]  Run only these steps, in the order given.
+  --scoped                     Run the whole repository (accepted for the hook).
+  --list-steps                 Print each step's number and name, then exit.
 """
 
 """The exit code for a caller mistake, which retrying correctly can fix."""
@@ -58,6 +61,7 @@ class _Options:
 
     help: bool
     only: tuple[str, ...] | None
+    list_steps: bool
     timeout: int | None
 
 
@@ -74,6 +78,9 @@ def main(invocation: Invocation) -> int:
         options = _parse(invocation)
         if options.help:
             sys.stdout.write(_USAGE)
+            return 0
+        if options.list_steps:
+            _print_steps()
             return 0
         return _run(options, paint)
     except UsageError as error:
@@ -93,7 +100,12 @@ def main(invocation: Invocation) -> int:
 
 def _parse(invocation: Invocation) -> _Options:
     """Return the options ``invocation`` carries, or raise ``UsageError``."""
-    unsupported = invocation.flags - {"help", "only-steps"}
+    unsupported = invocation.flags - {
+        "help",
+        "only-steps",
+        "scoped",
+        "list-steps",
+    }
     if unsupported:
         name = sorted(unsupported)[0]
         raise UsageError(f"--{name} is not supported by nucleus check")
@@ -103,12 +115,21 @@ def _parse(invocation: Invocation) -> _Options:
         else None
     )
     help_requested = False
+    list_steps = "list-steps" in invocation.flags
     args = invocation.args
     index = 0
     while index < len(args):
         token = args[index]
         if token in ("-h", "--help"):
             help_requested = True
+        elif token == "--scoped":
+            # WHY accepted and ignored: the pre-commit hook passes it on every
+            # run, because the shell runner narrowed its file list when it was
+            # given paths. This runner selects steps, not files, so scoped mode
+            # means the whole repository and there is nothing to narrow.
+            pass
+        elif token == "--list-steps":
+            list_steps = True
         elif token == "--only-steps":
             if index + 1 >= len(args):
                 raise UsageError("--only-steps needs a value")
@@ -119,7 +140,9 @@ def _parse(invocation: Invocation) -> _Options:
         else:
             raise UsageError(f"unsupported argument '{token}'")
         index += 1
-    return _Options(help=help_requested, only=only, timeout=_timeout())
+    return _Options(
+        help=help_requested, only=only, list_steps=list_steps, timeout=_timeout()
+    )
 
 
 def _numbers(raw: str) -> tuple[str, ...] | None:
@@ -141,13 +164,20 @@ def _timeout() -> int | None:
 
 def _run(options: _Options, paint: Palette) -> int:
     """Discover, prepare, run the selected steps, and report the table."""
-    checks_dir = _checks_directory()
+    repo_root = _repository_root()
+    checks_dir = _checks_directory(repo_root)
     steps = discover(checks_dir / "check-steps")
     chosen = steps if options.only is None else select(steps, options.only)
-    repo_root = _repository_root()
     with tempfile.TemporaryDirectory(prefix="nucleus-check-") as temporary:
         files = prepare(repo_root, checks_dir, Path(temporary))
         return _run_steps(steps, chosen, repo_root, files, options.timeout, paint)
+
+
+def _print_steps() -> None:
+    """Write one line per discovered step, number then name, and run nothing."""
+    repo_root = _repository_root()
+    for step in discover(_checks_directory(repo_root) / "check-steps"):
+        sys.stdout.write(f"{step.number:02d} {step.name}\n")
 
 
 def _run_steps(
@@ -179,8 +209,17 @@ def _run_steps(
     return _FAILURE_EXIT if failed else 0
 
 
-def _checks_directory() -> Path:
-    """Return the check library directory, which holds ``check-lib.sh`` and the steps."""
+def _checks_directory(repo_root: Path) -> Path:
+    """Return the check library directory, which holds ``check-lib.sh`` and the steps.
+
+    WHY the repository root, not ``__file__``: an installed command ships a
+    frozen store snapshot of ``src``, so a ``__file__``-relative directory would
+    discover the snapshot's steps and a step fix would not take effect until the
+    next apply. The live checkout is the tree the run must exercise.
+    """
+    live = repo_root / "src" / "scripts" / "checks"
+    if live.is_dir():
+        return live
     return Path(__file__).resolve().parents[1] / "scripts" / "checks"
 
 

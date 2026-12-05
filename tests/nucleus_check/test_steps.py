@@ -72,7 +72,54 @@ def test_discovery_rejects_a_malformed_declaration(tmp_path: Path) -> None:
     with pytest.raises(DiscoveryError, match="01-bad.sh") as raised:
         discover(tmp_path)
 
-    assert "takes 3, 4, 6, 7, or 8 arguments" in str(raised.value)
+    assert "takes 3, 4, or 6 arguments" in str(raised.value)
+
+
+@pytest.mark.parametrize("extra", ["2", "2 any"])
+def test_discovery_rejects_the_timeout_and_scope_register_forms(
+    tmp_path: Path, extra: str
+) -> None:
+    """The 7- and 8-argument forms are refused until the runner honours them."""
+    (tmp_path / "01-scoped.sh").write_text(
+        f'register_step "scoped" "Scoped" run_scoped posix any none {extra}\n',
+        encoding="utf-8",
+    )
+
+    with pytest.raises(DiscoveryError, match="01-scoped.sh") as raised:
+        discover(tmp_path)
+
+    assert "timeout multiplier" in str(raised.value)
+    assert "not supported yet" in str(raised.value)
+
+
+def test_discovery_rejects_a_script_step_that_lost_its_mode_bit(
+    tmp_path: Path,
+) -> None:
+    """A step that declares its own interpreter must carry the executable bit."""
+    path = write_step(tmp_path, "01-mode.sh", name="Mode", function="run_mode")
+    path.write_text(
+        "#!/usr/bin/env bash\n" + path.read_text(encoding="utf-8"), encoding="utf-8"
+    )
+    path.chmod(0o644)
+
+    with pytest.raises(DiscoveryError, match="01-mode.sh") as raised:
+        discover(tmp_path)
+
+    assert "not executable" in str(raised.value)
+    assert "0644" in str(raised.value)
+
+
+def test_discovery_accepts_a_script_step_with_its_mode_bit(tmp_path: Path) -> None:
+    """The same shebang declaration is discovered once the bit is set."""
+    path = write_step(tmp_path, "01-mode.sh", name="Mode", function="run_mode")
+    path.write_text(
+        "#!/usr/bin/env bash\n" + path.read_text(encoding="utf-8"), encoding="utf-8"
+    )
+    path.chmod(0o755)
+
+    steps = discover(tmp_path)
+
+    assert tuple(step.number for step in steps) == (1,)
 
 
 def test_discovery_rejects_a_declared_number_that_differs_from_the_file(

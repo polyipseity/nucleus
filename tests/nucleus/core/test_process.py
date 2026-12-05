@@ -4,6 +4,7 @@ import copy
 import os
 import pickle
 import sys
+import time
 from dataclasses import FrozenInstanceError
 from pathlib import Path
 
@@ -120,6 +121,28 @@ def test_run_raises_timeout_error_naming_the_command() -> None:
     with pytest.raises(TimeoutError) as raised:
         run([sys.executable, "-c", script], timeout=0.2)
     assert sys.executable in str(raised.value)
+
+
+def test_run_kills_the_whole_group_on_timeout(tmp_path: Path) -> None:
+    """`new_session` makes the deadline end the child's grandchildren too."""
+    pid_file = tmp_path / "grandchild.pid"
+    script = f"sleep 300 & echo $! >{pid_file}; wait"
+
+    with pytest.raises(TimeoutError):
+        run(["bash", "-c", script], timeout=0.3, new_session=True)
+
+    assert not _alive(int(pid_file.read_text(encoding="utf-8")))
+
+
+def _alive(pid: int) -> bool:
+    """Return whether ``pid`` runs, allowing for the signal to be delivered."""
+    for _ in range(100):
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return False
+        time.sleep(0.05)
+    return True
 
 
 def test_run_rejects_an_empty_argv() -> None:

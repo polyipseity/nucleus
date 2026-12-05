@@ -4,7 +4,9 @@ The step files are still shell. Each one is sourced in its own child, then its
 registered function is called with the shared ``STEP_CTX`` array, exactly as
 ``src/scripts/lib/step-runner.sh`` calls it. The four file lists and the Nix
 config the steps share are built once by ``prepare`` so a run does not repeat
-the whole-tree discovery for every step.
+the whole-tree discovery for every step. The two shell programs live in
+``scripts/`` beside this module, because the embedded-content policy keeps file
+content out of string literals; packaging copies the directory with the package.
 """
 
 import os
@@ -33,74 +35,13 @@ class RunnerError(Exception):
     """The runner could not prepare or start a step."""
 
 
-"""The shell that builds the shared state once, before the first step."""
-_PREPARE = r"""set -euo pipefail
-checks=$1
-repo=$2
-out=$3
-. "$checks/check-lib.sh"
-printf '%s\n' "$(merge_nix_config)" >"$out/NIX_CONFIG"
-cache_file_lists
-write_list() {
-  local name=$1
-  local -n values="$name"
-  if [ "${#values[@]}" -eq 0 ]; then
-    : >"$out/$name"
-  else
-    printf '%s\0' "${values[@]}" >"$out/$name"
-  fi
-}
-write_list CACHED_NIX_FILES
-write_list CACHED_YAML_FILES
-write_list CACHED_JSON_FILES
-write_list CACHED_SHELL_FILES
-"""
+"""The directory holding the shell programs this module starts."""
+_SCRIPTS = Path(__file__).resolve().parent / "scripts"
 
-"""The shell that sources one step file and calls its registered function."""
-_BOOTSTRAP = r"""set -euo pipefail
-step=$1
-repo=$2
-cache=$3
-function=$4
-wave=$5
-. "$step"
-declare -A STEP_CTX=(
-  [HAS_ARGS]=false
-  [REPO_ROOT]="$repo"
-  [_wave_tmpdir]="$wave"
-  [FAIL_FAST]=false
-  [VERBOSE_IDS]=VERBOSE_IDS
-  [ONLINE]=false
-  [SH_FILES]=SH_FILES
-  [PS1_FILES]=PS1_FILES
-  [PKR_FILES]=PKR_FILES
-  [NIX_FILES]=NIX_FILES
-  [CACHED_NIX_FILES]=CACHED_NIX_FILES
-  [CACHED_YAML_FILES]=CACHED_YAML_FILES
-  [CACHED_JSON_FILES]=CACHED_JSON_FILES
-  [CACHED_SHELL_FILES]=CACHED_SHELL_FILES
-  [POSITIONAL_ARGS]=POSITIONAL_ARGS
-)
-VERBOSE_IDS=()
-SH_FILES=()
-PS1_FILES=()
-PKR_FILES=()
-NIX_FILES=()
-POSITIONAL_ARGS=()
-mapfile -d '' -t CACHED_NIX_FILES <"$cache/CACHED_NIX_FILES"
-mapfile -d '' -t CACHED_YAML_FILES <"$cache/CACHED_YAML_FILES"
-mapfile -d '' -t CACHED_JSON_FILES <"$cache/CACHED_JSON_FILES"
-mapfile -d '' -t CACHED_SHELL_FILES <"$cache/CACHED_SHELL_FILES"
-# WHY the if: step-runner.sh calls the same function as an `if` condition, which
-# suspends errexit inside it. A bare call would abort on the first unchecked
-# command, so a step that probes an optional path would die before it could
-# report its own verdict.
-if "$function" STEP_CTX; then
-  :
-else
-  exit $?
-fi
-"""
+
+def _program(name: str) -> Path:
+    """Return the shell program ``name`` shipped beside this module."""
+    return _SCRIPTS / name
 
 
 def prepare(repo_root: Path, checks_dir: Path, run_dir: Path) -> Files:
@@ -118,11 +59,8 @@ def prepare(repo_root: Path, checks_dir: Path, run_dir: Path) -> Files:
     completed = process.run(
         (
             "bash",
-            "-c",
-            _PREPARE,
-            "check",
+            str(_program("prepare.sh")),
             str(checks_dir),
-            str(repo_root),
             str(cache),
         ),
         cwd=repo_root,
@@ -155,9 +93,7 @@ def execute(
     environment = _environment(repo_root, files.nix_config)
     argv = (
         "bash",
-        "-c",
-        _BOOTSTRAP,
-        "check",
+        str(_program("bootstrap.sh")),
         str(step.path),
         str(repo_root),
         str(files.cache),
@@ -166,7 +102,14 @@ def execute(
     )
     try:
         completed = process.run(
-            argv, cwd=repo_root, env=environment, timeout=timeout, check=False
+            argv,
+            cwd=repo_root,
+            env=environment,
+            timeout=timeout,
+            check=False,
+            # WHY: a stalled nix or pwsh grandchild would otherwise hold the
+            # pipes open and outlive the step that started it.
+            new_session=True,
         )
     except TimeoutError:
         # WHY widen: `process.run` only times out when it was given a deadline,

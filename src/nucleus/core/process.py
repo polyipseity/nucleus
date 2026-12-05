@@ -1,12 +1,19 @@
 """Subprocess execution from an argv sequence, never a shell string."""
 
+import os
+import signal
 import subprocess
+import sys
+import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
 """Public API of this module."""
 __all__ = ("CommandFailed", "Completed", "run")
+
+"""How long a timed-out child gets to exit after SIGTERM before SIGKILL."""
+_GRACE_SECONDS = 0.2
 
 
 @dataclass(frozen=True, slots=True)
@@ -55,34 +62,88 @@ def run(
     env: Mapping[str, str] | None = None,
     timeout: float | None = None,
     check: bool = True,
+    new_session: bool = False,
 ) -> Completed:
     """Run ``argv`` without a shell and return its captured result.
 
     Streams stay separate and are decoded as UTF-8 with replacement. A
     non-zero exit raises :class:`CommandFailed` when ``check`` is true, and a
     timeout raises :class:`TimeoutError` naming ``argv``. An empty ``argv``
-    raises :class:`ValueError` before any child is spawned.
+    raises :class:`ValueError` before any child is spawned. ``new_session``
+    starts the child as the leader of its own process group, so a timeout ends
+    every process it started rather than the direct child alone.
     """
     if not argv:
         raise ValueError("argv must not be empty")
+    if new_session and sys.platform == "win32":
+        # WHY: a Windows child cannot be a process-group leader, and the group
+        # kill below needs one. The check runner that sets this option is POSIX.
+        raise ValueError("new_session needs a POSIX process group")
     command = tuple(argv)
+    process: subprocess.Popen[bytes] = subprocess.Popen(
+        command,
+        cwd=cwd,
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        start_new_session=new_session,
+    )
     try:
-        finished: subprocess.CompletedProcess[bytes] = subprocess.run(
-            command,
-            cwd=cwd,
-            env=env,
-            timeout=timeout,
-            capture_output=True,
-            check=False,
-        )
+        stdout, stderr = process.communicate(timeout=timeout)
     except subprocess.TimeoutExpired as exc:
+        _stop(process, group=new_session)
         raise TimeoutError(f"timed out after {timeout}s: {command!r}") from exc
     completed = Completed(
         argv=command,
-        returncode=finished.returncode,
-        stdout=finished.stdout.decode("utf-8", errors="replace"),
-        stderr=finished.stderr.decode("utf-8", errors="replace"),
+        returncode=process.returncode,
+        stdout=stdout.decode("utf-8", errors="replace"),
+        stderr=stderr.decode("utf-8", errors="replace"),
     )
     if check and not completed.ok:
         raise CommandFailed(completed)
     return completed
+
+
+def _stop(process: subprocess.Popen[bytes], *, group: bool) -> None:
+    """End a timed-out child, and with ``group`` every process it started.
+
+    WHY the graceful step: the shell runner sends TERM and then KILL after the
+    same short grace (``src/scripts/lib/step-runner.sh``), so a step that traps
+    TERM gets the same chance to clean up. WHY the group: a stalled ``nix`` or
+    ``pwsh`` grandchild holds the captured pipes open and outlives the direct
+    child, so killing only that child leaves the run waiting on it.
+    """
+    if not group:
+        process.kill()
+        process.communicate()
+        return
+    _signal_group(process, signal.SIGTERM)
+    time.sleep(_GRACE_SECONDS)
+    # WHY the lookup: `signal` omits SIGKILL on Windows, where this path never
+    # runs, so the member is resolved by name on POSIX only.
+    _signal_group(process, signal.Signals["SIGKILL"])
+    process.communicate()
+
+
+def _signal_group(process: subprocess.Popen[bytes], number: int) -> None:
+    """Signal the child's process group, reaping an exited leader first.
+
+    WHY the poll: ``start_new_session`` makes the child the leader of its group,
+    and Darwin answers EPERM, not ESRCH, when a group signal targets a group
+    whose leader is a zombie, which a SIGTERM-killed leader is. Reaping it makes
+    the signal legal and lets SIGKILL still reach the grandchildren behind it.
+    WHY two attempts and WHY silent: the child has already outlived its deadline,
+    so a signal that cannot be delivered must not replace the timeout verdict;
+    the shell runner suppresses the same failures (``step-runner.sh``).
+    """
+    for _ in range(2):
+        process.poll()
+        try:
+            # WHY the negative pid: it is the portable spelling of `killpg`.
+            os.kill(-process.pid, number)
+        except ProcessLookupError:
+            return
+        except PermissionError:
+            continue
+        else:
+            return
