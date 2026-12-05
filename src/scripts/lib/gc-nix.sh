@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Bounded nix-collect-garbage runner shared by scripts/gc.sh and the daily
-# nix-store-gc service. Reports the Nix GC lock wait, enforces a deadline, and
-# passes the command's output through.
+# Bounded nix-collect-garbage runner for the daily nix-store-gc service. Reports
+# the Nix GC lock wait, enforces a deadline, and passes the command's output
+# through. nucleus gc carries the same behaviour in Python
+# (src/nucleus_gc/nixgc.py) instead of sourcing this file.
 #
 # Usage: run_nix_gc_with_wait_progress <expiry> [deadline_seconds] [progress_interval_seconds]
 #   expiry                    value passed to --delete-older-than

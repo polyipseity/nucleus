@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# Tests for nucleus-gc profile-expiry sudo handling, system-log escalation, and
-# how log-gc.sh resolves the nucleus-logs entry point.
+# Tests for the shell pieces nucleus-gc still depends on: profile expiry through
+# lib.sh, how log-gc.sh resolves the nucleus-logs entry point, and the store-lock
+# wait helper in gc-nix.sh. Log rotation, expiry, and the SYSTEM-log escalation
+# moved to python with the command; tests/nucleus_gc/test_logs.py covers them.
 
 set -euo pipefail
 
@@ -10,39 +12,11 @@ SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)"
 
 LIB_SH="$SCRIPT_DIR/../../src/scripts/lib/lib.sh"
 EXPIRE_SH="$SCRIPT_DIR/../../src/scripts/lib/expire-profile-generations.sh"
-GC_SH="$SCRIPT_DIR/../../scripts/gc.sh"
 GC_NIX_SH="$SCRIPT_DIR/../../src/scripts/lib/gc-nix.sh"
 LOG_GC_SH="$SCRIPT_DIR/../../src/scripts/services/log-gc.sh"
 
 ensure_safe_rm_env
 init_test_state
-
-# new_logs_stub <dir>: create the NUCLEUS_LOGS_BIN stand-in. gc_logs delegates
-# rotation and expiry to nucleus-logs, so the suite stubs that entry point and
-# records the operation and the resolved directory; the library functions it
-# drives are never reached here.
-new_logs_stub() {
-  cat >"$1/logs-stub.sh" <<'EOF'
-#!/usr/bin/env bash
-_action="$1"
-_scope=user
-while [ "$#" -gt 0 ]; do
-  case "$1" in
-  --scope)
-    _scope="$2"
-    shift
-    ;;
-  esac
-  shift
-done
-case "$_scope" in
-system) _dir="$STUB_SYSTEM_DIR" ;;
-*) _dir="$STUB_USER_DIR" ;;
-esac
-printf '%s %s\n' "$(printf '%s' "$_action" | tr '[:lower:]' '[:upper:]')" "$_dir" >>"$MOCK_RECORD"
-EOF
-  chmod +x "$1/logs-stub.sh"
-}
 
 # ---- Test A: sudo -H is passed for profile expiry ----
 
@@ -107,98 +81,6 @@ EOF
   rm -rf "$mock_dir" "$work"
 }
 
-# ---- Test B: gc_logs escalates system log dir to root when not writable ----
-
-test_gc_logs_escalates_when_system_dir_not_writable() {
-  local mock_dir work user_dir sys_dir gc_func
-  mock_dir="$(mktemp -d)"
-  work="$(mktemp -d)"
-  user_dir="$(mktemp -d)"
-  sys_dir="$(mktemp -d)"
-  # Make the system dir non-writable by the current user to force escalation.
-  chmod 555 "$sys_dir"
-
-  cat >"$mock_dir/sudo" <<'EOF'
-#!/usr/bin/env bash
-echo "SUDO_CALLED" >> "$MOCK_RECORD"
-printf '%s\n' "$@" >> "$MOCK_RECORD"
-EOF
-  chmod +x "$mock_dir/sudo"
-  new_logs_stub "$mock_dir"
-  export MOCK_RECORD="$work/record.txt"
-  : >"$MOCK_RECORD"
-
-  gc_func="$(extract_func gc_logs "$GC_SH")"
-
-  PATH="$mock_dir:$PATH" REPO_ROOT="$SCRIPT_DIR/../.." \
-    NUCLEUS_LOGS_BIN="$mock_dir/logs-stub.sh" \
-    STUB_USER_DIR="$user_dir" STUB_SYSTEM_DIR="$sys_dir" bash -c '
-    . "$1"
-    nucleus_log_dir() { printf "%s\n" "'"$user_dir"'"; }
-    nucleus_system_log_dir() { printf "%s\n" "'"$sys_dir"'"; }
-    '"$gc_func"'
-    gc_logs
-  ' nucleus-gc-test "$LIB_SH" >/dev/null 2>&1
-
-  # The mock sudo records one argument per line, so the script path and the
-  # scope selector are asserted separately.
-  if grep -q 'services/log-gc\.sh$' "$MOCK_RECORD" &&
-    grep -qx 'system' "$MOCK_RECORD" &&
-    grep -q "ROTATE $user_dir" "$MOCK_RECORD" &&
-    grep -q "EXPIRE $user_dir" "$MOCK_RECORD" &&
-    ! grep -qi 'skipping' "$MOCK_RECORD"; then
-    assert_pass "gc_logs escalates non-writable system log dir to root via sudo log-gc.sh system"
-  else
-    assert_fail "gc-escalate" "unexpected record: $(cat "$MOCK_RECORD")"
-  fi
-  # Restore the mode before the cleanup removes the directory: safe-rm moves a
-  # deletion into the trash, and macOS refuses to rename a 0555 directory into
-  # any trash directory at all, so the cleanup would abort the suite before its
-  # tally. The suite made the directory unreadable, so undoing that is its job.
-  chmod u+w "$sys_dir"
-  rm -rf "$mock_dir" "$work" "$user_dir" "$sys_dir"
-}
-
-# ---- Test C: gc_logs rotates system log dir inline when writable ----
-
-test_gc_logs_inline_when_system_dir_writable() {
-  local mock_dir work user_dir sys_dir gc_func
-  mock_dir="$(mktemp -d)"
-  work="$(mktemp -d)"
-  user_dir="$(mktemp -d)"
-  sys_dir="$(mktemp -d)"
-
-  cat >"$mock_dir/sudo" <<'EOF'
-#!/usr/bin/env bash
-echo "SUDO_CALLED" >> "$MOCK_RECORD"
-EOF
-  chmod +x "$mock_dir/sudo"
-  new_logs_stub "$mock_dir"
-  export MOCK_RECORD="$work/record.txt"
-  : >"$MOCK_RECORD"
-
-  gc_func="$(extract_func gc_logs "$GC_SH")"
-
-  PATH="$mock_dir:$PATH" REPO_ROOT="$SCRIPT_DIR/../.." \
-    NUCLEUS_LOGS_BIN="$mock_dir/logs-stub.sh" \
-    STUB_USER_DIR="$user_dir" STUB_SYSTEM_DIR="$sys_dir" bash -c '
-    . "$1"
-    nucleus_log_dir() { printf "%s\n" "'"$user_dir"'"; }
-    nucleus_system_log_dir() { printf "%s\n" "'"$sys_dir"'"; }
-    '"$gc_func"'
-    gc_logs
-  ' nucleus-gc-test "$LIB_SH" >/dev/null 2>&1
-
-  if grep -q "ROTATE $sys_dir" "$MOCK_RECORD" &&
-    grep -q "EXPIRE $sys_dir" "$MOCK_RECORD" &&
-    ! grep -q 'SUDO_CALLED' "$MOCK_RECORD"; then
-    assert_pass "gc_logs rotates writable system log dir inline (no escalation)"
-  else
-    assert_fail "gc-inline" "unexpected record: $(cat "$MOCK_RECORD")"
-  fi
-  rm -rf "$mock_dir" "$work" "$user_dir" "$sys_dir"
-}
-
 # ---- Test D: log-gc.sh resolves the log app when the seam is unset ----
 
 test_log_gc_uses_root_scripts_when_bin_unset() {
@@ -252,56 +134,6 @@ test_log_gc_dies_without_root() {
   else
     assert_fail "log-gc-unresolvable" "rc=$rc stderr: $err"
   fi
-  rm -rf "$work"
-}
-
-# ---- Test F: gc_logs resolves logs.sh after cleanup fragment clobbers SCRIPT_DIR ----
-
-test_gc_logs_resolves_logs_after_cleanup_fragment_sourced() {
-  local work fixture gc_func record rc real_repo log_expiry_sh
-  work="$(mktemp -d)"
-  fixture="$work/repo"
-  real_repo="$SCRIPT_DIR/../.."
-  log_expiry_sh="$real_repo/src/scripts/lib/log-expiry.sh"
-  mkdir -p "$fixture/scripts" "$fixture/src/scripts/lib" "$fixture/src/modules" "$work/log-user"
-  cat >"$fixture/scripts/logs.sh" <<'EOF'
-#!/usr/bin/env bash
-printf '%s\n' "$*" >>"$GC_LOG_RECORD"
-EOF
-  chmod +x "$fixture/scripts/logs.sh"
-  cp "$real_repo/src/scripts/cleanup-nix-build-artifacts.sh" "$fixture/src/scripts/cleanup-nix-build-artifacts.sh"
-  cp "$real_repo/src/scripts/lib/bash-guard.sh" "$fixture/src/scripts/lib/bash-guard.sh"
-  cp "$real_repo/src/modules/services.json" "$fixture/src/modules/services.json"
-  cp "$real_repo/src/modules/services.schema.json" "$fixture/src/modules/services.schema.json"
-  export GC_LOG_RECORD="$work/record.txt"
-  : >"$GC_LOG_RECORD"
-
-  gc_func="$(extract_func gc_logs "$GC_SH")"
-
-  rc=0
-  (
-    unset NUCLEUS_LOGS_BIN
-    REPO_ROOT="$fixture" GC_LOG_RECORD="$GC_LOG_RECORD" bash -c '
-      SCRIPT_DIR="$1/scripts"
-      REPO_ROOT="$1"
-      . "$2"
-      . "$3"
-      . "$SCRIPT_DIR/../src/scripts/cleanup-nix-build-artifacts.sh"
-      nucleus_log_dir() { printf "%s\n" "'"$work"'/log-user"; }
-      nucleus_system_log_dir() { printf "%s\n" "'"$work"'/log-user"; }
-      '"$gc_func"'
-      gc_logs
-    ' nucleus-gc-test "$fixture" "$LIB_SH" "$log_expiry_sh"
-  ) >/dev/null 2>&1 || rc=$?
-
-  record="$(cat "$GC_LOG_RECORD")"
-  if [ "$rc" -eq 0 ] && [ "$(grep -c '^rotate --scope user' "$GC_LOG_RECORD")" -eq 1 ] &&
-    [ "$(grep -c '^expire --scope user' "$GC_LOG_RECORD")" -eq 1 ]; then
-    assert_pass "gc_logs resolves logs.sh from repo root after cleanup fragment sourced"
-  else
-    assert_fail "gc-logs-after-cleanup-fragment" "rc=$rc record: $record"
-  fi
-  unset GC_LOG_RECORD
   rm -rf "$work"
 }
 
@@ -386,11 +218,8 @@ echo ""
 
 test_sudo_h_passed_when_sudo_true
 test_nix_env_direct_when_sudo_false
-test_gc_logs_escalates_when_system_dir_not_writable
-test_gc_logs_inline_when_system_dir_writable
 test_log_gc_uses_root_scripts_when_bin_unset
 test_log_gc_dies_without_root
-test_gc_logs_resolves_logs_after_cleanup_fragment_sourced
 test_nix_gc_wait_reports_progress
 test_nix_gc_wait_deadline_fails
 

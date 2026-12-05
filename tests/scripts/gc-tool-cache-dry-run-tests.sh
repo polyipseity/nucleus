@@ -55,6 +55,11 @@ gc_flags() {
 run_gc_with_env() { # <home> <gc args...>
   local _h="$1"
   shift
+  # NUCLEUS_REPO_ROOT is honoured only when it names a checkout, so the fake
+  # home carries the one file that check looks for. No step reads past it: the
+  # flags disable every step but the tool caches.
+  mkdir -p "$_h/src"
+  : >"$_h/src/flake.nix"
   HOME="$_h" \
     CARGO_HOME="$_h/.cargo" \
     RUSTUP_HOME="$_h/.rustup" \

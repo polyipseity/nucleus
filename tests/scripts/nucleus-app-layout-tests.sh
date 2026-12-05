@@ -10,10 +10,11 @@
 # shared tree, and every app built from it, on any edit under src/).
 #
 # Representative packages:
-#   - nucleus-gc            (scripts/-prefixed entry: scripts/gc)
+#   - nucleus-logs          (scripts/-prefixed entry: scripts/logs)
 #   - nucleus-apply         (ported Python command: text= wrapper)
 #   - nucleus-bootstrap     (ported Python command: text= wrapper)
 #   - nucleus-check         (pwsh subcommand: text= wrapper, no scriptName)
+#   - nucleus-gc            (ported Python command: text= wrapper)
 #   - nucleus-utils         (ported Python command: text= wrapper, no scriptName)
 #
 # Dependencies: nix (with flakes enabled), jq.
@@ -47,7 +48,6 @@ declare -a LAYOUT_PACKAGES=(
 declare -A ENTRY_SCRIPT=(
   ["nucleus-ai"]=scripts/ai.sh
   ["nucleus-config"]=scripts/config.sh
-  ["nucleus-gc"]=scripts/gc.sh
   ["nucleus-logs"]=scripts/logs.sh
   ["nucleus-svc"]=scripts/svc.sh
   ["nucleus-update"]=scripts/update.sh
@@ -60,6 +60,7 @@ declare -A TEXT_PKG=(
   ["nucleus-apply"]=1
   ["nucleus-bootstrap"]=1
   ["nucleus-check"]=1
+  ["nucleus-gc"]=1
   ["nucleus-test"]=1
   ["nucleus-utils"]=1
 )
@@ -189,7 +190,7 @@ test_script_tree_inputs() {
   done
 
   local bundled=""
-  for extra in modules nucleus nucleus_utils; do
+  for extra in modules nucleus_apply nucleus_bootstrap nucleus_utils; do
     if [ -e "$tree/$extra" ]; then
       bundled="$bundled src/$extra"
     fi
@@ -199,6 +200,17 @@ test_script_tree_inputs() {
   else
     assert_pass "script tree does not bundle non-script src/ trees"
   fi
+
+  # nucleus-gc names its own Python packages, so they must reach its tree and
+  # nothing beyond them.
+  local extra
+  for extra in nucleus nucleus_gc; do
+    if [ -e "$tree/$extra" ]; then
+      assert_pass "nucleus-gc tree carries src/$extra"
+    else
+      assert_fail "nucleus-gc tree carries src/$extra" "missing"
+    fi
+  done
 
   # The Python packages are scoped to the app whose wrapper imports them, so
   # that scoping must still reach nucleus-utils' own $out/src.

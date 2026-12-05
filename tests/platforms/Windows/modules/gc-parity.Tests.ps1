@@ -3,29 +3,28 @@
     Pester tests for nucleus-gc cross-host surface parity.
 
 .DESCRIPTION
-    scripts/gc.sh and scripts/gc.ps1 are the two halves of one user-visible
-    command, so a capability present on one side and missing on the other is a
-    defect on whichever host lacks it. This suite reads the capability list out
-    of gc.sh's own argument parser and asserts that every cross-platform
+    The POSIX gc command and scripts/gc.ps1 are the two halves of one
+    user-visible command, so a capability present on one side and missing on the
+    other is a defect on whichever host lacks it. The POSIX half is the Python
+    command now, and both surfaces answer to the flag list the CLI spec declares,
+    so this suite reads that list and asserts that every cross-platform
     capability has a Windows counterpart. POSIX-only capabilities are tagged
-    platforms=["posix"] in the CLI spec and must be absent from gc.ps1.
+    platforms=["posix"] in the same spec and must be absent from gc.ps1.
 
     The POSIX-only set is derived from nucleus-cli-spec.json so the test follows
     the spec. Generation-retention values are POSIX-only nix-store concepts with
     no Windows counterpart; their absence from gc.ps1 is pinned here.
 
-    Neither script is executed. A successful gc.ps1 invocation falls through
-    into real garbage collection, and gc.sh needs bash plus the POSIX tree, so
-    every assertion here reads file text or the parse tree instead.
+    Neither half is executed. A successful gc.ps1 invocation falls through into
+    real garbage collection, and the POSIX command would reach the same code, so
+    every assertion here reads the spec, file text, or the parse tree instead.
 
     Run with: pwsh -NoProfile -Command "Invoke-Pester -Path tests/platforms/Windows/modules/gc-parity.Tests.ps1 -Output Detailed"
 #>
 
 BeforeAll {
     $Script:RepoRoot = (Resolve-Path -Path (Join-Path -Path $PSScriptRoot -ChildPath '..\..\..\..')).Path
-    $Script:GcShPath = Join-Path -Path $Script:RepoRoot -ChildPath 'scripts\gc.sh'
     $Script:GcPs1Path = Join-Path -Path $Script:RepoRoot -ChildPath 'scripts\gc.ps1'
-    $Script:GcSh = Get-Content -LiteralPath $Script:GcShPath -Raw
     $Script:GcPs1 = Get-Content -LiteralPath $Script:GcPs1Path -Raw
 
     # The modules tree gc.ps1 dot-sources from: the same default the script
@@ -39,15 +38,6 @@ BeforeAll {
     $Script:GcPs1Ast = [System.Management.Automation.Language.Parser]::ParseFile(
         $Script:GcPs1Path, [ref]$Script:GcPs1Tokens, [ref]$Script:GcPs1ParseErrors)
     $Script:GcPs1ParamText = $Script:GcPs1Ast.ParamBlock.Extent.Text
-
-    # The capability list is the set of paired --x-gc|--no-x-gc case labels of
-    # gc.sh's argument parser. The -gc suffix is what separates a capability
-    # flag from a value flag such as --log-max-size or --hm-expiry.
-    $Script:GcShCapabilities = @(
-        [regex]::Matches($Script:GcSh, '(?m)^  --(?:no-)?([a-z0-9-]+-gc)\)$') |
-            ForEach-Object { $_.Groups[1].Value } |
-            Sort-Object -Unique
-    )
 
     # Capabilities with no No-switch on the Windows side, mapped to the switch
     # that implements them instead.
@@ -73,6 +63,18 @@ BeforeAll {
 
     # Generation retention and POSIX-only duration values configure nix-store GC
     # on POSIX only. Windows has no counterpart.
+    # The POSIX capability list is the set of --x-gc|--no-x-gc flags the spec
+    # declares for gc. The -gc suffix separates a capability flag from a value
+    # flag such as --log-max-size or --hm-expiry, and the full flag list is kept
+    # so a POSIX-only value flag still has to be declared.
+    $Script:GcFlagNames = @($gcApp.globalFlags | ForEach-Object { [string]$_.long })
+    $Script:GcCapabilities = @(
+        $Script:GcFlagNames |
+            Where-Object { $_ -match '^--(?:no-)?[a-z0-9-]+-gc$' } |
+            ForEach-Object { $_ -replace '^--(?:no-)?', '' } |
+            Sort-Object -Unique
+    )
+
     $Script:PosixOnlyValueFlags = @(
         'hm-expiry'
         'nix-expiry'
@@ -191,25 +193,25 @@ BeforeAll {
     }
 }
 
-Describe 'gc.sh capability discovery' {
-    It 'reads a non-empty capability list out of gc.sh' {
-        # WHY: every assertion below iterates this list. A regex that stopped
-        # matching would leave them vacuously true, so the list is proved
-        # non-empty and proved to contain a known flag first.
-        $Script:GcShCapabilities.Count | Should -BeGreaterThan 10
-        $Script:GcShCapabilities | Should -Contain 'tool-cache-gc'
-        $Script:GcShCapabilities | Should -Contain 'wallpaper-gc'
+Describe 'POSIX gc capability discovery' {
+    It 'reads a non-empty capability list out of the CLI spec' {
+        # WHY: every assertion below iterates this list. A spec read that
+        # stopped matching would leave them vacuously true, so the list is
+        # proved non-empty and proved to contain known flags first.
+        $Script:GcCapabilities.Count | Should -BeGreaterThan 10
+        $Script:GcCapabilities | Should -Contain 'tool-cache-gc'
+        $Script:GcCapabilities | Should -Contain 'wallpaper-gc'
     }
 }
 
 Describe 'nucleus-gc surface parity' {
     It 'exposes a dry-run on both surfaces' {
-        $Script:GcSh | Should -Match '--dry-run'
+        $Script:GcFlagNames | Should -Contain '--dry-run'
         $Script:GcPs1ParamText | Should -Match '\[switch\]\$DryRun'
     }
 
-    It 'gives every cross-platform gc.sh capability a Windows counterpart' {
-        $missing = foreach ($capability in $Script:GcShCapabilities) {
+    It 'gives every cross-platform POSIX gc capability a Windows counterpart' {
+        $missing = foreach ($capability in $Script:GcCapabilities) {
             if ($Script:PosixOnlyGcCapabilities -contains $capability) { continue }
             if ($Script:PositiveCounterparts.ContainsKey($capability)) {
                 $switch = $Script:PositiveCounterparts[$capability]
@@ -252,7 +254,7 @@ Describe 'nucleus-gc surface parity' {
         # Adding them to gc.ps1 would be a parity fix in name only: no Windows
         # code would read them.
         foreach ($value in @('generations-keep', 'hm-generations-keep', 'system-generations-keep')) {
-            $Script:GcSh | Should -Match ('--' + $value + '\b') -Because "gc.sh must still expose --$value"
+            $Script:GcFlagNames | Should -Contain ('--' + $value) -Because "the POSIX gc command must still expose --$value"
             $pascal = ConvertTo-PascalCapabilityName -Capability $value
             $Script:DeclaredParamNames | Should -Not -Contain $pascal -Because "$value is POSIX-only and has no Windows counterpart"
             $Script:DeclaredParamNames | Should -Not -Contain ('No' + $pascal) -Because "$value is POSIX-only and needs no skip switch"

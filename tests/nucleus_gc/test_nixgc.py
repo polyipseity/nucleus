@@ -1,0 +1,313 @@
+"""Tests for the Nix store children: collection, generation expiry, deduplication."""
+
+import os
+import time
+from pathlib import Path
+
+import pytest
+
+from nucleus.core import process
+from nucleus_gc import console, nixgc
+
+"""Public API of this test module (empty)."""
+__all__ = ()
+
+
+def _completed(argv: tuple[str, ...], status: int = 0) -> process.Completed:
+    """Return a finished child with the given argv and status."""
+    return process.Completed(argv=argv, returncode=status, stdout="", stderr="")
+
+
+def _stub(directory: Path, name: str, body: str) -> Path:
+    """Write an executable shell stub named ``name`` and return its path."""
+    path = directory / name
+    path.write_text(f"#!/bin/sh\n{body}\n")
+    path.chmod(0o755)
+    return path
+
+
+def test_collect_garbage_passes_output_through(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The child's merged output reaches stdout unchanged."""
+    stub = _stub(
+        tmp_path,
+        "nix-collect-garbage",
+        'echo "waiting for the big garbage collector lock"\n'
+        'echo "finding garbage collector roots"\n'
+        'echo "123 store paths deleted"\n',
+    )
+    monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
+    monkeypatch.setenv("NUCLEUS_GC_LOCK_WAIT_PROGRESS_INTERVAL", "1")
+    assert nixgc.collect_garbage("7d") == 0
+    assert stub.exists()
+    assert capsys.readouterr().out.splitlines() == [
+        "waiting for the big garbage collector lock",
+        "finding garbage collector roots",
+        "123 store paths deleted",
+    ]
+
+
+def test_collect_garbage_exits_with_the_child_status(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A failing collection is reported to the caller, not swallowed."""
+    _stub(tmp_path, "nix-collect-garbage", "exit 3")
+    monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
+    assert nixgc.collect_garbage("7d") == 3
+
+
+def test_collect_garbage_reports_the_lock_wait(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A child blocked on the lock gets a heartbeat naming the wait."""
+    _stub(
+        tmp_path,
+        "nix-collect-garbage",
+        'echo "waiting for the big garbage collector lock"\nsleep 1.6',
+    )
+    monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
+    monkeypatch.setenv("NUCLEUS_GC_LOCK_WAIT_PROGRESS_INTERVAL", "1")
+    assert nixgc.collect_garbage("7d") == 0
+    out = capsys.readouterr().out
+    assert "waiting for the Nix garbage collector lock (elapsed " in out
+
+
+def test_collect_garbage_enforces_the_deadline(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A child stuck past the deadline is stopped and the step fails."""
+    _stub(
+        tmp_path,
+        "nix-collect-garbage",
+        'echo "waiting for the big garbage collector lock"\nsleep 30',
+    )
+    monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
+    monkeypatch.setenv("NUCLEUS_GC_LOCK_WAIT_DEADLINE", "1")
+    monkeypatch.setenv("NUCLEUS_GC_LOCK_WAIT_PROGRESS_INTERVAL", "30")
+    started = time.monotonic()
+    assert nixgc.collect_garbage("7d") == 1
+    assert time.monotonic() - started < 10
+    assert "timed out waiting for nix-collect-garbage" in capsys.readouterr().err
+
+
+def test_collect_garbage_honours_the_binary_seam(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """``NUCLEUS_NIX_COLLECT_GARBAGE_BIN`` replaces the resolved binary."""
+    recorded = tmp_path / "argv.txt"
+    stub = _stub(tmp_path, "collector", f'printf "%s\\n" "$@" > {recorded}')
+    monkeypatch.setenv("NUCLEUS_NIX_COLLECT_GARBAGE_BIN", str(stub))
+    assert nixgc.collect_garbage("14d") == 0
+    assert recorded.read_text().splitlines() == ["--delete-older-than", "14d"]
+
+
+def test_expire_generations_skips_a_missing_profile(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A profile that does not exist is a skip, not an error."""
+    profile = tmp_path / "home-manager"
+    assert nixgc.expire_generations(profile, "7", "7d", dry_run=False) == 0
+    assert capsys.readouterr().out == (
+        f"gc: profile '{profile}' not found; skipping generation expiry\n"
+    )
+
+
+def test_expire_generations_skips_without_nix_env(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A host without ``nix-env`` says so instead of failing."""
+    profile = tmp_path / "home-manager"
+    profile.write_text("")
+    monkeypatch.setattr(nixgc.shutil, "which", lambda _name: None)
+    assert nixgc.expire_generations(profile, "7", "7d", dry_run=False) == 0
+    assert "nix-env unavailable" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(("sudo", "hint"), ((False, ""), (True, " (via sudo)")))
+def test_expire_generations_dry_run(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    sudo: bool,
+    hint: str,
+) -> None:
+    """A dry run names the intersection and the escalation, and calls nothing."""
+    profile = tmp_path / "home-manager"
+    profile.write_text("")
+    monkeypatch.setattr(nixgc.shutil, "which", lambda _name: "/bin/nix-env")
+    calls: list[tuple[str, ...]] = []
+    monkeypatch.setattr(
+        nixgc.process,
+        "run",
+        lambda argv, **_options: calls.append(tuple(argv)) or _completed(tuple(argv)),
+    )
+    assert nixgc.expire_generations(profile, "7", "7d", dry_run=True, sudo=sudo) == 0
+    assert calls == []
+    assert capsys.readouterr().out == (
+        f"gc: [dry-run] would expire generations on '{profile}' "
+        f"(keep newest 7 AND newer than 7d){hint}\n"
+    )
+
+
+def test_expire_generations_runs_the_two_calls(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The intersection is age first, then the newest-count call."""
+    profile = tmp_path / "home-manager"
+    profile.write_text("")
+    monkeypatch.setattr(nixgc.shutil, "which", lambda _name: "/bin/nix-env")
+    calls: list[tuple[str, ...]] = []
+
+    def run(argv: tuple[str, ...], **_options: object) -> process.Completed:
+        """Stand in for the real child and record the call."""
+        calls.append(tuple(argv))
+        return _completed(tuple(argv))
+
+    monkeypatch.setattr(nixgc.process, "run", run)
+    assert nixgc.expire_generations(profile, "7", "7d", dry_run=False) == 0
+    assert calls == [
+        ("/bin/nix-env", "-p", str(profile), "--delete-generations", "7d"),
+        ("/bin/nix-env", "-p", str(profile), "--delete-generations", "+7"),
+    ]
+
+
+def test_expire_generations_escalates(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """System generations on macOS run ``nix-env`` through sudo."""
+    profile = tmp_path / "system"
+    profile.write_text("")
+    monkeypatch.setattr(nixgc.shutil, "which", lambda _name: "/bin/nix-env")
+    calls: list[tuple[str, ...]] = []
+    monkeypatch.setattr(
+        nixgc.process,
+        "run",
+        lambda argv, **_options: calls.append(tuple(argv)) or _completed(tuple(argv)),
+    )
+    assert nixgc.expire_generations(profile, "7", "7d", dry_run=False, sudo=True) == 0
+    assert calls[0][:4] == ("sudo", "-H", "/bin/nix-env", "-p")
+
+
+def test_expire_generations_switches_to_the_target_user(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A root scheduler runs Home Manager expiry as the recorded user."""
+    profile = tmp_path / "home-manager"
+    profile.write_text("")
+    monkeypatch.setattr(nixgc.shutil, "which", lambda _name: "/bin/nix-env")
+    monkeypatch.setenv("NIX_CONFIG", "min-free = 0")
+    calls: list[tuple[str, ...]] = []
+    monkeypatch.setattr(
+        nixgc.process,
+        "run",
+        lambda argv, **_options: calls.append(tuple(argv)) or _completed(tuple(argv)),
+    )
+    assert (
+        nixgc.expire_generations(profile, "7", "7d", dry_run=False, as_user="admin")
+        == 0
+    )
+    assert calls[0][:7] == (
+        "sudo",
+        "-u",
+        "admin",
+        "-H",
+        "env",
+        "NIX_CONFIG=min-free = 0",
+        "/bin/nix-env",
+    )
+
+
+def test_expire_generations_stops_at_the_first_failure(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A failing age call returns its status without the count call."""
+    profile = tmp_path / "home-manager"
+    profile.write_text("")
+    monkeypatch.setattr(nixgc.shutil, "which", lambda _name: "/bin/nix-env")
+    calls: list[tuple[str, ...]] = []
+
+    def run(argv: tuple[str, ...], **_options: object) -> process.Completed:
+        """Stand in for the real child and record the call."""
+        calls.append(tuple(argv))
+        return _completed(tuple(argv), 4)
+
+    monkeypatch.setattr(nixgc.process, "run", run)
+    assert nixgc.expire_generations(profile, "7", "7d", dry_run=False) == 4
+    assert len(calls) == 1
+
+
+def test_duperemove_requires_the_helper(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A checkout without the helper reports it and fails the step."""
+    assert nixgc.duperemove(tmp_path, dry_run=False) == 1
+    assert "duperemove-store.sh not found" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(("dry_run", "value"), ((False, "false"), (True, "true")))
+def test_duperemove_delegates_applicability(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    dry_run: bool,
+    value: str,
+) -> None:
+    """The helper decides applicability; the command only passes the mode."""
+    script = tmp_path / "src" / "scripts" / "services" / "duperemove-store.sh"
+    script.parent.mkdir(parents=True)
+    script.write_text("")
+    monkeypatch.setattr(nixgc.shutil, "which", lambda _name: "/bin/duperemove")
+    recorded: list[tuple[tuple[str, ...], dict[str, str]]] = []
+
+    def forward(
+        argv: tuple[str, ...],
+        *,
+        cwd: Path | None = None,
+        env: dict[str, str] | None = None,
+    ) -> int:
+        """Stand in for the real child and record the call."""
+        recorded.append((argv, env or {}))
+        return 0
+
+    monkeypatch.setattr(nixgc.runner, "forward", forward)
+    assert nixgc.duperemove(tmp_path, dry_run=dry_run) == 0
+    argv, environment = recorded[0]
+    assert argv == (str(script), "/bin/duperemove")
+    assert environment["NUCLEUS_GC_DRY_RUN"] == value
+
+
+@pytest.mark.parametrize(
+    ("raw", "seconds", "interval"),
+    (
+        (None, 600, 30),
+        ("45", 45, 45),
+        ("0", 0, 30),
+        ("-5", -5, 30),
+        ("", 600, 30),
+        ("abc", 600, 30),
+        ("1-2", 600, 30),
+    ),
+)
+def test_deadline_and_interval_parsing(
+    raw: str | None, seconds: int, interval: int
+) -> None:
+    """A non-number falls back to the default instead of failing the run."""
+    assert nixgc._whole_seconds(raw, 600) == seconds
+    assert nixgc._interval(raw) == interval
+
+
+def test_missing_collect_garbage_binary_is_reported(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A missing binary surfaces as the child's own failure status."""
+    missing = tmp_path / "absent"
+    monkeypatch.setenv("NUCLEUS_NIX_COLLECT_GARBAGE_BIN", str(missing))
+    with pytest.raises(FileNotFoundError):
+        nixgc.collect_garbage("7d")
+
+
+def test_console_error_line_does_not_raise() -> None:
+    """``error_line`` writes the line without unwinding, unlike ``error``."""
+    console.error_line("failed step")
+    with pytest.raises(console.GcError):
+        console.error("fatal")

@@ -622,7 +622,6 @@ while IFS='|' read -r _cmd _script _anchor _which _ps1 _mechanism; do
     _subcommand_ok=0
   fi
 done <<'SUBCOMMAND_SOURCES'
-gc|scripts/gc.sh|case "$action" in|first|scripts/gc.ps1|validateset
 svc|scripts/svc.sh|case "$action" in|first|scripts/svc.ps1|validateset
 config|scripts/config.sh|case "${1:-}" in|first|scripts/config.ps1|switch:switch ($Command) {
 logs|scripts/logs.sh|  case "$_logs_action" in|last|scripts/logs.ps1|validateset
@@ -643,6 +642,20 @@ if [ -n "$_utils_spec" ] && [ "$_utils_spec" = "$_utils_zsh" ] && [ "$_utils_zsh
 else
   assert_fail "gen-completions: utils subcommand lists" \
     "spec: [${_utils_spec//$'\n'/ }]|zsh: [${_utils_zsh//$'\n'/ }]|profile.ps1: [${_utils_profile//$'\n'/ }]"
+fi
+
+# gc is a ported Python command too, so its dispatch also lives in the CLI spec.
+# Compare the spec, the generated zsh completion, the profile.ps1 completer list,
+# and gc.ps1's own ValidateSet, which the shell-dispatch row used to check.
+_gc_spec="$(jq -r '.apps[] | select(.name == "gc") | .subcommands[].name' "$REPO_ROOT/src/modules/completions/nucleus-cli-spec.json" | LC_ALL=C sort)"
+_gc_zsh="$(_completion_subcommand_labels "$_COMPLETIONS_DIR/_nucleus-gc" | LC_ALL=C sort)"
+_gc_profile="$(_profile_subcommand_labels gc | LC_ALL=C sort)"
+_gc_app="$(_validate_set_labels scripts/gc.ps1 | LC_ALL=C sort)"
+if [ -n "$_gc_spec" ] && [ "$_gc_spec" = "$_gc_zsh" ] && [ "$_gc_zsh" = "$_gc_profile" ] && [ "$_gc_profile" = "$_gc_app" ]; then
+  assert_pass "gen-completions: gc subcommand lists match the spec, zsh completion, profile.ps1, and gc.ps1"
+else
+  assert_fail "gen-completions: gc subcommand lists" \
+    "spec: [${_gc_spec//$'\n'/ }]|zsh: [${_gc_zsh//$'\n'/ }]|profile.ps1: [${_gc_profile//$'\n'/ }]|gc.ps1: [${_gc_app//$'\n'/ }]"
 fi
 
 # 15b. E2: every schema valueSource token has a generator arm (representative coverage).

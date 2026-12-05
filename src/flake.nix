@@ -961,10 +961,24 @@
           };
           nucleus-gc = nucleusApp {
             name = "gc";
+            # Windows twin: scripts/gc.ps1.
+            # WHY the direct module call: a store tree carries no installed
+            # distribution metadata for the entry-point lookup.
+            pythonPackages = [
+              "nucleus"
+              "nucleus_gc"
+            ];
+            text = ''
+              exec ${pythonEnv}/bin/python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from nucleus import Invocation; from nucleus_gc import main; raise SystemExit(main(Invocation("gc", tuple(sys.argv[2:]), frozenset(), {})))' ${placeholder "out"}/src "$@"
+            '';
+            # coreutils supplies du for the graveyard report; git drives the
+            # cache sweep; jq and gnugrep serve the delegated vm/logs/ai scripts.
             runtimeInputs = [
-              pkgs.jq
+              pkgs.coreutils
+              pkgs.git
               pkgs.gnugrep
               pkgs.home-manager
+              pkgs.jq
             ];
             extraEnv = {
               MANAGED_PREF_DOMAINS = builtins.concatStringsSep " " managedPrefDomains.resetUserPreferenceDomains;

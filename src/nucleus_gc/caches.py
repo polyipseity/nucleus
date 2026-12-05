@@ -1,0 +1,110 @@
+"""Cache cleanup: tool caches, the compiler cache, models, and journald."""
+
+import os
+import shutil
+from pathlib import Path
+
+from nucleus.core import process
+from nucleus_gc import console, context, deletion, runner
+
+"""Public API of this module."""
+__all__ = ("journald", "ollama", "sccache", "tool_caches")
+
+"""The directory the shell placed under the platform cache root, per tool."""
+_UV = "uv"
+
+"""The directory the shell placed under the platform cache root, per tool."""
+_CARGO_BINSTALL = "cargo-binstall"
+
+"""The sccache cache directory name under the macOS cache root."""
+_SCCACHE_MACOS = Path("Mozilla.sccache")
+
+
+def tool_caches() -> None:
+    """Clear the bun, cargo-binstall, rustup, cargo, and uv caches."""
+    home = Path.home()
+    cargo_home = Path(os.environ.get("CARGO_HOME") or home / ".cargo")
+    rustup_home = Path(os.environ.get("RUSTUP_HOME") or home / ".rustup")
+    platform_root = home / "Library" / "Caches" if context.is_darwin() else _xdg_cache()
+    bun = Path(
+        os.environ.get("BUN_INSTALL_CACHE_DIR") or home / ".bun" / "install" / "cache"
+    )
+    _clear(bun, "bun install cache")
+    _clear(platform_root / _CARGO_BINSTALL, "cargo-binstall cache")
+    _clear(rustup_home / "tmp", "rustup temporary cache")
+    if shutil.which("cargo-cache") is None:
+        console.say("cargo-cache unavailable; skipping cargo cache gc")
+    elif not cargo_home.is_dir():
+        console.say(
+            f"cargo cache directory '{cargo_home}' is missing; skipping cargo cache gc"
+        )
+    elif process.run(("cargo-cache", "-r", "all"), check=False).returncode != 0:
+        console.warn("cargo-cache gc failed; continuing GC workflow")
+    _clear(platform_root / _UV, "uv cache")
+
+
+def sccache() -> None:
+    """Stop the compiler cache server and clear its directory."""
+    if shutil.which("sccache") is None:
+        console.warn("sccache unavailable; skipping sccache cache gc")
+        return
+    console.say("sccache: clearing cache")
+    # WHY best effort: sccache has no --clear flag and its server may not run.
+    process.run(("sccache", "--stop-server"), check=False)
+    cache = _sccache_dir()
+    if not cache.is_dir():
+        return
+    for entry in cache.iterdir():
+        if entry.name.startswith("."):
+            continue
+        if not deletion.remove(entry, recursive=True):
+            console.error(f"failed to clear sccache cache entry '{entry}'")
+
+
+def ollama(root: Path) -> int:
+    """Drop Ollama models the manifest no longer names, through the ai command."""
+    if shutil.which("ollama") is None:
+        console.say("ollama unavailable; skipping ollama model gc")
+        return 0
+    if shutil.which("jq") is None:
+        console.say("jq unavailable; skipping ollama model gc")
+        return 0
+    return runner.forward((str(root / "scripts" / "ai.sh"), "sync", "--gc-only"))
+
+
+def journald(expiry: str) -> None:
+    """Vacuum the journal to ``expiry``, best effort on hosts without a journal."""
+    if shutil.which("journalctl") is None:
+        console.say("journalctl unavailable; skipping journald vacuum")
+        return
+    # WHY best effort: a container or a non-systemd host has no journal to vacuum,
+    # and the shell treated that as a skip rather than a GC failure.
+    process.run(("journalctl", f"--vacuum-time={expiry}"), check=False)
+
+
+def _clear(directory: Path, label: str) -> None:
+    """Remove every entry of ``directory``, warning once when any stays."""
+    if not directory.is_dir():
+        return
+    failed = False
+    for entry in directory.iterdir():
+        if not deletion.remove(entry, recursive=True):
+            failed = True
+    if failed:
+        console.warn(f"failed to gc {label} at '{directory}'")
+
+
+def _xdg_cache() -> Path:
+    """Return the XDG cache root, defaulting to ``~/.cache`` as the shell did."""
+    override = os.environ.get("XDG_CACHE_HOME")
+    return Path(override) if override else Path.home() / ".cache"
+
+
+def _sccache_dir() -> Path:
+    """Return the compiler cache directory, matching ``sccache_cache_dir``."""
+    override = os.environ.get("SCCACHE_DIR")
+    if override:
+        return Path(override)
+    if context.is_darwin():
+        return Path.home() / "Library" / "Caches" / _SCCACHE_MACOS
+    return _xdg_cache() / "sccache"
