@@ -13,10 +13,11 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+from nucleus.core.platform_ import Host, current_host
 from nucleus.core.steps import Registry, Step
 
 """Public API of this module."""
-__all__ = ("REGISTRY", "StepContext", "StepFn", "registered")
+__all__ = ("REGISTRY", "StepContext", "StepFn", "prerequisite_unmet", "registered")
 
 
 @dataclass(frozen=True, slots=True)
@@ -84,3 +85,13 @@ REGISTRY: Registry[StepContext] = Registry()
 def registered() -> tuple[Step[StepContext], ...]:
     """Return every registered check step, ordered by number."""
     return REGISTRY.registered()
+
+
+def prerequisite_unmet(token: str) -> bool:
+    """Return whether this run cannot satisfy the declared prerequisite ``token``.
+
+    Nix is unavailable on Windows, so the flake evaluation has nothing to run
+    there and the step is skipped instead of failing on a missing binary. Every
+    other token the table declares is satisfiable on every host.
+    """
+    return token == "nix" and current_host() is Host.WINDOWS

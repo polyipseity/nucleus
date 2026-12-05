@@ -6,7 +6,9 @@ numbers and display names live, so the registry order, the
 
 A step that reads the tree as a whole declares ``Mode.FULL``: the runner then
 skips it in a scoped run rather than letting registry content the caller never
-asked about decide the run's verdict.
+asked about decide the run's verdict. A step whose tool cannot exist on a host
+declares ``requires``: the flake evaluation needs Nix, which Windows does not
+have, so it is skipped there rather than failing on a missing binary.
 """
 
 from nucleus.core.steps import Mode, Step
@@ -28,46 +30,52 @@ from nucleus_check.registration import REGISTRY, StepFn, registered
 """Public API of this module: the populated registry, read by the runner."""
 __all__ = ("registered",)
 
-"""The steps this package implements: number, display name, mode, and body."""
-_STEPS: tuple[tuple[int, str, Mode, StepFn], ...] = (
-    (1, "Code formatting and linting", Mode.ANY, code_formatting.run),
-    (2, "PowerShell syntax", Mode.ANY, powershell_lint.run),
+"""The steps this package implements: number, display name, mode, body, prerequisite."""
+_STEPS: tuple[tuple[int, str, Mode, StepFn, str], ...] = (
+    (1, "Code formatting and linting", Mode.ANY, code_formatting.run, "none"),
+    (2, "PowerShell syntax", Mode.ANY, powershell_lint.run, "none"),
     (
         3,
         "Nix flake evaluation and managed config keys",
         Mode.ANY,
         nix_flake_eval.run,
+        "nix",
     ),
-    (5, "Lockfile validation", Mode.ANY, lockfile_validation.run),
-    (7, "Schema validation (JSON/YAML)", Mode.ANY, schema_validation.run),
-    (8, "Service registry validation", Mode.FULL, service_registry.run),
+    (5, "Lockfile validation", Mode.ANY, lockfile_validation.run, "none"),
+    (7, "Schema validation (JSON/YAML)", Mode.ANY, schema_validation.run, "none"),
+    (8, "Service registry validation", Mode.FULL, service_registry.run, "none"),
     (
         10,
         "Completions freshness (generated files match)",
         Mode.FULL,
         completions_fresh.run,
+        "none",
     ),
-    (11, "Repository policy (grep-heavy)", Mode.ANY, repo_policy_grep.run),
+    (11, "Repository policy (grep-heavy)", Mode.ANY, repo_policy_grep.run, "none"),
     (
         12,
         "Repository policy (pattern-based)",
         Mode.ANY,
         repo_policy_pattern.run,
+        "none",
     ),
     (
         13,
         "Repository policy (data-driven)",
         Mode.ANY,
         repo_policy_data.run,
+        "none",
     ),
-    (15, "App auto-start registry validation", Mode.FULL, app_registry.run),
+    (15, "App auto-start registry validation", Mode.FULL, app_registry.run, "none"),
 )
 
 
 def _register_all() -> None:
     """Record every step in ``_STEPS``, so the loop leaves no module globals."""
-    for number, name, mode, run in _STEPS:
-        REGISTRY.register(Step(number=number, name=name, run=run, mode=mode))
+    for number, name, mode, run, requires in _STEPS:
+        REGISTRY.register(
+            Step(number=number, name=name, run=run, mode=mode, requires=requires)
+        )
 
 
 _register_all()

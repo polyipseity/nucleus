@@ -12,8 +12,8 @@ import platform
 import re
 import shutil
 import sys
-from collections.abc import Mapping
-from dataclasses import replace
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, replace
 from pathlib import Path
 from types import MappingProxyType
 from typing import cast
@@ -21,6 +21,7 @@ from typing import cast
 from nucleus.core import jsonio, process
 from nucleus.core.jsonio import JSON
 from nucleus.core.process import Completed
+from nucleus.core.tree import Tree, TreeError
 from nucleus_check import report
 from nucleus_check.registration import StepContext
 
@@ -50,6 +51,9 @@ _WARNING_END = re.compile(r"\(source code not available\)")
 
 """An empty JSON object, returned where the shell's ``jq`` fell back to ``{}``."""
 _EMPTY_OBJECT: Mapping[str, JSON] = MappingProxyType({})
+
+"""The vendored tree no walked list includes."""
+_VENDOR = "*/vendor/*"
 
 """The ``-var`` values each template needs, keyed by its VM directory name."""
 _VARIABLES: Mapping[str, tuple[str, ...]] = MappingProxyType(
@@ -88,9 +92,39 @@ def run(context: StepContext, paths: tuple[str, ...]) -> int:
     A run without positional paths formats the whole tree and validates every
     template; a scoped run formats only ``paths`` and validates only when one of
     them is a template, reporting that it validated none when it has none.
-    Returns ``treefmt``'s exit code when formatting fails, otherwise the Packer
+    Returns the formatter phase's exit code when it fails, otherwise the Packer
     phase's.
+
+    POSIX hands the whole job to ``treefmt``, which owns every formatter there.
+    Windows has no ``treefmt`` (``src/nucleus_bootstrap/windows.py`` provisions
+    the individual tools instead), so it runs the same formatters one at a time
+    through :func:`_each_tool`.
     """
+    if _treefmt_host():
+        code = _treefmt(context, paths)
+    else:
+        code = _each_tool(context, paths)
+    if code != 0:
+        return code
+
+    if context.has_args and not context.packer_paths:
+        report.print_step_message(
+            context, "0 Packer templates in scope — check-packer not run."
+        )
+        return 0
+    packer_exit = _validate_packer(context)
+    if packer_exit == 0:
+        report.print_step_message(context, "Packer template validation passed.")
+    return packer_exit
+
+
+def _treefmt_host() -> bool:
+    """Return whether this host formats through ``treefmt`` rather than per tool."""
+    return sys.platform != "win32"
+
+
+def _treefmt(context: StepContext, paths: tuple[str, ...]) -> int:
+    """Format the tree or ``paths`` with ``treefmt`` and return its exit code."""
     treefmt = process.run(
         ("treefmt", *paths) if context.has_args else ("treefmt",),
         cwd=context.repo_root,
@@ -108,16 +142,7 @@ def run(context: StepContext, paths: tuple[str, ...]) -> int:
         )
         return treefmt.returncode
     report.print_step_message(context, "treefmt OK.")
-
-    if context.has_args and not context.packer_paths:
-        report.print_step_message(
-            context, "0 Packer templates in scope — check-packer not run."
-        )
-        return 0
-    packer_exit = _validate_packer(context)
-    if packer_exit == 0:
-        report.print_step_message(context, "Packer template validation passed.")
-    return packer_exit
+    return 0
 
 
 def _validate_packer(context: StepContext) -> int:
@@ -399,3 +424,252 @@ def _filtered(text: str) -> str:
     if skipping:
         kept.extend(hidden)
     return "\n".join(kept)
+
+
+# --- the Windows formatters, one tool at a time -------------------------------
+
+"""The one line a run where every tool had nothing in scope prints."""
+
+_NOTHING_IN_SCOPE = (
+    "0 files in scope for every formatter and linter — nothing to check."
+)
+
+
+@dataclass(frozen=True, slots=True)
+class _Phase:
+    """One Windows formatter or linter and the scope it applies to.
+
+    ``scope`` returns the files this run hands the tool: the caller's paths in a
+    scoped run, the walked tree otherwise. ``argv`` builds the child's argument
+    vector from those files, ``failure`` is the line a non-zero exit prints, and
+    ``per_file`` runs the tool once per file, which is how ``yamllint`` names the
+    file it rejected.
+    """
+
+    name: str
+    inapplicable: str
+    scope: Callable[[StepContext, tuple[str, ...]], tuple[str, ...]]
+    argv: Callable[[tuple[str, ...]], tuple[str, ...]]
+    failure: str
+    per_file: bool = False
+
+
+def _each_tool(context: StepContext, paths: tuple[str, ...]) -> int:
+    """Run every Windows formatter and linter, stopping at the first failure.
+
+    A scoped run with nothing for a tool prints the reason and counts it; a
+    whole-tree run with nothing for a tool says nothing, because no caller asked
+    about that scope. A run where every tool was inapplicable says so once. The
+    first failing tool stops the rest, which is what the deleted step did.
+    """
+    inapplicable = 0
+    try:
+        for phase in _PHASES:
+            files = phase.scope(context, paths)
+            if not files:
+                if context.has_args:
+                    report.print_step_message(context, phase.inapplicable)
+                    inapplicable += 1
+                continue
+            code = _run_phase(context, phase, files)
+            if code != 0:
+                return code
+    except TreeError as error:
+        report.print_step_error(context, f"cannot list the files to format: {error}")
+        return 1
+    if inapplicable == len(_PHASES):
+        report.print_step_message(context, _NOTHING_IN_SCOPE)
+    return 0
+
+
+def _run_phase(context: StepContext, phase: _Phase, files: tuple[str, ...]) -> int:
+    """Run ``phase`` over ``files`` and return the last failing child's code."""
+    if phase.per_file:
+        groups: tuple[tuple[str, ...], ...] = tuple((name,) for name in files)
+    else:
+        groups = (files,)
+    code = 0
+    for group in groups:
+        completed = process.run(
+            phase.argv(group),
+            cwd=context.repo_root,
+            env=context.environment(),
+            timeout=context.remaining(),
+            check=False,
+            # WHY: a formatter or linter child leads its own process group, so
+            # the step's deadline takes the grandchildren with it.
+            new_session=True,
+        )
+        report.print_step_output(context, completed)
+        if not completed.ok:
+            code = completed.returncode
+    if code != 0:
+        report.print_step_error(context, phase.failure)
+    return code
+
+
+def _tree(context: StepContext) -> Tree:
+    """Return the checkout ``context`` names, with its child settings."""
+    return Tree(
+        root=context.repo_root,
+        environment=context.environment(),
+        timeout=context.remaining(),
+    )
+
+
+def _shell_scope(context: StepContext, paths: tuple[str, ...]) -> tuple[str, ...]:
+    """Return the shell files and ``.envrc`` files in scope, sorted and unique."""
+    if context.has_args:
+        return tuple(path for path in paths if path.endswith((".sh", ".envrc")))
+    envrc = _tree(context).files(
+        (".",), names=(".envrc",), exclude=(_VENDOR,), entries=True
+    )
+    return tuple(sorted({*context.cached_shell_paths, *envrc}))
+
+
+def _yaml_scope(context: StepContext, paths: tuple[str, ...]) -> tuple[str, ...]:
+    """Return the YAML files in scope, repository-relative so the ignore list applies.
+
+    WHY relative: ``.yamllint.yml`` matches its ignores against the path as
+    given, so an absolute or backslash path bypassed every ignore rule.
+    """
+    if context.has_args:
+        return tuple(
+            _relative(context, path)
+            for path in paths
+            if path.endswith((".yml", ".yaml")) and not _under_secrets(path)
+        )
+    return tuple(path for path in context.cached_yaml_paths if not _under_secrets(path))
+
+
+def _toml_scope(context: StepContext, paths: tuple[str, ...]) -> tuple[str, ...]:
+    """Return the TOML files in scope."""
+    if context.has_args:
+        return tuple(path for path in paths if path.endswith(".toml"))
+    return _tree(context).files((".",), names=("*.toml",), exclude=(_VENDOR,))
+
+
+def _packer_scope(context: StepContext, paths: tuple[str, ...]) -> tuple[str, ...]:
+    """Return the Packer templates in scope."""
+    if context.has_args:
+        return context.packer_paths
+    return _tree(context).files((".",), names=("*.pkr.hcl",), exclude=(_VENDOR,))
+
+
+def _workflow_scope(context: StepContext, paths: tuple[str, ...]) -> tuple[str, ...]:
+    """Return the GitHub workflow files in scope."""
+    if context.has_args:
+        return tuple(
+            path for path in paths if "/.github/workflows/" in f"/{_separators(path)}"
+        )
+    directory = ".github/workflows"
+    if not (context.repo_root / directory).is_dir():
+        return ()
+    return _tree(context).files((directory,), names=("*.yml", "*.yaml"))
+
+
+def _separators(path: str) -> str:
+    """Return ``path`` with backslashes normalized to forward slashes."""
+    return path.replace("\\", "/")
+
+
+def _relative(context: StepContext, path: str) -> str:
+    """Return ``path`` relative to the checkout, in slash form."""
+    candidate = Path(path)
+    resolved = candidate if candidate.is_absolute() else context.repo_root / path
+    return Path(os.path.relpath(resolved, context.repo_root)).as_posix()
+
+
+def _under_secrets(path: str) -> bool:
+    """Return whether ``path`` sits in a ``secrets`` directory the formatter skips."""
+    return "/secrets/" in f"/{_separators(path)}"
+
+
+def _shfmt_argv(files: tuple[str, ...]) -> tuple[str, ...]:
+    """Return the ``shfmt`` argument vector for ``files``."""
+    return ("shfmt", "-w", *files)
+
+
+def _yamllint_argv(files: tuple[str, ...]) -> tuple[str, ...]:
+    """Return the ``yamllint`` argument vector for ``files``."""
+    return ("yamllint", *files)
+
+
+def _taplo_argv(files: tuple[str, ...]) -> tuple[str, ...]:
+    """Return the ``taplo fmt`` argument vector for ``files``."""
+    return ("taplo", "fmt", *files)
+
+
+def _packer_format_argv(files: tuple[str, ...]) -> tuple[str, ...]:
+    """Return the ``packer fmt`` argument vector for ``files``."""
+    return ("packer", "fmt", *files)
+
+
+def _actionlint_argv(files: tuple[str, ...]) -> tuple[str, ...]:
+    """Return the ``actionlint`` argument vector for ``files``."""
+    return ("actionlint", *files)
+
+
+def _pinact_argv(files: tuple[str, ...]) -> tuple[str, ...]:
+    """Return the ``pinact`` argument vector for ``files``."""
+    return ("pinact", "run", "--fix=false", "--no-api", *files)
+
+
+def _zizmor_argv(files: tuple[str, ...]) -> tuple[str, ...]:
+    """Return the ``zizmor`` argument vector for ``files``."""
+    return ("zizmor", *files)
+
+
+"""The Windows phases, in the order the deleted step ran them."""
+_PHASES: tuple[_Phase, ...] = (
+    _Phase(
+        "shfmt",
+        "0 shell files in scope — shfmt not run.",
+        _shell_scope,
+        _shfmt_argv,
+        "shfmt failed.",
+    ),
+    _Phase(
+        "yamllint",
+        "0 YAML files in scope — yamllint not run.",
+        _yaml_scope,
+        _yamllint_argv,
+        "yamllint found issues in YAML files.",
+        per_file=True,
+    ),
+    _Phase(
+        "taplo",
+        "0 TOML files in scope — taplo not run.",
+        _toml_scope,
+        _taplo_argv,
+        "taplo fmt failed.",
+    ),
+    _Phase(
+        "packer fmt",
+        "0 Packer templates in scope — packer fmt not run.",
+        _packer_scope,
+        _packer_format_argv,
+        "packer fmt failed.",
+    ),
+    _Phase(
+        "actionlint",
+        "0 workflow files in scope — actionlint not run.",
+        _workflow_scope,
+        _actionlint_argv,
+        "actionlint failed.",
+    ),
+    _Phase(
+        "pinact",
+        "0 workflow files in scope — pinact not run.",
+        _workflow_scope,
+        _pinact_argv,
+        "pinact failed.",
+    ),
+    _Phase(
+        "zizmor",
+        "0 workflow files in scope — zizmor not run.",
+        _workflow_scope,
+        _zizmor_argv,
+        "zizmor failed.",
+    ),
+)

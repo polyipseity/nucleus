@@ -1,7 +1,6 @@
 """Tests for the ported step bodies: what they run and what they report."""
 
 import os
-import re
 import stat
 import sys
 from collections.abc import Mapping
@@ -10,9 +9,10 @@ from typing import cast
 
 import pytest
 
+from nucleus.core.platform_ import Host
 from nucleus.core.process import Completed
 from nucleus.core.steps import Mode, Step, skip_state
-from nucleus_check import checks
+from nucleus_check import checks, registration
 from nucleus_check.checks import code_formatting, powershell_lint
 from tests.nucleus_check._steps import completed, make_context, stub_run
 
@@ -21,15 +21,6 @@ __all__ = ()
 
 """The keyword options one recorded child was started with."""
 type _Options = dict[str, Mapping[str, str] | Path | float | bool | None]
-
-"""The repository the step files live in."""
-_REPO = Path(__file__).resolve().parents[2]
-
-"""The Windows check step declarations, keyed by step number."""
-_TWINS = {
-    int(path.name[:2]): path
-    for path in (_REPO / "src/scripts/checks/check-steps").glob("*.ps1")
-}
 
 
 def _validated_directories() -> int:
@@ -591,25 +582,12 @@ def test_the_table_declares_the_scope_each_step_runs_in() -> None:
     }
 
 
-def test_each_step_declares_the_mode_its_windows_twin_declares() -> None:
-    """A step is one answer, not two: its twin must declare the same mode.
+def test_the_table_declares_the_nix_prerequisite_for_the_flake_step() -> None:
+    """Only 03 needs Nix, which Windows does not have; every other step needs none."""
+    requires = {step.number: step.requires for step in checks.registered()}
 
-    The POSIX declaration used to carry the mode, and a shell suite compared it
-    with the twin's ``-Mode``. The Python table carries it now, so the same
-    comparison runs over this table instead. A step with no Windows twin, such
-    as the Nix flake evaluation, has nothing to compare and is skipped.
-    """
-    assert _TWINS
-    compared = 0
-    for step in checks.registered():
-        twin = _TWINS.get(step.number)
-        if twin is None:
-            continue
-        declared = re.search(r"-Mode (\w+)", twin.read_text(encoding="utf-8"))
-        assert declared is not None, twin
-        assert declared.group(1) == step.mode.value, twin
-        compared += 1
-    assert compared
+    assert requires.pop(3) == "nix"
+    assert set(requires.values()) == {"none"}
 
 
 @pytest.mark.parametrize("number", (8, 15))
@@ -622,3 +600,196 @@ def test_a_scoped_run_skips_a_registry_step_that_reads_the_whole_tree(
 
     assert skip_state(step, scoped=True) == "not applicable (mode: full)"
     assert skip_state(step, scoped=False) is None
+
+
+# --- the Windows formatter table ---------------------------------------------
+
+"""The Windows phases' argv builders, in the order the step runs them."""
+
+
+def _windows_repository(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Write one file for every Windows phase and return the checkout root.
+
+    ``_packer_repository`` supplies the lockfile, the VM directories, and a
+    ``packer`` the lookup finds; this adds the shell, YAML, TOML, and workflow
+    files the per-tool phases discover.
+    """
+    root = _packer_repository(tmp_path, monkeypatch)
+    _write_file(root, "src/a.sh", ":\n")
+    _write_file(root, "src/b.yml", "---\nroot:\n  child: 1\n")
+    _write_file(root, "src/c.toml", "[a]\nb = 1\n")
+    _write_file(root, "src/vms/NixOS/one.pkr.hcl", "packer {}\n")
+    _write_file(root, ".github/workflows/ci.yml", "name: ci\n")
+    return root
+
+
+def _write_file(root: Path, path: str, text: str) -> None:
+    """Write ``text`` to ``path`` under ``root``, creating its directory."""
+    target = root / path
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(text, encoding="utf-8")
+
+
+def _on_windows(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make the step take its Windows path without patching the real platform."""
+    monkeypatch.setattr(code_formatting, "_treefmt_host", lambda: False)
+
+
+"""How many per-tool children a Windows run starts before the Packer phase."""
+_WINDOWS_TOOLS = 7
+
+
+def _windows_results(directories: int) -> list[Completed]:
+    """Return one success per child a passing Windows run starts."""
+    packer = _packer_results(directories)[1:]
+    return [completed() for _ in range(_WINDOWS_TOOLS)] + packer
+
+
+def test_step_01_on_windows_formats_each_tool_then_validates_the_templates(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Windows runs the same formatters treefmt owns on POSIX, one tool at a time."""
+    root = _windows_repository(tmp_path, monkeypatch)
+    _on_windows(monkeypatch)
+    calls = stub_run(monkeypatch, *_windows_results(_validated_directories()))
+    context = make_context(
+        tmp_path,
+        repo_root=root,
+        cached_shell_paths=("./src/a.sh",),
+        cached_yaml_paths=("./src/b.yml",),
+    )
+
+    code = code_formatting.run(context, ())
+
+    captured = capsys.readouterr()
+    assert code == 0
+    assert calls[:_WINDOWS_TOOLS] == [
+        ("shfmt", "-w", "./src/a.sh"),
+        ("yamllint", "./src/b.yml"),
+        ("taplo", "fmt", "./src/c.toml"),
+        ("packer", "fmt", "./src/vms/NixOS/one.pkr.hcl"),
+        ("actionlint", ".github/workflows/ci.yml"),
+        ("pinact", "run", "--fix=false", "--no-api", ".github/workflows/ci.yml"),
+        ("zizmor", ".github/workflows/ci.yml"),
+    ]
+    assert "treefmt OK." not in captured.out
+    assert captured.out.endswith(
+        "[step 01] check: Packer template validation passed.\n"
+    )
+
+
+def test_step_01_on_windows_stops_after_the_first_failing_tool(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A failing tool fails the step, names itself, and never reaches Packer."""
+    root = _windows_repository(tmp_path, monkeypatch)
+    _on_windows(monkeypatch)
+    calls = stub_run(monkeypatch, completed(), completed(1, stdout="bad.yml:3:1\n"))
+    context = make_context(
+        tmp_path,
+        repo_root=root,
+        cached_shell_paths=("./src/a.sh",),
+        cached_yaml_paths=("./src/b.yml",),
+    )
+
+    code = code_formatting.run(context, ())
+
+    captured = capsys.readouterr()
+    assert code == 1
+    assert len(calls) == 2
+    assert captured.out == "[step 01] bad.yml:3:1\n"
+    assert captured.err == (
+        "[step 01] check: error: yamllint found issues in YAML files.\n"
+    )
+
+
+def test_step_01_on_windows_names_every_empty_scope_in_a_scoped_run(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A scoped run with no formatter target reports each one, then runs nothing."""
+    _on_windows(monkeypatch)
+    calls = stub_run(monkeypatch)
+    context = make_context(tmp_path, has_args=True)
+
+    code = code_formatting.run(context, ("AGENTS.md",))
+
+    captured = capsys.readouterr()
+    assert code == 0
+    assert calls == []
+    assert captured.out == (
+        "[step 01] check: 0 shell files in scope — shfmt not run.\n"
+        "[step 01] check: 0 YAML files in scope — yamllint not run.\n"
+        "[step 01] check: 0 TOML files in scope — taplo not run.\n"
+        "[step 01] check: 0 Packer templates in scope — packer fmt not run.\n"
+        "[step 01] check: 0 workflow files in scope — actionlint not run.\n"
+        "[step 01] check: 0 workflow files in scope — pinact not run.\n"
+        "[step 01] check: 0 workflow files in scope — zizmor not run.\n"
+        "[step 01] check: 0 files in scope for every formatter and linter — nothing to check.\n"
+        "[step 01] check: 0 Packer templates in scope — check-packer not run.\n"
+    )
+
+
+def test_step_01_on_windows_hands_yamllint_a_repository_relative_target(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """An absolute path reaches yamllint relative, so ``.yamllint.yml`` ignores apply.
+
+    A secrets file is dropped on the way, as the deleted step dropped it.
+    """
+    root = tmp_path / "repo"
+    _write_file(root, "src/bad.yml", "---\nroot:\n  child: 1\n")
+    _write_file(root, "src/secrets/one.yml", "---\n")
+    _on_windows(monkeypatch)
+    calls = stub_run(monkeypatch, completed())
+    context = make_context(
+        tmp_path,
+        repo_root=root,
+        has_args=True,
+        cached_yaml_paths=("src/secrets/one.yml", "src/bad.yml"),
+    )
+
+    code = code_formatting.run(
+        context, (str(root / "src" / "bad.yml"), str(root / "src" / "secrets"))
+    )
+
+    capsys.readouterr()
+    assert code == 0
+    assert calls == [("yamllint", "src/bad.yml")]
+
+
+def test_only_the_flake_step_declares_a_prerequisite() -> None:
+    """Windows has no Nix, so the flake evaluation is the one step that skips."""
+    claim = next(step for step in checks.registered() if step.number == 3)
+    step = Step(
+        number=claim.number,
+        name=claim.name,
+        mode=claim.mode,
+        run=claim.run,
+        requires=claim.requires,
+    )
+
+    assert step.requires == "nix"
+    assert skip_state(step, scoped=False, unmet=lambda token: token == "nix") == (
+        "not applicable (requires: nix)"
+    )
+    assert skip_state(step, scoped=False) is None
+
+
+def test_the_nix_prerequisite_is_unmet_only_on_a_windows_host(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """``prerequisite_unmet`` answers for the host, not for whatever is on PATH."""
+    monkeypatch.setattr(registration, "current_host", lambda: Host.WINDOWS)
+    assert registration.prerequisite_unmet("nix") is True
+    assert registration.prerequisite_unmet("none") is False
+
+    monkeypatch.setattr(registration, "current_host", lambda: Host.MACOS)
+    assert registration.prerequisite_unmet("nix") is False

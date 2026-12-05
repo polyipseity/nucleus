@@ -25,18 +25,6 @@ Describe 'Assert-NucleusPowerShell (F2)' {
   It 'sweep: directly invocable PowerShell scripts are guarded or explicitly exempt' {
     $exempt = @(
       # sourced libs/loaders/steps/common
-      'src/scripts/checks/check-lib.ps1',
-      'src/scripts/checks/check-steps.ps1',
-      'src/scripts/checks/check-steps/01-code-formatting.ps1',
-      'src/scripts/checks/check-steps/02-powershell-lint.ps1',
-      'src/scripts/checks/check-steps/05-lockfile-validation.ps1',
-      'src/scripts/checks/check-steps/07-schema-validation.ps1',
-      'src/scripts/checks/check-steps/08-service-registry.ps1',
-      'src/scripts/checks/check-steps/10-completions-fresh.ps1',
-      'src/scripts/checks/check-steps/11-repo-policy-grep.ps1',
-      'src/scripts/checks/check-steps/12-repo-policy-pattern.ps1',
-      'src/scripts/checks/check-steps/13-repo-policy-data.ps1',
-      'src/scripts/checks/check-steps/15-app-registry.ps1',
       'src/scripts/checks/lockfile-enforcement-lib.ps1',
       'src/scripts/lib/apply-history.ps1',
       'src/scripts/lib/deny-list.ps1',

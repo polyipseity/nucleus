@@ -134,6 +134,13 @@ def _manifest_matches(context: StepContext) -> bool:
         report.print_step_message(
             context, "nucleus app manifest matches its flake derivation."
         )
+    elif status == "not_applicable":
+        report.print_step_notice(
+            context,
+            "nucleus app manifest freshness not checked: Nix is unavailable "
+            "on this host",
+        )
+        return True
     elif status == "stale":
         report.print_step_error(
             context,
@@ -166,11 +173,15 @@ def _manifest_status(context: StepContext) -> tuple[str, str]:
 
     ``ok``, ``stale``, and ``build_failed`` are the statuses step 03 writes and
     this step reads; the state is ``reused`` or ``built`` for the timing line.
+    ``not_applicable`` answers a host without Nix, where the derivation the
+    comparison needs cannot be built at all.
     """
     result = context.wave / _MANIFEST_RESULT
     cached = _read_manifest_result(result)
     if cached is not None:
         return cached[0], "reused"
+    if shutil.which("nix") is None:
+        return "not_applicable", "skipped"
     manifest = context.repo_root / _MANIFEST
     # WHY a bare nix call: `run_nix` wrapped the shell step's build for parallel
     # step children and for its eval-cache repair; this runner starts one step

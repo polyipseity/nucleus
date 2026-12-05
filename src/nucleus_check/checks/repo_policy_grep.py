@@ -27,7 +27,6 @@ from nucleus.core import jsonio
 from nucleus_check import report
 from nucleus_check.policy import RuleReport, Tree, TreeError, collect
 from nucleus_check.policy.findings import Finding
-from nucleus_check.policy.tree import POLICY_STEP_LEAVES
 from nucleus_check.registration import StepContext
 
 """Public API of this module."""
@@ -529,11 +528,6 @@ def _suppression_audit(context: StepContext, paths: tuple[str, ...]) -> _Scanned
         tuple(path for path in paths if path.endswith(".ps1"))
         if context.has_args
         else _walked_powershell(tree)
-    )
-    # ref: allow-and-deny-lists.instructions.md#A12 -- the policy step files hold
-    #   this scan's own pattern text, so they are never targets in either mode.
-    powershell = tuple(
-        path for path in powershell if _basename(path) not in POLICY_STEP_LEAVES
     )
     files = (*scripts, *powershell)
     if not files:

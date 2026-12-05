@@ -101,12 +101,10 @@ let
   srtWired =
     builtins.elem "*.hf.co" allowedDomains && builtins.elem "cas-server.xethub.hf.co" allowedDomains;
 
-  patternPosixText = readRepo "src/nucleus_check/checks/repo_policy_pattern.py";
-  patternPsText = readRepo "src/scripts/checks/check-steps/12-repo-policy-pattern.ps1";
+  patternText = readRepo "src/nucleus_check/checks/repo_policy_pattern.py";
   curlPatternWired =
-    lib.hasInfix "_curl_artifact_provisioning" patternPosixText
-    && lib.hasInfix "curl provisioning policy" patternPosixText
-    && lib.hasInfix "curl provisioning policy" patternPsText;
+    lib.hasInfix "_curl_artifact_provisioning" patternText
+    && lib.hasInfix "curl provisioning policy" patternText;
 
   allTests = [
     (assert' (

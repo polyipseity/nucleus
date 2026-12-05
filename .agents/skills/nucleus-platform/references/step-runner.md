@@ -1,7 +1,7 @@
 ---
 description: "Use when implementing or modifying the check and test step-runner framework."
 name: "Step-Runner Framework"
-applyTo: "src/scripts/lib/step-runner.sh, src/scripts/lib/step-runner.ps1, scripts/check.sh, scripts/check.ps1, scripts/test.sh, scripts/test.ps1, tests/scripts/**, src/scripts/checks/check-steps/**, src/scripts/tests/test-steps/**"
+applyTo: "src/scripts/lib/step-runner.sh, src/scripts/lib/step-runner.ps1, scripts/check.sh, scripts/check.ps1, scripts/test.sh, scripts/test.ps1, tests/scripts/**, src/nucleus_check/**, src/scripts/tests/test-steps/**"
 ---
 
 # Step-runner framework
@@ -28,7 +28,7 @@ Both runners use a work queue capped at `PARALLEL_JOBS` (CPU count default): fre
 
 Nucleus JSON/YAML needs an inline `$schema` pointing to a co-located schema; external formats use published schemas. The exception list is row A8 in `allow-and-deny-lists.instructions.md`. Missing, non-string, or dangling `$schema` is a per-file error and fails the step identically on both platforms.
 
-Step numbers come from `NN-` prefixes in `src/scripts/checks/check-steps/<nn>-*.{sh,ps1}`; a number must describe the step, so opening a group means renumbering. Rename step and test together and sweep `TEST_FILE`/`$testFile`, `# shellcheck source=`, `repository-policy.awk`, prose "step N", and generator/installer comments in one commit. Test steps follow the same rules; shell validation belongs in test step 5.
+Check step numbers come from the table in `src/nucleus_check/checks/__init__.py`; test step numbers come from `NN-` prefixes in `src/scripts/tests/test-steps/`. A number must describe the step, so opening a group means renumbering. Rename step and test together and sweep `TEST_FILE`/`$testFile`, `# shellcheck source=`, `repository-policy.awk`, prose "step N", and generator/installer comments in one commit. Test steps follow the same rules; shell validation belongs in test step 5.
 
 ## Context and color
 

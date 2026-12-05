@@ -100,7 +100,7 @@ def test_a_registered_python_step_runs_and_reports_its_own_lines(
     monkeypatch.setenv("NO_COLOR", "1")
     repo_root = tmp_path / "repo"
     checks = repo_root / "src" / "scripts" / "checks"
-    (checks / "check-steps").mkdir(parents=True)
+    checks.mkdir(parents=True)
     (repo_root / "src" / "flake.nix").write_text("", encoding="utf-8")
     monkeypatch.setattr(cli, "_repository_root", lambda: repo_root)
     monkeypatch.setattr(
@@ -325,7 +325,7 @@ def test_scoped_with_no_paths_is_an_empty_scope(
     monkeypatch.setenv("NO_COLOR", "1")
     repo_root = tmp_path / "repo"
     checks = repo_root / "src" / "scripts" / "checks"
-    (checks / "check-steps").mkdir(parents=True)
+    checks.mkdir(parents=True)
     (repo_root / "src" / "flake.nix").write_text("", encoding="utf-8")
     monkeypatch.setattr(cli, "_repository_root", lambda: repo_root)
     monkeypatch.setattr(
@@ -457,7 +457,7 @@ def test_the_registry_steps_run_only_when_the_whole_tree_is_in_scope(
     monkeypatch.setenv("NO_COLOR", "1")
     repo_root = tmp_path / "repo"
     checks = repo_root / "src" / "scripts" / "checks"
-    (checks / "check-steps").mkdir(parents=True)
+    checks.mkdir(parents=True)
     (repo_root / "src" / "flake.nix").write_text("", encoding="utf-8")
     monkeypatch.setattr(cli, "_repository_root", lambda: repo_root)
     monkeypatch.setattr(
@@ -595,16 +595,16 @@ def test_the_checks_directory_follows_the_checkout(
     """Discovery reads the checkout's steps, not the package's frozen snapshot."""
     repo_root = tmp_path / "repo"
     checks = repo_root / "src" / "scripts" / "checks"
-    (checks / "check-steps").mkdir(parents=True)
+    checks.mkdir(parents=True)
     (repo_root / "src" / "flake.nix").write_text("", encoding="utf-8")
-    (checks / "check-steps" / "42-live.sh").write_text("echo live\n", encoding="utf-8")
+    (checks / "42-live.sh").write_text("echo live\n", encoding="utf-8")
     monkeypatch.setenv("NUCLEUS_REPO_ROOT", str(repo_root))
 
     resolved = cli._checks_directory(cli._repository_root())
 
     assert resolved == checks
     with pytest.raises(DiscoveryError, match="42-live.sh"):
-        discover(resolved / "check-steps")
+        discover(resolved)
 
 
 def test_help_prints_the_usage_and_exits_zero(

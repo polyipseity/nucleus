@@ -1,6 +1,6 @@
 #Requires -Version 7.4
 # Gitignore-aware denylist library for PowerShell.
-# Sourced by step-runner.ps1 and check-lib.ps1.
+# Sourced by step-runner.ps1 and nix-test-eval.ps1.
 
 Set-StrictMode -Version Latest
 

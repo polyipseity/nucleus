@@ -89,9 +89,9 @@ if (-not $Paths -or $Paths.Count -eq 0) {
   exit 0
 }
 
-# A caller may pass repo-relative or absolute paths. check.sh runs each step from
-# src/scripts/checks/check-steps, so resolving against the caller's working
-# directory silently missed every repo-relative path.
+# A caller may pass repo-relative or absolute paths. The check runner starts the
+# step from an unrelated working directory, so resolving against the caller's
+# working directory silently missed every repo-relative path.
 $resolvedPaths = @($Paths | ForEach-Object {
   if ([System.IO.Path]::IsPathRooted($_)) { $_ } else { Join-Path $RepoRoot $_ }
 })

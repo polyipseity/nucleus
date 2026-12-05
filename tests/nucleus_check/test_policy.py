@@ -145,13 +145,13 @@ def test_split_lines_keeps_an_unterminated_record_and_physical_breaks() -> None:
 
 def test_scan_target_excludes_vendored_secret_fixture_and_policy_files() -> None:
     """The shared exclusions hold before the extension rule is consulted."""
-    extension = re.compile(r"\.(sh|ps1)$")
+    extension = re.compile(r"\.(sh|ps1|py)$")
 
     assert scan_target("src/scripts/one.sh", extension)
     assert not scan_target("vendor/one.sh", extension)
     assert not scan_target("src/secrets/one.sh", extension)
     assert not scan_target("tests/fixtures/one.sh", extension)
-    assert not scan_target("src/scripts/12-repo-policy-pattern.ps1", extension)
+    assert not scan_target("src/nucleus_check/checks/repo_policy_pattern.py", extension)
     assert not scan_target("src/modules/one.nix", extension)
 
 

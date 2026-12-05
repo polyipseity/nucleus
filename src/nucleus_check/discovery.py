@@ -2,9 +2,10 @@
 
 Every live check step is registered in Python, so discovery is the registry plus
 one guard: the numbered shell step files the shell runner sourced are gone, and
-a numbered ``.sh`` file left in the directory is a hard error rather than a step
-that silently cannot run. Discovery still reads the checkout's live directory,
-so a step can never come from the installed command's frozen store snapshot.
+a numbered ``.sh`` file left in the check library is a hard error rather than a
+step that silently cannot run. Discovery still reads the checkout's live
+directory, so a step can never come from the installed command's frozen store
+snapshot.
 """
 
 import re

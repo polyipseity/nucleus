@@ -334,7 +334,7 @@ def _config_method(tree: Tree, _has_args: bool, _paths: tuple[str, ...]) -> _Sca
     sources = tree.gitignored(
         tree.files(
             ("src",),
-            names=("*.nix", "*.ps1", "*.sh"),
+            names=("*.nix", "*.ps1", "*.py", "*.sh"),
             exclude=("*/vendor/*", "*/configs/*"),
         )
     )

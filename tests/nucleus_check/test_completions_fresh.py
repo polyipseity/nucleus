@@ -786,3 +786,24 @@ def test_real_pwsh_reflection_binds_a_parameter_and_an_alias(
         "demo: spec flag --text-only not bindable in pwsh (missing declared "
         "parameter/alias)"
     ]
+
+
+def test_a_host_without_nix_reports_the_manifest_check_as_skipped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Windows has no Nix, so the derivation cannot be built and the phase says so."""
+    context = _context(_tree(tmp_path))
+    (context.wave / "nucleus-apps-manifest.result").unlink()
+    monkeypatch.setattr(completions_fresh.shutil, "which", lambda _name: None)
+    stub_run(monkeypatch)
+
+    assert completions_fresh._manifest_matches(context) is True
+
+    out, err = _lines(capsys)
+    assert err == []
+    assert any(
+        line.endswith(
+            "nucleus app manifest freshness not checked: Nix is unavailable on this host"
+        )
+        for line in out
+    )

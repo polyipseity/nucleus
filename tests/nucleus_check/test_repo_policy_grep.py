@@ -540,27 +540,6 @@ def test_suppression_audit_exempts_only_four_patterns_under_tests(
     )
 
 
-def test_suppression_audit_skips_the_policy_step_files(tmp_path: Path) -> None:
-    """The step files carry this scan's own pattern text, so they are no target."""
-    _write(
-        tmp_path,
-        "src/scripts/checks/check-steps/11-repo-policy-grep.ps1",
-        "$a = Get-Item 'p' -ErrorAction SilentlyContinue\n",
-    )
-    _write(
-        tmp_path, "src/probe.ps1", "$a = Get-Item 'p' -ErrorAction SilentlyContinue\n"
-    )
-    context, paths = _scoped(
-        tmp_path,
-        "src/scripts/checks/check-steps/11-repo-policy-grep.ps1",
-        "src/probe.ps1",
-    )
-
-    scanned = repo_policy_grep._suppression_audit(context, paths)
-
-    assert _messages(scanned) == ("src/probe.ps1:1 (-ErrorAction SilentlyContinue)",)
-
-
 # --- cloud-mount invariants ---------------------------------------------------
 
 

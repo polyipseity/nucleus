@@ -81,8 +81,11 @@ try {
 Assert-True -cond $cfgOk -name 'config.ps1 list --json emits dotted-key object' -detail $cfgDetail
 
 Write-Output "`n=== [2] check/test --list-steps ==="
-$checkSteps = @(& pwsh -NoProfile -File (Join-Path $repoRoot 'scripts/check.ps1') -ListSteps 2>$null)
-Assert-True -cond ($checkSteps -contains 'code-formatting' -and $checkSteps -contains 'app-registry' -and $checkSteps -notcontains 'nix-flake-eval') -name 'check.ps1 -ListSteps prints Windows check step IDs'
+# WHY every number: the Python pipeline is one table for both hosts, so Windows
+# lists the flake evaluation too and skips it at run time as "requires: nix".
+$checkSteps = @(& pwsh -NoProfile -File (Join-Path $repoRoot 'scripts/check.ps1') --list-steps 2>$null)
+$checkNumbers = @($checkSteps | ForEach-Object { ($_.ToString() -split ' ', 2)[0] } | Where-Object { $_ -ne '' })
+Assert-True -cond (($checkNumbers -join ',') -eq '01,02,03,05,07,08,10,11,12,13,15') -name 'check.ps1 --list-steps prints every check step number' -detail ($checkNumbers -join '|')
 
 $testSteps = @(& pwsh -NoProfile -File (Join-Path $repoRoot 'scripts/test.ps1') --list-steps 2>$null)
 Assert-True -cond ($testSteps -contains 'nix-tests' -and $testSteps -contains 'windows-pester') -name 'test.ps1 --list-steps prints Windows test step IDs'

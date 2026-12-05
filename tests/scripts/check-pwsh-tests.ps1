@@ -27,7 +27,7 @@ Set-Content -LiteralPath $broken -Value 'function Broken {' -Encoding utf8NoBOM
 # repo-relative path. git status reveals it if the test process dies mid-run.
 try {
   # A repo-relative path must be found from an unrelated working directory.
-  Push-Location -LiteralPath (Join-Path $repoRoot 'src\scripts\checks\check-steps')
+  Push-Location -LiteralPath (Join-Path $repoRoot 'src\scripts\checks')
   try {
     $relOut = & pwsh -NoProfile -File $checker -OnlyStep Syntax 'tests/scripts/check-pwsh-fixture-broken.ps1' 2>&1
     $relRc = $LASTEXITCODE

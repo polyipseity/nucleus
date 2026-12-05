@@ -19,9 +19,9 @@ ref: allow-and-deny-lists.instructions.md#C5 -- self-references are dynamic
 """
 POLICY_STEP_LEAVES = frozenset(
     {
-        "11-repo-policy-grep.ps1",
-        "12-repo-policy-pattern.ps1",
-        "13-repo-policy-data.ps1",
+        "repo_policy_data.py",
+        "repo_policy_grep.py",
+        "repo_policy_pattern.py",
     }
 )
 

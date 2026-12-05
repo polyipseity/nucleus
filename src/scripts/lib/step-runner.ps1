@@ -1,7 +1,7 @@
 #Requires -Version 7.4
 # Framework library for check and test orchestrators (PowerShell).
 # Provides step registration, execution, timing, and aggregation.
-# Sourced by check-lib.ps1 and test-lib.ps1.
+# Sourced by test-lib.ps1.
 
 Set-StrictMode -Version Latest
 
@@ -291,7 +291,7 @@ function Get-StepSelection {
   return $ids.ToArray()
 }
 
-# WHY: the orchestrator lib (check-lib.ps1 / test-lib.ps1) sets this so the
+# WHY: the orchestrator lib (test-lib.ps1) sets this so the
 # runspace can dot-source the same helpers the steps depend on.
 function Set-StepLibPath {
   [CmdletBinding(SupportsShouldProcess)]
@@ -616,7 +616,7 @@ function Invoke-StepPipelineBody {
       $setup = {
         param($LibPath)
         if ($LibPath -and (Test-Path -LiteralPath $LibPath)) {
-          # WHY: check-lib.ps1 / test-lib.ps1 expect $FrameworkDir and $RepoRoot in
+          # WHY: test-lib.ps1 expects $FrameworkDir and $RepoRoot in
           # their scope. A runspace does not inherit the caller's scope, so both
           # are derived from the lib path here.
           # $LibPath = <RepoRoot>/src/scripts/{checks,tests}/<lib>.ps1
@@ -625,7 +625,7 @@ function Invoke-StepPipelineBody {
           $FrameworkDir = Join-Path (Split-Path -Parent (Split-Path -Parent $LibPath)) 'lib'
           $RepoRoot = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $LibPath))
           # WHY: $RepoRoot is consumed by the dot-sourced lib (test-lib.ps1 /
-          # check-lib.ps1 read it for module paths) via shared dot-source scope.
+          # read it for module paths) via shared dot-source scope.
           # PSSA cannot see the cross-scope read, so reference it here to avoid a
           # false PSUseDeclaredVarsMoreThanAssignments warning.
           $null = $RepoRoot  # check-suppress:suppression_doc: cross-scope read by dot-sourced lib; PSSA cannot track it

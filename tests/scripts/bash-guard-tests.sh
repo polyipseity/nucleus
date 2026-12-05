@@ -244,7 +244,7 @@ _t_guard_sweep() {
   while IFS= read -r f; do
     rel="${f#"$REPO_ROOT"/}"
     case "$rel" in
-    src/scripts/lib/* | src/scripts/checks/check-steps/* | src/scripts/checks/*-lib.sh | src/scripts/tests/test-lib.sh) continue ;;
+    src/scripts/lib/* | src/scripts/checks/*-lib.sh | src/scripts/tests/test-lib.sh) continue ;;
     esac
     _is_exempt "$rel" && continue
     # bootstrap 3.2 is an allowed guard variant, not unguarded

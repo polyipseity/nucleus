@@ -6,7 +6,7 @@ applyTo: "tests/**, src/hosts/Windows/**/*.yml, src/platforms/Windows/modules/**
 
 # Testing guidelines
 
-Every feature addition or breaking change needs tests; layout mirrors `src/`. Nix tests run on macOS and NixOS, Pester on Windows. `check.sh` / `check.ps1` accumulate failures; `test.sh` / `test.ps1` exit on first. Both accept `--fail-fast` / `--no-fail-fast`; prek uses defaults, CI passes `--no-fail-fast`.
+Every feature addition or breaking change needs tests; layout mirrors `src/`. Nix tests run on macOS and NixOS, Pester on Windows. `nucleus check` (also `scripts/check.ps1`) always runs every step and reports each, so it takes no fail-fast flag; `test.sh` / `test.ps1` exit on first and accept `--fail-fast` / `--no-fail-fast`. prek uses defaults, CI passes `--no-fail-fast` to the test run.
 
 Commands: `nix-instantiate --eval --strict tests/modules/package-parity-tests.nix`, the same for `posix-module-imports-tests.nix`, `nix-instantiate --eval --strict -A summary tests/modules/vm-setup-manifest-tests.nix`, `cd src && nix flake check`, and `Invoke-Pester -Path tests/platforms/Windows/modules/ -Verbose`.
 

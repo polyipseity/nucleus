@@ -2,17 +2,14 @@
 # WHY: the runner detects "this step had nothing in scope" by matching the
 # message text (`0 <thing> in scope; …`). That couples the runner to prose, so
 # rewording any such message would silently disable the replay and the run would
-# go back to showing a ✓ beside a step that did no work. This suite makes the
-# coupling an enforced invariant instead: it asserts the runner's behaviour
-# directly, and asserts that every step still emits a conforming message.
+# go back to showing a ✓ beside a step that did no work. This suite asserts the
+# runner's behaviour directly. The steps are Python now and the Python runner
+# captures nothing, so no step file is scanned for the message shape any more.
 # shellcheck source=../test-lib.sh
 . "$(CDPATH='' cd -- "$(dirname "${BASH_SOURCE[0]}")/../" && pwd)/test-lib.sh"
 
 REPO_ROOT="$(CDPATH='' cd -- "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd -P)"
 STEP_RUNNER="$REPO_ROOT/src/scripts/lib/step-runner.sh"
-STEP_DIR="$REPO_ROOT/src/scripts/checks/check-steps"
-
-require_command git "the convention scan enumerates tracked step files"
 
 # --- behavioural: a passing step with an empty scope replays its reason ---
 
@@ -158,60 +155,9 @@ test_predicate_ignores_an_ordinary_labelled_line() {
   fi
 }
 
-# --- the invariant the runner's pattern depends on ---
-
-# Every message string a step emits that mentions "in scope" must start with
-# `0 ` and carry a subject, or the runner stops recognising it. Comments are
-# skipped: a comment may legitimately discuss scope without being a message.
-_convention_violations() {
-  git -C "$REPO_ROOT" grep -h 'in scope' -- "$STEP_DIR" 2>/dev/null |
-    tr -d '\r' |
-    awk '
-      # strip leading whitespace; a comment is prose about scope, not a message
-      { line = $0; sub(/^[ \t]+/, "", line) }
-      line ~ /^#/ { next }
-      {
-        # every single- or double-quoted string on the line is a candidate message
-        n = split(line, parts, /["'"'"']/)
-        for (i = 2; i <= n; i++) {
-          msg = parts[i]
-          if (msg !~ /in scope/) continue
-          if (msg !~ /^0 .+ in scope/) print FILENAME_SEQ ":" msg
-        }
-      }
-    '
-}
-
-test_every_in_scope_message_follows_the_convention() {
-  local _violations _count _first
-  _violations="$(_convention_violations)"
-  if [ -z "$_violations" ]; then
-    assert_pass "every 'in scope' message a step emits starts with '0 <subject> in scope'"
-  else
-    _count="$(printf '%s\n' "$_violations" | grep -c . || true)"
-    _first="$(printf '%s\n' "$_violations" | head -1)"
-    assert_fail "every 'in scope' message follows the convention" "$_count violating, first: $_first"
-  fi
-}
-
-# A scan that cannot fail is not a guard. Proving the extractor sees real
-# messages means an empty result above is a clean tree, not a broken filter.
-test_convention_scan_sees_real_messages() {
-  local _seen
-  _seen="$(git -C "$REPO_ROOT" grep -h 'in scope' -- "$STEP_DIR" 2>/dev/null |
-    tr -d '\r' | grep -cE "['\"]0 [^'\"]+ in scope" || true)"
-  if [ "${_seen:-0}" -gt 0 ]; then
-    assert_pass "the convention scan sees real messages ($_seen lines)"
-  else
-    assert_fail "the convention scan sees real messages" "no line matched the expected message shape"
-  fi
-}
-
 test_no_scope_step_replays_and_passes
 test_predicate_is_live
 test_predicate_matches_a_labelled_production_line
 test_predicate_ignores_an_ordinary_labelled_line
 test_ordinary_passing_step_stays_quiet
-test_every_in_scope_message_follows_the_convention
-test_convention_scan_sees_real_messages
 finish_tests

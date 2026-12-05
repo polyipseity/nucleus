@@ -1,7 +1,7 @@
 ---
 description: "Use when implementing or modifying the check and test step-runner framework."
 name: "Step-Runner Framework"
-applyTo: "src/scripts/lib/step-runner.sh, src/scripts/lib/step-runner.ps1, scripts/check.sh, scripts/check.ps1, scripts/test.sh, scripts/test.ps1, tests/scripts/**, src/scripts/checks/check-steps/**, src/scripts/tests/test-steps/**"
+applyTo: "src/scripts/lib/step-runner.sh, src/scripts/lib/step-runner.ps1, scripts/check.sh, scripts/check.ps1, scripts/test.sh, scripts/test.ps1, tests/scripts/**, src/nucleus_check/**, src/scripts/tests/test-steps/**"
 ---
 
 # Step-runner framework

@@ -329,32 +329,6 @@ def test_preflight_install_command_is_reported_with_its_line(
     )
 
 
-def test_preflight_skips_the_policy_twin(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """The twin carries the pattern in its own source, so it is never a target."""
-    _write(
-        tmp_path,
-        "13-repo-policy-data.ps1",
-        "Assert-ToolAvailable -Name git -InstallCommand 'install'\n",
-    )
-    context = make_context(
-        tmp_path,
-        number=13,
-        has_args=True,
-        powershell_paths=("13-repo-policy-data.ps1",),
-    )
-
-    failed = repo_policy_data._preflight_install_commands(context, _tree(tmp_path), ())
-
-    captured = capsys.readouterr()
-    assert not failed
-    assert captured.out == (
-        "[step 13] check: no preflight InstallCommand violations found.\n"
-    )
-    assert captured.err == ""
-
-
 def test_a_listed_probe_the_tree_lacks_is_reported(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

@@ -174,7 +174,7 @@ def _run(options: _Options, paint: Palette) -> int:
     timeout = _timeout()
     repo_root = _repository_root()
     checks_dir = _checks_directory(repo_root)
-    steps = discover(checks_dir / "check-steps", registered_steps())
+    steps = discover(checks_dir, registered_steps())
     chosen = steps if options.only is None else _select(steps, options.only)
     with tempfile.TemporaryDirectory(prefix="nucleus-check-") as temporary:
         files = prepare(repo_root, Path(temporary))
@@ -205,9 +205,7 @@ def _select(
 def _print_steps() -> None:
     """Write one line per discovered step, number then name, and run nothing."""
     repo_root = _repository_root()
-    for step in discover(
-        _checks_directory(repo_root) / "check-steps", registered_steps()
-    ):
+    for step in discover(_checks_directory(repo_root), registered_steps()):
         sys.stdout.write(f"{step.number:02d} {step.name}\n")
 
 

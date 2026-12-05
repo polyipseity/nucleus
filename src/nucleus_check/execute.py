@@ -33,7 +33,7 @@ from nucleus.core.steps import (
     execute as execute_step,
 )
 from nucleus.core.tree import Tree, TreeError
-from nucleus_check.registration import StepContext
+from nucleus_check.registration import StepContext, prerequisite_unmet
 
 """Public API of this module."""
 __all__ = (
@@ -162,8 +162,9 @@ def dispatch(
 ) -> int:
     """Run ``chosen`` in order, then print the table for every discovered step.
 
-    A step whose mode does not fit this run's scope is skipped with the reason in
-    its header and a dash row, which is what ``step-runner.sh`` reported. An
+    A step whose mode does not fit this run's scope, or whose declared
+    prerequisite this host cannot satisfy, is skipped with the reason in its
+    header and a dash row, which is what ``step-runner.sh`` reported. An
     explicitly selected step runs whatever its mode: the shell checked
     ``--only-steps`` before the mode, so a caller who names a whole-repository
     step asks for it even in a scoped run.
@@ -192,6 +193,7 @@ def dispatch(
         execute=run_one,
         reporter=REPORTER,
         policy=_POLICY,
+        unmet=prerequisite_unmet,
     )
 
 

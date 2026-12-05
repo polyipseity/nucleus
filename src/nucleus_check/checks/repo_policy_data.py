@@ -39,7 +39,6 @@ from nucleus_check.policy import (
     TreeError,
     collect,
 )
-from nucleus_check.policy.tree import POLICY_STEP_LEAVES
 from nucleus_check.registration import StepContext
 
 """Public API of this module."""
@@ -57,7 +56,7 @@ class _DataError(Exception):
 
 ref: allow-and-deny-lists.instructions.md#C5 -- self-references are dynamic
 """
-_SELF_LEAVES = frozenset({"13-repo-policy-data.ps1", Path(__file__).name})
+_SELF_LEAVES = frozenset({Path(__file__).name})
 
 
 def run(context: StepContext, paths: tuple[str, ...]) -> int:
@@ -207,11 +206,7 @@ def _preflight_install_commands(
     context: StepContext, tree: Tree, _paths: tuple[str, ...]
 ) -> bool:
     """Report a preflight probe that carries an install hint."""
-    files = [
-        path
-        for path in _powershell_files(context, tree)
-        if _leaf(path) not in _SELF_LEAVES
-    ]
+    files = _powershell_files(context, tree)
     findings: list[Finding] = []
     for path in files:
         location = tree.root / path
@@ -520,11 +515,7 @@ def _heredoc_closes(line: str, tag: str, *, dash: bool) -> bool:
 
 def _here_string(context: StepContext, tree: Tree, _paths: tuple[str, ...]) -> bool:
     """Report a here-string over its cap that no policy citation accepts."""
-    files = tuple(
-        path
-        for path in _powershell_files(context, tree)
-        if _leaf(path) not in POLICY_STEP_LEAVES
-    )
+    files = _powershell_files(context, tree)
     collected = _here_string_report(tree, files)
     if collected.findings:
         for finding in collected.findings:

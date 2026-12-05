@@ -24,7 +24,7 @@ Categories 1 and 2 are machine-parsed and each registry row names its consumer. 
 | `# check-suppress:config-method: <why>` | `config-method` | step 12 `.ps1` + `.sh` |
 | `# check-suppress:SuppressMessageAttribute: <rule> -- <just>` | `SuppressMessageAttribute` | step 11 `Get-UndocSuppViolation` |
 | `# check-suppress:suppression_doc: <just>` | `suppression_doc` | step 11 regex |
-| `# check-suppress:packer_validate: ...` | `packer_validate` | `scripts/check.ps1` + `.sh` |
+| `# check-suppress:packer_validate: ...` | `packer_validate` | `src/nucleus_check/checks/code_formatting.py` |
 | `\|\| true` / `$null =` / `[void]` | `suppression_doc` | step 11 (`tests/` exempt) |
 
 `|| true`, `$null =`, and `[void]` are suppression patterns, not rationale. Justify each with `# check-suppress:suppression_doc:`, never `# WHY:`. Count annotations in code only (`*.ps1`, `*.sh`, `*.nix`, `*.zsh`), not in comments.

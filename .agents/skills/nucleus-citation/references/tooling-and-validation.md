@@ -18,7 +18,7 @@ No skip-guards. A missing tool fails loudly: provisioning installs it, preflight
 
 ## Check script structure
 
-Steps are grouped and numbered from the `check-steps/<nn>-*` filenames, so opening a group means renumbering. A new tool goes into both preflight and provisioning. The step filenames and header docstrings are the source of truth: a step's platform, mode, and prerequisites are declared at its `register_step` call, and transcribing them into prose only produces a copy that drifts.
+Check steps are numbered in `src/nucleus_check/checks/__init__.py`, so opening a group means renumbering; test steps keep their `NN-` filename prefixes. A new tool goes into both preflight and provisioning. The step filenames and header docstrings are the source of truth: a step's platform, mode, and prerequisites are declared at its `register_step` call, and transcribing them into prose only produces a copy that drifts.
 
 A step that resolves `<nixpkgs>` pins it with `nucleus_pin_nixpkgs <repo_root>` (`src/scripts/lib/step-runner.sh`) before the first nix invocation; the machine's `<nixpkgs>` is never used.
 
