@@ -146,12 +146,35 @@ def _sync_replicas(
     ) in rows:
         if replica_filter and mount_id != replica_filter:
             continue
+        # WHY the deviation: the shell joined the two blindly, so an empty
+        # localPath named $HOME itself and an absolute one escaped it, and the
+        # tree was then locked read-only. Refusing is the only safe reading,
+        # because a home directory stripped of write permission is not a failure
+        # the operator should discover after the run.
+        if not local_path:
+            console.error_line(
+                f"[{display}] replica declares no localPath; sync is refused"
+            )
+            failures += 1
+            continue
+        if Path(local_path).is_absolute():
+            console.error_line(
+                f"[{display}] localPath '{local_path}' is absolute; sync is refused"
+            )
+            failures += 1
+            continue
         # WHY skip: native iCloud already syncs this tree through the replica
-        # symlink, so a second pull would race the platform's own copy.
+        # symlink, so a second pull would race the platform's own copy. The skip
+        # line is the row's last word only when the link is in place; a failed
+        # check keeps its own error there instead of trailing it with a line
+        # that reads like success.
         if host == "MacBook" and provider == "iCloud" and mount_id == "iCloud":
-            if not _ensure_icloud_symlink(local_path, dry_run):
+            if _ensure_icloud_symlink(local_path, dry_run):
+                console.say(
+                    f"[{display}] skipping on macOS (native iCloud handles sync)"
+                )
+            else:
                 failures += 1
-            console.say(f"[{display}] skipping on macOS (native iCloud handles sync)")
             continue
         file_globs = registry.replica_gc(document, name, provider, "files")
         dir_names = registry.replica_gc(document, name, provider, "dirs")

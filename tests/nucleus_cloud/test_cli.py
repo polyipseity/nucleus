@@ -93,6 +93,44 @@ def test_list_replicas_reads_the_repo_root_flag(
     assert runner.argv(*_loader(repo))
 
 
+def test_list_replicas_reads_the_attached_repo_root_flag(
+    capsys: pytest.CaptureFixture[str],
+    repo: Path,
+    host: None,
+    runner: Runner,
+    tmp_path: Path,
+) -> None:
+    """The ``--repo-root=PATH`` spelling ``reset`` accepts works here too."""
+    other = tmp_path / "other"
+    (other / "src" / "users").mkdir(parents=True)
+    runner.rule(
+        _loader(other),
+        out=json.dumps(
+            {
+                "primaryUser": "tester",
+                "tester": {"cloudDrives": {"replicas": [{"id": "Attached"}]}},
+            }
+        ),
+    )
+    assert _run("--list-replicas", f"--repo-root={other}") == 0
+    assert capsys.readouterr().out == "Attached\n"
+    assert runner.argv(*_loader(other))
+    assert not runner.argv(*_loader(repo))
+
+
+def test_list_replicas_refuses_a_repo_root_without_a_value(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A valueless flag is a caller mistake, not a fallback to the recorded checkout."""
+    assert _run("--list-replicas", "--repo-root") == 1
+    assert capsys.readouterr().err == "cloud: error: --repo-root requires a value\n"
+    assert _run("--list-replicas", "--repo-root=") == 1
+    assert (
+        capsys.readouterr().err
+        == "cloud: error: --repo-root requires a non-empty value\n"
+    )
+
+
 def test_list_replicas_prints_nothing_without_a_primary_user(
     capsys: pytest.CaptureFixture[str],
     repo: Path,

@@ -224,6 +224,50 @@ def test_sync_exports_the_managed_passphrase(
     assert environment["RCLONE_CONFIG_PASS"] == "s3cret"
 
 
+def test_sync_refuses_an_empty_local_path(
+    capsys: pytest.CaptureFixture[str],
+    repo: Path,
+    host: None,
+    runner: Runner,
+) -> None:
+    """An empty localPath would name $HOME itself, which is then locked read-only."""
+    runner.rule(_loader(repo), out=json.dumps(_replicas(_drive(localPath=""))))
+    assert _run("sync") == 1
+    captured = capsys.readouterr()
+    assert (
+        "cloud: error: [Google Drive] replica declares no localPath; sync is refused\n"
+        in captured.err
+    )
+    assert "cloud: error: completed with 1 failure(s)\n" in captured.err
+    assert not runner.ran("chmod")
+    assert not runner.ran("rclone", "sync")
+
+
+def test_sync_refuses_an_absolute_local_path(
+    capsys: pytest.CaptureFixture[str],
+    repo: Path,
+    host: None,
+    home: Path,
+    runner: Runner,
+) -> None:
+    """An absolute localPath escapes $HOME, so no tree outside it is ever unlocked."""
+    escaped = home.parent / "escaped"
+    runner.rule(
+        _loader(repo),
+        out=json.dumps(_replicas(_drive(localPath=str(escaped)))),
+    )
+    assert _run("sync") == 1
+    captured = capsys.readouterr()
+    assert (
+        f"cloud: error: [Google Drive] localPath '{escaped}' is absolute; "
+        "sync is refused\n" in captured.err
+    )
+    assert "cloud: error: completed with 1 failure(s)\n" in captured.err
+    assert not escaped.exists()
+    assert not runner.ran("chmod")
+    assert not runner.ran("rclone", "sync")
+
+
 def test_sync_refuses_a_direction_other_than_pull(
     capsys: pytest.CaptureFixture[str],
     repo: Path,
@@ -400,6 +444,7 @@ def test_sync_reports_a_missing_native_icloud_target(
         in captured.err
     )
     assert "cloud: error: completed with 1 failure(s)\n" in captured.err
+    assert "skipping on macOS" not in captured.out
 
 
 def test_sync_reports_a_foreign_symlink_target(

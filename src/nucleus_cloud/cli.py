@@ -84,11 +84,25 @@ def _list_replicas(arguments: Sequence[str]) -> int:
 
 
 def _repository_root(arguments: Sequence[str]) -> Path:
-    """Return the ``--repo-root`` value on the line, or the recorded checkout."""
+    """Return the ``--repo-root`` value on the line, or the recorded checkout.
+
+    Both spellings ``sync`` and ``reset`` accept are honoured here too, because
+    ``--list-replicas`` can arrive beside either of them. The last flag wins, and
+    a flag with no value is a caller mistake rather than a silent fallback to the
+    recorded checkout.
+    """
     value = ""
-    previous = ""
-    for token in arguments:
-        if previous == "--repo-root":
-            value = token
-        previous = token
+    index = 0
+    while index < len(arguments):
+        token = arguments[index]
+        if token == "--repo-root":
+            index += 1
+            if index >= len(arguments) or not arguments[index]:
+                console.error("--repo-root requires a value")
+            value = arguments[index]
+        elif token.startswith("--repo-root="):
+            value = token.removeprefix("--repo-root=")
+            if not value:
+                console.error("--repo-root requires a non-empty value")
+        index += 1
     return Path(value) if value else context.repository_root()
