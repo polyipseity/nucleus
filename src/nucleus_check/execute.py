@@ -12,6 +12,7 @@ content out of string literals; packaging copies the directory with the package.
 import os
 import sys
 import time
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -81,13 +82,21 @@ def prepare(repo_root: Path, checks_dir: Path, run_dir: Path) -> Files:
 
 
 def execute(
-    step: Step, *, repo_root: Path, files: Files, timeout: float | None
+    step: Step,
+    *,
+    repo_root: Path,
+    files: Files,
+    timeout: float | None,
+    arguments: Sequence[str] = (),
 ) -> Outcome:
     """Run ``step`` as a child and return its verdict.
 
     A zero exit is a pass; any other exit is a failure whose captured output is
     replayed. A child that overruns ``timeout`` is killed and reported with the
     shell runner's message. ``timeout`` of ``None`` sets no deadline.
+    ``arguments`` are the caller's positional paths, appended after the child's
+    own inputs so the step's function receives them as its trailing arguments,
+    exactly as ``step-runner.sh`` passed ``POSITIONAL_ARGS``.
     """
     started = time.monotonic()
     environment = _environment(repo_root, files.nix_config)
@@ -99,6 +108,7 @@ def execute(
         str(files.cache),
         function_of(step),
         str(files.wave),
+        *arguments,
     )
     try:
         completed = process.run(

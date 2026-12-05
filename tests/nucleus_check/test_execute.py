@@ -57,6 +57,30 @@ def test_a_non_zero_exit_is_a_failure_and_replays_its_output(
     assert captured.err == "err\n"
 
 
+def test_the_callers_paths_reach_the_step_arguments(tmp_path: Path) -> None:
+    """Positional paths arrive after ``STEP_CTX`` and fill the step's file lists."""
+    steps_dir = tmp_path / "check-steps"
+    steps_dir.mkdir()
+    body = (
+        '[[ "${STEP_CTX[HAS_ARGS]}" == "true" ]]'
+        ' && [[ "$2" == "AGENTS.md" ]]'
+        ' && [[ "$3" == "src/flake.nix" ]]'
+        ' && [[ "${NIX_FILES[0]}" == "src/flake.nix" ]]'
+    )
+    write_step(steps_dir, "01-paths.sh", name="Paths", function="run_paths", body=body)
+    step = discover(steps_dir)[0]
+
+    outcome = execute(
+        step,
+        repo_root=tmp_path,
+        files=write_files(tmp_path),
+        timeout=10,
+        arguments=("AGENTS.md", "src/flake.nix"),
+    )
+
+    assert outcome.status is Status.PASS
+
+
 def test_a_child_gets_the_context_and_the_cached_file_lists(
     tmp_path: Path,
 ) -> None:

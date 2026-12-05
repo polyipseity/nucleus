@@ -92,30 +92,81 @@ def test_discovery_rejects_the_timeout_and_scope_register_forms(
     assert "not supported yet" in str(raised.value)
 
 
-def test_discovery_rejects_a_script_step_that_lost_its_mode_bit(
-    tmp_path: Path,
-) -> None:
-    """A step that declares its own interpreter must carry the executable bit."""
-    path = write_step(tmp_path, "01-mode.sh", name="Mode", function="run_mode")
-    path.write_text(
-        "#!/usr/bin/env bash\n" + path.read_text(encoding="utf-8"), encoding="utf-8"
-    )
-    path.chmod(0o644)
+def test_discovery_rejects_an_empty_step_file(tmp_path: Path) -> None:
+    """A name that matches the pattern but carries nothing is a hard error."""
+    (tmp_path / "04-empty.sh").write_text("", encoding="utf-8")
 
-    with pytest.raises(DiscoveryError, match="01-mode.sh") as raised:
+    with pytest.raises(DiscoveryError, match="04-empty.sh") as raised:
         discover(tmp_path)
 
-    assert "not executable" in str(raised.value)
-    assert "0644" in str(raised.value)
+    assert "step file is empty" in str(raised.value)
 
 
-def test_discovery_accepts_a_script_step_with_its_mode_bit(tmp_path: Path) -> None:
-    """The same shebang declaration is discovered once the bit is set."""
+def test_discovery_rejects_a_matching_name_that_is_not_a_regular_file(
+    tmp_path: Path,
+) -> None:
+    """A directory named like a step is reported, not silently skipped."""
+    (tmp_path / "04-directory.sh").mkdir()
+
+    with pytest.raises(DiscoveryError, match="04-directory.sh") as raised:
+        discover(tmp_path)
+
+    assert "not a regular file" in str(raised.value)
+
+
+def test_discovery_rejects_a_step_file_it_cannot_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An unreadable step file is a hard error naming the file."""
+    write_step(tmp_path, "01-locked.sh", name="Locked", function="run_locked")
+
+    def deny(_path: Path, *_args: str | None, **_kwargs: str | None) -> str:
+        """Stand in for ``Path.read_text`` as an unreadable file."""
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(Path, "read_text", deny)
+
+    with pytest.raises(DiscoveryError, match="01-locked.sh") as raised:
+        discover(tmp_path)
+
+    assert "cannot be read" in str(raised.value)
+
+
+@pytest.mark.parametrize(
+    ("mode", "first_line"),
+    [(0o644, "# shellcheck shell=bash"), (0o755, "#!/usr/bin/env bash")],
+)
+def test_discovery_ignores_the_mode_bit_and_the_first_line(
+    tmp_path: Path, mode: int, first_line: str
+) -> None:
+    """The child runs a step as ``bash <file>``, so neither bit nor line decides."""
     path = write_step(tmp_path, "01-mode.sh", name="Mode", function="run_mode")
     path.write_text(
-        "#!/usr/bin/env bash\n" + path.read_text(encoding="utf-8"), encoding="utf-8"
+        first_line + "\n" + path.read_text(encoding="utf-8"), encoding="utf-8"
     )
-    path.chmod(0o755)
+    path.chmod(mode)
+
+    steps = discover(tmp_path)
+
+    assert tuple(step.number for step in steps) == (1,)
+    assert function_of(steps[0]) == "run_mode"
+
+
+def test_discovery_reports_a_missing_checks_directory(tmp_path: Path) -> None:
+    """A directory that cannot be listed is one error naming the path."""
+    missing = tmp_path / "no-such-directory"
+
+    with pytest.raises(DiscoveryError, match="no-such-directory") as raised:
+        discover(missing)
+
+    assert "cannot be read" in str(raised.value)
+
+
+def test_discovery_ignores_a_name_outside_the_step_pattern(tmp_path: Path) -> None:
+    """A numbered shell file without the ``NN-`` prefix is not a step."""
+    write_step(tmp_path, "01-step.sh", name="Step", function="run_step")
+    (tmp_path / "1-short.sh").write_text("echo short\n", encoding="utf-8")
+    (tmp_path / "03-note.md").write_text("note\n", encoding="utf-8")
 
     steps = discover(tmp_path)
 

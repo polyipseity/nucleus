@@ -211,6 +211,75 @@ def test_an_unsupported_argument_exits_two(
     assert "usage: nucleus check" in captured.err
 
 
+def test_a_positional_path_reaches_the_step_arguments(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A bare argument is a path the step receives, not an unsupported flag."""
+    _prepare_tree(
+        monkeypatch,
+        tmp_path,
+        (
+            (
+                "01-one.sh",
+                "One",
+                '[[ "${STEP_CTX[HAS_ARGS]}" == "true" ]] && [[ "$2" == "AGENTS.md" ]]',
+            ),
+        ),
+    )
+
+    code = cli.main(_invocation("AGENTS.md"))
+
+    captured = capsys.readouterr()
+    assert code == 0
+    assert "  step  1  ✓" in captured.out
+    assert captured.err == ""
+
+
+def test_scoped_with_a_path_exits_zero(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The hook's invocation, ``--scoped <path>``, runs and passes a path through."""
+    _prepare_tree(
+        monkeypatch,
+        tmp_path,
+        (("01-one.sh", "One", '[[ "$2" == "one.sh" ]]'),),
+    )
+
+    code = cli.main(_invocation("--scoped", "one.sh"))
+
+    captured = capsys.readouterr()
+    assert code == 0
+    assert "  step  1  ✓" in captured.out
+    assert captured.err == ""
+
+
+def test_a_missing_checks_directory_is_one_error_line(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """An unwalkable checks directory exits 1 with one line, never a traceback."""
+    monkeypatch.setenv("NO_COLOR", "1")
+    repo_root = tmp_path / "repo"
+    (repo_root / "src").mkdir(parents=True)
+    (repo_root / "src" / "flake.nix").write_text("", encoding="utf-8")
+    monkeypatch.setattr(cli, "_repository_root", lambda: repo_root)
+    monkeypatch.setattr(cli, "_checks_directory", lambda _repo_root: tmp_path / "gone")
+
+    code = cli.main(_invocation())
+
+    captured = capsys.readouterr()
+    assert code == 1
+    assert captured.out == ""
+    assert "gone" in captured.err
+    assert "cannot be read" in captured.err
+    assert captured.err.count("\n") == 1
+
+
 def test_an_unsupported_global_flag_exits_two(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,

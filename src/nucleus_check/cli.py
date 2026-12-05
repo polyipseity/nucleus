@@ -32,11 +32,12 @@ _COMMAND = "check"
 
 """The usage line and description printed for ``--help`` and a usage error."""
 _USAGE = """usage: nucleus check [-h|--help] [--only-steps <number>[,...]] [--scoped]
-                     [--list-steps]
+                     [--list-steps] [<path>...]
   Run repository validation steps with the numbered shell step files.
   --only-steps <number>[,...]  Run only these steps, in the order given.
   --scoped                     Run the whole repository (accepted for the hook).
   --list-steps                 Print each step's number and name, then exit.
+  <path>...                    Pass these paths to every step as arguments.
 """
 
 """The exit code for a caller mistake, which retrying correctly can fix."""
@@ -63,6 +64,7 @@ class _Options:
     only: tuple[str, ...] | None
     list_steps: bool
     timeout: int | None
+    paths: tuple[str, ...]
 
 
 def main(invocation: Invocation) -> int:
@@ -117,6 +119,7 @@ def _parse(invocation: Invocation) -> _Options:
     help_requested = False
     list_steps = "list-steps" in invocation.flags
     args = invocation.args
+    paths: list[str] = []
     index = 0
     while index < len(args):
         token = args[index]
@@ -137,11 +140,21 @@ def _parse(invocation: Invocation) -> _Options:
             only = _numbers(args[index])
         elif token.startswith("--only-steps="):
             only = _numbers(token.removeprefix("--only-steps="))
-        else:
+        elif token.startswith("-"):
             raise UsageError(f"unsupported argument '{token}'")
+        else:
+            # WHY a path rather than a usage error: the pre-commit hook appends
+            # the changed files, and the shell runner passed its positional
+            # arguments to every step in order. A step that ignores them is
+            # unaffected; step 01 narrows its formatting to the files given.
+            paths.append(token)
         index += 1
     return _Options(
-        help=help_requested, only=only, list_steps=list_steps, timeout=_timeout()
+        help=help_requested,
+        only=only,
+        list_steps=list_steps,
+        timeout=_timeout(),
+        paths=tuple(paths),
     )
 
 
@@ -170,7 +183,9 @@ def _run(options: _Options, paint: Palette) -> int:
     chosen = steps if options.only is None else select(steps, options.only)
     with tempfile.TemporaryDirectory(prefix="nucleus-check-") as temporary:
         files = prepare(repo_root, checks_dir, Path(temporary))
-        return _run_steps(steps, chosen, repo_root, files, options.timeout, paint)
+        return _run_steps(
+            steps, chosen, repo_root, files, options.timeout, options.paths, paint
+        )
 
 
 def _print_steps() -> None:
@@ -186,6 +201,7 @@ def _run_steps(
     repo_root: Path,
     files: Files,
     timeout: int | None,
+    paths: Sequence[str],
     paint: Palette,
 ) -> int:
     """Run ``chosen`` in order, then print the table for every discovered step."""
@@ -194,7 +210,11 @@ def _run_steps(
     for step in chosen:
         report.print_header(step, paint)
         outcomes[step.number] = execute(
-            step, repo_root=repo_root, files=files, timeout=timeout
+            step,
+            repo_root=repo_root,
+            files=files,
+            timeout=timeout,
+            arguments=paths,
         )
     wall_seconds = time.monotonic() - started
     table = tuple(

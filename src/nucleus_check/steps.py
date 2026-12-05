@@ -8,10 +8,8 @@ runner used, so a malformed or duplicated step file fails loudly instead of
 disappearing from the run.
 """
 
-import os
 import re
 import shlex
-import stat
 from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import StrEnum
@@ -66,7 +64,7 @@ class UsageError(Exception):
 
 
 """The file-name shape a discoverable step must have."""
-_STEP_NAME = re.compile(r"(?P<number>\d{2})-(?P<label>.+)\.sh")
+_STEP_NAME = re.compile(r"(?P<number>[0-9]{2})-.*\.sh")
 
 """The shell function that declares a step when the file is sourced."""
 _REGISTER = "register_step"
@@ -79,9 +77,6 @@ _ARGUMENT_COUNTS = frozenset({3, 4, 6})
 
 """The argument counts the runner does not honour, naming what they carry."""
 _UNSUPPORTED_COUNTS = frozenset({7, 8})
-
-"""The marker a step file carries when it declares its own interpreter."""
-_SHEBANG = "#!"
 
 
 @dataclass(frozen=True, slots=True)
@@ -96,22 +91,32 @@ def discover(checks_dir: Path) -> tuple[Step, ...]:
     """Return every numbered step file under ``checks_dir``, ordered by number.
 
     A file whose name starts with two digits and ends in ``.sh`` is a step
-    candidate. A candidate that declares no step, declares more than one, or
-    carries a malformed declaration is a hard error naming the file; so is a
-    duplicate number. Twins (``.ps1``, ``.py``) and helper files are ignored.
+    candidate. A candidate that is empty, unreadable, or not a regular file is
+    a hard error naming the file, as is one that declares no step, declares
+    more than one, or carries a malformed declaration; so is a duplicate
+    number. Twins (``.ps1``, ``.py``) and names outside that pattern are
+    ignored, as the shell ignored them.
 
-    A step file that starts with a shebang declares its own interpreter, so it
-    is a script in its own right and must carry the executable bit; losing the
-    bit is a hard error naming the file and its mode, never a silent run.
-    A step file without a shebang is a library the child sources under bash
-    (``# shellcheck shell=bash``, as the runner's own steps do), and the mode
-    bit is not part of that contract.
+    The mode bit and the first line are not part of the contract: the child
+    always runs a step as ``bash <file>``, so neither decides anything. The
+    live steps split both ways (eight are ``0644`` with
+    ``# shellcheck shell=bash``, three are ``0755`` with a shebang), which is
+    exactly why discovery must not read either.
+
+    A checks directory that cannot be listed is a hard error naming the path,
+    never a traceback out of the iteration.
     """
+    try:
+        entries = sorted(checks_dir.iterdir(), key=lambda entry: entry.name)
+    except OSError as error:
+        raise DiscoveryError(f"{checks_dir}: cannot be read: {error}") from error
     candidates: list[tuple[int, Path]] = []
-    for path in checks_dir.iterdir():
+    for path in entries:
         match = _STEP_NAME.fullmatch(path.name)
-        if match is None or not path.is_file():
+        if match is None:
             continue
+        if not path.is_file():
+            raise DiscoveryError(f"{path.name}: not a regular file")
         candidates.append((int(match.group("number")), path))
     candidates.sort(key=lambda candidate: (candidate[0], candidate[1].name))
     seen: dict[int, Path] = {}
@@ -166,12 +171,8 @@ def _declaration(path: Path) -> _Declaration:
         text = path.read_text(encoding="utf-8")
     except OSError as error:
         raise DiscoveryError(f"{path.name}: cannot be read: {error}") from error
-    if text.startswith(_SHEBANG) and not os.access(path, os.X_OK):
-        mode = stat.S_IMODE(path.stat().st_mode)
-        raise DiscoveryError(
-            f"{path.name}: step file declares its own interpreter but is not "
-            f"executable (mode {mode:04o})"
-        )
+    if not text.strip():
+        raise DiscoveryError(f"{path.name}: step file is empty")
     lines = [
         line.strip()
         for line in text.splitlines()
