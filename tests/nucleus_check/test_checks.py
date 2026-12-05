@@ -517,7 +517,7 @@ def test_the_step_table_leaves_no_registration_loop_globals() -> None:
 
 
 def test_the_table_declares_the_scope_each_step_runs_in() -> None:
-    """05 and 07 read only what they are handed; 08 and 15 read the whole registry."""
+    """05 and 07 read only what they are handed; 08, 10, and 15 read the whole tree."""
     modes = {step.number: step.mode for step in checks.registered()}
 
     assert modes == {
@@ -526,6 +526,7 @@ def test_the_table_declares_the_scope_each_step_runs_in() -> None:
         5: Mode.ANY,
         7: Mode.ANY,
         8: Mode.FULL,
+        10: Mode.FULL,
         12: Mode.ANY,
         13: Mode.ANY,
         15: Mode.FULL,

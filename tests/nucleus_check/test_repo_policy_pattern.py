@@ -363,8 +363,7 @@ def test_removed_skip_mechanism_reports_the_harness_skip_tokens(
     _write(
         tmp_path,
         "tests/probe.sh",
-        f"{_SKIP_ASSERTION_TOKEN} case-name case-reason\n"
-        f'echo "${_SKIP_TALLY_TOKEN}"\n',
+        f'{_SKIP_ASSERTION_TOKEN} case-name case-reason\necho "${_SKIP_TALLY_TOKEN}"\n',
     )
     _write(tmp_path, "tests/clean.sh", "plain_function() { :; }\n")
 

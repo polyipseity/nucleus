@@ -1,0 +1,739 @@
+"""Step 10: generated completions, their inventories, and their help agree.
+
+The generated zsh files come from ``src/scripts/completions/gen-completions.sh``,
+which owns the jq-driven spec rendering, so the step calls it instead of growing
+a second generator that would have to match the first byte for byte. The
+help/spec comparison is Python: it runs each app's ``--help`` and reflects a
+PowerShell twin's declared parameters, so a flag that source text merely
+mentions is not counted as bindable.
+
+The ``nucleus-apps.json`` freshness build is shared with step 03 through
+``nucleus-apps-manifest.result`` in the run's wave directory. The shell needed a
+lock beside it because its steps ran as parallel children; the Python runner
+starts one step at a time, so only the result file remains.
+"""
+
+import re
+import shlex
+import shutil
+import time
+from collections.abc import Mapping, Sequence
+from dataclasses import replace
+from pathlib import Path
+from typing import cast
+
+from nucleus.core import fs, jsonio, process
+from nucleus.core.jsonio import JSON
+from nucleus_check import report
+from nucleus_check.registration import StepContext
+
+"""Public API of this module."""
+__all__ = ("run",)
+
+"""The canonical nucleus-* command manifest."""
+_MANIFEST = Path("src/modules/completions/nucleus-apps.json")
+
+"""The CLI spec that owns every flag the completions render."""
+_SPEC = Path("src/modules/completions/nucleus-cli-spec.json")
+
+"""The directory holding the generated per-command zsh files."""
+_ZSH_DIR = Path("src/modules/completions/zsh")
+
+"""The generator that writes, and with ``--check`` verifies, the zsh files."""
+_GENERATOR = Path("src/scripts/completions/gen-completions.sh")
+
+"""The PowerShell profile carrying the generated flag inventory and completers."""
+_PROFILE = Path("src/scripts/shell/profile.ps1")
+
+"""The second directory ``scripts`` may live under."""
+_SERVICES_DIR = Path("src/scripts/services")
+
+"""The shared build-and-compare result step 03 also writes."""
+_MANIFEST_RESULT = "nucleus-apps-manifest.result"
+
+"""The commands the PowerShell surface has no completer for."""
+_NO_WINDOWS_SURFACE = ("camilladsp-heartbeat",)
+
+"""Whitespace that grep's ``[[:space:]]`` matches inside one line."""
+_BLANK = r"[^\S\n]*"
+
+"""The longest prefix a provider command is extracted from."""
+_CALL_PROGRAM = re.compile(r"_call_program '[^']*' ")
+
+
+class _ReflectionError(Exception):
+    """A PowerShell reflection that could not answer what it declares."""
+
+
+def run(context: StepContext, paths: tuple[str, ...]) -> int:
+    """Check the generated completions and every inventory they feed.
+
+    The step declares ``Mode.FULL``, so the runner never starts it in a scoped
+    run: the inventories span the whole command manifest, and ``paths`` is never
+    consulted.
+    """
+    commands = _commands(context)
+    if commands is None:
+        return 1
+    windows = tuple(name for name in commands if name not in _NO_WINDOWS_SURFACE)
+    if not _manifest_matches(context):
+        return 1
+    if not _generated_matches(context):
+        return 1
+    if not _inventories(context, commands, windows):
+        return 1
+    if not _introspection(context, commands):
+        return 1
+    if not _providers(context, commands):
+        return 1
+    if not _drift(context):
+        return 1
+    report.print_step_message(context, "completions freshness passed.")
+    return 0
+
+
+def _commands(context: StepContext) -> tuple[str, ...] | None:
+    """Return the manifest's command names, or ``None`` after reporting why not."""
+    manifest = context.repo_root / _MANIFEST
+    if not manifest.is_file():
+        report.print_step_error(
+            context, f"nucleus command manifest not found: {manifest}"
+        )
+        return None
+    try:
+        document = jsonio.read(manifest)
+    except (OSError, ValueError) as error:
+        report.print_step_error(context, str(error))
+        return None
+    body = _object(document)
+    if body is None:
+        report.print_step_error(context, f"{_MANIFEST}: not a JSON object")
+        return None
+    commands = tuple(
+        item for item in _array(body.get("commands")) if isinstance(item, str) and item
+    )
+    if not commands:
+        report.print_step_error(
+            context, f"nucleus command manifest contains no commands: {manifest}"
+        )
+        return None
+    return commands
+
+
+def _manifest_matches(context: StepContext) -> bool:
+    """Check the committed manifest against its flake derivation, or the shared result."""
+    started = time.monotonic()
+    status, state = _manifest_status(context)
+    if status == "ok":
+        report.print_step_message(
+            context, "nucleus app manifest matches its flake derivation."
+        )
+    elif status == "stale":
+        report.print_step_error(
+            context,
+            "src/modules/completions/nucleus-apps.json is stale — regenerate it "
+            "from ./src#nucleus-apps",
+        )
+        return False
+    elif status == "build_failed":
+        report.print_step_error(
+            context,
+            "failed to build ./src#nucleus-apps for the generated-artifact check",
+        )
+        return False
+    else:
+        report.print_step_error(
+            context,
+            f"the shared nucleus-apps result carries unknown status '{status}'",
+        )
+        return False
+    report.print_step_message(
+        context,
+        "completions-fresh: nucleus-apps manifest build+cmp: "
+        f"{_duration(started)} ({state})",
+    )
+    return True
+
+
+def _manifest_status(context: StepContext) -> tuple[str, str]:
+    """Return the shared result, building and recording it when none exists.
+
+    ``ok``, ``stale``, and ``build_failed`` are the statuses step 03 writes and
+    this step reads; the state is ``reused`` or ``built`` for the timing line.
+    """
+    result = context.wave / _MANIFEST_RESULT
+    cached = _read_manifest_result(result)
+    if cached is not None:
+        return cached[0], "reused"
+    manifest = context.repo_root / _MANIFEST
+    # WHY a bare nix call: `run_nix` wrapped the shell step's build for parallel
+    # step children and for its eval-cache repair; this runner starts one step
+    # at a time, and a build that still hits that nix defect fails here loudly.
+    completed = process.run(
+        (
+            "nix",
+            "build",
+            "--no-link",
+            "--print-out-paths",
+            f"{context.repo_root / 'src'}#nucleus-apps",
+        ),
+        cwd=context.repo_root,
+        env=context.environment(),
+        timeout=context.remaining(),
+        check=False,
+        new_session=True,
+    )
+    report.print_step_output(context, replace(completed, stdout=""))
+    out = ""
+    if completed.ok:
+        out = completed.stdout.strip()
+        status = "ok" if _same_bytes(Path(out), manifest) else "stale"
+    else:
+        status = "build_failed"
+    _write_manifest_result(context, result, status, out)
+    return status, "built"
+
+
+def _same_bytes(built: Path, manifest: Path) -> bool:
+    """Return whether two files hold the same bytes.
+
+    A path that cannot be read is a mismatch, which is what ``cmp -s`` reported.
+    """
+    try:
+        return built.read_bytes() == manifest.read_bytes()
+    except OSError:
+        return False
+
+
+def _read_manifest_result(path: Path) -> tuple[str, str] | None:
+    """Return the recorded status and output path, or ``None`` when none is usable."""
+    try:
+        text = fs.read_text(path)
+    except OSError:
+        return None
+    status = ""
+    out = ""
+    for line in text.splitlines():
+        if line.startswith("status="):
+            status = line.removeprefix("status=")
+        elif line.startswith("out="):
+            out = line.removeprefix("out=")
+    return (status, out) if status else None
+
+
+def _write_manifest_result(
+    context: StepContext, path: Path, status: str, out: str
+) -> None:
+    """Record the shared result, reporting a write that could not complete."""
+    try:
+        fs.write_text_atomic(path, f"status={status}\nout={out}\n")
+    except OSError as error:
+        # WHY a warning: the build and comparison already answered the
+        # question; only later steps lose the chance to reuse the answer.
+        report.print_step_warning(
+            context, f"could not write the shared nucleus-apps result: {error}"
+        )
+
+
+def _generated_matches(context: StepContext) -> bool:
+    """Run the generator in check mode and report drift as a hard failure."""
+    started = time.monotonic()
+    completed = process.run(
+        ("bash", str(context.repo_root / _GENERATOR), "--check"),
+        cwd=context.repo_root,
+        env=context.environment(),
+        timeout=context.remaining(),
+        check=False,
+        new_session=True,
+    )
+    report.print_step_output(context, completed)
+    if not completed.ok:
+        report.print_step_error(
+            context,
+            "generated completions are stale — run "
+            "src/scripts/completions/gen-completions.sh to regenerate",
+        )
+        return False
+    _say_phase(context, "gen-completions.sh --check", started)
+    return True
+
+
+def _inventories(
+    context: StepContext, commands: tuple[str, ...], windows: tuple[str, ...]
+) -> bool:
+    """Check every command's zsh file and every PowerShell completer and inventory."""
+    started = time.monotonic()
+    try:
+        profile = fs.read_text(context.repo_root / _PROFILE)
+    except OSError as error:
+        report.print_step_error(context, str(error))
+        return False
+    zsh_dir = context.repo_root / _ZSH_DIR
+    for command in commands:
+        if not (zsh_dir / f"_nucleus-{command}").is_file():
+            report.print_step_error(
+                context,
+                f"missing zsh completion file src/modules/completions/zsh/_nucleus-{command}",
+            )
+            return False
+    for command in windows:
+        # Anchored at the line start: the command name alone also matches a
+        # comment or a longer command (nucleus-svc inside nucleus-service-watchdog).
+        completer = (
+            rf"^Register-ArgumentCompleter -CommandName "
+            rf"nucleus-{re.escape(command)}(?=\s|$)"
+        )
+        if re.search(completer, profile, re.MULTILINE) is None:
+            report.print_step_error(
+                context,
+                f"missing pwsh completer entry for nucleus-{command} in "
+                "src/scripts/shell/profile.ps1",
+            )
+            return False
+        pascal = _pascal_case(command)
+        # WHY require the DEFINITION: the completer body names the same
+        # variable, so a match anywhere in the file went green with nothing
+        # defining it.
+        definition = rf"^[$]nucleus{re.escape(pascal)}Flags{_BLANK}="
+        if re.search(definition, profile, re.MULTILINE) is None:
+            report.print_step_error(
+                context,
+                f"missing pwsh flag inventory $nucleus{pascal}Flags for "
+                f"nucleus-{command} in src/scripts/shell/profile.ps1",
+            )
+            return False
+    # Every referenced flag inventory must be defined: the generated region is
+    # the only definition site, so a completer naming an unemitted variable
+    # completes nothing.
+    references = sorted(set(re.findall(r"[$]nucleus[A-Za-z0-9]*Flags", profile)))
+    undefined = [
+        reference
+        for reference in references
+        if re.search(rf"^[$]{re.escape(reference[1:])}{_BLANK}=", profile, re.MULTILINE)
+        is None
+    ]
+    if undefined:
+        report.print_step_error(
+            context,
+            "profile.ps1 references flag inventories nothing defines: "
+            + " ".join(undefined),
+        )
+        return False
+    _say_phase(context, "inventory checks", started)
+    return True
+
+
+def _introspection(context: StepContext, commands: tuple[str, ...]) -> bool:
+    """Check that every ``--list-*`` a zsh file wires exists in the app's ``--help``."""
+    started = time.monotonic()
+    zsh_dir = context.repo_root / _ZSH_DIR
+    for command in commands:
+        try:
+            text = fs.read_text(zsh_dir / f"_nucleus-{command}")
+        except OSError as error:
+            report.print_step_error(context, str(error))
+            return False
+        if "_call_program" not in text:
+            continue
+        # The command's .sh is its help source, as the shell's
+        # sh_for_command always named it.
+        completed = process.run(
+            ("bash", str(context.repo_root / "scripts" / f"{command}.sh"), "--help"),
+            cwd=context.repo_root,
+            env=context.environment(),
+            timeout=context.remaining(),
+            check=False,
+            new_session=True,
+        )
+        # WHY stderr stays unread: help output is stdout-only per the
+        # output-format contract, and the exit status is the failure signal.
+        if not completed.ok:
+            report.print_step_error(
+                context, f"nucleus-{command}: --help failed during introspection"
+            )
+            return False
+        flags = sorted(set(re.findall(r"--list-[a-z0-9-]+", text)))
+        for flag in flags:
+            if flag not in completed.stdout:
+                report.print_step_error(
+                    context,
+                    f"nucleus-{command}: completion wires {flag} but --help output "
+                    "lacks it",
+                )
+                return False
+    _say_phase(context, "help/--list-* introspection", started)
+    return True
+
+
+def _providers(context: StepContext, commands: tuple[str, ...]) -> bool:
+    """Check that every dynamic completion provider command exits zero."""
+    started = time.monotonic()
+    zsh_dir = context.repo_root / _ZSH_DIR
+    for command in commands:
+        try:
+            text = fs.read_text(zsh_dir / f"_nucleus-{command}")
+        except OSError as error:
+            report.print_step_error(context, str(error))
+            return False
+        for provider in _provider_commands(text):
+            test = _repo_provider(context, provider)
+            if "$words" in test:
+                if "endpoint --list-endpoints" not in test:
+                    # A context-dependent provider with no safe concrete value
+                    # to substitute cannot be exercised here.
+                    continue
+                service = _first_service_with_endpoints(context)
+                if service is None:
+                    continue
+                test = test.replace('"$words[2]"', service).replace(
+                    "$words[2]", service
+                )
+            # Pipelines must succeed as a whole, and their output is not
+            # user-facing here: the exit status is the signal.
+            completed = process.run(
+                ("bash", "-c", test),
+                cwd=context.repo_root,
+                env=context.environment(),
+                timeout=context.remaining(),
+                check=False,
+                new_session=True,
+            )
+            if not completed.ok:
+                report.print_step_error(
+                    context,
+                    f"nucleus-{command}: completion provider command exited "
+                    f"non-zero: {test}",
+                )
+                return False
+    _say_phase(context, "provider commands", started)
+    return True
+
+
+def _repo_provider(context: StepContext, provider: str) -> str:
+    """Return ``provider`` with a leading repo ``nucleus-*`` mapped to its script.
+
+    The dev checkout is ahead of any installed binary, so the provider runs the
+    repo's own script when one exists.
+    """
+    fields = provider.split(maxsplit=1)
+    if not fields:
+        return provider
+    binary = fields[0]
+    if not binary.startswith("nucleus-"):
+        return provider
+    script = context.repo_root / "scripts" / f"{binary.removeprefix('nucleus-')}.sh"
+    if not script.is_file():
+        return provider
+    return f"bash {shlex.quote(str(script))}{provider.removeprefix(binary)}"
+
+
+def _first_service_with_endpoints(context: StepContext) -> str | None:
+    """Return a service that answers ``--list-endpoints``, or ``None``.
+
+    A listing that fails yields no candidates, which is what the shell's
+    ``|| true`` did; the probe's failure is the selection signal.
+    """
+    service_script = context.repo_root / "scripts" / "svc.sh"
+    listing = process.run(
+        ("bash", str(service_script), "--list-services"),
+        cwd=context.repo_root,
+        env=context.environment(),
+        timeout=context.remaining(),
+        check=False,
+        new_session=True,
+    )
+    if not listing.ok:
+        return None
+    for name in listing.stdout.splitlines():
+        if not name:
+            continue
+        probe = process.run(
+            ("bash", str(service_script), "endpoint", "--list-endpoints", name),
+            cwd=context.repo_root,
+            env=context.environment(),
+            timeout=context.remaining(),
+            check=False,
+            new_session=True,
+        )
+        if probe.ok:
+            return name
+    return None
+
+
+def _provider_commands(text: str) -> tuple[str, ...]:
+    """Return the provider commands a generated zsh file wires, deduplicated."""
+    found: set[str] = set()
+    for line in text.splitlines():
+        matches = list(_CALL_PROGRAM.finditer(line))
+        if matches:
+            found.add(line[matches[-1].end() :])
+    return tuple(sorted(found))
+
+
+def _pascal_case(name: str) -> str:
+    """Return the ``$nucleus<Cmd>Flags`` spelling the profile's generator emits."""
+    return "".join(part[:1].upper() + part[1:] for part in name.split("-"))
+
+
+def _drift(context: StepContext) -> bool:
+    """Compare every app's help flags with its spec flags and its pwsh parameters."""
+    started = time.monotonic()
+    spec_path = context.repo_root / _SPEC
+    if not spec_path.is_file():
+        report.print_step_error(context, f"nucleus CLI spec not found: {spec_path}")
+        return False
+    try:
+        errors = _drift_errors(context, jsonio.read(spec_path))
+    except (OSError, ValueError) as error:
+        report.print_step_error(context, str(error))
+        return False
+    if errors:
+        for line in errors:
+            report.print_step_error(context, line)
+        report.print_step_error(context, "help/spec drift detected")
+        return False
+    _say_phase(context, "help/spec drift", started)
+    return True
+
+
+def _drift_errors(context: StepContext, spec: JSON) -> tuple[str, ...]:
+    """Return every help/spec mismatch, empty when the two agree."""
+    body = _object(spec)
+    if body is None:
+        return ("CLI spec is not a JSON object",)
+    errors: list[str] = []
+    for entry in _array(body.get("apps")):
+        app = _object(entry)
+        if app is None:
+            continue
+        name = app.get("name")
+        if isinstance(name, str) and name:
+            errors.extend(_app_drift(context, name, app))
+    return tuple(errors)
+
+
+def _app_drift(context: StepContext, name: str, app: Mapping[str, JSON]) -> list[str]:
+    """Return the mismatches for one app against its own help source.
+
+    A PowerShell twin is reflected even when the POSIX help exists, because the
+    spec's Windows flags must be bindable parameters there too.
+    """
+    posix = _spec_flags(app, "posix")
+    windows = _spec_flags(app, "windows")
+    help_path = _resolve_script(context.repo_root, name, "sh")
+    ps1 = _resolve_script(context.repo_root, name, "ps1")
+    bash_error: str | None = None
+    if help_path.exists():
+        completed = process.run(
+            ("bash", str(help_path), "--help"),
+            cwd=context.repo_root,
+            env=context.environment(),
+            timeout=context.remaining(),
+            check=False,
+            new_session=True,
+        )
+        if completed.ok:
+            found = _extract_long_flags(completed.stdout + "\n" + completed.stderr)
+            errors = [
+                f"{name}: help flag {flag} missing from spec"
+                for flag in sorted(found - posix)
+            ]
+            errors += [
+                f"{name}: spec flag {flag} missing from help"
+                for flag in sorted(posix - found)
+            ]
+            if ps1.exists():
+                errors.extend(_reflection_errors(context, name, ps1, windows))
+            return errors
+        bash_error = (completed.stdout + "\n" + completed.stderr).strip()
+    if ps1.exists():
+        return _reflection_errors(context, name, ps1, windows)
+    if bash_error is not None:
+        return [f"{name}: --help failed (exit non-zero): {bash_error}"]
+    return [f"{name}: help source not found: {help_path}"]
+
+
+def _resolve_script(root: Path, name: str, extension: str) -> Path:
+    """Return the help source for ``name``, preferring where the app lives."""
+    for relative in (
+        Path("scripts") / f"{name}.{extension}",
+        _SERVICES_DIR / f"{name}.{extension}",
+    ):
+        candidate = root / relative
+        if candidate.exists():
+            return candidate
+    return root / "scripts" / f"{name}.{extension}"
+
+
+def _extract_long_flags(text: str) -> set[str]:
+    """Return every ``--long`` flag a help text advertises."""
+    found: set[str] = set()
+    for line in text.splitlines():
+        if re.match(r"^(usage|Usage):", line):
+            # Usage bracket groups, including nested [=<...>].
+            for group in re.findall(r"\[([^\]]*(?:\[[^\]]*\][^\]]*)*)\]", line):
+                found.update(re.findall(r"--[a-z0-9][a-z0-9-]*", group))
+        match = re.match(
+            r"^[ \t]*((?:-|--)[a-z0-9][a-z0-9-]*"
+            r"(?:\s*[|,]\s*(?:-|--)[a-z0-9][a-z0-9-]*)*)",
+            line,
+        )
+        if match:
+            found.update(re.findall(r"--[a-z0-9][a-z0-9-]*", match.group(1)))
+    return found
+
+
+def _spec_flag_applies(flag: Mapping[str, JSON], platform: str) -> bool:
+    """Return whether ``flag`` is declared for ``platform``, or for every platform."""
+    platforms = flag.get("platforms")
+    if platforms is None:
+        return True
+    if not isinstance(platforms, list) or not platforms:
+        return True
+    return platform in platforms
+
+
+def _spec_flags(app: Mapping[str, JSON], platform: str) -> set[str]:
+    """Return every spec long flag ``app`` declares for ``platform``."""
+    found: set[str] = set()
+    _flag_longs(app.get("globalFlags"), platform, found)
+    for subcommand in _array(app.get("subcommands")):
+        body = _object(subcommand)
+        if body is not None:
+            _flag_longs(body.get("flags"), platform, found)
+    return found
+
+
+def _flag_longs(entries: JSON, platform: str, found: set[str]) -> None:
+    """Add the long spellings ``entries`` declares for ``platform`` to ``found``."""
+    for entry in _array(entries):
+        flag = _object(entry)
+        if flag is None:
+            continue
+        long = flag.get("long")
+        if isinstance(long, str) and long and _spec_flag_applies(flag, platform):
+            found.add(long)
+
+
+def _reflection_errors(
+    context: StepContext, name: str, ps1: Path, flags: set[str]
+) -> list[str]:
+    """Return the spec flags a PowerShell twin does not bind as parameters."""
+    try:
+        tokens, count = _declared_tokens(context, ps1)
+    except _ReflectionError as error:
+        return [f"{name}: pwsh reflection failed: {error}"]
+    if count == 0:
+        return [
+            f"{name}: pwsh reflection returned no declared parameters; spec flags "
+            "cannot be verified"
+        ]
+    return [
+        f"{name}: spec flag {flag} not bindable in pwsh (missing declared "
+        "parameter/alias)"
+        for flag in sorted(flags)
+        if _norm(flag) not in tokens
+    ]
+
+
+def _declared_tokens(context: StepContext, ps1: Path) -> tuple[set[str], int]:
+    """Return the parameter names and aliases ``ps1`` binds, with the count.
+
+    WHY reflection: ``Get-Command`` is the bindability contract, so source text
+    is not evidence that a flag reaches the parameter binder.
+    """
+    if shutil.which("pwsh") is None:
+        raise _ReflectionError("pwsh is required for pwsh bindability reflection")
+    quoted = str(ps1).replace("'", "''")
+    command = (
+        "$c=Get-Command -Name '"
+        + quoted
+        + "' -ErrorAction Stop; "
+        + "@($c.Parameters.GetEnumerator() | ForEach-Object { "
+        + "[pscustomobject]@{name=$_.Key; aliases=@($_.Value.Aliases)} }) | "
+        + "ConvertTo-Json -Compress -Depth 4"
+    )
+    completed = process.run(
+        ("pwsh", "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", command),
+        cwd=context.repo_root,
+        env=context.environment(),
+        timeout=context.remaining(),
+        check=False,
+        new_session=True,
+    )
+    if not completed.ok:
+        raise _ReflectionError((completed.stdout + "\n" + completed.stderr).strip())
+    return _tokens(completed.stdout)
+
+
+def _tokens(raw_text: str) -> tuple[set[str], int]:
+    """Return the parameter tokens and their count from the reflection's JSON."""
+    raw = raw_text.strip()
+    if not raw or raw == "null":
+        document: JSON = None
+    else:
+        try:
+            document = jsonio.loads(raw, source="pwsh reflection")
+        except ValueError as error:
+            raise _ReflectionError(str(error)) from error
+    items = _reflected_items(document)
+    tokens: set[str] = set()
+    for item in items:
+        body = _object(item)
+        if body is None:
+            continue
+        name = body.get("name")
+        if isinstance(name, str) and name:
+            tokens.add(_norm(name))
+        aliases = body.get("aliases")
+        if isinstance(aliases, str) and aliases:
+            tokens.add(_norm(aliases))
+        elif isinstance(aliases, Sequence) and not isinstance(aliases, str):
+            for alias in aliases:
+                if isinstance(alias, str) and alias:
+                    tokens.add(_norm(alias))
+    return tokens, len(items)
+
+
+def _reflected_items(document: JSON) -> tuple[JSON, ...]:
+    """Return the reflection's parameter entries, one object or a list of them."""
+    if document is None:
+        return ()
+    if isinstance(document, Mapping):
+        return (document,)
+    return _array(document)
+
+
+def _norm(text: str) -> str:
+    """Return ``text`` as the reflection's parameter comparison spells it."""
+    return text.replace("-", "").lower()
+
+
+def _say_phase(context: StepContext, label: str, started: float) -> None:
+    """Report one successful phase and how long it took."""
+    report.print_step_message(
+        context, f"completions-fresh: {label}: {_duration(started)}"
+    )
+
+
+def _duration(started: float) -> str:
+    """Return the elapsed seconds in the shell's ``S.mmm s`` shape."""
+    return f"{time.monotonic() - started:.3f} s"
+
+
+def _object(value: JSON) -> Mapping[str, JSON] | None:
+    """Return ``value`` as a string-keyed object, or ``None`` when it is not one."""
+    if not isinstance(value, Mapping):
+        return None
+    # WHY the cast: narrowing the recursive `JSON` alias's `Mapping` member drops
+    # its type arguments, so name the shape the `isinstance` above just proved.
+    return cast("Mapping[str, JSON]", value)
+
+
+def _array(value: JSON) -> tuple[JSON, ...]:
+    """Return ``value`` as a tuple of elements, empty when it is not a sequence."""
+    if not isinstance(value, Sequence) or isinstance(value, str):
+        return ()
+    # WHY the cast: narrowing the recursive `JSON` alias's `Sequence` member
+    # drops its type argument, so name the shape the `isinstance` just proved.
+    return tuple(cast("Sequence[JSON]", value))

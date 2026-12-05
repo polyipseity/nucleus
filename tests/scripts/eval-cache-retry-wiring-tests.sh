@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tests: apply/check/test nix wrappers route through run_nix_with_eval_cache_repair
-# and no build-like nix invocation in the three step files bypasses run_nix.
+# and no build-like nix invocation in the remaining step files bypasses run_nix.
 set -uo pipefail
 
 SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
@@ -230,7 +230,6 @@ _wiring_assert_repair "test-lib run_nix" "max-jobs = 4" "min-free = 0"
 _wiring_begin_case step-files
 for _rel in \
   src/scripts/checks/check-steps/03-nix-flake-eval.sh \
-  src/scripts/checks/check-steps/10-completions-fresh.sh \
   src/scripts/tests/test-steps/04-system-config-eval.sh; do
   _scan_out="$HOME/wiring-scan-$_wiring_case_no-$(basename "$_rel")"
   if python3 "$_WIRING_SCAN_PY" "$REPO_ROOT/$_rel" >"$_scan_out"; then

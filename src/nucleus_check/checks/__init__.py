@@ -8,6 +8,7 @@ output, and the modules cannot drift apart.
 from nucleus_check.checks import (
     app_registry,
     code_formatting,
+    completions_fresh,
     lockfile_validation,
     powershell_lint,
     repo_policy_data,
@@ -32,6 +33,12 @@ _STEPS: tuple[tuple[int, str, Mode, StepFn], ...] = (
     (5, "Lockfile validation", Mode.ANY, lockfile_validation.run),
     (7, "Schema validation (JSON/YAML)", Mode.ANY, schema_validation.run),
     (8, "Service registry validation", Mode.FULL, service_registry.run),
+    (
+        10,
+        "Completions freshness (generated files match)",
+        Mode.FULL,
+        completions_fresh.run,
+    ),
     (
         12,
         "Repository policy (pattern-based)",
