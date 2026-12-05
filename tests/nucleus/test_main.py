@@ -5,6 +5,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from importlib import metadata
 from types import ModuleType
+from typing import cast
 
 import pytest
 
@@ -16,6 +17,9 @@ __all__ = ()
 
 """The heading that opens the command list in ``--help``."""
 _COMMAND_HEADING = "Commands:"
+
+"""The heading that opens the flag list in ``--help``."""
+_FLAG_HEADING = "Global flags, each honoured by the commands that declare it:"
 
 
 @pytest.fixture(autouse=True)
@@ -42,10 +46,13 @@ class _EntryPoint:
     """A stand-in for ``importlib.metadata.EntryPoint`` naming what it loads."""
 
     name: str
-    target: ModuleType | int
+    target: ModuleType | int | None = None
+    failure: Exception | None = None
 
-    def load(self) -> ModuleType | int:
-        """Return what the real entry point would have loaded."""
+    def load(self) -> ModuleType | int | None:
+        """Return what the real entry point would have loaded, or raise ``failure``."""
+        if self.failure is not None:
+            raise self.failure
         return self.target
 
 
@@ -91,26 +98,55 @@ def _block(text: str, heading: str) -> tuple[str, ...]:
     return tuple(block)
 
 
+def _honoured() -> frozenset[str]:
+    """Return every flag key at least one command honours."""
+    return frozenset(key for keys in COMMAND_FLAGS.values() for key in keys)
+
+
 def test_declared_flag_parses(recorder: _Recorder) -> None:
     """A flag the command declares reaches it, and dispatch returns 0."""
     assert main(["--json", "ai"]) == 0
     assert recorder.invocations == [
-        Invocation(command="ai", args=(), flags=frozenset({"json"}))
+        Invocation(command="ai", args=(), flags=frozenset({"json"}), values={})
     ]
 
 
 def test_flag_value_is_consumed(recorder: _Recorder) -> None:
-    """A value-taking flag swallows its value instead of reading it as the command."""
+    """A value-taking flag swallows its value and carries it on the invocation."""
     assert main(["--scope", "user", "logs"]) == 0
     assert recorder.invocations == [
-        Invocation(command="logs", args=(), flags=frozenset({"scope"}))
+        Invocation(
+            command="logs",
+            args=(),
+            flags=frozenset({"scope"}),
+            values={"scope": "user"},
+        )
     ]
+
+
+def test_values_holds_no_boolean_flag(recorder: _Recorder) -> None:
+    """A boolean flag is a member of ``flags`` and absent from ``values``."""
+    assert main(["--quiet", "test"]) == 0
+    invocation = recorder.invocations[0]
+    assert invocation.flags == frozenset({"quiet"})
+    assert invocation.values == {}
+
+
+def test_values_is_immutable(recorder: _Recorder) -> None:
+    """The value map cannot be changed after the parse."""
+    assert main(["--scope", "user", "logs"]) == 0
+    # WHY: the cast reaches the mutation the type system forbids, which is how
+    # this test proves the runtime guard behind the declared type.
+    values = cast("dict[str, str]", recorder.invocations[0].values)
+    with pytest.raises(TypeError):
+        values["scope"] = "system"
 
 
 def test_short_flag_parses(recorder: _Recorder) -> None:
     """A single-letter name resolves to the long flag it stands for."""
     assert main(["-q", "test"]) == 0
     assert recorder.invocations[0].flags == frozenset({"quiet"})
+    assert recorder.invocations[0].values == {}
 
 
 def test_arguments_after_the_command_are_unparsed(recorder: _Recorder) -> None:
@@ -118,6 +154,7 @@ def test_arguments_after_the_command_are_unparsed(recorder: _Recorder) -> None:
     assert main(["check", "--json", "steps", "--other"]) == 0
     assert recorder.invocations[0].args == ("--json", "steps", "--other")
     assert recorder.invocations[0].flags == frozenset()
+    assert recorder.invocations[0].values == {}
 
 
 def test_command_exit_code_passes_through(recorder: _Recorder) -> None:
@@ -129,7 +166,7 @@ def test_command_exit_code_passes_through(recorder: _Recorder) -> None:
 def test_undeclared_flag_exits_two(
     recorder: _Recorder, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A flag the command does not declare is a hard error and nothing dispatches."""
+    """A flag the command does not declare is a usage error and nothing dispatches."""
     assert main(["--force", "ai"]) == 2
     assert recorder.invocations == []
     captured = capsys.readouterr()
@@ -216,27 +253,39 @@ def test_help_never_lists_a_hidden_namespace(
     assert "run" not in names
 
 
-def test_help_lists_every_flag(
+def test_help_lists_every_flag_a_command_honours(
     recorder: _Recorder, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The flag block spells every table entry exactly once."""
+    """The flag block spells every honoured table entry exactly once."""
     assert main(["--help"]) == 0
     output = capsys.readouterr().out
-    flags = _block(
-        output, "Global flags, each honoured by the commands that declare it:"
-    )
-    assert len(flags) == len(FLAGS)
-    for flag in FLAGS.values():
+    flags = _block(output, _FLAG_HEADING)
+    assert len(flags) == len(_honoured())
+    for key in sorted(_honoured()):
+        flag = FLAGS[key]
         spelled = [line for line in flags if flag.long in line.split()]
         assert len(spelled) == 1, flag.long
         assert spelled[0].endswith(flag.description), flag.long
+    assert recorder.invocations == []
+
+
+def test_help_excludes_flags_no_command_honours(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The three retired heartbeat flags are absent from the flag block."""
+    assert main(["--help"]) == 0
+    flags = _block(capsys.readouterr().out, _FLAG_HEADING)
+    retired = tuple(FLAGS[key].long for key in sorted(set(FLAGS) - _honoured()))
+    assert retired == ("--config", "--port", "--probe")
+    for spelled in retired:
+        assert all(spelled not in line.split() for line in flags)
 
 
 def test_help_after_a_command_passes_through(recorder: _Recorder) -> None:
     """``--help`` after a command is that command's argument, not a usage request."""
     assert main(["gc", "--help"]) == 0
     assert recorder.invocations == [
-        Invocation(command="gc", args=("--help",), flags=frozenset())
+        Invocation(command="gc", args=("--help",), flags=frozenset(), values={})
     ]
 
 
@@ -246,30 +295,37 @@ def test_hidden_namespaces_dispatch_to_their_command(recorder: _Recorder) -> Non
     assert main(["apply", "internal", "post"]) == 0
     assert main(["svc", "run", "nucleus-apply"]) == 0
     assert recorder.invocations == [
-        Invocation(command="apply", args=("internal", "pre"), flags=frozenset()),
-        Invocation(command="apply", args=("internal", "post"), flags=frozenset()),
-        Invocation(command="svc", args=("run", "nucleus-apply"), flags=frozenset()),
+        Invocation(
+            command="apply", args=("internal", "pre"), flags=frozenset(), values={}
+        ),
+        Invocation(
+            command="apply", args=("internal", "post"), flags=frozenset(), values={}
+        ),
+        Invocation(
+            command="svc", args=("run", "nucleus-apply"), flags=frozenset(), values={}
+        ),
     ]
 
 
-def test_missing_entry_point_is_a_hard_error(
+def test_missing_entry_point_exits_one(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A command with no entry point exits 2 and names both it and the group."""
+    """A command with no entry point exits 1 and names both it and the group."""
     _install(monkeypatch, ())
-    assert main(["ai"]) == 2
+    assert main(["ai"]) == 1
     err = capsys.readouterr().err
+    assert err.startswith("nucleus: error: ")
     assert "'ai'" in err
     assert "nucleus.commands" in err
 
 
-def test_module_without_main_is_a_hard_error(
+def test_module_without_main_exits_one(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A module that exposes no ``main`` callable exits 2 instead of raising."""
+    """A module that exposes no ``main`` callable exits 1 instead of raising."""
     module = ModuleType("nucleus_fake")
     _install(monkeypatch, (_EntryPoint(name="ai", target=module),))
-    assert main(["ai"]) == 2
+    assert main(["ai"]) == 1
     err = capsys.readouterr().err
     assert "'ai'" in err
     assert "'main'" in err
@@ -278,7 +334,58 @@ def test_module_without_main_is_a_hard_error(
 def test_entry_point_value_must_be_a_module(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """An entry point that loads something other than a module exits 2."""
+    """An entry point that loads something other than a module exits 1."""
     _install(monkeypatch, (_EntryPoint(name="ai", target=0),))
-    assert main(["ai"]) == 2
+    assert main(["ai"]) == 1
     assert "registers int, not a module" in capsys.readouterr().err
+
+
+def test_import_failure_exits_one(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A command package that fails to import reports one line, not a traceback."""
+    _install(
+        monkeypatch,
+        (_EntryPoint(name="ai", failure=SyntaxError("invalid syntax")),),
+    )
+    assert main(["ai"]) == 1
+    err = capsys.readouterr().err
+    assert err.startswith("nucleus: error: ")
+    assert "'ai'" in err
+    assert "invalid syntax" in err
+    assert "Traceback" not in err
+
+
+def test_unreadable_entry_point_group_exits_one(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A failure reading the entry-point group reports one line, not a traceback."""
+
+    def entry_points(*, group: str) -> tuple[_EntryPoint, ...]:
+        """Fail the way a corrupted distribution metadata directory does."""
+        raise ValueError("broken metadata")
+
+    monkeypatch.setattr(metadata, "entry_points", entry_points)
+    assert main(["ai"]) == 1
+    err = capsys.readouterr().err
+    assert "broken metadata" in err
+    assert "Traceback" not in err
+
+
+def test_target_lookup_failure_exits_one(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A module whose lookup raises exits 1 with one line, not a traceback."""
+    module = ModuleType("nucleus_fake")
+
+    def explode(name: str) -> object:
+        """Fail every attribute lookup after the module's own names."""
+        raise RuntimeError(f"cannot resolve {name}")
+
+    vars(module)["__getattr__"] = explode
+    _install(monkeypatch, (_EntryPoint(name="ai", target=module),))
+    assert main(["ai"]) == 1
+    err = capsys.readouterr().err
+    assert "'ai'" in err
+    assert "cannot resolve main" in err
+    assert "Traceback" not in err

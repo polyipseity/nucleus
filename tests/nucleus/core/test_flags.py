@@ -136,6 +136,20 @@ def test_command_summaries_match_the_spec() -> None:
         assert summary == _text(apps[command]["summary"], where="apps[].summary")
 
 
+def test_only_the_retired_app_leaves_flags_unhonoured() -> None:
+    """A flag no command honours is one the retired app declares.
+
+    ``--help`` is a member of both sets; subtracting the honoured keys keeps
+    the comparison honest if a command ever stops declaring it.
+    """
+    apps = {_name(app): app for app in _apps()}
+    honoured = frozenset(key for keys in COMMAND_FLAGS.values() for key in keys)
+    retired = frozenset(
+        _long(flag).removeprefix("--") for flag in _global_flags(apps[_RETIRED_APP])
+    )
+    assert frozenset(FLAGS) - honoured == retired - honoured
+
+
 def test_flags_cover_every_long_name_the_spec_names() -> None:
     """``FLAGS`` holds every long name in the spec, keyed without the dashes."""
     declared = {_long(flag) for app in _apps() for flag in _global_flags(app)}
