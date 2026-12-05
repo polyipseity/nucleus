@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from nucleus.core.process import CommandFailed, run
+from nucleus.core.process import CommandFailed, executable, run
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -161,3 +161,12 @@ def test_run_rejects_an_empty_argv() -> None:
     """An empty argv is a caller error, reported before anything is spawned."""
     with pytest.raises(ValueError, match="argv"):
         run([])
+
+
+def test_executable_names_the_windows_program_file(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A Windows host names the ``.exe`` file; every other host keeps the name."""
+    assert executable("sops") == "sops"
+    monkeypatch.setattr(sys, "platform", "win32")
+    assert executable("sops") == "sops.exe"

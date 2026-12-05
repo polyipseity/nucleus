@@ -1,11 +1,11 @@
 """The entry point: subcommand routing, usage, and exit codes."""
 
+import sys
 from pathlib import Path
 
 import pytest
 
 from nucleus import Invocation
-from nucleus.core.platform_ import Host
 from nucleus_update import cli, context, usage
 
 """Public API of this test module (empty)."""
@@ -96,13 +96,15 @@ def test_lockfile_word_is_forwarded(
     assert seen == [("--verify",)]
 
 
-def test_windows_is_refused(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+def test_windows_export_carries_the_windows_user_root(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """The POSIX command refuses to guess what a Windows host should do."""
-    monkeypatch.setattr(cli, "current_host", lambda: Host.WINDOWS)
-    assert _invoke(monkeypatch) == 1
-    assert "use update.ps1 on Windows" in capsys.readouterr().err
+    """The exported USER root is the host's native root, Windows included."""
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "local"))
+    monkeypatch.setenv("PROGRAMDATA", str(tmp_path / "program"))
+    context.export_environment()
+    assert context.user_root() == tmp_path / "local" / "nucleus"
 
 
 def test_usage_writers_address_stdout_and_stderr(

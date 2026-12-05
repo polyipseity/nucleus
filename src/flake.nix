@@ -1068,7 +1068,6 @@
           };
           nucleus-update = nucleusApp {
             name = "update";
-            # Windows twin: scripts/update.ps1.
             # WHY the direct module call: a store tree carries no installed
             # distribution metadata for the entry-point lookup.
             pythonModules = [

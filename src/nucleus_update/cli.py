@@ -9,7 +9,6 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from nucleus import Invocation
-from nucleus.core.platform_ import Host, current_host
 from nucleus_update import console, context, flake, lockfile, usage
 
 """Public API of this module."""
@@ -19,10 +18,6 @@ __all__ = ("main",)
 def main(invocation: Invocation) -> int:
     """Run ``nucleus update`` and return its exit code, never raising."""
     try:
-        if current_host() == Host.WINDOWS:
-            console.error(
-                "nucleus update runs on macOS and NixOS; use update.ps1 on Windows"
-            )
         context.export_environment()
         return _dispatch(context.repository_root(), invocation.args)
     except console.UpdateError as error:

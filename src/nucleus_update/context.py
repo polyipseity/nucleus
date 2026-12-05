@@ -15,8 +15,9 @@ import time
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
-from nucleus.core import jsonio, process, repo
+from nucleus.core import jsonio, process, repo, roots
 from nucleus.core.jsonio import JSON
+from nucleus.core.platform_ import current_host
 from nucleus_update import console, document
 
 """Public API of this module."""
@@ -58,6 +59,8 @@ _PIN_ENV = "NUCLEUS_FLAKE_INPUTS_NIXPKGS"
 _RELEASE_AGES_ENV = "NUCLEUS_RELEASE_AGES_FILE"
 
 """The release-age registry, relative to the checkout."""
+# check-suppress:config-method: read at runtime to bound how new an input may
+# be; the file is never deployed to a host path, so no deployment method applies.
 _RELEASE_AGES_FILE = Path("src") / "modules" / "configs" / "release-ages.json"
 
 """The base Nix configuration ``merge_nix_config`` appends ``min-free = 0`` to."""
@@ -99,14 +102,16 @@ def host_name() -> str:
 
 
 def user_root() -> Path:
-    """Return the USER data root ``lib.sh`` exports, honouring its override."""
+    """Return the USER data root ``lib.sh`` exports, honouring its override.
+
+    WHY: every host's native root is already declared once in
+    :mod:`nucleus.core.roots`; a second copy here would disagree with it the
+    moment a host is added.
+    """
     override = os.environ.get(_USER_ROOT_ENV)
     if override:
         return Path(override)
-    home = Path.home()
-    if sys.platform == "darwin":
-        return home / "Library" / "Application Support" / "nucleus"
-    return home / ".local" / "share" / "nucleus"
+    return roots.defaults(current_host()).user
 
 
 def export_environment() -> None:

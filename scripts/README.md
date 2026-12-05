@@ -22,7 +22,7 @@ The flake wraps each paired `.sh` / `.ps1` pair as `nucleus-<name>` (for example
 | `nucleus-utils` | `src/nucleus_utils/` | `src/nucleus_utils/` |
 | `nucleus-svc` | `scripts/svc.sh` | `scripts/svc.ps1` |
 | `nucleus-test` | `src/nucleus_test/` | `scripts/test.ps1` |
-| `nucleus-update` | `scripts/update.sh` | `scripts/update.ps1` |
+| `nucleus-update` | `scripts/update.sh` | `src/nucleus_update/` |
 | `nucleus-vm` | `scripts/vm.sh` | `scripts/vm.ps1` |
 
 Wrappers bundle both trees so commands work from a dev checkout or an installed profile.

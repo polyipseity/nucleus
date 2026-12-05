@@ -1059,7 +1059,14 @@ if ($IsWindows) {
     # check-suppress:SuppressMessageAttribute: PSUseApprovedVerbs -- intentional: wrapper function name is the fixed nucleus CLI contract
     [System.Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseApprovedVerbs', '')]
     param()
-    Invoke-NucleusRepoScript 'scripts\update.ps1' @Args
+    $repoRoot = Resolve-NucleusRepoRoot
+    . (Join-Path $repoRoot 'src\platforms\Windows\modules\ManagedPaths.ps1')
+    $python = Get-NucleusHarnessPythonExe
+    if (-not (Test-Path -LiteralPath $python -PathType Leaf)) {
+      throw "nucleus-update: harness python not found at $python; run nucleus-apply"
+    }
+    $sourceRoot = Join-Path $repoRoot 'src'
+    & $python -c 'import sys; sys.path.insert(0, sys.argv[1]); from nucleus import Invocation; from nucleus_update import main; raise SystemExit(main(Invocation("update", tuple(sys.argv[2:]), frozenset(), {})))' $sourceRoot @Args
   }
   function nucleus-bootstrap {
     # check-suppress:SuppressMessageAttribute: PSUseApprovedVerbs -- intentional: wrapper function name is the fixed nucleus CLI contract

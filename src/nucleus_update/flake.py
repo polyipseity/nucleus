@@ -261,9 +261,14 @@ def _run_nix(arguments: Sequence[str]) -> process.Completed:
 
 def _rewrap_sops(root: Path) -> None:
     """Re-encrypt every SOPS-managed asset with the declared recipients."""
+    sops = process.executable("sops")
+    if not context.available(sops):
+        raise console.UpdateError(
+            f"{sops} is required for the update secret rewrap step"
+        )
     config = root / ".sops.yaml"
     for path in _encrypted_files(root):
-        _sops(config, path)
+        _sops(sops, config, path)
 
 
 def _encrypted_files(root: Path) -> tuple[Path, ...]:
@@ -280,10 +285,10 @@ def _encrypted_files(root: Path) -> tuple[Path, ...]:
     return tuple(path for path in (*secrets, *wallpapers) if path.is_file())
 
 
-def _sops(config: Path, path: Path) -> None:
+def _sops(sops: str, config: Path, path: Path) -> None:
     """Rewrap ``path`` in place, passing the child's status through on failure."""
     completed = process.run(
-        ("sops", "--config", str(config), "updatekeys", "--yes", str(path)),
+        (sops, "--config", str(config), "updatekeys", "--yes", str(path)),
         check=False,
     )
     sys.stdout.write(completed.stdout)

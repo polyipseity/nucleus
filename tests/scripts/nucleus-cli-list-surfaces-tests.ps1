@@ -253,7 +253,6 @@ try {
   Invoke-ListFlag 'logs.ps1 --list-logs' { & pwsh -NoProfile -File (Join-Path $repoRoot 'scripts/logs.ps1') --list-logs }
   Invoke-ListFlag 'svc.ps1 --list-services' { & pwsh -NoProfile -File (Join-Path $repoRoot 'scripts/svc.ps1') --list-services }
   Invoke-ListFlag 'test.ps1 --list-steps' { & pwsh -NoProfile -File (Join-Path $repoRoot 'scripts/test.ps1') --list-steps }
-  Invoke-ListFlag 'update.ps1 lockfile --list-sections' { & pwsh -NoProfile -File (Join-Path $repoRoot 'scripts/update.ps1') lockfile --list-sections }
 
   if (-not $IsWindows) {
     $hostName = if ((uname -s).Trim() -eq 'Darwin') { 'MacBook' } else { 'NixOS' }
@@ -282,23 +281,10 @@ try {
   Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
 }
 
-Write-Output "`n=== [5a] update section CSV parity (POSIX vs Windows) ==="
-# WHY: --list-sections is generated from one literal CSV in the Python source and
-# one in the Windows twin. Compare the declarations themselves so drift is
-# caught without depending on live output.
-$shUpdateSource = Get-Content -LiteralPath (Join-Path $repoRoot 'src/nucleus_update/sections.py') -Raw
-$ps1UpdateSource = Get-Content -LiteralPath (Join-Path $repoRoot 'scripts/update.ps1') -Raw
-$shLiteral = [regex]::Match($shUpdateSource, 'VALID_SECTIONS_CSV = \((?<body>[\s\S]*?)\n\)').Groups['body'].Value
-$shSectionCsv = (@([regex]::Matches($shLiteral, '"([^"]*)"') | ForEach-Object { $_.Groups[1].Value }) -join '')
-$ps1SectionCsv = [regex]::Match($ps1UpdateSource, 'validSectionsCsv = ''(?<csv>[^'']+)''').Groups['csv'].Value
-$csvParity = ($shSectionCsv.Length -gt 0 -and $shSectionCsv -ceq $ps1SectionCsv)
-Assert-True -cond $csvParity -name 'update.sh and update.ps1 declare the same section CSV' -detail "sh=$shSectionCsv ps1=$ps1SectionCsv"
-
-Write-Output "`n=== [5b] update no-updater warning coverage (POSIX vs Windows) ==="
+Write-Output "`n=== [5] update no-updater warning coverage ==="
 # WHY: valid sections with no updater must warn rather than silently update nothing.
-$ps1NoUpdaterCsv = [regex]::Match($ps1UpdateSource, 'if \("(?<csv>,[^"]+)" -match').Groups['csv'].Value
-Assert-True -cond ($shUpdateSource -match '"nltk"' -and $shUpdateSource -match '"qmd"') -name 'update.sh no-updater warning covers nltk and qmd' -detail 'MANUAL_SECTIONS'
-Assert-True -cond ($ps1NoUpdaterCsv -match ',nltk,' -and $ps1NoUpdaterCsv -match ',qmd,') -name 'update.ps1 no-updater warning covers nltk and qmd' -detail "list=$ps1NoUpdaterCsv"
+$shUpdateSource = Get-Content -LiteralPath (Join-Path $repoRoot 'src/nucleus_update/sections.py') -Raw
+Assert-True -cond ($shUpdateSource -match '"nltk"' -and $shUpdateSource -match '"qmd"') -name 'update no-updater warning covers nltk and qmd' -detail 'MANUAL_SECTIONS'
 
 Write-Output "`n=== [6] kebab flag binding (param-block scripts) ==="
 $kebabCases = @(

@@ -66,7 +66,7 @@ Never suppress; rename. Words ending in `s` that are inherently singular (Status
 
 **Suppression policy:** do not suppress; fix.
 
-**Reference:** `src/scripts/lib/nucleus-cli-flags.ps1`; applied in `scripts/cloud.ps1`, `scripts/gc.ps1`, `scripts/logs.ps1`, `scripts/svc.ps1`, `scripts/test.ps1`, `scripts/update.ps1`.
+**Reference:** `src/scripts/lib/nucleus-cli-flags.ps1`; applied in `scripts/cloud.ps1`, `scripts/gc.ps1`, `scripts/logs.ps1`, `scripts/svc.ps1`, `scripts/test.ps1`.
 
 ## Reference table
 

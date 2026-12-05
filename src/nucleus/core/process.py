@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 """Public API of this module."""
-__all__ = ("CommandFailed", "Completed", "run")
+__all__ = ("CommandFailed", "Completed", "executable", "run")
 
 """How long a timed-out child gets to exit after SIGTERM before SIGKILL."""
 _GRACE_SECONDS = 0.2
@@ -53,6 +53,16 @@ class CommandFailed(Exception):
         """Name the executed program and its exit status."""
         argv0 = self.completed.argv[0]
         return f"{argv0} exited with status {self.completed.returncode}"
+
+
+def executable(name: str) -> str:
+    """Return the program file ``name`` names on this host.
+
+    WHY: a Windows tool file carries ``.exe``, and only ``CreateProcess``
+    appends that extension to a bare name; an availability probe or a report
+    that received the bare name would name a different file than the spawn.
+    """
+    return f"{name}.exe" if sys.platform == "win32" else name
 
 
 def run(

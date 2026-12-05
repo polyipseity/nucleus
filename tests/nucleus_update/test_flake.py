@@ -1,6 +1,7 @@
 """The default action: the age guard, the pinned bump, and the SOPS rewrap."""
 
 import json
+import sys
 import time
 from pathlib import Path
 
@@ -311,6 +312,50 @@ def test_sops_failure_keeps_the_child_status(
         flake.run(repo, ["--no-flake"])
     assert raised.value.code == 7
     assert raised.value.reported
+
+
+def test_sops_names_the_windows_program(
+    repo: Path, runner: Runner, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A Windows host probes and spawns ``sops.exe``, never the bare name."""
+    secret = repo / "src" / "secrets" / "users" / "default.yml"
+    secret.parent.mkdir(parents=True)
+    secret.write_text("secret\n")
+    probed: list[str] = []
+
+    def which(name: str) -> str:
+        """Record the probed program name and resolve it."""
+        probed.append(name)
+        return f"/stub/{name}"
+
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(context.shutil, "which", which)
+    assert flake.run(repo, ["--no-flake"]) == 0
+    assert probed == ["sops.exe"]
+    assert runner.calls == [
+        (
+            "sops.exe",
+            "--config",
+            str(repo / ".sops.yaml"),
+            "updatekeys",
+            "--yes",
+            str(secret),
+        )
+    ]
+
+
+def test_missing_sops_stops_before_any_rewrap(
+    repo: Path, runner: Runner, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The rewrap fails by name when sops is absent, and ``--no-sops`` skips it."""
+    secret = repo / "src" / "secrets" / "users" / "default.yml"
+    secret.parent.mkdir(parents=True)
+    secret.write_text("secret\n")
+    monkeypatch.setattr(context.shutil, "which", lambda name: None)
+    with pytest.raises(console.UpdateError, match="sops is required"):
+        flake.run(repo, ["--no-flake"])
+    assert runner.calls == []
+    assert flake.run(repo, ["--no-flake", "--no-sops"]) == 0
 
 
 def test_usage_writer_goes_to_stderr(
