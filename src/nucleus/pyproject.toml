@@ -1,0 +1,24 @@
+[project]
+name = "nucleus-b948a0fa-ce82-43bd-90c7-0f49f61521ab"
+version = "0.0.0"
+requires-python = ">=3.14.0"
+description = "Nucleus core library"
+dependencies = [
+  "anyio>=4.14.1",
+  "asyncer>=0.0.18",
+  "asyncstdlib>=3.12.0",
+  "structlog>=25.1.0",
+  "httpx>=0.28.1",
+]
+
+[project.optional-dependencies]
+uvloop = [
+  "uvloop>=0.22.0; platform_system != 'Windows'",
+  "winloop>=0.6.3; platform_system == 'Windows'",
+]
+
+[project.scripts]
+nucleus = "nucleus:main"
+
+[tool.uv.build-backend]
+module-root = ""

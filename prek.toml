@@ -74,4 +74,26 @@ hooks = [
   { id = "repo-test", name = "repository tests", language = "python", always_run = true, require_serial = true, stages = [
     "pre-push",
   ], entry = "python scripts/prek-hooks.py test" },
+  # Type checkers need global context, not individual files
+  { id = "ty-check", name = "ty check", entry = "uv run --locked ty check", language = "system", types_or = [
+    "cython",
+    "pyi",
+    "python",
+  ], pass_filenames = false, always_run = true },
+  # Run all tests, not just those with changed files
+  { id = "test-pytest", name = "test with Pytest", entry = "uv run --locked pytest", language = "system", pass_filenames = false, always_run = true, stages = [
+    "pre-push",
+  ] },
 ]
+
+# Ruff linting and formatting via official pre-commit bridge
+[[repos]]
+repo = "https://github.com/astral-sh/ruff-pre-commit.git"
+rev = "0470f7c8a653e950f7cc5a653204ceb3fde4c02a"
+hooks = [{ id = "ruff-check", args = ["--fix"] }, { id = "ruff-format" }]
+
+# uv lock file check via official pre-commit bridge
+[[repos]]
+repo = "https://github.com/astral-sh/uv-pre-commit.git"
+rev = "92791afd0b37b081bdc48d250ecc6aed11b6beac"
+hooks = [{ id = "uv-lock" }]

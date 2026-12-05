@@ -1,0 +1,10 @@
+[project]
+name = "nucleus-test-b948a0fa-ce82-43bd-90c7-0f49f61521ab"
+version = "0.0.0"
+requires-python = ">=3.14.0"
+
+[project.entry-points."nucleus.commands"]
+test = "nucleus_test:register"
+
+[tool.uv.build-backend]
+module-root = ""

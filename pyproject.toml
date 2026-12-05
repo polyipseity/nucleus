@@ -1,0 +1,70 @@
+[build-system]
+requires = ["uv_build>=0.11.0,<0.12"]
+build-backend = "uv_build"
+
+[tool.uv.workspace]
+members = [
+  "src/nucleus",
+  "src/nucleus_ai",
+  "src/nucleus_apply",
+  "src/nucleus_bootstrap",
+  "src/nucleus_check",
+  "src/nucleus_cloud",
+  "src/nucleus_config",
+  "src/nucleus_gc",
+  "src/nucleus_logs",
+  "src/nucleus_svc",
+  "src/nucleus_test",
+  "src/nucleus_update",
+  "src/nucleus_utils",
+  "src/nucleus_vm",
+]
+
+[tool.uv]
+add-bounds = "exact"
+exclude-newer = "P5D"
+package = true
+required-version = ">=0.11.0"
+
+[dependency-groups]
+dev = [
+  "hypothesis>=6.151.0",
+  "prek>=0.3.0",
+  "pytest>=9.0.0",
+  "pytest-cov>=7.0.0",
+  "pytest-xdist>=3.8.0",
+  "ruff>=0.15.0",
+  "rumdl>=0.1.20",
+  "ty>=0.0.31",
+]
+
+[tool.ruff]
+line-length = 88
+
+[tool.ruff.lint]
+extend-select = ["I", "PLC0415"]
+
+[tool.pytest.ini_options]
+addopts = [
+  "--cov=./",
+  "--cov-report=term-missing",
+  "--dist=loadscope",
+  "-n=auto",
+  "--strict-markers",
+]
+testpaths = [".agents/skills/**/tests_*", "tests"]
+python_files = "test_*.py"
+
+[tool.ty.environment]
+python-platform = "all"
+
+[tool.ty.rules]
+all = "error"
+
+[tool.ty.src]
+exclude = [
+  "**/node_modules",
+  "**/__pycache__",
+  "**/.*",
+  ".venv",
+]
