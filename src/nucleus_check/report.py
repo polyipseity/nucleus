@@ -9,6 +9,7 @@ formats are the ones in ``src/scripts/lib/step-runner.sh`` and
 
 import sys
 from collections.abc import Sequence
+from typing import TextIO
 
 from nucleus.core.output import (
     Level,
@@ -30,11 +31,18 @@ __all__ = (
     "print_step_error",
     "print_step_message",
     "print_step_output",
+    "print_step_warning",
     "print_summary",
 )
 
 """The label every line this command writes carries."""
 _COMMAND = "check"
+
+
+def _write(stream: TextIO, text: str) -> None:
+    """Write ``text`` and flush it, so a step's two streams keep their order."""
+    stream.write(text)
+    stream.flush()
 
 
 def print_header(step: Step, paint: Palette, *, state: str | None = None) -> None:
@@ -47,7 +55,7 @@ def print_header(step: Step, paint: Palette, *, state: str | None = None) -> Non
     """
     title = f"[{step.number:02d}] {step.name}"
     suffix = "" if state is None else f" {state}"
-    sys.stdout.write("\n" + format_section(title, paint=paint) + suffix + "\n")
+    _write(sys.stdout, "\n" + format_section(title, paint=paint) + suffix + "\n")
 
 
 def print_step_message(
@@ -61,7 +69,7 @@ def print_step_message(
     """
     active = paint if paint is not None else palette()
     line = format_message(_COMMAND, message, paint=active)
-    sys.stdout.write(format_step_marker(context.number, line, paint=active) + "\n")
+    _write(sys.stdout, format_step_marker(context.number, line, paint=active) + "\n")
 
 
 def print_step_error(
@@ -70,7 +78,16 @@ def print_step_error(
     """Write one F2 line carrying an F1 error, on stderr where errors belong."""
     active = paint if paint is not None else palette()
     line = format_message(_COMMAND, message, level=Level.ERROR, paint=active)
-    sys.stderr.write(format_step_marker(context.number, line, paint=active) + "\n")
+    _write(sys.stderr, format_step_marker(context.number, line, paint=active) + "\n")
+
+
+def print_step_warning(
+    context: StepContext, message: str, *, paint: Palette | None = None
+) -> None:
+    """Write one F2 line carrying an F1 warning, on stderr where warnings belong."""
+    active = paint if paint is not None else palette()
+    line = format_message(_COMMAND, message, level=Level.WARNING, paint=active)
+    _write(sys.stderr, format_step_marker(context.number, line, paint=active) + "\n")
 
 
 def print_step_output(
@@ -88,7 +105,7 @@ def print_step_output(
     ):
         for line in text.splitlines():
             marker = format_step_marker(context.number, line, paint=active)
-            stream.write(marker + "\n")
+            _write(stream, marker + "\n")
 
 
 def print_summary(
@@ -96,10 +113,10 @@ def print_summary(
 ) -> None:
     """Write the F4 table, the two totals, and the run's closing verdict."""
     ordered = sorted(outcomes, key=lambda outcome: outcome.step.number)
-    sys.stdout.write("\n")
+    _write(sys.stdout, "\n")
     for outcome in ordered:
-        sys.stdout.write(_row(outcome, paint) + "\n")
-    sys.stdout.write("\n")
+        _write(sys.stdout, _row(outcome, paint) + "\n")
+    _write(sys.stdout, "\n")
     total = sum(
         outcome.seconds for outcome in ordered if outcome.status is not Status.SKIP
     )
@@ -107,7 +124,7 @@ def print_summary(
         ("  sum of steps:", total),
         ("  wall clock:  ", wall_seconds),
     ):
-        sys.stdout.write(f"{paint.paint(Style.DIM, label)} {_duration(seconds):>8}\n")
+        _write(sys.stdout, f"{paint.paint(Style.DIM, label)} {_duration(seconds):>8}\n")
     sys.stdout.write("\n")
     failed = [
         str(outcome.step.number) for outcome in ordered if outcome.status is Status.FAIL

@@ -527,6 +527,7 @@ def test_the_table_declares_the_scope_each_step_runs_in() -> None:
         7: Mode.ANY,
         8: Mode.FULL,
         12: Mode.ANY,
+        13: Mode.ANY,
         15: Mode.FULL,
     }
 

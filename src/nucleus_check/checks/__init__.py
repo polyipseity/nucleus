@@ -10,6 +10,7 @@ from nucleus_check.checks import (
     code_formatting,
     lockfile_validation,
     powershell_lint,
+    repo_policy_data,
     repo_policy_pattern,
     schema_validation,
     service_registry,
@@ -36,6 +37,12 @@ _STEPS: tuple[tuple[int, str, Mode, StepFn], ...] = (
         "Repository policy (pattern-based)",
         Mode.ANY,
         repo_policy_pattern.run,
+    ),
+    (
+        13,
+        "Repository policy (data-driven)",
+        Mode.ANY,
+        repo_policy_data.run,
     ),
     (15, "App auto-start registry validation", Mode.FULL, app_registry.run),
 )

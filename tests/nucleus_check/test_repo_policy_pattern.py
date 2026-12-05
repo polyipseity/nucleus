@@ -115,7 +115,7 @@ def _config_fixture(root: Path) -> None:
     _write(root, "src/modules/configs/release-ages.json", "{}\n")
     _write(
         root,
-        "src/scripts/checks/check-steps/13-repo-policy-data.sh",
+        "src/scripts/checks/check-steps/13-repo-policy-data.ps1",
         '_ra="src/modules/configs/release-ages.json"\n',
     )
     _write(root, ".agents/prompts/one.prompt.md", "Do the thing with $1.\n")
@@ -179,7 +179,7 @@ def test_step_12_passes_an_annotated_reference(
     _config_fixture(tmp_path)
     _write(
         tmp_path,
-        "src/scripts/checks/check-steps/13-repo-policy-data.sh",
+        "src/scripts/checks/check-steps/13-repo-policy-data.ps1",
         '_ra="src/modules/configs/release-ages.json"'
         " # check-suppress:config-method: method 1\n",
     )

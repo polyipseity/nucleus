@@ -33,13 +33,6 @@ class Finding:
     message: str
     line: int | None = None
 
-    @property
-    def reference(self) -> str:
-        """Return the ``path:line`` a reader jumps to, or ``path`` for a whole file."""
-        if self.line is None:
-            return self.path
-        return f"{self.path}:{self.line}"
-
 
 @dataclass(frozen=True, slots=True)
 class Totals:

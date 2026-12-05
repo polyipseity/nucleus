@@ -38,7 +38,7 @@ def test_discovery_ignores_twins_helpers_and_unnumbered_files(tmp_path: Path) ->
     """A PowerShell twin, a helper, and an unnumbered step are not discovered."""
     write_step(tmp_path, "01-step.sh", name="Step", function="run_step")
     (tmp_path / "01-step.ps1").write_text("", encoding="utf-8")
-    (tmp_path / "repository-policy.awk").write_text("", encoding="utf-8")
+    (tmp_path / "helper-program.awk").write_text("", encoding="utf-8")
     (tmp_path / "helper.sh").write_text("", encoding="utf-8")
 
     steps = discover(tmp_path)
