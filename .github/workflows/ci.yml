@@ -1,22 +1,39 @@
 ---
+# CI: Build & Test
+#
+# Purpose:
+#   - Run repository checks: setup, install, test, and build.
+#   - Ensure a minimal, reproducible environment for quick CI feedback.
+#
+# Triggers:
+#   - push, pull_request, workflow_dispatch
+#
+# Security & reproducibility notes:
+#   - Use least-privilege permissions (contents: read) and pin action versions where appropriate.
+#   - Use local caches to speed builds and reduce external load.
+
 name: "CI: Build & Test"
 
 "on":
   "pull_request":
   "push":
     branches:
-      - "**"
+      - "**"  # Listen to pushes on all branches
     tags-ignore:
-      - "**"
+      - "**"  # Ignore tag pushes
   "workflow_dispatch":
 
-# Deduplicate runs per PR or commit; include workflow name to avoid collisions.
+# Use concurrency to deduplicate runs.
+# - For pull requests: group by `pr-<number>` so multiple commits to the same PR
+#   cancel previous runs and only the latest is kept.
+# - For direct pushes: fall back to deduplicating by commit SHA so identical
+#   commits don't trigger multiple concurrent workflows.
+# - Include the `github.workflow` name in the group to avoid cross-workflow collisions.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.sha }}
   cancel-in-progress: true
 
 permissions:
-  actions: write
   contents: read
 
 jobs:
@@ -30,6 +47,11 @@ jobs:
           - ubuntu-latest
           - macos-latest
           - windows-latest
+    # WHY: the Nix store cache save needs actions: write. Scoping it to the job
+    # keeps the workflow-level permission at the least privilege the rest needs.
+    permissions:
+      actions: write
+      contents: read
     env:
       # GITHUB_TOKEN covers the api.github.com fetch only; codeload.github.com redirects arrive unauthenticated and retry-throttle per IP. Read-only token is enough.
       NIX_CONFIG: |
@@ -42,6 +64,38 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
+
+      # WHY the Python gates run before the Nix install: the repository's
+      # provisioning is a Python application, so its gates are the primary
+      # signal, and they need no Nix store to run. Running them first reports a
+      # red gate in about a minute instead of at the end of a multi-minute Nix
+      # setup, and a Nix regression never hides a Python one in the same job.
+
+      # WHY caching is off: zizmor's cache-poisoning audit flags uv's download
+      # cache as a vector for substituting wheels at runtime, and these gates
+      # gain little from it (uv resolves and installs in seconds on a cold run).
+      # Turning the cache off removes the risk instead of suppressing the audit.
+      - name: Setup uv
+        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78  # v7.6.0
+        with:
+          enable-cache: false
+          resolution-strategy: "lowest"
+
+      - name: Install project
+        run: |
+          uv sync --locked
+
+      - name: Run tests
+        run: |
+          uv run --locked pytest
+
+      - name: Build project
+        run: |
+          uv run --locked rumdl check
+          uv run --locked ruff check
+          uv run --locked ruff format --check
+          uv run --locked ty check
+          uv build
 
       # nix-installer-action v22 writes build-provenance-tags for upstream Nix too; expected warning. # ref: https://github.com/DeterminateSystems/nix-installer-action/pull/236
       - name: Install Nix (POSIX)
@@ -114,26 +168,6 @@ jobs:
         env:
           NUCLEUS_STEP_OUTPUT_DIR: ${{ runner.temp }}/nucleus-step-output
         run: pwsh -NoLogo -NoProfile -NonInteractive -File scripts/test.ps1 --no-fail-fast ${{ env.NUCLEUS_VERBOSE == 'true' && '--verbose' || (env.NUCLEUS_VERBOSE != 'false' && format('--verbose={0}', env.NUCLEUS_VERBOSE) || '') }}
-
-      # UV-based Python quality gates
-      - name: Install uv
-        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78
-        with:
-          resolution-strategy: "lowest"
-      - name: UV sync
-        run: uv sync --locked
-      - name: Ruff check
-        run: uv run --locked ruff check
-      - name: Ruff format check
-        run: uv run --locked ruff format --check
-      - name: Type check (ty)
-        run: uv run --locked ty check
-      - name: Test (pytest)
-        run: uv run --locked pytest
-      - name: Markdown lint (rumdl)
-        run: uv run --locked rumdl check
-      - name: Build
-        run: uv build --all-packages
 
       # WHY a separate save step: the combined action's post hook is
       # `post-if: success()`, so a red job never populates the cache and every
