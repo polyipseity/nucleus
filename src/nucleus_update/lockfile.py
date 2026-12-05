@@ -205,3 +205,5 @@ def _apply(name: str, root: Path, state: updaters.State) -> None:
             updaters.nixos_iso(state)
         case "vm-setup.tart-images":
             updaters.tart_images(state)
+        case _:
+            raise console.UpdateError(f"lockfile section '{name}' has no updater")

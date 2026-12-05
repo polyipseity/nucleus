@@ -2,18 +2,21 @@
 
 The shell guarded nixpkgs to one move per release-age window, queried GitHub for
 the newest eligible ``nixos-unstable`` commit, and pinned the flake input to it
-so no other input moved. Both stages stay independently skippable, and each
-child runs from an argv sequence with ``NIX_CONFIG`` and ``NIX_PATH`` set the way
-``run_nix`` set them.
+so no other input moved. The child writes the whole lock to a temporary path
+because ``--override-input`` implies ``--no-write-lock-file``; the pin is
+checked, reported, and only then installed atomically. Both stages stay
+independently skippable, and each child runs from an argv sequence with
+``NIX_CONFIG`` and ``NIX_PATH`` set the way ``run_nix`` set them.
 """
 
 import re
 import sys
+import tempfile
 from collections.abc import Sequence
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import jsonio, process
+from nucleus.core import fs, jsonio, process
 from nucleus.core.jsonio import JSON
 from nucleus_update import console, context, document, usage
 
@@ -31,6 +34,9 @@ _COMMITS_URL = (
     "https://api.github.com/repos/NixOS/nixpkgs/commits"
     "?sha=nixos-unstable&until={cutoff}&per_page=1"
 )
+
+"""The root flake input the update pins."""
+_INPUT = "nixpkgs"
 
 """The flake-input URL the update pins."""
 _NIXPKGS_INPUT = "github:NixOS/nixpkgs/{revision}"
@@ -78,42 +84,78 @@ def run(root: Path, arguments: Sequence[str]) -> int:
 
 def _update_flake_inputs(root: Path, *, force: bool) -> bool:
     """Pin nixpkgs to the newest eligible commit and return whether the stage passed."""
-    if not force and not _guard_nixpkgs_age(root):
+    lock_path = root / _FLAKE_LOCK
+    before = _read_lock(lock_path)
+    if not force and not _guard_nixpkgs_age(root, before):
         return False
     revision = _latest_eligible(root)
     if revision is None:
         return False
     console.notice(f"pinning nixpkgs to {revision}")
-    completed = _run_nix(
-        (
-            "flake",
-            "lock",
-            "--override-input",
-            "nixpkgs",
-            _NIXPKGS_INPUT.format(revision=revision),
-            "--flake",
-            str(root / "src"),
+    with tempfile.TemporaryDirectory(prefix="nucleus-update-") as directory:
+        produced = Path(directory) / "flake.lock"
+        # WHY the output file: --override-input implies --no-write-lock-file, so
+        # the child must be told where to write; a temporary path keeps the
+        # checked-in lock untouched until the pin has been verified.
+        completed = _run_nix(
+            (
+                "flake",
+                "lock",
+                "--override-input",
+                _INPUT,
+                _NIXPKGS_INPUT.format(revision=revision),
+                "--output-lock-file",
+                str(produced),
+                str(root / "src"),
+            )
         )
-    )
-    output = (completed.stdout + completed.stderr).rstrip("\n")
-    if completed.ok:
+        output = (completed.stdout + completed.stderr).rstrip("\n")
+        if not completed.ok:
+            sys.stderr.write(f"{output}\n")
+            if _TRANSIENT.search(output):
+                console.error_line(
+                    "flake update failed due to transient fetch/rate-limit error"
+                )
+            else:
+                console.error_line("flake update failed")
+            return False
         if output:
             sys.stdout.write(f"{output}\n")
-        return True
-    sys.stderr.write(f"{output}\n")
-    if _TRANSIENT.search(output):
+        if not produced.is_file():
+            console.error_line("nix flake lock exited 0 but wrote no lock file")
+            return False
+        return _install_pin(lock_path, produced, before, revision)
+
+
+def _install_pin(
+    lock_path: Path, produced: Path, before: document.Object, revision: str
+) -> bool:
+    """Verify the produced lock pins nixpkgs, report the move, and install it.
+
+    A child that exits 0 without honouring the override leaves the checked-in
+    lock untouched, so the run fails instead of reporting work it did not do.
+    """
+    after = _read_lock(produced)
+    pinned = _revision(after, _INPUT)
+    if pinned != revision:
         console.error_line(
-            "flake update failed due to transient fetch/rate-limit error"
+            "nix flake lock exited 0 but pinned "
+            f"nixpkgs to {pinned or 'nothing'}, not {revision}"
         )
+        return False
+    previous = _revision(before, _INPUT)
+    if previous == revision:
+        console.say(f"nixpkgs already pinned to {revision}")
     else:
-        console.error_line("flake update failed")
-    return False
+        console.say(f"nixpkgs {previous or 'unpinned'} -> {revision}")
+    fs.write_text_atomic(lock_path, fs.read_text(produced))
+    return True
 
 
-def _guard_nixpkgs_age(root: Path) -> bool:
+def _guard_nixpkgs_age(root: Path, lock: document.Object) -> bool:
     """Return whether the pinned nixpkgs commit is old enough to move again."""
     threshold = context.release_age(root, "nixpkgs", default=_NIXPKGS_RELEASE_AGE)
-    age = context.now() - _pinned_timestamp(root)
+    age = context.now() - _pinned_timestamp(root / _FLAKE_LOCK, lock)
     if age < threshold:
         console.error_line(
             f"nixpkgs guard: pinned commit is {age // 86400}d old, minimum is "
@@ -123,21 +165,56 @@ def _guard_nixpkgs_age(root: Path) -> bool:
     return True
 
 
-def _pinned_timestamp(root: Path) -> int:
-    """Return the pinned nixpkgs commit's ``lastModified``, or zero when unreadable."""
+def _read_lock(path: Path) -> document.Object:
+    """Read a flake lock, naming the file and the problem when it cannot be read."""
+    # WHY: the release-age guard must fail closed. A lock it cannot read or
+    # parse stops the run; an epoch fallback would pass every age check.
     try:
-        lock = jsonio.read(root / _FLAKE_LOCK)
-    except OSError, ValueError:
-        return 0
-    nodes = document.member(lock, "nodes")
-    for name in ("nixpkgs_4", "nixpkgs"):
-        value = document.member(
-            document.member(document.member(nodes, name), "locked"), "lastModified"
+        text = fs.read_text(path)
+    except OSError as error:
+        raise console.UpdateError(f"cannot read {path}: {error}") from error
+    try:
+        parsed = jsonio.loads(text, source=f"flake lock {path}")
+    except ValueError as error:
+        raise console.UpdateError(str(error)) from error
+    lock = document.as_object(parsed)
+    if lock is None:
+        raise console.UpdateError(f"flake lock {path}: not a JSON object")
+    return lock
+
+
+def _locked_input(path: Path, lock: document.Object, name: str) -> document.Object:
+    """Return the ``locked`` attributes of the root input named ``name``."""
+    inputs = document.deep(lock, "nodes", "root", "inputs")
+    node_id = document.member(inputs, name)
+    if not isinstance(node_id, str):
+        raise console.UpdateError(f"flake lock {path}: no root input '{name}'")
+    locked = document.deep(lock, "nodes", node_id, "locked")
+    if locked is None:
+        raise console.UpdateError(f"flake lock {path}: input '{name}' is not locked")
+    return locked
+
+
+def _revision(lock: document.Object, name: str) -> str | None:
+    """Return the revision the root input ``name`` pins, or ``None``."""
+    inputs = document.deep(lock, "nodes", "root", "inputs")
+    node_id = document.member(inputs, name)
+    if not isinstance(node_id, str):
+        return None
+    revision = document.member(document.deep(lock, "nodes", node_id, "locked"), "rev")
+    return revision if isinstance(revision, str) else None
+
+
+def _pinned_timestamp(path: Path, lock: document.Object) -> int:
+    """Return the pinned nixpkgs commit's ``lastModified``."""
+    value = document.member(_locked_input(path, lock, _INPUT), "lastModified")
+    if isinstance(value, bool) or not isinstance(value, int):
+        # WHY: the same guard has no fallback timestamp. Without
+        # ``lastModified`` the run must stop instead of reading as very old.
+        raise console.UpdateError(
+            f"flake lock {path}: nixpkgs has no integer 'lastModified'"
         )
-        if isinstance(value, bool) or not isinstance(value, int):
-            continue
-        return value
-    return 0
+    return value
 
 
 def _latest_eligible(root: Path) -> str | None:

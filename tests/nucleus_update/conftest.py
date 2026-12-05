@@ -6,7 +6,7 @@ tool, a real lockfile, or the repository checkout.
 """
 
 import json
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import cast
@@ -29,15 +29,19 @@ class Runner:
     answers: dict[tuple[str, ...], Completed] = field(default_factory=dict)
     environments: list[dict[str, str] | None] = field(default_factory=list)
     real: bool = False
+    hook: Callable[[tuple[str, ...]], None] | None = None
 
     def __call__(self, argv: list[str], **kwargs: object) -> Completed:
-        """Record one call and answer it from the table.
+        """Record one call, run the test's hook, and answer it from the table.
 
         ``diff`` runs for real unless a test answers it: it is local, read-only,
-        and its output is what ``--verify`` prints.
+        and its output is what ``--verify`` prints. ``hook`` lets a test write a
+        file that a child with an unpredictable argv is expected to produce.
         """
         command = tuple(argv)
         self.calls.append(command)
+        if self.hook is not None:
+            self.hook(command)
         if self.real and command[0] == "diff" and command not in self.answers:
             return _REAL_RUN(command, check=False)
         environment = kwargs.get("env")

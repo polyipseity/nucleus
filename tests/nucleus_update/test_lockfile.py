@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from nucleus_update import console, lockfile, sections
+from nucleus_update import console, lockfile, sections, updaters
 from tests.nucleus_update.conftest import Runner
 
 """Public API of this test module (empty)."""
@@ -15,6 +15,12 @@ __all__ = ()
 def _read(path: Path) -> dict:
     """Return the lockfile as the test wrote or the command rewrote it."""
     return json.loads(path.read_text())
+
+
+def test_unknown_pipeline_name_is_an_error(repo: Path) -> None:
+    """A name with no updater arm fails instead of silently doing nothing."""
+    with pytest.raises(console.UpdateError, match="no updater"):
+        lockfile._apply("bogus", repo, updaters.State(document={"bun": {}}))
 
 
 def test_list_sections_prints_one_name_per_line(

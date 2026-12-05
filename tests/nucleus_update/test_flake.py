@@ -13,6 +13,26 @@ from tests.nucleus_update.conftest import Runner
 __all__ = ()
 
 
+def _lock(*, revision: str = "old", modified: int = 0) -> str:
+    """Return a flake lock whose root ``nixpkgs`` input pins ``revision``."""
+    return json.dumps(
+        {
+            "nodes": {
+                "nixpkgs_4": {"locked": {"lastModified": modified, "rev": revision}},
+                "root": {"inputs": {"nixpkgs": "nixpkgs_4"}},
+            },
+            "root": "root",
+            "version": 7,
+        }
+    )
+
+
+def _write_output_lock(argv: tuple[str, ...], *, revision: str) -> None:
+    """Write the lock a working ``nix`` child would have produced."""
+    index = argv.index("--output-lock-file")
+    Path(argv[index + 1]).write_text(_lock(revision=revision))
+
+
 def test_help_prints_the_usage(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
     """The update help is the top-level usage text."""
     assert flake.run(repo, ["--help"]) == 0
@@ -42,15 +62,52 @@ def test_guard_refuses_a_young_pin(
 ) -> None:
     """A pin inside the 14-day window stops the run before any query."""
     lock = repo / "src" / "flake.lock"
-    lock.write_text(
-        json.dumps(
-            {"nodes": {"nixpkgs_4": {"locked": {"lastModified": int(time.time())}}}}
-        )
-    )
+    lock.write_text(_lock(revision="old", modified=int(time.time())))
     assert flake.run(repo, []) == 1
     captured = capsys.readouterr()
     assert "nixpkgs guard: pinned commit is 0d old, minimum is 14d" in captured.err
     assert "Use --force to bypass." in captured.err
+    assert runner.calls == []
+
+
+def test_unreadable_lock_stops_the_guard(repo: Path, runner: Runner) -> None:
+    """An unreadable lock fails, naming the file, instead of reading as epoch."""
+    (repo / "src" / "flake.lock").mkdir()
+    with pytest.raises(console.UpdateError) as raised:
+        flake.run(repo, [])
+    assert "cannot read" in str(raised.value)
+    assert "src/flake.lock" in str(raised.value)
+    assert raised.value.code == 1
+    assert runner.calls == []
+
+
+def test_malformed_lock_stops_the_guard(repo: Path, runner: Runner) -> None:
+    """A corrupt lock fails, naming the file and the parse error."""
+    (repo / "src" / "flake.lock").write_text('{"nodes":')
+    with pytest.raises(console.UpdateError) as raised:
+        flake.run(repo, [])
+    assert "invalid JSON" in str(raised.value)
+    assert "src/flake.lock" in str(raised.value)
+    assert raised.value.code == 1
+    assert runner.calls == []
+
+
+def test_lock_without_a_timestamp_stops_the_guard(repo: Path, runner: Runner) -> None:
+    """A lock whose nixpkgs node lost ``lastModified`` cannot be gated."""
+    (repo / "src" / "flake.lock").write_text(
+        json.dumps(
+            {
+                "nodes": {
+                    "nixpkgs": {"locked": {"rev": "old"}},
+                    "root": {"inputs": {"nixpkgs": "nixpkgs"}},
+                }
+            }
+        )
+    )
+    with pytest.raises(console.UpdateError) as raised:
+        flake.run(repo, [])
+    assert "lastModified" in str(raised.value)
+    assert "src/flake.lock" in str(raised.value)
     assert runner.calls == []
 
 
@@ -63,37 +120,75 @@ def test_force_skips_the_guard(
 ) -> None:
     """``--force`` reaches the bump even when the pin is fresh."""
     lock = repo / "src" / "flake.lock"
-    lock.write_text(
-        json.dumps(
-            {"nodes": {"nixpkgs": {"locked": {"lastModified": int(time.time())}}}}
-        )
-    )
+    lock.write_text(_lock(revision="old", modified=int(time.time())))
     monkeypatch.setenv("NUCLEUS_FLAKE_INPUTS_NIXPKGS", "/nix/store/pinned-nixpkgs")
     monkeypatch.setattr(flake, "_latest_eligible", lambda root: "abc123")
+    runner.hook = lambda argv: _write_output_lock(argv, revision="abc123")
     assert flake.run(repo, ["--force"]) == 0
-    assert runner.called(
-        "nix",
-        "--option",
-        "warn-dirty",
-        "false",
-        "flake",
-        "lock",
-        "--override-input",
-        "nixpkgs",
-        "github:NixOS/nixpkgs/abc123",
-        "--flake",
-        str(repo / "src"),
+    call = runner.calls[0]
+    assert call[:2] == ("nix", "--option")
+    assert call[4:7] == ("flake", "lock", "--override-input")
+    assert call[7] == "nixpkgs"
+    assert call[8] == "github:NixOS/nixpkgs/abc123"
+    assert call[9] == "--output-lock-file"
+    assert call[11] == str(repo / "src")
+    captured = capsys.readouterr()
+    assert "pinning nixpkgs to abc123" in captured.out
+    assert "nixpkgs old -> abc123" in captured.out
+    assert "update: done" in captured.out
+    assert json.loads(lock.read_text())["nodes"]["nixpkgs_4"]["locked"]["rev"] == (
+        "abc123"
     )
-    assert "pinning nixpkgs to abc123" in capsys.readouterr().out
+
+
+def test_child_that_writes_no_lock_fails(
+    repo: Path,
+    runner: Runner,
+    commands: set[str],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """An exit 0 without a produced lock is a failure, never a done line."""
+    (repo / "src" / "flake.lock").write_text(_lock(modified=0))
+    monkeypatch.setenv("NUCLEUS_FLAKE_INPUTS_NIXPKGS", "/nix/store/pinned-nixpkgs")
+    monkeypatch.setattr(flake, "_latest_eligible", lambda root: "abc123")
+    assert flake.run(repo, ["--no-sops"]) == 1
+    captured = capsys.readouterr()
+    assert "nix flake lock exited 0 but wrote no lock file" in captured.err
+    assert "done" not in captured.out
+
+
+def test_child_that_keeps_the_old_pin_fails(
+    repo: Path,
+    runner: Runner,
+    commands: set[str],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A produced lock still on the old pin leaves the checked-in lock alone."""
+    lock = repo / "src" / "flake.lock"
+    lock.write_text(_lock(revision="old", modified=0))
+    monkeypatch.setenv("NUCLEUS_FLAKE_INPUTS_NIXPKGS", "/nix/store/pinned-nixpkgs")
+    monkeypatch.setattr(flake, "_latest_eligible", lambda root: "abc123")
+    runner.hook = lambda argv: _write_output_lock(argv, revision="old")
+    assert flake.run(repo, ["--no-sops"]) == 1
+    captured = capsys.readouterr()
+    assert "pinned nixpkgs to old, not abc123" in captured.err
+    assert "done" not in captured.out
+    assert json.loads(lock.read_text())["nodes"]["nixpkgs_4"]["locked"]["rev"] == (
+        "old"
+    )
 
 
 def test_nix_child_gets_the_merged_configuration(
     repo: Path, runner: Runner, commands: set[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """``NIX_CONFIG`` disables automatic GC and ``NIX_PATH`` names the pin."""
+    (repo / "src" / "flake.lock").write_text(_lock(modified=0))
     monkeypatch.setenv("NIX_CONFIG", "extra-setting = true")
     monkeypatch.setenv("NUCLEUS_FLAKE_INPUTS_NIXPKGS", "/nix/store/pinned-nixpkgs")
     monkeypatch.setattr(flake, "_latest_eligible", lambda root: "abc123")
+    runner.hook = lambda argv: _write_output_lock(argv, revision="abc123")
     assert flake.run(repo, ["--no-sops"]) == 0
     environment = runner.environments[0]
     assert environment is not None
@@ -110,23 +205,15 @@ def test_transient_fetch_failure_is_named(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """A rate limit gets its own message instead of a generic failure."""
+    (repo / "src" / "flake.lock").write_text(_lock(modified=0))
     monkeypatch.setenv("NUCLEUS_FLAKE_INPUTS_NIXPKGS", "/nix/store/pinned-nixpkgs")
     monkeypatch.setattr(flake, "_latest_eligible", lambda root: "abc123")
-    runner.answer(
-        "nix",
-        "--option",
-        "warn-dirty",
-        "false",
-        "flake",
-        "lock",
-        "--override-input",
-        "nixpkgs",
-        "github:NixOS/nixpkgs/abc123",
-        "--flake",
-        str(repo / "src"),
-        stderr="error: API rate limit exceeded\n",
-        returncode=1,
-    )
+
+    def fail(argv: tuple[str, ...]) -> None:
+        """Answer this exact child with the transient GitHub failure."""
+        runner.answer(*argv, stderr="error: API rate limit exceeded\n", returncode=1)
+
+    runner.hook = fail
     assert flake.run(repo, ["--no-sops"]) == 1
     captured = capsys.readouterr()
     assert "API rate limit exceeded" in captured.err
