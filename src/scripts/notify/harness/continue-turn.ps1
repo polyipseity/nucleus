@@ -356,6 +356,7 @@ try {
   # Record sandbox state for this harness so a transition seen by one agent is
   # reported to the next. Best-effort: recording must never affect driving.
   try {
+    # check-suppress:suppression_doc: probing for the provisioned helper; absence is a normal state the try/catch and the fallthrough below already handle
     if (Get-Command -Name 'nucleus-utils' -ErrorAction SilentlyContinue) {
       $null = $payload | & nucleus-utils harness report-sandbox $Harness --format check  # check-suppress:suppression_doc: sandbox-context recording is best-effort and must not change driving
     }

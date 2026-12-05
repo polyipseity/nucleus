@@ -583,7 +583,8 @@ try {
   # decision.
   if (-not [string]::IsNullOrEmpty($Harness)) {
     try {
-      if (Get-Command -Name 'nucleus-utils' -ErrorAction SilentlyContinue) {
+      # check-suppress:suppression_doc: probing for the provisioned helper; absence is a normal state the try/catch and the fallthrough below already handle
+    if (Get-Command -Name 'nucleus-utils' -ErrorAction SilentlyContinue) {
         $null = $payload | & nucleus-utils harness report-sandbox $Harness --format check  # check-suppress:suppression_doc: sandbox-context recording is best-effort and must not change the filter decision
       }
     } catch {

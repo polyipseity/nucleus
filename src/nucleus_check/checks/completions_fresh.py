@@ -16,6 +16,7 @@ starts one step at a time, so only the result file remains.
 import re
 import shlex
 import shutil
+import sys
 import time
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
@@ -385,10 +386,18 @@ def _introspection(context: StepContext, commands: tuple[str, ...]) -> bool:
             return False
         if "_call_program" not in text:
             continue
-        # The command's .sh is its help source, as the shell's
-        # sh_for_command always named it.
+        # WHY the entry point decides the help source: a command still reached
+        # through scripts/<command>.sh answers from that shim, and a command
+        # whose shim was retired answers from the Python entry point, which is
+        # the only implementation left.
+        shim = context.repo_root / "scripts" / f"{command}.sh"
+        help_argv = (
+            ("bash", str(shim), "--help")
+            if shim.is_file()
+            else (sys.executable, "-m", "nucleus", command, "--help")
+        )
         completed = process.run(
-            ("bash", str(context.repo_root / "scripts" / f"{command}.sh"), "--help"),
+            help_argv,
             cwd=context.repo_root,
             env=context.environment(),
             timeout=context.remaining(),
@@ -585,6 +594,8 @@ def _app_drift(context: StepContext, name: str, app: Mapping[str, JSON]) -> list
     """
     posix = _spec_flags(app, "posix")
     windows = _spec_flags(app, "windows")
+    windows_globals: set[str] = set()
+    _flag_longs(app.get("globalFlags"), "windows", windows_globals)
     help_path = _resolve_script(context.repo_root, name, "sh")
     ps1 = _resolve_script(context.repo_root, name, "ps1")
     bash_error: str | None = None
@@ -608,14 +619,22 @@ def _app_drift(context: StepContext, name: str, app: Mapping[str, JSON]) -> list
                 for flag in sorted(posix - found)
             ]
             if ps1.exists():
-                errors.extend(_reflection_errors(context, name, ps1, windows))
+                errors.extend(
+                    _reflection_errors(context, name, ps1, windows, windows_globals)
+                )
             return errors
         bash_error = (completed.stdout + "\n" + completed.stderr).strip()
     if ps1.exists():
-        return _reflection_errors(context, name, ps1, windows)
+        return _reflection_errors(context, name, ps1, windows, windows_globals)
     if bash_error is not None:
         return [f"{name}: --help failed (exit non-zero): {bash_error}"]
-    return [f"{name}: help source not found: {help_path}"]
+    # WHY the python entry point is the last source: a command whose shim was
+    # retired has no script to read, and its help is the only implementation
+    # left, so asking for the path would report a file nobody promised. A name
+    # with no package either really has no help source, which is its own error.
+    if not (context.repo_root / "src" / f"nucleus_{name.replace('-', '_')}").is_dir():
+        return [f"{name}: help source not found: {help_path}"]
+    return _python_flag_errors(context, name, posix | windows)
 
 
 def _resolve_script(root: Path, name: str, extension: str) -> Path:
@@ -681,7 +700,11 @@ def _flag_longs(entries: JSON, platform: str, found: set[str]) -> None:
 
 
 def _reflection_errors(
-    context: StepContext, name: str, ps1: Path, flags: set[str]
+    context: StepContext,
+    name: str,
+    ps1: Path,
+    flags: set[str],
+    globals_only: set[str] | None = None,
 ) -> list[str]:
     """Return the spec flags a PowerShell twin does not bind as parameters."""
     try:
@@ -689,15 +712,40 @@ def _reflection_errors(
     except _ReflectionError as error:
         return [f"{name}: pwsh reflection failed: {error}"]
     if count == 0:
-        return [
-            f"{name}: pwsh reflection returned no declared parameters; spec flags "
-            "cannot be verified"
-        ]
+        # WHY Python answers instead: a .ps1 that declares no parameters is a
+        # handover shim, so the flags the spec promises are the Python command's
+        # to bind, and asking PowerShell about them would only ask about a file
+        # that decides nothing.
+        # WHY globals only: a subcommand flag belongs to a verb the shim hands
+        # over wholesale, and the Python command's own help is where that verb
+        # answers for it.
+        return _python_flag_errors(
+            context, name, flags if globals_only is None else globals_only
+        )
     return [
         f"{name}: spec flag {flag} not bindable in pwsh (missing declared "
         "parameter/alias)"
         for flag in sorted(flags)
         if _norm(flag) not in tokens
+    ]
+
+
+def _python_flag_errors(context: StepContext, name: str, flags: set[str]) -> list[str]:
+    """Return the spec flags a handover shim's Python command does not accept."""
+    completed = process.run(
+        (sys.executable, "-m", "nucleus", name, "--help"),
+        cwd=context.repo_root,
+        env=context.environment(),
+        timeout=context.remaining(),
+        check=False,
+        new_session=True,
+    )
+    if not completed.ok:
+        return [f"{name}: --help failed through the python entry point"]
+    return [
+        f"{name}: spec flag {flag} not accepted by the python command"
+        for flag in sorted(flags)
+        if flag not in completed.stdout
     ]
 
 
