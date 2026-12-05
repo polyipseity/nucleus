@@ -1,0 +1,87 @@
+"""Behavioural tests for `nucleus.core.process`."""
+
+import os
+import sys
+from dataclasses import FrozenInstanceError
+from pathlib import Path
+
+import pytest
+
+from nucleus.core.process import CommandFailed, run
+
+"""Public API of this test module (empty)."""
+__all__ = ()
+
+
+def test_run_captures_stdout_and_stderr_separately() -> None:
+    """Both streams arrive on their own field, with the argv and exit status recorded."""
+    script = "import sys; sys.stdout.write('out'); sys.stderr.write('err')"
+    result = run([sys.executable, "-c", script])
+    assert result.ok
+    assert result.returncode == 0
+    assert result.stdout == "out"
+    assert result.stderr == "err"
+    assert result.argv == (sys.executable, "-c", script)
+
+
+def test_run_passes_arguments_unexpanded() -> None:
+    """Shell metacharacters reach the child as one literal argument."""
+    payload = "$HOME; echo * `id` | grep x > /dev/null"
+    script = "import sys; sys.stdout.write(sys.argv[1])"
+    result = run([sys.executable, "-c", script, payload])
+    assert result.stdout == payload
+
+
+def test_run_passes_the_given_environment() -> None:
+    """A variable from the `env` mapping is visible to the child."""
+    script = "import os; print(os.environ['NUCLEUS_TEST'], end='')"
+    env = dict(os.environ)
+    env["NUCLEUS_TEST"] = "child-value"
+    result = run([sys.executable, "-c", script], env=env)
+    assert result.stdout == "child-value"
+
+
+def test_run_uses_the_requested_working_directory(tmp_path: Path) -> None:
+    """The child starts in `cwd`."""
+    script = "import os; print(os.getcwd(), end='')"
+    result = run([sys.executable, "-c", script], cwd=tmp_path)
+    assert Path(result.stdout).samefile(tmp_path)
+
+
+def test_run_returns_a_failed_result_when_check_is_disabled() -> None:
+    """A non-zero exit is data rather than an exception when `check` is false."""
+    result = run([sys.executable, "-c", "raise SystemExit(3)"], check=False)
+    assert result.returncode == 3
+    assert not result.ok
+
+
+def test_run_raises_with_the_completed_record_when_check_is_enabled() -> None:
+    """A non-zero exit under `check` raises, and the record stays inspectable."""
+    with pytest.raises(CommandFailed) as raised:
+        run([sys.executable, "-c", "raise SystemExit(4)"])
+    assert raised.value.completed.returncode == 4
+    assert not raised.value.completed.ok
+    assert sys.executable in str(raised.value)
+    with pytest.raises(FrozenInstanceError):
+        setattr(raised.value, "completed", raised.value.completed)
+
+
+def test_run_replaces_undecodable_output() -> None:
+    """Bytes that are not UTF-8 are replaced instead of failing the call."""
+    script = "import sys; sys.stdout.buffer.write(b'\\xff')"
+    result = run([sys.executable, "-c", script])
+    assert result.stdout == "\ufffd"
+
+
+def test_run_raises_timeout_error_naming_the_command() -> None:
+    """A timeout surfaces as `TimeoutError` and the message identifies the argv."""
+    script = "import time; time.sleep(30)"
+    with pytest.raises(TimeoutError) as raised:
+        run([sys.executable, "-c", script], timeout=0.2)
+    assert sys.executable in str(raised.value)
+
+
+def test_run_rejects_an_empty_argv() -> None:
+    """An empty argv is a caller error, reported before anything is spawned."""
+    with pytest.raises(ValueError, match="argv"):
+        run([])

@@ -9,7 +9,14 @@ requires-python = ">=3.14.0"
 description = "Declarative cross-host provisioning for macOS, NixOS, and Windows."
 license = { file = "LICENSE.txt" }
 readme = "README.md"
-dependencies = ["anyio>=4.12.0", "asyncer>=0.0.17", "asyncstdlib>=3.12.0", "httpx>=0.28.1", "structlog>=25.1.0"]
+dependencies = [
+  "anyio>=4.12.0",
+  "asyncer>=0.0.17",
+  "asyncstdlib>=3.12.0",
+  "httpx>=0.28.1",
+  "pyyaml>=6.0",
+  "structlog>=25.1.0",
+]
 
 [project.optional-dependencies]
 uvloop = [
@@ -53,6 +60,7 @@ dev = [
   "ruff>=0.15.0",
   "rumdl>=0.1.20",
   "ty>=0.0.31",
+  "types-pyyaml>=6.0",
 ]
 uvloop = ["nucleus-b948a0fa-ce82-43bd-90c7-0f49f61521ab[uvloop]"]
 
