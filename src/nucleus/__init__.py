@@ -1,4 +1,174 @@
-"""Nucleus core library and command dispatcher."""
+"""Nucleus core library and command dispatcher.
 
-"""Public API of this module (empty)."""
-__all__ = ()
+``main`` is the ``nucleus`` console script: it reads the global flags that
+precede the subcommand, resolves the named command through the
+``nucleus.commands`` entry points, and returns that command's exit code.
+"""
+
+import sys
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
+from importlib import metadata
+from types import MappingProxyType, ModuleType
+from typing import cast
+
+from nucleus.core.flags import COMMAND_FLAGS, COMMAND_SUMMARIES, FLAGS, Flag
+from nucleus.core.output import Level, emit, palette
+
+"""Public API of this module."""
+__all__ = ("Command", "Invocation", "main")
+
+
+type Command = Callable[[Invocation], int]
+
+"""The name every line this entry point writes carries."""
+_PROGRAM = "nucleus"
+
+"""The entry-point group that registers one module per command."""
+_ENTRY_POINT_GROUP = "nucleus.commands"
+
+"""The attribute a command module exposes for dispatch to call."""
+_COMMAND_TARGET = "main"
+
+"""The heading that opens the command list in ``--help``."""
+_COMMAND_HEADING = "Commands:"
+
+"""The heading that opens the flag list in ``--help``."""
+_FLAG_HEADING = "Global flags, each honoured by the commands that declare it:"
+
+"""The single-letter flag names, keyed by the letter as the caller writes it."""
+_SHORT_NAMES: Mapping[str, str] = MappingProxyType(
+    {flag.short: key for key, flag in FLAGS.items() if flag.short is not None}
+)
+
+
+@dataclass(frozen=True, slots=True)
+class Invocation:
+    """One resolved call: the command, the arguments after it, and the flags before it."""
+
+    command: str
+    args: tuple[str, ...]
+    flags: frozenset[str]
+
+
+class _UsageError(Exception):
+    """A caller mistake that ends the run with the usage exit code."""
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Run ``nucleus`` and return its exit code, never raising for a caller mistake.
+
+    The global flags come first and then the command; every token after the
+    command name is its own argument. ``--help`` before a command prints the
+    usage and exits 0, while ``--help`` after one is left to that command.
+    """
+    tokens = tuple(sys.argv[1:] if argv is None else argv)
+    try:
+        invocation = _parse(tokens)
+        if invocation is None:
+            _write_help()
+            return 0
+        return _dispatch(invocation)
+    except _UsageError as error:
+        emit(
+            _PROGRAM,
+            str(error),
+            level=Level.ERROR,
+            palette=palette(),
+            stdout=sys.stdout,
+            stderr=sys.stderr,
+        )
+        return 2
+
+
+def _parse(tokens: tuple[str, ...]) -> Invocation | None:
+    """Return the invocation ``tokens`` name, or ``None`` when ``--help`` came first."""
+    names: list[str] = []
+    index = 0
+    while index < len(tokens):
+        token = tokens[index]
+        if not token.startswith("-"):
+            break
+        name = _flag_name(token)
+        if name == "help":
+            return None
+        if FLAGS[name].takes_value:
+            if index + 1 >= len(tokens):
+                raise _UsageError(f"{FLAGS[name].long} needs a value")
+            index += 1
+        names.append(name)
+        index += 1
+    if index >= len(tokens):
+        raise _UsageError(f"no command given (try {_PROGRAM} --help)")
+    command = tokens[index]
+    if command not in COMMAND_FLAGS:
+        raise _UsageError(f"unknown command '{command}' (try {_PROGRAM} --help)")
+    honoured = COMMAND_FLAGS[command]
+    for name in names:
+        if name not in honoured:
+            raise _UsageError(f"{FLAGS[name].long} is not honoured by '{command}'")
+    return Invocation(command=command, args=tokens[index + 1 :], flags=frozenset(names))
+
+
+def _flag_name(token: str) -> str:
+    """Return the table key ``token`` names, or raise a usage error naming it."""
+    name: str
+    if token.startswith("--"):
+        name = token.removeprefix("--")
+    else:
+        short = _SHORT_NAMES.get(token)
+        if short is None:
+            raise _UsageError(f"unknown flag '{token}'")
+        name = short
+    if name not in FLAGS:
+        raise _UsageError(f"unknown flag '{token}'")
+    return name
+
+
+def _dispatch(invocation: Invocation) -> int:
+    """Call the module registered for ``invocation.command`` and return its exit code."""
+    module = _command_module(invocation.command)
+    target = vars(module).get(_COMMAND_TARGET)
+    if not callable(target):
+        raise _UsageError(
+            f"command '{invocation.command}' exposes no '{_COMMAND_TARGET}' callable"
+        )
+    return cast("Command", target)(invocation)
+
+
+def _command_module(command: str) -> ModuleType:
+    """Return the module the ``nucleus.commands`` group registers for ``command``."""
+    for point in metadata.entry_points(group=_ENTRY_POINT_GROUP):
+        if point.name != command:
+            continue
+        loaded = point.load()
+        if not isinstance(loaded, ModuleType):
+            raise _UsageError(
+                f"command '{command}' registers {type(loaded).__name__}, not a module"
+            )
+        return loaded
+    raise _UsageError(f"command '{command}' has no {_ENTRY_POINT_GROUP} entry point")
+
+
+def _write_help() -> None:
+    """Print the public commands and the flag table to stdout."""
+    stdout = sys.stdout
+    stdout.write(f"{_PROGRAM}: declarative cross-host provisioning\n\n")
+    stdout.write(f"{_COMMAND_HEADING}\n")
+    width = max(len(name) for name in COMMAND_SUMMARIES)
+    for name, summary in COMMAND_SUMMARIES.items():
+        stdout.write(f"  {name:<{width}}  {summary}\n")
+    stdout.write(f"\n{_FLAG_HEADING}\n")
+    labels = tuple(_flag_label(flag) for flag in FLAGS.values())
+    flag_width = max(len(label) for label in labels)
+    for label, flag in zip(labels, FLAGS.values(), strict=True):
+        stdout.write(f"  {label:<{flag_width}}  {flag.description}\n")
+
+
+def _flag_label(flag: Flag) -> str:
+    """Return how ``--help`` spells ``flag`` before its description."""
+    short = f"-{flag.short}, " if flag.short is not None else "    "
+    label = f"{short}{flag.long}"
+    if not flag.takes_value:
+        return label
+    return f"{label} <{'|'.join(flag.choices) or 'value'}>"
