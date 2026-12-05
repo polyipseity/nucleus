@@ -39,8 +39,8 @@ class _JSONSafeLoader(yaml.SafeLoader):
 def loads(text: str) -> JSON:
     """Parse one YAML document into JSON-shaped data, ``None`` when the document is empty.
 
-    A node outside the JSON vocabulary, such as a set or bytes, raises
-    ``ValueError`` naming the path of the first one.
+    A node outside the JSON vocabulary, such as a set or bytes, and a mapping key
+    that is not text both raise ``ValueError`` naming the path of the first one.
     """
     parsed: JSON = yaml.load(text, Loader=_JSONSafeLoader)
     _require_json_shaped(parsed, "")
@@ -74,9 +74,14 @@ def _require_json_shaped(value: JSON, path: str) -> None:
         return
     if isinstance(value, dict):
         # WHY: narrowing the recursive `JSON` alias drops the type arguments of
-        # its `Mapping` member, so restore what `isinstance` just proved.
+        # its `Mapping` member, so restore them. A YAML key is any hashable, so
+        # the key type is checked at runtime instead of trusted from the cast.
         mapping = cast("Mapping[str, JSON]", value)
         for key, item in mapping.items():
+            if not isinstance(key, str):
+                raise ValueError(
+                    f"{_child(path, str(key))}: mapping key is not a string"
+                )
             _require_json_shaped(item, _child(path, key))
     elif isinstance(value, list):
         for index, item in enumerate(value):

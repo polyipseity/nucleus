@@ -66,6 +66,25 @@ def test_run_raises_with_the_completed_record_when_check_is_enabled() -> None:
         setattr(raised.value, "completed", raised.value.completed)
 
 
+def test_command_failed_carries_its_message_into_args() -> None:
+    """`args` holds the same text as `str`, naming the program and exit status."""
+    with pytest.raises(CommandFailed) as raised:
+        run([sys.executable, "-c", "raise SystemExit(5)"])
+    assert raised.value.args == (str(raised.value),)
+    assert sys.executable in raised.value.args[0]
+    assert "5" in raised.value.args[0]
+
+
+def test_command_failed_keeps_its_message_through_raise_and_except() -> None:
+    """Raising and catching the exception preserves both `args` and `str`."""
+    completed = run([sys.executable, "-c", "raise SystemExit(6)"], check=False)
+    with pytest.raises(CommandFailed) as raised:
+        raise CommandFailed(completed)
+    assert raised.value.completed is completed
+    assert raised.value.args == (str(raised.value),)
+    assert "6" in raised.value.args[0]
+
+
 def test_run_replaces_undecodable_output() -> None:
     """Bytes that are not UTF-8 are replaced instead of failing the call."""
     script = "import sys; sys.stdout.buffer.write(b'\\xff')"

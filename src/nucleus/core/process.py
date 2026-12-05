@@ -30,6 +30,10 @@ class CommandFailed(Exception):
 
     completed: Completed
 
+    def __post_init__(self) -> None:
+        """Carry the message into ``args``, which the generated init leaves empty."""
+        super().__init__(self.__str__())
+
     def __str__(self) -> str:
         """Name the executed program and its exit status."""
         argv0 = self.completed.argv[0]

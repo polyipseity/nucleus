@@ -49,6 +49,25 @@ def test_loads_rejects_a_node_outside_the_json_vocabulary() -> None:
     assert "services: enabled" in str(caught.value)
 
 
+def test_loads_rejects_a_non_string_top_level_key() -> None:
+    """A numeric key cannot be held by `Mapping[str, JSON]` and is named by path."""
+    with pytest.raises(ValueError) as caught:
+        yamlio.loads("1: a\n")
+    assert str(caught.value) == "1: mapping key is not a string"
+
+
+def test_loads_rejects_a_non_string_nested_key() -> None:
+    """A nested numeric key is rejected with the path of its parent."""
+    with pytest.raises(ValueError) as caught:
+        yamlio.loads("services:\n  2: a\n")
+    assert str(caught.value) == "services: 2: mapping key is not a string"
+
+
+def test_loads_keeps_string_keys_at_every_depth() -> None:
+    """String keys stay accepted, including when nested."""
+    assert yamlio.loads("a:\n  b: 1\n") == {"a": {"b": 1}}
+
+
 def test_read_returns_none_for_an_empty_file(tmp_path: Path) -> None:
     """An empty file on disk behaves like an empty document."""
     target = tmp_path / "empty.yml"
