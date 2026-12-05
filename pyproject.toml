@@ -62,9 +62,4 @@ python-platform = "all"
 all = "error"
 
 [tool.ty.src]
-exclude = [
-  "**/node_modules",
-  "**/__pycache__",
-  "**/.*",
-  ".venv",
-]
+exclude = ["**/node_modules", "**/__pycache__", "**/.*", ".venv"]
