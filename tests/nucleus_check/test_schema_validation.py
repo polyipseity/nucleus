@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from nucleus.core.jsonio import JSON
 from nucleus_check.checks import schema_validation
 from tests.nucleus_check._steps import completed, make_context, stub_run
 
@@ -22,7 +23,7 @@ def _plain_output(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("NO_COLOR", "1")
 
 
-def _write(root: Path, name: str, document: object) -> Path:
+def _write(root: Path, name: str, document: JSON) -> Path:
     """Write one JSON document under ``root`` and return its path."""
     path = root / name
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -110,7 +111,7 @@ def test_step_07_names_the_file_without_a_schema(
 ) -> None:
     """A data file that declares no schema is an error naming that file."""
     _github(tmp_path)
-    broken = _write(tmp_path, "src/modules/broken.json", {"a": 1})
+    _write(tmp_path, "src/modules/broken.json", {"a": 1})
     stub_run(monkeypatch, completed(), completed())
     context = make_context(tmp_path, number=7, has_args=True)
 
@@ -119,7 +120,7 @@ def test_step_07_names_the_file_without_a_schema(
     captured = capsys.readouterr()
     assert code == 1
     assert captured.err == (
-        f"[step 07] check: error: Missing $schema in {broken}\n"
+        "[step 07] check: error: Missing $schema in src/modules/broken.json\n"
         "[step 07] check: error: schema validation failed with 1 error(s)\n"
     )
 
@@ -129,7 +130,7 @@ def test_step_07_rejects_an_empty_schema_value(
 ) -> None:
     """A present but empty ``$schema`` is invalid rather than satisfied."""
     _github(tmp_path)
-    empty = _write(tmp_path, "src/modules/empty.json", {"$schema": ""})
+    _write(tmp_path, "src/modules/empty.json", {"$schema": ""})
     stub_run(monkeypatch, completed(), completed())
     context = make_context(tmp_path, number=7, has_args=True)
 
@@ -138,10 +139,63 @@ def test_step_07_rejects_an_empty_schema_value(
     captured = capsys.readouterr()
     assert code == 1
     assert captured.err == (
-        f"[step 07] check: error: Invalid $schema in {empty}: must be a "
-        "non-empty string\n"
+        "[step 07] check: error: Invalid $schema in src/modules/empty.json: must be "
+        "a non-empty string\n"
         "[step 07] check: error: schema validation failed with 1 error(s)\n"
     )
+
+
+def test_step_07_names_a_whole_tree_file_relative_to_the_checkout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A whole-tree run reports the path the shell reported, not an absolute one."""
+    _github(tmp_path)
+    _write(tmp_path, "src/modules/broken.json", {"a": 1})
+    stub_run(monkeypatch, completed(), completed())
+    context = make_context(
+        tmp_path, number=7, cached_json_paths=("src/modules/broken.json",)
+    )
+
+    code = schema_validation.run(context, ())
+
+    captured = capsys.readouterr()
+    assert code == 1
+    assert "Missing $schema in src/modules/broken.json\n" in captured.err
+    assert str(tmp_path) not in captured.err
+
+
+def test_step_07_counts_a_failed_validator_batch_and_reports_its_stderr(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A non-zero validator is one error, and its own diagnostics become F2 lines.
+
+    The two builtin runs happen on every invocation, so a ``.github`` fixture with
+    no data files makes the first of them the batch that fails.
+    """
+    _github(tmp_path)
+    calls = stub_run(
+        monkeypatch,
+        completed(1, stderr="::error::Schema validation failed\n"),
+        completed(stdout="ok -- validation done\n"),
+    )
+    context = make_context(tmp_path, number=7)
+
+    code = schema_validation.run(context, ())
+
+    captured = capsys.readouterr()
+    assert code == 1
+    assert len(calls) == 2
+    assert calls[0][:3] == (
+        "check-jsonschema",
+        "--builtin-schema",
+        "vendor.github-workflows",
+    )
+    assert captured.err == (
+        "[step 07] check: error: ::error::Schema validation failed\n"
+        "[step 07] check: error: schema validation failed with 1 error(s)\n"
+    )
+    assert "ok -- validation done\n" in captured.out
+    assert "schema validation passed." not in captured.out
 
 
 def test_step_07_never_fetches_a_remote_schema(

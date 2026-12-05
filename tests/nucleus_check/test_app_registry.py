@@ -1,10 +1,12 @@
 """Tests for step 15: each app's auto-start mechanism against its host platform."""
 
 import json
+from collections.abc import Mapping
 from pathlib import Path
 
 import pytest
 
+from nucleus.core.jsonio import JSON
 from nucleus_check.checks import app_registry
 from tests.nucleus_check._steps import make_context
 
@@ -42,20 +44,20 @@ def _plain_output(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("NO_COLOR", "1")
 
 
-def _write(root: Path, name: str, document: object) -> None:
+def _write(root: Path, name: str, document: JSON) -> None:
     """Write one JSON document under ``root``."""
     path = root / name
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(document), encoding="utf-8")
 
 
-def _registry(root: Path, apps: dict[str, object]) -> None:
+def _registry(root: Path, apps: Mapping[str, JSON]) -> None:
     """Write the schema and the app registry a test exercises."""
     _write(root, "src/modules/apps.schema.json", _SCHEMA)
     _write(root, "src/modules/apps.json", apps)
 
 
-def _apps(hosts: dict[str, object]) -> dict[str, object]:
+def _apps(hosts: Mapping[str, JSON]) -> dict[str, JSON]:
     """Return a registry with ``hosts`` under one app."""
     return {"$schema": "./apps.schema.json", "Raycast": {"hosts": hosts}}
 

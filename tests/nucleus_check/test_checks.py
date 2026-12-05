@@ -8,6 +8,8 @@ import pytest
 
 from nucleus_check import checks
 from nucleus_check.checks import code_formatting, powershell_lint
+from nucleus_check.registration import Mode
+from nucleus_check.steps import Step, skip_state
 from tests.nucleus_check._steps import completed, make_context, stub_run
 
 """Public API of this test module (empty)."""
@@ -510,5 +512,31 @@ def test_step_02_hands_both_phases_the_same_sorted_unique_paths(
 
 def test_the_step_table_leaves_no_registration_loop_globals() -> None:
     """The table registers through a function, so its loop names stay local."""
-    for name in ("_number", "_name", "_run"):
+    for name in ("_number", "_name", "_mode", "_run"):
         assert not hasattr(checks, name)
+
+
+def test_the_table_declares_the_scope_each_step_runs_in() -> None:
+    """05 and 07 read only what they are handed; 08 and 15 read the whole registry."""
+    modes = {step.number: step.mode for step in checks.registered()}
+
+    assert modes == {
+        1: Mode.ANY,
+        2: Mode.ANY,
+        5: Mode.ANY,
+        7: Mode.ANY,
+        8: Mode.FULL,
+        15: Mode.FULL,
+    }
+
+
+@pytest.mark.parametrize("number", (8, 15))
+def test_a_scoped_run_skips_a_registry_step_that_reads_the_whole_tree(
+    number: int,
+) -> None:
+    """Both registry steps declare ``full``, so a scoped run must not start them."""
+    claim = next(step for step in checks.registered() if step.number == number)
+    step = Step(number=claim.number, name=claim.name, mode=claim.mode, run=claim.run)
+
+    assert skip_state(step, scoped=True) == "not applicable (mode: full)"
+    assert skip_state(step, scoped=False) is None

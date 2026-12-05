@@ -22,7 +22,9 @@ from nucleus_check.steps import (
     Step,
     UsageError,
     discover,
+    scoped_run,
     select,
+    skip_state,
 )
 
 """Public API of this module."""
@@ -194,6 +196,7 @@ def _run(options: _Options, paint: Palette) -> int:
             options.timeout,
             options.paths,
             options.scoped,
+            options.only is not None,
             paint,
         )
 
@@ -215,13 +218,28 @@ def _run_steps(
     timeout: int | None,
     paths: Sequence[str],
     scoped: bool,
+    explicit: bool,
     paint: Palette,
 ) -> int:
-    """Run ``chosen`` in order, then print the table for every discovered step."""
+    """Run ``chosen`` in order, then print the table for every discovered step.
+
+    A step whose mode does not fit this run's scope is skipped with the reason in
+    its header and a dash row, which is what ``step-runner.sh`` reported. An
+    explicitly selected step runs whatever its mode: the shell checked
+    ``--only-steps`` before the mode, so a caller who names a whole-repository
+    step asks for it even in a scoped run.
+    """
     started = time.monotonic()
+    narrowed = scoped_run(scoped, paths)
     outcomes: dict[int, Outcome] = {}
     for step in chosen:
-        report.print_header(step, paint)
+        state = None if explicit else skip_state(step, scoped=narrowed)
+        report.print_header(step, paint, state=state)
+        if state is not None:
+            outcomes[step.number] = Outcome(
+                step=step, status=Status.SKIP, detail=state, seconds=0.0
+            )
+            continue
         outcomes[step.number] = execute(
             step,
             repo_root=repo_root,

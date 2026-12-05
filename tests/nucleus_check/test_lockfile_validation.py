@@ -1,10 +1,12 @@
 """Tests for step 05: lockfile section overlap and allowlist justification."""
 
 import json
+from collections.abc import Mapping
 from pathlib import Path
 
 import pytest
 
+from nucleus.core.jsonio import JSON
 from nucleus_check.checks import lockfile_validation
 from tests.nucleus_check._steps import make_context
 
@@ -18,14 +20,14 @@ def _plain_output(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("NO_COLOR", "1")
 
 
-def _write(root: Path, name: str, document: dict[str, object]) -> None:
+def _write(root: Path, name: str, document: JSON) -> None:
     """Write one lockfile document under ``root``'s lockfile directory."""
     path = root / "src" / "lockfiles" / name
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(document), encoding="utf-8")
 
 
-def _allowlist(root: Path, entries: dict[str, object] | None = None) -> None:
+def _allowlist(root: Path, entries: Mapping[str, JSON] | None = None) -> None:
     """Write a valid allowlist, or the entries a test needs instead."""
     if entries is None:
         entries = {

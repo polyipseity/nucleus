@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from nucleus_check.registration import register_step, registered
+from nucleus_check.registration import StepContext, register_step, registered
 from tests.nucleus_check._steps import isolated_registry, make_context
 
 """Public API of this test module (empty)."""
@@ -18,11 +18,11 @@ def test_registration_returns_the_steps_in_number_order(
     """The table reads in step order whatever order the modules register in."""
     isolated_registry(monkeypatch)
 
-    def second(_context: object, _paths: tuple[str, ...]) -> int:
+    def second(_context: StepContext, _paths: tuple[str, ...]) -> int:
         """Stand in for the later step's body."""
         return 1
 
-    def first(_context: object, _paths: tuple[str, ...]) -> int:
+    def first(_context: StepContext, _paths: tuple[str, ...]) -> int:
         """Stand in for the earlier step's body."""
         return 0
 
@@ -42,7 +42,7 @@ def test_a_duplicate_number_is_refused_and_names_the_owner(
     """Two Python steps cannot claim one number, so neither shadows the other."""
     isolated_registry(monkeypatch)
 
-    def body(_context: object, _paths: tuple[str, ...]) -> int:
+    def body(_context: StepContext, _paths: tuple[str, ...]) -> int:
         """Stand in for a step body."""
         return 0
 
@@ -70,7 +70,7 @@ def test_an_invalid_declaration_is_refused(
     """A number or name the runner cannot report fails at registration."""
     isolated_registry(monkeypatch)
 
-    def body(_context: object, _paths: tuple[str, ...]) -> int:
+    def body(_context: StepContext, _paths: tuple[str, ...]) -> int:
         """Stand in for a step body."""
         return 0
 

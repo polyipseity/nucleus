@@ -13,10 +13,18 @@ import os
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
+from enum import StrEnum
 from pathlib import Path
 
 """Public API of this module."""
-__all__ = ("Registered", "StepContext", "StepFn", "register_step", "registered")
+__all__ = (
+    "Mode",
+    "Registered",
+    "StepContext",
+    "StepFn",
+    "register_step",
+    "registered",
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -80,26 +88,44 @@ class StepContext:
 type StepFn = Callable[[StepContext, tuple[str, ...]], int]
 
 
+class Mode(StrEnum):
+    """Which runs a step applies to, in the tokens ``step-runner.sh`` declares.
+
+    ``any`` runs in every run, ``full`` reads the tree as a whole and so cannot
+    run in a scoped one, and ``scoped`` needs the caller's paths and so cannot
+    run in a whole-tree one. The runner decides this, never the step body.
+    """
+
+    ANY = "any"
+    FULL = "full"
+    SCOPED = "scoped"
+
+
 @dataclass(frozen=True, slots=True)
 class Registered:
-    """One Python step: the number it claims, the name it shows, and its body."""
+    """One Python step: the number it claims, the name it shows, its mode, and its body."""
 
     number: int
     name: str
     run: StepFn
+    mode: Mode = Mode.ANY
 
 
 """The registered Python steps, keyed by the number each one claims."""
 _REGISTERED: dict[int, Registered] = {}
 
 
-def register_step(number: int, name: str, run: StepFn) -> None:
+def register_step(
+    number: int, name: str, run: StepFn, *, mode: Mode = Mode.ANY
+) -> None:
     """Record ``run`` as the step with ``number``, or raise ``ValueError``.
 
     Registration happens at import time, so a bad declaration fails loudly
     instead of disappearing from a run: the number must fit the two-digit form
     every step file uses, the name must not be empty, and a number another
-    Python step already claims is refused rather than silently replaced.
+    Python step already claims is refused rather than silently replaced. The
+    mode is the shell ``register_step`` call's, and a step that reads the tree
+    as a whole must declare ``Mode.FULL`` so a scoped run skips it.
     """
     if not 1 <= number <= 99:
         raise ValueError(f"step number must be 1-99 (got {number})")
@@ -110,7 +136,7 @@ def register_step(number: int, name: str, run: StepFn) -> None:
         raise ValueError(
             f"step number {number:02d} is already registered by {existing.name!r}"
         )
-    _REGISTERED[number] = Registered(number=number, name=name, run=run)
+    _REGISTERED[number] = Registered(number=number, name=name, run=run, mode=mode)
 
 
 def registered() -> tuple[Registered, ...]:

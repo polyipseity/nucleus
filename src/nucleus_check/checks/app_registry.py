@@ -47,9 +47,9 @@ _ENUMS = ("autostartKind", "statusIconKind")
 def run(context: StepContext, paths: tuple[str, ...]) -> int:
     """Validate ``apps.json`` against its own rules and return the verdict.
 
-    ``paths`` is not consulted: an app's mechanism only means something beside
-    the host it is declared for, so the step reads the whole registry, which is
-    why the shell declared it whole-repo.
+    The step declares ``Mode.FULL``, so the runner never starts it in a scoped
+    run: an app's mechanism only means something beside the host it is declared
+    for, so the step reads the whole registry and ``paths`` is never consulted.
     """
     kinds = _kinds(context)
     if kinds is None:

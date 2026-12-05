@@ -29,17 +29,19 @@ def write_step(
     name: str,
     function: str,
     body: str = "return 0",
+    mode: str = "any",
 ) -> Path:
     """Write one fixture step file and return its path.
 
     The declaration sits inside an uncalled function, so discovery still reads
     it as text while sourcing the file needs no ``check-lib.sh``: only the
-    function body runs.
+    function body runs. ``mode`` is the declaration's applicability token, so a
+    test can declare a whole-repository step.
     """
     path = directory / filename
     path.write_text(
         "fixture_registration() {\n"
-        f'  register_step "fixture" "{name}" {function} posix any none\n'
+        f'  register_step "fixture" "{name}" {function} posix {mode} none\n'
         "}\n"
         f"{function}() {{\n  {body}\n}}\n",
         encoding="utf-8",

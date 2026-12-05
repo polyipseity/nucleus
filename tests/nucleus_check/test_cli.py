@@ -7,6 +7,7 @@ import pytest
 
 from nucleus import Invocation
 from nucleus_check import cli, report
+from nucleus_check.checks import registered as registered_steps
 from nucleus_check.registration import Registered, StepContext
 from nucleus_check.steps import discover
 from tests.nucleus_check._steps import write_files, write_step
@@ -33,12 +34,14 @@ def _prepare_tree(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     steps: Sequence[tuple[str, str, str]],
+    *,
+    mode: str = "any",
 ) -> None:
     """Point the runner at a fixture tree and a fake preparation step.
 
     Each item is ``(file name, display name, function body)``; the body decides
-    the verdict. Preparation writes empty file lists, so no child touches the
-    repository's own check state.
+    the verdict. ``mode`` is the mode every fixture step declares. Preparation
+    writes empty file lists, so no child touches the repository's own check state.
     """
     monkeypatch.setenv("NO_COLOR", "1")
     steps_dir = tmp_path / "check-steps"
@@ -50,6 +53,7 @@ def _prepare_tree(
             name=name,
             function=f"run_{Path(filename).stem.replace('-', '_')}",
             body=body,
+            mode=mode,
         )
     discovered = discover(steps_dir)
     repo_root = tmp_path / "repo"
@@ -333,6 +337,144 @@ def test_scoped_with_no_paths_is_an_empty_scope(
         assert captured.err == ""
 
     assert seen == [(True, ()), (True, ())]
+
+
+def test_a_scoped_run_skips_a_whole_repository_step(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A ``full`` step reads the whole tree, so a scoped run reports the reason."""
+    _prepare_tree(
+        monkeypatch, tmp_path, (("01-one.sh", "One", "return 0"),), mode="full"
+    )
+
+    code = cli.main(_invocation("--scoped"))
+
+    captured = capsys.readouterr()
+    assert code == 0
+    assert "=== [01] One === not applicable (mode: full)" in captured.out
+    assert "  step  1  –" in captured.out
+    assert captured.out.endswith("check: all checks passed.\n")
+    assert captured.err == ""
+
+
+def test_a_whole_tree_run_runs_a_whole_repository_step(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The same step runs when the caller narrowed nothing."""
+    _prepare_tree(
+        monkeypatch, tmp_path, (("01-one.sh", "One", "return 0"),), mode="full"
+    )
+
+    code = cli.main(_invocation())
+
+    captured = capsys.readouterr()
+    assert code == 0
+    assert "=== [01] One ===\n" in captured.out
+    assert "not applicable" not in captured.out
+    assert "  step  1  ✓" in captured.out
+
+
+def test_a_whole_tree_run_skips_a_step_that_needs_the_callers_paths(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A ``scoped`` step needs a scope, so a whole-tree run does not start it."""
+    _prepare_tree(
+        monkeypatch, tmp_path, (("01-one.sh", "One", "return 0"),), mode="scoped"
+    )
+
+    code = cli.main(_invocation())
+
+    captured = capsys.readouterr()
+    assert code == 0
+    assert "=== [01] One === not applicable (mode: scoped)" in captured.out
+    assert "  step  1  –" in captured.out
+
+
+def test_a_scoped_run_runs_a_step_that_needs_the_callers_paths(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A named path is a scope, so the ``scoped`` step runs."""
+    _prepare_tree(
+        monkeypatch,
+        tmp_path,
+        (("01-one.sh", "One", '[[ "$2" == "AGENTS.md" ]]'),),
+        mode="scoped",
+    )
+
+    code = cli.main(_invocation("AGENTS.md"))
+
+    captured = capsys.readouterr()
+    assert code == 0
+    assert "not applicable" not in captured.out
+    assert "  step  1  ✓" in captured.out
+
+
+def test_naming_a_whole_repository_step_runs_it_in_a_scoped_run(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Selection comes before the mode, as it did in ``step-runner.sh``."""
+    _prepare_tree(
+        monkeypatch, tmp_path, (("01-one.sh", "One", "return 0"),), mode="full"
+    )
+
+    code = cli.main(_invocation("--scoped", "--only-steps", "01"))
+
+    captured = capsys.readouterr()
+    assert code == 0
+    assert "=== [01] One ===\n" in captured.out
+    assert "not applicable" not in captured.out
+    assert "  step  1  ✓" in captured.out
+
+
+def test_the_registry_steps_run_only_when_the_whole_tree_is_in_scope(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """08 and 15 read the registry as a whole, so only a whole-tree run starts them.
+
+    The fixture checkout holds neither registry, so a run that starts them fails:
+    the scoped run's exit 0 is proof that it never did.
+    """
+    monkeypatch.setenv("NO_COLOR", "1")
+    repo_root = tmp_path / "repo"
+    checks = repo_root / "src" / "scripts" / "checks"
+    (checks / "check-steps").mkdir(parents=True)
+    (repo_root / "src" / "flake.nix").write_text("", encoding="utf-8")
+    monkeypatch.setattr(cli, "_repository_root", lambda: repo_root)
+    monkeypatch.setattr(
+        cli, "prepare", lambda _repo_root, _checks_dir, run_dir: write_files(run_dir)
+    )
+    registry_steps = tuple(
+        step for step in registered_steps() if step.number in (8, 15)
+    )
+    monkeypatch.setattr(cli, "registered_steps", lambda: registry_steps)
+
+    scoped = cli.main(_invocation("--scoped"))
+    scoped_output = capsys.readouterr()
+    whole = cli.main(_invocation())
+    whole_output = capsys.readouterr()
+
+    assert scoped == 0
+    assert scoped_output.out.count("not applicable (mode: full)") == 2
+    assert (
+        "=== [08] Service registry validation === not applicable (mode: full)"
+        in scoped_output.out
+    )
+    assert scoped_output.err == ""
+    assert whole == 1
+    assert "services.json not found at src/modules/services.json" in whole_output.err
+    assert "apps.schema.json" in whole_output.err
 
 
 def test_a_missing_checks_directory_is_one_error_line(

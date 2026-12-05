@@ -1,10 +1,12 @@
 """Tests for step 08: the service registry against the hosts and the users."""
 
 import json
+from collections.abc import Mapping
 from pathlib import Path
 
 import pytest
 
+from nucleus.core.jsonio import JSON
 from nucleus_check.checks import service_registry
 from tests.nucleus_check._steps import make_context
 
@@ -27,7 +29,7 @@ def _plain_output(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("NO_COLOR", "1")
 
 
-def _write(root: Path, name: str, document: object) -> Path:
+def _write(root: Path, name: str, document: JSON) -> Path:
     """Write one JSON document under ``root`` and return its path."""
     path = root / name
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -35,15 +37,15 @@ def _write(root: Path, name: str, document: object) -> Path:
     return path
 
 
-def _registry(root: Path, services: dict[str, object]) -> None:
+def _registry(root: Path, services: Mapping[str, JSON]) -> None:
     """Write the service registry and the platform registry it is compared against."""
     _write(root, "src/modules/services.json", services)
     _write(root, "src/modules/host-platform-registry.json", _PLATFORMS)
 
 
-def _launchctl(**extra: object) -> dict[str, object]:
+def _launchctl(**extra: JSON) -> dict[str, JSON]:
     """Return a macOS host entry that satisfies every rule, with ``extra`` on top."""
-    entry: dict[str, object] = {
+    entry: dict[str, JSON] = {
         "type": "macos-launchctl",
         "platform": "macOS",
         "scope": "system",
@@ -142,6 +144,38 @@ def test_step_08_requires_the_carrier_name_an_autostart_needs(
         "missing required fields for type 'windows-user-autostart'\n"
         "[step 08] check: error: services.json validation failed with 1 error(s)\n"
     )
+
+
+def test_step_08_accepts_an_autostart_with_its_carrier_name(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``windows-user-autostart`` is a known kind, and ``service`` is all it needs."""
+    _registry(
+        tmp_path,
+        {
+            "$schema": "./services.schema.json",
+            "hermes-agent": {
+                "displayName": "Hermes Agent",
+                "hosts": {
+                    "Windows": {
+                        "type": "windows-user-autostart",
+                        "platform": "Windows",
+                        "scope": "user",
+                        "service": "Hermes Agent",
+                        "justification": "Starts with the graphical session.",
+                    }
+                },
+            },
+        },
+    )
+    context = make_context(tmp_path, number=8)
+
+    code = service_registry.run(context, ())
+
+    captured = capsys.readouterr()
+    assert code == 0
+    assert captured.out == "[step 08] check: services.json validation passed\n"
+    assert captured.err == ""
 
 
 def test_step_08_rejects_the_retired_platforms_key(

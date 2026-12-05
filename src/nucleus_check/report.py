@@ -37,10 +37,17 @@ __all__ = (
 _COMMAND = "check"
 
 
-def print_header(step: Step, paint: Palette) -> None:
-    """Write the F3 header that opens one step, preceded by a blank line."""
+def print_header(step: Step, paint: Palette, *, state: str | None = None) -> None:
+    """Write the F3 header that opens one step, preceded by a blank line.
+
+    ``state`` is the runner's reason for not starting the step, which
+    ``step-runner.sh`` appended to the header
+    (``=== [10] Completions === not applicable (mode: full)``) instead of
+    leaving the step's dash row unexplained.
+    """
     title = f"[{step.number:02d}] {step.name}"
-    sys.stdout.write("\n" + format_section(title, paint=paint) + "\n")
+    suffix = "" if state is None else f" {state}"
+    sys.stdout.write("\n" + format_section(title, paint=paint) + suffix + "\n")
 
 
 def print_step_message(

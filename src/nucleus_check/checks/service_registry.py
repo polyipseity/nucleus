@@ -66,9 +66,10 @@ _HOST_FLAG_KEYS = ("flags", "darwin", "posix", "linux", "win32")
 def run(context: StepContext, paths: tuple[str, ...]) -> int:
     """Validate ``services.json`` and each user's overrides, and return the verdict.
 
-    The step reads the registry from the checkout, so ``paths`` is not consulted:
-    every rule here is a property of the registry as a whole, which is why the
-    shell declared the step whole-repo. Cross-references are skipped when the
+    The step declares ``Mode.FULL``, so the runner never starts it in a scoped
+    run: every rule here is a property of the registry as a whole, and registry
+    content the caller never asked about must not decide a scoped run's verdict.
+    ``paths`` is therefore never consulted. Cross-references are skipped when the
     registry itself cannot be read, because every name would then look unknown
     and bury the one error that matters.
     """

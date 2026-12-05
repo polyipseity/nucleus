@@ -4,14 +4,16 @@ from pathlib import Path
 
 import pytest
 
-from nucleus_check.registration import Registered, StepContext
+from nucleus_check.registration import Mode, Registered, StepContext
 from nucleus_check.steps import (
     DiscoveryError,
     Step,
     UsageError,
     discover,
     function_of,
+    scoped_run,
     select,
+    skip_state,
 )
 from tests.nucleus_check._steps import write_step
 
@@ -310,3 +312,61 @@ def test_selection_rejects_a_token_that_is_not_a_number(tmp_path: Path) -> None:
 
     with pytest.raises(UsageError, match="unknown step number 'one'"):
         select(discover(tmp_path), ("one",))
+
+
+def test_discovery_reads_the_declared_mode_and_defaults_to_any(tmp_path: Path) -> None:
+    """A six-argument declaration carries its mode; the shorter forms run always."""
+    write_step(tmp_path, "01-any.sh", name="Any", function="run_any")
+    write_step(tmp_path, "02-full.sh", name="Full", function="run_full", mode="full")
+    (tmp_path / "03-short.sh").write_text(
+        'register_step "short" "Short" run_short\n', encoding="utf-8"
+    )
+
+    modes = {step.number: step.mode for step in discover(tmp_path)}
+
+    assert modes == {1: Mode.ANY, 2: Mode.FULL, 3: Mode.ANY}
+
+
+def test_discovery_rejects_an_unknown_mode_token(tmp_path: Path) -> None:
+    """A mode outside the three the runner honours names the file and the token."""
+    (tmp_path / "01-bad-mode.sh").write_text(
+        'register_step "bad" "Bad" run_bad posix sometimes none\n', encoding="utf-8"
+    )
+
+    with pytest.raises(DiscoveryError, match="01-bad-mode.sh") as raised:
+        discover(tmp_path)
+
+    assert "unknown mode token 'sometimes'" in str(raised.value)
+    assert "expected any|full|scoped" in str(raised.value)
+
+
+@pytest.mark.parametrize(
+    ("mode", "scoped", "state"),
+    (
+        (Mode.ANY, True, None),
+        (Mode.ANY, False, None),
+        (Mode.FULL, True, "not applicable (mode: full)"),
+        (Mode.FULL, False, None),
+        (Mode.SCOPED, True, None),
+        (Mode.SCOPED, False, "not applicable (mode: scoped)"),
+    ),
+)
+def test_a_steps_mode_decides_which_scopes_it_runs_in(
+    mode: Mode, scoped: bool, state: str | None
+) -> None:
+    """``full`` skips a scoped run and ``scoped`` skips a whole-tree one."""
+
+    def body(_context: StepContext, _paths: tuple[str, ...]) -> int:
+        """Stand in for a body the mode decision never calls."""
+        return 0
+
+    step = Step(number=1, name="Mode", mode=mode, run=body)
+
+    assert skip_state(step, scoped=scoped) == state
+
+
+def test_a_scope_is_narrowed_by_paths_or_by_the_scoped_flag() -> None:
+    """An empty path list is a whole-tree run unless the caller said otherwise."""
+    assert scoped_run(False, ()) is False
+    assert scoped_run(False, ("AGENTS.md",)) is True
+    assert scoped_run(True, ()) is True

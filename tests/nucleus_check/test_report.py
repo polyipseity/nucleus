@@ -31,6 +31,17 @@ def test_the_header_is_a_blank_line_then_a_bold_cyan_section(
     assert captured.err == ""
 
 
+def test_the_header_names_why_a_step_did_not_run(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A skipped step's header carries the runner's reason after the title."""
+    print_header(_step(10, "Completions"), _PLAIN, state="not applicable (mode: full)")
+
+    captured = capsys.readouterr()
+    assert captured.out == ("\n=== [10] Completions === not applicable (mode: full)\n")
+    assert captured.err == ""
+
+
 def test_the_table_aligns_the_verdicts_and_the_durations(
     capsys: pytest.CaptureFixture[str],
 ) -> None:

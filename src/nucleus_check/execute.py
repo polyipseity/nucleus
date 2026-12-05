@@ -20,7 +20,7 @@ from pathlib import Path
 
 from nucleus.core import fs, process
 from nucleus_check.registration import StepContext, StepFn
-from nucleus_check.steps import Outcome, Status, Step, function_of
+from nucleus_check.steps import Outcome, Status, Step, function_of, scoped_run
 
 """Public API of this module."""
 __all__ = ("Files", "RunnerError", "execute", "prepare")
@@ -234,7 +234,7 @@ def _context(
         cache=files.cache,
         wave=files.wave,
         nix_config=files.nix_config,
-        has_args=scoped or bool(arguments),
+        has_args=scoped_run(scoped, arguments),
         deadline=None if timeout is None else started + timeout,
         shell_paths=_matching(arguments, ".sh"),
         powershell_paths=_matching(arguments, ".ps1"),

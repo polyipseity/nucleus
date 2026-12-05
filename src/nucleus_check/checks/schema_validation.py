@@ -16,6 +16,7 @@ still owes the declaration, which the presence rule enforces.
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from fnmatch import fnmatch
+from os.path import relpath
 from pathlib import Path
 from typing import cast
 
@@ -186,17 +187,28 @@ def _presence_errors(context: StepContext, files: tuple[_File, ...]) -> int:
         if entry.path.suffix == ".json" and _object(entry.document) is None:
             continue
         body = _object(entry.document)
+        shown = _relative(context, entry.path)
         if body is None or "$schema" not in body:
-            report.print_step_error(context, f"Missing $schema in {entry.path}")
+            report.print_step_error(context, f"Missing $schema in {shown}")
             errors += 1
             continue
         if not _schema_text(body["$schema"]):
             report.print_step_error(
                 context,
-                f"Invalid $schema in {entry.path}: must be a non-empty string",
+                f"Invalid $schema in {shown}: must be a non-empty string",
             )
             errors += 1
     return errors
+
+
+def _relative(context: StepContext, path: Path) -> str:
+    """Return ``path`` relative to the repository root, without a ``./`` prefix.
+
+    Every list the shell read was relative to the checkout, while this step
+    resolves what it reads against the checkout itself. ``relpath`` also covers a
+    caller's path outside the checkout, which ``relative_to`` would refuse.
+    """
+    return relpath(path, start=context.repo_root)
 
 
 def _validation_errors(context: StepContext, files: tuple[_File, ...]) -> int:

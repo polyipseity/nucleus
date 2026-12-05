@@ -7,8 +7,12 @@ step, the function the child calls, and the applicability tokens the shell
 runner used, so a malformed or duplicated step file fails loudly instead of
 disappearing from the run. A ported step is registered from
 ``nucleus_check.checks`` instead of declaring itself in a file, and the two
-kinds share one record so selection, the deadline, and the table do not care
-which one a number names.
+kinds share one record so selection, the mode, the deadline, and the table do
+not care which one a number names.
+
+The mode is the runner's decision, taken here rather than in a step body:
+``step-runner.sh`` asked each declared mode whether the run's scope suited it,
+and a step that read the tree as a whole never saw a scoped run at all.
 """
 
 import re
@@ -18,18 +22,21 @@ from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
 
-from nucleus_check.registration import Registered, StepFn
+from nucleus_check.registration import Mode, Registered, StepFn
 
 """Public API of this module."""
 __all__ = (
     "DiscoveryError",
+    "Mode",
     "Outcome",
     "Status",
     "Step",
     "UsageError",
     "discover",
     "function_of",
+    "scoped_run",
     "select",
+    "skip_state",
 )
 
 
@@ -43,16 +50,17 @@ class Status(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class Step:
-    """One check step: its number and name, and either its file or its body.
+    """One check step: its number and name, its mode, and its file or its body.
 
     A shell step carries ``path``, the numbered file the child sources; a
     Python step carries ``run``, the body the runner calls in this process.
     Exactly one is set, so a caller cannot write a step that runs twice or not
-    at all.
+    at all. ``mode`` says which runs the step applies to.
     """
 
     number: int
     name: str
+    mode: Mode = Mode.ANY
     path: Path | None = None
     run: StepFn | None = None
 
@@ -104,6 +112,7 @@ class _Declaration:
 
     name: str
     function: str
+    mode: Mode
 
 
 def discover(
@@ -124,9 +133,9 @@ def discover(
     number among the files or in ``registered``. Twins (``.ps1``, ``.py``) and
     names outside that pattern are ignored, as the shell ignored them.
 
-    The mode bit and the first line are not part of the contract: the child
-    always runs a step as ``bash <file>``, so neither decides anything. The
-    live steps split both ways (six are ``0644`` with
+    The permission bit and the first line are not part of the contract: the
+    child always runs a step as ``bash <file>``, so neither decides anything.
+    The live steps split both ways (six are ``0644`` with
     ``# shellcheck shell=bash``, three are ``0755`` with a shebang), which is
     exactly why discovery must not read either.
 
@@ -171,9 +180,18 @@ def discover(
                 f"Python step {claim.name!r}"
             )
         declaration = _declaration(path)
-        steps.append(Step(number=number, name=declaration.name, path=path))
+        steps.append(
+            Step(
+                number=number,
+                name=declaration.name,
+                mode=declaration.mode,
+                path=path,
+            )
+        )
     for number, claim in python.items():
-        steps.append(Step(number=number, name=claim.name, run=claim.run))
+        steps.append(
+            Step(number=number, name=claim.name, mode=claim.mode, run=claim.run)
+        )
     steps.sort(key=lambda step: step.number)
     return tuple(steps)
 
@@ -216,6 +234,35 @@ def select(steps: Sequence[Step], numbers: Sequence[str]) -> tuple[Step, ...]:
             chosen.append(step)
             seen.add(number)
     return tuple(chosen)
+
+
+def scoped_run(scoped: bool, paths: Sequence[str]) -> bool:
+    """Return whether this run is narrower than the whole repository.
+
+    ``--scoped`` narrows the run even with no paths, which means an empty scope
+    rather than a whole-tree one, and naming paths narrows it by itself. Every
+    reader of the distinction asks this function, so the runner's two uses of it
+    cannot drift apart.
+    """
+    return scoped or bool(paths)
+
+
+def skip_state(step: Step, *, scoped: bool) -> str | None:
+    """Return the state label for a step this run will not start, or ``None``.
+
+    This is ``step-runner.sh``'s ``_step_run_state`` mode branch: a ``full`` step
+    reads the tree as a whole, so a scoped run skips it, and a ``scoped`` step
+    needs the caller's paths, so a whole-tree run skips it. The shell checked
+    selection first and ran an explicitly selected step whatever its mode, so a
+    caller only asks this about a step the caller did not name.
+    """
+    if step.mode is Mode.ANY:
+        return None
+    if step.mode is Mode.FULL and scoped:
+        return f"not applicable (mode: {Mode.FULL.value})"
+    if step.mode is Mode.SCOPED and not scoped:
+        return f"not applicable (mode: {Mode.SCOPED.value})"
+    return None
 
 
 def _declaration(path: Path) -> _Declaration:
@@ -267,5 +314,20 @@ def _declaration(path: Path) -> _Declaration:
                 f"{path.name}: {_REGISTER} declares step number {arguments[1]}, "
                 f"not {match.group('number')}"
             )
-        return _Declaration(name=arguments[2], function=arguments[3])
-    return _Declaration(name=arguments[1], function=arguments[2])
+        return _Declaration(name=arguments[2], function=arguments[3], mode=Mode.ANY)
+    if len(arguments) == 6:
+        return _Declaration(
+            name=arguments[1], function=arguments[2], mode=_mode_of(path, arguments[4])
+        )
+    return _Declaration(name=arguments[1], function=arguments[2], mode=Mode.ANY)
+
+
+def _mode_of(path: Path, token: str) -> Mode:
+    """Return the mode ``token`` names, or raise naming the file and the token."""
+    try:
+        return Mode(token)
+    except ValueError as error:
+        expected = "|".join(mode.value for mode in Mode)
+        raise DiscoveryError(
+            f"{path.name}: unknown mode token '{token}' (expected {expected})"
+        ) from error

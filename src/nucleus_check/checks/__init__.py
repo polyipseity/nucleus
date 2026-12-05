@@ -13,26 +13,31 @@ from nucleus_check.checks import (
     schema_validation,
     service_registry,
 )
-from nucleus_check.registration import StepFn, register_step, registered
+from nucleus_check.registration import Mode, StepFn, register_step, registered
 
 """Public API of this module: the populated registry, read by the runner."""
 __all__ = ("registered",)
 
-"""The steps this package implements: number, display name, and body."""
-_STEPS: tuple[tuple[int, str, StepFn], ...] = (
-    (1, "Code formatting and linting", code_formatting.run),
-    (2, "PowerShell syntax", powershell_lint.run),
-    (5, "Lockfile validation", lockfile_validation.run),
-    (7, "Schema validation (JSON/YAML)", schema_validation.run),
-    (8, "Service registry validation", service_registry.run),
-    (15, "App auto-start registry validation", app_registry.run),
+"""The steps this package implements: number, display name, mode, and body.
+
+A step that reads the tree as a whole declares ``Mode.FULL``: the runner then
+skips it in a scoped run rather than letting registry content the caller never
+asked about decide the run's verdict.
+"""
+_STEPS: tuple[tuple[int, str, Mode, StepFn], ...] = (
+    (1, "Code formatting and linting", Mode.ANY, code_formatting.run),
+    (2, "PowerShell syntax", Mode.ANY, powershell_lint.run),
+    (5, "Lockfile validation", Mode.ANY, lockfile_validation.run),
+    (7, "Schema validation (JSON/YAML)", Mode.ANY, schema_validation.run),
+    (8, "Service registry validation", Mode.FULL, service_registry.run),
+    (15, "App auto-start registry validation", Mode.FULL, app_registry.run),
 )
 
 
 def _register_all() -> None:
     """Record every step in ``_STEPS``, so the loop leaves no module globals."""
-    for number, name, run in _STEPS:
-        register_step(number, name, run)
+    for number, name, mode, run in _STEPS:
+        register_step(number, name, run, mode=mode)
 
 
 _register_all()
