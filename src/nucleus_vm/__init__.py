@@ -1,4 +1,6 @@
-"""The ``nucleus vm`` command."""
+"""The ``nucleus vm`` command: provision and manage virtual machines."""
 
-"""Public API of this module (empty)."""
-__all__ = ()
+from nucleus_vm.cli import main
+
+"""Public API of this module."""
+__all__ = ("main",)
