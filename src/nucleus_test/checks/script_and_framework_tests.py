@@ -19,9 +19,9 @@ import sys
 import time
 from pathlib import Path
 
-from nucleus_check.policy.tree import Tree, TreeError
-from nucleus_test import report, tally
-from nucleus_test.child import call
+from nucleus.core.steps import call, tally
+from nucleus.core.tree import Tree, TreeError
+from nucleus_test import report
 from nucleus_test.registration import RunContext, register_step
 
 """Public API of this module."""

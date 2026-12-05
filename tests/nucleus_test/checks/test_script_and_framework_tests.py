@@ -1,5 +1,6 @@
 """Tests for step 05: discovery order, the tally contract, and the failure report."""
 
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -43,11 +44,9 @@ def _context(root: Path) -> RunContext:
     wave.mkdir(exist_ok=True)
     return RunContext(
         number=5,
-        step_id="script-and-framework-tests",
         repo_root=root,
         wave=wave,
         nix_config="",
-        has_args=False,
         quiet=False,
         deadline=None,
         nix_files=(),
@@ -194,17 +193,7 @@ def test_a_quiet_run_still_shows_a_failing_suite(
         ),
     )
     context = _context(tmp_path)
-    quiet = RunContext(
-        number=context.number,
-        step_id=context.step_id,
-        repo_root=context.repo_root,
-        wave=context.wave,
-        nix_config=context.nix_config,
-        has_args=context.has_args,
-        quiet=True,
-        deadline=context.deadline,
-        nix_files=context.nix_files,
-    )
+    quiet = replace(context, quiet=True)
 
     assert script_and_framework_tests._run_suite(quiet, path) is not None
     assert "FAILED script tests: alpha-tests.sh" in capsys.readouterr().err

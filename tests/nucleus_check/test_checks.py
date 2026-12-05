@@ -11,10 +11,9 @@ from typing import cast
 import pytest
 
 from nucleus.core.process import Completed
+from nucleus.core.steps import Mode, Step, skip_state
 from nucleus_check import checks
 from nucleus_check.checks import code_formatting, powershell_lint
-from nucleus_check.registration import Mode
-from nucleus_check.steps import Step, skip_state
 from tests.nucleus_check._steps import completed, make_context, stub_run
 
 """Public API of this test module (empty)."""

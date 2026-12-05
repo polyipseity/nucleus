@@ -7,16 +7,15 @@ from pathlib import Path
 import pytest
 
 from nucleus.core import process
-from nucleus.core.output import Palette
 from nucleus.core.process import Completed
+from nucleus.core.steps import Mode, Status, Step
+from nucleus.core.steps.execute import effective_timeout
+from nucleus.core.steps.files import nix_config
 from nucleus_test import runner
-from nucleus_test.registration import Mode, Registered, RunContext
+from nucleus_test.registration import RunContext
 
 """Public API of this test module (empty)."""
 __all__ = ()
-
-"""A palette with both streams plain, so assertions read the text not the escapes."""
-_PLAIN = Palette(stdout_enabled=False, stderr_enabled=False)
 
 
 def _write(root: Path, name: str, text: str = "") -> None:
@@ -54,14 +53,20 @@ def _git(monkeypatch: pytest.MonkeyPatch, ignored: tuple[str, ...] = ()) -> None
 
 
 def _step(
-    number: int, step_id: str, code: int = 0, *, name: str = "Step"
-) -> Registered:
+    number: int,
+    step_id: str,
+    code: int = 0,
+    *,
+    name: str = "Step",
+    mode: Mode = Mode.ANY,
+) -> Step[RunContext]:
     """Return a fixture step whose body returns ``code`` without side effects."""
-    return Registered(
+    return Step(
         number=number,
-        step_id=step_id,
         name=name,
         run=lambda _context, _paths: code,
+        id=step_id,
+        mode=mode,
     )
 
 
@@ -82,7 +87,6 @@ def _options(
         fail_fast=fail_fast,
         verbose_ids=(),
         timeout=60,
-        has_args=False,
     )
 
 
@@ -94,10 +98,10 @@ def test_effective_timeout_scales_the_base(
     base: int | None, multiplier: float, expected: int | None
 ) -> None:
     """The multiplier scales the base and never lowers a positive bound past 1 s."""
-    step = Registered(
-        number=1, step_id="one", name="One", run=lambda _c, _p: 0, multiplier=multiplier
+    step = Step(
+        number=1, name="One", run=lambda _c, _p: 0, id="one", multiplier=multiplier
     )
-    assert runner.effective_timeout(base, step) == expected
+    assert effective_timeout(base, step) == expected
 
 
 def test_preflight_names_the_missing_tool(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -149,7 +153,7 @@ def test_prepare_drops_the_ignored_test_file(
 
 def test_nix_config_keeps_the_callers_settings() -> None:
     """The caller's ``NIX_CONFIG`` survives, followed by the run's own settings."""
-    assert runner._nix_config("max-jobs = 4") == (
+    assert nix_config("max-jobs = 4") == (
         "max-jobs = 4\nexperimental-features = nix-command flakes\nmin-free = 0"
     )
 
@@ -165,14 +169,12 @@ def test_execute_captures_both_streams(
         sys.stderr.write("err\n")
         return 0
 
-    step = Registered(number=7, step_id="seven", name="Seven", run=body)
+    step = Step(number=7, name="Seven", run=body, id="seven")
     context = RunContext(
         number=7,
-        step_id="seven",
         repo_root=tmp_path,
         wave=tmp_path,
         nix_config="",
-        has_args=False,
         quiet=False,
         deadline=None,
         nix_files=(),
@@ -180,7 +182,7 @@ def test_execute_captures_both_streams(
 
     outcome, capture = runner.execute(step, context, timeout=None)
 
-    assert outcome.status.name == "PASS"
+    assert outcome.status is Status.PASS
     assert capture.header == "=== [07] Seven ==="
     assert capture.lines == ("out", "err")
     assert capsys.readouterr().out == ""
@@ -193,14 +195,12 @@ def test_execute_reports_a_timeout_as_a_failure(tmp_path: Path) -> None:
         """Raise what a bounded child raises."""
         raise TimeoutError
 
-    step = Registered(number=4, step_id="four", name="Four", run=body)
+    step = Step(number=4, name="Four", run=body, id="four")
     context = RunContext(
         number=4,
-        step_id="four",
         repo_root=tmp_path,
         wave=tmp_path,
         nix_config="",
-        has_args=False,
         quiet=False,
         deadline=None,
         nix_files=(),
@@ -208,7 +208,7 @@ def test_execute_reports_a_timeout_as_a_failure(tmp_path: Path) -> None:
 
     outcome, capture = runner.execute(step, context, timeout=30)
 
-    assert outcome.status.name == "FAIL"
+    assert outcome.status is Status.FAIL
     assert outcome.detail == "step 04 exceeded its 30s timeout"
     assert capture.lines == ("test: step 04 exceeded its 30s timeout",)
 
@@ -219,7 +219,7 @@ def test_run_prints_the_table_and_passes(
     """Two passing steps report their rows and the closing verdict."""
     steps = (_step(1, "one", name="One"), _step(2, "two", name="Two"))
 
-    assert runner.run(steps, steps, tmp_path, _files(tmp_path), _options(), _PLAIN) == 0
+    assert runner.dispatch(steps, steps, _options(), tmp_path, _files(tmp_path)) == 0
 
     out = capsys.readouterr().out
     assert "test: [1/2] step 01 One started" in out
@@ -236,7 +236,7 @@ def test_run_fails_and_lists_the_failed_step(
     """A failing step is named in the verdict and exits the run with 1."""
     steps = (_step(1, "one", name="One"), _step(2, "two", 3, name="Two"))
 
-    assert runner.run(steps, steps, tmp_path, _files(tmp_path), _options(), _PLAIN) == 1
+    assert runner.dispatch(steps, steps, _options(), tmp_path, _files(tmp_path)) == 1
 
     captured = capsys.readouterr()
     assert "test: error: some checks failed: steps 2" in captured.err
@@ -249,7 +249,7 @@ def test_fail_fast_stops_at_the_first_failure(
     """``--fail-fast`` dispatches nothing after the failing step."""
     started: list[int] = []
 
-    def record(number: int, code: int) -> Registered:
+    def record(number: int, code: int) -> Step[RunContext]:
         """Return a step that records its own dispatch and returns ``code``."""
 
         def body(_context: RunContext, _paths: tuple[str, ...]) -> int:
@@ -257,13 +257,11 @@ def test_fail_fast_stops_at_the_first_failure(
             started.append(number)
             return code
 
-        return Registered(
-            number=number, step_id=f"s{number}", name=f"S{number}", run=body
-        )
+        return Step(number=number, name=f"S{number}", run=body, id=f"s{number}")
 
     steps = (record(1, 1), record(2, 0))
 
-    assert runner.run(steps, steps, tmp_path, _files(tmp_path), _options(), _PLAIN) == 1
+    assert runner.dispatch(steps, steps, _options(), tmp_path, _files(tmp_path)) == 1
     captured = capsys.readouterr()
     assert started == [1]
     assert "test: error: some checks failed: steps 1" in captured.err
@@ -276,75 +274,15 @@ def test_no_fail_fast_runs_every_step(
     steps = (_step(1, "one", 2, name="One"), _step(2, "two", 3, name="Two"))
 
     assert (
-        runner.run(
+        runner.dispatch(
             steps,
             steps,
+            _options(fail_fast=False),
             tmp_path,
             _files(tmp_path),
-            _options(fail_fast=False),
-            _PLAIN,
         )
         == 1
     )
     captured = capsys.readouterr()
     assert "test: error: some checks failed: steps 1 2" in captured.err
     assert "  Failed steps: 1 2" in captured.out
-
-
-def test_a_step_whose_mode_does_not_fit_is_skipped(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """A full-tree step reports why it did not start and the run still passes."""
-    steps = (
-        Registered(
-            number=1, step_id="one", name="One", run=lambda _c, _p: 1, mode=Mode.FULL
-        ),
-    )
-
-    assert (
-        runner.run(
-            steps,
-            steps,
-            tmp_path,
-            _files(tmp_path),
-            runner.Options(
-                only=None,
-                quiet=False,
-                fail_fast=True,
-                verbose_ids=(),
-                timeout=60,
-                has_args=True,
-            ),
-            _PLAIN,
-        )
-        == 0
-    )
-    out = capsys.readouterr().out
-    assert "=== [01] One === not applicable (mode: full)" in out
-    assert "  step  1  –" in out
-
-
-def test_an_explicitly_selected_step_runs_whatever_its_mode(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """``--only-steps`` wins over the mode, as the shell runner's order did."""
-    steps = (
-        Registered(
-            number=1, step_id="one", name="One", run=lambda _c, _p: 0, mode=Mode.FULL
-        ),
-    )
-
-    assert (
-        runner.run(
-            steps,
-            steps,
-            tmp_path,
-            _files(tmp_path),
-            _options(only=("one",)),
-            _PLAIN,
-        )
-        == 0
-    )
-    out = capsys.readouterr().out
-    assert "not applicable" not in out
-    assert "test: all checks passed." in out

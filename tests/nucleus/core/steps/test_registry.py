@@ -2,108 +2,169 @@
 
 import pytest
 
-from nucleus.core.context import Context
 from nucleus.core.platform_ import Host
-from nucleus.core.steps import registry
-from nucleus.core.steps.registry import Mode, Scope, Step, register, registered
+from nucleus.core.steps.registry import (
+    Mode,
+    Registry,
+    Scope,
+    Step,
+)
 
 """Public API of this test module (empty)."""
 __all__ = ()
 
 
-@pytest.fixture(autouse=True)
-def empty_registry(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Start every test from an empty registration list."""
-    monkeypatch.setattr(registry, "_STEPS", [])
-
-
-def _succeed(context: Context) -> int:
+def _succeed(_context: object, _paths: tuple[str, ...]) -> int:
     """Return success for a step that does nothing."""
     return 0
 
 
-def test_register_returns_the_function_and_stores_the_defaults() -> None:
-    """A bare registration keeps the callable and every defaulted field."""
-    decorated = register(id="probe", number=1, name="Probe")(_succeed)
-    assert decorated is _succeed
-    assert registered() == (
+def _step(
+    number: int = 1,
+    *,
+    step_id: str = "",
+    name: str = "Probe",
+    mode: Mode = Mode.ANY,
+    requires: str = "none",
+    multiplier: float = 1.0,
+    scope: Scope = Scope.ANY,
+    platform: Host | None = None,
+    tools: tuple[str, ...] = (),
+) -> Step[object]:
+    """Return one record with every defaulted field left alone."""
+    return Step(
+        number=number,
+        name=name,
+        run=_succeed,
+        id=step_id,
+        mode=mode,
+        requires=requires,
+        multiplier=multiplier,
+        scope=scope,
+        platform=platform,
+        tools=tools,
+    )
+
+
+def test_register_keeps_every_defaulted_field() -> None:
+    """A bare record reaches the table with the defaults a command relies on."""
+    registry: Registry[object] = Registry()
+    registry.register(_step())
+    assert registry.registered() == (
         Step(
-            id="probe",
             number=1,
             name="Probe",
-            platform=None,
-            mode=Mode.ANY,
-            requires=None,
-            timeout_multiplier=1.0,
-            timeout_scope=Scope.ANY,
             run=_succeed,
+            id="",
+            mode=Mode.ANY,
+            requires="none",
+            multiplier=1.0,
+            scope=Scope.ANY,
+            platform=None,
+            tools=(),
+            prepare=None,
         ),
     )
 
 
 def test_register_keeps_every_declared_field() -> None:
-    """A fully declared registration reaches the record unchanged."""
-    register(
-        id="declared",
-        number=5,
-        name="Declared",
-        platform=Host.LINUX,
-        mode=Mode.SCOPED,
-        requires="nix",
-        timeout_multiplier=2.5,
-        timeout_scope=Scope.DARWIN,
-    )(_succeed)
-    (step,) = registered()
-    assert step.platform is Host.LINUX
+    """A fully declared record is not rewritten on the way in."""
+    registry: Registry[object] = Registry()
+    registry.register(
+        _step(
+            number=5,
+            step_id="declared",
+            name="Declared",
+            mode=Mode.SCOPED,
+            requires="nix",
+            multiplier=2.5,
+            scope=Scope.DARWIN,
+            platform=Host.LINUX,
+            tools=("nix",),
+        )
+    )
+    (step,) = registry.registered()
+    assert step.id == "declared"
     assert step.mode is Mode.SCOPED
     assert step.requires == "nix"
-    assert step.timeout_multiplier == 2.5
-    assert step.timeout_scope is Scope.DARWIN
+    assert step.multiplier == 2.5
+    assert step.scope is Scope.DARWIN
+    assert step.platform is Host.LINUX
+    assert step.tools == ("nix",)
 
 
 def test_registered_orders_by_number_not_registration_order() -> None:
     """A later registration with a smaller number sorts before the earlier ones."""
-    register(id="third", number=3, name="Third")(_succeed)
-    register(id="first", number=1, name="First")(_succeed)
-    register(id="second", number=2, name="Second")(_succeed)
-    assert [step.id for step in registered()] == ["first", "second", "third"]
+    registry: Registry[object] = Registry()
+    registry.register(_step(3, step_id="third"))
+    registry.register(_step(1, step_id="first"))
+    registry.register(_step(2, step_id="second"))
+    assert [step.id for step in registry.registered()] == ["first", "second", "third"]
 
 
 def test_register_rejects_a_duplicate_id() -> None:
     """Two steps cannot share a handle, and the second is not recorded."""
-    register(id="duplicate", number=1, name="First")(_succeed)
-    with pytest.raises(ValueError, match="duplicate step id"):
-        register(id="duplicate", number=2, name="Second")(_succeed)
-    assert len(registered()) == 1
+    registry: Registry[object] = Registry()
+    registry.register(_step(1, step_id="duplicate"))
+    with pytest.raises(ValueError, match="already registered"):
+        registry.register(_step(2, step_id="duplicate"))
+    assert len(registry.registered()) == 1
 
 
 def test_register_rejects_a_duplicate_number() -> None:
     """Two steps cannot share a number, and the second is not recorded."""
-    register(id="first", number=1, name="First")(_succeed)
-    with pytest.raises(ValueError, match="duplicate step number"):
-        register(id="second", number=1, name="Second")(_succeed)
-    assert len(registered()) == 1
+    registry: Registry[object] = Registry()
+    registry.register(_step(1, step_id="first"))
+    with pytest.raises(ValueError, match="already registered"):
+        registry.register(_step(1, step_id="second"))
+    assert len(registry.registered()) == 1
+
+
+def test_register_allows_many_steps_without_an_id() -> None:
+    """A command that selects by number names no step, so an empty id is not a clash."""
+    registry: Registry[object] = Registry()
+    registry.register(_step(1))
+    registry.register(_step(2))
+    assert len(registry.registered()) == 2
 
 
 @pytest.mark.parametrize("multiplier", [0.0, -1.0])
 def test_register_rejects_a_non_positive_multiplier(multiplier: float) -> None:
     """A multiplier of zero or less can never hold a deadline, so registration fails."""
-    with pytest.raises(ValueError, match="timeout multiplier"):
-        register(id="probe", number=1, name="Probe", timeout_multiplier=multiplier)(
-            _succeed
-        )
-    assert registered() == ()
+    registry: Registry[object] = Registry()
+    with pytest.raises(ValueError, match="multiplier"):
+        registry.register(_step(multiplier=multiplier))
+    assert registry.registered() == ()
 
 
-def test_register_rejects_an_empty_id() -> None:
-    """A step without a handle cannot be selected or reported."""
-    with pytest.raises(ValueError, match="id"):
-        register(id="", number=1, name="Probe")(_succeed)
-    assert registered() == ()
+def test_register_rejects_a_digit_in_the_id() -> None:
+    """A step id stays a word so a number and an id never read alike."""
+    registry: Registry[object] = Registry()
+    with pytest.raises(ValueError, match="digit"):
+        registry.register(_step(step_id="step1"))
+    assert registry.registered() == ()
 
 
 def test_register_rejects_an_empty_name() -> None:
     """A step without a name cannot be reported to the operator."""
+    registry: Registry[object] = Registry()
     with pytest.raises(ValueError, match="name"):
-        register(id="probe", number=1, name="")(_succeed)
-    assert registered() == ()
+        registry.register(_step(name=""))
+    assert registry.registered() == ()
+
+
+@pytest.mark.parametrize("number", [0, 100])
+def test_register_rejects_a_number_outside_two_digits(number: int) -> None:
+    """The two-digit number is the step's whole identity in a header."""
+    registry: Registry[object] = Registry()
+    with pytest.raises(ValueError, match="1-99"):
+        registry.register(_step(number))
+    assert registry.registered() == ()
+
+
+def test_register_rejects_an_unknown_prerequisite() -> None:
+    """A prerequisite the runner cannot evaluate is a declaration mistake."""
+    registry: Registry[object] = Registry()
+    with pytest.raises(ValueError, match="requires token"):
+        registry.register(_step(requires="gpu"))
+    assert registry.registered() == ()

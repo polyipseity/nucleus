@@ -1,12 +1,11 @@
-"""The test steps' registration table and the context their bodies receive.
+"""The test steps' registry and the context their bodies receive.
 
-``nucleus check`` registers a step by importing a module that calls
-:func:`nucleus_check.registration.register_step`. A test step has a different
-identity: ``--list-steps``, ``--only-steps``, and ``--verbose=<ids>`` all name a
-step by its stable id rather than by its number, and a test step carries a
-timeout multiplier and the external tools its body starts. This module keeps
-those declarations beside the mode token that ``nucleus check`` already
-defines, so the two commands agree on what an applicability mode is.
+``nucleus test`` names a step by its stable id, so each record carries one and
+``--list-steps``, ``--only-steps``, and ``--verbose=<ids>`` all select by it. A
+test step may also declare a timeout multiplier, the external tools its body
+starts, and a prepare hook. The context carries the run state a shell step
+received in ``STEP_CTX``; ``nucleus test`` takes no positional paths, so a
+whole-tree run is the only scope this command knows.
 """
 
 import os
@@ -15,14 +14,17 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from nucleus_check.registration import Mode
+from nucleus.core import roots
+from nucleus.core.platform_ import Host, current_host
+from nucleus.core.steps import Mode, Registry, Step
 
 """Public API of this module."""
 __all__ = (
-    "Mode",
-    "Registered",
-    "StepFn",
+    "REGISTRY",
+    "PrepareFn",
     "RunContext",
+    "machine_key_path",
+    "prerequisite_unmet",
     "register_step",
     "registered",
 )
@@ -30,26 +32,22 @@ __all__ = (
 
 @dataclass(frozen=True, slots=True)
 class RunContext:
-    """Everything one test run hands a step: its identity, inputs, and deadline.
+    """Everything one test run hands a step: its number, inputs, and deadline.
 
     ``number`` is the step's two-digit position, which prefixes its header and
-    its ``[step NN]`` marker. ``step_id`` is the stable name ``--only-steps``
-    and ``--verbose`` accept. ``wave`` is the run's scratch directory, where the
+    its ``[step NN]`` marker. ``wave`` is the run's scratch directory, where the
     shell steps kept their shared result files, and ``nix_config`` is the
-    prepared ``NIX_CONFIG`` every nix child receives. ``has_args`` says whether
-    the caller scoped the run; ``nucleus test`` accepts no paths, so it is true
-    only for ``--scoped``. ``quiet`` is the caller's ``--quiet``. ``nix_files``
-    is the prepared list of ``tests/**/*.nix`` a whole-tree run evaluates, built
-    once per run. ``deadline`` is the ``time.monotonic()`` instant the step must
-    finish by, or ``None`` when the run set no limit.
+    prepared ``NIX_CONFIG`` every nix child receives. ``quiet`` is the caller's
+    ``--quiet``. ``nix_files`` is the prepared list of ``tests/**/*.nix`` a
+    whole-tree run evaluates, built once per run. ``deadline`` is the
+    ``time.monotonic()`` instant the step must finish by, or ``None`` when the
+    run set no limit.
     """
 
     number: int
-    step_id: str
     repo_root: Path
     wave: Path
     nix_config: str
-    has_args: bool
     quiet: bool
     deadline: float | None
     nix_files: tuple[str, ...]
@@ -83,36 +81,17 @@ type StepFn = Callable[[RunContext, tuple[str, ...]], int]
 """A hook a step runs once per run, before any step is dispatched or skipped."""
 type PrepareFn = Callable[[Path], int]
 
-
-"""The prerequisite tokens a step may declare."""
+"""The prerequisite tokens a test step may declare."""
 _REQUIREMENTS = frozenset({"none", "sops-machine-key"})
 
+"""The test steps, registered by ``nucleus_test.checks`` when it imports."""
+REGISTRY: Registry[RunContext] = Registry()
 
-@dataclass(frozen=True, slots=True)
-class Registered:
-    """One test step: its identity, its applicability, its tools, and its body.
+"""The environment variable that overrides the machine age key path."""
+_MACHINE_KEY_ENV = "NUCLEUS_MACHINE_AGE_KEY_FILE"
 
-    ``multiplier`` scales the run's base per-step timeout, which is how the
-    shell runner gave the configuration eval and the suite sweep a longer bound
-    than the rest. ``tools`` are the external commands ``preflight`` requires
-    once this step will run. ``prepare`` runs before dispatch, which is what
-    lets the configuration eval provision its CI key before the prerequisite
-    that gates it is asked.
-    """
-
-    number: int
-    step_id: str
-    name: str
-    run: StepFn
-    mode: Mode = Mode.ANY
-    requires: str = "none"
-    multiplier: float = 1.0
-    tools: tuple[str, ...] = ()
-    prepare: PrepareFn | None = None
-
-
-"""The registered test steps, keyed by the number each one claims."""
-_REGISTERED: dict[int, Registered] = {}
+"""The path, under the SYSTEM root, of the derived machine age key."""
+_MACHINE_KEY = Path("sops") / "age" / "machine.txt"
 
 
 def register_step(
@@ -130,44 +109,46 @@ def register_step(
     """Record ``run`` as the step with ``number``, or raise ``ValueError``.
 
     Registration happens at import time, so a bad declaration fails loudly
-    instead of disappearing from a run: the number must fit the two-digit form
-    every step uses, the id must be non-empty and digit-free as the shell
-    runner required, the multiplier must be positive, and a number another step
-    already claims is refused rather than silently replaced.
+    instead of disappearing from a run. The shared registry refuses the
+    duplicate and malformed declarations; this wrapper adds the one prerequisite
+    token the command can evaluate, so a token no step here can satisfy is a
+    declaration mistake rather than a run-time surprise.
     """
-    if not 1 <= number <= 99:
-        raise ValueError(f"step number must be 1-99 (got {number})")
-    if not step_id:
-        raise ValueError("step id must not be empty")
-    if any(character.isdigit() for character in step_id):
-        raise ValueError(f"step id '{step_id}' contains a forbidden digit")
-    if not name:
-        raise ValueError("step name must not be empty")
-    if multiplier <= 0:
-        raise ValueError(f"timeout multiplier must be positive (got {multiplier})")
     if requires not in _REQUIREMENTS:
         expected = "|".join(sorted(_REQUIREMENTS))
         raise ValueError(f"unknown requires token '{requires}' (expected {expected})")
-    existing = _REGISTERED.get(number)
-    if existing is not None:
-        raise ValueError(
-            f"step number {number:02d} is already registered by {existing.step_id!r}"
+    REGISTRY.register(
+        Step(
+            number=number,
+            name=name,
+            run=run,
+            id=step_id,
+            mode=mode,
+            requires=requires,
+            multiplier=multiplier,
+            tools=tools,
+            prepare=prepare,
         )
-    if any(step.step_id == step_id for step in _REGISTERED.values()):
-        raise ValueError(f"step id '{step_id}' is already registered")
-    _REGISTERED[number] = Registered(
-        number=number,
-        step_id=step_id,
-        name=name,
-        run=run,
-        mode=mode,
-        requires=requires,
-        multiplier=multiplier,
-        tools=tools,
-        prepare=prepare,
     )
 
 
-def registered() -> tuple[Registered, ...]:
+def registered() -> tuple[Step[RunContext], ...]:
     """Return every registered test step, ordered by number."""
-    return tuple(sorted(_REGISTERED.values(), key=lambda step: step.number))
+    return REGISTRY.registered()
+
+
+def machine_key_path() -> Path:
+    """Return the machine age key path, honouring the CI override.
+
+    This is ``nucleus_machine_age_key_path`` from ``src/scripts/lib/lib.sh``:
+    the override wins, and an empty value is ignored rather than read as a path.
+    """
+    override = os.environ.get(_MACHINE_KEY_ENV)
+    if override and current_host() is not Host.WINDOWS:
+        return Path(override)
+    return roots.defaults(current_host()).system / _MACHINE_KEY
+
+
+def prerequisite_unmet(token: str) -> bool:
+    """Return whether this run cannot satisfy the declared prerequisite ``token``."""
+    return token == "sops-machine-key" and not machine_key_path().is_file()

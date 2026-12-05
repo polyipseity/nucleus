@@ -29,6 +29,7 @@ from typing import cast
 from nucleus.core import jsonio, process, roots
 from nucleus.core.jsonio import JSON
 from nucleus.core.platform_ import current_host
+from nucleus.core.tree import split_lines
 from nucleus_check import report
 from nucleus_check.policy import (
     Finding,
@@ -38,7 +39,7 @@ from nucleus_check.policy import (
     TreeError,
     collect,
 )
-from nucleus_check.policy.tree import POLICY_STEP_LEAVES, split_lines
+from nucleus_check.policy.tree import POLICY_STEP_LEAVES
 from nucleus_check.registration import StepContext
 
 """Public API of this module."""

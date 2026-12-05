@@ -16,7 +16,7 @@ the literal ``# check-suppress:<id>``, case-insensitively, which is what
 from collections.abc import Iterable
 from dataclasses import dataclass
 
-from nucleus_check.policy.tree import Tree
+from nucleus.core.tree import Tree
 
 """Public API of this module."""
 __all__ = ("Annotation", "Suppressions")

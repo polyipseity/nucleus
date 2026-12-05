@@ -1,18 +1,33 @@
-"""The step record, the registration decorator, ordering, and validation."""
+"""The step and outcome records, the registry, and the tokens a run shares.
 
-from collections.abc import Callable
+A command owns one registry, so two commands whose step numbers overlap never
+see each other's steps: ``nucleus check`` registers its eleven and
+``nucleus test`` its four, and each reads only its own table. The record carries
+every field a command may declare, and a command reads only the fields it
+declares, which is why ``check`` leaves ``id`` empty while ``test`` names every
+step by one.
+"""
+
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
+from pathlib import Path
 
-from nucleus.core.context import Context
 from nucleus.core.platform_ import Host
 
 """Public API of this module."""
-__all__ = ("Mode", "Scope", "Step", "register", "registered")
+__all__ = (
+    "Mode",
+    "Outcome",
+    "Registry",
+    "Scope",
+    "Status",
+    "Step",
+)
 
 
 class Mode(StrEnum):
-    """When a step runs: in every run, only in a full run, or only in a scoped one."""
+    """Which runs a step applies to: every run, only a full one, or only a scoped one."""
 
     ANY = "any"
     FULL = "full"
@@ -29,80 +44,107 @@ class Scope(StrEnum):
     LINUX = "linux"
 
 
+class Status(StrEnum):
+    """A step's verdict: it passed, it failed, or it was not selected."""
+
+    PASS = "pass"
+    FAIL = "fail"
+    SKIP = "skip"
+
+
+"""The prerequisite tokens ``src/scripts/lib/step-runner.sh`` declared."""
+_REQUIREMENTS = frozenset(
+    {"deployed-host", "network", "nix", "none", "sops-machine-key"}
+)
+
+
 @dataclass(frozen=True, slots=True)
-class Step:
-    """One provisioning step: its identity, applicability, deadline, and body."""
+class Step[ContextT]:
+    """One step: its identity, applicability, deadline, tools, and body.
 
-    id: str
-    number: int
-    name: str
-    platform: Host | None
-    mode: Mode
-    requires: str | None
-    timeout_multiplier: float
-    timeout_scope: Scope
-    run: Callable[[Context], int]
-
-
-"""Every step registered so far, in registration order."""
-_STEPS: list[Step] = []
-
-
-def register(
-    *,
-    id: str,
-    number: int,
-    name: str,
-    platform: Host | None = None,
-    mode: Mode = Mode.ANY,
-    requires: str | None = None,
-    timeout_multiplier: float = 1.0,
-    timeout_scope: Scope = Scope.ANY,
-) -> Callable[[Callable[[Context], int]], Callable[[Context], int]]:
-    """Return a decorator that records ``run`` as a step and returns it unchanged.
-
-    Validation happens when the decorator is applied, which is the moment the
-    record enters the registry, so a bad declaration fails at import time rather
-    than at run time. A rejected registration adds nothing to the registry.
+    ``run`` receives the run's context and the caller's positional paths. ``id``
+    is the stable name a command may select and stream by; ``nucleus check``
+    selects by number, so its steps leave it empty. ``requires`` names a
+    prerequisite token, ``multiplier`` scales the run's base deadline within
+    ``scope`` on ``platform``, and ``tools`` are the commands a run must find
+    before it starts the step. ``prepare`` runs once per run before dispatch,
+    which is how the configuration eval provisions its CI key before the
+    prerequisite that gates it is asked.
     """
 
-    def decorator(run: Callable[[Context], int]) -> Callable[[Context], int]:
-        """Validate and record ``run``, or raise ``ValueError`` before recording it."""
-        _validate(id, number, name, timeout_multiplier)
-        _STEPS.append(
-            Step(
-                id=id,
-                number=number,
-                name=name,
-                platform=platform,
-                mode=mode,
-                requires=requires,
-                timeout_multiplier=timeout_multiplier,
-                timeout_scope=timeout_scope,
-                run=run,
-            )
-        )
-        return run
-
-    return decorator
+    number: int
+    name: str
+    run: Callable[[ContextT, tuple[str, ...]], int]
+    id: str = ""
+    mode: Mode = Mode.ANY
+    requires: str = "none"
+    multiplier: float = 1.0
+    scope: Scope = Scope.ANY
+    platform: Host | None = None
+    tools: tuple[str, ...] = ()
+    prepare: Callable[[Path], int] | None = None
 
 
-def registered() -> tuple[Step, ...]:
-    """Return every registered step, ordered by number."""
-    return tuple(sorted(_STEPS, key=lambda step: step.number))
+@dataclass(frozen=True, slots=True)
+class Outcome[ContextT]:
+    """One step's verdict, the detail behind it, and how long it took."""
+
+    step: Step[ContextT]
+    status: Status
+    detail: str
+    seconds: float
 
 
-def _validate(id: str, number: int, name: str, timeout_multiplier: float) -> None:
-    """Raise ``ValueError`` when a declaration cannot join the registry."""
-    if not id:
-        raise ValueError("step id must not be empty")
-    if not name:
+class Registry[ContextT]:
+    """One command's steps, keyed by the number each one claims.
+
+    Registration happens at import time, so a bad declaration fails loudly
+    instead of disappearing from a run.
+    """
+
+    def __init__(self) -> None:
+        """Start with an empty table."""
+        self._steps: dict[int, Step[ContextT]] = {}
+
+    def register(self, step: Step[ContextT]) -> None:
+        """Record ``step``, or raise ``ValueError`` before recording anything.
+
+        The number must fit the two-digit form every step uses, the name must
+        not be empty, an id must be non-empty when given and carry no digit, the
+        multiplier must be positive, the prerequisite must be a known token, and
+        neither a number nor an id another step claims may be reused.
+        """
+        _validate(step, self._steps)
+        self._steps[step.number] = step
+
+    def registered(self) -> tuple[Step[ContextT], ...]:
+        """Return every registered step, ordered by number."""
+        return tuple(sorted(self._steps.values(), key=lambda step: step.number))
+
+
+def _validate[ContextT](
+    step: Step[ContextT], existing: Mapping[int, Step[ContextT]]
+) -> None:
+    """Raise ``ValueError`` when ``step`` cannot join ``existing``."""
+    if not 1 <= step.number <= 99:
+        raise ValueError(f"step number must be 1-99 (got {step.number})")
+    if not step.name:
         raise ValueError("step name must not be empty")
-    if not timeout_multiplier > 0:
+    if step.id and any(character.isdigit() for character in step.id):
+        raise ValueError(f"step id '{step.id}' contains a forbidden digit")
+    if not step.multiplier > 0:
         raise ValueError(
-            f"timeout multiplier must be greater than 0 (got {timeout_multiplier!r})"
+            f"timeout multiplier must be greater than 0 (got {step.multiplier!r})"
         )
-    if any(step.id == id for step in _STEPS):
-        raise ValueError(f"duplicate step id {id!r}")
-    if any(step.number == number for step in _STEPS):
-        raise ValueError(f"duplicate step number {number}")
+    if step.requires not in _REQUIREMENTS:
+        expected = "|".join(sorted(_REQUIREMENTS))
+        raise ValueError(
+            f"unknown requires token '{step.requires}' (expected {expected})"
+        )
+    owner = existing.get(step.number)
+    if owner is not None:
+        raise ValueError(
+            f"step number {step.number:02d} is already registered by {owner.name!r}"
+        )
+    if step.id and any(other.id == step.id for other in existing.values()):
+        raise ValueError(f"step id '{step.id}' is already registered")

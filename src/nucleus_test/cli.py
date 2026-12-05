@@ -14,16 +14,22 @@ so there is no queue to report on.
 import os
 import sys
 import tempfile
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
 from nucleus import Invocation
 from nucleus.core import output, repo
+from nucleus.core.flags import COMMAND_FLAGS
 from nucleus.core.output import Level, Palette
+from nucleus.core.steps import (
+    Step,
+    UsageError,
+    select,
+)
 from nucleus_test import report, runner
 from nucleus_test.checks import registered as registered_steps
-from nucleus_test.registration import Registered
-from nucleus_test.steps import UsageError, select
+from nucleus_test.registration import RunContext
 
 """Public API of this module."""
 __all__ = ("main",)
@@ -67,8 +73,6 @@ class _Options:
     quiet: bool
     fail_fast: bool
     verbose_ids: tuple[str, ...]
-    timeout: int | None
-    has_args: bool
 
 
 def main(invocation: Invocation) -> int:
@@ -87,10 +91,10 @@ def main(invocation: Invocation) -> int:
             return 0
         if options.list_steps:
             for step in registered_steps():
-                sys.stdout.write(f"{step.step_id}\n")
+                sys.stdout.write(f"{step.id}\n")
             return 0
         steps = registered_steps()
-        chosen = steps if options.only is None else select(steps, options.only)
+        chosen = steps if options.only is None else _select(steps, options.only)
         return _run(steps, chosen, options, paint)
     except UsageError as error:
         _usage_error(error, paint)
@@ -104,18 +108,15 @@ def main(invocation: Invocation) -> int:
 
 
 def _parse(invocation: Invocation) -> _Options:
-    """Return the options ``invocation`` carries, or raise ``UsageError``."""
-    supported = {
-        "fail-fast",
-        "help",
-        "list-steps",
-        "no-fail-fast",
-        "no-verbose",
-        "only-steps",
-        "quiet",
-        "verbose",
-    }
-    unsupported = invocation.flags - supported
+    """Return the options ``invocation`` carries, or raise ``UsageError``.
+
+    The precedence between the two spellings of a pair is explicit rather than
+    positional: a set-only conflict resolves to the positive flag, whichever
+    order dispatch recorded, and a token after the command overrides it in the
+    order the caller wrote. The deadline is not read here, so ``--help`` and
+    ``--list-steps`` answer even when ``NUCLEUS_STEP_TIMEOUT`` is malformed.
+    """
+    unsupported = invocation.flags - COMMAND_FLAGS[_COMMAND]
     if unsupported:
         name = sorted(unsupported)[0]
         raise UsageError(f"--{name} is not supported by nucleus test")
@@ -124,18 +125,16 @@ def _parse(invocation: Invocation) -> _Options:
         if "only-steps" in invocation.values
         else None
     )
-    verbose_ids = (
-        _ids(invocation.values["verbose"]) or ("*",)
-        if "verbose" in invocation.flags
-        else ()
-    )
     help_requested = False
     list_steps = "list-steps" in invocation.flags
     quiet = "quiet" in invocation.flags
     fail_fast = "no-fail-fast" not in invocation.flags
     if "fail-fast" in invocation.flags:
         fail_fast = True
-    for token in invocation.args:
+    verbose_ids = _streaming(invocation)
+    index = 0
+    while index < len(invocation.args):
+        token = invocation.args[index]
         if token in ("-h", "--help"):
             help_requested = True
         elif token in ("-q", "--quiet"):
@@ -144,22 +143,22 @@ def _parse(invocation: Invocation) -> _Options:
             fail_fast = True
         elif token == "--no-fail-fast":
             fail_fast = False
-        elif token == "--verbose":
-            verbose_ids = ("*",)
-        elif token.startswith("--verbose="):
-            verbose_ids = _ids(token.removeprefix("--verbose="))
         elif token == "--list-steps":
             list_steps = True
-        elif token == "--no-verbose":
-            verbose_ids = ()
+        elif token == "--only-steps":
+            if index + 1 >= len(invocation.args):
+                raise UsageError("--only-steps needs a value")
+            index += 1
+            only = _ids(invocation.args[index])
         elif token.startswith("--only-steps="):
             only = _ids(token.removeprefix("--only-steps="))
-        elif token.startswith("-"):
+        elif token.startswith("-") and not _is_verbose(token):
             raise UsageError(f"unsupported argument '{token}'")
-        else:
+        elif not token.startswith("-"):
             # WHY an error rather than a path: `nucleus test` runs the whole
             # suite and takes no positional argument, exactly as the shell did.
             raise UsageError(f"unexpected argument '{token}'")
+        index += 1
     return _Options(
         help=help_requested,
         list_steps=list_steps,
@@ -167,14 +166,51 @@ def _parse(invocation: Invocation) -> _Options:
         quiet=quiet,
         fail_fast=fail_fast,
         verbose_ids=verbose_ids,
-        timeout=_timeout(),
-        has_args=False,
     )
+
+
+def _is_verbose(token: str) -> bool:
+    """Return whether ``token`` is one of the streaming spellings."""
+    return (
+        token == "--verbose"
+        or token.startswith("--verbose=")
+        or token == "--no-verbose"
+    )
+
+
+def _streaming(invocation: Invocation) -> tuple[str, ...]:
+    """Return the ids to stream, resolving the two spellings in one place.
+
+    A pre-command ``--verbose`` and ``--no-verbose`` arrive as a set, so their
+    order is gone; the positive flag wins that conflict. A token after the
+    command is later than anything dispatch consumed, so the caller's order
+    decides, exactly as the shell's token loop did.
+    """
+    ids: tuple[str, ...] = ()
+    if "no-verbose" in invocation.flags:
+        ids = ()
+    if "verbose" in invocation.flags:
+        ids = _ids(invocation.values["verbose"]) or ("*",)
+    for token in invocation.args:
+        if token == "--verbose":
+            ids = ("*",)
+        elif token.startswith("--verbose="):
+            ids = _ids(token.removeprefix("--verbose="))
+        elif token == "--no-verbose":
+            ids = ()
+    return ids
 
 
 def _ids(raw: str) -> tuple[str, ...]:
     """Split a comma-separated step list, trimming and collapsing as the shell did."""
     return tuple(part.strip() for part in raw.split(",") if part.strip())
+
+
+def _select(
+    steps: Sequence[Step[RunContext]], ids: Sequence[str]
+) -> tuple[Step[RunContext], ...]:
+    """Return the steps ``ids`` names, with the surface's id key."""
+    return select(steps, ids, key=lambda step: step.id, label="id")
 
 
 def _whole_seconds(name: str, default: int) -> int:
@@ -193,7 +229,6 @@ class _MalformedSeconds(Exception):
     def __init__(self, name: str, raw: str) -> None:
         """Name the variable and the value that was refused."""
         super().__init__(f"{name} must be whole seconds (got '{raw}')")
-        self.name = name
 
 
 def _timeout() -> int | None:
@@ -208,13 +243,14 @@ def _progress_interval() -> int:
 
 
 def _run(
-    steps: tuple[Registered, ...],
-    chosen: tuple[Registered, ...],
+    steps: tuple[Step[RunContext], ...],
+    chosen: tuple[Step[RunContext], ...],
     options: _Options,
     paint: Palette,
 ) -> int:
     """Prepare the run, dispatch the selected steps, and report the verdict."""
     _progress_interval()
+    timeout = _timeout()
     runner.preflight()
     repo_root = repo.repository_root()
     _announce_pin()
@@ -223,19 +259,18 @@ def _run(
             continue
         if step.prepare(repo_root) != 0:
             raise runner.RunnerError(
-                f"step {step.number:02d} ({step.step_id}) could not prepare its inputs"
+                f"step {step.number:02d} ({step.id}) could not prepare its inputs"
             )
     settings = runner.Options(
         only=options.only,
         quiet=options.quiet,
         fail_fast=options.fail_fast,
         verbose_ids=options.verbose_ids,
-        timeout=options.timeout,
-        has_args=options.has_args,
+        timeout=timeout,
     )
     with tempfile.TemporaryDirectory(prefix="nucleus-test-") as temporary:
         files = runner.prepare(repo_root, Path(temporary))
-        return runner.run(steps, chosen, repo_root, files, settings, paint)
+        return runner.dispatch(steps, chosen, settings, repo_root, files)
 
 
 def _announce_pin() -> None:

@@ -3,7 +3,6 @@
 import os
 import sys
 import tempfile
-import time
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -11,20 +10,15 @@ from pathlib import Path
 from nucleus import Invocation
 from nucleus.core import output, repo
 from nucleus.core.output import Level, Palette
-from nucleus_check import report
-from nucleus_check.checks import registered as registered_steps
-from nucleus_check.execute import Files, RunnerError, execute, prepare
-from nucleus_check.steps import (
-    DiscoveryError,
-    Outcome,
-    Status,
+from nucleus.core.steps import (
     Step,
     UsageError,
-    discover,
-    scoped_run,
     select,
-    skip_state,
 )
+from nucleus_check.checks import registered as registered_steps
+from nucleus_check.discovery import DiscoveryError, discover
+from nucleus_check.execute import RunnerError, dispatch, prepare
+from nucleus_check.registration import StepContext
 
 """Public API of this module."""
 __all__ = ("main",)
@@ -60,7 +54,6 @@ class _Options:
     only: tuple[str, ...] | None
     list_steps: bool
     scoped: bool
-    timeout: int | None
     paths: tuple[str, ...]
 
 
@@ -98,7 +91,11 @@ def main(invocation: Invocation) -> int:
 
 
 def _parse(invocation: Invocation) -> _Options:
-    """Return the options ``invocation`` carries, or raise ``UsageError``."""
+    """Return the options ``invocation`` carries, or raise ``UsageError``.
+
+    The deadline is not read here: ``--help`` and ``--list-steps`` must answer
+    even when ``NUCLEUS_STEP_TIMEOUT`` is malformed, so only a run reads it.
+    """
     unsupported = invocation.flags - {
         "help",
         "only-steps",
@@ -151,7 +148,6 @@ def _parse(invocation: Invocation) -> _Options:
         only=only,
         list_steps=list_steps,
         scoped=scoped,
-        timeout=_timeout(),
         paths=tuple(paths),
     )
 
@@ -175,23 +171,35 @@ def _timeout() -> int | None:
 
 def _run(options: _Options, paint: Palette) -> int:
     """Discover, prepare, run the selected steps, and report the table."""
+    timeout = _timeout()
     repo_root = _repository_root()
     checks_dir = _checks_directory(repo_root)
     steps = discover(checks_dir / "check-steps", registered_steps())
-    chosen = steps if options.only is None else select(steps, options.only)
+    chosen = steps if options.only is None else _select(steps, options.only)
     with tempfile.TemporaryDirectory(prefix="nucleus-check-") as temporary:
         files = prepare(repo_root, Path(temporary))
-        return _run_steps(
+        return dispatch(
             steps,
             chosen,
-            repo_root,
-            files,
-            options.timeout,
-            options.paths,
-            options.scoped,
-            options.only is not None,
-            paint,
+            repo_root=repo_root,
+            files=files,
+            timeout=timeout,
+            paths=options.paths,
+            scoped=options.scoped,
+            explicit=options.only is not None,
         )
+
+
+def _select(
+    steps: Sequence[Step[StepContext]], numbers: Sequence[str]
+) -> tuple[Step[StepContext], ...]:
+    """Return the steps ``numbers`` names, with the surface's number key."""
+    return select(
+        steps,
+        numbers,
+        key=lambda step: f"{step.number:02d}",
+        label="number",
+    )
 
 
 def _print_steps() -> None:
@@ -201,57 +209,6 @@ def _print_steps() -> None:
         _checks_directory(repo_root) / "check-steps", registered_steps()
     ):
         sys.stdout.write(f"{step.number:02d} {step.name}\n")
-
-
-def _run_steps(
-    steps: Sequence[Step],
-    chosen: Sequence[Step],
-    repo_root: Path,
-    files: Files,
-    timeout: int | None,
-    paths: Sequence[str],
-    scoped: bool,
-    explicit: bool,
-    paint: Palette,
-) -> int:
-    """Run ``chosen`` in order, then print the table for every discovered step.
-
-    A step whose mode does not fit this run's scope is skipped with the reason in
-    its header and a dash row, which is what ``step-runner.sh`` reported. An
-    explicitly selected step runs whatever its mode: the shell checked
-    ``--only-steps`` before the mode, so a caller who names a whole-repository
-    step asks for it even in a scoped run.
-    """
-    started = time.monotonic()
-    narrowed = scoped_run(scoped, paths)
-    outcomes: dict[int, Outcome] = {}
-    for step in chosen:
-        state = None if explicit else skip_state(step, scoped=narrowed)
-        report.print_header(step, paint, state=state)
-        if state is not None:
-            outcomes[step.number] = Outcome(
-                step=step, status=Status.SKIP, detail=state, seconds=0.0
-            )
-            continue
-        outcomes[step.number] = execute(
-            step,
-            repo_root=repo_root,
-            files=files,
-            timeout=timeout,
-            arguments=paths,
-            scoped=scoped,
-        )
-    wall_seconds = time.monotonic() - started
-    table = tuple(
-        outcomes.get(
-            step.number,
-            Outcome(step=step, status=Status.SKIP, detail="not-selected", seconds=0.0),
-        )
-        for step in steps
-    )
-    report.print_summary(table, paint=paint, wall_seconds=wall_seconds)
-    failed = any(outcome.status is Status.FAIL for outcome in outcomes.values())
-    return _FAILURE_EXIT if failed else 0
 
 
 def _checks_directory(repo_root: Path) -> Path:

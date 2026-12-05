@@ -8,6 +8,7 @@ here: :mod:`findings` for a located message and the per-rule tally,
 the file lists a rule scans.
 """
 
+from nucleus.core.tree import Tree, TreeError
 from nucleus_check.policy.findings import (
     Finding,
     Report,
@@ -16,7 +17,7 @@ from nucleus_check.policy.findings import (
     collect,
 )
 from nucleus_check.policy.suppress import Annotation, Suppressions
-from nucleus_check.policy.tree import Tree, TreeError, scan_target
+from nucleus_check.policy.tree import scan_target
 
 """Public API of this package."""
 __all__ = (

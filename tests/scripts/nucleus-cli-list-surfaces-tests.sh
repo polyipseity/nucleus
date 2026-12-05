@@ -10,13 +10,16 @@ readonly SCRIPT_DIR REPO_ROOT
 . "$SCRIPT_DIR/test-lib.sh"
 
 require_command jq "D4 list-surface tests require jq"
+require_command uv "D4 list-surface tests run the Python nucleus commands through uv"
 
 LOGS_SH="$REPO_ROOT/scripts/logs.sh"
 CONFIG_SH="$REPO_ROOT/scripts/config.sh"
 CLOUD_SH="$REPO_ROOT/scripts/cloud.sh"
-CHECK_SH="$REPO_ROOT/scripts/check.sh"
-TEST_SH="$REPO_ROOT/scripts/test.sh"
 SVC_SH="$REPO_ROOT/scripts/svc.sh"
+# WHY uv: check and test are Python entry points, so the project environment is
+# what makes `nucleus` dispatch them; running the module directly would skip the
+# entry-point table the real command reads.
+NUCLEUS=(uv run --locked --project "$REPO_ROOT" nucleus)
 
 section 1 "logs --list-logs prints live log names"
 
@@ -58,16 +61,16 @@ else
   assert_fail "cloud --list-replicas includes configured replicas" "got: $(printf '%s' "$cloud_replicas" | tr '\n' '|')"
 fi
 
-section 4 "check/test --list-steps print registered step IDs"
+section 4 "check/test --list-steps print registered steps"
 
-check_steps="$("$CHECK_SH" --list-steps 2>/dev/null)"
-if printf '%s\n' "$check_steps" | grep -qx 'code-formatting' && printf '%s\n' "$check_steps" | grep -qx 'app-registry'; then
-  assert_pass "check --list-steps prints registered check step IDs"
+check_steps="$("${NUCLEUS[@]}" check --list-steps 2>/dev/null)"
+if printf '%s\n' "$check_steps" | grep -qx '01 Code formatting and linting' && printf '%s\n' "$check_steps" | grep -qx '15 App auto-start registry validation'; then
+  assert_pass "check --list-steps prints every registered step number and name"
 else
-  assert_fail "check --list-steps prints registered check step IDs" "got: $(printf '%s' "$check_steps" | tr '\n' '|')"
+  assert_fail "check --list-steps prints every registered step number and name" "got: $(printf '%s' "$check_steps" | tr '\n' '|')"
 fi
 
-test_steps="$("$TEST_SH" --list-steps 2>/dev/null)"
+test_steps="$("${NUCLEUS[@]}" test --list-steps 2>/dev/null)"
 if [ "$test_steps" = $'nix-tests\npowershell-lint-test\nsystem-config-eval\nscript-and-framework-tests' ]; then
   assert_pass "test --list-steps prints registered test step IDs in order"
 else
@@ -135,13 +138,13 @@ if printf '%s' "$cloud_help" | grep -q -- '--list-replicas'; then
 else
   assert_fail "cloud --help documents --list-replicas" "missing"
 fi
-check_help="$("$CHECK_SH" --help 2>&1 || true)"
+check_help="$("${NUCLEUS[@]}" check --help 2>&1 || true)"
 if printf '%s' "$check_help" | grep -q -- '--list-steps'; then
   assert_pass "check --help documents --list-steps"
 else
   assert_fail "check --help documents --list-steps" "missing"
 fi
-test_help="$("$TEST_SH" --help 2>&1 || true)"
+test_help="$("${NUCLEUS[@]}" test --help 2>&1 || true)"
 if printf '%s' "$test_help" | grep -q -- '--list-steps'; then
   assert_pass "test --help documents --list-steps"
 else
@@ -192,12 +195,12 @@ run_list_flag() {
   fi
 }
 
-run_list_flag "check --list-steps" "$CHECK_SH" --list-steps
+run_list_flag "check --list-steps" "${NUCLEUS[@]}" check --list-steps
 run_list_flag "cloud --list-replicas" "$CLOUD_SH" --list-replicas
 run_list_flag "gc --list-logs" env NUCLEUS_LOG_DIR="$tmp_logs" "$REPO_ROOT/scripts/gc.sh" --list-logs
 run_list_flag "logs --list-logs" env NUCLEUS_LOG_DIR="$tmp_logs" "$LOGS_SH" --list-logs
 run_list_flag "svc --list-services" "$SVC_SH" --list-services
-run_list_flag "test --list-steps" "$TEST_SH" --list-steps
+run_list_flag "test --list-steps" "${NUCLEUS[@]}" test --list-steps
 run_list_flag "update lockfile --list-sections" "$REPO_ROOT/scripts/update.sh" lockfile --list-sections
 
 # svc endpoint --list-endpoints requires a service argument; reuse the one found in section 5.

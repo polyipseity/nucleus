@@ -1,10 +1,15 @@
-"""The Python steps, as one readable table from step number to body.
+"""The Python check steps, as one readable table from step number to body.
 
 Each module beside this one implements a step; this table is the only place the
-numbers and display names live, so the registry order, the ``--list-steps``
-output, and the modules cannot drift apart.
+numbers and display names live, so the registry order, the
+``--list-steps`` output, and the modules cannot drift apart.
+
+A step that reads the tree as a whole declares ``Mode.FULL``: the runner then
+skips it in a scoped run rather than letting registry content the caller never
+asked about decide the run's verdict.
 """
 
+from nucleus.core.steps import Mode, Step
 from nucleus_check.checks import (
     app_registry,
     code_formatting,
@@ -18,17 +23,12 @@ from nucleus_check.checks import (
     schema_validation,
     service_registry,
 )
-from nucleus_check.registration import Mode, StepFn, register_step, registered
+from nucleus_check.registration import REGISTRY, StepFn, registered
 
 """Public API of this module: the populated registry, read by the runner."""
 __all__ = ("registered",)
 
-"""The steps this package implements: number, display name, mode, and body.
-
-A step that reads the tree as a whole declares ``Mode.FULL``: the runner then
-skips it in a scoped run rather than letting registry content the caller never
-asked about decide the run's verdict.
-"""
+"""The steps this package implements: number, display name, mode, and body."""
 _STEPS: tuple[tuple[int, str, Mode, StepFn], ...] = (
     (1, "Code formatting and linting", Mode.ANY, code_formatting.run),
     (2, "PowerShell syntax", Mode.ANY, powershell_lint.run),
@@ -67,7 +67,7 @@ _STEPS: tuple[tuple[int, str, Mode, StepFn], ...] = (
 def _register_all() -> None:
     """Record every step in ``_STEPS``, so the loop leaves no module globals."""
     for number, name, mode, run in _STEPS:
-        register_step(number, name, run, mode=mode)
+        REGISTRY.register(Step(number=number, name=name, run=run, mode=mode))
 
 
 _register_all()

@@ -9,10 +9,10 @@ import pytest
 
 from nucleus.core import process
 from nucleus.core.process import Completed
+from nucleus.core.steps import Status, Step
 from nucleus_check import report
 from nucleus_check.execute import RunnerError, execute, prepare
 from nucleus_check.registration import StepContext
-from nucleus_check.steps import Status, Step
 from tests.nucleus_check._steps import completed, write_files
 
 """Public API of this test module (empty)."""
@@ -202,14 +202,6 @@ def test_prepare_reports_a_git_failure_as_a_runner_error(
 
     with pytest.raises(RunnerError, match="cannot prepare the check file lists"):
         prepare(tmp_path, tmp_path)
-
-
-def test_a_step_without_a_python_body_is_an_error_naming_it(tmp_path: Path) -> None:
-    """No shell step is left to source, so a declared file cannot run."""
-    step = Step(number=5, name="Legacy", path=tmp_path / "05-legacy.sh")
-
-    with pytest.raises(RunnerError, match=r"step 05 \(Legacy\) has no Python body"):
-        execute(step, repo_root=tmp_path, files=write_files(tmp_path), timeout=10)
 
 
 def test_a_python_step_gets_the_paths_and_the_prepared_lists(

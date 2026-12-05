@@ -3,8 +3,9 @@
 import pytest
 
 from nucleus import Invocation
+from nucleus.core.flags import COMMAND_FLAGS, FLAGS
+from nucleus.core.steps import UsageError
 from nucleus_test import cli
-from nucleus_test.steps import UsageError
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -15,9 +16,13 @@ _SHELL_USAGE = """usage: test.sh [-h|--help] [-q|--quiet] [--fail-fast|--no-fail
 """
 
 
-def _invocation(*args: str, flags: frozenset[str] = frozenset()) -> Invocation:
+def _invocation(
+    *args: str,
+    flags: frozenset[str] = frozenset(),
+    values: dict[str, str] | None = None,
+) -> Invocation:
     """Return the invocation ``args`` after the ``test`` command name."""
-    return Invocation("test", args, flags, {})
+    return Invocation("test", args, flags, {} if values is None else values)
 
 
 def test_help_prints_the_caller_facing_text(capsys: pytest.CaptureFixture[str]) -> None:
@@ -129,8 +134,6 @@ def test_verbose_with_ids_streams_only_those(monkeypatch: pytest.MonkeyPatch) ->
             quiet=False,
             fail_fast=True,
             verbose_ids=("nix-tests", "system-config-eval"),
-            timeout=600,
-            has_args=False,
         )
     )
 
@@ -167,3 +170,41 @@ def test_unsupported_flag_is_named(monkeypatch: pytest.MonkeyPatch) -> None:
     """A flag the drift table allows for the command but the port ignores fails."""
     with pytest.raises(UsageError, match=r"--scoped is not supported by nucleus test"):
         cli._parse(_invocation(flags=frozenset({"scoped"})))
+
+
+@pytest.mark.parametrize("flag", sorted(COMMAND_FLAGS["test"]))
+def test_every_flag_the_table_allows_is_accepted(flag: str) -> None:
+    """The parser derives its set from the flag table, so the two cannot drift."""
+    values = {flag: "all"} if FLAGS[flag].takes_value else {}
+    assert cli._parse(_invocation(flags=frozenset({flag}), values=values))
+
+
+@pytest.mark.parametrize("flag", ["scoped", "full", "online"])
+def test_a_flag_outside_the_table_is_refused(flag: str) -> None:
+    """A flag another command honours is still a caller mistake here."""
+    with pytest.raises(UsageError, match=f"--{flag} is not supported"):
+        cli._parse(_invocation(flags=frozenset({flag})))
+
+
+def test_help_wins_over_a_malformed_timeout(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Usage must answer without reading a deadline the run would have refused."""
+    monkeypatch.setenv("NUCLEUS_STEP_TIMEOUT", "soon")
+
+    assert cli.main(_invocation("--help")) == 0
+    assert capsys.readouterr().out == _SHELL_USAGE
+
+
+def test_a_pre_command_conflict_resolves_to_the_positive_flag() -> None:
+    """``invocation.flags`` is a set, so the conflict needs one declared winner."""
+    streaming = cli._parse(
+        _invocation(
+            flags=frozenset({"verbose", "no-verbose"}),
+            values={"verbose": "nix-tests"},
+        )
+    )
+    fail_fast = cli._parse(_invocation(flags=frozenset({"fail-fast", "no-fail-fast"})))
+
+    assert streaming.verbose_ids == ("nix-tests",)
+    assert fail_fast.fail_fast is True

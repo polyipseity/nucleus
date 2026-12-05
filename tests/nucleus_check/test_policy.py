@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from nucleus.core.process import Completed
+from nucleus.core.tree import split_lines
 from nucleus_check.policy import (
     Annotation,
     Finding,
@@ -18,7 +19,6 @@ from nucleus_check.policy import (
     collect,
     scan_target,
 )
-from nucleus_check.policy.tree import split_lines
 
 """Public API of this test module (empty)."""
 __all__ = ()

@@ -1,4 +1,4 @@
-"""Fixture step files, run files, contexts, and child records for the tests."""
+"""Fixture contexts, run directories, and child records for the check tests."""
 
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -7,46 +7,16 @@ import pytest
 
 from nucleus.core import process
 from nucleus.core.process import Completed
-from nucleus_check import registration
 from nucleus_check.execute import Files
 from nucleus_check.registration import StepContext
 
 """Public API of this module."""
 __all__ = (
     "completed",
-    "isolated_registry",
     "make_context",
     "stub_run",
     "write_files",
-    "write_step",
 )
-
-
-def write_step(
-    directory: Path,
-    filename: str,
-    *,
-    name: str,
-    function: str,
-    body: str = "return 0",
-    mode: str = "any",
-) -> Path:
-    """Write one fixture step file and return its path.
-
-    The declaration sits inside an uncalled function, so discovery still reads
-    it as text while sourcing the file needs no ``check-lib.sh``: only the
-    function body runs. ``mode`` is the declaration's applicability token, so a
-    test can declare a whole-repository step.
-    """
-    path = directory / filename
-    path.write_text(
-        "fixture_registration() {\n"
-        f'  register_step "fixture" "{name}" {function} posix {mode} none\n'
-        "}\n"
-        f"{function}() {{\n  {body}\n}}\n",
-        encoding="utf-8",
-    )
-    return path
 
 
 def write_files(directory: Path) -> Files:
@@ -61,15 +31,6 @@ def write_files(directory: Path) -> Files:
         cached_json_paths=(),
         cached_shell_paths=(),
     )
-
-
-def isolated_registry(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Give this test a registration table of its own, restored after it.
-
-    The real table is populated at import, so a test that records a step would
-    otherwise collide with the steps ``nucleus_check.checks`` registers.
-    """
-    monkeypatch.setattr(registration, "_REGISTERED", {})
 
 
 def make_context(

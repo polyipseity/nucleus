@@ -25,11 +25,9 @@ def _context(root: Path) -> RunContext:
     """Return the run's context for ``root``."""
     return RunContext(
         number=4,
-        step_id="system-config-eval",
         repo_root=root,
         wave=root,
         nix_config="",
-        has_args=False,
         quiet=False,
         deadline=None,
         nix_files=(),

@@ -22,11 +22,10 @@ from pathlib import Path
 
 from nucleus.core import process
 from nucleus.core.platform_ import Host, current_host
+from nucleus.core.steps import call
 from nucleus_test import report
-from nucleus_test.child import call
-from nucleus_test.registration import RunContext, register_step
+from nucleus_test.registration import RunContext, machine_key_path, register_step
 from nucleus_test.runner import RunnerError
-from nucleus_test.steps import machine_key_path
 
 """Public API of this module."""
 __all__ = ("run",)

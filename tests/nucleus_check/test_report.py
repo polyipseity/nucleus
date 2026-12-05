@@ -1,12 +1,11 @@
 """Tests for the F3 header and the F4 summary table."""
 
-from pathlib import Path
-
 import pytest
 
 from nucleus.core.output import Palette
+from nucleus.core.steps import Outcome, Status, Step
+from nucleus_check.registration import StepContext
 from nucleus_check.report import print_header, print_summary
-from nucleus_check.steps import Outcome, Status, Step
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -15,9 +14,14 @@ __all__ = ()
 _PLAIN = Palette(stdout_enabled=False, stderr_enabled=False)
 
 
-def _step(number: int, name: str) -> Step:
+def _pass(_context: StepContext, _paths: tuple[str, ...]) -> int:
+    """Pass without writing anything."""
+    return 0
+
+
+def _step(number: int, name: str) -> Step[StepContext]:
     """Return a step record that names no real file."""
-    return Step(number=number, name=name, path=Path(f"/fixture/{number:02d}.sh"))
+    return Step(number=number, name=name, run=_pass)
 
 
 def test_the_header_is_a_blank_line_then_a_bold_cyan_section(

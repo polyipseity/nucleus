@@ -16,9 +16,9 @@ import pytest
 
 from nucleus.core import process
 from nucleus.core.process import Completed
+from nucleus.core.steps import Mode
 from nucleus_check.checks import registered, repo_policy_data
 from nucleus_check.policy import Tree, TreeError
-from nucleus_check.registration import Mode
 from tests.nucleus_check._steps import completed, make_context
 
 """Public API of this test module (empty)."""

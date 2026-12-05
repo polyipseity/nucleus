@@ -145,13 +145,11 @@ _t_bootstrap_no_modern_bash_constructs() {
 # Modified entrypoints must not keep a duplicated inline bash version guard.
 _t_no_duplicated_inline_guards() {
   local dup=0
-  local f
-  for f in "$REPO_ROOT/scripts/update.sh"; do
-    # Old D5 inline pattern used BASH_VERSINFO checks directly in the script.
-    if grep -n 'D5: fail early with copy-pastable remediation for incompatible bash runtimes' "$f" >/dev/null 2>&1; then
-      dup=1
-    fi
-  done
+  local f="$REPO_ROOT/scripts/update.sh"
+  # Old D5 inline pattern used BASH_VERSINFO checks directly in the script.
+  if grep -n 'D5: fail early with copy-pastable remediation for incompatible bash runtimes' "$f" >/dev/null 2>&1; then
+    dup=1
+  fi
   if [ "$dup" -eq 0 ]; then
     assert_pass "update.sh has no duplicated inline D5 guard"
   else

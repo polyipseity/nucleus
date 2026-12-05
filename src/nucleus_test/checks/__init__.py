@@ -3,8 +3,7 @@
 Each module beside this one implements a step; this table is the only place the
 numbers, ids, and display names live, so the registry order, the
 ``--list-steps`` output, and the modules cannot drift apart. The order is the
-order ``--list-steps`` prints and the order a run dispatches, which is what the
-shell step files' ``NN-`` prefixes decided.
+order ``--list-steps`` prints and the order a run dispatches.
 """
 
 from nucleus_test.checks import nix_tests as nix_tests

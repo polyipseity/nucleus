@@ -19,6 +19,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from fnmatch import fnmatchcase
 
+from nucleus.core.tree import split_lines
 from nucleus_check import report
 from nucleus_check.policy import (
     RuleReport,
@@ -29,11 +30,7 @@ from nucleus_check.policy import (
     scan_target,
 )
 from nucleus_check.policy.findings import Finding, Report
-from nucleus_check.policy.tree import (
-    POLICY_STEP_LEAVES,
-    SCAN_EXCLUDED_PREFIXES,
-    split_lines,
-)
+from nucleus_check.policy.tree import POLICY_STEP_LEAVES, SCAN_EXCLUDED_PREFIXES
 from nucleus_check.registration import StepContext
 
 """Public API of this module."""

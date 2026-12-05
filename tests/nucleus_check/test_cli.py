@@ -8,11 +8,12 @@ from pathlib import Path
 import pytest
 
 from nucleus import Invocation
+from nucleus.core.steps import Mode, Step
 from nucleus_check import cli, report
 from nucleus_check.checks import registered as registered_steps
-from nucleus_check.registration import Registered, StepContext, StepFn
-from nucleus_check.steps import Mode, Step, discover
-from tests.nucleus_check._steps import write_files, write_step
+from nucleus_check.discovery import DiscoveryError, discover
+from nucleus_check.registration import StepContext, StepFn
+from tests.nucleus_check._steps import write_files
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -114,7 +115,7 @@ def test_a_registered_python_step_runs_and_reports_its_own_lines(
     monkeypatch.setattr(
         cli,
         "registered_steps",
-        lambda: (Registered(number=1, name="Python", run=body),),
+        lambda: (Step(number=1, name="Python", run=body),),
     )
 
     code = cli.main(_invocation())
@@ -340,7 +341,7 @@ def test_scoped_with_no_paths_is_an_empty_scope(
     monkeypatch.setattr(
         cli,
         "registered_steps",
-        lambda: (Registered(number=1, name="Python", run=body),),
+        lambda: (Step(number=1, name="Python", run=body),),
     )
 
     for invocation in (
@@ -596,13 +597,14 @@ def test_the_checks_directory_follows_the_checkout(
     checks = repo_root / "src" / "scripts" / "checks"
     (checks / "check-steps").mkdir(parents=True)
     (repo_root / "src" / "flake.nix").write_text("", encoding="utf-8")
-    write_step(checks / "check-steps", "42-live.sh", name="Live", function="run_live")
+    (checks / "check-steps" / "42-live.sh").write_text("echo live\n", encoding="utf-8")
     monkeypatch.setenv("NUCLEUS_REPO_ROOT", str(repo_root))
 
     resolved = cli._checks_directory(cli._repository_root())
 
     assert resolved == checks
-    assert tuple(step.number for step in discover(resolved / "check-steps")) == (42,)
+    with pytest.raises(DiscoveryError, match="42-live.sh"):
+        discover(resolved / "check-steps")
 
 
 def test_help_prints_the_usage_and_exits_zero(
@@ -672,3 +674,23 @@ def test_a_root_that_is_not_a_checkout_is_reported(
 
     with pytest.raises(cli.RunnerError, match="is not a nucleus checkout"):
         cli._repository_root()
+
+
+def test_help_wins_over_a_malformed_timeout(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Usage must answer without reading a deadline the run would have refused."""
+    monkeypatch.setenv("NUCLEUS_STEP_TIMEOUT", "soon")
+
+    assert cli.main(_invocation("--help")) == 0
+    assert capsys.readouterr().out.startswith("usage: nucleus check")
+
+
+def test_list_steps_wins_over_a_malformed_timeout(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The step table is static, so listing it cannot depend on the deadline."""
+    monkeypatch.setenv("NUCLEUS_STEP_TIMEOUT", "soon")
+    _prepare_tree(monkeypatch, tmp_path, ())
+
+    assert cli.main(_invocation("--list-steps")) == 0

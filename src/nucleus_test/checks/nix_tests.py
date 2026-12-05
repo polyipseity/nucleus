@@ -18,8 +18,8 @@ import re
 import sys
 from pathlib import Path
 
+from nucleus.core.steps import call
 from nucleus_test import report
-from nucleus_test.child import call
 from nucleus_test.registration import RunContext, register_step
 
 """Public API of this module."""

@@ -1,6 +1,7 @@
 """Tests for step 01: the two guard rules, the pin, and the evaluation pass."""
 
 import os
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -45,11 +46,9 @@ def _context(root: Path, files: tuple[str, ...]) -> RunContext:
     """Return the run's context for a tree holding ``files``."""
     return RunContext(
         number=1,
-        step_id="nix-tests",
         repo_root=root,
         wave=root,
         nix_config="",
-        has_args=False,
         quiet=False,
         deadline=None,
         nix_files=files,
@@ -147,18 +146,7 @@ def test_a_quiet_run_reports_only_the_failure(
     """``--quiet`` drops the per-file ``Testing`` and ``PASS`` lines."""
     monkeypatch.setattr(nix_tests, "call", lambda *_args, **_options: _completed())
     name = _write(tmp_path, "tests/modules/one-tests.nix", _FORCING)
-    quiet = _context(tmp_path, (name,))
-    context = RunContext(
-        number=quiet.number,
-        step_id=quiet.step_id,
-        repo_root=quiet.repo_root,
-        wave=quiet.wave,
-        nix_config=quiet.nix_config,
-        has_args=quiet.has_args,
-        quiet=True,
-        deadline=quiet.deadline,
-        nix_files=quiet.nix_files,
-    )
+    context = replace(_context(tmp_path, (name,)), quiet=True)
 
     assert nix_tests.run(context, ()) == 0
 
