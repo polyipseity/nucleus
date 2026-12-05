@@ -51,7 +51,6 @@ declare -A ENTRY_SCRIPT=(
   ["nucleus-gc"]=scripts/gc.sh
   ["nucleus-logs"]=scripts/logs.sh
   ["nucleus-svc"]=scripts/svc.sh
-  ["nucleus-test"]=scripts/test.sh
   ["nucleus-update"]=scripts/update.sh
   ["nucleus-vm"]=scripts/vm.sh
   ["nucleus-cloud"]=scripts/cloud.sh
@@ -60,6 +59,7 @@ declare -A ENTRY_SCRIPT=(
 # $out/<scriptName>.sh). The uniform $out/scripts + $out/src still apply.
 declare -A TEXT_PKG=(
   ["nucleus-check"]=1
+  ["nucleus-test"]=1
   ["nucleus-utils"]=1
 )
 
@@ -256,7 +256,7 @@ test_bundled_bash_shebang_pinning() {
     assert_fail "sample $script uses store bash" "missing"
   fi
 
-  script="$out/scripts/test.sh"
+  script="$out/scripts/update.sh"
   if [ -f "$script" ]; then
     first=$(sed -n '1p' "$script")
     case "$first" in

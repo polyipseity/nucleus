@@ -9,9 +9,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from nucleus import Invocation
-from nucleus.core import output, roots
+from nucleus.core import output, repo
 from nucleus.core.output import Level, Palette
-from nucleus.core.platform_ import current_host
 from nucleus_check import report
 from nucleus_check.checks import registered as registered_steps
 from nucleus_check.execute import Files, RunnerError, execute, prepare
@@ -51,12 +50,6 @@ _FAILURE_EXIT = 1
 
 """The per-step deadline the shell runner uses when the environment sets none."""
 _DEFAULT_TIMEOUT = 600
-
-"""The environment variable that relocates the recorded system repo-root file."""
-_REPO_ROOT_FILE_ENV = "NUCLEUS_REPO_ROOT_SYSTEM_FILE"
-
-"""The file, under the SYSTEM root, that records the live checkout."""
-_REPO_ROOT_FILE = "repo-root"
 
 
 @dataclass(frozen=True, slots=True)
@@ -278,61 +271,15 @@ def _checks_directory(repo_root: Path) -> Path:
 def _repository_root() -> Path:
     """Return the checkout the steps operate on.
 
-    ``NUCLEUS_REPO_ROOT`` wins, then the system file activation records, then
-    the package's own ancestors. WHY the recorded file: an installed command
-    ships a store snapshot of ``src``, and only the recorded path reaches the
-    live checkout the steps must actually read and edit. A candidate that
-    carries no ``src/flake.nix`` is not a checkout and is reported, never
-    silently replaced.
+    WHY the recorded file: an installed command ships a store snapshot of
+    ``src``, and only the recorded path reaches the live checkout the steps must
+    actually read and edit. ``nucleus.core.repo`` holds the resolution itself,
+    because ``nucleus test`` needs the same answer.
     """
-    override = os.environ.get("NUCLEUS_REPO_ROOT")
-    if override:
-        return _checkout(Path(override), f"NUCLEUS_REPO_ROOT '{override}'")
-    recorded_file = _repo_root_file()
-    recorded = _recorded_root(recorded_file)
-    if recorded is not None:
-        return recorded
-    root = Path(__file__).resolve().parents[2]
-    if _is_checkout(root):
-        return root
-    raise RunnerError(
-        "cannot determine the nucleus repository root; set NUCLEUS_REPO_ROOT to a "
-        f"checkout (checked {recorded_file} and the package at {root})"
-    )
-
-
-def _repo_root_file() -> Path:
-    """Return the system repo-root file, honouring the shell runner's override."""
-    override = os.environ.get(_REPO_ROOT_FILE_ENV)
-    if override:
-        return Path(override)
-    return roots.defaults(current_host()).system / _REPO_ROOT_FILE
-
-
-def _recorded_root(path: Path) -> Path | None:
-    """Return the checkout ``path`` records, or none when it records no checkout."""
-    if not path.is_file():
-        return None
     try:
-        recorded = path.read_text(encoding="utf-8").strip()
-    except OSError as error:
-        raise RunnerError(f"cannot read {path}: {error}") from error
-    if not recorded:
-        raise RunnerError(f"{path} records no repository root")
-    candidate = Path(recorded)
-    return candidate if _is_checkout(candidate) else None
-
-
-def _checkout(path: Path, source: str) -> Path:
-    """Return ``path`` as a checkout, or raise naming ``source``."""
-    if not _is_checkout(path):
-        raise RunnerError(f"{source} is not a nucleus checkout")
-    return path
-
-
-def _is_checkout(path: Path) -> bool:
-    """Return whether ``path`` holds the flake both the steps and preparation read."""
-    return (path / "src" / "flake.nix").is_file()
+        return repo.repository_root()
+    except repo.RepositoryError as error:
+        raise RunnerError(str(error)) from error
 
 
 def _usage_error(error: UsageError, paint: Palette) -> None:

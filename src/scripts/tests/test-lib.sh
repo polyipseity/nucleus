@@ -195,8 +195,7 @@ preflight_check() {
   if ! python3 -c 'import yaml, jsonschema, nltk, textstat' >/dev/null 2>&1; then
     error "python3 is missing a package the test runtime needs (PyYAML, jsonschema, nltk, textstat)"
     error "hint: rerun with a runtime that provides PyYAML, jsonschema, nltk, and textstat, for example:"
-    # shellcheck disable=SC2016 # reason: show literal $USER/$PATH in copy-pastable remediation
-    error '  PATH="/etc/profiles/per-user/$USER/bin:/run/current-system/sw/bin:$PATH" /run/current-system/sw/bin/bash ./scripts/test.sh'
+    error '  nucleus test'
     die "test preflight failed: python3 is missing required packages"
   fi
 }

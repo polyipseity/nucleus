@@ -21,7 +21,7 @@ The flake wraps each paired `.sh` / `.ps1` pair as `nucleus-<name>` (for example
 | `nucleus-gc` | `scripts/gc.sh` | `scripts/gc.ps1` |
 | `nucleus-utils` | `src/nucleus_utils/` | `src/nucleus_utils/` |
 | `nucleus-svc` | `scripts/svc.sh` | `scripts/svc.ps1` |
-| `nucleus-test` | `scripts/test.sh` | `scripts/test.ps1` |
+| `nucleus-test` | `src/nucleus_test/` | `scripts/test.ps1` |
 | `nucleus-update` | `scripts/update.sh` | `scripts/update.ps1` |
 | `nucleus-vm` | `scripts/vm.sh` | `scripts/vm.ps1` |
 

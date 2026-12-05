@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Step runner library for check and test orchestrators. Sourced by check-lib.sh
-# and test-lib.sh.
+# Step runner library for the POSIX step orchestrators. `nucleus check` and
+# `nucleus test` are Python and no longer source this.
 # Re-sourcing would wipe the step registration arrays, leaving only the last step.
 [ -n "${_NUCLEUS_STEP_RUNNER_SOURCED-}" ] && return
 _NUCLEUS_STEP_RUNNER_SOURCED=1

@@ -969,6 +969,16 @@
           };
           nucleus-test = nucleusApp {
             name = "test";
+            # WHY: same dispatch as the check entry, for the same reason: a store
+            # tree carries no installed-distribution metadata for the entry-point
+            # lookup, so the wrapper calls the module directly.
+            pythonPackages = [
+              "nucleus"
+              "nucleus_test"
+            ];
+            text = ''
+              exec ${pythonEnv}/bin/python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from nucleus import Invocation; from nucleus_test import main; raise SystemExit(main(Invocation("test", tuple(sys.argv[2:]), frozenset(), {})))' ${placeholder "out"}/src "$@"
+            '';
             runtimeInputs = [
               pkgs.bash
               # WHY: pi-context-cap-tests runs bun test over the extension source.

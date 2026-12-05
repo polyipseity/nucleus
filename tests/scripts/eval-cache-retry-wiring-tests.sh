@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Tests: apply/check/test nix wrappers route through run_nix_with_eval_cache_repair
-# and no build-like nix invocation in the remaining step files bypasses run_nix.
+# Tests: apply's nix wrappers route through run_nix_with_eval_cache_repair.
 set -uo pipefail
 
 SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
@@ -215,15 +214,5 @@ bash -c '
   printf "%s\n" "$?" >"$WIRING_RC"
 ' _ "$REPO_ROOT"
 _wiring_assert_repair "test-lib run_nix" "max-jobs = 4" "min-free = 0"
-
-# Case 5: every build-like nix call in the remaining step file is wrapped.
-_wiring_begin_case step-files
-_rel=src/scripts/tests/test-steps/04-system-config-eval.sh
-_scan_out="$HOME/wiring-scan-$_wiring_case_no-$(basename "$_rel")"
-if python3 "$_WIRING_SCAN_PY" "$REPO_ROOT/$_rel" >"$_scan_out"; then
-  assert_pass "no bare nix call in $_rel"
-else
-  assert_fail "no bare nix call in $_rel" "$(cat "$_scan_out")"
-fi
 
 finish_tests

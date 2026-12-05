@@ -776,9 +776,9 @@ let
         name = "python";
       };
       nixpkgs = "python3";
-      # WHY: the managed python3 is what a bare `scripts/test.sh` resolves, and it
-      # carries the YAML and lint packages because the test preflight and
-      # writing-lint both run through it.
+      # WHY: the managed python3 is what `nucleus test` runs its suites through,
+      # and it carries the YAML and lint packages because the test preflight and
+      # writing-lint both need them.
       nixpkgsPackage = import ./lib/python-env.nix { inherit pkgs; };
       winget = "Python.Python.3.13";
     };
