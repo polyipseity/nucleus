@@ -1,0 +1,6 @@
+#:schema https://raw.githubusercontent.com/SchemaStore/schemastore/master/src/schemas/json/rumdl.json
+
+extends = "../.rumdl.toml"
+
+[global]
+extend-disable = ["MD036"]
