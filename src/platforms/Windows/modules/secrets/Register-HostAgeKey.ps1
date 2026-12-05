@@ -3,7 +3,7 @@
     Machine age key auto-registration for SOPS decryption on this host.
 
 .DESCRIPTION
-    Windows twin of register_host_age_key_if_needed in src/scripts/apply.sh.
+    Windows twin of the registration step in src/nucleus_apply/preflight.py.
     Throws on failure.
 
 .NOTES

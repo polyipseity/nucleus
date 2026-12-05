@@ -60,6 +60,7 @@ def run(
     *,
     cwd: Path | None = None,
     env: Mapping[str, str] | None = None,
+    input: str | None = None,
     timeout: float | None = None,
     check: bool = True,
     new_session: bool = False,
@@ -71,7 +72,8 @@ def run(
     timeout raises :class:`TimeoutError` naming ``argv``. An empty ``argv``
     raises :class:`ValueError` before any child is spawned. ``new_session``
     starts the child as the leader of its own process group, so a timeout ends
-    every process it started rather than the direct child alone.
+    every process it started rather than the direct child alone. ``input``
+    reaches the child on stdin, which a pipe-feeding child such as ``tee`` needs.
     """
     if not argv:
         raise ValueError("argv must not be empty")
@@ -84,12 +86,16 @@ def run(
         command,
         cwd=cwd,
         env=env,
+        stdin=subprocess.PIPE if input is not None else None,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         start_new_session=new_session,
     )
     try:
-        stdout, stderr = process.communicate(timeout=timeout)
+        stdout, stderr = process.communicate(
+            input=None if input is None else input.encode(),
+            timeout=timeout,
+        )
     except subprocess.TimeoutExpired as exc:
         _stop(process, group=new_session)
         raise TimeoutError(f"timed out after {timeout}s: {command!r}") from exc

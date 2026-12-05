@@ -38,7 +38,7 @@ resolve_repo_path() {
 resolve_repo_root_target() {
   local liveRoot
   if ! liveRoot="$(derive_repo_root 2>/dev/null)" || [ -z "$liveRoot" ] || [ ! -d "$liveRoot" ]; then
-    report_error "repo root not resolvable; run via apply.sh or export NUCLEUS_REPO_ROOT."
+    report_error "repo root not resolvable; run via nucleus apply or export NUCLEUS_REPO_ROOT."
     return 1
   fi
 

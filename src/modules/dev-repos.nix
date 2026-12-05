@@ -60,7 +60,7 @@ in
             symlinkFromRepoRoot = lib.mkOption {
               type = lib.types.bool;
               default = false;
-              description = "When true, use the live repository checkout root recorded by apply.sh as the symlink target. This keeps dev symlinks pointed at the working tree instead of a Nix store snapshot.";
+              description = "When true, use the live repository checkout root recorded by nucleus apply as the symlink target. This keeps dev symlinks pointed at the working tree instead of a Nix store snapshot.";
             };
             url = lib.mkOption {
               type = lib.types.nullOr lib.types.str;

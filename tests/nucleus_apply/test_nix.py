@@ -1,0 +1,165 @@
+"""Tests for the Nix child construction and the one-shot eval-cache repair."""
+
+from collections.abc import Mapping
+from pathlib import Path
+
+import pytest
+
+from nucleus.core import process
+from nucleus_apply import env, nix
+
+"""Public API of this test module (empty)."""
+__all__ = ()
+
+"""The stderr line the keep-derivations GC defect prints."""
+_SIGNATURE = "error: don't know how to recreate store derivation '/nix/store/a.drv'"
+
+
+def _completed(status: int, stderr: str = "") -> process.Completed:
+    """Return a captured result with the given status and stderr."""
+    return process.Completed(argv=(), returncode=status, stdout="", stderr=stderr)
+
+
+def test_a_clean_run_is_one_attempt(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A successful attempt is never retried."""
+    attempts: list[dict[str, object]] = []
+
+    def fake(argv: tuple[str, ...], **options: object) -> process.Completed:
+        """Record the options the invocation received."""
+        attempts.append(options)
+        return _completed(0)
+
+    monkeypatch.setenv(env.PIN_ENV, "/nix/store/pinned-nixpkgs")
+    monkeypatch.setattr(nix.stream, "forward", fake)
+    assert nix.run(tmp_path, ("build", "./src#probe"), as_root=False) == 0
+    assert len(attempts) == 1
+
+
+def test_an_unrelated_failure_is_not_retried(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A failure without the signature keeps the child's status and runs once."""
+    attempts: list[object] = []
+
+    def fake(argv: tuple[str, ...], **options: object) -> process.Completed:
+        """Record the argv the invocation received."""
+        attempts.append(argv)
+        return _completed(42, "error: something else\n")
+
+    monkeypatch.setenv(env.PIN_ENV, "/nix/store/pinned-nixpkgs")
+    monkeypatch.setattr(nix.stream, "forward", fake)
+    assert nix.run(tmp_path, ("build", "./src#probe"), as_root=False) == 42
+    assert len(attempts) == 1
+
+
+def test_the_signature_gets_exactly_one_repair_attempt(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The defect earns one retry, whose configuration disables the eval cache."""
+    configs: list[str] = []
+
+    def fake(
+        argv: tuple[str, ...],
+        *,
+        env: Mapping[str, str] | None = None,
+        **options: object,
+    ) -> process.Completed:
+        """Record each attempt's configuration and fail the first one."""
+        assert env is not None
+        configs.append(env["NIX_CONFIG"])
+        return _completed(1, _SIGNATURE) if len(configs) == 1 else _completed(0)
+
+    monkeypatch.setenv(env.PIN_ENV, "/nix/store/pinned-nixpkgs")
+    monkeypatch.setattr(nix.stream, "forward", fake)
+    monkeypatch.setenv("NIX_CONFIG", "max-jobs = 4")
+    assert nix.run(tmp_path, ("build", "./src#probe"), as_root=False) == 0
+    assert len(configs) == 2
+    assert configs[0] == "max-jobs = 4"
+    assert configs[1] == "max-jobs = 4\neval-cache = false"
+    err = capsys.readouterr().err
+    assert err.count("warning:") == 1
+    assert "NixOS/nix PR #15616" in err
+
+
+def test_a_failed_repair_reports_the_original_status(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """When the retry also fails, the caller sees the first attempt's status."""
+    monkeypatch.setenv(env.PIN_ENV, "/nix/store/pinned-nixpkgs")
+    monkeypatch.setattr(
+        nix.stream, "forward", lambda argv, **options: _completed(42, _SIGNATURE)
+    )
+    assert nix.run(tmp_path, ("build", "./src#probe"), as_root=False) == 42
+
+
+def test_the_unprivileged_argv_is_nix_with_the_dirty_warning(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A user-level invocation passes the arguments through unchanged."""
+    monkeypatch.setenv(env.PIN_ENV, "/nix/store/pinned-nixpkgs")
+    assert nix.argv(tmp_path, ("build", "./src#probe"), as_root=False) == (
+        "nix",
+        "--option",
+        "warn-dirty",
+        "false",
+        "build",
+        "./src#probe",
+    )
+
+
+def test_the_privileged_argv_forwards_the_configuration(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The escalated form hands sudo the configuration, the pin, and the colours."""
+    monkeypatch.setenv(env.PIN_ENV, "/nix/store/pinned-nixpkgs")
+    monkeypatch.setenv("NIX_CONFIG", "max-jobs = 4")
+    monkeypatch.setenv("TERM", "xterm-256color")
+    argv = nix.argv(
+        tmp_path, ("build", "./src#probe"), as_root=True, config="max-jobs = 4"
+    )
+    assert argv[:3] == ("sudo", "-H", "env")
+    assert "NIX_CONFIG=max-jobs = 4" in argv
+    assert "NIX_PATH=nixpkgs=/nix/store/pinned-nixpkgs" in argv
+    assert "TERM=xterm-256color" in argv
+    assert argv[-6:] == (
+        "nix",
+        "--option",
+        "warn-dirty",
+        "false",
+        "build",
+        "./src#probe",
+    )
+
+
+def test_the_pin_environment_wins_over_the_eval(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A recorded pin is used without asking Nix to evaluate the flake input."""
+    monkeypatch.setenv(env.PIN_ENV, "/nix/store/pinned-nixpkgs")
+    calls: list[tuple[str, ...]] = []
+    monkeypatch.setattr(
+        nix.process,
+        "run",
+        lambda argv, **options: calls.append(argv) or _completed(0),
+    )
+    assert nix._nixpkgs(as_root=False) == "/nix/store/pinned-nixpkgs"
+    assert calls == []
+
+
+def test_a_missing_pin_falls_back_to_the_placeholder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An eval that cannot answer keeps the shell's placeholder, which no build reads."""
+    monkeypatch.delenv(env.PIN_ENV, raising=False)
+    monkeypatch.setattr(nix.process, "run", lambda argv, **options: _completed(1))
+    assert nix._nixpkgs(as_root=True) == "/nix/store/placeholder-nixpkgs"
+
+
+def test_the_retry_configuration_carries_the_caller_lines() -> None:
+    """A caller's own ``NIX_CONFIG`` survives the repair line."""
+    assert nix._repair_config("max-jobs = 4") == "max-jobs = 4\neval-cache = false"
+    assert nix._repair_config("") == "eval-cache = false"

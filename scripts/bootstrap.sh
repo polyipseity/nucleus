@@ -363,7 +363,7 @@ fi
 
 if [ "$apply" = true ]; then
   say "Running apply flow via src#apply..."
-  # Health-check is already invoked by apply.sh for each OS branch; calling it
+  # Health-check is already invoked by nucleus apply for each OS branch; calling it
   # here too would print "health checks passed" twice and slow bootstrap down.
   set --
   if [ "$ai_sync" = false ]; then

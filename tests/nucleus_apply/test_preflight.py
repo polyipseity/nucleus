@@ -1,0 +1,188 @@
+"""Tests for the pre-flight guards and the terminal-context activations."""
+
+import sys
+from pathlib import Path
+
+import pytest
+
+from nucleus.core import process
+from nucleus_apply import env, preflight, terminal
+from nucleus_apply.console import ApplyError
+
+"""Public API of this test module (empty)."""
+__all__ = ()
+
+
+def _completed(status: int = 0) -> process.Completed:
+    """Return a captured result with the given status."""
+    return process.Completed(argv=(), returncode=status, stdout="", stderr="")
+
+
+def test_root_refusal_reports_the_shell_line(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Running as root writes the shell's unprefixed line and ends with status 1."""
+    monkeypatch.setattr(preflight.env, "is_root", lambda: True)
+    with pytest.raises(ApplyError) as raised:
+        preflight.ensure_not_root()
+    assert raised.value.code == 1
+    assert capsys.readouterr().err == (
+        "error: this script must not be run as root. Run as a regular user "
+        "(sudo is used internally when needed).\n"
+    )
+
+
+def test_the_live_checkout_is_not_re_execed_from_itself(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Running the checkout's own package does not spawn a second interpreter."""
+    live = tmp_path / "src" / "nucleus_apply" / "__init__.py"
+    live.parent.mkdir(parents=True)
+    live.write_text("", encoding="utf-8")
+    called: list[tuple[object, ...]] = []
+    monkeypatch.setattr(preflight.os, "execv", lambda *a: called.append(a))
+    monkeypatch.setattr(preflight, "__file__", str(live.parent / "preflight.py"))
+    preflight.ensure_live_checkout(tmp_path)
+    assert called == []
+
+
+def test_a_foreign_package_re_execs_from_the_checkout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A store snapshot hands the command to the checkout's package."""
+    live = tmp_path / "src" / "nucleus_apply" / "__init__.py"
+    live.parent.mkdir(parents=True)
+    live.write_text("", encoding="utf-8")
+    elsewhere = tmp_path / "store" / "nucleus_apply"
+    elsewhere.mkdir(parents=True)
+    (elsewhere / "__init__.py").write_text("", encoding="utf-8")
+    (elsewhere / "preflight.py").write_text("", encoding="utf-8")
+    called: list[tuple[object, ...]] = []
+    monkeypatch.setattr(preflight.os, "execv", lambda *a: called.append(a))
+    monkeypatch.setattr(preflight, "__file__", str(elsewhere / "preflight.py"))
+    monkeypatch.setattr(preflight.sys, "argv", ["nucleus", "apply", "--help"])
+    preflight.ensure_live_checkout(tmp_path)
+    assert len(called) == 1
+    path, arguments = called[0]
+    assert path == sys.executable
+    assert isinstance(arguments, list)
+    assert arguments[3] == str(tmp_path)
+    assert arguments[4:] == ["--help"]
+
+
+def test_a_missing_checkout_package_keeps_running(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A checkout without the package is left to run what is installed."""
+    called: list[tuple[object, ...]] = []
+    monkeypatch.setattr(preflight.os, "execv", lambda *a: called.append(a))
+    preflight.ensure_live_checkout(tmp_path)
+    assert called == []
+
+
+def test_install_host_keys_runs_both_scripts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Key generation and age registration run in that order."""
+    secrets = tmp_path / "src" / "scripts" / "secrets"
+    secrets.mkdir(parents=True)
+    for name in ("generate-ssh-host-key.sh", "register-host-age-key.sh"):
+        script = secrets / name
+        script.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        script.chmod(0o755)
+    seen: list[tuple[str, ...]] = []
+    monkeypatch.setattr(
+        preflight.process,
+        "run",
+        lambda argv, **options: seen.append(argv) or _completed(),
+    )
+    preflight.install_host_keys(tmp_path)
+    assert seen[0] == (str(secrets / "generate-ssh-host-key.sh"),)
+    assert seen[1] == (
+        str(secrets / "register-host-age-key.sh"),
+        "--repo-root",
+        str(tmp_path),
+    )
+
+
+def test_install_host_keys_propagates_the_child_status(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A failed registration ends the run with the child's status."""
+    secrets = tmp_path / "src" / "scripts" / "secrets"
+    secrets.mkdir(parents=True)
+    script = secrets / "generate-ssh-host-key.sh"
+    script.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    monkeypatch.setattr(preflight.process, "run", lambda argv, **options: _completed(4))
+    with pytest.raises(ApplyError) as raised:
+        preflight.install_host_keys(tmp_path)
+    assert raised.value.code == 4
+
+
+def _svc(tmp_path: Path, status: int) -> Path:
+    """Create a stub ``scripts/svc.sh`` that records its arguments and exits ``status``."""
+    script = tmp_path / "scripts" / "svc.sh"
+    script.parent.mkdir(parents=True, exist_ok=True)
+    script.write_text(f"#!/bin/sh\nexit {status}\n", encoding="utf-8")
+    script.chmod(0o755)
+    return script
+
+
+def test_linux_builder_is_started_only_when_idle(tmp_path: Path) -> None:
+    """A loaded builder is left alone and reported as not started here."""
+    _svc(tmp_path, 0)
+    assert preflight.linux_builder(tmp_path) is False
+
+
+def test_linux_builder_start_is_reported(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A builder this call started is reported so the caller can stop it."""
+    _svc(tmp_path, 1)
+    seen: list[tuple[str, ...]] = []
+
+    def fake(argv: tuple[str, ...], **options: object) -> process.Completed:
+        """Record the argv and answer with the scripted status."""
+        seen.append(argv)
+        return _completed(0 if argv[-2] == "start" else 1)
+
+    monkeypatch.setattr(preflight.process, "run", fake)
+    assert preflight.linux_builder(tmp_path) is True
+    assert seen[0][1:] == ("status", "linux-builder")
+
+
+def test_terminal_activations_run_each_line_and_remove_the_manifest(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Each pending command runs once, and the manifest is removed afterwards."""
+    manifest = tmp_path / "terminal-activations.list"
+    marker = tmp_path / "ran"
+    manifest.write_text(f"# comment\ntouch {marker}\nfalse\n", encoding="utf-8")
+    terminal.run(tmp_path)
+    assert marker.is_file()
+    assert not manifest.exists()
+    out = capsys.readouterr()
+    assert "running 2 terminal-context activation(s)" in out.out
+    assert "command exited with error (continuing)" in out.err
+
+
+def test_a_comment_only_manifest_is_removed_without_running(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A manifest with no commands is deleted quietly."""
+    manifest = tmp_path / "terminal-activations.list"
+    manifest.write_text("# nothing today\n", encoding="utf-8")
+    terminal.run(tmp_path)
+    assert not manifest.exists()
+    assert capsys.readouterr().out == ""
+
+
+def test_an_absent_manifest_is_ignored(tmp_path: Path) -> None:
+    """A host with no pending activations runs nothing."""
+    terminal.run(tmp_path)
+    assert sorted(path.name for path in tmp_path.iterdir()) == []
+
+
+def test_login_name_matches_the_shell_helper() -> None:
+    """The recorded user is what ``id -un`` reports."""
+    assert env.login_name() == process.run(("id", "-un"), check=True).stdout.strip()

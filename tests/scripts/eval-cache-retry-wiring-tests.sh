@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Tests: apply's nix wrappers route through run_nix_with_eval_cache_repair.
+# Tests: test-lib's nix wrapper routes through run_nix_with_eval_cache_repair.
+# The apply wrappers this file once covered are src/nucleus_apply/nix.py now, and
+# tests/nucleus_apply/test_nix.py proves the same repair there.
 set -uo pipefail
 
 SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
@@ -172,38 +174,6 @@ _wiring_assert_repair() { # <label> <first-attempt-config-literal> <forbidden-on
     assert_fail "$_label: exactly one warning" "found $_warns in $(cat "$WIRING_ERR")"
   fi
 }
-
-_apply_block="$(awk '/^run_nix\(\) \{/ { p = 1 } /^start_sudo_keepalive\(\) \{/ { p = 0 } p { print }' "$REPO_ROOT/src/scripts/apply.sh")"
-
-# Case 1: apply's user-level wrapper fails over to the helper.
-_wiring_begin_case apply-user
-bash -c '
-  set -uo pipefail
-  . "$2/src/scripts/lib/lib.sh"
-  eval "$1"
-  run_nix build ./src#probe >"$WIRING_OUT" 2>"$WIRING_ERR"
-  printf "%s\n" "$?" >"$WIRING_RC"
-' _ "$_apply_block" "$REPO_ROOT"
-_wiring_assert_repair "apply run_nix" "max-jobs = 4" "eval-cache = false"
-
-# Case 2: apply's escalated wrapper retries too, without losing sudo -H env.
-_wiring_begin_case apply-root
-bash -c '
-  set -uo pipefail
-  . "$2/src/scripts/lib/lib.sh"
-  eval "$1"
-  run_nix_as_root build ./src#probe >"$WIRING_OUT" 2>"$WIRING_ERR"
-  printf "%s\n" "$?" >"$WIRING_RC"
-' _ "$_apply_block" "$REPO_ROOT"
-_wiring_assert_repair "apply run_nix_as_root" "max-jobs = 4" "eval-cache = false"
-_wiring_count "apply run_nix_as_root: escalates on both attempts" 2 "$WIRING_SUDO_LOG"
-_sudo_h_env=$(grep -c '^sudo:-H:env$' "$WIRING_SUDO_LOG")
-_sudo_h_env=$((_sudo_h_env))
-if [ "$_sudo_h_env" -eq 2 ]; then
-  assert_pass "apply run_nix_as_root: uses sudo -H env on both attempts"
-else
-  assert_fail "apply run_nix_as_root: uses sudo -H env on both attempts" "found $_sudo_h_env of $(cat "$WIRING_SUDO_LOG")"
-fi
 
 # Case 4: test-lib's wrapper retries and keeps the NIX_CONFIG test.sh exported.
 _wiring_begin_case test-lib

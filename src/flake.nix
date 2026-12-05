@@ -848,7 +848,15 @@
           nucleus-apply = nucleusApp {
             name = "apply";
             # Windows twin: scripts/apply.ps1.
-            scriptName = "src/scripts/apply";
+            # WHY the direct module call: a store tree carries no installed
+            # distribution metadata for the entry-point lookup.
+            pythonPackages = [
+              "nucleus"
+              "nucleus_apply"
+            ];
+            text = ''
+              exec ${pythonEnv}/bin/python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from nucleus import Invocation; from nucleus_apply import main; raise SystemExit(main(Invocation("apply", tuple(sys.argv[2:]), frozenset(), {})))' ${placeholder "out"}/src "$@"
+            '';
             runtimeInputs = [
               pkgs.curl
               pkgs.gawk
@@ -1020,7 +1028,7 @@
       nucleusAppsMac = mkNucleusApps pkgsMac (mkTreefmtWrapper systems.mac pkgsMac);
       nucleusAppsLinux = mkNucleusApps pkgsLinux (mkTreefmtWrapper systems.linux pkgsLinux);
 
-      # WHY: apply.sh adds this to the flake-inputs profile after a successful
+      # WHY: nucleus apply adds this to the flake-inputs profile after a successful
       # rebuild, so GC cannot prune the *-source paths the next evaluation needs.
       mkFlakeInputsPkg =
         pkgs: inputs:

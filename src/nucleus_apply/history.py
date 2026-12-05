@@ -1,0 +1,333 @@
+"""The apply history record: append, trim, read, and render.
+
+The file, its record shape, and both renderings are the ones
+``src/scripts/lib/apply-history.sh`` writes and this module prints.
+The shell library stays because ``src/scripts/lib/bundle-freshness.sh`` reads
+the same file, so the format is a shared contract rather than a private one.
+"""
+
+import json
+import stat
+import tempfile
+from collections.abc import Mapping, Sequence
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import cast
+
+from nucleus.core import jsonio, process
+from nucleus_apply import env
+
+"""Public API of this module."""
+__all__ = (
+    "HistoryError",
+    "entries_human",
+    "history_path",
+    "latest_human",
+    "limit",
+    "record",
+    "read_entries",
+    "render_json",
+)
+
+"""The field order the human renderings print, as the shell's jq templates list it."""
+_FIELDS = (
+    "result",
+    "phase",
+    "appliedAt",
+    "host",
+    "user",
+    "repoRoot",
+    "commitHash",
+    "branch",
+    "detachedHead",
+    "appliedCommitTag",
+    "lastTagOnBranch",
+    "hasUnstaged",
+    "hasStaged",
+    "hasUntracked",
+    "isDirty",
+)
+
+"""The record keys in the order the shell's jq program builds them."""
+_RECORD_KEYS = (
+    "version",
+    "appliedAt",
+    "result",
+    "phase",
+    "host",
+    "user",
+    "repoRoot",
+    "commitHash",
+    "branch",
+    "detachedHead",
+    "appliedCommitTag",
+    "lastTagOnBranch",
+    "hasUnstaged",
+    "hasStaged",
+    "hasUntracked",
+    "isDirty",
+)
+
+"""The default retention count when the config file says nothing."""
+_DEFAULT_LIMIT = 256
+
+"""The runtime config file that may carry ``applyHistoryLimit``."""
+_CONFIG_RELATIVE = Path(".local") / "state" / "nucleus" / "config.json"
+
+"""The message ``status`` prints when the file holds no record."""
+NO_HISTORY = "No apply history yet."
+
+
+class HistoryError(Exception):
+    """A history file line that cannot be read as one record."""
+
+
+def history_path() -> Path:
+    """Return ``<USER root>/state/apply/history.jsonl``."""
+    return env.user_root() / "state" / "apply" / "history.jsonl"
+
+
+def limit() -> int:
+    """Return the retention count, where ``0`` disables writes and negative is unlimited."""
+    path = Path.home() / _CONFIG_RELATIVE
+    if not path.is_file():
+        return _DEFAULT_LIMIT
+    document = _object(jsonio.read(path))
+    if document is None:
+        return _DEFAULT_LIMIT
+    value = document.get("applyHistoryLimit")
+    if value is None:
+        return _DEFAULT_LIMIT
+    text = _tostring(value)
+    if not text:
+        return _DEFAULT_LIMIT
+    if any(character not in "0123456789-" for character in text):
+        return _DEFAULT_LIMIT
+    try:
+        return int(text)
+    except ValueError:
+        # WHY: the shell accepted any string of digits and dashes here, then a
+        # non-numeric comparison failed and left the list untrimmed.
+        return -1
+
+
+def record(result: str, phase: str | None, root: Path, host: str, user: str) -> None:
+    """Append one record for ``result`` at ``phase`` and trim to the retention count."""
+    keep = limit()
+    if keep == 0:
+        return
+    path = history_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    entry = _entry(result, phase, root, host, user)
+    line = json.dumps(entry, ensure_ascii=False, separators=(",", ":"))
+    mode = stat.S_IMODE(path.stat().st_mode) if path.exists() else 0o644
+    with tempfile.NamedTemporaryFile(
+        "w", encoding="utf-8", dir=path.parent, prefix=".history.", delete=False
+    ) as handle:
+        temporary = Path(handle.name)
+        if path.exists():
+            handle.write(path.read_text(encoding="utf-8"))
+        handle.write(line + "\n")
+    try:
+        if keep >= 0:
+            lines = temporary.read_text(encoding="utf-8").splitlines(keepends=True)
+            if len(lines) > keep:
+                temporary.write_text("".join(lines[-keep:]), encoding="utf-8")
+        temporary.replace(path)
+        path.chmod(mode)
+    except OSError:
+        temporary.unlink(missing_ok=True)
+        raise
+
+
+def read_entries() -> tuple[dict[str, jsonio.JSON], ...]:
+    """Return every record oldest first, raising on the first line that is not one."""
+    path = history_path()
+    if not path.is_file() or path.stat().st_size == 0:
+        return ()
+    text = path.read_text(encoding="utf-8")
+    lines = text.split("\n")
+    if text.endswith("\n"):
+        lines.pop()
+    entries: list[dict[str, jsonio.JSON]] = []
+    for number, line in enumerate(lines, start=1):
+        if not line.strip():
+            raise HistoryError(f"apply-history: corrupt line {number}: empty line")
+        try:
+            parsed = json.loads(line)
+        except json.JSONDecodeError:
+            raise HistoryError(
+                f"apply-history: corrupt line {number}: invalid JSON"
+            ) from None
+        if not isinstance(parsed, dict):
+            raise HistoryError(f"apply-history: corrupt line {number}: invalid JSON")
+        entries.append(parsed)
+    return tuple(entries)
+
+
+def render_json(entries: Sequence[Mapping[str, jsonio.JSON]]) -> str:
+    """Return the ``{"version":1,"entries":[...]}`` line the shell's jq program prints."""
+    document = {"version": 1, "entries": list(entries)}
+    return json.dumps(document, ensure_ascii=False, separators=(",", ":")) + "\n"
+
+
+def latest_human() -> str:
+    """Return the newest record as the shell's field-per-line listing prints it."""
+    entries = read_entries()
+    if not entries:
+        return f"{NO_HISTORY}\n"
+    return f"{_human(entries[-1])}\n"
+
+
+def entries_human(count: int) -> str:
+    """Return the newest ``count`` records, most recent first, one block each."""
+    entries = read_entries()
+    if not entries:
+        return f"{NO_HISTORY}\n"
+    newest = list(reversed(entries))[:count]
+    return "\n\n".join(_human(entry) for entry in newest) + "\n"
+
+
+def _human(entry: Mapping[str, jsonio.JSON]) -> str:
+    """Return one record as ``key: value`` lines in the documented field order."""
+    return "\n".join(f"{field}: {_text(entry.get(field))}" for field in _FIELDS)
+
+
+def _entry(
+    result: str, phase: str | None, root: Path, host: str, user: str
+) -> dict[str, jsonio.JSON]:
+    """Return one record with the shell's key order and value shapes."""
+    git = _git_fields(root)
+    values: dict[str, jsonio.JSON] = {
+        "version": 1,
+        "appliedAt": _now(),
+        "result": result,
+        "phase": None if phase is None or phase == "null" else phase,
+        "host": host,
+        "user": user,
+        "repoRoot": str(root),
+        "commitHash": git["commitHash"],
+        "branch": git["branch"],
+        "detachedHead": git["detachedHead"],
+        "appliedCommitTag": git["appliedCommitTag"],
+        "lastTagOnBranch": git["lastTagOnBranch"],
+        "hasUnstaged": git["hasUnstaged"],
+        "hasStaged": git["hasStaged"],
+        "hasUntracked": git["hasUntracked"],
+        "isDirty": git["isDirty"],
+    }
+    return {key: values[key] for key in _RECORD_KEYS}
+
+
+def _now() -> str:
+    """Return the current time as RFC3339 UTC with milliseconds, as the shell writes it."""
+    moment = datetime.now(UTC)
+    return moment.strftime("%Y-%m-%dT%H:%M:%S.") + f"{moment.microsecond // 1000:03d}Z"
+
+
+def _git_fields(root: Path) -> dict[str, jsonio.JSON]:
+    """Return the git-derived fields, every one null when git cannot answer."""
+    nulls: dict[str, jsonio.JSON] = {
+        "commitHash": None,
+        "branch": None,
+        "detachedHead": None,
+        "appliedCommitTag": None,
+        "lastTagOnBranch": None,
+        "hasUnstaged": None,
+        "hasStaged": None,
+        "hasUntracked": None,
+        "isDirty": None,
+    }
+    if not root.is_dir():
+        return nulls
+    inside = _git(root, "rev-parse", "--is-inside-work-tree")
+    if not inside.ok:
+        return nulls
+    commit = _git(root, "rev-parse", "--short", "HEAD")
+    branch = _git(root, "rev-parse", "--abbrev-ref", "HEAD")
+    symbolic = _git(root, "symbolic-ref", "-q", "HEAD")
+    tags = _git(root, "tag", "--points-at", "HEAD", "--sort=-creatordate")
+    reachable = _git(root, "describe", "--tags", "--abbrev=0")
+    porcelain = _git(root, "status", "--porcelain")
+    staged, unstaged, untracked = _porcelain(porcelain.stdout)
+    return {
+        "commitHash": _nullable(commit.stdout),
+        "branch": _nullable(branch.stdout),
+        "detachedHead": not symbolic.ok,
+        "appliedCommitTag": _nullable(
+            tags.stdout.splitlines()[0] if tags.stdout else ""
+        ),
+        "lastTagOnBranch": _nullable(reachable.stdout),
+        "hasUnstaged": unstaged,
+        "hasStaged": staged,
+        "hasUntracked": untracked,
+        "isDirty": staged or unstaged or untracked,
+    }
+
+
+def _git(root: Path, *arguments: str) -> process.Completed:
+    """Run one ``git -C root`` probe whose failure is an answer, not an error."""
+    return process.run(
+        ("git", "-C", str(root), *arguments), check=False, new_session=False
+    )
+
+
+def _nullable(value: str) -> str | None:
+    """Return ``value`` stripped as an optional string, or none when it is empty."""
+    text = value.strip()
+    return text or None
+
+
+def _porcelain(output: str) -> tuple[bool, bool, bool]:
+    """Return the staged, unstaged, and untracked flags of ``git status --porcelain``."""
+    staged = False
+    unstaged = False
+    untracked = False
+    for line in output.splitlines():
+        if not line:
+            continue
+        if line.startswith("??"):
+            untracked = True
+            continue
+        index = line[0]
+        worktree = line[1] if len(line) > 1 else " "
+        if index != " " and index != "?":
+            staged = True
+        if worktree != " ":
+            unstaged = True
+    return staged, unstaged, untracked
+
+
+def _text(value: jsonio.JSON) -> str:
+    """Render ``value`` the way ``jq -r`` interpolates it into a string."""
+    if value is None:
+        return "null"
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, str):
+        return value
+    if isinstance(value, int | float):
+        return str(value)
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+
+
+def _tostring(value: jsonio.JSON) -> str:
+    """Render ``value`` the way jq's ``tostring`` does for the retention setting."""
+    if isinstance(value, str):
+        return value
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if value is None:
+        return "null"
+    if isinstance(value, int | float):
+        return str(value)
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+
+
+def _object(value: jsonio.JSON) -> Mapping[str, jsonio.JSON] | None:
+    """Return ``value`` as a string-keyed object, or ``None`` when it is not one."""
+    if not isinstance(value, Mapping):
+        return None
+    # WHY the cast: narrowing the recursive `JSON` alias's `Mapping` member drops
+    # its type arguments, so name the shape the `isinstance` above just proved.
+    return cast("Mapping[str, jsonio.JSON]", value)

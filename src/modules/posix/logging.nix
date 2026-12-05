@@ -67,7 +67,7 @@ in
     };
 
     # logging.capture is read by scripts/svc.sh, scripts/gc.sh/ps1, and the
-    # apply.sh health check. It is not wired to unit output paths: those are
+    # nucleus apply health check. It is not wired to unit output paths: those are
     # hardcoded per module as StandardOutPath/StandardErrorPath (macOS) or
     # journald (NixOS).
     captureDefault = mkOption {

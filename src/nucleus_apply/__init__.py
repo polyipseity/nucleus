@@ -1,4 +1,6 @@
-"""The ``nucleus apply`` command."""
+"""The ``nucleus apply`` command: flag parsing, phase order, and history."""
 
-"""Public API of this module (empty)."""
-__all__ = ()
+from nucleus_apply.cli import main
+
+"""Public API of this module."""
+__all__ = ("main",)

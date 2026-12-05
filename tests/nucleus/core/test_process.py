@@ -35,6 +35,18 @@ def test_run_passes_arguments_unexpanded() -> None:
     assert result.stdout == payload
 
 
+def test_run_feeds_input_to_the_child() -> None:
+    """A caller-supplied string reaches the child on stdin."""
+    completed = run(["cat"], input="hello\n", check=True)
+    assert completed.stdout == "hello\n"
+
+
+def test_run_leaves_stdin_alone_when_input_is_none() -> None:
+    """Without ``input`` the child inherits this process's stdin."""
+    completed = run(["true"], check=True)
+    assert completed.ok
+
+
 def test_run_passes_the_given_environment() -> None:
     """A variable from the `env` mapping is visible to the child."""
     script = "import os; print(os.environ['NUCLEUS_TEST'], end='')"

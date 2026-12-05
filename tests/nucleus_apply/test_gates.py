@@ -1,0 +1,229 @@
+"""Tests for the managed-service gate clearing and repair around a rebuild."""
+
+import json
+from pathlib import Path
+
+import pytest
+
+from nucleus.core import jsonio, process
+from nucleus_apply import gates
+from nucleus_apply.console import ApplyError
+
+"""Public API of this test module (empty)."""
+__all__ = ()
+
+
+def _completed(status: int = 0, stdout: str = "") -> process.Completed:
+    """Return a captured result with the given status and stdout."""
+    return process.Completed(argv=(), returncode=status, stdout=stdout, stderr="")
+
+
+def _registry() -> dict[str, jsonio.JSON]:
+    """Return a registry with one exact system entry and one prefix-match row."""
+    return {
+        "$schema": "./services.schema.json",
+        "caddy": {
+            "hosts": {
+                "MacBook": {"type": "macos-launchctl", "service": "homebrew.mxcl.caddy"}
+            }
+        },
+        "cloud-mount": {
+            "hosts": {
+                "MacBook": {
+                    "type": "macos-launchctl",
+                    "service": "cloud-mount@",
+                    "prefixMatch": True,
+                },
+                "NixOS": {
+                    "type": "nixos-systemctl",
+                    "service": "cloud-mount@",
+                    "prefixMatch": True,
+                },
+            }
+        },
+    }
+
+
+def test_clear_returns_the_targets_the_shell_lists(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The listed targets are trimmed and kept in the order the helper printed them."""
+    seen: list[tuple[str, ...]] = []
+
+    def fake(argv: tuple[str, ...], **options: object) -> process.Completed:
+        """Record the argv and answer with the scripted listing."""
+        seen.append(argv)
+        return (
+            _completed(stdout="caddy\ncloud-mount@home\n") if options else _completed()
+        )
+
+    monkeypatch.setattr(gates.process, "run", fake)
+    assert gates.clear(tmp_path, "MacBook") == ("caddy", "cloud-mount@home")
+    assert seen[0][0] == "bash"
+    assert seen[0][1].endswith("managed-services-enable.sh")
+
+
+def test_clear_reports_a_failed_enable_pass(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A failing enable pass reports the shell's hard error."""
+    monkeypatch.setattr(gates.process, "run", lambda *a, **k: _completed(1))
+    with pytest.raises(ApplyError):
+        gates.clear(tmp_path, "MacBook")
+    assert (
+        "enable: error: could not clear managed service enable gates for MacBook"
+        in capsys.readouterr().err
+    )
+
+
+def test_entry_finds_an_exact_registry_row() -> None:
+    """An exact key resolves to that service's host entry."""
+    entry = gates._entry(_registry(), "MacBook", "caddy")
+    assert entry is not None
+    assert entry["service"] == "homebrew.mxcl.caddy"
+
+
+def test_entry_falls_back_to_a_prefix_match_row() -> None:
+    """An instance id resolves through its prefix-match row."""
+    entry = gates._entry(_registry(), "NixOS", "cloud-mount@home")
+    assert entry is not None
+    assert entry["type"] == "nixos-systemctl"
+
+
+def test_entry_refuses_a_target_no_row_names() -> None:
+    """An unknown target resolves to nothing, which the caller reports."""
+    assert gates._entry(_registry(), "MacBook", "nothing") is None
+
+
+@pytest.mark.parametrize(
+    ("scope", "domain", "expected"),
+    (
+        ("system", "gui", "system/label"),
+        ("user", "gui", "gui/501/label"),
+        ("user", "user", "user/501/label"),
+        ("user", "agent", "agent/501/label"),
+    ),
+)
+def test_target_resolution_matches_the_supervisor_helper(
+    scope: str, domain: str, expected: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The launchd target carries the session uid only for per-user domains."""
+    monkeypatch.setattr(gates, "_session_uid", lambda: "501")
+    assert gates._resolve_target(scope, domain, "label") == expected
+
+
+@pytest.mark.parametrize(
+    ("state", "enabled"),
+    (
+        ("enabled", True),
+        ("static", True),
+        ("disabled", False),
+        ("masked", False),
+        ("", False),
+    ),
+)
+def test_systemd_enabled_is_install_information(
+    state: str, enabled: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``is-enabled`` words decide whether the unit could have been installed."""
+    monkeypatch.setattr(gates.process, "run", lambda *a, **k: _completed(0, state))
+    assert gates._systemd_enabled("unit", "--system") is enabled
+
+
+def test_launchd_absence_is_a_failed_probe_not_a_crash(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Exit 113 means the job is not loaded, not that the probe broke."""
+    monkeypatch.setattr(gates.shutil, "which", lambda name: "/bin/launchctl")
+    monkeypatch.setattr(gates, "_session_uid", lambda: "501")
+    monkeypatch.setattr(gates.process, "run", lambda *a, **k: _completed(113))
+    entry = {"type": "macos-launchctl", "service": "label"}
+    assert gates._launchd_loaded(entry, "label", "user") is False
+
+
+def test_launchd_message_it_could_not_find_the_service(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A non-113 probe that says the service is missing is still an absence."""
+    monkeypatch.setattr(gates.shutil, "which", lambda name: "/bin/launchctl")
+    monkeypatch.setattr(gates, "_session_uid", lambda: "501")
+    monkeypatch.setattr(
+        gates.process,
+        "run",
+        lambda *a, **k: process.Completed(
+            argv=(), returncode=2, stdout="", stderr="Could not find service"
+        ),
+    )
+    entry = {"type": "macos-launchctl", "service": "label"}
+    assert gates._launchd_loaded(entry, "label", "user") is False
+
+
+def test_launchd_reports_an_unexpected_probe_failure(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A probe that fails for another reason is a hard error naming its status."""
+    monkeypatch.setattr(gates.shutil, "which", lambda name: "/bin/launchctl")
+    monkeypatch.setattr(gates, "_session_uid", lambda: "501")
+    monkeypatch.setattr(
+        gates.process,
+        "run",
+        lambda *a, **k: process.Completed(
+            argv=(), returncode=7, stdout="", stderr="boom"
+        ),
+    )
+    entry = {"type": "macos-launchctl", "service": "label"}
+    with pytest.raises(ApplyError):
+        gates._launchd_loaded(entry, "label", "user")
+    assert "launchctl exit 7" in capsys.readouterr().err
+
+
+def test_repair_starts_only_the_unloaded_targets(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A loaded target is left alone; an unloaded one is started through svc."""
+    monkeypatch.setattr(gates, "_registry", lambda root: _registry())
+    monkeypatch.setattr(
+        gates,
+        "_loaded",
+        lambda entry, target: target == "caddy",
+    )
+    started: list[tuple[str, ...]] = []
+    monkeypatch.setattr(
+        gates.process,
+        "run",
+        lambda argv, **options: started.append(argv) or _completed(),
+    )
+    gates.repair(tmp_path, "MacBook", ("caddy", "cloud-mount@home", "cloud-mount@home"))
+    assert started == [
+        (str(tmp_path / "scripts" / "svc.sh"), "start", "cloud-mount@home")
+    ]
+
+
+def test_repair_reports_an_unknown_target(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A target no row names is a hard error rather than a silent skip."""
+    monkeypatch.setattr(gates, "_registry", lambda root: _registry())
+    with pytest.raises(ApplyError):
+        gates.repair(tmp_path, "MacBook", ("mystery",))
+    assert "enable: error: no registry entry for mystery" in capsys.readouterr().err
+
+
+def test_repair_reports_a_failed_start(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A start that fails after the rebuild is a hard error naming the target."""
+    monkeypatch.setattr(gates, "_registry", lambda root: _registry())
+    monkeypatch.setattr(gates, "_loaded", lambda entry, target: False)
+    monkeypatch.setattr(gates.process, "run", lambda argv, **options: _completed(1))
+    with pytest.raises(ApplyError):
+        gates.repair(tmp_path, "MacBook", ("caddy",))
+    assert "could not start caddy after rebuild" in capsys.readouterr().err
+
+
+def test_registry_reads_the_service_document(tmp_path: Path) -> None:
+    """The registry comes from ``src/modules/services.json`` and is an object."""
+    target = tmp_path / "src" / "modules" / "services.json"
+    target.parent.mkdir(parents=True)
+    target.write_text(json.dumps(_registry()), encoding="utf-8")
+    assert "caddy" in gates._registry(tmp_path)

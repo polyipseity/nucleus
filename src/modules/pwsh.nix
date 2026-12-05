@@ -32,7 +32,7 @@ let
   #   /usr/bin/sudo, which is already on a user session's PATH.
   # WHY it is passed at all: the Home Manager activation runs as this user, so
   #   the installer needs the command to escalate through for a copy it cannot
-  #   remove itself. apply.sh keeps the sudo timestamp alive, so this never
+  #   remove itself. nucleus apply keeps the sudo timestamp alive, so this never
   #   prompts during an apply.
   sudoCommand = if pkgs.stdenv.hostPlatform.isLinux then "${pkgs.sudo}/bin/sudo" else "/usr/bin/sudo";
 

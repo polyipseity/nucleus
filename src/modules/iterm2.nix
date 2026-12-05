@@ -29,7 +29,7 @@ let
     url = "https://raw.githubusercontent.com/gnachman/iTerm2-shell-integration/ef4c5d42c6602311a3361844775c22c67c3b3c5b/shell_integration/zsh";
     sha256 = "0xlxksbd4j5qc6fixirb6bifd4jm63sr2qj49jp338g1n4lsslv5";
   };
-  # Root of the nucleus repository, set by apply.sh at activation time.
+  # Root of the nucleus repository, set by nucleus apply at activation time.
 
   overlay = (import ./lib/users-overlay.nix { inherit lib; }).mkUserOverlay {
     inherit effectiveUsername repoRoot;

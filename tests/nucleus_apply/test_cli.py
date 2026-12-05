@@ -1,0 +1,223 @@
+"""Tests for the ``nucleus apply`` entry point: help text, flags, and exit codes."""
+
+from pathlib import Path
+
+import pytest
+
+from nucleus import Invocation
+from nucleus.core.flags import COMMAND_FLAGS, FLAGS
+from nucleus_apply import cli, history
+
+"""Public API of this test module (empty)."""
+__all__ = ()
+
+"""The usage text the shell printed, which must not change."""
+_SHELL_USAGE = """Usage: apply.sh [subcommand] [options]
+
+Subcommands:
+  apply                     Apply the Nix configuration (default).
+  status [--history N] [--json]
+                            Show apply history (read-only). Default: newest record.
+                            --history N  show the N newest records, most recent first
+                            --json       emit {"version":1,"entries":[...]}
+  health-check [options]    Run pre-flight health checks.
+                            --min-free-bytes <bytes>
+                                                  minimum free bytes required at the repo filesystem (default: 16000000000)
+                            --secret-health|--no-secret-health
+                                                  enable or disable secret decryption checks (default: on)
+                            --log-health          enable log health checks
+                            --store-audit|--no-store-audit
+                                                  enable or disable the Nix store baseline report
+                            -h, --help            show this help
+  audit-store               Report Nix store baseline.
+
+Apply options:
+  --ai-sync|--no-ai-sync
+  --replica-sync|--no-replica-sync
+  --store-audit|--no-store-audit
+  --health-check|--no-health-check
+                            run or skip pre-rebuild/pre-build health checks (default: on)
+  --min-free-bytes <bytes>
+                            forward the minimum free-bytes threshold to apply-time health checks
+  --target-user=<name>
+  --username=<name>
+  --vm-sync|--no-vm-sync
+  --vm-setup|--no-vm-setup
+  -h, --help                Show this help.
+"""
+
+
+def _invocation(*args: str) -> Invocation:
+    """Return the invocation ``args`` after the ``apply`` command name."""
+    return Invocation("apply", args, frozenset(), {})
+
+
+def test_help_prints_the_caller_facing_text(capsys: pytest.CaptureFixture[str]) -> None:
+    """``--help`` prints the shell's usage text byte for byte and exits 0."""
+    assert cli.main(_invocation("--help")) == 0
+    assert capsys.readouterr().out == _SHELL_USAGE
+
+
+def test_help_text_is_the_module_constant(capsys: pytest.CaptureFixture[str]) -> None:
+    """The printed text is the constant the module carries, not a second copy."""
+    assert cli.main(_invocation("-h")) == 0
+    assert capsys.readouterr().out == cli._USAGE
+
+
+def test_unknown_flag_reports_the_shell_message(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """An unsupported argument reports the same line and status the shell did."""
+    assert cli.main(_invocation("--nope")) == 1
+    assert capsys.readouterr().err == "apply: error: unsupported argument '--nope'\n"
+
+
+def test_subcommand_help_matches_the_apply_help(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """``status --help`` and ``health-check --help`` print the same usage text."""
+    assert cli.main(_invocation("status", "--help")) == 0
+    assert capsys.readouterr().out == _SHELL_USAGE
+    assert cli.main(_invocation("health-check", "--help")) == 0
+    assert capsys.readouterr().out == _SHELL_USAGE
+
+
+@pytest.mark.parametrize("name", sorted(COMMAND_FLAGS["apply"] - {"help"}))
+def test_every_apply_flag_exists_in_the_shared_table(name: str) -> None:
+    """Each flag the completion spec binds to ``apply`` is a table entry."""
+    assert name in FLAGS
+
+
+@pytest.fixture(name="empty_history")
+def fixture_empty_history(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Point the history at an empty temporary USER root."""
+    monkeypatch.setenv("NUCLEUS_USER_ROOT", str(tmp_path / "nucleus"))
+    monkeypatch.setenv("NUCLEUS_REPO_ROOT", str(Path(__file__).resolve().parents[2]))
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    return tmp_path / "nucleus"
+
+
+def test_status_prints_the_no_history_line(
+    empty_history: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An empty history prints exactly the shell's line."""
+    assert cli.main(_invocation("status")) == 0
+    assert capsys.readouterr().out == "No apply history yet.\n"
+
+
+def test_status_json_prints_the_envelope(
+    empty_history: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``status --json`` prints the compact empty envelope."""
+    assert cli.main(_invocation("status", "--json")) == 0
+    assert capsys.readouterr().out == '{"version":1,"entries":[]}\n'
+
+
+def test_status_history_selects_the_newest_records(
+    empty_history: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``--history 1`` prints only the newest record."""
+    for phase in ("preflight", "rebuild"):
+        history.record("failure", phase, Path("/nonexistent"), "MacBook", "admin")
+    assert cli.main(_invocation("status", "--history", "1")) == 0
+    out = capsys.readouterr().out
+    assert "phase: rebuild" in out
+    assert "phase: preflight" not in out
+    assert cli.main(_invocation("status", "--json", "--history=2")) == 0
+    payload = capsys.readouterr().out
+    assert payload.count('"phase":"rebuild"') == 1
+
+
+def test_darwin_runs_every_phase_in_order(
+    empty_history: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The macOS run is keys, health, pins, gates, rebuild, repair, post-apply."""
+    order: list[str] = []
+    root = empty_history.parent / "repo"
+    (root / "src" / "scripts" / "services").mkdir(parents=True)
+    monkeypatch.setattr(cli, "_keepalive", lambda: None)
+    monkeypatch.setattr(
+        cli.preflight, "install_host_keys", lambda r: order.append("keys")
+    )
+    monkeypatch.setattr(
+        cli.rebuild, "run_health_check", lambda *a, **k: order.append("health")
+    )
+    monkeypatch.setattr(
+        cli.rebuild, "pre_build", lambda *a, **k: order.append("pre-build")
+    )
+    monkeypatch.setattr(
+        cli.rebuild, "pin_flake_inputs", lambda r: order.append("flake-inputs")
+    )
+    monkeypatch.setattr(cli.rebuild, "pin_devshell", lambda r: order.append("devshell"))
+    monkeypatch.setattr(
+        cli.preflight, "linux_builder", lambda r: order.append("builder") or False
+    )
+    monkeypatch.setattr(
+        cli.rebuild, "install_repo_root", lambda r, h: order.append("repo-root")
+    )
+    monkeypatch.setattr(cli.gates, "clear", lambda r, h: order.append("clear") or ())
+    monkeypatch.setattr(
+        cli.rebuild,
+        "rebuild",
+        lambda *a, **k: order.append("rebuild"),
+    )
+    monkeypatch.setattr(cli.gates, "repair", lambda r, h, t: order.append("repair"))
+    monkeypatch.setattr(cli.terminal, "run", lambda r: order.append("terminal"))
+    monkeypatch.setattr(cli, "_prek_hooks", lambda r: order.append("prek"))
+    monkeypatch.setattr(cli, "_caddy_trust", lambda r, m: order.append("caddy"))
+    monkeypatch.setattr(
+        cli.post_apply,
+        "run",
+        lambda r, **k: order.append("post-apply") or cli.post_apply.PostApply(True, ()),
+    )
+    monkeypatch.setattr(cli.platform, "system", lambda: "Darwin")
+    monkeypatch.setattr(cli.env, "repository_root", lambda: root)
+    monkeypatch.setattr(cli.env, "host_name", lambda: "MacBook")
+    monkeypatch.setattr(cli.env, "user_root", lambda: empty_history)
+    assert cli.main(_invocation()) == 0
+    assert order == [
+        "keys",
+        "health",
+        "pre-build",
+        "flake-inputs",
+        "devshell",
+        "builder",
+        "repo-root",
+        "clear",
+        "rebuild",
+        "repair",
+        "repo-root",
+        "terminal",
+        "prek",
+        "caddy",
+        "post-apply",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("args", "message"),
+    (
+        (("status", "--history"), "status: --history requires a value\n"),
+        (
+            ("status", "--history", "two"),
+            "status: --history requires a non-negative integer\n",
+        ),
+        (("status", "--nope"), "status: unsupported argument '--nope'\n"),
+        (("health-check", "--nope"), "unsupported argument '--nope'\n"),
+        (
+            ("health-check", "--min-free-bytes", "0"),
+            "--min-free-bytes requires a positive integer value in bytes\n",
+        ),
+    ),
+)
+def test_subcommand_refusals_report_the_shell_message(
+    args: tuple[str, ...],
+    message: str,
+    empty_history: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Each refusal is one F1 error line and status 1."""
+    assert cli.main(Invocation("apply", args, frozenset(), {})) == 1
+    assert capsys.readouterr().err == f"apply: error: {message}"

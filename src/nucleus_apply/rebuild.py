@@ -1,0 +1,254 @@
+"""The pre-rebuild phases: health check, pre-build, pins, and the rebuild itself.
+
+Each function is one phase of the shell's ordering, and each reports through
+the same labels the shell used so an operator's log reads the same.
+"""
+
+import os
+import platform
+import tempfile
+from pathlib import Path
+
+from nucleus.core import process
+from nucleus_apply import console, env, nix
+
+"""Public API of this module."""
+__all__ = (
+    "install_repo_root",
+    "pin_devshell",
+    "pin_flake_inputs",
+    "pre_build",
+    "switch",
+    "run_health_check",
+    "rebuild",
+)
+
+"""The profile that keeps the flake-input sources alive across GC."""
+_FLAKE_INPUTS_PROFILE = Path("/nix/var/nix/profiles/flake-inputs")
+
+"""The profile that keeps the devShell closure alive across GC."""
+_DEVSHELL_PROFILE = Path("/nix/var/nix/profiles/nucleus-devshell")
+
+"""The marker text whose appearance means Nix is waiting for the store lock."""
+_STORE_LOCK_MARKER = "waiting for the big garbage collector lock"
+
+"""The default store-lock deadline, in seconds."""
+_DEFAULT_STORE_LOCK_DEADLINE = 600
+
+"""The default progress heartbeat interval, in seconds."""
+_DEFAULT_PROGRESS_INTERVAL = 30
+
+"""The system root whose ``repo-root`` file activation reads."""
+_SYSTEM_ROOT = {
+    "MacBook": Path("/Library/Application Support/nucleus"),
+    "NixOS": Path("/var/lib/nucleus"),
+}
+
+
+def run_health_check(
+    root: Path, *, enabled: bool, store_audit: bool, min_free_bytes: str
+) -> None:
+    """Run the pre-build health check through the app this command provides."""
+    if not enabled:
+        return
+    arguments = ["health-check"]
+    if store_audit:
+        arguments.append("--store-audit")
+    if min_free_bytes:
+        arguments.extend(("--min-free-bytes", min_free_bytes))
+    _require(
+        nix.run(root, ("run", f"{root}/src#apply", "--", *arguments), as_root=False)
+    )
+
+
+def pre_build(root: Path, host: str, target_user: str) -> None:
+    """Build the closure the activation will build, and stop when it cannot.
+
+    WHY the hard error: the activation builds the same derivation and would
+    fail with the same error, so continuing only doubles the failure output.
+    """
+    match host:
+        case "MacBook":
+            console.say("pre-building system derivation closure...", label="pre-build")
+            status = nix.run(
+                root,
+                (
+                    "build",
+                    "--no-link",
+                    f"{root}/src#darwinConfigurations.MacBook.system",
+                ),
+                as_root=False,
+            )
+        case "NixOS":
+            console.say("pre-building system derivation closure...", label="pre-build")
+            status = nix.run(
+                root,
+                ("build", "--no-link", f"{root}/src#nixosConfigurations.NixOS.system"),
+                as_root=True,
+            )
+        case _:
+            user = target_user or os.environ.get("NUCLEUS_USERNAME") or _login()
+            console.say(
+                f"pre-building home-manager derivation closure for {user}...",
+                label="pre-build",
+            )
+            status = nix.run(
+                root,
+                (
+                    "build",
+                    "--no-link",
+                    f"{root}/src#homeConfigurations.{user}.activationPackage",
+                ),
+                as_root=False,
+            )
+    if status != 0:
+        console.die("pre-build failed — aborting apply", label="pre-build")
+
+
+def pin_flake_inputs(root: Path) -> None:
+    """Pin the flake-input sources into a profile so daily GC keeps them alive."""
+    console.say(
+        f"pinning flake inputs to {_FLAKE_INPUTS_PROFILE}...", label="flake-inputs"
+    )
+    status = nix.run(
+        root,
+        ("build", "--profile", str(_FLAKE_INPUTS_PROFILE), f"{root}/src#flakeInputs"),
+        as_root=True,
+    )
+    if status != 0:
+        # WHY a warning: the inputs re-fetch next apply, so the pin really is a
+        # GC optimisation rather than something activation needs.
+        console.warn(
+            "flakeInputs build failed (inputs may re-fetch next apply)",
+            label="flake-inputs",
+        )
+        return
+    locked = _FLAKE_INPUTS_PROFILE / "nixpkgs"
+    if locked.is_dir():
+        os.environ[env.PIN_ENV] = str(locked)
+
+
+def pin_devshell(root: Path) -> None:
+    """Pin the devShell closure into a profile so daily GC keeps the toolchain alive."""
+    name = f"{platform.system()}-{platform.machine()}"
+    match name:
+        case "Darwin-arm64":
+            system = "aarch64-darwin"
+        case "Linux-x86_64":
+            system = "x86_64-linux"
+        case _:
+            console.warn(
+                f"unsupported host '{name}'; skipping devShell pin",
+                label="devshell",
+            )
+            return
+    console.say(f"pinning devShell closure to {_DEVSHELL_PROFILE}...", label="devshell")
+    status = nix.run(
+        root,
+        (
+            "build",
+            "--profile",
+            str(_DEVSHELL_PROFILE),
+            f"{root}/src#devShells.{system}.default",
+        ),
+        as_root=True,
+    )
+    if status != 0:
+        console.die("devShell build failed — aborting apply", label="devshell")
+
+
+def install_repo_root(root: Path, host: str) -> None:
+    """Record the live checkout where activation's ``derive_repo_root`` finds it.
+
+    Activation scripts run under ``env -i`` and cannot read ``NUCLEUS_REPO_ROOT``,
+    so the path is written to the SYSTEM root instead.
+    """
+    directory = _SYSTEM_ROOT.get(host)
+    if directory is None:
+        return
+    _require(
+        process.run(
+            ("sudo", "-H", "install", "-d", "-m", "0755", str(directory)),
+            check=False,
+        ).returncode
+    )
+    _require(
+        process.run(
+            ("sudo", "-H", "tee", str(directory / "repo-root")),
+            input=f"{root}\n",
+            check=False,
+        ).returncode
+    )
+
+
+def switch(root: Path, *, as_root: bool, app: str, flake: str) -> None:
+    """Switch the host to ``flake`` through ``app``, without the store-lock bound."""
+    _require(
+        nix.run(
+            root,
+            (
+                "run",
+                f"{root}/src#{app}",
+                "--",
+                "switch",
+                "--flake",
+                f"{root}/src#{flake}",
+            ),
+            as_root=as_root,
+        )
+    )
+
+
+def rebuild(root: Path, *, as_root: bool, app: str, flake: str) -> None:
+    """Switch the host to ``flake`` through ``app`` under the bounded store lock.
+
+    ``app`` is the flake output activation runs (``darwin-rebuild``,
+    ``nixos-rebuild``), and ``flake`` is the host output it switches to.
+    """
+    deadline = _whole_seconds(
+        "NUCLEUS_STORE_LOCK_DEADLINE", _DEFAULT_STORE_LOCK_DEADLINE
+    )
+    interval = _whole_seconds(
+        "NUCLEUS_STORE_LOCK_PROGRESS_INTERVAL", _DEFAULT_PROGRESS_INTERVAL
+    )
+    with tempfile.NamedTemporaryFile(prefix="nucleus-apply-store-lock.") as seen:
+        status = nix.run(
+            root,
+            (
+                "run",
+                f"{root}/src#{app}",
+                "--",
+                "switch",
+                "--flake",
+                f"{root}/src#{flake}",
+            ),
+            as_root=as_root,
+            deadline=deadline,
+            interval=interval,
+            marker=_STORE_LOCK_MARKER,
+            seen=Path(seen.name),
+        )
+    _require(status)
+
+
+def _whole_seconds(name: str, default: int) -> int:
+    """Return ``name`` as whole seconds, refusing what the shell refused."""
+    raw = os.environ.get(name) or str(default)
+    if not raw.isdigit():
+        # WHY status 2: the shell's bounded runner returned 2 for this input and
+        # the caller aborted with that status.
+        console.error(
+            f"store lock deadline must be whole seconds (got '{raw}')", code=2
+        )
+    return int(raw)
+
+
+def _login() -> str:
+    """Return the invoking user's login name, as ``id -un`` reports it."""
+    return process.run(("id", "-un"), check=True).stdout.strip()
+
+
+def _require(status: int) -> None:
+    """Abandon the run with ``status`` when a child failed, printing nothing more."""
+    if status != 0:
+        raise console.ApplyError("", status)

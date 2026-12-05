@@ -3,7 +3,7 @@
   SSH host key bootstrap helper.
 
 .DESCRIPTION
-  Windows twin of generate_ssh_host_key_if_needed in src/scripts/apply.sh. The
+  Windows twin of the host-key step in src/nucleus_apply/preflight.py. The
   host key is absent on a fresh machine until the OpenSSH Server service first
   starts, so this starts it briefly to trigger generation when the service is
   installed but the key file is not.

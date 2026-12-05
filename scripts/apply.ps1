@@ -1,9 +1,9 @@
 <#
 .SYNOPSIS
-  Windows twin of src/scripts/apply.sh: dispatch apply subcommands.
+  Windows twin of src/nucleus_apply/cli.py: dispatch apply subcommands.
 
 .DESCRIPTION
-  Windows-side counterpart to src/scripts/apply.sh. Dispatches the same
+  Windows-side counterpart to src/nucleus_apply/cli.py. Dispatches the same
   action vocabulary so `nix run .#apply` behaves identically across
   macOS/NixOS and Windows:
     - health-check: pre-flight disk/connectivity/secret checks. Not yet

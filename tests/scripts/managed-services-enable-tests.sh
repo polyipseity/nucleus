@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Tests for live target enumeration, the pre-rebuild enable gate, and the
-# post-rebuild repair of cleared gates. The fake supervisors report only the
-# labels and units a case seeds, so no case reaches a real service manager.
+# Tests for live target enumeration and the pre-rebuild enable gate. The fake
+# supervisors report only the labels and units a case seeds, so no case reaches
+# a real service manager. The post-rebuild repair lives in
+# src/nucleus_apply/gates.py and its tests are tests/nucleus_apply/test_gates.py.
 
 set -euo pipefail
 
@@ -14,7 +15,6 @@ readonly SCRIPT_DIR REPO_ROOT
 require_command jq "target tests build a fixture registry with jq"
 
 TARGETS_LIB="$REPO_ROOT/src/scripts/lib/service-targets.sh"
-APPLY_SH="${APPLY_SH:-$REPO_ROOT/src/scripts/apply.sh}"
 ENABLE_SH="${ENABLE_SH:-$REPO_ROOT/src/scripts/services/managed-services-enable.sh}"
 
 _tmp="$(mktemp -d)"
@@ -166,13 +166,6 @@ assert_no_start() { # <log> <name>
   fi
 }
 
-assert_contains() { # <haystack> <needle> <name>
-  case "$1" in
-  *"$2"*) assert_pass "$3" ;;
-  *) assert_fail "$3" "missing '$2' in: $1" ;;
-  esac
-}
-
 fake_env() { # <command> [args...]
   env PATH="$_tmp/bin:$PATH" \
     FAKE_LIVE_LABELS="${FAKE_LIVE_LABELS:-}" \
@@ -246,134 +239,5 @@ else
   assert_pass "a failing enable prevents the rebuild marker"
 fi
 assert_no_start "$(cat "$FAKE_SVC_LOG")" "a failed enable pass never calls start"
-
-section 4 "Gate clearing precedes rebuild, and repair starts only missing targets"
-
-# The harness runs the two gate functions extracted from apply.sh. Its repo
-# holds a copy of the fixture registry and a fake svc.sh, so no case builds,
-# activates, or resolves a service through the real apply path.
-HARNESS_REPO="$_tmp/harness-repo"
-HARNESS_SH="$_tmp/apply-gate-harness.sh"
-mkdir -p "$HARNESS_REPO/src/modules" "$HARNESS_REPO/src/scripts/services" "$HARNESS_REPO/scripts"
-cp "$REGISTRY" "$HARNESS_REPO/src/modules/services.json"
-cp "$FAKE_SVC" "$HARNESS_REPO/scripts/svc.sh"
-cp "$ENABLE_SH" "$HARNESS_REPO/src/scripts/services/managed-services-enable.sh"
-ln -s "$REPO_ROOT/src/scripts/lib" "$HARNESS_REPO/src/scripts/lib"
-
-{
-  cat <<'HARNESS_HEADER'
-#!/usr/bin/env bash
-set -euo pipefail
-say() { :; }
-die() {
-  printf 'die: %s\n' "$*" >&2
-  exit 1
-}
-HARNESS_HEADER
-  printf 'REPO_ROOT=%q\n' "$HARNESS_REPO"
-  printf 'SCRIPT_DIR=%q\n' "$HARNESS_REPO/src/scripts"
-  printf '_NUCLEUS_LIB_SOURCED=1\n'
-  printf '. %q\n' "$TARGETS_LIB"
-  printf '. %q\n' "$REPO_ROOT/src/scripts/lib/macos-launch-services.sh"
-  printf '. %q\n' "$REPO_ROOT/src/scripts/lib/supervisor-systemd.sh"
-  extract_func clear_managed_service_gates "$APPLY_SH"
-  printf '\n'
-  extract_func repair_managed_service_gates "$APPLY_SH"
-  cat <<'HARNESS_FOOTER'
-_apply_cleared_targets="${2:-}"
-case "${1:-}" in
-gate-then-rebuild)
-  clear_managed_service_gates MacBook
-  printf 'rebuild\n' >>"$FAKE_SVC_LOG"
-  repair_managed_service_gates MacBook
-  ;;
-repair)
-  repair_managed_service_gates "${3:-MacBook}"
-  ;;
-*)
-  printf 'unknown harness mode %s\n' "$1" >&2
-  exit 2
-  ;;
-esac
-HARNESS_FOOTER
-} >"$HARNESS_SH"
-chmod +x "$HARNESS_SH"
-
-if [ -z "$(extract_func clear_managed_service_gates "$APPLY_SH")" ] ||
-  [ -z "$(extract_func repair_managed_service_gates "$APPLY_SH")" ]; then
-  assert_fail "apply defines both managed service gate functions" \
-    "extract_func returned nothing from $APPLY_SH"
-  finish_tests
-fi
-
-set_probe_state() { # <live-labels> <loaded-labels> [probe-exit] [message]
-  FAKE_LIVE_LABELS="$1"
-  FAKE_LOADED_LABELS="$2"
-  FAKE_PROBE_EXIT="${3:-}"
-  FAKE_PROBE_MESSAGE="${4:-probe failed}"
-  export FAKE_LIVE_LABELS FAKE_LOADED_LABELS FAKE_PROBE_EXIT FAKE_PROBE_MESSAGE
-}
-
-run_gate() { # <mode> [targets] [host]
-  fake_env bash "$HARNESS_SH" "$@"
-}
-
-: >"$FAKE_SVC_LOG"
-FAKE_SVC_FAIL_TARGET=""
-set_probe_state "local.prefix.one" "" ""
-_rc=0
-run_gate gate-then-rebuild >/dev/null 2>&1 || _rc=$?
-assert_eq "0" "$_rc" "gate clearing and repair finish without a real apply"
-assert_eq $'enable plain-macos\nenable local.prefix.one\nrebuild\nstart plain-macos\nstart local.prefix.one' "$(cat "$FAKE_SVC_LOG")" \
-  "enable runs before rebuild and both missing jobs start after it"
-assert_eq "1" "$(grep -cx 'start local.prefix.one' "$FAKE_SVC_LOG")" \
-  "an unloaded launchd instance starts once after rebuild"
-
-: >"$FAKE_SVC_LOG"
-set_probe_state "" "local.plain-macos" ""
-_rc=0
-run_gate repair "plain-macos" MacBook >/dev/null 2>&1 || _rc=$?
-assert_eq "0" "$_rc" "a loaded launchd job is probed without error"
-assert_eq "" "$(cat "$FAKE_SVC_LOG")" "a loaded launchd job is not started after rebuild"
-
-: >"$FAKE_SVC_LOG"
-set_probe_state "" "" 2 "probe broke"
-_rc=0
-_error="$(run_gate repair "plain-macos" MacBook 2>&1)" || _rc=$?
-assert_eq "1" "$_rc" "a failed loaded-state probe hard-errors"
-assert_contains "$_error" "loaded-state probe for plain-macos failed with launchctl exit 2" \
-  "the hard error names the target and the probe exit code"
-assert_no_start "$(cat "$FAKE_SVC_LOG")" "a failed probe never starts the target"
-
-: >"$FAKE_SVC_LOG"
-FAKE_ENABLED_UNITS="plain-nixos.service"
-FAKE_LIVE_UNITS=""
-export FAKE_ENABLED_UNITS FAKE_LIVE_UNITS
-_rc=0
-run_gate repair $'plain-nixos\nplain-nixos' NixOS >/dev/null 2>&1 || _rc=$?
-assert_eq "0" "$_rc" "duplicate target lines are repaired without error"
-assert_eq "start plain-nixos" "$(cat "$FAKE_SVC_LOG")" \
-  "duplicate target lines start the systemd unit once"
-
-: >"$FAKE_SVC_LOG"
-FAKE_LIVE_UNITS="plain-nixos.service"
-export FAKE_LIVE_UNITS
-_rc=0
-run_gate repair "plain-nixos" NixOS >/dev/null 2>&1 || _rc=$?
-assert_eq "0" "$_rc" "a loaded systemd unit is probed without error"
-assert_eq "" "$(cat "$FAKE_SVC_LOG")" "a loaded systemd unit is not started after rebuild"
-
-: >"$FAKE_SVC_LOG"
-FAKE_ENABLED_UNITS="plain-nixos.service"
-FAKE_LIVE_UNITS=""
-FAKE_SYSTEMCTL_PROBE_EXIT=4
-FAKE_SYSTEMCTL_PROBE_MESSAGE="load state unreadable"
-export FAKE_ENABLED_UNITS FAKE_LIVE_UNITS FAKE_SYSTEMCTL_PROBE_EXIT FAKE_SYSTEMCTL_PROBE_MESSAGE
-_rc=0
-_error="$(run_gate repair "plain-nixos" NixOS 2>&1)" || _rc=$?
-assert_eq "1" "$_rc" "a failed systemd load-state probe hard-errors"
-assert_contains "$_error" "could not read the load state of plain-nixos" \
-  "the systemd hard error names the target"
-assert_no_start "$(cat "$FAKE_SVC_LOG")" "a failed systemd probe never starts the target"
 
 finish_tests
