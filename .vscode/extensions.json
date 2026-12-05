@@ -1,10 +1,15 @@
 {
   "recommendations": [
+    "astral-sh.ty",
+    "charliermarsh.ruff",
     "christian-kohler.path-intellisense",
     "DavidAnson.vscode-markdownlint",
     "EditorConfig.EditorConfig",
     "esbenp.prettier-vscode",
     "GitHub.copilot-chat",
+    "ms-python.debugpy",
+    "ms-python.python",
+    "ms-toolsai.jupyter",
     "redhat.vscode-yaml",
     "sst-dev.opencode-v2",
     "streetsidesoftware.code-spell-checker",
