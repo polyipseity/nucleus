@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from nucleus import Invocation
+from nucleus.core.jsonio import JSON
 from nucleus_config import cli, defaults, store
 
 """Public API of this test module (empty)."""
@@ -126,6 +127,14 @@ def test_get_unknown_key_exits_one_with_no_output(
     captured = capsys.readouterr()
     assert captured.out == ""
     assert captured.err == ""
+
+
+def test_get_rejects_a_second_key(capsys: pytest.CaptureFixture[str]) -> None:
+    """A second word is refused instead of silently ignored."""
+    assert _invoke(["get", "camilladsp.enable", "ignored"]) == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == "config: error: unsupported argument 'ignored'\n"
 
 
 def test_get_prints_a_section_as_indented_json(
@@ -362,6 +371,70 @@ def test_get_reports_an_unreadable_file(
     assert captured.out == ""
     assert captured.err.startswith(f"config: error: cannot read {config_file}: ")
     config_file.chmod(0o644)
+
+
+def test_unsearchable_parent_fails_instead_of_reading_defaults(
+    capsys: pytest.CaptureFixture[str], config_file: Path
+) -> None:
+    """A config that cannot be stat'ed is an error, and no read or write replaces it."""
+    _write(config_file, '{"k":"kept"}')
+    parent = config_file.parent
+    parent.chmod(0o000)
+    try:
+        assert _invoke(["get", "k"]) == 1
+        get_err = capsys.readouterr().err
+        assert _invoke(["set", "k", "lost"]) == 1
+        set_err = capsys.readouterr().err
+    finally:
+        parent.chmod(0o755)
+    assert get_err.startswith("config: error: cannot stat ")
+    assert set_err.startswith("config: error: cannot stat ")
+    assert config_file.read_text(encoding="utf-8") == '{"k":"kept"}'
+
+
+def test_dangling_symlink_fails_instead_of_reading_defaults(
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A link with no target is present but unreadable, so nothing creates the target."""
+    link = tmp_path / "config.json"
+    target = tmp_path / "missing.json"
+    link.symlink_to(target)
+    monkeypatch.setattr(store, "config_path", lambda: link)
+    assert _invoke(["get", "k"]) == 1
+    get_err = capsys.readouterr().err
+    assert _invoke(["set", "k", "1"]) == 1
+    set_err = capsys.readouterr().err
+    # WHY the empty key too: that path writes without reading a key, so it must
+    # still refuse before it reaches the write.
+    assert _invoke(["set", "", "v"]) == 1
+    empty_err = capsys.readouterr().err
+    for line in (get_err, set_err, empty_err):
+        assert line.startswith(f"config: error: cannot read {link}: ")
+    assert link.is_symlink()
+    assert not target.exists()
+
+
+def test_malformed_defaults_surface_as_one_error_line(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A broken declaration writes one F1 line instead of a traceback."""
+
+    def _stray(_text: str, *, source: str) -> JSON:
+        """Return a value the declaration must never hold."""
+        del source
+        return []
+
+    monkeypatch.setattr(defaults.jsonio, "loads", _stray)
+    # WHY a key and not the bare dump: with no file, `get` prints the declared
+    # TEXT without parsing it, so only a merged read reaches the declaration.
+    assert _invoke(["get", "camilladsp.enable"]) == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == (
+        "config: error: nucleus_config.defaults.TEXT is not a JSON object, found list\n"
+    )
 
 
 def test_list_prints_flat_key_value_pairs(

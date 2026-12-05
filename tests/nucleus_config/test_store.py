@@ -8,7 +8,7 @@ from typing import cast
 import pytest
 
 from nucleus.core.jsonio import JSON
-from nucleus_config import defaults, store
+from nucleus_config import console, defaults, store
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -124,5 +124,17 @@ def test_defaults_rejects_a_declaration_that_is_not_an_object(
         return []
 
     monkeypatch.setattr(defaults.jsonio, "loads", _stray)
-    with pytest.raises(ValueError, match="TEXT is list"):
+    with pytest.raises(console.ConfigError, match="TEXT is not a JSON object"):
+        defaults.document()
+
+
+def test_defaults_wraps_a_parse_failure(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A declaration that stops parsing is the command's error, not a ``ValueError``."""
+
+    def _broken(_text: str, *, source: str) -> JSON:
+        """Fail the way ``jsonio.loads`` does for malformed text."""
+        raise ValueError(f"{source}: invalid JSON: boom")
+
+    monkeypatch.setattr(defaults.jsonio, "loads", _broken)
+    with pytest.raises(console.ConfigError, match="invalid JSON: boom"):
         defaults.document()

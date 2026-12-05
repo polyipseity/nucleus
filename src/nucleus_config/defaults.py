@@ -11,6 +11,7 @@ from typing import cast
 
 from nucleus.core import jsonio
 from nucleus.core.jsonio import JSON
+from nucleus_config import console
 
 """Public API of this module."""
 __all__ = ("TEXT", "document")
@@ -47,12 +48,18 @@ def document() -> Mapping[str, JSON]:
     """Return the shipped defaults as the object a merge starts from.
 
     Raises:
-        ValueError: If ``TEXT`` stops parsing as a JSON object, which no caller
-            can recover from because the declaration above is malformed.
+        console.ConfigError: If ``TEXT`` stops parsing as a JSON object. No
+            caller can recover from a malformed declaration, so it surfaces as
+            the command's own one-line error instead of a traceback.
     """
-    parsed = jsonio.loads(TEXT, source="nucleus_config.defaults")
+    try:
+        parsed = jsonio.loads(TEXT, source="nucleus_config.defaults")
+    except ValueError as error:
+        raise console.ConfigError(str(error)) from error
     if not isinstance(parsed, Mapping):
-        raise ValueError(f"nucleus_config.defaults.TEXT is {type(parsed).__name__}")
+        raise console.ConfigError(
+            f"nucleus_config.defaults.TEXT is not a JSON object, found {type(parsed).__name__}"
+        )
     # WHY: narrowing the recursive `JSON` alias drops the type arguments of its
     # `Mapping` member, so restore what `isinstance` just proved.
     return cast("Mapping[str, JSON]", parsed)

@@ -61,6 +61,9 @@ def _get(arguments: Sequence[str]) -> int:
     if not arguments:
         sys.stdout.write(store.merged_text())
         return 0
+    if len(arguments) > 1:
+        console.error_line(f"unsupported argument '{arguments[1]}'")
+        return 1
     try:
         value = store.value_at(store.merged(), arguments[0])
     except KeyError:

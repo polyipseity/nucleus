@@ -49,9 +49,13 @@ def config_path() -> Path:
 
 
 def merged() -> JSON:
-    """Return the defaults with the user's file merged over them."""
+    """Return the defaults with the user's file merged over them.
+
+    Raises:
+        ConfigError: When the file cannot be examined, read, or parsed.
+    """
     path = config_path()
-    if not path.is_file():
+    if not _present(path):
         return defaults.document()
     return merge(defaults.document(), _load(path))
 
@@ -62,9 +66,12 @@ def merged_text() -> str:
     The fallback is the declared text itself, not its re-serialization: ``jq``
     only reformatted a document that came from a file, so a host with no config
     file keeps the inline arrays.
+
+    Raises:
+        ConfigError: When the file cannot be examined, read, or parsed.
     """
     path = config_path()
-    if not path.is_file():
+    if not _present(path):
         return defaults.TEXT + "\n"
     return pretty(merged()) + "\n"
 
@@ -156,13 +163,14 @@ def set_value(key: str, raw: str) -> None:
     """Store ``raw`` at ``key``, typed as JSON where it parses as one.
 
     Raises:
-        ConfigError: When the existing file is not an object, when an
-            intermediate path segment holds a non-object value, or when the
-            write cannot complete. Nothing is reported as stored in any of them.
+        ConfigError: When the existing file cannot be examined or read, when it
+            is not an object, when an intermediate path segment holds a
+            non-object value, or when the write cannot complete. Nothing is
+            reported as stored in any of them.
     """
     path = config_path()
     existing: JSON = {}
-    if path.is_file():
+    if _present(path):
         existing = _load(path)
     segments = _segments(key)
     if not segments:
@@ -173,6 +181,31 @@ def set_value(key: str, raw: str) -> None:
     container = _object(existing, str(path))
     _set_at(container, key, segments, _typed(raw))
     _write(path, container)
+
+
+def _present(path: Path) -> bool:
+    """Return whether anything occupies ``path``, following no symlink.
+
+    Only a genuine absence reads as "no file yet". A path that exists but
+    cannot be examined is a failure, not an empty configuration: reading it as
+    defaults would let ``set`` rebuild the document from ``{}`` and overwrite a
+    file that was merely unreachable at that moment.
+
+    Raises:
+        ConfigError: When ``path`` cannot be examined at all, as with an
+            unsearchable parent or a stalled mount.
+    """
+    # WHY `lstat`: it reports a dangling symlink as present, so the read below
+    # fails loudly instead of the link reading as an absent file.
+    try:
+        os.lstat(path)
+    except FileNotFoundError:
+        # WHY absence: a missing parent directory is a first run, which is the
+        # only case that may fall back to the shipped defaults.
+        return False
+    except OSError as error:
+        raise console.ConfigError(f"cannot stat {path}: {error}") from error
+    return True
 
 
 def _load(path: Path) -> JSON:
