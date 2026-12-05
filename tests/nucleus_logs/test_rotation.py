@@ -286,3 +286,56 @@ def test_expire_keeps_an_archive_inside_the_window(
     os.utime(archive, (time.time() - 2 * _DAY, time.time() - 2 * _DAY))
     assert _invoke(["expire", "--expiry", "7d"]) == 0
     assert removal.paths == []
+
+
+@pytest.mark.parametrize(
+    ("flag", "args"),
+    (
+        ("--max-size", ["rotate", "--max-size", "abc"]),
+        ("--max-size", ["rotate", "--max-size", "abc", "--dry-run"]),
+        ("--max-files", ["gc", "--max-files", "abc"]),
+        ("--max-files", ["gc", "--max-files", "abc", "--dry-run"]),
+    ),
+)
+def test_a_count_flag_fails_in_both_forms(
+    capsys: pytest.CaptureFixture[str], logs_dir: Path, flag: str, args: list[str]
+) -> None:
+    """``--dry-run`` cannot accept a value the real run refuses."""
+    assert _invoke(args) == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == f"logs: error: {flag} takes an integer, not 'abc'\n"
+
+
+def test_rotate_reports_a_path_that_vanishes(
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    logs_dir: Path,
+) -> None:
+    """A log that disappears between the walk and the stat is one error line."""
+    vanished = logs_dir / "app.log"
+    monkeypatch.setattr(
+        rotation, "_rotation_candidates", lambda _directory: iter((vanished,))
+    )
+    assert _invoke(["rotate", "--max-size", "1024"]) == 1
+    assert capsys.readouterr().err == (
+        f"logs: error: failed to inspect '{vanished}': [Errno 2] No such file "
+        f"or directory: '{vanished}'\n"
+    )
+
+
+def test_expire_reports_a_path_that_vanishes(
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    logs_dir: Path,
+) -> None:
+    """An archive that disappears between the walk and the stat is one error line."""
+    vanished = logs_dir / "app.1.log.gz"
+    monkeypatch.setattr(
+        rotation, "_expiry_candidates", lambda _directory: iter((vanished,))
+    )
+    assert _invoke(["expire", "--expiry", "7d"]) == 1
+    assert capsys.readouterr().err == (
+        f"logs: error: failed to inspect '{vanished}': [Errno 2] No such file "
+        f"or directory: '{vanished}'\n"
+    )

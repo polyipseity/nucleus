@@ -36,14 +36,16 @@ def rotate(
     """Rotate every live log under ``directory`` larger than ``max_size`` bytes."""
     if not directory.is_dir():
         return
+    # WHY before the dry-run branch: a flag the command refuses has to fail in
+    # both forms, so a dry run cannot report settings a real run would reject.
+    limit = _integer(max_size, "--max-size")
+    keep = _integer(max_files, "--max-files")
     if dry_run:
         console.dry_run(
             f"would rotate logs in '{directory}' larger than {max_size} bytes "
             f"(keeping {max_files} archives, compress={compress})"
         )
         return
-    limit = _integer(max_size, "--max-size")
-    keep = _integer(max_files, "--max-files")
     for path in _rotation_candidates(directory):
         _rotate_file(path, limit=limit, keep=keep, compress=compress == "true")
 
@@ -52,17 +54,17 @@ def expire(directory: Path, *, expiry: str, dry_run: bool) -> None:
     """Delete archives under ``directory`` older than ``expiry``."""
     if not directory.is_dir():
         return
+    days = expiry_days(expiry)
     if dry_run:
         console.dry_run(f"would expire archives older than {expiry} in '{directory}'")
         return
-    days = expiry_days(expiry)
     if days <= 0:
         return
     # WHY one extra day: `find -mtime +N` compares the whole days the file has
     # aged against N, so it matches only once the age reaches N+1 days.
     cutoff = time.time() - (days + 1) * _DAY_SECONDS
     for path in _expiry_candidates(directory):
-        if path.stat().st_mtime >= cutoff:
+        if _inspect(path).st_mtime >= cutoff:
             continue
         if not deletion.remove(path):
             raise console.LogsError(f"failed to remove '{path}'")
@@ -83,7 +85,7 @@ def expiry_days(expiry: str) -> int:
 
 def _rotate_file(path: Path, *, limit: int, keep: int, compress: bool) -> None:
     """Rotate one live log through copy, truncate, and optional compression."""
-    size = path.stat().st_size
+    size = _inspect(path).st_size
     if size <= limit:
         return
     directory = path.parent
@@ -178,6 +180,14 @@ def _walk(directory: Path) -> Iterable[Path]:
     for root, _directories, files in os.walk(directory):
         for filename in files:
             yield Path(root, filename)
+
+
+def _inspect(path: Path) -> os.stat_result:
+    """Stat ``path``, reporting one that vanished between the walk and here."""
+    try:
+        return path.stat()
+    except OSError as error:
+        raise console.LogsError(f"failed to inspect '{path}': {error}") from error
 
 
 def _is_regular(path: Path) -> bool:
