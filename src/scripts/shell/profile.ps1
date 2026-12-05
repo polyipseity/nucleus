@@ -1084,7 +1084,8 @@ if ($IsWindows) {
     [System.Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseApprovedVerbs', '')]
     param()
     $repoRoot = Resolve-NucleusRepoRoot
-    $python = Join-Path $env:LOCALAPPDATA 'nucleus\envs\harness-python\Scripts\python.exe'
+    . (Join-Path $repoRoot 'src\platforms\Windows\modules\ManagedPaths.ps1')
+    $python = Get-NucleusHarnessPythonExe
     if (-not (Test-Path -LiteralPath $python -PathType Leaf)) {
       throw "nucleus-utils: harness python not found at $python; run nucleus-apply"
     }

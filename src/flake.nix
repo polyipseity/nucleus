@@ -629,11 +629,12 @@
           runtimeInputs ? [ ],
           extraEnv ? { },
           text ? null,
+          pythonPackages ? [ ],
           meta ? { },
         }:
         let
           inherit (pkgs) lib;
-          thisScriptTree = pkgs.callPackage ./modules/lib/script-tree.nix { };
+          thisScriptTree = pkgs.callPackage ./modules/lib/script-tree.nix { inherit pythonPackages; };
           thisScriptsBundle = pkgs.callPackage ./modules/lib/scripts-bundle.nix {
             scriptTree = thisScriptTree;
           };
@@ -917,6 +918,10 @@
             # WHY: one binary, one command tree. The wrapper puts src/ on sys.path
             # and calls the command module directly: the store carries no
             # installed-distribution metadata for the entry-point lookup.
+            pythonPackages = [
+              "nucleus"
+              "nucleus_utils"
+            ];
             text = ''
               exec ${pythonEnv}/bin/python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from nucleus import Invocation; from nucleus_utils import main; raise SystemExit(main(Invocation("utils", tuple(sys.argv[2:]), frozenset(), {})))' ${placeholder "out"}/src "$@"
             '';

@@ -176,8 +176,9 @@ test_script_tree_inputs() {
     assert_pass "script tree has no whole-src/ input"
   fi
 
-  # Host script trees are still bundled, and nothing outside the script trees is.
-  local host
+  # Host script trees are still bundled, and nothing outside the script trees
+  # is, apart from the Python packages one app asks for by name.
+  local host extra
   for host in MacBook NixOS; do
     if [ -d "$tree/hosts/$host/scripts" ]; then
       assert_pass "script tree bundles src/hosts/$host/scripts"
@@ -186,11 +187,29 @@ test_script_tree_inputs() {
     fi
   done
 
-  if [ -e "$tree/modules" ]; then
-    assert_fail "script tree does not bundle non-script src/ trees" "src/modules present"
+  local bundled=""
+  for extra in modules nucleus nucleus_utils; do
+    if [ -e "$tree/$extra" ]; then
+      bundled="$bundled src/$extra"
+    fi
+  done
+  if [ -n "$bundled" ]; then
+    assert_fail "script tree does not bundle non-script src/ trees" "present:$bundled"
   else
     assert_pass "script tree does not bundle non-script src/ trees"
   fi
+
+  # The Python packages are scoped to the app whose wrapper imports them, so
+  # that scoping must still reach nucleus-utils' own $out/src.
+  local utils_tree
+  utils_tree="$(readlink -f "$(pkg_path nucleus-utils)/src")"
+  for extra in nucleus nucleus_utils; do
+    if [ -e "$utils_tree/$extra" ]; then
+      assert_pass "nucleus-utils tree carries src/$extra"
+    else
+      assert_fail "nucleus-utils tree carries src/$extra" "missing"
+    fi
+  done
 }
 
 test_script_tree_inputs
