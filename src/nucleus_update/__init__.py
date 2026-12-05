@@ -1,4 +1,6 @@
 """The ``nucleus update`` command."""
 
-"""Public API of this module (empty)."""
-__all__ = ()
+from nucleus_update.cli import main
+
+"""Public API of this module."""
+__all__ = ("main",)

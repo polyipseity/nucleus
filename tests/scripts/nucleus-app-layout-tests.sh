@@ -49,7 +49,6 @@ declare -A ENTRY_SCRIPT=(
   ["nucleus-ai"]=scripts/ai.sh
   ["nucleus-config"]=scripts/config.sh
   ["nucleus-svc"]=scripts/svc.sh
-  ["nucleus-update"]=scripts/update.sh
   ["nucleus-vm"]=scripts/vm.sh
   ["nucleus-cloud"]=scripts/cloud.sh
 )
@@ -62,6 +61,7 @@ declare -A TEXT_PKG=(
   ["nucleus-gc"]=1
   ["nucleus-logs"]=1
   ["nucleus-test"]=1
+  ["nucleus-update"]=1
   ["nucleus-utils"]=1
 )
 

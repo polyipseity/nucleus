@@ -1049,6 +1049,16 @@
           };
           nucleus-update = nucleusApp {
             name = "update";
+            # Windows twin: scripts/update.ps1.
+            # WHY the direct module call: a store tree carries no installed
+            # distribution metadata for the entry-point lookup.
+            pythonPackages = [
+              "nucleus"
+              "nucleus_update"
+            ];
+            text = ''
+              exec ${pythonEnv}/bin/python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from nucleus import Invocation; from nucleus_update import main; raise SystemExit(main(Invocation("update", tuple(sys.argv[2:]), frozenset(), {})))' ${placeholder "out"}/src "$@"
+            '';
             runtimeInputs = [
               pkgs.gnupg
               pkgs.sops

@@ -265,20 +265,21 @@ try {
 }
 
 Write-Output "`n=== [5a] update section CSV parity (POSIX vs Windows) ==="
-# WHY: --list-sections is generated from one literal CSV per twin. Compare the
-# declarations themselves so drift is caught without depending on live output.
-$shUpdateSource = Get-Content -LiteralPath (Join-Path $repoRoot 'scripts/update.sh') -Raw
+# WHY: --list-sections is generated from one literal CSV in the Python source and
+# one in the Windows twin. Compare the declarations themselves so drift is
+# caught without depending on live output.
+$shUpdateSource = Get-Content -LiteralPath (Join-Path $repoRoot 'src/nucleus_update/sections.py') -Raw
 $ps1UpdateSource = Get-Content -LiteralPath (Join-Path $repoRoot 'scripts/update.ps1') -Raw
-$shSectionCsv = [regex]::Match($shUpdateSource, '_VALID_SECTIONS_CSV="(?<csv>[^"]+)"').Groups['csv'].Value
+$shLiteral = [regex]::Match($shUpdateSource, 'VALID_SECTIONS_CSV = \((?<body>[\s\S]*?)\n\)').Groups['body'].Value
+$shSectionCsv = (@([regex]::Matches($shLiteral, '"([^"]*)"') | ForEach-Object { $_.Groups[1].Value }) -join '')
 $ps1SectionCsv = [regex]::Match($ps1UpdateSource, 'validSectionsCsv = ''(?<csv>[^'']+)''').Groups['csv'].Value
 $csvParity = ($shSectionCsv.Length -gt 0 -and $shSectionCsv -ceq $ps1SectionCsv)
 Assert-True -cond $csvParity -name 'update.sh and update.ps1 declare the same section CSV' -detail "sh=$shSectionCsv ps1=$ps1SectionCsv"
 
 Write-Output "`n=== [5b] update no-updater warning coverage (POSIX vs Windows) ==="
 # WHY: valid sections with no updater must warn rather than silently update nothing.
-$shNoUpdaterCsv = [regex]::Match($shUpdateSource, '\[\[ "(?<csv>,[^"]+)" ==').Groups['csv'].Value
 $ps1NoUpdaterCsv = [regex]::Match($ps1UpdateSource, 'if \("(?<csv>,[^"]+)" -match').Groups['csv'].Value
-Assert-True -cond ($shNoUpdaterCsv -match ',nltk,' -and $shNoUpdaterCsv -match ',qmd,') -name 'update.sh no-updater warning covers nltk and qmd' -detail "list=$shNoUpdaterCsv"
+Assert-True -cond ($shUpdateSource -match '"nltk"' -and $shUpdateSource -match '"qmd"') -name 'update.sh no-updater warning covers nltk and qmd' -detail 'MANUAL_SECTIONS'
 Assert-True -cond ($ps1NoUpdaterCsv -match ',nltk,' -and $ps1NoUpdaterCsv -match ',qmd,') -name 'update.ps1 no-updater warning covers nltk and qmd' -detail "list=$ps1NoUpdaterCsv"
 
 Write-Output "`n=== [6] kebab flag binding (param-block scripts) ==="
