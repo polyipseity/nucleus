@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Tests for src/platforms/NixOS/scripts/nixos-configure-charge-limit.sh.
+# Tests for src/nucleus_nixos/charge_limit.py.
 #
-# The script converges the battery charge ceiling through plain sysfs writes.  It
+# The step converges the battery charge ceiling through plain sysfs writes.  It
 # takes the power_supply class root as its argument, which is what lets the suite
 # drive it end to end against a fixture tree, no root and no real battery, and
 # assert what it leaves behind, including the failures it must not swallow.
@@ -12,9 +12,17 @@ SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)"
 # shellcheck source=./test-lib.sh
 . "$SCRIPT_DIR/test-lib.sh"
 
-CHARGE_LIMIT_SCRIPT="$SCRIPT_DIR/../../src/platforms/NixOS/scripts/nixos-configure-charge-limit.sh"
+REPO_ROOT="$SCRIPT_DIR/../.."
+MODULE_PY="$REPO_ROOT/src/nucleus_nixos/charge_limit.py"
+SRC_DIR="$REPO_ROOT/src"
 EXPECTED_END=80
 EXPECTED_START=75
+
+# run_script <root>: run the charge-limit step against a fixture root, print
+# its combined output, and return its exit status.
+run_script() {
+  PYTHONPATH="$SRC_DIR" python -m nucleus_nixos charge_limit "$1" 2>&1
+}
 
 # make_battery <root> <name> [attribute...]: create a battery directory with the
 # listed charge-control attributes seeded to a value the script has to change, so
@@ -27,12 +35,6 @@ make_battery() {
   for attr in "$@"; do
     printf '%s\n' "100" >"$root/$name/$attr"
   done
-}
-
-# run_script <root>: run the charge-limit script against a fixture root, print
-# its combined output, and return its exit status.
-run_script() {
-  bash "$CHARGE_LIMIT_SCRIPT" "$1" 2>&1
 }
 
 # read_value <path>: the value left behind, or empty when the file is missing.
@@ -63,11 +65,20 @@ assert_value() {
 # assert_status <test_name> <expected_status> <root>
 assert_status() {
   local test_name="$1" expected="$2" root="$3" status=0
-  bash "$CHARGE_LIMIT_SCRIPT" "$root" >/dev/null 2>&1 || status=$?
+  run_script "$root" >/dev/null 2>&1 || status=$?
   if [ "$status" = "$expected" ]; then
     assert_pass "$test_name"
   else
     assert_fail "$test_name" "expected exit $expected got $status"
+  fi
+}
+
+test_shell_entry_point_is_replaced_by_the_module() {
+  local shell_script="$REPO_ROOT/src/platforms/NixOS/scripts/nixos-configure-charge-limit.sh"
+  if [ ! -e "$shell_script" ] && grep -q 'def run' "$MODULE_PY"; then
+    assert_pass "the shell entry point is gone and the module owns the step"
+  else
+    assert_fail "shell removal" "expected no $shell_script and the Python step"
   fi
 }
 
@@ -199,6 +210,7 @@ test_fails_when_the_power_supply_root_is_missing() {
 
 # ---- Charge-limit convergence ----
 
+test_shell_entry_point_is_replaced_by_the_module
 test_converges_the_ceiling_and_the_resume_level
 test_converges_every_battery
 test_writes_the_ceiling_when_the_resume_attribute_is_absent

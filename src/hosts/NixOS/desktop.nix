@@ -7,8 +7,19 @@
 
 let
   # Bundle scripts into the nix store so activation reads them without
-  # NUCLEUS_REPO_ROOT, like activation.nix.
-  activationBundle = pkgs.callPackage ../../modules/lib/script-tree.nix { };
+  # NUCLEUS_REPO_ROOT, like activation.nix. WHY pythonPackages: the ported steps
+  # live in src/nucleus_nixos and import it from the bundle's own src/ tree.
+  activationBundle = pkgs.callPackage ../../modules/lib/script-tree.nix {
+    pythonPackages = [ "nucleus_nixos" ];
+  };
+
+  # WHY the store interpreter and bundle tree: activation keeps no checkout on
+  # PATH, and the steps import nucleus_nixos rather than a shell script.
+  nixosStep =
+    module: args:
+    "PYTHONPATH=${lib.escapeShellArg "${activationBundle}/src"} "
+    + "${lib.escapeShellArg "${pkgs.python3}/bin/python3"} -m nucleus_nixos ${module}"
+    + lib.optionalString (args != [ ]) (" " + lib.concatStringsSep " " args);
 in
 {
   # vkms gives a software-only display when no monitor is attached, mirroring the
@@ -125,8 +136,9 @@ in
   # without the attributes is reported rather than failed, so the switch still
   # succeeds there.  macOS converges the same ceiling through the `battery` CLI.
   system.activationScripts.nixosConfigureChargeLimit.text = lib.mkAfter ''
-    "${activationBundle}/src/platforms/NixOS/scripts/nixos-configure-charge-limit.sh" \
-      "/sys/class/power_supply"
+    ${nixosStep "charge_limit" [
+      (lib.escapeShellArg "/sys/class/power_supply")
+    ]}
   '';
 
   # Keep the machine awake with the lid closed on every power source, so
@@ -175,13 +187,13 @@ in
   # XDG-autostart state, neutralizing any app-shipped .desktop (e.g.
   # steam.desktop) so only our mechanism remains.
   system.activationScripts.nixosConfigureAppAutostart.text = lib.mkAfter ''
-    "${activationBundle}/src/hosts/NixOS/scripts/nixos-configure-app-autostart.sh"
+    ${nixosStep "app_autostart" [ (lib.escapeShellArg "${pkgs.bash}/bin/bash") ]}
   '';
 
   # Registry-driven menu-bar and tray icon convergence, mirroring the macOS
   # mechanism.  Most entries are omitted on NixOS, so this no-ops by default.
   system.activationScripts.nixosConfigureMenuBar.text = lib.mkAfter ''
-    "${activationBundle}/src/hosts/NixOS/scripts/nixos-configure-menu-bar.sh"
+    ${nixosStep "menu_bar" [ (lib.escapeShellArg "${pkgs.bash}/bin/bash") ]}
   '';
 
   # EasyEffects: PipeWire audio processing GUI.  Add a Limiter or Compressor under

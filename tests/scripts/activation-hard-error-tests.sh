@@ -180,8 +180,8 @@ test_managed_symlink_verify() {
 test_activation_wrappers_invoke_repo_cli_via_bash() {
   local mac_menu_bar="$REPO_ROOT/src/hosts/MacBook/scripts/macos-configure-menu-bar-icons.sh"
   local mac_autostart="$REPO_ROOT/src/hosts/MacBook/scripts/macos-configure-app-autostart.sh"
-  local nix_menu_bar="$REPO_ROOT/src/hosts/NixOS/scripts/nixos-configure-menu-bar.sh"
-  local nix_autostart="$REPO_ROOT/src/hosts/NixOS/scripts/nixos-configure-app-autostart.sh"
+  local nix_menu_bar_module="$REPO_ROOT/src/nucleus_nixos/menu_bar.py"
+  local nix_autostart_module="$REPO_ROOT/src/nucleus_nixos/app_autostart.py"
 
   # WHY: match the literal ${BASH} invocation token; single quotes prevent expansion.
   # shellcheck disable=SC2016 # check-suppress:suppression_doc: match literal ${BASH} token, not expansion
@@ -200,20 +200,20 @@ test_activation_wrappers_invoke_repo_cli_via_bash() {
     assert_fail "macOS autostart wrapper invokes repo CLI via \${BASH}" 'missing "${BASH}" "$AUTOSTART_CLI" apply'
   fi
 
-  # shellcheck disable=SC2016 # check-suppress:suppression_doc: match literal ${BASH} token, not expansion
-  if grep -Fq '"${BASH}" "$MENU_BAR_CLI" apply' "$nix_menu_bar"; then
-    assert_pass "NixOS menu-bar wrapper invokes repo CLI via \${BASH}"
+  # NixOS wrappers were ported: the shells are gone and each Python step runs
+  # the repo CLI's apply action through the interpreter Nix hands it.
+  if grep -Fq '"src/scripts/menu-bar.sh"' "$nix_menu_bar_module" &&
+    grep -Fq '"apply"' "$nix_menu_bar_module"; then
+    assert_pass "NixOS menu-bar step runs the repo CLI's apply action"
   else
-    # shellcheck disable=SC2016 # check-suppress:suppression_doc: match literal ${BASH} token, not expansion
-    assert_fail "NixOS menu-bar wrapper invokes repo CLI via \${BASH}" 'missing "${BASH}" "$MENU_BAR_CLI" apply'
+    assert_fail "NixOS menu-bar step runs the repo CLI's apply action" 'missing menu-bar.sh apply'
   fi
 
-  # shellcheck disable=SC2016 # check-suppress:suppression_doc: match literal ${BASH} token, not expansion
-  if grep -Fq '"${BASH}" "$AUTOSTART_CLI" apply' "$nix_autostart"; then
-    assert_pass "NixOS autostart wrapper invokes repo CLI via \${BASH}"
+  if grep -Fq '"src/scripts/autostart.sh"' "$nix_autostart_module" &&
+    grep -Fq '"apply"' "$nix_autostart_module"; then
+    assert_pass "NixOS autostart step runs the repo CLI's apply action"
   else
-    # shellcheck disable=SC2016 # check-suppress:suppression_doc: match literal ${BASH} token, not expansion
-    assert_fail "NixOS autostart wrapper invokes repo CLI via \${BASH}" 'missing "${BASH}" "$AUTOSTART_CLI" apply'
+    assert_fail "NixOS autostart step runs the repo CLI's apply action" 'missing autostart.sh apply'
   fi
 }
 
