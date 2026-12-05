@@ -1,11 +1,14 @@
-"""Step records, discovery of the numbered step files, and selection.
+"""Step records, discovery of the numbered steps, and selection.
 
 The shell runner discovers a step by sourcing its file, which calls
 ``register_step``; Python cannot source shell, so discovery reads the same
 declaration and validates it before anything runs. The declaration names the
 step, the function the child calls, and the applicability tokens the shell
 runner used, so a malformed or duplicated step file fails loudly instead of
-disappearing from the run.
+disappearing from the run. A ported step is registered from
+``nucleus_check.checks`` instead of declaring itself in a file, and the two
+kinds share one record so selection, the deadline, and the table do not care
+which one a number names.
 """
 
 import re
@@ -14,6 +17,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
+
+from nucleus_check.registration import Registered, StepFn
 
 """Public API of this module."""
 __all__ = (
@@ -38,11 +43,25 @@ class Status(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class Step:
-    """One numbered step file and the name its registration declares."""
+    """One check step: its number and name, and either its file or its body.
+
+    A shell step carries ``path``, the numbered file the child sources; a
+    Python step carries ``run``, the body the runner calls in this process.
+    Exactly one is set, so a caller cannot write a step that runs twice or not
+    at all.
+    """
 
     number: int
     name: str
-    path: Path
+    path: Path | None = None
+    run: StepFn | None = None
+
+    def __post_init__(self) -> None:
+        """Reject a step carrying both a shell file and a body, or neither."""
+        if (self.path is None) == (self.run is None):
+            raise ValueError(
+                f"step {self.number:02d} needs exactly one of a shell file or a body"
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -87,8 +106,15 @@ class _Declaration:
     function: str
 
 
-def discover(checks_dir: Path) -> tuple[Step, ...]:
-    """Return every numbered step file under ``checks_dir``, ordered by number.
+def discover(
+    checks_dir: Path, registered: Sequence[Registered] = ()
+) -> tuple[Step, ...]:
+    """Return every step under ``checks_dir``, ordered by number.
+
+    ``registered`` is the Python table to merge in. A number a Python step
+    claims needs no file, and a numbered file that claims a registered number
+    is a hard error: the two forms must not disagree about who owns a step.
+    The rest of this contract is the file form's, documented below.
 
     A file whose name starts with two digits and ends in ``.sh`` is a step
     candidate. A candidate that is empty, unreadable, or not a regular file is
@@ -99,7 +125,7 @@ def discover(checks_dir: Path) -> tuple[Step, ...]:
 
     The mode bit and the first line are not part of the contract: the child
     always runs a step as ``bash <file>``, so neither decides anything. The
-    live steps split both ways (eight are ``0644`` with
+    live steps split both ways (six are ``0644`` with
     ``# shellcheck shell=bash``, three are ``0755`` with a shebang), which is
     exactly why discovery must not read either.
 
@@ -119,6 +145,7 @@ def discover(checks_dir: Path) -> tuple[Step, ...]:
             raise DiscoveryError(f"{path.name}: not a regular file")
         candidates.append((int(match.group("number")), path))
     candidates.sort(key=lambda candidate: (candidate[0], candidate[1].name))
+    python = {step.number: step for step in registered}
     seen: dict[int, Path] = {}
     steps: list[Step] = []
     for number, path in candidates:
@@ -128,13 +155,30 @@ def discover(checks_dir: Path) -> tuple[Step, ...]:
                 f"{seen[number].name}"
             )
         seen[number] = path
+        claim = python.get(number)
+        if claim is not None:
+            raise DiscoveryError(
+                f"{path.name}: step number {number:02d} is also claimed by the "
+                f"Python step {claim.name!r}"
+            )
         declaration = _declaration(path)
         steps.append(Step(number=number, name=declaration.name, path=path))
+    for number, claim in python.items():
+        steps.append(Step(number=number, name=claim.name, run=claim.run))
+    steps.sort(key=lambda step: step.number)
     return tuple(steps)
 
 
 def function_of(step: Step) -> str:
-    """Return the shell function ``step`` registers for its child to call."""
+    """Return the shell function ``step`` registers for its child to call.
+
+    Only a shell step declares one; a Python step carries its body instead, so
+    asking for its function is a caller mistake, not an empty answer.
+    """
+    if step.path is None:
+        raise ValueError(
+            f"step {step.number:02d} is a Python step and declares no shell function"
+        )
     return _declaration(step.path).function
 
 

@@ -1,10 +1,12 @@
-"""Run one check step as a child process and prepare the files it reads.
+"""Run one check step and prepare the files it reads.
 
-The step files are still shell. Each one is sourced in its own child, then its
-registered function is called with the shared ``STEP_CTX`` array, exactly as
-``src/scripts/lib/step-runner.sh`` calls it. The four file lists and the Nix
-config the steps share are built once by ``prepare`` so a run does not repeat
-the whole-tree discovery for every step. The two shell programs live in
+A shell step is sourced in its own child, then its registered function is called
+with the shared ``STEP_CTX`` array, exactly as
+``src/scripts/lib/step-runner.sh`` calls it. A Python step runs in this process
+with the same data as a :class:`~nucleus_check.registration.StepContext`, so its
+lines reach the console without a capture to replay. The four file lists and the
+Nix config the steps share are built once by ``prepare`` so a run does not
+repeat the whole-tree discovery for every step. The two shell programs live in
 ``scripts/`` beside this module, because the embedded-content policy keeps file
 content out of string literals; packaging copies the directory with the package.
 """
@@ -16,7 +18,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from nucleus.core import process
+from nucleus.core import fs, process
+from nucleus_check.registration import StepContext, StepFn
 from nucleus_check.steps import Outcome, Status, Step, function_of
 
 """Public API of this module."""
@@ -89,16 +92,27 @@ def execute(
     timeout: float | None,
     arguments: Sequence[str] = (),
 ) -> Outcome:
-    """Run ``step`` as a child and return its verdict.
+    """Run ``step`` and return its verdict.
 
-    A zero exit is a pass; any other exit is a failure whose captured output is
-    replayed. A child that overruns ``timeout`` is killed and reported with the
-    shell runner's message. ``timeout`` of ``None`` sets no deadline.
-    ``arguments`` are the caller's positional paths, appended after the child's
-    own inputs so the step's function receives them as its trailing arguments,
-    exactly as ``step-runner.sh`` passed ``POSITIONAL_ARGS``.
+    A zero exit is a pass, any other exit is a failure. A shell child that
+    overruns ``timeout`` is killed and its captured output replayed; a Python
+    body is bounded through its context and writes as it goes. Either way an
+    overrun is reported with the shell runner's message, and ``timeout`` of
+    ``None`` sets no deadline. ``arguments`` are the caller's positional paths,
+    which a step receives after its own inputs, exactly as ``step-runner.sh``
+    passed ``POSITIONAL_ARGS``.
     """
     started = time.monotonic()
+    if step.run is not None:
+        return _execute_python(
+            step,
+            step.run,
+            repo_root=repo_root,
+            files=files,
+            timeout=timeout,
+            arguments=arguments,
+            started=started,
+        )
     environment = _environment(repo_root, files.nix_config)
     argv = (
         "bash",
@@ -126,10 +140,7 @@ def execute(
         # so a `None` here means the error is not the one this branch reports.
         if timeout is None:
             raise
-        seconds = time.monotonic() - started
-        message = f"step {step.number:02d} exceeded its {timeout:g}s timeout"
-        sys.stdout.write(message + "\n")
-        return Outcome(step=step, status=Status.FAIL, detail=message, seconds=seconds)
+        return _overrun(step, timeout, started)
     except OSError as error:
         raise RunnerError(f"cannot run step {step.number:02d}: {error}") from error
     seconds = time.monotonic() - started
@@ -143,6 +154,103 @@ def execute(
         detail=f"exited with status {completed.returncode}",
         seconds=seconds,
     )
+
+
+def _execute_python(
+    step: Step,
+    run: StepFn,
+    *,
+    repo_root: Path,
+    files: Files,
+    timeout: float | None,
+    arguments: Sequence[str],
+    started: float,
+) -> Outcome:
+    """Run ``step``'s body in this process and return its verdict.
+
+    A failure replays nothing: the body writes straight to the console, unlike a
+    shell child whose capture had to be replayed. Nothing can kill this process
+    from outside, so the body gives every child it starts the context's
+    remaining time and the deadline below stays as the backstop for a body that
+    overruns on its own.
+    """
+    context = _context(step, repo_root, files, timeout, arguments, started)
+    try:
+        code = run(context, tuple(arguments))
+    except TimeoutError:
+        # WHY widen: a body only raises this when a child it bounded was killed,
+        # which it can only do when the run set a deadline.
+        if timeout is None:
+            raise
+        return _overrun(step, timeout, started)
+    except OSError as error:
+        raise RunnerError(f"cannot run step {step.number:02d}: {error}") from error
+    if timeout is not None and time.monotonic() - started > timeout:
+        return _overrun(step, timeout, started)
+    seconds = time.monotonic() - started
+    if code == 0:
+        return Outcome(step=step, status=Status.PASS, detail="", seconds=seconds)
+    return Outcome(
+        step=step,
+        status=Status.FAIL,
+        detail=f"exited with status {code}",
+        seconds=seconds,
+    )
+
+
+def _overrun(step: Step, timeout: float, started: float) -> Outcome:
+    """Return the failure the shell runner reports for a step past its deadline."""
+    seconds = time.monotonic() - started
+    message = f"step {step.number:02d} exceeded its {timeout:g}s timeout"
+    sys.stdout.write(message + "\n")
+    return Outcome(step=step, status=Status.FAIL, detail=message, seconds=seconds)
+
+
+def _context(
+    step: Step,
+    repo_root: Path,
+    files: Files,
+    timeout: float | None,
+    arguments: Sequence[str],
+    started: float,
+) -> StepContext:
+    """Return the context ``step`` receives from the run's prepared state.
+
+    The lists are built the way ``src/nucleus_check/scripts/bootstrap.sh`` fills
+    them: the caller's paths split by extension, and the prepared whole-tree
+    lists read back from the cache the preparation child wrote.
+    """
+    return StepContext(
+        number=step.number,
+        repo_root=repo_root,
+        cache=files.cache,
+        wave=files.wave,
+        nix_config=files.nix_config,
+        has_args=bool(arguments),
+        deadline=None if timeout is None else started + timeout,
+        shell_paths=_matching(arguments, ".sh"),
+        powershell_paths=_matching(arguments, ".ps1"),
+        packer_paths=_matching(arguments, ".pkr.hcl"),
+        nix_paths=_matching(arguments, ".nix"),
+        cached_nix_paths=_cached(files.cache / "CACHED_NIX_FILES"),
+        cached_yaml_paths=_cached(files.cache / "CACHED_YAML_FILES"),
+        cached_json_paths=_cached(files.cache / "CACHED_JSON_FILES"),
+        cached_shell_paths=_cached(files.cache / "CACHED_SHELL_FILES"),
+    )
+
+
+def _matching(paths: Sequence[str], suffix: str) -> tuple[str, ...]:
+    """Return the ``paths`` that end in ``suffix``, in the order given."""
+    return tuple(path for path in paths if path.endswith(suffix))
+
+
+def _cached(path: Path) -> tuple[str, ...]:
+    """Return the NUL-separated entries of the prepared list at ``path``."""
+    try:
+        text = fs.read_text(path)
+    except OSError as error:
+        raise RunnerError(f"cannot read {path}: {error}") from error
+    return tuple(entry for entry in text.split("\0") if entry)
 
 
 def _environment(repo_root: Path, nix_config: str | None) -> dict[str, str]:

@@ -1,11 +1,25 @@
-"""Fixture step files and run files shared by the ``nucleus check`` tests."""
+"""Fixture step files, run files, contexts, and child records for the tests."""
 
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
+import pytest
+
+from nucleus.core import process
+from nucleus.core.process import Completed
+from nucleus_check import registration
 from nucleus_check.execute import Files
+from nucleus_check.registration import StepContext
 
 """Public API of this module."""
-__all__ = ("write_files", "write_step")
+__all__ = (
+    "completed",
+    "isolated_registry",
+    "make_context",
+    "stub_run",
+    "write_files",
+    "write_step",
+)
 
 
 def write_step(
@@ -47,3 +61,80 @@ def write_files(directory: Path) -> Files:
     ):
         (cache / name).write_bytes(b"")
     return Files(cache=cache, wave=wave, nix_config="")
+
+
+def isolated_registry(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Give this test a registration table of its own, restored after it.
+
+    The real table is populated at import, so a test that records a step would
+    otherwise collide with the steps ``nucleus_check.checks`` registers.
+    """
+    monkeypatch.setattr(registration, "_REGISTERED", {})
+
+
+def make_context(
+    tmp_path: Path,
+    *,
+    number: int = 1,
+    repo_root: Path | None = None,
+    has_args: bool = False,
+    deadline: float | None = None,
+    powershell_paths: tuple[str, ...] = (),
+    packer_paths: tuple[str, ...] = (),
+) -> StepContext:
+    """Return a step context under ``tmp_path``, empty except what the test sets."""
+    root = tmp_path if repo_root is None else repo_root
+    return StepContext(
+        number=number,
+        repo_root=root,
+        cache=tmp_path / "cache",
+        wave=tmp_path / "wave",
+        nix_config="",
+        has_args=has_args,
+        deadline=deadline,
+        shell_paths=(),
+        powershell_paths=powershell_paths,
+        packer_paths=packer_paths,
+        nix_paths=(),
+        cached_nix_paths=(),
+        cached_yaml_paths=(),
+        cached_json_paths=(),
+        cached_shell_paths=(),
+    )
+
+
+def completed(returncode: int = 0, *, stdout: str = "", stderr: str = "") -> Completed:
+    """Return a child result carrying ``returncode`` and its two streams."""
+    return Completed(
+        argv=("stub",), returncode=returncode, stdout=stdout, stderr=stderr
+    )
+
+
+def stub_run(
+    monkeypatch: pytest.MonkeyPatch, *results: Completed
+) -> list[tuple[str, ...]]:
+    """Replace ``process.run`` with a recorder that replays ``results`` in order.
+
+    Returns the list the fake appends each argv to, so a test can assert what the
+    step invoked without starting ``treefmt``, ``pwsh``, or ``git``.
+    """
+    calls: list[tuple[str, ...]] = []
+    queue = list(results)
+
+    def fake_run(
+        argv: Sequence[str],
+        **_options: Mapping[str, str] | Path | float | bool | None,
+    ) -> Completed:
+        """Record ``argv`` and return the next prepared result."""
+        recorded = tuple(argv)
+        calls.append(recorded)
+        result = queue.pop(0)
+        return Completed(
+            argv=recorded,
+            returncode=result.returncode,
+            stdout=result.stdout,
+            stderr=result.stderr,
+        )
+
+    monkeypatch.setattr(process, "run", fake_run)
+    return calls

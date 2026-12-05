@@ -1,19 +1,37 @@
-"""The F3 step header and the F4 summary table ``nucleus check`` writes.
+"""The F2 and F3 lines and the F4 summary table ``nucleus check`` writes.
 
-Both formats are the ones in ``src/scripts/lib/step-runner.sh`` and
-``src/scripts/lib/lib.sh``: a bold cyan section line before each step, then a
-dim two-space-indented table whose verdict glyph is green, red, or yellow, and
-whose duration is right-aligned to eight columns.
+F3 is the section header before each step, F4 the dim two-space-indented table
+with its green, red, or yellow verdict glyph and eight-column duration, and F2
+the dim ``[step NN]`` marker that prefixes every line a step writes. All three
+formats are the ones in ``src/scripts/lib/step-runner.sh`` and
+``src/scripts/lib/lib.sh``.
 """
 
 import sys
 from collections.abc import Sequence
 
-from nucleus.core.output import Level, Palette, Style, emit, format_section
+from nucleus.core.output import (
+    Level,
+    Palette,
+    Style,
+    emit,
+    format_message,
+    format_section,
+    format_step_marker,
+    palette,
+)
+from nucleus.core.process import Completed
+from nucleus_check.registration import StepContext
 from nucleus_check.steps import Outcome, Status, Step
 
 """Public API of this module."""
-__all__ = ("print_header", "print_summary")
+__all__ = (
+    "print_header",
+    "print_step_error",
+    "print_step_message",
+    "print_step_output",
+    "print_summary",
+)
 
 """The label every line this command writes carries."""
 _COMMAND = "check"
@@ -23,6 +41,47 @@ def print_header(step: Step, paint: Palette) -> None:
     """Write the F3 header that opens one step, preceded by a blank line."""
     title = f"[{step.number:02d}] {step.name}"
     sys.stdout.write("\n" + format_section(title, paint=paint) + "\n")
+
+
+def print_step_message(
+    context: StepContext, message: str, *, paint: Palette | None = None
+) -> None:
+    """Write one F2 line: the dim marker, then the message the step reports.
+
+    The body is an unlevelled F1 line, so the step reads ``[step 01] check:
+    treefmt OK.``, the line the shell runner produced by prefixing the step's
+    captured output with its marker.
+    """
+    active = paint if paint is not None else palette()
+    line = format_message(_COMMAND, message, paint=active)
+    sys.stdout.write(format_step_marker(context.number, line, paint=active) + "\n")
+
+
+def print_step_error(
+    context: StepContext, message: str, *, paint: Palette | None = None
+) -> None:
+    """Write one F2 line carrying an F1 error, on stderr where errors belong."""
+    active = paint if paint is not None else palette()
+    line = format_message(_COMMAND, message, level=Level.ERROR, paint=active)
+    sys.stderr.write(format_step_marker(context.number, line, paint=active) + "\n")
+
+
+def print_step_output(
+    context: StepContext, completed: Completed, *, paint: Palette | None = None
+) -> None:
+    """Write a finished child's two streams as F2 lines, each on its own stream.
+
+    The child's text is passed through unchanged, so a tool's own findings read
+    as it wrote them and only the marker is added.
+    """
+    active = paint if paint is not None else palette()
+    for stream, text in (
+        (sys.stdout, completed.stdout),
+        (sys.stderr, completed.stderr),
+    ):
+        for line in text.splitlines():
+            marker = format_step_marker(context.number, line, paint=active)
+            stream.write(marker + "\n")
 
 
 def print_summary(

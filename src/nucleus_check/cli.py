@@ -13,6 +13,7 @@ from nucleus.core import output, roots
 from nucleus.core.output import Level, Palette
 from nucleus.core.platform_ import current_host
 from nucleus_check import report
+from nucleus_check.checks import registered as registered_steps
 from nucleus_check.execute import Files, RunnerError, execute, prepare
 from nucleus_check.steps import (
     DiscoveryError,
@@ -33,7 +34,7 @@ _COMMAND = "check"
 """The usage line and description printed for ``--help`` and a usage error."""
 _USAGE = """usage: nucleus check [-h|--help] [--only-steps <number>[,...]] [--scoped]
                      [--list-steps] [<path>...]
-  Run repository validation steps with the numbered shell step files.
+  Run repository validation steps by their number.
   --only-steps <number>[,...]  Run only these steps, in the order given.
   --scoped                     Run the whole repository (accepted for the hook).
   --list-steps                 Print each step's number and name, then exit.
@@ -179,7 +180,7 @@ def _run(options: _Options, paint: Palette) -> int:
     """Discover, prepare, run the selected steps, and report the table."""
     repo_root = _repository_root()
     checks_dir = _checks_directory(repo_root)
-    steps = discover(checks_dir / "check-steps")
+    steps = discover(checks_dir / "check-steps", registered_steps())
     chosen = steps if options.only is None else select(steps, options.only)
     with tempfile.TemporaryDirectory(prefix="nucleus-check-") as temporary:
         files = prepare(repo_root, checks_dir, Path(temporary))
@@ -191,7 +192,9 @@ def _run(options: _Options, paint: Palette) -> int:
 def _print_steps() -> None:
     """Write one line per discovered step, number then name, and run nothing."""
     repo_root = _repository_root()
-    for step in discover(_checks_directory(repo_root) / "check-steps"):
+    for step in discover(
+        _checks_directory(repo_root) / "check-steps", registered_steps()
+    ):
         sys.stdout.write(f"{step.number:02d} {step.name}\n")
 
 

@@ -6,7 +6,8 @@ from pathlib import Path
 import pytest
 
 from nucleus import Invocation
-from nucleus_check import cli
+from nucleus_check import cli, report
+from nucleus_check.registration import Registered, StepContext
 from nucleus_check.steps import discover
 from tests.nucleus_check._steps import write_files, write_step
 
@@ -54,13 +55,50 @@ def _prepare_tree(
     repo_root = tmp_path / "repo"
     (repo_root / "src" / "scripts" / "checks").mkdir(parents=True)
     (repo_root / "src" / "flake.nix").write_text("", encoding="utf-8")
-    monkeypatch.setattr(cli, "discover", lambda _checks_dir: discovered)
+    monkeypatch.setattr(cli, "discover", lambda _checks_dir, _registered: discovered)
     monkeypatch.setattr(cli, "_repository_root", lambda: repo_root)
     monkeypatch.setattr(
         cli,
         "prepare",
         lambda _repo_root, _checks_dir, run_dir: write_files(run_dir),
     )
+
+
+def test_a_registered_python_step_runs_and_reports_its_own_lines(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Discovery merges the table, and the body runs in the runner's process."""
+    monkeypatch.setenv("NO_COLOR", "1")
+    repo_root = tmp_path / "repo"
+    checks = repo_root / "src" / "scripts" / "checks"
+    (checks / "check-steps").mkdir(parents=True)
+    (repo_root / "src" / "flake.nix").write_text("", encoding="utf-8")
+    monkeypatch.setattr(cli, "_repository_root", lambda: repo_root)
+    monkeypatch.setattr(
+        cli, "prepare", lambda _repo_root, _checks_dir, run_dir: write_files(run_dir)
+    )
+
+    def body(context: StepContext, _paths: tuple[str, ...]) -> int:
+        """Report one F2 line and pass."""
+        report.print_step_message(context, "python step ran.")
+        return 0
+
+    monkeypatch.setattr(
+        cli,
+        "registered_steps",
+        lambda: (Registered(number=1, name="Python", run=body),),
+    )
+
+    code = cli.main(_invocation())
+
+    captured = capsys.readouterr()
+    assert code == 0
+    assert "=== [01] Python ===" in captured.out
+    assert "[step 01] check: python step ran." in captured.out
+    assert "  step  1  \u2713" in captured.out
+    assert captured.err == ""
 
 
 def test_a_passing_run_returns_zero(

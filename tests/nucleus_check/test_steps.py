@@ -4,8 +4,10 @@ from pathlib import Path
 
 import pytest
 
+from nucleus_check.registration import Registered, StepContext
 from nucleus_check.steps import (
     DiscoveryError,
+    Step,
     UsageError,
     discover,
     function_of,
@@ -185,6 +187,66 @@ def test_discovery_rejects_a_declared_number_that_differs_from_the_file(
         discover(tmp_path)
 
     assert "declares step number 02, not 01" in str(raised.value)
+
+
+def test_discovery_reads_a_registered_step_that_has_no_file(tmp_path: Path) -> None:
+    """A Python step comes from the table, so its number needs no numbered file."""
+    write_step(tmp_path, "03-three.sh", name="Three", function="run_three")
+
+    def body(_context: StepContext, _paths: tuple[str, ...]) -> int:
+        """Stand in for the ported body; discovery only records it."""
+        return 0
+
+    steps = discover(tmp_path, (Registered(number=1, name="Python", run=body),))
+
+    assert tuple(step.number for step in steps) == (1, 3)
+    assert steps[0].name == "Python"
+    assert steps[0].path is None
+    assert steps[0].run is body
+    assert steps[1].path is not None
+
+
+def test_discovery_refuses_a_file_that_claims_a_registered_number(
+    tmp_path: Path,
+) -> None:
+    """A number claimed twice is a hard error, so neither form shadows the other."""
+    write_step(tmp_path, "01-one.sh", name="Shell", function="run_shell")
+
+    def body(_context: StepContext, _paths: tuple[str, ...]) -> int:
+        """Stand in for the ported body."""
+        return 0
+
+    with pytest.raises(DiscoveryError, match="01-one.sh") as raised:
+        discover(tmp_path, (Registered(number=1, name="Python", run=body),))
+
+    assert "also claimed by the Python step 'Python'" in str(raised.value)
+
+
+def test_function_of_refuses_a_python_step(tmp_path: Path) -> None:
+    """Only a shell step declares a function, and asking anyway is an error."""
+
+    def body(_context: StepContext, _paths: tuple[str, ...]) -> int:
+        """Stand in for the ported body."""
+        return 0
+
+    steps = discover(tmp_path, (Registered(number=1, name="Python", run=body),))
+
+    with pytest.raises(ValueError, match="declares no shell function"):
+        function_of(steps[0])
+
+
+def test_a_step_carries_exactly_one_way_to_run(tmp_path: Path) -> None:
+    """A record with both a file and a body, or neither, cannot be built."""
+
+    def body(_context: StepContext, _paths: tuple[str, ...]) -> int:
+        """Stand in for a body."""
+        return 0
+
+    with pytest.raises(ValueError, match="exactly one of a shell file or a body"):
+        Step(number=1, name="Both", path=tmp_path / "01-both.sh", run=body)
+
+    with pytest.raises(ValueError, match="exactly one of a shell file or a body"):
+        Step(number=1, name="Neither")
 
 
 def test_selection_follows_the_order_the_caller_gave(tmp_path: Path) -> None:
