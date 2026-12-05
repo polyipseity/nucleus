@@ -34,6 +34,24 @@ _PATH_NUMBER = 9002
 """The id the module-level path probe registers under."""
 _PATH_ID = "path-value-probe"
 
+"""The step number of the module-level sleep probe, above any real step."""
+_SLEEP_NUMBER = 9003
+
+"""The id the module-level sleep probe registers under."""
+_SLEEP_ID = "child-sleep-probe"
+
+"""The seconds the sleep probe outlasts every deadline a test sets."""
+_PROBE_SLEEP = 3.0
+
+"""The step number of the module-level exit-code probe, above any real step."""
+_EXIT_NUMBER = 9004
+
+"""The id the module-level exit-code probe registers under."""
+_EXIT_ID = "child-exit-code-probe"
+
+"""The code the exit-code probe reports."""
+_PROBE_EXIT_CODE = 3
+
 
 @register(id=_CHILD_ID, number=_CHILD_NUMBER, name="Child process probe")
 def _probe_child_process(context: Context) -> int:
@@ -51,6 +69,19 @@ def _probe_path_value(context: Context) -> int:
     if not isinstance(value, Path):
         return 1
     return 0 if value == context.roots.user else 2
+
+
+@register(id=_SLEEP_ID, number=_SLEEP_NUMBER, name="Child sleep probe")
+def _probe_child_sleep(context: Context) -> int:
+    """Sleep far past every deadline a test sets, so a kill is observable."""
+    time.sleep(_PROBE_SLEEP)
+    return 0
+
+
+@register(id=_EXIT_ID, number=_EXIT_NUMBER, name="Child exit code probe")
+def _probe_child_exit_code(context: Context) -> int:
+    """Report a non-zero code so the parent must forward it verbatim."""
+    return _PROBE_EXIT_CODE
 
 
 def _succeed(context: Context) -> int:
@@ -363,3 +394,66 @@ def test_run_in_child_preserves_a_path_value(tmp_path: Path) -> None:
     )
     step = next(item for item in registered() if item.id == _PATH_ID)
     assert run_in_child(step, context) == 0
+
+
+def test_run_in_child_returns_the_childs_own_exit_code(context: Context) -> None:
+    """A child that finishes inside its deadline reports its own code."""
+    step = next(item for item in registered() if item.id == _EXIT_ID)
+    assert run_in_child(step, context, timeout=30) == _PROBE_EXIT_CODE
+
+
+def test_run_in_child_kills_a_child_that_overruns_its_timeout(
+    context: Context,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An overrunning child returns 124 after an F1 line naming step and timeout."""
+    monkeypatch.setenv("NO_COLOR", "1")
+    step = next(item for item in registered() if item.id == _SLEEP_ID)
+    started = time.monotonic()
+    code = run_in_child(step, context, timeout=0.2)
+    elapsed = time.monotonic() - started
+    assert code == 124
+    assert elapsed < 2.0
+    error = capsys.readouterr().err
+    assert f"{_SLEEP_ID}: error: exceeded its 0.2s timeout" in error
+
+
+def test_run_turns_a_raising_step_into_one_failed_step(
+    context: Context,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A raising step becomes exit code one with an F1 line, and stops the run."""
+    monkeypatch.setenv("NO_COLOR", "1")
+    visited: list[str] = []
+
+    def boom(inner: Context) -> int:
+        """Record the raising step, then fail."""
+        visited.append("boom")
+        raise RuntimeError("exploded")
+
+    def never(inner: Context) -> int:
+        """Record a step that must never start."""
+        visited.append("never")
+        return 0
+
+    steps = [
+        _step(number=1, id="raising-probe", action=boom),
+        _step(number=2, id="never", action=never),
+    ]
+    assert run(steps, context) == 1
+    assert visited == ["boom"]
+    error = capsys.readouterr().err
+    assert "raising-probe: error: raised RuntimeError: exploded" in error
+
+
+def test_run_lets_an_interrupt_through(context: Context) -> None:
+    """A step that interrupts the process is not turned into a failed step."""
+
+    def interrupt(inner: Context) -> int:
+        """Raise an interrupt the runner must not catch."""
+        raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        run([_step(number=1, action=interrupt)], context)

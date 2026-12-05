@@ -72,9 +72,10 @@ def run(
     A step runs when its platform is ``None`` or the selected one and its mode is
     ``ANY`` or the selected one; ``platform`` defaults to ``context.host``. Each
     executed step prints one F2 marker, and a failure prints one F1 error line
-    naming the step before the run stops. The deadline is ``base_timeout``
-    scaled by the step's multiplier when the selected platform falls in the
-    multiplier's scope; a zero or absent ``base_timeout`` sets no limit.
+    naming the step before the run stops; a step that raises is such a failure
+    and returns ``1``. The deadline is ``base_timeout`` scaled by the step's
+    multiplier when the selected platform falls in the multiplier's scope; a
+    zero or absent ``base_timeout`` sets no limit.
     """
     selected = context.host if platform is None else platform
     paint = output.palette()
@@ -89,47 +90,72 @@ def run(
         sys.stdout.flush()
         deadline = _effective_timeout(step, selected, base_timeout)
         started = time.monotonic()
-        code = step.run(context)
+        try:
+            code = step.run(context)
+        except Exception as exc:
+            # WHY catch every Exception: the shell turned a crashing step into a
+            # failed step, and an uncaught traceback would skip the deadline
+            # check and the F1 line. An interrupt is a BaseException, so it
+            # still interrupts.
+            _report(step, f"raised {type(exc).__name__}: {exc}", paint)
+            return 1
         elapsed = time.monotonic() - started
         # WHY after the call: the step runs in this process, so the deadline is
         # checked once it returns; run_in_child is the killable path.
         if deadline is not None and elapsed > deadline:
             raise TimeoutError(f"step {step.id} exceeded its {deadline:g}s timeout")
         if code != 0:
-            output.emit(
-                step.id,
-                f"exited with status {code}",
-                level=Level.ERROR,
-                palette=paint,
-                stdout=sys.stdout,
-                stderr=sys.stderr,
-            )
+            _report(step, f"exited with status {code}", paint)
             return code
     return 0
 
 
-def run_in_child(step: Step, context: Context) -> int:
+def run_in_child(step: Step, context: Context, *, timeout: float | None = None) -> int:
     """Run ``step`` in a fresh interpreter and return the code it exits with.
 
     The child imports the module that defines the step, looks the step up by id
     in its own registry, and calls it with the encoded context. Both child
     streams are forwarded, so a failed import shows its traceback instead of
-    vanishing into an unexplained exit status.
+    vanishing into an unexplained exit status. A child that overruns ``timeout``
+    is killed, reported with one F1 error line naming the step and the deadline,
+    and returns ``124``, the code the shell's runner used.
     """
-    completed = process.run(
-        [
-            sys.executable,
-            "-c",
-            _BOOTSTRAP,
-            _module_name(step),
-            step.id,
-            dumps(_encode_context(context)),
-        ],
-        check=False,
-    )
+    paint = output.palette()
+    try:
+        completed = process.run(
+            [
+                sys.executable,
+                "-c",
+                _BOOTSTRAP,
+                _module_name(step),
+                step.id,
+                dumps(_encode_context(context)),
+            ],
+            check=False,
+            timeout=timeout,
+        )
+    except TimeoutError:
+        # WHY widen: `process.run` only times out when it was given a deadline,
+        # so a `None` here means the error is not the one this branch reports.
+        if timeout is None:
+            raise
+        _report(step, f"exceeded its {timeout:g}s timeout", paint)
+        return 124
     sys.stdout.write(completed.stdout)
     sys.stderr.write(completed.stderr)
     return completed.returncode
+
+
+def _report(step: Step, message: str, paint: output.Palette) -> None:
+    """Write one F1 error line naming ``step`` and ``message`` to stderr."""
+    output.emit(
+        step.id,
+        message,
+        level=Level.ERROR,
+        palette=paint,
+        stdout=sys.stdout,
+        stderr=sys.stderr,
+    )
 
 
 def _matches_platform(step: Step, platform: Host) -> bool:
