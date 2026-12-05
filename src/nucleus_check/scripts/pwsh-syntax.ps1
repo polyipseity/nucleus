@@ -26,10 +26,18 @@ param(
   [string[]]$Paths = @()
 )
 
-# WHY the repository's guard rather than a copy: this script ships beside the
-# Python package, which itself ships inside the same src tree, so the guard is
-# the two directories above it in both the checkout and the store snapshot.
-. (Join-Path $PSScriptRoot '..\..\scripts\lib\pwsh-guard.ps1')
+# WHY the checkout first: this script ships beside the Python package, which
+# itself ships inside the same src tree, so the relative path below holds for a
+# checkout, an editable install, and the store snapshot. A wheel carries no
+# scripts/lib beside the package, so the step's NUCLEUS_REPO_ROOT is what still
+# finds the guard when the installed command runs against a checkout.
+$guard = if ($env:NUCLEUS_REPO_ROOT) {
+  Join-Path $env:NUCLEUS_REPO_ROOT 'src/scripts/lib/pwsh-guard.ps1'
+}
+else {
+  Join-Path $PSScriptRoot '..\..\scripts\lib\pwsh-guard.ps1'
+}
+. $guard
 Assert-NucleusPowerShell -Minimum '7.0'
 
 Set-StrictMode -Version Latest

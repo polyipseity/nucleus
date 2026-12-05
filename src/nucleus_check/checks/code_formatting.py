@@ -30,6 +30,9 @@ def run(context: StepContext, paths: tuple[str, ...]) -> int:
         env=context.environment(),
         timeout=context.remaining(),
         check=False,
+        # WHY: each child leads its own process group, so the deadline takes the
+        # grandchildren a formatter or Packer spawned along with it.
+        new_session=True,
     )
     report.print_step_output(context, treefmt)
     if not treefmt.ok:
@@ -67,6 +70,7 @@ def _validate_packer(context: StepContext, paths: tuple[str, ...]) -> int:
         env=context.environment(),
         timeout=context.remaining(),
         check=False,
+        new_session=True,
     )
     report.print_step_output(context, completed)
     return completed.returncode

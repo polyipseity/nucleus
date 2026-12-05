@@ -1,14 +1,20 @@
 """Tests for the two ported step bodies: what they run and what they report."""
 
+from collections.abc import Mapping
 from pathlib import Path
+from typing import cast
 
 import pytest
 
+from nucleus_check import checks
 from nucleus_check.checks import code_formatting, powershell_lint
 from tests.nucleus_check._steps import completed, make_context, stub_run
 
 """Public API of this test module (empty)."""
 __all__ = ()
+
+"""The keyword options one recorded child was started with."""
+type _Options = dict[str, Mapping[str, str] | Path | float | bool | None]
 
 
 @pytest.fixture(autouse=True)
@@ -417,3 +423,92 @@ def test_step_02_returns_the_analyzers_code_and_forwards_its_findings(
     assert captured.err == (
         "[step 02] check-pwsh: error: /repo/one.ps1:3:1: [Warning] Use approved verbs\n"
     )
+
+
+def test_step_01_starts_each_child_in_its_own_process_group(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A deadline takes the formatter's and Packer's grandchildren with it."""
+    options: list[_Options] = []
+    stub_run(monkeypatch, completed(), completed(), options=options)
+    context = make_context(tmp_path, has_args=True, packer_paths=("a.pkr.hcl",))
+
+    code_formatting.run(context, ("a.pkr.hcl",))
+
+    assert [option["new_session"] for option in options] == [True, True]
+
+
+def test_step_02_starts_each_child_in_its_own_process_group(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A deadline takes the parser's and the analyzer's grandchildren with it."""
+    (tmp_path / "one.ps1").write_text("", encoding="utf-8")
+    options: list[_Options] = []
+    stub_run(monkeypatch, completed(stdout="[]"), completed(), options=options)
+    context = make_context(
+        tmp_path, number=2, has_args=True, powershell_paths=("one.ps1",)
+    )
+
+    powershell_lint.run(context, ("one.ps1",))
+
+    assert [option["new_session"] for option in options] == [True, True]
+
+
+def test_step_02_points_the_parser_at_the_checkout_that_holds_its_guard(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The parser resolves its guard from the checkout, not from a wheel's parent."""
+    repo_root = tmp_path / "repo"
+    guard = repo_root / "src" / "scripts" / "lib" / "pwsh-guard.ps1"
+    guard.parent.mkdir(parents=True)
+    guard.write_text("", encoding="utf-8")
+    (repo_root / "one.ps1").write_text("", encoding="utf-8")
+    options: list[_Options] = []
+    stub_run(monkeypatch, completed(stdout="[]"), completed(), options=options)
+    context = make_context(
+        tmp_path,
+        number=2,
+        repo_root=repo_root,
+        has_args=True,
+        powershell_paths=("one.ps1",),
+    )
+
+    powershell_lint.run(context, ("one.ps1",))
+
+    # WHY the cast: the recorder keeps every option value in one union, so name
+    # the shape the step's own ``env`` argument carries and check it at runtime.
+    environment = cast("Mapping[str, str]", options[0]["env"])
+    assert isinstance(environment, Mapping)
+    resolved = (
+        Path(environment["NUCLEUS_REPO_ROOT"])
+        / "src"
+        / "scripts"
+        / "lib"
+        / "pwsh-guard.ps1"
+    )
+    assert resolved == guard
+    assert resolved.is_file()
+
+
+def test_step_02_hands_both_phases_the_same_sorted_unique_paths(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The syntax and lint phases see one ordering rule, with no repeated path."""
+    for name in ("a.ps1", "b.ps1"):
+        (tmp_path / name).write_text("", encoding="utf-8")
+    calls = stub_run(monkeypatch, completed(stdout="[]"), completed())
+    context = make_context(
+        tmp_path, number=2, has_args=True, powershell_paths=("b.ps1", "a.ps1", "a.ps1")
+    )
+
+    powershell_lint.run(context, ("b.ps1", "a.ps1", "a.ps1"))
+
+    expected = (str(tmp_path / "a.ps1"), str(tmp_path / "b.ps1"))
+    assert calls[0][-2:] == expected
+    assert calls[1][-2:] == expected
+
+
+def test_the_step_table_leaves_no_registration_loop_globals() -> None:
+    """The table registers through a function, so its loop names stay local."""
+    for name in ("_number", "_name", "_run"):
+        assert not hasattr(checks, name)

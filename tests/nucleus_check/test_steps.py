@@ -222,6 +222,31 @@ def test_discovery_refuses_a_file_that_claims_a_registered_number(
     assert "also claimed by the Python step 'Python'" in str(raised.value)
 
 
+def test_discovery_refuses_a_duplicate_number_in_the_registered_table(
+    tmp_path: Path,
+) -> None:
+    """Two Python steps claiming one number are an error, not a last-wins merge."""
+
+    def first(_context: StepContext, _paths: tuple[str, ...]) -> int:
+        """Stand in for the first body."""
+        return 0
+
+    def second(_context: StepContext, _paths: tuple[str, ...]) -> int:
+        """Stand in for the second body."""
+        return 0
+
+    with pytest.raises(DiscoveryError, match="step number 01") as raised:
+        discover(
+            tmp_path,
+            (
+                Registered(number=1, name="First", run=first),
+                Registered(number=1, name="Second", run=second),
+            ),
+        )
+
+    assert "also declared by the Python step 'First'" in str(raised.value)
+
+
 def test_function_of_refuses_a_python_step(tmp_path: Path) -> None:
     """Only a shell step declares a function, and asking anyway is an error."""
 

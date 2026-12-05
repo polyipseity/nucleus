@@ -111,12 +111,16 @@ def completed(returncode: int = 0, *, stdout: str = "", stderr: str = "") -> Com
 
 
 def stub_run(
-    monkeypatch: pytest.MonkeyPatch, *results: Completed
+    monkeypatch: pytest.MonkeyPatch,
+    *results: Completed,
+    options: list[dict[str, Mapping[str, str] | Path | float | bool | None]]
+    | None = None,
 ) -> list[tuple[str, ...]]:
     """Replace ``process.run`` with a recorder that replays ``results`` in order.
 
     Returns the list the fake appends each argv to, so a test can assert what the
-    step invoked without starting ``treefmt``, ``pwsh``, or ``git``.
+    step invoked without starting ``treefmt``, ``pwsh``, or ``git``. Passing
+    ``options`` also records the keyword options of every call.
     """
     calls: list[tuple[str, ...]] = []
     queue = list(results)
@@ -125,9 +129,11 @@ def stub_run(
         argv: Sequence[str],
         **_options: Mapping[str, str] | Path | float | bool | None,
     ) -> Completed:
-        """Record ``argv`` and return the next prepared result."""
+        """Record ``argv`` and its options, then return the next prepared result."""
         recorded = tuple(argv)
         calls.append(recorded)
+        if options is not None:
+            options.append(dict(_options))
         result = queue.pop(0)
         return Completed(
             argv=recorded,

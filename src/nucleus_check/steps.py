@@ -113,15 +113,16 @@ def discover(
 
     ``registered`` is the Python table to merge in. A number a Python step
     claims needs no file, and a numbered file that claims a registered number
-    is a hard error: the two forms must not disagree about who owns a step.
+    is a hard error: the two forms must not disagree about who owns a step. Two
+    registered steps claiming one number are refused for the same reason.
     The rest of this contract is the file form's, documented below.
 
     A file whose name starts with two digits and ends in ``.sh`` is a step
     candidate. A candidate that is empty, unreadable, or not a regular file is
     a hard error naming the file, as is one that declares no step, declares
     more than one, or carries a malformed declaration; so is a duplicate
-    number. Twins (``.ps1``, ``.py``) and names outside that pattern are
-    ignored, as the shell ignored them.
+    number among the files or in ``registered``. Twins (``.ps1``, ``.py``) and
+    names outside that pattern are ignored, as the shell ignored them.
 
     The mode bit and the first line are not part of the contract: the child
     always runs a step as ``bash <file>``, so neither decides anything. The
@@ -145,7 +146,15 @@ def discover(
             raise DiscoveryError(f"{path.name}: not a regular file")
         candidates.append((int(match.group("number")), path))
     candidates.sort(key=lambda candidate: (candidate[0], candidate[1].name))
-    python = {step.number: step for step in registered}
+    python: dict[int, Registered] = {}
+    for claim in registered:
+        owner = python.get(claim.number)
+        if owner is not None:
+            raise DiscoveryError(
+                f"step number {claim.number:02d} is also declared by the "
+                f"Python step {owner.name!r}"
+            )
+        python[claim.number] = claim
     seen: dict[int, Path] = {}
     steps: list[Step] = []
     for number, path in candidates:

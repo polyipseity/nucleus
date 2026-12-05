@@ -36,7 +36,7 @@ _USAGE = """usage: nucleus check [-h|--help] [--only-steps <number>[,...]] [--sc
                      [--list-steps] [<path>...]
   Run repository validation steps by their number.
   --only-steps <number>[,...]  Run only these steps, in the order given.
-  --scoped                     Run the whole repository (accepted for the hook).
+  --scoped                     Treat the run as scoped, even with no paths.
   --list-steps                 Print each step's number and name, then exit.
   <path>...                    Pass these paths to every step as arguments.
 """
@@ -64,6 +64,7 @@ class _Options:
     help: bool
     only: tuple[str, ...] | None
     list_steps: bool
+    scoped: bool
     timeout: int | None
     paths: tuple[str, ...]
 
@@ -119,6 +120,7 @@ def _parse(invocation: Invocation) -> _Options:
     )
     help_requested = False
     list_steps = "list-steps" in invocation.flags
+    scoped = "scoped" in invocation.flags
     args = invocation.args
     paths: list[str] = []
     index = 0
@@ -127,11 +129,10 @@ def _parse(invocation: Invocation) -> _Options:
         if token in ("-h", "--help"):
             help_requested = True
         elif token == "--scoped":
-            # WHY accepted and ignored: the pre-commit hook passes it on every
-            # run, because the shell runner narrowed its file list when it was
-            # given paths. This runner selects steps, not files, so scoped mode
-            # means the whole repository and there is nothing to narrow.
-            pass
+            # WHY a scope rather than no scope: the shell runner set HAS_ARGS
+            # for --scoped even with no paths, so a step that reports an empty
+            # scope short-circuited where a whole-tree run would have scanned.
+            scoped = True
         elif token == "--list-steps":
             list_steps = True
         elif token == "--only-steps":
@@ -154,6 +155,7 @@ def _parse(invocation: Invocation) -> _Options:
         help=help_requested,
         only=only,
         list_steps=list_steps,
+        scoped=scoped,
         timeout=_timeout(),
         paths=tuple(paths),
     )
@@ -185,7 +187,14 @@ def _run(options: _Options, paint: Palette) -> int:
     with tempfile.TemporaryDirectory(prefix="nucleus-check-") as temporary:
         files = prepare(repo_root, checks_dir, Path(temporary))
         return _run_steps(
-            steps, chosen, repo_root, files, options.timeout, options.paths, paint
+            steps,
+            chosen,
+            repo_root,
+            files,
+            options.timeout,
+            options.paths,
+            options.scoped,
+            paint,
         )
 
 
@@ -205,6 +214,7 @@ def _run_steps(
     files: Files,
     timeout: int | None,
     paths: Sequence[str],
+    scoped: bool,
     paint: Palette,
 ) -> int:
     """Run ``chosen`` in order, then print the table for every discovered step."""
@@ -218,6 +228,7 @@ def _run_steps(
             files=files,
             timeout=timeout,
             arguments=paths,
+            scoped=scoped,
         )
     wall_seconds = time.monotonic() - started
     table = tuple(

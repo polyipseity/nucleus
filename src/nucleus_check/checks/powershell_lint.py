@@ -61,10 +61,11 @@ def run(context: StepContext, paths: tuple[str, ...]) -> int:
     resolved = _resolved(context, targets)
     if resolved is None:
         return 1
-    code = _check_syntax(context, resolved)
+    ordered = _ordered(resolved)
+    code = _check_syntax(context, ordered)
     if code != 0:
         return code
-    return _lint(context, resolved)
+    return _lint(context, ordered)
 
 
 def _tracked(context: StepContext) -> tuple[str, ...] | None:
@@ -111,10 +112,21 @@ def _resolved(
     return resolved
 
 
+def _ordered(resolved: tuple[Path, ...]) -> tuple[Path, ...]:
+    """Return ``resolved`` sorted and deduplicated, which both children receive.
+
+    The engine sorts and uniques its own list (``Sort-Object -Unique`` in
+    ``src/scripts/checks/check-pwsh.ps1``), so this equality is belt-and-braces
+    rather than load-bearing; keeping the two phases on one rule is what stops
+    them drifting apart.
+    """
+    return tuple(sorted(set(resolved)))
+
+
 def _check_syntax(context: StepContext, resolved: tuple[Path, ...]) -> int:
     """Parse ``resolved`` with ``pwsh``, report what it found, and return the verdict.
 
-    The parser sees one path per file, in sorted order, which is what made the
+    The caller hands the paths over already sorted, which is what made the
     engine's report deterministic; each file's diagnostics then keep the order
     the parser reported them in.
     """
@@ -126,12 +138,15 @@ def _check_syntax(context: StepContext, resolved: tuple[Path, ...]) -> int:
             "-NonInteractive",
             "-File",
             str(_SYNTAX),
-            *(str(path) for path in sorted(set(resolved))),
+            *(str(path) for path in resolved),
         ),
         cwd=context.repo_root,
         env=context.environment(),
         timeout=context.remaining(),
         check=False,
+        # WHY: the parser leads its own process group, so the deadline takes a
+        # pwsh grandchild with it instead of waiting on the pipes it holds.
+        new_session=True,
     )
     if not completed.ok:
         report.print_step_output(context, completed)
@@ -179,6 +194,7 @@ def _lint(context: StepContext, resolved: tuple[Path, ...]) -> int:
         env=context.environment(),
         timeout=context.remaining(),
         check=False,
+        new_session=True,
     )
     report.print_step_output(context, completed)
     return completed.returncode

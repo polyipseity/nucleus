@@ -17,5 +17,11 @@ _STEPS: tuple[tuple[int, str, StepFn], ...] = (
     (2, "PowerShell syntax", powershell_lint.run),
 )
 
-for _number, _name, _run in _STEPS:
-    register_step(_number, _name, _run)
+
+def _register_all() -> None:
+    """Record every step in ``_STEPS``, so the loop leaves no module globals."""
+    for number, name, run in _STEPS:
+        register_step(number, name, run)
+
+
+_register_all()

@@ -295,6 +295,46 @@ def test_scoped_with_a_path_exits_zero(
     assert captured.err == ""
 
 
+def test_scoped_with_no_paths_is_an_empty_scope(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """``--scoped`` alone says the scope is empty, so a step must not scan the tree."""
+    monkeypatch.setenv("NO_COLOR", "1")
+    repo_root = tmp_path / "repo"
+    checks = repo_root / "src" / "scripts" / "checks"
+    (checks / "check-steps").mkdir(parents=True)
+    (repo_root / "src" / "flake.nix").write_text("", encoding="utf-8")
+    monkeypatch.setattr(cli, "_repository_root", lambda: repo_root)
+    monkeypatch.setattr(
+        cli, "prepare", lambda _repo_root, _checks_dir, run_dir: write_files(run_dir)
+    )
+    seen: list[tuple[bool, tuple[str, ...]]] = []
+
+    def body(context: StepContext, paths: tuple[str, ...]) -> int:
+        """Record what the run decided about the scope."""
+        seen.append((context.has_args, paths))
+        return 0
+
+    monkeypatch.setattr(
+        cli,
+        "registered_steps",
+        lambda: (Registered(number=1, name="Python", run=body),),
+    )
+
+    for invocation in (
+        _invocation("--scoped"),
+        _invocation(flags=frozenset({"scoped"})),
+    ):
+        code = cli.main(invocation)
+        captured = capsys.readouterr()
+        assert code == 0
+        assert captured.err == ""
+
+    assert seen == [(True, ()), (True, ())]
+
+
 def test_a_missing_checks_directory_is_one_error_line(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -333,12 +373,12 @@ def test_an_unsupported_global_flag_exits_two(
     assert "--verbose is not supported by nucleus check" in captured.err
 
 
-def test_scoped_is_accepted_and_means_the_whole_repository(
+def test_scoped_is_accepted_in_both_invocation_forms(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """``--scoped`` runs every step, in the argument and dispatch-flag forms."""
+    """``--scoped`` runs every step, whether it arrived as an argument or a flag."""
     _prepare_tree(
         monkeypatch,
         tmp_path,

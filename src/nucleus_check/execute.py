@@ -91,6 +91,7 @@ def execute(
     files: Files,
     timeout: float | None,
     arguments: Sequence[str] = (),
+    scoped: bool = False,
 ) -> Outcome:
     """Run ``step`` and return its verdict.
 
@@ -100,7 +101,9 @@ def execute(
     overrun is reported with the shell runner's message, and ``timeout`` of
     ``None`` sets no deadline. ``arguments`` are the caller's positional paths,
     which a step receives after its own inputs, exactly as ``step-runner.sh``
-    passed ``POSITIONAL_ARGS``.
+    passed ``POSITIONAL_ARGS``. ``scoped`` says the caller asked for a scoped
+    run, so an empty path list means an empty scope rather than a whole-tree
+    run, which is what the shell runner's ``--scoped`` decided.
     """
     started = time.monotonic()
     if step.run is not None:
@@ -111,6 +114,7 @@ def execute(
             files=files,
             timeout=timeout,
             arguments=arguments,
+            scoped=scoped,
             started=started,
         )
     environment = _environment(repo_root, files.nix_config)
@@ -164,6 +168,7 @@ def _execute_python(
     files: Files,
     timeout: float | None,
     arguments: Sequence[str],
+    scoped: bool,
     started: float,
 ) -> Outcome:
     """Run ``step``'s body in this process and return its verdict.
@@ -174,7 +179,7 @@ def _execute_python(
     remaining time and the deadline below stays as the backstop for a body that
     overruns on its own.
     """
-    context = _context(step, repo_root, files, timeout, arguments, started)
+    context = _context(step, repo_root, files, timeout, arguments, scoped, started)
     try:
         code = run(context, tuple(arguments))
     except TimeoutError:
@@ -212,13 +217,16 @@ def _context(
     files: Files,
     timeout: float | None,
     arguments: Sequence[str],
+    scoped: bool,
     started: float,
 ) -> StepContext:
     """Return the context ``step`` receives from the run's prepared state.
 
     The lists are built the way ``src/nucleus_check/scripts/bootstrap.sh`` fills
     them: the caller's paths split by extension, and the prepared whole-tree
-    lists read back from the cache the preparation child wrote.
+    lists read back from the cache the preparation child wrote. ``has_args`` is
+    true for a scoped run even when it named no paths, because an empty scope is
+    still a scope and a step reports it instead of scanning the whole tree.
     """
     return StepContext(
         number=step.number,
@@ -226,7 +234,7 @@ def _context(
         cache=files.cache,
         wave=files.wave,
         nix_config=files.nix_config,
-        has_args=bool(arguments),
+        has_args=scoped or bool(arguments),
         deadline=None if timeout is None else started + timeout,
         shell_paths=_matching(arguments, ".sh"),
         powershell_paths=_matching(arguments, ".ps1"),
