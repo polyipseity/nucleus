@@ -132,6 +132,7 @@ module-name = [
   "nucleus_config",
   "nucleus_gc",
   "nucleus_logs",
+  "nucleus_macos",
   "nucleus_svc",
   "nucleus_test",
   "nucleus_update",

@@ -3,8 +3,8 @@
 # Raycast. Four layers, each covering a vector on its own: disable hotkeys
 # 64/65 as the console user, force the hotkey reload with activateSettings -u,
 # disable indexing with mdutil, and clear the stale /.Spotlight-V100 cache.
-# Hotkey 61 (select next input source) is enabled by
-# macos-configure-input-config.sh; it is not a Spotlight hotkey.
+# Hotkey 61 (select next input source) is enabled by the input-config
+# activation step; it is not a Spotlight hotkey.
 #
 # WHY root system activation rather than user activation: mdutil and launchctl
 # service control are privileged.

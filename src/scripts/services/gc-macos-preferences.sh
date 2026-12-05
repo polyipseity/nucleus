@@ -18,8 +18,7 @@ bash_guard_require 5 1 gc-macos-preferences
 MANAGED_PREF_DOMAINS="${MANAGED_PREF_DOMAINS:-${1:?usage: gc-macos-preferences.sh <space-separated-domains>}}"
 export NIX_STORE_BIN="${NIX_STORE_BIN:-nix}"
 
-# shellcheck source=../../platforms/macOS/scripts/macos-purge-preferences.sh
-. "$SCRIPT_DIR/../../platforms/macOS/scripts/macos-purge-preferences.sh"
+PYTHONPATH="$SCRIPT_DIR/../.." python3 -m nucleus_macos purge_preferences
 
 refresh_cfprefsd
 wait_for_daemons

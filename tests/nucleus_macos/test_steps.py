@@ -1,0 +1,412 @@
+"""One behavioural test per ported macOS activation step."""
+
+import json
+import subprocess
+import sys
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import pytest
+
+from nucleus_macos import (
+    _support,
+    finder_sidebar,
+    gui_env,
+    icloud_exclusions,
+    input_config,
+    launch_services,
+    linearmouse,
+    passwords_defaults,
+    preflight_privacy,
+    purge_preferences,
+    raycast,
+    relaunch_desktop_services,
+    reload_dock,
+    reload_user_preferences,
+    safari_defaults,
+    sf_symbols,
+    spotlight,
+    universal_access,
+)
+
+"""Public API of this test module (empty)."""
+__all__ = ()
+
+"""The ported shell entry points and the module that replaced each."""
+_PORTED = {
+    "macos-configure-finder-sidebar.sh": "finder_sidebar",
+    "macos-configure-icloud-exclusions.sh": "icloud_exclusions",
+    "macos-configure-input-config.sh": "input_config",
+    "macos-configure-launch-services.sh": "launch_services",
+    "macos-configure-linearmouse.sh": "linearmouse",
+    "macos-configure-passwords-defaults.sh": "passwords_defaults",
+    "macos-configure-preflight-privacy.sh": "preflight_privacy",
+    "macos-configure-safari-defaults.sh": "safari_defaults",
+    "macos-configure-spotlight-exclusions.sh": "spotlight",
+    "macos-configure-universal-access.sh": "universal_access",
+    "macos-generate-sf-symbols.sh": "sf_symbols",
+    "macos-install-raycast-aliases.sh": "raycast",
+    "macos-purge-preferences.sh": "purge_preferences",
+    "macos-relaunch-desktop-services.sh": "relaunch_desktop_services",
+    "macos-reload-dock-preference-state.sh": "reload_dock",
+    "macos-reload-user-preference-state.sh": "reload_user_preferences",
+    "macos-set-gui-env.sh": "gui_env",
+}
+
+"""The repository root, from this file's location."""
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+@dataclass
+class Recorded:
+    """The argv sequences a step passed to the process runner."""
+
+    calls: list[tuple[str, ...]] = field(default_factory=list)
+
+
+def record(
+    monkeypatch: pytest.MonkeyPatch,
+    responses: Mapping[str, subprocess.CompletedProcess[str]] | None = None,
+) -> Recorded:
+    """Replace ``_support.run`` with a recorder and return its call log."""
+    recorded = Recorded()
+    answers = {} if responses is None else dict(responses)
+
+    def fake(argv: Sequence[str]) -> subprocess.CompletedProcess[str]:
+        """Record one call and return its canned result."""
+        call = tuple(argv)
+        recorded.calls.append(call)
+        program = Path(call[0]).name
+        if program in answers:
+            return answers[program]
+        return subprocess.CompletedProcess(list(call), 0, "", "")
+
+    monkeypatch.setattr(_support, "run", fake)
+    return recorded
+
+
+def answer(
+    argv: Sequence[str], returncode: int = 0, stdout: str = "", stderr: str = ""
+) -> subprocess.CompletedProcess[str]:
+    """Build one canned child result."""
+    return subprocess.CompletedProcess(list(argv), returncode, stdout, stderr)
+
+
+def test_linearmouse_links_both_locations(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Both LinearMouse config files point at the selected source."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    source = tmp_path / "linearmouse.json"
+    source.write_text("{}", encoding="utf-8")
+    assert linearmouse.run((str(source),)) == 0
+    for relative in linearmouse._CONFIG_DIRS:  # noqa: SLF001 - the contract is these paths
+        link = tmp_path / relative / "linearmouse.json"
+        assert link.is_symlink()
+        assert link.readlink() == source
+    assert linearmouse.run((str(source),)) == 0
+
+
+def test_raycast_creates_and_protects_aliases(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An alias is created once and the immutable flag is set."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    target = tmp_path / "Safari.app"
+    target.mkdir()
+    monkeypatch.setattr(raycast, "_ALIASES", (("Safari (English).app", str(target)),))
+    recorded = record(monkeypatch)
+    assert raycast.run(()) == 0
+    link = tmp_path / "Applications/Nucleus App Aliases/Safari (English).app"
+    assert link.is_symlink()
+    assert recorded.calls == [(_support.CHFLAGS, "-h", "uchg", str(link))]
+    assert raycast.run(()) == 0
+
+
+def test_sf_symbols_writes_sorted_unique(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The generated list filters placeholders, sorts, and does not rewrite."""
+    monkeypatch.setenv("NUCLEUS_USER_ROOT", str(tmp_path))
+    responses = {
+        "plutil": answer(
+            ("plutil",),
+            0,
+            "zzz\n0.circle\n2F45143C03184F9D85936BB967922E8F\n",
+        )
+    }
+    recorded = record(monkeypatch, responses)
+    assert sf_symbols.run(("plutil", "grep", "sort", "cmp")) == 0
+    output = tmp_path / "state/sf-symbols.txt"
+    assert output.read_text(encoding="utf-8") == "0.circle\nzzz\n"
+    assert len(recorded.calls) == 2
+    first = output.stat().st_mtime_ns
+    assert sf_symbols.run(("plutil", "grep", "sort", "cmp")) == 0
+    assert output.stat().st_mtime_ns == first
+
+
+def test_spotlight_marks_directories(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Only directories whose name is configured get the marker."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("SPOTLIGHT_EXCLUDED_DIR_NAMES", "node_modules")
+    wanted = tmp_path / "dev" / "node_modules"
+    other = tmp_path / "dev" / "src"
+    wanted.mkdir(parents=True)
+    other.mkdir()
+    assert spotlight.run(()) == 0
+    assert (wanted / ".metadata_never_index").is_file()
+    assert not (other / ".metadata_never_index").exists()
+    assert spotlight.run(()) == 0
+
+
+def test_icloud_exclusions_sets_xattr(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A matching directory is tagged and its children are not scanned."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    root = tmp_path / "Library/Mobile Documents/root"
+    tagged = root / "skip"
+    tagged.mkdir(parents=True)
+    (tagged / "deep").mkdir()
+    (root / "keep").mkdir()
+    recorded = record(monkeypatch)
+    document = json.dumps(["skip"])
+    roots = json.dumps(["Library/Mobile Documents/root"])
+    assert icloud_exclusions.run(("jq", "find", document, roots)) == 0
+    assert recorded.calls == [
+        (_support.XATTR, "-w", "com.apple.fileprovider.ignore#P", "1", str(tagged))
+    ]
+
+
+def test_launch_services_registers_each_uti(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every UTI reaches ``duti`` in declared order."""
+    recorded = record(monkeypatch)
+    document = json.dumps([{"bundle_id": "com.example.viewer", "utis": ["a", "b"]}])
+    assert launch_services.run(("duti", document)) == 0
+    assert recorded.calls == [
+        ("duti", "-s", "com.example.viewer", "a", "all"),
+        ("duti", "-s", "com.example.viewer", "b", "all"),
+    ]
+
+
+def test_gui_env_composes_path_and_sets_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Managed entries are stripped, then prepend and append are joined once."""
+    monkeypatch.setenv("PATH", "/managed:/usr/bin:/bin")
+    monkeypatch.setattr(gui_env, "_REPO_ROOT_FILE", tmp_path / "repo-root")
+    recorded = record(monkeypatch)
+    assert gui_env.join_path(
+        "/prepend", "/append", "/managed", "/managed:/usr/bin"
+    ) == ("/prepend:/usr/bin:/append")
+    assert gui_env.run(("/prepend", "/append", "/managed", "")) == 0
+    assert recorded.calls == [
+        ("/bin/launchctl", "setenv", "PATH", "/prepend:/usr/bin:/bin:/append")
+    ]
+
+
+def test_reload_user_preferences_activates_settings(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The preference reload is one activateSettings call."""
+    recorded = record(monkeypatch)
+    assert reload_user_preferences.run(()) == 0
+    assert recorded.calls == [(_support.ACTIVATE_SETTINGS, "-u")]
+
+
+def test_finder_sidebar_reconciles(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Managed favorites are added and the reported order is verified."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    mysides = tmp_path / "mysides"
+    mysides.write_text("", encoding="utf-8")
+    mysides.chmod(0o755)
+    document = json.dumps(
+        [
+            {"name": "Projects", "url": "file:///tmp/projects"},
+            {"name": "Notes", "url": "file:///tmp/notes"},
+        ]
+    )
+    recorded = record(
+        monkeypatch, {"mysides": answer(("mysides",), 0, "Projects -> x\nNotes -> y\n")}
+    )
+    assert (
+        finder_sidebar.run((document, "jq", str(mysides), "Projects|Notes", "2")) == 0
+    )
+    assert (str(mysides), "add", "Projects", "file:///tmp/projects") in recorded.calls
+    assert (str(mysides), "add", "Notes", "file:///tmp/notes") in recorded.calls
+
+
+def test_relaunch_desktop_services_refreshes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The desktop services restart before the best-effort reconcile."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    mysides = tmp_path / "mysides"
+    mysides.write_text("", encoding="utf-8")
+    mysides.chmod(0o755)
+    recorded = record(
+        monkeypatch, {"mysides": answer(("mysides",), 0, "Projects -> x\n")}
+    )
+    document = json.dumps([{"name": "Projects", "url": "file:///tmp/projects"}])
+    assert relaunch_desktop_services.run((document, "jq", str(mysides))) == 0
+    assert recorded.calls[0][0] == "/usr/bin/id"
+    assert (str(mysides), "add", "Projects", "file:///tmp/projects") in recorded.calls
+
+
+def test_purge_preferences_deletes_managed_domains(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A healthy store lets the purge remove each variant's plists."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("NIX_STORE_BIN", "nix-store")
+    monkeypatch.setenv("MANAGED_PREF_DOMAINS", "com.example NSGlobalDomain")
+    preferences = tmp_path / "Library/Preferences"
+    by_host = preferences / "ByHost"
+    preferences.mkdir(parents=True)
+    by_host.mkdir()
+    (preferences / "com.example.plist").write_text("", encoding="utf-8")
+    (preferences / ".GlobalPreferences.plist").write_text("", encoding="utf-8")
+    (by_host / "NSGlobalDomain.abc.plist").write_text("", encoding="utf-8")
+    recorded = record(monkeypatch)
+    assert purge_preferences.run(()) == 0
+    assert not (preferences / "com.example.plist").exists()
+    assert not (preferences / ".GlobalPreferences.plist").exists()
+    assert not (by_host / "NSGlobalDomain.abc.plist").exists()
+    assert ("nix-store", "--verify", "--check-contents") in recorded.calls
+
+
+@pytest.mark.skipif(
+    sys.platform != "darwin", reason="plutil and defaults are macOS tools"
+)
+def test_input_config_preserves_value_binding(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An existing value binding survives and a missing entry is seeded."""
+    plist = tmp_path / "full.plist"
+    plist.write_text(_PLIST, encoding="utf-8")
+    monkeypatch.setenv("NUCLEUS_HOTKEY_PLIST", str(plist))
+    monkeypatch.setenv("NUCLEUS_HOTKEY_TMPDIR", str(tmp_path))
+    input_config.enable_symbolic_hotkey("60", input_config._HOTKEYS[0][1])  # noqa: SLF001
+    enabled = _plutil(plist, "AppleSymbolicHotKeys.60.enabled")
+    kind = _plutil(plist, "AppleSymbolicHotKeys.60.value.type")
+    assert enabled == "true"
+    assert kind == "standard"
+
+
+def test_passwords_defaults_writes_keys(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every PassKit key is written with its explicit scalar type."""
+    recorded = record(monkeypatch)
+    assert passwords_defaults.run(()) == 0
+    assert (
+        _support.DEFAULTS,
+        "write",
+        "com.apple.PassKit.policy",
+        "SetupVerificationCodesEnabled",
+        "-bool",
+        "true",
+    ) in recorded.calls
+
+
+def test_safari_defaults_writes_keys(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every Safari key is written with its explicit scalar type."""
+    recorded = record(monkeypatch)
+    assert safari_defaults.run(()) == 0
+    assert (
+        _support.DEFAULTS,
+        "write",
+        "com.apple.Safari",
+        "IncludeDevelopMenu",
+        "-bool",
+        "true",
+    ) in recorded.calls
+
+
+def test_universal_access_writes_keys(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every Accessibility key is written with its explicit scalar type."""
+    recorded = record(monkeypatch)
+    assert universal_access.run(()) == 0
+    assert (
+        _support.DEFAULTS,
+        "write",
+        "com.apple.universalaccess",
+        "cursorSize",
+        "-float",
+        "1.33",
+    ) in recorded.calls
+
+
+def test_preflight_privacy_probes_and_exits_cleanly(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The probe writes and deletes one throwaway key."""
+    recorded = record(monkeypatch)
+    assert preflight_privacy.run(("/repo",)) == 0
+    assert (
+        "/usr/bin/defaults",
+        "write",
+        "com.apple.universalaccess",
+        "NucleusActivationProbe",
+        "-bool",
+        "false",
+    ) in recorded.calls
+    assert (
+        "/usr/bin/defaults",
+        "delete",
+        "com.apple.universalaccess",
+        "NucleusActivationProbe",
+    ) in recorded.calls
+    assert "checking macOS privacy permissions" in capsys.readouterr().out
+
+
+def test_reload_dock_restarts_dock(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The Dock reload is one killall call."""
+    recorded = record(monkeypatch)
+    assert reload_dock.run(()) == 0
+    assert recorded.calls == [(_support.KILLALL, "Dock")]
+
+
+def test_ported_scripts_replaced_by_modules() -> None:
+    """Every ported shell entry point is gone and its module remains."""
+    scripts = _REPO_ROOT / "src/platforms/macOS/scripts"
+    modules = _REPO_ROOT / "src/nucleus_macos"
+    for name, module in _PORTED.items():
+        assert not (scripts / name).exists(), name
+        assert (modules / f"{module}.py").is_file(), module
+
+
+"""A symbolic-hotkey plist with one existing value binding."""
+_PLIST = """<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>AppleSymbolicHotKeys</key>
+  <dict>
+    <key>60</key>
+    <dict>
+      <key>enabled</key><false/>
+      <key>value</key>
+      <dict>
+        <key>parameters</key><array><integer>32</integer><integer>49</integer><integer>262144</integer></array>
+        <key>type</key><string>standard</string>
+      </dict>
+    </dict>
+  </dict>
+</dict>
+</plist>
+"""
+
+
+def _plutil(plist: Path, key: str) -> str:
+    """Read one plist key with the real macOS tool."""
+    completed = subprocess.run(
+        ("/usr/bin/plutil", "-extract", key, "raw", str(plist)),
+        capture_output=True,
+        text=True,
+    )
+    assert completed.returncode == 0
+    return completed.stdout.strip()

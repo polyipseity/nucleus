@@ -13,14 +13,16 @@ SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)"
 # shellcheck source=./test-lib.sh
 . "$SCRIPT_DIR/test-lib.sh"
 
-TARGET="$SCRIPT_DIR/../../src/platforms/macOS/scripts/macos-configure-input-config.sh"
+REPO_ROOT="$SCRIPT_DIR/../.."
+TARGET="$REPO_ROOT/src/platforms/macOS/scripts/macos-configure-input-config.sh"
+MODULE_PY="$REPO_ROOT/src/nucleus_macos/input_config.py"
 
-section 1 "the script invokes no python interpreter"
+section 1 "the shell entry point is replaced by the ported module"
 
-if grep -nE '(^|[^[:alnum:]_])python3?([^[:alnum:]_]|$)' "$TARGET" | grep -vE ':[[:space:]]*#' >/tmp/hotkey-python-hits; then
-  assert_fail "no python invocation remains" "$(cat /tmp/hotkey-python-hits)"
+if [ ! -e "$TARGET" ] && grep -q 'def enable_symbolic_hotkey' "$MODULE_PY"; then
+  assert_pass "the shell entry point is gone and the module owns the writer"
 else
-  assert_pass "no python invocation remains"
+  assert_fail "shell removal" "expected no $TARGET and the Python writer"
 fi
 
 section 2 "the writer preserves and seeds value bindings"
@@ -73,12 +75,11 @@ _run_writer() {
   _dir="$(mktemp -d "$WORK_DIR/run.XXXXXX")"
   cp "$_src" "$_dir/full.plist"
   NUCLEUS_HOTKEY_PLIST="$_dir/full.plist" NUCLEUS_HOTKEY_TMPDIR="$_dir" \
-    bash -c '
-      set -euo pipefail
-      # shellcheck source=/dev/null
-      . "$1"
-      enable_symbolic_hotkey "$2" "$3"
-    ' _ "$TARGET" "$_hotkey" "$SEED"
+    python3 -c 'import sys
+sys.path.insert(0, sys.argv[1])
+from nucleus_macos.input_config import enable_symbolic_hotkey
+enable_symbolic_hotkey(sys.argv[2], sys.argv[3])' \
+    "$REPO_ROOT/src" "$_hotkey" "$SEED"
   printf "%s\n" "$_dir/full.plist"
 }
 

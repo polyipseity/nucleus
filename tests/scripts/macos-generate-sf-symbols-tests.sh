@@ -20,7 +20,7 @@ init_test_state
 ensure_safe_rm_env
 
 REPO_ROOT="$SCRIPT_DIR/../.."
-GENERATOR="$REPO_ROOT/src/platforms/macOS/scripts/macos-generate-sf-symbols.sh"
+MODULE_PY="$REPO_ROOT/src/nucleus_macos/sf_symbols.py"
 SKILL_MD="$REPO_ROOT/.agents/skills/sf-symbols/SKILL.md"
 COMMITTED_LIST="$REPO_ROOT/.agents/skills/sf-symbols/symbols.txt"
 MODULE_NIX="$REPO_ROOT/src/platforms/macOS/modules/default.nix"
@@ -83,7 +83,13 @@ chmod +x "$_fake_bin_dir/plutil"
 trap 'rm -rf "$_fake_bin_dir"' EXIT
 
 _run_generator() {
-  "$GENERATOR" "$_fake_bin_dir/plutil" "$GREP_BIN" "$SORT_BIN" "$CMP_BIN"
+  PYTHONPATH="$REPO_ROOT/src" python3 -m nucleus_macos sf_symbols \
+    "$_fake_bin_dir/plutil" "$GREP_BIN" "$SORT_BIN" "$CMP_BIN"
+}
+
+_run_real_generator() {
+  PYTHONPATH="$REPO_ROOT/src" python3 -m nucleus_macos sf_symbols \
+    /usr/bin/plutil "$GREP_BIN" "$SORT_BIN" "$CMP_BIN"
 }
 
 # --- Tests ---
@@ -171,28 +177,24 @@ test_idempotent() {
 test_generator_contract() {
   section 4 "generator contract"
 
-  if grep -q -- '-extract symbols raw' "$GENERATOR"; then
+  if grep -q '"symbols"' "$MODULE_PY" && grep -q '"raw"' "$MODULE_PY"; then
     assert_pass "generator extracts the symbols dictionary directly"
   else
-    assert_fail "extract recipe" "expected 'plutil -extract symbols raw'"
+    assert_fail "extract recipe" "expected a plutil -extract symbols raw call"
   fi
 
-  # The old recipe is named in the generator's header comment; strip comments
-  # so only real invocations are inspected.
-  if grep -vE '^[[:space:]]*#' "$GENERATOR" | grep -q -- 'plutil -p'; then
+  if grep -q -- 'plutil -p' "$MODULE_PY"; then
     assert_fail "no version noise" "the 'plutil -p' recipe leaks release metadata"
   else
     assert_pass "does not use the leaky 'plutil -p' recipe"
   fi
 
-  local _arg
-  for _arg in _plutil_bin _grep_bin _sort_bin _cmp_bin; do
-    if grep -qE "_${_arg#_}=\"\\\$[0-9]+\"" "$GENERATOR"; then
-      assert_pass "declares $_arg as a positional tool arg"
-    else
-      assert_fail "tool arg $_arg" "expected _${_arg#_}=\"\$N\" in the generator"
-    fi
-  done
+  if grep -q 'def run(argv: Sequence\[str\]) -> int' "$MODULE_PY" &&
+    grep -q 'plutil = argv\[0\]' "$MODULE_PY"; then
+    assert_pass "the generator takes its tools as positional args"
+  else
+    assert_fail "positional tool args" "expected run(argv) and plutil = argv[0]"
+  fi
 }
 
 test_skill_points_at_generated_path() {
@@ -236,10 +238,10 @@ test_activation_wiring() {
     assert_fail "activation entry" "expected macosGenerateSfSymbols in the module"
   fi
 
-  if grep -q 'macos-generate-sf-symbols.sh' "$MODULE_NIX"; then
-    assert_pass "activation entry invokes the generator script"
+  if grep -q 'macosStep "sf_symbols"' "$MODULE_NIX"; then
+    assert_pass "activation entry invokes the ported step"
   else
-    assert_fail "activation script" "expected the generator script path in the module"
+    assert_fail "activation step" "expected macosStep \"sf_symbols\" in the module"
   fi
 }
 
@@ -254,7 +256,7 @@ test_real_framework_extraction() {
   fi
 
   rm -f "$OUT"
-  "$GENERATOR" /usr/bin/plutil "$GREP_BIN" "$SORT_BIN" "$CMP_BIN"
+  _run_real_generator
 
   local count
   count="$(wc -l <"$OUT" | tr -d ' ')"

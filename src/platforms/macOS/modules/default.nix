@@ -154,7 +154,21 @@ let
       sanitizeICloudManagedRoots [ ]
   );
 
-  activationBundle = pkgs.callPackage ../../../modules/lib/script-tree.nix { };
+  # WHY pythonPackages: the ported activation steps live in src/nucleus_macos and
+  # the direct Python calls import them from the bundle's own src/ tree, so the
+  # package must be copied beside the scripts.
+  activationBundle = pkgs.callPackage ../../../modules/lib/script-tree.nix {
+    pythonPackages = [ "nucleus_macos" ];
+  };
+
+  # WHY the store interpreter, not a PATH lookup: Home Manager activation keeps
+  # only /usr/bin on PATH, and /usr/bin/python3 needs Command Line Tools, which
+  # this host deliberately does not install.
+  macosStep =
+    module: args:
+    "PYTHONPATH=${lib.escapeShellArg "${activationBundle}/src"} "
+    + "${lib.escapeShellArg "${pkgs.python3}/bin/python3"} -m nucleus_macos ${module}"
+    + lib.optionalString (args != [ ]) (" " + lib.concatStringsSep " " args);
 in
 lib.mkIf pkgs.stdenv.hostPlatform.isDarwin {
   home.packages = [
@@ -183,11 +197,11 @@ lib.mkIf pkgs.stdenv.hostPlatform.isDarwin {
     '';
 
     macosConfigureInputConfig = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-      "${activationBundle}/src/platforms/macOS/scripts/macos-configure-input-config.sh"
+      ${macosStep "input_config" [ ]}
     '';
 
     macosReloadUserPreferenceState = lib.hm.dag.entryAfter [ "macosConfigureInputConfig" ] ''
-      "${activationBundle}/src/platforms/macOS/scripts/macos-reload-user-preference-state.sh"
+      ${macosStep "reload_user_preferences" [ ]}
     '';
 
     # linearmouse-config
@@ -198,26 +212,29 @@ lib.mkIf pkgs.stdenv.hostPlatform.isDarwin {
     # store paths.
     # check-suppress:config-method: method 1 (writable symlink) -- linearmouse/linearmouse.json deployed via linearmouse-config.sh
     macosConfigureLinearmouse = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-      "${activationBundle}/src/platforms/macOS/scripts/macos-configure-linearmouse.sh" ${lib.escapeShellArg linearmouseConfigFile}
+      ${macosStep "linearmouse" [ (lib.escapeShellArg linearmouseConfigFile) ]}
     '';
 
     macosConfigureLaunchServices = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-      "${activationBundle}/src/platforms/macOS/scripts/macos-configure-launch-services.sh" "${dutiBin}" '${
-        builtins.toJSON [
-          {
-            bundle_id = "com.google.chrome";
-            utis = chromeUTIs;
-          }
-          {
-            bundle_id = "com.aone.keka";
-            utis = kekaUTIs;
-          }
-          {
-            bundle_id = "org.videolan.vlc";
-            utis = vlcUTIs;
-          }
-        ]
-      }'
+      ${macosStep "launch_services" [
+        (lib.escapeShellArg "${dutiBin}")
+        (lib.escapeShellArg (
+          builtins.toJSON [
+            {
+              bundle_id = "com.google.chrome";
+              utis = chromeUTIs;
+            }
+            {
+              bundle_id = "com.aone.keka";
+              utis = kekaUTIs;
+            }
+            {
+              bundle_id = "org.videolan.vlc";
+              utis = vlcUTIs;
+            }
+          ]
+        ))
+      ]}
     '';
 
     # raycast-aliases
@@ -228,7 +245,7 @@ lib.mkIf pkgs.stdenv.hostPlatform.isDarwin {
     # under ~/Applications/Nucleus App Aliases so Spotlight/Raycast can index
     # additional English tokens without changing the system UI language.
     macosInstallRaycastAliases = lib.hm.dag.entryAfter [ "macosConfigureLaunchServices" ] ''
-      "${activationBundle}/src/platforms/macOS/scripts/macos-install-raycast-aliases.sh"
+      ${macosStep "raycast" [ ]}
     '';
 
     # mac-app-util trampolines
@@ -267,7 +284,12 @@ lib.mkIf pkgs.stdenv.hostPlatform.isDarwin {
     # src/users/.
     # Source: https://developer.apple.com/documentation/fileprovider
     macosConfigureIcloudExclusions = lib.hm.dag.entryAfter [ "cloudDrivesSetup" ] ''
-      "${activationBundle}/src/platforms/macOS/scripts/macos-configure-icloud-exclusions.sh" "${pkgs.jq}/bin/jq" "${pkgs.findutils}/bin/find" ${lib.escapeShellArg icloudExcludedDirsJson} ${lib.escapeShellArg icloudManagedRootsJson}
+      ${macosStep "icloud_exclusions" [
+        (lib.escapeShellArg "${pkgs.jq}/bin/jq")
+        (lib.escapeShellArg "${pkgs.findutils}/bin/find")
+        (lib.escapeShellArg icloudExcludedDirsJson)
+        (lib.escapeShellArg icloudManagedRootsJson)
+      ]}
     '';
 
     # macosCheckPrivacyPermissions
@@ -275,7 +297,7 @@ lib.mkIf pkgs.stdenv.hostPlatform.isDarwin {
     # permission text, and continue either way so ungated settings still
     # converge in the same run.
     macosCheckPrivacyPermissions = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-      "${activationBundle}/src/platforms/macOS/scripts/macos-configure-preflight-privacy.sh" "${repoRoot}"
+      ${macosStep "preflight_privacy" [ (lib.escapeShellArg repoRoot) ]}
     '';
 
     # WHY separate from ~/dev: the directory is cross-host provisioning state,
@@ -287,15 +309,25 @@ lib.mkIf pkgs.stdenv.hostPlatform.isDarwin {
     # WHY separate from ~/dev: a Dock refresh is a UI cache reload, and coupling
     # it to dev-tree work would be fake.
     macosReloadDock = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-      "${activationBundle}/src/platforms/macOS/scripts/macos-reload-dock-preference-state.sh"
+      ${macosStep "reload_dock" [ ]}
     '';
 
     macosConfigureFinderSidebar = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-      "${activationBundle}/src/platforms/macOS/scripts/macos-configure-finder-sidebar.sh" ${lib.escapeShellArg (builtins.toJSON finderSidebar.finderSidebarManagedFavorites)} "${pkgs.jq}/bin/jq" "${pkgs.mysides}/bin/mysides" ${lib.escapeShellArg finderSidebar.finderSidebarExpectedOrder} ${toString finderSidebar.finderSidebarManagedCount}
+      ${macosStep "finder_sidebar" [
+        (lib.escapeShellArg (builtins.toJSON finderSidebar.finderSidebarManagedFavorites))
+        (lib.escapeShellArg "${pkgs.jq}/bin/jq")
+        (lib.escapeShellArg "${pkgs.mysides}/bin/mysides")
+        (lib.escapeShellArg finderSidebar.finderSidebarExpectedOrder)
+        (toString finderSidebar.finderSidebarManagedCount)
+      ]}
     '';
 
     macosRelaunchDesktopServices = lib.hm.dag.entryAfter [ "macosConfigureFinderSidebar" ] ''
-      "${activationBundle}/src/platforms/macOS/scripts/macos-relaunch-desktop-services.sh" ${lib.escapeShellArg (builtins.toJSON finderSidebar.finderSidebarManagedFavorites)} "${pkgs.jq}/bin/jq" "${pkgs.mysides}/bin/mysides"
+      ${macosStep "relaunch_desktop_services" [
+        (lib.escapeShellArg (builtins.toJSON finderSidebar.finderSidebarManagedFavorites))
+        (lib.escapeShellArg "${pkgs.jq}/bin/jq")
+        (lib.escapeShellArg "${pkgs.mysides}/bin/mysides")
+      ]}
     '';
 
     macosVerifyArchivingStack =
@@ -316,7 +348,12 @@ lib.mkIf pkgs.stdenv.hostPlatform.isDarwin {
     # attribute (nixpkgs.aarch64-darwin lacks `plutil`), so it is passed as its
     # stable absolute path; grep, sort, and cmp are store paths.
     macosGenerateSfSymbols = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-      "${activationBundle}/src/platforms/macOS/scripts/macos-generate-sf-symbols.sh" "/usr/bin/plutil" "${pkgs.gnugrep}/bin/grep" "${pkgs.coreutils}/bin/sort" "${pkgs.diffutils}/bin/cmp"
+      ${macosStep "sf_symbols" [
+        (lib.escapeShellArg "/usr/bin/plutil")
+        (lib.escapeShellArg "${pkgs.gnugrep}/bin/grep")
+        (lib.escapeShellArg "${pkgs.coreutils}/bin/sort")
+        (lib.escapeShellArg "${pkgs.diffutils}/bin/cmp")
+      ]}
     '';
   };
 
@@ -328,15 +365,15 @@ lib.mkIf pkgs.stdenv.hostPlatform.isDarwin {
       # WHY terminal-activations (last resort): the PassKit daemon reverts writes
       # made during darwin-rebuild switch, so the .policy domain values only
       # persist from a live user-terminal context.
-      command = "${activationBundle}/src/platforms/macOS/scripts/macos-configure-passwords-defaults.sh";
+      command = macosStep "passwords_defaults" [ ];
       order = 55;
     };
     macos-configure-safari-defaults = {
-      command = "${activationBundle}/src/platforms/macOS/scripts/macos-configure-safari-defaults.sh";
+      command = macosStep "safari_defaults" [ ];
       order = 50;
     };
     macos-configure-universal-access = {
-      command = "${activationBundle}/src/platforms/macOS/scripts/macos-configure-universal-access.sh";
+      command = macosStep "universal_access" [ ];
       order = 20;
     };
   };
