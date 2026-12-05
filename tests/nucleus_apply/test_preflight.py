@@ -42,14 +42,14 @@ def test_the_live_checkout_is_not_re_execed_from_itself(
     called: list[tuple[object, ...]] = []
     monkeypatch.setattr(preflight.os, "execv", lambda *a: called.append(a))
     monkeypatch.setattr(preflight, "__file__", str(live.parent / "preflight.py"))
-    preflight.ensure_live_checkout(tmp_path)
+    preflight.ensure_live_checkout(tmp_path, ())
     assert called == []
 
 
-def test_a_foreign_package_re_execs_from_the_checkout(
+def _foreign_package(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A store snapshot hands the command to the checkout's package."""
+) -> list[list[str]]:
+    """Plant a checkout marker beside a foreign running package and capture execv."""
     live = tmp_path / "src" / "nucleus_apply" / "__init__.py"
     live.parent.mkdir(parents=True)
     live.write_text("", encoding="utf-8")
@@ -57,17 +57,45 @@ def test_a_foreign_package_re_execs_from_the_checkout(
     elsewhere.mkdir(parents=True)
     (elsewhere / "__init__.py").write_text("", encoding="utf-8")
     (elsewhere / "preflight.py").write_text("", encoding="utf-8")
-    called: list[tuple[object, ...]] = []
-    monkeypatch.setattr(preflight.os, "execv", lambda *a: called.append(a))
+    called: list[list[str]] = []
+    monkeypatch.setattr(preflight.os, "execv", lambda path, argv: called.append(argv))
     monkeypatch.setattr(preflight, "__file__", str(elsewhere / "preflight.py"))
-    monkeypatch.setattr(preflight.sys, "argv", ["nucleus", "apply", "--help"])
-    preflight.ensure_live_checkout(tmp_path)
+    return called
+
+
+def test_a_foreign_package_re_execs_from_the_checkout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A store snapshot hands the command to the checkout's package."""
+    called = _foreign_package(tmp_path, monkeypatch)
+    preflight.ensure_live_checkout(tmp_path, ("status", "--json"))
     assert len(called) == 1
-    path, arguments = called[0]
-    assert path == sys.executable
-    assert isinstance(arguments, list)
+    arguments = called[0]
+    assert arguments[0] == sys.executable
     assert arguments[3] == str(tmp_path)
-    assert arguments[4:] == ["--help"]
+    assert arguments[4:] == ["status", "--json"]
+
+
+def test_a_leading_flag_survives_the_re_exec(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The first argument is replayed even when it is a flag and not a subcommand."""
+    called = _foreign_package(tmp_path, monkeypatch)
+    monkeypatch.setattr(preflight.sys, "argv", ["nucleus", "apply", "--help"])
+    preflight.ensure_live_checkout(tmp_path, ("--no-health-check",))
+    assert called[0][4:] == ["--no-health-check"]
+
+
+def test_the_re_exec_does_not_slice_the_process_argv(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A shim-shaped ``sys.argv`` cannot shift the arguments it replays."""
+    called = _foreign_package(tmp_path, monkeypatch)
+    monkeypatch.setattr(
+        preflight.sys, "argv", ["-c", "/repo/src", "--vm-setup", "--help"]
+    )
+    preflight.ensure_live_checkout(tmp_path, ("--vm-setup",))
+    assert called[0][4:] == ["--vm-setup"]
 
 
 def test_a_missing_checkout_package_keeps_running(
@@ -76,7 +104,7 @@ def test_a_missing_checkout_package_keeps_running(
     """A checkout without the package is left to run what is installed."""
     called: list[tuple[object, ...]] = []
     monkeypatch.setattr(preflight.os, "execv", lambda *a: called.append(a))
-    preflight.ensure_live_checkout(tmp_path)
+    preflight.ensure_live_checkout(tmp_path, ())
     assert called == []
 
 

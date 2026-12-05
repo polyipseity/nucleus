@@ -129,12 +129,13 @@ class _HistoryState:
     def record_failure(self) -> None:
         """Record one failed apply at the phase in flight, best effort.
 
-        WHY nothing is reported: the script is already exiting with the failure
-        that matters, and the shell suppressed the recording error the same way.
+        WHY nothing is reported: the run is already ending with the failure that
+        matters, and a record that cannot be written must not replace it. The
+        shell suppressed the same write.
         """
         try:
             history.record("failure", self.phase, self.root, self.host, self.user)
-        except history.HistoryError:
+        except history.HistoryError, OSError:
             return
         self.recorded = True
 
@@ -154,7 +155,7 @@ def main(invocation: Invocation) -> int:
         preflight.ensure_not_root()
         root = env.repository_root()
         os.environ["NUCLEUS_REPO_ROOT"] = str(root)
-        preflight.ensure_live_checkout(root)
+        preflight.ensure_live_checkout(root, invocation.args)
         env.ensure_environment(root)
         return _dispatch(invocation)
     except ApplyError as error:
@@ -243,7 +244,6 @@ def _status(arguments: Sequence[str]) -> int:
     """Print the apply history, newest record first."""
     as_json = False
     requested = ""
-    explicit = False
     index = 0
     while index < len(arguments):
         token = arguments[index]
@@ -258,13 +258,15 @@ def _status(arguments: Sequence[str]) -> int:
                     console.error("status: --history requires a value")
                 index += 1
                 requested = arguments[index]
-                explicit = bool(requested)
             case _ if token.startswith("--history="):
                 requested = token.removeprefix("--history=")
-                explicit = bool(requested)
             case _:
                 console.error(f"status: unsupported argument '{token}'")
         index += 1
+    # WHY emptiness means absent: the shell tests `[ -n "$_ds_history_n" ]`, so
+    # `--history=` and `--history ''` fall back to the newest record instead of
+    # failing the integer check.
+    explicit = requested != ""
     if explicit and not requested.isdigit():
         console.error("status: --history requires a non-negative integer")
     count = int(requested) if explicit else 1
@@ -318,7 +320,12 @@ def _apply(arguments: Sequence[str]) -> int:
 
 
 def _with_signals(run: _HistoryState, phases: Callable[[], None]) -> int:
-    """Run ``phases`` with the shell's failure record and signal statuses."""
+    """Run ``phases`` with the shell's failure record and signal statuses.
+
+    The record is the shell's exit trap: any run that ends without a success
+    record leaves a failure behind, so an exception neither branch below names
+    is recorded too instead of exiting untracked.
+    """
     previous = {
         number: signal.signal(number, _raise_for(number))
         for number in (signal.SIGINT, signal.SIGTERM)
@@ -328,12 +335,11 @@ def _with_signals(run: _HistoryState, phases: Callable[[], None]) -> int:
     except ApplyError as error:
         if not error.reported and str(error):
             _write_error(str(error))
-        _finish(run)
         return error.code
     except _Interrupted as interruption:
-        _finish(run)
         return interruption.status
     finally:
+        _finish(run)
         for number, handler in previous.items():
             signal.signal(number, handler)
     return 0
@@ -375,7 +381,7 @@ def _darwin(run: _HistoryState, options: _Options) -> None:
         rebuild.rebuild(run.root, as_root=True, app="darwin-rebuild", flake="MacBook")
         gates.repair(run.root, run.host, cleared)
         run.phase = "post-apply"
-        _post_rebuild(run, "sudo", "MacBook")
+        _post_rebuild(run, options, "sudo", "MacBook")
     finally:
         if started:
             preflight.stop_linux_builder(run.root)
@@ -401,7 +407,7 @@ def _linux(run: _HistoryState, options: _Options) -> None:
             rebuild.rebuild(run.root, as_root=True, app="nixos-rebuild", flake="NixOS")
             gates.repair(run.root, run.host, cleared)
             run.phase = "post-apply"
-            _post_rebuild(run, "sudo", "NixOS")
+            _post_rebuild(run, options, "sudo", "NixOS")
         finally:
             if keepalive is not None:
                 keepalive.stop()
@@ -413,7 +419,7 @@ def _linux(run: _HistoryState, options: _Options) -> None:
     rebuild.switch(run.root, as_root=False, app="home-manager", flake=user)
     gates.repair(run.root, run.host, cleared)
     run.phase = "post-apply"
-    _post_rebuild(run, "user", "NixOS")
+    _post_rebuild(run, options, "user", "NixOS")
 
 
 def _pre_rebuild(run: _HistoryState, options: _Options) -> None:
@@ -429,13 +435,22 @@ def _pre_rebuild(run: _HistoryState, options: _Options) -> None:
     rebuild.pin_devshell(run.root)
 
 
-def _post_rebuild(run: _HistoryState, trust: str, manual_host: str) -> None:
+def _post_rebuild(
+    run: _HistoryState, options: _Options, trust: str, manual_host: str
+) -> None:
     """Run the phases that follow the rebuild, ending with the success record."""
     rebuild.install_repo_root(run.root, run.host)
     terminal.run(env.user_root())
     _prek_hooks(run.root)
     _caddy_trust(run.root, trust)
-    outcome = post_apply.run(run.root, manual_host=manual_host)
+    outcome = post_apply.run(
+        run.root,
+        ai_sync=options.ai_sync,
+        replica_sync=options.replica_sync,
+        vm_sync=options.vm_sync,
+        vm_setup=options.vm_setup,
+        manual_host=manual_host,
+    )
     if not outcome.ok:
         run.phase = f"post-apply:{','.join(outcome.failed)}"
         raise ApplyError("", 1)

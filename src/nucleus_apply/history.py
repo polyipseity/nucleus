@@ -71,9 +71,6 @@ _RECORD_KEYS = (
 """The default retention count when the config file says nothing."""
 _DEFAULT_LIMIT = 256
 
-"""The runtime config file that may carry ``applyHistoryLimit``."""
-_CONFIG_RELATIVE = Path(".local") / "state" / "nucleus" / "config.json"
-
 """The message ``status`` prints when the file holds no record."""
 NO_HISTORY = "No apply history yet."
 
@@ -89,7 +86,7 @@ def history_path() -> Path:
 
 def limit() -> int:
     """Return the retention count, where ``0`` disables writes and negative is unlimited."""
-    path = Path.home() / _CONFIG_RELATIVE
+    path = env.config_path()
     if not path.is_file():
         return _DEFAULT_LIMIT
     document = _object(jsonio.read(path))
@@ -182,7 +179,9 @@ def latest_human() -> str:
 def entries_human(count: int) -> str:
     """Return the newest ``count`` records, most recent first, one block each."""
     entries = read_entries()
-    if not entries:
+    # WHY the no-history line: the shell takes `reverse | .[0:$n]`, so a count
+    # below one selects nothing and prints the same line an empty file prints.
+    if count < 1 or not entries:
         return f"{NO_HISTORY}\n"
     newest = list(reversed(entries))[:count]
     return "\n\n".join(_human(entry) for entry in newest) + "\n"

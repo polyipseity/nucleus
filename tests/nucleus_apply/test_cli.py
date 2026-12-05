@@ -130,12 +130,46 @@ def test_status_history_selects_the_newest_records(
     assert payload.count('"phase":"rebuild"') == 1
 
 
-def test_darwin_runs_every_phase_in_order(
-    empty_history: Path, monkeypatch: pytest.MonkeyPatch
+def test_status_history_zero_prints_the_no_history_line(
+    empty_history: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The macOS run is keys, health, pins, gates, rebuild, repair, post-apply."""
+    """``--history 0`` selects no records and prints the shell's no-history line."""
+    history.record("failure", "rebuild", Path("/nonexistent"), "MacBook", "admin")
+    assert cli.main(_invocation("status", "--history", "0")) == 0
+    assert capsys.readouterr().out == "No apply history yet.\n"
+
+
+@pytest.mark.parametrize(
+    "args", (("status", "--history="), ("status", "--history", ""))
+)
+def test_an_empty_history_value_falls_back_to_the_newest_record(
+    args: tuple[str, ...], empty_history: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An empty value counts as absent, so the newest record prints and status is 0."""
+    history.record("failure", "preflight", Path("/nonexistent"), "MacBook", "admin")
+    history.record("failure", "rebuild", Path("/nonexistent"), "MacBook", "admin")
+    assert cli.main(_invocation(*args)) == 0
+    out = capsys.readouterr().out
+    assert "phase: rebuild" in out
+    assert "phase: preflight" not in out
+
+
+def test_the_newest_history_value_wins(
+    empty_history: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The last ``--history`` value decides, so a trailing empty one is absent."""
+    history.record("failure", "preflight", Path("/nonexistent"), "MacBook", "admin")
+    history.record("failure", "rebuild", Path("/nonexistent"), "MacBook", "admin")
+    assert cli.main(_invocation("status", "--history=1", "--history=")) == 0
+    assert "phase: rebuild" in capsys.readouterr().out
+
+
+def _stub_darwin(
+    monkeypatch: pytest.MonkeyPatch, root: Path, user_root: Path
+) -> tuple[list[str], list[dict[str, object]]]:
+    """Stub every macOS phase, returning the order and the post-apply keywords."""
     order: list[str] = []
-    root = empty_history.parent / "repo"
+    delivered: list[dict[str, object]] = []
     (root / "src" / "scripts" / "services").mkdir(parents=True)
     monkeypatch.setattr(cli, "_keepalive", lambda: None)
     monkeypatch.setattr(
@@ -167,15 +201,27 @@ def test_darwin_runs_every_phase_in_order(
     monkeypatch.setattr(cli.terminal, "run", lambda r: order.append("terminal"))
     monkeypatch.setattr(cli, "_prek_hooks", lambda r: order.append("prek"))
     monkeypatch.setattr(cli, "_caddy_trust", lambda r, m: order.append("caddy"))
-    monkeypatch.setattr(
-        cli.post_apply,
-        "run",
-        lambda r, **k: order.append("post-apply") or cli.post_apply.PostApply(True, ()),
-    )
+
+    def fake_post_apply(r: Path, **options: object) -> cli.post_apply.PostApply:
+        """Record which keywords the post-apply run received."""
+        order.append("post-apply")
+        delivered.append(options)
+        return cli.post_apply.PostApply(True, ())
+
+    monkeypatch.setattr(cli.post_apply, "run", fake_post_apply)
     monkeypatch.setattr(cli.platform, "system", lambda: "Darwin")
     monkeypatch.setattr(cli.env, "repository_root", lambda: root)
     monkeypatch.setattr(cli.env, "host_name", lambda: "MacBook")
-    monkeypatch.setattr(cli.env, "user_root", lambda: empty_history)
+    monkeypatch.setattr(cli.env, "user_root", lambda: user_root)
+    return order, delivered
+
+
+def test_darwin_runs_every_phase_in_order(
+    empty_history: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The macOS run is keys, health, pins, gates, rebuild, repair, post-apply."""
+    root = empty_history.parent / "repo"
+    order, delivered = _stub_darwin(monkeypatch, root, empty_history)
     assert cli.main(_invocation()) == 0
     assert order == [
         "keys",
@@ -194,6 +240,53 @@ def test_darwin_runs_every_phase_in_order(
         "caddy",
         "post-apply",
     ]
+    assert delivered == [
+        {
+            "ai_sync": True,
+            "replica_sync": False,
+            "vm_sync": True,
+            "vm_setup": False,
+            "manual_host": "MacBook",
+        }
+    ]
+
+
+def test_darwin_delivers_every_sync_flag_to_the_post_apply_steps(
+    empty_history: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The four sync flags reach the post-apply run instead of dying in the parser."""
+    root = empty_history.parent / "repo"
+    _, delivered = _stub_darwin(monkeypatch, root, empty_history)
+    assert (
+        cli.main(
+            _invocation("--no-ai-sync", "--replica-sync", "--vm-setup", "--no-vm-sync")
+        )
+        == 0
+    )
+    assert delivered == [
+        {
+            "ai_sync": False,
+            "replica_sync": True,
+            "vm_sync": False,
+            "vm_setup": True,
+            "manual_host": "MacBook",
+        }
+    ]
+
+
+def test_an_escaping_error_is_recorded_as_a_failure(empty_history: Path) -> None:
+    """An exception the signal and apply branches do not name still leaves a record."""
+    run = cli._HistoryState(root=Path("/nonexistent"), host="MacBook", user="admin")
+
+    def phases() -> None:
+        """Fail the way an unexpected operating-system error does."""
+        raise OSError("disk gone")
+
+    with pytest.raises(OSError):
+        cli._with_signals(run, phases)
+    entry = history.read_entries()[-1]
+    assert entry["result"] == "failure"
+    assert entry["phase"] == "preflight"
 
 
 @pytest.mark.parametrize(
@@ -202,6 +295,10 @@ def test_darwin_runs_every_phase_in_order(
         (("status", "--history"), "status: --history requires a value\n"),
         (
             ("status", "--history", "two"),
+            "status: --history requires a non-negative integer\n",
+        ),
+        (
+            ("status", "--history", " "),
             "status: --history requires a non-negative integer\n",
         ),
         (("status", "--nope"), "status: unsupported argument '--nope'\n"),

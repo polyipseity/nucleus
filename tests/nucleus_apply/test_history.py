@@ -174,6 +174,22 @@ def test_multiple_entries_are_newest_first_and_blank_line_separated(
     assert text.endswith("\n")
 
 
+def test_a_zero_or_negative_count_prints_the_no_history_line(roots: Path) -> None:
+    """A count below one selects no records, the same as an empty history file."""
+    _record("failure", "rebuild")
+    assert history.entries_human(0) == f"{history.NO_HISTORY}\n"
+    assert history.entries_human(-1) == f"{history.NO_HISTORY}\n"
+
+
+def test_a_zero_count_still_reports_a_corrupt_line(roots: Path) -> None:
+    """The file is read before the count short-circuits, as the shell does."""
+    path = history.history_path()
+    path.parent.mkdir(parents=True)
+    path.write_text("not json\n", encoding="utf-8")
+    with pytest.raises(history.HistoryError, match="line 1"):
+        history.entries_human(0)
+
+
 def test_a_corrupt_line_raises_with_its_line_number(roots: Path) -> None:
     """A line that is not a JSON object names the line it broke on."""
     path = history.history_path()
@@ -181,3 +197,14 @@ def test_a_corrupt_line_raises_with_its_line_number(roots: Path) -> None:
     path.write_text('{"ok":1}\nnot json\n', encoding="utf-8")
     with pytest.raises(history.HistoryError, match="line 2"):
         history.read_entries()
+
+
+def test_the_retention_limit_is_read_through_the_config_resolver(
+    roots: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Retention follows ``env.config_path``, not a path this module builds itself."""
+    config = tmp_path / "elsewhere" / "config.json"
+    config.parent.mkdir()
+    config.write_text('{"applyHistoryLimit":7}', encoding="utf-8")
+    monkeypatch.setattr(history.env, "config_path", lambda: config)
+    assert history.limit() == 7

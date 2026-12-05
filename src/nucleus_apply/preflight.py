@@ -7,6 +7,7 @@ run the phase code frozen at build time rather than the checkout being applied.
 
 import os
 import sys
+from collections.abc import Sequence
 from pathlib import Path
 
 from nucleus.core import process
@@ -27,8 +28,9 @@ _LABEL = "apply"
 """The bootstrap that imports the live checkout's package instead of the running one."""
 _BOOTSTRAP = """import sys
 sys.path.insert(0, sys.argv[1] + "/src")
-from nucleus import main
-raise SystemExit(main(sys.argv[2:]))
+from nucleus import Invocation
+from nucleus_apply import main
+raise SystemExit(main(Invocation("apply", tuple(sys.argv[2:]), frozenset(), {})))
 """
 
 """The package file that proves the checkout carries the ported command."""
@@ -45,15 +47,23 @@ def ensure_not_root() -> None:
         raise console.ApplyError("", 1)
 
 
-def ensure_live_checkout(root: Path) -> None:
-    """Re-exec from the checkout's own package so the applied tree is the running code."""
+def ensure_live_checkout(root: Path, arguments: Sequence[str]) -> None:
+    """Re-exec from the checkout's own package so the applied tree is the running code.
+
+    ``arguments`` are this command's arguments, in the order the caller gave
+    them. The child replays exactly that list, so a leading flag survives the
+    handover. Reading ``sys.argv`` instead cannot work, because the entry points
+    onto this module lay their arguments out differently: the ``nucleus``
+    console script puts the command name at ``sys.argv[1]``, while the
+    ``python3 -c`` shims put a source path there and no command name at all.
+    """
     live = root / _LIVE_MARKER
     running = Path(__file__).resolve().with_name("__init__.py")
     if not live.is_file() or live.resolve() == running:
         return
     os.execv(
         sys.executable,
-        [sys.executable, "-c", _BOOTSTRAP, str(root), *sys.argv[2:]],
+        [sys.executable, "-c", _BOOTSTRAP, str(root), *arguments],
     )
 
 

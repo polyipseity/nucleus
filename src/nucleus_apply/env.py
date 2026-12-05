@@ -19,6 +19,7 @@ from nucleus_apply.console import ApplyError
 __all__ = (
     "DEFAULT_HEALTH_MIN_FREE_BYTES",
     "PIN_ENV",
+    "config_path",
     "ensure_environment",
     "host_name",
     "is_root",
@@ -60,6 +61,9 @@ _NIX_CONFIG_BASE = "experimental-features = nix-command flakes"
 
 """The line that disables Nix automatic GC; see ``merge_nix_config`` in ``lib.sh``."""
 _NIX_CONFIG_MIN_FREE = "min-free = 0"
+
+"""The runtime config file, from ``$HOME`` to ``nucleus-config``'s location."""
+_CONFIG_RELATIVE = Path(".local") / "state" / "nucleus" / "config.json"
 
 
 def host_name() -> str:
@@ -125,6 +129,17 @@ def machine_age_key_path(root: Path) -> Path:
     if override:
         return Path(override)
     return system_log_dir(root).parent / "sops" / "age" / "machine.txt"
+
+
+def config_path() -> Path:
+    """Return the runtime config file ``nucleus-config`` reads and writes.
+
+    WHY the same relative path on every host: ``scripts/config.sh`` and
+    ``scripts/config.ps1`` pin one canonical location so automation that reads
+    the documented path finds the file on macOS, NixOS, and Windows alike, and
+    ``apply_history_get_limit`` in ``lib/apply-history.sh`` reads the same one.
+    """
+    return Path.home() / _CONFIG_RELATIVE
 
 
 def merge_nix_config(base: str = _NIX_CONFIG_BASE) -> str:
