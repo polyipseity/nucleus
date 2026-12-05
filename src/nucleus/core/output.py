@@ -23,6 +23,7 @@ __all__ = (
     "Style",
     "emit",
     "format_message",
+    "format_step_marker",
     "palette",
     "write_json",
 )
@@ -165,6 +166,19 @@ def format_message(
         parts.append(f"{marker}{': ' if level in _COLON_MARKERS else ' '}")
     parts.append(message)
     return "".join(parts)
+
+
+def format_step_marker(
+    number: int, content: str, *, paint: Palette | None = None
+) -> str:
+    """Return one F2 line: a dim ``[step NN]`` marker then a space and ``content``.
+
+    The number is zero-padded to two digits, and the content stays plain, as the
+    step runner in ``src/scripts/lib/step-runner.sh`` writes its marker prefix.
+    """
+    active = paint if paint is not None else palette()
+    marker = _paint(active.stdout_enabled, Style.DIM, f"[step {number:02d}]")
+    return f"{marker} {content}"
 
 
 def emit(
