@@ -1,10 +1,12 @@
 """Tests for step 10: generated completions and the inventories they feed."""
 
 import json
+from collections.abc import Mapping
 from pathlib import Path
 
 import pytest
 
+from nucleus.core.jsonio import JSON
 from nucleus_check.checks import completions_fresh
 from nucleus_check.registration import StepContext
 from tests.nucleus_check._steps import completed, make_context, stub_run
@@ -86,7 +88,7 @@ def _write(path: Path, text: str) -> Path:
     return path
 
 
-def _spec(flags: tuple[str, ...], windows: tuple[str, ...] = ()) -> dict[str, object]:
+def _spec(flags: tuple[str, ...], windows: tuple[str, ...] = ()) -> JSON:
     """Return a spec with one app and the given POSIX and Windows flag spellings."""
     return {
         "apps": [
@@ -94,14 +96,24 @@ def _spec(flags: tuple[str, ...], windows: tuple[str, ...] = ()) -> dict[str, ob
                 "name": "demo",
                 "globalFlags": [{"long": flag} for flag in flags],
                 "subcommands": [
-                    {"name": "run", "flags": [{"long": flag} for flag in windows]}
+                    {
+                        "name": "run",
+                        "flags": [
+                            {"long": flag, "platforms": ["windows"]} for flag in windows
+                        ],
+                    }
                 ],
             }
         ]
     }
 
 
-def _tree(tmp_path: Path, *, flags: tuple[str, ...] = ("--help", "--flag")) -> Path:
+def _tree(
+    tmp_path: Path,
+    *,
+    flags: tuple[str, ...] = ("--help", "--flag"),
+    windows: tuple[str, ...] = (),
+) -> Path:
     """Write a whole fixture repository and return its root."""
     _write(
         tmp_path / "src/modules/completions/nucleus-apps.json",
@@ -109,7 +121,7 @@ def _tree(tmp_path: Path, *, flags: tuple[str, ...] = ("--help", "--flag")) -> P
     )
     _write(
         tmp_path / "src/modules/completions/nucleus-cli-spec.json",
-        json.dumps(_spec(flags)),
+        json.dumps(_spec(flags, windows)),
     )
     _write(tmp_path / "src/scripts/completions/gen-completions.sh", _GENERATOR)
     _write(tmp_path / "expected/_nucleus-demo", _ZSH_BODY)
@@ -129,6 +141,14 @@ def _lines(capsys: pytest.CaptureFixture[str]) -> tuple[list[str], list[str]]:
     """Return the stdout and stderr lines written so far."""
     captured = capsys.readouterr()
     return captured.out.splitlines(), captured.err.splitlines()
+
+
+def _app(entries: tuple[JSON, ...], index: int) -> Mapping[str, JSON]:
+    """Return the spec app at ``index`` as an object, failing loudly when it is not."""
+    body = completions_fresh._object(entries[index])
+    if body is None:
+        raise ValueError(f"spec app {index} is not a JSON object")
+    return body
 
 
 def test_a_fresh_tree_passes(
@@ -174,21 +194,24 @@ def test_a_stale_generated_file_fails(
 def test_a_missing_generated_file_fails(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A command with no checked-in zsh file fails before the inventory phase."""
+    """A command with no checked-in zsh file fails before any comparison."""
     root = _tree(tmp_path)
     (root / "src/modules/completions/zsh/_nucleus-demo").unlink()
 
     assert completions_fresh.run(_context(root), ()) == 1
 
     _, err = _lines(capsys)
-    assert any("generated completions are stale" in line for line in err)
-    assert not any("missing zsh completion file" in line for line in err)
+    assert (
+        "[step 10] check: error: missing zsh completion file "
+        "src/modules/completions/zsh/_nucleus-demo"
+    ) in err
+    assert not any("generated completions are stale" in line for line in err)
 
 
 def test_a_failing_generator_is_reported(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The generator's own error reaches the step, which still names the fix."""
+    """A generator that exits non-zero is its own failure, not stale output."""
     root = _tree(tmp_path)
     _write(
         root / "src/scripts/completions/gen-completions.sh",
@@ -199,7 +222,30 @@ def test_a_failing_generator_is_reported(
 
     _, err = _lines(capsys)
     assert "[step 10] boom" in err
-    assert any("generated completions are stale" in line for line in err)
+    assert (
+        "[step 10] check: error: src/scripts/completions/gen-completions.sh "
+        "--check failed (exit 1): boom"
+    ) in err
+    assert not any("generated completions are stale" in line for line in err)
+
+
+def test_a_generator_without_its_own_error_still_names_the_exit(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A generator that exits without a word still reports how it ended."""
+    root = _tree(tmp_path)
+    _write(
+        root / "src/scripts/completions/gen-completions.sh",
+        "#!/usr/bin/env bash\nexit 3\n",
+    )
+
+    assert completions_fresh.run(_context(root), ()) == 1
+
+    _, err = _lines(capsys)
+    assert (
+        "[step 10] check: error: src/scripts/completions/gen-completions.sh "
+        "--check failed (exit 3)"
+    ) in err
 
 
 def test_a_cached_ok_result_is_reused(
@@ -337,7 +383,7 @@ def test_a_missing_zsh_file_is_reported(
     root = _tree(tmp_path)
     (root / "src/modules/completions/zsh/_nucleus-demo").unlink()
 
-    assert completions_fresh._inventories(_context(root), ("demo",), ("demo",)) is False
+    assert completions_fresh._generated_matches(_context(root), ("demo",)) is False
 
     _, err = _lines(capsys)
     assert (
@@ -356,7 +402,7 @@ def test_a_missing_completer_is_reported(
         "$nucleusDemoFlags = @('--help')\n",
     )
 
-    assert completions_fresh._inventories(_context(root), ("demo",), ("demo",)) is False
+    assert completions_fresh._inventories(_context(root), ("demo",)) is False
 
     _, err = _lines(capsys)
     assert any("missing pwsh completer entry for nucleus-demo" in line for line in err)
@@ -374,7 +420,7 @@ def test_a_missing_flag_inventory_is_reported(
         "}\n",
     )
 
-    assert completions_fresh._inventories(_context(root), ("demo",), ("demo",)) is False
+    assert completions_fresh._inventories(_context(root), ("demo",)) is False
 
     _, err = _lines(capsys)
     assert any(
@@ -393,7 +439,7 @@ def test_a_referenced_inventory_nothing_defines_is_reported(
         _PROFILE + "\n$nucleusGhostFlags\n",
     )
 
-    assert completions_fresh._inventories(_context(root), ("demo",), ("demo",)) is False
+    assert completions_fresh._inventories(_context(root), ("demo",)) is False
 
     _, err = _lines(capsys)
     assert (
@@ -417,12 +463,7 @@ def test_the_pascal_spelling_covers_hyphens(
         + "$nucleusDemoToolFlags = @('--help')\n",
     )
 
-    assert (
-        completions_fresh._inventories(
-            _context(root), ("demo", "demo-tool"), ("demo", "demo-tool")
-        )
-        is True
-    )
+    assert completions_fresh._inventories(_context(root), ("demo", "demo-tool")) is True
     assert _lines(capsys)[1] == []
 
 
@@ -521,7 +562,33 @@ def test_a_context_dependent_provider_without_a_service_is_skipped(
     )
 
     assert completions_fresh._providers(_context(root), ("demo",)) is True
-    assert _lines(capsys)[1] == []
+
+    out, err = _lines(capsys)
+    assert err == []
+    assert any(
+        "nucleus-demo: skipped provider (no service answers --list-endpoints)" in line
+        for line in out
+    )
+
+
+def test_a_provider_with_no_concrete_words_value_is_named(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A provider the step cannot substitute a word for is skipped in the open."""
+    root = _tree(tmp_path)
+    _write(
+        root / "src/modules/completions/zsh/_nucleus-demo",
+        _ZSH_BODY + "_call_program 'logs' nucleus-demo logs \"$words[2]\"\n",
+    )
+
+    assert completions_fresh._providers(_context(root), ("demo",)) is True
+
+    out, err = _lines(capsys)
+    assert err == []
+    assert any(
+        "nucleus-demo: skipped provider (no concrete $words value)" in line
+        for line in out
+    )
 
 
 def test_the_endpoint_provider_gets_a_concrete_service(
@@ -579,6 +646,28 @@ def test_spec_flag_missing_from_help_is_reported(
 
     _, err = _lines(capsys)
     assert "[step 10] check: error: demo: spec flag --flag missing from help" in err
+
+
+def test_a_windows_only_spec_flag_is_not_required_in_posix_help(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A flag scoped to another platform is not POSIX drift when help lacks it."""
+    root = _tree(tmp_path, windows=("--windows-only",))
+
+    assert completions_fresh._drift(_context(root)) is True
+    assert _lines(capsys)[1] == []
+
+
+def test_a_platform_scoped_spec_flag_counts_for_its_own_platform() -> None:
+    """``platforms`` includes the flag on that platform and excludes it elsewhere."""
+    app = completions_fresh._object(_spec(("--help",), ("--windows-only",)))
+    assert app is not None
+    entries = completions_fresh._array(app.get("apps"))
+    assert completions_fresh._spec_flags(_app(entries, 0), "posix") == {"--help"}
+    assert completions_fresh._spec_flags(_app(entries, 0), "windows") == {
+        "--help",
+        "--windows-only",
+    }
 
 
 def test_a_help_source_that_fails_is_reported(

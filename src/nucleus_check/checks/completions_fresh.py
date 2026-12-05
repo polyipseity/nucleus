@@ -24,6 +24,7 @@ from typing import cast
 
 from nucleus.core import fs, jsonio, process
 from nucleus.core.jsonio import JSON
+from nucleus.core.process import Completed
 from nucleus_check import report
 from nucleus_check.registration import StepContext
 
@@ -60,6 +61,11 @@ _BLANK = r"[^\S\n]*"
 """The longest prefix a provider command is extracted from."""
 _CALL_PROGRAM = re.compile(r"_call_program '[^']*' ")
 
+"""The generator's own line for a check run whose output differs."""
+# ref: src/scripts/completions/gen-completions.sh --check prints this line, and
+# exits 1, only in the branch that found differing checked-in files.
+_STALE_REPORT = "generated completions are stale"
+
 
 class _ReflectionError(Exception):
     """A PowerShell reflection that could not answer what it declares."""
@@ -78,9 +84,9 @@ def run(context: StepContext, paths: tuple[str, ...]) -> int:
     windows = tuple(name for name in commands if name not in _NO_WINDOWS_SURFACE)
     if not _manifest_matches(context):
         return 1
-    if not _generated_matches(context):
+    if not _generated_matches(context, commands):
         return 1
-    if not _inventories(context, commands, windows):
+    if not _inventories(context, windows):
         return 1
     if not _introspection(context, commands):
         return 1
@@ -235,8 +241,21 @@ def _write_manifest_result(
         )
 
 
-def _generated_matches(context: StepContext) -> bool:
-    """Run the generator in check mode and report drift as a hard failure."""
+def _generated_matches(context: StepContext, commands: tuple[str, ...]) -> bool:
+    """Report a missing generated file, then run the generator in check mode.
+
+    WHY presence first: the generator reports a file it did not find as one more
+    diff, so a missing file would otherwise read as stale output.
+    """
+    zsh_dir = context.repo_root / _ZSH_DIR
+    for command in commands:
+        if not (zsh_dir / f"_nucleus-{command}").is_file():
+            report.print_step_error(
+                context,
+                "missing zsh completion file "
+                f"src/modules/completions/zsh/_nucleus-{command}",
+            )
+            return False
     started = time.monotonic()
     completed = process.run(
         ("bash", str(context.repo_root / _GENERATOR), "--check"),
@@ -248,34 +267,54 @@ def _generated_matches(context: StepContext) -> bool:
     )
     report.print_step_output(context, completed)
     if not completed.ok:
-        report.print_step_error(
-            context,
-            "generated completions are stale — run "
-            "src/scripts/completions/gen-completions.sh to regenerate",
-        )
+        _generator_failure(context, completed)
         return False
     _say_phase(context, "gen-completions.sh --check", started)
     return True
 
 
-def _inventories(
-    context: StepContext, commands: tuple[str, ...], windows: tuple[str, ...]
-) -> bool:
-    """Check every command's zsh file and every PowerShell completer and inventory."""
+def _generator_failure(context: StepContext, completed: Completed) -> None:
+    """Report why the generator run failed, calling the files stale only if it did.
+
+    WHY read the child's report: the generator exits 1 both for stale files and
+    for a run that could not finish, so the status alone cannot tell the reader
+    whether regenerating is the fix. Only its own diff report means stale.
+    """
+    if _STALE_REPORT in completed.stderr:
+        report.print_step_error(
+            context,
+            "generated completions are stale — run "
+            "src/scripts/completions/gen-completions.sh to regenerate",
+        )
+        return
+    detail = _first_line(completed.stderr)
+    message = (
+        "src/scripts/completions/gen-completions.sh --check failed "
+        f"(exit {completed.returncode})"
+    )
+    report.print_step_error(context, f"{message}: {detail}" if detail else message)
+
+
+def _first_line(text: str) -> str:
+    """Return the first line of ``text`` that carries anything, or ``""``."""
+    for line in text.splitlines():
+        if line.strip():
+            return line
+    return ""
+
+
+def _inventories(context: StepContext, windows: tuple[str, ...]) -> bool:
+    """Check every PowerShell completer and the flag inventory it references.
+
+    The generated zsh files themselves are the generator's question; this phase
+    reads only the profile they feed.
+    """
     started = time.monotonic()
     try:
         profile = fs.read_text(context.repo_root / _PROFILE)
     except OSError as error:
         report.print_step_error(context, str(error))
         return False
-    zsh_dir = context.repo_root / _ZSH_DIR
-    for command in commands:
-        if not (zsh_dir / f"_nucleus-{command}").is_file():
-            report.print_step_error(
-                context,
-                f"missing zsh completion file src/modules/completions/zsh/_nucleus-{command}",
-            )
-            return False
     for command in windows:
         # Anchored at the line start: the command name alone also matches a
         # comment or a longer command (nucleus-svc inside nucleus-service-watchdog).
@@ -381,9 +420,13 @@ def _providers(context: StepContext, commands: tuple[str, ...]) -> bool:
                 if "endpoint --list-endpoints" not in test:
                     # A context-dependent provider with no safe concrete value
                     # to substitute cannot be exercised here.
+                    _skip_provider(context, command, test, "no concrete $words value")
                     continue
                 service = _first_service_with_endpoints(context)
                 if service is None:
+                    _skip_provider(
+                        context, command, test, "no service answers --list-endpoints"
+                    )
                     continue
                 test = test.replace('"$words[2]"', service).replace(
                     "$words[2]", service
@@ -407,6 +450,17 @@ def _providers(context: StepContext, commands: tuple[str, ...]) -> bool:
                 return False
     _say_phase(context, "provider commands", started)
     return True
+
+
+def _skip_provider(context: StepContext, command: str, test: str, why: str) -> None:
+    """Report a provider the step could not exercise, naming it and the reason.
+
+    WHY not a silent skip: an endpoint listing that fails yields no candidate,
+    and the phase would otherwise read as a clean check of that provider.
+    """
+    report.print_step_message(
+        context, f"nucleus-{command}: skipped provider ({why}): {test}"
+    )
 
 
 def _repo_provider(context: StepContext, provider: str) -> str:
