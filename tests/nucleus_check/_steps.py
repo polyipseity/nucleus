@@ -81,6 +81,8 @@ def make_context(
     deadline: float | None = None,
     powershell_paths: tuple[str, ...] = (),
     packer_paths: tuple[str, ...] = (),
+    cached_json_paths: tuple[str, ...] = (),
+    cached_yaml_paths: tuple[str, ...] = (),
 ) -> StepContext:
     """Return a step context under ``tmp_path``, empty except what the test sets."""
     root = tmp_path if repo_root is None else repo_root
@@ -97,8 +99,8 @@ def make_context(
         packer_paths=packer_paths,
         nix_paths=(),
         cached_nix_paths=(),
-        cached_yaml_paths=(),
-        cached_json_paths=(),
+        cached_yaml_paths=cached_yaml_paths,
+        cached_json_paths=cached_json_paths,
         cached_shell_paths=(),
     )
 
