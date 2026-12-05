@@ -38,6 +38,27 @@ _UNSANDBOXED = (
     "calls with extra care; the safe-delete rules still apply, and a command that "
     "worked here may be blocked in the sandbox when you switch back.\n"
 )
+"""The exact notice a transition from sandboxed to unsandboxed emits."""
+_TRANSITION_TO_UNSANDBOXED = (
+    "Sandbox state changed: sandboxed -> unsandboxed. "
+    "You are outside the srt sandbox, so the full host is reachable. That is more "
+    "power than the sandboxed default, so treat deletions, secrets, and network "
+    "calls with extra care; the safe-delete rules still apply, and a command that "
+    "worked here may be blocked in the sandbox when you switch back.\n"
+)
+
+"""The exact notice a transition from unsandboxed to sandboxed emits."""
+_TRANSITION_TO_SANDBOXED = (
+    "Sandbox state changed: unsandboxed -> sandboxed. "
+    "You are inside the srt sandbox. The repo and the granted scratch paths work "
+    "normally, but the fence is real: network destinations and Unix sockets are "
+    "allowlisted, some paths are read-only, git config hooks and secrets are "
+    "protected, and deletions land in the Trash through the safe wrapper (Finder "
+    "'Put Back' is unavailable because Apple Events are denied). If a command "
+    "fails with a permission or socket error, assume the fence before assuming a "
+    "bug, say what you need, and use `pi-unrestricted` only when the task "
+    "genuinely needs the unsandboxed host.\n"
+)
 
 
 @pytest.fixture
@@ -126,7 +147,7 @@ def test_an_unknown_unsandboxed_session_emits_the_full_block_and_records(
 def test_a_transition_names_both_states_and_the_consequence(
     home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Sandboxed to unsandboxed emits a notice with the unsandboxed consequence."""
+    """Sandboxed to unsandboxed emits exactly one notice ending in one newline."""
     assert (
         _run(monkeypatch, "pi", "--format", "text", "--session-id", "s1", runtime="1")
         == 0
@@ -135,15 +156,13 @@ def test_a_transition_names_both_states_and_the_consequence(
 
     assert _run(monkeypatch, "pi", "--format", "text", "--session-id", "s1") == 0
 
-    out = capsys.readouterr().out
-    assert "Sandbox state changed: sandboxed -> unsandboxed." in out
-    assert "full host is reachable" in out
+    assert capsys.readouterr().out == _TRANSITION_TO_UNSANDBOXED
 
 
 def test_a_transition_back_to_the_sandbox_names_the_fence(
     home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Unsandboxed to sandboxed emits a notice with the fence consequence."""
+    """Unsandboxed to sandboxed emits exactly one notice ending in one newline."""
     assert _run(monkeypatch, "pi", "--format", "text", "--session-id", "s1") == 0
     capsys.readouterr()
 
@@ -152,9 +171,7 @@ def test_a_transition_back_to_the_sandbox_names_the_fence(
         == 0
     )
 
-    out = capsys.readouterr().out
-    assert "Sandbox state changed: unsandboxed -> sandboxed." in out
-    assert "fence is real" in out
+    assert capsys.readouterr().out == _TRANSITION_TO_SANDBOXED
 
 
 def test_an_unchanged_state_emits_nothing_and_does_not_rewrite(

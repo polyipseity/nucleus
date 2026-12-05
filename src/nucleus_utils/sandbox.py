@@ -280,14 +280,14 @@ def _observed_at(entry: JSON) -> str:
 
 def _change_notice(prior: str, state: str) -> str:
     """Render the notice a transition emits, naming both states and the consequence."""
+    # WHY: the context blocks end in their own newline, so the notice must not
+    # add another or every transition emits a trailing blank line.
     if prior == "sandboxed" and state == "unsandboxed":
         return (
-            f"Sandbox state changed: sandboxed -> unsandboxed. {_UNSANDBOXED_CONTEXT}\n"
+            f"Sandbox state changed: sandboxed -> unsandboxed. {_UNSANDBOXED_CONTEXT}"
         )
     if prior == "unsandboxed" and state == "sandboxed":
-        return (
-            f"Sandbox state changed: unsandboxed -> sandboxed. {_SANDBOXED_CONTEXT}\n"
-        )
+        return f"Sandbox state changed: unsandboxed -> sandboxed. {_SANDBOXED_CONTEXT}"
     return f"Sandbox state changed: {prior} -> {state}.\n"
 
 
