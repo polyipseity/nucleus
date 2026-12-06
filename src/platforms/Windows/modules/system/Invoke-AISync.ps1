@@ -18,7 +18,7 @@
   Print planned actions without executing pulls or removals.
 
 .PARAMETER GcOnly
-  Skip model pulls and only remove unlisted models. Used by scripts/gc.ps1.
+  Skip model pulls and only remove unlisted models. Used by nucleus-gc.
 
 .PARAMETER ServerReadyTimeoutSeconds
   Bounded wait for the Ollama server before exiting with a benign skip. 0 disables

@@ -22,7 +22,7 @@ $repoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 Your-Function
 ```
 
-Declarative resources already cover secrets, wallpaper, SSH bootstrap, VS Code extensions, git/SSH config, shell profiles, service lifecycle, `powercfg.exe`, and post-apply health checks. `cargo-cache` is managed by `Invoke-CargoBinstallSetup`, not DSC, with no WinGet id; `scripts/gc.ps1` skips pruning when absent.
+Declarative resources already cover secrets, wallpaper, SSH bootstrap, VS Code extensions, git/SSH config, shell profiles, service lifecycle, `powercfg.exe`, and post-apply health checks. `cargo-cache` is managed by `Invoke-CargoBinstallSetup`, not DSC, with no WinGet id; `nucleus gc` skips pruning when absent.
 
 Scoop installs user-space CLI tools with no WinGet id into `%USERPROFILE%\scoop\` without admin. `ScoopInstall` Script resource downloads the commit-pinned `ScoopInstaller/Install` script, checks SHA256, and keeps `Git.Git` as `dependsOn`. `Invoke-ScoopSetup` registers `fonts` and reconciles apps after DSC; never reconcile with `PSDscResources/Script` because `scoop` is absent from DSC PATH. Tools missing from WinGet and public buckets get `src/modules/scoop-manifests/<name>.json` plus `bucket: "nucleus"` in `desired.json`; manifests follow Scoop's published spec, NSIS installers use `installer.script` with `/S`, `$schema` points at Scoop's schema for step 7, and installs guard with `Test-Path` on the shim, not `Get-Command`. `Invoke-CargoBinstallSetup.ps1` handles `cargo-cache` and `pay-respects`, keeping `~\.config\nucleus\cargo-binstall-packages.json`, using `cargo binstall --no-confirm` and `cargo uninstall`.
 

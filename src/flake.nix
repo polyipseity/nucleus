@@ -980,7 +980,6 @@
           };
           nucleus-gc = nucleusApp {
             name = "gc";
-            # Windows twin: scripts/gc.ps1.
             # WHY the direct module call: a store tree carries no installed
             # distribution metadata for the entry-point lookup.
             pythonModules = [

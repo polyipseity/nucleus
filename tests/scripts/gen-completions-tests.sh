@@ -461,11 +461,10 @@ _completion_subcommand_labels() {
 }
 
 # _validate_set_labels <ps1>: the labels of the ValidateSet on the entry-point
-# parameter, meaning the first one inside the script's top-level param block. Five
-# of the apps declare more than one ValidateSet (gc.ps1:67 and :89, svc.ps1:40,
-# :170, :430), so anchoring on the block keeps a nested option list from answering
-# for the subcommands. Prefer a canonical
-# $ValidActions/$script:ValidActions declaration, then fall back to the
+# parameter, meaning the first one inside the script's top-level param block. Only
+# svc.ps1 declares more than one ValidateSet (:225 and :618), so anchoring on the
+# block keeps a nested option list from answering for the subcommands. Prefer a
+# canonical $ValidActions/$script:ValidActions declaration, then fall back to the
 # ValidateSet in the top-level param block.
 _validate_set_labels() {
   local _labels
@@ -657,17 +656,16 @@ else
 fi
 
 # gc is a ported Python command too, so its dispatch also lives in the CLI spec.
-# Compare the spec, the generated zsh completion, the profile.ps1 completer list,
-# and gc.ps1's own ValidateSet, which the shell-dispatch row used to check.
+# It has no PowerShell entry point left, so compare the spec, the generated zsh
+# completion, and the profile.ps1 completer list.
 _gc_spec="$(jq -r '.apps[] | select(.name == "gc") | .subcommands[].name' "$REPO_ROOT/src/modules/completions/nucleus-cli-spec.json" | LC_ALL=C sort)"
 _gc_zsh="$(_completion_subcommand_labels "$_COMPLETIONS_DIR/_nucleus-gc" | LC_ALL=C sort)"
 _gc_profile="$(_profile_subcommand_labels gc | LC_ALL=C sort)"
-_gc_app="$(_validate_set_labels scripts/gc.ps1 | LC_ALL=C sort)"
-if [ -n "$_gc_spec" ] && [ "$_gc_spec" = "$_gc_zsh" ] && [ "$_gc_zsh" = "$_gc_profile" ] && [ "$_gc_profile" = "$_gc_app" ]; then
-  assert_pass "gen-completions: gc subcommand lists match the spec, zsh completion, profile.ps1, and gc.ps1"
+if [ -n "$_gc_spec" ] && [ "$_gc_spec" = "$_gc_zsh" ] && [ "$_gc_zsh" = "$_gc_profile" ]; then
+  assert_pass "gen-completions: gc subcommand lists match the spec, zsh completion, and profile.ps1"
 else
   assert_fail "gen-completions: gc subcommand lists" \
-    "spec: [${_gc_spec//$'\n'/ }]|zsh: [${_gc_zsh//$'\n'/ }]|profile.ps1: [${_gc_profile//$'\n'/ }]|gc.ps1: [${_gc_app//$'\n'/ }]"
+    "spec: [${_gc_spec//$'\n'/ }]|zsh: [${_gc_zsh//$'\n'/ }]|profile.ps1: [${_gc_profile//$'\n'/ }]"
 fi
 
 # svc is a ported Python command too, so its dispatch also lives in the CLI

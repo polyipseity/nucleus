@@ -24,14 +24,11 @@
 .PARAMETER NoVMSync
   When set, skips the VM config sync step.
 
-.PARAMETER ModuleDir
-  Absolute path to the Windows modules directory (for gc.ps1).
+.EXAMPLE
+  Invoke-PostApply -RepoRoot $repoRoot
 
 .EXAMPLE
-  Invoke-PostApply -RepoRoot $repoRoot -ModuleDir $systemModuleDir
-
-.EXAMPLE
-  Invoke-PostApply -RepoRoot $repoRoot -ModuleDir $systemModuleDir -NoAISync -VMSetup
+  Invoke-PostApply -RepoRoot $repoRoot -NoAISync -VMSetup
 
 .NOTES
   Exit codes:
@@ -42,9 +39,6 @@ function Invoke-PostApply {
   param(
     [Parameter(Mandatory)]
     [string]$RepoRoot,
-
-    [Parameter(Mandatory)]
-    [string]$ModuleDir,
 
     [switch]$NoAISync,
 
@@ -122,13 +116,31 @@ function Invoke-PostApply {
   }
 
   # ── Garbage collection ───────────────────────────────────────────
-  $gcScript = Join-Path -Path $RepoRoot -ChildPath "scripts\gc.ps1"
-  if (-not (Test-Path -LiteralPath $gcScript)) {
-    Write-NucleusInfo -CommandName gc "scripts/gc.ps1 not found; skipping garbage collection"
+  $handoverPath = Join-Path -Path (Join-Path -Path $RepoRoot -ChildPath 'src') -ChildPath 'scripts\lib\python-handover.ps1'
+  if (-not (Test-Path -LiteralPath $handoverPath -PathType Leaf)) {
+    Write-NucleusInfo -CommandName gc "src/scripts/lib/python-handover.ps1 not found; skipping garbage collection"
   } else {
     Write-NucleusInfo -CommandName gc "running post-apply garbage collection..."
     try {
-      & $gcScript -ModuleDir $ModuleDir -RepoRoot $RepoRoot
+      . $handoverPath
+      # WHY not Invoke-NucleusPythonHandover: it exits the process, and this
+      # function still has the manual block to print after the GC step.
+      $gcPython = Find-NucleusPythonInterpreter
+      if ($null -eq $gcPython) {
+        Write-NucleusWarning -CommandName gc "GC incomplete (system apply succeeded): no Python 3.14 interpreter found"
+      } else {
+        $gcCode = @(
+          'import sys'
+          'sys.path.insert(0, sys.argv[1])'
+          'from nucleus import Invocation'
+          'from nucleus_gc import main'
+          'raise SystemExit(main(Invocation("gc", tuple(sys.argv[2:]), frozenset(), {})))'
+        ) -join "`n"
+        & $gcPython -c $gcCode (Join-Path -Path $RepoRoot -ChildPath 'src')
+        if ($LASTEXITCODE -ne 0) {
+          Write-NucleusWarning -CommandName gc "GC incomplete (system apply succeeded): gc exited with status $LASTEXITCODE"
+        }
+      }
     } catch {
       Write-NucleusWarning -CommandName gc "GC incomplete (system apply succeeded): $($_.Exception.Message)"
     }

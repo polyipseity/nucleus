@@ -10,7 +10,7 @@ properties:
           Schedule weekly garbage collection on Sunday at 12:00 local time to reclaim stale
           VM artifacts, build outputs, and tool caches (mirrors macOS launchd and NixOS
           systemd timers for cross-host gc parity). The task uses $env:NUCLEUS_REPO_ROOT
-          (set by apply.ps1) to locate the gc script.
+          (set by apply.ps1) to locate the checkout whose Python command it runs.
       settings:
         TaskPath: \nucleus\
         TaskName: gc-weekly
@@ -21,9 +21,8 @@ properties:
             Write-Output "gc: NUCLEUS_REPO_ROOT not set; run via apply.ps1"
             exit 1
           }
-          $GcScript = Join-Path $RepoRoot "scripts\gc.ps1"
-          $ModuleDir = Join-Path $RepoRoot "src\platforms\Windows\modules"
-          & $GcScript -ModuleDir $ModuleDir -RepoRoot $RepoRoot
+          . (Join-Path $RepoRoot 'src\scripts\lib\python-handover.ps1')
+          Invoke-NucleusPythonHandover -Command 'gc' -Module 'nucleus_gc' -RepoRoot $RepoRoot -Arguments @()
         Trigger: Weekly
         DaysOfWeek: Sunday
         AtTime: 12:00

@@ -98,7 +98,7 @@ function Format-NucleusMessage {
 }
 
 # Auto-derive the short command name from the script path.
-# e.g., "scripts/gc.ps1" → "gc", "nucleus-gc" → "gc"
+# e.g., "scripts/svc.ps1" → "svc", "nucleus-gc" → "gc"
 function Get-NucleusCommandName {
     <#
     .SYNOPSIS

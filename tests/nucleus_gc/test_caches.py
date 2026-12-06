@@ -245,11 +245,14 @@ def test_scoop_runs_the_shim_cleanup_and_returns_its_status(
     recorded: list[tuple[tuple[str, ...], Mapping[str, str]]] = []
 
     class _Completed:
+        """Stand-in for a finished child that reports success."""
+
         returncode = 0
 
     def _run(
         argv: tuple[str, ...], *, env: Mapping[str, str], check: bool
     ) -> _Completed:
+        """Record the invocation and report the stand-in child."""
         assert check is False
         recorded.append((argv, env))
         return _Completed()

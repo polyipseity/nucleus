@@ -8,7 +8,7 @@ Each shell-backed nucleus app ships both a `.sh` and a `.ps1` twin. The `.sh` ru
 
 ## `nucleus-*` commands
 
-The flake wraps each paired `.sh` / `.ps1` pair as `nucleus-<name>` (for example `nucleus-gc` → `scripts/gc.sh` + `scripts/gc.ps1`). The one exception is `nucleus-apply`: its POSIX entry point lives at `src/scripts/apply.sh`, with its Windows twin at `scripts/apply.ps1`. `nucleus-utils` is a ported Python command under `src/nucleus_utils/`; it groups user utilities such as `optimize-pdf` and `strip-metadata`.
+The flake wraps each paired `.sh` / `.ps1` pair as `nucleus-<name>` (for example `nucleus-cloud` → `scripts/cloud.sh` + `scripts/cloud.ps1`). The one exception is `nucleus-apply`: its POSIX entry point lives at `src/scripts/apply.sh`, with its Windows twin at `scripts/apply.ps1`. `nucleus-gc` and `nucleus-utils` are ported Python commands under `src/`; `nucleus-utils` groups user utilities such as `optimize-pdf` and `strip-metadata`.
 
 | App | POSIX | Windows |
 |-----|-------|---------|
@@ -18,7 +18,7 @@ The flake wraps each paired `.sh` / `.ps1` pair as `nucleus-<name>` (for example
 | `nucleus-check` | `src/nucleus_check/` | `src/nucleus_check/` |
 | `nucleus-cloud` | `scripts/cloud.sh` | `scripts/cloud.ps1` |
 | `nucleus-config` | `scripts/config.sh` | `scripts/config.ps1` |
-| `nucleus-gc` | `scripts/gc.sh` | `scripts/gc.ps1` |
+| `nucleus-gc` | `scripts/gc.sh` | `src/nucleus_gc/` |
 | `nucleus-utils` | `src/nucleus_utils/` | `src/nucleus_utils/` |
 | `nucleus-svc` | `scripts/svc.sh` | `scripts/svc.ps1` |
 | `nucleus-test` | `src/nucleus_test/` | `scripts/test.ps1` |

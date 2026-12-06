@@ -820,7 +820,7 @@ Invoke-AgentHostShellSetup
 # Post-apply provisioning: service verification, AI sync, replica sync,
 # VM setup/sync, garbage collection, and manual display.
 $script:ApplyHistoryPhase = 'post-apply'
-Invoke-PostApply -RepoRoot $repoRoot -ModuleDir $systemModuleDir `
+Invoke-PostApply -RepoRoot $repoRoot -NoAISync:$NoAISync -ReplicaSync:$ReplicaSync `
   -NoAISync:$NoAISync -ReplicaSync:$ReplicaSync `
   -VMSetup:$VMSetup -NoVMSync:$NoVMSync
 

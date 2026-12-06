@@ -32,14 +32,14 @@ BeforeAll {
   $InvokeVMSetupPath = Join-Path $RepoRoot "src\platforms\Windows\modules\system\Invoke-VMSetup.ps1"
   $VmPs1Path = Join-Path $RepoRoot "scripts\vm.ps1"
   $VmShLibPath = Join-Path $RepoRoot "src\scripts\lib\vm.sh"
-  $GcPs1Path = Join-Path $RepoRoot "scripts\gc.ps1"
+  $GcArtifactsPath = Join-Path $RepoRoot "src\nucleus_gc\artifacts.py"
 
   # Path variables are read through these closures so PSUseDeclaredVarsMoreThanAssignments
   # sees them used within the BeforeAll scriptblock (It blocks are sibling scopes).
   function Get-VmSetupPs1Content { return Get-Content -Raw -Path $InvokeVMSetupPath }
   function Get-VmPs1Content { return Get-Content -Raw -Path $VmPs1Path }
   function Get-VmShLibContent { return Get-Content -Raw -Path $VmShLibPath }
-  function Get-GcPs1Content { return Get-Content -Raw -Path $GcPs1Path }
+  function Get-GcArtifactsContent { return Get-Content -Raw -Path $GcArtifactsPath }
 }
 
 Describe "Windows VM disk-model parity (P8)" {
@@ -49,47 +49,18 @@ Describe "Windows VM disk-model parity (P8)" {
     $content | Should -Match ([regex]::Escape('if ($gcDataEnabled -and (Test-Path -LiteralPath $dataDir'))
   }
 
-  It "gc.ps1 Step 6 delegates VM-artifact GC to vm.sh gc" {
-    $content = Get-GcPs1Content
+  It "GC delegates VM-artifact collection to vm.sh gc" {
+    # WHY the Python module: nucleus gc is one Python command on every host, so
+    # the twin these cases used to read is gone. tests/nucleus_gc/test_artifacts.py
+    # pins the behavior; this case keeps the Windows suite's claim about which
+    # data/ payload the GC may touch anchored to the surviving implementation.
+    $content = Get-GcArtifactsContent
 
-    # Behavioral: evaluate the VM GC arg-building logic with controlled inputs.
-    $tokens = $null; $parseErrors = $null
-    $ast = [System.Management.Automation.Language.Parser]::ParseInput($content, [ref]$tokens, [ref]$parseErrors)
-    $parseErrors.Count | Should -Be 0
-
-    $vmGcInit = $ast.FindAll({
-        param($n)
-        $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and
-        $n.Left -is [System.Management.Automation.Language.VariableExpressionAst] -and
-        $n.Left.VariablePath.UserPath -eq 'vmGcArgs' -and
-        $n.Right.Extent.Text -match "@\(\s*'gc'\s*\)"
-      }, $true) | Select-Object -First 1
-    $vmGcInit | Should -Not -BeNullOrEmpty
-
-    $vmGcDataIf = $ast.FindAll({
-        param($n)
-        $n -is [System.Management.Automation.Language.IfStatementAst] -and
-        $n.Extent.StartOffset -gt $vmGcInit.Extent.StartOffset -and
-        $n.Clauses.Count -ge 1 -and
-        $n.Clauses[0].Item1.Extent.Text -match '\bGCVMData\b' -and
-        $n.Clauses[0].Item2.Extent.Text -match '\bvmGcArgs\b'
-      }, $true) | Select-Object -First 1
-    $vmGcDataIf | Should -Not -BeNullOrEmpty
-
-    $buildVmGcArgs = [scriptblock]::Create(@"
-param([bool]`$GCVMData, [bool]`$NoVMDataGc)
-$($vmGcInit.Extent.Text)
-$($vmGcDataIf.Extent.Text)
-, `$vmGcArgs
-"@)
-
-    (& $buildVmGcArgs -GCVMData $true -NoVMDataGc $false) | Should -Be @('gc', '--gc-data')
-    (& $buildVmGcArgs -GCVMData $true -NoVMDataGc $true) | Should -Be @('gc')
-    (& $buildVmGcArgs -GCVMData $false -NoVMDataGc $false) | Should -Be @('gc')
-
-    $content | Should -Match ([regex]::Escape('& bash $vmSh @vmGcArgs'))
-    $content | Should -Not -Match ([regex]::Escape('$_.enabled -eq $true'))
-    $content | Should -Not -Match ([regex]::Escape('-Filter "*.qcow2"'))
+    $content | Should -Match ([regex]::Escape('arguments = [str(script), "gc"]'))
+    $content | Should -Match ([regex]::Escape('if data:'))
+    $content | Should -Match ([regex]::Escape('arguments.append("--gc-data")'))
+    $content | Should -Match ([regex]::Escape('if dry_run:'))
+    $content | Should -Not -Match ([regex]::Escape("*.qcow2"))
   }
 
   It "start-helper renders the runtime disk path relative (data/<id>.qcow2)" {

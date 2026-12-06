@@ -20,36 +20,33 @@ function Assert-True([bool]$cond, [string]$name, [string]$detail = '') {
   }
 }
 
-function Invoke-LogCommandWithoutRepoRoot {
+function Invoke-NucleusCommandWithoutRepoRoot {
   <#
   .SYNOPSIS
-    Runs a log-list command in a child with root and log-dir overrides removed.
+    Runs a nucleus command in a child with root and log-dir overrides removed.
   .DESCRIPTION
-    The child proves the entry script and its log module resolve the repository
-    from their own paths. A caller's exported variables cannot satisfy the test.
-  .PARAMETER CommandPath
-    Script under the repository root to invoke.
+    The child proves the command resolves the checkout from its own location. A
+    caller's exported variables cannot satisfy the test.
   .PARAMETER Arguments
-    Arguments passed after the script path.
+    Arguments passed to the nucleus entry point, starting with the command word.
   .OUTPUTS
     ExitCode and combined output of the child process.
   #>
   [CmdletBinding()]
   param(
-    [Parameter(Mandatory)][string]$CommandPath,
     [Parameter(Mandatory)][string[]]$Arguments
   )
 
   $startInfo = [System.Diagnostics.ProcessStartInfo]::new()
-  $pwshApps = @(Get-Command pwsh -CommandType Application)
-  if ($pwshApps.Count -eq 0) {
-    throw 'pwsh application not found on PATH'
+  $uvApps = @(Get-Command uv -CommandType Application)
+  if ($uvApps.Count -eq 0) {
+    throw 'uv application not found on PATH'
   }
-  $startInfo.FileName = $pwshApps[0].Source
+  $startInfo.FileName = $uvApps[0].Source
   $startInfo.UseShellExecute = $false
   $startInfo.RedirectStandardOutput = $true
   $startInfo.RedirectStandardError = $true
-  foreach ($argument in @('-NoProfile', '-NoLogo', '-NonInteractive', '-File', $CommandPath) + $Arguments) {
+  foreach ($argument in @('run', '--locked', '--project', $repoRoot, 'nucleus') + $Arguments) {
     $startInfo.ArgumentList.Add($argument)
   }
   $null = $startInfo.Environment.Remove('NUCLEUS_REPO_ROOT')  # check-suppress:suppression_doc: Remove returns a bool; only the environment mutation matters
@@ -248,7 +245,7 @@ try {
   $env:NUCLEUS_LOG_DIR = $tmp
   Invoke-ListFlag 'check.ps1 --list-steps' { & pwsh -NoProfile -File (Join-Path $repoRoot 'scripts/check.ps1') --list-steps }
   Invoke-ListFlag 'cloud.ps1 --list-replicas' { & pwsh -NoProfile -File (Join-Path $repoRoot 'scripts/cloud.ps1') --list-replicas }
-  Invoke-ListFlag 'gc.ps1 --list-logs' { & pwsh -NoProfile -File (Join-Path $repoRoot 'scripts/gc.ps1') --list-logs }
+  Invoke-ListFlag 'nucleus gc --list-logs' { & uv run --locked --project $repoRoot nucleus gc --list-logs }
   Invoke-ListFlag 'nucleus logs --list-logs' { & uv run --locked --project $repoRoot nucleus logs --list-logs }
   Invoke-ListFlag 'svc.ps1 --list-services' { & pwsh -NoProfile -File (Join-Path $repoRoot 'scripts/svc.ps1') --list-services }
   Invoke-ListFlag 'test.ps1 --list-steps' { & pwsh -NoProfile -File (Join-Path $repoRoot 'scripts/test.ps1') --list-steps }
@@ -290,9 +287,7 @@ $kebabCases = @(
   @{ name='ai.ps1 list --json --profile binds'; args=@('list','--json','--profile','MacBook'); cmd='scripts/ai.ps1' },
   @{ name='bootstrap.ps1 --no-replica-sync --help binds'; args=@('--no-replica-sync','--help') ; cmd='scripts/bootstrap.ps1' },
   @{ name='bootstrap.ps1 --no-apply --unknown-passthrough --help passes unknown flag through'; args=@('--no-apply','--unknown-passthrough','--help') ; cmd='scripts/bootstrap.ps1' },
-  @{ name='cloud.ps1 --dry-run --list-replicas binds'; args=@('--dry-run','--list-replicas') ; cmd='scripts/cloud.ps1' },
-  @{ name='gc.ps1 --dry-run --list-logs binds'; args=@('--dry-run','--list-logs') ; cmd='scripts/gc.ps1' },
-  @{ name='gc.ps1 --log-max-size 1000000 --dry-run --list-logs binds'; args=@('--log-max-size','1000000','--dry-run','--list-logs') ; cmd='scripts/gc.ps1' }
+  @{ name='cloud.ps1 --dry-run --list-replicas binds'; args=@('--dry-run','--list-replicas') ; cmd='scripts/cloud.ps1' }
 )
 foreach ($k in $kebabCases) {
   $out = & pwsh -NoProfile -File (Join-Path $repoRoot $k.cmd) @($k.args) 2>&1
@@ -319,16 +314,18 @@ $vmTxt = (($vmOut | ForEach-Object { "$_" }) -join "`n")
 $vmBindErr = $vmTxt -match "unknown flag '--dry-run'|parameter cannot be found|A parameter cannot be found"
 Assert-True -cond (-not $vmBindErr) -name 'vm.ps1 sync --dry-run is not rejected as unknown normalizer flag' -detail ("rc={0} out={1}" -f $LASTEXITCODE, $vmTxt)
 
-Write-Output "`n=== [6a] log list without ambient NUCLEUS_REPO_ROOT ==="
+Write-Output "`n=== [6a] log list without ambient NUCLEUS_REPO_ROOT (Python entry point) ==="
+# WHY one case: gc.ps1 bound --list-logs as a switch that rode along with other
+# parameters, and those rows only proved that binding. The Python command reads
+# --list-logs as the leading action word, so what survives is the real claim: the
+# entry point finds its own checkout with no ambient NUCLEUS_REPO_ROOT.
 $rootlessCases = @(
-  @{ name='gc.ps1 --list-logs resolves its own repo root'; path='scripts/gc.ps1'; args=@('--list-logs') },
-  @{ name='gc.ps1 --dry-run --list-logs resolves its own repo root'; path='scripts/gc.ps1'; args=@('--dry-run', '--list-logs') },
-  @{ name='gc.ps1 --log-max-size 1000000 --dry-run --list-logs resolves its own repo root'; path='scripts/gc.ps1'; args=@('--log-max-size', '1000000', '--dry-run', '--list-logs') }
+  @{ name='nucleus gc --list-logs resolves its own repo root'; args=@('gc', '--list-logs') }
 )
 foreach ($case in $rootlessCases) {
-  $result = Invoke-LogCommandWithoutRepoRoot -CommandPath (Join-Path $repoRoot $case.path) -Arguments $case.args
+  $result = Invoke-NucleusCommandWithoutRepoRoot -Arguments $case.args
   $detail = "rc=$($result.ExitCode) out=$($result.Output)"
-  $ok = ($result.ExitCode -eq 0 -and $result.Output -notmatch 'cannot resolve nucleus repository root|NUCLEUS_REPO_ROOT not set')
+  $ok = ($result.ExitCode -eq 0 -and $result.Output -notmatch 'cannot determine the nucleus repository root|NUCLEUS_REPO_ROOT not set')
   Assert-True -cond $ok -name $case.name -detail $detail
 }
 
