@@ -41,7 +41,11 @@ _ROOT_ENV = "NUCLEUS_USER_ROOT"
 _LOG_ENV = "NUCLEUS_LOG_DIR"
 
 """The host keys the cloud-drive registry carries for the hosts this command serves."""
-_HOST_KEYS: Mapping[str, str] = {"darwin": "MacBook", "linux": "NixOS"}
+_HOST_KEYS: Mapping[str, str] = {
+    "darwin": "MacBook",
+    "linux": "NixOS",
+    "win32": "Windows",
+}
 
 
 def host_name() -> str:
