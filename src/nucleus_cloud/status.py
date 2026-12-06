@@ -20,6 +20,12 @@ from nucleus_cloud import console, context, mounts, registry, usage
 """Public API of this module."""
 __all__ = ("restart", "run")
 
+"""The CIM scan ``_scan`` runs on Windows: one ``pid command line`` row per rclone."""
+_WINDOWS_SCAN = (
+    "Get-CimInstance -ClassName Win32_Process -Filter \"Name = 'rclone.exe'\" | "
+    'ForEach-Object { "$($_.ProcessId) $($_.CommandLine)" }'
+)
+
 
 def run(arguments: Sequence[str]) -> int:
     """Run ``cloud status`` and return its exit code."""
@@ -80,7 +86,7 @@ def restart(args: Sequence[str]) -> int:
         )
         return 0
     for target in targets:
-        completed = process.run(("ps", "-eo", "pid=,args="), check=False)
+        completed = _scan()
         if not completed.ok:
             console.warn(
                 f"{target.mount_id} could not scan processes for the mount point; "
@@ -90,9 +96,7 @@ def restart(args: Sequence[str]) -> int:
         pids = _matching_pids(completed.stdout, target.mount_point)
         if pids:
             for pid in pids:
-                # WHY unchecked: a process that exits between the scan and the
-                # signal is expected, and status re-reads the real state.
-                process.run(("kill", "-TERM", pid), check=False)
+                _stop(pid)
             console.say(
                 f"{target.mount_id} rclone stopped; "
                 "the platform manager remounts it within 30s"
@@ -171,3 +175,43 @@ def _matching_pids(table: str, mount_point: str) -> tuple[str, ...]:
         if fields:
             pids.append(fields[0])
     return tuple(pids)
+
+
+def _scan() -> process.Completed:
+    """Return the process table in the shape ``_matching_pids`` reads.
+
+    Windows has no ``ps``: the platform's own surface is CIM, whose
+    ``Win32_Process`` rows carry the same ``pid`` and command line. The table is
+    printed as ``pid command line`` lines so both hosts feed one matcher.
+    """
+    if sys.platform == "win32":
+        return process.run(
+            (
+                process.executable("pwsh"),
+                "-NoProfile",
+                "-Command",
+                _WINDOWS_SCAN,
+            ),
+            check=False,
+        )
+    return process.run(("ps", "-eo", "pid=,args="), check=False)
+
+
+def _stop(pid: str) -> None:
+    """Stop one rclone process through the platform's own signal.
+
+    WHY unchecked: a process that exits between the scan and the signal is
+    expected, and status re-reads the real state.
+    """
+    if sys.platform == "win32":
+        process.run(
+            (
+                process.executable("pwsh"),
+                "-NoProfile",
+                "-Command",
+                f"Stop-Process -Id {pid}",
+            ),
+            check=False,
+        )
+        return
+    process.run(("kill", "-TERM", pid), check=False)

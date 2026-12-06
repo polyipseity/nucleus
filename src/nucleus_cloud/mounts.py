@@ -6,6 +6,7 @@ point, and retained mount log. The log path mirrors what
 ``src/modules/cloud-drives.nix`` passes the wrapper as its ``-LogFile`` value.
 """
 
+import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -113,6 +114,8 @@ def targets(
 
 def state(mount_point: str, bound: float = _MOUNT_BOUND_SECONDS) -> str:
     """Classify the mount table for ``mount_point``, keeping the undeterminable case apart."""
+    if sys.platform == "win32":
+        return _windows_state(mount_point)
     try:
         completed = process.run(
             ("mount",), timeout=bound, check=False, new_session=True
@@ -126,6 +129,26 @@ def state(mount_point: str, bound: float = _MOUNT_BOUND_SECONDS) -> str:
     if f" on {mount_point} (" in completed.stdout:
         return "present"
     return "absent:not-listed"
+
+
+def _windows_state(mount_point: str) -> str:
+    """Classify a Windows mount by probing its directory, as ``cloud.ps1`` did.
+
+    An rclone mount is an ordinary directory of reparse points there, so no
+    mount table names it: the mount is live exactly when the directory exists
+    and carries at least one entry. The PowerShell surface counted an
+    unreadable mount point as down rather than undeterminable, so a failed
+    listing keeps the ``absent:`` verdict.
+    """
+    point = Path(mount_point)
+    if not point.is_dir():
+        return "absent:not-listed"
+    try:
+        if next(point.iterdir(), None) is not None:
+            return "present"
+    except OSError:
+        pass
+    return "absent:empty"
 
 
 def tail_text(path: Path, count: int = _TAIL_LINES) -> str:

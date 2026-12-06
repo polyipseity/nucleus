@@ -1,6 +1,7 @@
 """``cloud status``, ``cloud restart``, and the mount-table reading behind them."""
 
 import json
+import sys
 from pathlib import Path
 
 import pytest
@@ -12,6 +13,17 @@ from .conftest import Runner, set_registry
 
 """Public API of this test module (empty)."""
 __all__ = ()
+
+_WINDOWS_SCAN = status._WINDOWS_SCAN
+
+
+def _windows(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Select the Windows limb of the process plumbing on any test machine.
+
+    Only ``sys.platform`` moves: the ``host`` fixture still names the registry
+    entry, so the fixtures need no Windows host key.
+    """
+    monkeypatch.setattr(sys, "platform", "win32")
 
 
 def _run(*arguments: str) -> int:
@@ -318,6 +330,76 @@ def test_restart_skips_a_failed_process_scan(
         "cloud: warning: iCloud could not scan processes for the mount point; "
         "restart skipped\n" in capsys.readouterr().err
     )
+
+
+def test_restart_finds_and_stops_rclone_through_cim_on_windows(
+    capsys: pytest.CaptureFixture[str],
+    repo: Path,
+    host: None,
+    home: Path,
+    runner: Runner,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Windows has no ``ps``: CIM lists the process and ``Stop-Process`` ends it."""
+    _windows(monkeypatch)
+    set_registry(repo, _mounts({"id": "iCloud", "localPath": "clouds/iCloud"}))
+    runner.rule(
+        ("pwsh.exe", "-NoProfile", "-Command"),
+        out=(
+            f"4242 rclone mount iCloud: {home}/clouds/iCloud --vfs-cache-mode off\n"
+            f"4343 rclone mount Other: {home}/clouds/Other\n"
+        ),
+    )
+    assert _run("restart") == 0
+    assert (
+        "cloud: iCloud rclone stopped; the platform manager remounts it within 30s\n"
+        in capsys.readouterr().out
+    )
+    scan = _WINDOWS_SCAN
+    assert "Get-CimInstance" in scan and "rclone.exe" in scan
+    assert runner.argv("pwsh.exe", "-NoProfile", "-Command", scan)
+    assert runner.ran("pwsh.exe", "-NoProfile", "-Command", "Stop-Process -Id 4242")
+    assert not runner.ran("pwsh.exe", "-NoProfile", "-Command", "Stop-Process -Id 4343")
+    assert not runner.ran("ps")
+    assert not runner.ran("kill")
+
+
+def test_restart_reports_a_failed_cim_scan_on_windows(
+    capsys: pytest.CaptureFixture[str],
+    repo: Path,
+    host: None,
+    runner: Runner,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An unreadable CIM query keeps the warning instead of reading as no process."""
+    _windows(monkeypatch)
+    set_registry(repo, _mounts({"id": "iCloud", "localPath": "clouds/iCloud"}))
+    runner.rule(("pwsh.exe",), code=1)
+    assert _run("restart") == 0
+    assert (
+        "cloud: warning: iCloud could not scan processes for the mount point; "
+        "restart skipped\n" in capsys.readouterr().err
+    )
+    assert not runner.ran("pwsh.exe", "-NoProfile", "-Command", "Stop-Process")
+
+
+def test_restart_reports_a_mount_without_a_process_on_windows(
+    capsys: pytest.CaptureFixture[str],
+    repo: Path,
+    host: None,
+    runner: Runner,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Nothing to restart is a zero exit, not an error, on either host."""
+    _windows(monkeypatch)
+    set_registry(repo, _mounts({"id": "iCloud", "localPath": "clouds/iCloud"}))
+    runner.rule(("pwsh.exe", "-NoProfile", "-Command", _WINDOWS_SCAN), out="")
+    assert _run("restart") == 0
+    assert capsys.readouterr().out == (
+        "cloud: iCloud has no running rclone; the platform manager starts it on "
+        "its next beat\n"
+    )
+    assert not runner.ran("pwsh.exe", "-NoProfile", "-Command", "Stop-Process")
 
 
 def test_restart_ignores_extra_arguments(
