@@ -1053,7 +1053,11 @@ if ($IsWindows) {
     # check-suppress:SuppressMessageAttribute: PSUseApprovedVerbs -- intentional: wrapper function name is the fixed nucleus CLI contract
     [System.Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseApprovedVerbs', '')]
     param()
-    Invoke-NucleusPythonHandover -Command 'logs' -Module 'nucleus_logs' -RepoRoot (Resolve-NucleusRepoRoot) -Arguments @($Args)
+    $repoRoot = Resolve-NucleusRepoRoot
+    # WHY dot-source from the repo root: this profile is read as a string at eval
+    # time, so there is no file of its own to resolve a sibling helper against.
+    . (Join-Path $repoRoot 'src\scripts\lib\python-handover.ps1')
+    Invoke-NucleusPythonHandover -Command 'logs' -Module 'nucleus_logs' -RepoRoot $repoRoot -Arguments @($Args)
   }
   function nucleus-update {
     # check-suppress:SuppressMessageAttribute: PSUseApprovedVerbs -- intentional: wrapper function name is the fixed nucleus CLI contract
