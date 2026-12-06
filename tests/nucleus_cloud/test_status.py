@@ -8,7 +8,7 @@ import pytest
 from nucleus import Invocation
 from nucleus_cloud import cli, status, usage
 
-from .conftest import Runner
+from .conftest import Runner, set_registry
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -17,11 +17,6 @@ __all__ = ()
 def _run(*arguments: str) -> int:
     """Run the command with ``arguments`` and return its status."""
     return cli.main(Invocation("cloud", arguments, frozenset(), {}))
-
-
-def _loader(repo: Path) -> tuple[str, ...]:
-    """Return the argv prefix of the user-registry loader in ``repo``."""
-    return (str(repo / "src" / "scripts" / "lib" / "load-user-registry.sh"),)
 
 
 def _mounts(*entries: dict[str, object]) -> dict[str, object]:
@@ -57,17 +52,15 @@ def test_status_reports_an_empty_json_array_for_no_enabled_mount(
     runner: Runner,
 ) -> None:
     """A disabled mount is not declared for the runtime side either."""
-    runner.rule(
-        _loader(repo),
-        out=json.dumps(
-            _mounts(
-                {
-                    "id": "Off",
-                    "localPath": "clouds/Off",
-                    "enable": False,
-                    "remoteName": "Off",
-                }
-            )
+    set_registry(
+        repo,
+        _mounts(
+            {
+                "id": "Off",
+                "localPath": "clouds/Off",
+                "enable": False,
+                "remoteName": "Off",
+            }
         ),
     )
     assert _run("status", "--json") == 0
@@ -81,7 +74,7 @@ def test_status_reports_no_declared_mounts_in_text(
     runner: Runner,
 ) -> None:
     """The text surface says whose registry was empty."""
-    runner.rule(_loader(repo), out=json.dumps(_mounts()))
+    set_registry(repo, _mounts())
     assert _run("status") == 0
     assert capsys.readouterr().out == (
         "cloud: no enabled cloud mounts are declared for user 'tester'\n"
@@ -96,13 +89,11 @@ def test_status_reports_up_down_and_the_unknown_state(
     runner: Runner,
 ) -> None:
     """The mount table decides up and down, and an unreadable one stays apart."""
-    runner.rule(
-        _loader(repo),
-        out=json.dumps(
-            _mounts(
-                {"id": "Up", "localPath": "clouds/Up", "remoteName": "Up"},
-                {"id": "Down", "localPath": "clouds/Down", "remoteName": "Down"},
-            )
+    set_registry(
+        repo,
+        _mounts(
+            {"id": "Up", "localPath": "clouds/Up", "remoteName": "Up"},
+            {"id": "Down", "localPath": "clouds/Down", "remoteName": "Down"},
         ),
     )
     runner.rule(("mount",), out=f"{home}/clouds/Up on {home}/clouds/Up (fuse)\n")
@@ -124,10 +115,7 @@ def test_status_warns_when_the_mount_table_cannot_be_read(
     runner: Runner,
 ) -> None:
     """``mount`` exiting non-zero is the ``unknown:`` state, not ``down``."""
-    runner.rule(
-        _loader(repo),
-        out=json.dumps(_mounts({"id": "Up", "localPath": "clouds/Up"})),
-    )
+    set_registry(repo, _mounts({"id": "Up", "localPath": "clouds/Up"}))
     runner.rule(("mount",), code=1)
     assert _run("status") == 0
     captured = capsys.readouterr()
@@ -144,10 +132,7 @@ def test_status_warns_about_a_mount_without_a_local_path(
     runner: Runner,
 ) -> None:
     """A mount that resolves to no mount point is named and skipped."""
-    runner.rule(
-        _loader(repo),
-        out=json.dumps(_mounts({"id": "Empty", "localPath": "", "remoteName": "x"})),
-    )
+    set_registry(repo, _mounts({"id": "Empty", "localPath": "", "remoteName": "x"}))
     assert _run("status") == 0
     captured = capsys.readouterr()
     assert (
@@ -165,10 +150,7 @@ def test_status_prints_the_last_twenty_log_lines(
     runner: Runner,
 ) -> None:
     """The tail is 20 lines, and the mount id heads the block."""
-    runner.rule(
-        _loader(repo),
-        out=json.dumps(_mounts({"id": "iCloud", "localPath": "clouds/iCloud"})),
-    )
+    set_registry(repo, _mounts({"id": "iCloud", "localPath": "clouds/iCloud"}))
     runner.rule(("mount",), out=f"iCloud: on {home}/clouds/iCloud (fuse)\n")
     log = home / "logs" / "cloud-drive-mount-iCloud" / "mount.log"
     log.parent.mkdir(parents=True)
@@ -188,10 +170,7 @@ def test_status_json_carries_the_shell_field_order(
     runner: Runner,
 ) -> None:
     """``status --json`` is one compact array whose keys keep ``jq``'s order."""
-    runner.rule(
-        _loader(repo),
-        out=json.dumps(_mounts({"id": "iCloud", "localPath": "clouds/iCloud"})),
-    )
+    set_registry(repo, _mounts({"id": "iCloud", "localPath": "clouds/iCloud"}))
     runner.rule(("mount",), out=f"iCloud: on {home}/clouds/iCloud (fuse)\n")
     log = home / "logs" / "cloud-drive-mount-iCloud" / "mount.log"
     log.parent.mkdir(parents=True)
@@ -214,10 +193,7 @@ def test_status_json_keeps_the_unknown_state(
     runner: Runner,
 ) -> None:
     """An unreadable table leaves ``up`` false and keeps the reason in ``state``."""
-    runner.rule(
-        _loader(repo),
-        out=json.dumps(_mounts({"id": "Up", "localPath": "clouds/Up"})),
-    )
+    set_registry(repo, _mounts({"id": "Up", "localPath": "clouds/Up"}))
     runner.rule(("mount",), code=2)
     assert _run("status", "--json") == 0
     document = json.loads(capsys.readouterr().out)
@@ -233,10 +209,7 @@ def test_status_does_not_read_a_path_mention_as_a_mount(
     runner: Runner,
 ) -> None:
     """Only ``on <path> (`` counts; a source that merely names the path does not."""
-    runner.rule(
-        _loader(repo),
-        out=json.dumps(_mounts({"id": "Up", "localPath": "clouds/Up"})),
-    )
+    set_registry(repo, _mounts({"id": "Up", "localPath": "clouds/Up"}))
     runner.rule(("mount",), out=f"rclone {home}/clouds/Up on /dev/null (fuse)\n")
     assert _run("status", "--json") == 0
     document = json.loads(capsys.readouterr().out)
@@ -251,10 +224,7 @@ def test_status_reports_an_empty_mount_table(
     runner: Runner,
 ) -> None:
     """An empty table reads as down, not as unknown."""
-    runner.rule(
-        _loader(repo),
-        out=json.dumps(_mounts({"id": "Up", "localPath": "clouds/Up"})),
-    )
+    set_registry(repo, _mounts({"id": "Up", "localPath": "clouds/Up"}))
     runner.rule(("mount",), out="")
     assert _run("status", "--json") == 0
     document = json.loads(capsys.readouterr().out)
@@ -295,10 +265,7 @@ def test_restart_terminates_every_matching_rclone(
     runner: Runner,
 ) -> None:
     """The mount point is the match key, so an unrelated rclone is left alone."""
-    runner.rule(
-        _loader(repo),
-        out=json.dumps(_mounts({"id": "iCloud", "localPath": "clouds/iCloud"})),
-    )
+    set_registry(repo, _mounts({"id": "iCloud", "localPath": "clouds/iCloud"}))
     runner.rule(
         ("ps", "-eo", "pid=,args="),
         out=(
@@ -326,10 +293,7 @@ def test_restart_reports_a_mount_without_a_process(
     runner: Runner,
 ) -> None:
     """No matching process is not an error; the manager starts it on its beat."""
-    runner.rule(
-        _loader(repo),
-        out=json.dumps(_mounts({"id": "iCloud", "localPath": "clouds/iCloud"})),
-    )
+    set_registry(repo, _mounts({"id": "iCloud", "localPath": "clouds/iCloud"}))
     runner.rule(("ps", "-eo", "pid=,args="), out="  1 /sbin/launchd\n")
     assert _run("restart") == 0
     assert capsys.readouterr().out == (
@@ -347,10 +311,7 @@ def test_restart_skips_a_failed_process_scan(
     runner: Runner,
 ) -> None:
     """A ``ps`` that cannot be read is reported instead of read as no process."""
-    runner.rule(
-        _loader(repo),
-        out=json.dumps(_mounts({"id": "iCloud", "localPath": "clouds/iCloud"})),
-    )
+    set_registry(repo, _mounts({"id": "iCloud", "localPath": "clouds/iCloud"}))
     runner.rule(("ps", "-eo", "pid=,args="), code=1)
     assert _run("restart") == 0
     assert (
@@ -366,7 +327,7 @@ def test_restart_ignores_extra_arguments(
     runner: Runner,
 ) -> None:
     """The shell's ``do_restart`` read no arguments, so a stray token is inert."""
-    runner.rule(_loader(repo), out=json.dumps(_mounts()))
+    set_registry(repo, _mounts())
     assert _run("restart", "--nope") == 0
     assert "cloud: no enabled cloud mounts" in capsys.readouterr().out
 

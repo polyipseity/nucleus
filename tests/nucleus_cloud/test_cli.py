@@ -1,6 +1,5 @@
 """Parse and dispatch tests for the ``nucleus cloud`` entry point."""
 
-import json
 from pathlib import Path
 
 import pytest
@@ -8,7 +7,7 @@ import pytest
 from nucleus import Invocation
 from nucleus_cloud import cli, usage
 
-from .conftest import Runner
+from .conftest import Runner, set_registry
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -17,11 +16,6 @@ __all__ = ()
 def _run(*arguments: str) -> int:
     """Run the command with ``arguments`` and return its status."""
     return cli.main(Invocation("cloud", arguments, frozenset(), {}))
-
-
-def _loader(repo: Path) -> tuple[str, ...]:
-    """Return the argv prefix of the user-registry loader in ``repo``."""
-    return (str(repo / "src" / "scripts" / "lib" / "load-user-registry.sh"),)
 
 
 def test_help_prints_the_shell_text_and_exits_zero(
@@ -87,10 +81,10 @@ def test_list_replicas_is_honoured_from_the_global_flag(
 def test_list_replicas_reads_the_repo_root_flag(
     capsys: pytest.CaptureFixture[str], repo: Path, host: None, runner: Runner
 ) -> None:
-    """``--repo-root`` names the checkout the loader runs from."""
+    """``--repo-root`` names the checkout the registry is assembled from."""
+    set_registry(repo, {"primaryUser": "tester", "tester": {"cloudDrives": {}}})
     assert _run("--list-replicas", "--repo-root", str(repo)) == 0
-    capsys.readouterr()
-    assert runner.argv(*_loader(repo))
+    assert capsys.readouterr().out == ""
 
 
 def test_list_replicas_reads_the_attached_repo_root_flag(
@@ -103,19 +97,15 @@ def test_list_replicas_reads_the_attached_repo_root_flag(
     """The ``--repo-root=PATH`` spelling ``reset`` accepts works here too."""
     other = tmp_path / "other"
     (other / "src" / "users").mkdir(parents=True)
-    runner.rule(
-        _loader(other),
-        out=json.dumps(
-            {
-                "primaryUser": "tester",
-                "tester": {"cloudDrives": {"replicas": [{"id": "Attached"}]}},
-            }
-        ),
+    set_registry(
+        other,
+        {
+            "primaryUser": "tester",
+            "tester": {"cloudDrives": {"replicas": [{"id": "Attached"}]}},
+        },
     )
     assert _run("--list-replicas", f"--repo-root={other}") == 0
     assert capsys.readouterr().out == "Attached\n"
-    assert runner.argv(*_loader(other))
-    assert not runner.argv(*_loader(repo))
 
 
 def test_list_replicas_refuses_a_repo_root_without_a_value(
@@ -138,7 +128,7 @@ def test_list_replicas_prints_nothing_without_a_primary_user(
     runner: Runner,
 ) -> None:
     """A registry that names no primary user has no replica ids to print."""
-    runner.rule(_loader(repo), out=json.dumps({"tester": {"cloudDrives": {}}}))
+    set_registry(repo, {"tester": {"cloudDrives": {}}})
     assert _run("--list-replicas") == 0
     assert capsys.readouterr().out == ""
 
@@ -150,18 +140,16 @@ def test_list_replicas_skips_an_id_that_is_not_a_string(
     runner: Runner,
 ) -> None:
     """``jq``'s ``.id // empty`` dropped a null or false id, so the port does too."""
-    runner.rule(
-        _loader(repo),
-        out=json.dumps(
-            {
-                "primaryUser": "tester",
-                "tester": {
-                    "cloudDrives": {
-                        "replicas": [{"id": None}, {"id": False}, {"id": "Kept"}]
-                    }
-                },
-            }
-        ),
+    set_registry(
+        repo,
+        {
+            "primaryUser": "tester",
+            "tester": {
+                "cloudDrives": {
+                    "replicas": [{"id": None}, {"id": False}, {"id": "Kept"}]
+                }
+            },
+        },
     )
     assert _run("--list-replicas") == 0
     assert capsys.readouterr().out == "Kept\n"

@@ -1,6 +1,5 @@
 """``cloud setup``: remotes, credentials, display names, and the re-apply."""
 
-import json
 from pathlib import Path
 
 import pytest
@@ -8,7 +7,7 @@ import pytest
 from nucleus import Invocation
 from nucleus_cloud import cli, usage
 
-from .conftest import Runner
+from .conftest import Runner, set_registry
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -45,11 +44,6 @@ def _mounts() -> dict[str, object]:
             }
         },
     }
-
-
-def _loader(repo: Path) -> tuple[str, ...]:
-    """Return the argv prefix of the user-registry loader in ``repo``."""
-    return (str(repo / "src" / "scripts" / "lib" / "load-user-registry.sh"),)
 
 
 def test_setup_help_prints_the_usage(capsys: pytest.CaptureFixture[str]) -> None:
@@ -310,7 +304,7 @@ def test_setup_restarts_the_managed_mounts_and_skips_icloud(
     runner: Runner,
 ) -> None:
     """Every enabled mount is kickstarted except the iCloud one."""
-    runner.rule(_loader(repo), out=json.dumps(_mounts()))
+    set_registry(repo, _mounts())
     runner.rule(("rclone", "listremotes"), out=_ALL_REMOTES)
     runner.rule(("rclone", "lsd"), out="")
     runner.rule(
@@ -342,7 +336,7 @@ def test_setup_restarts_a_linux_unit_through_systemctl(
     runner: Runner,
 ) -> None:
     """On Linux the unit name carries the mount id and keeps its suffix."""
-    runner.rule(_loader(repo), out=json.dumps(_mounts()))
+    set_registry(repo, _mounts())
     runner.rule(("rclone", "listremotes"), out=_ALL_REMOTES)
     runner.rule(("rclone", "lsd"), out="")
     runner.rule(
@@ -372,7 +366,7 @@ def test_setup_warns_about_a_missing_mount_service(
     runner: Runner,
 ) -> None:
     """A job launchd does not carry is a hint to run apply, not a failure."""
-    runner.rule(_loader(repo), out=json.dumps(_mounts()))
+    set_registry(repo, _mounts())
     runner.rule(("rclone", "listremotes"), out=_ALL_REMOTES)
     runner.rule(("rclone", "lsd"), out="")
     runner.rule(
@@ -449,27 +443,25 @@ def test_setup_reads_the_registry_icloud_service(
     runner: Runner,
 ) -> None:
     """A non-default ``iCloudService`` reaches ``rclone config create``."""
-    runner.rule(
-        _loader(repo),
-        out=json.dumps(
-            {
-                "primaryUser": "tester",
-                "tester": {
-                    "cloudDrives": {
-                        "mounts": [
-                            {
-                                "id": "iCloud",
-                                "localPath": "clouds/iCloud",
-                                "remoteName": "iCloud",
-                                "provider": "iCloud",
-                                "iCloudService": "documents",
-                            }
-                        ],
-                        "replicas": [],
-                    }
-                },
-            }
-        ),
+    set_registry(
+        repo,
+        {
+            "primaryUser": "tester",
+            "tester": {
+                "cloudDrives": {
+                    "mounts": [
+                        {
+                            "id": "iCloud",
+                            "localPath": "clouds/iCloud",
+                            "remoteName": "iCloud",
+                            "provider": "iCloud",
+                            "iCloudService": "documents",
+                        }
+                    ],
+                    "replicas": [],
+                }
+            },
+        },
     )
     runner.queue(
         ("rclone", "listremotes"),
@@ -501,36 +493,34 @@ def test_setup_warns_when_two_icloud_services_disagree(
     runner: Runner,
 ) -> None:
     """An ambiguous service falls back to ``drive`` with a warning."""
-    runner.rule(
-        _loader(repo),
-        out=json.dumps(
-            {
-                "primaryUser": "tester",
-                "tester": {
-                    "cloudDrives": {
-                        "mounts": [
-                            {
-                                "id": "One",
-                                "localPath": "clouds/One",
-                                "remoteName": "iCloud",
-                                "provider": "iCloud",
-                                "iCloudService": "documents",
-                            }
-                        ],
-                        "replicas": [
-                            {
-                                "id": "Two",
-                                "enable": True,
-                                "localPath": "clouds/Two",
-                                "provider": "iCloud",
-                                "remoteName": "iCloud",
-                                "iCloudService": "drive",
-                            }
-                        ],
-                    }
-                },
-            }
-        ),
+    set_registry(
+        repo,
+        {
+            "primaryUser": "tester",
+            "tester": {
+                "cloudDrives": {
+                    "mounts": [
+                        {
+                            "id": "One",
+                            "localPath": "clouds/One",
+                            "remoteName": "iCloud",
+                            "provider": "iCloud",
+                            "iCloudService": "documents",
+                        }
+                    ],
+                    "replicas": [
+                        {
+                            "id": "Two",
+                            "enable": True,
+                            "localPath": "clouds/Two",
+                            "provider": "iCloud",
+                            "remoteName": "iCloud",
+                            "iCloudService": "drive",
+                        }
+                    ],
+                }
+            },
+        },
     )
     runner.queue(
         ("rclone", "listremotes"),

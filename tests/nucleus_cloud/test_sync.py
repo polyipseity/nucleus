@@ -1,6 +1,5 @@
 """``cloud sync``: the pull-only replica sync and the trees it unlocks."""
 
-import json
 from pathlib import Path
 
 import pytest
@@ -8,7 +7,7 @@ import pytest
 from nucleus import Invocation
 from nucleus_cloud import cli, usage
 
-from .conftest import Runner
+from .conftest import Runner, set_registry
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -17,11 +16,6 @@ __all__ = ()
 def _run(*arguments: str) -> int:
     """Run the command with ``arguments`` and return its status."""
     return cli.main(Invocation("cloud", arguments, frozenset(), {}))
-
-
-def _loader(repo: Path) -> tuple[str, ...]:
-    """Return the argv prefix of the user-registry loader in ``repo``."""
-    return (str(repo / "src" / "scripts" / "lib" / "load-user-registry.sh"),)
 
 
 def _replicas(*entries: dict[str, object]) -> dict[str, object]:
@@ -108,7 +102,12 @@ def test_sync_reports_a_missing_users_root(
     capsys: pytest.CaptureFixture[str], repo: Path, host: None
 ) -> None:
     """A checkout without ``src/users`` has no replicas to sync."""
-    (repo / "src" / "users").rmdir()
+    users_root = repo / "src" / "users"
+    for child in users_root.iterdir():
+        (users_root / child.name / "cloud-drives.json").unlink()
+        (users_root / child.name / "profile.json").unlink()
+        (users_root / child.name).rmdir()
+    users_root.rmdir()
     assert _run("sync") == 1
     assert (
         "cloud: error: users registry root not found at "
@@ -123,10 +122,7 @@ def test_sync_reports_no_enabled_replicas(
     runner: Runner,
 ) -> None:
     """A registry whose replicas are disabled has nothing to sync."""
-    runner.rule(
-        _loader(repo),
-        out=json.dumps(_replicas({"id": "GD", "enable": False, "localPath": "x"})),
-    )
+    set_registry(repo, _replicas({"id": "GD", "enable": False, "localPath": "x"}))
     assert _run("sync") == 0
     assert capsys.readouterr().out == "cloud: no enabled replicas for user 'tester'\n"
 
@@ -231,7 +227,7 @@ def test_sync_refuses_an_empty_local_path(
     runner: Runner,
 ) -> None:
     """An empty localPath would name $HOME itself, which is then locked read-only."""
-    runner.rule(_loader(repo), out=json.dumps(_replicas(_drive(localPath=""))))
+    set_registry(repo, _replicas(_drive(localPath="")))
     assert _run("sync") == 1
     captured = capsys.readouterr()
     assert (
@@ -252,10 +248,7 @@ def test_sync_refuses_an_absolute_local_path(
 ) -> None:
     """An absolute localPath escapes $HOME, so no tree outside it is ever unlocked."""
     escaped = home.parent / "escaped"
-    runner.rule(
-        _loader(repo),
-        out=json.dumps(_replicas(_drive(localPath=str(escaped)))),
-    )
+    set_registry(repo, _replicas(_drive(localPath=str(escaped))))
     assert _run("sync") == 1
     captured = capsys.readouterr()
     assert (
@@ -293,10 +286,7 @@ def test_sync_fails_when_a_filters_file_is_missing(
     runner: Runner,
 ) -> None:
     """A read-only replica with no filters file fails and is re-locked."""
-    runner.rule(
-        _loader(repo),
-        out=json.dumps(_replicas(_drive(filtersFile="filters.txt"))),
-    )
+    set_registry(repo, _replicas(_drive(filtersFile="filters.txt")))
     assert _run("sync") == 1
     tree = str(home / "clouds" / "GoogleDrive")
     captured = capsys.readouterr()
@@ -341,17 +331,15 @@ def test_sync_omits_provider_excludes_for_a_non_root_onedrive(
 ) -> None:
     """The shell's OneDrive branch only ever added filter files, never excludes."""
     runner.rule(("rclone", "sync"), out="")
-    runner.rule(
-        _loader(repo),
-        out=json.dumps(
-            _replicas(
-                _drive(
-                    id="OneDrive",
-                    provider="OneDrive",
-                    remotePath="Documents",
-                    localPath="clouds/OneDrive",
-                    name="OneDrive",
-                )
+    set_registry(
+        repo,
+        _replicas(
+            _drive(
+                id="OneDrive",
+                provider="OneDrive",
+                remotePath="Documents",
+                localPath="clouds/OneDrive",
+                name="OneDrive",
             )
         ),
     )
@@ -377,16 +365,14 @@ def test_sync_builds_a_root_filter_for_onedrive_at_the_root(
 ) -> None:
     """A OneDrive mount at ``/`` gets a closed-world filter of proven entries."""
     runner.rule(("rclone", "sync"), out="")
-    runner.rule(
-        _loader(repo),
-        out=json.dumps(
-            _replicas(
-                _drive(
-                    id="OneDrive",
-                    provider="OneDrive",
-                    localPath="clouds/OneDrive",
-                    name="OneDrive",
-                )
+    set_registry(
+        repo,
+        _replicas(
+            _drive(
+                id="OneDrive",
+                provider="OneDrive",
+                localPath="clouds/OneDrive",
+                name="OneDrive",
             )
         ),
     )
@@ -475,6 +461,11 @@ def test_sync_reads_the_repo_root_flag(
 ) -> None:
     """``--repo-root`` selects the checkout the registry comes from."""
     runner.rule(("rclone", "sync"), out="")
-    assert _run("sync", "--replica-id", "GoogleDrive", "--repo-root", str(repo)) == 0
+    other = repo.parent / "other"
+    (other / "src" / "users").mkdir(parents=True)
+    set_registry(
+        other, _replicas({"id": "GoogleDrive", "enable": True, "localPath": "x"})
+    )
+    assert _run("sync", "--repo-root", str(other)) == 0
     capsys.readouterr()
-    assert runner.ran(*_loader(repo))
+    assert runner.ran("rclone", "sync")

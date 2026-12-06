@@ -3,11 +3,14 @@
 No test may start rclone, read the real mount table, or touch a user's cloud
 directory: ``nucleus.core.process.run`` is replaced by a recorder, so a command
 the code should not run fails the assertion instead of reaching this machine.
+A test's registry is written as the domain files ``nucleus.core.users`` reads,
+so the assembly itself is exercised rather than replaced.
 """
 
 import json
 from collections.abc import Mapping, Sequence
 from pathlib import Path
+from typing import cast
 
 import pytest
 
@@ -241,8 +244,8 @@ def repo(
     modules.mkdir(parents=True)
     (modules / "services.json").write_text(json.dumps(_SERVICES), encoding="utf-8")
     (root / "src" / "users").mkdir()
+    set_registry(root, document)
     monkeypatch.setattr(context, "repository_root", lambda: root)
-    runner.rule(_loader(root), out=json.dumps(document))
     return root
 
 
@@ -265,6 +268,26 @@ def binaries(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("nucleus_cloud.setup.shutil.which", which)
 
 
-def _loader(root: Path) -> tuple[str, ...]:
-    """Return the argv prefix of the user-registry loader in ``root``."""
-    return (str(root / "src" / "scripts" / "lib" / "load-user-registry.sh"),)
+def set_registry(root: Path, document: Mapping[str, object]) -> None:
+    """Write ``document`` into ``root`` as the domain files the assembly reads.
+
+    ``document`` is a registry-shaped mapping: one entry per username plus
+    ``primaryUser``. Each user entry's ``cloudDrives`` becomes its
+    ``cloud-drives.json`` and ``primaryUser`` becomes the profile's
+    ``isPrimary``, which is all the cloud command projects from.
+    """
+    users_root = root / "src" / "users"
+    for name, entries in document.items():
+        if name == "primaryUser":
+            continue
+        body = cast("Mapping[str, object]", entries)
+        directory = users_root / name
+        directory.mkdir(parents=True, exist_ok=True)
+        drives = body.get("cloudDrives", {})
+        (directory / "cloud-drives.json").write_text(
+            json.dumps(drives), encoding="utf-8"
+        )
+        (directory / "profile.json").write_text(
+            json.dumps({"isPrimary": document.get("primaryUser") == name}),
+            encoding="utf-8",
+        )

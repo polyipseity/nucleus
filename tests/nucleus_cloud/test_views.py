@@ -4,7 +4,6 @@ from pathlib import Path
 
 import pytest
 
-from nucleus.core import process
 from nucleus_cloud import console, mounts, registry
 
 """Public API of this test module (empty)."""
@@ -193,15 +192,16 @@ def test_icloud_service_reports_an_ambiguous_configuration(
     assert "multiple iCloud services are configured" in capsys.readouterr().err
 
 
-def test_load_reports_a_failing_loader(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """A loader that exits non-zero must not read as an empty registry."""
+def test_load_reports_a_missing_users_root(tmp_path: Path) -> None:
+    """A checkout without ``src/users`` must not read as an empty registry."""
+    with pytest.raises(console.CloudError, match="users root not found"):
+        registry.load(tmp_path)
 
-    def failing(_argv: object, **_options: object) -> process.Completed:
-        """Stand in for a loader that exits non-zero."""
-        return process.Completed(argv=(), returncode=4, stdout="", stderr="broken\n")
 
-    monkeypatch.setattr(process, "run", failing)
-    with pytest.raises(console.CloudError, match="exited with status 4"):
+def test_load_reports_a_domain_file_that_is_not_an_object(tmp_path: Path) -> None:
+    """A broken domain file is reported, never read as an absent one."""
+    directory = tmp_path / "src" / "users" / "tester"
+    directory.mkdir(parents=True)
+    (directory / "jellyfin.json").write_text("[1]", encoding="utf-8")
+    with pytest.raises(console.CloudError, match="must hold a JSON object"):
         registry.load(tmp_path)

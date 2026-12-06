@@ -1,6 +1,5 @@
 """``cloud reset``: local replica data and rclone cache only."""
 
-import json
 from pathlib import Path
 
 import pytest
@@ -8,7 +7,7 @@ import pytest
 from nucleus import Invocation
 from nucleus_cloud import cli, usage
 
-from .conftest import Runner
+from .conftest import Runner, set_registry
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -17,11 +16,6 @@ __all__ = ()
 def _run(*arguments: str) -> int:
     """Run the command with ``arguments`` and return its status."""
     return cli.main(Invocation("cloud", arguments, frozenset(), {}))
-
-
-def _loader(repo: Path) -> tuple[str, ...]:
-    """Return the argv prefix of the user-registry loader in ``repo``."""
-    return (str(repo / "src" / "scripts" / "lib" / "load-user-registry.sh"),)
 
 
 def _replicas(*entries: dict[str, object]) -> dict[str, object]:
@@ -74,7 +68,12 @@ def test_reset_reports_a_missing_users_root(
     capsys: pytest.CaptureFixture[str], repo: Path, host: None
 ) -> None:
     """A checkout without ``src/users`` has no replicas to reset."""
-    (repo / "src" / "users").rmdir()
+    users_root = repo / "src" / "users"
+    for child in users_root.iterdir():
+        (users_root / child.name / "cloud-drives.json").unlink()
+        (users_root / child.name / "profile.json").unlink()
+        (users_root / child.name).rmdir()
+    users_root.rmdir()
     assert _run("reset") == 1
     assert (
         "cloud: error: users registry root not found at "
@@ -89,10 +88,7 @@ def test_reset_reports_no_enabled_replicas(
     runner: Runner,
 ) -> None:
     """A registry whose replicas are disabled has nothing to reset."""
-    runner.rule(
-        _loader(repo),
-        out=json.dumps(_replicas({"id": "GD", "enable": False, "localPath": "x"})),
-    )
+    set_registry(repo, _replicas({"id": "GD", "enable": False, "localPath": "x"}))
     assert _run("reset") == 0
     assert capsys.readouterr().out == "cloud: no enabled replicas for user 'tester'\n"
 
@@ -222,6 +218,8 @@ def test_reset_reads_the_repo_root_flag(
     runner: Runner,
 ) -> None:
     """``--repo-root`` selects the checkout the registry comes from."""
-    assert _run("reset", f"--repo-root={repo}") == 0
-    capsys.readouterr()
-    assert runner.ran(*_loader(repo))
+    other = repo.parent / "other"
+    (other / "src" / "users").mkdir(parents=True)
+    set_registry(other, _replicas())
+    assert _run("reset", f"--repo-root={other}") == 0
+    assert capsys.readouterr().out == "cloud: no enabled replicas for user 'tester'\n"

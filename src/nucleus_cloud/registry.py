@@ -1,15 +1,15 @@
 """The user registry ``cloud`` reads, and the projections each subcommand needs.
 
-``src/scripts/lib/load-user-registry.sh`` assembles one username-keyed object
-from ``src/users/``; every query the shell wrote as a ``jq`` program lives here
-as a projection over that object. The projections keep the shell's exact
-filters, including the places where ``//`` would substitute on ``false``.
+:func:`nucleus.core.users.assemble` builds one username-keyed object from
+``src/users/``; every query the shell wrote as a ``jq`` program lives here as a
+projection over that object. The projections keep the shell's exact filters,
+including the places where ``//`` would substitute on ``false``.
 """
 
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
-from nucleus.core import jsonio, process
+from nucleus.core import jsonio, users
 from nucleus_cloud import console, context
 
 """Public API of this module."""
@@ -26,35 +26,13 @@ __all__ = (
     "words",
 )
 
-"""The loader script every projection starts from, relative to the checkout."""
-_LOADER = ("src", "scripts", "lib", "load-user-registry.sh")
-
 
 def load(root: Path) -> Mapping[str, jsonio.JSON]:
-    """Assemble the user registry for ``root``, as the loader script does."""
-    script = root.joinpath(*_LOADER)
-    # WHY check=False and one error line: the loader's own stderr already names
-    # the broken domain file, so the command adds the exit status and stops.
+    """Assemble the user registry for ``root``."""
     try:
-        completed = process.run(
-            (str(script), "--host", context.host_name(), "--repo-root", str(root)),
-            check=False,
-        )
-    except OSError as error:
-        raise console.CloudError(f"cannot run {script}: {error}") from error
-    if not completed.ok:
-        raise console.CloudError(
-            f"{script} exited with status {completed.returncode}; "
-            "cannot assemble the user registry"
-        )
-    try:
-        parsed = jsonio.loads(completed.stdout, source=str(script))
-    except ValueError as error:
+        return users.assemble(root, context.host_name())
+    except (users.RegistryError, OSError, ValueError) as error:
         raise console.CloudError(str(error)) from error
-    document = context.object_of(parsed)
-    if document is None:
-        raise console.CloudError(f"{script}: the user registry is not a JSON object")
-    return document
 
 
 def user(
