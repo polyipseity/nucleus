@@ -1053,7 +1053,7 @@ if ($IsWindows) {
     # check-suppress:SuppressMessageAttribute: PSUseApprovedVerbs -- intentional: wrapper function name is the fixed nucleus CLI contract
     [System.Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseApprovedVerbs', '')]
     param()
-    Invoke-NucleusRepoScript 'scripts\logs.ps1' @Args
+    Invoke-NucleusPythonHandover -Command 'logs' -Module 'nucleus_logs' -RepoRoot (Resolve-NucleusRepoRoot) -Arguments @($Args)
   }
   function nucleus-update {
     # check-suppress:SuppressMessageAttribute: PSUseApprovedVerbs -- intentional: wrapper function name is the fixed nucleus CLI contract

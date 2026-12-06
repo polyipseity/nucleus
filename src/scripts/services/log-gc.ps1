@@ -20,20 +20,8 @@ $ErrorActionPreference = 'Stop'
 $modulePath = Join-Path $PSScriptRoot '..\..\..\src\platforms\Windows\modules\Format-NucleusOutput.psm1'
 Import-Module $modulePath -Force
 
-# WHY NUCLEUS_LOGS_BIN: one seam for the app entry point, so the scheduled-task
-# wrapper and the tests resolve it the same way gc.ps1 does.
-$logsBin = if ($env:NUCLEUS_LOGS_BIN) {
-  $env:NUCLEUS_LOGS_BIN
-} else {
-  Join-Path -Path $PSScriptRoot -ChildPath '..\..\..\scripts\logs.ps1'
-}
-if (-not (Test-Path -LiteralPath $logsBin -PathType Leaf)) {
-  Write-NucleusError -CommandName log-gc "nucleus-logs entry point not found at '$logsBin'"
-  exit 1
-}
-
-& (Get-Process -Id $PID).Path -NoProfile -NoLogo -File $logsBin -Action gc -Scope $Scope
-if ($LASTEXITCODE -ne 0) {
-  Write-NucleusError -CommandName log-gc "nucleus-logs gc failed with exit code $LASTEXITCODE"
-  exit $LASTEXITCODE
-}
+# WHY the checkout's own app: nucleus-logs is Python on every host now, so this
+# wrapper resolves an interpreter instead of a script path.
+$repoRoot = Join-Path -Path $PSScriptRoot -ChildPath '..\..\..'
+. (Join-Path -Path $repoRoot -ChildPath 'src\scripts\lib\python-handover.ps1')
+Invoke-NucleusPythonHandover -Command 'logs' -Module 'nucleus_logs' -RepoRoot $repoRoot -Arguments @('gc', '--scope', $Scope)

@@ -113,12 +113,11 @@ try {
   New-Item -ItemType File -Path (Join-Path $tmp 'beta.log') -Force > $null
   New-Item -ItemType File -Path (Join-Path $tmp 'beta.log.1') -Force > $null
   $env:NUCLEUS_LOG_DIR = $tmp
-  $logs = @(& pwsh -NoProfile -File (Join-Path $repoRoot 'scripts/logs.ps1') -ListLogs -Scope user 2>$null)
+  # WHY uv: nucleus logs is a Python command, so the project environment is what
+  # makes the entry point dispatch it, as the POSIX twin suite does.
+  $logs = @(& uv run --locked --project $repoRoot nucleus logs --list-logs --scope user 2>$null)
   $ok = ($logs.Count -eq 2 -and $logs[0] -eq 'alpha' -and $logs[1] -eq 'beta')
-  Assert-True -cond $ok -name 'logs.ps1 -ListLogs lists live log base names' -detail ($logs -join '|')
-  $logsKebab = @(& pwsh -NoProfile -File (Join-Path $repoRoot 'scripts/logs.ps1') --list-logs -Scope user 2>$null)
-  $okKebab = ($logsKebab.Count -eq 2 -and $logsKebab[0] -eq 'alpha' -and $logsKebab[1] -eq 'beta')
-  Assert-True -cond $okKebab -name 'logs.ps1 --list-logs accepts kebab flag' -detail ($logsKebab -join '|')
+  Assert-True -cond $ok -name 'nucleus logs --list-logs lists live log base names' -detail ($logs -join '|')
 } finally {
   # check-suppress:suppression_doc: cleanup of test-owned state must not fail the test when already gone
   Remove-Item Env:NUCLEUS_LOG_DIR -ErrorAction SilentlyContinue
@@ -250,7 +249,7 @@ try {
   Invoke-ListFlag 'check.ps1 --list-steps' { & pwsh -NoProfile -File (Join-Path $repoRoot 'scripts/check.ps1') --list-steps }
   Invoke-ListFlag 'cloud.ps1 --list-replicas' { & pwsh -NoProfile -File (Join-Path $repoRoot 'scripts/cloud.ps1') --list-replicas }
   Invoke-ListFlag 'gc.ps1 --list-logs' { & pwsh -NoProfile -File (Join-Path $repoRoot 'scripts/gc.ps1') --list-logs }
-  Invoke-ListFlag 'logs.ps1 --list-logs' { & pwsh -NoProfile -File (Join-Path $repoRoot 'scripts/logs.ps1') --list-logs }
+  Invoke-ListFlag 'nucleus logs --list-logs' { & uv run --locked --project $repoRoot nucleus logs --list-logs }
   Invoke-ListFlag 'svc.ps1 --list-services' { & pwsh -NoProfile -File (Join-Path $repoRoot 'scripts/svc.ps1') --list-services }
   Invoke-ListFlag 'test.ps1 --list-steps' { & pwsh -NoProfile -File (Join-Path $repoRoot 'scripts/test.ps1') --list-steps }
 
@@ -293,8 +292,7 @@ $kebabCases = @(
   @{ name='bootstrap.ps1 --no-apply --unknown-passthrough --help passes unknown flag through'; args=@('--no-apply','--unknown-passthrough','--help') ; cmd='scripts/bootstrap.ps1' },
   @{ name='cloud.ps1 --dry-run --list-replicas binds'; args=@('--dry-run','--list-replicas') ; cmd='scripts/cloud.ps1' },
   @{ name='gc.ps1 --dry-run --list-logs binds'; args=@('--dry-run','--list-logs') ; cmd='scripts/gc.ps1' },
-  @{ name='gc.ps1 --log-max-size 1000000 --dry-run --list-logs binds'; args=@('--log-max-size','1000000','--dry-run','--list-logs') ; cmd='scripts/gc.ps1' },
-  @{ name='logs.ps1 --list-logs binds'; args=@('--list-logs') ; cmd='scripts/logs.ps1' }
+  @{ name='gc.ps1 --log-max-size 1000000 --dry-run --list-logs binds'; args=@('--log-max-size','1000000','--dry-run','--list-logs') ; cmd='scripts/gc.ps1' }
 )
 foreach ($k in $kebabCases) {
   $out = & pwsh -NoProfile -File (Join-Path $repoRoot $k.cmd) @($k.args) 2>&1
@@ -325,8 +323,7 @@ Write-Output "`n=== [6a] log list without ambient NUCLEUS_REPO_ROOT ==="
 $rootlessCases = @(
   @{ name='gc.ps1 --list-logs resolves its own repo root'; path='scripts/gc.ps1'; args=@('--list-logs') },
   @{ name='gc.ps1 --dry-run --list-logs resolves its own repo root'; path='scripts/gc.ps1'; args=@('--dry-run', '--list-logs') },
-  @{ name='gc.ps1 --log-max-size 1000000 --dry-run --list-logs resolves its own repo root'; path='scripts/gc.ps1'; args=@('--log-max-size', '1000000', '--dry-run', '--list-logs') },
-  @{ name='logs.ps1 --list-logs resolves its own repo root'; path='scripts/logs.ps1'; args=@('--list-logs') }
+  @{ name='gc.ps1 --log-max-size 1000000 --dry-run --list-logs resolves its own repo root'; path='scripts/gc.ps1'; args=@('--log-max-size', '1000000', '--dry-run', '--list-logs') }
 )
 foreach ($case in $rootlessCases) {
   $result = Invoke-LogCommandWithoutRepoRoot -CommandPath (Join-Path $repoRoot $case.path) -Arguments $case.args

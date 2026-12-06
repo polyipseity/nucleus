@@ -162,13 +162,8 @@ if ($Help) {
 if ($ListLogs) {
   # WHY: parity with gc.sh --list-logs; the live Windows CLI must expose the
   # same wired flag so completion introspection and help/spec drift stay green.
-  $logsBin = if ($env:NUCLEUS_LOGS_BIN) {
-    $env:NUCLEUS_LOGS_BIN
-  } else {
-    Join-Path -Path $PSScriptRoot -ChildPath 'logs.ps1'
-  }
-  & (Get-Process -Id $PID).Path -NoProfile -NoLogo -File $logsBin -ListLogs
-  exit $LASTEXITCODE
+  . (Join-Path -Path $PSScriptRoot -ChildPath '..\src\scripts\lib\python-handover.ps1')
+  Invoke-NucleusPythonHandover -Command 'logs' -Module 'nucleus_logs' -RepoRoot (Split-Path -Parent $PSScriptRoot) -Arguments @('--list-logs')
 }
 
 $ValidActions = @('cleanup-nix', 'graveyard', 'logs', 'preferences')
@@ -454,10 +449,9 @@ function Invoke-NucleusLogCommand {
     Runs a nucleus-logs subcommand, streaming its output and setting $LASTEXITCODE.
   .DESCRIPTION
     The logging operations belong to nucleus-logs, so every caller runs the app
-    rather than its internals. WHY the NUCLEUS_LOGS_BIN seam: one indirection
-    lets a caller (and a test) substitute the entry point. WHY the exit code is
-    not returned: the app's own messages stream to the host, and a returned code
-    would ride the same pipeline as that output, so callers read $LASTEXITCODE.
+    rather than its internals, through the checkout's interpreter handover. WHY
+    the exit code is not returned: the app's own messages stream to the host, and
+    a returned code would ride the same pipeline as that output.
   .PARAMETER Arguments
     Arguments passed to the app, starting with -Action.
   #>
@@ -467,14 +461,11 @@ function Invoke-NucleusLogCommand {
     [string[]]$Arguments
   )
 
-  $logsBin = if ($env:NUCLEUS_LOGS_BIN) {
-    $env:NUCLEUS_LOGS_BIN
-  } else {
-    Join-Path -Path $PSScriptRoot -ChildPath 'logs.ps1'
-  }
   # WHY a child process: the app exits on a usage error, and an in-process exit
-  # would end this script's remaining garbage-collection steps with it.
-  & (Get-Process -Id $PID).Path -NoProfile -NoLogo -File $logsBin @Arguments
+  # would end this script's remaining garbage-collection steps with it, so the
+  # handover exits this process rather than returning.
+  . (Join-Path -Path $PSScriptRoot -ChildPath '..\src\scripts\lib\python-handover.ps1')
+  Invoke-NucleusPythonHandover -Command 'logs' -Module 'nucleus_logs' -RepoRoot (Split-Path -Parent $PSScriptRoot) -Arguments @Arguments
 }
 
 function Get-RipGraveyardReport {

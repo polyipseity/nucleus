@@ -1005,7 +1005,6 @@
           };
           nucleus-logs = nucleusApp {
             name = "logs";
-            # Windows twin: scripts/logs.ps1.
             # WHY the direct module call: a store tree carries no installed
             # distribution metadata for the entry-point lookup.
             pythonModules = [

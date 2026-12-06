@@ -461,10 +461,10 @@ _completion_subcommand_labels() {
 }
 
 # _validate_set_labels <ps1>: the labels of the ValidateSet on the entry-point
-# parameter, meaning the first one inside the script's top-level param block. Six
-# of the apps declare more than one ValidateSet (gc.ps1:67 and :89, logs.ps1:85
-# and :97, svc.ps1:40, :170, :430), so anchoring on the block keeps a nested
-# option list from answering for the subcommands. Prefer a canonical
+# parameter, meaning the first one inside the script's top-level param block. Five
+# of the apps declare more than one ValidateSet (gc.ps1:67 and :89, svc.ps1:40,
+# :170, :430), so anchoring on the block keeps a nested option list from answering
+# for the subcommands. Prefer a canonical
 # $ValidActions/$script:ValidActions declaration, then fall back to the
 # ValidateSet in the top-level param block.
 _validate_set_labels() {
@@ -686,18 +686,16 @@ else
 fi
 
 # logs is a ported Python command too, so its dispatch also lives in the CLI
-# spec. Compare the spec, the generated zsh completion, the profile.ps1
-# completer list, and logs.ps1's own $ValidActions, which the shell-dispatch row
-# used to check.
+# spec. It has no PowerShell script left, so compare the spec, the generated zsh
+# completion, and the profile.ps1 completer list.
 _logs_spec="$(jq -r '.apps[] | select(.name == "logs") | .subcommands[].name' "$REPO_ROOT/src/modules/completions/nucleus-cli-spec.json" | LC_ALL=C sort)"
 _logs_zsh="$(_completion_subcommand_labels "$_COMPLETIONS_DIR/_nucleus-logs" | LC_ALL=C sort)"
 _logs_profile="$(_profile_subcommand_labels logs | LC_ALL=C sort)"
-_logs_app="$(_validate_set_labels scripts/logs.ps1 | LC_ALL=C sort)"
-if [ -n "$_logs_spec" ] && [ "$_logs_spec" = "$_logs_zsh" ] && [ "$_logs_zsh" = "$_logs_profile" ] && [ "$_logs_profile" = "$_logs_app" ]; then
-  assert_pass "gen-completions: logs subcommand lists match the spec, zsh completion, profile.ps1, and logs.ps1"
+if [ -n "$_logs_spec" ] && [ "$_logs_spec" = "$_logs_zsh" ] && [ "$_logs_zsh" = "$_logs_profile" ]; then
+  assert_pass "gen-completions: logs subcommand lists match the spec, zsh completion, and profile.ps1"
 else
   assert_fail "gen-completions: logs subcommand lists" \
-    "spec: [${_logs_spec//$'\n'/ }]|zsh: [${_logs_zsh//$'\n'/ }]|profile.ps1: [${_logs_profile//$'\n'/ }]|logs.ps1: [${_logs_app//$'\n'/ }]"
+    "spec: [${_logs_spec//$'\n'/ }]|zsh: [${_logs_zsh//$'\n'/ }]|profile.ps1: [${_logs_profile//$'\n'/ }]"
 fi
 
 # 15b. E2: every schema valueSource token has a generator arm (representative coverage).

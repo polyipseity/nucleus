@@ -205,14 +205,20 @@ function Write-HarnessBridgeAuditEvent {
   if ([string]::IsNullOrWhiteSpace($repoRoot)) {
     throw 'NUCLEUS_REPO_ROOT is unset, so the nucleus-logs entry cannot be resolved'
   }
-  $logsPath = Join-Path -Path (Join-Path -Path $repoRoot -ChildPath 'scripts') -ChildPath 'logs.ps1'
-  if (-not (Test-Path -LiteralPath $logsPath -PathType Leaf)) {
-    throw "nucleus-logs entry not found at $logsPath"
+  $handover = Join-Path -Path (Join-Path -Path $repoRoot -ChildPath 'src') -ChildPath 'scripts\lib\python-handover.ps1'
+  if (-not (Test-Path -LiteralPath $handover -PathType Leaf)) {
+    throw "nucleus-logs interpreter helper not found at $handover"
   }
+  . $handover
 
   $json = ConvertTo-Json -InputObject $auditEvent -Compress -Depth 5
-  $pwshPath = [Environment]::ProcessPath
-  $output = @($json | & $pwshPath -NoProfile -File $logsPath append -Log harness)
+  $output = @($json | & (Find-NucleusPythonInterpreter) -c (@(
+    'import sys'
+    'sys.path.insert(0, sys.argv[1])'
+    'from nucleus import Invocation'
+    'from nucleus_logs import main'
+    'raise SystemExit(main(Invocation("logs", tuple(sys.argv[2:]), frozenset(), {})))'
+  ) -join "`n") (Join-Path $repoRoot 'src') append harness)
   if ($LASTEXITCODE -ne 0) {
     throw "nucleus-logs append failed (exit $LASTEXITCODE): $($output -join ' ')"
   }
