@@ -310,6 +310,7 @@ _GPG_SECRET = "sec:u:255:22:ABCDEF1234567890:1:::scESC::::::23::0:\n"
 
 """The payload a successful sops run prints, and the data it parses to."""
 _PAYLOAD = '{"token": "value"}'
+"""The parsed form of that payload."""
 _DATA: JSON = {"token": "value"}
 
 
@@ -427,10 +428,6 @@ _AGE_ENV = "SOPS_AGE_KEY_FILE"
 
 """A GPG colon record naming a secret primary key."""
 _GPG_SECRET = "sec:u:255:22:ABCDEF1234567890:1:::scESC::::::23::0:\n"
-
-"""The payload a successful sops run prints, and the data it parses to."""
-_PAYLOAD = '{"token": "value"}'
-_DATA: JSON = {"token": "value"}
 
 
 def _runner(
