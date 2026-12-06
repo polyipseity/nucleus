@@ -11,8 +11,6 @@ would silently apply another host's policy. A flags entry that is absent is
 an answer, not a fault.
 """
 
-from __future__ import annotations
-
 import json
 from collections.abc import Mapping
 from pathlib import Path

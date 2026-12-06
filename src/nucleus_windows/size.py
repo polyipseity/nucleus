@@ -6,8 +6,6 @@ module this replaces. The tests here pin the grammar, not one implementation of
 it, so a divergence names the file that drifted.
 """
 
-from __future__ import annotations
-
 import re
 
 """Public API of this module."""

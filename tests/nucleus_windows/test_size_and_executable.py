@@ -1,7 +1,5 @@
 """Pin the size grammar and the executable resolver."""
 
-from __future__ import annotations
-
 import pytest
 
 from nucleus_windows import executable, size

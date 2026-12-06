@@ -1,7 +1,5 @@
 """Pin how the shared registry answers host, platform, and flag questions."""
 
-from __future__ import annotations
-
 import json
 from pathlib import Path
 

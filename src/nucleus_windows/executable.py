@@ -5,8 +5,6 @@ This keeps both: the first candidate that exists wins, and an empty or absent
 list is a named error rather than a silently missing tool.
 """
 
-from __future__ import annotations
-
 from pathlib import Path
 
 """Public API of this module."""
