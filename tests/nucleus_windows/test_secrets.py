@@ -9,7 +9,14 @@ import pytest
 
 from nucleus.core import process
 from nucleus.core.jsonio import JSON
-from nucleus_windows.secrets import decrypt, host_age_key, ssh_age, sync, verification
+from nucleus_windows.secrets import (
+    decrypt,
+    host_age_key,
+    management,
+    ssh_age,
+    sync,
+    verification,
+)
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -1831,3 +1838,321 @@ def test_a_tree_without_sops_files_passes_trivially(
     monkeypatch.setattr(verification.process, "run", run)
     _verify(paths)
     assert len(calls) == 2
+
+
+"""The user whose per-user secret file is materialized."""
+_MANAGED_USER = "admin"
+
+"""A second user, whose managed files must never be touched by another user's run."""
+_OTHER_USER = "guest"
+
+
+def _management_paths(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, username: str = _MANAGED_USER
+) -> dict[str, Path]:
+    """Lay out the repository, the decryption tooling, and the invoking profile."""
+    home = tmp_path / "profile"
+    home.mkdir()
+    monkeypatch.setenv("USERNAME", username)
+    monkeypatch.setenv("USERPROFILE", str(home))
+    monkeypatch.setenv("SystemDrive", str(tmp_path / "drive"))
+    users_dir = tmp_path / "src" / "secrets" / "users"
+    users_dir.mkdir(parents=True)
+    return {
+        "home": home,
+        "config_dir": home / "AppData" / "Local" / "nucleus",
+        "ssh_dir": home / ".ssh",
+        "users_dir": users_dir,
+        "user_secret_file": users_dir / f"{username}.yml",
+        "gpg_exe": tmp_path / "gpg.exe",
+        "host_key": tmp_path / "ssh_host_ed25519_key",
+        "repo_root": tmp_path,
+        "sops_exe": tmp_path / "sops.exe",
+    }
+
+
+def _record_sync(
+    monkeypatch: pytest.MonkeyPatch,
+) -> list[dict[str, object]]:
+    """Replace the per-file materialization with a recorder, and return its log."""
+    seen: list[dict[str, object]] = []
+
+    def materialize(**options) -> None:
+        """Record the materialization options."""
+        seen.append(options)
+
+    monkeypatch.setattr(management.sync, "sync_secret_file", materialize)
+    return seen
+
+
+def _sync_user(
+    paths: dict[str, Path],
+    *,
+    ssh_key_fallback_path: Path | None = None,
+    username: str = _MANAGED_USER,
+) -> None:
+    """Materialize ``username``'s per-user secret file."""
+    management.sync_user_secret(
+        gpg_exe=paths["gpg_exe"],
+        host_key_path=paths["host_key"],
+        repo_root=paths["repo_root"],
+        run=lambda _argv, _env: pytest.fail("no child may run"),
+        sops_exe=paths["sops_exe"],
+        username=username,
+        ssh_key_fallback_path=ssh_key_fallback_path,
+    )
+
+
+def _jit(
+    paths: dict[str, Path],
+    secret_names: Sequence[str],
+    *,
+    primary_ssh_key_path: Path | None = None,
+) -> None:
+    """Materialize ``secret_names`` on demand for the invoking user."""
+    management.materialize_jit_secrets(
+        gpg_exe=paths["gpg_exe"],
+        host_key_path=paths["host_key"],
+        primary_ssh_key_path=primary_ssh_key_path,
+        repo_root=paths["repo_root"],
+        run=lambda _argv, _env: pytest.fail("no child may run"),
+        secret_names=secret_names,
+        sops_exe=paths["sops_exe"],
+        username=_MANAGED_USER,
+    )
+
+
+def test_a_per_user_secret_file_is_materialized_and_reported(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The options reach the per-file materialization, then one completion line."""
+    paths = _management_paths(tmp_path, monkeypatch)
+    paths["user_secret_file"].write_text("token: value\n", encoding="utf-8")
+    seen = _record_sync(monkeypatch)
+    _sync_user(paths)
+    assert seen == [
+        {
+            "file_path": paths["user_secret_file"],
+            "gpg_exe": paths["gpg_exe"],
+            "host_key_path": paths["host_key"],
+            "repo_root": paths["repo_root"],
+            "sops_exe": paths["sops_exe"],
+            "username": _MANAGED_USER,
+            "run": seen[0]["run"],
+            "ssh_key_fallback_path": None,
+        }
+    ]
+    assert capsys.readouterr().out == (
+        f"user-secrets: per-user secret materialization complete for "
+        f"'{_MANAGED_USER}'.\n"
+    )
+
+
+def test_the_ssh_key_fallback_reaches_the_per_file_materialization(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A given fallback key is handed on unchanged."""
+    paths = _management_paths(tmp_path, monkeypatch)
+    paths["user_secret_file"].write_text("token: value\n", encoding="utf-8")
+    seen = _record_sync(monkeypatch)
+    fallback = tmp_path / "id_ed25519"
+    _sync_user(paths, ssh_key_fallback_path=fallback)
+    assert seen[0]["ssh_key_fallback_path"] == fallback
+
+
+def test_an_absent_per_user_secret_file_is_skipped(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Without the file nothing is decrypted and no line is written."""
+    paths = _management_paths(tmp_path, monkeypatch)
+    seen = _record_sync(monkeypatch)
+    _sync_user(paths)
+    assert seen == []
+    assert capsys.readouterr().out == ""
+
+
+def test_a_directory_at_the_per_user_secret_path_is_skipped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Only a file is materialized, as ``-PathType Leaf`` required."""
+    paths = _management_paths(tmp_path, monkeypatch)
+    paths["user_secret_file"].mkdir()
+    seen = _record_sync(monkeypatch)
+    _sync_user(paths)
+    assert seen == []
+
+
+def test_jit_names_gain_the_yaml_extension(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A bare name and an ``.yml`` name reach the same file, in the order given."""
+    paths = _management_paths(tmp_path, monkeypatch)
+    for name in ("alpha", "beta.yml"):
+        (paths["users_dir"] / f"{name.removesuffix('.yml')}.yml").write_text(
+            "token: value\n", encoding="utf-8"
+        )
+    seen = _record_sync(monkeypatch)
+    _jit(paths, ("alpha", "beta.yml"))
+    assert [str(options["file_path"]) for options in seen] == [
+        str(paths["users_dir"] / "alpha.yml"),
+        str(paths["users_dir"] / "beta.yml"),
+    ]
+    assert {options["username"] for options in seen} == {_MANAGED_USER}
+
+
+def test_a_jit_run_hands_on_the_primary_ssh_key(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The optional transition key reaches every per-file materialization."""
+    paths = _management_paths(tmp_path, monkeypatch)
+    paths["user_secret_file"].write_text("token: value\n", encoding="utf-8")
+    seen = _record_sync(monkeypatch)
+    primary = tmp_path / "primary_ed25519"
+    _jit(paths, ("admin",), primary_ssh_key_path=primary)
+    assert seen[0]["ssh_key_fallback_path"] == primary
+
+
+def test_a_jit_name_without_a_file_is_an_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A requested file that does not exist stops the run and names the path."""
+    paths = _management_paths(tmp_path, monkeypatch)
+    _record_sync(monkeypatch)
+    with pytest.raises(management.SecretManagementError) as raised:
+        _jit(paths, ("ghost",))
+    assert str(raised.value) == (
+        f"Requested JIT secret file was not found: {paths['users_dir'] / 'ghost.yml'}"
+    )
+
+
+def test_a_jit_run_stops_at_the_first_missing_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Names before the missing one are materialized, and no name after it runs."""
+    paths = _management_paths(tmp_path, monkeypatch)
+    paths["user_secret_file"].write_text("token: value\n", encoding="utf-8")
+    seen = _record_sync(monkeypatch)
+    with pytest.raises(management.SecretManagementError):
+        _jit(paths, ("admin", "ghost", "later"))
+    assert seen == [
+        {
+            "file_path": paths["user_secret_file"],
+            "gpg_exe": paths["gpg_exe"],
+            "host_key_path": paths["host_key"],
+            "repo_root": paths["repo_root"],
+            "sops_exe": paths["sops_exe"],
+            "username": _MANAGED_USER,
+            "run": seen[0]["run"],
+            "ssh_key_fallback_path": None,
+        }
+    ]
+
+
+def test_only_the_managed_secret_files_are_removed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The four key files, the Git identity payload, and both manifests go; nothing else."""
+    paths = _management_paths(tmp_path, monkeypatch)
+    paths["ssh_dir"].mkdir(parents=True)
+    managed = [
+        paths["ssh_dir"] / f"ssh_personal_{_MANAGED_USER}",
+        paths["ssh_dir"] / f"ssh_personal_{_MANAGED_USER}.pub",
+        paths["ssh_dir"] / f"ssh_personal_{_MANAGED_USER}_rsa",
+        paths["ssh_dir"] / f"ssh_personal_{_MANAGED_USER}_rsa.pub",
+        paths["config_dir"] / "git-identity.env",
+        paths["config_dir"] / "managed-gpg-keys",
+        paths["config_dir"] / "managed-ssh-keys",
+    ]
+    for path in managed:
+        _write(path, "managed\n")
+    kept = paths["ssh_dir"] / "known_hosts"
+    _write(kept, "kept\n")
+    monkeypatch.setattr(
+        management.process, "run", lambda *_a, **_o: pytest.fail("no child may run")
+    )
+    management.remove_managed_secret(users=(_MANAGED_USER,))
+    assert [path for path in managed if path.exists()] == []
+    assert kept.read_text(encoding="utf-8") == "kept\n"
+
+
+def test_a_second_removal_touches_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The cleanup is idempotent, so a disable path can run again."""
+    paths = _management_paths(tmp_path, monkeypatch)
+    paths["ssh_dir"].mkdir(parents=True)
+    identity = paths["config_dir"] / "git-identity.env"
+    _write(identity, "A=B")
+    monkeypatch.setattr(
+        management.process, "run", lambda *_a, **_o: pytest.fail("no child may run")
+    )
+    management.remove_managed_secret(users=(_MANAGED_USER,))
+    management.remove_managed_secret(users=(_MANAGED_USER,))
+    assert not identity.exists()
+
+
+def test_every_named_user_is_cleaned(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A second user's profile is found conventionally, and both are cleaned."""
+    paths = _management_paths(tmp_path, monkeypatch)
+    own_key = _write(paths["ssh_dir"] / f"ssh_personal_{_MANAGED_USER}")
+    other_ssh = tmp_path / "drive" / "Users" / _OTHER_USER / ".ssh"
+    other_key = _write(other_ssh / f"ssh_personal_{_OTHER_USER}")
+    monkeypatch.setattr(
+        management.process, "run", lambda *_a, **_o: pytest.fail("no child may run")
+    )
+    management.remove_managed_secret(users=(_MANAGED_USER, _OTHER_USER))
+    assert not own_key.exists()
+    assert not other_key.exists()
+
+
+def test_a_relocated_profile_is_cleaned_through_its_record(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``Win32_UserProfile`` answers for a profile outside ``%SystemDrive%``."""
+    _management_paths(tmp_path, monkeypatch)
+    relocated = tmp_path / "elsewhere" / "beta"
+    (relocated / ".ssh").mkdir(parents=True)
+    key = _write(relocated / ".ssh" / "ssh_personal_beta")
+    probes: list[tuple[str, ...]] = []
+
+    def probe(argv, *_a, **_o) -> process.Completed:
+        """Record the profile probe and answer with ``relocated``."""
+        probes.append(tuple(argv))
+        return _completed(0, stdout=f"{relocated}\n")
+
+    monkeypatch.setattr(management.process, "run", probe)
+    management.remove_managed_secret(users=("beta",))
+    assert not key.exists()
+    assert "Win32_UserProfile" in " ".join(probes[0])
+
+
+def test_a_user_without_a_profile_is_skipped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An unknown user removes nothing and spawns no deletion."""
+    paths = _management_paths(tmp_path, monkeypatch, username=_MANAGED_USER)
+    key = _write(paths["ssh_dir"] / f"ssh_personal_{_MANAGED_USER}")
+    monkeypatch.setattr(
+        management.process, "run", lambda *_a, **_o: _completed(0, stdout="")
+    )
+    management.remove_managed_secret(users=("ghost",))
+    assert key.exists()
+
+
+def test_the_invoking_user_needs_no_profile_probe(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The invoking user's ``USERPROFILE`` is its home, so no record is read."""
+    paths = _management_paths(tmp_path, monkeypatch)
+    key = _write(paths["ssh_dir"] / f"ssh_personal_{_MANAGED_USER}")
+    monkeypatch.setattr(
+        management.process, "run", lambda *_a, **_o: pytest.fail("no child may run")
+    )
+    management.remove_managed_secret(users=(_MANAGED_USER,))
+    assert not key.exists()
