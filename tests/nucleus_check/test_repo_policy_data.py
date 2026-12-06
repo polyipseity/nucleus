@@ -200,6 +200,31 @@ def test_a_dummy_literal_must_be_registered(
     )
 
 
+def test_a_key_whose_base64_body_branches_early_is_still_found(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A base64 body holding ``+`` or ``/`` is a key, not four characters of noise.
+
+    The documented shape is the prefix followed by 64 base64 characters, and that
+    alphabet is wider than ``[A-Za-z0-9-]``. A run of plain alphanumerics cannot
+    prove the boundary, because roughly two keys in five branch into a wider
+    character within the first sixteen.
+    """
+    key = _KEY_PREFIX + "nuc-ab/cd+ef" + "A" * 53
+    _write(tmp_path, "notes.md", f"{key}\n")
+    _registry(tmp_path)
+    _stub_children(monkeypatch, tracked=("notes.md",))
+    context = make_context(tmp_path, number=13)
+
+    failed = repo_policy_data._dummy_key_uniformity(context, _tree(tmp_path), ())
+
+    captured = capsys.readouterr()
+    assert failed
+    assert f"'{key}' at notes.md:1" in captured.err
+
+
 def test_a_registered_dummy_literal_passes(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,

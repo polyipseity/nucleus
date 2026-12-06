@@ -96,12 +96,13 @@ _DUMMY_REGISTRY = "src/modules/dummy-keys.json"
 
 """A hard-coded API key literal, which may only be a registered dummy value.
 
-WHY the length floor: the short form matched the documented *shape* of a key —
-`sk-nuc-` followed by a placeholder — and flagged the instructions that teach
-it. A real key carries 64 base64 characters after the prefix, so a run that
-short cannot be one.
+WHY the length floor: the instructions teach a key's *shape* as `sk-nuc-`
+followed by `<64 chars base64>`, and a bare prefix is four characters, so a
+floor under that would read the documentation as five unregistered keys. Every
+literal the rule exists for is longer: the registered test fixture is fifteen
+characters past the prefix and a real key is sixty-four.
 """
-_DUMMY_LITERAL = re.compile(r"\bsk-[A-Za-z0-9-]{20,}")
+_DUMMY_LITERAL = re.compile(r"\bsk-[A-Za-z0-9+/_-]{8,}")
 
 """The path prefixes whose files are not policy targets."""
 _DUMMY_EXCLUDED_PREFIXES = ("src/secrets/", "vendor/", "tests/fixtures/")
@@ -921,7 +922,7 @@ def _after_last_equals(line: str) -> str:
 
 
 def _pi_pins_differ(tree: Tree) -> bool:
-    """Return whether ``settings.json`` declares an ``npm:`` pin, which it reported.
+    """Return whether the two ``npm:`` pin lists disagree.
 
     The shell compared two sorted pin lists, and only the first one was read. The
     second came from ``jq -r '.pi // {} | to_entries[] | "npm:\\.key@\\.value"'``
@@ -929,7 +930,8 @@ def _pi_pins_differ(tree: Tree) -> bool:
     a jq escape, so jq exited 3 and printed nothing. The lock side was empty on
     every run, so the comparison held only when ``settings.json`` declared no
     ``npm:`` package at all. Both files still gate the rule, because the shell
-    compared nothing without them.
+    compared nothing without them, and both sides are read now that the shell and
+    its PowerShell twin are gone.
     """
     if not (tree.root / _PI_SETTINGS).is_file():
         return False
