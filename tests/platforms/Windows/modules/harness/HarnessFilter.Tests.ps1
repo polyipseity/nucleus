@@ -74,9 +74,9 @@ BeforeAll {
     Copy-Item -LiteralPath (Join-Path -Path $script:RepoRootPath -ChildPath 'src\scripts\lib\python-handover.ps1') -Destination (Join-Path -Path $scriptLibCopy -ChildPath 'python-handover.ps1')
     # WHY the real package beside the fixture: the handover imports it from this
     # src directory, and a copy would drift from the tree under test.
-    $item = New-Item -ItemType SymbolicLink -Path (Join-Path -Path $root 'src\nucleus') -Target (Join-Path -Path $script:RepoRootPath -ChildPath 'src\nucleus')
+    $null = New-Item -ItemType SymbolicLink -Path (Join-Path -Path $root 'src\nucleus') -Target (Join-Path -Path $script:RepoRootPath -ChildPath 'src\nucleus')
     foreach ($package in @(Get-ChildItem -LiteralPath (Join-Path -Path $script:RepoRootPath -ChildPath 'src') -Directory -Filter 'nucleus_*')) {
-      $item = New-Item -ItemType SymbolicLink -Path (Join-Path -Path $root (Join-Path -Path 'src' -ChildPath $package.Name)) -Target $package.FullName
+      $null = New-Item -ItemType SymbolicLink -Path (Join-Path -Path $root (Join-Path -Path 'src' -ChildPath $package.Name)) -Target $package.FullName
     }
     return $root
   }
