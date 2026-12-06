@@ -1,14 +1,21 @@
 """Pin the editor trust ports: what they trust, skip, and refuse."""
 
 import json
+import shutil
 import sqlite3
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
-from nucleus.core import jsonio
-from nucleus_windows.editors import pi_trust, vscode_trust
+from nucleus.core import jsonio, process
+from nucleus_windows.editors import (
+    pi_trust,
+    vscode_config,
+    vscode_extension_manifest,
+    vscode_trust,
+)
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -182,6 +189,7 @@ def test_write_failure_warns(
     project = _project(tmp_path)
 
     def refuse(path: Path, value: jsonio.JSON) -> None:
+        """Refuse every write, as a full disk would."""
         raise OSError("disk is full")
 
     monkeypatch.setattr(pi_trust.jsonio, "write_atomic", refuse)
@@ -500,3 +508,586 @@ def test_vscode_uri_path_lowercases_the_drive_letter(
 ) -> None:
     """VS Code spells a Windows path as a lowercase drive letter and forward slashes."""
     assert vscode_trust._uri_path(Path("C:/Users/me/dev")) == "/c:/Users/me/dev"
+
+
+def _extensions_home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
+    """Point the profile directory at ``tmp_path`` and return it."""
+    home = _home(monkeypatch, tmp_path)
+    monkeypatch.setattr(sys, "platform", "win32")
+    return home
+
+
+def _lockfile(tmp_path: Path, versions: dict[str, str]) -> Path:
+    """Write a lockfile pinning ``versions`` under ``suggestions.vscode``."""
+    root = tmp_path / "repo"
+    directory = root / "src" / "lockfiles"
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / "lockfile.json").write_text(
+        json.dumps({"suggestions": {"vscode": versions}}), encoding="utf-8"
+    )
+    return root
+
+
+def _cli(monkeypatch: pytest.MonkeyPatch) -> str:
+    """Resolve every VS Code CLI to one fake path and return it."""
+    cli = "/fake/code"
+    monkeypatch.setattr(shutil, "which", lambda _name: cli)
+    return cli
+
+
+def _record(
+    monkeypatch: pytest.MonkeyPatch, *, stdout: str = "", returncode: int = 0
+) -> list[list[str]]:
+    """Record every spawned argv and answer ``returncode``."""
+    calls: list[list[str]] = []
+    result = process.Completed(
+        argv=("code",), returncode=returncode, stdout=stdout, stderr=""
+    )
+
+    def run(argv: list[str], **_options: object) -> process.Completed:
+        """Record ``argv`` and answer the configured result."""
+        calls.append(list(argv))
+        return result
+
+    monkeypatch.setattr(process, "run", run)
+    return calls
+
+
+def test_extension_sync_stays_off_windows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Extension directories are Windows state, so another host converges nothing."""
+    _home(monkeypatch, tmp_path)
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setattr(shutil, "which", lambda _name: "/fake/code")
+    calls = _record(monkeypatch)
+    vscode_extension_manifest.sync_vscode_extension_manifest(
+        repo_root=_lockfile(tmp_path, {}), enabled=True
+    )
+    assert calls == []
+    assert capsys.readouterr() == ("", "")
+
+
+def test_extension_sync_skips_a_missing_cli(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A CLI absent from PATH is named and skipped so bootstrap can proceed."""
+    _extensions_home(monkeypatch, tmp_path)
+    monkeypatch.setattr(shutil, "which", lambda _name: None)
+    calls = _record(monkeypatch)
+    vscode_extension_manifest.sync_vscode_extension_manifest(
+        repo_root=_lockfile(tmp_path, {}), enabled=True
+    )
+    assert calls == []
+    assert capsys.readouterr().out == (
+        "vscode-extensions: Skipping VS Code stable extension sync: 'code' not "
+        "found in PATH.\n"
+        "vscode-extensions: Skipping VS Code insiders extension sync: "
+        "'code-insiders' not found in PATH.\n"
+    )
+
+
+def test_extension_sync_installs_every_managed_extension(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each managed extension is installed pinned, force, and pre-release."""
+    _extensions_home(monkeypatch, tmp_path)
+    cli = _cli(monkeypatch)
+    calls = _record(monkeypatch)
+    vscode_extension_manifest.sync_vscode_extension_manifest(
+        repo_root=_lockfile(
+            tmp_path,
+            {
+                "charliermarsh.ruff": "1.2.3",
+                "myriad-dreamin.tinymist": "0.5.0",
+            },
+        ),
+        enabled=True,
+    )
+    installs = [call for call in calls if call[1] == "--install-extension"]
+    assert len(installs) == 2 * len(vscode_extension_manifest._MANAGED)
+    assert [
+        cli,
+        "--install-extension",
+        "charliermarsh.ruff@1.2.3",
+        "--pre-release",
+        "--force",
+    ] in installs
+    assert [
+        cli,
+        "--install-extension",
+        "myriad-dreamin.tinymist@0.5.0",
+        "--force",
+    ] in installs
+    assert [
+        cli,
+        "--install-extension",
+        "asvetliakov.vscode-neovim",
+        "--pre-release",
+        "--force",
+    ] in installs
+
+
+def test_extension_sync_installs_unpinned_without_a_lockfile(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An absent lockfile leaves every extension unpinned, as the fallback did."""
+    _extensions_home(monkeypatch, tmp_path)
+    cli = _cli(monkeypatch)
+    calls = _record(monkeypatch)
+    vscode_extension_manifest.sync_vscode_extension_manifest(
+        repo_root=tmp_path / "repo", enabled=True
+    )
+    assert calls[0] == [
+        cli,
+        "--install-extension",
+        "asvetliakov.vscode-neovim",
+        "--pre-release",
+        "--force",
+    ]
+
+
+def test_extension_sync_uninstalls_every_managed_extension(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A disabled run removes the managed set and leaves every folder alone."""
+    home = _extensions_home(monkeypatch, tmp_path)
+    cli = _cli(monkeypatch)
+    calls = _record(monkeypatch)
+    folder = home / ".vscode" / "extensions" / "unmanaged.tool-1.0.0"
+    folder.mkdir(parents=True)
+    vscode_extension_manifest.sync_vscode_extension_manifest(
+        repo_root=_lockfile(tmp_path, {}), enabled=False
+    )
+    assert len(calls) == 2 * len(vscode_extension_manifest._MANAGED)
+    assert calls[0] == [
+        cli,
+        "--uninstall-extension",
+        "asvetliakov.vscode-neovim",
+    ]
+    assert folder.is_dir()
+
+
+def test_extension_sync_prunes_unmanaged_and_stale_folders(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Folders outside the list, and folders off their pin, are deleted."""
+    home = _extensions_home(monkeypatch, tmp_path)
+    _cli(monkeypatch)
+    _record(monkeypatch)
+    extensions = home / ".vscode" / "extensions"
+    pinned = extensions / "charliermarsh.ruff-1.2.3"
+    stale = extensions / "charliermarsh.ruff-0.9.0"
+    unmanaged = extensions / "someone.else-1.0.0"
+    for folder in (pinned, stale, unmanaged):
+        folder.mkdir(parents=True)
+    vscode_extension_manifest.sync_vscode_extension_manifest(
+        repo_root=_lockfile(tmp_path, {"charliermarsh.ruff": "1.2.3"}), enabled=True
+    )
+    assert pinned.is_dir()
+    assert not stale.exists()
+    assert not unmanaged.exists()
+    assert capsys.readouterr().out == (
+        "vscode-extensions: pruned stale version folder: "
+        "charliermarsh.ruff-0.9.0 (stable)\n"
+        "vscode-extensions: pruned non-managed folder: someone.else-1.0.0 (stable)\n"
+    )
+
+
+def test_extension_sync_discards_the_derived_manifest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``extensions.json`` and ``.obsolete`` are dropped so the next launch re-resolves."""
+    home = _extensions_home(monkeypatch, tmp_path)
+    _cli(monkeypatch)
+    _record(monkeypatch)
+    extensions = home / ".vscode" / "extensions"
+    extensions.mkdir(parents=True)
+    for name in ("extensions.json", ".obsolete"):
+        (extensions / name).write_text("{}", encoding="utf-8")
+    vscode_extension_manifest.sync_vscode_extension_manifest(
+        repo_root=_lockfile(tmp_path, {}), enabled=True
+    )
+    assert list(extensions.iterdir()) == []
+
+
+def test_extension_sync_without_an_extension_directory_is_silent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A channel never launched has no directory, and nothing is pruned there."""
+    _extensions_home(monkeypatch, tmp_path)
+    _cli(monkeypatch)
+    _record(monkeypatch)
+    vscode_extension_manifest.sync_vscode_extension_manifest(
+        repo_root=_lockfile(tmp_path, {}), enabled=True
+    )
+    assert capsys.readouterr() == ("", "")
+
+
+def test_extension_install_failure_reports_and_raises(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An install the CLI refuses aborts the sync with both streams on one line."""
+    _extensions_home(monkeypatch, tmp_path)
+    _cli(monkeypatch)
+    _record(monkeypatch, stdout="boom\n", returncode=1)
+    with pytest.raises(vscode_extension_manifest.ExtensionManifestError) as raised:
+        vscode_extension_manifest.sync_vscode_extension_manifest(
+            repo_root=_lockfile(tmp_path, {}), enabled=True
+        )
+    expected = (
+        "VS Code extension install failed: asvetliakov.vscode-neovim (exit 1) — boom"
+    )
+    assert str(raised.value) == expected
+    assert capsys.readouterr().err == f"vscode-extensions: error: {expected}\n"
+
+
+def test_extension_uninstall_failure_reports_and_raises(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An uninstall the CLI refuses aborts the sync with its exit status."""
+    _extensions_home(monkeypatch, tmp_path)
+    _cli(monkeypatch)
+    _record(monkeypatch, stdout="gone", returncode=3)
+    with pytest.raises(vscode_extension_manifest.ExtensionManifestError) as raised:
+        vscode_extension_manifest.sync_vscode_extension_manifest(
+            repo_root=_lockfile(tmp_path, {}), enabled=False
+        )
+    expected = (
+        "VS Code extension uninstall failed: asvetliakov.vscode-neovim (exit 3) — gone"
+    )
+    assert str(raised.value) == expected
+    assert capsys.readouterr().err == f"vscode-extensions: error: {expected}\n"
+
+
+def _vscode_overlay(tmp_path: Path, *, user: str = "default") -> Path:
+    """Write the VS Code overlay of ``user`` and return the repository root."""
+    root = tmp_path / "config-repo"
+    directory = root / "src" / "users" / user / "vscode"
+    directory.mkdir(parents=True)
+    for name, body in (
+        ("chatLanguageModels.Windows.json", "[]"),
+        ("keybindings.Windows.json", "[]"),
+        ("mcp.json", "{}"),
+        ("settings.json", "{}"),
+        ("tasks.json", "{}"),
+    ):
+        (directory / name).write_text(body, encoding="utf-8")
+    for name in ("copilot-memories", "profiles", "prompts", "snippets"):
+        (directory / name).mkdir()
+    return root
+
+
+def _user_dir(app_data: Path, channel: str = "Code") -> Path:
+    """Return ``channel``'s VS Code ``User`` data directory below ``app_data``."""
+    return app_data / channel / "User"
+
+
+def _icacls_and_reg(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    developer_mode: bool = False,
+    elevated: bool = False,
+    icacls_ok: bool = True,
+) -> list[list[str]]:
+    """Answer the Developer Mode probe and every ``icacls`` call, recording both."""
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(
+        vscode_config.ctypes,
+        "windll",
+        SimpleNamespace(
+            shell32=SimpleNamespace(IsUserAnAdmin=lambda: 1 if elevated else 0)
+        ),
+        raising=False,
+    )
+    calls: list[list[str]] = []
+
+    def run(argv: list[str], **_options: object) -> process.Completed:
+        """Record ``argv`` and answer as the real probe or ``icacls`` would."""
+        calls.append(list(argv))
+        if Path(argv[0]).stem == "reg":
+            stdout = (
+                "    AllowDevelopmentWithoutDevLicense    REG_DWORD    0x1"
+                if developer_mode
+                else ""
+            )
+            return process.Completed(
+                argv=tuple(argv),
+                returncode=0 if developer_mode else 1,
+                stdout=stdout,
+                stderr="",
+            )
+        return process.Completed(
+            argv=tuple(argv),
+            returncode=0 if icacls_ok else 5,
+            stdout="",
+            stderr="" if icacls_ok else "denied",
+        )
+
+    monkeypatch.setattr(vscode_config.process, "run", run)
+    return calls
+
+
+def test_vscode_config_disabled_removes_only_managed_symlinks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A disabled run unlinks what the repo owns and keeps a link pointing elsewhere."""
+    app_data = _appdata(monkeypatch, tmp_path)
+    repo = _vscode_overlay(tmp_path)
+    user_dir = _user_dir(app_data)
+    user_dir.mkdir(parents=True)
+    managed = user_dir / "settings.json"
+    managed.symlink_to(repo / "src" / "users" / "default" / "vscode" / "settings.json")
+    foreign = user_dir / "mcp.json"
+    foreign.symlink_to(tmp_path / "elsewhere.json")
+    vscode_config.sync_vscode_config(repo_root=repo, enabled=False)
+    assert not managed.exists()
+    assert foreign.is_symlink()
+    assert capsys.readouterr().out == (
+        f"vscode-config: removed VS Code config file symlink: {managed}\n"
+    )
+
+
+def test_vscode_config_links_every_managed_item(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Each channel gets a symlink per managed file and directory, and both channels alike."""
+    app_data = _appdata(monkeypatch, tmp_path)
+    repo = _vscode_overlay(tmp_path, user="me")
+    source = repo / "src" / "users" / "me" / "vscode"
+    vscode_config.sync_vscode_config(repo_root=repo, enabled=True, username="me")
+    for channel in ("Code", "Code - Insiders"):
+        user_dir = _user_dir(app_data, channel)
+        assert (user_dir / "keybindings.json").readlink() == (
+            source / "keybindings.Windows.json"
+        )
+        assert (user_dir / "settings.json").readlink() == source / "settings.json"
+        assert (user_dir / "snippets").readlink() == source / "snippets"
+        memories = user_dir / "globalStorage/github.copilot-chat/memory-tool/memories"
+        assert memories.readlink() == source / "copilot-memories"
+    lines = capsys.readouterr().out.splitlines()
+    assert len(lines) == 2 * (len(vscode_config._MANAGED_FILES) + 4 + 1)
+    assert lines[0] == (
+        f"vscode-config: linked VS Code config file: "
+        f"{_user_dir(app_data) / 'keybindings.json'} -> "
+        f"{source / 'keybindings.Windows.json'}"
+    )
+
+
+def test_vscode_config_correct_symlink_is_a_noop(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An item already pointing at its repo source is left untouched and unreported."""
+    app_data = _appdata(monkeypatch, tmp_path)
+    repo = _vscode_overlay(tmp_path, user="me")
+    source = repo / "src" / "users" / "me" / "vscode"
+    user_dir = _user_dir(app_data)
+    user_dir.mkdir(parents=True)
+    (user_dir / "settings.json").symlink_to(source / "settings.json")
+    vscode_config.sync_vscode_config(repo_root=repo, enabled=True, username="me")
+    assert (user_dir / "settings.json").readlink() == source / "settings.json"
+    assert str(user_dir / "settings.json") not in capsys.readouterr().out
+
+
+def test_vscode_config_replaces_a_wrong_symlink(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A symlink to any other target is replaced by the correct one."""
+    app_data = _appdata(monkeypatch, tmp_path)
+    repo = _vscode_overlay(tmp_path, user="me")
+    source = repo / "src" / "users" / "me" / "vscode"
+    user_dir = _user_dir(app_data)
+    user_dir.mkdir(parents=True)
+    (user_dir / "tasks.json").symlink_to(tmp_path / "old-tasks.json")
+    vscode_config.sync_vscode_config(repo_root=repo, enabled=True, username="me")
+    assert (user_dir / "tasks.json").readlink() == source / "tasks.json"
+
+
+def test_vscode_config_real_file_reports_and_stops(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A real file where a managed symlink belongs is reported, and the run stops."""
+    app_data = _appdata(monkeypatch, tmp_path)
+    repo = _vscode_overlay(tmp_path, user="me")
+    source = repo / "src" / "users" / "me" / "vscode"
+    user_dir = _user_dir(app_data)
+    user_dir.mkdir(parents=True)
+    link = user_dir / "settings.json"
+    link.write_text("{}", encoding="utf-8")
+    vscode_config.sync_vscode_config(repo_root=repo, enabled=True, username="me")
+    assert not link.is_symlink()
+    assert not (user_dir / "tasks.json").exists()
+    assert capsys.readouterr().err == (
+        f"vscode-config: error: Sync-VSCodeConfig: {link} is not a managed symlink — "
+        f"merge any wanted content into {source / 'settings.json'} and remove it, "
+        "then re-run apply.\n"
+    )
+
+
+def test_vscode_config_merges_chat_language_models(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Repo entries replace a same-name entry and append, keeping VS Code's own entry."""
+    app_data = _appdata(monkeypatch, tmp_path)
+    repo = _vscode_overlay(tmp_path, user="me")
+    source = repo / "src" / "users" / "me" / "vscode"
+    (source / "chatLanguageModels.Windows.json").write_text(
+        json.dumps(
+            [{"name": "LiteLLM", "vendor": "customendpoint"}, {"name": "Ollama"}]
+        ),
+        encoding="utf-8",
+    )
+    user_dir = _user_dir(app_data)
+    user_dir.mkdir(parents=True)
+    destination = user_dir / "chatLanguageModels.json"
+    destination.write_text(
+        json.dumps([{"name": "litellm"}, {"name": "Machine"}]),
+        encoding="utf-8",
+    )
+    vscode_config.sync_vscode_config(repo_root=repo, enabled=True, username="me")
+    assert jsonio.read(destination) == [
+        {"name": "LiteLLM", "vendor": "customendpoint"},
+        {"name": "Machine"},
+        {"name": "Ollama"},
+    ]
+    assert (
+        f"vscode-config: merged chatLanguageModels from "
+        f"{source / 'chatLanguageModels.Windows.json'} to {destination}"
+    ) in (capsys.readouterr().out)
+
+
+def test_vscode_config_merge_replaces_a_symlink(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A leftover symlink is removed before the merge, so a regular file is written."""
+    app_data = _appdata(monkeypatch, tmp_path)
+    repo = _vscode_overlay(tmp_path, user="me")
+    source = repo / "src" / "users" / "me" / "vscode"
+    (source / "chatLanguageModels.Windows.json").write_text(
+        json.dumps([{"name": "LiteLLM"}]), encoding="utf-8"
+    )
+    user_dir = _user_dir(app_data)
+    user_dir.mkdir(parents=True)
+    destination = user_dir / "chatLanguageModels.json"
+    destination.symlink_to(tmp_path / "old-models.json")
+    vscode_config.sync_vscode_config(repo_root=repo, enabled=True, username="me")
+    assert not destination.is_symlink()
+    assert jsonio.read(destination) == [{"name": "LiteLLM"}]
+
+
+def test_vscode_config_disabled_warns_about_chat_language_models(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The merge-managed file is never deleted by a removal run, only reported."""
+    app_data = _appdata(monkeypatch, tmp_path)
+    repo = _vscode_overlay(tmp_path)
+    user_dir = _user_dir(app_data)
+    user_dir.mkdir(parents=True)
+    destination = user_dir / "chatLanguageModels.json"
+    destination.write_text("[]", encoding="utf-8")
+    vscode_config.sync_vscode_config(repo_root=repo, enabled=False)
+    assert destination.read_text(encoding="utf-8") == "[]"
+    assert capsys.readouterr().err == (
+        f"vscode-config: warning: chatLanguageModels.json at {destination} was "
+        "previously managed. Delete manually if no longer needed.\n"
+    )
+
+
+def test_vscode_config_without_appdata_is_silent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A host with no application-data directory has no channel to converge."""
+    monkeypatch.delenv("APPDATA", raising=False)
+    vscode_config.sync_vscode_config(repo_root=_vscode_overlay(tmp_path), enabled=True)
+    assert not (tmp_path / "appdata").exists()
+    assert capsys.readouterr() == ("", "")
+
+
+def test_vscode_config_missing_source_raises(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An overlay that supplies no managed file is a hard error naming both paths."""
+    _appdata(monkeypatch, tmp_path)
+    repo = tmp_path / "empty-repo"
+    tried = repo / "src" / "users" / "me" / "vscode" / "keybindings.Windows.json"
+    default = repo / "src" / "users" / "default" / "vscode" / "keybindings.Windows.json"
+    with pytest.raises(vscode_config.VSCodeConfigError) as raised:
+        vscode_config.sync_vscode_config(repo_root=repo, enabled=True, username="me")
+    assert str(raised.value) == (
+        "Resolve-UserConfigFile: no first-level entry for user 'me', config 'vscode', "
+        f"relative path 'keybindings.Windows.json' (tried '{tried}' and '{default}')"
+    )
+
+
+def test_vscode_config_requires_developer_mode_or_elevation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Without either privilege the run refuses before touching any channel."""
+    app_data = _appdata(monkeypatch, tmp_path)
+    _icacls_and_reg(monkeypatch)
+    with pytest.raises(vscode_config.VSCodeConfigError) as raised:
+        vscode_config.sync_vscode_config(
+            repo_root=_vscode_overlay(tmp_path), enabled=True
+        )
+    assert str(raised.value) == (
+        "Sync-VSCodeConfig requires Developer Mode or an elevated session to create "
+        "symlinks.  Enable Developer Mode in Settings -> System -> For Developers."
+    )
+    assert not _user_dir(app_data).exists()
+
+
+def test_vscode_config_developer_mode_allows_linking(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Developer Mode alone is enough, and each created symlink is protected."""
+    app_data = _appdata(monkeypatch, tmp_path)
+    calls = _icacls_and_reg(monkeypatch, developer_mode=True)
+    vscode_config.sync_vscode_config(repo_root=_vscode_overlay(tmp_path), enabled=True)
+    assert (_user_dir(app_data) / "settings.json").is_symlink()
+    assert any("/deny" in call for call in calls)
+
+
+def test_vscode_config_acl_failure_reports_and_raises(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An ``icacls`` refusal names the link and the captured stream."""
+    _appdata(monkeypatch, tmp_path)
+    _icacls_and_reg(monkeypatch, elevated=True, icacls_ok=False)
+    repo = _vscode_overlay(tmp_path, user="me")
+    link = _user_dir(tmp_path / "appdata") / "keybindings.json"
+    with pytest.raises(vscode_config.VSCodeConfigError) as raised:
+        vscode_config.sync_vscode_config(repo_root=repo, enabled=True, username="me")
+    expected = f"could not apply delete-protection ACL to {link} : denied"
+    assert str(raised.value) == expected
+    assert capsys.readouterr().err == f"vscode-config: error: {expected}\n"
+
+
+def test_vscode_config_missing_file_in_a_present_entry_raises(
+    tmp_path: Path,
+) -> None:
+    """A nested relative path inside a first-level entry reports what it resolved."""
+    repo = _vscode_overlay(tmp_path, user="me")
+    resolved = repo / "src" / "users" / "me" / "vscode" / "snippets" / "nested.json"
+    with pytest.raises(vscode_config.VSCodeConfigError) as raised:
+        vscode_config._resolve_file(repo, "me", "snippets/nested.json")
+    assert str(raised.value) == (
+        "Resolve-UserConfigFile: no source found for user 'me', config 'vscode', "
+        f"relative path 'snippets/nested.json' (resolved '{resolved}')"
+    )
+
+
+def test_vscode_config_missing_directory_entry_raises(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A managed directory no overlay supplies is a hard error naming both paths."""
+    _appdata(monkeypatch, tmp_path)
+    repo = _vscode_overlay(tmp_path, user="me")
+    per_user = repo / "src" / "users" / "me" / "vscode" / "snippets"
+    default = repo / "src" / "users" / "default" / "vscode" / "snippets"
+    per_user.rmdir()
+    with pytest.raises(vscode_config.VSCodeConfigError) as raised:
+        vscode_config.sync_vscode_config(repo_root=repo, enabled=True, username="me")
+    assert str(raised.value) == (
+        "Resolve-UserConfigFirstLevelEntry: no source found for user 'me', "
+        f"config 'vscode', entry 'snippets' (tried '{per_user}' and '{default}')"
+    )
