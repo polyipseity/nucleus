@@ -1,4 +1,4 @@
-"""Pin the editor trust ports: what they trust, skip, and refuse."""
+"""Pin the editor ports: what they trust, link, converge, and refuse."""
 
 import json
 import shutil
@@ -11,9 +11,11 @@ import pytest
 
 from nucleus.core import jsonio, process
 from nucleus_windows.editors import (
+    cursor_manifest,
     pi_trust,
     vscode_config,
     vscode_extension_manifest,
+    vscode_setting_manifest,
     vscode_trust,
 )
 
@@ -1091,3 +1093,413 @@ def test_vscode_config_missing_directory_entry_raises(
         "Resolve-UserConfigFirstLevelEntry: no source found for user 'me', "
         f"config 'vscode', entry 'snippets' (tried '{per_user}' and '{default}')"
     )
+
+
+def _settings(app_data: Path, channel: str = "Code") -> Path:
+    """Return ``channel``'s settings file below ``app_data``."""
+    return app_data / channel / "User" / "settings.json"
+
+
+def _write_settings(path: Path, settings: object) -> None:
+    """Write ``settings`` as JSON to the settings file ``path``."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(settings), encoding="utf-8")
+
+
+def _read_settings(path: Path) -> dict[str, object]:
+    """Return the settings object stored in ``path``."""
+    settings: dict[str, object] = json.loads(path.read_text(encoding="utf-8"))
+    return settings
+
+
+def test_vscode_settings_write_managed_keys_on_both_channels(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The managed keys reach both channels and an unmanaged key survives."""
+    _windows(monkeypatch)
+    app_data = _appdata(monkeypatch, tmp_path)
+    _write_settings(_settings(app_data), {"editor.tabSize": 2})
+    vscode_setting_manifest.sync_vscode_setting_manifest()
+    assert _read_settings(_settings(app_data)) == {
+        "editor.fontSize": 14,
+        "editor.tabSize": 2,
+        "nix.enableLanguageServer": True,
+        "rust-analyzer.check.command": "clippy",
+        "workbench.colorTheme": "Default Dark Modern",
+    }
+    assert _read_settings(_settings(app_data, "Code - Insiders")) == {
+        "editor.fontSize": 14,
+        "nix.enableLanguageServer": True,
+        "rust-analyzer.check.command": "clippy",
+        "workbench.colorTheme": "Default Dark Modern",
+    }
+    assert capsys.readouterr() == ("", "")
+
+
+def test_vscode_settings_enabled_creates_a_missing_channel(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A channel that never ran gets its settings directory and file created."""
+    _windows(monkeypatch)
+    app_data = _appdata(monkeypatch, tmp_path)
+    vscode_setting_manifest.sync_vscode_setting_manifest()
+    assert _read_settings(_settings(app_data)) == {
+        "editor.fontSize": 14,
+        "nix.enableLanguageServer": True,
+        "rust-analyzer.check.command": "clippy",
+        "workbench.colorTheme": "Default Dark Modern",
+    }
+
+
+def test_vscode_settings_disabled_removes_only_managed_keys(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Cleanup drops the managed keys and keeps every unmanaged one."""
+    _windows(monkeypatch)
+    app_data = _appdata(monkeypatch, tmp_path)
+    settings = _settings(app_data)
+    _write_settings(
+        settings,
+        {
+            "editor.fontSize": 12,
+            "editor.tabSize": 2,
+            "nix.enableLanguageServer": False,
+        },
+    )
+    vscode_setting_manifest.sync_vscode_setting_manifest(enabled=False)
+    assert _read_settings(settings) == {"editor.tabSize": 2}
+
+
+def test_vscode_settings_disabled_deletes_an_emptied_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A settings file left holding nothing is deleted, not written back empty."""
+    _windows(monkeypatch)
+    app_data = _appdata(monkeypatch, tmp_path)
+    settings = _settings(app_data)
+    _write_settings(settings, {"editor.fontSize": 14})
+    vscode_setting_manifest.sync_vscode_setting_manifest(enabled=False)
+    assert not settings.exists()
+
+
+def test_vscode_settings_disabled_creates_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Cleanup never creates a settings directory a channel never had."""
+    _windows(monkeypatch)
+    app_data = _appdata(monkeypatch, tmp_path)
+    vscode_setting_manifest.sync_vscode_setting_manifest(enabled=False)
+    assert list(app_data.iterdir()) == []
+
+
+def test_vscode_settings_blank_file_gets_the_managed_keys(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A whitespace-only settings file is an empty object, so it is converged."""
+    _windows(monkeypatch)
+    app_data = _appdata(monkeypatch, tmp_path)
+    settings = _settings(app_data)
+    settings.parent.mkdir(parents=True)
+    settings.write_text("  \n", encoding="utf-8")
+    vscode_setting_manifest.sync_vscode_setting_manifest()
+    assert _read_settings(settings)["workbench.colorTheme"] == "Default Dark Modern"
+
+
+def test_vscode_settings_non_object_file_gets_the_managed_keys(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A settings document that is not an object cannot carry a key, so it is replaced."""
+    _windows(monkeypatch)
+    app_data = _appdata(monkeypatch, tmp_path)
+    settings = _settings(app_data)
+    _write_settings(settings, [1, 2])
+    vscode_setting_manifest.sync_vscode_setting_manifest()
+    assert _read_settings(settings) == {
+        "editor.fontSize": 14,
+        "nix.enableLanguageServer": True,
+        "rust-analyzer.check.command": "clippy",
+        "workbench.colorTheme": "Default Dark Modern",
+    }
+
+
+def test_vscode_settings_unparseable_file_reports_and_raises(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Malformed JSON raises the original's message naming the settings file."""
+    _windows(monkeypatch)
+    app_data = _appdata(monkeypatch, tmp_path)
+    settings = _settings(app_data)
+    settings.parent.mkdir(parents=True)
+    settings.write_text("{not json", encoding="utf-8")
+    with pytest.raises(vscode_setting_manifest.VSCodeSettingManifestError) as raised:
+        vscode_setting_manifest.sync_vscode_setting_manifest()
+    assert str(raised.value) == (
+        f"Failed to parse VS Code settings JSON at '{settings}'."
+    )
+
+
+def test_vscode_settings_write_stays_off_windows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Settings below %APPDATA% are Windows state, so another host writes nothing."""
+    app_data = _appdata(monkeypatch, tmp_path)
+    settings = _settings(app_data)
+    _write_settings(settings, {"editor.tabSize": 2})
+    monkeypatch.setattr(sys, "platform", "linux")
+    vscode_setting_manifest.sync_vscode_setting_manifest()
+    vscode_setting_manifest.sync_vscode_setting_manifest(enabled=False)
+    assert _read_settings(settings) == {"editor.tabSize": 2}
+    assert capsys.readouterr() == ("", "")
+
+
+def test_vscode_settings_without_appdata_is_silent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Without an application-data directory there is no settings file to converge."""
+    _windows(monkeypatch)
+    monkeypatch.delenv("APPDATA", raising=False)
+    vscode_setting_manifest.sync_vscode_setting_manifest()
+    assert capsys.readouterr() == ("", "")
+
+
+def _cursor_home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
+    """Point the profile directory at ``tmp_path`` and pretend to run on Windows."""
+    home = _home(monkeypatch, tmp_path)
+    monkeypatch.setattr(sys, "platform", "win32")
+    return home
+
+
+def _cursor_lockfile(tmp_path: Path, versions: dict[str, str]) -> Path:
+    """Write a lockfile pinning ``versions`` under ``suggestions.cursor``."""
+    root = tmp_path / "repo"
+    directory = root / "src" / "lockfiles"
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / "lockfile.json").write_text(
+        json.dumps({"suggestions": {"cursor": versions}}), encoding="utf-8"
+    )
+    return root
+
+
+def _cursor_cli(monkeypatch: pytest.MonkeyPatch) -> str:
+    """Resolve the Cursor CLI to one fake path and return it."""
+    cli = "/fake/cursor"
+    monkeypatch.setattr(shutil, "which", lambda _name: cli)
+    return cli
+
+
+def _cursor_record(
+    monkeypatch: pytest.MonkeyPatch, *, stdout: str = "", returncode: int = 0
+) -> list[list[str]]:
+    """Record every spawned argv and answer ``returncode``."""
+    calls: list[list[str]] = []
+    result = process.Completed(
+        argv=("cursor",), returncode=returncode, stdout=stdout, stderr=""
+    )
+
+    def run(argv: list[str], **_options: object) -> process.Completed:
+        """Record ``argv`` and answer the configured result."""
+        calls.append(list(argv))
+        return result
+
+    monkeypatch.setattr(process, "run", run)
+    return calls
+
+
+def test_cursor_sync_stays_off_windows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Extension directories are Windows state, so another host converges nothing."""
+    _home(monkeypatch, tmp_path)
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setattr(shutil, "which", lambda _name: "/fake/cursor")
+    calls = _cursor_record(monkeypatch)
+    cursor_manifest.sync_cursor_extension_manifest(
+        repo_root=_cursor_lockfile(tmp_path, {}), enabled=True
+    )
+    assert calls == []
+    assert capsys.readouterr() == ("", "")
+
+
+def test_cursor_sync_skips_a_missing_cli(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A CLI absent from PATH is named and skipped so bootstrap can proceed."""
+    _cursor_home(monkeypatch, tmp_path)
+    monkeypatch.setattr(shutil, "which", lambda _name: None)
+    calls = _cursor_record(monkeypatch)
+    cursor_manifest.sync_cursor_extension_manifest(
+        repo_root=_cursor_lockfile(tmp_path, {}), enabled=True
+    )
+    assert calls == []
+    assert capsys.readouterr().out == (
+        "cursor-extensions: Skipping Cursor extension sync: 'cursor' not found in "
+        "PATH.\n"
+    )
+
+
+def test_cursor_sync_installs_every_managed_extension(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each managed extension is installed pinned, force, and pre-release."""
+    _cursor_home(monkeypatch, tmp_path)
+    cli = _cursor_cli(monkeypatch)
+    calls = _cursor_record(monkeypatch)
+    cursor_manifest.sync_cursor_extension_manifest(
+        repo_root=_cursor_lockfile(
+            tmp_path,
+            {"charliermarsh.ruff": "1.2.3", "myriad-dreamin.tinymist": "0.5.0"},
+        ),
+        enabled=True,
+    )
+    assert len(calls) == len(cursor_manifest._MANAGED)
+    assert [
+        cli,
+        "--install-extension",
+        "charliermarsh.ruff@1.2.3",
+        "--pre-release",
+        "--force",
+    ] in calls
+    assert calls[-1] == [
+        cli,
+        "--install-extension",
+        "vadimcn.vscode-lldb",
+        "--pre-release",
+        "--force",
+    ]
+    assert [
+        cli,
+        "--install-extension",
+        "myriad-dreamin.tinymist@0.5.0",
+        "--force",
+    ] in calls
+
+
+def test_cursor_sync_installs_unpinned_without_a_lockfile(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An absent lockfile leaves every extension unpinned, as the fallback did."""
+    _cursor_home(monkeypatch, tmp_path)
+    cli = _cursor_cli(monkeypatch)
+    calls = _cursor_record(monkeypatch)
+    cursor_manifest.sync_cursor_extension_manifest(
+        repo_root=tmp_path / "repo", enabled=True
+    )
+    assert calls[0] == [
+        cli,
+        "--install-extension",
+        "asvetliakov.vscode-neovim",
+        "--pre-release",
+        "--force",
+    ]
+
+
+def test_cursor_sync_uninstalls_every_managed_extension(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A disabled run removes the managed set and leaves every folder alone."""
+    home = _cursor_home(monkeypatch, tmp_path)
+    cli = _cursor_cli(monkeypatch)
+    calls = _cursor_record(monkeypatch)
+    folder = home / ".cursor" / "extensions" / "unmanaged.tool-1.0.0"
+    folder.mkdir(parents=True)
+    cursor_manifest.sync_cursor_extension_manifest(
+        repo_root=_cursor_lockfile(tmp_path, {}), enabled=False
+    )
+    assert len(calls) == len(cursor_manifest._MANAGED)
+    assert calls[0] == [cli, "--uninstall-extension", "asvetliakov.vscode-neovim"]
+    assert folder.is_dir()
+
+
+def test_cursor_sync_prunes_unmanaged_and_stale_folders(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Folders outside the list, and folders off their pin, are deleted."""
+    home = _cursor_home(monkeypatch, tmp_path)
+    _cursor_cli(monkeypatch)
+    _cursor_record(monkeypatch)
+    extensions = home / ".cursor" / "extensions"
+    pinned = extensions / "charliermarsh.ruff-1.2.3"
+    stale = extensions / "charliermarsh.ruff-0.9.0"
+    unmanaged = extensions / "someone.else-1.0.0"
+    for folder in (pinned, stale, unmanaged):
+        folder.mkdir(parents=True)
+    cursor_manifest.sync_cursor_extension_manifest(
+        repo_root=_cursor_lockfile(tmp_path, {"charliermarsh.ruff": "1.2.3"}),
+        enabled=True,
+    )
+    assert pinned.is_dir()
+    assert not stale.exists()
+    assert not unmanaged.exists()
+    assert capsys.readouterr().out == (
+        "cursor-extensions: pruned stale version folder: charliermarsh.ruff-0.9.0\n"
+        "cursor-extensions: pruned non-managed folder: someone.else-1.0.0\n"
+    )
+
+
+def test_cursor_sync_discards_the_derived_manifest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``extensions.json`` and ``.obsolete`` are dropped so the next launch re-resolves."""
+    home = _cursor_home(monkeypatch, tmp_path)
+    _cursor_cli(monkeypatch)
+    _cursor_record(monkeypatch)
+    extensions = home / ".cursor" / "extensions"
+    extensions.mkdir(parents=True)
+    for name in ("extensions.json", ".obsolete"):
+        (extensions / name).write_text("{}", encoding="utf-8")
+    cursor_manifest.sync_cursor_extension_manifest(
+        repo_root=_cursor_lockfile(tmp_path, {}), enabled=True
+    )
+    assert list(extensions.iterdir()) == []
+
+
+def test_cursor_sync_without_an_extension_directory_is_silent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A Cursor that never launched has no directory, and nothing is pruned there."""
+    home = _cursor_home(monkeypatch, tmp_path)
+    _cursor_cli(monkeypatch)
+    _cursor_record(monkeypatch)
+    cursor_manifest.sync_cursor_extension_manifest(
+        repo_root=_cursor_lockfile(tmp_path, {}), enabled=True
+    )
+    assert not (home / ".cursor").exists()
+    assert capsys.readouterr() == ("", "")
+
+
+def test_cursor_install_failure_warns_and_carries_on(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A refused install is reported with both streams on one line, and the sync runs on."""
+    _cursor_home(monkeypatch, tmp_path)
+    _cursor_cli(monkeypatch)
+    calls = _cursor_record(monkeypatch, stdout="boom\n", returncode=1)
+    cursor_manifest.sync_cursor_extension_manifest(
+        repo_root=_cursor_lockfile(tmp_path, {}), enabled=True
+    )
+    assert len(calls) == len(cursor_manifest._MANAGED)
+    expected = (
+        "Cursor extension install failed: asvetliakov.vscode-neovim (exit 1) — boom"
+    )
+    lines = capsys.readouterr().err.splitlines()
+    assert len(lines) == len(cursor_manifest._MANAGED)
+    assert lines[0] == f"cursor-extensions: warning: {expected}"
+
+
+def test_cursor_uninstall_failure_warns_and_carries_on(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A refused uninstall is reported with its exit status, and the sync runs on."""
+    _cursor_home(monkeypatch, tmp_path)
+    _cursor_cli(monkeypatch)
+    calls = _cursor_record(monkeypatch, stdout="gone", returncode=3)
+    cursor_manifest.sync_cursor_extension_manifest(
+        repo_root=_cursor_lockfile(tmp_path, {}), enabled=False
+    )
+    assert len(calls) == len(cursor_manifest._MANAGED)
+    expected = (
+        "Cursor extension uninstall failed: asvetliakov.vscode-neovim (exit 3) — gone"
+    )
+    lines = capsys.readouterr().err.splitlines()
+    assert len(lines) == len(cursor_manifest._MANAGED)
+    assert lines[0] == f"cursor-extensions: warning: {expected}"
