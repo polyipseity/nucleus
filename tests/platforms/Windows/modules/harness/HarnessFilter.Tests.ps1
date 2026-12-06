@@ -66,24 +66,17 @@ BeforeAll {
     }
     Copy-Item -LiteralPath $script:RegistryPath -Destination (Join-Path -Path $configCopy -ChildPath 'harness-filters.json')
 
-    # The runner audits through the nucleus-logs entry script, which imports the
-    # output and log-management modules from the repository it lives in, so the
-    # fixture carries all three beside a sandbox log root.
-    $scriptsCopy = Join-Path -Path $root 'scripts'
-    $modulesCopy = Join-Path -Path (Join-Path -Path $root 'src\platforms\Windows') -ChildPath 'modules'
-    foreach ($dir in @($scriptsCopy, $modulesCopy)) {
-      $null = New-Item -ItemType Directory -Path $dir -Force  # check-suppress:suppression_doc: New-Item returns DirectoryInfo, discarded in test setup
-    }
-    Copy-Item -LiteralPath (Join-Path -Path $script:RepoRootPath -ChildPath 'scripts\logs.ps1') -Destination (Join-Path -Path $scriptsCopy -ChildPath 'logs.ps1')
-    foreach ($name in @('Format-NucleusOutput.psm1', 'Get-NucleusHostPlatform.ps1', 'Invoke-LogManagement.ps1')) {
-      Copy-Item -LiteralPath (Join-Path -Path $script:RepoRootPath -ChildPath "src\platforms\Windows\modules\$name") -Destination (Join-Path -Path $modulesCopy -ChildPath $name)
-    }
-    # logs.ps1 dot-sources these relative to its own location; without them the
-    # audit append fails in the fixture and the shared audit log is never written.
+    # The runner audits through the interpreter handover, which resolves an
+    # interpreter and puts the checkout's src on sys.path, so the fixture carries
+    # that one helper beside a sandbox log root.
     $scriptLibCopy = Join-Path -Path (Join-Path -Path $root 'src\scripts') -ChildPath 'lib'
     $null = New-Item -ItemType Directory -Path $scriptLibCopy -Force  # check-suppress:suppression_doc: New-Item returns DirectoryInfo, discarded in test setup
-    foreach ($name in @('pwsh-guard.ps1', 'nucleus-cli-flags.ps1')) {
-      Copy-Item -LiteralPath (Join-Path -Path $script:RepoRootPath -ChildPath "src\scripts\lib\$name") -Destination (Join-Path -Path $scriptLibCopy -ChildPath $name)
+    Copy-Item -LiteralPath (Join-Path -Path $script:RepoRootPath -ChildPath 'src\scripts\lib\python-handover.ps1') -Destination (Join-Path -Path $scriptLibCopy -ChildPath 'python-handover.ps1')
+    # WHY the real package beside the fixture: the handover imports it from this
+    # src directory, and a copy would drift from the tree under test.
+    $item = New-Item -ItemType SymbolicLink -Path (Join-Path -Path $root 'src\nucleus') -Target (Join-Path -Path $script:RepoRootPath -ChildPath 'src\nucleus')
+    foreach ($package in @(Get-ChildItem -LiteralPath (Join-Path -Path $script:RepoRootPath -ChildPath 'src') -Directory -Filter 'nucleus_*')) {
+      $item = New-Item -ItemType SymbolicLink -Path (Join-Path -Path $root (Join-Path -Path 'src' -ChildPath $package.Name)) -Target $package.FullName
     }
     return $root
   }
