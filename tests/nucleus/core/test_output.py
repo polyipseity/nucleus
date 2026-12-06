@@ -206,6 +206,50 @@ def test_emit_writes_one_trailing_newline() -> None:
     assert out.getvalue() == "apply: built\n"
 
 
+@pytest.mark.parametrize(
+    ("message", "expected"),
+    [
+        (
+            "see 'a b'",
+            f"see {ESC}[34m'a b'{ESC}[0m",
+        ),
+        (
+            "visit https://x.test/a?b=1",
+            f"visit {ESC}[4;36mhttps://x.test/a?b=1{ESC}[0m",
+        ),
+        (
+            "see 'https://x.test' now",
+            f"see {ESC}[34m'{ESC}[4;36mhttps://x.test{ESC}[0m'{ESC}[0m now",
+        ),
+    ],
+)
+def test_format_message_colours_quotes_then_urls(message: str, expected: str) -> None:
+    """The semantic pass colours quoted spans blue and URLs underline-cyan, quotes first."""
+    line = format_message(
+        "apply",
+        message,
+        paint=Palette(stdout_enabled=True, stderr_enabled=True),
+    )
+    assert line == f"{ESC}[1mapply{ESC}[0m: {expected}"
+
+
+def test_format_message_leaves_the_message_plain_when_colour_is_off() -> None:
+    """A disabled stream passes the message through byte-identically."""
+    line = format_message(
+        "apply",
+        "see 'x' and https://x.test",
+        paint=Palette(stdout_enabled=False, stderr_enabled=False),
+    )
+    assert line == "apply: see 'x' and https://x.test"
+
+
+def test_format_message_colours_a_message_by_the_stream_the_level_selects() -> None:
+    """A warning's message takes the stderr palette, so stdout colour leaves it plain."""
+    only_stdout = Palette(stdout_enabled=True, stderr_enabled=False)
+    line = format_message("apply", "'x'", level=Level.WARNING, paint=only_stdout)
+    assert line == "apply: warning: 'x'"
+
+
 def test_palette_prefers_no_color_over_every_other_variable(
     monkeypatch: pytest.MonkeyPatch, colours: None, terminals: None
 ) -> None:

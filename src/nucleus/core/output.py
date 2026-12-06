@@ -6,6 +6,7 @@ and the ``say``/``error``/``warn``/``dry_run``/``notice`` helpers in
 """
 
 import os
+import re
 import sys
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -101,6 +102,12 @@ _COLON_MARKERS: frozenset[Level] = frozenset({Level.ERROR, Level.WARNING})
 """The levels that go to stderr; every other line, including an unlevelled one, goes to stdout."""
 _STDERR_LEVELS: frozenset[Level] = frozenset({Level.ERROR, Level.WARNING})
 
+"""A single-quoted span, which the semantic pass colours blue."""
+_QUOTED = re.compile(r"'[^']*'")
+
+"""A bare URL, which the semantic pass colours underline-cyan."""
+_URL = re.compile(r"https?://[^\s'\"]*")
+
 
 @dataclass(frozen=True, slots=True)
 class Palette:
@@ -152,7 +159,8 @@ def format_message(
     error and a warning follow the marker with a colon, a notice and a dry run
     with a space, exactly as ``lib.sh`` writes them. Styles follow the palette
     of the stream ``level`` selects, so a line for stderr stays plain when only
-    stdout colour is enabled.
+    stdout colour is enabled. The message takes the semantic pass: single-quoted
+    spans blue and URLs underline-cyan, as ``_nuc_semantic_color`` colours them.
     """
     active = paint if paint is not None else palette()
     enabled = (
@@ -165,7 +173,7 @@ def format_message(
     if level is not None:
         marker = _paint_emphatic(enabled, _LEVEL_STYLE[level], _LEVEL_MARKER[level])
         parts.append(f"{marker}{': ' if level in _COLON_MARKERS else ' '}")
-    parts.append(message)
+    parts.append(_highlight(enabled, message))
     return "".join(parts)
 
 
@@ -223,6 +231,19 @@ def _paint(enabled: bool, style: Style, text: str) -> str:
     if not enabled:
         return text
     return f"{_ESC}[{_SGR[style]}m{text}{_ESC}[{_SGR[Style.RESET]}m"
+
+
+def _highlight(enabled: bool, text: str) -> str:
+    """Colour a message's quoted spans blue and its URLs underline-cyan.
+
+    The quote pass runs first, so a URL inside quotes still reads as a URL, and
+    a disabled stream returns the text byte-identically, exactly as
+    ``_nuc_semantic_color`` in ``src/scripts/lib/lib.sh`` does.
+    """
+    if not enabled:
+        return text
+    quoted = _QUOTED.sub(lambda match: _paint(True, Style.BLUE, match.group()), text)
+    return _URL.sub(lambda match: _paint(True, Style.ULCYAN, match.group()), quoted)
 
 
 def _paint_emphatic(enabled: bool, style: Style, text: str) -> str:
