@@ -8,7 +8,7 @@ from nucleus.core import process
 from nucleus_gc import console, context, deletion, runner
 
 """Public API of this module."""
-__all__ = ("journald", "ollama", "sccache", "tool_caches")
+__all__ = ("journald", "ollama", "sccache", "scoop", "tool_caches")
 
 """The directory the shell placed under the platform cache root, per tool."""
 _UV = "uv"
@@ -25,7 +25,17 @@ def tool_caches() -> None:
     home = Path.home()
     cargo_home = Path(os.environ.get("CARGO_HOME") or home / ".cargo")
     rustup_home = Path(os.environ.get("RUSTUP_HOME") or home / ".rustup")
-    platform_root = home / "Library" / "Caches" if context.is_darwin() else _xdg_cache()
+    if context.is_darwin():
+        platform_root = home / "Library" / "Caches"
+    elif context.is_windows():
+        local = os.environ.get("LOCALAPPDATA")
+        if not local:
+            raise console.GcError(
+                "LOCALAPPDATA is unset; cannot locate the platform cache root"
+            )
+        platform_root = Path(local)
+    else:
+        platform_root = _xdg_cache()
     bun = Path(
         os.environ.get("BUN_INSTALL_CACHE_DIR") or home / ".bun" / "install" / "cache"
     )
@@ -104,4 +114,36 @@ def _sccache_dir() -> Path:
         return Path(override)
     if context.is_darwin():
         return Path.home() / "Library" / "Caches" / _SCCACHE_MACOS
+    if context.is_windows():
+        local = os.environ.get("LOCALAPPDATA")
+        if not local:
+            raise console.GcError(
+                "LOCALAPPDATA is unset; cannot locate the sccache cache"
+            )
+        return Path(local) / "Mozilla" / "sccache"
     return _xdg_cache() / "sccache"
+
+
+def scoop() -> int:
+    """Clean every Scoop cache, returning the command's exit status.
+
+    WHY the shim path instead of a PATH lookup: the shim directory is where a
+    per-user install lands, and a scheduled or elevated session does not always
+    carry it. An absent Scoop is reported as unavailable rather than as empty.
+    """
+    if not context.is_windows():
+        return 0
+    profile = os.environ.get("USERPROFILE")
+    if not profile:
+        raise console.GcError("USERPROFILE is unset; cannot locate the Scoop shims")
+    shims = Path(profile) / "scoop" / "shims"
+    if not (shims / "scoop.cmd").is_file():
+        console.say("scoop not installed; skipping scoop gc")
+        return 0
+    console.say("running scoop cleanup...")
+    completed = process.run(
+        (str(shims / "scoop.cmd"), "cleanup", "*"),
+        check=False,
+        env={**os.environ, "PATH": f"{shims}{os.pathsep}{os.environ.get('PATH', '')}"},
+    )
+    return completed.returncode

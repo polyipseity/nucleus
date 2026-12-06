@@ -1,5 +1,6 @@
 """Tests for the tool, compiler, model, and journal cache cleanup."""
 
+from collections.abc import Mapping
 from pathlib import Path
 
 import pytest
@@ -191,3 +192,69 @@ def test_ollama_delegates_to_the_ai_command(
     )
     assert caches.ollama(tmp_path) == 6
     assert recorded == [(str(tmp_path / "scripts" / "ai.sh"), "sync", "--gc-only")]
+
+
+def test_the_sccache_directory_follows_the_windows_local_app_data(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The Windows cache lives under the local application data root."""
+    monkeypatch.delenv("SCCACHE_DIR", raising=False)
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    monkeypatch.setattr(caches.context, "is_darwin", lambda: False)
+    monkeypatch.setattr(caches.context, "is_windows", lambda: True)
+    assert caches._sccache_dir() == tmp_path / "Mozilla" / "sccache"
+
+
+def test_an_unset_local_app_data_is_an_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A Windows host without the variable cannot guess where the cache lives."""
+    monkeypatch.delenv("SCCACHE_DIR", raising=False)
+    monkeypatch.delenv("LOCALAPPDATA", raising=False)
+    monkeypatch.setattr(caches.context, "is_darwin", lambda: False)
+    monkeypatch.setattr(caches.context, "is_windows", lambda: True)
+    with pytest.raises(caches.console.GcError, match="LOCALAPPDATA is unset"):
+        caches._sccache_dir()
+
+
+def test_scoop_reports_an_absent_install_without_running_anything(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """No shim means no cleanup, and the line says which."""
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    monkeypatch.setattr(caches.context, "is_windows", lambda: True)
+    monkeypatch.setattr(
+        caches.process,
+        "run",
+        lambda *_a, **_k: pytest.fail("nothing should run without a shim"),
+    )
+    assert caches.scoop() == 0
+    assert "scoop not installed; skipping scoop gc" in capsys.readouterr().out
+
+
+def test_scoop_runs_the_shim_cleanup_and_returns_its_status(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The shim directory joins PATH so the command resolves its own helpers."""
+    shims = tmp_path / "scoop" / "shims"
+    shims.mkdir(parents=True)
+    (shims / "scoop.cmd").write_text("", encoding="utf-8")
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    monkeypatch.setenv("PATH", "/usr/bin")
+    monkeypatch.setattr(caches.context, "is_windows", lambda: True)
+    recorded: list[tuple[tuple[str, ...], Mapping[str, str]]] = []
+
+    class _Completed:
+        returncode = 0
+
+    def _run(
+        argv: tuple[str, ...], *, env: Mapping[str, str], check: bool
+    ) -> _Completed:
+        assert check is False
+        recorded.append((argv, env))
+        return _Completed()
+
+    monkeypatch.setattr(caches.process, "run", _run)
+    assert caches.scoop() == 0
+    assert recorded[0][0] == (str(shims / "scoop.cmd"), "cleanup", "*")
+    assert recorded[0][1]["PATH"].startswith(str(shims))

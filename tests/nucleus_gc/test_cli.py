@@ -6,7 +6,6 @@ from pathlib import Path
 import pytest
 
 from nucleus import Invocation
-from nucleus.core.platform_ import Host
 from nucleus_gc import artifacts, cli, console, context, graveyard
 
 """Public API of this test module (empty)."""
@@ -47,15 +46,6 @@ def test_unsupported_argument_exits_one(capsys: pytest.CaptureFixture[str]) -> N
     captured = capsys.readouterr()
     assert captured.out == ""
     assert captured.err == "gc: error: unsupported argument '--bogus'\n"
-
-
-def test_windows_refuses_the_command(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """The Windows twin owns that host, so the Python command refuses it."""
-    monkeypatch.setattr(cli, "current_host", lambda: Host.WINDOWS)
-    assert cli.main(_invocation("--dry-run")) == 1
-    assert "gc.ps1" in capsys.readouterr().err
 
 
 def test_graveyard_reports_and_exits_zero(

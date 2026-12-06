@@ -71,12 +71,11 @@ def test_everything_disabled_dry_run(
 def test_scoop_flag_reports_that_it_did_nothing(
     repo: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """``--no-scoop-gc`` warns instead of being silently ignored."""
+    """An absent Scoop says so on stdout, and the POSIX flag stays quiet."""
     assert _run(*DISABLE, "--dry-run") == 0
-    assert capsys.readouterr().err == (
-        "gc: warning: --no-scoop-gc accepted but ignored on POSIX "
-        "(Scoop is Windows-only)\n"
-    )
+    captured = capsys.readouterr()
+    assert captured.err == ""
+    assert captured.out == "gc: done\n"
 
 
 def test_dry_run_names_every_step_in_order(
@@ -125,7 +124,6 @@ def test_failed_steps_are_summarised_and_exit_nonzero(
         "gc: warning: nix-collect-garbage exited 1 (expiry=7d)",
         "gc: warning: vm-artifacts exited 2",
         "gc: warning: logs exited 3",
-        "gc: warning: --no-scoop-gc accepted but ignored on POSIX (Scoop is Windows-only)",
         "gc: error: failed steps: nix-collect-garbage (expiry=7d), vm-artifacts, logs",
     ]
     assert captured.out == ""

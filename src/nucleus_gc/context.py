@@ -73,6 +73,11 @@ def is_darwin() -> bool:
     return current_host() == Host.MACOS
 
 
+def is_windows() -> bool:
+    """Return whether this host is Windows."""
+    return current_host() == Host.WINDOWS
+
+
 def is_root() -> bool:
     """Return whether the effective uid is 0, as ``id -u`` reports it."""
     # WHY getattr: `geteuid` is POSIX-only, and this module must still import on

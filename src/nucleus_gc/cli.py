@@ -12,7 +12,6 @@ from dataclasses import replace
 from pathlib import Path
 
 from nucleus import Invocation
-from nucleus.core.platform_ import Host, current_host
 from nucleus_gc import (
     artifacts,
     caches,
@@ -89,8 +88,6 @@ _SUBCOMMANDS = frozenset({"cleanup-nix", "graveyard", "logs", "preferences"})
 def main(invocation: Invocation) -> int:
     """Run ``nucleus gc`` and return its exit code, never raising for a caller mistake."""
     try:
-        if current_host() == Host.WINDOWS:
-            console.error("nucleus gc runs on macOS and NixOS; use gc.ps1 on Windows")
         context.export_environment()
         return _dispatch(invocation.args)
     except console.GcError as error:
@@ -278,11 +275,17 @@ def _pipeline(flags: Options, arguments: Sequence[str]) -> int:
             )
         else:
             caches.journald(schedule.system_expiry)
-    if not flags.scoop_gc:
-        # WHY: a flag set shared across hosts should learn it did nothing here.
-        console.warn(
-            "--no-scoop-gc accepted but ignored on POSIX (Scoop is Windows-only)"
-        )
+    if not skip_user and flags.scoop_gc:
+        if context.is_windows():
+            if flags.dry_run:
+                console.dry_run("would run 'scoop cleanup *'")
+            else:
+                status = caches.scoop()
+                if status:
+                    console.warn(f"scoop cleanup exited with code {status}")
+        elif not flags.dry_run:
+            # WHY: a flag set shared across hosts should learn it did nothing here.
+            console.say("scoop unavailable; skipping scoop gc")
     if failures:
         console.die(f"failed steps: {', '.join(failures)}")
     console.done()
