@@ -1,14 +1,15 @@
 """Pin the SSH Ed25519 to age recipient conversion."""
 
 import os
-from collections.abc import Mapping, Sequence
+import shutil
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
 import pytest
 
 from nucleus.core import process
 from nucleus.core.jsonio import JSON
-from nucleus_windows.secrets import decrypt, host_age_key, ssh_age
+from nucleus_windows.secrets import decrypt, host_age_key, ssh_age, sync, verification
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -875,3 +876,958 @@ def test_a_directory_among_the_user_secrets_is_not_a_user(
     _secret(paths, run)
     assert _identities(attempts)[2] == str(tmp_path / "alpha.key")
     assert _identities(attempts)[3] == "gpg"
+
+
+"""The invoking user whose profile receives the materialized payloads."""
+_SYNC_USER = "admin"
+
+"""A public key payload, whose OpenSSH fingerprint the manifest records."""
+_PUBLIC_KEY = _SSH_KEY
+
+"""The ``SHA256:`` fingerprint of ``_PUBLIC_KEY``, as ``ssh-keygen -lf`` prints it."""
+_PUBLIC_FINGERPRINT = "SHA256:F1J0k/jRpQyp5rKRQs52xUQy/zuCOuOQ58kDCf863nk"
+
+"""A GPG ``--with-colons`` listing carrying one primary fingerprint."""
+_GPG_LISTING = (
+    "sec:-:255:22:ABCDEF1234567890:0:0::::::23::0:\nfpr:::::::::FEDCBA0987654321:\n"
+)
+
+
+def _sync_paths(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    payload: JSON = {},
+    user: str = _SYNC_USER,
+) -> dict[str, Path]:
+    """Lay out a profile and fake the decryption that yields ``payload``."""
+    home = tmp_path / "profile"
+    home.mkdir()
+    if user != _SYNC_USER:
+        home = tmp_path / "drive" / "Users" / user
+        home.mkdir(parents=True)
+    monkeypatch.setenv("USERNAME", _SYNC_USER)
+    monkeypatch.setenv("USERPROFILE", str(tmp_path / "profile"))
+    monkeypatch.setenv("SystemDrive", str(tmp_path / "drive"))
+    monkeypatch.delenv("GNUPGHOME", raising=False)
+    monkeypatch.setattr(sync.decrypt, "secret", lambda **_options: payload)
+    monkeypatch.setattr(
+        sync.process, "run", lambda *_a, **_o: pytest.fail("no child may run")
+    )
+    monkeypatch.setattr(
+        sync.shutil, "which", lambda _name: pytest.fail("no agent may be probed")
+    )
+    config = home / "AppData" / "Local" / "nucleus"
+    return {
+        "home": home,
+        "config_dir": config,
+        "ssh_dir": home / ".ssh",
+        "git_identity": config / "git-identity.env",
+        "gpg_manifest": config / "managed-gpg-keys",
+        "ssh_manifest": config / "managed-ssh-keys",
+        "key_paths_manifest": config / "managed-ssh-key-paths",
+        "rclone_pass": config / "secrets" / "rclone-config-pass",
+        "file_path": tmp_path / "alpha.yml",
+        "gpg_exe": tmp_path / "gpg.exe",
+        "host_key": tmp_path / "ssh_host_ed25519_key",
+        "repo_root": tmp_path,
+        "sops_exe": tmp_path / "sops.exe",
+    }
+
+
+def _sync(
+    paths: dict[str, Path],
+    *,
+    username: str = _SYNC_USER,
+    ssh_key_fallback_path: Path | None = None,
+) -> None:
+    """Materialize the payload of ``paths`` for ``username``."""
+    sync.sync_secret_file(
+        file_path=paths["file_path"],
+        gpg_exe=paths["gpg_exe"],
+        host_key_path=paths["host_key"],
+        repo_root=paths["repo_root"],
+        sops_exe=paths["sops_exe"],
+        username=username,
+        run=lambda _argv, _env: pytest.fail("no child may run"),
+        ssh_key_fallback_path=ssh_key_fallback_path,
+    )
+
+
+def _gpg(
+    records: dict[str, process.Completed],
+) -> tuple[decrypt.Runner, list[tuple[tuple[str, ...], str | None]]]:
+    """Answer each gpg invocation by its distinguishing argument, and log it."""
+    calls: list[tuple[tuple[str, ...], str | None]] = []
+
+    def run(argv, _env=None, *, input=None, **_options) -> process.Completed:
+        """Record the invocation and answer from ``records``."""
+        command = tuple(argv)
+        calls.append((command, input))
+        for marker, completed in records.items():
+            if marker in command:
+                return completed
+        return _completed(0)
+
+    return run, calls
+
+
+def test_the_decryption_arguments_are_forwarded(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """sops, gpg, the chain's keys, and the optional fallback key all pass through."""
+    paths = _sync_paths(tmp_path, monkeypatch)
+    seen: list[dict[str, object]] = []
+
+    def fake(**options) -> JSON:
+        """Record the decryption options and yield no payload."""
+        seen.append(options)
+        return {}
+
+    monkeypatch.setattr(sync.decrypt, "secret", fake)
+    _sync(paths, ssh_key_fallback_path=tmp_path / "id_ed25519")
+    assert seen == [
+        {
+            "file_path": paths["file_path"],
+            "gpg_exe": paths["gpg_exe"],
+            "host_key_path": paths["host_key"],
+            "repo_root": paths["repo_root"],
+            "sops_exe": paths["sops_exe"],
+            "run": seen[0]["run"],
+            "primary_ssh_key_path": tmp_path / "id_ed25519",
+        }
+    ]
+
+
+def test_a_private_key_payload_lands_below_the_ssh_directory(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The ``ssh_`` prefix is stripped, and the path joins the managed manifest."""
+    paths = _sync_paths(tmp_path, monkeypatch, payload={"ssh_personal_admin": "KEY"})
+    _sync(paths)
+    key = paths["ssh_dir"] / "personal_admin"
+    assert key.read_text(encoding="ascii") == "KEY"
+    assert paths["key_paths_manifest"].read_text(encoding="ascii") == f"{key}\n"
+    out = capsys.readouterr().out
+    assert "secrets: Processing secrets from: alpha.yml" in out
+    assert "  Updated SSH key: personal_admin" in out
+
+
+def test_a_nested_key_payload_keeps_its_subdirectories(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A relative path inside the payload name creates its parents."""
+    paths = _sync_paths(tmp_path, monkeypatch, payload={"ssh_config/extra": "KEY"})
+    _sync(paths)
+    assert (paths["ssh_dir"] / "config" / "extra").read_text(encoding="ascii") == "KEY"
+
+
+def test_an_unchanged_key_payload_is_not_rewritten(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An identical payload stays quiet but still joins the manifest."""
+    paths = _sync_paths(tmp_path, monkeypatch, payload={"ssh_personal_admin": "KEY"})
+    paths["ssh_dir"].mkdir(parents=True)
+    (paths["ssh_dir"] / "personal_admin").write_text("KEY", encoding="ascii")
+    _sync(paths)
+    assert "  Updated SSH key: personal_admin" not in capsys.readouterr().out
+    assert paths["key_paths_manifest"].is_file()
+
+
+def test_the_private_key_manifest_is_sorted_and_unique(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two spellings of one path, and an unsorted pair, still write one sorted line each."""
+    payload = {"ssh_zeta": "Z", "ssh_alpha": "A"}
+    paths = _sync_paths(tmp_path, monkeypatch, payload=payload)
+    _sync(paths)
+    written = paths["key_paths_manifest"].read_text(encoding="ascii").splitlines()
+    assert written == [
+        str(paths["ssh_dir"] / "alpha"),
+        str(paths["ssh_dir"] / "zeta"),
+    ]
+
+
+def test_writing_no_private_key_leaves_the_manifest_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A payload of public keys only writes no private key path manifest."""
+    paths = _sync_paths(tmp_path, monkeypatch, payload={"ssh_personal_admin": "KEY"})
+    paths["key_paths_manifest"].parent.mkdir(parents=True)
+    paths["key_paths_manifest"].write_text("stale\n", encoding="ascii")
+    payload: JSON = {}
+    monkeypatch.setattr(sync.decrypt, "secret", lambda **_options: payload)
+    _sync(paths)
+    assert paths["key_paths_manifest"].read_text(encoding="ascii") == "stale\n"
+
+
+def test_a_public_key_records_its_fingerprint(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The manifest holds the OpenSSH fingerprint, and no flush runs without ssh-add."""
+    paths = _sync_paths(
+        tmp_path, monkeypatch, payload={"ssh_personal_admin.pub": _PUBLIC_KEY}
+    )
+    monkeypatch.setattr(sync.shutil, "which", lambda _name: None)
+    _sync(paths)
+    assert paths["ssh_manifest"].read_text(encoding="ascii") == _PUBLIC_FINGERPRINT
+
+
+def test_a_rotated_fingerprint_flushes_the_agent(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A differing fingerprint clears every identity the agent held."""
+    paths = _sync_paths(
+        tmp_path, monkeypatch, payload={"ssh_personal_admin.pub": _PUBLIC_KEY}
+    )
+    paths["ssh_manifest"].parent.mkdir(parents=True)
+    paths["ssh_manifest"].write_text("SHA256:old", encoding="ascii")
+    calls: list[tuple[str, ...]] = []
+
+    def run(argv, *_a, **_o) -> process.Completed:
+        """Record the flush and answer success."""
+        calls.append(tuple(argv))
+        return _completed(0)
+
+    monkeypatch.setattr(sync.process, "run", run)
+    monkeypatch.setattr(sync.shutil, "which", lambda _name: "/usr/bin/ssh-add")
+    _sync(paths)
+    assert calls == [("/usr/bin/ssh-add", "-D")]
+    assert (
+        "  Flushed SSH agent due to key rotation "
+        f"(SHA256:old -> {_PUBLIC_FINGERPRINT})" in capsys.readouterr().out
+    )
+
+
+def test_an_unchanged_fingerprint_keeps_the_agent_loaded(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Re-running with the same public key spawns nothing."""
+    paths = _sync_paths(
+        tmp_path, monkeypatch, payload={"ssh_personal_admin.pub": _PUBLIC_KEY}
+    )
+    paths["ssh_manifest"].parent.mkdir(parents=True)
+    paths["ssh_manifest"].write_text(_PUBLIC_FINGERPRINT, encoding="ascii")
+    monkeypatch.setattr(
+        sync.process, "run", lambda *_a, **_o: pytest.fail("no child may run")
+    )
+    monkeypatch.setattr(sync.shutil, "which", lambda _name: "/usr/bin/ssh-add")
+    _sync(paths)
+
+
+def test_a_public_key_without_a_blob_records_no_fingerprint(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A line too short to carry a key leaves the manifest absent."""
+    paths = _sync_paths(tmp_path, monkeypatch, payload={"ssh_bare.pub": "ssh-ed25519"})
+    _sync(paths)
+    assert not paths["ssh_manifest"].exists()
+
+
+def test_a_failed_fingerprint_update_is_an_error(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An undecodable key reports the failure and stops, as ``catch`` did."""
+    paths = _sync_paths(
+        tmp_path, monkeypatch, payload={"ssh_broken.pub": "ssh-ed25519 A"}
+    )
+    with pytest.raises(sync.SyncSecretError) as raised:
+        _sync(paths)
+    assert str(raised.value).startswith("could not update SSH fingerprint manifest: ")
+    assert "could not update SSH fingerprint manifest: " in capsys.readouterr().err
+
+
+def test_gpg_material_is_imported_trusted_and_recorded(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The fingerprint comes from a dry run, then the import and ownertrust run."""
+    paths = _sync_paths(tmp_path, monkeypatch, payload={"gpg_backup": "MATERIAL"})
+    run, calls = _gpg({"show-only": _completed(0, stdout=_GPG_LISTING)})
+    monkeypatch.setattr(sync.process, "run", run)
+    _sync(paths)
+    assert paths["gpg_manifest"].read_text(encoding="ascii") == "FEDCBA0987654321"
+    assert [command for command, _input in calls] == [
+        (
+            str(paths["gpg_exe"]),
+            "--batch",
+            "--import-options",
+            "show-only",
+            "--dry-run",
+            "--with-colons",
+            "--import",
+            "-",
+        ),
+        (str(paths["gpg_exe"]), "--batch", "--import", "-"),
+        (str(paths["gpg_exe"]), "--import-ownertrust"),
+    ]
+    assert [written for _command, written in calls] == [
+        "MATERIAL\n",
+        "MATERIAL\n",
+        "FEDCBA0987654321:6:\n",
+    ]
+    assert "  Imported GPG material: gpg_backup" in capsys.readouterr().out
+
+
+def test_a_failed_gpg_import_names_the_payload_and_status(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A non-zero import reports the exit code the original printed."""
+    paths = _sync_paths(tmp_path, monkeypatch, payload={"gpg_backup": "MATERIAL"})
+    run, _calls = _gpg(
+        {"show-only": _completed(0, stdout=_GPG_LISTING), "--import": _completed(2)}
+    )
+    monkeypatch.setattr(sync.process, "run", run)
+    with pytest.raises(sync.SyncSecretError) as raised:
+        _sync(paths)
+    assert str(raised.value) == (
+        "Failed to import GPG material 'gpg_backup'. Exit code: 2"
+    )
+
+
+def test_imported_material_without_a_fingerprint_is_an_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An empty listing cannot enforce ownertrust, so the run stops after importing."""
+    paths = _sync_paths(tmp_path, monkeypatch, payload={"gpg_backup": "MATERIAL"})
+    run, calls = _gpg({"show-only": _completed(0)})
+    monkeypatch.setattr(sync.process, "run", run)
+    with pytest.raises(sync.SyncSecretError) as raised:
+        _sync(paths)
+    assert str(raised.value) == (
+        "Imported GPG key material but no managed primary fingerprint was detected "
+        "for ownertrust enforcement."
+    )
+    assert len(calls) == 2
+
+
+def test_a_failed_ownertrust_reports_but_keeps_the_manifest(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The import and manifest stand, and the retry advice reaches stderr."""
+    paths = _sync_paths(tmp_path, monkeypatch, payload={"gpg_backup": "MATERIAL"})
+    run, _calls = _gpg(
+        {
+            "show-only": _completed(0, stdout=_GPG_LISTING),
+            "--import-ownertrust": _completed(1),
+        }
+    )
+    monkeypatch.setattr(sync.process, "run", run)
+    with pytest.raises(sync.SyncSecretError) as raised:
+        _sync(paths)
+    message = (
+        "ownertrust enforcement for 'FEDCBA0987654321' exited 1 — key imported and "
+        "manifest updated, ownertrust may need a retry"
+    )
+    assert str(raised.value) == message
+    assert paths["gpg_manifest"].read_text(encoding="ascii") == "FEDCBA0987654321"
+    assert f"secrets: error: {message}" in capsys.readouterr().err
+
+
+def test_empty_gpg_material_is_skipped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A blank payload neither imports nor records anything."""
+    paths = _sync_paths(tmp_path, monkeypatch, payload={"gpg_backup": "  "})
+    _sync(paths)
+    assert not paths["gpg_manifest"].exists()
+
+
+def test_the_git_identity_payload_is_written_once(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The first run writes and reports, and the second stays quiet."""
+    paths = _sync_paths(tmp_path, monkeypatch, payload={"git_identity": "A=B"})
+    _sync(paths)
+    assert paths["git_identity"].read_text(encoding="ascii") == "A=B"
+    assert "  Updated Git identity payload: git_identity" in capsys.readouterr().out
+    _sync(paths)
+    assert "Updated Git identity payload" not in capsys.readouterr().out
+
+
+def test_the_rclone_passphrase_is_written_once(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The passphrase lands below the secret directory, and repeats stay quiet."""
+    paths = _sync_paths(tmp_path, monkeypatch, payload={"rclone_config_pass": "PASS"})
+    _sync(paths)
+    assert paths["rclone_pass"].read_text(encoding="utf-8") == "PASS"
+    assert "  Updated rclone config passphrase" in capsys.readouterr().out
+    _sync(paths)
+    assert "Updated rclone config passphrase" not in capsys.readouterr().out
+
+
+def test_an_empty_rclone_passphrase_is_skipped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A blank passphrase writes no file."""
+    paths = _sync_paths(tmp_path, monkeypatch, payload={"rclone_config_pass": ""})
+    _sync(paths)
+    assert not paths["rclone_pass"].exists()
+
+
+def test_an_unknown_payload_key_is_ignored(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A key outside the four prefixes is not a payload and writes nothing."""
+    paths = _sync_paths(tmp_path, monkeypatch, payload={"unrelated": "value"})
+    _sync(paths)
+    assert not paths["key_paths_manifest"].exists()
+    assert not paths["git_identity"].exists()
+
+
+def test_an_unresolvable_profile_is_an_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Without a home directory there is no payload target, so the run stops."""
+    paths = _sync_paths(tmp_path, monkeypatch)
+    monkeypatch.setattr(sync.process, "run", lambda *_a, **_o: _completed(0, stdout=""))
+    with pytest.raises(sync.SyncSecretError) as raised:
+        _sync(paths, username="ghost")
+    assert str(raised.value) == (
+        "secrets: could not resolve home directory for user 'ghost'."
+    )
+
+
+def test_a_relocated_verification_profile_is_found_by_its_record(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``Win32_UserProfile`` answers for a profile outside ``%SystemDrive%``."""
+    paths = _sync_paths(tmp_path, monkeypatch, payload={"ssh_personal_admin": "KEY"})
+    relocated = tmp_path / "elsewhere" / "beta"
+    relocated.mkdir(parents=True)
+    probes: list[tuple[str, ...]] = []
+
+    def probe(argv, *_a, **_o) -> process.Completed:
+        """Record the profile probe and answer with ``relocated``."""
+        probes.append(tuple(argv))
+        return _completed(0, stdout=f"{relocated}\n")
+
+    monkeypatch.setattr(sync.process, "run", probe)
+    _sync(paths, username="beta")
+    assert (relocated / ".ssh" / "personal_admin").read_text(encoding="ascii") == "KEY"
+    assert "Win32_UserProfile" in " ".join(probes[0])
+
+
+def test_a_cross_user_run_creates_and_restores_the_gpg_home(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The target keyring is created, exported for the run, and the environment restored."""
+    paths = _sync_paths(
+        tmp_path, monkeypatch, payload={"gpg_backup": "MATERIAL"}, user="beta"
+    )
+    monkeypatch.setenv("GNUPGHOME", "/previous")
+    seen: list[str | None] = []
+
+    def run(argv, *_a, **_o) -> process.Completed:
+        """Record the keyring in force and answer success."""
+        seen.append(os.environ.get("GNUPGHOME"))
+        return _completed(0, stdout=_GPG_LISTING if "show-only" in argv else "")
+
+    monkeypatch.setattr(sync.process, "run", run)
+    _sync(paths, username="beta")
+    home = tmp_path / "drive" / "Users" / "beta"
+    assert (home / ".gnupg").is_dir()
+    assert seen == [str(home / ".gnupg")] * 3
+    assert os.environ["GNUPGHOME"] == "/previous"
+
+
+def test_a_cross_user_run_unsets_a_gnupg_home_it_created(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An unset ``GNUPGHOME`` is unset again afterwards, not left as an empty value."""
+    paths = _sync_paths(tmp_path, monkeypatch, payload={}, user="beta")
+    _sync(paths, username="beta")
+    assert "GNUPGHOME" not in os.environ
+
+
+"""The managed GPG fingerprint the materialization records."""
+_MANAGED_FPR = "FEDCBA0987654321FEDCBA0987654321FEDCBA09"
+
+"""A colon-delimited secret-key listing that holds ``_MANAGED_FPR``."""
+_SECRET_KEYS_LISTING = f"sec:u:255:22:{_MANAGED_FPR}:1:::scESC::::::23::0:\n"
+
+"""The header line of a private key file the probe accepts."""
+_PRIVATE_HEADER = "-----BEGIN OPENSSH PRIVATE KEY-----\n"
+
+"""What ``ssh-keygen -l`` prints for a key it can read."""
+_FINGERPRINT_LINE = "256 SHA256:abcdefgh nucleus-test (ED25519)\n"
+
+"""The fingerprint line SOPS writes into an encrypted file's metadata."""
+_FP_METADATA = f"    fp: {_MANAGED_FPR}\n"
+
+
+def _verifier_tree(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, username: str = "alpha"
+) -> dict[str, Path]:
+    """Materialize a profile, its manifests, and the SOPS files to verify."""
+    drive = tmp_path / "drive"
+    home = drive / "Users" / username
+    config = home / "AppData" / "Local" / "nucleus"
+    ssh_dir = home / ".ssh"
+    config.mkdir(parents=True)
+    ssh_dir.mkdir()
+    private_key = ssh_dir / f"ssh_personal_{username}"
+    private_key.write_text(f"{_PRIVATE_HEADER}body\n", encoding="utf-8")
+    public_key = ssh_dir / f"ssh_personal_{username}.pub"
+    public_key.write_text(f"{_SSH_KEY}\n", encoding="utf-8")
+    (config / "managed-gpg-keys").write_text(_MANAGED_FPR, encoding="utf-8")
+    (config / "managed-ssh-keys").write_text("SHA256:abc", encoding="utf-8")
+    (config / "managed-ssh-key-paths").write_text(f"{private_key}\n", encoding="utf-8")
+    (config / "git-identity.env").write_text("A=B", encoding="utf-8")
+
+    secrets_dir = tmp_path / "secrets"
+    users_secrets = secrets_dir / "users"
+    users_secrets.mkdir(parents=True)
+    body = f"{_FP_METADATA}    recipient: {_RECIPIENT}\n"
+    (secrets_dir / "system.yml").write_text(body, encoding="utf-8")
+    (users_secrets / f"{username}.yml").write_text(body, encoding="utf-8")
+
+    repo_root = tmp_path / "repo"
+    blob = (
+        repo_root
+        / "src"
+        / "users"
+        / username
+        / "wallpapers"
+        / "encrypted"
+        / "sea.png.sops"
+    )
+    blob.parent.mkdir(parents=True)
+    blob.write_text(
+        f'{{\n  "fp": "{_MANAGED_FPR}"\n  "recipient": "{_RECIPIENT}"\n}}\n'
+    )
+
+    monkeypatch.setenv("USERNAME", username)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("SystemDrive", str(drive))
+    return {
+        "config": config,
+        "home": home,
+        "ssh_dir": ssh_dir,
+        "private_key": private_key,
+        "public_key": public_key,
+        "secrets_dir": secrets_dir,
+        "repo_root": repo_root,
+        "gpg_exe": tmp_path / "gpg.exe",
+        "ssh_keygen_exe": tmp_path / "ssh-keygen.exe",
+        "host_key": tmp_path / "ssh_host_ed25519_key",
+    }
+
+
+"""A canned child runner: an argv sequence and any ``process.run`` option."""
+type _Runner = Callable[..., process.Completed]
+
+
+def _answering(
+    probe: process.Completed | None = None,
+) -> tuple[_Runner, list[tuple[str, ...]]]:
+    """Return a runner answering the keyring listing and the key probe, and its log."""
+    calls: list[tuple[str, ...]] = []
+
+    def run(argv: Sequence[str], **_options) -> process.Completed:
+        """Answer the GPG listing and the ``ssh-keygen -l`` probe, recording argv."""
+        command = tuple(argv)
+        calls.append(command)
+        if "--list-secret-keys" in command:
+            return _completed(0, stdout=_SECRET_KEYS_LISTING)
+        return probe if probe is not None else _completed(0, stdout=_FINGERPRINT_LINE)
+
+    return run, calls
+
+
+def _verify(paths: dict[str, Path], *, username: str = "alpha") -> None:
+    """Run the five checks over ``paths``."""
+    verification.verify_secrets(
+        gpg_exe=paths["gpg_exe"],
+        host_key_path=paths["host_key"],
+        repo_root=paths["repo_root"],
+        secrets_dir=paths["secrets_dir"],
+        ssh_keygen_exe=paths["ssh_keygen_exe"],
+        username=username,
+    )
+
+
+def test_a_materialized_tree_passes_every_check(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """All five steps report OK and the run ends with the passing line."""
+    paths = _verifier_tree(tmp_path, monkeypatch)
+    paths["host_key"].write_text("host key\n", encoding="utf-8")
+    run, calls = _answering()
+    monkeypatch.setattr(verification.process, "run", run)
+    _verify(paths)
+    assert [command[1] for command in calls if "-l" in command] == ["-l"]
+    assert capsys.readouterr().out == (
+        "verification: running post-apply secret verification...\n"
+        "verification: [1/5] checking secret materialization...\n"
+        "verification: [1/5] materialization sanity: OK\n"
+        "verification: [2/5] checking GPG key presence...\n"
+        f"verification: [2/5] GPG key presence: OK ({_MANAGED_FPR})\n"
+        "verification: [3/5] checking GPG recipient registration in all SOPS "
+        "files...\n"
+        "verification: [3/5] GPG SOPS recipient check: OK\n"
+        "verification: [4/5] checking personal SSH age recipient registration in "
+        "all SOPS files...\n"
+        f"verification: [4/5] SSH age SOPS recipient check: OK ({_RECIPIENT})\n"
+        "verification: [5/5] checking machine SSH host key...\n"
+        f"verification: [5/5] machine SSH host key: present ({paths['host_key']})\n"
+        "verification: post-apply secret verification passed.\n"
+    )
+
+
+def test_an_unresolvable_verification_profile_is_an_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Without a home directory the artefacts cannot be placed, so the run stops."""
+    paths = _verifier_tree(tmp_path, monkeypatch)
+
+    def run(argv: Sequence[str], **_options) -> process.Completed:
+        """Answer the profile record with no path at all."""
+        return _completed(0)
+
+    monkeypatch.setattr(verification.process, "run", run)
+    with pytest.raises(verification.SecretVerificationError) as raised:
+        _verify(paths, username="ghost")
+    assert str(raised.value) == (
+        "verification: ERROR — could not resolve home directory for user 'ghost'."
+    )
+
+
+def test_a_relocated_verification_profile_answers_from_its_record(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``Win32_UserProfile`` answers for a profile outside ``%SystemDrive%``."""
+    paths = _verifier_tree(tmp_path, monkeypatch)
+    relocated = tmp_path / "elsewhere" / "beta"
+    (relocated / ".ssh").mkdir(parents=True)
+    answer = _answering()[0]
+
+    def run(argv: Sequence[str], **options) -> process.Completed:
+        """Answer the profile record with ``relocated`` and otherwise as usual."""
+        completed = answer(argv, **options)
+        if "Win32_UserProfile" in " ".join(argv):
+            return _completed(0, stdout=f"{relocated}\n")
+        return completed
+
+    monkeypatch.setattr(verification.process, "run", run)
+    with pytest.raises(verification.SecretVerificationError) as raised:
+        _verify(paths, username="beta")
+    assert str(raised.value).startswith(
+        "verification: ERROR — managed secret artefact missing or empty: "
+    )
+    assert str(raised.value) == (
+        "verification: ERROR — managed secret artefact missing or empty: "
+        f"{relocated / '.ssh' / 'ssh_personal_beta'}"
+    )
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "git-identity.env",
+        "managed-gpg-keys",
+        "managed-ssh-keys",
+        "managed-ssh-key-paths",
+    ],
+)
+def test_a_missing_manifest_is_an_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    """Each manifest is required, and the failure names the path it found empty."""
+    paths = _verifier_tree(tmp_path, monkeypatch)
+    manifest = paths["config"] / name
+    manifest.unlink()
+    run, _calls = _answering()
+    monkeypatch.setattr(verification.process, "run", run)
+    with pytest.raises(verification.SecretVerificationError) as raised:
+        _verify(paths)
+    assert str(raised.value) == (
+        f"verification: ERROR — managed secret artefact missing or empty: {manifest}"
+    )
+
+
+def test_an_empty_managed_key_is_an_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A manifest entry naming an empty file is rejected by name."""
+    paths = _verifier_tree(tmp_path, monkeypatch)
+    rotated = paths["ssh_dir"] / "ssh_personal_rotated"
+    rotated.write_text("", encoding="utf-8")
+    manifest = paths["config"] / "managed-ssh-key-paths"
+    manifest.write_text(f"{paths['private_key']}\n{rotated}\n", encoding="utf-8")
+    run, calls = _answering()
+    monkeypatch.setattr(verification.process, "run", run)
+    with pytest.raises(verification.SecretVerificationError) as raised:
+        _verify(paths)
+    assert str(raised.value) == (
+        f"verification: ERROR — managed SSH private key missing or empty: {rotated}"
+    )
+    assert [command for command in calls if "-l" in command] == [
+        (str(paths["ssh_keygen_exe"]), "-l", "-f", calls[0][3])
+    ]
+
+
+def test_a_valid_private_key_passes_the_probe(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A readable key is accepted, and the probe runs over a staged symlink."""
+    paths = _verifier_tree(tmp_path, monkeypatch)
+    run, calls = _answering()
+    monkeypatch.setattr(verification.process, "run", run)
+    verification.check_managed_ssh_private_key(
+        private_key_path=paths["private_key"],
+        ssh_keygen_exe=paths["ssh_keygen_exe"],
+    )
+    assert calls[0][:2] == (str(paths["ssh_keygen_exe"]), "-l")
+    assert calls[0][3] != str(paths["private_key"])
+    assert not Path(calls[0][3]).parent.exists()
+
+
+def test_a_key_path_with_a_double_quote_is_rejected(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A quote would parse as an argument separator, so it is refused first."""
+    paths = _verifier_tree(tmp_path, monkeypatch)
+    quoted = tmp_path / 'key"name'
+    quoted.write_text(_PRIVATE_HEADER, encoding="utf-8")
+    monkeypatch.setattr(
+        verification.process, "run", lambda *_a, **_o: pytest.fail("no child may run")
+    )
+    with pytest.raises(verification.SecretVerificationError) as raised:
+        verification.check_managed_ssh_private_key(
+            private_key_path=quoted, ssh_keygen_exe=paths["ssh_keygen_exe"]
+        )
+    assert str(raised.value) == (
+        f"verification: ERROR — managed SSH private key path '{quoted}' contains a "
+        "double quote, which cannot be passed to ssh-keygen safely."
+    )
+
+
+def test_a_directory_is_not_a_private_key(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A directory is rejected by name, which a plain existence probe would not do."""
+    paths = _verifier_tree(tmp_path, monkeypatch)
+    monkeypatch.setattr(
+        verification.process, "run", lambda *_a, **_o: pytest.fail("no child may run")
+    )
+    with pytest.raises(verification.SecretVerificationError) as raised:
+        verification.check_managed_ssh_private_key(
+            private_key_path=paths["ssh_dir"],
+            ssh_keygen_exe=paths["ssh_keygen_exe"],
+        )
+    assert str(raised.value) == (
+        f"verification: ERROR — managed SSH private key at '{paths['ssh_dir']}' does "
+        "not exist or is not a regular file; fix the SOPS value or re-run the secret "
+        "materialization."
+    )
+
+
+def test_a_public_key_file_is_rejected_before_the_probe(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``ssh-keygen -l`` accepts a bare ``.pub``, so the header check is what refuses it."""
+    paths = _verifier_tree(tmp_path, monkeypatch)
+    monkeypatch.setattr(
+        verification.process, "run", lambda *_a, **_o: pytest.fail("no child may run")
+    )
+    with pytest.raises(verification.SecretVerificationError) as raised:
+        verification.check_managed_ssh_private_key(
+            private_key_path=paths["public_key"],
+            ssh_keygen_exe=paths["ssh_keygen_exe"],
+        )
+    assert str(raised.value) == (
+        f"verification: ERROR — managed SSH private key at "
+        f"'{paths['public_key']}' does not start with an OpenSSH private key header "
+        f"(found: '{_SSH_KEY}'); ssh-keygen -l would accept a public key file here, "
+        "so this is rejected before the probe. Fix the SOPS value or re-run the "
+        "secret materialization."
+    )
+
+
+def test_an_unparsable_key_reports_the_probe_diagnostic(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """No fingerprint and a stderr line is a failure naming the file and the line."""
+    paths = _verifier_tree(tmp_path, monkeypatch)
+    run, _calls = _answering(_completed(255, stderr="invalid format\n"))
+    monkeypatch.setattr(verification.process, "run", run)
+    with pytest.raises(verification.SecretVerificationError) as raised:
+        verification.check_managed_ssh_private_key(
+            private_key_path=paths["private_key"],
+            ssh_keygen_exe=paths["ssh_keygen_exe"],
+        )
+    assert str(raised.value) == (
+        f"verification: ERROR — managed SSH private key at "
+        f"'{paths['private_key']}' is not a valid OpenSSH private key (ssh-keygen -l "
+        "reported no fingerprint, so OpenSSH cannot read it): invalid format; fix "
+        "the SOPS value or re-run the secret materialization."
+    )
+
+
+def test_a_silent_probe_failure_says_so(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An empty stderr still names why the fingerprint was missing."""
+    paths = _verifier_tree(tmp_path, monkeypatch)
+    run, _calls = _answering(_completed(255))
+    monkeypatch.setattr(verification.process, "run", run)
+    with pytest.raises(verification.SecretVerificationError) as raised:
+        verification.check_managed_ssh_private_key(
+            private_key_path=paths["private_key"],
+            ssh_keygen_exe=paths["ssh_keygen_exe"],
+        )
+    assert "ssh-keygen wrote no diagnostic to stderr" in str(raised.value)
+    assert str(raised.value).startswith(
+        f"verification: ERROR — managed SSH private key at '{paths['private_key']}' "
+        "is not a valid OpenSSH private key"
+    )
+
+
+def test_a_probe_that_does_not_exit_is_an_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An unbounded wait would stall apply, so the timeout is reported instead."""
+    paths = _verifier_tree(tmp_path, monkeypatch)
+
+    def run(argv: Sequence[str], **_options) -> process.Completed:
+        """Fail the way a timed-out child does."""
+        raise TimeoutError(f"timed out: {argv!r}")
+
+    monkeypatch.setattr(verification.process, "run", run)
+    with pytest.raises(verification.SecretVerificationError) as raised:
+        verification.check_managed_ssh_private_key(
+            private_key_path=paths["private_key"],
+            ssh_keygen_exe=paths["ssh_keygen_exe"],
+        )
+    assert str(raised.value) == (
+        f"verification: ERROR — ssh-keygen did not exit within 15 s while probing "
+        f"managed SSH private key '{paths['private_key']}'; refusing to continue, "
+        "because an unbounded wait would stall apply."
+    )
+
+
+def test_an_empty_gpg_manifest_is_an_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A blank fingerprint says the import may have failed, and stops the run."""
+    paths = _verifier_tree(tmp_path, monkeypatch)
+    (paths["config"] / "managed-gpg-keys").write_text("  \n", encoding="utf-8")
+    run, _calls = _answering()
+    monkeypatch.setattr(verification.process, "run", run)
+    with pytest.raises(verification.SecretVerificationError) as raised:
+        _verify(paths)
+    assert str(raised.value) == (
+        "verification: ERROR — managed-gpg-keys manifest is empty; gpg-import may "
+        "have failed."
+    )
+
+
+def test_a_managed_key_outside_the_keyring_is_an_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The fingerprint has to be in the listing the keyring prints."""
+    paths = _verifier_tree(tmp_path, monkeypatch)
+
+    def run(argv: Sequence[str], **_options) -> process.Completed:
+        """Print a fingerprint line for the listing and a probe answer."""
+        if "--list-secret-keys" in argv:
+            return _completed(2, stderr="gpg: keybox created\n")
+        return _completed(0, stdout=_FINGERPRINT_LINE)
+
+    monkeypatch.setattr(verification.process, "run", run)
+    with pytest.raises(verification.SecretVerificationError) as raised:
+        _verify(paths)
+    assert str(raised.value) == (
+        f"verification: ERROR — managed GPG key {_MANAGED_FPR} not in keyring after "
+        "materialization."
+    )
+
+
+def test_an_unregistered_gpg_recipient_is_an_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every SOPS file must name a subkey the keyring holds, by file name."""
+    paths = _verifier_tree(tmp_path, monkeypatch)
+    (paths["secrets_dir"] / "users" / "alpha.yml").write_text(
+        "other: value\n", encoding="utf-8"
+    )
+    run, _calls = _answering()
+    monkeypatch.setattr(verification.process, "run", run)
+    with pytest.raises(verification.SecretVerificationError) as raised:
+        _verify(paths)
+    assert str(raised.value) == (
+        "verification: ERROR — GPG SOPS decryption check failed for: alpha.yml; "
+        "managed GPG key may not be registered in .sops.yaml."
+    )
+
+
+def test_an_unregistered_age_recipient_is_an_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every SOPS file must carry the age recipient derived from the public key."""
+    paths = _verifier_tree(tmp_path, monkeypatch)
+    (paths["secrets_dir"] / "system.yml").write_text(
+        f"{_FP_METADATA}    recipient: age1other\n", encoding="utf-8"
+    )
+    run, _calls = _answering()
+    monkeypatch.setattr(verification.process, "run", run)
+    with pytest.raises(verification.SecretVerificationError) as raised:
+        _verify(paths)
+    assert str(raised.value) == (
+        "verification: ERROR — personal SSH key age-backend SOPS decryption check "
+        "failed for: system.yml; SSH key may not be registered in .sops.yaml as "
+        "an age recipient."
+    )
+
+
+def test_a_missing_machine_host_key_only_warns(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The host key is advisory, because a first bootstrap may not have it yet."""
+    paths = _verifier_tree(tmp_path, monkeypatch)
+    run, _calls = _answering()
+    monkeypatch.setattr(verification.process, "run", run)
+    _verify(paths)
+    captured = capsys.readouterr()
+    assert "verification: post-apply secret verification passed." in captured.out
+    assert (
+        f"verification: warning: {paths['host_key']} missing; this machine cannot be "
+        "the primary SOPS age recipient until the host key is registered in "
+        ".sops.yaml.\n"
+    ) in captured.err
+
+
+def test_a_tree_without_sops_files_passes_trivially(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Per-user and wallpaper directories are optional, so an empty tree still passes."""
+    paths = _verifier_tree(tmp_path, monkeypatch)
+    for sops_file in (paths["secrets_dir"] / "system.yml",):
+        sops_file.unlink()
+    shutil.rmtree(paths["secrets_dir"] / "users")
+    shutil.rmtree(paths["repo_root"])
+    run, calls = _answering()
+    monkeypatch.setattr(verification.process, "run", run)
+    _verify(paths)
+    assert len(calls) == 2
