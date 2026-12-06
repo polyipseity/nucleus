@@ -6,7 +6,6 @@ from pathlib import Path
 import pytest
 
 from nucleus import Invocation
-from nucleus.core.platform_ import Host
 from nucleus_logs import cli
 
 """Public API of this test module (empty)."""
@@ -145,15 +144,6 @@ def test_a_scope_before_the_subcommand_is_validated(
     assert capsys.readouterr().err == (
         "logs: error: unknown scope 'bogus' (expected user or system)\n"
     )
-
-
-def test_windows_refuses_the_command(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """The Windows twin owns that host, so the Python command refuses it."""
-    monkeypatch.setattr(cli, "current_host", lambda: Host.WINDOWS)
-    assert _invoke(["stats"]) == 1
-    assert "logs.ps1" in capsys.readouterr().err
 
 
 def test_an_interrupt_exits_130(

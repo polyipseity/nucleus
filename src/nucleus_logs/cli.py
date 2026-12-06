@@ -10,7 +10,6 @@ import os
 import sys
 
 from nucleus import Invocation
-from nucleus.core.platform_ import Host, current_host
 from nucleus_logs import console, context, events, options, rotation, store
 from nucleus_logs.options import Options
 
@@ -83,8 +82,6 @@ def main(invocation: Invocation) -> int:
 
 def _dispatch(invocation: Invocation) -> int:
     """Route the leading subcommand word, the usage request, or the name list."""
-    if current_host() == Host.WINDOWS:
-        console.error("nucleus logs runs on macOS and NixOS; use logs.ps1 on Windows")
     scope = invocation.values.get("scope", "user")
     arguments = invocation.args
     action = arguments[0] if arguments else ""

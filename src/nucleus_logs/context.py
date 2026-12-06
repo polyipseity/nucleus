@@ -9,6 +9,7 @@ this module reads ``src/modules/services.json`` directly.
 """
 
 import os
+import re
 from collections.abc import Mapping
 from pathlib import Path
 from typing import cast
@@ -140,9 +141,11 @@ def _schema_value(schema: Path, field: str) -> jsonio.JSON:
 def _registry_log_root(field: str) -> Path:
     """Return the registry's ``field`` for this host.
 
-    WHY only ``logDir`` expands ``~``: ``nucleus_log_path_from_json`` expands the
-    USER template and prints the SYSTEM template verbatim, because every SYSTEM
-    template is already absolute.
+    WHY every field expands: ``nucleus_log_path_from_json`` expanded only the
+    USER template on POSIX because every POSIX SYSTEM template is already
+    absolute. The Windows templates carry ``%ENV%`` in both fields, so both
+    expand there (``Expand-NucleusLogPathTemplate`` in
+    ``Invoke-LogManagement.ps1`` does the same).
     """
     root = repository_root()
     document = jsonio.read(root / "src" / "modules" / "services.json")
@@ -160,18 +163,41 @@ def _registry_log_root(field: str) -> Path:
         raise console.LogsError(
             f"$logging entry for host '{host_name()}' has no {field}"
         )
-    if field != "logDir":
-        return Path(template)
-    return _expand_home(template)
+    return _expand_template(template)
 
 
-def _expand_home(template: str) -> Path:
+def _expand_template(template: str) -> Path:
+    """Return ``template`` with its ``~`` and ``%NAME%`` forms expanded.
+
+    WHY environment variables expand on every host: the template belongs to the
+    registry, not to the running host, and the Windows roots are written with
+    ``%LOCALAPPDATA%`` and ``%ProgramData%``. An unset variable stays literal, as
+    ``[Environment]::ExpandEnvironmentVariables`` leaves it.
+    """
+    return Path(_expand_percent(_expand_home(template)))
+
+
+def _expand_percent(template: str) -> str:
+    """Return ``template`` with each set ``%NAME%`` replaced by its value.
+
+    WHY not ``os.path.expandvars``: it reads only the ``$NAME`` form on POSIX,
+    so the Windows form needs its own substitution. An unset name stays literal.
+    """
+
+    def _replace(match: re.Match[str]) -> str:
+        """Return the variable's value, or the whole match when it is unset."""
+        return os.environ.get(match.group(1), match.group(0))
+
+    return re.sub(r"%([^%]+)%", _replace, template)
+
+
+def _expand_home(template: str) -> str:
     """Return ``template`` with a leading ``~/`` replaced by this home directory."""
     if template == "~":
-        return Path.home()
+        return str(Path.home())
     if template.startswith("~/"):
-        return Path.home() / template.removeprefix("~/")
-    return Path(template)
+        return str(Path.home() / template.removeprefix("~/"))
+    return template
 
 
 def _scalar_text(value: jsonio.JSON) -> str:
