@@ -132,13 +132,13 @@ def state(mount_point: str, bound: float = _MOUNT_BOUND_SECONDS) -> str:
 
 
 def _windows_state(mount_point: str) -> str:
-    """Classify a Windows mount by probing its directory, as ``cloud.ps1`` did.
+    """Classify a Windows mount by probing its directory.
 
     An rclone mount is an ordinary directory of reparse points there, so no
     mount table names it: the mount is live exactly when the directory exists
-    and carries at least one entry. The PowerShell surface counted an
-    unreadable mount point as down rather than undeterminable, so a failed
-    listing keeps the ``absent:`` verdict.
+    and carries at least one entry. An unreadable mount point counts as down
+    rather than undeterminable, so a failed listing keeps the ``absent:``
+    verdict.
     """
     point = Path(mount_point)
     if not point.is_dir():

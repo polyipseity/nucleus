@@ -14,6 +14,7 @@ from .conftest import Runner, set_registry
 """Public API of this test module (empty)."""
 __all__ = ()
 
+"""The Windows process scan the module runs, so a test can match its argv."""
 _WINDOWS_SCAN = status._WINDOWS_SCAN
 
 

@@ -61,8 +61,9 @@ properties:
     - resource: Microsoft.Windows.Settings/TaskScheduler
       directives:
         description: >-
-          Daily replica sync fallback at 12:00 — runs scripts\cloud.ps1 sync
-          as a backstop for missed post-apply runs.
+          Daily replica sync fallback at 12:00 — runs `nucleus cloud sync`
+          through the checkout's Python handover as a backstop for missed
+          post-apply runs.
       settings:
         TaskPath: \nucleus\
         TaskName: NucleusReplicaSyncDaily
@@ -73,12 +74,12 @@ properties:
             Write-Output "replica-sync: NUCLEUS_REPO_ROOT not set; run via apply.ps1"
             exit 1
           }
-          $ScriptPath = Join-Path $RepoRoot "scripts\cloud.ps1"
-          if (-not (Test-Path $ScriptPath)) {
-            Write-Output "replica-sync: cloud.ps1 not found at '$ScriptPath'"
+          $Handover = Join-Path $RepoRoot "src\scripts\lib\python-handover.ps1"
+          if (-not (Test-Path $Handover)) {
+            Write-Output "replica-sync: python handover not found at '$Handover'"
             exit 1
           }
-          & pwsh.exe -NoLogo -ExecutionPolicy Bypass -Command "& '$ScriptPath' sync"
+          & pwsh.exe -NoLogo -ExecutionPolicy Bypass -Command ". '$Handover'; Invoke-NucleusPythonHandover -Command 'cloud' -Module 'nucleus_cloud' -RepoRoot '$RepoRoot' -Arguments @('sync')"
         Trigger: Daily
         AtTime: 12:00
         DaysInterval: 1

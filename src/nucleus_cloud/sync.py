@@ -7,6 +7,7 @@ replica. Those are the shell's rules, kept here.
 """
 
 import os
+import sys
 import tempfile
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -16,6 +17,9 @@ from nucleus_cloud import console, context, registry, usage
 
 """Public API of this module."""
 __all__ = ("run",)
+
+"""The icacls deny mask the Windows replica module applies to a locked tree."""
+_WINDOWS_DENY = "(WD,AD,DC,D,WA,WEA)"
 
 """The ``lsf`` flags every bounded probe carries, after the depth and kind."""
 _LSF_FLAGS: tuple[str, ...] = (
@@ -424,8 +428,23 @@ def _set_tree_writable(local_dir: Path, dry_run: bool) -> bool:
     if not local_dir.is_dir():
         return True
     if dry_run:
-        console.dry_run(f"unlock replica tree {local_dir} (owner write for sync run)")
+        if sys.platform == "win32":
+            console.dry_run(
+                f"unlock replica tree {local_dir} "
+                "(remove deny + clear read-only attributes)"
+            )
+        else:
+            console.dry_run(
+                f"unlock replica tree {local_dir} (owner write for sync run)"
+            )
         return True
+    # WHY the deny ACL: Windows has no mode bits, so the module that also owns
+    # replica sync there (src/platforms/Windows/modules/system/
+    # Invoke-ReplicaSync.ps1) locked a tree with an icacls deny plus the
+    # read-only attribute. Undoing exactly those two is what unlocks it, and a
+    # tree locked by that module must stay reachable from this one.
+    if sys.platform == "win32":
+        return _windows_remove_deny(local_dir) and _windows_attrib("-R", local_dir)
     owner = process.run(("chmod", "u+w", str(local_dir)), check=False).ok
     dirs = _chmod_tree(local_dir, "d", "u+rwx")
     files = _chmod_tree(local_dir, "f", "u+rw")
@@ -441,8 +460,17 @@ def _set_tree_read_only(local_dir: Path, dry_run: bool) -> bool:
     if not local_dir.is_dir():
         return True
     if dry_run:
-        console.dry_run(f"lock replica tree {local_dir} (remove write perms)")
+        if sys.platform == "win32":
+            console.dry_run(f"lock replica tree {local_dir} (deny write/create/delete)")
+        else:
+            console.dry_run(f"lock replica tree {local_dir} (remove write perms)")
         return True
+    if sys.platform == "win32":
+        return (
+            _windows_remove_deny(local_dir)
+            and _windows_deny_write(local_dir)
+            and _windows_attrib("+R", local_dir)
+        )
     return process.run(("chmod", "-R", "a-w", str(local_dir)), check=False).ok
 
 
@@ -454,8 +482,58 @@ def _chmod_tree(local_dir: Path, kind: str, mode: str) -> bool:
     ).ok
 
 
+def _windows_principal() -> str:
+    """Return the invoking user as ``icacls`` names it, ``DOMAIN\\user``."""
+    domain = os.environ.get("USERDOMAIN", "")
+    name = os.environ.get("USERNAME", "")
+    return f"{domain}\\{name}" if domain else name
+
+
+def _windows_remove_deny(local_dir: Path) -> bool:
+    """Drop this user's deny entry from the whole tree, as ``/remove:d`` does."""
+    return process.run(
+        (
+            process.executable("icacls"),
+            str(local_dir),
+            "/remove:d",
+            _windows_principal(),
+            "/T",
+            "/C",
+        ),
+        check=False,
+    ).ok
+
+
+def _windows_deny_write(local_dir: Path) -> bool:
+    """Deny writes, appends, creates, deletes, and attribute writes on the tree."""
+    return process.run(
+        (
+            process.executable("icacls"),
+            str(local_dir),
+            "/deny",
+            f"{_windows_principal()}:{_WINDOWS_DENY}",
+            "/T",
+            "/C",
+        ),
+        check=False,
+    ).ok
+
+
+def _windows_attrib(flag: str, local_dir: Path) -> bool:
+    """Set or clear the read-only attribute on every file of the tree."""
+    return process.run(
+        (process.executable("attrib"), flag, str(local_dir / "*"), "/S", "/D"),
+        check=False,
+    ).ok
+
+
 def _ensure_icloud_symlink(relative_path: str, dry_run: bool) -> bool:
-    """Keep ``~/<localPath>`` pointing at the native iCloud Drive directory."""
+    """Keep ``~/<localPath>`` pointing at the native iCloud Drive directory.
+
+    macOS only: the replica loop reaches this under its MacBook gate, and native
+    iCloud exists on no other host, so the link here never runs on Windows. A
+    Windows replica tree is instead protected by the deny ACL.
+    """
     native = context.home() / "Library" / "Mobile Documents"
     replica = context.home() / relative_path
     if not native.is_dir():

@@ -3,11 +3,13 @@
   Ensure the daily replica sync scheduled task is converged.
 
 .DESCRIPTION
-  Task registration is delegated to DSC (system/scheduler-user.dsc.yml).
-  This module verifies the script exists and provides cleanup when disabled.
+  Task registration is delegated to DSC (system/scheduler-user.dsc.yml), whose
+  action hands `cloud sync` to the checkout's Python package through
+  src/scripts/lib/python-handover.ps1. This module verifies that handover exists
+  and provides cleanup when disabled.
 
 .PARAMETER RepoRoot
-  Absolute repository root path used to resolve scripts\cloud.ps1.
+  Absolute repository root path used to resolve the Python handover.
 
 .PARAMETER Enabled
   Whether the scheduled task should exist. When false, the managed task is
@@ -51,11 +53,11 @@ function Sync-ReplicaSyncScheduledTask {
   }
 
   # Task registration is handled by DSC (system/scheduler-user.dsc.yml).
-  # This module verifies the script exists and warns if not provisioned.
+  # This module verifies the entry point exists and warns if not provisioned.
   $resolvedRepoRoot = (Resolve-Path -Path $RepoRoot).Path
-  $scriptPath = Join-Path -Path $resolvedRepoRoot -ChildPath "scripts\cloud.ps1"
-  if (-not (Test-Path -Path $scriptPath -PathType Leaf)) {
-    Write-NucleusWarning -CommandName 'replica-sync' "cloud sync script not found at '$scriptPath'."
+  $handoverPath = Join-Path -Path (Join-Path -Path $resolvedRepoRoot -ChildPath 'src') -ChildPath 'scripts\lib\python-handover.ps1'
+  if (-not (Test-Path -Path $handoverPath -PathType Leaf)) {
+    Write-NucleusWarning -CommandName 'replica-sync' "cloud sync handover not found at '$handoverPath'."
     return
   }
 

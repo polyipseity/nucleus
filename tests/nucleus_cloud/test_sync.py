@@ -1,5 +1,6 @@
 """``cloud sync``: the pull-only replica sync and the trees it unlocks."""
 
+import sys
 from pathlib import Path
 
 import pytest
@@ -469,3 +470,58 @@ def test_sync_reads_the_repo_root_flag(
     assert _run("sync", "--repo-root", str(other)) == 0
     capsys.readouterr()
     assert runner.ran("rclone", "sync")
+
+
+def test_sync_locks_a_windows_tree_with_a_deny_acl(
+    capsys: pytest.CaptureFixture[str],
+    repo: Path,
+    host: None,
+    home: Path,
+    runner: Runner,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Windows has no mode bits, so the tree is locked with icacls and attrib."""
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setenv("USERDOMAIN", "DOMAIN")
+    monkeypatch.setenv("USERNAME", "tester")
+    tree = str(home / "clouds" / "GoogleDrive")
+    principal = "DOMAIN\\tester"
+    runner.rule(("icacls.exe",))
+    runner.rule(("attrib.exe",))
+    runner.rule(("rclone", "sync"), out="")
+    assert _run("sync", "--replica-id", "GoogleDrive") == 0
+    capsys.readouterr()
+    assert runner.ran("icacls.exe", tree, "/remove:d", principal, "/T", "/C")
+    assert runner.ran(
+        "icacls.exe", tree, "/deny", f"{principal}:(WD,AD,DC,D,WA,WEA)", "/T", "/C"
+    )
+    wildcard = str(home / "clouds" / "GoogleDrive" / "*")
+    assert runner.ran("attrib.exe", "-R", wildcard, "/S", "/D")
+    assert runner.ran("attrib.exe", "+R", wildcard, "/S", "/D")
+    assert not runner.ran("chmod")
+
+
+def test_sync_windows_dry_run_names_the_acl_lock_and_unlock(
+    capsys: pytest.CaptureFixture[str],
+    repo: Path,
+    host: None,
+    home: Path,
+    runner: Runner,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The dry run names the ACL steps it would take, and takes none of them."""
+    monkeypatch.setattr(sys, "platform", "win32")
+    runner.rule(("rclone", "sync"), out="")
+    assert _run("sync", "--replica-id", "GoogleDrive", "--dry-run") == 0
+    tree = home / "clouds" / "GoogleDrive"
+    captured = capsys.readouterr()
+    assert (
+        f"cloud: [dry-run] unlock replica tree {tree} "
+        "(remove deny + clear read-only attributes)\n" in captured.out
+    )
+    assert (
+        f"cloud: [dry-run] lock replica tree {tree} (deny write/create/delete)\n"
+        in captured.out
+    )
+    assert not runner.ran("icacls.exe")
+    assert not runner.ran("attrib.exe")

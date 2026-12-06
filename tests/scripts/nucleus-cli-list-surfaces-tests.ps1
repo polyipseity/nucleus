@@ -244,7 +244,11 @@ New-Item -ItemType File -Path (Join-Path $tmp 'beta.log') -Force > $null
 try {
   $env:NUCLEUS_LOG_DIR = $tmp
   Invoke-ListFlag 'check.ps1 --list-steps' { & pwsh -NoProfile -File (Join-Path $repoRoot 'scripts/check.ps1') --list-steps }
-  Invoke-ListFlag 'cloud.ps1 --list-replicas' { & pwsh -NoProfile -File (Join-Path $repoRoot 'scripts/cloud.ps1') --list-replicas }
+  # WHY the Python entry point: cloud has no PowerShell twin, so the surface it
+  # shares with every other command is the packaged command. The id list and the
+  # unknown-action rejection it used to assert are pinned by
+  # tests/nucleus_cloud/test_cli.py.
+  Invoke-ListFlag 'nucleus cloud --list-replicas' { & uv run --locked --project $repoRoot nucleus cloud --list-replicas }
   Invoke-ListFlag 'nucleus gc --list-logs' { & uv run --locked --project $repoRoot nucleus gc --list-logs }
   Invoke-ListFlag 'nucleus logs --list-logs' { & uv run --locked --project $repoRoot nucleus logs --list-logs }
   Invoke-ListFlag 'svc.ps1 --list-services' { & pwsh -NoProfile -File (Join-Path $repoRoot 'scripts/svc.ps1') --list-services }
@@ -286,8 +290,7 @@ Write-Output "`n=== [6] kebab flag binding (param-block scripts) ==="
 $kebabCases = @(
   @{ name='ai.ps1 list --json --profile binds'; args=@('list','--json','--profile','MacBook'); cmd='scripts/ai.ps1' },
   @{ name='bootstrap.ps1 --no-replica-sync --help binds'; args=@('--no-replica-sync','--help') ; cmd='scripts/bootstrap.ps1' },
-  @{ name='bootstrap.ps1 --no-apply --unknown-passthrough --help passes unknown flag through'; args=@('--no-apply','--unknown-passthrough','--help') ; cmd='scripts/bootstrap.ps1' },
-  @{ name='cloud.ps1 --dry-run --list-replicas binds'; args=@('--dry-run','--list-replicas') ; cmd='scripts/cloud.ps1' }
+  @{ name='bootstrap.ps1 --no-apply --unknown-passthrough --help passes unknown flag through'; args=@('--no-apply','--unknown-passthrough','--help') ; cmd='scripts/bootstrap.ps1' }
 )
 foreach ($k in $kebabCases) {
   $out = & pwsh -NoProfile -File (Join-Path $repoRoot $k.cmd) @($k.args) 2>&1

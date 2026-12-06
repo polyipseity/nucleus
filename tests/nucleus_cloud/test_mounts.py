@@ -55,7 +55,7 @@ def test_windows_state_reads_an_empty_directory_as_absent(
 def test_windows_state_reads_an_unreadable_directory_as_absent(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, runner: Runner
 ) -> None:
-    """``cloud.ps1`` counted an unreadable mount point as down, not undeterminable."""
+    """An unreadable mount point counts as down, not as undeterminable."""
 
     class Unreadable(Path):
         """A directory whose listing fails the way an offline drive does."""
