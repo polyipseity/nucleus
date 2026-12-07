@@ -11,9 +11,9 @@ level deep, so a nested object in a user file replaces the default's whole,
 ``jq``'s ``//`` substitutes on ``false`` as well as on ``null``, and a missing
 domain file contributes nothing at all.
 
-``src/platforms/Windows/modules/Load-UserRegistry.ps1`` and
-``src/modules/lib/users-registry.nix`` carry the same rules for their own
-consumers; both still exist and are still used.
+``src/modules/lib/users-registry.nix`` carries the same rules for its own
+consumer, and ``src/platforms/Windows/modules/Load-UserRegistry.ps1`` runs this
+module rather than a fourth copy of them.
 """
 
 from collections.abc import Mapping, Sequence
