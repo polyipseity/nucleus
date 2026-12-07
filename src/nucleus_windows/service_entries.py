@@ -23,6 +23,7 @@ from nucleus_windows import (
     jellyfin_accounts,
     jellyfin_libraries,
     post_apply,
+    rv_packages,
     system_keys,
     system_misc,
     system_posture,
@@ -52,6 +53,7 @@ __all__ = (
     "redis_main",
     "replica_task_main",
     "run",
+    "rv_packages_main",
     "ssh_host_key_main",
     "steamcmd_main",
     "terminal_activation_main",
@@ -656,6 +658,23 @@ def _user_path(argv: Sequence[str]) -> int:
     return 0
 
 
+def rv_packages_main(argv: Sequence[str]) -> int:
+    """Sync the rv project from its lockfile, reporting an unusable root."""
+    parsed = _parse(argv, ("--repo-root", "--enabled"), optional=("--rv-exe",))
+    if parsed is None:
+        return 2
+    repo_root = Path(parsed["--repo-root"])
+    if not repo_root.is_dir():
+        _error(f"rv-packages: RepoRoot does not exist: {repo_root}")
+        return 2
+    rv_packages.rv_packages(
+        repo_root,
+        enabled=_flag(parsed["--enabled"]),
+        rv_exe=parsed.get("--rv-exe", ""),
+    )
+    return 0
+
+
 def artifacts_main(argv: Sequence[str]) -> int:
     """Converge the pinned model and corpus artifacts by lockfile section."""
     parsed = _parse(argv, ("--repo-root",), optional=("--enabled", "--section"))
@@ -708,6 +727,7 @@ _ENTRY_POINTS = {
     "rdp": rdp_main,
     "redis": redis_main,
     "replica-task": replica_task_main,
+    "rv-packages": rv_packages_main,
     "ssh-host-key": ssh_host_key_main,
     "steamcmd": steamcmd_main,
     "terminal-activation": terminal_activation_main,

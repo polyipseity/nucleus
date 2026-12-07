@@ -1,0 +1,271 @@
+"""Pin the rv package step: the argv it runs, and every way it can refuse."""
+
+import os
+from collections.abc import Sequence
+from pathlib import Path
+
+import pytest
+
+from nucleus_windows import rv_packages, service_entries
+
+"""Public API of this test module (empty)."""
+__all__: tuple[str, ...] = ()
+
+
+class _Runner:
+    """A stand-in for the rv child that records its argv and answers one status."""
+
+    def __init__(self, status: int = 0) -> None:
+        """Record the status every call answers, and start with no calls."""
+        self.status = status
+        self.calls: list[tuple[str, ...]] = []
+        self.cwds: list[Path] = []
+
+    def __call__(self, argv: Sequence[str]) -> int:
+        """Record the argv and the working directory it ran in."""
+        self.calls.append(tuple(argv))
+        self.cwds.append(Path.cwd())
+        return self.status
+
+
+def _project(tmp_path: Path, *, manifest: bool = True) -> Path:
+    """Create the repository root and optionally its rv manifest."""
+    project = _rv_dir(tmp_path)
+    if manifest:
+        (project / "rproject.toml").write_text("[dependencies]\n")
+    return project.parent.parent.parent
+
+
+def _rv_dir(tmp_path: Path) -> Path:
+    """Create and return the rv project directory below the repository root."""
+    project = tmp_path / "repo" / "src" / "lockfiles" / "rv"
+    project.mkdir(parents=True, exist_ok=True)
+    return project
+
+
+def _rv(tmp_path: Path) -> str:
+    """Create and return an executable-looking rv path the step will accept."""
+    binary = tmp_path / "bin" / "rv"
+    binary.parent.mkdir(parents=True, exist_ok=True)
+    binary.write_text("")
+    return str(binary)
+
+
+def _library(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> str:
+    """Point the USER root at ``tmp_path``, clear the override, and name the default."""
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "local"))
+    monkeypatch.delenv("RV_LIBRARY_DIR", raising=False)
+    return "\\".join((str(tmp_path / "local"), "nucleus", "rv", "library"))
+
+
+def test_disabled_reports_the_skip_and_runs_nothing(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A disabled run says so and never reaches the child."""
+    _library(monkeypatch, tmp_path)
+    runner = _Runner()
+    repo = _project(tmp_path)
+    rv_packages.rv_packages(repo, enabled=False, rv_exe=_rv(tmp_path), run=runner)
+    assert runner.calls == []
+    assert capsys.readouterr().out == (
+        "rv-packages: [notice] disabled - skipping rv package provisioning\n"
+    )
+
+
+def test_a_missing_manifest_is_a_no_op(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A host that declares no rv project has nothing to sync."""
+    _library(monkeypatch, tmp_path)
+    runner = _Runner()
+    repo = _project(tmp_path, manifest=False)
+    rv_packages.rv_packages(repo, enabled=True, rv_exe=_rv(tmp_path), run=runner)
+    assert runner.calls == []
+    assert capsys.readouterr().out == (
+        f"rv-packages: no rv manifest at "
+        f"{repo}/src/lockfiles/rv/rproject.toml; skipping\n"
+    )
+
+
+def test_a_missing_binary_is_a_hard_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The manifest declares a gap, so an unresolvable rv fails the apply."""
+    _library(monkeypatch, tmp_path)
+    monkeypatch.setenv("PATH", str(tmp_path / "empty"))
+    repo = _project(tmp_path)
+    with pytest.raises(RuntimeError, match="rv binary not found: "):
+        rv_packages.rv_packages(repo, enabled=True, run=_Runner())
+    assert capsys.readouterr().err == "rv-packages: error: rv binary not found: \n"
+
+
+def test_a_given_binary_that_does_not_exist_is_a_hard_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An explicit path is checked on disk, not taken on trust."""
+    _library(monkeypatch, tmp_path)
+    repo = _project(tmp_path)
+    absent = tmp_path / "bin" / "rv"
+    with pytest.raises(RuntimeError, match=f"rv binary not found: {absent}"):
+        rv_packages.rv_packages(repo, enabled=True, rv_exe=str(absent), run=_Runner())
+
+
+def test_an_absent_lockfile_is_generated_and_reported(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The first sync writes the lockfile, and the notice asks for a commit."""
+    library = _library(monkeypatch, tmp_path)
+    binary = _rv(tmp_path)
+    project = _rv_dir(tmp_path)
+    runner = _Runner()
+
+    def sync(argv: Sequence[str]) -> int:
+        """Write a non-empty lockfile, as rv would, then answer zero."""
+        (project / "rv.lock").write_text("version = 1\n")
+        return runner(argv)
+
+    rv_packages.rv_packages(_project(tmp_path), enabled=True, rv_exe=binary, run=sync)
+    assert runner.calls == [(binary, "sync")]
+    assert runner.cwds == [project]
+    assert capsys.readouterr().out == (
+        f"rv-packages: [notice] generated {project}/rv.lock; commit it\n"
+        f"rv-packages: synced rv packages for {project}\n"
+    )
+    assert os.environ["RV_LIBRARY_DIR"] == library
+    assert Path(library).is_dir()
+
+
+def test_a_present_lockfile_is_synced_locked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A committed lockfile pins the sync, so drift cannot pass silently."""
+    _library(monkeypatch, tmp_path)
+    binary = _rv(tmp_path)
+    project = _rv_dir(tmp_path)
+    (project / "rv.lock").write_text("version = 1\n")
+    runner = _Runner()
+    rv_packages.rv_packages(_project(tmp_path), enabled=True, rv_exe=binary, run=runner)
+    assert runner.calls == [(binary, "sync", "--locked")]
+    assert capsys.readouterr().out == (
+        f"rv-packages: synced rv packages for {project}\n"
+    )
+
+
+def test_a_failing_locked_sync_names_the_verb(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Drift exits non-zero, and the message names what was run."""
+    _library(monkeypatch, tmp_path)
+    project = _rv_dir(tmp_path)
+    (project / "rv.lock").write_text("version = 1\n")
+    with pytest.raises(RuntimeError, match="rv sync --locked exited 3"):
+        rv_packages.rv_packages(
+            _project(tmp_path),
+            enabled=True,
+            rv_exe=_rv(tmp_path),
+            run=_Runner(status=3),
+        )
+    assert capsys.readouterr().err == "rv-packages: error: rv sync --locked exited 3\n"
+
+
+def test_a_failing_generating_sync_names_the_verb(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The generating sync is reported by its own argv."""
+    _library(monkeypatch, tmp_path)
+    repo = _project(tmp_path)
+    with pytest.raises(RuntimeError, match="rv sync exited 1"):
+        rv_packages.rv_packages(
+            repo, enabled=True, rv_exe=_rv(tmp_path), run=_Runner(1)
+        )
+
+
+def test_a_sync_that_writes_no_lockfile_is_an_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A zero exit with no lockfile leaves the project unpinned."""
+    _library(monkeypatch, tmp_path)
+    repo = _project(tmp_path)
+    lockfile = repo / "src" / "lockfiles" / "rv" / "rv.lock"
+    with pytest.raises(
+        RuntimeError,
+        match=f"rv sync completed but rv.lock is still missing: {lockfile}",
+    ):
+        rv_packages.rv_packages(repo, enabled=True, rv_exe=_rv(tmp_path), run=_Runner())
+
+
+def test_an_empty_lockfile_is_an_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An empty lockfile pins nothing, so it fails like an absent one."""
+    _library(monkeypatch, tmp_path)
+    project = _rv_dir(tmp_path)
+    (project / "rv.lock").write_text("")
+    with pytest.raises(RuntimeError, match=f"rv.lock is empty: {project / 'rv.lock'}"):
+        rv_packages.rv_packages(
+            _project(tmp_path),
+            enabled=True,
+            rv_exe=_rv(tmp_path),
+            run=_Runner(),
+        )
+
+
+def test_a_declared_library_directory_is_reused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An inherited override keeps its value instead of taking the default."""
+    project = _rv_dir(tmp_path)
+    (project / "rv.lock").write_text("version = 1\n")
+    declared = tmp_path / "custom-library"
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "local"))
+    monkeypatch.setenv("RV_LIBRARY_DIR", str(declared))
+    rv_packages.rv_packages(
+        _project(tmp_path), enabled=True, rv_exe=_rv(tmp_path), run=_Runner()
+    )
+    assert os.environ["RV_LIBRARY_DIR"] == str(declared)
+    assert declared.is_dir()
+
+
+def test_the_entry_point_passes_the_parsed_arguments(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The entry point reads ``--repo-root`` and the PowerShell boolean."""
+    recorded: list[tuple[Path, bool, str]] = []
+    monkeypatch.setattr(
+        rv_packages,
+        "rv_packages",
+        lambda repo_root, *, enabled, rv_exe: recorded.append(
+            (repo_root, enabled, rv_exe)
+        ),
+    )
+    status = service_entries.rv_packages_main(
+        ("--repo-root", os.getcwd(), "--enabled", "true", "--rv-exe", "C:\\rv.exe")
+    )
+    assert status == 0
+    assert recorded == [(Path(os.getcwd()), True, "C:\\rv.exe")]
+    assert capsys.readouterr() == ("", "")
+
+
+def test_the_entry_point_rejects_an_unknown_argument() -> None:
+    """The shared parser refuses a token no apply passes."""
+    assert service_entries.rv_packages_main(("--repo-root", ".", "--bogus", "x")) == 2
+
+
+def test_the_entry_point_reports_a_missing_repository_root(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A root that is not a directory is reported rather than half-used."""
+    absent = tmp_path / "absent"
+    status = service_entries.rv_packages_main(
+        ("--repo-root", str(absent), "--enabled", "true")
+    )
+    assert status == 2
+    assert capsys.readouterr().err == (
+        f"system/services: error: rv-packages: RepoRoot does not exist: {absent}\n"
+    )

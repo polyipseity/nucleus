@@ -217,6 +217,7 @@ $EnableVsCodeWorkspaceTrustParity = -not $noUserStateParity
 $EnablePiProjectTrustParity = -not $noUserStateParity
 $EnableHarnessBridgeParity = -not $noUserStateParity
 $EnableHarnessModelsParity = -not $noUserStateParity
+$EnableRvPackagesParity = -not $noUserStateParity
 
 $secretsModuleDir = Join-Path -Path $resolvedModuleDir -ChildPath "secrets"
 $setupModuleDir = Join-Path -Path $resolvedModuleDir -ChildPath "setup"
@@ -303,7 +304,6 @@ try {
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-LibreOfficeXcu.ps1")
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-HermesConfig.ps1")
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-HarnessModels.ps1")
-. (Join-Path -Path $userModuleDir -ChildPath "Sync-RvPackages.ps1")
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-NucleusAppShim.ps1")
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-SafeDelete.ps1")
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-WinUserLanguageList.ps1")
@@ -726,7 +726,7 @@ Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'litellm' -Arguments @
 # deployed by sync has its final shape before the model slots are merged.
 $litellmMasterKeyFile = Join-Path -Path $env:ProgramData -ChildPath "nucleus\secrets\env_litellm_master_key"
 Sync-HarnessModel -Enabled:$EnableHarnessModelsParity -RepoRoot $repoRoot -PythonExe '' -HostName $env:NUCLEUS_HOST -HomeDirectory $sessionUserRecord.homeDirectory -MasterKeyFile $litellmMasterKeyFile
-Sync-RvPackage -Enabled:$true -RepoRoot $repoRoot
+Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'rv-packages' -Arguments @('--repo-root', $repoRoot, '--enabled', "$EnableRvPackagesParity".ToLower())
 if ($EnableCloudDrivesParity) {
   foreach ($userRecord in $selectedUserRecords) {
     Sync-CloudDriveCatalog -UserConfig $userRecord -HomeDirectory $userRecord.homeDirectory

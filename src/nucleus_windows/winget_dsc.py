@@ -49,9 +49,7 @@ def convert(
     """
     versions = _versions(lockfile_path)
     if not config_path.is_file():
-        raise FileNotFoundError(
-            f"winget-dsc: source DSC not found at {config_path}"
-        )
+        raise FileNotFoundError(f"winget-dsc: source DSC not found at {config_path}")
     lines = config_path.read_text().splitlines()
     enabled = None if enabled_packages is None else set(enabled_packages)
     kept: list[str] = []
