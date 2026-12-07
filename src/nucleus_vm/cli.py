@@ -13,6 +13,7 @@ from types import MappingProxyType
 from nucleus import Invocation
 from nucleus_vm import (
     android,
+    build,
     collect,
     console,
     inject,
@@ -158,7 +159,7 @@ def run(options: Options) -> int:
         case "setup":
             return provision.setup(options)
         case "build-system":
-            return provision.build_system(options)
+            return build.run(options)
         case "inject":
             return inject.run(options)
         case "upgrade":

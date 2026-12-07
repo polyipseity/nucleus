@@ -25,7 +25,7 @@ from nucleus_vm import (
 from nucleus_vm.options import Options
 
 """Public API of this module."""
-__all__ = ("build_system", "setup")
+__all__ = ("setup",)
 
 """Where the applied macOS config renders each guest's ``config.plist``."""
 _UTM_TEMPLATE_DIR = sync._UTM_TEMPLATE_DIR
@@ -239,8 +239,3 @@ def _tart_names() -> tuple[str, ...]:
         return ()
     lines = completed.stdout.splitlines()[1:]
     return tuple(parts[1] for line in lines if len(parts := line.split()) > 1)
-
-
-def build_system(options: Options) -> int:
-    """Build a type-scoped system image; not yet ported in this slice."""
-    raise console.VmError("build-system is not ported yet")

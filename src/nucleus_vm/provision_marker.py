@@ -10,11 +10,36 @@ import hashlib
 import json
 from pathlib import Path
 
+from nucleus_vm import console
 from nucleus_vm.credentials import Credentials
 from nucleus_vm.manifest import Vm
 
 """Public API of this module."""
-__all__ = ("fingerprint", "marker_for", "matches", "refresh")
+__all__ = (
+    "fingerprint",
+    "marker_for",
+    "matches",
+    "refresh",
+    "type_fingerprint",
+    "type_marker_for",
+)
+
+"""The suffix a type-scoped config marker carries in its source directory."""
+_TYPE_SUFFIX = ".vm-type-config-sha256"
+
+"""The per-type config files each image bakes in, relative to the source dir."""
+_TYPE_INPUTS = {
+    "NixOS": ("base-guest.nix",),
+    "Windows": ("Autounattend.xml", "packer.pkr.hcl"),
+    "macOS": ("packer.pkr.hcl",),
+}
+
+"""The subdirectories of a type source directory whose files also shape it."""
+_TYPE_DIRS = {
+    "NixOS": ("disk-image", "formats"),
+    "Windows": ("patches",),
+    "macOS": (),
+}
 
 """The suffix appended to a disk path to name its marker."""
 _SUFFIX = ".vm-provision-sha256"
@@ -59,3 +84,43 @@ def matches(marker: Path, expected: str) -> bool:
 def refresh(marker: Path, expected: str) -> None:
     """Record ``expected`` in ``marker``."""
     marker.write_text(f"{expected}\n")
+
+
+def type_marker_for(type_src: Path, vm_type: str) -> Path:
+    """Return the marker recording what a type's system image was built from."""
+    return type_src / f"{vm_type}{_TYPE_SUFFIX}"
+
+
+def type_fingerprint(
+    vms_dir: Path, vm_type: str, *, credentials: Credentials | None
+) -> str:
+    """Hash the config inputs a type image bakes in.
+
+    NixOS builds an identity-free image, so only its config counts. Windows and
+    macOS bake guest identity in, so the credential hash counts too.
+    """
+    if vm_type not in _TYPE_INPUTS:
+        raise console.VmError(
+            f"no type-config fingerprint definition for VM type: {vm_type}"
+        )
+    digest = hashlib.sha256()
+    type_src = vms_dir / vm_type
+    for name in _TYPE_INPUTS[vm_type]:
+        path = type_src / name
+        if path.is_file():
+            digest.update(path.read_bytes())
+    for name in _TYPE_DIRS[vm_type]:
+        directory = type_src / name
+        if directory.is_dir():
+            for path in sorted(p for p in directory.rglob("*") if p.is_file()):
+                digest.update(path.read_bytes())
+    flake_lock = vms_dir.parent / "flake.lock"
+    if flake_lock.is_file():
+        digest.update(flake_lock.read_bytes())
+    if vm_type != "NixOS":
+        if credentials is None:
+            raise console.VmError(
+                f"guest credentials not resolved; cannot fingerprint the {vm_type} image"
+            )
+        digest.update(f"{credentials.fingerprint}\n".encode())
+    return digest.hexdigest()
