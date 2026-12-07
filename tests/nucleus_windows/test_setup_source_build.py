@@ -14,7 +14,8 @@ from nucleus_windows import setup_source_build
 __all__ = ()
 
 """The registry path the module resolves, below the repository root."""
-_REGISTRY = Path("src") / "platforms" / "Windows" / "modules" / "source-builds.json"
+"""The package registry, which lives with the host it describes."""
+_REGISTRY = Path("src") / "hosts" / "Windows" / "source-builds.json"
 
 """The revision the tests pin, which the marker file holds."""
 _REV = "1b3d0a670e730b338de6b716e2a60cf86351e44b"

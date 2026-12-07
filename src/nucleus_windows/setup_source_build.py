@@ -16,9 +16,10 @@ A failed step reports on stderr and moves to the next package, as the original's
 non-terminating ``Write-NucleusError`` did. A registry that is missing stops
 before anything is pruned.
 
-The registry path is the original's, and the file has never existed there: the
-registry lives at ``src/hosts/Windows/source-builds.json``, so this port reports
-the missing registry and returns until that defect is fixed separately.
+The registry is read from ``src/hosts/Windows/source-builds.json``, beside the
+host configuration it describes. The PowerShell original resolved it beside the
+module directory instead, where no registry has ever existed, so it always
+reported the file missing and returned.
 """
 
 import os
@@ -40,8 +41,8 @@ __all__ = ("setup_source_build",)
 """The command label every line carries, as the original spelled it."""
 _COMMAND = "Invoke-SourceBuild"
 
-"""The package registry, resolved as the original resolved ``$PSScriptRoot\\..``."""
-_REGISTRY = Path("src") / "platforms" / "Windows" / "modules" / "source-builds.json"
+"""The package registry, which lives with the host it describes."""
+_REGISTRY = Path("src") / "hosts" / "Windows" / "source-builds.json"
 
 """The consolidated lockfile, relative to the repository root."""
 _LOCKFILE = Path("src") / "lockfiles" / "lockfile.json"
