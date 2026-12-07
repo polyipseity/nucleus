@@ -9,10 +9,11 @@ run.
 
 import time
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from nucleus.core import process
-from nucleus_vm import console, manifest, tools
+from nucleus_vm import build, console, context, manifest, tools
+from nucleus_vm.options import Options
 
 """Public API of this module."""
 __all__ = (
@@ -359,7 +360,7 @@ def derive_arch(vm_type: str) -> str:
     return "x86_64"
 
 
-def configure(options: object) -> int:
+def configure(options: Options) -> int:
     """Apply Android post-provision settings.
 
     Raises:
@@ -370,14 +371,51 @@ def configure(options: object) -> int:
     raise console.VmError("android-config is not ported yet")
 
 
-def upgrade(options: object) -> int:
-    """Replace an Android OS image; not yet ported."""
-    raise console.VmError("upgrade is not ported yet")
+def upgrade(options: Options) -> int:
+    """Re-download an Android guest's system image, discarding guest ``/system``.
+
+    The old overlay belongs to the previous base, so the upgrade is destructive
+    to guest ``/system`` state by contract.
+    """
+    return _rebuild(options, action="upgrade")
 
 
-def reset(options: object) -> int:
-    """Factory-reset Android user state; not yet ported."""
-    raise console.VmError("reset is not ported yet")
+def reset(options: Options) -> int:
+    """Recreate an Android guest's userdata disk, discarding user state.
+
+    Restricted to Android because the GSI image model is the only one where user
+    state can be discarded cleanly.
+    """
+    return _rebuild(options, action="reset")
+
+
+def _rebuild(options: Options, *, action: str) -> int:
+    """Re-run the Android image build for the one named guest."""
+    vm = _single_android(options, action)
+    rebuilt = replace(options, arguments=(vm.id,))
+    return build.run(rebuilt)
+
+
+def _single_android(options: Options, action: str) -> manifest.Vm:
+    """Return the one Android guest the action names.
+
+    Raises:
+        VmError: When no name is given, or the name is not an Android guest.
+    """
+    if not options.arguments:
+        raise console.VmError(f"{action} requires a VM name")
+    vm_id = options.arguments[0]
+    resolved = context.build(options)
+    for vm in resolved.vms:
+        if vm.id != vm_id:
+            continue
+        if vm.type != "Android":
+            raise console.VmError(
+                f"{action} is only supported for Android VMs "
+                f"({vm_id!r} is type {vm.type})"
+            )
+        return vm
+    raise console.VmError(f"VM {vm_id!r} not found in manifest")
 
 
 def as_android(

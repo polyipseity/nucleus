@@ -12,6 +12,7 @@ from collections.abc import Iterator
 import pytest
 
 from nucleus_vm import android, console, manifest
+from nucleus_vm.options import Options
 
 """Public API of this module."""
 __all__: tuple[str, ...] = ()
@@ -209,8 +210,7 @@ def test_minimum_width_is_not_invented(tmp_path: pathlib.Path) -> None:
     assert android.adb_host_port(arm) == 22040
 
 
-def test_the_unported_commands_say_so(guest: android.Android) -> None:
+def test_configure_is_still_unported(guest: android.Android) -> None:
     """A stub that answered nothing would read as success."""
-    for command in (android.upgrade, android.reset, android.configure):
-        with pytest.raises(console.VmError, match="not ported yet"):
-            command(object())
+    with pytest.raises(console.VmError, match="not ported yet"):
+        android.configure(Options())
