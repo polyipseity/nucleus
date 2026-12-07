@@ -1,12 +1,20 @@
-"""Removing a PowerShell module copy that shadows a lockfile pin.
+"""Converging the PowerShell modules a lockfile pins, and removing what shadows them.
 
-These are the four removal helpers of
-``src/platforms/Windows/modules/setup/Invoke-PowerShellModuleSetup.ps1``: resolve
-the per-user module directory PowerShellGet writes a pin to, make an
-image-owned tree deletable, clear the read-only attribute that an ACL grant does
-not, and state what provably blocked a delete that still failed. The convergence
-function that calls them is a later port, so nothing here decides when a copy is
-a target.
+These are all five functions of
+``src/platforms/Windows/modules/setup/Invoke-PowerShellModuleSetup.ps1``:
+:func:`invoke_powershell_module_setup` reads the ``psgallery`` section of
+``lockfile.json`` and converges each module, and the four removal helpers resolve
+the per-user module directory PowerShellGet writes a pin to, make an image-owned
+tree deletable, clear the read-only attribute that an ACL grant does not, and
+state what provably blocked a delete that still failed.
+
+A copy at or above the pin is removed whatever its scope, so none can shadow the
+pin. A copy below the pin is removed only under the per-user path, which is the
+tree this module owns; a copy below the pin anywhere else stays, because it
+cannot shadow the pin and the OS image put it there. Convergence is additive,
+since PowerShell modules are shared with non-nucleus workflows, and a failure
+does not stop the sweep: it is recorded, the remaining pins are still installed,
+and every failure is raised once at the end.
 
 PowerShellGet derives the CurrentUser directory from the Documents folder and
 the PowerShell edition and never from ``$env:PSModulePath``, so the resolver
@@ -16,18 +24,23 @@ because an image-owned tree denies ``Remove-Item`` even to an elevated
 administrator.
 
 Each Windows-only side effect -- the ownership and ACL change, the attribute
-clear, and the exclusive-open probe -- sits behind its own function, so a host
-without that security model performs nothing instead of inventing it.
+clear, the exclusive-open probe, and the ``pwsh`` children -- sits behind its own
+function, so a host without that security model performs nothing instead of
+inventing it.
 """
 
 import ctypes
 import os
 import re
+import shutil
 import stat
 import sys
+from dataclasses import dataclass
 from pathlib import Path, PureWindowsPath
+from typing import cast
 
-from nucleus.core import output, process
+from nucleus.core import jsonio, output, process
+from nucleus.core.jsonio import JSON
 from nucleus.core.output import Level
 
 """Public API of this module."""
@@ -37,10 +50,44 @@ __all__ = (
     "current_user_module_path",
     "enable_module_tree_removal",
     "get_module_removal_diagnosis",
+    "invoke_powershell_module_setup",
 )
 
 """The command label every reported line carries, as the original's command name did."""
 _COMMAND = "Invoke-PowerShellModuleSetup"
+
+"""The lockfile holding the ``psgallery`` pins, relative to the repository root."""
+_LOCKFILE = Path("src") / "lockfiles" / "lockfile.json"
+
+"""The lockfile section holding the module pins."""
+_LOCKFILE_KEY = "psgallery"
+
+"""The field of a ``{version, hash}`` pin, whose sibling ``hash`` is never read here."""
+_VERSION_KEY = "version"
+
+"""The separator the listing child writes between a copy's version and its directory."""
+_LIST_SEPARATOR = "|"
+
+"""The PowerShell that lists a copy as ``version|ModuleBase``, one line per copy."""
+_LIST_SCRIPT = """
+Get-Module -ListAvailable -Name __NAME__ | ForEach-Object {
+  Write-Output \"$($_.Version)|$($_.ModuleBase)\"
+}
+"""
+
+"""The PowerShell that installs one pin at CurrentUser scope."""
+_INSTALL_SCRIPT = """
+Install-Module -Name __NAME__ -RequiredVersion __VERSION__ -Force -Scope CurrentUser -AllowClobber -ErrorAction Stop
+"""
+
+"""The PowerShell that unloads a copy this session has already loaded."""
+_UNLOAD_SCRIPT = """
+$ErrorActionPreference = 'Stop'
+if (Get-Module -Name __NAME__) { Remove-Module -Name __NAME__ -Force }
+"""
+
+"""The newline the original joined and separated its failure report with, CRLF on Windows."""
+_NEWLINE = "\r\n"
 
 """The leaf directory Windows PowerShell 5.1 uses below the Documents folder."""
 _DESKTOP_ROOT = "WindowsPowerShell"
@@ -66,6 +113,17 @@ _MAX_PATH = 260
 
 class PwshModuleRemovalError(Exception):
     """A removal helper that cannot complete what its caller asked for."""
+
+
+@dataclass(frozen=True, slots=True)
+class _Copy:
+    """One copy of a module, as one listing line names it."""
+
+    version: str
+    """The copy's version, as the listing printed it."""
+
+    base: str
+    """The copy's ``ModuleBase`` directory, the tree a sweep deletes."""
 
 
 def current_user_module_path(
@@ -282,6 +340,285 @@ def get_module_removal_diagnosis(path: Path, failure: str) -> str:
     if not cause_found:
         findings.append("no cause could be established on this host")
     return "; ".join(findings)
+
+
+def invoke_powershell_module_setup(
+    *,
+    module_path: str | None = None,
+    repo_root: Path | None = None,
+) -> None:
+    """Idempotently install every PowerShell module ``lockfile.json`` pins.
+
+    Each module installs at its pinned version, and a ``{version, hash}`` pin
+    contributes only its version. A copy at or above the pin is removed first,
+    whatever its scope, so none can shadow it. A copy below the pin is removed
+    only under the per-user module path, the tree this function owns; a copy
+    below the pin anywhere else stays, because it cannot shadow the pin. The
+    install is additive, since PowerShell modules are shared with non-nucleus
+    workflows.
+
+    ``module_path`` overrides the resolved per-user module directory, as the
+    original's ``-CurrentUserModulePath`` did, so a test never reads or writes
+    the host's own modules. ``repo_root`` locates ``src/lockfiles/lockfile.json``,
+    which otherwise resolves from the checkout this module ships in.
+
+    After the install the pin is verified under the per-user module path, so an
+    install that reports success without landing is a failure. A failure does not
+    stop the run: it is recorded, the sweep continues, the other pins are still
+    installed, and every failure is raised once at the end.
+    """
+    lockfile_path = _repository_root(repo_root) / _LOCKFILE
+    if not lockfile_path.is_file():
+        _emit(f"lockfile.json not found at {lockfile_path}", Level.WARNING)
+        return
+    pins = _module_pins(jsonio.read(lockfile_path))
+    if not pins:
+        return
+
+    per_user = module_path if module_path is not None else ""
+    if not per_user.strip():
+        per_user = current_user_module_path()
+
+    failures: list[str] = []
+    for module_name, required_version in pins.items():
+        if not required_version.strip():
+            _emit(f"{module_name} has no pinned version, skipping", Level.WARNING)
+            continue
+        pin = _version(required_version)
+        listed = _module_copies(module_name)
+        converged = [
+            index
+            for index, copy in enumerate(listed)
+            if _version(copy.version) == pin and _under(copy.base, per_user)
+        ]
+        # WHY a copy below the pin is a target only under the per-user path: that
+        # is the tree this function owns, and a stale copy beside the pin is what
+        # leaves Get-Module -ListAvailable reporting two versions of one module.
+        # Outside it the copy cannot shadow the pin and the OS image put it there.
+        # WHY a copy exactly at the pin is still a target outside that path:
+        # PowerShell breaks a version tie by path order, so a copy of the pin at a
+        # scope this function does not own outranks the per-user one.
+        targets = [
+            copy
+            for index, copy in enumerate(listed)
+            if index not in converged
+            and (_version(copy.version) >= pin or _under(copy.base, per_user))
+        ]
+
+        if targets:
+            _emit(
+                f"removing {len(targets)} conflicting version(s) of {module_name}...",
+                None,
+            )
+            # WHY before the deletes: a copy the session has already loaded keeps
+            # its files open, and the delete below then fails on a locked file.
+            _powershell(_UNLOAD_SCRIPT.replace("__NAME__", _quote(module_name)))
+            for copy in targets:
+                # WHY the skip: a copy an earlier run already took is still listed
+                # but gone from disk, so its absence is the converged state rather
+                # than a failure.
+                base = Path(copy.base)
+                if not base.exists():
+                    continue
+                # WHY the try: one copy the host refuses used to end the module at
+                # the first stubborn tree, so the copies behind it stayed and the
+                # pin was never installed. Recording and moving on keeps the rest
+                # of the sweep and the install reachable.
+                try:
+                    # WHY both steps only outside the per-user path: a copy there
+                    # is ours, so it is already removable and already writable. A
+                    # copy anywhere else came from the image or another admin, so
+                    # it may be TrustedInstaller-owned and may carry read-only
+                    # attributes that an ACL grant does not clear.
+                    if not _under(copy.base, per_user):
+                        enable_module_tree_removal(base)
+                        # WHY after the grant: clearing an attribute needs the
+                        # rights the grant supplies.
+                        clear_module_tree_read_only_attribute(base)
+                    shutil.rmtree(base)
+                except (OSError, PwshModuleRemovalError) as error:
+                    failure = str(error)
+                    # WHY the evidence: a denial names neither the read-only
+                    # attribute nor the process holding the file, and choosing
+                    # between them on a guess sends the reader after the wrong one.
+                    evidence = get_module_removal_diagnosis(base, failure)
+                    failures.append(
+                        f"{module_name} {copy.version} at {copy.base}: "
+                        f"{failure}. Evidence: {evidence}"
+                    )
+                    _emit(
+                        f"could not remove the {module_name} {copy.version} copy at "
+                        f"{copy.base}: {failure}. Evidence: {evidence}",
+                        Level.ERROR,
+                    )
+                else:
+                    _emit(f"removed {module_name} directory at {copy.base}", None)
+
+        # Keyed on the pin that survived the sweep, not on whether there was
+        # anything to sweep: a host that already had the pin in the right place
+        # beside a stale copy has just had that copy removed and needs nothing.
+        if converged:
+            _emit(
+                f"{module_name} {required_version} already converged at CurrentUser "
+                "scope - skipping install",
+                None,
+            )
+            continue
+
+        _emit(f"installing {module_name} version {required_version}...", None)
+        installed_child = _powershell(
+            _INSTALL_SCRIPT.replace("__NAME__", _quote(module_name)).replace(
+                "__VERSION__", _quote(required_version)
+            )
+        )
+        # WHY raised rather than recorded: the original passed -ErrorAction Stop,
+        # so a failed install ended the function instead of joining the sweep's
+        # collected failures.
+        if not installed_child.ok:
+            raise process.CommandFailed(installed_child)
+
+        # WHY a second listing: the install is the only step that can put the pin
+        # under the per-user path, so the listing taken before it proves nothing.
+        available = _module_copies(module_name)
+        if any(
+            _version(copy.version) == pin and _under(copy.base, per_user)
+            for copy in available
+        ):
+            _emit(
+                f"{module_name} {required_version} is installed at CurrentUser scope",
+                None,
+            )
+            continue
+
+        # WHY the found list: "not installed" alone sends the reader back to the
+        # same listing that already said so.
+        found = "; ".join(f"{copy.version} at {copy.base}" for copy in available)
+        if not found:
+            found = "no copy of this module"
+        failures.append(
+            f"{module_name} {required_version}: not installed under {per_user} after "
+            f"the install; found: {found}"
+        )
+        _emit(
+            f"{module_name} {required_version} is not installed under {per_user}; "
+            f"found: {found}",
+            Level.ERROR,
+        )
+
+    # WHY here and not at the first failure: every remaining copy was still swept
+    # and every reachable pin still installed, so one raise carries the whole
+    # picture instead of hiding the copies behind the first one that failed.
+    if failures:
+        report = _NEWLINE.join(failures)
+        raise PwshModuleRemovalError(
+            f"{_COMMAND}: {len(failures)} module convergence failure(s), so this host "
+            "is not fully converged. Every sweepable copy was still removed and "
+            f"every reachable pin still installed. Failures:{_NEWLINE}{report}"
+        )
+
+
+def _repository_root(repo_root: Path | None) -> Path:
+    """Return the absolute repository root ``repo_root`` names, or the checkout's own.
+
+    The original resolved ``$PSScriptRoot\\..\\..\\..\\..\\..``, five directories
+    above ``src/platforms/Windows/modules/setup``; the same directory is two above
+    ``src/nucleus_windows`` here. ``Resolve-Path`` normalized the result without
+    following a symlink, which ``abspath`` reproduces.
+    """
+    if repo_root is not None:
+        return Path(os.path.abspath(repo_root))
+    return Path(__file__).resolve().parents[2]
+
+
+def _module_pins(document: JSON) -> dict[str, str]:
+    """Return the module pins under ``psgallery``, mapped to their required version.
+
+    A string pin is its own version and a ``{version, hash}`` pin contributes the
+    version alone, since ``Install-Module`` cannot verify a nupkg hash. A section
+    that is absent, or that is not an object, holds no pins.
+    """
+    registry = _object(document)
+    section = _object(registry.get(_LOCKFILE_KEY)) if registry is not None else None
+    if section is None:
+        return {}
+    pins: dict[str, str] = {}
+    for name, pin in section.items():
+        if isinstance(pin, str):
+            pins[name] = pin
+            continue
+        entry = _object(pin)
+        version = entry.get(_VERSION_KEY) if entry is not None else None
+        pins[name] = version if isinstance(version, str) else ""
+    return pins
+
+
+def _module_copies(module_name: str) -> list[_Copy]:
+    """Return every copy ``Get-Module -ListAvailable`` lists for ``module_name``.
+
+    The listing is a child because ``Get-Module`` exists only in a PowerShell
+    session, and its ``version|ModuleBase`` lines are parsed here so the rest of
+    the convergence is plain Python.
+    """
+    listed = _powershell(_LIST_SCRIPT.replace("__NAME__", _quote(module_name)))
+    copies: list[_Copy] = []
+    for line in listed.stdout.splitlines():
+        version, separator, base = line.partition(_LIST_SEPARATOR)
+        if not separator or not base:
+            continue
+        copies.append(_Copy(version, base))
+    return copies
+
+
+def _powershell(script: str) -> process.Completed:
+    """Run one PowerShell program and return its captured result.
+
+    An unchecked non-zero exit is returned rather than raised, so each caller can
+    tell a refusal it records from one that ends the run.
+    """
+    # WHY one function: Get-Module, Remove-Module, and Install-Module exist only
+    # inside a PowerShell session, which this process does not have, so the module
+    # cmdlets are the Windows-only side effect of the convergence and this is the
+    # only place that spawns one.
+    return process.run(
+        (process.executable("pwsh"), "-NoProfile", "-Command", script),
+        check=False,
+    )
+
+
+def _version(text: str) -> tuple[int, ...]:
+    """Return ``text`` as the numeric parts a ``[Version]`` comparison reads.
+
+    A part that is not a run of digits ends the parse, as ``[Version]`` has at
+    most four numeric fields, and a comparison of the resulting tuple orders the
+    parts exactly as it did: a missing build is lower than an explicit zero.
+    """
+    parts: list[int] = []
+    for part in text.strip().split("."):
+        if not part.isdigit():
+            break
+        parts.append(int(part))
+    return tuple(parts)
+
+
+def _under(base: str, module_path: str) -> bool:
+    """Return whether ``base`` begins with ``module_path``, as ``-like "$path*"`` asked.
+
+    WHY a prefix rather than a parent test: the original appended ``*`` to the
+    module path with no trailing separator, so a sibling directory whose name
+    merely starts with that path matched too, and a comparison that resolved
+    parents would call the same copy a target on one host and not another.
+    """
+    return base.casefold().startswith(module_path.casefold())
+
+
+def _object(value: JSON) -> dict[str, JSON] | None:
+    """Return ``value`` as a JSON object, or ``None`` when it is another JSON shape."""
+    return cast("dict[str, JSON]", value) if isinstance(value, dict) else None
+
+
+def _quote(value: str) -> str:
+    """Quote ``value`` for a single-quoted PowerShell string."""
+    return "'" + value.replace("'", "''") + "'"
 
 
 def _attributes_text(mode: int) -> str:
