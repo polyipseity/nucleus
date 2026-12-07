@@ -335,7 +335,7 @@ def test_a_missing_secret_file_skips_the_user(
     """Account declarations for a user with no secret file are reported, not guessed."""
     reported: list[str] = []
     monkeypatch.setattr(
-        jellyfin_accounts, "report", lambda _l, message: reported.append(message)
+        jellyfin_accounts, "report", lambda _c, _l, message: reported.append(message)
     )
     record: dict[str, object] = {
         "name": "poly",
@@ -360,7 +360,7 @@ def test_a_declaration_missing_its_keys_is_reported(
     """Half a credential pair cannot be resolved, so it is skipped."""
     reported: list[str] = []
     monkeypatch.setattr(
-        jellyfin_accounts, "report", lambda _l, message: reported.append(message)
+        jellyfin_accounts, "report", lambda _c, _l, message: reported.append(message)
     )
     record: dict[str, object] = {
         "name": "poly",

@@ -128,12 +128,14 @@ def sync_accounts(
     if not accounts:
         return ()
     if not ready(server, wait):
-        report(
+        _say(
             Level.WARNING,
             f"API at {server.base_url} is not reachable; skipping account convergence.",
         )
         return ()
-    token = admin_token(server, accounts, wait)
+    token = admin_token(
+        server, tuple(Credentials(a.username, a.password) for a in accounts), wait
+    )
     converged: list[Account] = []
     for account in accounts:
         if _converge(server, account, token, wait):
@@ -150,19 +152,24 @@ def ready(server: Server, wait: Callable[[float], None]) -> bool:
     return False
 
 
+def _say(level: Level | None, message: str) -> None:
+    """Report one line under this module's command name."""
+    report(_COMMAND, level, message)
+
+
 def admin_token(
-    server: Server, accounts: Sequence[Account], wait: Callable[[float], None]
+    server: Server, credentials: Sequence[Credentials], wait: Callable[[float], None]
 ) -> str:
     """Return an administrator token, bootstrapping the server when needed.
 
     The second pass exists because the first apply meets a server whose startup
     wizard is still open, so no account can log in until it is completed.
     """
-    for account in accounts:
+    for account in credentials:
         token = authenticate(server, account)
         if token and is_admin(server, token):
             return token
-    bootstrap = accounts[0]
+    bootstrap = credentials[0]
     started = call(
         server,
         "POST",
@@ -190,7 +197,7 @@ def _converge(
     """Create or update one account, returning whether it converged."""
     listed = call(server, "GET", "/Users", token=token)
     if listed.status != 200:
-        report(Level.WARNING, "failed to list users; stopping account convergence.")
+        _say(Level.WARNING, "failed to list users; stopping account convergence.")
         raise JellyfinError("failed to list Jellyfin users")
     existing = _find(listed.body, account.username)
     if existing is None:
@@ -202,16 +209,16 @@ def _converge(
             body={"Name": account.username, "Password": account.password},
         )
         if created.status != 200:
-            report(
+            _say(
                 Level.WARNING,
                 f"failed to create account '{account.username}' (HTTP {created.status}).",
             )
             return False
-        report(None, f"created account '{account.username}'.")
+        _say(None, f"created account '{account.username}'.")
         existing = created.body
     identifier = _identifier(existing)
     if not identifier:
-        report(
+        _say(
             Level.WARNING,
             f"created account '{account.username}' but failed to resolve user id "
             "for policy convergence.",
@@ -219,7 +226,7 @@ def _converge(
         return False
     detail = call(server, "GET", f"/Users/{identifier}", token=token)
     if detail.status != 200 or not isinstance(detail.body, dict):
-        report(
+        _say(
             Level.WARNING,
             f"failed to query account details for '{account.username}' "
             f"(HTTP {detail.status}).",
@@ -227,7 +234,7 @@ def _converge(
         return False
     policy = as_object(detail.body).get("Policy")
     if not isinstance(policy, dict):
-        report(
+        _say(
             Level.WARNING,
             f"missing policy payload for '{account.username}'; skipping admin "
             "policy convergence.",
@@ -241,13 +248,13 @@ def _converge(
             server, "POST", f"/Users/{identifier}/Policy", token=token, body=body
         )
         if updated.status == 204:
-            report(
+            _say(
                 None,
                 f"updated admin policy for account '{account.username}' to "
                 f"{account.is_admin}.",
             )
         else:
-            report(
+            _say(
                 Level.WARNING,
                 f"failed to update admin policy for '{account.username}' "
                 f"(HTTP {updated.status}).",
@@ -255,7 +262,7 @@ def _converge(
     # WHY authenticate before rewriting the password: the declared credentials
     # working is the only evidence that nothing needs changing, and rewriting a
     # working password would invalidate every client session for no gain.
-    if authenticate(server, account):
+    if authenticate(server, Credentials(account.username, account.password)):
         return True
     rewritten = call(
         server,
@@ -265,16 +272,16 @@ def _converge(
         body={"ResetPassword": False, "NewPw": account.password},
     )
     if rewritten.status == 204:
-        report(None, f"updated password for account '{account.username}'.")
+        _say(None, f"updated password for account '{account.username}'.")
         return True
-    report(
+    _say(
         Level.WARNING,
         f"failed to update password for '{account.username}' (HTTP {rewritten.status}).",
     )
     return False
 
 
-def authenticate(server: Server, account: Account) -> str:
+def authenticate(server: Server, account: Credentials) -> str:
     """Return an access token for ``account``, or an empty string."""
     reply = call(
         server,
@@ -385,7 +392,7 @@ def accounts(
             continue
         secret_file = repo_root / "src" / "secrets" / "users" / f"{name}.yml"
         if not secret_file.is_file():
-            report(
+            _say(
                 Level.WARNING,
                 f"users/{name}.yml not found; skipping account declarations for "
                 "this user.",
@@ -394,7 +401,7 @@ def accounts(
         try:
             secrets = decrypt(secret_file)
         except OSError as error:
-            report(
+            _say(
                 Level.WARNING,
                 f"failed to decrypt {secret_file}; skipping account declarations "
                 f"for {name}: {error}",
@@ -430,7 +437,7 @@ def _account(
         username_key = declaration.get("usernameSecretKey")
         password_key = declaration.get("passwordSecretKey")
         if not isinstance(username_key, str) or not isinstance(password_key, str):
-            report(
+            _say(
                 Level.WARNING,
                 f"account '{label}' for user '{owner}' is missing "
                 "usernameSecretKey/passwordSecretKey; skipping.",
@@ -439,7 +446,7 @@ def _account(
         username = secrets.get(username_key)
         password = secrets.get(password_key)
         if not isinstance(username, str) or not isinstance(password, str):
-            report(
+            _say(
                 Level.WARNING,
                 f"account '{label}' for user '{owner}' has missing secret values; "
                 "skipping.",
@@ -457,10 +464,10 @@ def _account(
     return tuple(resolved)
 
 
-def report(level: Level | None, message: str) -> None:
+def report(command: str, level: Level | None, message: str) -> None:
     """Write one console line for ``message`` at ``level``."""
     output.emit(
-        _COMMAND,
+        command,
         message,
         level=level,
         palette=output.palette(),
