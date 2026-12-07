@@ -9,6 +9,7 @@ from nucleus_windows import winget_dsc
 """Public API of this module."""
 __all__: tuple[str, ...] = ()
 
+"""The two-package DSC file every test starts from."""
 _CONFIG = """\
 properties:
   configurationVersion: 0.2.0
