@@ -35,6 +35,7 @@ __all__ = (
     "create_hub",
     "litellm_key_specs",
     "remove_nucleus_service",
+    "service_exists",
     "set_nucleus_service",
 )
 
@@ -242,6 +243,15 @@ def remove_nucleus_service(name: str, *, dry_run: bool = False) -> None:
     if status != "Stopped":
         _change_service_state(name, starting=False)
     _sc("delete", name)
+
+
+def service_exists(name: str) -> bool:
+    """Return whether the SCM knows ``name``.
+
+    A caller that is about to create or remove a service needs to know which of
+    the two it is doing, and ``sc.exe query`` answering is that fact.
+    """
+    return _service_status(name) is not None
 
 
 def _service_status(name: str) -> str | None:

@@ -1,0 +1,416 @@
+"""Tests for the three managed service steps."""
+
+import pathlib
+from collections.abc import Mapping
+
+import pytest
+
+from nucleus.core import process
+from nucleus_windows import misc, system_services
+
+"""Public API of this module."""
+__all__: tuple[str, ...] = ()
+
+"""The service declaration every test starts from."""
+_SERVICES = """\
+{
+  "redis": {"network": {"default": {"protocol": "tcp", "host": "127.0.0.2", "port": 6380}}},
+  "postgres": {"network": {"default": {"protocol": "tcp", "host": "127.0.0.3", "port": 5433}}},
+  "litellm": {"network": {"default": {"protocol": "http", "host": "127.0.0.4", "port": 4001}}}
+}
+"""
+
+
+@pytest.fixture(name="repo")
+def fixture_repo(tmp_path: pathlib.Path) -> pathlib.Path:
+    """Return a repository root holding the service declaration."""
+    declaration = tmp_path / "repo" / "src" / "modules" / "services.json"
+    declaration.parent.mkdir(parents=True)
+    declaration.write_text(_SERVICES)
+    return tmp_path / "repo"
+
+
+@pytest.fixture(name="services")
+def fixture_services(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> list[tuple[str, ...]]:
+    """Return the service calls the steps make, intercepted."""
+    calls: list[tuple[str, ...]] = []
+    monkeypatch.setattr(misc, "service_exists", lambda _n: False)
+    monkeypatch.setattr(
+        misc, "set_nucleus_service", lambda n, b, d, x: calls.append((n, b, x))
+    )
+    monkeypatch.setattr(misc, "remove_nucleus_service", lambda n: calls.append((n,)))
+    logs = tmp_path / "logs"
+    logs.mkdir()
+    monkeypatch.setattr(
+        system_services.log_management, "system_log_dir", lambda _root: logs
+    )
+    return calls
+
+
+@pytest.fixture(name="binaries")
+def fixture_binaries(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Return every program the steps resolve, answering one per name."""
+    resolved: list[str] = []
+
+    def which(name: str) -> str | None:
+        """Answer a plausible install path for every name."""
+        resolved.append(name)
+        return f"/bin/{name}"
+
+    monkeypatch.setattr(system_services.shutil, "which", which)
+    return resolved
+
+
+def _program_data(tmp_path: pathlib.Path) -> pathlib.Path:
+    """Return a ProgramData directory the step can write into."""
+    return tmp_path / "ProgramData"
+
+
+def test_redis_writes_the_acl_and_the_configuration(
+    repo: pathlib.Path,
+    services: list[tuple[str, ...]],
+    binaries: list[str],
+    tmp_path: pathlib.Path,
+) -> None:
+    """Both generated files carry the endpoint and the two ACL users."""
+    program_data = _program_data(tmp_path)
+    secrets = program_data / "nucleus" / "secrets"
+    secrets.mkdir(parents=True)
+    (secrets / "env_redis_password").write_text("admin-secret\n")
+    (secrets / "env_redis_user_litellm_password").write_text("scoped-secret\n")
+    assert system_services.sync_redis_service(repo, program_data, enabled=True) is True
+    root = program_data / "nucleus" / "redis"
+    assert (root / "users.acl").read_text().splitlines()[2:] == [
+        "user default on >admin-secret ~* &* +@all",
+        "user litellm on >scoped-secret ~litellm:* &litellm:* +@all -@admin",
+    ]
+    configuration = (root / "redis.conf").read_text()
+    assert "bind 127.0.0.2\n" in configuration
+    assert "port 6380\n" in configuration
+    assert f"aclfile {root / 'users.acl'}\n" in configuration
+    assert f'logfile "{tmp_path / "logs" / "redis" / "redis.log"}"\n' in configuration
+    assert services[0][0] == "nucleus-redis"
+
+
+def test_redis_without_its_secret_is_an_error(
+    repo: pathlib.Path,
+    services: list[tuple[str, ...]],
+    binaries: list[str],
+    tmp_path: pathlib.Path,
+) -> None:
+    """A missing password stops the apply rather than inventing one."""
+    program_data = _program_data(tmp_path)
+    with pytest.raises(
+        ValueError, match="Redis default user password secret not found at"
+    ):
+        system_services.sync_redis_service(repo, program_data, enabled=True)
+
+
+def test_redis_without_the_scoped_secret_is_an_error(
+    repo: pathlib.Path,
+    services: list[tuple[str, ...]],
+    binaries: list[str],
+    tmp_path: pathlib.Path,
+) -> None:
+    """Both ACL users are required, so the second is checked too."""
+    program_data = _program_data(tmp_path)
+    secrets = program_data / "nucleus" / "secrets"
+    secrets.mkdir(parents=True)
+    (secrets / "env_redis_password").write_text("admin-secret\n")
+    with pytest.raises(ValueError, match="Redis LiteLLM ACL secret not found at"):
+        system_services.sync_redis_service(repo, program_data, enabled=True)
+
+
+def test_disabling_removes_only_a_present_service(
+    repo: pathlib.Path, services: list[tuple[str, ...]], tmp_path: pathlib.Path
+) -> None:
+    """An absent service needs no removal, and the step still answers."""
+    assert (
+        system_services.sync_redis_service(repo, _program_data(tmp_path), enabled=False)
+        is False
+    )
+    assert services == []
+
+
+def test_disabling_removes_a_present_service(
+    repo: pathlib.Path,
+    services: list[tuple[str, ...]],
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A present service is removed once."""
+    monkeypatch.setattr(misc, "service_exists", lambda _n: True)
+    assert (
+        system_services.sync_redis_service(repo, _program_data(tmp_path), enabled=False)
+        is False
+    )
+    assert services == [("nucleus-redis",)]
+
+
+def test_a_missing_repo_root_is_an_error(tmp_path: pathlib.Path) -> None:
+    """The step names the root it could not find."""
+    with pytest.raises(FileNotFoundError, match="RepoRoot does not exist"):
+        system_services.sync_redis_service(tmp_path / "absent", tmp_path, enabled=True)
+
+
+def test_postgres_initialises_once_and_writes_both_configs(
+    repo: pathlib.Path,
+    services: list[tuple[str, ...]],
+    binaries: list[str],
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The data directory starts empty, so initdb runs and the configs land."""
+    program_data = _program_data(tmp_path)
+    secrets = program_data / "nucleus" / "secrets"
+    secrets.mkdir(parents=True)
+    (secrets / "env_postgres_password").write_text("pg-secret\n")
+    launched: list[tuple[str, ...]] = []
+
+    def run(argv: tuple[str, ...], **_options: object) -> process.Completed:
+        """Record the launch, and create the version file initdb would write."""
+        launched.append(tuple(argv))
+        if argv[1] == "-D":
+            (pathlib.Path(argv[2]) / "PG_VERSION").write_text("18\n")
+        return process.Completed(argv=tuple(argv), returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(system_services, "_run", run)
+    assert (
+        system_services.sync_postgres_service(repo, program_data, enabled=True) is True
+    )
+    data = program_data / "nucleus" / "postgres" / "data"
+    assert "listen_addresses = '127.0.0.3'\n" in (data / "postgresql.conf").read_text()
+    assert "port = 5433\n" in (data / "postgresql.conf").read_text()
+    assert (
+        "host    all             all             127.0.0.1/32            scram-sha-256\n"
+        in (data / "pg_hba.conf").read_text()
+    )
+    assert launched[0][1:] == (
+        "-D",
+        str(data),
+        *system_services._INITDB,
+        "--pwfile=" + str(program_data / "nucleus" / "postgres" / "initdb.pwfile"),
+    )
+    assert services[0][0] == "nucleus-postgres"
+
+
+def test_postgres_skips_initdb_when_the_data_directory_exists(
+    repo: pathlib.Path,
+    services: list[tuple[str, ...]],
+    binaries: list[str],
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An existing cluster is reused, so a second apply never re-initialises it."""
+    program_data = _program_data(tmp_path)
+    secrets = program_data / "nucleus" / "secrets"
+    secrets.mkdir(parents=True)
+    (secrets / "env_postgres_password").write_text("pg-secret\n")
+    data = program_data / "nucleus" / "postgres" / "data"
+    data.mkdir(parents=True)
+    (data / "PG_VERSION").write_text("18\n")
+    launched: list[tuple[str, ...]] = []
+    monkeypatch.setattr(
+        system_services,
+        "_run",
+        lambda argv, **_o: (
+            launched.append(tuple(argv)),
+            process.Completed(argv=tuple(argv), returncode=0, stdout="", stderr=""),
+        )[1],
+    )
+    system_services.sync_postgres_service(repo, program_data, enabled=True)
+    assert not any("initdb" in argv[0] for argv in launched)
+
+
+def test_postgres_removes_the_password_file_after_a_failure(
+    repo: pathlib.Path,
+    services: list[tuple[str, ...]],
+    binaries: list[str],
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A plaintext password must not outlive a failed initialisation."""
+    program_data = _program_data(tmp_path)
+    secrets = program_data / "nucleus" / "secrets"
+    secrets.mkdir(parents=True)
+    (secrets / "env_postgres_password").write_text("pg-secret\n")
+    monkeypatch.setattr(
+        system_services,
+        "_run",
+        lambda argv, **_o: process.Completed(
+            argv=tuple(argv), returncode=1, stdout="", stderr=""
+        ),
+    )
+    with pytest.raises(RuntimeError, match="initdb failed with exit code 1"):
+        system_services.sync_postgres_service(repo, program_data, enabled=True)
+    assert not (program_data / "nucleus" / "postgres" / "initdb.pwfile").exists()
+
+
+def test_postgres_without_its_secret_is_an_error(
+    repo: pathlib.Path,
+    services: list[tuple[str, ...]],
+    binaries: list[str],
+    tmp_path: pathlib.Path,
+) -> None:
+    """The message names the catalogue entry that is missing."""
+    with pytest.raises(ValueError, match="must add env_postgres_password"):
+        system_services.sync_postgres_service(
+            repo, _program_data(tmp_path), enabled=True
+        )
+
+
+def test_postgres_never_becoming_ready_is_an_error(
+    repo: pathlib.Path,
+    services: list[tuple[str, ...]],
+    binaries: list[str],
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A cluster that never accepts a connection is reported, not assumed."""
+    program_data = _program_data(tmp_path)
+    secrets = program_data / "nucleus" / "secrets"
+    secrets.mkdir(parents=True)
+    (secrets / "env_postgres_password").write_text("pg-secret\n")
+    data = program_data / "nucleus" / "postgres" / "data"
+    data.mkdir(parents=True)
+    (data / "PG_VERSION").write_text("18\n")
+    monkeypatch.setattr(system_services.time, "sleep", lambda _s: None)
+    monkeypatch.setattr(
+        system_services,
+        "_run",
+        lambda argv, **_o: process.Completed(
+            argv=tuple(argv), returncode=1, stdout="", stderr=""
+        ),
+    )
+    with pytest.raises(TimeoutError, match="did not become ready on 127.0.0.3:5433"):
+        system_services.sync_postgres_service(repo, program_data, enabled=True)
+
+
+def test_litellm_links_the_configuration_and_writes_the_wrapper(
+    repo: pathlib.Path,
+    services: list[tuple[str, ...]],
+    binaries: list[str],
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The wrapper is substituted and the config is a link to the source."""
+    program_data = _program_data(tmp_path)
+    configs = repo / "src" / "modules" / "configs" / "litellm"
+    configs.mkdir(parents=True)
+    (configs / "config.yml").write_text("model_list: []\n")
+    (configs / "cline_handler.py").write_text("# handler\n")
+    template = (
+        repo
+        / "src"
+        / "platforms"
+        / "Windows"
+        / "modules"
+        / "scripts"
+        / "LiteLLM-run.ps1"
+    )
+    template.parent.mkdir(parents=True)
+    template.write_text(
+        "$bin = '__LITELLM_BIN__'\n"
+        "$config = '__CONFIG_LINK__'\n"
+        "$out = '__STDOUT_LOG__'\n"
+        "$err = '__STDERR_LOG__'\n"
+        "$host = '__HOST__'\n"
+        "$port = '__PORT__'\n"
+        "$keys = '__KEY_SPECS__'\n"
+        "$redisHost = '__REDIS_HOST__'\n"
+        "$redisPort = '__REDIS_PORT__'\n"
+    )
+    catalog = repo / "src" / "modules" / "env" / "env-secrets.json"
+    catalog.parent.mkdir(parents=True)
+    catalog.write_text(
+        '{"secrets": [{"name": "env_openai_api_key", "envVar": "OPENAI_API_KEY",'
+        ' "consumers": ["litellm"]}, {"name": "env_other", "envVar": "OTHER",'
+        ' "consumers": ["nucleus"]}]}'
+    )
+    monkeypatch.setattr(
+        system_services.small, "set_delete_protection", lambda _c, _p: None
+    )
+    secrets_dir = repo / "src" / "secrets"
+    secrets_dir.mkdir(parents=True)
+    (secrets_dir / "system.yml").write_text("encrypted: true\n")
+    written = system_services.sync_litellm_service(
+        repo,
+        program_data,
+        enabled=True,
+        secrets_dir=secrets_dir,
+        secrets_file=catalog,
+        decrypt=lambda _path: {"env_openai_api_key": "sk-1", "env_other": "nope"},
+    )
+    assert written is True
+    root = program_data / "nucleus" / "litellm"
+    assert (root / "litellm-config.yml").is_symlink()
+    assert (root / "litellm-config.yml").resolve() == configs / "config.yml"
+    wrapper = (root / "run-litellm.ps1").read_text()
+    assert "'/bin/litellm'" in wrapper
+    assert "__LITELLM_BIN__" not in wrapper
+    assert '"file": "env_openai_api_key"' in wrapper
+    assert '"env": "OPENAI_API_KEY"' in wrapper
+    assert "env_other" not in wrapper
+    assert (
+        program_data / "nucleus" / "secrets" / "env_openai_api_key"
+    ).read_text() == "sk-1"
+    # The original wrote every `env_` property in the bundle; the catalogue only
+    # decides which of them the wrapper passes to LiteLLM.
+    assert (program_data / "nucleus" / "secrets" / "env_other").read_text() == "nope"
+
+
+def test_litellm_without_its_binary_reports_and_stops(
+    repo: pathlib.Path,
+    services: list[tuple[str, ...]],
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A missing binary is said out loud rather than raising mid-apply."""
+    monkeypatch.setattr(system_services.shutil, "which", lambda _n: None)
+    reported: list[str] = []
+    monkeypatch.setattr(
+        system_services, "_report", lambda _c, m, level=None: reported.append(m)
+    )
+    assert (
+        system_services.sync_litellm_service(
+            repo,
+            _program_data(tmp_path),
+            enabled=True,
+            secrets_dir=repo / "src" / "secrets",
+            secrets_file=repo / "catalog.json",
+            decrypt=lambda _path: {},
+        )
+        is False
+    )
+    assert reported == [
+        "binary not found; ensure Invoke-UvSetup has installed 'litellm[proxy]'"
+    ]
+
+
+def test_the_materialiser_writes_only_changed_env_keys(tmp_path: pathlib.Path) -> None:
+    """An unchanged key is not rewritten, so a second apply touches nothing."""
+    destination = tmp_path / "secrets"
+    destination.mkdir()
+    (destination / "env_keep").write_text("same")
+    blobs: Mapping[str, object] = {
+        "env_keep": "same",
+        "env_new": "fresh",
+        "ssh_key": "x",
+    }
+    bundle = tmp_path / "system.yml"
+    bundle.write_text("")
+    written = system_services._materialise(destination, bundle, lambda _p: blobs)
+    assert written == (destination / "env_new",)
+    assert not (destination / "ssh_key").exists()
+
+
+def test_the_materialiser_needs_its_bundle(tmp_path: pathlib.Path) -> None:
+    """A missing bundle materialises nothing rather than raising."""
+    assert (
+        system_services._materialise(
+            tmp_path, tmp_path / "absent.yml", lambda _p: {"env_a": "b"}
+        )
+        == ()
+    )
