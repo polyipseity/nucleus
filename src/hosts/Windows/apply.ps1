@@ -305,21 +305,13 @@ try {
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-RimSortConfig.ps1")
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-PicardConfig.ps1")
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-QtPassConfig.ps1")
-. (Join-Path -Path $userModuleDir -ChildPath "Sync-BunConfig.ps1")
-. (Join-Path -Path $userModuleDir -ChildPath "Sync-UvConfig.ps1")
-. (Join-Path -Path $userModuleDir -ChildPath "Sync-RumdlConfig.ps1")
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-ShellProfile.ps1")
-. (Join-Path -Path $userModuleDir -ChildPath "Sync-NextestConfig.ps1")
-. (Join-Path -Path $userModuleDir -ChildPath "Sync-DirenvConfig.ps1")
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-LibreOfficeXcu.ps1")
-. (Join-Path -Path $userModuleDir -ChildPath "Sync-StarshipConfig.ps1")
-. (Join-Path -Path $userModuleDir -ChildPath "Sync-SrtConfig.ps1")
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-HermesConfig.ps1")
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-HarnessModels.ps1")
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-RvPackages.ps1")
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-NucleusAppShim.ps1")
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-SafeDelete.ps1")
-. (Join-Path -Path $userModuleDir -ChildPath "Sync-ClaudeConfig.ps1")
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-UserPath.ps1")
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-WinUserLanguageList.ps1")
 # editors/: VS Code configuration and workspace management.
@@ -720,20 +712,20 @@ if ($null -eq $EnableDevReposParity) {
 Sync-DevRepoCatalog -Enabled:$EnableDevReposParity -Repositories $devRepositories
 Sync-ShellProfile -Enabled:$EnableShellParity -User $sessionUser -RepoRoot $repoRoot
 # check-suppress:config-method: method 1 (writable symlink) -- bun and uv configs symlinked to repo files.
-Sync-BunConfig -Enabled:$EnableShellParity -User $sessionUser -RepoRoot $repoRoot
-Sync-UvConfig -Enabled:$EnableShellParity -User $sessionUser -RepoRoot $repoRoot
-Sync-RumdlConfig -Enabled:$EnableShellParity -User $sessionUser -RepoRoot $repoRoot
-Sync-NextestConfig -Enabled:$EnableShellParity -User $sessionUser -RepoRoot $repoRoot
+Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'user-configs' -Arguments @('--repo-root', $repoRoot, '--config', 'bun', '--enabled', "$EnableShellParity".ToLower(), '--user', $sessionUser)
+Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'user-configs' -Arguments @('--repo-root', $repoRoot, '--config', 'uv', '--enabled', "$EnableShellParity".ToLower(), '--user', $sessionUser)
+Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'user-configs' -Arguments @('--repo-root', $repoRoot, '--config', 'rumdl', '--enabled', "$EnableShellParity".ToLower(), '--user', $sessionUser)
+Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'user-configs' -Arguments @('--repo-root', $repoRoot, '--config', 'nextest', '--enabled', "$EnableShellParity".ToLower(), '--user', $sessionUser)
 # check-suppress:config-method: method 1 (writable symlink) -- direnvrc cross-platform base config.
-Sync-DirenvConfig -Enabled:$EnableShellParity -User $sessionUser -RepoRoot $repoRoot
-Sync-StarshipConfig -Enabled:$EnableShellParity -User $sessionUser -RepoRoot $repoRoot
-Sync-SrtConfig -Enabled:$true -User $sessionUser -RepoRoot $repoRoot
+Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'user-configs' -Arguments @('--repo-root', $repoRoot, '--config', 'direnv', '--enabled', "$EnableShellParity".ToLower(), '--user', $sessionUser)
+Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'user-configs' -Arguments @('--repo-root', $repoRoot, '--config', 'starship', '--enabled', "$EnableShellParity".ToLower(), '--user', $sessionUser)
+Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'user-configs' -Arguments @('--repo-root', $repoRoot, '--config', 'srt', '--enabled', 'true', '--user', $sessionUser)
 Sync-HermesConfig -Enabled:$true -User $sessionUser -RepoRoot $repoRoot
 # Nucleus command shims on the managed PATH so `nucleus-*` commands resolve by
 # bare name from user processes and harness hooks.
 Sync-NucleusAppShim -Enabled:$EnableHarnessBridgeParity -RepoRoot $repoRoot
 Sync-SafeDelete -Enabled:$true -RepoRoot $repoRoot -UserRoot (Get-NucleusUserRoot) -UserProfile $HOME
-Sync-ClaudeConfig -Enabled:$true -RepoRoot $repoRoot -UserProfile $HOME
+Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'user-configs' -Arguments @('--repo-root', $repoRoot, '--config', 'claude', '--enabled', 'true', '--user', $sessionUser)
 # Materialise LiteLLM secrets before harness model merge, which substitutes
 # the master key into real-file harness targets.
 Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'litellm' -Arguments @('--repo-root', $repoRoot, '--enabled', 'true', '--secrets-dir', $secretsDir, '--gpg-exe', $gpgExe, '--host-key-path', $machineSshHostKeyPath, '--sops-exe', $sopsExe, '--primary-ssh-key-path', $primarySshKeyPath)

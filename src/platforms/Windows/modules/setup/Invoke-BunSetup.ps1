@@ -165,7 +165,7 @@ function Invoke-BunSetup {
   }
 
   # Install additions (fresh installs and version-mismatch reinstalls).
-  # WHY: the same ~/.bunfig.toml is deployed on Windows by Sync-BunConfig.ps1 and
+  # WHY: the same ~/.bunfig.toml is deployed on Windows by the user-configs step and
   # sets install.linker = "isolated", under which bun links a global package's
   # binaries only into the global node_modules/.bin and leaves
   # %USERPROFILE%\.bun\bin empty (oven-sh/bun#30450). Global installs are pinned

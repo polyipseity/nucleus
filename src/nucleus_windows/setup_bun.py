@@ -374,7 +374,7 @@ def _install(
     A version pin installs from the npm registry, named with the version when the
     pin carries one. A source and revision pin installs straight from VCS as
     ``git+<source>#<rev>``. Either install names ``--linker hoisted``: the same
-    ``~/.bunfig.toml`` is deployed on Windows by ``Sync-BunConfig.ps1`` and sets
+    ``~/.bunfig.toml`` is deployed on Windows by ``nucleus service sync user-configs`` and sets
     ``install.linker = "isolated"``, under which bun links a global package's
     binaries only into the global ``node_modules/.bin`` and leaves
     ``%USERPROFILE%\\.bun\\bin`` empty (oven-sh/bun#30450).

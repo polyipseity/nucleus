@@ -6,6 +6,7 @@ surrounding step. The bodies live in :mod:`nucleus_windows.system_services`.
 """
 
 import importlib
+import os
 import shutil
 import sys
 import time
@@ -25,6 +26,7 @@ from nucleus_windows import (
     system_misc,
     system_posture,
     system_services,
+    user_configs,
     winget_configuration,
     winget_dsc,
 )
@@ -570,6 +572,39 @@ _POST_APPLY_STEPS = {
     "svc": ("svc", "nucleus_svc"),
     "vm": ("vm", "nucleus_vm"),
 }
+
+
+def user_configs_main(argv: Sequence[str]) -> int:
+    """Deploy the declared user configs, or the one ``--config`` names."""
+    parsed = _parse(
+        argv, ("--repo-root",), optional=("--config", "--enabled", "--user")
+    )
+    if parsed is None:
+        return 2
+    repo_root = Path(parsed["--repo-root"])
+    if not repo_root.is_dir():
+        _error(f"user-configs: RepoRoot does not exist: {repo_root}")
+        return 2
+    enabled = _flag(parsed.get("--enabled", "true"))
+    user = parsed.get("--user", os.environ.get("USERNAME", ""))
+    if not user:
+        _error("user-configs: --user is required when USERNAME is unset")
+        return 2
+    environ = dict(os.environ)
+    name = parsed.get("--config")
+    if name is None:
+        user_configs.sync_all(user, repo_root, enabled=enabled, environ=environ)
+        return 0
+    for config in user_configs.CONFIGS:
+        if config.name == name:
+            user_configs.sync_one(
+                config, user, repo_root, enabled=enabled, environ=environ
+            )
+            return 0
+    _error(f"user-configs: unknown config: {name}")
+    return 2
+
+
 """The entry points this module exposes, keyed by the name an apply passes."""
 _ENTRY_POINTS = {
     "agent-host-shell": agent_host_shell_main,
@@ -591,5 +626,6 @@ _ENTRY_POINTS = {
     "terminal-activation": terminal_activation_main,
     "wifi-mac": wifi_mac_main,
     "winget-configuration": winget_configuration_main,
+    "user-configs": user_configs_main,
     "winget-dsc": winget_dsc_main,
 }
