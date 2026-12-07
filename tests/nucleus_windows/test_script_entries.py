@@ -7,6 +7,7 @@ these cases are the Python side's own contract rather than a diff against them.
 """
 
 import subprocess
+import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import TextIO, cast
@@ -470,10 +471,8 @@ def test_replica_sync_prefers_the_installed_command(
     assert launched == [("nucleus-cloud", "sync")]
 
 
-def test_replica_sync_falls_back_to_the_checkout_script(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Without the command the checkout's script runs, from the repository root."""
+def test_replica_sync_falls_back_to_the_module(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Without the command the ported module runs under this interpreter."""
     launched: list[tuple[str, ...]] = []
 
     def run(argv: Sequence[str], **options: object) -> process.Completed:
@@ -483,10 +482,9 @@ def test_replica_sync_falls_back_to_the_checkout_script(
 
     monkeypatch.setattr(process, "run", run)
     monkeypatch.setattr(script_entries.shutil, "which", lambda _name: None)
-    monkeypatch.setenv("NUCLEUS_REPO_ROOT", str(tmp_path))
     status = script_entries.replica_sync_task_action_main(())
     assert status == 0
-    assert launched[-1] == (str(tmp_path / "scripts" / "cloud.ps1"), "sync")
+    assert launched[-1] == (sys.executable, "-m", "nucleus_cloud", "sync")
 
 
 def test_replica_sync_ignores_its_arguments(monkeypatch: pytest.MonkeyPatch) -> None:

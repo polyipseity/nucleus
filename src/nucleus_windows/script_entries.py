@@ -67,7 +67,8 @@ _JOB_OBJECT_LIMIT_FLAGS_OFFSET = 16
 _REPLICA_COMMAND = "nucleus-cloud"
 
 """The checkout script the replica-sync action falls back to, below the repo root."""
-_REPLICA_SCRIPT = ("scripts", "cloud.ps1")
+"""The command the fallback branch runs when ``nucleus-cloud`` does not resolve."""
+_REPLICA_FALLBACK = ("-m", "nucleus_cloud", "sync")
 
 """The supervisor's parameters, in the order ``param()`` declared them."""
 _AUTOCONFIG_PARAMETERS = ("CamillaDSPBin", "Port", "LogFile", "StateFile")
@@ -214,15 +215,15 @@ def replica_sync_task_action_main(argv: Sequence[str]) -> int:
 
     The action takes no arguments, so ``argv`` is ignored, as the original's
     script block ignored the ones it was handed. ``nucleus-cloud`` wins when it
-    resolves, and the checkout's ``scripts/cloud.ps1`` is the fallback; both
-    receive the word ``sync``. This is the one entry point that forwards its
-    child's status, because the original ended with ``exit $LASTEXITCODE``.
+    resolves; otherwise the ported module runs directly, which is the same
+    command the wrapper resolves to. This is the one entry point that forwards
+    its child's status, because the original ended with ``exit $LASTEXITCODE``.
     """
     del argv
     arguments = (
         (_REPLICA_COMMAND, "sync")
         if _replica_command_available()
-        else (str(_repository_root().joinpath(*_REPLICA_SCRIPT)), "sync")
+        else (_sys_executable(), *_REPLICA_FALLBACK)
     )
     return process.run(arguments, check=False).returncode
 
@@ -421,7 +422,6 @@ def _replica_command_available() -> bool:
     return shutil.which(_REPLICA_COMMAND) is not None
 
 
-def _repository_root() -> Path:
-    """Return the checkout holding the fallback sync script."""
-    override = os.environ.get("NUCLEUS_REPO_ROOT")
-    return Path(override) if override else Path(__file__).resolve().parents[2]
+def _sys_executable() -> str:
+    """Return the interpreter running this module, for the fallback branch."""
+    return sys.executable
