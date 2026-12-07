@@ -226,7 +226,9 @@ resize)
   exit "${QEMU_RESIZE_STATUS:-0}"
   ;;
 create)
-  : >"$2"
+  # WHY: the target is the last argument whether or not `-f qcow2` is passed.
+  for _arg in "$@"; do :; done
+  : >"$_arg"
   ;;
 esac
 exit 0
