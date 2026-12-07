@@ -266,9 +266,7 @@ try {
 . (Join-Path -Path $secretsModuleDir -ChildPath "Sync-UserSecret.ps1")
 # system/: machine-level services and infrastructure (WinGet, SSH host, RDP, power, AI).
 . (Join-Path -Path $systemModuleDir -ChildPath "Initialize-SSHHostKey.ps1")
-. (Join-Path -Path $systemModuleDir -ChildPath "Invoke-AISync.ps1")
-. (Join-Path -Path $systemModuleDir -ChildPath "Invoke-ReplicaSync.ps1")
-. (Join-Path -Path $systemModuleDir -ChildPath "Invoke-VMSetup.ps1")
+. (Join-Path -Path $resolvedModuleDir -ChildPath "Invoke-NucleusCommand.ps1")
 . (Join-Path -Path $systemModuleDir -ChildPath "Invoke-PostApply.ps1")
 . (Join-Path -Path $systemModuleDir -ChildPath "Invoke-AgentHostShellSetup.ps1")
 . (Join-Path -Path $systemModuleDir -ChildPath "Invoke-SteamCMDSetup.ps1")

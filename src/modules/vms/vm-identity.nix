@@ -5,7 +5,7 @@
 # breaking identity change.
 #
 # The same derivation exists in shell (vm_mk_uuid/vm_mk_mac_address in
-# src/scripts/lib/vm.sh) and PowerShell (Invoke-VMSetup.ps1); tests pin both
+# src/nucleus_vm/identity.py); tests pin both
 # twins against the vectors here.
 let
   # 8-4-4-4-12 UUID from a SHA-256 hex digest.

@@ -438,11 +438,10 @@ def _set_tree_writable(local_dir: Path, dry_run: bool) -> bool:
                 f"unlock replica tree {local_dir} (owner write for sync run)"
             )
         return True
-    # WHY the deny ACL: Windows has no mode bits, so the module that also owns
-    # replica sync there (src/platforms/Windows/modules/system/
-    # Invoke-ReplicaSync.ps1) locked a tree with an icacls deny plus the
+    # WHY the deny ACL: Windows has no mode bits, so the replica sync that ran
+    # there before this port locked a tree with an icacls deny plus the
     # read-only attribute. Undoing exactly those two is what unlocks it, and a
-    # tree locked by that module must stay reachable from this one.
+    # tree left locked by an older run must stay reachable from this one.
     if sys.platform == "win32":
         return _windows_remove_deny(local_dir) and _windows_attrib("-R", local_dir)
     owner = process.run(("chmod", "u+w", str(local_dir)), check=False).ok

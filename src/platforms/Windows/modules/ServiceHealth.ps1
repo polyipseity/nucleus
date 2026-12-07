@@ -16,9 +16,9 @@
     path), so the field stays absent from records whose instance never blocked
     and never recovered.
 
-    Windows supervises replicas through Sync-CloudDriveCatalog and
-    Invoke-ReplicaSync, so it has no mount class to classify and no torn-down
-    state to report. Set-HealthSuccess stamps lastSuccess and lastLive from one
+    Windows supervises replicas through Sync-CloudDriveCatalog and the ported
+    nucleus cloud command, so it has no mount class to classify and no
+    torn-down state to report. Set-HealthSuccess stamps lastSuccess and lastLive from one
     clock read, so the pair cannot diverge on Windows and a job that is alive and
     not working does not show up as that signature here.
 

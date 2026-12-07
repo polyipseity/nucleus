@@ -74,7 +74,7 @@ function Invoke-PostApply {
       Write-NucleusInfo -CommandName ai "ollama not found in PATH; skipping post-apply model sync"
     } else {
       Write-NucleusInfo -CommandName ai "running post-apply AI model sync..."
-      Invoke-AISync -RepoRoot $RepoRoot -ServerReadyTimeoutSeconds 60
+      Invoke-NucleusAiCommand -RepoRoot $RepoRoot -Arguments @('sync')
     }
   }
 
@@ -89,7 +89,7 @@ function Invoke-PostApply {
     } else {
       Write-NucleusInfo -CommandName replica-sync "running post-apply replica sync..."
       try {
-        Invoke-ReplicaSync -RepoRoot $RepoRoot
+        Invoke-NucleusCloudCommand -RepoRoot $RepoRoot -Arguments @('sync')
       } catch {
         Write-NucleusWarning -CommandName replica-sync "replica sync incomplete (system apply succeeded): $($_.Exception.Message)"
       }
@@ -100,7 +100,7 @@ function Invoke-PostApply {
   if ($VMSetup) {
     Write-NucleusInfo -CommandName vm-setup "running post-apply VM provisioning (setup)..."
     try {
-      Invoke-VMSetup -RepoRoot $RepoRoot
+      Invoke-NucleusVmCommand -RepoRoot $RepoRoot -Arguments @('setup')
     } catch {
       Write-NucleusWarning -CommandName vm-setup "VM setup incomplete (system apply succeeded): $($_.Exception.Message)"
     }
@@ -109,7 +109,7 @@ function Invoke-PostApply {
   } else {
     Write-NucleusInfo -CommandName vm-sync "running post-apply VM config refresh..."
     try {
-      Invoke-VMSync -RepoRoot $RepoRoot
+      Invoke-NucleusVmCommand -RepoRoot $RepoRoot -Arguments @('sync')
     } catch {
       Write-NucleusWarning -CommandName vm-sync "VM sync incomplete (system apply succeeded): $($_.Exception.Message)"
     }

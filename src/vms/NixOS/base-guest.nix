@@ -13,7 +13,7 @@
 #     -o <output-dir>
 #
 # qcow-efi-btrfs on aarch64 hosts, aarch64-linux on Apple Silicon.  On Windows,
-# src/platforms/Windows/modules/system/Invoke-VMSetup.ps1 uses
+# src/nucleus_vm/provision.py uses
 # src/vms/NixOS/packer.pkr.hcl, which generates a similar configuration inline
 # during a Packer QEMU build.
 #

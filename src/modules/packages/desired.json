@@ -293,7 +293,7 @@
       },
       {
         "name": "qemu",
-        "why": "QCOW2 tooling and guest VM runner for Invoke-VMSetup; Scoop extras bucket."
+        "why": "QCOW2 tooling and guest VM runner for nucleus-vm setup; Scoop extras bucket."
       },
       {
         "bucket": "nucleus",

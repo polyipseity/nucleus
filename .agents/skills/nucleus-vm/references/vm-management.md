@@ -1,7 +1,7 @@
 ---
 description: "Use when adding or editing VM provisioning, manifests, or VM tests."
 name: "VM Management"
-applyTo: "scripts/vm.*, src/scripts/lib/vm.sh, src/scripts/vms/**, src/hosts/*/vms.nix, src/modules/vms/**, src/secrets/users/*.yml, tests/modules/vm-setup-manifest-tests.nix, src/vms/**, src/platforms/Windows/modules/system/Invoke-VMSetup.ps1, src/platforms/Windows/modules/system/Invoke-AndroidConfig.ps1"
+applyTo: "scripts/vm.*, src/scripts/lib/vm.sh, src/scripts/vms/**, src/hosts/*/vms.nix, src/modules/vms/**, src/secrets/users/*.yml, tests/modules/vm-setup-manifest-tests.nix, src/vms/**, src/nucleus_vm/**"
 ---
 
 # VM management
@@ -16,7 +16,7 @@ Guest credentials come from per-user SOPS secrets, never the host login: `vm_gue
 
 ## android-config
 
-POSIX: `vm.sh` → `do_android_config`, implemented in `src/scripts/vms/android-config.sh`. Windows: `vm.ps1` → `Invoke-AndroidConfig`, implemented in `Invoke-AndroidConfig.ps1` and `VMAndroid.ps1`. Flags: `--gapps`, `--adb-keys`, `--magisk`, `--root`, `--fake-wifi`, `--fake-wifi-revert`; no flags means manual path. Privileged access uses Magisk `su`, never `adb root`. `--root` sets `persist.sys.root_access=3` and leaves `ro.debuggable` at `0`.
+All hosts: `nucleus vm android-config`, implemented in `src/nucleus_vm/android_config.py`. Flags: `--gapps`, `--adb-keys`, `--magisk`, `--root`, `--fake-wifi`, `--fake-wifi-revert`; no flags means manual path. Privileged access uses Magisk `su`, never `adb root`. `--root` sets `persist.sys.root_access=3` and leaves `ro.debuggable` at `0`.
 
 A change touches `VMs.json` + `VMs.schema.json`, `vm.sh`, `vm.ps1`, the Windows modules, `tests/scripts/android-config-tests.{sh,ps1}`, `tests/platforms/Windows/modules/embedded-content/android-config-parity.Tests.ps1`, `tests/modules/vm-setup-manifest-tests.nix`, and every `MANUAL.md`.
 
@@ -34,7 +34,7 @@ Adding a VM: add the full `VMs.json` entry, run `nucleus-vm setup` on each host 
 
 ## Image building
 
-Build QCOW2 OS images if absent, then provision bundles and domains. Files: `base-guest.nix`, `guests/<id>/guest.nix`, `NixOS/packer.pkr.hcl`, `Windows/packer.pkr.hcl`, `Windows/Autounattend.xml` (TPM bypass, WinRM), `scripts/vm.sh`, `scripts/vm.ps1`, and `Invoke-VMSetup.ps1`.
+Build QCOW2 OS images if absent, then provision bundles and domains. Files: `base-guest.nix`, `guests/<id>/guest.nix`, `NixOS/packer.pkr.hcl`, `Windows/packer.pkr.hcl`, `Windows/Autounattend.xml` (TPM bypass, WinRM), `src/nucleus_vm/provision.py`, and `src/nucleus_vm/build.py`.
 
 NixOS on macOS or NixOS uses `nixos-generators` from `base-guest.nix`, no Packer; formats `qcow-efi-btrfs` (aarch64) and `qcow-btrfs` (x86_64). NixOS on Windows uses Packer plus QEMU, downloading the ISO and installing over SSH, preferring `whpx`. Windows 11 (`--windows-iso /path/to/Win11.iso`) uses Packer plus QEMU, the flag path or `Windows.isoUrl`, Mido to Fido fallback on POSIX, WHPX auto-detection on Windows, and SATA switched to VirtIO; Autounattend bypasses TPM and Secure Boot and guest config lands after first boot.
 

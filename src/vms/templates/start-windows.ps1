@@ -14,7 +14,7 @@
     Exit codes: 0 on success; non-zero on failure
     Placeholders (VM_NAME, VM_DISPLAY, MACHINE, CPU, CPUS, RAM_BYTES, DISK_PATH,
     VGA, DISPLAY_BACKEND, QEMU_SYSTEM, VIRTIOFS_ARGS, HOSTFWDS) are substituted by
-    Invoke-VMSetup at generation time.
+    nucleus-vm setup at generation time.
 #>
 
 __VIRTIOFS_ARGS__
