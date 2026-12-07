@@ -268,8 +268,6 @@ try {
 . (Join-Path -Path $resolvedModuleDir -ChildPath "Invoke-NucleusCommand.ps1")
 . (Join-Path -Path $systemModuleDir -ChildPath "Invoke-PostApply.ps1")
 . (Join-Path -Path $systemModuleDir -ChildPath "ConvertFrom-WingetLockfileToDsc.ps1")
-. (Join-Path -Path $systemModuleDir -ChildPath "Sync-JellyfinAccountCatalog.ps1")
-. (Join-Path -Path $systemModuleDir -ChildPath "Sync-JellyfinLibraryCatalog.ps1")
 # setup/: one-time or infrequent toolchain provisioning (Scoop, Bun, Cargo, prek, PowerShell modules).
 . (Join-Path -Path $setupModuleDir -ChildPath "Initialize-DevDirectory.ps1")
 . (Join-Path -Path $setupModuleDir -ChildPath "Install-PrekHook.ps1")
@@ -762,8 +760,8 @@ Clear-HealthRecordAll
 Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'ensure-log-dir' -Arguments @('--services-json', (Join-Path -Path $repoRoot -ChildPath "src\modules\services.json"), '--repo-root', $repoRoot)
 Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'caddy' -Arguments @('--repo-root', $repoRoot, '--enabled', 'true')
 Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'caddy-ca' -Arguments @('--repo-root', $repoRoot, '--enabled', 'true')
-Sync-JellyfinAccountCatalog -RepoRoot $repoRoot -UserRecords $selectedUserRecords -GpgExe $gpgExe -HostKeyPath $machineSshHostKeyPath -PrimarySshKeyPath $primarySshKeyPath -SopsExe $sopsExe
-Sync-JellyfinLibraryCatalog -RepoRoot $repoRoot -UserRecords $selectedUserRecords -GpgExe $gpgExe -HostKeyPath $machineSshHostKeyPath -PrimarySshKeyPath $primarySshKeyPath -SopsExe $sopsExe
+Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'jellyfin-accounts' -Arguments @('--repo-root', $repoRoot, '--gpg-exe', $gpgExe, '--host-key-path', $machineSshHostKeyPath, '--sops-exe', $sopsExe, '--primary-ssh-key-path', $primarySshKeyPath)
+Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'jellyfin-libraries' -Arguments @('--repo-root', $repoRoot, '--gpg-exe', $gpgExe, '--host-key-path', $machineSshHostKeyPath, '--sops-exe', $sopsExe, '--primary-ssh-key-path', $primarySshKeyPath)
 Sync-SymlinkManifest -Enabled:$EnableSymlinkParity -UserRecords $selectedUserRecords
 Sync-DiscordMusicRPC -Enabled:$EnableDiscordMusicRPCParity -RepoRoot $repoRoot -User $sessionUser
 Sync-CamillaDSPService -Enabled:$EnableCamillaDSPServiceParity

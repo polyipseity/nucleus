@@ -5,14 +5,17 @@ the same arguments, so the apply can call one or the other without changing the
 surrounding step. The bodies live in :mod:`nucleus_windows.system_services`.
 """
 
+import time
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import output, process
+from nucleus.core import jsonio, output, process
+from nucleus.core.jsonio import JSON
 from nucleus_windows import (
     caddy_service,
     jellyfin_accounts,
+    jellyfin_libraries,
     system_keys,
     system_misc,
     system_posture,
@@ -26,6 +29,8 @@ __all__ = (
     "agent_host_shell_main",
     "caddy_ca_main",
     "caddy_main",
+    "jellyfin_accounts_main",
+    "jellyfin_libraries_main",
     "ensure_log_dir_main",
     "litellm_main",
     "openssh_main",
@@ -116,7 +121,7 @@ def _runner(argv: Sequence[str], env: Mapping[str, str]) -> process.Completed:
 
 def _decrypted(
     path: Path, *, repo_root: Path, parsed: Mapping[str, str]
-) -> Mapping[str, object]:
+) -> Mapping[str, JSON]:
     """Decrypt one SOPS file through the shared secrets module.
 
     The apply resolves the identity chain once and passes it here, so this keeps
@@ -134,7 +139,7 @@ def _decrypted(
     )
     if not isinstance(data, Mapping):
         raise ValueError(f"decrypted {path} is not a mapping")
-    return cast("Mapping[str, object]", data)
+    return cast("Mapping[str, JSON]", data)
 
 
 def _common(argv: Sequence[str], name: str) -> tuple[Path | None, bool]:
@@ -154,13 +159,18 @@ def _flag(value: str) -> bool:
     return value.strip().lower() in {"1", "true", "yes"}
 
 
-def _parse(argv: Sequence[str], names: tuple[str, ...]) -> dict[str, str] | None:
+def _parse(
+    argv: Sequence[str],
+    names: tuple[str, ...],
+    *,
+    optional: tuple[str, ...] = (),
+) -> dict[str, str] | None:
     """Return ``name -> value`` for ``--name value`` pairs, or ``None`` on misuse."""
     found: dict[str, str] = {}
     index = 0
     while index < len(argv):
         token = argv[index]
-        if token not in names:
+        if token not in names and token not in optional:
             _error(f"unknown argument: {token}")
             return None
         if index + 1 >= len(argv):
@@ -364,12 +374,105 @@ def winget_configuration_main(argv: Sequence[str]) -> int:
     return 0
 
 
+def jellyfin_accounts_main(argv: Sequence[str]) -> int:
+    """Converge the declared Jellyfin accounts."""
+    parsed, repo_root = _jellyfin(argv, "jellyfin-accounts")
+    if parsed is None or repo_root is None:
+        return 2
+    server = jellyfin_accounts.Server(base_url=_jellyfin_base(repo_root, parsed))
+    records = _user_records(repo_root)
+    accounts = jellyfin_accounts.accounts(
+        records,
+        repo_root,
+        decrypt=lambda path: _decrypted(path, repo_root=repo_root, parsed=parsed),
+    )
+    jellyfin_accounts.sync_accounts(server, accounts, wait=time.sleep)
+    return 0
+
+
+def jellyfin_libraries_main(argv: Sequence[str]) -> int:
+    """Converge the declared Jellyfin libraries."""
+    parsed, repo_root = _jellyfin(argv, "jellyfin-libraries")
+    if parsed is None or repo_root is None:
+        return 2
+    server = jellyfin_accounts.Server(base_url=_jellyfin_base(repo_root, parsed))
+    records = _user_records(repo_root)
+    declared, credentials = jellyfin_libraries.libraries(
+        records,
+        repo_root,
+        decrypt=lambda path: _decrypted(path, repo_root=repo_root, parsed=parsed),
+    )
+    jellyfin_libraries.provision_libraries(
+        server, declared, credentials, wait=time.sleep
+    )
+    return 0
+
+
+def _jellyfin_base(repo_root: Path, parsed: Mapping[str, str]) -> str:
+    """Return the declared base URL, or the one services.json names."""
+    declared = parsed.get("--base-url", "")
+    if declared:
+        return declared
+    services = jsonio.read(repo_root / "src" / "modules" / "services.json")
+    jellyfin = _member(services, "jellyfin")
+    network = _member(jellyfin, "network")
+    http = _member(network, "http")
+    if http is None:
+        return "http://127.0.0.1:8096"
+    return f"http://{http['host']}:{http['port']}"
+
+
+def _member(value: JSON, key: str) -> Mapping[str, JSON] | None:
+    """Return the nested mapping at ``key``, or ``None`` when the shape differs."""
+    if not isinstance(value, Mapping):
+        return None
+    inner = cast("Mapping[str, JSON]", value).get(key)
+    return cast("Mapping[str, JSON]", inner) if isinstance(inner, Mapping) else None
+
+
+def _jellyfin(
+    argv: Sequence[str], name: str
+) -> tuple[dict[str, str] | None, Path | None]:
+    """Parse the arguments the two Jellyfin entry points share."""
+    parsed = _parse(
+        argv,
+        (
+            "--repo-root",
+            "--gpg-exe",
+            "--host-key-path",
+            "--sops-exe",
+            "--primary-ssh-key-path",
+        ),
+        optional=("--base-url",),
+    )
+    if parsed is None:
+        return None, None
+    repo_root = Path(parsed["--repo-root"])
+    if not repo_root.is_dir():
+        _error(f"{name}: RepoRoot does not exist: {repo_root}")
+        return None, None
+    return parsed, repo_root
+
+
+def _user_records(repo_root: Path) -> tuple[Mapping[str, JSON], ...]:
+    """Read every user's registry record for the manifests to scan."""
+    registry = repo_root / "src" / "users"
+    records: list[Mapping[str, JSON]] = []
+    for path in sorted(registry.glob("*/user.json")):
+        loaded = jsonio.read(path)
+        if isinstance(loaded, Mapping):
+            records.append(cast("Mapping[str, JSON]", loaded))
+    return tuple(records)
+
+
 """The entry points this module exposes, keyed by the name an apply passes."""
 _ENTRY_POINTS = {
     "agent-host-shell": agent_host_shell_main,
     "caddy": caddy_main,
     "caddy-ca": caddy_ca_main,
     "ensure-log-dir": ensure_log_dir_main,
+    "jellyfin-accounts": jellyfin_accounts_main,
+    "jellyfin-libraries": jellyfin_libraries_main,
     "litellm": litellm_main,
     "openssh": openssh_main,
     "postgres": postgres_main,
