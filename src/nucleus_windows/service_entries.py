@@ -27,6 +27,7 @@ from nucleus_windows import (
     system_posture,
     system_services,
     user_configs,
+    user_state,
     winget_configuration,
     winget_dsc,
 )
@@ -605,6 +606,54 @@ def user_configs_main(argv: Sequence[str]) -> int:
     return 2
 
 
+def user_state_main(argv: Sequence[str]) -> int:
+    """Converge one user projection: ``autostart``, ``menu-bar``, or ``path``."""
+    if not argv:
+        _error("user-state: a projection name is required")
+        return 2
+    verb, rest = argv[0], argv[1:]
+    if verb == "path":
+        return _user_path(rest)
+    if verb not in {"autostart", "menu-bar"}:
+        _error(f"user-state: unknown projection: {verb}")
+        return 2
+    parsed = _parse(rest, ("--repo-root",), optional=("--enabled",))
+    if parsed is None:
+        return 2
+    apps = user_state.read_apps(
+        cast(
+            "Mapping[str, object]",
+            jsonio.read(Path(parsed["--repo-root"]) / "src" / "modules" / "apps.json"),
+        )
+    )
+    enabled = _flag(parsed.get("--enabled", "true"))
+    environ = dict(os.environ)
+    if verb == "autostart":
+        startup = (
+            Path(os.environ["APPDATA"])
+            / "Microsoft/Windows/Start Menu/Programs/Startup"
+        )
+        user_state.converge_autostart(
+            apps, enabled=enabled, startup=startup, environ=environ
+        )
+        return 0
+    user_state.converge_menu_bar(apps, enabled=enabled)
+    return 0
+
+
+def _user_path(argv: Sequence[str]) -> int:
+    """Replace the managed portion of the user PATH."""
+    parsed = _parse(argv, ("--directories",), optional=("--enabled",))
+    if parsed is None:
+        return 2
+    if not _flag(parsed.get("--enabled", "true")):
+        return 0
+    user_state.converge_path(
+        tuple(parsed["--directories"].split(os.pathsep)), environ=dict(os.environ)
+    )
+    return 0
+
+
 """The entry points this module exposes, keyed by the name an apply passes."""
 _ENTRY_POINTS = {
     "agent-host-shell": agent_host_shell_main,
@@ -624,8 +673,9 @@ _ENTRY_POINTS = {
     "ssh-host-key": ssh_host_key_main,
     "steamcmd": steamcmd_main,
     "terminal-activation": terminal_activation_main,
+    "user-configs": user_configs_main,
+    "user-state": user_state_main,
     "wifi-mac": wifi_mac_main,
     "winget-configuration": winget_configuration_main,
-    "user-configs": user_configs_main,
     "winget-dsc": winget_dsc_main,
 }

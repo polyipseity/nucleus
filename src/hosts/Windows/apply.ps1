@@ -298,8 +298,6 @@ try {
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-CamillaDSPService.ps1")
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-CamillaDSPHeartbeatService.ps1")
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-CamillaGUIService.ps1")
-. (Join-Path -Path $userModuleDir -ChildPath "Sync-AppAutostart.ps1")
-. (Join-Path -Path $userModuleDir -ChildPath "Sync-MenuBar.ps1")
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-GitAndSshConfig.ps1")
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-ObsidianConfig.ps1")
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-RimSortConfig.ps1")
@@ -312,7 +310,6 @@ try {
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-RvPackages.ps1")
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-NucleusAppShim.ps1")
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-SafeDelete.ps1")
-. (Join-Path -Path $userModuleDir -ChildPath "Sync-UserPath.ps1")
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-WinUserLanguageList.ps1")
 # editors/: VS Code configuration and workspace management.
 . (Join-Path -Path $editorsModuleDir -ChildPath "Set-VSCodeWorkspaceTrust.ps1")
@@ -756,8 +753,8 @@ Sync-DiscordMusicRPC -Enabled:$EnableDiscordMusicRPCParity -RepoRoot $repoRoot -
 Sync-CamillaDSPService -Enabled:$EnableCamillaDSPServiceParity
 Sync-CamillaDSPHeartbeatService -Enabled:$EnableCamillaDSPHeartbeatServiceParity
 Sync-CamillaGUIService -Enabled:$EnableCamillaGUIServiceParity
-Sync-AppAutostart -Enabled:$EnableAppAutostartParity -RepoRoot $repoRoot
-Sync-MenuBar -Enabled:$EnableMenuBarParity -RepoRoot $repoRoot
+Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'user-state' -Arguments @('autostart', '--repo-root', $repoRoot, '--enabled', "$EnableAppAutostartParity".ToLower())
+Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'user-state' -Arguments @('menu-bar', '--repo-root', $repoRoot, '--enabled', "$EnableMenuBarParity".ToLower())
 # Input parity: en-US + zh-HK Cangjie. Win+Space is the switch key because
 # Windows reserves it; single accepted deviation from Ctrl+Space (see module).
 Sync-WinUserLanguageList -Enabled:$true
@@ -782,7 +779,7 @@ Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'rdp' -Arguments @('--
 # ahead of post-apply, which verifies the result.
 Repair-ManagedServiceSet -RegistryPath $managedServicesJson -HostKey 'Windows' -Targets $clearedManagedServices
 Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'power-policy' -Arguments @('--enabled', "$EnablePowerParity".ToLower())
-Sync-UserPath -Enabled:$EnableShellParity
+Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'user-state' -Arguments @('path', '--directories', ($env:Path -split ';' | Where-Object { $_ -like '*\nucleus\bin*' }) -join ';', '--enabled', "$EnableShellParity".ToLower())
 Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'wifi-mac' -Arguments @('--enabled', "$EnableWiFiParity".ToLower())
 Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'terminal-activation' -Arguments @('--local-app-data', $env:LOCALAPPDATA)
 # WHY: terminal-activations (last resort): this stage runs in the user's

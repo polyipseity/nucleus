@@ -70,7 +70,7 @@ if ($Help) {
 }
 
 # A missing action is an error, matching autostart.sh (message on stderr, exit 1).
-# Sync-AppAutostart.ps1:47 throws on a non-zero exit, so the exit status is stated
+# The Windows autostart projection throws on a non-zero exit, so the status is stated
 # rather than left to how Write-NucleusError ends the script.
 if (-not $Action) {
   Write-NucleusError "missing action (list, status, enable, disable, apply, verify)"

@@ -27,7 +27,7 @@ $script:nucleusPathComponents = @{
 }
 
 # Registry-format %USERPROFILE%-prefixed paths (REG_EXPAND_SZ) for HKLM Path.
-# Used by Sync-UserPath.ps1.
+# Used by the user-state PATH projection.
 # Elements already include \bin suffix, so just prefix with %USERPROFILE%.
 $script:nucleusPrependRegistry = $script:nucleusPathComponents.Prepend | ForEach-Object {
   "%USERPROFILE%$_"
