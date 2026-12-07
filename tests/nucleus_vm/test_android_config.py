@@ -1,0 +1,433 @@
+"""Tests for ``android_config``: which steps run and what they tell the guest.
+
+Every guest interaction goes through ``android.shell``, ``android.getprop`` or the
+module's own ``_execute``, so each test patches those three seams and proves the
+argv the port built and the messages it wrote. No test runs adb, fastboot, curl,
+or unzip.
+"""
+
+import base64
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+
+from nucleus.core.process import Completed
+from nucleus_vm import android, android_config, console, context
+from nucleus_vm.options import Options
+
+"""Public API of this test module."""
+__all__ = ()
+
+
+class Seams:
+    """Every effect ``android_config`` can have, recorded instead of performed."""
+
+    def __init__(self) -> None:
+        """Hold empty recordings."""
+        self.commands: list[tuple[str, ...]] = []
+        self.shells: list[tuple[str, str]] = []
+        self.states: list[str] = ["recovery"]
+        self.properties: dict[str, str] = {}
+        self.shells_answer: dict[str, tuple[int, str]] = {
+            "id -u": (0, "0\n"),
+            "echo 1": (0, "1\n"),
+            "ip link show": (0, ""),
+        }
+
+    def execute(
+        self, argv: Sequence[str], *, timeout: float | None = None
+    ) -> Completed:
+        """Record a host command and answer the fixture's state."""
+        command = tuple(argv)
+        self.commands.append(command)
+        if command[:2] == ("adb", "devices"):
+            state = self.states[0]
+            return _completed(command, f"localhost:22040\t{state}\n")
+        if command[0] == "adb" and command[1] == "connect":
+            return _completed(command)
+        if command[:2] == ("adb", "disconnect"):
+            return _completed(command)
+        return _completed(command)
+
+    def shell(self, vm: object, command: str) -> tuple[int, str]:
+        """Record a guest shell command and answer the fixture's guest.
+
+        A ``resetprop`` write is folded into the property table, so a later read
+        sees what the guest took, as the real guest would.
+        """
+        self.shells.append((str(vm), command))
+        for name in self.properties:
+            marker = f"resetprop {name} "
+            if marker in command:
+                written = command.split(marker, 1)[1].split()[0]
+                self.properties[name] = written.rstrip("'\"")
+        for name in self.properties:
+            marker = f"getprop {name}"
+            if marker in command:
+                return (0, f"{self.properties[name]}\n")
+        for name, answer in self.shells_answer.items():
+            if name in command:
+                return (answer[0], answer[1])
+        return (0, "")
+
+    def guest(self, fragment: str) -> list[str]:
+        """Return every recorded guest command holding ``fragment``."""
+        return [command for _, command in self.shells if fragment in command]
+
+    def getprop(self, vm: object, name: str) -> str:
+        """Answer one guest property from the fixture's table."""
+        return self.properties.get(name, "")
+
+
+def _completed(argv: Sequence[str], stdout: str = "") -> Completed:
+    """Return a successful child result for ``argv``."""
+    return Completed(tuple(argv), returncode=0, stdout=stdout, stderr="")
+
+
+@pytest.fixture
+def seams(monkeypatch: pytest.MonkeyPatch) -> Seams:
+    """Patch every seam ``android_config`` reaches, with no sleep on the wall clock."""
+    recorded = Seams()
+    monkeypatch.setattr(android_config, "_execute", recorded.execute)
+    monkeypatch.setattr(android, "shell", recorded.shell)
+    monkeypatch.setattr(android, "getprop", recorded.getprop)
+    for wait in (
+        android.wait_authorized,
+        android.wait_recovery,
+        android.wait_boot_completed,
+        android.wait_fastboot,
+    ):
+        monkeypatch.setattr(android, wait.__name__, lambda *a, **k: None)
+    return recorded
+
+
+def _guest(resolved: context.Context, index: int = 0) -> android.Android:
+    """Return the guest ``index`` names, with no wall clock in its waits."""
+    return android.as_android(resolved.vms[index], poll=lambda _seconds: None)
+
+
+@contextmanager
+def _vm(tmp_path: Path) -> Iterator[context.Context]:
+    """Yield a checkout whose manifest holds one Android guest and one other."""
+    repo = tmp_path / "repo"
+    (repo / "src" / "modules" / "vms").mkdir(parents=True)
+    (repo / "src" / "flake.nix").write_text("", encoding="utf-8")
+    (repo / "src" / "vms" / "guests").mkdir(parents=True)
+    for name in (
+        android_config._GUEST_SETUP,
+        android_config._GUEST_REVERT,
+    ):
+        (repo / "src" / "scripts" / "vms").mkdir(parents=True, exist_ok=True)
+        (repo / "src" / "scripts" / "vms" / name).write_text(
+            f"# {name}\n", encoding="utf-8"
+        )
+    (repo / "src" / "modules" / "vms" / "VMs.json").write_text(
+        '{"VMs": ['
+        '{"id": "Android", "type": "Android", "enabled": true, "hostname": "Android",'
+        ' "shareDevDir": false, "portForwards": ['
+        '{"guestPort": 5555, "hostPort": 22040},'
+        '{"guestPort": 5554, "hostPort": 22041}],'
+        ' "Android": {"gappsUrl": "https://example.invalid/gapps.zip",'
+        ' "magiskUrl": "https://example.invalid/Magisk.apk", "gsiUrl": null}},'
+        '{"id": "NixOS", "type": "NixOS", "enabled": true, "hostname": "NixOS",'
+        ' "shareDevDir": true, "portForwards": ['
+        '{"guestPort": 22, "hostPort": 22020}]}'
+        "]}",
+        encoding="utf-8",
+    )
+    (tmp_path / "home" / ".android").mkdir(parents=True)
+    (tmp_path / "home" / ".android" / "adbkey.pub").write_text(
+        "key\n", encoding="utf-8"
+    )
+    yield context.build(
+        Options(repo_root=str(repo), vm_dir_override=str(tmp_path / "virtual machines"))
+    )
+
+
+def test_no_flag_prints_the_manual(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The manual is printed before any tool is required, so a bare host works."""
+    monkeypatch.setattr(android_config.tools, "require", _refuse_tool)
+    with _vm(tmp_path) as resolved:
+        options = Options(
+            repo_root=str(resolved.repo_root),
+            vm_dir_override=str(resolved.vm_dir),
+            arguments=("Android",),
+        )
+        assert android_config.run(options) == 0
+    assert capsys.readouterr().out == android_config.MANUAL
+
+
+def test_help_prints_the_usage() -> None:
+    """``--help`` writes the shell's usage text and ends the run."""
+    assert android_config.USAGE.endswith("Show usage.\n")
+    assert android_config._steps(["--help"]) is None
+    assert android_config._steps(["-h"]) is None
+
+
+def test_adb_debug_names_the_flag_it_meant() -> None:
+    """The old ``--adb-debug`` reports the near miss instead of a bare refusal."""
+    with pytest.raises(
+        console.VmError, match=r"--adb-debug \(did you mean --adb-keys\?\)"
+    ):
+        android_config._steps(["--adb-debug"])
+
+
+def test_an_unknown_flag_is_refused() -> None:
+    """An unsupported flag is named, not ignored."""
+    with pytest.raises(console.VmError, match="unsupported flag: --bogus"):
+        android_config._steps(["--bogus"])
+
+
+def test_the_steps_run_in_the_shells_order() -> None:
+    """Flags are reordered into the order the shell ran its steps."""
+    assert android_config._steps(
+        ["--fake-wifi", "--root", "--magisk", "--adb-keys", "--gapps"]
+    ) == ["gapps", "adb-keys", "magisk", "root", "fake-wifi"]
+
+
+def test_each_flag_is_one_step() -> None:
+    """A repeated flag stays one step."""
+    assert android_config._steps(["--magisk", "--magisk"]) == ["magisk"]
+
+
+def test_a_missing_vm_name_is_an_error() -> None:
+    """No VM name is refused before anything runs."""
+    with pytest.raises(console.VmError, match="android-config requires a VM name"):
+        android_config.run(Options(arguments=()))
+
+
+def test_a_non_android_guest_is_an_error(tmp_path: Path, seams: Seams) -> None:
+    """A name that is not an Android guest reports the action and its real type."""
+    with _vm(tmp_path) as resolved:
+        options = Options(
+            repo_root=str(resolved.repo_root),
+            vm_dir_override=str(resolved.vm_dir),
+            arguments=("NixOS",),
+        )
+        with pytest.raises(console.VmError, match="is type NixOS"):
+            android_config.run(options)
+
+
+def test_the_required_tools_are_all_asked_for(
+    tmp_path: Path, seams: Seams, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every flag needs adb, curl, fastboot, and unzip, in the shell's order."""
+    asked: list[str] = []
+    ran: list[str] = []
+    monkeypatch.setattr(android_config.tools, "require", asked.append)
+    for name in ("_gapps", "_adb_keys", "_magisk", "_root", "_fake_wifi"):
+        monkeypatch.setattr(
+            android_config, name, lambda resolved, guest, step=name: ran.append(step)
+        )
+    with _vm(tmp_path) as resolved:
+        options = Options(
+            repo_root=str(resolved.repo_root),
+            vm_dir_override=str(resolved.vm_dir),
+            arguments=("Android", "--gapps"),
+        )
+        assert android_config.run(options) == 0
+    assert asked == ["adb", "curl", "fastboot", "unzip"]
+    assert ran == ["_gapps"]
+
+
+def test_gapps_refuses_a_booted_guest(tmp_path: Path, seams: Seams) -> None:
+    """GApps needs recovery, so a booted guest is refused by name."""
+    seams.states[0] = "device"
+    with _vm(tmp_path) as resolved:
+        with pytest.raises(console.VmError, match="requires LineageOS Recovery"):
+            android_config._gapps(resolved, _guest(resolved))
+
+
+def test_gapps_sideloads_the_cached_zip(tmp_path: Path, seams: Seams) -> None:
+    """Sideload pushes the archive the manifest's URL names."""
+    seams.states[0] = "sideload"
+    with _vm(tmp_path) as resolved:
+        archive = resolved.src_dir / "Android" / android_config._GAPPS_ZIP
+        archive.parent.mkdir(parents=True)
+        archive.write_text("zip\n", encoding="utf-8")
+        android_config._gapps(resolved, _guest(resolved))
+    assert (
+        "adb",
+        "-s",
+        "localhost:22040",
+        "sideload",
+        str(archive),
+    ) in seams.commands
+
+
+def test_a_missing_gapps_url_is_an_error(tmp_path: Path, seams: Seams) -> None:
+    """An unset ``gappsUrl`` is named, not silently skipped."""
+    with _vm(tmp_path) as resolved:
+        vm = replace(
+            resolved.vms[0], document={**resolved.vms[0].document, "Android": {}}
+        )
+        guest = android.as_android(vm, poll=lambda _seconds: None)
+        with pytest.raises(console.VmError, match="Android.gappsUrl is not set"):
+            android_config._gapps(resolved, guest)
+
+
+def test_adb_keys_needs_the_host_key(
+    tmp_path: Path, seams: Seams, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A host without ``adbkey.pub`` is told how to generate one."""
+    monkeypatch.setenv("HOME", str(tmp_path / "empty home"))
+    with _vm(tmp_path) as resolved:
+        seams.states[0] = "recovery"
+        with pytest.raises(console.VmError, match="host ADB public key not found"):
+            android_config._adb_keys(_guest(resolved))
+
+
+def test_adb_keys_pushes_the_pubkey_in_recovery(
+    tmp_path: Path, seams: Seams, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Recovery installs the key directly, with its mode and SELinux label."""
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    with _vm(tmp_path) as resolved:
+        seams.states[0] = "recovery"
+        android_config._adb_keys(_guest(resolved))
+    pushes = [command for command in seams.commands if "push" in command]
+    assert pushes[0][-1] == "/data/misc/adb/adb_keys"
+    assert any(
+        command[-1].startswith("chmod 640 /data/misc/adb/adb_keys")
+        for command in seams.commands
+    )
+
+
+def test_adb_keys_refuses_an_unauthorized_guest(tmp_path: Path, seams: Seams) -> None:
+    """An unauthorized guest names both ways to authorize it."""
+    with _vm(tmp_path) as resolved:
+        seams.states[0] = "unauthorized"
+        with pytest.raises(console.VmError, match="ADB unauthorized"):
+            android_config._adb_keys(_guest(resolved))
+
+
+def test_a_booted_adb_keys_install_needs_magisk_su(
+    tmp_path: Path, seams: Seams, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A booted user build without Magisk su is refused before any push."""
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setattr(android_config, "_su_probe", lambda guest: False)
+    with _vm(tmp_path) as resolved:
+        seams.states[0] = "device"
+        with pytest.raises(console.VmError, match="requires Magisk su"):
+            android_config._adb_keys(_guest(resolved))
+
+
+def test_root_refuses_a_guest_without_magisk_su(
+    tmp_path: Path, seams: Seams, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Rooted debugging needs Magisk su, which ``--magisk`` installs."""
+    monkeypatch.setattr(android_config, "_su_probe", lambda guest: False)
+    with _vm(tmp_path) as resolved:
+        seams.states[0] = "device"
+        with pytest.raises(console.VmError, match="requires Magisk su"):
+            android_config._root(_guest(resolved))
+
+
+def test_root_repairs_and_persists_the_properties(tmp_path: Path, seams: Seams) -> None:
+    """The root pass rewrites both properties and their boot script, then verifies."""
+    seams.properties = {"ro.debuggable": "1", "persist.sys.root_access": "0"}
+    with _vm(tmp_path) as resolved:
+        seams.states[0] = "device"
+        android_config._root(_guest(resolved))
+    assert seams.guest("resetprop ro.debuggable 0")
+    assert seams.guest("resetprop persist.sys.root_access 3")
+    assert seams.guest(android_config._ROOT_PROPS_SERVICE)
+    assert seams.properties == {
+        "ro.debuggable": "0",
+        "persist.sys.root_access": "3",
+    }
+
+
+def test_a_wrong_root_access_is_reported(
+    tmp_path: Path, seams: Seams, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A property the guest did not take is named with both values."""
+    monkeypatch.setattr(android_config, "_su_getprop", lambda guest, name: "0")
+    with _vm(tmp_path) as resolved:
+        with pytest.raises(console.VmError, match="persist.sys.root_access is 0"):
+            android_config._verify_root_props(_guest(resolved))
+
+
+def test_a_debuggable_user_build_is_reported(
+    tmp_path: Path, seams: Seams, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A user build that reports ``ro.debuggable=1`` after the pass is a failure."""
+    properties = {"persist.sys.root_access": "3", "ro.debuggable": "1"}
+    monkeypatch.setattr(
+        android_config, "_su_getprop", lambda guest, name: properties[name]
+    )
+    with _vm(tmp_path) as resolved:
+        with pytest.raises(console.VmError, match="ro.debuggable is 1"):
+            android_config._verify_root_props(_guest(resolved))
+
+
+def test_magisk_refuses_a_gsi_guest(
+    tmp_path: Path, seams: Seams, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Magisk patches a Lineage boot image, so a GSI build is refused."""
+    monkeypatch.setattr(android, "getprop", lambda vm, name: "lineage_gsI_arm64")
+    with _vm(tmp_path) as resolved:
+        seams.states[0] = "device"
+        with pytest.raises(console.VmError, match="boot Lineage, not GSI"):
+            android_config._magisk(resolved, _guest(resolved))
+
+
+def test_magisk_stages_the_patch_kit(tmp_path: Path, seams: Seams) -> None:
+    """The APK's patch kit sounds like the shell's staged kit names."""
+    members = android_config._PATCH_MEMBERS
+    assert members[0] == "assets/boot_patch.sh"
+    assert "libinit-ld.so" in members
+
+
+def test_the_fake_wifi_script_is_read_from_the_checkout(tmp_path: Path) -> None:
+    """The guest script comes from ``src/scripts/vms``, not from a copy."""
+    with _vm(tmp_path) as resolved:
+        assert android_config._guest_script(resolved, android_config._GUEST_SETUP) == (
+            f"# {android_config._GUEST_SETUP}\n"
+        )
+
+
+def test_a_root_script_is_base64_encoded(
+    tmp_path: Path, seams: Seams, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The script crosses the guest shell base64-encoded, so no quoting nests."""
+    with _vm(tmp_path) as resolved:
+        android_config._run_guest_script(
+            _guest(resolved), "echo 1\n", asynchronous=True
+        )
+    command = seams.guest("su -c")[0]
+    encoded = command.split("echo ", 1)[1].split(" |", 1)[0]
+    assert base64.b64decode(encoded).decode() == "echo 1\n"
+    assert command.startswith("su -c ")
+    assert "NUCLEUS_FAKE_WIFI_ASYNC=1" in command
+
+
+def test_fake_wifi_refuses_a_guest_without_su(
+    tmp_path: Path, seams: Seams, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Fake Wi-Fi needs Magisk su, which ``--magisk`` installs."""
+    monkeypatch.setattr(android_config, "_su_probe", lambda guest: False)
+    with _vm(tmp_path) as resolved:
+        seams.states[0] = "device"
+        with pytest.raises(console.VmError, match="fake Wi-Fi requires Magisk su"):
+            android_config._fake_wifi(resolved, _guest(resolved))
+
+
+def test_a_missing_gapps_archive_is_downloaded(tmp_path: Path, seams: Seams) -> None:
+    """An uncached archive is fetched with curl before the sideload."""
+    seams.states[0] = "sideload"
+    with _vm(tmp_path) as resolved:
+        android_config._gapps(resolved, _guest(resolved))
+    curl = [command for command in seams.commands if command[0] == "curl"]
+    assert curl[0][:2] == ("curl", "-fL")
+
+
+def _refuse_tool(name: str) -> None:
+    """Refuse a tool, so a test proves which branch reached it."""
+    raise AssertionError(f"{name} must not be required")

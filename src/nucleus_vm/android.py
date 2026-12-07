@@ -12,7 +12,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 
 from nucleus.core import process
-from nucleus_vm import build, console, context, manifest, tools
+from nucleus_vm import android_config, build, console, context, manifest, tools
 from nucleus_vm.options import Options
 
 """Public API of this module."""
@@ -361,14 +361,8 @@ def derive_arch(vm_type: str) -> str:
 
 
 def configure(options: Options) -> int:
-    """Apply Android post-provision settings.
-
-    Raises:
-        VmError: Always, because the configuration pass needs the guest
-            commands in :mod:`nucleus_vm.android_config`, which this slice does
-            not port.
-    """
-    raise console.VmError("android-config is not ported yet")
+    """Apply Android post-provision settings through :mod:`nucleus_vm.android_config`."""
+    return android_config.run(options)
 
 
 def upgrade(options: Options) -> int:

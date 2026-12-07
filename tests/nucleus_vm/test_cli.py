@@ -94,23 +94,25 @@ def test_repo_root_after_the_action_is_a_positional_like_the_shell(
 
 
 def test_android_config_keeps_its_own_flags_after_the_name(
-    capsys: pytest.CaptureFixture[str], tree: Tree
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """``android-config`` accepts its workflow flags and warns about others."""
-    assert (
-        _run(
-            "--repo-root",
-            tree.repo.as_posix(),
-            "android-config",
-            "Android",
-            "--gapps",
-            "--bogus",
-        )
-        == 1
+    """``android-config`` passes its workflow flags through and warns about others."""
+    kept = cli.parse(
+        Invocation("vm", ("android-config", "Android", "--adb-keys"), frozenset(), {})
     )
-    captured = capsys.readouterr()
-    assert "ignoring unknown flag after subcommand: --bogus" in captured.err
-    assert "android-config is not ported yet" in captured.err
+    assert kept.arguments == ("Android", "--adb-keys")
+    assert capsys.readouterr().err == ""
+
+    before = cli.parse(
+        Invocation("vm", ("android-config", "--adb-keys", "Android"), frozenset(), {})
+    )
+    assert before.arguments == ("--adb-keys", "Android")
+
+    unknown = cli.parse(
+        Invocation("vm", ("android-config", "Android", "--bogus"), frozenset(), {})
+    )
+    assert unknown.arguments == ("Android",)
+    assert "ignoring unknown flag after subcommand: --bogus" in capsys.readouterr().err
 
 
 def test_dispatcher_flags_before_the_command_are_honoured(

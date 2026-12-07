@@ -210,7 +210,7 @@ def test_minimum_width_is_not_invented(tmp_path: pathlib.Path) -> None:
     assert android.adb_host_port(arm) == 22040
 
 
-def test_configure_is_still_unported(guest: android.Android) -> None:
-    """A stub that answered nothing would read as success."""
-    with pytest.raises(console.VmError, match="not ported yet"):
+def test_configure_needs_a_vm_name() -> None:
+    """The configuration pass names the guest it works on before anything runs."""
+    with pytest.raises(console.VmError, match="android-config requires a VM name"):
         android.configure(Options())
