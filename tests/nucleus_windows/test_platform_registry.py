@@ -98,3 +98,13 @@ def test_a_missing_platform_is_an_error(tmp_path: Path) -> None:
     )
     with pytest.raises(platform_registry.RegistryError, match="Ghost"):
         platform_registry.platform_flag(path, "Odd", "posix")
+
+
+def test_a_host_without_a_platform_is_an_error(tmp_path: Path) -> None:
+    """An entry that names no platform cannot be mapped to one."""
+    path = tmp_path / "host-platform-registry.json"
+    path.write_text(
+        json.dumps({"hosts": {"Odd": {}}, "platforms": {}}), encoding="utf-8"
+    )
+    with pytest.raises(platform_registry.RegistryError, match="carries no platform"):
+        platform_registry.platform_for_host(path, "Odd")
