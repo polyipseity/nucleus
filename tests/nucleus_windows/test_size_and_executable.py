@@ -82,3 +82,19 @@ def test_no_candidate_is_a_named_error() -> None:
     """The failure names the executable, as the PowerShell message did."""
     with pytest.raises(executable.ExecutableError, match="'sops'"):
         executable.resolve("sops", ("/nonexistent/sops.exe",))
+
+
+def test_the_error_text_is_the_powershell_message_verbatim() -> None:
+    """A caller matching on the original's text keeps matching after the port."""
+    with pytest.raises(executable.ExecutableError) as raised:
+        executable.resolve("sops", ("",))
+    assert str(raised.value) == (
+        "Unable to resolve managed executable path for 'sops'."
+    )
+
+
+def test_a_directory_candidate_counts_as_existing(tmp_path) -> None:
+    """``Test-Path`` is true of a directory, so ``exists`` must agree."""
+    directory = tmp_path / "tool"
+    directory.mkdir()
+    assert executable.resolve("tool", (str(directory),)) == str(directory)
