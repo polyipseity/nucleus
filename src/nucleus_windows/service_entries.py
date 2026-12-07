@@ -5,22 +5,28 @@ the same arguments, so the apply can call one or the other without changing the
 surrounding step. The bodies live in :mod:`nucleus_windows.system_services`.
 """
 
+import importlib
+import shutil
+import sys
 import time
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import cast
 
+import nucleus
 from nucleus.core import jsonio, output, process
 from nucleus.core.jsonio import JSON
 from nucleus_windows import (
     caddy_service,
     jellyfin_accounts,
     jellyfin_libraries,
+    post_apply,
     system_keys,
     system_misc,
     system_posture,
     system_services,
     winget_configuration,
+    winget_dsc,
 )
 from nucleus_windows.secrets import decrypt as secrets_decrypt
 
@@ -34,6 +40,7 @@ __all__ = (
     "ensure_log_dir_main",
     "litellm_main",
     "openssh_main",
+    "post_apply_main",
     "postgres_main",
     "power_policy_main",
     "rdp_main",
@@ -465,6 +472,104 @@ def _user_records(repo_root: Path) -> tuple[Mapping[str, JSON], ...]:
     return tuple(records)
 
 
+def post_apply_main(argv: Sequence[str]) -> int:
+    """Run the best-effort post-apply steps, reporting the ones that failed."""
+    parsed = _parse(argv, ("--repo-root",), optional=tuple(_POST_APPLY_FLAGS))
+    if parsed is None:
+        return 2
+    repo_root = Path(parsed["--repo-root"])
+    if not repo_root.is_dir():
+        _error(f"post-apply: RepoRoot does not exist: {repo_root}")
+        return 2
+    options = post_apply.Options(
+        replica_sync="--replica-sync" in parsed,
+        vm_setup="--vm-setup" in parsed,
+        no_ai_sync="--no-ai-sync" in parsed,
+        no_vm_sync="--no-vm-sync" in parsed,
+    )
+    incomplete = post_apply.post_apply(
+        repo_root,
+        options=options,
+        run=lambda step, root: _run_step(step, root),
+        available=_on_path,
+        gc=_collect,
+    )
+    del incomplete
+    return 0
+
+
+def _run_step(step: str, repo_root: Path) -> bool:
+    """Perform one named post-apply step through the ported command.
+
+    Raises:
+        RuntimeError: When the step's interpreter or module is unavailable.
+    """
+    command = _POST_APPLY_STEPS.get(step)
+    if command is None:
+        raise RuntimeError(f"post-apply: no command registered for step {step!r}")
+    name, module = command
+    return _invoke(module, name, (), repo_root)
+
+
+def _invoke(module: str, command: str, extra: Sequence[str], repo_root: Path) -> bool:
+    """Run a ported nucleus command in this interpreter and answer success.
+
+    The interpreter is this process's own, so the import root is the checkout
+    this module already loaded from rather than a second resolution.
+    """
+    sys.path.insert(0, str(repo_root / "src"))
+    try:
+        imported = importlib.import_module(module)
+        invocation = nucleus.Invocation(
+            command=command, args=tuple(extra), flags=frozenset(), values={}
+        )
+        return imported.main(invocation) == 0
+    finally:
+        sys.path.pop(0)
+
+
+def _on_path(program: str) -> bool:
+    """Answer whether ``program`` is on the path."""
+    return (
+        shutil.which(f"{program}.exe") is not None or shutil.which(program) is not None
+    )
+
+
+def _collect(repo_root: Path) -> int:
+    """Run the garbage collector through the ported command."""
+    return 0 if _invoke("nucleus_gc", "gc", (), repo_root) else 1
+
+
+def winget_dsc_main(argv: Sequence[str]) -> int:
+    """Convert a WinGet lockfile into a DSC configuration document."""
+    parsed = _parse(
+        argv,
+        ("--config-path", "--lockfile-path", "--output-path"),
+        optional=("--enabled-packages",),
+    )
+    if parsed is None:
+        return 2
+    enabled = parsed.get("--enabled-packages")
+    winget_dsc.convert(
+        Path(parsed["--config-path"]),
+        Path(parsed["--lockfile-path"]),
+        Path(parsed["--output-path"]),
+        (enabled,) if enabled else None,
+    )
+    return 0
+
+
+"""The flags ``post-apply`` accepts after ``--repo-root``."""
+_POST_APPLY_FLAGS = ("--no-ai-sync", "--no-vm-sync", "--replica-sync", "--vm-setup")
+
+"""The ported command each named post-apply step runs."""
+_POST_APPLY_STEPS = {
+    "ai": ("ai", "nucleus_ai"),
+    "cloud": ("cloud", "nucleus_cloud"),
+    "gc": ("gc", "nucleus_gc"),
+    "svc": ("svc", "nucleus_svc"),
+    "vm": ("vm", "nucleus_vm"),
+}
 """The entry points this module exposes, keyed by the name an apply passes."""
 _ENTRY_POINTS = {
     "agent-host-shell": agent_host_shell_main,
@@ -475,6 +580,7 @@ _ENTRY_POINTS = {
     "jellyfin-libraries": jellyfin_libraries_main,
     "litellm": litellm_main,
     "openssh": openssh_main,
+    "post-apply": post_apply_main,
     "postgres": postgres_main,
     "power-policy": power_policy_main,
     "rdp": rdp_main,
@@ -485,4 +591,5 @@ _ENTRY_POINTS = {
     "terminal-activation": terminal_activation_main,
     "wifi-mac": wifi_mac_main,
     "winget-configuration": winget_configuration_main,
+    "winget-dsc": winget_dsc_main,
 }

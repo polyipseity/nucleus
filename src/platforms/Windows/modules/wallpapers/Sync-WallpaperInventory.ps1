@@ -10,7 +10,7 @@ function Sync-WallpaperInventory {
     Pictures\wallpapers directory.
 
     The function returns the path of the first successfully deployed wallpaper
-    so the caller can pass it to Invoke-WingetConfiguration as the
+    so the caller can pass it to the winget-configuration service as the
     __NUCLEUS_ACTIVE_WALLPAPER__ token.
 
   .PARAMETER GpgExe

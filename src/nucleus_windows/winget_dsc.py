@@ -20,7 +20,7 @@ from nucleus.core.output import Level
 __all__ = ("convert",)
 
 """The command name the conversion reports under."""
-_COMMAND = "ConvertFrom-WingetLockfileToDsc"
+_COMMAND = "winget-dsc"
 
 """A resource block's opening line, at the DSC file's four-space indent."""
 _RESOURCE = re.compile(r"^    - resource:")
@@ -50,7 +50,7 @@ def convert(
     versions = _versions(lockfile_path)
     if not config_path.is_file():
         raise FileNotFoundError(
-            f"ConvertFrom-WingetLockfileToDsc: source DSC not found at {config_path}"
+            f"winget-dsc: source DSC not found at {config_path}"
         )
     lines = config_path.read_text().splitlines()
     enabled = None if enabled_packages is None else set(enabled_packages)

@@ -427,7 +427,7 @@ Describe 'Windows apply wiring' {
     $applyText = Get-Content -LiteralPath $applyPath -Raw
     $rdpAt = $applyText.IndexOf("-Service 'rdp'")
     $repairAt = $applyText.IndexOf('Repair-ManagedServiceSet -RegistryPath')
-    $postApplyAt = $applyText.IndexOf('Invoke-PostApply -RepoRoot')
+    $postApplyAt = $applyText.IndexOf("-Service 'post-apply'")
 
     $rdpAt | Should -BeGreaterThan -1
     $repairAt | Should -BeGreaterThan $rdpAt

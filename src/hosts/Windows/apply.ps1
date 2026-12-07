@@ -3,7 +3,7 @@
   Apply the configuration for Windows.
 .DESCRIPTION
   Loads the helper modules, materializes secrets and wallpapers, applies every
-  DSC file through Invoke-WingetConfiguration, provisions Scoop, cargo-binstall
+  DSC file through the winget-configuration service, provisions Scoop, cargo-binstall
   and bun, then converges user-level shell, editor, Git/SSH, remote-access and
   power state. Idempotent: a rerun re-applies and repairs drift.
 .PARAMETER ConfigFiles
@@ -219,7 +219,6 @@ $EnableHarnessBridgeParity = -not $noUserStateParity
 $EnableHarnessModelsParity = -not $noUserStateParity
 
 $secretsModuleDir = Join-Path -Path $resolvedModuleDir -ChildPath "secrets"
-$systemModuleDir = Join-Path -Path $resolvedModuleDir -ChildPath "system"
 $setupModuleDir = Join-Path -Path $resolvedModuleDir -ChildPath "setup"
 $userModuleDir = Join-Path -Path $resolvedModuleDir -ChildPath "user"
 $editorsModuleDir = Join-Path -Path $resolvedModuleDir -ChildPath "editors"
@@ -266,8 +265,6 @@ try {
 . (Join-Path -Path $secretsModuleDir -ChildPath "Sync-UserSecret.ps1")
 # system/: machine-level services and infrastructure (WinGet, SSH host, RDP, power, AI).
 . (Join-Path -Path $resolvedModuleDir -ChildPath "Invoke-NucleusCommand.ps1")
-. (Join-Path -Path $systemModuleDir -ChildPath "Invoke-PostApply.ps1")
-. (Join-Path -Path $systemModuleDir -ChildPath "ConvertFrom-WingetLockfileToDsc.ps1")
 # setup/: one-time or infrequent toolchain provisioning (Scoop, Bun, Cargo, prek, PowerShell modules).
 . (Join-Path -Path $setupModuleDir -ChildPath "Initialize-DevDirectory.ps1")
 . (Join-Path -Path $setupModuleDir -ChildPath "Install-PrekHook.ps1")
@@ -542,16 +539,16 @@ Remove-StaleWallpaper -RepoRoot $repoRoot -User $sessionUser -OutputDir $session
 $lockfilePath = Join-Path -Path $PSScriptRoot -ChildPath "..\..\lockfiles\lockfile.json"
 $generatedDir = Join-Path -Path $resolvedConfigDir -ChildPath ".generated"
 New-Item -Path $generatedDir -ItemType Directory -Force > $null
-ConvertFrom-WingetLockfileToDsc -ConfigPath (Join-Path -Path $resolvedConfigDir -ChildPath "system/scheduler.dsc.yml") -LockfilePath $lockfilePath -OutputPath (Join-Path -Path $generatedDir -ChildPath "system/scheduler.locked.dsc.yml")
-ConvertFrom-WingetLockfileToDsc -ConfigPath (Join-Path -Path $resolvedConfigDir -ChildPath "system/scheduler-user.dsc.yml") -LockfilePath $lockfilePath -OutputPath (Join-Path -Path $generatedDir -ChildPath "system/scheduler-user.locked.dsc.yml")
-ConvertFrom-WingetLockfileToDsc -ConfigPath (Join-Path -Path $resolvedConfigDir -ChildPath "system/developer-mode.dsc.yml") -LockfilePath $lockfilePath -OutputPath (Join-Path -Path $generatedDir -ChildPath "system/developer-mode.locked.dsc.yml")
-ConvertFrom-WingetLockfileToDsc -ConfigPath (Join-Path -Path $resolvedConfigDir -ChildPath "system/firewall.dsc.yml") -LockfilePath $lockfilePath -OutputPath (Join-Path -Path $generatedDir -ChildPath "system/firewall.locked.dsc.yml")
-ConvertFrom-WingetLockfileToDsc -ConfigPath (Join-Path -Path $resolvedConfigDir -ChildPath "system/taskbar.dsc.yml") -LockfilePath $lockfilePath -OutputPath (Join-Path -Path $generatedDir -ChildPath "system/taskbar.locked.dsc.yml")
-ConvertFrom-WingetLockfileToDsc -ConfigPath (Join-Path -Path $resolvedConfigDir -ChildPath "system/computer-name.dsc.yml") -LockfilePath $lockfilePath -OutputPath (Join-Path -Path $generatedDir -ChildPath "system/computer-name.locked.dsc.yml")
-ConvertFrom-WingetLockfileToDsc -ConfigPath (Join-Path -Path $resolvedConfigDir -ChildPath "system/long-paths.dsc.yml") -LockfilePath $lockfilePath -OutputPath (Join-Path -Path $generatedDir -ChildPath "system/long-paths.locked.dsc.yml")
-ConvertFrom-WingetLockfileToDsc -ConfigPath (Join-Path -Path $resolvedConfigDir -ChildPath "system/storage-sense.dsc.yml") -LockfilePath $lockfilePath -OutputPath (Join-Path -Path $generatedDir -ChildPath "system/storage-sense.locked.dsc.yml")
-ConvertFrom-WingetLockfileToDsc -ConfigPath (Join-Path -Path $resolvedConfigDir -ChildPath "system/font-substitutes.dsc.yml") -LockfilePath $lockfilePath -OutputPath (Join-Path -Path $generatedDir -ChildPath "system/font-substitutes.locked.dsc.yml")
-ConvertFrom-WingetLockfileToDsc -ConfigPath (Join-Path -Path $resolvedConfigDir -ChildPath "system/remote-desktop.dsc.yml") -LockfilePath $lockfilePath -OutputPath (Join-Path -Path $generatedDir -ChildPath "system/remote-desktop.locked.dsc.yml")
+Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'winget-dsc' -Arguments @('--config-path', (Join-Path -Path $resolvedConfigDir -ChildPath "system/scheduler.dsc.yml"), '--lockfile-path', $lockfilePath, '--output-path', (Join-Path -Path $generatedDir -ChildPath "system/scheduler.locked.dsc.yml"))
+Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'winget-dsc' -Arguments @('--config-path', (Join-Path -Path $resolvedConfigDir -ChildPath "system/scheduler-user.dsc.yml"), '--lockfile-path', $lockfilePath, '--output-path', (Join-Path -Path $generatedDir -ChildPath "system/scheduler-user.locked.dsc.yml"))
+Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'winget-dsc' -Arguments @('--config-path', (Join-Path -Path $resolvedConfigDir -ChildPath "system/developer-mode.dsc.yml"), '--lockfile-path', $lockfilePath, '--output-path', (Join-Path -Path $generatedDir -ChildPath "system/developer-mode.locked.dsc.yml"))
+Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'winget-dsc' -Arguments @('--config-path', (Join-Path -Path $resolvedConfigDir -ChildPath "system/firewall.dsc.yml"), '--lockfile-path', $lockfilePath, '--output-path', (Join-Path -Path $generatedDir -ChildPath "system/firewall.locked.dsc.yml"))
+Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'winget-dsc' -Arguments @('--config-path', (Join-Path -Path $resolvedConfigDir -ChildPath "system/taskbar.dsc.yml"), '--lockfile-path', $lockfilePath, '--output-path', (Join-Path -Path $generatedDir -ChildPath "system/taskbar.locked.dsc.yml"))
+Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'winget-dsc' -Arguments @('--config-path', (Join-Path -Path $resolvedConfigDir -ChildPath "system/computer-name.dsc.yml"), '--lockfile-path', $lockfilePath, '--output-path', (Join-Path -Path $generatedDir -ChildPath "system/computer-name.locked.dsc.yml"))
+Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'winget-dsc' -Arguments @('--config-path', (Join-Path -Path $resolvedConfigDir -ChildPath "system/long-paths.dsc.yml"), '--lockfile-path', $lockfilePath, '--output-path', (Join-Path -Path $generatedDir -ChildPath "system/long-paths.locked.dsc.yml"))
+Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'winget-dsc' -Arguments @('--config-path', (Join-Path -Path $resolvedConfigDir -ChildPath "system/storage-sense.dsc.yml"), '--lockfile-path', $lockfilePath, '--output-path', (Join-Path -Path $generatedDir -ChildPath "system/storage-sense.locked.dsc.yml"))
+Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'winget-dsc' -Arguments @('--config-path', (Join-Path -Path $resolvedConfigDir -ChildPath "system/font-substitutes.dsc.yml"), '--lockfile-path', $lockfilePath, '--output-path', (Join-Path -Path $generatedDir -ChildPath "system/font-substitutes.locked.dsc.yml"))
+Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'winget-dsc' -Arguments @('--config-path', (Join-Path -Path $resolvedConfigDir -ChildPath "system/remote-desktop.dsc.yml"), '--lockfile-path', $lockfilePath, '--output-path', (Join-Path -Path $generatedDir -ChildPath "system/remote-desktop.locked.dsc.yml"))
 
 $wingetPackagesPath = Join-Path -Path $PSScriptRoot -ChildPath "..\..\hosts\Windows\system\winget-packages.json"
 $enabledWingetPackages = $null
@@ -569,7 +566,7 @@ if (Test-Path -Path $wingetPackagesPath) {
 } else {
   Write-NucleusWarning -CommandName 'apply' "winget-packages.json not found at $wingetPackagesPath, emitting all packages"
 }
-ConvertFrom-WingetLockfileToDsc -ConfigPath (Join-Path -Path $resolvedConfigDir -ChildPath "system/packages.dsc.yml") -LockfilePath $lockfilePath -OutputPath (Join-Path -Path $resolvedConfigDir -ChildPath "system/packages.locked.dsc.yml") -EnabledPackages $enabledWingetPackages
+Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'winget-dsc' -Arguments @('--config-path', (Join-Path -Path $resolvedConfigDir -ChildPath "system/packages.dsc.yml"), '--lockfile-path', $lockfilePath, '--output-path', (Join-Path -Path $resolvedConfigDir -ChildPath "system/packages.locked.dsc.yml")) + $(if ($enabledWingetPackages) { @('--enabled-packages') + $enabledWingetPackages } else { @() })
 
 $effectiveConfigFiles = @($effectiveConfigFiles | ForEach-Object {
   if ($_ -eq "system/scheduler.dsc.yml") { ".generated/system/scheduler.locked.dsc.yml" }
@@ -806,9 +803,13 @@ Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'agent-host-shell' -Ar
 # Post-apply provisioning: service verification, AI sync, replica sync,
 # VM setup/sync, garbage collection, and manual display.
 $script:ApplyHistoryPhase = 'post-apply'
-Invoke-PostApply -RepoRoot $repoRoot -NoAISync:$NoAISync -ReplicaSync:$ReplicaSync `
-  -NoAISync:$NoAISync -ReplicaSync:$ReplicaSync `
-  -VMSetup:$VMSetup -NoVMSync:$NoVMSync
+$postApplyArgs = @('--repo-root', $repoRoot)
+foreach ($flag in @(
+    @('--no-ai-sync', $NoAISync), @('--replica-sync', $ReplicaSync),
+    @('--vm-setup', $VMSetup), @('--no-vm-sync', $NoVMSync))) {
+  if ($flag[1]) { $postApplyArgs += $flag[0] }
+}
+Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'post-apply' -Arguments $postApplyArgs
 
 try {
   Add-ApplyHistoryRecord -Result success -Phase $null -RepoRoot $script:ApplyHistoryRepoRoot -HostName $script:ApplyHistoryHost -User $script:ApplyHistoryUser
