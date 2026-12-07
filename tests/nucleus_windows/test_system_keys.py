@@ -7,6 +7,9 @@ import pytest
 from nucleus.core import process
 from nucleus_windows import system_keys
 
+"""Public API of this module."""
+__all__: tuple[str, ...] = ()
+
 
 def _completed(
     argv: tuple[str, ...], returncode: int = 0, stdout: str = ""

@@ -6,6 +6,9 @@ import pytest
 
 from nucleus_windows import nix_artifact
 
+"""Public API of this module."""
+__all__: tuple[str, ...] = ()
+
 
 def test_no_alias_answers_nothing(tmp_path: pathlib.Path) -> None:
     """A root holding no alias has nothing stale."""

@@ -8,6 +8,9 @@ from nucleus.core import process
 from nucleus.core.output import Level
 from nucleus_windows import system_misc
 
+"""Public API of this module."""
+__all__: tuple[str, ...] = ()
+
 
 def _completed(argv: tuple[str, ...], returncode: int = 0) -> process.Completed:
     """Return a completed child with a fixed status."""
