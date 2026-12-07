@@ -18,6 +18,7 @@ from nucleus_vm import console, deletion, files, manifest, sizes
 __all__ = (
     "desired_names",
     "host_kind",
+    "qemu_system",
     "prune",
     "start_documents",
     "stop_documents",
@@ -84,6 +85,16 @@ _ANDROID_START = Path("src") / "scripts" / "vms" / "start-android-vm.ps1"
 
 """One rendered file: where it goes, what it holds, and the mode it carries."""
 type Document = tuple[Path, str, int]
+
+
+def qemu_system(machine: str) -> str:
+    """Return the QEMU binary the Windows helpers name for ``machine``.
+
+    The Scoop package keeps the executable under the user's profile, so the
+    Windows start script carries that literal path rather than a lookup.
+    """
+    arch = "aarch64" if machine in {"arm64", "aarch64"} else "x86_64"
+    return f"$HOME/scoop/apps/qemu/current/qemu-system-{arch}.exe"
 
 
 def host_kind(vm_type: str, system: str) -> str:

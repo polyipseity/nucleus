@@ -63,7 +63,7 @@ def run(options: Options) -> int:
         dry_run=options.dry_run,
         host_kind_for=lambda vm_type: scripts.host_kind(vm_type, platform.system()),
         machine=platform.machine(),
-        qemu_system=_qemu_system(),
+        qemu_system=scripts.qemu_system(platform.machine()),
     )
     scripts.prune(
         resolved.vm_dir / "scripts",
@@ -194,12 +194,6 @@ def _selected(
     if unknown:
         raise console.VmError(f"unknown VM(s): {', '.join(unknown)}")
     return tuple(vm for vm in resolved.vms if vm.id in wanted)
-
-
-def _qemu_system() -> str:
-    """Return the Scoop-installed QEMU binary the Windows helpers name."""
-    arch = "aarch64" if platform.machine() in {"arm64", "aarch64"} else "x86_64"
-    return f"$HOME/scoop/apps/qemu/current/qemu-system-{arch}.exe"
 
 
 def _virsh(*arguments: str) -> bool:
