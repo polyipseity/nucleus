@@ -6,7 +6,7 @@
 #   • the schema declares deepfilternet as a property and a required root field
 #   • POSIX deployment is wired: deepfilternet.nix exists, is imported by
 #     home.nix, and the fetch script exists
-#   • Windows deployment is wired: Sync-DeepFilterNetModel.ps1 exists and is
+#   • Windows deployment is wired: the artifacts step deploys it and the apply
 #     dot-sourced/called from apply.ps1
 #   • enforcement probes are defined and wired in both POSIX and PowerShell libs
 #
@@ -54,11 +54,11 @@ let
   deepfilternetModuleExists = hasPath "src/modules/deepfilternet.nix";
   deepfilternetFetchScriptExists = hasPath "src/scripts/ai/fetch-deepfilternet-models.sh";
 
-  syncPs1Exists = hasPath "src/platforms/Windows/modules/user/Sync-DeepFilterNetModel.ps1";
+  syncPs1Exists = hasPath "src/nucleus_windows/artifacts.py";
   applyPs1Text = readRepo "src/hosts/Windows/apply.ps1";
   applyDotSourcesSync =
-    lib.hasInfix "Sync-DeepFilterNetModel.ps1" applyPs1Text
-    && lib.hasInfix "Sync-DeepFilterNetModel" applyPs1Text;
+    lib.hasInfix "Service 'artifacts'" applyPs1Text
+    && lib.hasInfix "--section', 'deepfilternet'" applyPs1Text;
 
   posixEnforcementText = readRepo "src/scripts/checks/lockfile-enforcement-lib.sh";
   psEnforcementText = readRepo "src/scripts/checks/lockfile-enforcement-lib.ps1";
@@ -75,8 +75,8 @@ let
     (assert' deepfilternetModuleExists "src/modules/deepfilternet.nix must exist")
     (assert' homeImportsDeepfilternet "src/modules/home.nix must import ./deepfilternet.nix")
     (assert' deepfilternetFetchScriptExists "src/scripts/ai/fetch-deepfilternet-models.sh must exist")
-    (assert' syncPs1Exists "src/platforms/Windows/modules/user/Sync-DeepFilterNetModel.ps1 must exist")
-    (assert' applyDotSourcesSync "src/hosts/Windows/apply.ps1 must dot-source and call Sync-DeepFilterNetModel")
+    (assert' syncPs1Exists "src/nucleus_windows/artifacts.py must exist")
+    (assert' applyDotSourcesSync "apply.ps1 must call the artifacts step for the deepfilternet section")
     (assert' posixProbeDefined "_lfe_check_deepfilternet must be defined in the POSIX enforcement lib")
     (assert' posixProbeWired "_lfe_check_deepfilternet must be wired into the POSIX enforcement entry point")
     (assert' psProbeWired "PowerShell enforcement must verify the deepfilternet model under the nucleus user root")

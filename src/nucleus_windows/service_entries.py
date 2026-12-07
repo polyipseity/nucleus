@@ -18,6 +18,7 @@ import nucleus
 from nucleus.core import jsonio, output, process
 from nucleus.core.jsonio import JSON
 from nucleus_windows import (
+    artifacts,
     caddy_service,
     jellyfin_accounts,
     jellyfin_libraries,
@@ -37,6 +38,7 @@ from nucleus_windows.secrets import decrypt as secrets_decrypt
 __all__ = (
     "agent_host_shell_main",
     "caddy_ca_main",
+    "artifacts_main",
     "caddy_main",
     "jellyfin_accounts_main",
     "jellyfin_libraries_main",
@@ -654,9 +656,45 @@ def _user_path(argv: Sequence[str]) -> int:
     return 0
 
 
+def artifacts_main(argv: Sequence[str]) -> int:
+    """Converge the pinned model and corpus artifacts by lockfile section."""
+    parsed = _parse(argv, ("--repo-root",), optional=("--enabled", "--section"))
+    if parsed is None:
+        return 2
+    repo_root = Path(parsed["--repo-root"])
+    if not repo_root.is_dir():
+        _error(f"artifacts: RepoRoot does not exist: {repo_root}")
+        return 2
+    lockfile = artifacts.read_lockfile(repo_root)
+    wanted = parsed.get("--section")
+    if wanted is not None:
+        if wanted not in {artifact.section for artifact in artifacts.SECTIONS}:
+            _error(f"artifacts: unknown section: {wanted}")
+            return 2
+        lockfile = {wanted: lockfile[wanted]} if wanted in lockfile else {}
+    user_root = _user_root(os.environ)
+    enabled = _flag(parsed.get("--enabled", "true"))
+    if enabled and wanted in {None, "qmd"}:
+        # WHY: qmd resolves QMD_CONFIG_DIR and INDEX_PATH before its first run,
+        # so the roots must exist even when every model is already in place.
+        for name in ("config", "state"):
+            (user_root / name / "qmd").mkdir(parents=True, exist_ok=True)
+    artifacts.converge(user_root, lockfile, enabled=enabled, fetch=artifacts.download)
+    return 0
+
+
+def _user_root(environ: Mapping[str, str]) -> Path:
+    """Return the nucleus USER root the artifacts are deployed under."""
+    local_app_data = environ.get("LOCALAPPDATA")
+    if not local_app_data:
+        raise KeyError("LOCALAPPDATA is unset, so the nucleus USER root is unknown")
+    return Path(local_app_data) / "nucleus"
+
+
 """The entry points this module exposes, keyed by the name an apply passes."""
 _ENTRY_POINTS = {
     "agent-host-shell": agent_host_shell_main,
+    "artifacts": artifacts_main,
     "caddy": caddy_main,
     "caddy-ca": caddy_ca_main,
     "ensure-log-dir": ensure_log_dir_main,

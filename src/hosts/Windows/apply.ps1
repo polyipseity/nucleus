@@ -288,10 +288,6 @@ try {
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-PiAgentConfig.ps1")
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-OpenCodeConfig.ps1")
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-SuperpowersPlugin.ps1")
-. (Join-Path -Path $userModuleDir -ChildPath "Sync-DeepFilterNetModel.ps1")
-. (Join-Path -Path $userModuleDir -ChildPath "Sync-QmdModels.ps1")
-. (Join-Path -Path $userModuleDir -ChildPath "Sync-WhisperModel.ps1")
-. (Join-Path -Path $userModuleDir -ChildPath "Sync-NltkCorpus.ps1")
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-SymlinkManifest.ps1")
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-DevRepoCatalog.ps1")
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-DiscordMusicRPC.ps1")
@@ -662,10 +658,10 @@ $superpowersSkillsSource = Join-Path -Path (Get-NucleusUserRoot) -ChildPath 'plu
 
 Sync-AgentsConfig -RepoRoot $repoRoot -User $sessionUser -Enabled:$EnableAgentsConfigParity
 Sync-SuperpowersPlugin -RepoRoot $repoRoot -Enabled:$EnableSuperpowersParity
-Sync-DeepFilterNetModel -RepoRoot $repoRoot -Enabled:$EnableDeepFilterNetModelParity
-Sync-QmdModel -RepoRoot $repoRoot -Enabled:$EnableQmdModelsParity
-Sync-WhisperModel -RepoRoot $repoRoot -Enabled:$EnableWhisperModelParity
-Sync-NltkCorpus -RepoRoot $repoRoot -Enabled:$EnableNltkCorpusParity
+Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'artifacts' -Arguments @('--repo-root', $repoRoot, '--section', 'deepfilternet', '--enabled', "$EnableDeepFilterNetModelParity".ToLower())
+Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'artifacts' -Arguments @('--repo-root', $repoRoot, '--section', 'qmd', '--enabled', "$EnableQmdModelsParity".ToLower())
+Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'artifacts' -Arguments @('--repo-root', $repoRoot, '--section', 'whisper', '--enabled', "$EnableWhisperModelParity".ToLower())
+Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'artifacts' -Arguments @('--repo-root', $repoRoot, '--section', 'nltk', '--enabled', "$EnableNltkCorpusParity".ToLower())
 Sync-OpenCodeConfig -RepoRoot $repoRoot -User $sessionUser -Enabled:$EnableOpenCodeConfigParity
 Sync-AgentsSkillManifest -RepoRoot $repoRoot -User $sessionUser -Enabled:$EnableAgentsSkillsParity -ExtraSkillsSource $superpowersSkillsSource
 Sync-PiAgentConfig -RepoRoot $repoRoot -User $sessionUser -Enabled:$EnablePiExtensionsParity

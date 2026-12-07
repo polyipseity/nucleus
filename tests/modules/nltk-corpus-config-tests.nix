@@ -140,7 +140,7 @@ let
 
   agentsNix = readIfExists "src/modules/agents.nix";
   posixScriptPath = "src/scripts/agents/provision-nltk-corpus.sh";
-  windowsModulePath = "src/platforms/Windows/modules/user/Sync-NltkCorpus.ps1";
+  windowsModulePath = "src/nucleus_windows/artifacts.py";
   windowsModule = readIfExists windowsModulePath;
   applyPs1 = readIfExists "src/hosts/Windows/apply.ps1";
   userDsc = readIfExists "src/hosts/Windows/user/env.dsc.yml";
@@ -229,14 +229,11 @@ let
 
   test_windows_module_present = assert' (pathExists windowsModulePath) "${windowsModulePath} must exist for Windows apply-time provisioning";
 
-  test_windows_module_reads_shared_pin = assert' (
-    libStub.hasInfix "src\\lockfiles\\lockfile.json" windowsModule
-    && libStub.hasInfix "lockfile.nltk.cmudict" windowsModule
-  ) "the Windows provisioning module must read the same lockfile pin as POSIX";
+  test_windows_module_reads_shared_pin = assert' (libStub.hasInfix "section=\"nltk\"" windowsModule) "the Windows provisioning step must declare the same lockfile section as POSIX";
 
   test_windows_apply_wired = assert' (
-    libStub.hasInfix "Sync-NltkCorpus" applyPs1 && libStub.hasInfix "EnableNltkCorpusParity" applyPs1
-  ) "apply.ps1 must dot-source and call Sync-NltkCorpus behind an enable/disable toggle";
+    libStub.hasInfix "--section', 'nltk'" applyPs1 && libStub.hasInfix "EnableNltkCorpusParity" applyPs1
+  ) "apply.ps1 must call the artifacts step for nltk behind an enable/disable toggle";
 
   test_windows_dsc_wired = assert' (
     libStub.hasInfix "name: NLTK_DATA" userDsc

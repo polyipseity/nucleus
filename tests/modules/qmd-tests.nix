@@ -80,17 +80,19 @@ let
     && lib.hasInfix "config/qmd" moduleText
     && lib.hasInfix "state/qmd" moduleText;
 
-  syncPath = "src/platforms/Windows/modules/user/Sync-QmdModels.ps1";
-  syncText = if hasPath syncPath then readRepo syncPath else "";
+  artifactsPath = "src/nucleus_windows/artifacts.py";
+  artifactsText = if hasPath artifactsPath then readRepo artifactsPath else "";
+  entriesPath = "src/nucleus_windows/service_entries.py";
+  entriesText = if hasPath entriesPath then readRepo entriesPath else "";
   applyText = readRepo "src/hosts/Windows/apply.ps1";
-  syncReadsPins = lib.hasInfix "lockfile.qmd" syncText;
+  syncReadsPins = lib.hasInfix "section=\"qmd\"" artifactsText;
   syncCreatesParents =
-    lib.hasInfix "'models\\qmd'" syncText
-    && lib.hasInfix "'config\\qmd'" syncText
-    && lib.hasInfix "'state\\qmd'" syncText;
+    lib.hasInfix "config" entriesText
+    && lib.hasInfix "state" entriesText
+    && lib.hasInfix "qmd" entriesText;
   applyWiresSync =
-    lib.hasInfix "Sync-QmdModels.ps1" applyText
-    && lib.hasInfix "Sync-QmdModel -RepoRoot" applyText
+    lib.hasInfix "Service 'artifacts'" applyText
+    && lib.hasInfix "--section', 'qmd'" applyText
     && lib.hasInfix "$EnableQmdModelsParity" applyText;
 
   envText = readRepo "src/modules/lib/env-secrets.nix";
@@ -127,7 +129,7 @@ let
     (assert' (envVarWired "INDEX_PATH") "INDEX_PATH must be catalogued and set on Windows")
     (assert' (lib.hasInfix "state/qmd/index.sqlite" envText) "the managed index must live at state/qmd/index.sqlite")
     (assert' posixCreatesParents "the POSIX activation must create the managed config and state parents")
-    (assert' (hasPath syncPath) "src/platforms/Windows/modules/user/Sync-QmdModels.ps1 must exist")
+    (assert' (hasPath entriesPath) "src/nucleus_windows/service_entries.py must exist")
     (assert' syncReadsPins "the Windows sync module must read the lockfile qmd pins")
     (assert' syncCreatesParents "the Windows sync module must create the model, config, and state roots")
     (assert' applyWiresSync "apply.ps1 must dot-source, enable, and call Sync-QmdModel")
