@@ -167,3 +167,35 @@ def test_from_overlay_builds_one_link_per_entry() -> None:
     """The table form keeps a multi-link script a declaration."""
     links = managed_links.from_overlay({pathlib.Path("/a"): ("pi", "settings.json")})
     assert links == (managed_links.Link(pathlib.Path("/a"), "pi", "settings.json"),)
+
+
+def test_a_direct_link_points_where_it_is_told(
+    tmp_path: pathlib.Path, guard: list[tuple[str, str]]
+) -> None:
+    """An absolute source bypasses the overlay, for a shared tree."""
+    source = tmp_path / ".agents" / "agents"
+    source.mkdir(parents=True)
+    destination = tmp_path / "home" / ".config" / "opencode" / "agents"
+    changed = managed_links.converge_links(
+        (managed_links.direct(destination, source),),
+        user="poly",
+        repo_root=tmp_path,
+        label="opencode",
+        enabled=True,
+    )
+    assert changed == (destination,)
+    assert destination.resolve() == source.resolve()
+
+
+def test_a_direct_link_to_nothing_is_an_error(
+    tmp_path: pathlib.Path, guard: list[tuple[str, str]]
+) -> None:
+    """A dangling link is refused rather than created."""
+    with pytest.raises(managed_links.LinkError, match="does not exist"):
+        managed_links.converge_links(
+            (managed_links.direct(tmp_path / "a", tmp_path / "missing"),),
+            user="poly",
+            repo_root=tmp_path,
+            label="opencode",
+            enabled=True,
+        )

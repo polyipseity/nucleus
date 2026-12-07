@@ -20,7 +20,7 @@ from nucleus.core.output import Level
 from nucleus_windows import config_resolve, small
 
 """Public API of this module."""
-__all__ = ("Link", "LinkError", "converge_links")
+__all__ = ("Link", "LinkError", "converge_links", "direct")
 
 
 class LinkError(RuntimeError):
@@ -29,7 +29,7 @@ class LinkError(RuntimeError):
 
 @dataclass(frozen=True, slots=True)
 class Link:
-    """One destination and the overlay entry it should point at."""
+    """One destination and the source it should point at."""
 
     destination: Path
     """Where the link lives."""
@@ -38,7 +38,19 @@ class Link:
     """The per-user config directory the source is resolved from."""
 
     entry: str
-    """The source inside that directory."""
+    """The source inside that directory.
+
+    An entry is always relative to the overlay, so a link to an absolute path
+    uses :func:`direct` and leaves both fields empty.
+    """
+
+    source: Path | None = None
+    """An absolute source, which bypasses the overlay resolver."""
+
+
+def direct(destination: Path, source: Path) -> Link:
+    """Return a link whose source is a literal path rather than an overlay entry."""
+    return Link(destination=destination, config="", entry="", source=source)
 
 
 def converge_links(
@@ -92,6 +104,10 @@ def _source(link: Link, user: str, repo_root: Path) -> Path:
         LinkError: When the overlay entry is missing, so a link is never created
             to a path that does not exist.
     """
+    if link.source is not None:
+        if not link.source.exists():
+            raise LinkError(f"{link.destination}: {link.source} does not exist")
+        return link.source.resolve()
     try:
         source = config_resolve.resolve_user_config_file(
             user, link.config, link.entry, repo_root
