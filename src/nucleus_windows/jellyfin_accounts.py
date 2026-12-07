@@ -21,7 +21,21 @@ from nucleus.core.jsonio import JSON
 from nucleus.core.output import Level
 
 """Public API of this module."""
-__all__ = ("Account", "JellyfinError", "Server", "sync_accounts")
+__all__ = (
+    "Account",
+    "Credentials",
+    "JellyfinError",
+    "Reply",
+    "Server",
+    "admin_token",
+    "as_object",
+    "authenticate",
+    "call",
+    "is_admin",
+    "ready",
+    "report",
+    "sync_accounts",
+)
 
 """The command name every line reports under."""
 _COMMAND = "jellyfin"
@@ -44,6 +58,17 @@ _TIMEOUT = 10
 
 class JellyfinError(RuntimeError):
     """The server cannot be converged, and a human has to act."""
+
+
+@dataclass(frozen=True, slots=True)
+class Credentials:
+    """A resolved login pair, with no account declaration attached."""
+
+    username: str
+    """The Jellyfin user name."""
+
+    password: str
+    """The Jellyfin password."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -81,7 +106,7 @@ class Account:
 
 
 @dataclass(frozen=True, slots=True)
-class _Reply:
+class Reply:
     """One API answer."""
 
     status: int
@@ -102,13 +127,13 @@ def sync_accounts(
     """
     if not accounts:
         return ()
-    if not _ready(server, wait):
-        _report(
+    if not ready(server, wait):
+        report(
             Level.WARNING,
             f"API at {server.base_url} is not reachable; skipping account convergence.",
         )
         return ()
-    token = _admin_token(server, accounts, wait)
+    token = admin_token(server, accounts, wait)
     converged: list[Account] = []
     for account in accounts:
         if _converge(server, account, token, wait):
@@ -116,16 +141,16 @@ def sync_accounts(
     return tuple(converged)
 
 
-def _ready(server: Server, wait: Callable[[float], None]) -> bool:
+def ready(server: Server, wait: Callable[[float], None]) -> bool:
     """Return whether the public info endpoint answers within the budget."""
     for _second in range(max(server.ready_timeout, 0)):
-        if _call(server, "GET", "/System/Info/Public").status == 200:
+        if call(server, "GET", "/System/Info/Public").status == 200:
             return True
         wait(1)
     return False
 
 
-def _admin_token(
+def admin_token(
     server: Server, accounts: Sequence[Account], wait: Callable[[float], None]
 ) -> str:
     """Return an administrator token, bootstrapping the server when needed.
@@ -134,11 +159,11 @@ def _admin_token(
     wizard is still open, so no account can log in until it is completed.
     """
     for account in accounts:
-        token = _authenticate(server, account)
-        if token and _is_admin(server, token):
+        token = authenticate(server, account)
+        if token and is_admin(server, token):
             return token
     bootstrap = accounts[0]
-    started = _call(
+    started = call(
         server,
         "POST",
         "/Startup/User",
@@ -147,10 +172,10 @@ def _admin_token(
     if started.status == 204:
         # WHY the reply is discarded: completing the wizard has no value to read,
         # and a failure here shows up as the retry below finding no token.
-        _call(server, "POST", "/Startup/Complete")
+        call(server, "POST", "/Startup/Complete")
     for _attempt in range(_BOOTSTRAP_SECONDS):
-        token = _authenticate(server, bootstrap)
-        if token and _is_admin(server, token):
+        token = authenticate(server, bootstrap)
+        if token and is_admin(server, token):
             return token
         wait(1)
     raise JellyfinError(
@@ -163,13 +188,13 @@ def _converge(
     server: Server, account: Account, token: str, wait: Callable[[float], None]
 ) -> bool:
     """Create or update one account, returning whether it converged."""
-    listed = _call(server, "GET", "/Users", token=token)
+    listed = call(server, "GET", "/Users", token=token)
     if listed.status != 200:
-        _report(Level.WARNING, "failed to list users; stopping account convergence.")
+        report(Level.WARNING, "failed to list users; stopping account convergence.")
         raise JellyfinError("failed to list Jellyfin users")
     existing = _find(listed.body, account.username)
     if existing is None:
-        created = _call(
+        created = call(
             server,
             "POST",
             "/Users/New",
@@ -177,52 +202,52 @@ def _converge(
             body={"Name": account.username, "Password": account.password},
         )
         if created.status != 200:
-            _report(
+            report(
                 Level.WARNING,
                 f"failed to create account '{account.username}' (HTTP {created.status}).",
             )
             return False
-        _report(None, f"created account '{account.username}'.")
+        report(None, f"created account '{account.username}'.")
         existing = created.body
     identifier = _identifier(existing)
     if not identifier:
-        _report(
+        report(
             Level.WARNING,
             f"created account '{account.username}' but failed to resolve user id "
             "for policy convergence.",
         )
         return False
-    detail = _call(server, "GET", f"/Users/{identifier}", token=token)
+    detail = call(server, "GET", f"/Users/{identifier}", token=token)
     if detail.status != 200 or not isinstance(detail.body, dict):
-        _report(
+        report(
             Level.WARNING,
             f"failed to query account details for '{account.username}' "
             f"(HTTP {detail.status}).",
         )
         return False
-    policy = _object(detail.body).get("Policy")
+    policy = as_object(detail.body).get("Policy")
     if not isinstance(policy, dict):
-        _report(
+        report(
             Level.WARNING,
             f"missing policy payload for '{account.username}'; skipping admin "
             "policy convergence.",
         )
         return False
-    current = _object(policy).get("IsAdministrator") is True
+    current = as_object(policy).get("IsAdministrator") is True
     if current != account.is_admin:
-        body = dict(_object(policy))
+        body = dict(as_object(policy))
         body["IsAdministrator"] = account.is_admin
-        updated = _call(
+        updated = call(
             server, "POST", f"/Users/{identifier}/Policy", token=token, body=body
         )
         if updated.status == 204:
-            _report(
+            report(
                 None,
                 f"updated admin policy for account '{account.username}' to "
                 f"{account.is_admin}.",
             )
         else:
-            _report(
+            report(
                 Level.WARNING,
                 f"failed to update admin policy for '{account.username}' "
                 f"(HTTP {updated.status}).",
@@ -230,9 +255,9 @@ def _converge(
     # WHY authenticate before rewriting the password: the declared credentials
     # working is the only evidence that nothing needs changing, and rewriting a
     # working password would invalidate every client session for no gain.
-    if _authenticate(server, account):
+    if authenticate(server, account):
         return True
-    rewritten = _call(
+    rewritten = call(
         server,
         "POST",
         f"/Users/Password?userId={identifier}",
@@ -240,18 +265,18 @@ def _converge(
         body={"ResetPassword": False, "NewPw": account.password},
     )
     if rewritten.status == 204:
-        _report(None, f"updated password for account '{account.username}'.")
+        report(None, f"updated password for account '{account.username}'.")
         return True
-    _report(
+    report(
         Level.WARNING,
         f"failed to update password for '{account.username}' (HTTP {rewritten.status}).",
     )
     return False
 
 
-def _authenticate(server: Server, account: Account) -> str:
+def authenticate(server: Server, account: Account) -> str:
     """Return an access token for ``account``, or an empty string."""
-    reply = _call(
+    reply = call(
         server,
         "POST",
         "/Users/AuthenticateByName",
@@ -259,17 +284,17 @@ def _authenticate(server: Server, account: Account) -> str:
     )
     if reply.status != 200 or not isinstance(reply.body, dict):
         return ""
-    token = _object(reply.body).get("AccessToken")
+    token = as_object(reply.body).get("AccessToken")
     return token if isinstance(token, str) else ""
 
 
-def _is_admin(server: Server, token: str) -> bool:
+def is_admin(server: Server, token: str) -> bool:
     """Return whether the token belongs to an administrator."""
-    reply = _call(server, "GET", "/Users/Me", token=token)
+    reply = call(server, "GET", "/Users/Me", token=token)
     if reply.status != 200 or not isinstance(reply.body, dict):
         return False
-    policy = _object(reply.body).get("Policy")
-    return isinstance(policy, dict) and _object(policy).get("IsAdministrator") is True
+    policy = as_object(reply.body).get("Policy")
+    return isinstance(policy, dict) and as_object(policy).get("IsAdministrator") is True
 
 
 def _find(body: JSON, username: str) -> Mapping[str, JSON] | None:
@@ -277,8 +302,8 @@ def _find(body: JSON, username: str) -> Mapping[str, JSON] | None:
     if not isinstance(body, list):
         return None
     for item in cast("Sequence[JSON]", body):
-        if isinstance(item, dict) and _object(item).get("Name") == username:
-            return _object(item)
+        if isinstance(item, dict) and as_object(item).get("Name") == username:
+            return as_object(item)
     return None
 
 
@@ -286,11 +311,11 @@ def _identifier(body: JSON) -> str:
     """Return the ``Id`` of a user object, or an empty string."""
     if not isinstance(body, dict):
         return ""
-    identifier = _object(body).get("Id")
+    identifier = as_object(body).get("Id")
     return identifier if isinstance(identifier, str) else ""
 
 
-def _object(value: JSON) -> Mapping[str, JSON]:
+def as_object(value: JSON) -> Mapping[str, JSON]:
     """Return ``value`` as an object, or an empty one when it is not."""
     if not isinstance(value, dict):
         return {}
@@ -299,14 +324,14 @@ def _object(value: JSON) -> Mapping[str, JSON]:
     return cast("Mapping[str, JSON]", value)
 
 
-def _call(
+def call(
     server: Server,
     method: str,
     path: str,
     *,
     token: str = "",
     body: Mapping[str, JSON] | None = None,
-) -> _Reply:
+) -> Reply:
     """Make one API call, reporting an unreachable server as status 0."""
     request = urllib.request.Request(  # noqa: S310
         f"{server.base_url}{path}", method=method
@@ -322,11 +347,11 @@ def _call(
         with urllib.request.urlopen(  # noqa: S310
             request, data=payload, timeout=_TIMEOUT
         ) as response:
-            return _Reply(status=response.status, body=_decode(response.read()))
+            return Reply(status=response.status, body=_decode(response.read()))
     except urllib.error.HTTPError as error:
-        return _Reply(status=error.code, body=_decode(error.read()))
+        return Reply(status=error.code, body=_decode(error.read()))
     except urllib.error.URLError:
-        return _Reply(status=0)
+        return Reply(status=0)
 
 
 def _decode(raw: bytes) -> JSON:
@@ -360,7 +385,7 @@ def accounts(
             continue
         secret_file = repo_root / "src" / "secrets" / "users" / f"{name}.yml"
         if not secret_file.is_file():
-            _report(
+            report(
                 Level.WARNING,
                 f"users/{name}.yml not found; skipping account declarations for "
                 "this user.",
@@ -369,7 +394,7 @@ def accounts(
         try:
             secrets = decrypt(secret_file)
         except OSError as error:
-            _report(
+            report(
                 Level.WARNING,
                 f"failed to decrypt {secret_file}; skipping account declarations "
                 f"for {name}: {error}",
@@ -384,11 +409,11 @@ def _declared(record: Mapping[str, JSON]) -> Sequence[Mapping[str, JSON]]:
     jellyfin = record.get("jellyfin")
     if not isinstance(jellyfin, dict):
         return ()
-    declared = _object(jellyfin).get("accounts")
+    declared = as_object(jellyfin).get("accounts")
     if not isinstance(declared, list):
         return ()
     return tuple(
-        _object(item)
+        as_object(item)
         for item in cast("Sequence[JSON]", declared)
         if isinstance(item, dict)
     )
@@ -405,7 +430,7 @@ def _account(
         username_key = declaration.get("usernameSecretKey")
         password_key = declaration.get("passwordSecretKey")
         if not isinstance(username_key, str) or not isinstance(password_key, str):
-            _report(
+            report(
                 Level.WARNING,
                 f"account '{label}' for user '{owner}' is missing "
                 "usernameSecretKey/passwordSecretKey; skipping.",
@@ -414,7 +439,7 @@ def _account(
         username = secrets.get(username_key)
         password = secrets.get(password_key)
         if not isinstance(username, str) or not isinstance(password, str):
-            _report(
+            report(
                 Level.WARNING,
                 f"account '{label}' for user '{owner}' has missing secret values; "
                 "skipping.",
@@ -432,7 +457,7 @@ def _account(
     return tuple(resolved)
 
 
-def _report(level: Level | None, message: str) -> None:
+def report(level: Level | None, message: str) -> None:
     """Write one console line for ``message`` at ``level``."""
     output.emit(
         _COMMAND,
