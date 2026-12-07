@@ -1,7 +1,7 @@
 ---
 description: "Use when adding, renaming, or reviewing activation entries or scripts."
 name: "Activation Script Conventions"
-applyTo: "src/modules/**/*.nix, src/hosts/**/*.nix, src/hosts/**/services/*.nix, src/scripts/**/*.sh, src/modules/terminal-activations.nix, src/hosts/Windows/apply.ps1, src/platforms/Windows/modules/system/Sync-TerminalActivation.ps1"
+applyTo: "src/modules/**/*.nix, src/hosts/**/*.nix, src/hosts/**/services/*.nix, src/scripts/**/*.sh, src/modules/terminal-activations.nix, src/hosts/Windows/apply.ps1, src/nucleus_windows/system_misc.py"
 ---
 
 # Activation scripts and naming

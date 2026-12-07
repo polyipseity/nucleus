@@ -329,7 +329,7 @@ let
   # apply installs. DSC ids outside the enable list would be installed without
   # a pin; enabled ids without a resource are pinned and never installed. WHY
   # one exception: the WinGet SteamCMD package installs outside the
-  # steamcmd_install_path RimSort reads, so Invoke-SteamCMDSetup.ps1 provisions
+  # steamcmd_install_path RimSort reads, so src/nucleus_windows/winget_configuration.py provisions
   # the binary from Valve's CDN instead of a DSC resource (POSIX twin:
   # src/scripts/configs/provision-steamcmd.sh).
   # ref: allow-and-deny-lists.instructions.md#D8 -- tier 2, so the staleness

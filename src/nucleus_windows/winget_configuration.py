@@ -34,7 +34,7 @@ _STEAMCMD_URL = "https://steamcdn-a.akamaihd.net/client/installer/steamcmd.zip"
 _WINGET_COMMAND = "winget"
 
 """The command name the SteamCMD step reports under."""
-_STEAMCMD_COMMAND = "Invoke-SteamCMDSetup"
+_STEAMCMD_COMMAND = "steamcmd"
 
 
 class DscError(RuntimeError):

@@ -70,7 +70,7 @@ function Sync-CamillaDSPHeartbeatService {
 
   # WHY: a user-scope heartbeat logs into the user log root under its own directory
   # name, and that directory is provisioned from services.json logging.dirs.user by
-  # Invoke-EnsureLogDir.
+  # the ported log-dir step.
   $serviceLogDir = Join-Path -Path (Get-NucleusLogDir) -ChildPath "camilladsp-heartbeat"
   # WHY: the pair, not a single merged file. logging.capture selects which streams are
   # captured, never the destination shape (house default: stdout.log + stderr.log).

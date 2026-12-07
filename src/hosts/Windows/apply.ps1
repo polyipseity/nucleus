@@ -265,24 +265,11 @@ try {
 . (Join-Path -Path $secretsModuleDir -ChildPath "Sync-SecretFile.ps1")
 . (Join-Path -Path $secretsModuleDir -ChildPath "Sync-UserSecret.ps1")
 # system/: machine-level services and infrastructure (WinGet, SSH host, RDP, power, AI).
-. (Join-Path -Path $systemModuleDir -ChildPath "Initialize-SSHHostKey.ps1")
 . (Join-Path -Path $resolvedModuleDir -ChildPath "Invoke-NucleusCommand.ps1")
 . (Join-Path -Path $systemModuleDir -ChildPath "Invoke-PostApply.ps1")
-. (Join-Path -Path $systemModuleDir -ChildPath "Invoke-AgentHostShellSetup.ps1")
-. (Join-Path -Path $systemModuleDir -ChildPath "Invoke-SteamCMDSetup.ps1")
-. (Join-Path -Path $systemModuleDir -ChildPath "Invoke-EnsureLogDir.ps1")
 . (Join-Path -Path $systemModuleDir -ChildPath "ConvertFrom-WingetLockfileToDsc.ps1")
-. (Join-Path -Path $systemModuleDir -ChildPath "Invoke-WingetConfiguration.ps1")
-. (Join-Path -Path $systemModuleDir -ChildPath "Sync-CaddyLocalCA.ps1")
 . (Join-Path -Path $systemModuleDir -ChildPath "Sync-JellyfinAccountCatalog.ps1")
 . (Join-Path -Path $systemModuleDir -ChildPath "Sync-JellyfinLibraryCatalog.ps1")
-. (Join-Path -Path $systemModuleDir -ChildPath "Sync-CaddyService.ps1")
-. (Join-Path -Path $systemModuleDir -ChildPath "Sync-ReplicaSyncScheduledTask.ps1")
-. (Join-Path -Path $systemModuleDir -ChildPath "Sync-OpenSSHServer.ps1")
-. (Join-Path -Path $systemModuleDir -ChildPath "Sync-PowerPolicy.ps1")
-. (Join-Path -Path $systemModuleDir -ChildPath "Sync-WifiMacRandomization.ps1")
-. (Join-Path -Path $systemModuleDir -ChildPath "Sync-TerminalActivation.ps1")
-. (Join-Path -Path $systemModuleDir -ChildPath "Sync-WindowsRDP.ps1")
 # setup/: one-time or infrequent toolchain provisioning (Scoop, Bun, Cargo, prek, PowerShell modules).
 . (Join-Path -Path $setupModuleDir -ChildPath "Initialize-DevDirectory.ps1")
 . (Join-Path -Path $setupModuleDir -ChildPath "Install-PrekHook.ps1")
@@ -488,7 +475,7 @@ if ($existingRoot -ne $repoRoot) {
 }
 
 if ($EnableHostAgeKeyRegistration) {
-  Initialize-SSHHostKey -MachineSshHostKeyPath $machineSshHostKeyPath
+  Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'ssh-host-key' -Arguments @('--key-path', $machineSshHostKeyPath, '--timeout-seconds', '10')
 }
 
 if ($EnableHostAgeKeyRegistration) {
@@ -608,7 +595,7 @@ $clearedManagedServices = @(Enable-ManagedServiceSet -RegistryPath $managedServi
 
 $script:ApplyHistoryPhase = 'rebuild'
 foreach ($configFile in $effectiveConfigFiles) {
-  Invoke-WingetConfiguration -ConfigPath (Join-Path -Path $resolvedConfigDir -ChildPath $configFile) -WallpaperPath $activeWallpaperPath
+  Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'winget-configuration' -Arguments @('--config-path', (Join-Path -Path $resolvedConfigDir -ChildPath $configFile), '--wallpaper-path', $activeWallpaperPath, '--existing-wallpaper', '', '--temp-dir', $env:TEMP, '--fallback-wallpaper', '')
 }
 
 wevtutil sl Application /ms:209715200 2>$null  # check-suppress:suppression_doc: may already be at desired size; wevtutil exits non-zero but this is harmless
@@ -716,7 +703,13 @@ Sync-ObsidianConfig -Enabled:$EnableObsidianParity -Users $selectedUserRecords -
 # and window state into it. A symlink would let app-owned writes reach the
 # repo file. Merge preserves both managed and app-owned keys.
 Sync-RimSortConfig -Enabled:$EnableRimSortParity -Users $selectedUserRecords -HostName $env:NUCLEUS_HOST -RepoRoot $repoRoot
-Invoke-SteamCMDSetup -Enabled:$EnableRimSortParity -Users $selectedUserRecords -RepoRoot $repoRoot
+$steamCmdUserArgs = @()
+if ($EnableRimSortParity) {
+  foreach ($userRecord in $selectedUserRecords) {
+    $steamCmdUserArgs += @('--user', "$($userRecord.username)=$($userRecord.homeDirectory)")
+  }
+}
+Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'steamcmd' -Arguments (@('--enabled', "$EnableRimSortParity".ToLower(), '--repo-root', $repoRoot, '--host-key', $env:NUCLEUS_HOST, '--download', (Join-Path -Path $env:TEMP -ChildPath 'steamcmd.zip')) + $steamCmdUserArgs)
 # check-suppress:config-method: method 3 (merge) -- Picard defaults INI merged via Sync-PicardConfig on Windows
 Sync-PicardConfig -Enabled:$EnablePicardParity -Users $selectedUserRecords -RepoRoot $repoRoot
 # WHY: QtPass stores settings in platform-native stores (registry on Windows), so Method 1 (symlink) does not apply.
@@ -766,9 +759,9 @@ if ($EnableCloudDrivesParity) {
 # home.activation.resetServiceHealth step in src/modules/cloud-drives.nix.
 Clear-HealthRecordAll
 # Ensure the log subdirectories exist before services start.
-Invoke-EnsureLogDir -ServicesJson (Join-Path -Path $repoRoot -ChildPath "src\modules\services.json")
-Sync-CaddyService -RepoRoot $repoRoot -Enabled:`$true
-Sync-CaddyLocalCA -RepoRoot $repoRoot -Enabled:$true
+Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'ensure-log-dir' -Arguments @('--services-json', (Join-Path -Path $repoRoot -ChildPath "src\modules\services.json"), '--repo-root', $repoRoot)
+Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'caddy' -Arguments @('--repo-root', $repoRoot, '--enabled', 'true')
+Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'caddy-ca' -Arguments @('--repo-root', $repoRoot, '--enabled', 'true')
 Sync-JellyfinAccountCatalog -RepoRoot $repoRoot -UserRecords $selectedUserRecords -GpgExe $gpgExe -HostKeyPath $machineSshHostKeyPath -PrimarySshKeyPath $primarySshKeyPath -SopsExe $sopsExe
 Sync-JellyfinLibraryCatalog -RepoRoot $repoRoot -UserRecords $selectedUserRecords -GpgExe $gpgExe -HostKeyPath $machineSshHostKeyPath -PrimarySshKeyPath $primarySshKeyPath -SopsExe $sopsExe
 Sync-SymlinkManifest -Enabled:$EnableSymlinkParity -UserRecords $selectedUserRecords
@@ -783,9 +776,9 @@ Sync-MenuBar -Enabled:$EnableMenuBarParity -RepoRoot $repoRoot
 Sync-WinUserLanguageList -Enabled:$true
 Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'redis' -Arguments @('--repo-root', $repoRoot, '--enabled', 'true')
 Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'postgres' -Arguments @('--repo-root', $repoRoot, '--enabled', 'true')
-Sync-ReplicaSyncScheduledTask -RepoRoot $repoRoot -Enabled:$EnableCloudDrivesParity
-Sync-OpenSSHServer -Enabled:$EnableRemoteAccessParity
-# Re-run after Sync-OpenSSHServer has started sshd, which generates host keys
+Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'replica-task' -Arguments @('--repo-root', $repoRoot, '--enabled', "$EnableCloudDrivesParity".ToLower())
+Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'openssh' -Arguments @('--enabled', "$EnableRemoteAccessParity".ToLower())
+# Re-run after the openssh step has started sshd, which generates host keys
 # on a fresh machine. No-op once the key is registered, so a first apply
 # completes without a second run.
 if ($EnableHostAgeKeyRegistration) {
@@ -796,21 +789,21 @@ if ($EnableHostAgeKeyRegistration) {
     -SecretsDir $secretsDir `
     -RepoRoot $repoRoot
 }
-Sync-WindowsRDP -Enabled:$EnableRdpParity
-# WHY: Sync-WindowsRDP stops TermService and sets it to Manual when RDP parity
+Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'rdp' -Arguments @('--enabled', "$EnableRdpParity".ToLower())
+# WHY: the rdp step stops TermService and sets it to Manual when RDP parity
 # is off, so repair must follow the last service-mutating Sync call. It stays
 # ahead of post-apply, which verifies the result.
 Repair-ManagedServiceSet -RegistryPath $managedServicesJson -HostKey 'Windows' -Targets $clearedManagedServices
-Sync-PowerPolicy -Enabled:$EnablePowerParity
+Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'power-policy' -Arguments @('--enabled', "$EnablePowerParity".ToLower())
 Sync-UserPath -Enabled:$EnableShellParity
-Sync-WifiMacRandomization -Enabled:$EnableWiFiParity
-Sync-TerminalActivation
+Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'wifi-mac' -Arguments @('--enabled', "$EnableWiFiParity".ToLower())
+Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'terminal-activation' -Arguments @('--local-app-data', $env:LOCALAPPDATA)
 # WHY: terminal-activations (last resort): this stage runs in the user's
 # terminal context (outside the Nix rebuild) for macOS TCC-sensitive commands.
 # On Windows the manifest is absent by default (no TCC constraints), but the
 # mechanism is shared cross-platform.  See src/modules/terminal-activations.nix
 # for the full policy.
-Invoke-AgentHostShellSetup
+Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'agent-host-shell' -Arguments @('--program-data', $env:ProgramData)
 
 # Post-apply provisioning: service verification, AI sync, replica sync,
 # VM setup/sync, garbage collection, and manual display.

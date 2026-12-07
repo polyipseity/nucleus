@@ -421,11 +421,11 @@ Describe 'svc.ps1 wiring' {
 
 Describe 'Windows apply wiring' {
   It 'repairs cleared services after the last service-mutating Sync call and before post-apply' {
-    # Sync-WindowsRDP stops TermService when RDP parity is off, so a repair
-    # above it would leave a cleared target stopped in a -NoSystemParity run.
+    # The RDP step stops TermService when RDP parity is off, so a repair above
+    # it would leave a cleared target stopped in a -NoSystemParity run.
     $applyPath = Join-Path $PSScriptRoot '../../../../src/hosts/Windows/apply.ps1'
     $applyText = Get-Content -LiteralPath $applyPath -Raw
-    $rdpAt = $applyText.IndexOf('Sync-WindowsRDP -Enabled:')
+    $rdpAt = $applyText.IndexOf("-Service 'rdp'")
     $repairAt = $applyText.IndexOf('Repair-ManagedServiceSet -RegistryPath')
     $postApplyAt = $applyText.IndexOf('Invoke-PostApply -RepoRoot')
 
