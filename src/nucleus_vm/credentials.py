@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import jsonio, process
+from nucleus.core import jsonio, process, users
 from nucleus_vm import console
 
 """Public API of this module."""
@@ -132,14 +132,16 @@ def _owner() -> str:
 
 
 def _registry(repo_root: Path, host: str) -> Mapping[str, jsonio.JSON]:
-    """Return the assembled user registry the loader prints."""
-    loader = repo_root / "src" / "scripts" / "lib" / "load-user-registry.sh"
-    completed = process.run(
-        (str(loader), "--host", host, "--repo-root", str(repo_root)), check=False
-    )
-    if not completed.ok:
+    """Return the assembled user registry.
+
+    :mod:`nucleus.core.users` is the assembly, so reading the registry needs no
+    shell and works on every host. A registry that cannot be assembled reports
+    the same failure the loader's non-zero exit did.
+    """
+    try:
+        return users.assemble(repo_root, host)
+    except users.RegistryError:
         console.error(f"failed to assemble user registry from {repo_root}/src/users")
-    return _object(jsonio.loads(completed.stdout, source=str(loader)), str(loader))
 
 
 def _secret_keys(registry: Mapping[str, jsonio.JSON], owner: str) -> tuple[str, str]:
