@@ -69,6 +69,19 @@ CONFIGS: tuple[Config, ...] = (
         target=".config/starship.toml",
     ),
     Config(
+        name="rumdl",
+        config="rumdl",
+        source="rumdl.toml",
+        target="rumdl/rumdl.toml",
+        environment="APPDATA",
+    ),
+    Config(
+        name="srt",
+        config="srt",
+        source="settings.json",
+        target=".srt-settings.json",
+    ),
+    Config(
         name="uv",
         config="uv",
         source="uv.toml",
