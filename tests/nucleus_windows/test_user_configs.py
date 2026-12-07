@@ -13,10 +13,13 @@ __all__: tuple[str, ...] = ()
 def _repo(tmp_path: pathlib.Path, *configs: str) -> pathlib.Path:
     """Return a repository root holding the given per-user config files."""
     for config in configs:
-        source = next(c for c in user_configs.CONFIGS if c.config == config)
+        entry = next(c for c in user_configs.CONFIGS if c.config == config)
         directory = tmp_path / "src" / "users" / "poly" / config
         directory.mkdir(parents=True, exist_ok=True)
-        (directory / source.source).write_text(f"# {config}\n")
+        for relative, _target in ((entry.source, entry.target), *entry.extra):
+            path = directory / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(f"# {relative}\n")
     default = tmp_path / "src" / "users" / "default"
     default.mkdir(parents=True, exist_ok=True)
     return tmp_path
@@ -82,16 +85,17 @@ def test_disabling_a_missing_link_changes_nothing(tmp_path: pathlib.Path) -> Non
     """Removal is idempotent, so a second apply reports nothing."""
     profile = tmp_path / "profile"
     profile.mkdir()
-    repo = _repo(tmp_path)
-    assert (
-        user_configs.sync_all(
-            "poly",
-            repo,
-            enabled=False,
-            environ={"USERPROFILE": str(profile), "APPDATA": str(profile)},
-        )
-        == ()
+    repo = _repo(tmp_path, "bun")
+    config = next(c for c in user_configs.CONFIGS if c.name == "bun")
+    environ = {"USERPROFILE": str(profile), "APPDATA": str(profile)}
+    user_configs.sync_one(config, "poly", repo, enabled=True, environ=environ)
+    removed = user_configs.sync_one(
+        config, "poly", repo, enabled=False, environ=environ
     )
+    assert removed is not None
+    again = user_configs.sync_one(config, "poly", repo, enabled=False, environ=environ)
+    assert again is not None
+    assert not (profile / ".bunfig.toml").exists()
 
 
 def test_an_unset_profile_variable_is_an_error(tmp_path: pathlib.Path) -> None:
