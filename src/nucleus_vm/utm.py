@@ -258,8 +258,7 @@ def _validated_template(vm_id: str, template_dir: Path) -> Path | None:
     template = template_dir / f"{vm_id}-config.plist"
     if not template.is_file():
         console.warn(
-            f"UTM config template not found at {template}; "
-            "apply the macOS config first"
+            f"UTM config template not found at {template}; apply the macOS config first"
         )
         return None
     text = template.read_text(encoding="utf-8", errors="replace")
@@ -280,9 +279,7 @@ def _validated_template(vm_id: str, template_dir: Path) -> Path | None:
     return template
 
 
-def _hard_link(
-    canonical: Path, link: Path, *, messages: _Link, dry_run: bool
-) -> None:
+def _hard_link(canonical: Path, link: Path, *, messages: _Link, dry_run: bool) -> None:
     """Hard-link ``canonical`` to ``link``, quiet when the canonical file is absent.
 
     Two paths on one inode are already linked and are reported, never relinked.
@@ -318,7 +315,9 @@ def _adopt_nvram(bundle_nvram: Path, canonical: Path, *, dry_run: bool) -> None:
     if dry_run:
         console.dry_run(f"adopt UTM NVRAM vars: {bundle_nvram} -> {canonical}")
         return
-    if not canonical.is_file() or not filecmp.cmp(bundle_nvram, canonical, shallow=False):
+    if not canonical.is_file() or not filecmp.cmp(
+        bundle_nvram, canonical, shallow=False
+    ):
         canonical.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(bundle_nvram, canonical)
         console.say(f"adopted UTM NVRAM vars into data/: {canonical}")
@@ -402,8 +401,7 @@ def _re_register(
     staging = bundle.with_name(bundle.name + _STAGING_SUFFIX)
     if not _discard(staging):
         console.warn(
-            f"failed to clear the staging copy {staging}; "
-            "keeping current registration"
+            f"failed to clear the staging copy {staging}; keeping current registration"
         )
         return False
     try:
@@ -423,13 +421,17 @@ def _re_register(
         _discard(staging)
         return False
     if not _discard(bundle):
-        console.warn(f"failed to restore bundle after re-registration delete for {name}")
+        console.warn(
+            f"failed to restore bundle after re-registration delete for {name}"
+        )
         return False
     try:
         staging.rename(bundle)
     except OSError as error:
         sys.stderr.write(f"{error}\n")
-        console.warn(f"failed to restore bundle after re-registration delete for {name}")
+        console.warn(
+            f"failed to restore bundle after re-registration delete for {name}"
+        )
         return False
     console.say(f"re-opening UTM bundle to refresh registration: {bundle}")
     if not open_bundle(bundle):

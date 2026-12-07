@@ -123,18 +123,16 @@ def test_an_unknown_name_is_an_error(repo: pathlib.Path) -> None:
 
 
 def test_a_running_guest_is_named(
-    repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    repo: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     """A stale running guest is the one thing the operator must act on."""
-    monkeypatch.setattr(
-        sync.descriptor, "write_all", lambda *_, **__: ()
-    )
+    monkeypatch.setattr(sync.descriptor, "write_all", lambda *_, **__: ())
     monkeypatch.setattr(sync.scripts, "write_all", lambda *_, **__: ())
     monkeypatch.setattr(sync.scripts, "prune", lambda *_, **__: ())
     monkeypatch.setattr(sync, "_sync_host", lambda *_, **__: None)
-    monkeypatch.setattr(
-        manifest, "running_ids", lambda *_, **__: ("NixOS",)
-    )
+    monkeypatch.setattr(manifest, "running_ids", lambda *_, **__: ("NixOS",))
     sync.run(_options(repo))
     assert "NixOS" in capsys.readouterr().err
 
@@ -149,7 +147,9 @@ def test_a_windows_host_has_no_hypervisor_to_define(
 
 
 def test_libvirt_define_is_skipped_without_virsh(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: pathlib.Path
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: pathlib.Path,
 ) -> None:
     """A host that never enabled libvirtd is told what to apply, not crashed."""
     monkeypatch.setattr(sync.tools, "which", lambda name: False)
@@ -169,7 +169,9 @@ def test_a_dry_run_defines_nothing(
 
 
 def test_a_failed_define_warns_and_continues(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: pathlib.Path
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: pathlib.Path,
 ) -> None:
     """One bad domain must not stop the remaining guests."""
     domain = tmp_path / "NixOS-domain.xml"

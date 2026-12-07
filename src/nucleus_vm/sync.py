@@ -107,9 +107,7 @@ def _sync_libvirt(resolved: context.Context, options: Options) -> None:
     """Define each guest from the domain XML the NixOS module installed."""
     if not tools.which("virsh"):
         console.say("virsh not found in PATH; libvirtd may not be enabled yet")
-        console.say(
-            "apply the NixOS configuration first so vms.nix activates libvirtd"
-        )
+        console.say("apply the NixOS configuration first so vms.nix activates libvirtd")
         return
     _start_default_network(options)
     for vm in resolved.vms:
@@ -178,9 +176,7 @@ def _warn_running(resolved: context.Context) -> None:
             )
 
 
-def _selected(
-    resolved: context.Context, options: Options
-) -> tuple[manifest.Vm, ...]:
+def _selected(resolved: context.Context, options: Options) -> tuple[manifest.Vm, ...]:
     """Return the guests a sync renders: the named ones, or every manifest entry.
 
     A sync renders disabled guests too, because their start and stop helpers are

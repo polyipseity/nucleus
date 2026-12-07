@@ -210,9 +210,7 @@ def _unpack_descriptor(
         )
 
 
-def _unpack_utm(
-    resolved: context.Context, options: Options, vm: manifest.Vm
-) -> None:
+def _unpack_utm(resolved: context.Context, options: Options, vm: manifest.Vm) -> None:
     """Recreate one UTM bundle from the plist template and the canonical disks."""
     if vm.type == _MACOS_TYPE:
         console.say(
@@ -254,9 +252,7 @@ def _unpack_utm(
     shutil.copyfile(template, config)
     config.chmod(config.stat().st_mode | stat.S_IWUSR)
     _open_utm_bundle(bundle, vm.id)
-    _adopt_nvram(
-        data / _NVRAM, resolved.data_dir / _NVRAM_CANONICAL.format(id=vm.id)
-    )
+    _adopt_nvram(data / _NVRAM, resolved.data_dir / _NVRAM_CANONICAL.format(id=vm.id))
 
 
 def _unpack_libvirt(
@@ -317,17 +313,13 @@ def _descriptors(
             console.warn(f"unpack — unreadable descriptor {path}: {error}")
             continue
         if not isinstance(document, Mapping):
-            console.warn(
-                f"unpack — descriptor is not a JSON object, skipping: {path}"
-            )
+            console.warn(f"unpack — descriptor is not a JSON object, skipping: {path}")
             continue
         found.append((path, document))
     return tuple(found)
 
 
-def _link_android_disks(
-    resolved: context.Context, vm: manifest.Vm, data: Path
-) -> bool:
+def _link_android_disks(resolved: context.Context, vm: manifest.Vm, data: Path) -> bool:
     """Hard-link an Android guest's canonical disks into a fresh ``Data/``.
 
     A missing userdata disk or system overlay reports itself and skips the
@@ -337,8 +329,7 @@ def _link_android_disks(
     block = manifest.as_object(vm.document.get("Android"))
     if block is None:
         console.warn(
-            f"unpack — descriptor {vm.id!r} declares no Android block; "
-            "skipping bundle"
+            f"unpack — descriptor {vm.id!r} declares no Android block; skipping bundle"
         )
         return False
     userdata = resolved.data_dir / _text(block, "userdataImage")

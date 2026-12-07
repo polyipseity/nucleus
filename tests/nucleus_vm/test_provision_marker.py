@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from nucleus.core.jsonio import JSON
 from nucleus_vm import manifest, provision_marker
 from nucleus_vm.credentials import Credentials
 
@@ -11,7 +12,7 @@ from nucleus_vm.credentials import Credentials
 __all__ = ()
 
 """One manifest document shaped like the real ``VMs.json`` entries."""
-_DOCUMENT = {
+_DOCUMENT: dict[str, JSON] = {
     "enabled": True,
     "type": "NixOS",
     "hostname": "Guest",
@@ -27,7 +28,7 @@ def _credentials() -> Credentials:
     )
 
 
-def _vm(**overrides: object) -> manifest.Vm:
+def _vm(**overrides: JSON) -> manifest.Vm:
     """Return a manifest entry, with ``overrides`` merged into its document."""
     return manifest.Vm(id="Guest", type="NixOS", document={**_DOCUMENT, **overrides})
 

@@ -44,7 +44,7 @@ _UTM_KEYS = (
 )
 
 """The plist the bundle holds until the sync refreshes it."""
-_OLD_CONFIG = "<?xml version=\"1.0\"?>\n<plist><dict><key>Sound</key></dict></plist>\n"
+_OLD_CONFIG = '<?xml version="1.0"?>\n<plist><dict><key>Sound</key></dict></plist>\n'
 
 
 @dataclass(frozen=True, slots=True)

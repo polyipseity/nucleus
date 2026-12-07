@@ -282,9 +282,7 @@ def test_the_nvram_is_adopted_when_utm_wrote_one(
     transfer.unpack(tree.options())
     canonical = tree.vm_dir / "data" / "NixOS (nvram).fd"
     assert canonical.read_text(encoding="utf-8") == "vars"
-    assert os.path.samefile(
-        tree.vm_dir / "NixOS.utm" / "Data" / _NVRAM, canonical
-    )
+    assert os.path.samefile(tree.vm_dir / "NixOS.utm" / "Data" / _NVRAM, canonical)
 
 
 def test_an_absent_data_disk_is_recreated(
@@ -356,12 +354,8 @@ def _android_images(tree: _Tree) -> None:
     (tree.vm_dir / "data" / "Android (system).qcow2").write_text(
         "system", encoding="utf-8"
     )
-    (tree.vm_dir / "data" / "Android.qcow2").write_text(
-        "userdata", encoding="utf-8"
-    )
-    (tree.vm_dir / "src" / "Android" / "GSI.img").write_text(
-        "gsi", encoding="utf-8"
-    )
+    (tree.vm_dir / "data" / "Android.qcow2").write_text("userdata", encoding="utf-8")
+    (tree.vm_dir / "src" / "Android" / "GSI.img").write_text("gsi", encoding="utf-8")
 
 
 def test_android_links_userdata_and_gsi(
