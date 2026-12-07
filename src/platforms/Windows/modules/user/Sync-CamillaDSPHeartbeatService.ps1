@@ -78,7 +78,7 @@ function Sync-CamillaDSPHeartbeatService {
   $stderrLogFile = Join-Path -Path $serviceLogDir -ChildPath "stderr.log"
 
   # WHY: a scheduled task action cannot redirect a process's streams, so the task
-  # runs a generated wrapper that does. Mirrors Sync-LiteLLMService's run wrapper.
+  # runs a generated wrapper that does. Mirrors the LiteLLM service run wrapper.
   $wrapperDir = Join-Path -Path $HOME -ChildPath ".config\camilladsp\bin"
   $null = New-Item -Path $wrapperDir -ItemType Directory -Force  # check-suppress:suppression_doc: New-Item returns DirectoryInfo, discarded
   $wrapperScript = Join-Path -Path $wrapperDir -ChildPath "heartbeat-run.ps1"

@@ -17,6 +17,9 @@
 .PARAMETER Module
   Importable module that owns that command, for example nucleus_ai.
 
+.PARAMETER EntryPoint
+  Attribute to call: main takes an Invocation, anything else takes argv.
+
 .PARAMETER Arguments
   Arguments to pass after the module path.
 
@@ -35,13 +38,19 @@ function Invoke-NucleusCommand {
     [Parameter(Mandatory)]
     [string]$Module,
 
+    [string]$EntryPoint = 'main',
+
     [string[]]$Arguments = @()
   )
 
   $ErrorActionPreference = 'Stop'
 
-  # WHY this module's own checkout, not -RepoRoot: only the tree carrying this
-  # helper also carries the Python packages it imports.
+  # WHY -RepoRoot is validated but not used as the import root: the interpreter
+  # must import the packages from the tree carrying this helper, and this check
+  # catches a caller that passed a root with no src/ tree at all.
+  if (-not (Test-Path -LiteralPath $RepoRoot -PathType Container)) {
+    throw "Invoke-NucleusCommand: error: RepoRoot does not exist: $RepoRoot"
+  }
   $srcDir = (Resolve-Path -Path (Join-Path -Path $PSScriptRoot -ChildPath '..\..\..')).Path
   $handoverPath = Join-Path -Path (Join-Path -Path $srcDir -ChildPath 'scripts\lib') -ChildPath 'python-handover.ps1'
   if (-not (Test-Path -LiteralPath $handoverPath -PathType Leaf)) {
@@ -63,12 +72,15 @@ function Invoke-NucleusCommand {
     'sys.path.insert(0, sys.argv[1])'
     'import nucleus, importlib'
     'module = importlib.import_module(sys.argv[2])'
-    'invocation = nucleus.Invocation(command=sys.argv[3], args=tuple(sys.argv[4:]),'
-    '    flags=frozenset(), values={})'
-    'raise SystemExit(module.main(invocation))'
+    'target = getattr(module, sys.argv[3])'
+    'if sys.argv[3] == "main":'
+    '    invocation = nucleus.Invocation(command=sys.argv[4],'
+    '        args=tuple(sys.argv[5:]), flags=frozenset(), values={})'
+    '    raise SystemExit(target(invocation))'
+    'raise SystemExit(target(tuple(sys.argv[5:])))'
   ) -join "`n"
 
-  & $python -c $code $srcDir $Module $Command @Arguments
+  & $python -c $code $srcDir $Module $EntryPoint $Command @Arguments
   if ($LASTEXITCODE -ne 0) {
     throw "Invoke-NucleusCommand: error: nucleus $Command failed (exit $LASTEXITCODE)"
   }
@@ -138,4 +150,32 @@ function Invoke-NucleusVmCommand {
   )
 
   Invoke-NucleusCommand -RepoRoot $RepoRoot -Command 'vm' -Module 'nucleus_vm' -Arguments $Arguments
+}
+
+<#
+.SYNOPSIS
+  Run one Windows service convergence step in process.
+
+.PARAMETER RepoRoot
+  Absolute path to the nucleus repository root.
+
+.PARAMETER Service
+  Service to converge: redis, postgres, or litellm.
+
+.PARAMETER Arguments
+  Remaining arguments passed after the service name.
+#>
+function Invoke-NucleusServiceCommand {
+  [CmdletBinding()]
+  param(
+    [Parameter(Mandatory)]
+    [string]$RepoRoot,
+
+    [Parameter(Mandatory)]
+    [string]$Service,
+
+    [string[]]$Arguments = @()
+  )
+
+  Invoke-NucleusCommand -RepoRoot $RepoRoot -Command 'system/services' -Module 'nucleus_windows.service_entries' -EntryPoint 'run' -Arguments (@($Service) + $Arguments)
 }

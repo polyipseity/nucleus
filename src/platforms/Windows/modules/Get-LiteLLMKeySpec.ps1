@@ -30,7 +30,7 @@ function Get-LiteLLMKeySpec {
       and an empty result. A silently empty key set is indistinguishable from a
       healthy gateway with no credentials: litellm starts, answers /health, and
       fails only at request time with an empty key. The neighbouring checks in
-      Sync-LiteLLMService.ps1 already treat a missing litellm config source and a
+      nucleus service sync already treats a missing litellm config source and a
       missing custom handler as throws, and this is the same class of required
       repository input.
 

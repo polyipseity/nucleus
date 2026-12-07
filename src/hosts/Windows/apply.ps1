@@ -277,9 +277,6 @@ try {
 . (Join-Path -Path $systemModuleDir -ChildPath "Sync-JellyfinAccountCatalog.ps1")
 . (Join-Path -Path $systemModuleDir -ChildPath "Sync-JellyfinLibraryCatalog.ps1")
 . (Join-Path -Path $systemModuleDir -ChildPath "Sync-CaddyService.ps1")
-. (Join-Path -Path $systemModuleDir -ChildPath "Sync-LiteLLMService.ps1")
-. (Join-Path -Path $systemModuleDir -ChildPath "Sync-RedisService.ps1")
-. (Join-Path -Path $systemModuleDir -ChildPath "Sync-PostgresService.ps1")
 . (Join-Path -Path $systemModuleDir -ChildPath "Sync-ReplicaSyncScheduledTask.ps1")
 . (Join-Path -Path $systemModuleDir -ChildPath "Sync-OpenSSHServer.ps1")
 . (Join-Path -Path $systemModuleDir -ChildPath "Sync-PowerPolicy.ps1")
@@ -751,7 +748,7 @@ Sync-SafeDelete -Enabled:$true -RepoRoot $repoRoot -UserRoot (Get-NucleusUserRoo
 Sync-ClaudeConfig -Enabled:$true -RepoRoot $repoRoot -UserProfile $HOME
 # Materialise LiteLLM secrets before harness model merge, which substitutes
 # the master key into real-file harness targets.
-Sync-LiteLLMService -RepoRoot $repoRoot -Enabled:`$true -GpgExe $gpgExe -HostKeyPath $machineSshHostKeyPath -SopsExe $sopsExe -PrimarySshKeyPath $primarySshKeyPath -SecretsDir $secretsDir
+Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'litellm' -Arguments @('--repo-root', $repoRoot, '--enabled', 'true', '--secrets-dir', $secretsDir, '--gpg-exe', $gpgExe, '--host-key-path', $machineSshHostKeyPath, '--sops-exe', $sopsExe, '--primary-ssh-key-path', $primarySshKeyPath)
 # After the harness config syncs above, so a harness whose config file is
 # deployed by sync has its final shape before the model slots are merged.
 $litellmMasterKeyFile = Join-Path -Path $env:ProgramData -ChildPath "nucleus\secrets\env_litellm_master_key"
@@ -784,8 +781,8 @@ Sync-MenuBar -Enabled:$EnableMenuBarParity -RepoRoot $repoRoot
 # Input parity: en-US + zh-HK Cangjie. Win+Space is the switch key because
 # Windows reserves it; single accepted deviation from Ctrl+Space (see module).
 Sync-WinUserLanguageList -Enabled:$true
-Sync-RedisService -RepoRoot $repoRoot -Enabled:`$true
-Sync-PostgresService -RepoRoot $repoRoot -Enabled:$true
+Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'redis' -Arguments @('--repo-root', $repoRoot, '--enabled', 'true')
+Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'postgres' -Arguments @('--repo-root', $repoRoot, '--enabled', 'true')
 Sync-ReplicaSyncScheduledTask -RepoRoot $repoRoot -Enabled:$EnableCloudDrivesParity
 Sync-OpenSSHServer -Enabled:$EnableRemoteAccessParity
 # Re-run after Sync-OpenSSHServer has started sshd, which generates host keys

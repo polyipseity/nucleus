@@ -1,7 +1,7 @@
 ---
 description: "Use when adding or reviewing AI model selections in Ollama, VS Code chatLanguageModels, or AI sync scripts."
 name: "AI Model Selection"
-applyTo: "scripts/ai.sh, src/modules/ai.nix, src/modules/configs/ollama/**, src/modules/configs/litellm/**, src/users/*/vscode/chatLanguageModels.*.json, src/hosts/*/ai.nix, src/platforms/Windows/modules/system/Invoke-AISync.ps1, src/platforms/Windows/modules/system/Sync-LiteLLMService.ps1"
+applyTo: "scripts/ai.sh, src/modules/ai.nix, src/modules/configs/ollama/**, src/modules/configs/litellm/**, src/users/*/vscode/chatLanguageModels.*.json, src/hosts/*/ai.nix, src/nucleus_ai/**, src/nucleus_windows/system_services.py"
 ---
 
 # AI model selection

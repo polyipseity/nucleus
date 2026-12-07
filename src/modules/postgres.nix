@@ -1,7 +1,7 @@
 # General-purpose loopback PostgreSQL service for all hosts.
 #
 # PostgreSQL server for macOS and NixOS; Windows provisions the native twin in
-# src/platforms/Windows/modules/system/Sync-PostgresService.ps1.
+# src/nucleus_windows/system_services.py.
 #
 # The endpoint (host/port) comes from the centralized service registry
 # (src/modules/services.json). Passwords are exposed to consumers as

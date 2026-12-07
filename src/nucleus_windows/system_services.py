@@ -92,7 +92,7 @@ def sync_redis_service(repo_root: Path, program_data: Path, *, enabled: bool) ->
     )
     acl = root / "users.acl"
     acl.write_text(
-        "# Managed by nucleus Sync-RedisService. Do not edit by hand.\n"
+        "# Managed by nucleus vm/service sync. Do not edit by hand.\n"
         "# Generated from SOPS secrets at service-start time.\n"
         f"user default on >{admin} ~* &* +@all\n"
         f"user litellm on >{scoped} ~litellm:* &litellm:* +@all -@admin\n"
@@ -101,7 +101,7 @@ def sync_redis_service(repo_root: Path, program_data: Path, *, enabled: bool) ->
     # need no nested quoting inside the SCM command line.
     configuration = root / "redis.conf"
     configuration.write_text(
-        "# Managed by nucleus Sync-RedisService. Do not edit by hand.\n"
+        "# Managed by nucleus vm/service sync. Do not edit by hand.\n"
         f"bind {host}\n"
         f"port {port}\n"
         f"aclfile {acl}\n"
@@ -166,7 +166,7 @@ def sync_postgres_service(
     if not (data / "PG_VERSION").is_file():
         _initialise(programs["initdb.exe"], data, root / "initdb.pwfile", password)
     (data / "postgresql.conf").write_text(
-        "# Managed by nucleus Sync-PostgresService. Do not edit by hand.\n"
+        "# Managed by nucleus vm/service sync. Do not edit by hand.\n"
         f"listen_addresses = '{host}'\n"
         f"port = {port}\n"
         "password_encryption = 'scram-sha-256'\n"
@@ -175,7 +175,7 @@ def sync_postgres_service(
         "log_filename = 'postgresql.log'\n"
     )
     (data / "pg_hba.conf").write_text(
-        "# Managed by nucleus Sync-PostgresService. Do not edit by hand.\n"
+        "# Managed by nucleus vm/service sync. Do not edit by hand.\n"
         "local   all             all                                     trust\n"
         "host    all             all             127.0.0.1/32            scram-sha-256\n"
         "host    all             all             ::1/128                 scram-sha-256\n"
@@ -237,12 +237,12 @@ def sync_litellm_service(
     configuration = _link(
         root / "litellm-config.yml",
         repo_root / "src" / "modules" / "configs" / "litellm" / "config.yml",
-        "Sync-LiteLLMService",
+        "nucleus service sync",
     )
     _link(
         root / "cline_handler.py",
         repo_root / "src" / "modules" / "configs" / "litellm" / "cline_handler.py",
-        "Sync-LiteLLMService",
+        "nucleus service sync",
     )
     host, port = _endpoint(repo_root, "litellm", "127.0.0.1", 4000)
     wrapper = _wrapper(
