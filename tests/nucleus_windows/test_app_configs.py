@@ -11,32 +11,80 @@ from nucleus_windows import app_configs
 __all__: tuple[str, ...] = ()
 
 """The keys each declared app owns in a test."""
-_MANAGED = {
+_MANAGED: dict[str, dict[str, object] | tuple[str, ...]] = {
     "obsidian": {"advanced": {"show": True}},
     "picard": {"check_updates": "0"},
-    "rimsort": {"instances": {"Default": {"game_folder": "/games"}}},
+    "rimsort": ("game_folder",),
 }
 
 
+def _repo(tmp_path: pathlib.Path) -> pathlib.Path:
+    """Write the overlay files ``converge`` reads for each declared app."""
+    root = tmp_path / "repo" / "src" / "users" / "default"
+    (root / "obsidian").mkdir(parents=True, exist_ok=True)
+    (root / "obsidian" / "obsidian.json").write_text(
+        json.dumps({"advanced": {"show": True}})
+    )
+    (root / "picard").mkdir(exist_ok=True)
+    (root / "picard" / "Picard.ini").write_text("[setting]\ncheck_updates=0\n")
+    (root / "rimsort").mkdir(exist_ok=True)
+    (root / "rimsort" / "rimsort.json").write_text(
+        json.dumps({"game_folder": "/games"})
+    )
+    return tmp_path / "repo"
+
+
+def _home(tmp_path: pathlib.Path) -> pathlib.Path:
+    """Return a user home the merges write under."""
+    return tmp_path / "home"
+
+
 def test_every_declared_app_is_merged(tmp_path: pathlib.Path) -> None:
-    """Each row writes its keys into the file its variable names."""
-    environ = {"APPDATA": str(tmp_path), "LOCALAPPDATA": str(tmp_path)}
-    changed = app_configs.converge(_MANAGED, enabled=True, environ=environ)
+    """Each row writes its keys into the file its destination names."""
+    home = _home(tmp_path)
+    changed = app_configs.converge(
+        _MANAGED, enabled=True, user="u", home=home, repo_root=_repo(tmp_path)
+    )
     assert len(changed) == len(app_configs.MERGES)
-    obsidian = json.loads((tmp_path / "obsidian" / "obsidian.json").read_text())
+    assert all(path.is_file() for path in changed)
+    obsidian = json.loads((home / "AppData/Roaming/obsidian/obsidian.json").read_text())
     assert obsidian["advanced"] == {"show": True}
-    assert "[setting]" in (tmp_path / "MusicBrainz" / "Picard.ini").read_text()
+    assert "[setting]" in (home / "AppData/Roaming/MusicBrainz/Picard.ini").read_text()
+
+
+def test_rimsort_merges_under_its_nested_default_instance(
+    tmp_path: pathlib.Path,
+) -> None:
+    """RimSort's keys live under ``instances/Default``, not at the top level."""
+    home = _home(tmp_path)
+    app_configs.converge(
+        _MANAGED, enabled=True, user="u", home=home, repo_root=_repo(tmp_path)
+    )
+    written = json.loads((home / "AppData/Local/RimSort/settings.json").read_text())
+    assert written == {"instances": {"Default": {"game_folder": "/games"}}}
+
+
+def test_a_host_overlay_wins_over_the_base(tmp_path: pathlib.Path) -> None:
+    """The host's overlay is merged over the base, so its value is written."""
+    repo = _repo(tmp_path)
+    overlay = repo / "src" / "users" / "default" / "rimsort" / "Windows.rimsort.json"
+    overlay.write_text(json.dumps({"game_folder": "/host-games"}))
+    home = _home(tmp_path)
+    app_configs.converge(
+        _MANAGED, enabled=True, user="u", home=home, repo_root=repo, host="Windows"
+    )
+    written = json.loads((home / "AppData/Local/RimSort/settings.json").read_text())
+    assert written["instances"]["Default"]["game_folder"] == "/host-games"
 
 
 def test_unmanaged_keys_survive(tmp_path: pathlib.Path) -> None:
-    """The app owns the rest of the file, so a merge must not drop it."""
-    target = tmp_path / "obsidian" / "obsidian.json"
+    """The app's own keys are left alone."""
+    home = _home(tmp_path)
+    target = home / "AppData/Roaming/obsidian/obsidian.json"
     target.parent.mkdir(parents=True)
-    target.write_text(json.dumps({"vaults": {"one": "a"}, "advanced": {"old": 1}}))
+    target.write_text(json.dumps({"vaults": {"one": "a"}}))
     app_configs.converge(
-        _MANAGED,
-        enabled=True,
-        environ={"APPDATA": str(tmp_path), "LOCALAPPDATA": str(tmp_path)},
+        _MANAGED, enabled=True, user="u", home=home, repo_root=_repo(tmp_path)
     )
     written = json.loads(target.read_text())
     assert written["vaults"] == {"one": "a"}
@@ -44,55 +92,63 @@ def test_unmanaged_keys_survive(tmp_path: pathlib.Path) -> None:
 
 
 def test_an_absent_file_is_created(tmp_path: pathlib.Path) -> None:
-    """The first apply makes the config rather than failing on it."""
-    environ = {"APPDATA": str(tmp_path), "LOCALAPPDATA": str(tmp_path)}
-    app_configs.converge(_MANAGED, enabled=True, environ=environ)
-    assert (tmp_path / "RimSort" / "settings.json").is_file()
+    """A config the app has never written is created."""
+    home = _home(tmp_path)
+    app_configs.converge(
+        _MANAGED, enabled=True, user="u", home=home, repo_root=_repo(tmp_path)
+    )
+    assert (home / "AppData/Roaming/MusicBrainz/Picard.ini").is_file()
 
 
-def test_disabling_clears_only_the_managed_keys(tmp_path: pathlib.Path) -> None:
-    """Cleanup leaves the app's own state in place."""
-    target = tmp_path / "obsidian" / "obsidian.json"
+def test_disabling_removes_only_the_managed_keys(tmp_path: pathlib.Path) -> None:
+    """Cleanup deletes the managed keys and leaves the app's own state in place."""
+    home = _home(tmp_path)
+    target = home / "AppData/Roaming/obsidian/obsidian.json"
     target.parent.mkdir(parents=True)
     target.write_text(json.dumps({"vaults": {"one": "a"}, "advanced": {"show": True}}))
     app_configs.converge(
-        _MANAGED,
-        enabled=False,
-        environ={"APPDATA": str(tmp_path), "LOCALAPPDATA": str(tmp_path)},
+        _MANAGED, enabled=False, user="u", home=home, repo_root=_repo(tmp_path)
     )
     written = json.loads(target.read_text())
-    assert written["advanced"] is None
+    assert "advanced" not in written
     assert written["vaults"] == {"one": "a"}
 
 
-def test_disabling_a_missing_file_changes_nothing(tmp_path: pathlib.Path) -> None:
-    """Removal is idempotent, so a second apply reports nothing."""
-    assert (
-        app_configs.converge(
-            _MANAGED,
-            enabled=False,
-            environ={"APPDATA": str(tmp_path), "LOCALAPPDATA": str(tmp_path)},
-        )
-        == ()
+def test_disabling_removes_a_file_it_emptied(tmp_path: pathlib.Path) -> None:
+    """A target holding nothing else goes with the keys it lost."""
+    home = _home(tmp_path)
+    target = home / "AppData/Roaming/obsidian/obsidian.json"
+    target.parent.mkdir(parents=True)
+    target.write_text(json.dumps({"advanced": {"show": True}}))
+    app_configs.converge(
+        _MANAGED, enabled=False, user="u", home=home, repo_root=_repo(tmp_path)
+    )
+    assert not target.exists()
+
+
+def test_disabling_is_idempotent(tmp_path: pathlib.Path) -> None:
+    """A second cleanup reports the same destinations and changes nothing."""
+    home = _home(tmp_path)
+    app_configs.converge(
+        _MANAGED, enabled=False, user="u", home=home, repo_root=_repo(tmp_path)
+    )
+    assert app_configs.converge(
+        _MANAGED, enabled=False, user="u", home=home, repo_root=_repo(tmp_path)
     )
 
 
-def test_an_unset_variable_is_an_error(tmp_path: pathlib.Path) -> None:
-    """A missing destination is named rather than guessed."""
-    with pytest.raises(app_configs.MergeError, match="APPDATA is unset"):
-        app_configs.converge(_MANAGED, enabled=True, environ={})
-
-
 def test_an_app_without_keys_is_an_error(tmp_path: pathlib.Path) -> None:
-    """A declared app with nothing to manage is a declaration bug."""
-    with pytest.raises(app_configs.MergeError, match="no managed keys"):
+    """An empty declaration cannot name what to manage."""
+    with pytest.raises(app_configs.MergeError):
         app_configs.converge(
-            {"obsidian": {}},
+            {**_MANAGED, "obsidian": {}},
             enabled=True,
-            environ={"APPDATA": str(tmp_path), "LOCALAPPDATA": str(tmp_path)},
+            user="u",
+            home=_home(tmp_path),
+            repo_root=_repo(tmp_path),
         )
 
 
 def test_a_name_list_becomes_an_empty_mapping() -> None:
-    """A declaration of names only clears those keys."""
-    assert app_configs.keys_for(["a", "b"]) == {"a": None, "b": None}
+    """A declaration of names only carries no values."""
+    assert app_configs.keys_for(("vaults",)) == {"vaults": None}

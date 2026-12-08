@@ -15,7 +15,7 @@ import json
 import re
 import shutil
 import stat
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, cast
@@ -35,12 +35,6 @@ __all__ = (
 
 """The mode a read-only deployment carries, as the ReadOnly attribute did."""
 _READ_ONLY = 0o444
-
-"""The INI section header the merge owns."""
-_SETTING_SECTION = "[setting]"
-
-"""The INI section header that the merge rewrites in place."""
-_SETTING_HEADER = re.compile(r"^\[setting\]$")
 
 """Any other INI section header, which ends the merged section."""
 _SECTION_HEADER = re.compile(r"^\[.*\]$")
@@ -144,28 +138,43 @@ def deploy_merge(
     target_path: Path,
     managed_settings: Mapping[str, object],
     merge_mode: Literal["json", "ini"],
+    *,
+    path: Sequence[str] = (),
+    section: str = "setting",
 ) -> Deployment:
     """Merge ``managed_settings`` into the app-owned config at ``target_path``.
 
-    ``"json"`` replaces the named top-level keys and keeps every unmanaged one;
-    ``"ini"`` rewrites the ``[setting]`` section and keeps every other section.
+    ``"json"`` replaces the named keys and keeps every unmanaged one, descending
+    ``path`` first so a nested node such as ``instances/Default`` is reachable;
+    ``"ini"`` upserts the named keys inside ``section`` and keeps every other
+    line.
+
+    A value of ``None`` removes the key instead of writing it, and the removal
+    prunes a node or a whole file the deletion emptied, which is what the
+    original cleanup paths did.
     """
     fs.ensure_dir(target_path.parent)
     if merge_mode == "json":
-        _merge_json(target_path, managed_settings)
+        _merge_json(target_path, managed_settings, path)
         return Deployment(
             changed=True,
             message=f"{name}: merged JSON keys into {target_path}",
         )
-    _merge_ini(target_path, managed_settings)
+    _merge_ini(target_path, managed_settings, section)
     return Deployment(
         changed=True,
         message=f"{name}: merged INI [setting] into {target_path}",
     )
 
 
-def _merge_json(target_path: Path, managed_settings: Mapping[str, object]) -> None:
-    """Write ``target_path`` with the managed keys replaced and the rest kept."""
+def _merge_json(
+    target_path: Path, managed_settings: Mapping[str, object], path: Sequence[str]
+) -> None:
+    """Write ``target_path`` with the managed keys replaced and the rest kept.
+
+    A key mapped to ``None`` is removed, and the node or file that removal
+    emptied goes with it, matching the original cleanup paths.
+    """
     existing: dict[str, object] = {}
     if target_path.is_file():
         raw = fs.read_text(target_path)
@@ -176,35 +185,112 @@ def _merge_json(target_path: Path, managed_settings: Mapping[str, object]) -> No
                     f"Deploy-Merge: JSON target is not an object at {target_path}"
                 )
             existing = cast("dict[str, object]", document)
-    existing.update(managed_settings)
+    node = _descend(existing, path, target_path)
+    removals = {key for key, value in managed_settings.items() if value is None}
+    for key, value in managed_settings.items():
+        if value is not None:
+            node[key] = value
+    for key in removals:
+        node.pop(key, None)
+    if removals:
+        pruned = _prune(existing, path)
+        if pruned and not existing:
+            _remove_existing(target_path)
+            return
     fs.write_text(
         target_path,
         json.dumps(existing, ensure_ascii=False, separators=(",", ":")),
     )
 
 
-def _merge_ini(target_path: Path, managed_settings: Mapping[str, object]) -> None:
-    """Rewrite the ``[setting]`` section of ``target_path``, appending it if absent."""
+def _descend(
+    existing: dict[str, object], path: Sequence[str], target_path: Path
+) -> dict[str, object]:
+    """Return the mapping at ``path``, creating it when absent.
+
+    Raises:
+        ValueError: When a segment exists but does not hold a mapping, because
+            replacing it would discard sibling state the caller did not name.
+    """
+    node = existing
+    for segment in path:
+        current = node.setdefault(segment, {})
+        if not isinstance(current, dict):
+            raise ValueError(
+                f"Deploy-Merge: {target_path} holds {segment!r} that is not an "
+                "object, so the managed keys cannot be merged beneath it"
+            )
+        node = cast("dict[str, object]", current)
+    return node
+
+
+def _prune(existing: dict[str, object], path: Sequence[str]) -> bool:
+    """Drop the empty nodes ``path`` names, innermost first.
+
+    Returns whether the root mapping was itself emptied.
+    """
+    node = existing
+    chain: list[dict[str, object]] = [existing]
+    for segment in path:
+        current = node.get(segment)
+        if not isinstance(current, dict):
+            return False
+        node = cast("dict[str, object]", current)
+        chain.append(node)
+    for depth in range(len(path), 0, -1):
+        if chain[depth]:
+            return False
+        parent = chain[depth - 1]
+        parent.pop(path[depth - 1], None)
+    return not chain[0]
+
+
+def _merge_ini(
+    target_path: Path, managed_settings: Mapping[str, object], section: str
+) -> None:
+    """Upsert the managed keys inside ``section``, appending the section if absent.
+
+    Unmanaged lines inside the section survive, which the original per-key
+    upsert did. A ``None`` value renders as an empty assignment, because an INI
+    key line carries meaning that removing it would lose.
+    """
     lines = fs.read_text(target_path).splitlines() if target_path.is_file() else []
-    section_index = -1
-    section_end = len(lines)
+    header = f"[{section}]"
+    start = -1
+    end = len(lines)
     for index, line in enumerate(lines):
-        if _SETTING_HEADER.match(line):
-            section_index = index
-        elif section_index >= 0 and _SECTION_HEADER.match(line):
-            section_end = index
+        if line.strip() == header:
+            start = index
+        elif start >= 0 and _SECTION_HEADER.match(line):
+            end = index
             break
-    new_lines = [_SETTING_SECTION]
-    new_lines.extend(
-        f"{key}={_ini_value(value)}" for key, value in managed_settings.items()
-    )
-    if section_index >= 0:
-        lines = lines[:section_index] + new_lines + lines[section_end:]
-    else:
+    if start < 0:
         if lines and lines[-1] != "":
             lines.append("")
-        lines += new_lines
+        lines.append(header)
+        start = len(lines) - 1
+        end = len(lines)
+    body = lines[start + 1 : end]
+    for key, value in managed_settings.items():
+        body = _upsert_ini_key(body, key, value)
+    lines[start + 1 : end] = body
     fs.write_text(target_path, "\n".join(lines) + "\n")
+
+
+def _upsert_ini_key(body: list[str], key: str, value: object) -> list[str]:
+    """Set or remove ``key``'s line inside one section body, keeping its order."""
+    updated: list[str] = []
+    seen = False
+    for line in body:
+        current = line.split("=", 1)[0].strip()
+        if current != key:
+            updated.append(line)
+            continue
+        seen = True
+        updated.append(f"{key}={_ini_value(value)}")
+    if not seen:
+        updated.append(f"{key}={_ini_value(value)}")
+    return updated
 
 
 def _ini_value(value: object) -> str:

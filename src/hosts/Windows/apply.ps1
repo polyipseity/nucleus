@@ -292,9 +292,6 @@ try {
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-SymlinkManifest.ps1")
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-DevRepoCatalog.ps1")
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-GitAndSshConfig.ps1")
-. (Join-Path -Path $userModuleDir -ChildPath "Sync-ObsidianConfig.ps1")
-. (Join-Path -Path $userModuleDir -ChildPath "Sync-RimSortConfig.ps1")
-. (Join-Path -Path $userModuleDir -ChildPath "Sync-PicardConfig.ps1")
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-QtPassConfig.ps1")
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-ShellProfile.ps1")
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-LibreOfficeXcu.ps1")
@@ -677,11 +674,11 @@ Sync-GitAndSshConfig -Enabled:$EnableGitSshParity -Users $Users
 # overwrites it on exit. A symlink would be replaced. Merge injects managed
 # entries while preserving user-configured settings outside managed keys.
 Sync-LibreOfficeXcu -Enabled:$EnableLibreOfficeParity -Users $selectedUserRecords -RepoRoot $repoRoot
-Sync-ObsidianConfig -Enabled:$EnableObsidianParity -Users $selectedUserRecords -RepoRoot $repoRoot
+Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'app-configs' -Arguments @('--repo-root', $repoRoot, '--app', 'obsidian', '--enabled', "$EnableObsidianParity".ToLower())
 # check-suppress:config-method: method 3 (merge) -- RimSort owns settings.json and writes theme, sorting,
 # and window state into it. A symlink would let app-owned writes reach the
 # repo file. Merge preserves both managed and app-owned keys.
-Sync-RimSortConfig -Enabled:$EnableRimSortParity -Users $selectedUserRecords -HostName $env:NUCLEUS_HOST -RepoRoot $repoRoot
+Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'app-configs' -Arguments @('--repo-root', $repoRoot, '--app', 'rimsort', '--enabled', "$EnableRimSortParity".ToLower(), '--host', $env:NUCLEUS_HOST)
 $steamCmdUserArgs = @()
 if ($EnableRimSortParity) {
   foreach ($userRecord in $selectedUserRecords) {
@@ -689,8 +686,8 @@ if ($EnableRimSortParity) {
   }
 }
 Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'steamcmd' -Arguments (@('--enabled', "$EnableRimSortParity".ToLower(), '--repo-root', $repoRoot, '--host-key', $env:NUCLEUS_HOST, '--download', (Join-Path -Path $env:TEMP -ChildPath 'steamcmd.zip')) + $steamCmdUserArgs)
-# check-suppress:config-method: method 3 (merge) -- Picard defaults INI merged via Sync-PicardConfig on Windows
-Sync-PicardConfig -Enabled:$EnablePicardParity -Users $selectedUserRecords -RepoRoot $repoRoot
+# check-suppress:config-method: method 3 (merge) -- Picard defaults INI merged via the app-configs step on Windows
+Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'app-configs' -Arguments @('--repo-root', $repoRoot, '--app', 'picard', '--enabled', "$EnablePicardParity".ToLower())
 # WHY: QtPass stores settings in platform-native stores (registry on Windows), so Method 1 (symlink) does not apply.
 # check-suppress:config-method: method 3 (merge) -- QtPass shared settings JSON source of truth shared with POSIX activation
 Sync-QtPassConfig -Enabled:$EnableQtPassParity -Users $selectedUserRecords -RepoRoot $repoRoot

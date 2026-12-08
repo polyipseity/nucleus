@@ -18,6 +18,7 @@ import nucleus
 from nucleus.core import jsonio, output, process
 from nucleus.core.jsonio import JSON
 from nucleus_windows import (
+    app_configs,
     artifacts,
     caddy_service,
     config_deploy,
@@ -46,6 +47,7 @@ __all__ = (
     "camilladsp_gui_main",
     "camilladsp_heartbeat_main",
     "camilladsp_service_main",
+    "app_configs_main",
     "artifacts_main",
     "caddy_main",
     "jellyfin_accounts_main",
@@ -465,6 +467,21 @@ def _member(value: JSON, key: str) -> Mapping[str, JSON] | None:
         return None
     inner = cast("Mapping[str, JSON]", value).get(key)
     return cast("Mapping[str, JSON]", inner) if isinstance(inner, Mapping) else None
+
+
+def _text(value: JSON, key: str) -> str:
+    """Return the string at ``key``, failing when the record does not carry one."""
+    field = _member(value, key)
+    if field is not None:
+        raise ValueError(f"record field {key!r} must be a string, not an object")
+    inner = (
+        cast("Mapping[str, JSON]", value).get(key)
+        if isinstance(value, Mapping)
+        else None
+    )
+    if not isinstance(inner, str):
+        raise ValueError(f"record is missing the string field {key!r}")
+    return inner
 
 
 def _jellyfin(
@@ -962,10 +979,44 @@ def _discord_config_link() -> None:
 
 
 """Every service name this module dispatches to its own main."""
+
+
+def app_configs_main(argv: Sequence[str]) -> int:
+    """Merge one app's managed keys into every selected user's config."""
+    parsed = _parse(argv, ("--repo-root", "--enabled", "--app"), optional=("--host",))
+    if parsed is None:
+        return 2
+    repo_root = Path(parsed["--repo-root"])
+    module = _APP_MODULES[parsed["--app"]]
+    records = _user_records(repo_root)
+    try:
+        for record in records:
+            app_configs.converge(
+                {module: _MANAGE_ALL},
+                enabled=_flag(parsed["--enabled"]),
+                user=_text(record, "name"),
+                home=Path(_text(record, "homeDirectory")),
+                repo_root=repo_root,
+                host=parsed.get("--host") or "",
+            )
+    except app_configs.MergeError as error:
+        _error(str(error))
+        return 1
+    return 0
+
+
+"""The declaration that makes every overlay key managed."""
+_MANAGE_ALL: Mapping[str, object] = {}
+
+"""The app each ``--app`` value merges, so the flag never names a free string."""
+_APP_MODULES = {"obsidian": "obsidian", "picard": "picard", "rimsort": "rimsort"}
+
+"""Every service name this module dispatches to its own main."""
 _ENTRY_POINTS = {
     "agent-host-shell": agent_host_shell_main,
     "artifacts": artifacts_main,
     "caddy": caddy_main,
+    "app-configs": app_configs_main,
     "caddy-ca": caddy_ca_main,
     "camilladsp-gui": camilladsp_gui_main,
     "camilladsp-heartbeat": camilladsp_heartbeat_main,

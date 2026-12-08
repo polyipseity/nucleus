@@ -6,6 +6,7 @@ keys are written; everything the app owns survives, including tokens and window
 state that a copy would clobber.
 """
 
+import json
 import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -14,7 +15,7 @@ from typing import Literal
 
 from nucleus.core import output
 from nucleus.core.output import Level
-from nucleus_windows import config_deploy
+from nucleus_windows import config_deploy, config_resolve
 
 """Public API of this module."""
 __all__ = ("MERGES", "Merge", "MergeError", "converge")
@@ -46,6 +47,21 @@ class Merge:
     command: str
     """The tool this config belongs to, for the diagnostics."""
 
+    source_name: str = ""
+    """The user-config overlay directory; defaults to ``name`` when empty."""
+
+    source_relative: str = ""
+    """The overlay file inside that directory; defaults to the target's leaf."""
+
+    section: str = "setting"
+    """The INI section the managed keys live in."""
+
+    path: tuple[str, ...] = ()
+    """The JSON path the managed keys live under; empty means top level."""
+
+    host_overlay: str = ""
+    """The per-host overlay file, merged over the base when it exists."""
+
 
 """The app configs this step merges, in the order the scripts ran."""
 MERGES: tuple[Merge, ...] = (
@@ -55,6 +71,7 @@ MERGES: tuple[Merge, ...] = (
         relative="obsidian/obsidian.json",
         mode="json",
         command="Obsidian",
+        source_relative="obsidian.json",
     ),
     Merge(
         name="picard",
@@ -62,6 +79,8 @@ MERGES: tuple[Merge, ...] = (
         relative="MusicBrainz/Picard.ini",
         mode="ini",
         command="Picard",
+        source_relative="Picard.ini",
+        section="setting",
     ),
     Merge(
         name="rimsort",
@@ -69,61 +88,127 @@ MERGES: tuple[Merge, ...] = (
         relative="RimSort/settings.json",
         mode="json",
         command="RimSort",
+        source_relative="rimsort.json",
+        path=("instances", "Default"),
+        host_overlay="*.rimsort.json",
     ),
 )
 
 
 def converge(
-    managed: Mapping[str, Mapping[str, object]],
+    managed: Mapping[str, Mapping[str, object] | Sequence[str]],
     *,
     enabled: bool,
-    environ: Mapping[str, str],
+    user: str,
+    home: Path,
+    repo_root: Path,
+    host: str = "",
 ) -> tuple[Path, ...]:
-    """Merge or clear the managed keys of every declared app.
+    """Merge or clear the managed keys of every declared app for one user.
 
     ``managed`` maps a merge name to the keys it owns, so the declaration stays
-    data and a caller can supply a per-host value without a second table.
+    data and a caller can supply a per-host value without a second table. Each
+    app's keys are read from that user's overlay file, under ``repo_root``.
 
     Raises:
-        MergeError: When a declared app has no managed keys or needs a variable
-            that is unset.
+        MergeError: When a declared app has no managed keys, needs an
+            environment variable that is unset, or cannot be merged.
     """
     changed: list[Path] = []
     for merge in MERGES:
-        settings = managed.get(merge.name)
-        if settings is None:
-            raise MergeError(f"{merge.name}: no managed keys were declared")
-        root = environ.get(merge.environment)
-        if not root:
-            raise MergeError(
-                f"{merge.name}: {merge.environment} is unset, so {merge.relative} "
-                "has no destination"
-            )
-        target = Path(root) / merge.relative
-        if not enabled:
-            if not target.is_file():
-                continue
-            try:
-                cleared = {str(key): None for key in settings}
-                config_deploy.deploy_merge(merge.name, target, cleared, merge.mode)
-            except (OSError, config_deploy.ConfigDeployError) as error:
-                raise MergeError(
-                    f"{merge.name}: cannot clear {target}: {error}"
-                ) from error
-            _report(merge.name, f"cleared the managed keys from {target}")
-            changed.append(target)
-            continue
+        settings = _settings_for(merge, user, repo_root, host)
+        declared = managed.get(merge.name)
+        if declared is not None:
+            named = _keys_or_error(merge, declared)
+            # WHY the overlay wins: the declaration names which keys are managed,
+            # while the overlay file carries their values. A name-only
+            # declaration therefore selects keys without erasing the overlay.
+            settings = {
+                **named,
+                **{key: settings[key] for key in named if key in settings},
+            }
+        target = _destination(merge, home)
         try:
-            deployed = config_deploy.deploy_merge(
-                merge.name, target, settings, merge.mode
+            config_deploy.deploy_merge(
+                merge.name,
+                target,
+                settings if enabled else {key: None for key in settings},
+                merge.mode,
+                path=merge.path,
+                section=merge.section,
             )
-        except (OSError, config_deploy.ConfigDeployError) as error:
+        except (OSError, config_deploy.ConfigDeployError, ValueError) as error:
             raise MergeError(
                 f"{merge.name}: cannot merge into {target}: {error}"
             ) from error
-        _report(merge.name, deployed.message)
+        _report(merge.name, f"merged {merge.relative} for {user}")
         changed.append(target)
     return tuple(changed)
+
+
+def _keys_or_error(
+    merge: Merge, declaration: Sequence[str] | Mapping[str, object]
+) -> dict[str, object]:
+    """Return the declared keys, refusing an empty declaration."""
+    keys = keys_for(declaration)
+    if not keys:
+        raise MergeError(f"{merge.name}: no managed keys were declared")
+    return keys
+
+
+def _settings_for(
+    merge: Merge, user: str, repo_root: Path, host: str
+) -> dict[str, object]:
+    """Return the keys the user's overlay declares, with any host overlay applied."""
+    directory = merge.source_name or merge.name
+    relative = merge.source_relative or Path(merge.relative).name
+    source = config_resolve.resolve_user_config_file(
+        user, directory, relative, repo_root
+    )
+    settings = _read_overlay(merge, source)
+    if merge.host_overlay and host:
+        entry = config_resolve.resolve_user_config_first_level_entry(
+            user, directory, merge.host_overlay.replace("*", host), repo_root
+        )
+        if entry.is_file():
+            settings = {**settings, **_read_overlay(merge, entry)}
+    return settings
+
+
+def _read_overlay(merge: Merge, source: Path) -> dict[str, object]:
+    """Read one overlay file as the mapping its merge mode carries.
+
+    Raises:
+        MergeError: When the overlay's shape does not match what the mode merges.
+    """
+    if merge.mode == "json":
+        loaded = json.loads(source.read_text())
+        if not isinstance(loaded, dict):
+            raise MergeError(f"{merge.name}: {source} is not a JSON object")
+        return {str(key): value for key, value in loaded.items()}
+    settings: dict[str, object] = {}
+    in_section = False
+    for line in source.read_text().splitlines():
+        stripped = line.strip()
+        if stripped.startswith("["):
+            in_section = stripped == f"[{merge.section}]"
+            continue
+        if in_section and "=" in stripped:
+            key, value = stripped.split("=", 1)
+            settings[key.strip()] = value.strip()
+    return settings
+
+
+def _destination(merge: Merge, home: Path) -> Path:
+    """Return the file the merge writes for a user, inside that user's home.
+
+    Raises:
+        MergeError: When the app's declared environment names no directory.
+    """
+    relative = {"APPDATA": "AppData/Roaming", "LOCALAPPDATA": "AppData/Local"}[
+        merge.environment
+    ]
+    return home / relative / merge.relative
 
 
 def keys_for(declaration: Sequence[str] | Mapping[str, object]) -> dict[str, object]:
