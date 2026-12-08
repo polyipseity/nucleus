@@ -106,7 +106,7 @@ fi
 
 # Implementation scripts remain in src/scripts/notify; filter files and shared
 # policy stay under filters/. No standalone deployed wrapper files belong here.
-for _f in "$REPO_ROOT/src/scripts/notify/harness/send-notification.sh" "$REPO_ROOT/src/scripts/notify/harness/send-notification.ps1" "$REPO_ROOT/src/scripts/notify/harness/request-approval.sh" "$REPO_ROOT/src/scripts/notify/harness/request-approval.ps1" "$REPO_ROOT/src/scripts/notify/harness/decide-call.sh" "$REPO_ROOT/src/scripts/notify/harness/decide-call.ps1" "$REPO_ROOT/src/scripts/notify/harness/continue-turn.sh" "$REPO_ROOT/src/scripts/notify/harness/continue-turn.ps1"; do
+for _f in "$REPO_ROOT/src/scripts/notify/harness/send-notification.sh" "$REPO_ROOT/src/scripts/notify/harness/send-notification.ps1" "$REPO_ROOT/src/scripts/notify/harness/request-approval.sh" "$REPO_ROOT/src/scripts/notify/harness/request-approval.ps1" "$REPO_ROOT/src/scripts/notify/harness/decide-call.sh" "$REPO_ROOT/src/scripts/notify/harness/decide-call.ps1"; do
   if [ ! -f "$_f" ]; then
     assert_fail "notify harness implementations exist at new bundle paths" "missing $_f"
     finish_tests

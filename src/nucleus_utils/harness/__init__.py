@@ -1,8 +1,9 @@
 """The ``harness`` verb router: notification, approval, filter, and model verbs.
 
-Every verb but ``report-sandbox`` hands off to a shipped implementation; the
-router only selects the platform twin, forwards the child's streams, and
-returns its exit code, which is what the shell command's ``exec`` did.
+``continue-turn`` and ``report-sandbox`` run in process. The remaining hook verbs
+still select a platform twin and forward its streams until they are ported here,
+and the filter and model verbs hand off to the shipped ``bun`` and Python
+programs they always did.
 """
 
 import shutil
@@ -12,6 +13,7 @@ from pathlib import Path
 from nucleus.core import process
 from nucleus_utils import sandbox, usage
 from nucleus_utils.console import error
+from nucleus_utils.harness import continue_turn
 
 """Public API of this module."""
 __all__ = ("run",)
@@ -21,11 +23,11 @@ __all__ = ("run",)
 ``nucleus_utils`` sits beside ``scripts``, so the notify and agent scripts keep
 resolving from a source checkout and from the store alike.
 """
-_SCRIPT_ROOT = Path(__file__).resolve().parents[1]
+# WHY parents[2]: this module moved into the ``harness`` package, one level deeper.
+_SCRIPT_ROOT = Path(__file__).resolve().parents[2]
 
-"""The verbs implemented as platform scripts under ``src/scripts/notify/harness``."""
+"""The verbs still implemented as platform scripts under ``src/scripts/notify/harness``."""
 _HOOK_VERBS = (
-    "continue-turn",
     "decide-call",
     "request-approval",
     "send-notification",
@@ -64,11 +66,42 @@ def run(args: tuple[str, ...]) -> int:
                 *rest,
             )
         )
+    if verb == "continue-turn":
+        _wire()
+        return continue_turn.run(rest, _read_payload())
     if verb in _HOOK_VERBS:
         return _run_hook(verb, rest)
     error(f"unknown harness verb: {verb}")
     sys.stderr.write(usage.HARNESS)
     return 1
+
+
+def _wire() -> None:
+    """Connect the in-process hooks to the router they cannot import back."""
+    if continue_turn._notifier is None:  # noqa: SLF001 # WHY: wiring state, not behaviour.
+        continue_turn.wire(notify=_notify, sandbox=_report_sandbox)
+
+
+def _notify(harness: str, *, piped: bool) -> int:
+    """Announce a finished turn through the hook verb that still owns it.
+
+    ``piped`` records whether a payload arrived; the notification reads stdin for
+    its default body either way, and an empty payload still means the turn ended.
+    """
+    del piped
+    return run(("send-notification", harness, "done"))
+
+
+def _report_sandbox(harness: str) -> object:
+    """Record one sandbox observation through the verb that owns it."""
+    return sandbox.run((harness, "--format", "check"))
+
+
+def _read_payload() -> str:
+    """Return the hook payload on stdin, or the empty string when stdin is a tty."""
+    if sys.stdin is None or sys.stdin.isatty():
+        return ""
+    return sys.stdin.read()
 
 
 def _run_hook(verb: str, args: tuple[str, ...]) -> int:
