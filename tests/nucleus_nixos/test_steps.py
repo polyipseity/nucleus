@@ -105,18 +105,16 @@ def test_app_autostart_fails_when_a_convergence_fails(
         app_autostart.run(())
 
 
-def test_menu_bar_fails_when_the_cli_fails(
+def test_menu_bar_fails_when_the_convergence_fails(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A non-zero registry CLI fails the activation step."""
+    """A non-zero convergence fails the activation step."""
     isolate(monkeypatch, tmp_path)
-    root = checkout(tmp_path)
-    (root / "src/scripts/menu-bar.sh").write_text("", encoding="utf-8")
-    monkeypatch.setenv("NUCLEUS_REPO_ROOT", str(root))
-    record(monkeypatch, status=1)
+    monkeypatch.setenv("NUCLEUS_REPO_ROOT", str(checkout(tmp_path)))
+    monkeypatch.setattr(menu_bar.menu_bar, "run", lambda _argv, *, root: 1)
 
     with pytest.raises(_support.ActivationError):
-        menu_bar.run((interpreter(tmp_path),))
+        menu_bar.run(())
 
 
 def test_charge_limit_requires_the_power_supply_root(

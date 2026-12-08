@@ -1,0 +1,572 @@
+"""Converge each app's menu-bar icon to the state ``apps.json`` declares.
+
+A menu-bar icon is a native preference, so this module sets that preference
+rather than owning a mechanism of its own. Three kinds cover the declarations:
+a ``defaults`` key in the app's own domain, a key inside a plist file, and an
+activation script that speaks for apps with no readable preference.
+
+A ``manual`` entry declares a state nothing here can write; it is reported and
+counted as converged, so an apply never fails on a setting only a person can
+change.
+"""
+
+import os
+import subprocess
+import sys
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+
+from nucleus.core import jsonio
+from nucleus_apply import console
+from nucleus_svc import context
+
+"""Public API of this module."""
+__all__ = (
+    "RegistryError",
+    "State",
+    "converge",
+    "main",
+    "run",
+    "state",
+    "verify",
+)
+
+"""The status kinds this module can write."""
+_KINDS = ("activation-script", "macos-defaults-key", "macos-plist", "manual")
+
+"""The value type to the ``defaults write`` flag that writes it."""
+_WRITE_FLAG = {"bool": "-bool", "int": "-int", "string": "-string"}
+
+"""The console user, resolved once per process so a failure is not re-probed."""
+_CONSOLE: tuple[str, int] | None = None
+
+
+class RegistryError(Exception):
+    """Raised when the registry cannot be read or an entry cannot converge."""
+
+
+@dataclass(frozen=True)
+class State:
+    """One app's declared and observed menu-bar state."""
+
+    key: str
+    display_name: str
+    kind: str
+    declared: bool
+    actual: str
+
+    @property
+    def converged(self) -> bool:
+        """Report whether the observed state matches the declaration.
+
+        An unreadable preference answers ``unknown``, which is not drift: the
+        absence of a reading says nothing about the value.
+        """
+        if self.kind == "manual" or self.actual == "unknown":
+            return True
+        return self.actual == "true"
+
+
+def _host() -> str:
+    """Return the host name the registry is keyed by."""
+    override = os.environ.get("NUCLEUS_HOST")
+    if override:
+        return override
+    return {"darwin": "MacBook", "linux": "NixOS", "win32": "Windows"}.get(
+        sys.platform, ""
+    )
+
+
+def _text(node: Mapping[str, jsonio.JSON], key: str, default: str = "") -> str:
+    """Return one string field, or ``default`` when absent or empty."""
+    value = node.get(key)
+    if value is None:
+        return default
+    if not isinstance(value, str):
+        raise RegistryError(f"field {key!r} must be a string")
+    return value if value else default
+
+
+def _object(value: jsonio.JSON) -> Mapping[str, jsonio.JSON] | None:
+    """Return ``value`` when it is an object, and ``None`` otherwise."""
+    return context.object_of(value)
+
+
+def _status(entry: Mapping[str, jsonio.JSON]) -> Mapping[str, jsonio.JSON]:
+    """Return the ``statusIcon`` object of one registry entry."""
+    host_entry = _object(entry.get("hostEntry"))
+    if host_entry is None:
+        raise RegistryError(f"{_text(entry, 'key')}: hostEntry must be an object")
+    status = _object(host_entry.get("statusIcon"))
+    if status is None:
+        raise RegistryError(f"{_text(entry, 'key')}: statusIcon must be an object")
+    return status
+
+
+def _entries(
+    document: Mapping[str, jsonio.JSON], host: str
+) -> list[dict[str, jsonio.JSON]]:
+    """Return the entries that declare a status icon for ``host``."""
+    resolved: list[dict[str, jsonio.JSON]] = []
+    for key, value in document.items():
+        if key.startswith("$"):
+            continue
+        record = _object(value)
+        if record is None:
+            continue
+        hosts = _object(record.get("hosts"))
+        if hosts is None:
+            continue
+        entry = _object(hosts.get(host))
+        if entry is None or entry.get("type") == "omitted":
+            continue
+        if _object(entry.get("statusIcon")) is None:
+            continue
+        resolved.append(
+            {"key": key, "displayName": record.get("displayName"), "hostEntry": entry}
+        )
+    return resolved
+
+
+def load(root: Path) -> list[dict[str, jsonio.JSON]]:
+    """Read the registry and return the icon entries declared for this host."""
+    source = root / "src/modules/apps.json"
+    document = _object(jsonio.read(source))
+    if document is None:
+        raise RegistryError(f"{source}: expected a JSON object")
+    return _entries(document, _host())
+
+
+def _console_user() -> tuple[str, int] | None:
+    """Return the logged-in console user's name and uid, or ``None``.
+
+    WHY the console user: an activation runs as root, whose ``defaults`` domain
+    is not the one the app reads, so a write from root changes nothing visible.
+    """
+    global _CONSOLE
+    if _CONSOLE is not None:
+        return _CONSOLE
+    try:
+        uid = os.stat("/dev/console").st_uid
+    except OSError:
+        return None
+    completed = subprocess.run(
+        ("/usr/bin/stat", "-f%Su", "/dev/console"), capture_output=True, text=True
+    )
+    name = completed.stdout.strip()
+    if not name or name == "root":
+        return None
+    _CONSOLE = (name, uid)
+    return _CONSOLE
+
+
+def _asuser(argv: Sequence[str], *, root_user: bool = False) -> str | None:
+    """Run a ``defaults`` command as the console user, returning its stdout.
+
+    Returns ``None`` when there is no console user or the command fails, so a
+    headless session reports an unknown state instead of a false one.
+    """
+    resolved = _console_user()
+    if resolved is None:
+        return None
+    name, uid = resolved
+    prefix: list[str] = ["/bin/launchctl", "asuser", str(uid)]
+    if root_user:
+        prefix += ["/usr/bin/sudo", "-H", "-u", name]
+    completed = subprocess.run(
+        (*prefix, *argv), capture_output=True, text=True, stdin=subprocess.DEVNULL
+    )
+    if completed.returncode != 0:
+        return None
+    return completed.stdout.strip()
+
+
+def _value_for(status: Mapping[str, jsonio.JSON], visible: bool) -> str:
+    """Return the value string the declaration wants written."""
+    field = "iconVisibleValue" if visible else "iconHiddenValue"
+    value = status.get(field)
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, int):
+        return str(value)
+    if isinstance(value, str):
+        return value
+    raise RegistryError(f"statusIcon.{field} is missing")
+
+
+def _flag(status: Mapping[str, jsonio.JSON]) -> str:
+    """Return the ``defaults write`` flag for the declared value type."""
+    value_type = _text(status, "valueType", "bool")
+    flag = _WRITE_FLAG.get(value_type)
+    if flag is None:
+        raise RegistryError(f"statusIcon.valueType {value_type!r} is unsupported")
+    return flag
+
+
+def _write_defaults(
+    domain: str, key: str, value: str, flag: str, *, root_user: bool
+) -> None:
+    """Write one ``defaults`` value, failing when the write does not happen."""
+    argv = ("/usr/bin/defaults", "write", domain, key, flag, value)
+    if not root_user:
+        completed = subprocess.run(argv, capture_output=True, text=True)
+        if completed.returncode != 0:
+            raise RegistryError(
+                f"could not write {domain} {key}: {completed.stderr.strip()}"
+            )
+        return
+    resolved = _console_user()
+    if resolved is None:
+        console.warn(
+            "no console user; skipping this icon until someone is logged in",
+            label="menu-bar",
+        )
+        return
+    name, uid = resolved
+    completed = subprocess.run(
+        ("/bin/launchctl", "asuser", str(uid), "/usr/bin/sudo", "-H", "-u", name, *argv),
+        capture_output=True,
+        text=True,
+        stdin=subprocess.DEVNULL,
+    )
+    if completed.returncode != 0:
+        raise RegistryError(
+            f"could not write {domain} {key}: {completed.stderr.strip()}"
+        )
+
+
+def _restart_daemon(bundle_id: str) -> None:
+    """Restart the owning daemon so a plist preference takes effect.
+
+    WHY best-effort: the daemon may already be stopping, and a failed restart
+    leaves the preference written, which is the state we wanted.
+    """
+    if not bundle_id:
+        return
+    found = subprocess.run(("/usr/bin/pgrep", "-f", bundle_id), capture_output=True)
+    if found.returncode != 0:
+        return
+    subprocess.run(
+        ("/usr/bin/pkill", "-f", bundle_id), capture_output=True, check=False
+    )
+
+
+def _run_script(root: Path, entry: Mapping[str, jsonio.JSON], visible: bool) -> None:
+    """Run the activation script that speaks for an app with no preference."""
+    status = _status(entry)
+    script = _text(status, "script")
+    name = _text(entry, "displayName", _text(entry, "key"))
+    if not script:
+        raise RegistryError(f"{name}: statusIcon.script is empty")
+    path = Path(script) if script.startswith("/") else root / script
+    if not path.is_file():
+        raise RegistryError(f"{name}: activation-script not found: {path}")
+    completed = subprocess.run(
+        (str(path), "true" if visible else "false", _text(entry, "key")),
+        capture_output=True,
+        text=True,
+    )
+    if completed.returncode != 0:
+        raise RegistryError(f"{name}: activation-script failed")
+
+
+def converge(entry: Mapping[str, jsonio.JSON], *, root: Path) -> None:
+    """Set one app's icon preference to its declared state."""
+    status = _status(entry)
+    kind = _text(status, "kind")
+    name = _text(entry, "displayName", _text(entry, "key"))
+    visible = status.get("iconVisible") is True
+    if kind == "manual":
+        console.warn(
+            f"{name}: manual icon entry; not auto-provisioned (set in the app's UI)",
+            label="menu-bar",
+        )
+        return
+    if kind == "macos-defaults-key":
+        _write_defaults(
+            _text(status, "domain"),
+            _text(status, "key"),
+            _value_for(status, visible),
+            _flag(status),
+            root_user=True,
+        )
+        return
+    if kind == "macos-plist":
+        _write_defaults(
+            _text(status, "plistPath"),
+            _text(status, "key"),
+            _value_for(status, visible),
+            _flag(status),
+            root_user=False,
+        )
+        host_entry = _object(entry.get("hostEntry"))
+        if host_entry is not None:
+            _restart_daemon(_text(host_entry, "bundleId"))
+        return
+    if kind == "activation-script":
+        _run_script(root, entry, visible)
+        return
+    raise RegistryError(f"{name}: unsupported statusIcon kind {kind!r}")
+
+
+def _current(status: Mapping[str, jsonio.JSON]) -> str | None:
+    """Return the app's current preference value, or ``None`` unreadably."""
+    kind = _text(status, "kind")
+    if kind == "macos-defaults-key":
+        return _asuser(
+            ("/usr/bin/defaults", "read", _text(status, "domain"), _text(status, "key")),
+            root_user=True,
+        )
+    if kind == "macos-plist":
+        return _asuser(
+            (
+                "/usr/bin/defaults",
+                "read",
+                _text(status, "plistPath"),
+                _text(status, "key"),
+            )
+        )
+    return None
+
+
+def state(entry: Mapping[str, jsonio.JSON]) -> State:
+    """Return the declared and observed icon state of one entry."""
+    status = _status(entry)
+    kind = _text(status, "kind")
+    declared = status.get("iconVisible") is True
+    if kind == "manual":
+        actual = "manual"
+    elif kind not in _KINDS:
+        actual = "unknown"
+    else:
+        current = _current(status)
+        if current is None:
+            actual = "unknown"
+        else:
+            actual = "true" if current == _value_for(status, declared) else "false"
+    return State(
+        key=_text(entry, "key"),
+        display_name=_text(entry, "displayName", _text(entry, "key")),
+        kind=kind,
+        declared=declared,
+        actual=actual,
+    )
+
+
+def _entries_for(
+    entries: Sequence[Mapping[str, jsonio.JSON]], names: Sequence[str]
+) -> list[Mapping[str, jsonio.JSON]]:
+    """Return the named entries, or all of them when no name is given."""
+    if not names:
+        return list(entries)
+    resolved: list[Mapping[str, jsonio.JSON]] = []
+    for name in names:
+        for entry in entries:
+            if _text(entry, "key") == name:
+                resolved.append(entry)
+                break
+        else:
+            raise RegistryError(f"{name}: app not found in registry")
+    return resolved
+
+
+def _emit(current: State, json_output: bool) -> None:
+    """Print one app's icon state as a JSON object or a labelled line."""
+    if json_output:
+        print(
+            jsonio.dumps(
+                {
+                    "name": current.key,
+                    "displayName": current.display_name,
+                    "declaredVisible": current.declared,
+                    "actual": current.actual,
+                }
+            )
+        )
+        return
+    declared = "manual" if current.kind == "manual" else str(current.declared).lower()
+    console.say(
+        f"{current.key} — visible={declared} actual={current.actual}", label="menu-bar"
+    )
+
+
+def _action_list(
+    entries: Sequence[Mapping[str, jsonio.JSON]],
+    names: Sequence[str],
+    *,
+    root: Path,
+) -> int:
+    """List every app and its menu-bar icon state."""
+    del root
+    json_output = "--json" in names
+    for entry in entries:
+        _emit(state(entry), json_output)
+    return 0
+
+
+def _action_status(
+    entries: Sequence[Mapping[str, jsonio.JSON]],
+    names: Sequence[str],
+    *,
+    root: Path,
+) -> int:
+    """Show the icon state of the named apps, or of every app."""
+    del root
+    json_output = "--json" in names
+    wanted = [name for name in names if not name.startswith("--")]
+    for entry in _entries_for(entries, wanted):
+        _emit(state(entry), json_output)
+    return 0
+
+
+def _set(
+    entries: Sequence[Mapping[str, jsonio.JSON]],
+    names: Sequence[str],
+    *,
+    root: Path,
+    visible: bool,
+) -> int:
+    """Write the requested visibility for the named apps."""
+    wanted = [name for name in names if not name.startswith("--")]
+    if not wanted:
+        print("menu-bar: error: missing app name", file=sys.stderr)
+        return 2
+    status = 0
+    for name in wanted:
+        try:
+            entry = _entries_for(entries, (name,))[0]
+            converge(_with_visibility(entry, visible), root=root)
+        except RegistryError as cause:
+            console.warn(str(cause), label="menu-bar")
+            status = 1
+    return status
+
+
+def _with_visibility(
+    entry: Mapping[str, jsonio.JSON], visible: bool
+) -> dict[str, jsonio.JSON]:
+    """Return a copy of the entry declaring ``visible``.
+
+    WHY override: ``show`` and ``hide`` redirect one run, so the registry file
+    stays the durable record of intent.
+    """
+    status: dict[str, jsonio.JSON] = dict(_status(entry))
+    status["iconVisible"] = visible
+    host_entry: dict[str, jsonio.JSON] = dict(
+        _object(entry.get("hostEntry")) or {}
+    )
+    host_entry["statusIcon"] = status
+    overridden: dict[str, jsonio.JSON] = dict(entry)
+    overridden["hostEntry"] = host_entry
+    return overridden
+
+
+def _action_apply(
+    entries: Sequence[Mapping[str, jsonio.JSON]],
+    names: Sequence[str],
+    *,
+    root: Path,
+) -> int:
+    """Converge every app to its declared icon state."""
+    del names
+    status = 0
+    for entry in entries:
+        try:
+            converge(entry, root=root)
+        except RegistryError as cause:
+            console.warn(str(cause), label="menu-bar")
+            status = 1
+    return status
+
+
+def _action_disable_all(
+    entries: Sequence[Mapping[str, jsonio.JSON]],
+    names: Sequence[str],
+    *,
+    root: Path,
+) -> int:
+    """Hide every icon this module can write.
+
+    WHY a separate action: turning icon parity off must clear the preferences
+    this module set, and a per-name loop would need the caller to name them.
+    """
+    del names
+    status = 0
+    for entry in entries:
+        try:
+            converge(_with_visibility(entry, False), root=root)
+        except RegistryError as cause:
+            console.warn(str(cause), label="menu-bar")
+            status = 1
+    return status
+
+
+def _action_verify(
+    entries: Sequence[Mapping[str, jsonio.JSON]],
+    names: Sequence[str],
+    *,
+    root: Path,
+) -> int:
+    """Fail when any app's icon contradicts its declaration."""
+    del root
+    wanted = [name for name in names if not name.startswith("--")]
+    drifted = [
+        current
+        for current in (state(entry) for entry in _entries_for(entries, wanted))
+        if not current.converged
+    ]
+    for current in drifted:
+        console.warn(
+            f"{current.key} — drift: declared visible="
+            f"{str(current.declared).lower()}, actual={current.actual}",
+            label="menu-bar",
+        )
+    if drifted:
+        return 1
+    console.say("all apps converged to declared state", label="menu-bar")
+    return 0
+
+
+"""The action names ``run`` accepts, for the usage line."""
+_ACTIONS = ("apply", "disable-all", "hide", "list", "show", "status", "verify")
+
+
+def run(argv: Sequence[str], *, root: Path) -> int:
+    """Run one menu-bar action over the registry at ``root``."""
+    if not argv:
+        print(
+            f"menu-bar: error: usage: menu-bar {'|'.join(_ACTIONS)} [app...]",
+            file=sys.stderr,
+        )
+        return 2
+    action, rest = argv[0], argv[1:]
+    if action not in _ACTIONS:
+        print(f"menu-bar: error: unknown action {action!r}", file=sys.stderr)
+        return 2
+    try:
+        entries = load(root)
+        if action == "list":
+            return _action_list(entries, rest, root=root)
+        if action == "status":
+            return _action_status(entries, rest, root=root)
+        if action == "apply":
+            return _action_apply(entries, rest, root=root)
+        if action == "verify":
+            return _action_verify(entries, rest, root=root)
+        if action == "disable-all":
+            return _action_disable_all(entries, rest, root=root)
+        return _set(entries, rest, root=root, visible=action == "show")
+    except (OSError, ValueError, RegistryError) as cause:
+        console.error(str(cause), label="menu-bar")
+        return 1
+
+
+def main(argv: Sequence[str]) -> int:
+    """Run one action against this checkout's registry."""
+    return run(argv, root=Path(__file__).resolve().parents[2])
+
+
+def verify(entries: Sequence[Mapping[str, jsonio.JSON]]) -> int:
+    """Fail when any entry drifted, for callers holding their own registry."""
+    return _action_verify(entries, (), root=Path())

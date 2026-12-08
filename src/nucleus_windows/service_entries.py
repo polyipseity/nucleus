@@ -17,7 +17,7 @@ from typing import cast
 import nucleus
 from nucleus.core import jsonio, output, process
 from nucleus.core.jsonio import JSON
-from nucleus_integrations import autostart
+from nucleus_integrations import autostart, menu_bar
 from nucleus_svc import health_records
 from nucleus_windows import (
     app_configs,
@@ -302,6 +302,8 @@ def run(argv: Sequence[str]) -> int:
         return 2
     if argv[0] == "autostart":
         return autostart.main(argv[1:])
+    if argv[0] == "menu-bar":
+        return menu_bar.main(argv[1:])
     target = _ENTRY_POINTS.get(argv[0])
     if target is None:
         _error(f"unknown service: {argv[0]}")

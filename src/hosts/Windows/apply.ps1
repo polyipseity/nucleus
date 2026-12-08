@@ -670,7 +670,10 @@ Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'camilladsp-gui' -Argu
 # apps.json itself, so the Windows Run key converges like the macOS LaunchAgent.
 $autostartAction = if ($EnableAppAutostartParity) { 'apply' } else { 'disable-all' }
 Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'autostart' -Arguments @($autostartAction)
-Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'user-state' -Arguments @('menu-bar', '--repo-root', $repoRoot, '--enabled', "$EnableMenuBarParity".ToLower())
+# Icon visibility has one owner too: nucleus_integrations.menu_bar reads the
+# same apps.json declaration macOS uses, so the tray preference converges alike.
+$menuBarAction = if ($EnableMenuBarParity) { 'apply' } else { 'disable-all' }
+Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'menu-bar' -Arguments @($menuBarAction)
 # Input parity: en-US + zh-HK Cangjie. Win+Space is the switch key because
 # Windows reserves it; single accepted deviation from Ctrl+Space (see module).
 Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'input-language' -Arguments @('--enabled', 'true')

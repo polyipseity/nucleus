@@ -7,27 +7,11 @@
 # hideMenubarIcon, LuLu noIconMode) come through iconVisibleValue /
 # iconHiddenValue, never a disable flag.
 #
-# Runs as root during darwin-rebuild switch; console-user resolution happens in
-# the helper, so headless and SSH sessions degrade gracefully.
+# The owner is nucleus_integrations.menu_bar, which resolves the console user
+# itself, so headless and SSH sessions degrade to a reported skip.
+set -euo pipefail
 
 SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)"
-# shellcheck source=../../../scripts/lib/lib.sh
-. "$SCRIPT_DIR/../../../scripts/lib/lib.sh"
-# shellcheck source=../../../scripts/lib/macos-console-user.sh
-. "$SCRIPT_DIR/../../../scripts/lib/macos-console-user.sh"
-
-# WHY resolve the root here: apps.json must be readable whether this runs from
-# the Nix activation bundle or directly, and derive_repo_root rejects store snapshots.
-REPO_ROOT="$(derive_repo_root)" || die -l menu-bar "cannot resolve the nucleus repo root; run nucleus-apply before this activation step."
-export NUCLEUS_REPO_ROOT="$REPO_ROOT"
-
-MENU_BAR_CLI="$REPO_ROOT/src/scripts/menu-bar.sh"
-
-if [ ! -f "$MENU_BAR_CLI" ]; then
-  warn -l menu-bar "registry CLI not found at $MENU_BAR_CLI; skipping menu-bar icon convergence."
-  exit 0
-fi
-
-if ! "${BASH}" "$MENU_BAR_CLI" apply; then
-  die -l menu-bar "one or more app icons failed to converge."
-fi
+REPO_ROOT="$(CDPATH='' cd -- "$SCRIPT_DIR/../../../.." && pwd -P)"
+# WHY python3 on PATH: activation runs inside a shell with the managed runtime.
+exec python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from nucleus_integrations.menu_bar import main; raise SystemExit(main(("apply",)))' "$REPO_ROOT/src"

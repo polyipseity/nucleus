@@ -603,7 +603,7 @@ def _action_apply(
         try:
             converge(entry)
         except RegistryError as cause:
-            console.error(str(cause), label="autostart")
+            console.warn(str(cause), label="autostart")
             status = 1
     return status
 
@@ -622,7 +622,7 @@ def _action_disable_all(
         try:
             converge(_with_declaration(cast("Mapping[str, jsonio.JSON]", entry), False))
         except RegistryError as cause:
-            console.error(str(cause), label="autostart")
+            console.warn(str(cause), label="autostart")
             status = 1
     return status
 
