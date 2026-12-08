@@ -889,10 +889,19 @@ def camilladsp_gui_main(argv: Sequence[str]) -> int:
     return 0
 
 
+def _log_root(parsed: Mapping[str, str], *, system: bool = False) -> Path:
+    """Return the log directory, resolving it when no root was passed."""
+    declared = parsed.get("--log-root", "")
+    root = Path(declared) if declared else log_management.repo_root()
+    if system:
+        return log_management.system_log_dir(root)
+    return log_management.log_dir(root)
+
+
 def camilladsp_heartbeat_main(argv: Sequence[str]) -> int:
     """Register or remove the heartbeat task and write its stream wrapper."""
     parsed = _parse(
-        argv, ("--enabled", "--port", "--log-root"), optional=("--config-file",)
+        argv, ("--enabled", "--port"), optional=("--config-file", "--log-root")
     )
     if parsed is None:
         return 2
@@ -900,9 +909,7 @@ def camilladsp_heartbeat_main(argv: Sequence[str]) -> int:
     user_services.camilladsp_heartbeat_service(
         enabled=_flag(parsed["--enabled"]),
         tasks=_live_tasks(),
-        wrapper=lambda: _heartbeat_wrapper(
-            home, parsed, log_management.log_dir(Path(parsed["--log-root"]))
-        ),
+        wrapper=lambda: _heartbeat_wrapper(home, parsed, _log_root(parsed)),
         port=int(parsed["--port"]),
     )
     return 0

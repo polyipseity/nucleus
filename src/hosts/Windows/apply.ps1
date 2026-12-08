@@ -236,7 +236,6 @@ try {
 
 # any Sync-* module deploys a managed config.
 . (Join-Path -Path $resolvedModuleDir -ChildPath "Load-UserRegistry.ps1")
-. (Join-Path -Path $resolvedModuleDir -ChildPath "Invoke-LogManagement.ps1")
 . (Join-Path -Path $resolvedModuleDir -ChildPath "Resolve-Executable.ps1")
 # Load before the apply-time health re-arm, which calls Clear-HealthRecordAll.
 . (Join-Path -Path $resolvedModuleDir -ChildPath "ServiceHealth.ps1")
@@ -672,7 +671,7 @@ Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'symlink-manifest' -Ar
 $homeDir = $env:USERPROFILE
 Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'discord-music-rpc' -Arguments @('--enabled', "$EnableDiscordMusicRPCParity".ToLower())
 Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'camilladsp-service' -Arguments @('--enabled', "$EnableCamillaDSPServiceParity".ToLower(), '--home', $homeDir, '--port', "$camillaDSPPort")
-Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'camilladsp-heartbeat' -Arguments @('--enabled', "$EnableCamillaDSPHeartbeatServiceParity".ToLower(), '--port', "$camillaDSPPort", '--log-root', (Get-NucleusLogDir))
+Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'camilladsp-heartbeat' -Arguments @('--enabled', "$EnableCamillaDSPHeartbeatServiceParity".ToLower(), '--port', "$camillaDSPPort")
 Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'camilladsp-gui' -Arguments @('--enabled', "$EnableCamillaGUIServiceParity".ToLower(), '--home', $homeDir)
 Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'user-state' -Arguments @('autostart', '--repo-root', $repoRoot, '--enabled', "$EnableAppAutostartParity".ToLower())
 Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'user-state' -Arguments @('menu-bar', '--repo-root', $repoRoot, '--enabled', "$EnableMenuBarParity".ToLower())

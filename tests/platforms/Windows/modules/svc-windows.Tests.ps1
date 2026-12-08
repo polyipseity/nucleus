@@ -82,8 +82,6 @@ BeforeAll {
   # empirically), so every mocked command absent from non-Windows CI hosts needs
   # a stub definition first, log-management helpers sourced by svc.ps1 and
   # Windows-only cmdlets. Each Mock below overrides its stub.
-  function Get-NucleusLogDir { throw 'stub: Get-NucleusLogDir' }
-  function Get-NucleusSystemLogDir { throw 'stub: Get-NucleusSystemLogDir' }
   function Get-UserAutostartCommand { throw 'stub: Get-UserAutostartCommand' }
   # PSSA: these stubs intentionally shadow built-in cmdlets (Pester v5 cannot
   # Mock nonexistent commands) and are immediately replaced by Mock definitions;
@@ -168,8 +166,6 @@ BeforeAll {
   }
 
   # Mock external dependencies for log functions.
-  Mock Get-NucleusLogDir { return 'TestDrive:\nucleus\logs' }
-  Mock Get-NucleusSystemLogDir { return 'TestDrive:\nucleus\system-logs' }
   Mock Get-WinEvent { return @() }
   Mock ConvertTo-SanitizedText { process { $_ } }
   # Resolution enumerates scheduled tasks; an empty default keeps unrelated
