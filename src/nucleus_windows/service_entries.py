@@ -33,6 +33,7 @@ from nucleus_windows import (
     managed_links,
     managed_paths,
     post_apply,
+    qtpass,
     rv_packages,
     safe_delete_shims,
     shell_profile,
@@ -1290,6 +1291,28 @@ def harness_models_main(argv: Sequence[str]) -> int:
     except (
         harness_models.HarnessModelsError,
         managed_paths.ManagedPathError,
+        ValueError,
+    ) as error:
+        _error(str(error))
+        return 1
+    return 0
+
+
+def qtpass_main(argv: Sequence[str]) -> int:
+    """Write or remove each selected user's QtPass settings in their own hive."""
+    parsed = _parse(argv, ("--repo-root", "--enabled"))
+    if parsed is None:
+        return 2
+    repo_root = Path(parsed["--repo-root"])
+    try:
+        qtpass.converge(
+            _user_records(repo_root),
+            repo_root,
+            enabled=_flag(parsed["--enabled"]),
+        )
+    except (
+        config_resolve.ConfigResolveError,
+        qtpass.QtPassError,
         ValueError,
     ) as error:
         _error(str(error))

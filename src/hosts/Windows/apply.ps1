@@ -284,7 +284,6 @@ try {
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-CloudDriveCatalog.ps1")
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-DevRepoCatalog.ps1")
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-GitAndSshConfig.ps1")
-. (Join-Path -Path $userModuleDir -ChildPath "Sync-QtPassConfig.ps1")
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-LibreOfficeXcu.ps1")
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-HermesConfig.ps1")
 # editors/: VS Code configuration and workspace management.
@@ -677,7 +676,7 @@ Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'steamcmd' -Arguments 
 Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'app-configs' -Arguments @('--repo-root', $repoRoot, '--app', 'picard', '--enabled', "$EnablePicardParity".ToLower())
 # WHY: QtPass stores settings in platform-native stores (registry on Windows), so Method 1 (symlink) does not apply.
 # check-suppress:config-method: method 3 (merge) -- QtPass shared settings JSON source of truth shared with POSIX activation
-Sync-QtPassConfig -Enabled:$EnableQtPassParity -Users $selectedUserRecords -RepoRoot $repoRoot
+Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'qtpass' -Arguments @('--repo-root', $repoRoot, '--enabled', "$EnableQtPassParity".ToLower())
 # Default to false if devReposEnabled not yet set (user not in registry or no repos configured).
 if ($null -eq $EnableDevReposParity) {
   $EnableDevReposParity = $devReposEnabled
