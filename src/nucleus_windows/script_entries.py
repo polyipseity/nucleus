@@ -4,7 +4,7 @@ Each original lives in ``src/platforms/Windows/modules/scripts`` and is an entry
 point rather than a library: ``CamillaDSP-autoconfig.ps1`` supervises the audio
 processor, ``CamillaDSP-heartbeat-run.ps1`` sends the heartbeat's two streams to
 two files, ``LiteLLM-run.ps1`` publishes the AI key set and starts the gateway,
-and ``ReplicaSync-task-action.ps1`` runs the daily replica sync.
+and the replica-sync action runs the daily sync.
 
 Every function keeps the original's contract: the same arguments, the same child
 processes, and the same exit status. The status matters, because these are what
