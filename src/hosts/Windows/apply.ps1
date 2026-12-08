@@ -290,7 +290,6 @@ try {
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-HermesConfig.ps1")
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-HarnessModels.ps1")
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-SafeDelete.ps1")
-. (Join-Path -Path $userModuleDir -ChildPath "Sync-WinUserLanguageList.ps1")
 # editors/: VS Code configuration and workspace management.
 . (Join-Path -Path $editorsModuleDir -ChildPath "Set-VSCodeWorkspaceTrust.ps1")
 . (Join-Path -Path $editorsModuleDir -ChildPath "Set-PiProjectTrust.ps1")
@@ -741,7 +740,7 @@ Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'user-state' -Argument
 Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'user-state' -Arguments @('menu-bar', '--repo-root', $repoRoot, '--enabled', "$EnableMenuBarParity".ToLower())
 # Input parity: en-US + zh-HK Cangjie. Win+Space is the switch key because
 # Windows reserves it; single accepted deviation from Ctrl+Space (see module).
-Sync-WinUserLanguageList -Enabled:$true
+Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'input-language' -Arguments @('--enabled', 'true')
 Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'redis' -Arguments @('--repo-root', $repoRoot, '--enabled', 'true')
 Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'postgres' -Arguments @('--repo-root', $repoRoot, '--enabled', 'true')
 Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'replica-task' -Arguments @('--repo-root', $repoRoot, '--enabled', "$EnableCloudDrivesParity".ToLower())

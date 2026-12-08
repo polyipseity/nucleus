@@ -26,6 +26,7 @@ from nucleus_windows import (
     config_resolve,
     jellyfin_accounts,
     jellyfin_libraries,
+    language_list,
     link_declarations,
     log_management,
     managed_links,
@@ -62,6 +63,7 @@ __all__ = (
     "ensure_log_dir_main",
     "jellyfin_accounts_main",
     "jellyfin_libraries_main",
+    "language_list_main",
     "links_main",
     "litellm_main",
     "openssh_main",
@@ -1190,6 +1192,19 @@ def _symlinks(record: Mapping[str, JSON]) -> tuple[Mapping[str, JSON], ...]:
     )
 
 
+def language_list_main(argv: Sequence[str]) -> int:
+    """Rewrite the Windows input language list when it differs."""
+    parsed = _parse(argv, ("--enabled",))
+    if parsed is None:
+        return 2
+    try:
+        language_list.converge(enabled=_flag(parsed["--enabled"]))
+    except (RuntimeError, ValueError) as error:
+        _error(str(error))
+        return 1
+    return 0
+
+
 """Every service name this module dispatches to its own main."""
 _ENTRY_POINTS = {
     "agent-host-shell": agent_host_shell_main,
@@ -1205,6 +1220,7 @@ _ENTRY_POINTS = {
     "discord-music-rpc": discord_music_rpc_main,
     "ensure-log-dir": ensure_log_dir_main,
     "jellyfin-accounts": jellyfin_accounts_main,
+    "input-language": language_list_main,
     "jellyfin-libraries": jellyfin_libraries_main,
     "links": links_main,
     "litellm": litellm_main,
