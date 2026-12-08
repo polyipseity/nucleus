@@ -44,6 +44,7 @@ from nucleus_windows import (
     qtpass,
     rv_packages,
     safe_delete_shims,
+    service_health,
     setup_bun,
     setup_camilla,
     setup_cargo_binstall,
@@ -63,6 +64,7 @@ from nucleus_windows import (
     system_posture,
     system_services,
     user_configs,
+    user_registry,
     user_services,
     user_state,
     wallpapers,
@@ -1587,6 +1589,27 @@ def wallpapers_main(argv: Sequence[str]) -> int:
     return 0
 
 
+def user_registry_main(argv: Sequence[str]) -> int:
+    """Assemble the Windows user registry and print it as JSON."""
+    parsed = _parse(argv, ("--repo-root",))
+    if parsed is None:
+        return 2
+    return user_registry.main(("--repo-root", parsed["--repo-root"]))
+
+
+def service_health_main(argv: Sequence[str]) -> int:
+    """Clear every service health record, or report one instance."""
+    parsed = _parse(argv, (), optional=("--instance",))
+    if parsed is None:
+        return 2
+    instance = parsed.get("--instance")
+    if instance is None:
+        service_health.clear_all()
+        return 0
+    print(service_health.status(instance))
+    return 0
+
+
 def managed_services_main(argv: Sequence[str]) -> int:
     """Clear or repair the registry's service enable gates for one host."""
     parsed = _parse(
@@ -1915,6 +1938,7 @@ _ENTRY_POINTS = {
     "nucleus-app-shim": app_shim_main,
     "openssh": openssh_main,
     "post-apply": post_apply_main,
+    "service-health": service_health_main,
     "postgres": postgres_main,
     "power-policy": power_policy_main,
     "rdp": rdp_main,
@@ -1925,6 +1949,7 @@ _ENTRY_POINTS = {
     "steamcmd": steamcmd_main,
     "terminal-activation": terminal_activation_main,
     "user-configs": user_configs_main,
+    "user-registry": user_registry_main,
     "user-state": user_state_main,
     "watchdog": watchdog_main,
     "managed-services": managed_services_main,

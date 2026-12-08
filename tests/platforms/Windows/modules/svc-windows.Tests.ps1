@@ -176,10 +176,6 @@ BeforeAll {
   $Script:NucleusHost = 'Windows'
   $NucleusHost = $Script:NucleusHost
 
-  # Prefix-match instance resolution lives in its own module, mirroring
-  # src/scripts/lib/svc-instances.sh on POSIX.
-  . (Join-Path $PSScriptRoot '../../../../src/platforms/Windows/modules/Get-NucleusServiceInstance.ps1')
-
   # The module must be loaded before it can be mocked. An empty default keeps
   # unrelated tests order-independent (per-context Mocks replace it).
   Mock Get-NucleusConfiguredInstanceList { return @() }

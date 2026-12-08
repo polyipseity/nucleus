@@ -235,10 +235,7 @@ try {
 . (Join-Path -Path $resolvedModuleDir -ChildPath "ManagedPaths.ps1")
 
 # any Sync-* module deploys a managed config.
-. (Join-Path -Path $resolvedModuleDir -ChildPath "Load-UserRegistry.ps1")
 . (Join-Path -Path $resolvedModuleDir -ChildPath "Resolve-Executable.ps1")
-# Load before the apply-time health re-arm, which calls Clear-HealthRecordAll.
-. (Join-Path -Path $resolvedModuleDir -ChildPath "ServiceHealth.ps1")
 # secrets/: decryption, SOPS age key management, and secret materialization.
 # ConvertFrom-SshEd25519PublicKeyToAgePubKey must be loaded before any file that
 # calls it (Register-HostAgeKey, Invoke-SecretVerification).
@@ -326,7 +323,7 @@ $repoRoot = (Resolve-Path -Path (Join-Path -Path $PSScriptRoot -ChildPath "..\..
 $camillaDSPPort = (Get-Content -Raw (Join-Path -Path $repoRoot -ChildPath 'src/modules/services.json') | ConvertFrom-Json).camilladsp.network.websocket.port
 $script:ApplyHistoryRepoRoot = $repoRoot
 
-$userRegistry = & (Join-Path -Path $resolvedModuleDir -ChildPath "Load-UserRegistry.ps1") -RepoRoot $repoRoot
+$userRegistry = Get-NucleusServiceOutput -RepoRoot $repoRoot -Service 'user-registry' -Arguments @('--repo-root', $repoRoot) | ConvertFrom-Json -AsHashtable
 $registeredUserNames = @($userRegistry.users.name)
 $selectedUserRecords = @($userRegistry.users | Where-Object { $Users -contains $_.name })
 
@@ -660,7 +657,7 @@ if ($EnableCloudDrivesParity) {
 # record's boot id stops matching, so a blocked service would stay blocked even
 # though apply just restarted it. Mirrors the POSIX
 # home.activation.resetServiceHealth step in src/modules/cloud-drives.nix.
-Clear-HealthRecordAll
+Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'service-health' -Arguments @()
 # Ensure the log subdirectories exist before services start.
 Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'ensure-log-dir' -Arguments @('--services-json', (Join-Path -Path $repoRoot -ChildPath "src\modules\services.json"), '--repo-root', $repoRoot)
 Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'caddy' -Arguments @('--repo-root', $repoRoot, '--enabled', 'true')

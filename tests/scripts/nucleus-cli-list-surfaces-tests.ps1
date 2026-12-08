@@ -146,7 +146,7 @@ if (-not $IsWindows) {
 Write-Output "`n=== [4a] svc.ps1 registry filter ==="
 # WHY: Get-NucleusHostServiceEntries owns the registry filter now. Call that
 # function so the fixtures exercise the same code svc.ps1 uses on Windows.
-. (Join-Path $repoRoot 'src/platforms/Windows/modules/Get-NucleusServiceInstance.ps1')
+. (Join-Path $repoRoot 'src/platforms/Windows/modules/Supervisor-Schtask.ps1')
 # svc.ps1 owns the scope helper, but dot-sourcing a module into this suite does
 # not import svc.ps1's script scope. Load only that function from its source so
 # the fixture does not depend on a caller having defined it.
@@ -192,9 +192,7 @@ $moduleCopies = @(
   'src/platforms/Windows/modules/Invoke-LogManagement.ps1'
   'src/platforms/Windows/modules/Get-NucleusHostPlatform.ps1'
   'src/platforms/Windows/modules/Set-NucleusService.ps1'
-  'src/platforms/Windows/modules/Get-NucleusServiceInstance.ps1'
   'src/platforms/Windows/modules/Supervisor-Schtask.ps1'
-  'src/platforms/Windows/modules/ServiceHealth.ps1'
   'src/scripts/lib/ServiceLiveness.ps1'
 )
 if ($IsWindows) {

@@ -179,3 +179,44 @@ function Invoke-NucleusServiceCommand {
 
   Invoke-NucleusCommand -RepoRoot $RepoRoot -Command 'system/services' -Module 'nucleus_windows.service_entries' -EntryPoint 'run' -Arguments (@($Service) + $Arguments)
 }
+
+<#
+.SYNOPSIS
+  Run one service and capture its standard output instead of streaming it.
+
+.DESCRIPTION
+  A service that prints a document rather than converging state needs its output
+  as a value. Invoke-NucleusServiceCommand streams straight to the host, which is
+  right for a converge and useless for a query, so this returns the text and
+  leaves the caller to parse it.
+
+.PARAMETER RepoRoot
+  Absolute path to the nucleus repository root.
+
+.PARAMETER Service
+  Service whose output the caller wants.
+
+.PARAMETER Arguments
+  Remaining arguments passed after the service name.
+
+.OUTPUTS
+  The captured standard output, with no trailing newline.
+#>
+function Get-NucleusServiceOutput {
+  [CmdletBinding()]
+  param(
+    [Parameter(Mandatory)]
+    [string]$RepoRoot,
+
+    [Parameter(Mandatory)]
+    [string]$Service,
+
+    [string[]]$Arguments = @()
+  )
+
+  $captured = Invoke-NucleusCommand -RepoRoot $RepoRoot -Command 'system/services' -Module 'nucleus_windows.service_entries' -EntryPoint 'run' -Arguments (@($Service) + $Arguments)
+  if ($LASTEXITCODE -ne 0) {
+    throw "Get-NucleusServiceOutput: error: $Service failed (exit $LASTEXITCODE)"
+  }
+  return (@($captured) -join "`n").TrimEnd()
+}
