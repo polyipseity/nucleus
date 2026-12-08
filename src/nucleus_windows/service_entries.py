@@ -28,6 +28,7 @@ from nucleus_windows import (
     dev_repo_catalog,
     git_ssh_config,
     harness_models,
+    hermes_config,
     jellyfin_accounts,
     jellyfin_libraries,
     language_list,
@@ -512,7 +513,7 @@ def _text(value: JSON, key: str) -> str:
 
 
 def _jellyfin(
-    argv: Sequence[str], name: str
+    argv: Sequence[str], name: str, *, user: bool = False
 ) -> tuple[dict[str, str] | None, Path | None]:
     """Parse the arguments the two Jellyfin entry points share."""
     parsed = _parse(
@@ -524,7 +525,7 @@ def _jellyfin(
             "--sops-exe",
             "--primary-ssh-key-path",
         ),
-        optional=("--base-url",),
+        optional=("--base-url", "--user") if user else ("--base-url",),
     )
     if parsed is None:
         return None, None
@@ -1467,6 +1468,38 @@ def git_ssh_main(argv: Sequence[str]) -> int:
     return 0
 
 
+def hermes_config_main(argv: Sequence[str]) -> int:
+    """Converge one user's Hermes profile, its skills, and its autostart."""
+    parsed, repo_root = _jellyfin(argv, "hermes-config", user=True)
+    if parsed is None or repo_root is None:
+        return 2
+    user = parsed.get("--user")
+    if user is None:
+        _error("hermes-config: --user is required")
+        return 2
+    environment = os.environ
+    home = environment.get("USERPROFILE") or environment.get("HOME")
+    if not home:
+        _error("hermes-config: neither USERPROFILE nor HOME is set")
+        return 1
+    try:
+        hermes_config.converge(
+            Path(home),
+            repo_root,
+            user,
+            enabled=_flag(parsed["--enabled"]),
+        )
+    except (
+        hermes_config.HermesError,
+        config_deploy.ConfigDeployError,
+        config_resolve.ConfigResolveError,
+        ValueError,
+    ) as error:
+        _error(str(error))
+        return 1
+    return 0
+
+
 """Every service name this module dispatches to its own main."""
 _ENTRY_POINTS = {
     "agent-host-shell": agent_host_shell_main,
@@ -1485,6 +1518,7 @@ _ENTRY_POINTS = {
     "ensure-log-dir": ensure_log_dir_main,
     "jellyfin-accounts": jellyfin_accounts_main,
     "git-ssh": git_ssh_main,
+    "hermes-config": hermes_config_main,
     "harness-models": harness_models_main,
     "input-language": language_list_main,
     "jellyfin-libraries": jellyfin_libraries_main,

@@ -281,7 +281,6 @@ try {
 . (Join-Path -Path $setupModuleDir -ChildPath "Invoke-SourceBuild.ps1")
 . (Join-Path -Path $setupModuleDir -ChildPath "Invoke-UvSetup.ps1")
 # user/: per-user home convergence (git/SSH, shell, agents, dev repos, apps).
-. (Join-Path -Path $userModuleDir -ChildPath "Sync-HermesConfig.ps1")
 # editors/: VS Code configuration and workspace management.
 . (Join-Path -Path $editorsModuleDir -ChildPath "Set-VSCodeWorkspaceTrust.ps1")
 . (Join-Path -Path $editorsModuleDir -ChildPath "Set-PiProjectTrust.ps1")
@@ -691,7 +690,7 @@ Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'user-configs' -Argume
 Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'user-configs' -Arguments @('--repo-root', $repoRoot, '--config', 'direnv', '--enabled', "$EnableShellParity".ToLower(), '--user', $sessionUser)
 Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'user-configs' -Arguments @('--repo-root', $repoRoot, '--config', 'starship', '--enabled', "$EnableShellParity".ToLower(), '--user', $sessionUser)
 Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'user-configs' -Arguments @('--repo-root', $repoRoot, '--config', 'srt', '--enabled', 'true', '--user', $sessionUser)
-Sync-HermesConfig -Enabled:$true -User $sessionUser -RepoRoot $repoRoot
+Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'hermes-config' -Arguments @('--repo-root', $repoRoot, '--user', $sessionUser, '--enabled', 'true', '--gpg-exe', $gpgExe, '--host-key-path', "$env:ProgramData\ssh\ssh_host_ed25519_key", '--sops-exe', $sopsExe, '--primary-ssh-key-path', $primarySshKeyPath)
 # Nucleus command shims on the managed PATH so `nucleus-*` commands resolve by
 # bare name from user processes and harness hooks.
 Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'nucleus-app-shim' -Arguments @('--repo-root', $repoRoot, '--enabled', "$EnableHarnessBridgeParity".ToLower())
