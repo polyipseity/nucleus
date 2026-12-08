@@ -1,6 +1,5 @@
 """The Windows input language list and the comparison that gates its rewrite."""
 
-
 import pytest
 
 from nucleus.core import process
@@ -19,7 +18,10 @@ def _completed(ok: bool, stdout: str = "") -> process.Completed:
 
 def test_the_desired_list_is_english_then_cangjie(tmp_path):
     """The list this host should carry is fixed, in order."""
-    assert [language.tag for language in language_list.DESIRED] == ["en-US", "zh-Hant-HK"]
+    assert [language.tag for language in language_list.DESIRED] == [
+        "en-US",
+        "zh-Hant-HK",
+    ]
     assert language_list.DESIRED[1].tips == (language_list._CANGJIE_TIP,)
 
 
