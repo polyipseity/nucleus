@@ -37,6 +37,7 @@ from nucleus_windows import (
     log_management,
     managed_links,
     managed_paths,
+    misc,
     post_apply,
     pwsh_module_removal,
     qtpass,
@@ -1794,6 +1795,44 @@ def secrets_main(argv: Sequence[str]) -> int:
         ValueError,
         OSError,
     ) as error:
+        _error(str(error))
+        return 1
+    return 0
+
+
+def misc_main(argv: Sequence[str]) -> int:
+    """Run the residual helper ``--name`` selects."""
+    parsed = _parse(
+        argv,
+        ("--name",),
+        optional=("--user-home", "--enabled", "--catalog", "--dry-run"),
+    )
+    if parsed is None:
+        return 2
+    try:
+        match parsed["--name"]:
+            case "hub":
+                home = parsed.get("--user-home")
+                if home is None:
+                    _error("misc: --user-home is required for the hub")
+                    return 2
+                misc.create_hub(
+                    Path(home), dry_run=_flag(parsed.get("--dry-run", "false"))
+                )
+            case "archiving":
+                if not misc.check_archiving_stack():
+                    return 1
+            case "key-specs":
+                catalog = parsed.get("--catalog")
+                if catalog is None:
+                    _error("misc: --catalog is required for the key specs")
+                    return 2
+                for spec in misc.litellm_key_specs(Path(catalog)):
+                    print(f"{spec.name}\t{spec.env_var}")
+            case _:
+                _error(f"misc: unknown helper: {parsed['--name']}")
+                return 2
+    except (misc.MiscError, KeyError, ValueError, OSError) as error:
         _error(str(error))
         return 1
     return 0

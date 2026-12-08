@@ -236,12 +236,10 @@ try {
 
 # Config helpers (Deploy-WritableSymlink, Resolve-UserConfigSource) load before
 # any Sync-* module deploys a managed config.
-. (Join-Path -Path $resolvedModuleDir -ChildPath "New-NucleusHub.ps1")
 . (Join-Path -Path $resolvedModuleDir -ChildPath "ConfigHelpers.ps1")
 . (Join-Path -Path $resolvedModuleDir -ChildPath "Load-UserRegistry.ps1")
 . (Join-Path -Path $resolvedModuleDir -ChildPath "Invoke-LogManagement.ps1")
 . (Join-Path -Path $resolvedModuleDir -ChildPath "Resolve-Executable.ps1")
-. (Join-Path -Path $resolvedModuleDir -ChildPath "Test-ArchivingStack.ps1")
 # Load before the apply-time health re-arm, which calls Clear-HealthRecordAll.
 . (Join-Path -Path $resolvedModuleDir -ChildPath "ServiceHealth.ps1")
 # Registry-driven enable gates run before DSC and are repaired after the
@@ -416,7 +414,7 @@ foreach ($user in $Users) {
     Write-NucleusWarning -CommandName 'apply' "skipping hub creation for '$user': homeDirectory not found in registry."
     continue
   }
-  New-NucleusHub -UserHome $userRecord.homeDirectory
+  Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'misc' -Arguments @('--name', 'hub', '--user-home', $userRecord.homeDirectory)
 }
 
 if ($EnableSecretsParity) {
