@@ -33,6 +33,7 @@ from nucleus_windows import (
     managed_paths,
     post_apply,
     rv_packages,
+    safe_delete_shims,
     skill_manifests,
     superpowers,
     symlink_manifest,
@@ -758,6 +759,19 @@ def artifacts_main(argv: Sequence[str]) -> int:
     return 0
 
 
+def _profile(environ: Mapping[str, str]) -> Path:
+    """Return the profile the ``.local`` shim directory hangs below.
+
+    Raises:
+        KeyError: When neither variable names the profile, so the shims never land
+            in an invented directory.
+    """
+    home = environ.get("USERPROFILE") or environ.get("HOME")
+    if not home:
+        raise KeyError("neither USERPROFILE nor HOME is set, so the profile is unknown")
+    return Path(home)
+
+
 def _user_root(environ: Mapping[str, str]) -> Path:
     """Return the nucleus USER root the artifacts are deployed under."""
     local_app_data = environ.get("LOCALAPPDATA")
@@ -1200,6 +1214,27 @@ def language_list_main(argv: Sequence[str]) -> int:
     try:
         language_list.converge(enabled=_flag(parsed["--enabled"]))
     except (RuntimeError, ValueError) as error:
+        _error(str(error))
+        return 1
+    return 0
+
+
+def safe_delete_main(argv: Sequence[str]) -> int:
+    """Deploy or remove the ``rip`` shims and the manifest the filter reads."""
+    parsed = _parse(argv, ("--repo-root", "--enabled"))
+    if parsed is None:
+        return 2
+    try:
+        safe_delete_shims.converge(
+            Path(parsed["--repo-root"]),
+            _user_root(os.environ),
+            _profile(os.environ),
+            enabled=_flag(parsed["--enabled"]),
+        )
+    except (
+        managed_paths.ManagedPathError,
+        safe_delete_shims.SafeDeleteError,
+    ) as error:
         _error(str(error))
         return 1
     return 0
