@@ -38,10 +38,20 @@ from nucleus_windows import (
     managed_links,
     managed_paths,
     post_apply,
+    pwsh_module_removal,
     qtpass,
     rv_packages,
     safe_delete_shims,
+    setup_bun,
+    setup_camilla,
+    setup_cargo_binstall,
+    setup_harness_python,
     setup_misc,
+    setup_pi,
+    setup_rustup,
+    setup_scoop,
+    setup_source_build,
+    setup_uv,
     shell_profile,
     skill_manifests,
     superpowers,
@@ -56,6 +66,14 @@ from nucleus_windows import (
     wallpapers,
     winget_configuration,
     winget_dsc,
+)
+from nucleus_windows.editors import (
+    cursor_manifest,
+    pi_trust,
+    vscode_config,
+    vscode_extension_manifest,
+    vscode_setting_manifest,
+    vscode_trust,
 )
 from nucleus_windows.secrets import decrypt as secrets_decrypt
 
@@ -1584,6 +1602,127 @@ def _prek_run(
     """Run one prek invocation from ``cwd`` and answer its status."""
     completed = process.run((program, *arguments), cwd=Path(cwd), check=False)
     return setup_misc._Result(ok=completed.ok, returncode=completed.returncode)
+
+
+def editors_main(argv: Sequence[str]) -> int:
+    """Converge every managed editor surface from one named flag."""
+    parsed = _parse(
+        argv,
+        ("--repo-root",),
+        optional=(
+            "--enabled",
+            "--username",
+            "--vscode-config",
+            "--vscode-extensions",
+            "--cursor-extensions",
+            "--vscode-settings",
+            "--vscode-trust",
+            "--pi-trust",
+        ),
+    )
+    if parsed is None:
+        return 2
+    repo_root = Path(parsed["--repo-root"])
+    if not repo_root.is_dir():
+        _error(f"editors: RepoRoot does not exist: {repo_root}")
+        return 2
+    enabled = _flag(parsed.get("--enabled", "true"))
+    try:
+        if _flag(parsed.get("--vscode-config", "false")):
+            vscode_config.sync_vscode_config(
+                repo_root=repo_root,
+                enabled=enabled,
+                username=parsed.get("--username"),
+            )
+        if _flag(parsed.get("--vscode-extensions", "false")):
+            vscode_extension_manifest.sync_vscode_extension_manifest(
+                repo_root=repo_root, enabled=enabled
+            )
+        if _flag(parsed.get("--cursor-extensions", "false")):
+            cursor_manifest.sync_cursor_extension_manifest(
+                repo_root=repo_root, enabled=enabled
+            )
+        if _flag(parsed.get("--vscode-settings", "false")):
+            vscode_setting_manifest.sync_vscode_setting_manifest(enabled=enabled)
+        if _flag(parsed.get("--vscode-trust", "false")):
+            vscode_trust.set_vscode_workspace_trust(
+                repo_root=repo_root, enabled=enabled
+            )
+        if _flag(parsed.get("--pi-trust", "false")):
+            pi_trust.set_pi_project_trust(repo_root=repo_root, enabled=enabled)
+    except (
+        vscode_config.VSCodeConfigError,
+        vscode_extension_manifest.ExtensionManifestError,
+        vscode_setting_manifest.VSCodeSettingManifestError,
+        ValueError,
+        OSError,
+    ) as error:
+        _error(str(error))
+        return 1
+    return 0
+
+
+def setup_main(argv: Sequence[str]) -> int:
+    """Run the provisioning step ``--name`` selects, in the apply's order."""
+    parsed = _parse(
+        argv,
+        ("--name", "--repo-root"),
+        optional=("--user", "--lockfile-path"),
+    )
+    if parsed is None:
+        return 2
+    repo_root = Path(parsed["--repo-root"])
+    if not repo_root.is_dir():
+        _error(f"setup: RepoRoot does not exist: {repo_root}")
+        return 2
+    lockfile = parsed.get("--lockfile-path")
+    try:
+        match parsed["--name"]:
+            case "rustup":
+                setup_rustup.setup_rustup(
+                    user=parsed.get("--user"), repo_root=repo_root
+                )
+            case "scoop":
+                setup_scoop.setup_scoop(repo_root=repo_root)
+            case "cargo-binstall":
+                setup_cargo_binstall.setup_cargo_binstall(repo_root=repo_root)
+            case "bun":
+                setup_bun.setup_bun(repo_root=repo_root)
+            case "pi":
+                setup_pi.setup_pi(repo_root=repo_root)
+            case "uv":
+                setup_uv.setup_uv(repo_root=repo_root)
+            case "harness-python":
+                setup_harness_python.setup_harness_python(
+                    lockfile_path=Path(lockfile) if lockfile is not None else None
+                )
+            case "pwsh-modules":
+                _pwsh_modules(lockfile)
+            case "camilladsp":
+                setup_camilla.install_dsp(repo_root=repo_root)
+            case "camillagui":
+                setup_camilla.install_gui(repo_root=repo_root)
+            case "source-builds":
+                setup_source_build.setup_source_build(repo_root=repo_root)
+            case _:
+                _error(f"setup: unknown step: {parsed['--name']}")
+                return 2
+    except (
+        setup_pi.PiSetupError,
+        setup_harness_python.HarnessPythonSetupError,
+        pwsh_module_removal.PwshModuleRemovalError,
+        ValueError,
+        OSError,
+    ) as error:
+        _error(str(error))
+        return 1
+    return 0
+
+
+def _pwsh_modules(lockfile: str | None) -> None:
+    """Install every PSGallery module the lockfile pins."""
+    del lockfile
+    pwsh_module_removal.invoke_powershell_module_setup()
 
 
 """Every service name this module dispatches to its own main."""

@@ -220,8 +220,6 @@ $EnableHarnessModelsParity = -not $noUserStateParity
 $EnableRvPackagesParity = -not $noUserStateParity
 
 $secretsModuleDir = Join-Path -Path $resolvedModuleDir -ChildPath "secrets"
-$setupModuleDir = Join-Path -Path $resolvedModuleDir -ChildPath "setup"
-$editorsModuleDir = Join-Path -Path $resolvedModuleDir -ChildPath "editors"
 
 
 . (Join-Path -Path $PSScriptRoot -ChildPath "..\..\scripts\lib\apply-history.ps1")
@@ -265,25 +263,8 @@ try {
 # system/: machine-level services and infrastructure (WinGet, SSH host, RDP, power, AI).
 . (Join-Path -Path $resolvedModuleDir -ChildPath "Invoke-NucleusCommand.ps1")
 # setup/: one-time or infrequent toolchain provisioning (Scoop, Bun, Cargo, prek, PowerShell modules).
-. (Join-Path -Path $setupModuleDir -ChildPath "Invoke-BunSetup.ps1")
-. (Join-Path -Path $setupModuleDir -ChildPath "Invoke-CamillaDSPSetup.ps1")
-. (Join-Path -Path $setupModuleDir -ChildPath "Invoke-CamillaGUISetup.ps1")
-. (Join-Path -Path $setupModuleDir -ChildPath "Invoke-CargoBinstallSetup.ps1")
-. (Join-Path -Path $setupModuleDir -ChildPath "Invoke-HarnessPythonSetup.ps1")
-. (Join-Path -Path $setupModuleDir -ChildPath "Invoke-PiSetup.ps1")
-. (Join-Path -Path $setupModuleDir -ChildPath "Invoke-PowerShellModuleSetup.ps1")
-. (Join-Path -Path $setupModuleDir -ChildPath "Invoke-RustupSetup.ps1")
-. (Join-Path -Path $setupModuleDir -ChildPath "Invoke-ScoopSetup.ps1")
-. (Join-Path -Path $setupModuleDir -ChildPath "Invoke-SourceBuild.ps1")
-. (Join-Path -Path $setupModuleDir -ChildPath "Invoke-UvSetup.ps1")
 # user/: per-user home convergence (git/SSH, shell, agents, dev repos, apps).
 # editors/: VS Code configuration and workspace management.
-. (Join-Path -Path $editorsModuleDir -ChildPath "Set-VSCodeWorkspaceTrust.ps1")
-. (Join-Path -Path $editorsModuleDir -ChildPath "Set-PiProjectTrust.ps1")
-. (Join-Path -Path $editorsModuleDir -ChildPath "Sync-VSCodeExtensionManifest.ps1")
-. (Join-Path -Path $editorsModuleDir -ChildPath "Sync-CursorExtensionManifest.ps1")
-. (Join-Path -Path $editorsModuleDir -ChildPath "Sync-VSCodeSettingManifest.ps1")
-. (Join-Path -Path $editorsModuleDir -ChildPath "Sync-VSCodeConfig.ps1")
 # wallpapers/: wallpaper materialization and stale-file cleanup.
 
 # Load the user registry from src/users/ domain files, which defines every user
@@ -555,11 +536,11 @@ wevtutil sl Application /ms:209715200 2>$null  # check-suppress:suppression_doc:
 # rustup runs after WinGet DSC installs Rustlang.Rustup, and before
 # Invoke-CargoBinstallSetup so the stable toolchain and its cargo binary exist
 # for the compilation fallback.
-Invoke-RustupSetup -User $sessionUser -RepoRoot $repoRoot
-Invoke-ScoopSetup
+Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'setup' -Arguments @('--repo-root', $repoRoot, '--name', 'rustup', '--user', $sessionUser)
+Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'setup' -Arguments @('--repo-root', $repoRoot, '--name', 'scoop')
 # After Invoke-ScoopSetup installs cargo-binstall and prepends the shims
 # directory to PATH.
-Invoke-CargoBinstallSetup
+Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'setup' -Arguments @('--repo-root', $repoRoot, '--name', 'cargo-binstall')
 # After WinGet DSC installs Oven-sh.Bun; WinGet updates the persisted User or
 # Machine PATH, while this elevated process still carries its startup PATH.
 # Resolve the installed executable first so bun setup, and the pi setup that
@@ -571,24 +552,24 @@ if ($EnableBunParity) {
   }
   Add-NucleusPathEntry -Path (Split-Path -Parent $bunExecutable) -Position Prepend
   # Invoke-BunSetup prepends ~/.bun/bin to PATH for this session.
-  Invoke-BunSetup
+  Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'setup' -Arguments @('--repo-root', $repoRoot, '--name', 'bun')
 }
 # pi itself is a bun global package, so this runs after Invoke-BunSetup made
 # the pi CLI reachable.
 if ($EnablePiExtensionsParity) {
-  Invoke-PiSetup
+  Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'setup' -Arguments @('--repo-root', $repoRoot, '--name', 'pi')
 }
 # After WinGet DSC installs astral-sh.uv; Invoke-UvSetup appends ~/.local/bin
 # to PATH for this session.
-Invoke-UvSetup
+Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'setup' -Arguments @('--repo-root', $repoRoot, '--name', 'uv')
 # The harness resolver reads YAML through this venv before the harness-models step runs.
-Invoke-HarnessPythonSetup
+Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'setup' -Arguments @('--repo-root', $repoRoot, '--name', 'harness-python')
 # PowerShell modules: pinned versions for DSC validation and code hygiene.
-Invoke-PowerShellModuleSetup
-Invoke-CamillaDSPSetup
+Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'setup' -Arguments @('--repo-root', $repoRoot, '--name', 'pwsh-modules')
+Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'setup' -Arguments @('--repo-root', $repoRoot, '--name', 'camilladsp')
 # camillagui-backend prebuilt bundle (same rationale as CamillaDSP).
-Invoke-CamillaGUISetup
-Invoke-SourceBuild
+Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'setup' -Arguments @('--repo-root', $repoRoot, '--name', 'camillagui')
+Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'setup' -Arguments @('--repo-root', $repoRoot, '--name', 'source-builds')
 
 Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'setup-misc' -Arguments @('--home', $HOME, '--enabled', 'true', '--repository', $repoRoot, '--prek-exe', $prekExe)
 
@@ -637,12 +618,12 @@ Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'agents-skill-manifest
 Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'links' -Arguments @('--repo-root', $repoRoot, '--user', $sessionUser, '--label', 'pi-agent-config', '--enabled', "$EnablePiExtensionsParity".ToLower())
 Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'clawhub-skill-manifest' -Arguments @('--repo-root', $repoRoot, '--user', $sessionUser, '--enabled', "$EnableAgentsClawHubSkillsParity".ToLower())
 Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'links' -Arguments @('--repo-root', $repoRoot, '--user', $sessionUser, '--label', 'cursor-config', '--enabled', "$EnableAgentsConfigParity".ToLower())
-Sync-VSCodeConfig -RepoRoot $repoRoot -Enabled:$EnableVsCodeSettingsParity -Username $sessionUser
-Sync-VSCodeExtensionManifest -Enabled:$EnableVsCodeExtensionsParity
-Sync-CursorExtensionManifest -Enabled:$EnableVsCodeExtensionsParity
+Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'editors' -Arguments @('--repo-root', $repoRoot, '--enabled', "$EnableVsCodeSettingsParity", '--username', $sessionUser, '--vscode-config', 'true')
+Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'editors' -Arguments @('--repo-root', $repoRoot, '--enabled', "$EnableVsCodeExtensionsParity", '--vscode-extensions', 'true')
+Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'editors' -Arguments @('--repo-root', $repoRoot, '--enabled', "$EnableVsCodeExtensionsParity", '--cursor-extensions', 'true')
 Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'setup-misc' -Arguments @('--home', $HOME, '--enabled', "$EnableDevDirectoryParity")
-Set-VSCodeWorkspaceTrust -Enabled:$EnableVsCodeWorkspaceTrustParity
-Set-PiProjectTrust -Enabled:$EnablePiProjectTrustParity
+Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'editors' -Arguments @('--repo-root', $repoRoot, '--enabled', "$EnableVsCodeWorkspaceTrustParity", '--vscode-trust', 'true')
+Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'editors' -Arguments @('--repo-root', $repoRoot, '--enabled', "$EnablePiProjectTrustParity", '--pi-trust', 'true')
 Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'git-ssh' -Arguments @('--repo-root', $repoRoot, '--host', $env:NUCLEUS_HOST, '--enabled', "$EnableGitSshParity".ToLower(), '--system-drive', $env:SystemDrive)
 # check-suppress:config-method: method 3 (merge) -- LibreOffice owns registrymodifications.xcu and
 # overwrites it on exit. A symlink would be replaced. Merge injects managed

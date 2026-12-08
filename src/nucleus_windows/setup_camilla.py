@@ -101,6 +101,7 @@ _DSP_CONFIG_SOURCE = (
 )
 
 """The repository config the camillagui-backend symlink points at."""
+# check-suppress:config-method: method 1 (writable symlink)
 _GUI_CONFIG_SOURCE = (
     "src",
     "modules",
