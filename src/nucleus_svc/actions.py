@@ -22,6 +22,7 @@ from nucleus_svc import (
 from nucleus_svc import (
     registry as registry_module,
 )
+from nucleus_windows import host_services
 
 """Public API of this module."""
 __all__ = (
@@ -56,6 +57,8 @@ def warning(action: str, entry: Mapping[str, jsonio.JSON], enabled: bool | None)
             "the service is not enabled, so it will not start on its own; "
             "use --enable to enable it"
         )
+    if svc_type in host_services.SERVICE_TYPES:
+        return host_services.warning(action, entry, enabled)
     return ""
 
 
@@ -78,6 +81,8 @@ def perform(
             return _launchd(action, name, entry, mount, stop_disable)
         case "nixos-systemctl":
             return _systemd(action, name, entry, stop_disable)
+        case "windows-native" | "windows-schtask" | "windows-user-autostart":
+            return host_services.action(entry, action)
         case other:
             print(f'{{"error":"unsupported service type: {other}"}}')
             return False

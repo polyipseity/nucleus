@@ -14,6 +14,7 @@ from collections.abc import Mapping, Sequence
 
 from nucleus.core import jsonio, process
 from nucleus_svc import console, context, entries, health, timing
+from nucleus_windows import host_services
 
 """Public API of this module."""
 __all__ = (
@@ -249,6 +250,8 @@ def status(name: str, entry: Mapping[str, jsonio.JSON]) -> dict[str, jsonio.JSON
             platform = _macos_status(entry, svc_id)
         case "nixos-systemctl":
             platform = _systemd_status(entry, svc_id)
+        case "windows-native" | "windows-schtask" | "windows-user-autostart":
+            platform = host_services.status(entry)
         case _:
             platform = {
                 "status": "unknown",
@@ -302,6 +305,11 @@ def diagnostic(entry: Mapping[str, jsonio.JSON]) -> str:
                 if "Active: " in line:
                     return line.split("Active: ", 1)[1]
             return "unreadable"
+        case "windows-native" | "windows-schtask" | "windows-user-autostart":
+            state = host_services.status(entry).get("state")
+            return (
+                f"state={state}" if isinstance(state, str) and state else "unreadable"
+            )
         case _:
             return "unreadable"
 
