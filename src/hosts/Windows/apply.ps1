@@ -282,7 +282,6 @@ try {
 . (Join-Path -Path $setupModuleDir -ChildPath "Invoke-UvSetup.ps1")
 # user/: per-user home convergence (git/SSH, shell, agents, dev repos, apps).
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-GitAndSshConfig.ps1")
-. (Join-Path -Path $userModuleDir -ChildPath "Sync-LibreOfficeXcu.ps1")
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-HermesConfig.ps1")
 # editors/: VS Code configuration and workspace management.
 . (Join-Path -Path $editorsModuleDir -ChildPath "Set-VSCodeWorkspaceTrust.ps1")
@@ -657,7 +656,7 @@ Sync-GitAndSshConfig -Enabled:$EnableGitSshParity -Users $Users
 # check-suppress:config-method: method 3 (merge) -- LibreOffice owns registrymodifications.xcu and
 # overwrites it on exit. A symlink would be replaced. Merge injects managed
 # entries while preserving user-configured settings outside managed keys.
-Sync-LibreOfficeXcu -Enabled:$EnableLibreOfficeParity -Users $selectedUserRecords -RepoRoot $repoRoot
+Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'libreoffice' -Arguments @('--repo-root', $repoRoot, '--enabled', "$EnableLibreOfficeParity".ToLower())
 Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'app-configs' -Arguments @('--repo-root', $repoRoot, '--app', 'obsidian', '--enabled', "$EnableObsidianParity".ToLower())
 # check-suppress:config-method: method 3 (merge) -- RimSort owns settings.json and writes theme, sorting,
 # and window state into it. A symlink would let app-owned writes reach the

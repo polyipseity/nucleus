@@ -30,6 +30,7 @@ from nucleus_windows import (
     jellyfin_accounts,
     jellyfin_libraries,
     language_list,
+    libreoffice,
     link_declarations,
     log_management,
     managed_links,
@@ -71,6 +72,7 @@ __all__ = (
     "ensure_log_dir_main",
     "jellyfin_accounts_main",
     "jellyfin_libraries_main",
+    "libreoffice_main",
     "language_list_main",
     "links_main",
     "litellm_main",
@@ -1405,6 +1407,27 @@ def _record(repo_root: Path, user: str) -> Mapping[str, JSON]:
     raise ValueError(f"no user record is named {user!r}")
 
 
+def libreoffice_main(argv: Sequence[str]) -> int:
+    """Merge or remove each user's managed LibreOffice profile entries."""
+    parsed = _parse(argv, ("--repo-root", "--enabled"))
+    if parsed is None:
+        return 2
+    try:
+        libreoffice.converge(
+            _user_records(Path(parsed["--repo-root"])),
+            Path(parsed["--repo-root"]),
+            enabled=_flag(parsed["--enabled"]),
+        )
+    except (
+        libreoffice.LibreOfficeError,
+        config_resolve.ConfigResolveError,
+        ValueError,
+    ) as error:
+        _error(str(error))
+        return 1
+    return 0
+
+
 """Every service name this module dispatches to its own main."""
 _ENTRY_POINTS = {
     "agent-host-shell": agent_host_shell_main,
@@ -1425,6 +1448,7 @@ _ENTRY_POINTS = {
     "harness-models": harness_models_main,
     "input-language": language_list_main,
     "jellyfin-libraries": jellyfin_libraries_main,
+    "libreoffice": libreoffice_main,
     "links": links_main,
     "litellm": litellm_main,
     "nucleus-app-shim": app_shim_main,
