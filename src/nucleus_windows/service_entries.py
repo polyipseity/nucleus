@@ -22,8 +22,10 @@ from nucleus_windows import (
     app_shim,
     artifacts,
     caddy_service,
+    cloud_drive_catalog,
     config_deploy,
     config_resolve,
+    dev_repo_catalog,
     harness_models,
     jellyfin_accounts,
     jellyfin_libraries,
@@ -60,6 +62,8 @@ __all__ = (
     "artifacts_main",
     "caddy_ca_main",
     "caddy_main",
+    "cloud_drives_main",
+    "dev_repos_main",
     "camilladsp_gui_main",
     "camilladsp_heartbeat_main",
     "camilladsp_service_main",
@@ -1320,11 +1324,94 @@ def qtpass_main(argv: Sequence[str]) -> int:
     return 0
 
 
+def dev_repos_main(argv: Sequence[str]) -> int:
+    """Provision every declared development repository below ``~/dev``."""
+    parsed = _parse(argv, ("--repo-root", "--user", "--enabled"))
+    if parsed is None:
+        return 2
+    repo_root = Path(parsed["--repo-root"])
+    try:
+        record = _record(repo_root, parsed["--user"])
+        dev_repo_catalog.converge(
+            Path(_text(record, "homeDirectory")),
+            _declared(record, "devRepositories"),
+            enabled=_flag(parsed["--enabled"]),
+        )
+    except (dev_repo_catalog.CatalogError, ValueError) as error:
+        _error(str(error))
+        return 1
+    return 0
+
+
+def cloud_drives_main(argv: Sequence[str]) -> int:
+    """Create each user's mount and replica directories and register the tasks."""
+    parsed = _parse(argv, ("--repo-root", "--enabled"))
+    if parsed is None:
+        return 2
+    repo_root = Path(parsed["--repo-root"])
+    logs = _user_root(os.environ) / "logs"
+    try:
+        for record in _user_records(repo_root):
+            declared = record.get("cloudDrives")
+            if not isinstance(declared, Mapping):
+                continue
+            cloud_drive_catalog.converge(
+                Path(_text(record, "homeDirectory")),
+                cast("Mapping[str, JSON]", declared),
+                repo_root,
+                Path(_rclone_dir()),
+                logs=logs,
+                cloud_drive_dir=_user_root(os.environ) / "cloud-drive",
+            )
+    except (
+        cloud_drive_catalog.CloudDriveError,
+        managed_paths.ManagedPathError,
+        ValueError,
+    ) as error:
+        _error(str(error))
+        return 1
+    return 0
+
+
+def _rclone_dir() -> str:
+    """Return the directory holding ``rclone``, which the wrapper prepends."""
+    found = shutil.which("rclone")
+    if found is None:
+        raise ValueError("rclone not found on PATH; install it and re-apply")
+    return str(Path(found).parent)
+
+
+def _declared(record: Mapping[str, JSON], key: str) -> tuple[Mapping[str, JSON], ...]:
+    """Return the object rows one user record declares under ``key``."""
+    value = record.get(key)
+    if not isinstance(value, list):
+        return ()
+    return tuple(
+        cast("Mapping[str, JSON]", row)
+        for row in cast("list[JSON]", value)
+        if isinstance(row, Mapping)
+    )
+
+
+def _record(repo_root: Path, user: str) -> Mapping[str, JSON]:
+    """Return one user's registry record.
+
+    Raises:
+        ValueError: When no record carries that name.
+    """
+    for record in _user_records(repo_root):
+        if _text(record, "name") == user:
+            return record
+    raise ValueError(f"no user record is named {user!r}")
+
+
 """Every service name this module dispatches to its own main."""
 _ENTRY_POINTS = {
     "agent-host-shell": agent_host_shell_main,
     "artifacts": artifacts_main,
     "caddy": caddy_main,
+    "cloud-drives": cloud_drives_main,
+    "dev-repos": dev_repos_main,
     "app-configs": app_configs_main,
     "agents-skill-manifest": skills_main,
     "clawhub-skill-manifest": clawhub_skills_main,

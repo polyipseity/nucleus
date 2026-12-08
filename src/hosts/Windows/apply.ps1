@@ -281,8 +281,6 @@ try {
 . (Join-Path -Path $setupModuleDir -ChildPath "Invoke-SourceBuild.ps1")
 . (Join-Path -Path $setupModuleDir -ChildPath "Invoke-UvSetup.ps1")
 # user/: per-user home convergence (git/SSH, shell, agents, dev repos, apps).
-. (Join-Path -Path $userModuleDir -ChildPath "Sync-CloudDriveCatalog.ps1")
-. (Join-Path -Path $userModuleDir -ChildPath "Sync-DevRepoCatalog.ps1")
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-GitAndSshConfig.ps1")
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-LibreOfficeXcu.ps1")
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-HermesConfig.ps1")
@@ -684,7 +682,7 @@ if ($null -eq $EnableDevReposParity) {
 
 # After Git/SSH config, so clones see the same secret and key ordering as
 # macOS and NixOS.
-Sync-DevRepoCatalog -Enabled:$EnableDevReposParity -Repositories $devRepositories
+Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'dev-repos' -Arguments @('--repo-root', $repoRoot, '--user', $sessionUser, '--enabled', "$EnableDevReposParity".ToLower())
 Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'shell-profile' -Arguments @('--repo-root', $repoRoot, '--user', $sessionUser, '--enabled', "$EnableShellParity".ToLower())
 # check-suppress:config-method: method 1 (writable symlink) -- bun and uv configs symlinked to repo files.
 Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'user-configs' -Arguments @('--repo-root', $repoRoot, '--config', 'bun', '--enabled', "$EnableShellParity".ToLower(), '--user', $sessionUser)
@@ -710,9 +708,7 @@ $litellmMasterKeyFile = Join-Path -Path $env:ProgramData -ChildPath "nucleus\sec
 Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'harness-models' -Arguments @('--repo-root', $repoRoot, '--host', $env:NUCLEUS_HOST, '--home', $sessionUserRecord.homeDirectory, '--master-key-file', $litellmMasterKeyFile, '--enabled', "$EnableHarnessModelsParity".ToLower())
 Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'rv-packages' -Arguments @('--repo-root', $repoRoot, '--enabled', "$EnableRvPackagesParity".ToLower())
 if ($EnableCloudDrivesParity) {
-  foreach ($userRecord in $selectedUserRecords) {
-    Sync-CloudDriveCatalog -UserConfig $userRecord -HomeDirectory $userRecord.homeDirectory
-  }
+  Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'cloud-drives' -Arguments @('--repo-root', $repoRoot, '--enabled', 'true')
 }
 # The health re-arm clears every instance record so no blocked state or loop
 # history survives an apply. A block otherwise clears only on reboot, when the
