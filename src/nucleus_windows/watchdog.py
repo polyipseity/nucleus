@@ -20,17 +20,20 @@ Nothing here has run on a Windows machine. The supervisor adapters it calls were
 ported from the same PowerShell and carry the same caveat.
 """
 
+import os
+import sys
 import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import cast
 
 from nucleus.core import jsonio, process
+from nucleus_svc import health_records, supervisors
 from nucleus_windows import (
     log_management,
-    service_health,
     service_instance,
     supervisor_schtask,
     supervisor_scm,
@@ -61,7 +64,21 @@ EX_CONFIG = 78
 _COMMAND = "service-watchdog"
 
 """The host whose entries this module reads."""
-_HOST = "Windows"
+def _host() -> str:
+    """Return the ``services.json`` host section this process should read.
+
+    ``NUCLEUS_HOST`` wins so a NixOS guest, a macOS checkout, and a Windows host
+    all resolve their own section from the same registry; otherwise the platform
+    picks. A platform with no mapping raises rather than reading Windows entries
+    on a host that cannot run them.
+    """
+    override = os.environ.get("NUCLEUS_HOST", "").strip()
+    if override:
+        return override
+    mapped = _HOST_BY_PLATFORM.get(sys.platform)
+    if mapped is None:
+        raise WatchdogError(f"no registry host for platform {sys.platform!r}")
+    return mapped
 
 """The status that means the bound elapsed before the repair finished."""
 _TIMED_OUT = 124
@@ -78,8 +95,10 @@ class WatchdogError(RuntimeError):
 class _Supervisor:
     """The adapter a service kind resolves to.
 
-    SCM and Task Scheduler expose the same eight operations, so the rule bodies
-    take this and never branch on the kind.
+    SCM, Task Scheduler, launchd, and systemd expose the same eight operations, so
+    the rule bodies take this and never branch on the kind. The three verbs raise
+    on failure on Windows; a POSIX backend that reports a boolean instead is
+    wrapped here, so a failed repair is never recorded as a successful one.
     """
 
     kind: str
@@ -91,6 +110,9 @@ class _Supervisor:
     stop: Callable[[str], None]
     repair: Callable[[str], None]
 
+
+"""The registry section the watchdog reads on each host."""
+_HOST_BY_PLATFORM = {"darwin": "MacBook", "linux": "NixOS", "win32": "Windows"}
 
 """The adapter per ``services.json`` host type."""
 _ADAPTERS = {
@@ -119,6 +141,8 @@ _ADAPTERS = {
 
 def managed_services(
     document: Mapping[str, jsonio.JSON],
+    *,
+    scope: str | None = None,
 ) -> tuple[tuple[str, Mapping[str, jsonio.JSON], Mapping[str, jsonio.JSON]], ...]:
     """Return ``(key, service, host entry)`` for every watchdog-managed entry.
 
@@ -136,8 +160,10 @@ def managed_services(
         hosts = _object(service.get("hosts"))
         if hosts is None:
             continue
-        host_entry = _object(hosts.get(_HOST))
+        host_entry = _object(hosts.get(_host()))
         if host_entry is None:
+            continue
+        if scope is not None and _text(host_entry, "scope", "system") != scope:
             continue
         if host_entry.get("type") == "omitted":
             continue
@@ -192,10 +218,10 @@ def test_instance(
         if is_configured:
             _not_loaded(instance)
         return "user-disabled"
-    if service_health.is_blocked(instance):
+    if health_records.is_blocked(instance):
         _report_blocked(instance)
         return "blocked"
-    if service_health.field(instance, "state") == "not-loaded":
+    if health_records.field(instance, "state") == "not-loaded":
         _not_loaded(instance)
         return "not-loaded"
     firing = _text(host_entry, "firing") or "daemon"
@@ -222,6 +248,7 @@ def test_instance(
 def iteration(
     document: Mapping[str, jsonio.JSON],
     *,
+    scope: str | None = None,
     probe: Callable[[Mapping[str, jsonio.JSON]], bool | None] | None = None,
 ) -> tuple[str, ...]:
     """Run the rule table once over every managed instance.
@@ -230,7 +257,7 @@ def iteration(
     test can assert them without reading the health store.
     """
     decisions: list[str] = []
-    for key, service, host_entry in managed_services(document):
+    for key, service, host_entry in managed_services(document, scope=scope):
         if _adapter_or_none(host_entry) is None:
             _info(f"unsupported type {_text(host_entry, 'type')} for {key}")
             continue
@@ -258,6 +285,7 @@ def run(
     oneshot: bool,
     probe: Callable[[Mapping[str, jsonio.JSON]], bool | None] | None = None,
     sleep: Callable[[float], None] | None = None,
+    scope: str | None = None,
 ) -> int:
     """Run the watchdog once, or forever, and return the exit status."""
     sleeper = time.sleep if sleep is None else sleep
@@ -266,7 +294,7 @@ def run(
         _info(f"services registry is not an object at {_services_path()}")
         return 1
     while True:
-        for decision in iteration(document, probe=probe):
+        for decision in iteration(document, probe=probe, scope=scope):
             _info(decision)
         if oneshot:
             return 0
@@ -291,17 +319,17 @@ def _while_live(
     process identity or start time on Windows, so a difference would fabricate
     thousands of restarts out of one.
     """
-    stored = service_health.field(instance, "generation")
+    stored = health_records.field(instance, "generation")
     if stored is not None:
         if generation != stored:
-            service_health.add_restart(instance, "supervisor")
+            health_records.add_restart(instance, "supervisor")
         else:
-            service_health.set_success(instance)
-    service_health.set_field(instance, "generation", generation)
-    service_health.set_last_exit_code(instance, last_exit)
-    if service_health.is_looping(instance):
+            health_records.set_success(instance)
+    health_records.set_field(instance, "generation", generation)
+    health_records.set_last_exit_code(instance, last_exit)
+    if health_records.is_looping(instance):
         _notice(f"{instance} is looping; stopping it")
-        service_health.set_blocked(instance, "crash-loop", "restart-loop")
+        health_records.set_blocked(instance, "crash-loop", "restart-loop")
         adapter.stop(target)
         return "looping"
     if last_exit == EX_CONFIG:
@@ -357,24 +385,24 @@ def _bounded_repair(adapter: _Supervisor, target: str) -> int:
 
 def _not_loaded(instance: str) -> None:
     """Mark an instance not-loaded and report the transition once."""
-    service_health.initialize(instance)
-    if service_health.field(instance, "state") != "not-loaded":
-        service_health.set_field(instance, "state", "not-loaded")
-    if not service_health.reported(instance, "not-loaded"):
+    health_records.initialize(instance)
+    if health_records.field(instance, "state") != "not-loaded":
+        health_records.set_field(instance, "state", "not-loaded")
+    if not health_records.reported(instance, "not-loaded"):
         _notice(f"{instance} is configured but not loaded")
-        service_health.set_reported(instance, "not-loaded")
+        health_records.set_reported(instance, "not-loaded")
 
 
 def _report_blocked(instance: str) -> None:
     """Report a blocked record once per state and class pair."""
-    state = service_health.field(instance, "state")
-    blocked_class = service_health.field(instance, "class")
+    state = health_records.field(instance, "state")
+    blocked_class = health_records.field(instance, "class")
     expected = f"{state}:{blocked_class}"
-    if service_health.reported(instance, expected):
+    if health_records.reported(instance, expected):
         return
-    remedy = service_health.field(instance, "remedy")
+    remedy = health_records.field(instance, "remedy")
     _notice(f"{instance} is blocked ({blocked_class}): {remedy}")
-    service_health.set_reported(instance, expected)
+    health_records.set_reported(instance, expected)
 
 
 def _adapter(host_entry: Mapping[str, jsonio.JSON]) -> _Supervisor:
@@ -388,8 +416,41 @@ def _adapter(host_entry: Mapping[str, jsonio.JSON]) -> _Supervisor:
 
 
 def _adapter_or_none(host_entry: Mapping[str, jsonio.JSON]) -> _Supervisor | None:
-    """Return the adapter for ``host_entry``, or ``None`` when no kind owns it."""
-    return _ADAPTERS.get(_text(host_entry, "type"))
+    """Return the adapter for ``host_entry``, or ``None`` when no kind owns it.
+
+    The Windows kinds resolve from this module's table; the POSIX kinds resolve
+    from :mod:`nucleus_svc.supervisors`, so one rule table drives every host and
+    the calling host decides which backend is reachable.
+    """
+    kind = _text(host_entry, "type")
+    owned = _ADAPTERS.get(kind)
+    if owned is not None:
+        return owned
+    try:
+        posix = supervisors.adapter(host_entry)
+    except supervisors.SupervisorError:
+        return None
+    return _Supervisor(
+        kind=posix.kind,
+        enabled=posix.enabled,
+        live=posix.live,
+        generation=posix.generation,
+        last_exit=posix.last_exit,
+        start=_raising(posix.start, "start"),
+        stop=_raising(posix.stop, "stop"),
+        repair=_raising(posix.repair, "repair"),
+    )
+
+
+def _raising(verb: Callable[[str], bool], name: str) -> Callable[[str], None]:
+    """Wrap a boolean POSIX verb so a failure raises like the Windows verb does."""
+    return partial(_require, verb, name)
+
+
+def _require(verb: Callable[[str], bool], name: str, target: str) -> None:
+    """Run ``verb`` and raise when it reports the verb did not take effect."""
+    if not verb(target):
+        raise WatchdogError(f"{name} failed for {target}")
 
 
 def _services_path() -> Path:

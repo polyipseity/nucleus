@@ -17,6 +17,7 @@ from typing import cast
 import nucleus
 from nucleus.core import jsonio, output, process
 from nucleus.core.jsonio import JSON
+from nucleus_svc import health_records
 from nucleus_windows import (
     app_configs,
     app_shim,
@@ -45,7 +46,6 @@ from nucleus_windows import (
     qtpass,
     rv_packages,
     safe_delete_shims,
-    service_health,
     setup_bun,
     setup_camilla,
     setup_cargo_binstall,
@@ -1642,9 +1642,9 @@ def service_health_main(argv: Sequence[str]) -> int:
         return 2
     instance = parsed.get("--instance")
     if instance is None:
-        service_health.clear_all()
+        health_records.clear_all()
         return 0
-    print(service_health.status(instance))
+    print(health_records.status(instance))
     return 0
 
 
@@ -1680,12 +1680,57 @@ def managed_services_main(argv: Sequence[str]) -> int:
     return 0
 
 
-def watchdog_main(argv: Sequence[str]) -> int:
-    """Run the Windows service watchdog once, or forever."""
-    parsed = _parse(argv, (), optional=("--oneshot",))
+"""The verbs ``health_main`` accepts, each mapping to one record operation."""
+_HEALTH_VERBS = ("is-blocked", "field", "record-run", "record-success", "record-live")
+
+
+def health_main(argv: Sequence[str]) -> int:
+    """Answer one service health question, or record one transition.
+
+    The POSIX activation scripts ask these through this dispatch instead of
+    sourcing a shell library, so there is one implementation of the record format
+    on every host.
+    """
+    parsed = _parse(argv, ("--verb", "--instance"), optional=("--field",))
     if parsed is None:
         return 2
-    return watchdog.run(oneshot=_flag(parsed.get("--oneshot", "false")))
+    verb = parsed["--verb"]
+    instance = parsed["--instance"]
+    if verb not in _HEALTH_VERBS:
+        _error(f"unknown health verb {verb!r}")
+        return 2
+    match verb:
+        case "is-blocked":
+            return 0 if health_records.is_blocked(instance) else 1
+        case "field":
+            print(health_records.field(instance, parsed["--field"]))
+            return 0
+        case "record-run":
+            health_records.add_restart(instance, "supervisor")
+            return 0
+        case "record-success":
+            health_records.set_success(instance)
+            return 0
+        case "record-live":
+            health_records.set_field(instance, "lastLive", health_records.boot_id())
+            return 0
+        case _:  # pragma: no cover - the membership test above is exhaustive
+            return 2
+
+
+def watchdog_main(argv: Sequence[str]) -> int:
+    """Run the service watchdog once, or forever, on whichever host calls it."""
+    parsed = _parse(argv, (), optional=("--oneshot", "--scope"))
+    if parsed is None:
+        return 2
+    try:
+        return watchdog.run(
+            oneshot=_flag(parsed.get("--oneshot", "false")),
+            scope=parsed.get("--scope"),
+        )
+    except watchdog.WatchdogError as cause:
+        _error(str(cause))
+        return 1
 
 
 def setup_misc_main(argv: Sequence[str]) -> int:
@@ -1990,6 +2035,7 @@ _ENTRY_POINTS = {
     "user-configs": user_configs_main,
     "user-registry": user_registry_main,
     "user-state": user_state_main,
+    "health": health_main,
     "watchdog": watchdog_main,
     "managed-services": managed_services_main,
     "misc": misc_main,

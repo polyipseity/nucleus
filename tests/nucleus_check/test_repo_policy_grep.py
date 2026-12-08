@@ -36,12 +36,11 @@ _EXPECTED = (
     ),
 )
 
-"""The two thresholds a clean health library defines."""
+"""The three thresholds a clean health library defines."""
 _CLEAN_HEALTH_LIBRARY = (
-    "#!/usr/bin/env bash\n"
-    "readonly _SVC_HEALTH_LOOP_RESTARTS=3\n"
-    "readonly _SVC_HEALTH_LOOP_CONSECUTIVE=2\n"
-    "readonly _SVC_HEALTH_WARN_RESTARTS=1\n"
+    "_LOOP_RESTARTS = 3\n"
+    "_LOOP_CONSECUTIVE = 2\n"
+    "_WARN_RESTARTS = 1\n"
 )
 
 
@@ -600,44 +599,34 @@ def test_supervision_reports_a_second_threshold_definition(tmp_path: Path) -> No
     """A threshold defined twice is a policy that can drift from the watchdog's."""
     _write(
         tmp_path,
-        "src/scripts/lib/service-health.sh",
-        _CLEAN_HEALTH_LIBRARY + "readonly _SVC_HEALTH_LOOP_RESTARTS=1\n",
+        "src/nucleus_svc/health.py",
+        _CLEAN_HEALTH_LIBRARY + "_LOOP_RESTARTS = 1\n",
     )
     context, paths = _full(tmp_path)
 
     scanned = repo_policy_grep._service_supervision_invariants(context, paths)
 
     assert _messages(scanned) == (
-        "src/scripts/lib/service-health.sh defines _SVC_HEALTH_LOOP_RESTARTS 2 "
+        "src/nucleus_svc/health.py defines _LOOP_RESTARTS 2 "
         "times; loop thresholds must have exactly one source",
     )
 
 
-def test_supervision_reports_a_bare_threshold_and_an_outside_reference(
-    tmp_path: Path,
-) -> None:
-    """A literal comparison and a second reader both break the single source."""
-    _write(
-        tmp_path,
-        "src/scripts/lib/service-health.sh",
-        _CLEAN_HEALTH_LIBRARY + 'if [ "$_n" -ge 5 ]; then :; fi\n',
-    )
+def test_supervision_reports_an_outside_threshold_reference(tmp_path: Path) -> None:
+    """A second reader of a threshold breaks the single owner."""
+    _write(tmp_path, "src/nucleus_svc/health.py", _CLEAN_HEALTH_LIBRARY)
     _write(
         tmp_path,
         "src/scripts/services/other.sh",
-        "#!/usr/bin/env bash\nif [ 1 -gt 2 ]; then :; fi\n"
-        "echo $_SVC_HEALTH_LOOP_RESTARTS\n",
+        "#!/usr/bin/env bash\necho $_LOOP_RESTARTS\n",
     )
     context, paths = _full(tmp_path)
 
     scanned = repo_policy_grep._service_supervision_invariants(context, paths)
 
     assert _messages(scanned) == (
-        "src/scripts/lib/service-health.sh compares a bare numeric threshold; use "
-        'the _SVC_HEALTH_* constants: 5:if [ "$_n" -ge 5 ]; then :; fi',
         "the loop thresholds are referenced outside "
-        "src/scripts/lib/service-health.sh; they have one definition and one "
-        "library",
+        "src/nucleus_svc/health.py; they have one definition and one owner",
     )
 
 

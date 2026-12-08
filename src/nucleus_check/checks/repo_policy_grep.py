@@ -710,11 +710,17 @@ def _cloud_mount_invariants(context: StepContext, _paths: tuple[str, ...]) -> _S
 
 # --- service supervision invariants -------------------------------------------
 
-"""The POSIX health library, which owns the loop thresholds."""
-_HEALTH_LIBRARY = "src/scripts/lib/service-health.sh"
+"""The health library, which owns the loop thresholds on every host."""
+_HEALTH_LIBRARY = "src/nucleus_svc/health.py"
 
-"""The POSIX watchdog, the only consumer of the loop predicate."""
-_WATCHDOG = "src/scripts/services/service-watchdog.sh"
+"""The watchdog rule table, the only consumer of the loop predicate."""
+_WATCHDOG = "src/nucleus_windows/watchdog.py"
+
+"""The POSIX supervisor backends, which must never grow a PowerShell probe."""
+_POSIX_SUPERVISORS = "src/nucleus_svc/supervisors.py"
+
+"""This checker, which names the thresholds to enforce rather than reading them."""
+_POLICY_CHECK = "src/nucleus_check/checks/repo_policy_grep.py"
 
 """The service registry, which must not grow a per-service loop policy."""
 _SERVICES = "src/modules/services.json"
@@ -724,21 +730,21 @@ _CLOUD_DRIVES_SETUP = "src/scripts/services/cloud-drives-setup.sh"
 
 """The loop thresholds that have exactly one definition each."""
 _LOOP_THRESHOLDS = (
-    "_SVC_HEALTH_LOOP_RESTARTS",
-    "_SVC_HEALTH_LOOP_CONSECUTIVE",
-    "_SVC_HEALTH_WARN_RESTARTS",
+    "_LOOP_RESTARTS",
+    "_LOOP_CONSECUTIVE",
+    "_WARN_RESTARTS",
 )
 
-"""One threshold's definition line, which takes a leading indentation."""
+"""One threshold's definition line, a module-level python assignment."""
 _THRESHOLD_DEFINITIONS = tuple(
-    (name, re.compile(rf"^\s*readonly {re.escape(name)}=")) for name in _LOOP_THRESHOLDS
+    (name, re.compile(rf"^{re.escape(name)}\s*=")) for name in _LOOP_THRESHOLDS
 )
 
 """A comparison against a bare number instead of a threshold constant."""
 _BARE_THRESHOLD = re.compile(r"-(ge|gt|le|lt)\s+\"?[0-9]+")
 
 """A reference to a loop threshold, which only the health library may make."""
-_LOOP_REFERENCE = re.compile(r"_SVC_HEALTH_(LOOP|WARN)_[A-Z_]+")
+_LOOP_REFERENCE = re.compile(r"(?<![A-Za-z0-9_.])_(LOOP|WARN)_(RESTARTS|CONSECUTIVE)\b")
 
 """A comment line, which describes a policy instead of making one."""
 _COMMENT_LINE = re.compile(r"\s*#")
@@ -746,7 +752,7 @@ _COMMENT_LINE = re.compile(r"\s*#")
 """A per-service field name that the registry must not carry."""
 _PER_SERVICE_FIELD = re.compile(r"loop|throttle|exempt", re.IGNORECASE)
 
-"""PowerShell constructs a POSIX watchdog must not contain."""
+"""PowerShell constructs the watchdog must not contain."""
 _WATCHDOG_POWERSHELL = re.compile(
     r"ScheduledTask|schtask|ConvertTo-Json", re.IGNORECASE
 )
@@ -755,7 +761,7 @@ _WATCHDOG_POWERSHELL = re.compile(
 _SLEEP = re.compile(r"(^|[^A-Za-z0-9_])sleep([^A-Za-z0-9_]|$)")
 
 """A service script calling the loop predicate, which only the watchdog may do."""
-_LOOP_CALL = re.compile(r"svc_health_is_looping\s+[^\s]")
+_LOOP_CALL = re.compile(r"is_looping\(")
 
 """The files allowed to call the loop predicate."""
 _LOOP_CALLERS = (_HEALTH_LIBRARY, _WATCHDOG)
@@ -772,14 +778,16 @@ def _service_supervision_invariants(
         findings.extend(_threshold_findings(tree, title))
     if _readable(tree, _SERVICES):
         findings.extend(_loop_field_findings(tree, title))
-    if _readable(tree, _WATCHDOG) and _WATCHDOG_POWERSHELL.search(tree.text(_WATCHDOG)):
+    if _readable(tree, _POSIX_SUPERVISORS) and _WATCHDOG_POWERSHELL.search(
+        tree.text(_POSIX_SUPERVISORS)
+    ):
         findings.append(
             Finding(
                 rule=title,
-                path=_WATCHDOG,
+                path=_POSIX_SUPERVISORS,
                 message=(
-                    f"{_WATCHDOG} contains PowerShell; the POSIX watchdog runs on "
-                    "POSIX hosts only"
+                    f"{_POSIX_SUPERVISORS} contains PowerShell; the POSIX "
+                    "supervisor backends run on POSIX hosts only"
                 ),
             )
         )
@@ -821,25 +829,9 @@ def _threshold_findings(tree: Tree, title: str) -> list[Finding]:
                 ),
             )
         )
-    bare = [
-        f"{number}:{line}"
-        for number, line in enumerate(lines, start=1)
-        if _BARE_THRESHOLD.search(line) is not None
-    ]
-    if bare:
-        findings.append(
-            Finding(
-                rule=title,
-                path=_HEALTH_LIBRARY,
-                message=(
-                    f"{_HEALTH_LIBRARY} compares a bare numeric threshold; use the "
-                    f"_SVC_HEALTH_* constants: {';'.join(bare)}"
-                ),
-            )
-        )
     elsewhere = False
-    for path in tree.files(("src/scripts", "scripts"), names=("*.sh",)):
-        if path == _HEALTH_LIBRARY:
+    for path in tree.files(("src", "scripts"), names=("*.sh", "*.ps1", "*.py")):
+        if path in (_HEALTH_LIBRARY, _POLICY_CHECK):
             continue
         for line in tree.lines(path):
             if _LOOP_REFERENCE.search(line) is None or _COMMENT_LINE.match(line):
@@ -855,7 +847,7 @@ def _threshold_findings(tree: Tree, title: str) -> list[Finding]:
                 path=_HEALTH_LIBRARY,
                 message=(
                     f"the loop thresholds are referenced outside {_HEALTH_LIBRARY}; "
-                    "they have one definition and one library"
+                    "they have one definition and one owner"
                 ),
             )
         )

@@ -1,4 +1,4 @@
-"""Per-instance service health records, the Python form of ``ServiceHealth.ps1``.
+"""Per-instance service health records, the owner on every host.
 
 One JSON record per instance lives under ``<USER root>/state/service-stats`` and
 is written by the watchdog, the cloud-mount runner, and the apply-time re-arm.
@@ -22,7 +22,6 @@ initialize, add, and clear mutators write the same file ungated, so a dry pass
 reports the setter calls only.
 """
 
-import os
 import re
 import time
 from collections.abc import Mapping
@@ -31,7 +30,7 @@ from typing import cast
 
 from nucleus.core import fs, jsonio, process
 from nucleus.core.jsonio import JSON
-from nucleus_windows.managed_paths import user_root
+from nucleus_svc import context, health
 
 """Public API of this module."""
 __all__ = (
@@ -58,15 +57,6 @@ __all__ = (
     "status",
 )
 
-"""The restarts inside the window that make a record a crash loop."""
-_LOOP_RESTARTS = 10
-
-"""The restarts without a later success that make a record a crash loop."""
-_LOOP_CONSECUTIVE = 5
-
-"""The restarts inside the window that earn the hourly rate instead of ``OK``."""
-_WARN_RESTARTS = 5
-
 """The window every restart count reads, in seconds."""
 _WINDOW_SECONDS = 3600
 
@@ -81,8 +71,12 @@ _STATE_SUBDIR = ("state", "service-stats")
 
 
 def state_dir() -> Path:
-    """Return the directory the records live in, ``<USER root>/state/service-stats``."""
-    return Path(user_root(os.environ), *_STATE_SUBDIR)
+    """Return the directory the records live in, ``<USER root>/state/service-stats``.
+
+    The USER root is the shared resolver's, so macOS, NixOS, and Windows all read
+    the same override and the same per-host default.
+    """
+    return context.state_dir()
 
 
 def safe_instance_name(instance: str) -> str:
@@ -379,8 +373,8 @@ def is_looping(instance: str) -> bool:
     sees can never disagree with the policy the watchdog enforces.
     """
     return (
-        restart_count(instance) >= _LOOP_RESTARTS
-        or consecutive_failure_count(instance) >= _LOOP_CONSECUTIVE
+        restart_count(instance) >= health._LOOP_RESTARTS
+        or consecutive_failure_count(instance) >= health._LOOP_CONSECUTIVE
     )
 
 
@@ -389,7 +383,7 @@ def status(instance: str) -> str:
     if is_looping(instance):
         return "LOOP"
     count = restart_count(instance)
-    return f"{count}/hr" if count >= _WARN_RESTARTS else "OK"
+    return f"{count}/hr" if count >= health._WARN_RESTARTS else "OK"
 
 
 def set_last_exit_code(instance: str, exit_code: int, *, dry_run: bool = False) -> None:

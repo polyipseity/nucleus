@@ -10,7 +10,7 @@ watchdog only observes liveness and hands a broken service here to restart.
 last exit code, so the generation token is the service process id, which changes
 on every restart, and the exit probe always reports zero. Loop detection reads
 the restart history in the unified health record instead
-(:mod:`nucleus_windows.service_health`).
+(:mod:`nucleus_svc.health_records`).
 
 Each Windows-only side effect -- the ``Get-Service`` read, the
 ``Get-CimInstance`` process lookup, and the two state changes -- sits behind one

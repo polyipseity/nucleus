@@ -22,6 +22,7 @@ from nucleus_svc import (
     endpoint,
     entries,
     health,
+    health_records,
     listing,
     logview,
     supervisor,
@@ -92,6 +93,7 @@ _ACTIONS = frozenset(
         "logs",
         "log-paths",
         "log-config",
+        "reset-health",
     }
 )
 
@@ -269,6 +271,12 @@ def _dispatch(
                 elevated=elevated,
                 sudo_available=sudo_available,
             )
+        case "reset-health":
+            # WHY every record and not one: the apply-time re-arm wipes stale
+            # state so no blocked record survives an apply, and a single-instance
+            # clear is what `unblock` is for.
+            health_records.clear_all()
+            return 0
         case "verify":
             return listing.render_verify(
                 registry.resolve(options.names),

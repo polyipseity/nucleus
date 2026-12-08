@@ -99,15 +99,13 @@ let
   # to add.
   icloudExclusionsScript = pkgs.writeNucleusShellApplication {
     name = "icloud-exclusions";
-    runtimeInputs = [ ]; # tools resolved by absolute paths passed as args
-    pythonModules = [
-      "nucleus"
-      "nucleus_macos"
-    ];
+    # WHY python3: launchd does not inherit the user's shell PATH, so the step
+    # cannot rely on the managed interpreter being visible.
+    runtimeInputs = [ pkgs.python3 ]; # jq and find arrive as absolute args
+    pythonModules = [ "nucleus_macos" ];
     text = ''
-      exec ${
-        import ../../../modules/lib/python-env.nix { inherit pkgs; }
-      }/bin/python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from nucleus_macos.icloud_exclusions import run; raise SystemExit(run(tuple(sys.argv[2:])))' ${placeholder "out"}/src "$@"
+      export PYTHONPATH="$(/usr/bin/dirname -- "$(/usr/bin/dirname -- "$0")")/src"
+      exec python3 -m nucleus_macos icloud_exclusions "$@"
     '';
   };
 

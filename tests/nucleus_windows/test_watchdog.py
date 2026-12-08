@@ -9,7 +9,8 @@ from pathlib import Path
 
 import pytest
 
-from nucleus_windows import service_health, watchdog
+from nucleus_svc import health_records
+from nucleus_windows import watchdog
 
 """Public API of this test module."""
 __all__: tuple[str, ...] = ()
@@ -82,7 +83,7 @@ class _Adapter:
 @pytest.fixture()
 def store(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Point the health store at a temporary directory."""
-    monkeypatch.setattr(service_health, "state_dir", lambda: tmp_path)
+    monkeypatch.setattr(health_records, "state_dir", lambda: tmp_path)
     return tmp_path
 
 
@@ -117,8 +118,8 @@ def test_blocked_record_beats_revival(
     """Rule 2 before Rule 4: a blocked record is reported, never restarted."""
     adapter = adapters["adapter"]
     adapter.live_answer = False
-    service_health.initialize("redis")
-    service_health.set_blocked("redis", "crash-loop", "restart-loop")
+    health_records.initialize("redis")
+    health_records.set_blocked("redis", "crash-loop", "restart-loop")
 
     decision = watchdog.test_instance(
         "redis", "nucleus-redis", is_configured=False, host_entry=_NATIVE
@@ -134,8 +135,8 @@ def test_not_loaded_record_is_not_started(
     """Rule 4b: only nucleus-apply re-arms a not-loaded record."""
     adapter = adapters["adapter"]
     adapter.live_answer = False
-    service_health.initialize("redis")
-    service_health.set_field("redis", "state", "not-loaded")
+    health_records.initialize("redis")
+    health_records.set_field("redis", "state", "not-loaded")
 
     decision = watchdog.test_instance(
         "redis", "nucleus-redis", is_configured=False, host_entry=_NATIVE
@@ -236,7 +237,7 @@ def test_looping_service_is_blocked_and_stopped(
     """Rule 3: a loop is broken, not restarted, and the block is recorded."""
     adapter = adapters["adapter"]
     adapter.live_answer = True
-    monkeypatch.setattr(service_health, "is_looping", lambda instance: True)
+    monkeypatch.setattr(health_records, "is_looping", lambda instance: True)
 
     decision = watchdog.test_instance(
         "redis", "nucleus-redis", is_configured=False, host_entry=_NATIVE
@@ -244,7 +245,7 @@ def test_looping_service_is_blocked_and_stopped(
 
     assert decision == "looping"
     assert ("stop", "nucleus-redis") in adapter.calls
-    assert service_health.field("redis", "class") == "crash-loop"
+    assert health_records.field("redis", "class") == "crash-loop"
 
 
 def test_generation_change_counts_one_restart(
@@ -253,15 +254,15 @@ def test_generation_change_counts_one_restart(
     """A changed generation token is one restart, never a difference."""
     adapter = adapters["adapter"]
     adapter.live_answer = True
-    service_health.initialize("redis")
-    service_health.set_field("redis", "generation", 1)
+    health_records.initialize("redis")
+    health_records.set_field("redis", "generation", 1)
     adapter.generation_answer = 500
 
     watchdog.test_instance(
         "redis", "nucleus-redis", is_configured=False, host_entry=_NATIVE
     )
 
-    assert service_health.restart_count("redis") == 1
+    assert health_records.restart_count("redis") == 1
 
 
 def test_first_observation_adopts_the_token(
@@ -275,12 +276,15 @@ def test_first_observation_adopts_the_token(
         "redis", "nucleus-redis", is_configured=False, host_entry=_NATIVE
     )
 
-    assert service_health.field("redis", "generation") == 1
-    assert service_health.restart_count("redis") == 0
+    assert health_records.field("redis", "generation") == 1
+    assert health_records.restart_count("redis") == 0
 
 
-def test_managed_services_skips_registry_blocks(store: Path) -> None:
+def test_managed_services_skips_registry_blocks(
+    store: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Registry-level keys, omitted entries, and socket-activated ones are excluded."""
+    monkeypatch.setenv("NUCLEUS_HOST", "Windows")
     document = {
         "$schema": "x",
         "$logging": {},

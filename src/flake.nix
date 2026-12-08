@@ -1131,14 +1131,35 @@
 
       # WHY per-host: a shared derivation would force a cross-system build no
       # configured builder can satisfy. Not a nucleus app, so never on PATH.
+      # WHY the python entry: the watchdog rule table and both POSIX supervisor
+      # backends are nucleus_windows.watchdog and nucleus_svc.supervisors, so the
+      # shell file that used to hold them is gone.
       serviceWatchdogPkgMac = writeNucleusShellApplication pkgsMac {
         name = "service-watchdog";
-        scriptName = "src/scripts/services/service-watchdog";
+        pythonModules = [
+          "nucleus"
+          "nucleus_svc"
+          "nucleus_windows"
+        ];
+        text = ''
+          exec ${
+            import ./modules/lib/python-env.nix { pkgs = pkgsMac; }
+          }/bin/python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from nucleus_windows.service_entries import watchdog_main; raise SystemExit(watchdog_main(tuple(sys.argv[2:])))' ${placeholder "out"}/src "$@"
+        '';
         runtimeInputs = [ pkgsMac.jq ];
       };
       serviceWatchdogPkgLinux = writeNucleusShellApplication pkgsLinux {
         name = "service-watchdog";
-        scriptName = "src/scripts/services/service-watchdog";
+        pythonModules = [
+          "nucleus"
+          "nucleus_svc"
+          "nucleus_windows"
+        ];
+        text = ''
+          exec ${
+            import ./modules/lib/python-env.nix { pkgs = pkgsLinux; }
+          }/bin/python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from nucleus_windows.service_entries import watchdog_main; raise SystemExit(watchdog_main(tuple(sys.argv[2:])))' ${placeholder "out"}/src "$@"
+        '';
         runtimeInputs = [ pkgsLinux.jq ];
       };
 
