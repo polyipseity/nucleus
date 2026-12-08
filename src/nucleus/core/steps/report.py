@@ -1,7 +1,7 @@
 """The F1, F2, F3, and F4 lines a step command writes.
 
 The formats are the ones in ``src/scripts/lib/lib.sh`` and
-``src/scripts/lib/step-runner.sh``. Every F1 line carries the command that wrote
+this module. Every F1 line carries the command that wrote
 it, so the reporter takes the command name as a field rather than reading a
 module global: ``check`` writes ``check:`` and ``test`` writes ``test:`` from the
 same renderer. A step's lines either carry the ``[step NN]`` marker as they are
@@ -67,7 +67,7 @@ class Reporter:
         """Write the F3 header that opens one step, preceded by a blank line.
 
         ``state`` is the runner's reason for not starting the step, which
-        ``step-runner.sh`` appended to the header instead of leaving the step's
+        the runner appended to the header instead of leaving the step's
         dash row unexplained.
         """
         title = f"[{step.number:02d}] {step.name}"
@@ -153,7 +153,7 @@ class Reporter:
     ) -> None:
         """Write one step's captured output, highlighting its header line.
 
-        ``step-runner.sh`` wrote the header into the step's capture and
+        the runner wrote the header into the step's capture and
         recoloured every ``=== `` line while replaying, so a replay reads the
         same bytes as a live section. ``marker`` prefixes each line with the
         step's F2 marker, which is what ``--verbose`` streams; ``stream``

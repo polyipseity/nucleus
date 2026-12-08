@@ -193,7 +193,7 @@ def format_step_marker(
     """Return one F2 line: a dim ``[step NN]`` marker then a space and ``content``.
 
     The number is zero-padded to two digits, and the content stays plain, as the
-    step runner in ``src/scripts/lib/step-runner.sh`` writes its marker prefix.
+    step runner in ``nucleus.core.steps`` writes its marker prefix.
     """
     active = paint if paint is not None else palette()
     marker = _paint(active.stdout_enabled, Style.DIM, f"[step {number:02d}]")

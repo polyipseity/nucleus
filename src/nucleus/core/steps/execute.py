@@ -69,10 +69,9 @@ def execute[ContextT](
 ) -> tuple[Outcome[ContextT], Capture]:
     """Run ``step``'s body and return its verdict and the output it wrote.
 
-    ``capture`` redirects both streams into one buffer, because
-    ``step-runner.sh`` sent both through one FIFO and the replay therefore
-    interleaved them in the order they were written; otherwise the body writes
-    straight to the console. A zero exit is a pass and any other exit is a
+    ``capture`` redirects both streams into one buffer, which preserves the
+    order they were written; two separate captures would lose the interleaving.
+    Otherwise the body writes straight to the console. A zero exit is a pass and any other exit is a
     failure. ``arguments`` are the caller's positional paths, which the body
     receives after its own inputs. ``timeout`` of ``None`` sets no deadline, and
     ``bound_return`` checks the wall clock once the body returns, which is the

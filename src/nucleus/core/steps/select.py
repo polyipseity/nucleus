@@ -1,7 +1,7 @@
 """Scope narrowing, the skip reason, and ``--only-steps`` selection.
 
 The mode is the runner's decision, taken here rather than in a step body:
-``step-runner.sh`` asked each declared mode whether the run's scope suited it,
+the runner asks each declared mode whether the run's scope suits it,
 and a step that read the tree as a whole never saw a scoped run at all. A
 command selects by whatever key its surface publishes, so the key and the label
 a caller reads are parameters rather than two copies of the loop.
@@ -38,10 +38,10 @@ def skip_state[ContextT](
 ) -> str | None:
     """Return the state label for a step this run will not start, or ``None``.
 
-    This is ``step-runner.sh``'s ``_step_run_state``: a ``full`` step reads the
+    This is the runner's ``_step_run_state``: a ``full`` step reads the
     tree as a whole, so a scoped run skips it, a ``scoped`` step needs the
     caller's paths, so a whole-tree run skips it, and a declared prerequisite
-    skips the step when ``unmet`` reports the token unsatisfied. The shell
+    skips the step when ``unmet`` reports the token unsatisfied.
     checked selection first and ran an explicitly selected step whatever its
     mode, so a caller only asks this about a step the caller did not name.
     """

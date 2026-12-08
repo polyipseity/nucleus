@@ -42,7 +42,7 @@ for a cold whole-tree sweep on either POSIX host."""
 _MULTIPLIER = 3.0
 
 """The suites whose failure explains the rest, in the order they must run."""
-_PRIORITY = ("step-runner-unit-tests", "test-lib-unit-tests", "deny-list-tests")
+_PRIORITY = ("test-lib-unit-tests", "deny-list-tests")
 
 """The directory every discovered suite lives under."""
 _DIRECTORY = "tests/scripts"

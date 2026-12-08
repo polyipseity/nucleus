@@ -76,7 +76,7 @@ _POLICY = Policy(
 
 """The marker a step's own line carries when it found nothing in scope.
 
-``step-runner.sh`` matched ``(^|: )0 .+ in scope``: a step reports through
+the runner matches ``(^|: )0 .+ in scope``: a step reports through
 ``report.print_step_message``, so a real line reads ``[step NN] check: 0 Nix
 files in scope`` and never starts with ``0``.
 """
@@ -237,7 +237,7 @@ def dispatch(
 
     A step whose mode does not fit this run's scope, or whose declared
     prerequisite this host cannot satisfy, is skipped with the reason in its
-    header and a dash row, which is what ``step-runner.sh`` reported. An
+    header and a dash row, which is what the runner reports. An
     explicitly selected step runs whatever its mode: the shell checked
     ``--only-steps`` before the mode, so a caller who names a whole-repository
     step asks for it even in a scoped run. ``fail_fast`` stops at the first

@@ -340,14 +340,14 @@ def test_logging_format_skips_an_allowlisted_colour_helper(tmp_path: Path) -> No
 def test_removed_skip_mechanism_reports_a_construct_and_skips_the_runner(
     tmp_path: Path,
 ) -> None:
-    """A removed construct fails, while the runner that documents the rule is exempt."""
+    """A removed construct fails, while the policy file that documents it is exempt."""
     _write(tmp_path, "tests/probe.py", f"value = '{_SKIP_TOKEN}'\n")
-    _write(tmp_path, "tests/step-runner.sh", f"{_SKIP_TOKEN}\n")
+    _write(tmp_path, "src/scripts/checks/check-steps/12-repo-policy-pattern.sh", f"{_SKIP_TOKEN}\n")
 
     scanned = repo_policy_pattern._removed_skip_mechanism(
         _tree(tmp_path),
         True,
-        ("tests/probe.py", "tests/step-runner.sh"),
+        ("tests/probe.py", "src/scripts/checks/check-steps/12-repo-policy-pattern.sh"),
     )
 
     assert [finding.message for finding in scanned.report.findings] == [

@@ -124,7 +124,7 @@ def _stop(process: subprocess.Popen[bytes], *, group: bool) -> None:
     """End a timed-out child, and with ``group`` every process it started.
 
     WHY the graceful step: the shell runner sends TERM and then KILL after the
-    same short grace (``src/scripts/lib/step-runner.sh``), so a step that traps
+    same short grace (``nucleus.core.steps``), so a step that traps
     TERM gets the same chance to clean up. WHY the group: a stalled ``nix`` or
     ``pwsh`` grandchild holds the captured pipes open and outlives the direct
     child, so killing only that child leaves the run waiting on it.
@@ -150,7 +150,7 @@ def _signal_group(process: subprocess.Popen[bytes], number: int) -> None:
     the signal legal and lets SIGKILL still reach the grandchildren behind it.
     WHY two attempts and WHY silent: the child has already outlived its deadline,
     so a signal that cannot be delivered must not replace the timeout verdict;
-    the shell runner suppresses the same failures (``step-runner.sh``).
+    the step runner suppresses the same failures downstream.
     """
     for _ in range(2):
         process.poll()

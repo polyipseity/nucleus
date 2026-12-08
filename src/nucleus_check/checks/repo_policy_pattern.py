@@ -455,7 +455,7 @@ _LOGGING_BACKTICK = re.compile(r"`e([^A-Za-z0-9_]|$)")
 
 """The helpers, their tests, and the sanitizer that may emit raw escapes."""
 _LOGGING_ALLOWED = re.compile(
-    r"(^|/)(lib|step-runner|test-lib)\.(sh|ps1)$"
+    r"(^|/)(lib|test-lib)\.(sh|ps1)$"
     r"|(^|/)Format-NucleusOutput(\.psm1|\.Tests\.ps1)$"
     r"|(^|/)Invoke-LogManagement\.ps1$"
     r"|(^|/)log-management\.Tests\.ps1$"
@@ -538,8 +538,7 @@ _SKIP_PATHSPECS = ("src/scripts", "scripts", "tests")
 
 """The files that document the declared-applicability contract or carry the list."""
 _SKIP_EXCLUDED = re.compile(
-    r"(^|/)step-runner\.(sh|ps1)$"
-    r"|(^|/)1[123]-repo-policy-(grep|pattern|data)\.(sh|ps1)$"
+    r"(^|/)1[123]-repo-policy-(grep|pattern|data)\.(sh|ps1)$"
     r"|(^|/)store-lock\.sh$"
     r"|(^|/)service-liveness\.sh$"
 )

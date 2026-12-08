@@ -83,7 +83,7 @@ def test_discovery_runs_the_framework_suites_first(
     _suite(tmp_path, "zeta-tests.sh", _EXEMPT)
     _suite(tmp_path, "alpha-tests.sh", _EXEMPT)
     _suite(tmp_path, "deny-list-tests.sh", _EXEMPT)
-    _suite(tmp_path, "step-runner-unit-tests.sh", _EXEMPT)
+    _suite(tmp_path, "test-lib-unit-tests.sh", _EXEMPT)
     _suite(tmp_path, "notes.sh", _EXEMPT)
 
     names = [
@@ -91,7 +91,7 @@ def test_discovery_runs_the_framework_suites_first(
     ]
 
     assert names == [
-        "step-runner-unit-tests.sh",
+        "test-lib-unit-tests.sh",
         "deny-list-tests.sh",
         "alpha-tests.sh",
         "zeta-tests.sh",

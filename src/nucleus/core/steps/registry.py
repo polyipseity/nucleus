@@ -52,7 +52,7 @@ class Status(StrEnum):
     SKIP = "skip"
 
 
-"""The prerequisite tokens ``src/scripts/lib/step-runner.sh`` declared."""
+"""The prerequisite tokens the step runner declares."""
 _REQUIREMENTS = frozenset(
     {"deployed-host", "network", "nix", "none", "sops-machine-key"}
 )
