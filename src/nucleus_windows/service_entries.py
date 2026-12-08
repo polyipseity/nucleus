@@ -26,6 +26,7 @@ from nucleus_windows import (
     config_deploy,
     config_resolve,
     dev_repo_catalog,
+    executable,
     git_ssh_config,
     harness_models,
     hermes_config,
@@ -1597,6 +1598,43 @@ def user_registry_main(argv: Sequence[str]) -> int:
     return user_registry.main(("--repo-root", parsed["--repo-root"]))
 
 
+def paths_main(argv: Sequence[str]) -> int:
+    """Print one managed path, or resolve one executable name.
+
+    The apply needs both as values before it can call anything else, so this
+    answers a query rather than converging state.
+    """
+    parsed = _parse(argv, ("--name",), optional=("--candidate", "--component"))
+    if parsed is None:
+        return 2
+    candidates = tuple(_repeated(argv, "--candidate"))
+    try:
+        match parsed["--name"]:
+            case "user-root":
+                print(managed_paths.user_root(os.environ))
+            case "managed-bin":
+                component = parsed.get("--component")
+                if component is None:
+                    _error("--name managed-bin needs --component")
+                    return 2
+                print(managed_paths.managed_bin_dir(component, os.environ))
+            case "scoop-shims":
+                print(managed_paths.scoop_shims_dir(os.environ))
+            case "llvm-bin":
+                print(managed_paths.llvm_bin_dir())
+            case "harness-python":
+                print(managed_paths.harness_python_exe(os.environ))
+            case "executable":
+                print(executable.resolve(candidates[0], candidates[1:]))
+            case other:
+                _error(f"unknown path: {other}")
+                return 2
+    except (managed_paths.ManagedPathError, executable.ExecutableError) as failure:
+        _error(str(failure))
+        return 1
+    return 0
+
+
 def service_health_main(argv: Sequence[str]) -> int:
     """Clear every service health record, or report one instance."""
     parsed = _parse(argv, (), optional=("--instance",))
@@ -1937,6 +1975,7 @@ _ENTRY_POINTS = {
     "litellm": litellm_main,
     "nucleus-app-shim": app_shim_main,
     "openssh": openssh_main,
+    "paths": paths_main,
     "post-apply": post_apply_main,
     "service-health": service_health_main,
     "postgres": postgres_main,

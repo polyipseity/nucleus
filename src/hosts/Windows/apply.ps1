@@ -230,12 +230,8 @@ $script:ApplyHistoryHost = 'Windows'
 $script:ApplyHistoryUser = [Environment]::UserName
 
 try {
-# Load first: modules below read $nucleusPathComponents, $nucleusPrependRegistry,
-# and Get-NucleusManagedBinDir.
-. (Join-Path -Path $resolvedModuleDir -ChildPath "ManagedPaths.ps1")
 
 # any Sync-* module deploys a managed config.
-. (Join-Path -Path $resolvedModuleDir -ChildPath "Resolve-Executable.ps1")
 # secrets/: decryption, SOPS age key management, and secret materialization.
 # ConvertFrom-SshEd25519PublicKeyToAgePubKey must be loaded before any file that
 # calls it (Register-HostAgeKey, Invoke-SecretVerification).
@@ -306,11 +302,11 @@ $prekCandidates = @(
   (Get-Command -Name "prek" -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty Source)
 ) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) }
 
-$sopsExe = Resolve-Executable -Name "sops" -CandidatePaths $sopsCandidates
-$gpgExe = Resolve-Executable -Name "gpg" -CandidatePaths $gpgCandidates
-$sshKeygenExe = Resolve-Executable -Name "ssh-keygen" -CandidatePaths $sshKeygenCandidates
+$sopsExe = Get-NucleusServiceOutput -RepoRoot $repoRoot -Service 'paths' -Arguments (@('--name', 'executable', '--candidate', 'sops') + $sopsCandidates)
+$gpgExe = Get-NucleusServiceOutput -RepoRoot $repoRoot -Service 'paths' -Arguments (@('--name', 'executable', '--candidate', 'gpg') + $gpgCandidates)
+$sshKeygenExe = Get-NucleusServiceOutput -RepoRoot $repoRoot -Service 'paths' -Arguments (@('--name', 'executable', '--candidate', 'ssh-keygen') + $sshKeygenCandidates)
 $prekExe = if ($prekCandidates.Count -gt 0) {
-  Resolve-Executable -Name "prek" -CandidatePaths $prekCandidates
+  Get-NucleusServiceOutput -RepoRoot $repoRoot -Service 'paths' -Arguments (@('--name', 'executable', '--candidate', 'prek') + $prekCandidates)
 } else {
   $null
 }
@@ -576,7 +572,7 @@ if ($userDevRepos -and $userDevRepos.repositories) {
   }
 }
 
-$superpowersSkillsSource = Join-Path -Path (Get-NucleusUserRoot) -ChildPath 'plugins\superpowers\skills'
+$superpowersSkillsSource = Join-Path -Path (Get-NucleusServiceOutput -RepoRoot $repoRoot -Service 'paths' -Arguments @('--name', 'user-root')) -ChildPath 'plugins\superpowers\skills'
 
 Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'links' -Arguments @('--repo-root', $repoRoot, '--user', $sessionUser, '--label', 'agents-config', '--enabled', "$EnableAgentsConfigParity".ToLower())
 Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'superpowers-plugin' -Arguments @('--repo-root', $repoRoot, '--enabled', "$EnableSuperpowersParity".ToLower())

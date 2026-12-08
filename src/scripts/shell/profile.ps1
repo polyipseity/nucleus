@@ -1068,8 +1068,11 @@ if ($IsWindows) {
     [System.Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseApprovedVerbs', '')]
     param()
     $repoRoot = Resolve-NucleusRepoRoot
-    . (Join-Path $repoRoot 'src\platforms\Windows\modules\ManagedPaths.ps1')
-    $python = Get-NucleusHarnessPythonExe
+    . (Join-Path $repoRoot 'src\scripts\lib\python-handover.ps1')
+    $python = Find-NucleusPythonInterpreter
+    if ($null -eq $python) {
+      throw 'nucleus: needs Python 3.14 or newer on PATH; run nucleus-apply'
+    }
     if (-not (Test-Path -LiteralPath $python -PathType Leaf)) {
       throw "nucleus-update: harness python not found at $python; run nucleus-apply"
     }
@@ -1099,8 +1102,11 @@ if ($IsWindows) {
     [System.Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseApprovedVerbs', '')]
     param()
     $repoRoot = Resolve-NucleusRepoRoot
-    . (Join-Path $repoRoot 'src\platforms\Windows\modules\ManagedPaths.ps1')
-    $python = Get-NucleusHarnessPythonExe
+    . (Join-Path $repoRoot 'src\scripts\lib\python-handover.ps1')
+    $python = Find-NucleusPythonInterpreter
+    if ($null -eq $python) {
+      throw 'nucleus: needs Python 3.14 or newer on PATH; run nucleus-apply'
+    }
     if (-not (Test-Path -LiteralPath $python -PathType Leaf)) {
       throw "nucleus-utils: harness python not found at $python; run nucleus-apply"
     }

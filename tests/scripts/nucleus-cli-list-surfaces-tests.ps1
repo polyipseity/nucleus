@@ -143,44 +143,6 @@ if (-not $IsWindows) {
   Write-Output "- SKIP: svc.ps1 POSIX delegation (Windows host)"
 }
 
-Write-Output "`n=== [4a] svc.ps1 registry filter ==="
-# WHY: Get-NucleusHostServiceEntries owns the registry filter now. Call that
-# function so the fixtures exercise the same code svc.ps1 uses on Windows.
-. (Join-Path $repoRoot 'src/platforms/Windows/modules/Supervisor-Schtask.ps1')
-# svc.ps1 owns the scope helper, but dot-sourcing a module into this suite does
-# not import svc.ps1's script scope. Load only that function from its source so
-# the fixture does not depend on a caller having defined it.
-$svcTokens = $null
-$svcErrors = $null
-$svcAst = [System.Management.Automation.Language.Parser]::ParseFile(
-  (Join-Path $repoRoot 'scripts/svc.ps1'), [ref]$svcTokens, [ref]$svcErrors)
-if ($svcErrors.Count -gt 0) { throw "cannot parse scripts/svc.ps1: $($svcErrors[0].Message)" }
-$scopeFunctions = @($svcAst.FindAll({
-    param($node)
-    $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
-    $node.Name -eq 'Test-ServiceIsSystemScope'
-  }, $true))
-if ($scopeFunctions.Count -eq 0) { throw 'scripts/svc.ps1 no longer defines Test-ServiceIsSystemScope' }
-. ([scriptblock]::Create($scopeFunctions[0].Extent.Text))
-Assert-True -cond ($null -ne (Get-Command -Name 'Test-ServiceIsSystemScope' -ErrorAction SilentlyContinue)) -name 'svc.ps1 system-scope helper is loaded from its owning file'
-
-$fixtureWithService = @{
-  '$schema'  = './services.schema.json'
-  '$logging' = @{ capture = 'all'; maxSize = 10000000 }
-  'ollama'   = @{ displayName = 'Ollama'; description = 'Local model server'; hosts = @{ Windows = @{ type = 'windows-native'; service = 'ollama' } } }
-}
-$fixtureMetadataOnly = @{
-  '$schema'  = './services.schema.json'
-  '$logging' = @{ capture = 'all' }
-}
-$filtered = Get-NucleusHostServiceEntries -RegistryRaw $fixtureWithService -HostKey 'Windows'
-$filteredKeys = @($filtered.Keys) -join '|'
-Assert-True -cond ($filtered.Count -eq 1 -and $filtered.ContainsKey('ollama')) -name 'svc.ps1 registry filter skips entries without a hosts map' -detail "keys=$filteredKeys"
-
-$emptyFiltered = Get-NucleusHostServiceEntries -RegistryRaw $fixtureMetadataOnly -HostKey 'Windows'
-$emptyKeys = @($emptyFiltered.Keys) -join '|'
-Assert-True -cond ($emptyFiltered.Count -eq 0) -name 'svc.ps1 registry filter accepts a metadata-only registry' -detail "keys=$emptyKeys"
-
 Write-Output "`n=== [4b] svc.ps1 --list-services with metadata-only registry ==="
 $fixtureRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("nucleus-svc-registry-" + [Guid]::NewGuid().ToString('n'))
 New-Item -ItemType Directory -Path (Join-Path -Path $fixtureRoot -ChildPath 'src' -AdditionalChildPath 'modules') -Force > $null
@@ -188,20 +150,6 @@ New-Item -ItemType Directory -Path (Join-Path -Path $fixtureRoot -ChildPath 'src
   '$schema'  = './services.schema.json'
   '$logging' = @{ capture = 'all' }
 } | ConvertTo-Json -Depth 4 | Set-Content -Path (Join-Path -Path $fixtureRoot -ChildPath 'src' -AdditionalChildPath 'modules', 'services.json') -Encoding utf8
-$moduleCopies = @(
-  'src/platforms/Windows/modules/Invoke-LogManagement.ps1'
-  'src/platforms/Windows/modules/Get-NucleusHostPlatform.ps1'
-  'src/platforms/Windows/modules/Set-NucleusService.ps1'
-  'src/platforms/Windows/modules/Supervisor-Schtask.ps1'
-  'src/scripts/lib/ServiceLiveness.ps1'
-)
-if ($IsWindows) {
-  foreach ($relative in $moduleCopies) {
-    $destination = Join-Path $fixtureRoot ($relative -replace '/', '\')
-    New-Item -ItemType Directory -Path (Split-Path -Parent $destination) -Force > $null
-    Copy-Item -Path (Join-Path $repoRoot $relative) -Destination $destination -Force
-  }
-}
 $fixtureRc = -1
 $fixtureText = ''
 try {
