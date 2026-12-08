@@ -34,6 +34,7 @@ from nucleus_windows import (
     rv_packages,
     skill_manifests,
     superpowers,
+    symlink_manifest,
     system_keys,
     system_misc,
     system_posture,
@@ -159,6 +160,11 @@ def litellm_main(argv: Sequence[str]) -> int:
 def _error(message: str) -> None:
     """Report one failing line under this module's command name."""
     jellyfin_accounts.report(_COMMAND, output.Level.ERROR, message)
+
+
+def _warn(message: str) -> None:
+    """Report one skipping line under this module's command name."""
+    jellyfin_accounts.report(_COMMAND, output.Level.WARNING, message)
 
 
 def _runner(argv: Sequence[str], env: Mapping[str, str]) -> process.Completed:
@@ -1142,6 +1148,47 @@ def app_shim_main(argv: Sequence[str]) -> int:
 
 """The app each ``--app`` value merges, so the flag never names a free string."""
 _APP_MODULES = {"obsidian": "obsidian", "picard": "picard", "rimsort": "rimsort"}
+
+
+def symlink_manifest_main(argv: Sequence[str]) -> int:
+    """Converge every selected user's declared links and record them."""
+    parsed = _parse(argv, ("--repo-root", "--enabled"))
+    if parsed is None:
+        return 2
+    repo_root = Path(parsed["--repo-root"])
+    enabled = _flag(parsed["--enabled"])
+    try:
+        for record in _user_records(repo_root):
+            home = _text(record, "homeDirectory")
+            if not home.strip():
+                _warn(
+                    f"skipping user {_text(record, 'name')!r} because homeDirectory is missing"
+                )
+                continue
+            manifest = _symlinks(record)
+            symlink_manifest.converge(
+                Path(home),
+                Path(home) / "AppData" / "Local" / "nucleus",
+                symlink_manifest.entries(manifest, Path(home)),
+                enabled=enabled,
+            )
+    except symlink_manifest.SymlinkManifestError as error:
+        _error(str(error))
+        return 1
+    return 0
+
+
+def _symlinks(record: Mapping[str, JSON]) -> tuple[Mapping[str, JSON], ...]:
+    """Return the ``symlinks`` entries one user record declares."""
+    declared = record.get("symlinks")
+    if not isinstance(declared, list):
+        return ()
+    return tuple(
+        cast("Mapping[str, JSON]", entry)
+        for entry in cast("list[JSON]", declared)
+        if isinstance(entry, Mapping)
+    )
+
 
 """Every service name this module dispatches to its own main."""
 _ENTRY_POINTS = {

@@ -282,7 +282,6 @@ try {
 . (Join-Path -Path $setupModuleDir -ChildPath "Invoke-UvSetup.ps1")
 # user/: per-user home convergence (git/SSH, shell, agents, dev repos, apps).
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-CloudDriveCatalog.ps1")
-. (Join-Path -Path $userModuleDir -ChildPath "Sync-SymlinkManifest.ps1")
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-DevRepoCatalog.ps1")
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-GitAndSshConfig.ps1")
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-QtPassConfig.ps1")
@@ -732,7 +731,7 @@ Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'caddy' -Arguments @('
 Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'caddy-ca' -Arguments @('--repo-root', $repoRoot, '--enabled', 'true')
 Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'jellyfin-accounts' -Arguments @('--repo-root', $repoRoot, '--gpg-exe', $gpgExe, '--host-key-path', $machineSshHostKeyPath, '--sops-exe', $sopsExe, '--primary-ssh-key-path', $primarySshKeyPath)
 Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'jellyfin-libraries' -Arguments @('--repo-root', $repoRoot, '--gpg-exe', $gpgExe, '--host-key-path', $machineSshHostKeyPath, '--sops-exe', $sopsExe, '--primary-ssh-key-path', $primarySshKeyPath)
-Sync-SymlinkManifest -Enabled:$EnableSymlinkParity -UserRecords $selectedUserRecords
+Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'symlink-manifest' -Arguments @('--repo-root', $repoRoot, '--enabled', "$EnableSymlinkParity".ToLower())
 $homeDir = $env:USERPROFILE
 Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'discord-music-rpc' -Arguments @('--enabled', "$EnableDiscordMusicRPCParity".ToLower())
 Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'camilladsp-service' -Arguments @('--enabled', "$EnableCamillaDSPServiceParity".ToLower(), '--home', $homeDir, '--port', "$camillaDSPPort")
