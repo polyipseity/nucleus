@@ -37,6 +37,7 @@ from nucleus_windows import (
     log_management,
     managed_links,
     managed_paths,
+    managed_services,
     misc,
     post_apply,
     pwsh_module_removal,
@@ -1579,6 +1580,38 @@ def wallpapers_main(argv: Sequence[str]) -> int:
     return 0
 
 
+def managed_services_main(argv: Sequence[str]) -> int:
+    """Clear or repair the registry's service enable gates for one host."""
+    parsed = _parse(
+        argv, ("--registry-path", "--host", "--name"), optional=("--targets",)
+    )
+    if parsed is None:
+        return 2
+    registry_path = Path(parsed["--registry-path"])
+    host = parsed["--host"]
+    try:
+        match parsed["--name"]:
+            case "clear":
+                cleared = managed_services.enable_managed_service_set(
+                    registry_path, host
+                )
+                for target in cleared:
+                    print(target)
+            case "repair":
+                declared = parsed.get("--targets", "")
+                targets = tuple(part for part in declared.split(",") if part)
+                managed_services.repair_managed_service_set(
+                    registry_path, host, targets
+                )
+            case other:
+                _error(f"unknown managed-services step: {other}")
+                return 2
+    except managed_services.ManagedServiceError as failure:
+        _error(str(failure))
+        return 1
+    return 0
+
+
 def watchdog_main(argv: Sequence[str]) -> int:
     """Run the Windows service watchdog once, or forever."""
     parsed = _parse(argv, (), optional=("--oneshot",))
@@ -1887,6 +1920,8 @@ _ENTRY_POINTS = {
     "user-configs": user_configs_main,
     "user-state": user_state_main,
     "watchdog": watchdog_main,
+    "managed-services": managed_services_main,
+    "misc": misc_main,
     "wifi-mac": wifi_mac_main,
     "wallpapers": wallpapers_main,
     "winget-configuration": winget_configuration_main,

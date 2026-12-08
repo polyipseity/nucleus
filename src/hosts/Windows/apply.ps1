@@ -240,9 +240,6 @@ try {
 . (Join-Path -Path $resolvedModuleDir -ChildPath "Resolve-Executable.ps1")
 # Load before the apply-time health re-arm, which calls Clear-HealthRecordAll.
 . (Join-Path -Path $resolvedModuleDir -ChildPath "ServiceHealth.ps1")
-# Registry-driven enable gates run before DSC and are repaired after the
-# service Sync-* calls; both passes share this module.
-. (Join-Path -Path $resolvedModuleDir -ChildPath "Enable-ManagedServiceSet.ps1")
 # secrets/: decryption, SOPS age key management, and secret materialization.
 # ConvertFrom-SshEd25519PublicKeyToAgePubKey must be loaded before any file that
 # calls it (Register-HostAgeKey, Invoke-SecretVerification).
@@ -500,7 +497,7 @@ $effectiveConfigFiles = @($effectiveConfigFiles | ForEach-Object {
 $managedServicesJson = Join-Path -Path $repoRoot -ChildPath "src\modules\services.json"
 # Enable gates are cleared before DSC so the rebuild sees enabled targets.
 # No target starts here; repair runs after the service Sync-* calls.
-$clearedManagedServices = @(Enable-ManagedServiceSet -RegistryPath $managedServicesJson -HostKey 'Windows')
+$clearedManagedServices = @(Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'managed-services' -Arguments @('--name', 'clear', '--registry-path', $managedServicesJson, '--host', 'Windows'))
 
 $script:ApplyHistoryPhase = 'rebuild'
 foreach ($configFile in $effectiveConfigFiles) {
@@ -699,7 +696,10 @@ Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'rdp' -Arguments @('--
 # WHY: the rdp step stops TermService and sets it to Manual when RDP parity
 # is off, so repair must follow the last service-mutating Sync call. It stays
 # ahead of post-apply, which verifies the result.
-Repair-ManagedServiceSet -RegistryPath $managedServicesJson -HostKey 'Windows' -Targets $clearedManagedServices
+# The repair pass reports through its own exit status, which the handover
+# already propagates, so there is no return value to keep.
+$null = Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'managed-services' -Arguments @('--name', 'repair', '--registry-path', $managedServicesJson, '--host', 'Windows', '--targets', ($clearedManagedServices -join ','))  # check-suppress:suppression_doc: the repair pass reports through its exit status
+if ($LASTEXITCODE -ne 0) { throw "Repair-ManagedServiceSet failed with status $LASTEXITCODE" }
 Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'power-policy' -Arguments @('--enabled', "$EnablePowerParity".ToLower())
 Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'user-state' -Arguments @('path', '--directories', ($env:Path -split ';' | Where-Object { $_ -like '*\nucleus\bin*' }) -join ';', '--enabled', "$EnableShellParity".ToLower())
 Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'wifi-mac' -Arguments @('--enabled', "$EnableWiFiParity".ToLower())
