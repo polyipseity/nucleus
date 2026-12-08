@@ -65,6 +65,7 @@ from nucleus_windows import (
     user_services,
     user_state,
     wallpapers,
+    watchdog,
     winget_configuration,
     winget_dsc,
 )
@@ -1578,6 +1579,14 @@ def wallpapers_main(argv: Sequence[str]) -> int:
     return 0
 
 
+def watchdog_main(argv: Sequence[str]) -> int:
+    """Run the Windows service watchdog once, or forever."""
+    parsed = _parse(argv, (), optional=("--oneshot",))
+    if parsed is None:
+        return 2
+    return watchdog.run(oneshot=_flag(parsed.get("--oneshot", "false")))
+
+
 def setup_misc_main(argv: Sequence[str]) -> int:
     """Create the dev root and install the prek hooks of a declared repository."""
     parsed = _parse(
@@ -1877,6 +1886,7 @@ _ENTRY_POINTS = {
     "terminal-activation": terminal_activation_main,
     "user-configs": user_configs_main,
     "user-state": user_state_main,
+    "watchdog": watchdog_main,
     "wifi-mac": wifi_mac_main,
     "wallpapers": wallpapers_main,
     "winget-configuration": winget_configuration_main,

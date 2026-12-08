@@ -49,12 +49,8 @@ properties:
             Write-Output "watchdog: NUCLEUS_REPO_ROOT not set; run via apply.ps1"
             exit 1
           }
-          $WatchdogScript = Join-Path $RepoRoot "src\scripts\services\service-watchdog.ps1"
-          if (-not (Test-Path $WatchdogScript)) {
-            Write-Output "watchdog: src/scripts/services/service-watchdog.ps1 not found"
-            exit 1
-          }
-          & $WatchdogScript
+          . (Join-Path $RepoRoot "src\scripts\lib\python-handover.ps1")
+          Invoke-NucleusPythonHandover -Command 'system/services' -Module 'nucleus_windows.service_entries' -RepoRoot $RepoRoot -Arguments @('watchdog')
         Trigger: AtStartup
         Enabled: true
         RunWithHighestPrivileges: true
