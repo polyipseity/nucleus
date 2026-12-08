@@ -24,6 +24,7 @@ from nucleus_windows import (
     caddy_service,
     config_deploy,
     config_resolve,
+    harness_models,
     jellyfin_accounts,
     jellyfin_libraries,
     language_list,
@@ -1265,6 +1266,37 @@ def _llvm_bin() -> str:
     return managed_paths.llvm_bin_dir()
 
 
+def harness_models_main(argv: Sequence[str]) -> int:
+    """Merge the model slots into each harness's config for this host."""
+    parsed = _parse(
+        argv,
+        ("--repo-root", "--host", "--enabled"),
+        optional=("--home", "--python", "--master-key-file"),
+    )
+    if parsed is None:
+        return 2
+    home = parsed.get("--home")
+    python = parsed.get("--python")
+    master = parsed.get("--master-key-file")
+    try:
+        harness_models.converge(
+            Path(parsed["--repo-root"]),
+            parsed["--host"],
+            Path(home) if home else _profile(os.environ),
+            enabled=_flag(parsed["--enabled"]),
+            python=Path(python) if python else None,
+            master_key_file=Path(master) if master else None,
+        )
+    except (
+        harness_models.HarnessModelsError,
+        managed_paths.ManagedPathError,
+        ValueError,
+    ) as error:
+        _error(str(error))
+        return 1
+    return 0
+
+
 """Every service name this module dispatches to its own main."""
 _ENTRY_POINTS = {
     "agent-host-shell": agent_host_shell_main,
@@ -1280,6 +1312,7 @@ _ENTRY_POINTS = {
     "discord-music-rpc": discord_music_rpc_main,
     "ensure-log-dir": ensure_log_dir_main,
     "jellyfin-accounts": jellyfin_accounts_main,
+    "harness-models": harness_models_main,
     "input-language": language_list_main,
     "jellyfin-libraries": jellyfin_libraries_main,
     "links": links_main,

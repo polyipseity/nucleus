@@ -287,7 +287,6 @@ try {
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-QtPassConfig.ps1")
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-LibreOfficeXcu.ps1")
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-HermesConfig.ps1")
-. (Join-Path -Path $userModuleDir -ChildPath "Sync-HarnessModels.ps1")
 # editors/: VS Code configuration and workspace management.
 . (Join-Path -Path $editorsModuleDir -ChildPath "Set-VSCodeWorkspaceTrust.ps1")
 . (Join-Path -Path $editorsModuleDir -ChildPath "Set-PiProjectTrust.ps1")
@@ -595,7 +594,7 @@ if ($EnablePiExtensionsParity) {
 # After WinGet DSC installs astral-sh.uv; Invoke-UvSetup appends ~/.local/bin
 # to PATH for this session.
 Invoke-UvSetup
-# The harness resolver reads YAML through this venv before Sync-HarnessModel runs.
+# The harness resolver reads YAML through this venv before the harness-models step runs.
 Invoke-HarnessPythonSetup
 # PowerShell modules: pinned versions for DSC validation and code hygiene.
 Invoke-PowerShellModuleSetup
@@ -709,7 +708,7 @@ Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'litellm' -Arguments @
 # After the harness config syncs above, so a harness whose config file is
 # deployed by sync has its final shape before the model slots are merged.
 $litellmMasterKeyFile = Join-Path -Path $env:ProgramData -ChildPath "nucleus\secrets\env_litellm_master_key"
-Sync-HarnessModel -Enabled:$EnableHarnessModelsParity -RepoRoot $repoRoot -PythonExe '' -HostName $env:NUCLEUS_HOST -HomeDirectory $sessionUserRecord.homeDirectory -MasterKeyFile $litellmMasterKeyFile
+Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'harness-models' -Arguments @('--repo-root', $repoRoot, '--host', $env:NUCLEUS_HOST, '--home', $sessionUserRecord.homeDirectory, '--master-key-file', $litellmMasterKeyFile, '--enabled', "$EnableHarnessModelsParity".ToLower())
 Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'rv-packages' -Arguments @('--repo-root', $repoRoot, '--enabled', "$EnableRvPackagesParity".ToLower())
 if ($EnableCloudDrivesParity) {
   foreach ($userRecord in $selectedUserRecords) {
