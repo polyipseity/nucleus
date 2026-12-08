@@ -76,12 +76,9 @@ properties:
               Write-Output "sccache-gc: NUCLEUS_REPO_ROOT not set; run via apply.ps1"
               exit 1
             }
-            $SccacheGcScript = Join-Path $RepoRoot "src\scripts\services\sccache-gc.ps1"
-            if (-not (Test-Path -LiteralPath $SccacheGcScript -PathType Leaf)) {
-              Write-Output "sccache-gc: src/scripts/services/sccache-gc.ps1 not found"
-              exit 1
-            }
-            & $SccacheGcScript
+            $Handover = Join-Path $RepoRoot "src\scripts\lib\python-handover.ps1"
+            . $Handover
+            Invoke-NucleusPythonHandover -Command 'gc' -Module 'nucleus_gc' -RepoRoot $RepoRoot -Arguments @('--sccache-gc', '--no-tool-cache-gc', '--no-git-cache-gc', '--no-hm-gc', '--no-system-gc', '--no-nix-artifacts-gc', '--no-nix-gc', '--no-duperemove-gc', '--no-ollama-gc', '--no-wallpaper-gc', '--no-vm-gc', '--no-log-gc')
           Trigger: Daily
           AtTime: 12:00
           DaysInterval: 1
