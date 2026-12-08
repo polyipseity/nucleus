@@ -101,9 +101,6 @@ _ACTIVATION_DIRS = (
     "src/scripts/vms",
 )
 
-"""The guest scripts, which run where no Nix store exists to resolve against."""
-_GUEST_SCRIPT = re.compile(r"android-fake-wifi-guest-.*\.sh$")
-
 """The library whose function names a candidate file may call by bare name."""
 _LIBRARY_DIR = "src/scripts/lib"
 
@@ -258,16 +255,9 @@ def _activation_candidates(
             for path in paths
             if path.endswith(".sh")
             and any(path.startswith(f"{directory}/") for directory in _ACTIVATION_DIRS)
-            and _GUEST_SCRIPT.search(path) is None
         )
     found = tree.files(_ACTIVATION_DIRS, names=("*.sh",))
-    return tuple(
-        sorted(
-            path
-            for path in tree.gitignored(found)
-            if _GUEST_SCRIPT.search(path) is None
-        )
-    )
+    return tuple(sorted(tree.gitignored(found)))
 
 
 def _allowed_commands(tree: Tree, candidates: Sequence[str]) -> frozenset[str]:

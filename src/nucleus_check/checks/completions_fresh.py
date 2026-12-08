@@ -42,7 +42,7 @@ _SPEC = Path("src/modules/completions/nucleus-cli-spec.json")
 _ZSH_DIR = Path("src/modules/completions/zsh")
 
 """The generator that writes, and with ``--check`` verifies, the zsh files."""
-_GENERATOR = Path("src/scripts/completions/gen-completions.sh")
+_GENERATOR = "nucleus_check.completions.generate"
 
 """The PowerShell profile carrying the generated flag inventory and completers."""
 _PROFILE = Path("src/scripts/shell/profile.ps1")
@@ -270,7 +270,14 @@ def _generated_matches(context: StepContext, commands: tuple[str, ...]) -> bool:
             return False
     started = time.monotonic()
     completed = process.run(
-        ("bash", str(context.repo_root / _GENERATOR), "--check"),
+        (
+            sys.executable,
+            "-c",
+            "import sys; sys.path.insert(0, sys.argv[1]); "
+            f"from {_GENERATOR} import main; raise SystemExit(main(sys.argv[2:]))",
+            str(context.repo_root / "src"),
+            "--check",
+        ),
         cwd=context.repo_root,
         env=context.environment(),
         timeout=context.remaining(),
@@ -300,10 +307,7 @@ def _generator_failure(context: StepContext, completed: Completed) -> None:
         )
         return
     detail = _first_line(completed.stderr)
-    message = (
-        "src/scripts/completions/gen-completions.sh --check failed "
-        f"(exit {completed.returncode})"
-    )
+    message = f"{_GENERATOR} --check failed (exit {completed.returncode})"
     report.print_step_error(context, f"{message}: {detail}" if detail else message)
 
 

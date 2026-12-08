@@ -212,23 +212,6 @@ def test_activation_resolution_accepts_a_path_provided_tool(
     assert scanned.passed == "all activation scripts use resolved tool paths."
 
 
-def test_activation_resolution_ignores_a_guest_script(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """The android guest scripts run without a Nix store, so they are exempt."""
-    _write(
-        tmp_path,
-        "src/scripts/services/android-fake-wifi-guest-setup.sh",
-        "#!/usr/bin/env bash\nip link\n",
-    )
-    _stub_git(monkeypatch)
-    context, paths = _full(tmp_path)
-
-    scanned = repo_policy_grep._activation_tool_resolution(context, paths)
-
-    assert _messages(scanned) == ()
-
-
 def test_activation_resolution_resets_the_case_state_between_files(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

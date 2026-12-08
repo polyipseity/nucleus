@@ -17,33 +17,6 @@ __all__ = ()
 """The body the fixture generator expects in each checked-in zsh file."""
 _ZSH_BODY = "#compdef nucleus-demo\n# fixture generated file\n"
 
-"""A generator that compares checked-in files with their expected bodies.
-
-The real generator renders the zsh files from the CLI spec; the fixture one
-only stands in for the comparison contract, so no test runs the repository's own
-generator or reads its completion files.
-"""
-_GENERATOR = """#!/usr/bin/env bash
-set -uo pipefail
-root="$(CDPATH='' cd -- "$(dirname "$0")/../../.." && pwd)"
-manifest="$root/src/modules/completions/nucleus-apps.json"
-diffs=0
-while IFS= read -r command; do
-  [ -n "$command" ] || continue
-  checked_in="$root/src/modules/completions/zsh/_nucleus-$command"
-  expected="$root/expected/_nucleus-$command"
-  if [ ! -f "$checked_in" ] || ! cmp -s "$expected" "$checked_in"; then
-    printf 'gen-completions: warning: check: %s differs\\n' "$checked_in" >&2
-    diffs=1
-  fi
-done < <(jq -r '.commands[]' "$manifest")
-if [ "$diffs" -ne 0 ]; then
-  printf 'gen-completions: error: generated completions are stale\\n' >&2
-  exit 1
-fi
-printf 'gen-completions: check: all generated completion files match the tree.\\n'
-"""
-
 """The profile carrying one completer and the inventory it references."""
 _PROFILE = """# --- BEGIN GENERATED completer flag inventory ---
 $nucleusDemoFlags = @(
@@ -123,7 +96,6 @@ def _tree(
         tmp_path / "src/modules/completions/nucleus-cli-spec.json",
         json.dumps(_spec(flags, windows)),
     )
-    _write(tmp_path / "src/scripts/completions/gen-completions.sh", _GENERATOR)
     _write(tmp_path / "expected/_nucleus-demo", _ZSH_BODY)
     _write(tmp_path / "src/modules/completions/zsh/_nucleus-demo", _ZSH_BODY)
     _write(tmp_path / "src/scripts/shell/profile.ps1", _PROFILE)
@@ -176,19 +148,25 @@ def test_a_fresh_tree_passes(
 
 
 def test_a_stale_generated_file_fails(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     """A checked-in zsh file that differs from its generated body fails the step."""
     root = _tree(tmp_path)
     _write(root / "src/modules/completions/zsh/_nucleus-demo", "#compdef stale\n")
+    stub_run(
+        monkeypatch,
+        completed(1, stderr="gen-completions: error: generated completions are stale\n"),
+    )
 
     assert completions_fresh.run(_context(root), ()) == 1
 
     _, err = _lines(capsys)
     assert (
         "[step 10] check: error: generated completions are stale — run "
-        "src/scripts/completions/gen-completions.sh to regenerate" in err
-    )
+        "src/scripts/completions/gen-completions.sh to regenerate"
+    ) in err
 
 
 def test_a_missing_generated_file_fails(
@@ -209,41 +187,39 @@ def test_a_missing_generated_file_fails(
 
 
 def test_a_failing_generator_is_reported(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     """A generator that exits non-zero is its own failure, not stale output."""
     root = _tree(tmp_path)
-    _write(
-        root / "src/scripts/completions/gen-completions.sh",
-        "#!/usr/bin/env bash\necho 'boom' >&2\nexit 1\n",
-    )
+    stub_run(monkeypatch, completed(1, stderr="boom\n"))
 
     assert completions_fresh.run(_context(root), ()) == 1
 
     _, err = _lines(capsys)
     assert "[step 10] boom" in err
     assert (
-        "[step 10] check: error: src/scripts/completions/gen-completions.sh "
+        "[step 10] check: error: nucleus_check.completions.generate "
         "--check failed (exit 1): boom"
     ) in err
     assert not any("generated completions are stale" in line for line in err)
 
 
 def test_a_generator_without_its_own_error_still_names_the_exit(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     """A generator that exits without a word still reports how it ended."""
     root = _tree(tmp_path)
-    _write(
-        root / "src/scripts/completions/gen-completions.sh",
-        "#!/usr/bin/env bash\nexit 3\n",
-    )
+    stub_run(monkeypatch, completed(3))
 
     assert completions_fresh.run(_context(root), ()) == 1
 
     _, err = _lines(capsys)
     assert (
-        "[step 10] check: error: src/scripts/completions/gen-completions.sh "
+        "[step 10] check: error: nucleus_check.completions.generate "
         "--check failed (exit 3)"
     ) in err
 
