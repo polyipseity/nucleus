@@ -11,6 +11,7 @@ import pytest
 
 from nucleus_macos import (
     _support,
+    charge_limit,
     finder_sidebar,
     gui_env,
     icloud_exclusions,
@@ -35,6 +36,7 @@ __all__ = ()
 
 """The ported shell entry points and the module that replaced each."""
 _PORTED = {
+    "macos-charge-limit.sh": "charge_limit",
     "macos-configure-finder-sidebar.sh": "finder_sidebar",
     "macos-configure-icloud-exclusions.sh": "icloud_exclusions",
     "macos-configure-input-config.sh": "input_config",
@@ -550,3 +552,50 @@ def _plutil(plist: Path, key: str) -> str:
     )
     assert completed.returncode == 0
     return completed.stdout.strip()
+
+
+def test_charge_limit_skips_a_headless_session(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No console session warns and succeeds, because nothing is misconfigured."""
+    monkeypatch.setattr(charge_limit, "_console_user", lambda: None)
+    assert charge_limit.run(()) == 0
+
+
+def test_charge_limit_reports_a_missing_tool(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A machine with neither the CLI nor the app warns instead of failing."""
+    monkeypatch.setattr(charge_limit, "_console_user", lambda: "someone")
+    monkeypatch.setattr(charge_limit, "_battery_cli", lambda: None)
+    monkeypatch.setattr(charge_limit, "_BATTERY_APP", tmp_path / "absent.app")
+    assert charge_limit.run(()) == 0
+    assert "no supported battery charge-limit tool found" in capsys.readouterr().err
+
+
+def test_charge_limit_runs_maintain_as_the_console_user(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The helper runs as the console user with -H and no inherited stdin."""
+    cli = tmp_path / "battery"
+    cli.write_text("", encoding="utf-8")
+    monkeypatch.setattr(charge_limit, "_console_user", lambda: "someone")
+    monkeypatch.setattr(charge_limit, "_battery_cli", lambda: cli)
+    recorded: list[tuple[str, ...]] = []
+
+    def fake_run(argv: Sequence[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        """Record one child invocation and report success."""
+        recorded.append(tuple(argv))
+        return answer(argv, 0, "")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    assert charge_limit.run(()) == 0
+    assert recorded == [
+        (
+            "/usr/bin/sudo",
+            "-H",
+            "-u",
+            "someone",
+            str(cli),
+            "maintain",
+            "80",
+        )
+    ]
