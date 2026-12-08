@@ -284,7 +284,6 @@ try {
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-CloudDriveCatalog.ps1")
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-AgentsClawHubSkillManifest.ps1")
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-AgentsSkillManifest.ps1")
-. (Join-Path -Path $userModuleDir -ChildPath "Sync-SuperpowersPlugin.ps1")
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-SymlinkManifest.ps1")
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-DevRepoCatalog.ps1")
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-GitAndSshConfig.ps1")
@@ -648,7 +647,7 @@ if ($userDevRepos -and $userDevRepos.repositories) {
 $superpowersSkillsSource = Join-Path -Path (Get-NucleusUserRoot) -ChildPath 'plugins\superpowers\skills'
 
 Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'links' -Arguments @('--repo-root', $repoRoot, '--user', $sessionUser, '--label', 'agents-config', '--enabled', "$EnableAgentsConfigParity".ToLower())
-Sync-SuperpowersPlugin -RepoRoot $repoRoot -Enabled:$EnableSuperpowersParity
+Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'superpowers-plugin' -Arguments @('--repo-root', $repoRoot, '--enabled', "$EnableSuperpowersParity".ToLower())
 Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'artifacts' -Arguments @('--repo-root', $repoRoot, '--section', 'deepfilternet', '--enabled', "$EnableDeepFilterNetModelParity".ToLower())
 Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'artifacts' -Arguments @('--repo-root', $repoRoot, '--section', 'qmd', '--enabled', "$EnableQmdModelsParity".ToLower())
 Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'artifacts' -Arguments @('--repo-root', $repoRoot, '--section', 'whisper', '--enabled', "$EnableWhisperModelParity".ToLower())

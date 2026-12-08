@@ -32,6 +32,7 @@ from nucleus_windows import (
     managed_paths,
     post_apply,
     rv_packages,
+    superpowers,
     system_keys,
     system_misc,
     system_posture,
@@ -1028,6 +1029,19 @@ def _home(user: str, repo_root: str) -> Path:
         if _text(record, "name") == user:
             return Path(_text(record, "homeDirectory"))
     raise ValueError(f"no user record is named {user!r}")
+
+
+def superpowers_main(argv: Sequence[str]) -> int:
+    """Converge the pinned superpowers plugin checkout and its two links."""
+    repo_root, enabled = _common(argv, "superpowers-plugin")
+    if repo_root is None:
+        return 2
+    try:
+        superpowers.converge(repo_root, enabled=enabled)
+    except superpowers.SuperpowersError as error:
+        _error(str(error))
+        return 1
+    return 0
 
 
 """Every service name this module dispatches to its own main."""
