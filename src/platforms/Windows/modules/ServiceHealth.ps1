@@ -16,7 +16,7 @@
     path), so the field stays absent from records whose instance never blocked
     and never recovered.
 
-    Windows supervises replicas through Sync-CloudDriveCatalog and the ported
+    Windows supervises replicas through the cloud-drive catalog and the ported
     nucleus cloud command, so it has no mount class to classify and no
     torn-down state to report. Set-HealthSuccess stamps lastSuccess and lastLive from one
     clock read, so the pair cannot diverge on Windows and a job that is alive and

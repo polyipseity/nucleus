@@ -221,7 +221,6 @@ $EnableRvPackagesParity = -not $noUserStateParity
 
 $secretsModuleDir = Join-Path -Path $resolvedModuleDir -ChildPath "secrets"
 $setupModuleDir = Join-Path -Path $resolvedModuleDir -ChildPath "setup"
-$userModuleDir = Join-Path -Path $resolvedModuleDir -ChildPath "user"
 $editorsModuleDir = Join-Path -Path $resolvedModuleDir -ChildPath "editors"
 $wallpapersModuleDir = Join-Path -Path $resolvedModuleDir -ChildPath "wallpapers"
 

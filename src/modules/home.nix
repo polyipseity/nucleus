@@ -281,7 +281,7 @@ in
     '';
 
     # The merge script takes the per-platform XCU path; Windows uses
-    # Sync-LibreOfficeXcu.ps1.
+    # the Windows libreoffice service.
     # check-suppress:config-method: method 3 (merge) -- cannot use Method 1 (symlink) because
     # LibreOffice owns registrymodifications.xcu and overwrites it on exit.
     # Merge applies managed metadata-stripping defaults while preserving

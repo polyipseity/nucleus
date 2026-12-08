@@ -492,5 +492,5 @@ in
   );
 
   # Playwright browsers come from pkgs.playwright-driver.browsers in core.nix.
-  # Windows has no store, so Sync-HermesConfig uses the bun.playwright pin.
+  # Windows has no store, so the hermes-config service uses the bun.playwright pin.
 }

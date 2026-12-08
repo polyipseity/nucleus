@@ -2,7 +2,7 @@
 # LibreOffice XCU merge orchestration: applies managed metadata-stripping
 # entries into registrymodifications.xcu on macOS and Linux.
 #
-# Windows uses an equivalent PowerShell module (Sync-LibreOfficeXcu.ps1).
+# Windows uses nucleus_windows.libreoffice, which shares this entry list.
 
 set -euo pipefail
 

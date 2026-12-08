@@ -24,7 +24,7 @@ A workaround compensates for an upstream limitation. Two categories:
 | W04 | src/platforms/macOS/modules/default.nix:353 | launchctl config unreliable | nix-darwin#1080 | issue resolves |
 | W05 | src/hosts/MacBook/camilladsp.nix:66, jellyfin.nix:44, https-proxy.nix:72, service-watchdog.nix:42 | TCC/launchd ownership | nix-darwin#1219 | issue resolves |
 | W06 | src/hosts/MacBook/linux-builder.nix:105 | /etc/nix/builder_ed25519 ownership | nix-darwin builder | upstream changes ownership |
-| W07 | src/platforms/Windows/modules/user/Sync-HermesConfig.ps1:190 | HERMES_HOME env var | hermes-agent installer | installer sets HERMES_HOME |
+| W07 | src/nucleus_windows/hermes_config.py | HERMES_HOME env var | hermes-agent installer | installer sets HERMES_HOME |
 | W08 | src/scripts/editors/neovim-init.lua:6,10,33 | enable_shift_number_symbols_workaround | neovim/terminal | regression fixed |
 | W09 | src/modules/vms/VMs.json (Android) | sound=none | UTM #2221/#2364/#4781 | UTM fixes deadlock |
 | W10 | src/hosts/MacBook/activation.nix (Spotlight) | six-step Spotlight disable | macOS SIP/launchd | SIP allows declarative disable |

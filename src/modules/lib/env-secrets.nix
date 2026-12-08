@@ -432,7 +432,7 @@ let
         MacBook = "${macLinkDir}/playwright-browsers";
         NixOS = "${nixosLinkDir}/playwright-browsers";
       };
-      why = "Playwright browser binaries location. Resolves through the managed toolchain symlink to the Nix store path holding pre-built Chromium/Firefox/WebKit. System-wide so all tools (hermes-agent, agent-browser, opencode) can find browsers. On Windows, set by Sync-HermesConfig.ps1.";
+      why = "Playwright browser binaries location. Resolves through the managed toolchain symlink to the Nix store path holding pre-built Chromium/Firefox/WebKit. System-wide so all tools (hermes-agent, agent-browser, opencode) can find browsers. On Windows, set by the hermes-config service.";
     };
   };
 
