@@ -1,38 +1,11 @@
 #!/usr/bin/env bash
-# Refresh LaunchServices and pasteboard daemon caches so new Automator
-# workflows and App bundles appear in the Services menu immediately, then force
-# pbs to rescan so pruned bundles stop being served from its caches.
-#
-# Args: PBS_BIN LAUNCHCTL_BIN SUDO_BIN
-
+# Refresh LaunchServices and pasteboard caches so the Services menu matches the
+# store without a logout.
+# The owner is nucleus_macos.services_menu; this file only hands over to it, so
+# the cache order and the console-user rescan have one implementation.
 set -euo pipefail
 
 SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)"
-# shellcheck source=../lib/bash-guard.sh
-. "$SCRIPT_DIR/../lib/bash-guard.sh"
-bash_guard_require 5 1 refresh-services-menu
-# shellcheck source=../lib/lib.sh
-. "$SCRIPT_DIR/../lib/lib.sh"
-# shellcheck source=../lib/macos-launch-services.sh
-. "$SCRIPT_DIR/../lib/macos-launch-services.sh"
-# shellcheck source=../lib/macos-console-user.sh
-. "$SCRIPT_DIR/../lib/macos-console-user.sh"
-
-_rsm_pbs_bin="$1"
-_rsm_launchctl_bin="$2"
-_rsm_sudo_bin="$3"
-
-# pbs must re-read pbs.plist first: it holds the enabled state the deploy steps
-# just wrote, and the rescan below publishes it.
-refresh_services_menu
-
-# WHY: the rescan needs the console user's session. pbs keeps per-user caches,
-# so a root-scoped apply would otherwise refresh root's Services instead.
-if _nucleus_resolve_console_user; then
-  if ! rescan_pbs_services "$_rsm_pbs_bin" "$_rsm_launchctl_bin" "$_rsm_sudo_bin" \
-    "$_nucleus_console_uid" "$_nucleus_console_user"; then
-    warn "refresh-services-menu: pbs rescan failed; the Services menu may stay stale until the next login"
-  fi
-else
-  warn "refresh-services-menu: no console user session (headless/SSH); Services rescan skipped"
-fi
+# WHY python3 on PATH: activation runs inside a shell with the managed runtime,
+# and the checkout's src/ is two levels up from this file.
+exec python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from nucleus_macos.services_menu import run; raise SystemExit(run(tuple(sys.argv[2:])))' "$SCRIPT_DIR/../.." "$@"

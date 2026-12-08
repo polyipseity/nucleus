@@ -26,6 +26,7 @@ from nucleus_gc import (
     wallpapers,
 )
 from nucleus_gc.options import Options, Schedule
+from nucleus_macos import purge_preferences, services_menu
 
 """Public API of this module."""
 __all__ = ("main",)
@@ -154,9 +155,10 @@ def _preferences(arguments: Sequence[str]) -> int:
         console.error("MANAGED_PREF_DOMAINS is required and no argument supplied one")
     os.environ["MANAGED_PREF_DOMAINS"] = domains
     os.environ["NIX_STORE_BIN"] = os.environ.get("NIX_STORE_BIN") or "nix"
-    root = context.repository_root()
-    script = root / "src" / "scripts" / "services" / "gc-macos-preferences.sh"
-    return runner.forward((str(script),))
+
+    status = purge_preferences.run(())
+    services_menu.refresh()
+    return status
 
 
 def _pipeline(flags: Options, arguments: Sequence[str]) -> int:

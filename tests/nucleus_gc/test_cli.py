@@ -132,17 +132,21 @@ def test_preferences_is_macos_only(
     )
 
 
-def test_preferences_forwards_the_domains(
-    repo: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The helper receives the domains and the store binary in its environment."""
+def test_preferences_forwards_the_domains(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The owner receives the domains and the store binary in its environment."""
     monkeypatch.setattr(context, "is_darwin", lambda: True)
-    recorded: list[tuple[str, ...]] = []
-    monkeypatch.setattr(cli.runner, "forward", _recorder(recorded))
+    calls: list[str] = []
+    monkeypatch.setattr(
+        cli.purge_preferences, "run", lambda _argv: calls.append("purge") or 0
+    )
+    monkeypatch.setattr(
+        cli.services_menu, "refresh", lambda: calls.append("refresh")
+    )
+
     assert cli.main(_invocation("preferences", "com.example.one com.example.two")) == 0
-    assert recorded == [
-        (str(repo / "src" / "scripts" / "services" / "gc-macos-preferences.sh"),)
-    ]
+
+    # WHY the refresh follows the purge: the caches hold the domains just cleared.
+    assert calls == ["purge", "refresh"]
     assert os.environ["MANAGED_PREF_DOMAINS"] == "com.example.one com.example.two"
     assert os.environ["NIX_STORE_BIN"] == "nix"
 
