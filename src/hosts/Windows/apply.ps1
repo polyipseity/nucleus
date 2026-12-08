@@ -222,7 +222,6 @@ $EnableRvPackagesParity = -not $noUserStateParity
 $secretsModuleDir = Join-Path -Path $resolvedModuleDir -ChildPath "secrets"
 $setupModuleDir = Join-Path -Path $resolvedModuleDir -ChildPath "setup"
 $editorsModuleDir = Join-Path -Path $resolvedModuleDir -ChildPath "editors"
-$wallpapersModuleDir = Join-Path -Path $resolvedModuleDir -ChildPath "wallpapers"
 
 
 . (Join-Path -Path $PSScriptRoot -ChildPath "..\..\scripts\lib\apply-history.ps1")
@@ -266,8 +265,6 @@ try {
 # system/: machine-level services and infrastructure (WinGet, SSH host, RDP, power, AI).
 . (Join-Path -Path $resolvedModuleDir -ChildPath "Invoke-NucleusCommand.ps1")
 # setup/: one-time or infrequent toolchain provisioning (Scoop, Bun, Cargo, prek, PowerShell modules).
-. (Join-Path -Path $setupModuleDir -ChildPath "Initialize-DevDirectory.ps1")
-. (Join-Path -Path $setupModuleDir -ChildPath "Install-PrekHook.ps1")
 . (Join-Path -Path $setupModuleDir -ChildPath "Invoke-BunSetup.ps1")
 . (Join-Path -Path $setupModuleDir -ChildPath "Invoke-CamillaDSPSetup.ps1")
 . (Join-Path -Path $setupModuleDir -ChildPath "Invoke-CamillaGUISetup.ps1")
@@ -288,8 +285,6 @@ try {
 . (Join-Path -Path $editorsModuleDir -ChildPath "Sync-VSCodeSettingManifest.ps1")
 . (Join-Path -Path $editorsModuleDir -ChildPath "Sync-VSCodeConfig.ps1")
 # wallpapers/: wallpaper materialization and stale-file cleanup.
-. (Join-Path -Path $wallpapersModuleDir -ChildPath "Remove-StaleWallpaper.ps1")
-. (Join-Path -Path $wallpapersModuleDir -ChildPath "Sync-WallpaperInventory.ps1")
 
 # Load the user registry from src/users/ domain files, which defines every user
 # this host manages. Validate that all users in -Users are registered.
@@ -494,8 +489,7 @@ foreach ($user in $Users) {
     -RepoRoot $repoRoot
 }
 
-$activeWallpaperPath = Sync-WallpaperInventory -RepoRoot $repoRoot -GpgExe $gpgExe -HostKeyPath $machineSshHostKeyPath -Users $Users -SopsExe $sopsExe
-Remove-StaleWallpaper -RepoRoot $repoRoot -User $sessionUser -OutputDir $sessionWallpaperOutputDir
+$activeWallpaperPath = Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'wallpapers' -Arguments @('--repo-root', $repoRoot, '--user', $sessionUser, '--output-dir', $sessionWallpaperOutputDir, '--gpg-exe', $gpgExe, '--host-key-path', $machineSshHostKeyPath, '--sops-exe', $sopsExe, '--primary-ssh-key-path', $primarySshKeyPath)
 
 $lockfilePath = Join-Path -Path $PSScriptRoot -ChildPath "..\..\lockfiles\lockfile.json"
 $generatedDir = Join-Path -Path $resolvedConfigDir -ChildPath ".generated"
@@ -596,7 +590,7 @@ Invoke-CamillaDSPSetup
 Invoke-CamillaGUISetup
 Invoke-SourceBuild
 
-Install-PrekHook -PrekExecutablePath $prekExe -RepositoryRoot $repoRoot
+Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'setup-misc' -Arguments @('--home', $HOME, '--enabled', 'true', '--repository', $repoRoot, '--prek-exe', $prekExe)
 
 $currentUser = [System.Environment]::UserName
 $userDevRepos = $null
@@ -646,7 +640,7 @@ Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'links' -Arguments @('
 Sync-VSCodeConfig -RepoRoot $repoRoot -Enabled:$EnableVsCodeSettingsParity -Username $sessionUser
 Sync-VSCodeExtensionManifest -Enabled:$EnableVsCodeExtensionsParity
 Sync-CursorExtensionManifest -Enabled:$EnableVsCodeExtensionsParity
-Initialize-DevDirectory -Enabled:$EnableDevDirectoryParity
+Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'setup-misc' -Arguments @('--home', $HOME, '--enabled', "$EnableDevDirectoryParity")
 Set-VSCodeWorkspaceTrust -Enabled:$EnableVsCodeWorkspaceTrustParity
 Set-PiProjectTrust -Enabled:$EnablePiProjectTrustParity
 Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'git-ssh' -Arguments @('--repo-root', $repoRoot, '--host', $env:NUCLEUS_HOST, '--enabled', "$EnableGitSshParity".ToLower(), '--system-drive', $env:SystemDrive)

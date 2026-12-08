@@ -41,6 +41,7 @@ from nucleus_windows import (
     qtpass,
     rv_packages,
     safe_delete_shims,
+    setup_misc,
     shell_profile,
     skill_manifests,
     superpowers,
@@ -52,6 +53,7 @@ from nucleus_windows import (
     user_configs,
     user_services,
     user_state,
+    wallpapers,
     winget_configuration,
     winget_dsc,
 )
@@ -91,6 +93,7 @@ __all__ = (
     "steamcmd_main",
     "terminal_activation_main",
     "wifi_mac_main",
+    "wallpapers_main",
     "winget_configuration_main",
 )
 
@@ -513,7 +516,7 @@ def _text(value: JSON, key: str) -> str:
 
 
 def _jellyfin(
-    argv: Sequence[str], name: str, *, user: bool = False
+    argv: Sequence[str], name: str, *, user: bool = False, output: bool = False
 ) -> tuple[dict[str, str] | None, Path | None]:
     """Parse the arguments the two Jellyfin entry points share."""
     parsed = _parse(
@@ -525,7 +528,13 @@ def _jellyfin(
             "--sops-exe",
             "--primary-ssh-key-path",
         ),
-        optional=("--base-url", "--user") if user else ("--base-url",),
+        optional=(
+            ("--base-url", "--user", "--output-dir")
+            if output
+            else ("--base-url", "--user")
+            if user
+            else ("--base-url",)
+        ),
     )
     if parsed is None:
         return None, None
@@ -1500,6 +1509,83 @@ def hermes_config_main(argv: Sequence[str]) -> int:
     return 0
 
 
+def wallpapers_main(argv: Sequence[str]) -> int:
+    """Deploy the managed wallpapers and remove every stale one."""
+    parsed, repo_root = _jellyfin(argv, "wallpapers", user=True, output=True)
+    if parsed is None or repo_root is None:
+        return 2
+    output = parsed.get("--output-dir")
+    user = parsed.get("--user")
+    if output is None or user is None:
+        _error("wallpapers: --output-dir and --user are required")
+        return 2
+
+    def decrypt(blob: Path) -> bytes:
+        """Decrypt one wallpaper blob with the identity chain the apply resolved."""
+        document = _decrypted(blob, repo_root=repo_root, parsed=parsed)
+        rendered = document.get("data")
+        if not isinstance(rendered, str):
+            raise ValueError(f"decrypted {blob} carries no data")
+        return rendered.encode("latin-1")
+
+    try:
+        deployed = wallpapers.sync_inventory(
+            repo_root=repo_root,
+            users=(user,),
+            decrypt=decrypt,
+        )
+        wallpapers.remove_stale(Path(output), repo_root=repo_root, user=user)
+        if deployed is not None:
+            print(deployed)
+    except (
+        wallpapers.WallpaperError,
+        config_resolve.ConfigResolveError,
+        secrets_decrypt.DecryptError,
+        ValueError,
+    ) as error:
+        _error(str(error))
+        return 1
+    return 0
+
+
+def setup_misc_main(argv: Sequence[str]) -> int:
+    """Create the dev root and install the prek hooks of a declared repository."""
+    parsed = _parse(
+        argv, ("--home", "--enabled"), optional=("--repository", "--prek-exe")
+    )
+    if parsed is None:
+        return 2
+    try:
+        setup_misc.dev_directory(
+            Path(parsed["--home"]), enabled=_flag(parsed["--enabled"])
+        )
+        repository = parsed.get("--repository")
+        if repository is not None:
+            setup_misc.prek_hook(
+                Path(repository),
+                executable=parsed.get("--prek-exe"),
+                exists=_exists,
+                run=_prek_run,
+            )
+    except setup_misc.SetupError as error:
+        _error(str(error))
+        return 1
+    return 0
+
+
+def _exists(path: str | Path) -> bool:
+    """Answer whether ``path`` is present."""
+    return Path(path).exists()
+
+
+def _prek_run(
+    program: str, arguments: tuple[str, ...], cwd: str | Path
+) -> setup_misc._Result:
+    """Run one prek invocation from ``cwd`` and answer its status."""
+    completed = process.run((program, *arguments), cwd=Path(cwd), check=False)
+    return setup_misc._Result(ok=completed.ok, returncode=completed.returncode)
+
+
 """Every service name this module dispatches to its own main."""
 _ENTRY_POINTS = {
     "agent-host-shell": agent_host_shell_main,
@@ -1540,6 +1626,7 @@ _ENTRY_POINTS = {
     "user-configs": user_configs_main,
     "user-state": user_state_main,
     "wifi-mac": wifi_mac_main,
+    "wallpapers": wallpapers_main,
     "winget-configuration": winget_configuration_main,
     "winget-dsc": winget_dsc_main,
 }
