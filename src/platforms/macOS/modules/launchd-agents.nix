@@ -93,10 +93,22 @@ let
       sanitizeICloudManagedRoots [ ]
   );
 
+  # WHY the python entry and not the retired shell forwarder: the exclusion
+  # convergence is nucleus_macos.icloud_exclusions.run, which takes the same four
+  # positional arguments this agent passes, so the shell file had nothing left
+  # to add.
   icloudExclusionsScript = pkgs.writeNucleusShellApplication {
     name = "icloud-exclusions";
     runtimeInputs = [ ]; # tools resolved by absolute paths passed as args
-    scriptName = "src/scripts/services/icloud-exclusions";
+    pythonModules = [
+      "nucleus"
+      "nucleus_macos"
+    ];
+    text = ''
+      exec ${
+        import ../../../modules/lib/python-env.nix { inherit pkgs; }
+      }/bin/python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from nucleus_macos.icloud_exclusions import run; raise SystemExit(run(tuple(sys.argv[2:])))' ${placeholder "out"}/src "$@"
+    '';
   };
 
   betterdisplayHeartbeat = pkgs.writeNucleusShellApplication {
