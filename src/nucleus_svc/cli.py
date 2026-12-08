@@ -29,6 +29,7 @@ from nucleus_svc import (
 from nucleus_svc import (
     registry as registry_module,
 )
+from nucleus_windows import host_services
 
 """Public API of this module."""
 __all__ = ("main",)
@@ -331,6 +332,7 @@ def _act(
             entries.text(row.entry, "scope", "system") == "system"
             and not elevated
             and not sudo_available
+            and entries.text(row.entry, "type") not in host_services.SERVICE_TYPES
         ):
             console.error_line(
                 f"{row.instance} — system-domain operations require sudo; "
