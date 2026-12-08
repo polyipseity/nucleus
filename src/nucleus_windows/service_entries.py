@@ -32,6 +32,7 @@ from nucleus_windows import (
     managed_paths,
     post_apply,
     rv_packages,
+    skill_manifests,
     superpowers,
     system_keys,
     system_misc,
@@ -1044,7 +1045,53 @@ def superpowers_main(argv: Sequence[str]) -> int:
     return 0
 
 
-"""Every service name this module dispatches to its own main."""
+def skills_main(argv: Sequence[str]) -> int:
+    """Link the committed skills, layering any optional extra source on top."""
+    parsed = _parse(
+        argv,
+        ("--repo-root", "--user", "--enabled"),
+        optional=("--extra-skills-source",),
+    )
+    if parsed is None:
+        return 2
+    extra = parsed.get("--extra-skills-source")
+    try:
+        skill_manifests.committed_skills(
+            skill_manifests.skills_dir(),
+            skill_manifests.sources(
+                parsed["--user"], Path(parsed["--repo-root"]), (extra,) if extra else ()
+            ),
+            enabled=_flag(parsed["--enabled"]),
+        )
+    except (
+        config_resolve.ConfigResolveError,
+        skill_manifests.SkillsError,
+    ) as error:
+        _error(str(error))
+        return 1
+    return 0
+
+
+def clawhub_skills_main(argv: Sequence[str]) -> int:
+    """Install the fetched skills the manifest lists and drop the ones it dropped."""
+    parsed = _parse(argv, ("--repo-root", "--user", "--enabled"))
+    if parsed is None:
+        return 2
+    try:
+        skill_manifests.clawhub_skills(
+            skill_manifests.skills_dir(),
+            skill_manifests.manifest_path(
+                parsed["--user"], Path(parsed["--repo-root"])
+            ),
+            enabled=_flag(parsed["--enabled"]),
+        )
+    except (
+        config_resolve.ConfigResolveError,
+        skill_manifests.ClawHubError,
+    ) as error:
+        _error(str(error))
+        return 1
+    return 0
 
 
 def app_configs_main(argv: Sequence[str]) -> int:
@@ -1102,6 +1149,8 @@ _ENTRY_POINTS = {
     "artifacts": artifacts_main,
     "caddy": caddy_main,
     "app-configs": app_configs_main,
+    "agents-skill-manifest": skills_main,
+    "clawhub-skill-manifest": clawhub_skills_main,
     "caddy-ca": caddy_ca_main,
     "camilladsp-gui": camilladsp_gui_main,
     "camilladsp-heartbeat": camilladsp_heartbeat_main,
