@@ -1,9 +1,8 @@
 """The apply history record: append, trim, read, and render.
 
-The file, its record shape, and both renderings are the ones
-``src/scripts/lib/apply-history.sh`` writes and this module prints.
-The shell library stays because ``src/scripts/lib/bundle-freshness.sh`` reads
-the same file, so the format is a shared contract rather than a private one.
+This module owns the file, its record shape, and both renderings. The record is
+append-only JSON lines trimmed to the configured retention count, so an
+interrupted apply still leaves every earlier entry readable.
 """
 
 import json

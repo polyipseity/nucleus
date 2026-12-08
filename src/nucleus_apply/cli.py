@@ -46,6 +46,8 @@ _USAGE = """Usage: apply.sh [subcommand] [options]
 
 Subcommands:
   apply                     Apply the Nix configuration (default).
+  record --result success|failure [--phase <name>]
+                            Append one history record (used by the Windows apply).
   status [--history N] [--json]
                             Show apply history (read-only). Default: newest record.
                             --history N  show the N newest records, most recent first
@@ -77,7 +79,7 @@ Apply options:
 """
 
 """The subcommands that shift their name before their own flag parse."""
-_SUBCOMMANDS = ("health-check", "audit-store", "status")
+_SUBCOMMANDS = ("health-check", "audit-store", "record", "status")
 
 """The exit code for a caller mistake, which retrying correctly can fix."""
 _USAGE_EXIT = 2
@@ -176,6 +178,8 @@ def _dispatch(invocation: Invocation) -> int:
                 return _health_check(rest)
             case "audit-store":
                 return _audit_store()
+            case "record":
+                return _record(rest)
             case _:
                 return _status(rest)
     return _apply(arguments)
@@ -238,6 +242,47 @@ def _audit_store() -> int:
     store.audit(env.repository_root())
     console.done()
     return 0
+
+
+def _record(arguments: Sequence[str]) -> int:
+    """Append one history record for a caller that ran its own apply flow."""
+    result = ""
+    phase = ""
+    index = 0
+    while index < len(arguments):
+        token = arguments[index]
+        match token:
+            case "--result":
+                if index + 1 >= len(arguments):
+                    console.error("--result requires a value")
+                index += 1
+                result = arguments[index]
+            case "--phase":
+                if index + 1 >= len(arguments):
+                    console.error("--phase requires a value")
+                index += 1
+                phase = arguments[index]
+            case _:
+                console.error(f"unknown record option: {token}")
+        index += 1
+    if result not in {"success", "failure"}:
+        console.error("--result must be success or failure")
+    root = env.repository_root()
+    try:
+        history.record(result, phase, root, _host_name(), Path.home().name)
+    except (history.HistoryError, OSError) as cause:
+        console.error(f"could not record the apply result: {cause}", label=_COMMAND)
+    return 0
+
+
+def _host_name() -> str:
+    """Return the host name the history records for this machine."""
+    override = os.environ.get("NUCLEUS_HOST")
+    if override:
+        return override
+    return {"darwin": "MacBook", "linux": "NixOS", "win32": "Windows"}.get(
+        sys.platform, ""
+    )
 
 
 def _status(arguments: Sequence[str]) -> int:

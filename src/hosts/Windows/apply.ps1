@@ -221,7 +221,6 @@ $EnableRvPackagesParity = -not $noUserStateParity
 
 
 
-. (Join-Path -Path $PSScriptRoot -ChildPath "..\..\scripts\lib\apply-history.ps1")
 
 $script:ApplyHistoryRecorded = $false
 $script:ApplyHistoryPhase = 'preflight'
@@ -721,7 +720,7 @@ foreach ($flag in @(
 Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'post-apply' -Arguments $postApplyArgs
 
 try {
-  Add-ApplyHistoryRecord -Result success -Phase $null -RepoRoot $script:ApplyHistoryRepoRoot -HostName $script:ApplyHistoryHost -User $script:ApplyHistoryUser
+  Invoke-NucleusCommand -RepoRoot $repoRoot -Command 'apply' -Module 'nucleus_apply.cli' -EntryPoint 'main' -Arguments @('record', '--result', 'success')
 } catch {
   # best-effort: do not mask a successful apply or convert it into a failure record
   Write-NucleusWarning -CommandName 'apply-history' "failed to record apply success: $($_.Exception.Message)"
@@ -734,7 +733,7 @@ $script:ApplyHistoryRecorded = $true
     $ahUser = $script:ApplyHistoryUser
     if ([string]::IsNullOrWhiteSpace($ahUser)) { $ahUser = [Environment]::UserName }
     try {
-      Add-ApplyHistoryRecord -Result failure -Phase $script:ApplyHistoryPhase -RepoRoot $ahRepo -HostName $script:ApplyHistoryHost -User $ahUser
+      Invoke-NucleusCommand -RepoRoot $repoRoot -Command 'apply' -Module 'nucleus_apply.cli' -EntryPoint 'main' -Arguments @('record', '--result', 'failure', '--phase', $script:ApplyHistoryPhase)
       $script:ApplyHistoryRecorded = $true
     } catch {
       # WHY: failure-history recording is best-effort; the original apply failure must not be masked.

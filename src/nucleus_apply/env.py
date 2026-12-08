@@ -137,7 +137,7 @@ def config_path() -> Path:
     WHY the same relative path on every host: ``nucleus_config.store`` and
     ``scripts/config.ps1`` pin one canonical location so automation that reads
     the documented path finds the file on macOS, NixOS, and Windows alike, and
-    ``apply_history_get_limit`` in ``lib/apply-history.sh`` reads the same one.
+    ``nucleus_apply.history.limit`` reads the same one.
     """
     return Path.home() / _CONFIG_RELATIVE
 

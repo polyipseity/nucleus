@@ -1,5 +1,6 @@
 """Tests for the ``nucleus apply`` entry point: help text, flags, and exit codes."""
 
+import json
 from pathlib import Path
 
 import pytest
@@ -16,6 +17,8 @@ _SHELL_USAGE = """Usage: apply.sh [subcommand] [options]
 
 Subcommands:
   apply                     Apply the Nix configuration (default).
+  record --result success|failure [--phase <name>]
+                            Append one history record (used by the Windows apply).
   status [--history N] [--json]
                             Show apply history (read-only). Default: newest record.
                             --history N  show the N newest records, most recent first
@@ -318,3 +321,22 @@ def test_subcommand_refusals_report_the_shell_message(
     """Each refusal is one F1 error line and status 1."""
     assert cli.main(Invocation("apply", args, frozenset(), {})) == 1
     assert capsys.readouterr().err == f"apply: error: {message}"
+
+
+def test_record_appends_one_history_entry(
+    empty_history: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The Windows apply records through the same owner the POSIX apply uses."""
+    assert cli.main(_invocation("record", "--result", "success")) == 0
+    capsys.readouterr()
+
+    assert cli.main(_invocation("status", "--json")) == 0
+    entries = json.loads(capsys.readouterr().out)["entries"]
+    assert len(entries) == 1
+    assert entries[0]["result"] == "success"
+
+
+def test_record_rejects_an_unknown_result(capsys: pytest.CaptureFixture[str]) -> None:
+    """A result outside the two the record shape allows is a usage error."""
+    assert cli.main(_invocation("record", "--result", "maybe")) != 0
+    assert "--result must be success or failure" in capsys.readouterr().err
