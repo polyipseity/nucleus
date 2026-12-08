@@ -285,7 +285,6 @@ try {
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-DevRepoCatalog.ps1")
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-GitAndSshConfig.ps1")
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-QtPassConfig.ps1")
-. (Join-Path -Path $userModuleDir -ChildPath "Sync-ShellProfile.ps1")
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-LibreOfficeXcu.ps1")
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-HermesConfig.ps1")
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-HarnessModels.ps1")
@@ -688,7 +687,7 @@ if ($null -eq $EnableDevReposParity) {
 # After Git/SSH config, so clones see the same secret and key ordering as
 # macOS and NixOS.
 Sync-DevRepoCatalog -Enabled:$EnableDevReposParity -Repositories $devRepositories
-Sync-ShellProfile -Enabled:$EnableShellParity -User $sessionUser -RepoRoot $repoRoot
+Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'shell-profile' -Arguments @('--repo-root', $repoRoot, '--user', $sessionUser, '--enabled', "$EnableShellParity".ToLower())
 # check-suppress:config-method: method 1 (writable symlink) -- bun and uv configs symlinked to repo files.
 Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'user-configs' -Arguments @('--repo-root', $repoRoot, '--config', 'bun', '--enabled', "$EnableShellParity".ToLower(), '--user', $sessionUser)
 Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'user-configs' -Arguments @('--repo-root', $repoRoot, '--config', 'uv', '--enabled', "$EnableShellParity".ToLower(), '--user', $sessionUser)

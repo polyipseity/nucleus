@@ -34,6 +34,7 @@ from nucleus_windows import (
     post_apply,
     rv_packages,
     safe_delete_shims,
+    shell_profile,
     skill_manifests,
     superpowers,
     symlink_manifest,
@@ -1238,6 +1239,30 @@ def safe_delete_main(argv: Sequence[str]) -> int:
         _error(str(error))
         return 1
     return 0
+
+
+def shell_profile_main(argv: Sequence[str]) -> int:
+    """Write or remove the managed block in the PowerShell profiles."""
+    parsed = _parse(argv, ("--repo-root", "--user", "--enabled"))
+    if parsed is None:
+        return 2
+    try:
+        shell_profile.converge(
+            Path(parsed["--repo-root"]),
+            parsed["--user"],
+            enabled=_flag(parsed["--enabled"]),
+            append=("\\.bun\\bin", "\\.cargo\\bin", "\\.local\\bin"),
+            llvm_bin=_llvm_bin(),
+        )
+    except (OSError, shell_profile.ShellProfileError) as error:
+        _error(str(error))
+        return 1
+    return 0
+
+
+def _llvm_bin() -> str:
+    """Return the LLVM bin directory, which the shared profile splices in."""
+    return managed_paths.llvm_bin_dir()
 
 
 """Every service name this module dispatches to its own main."""
