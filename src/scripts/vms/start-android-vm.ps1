@@ -7,8 +7,8 @@
   (no WHPX for cross-arch guests), UEFI firmware, GPU/display, USB tablet input,
   and ADB port forwarding.
 
-  Canonical file: vm.sh embeds it for the Windows QEMU start script and
-  Start-AndroidVM.ps1 is a thin wrapper, so this body stays the single source.
+  Canonical file: nucleus vm renders the Windows entry point from this body, so
+  it stays the single source of the QEMU arguments.
 
   Disk names arrive as __ANDROID_SYSTEM_IMAGE__ / __ANDROID_USERDATA_IMAGE__ /
   __ANDROID_GSI_IMAGE__ / __ANDROID_NVRAM_IMAGE__ tokens: the overlays and UEFI
