@@ -4,8 +4,9 @@
 __all__ = ("HARNESS", "COMMAND")
 
 """Top-level help: the subcommand surface, the presets, and the shared options."""
-COMMAND = """usage: nucleus utils optimize-pdf [--preset <name>] [--rm-bak] <file>... | strip-metadata [--rm-bak] [--dialog] <file>... | harness <verb> [args...]
-  Grouped nucleus user utilities. optimize-pdf/strip-metadata process files; harness groups notification, approval, filter, drive, sandbox reporting, deletion checking, and model merge verbs.
+COMMAND = """usage: nucleus utils optimize-pdf [--preset <name>] [--rm-bak] <file>... | strip-metadata [--rm-bak] [--dialog] <file>... | copy-to-clipboard | harness <verb> [args...]
+  Grouped nucleus user utilities. optimize-pdf/strip-metadata process files; copy-to-clipboard
+  copies stdin to the system clipboard through one backend choice; harness groups notification, approval, filter, drive, sandbox reporting, deletion checking, and model merge verbs.
 
   -h|--help  Show usage.
 

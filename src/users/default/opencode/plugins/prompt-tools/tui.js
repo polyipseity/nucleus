@@ -19,7 +19,6 @@ import { spawn } from "node:child_process";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 export const EMPTY_SESSION_MESSAGE = "Nothing to repeat yet \u2014 this session has no user message.";
 export const NOTHING_TO_COPY_QUEUED_MESSAGE = "Nothing to copy yet \u2014 no queued prompt.";
@@ -524,13 +523,7 @@ function unavailableSourceMessage(mode, command, choice) {
 }
 
 function harnessClipboardCommands() {
-  const here = path.dirname(fileURLToPath(import.meta.url));
-  const scriptDir = path.join(here, "..", "..", "..", "..", "..", "src", "scripts", "notify");
-  return [
-    { command: "harness-clipboard", args: [] },
-    { command: "bash", args: [path.join(scriptDir, "harness-clipboard.sh")] },
-    { command: "pwsh", args: ["-NoProfile", "-File", path.join(scriptDir, "harness-clipboard.ps1")] },
-  ];
+  return [{ command: "nucleus-utils", args: ["copy-to-clipboard"] }];
 }
 
 export function clipboardCommands(platform = process.platform) {

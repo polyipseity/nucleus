@@ -5,7 +5,7 @@ from collections.abc import Callable, Mapping
 from types import MappingProxyType
 
 from nucleus import Invocation
-from nucleus_utils import harness, metadata, pdf, usage
+from nucleus_utils import clipboard, harness, metadata, pdf, usage
 from nucleus_utils.console import error
 
 """Public API of this module."""
@@ -17,6 +17,7 @@ type Handler = Callable[[tuple[str, ...]], int]
 """The subcommands this command dispatches, keyed by the token a caller writes."""
 _SUBCOMMANDS: Mapping[str, Handler] = MappingProxyType(
     {
+        "copy-to-clipboard": clipboard.run,
         "harness": harness.run,
         "optimize-pdf": pdf.run,
         "strip-metadata": metadata.run,

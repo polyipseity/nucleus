@@ -548,14 +548,14 @@ describe("clipboard helpers", () => {
     expect(await copyTextToClipboard("hello", { copyToClipboard: async () => false, writeToClipboardCommand: async () => false })).toBe(false);
   });
 
-  test("uses harness-clipboard on PATH when no custom writer is injected", async () => {
+  test("uses nucleus-utils on PATH when no custom writer is injected", async () => {
     const root = mkdtempSync(join(tmpdir(), "opencode-harness-clip-"));
     try {
       const bin = join(root, "bin");
       mkdirSync(bin, { recursive: true });
       const capture = join(root, "captured.txt");
       writeFileSync(
-        join(bin, "harness-clipboard"),
+        join(bin, "nucleus-utils"),
         `#!/bin/sh\ncat > "${capture}"\n`,
         { encoding: "utf8", mode: 0o755 },
       );

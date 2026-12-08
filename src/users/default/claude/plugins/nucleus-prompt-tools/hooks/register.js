@@ -25,7 +25,6 @@ import { execFile } from "node:child_process";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
 const runFile = promisify(execFile);
@@ -452,13 +451,7 @@ export function resolvePromptChoice(mode, $, deps = {}) {
 }
 
 function harnessClipboardCommands() {
-  const here = path.dirname(fileURLToPath(import.meta.url));
-  const scriptDir = path.join(here, "..", "..", "..", "..", "..", "src", "scripts", "notify");
-  return [
-    { command: "harness-clipboard", args: [] },
-    { command: "bash", args: [path.join(scriptDir, "harness-clipboard.sh")] },
-    { command: "pwsh", args: ["-NoProfile", "-File", path.join(scriptDir, "harness-clipboard.ps1")] },
-  ];
+  return [{ command: "nucleus-utils", args: ["copy-to-clipboard"] }];
 }
 
 export function clipboardCommands(platform = process.platform) {
