@@ -281,7 +281,6 @@ try {
 . (Join-Path -Path $setupModuleDir -ChildPath "Invoke-SourceBuild.ps1")
 . (Join-Path -Path $setupModuleDir -ChildPath "Invoke-UvSetup.ps1")
 # user/: per-user home convergence (git/SSH, shell, agents, dev repos, apps).
-. (Join-Path -Path $userModuleDir -ChildPath "Sync-GitAndSshConfig.ps1")
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-HermesConfig.ps1")
 # editors/: VS Code configuration and workspace management.
 . (Join-Path -Path $editorsModuleDir -ChildPath "Set-VSCodeWorkspaceTrust.ps1")
@@ -652,7 +651,7 @@ Sync-CursorExtensionManifest -Enabled:$EnableVsCodeExtensionsParity
 Initialize-DevDirectory -Enabled:$EnableDevDirectoryParity
 Set-VSCodeWorkspaceTrust -Enabled:$EnableVsCodeWorkspaceTrustParity
 Set-PiProjectTrust -Enabled:$EnablePiProjectTrustParity
-Sync-GitAndSshConfig -Enabled:$EnableGitSshParity -Users $Users
+Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'git-ssh' -Arguments @('--repo-root', $repoRoot, '--host', $env:NUCLEUS_HOST, '--enabled', "$EnableGitSshParity".ToLower(), '--system-drive', $env:SystemDrive)
 # check-suppress:config-method: method 3 (merge) -- LibreOffice owns registrymodifications.xcu and
 # overwrites it on exit. A symlink would be replaced. Merge injects managed
 # entries while preserving user-configured settings outside managed keys.

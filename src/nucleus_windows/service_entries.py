@@ -26,6 +26,7 @@ from nucleus_windows import (
     config_deploy,
     config_resolve,
     dev_repo_catalog,
+    git_ssh_config,
     harness_models,
     jellyfin_accounts,
     jellyfin_libraries,
@@ -1428,6 +1429,44 @@ def libreoffice_main(argv: Sequence[str]) -> int:
     return 0
 
 
+def git_ssh_main(argv: Sequence[str]) -> int:
+    """Converge each managed profile's Git and SSH config, then the system scope."""
+    parsed = _parse(argv, ("--repo-root", "--host", "--enabled", "--system-drive"))
+    if parsed is None:
+        return 2
+    repo_root = Path(parsed["--repo-root"])
+    host = parsed["--host"]
+    enabled = _flag(parsed["--enabled"])
+    drive = Path(parsed["--system-drive"])
+    try:
+        git_ssh_config.converge(
+            tuple(_text(record, "name") for record in _user_records(repo_root)),
+            drive,
+            repo_root,
+            host,
+            enabled=enabled,
+        )
+        executable = shutil.which("git")
+        if executable is None and enabled:
+            raise git_ssh_config.GitSshError(
+                "git is required for managed Git parity but was not found on PATH"
+            )
+        if executable is not None:
+            git_ssh_config.system_link(
+                Path(executable), repo_root, host, enabled=enabled
+            )
+            if enabled:
+                git_ssh_config.enable_agent()
+    except (
+        git_ssh_config.GitSshError,
+        config_resolve.ConfigResolveError,
+        ValueError,
+    ) as error:
+        _error(str(error))
+        return 1
+    return 0
+
+
 """Every service name this module dispatches to its own main."""
 _ENTRY_POINTS = {
     "agent-host-shell": agent_host_shell_main,
@@ -1445,6 +1484,7 @@ _ENTRY_POINTS = {
     "discord-music-rpc": discord_music_rpc_main,
     "ensure-log-dir": ensure_log_dir_main,
     "jellyfin-accounts": jellyfin_accounts_main,
+    "git-ssh": git_ssh_main,
     "harness-models": harness_models_main,
     "input-language": language_list_main,
     "jellyfin-libraries": jellyfin_libraries_main,
