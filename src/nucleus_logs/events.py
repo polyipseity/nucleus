@@ -27,6 +27,7 @@ __all__ = (
     "MAX_EVENT_BYTES",
     "VERDICTS",
     "append",
+    "write_event",
     "label",
     "show",
     "stats",
@@ -86,6 +87,22 @@ def append(directory: Path, name: str, *, stdin: TextIO, dry_run: bool) -> None:
         console.dry_run(f"would append {size} bytes to '{path}'")
         sys.stdout.write(line + "\n")
         return
+    _write(directory, name, line)
+
+
+def write_event(
+    directory: Path,
+    name: str,
+    event: Mapping[str, JSON],
+) -> None:
+    """Append one already-built event to ``name``, canonicalizing the line.
+
+    A caller that owns the event's meaning builds the mapping and calls this,
+    so the write, the size limit, and the key order stay in one place instead of
+    being re-derived beside each producer.
+    """
+    store.validate_name(name)
+    line = _serialize(event)
     _write(directory, name, line)
 
 
