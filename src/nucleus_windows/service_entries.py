@@ -19,6 +19,7 @@ from nucleus.core import jsonio, output, process
 from nucleus.core.jsonio import JSON
 from nucleus_windows import (
     app_configs,
+    app_shim,
     artifacts,
     caddy_service,
     config_deploy,
@@ -28,6 +29,7 @@ from nucleus_windows import (
     link_declarations,
     log_management,
     managed_links,
+    managed_paths,
     post_apply,
     rv_packages,
     system_keys,
@@ -45,18 +47,19 @@ from nucleus_windows.secrets import decrypt as secrets_decrypt
 """Public API of this module."""
 __all__ = (
     "agent_host_shell_main",
+    "app_configs_main",
+    "app_shim_main",
+    "artifacts_main",
     "caddy_ca_main",
+    "caddy_main",
     "camilladsp_gui_main",
     "camilladsp_heartbeat_main",
     "camilladsp_service_main",
-    "app_configs_main",
-    "artifacts_main",
-    "caddy_main",
-    "jellyfin_accounts_main",
     "discord_music_rpc_main",
+    "ensure_log_dir_main",
+    "jellyfin_accounts_main",
     "jellyfin_libraries_main",
     "links_main",
-    "ensure_log_dir_main",
     "litellm_main",
     "openssh_main",
     "post_apply_main",
@@ -1057,6 +1060,25 @@ def app_configs_main(argv: Sequence[str]) -> int:
 """The declaration that makes every overlay key managed."""
 _MANAGE_ALL: Mapping[str, object] = {}
 
+
+def app_shim_main(argv: Sequence[str]) -> int:
+    """Write or remove the ``nucleus-*`` command shims on the managed PATH.
+
+    The managed bin directory comes from the same lookup the PowerShell original
+    used, so the shim location and the PATH projection cannot drift apart.
+    """
+    repo_root, enabled = _common(argv, "nucleus-app-shim")
+    if repo_root is None:
+        return 2
+    environ = dict(os.environ)
+    # WHY outside the convergence's own tolerance: the original resolved the
+    # managed bin directory before its ``try``, so an undefined profile was a
+    # hard failure rather than the warning a refused shim write was.
+    shim_dir = Path(managed_paths.managed_bin_dir("local", environ))
+    app_shim.converge(shim_dir, repo_root, enabled=enabled, environ=environ)
+    return 0
+
+
 """The app each ``--app`` value merges, so the flag never names a free string."""
 _APP_MODULES = {"obsidian": "obsidian", "picard": "picard", "rimsort": "rimsort"}
 
@@ -1076,6 +1098,7 @@ _ENTRY_POINTS = {
     "jellyfin-libraries": jellyfin_libraries_main,
     "links": links_main,
     "litellm": litellm_main,
+    "nucleus-app-shim": app_shim_main,
     "openssh": openssh_main,
     "post-apply": post_apply_main,
     "postgres": postgres_main,

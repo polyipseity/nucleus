@@ -293,7 +293,6 @@ try {
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-LibreOfficeXcu.ps1")
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-HermesConfig.ps1")
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-HarnessModels.ps1")
-. (Join-Path -Path $userModuleDir -ChildPath "Sync-NucleusAppShim.ps1")
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-SafeDelete.ps1")
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-WinUserLanguageList.ps1")
 # editors/: VS Code configuration and workspace management.
@@ -708,7 +707,7 @@ Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'user-configs' -Argume
 Sync-HermesConfig -Enabled:$true -User $sessionUser -RepoRoot $repoRoot
 # Nucleus command shims on the managed PATH so `nucleus-*` commands resolve by
 # bare name from user processes and harness hooks.
-Sync-NucleusAppShim -Enabled:$EnableHarnessBridgeParity -RepoRoot $repoRoot
+Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'nucleus-app-shim' -Arguments @('--repo-root', $repoRoot, '--enabled', "$EnableHarnessBridgeParity".ToLower())
 Sync-SafeDelete -Enabled:$true -RepoRoot $repoRoot -UserRoot (Get-NucleusUserRoot) -UserProfile $HOME
 Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'user-configs' -Arguments @('--repo-root', $repoRoot, '--config', 'claude', '--enabled', 'true', '--user', $sessionUser)
 # Materialise LiteLLM secrets before harness model merge, which substitutes

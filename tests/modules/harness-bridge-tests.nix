@@ -27,9 +27,7 @@ let
   guardPolicy = "/src/scripts/notify/filters/safe-delete.ts";
   flatAgentsNix = flatten (read "/src/modules/agents.nix");
   flatShellDefaultNix = flatten (read "/src/modules/shell/default.nix");
-  flatSyncNucleusAppShim = flatten (
-    read "/src/platforms/Windows/modules/user/Sync-NucleusAppShim.ps1"
-  );
+  flatAppShim = flatten (read "/src/nucleus_windows/app_shim.py");
 
   copilotHooks =
     (builtins.fromJSON (read "/src/users/default/agents/hooks/harness-notify.json")).hooks;
@@ -124,8 +122,8 @@ in
       ) == null
     ) "agents.nix and shell/default.nix must not deploy any harness-* ~/.local/bin executable")
     (assert' (
-      builtins.match ".*nucleus-apps[.]json.*" flatSyncNucleusAppShim != null
-    ) "Sync-NucleusAppShim must derive Windows nucleus-* shims from nucleus-apps.json")
+      builtins.match ".*nucleus-apps[.]json.*" flatAppShim != null
+    ) "the app shim must derive Windows nucleus-* shims from nucleus-apps.json")
 
     # --- Timeout budget covers the approval wait ---
     (assert' (all (entry: entry ? timeout) allEntries) "every hook entry must declare a timeout")
