@@ -219,7 +219,6 @@ $EnableHarnessBridgeParity = -not $noUserStateParity
 $EnableHarnessModelsParity = -not $noUserStateParity
 $EnableRvPackagesParity = -not $noUserStateParity
 
-$secretsModuleDir = Join-Path -Path $resolvedModuleDir -ChildPath "secrets"
 
 
 . (Join-Path -Path $PSScriptRoot -ChildPath "..\..\scripts\lib\apply-history.ps1")
@@ -251,15 +250,6 @@ try {
 # secrets/: decryption, SOPS age key management, and secret materialization.
 # ConvertFrom-SshEd25519PublicKeyToAgePubKey must be loaded before any file that
 # calls it (Register-HostAgeKey, Invoke-SecretVerification).
-. (Join-Path -Path $secretsModuleDir -ChildPath "ConvertFrom-SshEd25519PublicKeyToAgePubKey.ps1")
-. (Join-Path -Path $secretsModuleDir -ChildPath "Get-Secret.ps1")
-. (Join-Path -Path $secretsModuleDir -ChildPath "Get-DecryptedBlob.ps1")
-. (Join-Path -Path $secretsModuleDir -ChildPath "Invoke-JITSecretMaterialization.ps1")
-. (Join-Path -Path $secretsModuleDir -ChildPath "Invoke-SecretVerification.ps1")
-. (Join-Path -Path $secretsModuleDir -ChildPath "Register-HostAgeKey.ps1")
-. (Join-Path -Path $secretsModuleDir -ChildPath "Remove-ManagedSecret.ps1")
-. (Join-Path -Path $secretsModuleDir -ChildPath "Sync-SecretFile.ps1")
-. (Join-Path -Path $secretsModuleDir -ChildPath "Sync-UserSecret.ps1")
 # system/: machine-level services and infrastructure (WinGet, SSH host, RDP, power, AI).
 . (Join-Path -Path $resolvedModuleDir -ChildPath "Invoke-NucleusCommand.ps1")
 # setup/: one-time or infrequent toolchain provisioning (Scoop, Bun, Cargo, prek, PowerShell modules).
@@ -411,12 +401,10 @@ if ($EnableHostAgeKeyRegistration) {
 }
 
 if ($EnableHostAgeKeyRegistration) {
-  Register-HostAgeKey `
-    -MachineSshHostKeyPubPath $machineSshHostKeyPubPath `
-    -SopsExe $sopsExe `
-    -SopsYamlPath $sopsYamlPath `
-    -SecretsDir $secretsDir `
-    -RepoRoot $repoRoot
+  Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'secrets' `
+    -Arguments @('--repo-root', $repoRoot, '--name', 'register-host-key', `
+    '--host-key-pub-path', $machineSshHostKeyPubPath, '--sops-exe', $sopsExe, `
+    '--sops-yaml-path', $sopsYamlPath, '--secrets-dir', $secretsDir)
 }
 
 # The per-user ~/.nucleus hub (user -> %LOCALAPPDATA%\nucleus,
@@ -438,21 +426,17 @@ if ($EnableSecretsParity) {
     if (-not (Test-Path -Path $targetSshKeyPath -PathType Leaf)) {
       $targetSshKeyPath = $primarySshKeyPath
     }
-    $syncUserSecretParams = @{
-      RepoRoot    = $repoRoot
-      GpgExe      = $gpgExe
-      HostKeyPath = $machineSshHostKeyPath
-      SopsExe     = $sopsExe
-      Username    = $user
-    }
+    $secretArguments = @('--repo-root', $repoRoot, '--name', 'sync-user',
+      '--gpg-exe', $gpgExe, '--host-key-path', $machineSshHostKeyPath,
+      '--sops-exe', $sopsExe, '--user', $user)
     if (-not [string]::IsNullOrWhiteSpace($targetSshKeyPath)) {
-      $syncUserSecretParams['SshKeyFallbackPath'] = $targetSshKeyPath
+      $secretArguments += @('--ssh-key-fallback-path', $targetSshKeyPath)
     }
-    Sync-UserSecret @syncUserSecretParams
+    Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'secrets' -Arguments $secretArguments
   }
 }
 else {
-  Remove-ManagedSecret -Users $Users
+  Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'secrets' -Arguments @('--repo-root', $repoRoot, '--name', 'remove-managed', '--users', ($Users -join ','))
 }
 
 
@@ -461,13 +445,11 @@ foreach ($user in $Users) {
   if (-not (Test-Path -Path $userSecretFile -PathType Leaf)) {
     continue
   }
-  Invoke-SecretVerification `
-    -GpgExe $gpgExe `
-    -SshKeygenExe $sshKeygenExe `
-    -HostKeyPath $machineSshHostKeyPath `
-    -Username $user `
-    -SecretsDir $secretsDir `
-    -RepoRoot $repoRoot
+  Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'secrets' `
+    -Arguments @('--repo-root', $repoRoot, '--name', 'verify', `
+    '--gpg-exe', $gpgExe, '--ssh-keygen-exe', $sshKeygenExe, `
+    '--host-key-path', $machineSshHostKeyPath, '--user', $user, `
+    '--secrets-dir', $secretsDir)
 }
 
 $activeWallpaperPath = Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'wallpapers' -Arguments @('--repo-root', $repoRoot, '--user', $sessionUser, '--output-dir', $sessionWallpaperOutputDir, '--gpg-exe', $gpgExe, '--host-key-path', $machineSshHostKeyPath, '--sops-exe', $sopsExe, '--primary-ssh-key-path', $primarySshKeyPath)
@@ -712,12 +694,10 @@ Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'openssh' -Arguments @
 # on a fresh machine. No-op once the key is registered, so a first apply
 # completes without a second run.
 if ($EnableHostAgeKeyRegistration) {
-  Register-HostAgeKey `
-    -MachineSshHostKeyPubPath $machineSshHostKeyPubPath `
-    -SopsExe $sopsExe `
-    -SopsYamlPath $sopsYamlPath `
-    -SecretsDir $secretsDir `
-    -RepoRoot $repoRoot
+  Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'secrets' `
+    -Arguments @('--repo-root', $repoRoot, '--name', 'register-host-key', `
+    '--host-key-pub-path', $machineSshHostKeyPubPath, '--sops-exe', $sopsExe, `
+    '--sops-yaml-path', $sopsYamlPath, '--secrets-dir', $secretsDir)
 }
 Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'rdp' -Arguments @('--enabled', "$EnableRdpParity".ToLower())
 # WHY: the rdp step stops TermService and sets it to Manual when RDP parity

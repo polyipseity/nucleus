@@ -1,7 +1,7 @@
 ---
 description: "Use when editing the lockfile, its enforcement lib, or the update lockfile action."
 name: "Lockfile Enforcement"
-applyTo: "src/lockfiles/lockfile.json, src/lockfiles/lockfile.schema.json, src/scripts/checks/lockfile-enforcement-lib.*, src/platforms/Windows/modules/user/Sync-SuperpowersPlugin.ps1, src/platforms/Windows/modules/user/Sync-OpenCodeConfig.ps1"
+applyTo: "src/lockfiles/lockfile.json, src/lockfiles/lockfile.schema.json, src/scripts/checks/lockfile-enforcement-lib.sh, src/nucleus_update/**, src/nucleus_windows/**"
 ---
 
 # Lockfile enforcement
@@ -26,7 +26,7 @@ Whisper weights ship in no package manager, so entries are always `{revision, ha
 
 ## Probes and superpowers
 
-Probe logic lives in `src/scripts/checks/lockfile-enforcement-lib.sh` (`_lfe_check_*`, `verify_installed_versions`, called by `update.sh lockfile --verify-installed`) and `lockfile-enforcement-lib.ps1` (`Invoke-LockfileEnforcement`, which now has only its Pester tests as callers; `nucleus update lockfile --verify-installed` runs `src/nucleus_update/verify.py` on every host). Check and test steps never source it; step 05 validates structure separately. Probes cover packages declared for the current host in `src/modules/packages/desired.json`. A `pin: "flake:<node>"` has no lockfile version and is resolved by `Resolve-NucleusFlakePin` against `src/flake.lock` and checked against uv's `direct_url.json`; `{source, rev}` pins use the same path on both hosts.
+Probe logic lives in `src/scripts/checks/lockfile-enforcement-lib.sh` (`_lfe_check_*`, `verify_installed_versions`, called by `update.sh lockfile --verify-installed`). Check and test steps never source it; step 05 validates structure separately. Probes cover packages declared for the current host in `src/modules/packages/desired.json`. A `pin: "flake:<node>"` has no lockfile version and is resolved against `src/flake.lock` and checked against uv's `direct_url.json`; `{source, rev}` pins use the same path on both hosts.
 
 `cursor.superpowers` is the single source-plus-rev pin. POSIX `builtins.fetchGit` in `agents.nix` checks it out at build time and activation symlinks `<nucleusUserRoot>/plugins/superpowers` to the store path; `_lfe_check_superpowers` verifies the `/nix/store/` target. Windows `Sync-SuperpowersPlugin.ps1` clones it to `%LOCALAPPDATA%\nucleus\plugins\superpowers`, checks out detached, and links the pi extension and opencode plugin; `Invoke-LockfileEnforcement` verifies HEAD. Probe changes require editing the shared lib and rerunning PSScriptAnalyzer on the `.ps1` files.
 

@@ -75,7 +75,18 @@ from nucleus_windows.editors import (
     vscode_setting_manifest,
     vscode_trust,
 )
-from nucleus_windows.secrets import decrypt as secrets_decrypt
+from nucleus_windows.secrets import (
+    decrypt as secrets_decrypt,
+)
+from nucleus_windows.secrets import (
+    host_age_key as secrets_host_age_key,
+)
+from nucleus_windows.secrets import (
+    management as secrets_management,
+)
+from nucleus_windows.secrets import (
+    verification as secrets_verification,
+)
 
 """Public API of this module."""
 __all__ = (
@@ -1723,6 +1734,69 @@ def _pwsh_modules(lockfile: str | None) -> None:
     """Install every PSGallery module the lockfile pins."""
     del lockfile
     pwsh_module_removal.invoke_powershell_module_setup()
+
+
+def secrets_main(argv: Sequence[str]) -> int:
+    """Run the secret step ``--name`` selects: register, sync, remove, or verify."""
+    parsed, repo_root = _jellyfin(argv, "secrets", user=True)
+    if parsed is None or repo_root is None:
+        return 2
+    name = parsed.get("--name")
+    if name is None:
+        _error("secrets: --name is required")
+        return 2
+    try:
+        match name:
+            case "register-host-key":
+                secrets_host_age_key.register_host_age_key(
+                    machine_ssh_host_key_pub_path=Path(parsed["--host-key-pub-path"]),
+                    sops_exe=Path(parsed["--sops-exe"]),
+                    sops_yaml_path=Path(parsed["--sops-yaml-path"]),
+                    secrets_dir=Path(parsed["--secrets-dir"]),
+                    repo_root=repo_root,
+                )
+            case "sync-user":
+                secrets_management.sync_user_secret(
+                    gpg_exe=Path(parsed["--gpg-exe"]),
+                    host_key_path=Path(parsed["--host-key-path"]),
+                    repo_root=repo_root,
+                    run=_runner,
+                    sops_exe=Path(parsed["--sops-exe"]),
+                    username=str(parsed["--user"]),
+                    ssh_key_fallback_path=(
+                        Path(fallback)
+                        if (fallback := parsed.get("--ssh-key-fallback-path"))
+                        else None
+                    ),
+                )
+            case "remove-managed":
+                secrets_management.remove_managed_secret(
+                    users=tuple(parsed["--users"].split(","))
+                )
+            case "verify":
+                secrets_verification.verify_secrets(
+                    gpg_exe=Path(parsed["--gpg-exe"]),
+                    host_key_path=Path(parsed["--host-key-path"]),
+                    repo_root=repo_root,
+                    secrets_dir=Path(parsed["--secrets-dir"]),
+                    ssh_keygen_exe=Path(parsed["--ssh-keygen-exe"]),
+                    username=str(parsed["--user"]),
+                )
+            case _:
+                _error(f"secrets: unknown step: {name}")
+                return 2
+    except (
+        secrets_decrypt.DecryptError,
+        secrets_host_age_key.HostAgeKeyError,
+        secrets_management.SecretManagementError,
+        secrets_verification.SecretVerificationError,
+        KeyError,
+        ValueError,
+        OSError,
+    ) as error:
+        _error(str(error))
+        return 1
+    return 0
 
 
 """Every service name this module dispatches to its own main."""
