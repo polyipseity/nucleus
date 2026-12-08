@@ -65,63 +65,6 @@ def test_only_windows_apps_are_read() -> None:
     assert apps.find("only-mac") is None
 
 
-def test_an_enabled_app_writes_one_run_entry() -> None:
-    """Autostart is one Run value naming the declared command."""
-    recorder = _Recorder()
-    apps = user_state.read_apps(_REGISTRY)
-    changed = user_state.converge_autostart(
-        apps, enabled=True, startup=None, environ={}, run=recorder
-    )
-    assert changed == ("obsidian",)
-    obsidian = apps.find("obsidian")
-    assert obsidian is not None
-    assert ("write-run", "obsidian", obsidian.command) in recorder.calls
-    assert ("write-run", "picard", "") not in recorder.calls
-
-
-def test_a_disabled_app_removes_its_run_entry() -> None:
-    """Turning autostart off removes the entry rather than leaving it stale."""
-    recorder = _Recorder()
-    apps = user_state.read_apps(_REGISTRY)
-    user_state.converge_autostart(
-        apps, enabled=False, startup=None, environ={}, run=recorder
-    )
-    assert ("remove-run", "obsidian") in recorder.calls
-    assert ("remove-run", "picard") in recorder.calls
-
-
-def test_an_app_without_a_command_is_reported() -> None:
-    """An empty command is named, so the gap is visible in the apply output."""
-    recorder = _Recorder()
-    registry = {"apps": {"bare": {"windows": {"autostart": True, "command": ""}}}}
-    changed = user_state.converge_autostart(
-        user_state.read_apps(registry),
-        enabled=True,
-        startup=pathlib.Path("/startup"),
-        environ={},
-        run=recorder,
-    )
-    assert changed == ()
-    assert recorder.calls == []
-
-
-def test_a_startup_shortcut_is_removed_when_disabling(tmp_path: pathlib.Path) -> None:
-    """An app-shipped shortcut is dropped so only this mechanism remains."""
-    appdata = tmp_path / "appdata"
-    startup = appdata.joinpath(*user_state._STARTUP)
-    startup.mkdir(parents=True)
-    (startup / "obsidian.lnk").write_text("shortcut")
-    recorder = _Recorder()
-    user_state.converge_autostart(
-        user_state.read_apps(_REGISTRY),
-        enabled=False,
-        startup=startup,
-        environ={"APPDATA": str(appdata)},
-        run=recorder,
-    )
-    assert ("remove-shortcut", str(startup / "obsidian.lnk")) in recorder.calls
-
-
 def test_menu_bar_writes_the_declared_side() -> None:
     """Visibility picks one of the two declared registry writes."""
     shown = _Recorder()

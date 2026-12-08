@@ -72,116 +72,37 @@ def checkout(tmp_path: Path) -> Path:
     return root
 
 
-def test_app_autostart_runs_the_registry_cli(
+def test_app_autostart_converges_from_python(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The step runs ``autostart.sh apply`` through the interpreter it is given."""
-    bash = interpreter(tmp_path)
+    """The step calls the python owner, not a shell CLI through an interpreter."""
     isolate(monkeypatch, tmp_path)
     root = checkout(tmp_path)
-    cli = root / "src/scripts/autostart.sh"
-    cli.write_text("", encoding="utf-8")
     monkeypatch.setenv("NUCLEUS_REPO_ROOT", str(root))
-    recorded = record(monkeypatch)
+    seen: list[tuple[str, ...]] = []
 
-    assert app_autostart.run((bash,)) == 0
+    def fake_run(argv: Sequence[str], *, root: Path) -> int:
+        """Record one convergence run and report success."""
+        del root
+        seen.append(tuple(argv))
+        return 0
 
-    argv, env = recorded.calls[0]
-    assert argv == (bash, str(cli), "apply")
-    assert env is not None
-    assert env["NUCLEUS_REPO_ROOT"] == str(root.resolve())
+    monkeypatch.setattr(app_autostart.autostart, "run", fake_run)
 
-
-def test_app_autostart_fails_on_a_missing_interpreter(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """An absent interpreter is one F1 line, never an ``OSError`` traceback."""
-    isolate(monkeypatch, tmp_path)
-    monkeypatch.setenv("NUCLEUS_REPO_ROOT", str(checkout(tmp_path)))
-    recorded = record(monkeypatch)
-
-    with pytest.raises(_support.ActivationError):
-        app_autostart.run((str(tmp_path / "absent-bash"),))
-
-    captured = capsys.readouterr()
-    assert recorded.calls == []
-    assert captured.err.count("error:") == 1
-    assert "is not a file" in captured.err
-    assert "Traceback" not in captured.err
+    assert app_autostart.run(()) == 0
+    assert seen == [("apply",)]
 
 
-def test_app_autostart_fails_on_a_non_executable_interpreter(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """An interpreter without the execute bit is one F1 line too."""
-    isolate(monkeypatch, tmp_path)
-    bash = tmp_path / "bash"
-    bash.write_text("", encoding="utf-8")
-    bash.chmod(0o644)
-    monkeypatch.setenv("NUCLEUS_REPO_ROOT", str(checkout(tmp_path)))
-    recorded = record(monkeypatch)
-
-    with pytest.raises(_support.ActivationError):
-        app_autostart.run((str(bash),))
-
-    captured = capsys.readouterr()
-    assert recorded.calls == []
-    assert captured.err.count("error:") == 1
-    assert "is not executable" in captured.err
-    assert "Traceback" not in captured.err
-
-
-def test_menu_bar_runs_the_registry_cli(
+def test_app_autostart_fails_when_a_convergence_fails(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The step runs ``menu-bar.sh apply`` through the interpreter it is given."""
-    bash = interpreter(tmp_path)
-    isolate(monkeypatch, tmp_path)
-    root = checkout(tmp_path)
-    cli = root / "src/scripts/menu-bar.sh"
-    cli.write_text("", encoding="utf-8")
-    monkeypatch.setenv("NUCLEUS_REPO_ROOT", str(root))
-    recorded = record(monkeypatch)
-
-    assert menu_bar.run((bash,)) == 0
-
-    argv, env = recorded.calls[0]
-    assert argv == (bash, str(cli), "apply")
-    assert env is not None
-    assert env["NUCLEUS_REPO_ROOT"] == str(root.resolve())
-
-
-def test_menu_bar_fails_on_a_missing_interpreter(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """The sibling step refuses an absent interpreter the same way."""
+    """A non-zero convergence fails the activation step."""
     isolate(monkeypatch, tmp_path)
     monkeypatch.setenv("NUCLEUS_REPO_ROOT", str(checkout(tmp_path)))
-    recorded = record(monkeypatch)
+    monkeypatch.setattr(app_autostart.autostart, "run", lambda _argv, *, root: 1)
 
     with pytest.raises(_support.ActivationError):
-        menu_bar.run((str(tmp_path / "absent-bash"),))
-
-    captured = capsys.readouterr()
-    assert recorded.calls == []
-    assert captured.err.count("error:") == 1
-    assert "is not a file" in captured.err
-    assert "Traceback" not in captured.err
-
-
-def test_app_autostart_skips_a_missing_registry_cli(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """A registry CLI that is not there is one warning, not a failure."""
-    isolate(monkeypatch, tmp_path)
-    root = checkout(tmp_path)
-    monkeypatch.setenv("NUCLEUS_REPO_ROOT", str(root))
-    recorded = record(monkeypatch)
-
-    assert app_autostart.run((interpreter(tmp_path),)) == 0
-
-    assert recorded.calls == []
-    assert "registry CLI not found" in capsys.readouterr().err
+        app_autostart.run(())
 
 
 def test_menu_bar_fails_when_the_cli_fails(

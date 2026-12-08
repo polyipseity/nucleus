@@ -17,6 +17,7 @@ from typing import cast
 import nucleus
 from nucleus.core import jsonio, output, process
 from nucleus.core.jsonio import JSON
+from nucleus_integrations import autostart
 from nucleus_svc import health_records
 from nucleus_windows import (
     app_configs,
@@ -299,6 +300,8 @@ def run(argv: Sequence[str]) -> int:
     if not argv:
         _error("a service name is required as the first argument")
         return 2
+    if argv[0] == "autostart":
+        return autostart.main(argv[1:])
     target = _ENTRY_POINTS.get(argv[0])
     if target is None:
         _error(f"unknown service: {argv[0]}")
@@ -723,14 +726,14 @@ def user_configs_main(argv: Sequence[str]) -> int:
 
 
 def user_state_main(argv: Sequence[str]) -> int:
-    """Converge one user projection: ``autostart``, ``menu-bar``, or ``path``."""
+    """Converge one user projection: ``menu-bar`` or ``path``."""
     if not argv:
         _error("user-state: a projection name is required")
         return 2
     verb, rest = argv[0], argv[1:]
     if verb == "path":
         return _user_path(rest)
-    if verb not in {"autostart", "menu-bar"}:
+    if verb != "menu-bar":
         _error(f"user-state: unknown projection: {verb}")
         return 2
     parsed = _parse(rest, ("--repo-root",), optional=("--enabled",))
@@ -743,16 +746,6 @@ def user_state_main(argv: Sequence[str]) -> int:
         )
     )
     enabled = _flag(parsed.get("--enabled", "true"))
-    environ = dict(os.environ)
-    if verb == "autostart":
-        startup = (
-            Path(os.environ["APPDATA"])
-            / "Microsoft/Windows/Start Menu/Programs/Startup"
-        )
-        user_state.converge_autostart(
-            apps, enabled=enabled, startup=startup, environ=environ
-        )
-        return 0
     user_state.converge_menu_bar(apps, enabled=enabled)
     return 0
 

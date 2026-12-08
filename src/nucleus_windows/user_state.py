@@ -21,7 +21,6 @@ __all__ = (
     "App",
     "Apps",
     "RegistryError",
-    "converge_autostart",
     "converge_menu_bar",
     "converge_path",
     "read_apps",
@@ -128,37 +127,6 @@ def _visibility(status: object) -> bool | None:
         return None
     visible = cast("Mapping[str, object]", status).get("visible")
     return visible if isinstance(visible, bool) else None
-
-
-def converge_autostart(
-    apps: Apps,
-    *,
-    enabled: bool,
-    startup: Path | None,
-    environ: Mapping[str, str],
-    run: Callable[..., object] | None = None,
-) -> tuple[str, ...]:
-    """Write or remove one autostart entry per app, returning the names changed.
-
-    An app whose declared command is empty is skipped: a Run entry with no
-    command would start nothing and hide the gap.
-    """
-    # A declaration with no command cannot form a Run entry, so it is reported
-    # rather than written as an empty string.
-    changed: list[str] = []
-    for app in apps.entries:
-        if not enabled or not app.autostart:
-            if _remove_run(app.name, run):
-                changed.append(app.name)
-            if startup is not None:
-                _remove_shortcut(app.name, startup, environ, run)
-            continue
-        if not app.command:
-            _report(app.name, None, "declares no autostart command; leaving unset")
-            continue
-        _write_run(app.name, app.command, run)
-        changed.append(app.name)
-    return tuple(changed)
 
 
 def converge_menu_bar(

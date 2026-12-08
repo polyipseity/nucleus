@@ -666,7 +666,10 @@ Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'discord-music-rpc' -A
 Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'camilladsp-service' -Arguments @('--enabled', "$EnableCamillaDSPServiceParity".ToLower(), '--home', $homeDir, '--port', "$camillaDSPPort")
 Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'camilladsp-heartbeat' -Arguments @('--enabled', "$EnableCamillaDSPHeartbeatServiceParity".ToLower(), '--port', "$camillaDSPPort")
 Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'camilladsp-gui' -Arguments @('--enabled', "$EnableCamillaGUIServiceParity".ToLower(), '--home', $homeDir)
-Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'user-state' -Arguments @('autostart', '--repo-root', $repoRoot, '--enabled', "$EnableAppAutostartParity".ToLower())
+# Auto-start has one owner on every host: nucleus_integrations.autostart reads
+# apps.json itself, so the Windows Run key converges like the macOS LaunchAgent.
+$autostartAction = if ($EnableAppAutostartParity) { 'apply' } else { 'disable-all' }
+Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'autostart' -Arguments @($autostartAction)
 Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'user-state' -Arguments @('menu-bar', '--repo-root', $repoRoot, '--enabled', "$EnableMenuBarParity".ToLower())
 # Input parity: en-US + zh-HK Cangjie. Win+Space is the switch key because
 # Windows reserves it; single accepted deviation from Ctrl+Space (see module).
