@@ -109,7 +109,9 @@ def test_driving_disabled_drops_the_queue_instead_of_delivering_it(
 ) -> None:
     """A prompt queued while driving is off could arrive hours later; drop it."""
     config = roots / "home" / ".local" / "state" / "nucleus" / "config.json"
-    config.write_text(json.dumps({"harness-drive": {"enable": False}}), encoding="utf-8")
+    config.write_text(
+        json.dumps({"harness-drive": {"enable": False}}), encoding="utf-8"
+    )
     path = _queue(roots, "cursor", "1-a.json", "keep going")
 
     assert continue_turn.run(("cursor",), "") == 0
@@ -122,7 +124,9 @@ def test_a_turn_is_still_announced_when_driving_is_disabled(
 ) -> None:
     """Driving has its own gate, so the completion notification is unaffected."""
     config = roots / "home" / ".local" / "state" / "nucleus" / "config.json"
-    config.write_text(json.dumps({"harness-drive": {"enable": False}}), encoding="utf-8")
+    config.write_text(
+        json.dumps({"harness-drive": {"enable": False}}), encoding="utf-8"
+    )
 
     assert continue_turn.run(("pi",), "") == 0
     capsys.readouterr()
@@ -134,7 +138,9 @@ def test_notify_disabled_skips_the_notification_and_the_drive(
 ) -> None:
     """The outer gate disables the whole bridge, so nothing is announced or drained."""
     config = roots / "home" / ".local" / "state" / "nucleus" / "config.json"
-    config.write_text(json.dumps({"harness-notify": {"enable": False}}), encoding="utf-8")
+    config.write_text(
+        json.dumps({"harness-notify": {"enable": False}}), encoding="utf-8"
+    )
     path = _queue(roots, "cursor", "1-a.json", "keep going")
 
     assert continue_turn.run(("cursor",), "") == 0

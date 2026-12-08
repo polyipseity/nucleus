@@ -1,9 +1,7 @@
 """The ``harness`` verb router: notification, approval, filter, and model verbs.
 
-``continue-turn``, ``send-notification``, and ``report-sandbox`` run in process. The
-two remaining hook verbs select a platform twin and forward its streams until they
-are ported here, and the filter and model verbs hand off to the shipped ``bun`` and
-Python programs they always did.
+Every hook verb and ``report-sandbox`` runs in process. The filter and model verbs
+hand off to the shipped ``bun`` and Python programs they always did.
 """
 
 import shutil
@@ -13,7 +11,12 @@ from pathlib import Path
 from nucleus.core import process
 from nucleus_utils import sandbox, usage
 from nucleus_utils.console import error
-from nucleus_utils.harness import continue_turn, send_notification
+from nucleus_utils.harness import (
+    continue_turn,
+    decide_call,
+    request_approval,
+    send_notification,
+)
 
 """Public API of this module."""
 __all__ = ("run",)
@@ -25,15 +28,6 @@ resolving from a source checkout and from the store alike.
 """
 # WHY parents[2]: this module moved into the ``harness`` package, one level deeper.
 _SCRIPT_ROOT = Path(__file__).resolve().parents[2]
-
-"""The verbs still implemented as platform scripts under ``src/scripts/notify/harness``."""
-_HOOK_VERBS = (
-    "decide-call",
-    "request-approval",
-)
-
-"""Whether the hook twins this host dispatches to are the PowerShell ones."""
-_WINDOWS = sys.platform == "win32"
 
 
 def run(args: tuple[str, ...]) -> int:
@@ -70,8 +64,10 @@ def run(args: tuple[str, ...]) -> int:
         return continue_turn.run(rest, _read_payload())
     if verb == "send-notification":
         return send_notification.run(rest, _read_payload())
-    if verb in _HOOK_VERBS:
-        return _run_hook(verb, rest)
+    if verb == "decide-call":
+        return decide_call.run(rest, _read_payload())
+    if verb == "request-approval":
+        return request_approval.run(rest, _read_payload())
     error(f"unknown harness verb: {verb}")
     sys.stderr.write(usage.HARNESS)
     return 1
@@ -108,44 +104,6 @@ def _read_payload() -> str:
         # WHY: a harness that runs the hook with no attached stdin still expects the
         # notification, and an unreadable stdin means an empty payload, not a failure.
         return ""
-
-
-def _run_hook(verb: str, args: tuple[str, ...]) -> int:
-    """Hand ``verb`` off to the platform implementation under ``_SCRIPT_ROOT``."""
-    if not _WINDOWS:
-        return _execute((str(_script(verb, ".sh")), *args))
-    pwsh = shutil.which("pwsh")
-    if pwsh is None:
-        error("pwsh not found in PATH")
-        return 1
-    if verb == "request-approval":
-        args = _normalize_approval(args)
-    return _execute((pwsh, "-NoProfile", "-File", str(_script(verb, ".ps1")), *args))
-
-
-def _script(verb: str, suffix: str) -> Path:
-    """Return the shipped implementation of ``verb`` with the platform suffix."""
-    return _SCRIPT_ROOT / "scripts" / "notify" / "harness" / f"{verb}{suffix}"
-
-
-def _normalize_approval(args: tuple[str, ...]) -> tuple[str, ...]:
-    """Replace a non-numeric timeout with ``-2`` so the resolver returns a typed error.
-
-    WHY: the PowerShell twin did this before dispatch, and the resolver answers
-    an invalid timeout with ``source: resolver-error`` instead of a parse error.
-    """
-    if len(args) >= 4 and not _is_whole_number(args[3]):
-        return (*args[:3], "-2", *args[4:])
-    return args
-
-
-def _is_whole_number(value: str) -> bool:
-    """Return whether ``value`` parses as an integer, as ``[int]`` did."""
-    try:
-        int(value)
-    except ValueError:
-        return False
-    return True
 
 
 def _execute(argv: tuple[str, ...]) -> int:

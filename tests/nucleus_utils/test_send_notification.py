@@ -65,7 +65,12 @@ def test_the_explicit_text_wins_over_the_payload(
     home: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """An explicit body is what the caller meant; the payload is only a fallback."""
-    assert send_notification.run(("pi", "done", "explicit", "--json"), '{"message": "ignored}') == 0
+    assert (
+        send_notification.run(
+            ("pi", "done", "explicit", "--json"), '{"message": "ignored}'
+        )
+        == 0
+    )
     assert _document(capsys)["message"] == "explicit"
 
 

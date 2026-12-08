@@ -14,6 +14,7 @@ from nucleus import Invocation
 from nucleus.core import jsonio
 from nucleus.core.jsonio import JSON
 from nucleus_utils import harness, main
+from nucleus_utils.harness import decide_call, request_approval
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -46,18 +47,6 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 def _invoke(*args: str) -> int:
     """Run one ``nucleus utils`` invocation in-process."""
     return main(Invocation("utils", args, frozenset(), {}))
-
-
-def _hook_stub(root: Path, verb: str) -> Path:
-    """Write a POSIX implementation stub under the router's script root."""
-    path = root / "scripts" / "notify" / "harness" / f"{verb}.sh"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(
-        '#!/bin/sh\nprintf "stub:%s\\n" "$*"\nprintf "stub-error\\n" >&2\nexit 3\n',
-        encoding="utf-8",
-    )
-    path.chmod(0o755)
-    return path
 
 
 def test_a_bare_harness_lists_every_verb_and_exits_0(
@@ -97,22 +86,30 @@ def test_an_unknown_verb_fails_and_lists_the_valid_verbs(
     assert "merge-models" in captured.err
 
 
-def test_hook_verbs_route_to_the_platform_implementation(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
+def test_decide_call_runs_in_process_and_renders_the_harness_document(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A hook verb that is still spawned runs its script and returns its status."""
-    if sys.platform == "win32":
-        pytest.skip("the routing stub is a POSIX shell script")
-    monkeypatch.setattr(harness, "_SCRIPT_ROOT", tmp_path)
-    _hook_stub(tmp_path, "decide-call")
+    """The router answers the verb itself, in the vocabulary the harness parses.
 
-    assert _invoke("harness", "decide-call", "pi") == 3
+    No platform script is consulted any more, so the answer arrives as one
+    document on stdout whatever the host.
+    """
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setattr(decide_call, "decide", lambda *_a, **_k: _verdict())
+    monkeypatch.setattr(decide_call.shutil, "which", lambda _name: "/usr/bin/bun")
+    monkeypatch.setattr(
+        harness, "_read_payload", lambda: '{"command": "ls", "tool_name": "bash"}'
+    )
 
-    captured = capsys.readouterr()
-    assert captured.out == "stub:pi\n"
-    assert captured.err == "stub-error\n"
+    assert _invoke("harness", "decide-call", "cursor") == 0
+    assert jsonio.loads(capsys.readouterr().out) == {"permission": "allow"}
+
+
+def _verdict() -> object:
+    """Return an allowing verdict, so the runner never reaches the approval gate."""
+    return decide_call._Verdict(
+        "allow", "safe-delete (allow): read-only", "safe-delete", "allow"
+    )
 
 
 def test_send_notification_runs_in_process(
@@ -130,19 +127,6 @@ def test_send_notification_runs_in_process(
     # WHY dropped, not disabled: nothing is configured under this HOME, so the
     # default channels are enabled and none of them can reach a transport.
     assert document["status"] == "dropped"
-
-
-def test_an_absent_implementation_reports_an_error_instead_of_raising(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """A missing shipped script is one error line and exit 1, never a traceback."""
-    if sys.platform == "win32":
-        pytest.skip("the routing stub is a POSIX shell script")
-    monkeypatch.setattr(harness, "_SCRIPT_ROOT", tmp_path)
-
-    assert _invoke("harness", "decide-call", "pi") == 1
-
-    assert "cannot run" in capsys.readouterr().err
 
 
 def test_merge_models_routes_to_the_agent_script(
@@ -194,64 +178,43 @@ def test_check_deletion_forwards_the_shipped_filter_and_its_status(
     assert capsys.readouterr().out == "filter-output\n"
 
 
-def test_request_approval_rewrites_a_non_numeric_timeout_for_the_guard(
+def test_a_non_numeric_approval_timeout_is_a_typed_resolver_error(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """``-2`` reaches request-approval.ps1 and the resolver's document comes back with 0."""
-    if sys.platform == "win32":
-        pytest.skip("the pwsh stub is a POSIX shell script")
-    monkeypatch.setattr(harness, "_SCRIPT_ROOT", tmp_path)
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    argv_log = tmp_path / "pwsh.argv"
-    pwsh = bin_dir / "pwsh"
-    pwsh.write_text(
-        "#!/bin/sh\n"
-        f'for _arg in "$@"; do printf \'%s\\n\' "$_arg" >>{shlex.quote(str(argv_log))}; done\n'
-        'printf \'%s\\n\' \'{"source":"resolver-error","reason":"invalid timeout"}\'\n'
-        "exit 0\n",
-        encoding="utf-8",
-    )
-    pwsh.chmod(0o755)
-    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
-    monkeypatch.setattr(harness, "_WINDOWS", True)
+    """The resolver answers an invalid wait with a deny, never a parse failure.
+
+    A non-integer used to be rewritten before dispatch so the PowerShell twin could
+    report it; the resolver now reads it directly and types the outcome itself.
+    """
+    monkeypatch.setenv("HOME", str(tmp_path))
 
     assert _invoke("harness", "request-approval", "pi", "bash", "rm x", "later") == 0
 
-    script = tmp_path / "scripts" / "notify" / "harness" / "request-approval.ps1"
-    assert argv_log.read_text(encoding="utf-8").splitlines() == [
-        "-NoProfile",
-        "-File",
-        str(script),
-        "pi",
-        "bash",
-        "rm x",
-        "-2",
-    ]
-    assert capsys.readouterr().out == (
-        '{"source":"resolver-error","reason":"invalid timeout"}\n'
-    )
+    document = cast("Mapping[str, JSON]", jsonio.loads(capsys.readouterr().out))
+    assert document["decision"] == "deny"
+    assert document["source"] == "resolver-error"
+    assert "whole number of seconds" in cast("str", document["reason"])
 
 
-def test_a_non_numeric_approval_timeout_becomes_a_typed_error_value() -> None:
-    """The PowerShell guard replaces a non-integer timeout with ``-2``."""
-    assert harness._normalize_approval(("pi", "bash", "rm x", "later")) == (
-        "pi",
-        "bash",
-        "rm x",
-        "-2",
+def test_request_approval_answers_ask_when_no_terminal_is_present(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A hook under a GUI editor has no terminal, and silence is not a refusal."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    state = tmp_path / ".local" / "state" / "nucleus"
+    state.mkdir(parents=True)
+    (state / "config.json").write_text(
+        '{"harness-approval": {"sources": ["prompt"]}}', encoding="utf-8"
     )
-    assert harness._normalize_approval(("pi", "bash", "rm x", "30")) == (
-        "pi",
-        "bash",
-        "rm x",
-        "30",
+    monkeypatch.setattr(
+        request_approval._Terminal, "open", classmethod(lambda _cls: None)
     )
-    assert harness._normalize_approval(("pi", "bash", "rm x")) == (
-        "pi",
-        "bash",
-        "rm x",
-    )
+
+    assert _invoke("harness", "request-approval", "pi", "bash", "rm x") == 0
+
+    document = cast("Mapping[str, JSON]", jsonio.loads(capsys.readouterr().out))
+    assert document["decision"] == "ask"
+    assert document["source"] == "none"
 
 
 def test_legacy_top_level_aliases_are_rejected_as_unknown_subcommands(
