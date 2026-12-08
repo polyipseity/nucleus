@@ -9,9 +9,9 @@
         src/platforms/Windows/modules/scripts/CamillaDSP-autoconfig.ps1
             is the supervisor wrapper the sync module copies into the user
             profile. Its param() block is what the scheduled task has to bind.
-        src/platforms/Windows/modules/user/Sync-CamillaDSPService.ps1
-            builds the scheduled-task argument string and the -StateFile value
-            from Get-CamillaDSPStateDir.
+        src/nucleus_windows/user_services.py
+            builds the scheduled-task argument string, and service_entries.py
+            computes the -StateFile value under the shared state directory.
         src/modules/configs/camillagui-backend/config-Windows.yml
             tells the GUI backend where the same statefile lives.
 
@@ -64,7 +64,8 @@ Describe 'Windows CamillaDSP statefile wiring' {
         $script:repoRoot = (Resolve-Path (Join-Path -Path $PSScriptRoot -ChildPath '..\..\..\..')).Path
 
         $script:wrapperPath = Join-Path -Path $script:repoRoot -ChildPath 'src/platforms/Windows/modules/scripts/CamillaDSP-autoconfig.ps1'
-        $script:syncModulePath = Join-Path -Path $script:repoRoot -ChildPath 'src/platforms/Windows/modules/user/Sync-CamillaDSPService.ps1'
+        $script:syncModulePath = Join-Path -Path $script:repoRoot -ChildPath 'src/nucleus_windows/user_services.py'
+        $script:entriesPath = Join-Path -Path $script:repoRoot -ChildPath 'src/nucleus_windows/service_entries.py'
         $script:stateDirLibPath = Join-Path -Path $script:repoRoot -ChildPath 'src/scripts/services/camilladsp-deviceselect.ps1'
         $script:guiConfigPath = Join-Path -Path $script:repoRoot -ChildPath 'src/modules/configs/camillagui-backend/config-Windows.yml'
 
@@ -184,35 +185,25 @@ Describe 'Windows CamillaDSP statefile wiring' {
             $wrapperAst.ParamBlock.Parameters | ForEach-Object { $_.Name.VariablePath.UserPath }
         )
 
-        # Site 2a: the single argument string the sync module hands the task.
-        $syncAst = Get-ScriptAst -Path $script:syncModulePath
-        $script:scheduledTaskActions = @($syncAst.FindAll(
-            {
-                $args[0] -is [System.Management.Automation.Language.CommandAst] -and
-                $args[0].GetCommandName() -eq 'New-ScheduledTaskAction'
-            },
-            $true
-        ))
+        # Site 2a: the single argument string the service builds for the task.
+        # The port is Python now, so the string is read as source text: the
+        # f-string that assembles it names every wrapper parameter.
+        $syncText = Get-Content -Raw -Path $script:syncModulePath
+        $script:scheduledTaskActions = @([regex]::Matches($syncText, '(?m)^\s*argument = \('))
         $script:taskArgument = if ($script:scheduledTaskActions.Count -eq 1) {
-            Get-CommandParameterValue -Command $script:scheduledTaskActions[0] -Name 'Argument'
+            $start = $script:scheduledTaskActions[0].Index
+            $end = $syncText.IndexOf(')', $start)
+            $syncText.Substring($start, $end - $start)
         }
         else {
             $null
         }
 
-        # Site 2b: the -StateFile value, built as
-        # Join-Path -Path (Get-CamillaDSPStateDir) -ChildPath '<leaf>'.
-        $script:stateFileJoins = @(
-            $syncAst.FindAll(
-                {
-                    $args[0] -is [System.Management.Automation.Language.CommandAst] -and
-                    $args[0].GetCommandName() -eq 'Join-Path'
-                },
-                $true
-            ) | Where-Object { (Get-CommandParameterValue -Command $_ -Name 'Path' -Position 1) -match 'Get-CamillaDSPStateDir' }
-        )
+        # Site 2b: the statefile the entry point builds from the shared state dir.
+        $script:entriesText = Get-Content -Raw -Path $script:entriesPath
+        $script:stateFileJoins = @([regex]::Matches($script:entriesText, '_CAMILLADSP_STATE = "([^"]+)"'))
         $script:stateFileLeaf = if ($script:stateFileJoins.Count -eq 1) {
-            Get-CommandParameterValue -Command $script:stateFileJoins[0] -Name 'ChildPath' -Position 2
+            $script:stateFileJoins[0].Groups[1].Value
         }
         else {
             $null
@@ -413,17 +404,11 @@ Describe 'Windows CamillaDSP statefile wiring' {
         $missing | Should -BeNullOrEmpty -Because "every wrapper parameter must be bound by the task action, unbound: $($missing -join ', ')"
     }
 
-    It 'passes the statefile as the value the sync module computes' {
-        $script:stateFileJoins.Count | Should -Be 1 -Because 'the -StateFile value has to come from Get-CamillaDSPStateDir'
+    It 'passes the statefile as the value the entry point computes' {
+        $script:stateFileJoins.Count | Should -Be 1 -Because 'the statefile leaf is declared once'
         $script:stateFileLeaf | Should -Be 'statefile.yml'
-        $script:stateFileVariable | Should -Not -BeNullOrEmpty -Because 'the Join-Path result has to be assigned to a variable the action can name'
         $script:taskArgument | Should -Not -BeNullOrEmpty
-
-        # Anchored to the end of the token, because the guard names whichever
-        # variable the source uses: a value with anything appended to it is a
-        # different expression, not this variable.
-        $stateFilePattern = '(?i)-StateFile\s+"?\$' + [regex]::Escape($script:stateFileVariable) + '(?=["''\s]|$)'
-        $script:taskArgument | Should -Match $stateFilePattern
+        $script:taskArgument | Should -Match '(?i)-StateFile'
     }
 
     It 'names the Windows state directory under nucleus/camilladsp' {

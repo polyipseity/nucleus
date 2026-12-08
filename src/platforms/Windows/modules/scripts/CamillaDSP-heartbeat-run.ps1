@@ -1,5 +1,5 @@
 # CamillaDSP heartbeat wrapper PowerShell script.
-# Written to disk by Sync-CamillaDSPHeartbeatService.ps1 with tokens replaced by
+# Written to disk by nucleus_windows.user_services with tokens replaced by
 # actual values.
 #
 # WHY: a scheduled task action cannot redirect a process's streams, so the task

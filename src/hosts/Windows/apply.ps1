@@ -291,10 +291,6 @@ try {
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-SuperpowersPlugin.ps1")
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-SymlinkManifest.ps1")
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-DevRepoCatalog.ps1")
-. (Join-Path -Path $userModuleDir -ChildPath "Sync-DiscordMusicRPC.ps1")
-. (Join-Path -Path $userModuleDir -ChildPath "Sync-CamillaDSPService.ps1")
-. (Join-Path -Path $userModuleDir -ChildPath "Sync-CamillaDSPHeartbeatService.ps1")
-. (Join-Path -Path $userModuleDir -ChildPath "Sync-CamillaGUIService.ps1")
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-GitAndSshConfig.ps1")
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-ObsidianConfig.ps1")
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-RimSortConfig.ps1")
@@ -390,6 +386,9 @@ $prekExe = if ($prekCandidates.Count -gt 0) {
 $secretsDir = Join-Path -Path $PSScriptRoot -ChildPath "..\..\secrets"
 $machineSshHostKeyPubPath = Join-Path -Path $env:ProgramData -ChildPath "ssh\ssh_host_ed25519_key.pub"
 $repoRoot = (Resolve-Path -Path (Join-Path -Path $PSScriptRoot -ChildPath "..\..\..\")).Path
+# WHY read here: the camilladsp task must bind the port services.json declares,
+# and that document is the single source the POSIX activation also reads.
+$camillaDSPPort = (Get-Content -Raw (Join-Path -Path $repoRoot -ChildPath 'src/modules/services.json') | ConvertFrom-Json).camilladsp.network.websocket.port
 $script:ApplyHistoryRepoRoot = $repoRoot
 
 $userRegistry = & (Join-Path -Path $resolvedModuleDir -ChildPath "Load-UserRegistry.ps1") -RepoRoot $repoRoot
@@ -745,10 +744,11 @@ Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'caddy-ca' -Arguments 
 Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'jellyfin-accounts' -Arguments @('--repo-root', $repoRoot, '--gpg-exe', $gpgExe, '--host-key-path', $machineSshHostKeyPath, '--sops-exe', $sopsExe, '--primary-ssh-key-path', $primarySshKeyPath)
 Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'jellyfin-libraries' -Arguments @('--repo-root', $repoRoot, '--gpg-exe', $gpgExe, '--host-key-path', $machineSshHostKeyPath, '--sops-exe', $sopsExe, '--primary-ssh-key-path', $primarySshKeyPath)
 Sync-SymlinkManifest -Enabled:$EnableSymlinkParity -UserRecords $selectedUserRecords
-Sync-DiscordMusicRPC -Enabled:$EnableDiscordMusicRPCParity -RepoRoot $repoRoot -User $sessionUser
-Sync-CamillaDSPService -Enabled:$EnableCamillaDSPServiceParity
-Sync-CamillaDSPHeartbeatService -Enabled:$EnableCamillaDSPHeartbeatServiceParity
-Sync-CamillaGUIService -Enabled:$EnableCamillaGUIServiceParity
+$homeDir = $env:USERPROFILE
+Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'discord-music-rpc' -Arguments @('--enabled', "$EnableDiscordMusicRPCParity".ToLower())
+Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'camilladsp-service' -Arguments @('--enabled', "$EnableCamillaDSPServiceParity".ToLower(), '--home', $homeDir, '--port', "$camillaDSPPort")
+Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'camilladsp-heartbeat' -Arguments @('--enabled', "$EnableCamillaDSPHeartbeatServiceParity".ToLower(), '--port', "$camillaDSPPort", '--log-root', (Get-NucleusLogDir))
+Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'camilladsp-gui' -Arguments @('--enabled', "$EnableCamillaGUIServiceParity".ToLower(), '--home', $homeDir)
 Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'user-state' -Arguments @('autostart', '--repo-root', $repoRoot, '--enabled', "$EnableAppAutostartParity".ToLower())
 Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'user-state' -Arguments @('menu-bar', '--repo-root', $repoRoot, '--enabled', "$EnableMenuBarParity".ToLower())
 # Input parity: en-US + zh-HK Cangjie. Win+Space is the switch key because

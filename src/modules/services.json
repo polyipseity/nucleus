@@ -133,7 +133,7 @@
         "type": "windows-schtask",
         "platform": "Windows",
         "scope": "user",
-        "justification": "Runs as an AtLogOn scheduled task in the interactive user session (Sync-CamillaDSPService.ps1)."
+        "justification": "Runs as an AtLogOn scheduled task in the interactive user session (nucleus_windows.user_services)."
       }
     }
   },
@@ -173,7 +173,7 @@
         "type": "windows-schtask",
         "platform": "Windows",
         "scope": "user",
-        "justification": "Runs as an AtLogOn scheduled task in the interactive user session (Sync-CamillaDSPHeartbeatService.ps1)."
+        "justification": "Runs as an AtLogOn scheduled task in the interactive user session (nucleus_windows.user_services)."
       }
     }
   },

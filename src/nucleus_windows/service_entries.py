@@ -20,8 +20,11 @@ from nucleus.core.jsonio import JSON
 from nucleus_windows import (
     artifacts,
     caddy_service,
+    config_deploy,
+    config_resolve,
     jellyfin_accounts,
     jellyfin_libraries,
+    log_management,
     post_apply,
     rv_packages,
     system_keys,
@@ -29,6 +32,7 @@ from nucleus_windows import (
     system_posture,
     system_services,
     user_configs,
+    user_services,
     user_state,
     winget_configuration,
     winget_dsc,
@@ -39,9 +43,13 @@ from nucleus_windows.secrets import decrypt as secrets_decrypt
 __all__ = (
     "agent_host_shell_main",
     "caddy_ca_main",
+    "camilladsp_gui_main",
+    "camilladsp_heartbeat_main",
+    "camilladsp_service_main",
     "artifacts_main",
     "caddy_main",
     "jellyfin_accounts_main",
+    "discord_music_rpc_main",
     "jellyfin_libraries_main",
     "ensure_log_dir_main",
     "litellm_main",
@@ -64,6 +72,21 @@ __all__ = (
 
 """The command name every line reports under."""
 _COMMAND = "system/services"
+
+"""The camilladsp supervisor wrapper the task action runs."""
+_AUTOCONFIG_TEMPLATE = "CamillaDSP-autoconfig.ps1"
+
+"""The log file the camilladsp supervisor writes."""
+_CAMILLADSP_LOG = "camilladsp/combined.log"
+
+"""The statefile camilladsp and the heartbeat share."""
+_CAMILLADSP_STATE = "statefile.yml"
+
+"""The heartbeat wrapper template the task action runs."""
+_HEARTBEAT_TEMPLATE = "CamillaDSP-heartbeat-run.ps1"
+
+"""The user log directory the heartbeat streams are written under."""
+_HEARTBEAT_LOG = "camilladsp-heartbeat"
 
 """Where Windows keeps machine-wide program data."""
 _PROGRAM_DATA = Path("C:/ProgramData")
@@ -711,11 +734,243 @@ def _user_root(environ: Mapping[str, str]) -> Path:
 
 
 """The entry points this module exposes, keyed by the name an apply passes."""
+
+
+def camilladsp_service_main(argv: Sequence[str]) -> int:
+    """Register or remove the camilladsp supervisor task."""
+    parsed = _parse(
+        argv, ("--enabled", "--home", "--port", "--log-root", "--state-dir")
+    )
+    if parsed is None:
+        return 2
+    home = Path(parsed["--home"])
+    user_services.camilladsp_service(
+        enabled=_flag(parsed["--enabled"]),
+        tasks=_live_tasks(),
+        home=home,
+        port=int(parsed["--port"]),
+        log_file=Path(parsed["--log-root"]) / _CAMILLADSP_LOG,
+        state_file=Path(parsed["--state-dir"]) / _CAMILLADSP_STATE,
+        wrapper=lambda: _autoconfig_wrapper(home),
+    )
+    return 0
+
+
+def _autoconfig_wrapper(home: Path) -> Path:
+    """Write the camilladsp supervisor wrapper and return its path.
+
+    The template declares every parameter the task action binds, so the wrapper
+    is copied verbatim and the action supplies the values.
+    """
+    template = (
+        log_management.repo_root()
+        / "src"
+        / "platforms"
+        / "Windows"
+        / "modules"
+        / "scripts"
+        / _AUTOCONFIG_TEMPLATE
+    )
+    target = home / ".config" / "camilladsp" / "bin" / "autoconfig.ps1"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(template.read_text())
+    return target
+
+
+def camilladsp_gui_main(argv: Sequence[str]) -> int:
+    """Register or remove the CamillaGUI backend task."""
+    parsed = _parse(argv, ("--enabled", "--home"))
+    if parsed is None:
+        return 2
+    user_services.camilladsp_gui_service(
+        enabled=_flag(parsed["--enabled"]),
+        tasks=_live_tasks(),
+        home=Path(parsed["--home"]),
+    )
+    return 0
+
+
+def camilladsp_heartbeat_main(argv: Sequence[str]) -> int:
+    """Register or remove the heartbeat task and write its stream wrapper."""
+    parsed = _parse(
+        argv, ("--enabled", "--port", "--log-root"), optional=("--config-file",)
+    )
+    if parsed is None:
+        return 2
+    home = Path(os.environ.get("USERPROFILE", ""))
+    user_services.camilladsp_heartbeat_service(
+        enabled=_flag(parsed["--enabled"]),
+        tasks=_live_tasks(),
+        wrapper=lambda: _heartbeat_wrapper(
+            home, parsed, log_management.log_dir(Path(parsed["--log-root"]))
+        ),
+        port=int(parsed["--port"]),
+    )
+    return 0
+
+
+def discord_music_rpc_main(argv: Sequence[str]) -> int:
+    """Link the app config file and converge its scheduled task."""
+    parsed = _parse(argv, ("--enabled",))
+    if parsed is None:
+        return 2
+    user_services.discord_music_rpc(
+        enabled=_flag(parsed["--enabled"]),
+        tasks=_live_tasks(),
+        deploy=lambda: _discord_config_link(),
+        on_path=_on_path,
+    )
+    return 0
+
+
+def _heartbeat_wrapper(home: Path, parsed: Mapping[str, str], log_root: Path) -> Path:
+    """Write the heartbeat wrapper from its template and return its path.
+
+    The template is the single source of the wrapper body, so a token the
+    template declares and this mapping omits would survive into the deployed
+    script; the assertion in the test suite pins that every token is replaced.
+    """
+    repo_root = log_management.repo_root()
+    template = (
+        repo_root
+        / "src"
+        / "platforms"
+        / "Windows"
+        / "modules"
+        / "scripts"
+        / _HEARTBEAT_TEMPLATE
+    )
+    config = parsed.get("--config-file") or str(
+        home / ".config" / "camilladsp" / "configs" / "config.yml"
+    )
+    target = home / ".config" / "camilladsp" / "bin" / "heartbeat-run.ps1"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    replacements = (
+        (
+            "__HEARTBEAT_SCRIPT__",
+            str(
+                repo_root / "src" / "scripts" / "services" / "camilladsp-heartbeat.ps1"
+            ),
+        ),
+        ("__PORT__", parsed["--port"]),
+        ("__STDOUT_LOG__", str(log_root / _HEARTBEAT_LOG / "stdout.log")),
+        ("__STDERR_LOG__", str(log_root / _HEARTBEAT_LOG / "stderr.log")),
+        ("__CONFIG_FILE__", config),
+    )
+    text = template.read_text()
+    for token, value in replacements:
+        text = text.replace(token, value)
+    target.write_text(text)
+    return target
+
+
+def _live_tasks() -> user_services.Tasks:
+    """Return the scheduling operations, driving the Windows cmdlets by name."""
+    return _LiveTasks()
+
+
+class _LiveTasks:
+    """Drive the Windows scheduling cmdlets for :class:`user_services.Tasks`."""
+
+    def existing(self, name: str) -> user_services.TaskState | None:
+        """Return the live task's state, or ``None`` when it is not registered."""
+        return _task_state(name)
+
+    def unregister(self, name: str) -> None:
+        """Remove the registered task ``name``."""
+        _task_shell("Unregister-ScheduledTask -TaskName '%s' -Confirm:$false" % name)
+
+    def register(self, name: str, execute: str, argument: str) -> None:
+        """Register ``name`` to run ``execute`` with ``argument`` at logon."""
+        _task_register(name, execute, argument)
+
+    def restart(self, name: str) -> None:
+        """Start the newly registered task ``name``."""
+        _task_shell("Start-ScheduledTask -TaskName '%s'" % name)
+
+
+def _task_state(name: str) -> user_services.TaskState | None:
+    """Return the live task's state, or ``None`` when it is not registered."""
+    completed = process.run(
+        (
+            process.executable("powershell"),
+            "-NoProfile",
+            "-Command",
+            "if (Get-ScheduledTask -TaskName '%s' -ErrorAction SilentlyContinue) { 'present' }"
+            % name,
+        ),
+        check=False,
+    )
+    if completed.returncode != 0 or "present" not in completed.stdout:
+        return None
+    running = process.run(
+        (
+            process.executable("powershell"),
+            "-NoProfile",
+            "-Command",
+            "(Get-ScheduledTask -TaskName '%s' -ErrorAction SilentlyContinue).State"
+            % name,
+        ),
+        check=False,
+    )
+    return user_services.TaskState(running="Running" in running.stdout)
+
+
+def _task_register(name: str, execute: str, argument: str) -> None:
+    """Register one logon task under ``name`` running ``execute``."""
+    _task_shell(
+        "Register-ScheduledTask -TaskName '%s' -Action (New-ScheduledTaskAction "
+        "-Execute '%s' -Argument '%s') -Trigger (New-ScheduledTaskTrigger -AtLogOn) "
+        "-Settings (New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries "
+        "-DontStopIfGoingOnBatteries -StartWhenAvailable) -Force"
+        % (name, execute, argument.replace("'", "''"))
+    )
+
+
+def _task_shell(script: str) -> None:
+    """Run one scheduled-task statement, failing when it exits non-zero.
+
+    Raises:
+        RuntimeError: When the statement exits non-zero.
+    """
+    completed = process.run(
+        (process.executable("powershell"), "-NoProfile", "-Command", script),
+        check=False,
+    )
+    if completed.returncode != 0:
+        raise RuntimeError(
+            f"task scheduler exited {completed.returncode}: {completed.stderr}"
+        )
+
+
+def _discord_config_link() -> None:
+    """Link the app's upstream-named config file to the repository source."""
+    config_dir = Path(os.environ.get("LOCALAPPDATA", "")) / "discord-music-rpc"
+    config_dir.mkdir(parents=True, exist_ok=True)
+    source = config_resolve.resolve_user_config_file(
+        "default", "discord-music-rpc", "config.yml", log_management.repo_root()
+    )
+    config_deploy.deploy_user_writable_symlink(
+        "discord-music-rpc",
+        "default",
+        "discord-music-rpc",
+        "config.yml",
+        log_management.repo_root(),
+        config_dir / "config.yaml",
+    )
+    del source
+
+
+"""Every service name this module dispatches to its own main."""
 _ENTRY_POINTS = {
     "agent-host-shell": agent_host_shell_main,
     "artifacts": artifacts_main,
     "caddy": caddy_main,
     "caddy-ca": caddy_ca_main,
+    "camilladsp-gui": camilladsp_gui_main,
+    "camilladsp-heartbeat": camilladsp_heartbeat_main,
+    "camilladsp-service": camilladsp_service_main,
+    "discord-music-rpc": discord_music_rpc_main,
     "ensure-log-dir": ensure_log_dir_main,
     "jellyfin-accounts": jellyfin_accounts_main,
     "jellyfin-libraries": jellyfin_libraries_main,
