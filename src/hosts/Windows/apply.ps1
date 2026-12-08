@@ -234,9 +234,7 @@ try {
 # and Get-NucleusManagedBinDir.
 . (Join-Path -Path $resolvedModuleDir -ChildPath "ManagedPaths.ps1")
 
-# Config helpers (Deploy-WritableSymlink, Resolve-UserConfigSource) load before
 # any Sync-* module deploys a managed config.
-. (Join-Path -Path $resolvedModuleDir -ChildPath "ConfigHelpers.ps1")
 . (Join-Path -Path $resolvedModuleDir -ChildPath "Load-UserRegistry.ps1")
 . (Join-Path -Path $resolvedModuleDir -ChildPath "Invoke-LogManagement.ps1")
 . (Join-Path -Path $resolvedModuleDir -ChildPath "Resolve-Executable.ps1")
