@@ -25,7 +25,9 @@ from nucleus_windows import (
     config_resolve,
     jellyfin_accounts,
     jellyfin_libraries,
+    link_declarations,
     log_management,
+    managed_links,
     post_apply,
     rv_packages,
     system_keys,
@@ -53,6 +55,7 @@ __all__ = (
     "jellyfin_accounts_main",
     "discord_music_rpc_main",
     "jellyfin_libraries_main",
+    "links_main",
     "ensure_log_dir_main",
     "litellm_main",
     "openssh_main",
@@ -978,6 +981,52 @@ def _discord_config_link() -> None:
     del source
 
 
+def links_main(argv: Sequence[str]) -> int:
+    """Converge one declaration's managed symlinks for one user."""
+    parsed = _parse(argv, ("--repo-root", "--user", "--enabled", "--label"))
+    if parsed is None:
+        return 2
+    label = parsed["--label"]
+    try:
+        links = link_declarations.build(
+            label, _home(parsed["--user"], parsed["--repo-root"])
+        )
+    except KeyError:
+        _error(f"no link declaration is labelled {label!r}")
+        return 2
+    except ValueError as error:
+        _error(str(error))
+        return 1
+    if not links and _flag(parsed["--enabled"]):
+        _error(f"the {label!r} declaration converges no links for {parsed['--user']}")
+        return 1
+    try:
+        managed_links.converge_links(
+            links,
+            user=parsed["--user"],
+            repo_root=Path(parsed["--repo-root"]),
+            label=label,
+            enabled=_flag(parsed["--enabled"]),
+        )
+    except managed_links.LinkError as error:
+        _error(str(error))
+        return 1
+    return 0
+
+
+def _home(user: str, repo_root: str) -> Path:
+    """Return ``user``'s home directory from the registry.
+
+    Raises:
+        ValueError: When the registry carries no such user, so a mistyped name
+            never converges another user's links.
+    """
+    for record in _user_records(Path(repo_root)):
+        if _text(record, "name") == user:
+            return Path(_text(record, "homeDirectory"))
+    raise ValueError(f"no user record is named {user!r}")
+
+
 """Every service name this module dispatches to its own main."""
 
 
@@ -1025,6 +1074,7 @@ _ENTRY_POINTS = {
     "ensure-log-dir": ensure_log_dir_main,
     "jellyfin-accounts": jellyfin_accounts_main,
     "jellyfin-libraries": jellyfin_libraries_main,
+    "links": links_main,
     "litellm": litellm_main,
     "openssh": openssh_main,
     "post-apply": post_apply_main,

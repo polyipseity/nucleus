@@ -283,11 +283,7 @@ try {
 # user/: per-user home convergence (git/SSH, shell, agents, dev repos, apps).
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-CloudDriveCatalog.ps1")
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-AgentsClawHubSkillManifest.ps1")
-. (Join-Path -Path $userModuleDir -ChildPath "Sync-AgentsConfig.ps1")
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-AgentsSkillManifest.ps1")
-. (Join-Path -Path $userModuleDir -ChildPath "Sync-CursorConfig.ps1")
-. (Join-Path -Path $userModuleDir -ChildPath "Sync-PiAgentConfig.ps1")
-. (Join-Path -Path $userModuleDir -ChildPath "Sync-OpenCodeConfig.ps1")
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-SuperpowersPlugin.ps1")
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-SymlinkManifest.ps1")
 . (Join-Path -Path $userModuleDir -ChildPath "Sync-DevRepoCatalog.ps1")
@@ -652,17 +648,17 @@ if ($userDevRepos -and $userDevRepos.repositories) {
 
 $superpowersSkillsSource = Join-Path -Path (Get-NucleusUserRoot) -ChildPath 'plugins\superpowers\skills'
 
-Sync-AgentsConfig -RepoRoot $repoRoot -User $sessionUser -Enabled:$EnableAgentsConfigParity
+Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'links' -Arguments @('--repo-root', $repoRoot, '--user', $sessionUser, '--label', 'agents-config', '--enabled', "$EnableAgentsConfigParity".ToLower())
 Sync-SuperpowersPlugin -RepoRoot $repoRoot -Enabled:$EnableSuperpowersParity
 Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'artifacts' -Arguments @('--repo-root', $repoRoot, '--section', 'deepfilternet', '--enabled', "$EnableDeepFilterNetModelParity".ToLower())
 Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'artifacts' -Arguments @('--repo-root', $repoRoot, '--section', 'qmd', '--enabled', "$EnableQmdModelsParity".ToLower())
 Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'artifacts' -Arguments @('--repo-root', $repoRoot, '--section', 'whisper', '--enabled', "$EnableWhisperModelParity".ToLower())
 Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'artifacts' -Arguments @('--repo-root', $repoRoot, '--section', 'nltk', '--enabled', "$EnableNltkCorpusParity".ToLower())
-Sync-OpenCodeConfig -RepoRoot $repoRoot -User $sessionUser -Enabled:$EnableOpenCodeConfigParity
+Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'links' -Arguments @('--repo-root', $repoRoot, '--user', $sessionUser, '--label', 'opencode-config', '--enabled', "$EnableOpenCodeConfigParity".ToLower())
 Sync-AgentsSkillManifest -RepoRoot $repoRoot -User $sessionUser -Enabled:$EnableAgentsSkillsParity -ExtraSkillsSource $superpowersSkillsSource
-Sync-PiAgentConfig -RepoRoot $repoRoot -User $sessionUser -Enabled:$EnablePiExtensionsParity
+Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'links' -Arguments @('--repo-root', $repoRoot, '--user', $sessionUser, '--label', 'pi-agent-config', '--enabled', "$EnablePiExtensionsParity".ToLower())
 Sync-AgentsClawHubSkillManifest -RepoRoot $repoRoot -User $sessionUser -Enabled:$EnableAgentsClawHubSkillsParity
-Sync-CursorConfig -RepoRoot $repoRoot -Enabled:$EnableAgentsConfigParity -Username $sessionUser
+Invoke-NucleusServiceCommand -RepoRoot $repoRoot -Service 'links' -Arguments @('--repo-root', $repoRoot, '--user', $sessionUser, '--label', 'cursor-config', '--enabled', "$EnableAgentsConfigParity".ToLower())
 Sync-VSCodeConfig -RepoRoot $repoRoot -Enabled:$EnableVsCodeSettingsParity -Username $sessionUser
 Sync-VSCodeExtensionManifest -Enabled:$EnableVsCodeExtensionsParity
 Sync-CursorExtensionManifest -Enabled:$EnableVsCodeExtensionsParity
