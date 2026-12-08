@@ -102,17 +102,34 @@ def test_hook_verbs_route_to_the_platform_implementation(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """A hook verb runs its script, forwards both streams, and returns its status."""
+    """A hook verb that is still spawned runs its script and returns its status."""
     if sys.platform == "win32":
         pytest.skip("the routing stub is a POSIX shell script")
     monkeypatch.setattr(harness, "_SCRIPT_ROOT", tmp_path)
-    _hook_stub(tmp_path, "send-notification")
+    _hook_stub(tmp_path, "decide-call")
 
-    assert _invoke("harness", "send-notification", "pi", "done") == 3
+    assert _invoke("harness", "decide-call", "pi") == 3
 
     captured = capsys.readouterr()
-    assert captured.out == "stub:pi done\n"
+    assert captured.out == "stub:pi\n"
     assert captured.err == "stub-error\n"
+
+
+def test_send_notification_runs_in_process(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The ported verb answers from Python, so no shipped script is consulted."""
+    monkeypatch.setattr(harness, "_SCRIPT_ROOT", tmp_path)
+    monkeypatch.setenv("HOME", str(tmp_path))
+
+    assert _invoke("harness", "send-notification", "pi", "done", "--json") == 0
+
+    document = cast("Mapping[str, JSON]", jsonio.loads(capsys.readouterr().out))
+    assert document["harness"] == "pi"
+    assert document["event"] == "done"
+    # WHY dropped, not disabled: nothing is configured under this HOME, so the
+    # default channels are enabled and none of them can reach a transport.
+    assert document["status"] == "dropped"
 
 
 def test_an_absent_implementation_reports_an_error_instead_of_raising(

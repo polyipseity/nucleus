@@ -1,9 +1,9 @@
 """The ``harness`` verb router: notification, approval, filter, and model verbs.
 
-``continue-turn`` and ``report-sandbox`` run in process. The remaining hook verbs
-still select a platform twin and forward its streams until they are ported here,
-and the filter and model verbs hand off to the shipped ``bun`` and Python
-programs they always did.
+``continue-turn``, ``send-notification``, and ``report-sandbox`` run in process. The
+two remaining hook verbs select a platform twin and forward its streams until they
+are ported here, and the filter and model verbs hand off to the shipped ``bun`` and
+Python programs they always did.
 """
 
 import shutil
@@ -13,7 +13,7 @@ from pathlib import Path
 from nucleus.core import process
 from nucleus_utils import sandbox, usage
 from nucleus_utils.console import error
-from nucleus_utils.harness import continue_turn
+from nucleus_utils.harness import continue_turn, send_notification
 
 """Public API of this module."""
 __all__ = ("run",)
@@ -30,7 +30,6 @@ _SCRIPT_ROOT = Path(__file__).resolve().parents[2]
 _HOOK_VERBS = (
     "decide-call",
     "request-approval",
-    "send-notification",
 )
 
 """Whether the hook twins this host dispatches to are the PowerShell ones."""
@@ -69,6 +68,8 @@ def run(args: tuple[str, ...]) -> int:
     if verb == "continue-turn":
         _wire()
         return continue_turn.run(rest, _read_payload())
+    if verb == "send-notification":
+        return send_notification.run(rest, _read_payload())
     if verb in _HOOK_VERBS:
         return _run_hook(verb, rest)
     error(f"unknown harness verb: {verb}")
@@ -98,10 +99,15 @@ def _report_sandbox(harness: str) -> object:
 
 
 def _read_payload() -> str:
-    """Return the hook payload on stdin, or the empty string when stdin is a tty."""
+    """Return the hook payload on stdin, or the empty string when there is none."""
     if sys.stdin is None or sys.stdin.isatty():
         return ""
-    return sys.stdin.read()
+    try:
+        return sys.stdin.read()
+    except OSError:
+        # WHY: a harness that runs the hook with no attached stdin still expects the
+        # notification, and an unreadable stdin means an empty payload, not a failure.
+        return ""
 
 
 def _run_hook(verb: str, args: tuple[str, ...]) -> int:
