@@ -1,11 +1,7 @@
 """The supervisor probes: launchd and systemd state, plus the launchctl verbs.
 
-The helpers mirror ``svc_status``, ``service_diagnostic``, and the
-``launchctl_*`` and ``supervisor_*`` functions in
-``src/scripts/lib/macos-launch-services.sh`` and
-``src/scripts/lib/svc-instances.sh``. Every read passes ``sudo -n`` and every
-action ``sudo`` for a system-scope entry, exactly as the shell did, because a
-read must fail fast rather than prompt inside a status table.
+Every read passes ``sudo -n`` and every action ``sudo`` for a system-scope
+entry, because a read must fail fast rather than prompt inside a status table.
 """
 
 import os

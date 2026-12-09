@@ -171,10 +171,6 @@ def _pipeline(flags: Options, arguments: Sequence[str]) -> int:
         sys.stdout.write(_USAGE)
         return 0
     root = context.repository_root()
-    # WHY: every step shells out to a helper that resolves the checkout itself, and
-    # the shell exported this from its own script directory instead.
-    os.environ["NUCLEUS_REPO_ROOT"] = str(root)
-    os.environ["REPO_ROOT"] = str(root)
     schedule = options.schedule(flags)
     user_only = os.environ.get("NUCLEUS_GC_USER_ONLY") == "true"
     if user_only:

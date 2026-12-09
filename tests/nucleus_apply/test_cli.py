@@ -203,7 +203,7 @@ def _stub_darwin(
     monkeypatch.setattr(cli.gates, "repair", lambda r, h, t: order.append("repair"))
     monkeypatch.setattr(cli.terminal, "run", lambda r: order.append("terminal"))
     monkeypatch.setattr(cli, "_prek_hooks", lambda r: order.append("prek"))
-    monkeypatch.setattr(cli, "_caddy_trust", lambda r, m: order.append("caddy"))
+    monkeypatch.setattr(cli, "_caddy_trust", lambda _mode: order.append("caddy"))
 
     def fake_post_apply(r: Path, **options: object) -> cli.post_apply.PostApply:
         """Record which keywords the post-apply run received."""

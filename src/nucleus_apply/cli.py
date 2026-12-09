@@ -34,6 +34,7 @@ from nucleus_apply import (
     terminal,
 )
 from nucleus_apply.console import ApplyError
+from nucleus_svc import caddy_trust
 
 """Public API of this module."""
 __all__ = ("main",)
@@ -487,7 +488,7 @@ def _post_rebuild(
     rebuild.install_repo_root(run.root, run.host)
     terminal.run(env.user_root())
     _prek_hooks(run.root)
-    _caddy_trust(run.root, trust)
+    _caddy_trust(trust)
     outcome = post_apply.run(
         run.root,
         ai_sync=options.ai_sync,
@@ -510,20 +511,12 @@ def _prek_hooks(root: Path) -> None:
         raise ApplyError("", completed.returncode)
 
 
-def _caddy_trust(root: Path, mode: str) -> None:
-    """Delegate local CA trust, warning when the delegated script fails."""
-    script = root / "src" / "scripts" / "services" / "caddy-trust.sh"
-    if not script.is_file():
-        console.say(
-            f"caddy-trust.sh not found at {script}; skipping local CA trust",
-            label="caddy-trust",
-        )
-        return
-    if not _run(script, mode).ok:
+def _caddy_trust(mode: str) -> None:
+    """Trust the local CA, warning rather than failing when it does not take."""
+    if caddy_trust.run((mode,)) != 0:
         # WHY a warning: apply succeeds without local CA trust.
         console.warn(
-            "delegated trust script exited with an error (continuing without "
-            "failing apply)",
+            "local CA trust did not take (continuing without failing apply)",
             label="caddy-trust",
         )
 
