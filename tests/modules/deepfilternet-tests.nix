@@ -8,7 +8,9 @@
 #     home.nix, and the fetch script exists
 #   • Windows deployment is wired: the artifacts step deploys it and the apply
 #     dot-sourced/called from apply.ps1
-#   • enforcement probes are defined and wired in both POSIX and PowerShell libs
+#
+# The installed-version probe that hashes the deployed model is
+# `nucleus_update.verify`, and tests/nucleus_update/test_verify.py covers it.
 #
 # Run with:
 #   NIX_PATH="nixpkgs=/nix/store/pnb7zm1bb7a7i5005i7h5r1gh45p554i-source" \
@@ -59,14 +61,6 @@ let
   applyDotSourcesSync =
     lib.hasInfix "\"--section\"" applyText && lib.hasInfix "\"deepfilternet\"" applyText;
 
-  posixEnforcementText = readRepo "src/scripts/checks/lockfile-enforcement-lib.sh";
-  psEnforcementText = readRepo "src/scripts/checks/lockfile-enforcement-lib.ps1";
-  posixProbeDefined = lib.hasInfix "_lfe_check_deepfilternet()" posixEnforcementText;
-  posixProbeWired = lib.hasInfix "_lfe_check_deepfilternet \"$_lf_data\"" posixEnforcementText;
-  psProbeWired =
-    lib.hasInfix "deepfilternet" psEnforcementText
-    && lib.hasInfix "Get-NucleusUserRoot" psEnforcementText;
-
   allTests = [
     (assert' sectionNotEmpty "the lockfile must carry a non-empty deepfilternet section")
     (assert' schemaHasProperty "lockfile schema must declare a deepfilternet property")
@@ -76,9 +70,6 @@ let
     (assert' deepfilternetFetchScriptExists "src/scripts/ai/fetch-deepfilternet-models.sh must exist")
     (assert' syncPs1Exists "src/nucleus_windows/artifacts.py must exist")
     (assert' applyDotSourcesSync "apply.ps1 must call the artifacts step for the deepfilternet section")
-    (assert' posixProbeDefined "_lfe_check_deepfilternet must be defined in the POSIX enforcement lib")
-    (assert' posixProbeWired "_lfe_check_deepfilternet must be wired into the POSIX enforcement entry point")
-    (assert' psProbeWired "PowerShell enforcement must verify the deepfilternet model under the nucleus user root")
   ]
   ++ lib.map (
     name:

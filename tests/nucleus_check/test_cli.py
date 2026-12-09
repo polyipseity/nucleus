@@ -596,9 +596,9 @@ def test_the_list_steps_flag_from_dispatch_is_honoured(
 def test_the_checks_directory_follows_the_checkout(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """Discovery reads the checkout's steps, not the package's frozen snapshot."""
+    """The leftover-step guard reads the checkout's package, not a frozen snapshot."""
     repo_root = tmp_path / "repo"
-    checks = repo_root / "src" / "scripts" / "checks"
+    checks = repo_root / "src" / "nucleus_check" / "checks"
     checks.mkdir(parents=True)
     (repo_root / "src" / "flake.nix").write_text("", encoding="utf-8")
     (checks / "42-live.sh").write_text("echo live\n", encoding="utf-8")

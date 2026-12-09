@@ -14,6 +14,19 @@ from tests.nucleus_update.conftest import Runner
 """Public API of this test module (empty)."""
 __all__ = ()
 
+"""The two lockfile sections whose pins are model files."""
+_MODEL_SECTIONS = ("whisper", "deepfilternet")
+
+"""The ``pwsh`` query the module probe sends for one PSGallery module name."""
+_PESTER_QUERY = (
+    "pwsh",
+    "-NoProfile",
+    "-NonInteractive",
+    "-Command",
+    "Get-Module -ListAvailable -Name 'Pester' | Select-Object -First 1 "
+    "| ForEach-Object { $_.Version.ToString() }",
+)
+
 
 @pytest.fixture(autouse=True)
 def _user_root(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
@@ -44,6 +57,18 @@ def _desired(repo: Path, body: dict) -> None:
 def _sri(content: bytes) -> str:
     """Return the SRI string Nix would record for ``content``."""
     return "sha256-" + base64.b64encode(hashlib.sha256(content).digest()).decode()
+
+
+def _deployed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, content: bytes
+) -> tuple[Path, Path]:
+    """Deploy one model under a temporary USER root and return the root and the file."""
+    root = tmp_path / "user"
+    model = root / "models" / "ggml.bin"
+    model.parent.mkdir(parents=True)
+    model.write_bytes(content)
+    monkeypatch.setenv("NUCLEUS_USER_ROOT", str(root))
+    return root, model
 
 
 def test_desired_scoping_ignores_another_hosts_pins(
@@ -166,15 +191,7 @@ def test_psgallery_reads_an_object_pins_version(
     repo: Path, runner: Runner, commands: set[str], capsys: pytest.CaptureFixture[str]
 ) -> None:
     """An object pin is compared by version, not by its hash."""
-    runner.answer(
-        "pwsh",
-        "-NoProfile",
-        "-NonInteractive",
-        "-Command",
-        "Get-Module -ListAvailable -Name 'Pester' | Select-Object -First 1 "
-        "| ForEach-Object { $_.Version.ToString() }",
-        stdout="6.3.0\n",
-    )
+    runner.answer(*_PESTER_QUERY, stdout="6.3.0\n")
     _lockfile(repo, {"psgallery": {"Pester": {"version": "6.2.0", "hash": "sha256-x"}}})
     _desired(repo, {})
     assert verify.run(repo, "MacBook") == 1
@@ -183,7 +200,25 @@ def test_psgallery_reads_an_object_pins_version(
     )
 
 
-def test_model_hashes_the_deployed_file(
+def test_psgallery_reads_a_plain_version_pin(
+    repo: Path, runner: Runner, commands: set[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A version-string pin is compared against the installed module version."""
+    _lockfile(repo, {"psgallery": {"Pester": "6.2.0"}})
+    _desired(repo, {})
+    assert verify.run(repo, "MacBook") == 1
+    assert "psgallery.Pester: expected 6.2.0, not installed" in capsys.readouterr().err
+
+    runner.answer(*_PESTER_QUERY, stdout="6.2.1\n")
+    assert verify.run(repo, "MacBook") == 1
+    assert "psgallery.Pester: expected 6.2.0, installed 6.2.1" in (
+        capsys.readouterr().err
+    )
+
+
+@pytest.mark.parametrize("section", _MODEL_SECTIONS)
+def test_a_model_section_hashes_the_deployed_copy(
+    section: str,
     repo: Path,
     runner: Runner,
     commands: set[str],
@@ -191,20 +226,81 @@ def test_model_hashes_the_deployed_file(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """A pinned model must be present and still hash to its SRI value."""
-    root = tmp_path / "user"
-    model = root / "models" / "ggml.bin"
-    model.parent.mkdir(parents=True)
-    model.write_bytes(b"weights")
-    monkeypatch.setenv("NUCLEUS_USER_ROOT", str(root))
-    _lockfile(repo, {"whisper": {"ggml.bin": {"hash": _sri(b"weights")}}})
+    """Each model section is reported present with the digest it verified.
+
+    The reported value is hex while the pin is SRI, so the probe has decoded the
+    pin rather than echoing it.
+    """
+    _, model = _deployed(tmp_path, monkeypatch, b"abc")
+    _lockfile(repo, {section: {model.name: {"hash": _sri(b"abc")}}})
     _desired(repo, {})
     assert verify.run(repo, "MacBook") == 0
-    assert "ggml.bin present" in capsys.readouterr().out
+    hex_digest = hashlib.sha256(b"abc").hexdigest()
+    assert f"{model.name} present (sha256:{hex_digest})" in capsys.readouterr().out
 
-    _lockfile(repo, {"whisper": {"ggml.bin": {"hash": _sri(b"other")}}})
+
+@pytest.mark.parametrize("section", _MODEL_SECTIONS)
+def test_a_tampered_model_is_reported_with_both_digests(
+    section: str,
+    repo: Path,
+    runner: Runner,
+    commands: set[str],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A replaced deployed model is drift, and the message carries both digests.
+
+    The deployed copy is the file the model's tool opens, so replacing it is drift
+    even though the store copy the hash was pinned from is untouched. Both values
+    are named so the drift is diagnosable without rehashing by hand.
+    """
+    _, model = _deployed(tmp_path, monkeypatch, b"tampered")
+    _lockfile(repo, {section: {model.name: {"hash": _sri(b"abc")}}})
+    _desired(repo, {})
     assert verify.run(repo, "MacBook") == 1
-    assert "expected sha256:" in capsys.readouterr().err
+    expected = hashlib.sha256(b"abc").hexdigest()
+    found = hashlib.sha256(b"tampered").hexdigest()
+    assert (
+        f"{section}.{model.name}: expected sha256:{expected}, found {found}"
+        in capsys.readouterr().err
+    )
+
+
+@pytest.mark.parametrize("section", _MODEL_SECTIONS)
+def test_a_model_that_was_never_deployed_is_reported(
+    section: str,
+    repo: Path,
+    runner: Runner,
+    commands: set[str],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A pin with nothing deployed fails as a missing file instead of passing quietly."""
+    root = tmp_path / "user"
+    (root / "models").mkdir(parents=True)
+    monkeypatch.setenv("NUCLEUS_USER_ROOT", str(root))
+    _lockfile(repo, {section: {"absent.bin": {"hash": _sri(b"abc")}}})
+    _desired(repo, {})
+    assert verify.run(repo, "MacBook") == 1
+    path = root / "models" / "absent.bin"
+    assert f"{section}.absent.bin: not deployed at {path}" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("section", _MODEL_SECTIONS)
+def test_an_empty_model_section_is_a_no_op(
+    section: str,
+    repo: Path,
+    runner: Runner,
+    commands: set[str],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A host that pins no model must not report drift it cannot have."""
+    _lockfile(repo, {section: {}})
+    _desired(repo, {})
+    assert verify.run(repo, "MacBook") == 0
+    assert "all applicable pinned sections match" in capsys.readouterr().out
 
 
 def test_unset_user_root_names_the_missing_export(

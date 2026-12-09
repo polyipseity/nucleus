@@ -1,7 +1,7 @@
 ---
 description: "Use when editing the lockfile, its enforcement lib, or the update lockfile action."
 name: "Lockfile Enforcement"
-applyTo: "src/lockfiles/lockfile.json, src/lockfiles/lockfile.schema.json, src/scripts/checks/lockfile-enforcement-lib.sh, src/nucleus_update/**, src/nucleus_windows/**"
+applyTo: "src/lockfiles/lockfile.json, src/lockfiles/lockfile.schema.json, src/nucleus_update/**, src/nucleus_windows/**"
 ---
 
 # Lockfile enforcement
@@ -22,12 +22,12 @@ rv commits `src/lockfiles/rv/rv.lock` beside `src/lockfiles/rv/rproject.toml`; a
 
 `psgallery` is pinned from PSGallery itself: nixpkgs ships `pwsh` but none of `psini`, `pester`, `powershell-yaml`, `PSScriptAnalyzer`, `psframework`, `importexcel`, `PSResourceGet`. PSGallery has no release-age delay, so entries are a version string or `{version, hash}`; `hash` is the SRI of the SHA256 for `https://www.powershellgallery.com/api/v2/package/<Name>/<Version>`, as recorded by `nix store prefetch-file --json --hash-type sha256`. `_lfe_check_psgallery` checks installed module versions only; the extracted module cannot verify the nupkg hash, which pins the declarative fetch.
 
-Whisper weights ship in no package manager, so entries are always `{revision, hash, url}` objects. `revision` is the upstream commit `url` resolves to and must appear in it, because HuggingFace `main` is mutable. Upgrade both fields with `nix store prefetch-file`. Both probes rehash the deployed copy under `<nucleus USER root>/models`: POSIX `_lfe_check_whisper` decodes SRI with `base64 -d | od -An -v -tx1` (the `-v` is load-bearing, or identical bytes collapse to `*`), Windows uses `Get-NucleusSriHash` in `Invoke-LockfileEnforcement`. Hashing the deployed copy is deliberate; the first Windows install of hermes-agent still needs one real run.
+Whisper weights ship in no package manager, so entries are always `{revision, hash, url}` objects. `revision` is the upstream commit `url` resolves to and must appear in it, because HuggingFace `main` is mutable. Upgrade both fields with `nix store prefetch-file`. Both probes rehash the deployed copy under `<nucleus USER root>/models` and compare it against the hex `_sri_hex` decodes from the SRI pin, because `context.sha256_of_file` answers hex while the pin records base64. Hashing the deployed copy is deliberate; the first Windows install of hermes-agent still needs one real run.
 
 ## Probes and superpowers
 
-Probe logic lives in `src/scripts/checks/lockfile-enforcement-lib.sh` (`_lfe_check_*`, `verify_installed_versions`, called by `update.sh lockfile --verify-installed`). Check and test steps never source it; step 05 validates structure separately. Probes cover packages declared for the current host in `src/modules/packages/desired.json`. A `pin: "flake:<node>"` has no lockfile version and is resolved against `src/flake.lock` and checked against uv's `direct_url.json`; `{source, rev}` pins use the same path on both hosts.
+Probe logic lives in `src/nucleus_update/verify.py` (`_bun`, `_uv`, `_model`, `_psgallery`, and the rest behind `run`, called by `nucleus update lockfile --verify-installed`). Check and test steps never call it; step 05 checks structure separately and step 07 validates the file against its schema. Probes cover packages declared for the current host in `src/modules/packages/desired.json`. A `pin: "flake:<node>"` has no lockfile version and is resolved against `src/flake.lock` and checked against uv's `direct_url.json`; `{source, rev}` pins use the same path on both hosts.
 
-`cursor.superpowers` is the single source-plus-rev pin. POSIX `builtins.fetchGit` in `agents.nix` checks it out at build time and activation symlinks `<nucleusUserRoot>/plugins/superpowers` to the store path; `_lfe_check_superpowers` verifies the `/nix/store/` target. Windows `Sync-SuperpowersPlugin.ps1` clones it to `%LOCALAPPDATA%\nucleus\plugins\superpowers`, checks out detached, and links the pi extension and opencode plugin; `Invoke-LockfileEnforcement` verifies HEAD. Probe changes require editing the shared lib and rerunning PSScriptAnalyzer on the `.ps1` files.
+`cursor.superpowers` is the single source-plus-rev pin. POSIX `builtins.fetchGit` in `agents.nix` checks it out at build time and activation symlinks `<nucleusUserRoot>/plugins/superpowers` to the store path; the `_superpowers` probe verifies the `/nix/store/` target. Windows `Sync-SuperpowersPlugin.ps1` clones it to `%LOCALAPPDATA%\nucleus\plugins\superpowers`, checks out detached, and links the pi extension and opencode plugin; the same probe verifies HEAD.
 
 `--verify` / `-Verify` exits 1 when the lockfile would change; `--verify-installed` / `-VerifyInstalled` compares installed versions, exits 1 on drift, never writes, and always warns for `suggestions`.

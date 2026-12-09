@@ -371,17 +371,19 @@ def _print_steps() -> None:
 
 
 def _checks_directory(repo_root: Path) -> Path:
-    """Return the check library directory, which holds the step twins and helpers.
+    """Return the check-step package, where a leftover numbered shell step would sit.
 
-    WHY the repository root, not ``__file__``: an installed command ships a
-    frozen store snapshot of ``src``, so a ``__file__``-relative directory would
-    discover the snapshot's steps and a step fix would not take effect until the
-    next apply. The live checkout is the tree the run must exercise.
+    Discovery returns the registered Python steps; this directory is what it
+    lists to refuse a ``NN-*.sh`` file nothing would run any more, so the guard
+    reads the home check-step code has now. WHY the repository root, not
+    ``__file__``: an installed command ships a frozen store snapshot of ``src``,
+    so the snapshot would be scanned while the live checkout is the tree a
+    leftover step file would land in.
     """
-    live = repo_root / "src" / "scripts" / "checks"
+    live = repo_root / "src" / "nucleus_check" / "checks"
     if live.is_dir():
         return live
-    return Path(__file__).resolve().parents[1] / "scripts" / "checks"
+    return Path(__file__).resolve().parent / "checks"
 
 
 def _repository_root() -> Path:
