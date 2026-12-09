@@ -1,7 +1,7 @@
 ---
 description: "Use when editing MacBook launchd daemons, Spotlight disable, SIP workarounds, or macOS service recovery."
 name: "macOS Service Hardening"
-applyTo: "src/hosts/MacBook/*.nix, src/hosts/MacBook/activation.nix, src/hosts/MacBook/MANUAL.md, src/hosts/MacBook/defaults.nix, src/hosts/MacBook/services/**, src/platforms/macOS/modules/**/*.nix, src/hosts/MacBook/scripts/macos-set-utm-prefs.sh, src/scripts/lib/macos-launch-services.sh, src/scripts/services/refresh-services-menu.sh, scripts/svc.sh, src/scripts/services/service-watchdog.sh, src/scripts/services/caddy-trust.sh"
+applyTo: "src/hosts/MacBook/*.nix, src/hosts/MacBook/activation.nix, src/hosts/MacBook/MANUAL.md, src/hosts/MacBook/defaults.nix, src/hosts/MacBook/services/**, src/platforms/macOS/modules/**/*.nix, src/hosts/MacBook/scripts/macos-set-utm-prefs.sh, src/scripts/lib/macos-launch-services.sh, src/nucleus_macos/services_menu.py, src/scripts/services/service-watchdog.sh, src/scripts/services/caddy-trust.sh"
 ---
 
 # macOS service hardening
@@ -39,7 +39,7 @@ The disabled flag is a load-time gate: `launchctl disable` records an override w
 
 ## Services menu, power, secrets
 
-`~/Library/Services` is read by per-user `pbs`, not LaunchServices. `home.activation.macosFlushServicesCache` (`src/scripts/services/refresh-services-menu.sh`) runs as console user (`launchctl asuser <uid> sudo -H -u <user>`), never root. Killing pbs re-reads caches only; rescan needs `pbs -update` (bare `pbs` exits 1), `pbs -flush` is escalation, `pbs -read_bundle <bundle>` proves parsing. `FinderOrdering` is advisory and label-keyed; stranded entries are inert, so clean them one-off.
+`~/Library/Services` is read by per-user `pbs`, not LaunchServices. `home.activation.macosFlushServicesCache` (`nucleus_macos.services_menu`, run as `python -m nucleus_macos services_menu`) runs as console user (`launchctl asuser <uid> sudo -H -u <user>`), never root. Killing pbs re-reads caches only; rescan needs `pbs -update` (bare `pbs` exits 1), `pbs -flush` is escalation, `pbs -read_bundle <bundle>` proves parsing. `FinderOrdering` is advisory and label-keyed; stranded entries are inert, so clean them one-off.
 
 `src/hosts/MacBook/activation.nix` is SSOT for `pmset`. Preserve `womp` on `-c` and `-b`, `disksleep` equal to `sleep`, per-source `lowpowermode` before timer values, global `lidwake` (`-a`). Do not write `Sleep On Power Button` or `SleepServices` on Apple Silicon or macOS 15+. The 80% limit uses `src/hosts/MacBook/scripts/macos-charge-limit.sh` and `battery maintain 80` through firmware SMC; macOS Charge Limit has no `pmset` key, profile, or setter, so it stays manual in `MANUAL.md`. Do not reintroduce Shortcuts; `tests/scripts/macos-charge-limit-tests.sh` asserts that.
 

@@ -155,7 +155,9 @@ def _config() -> Mapping[str, Mapping[str, JSON]]:
         default = cast("Mapping[str, JSON]", _DEFAULTS[section])
         found = parsed.get(section)
         merged[section] = (
-            cast("Mapping[str, JSON]", found) if isinstance(found, Mapping) else default
+            {**default, **cast("Mapping[str, JSON]", found)}
+            if isinstance(found, Mapping)
+            else default
         )
     return merged
 
@@ -303,10 +305,14 @@ class _Terminal:
 
     @classmethod
     def open(cls) -> "_Terminal | None":
-        """Open ``/dev/tty``, or return ``None`` when the hook has no terminal."""
+        """Open ``/dev/tty`` for reading and writing, or return ``None`` without one."""
         try:
+            # WHY two handles: Python's ``open`` refuses ``r+`` on a character
+            # device, because its buffered random-access layer needs a seekable
+            # stream and a terminal reports itself as not seekable.
+            reader = os.open("/dev/tty", os.O_RDONLY)
             stream = open(
-                "/dev/tty", "r+", buffering=1, encoding="utf-8", errors="replace"
+                "/dev/tty", "w", buffering=1, encoding="utf-8", errors="replace"
             )  # noqa: SIM115 # WHY: closed in ``close``.
         except OSError:
             return None
@@ -319,8 +325,9 @@ class _Terminal:
         except OSError as cause:
             _warn(f"could not write to the terminal: answering ask ({cause})")
             stream.close()
+            os.close(reader)
             return None
-        return cls(stream, stream.fileno())
+        return cls(stream, reader)
 
     def read_line(self, timeout: float) -> str | None:
         """Return one completed line, ``""`` when none arrived, or ``None`` at EOF.
@@ -360,6 +367,10 @@ class _Terminal:
         except OSError as cause:
             _warn(f"could not write to the terminal ({cause})")
         self._stream.close()
+        try:
+            os.close(self._descriptor)
+        except OSError as cause:
+            _warn(f"could not close the terminal ({cause})")
 
 
 class _Reply:

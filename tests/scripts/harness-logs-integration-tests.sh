@@ -13,13 +13,7 @@ SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)"
 # shellcheck source=./test-lib.sh
 . "$SCRIPT_DIR/test-lib.sh"
 
-REPO_ROOT="$(CDPATH='' cd -- "$SCRIPT_DIR/../.." && pwd -P)"
-readonly SCRIPT_DIR REPO_ROOT
-
-APPROVAL="$REPO_ROOT/src/scripts/notify/harness/request-approval.sh"
-NOTIFY="$REPO_ROOT/src/scripts/notify/harness/send-notification.sh"
-RUNNER="$REPO_ROOT/src/scripts/notify/harness/decide-call.sh"
-readonly APPROVAL NOTIFY RUNNER
+readonly SCRIPT_DIR
 
 require_command mktemp "temporary directories for the home, the stub, and the log root"
 require_command jq "the events are asserted as JSON"
@@ -81,7 +75,7 @@ write_config() { # <json>
 write_config '{"harness-notify":{"channels":["telegram"]},"harness-approval":{"sources":["hermes"],"timeout-seconds":{"hermes":30}}}'
 reset_audit
 HOME="$TMPDIR_ROOT/home" PATH="$TMPDIR_ROOT/bin:$PATH" \
-  bash "$APPROVAL" pi bash "rm -rf build" 30 >"$TMPDIR_ROOT/out" 2>"$TMPDIR_ROOT/err" &
+  nucleus_command utils harness request-approval pi bash "rm -rf build" 30 >"$TMPDIR_ROOT/out" 2>"$TMPDIR_ROOT/err" &
 _approval_pid=$!
 
 _requests_dir=""
@@ -133,7 +127,7 @@ fi
 write_config '{"harness-notify":{"channels":["telegram"]}}'
 reset_audit
 HOME="$TMPDIR_ROOT/home" PATH="$TMPDIR_ROOT/bin:$PATH" \
-  bash "$NOTIFY" pi "done" "turn finished" >/dev/null 2>&1
+  nucleus_command utils harness send-notification pi "done" "turn finished" >/dev/null 2>&1
 if [ "$(only_event_field notify harness)" = "pi" ] &&
   [ "$(only_event_field notify summary)" = "finished: turn finished" ]; then
   assert_pass "a notification writes one kind=notify event"
@@ -146,9 +140,9 @@ fi
 write_config '{"harness-approval":{"sources":[]}}'
 reset_audit
 printf '%s' '{"command":"/bin/rm -rf x"}' |
-  HOME="$TMPDIR_ROOT/home" bash "$RUNNER" pi >/dev/null 2>&1
+  HOME="$TMPDIR_ROOT/home" nucleus_command utils harness decide-call pi >/dev/null 2>&1
 printf '%s' '{"command":"ls -la"}' |
-  HOME="$TMPDIR_ROOT/home" bash "$RUNNER" pi >/dev/null 2>&1
+  HOME="$TMPDIR_ROOT/home" nucleus_command utils harness decide-call pi >/dev/null 2>&1
 _deny="$(jq -c 'map(select(.decision == "deny")) | .[0] // {}' <<<"$(events_of filter)")"
 _allow="$(jq -c 'map(select(.decision == "allow")) | .[0] // {}' <<<"$(events_of filter)")"
 if [ "$(jq -r '.filter' <<<"$_deny")" = "safe-delete" ] &&
@@ -197,7 +191,7 @@ printf 'not a directory\n' >"$TMPDIR_ROOT/blocked"
 reset_audit
 _rc=0
 _out="$(printf '%s' '{"command":"/bin/rm -rf x"}' |
-  HOME="$TMPDIR_ROOT/home" NUCLEUS_LOG_DIR="$TMPDIR_ROOT/blocked/logs" bash "$RUNNER" copilot 2>"$TMPDIR_ROOT/err")" || _rc=$?
+  HOME="$TMPDIR_ROOT/home" NUCLEUS_LOG_DIR="$TMPDIR_ROOT/blocked/logs" nucleus_command utils harness decide-call copilot 2>"$TMPDIR_ROOT/err")" || _rc=$?
 if [ "$_rc" -eq 0 ] && jq -e '.hookSpecificOutput.permissionDecision == "deny"' <<<"$_out" >/dev/null 2>&1; then
   assert_pass "a failed audit write still prints one document and exits 0"
 else

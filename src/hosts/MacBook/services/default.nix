@@ -9,7 +9,9 @@
 # correctly. Same convention on NixOS and Windows.
 { lib, pkgs, ... }:
 let
-  activationBundle = pkgs.callPackage ../../../modules/lib/script-tree.nix { };
+  activationBundle = pkgs.callPackage ../../../modules/lib/script-tree.nix {
+    pythonModules = [ "nucleus_macos" ];
+  };
   # Generate a plist <dict> from an attribute set of booleans.
   # Used to build NSServicesStatus presentation_modes values.
   mkPresentationModes =
@@ -31,10 +33,13 @@ in
 
   # Runs after both sub-modules deploy, including the forced pbs rescan that
   # makes renamed or pruned workflows visible without a logout.
+  # WHY the store interpreter: Home Manager activation keeps only /usr/bin on
+  # PATH, and the owner is the nucleus_macos package in the bundle's src/ tree.
   home.activation.macosFlushServicesCache =
     lib.hm.dag.entryAfter [ "macosDeployAutomatorWorkflows" "macosDeployAppBundles" ]
       ''
-        "${activationBundle}/src/scripts/services/refresh-services-menu.sh" \
+        PYTHONPATH=${lib.escapeShellArg "${activationBundle}/src"} \
+          ${lib.escapeShellArg "${pkgs.python3}/bin/python3"} -m nucleus_macos services_menu \
           "/System/Library/CoreServices/pbs" \
           "/bin/launchctl" \
           "/usr/bin/sudo"

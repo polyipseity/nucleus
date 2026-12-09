@@ -250,11 +250,15 @@ raise SystemExit(import_module(f"nucleus_{command}").main(Invocation(command, tu
 _NUCLEUS_TEST_SRC="$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../../src" && pwd -P)"
 readonly _NUCLEUS_TEST_SRC
 
+# The argv nucleus_command runs, for a suite that must hand the command to another
+# program (a fake terminal) rather than call the shell function itself.
+readonly -a _NUCLEUS_TEST_COMMAND_ARGV=(python3 -c "$_NUCLEUS_TEST_COMMAND_DRIVER" "$_NUCLEUS_TEST_SRC")
+
 # nucleus_command <command> [args...]: run a nucleus command from this checkout.
 # The src path comes from this file, so a suite may still point
 # NUCLEUS_REPO_ROOT at a stub registry.
 nucleus_command() { # <command> [args...]
-  python3 -c "$_NUCLEUS_TEST_COMMAND_DRIVER" "$_NUCLEUS_TEST_SRC" "$@"
+  "${_NUCLEUS_TEST_COMMAND_ARGV[@]}" "$@"
 }
 
 # require_command: Fail the suite when a provisioned prerequisite is missing.

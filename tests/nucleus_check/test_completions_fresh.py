@@ -140,7 +140,8 @@ def test_a_fresh_tree_passes(
     )
     assert any(
         line.startswith(
-            "[step 10] check: completions-fresh: gen-completions.sh --check:"
+            "[step 10] check: completions-fresh: "
+            "nucleus_check.completions.generate --check:"
         )
         for line in out
     )
@@ -166,8 +167,8 @@ def test_a_stale_generated_file_fails(
 
     _, err = _lines(capsys)
     assert (
-        "[step 10] check: error: generated completions are stale — run "
-        "src/scripts/completions/gen-completions.sh to regenerate"
+        "[step 10] check: error: generated completions are stale: regenerate "
+        "with the nucleus_check.completions.generate module"
     ) in err
 
 

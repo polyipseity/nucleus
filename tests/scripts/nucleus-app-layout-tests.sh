@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Layout tests: every writeNucleusShellApplication call site produces one
 # identical $out layout; $out/scripts and $out/src are symlinks to the
-# shared bundles, and the entry script is reachable at $out/<scriptName>.sh.
+# shared bundles, and every command runs from $out/bin/nucleus-<name> with its
+# Python module importable from $out/src.
 # This guards the uniform-layout refactor: no per-call-site divergence, no
 # repo-root detection, no bundleDefault toggle.
 #
@@ -10,12 +11,14 @@
 # shared tree, and every app built from it, on any edit under src/).
 #
 # Representative packages:
-#   - nucleus-cloud         (scripts/-prefixed entry: scripts/cloud)
+#   - nucleus-cloud         (ported Python command: text= wrapper)
 #   - nucleus-apply         (ported Python command: text= wrapper)
 #   - nucleus-bootstrap     (ported Python command: text= wrapper)
 #   - nucleus-check         (pwsh subcommand: text= wrapper, no scriptName)
 #   - nucleus-gc            (ported Python command: text= wrapper)
+#   - nucleus-svc           (ported Python command: text= wrapper)
 #   - nucleus-utils         (ported Python command: text= wrapper, no scriptName)
+#   - nucleus-vm            (ported Python command: text= wrapper)
 #
 # Dependencies: nix (with flakes enabled), jq.
 
@@ -44,26 +47,9 @@ declare -a LAYOUT_PACKAGES=(
   nucleus-vm
   nucleus-cloud
 )
-# Non-text packages: entry script reachable at $out/<scriptName>.sh.
-declare -A ENTRY_SCRIPT=(
-  ["nucleus-svc"]=scripts/svc.sh
-  ["nucleus-vm"]=scripts/vm.sh
-  ["nucleus-cloud"]=scripts/cloud.sh
-)
-# Text-mode packages: script is inlined into $out/bin/nucleus-<name> (no
-# $out/<scriptName>.sh). The uniform $out/scripts + $out/src still apply.
-declare -A TEXT_PKG=(
-  ["nucleus-ai"]=1
-  ["nucleus-apply"]=1
-  ["nucleus-bootstrap"]=1
-  ["nucleus-check"]=1
-  ["nucleus-config"]=1
-  ["nucleus-gc"]=1
-  ["nucleus-logs"]=1
-  ["nucleus-test"]=1
-  ["nucleus-update"]=1
-  ["nucleus-utils"]=1
-)
+# Ported Python packages ship a text-mode wrapper: the command is inlined into
+# $out/bin/nucleus-<name>, and its package lives in the bundle's src/ tree. The
+# uniform $out/scripts + $out/src layout still applies to every one of them.
 
 echo "Building ${#LAYOUT_PACKAGES[@]} nucleus packages..."
 
@@ -107,9 +93,8 @@ pkg_drv() {
 
 test_layout() {
   local pkg="$1"
-  local out
+  local out module
   out=$(pkg_path "$pkg") || return 1
-  local entry="${ENTRY_SCRIPT[$pkg]:-}"
 
   # $out/scripts and $out/src must both exist and be symlinks.
   if [ -L "$out/scripts" ] && [ -e "$out/scripts" ]; then
@@ -126,19 +111,22 @@ test_layout() {
     return
   fi
 
-  # Entry script reachable at $out/<scriptName>.sh (non-text packages).
-  if [ -n "${TEXT_PKG[$pkg]:-}" ]; then
-    if [ -f "$out/bin/$pkg" ]; then
-      assert_pass "$pkg: text-mode entry at \$out/bin/$pkg"
-    else
-      assert_fail "$pkg: text-mode entry at \$out/bin/$pkg" "missing"
-      return
-    fi
-  elif [ -n "${entry:-}" ] && [ -f "$out/$entry" ]; then
-    assert_pass "$pkg: entry script at \$out/$entry"
+  # Every registered app runs its Python command from $out/bin.
+  if [ -f "$out/bin/$pkg" ]; then
+    assert_pass "$pkg: entry command at \$out/bin/$pkg"
   else
-    assert_fail "$pkg: entry script at \$out/$entry" "missing"
+    assert_fail "$pkg: entry command at \$out/bin/$pkg" "missing"
     return
+  fi
+
+  # The wrapper imports this package from $out/src, so the bundled tree has to
+  # carry it. Deriving the name keeps a new app from passing on a stale path.
+  module="nucleus_${pkg#nucleus-}"
+  module="${module//-/_}"
+  if [ -f "$out/src/$module/__init__.py" ]; then
+    assert_pass "$pkg: \$out/src/$module is importable"
+  else
+    assert_fail "$pkg: \$out/src/$module is importable" "missing"
   fi
 
   # Host-script regression: scripts/lib/lib must resolve from $out/src/scripts
@@ -180,14 +168,20 @@ test_script_tree_inputs() {
 
   # Host script trees are still bundled, and nothing outside the script trees
   # is, apart from the Python packages one app asks for by name.
-  local host extra
-  for host in MacBook NixOS; do
+  local host host_dir host_scripts_checked=0
+  for host_dir in "$REPO_ROOT"/src/hosts/*/; do
+    host="$(basename "$host_dir")"
+    [ -d "$host_dir/scripts" ] || continue
+    host_scripts_checked=1
     if [ -d "$tree/hosts/$host/scripts" ]; then
       assert_pass "script tree bundles src/hosts/$host/scripts"
     else
       assert_fail "script tree bundles src/hosts/$host/scripts" "missing"
     fi
   done
+  if [ "$host_scripts_checked" -eq 0 ]; then
+    assert_fail "script tree bundles every host scripts directory" "no src/hosts/*/scripts found"
+  fi
 
   local bundled=""
   for extra in modules nucleus_apply nucleus_bootstrap nucleus_utils; do
@@ -269,7 +263,7 @@ test_bundled_bash_shebang_pinning() {
     assert_fail "sample $script uses store bash" "missing"
   fi
 
-  script="$out/scripts/update.sh"
+  script="$out/scripts/apply.sh"
   if [ -f "$script" ]; then
     first=$(sed -n '1p' "$script")
     case "$first" in

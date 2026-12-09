@@ -28,7 +28,6 @@ FLAKE="$REPO_ROOT/src/flake.nix"
 CORE="$REPO_ROOT/src/modules/core.nix"
 SPEC="$REPO_ROOT/src/modules/completions/nucleus-cli-spec.json"
 CI="$REPO_ROOT/.github/workflows/ci.yml"
-COMPLETIONS="$REPO_ROOT/src/scripts/completions/gen-completions.sh"
 
 MARKER_POSIX_PROVISION='# --- PROVISION: POSIX -----------------------------------------------------'
 MARKER_POSIX_CHECK='# --- CHECK-ONLY: POSIX ----------------------------------------------------'
@@ -361,7 +360,7 @@ if grep -Fq -- '--with-check-deps' "$CI" && grep -Fq -- '-WithCheckDeps' "$CI"; 
 else
   assert_fail "CI opts in to check-only deps on both hosts" "missing flag in bootstrap steps"
 fi
-if NUCLEUS_REPO_ROOT="$REPO_ROOT" bash "$COMPLETIONS" --check >"$tmp/completions.out" 2>&1; then
+if python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from nucleus_check.completions.generate import main; raise SystemExit(main(tuple(sys.argv[2:])))' "$REPO_ROOT/src" --check >"$tmp/completions.out" 2>&1; then
   assert_pass "generated zsh completions match the updated CLI spec"
 else
   assert_fail "generated zsh completions match the updated CLI spec" "$(head -c 200 "$tmp/completions.out")"

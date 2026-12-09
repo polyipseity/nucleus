@@ -1,8 +1,8 @@
 """Step 10: generated completions, their inventories, and their help agree.
 
-The generated zsh files come from ``src/scripts/completions/gen-completions.sh``,
-which owns the jq-driven spec rendering, so the step calls it instead of growing
-a second generator that would have to match the first byte for byte. The
+The generated zsh files come from ``nucleus_check.completions.generate``,
+which owns the spec rendering, so the step runs it in check mode instead of
+growing a second generator that would have to match the first byte for byte. The
 help/spec comparison is Python: it runs each app's ``--help`` and reflects a
 PowerShell twin's declared parameters, so a flag that source text merely
 mentions is not counted as bindable.
@@ -63,7 +63,7 @@ _BLANK = r"[^\S\n]*"
 _CALL_PROGRAM = re.compile(r"_call_program '[^']*' ")
 
 """The generator's own line for a check run whose output differs."""
-# ref: src/scripts/completions/gen-completions.sh --check prints this line, and
+# ref: nucleus_check.completions.generate --check prints this line, and
 # exits 1, only in the branch that found differing checked-in files.
 _STALE_REPORT = "generated completions are stale"
 
@@ -288,7 +288,7 @@ def _generated_matches(context: StepContext, commands: tuple[str, ...]) -> bool:
     if not completed.ok:
         _generator_failure(context, completed)
         return False
-    _say_phase(context, "gen-completions.sh --check", started)
+    _say_phase(context, "nucleus_check.completions.generate --check", started)
     return True
 
 
@@ -302,8 +302,8 @@ def _generator_failure(context: StepContext, completed: Completed) -> None:
     if _STALE_REPORT in completed.stderr:
         report.print_step_error(
             context,
-            "generated completions are stale — run "
-            "src/scripts/completions/gen-completions.sh to regenerate",
+            "generated completions are stale: regenerate with the "
+            "nucleus_check.completions.generate module",
         )
         return
     detail = _first_line(completed.stderr)

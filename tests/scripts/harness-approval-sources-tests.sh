@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Suite for the approval gate's resolver (src/scripts/notify/harness/request-approval.sh)
+# Suite for the approval gate's resolver (src/nucleus_utils/harness/request_approval.py)
 # and for the typed decision document it hands to the harness adapters.
 #
 # The gate has two independent sources and a matrix of ways to configure them, so
@@ -26,8 +26,10 @@ readonly SCRIPT_DIR REPO_ROOT
 init_test_state
 ensure_safe_rm_env
 
-APPROVAL="$REPO_ROOT/src/scripts/notify/harness/request-approval.sh"
-readonly APPROVAL
+# The gate is the `request-approval` verb of `nucleus utils harness`, run in
+# process from this checkout. The fake terminal execs one argv, so the command is
+# the driver array plus the verb path rather than a shell payload.
+readonly APPROVAL=("${_NUCLEUS_TEST_COMMAND_ARGV[@]}" utils harness request-approval)
 
 require_command jq "the approval gate reads its config, writes requests, and parses responses with jq"
 require_command python3 "the faked terminal is a pty driven by python3"
@@ -174,7 +176,7 @@ export PATH
 notty_run() { # <outfile> <args...>
   local _out="$1"
   shift
-  python3 "$TERMINAL_HELPER" notty - "$_out" bash "$APPROVAL" "$@"
+  python3 "$TERMINAL_HELPER" notty - "$_out" "${APPROVAL[@]}" "$@"
 }
 
 # `tty_run <typed> <outfile> <args...>`: run the gate on a pty and type <typed>,
@@ -185,7 +187,17 @@ notty_run() { # <outfile> <args...>
 tty_run() { # <typed> <outfile> <args...>
   local _typed="$1" _out="$2"
   shift 2
-  python3 "$TERMINAL_HELPER" tty "$_typed" "$_out" bash "$APPROVAL" "$@"
+  python3 "$TERMINAL_HELPER" tty "$_typed" "$_out" "${APPROVAL[@]}" "$@"
+}
+
+# approval_command_line <args...>: the gate's argv as one bash-quoted command
+# line, for the cases that must apply a terminal mode before exec.
+approval_command_line() { # <args...>
+  local _word _line=""
+  for _word in "${APPROVAL[@]}" "$@"; do
+    _line+="$(printf '%q ' "$_word")"
+  done
+  printf '%s' "${_line% }"
 }
 
 # The resolver prints one JSON document; a pty transcript also carries the
@@ -319,10 +331,17 @@ fi
 clear_state
 write_config '{'
 if notty_run "$WORK/out" pi bash "rm -rf build" 30 >/dev/null 2>"$WORK/err"; then
-  if [ "$(document_of "$WORK/out")" = '{"version":1,"decision":"deny","reason":"could not parse nucleus config","source":"resolver-error","timeouts":{"hermes":300,"prompt":600},"timedOutSources":[]}' ]; then
+  # WHY the reason is matched by prefix: it carries the parser's own message,
+  # which is the actionable half and differs by python version. The contract is
+  # the decision, the source, and the stable opening of the reason.
+  _document="$(document_of "$WORK/out")"
+  if [ "$(printf '%s' "$_document" | jq -r '.decision // ""')" = "deny" ] &&
+    [ "$(printf '%s' "$_document" | jq -r '.source // ""')" = "resolver-error" ] &&
+    [ "$(printf '%s' "$_document" | jq -r '.version // 0')" = "1" ] &&
+    [ "$(printf '%s' "$_document" | jq -r '.reason // ""' | cut -c1-30)" = "could not parse nucleus config" ]; then
     assert_pass "an unparsable config emits a typed resolver-error deny"
   else
-    assert_fail "resolver error document" "got $(document_of "$WORK/out")"
+    assert_fail "resolver error document" "got $_document"
   fi
 else
   assert_fail "resolver error document" "the gate exited non-zero: $(cat "$WORK/err")"
@@ -509,7 +528,7 @@ fi
 # here with 97 instead of quietly running the canonical case a second time.
 clear_state
 write_config '{"harness-notify":{"channels":["telegram"]},"harness-approval":{"sources":["prompt"],"timeout-seconds":{"prompt":4}}}'
-if python3 "$TERMINAL_HELPER" tty "y"$'\r' "$WORK/out" bash -c "stty raw -echo || exit 97; exec bash '$APPROVAL' pi bash 'rm -rf build'" >/dev/null 2>"$WORK/err"; then
+if python3 "$TERMINAL_HELPER" tty "y"$'\r' "$WORK/out" bash -c "stty raw -echo || exit 97; exec $(approval_command_line pi bash 'rm -rf build')" >/dev/null 2>"$WORK/err"; then
   if [ "$(decision_of "$WORK/out")" = "allow" ]; then
     assert_pass "a raw-mode terminal answers allow on y and a bare CR"
   else
@@ -526,7 +545,7 @@ fi
 clear_state
 write_config '{"harness-notify":{"channels":["telegram"]},"harness-approval":{"sources":["prompt"],"timeout-seconds":{"prompt":4}}}'
 _start=$SECONDS
-if python3 "$TERMINAL_HELPER" tty "y|"$'\r' "$WORK/out" bash -c "stty raw -echo || exit 97; exec bash '$APPROVAL' pi bash 'rm -rf build'" >/dev/null 2>"$WORK/err"; then
+if python3 "$TERMINAL_HELPER" tty "y|"$'\r' "$WORK/out" bash -c "stty raw -echo || exit 97; exec $(approval_command_line pi bash 'rm -rf build')" >/dev/null 2>"$WORK/err"; then
   if [ "$(decision_of "$WORK/out")" = "allow" ]; then
     assert_pass "a raw-mode y typed before the timeout still answers allow with the later CR"
   else
@@ -690,7 +709,7 @@ fi
 # call always gets the one typed document whatever harness name it passes.
 clear_state
 write_config '{"harness-notify":{"channels":["telegram"]},"harness-approval":{"sources":["hermes"],"timeout-seconds":{"hermes":30}}}'
-python3 "$TERMINAL_HELPER" notty - "$WORK/out" bash "$APPROVAL" cursor beforeShellExecution "rm -rf build" >/dev/null 2>"$WORK/err" &
+python3 "$TERMINAL_HELPER" notty - "$WORK/out" "${APPROVAL[@]}" cursor beforeShellExecution "rm -rf build" >/dev/null 2>"$WORK/err" &
 _approval_pid=$!
 if _request="$(wait_for_request)"; then
   answer_request "$_request" deny
@@ -788,7 +807,7 @@ section 4 "one contract document for every caller"
 write_config '{"harness-notify":{"channels":["telegram"]},"harness-approval":{"sources":["hermes"],"timeout-seconds":{"hermes":30}}}'
 for _harness in copilot cursor opencode pi; do
   clear_state
-  python3 "$TERMINAL_HELPER" notty - "$WORK/out.$_harness" bash "$APPROVAL" \
+  python3 "$TERMINAL_HELPER" notty - "$WORK/out.$_harness" "${APPROVAL[@]}" \
     "$_harness" beforeShellExecution "rm -rf build" >/dev/null 2>"$WORK/err" &
   _approval_pid=$!
   if _request="$(wait_for_request)"; then

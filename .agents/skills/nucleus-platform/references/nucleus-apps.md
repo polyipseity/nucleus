@@ -36,7 +36,7 @@ Windows provisioning self-elevates through `RunAs`, so writing to `%ProgramData%
 
 ## Completions
 
-`src/scripts/completions/gen-completions.sh` and `gen-completions.ps1` read the command list from `src/modules/completions/nucleus-apps.json` and derive flag/help content from command `--help` output. Regenerate the manifest and committed completion artifacts after a command-surface change; step `10-completions-fresh` and the nix-capable flake/generated-artifact checks fail on drift. Never hand-edit generated files.
+`nucleus_check.completions.generate` writes the zsh completions from `src/modules/completions/nucleus-cli-spec.json`, and `gen-completions.ps1` writes the PowerShell flag inventory from the same spec, against the command list in `src/modules/completions/nucleus-apps.json`. Regenerate the manifest and committed completion artifacts after a command-surface change; step `10-completions-fresh` and the nix-capable flake/generated-artifact checks fail on drift. Never hand-edit generated files.
 
 ## Agent host wrapper
 

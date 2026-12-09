@@ -941,6 +941,15 @@
           };
           nucleus-cloud = nucleusApp {
             name = "cloud";
+            # WHY the direct module call: a store tree carries no installed-
+            # distribution metadata for the entry-point lookup.
+            pythonModules = [
+              "nucleus"
+              "nucleus_cloud"
+            ];
+            text = ''
+              exec ${pythonEnv}/bin/python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from nucleus import Invocation; from nucleus_cloud import main; raise SystemExit(main(Invocation("cloud", tuple(sys.argv[2:]), frozenset(), {})))' ${placeholder "out"}/src "$@"
+            '';
             runtimeInputs = [
               pkgs.git
               pkgs.jq
@@ -1103,6 +1112,15 @@
           };
           nucleus-vm = nucleusApp {
             name = "vm";
+            # WHY the direct module call: a store tree carries no installed-
+            # distribution metadata for the entry-point lookup.
+            pythonModules = [
+              "nucleus"
+              "nucleus_vm"
+            ];
+            text = ''
+              exec ${pythonEnv}/bin/python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from nucleus import Invocation; from nucleus_vm import main; raise SystemExit(main(Invocation("vm", tuple(sys.argv[2:]), frozenset(), {})))' ${placeholder "out"}/src "$@"
+            '';
             runtimeInputs = [
               pkgs.android-tools
               pkgs.jq
