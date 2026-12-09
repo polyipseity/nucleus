@@ -9,6 +9,7 @@ the child policy live in ``nucleus.core.steps``.
 import os
 import re
 import shutil
+import sys
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
@@ -82,12 +83,29 @@ _REQUIRED_TOOLS = (
     "nix",
     "nix-instantiate",
     "pwsh",
-    "python3",
     "xargs",
 )
 
-"""The third-party modules the suites import, which the runner probes once."""
-_REQUIRED_MODULES = ("jsonschema", "nltk", "textstat", "yaml")
+"""The third-party modules the suites import, which the runner probes once.
+
+WHY ``yaml`` alone: the suites that need ``jsonschema``, ``nltk``, and
+``textstat`` run the ``writing-lint`` skill, which declares them in its own PEP 723
+header and reaches them through ``uv run --script``. They are not dependencies of
+this project, so probing this interpreter for them rejected every run while their
+absence was harmless.
+"""
+_REQUIRED_MODULES = ("yaml",)
+
+"""The interpreter that runs the steps, which is the one probing for modules.
+
+WHY ``sys.executable`` and not a PATH ``python3``: a PATH lookup finds whatever
+interpreter the caller's shell resolves, which is not the managed environment the
+rest of the run uses. Probing it reported missing modules that the real
+interpreter had, and a bare ``python3`` outside the environment reported them
+missing for a different reason. The runner runs under the managed interpreter, so
+that is the one to ask.
+"""
+_PYTHON = sys.executable
 
 """The no-scope convention's marker in a step's captured output.
 
@@ -130,8 +148,8 @@ def preflight() -> None:
             raise RunnerError(f"{tool} is required but was not found in PATH")
     if not _modules_available():
         raise RunnerError(
-            "python3 is missing a package the test runtime needs "
-            "(PyYAML, jsonschema, nltk, textstat)"
+            f"{_PYTHON} is missing a package the test runtime needs "
+            f"({', '.join(_REQUIRED_MODULES)})"
         )
 
 
@@ -139,7 +157,7 @@ def _modules_available() -> bool:
     """Return whether the interpreter can import every module the suites import."""
     completed = process.run(
         (
-            "python3",
+            _PYTHON,
             "-c",
             "import " + ", ".join(_REQUIRED_MODULES),
         ),
