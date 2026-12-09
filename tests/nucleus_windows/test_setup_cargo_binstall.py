@@ -473,6 +473,34 @@ def test_the_session_path_and_wrapper_are_primed_and_restored(
     assert os.environ["RUSTC_WRAPPER"] == "/usr/bin/old-wrapper"
 
 
+def test_a_failed_run_restores_the_wrapper_it_primed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An early return must not leave the caller's RUSTC_WRAPPER pointing at sccache.
+
+    WHY this exists: the session is primed before four failure paths that return
+    early, so a restore written inline was skipped on every one of them and the
+    mutation outlived the run.
+    """
+    _home(tmp_path, monkeypatch)
+    # WHY a missing cargo-binstall: it is the first early return, so it is the
+    # shortest path from the prime to a skip and the one that leaked.
+    _fake_children(monkeypatch, listed=_CONVERGED_LIST, cargo_binstall=False)
+    setup_cargo_binstall.setup_cargo_binstall(repo_root=_repo(tmp_path))
+    assert "RUSTC_WRAPPER" not in os.environ
+
+
+def test_a_failed_run_keeps_the_wrapper_it_found(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The saved wrapper comes back even when the run fails."""
+    _home(tmp_path, monkeypatch)
+    monkeypatch.setenv("RUSTC_WRAPPER", "/usr/bin/old-wrapper")
+    _fake_children(monkeypatch, listed=_CONVERGED_LIST, cargo_binstall=False)
+    setup_cargo_binstall.setup_cargo_binstall(repo_root=_repo(tmp_path))
+    assert os.environ["RUSTC_WRAPPER"] == "/usr/bin/old-wrapper"
+
+
 def test_a_session_without_sccache_keeps_no_wrapper(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

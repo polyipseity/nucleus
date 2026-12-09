@@ -53,8 +53,12 @@ function Invoke-NucleusPythonHandover {
     The checkout root. Its `src` directory becomes sys.path[0].
   .PARAMETER Arguments
     Every argument the caller passed, forwarded unchanged.
+  .PARAMETER NoExit
+    Return the exit code in $LASTEXITCODE instead of ending the process.
   .EXAMPLE
     Invoke-NucleusPythonHandover -Command 'config' -Module 'nucleus_config' -RepoRoot $root -Arguments $args
+  .EXAMPLE
+    Invoke-NucleusPythonHandover -Command 'gc' -Module 'nucleus_gc' -RepoRoot $root -Arguments $args -NoExit
   #>
   [CmdletBinding()]
   param(
@@ -69,7 +73,9 @@ function Invoke-NucleusPythonHandover {
 
     [Parameter(Mandatory)]
     [AllowEmptyCollection()]
-    [string[]]$Arguments
+    [string[]]$Arguments,
+
+    [Switch]$NoExit
   )
 
   $python = Find-NucleusPythonInterpreter
@@ -82,6 +88,7 @@ function Invoke-NucleusPythonHandover {
       "raise SystemExit(main(Invocation(`"$Command`", tuple(sys.argv[2:]), frozenset(), {})))"
     ) -join "`n"
     & $python -c $code (Join-Path $RepoRoot 'src') @Arguments
+    if ($NoExit) { return }
     exit $LASTEXITCODE
   }
 
@@ -90,6 +97,7 @@ function Invoke-NucleusPythonHandover {
     Select-Object -First 1
   if ($uv) {
     & $uv.Source run --locked --project $RepoRoot nucleus $Command @Arguments
+    if ($NoExit) { return }
     exit $LASTEXITCODE
   }
 
@@ -97,5 +105,11 @@ function Invoke-NucleusPythonHandover {
   # would make the first Write-Error terminating and drop the hint line.
   Write-Error "${Command}: error: nucleus $Command needs Python 3.14 or newer, and uv is not available either." -ErrorAction Continue
   Write-Error "hint: install Python 3.14 or uv, then re-run this script." -ErrorAction Continue
+  if ($NoExit) {
+    # WHY the explicit code: no child ran, so $LASTEXITCODE still holds whatever
+    # the previous native call left, and the caller's shell would report that.
+    $global:LASTEXITCODE = 1
+    return
+  }
   exit 1
 }

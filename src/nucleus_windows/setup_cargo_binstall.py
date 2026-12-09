@@ -122,53 +122,58 @@ def setup_cargo_binstall(*, repo_root: Path | None = None) -> None:
 
     cargo_bin_dir = managed_bin_dir(_CARGO, os.environ)
     saved_wrapper = _prime_session(cargo_bin_dir)
-
-    if not shutil.which(process.executable(_CARGO_BINSTALL)):
-        _emit(
-            _PROBE_COMMAND,
-            "cargo-binstall not found on PATH; ensure Invoke-ScoopSetup has run "
-            "and installed cargo-binstall from the Scoop main bucket",
-            Level.ERROR,
-        )
-        return
-
-    installed = _installed_crates()
-    to_remove = _crates_to_remove(installed, packages)
-    to_install = _packages_to_install(packages, installed, pins)
-
-    for crate in to_remove:
-        _emit(_COMMAND, f"uninstalling {crate}", None)
-        completed = process.run((_CARGO, "uninstall", crate), check=False)
-        if not completed.ok:
+    # WHY try/finally: the four failure paths below return early, and a run
+    # that fails must not leave the caller's RUSTC_WRAPPER pointed at a wrapper
+    # this process chose. The original saved and restored inline, so every early
+    # return leaked the mutation into the session.
+    try:
+        if not shutil.which(process.executable(_CARGO_BINSTALL)):
             _emit(
-                _COMMAND,
-                f"'cargo uninstall {crate}' failed (exit {completed.returncode})",
+                _PROBE_COMMAND,
+                "cargo-binstall not found on PATH; ensure Invoke-ScoopSetup has run "
+                "and installed cargo-binstall from the Scoop main bucket",
                 Level.ERROR,
             )
             return
-        _emit(_COMMAND, f"{crate} uninstalled", None)
 
-    for package in to_install:
-        if not _install(package, pins):
-            return
-        binary_path = Path(cargo_bin_dir) / f"{package.binary}{_BINARY_SUFFIX}"
-        if not binary_path.exists():
-            _emit(
-                _COMMAND,
-                f"{package.crate} installed but {package.binary}{_BINARY_SUFFIX} "
-                f"not found at '{binary_path}'",
-                Level.ERROR,
-            )
-            return
-        _emit(_COMMAND, f"{package.crate} installed successfully", None)
+        installed = _installed_crates()
+        to_remove = _crates_to_remove(installed, packages)
+        to_install = _packages_to_install(packages, installed, pins)
 
-    if not to_remove and not to_install:
-        _emit(_COMMAND, "all managed packages already converged — skipping", None)
+        for crate in to_remove:
+            _emit(_COMMAND, f"uninstalling {crate}", None)
+            completed = process.run((_CARGO, "uninstall", crate), check=False)
+            if not completed.ok:
+                _emit(
+                    _COMMAND,
+                    f"'cargo uninstall {crate}' failed (exit {completed.returncode})",
+                    Level.ERROR,
+                )
+                return
+            _emit(_COMMAND, f"{crate} uninstalled", None)
 
-    if saved_wrapper is None:
-        os.environ.pop(_RUSTC_WRAPPER, None)
-    else:
-        os.environ[_RUSTC_WRAPPER] = saved_wrapper
+        for package in to_install:
+            if not _install(package, pins):
+                return
+            binary_path = Path(cargo_bin_dir) / f"{package.binary}{_BINARY_SUFFIX}"
+            if not binary_path.exists():
+                _emit(
+                    _COMMAND,
+                    f"{package.crate} installed but {package.binary}{_BINARY_SUFFIX} "
+                    f"not found at '{binary_path}'",
+                    Level.ERROR,
+                )
+                return
+            _emit(_COMMAND, f"{package.crate} installed successfully", None)
+
+        if not to_remove and not to_install:
+            _emit(_COMMAND, "all managed packages already converged — skipping", None)
+
+    finally:
+        if saved_wrapper is None:
+            os.environ.pop(_RUSTC_WRAPPER, None)
+        else:
+            os.environ[_RUSTC_WRAPPER] = saved_wrapper
 
 
 def _repository_root(repo_root: Path | None) -> Path:

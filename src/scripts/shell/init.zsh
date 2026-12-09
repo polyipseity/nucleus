@@ -200,7 +200,7 @@ fi
 # User-scope bin dirs go through home.sessionPath (~/.zshenv, sourced before
 # this file and before the direnv hook), so they survive save/restore cycles.
 __nucleus_run_managed_dev_tool() {
-  _tool_name="$1"
+  local _tool_name="$1"
   shift
 
   # WHY fall through: a devShell that omits the managed tool still gets the
@@ -351,7 +351,7 @@ pip3() {
 # rust-toolchain.toml in the current directory.
 bun() {
   __nucleus_run_managed_dev_tool bun "$@"
-  _status=$?
+  local _status=$?
   if [[ "$_status" -ne 127 ]]; then
     return "$_status"
   fi
@@ -367,7 +367,7 @@ EOF
 
 cargo() {
   __nucleus_run_managed_dev_tool cargo "$@"
-  _status=$?
+  local _status=$?
   if [[ "$_status" -ne 127 ]]; then
     return "$_status"
   fi
@@ -382,7 +382,7 @@ EOF
 
 rustc() {
   __nucleus_run_managed_dev_tool rustc "$@"
-  _status=$?
+  local _status=$?
   if [[ "$_status" -ne 127 ]]; then
     return "$_status"
   fi
@@ -397,7 +397,7 @@ EOF
 
 uv() {
   __nucleus_run_managed_dev_tool uv "$@"
-  _status=$?
+  local _status=$?
   if [[ "$_status" -ne 127 ]]; then
     return "$_status"
   fi

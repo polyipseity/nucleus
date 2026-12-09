@@ -270,9 +270,21 @@ if ([Environment]::UserInteractive -and -not (Test-NucleusAgentSession) -and (Ge
 # `prek install --quiet` is idempotent and self-healing (it always rewrites the
 # managed shims), so we run it at most once per session per repo and cache
 # both success and failure to avoid per-prompt retries.
+$script:__nucleusPrekCheckedDirs = @{}
 $script:__nucleusPrekCheckedRepos = @{}
 $script:__nucleusPrekInstallInProgress = $false
 function Invoke-PrekHookInstallIfNeeded {
+  # WHY the directory memo comes first: `prompt` calls this on every command a
+  # user types, so everything above the memo (two Get-Command probes and a git
+  # child) would be paid per keystroke. zsh hooks chpwd instead; PowerShell has
+  # no such hook, so the memo is keyed on the directory and a directory is
+  # probed once. The repo memo below still keeps `prek install` to once per
+  # repository across directories.
+  $directory = (Get-Location).Path
+  if ($script:__nucleusPrekCheckedDirs.ContainsKey($directory)) {
+    return
+  }
+  $script:__nucleusPrekCheckedDirs[$directory] = $true
   # Get-Command is a presence probe here; absence is expected on unmanaged
   # shells, and the function returns immediately after the check.
   # check-suppress:suppression_doc: tool-availability guard -- git may not be installed
@@ -1022,11 +1034,27 @@ if ($IsWindows) {
     }
     & $scriptPath @ScriptArguments
   }
+  # WHY -NoExit: these wrappers run inside the interactive session, so the shared
+  # handover must return to the prompt instead of ending the process.
+  function Invoke-NucleusPythonCommand {
+    param(
+      [Parameter(Mandatory = $true)]
+      [string]$Command,
+      [Parameter(Mandatory = $true)]
+      [string]$Module,
+      [string[]]$Arguments = @()
+    )
+    $repoRoot = Resolve-NucleusRepoRoot
+    # WHY dot-source from the repo root: this profile is read as a string at eval
+    # time, so there is no file of its own to resolve a sibling helper against.
+    . (Join-Path $repoRoot 'src\scripts\lib\python-handover.ps1')
+    Invoke-NucleusPythonHandover -Command $Command -Module $Module -RepoRoot $repoRoot -Arguments $Arguments -NoExit
+  }
   function nucleus-ai {
     # check-suppress:SuppressMessageAttribute: PSUseApprovedVerbs -- intentional: wrapper function name is the fixed nucleus CLI contract
     [System.Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseApprovedVerbs', '')]
     param()
-    Invoke-NucleusRepoScript 'scripts\ai.ps1' @Args
+    Invoke-NucleusPythonCommand -Command 'ai' -Module 'nucleus_ai' -Arguments @($Args)
   }
   function nucleus-apply {
     # check-suppress:SuppressMessageAttribute: PSUseApprovedVerbs -- intentional: wrapper function name is the fixed nucleus CLI contract
@@ -1045,43 +1073,25 @@ if ($IsWindows) {
     # check-suppress:SuppressMessageAttribute: PSUseApprovedVerbs -- intentional: wrapper function name is the fixed nucleus CLI contract
     [System.Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseApprovedVerbs', '')]
     param()
-    Invoke-NucleusRepoScript 'scripts\config.ps1' @Args
+    Invoke-NucleusPythonCommand -Command 'config' -Module 'nucleus_config' -Arguments @($Args)
   }
   function nucleus-gc {
     # check-suppress:SuppressMessageAttribute: PSUseApprovedVerbs -- intentional: wrapper function name is the fixed nucleus CLI contract
     [System.Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseApprovedVerbs', '')]
     param()
-    $repoRoot = Resolve-NucleusRepoRoot
-    # WHY dot-source from the repo root: this profile is read as a string at eval
-    # time, so there is no file of its own to resolve a sibling helper against.
-    . (Join-Path $repoRoot 'src\scripts\lib\python-handover.ps1')
-    Invoke-NucleusPythonHandover -Command 'gc' -Module 'nucleus_gc' -RepoRoot $repoRoot -Arguments @($Args)
+    Invoke-NucleusPythonCommand -Command 'gc' -Module 'nucleus_gc' -Arguments @($Args)
   }
   function nucleus-logs {
     # check-suppress:SuppressMessageAttribute: PSUseApprovedVerbs -- intentional: wrapper function name is the fixed nucleus CLI contract
     [System.Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseApprovedVerbs', '')]
     param()
-    $repoRoot = Resolve-NucleusRepoRoot
-    # WHY dot-source from the repo root: this profile is read as a string at eval
-    # time, so there is no file of its own to resolve a sibling helper against.
-    . (Join-Path $repoRoot 'src\scripts\lib\python-handover.ps1')
-    Invoke-NucleusPythonHandover -Command 'logs' -Module 'nucleus_logs' -RepoRoot $repoRoot -Arguments @($Args)
+    Invoke-NucleusPythonCommand -Command 'logs' -Module 'nucleus_logs' -Arguments @($Args)
   }
   function nucleus-update {
     # check-suppress:SuppressMessageAttribute: PSUseApprovedVerbs -- intentional: wrapper function name is the fixed nucleus CLI contract
     [System.Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseApprovedVerbs', '')]
     param()
-    $repoRoot = Resolve-NucleusRepoRoot
-    . (Join-Path $repoRoot 'src\scripts\lib\python-handover.ps1')
-    $python = Find-NucleusPythonInterpreter
-    if ($null -eq $python) {
-      throw 'nucleus: needs Python 3.14 or newer on PATH; run nucleus-apply'
-    }
-    if (-not (Test-Path -LiteralPath $python -PathType Leaf)) {
-      throw "nucleus-update: harness python not found at $python; run nucleus-apply"
-    }
-    $sourceRoot = Join-Path $repoRoot 'src'
-    & $python -c 'import sys; sys.path.insert(0, sys.argv[1]); from nucleus import Invocation; from nucleus_update import main; raise SystemExit(main(Invocation("update", tuple(sys.argv[2:]), frozenset(), {})))' $sourceRoot @Args
+    Invoke-NucleusPythonCommand -Command 'update' -Module 'nucleus_update' -Arguments @($Args)
   }
   function nucleus-bootstrap {
     # check-suppress:SuppressMessageAttribute: PSUseApprovedVerbs -- intentional: wrapper function name is the fixed nucleus CLI contract
@@ -1093,37 +1103,19 @@ if ($IsWindows) {
     # check-suppress:SuppressMessageAttribute: PSUseApprovedVerbs -- intentional: wrapper function name is the fixed nucleus CLI contract
     [System.Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseApprovedVerbs', '')]
     param()
-    $repoRoot = Resolve-NucleusRepoRoot
-    # WHY dot-source from the repo root: this profile is read as a string at eval
-    # time, so there is no file of its own to resolve a sibling helper against.
-    . (Join-Path $repoRoot 'src\scripts\lib\python-handover.ps1')
-    Invoke-NucleusPythonHandover -Command 'vm' -Module 'nucleus_vm' -RepoRoot $repoRoot -Arguments @($Args)
+    Invoke-NucleusPythonCommand -Command 'vm' -Module 'nucleus_vm' -Arguments @($Args)
   }
   function nucleus-svc {
     # check-suppress:SuppressMessageAttribute: PSUseApprovedVerbs -- intentional: wrapper function name is the fixed nucleus CLI contract
     [System.Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseApprovedVerbs', '')]
     param()
-    $repoRoot = Resolve-NucleusRepoRoot
-    # WHY dot-source from the repo root: this profile is read as a string at eval
-    # time, so there is no file of its own to resolve a sibling helper against.
-    . (Join-Path $repoRoot 'src\scripts\lib\python-handover.ps1')
-    Invoke-NucleusPythonHandover -Command 'svc' -Module 'nucleus_svc' -RepoRoot $repoRoot -Arguments @($Args)
+    Invoke-NucleusPythonCommand -Command 'svc' -Module 'nucleus_svc' -Arguments @($Args)
   }
   function nucleus-utils {
     # check-suppress:SuppressMessageAttribute: PSUseApprovedVerbs -- intentional: wrapper function name is the fixed nucleus CLI contract
     [System.Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseApprovedVerbs', '')]
     param()
-    $repoRoot = Resolve-NucleusRepoRoot
-    . (Join-Path $repoRoot 'src\scripts\lib\python-handover.ps1')
-    $python = Find-NucleusPythonInterpreter
-    if ($null -eq $python) {
-      throw 'nucleus: needs Python 3.14 or newer on PATH; run nucleus-apply'
-    }
-    if (-not (Test-Path -LiteralPath $python -PathType Leaf)) {
-      throw "nucleus-utils: harness python not found at $python; run nucleus-apply"
-    }
-    $sourceRoot = Join-Path $repoRoot 'src'
-    & $python -c 'import sys; sys.path.insert(0, sys.argv[1]); from nucleus import Invocation; from nucleus_utils import main; raise SystemExit(main(Invocation("utils", tuple(sys.argv[2:]), frozenset(), {})))' $sourceRoot @Args
+    Invoke-NucleusPythonCommand -Command 'utils' -Module 'nucleus_utils' -Arguments @($Args)
   }
 }
 
@@ -1132,7 +1124,6 @@ $nucleusConfigCommands = @('get', 'set', 'list')
 $nucleusGcCommands = @('cleanup-nix', 'graveyard', 'logs', 'preferences')
 $nucleusLogsCommands = @('append', 'expire', 'gc', 'label', 'rotate', 'show', 'stats', 'tail')
 $nucleusPackagesCommands = @('init-rustup', 'install-bun-packages', 'install-cargo-binstall-packages', 'install-pi-packages', 'install-pwsh-module', 'install-uv-tools', 'install-vagrant-plugins', 'update-nix-index', 'verify-archiving-stack')
-$nucleusPackagesFlags = @()
 $nucleusUtilsCommands = @('optimize-pdf', 'strip-metadata', 'harness')
 $nucleusHarnessCommands = @('send-notification', 'decide-call', 'request-approval', 'continue-turn', 'report-sandbox', 'check-deletion', 'merge-models')
 $nucleusCloudCommands = @('setup', 'reset', 'sync', 'status', 'restart')
@@ -1342,8 +1333,7 @@ Register-ArgumentCompleter -CommandName nucleus-ai -ScriptBlock {
   $prev = ''
   if ($commandAst.CommandElements.Count -ge 1) { $prev = [string]$commandAst.CommandElements[$commandAst.CommandElements.Count - 1].Extent.Text }
   if ($IsWindows) {
-    @('--ai-profile', '--dry-run', '--gc-only', '--help', '--json', '--ollama-profile', '--profile') |
-      Where-Object { $_ -like "$wordToComplete*" }
+    $nucleusAiFlags | Where-Object { $_ -like "$wordToComplete*" }
     if ($prev -in @('--profile', '--ai-profile', '--ollama-profile')) {
       Get-NucleusAiProfileCompletionItemList -WordToComplete $wordToComplete
     }
