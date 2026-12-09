@@ -11,7 +11,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import jsonio, process, repo
+from nucleus.core import jsonio, process, repo, roots
 from nucleus.core.platform_ import Host, current_host
 from nucleus_apply.console import ApplyError
 
@@ -85,9 +85,7 @@ def user_root() -> Path:
     override = os.environ.get(_USER_ROOT_ENV)
     if override:
         return Path(override)
-    if current_host() == Host.MACOS:
-        return Path.home() / "Library" / "Application Support" / "nucleus"
-    return Path.home() / ".local" / "share" / "nucleus"
+    return roots.defaults(current_host()).user
 
 
 def repository_root() -> Path:

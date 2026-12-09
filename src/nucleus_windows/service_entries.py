@@ -10,7 +10,7 @@ import os
 import shutil
 import sys
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import cast
 
@@ -205,7 +205,7 @@ def litellm_main(argv: Sequence[str]) -> int:
         enabled=_flag(parsed["--enabled"]),
         secrets_dir=Path(parsed["--secrets-dir"]),
         secrets_file=repo_root / "src" / "modules" / "env" / "env-secrets.json",
-        decrypt=lambda path: _decrypted(path, repo_root=repo_root, parsed=parsed),
+        decrypt=_chain(parsed, repo_root),
     )
     return 0
 
@@ -225,27 +225,47 @@ def _runner(argv: Sequence[str], env: Mapping[str, str]) -> process.Completed:
     return process.run(argv, env=dict(env), check=False)
 
 
-def _decrypted(
-    path: Path, *, repo_root: Path, parsed: Mapping[str, str]
+def decrypted(
+    path: Path,
+    *,
+    repo_root: Path,
+    gpg_exe: Path,
+    host_key_path: Path,
+    sops_exe: Path,
+    primary_ssh_key_path: Path | None,
 ) -> Mapping[str, JSON]:
     """Decrypt one SOPS file through the shared secrets module.
 
-    The apply resolves the identity chain once and passes it here, so this keeps
-    exactly one decryption implementation in the tree.
+    The caller resolves the identity chain once and passes it here, so the tree
+    keeps exactly one decryption implementation.
     """
-    primary = parsed["--primary-ssh-key-path"]
     data = secrets_decrypt.secret(
         file_path=path,
-        gpg_exe=Path(parsed["--gpg-exe"]),
-        host_key_path=Path(parsed["--host-key-path"]),
+        gpg_exe=gpg_exe,
+        host_key_path=host_key_path,
         repo_root=repo_root,
-        sops_exe=Path(parsed["--sops-exe"]),
+        sops_exe=sops_exe,
         run=_runner,
-        primary_ssh_key_path=Path(primary) if primary else None,
+        primary_ssh_key_path=primary_ssh_key_path,
     )
     if not isinstance(data, Mapping):
         raise ValueError(f"decrypted {path} is not a mapping")
     return cast("Mapping[str, JSON]", data)
+
+
+def _chain(
+    parsed: Mapping[str, str], repo_root: Path
+) -> Callable[[Path], Mapping[str, JSON]]:
+    """Return the decryptor every step that reads encrypted config binds."""
+    primary = parsed["--primary-ssh-key-path"]
+    return lambda path: decrypted(
+        path,
+        repo_root=repo_root,
+        gpg_exe=Path(parsed["--gpg-exe"]),
+        host_key_path=Path(parsed["--host-key-path"]),
+        sops_exe=Path(parsed["--sops-exe"]),
+        primary_ssh_key_path=Path(primary) if primary else None,
+    )
 
 
 def _common(argv: Sequence[str], name: str) -> tuple[Path | None, bool]:
@@ -494,7 +514,7 @@ def jellyfin_accounts_main(argv: Sequence[str]) -> int:
     accounts = jellyfin_accounts.accounts(
         records,
         repo_root,
-        decrypt=lambda path: _decrypted(path, repo_root=repo_root, parsed=parsed),
+        decrypt=_chain(parsed, repo_root),
     )
     jellyfin_accounts.sync_accounts(server, accounts, wait=time.sleep)
     return 0
@@ -510,7 +530,7 @@ def jellyfin_libraries_main(argv: Sequence[str]) -> int:
     declared, credentials = jellyfin_libraries.libraries(
         records,
         repo_root,
-        decrypt=lambda path: _decrypted(path, repo_root=repo_root, parsed=parsed),
+        decrypt=_chain(parsed, repo_root),
     )
     jellyfin_libraries.provision_libraries(
         server, declared, credentials, wait=time.sleep
@@ -673,12 +693,14 @@ def winget_dsc_main(argv: Sequence[str]) -> int:
     )
     if parsed is None:
         return 2
-    enabled = parsed.get("--enabled-packages")
+    # WHY the repeatable read: the apply passes one flag per enabled package, and
+    # `_parse` keeps only the last value of a flag it sees twice.
+    enabled = _repeated(argv, "--enabled-packages")
     winget_dsc.convert(
         Path(parsed["--config-path"]),
         Path(parsed["--lockfile-path"]),
         Path(parsed["--output-path"]),
-        (enabled,) if enabled else None,
+        enabled or None,
     )
     return 0
 
@@ -1514,31 +1536,52 @@ def git_ssh_main(argv: Sequence[str]) -> int:
 
 
 def hermes_config_main(argv: Sequence[str]) -> int:
-    """Converge one user's Hermes profile, its skills, and its autostart."""
-    parsed, repo_root = _jellyfin(argv, "hermes-config", user=True)
-    if parsed is None or repo_root is None:
+    """Converge one user's Hermes profile, its skills, and its autostart.
+
+    The profile's ``.env`` files carry the user's declared secrets, so the step
+    binds the identity chain the apply resolved instead of resolving its own.
+    """
+    parsed = _parse(
+        argv,
+        (
+            "--enabled",
+            "--gpg-exe",
+            "--host-key-path",
+            "--primary-ssh-key-path",
+            "--repo-root",
+            "--sops-exe",
+            "--user",
+        ),
+    )
+    if parsed is None:
         return 2
-    user = parsed.get("--user")
-    if user is None:
-        _error("hermes-config: --user is required")
+    repo_root = Path(parsed["--repo-root"])
+    if not repo_root.is_dir():
+        _error(f"hermes-config: RepoRoot does not exist: {repo_root}")
         return 2
-    environment = os.environ
-    home = environment.get("USERPROFILE") or environment.get("HOME")
-    if not home:
-        _error("hermes-config: neither USERPROFILE nor HOME is set")
-        return 1
+    user = parsed["--user"]
+    chain = _chain(parsed, repo_root)
+
+    def decrypt(root: Path, name: str) -> Mapping[str, str]:
+        """Decrypt one user's SOPS document into name-to-value pairs."""
+        document = chain(root / "src" / "secrets" / "users" / f"{name}.yml")
+        return {key: value for key, value in document.items() if isinstance(value, str)}
+
     try:
         hermes_config.converge(
-            Path(home),
+            _home(user, str(repo_root)),
             repo_root,
             user,
             enabled=_flag(parsed["--enabled"]),
+            decrypt=decrypt,
         )
     except (
         hermes_config.HermesError,
         config_deploy.ConfigDeployError,
         config_resolve.ConfigResolveError,
+        secrets_decrypt.DecryptError,
         ValueError,
+        OSError,
     ) as error:
         _error(str(error))
         return 1
@@ -1558,7 +1601,18 @@ def wallpapers_main(argv: Sequence[str]) -> int:
 
     def decrypt(blob: Path) -> bytes:
         """Decrypt one wallpaper blob with the identity chain the apply resolved."""
-        document = _decrypted(blob, repo_root=repo_root, parsed=parsed)
+        document = decrypted(
+            blob,
+            repo_root=repo_root,
+            gpg_exe=Path(parsed["--gpg-exe"]),
+            host_key_path=Path(parsed["--host-key-path"]),
+            sops_exe=Path(parsed["--sops-exe"]),
+            primary_ssh_key_path=(
+                Path(parsed["--primary-ssh-key-path"])
+                if parsed["--primary-ssh-key-path"]
+                else None
+            ),
+        )
         rendered = document.get("data")
         if not isinstance(rendered, str):
             raise ValueError(f"decrypted {blob} carries no data")
@@ -1914,12 +1968,21 @@ def _pwsh_modules(lockfile: str | None) -> None:
 
 def secrets_main(argv: Sequence[str]) -> int:
     """Run the secret step ``--name`` selects: register, sync, remove, or verify."""
-    parsed, repo_root = _jellyfin(argv, "secrets", user=True)
-    if parsed is None or repo_root is None:
+    parsed = _parse(argv, ("--repo-root", "--name"), optional=_SECRET_ARGUMENTS)
+    if parsed is None:
         return 2
-    name = parsed.get("--name")
-    if name is None:
-        _error("secrets: --name is required")
+    repo_root = Path(parsed["--repo-root"])
+    if not repo_root.is_dir():
+        _error(f"secrets: RepoRoot does not exist: {repo_root}")
+        return 2
+    name = parsed["--name"]
+    required = _SECRET_STEP_ARGUMENTS.get(name)
+    if required is None:
+        _error(f"secrets: unknown step: {name}")
+        return 2
+    missing = [flag for flag in required if flag not in parsed]
+    if missing:
+        _error(f"secrets: {name} needs {', '.join(missing)}")
         return 2
     try:
         match name:
@@ -1931,36 +1994,30 @@ def secrets_main(argv: Sequence[str]) -> int:
                     secrets_dir=Path(parsed["--secrets-dir"]),
                     repo_root=repo_root,
                 )
+            case "remove-managed":
+                secrets_management.remove_managed_secret(
+                    users=tuple(part for part in parsed["--users"].split(",") if part)
+                )
             case "sync-user":
+                fallback = parsed.get("--ssh-key-fallback-path", "")
                 secrets_management.sync_user_secret(
                     gpg_exe=Path(parsed["--gpg-exe"]),
                     host_key_path=Path(parsed["--host-key-path"]),
                     repo_root=repo_root,
                     run=_runner,
                     sops_exe=Path(parsed["--sops-exe"]),
-                    username=str(parsed["--user"]),
-                    ssh_key_fallback_path=(
-                        Path(fallback)
-                        if (fallback := parsed.get("--ssh-key-fallback-path"))
-                        else None
-                    ),
+                    username=parsed["--user"],
+                    ssh_key_fallback_path=Path(fallback) if fallback else None,
                 )
-            case "remove-managed":
-                secrets_management.remove_managed_secret(
-                    users=tuple(parsed["--users"].split(","))
-                )
-            case "verify":
+            case _:
                 secrets_verification.verify_secrets(
                     gpg_exe=Path(parsed["--gpg-exe"]),
                     host_key_path=Path(parsed["--host-key-path"]),
                     repo_root=repo_root,
                     secrets_dir=Path(parsed["--secrets-dir"]),
                     ssh_keygen_exe=Path(parsed["--ssh-keygen-exe"]),
-                    username=str(parsed["--user"]),
+                    username=parsed["--user"],
                 )
-            case _:
-                _error(f"secrets: unknown step: {name}")
-                return 2
     except (
         secrets_decrypt.DecryptError,
         secrets_host_age_key.HostAgeKeyError,
@@ -1973,6 +2030,40 @@ def secrets_main(argv: Sequence[str]) -> int:
         _error(str(error))
         return 1
     return 0
+
+
+"""The arguments any ``secrets`` step may carry after ``--repo-root`` and ``--name``."""
+_SECRET_ARGUMENTS = (
+    "--gpg-exe",
+    "--host-key-path",
+    "--host-key-pub-path",
+    "--secrets-dir",
+    "--sops-exe",
+    "--sops-yaml-path",
+    "--ssh-key-fallback-path",
+    "--ssh-keygen-exe",
+    "--user",
+    "--users",
+)
+
+"""The arguments each ``secrets`` step requires, keyed by step name."""
+_SECRET_STEP_ARGUMENTS = {
+    "register-host-key": (
+        "--host-key-pub-path",
+        "--secrets-dir",
+        "--sops-exe",
+        "--sops-yaml-path",
+    ),
+    "remove-managed": ("--users",),
+    "sync-user": ("--gpg-exe", "--host-key-path", "--sops-exe", "--user"),
+    "verify": (
+        "--gpg-exe",
+        "--host-key-path",
+        "--secrets-dir",
+        "--ssh-keygen-exe",
+        "--user",
+    ),
+}
 
 
 def misc_main(argv: Sequence[str]) -> int:
@@ -2028,6 +2119,7 @@ _ENTRY_POINTS = {
     "camilladsp-heartbeat": camilladsp_heartbeat_main,
     "camilladsp-service": camilladsp_service_main,
     "discord-music-rpc": discord_music_rpc_main,
+    "editors": editors_main,
     "ensure-log-dir": ensure_log_dir_main,
     "jellyfin-accounts": jellyfin_accounts_main,
     "git-ssh": git_ssh_main,
@@ -2042,6 +2134,8 @@ _ENTRY_POINTS = {
     "openssh": openssh_main,
     "paths": paths_main,
     "post-apply": post_apply_main,
+    "safe-delete": safe_delete_main,
+    "secrets": secrets_main,
     "service-health": service_health_main,
     "postgres": postgres_main,
     "power-policy": power_policy_main,
@@ -2049,8 +2143,13 @@ _ENTRY_POINTS = {
     "redis": redis_main,
     "replica-task": replica_task_main,
     "rv-packages": rv_packages_main,
+    "setup": setup_main,
+    "setup-misc": setup_misc_main,
+    "shell-profile": shell_profile_main,
     "ssh-host-key": ssh_host_key_main,
     "steamcmd": steamcmd_main,
+    "superpowers-plugin": superpowers_main,
+    "symlink-manifest": symlink_manifest_main,
     "terminal-activation": terminal_activation_main,
     "user-configs": user_configs_main,
     "user-registry": user_registry_main,

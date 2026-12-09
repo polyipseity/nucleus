@@ -38,7 +38,7 @@ if sys.platform == "win32":
     import winreg
 
 """Public API of this module."""
-__all__ = ("PiSetupError", "setup_pi")
+__all__ = ("PiSetupError", "installed_bun_executable", "setup_pi")
 
 """The command label every convergence line carries, as the original spelled it."""
 _COMMAND = "pi"
@@ -384,7 +384,7 @@ def _require_bun() -> None:
         # WHY the second probe: WinGet updates the persisted PATH after this
         # process started, so a freshly installed bun can be missing from the
         # process PATH while the executable is already on disk.
-        installed = _installed_bun_executable()
+        installed = installed_bun_executable()
         if installed:
             _extend_path(str(Path(installed).parent))
             bun = shutil.which(process.executable(_BUN))
@@ -408,7 +408,7 @@ def _extend_path(directory: str) -> None:
         os.environ[_PATH] = f"{current}{os.pathsep}{directory}"
 
 
-def _installed_bun_executable() -> str:
+def installed_bun_executable() -> str:
     """Return the bun executable the persisted ``PATH`` names, or an empty string.
 
     WHY one function with the registry read inside it: this is the module's only

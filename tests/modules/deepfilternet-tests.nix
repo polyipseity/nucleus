@@ -55,10 +55,9 @@ let
   deepfilternetFetchScriptExists = hasPath "src/scripts/ai/fetch-deepfilternet-models.sh";
 
   syncPs1Exists = hasPath "src/nucleus_windows/artifacts.py";
-  applyPs1Text = readRepo "src/hosts/Windows/apply.ps1";
+  applyText = readRepo "src/nucleus_windows/apply.py";
   applyDotSourcesSync =
-    lib.hasInfix "Service 'artifacts'" applyPs1Text
-    && lib.hasInfix "--section', 'deepfilternet'" applyPs1Text;
+    lib.hasInfix "\"--section\"" applyText && lib.hasInfix "\"deepfilternet\"" applyText;
 
   posixEnforcementText = readRepo "src/scripts/checks/lockfile-enforcement-lib.sh";
   psEnforcementText = readRepo "src/scripts/checks/lockfile-enforcement-lib.ps1";

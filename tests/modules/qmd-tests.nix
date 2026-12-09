@@ -84,16 +84,16 @@ let
   artifactsText = if hasPath artifactsPath then readRepo artifactsPath else "";
   entriesPath = "src/nucleus_windows/service_entries.py";
   entriesText = if hasPath entriesPath then readRepo entriesPath else "";
-  applyText = readRepo "src/hosts/Windows/apply.ps1";
+  applyText = readRepo "src/nucleus_windows/apply.py";
   syncReadsPins = lib.hasInfix "section=\"qmd\"" artifactsText;
   syncCreatesParents =
     lib.hasInfix "config" entriesText
     && lib.hasInfix "state" entriesText
     && lib.hasInfix "qmd" entriesText;
   applyWiresSync =
-    lib.hasInfix "Service 'artifacts'" applyText
-    && lib.hasInfix "--section', 'qmd'" applyText
-    && lib.hasInfix "$EnableQmdModelsParity" applyText;
+    lib.hasInfix "\"--section\"" applyText
+    && lib.hasInfix "\"qmd\"" applyText
+    && lib.hasInfix "options.user_state" applyText;
 
   envText = readRepo "src/modules/lib/env-secrets.nix";
   dscText = readRepo "src/hosts/Windows/user/env.dsc.yml";
@@ -132,7 +132,7 @@ let
     (assert' (hasPath entriesPath) "src/nucleus_windows/service_entries.py must exist")
     (assert' syncReadsPins "the Windows sync module must read the lockfile qmd pins")
     (assert' syncCreatesParents "the Windows sync module must create the model, config, and state roots")
-    (assert' applyWiresSync "apply.ps1 must dot-source, enable, and call Sync-QmdModel")
+    (assert' applyWiresSync "the Windows apply must call the artifacts step for qmd behind an enable/disable toggle")
     (assert' schemaPinsResolveRevision "the qmd URL schema must require a /resolve/40-hex-revision/ path")
     (assert' srtWired "srt must allow the HuggingFace CDN domains")
     (assert' curlPatternWired "step 12 must reject new curl-based artifact provisioning in both twins")

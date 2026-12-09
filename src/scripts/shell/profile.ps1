@@ -1062,12 +1062,11 @@ if ($IsWindows) {
     param()
     $repoRoot = Resolve-NucleusRepoRoot
     $scriptPath = Join-Path $repoRoot 'src\hosts\Windows\apply.ps1'
-    $moduleDir = Join-Path $repoRoot 'src\platforms\Windows\modules'
     $username = [System.Environment]::UserName
     if (-not (Test-Path -Path $scriptPath -PathType Leaf)) {
       throw "nucleus-apply: script not found at $scriptPath"
     }
-    & $scriptPath -ModuleDir $moduleDir -Users @($username) @Args
+    & $scriptPath -Users @($username) @Args
   }
   function nucleus-config {
     # check-suppress:SuppressMessageAttribute: PSUseApprovedVerbs -- intentional: wrapper function name is the fixed nucleus CLI contract

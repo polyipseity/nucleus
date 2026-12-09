@@ -21,7 +21,7 @@ from nucleus.core.jsonio import JSON
 from nucleus.core.output import Level
 
 """Public API of this module."""
-__all__ = ("main",)
+__all__ = ("assemble", "main")
 
 """The label every error line carries, as the PowerShell module spelled it."""
 _COMMAND = "Load-UserRegistry"
@@ -43,7 +43,7 @@ def main(argv: Sequence[str]) -> int:
     ``NUCLEUS_REPO_ROOT`` or the one this module ships in.
     """
     try:
-        document = _document(_repo_root(argv))
+        document = assemble(_repo_root(argv))
     except users.RegistryError as error:
         _emit(str(error), Level.ERROR)
         return 1
@@ -70,7 +70,7 @@ def _repo_root(argv: Sequence[str]) -> Path:
     return Path(__file__).resolve().parents[2]
 
 
-def _document(root: Path) -> Mapping[str, JSON]:
+def assemble(root: Path) -> Mapping[str, JSON]:
     """Return the registry under ``root`` projected to the PowerShell document.
 
     A user without a ``homeDirectory`` is refused by name rather than carried as

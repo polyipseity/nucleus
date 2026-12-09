@@ -142,7 +142,7 @@ let
   posixScriptPath = "src/scripts/agents/provision-nltk-corpus.sh";
   windowsModulePath = "src/nucleus_windows/artifacts.py";
   windowsModule = readIfExists windowsModulePath;
-  applyPs1 = readIfExists "src/hosts/Windows/apply.ps1";
+  applyPy = readIfExists "src/nucleus_windows/apply.py";
   userDsc = readIfExists "src/hosts/Windows/user/env.dsc.yml";
   systemDsc = readIfExists "src/hosts/Windows/system/env.dsc.yml";
 
@@ -232,8 +232,10 @@ let
   test_windows_module_reads_shared_pin = assert' (libStub.hasInfix "section=\"nltk\"" windowsModule) "the Windows provisioning step must declare the same lockfile section as POSIX";
 
   test_windows_apply_wired = assert' (
-    libStub.hasInfix "--section', 'nltk'" applyPs1 && libStub.hasInfix "EnableNltkCorpusParity" applyPs1
-  ) "apply.ps1 must call the artifacts step for nltk behind an enable/disable toggle";
+    libStub.hasInfix "\"--section\"" applyPy
+    && libStub.hasInfix "\"nltk\"" applyPy
+    && libStub.hasInfix "options.user_state" applyPy
+  ) "the Windows apply must call the artifacts step for nltk behind an enable/disable toggle";
 
   test_windows_dsc_wired = assert' (
     libStub.hasInfix "name: NLTK_DATA" userDsc

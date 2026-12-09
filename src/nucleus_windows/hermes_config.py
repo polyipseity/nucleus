@@ -16,7 +16,7 @@ import re
 import shutil
 import sys
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import cast
 
@@ -230,14 +230,21 @@ def converge(
     enabled: bool,
     allow_builtin_skills: bool = True,
     effects: _Effects | None = None,
+    decrypt: Callable[[Path, str], Mapping[str, str]] | None = None,
 ) -> None:
     """Converge one user's Hermes profile.
+
+    ``decrypt`` receives the repository root and a username and answers that
+    user's decrypted secrets, which the caller resolves because the identity
+    chain is the apply's to bind.
 
     Raises:
         HermesError: When a managed path holds a real directory or file, because
             replacing it would destroy operator state.
     """
     applied = _default_effects() if effects is None else effects
+    if decrypt is not None:
+        applied = replace(applied, decrypt_user_secrets=decrypt)
     root = home / ".hermes"
     plugin = root / _PLUGIN
     if not enabled:
