@@ -20,8 +20,6 @@ init_test_state
 . "$SCRIPT_DIR/../../src/scripts/lib/service-health.sh"
 # shellcheck source=../../src/scripts/lib/svc-instances.sh
 . "$SCRIPT_DIR/../../src/scripts/lib/svc-instances.sh"
-# shellcheck source=../../src/scripts/lib/macos-fskit.sh
-. "$SCRIPT_DIR/../../src/scripts/lib/macos-fskit.sh"
 
 CD_SETUP_SH="$SCRIPT_DIR/../../src/scripts/services/cloud-drives-setup.sh"
 
