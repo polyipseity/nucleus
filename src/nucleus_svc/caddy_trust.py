@@ -60,12 +60,16 @@ def run(argv: Sequence[str]) -> int:
             label=NAME,
         )
         return 2
-    console.warn("attempting launchd service recovery via bootout/bootstrap...", label=NAME)
+    console.warn(
+        "attempting launchd service recovery via bootout/bootstrap...", label=NAME
+    )
     if _recover():
         console.warn("launchd service re-bootstrapped; retrying trust...", label=NAME)
         time.sleep(SETTLE_SECONDS)
         if trust(mode, address, label=NAME):
-            console.say("local CA trusted successfully (after service recovery)", label=NAME)
+            console.say(
+                "local CA trusted successfully (after service recovery)", label=NAME
+            )
             return 0
     console.warn(
         f"failed to trust local CA from admin endpoint {address}; "
@@ -80,7 +84,7 @@ def admin_address() -> str:
     services = context.repository_root() / "src" / "modules" / "services.json"
     try:
         parsed = jsonio.read(services)
-    except (OSError, ValueError):
+    except OSError, ValueError:
         return _FALLBACK
     if not isinstance(parsed, Mapping):
         return _FALLBACK
@@ -135,7 +139,5 @@ def _recover() -> bool:
         "system", PROXY_PLIST, PROXY_TARGET, ("sudo",)
     )
     if not loaded:
-        console.warn(
-            f"HTTPS proxy service could not be reloaded: {output}", label=NAME
-        )
+        console.warn(f"HTTPS proxy service could not be reloaded: {output}", label=NAME)
     return loaded

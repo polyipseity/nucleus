@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import cast
 
 from nucleus.core import jsonio
+from nucleus.core.command import command_argv
 from nucleus_gc import console, deletion, runner
 
 """Public API of this module."""
@@ -56,7 +57,7 @@ def nix_build_symlinks(root: Path, *, dry_run: bool) -> None:
 
 
 def vm_artifacts(root: Path, *, dry_run: bool, data: bool) -> int:
-    """Remove VM build leftovers and delegate the rest to ``vm.sh gc``.
+    """Remove VM build leftovers and delegate the rest to ``nucleus vm gc``.
 
     Returns the delegated command's status; every earlier refusal is reported and
     fails the step, so a manifest that cannot be read never deletes anything.
@@ -100,16 +101,12 @@ def vm_artifacts(root: Path, *, dry_run: bool, data: bool) -> int:
                 console.error(
                     f"failed to remove stale Packer temporary build directory: {label}"
                 )
-    script = root / "scripts" / "vm.sh"
-    if not script.is_file():
-        console.error_line(f"vm.sh not found at '{script}'; cannot gc VM artifacts")
-        return 1
-    arguments = [str(script), "gc"]
+    arguments = ["gc"]
     if dry_run:
         arguments.append("--dry-run")
     if data:
         arguments.append("--gc-data")
-    return runner.forward(arguments)
+    return runner.forward(command_argv(root / "src", "vm", *arguments))
 
 
 def _result_candidates(root: Path) -> Iterator[Path]:

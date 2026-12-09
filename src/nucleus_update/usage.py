@@ -12,7 +12,7 @@ import sys
 __all__ = ("TEXT", "LOCKFILE_TEXT", "write_lockfile", "write_update")
 
 """The usage text, exactly as ``scripts/update.sh --help`` printed it."""
-TEXT = """usage: update.sh update|lockfile [options]
+TEXT = """usage: nucleus update update|lockfile [options]
   -h|--help                 Show usage.
   update    Update flake inputs and rewrap SOPS-managed files (default).
   lockfile  Query each available tool for the current version of each pinned
@@ -32,7 +32,7 @@ TEXT = """usage: update.sh update|lockfile [options]
 """
 
 """The usage text, exactly as ``scripts/update.sh lockfile --help`` printed it."""
-LOCKFILE_TEXT = """usage: update.sh lockfile [--sections <comma-separated>] [--verify] [--verify-installed] [--list-sections]
+LOCKFILE_TEXT = """usage: nucleus update lockfile [--sections <comma-separated>] [--verify] [--verify-installed] [--list-sections]
   Query each available tool for the current version of each pinned item (the WinGet section derives versions from microsoft/winget-pkgs and adds missing keys) and write an updated lockfile atomically.
 
 Options:

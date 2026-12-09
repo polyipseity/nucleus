@@ -38,9 +38,7 @@ _EXPECTED = (
 
 """The three thresholds a clean health library defines."""
 _CLEAN_HEALTH_LIBRARY = (
-    "_LOOP_RESTARTS = 3\n"
-    "_LOOP_CONSECUTIVE = 2\n"
-    "_WARN_RESTARTS = 1\n"
+    "_LOOP_RESTARTS = 3\n_LOOP_CONSECUTIVE = 2\n_WARN_RESTARTS = 1\n"
 )
 
 

@@ -75,7 +75,9 @@ def test_a_failed_rescan_is_reported_not_masked(
         returncode = 1
 
     monkeypatch.setattr(services_menu._support, "run", lambda _argv: Completed())
-    assert not services_menu.rescan("/usr/bin/pbs", "/bin/launchctl", "sudo", "501", "me")
+    assert not services_menu.rescan(
+        "/usr/bin/pbs", "/bin/launchctl", "sudo", "501", "me"
+    )
 
 
 def test_a_headless_host_skips_the_rescan_and_warns(

@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from nucleus.core import process
+from nucleus.core.command import command_argv
 from nucleus_apply import post_apply
 
 """Public API of this test module (empty)."""
@@ -19,11 +19,6 @@ def fixture_log_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return logs
 
 
-def _completed(status: int = 0) -> process.Completed:
-    """Return a captured result with the given status."""
-    return process.Completed(argv=(), returncode=status, stdout="", stderr="")
-
-
 def _script(root: Path, name: str) -> Path:
     """Create an executable step script at ``<root>/scripts/<name>``."""
     script = root / "scripts" / name
@@ -33,70 +28,82 @@ def _script(root: Path, name: str) -> Path:
     return script
 
 
-def test_missing_scripts_skip_every_step_with_its_label(
+def test_missing_shell_forwarders_do_not_skip_a_step(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """An absent script prints the skip line under that step's label."""
+    """An absent forwarder no longer skips; every enabled step still delegates."""
     monkeypatch.setattr(post_apply.shutil, "which", lambda name: "/usr/bin/tool")
+    recorded: list[tuple[str, ...]] = []
+
+    def fake_tee(argv: tuple[str, ...], **options: object) -> int:
+        """Record the delegated argv and succeed."""
+        recorded.append(argv)
+        return 0
+
+    monkeypatch.setattr(post_apply.stream, "tee", fake_tee)
     outcome = post_apply.run(tmp_path)
     assert outcome.ok is True
     assert outcome.failed == ()
-    err = capsys.readouterr().out
-    assert "ai: scripts/ai.sh not found at" in err
-    assert "replica-sync: skipping post-apply replica sync" in err
-    assert "nucleus-vm: scripts/vm.sh not found at" in err
-    assert "gc: scripts/gc.sh not found at" in err
+    assert recorded == [
+        command_argv(tmp_path / "src", "ai", "sync"),
+        command_argv(tmp_path / "src", "vm", "sync"),
+        command_argv(tmp_path / "src", "gc"),
+    ]
+    out = capsys.readouterr().out
+    assert "not found at" not in out
+    assert "replica-sync: skipping post-apply replica sync" in out
 
 
 def test_a_failed_step_warns_and_names_its_phase(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A failing refresh records its phase name and never raises."""
-    _script(tmp_path, "gc.sh")
-    _script(tmp_path, "ai.sh")
     monkeypatch.setattr(post_apply.shutil, "which", lambda name: "/usr/bin/tool")
-    monkeypatch.setattr(post_apply.stream, "forward", lambda argv, **o: _completed(0))
     monkeypatch.setattr(post_apply.stream, "tee", lambda argv, **o: 1)
     outcome = post_apply.run(tmp_path)
     assert outcome.ok is False
-    assert outcome.failed == ("ai-sync", "gc")
+    assert outcome.failed == ("ai-sync", "vm", "gc")
     err = capsys.readouterr().err
-    assert "ai: warning: ai.sh sync exited with an error" in err
-    assert "gc: warning: gc.sh exited with an error" in err
+    assert "ai: warning: nucleus ai sync exited with an error" in err
+    assert "nucleus-vm: warning: nucleus vm sync exited with an error" in err
+    assert "gc: warning: nucleus gc exited with an error" in err
 
 
 def test_steps_run_in_the_shell_order(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Each step runs once, in the order the shell ran them."""
-    for name in ("ai.sh", "cloud.sh", "vm.sh", "gc.sh"):
-        _script(tmp_path, name)
     monkeypatch.setattr(post_apply.shutil, "which", lambda name: "/usr/bin/tool")
-    ran: list[str] = []
+    recorded: list[tuple[str, ...]] = []
 
     def fake_tee(argv: tuple[str, ...], **options: object) -> int:
-        """Record which step script ran."""
-        ran.append(Path(argv[1]).name)
+        """Record which command ran."""
+        recorded.append(argv)
         return 0
 
     monkeypatch.setattr(post_apply.stream, "tee", fake_tee)
     outcome = post_apply.run(tmp_path, replica_sync=True)
     assert outcome.ok is True
-    assert ran == ["ai.sh", "cloud.sh", "vm.sh", "gc.sh"]
+    assert recorded == [
+        command_argv(tmp_path / "src", "ai", "sync"),
+        command_argv(tmp_path / "src", "cloud", "sync"),
+        command_argv(tmp_path / "src", "vm", "sync"),
+        command_argv(tmp_path / "src", "gc"),
+    ]
 
 
 def test_vm_setup_replaces_the_sync_step(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """``--vm-setup`` provisions the VMs and skips the config refresh."""
-    _script(tmp_path, "vm.sh")
     seen: list[tuple[str, ...]] = []
     monkeypatch.setattr(
         post_apply.stream, "tee", lambda argv, **o: seen.append(argv) or 0
     )
-    post_apply.run(tmp_path, vm_setup=True)
+    post_apply.run(tmp_path, ai_sync=False, vm_setup=True)
     assert seen == [
-        ("bash", str(tmp_path / "scripts" / "vm.sh"), "setup", "--accept-gsi-license")
+        command_argv(tmp_path / "src", "vm", "setup", "--accept-gsi-license"),
+        command_argv(tmp_path / "src", "gc"),
     ]
 
 
@@ -114,15 +121,21 @@ def test_disabled_syncs_report_their_flags(
 def test_missing_tools_skip_the_sync(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A missing ``ollama`` or ``rclone`` skips that sync without a failure."""
-    _script(tmp_path, "ai.sh")
-    _script(tmp_path, "cloud.sh")
+    """A missing ``ollama`` or ``rclone`` skips that sync without spawning it."""
     monkeypatch.setattr(post_apply.shutil, "which", lambda name: None)
+    recorded: list[tuple[str, ...]] = []
+    monkeypatch.setattr(
+        post_apply.stream, "tee", lambda argv, **o: recorded.append(argv) or 0
+    )
     outcome = post_apply.run(tmp_path, replica_sync=True)
     assert outcome.ok is True
     out = capsys.readouterr().out
     assert "ollama not found in PATH" in out
     assert "rclone not found in PATH" in out
+    assert recorded == [
+        command_argv(tmp_path / "src", "vm", "sync"),
+        command_argv(tmp_path / "src", "gc"),
+    ]
 
 
 def test_the_manual_block_prints_for_the_named_host(
@@ -155,6 +168,6 @@ def test_one_log_file_serves_every_step(
     monkeypatch.setattr(post_apply.stream, "tee", fake_tee)
     monkeypatch.setenv("NUCLEUS_USER_ROOT", str(tmp_path / "root"))
     post_apply.run(tmp_path)
-    assert len(logs) == 2
-    assert logs[0] == logs[1]
+    assert len(logs) == 3
+    assert logs[0] == logs[1] == logs[2]
     assert logs[0].name.startswith("apply-")

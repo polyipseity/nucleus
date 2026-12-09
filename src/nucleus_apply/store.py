@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import cast
 
 from nucleus.core import jsonio, process
+from nucleus.core.command import command_argv
 from nucleus_apply import console, env, nix
 from nucleus_apply.console import ApplyError
 
@@ -376,7 +377,7 @@ def _start_builder(root: Path) -> bool:
 def _builder(root: Path, action: str) -> process.Completed:
     """Run one ``svc`` action against the linux-builder instance."""
     return process.run(
-        (str(root / "scripts" / "svc.sh"), action, "linux-builder"), check=False
+        command_argv(root / "src", "svc", action, "linux-builder"), check=False
     )
 
 

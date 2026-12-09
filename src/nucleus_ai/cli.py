@@ -24,7 +24,7 @@ from nucleus_ai import (
 __all__ = ("main",)
 
 """The usage text, byte-identical to the text the shell entry point printed."""
-_USAGE = """usage: ai.sh sync|list|status|endpoint|config [options]
+_USAGE = """usage: nucleus ai sync|list|status|endpoint|config [options]
   sync                              Pull models and remove orphans.
   list                              List AI models by profile.
   status                            Show AI service and model sync status.

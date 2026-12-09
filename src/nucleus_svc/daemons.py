@@ -57,7 +57,9 @@ def jellyfin(argv: Sequence[str]) -> int:
         os.environ.get("JELLYFIN_LOG_DIR")
         or (argv[1] if len(argv) > 1 else context.log_dir() / "jellyfin")
     )
-    binary = os.environ.get("JELLYFIN_BIN") or (argv[2] if len(argv) > 2 else "jellyfin")
+    binary = os.environ.get("JELLYFIN_BIN") or (
+        argv[2] if len(argv) > 2 else "jellyfin"
+    )
     config_dir = state / "config"
     data_dir = state / "data"
     cache_dir = state / "cache"
@@ -93,7 +95,13 @@ def replica_sync(argv: Sequence[str]) -> int:
     return cloud_main(
         Invocation(
             "cloud",
-            ("sync", "--replica-id", replica_id, "--repo-root", os.environ["NUCLEUS_REPO_ROOT"]),
+            (
+                "sync",
+                "--replica-id",
+                replica_id,
+                "--repo-root",
+                os.environ["NUCLEUS_REPO_ROOT"],
+            ),
             frozenset(),
             {},
         )

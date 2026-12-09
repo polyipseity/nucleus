@@ -52,7 +52,16 @@ class _Target:
 class Supervisor:
     """One host manager, reduced to the questions the watchdog asks."""
 
-    __slots__ = ("kind", "enabled", "live", "generation", "last_exit", "start", "stop", "repair")
+    __slots__ = (
+        "kind",
+        "enabled",
+        "live",
+        "generation",
+        "last_exit",
+        "start",
+        "stop",
+        "repair",
+    )
 
     def __init__(
         self,
@@ -129,7 +138,9 @@ def systemd(scope: str, unit: str) -> Supervisor:
     return Supervisor(
         "systemd",
         enabled=lambda _unit: _systemd_enabled(flag, unit),
-        live=lambda _unit: "Active: active" in supervisor.systemd_state(flag, "status", unit),
+        live=lambda _unit: (
+            "Active: active" in supervisor.systemd_state(flag, "status", unit)
+        ),
         generation=lambda _unit: _int_or_zero(
             supervisor.systemd_show(flag, unit, "NRestarts")
         ),
@@ -151,7 +162,9 @@ def _launchd_enabled(bound: _Target) -> bool:
     """
     if not _launchd_plist(bound.scope, bound.unit).is_file():
         return False
-    return supervisor.service_enabled(bound.domain, bound.unit, bound.prefix) == "enabled"
+    return (
+        supervisor.service_enabled(bound.domain, bound.unit, bound.prefix) == "enabled"
+    )
 
 
 def _launchd_live(bound: _Target) -> bool:
@@ -191,7 +204,9 @@ def _launchd_plist(scope: str, label: str) -> Path:
     """Return the plist path a job installs to for ``scope``."""
     if scope == "system":
         return Path("/Library/LaunchDaemons") / f"{label}.plist"
-    return Path(os.environ.get("HOME", "")) / "Library" / "LaunchAgents" / f"{label}.plist"
+    return (
+        Path(os.environ.get("HOME", "")) / "Library" / "LaunchAgents" / f"{label}.plist"
+    )
 
 
 def _after_marker(printed: str, marker: str) -> int:

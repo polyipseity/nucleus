@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from nucleus import Invocation
+from nucleus.core.command import command_argv
 from nucleus_gc import (
     artifacts,
     caches,
@@ -240,7 +241,7 @@ def test_root_scheduler_forwards_its_flags_to_the_user_pass(
     arguments = (*DISABLE, "--dry-run")
     assert _run(*arguments) == 0
     (dispatch,) = recorded
-    assert dispatch[:10] == (
+    assert dispatch[:9] == (
         "sudo",
         "-u",
         "admin",
@@ -250,9 +251,8 @@ def test_root_scheduler_forwards_its_flags_to_the_user_pass(
         f"NUCLEUS_REPO_ROOT={repo}",
         f"REPO_ROOT={repo}",
         "NIX_CONFIG=experimental-features = nix-command flakes\nmin-free = 0",
-        str(repo / "scripts" / "gc.sh"),
     )
-    assert dispatch[10:] == arguments
+    assert dispatch[9:] == command_argv(repo / "src", "gc", *arguments)
 
 
 def test_dispatched_pass_keeps_a_spaced_argument_whole(

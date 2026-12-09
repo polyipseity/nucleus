@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from nucleus.core import process
+from nucleus.core.command import command_argv
 from nucleus_apply import env, preflight, terminal
 from nucleus_apply.console import ApplyError
 
@@ -166,7 +167,6 @@ def test_linux_builder_start_is_reported(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A builder this call started is reported so the caller can stop it."""
-    _svc(tmp_path, 1)
     seen: list[tuple[str, ...]] = []
 
     def fake(argv: tuple[str, ...], **options: object) -> process.Completed:
@@ -176,7 +176,7 @@ def test_linux_builder_start_is_reported(
 
     monkeypatch.setattr(preflight.process, "run", fake)
     assert preflight.linux_builder(tmp_path) is True
-    assert seen[0][1:] == ("status", "linux-builder")
+    assert seen[0] == command_argv(tmp_path / "src", "svc", "status", "linux-builder")
 
 
 def test_terminal_activations_run_each_line_and_remove_the_manifest(

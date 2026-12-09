@@ -15,7 +15,9 @@ def test_the_override_names_a_backend_outright() -> None:
 
 def test_the_xclip_override_carries_its_selection() -> None:
     """The selection is part of the backend, not a caller's concern."""
-    assert clipboard.backend({"NUCLEUS_CLIPBOARD_BACKEND": "xclip -selection clipboard"}) == (
+    assert clipboard.backend(
+        {"NUCLEUS_CLIPBOARD_BACKEND": "xclip -selection clipboard"}
+    ) == (
         "xclip",
         "-selection",
         "clipboard",

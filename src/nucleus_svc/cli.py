@@ -37,7 +37,7 @@ from nucleus_windows import host_services
 __all__ = ("main",)
 
 """The usage text, byte-identical to the text the shell entry point printed."""
-_USAGE = """usage: svc.sh list|status|start|stop|restart|enable|disable|unblock|verify|endpoint|logs|log-paths|log-config [service...] [options]
+_USAGE = """usage: nucleus svc list|status|start|stop|restart|enable|disable|unblock|verify|endpoint|logs|log-paths|log-config [service...] [options]
   list [service...]                 List services with status (instance ids included).
   status [service...]               Show status of specified services (all if omitted).
   --user                            Show only user-domain services (no sudo needed).

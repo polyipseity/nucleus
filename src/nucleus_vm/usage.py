@@ -13,7 +13,7 @@ from typing import TextIO
 __all__ = ("TEXT", "write")
 
 """The usage text, exactly as ``scripts/vm.sh`` printed it."""
-TEXT = """usage: vm.sh setup|sync|build-system|list|status|start|stop|upgrade|reset|android-config|inject|gc|resize|pack|unpack [vm...] [options]
+TEXT = """usage: nucleus vm setup|sync|build-system|list|status|start|stop|upgrade|reset|android-config|inject|gc|resize|pack|unpack [vm...] [options]
   sync [vm...]             Refresh VM config (scripts, UTM plists, virsh define).
                           Non-destructive; runs automatically after nucleus-apply.
   build-system <type>      Build/rebuild the type-scoped system image (src/<type>/system image.qcow2).

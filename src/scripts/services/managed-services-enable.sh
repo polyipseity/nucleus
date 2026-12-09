@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # Clear service enable gates for managed live instances without starting them.
+# $1: service registry document. $2: host name. $3+: the svc command, which
+# receives one `enable <target>` call per live instance.
 set -euo pipefail
 
 SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)"
@@ -12,10 +14,10 @@ bash_guard_require 5 1 managed-services-enable
 
 _registry="$1"
 _host="$2"
-_svc_script="$3"
+shift 2
 
 _targets="$(service_targets_for_host "$_registry" "$_host")"
 while IFS= read -r _target; do
   [ -n "$_target" ] || continue
-  "$_svc_script" enable "$_target"
+  "$@" enable "$_target"
 done <<<"$_targets"

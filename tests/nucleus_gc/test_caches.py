@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from nucleus.core import process
+from nucleus.core.command import command_argv
 from nucleus_gc import caches, context
 from tests.nucleus_gc.stub import Recorder
 
@@ -191,7 +192,7 @@ def test_ollama_delegates_to_the_ai_command(
         caches.runner, "forward", lambda argv: recorded.append(argv) or 6
     )
     assert caches.ollama(tmp_path) == 6
-    assert recorded == [(str(tmp_path / "scripts" / "ai.sh"), "sync", "--gc-only")]
+    assert recorded == [command_argv(tmp_path / "src", "ai", "sync", "--gc-only")]
 
 
 def test_the_sccache_directory_follows_the_windows_local_app_data(

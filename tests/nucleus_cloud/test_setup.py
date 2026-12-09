@@ -49,7 +49,7 @@ def _mounts() -> dict[str, object]:
 def test_setup_help_prints_the_usage(capsys: pytest.CaptureFixture[str]) -> None:
     """The subcommand parser shows the shared usage text and stops."""
     assert _run("setup", "--help") == 0
-    assert capsys.readouterr().out.startswith("usage: cloud.sh ")
+    assert capsys.readouterr().out.startswith("usage: nucleus cloud ")
 
 
 def test_setup_rejects_an_unknown_argument(

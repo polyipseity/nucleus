@@ -37,7 +37,9 @@ SETTLE_SECONDS = 1
 def run(argv: Sequence[str]) -> int:
     """Refresh the caches, then rescan ``pbs`` as the console user."""
     if len(argv) != 3:
-        _support.fail(NAME, "usage: macos-refresh-services-menu <pbs> <launchctl> <sudo>")
+        _support.fail(
+            NAME, "usage: macos-refresh-services-menu <pbs> <launchctl> <sudo>"
+        )
     pbs, launchctl, sudo = argv
     refresh()
     console_user = _console_user()

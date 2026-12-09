@@ -31,7 +31,9 @@ class Recording:
         self.answers = answers
         self.calls: list[tuple[str, ...]] = []
 
-    def __call__(self, argv: tuple[str, ...], *, check: bool = True) -> process.Completed:
+    def __call__(
+        self, argv: tuple[str, ...], *, check: bool = True
+    ) -> process.Completed:
         """Record the call and return ``argv``'s scripted answer."""
         self.calls.append(tuple(argv))
         return process.Completed(tuple(argv), 0, self.answers.get(tuple(argv), ""), "")
@@ -42,7 +44,11 @@ def launchd(monkeypatch: pytest.MonkeyPatch) -> Recording:
     """Stub the manager and the plist probe so the backend reads a running job."""
     answers: dict[tuple[str, ...], str] = {
         ("launchctl", "print", "gui/501/local.redis"): _RUNNING,
-        ("launchctl", "print-disabled", "gui/501"): 'disabled services = {\n\t"local.redis" => enabled\n}',
+        (
+            "launchctl",
+            "print-disabled",
+            "gui/501",
+        ): 'disabled services = {\n\t"local.redis" => enabled\n}',
     }
     recorder = Recording(answers)
     monkeypatch.setattr(process, "run", recorder)
@@ -88,9 +94,13 @@ def test_launchd_reads_the_leading_exit_integer(launchd: Recording) -> None:
     assert backend.last_exit("local.redis") == 78
 
 
-def test_launchd_reads_a_never_exited_job_as_zero(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_launchd_reads_a_never_exited_job_as_zero(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """A job that never exited has no status, and zero is the truthful reading."""
-    answers: dict[tuple[str, ...], str] = {("launchctl", "print", "gui/501/local.redis"): _NEVER}
+    answers: dict[tuple[str, ...], str] = {
+        ("launchctl", "print", "gui/501/local.redis"): _NEVER
+    }
     monkeypatch.setattr(process, "run", Recording(answers))
     monkeypatch.setattr(supervisors.supervisor, "session_uid", lambda: 501)
     backend = supervisors.adapter(
@@ -104,7 +114,9 @@ def test_launchd_enabled_requires_the_plist(
     launchd: Recording, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """An uninstalled job reads as not enabled, so the watchdog reports it."""
-    monkeypatch.setattr(supervisors, "_launchd_plist", lambda _scope, _label: _Missing())
+    monkeypatch.setattr(
+        supervisors, "_launchd_plist", lambda _scope, _label: _Missing()
+    )
 
     backend = supervisors.adapter(
         {"type": "macos-launchctl", "service": "local.redis", "scope": "user"}
@@ -127,7 +139,9 @@ def test_systemd_reads_the_restart_counter(monkeypatch: pytest.MonkeyPatch) -> N
         ("systemctl", "--user", "show", "-p", "NRestarts", "redis.service"): "7\n",
     }
     monkeypatch.setattr(process, "run", Recording(answers))
-    backend = supervisors.adapter({"type": "nixos-systemctl", "service": "redis.service"})
+    backend = supervisors.adapter(
+        {"type": "nixos-systemctl", "service": "redis.service"}
+    )
 
     assert backend.kind == "systemd"
     assert backend.generation("redis.service") == 7
@@ -139,15 +153,28 @@ def test_systemd_treats_masked_as_disabled(monkeypatch: pytest.MonkeyPatch) -> N
         ("systemctl", "--user", "is-enabled", "redis.service"): "masked\n",
     }
     monkeypatch.setattr(process, "run", Recording(answers))
-    backend = supervisors.adapter({"type": "nixos-systemctl", "service": "redis.service"})
+    backend = supervisors.adapter(
+        {"type": "nixos-systemctl", "service": "redis.service"}
+    )
 
     assert backend.enabled("redis.service") is False
 
 
-def test_systemd_system_scope_uses_the_system_flag(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_systemd_system_scope_uses_the_system_flag(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """A system-scope unit is addressed with ``--system``."""
     recorder = Recording(
-        {("systemctl", "--system", "show", "-p", "ExecMainStatus", "redis.service"): "1\n"}
+        {
+            (
+                "systemctl",
+                "--system",
+                "show",
+                "-p",
+                "ExecMainStatus",
+                "redis.service",
+            ): "1\n"
+        }
     )
     monkeypatch.setattr(process, "run", recorder)
     backend = supervisors.adapter(
@@ -155,9 +182,14 @@ def test_systemd_system_scope_uses_the_system_flag(monkeypatch: pytest.MonkeyPat
     )
 
     assert backend.last_exit("redis.service") == 1
-    assert ("systemctl", "--system", "show", "-p", "ExecMainStatus", "redis.service") in (
-        recorder.calls
-    )
+    assert (
+        "systemctl",
+        "--system",
+        "show",
+        "-p",
+        "ExecMainStatus",
+        "redis.service",
+    ) in (recorder.calls)
 
 
 def test_unknown_type_has_no_backend() -> None:

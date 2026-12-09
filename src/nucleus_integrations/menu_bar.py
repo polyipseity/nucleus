@@ -225,7 +225,16 @@ def _write_defaults(
         return
     name, uid = resolved
     completed = subprocess.run(
-        ("/bin/launchctl", "asuser", str(uid), "/usr/bin/sudo", "-H", "-u", name, *argv),
+        (
+            "/bin/launchctl",
+            "asuser",
+            str(uid),
+            "/usr/bin/sudo",
+            "-H",
+            "-u",
+            name,
+            *argv,
+        ),
         capture_output=True,
         text=True,
         stdin=subprocess.DEVNULL,
@@ -315,7 +324,12 @@ def _current(status: Mapping[str, jsonio.JSON]) -> str | None:
     kind = _text(status, "kind")
     if kind == "macos-defaults-key":
         return _asuser(
-            ("/usr/bin/defaults", "read", _text(status, "domain"), _text(status, "key")),
+            (
+                "/usr/bin/defaults",
+                "read",
+                _text(status, "domain"),
+                _text(status, "key"),
+            ),
             root_user=True,
         )
     if kind == "macos-plist":
@@ -453,9 +467,7 @@ def _with_visibility(
     """
     status: dict[str, jsonio.JSON] = dict(_status(entry))
     status["iconVisible"] = visible
-    host_entry: dict[str, jsonio.JSON] = dict(
-        _object(entry.get("hostEntry")) or {}
-    )
+    host_entry: dict[str, jsonio.JSON] = dict(_object(entry.get("hostEntry")) or {})
     host_entry["statusIcon"] = status
     overridden: dict[str, jsonio.JSON] = dict(entry)
     overridden["hostEntry"] = host_entry

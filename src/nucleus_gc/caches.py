@@ -5,6 +5,7 @@ import shutil
 from pathlib import Path
 
 from nucleus.core import process
+from nucleus.core.command import command_argv
 from nucleus_gc import console, context, deletion, runner
 
 """Public API of this module."""
@@ -95,7 +96,7 @@ def ollama(root: Path) -> int:
     if shutil.which("ollama") is None:
         console.say("ollama unavailable; skipping ollama model gc")
         return 0
-    return runner.forward((str(root / "scripts" / "ai.sh"), "sync", "--gc-only"))
+    return runner.forward(command_argv(root / "src", "ai", "sync", "--gc-only"))
 
 
 def journald(expiry: str) -> None:

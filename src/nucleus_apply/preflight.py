@@ -11,6 +11,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from nucleus.core import process
+from nucleus.core.command import command_argv
 from nucleus_apply import console, env
 
 """Public API of this module."""
@@ -83,13 +84,14 @@ def install_host_keys(root: Path) -> None:
 
 def linux_builder(root: Path) -> bool:
     """Start the linux-builder when ``svc`` knows it, returning whether this call did."""
-    svc = root / "scripts" / "svc.sh"
-    if not svc.is_file():
-        return False
-    if process.run((str(svc), "status", "linux-builder"), check=False).ok:
+    if process.run(
+        command_argv(root / "src", "svc", "status", "linux-builder"), check=False
+    ).ok:
         return False
     console.notice("starting linux-builder (takes ~30-60s)...", label="linux-builder")
-    if process.run((str(svc), "start", "linux-builder"), check=False).ok:
+    if process.run(
+        command_argv(root / "src", "svc", "start", "linux-builder"), check=False
+    ).ok:
         return True
     console.warn(
         "failed to start linux-builder; builds may fail", label="linux-builder"
@@ -99,6 +101,4 @@ def linux_builder(root: Path) -> bool:
 
 def stop_linux_builder(root: Path) -> None:
     """Stop the linux-builder after the apply that started it."""
-    process.run(
-        (str(root / "scripts" / "svc.sh"), "stop", "linux-builder"), check=False
-    )
+    process.run(command_argv(root / "src", "svc", "stop", "linux-builder"), check=False)

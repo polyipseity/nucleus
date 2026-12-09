@@ -342,7 +342,11 @@ def test_removed_skip_mechanism_reports_a_construct_and_skips_the_runner(
 ) -> None:
     """A removed construct fails, while the policy file that documents it is exempt."""
     _write(tmp_path, "tests/probe.py", f"value = '{_SKIP_TOKEN}'\n")
-    _write(tmp_path, "src/scripts/checks/check-steps/12-repo-policy-pattern.sh", f"{_SKIP_TOKEN}\n")
+    _write(
+        tmp_path,
+        "src/scripts/checks/check-steps/12-repo-policy-pattern.sh",
+        f"{_SKIP_TOKEN}\n",
+    )
 
     scanned = repo_policy_pattern._removed_skip_mechanism(
         _tree(tmp_path),

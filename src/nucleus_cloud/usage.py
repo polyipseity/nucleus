@@ -13,7 +13,7 @@ from typing import TextIO
 __all__ = ("TEXT", "write")
 
 """The usage text, exactly as ``scripts/cloud.sh`` printed it."""
-TEXT = """usage: cloud.sh setup|reset|sync|status|restart [options] | --list-replicas
+TEXT = """usage: nucleus cloud setup|reset|sync|status|restart [options] | --list-replicas
   setup    Verify/create rclone remotes, validate credentials, sync display
            names, and optionally run nucleus apply.
   reset    Remove local replica data and rclone cache (local-only).

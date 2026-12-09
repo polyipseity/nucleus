@@ -49,7 +49,10 @@ def test_load_keeps_only_entries_declared_for_this_host(
                 "displayName": "Gone",
                 "hosts": {"MacBook": {"type": "omitted"}},
             },
-            "elsewhere": {"displayName": "Only", "hosts": {"NixOS": {"kind": "manual"}}},
+            "elsewhere": {
+                "displayName": "Only",
+                "hosts": {"NixOS": {"kind": "manual"}},
+            },
         },
     )
 
@@ -90,9 +93,7 @@ def test_converge_writes_then_removes_the_launchagent(
     assert document["ProgramArguments"] == ["/usr/bin/open", "-b", "com.example.demo"]
     assert document["RunAtLoad"] is True
 
-    disabled = autostart.load(
-        _registry(tmp_path, {"demo": _entry(enabled=False)})
-    )[0]
+    disabled = autostart.load(_registry(tmp_path, {"demo": _entry(enabled=False)}))[0]
     autostart.converge(disabled)
     assert not plist.exists()
 
@@ -131,9 +132,7 @@ def test_converge_keeps_an_app_owned_plist_for_another_program(
     monkeypatch.setattr(autostart, "_launchagents_dir", lambda: agents)
     owned = agents / "com.example.demo.plist"
     owned.write_bytes(
-        plistlib.dumps(
-            {"Label": "com.example.demo", "Program": "/usr/bin/other"}
-        )
+        plistlib.dumps({"Label": "com.example.demo", "Program": "/usr/bin/other"})
     )
     entries = autostart.load(_registry(tmp_path, {"demo": _entry(enabled=True)}))
 

@@ -244,7 +244,7 @@ def _owning_program(plist_path: Path) -> str:
     """
     try:
         document = plistlib.loads(plist_path.read_bytes())
-    except (OSError, plistlib.InvalidFileException, ElementTree.ParseError):
+    except OSError, plistlib.InvalidFileException, ElementTree.ParseError:
         return ""
     if not isinstance(document, dict):
         return ""
@@ -285,8 +285,12 @@ def _extension_present(bundle_id: str) -> bool:
         )
     except OSError:
         return False
-    pattern = re.compile(rf"\b{re.escape(bundle_id)}\b.*\[(activated enabled|enabled)\]")
-    return any(pattern.search(line) is not None for line in completed.stdout.splitlines())
+    pattern = re.compile(
+        rf"\b{re.escape(bundle_id)}\b.*\[(activated enabled|enabled)\]"
+    )
+    return any(
+        pattern.search(line) is not None for line in completed.stdout.splitlines()
+    )
 
 
 def _remove_app_agent(bundle_id: str, app_path: str) -> None:
@@ -316,9 +320,7 @@ def _remove_native_desktop(exec_path: str) -> None:
             body = candidate.read_text(encoding="utf-8")
         except OSError:
             continue
-        if any(
-            line.startswith("Exec=") and base in line for line in body.splitlines()
-        ):
+        if any(line.startswith("Exec=") and base in line for line in body.splitlines()):
             candidate.unlink(missing_ok=True)
 
 
@@ -375,12 +377,26 @@ def _converge_run_key(entry: Mapping[str, jsonio.JSON], enabled: bool) -> None:
     if not app_path:
         raise RegistryError(f"{key}: a run-key entry needs a path")
     completed = subprocess.run(
-        ("/usr/bin/env", "reg", "add", _RUN_KEY, "/v", value, "/t", "REG_SZ", "/d", app_path, "/f"),
+        (
+            "/usr/bin/env",
+            "reg",
+            "add",
+            _RUN_KEY,
+            "/v",
+            value,
+            "/t",
+            "REG_SZ",
+            "/d",
+            app_path,
+            "/f",
+        ),
         capture_output=True,
         text=True,
     )
     if completed.returncode != 0:
-        raise RegistryError(f"{key}: could not write the Run key: {completed.stderr.strip()}")
+        raise RegistryError(
+            f"{key}: could not write the Run key: {completed.stderr.strip()}"
+        )
 
 
 def _converge_xdg(entry: Mapping[str, jsonio.JSON], enabled: bool) -> None:
@@ -495,7 +511,9 @@ def _entry_for(
     return None
 
 
-def resolve(entries: Sequence[Mapping[str, jsonio.JSON]], names: Sequence[str]) -> list[State]:
+def resolve(
+    entries: Sequence[Mapping[str, jsonio.JSON]], names: Sequence[str]
+) -> list[State]:
     """Return the states of ``names``, failing on a name the registry lacks."""
     by_key = {_text(entry, "key"): entry for entry in entries}
     if not names:
@@ -510,7 +528,9 @@ def resolve(entries: Sequence[Mapping[str, jsonio.JSON]], names: Sequence[str]) 
 
 
 """The actions ``run`` accepts, each mapped to the work it does."""
-_ACTIONS: dict[str, Callable[[Sequence[Mapping[str, jsonio.JSON]], Sequence[str]], int]] = {}
+_ACTIONS: dict[
+    str, Callable[[Sequence[Mapping[str, jsonio.JSON]], Sequence[str]], int]
+] = {}
 
 
 def _emit(state_value: State, json_output: bool) -> None:
@@ -528,7 +548,9 @@ def _emit(state_value: State, json_output: bool) -> None:
             )
         )
         return
-    declared = "manual" if state_value.kind == _MANUAL else str(state_value.declared).lower()
+    declared = (
+        "manual" if state_value.kind == _MANUAL else str(state_value.declared).lower()
+    )
     console.say(
         f"{state_value.key} — declared={declared} actual={state_value.actual}",
         label="autostart",
@@ -556,7 +578,9 @@ def _action_status(
     return 0
 
 
-def _with_declaration(entry: Mapping[str, jsonio.JSON], enabled: bool) -> dict[str, jsonio.JSON]:
+def _with_declaration(
+    entry: Mapping[str, jsonio.JSON], enabled: bool
+) -> dict[str, jsonio.JSON]:
     """Return a copy of the entry whose declaration is ``enabled``.
 
     WHY override: ``enable`` and ``disable`` are one-off redirections of the

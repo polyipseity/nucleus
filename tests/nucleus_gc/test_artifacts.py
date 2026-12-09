@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from nucleus.core.command import command_argv
 from nucleus_gc import artifacts, console
 from tests.nucleus_gc.stub import Recorder
 
@@ -151,7 +152,7 @@ def test_vm_step_removes_leftovers_and_delegates(
     assert artifacts.vm_artifacts(vm_repo, dry_run=False, data=True) == 0
     names = {path.name for path in removal.paths}
     assert names == {"Packer", ".tmpbuild"}
-    assert recorded == [(str(vm_repo / "scripts" / "vm.sh"), "gc", "--gc-data")]
+    assert recorded == [command_argv(vm_repo / "src", "vm", "gc", "--gc-data")]
     out = capsys.readouterr()
     assert "removed temporary VM Packer directory 'UTM/Packer'" in out.out
     assert "removing stale Packer temporary build directory: UTM/.tmpbuild" in out.err
@@ -167,13 +168,24 @@ def test_vm_step_dry_run_passes_the_flag(
     )
     assert artifacts.vm_artifacts(vm_repo, dry_run=True, data=False) == 0
     assert removal.calls == []
-    assert recorded == [(str(vm_repo / "scripts" / "vm.sh"), "gc", "--dry-run")]
+    assert recorded == [command_argv(vm_repo / "src", "vm", "gc", "--dry-run")]
 
 
-def test_vm_step_requires_the_command(
-    vm_home: Path, vm_repo: Path, removal: Recorder, capsys: pytest.CaptureFixture[str]
+def test_vm_step_runs_the_local_removals_without_a_forwarder(
+    vm_home: Path,
+    vm_repo: Path,
+    removal: Recorder,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """A checkout without ``vm.sh`` reports it after the local removals."""
+    """An absent shell forwarder no longer skips the step after the local removals."""
     (vm_repo / "scripts" / "vm.sh").unlink()
-    assert artifacts.vm_artifacts(vm_repo, dry_run=False, data=False) == 1
-    assert "vm.sh not found" in capsys.readouterr().err
+    recorded: list[tuple[str, ...]] = []
+    monkeypatch.setattr(
+        artifacts.runner, "forward", lambda argv: recorded.append(tuple(argv)) or 0
+    )
+    assert artifacts.vm_artifacts(vm_repo, dry_run=False, data=False) == 0
+    names = {path.name for path in removal.paths}
+    assert names == {"Packer", ".tmpbuild"}
+    assert recorded == [command_argv(vm_repo / "src", "vm", "gc")]
+    assert "vm.sh not found" not in capsys.readouterr().err

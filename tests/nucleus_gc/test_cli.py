@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from nucleus import Invocation
+from nucleus.core.command import command_argv
 from nucleus_gc import artifacts, cli, console, context, graveyard
 
 """Public API of this test module (empty)."""
@@ -29,14 +30,12 @@ def _recorder(recorded: list[tuple[str, ...]]):
 
 
 @pytest.mark.parametrize("token", ("-h", "--help"))
-def test_help_prints_the_shell_usage(
-    capsys: pytest.CaptureFixture[str], token: str
-) -> None:
-    """``--help`` prints the captured shell usage byte for byte and exits 0."""
+def test_help_prints_the_usage(capsys: pytest.CaptureFixture[str], token: str) -> None:
+    """``--help`` prints the full usage block to stdout and exits 0."""
     assert cli.main(_invocation(token)) == 0
     assert capsys.readouterr().out == cli._USAGE
     assert cli._USAGE.startswith(
-        "usage: gc.sh [options] | --list-logs [--scope <user|system>]\n"
+        "usage: nucleus gc [options] | --list-logs [--scope <user|system>]\n"
     )
 
 
@@ -73,22 +72,23 @@ def test_logs_delegation(
     arguments: tuple[str, ...],
     expected: tuple[str, ...],
 ) -> None:
-    """The logs entry point receives the shell's argument shape."""
+    """The logs entry point receives the command and its forwarded arguments."""
     recorded: list[tuple[str, ...]] = []
     monkeypatch.setattr(cli.runner, "forward", _recorder(recorded))
     assert cli.main(_invocation(*arguments)) == 0
-    assert recorded == [(str(repo / "scripts" / "logs.sh"), *expected)]
+    assert recorded == [command_argv(repo / "src", "logs", *expected)]
 
 
-def test_logs_entry_honours_the_seam(
+def test_logs_delegation_ignores_the_retired_bin_variable(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """``NUCLEUS_LOGS_BIN`` substitutes the resolved entry point."""
+    """The retired ``NUCLEUS_LOGS_BIN`` override cannot redirect the delegation."""
     monkeypatch.setenv("NUCLEUS_LOGS_BIN", "/stub/logs")
     recorded: list[tuple[str, ...]] = []
     monkeypatch.setattr(cli.runner, "forward", _recorder(recorded))
     assert cli.main(_invocation("logs")) == 0
-    assert recorded == [("/stub/logs", "gc")]
+    assert recorded == [command_argv(repo / "src", "logs", "gc")]
+    assert "/stub/logs" not in recorded[0]
 
 
 def test_cleanup_nix_help_prints_usage(capsys: pytest.CaptureFixture[str]) -> None:
@@ -139,9 +139,7 @@ def test_preferences_forwards_the_domains(monkeypatch: pytest.MonkeyPatch) -> No
     monkeypatch.setattr(
         cli.purge_preferences, "run", lambda _argv: calls.append("purge") or 0
     )
-    monkeypatch.setattr(
-        cli.services_menu, "refresh", lambda: calls.append("refresh")
-    )
+    monkeypatch.setattr(cli.services_menu, "refresh", lambda: calls.append("refresh"))
 
     assert cli.main(_invocation("preferences", "com.example.one com.example.two")) == 0
 

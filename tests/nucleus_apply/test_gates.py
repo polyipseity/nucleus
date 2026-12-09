@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from nucleus.core import jsonio, process
+from nucleus.core.command import command_argv
 from nucleus_apply import gates
 from nucleus_apply.console import ApplyError
 
@@ -180,7 +181,7 @@ def test_launchd_reports_an_unexpected_probe_failure(
 def test_repair_starts_only_the_unloaded_targets(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A loaded target is left alone; an unloaded one is started through svc."""
+    """A loaded target is left alone; an unloaded one is started through the helper."""
     monkeypatch.setattr(gates, "_registry", lambda root: _registry())
     monkeypatch.setattr(
         gates,
@@ -195,7 +196,7 @@ def test_repair_starts_only_the_unloaded_targets(
     )
     gates.repair(tmp_path, "MacBook", ("caddy", "cloud-mount@home", "cloud-mount@home"))
     assert started == [
-        (str(tmp_path / "scripts" / "svc.sh"), "start", "cloud-mount@home")
+        command_argv(tmp_path / "src", "svc", "start", "cloud-mount@home")
     ]
 
 

@@ -134,9 +134,9 @@ def machine_age_key_path(root: Path) -> Path:
 def config_path() -> Path:
     """Return the runtime config file ``nucleus-config`` reads and writes.
 
-    WHY the same relative path on every host: ``nucleus_config.store`` and
-    ``scripts/config.ps1`` pin one canonical location so automation that reads
-    the documented path finds the file on macOS, NixOS, and Windows alike, and
+    WHY the same relative path on every host: ``nucleus_config.store`` pins one
+    canonical location with ``CONFIG_RELATIVE``, so automation that reads the
+    documented path finds the file on macOS, NixOS, and Windows alike, and
     ``nucleus_apply.history.limit`` reads the same one.
     """
     return Path.home() / _CONFIG_RELATIVE

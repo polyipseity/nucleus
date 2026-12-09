@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import cast
 
 from nucleus.core import jsonio, process
+from nucleus.core.command import command_argv
 from nucleus_apply import console
 from nucleus_apply.console import ApplyError
 
@@ -38,10 +39,16 @@ def clear(root: Path, host: str) -> tuple[str, ...]:
         ApplyError: When the enable pass or the target listing fails.
     """
     registry = root / "src" / "modules" / "services.json"
-    svc = root / "scripts" / "svc.sh"
     enable = root / "src" / "scripts" / "services" / "managed-services-enable.sh"
     enabled = process.run(
-        ("bash", str(enable), str(registry), host, str(svc)), check=False
+        (
+            "bash",
+            str(enable),
+            str(registry),
+            host,
+            *command_argv(root / "src", "svc"),
+        ),
+        check=False,
     )
     if not enabled.ok:
         console.die(
@@ -84,7 +91,7 @@ def repair(root: Path, host: str, targets: Sequence[str]) -> None:
         if not _loaded(entry, target):
             console.say(f"starting {target} after rebuild", label=_LABEL)
             started = process.run(
-                (str(root / "scripts" / "svc.sh"), "start", target), check=False
+                command_argv(root / "src", "svc", "start", target), check=False
             )
             if not started.ok:
                 console.die(f"could not start {target} after rebuild", label=_LABEL)

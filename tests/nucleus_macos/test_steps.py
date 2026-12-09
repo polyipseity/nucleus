@@ -581,7 +581,9 @@ def test_charge_limit_runs_maintain_as_the_console_user(
     monkeypatch.setattr(charge_limit, "_battery_cli", lambda: cli)
     recorded: list[tuple[str, ...]] = []
 
-    def fake_run(argv: Sequence[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+    def fake_run(
+        argv: Sequence[str], **_kwargs: object
+    ) -> subprocess.CompletedProcess[str]:
         """Record one child invocation and report success."""
         recorded.append(tuple(argv))
         return answer(argv, 0, "")

@@ -29,7 +29,7 @@ def _replicas(*entries: dict[str, object]) -> dict[str, object]:
 def test_reset_help_prints_the_usage(capsys: pytest.CaptureFixture[str]) -> None:
     """The subcommand parser shows the shared usage text and stops."""
     assert _run("reset", "-h") == 0
-    assert capsys.readouterr().out.startswith("usage: cloud.sh ")
+    assert capsys.readouterr().out.startswith("usage: nucleus cloud ")
 
 
 def test_reset_rejects_an_unknown_argument(

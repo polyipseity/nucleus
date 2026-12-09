@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 
+from nucleus.core.command import command_argv
 from nucleus_apply import console, env, stream
 
 """Public API of this module."""
@@ -51,21 +52,15 @@ class _Steps:
         if not enabled:
             console.say("--no-ai-sync set; skipping post-apply model sync", label="ai")
             return
-        script = self.root / "scripts" / "ai.sh"
-        if not script.is_file():
-            console.say(
-                f"scripts/ai.sh not found at {script}; skipping model sync", label="ai"
-            )
-            return
         if shutil.which("ollama") is None:
             console.say(
                 "ollama not found in PATH; skipping post-apply model sync", label="ai"
             )
             return
         console.say("running post-apply AI model sync...", label="ai")
-        if not self._logged(script, "sync"):
+        if not self._logged(self._command("ai", "sync")):
             console.warn(
-                "ai.sh sync exited with an error; model sync incomplete "
+                "nucleus ai sync exited with an error; model sync incomplete "
                 "(system apply succeeded)",
                 label="ai",
             )
@@ -80,13 +75,6 @@ class _Steps:
                 label="replica-sync",
             )
             return
-        script = self.root / "scripts" / "cloud.sh"
-        if not script.is_file():
-            console.say(
-                f"scripts/cloud.sh not found at {script}; skipping replica sync",
-                label="replica-sync",
-            )
-            return
         if shutil.which("rclone") is None:
             console.say(
                 "rclone not found in PATH; skipping post-apply replica sync",
@@ -94,9 +82,9 @@ class _Steps:
             )
             return
         console.say("running post-apply replica sync...", label="replica-sync")
-        if not self._logged(script, "sync"):
+        if not self._logged(self._command("cloud", "sync")):
             console.warn(
-                "cloud.sh sync exited with an error; replica sync incomplete "
+                "nucleus cloud sync exited with an error; replica sync incomplete "
                 "(system apply succeeded)",
                 label="replica-sync",
             )
@@ -104,20 +92,13 @@ class _Steps:
 
     def vm(self, *, setup: bool, sync: bool) -> None:
         """Provision the VMs, or refresh their shared config after a successful rebuild."""
-        script = self.root / "scripts" / "vm.sh"
-        if not script.is_file():
-            console.say(
-                f"scripts/vm.sh not found at {script}; skipping post-apply VM step",
-                label="nucleus-vm",
-            )
-            return
         if setup:
             console.say(
                 "running post-apply VM provisioning (setup)...", label="nucleus-vm"
             )
-            if not self._logged(script, "setup", "--accept-gsi-license"):
+            if not self._logged(self._command("vm", "setup", "--accept-gsi-license")):
                 console.warn(
-                    "vm.sh setup exited with an error; VM setup incomplete "
+                    "nucleus vm setup exited with an error; VM setup incomplete "
                     "(system apply succeeded)",
                     label="nucleus-vm",
                 )
@@ -132,9 +113,9 @@ class _Steps:
         console.say(
             "running post-apply VM config refresh (sync)...", label="nucleus-vm"
         )
-        if not self._logged(script, "sync"):
+        if not self._logged(self._command("vm", "sync")):
             console.warn(
-                "vm.sh sync exited with an error; VM sync incomplete "
+                "nucleus vm sync exited with an error; VM sync incomplete "
                 "(system apply succeeded)",
                 label="nucleus-vm",
             )
@@ -142,17 +123,11 @@ class _Steps:
 
     def gc(self) -> None:
         """Collect caches and generations so a rebuild does not leave them to pile up."""
-        script = self.root / "scripts" / "gc.sh"
-        if not script.is_file():
-            console.say(
-                f"scripts/gc.sh not found at {script}; skipping garbage collection",
-                label="gc",
-            )
-            return
         console.say("running post-apply garbage collection...", label="gc")
-        if not self._logged(script):
+        if not self._logged(self._command("gc")):
             console.warn(
-                "gc.sh exited with an error; GC incomplete (system apply succeeded)",
+                "nucleus gc exited with an error; GC incomplete "
+                "(system apply succeeded)",
                 label="gc",
             )
             self.failed.append("gc")
@@ -168,16 +143,13 @@ class _Steps:
         print(manual.read_text(encoding="utf-8"), end="")
         print()
 
-    def _logged(self, script: Path, *arguments: str) -> bool:
+    def _command(self, command: str, *arguments: str) -> tuple[str, ...]:
+        """Return the child argv that runs one nucleus command from this checkout."""
+        return command_argv(self.root / "src", command, *arguments)
+
+    def _logged(self, argv: tuple[str, ...]) -> bool:
         """Run one step whose output also lands in the apply log file."""
-        return (
-            stream.tee(
-                ("bash", str(script), *arguments),
-                log=self._log_file(),
-                env=self._environment(),
-            )
-            == 0
-        )
+        return stream.tee(argv, log=self._log_file(), env=self._environment()) == 0
 
     def _environment(self) -> dict[str, str]:
         """Return this process's environment with the live checkout recorded."""

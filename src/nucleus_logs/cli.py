@@ -17,7 +17,7 @@ from nucleus_logs.options import Options
 __all__ = ("main",)
 
 """The usage text, byte-identical to the text the shell entry point printed."""
-_USAGE = """usage: logs.sh <subcommand> [options] | --list-logs [--scope <user|system>]
+_USAGE = """usage: nucleus logs <subcommand> [options] | --list-logs [--scope <user|system>]
   Append, inspect, rotate, and expire nucleus JSONL event logs.
   append <log-name>                      Append one JSON event object read from stdin.
   expire [--scope <user|system>]         Delete archives older than the expiry.

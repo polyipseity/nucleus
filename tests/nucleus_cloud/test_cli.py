@@ -24,11 +24,13 @@ def test_help_prints_the_shell_text_and_exits_zero(
     """``--help`` prints the 30-line contract with no registry read."""
     assert _run("--help") == 0
     captured = capsys.readouterr()
-    assert captured.out.startswith("usage: cloud.sh setup|reset|sync|status|restart")
+    assert captured.out.startswith(
+        "usage: nucleus cloud setup|reset|sync|status|restart"
+    )
     assert len(captured.out.splitlines()) == 30
     assert captured.err == ""
     assert _run("-h") == 0
-    assert capsys.readouterr().out.startswith("usage: cloud.sh ")
+    assert capsys.readouterr().out.startswith("usage: nucleus cloud ")
 
 
 def test_no_arguments_and_the_help_word_print_the_usage(
@@ -38,7 +40,7 @@ def test_no_arguments_and_the_help_word_print_the_usage(
     assert _run() == 0
     assert capsys.readouterr().out == usage.TEXT
     assert _run("help") == 0
-    assert capsys.readouterr().out.startswith("usage: cloud.sh ")
+    assert capsys.readouterr().out.startswith("usage: nucleus cloud ")
 
 
 def test_unsupported_subcommand_reports_it_and_repeats_the_usage(

@@ -16,7 +16,7 @@ from nucleus_config import console, store
 __all__ = ("main",)
 
 """The usage text, byte-identical to the text the shell entry point printed."""
-_USAGE = """usage: config.sh [-h|--help] get [<section.key>]|set <section.key> <value>|list [--json]
+_USAGE = """usage: nucleus config [-h|--help] get [<section.key>]|set <section.key> <value>|list [--json]
   Manage runtime configuration for nucleus services.
   get [<section.key>]       Print config value(s). Omit key to dump all.
   set <section.key> <val>   Set a config key (value is JSON-typed).

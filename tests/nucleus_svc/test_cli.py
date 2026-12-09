@@ -48,11 +48,11 @@ def test_help_prints_the_shell_text_and_exits_zero(
     """``--help`` prints the 39-line contract with no registry read."""
     assert _run("--help") == 0
     captured = capsys.readouterr()
-    assert captured.out.startswith("usage: svc.sh list|status|")
+    assert captured.out.startswith("usage: nucleus svc list|status|")
     assert len(captured.out.splitlines()) == 39
     assert captured.err == ""
     assert _run("-h") == 0
-    assert capsys.readouterr().out.startswith("usage: svc.sh ")
+    assert capsys.readouterr().out.startswith("usage: nucleus svc ")
 
 
 def test_unsupported_argument_reports_it_and_the_usage(
@@ -62,7 +62,7 @@ def test_unsupported_argument_reports_it_and_the_usage(
     assert _run("--nope") == 1
     captured = capsys.readouterr()
     assert captured.err.startswith("svc: error: unsupported argument '--nope'\n")
-    assert "usage: svc.sh " in captured.err
+    assert "usage: nucleus svc " in captured.err
 
 
 def test_missing_action_reports_it_and_the_usage(
@@ -72,7 +72,7 @@ def test_missing_action_reports_it_and_the_usage(
     assert _run("--json") == 1
     captured = capsys.readouterr()
     assert "missing action (list, status, start, stop" in captured.err
-    assert "usage: svc.sh " in captured.err
+    assert "usage: nucleus svc " in captured.err
 
 
 @pytest.mark.parametrize(

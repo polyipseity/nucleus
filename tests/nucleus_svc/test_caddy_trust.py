@@ -47,7 +47,7 @@ def test_an_unreadable_registry_falls_back_to_the_loopback_endpoint(
 
 
 def test_the_sudo_path_elevates_with_the_live_path(
-    monkeypatch: pytest.MonkeyPatch
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """An elevated child without the caller's PATH cannot find caddy."""
     _no_sleep(monkeypatch)
@@ -77,7 +77,7 @@ def test_the_sudo_path_elevates_with_the_live_path(
 
 
 def test_the_retry_budget_is_spent_before_reporting_failure(
-    monkeypatch: pytest.MonkeyPatch
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A proxy that never answers must not loop forever."""
     _no_sleep(monkeypatch)
@@ -103,6 +103,7 @@ def test_a_sudo_run_recovers_the_proxy_then_retries(
     monkeypatch.setattr(caddy_trust.shutil, "which", lambda _name: "/bin/caddy")
     monkeypatch.setattr(caddy_trust, "admin_address", lambda: "127.0.0.1:2019")
     attempts: list[str] = []
+
     def trust(mode: str, _address: str, *, label: str) -> bool:
         """Fail the first time, succeed once the proxy is back."""
         assert label == "caddy-trust"

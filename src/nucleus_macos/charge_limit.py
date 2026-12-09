@@ -109,7 +109,15 @@ def run(argv: Sequence[str]) -> int:
     # forever. The status is still checked, and the helper logs to its own file
     # for post-failure detail.
     completed = subprocess.run(
-        ("/usr/bin/sudo", "-H", "-u", user, str(cli), "maintain", str(CHARGE_LIMIT_PERCENT)),
+        (
+            "/usr/bin/sudo",
+            "-H",
+            "-u",
+            user,
+            str(cli),
+            "maintain",
+            str(CHARGE_LIMIT_PERCENT),
+        ),
         stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,

@@ -12,6 +12,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from nucleus import Invocation
+from nucleus.core.command import command_argv
 from nucleus_bootstrap.posix import merge_nix_config
 from nucleus_gc import (
     artifacts,
@@ -33,7 +34,7 @@ from nucleus_macos import purge_preferences, services_menu
 __all__ = ("main",)
 
 """The usage text, byte-identical to the text the shell entry point printed."""
-_USAGE = """usage: gc.sh [options] | --list-logs [--scope <user|system>]
+_USAGE = """usage: nucleus gc [options] | --list-logs [--scope <user|system>]
   -h|--help                           Show usage.
   --list-logs                         Print known nucleus-logs names, one per line.
   --tool-cache-gc|--no-tool-cache-gc  Control bun/cargo/rustc/uv cache gc (default: --tool-cache-gc).
@@ -146,8 +147,7 @@ def _dispatch(arguments: Sequence[str]) -> int:
 def _delegate_logs(arguments: Sequence[str]) -> int:
     """Hand ``arguments`` to the logs command and return its status."""
     root = context.repository_root()
-    entry = os.environ.get("NUCLEUS_LOGS_BIN") or str(root / "scripts" / "logs.sh")
-    return runner.forward((entry, *arguments))
+    return runner.forward(command_argv(root / "src", "logs", *arguments))
 
 
 def _nix_store() -> int:
@@ -167,9 +167,7 @@ def _nix_store() -> int:
     if profile is None:
         console.say("no system profile found; skipping system generation expiry")
     else:
-        status = nixgc.expire_generations(
-            profile, system_keep, expiry, dry_run=False
-        )
+        status = nixgc.expire_generations(profile, system_keep, expiry, dry_run=False)
         if status:
             return status
     return nixgc.collect_garbage(store_expiry)
@@ -405,7 +403,6 @@ def _dispatch_user(root: Path, arguments: Sequence[str]) -> int:
             f"NUCLEUS_REPO_ROOT={root}",
             f"REPO_ROOT={root}",
             f"NIX_CONFIG={os.environ.get('NIX_CONFIG', '')}",
-            str(root / "scripts" / "gc.sh"),
-            *arguments,
+            *command_argv(root / "src", "gc", *arguments),
         )
     )

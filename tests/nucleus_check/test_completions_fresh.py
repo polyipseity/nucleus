@@ -157,7 +157,9 @@ def test_a_stale_generated_file_fails(
     _write(root / "src/modules/completions/zsh/_nucleus-demo", "#compdef stale\n")
     stub_run(
         monkeypatch,
-        completed(1, stderr="gen-completions: error: generated completions are stale\n"),
+        completed(
+            1, stderr="gen-completions: error: generated completions are stale\n"
+        ),
     )
 
     assert completions_fresh.run(_context(root), ()) == 1

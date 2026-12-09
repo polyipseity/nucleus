@@ -23,15 +23,14 @@ def _invoke(
 
 
 @pytest.mark.parametrize("token", ("-h", "--help", "help"))
-def test_help_prints_the_shell_usage(
-    capsys: pytest.CaptureFixture[str], token: str
-) -> None:
-    """Every help spelling prints the captured shell usage and exits 0."""
+def test_help_prints_the_usage(capsys: pytest.CaptureFixture[str], token: str) -> None:
+    """Every help spelling prints the full usage block to stdout and exits 0."""
     assert _invoke([token]) == 0
     out = capsys.readouterr().out
     assert out == cli._USAGE
     assert out.startswith(
-        "usage: logs.sh <subcommand> [options] | --list-logs [--scope <user|system>]\n"
+        "usage: nucleus logs <subcommand> [options] | --list-logs [--scope "
+        "<user|system>]\n"
     )
     assert out.endswith("  -h|--help                Show usage.\n")
 

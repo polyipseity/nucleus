@@ -94,7 +94,9 @@ def test_converge_writes_the_visible_value_as_the_console_user(
     monkeypatch.setattr(menu_bar, "_console_user", lambda: ("demo", 501))
     recorder = _Recorder()
     monkeypatch.setattr(menu_bar.subprocess, "run", recorder)
-    entry = menu_bar.load(_registry(tmp_path, {"demo": _defaults_entry(visible=True)}))[0]
+    entry = menu_bar.load(_registry(tmp_path, {"demo": _defaults_entry(visible=True)}))[
+        0
+    ]
 
     menu_bar.converge(entry, root=tmp_path)
 
@@ -114,9 +116,9 @@ def test_a_hidden_icon_writes_the_hidden_value(
     monkeypatch.setattr(menu_bar, "_console_user", lambda: ("demo", 501))
     recorder = _Recorder()
     monkeypatch.setattr(menu_bar.subprocess, "run", recorder)
-    entry = menu_bar.load(_registry(tmp_path, {"demo": _defaults_entry(visible=False)}))[
-        0
-    ]
+    entry = menu_bar.load(
+        _registry(tmp_path, {"demo": _defaults_entry(visible=False)})
+    )[0]
 
     menu_bar.converge(entry, root=tmp_path)
 
@@ -131,9 +133,7 @@ def test_a_manual_entry_is_reported_and_counted_as_converged(
     monkeypatch.setenv("NUCLEUS_HOST", "MacBook")
     manual = {
         "displayName": "Hand",
-        "hosts": {
-            "MacBook": {"statusIcon": {"kind": "manual", "iconVisible": True}}
-        },
+        "hosts": {"MacBook": {"statusIcon": {"kind": "manual", "iconVisible": True}}},
     }
     root = _registry(tmp_path, {"hand": manual})
 
@@ -284,9 +284,7 @@ def test_an_unknown_app_exits_non_zero(
     monkeypatch.setenv("NUCLEUS_HOST", "MacBook")
     manual = {
         "displayName": "Test App",
-        "hosts": {
-            "MacBook": {"statusIcon": {"kind": "manual", "iconVisible": False}}
-        },
+        "hosts": {"MacBook": {"statusIcon": {"kind": "manual", "iconVisible": False}}},
     }
     root = _registry(tmp_path, {"TestApp": manual})
 
