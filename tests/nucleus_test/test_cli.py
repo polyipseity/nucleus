@@ -10,8 +10,8 @@ from nucleus_test import cli
 """Public API of this test module (empty)."""
 __all__ = ()
 
-"""The usage text a caller read before the port, which must not change."""
-_SHELL_USAGE = """usage: test.sh [-h|--help] [-q|--quiet] [--fail-fast|--no-fail-fast] [--verbose[=<ids>]] [--no-verbose] [--only-steps=<ids>] [--list-steps]
+"""The usage text the command prints, which callers script against."""
+_USAGE = """usage: nucleus test [-h|--help] [-q|--quiet] [--fail-fast|--no-fail-fast] [--verbose[=<ids>]] [--no-verbose] [--only-steps=<ids>] [--list-steps]
   Run the repository test suite. With --quiet, suppress success/progress output across applicable steps (failures always shown). With --verbose, stream all step output (default: headers + summaries only). --verbose=<ids> streams only the specified comma-separated step IDs. --fail-fast exits immediately on first failure (default); --no-fail-fast accumulates all failures. --only-steps=<ids> runs only the steps with the given comma-separated IDs. --list-steps prints registered step IDs.
 """
 
@@ -28,13 +28,13 @@ def _invocation(
 def test_help_prints_the_caller_facing_text(capsys: pytest.CaptureFixture[str]) -> None:
     """``--help`` prints the documented usage byte for byte and exits 0."""
     assert cli.main(_invocation("--help")) == 0
-    assert capsys.readouterr().out == _SHELL_USAGE
+    assert capsys.readouterr().out == _USAGE
 
 
 def test_short_help_matches_the_long_form(capsys: pytest.CaptureFixture[str]) -> None:
     """``-h`` is the same request as ``--help``."""
     assert cli.main(_invocation("-h")) == 0
-    assert capsys.readouterr().out == _SHELL_USAGE
+    assert capsys.readouterr().out == _USAGE
 
 
 def test_list_steps_prints_every_id_in_order(
@@ -58,7 +58,7 @@ def test_unknown_argument_exits_one_with_the_usage(
     captured = capsys.readouterr()
     assert captured.out == ""
     assert (
-        captured.err == f"test: error: unsupported argument '--bogus'\n{_SHELL_USAGE}"
+        captured.err == f"test: error: unsupported argument '--bogus'\n{_USAGE}"
     )
 
 
@@ -193,7 +193,7 @@ def test_help_wins_over_a_malformed_timeout(
     monkeypatch.setenv("NUCLEUS_STEP_TIMEOUT", "soon")
 
     assert cli.main(_invocation("--help")) == 0
-    assert capsys.readouterr().out == _SHELL_USAGE
+    assert capsys.readouterr().out == _USAGE
 
 
 def test_a_pre_command_conflict_resolves_to_the_positive_flag() -> None:

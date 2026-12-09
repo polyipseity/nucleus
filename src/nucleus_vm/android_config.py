@@ -228,7 +228,7 @@ def _steps(arguments: Sequence[str]) -> list[str] | None:
 
 def _usage(stream: TextIO) -> None:
     """Write the shell's ``usage`` text, which a caller mistake repeated on stderr."""
-    stream.write(f"usage: android-config.sh <vm-name> <vm-index> [options]\n{USAGE}")
+    stream.write(f"usage: nucleus vm android-config <vm-name> <vm-index> [options]\n{USAGE}")
 
 
 def _refuse(message: str) -> NoReturn:

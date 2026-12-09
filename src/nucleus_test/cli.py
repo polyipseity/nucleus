@@ -39,11 +39,12 @@ _COMMAND = "test"
 
 """The usage line and description printed for ``--help`` and a usage error.
 
-The usage line keeps the ``test.sh`` program name the shell runner printed, and
-the description is its text unchanged, because a caller scripting against that
-output must keep reading the same bytes.
+The description is the text the shell runner printed, unchanged, because a
+caller scripting against that output must keep reading the same bytes. The usage
+line names the command instead: the ``test.sh`` entry point it used to name is
+gone, so no caller can be reading that spelling.
 """
-_USAGE = """usage: test.sh [-h|--help] [-q|--quiet] [--fail-fast|--no-fail-fast] [--verbose[=<ids>]] [--no-verbose] [--only-steps=<ids>] [--list-steps]
+_USAGE = """usage: nucleus test [-h|--help] [-q|--quiet] [--fail-fast|--no-fail-fast] [--verbose[=<ids>]] [--no-verbose] [--only-steps=<ids>] [--list-steps]
   Run the repository test suite. With --quiet, suppress success/progress output across applicable steps (failures always shown). With --verbose, stream all step output (default: headers + summaries only). --verbose=<ids> streams only the specified comma-separated step IDs. --fail-fast exits immediately on first failure (default); --no-fail-fast accumulates all failures. --only-steps=<ids> runs only the steps with the given comma-separated IDs. --list-steps prints registered step IDs.
 """
 
