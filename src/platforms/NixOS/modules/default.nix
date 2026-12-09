@@ -2,16 +2,11 @@
 {
   config,
   lib,
+  nucleusApps,
   pkgs,
   ...
 }:
 let
-  sccacheGc = pkgs.writeNucleusShellApplication {
-    name = "sccache-gc";
-    runtimeInputs = [ pkgs.sccache ];
-    scriptName = "src/scripts/services/sccache-gc";
-  };
-
   hermesBackupFull = pkgs.writeNucleusShellApplication {
     name = "hermes-backup-full";
     scriptName = "src/scripts/agents/hermes-backup";
@@ -230,7 +225,7 @@ lib.mkIf pkgs.stdenv.hostPlatform.isLinux {
     };
     Service = {
       Type = "oneshot";
-      ExecStart = "${sccacheGc}/bin/nucleus-sccache-gc";
+      ExecStart = "${nucleusApps.nucleus-gc}/bin/nucleus-gc sccache";
     };
   };
 

@@ -12,6 +12,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from nucleus import Invocation
+from nucleus_bootstrap.posix import merge_nix_config
 from nucleus_gc import (
     artifacts,
     caches,
@@ -49,12 +50,15 @@ _USAGE = """usage: gc.sh [options] | --list-logs [--scope <user|system>]
   --vm-data-gc|--no-vm-data-gc        Also GC data/ writable disks during VM gc (default: --no-vm-data-gc).
   --log-gc|--no-log-gc                Control log rotation (default: --log-gc).
   cleanup-nix [--dry-run]             Remove stale Nix build result symlinks.
+  ds-store                            Remove every .DS_Store file under ~/dev.
+  nix-store                           Prune system generations, then collect the Nix store.
   graveyard                           Report the rip2 graveyard path, entry count, total bytes, and oldest entry; deletes nothing.
   logs [<subcommand>] [options]       Rotate and expire managed logs via nucleus-logs; defaults to 'gc'.
   --compress <true|false>             logs: compress rotated archives (forwarded).
   --harness <name>                    logs: filter show by harness (forwarded).
   --json                              logs: emit JSON where supported (forwarded).
   --kind <kind>                       logs: filter show by kind (forwarded).
+  sccache                             Stop the compiler cache server and clear its directory.
   --lines <count>                     logs: tail line count (forwarded).
   --log <name>                        logs: label/stats log name (forwarded).
   --max-files <count>                 logs: rotated archives to keep (forwarded).
@@ -83,7 +87,17 @@ _SYSTEM_PROFILES = (
 )
 
 """The subcommand words the shell dispatched before parsing any flag."""
-_SUBCOMMANDS = frozenset({"cleanup-nix", "graveyard", "logs", "preferences"})
+_SUBCOMMANDS = frozenset(
+    {
+        "cleanup-nix",
+        "ds-store",
+        "graveyard",
+        "logs",
+        "nix-store",
+        "preferences",
+        "sccache",
+    }
+)
 
 
 def main(invocation: Invocation) -> int:
@@ -113,6 +127,16 @@ def _dispatch(arguments: Sequence[str]) -> int:
             return _delegate_logs(rest)
         case "cleanup-nix":
             return _cleanup_nix(rest)
+        case "ds-store":
+            caches.ds_store()
+            console.done()
+            return 0
+        case "nix-store":
+            return _nix_store()
+        case "sccache":
+            caches.sccache()
+            console.done()
+            return 0
         case "preferences":
             return _preferences(rest)
         case _:
@@ -124,6 +148,31 @@ def _delegate_logs(arguments: Sequence[str]) -> int:
     root = context.repository_root()
     entry = os.environ.get("NUCLEUS_LOGS_BIN") or str(root / "scripts" / "logs.sh")
     return runner.forward((entry, *arguments))
+
+
+def _nix_store() -> int:
+    """Prune system profile generations, then collect the store with a bound.
+
+    ``min-free = 0`` keeps Nix from starting its own collection on a full disk,
+    which would hold the store lock and stall every other Nix command.
+    """
+    os.environ.setdefault("NIX_CONFIG", merge_nix_config())
+    expiry = os.environ.get("NUCLEUS_GC_EXPIRY") or "7d"
+    store_expiry = os.environ.get("NUCLEUS_GC_NIX_EXPIRY") or expiry
+    keep = os.environ.get("NUCLEUS_GC_GENERATIONS_KEEP") or "7"
+    system_keep = os.environ.get("NUCLEUS_GC_SYSTEM_GENERATIONS_KEEP") or keep
+    profile = next(
+        (candidate for candidate in _SYSTEM_PROFILES if candidate.exists()), None
+    )
+    if profile is None:
+        console.say("no system profile found; skipping system generation expiry")
+    else:
+        status = nixgc.expire_generations(
+            profile, system_keep, expiry, dry_run=False
+        )
+        if status:
+            return status
+    return nixgc.collect_garbage(store_expiry)
 
 
 def _cleanup_nix(arguments: Sequence[str]) -> int:

@@ -52,11 +52,11 @@ let
   userHome = config.users.users.${username}.home;
   userGroup = config.users.users.${username}.group;
 
-  gcApps = import ../../modules/gc-activations.nix { inherit pkgs; };
-  inherit (gcApps)
-    logGc
-    nixStoreGc
+  inherit (import ../../modules/gc-activations.nix { inherit nucleusApps; })
     gcWeekly
+    logGcSystem
+    logGcUser
+    nixStoreGc
     ;
 in
 {
@@ -140,7 +140,7 @@ in
     description = "Daily system log rotation for nucleus services";
     serviceConfig = {
       Type = "oneshot";
-      ExecStart = "${logGc}/bin/nucleus-log-gc system";
+      ExecStart = "${logGcSystem}";
       Environment = [
         "NUCLEUS_LOG_EXPIRY=${config.nucleus.logging.rotation.expiry}"
       ];
@@ -161,7 +161,7 @@ in
     description = "Daily user log rotation for nucleus services";
     serviceConfig = {
       Type = "oneshot";
-      ExecStart = "${logGc}/bin/nucleus-log-gc user";
+      ExecStart = "${logGcUser}";
       Environment = [
         "NUCLEUS_LOG_EXPIRY=${config.nucleus.logging.rotation.expiry}"
       ];
@@ -182,7 +182,7 @@ in
     description = "Daily Nix store garbage collection";
     serviceConfig = {
       Type = "oneshot";
-      ExecStart = "${nixStoreGc}/bin/nucleus-nix-store-gc";
+      ExecStart = "${nixStoreGc}";
       Environment = [
         "NUCLEUS_GC_EXPIRY=${config.modules.gc.expiry}"
         "NUCLEUS_GC_NIX_EXPIRY=${config.modules.gc.nixStoreExpiry}"
@@ -206,7 +206,7 @@ in
     description = "Weekly garbage collection (VM, build, cache artifacts)";
     serviceConfig = {
       Type = "oneshot";
-      ExecStart = "${gcWeekly}/bin/nucleus-gc-weekly";
+      ExecStart = "${gcWeekly}";
       Environment = [
         "NUCLEUS_GC_EXPIRY=${config.modules.gc.expiry}"
         "NUCLEUS_LOG_EXPIRY=${config.nucleus.logging.rotation.expiry}"

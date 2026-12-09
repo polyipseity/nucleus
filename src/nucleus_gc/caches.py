@@ -53,6 +53,25 @@ def tool_caches() -> None:
     _clear(platform_root / _UV, "uv cache")
 
 
+def ds_store() -> int:
+    """Remove every ``.DS_Store`` under ``~/dev`` and report how many went.
+
+    The dev root is created when missing, so the maintenance timer stays safe on
+    a host that has not checked a repository out yet.
+    """
+    root = Path.home() / "dev"
+    root.mkdir(parents=True, exist_ok=True)
+    removed = 0
+    for candidate in root.rglob(".DS_Store"):
+        if not candidate.is_file():
+            continue
+        candidate.unlink()
+        removed += 1
+    if removed:
+        console.say(f"removed {removed} .DS_Store files from ~/dev")
+    return removed
+
+
 def sccache() -> None:
     """Stop the compiler cache server and clear its directory."""
     if shutil.which("sccache") is None:

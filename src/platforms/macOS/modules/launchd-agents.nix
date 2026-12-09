@@ -162,18 +162,6 @@ let
 
   # Not an activation hook, same reason as the Spotlight markers: deleting
   # stale .DS_Store files takes noticeable time on a large checkout.
-  dsStoreGc = pkgs.writeNucleusShellApplication {
-    name = "ds-store-gc";
-    runtimeInputs = [ ];
-    scriptName = "src/scripts/services/ds-store-gc";
-  };
-
-  sccacheGc = pkgs.writeNucleusShellApplication {
-    name = "sccache-gc";
-    runtimeInputs = [ pkgs.sccache ];
-    scriptName = "src/scripts/services/sccache-gc";
-  };
-
   hermesBackupFull = pkgs.writeNucleusShellApplication {
     name = "hermes-backup-full";
     scriptName = "src/scripts/agents/hermes-backup";
@@ -188,9 +176,10 @@ let
   # in the Home Manager profile has to be named explicitly for the wrappers.
   hermesAgentPath = "${config.home.profileDirectory}/bin:${pkgs.coreutils}/bin:${pkgs.bash}/bin";
 
-  # WHY: logGc is centralized in gc-activations.nix for cross-host reuse.
-  gcApps = import ../../../modules/gc-activations.nix { inherit pkgs; };
-  inherit (gcApps) logGc;
+  # WHY: the log entry points are centralized for cross-host reuse.
+  inherit (import ../../../modules/gc-activations.nix { inherit nucleusApps; })
+    logGcUser
+    ;
 
   # guiEnvAgent: launchd login agent that manages GUI-environment PATH and
   # env vars.  All Nix-computed values are passed as CLI args to the script.
@@ -214,7 +203,11 @@ in
     domain = "gui";
     config = {
       Label = "local.sccache-gc";
-      ProgramArguments = [ "${sccacheGc}/bin/nucleus-sccache-gc" ];
+      ProgramArguments = [
+        "/bin/sh"
+        "-c"
+        "exec ${nucleusApps.nucleus-gc}/bin/nucleus-gc sccache"
+      ];
       RunAtLoad = false;
       StartCalendarInterval = [
         {
@@ -285,9 +278,12 @@ in
     domain = "gui";
     config = {
       Label = "local.log-gc-user";
+      # WHY sh -c: the command carries its own arguments, and ProgramArguments
+      # is a literal argv, not a line launchd splits.
       ProgramArguments = [
-        "${logGc}/bin/nucleus-log-gc"
-        "user"
+        "/bin/sh"
+        "-c"
+        "exec ${logGcUser}"
       ];
       EnvironmentVariables = {
         NUCLEUS_LOG_EXPIRY = config.nucleus.logging.rotation.expiry;
@@ -326,7 +322,11 @@ in
     domain = "gui";
     config = {
       Label = "local.ds-store-gc";
-      ProgramArguments = [ "${dsStoreGc}/bin/nucleus-ds-store-gc" ];
+      ProgramArguments = [
+        "/bin/sh"
+        "-c"
+        "exec ${nucleusApps.nucleus-gc}/bin/nucleus-gc ds-store"
+      ];
       RunAtLoad = false;
       StartCalendarInterval = [
         {

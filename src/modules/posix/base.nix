@@ -5,6 +5,7 @@
   lib,
   options,
   pkgs,
+  nucleusApps,
   repoRoot,
   username,
   ...
@@ -83,9 +84,12 @@ in
 
     (lib.optionalAttrs hasLaunchdDaemonsOption (
       let
-        # Shared GC application derivations (plan item 6).
-        gcApps = import ../gc-activations.nix { inherit pkgs; };
-        inherit (gcApps) logGc nixStoreGc gcWeekly;
+        # Shared GC entry points, so every host names the same three commands.
+        inherit (import ../gc-activations.nix { inherit nucleusApps; })
+          gcWeekly
+          logGcSystem
+          nixStoreGc
+          ;
       in
       {
         # Determinate Nix keeps nix-darwin `nix.enable = false`, so use launchd
@@ -95,7 +99,7 @@ in
             ProgramArguments = [
               "/bin/sh"
               "-c"
-              "exec ${nixStoreGc}/bin/nucleus-nix-store-gc"
+              "exec ${nixStoreGc}"
             ];
             EnvironmentVariables = {
               NUCLEUS_GC_EXPIRY = config.modules.gc.expiry;
@@ -136,7 +140,7 @@ in
             ProgramArguments = [
               "/bin/sh"
               "-c"
-              "exec ${logGc}/bin/nucleus-log-gc system"
+              "exec ${logGcSystem}"
             ];
             EnvironmentVariables = {
               NUCLEUS_LOG_EXPIRY = config.nucleus.logging.rotation.expiry;
@@ -153,7 +157,7 @@ in
         launchd.daemons.gc-weekly = {
           serviceConfig = {
             Label = "local.gc-weekly";
-            ProgramArguments = [ "${gcWeekly}/bin/nucleus-gc-weekly" ];
+            ProgramArguments = [ "${gcWeekly}" ];
             EnvironmentVariables = {
               NUCLEUS_GC_EXPIRY = config.modules.gc.expiry;
               NUCLEUS_LOG_EXPIRY = config.nucleus.logging.rotation.expiry;
