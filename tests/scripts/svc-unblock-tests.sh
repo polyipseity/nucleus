@@ -22,8 +22,6 @@ require_command jq "svc unblock tests inspect health records and CLI JSON with j
 # shellcheck source=../../src/scripts/lib/service-health.sh
 . "$REPO_ROOT/src/scripts/lib/service-health.sh"
 
-SVC_SH="$REPO_ROOT/scripts/svc.sh"
-
 _tmp="$(mktemp -d)"
 trap 'rm -rf "$_tmp"' EXIT
 
@@ -155,15 +153,15 @@ exit 0
 FAKE_MOUNT
 chmod +x "$_tmp/bin/launchctl" "$_tmp/bin/sw_vers" "$_tmp/bin/sleep" "$_tmp/bin/mount"
 
-run_svc() {
-  env NUCLEUS_HOST=MacBook \
+run_svc() { # <svc args...>
+  NUCLEUS_HOST=MacBook \
     NUCLEUS_REPO_ROOT="$_tmp/repo" \
     HOME="$_tmp/home" \
     NUCLEUS_USER_ROOT="$NUCLEUS_USER_ROOT" \
     NUCLEUS_LOG_DIR="$_tmp/log" \
     SUDO_USER=test-user \
     PATH="$_tmp/bin:$PATH" \
-    bash "$SVC_SH" "$@"
+    nucleus_command svc "$@"
 }
 
 reset_cli() {

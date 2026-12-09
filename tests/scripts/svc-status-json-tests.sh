@@ -4,25 +4,22 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)"
-REPO_ROOT="$(CDPATH='' cd -- "$SCRIPT_DIR/../.." && pwd -P)"
-readonly SCRIPT_DIR REPO_ROOT
+readonly SCRIPT_DIR
 # shellcheck source=./test-lib.sh
 . "$SCRIPT_DIR/test-lib.sh"
 
 require_command jq "svc status JSON tests require jq"
 
-SVC_SH="$REPO_ROOT/scripts/svc.sh"
-
 section 1 "list --json and status --json parse with typed fields"
 
-list_json="$("$SVC_SH" list --json)"
+list_json="$(nucleus_command svc list --json)"
 if printf '%s' "$list_json" | jq -e '.version == 1 and (.services | type == "object")' >/dev/null; then
   assert_pass "list --json parses and has version/services object"
 else
   assert_fail "list --json parses and has version/services object" "invalid JSON shape"
 fi
 
-status_json="$("$SVC_SH" status --json)"
+status_json="$(nucleus_command svc status --json)"
 if printf '%s' "$status_json" | jq -e '.version == 1 and (.services | type == "object")' >/dev/null; then
   assert_pass "status --json parses and has version/services object"
 else
@@ -57,7 +54,7 @@ fi
 
 section 2 "text listing prints every service reported by JSON"
 
-list_text="$("$SVC_SH" list)"
+list_text="$(nucleus_command svc list)"
 missing=0
 while IFS= read -r id; do
   [ -z "$id" ] && continue

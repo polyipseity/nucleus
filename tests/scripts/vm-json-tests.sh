@@ -4,25 +4,22 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)"
-REPO_ROOT="$(CDPATH='' cd -- "$SCRIPT_DIR/../.." && pwd -P)"
-readonly SCRIPT_DIR REPO_ROOT
+readonly SCRIPT_DIR
 # shellcheck source=./test-lib.sh
 . "$SCRIPT_DIR/test-lib.sh"
 
 require_command jq "vm JSON tests require jq"
 
-VM_SH="$REPO_ROOT/scripts/vm.sh"
-
 section 1 "list/status JSON parse and state is running|stopped"
 
-list_json="$("$VM_SH" list --json)"
+list_json="$(nucleus_command vm list --json)"
 if printf '%s' "$list_json" | jq -e 'type == "array"' >/dev/null; then
   assert_pass "vm list --json parses as array"
 else
   assert_fail "vm list --json parses as array" "invalid JSON"
 fi
 
-status_json="$("$VM_SH" status --json)"
+status_json="$(nucleus_command vm status --json)"
 if printf '%s' "$status_json" | jq -e 'type == "array"' >/dev/null; then
   assert_pass "vm status --json parses as array"
 else

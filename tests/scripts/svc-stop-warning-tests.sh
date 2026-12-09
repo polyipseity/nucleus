@@ -19,8 +19,6 @@ readonly SCRIPT_DIR REPO_ROOT
 ensure_safe_rm_env
 init_test_state
 
-SVC_SH="$REPO_ROOT/scripts/svc.sh"
-
 _tmp="$(mktemp -d)"
 trap 'rm -rf "$_tmp"' EXIT
 
@@ -151,13 +149,13 @@ chmod +x "$_tmp/bin/launchctl" "$_tmp/bin/sw_vers" "$_tmp/bin/sleep"
 
 # run_svc <args...>: the real CLI against the stub registry and the fake manager.
 run_svc() { # <svc.sh args...>
-  env NUCLEUS_HOST=MacBook \
+  NUCLEUS_HOST=MacBook \
     NUCLEUS_REPO_ROOT="$_tmp/repo" \
     HOME="$_tmp/home" \
     NUCLEUS_LOG_DIR="$_tmp/log" \
     SUDO_USER="svc-test-nomounts" \
     PATH="$_tmp/bin:$PATH" \
-    bash "$SVC_SH" "$@"
+    nucleus_command svc "$@"
 }
 
 cli_output=""

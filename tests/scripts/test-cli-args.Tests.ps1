@@ -1,27 +1,40 @@
-# E4: test.ps1 accepts POSIX-style flags.
+# E4: the nucleus test command accepts POSIX-style flags.
 
 BeforeAll {
   $Script:RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
-  $Script:Test = Join-Path $Script:RepoRoot 'scripts/test.ps1'
-  $Script:Pwsh = (Get-Command pwsh).Source
+
+  function Invoke-NucleusTest {
+    <#
+    .SYNOPSIS
+      Runs the nucleus test command from this checkout with the given arguments.
+    .PARAMETER Arguments
+      Arguments passed to the command.
+    #>
+    [CmdletBinding()]
+    param(
+      [Parameter(Mandatory)][string[]]$Arguments
+    )
+
+    & uv run --locked --project $Script:RepoRoot nucleus test @Arguments 2>&1
+  }
 }
 
-Describe 'test.ps1 argument parsing (E4)' {
+Describe 'nucleus test argument parsing (E4)' {
   It 'accepts --list-steps' {
-    $out = & $Script:Pwsh -NoProfile -File $Script:Test --list-steps 2>&1
+    $out = Invoke-NucleusTest -Arguments @('--list-steps')
     $LASTEXITCODE | Should -Be 0
     ($out -join "`n") | Should -Match '(^|\n)nix-tests(\r?\n|$)'
   }
 
   It 'accepts --verbose --list-steps without parameter-binding errors' {
-    $out = & $Script:Pwsh -NoProfile -File $Script:Test --verbose --list-steps 2>&1
+    $out = Invoke-NucleusTest -Arguments @('--verbose', '--list-steps')
     $text = $out -join "`n"
     $text | Should -Not -Match 'parameter cannot be found'
     $text | Should -Match 'nix-tests'
   }
 
   It 'accepts flags and an action with --list-steps' {
-    $out = & $Script:Pwsh -NoProfile -File $Script:Test --no-verbose --only-steps=nix-tests --list-steps 2>&1
+    $out = Invoke-NucleusTest -Arguments @('--no-verbose', '--only-steps=nix-tests', '--list-steps')
     $text = $out -join "`n"
     $text | Should -Not -Match 'parameter cannot be found'
     $text | Should -Match 'nix-tests'
@@ -29,7 +42,7 @@ Describe 'test.ps1 argument parsing (E4)' {
 
   It 'accepts --verbose=<ids> spelling' {
     # --list-steps short-circuits; argument must parse cleanly.
-    $out = & $Script:Pwsh -NoProfile -File $Script:Test --verbose=nix-tests --list-steps 2>&1
+    $out = Invoke-NucleusTest -Arguments @('--verbose=nix-tests', '--list-steps')
     $text = $out -join "`n"
     $text | Should -Not -Match 'unsupported argument'
     $text | Should -Match 'nix-tests'

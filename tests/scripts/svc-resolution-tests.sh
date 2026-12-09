@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# End-to-end resolution tests for scripts/svc.sh, a prefix-match registry entry
+# End-to-end resolution tests for nucleus-svc, a prefix-match registry entry
 # must resolve to concrete instance ids that list, status, actions, and verify
 # all agree on.
 
@@ -12,8 +12,6 @@ readonly SCRIPT_DIR REPO_ROOT
 . "$SCRIPT_DIR/test-lib.sh"
 
 require_command jq "svc resolution tests build a stub registry with jq"
-
-SVC_SH="$SCRIPT_DIR/../../scripts/svc.sh"
 
 _tmp="$(mktemp -d)"
 trap 'rm -rf "$_tmp"' EXIT
@@ -188,8 +186,8 @@ _FAKE_LOADED_FILE="$_tmp/launchd.loaded"
 _FAKE_GATE_FILE="$_tmp/launchd.gate"
 
 # run_svc: Run the CLI against the stub registry with fake managers on PATH.
-run_svc() { # <svc.sh args...>
-  env NUCLEUS_HOST="${SVC_TEST_HOST:-MacBook}" \
+run_svc() { # <svc args...>
+  NUCLEUS_HOST="${SVC_TEST_HOST:-MacBook}" \
     NUCLEUS_REPO_ROOT="$_tmp/repo" \
     HOME="$_tmp/home" \
     NUCLEUS_LOG_DIR="$_tmp/log" \
@@ -202,7 +200,7 @@ run_svc() { # <svc.sh args...>
     FAKE_GATE_FILE="$_FAKE_GATE_FILE" \
     FAKE_LAUNCHCTL_LOG="$_tmp/launchctl.log" \
     FAKE_JOURNALCTL_LOG="$_tmp/journalctl.log" \
-    bash "$SVC_SH" "$@"
+    nucleus_command svc "$@"
 }
 
 # assert_eq: Compare an actual value with the expected one.
@@ -235,7 +233,7 @@ captured_output=""
 captured_status=0
 # run_cli: Run the CLI, capturing combined output and exit status. The launchd
 # state is re-seeded here so one case's unload cannot leak into the next.
-run_cli() { # <svc.sh args...>
+run_cli() { # <svc args...>
   printf '%s\n' "${FAKE_LIVE:-}" >"$_FAKE_LOADED_FILE"
   printf 'enabled\n' >"$_FAKE_GATE_FILE"
   captured_status=0

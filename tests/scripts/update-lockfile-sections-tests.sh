@@ -21,7 +21,6 @@ SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)"
 require_command jq "lockfile section registry tests"
 
 REPO_ROOT="$(CDPATH='' cd -- "$SCRIPT_DIR/../.." && pwd -P)"
-UPDATE_SH="$REPO_ROOT/scripts/update.sh"
 LOCKFILE="$REPO_ROOT/src/lockfiles/lockfile.json"
 
 # Sections the lockfile pins but which are deliberately not updatable by this
@@ -30,7 +29,7 @@ NOT_REGISTRY_UPDATABLE="suggestions"
 
 section "update-lockfile-sections" "section registry parity"
 
-sh_sections="$(bash "$UPDATE_SH" lockfile --list-sections 2>/dev/null | sort)"
+sh_sections="$(nucleus_command update lockfile --list-sections 2>/dev/null | sort)"
 if [ -n "$sh_sections" ]; then
   assert_pass "update.sh --list-sections emits the section list"
 else

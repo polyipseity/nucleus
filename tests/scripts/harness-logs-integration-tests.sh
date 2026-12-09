@@ -19,8 +19,7 @@ readonly SCRIPT_DIR REPO_ROOT
 APPROVAL="$REPO_ROOT/src/scripts/notify/harness/request-approval.sh"
 NOTIFY="$REPO_ROOT/src/scripts/notify/harness/send-notification.sh"
 RUNNER="$REPO_ROOT/src/scripts/notify/harness/decide-call.sh"
-LOGS="$REPO_ROOT/scripts/logs.sh"
-readonly APPROVAL NOTIFY RUNNER LOGS
+readonly APPROVAL NOTIFY RUNNER
 
 require_command mktemp "temporary directories for the home, the stub, and the log root"
 require_command jq "the events are asserted as JSON"
@@ -177,8 +176,8 @@ fi
 
 _label_id="$(events_of filter | jq -r '.[0].id // ""')"
 if [ -n "$_label_id" ] && [ "$_label_id" != "null" ] &&
-  bash "$LOGS" label "$_label_id" false-allow --note "allowed a deletion" >/dev/null; then
-  _shown="$(bash "$LOGS" show harness --json)"
+  nucleus_command logs label "$_label_id" false-allow --note "allowed a deletion" >/dev/null; then
+  _shown="$(nucleus_command logs show harness --json)"
   if jq -e --arg id "$_label_id" '
       any(.[]; .kind == "label" and .id == $id and .verdict == "false-allow")
     ' <<<"$_shown" >/dev/null; then

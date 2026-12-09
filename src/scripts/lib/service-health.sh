@@ -27,6 +27,27 @@ svc_health_get() {
   _nucleus_health_python --verb field --instance "$1" --field "$2"
 }
 
+# Print this boot's identity, the stamp every record carries.
+svc_health_boot_id() {
+  _nucleus_health_python --verb boot-id --instance ""
+}
+
+# Block the instance with a failure class and the remedy an operator should apply.
+svc_health_set_blocked() {
+  _nucleus_health_python --verb set-blocked --instance "$1" \
+    --class "$2" --remedy "$3"
+}
+
+# Print the file holding the instance's record.
+svc_health_state_file() {
+  _nucleus_health_python --verb state-file --instance "$1"
+}
+
+# Forget the instance's record, leaving it unblocked and unstarted.
+svc_health_clear() {
+  _nucleus_health_python --verb clear --instance "$1"
+}
+
 # Record that the supervisor started the instance again.
 svc_health_record_restart() {
   _nucleus_health_python --verb record-run --instance "$1"

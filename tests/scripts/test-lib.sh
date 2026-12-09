@@ -236,6 +236,27 @@ ensure_safe_rm_env() {
   export SAFE_RM_CONFIG SAFE_RM_TRASH
 }
 
+# The driver nucleus.core.command builds to run a command from a checkout in a
+# child interpreter: argv[1] is the src root and argv[2] the command. A suite
+# that used to exec a shell forwarder runs the same shape here, so it exercises
+# the working tree rather than an installed wrapper.
+readonly _NUCLEUS_TEST_COMMAND_DRIVER='import sys
+sys.path.insert(0, sys.argv[1])
+from importlib import import_module
+from nucleus import Invocation
+command = sys.argv[2]
+raise SystemExit(import_module(f"nucleus_{command}").main(Invocation(command, tuple(sys.argv[3:]), frozenset(), {})))'
+
+_NUCLEUS_TEST_SRC="$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../../src" && pwd -P)"
+readonly _NUCLEUS_TEST_SRC
+
+# nucleus_command <command> [args...]: run a nucleus command from this checkout.
+# The src path comes from this file, so a suite may still point
+# NUCLEUS_REPO_ROOT at a stub registry.
+nucleus_command() { # <command> [args...]
+  python3 -c "$_NUCLEUS_TEST_COMMAND_DRIVER" "$_NUCLEUS_TEST_SRC" "$@"
+}
+
 # require_command: Fail the suite when a provisioned prerequisite is missing.
 # Skip-guards are banned (tooling-and-validation.instructions.md): a missing tool
 # is a suite failure the tally has to record, not a silent pass. finish_tests

@@ -247,7 +247,7 @@ section 0 "the typed decision contract"
 
 # nucleus-config is the source users discover, so its shipped section has to name
 # both sources and the same bounds the resolver advertises on the wire.
-_defaults="$(bash "$REPO_ROOT/scripts/config.sh" get harness-approval | tr -d '\n ')"
+_defaults="$(nucleus_command config get harness-approval | tr -d '\n ')"
 if [ "$_defaults" = '{"sources":["prompt","hermes"],"timeout-seconds":{"hermes":300,"prompt":600}}' ]; then
   assert_pass "nucleus-config defaults to both sources with 300 and 600 second timeouts"
 else

@@ -17,8 +17,6 @@ SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)"
 ensure_safe_rm_env
 init_test_state
 
-GC_SH="$SCRIPT_DIR/../../scripts/gc.sh"
-
 require_command find "graveyard entries are counted with find"
 require_command stat "graveyard entry mtimes are read with stat"
 require_command du "graveyard bytes are totalled with du"
@@ -50,7 +48,7 @@ test_rip_graveyard_env_wins() {
 
   # NUCLEUS_USER_ROOT points somewhere else, so a report that ignored
   # RIP_GRAVEYARD would print the other path and count nothing.
-  out="$(RIP_GRAVEYARD="$gy" NUCLEUS_USER_ROOT="$work/other-root" bash "$GC_SH" graveyard 2>&1)" || rc=$?
+  out="$(RIP_GRAVEYARD="$gy" NUCLEUS_USER_ROOT="$work/other-root" nucleus_command gc graveyard 2>&1)" || rc=$?
 
   if [ "$rc" -eq 0 ]; then
     assert_pass "graveyard report exits 0"
@@ -91,7 +89,7 @@ test_fallback_root_reports_missing_dir() {
   local root out rc=0
   root="$(mktemp -d)"
 
-  out="$(unset RIP_GRAVEYARD && NUCLEUS_USER_ROOT="$root" bash "$GC_SH" graveyard 2>&1)" || rc=$?
+  out="$(unset RIP_GRAVEYARD && NUCLEUS_USER_ROOT="$root" nucleus_command gc graveyard 2>&1)" || rc=$?
 
   if [ "$rc" -eq 0 ] && ! grep -q 'error:' <<<"$out"; then
     assert_pass "graveyard report of a missing directory exits 0 without an error"
@@ -119,7 +117,7 @@ test_fallback_root_counts_entries() {
   gy="$root/state/rip/graveyard"
   seed_graveyard "$gy"
 
-  out="$(unset RIP_GRAVEYARD && NUCLEUS_USER_ROOT="$root" bash "$GC_SH" graveyard 2>&1)" || rc=$?
+  out="$(unset RIP_GRAVEYARD && NUCLEUS_USER_ROOT="$root" nucleus_command gc graveyard 2>&1)" || rc=$?
 
   if [ "$rc" -eq 0 ] && grep -qF "graveyard: $gy" <<<"$out" && grep -q 'entries: 3' <<<"$out"; then
     assert_pass "graveyard report counts the entries under the fallback root"

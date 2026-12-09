@@ -581,7 +581,7 @@ assert_eq "the launch cap bounds the relaunch" "1|3" "$(relaunch_rc /mnt/absent 
 FAKE_MOUNT_AFTER_KICKS=""
 
 # WHY: an unreadable table is not evidence that the volume is attached, and this
-# is the one caller that reports: scripts/svc.sh prints "is mounted" on a zero
+# is the one caller that reports: nucleus svc prints "is mounted" on a zero
 # return, so returning 0 here would report a mount this function never
 # confirmed. A kick on the same run can land on a volume that is in fact
 # attached, which is the destructive half of the same bug.

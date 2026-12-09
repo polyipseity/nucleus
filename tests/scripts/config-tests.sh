@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests for scripts/config.sh: the runtime config CLI.
+# Tests for nucleus-config: the runtime config CLI.
 #
 # The regression this pins is a jq trap, not a shell bug. jq's alternative
 # operator treats `false` as false-y, so a filter ending in `// null` turned an
@@ -7,8 +7,8 @@
 # how it reports an unknown key) and `paths(scalars)` dropped every false leaf
 # (so the default-off flags were missing from `list`). `set` had the same trap
 # twice over: `fromjson? // $raw` stored the string "false" instead of the
-# boolean. Windows never had the defect, so this suite also guards POSIX parity
-# with scripts/config.ps1.
+# boolean. The Python command is the only implementation now, so this suite runs
+# it both directly and through the PowerShell launcher Windows uses.
 #
 # Run with: bash tests/scripts/config-tests.sh
 set -euo pipefail
@@ -17,13 +17,12 @@ SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)"
 # shellcheck source=./test-lib.sh
 . "$SCRIPT_DIR/test-lib.sh"
 
-CONFIG_SH="$SCRIPT_DIR/../../scripts/config.sh"
-readonly CONFIG_SH
-CONFIG_PS1="$SCRIPT_DIR/../../scripts/config.ps1"
-readonly CONFIG_PS1
+REPO_ROOT="$(CDPATH='' cd -- "$SCRIPT_DIR/../.." && pwd -P)"
+readonly REPO_ROOT
 
 require_command jq "the config CLI parses JSON with jq"
-require_command pwsh "the PowerShell config twin's default channels are asserted by running it"
+require_command pwsh "the PowerShell launcher's default channels are asserted by running it"
+require_command uv "the PowerShell launcher runs the packaged command through uv"
 
 # _cfg HOME ARGS...: run the CLI against an isolated config file. The script
 # resolves the config path from HOME at startup, so a per-test HOME is the whole
@@ -31,7 +30,7 @@ require_command pwsh "the PowerShell config twin's default channels are asserted
 _cfg() { # <home> <args...>
   local home="$1"
   shift
-  HOME="$home" bash "$CONFIG_SH" "$@"
+  HOME="$home" nucleus_command config "$@"
 }
 
 _cfg_file() { # <home>
@@ -167,13 +166,15 @@ _t_get_prints_default_channels() {
   fi
 }
 
-# _t_ps1_get_prints_default_channels: scripts/config.ps1 ships the same list,
-# asserted by running it instead of comparing the two declarations as text.
+# _t_ps1_get_prints_default_channels: the command Windows runs through PowerShell
+# ships the same list, asserted by launching it from pwsh instead of comparing
+# two declarations as text.
 _t_ps1_get_prints_default_channels() {
   local home out rc=0
   home="$(_new_home)"
   trap 'rm -rf "$home"' RETURN
-  out="$(HOME="$home" pwsh -NoProfile -File "$CONFIG_PS1" get harness-notify.channels | tr -d '\r\n ')" || rc=$?
+  # shellcheck disable=SC2016 # reason: $env:NUCLEUS_CONFIG_PROJECT is PowerShell's, not the shell's
+  out="$(HOME="$home" NUCLEUS_CONFIG_PROJECT="$REPO_ROOT" pwsh -NoProfile -Command '& uv run --locked --project $env:NUCLEUS_CONFIG_PROJECT nucleus config get harness-notify.channels' | tr -d '\r\n ')" || rc=$?
   if [ "$rc" -eq 0 ] && [ "$out" = '["telegram","ntfy","discord"]' ]; then
     assert_pass "the PowerShell config prints the same default channels"
   else

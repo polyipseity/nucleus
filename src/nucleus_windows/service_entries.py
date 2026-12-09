@@ -1676,7 +1676,17 @@ def managed_services_main(argv: Sequence[str]) -> int:
 
 
 """The verbs ``health_main`` accepts, each mapping to one record operation."""
-_HEALTH_VERBS = ("is-blocked", "field", "record-run", "record-success", "record-live")
+_HEALTH_VERBS = (
+    "boot-id",
+    "clear",
+    "is-blocked",
+    "field",
+    "record-run",
+    "record-success",
+    "record-live",
+    "set-blocked",
+    "state-file",
+)
 
 
 def health_main(argv: Sequence[str]) -> int:
@@ -1686,7 +1696,11 @@ def health_main(argv: Sequence[str]) -> int:
     sourcing a shell library, so there is one implementation of the record format
     on every host.
     """
-    parsed = _parse(argv, ("--verb", "--instance"), optional=("--field",))
+    parsed = _parse(
+        argv,
+        ("--verb", "--instance"),
+        optional=("--class", "--field", "--remedy"),
+    )
     if parsed is None:
         return 2
     verb = parsed["--verb"]
@@ -1708,6 +1722,18 @@ def health_main(argv: Sequence[str]) -> int:
             return 0
         case "record-live":
             health_records.set_field(instance, "lastLive", health_records.boot_id())
+            return 0
+        case "boot-id":
+            print(health_records.boot_id())
+            return 0
+        case "clear":
+            health_records.clear(instance)
+            return 0
+        case "state-file":
+            print(health_records.state_file(instance))
+            return 0
+        case "set-blocked":
+            health_records.set_blocked(instance, parsed["--class"], parsed["--remedy"])
             return 0
         case _:  # pragma: no cover - the membership test above is exhaustive
             return 2

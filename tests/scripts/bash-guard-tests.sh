@@ -142,21 +142,6 @@ _t_bootstrap_no_modern_bash_constructs() {
   fi
 }
 
-# Modified entrypoints must not keep a duplicated inline bash version guard.
-_t_no_duplicated_inline_guards() {
-  local dup=0
-  local f="$REPO_ROOT/scripts/update.sh"
-  # Old D5 inline pattern used BASH_VERSINFO checks directly in the script.
-  if grep -n 'D5: fail early with copy-pastable remediation for incompatible bash runtimes' "$f" >/dev/null 2>&1; then
-    dup=1
-  fi
-  if [ "$dup" -eq 0 ]; then
-    assert_pass "update.sh has no duplicated inline D5 guard"
-  else
-    assert_fail "no duplicated inline guards" "found legacy D5 guard marker"
-  fi
-}
-
 # Every bash_guard_require <major> <minor> declaration in scripts/**/*.sh and
 # src/scripts/**/*.sh must declare at least 5 1, except the bootstrap-path set
 # (scripts/bootstrap.sh) which must declare 3 2.
@@ -212,7 +197,6 @@ _t_require_passes_when_met
 _t_require_names_actual_script_outside_scripts
 _t_bootstrap_help_under_bash32
 _t_bootstrap_no_modern_bash_constructs
-_t_no_duplicated_inline_guards
 _t_bash_guard_floor_policy
 
 # F1 sweep: every directly invocable POSIX bash script in scripts/*.sh and

@@ -57,9 +57,7 @@ def test_unknown_argument_exits_one_with_the_usage(
     assert cli.main(_invocation("--bogus")) == 1
     captured = capsys.readouterr()
     assert captured.out == ""
-    assert (
-        captured.err == f"test: error: unsupported argument '--bogus'\n{_USAGE}"
-    )
+    assert captured.err == f"test: error: unsupported argument '--bogus'\n{_USAGE}"
 
 
 def test_positional_argument_is_refused(capsys: pytest.CaptureFixture[str]) -> None:

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests for scripts/logs.sh: the append-only JSONL event log, its concurrency
+# Tests for nucleus-logs: the append-only JSONL event log, its concurrency
 # contract, and the rotation and expiry it owns.
 #
 # The concurrency case is the load-bearing one. A writer that truncates, that
@@ -11,10 +11,6 @@ set -euo pipefail
 SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)"
 # shellcheck source=./test-lib.sh
 . "$SCRIPT_DIR/test-lib.sh"
-
-REPO_ROOT="$(CDPATH='' cd -- "$SCRIPT_DIR/../.." && pwd -P)"
-LOGS_SH="$REPO_ROOT/scripts/logs.sh"
-readonly REPO_ROOT LOGS_SH
 
 init_test_state
 ensure_safe_rm_env
@@ -29,7 +25,7 @@ _ALL_KEYS='"ts","id","kind","harness","decision","source","filter","rule","laten
 
 # logs <args...>: run the app against the suite's temporary log root.
 logs() {
-  NUCLEUS_LOG_DIR="$_WORK" bash "$LOGS_SH" "$@"
+  NUCLEUS_LOG_DIR="$_WORK" nucleus_command logs "$@"
 }
 
 # ---- One append produces one canonical line ----
@@ -86,7 +82,7 @@ test_concurrent_appends_keep_every_line() {
 
   for i in $(seq 1 50); do
     printf '{"id":"c%02d","kind":"concurrent","summary":"line %02d"}\n' "$i" "$i" |
-      NUCLEUS_LOG_DIR="$_WORK" bash "$LOGS_SH" append concurrent &
+      NUCLEUS_LOG_DIR="$_WORK" nucleus_command logs append concurrent &
   done
   wait
 
@@ -418,7 +414,7 @@ test_rotate_with_symlinked_nucleus_log_dir() {
   printf '{"id":"sym","summary":"%s"}\n' "$big" >"$logdir/deployed.log"
 
   # Run from / so rotation cannot depend on the caller's working directory.
-  (cd / && NUCLEUS_LOG_DIR="$logdir" bash "$LOGS_SH" rotate --max-size 1024 --max-files 4 --compress true) || status=$?
+  (cd / && NUCLEUS_LOG_DIR="$logdir" nucleus_command logs rotate --max-size 1024 --max-files 4 --compress true) || status=$?
   if [ "$status" -eq 0 ]; then
     assert_pass "rotate succeeds when NUCLEUS_LOG_DIR is a symlinked logs directory"
   else
@@ -465,7 +461,7 @@ test_rotate_with_physical_nucleus_log_dir() {
   printf '{"id":"phys","summary":"%s"}\n' "$big" >"$logdir/physical.log"
 
   # Run from / so rotation cannot depend on the caller's working directory.
-  (cd / && NUCLEUS_LOG_DIR="$logdir" bash "$LOGS_SH" rotate --max-size 1024 --max-files 4 --compress true) || status=$?
+  (cd / && NUCLEUS_LOG_DIR="$logdir" nucleus_command logs rotate --max-size 1024 --max-files 4 --compress true) || status=$?
   if [ "$status" -eq 0 ]; then
     assert_pass "rotate succeeds when NUCLEUS_LOG_DIR is the physical logs directory"
   else

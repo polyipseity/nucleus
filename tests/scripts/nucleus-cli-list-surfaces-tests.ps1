@@ -76,7 +76,7 @@ try {
   $env:HOME = $configHome
   # WHY -join: the command prints the object then a blank line, so stringing the
   # child's lines back together is what ConvertFrom-Json needs.
-  $configJson = (& pwsh -NoProfile -File (Join-Path $repoRoot 'scripts/config.ps1') list --json 2>$null) -join "`n"
+  $configJson = (& uv run --locked --project $repoRoot nucleus config list --json 2>$null) -join "`n"
 } finally {
   $env:HOME = $prevConfigHome
   # check-suppress:suppression_doc: cleanup of test-owned state must not fail the test when already gone
@@ -90,7 +90,7 @@ try {
 } catch {
   $cfgDetail = "parse failed: $($_.Exception.Message)"
 }
-Assert-True -cond $cfgOk -name 'config.ps1 list --json emits dotted-key object' -detail $cfgDetail
+Assert-True -cond $cfgOk -name 'nucleus config list --json emits dotted-key object' -detail $cfgDetail
 
 Write-Output "`n=== [2] check/test --list-steps ==="
 # WHY every number: the Python pipeline is one table for both hosts, so Windows
@@ -99,8 +99,8 @@ $checkSteps = @(& uv run --locked --project $repoRoot nucleus check --list-steps
 $checkNumbers = @($checkSteps | ForEach-Object { ($_.ToString() -split ' ', 2)[0] } | Where-Object { $_ -ne '' })
 Assert-True -cond (($checkNumbers -join ',') -eq '01,02,03,05,07,08,10,11,12,13,15') -name 'nucleus check --list-steps prints every check step number' -detail ($checkNumbers -join '|')
 
-$testSteps = @(& pwsh -NoProfile -File (Join-Path $repoRoot 'scripts/test.ps1') --list-steps 2>$null)
-Assert-True -cond ($testSteps -contains 'nix-tests' -and $testSteps -contains 'script-and-framework-tests') -name 'test.ps1 --list-steps prints the Python step IDs'
+$testSteps = @(& uv run --locked --project $repoRoot nucleus test --list-steps 2>$null)
+Assert-True -cond ($testSteps -contains 'nix-tests' -and $testSteps -contains 'script-and-framework-tests') -name 'nucleus test --list-steps prints the Python step IDs'
 
 Write-Output "`n=== [3] logs --list-logs ==="
 $tmp = Join-Path ([System.IO.Path]::GetTempPath()) ("nucleus-logs-list-" + [Guid]::NewGuid().ToString('n'))
@@ -178,13 +178,13 @@ try {
   Invoke-ListFlag 'nucleus gc --list-logs' { & uv run --locked --project $repoRoot nucleus gc --list-logs }
   Invoke-ListFlag 'nucleus logs --list-logs' { & uv run --locked --project $repoRoot nucleus logs --list-logs }
   Invoke-ListFlag 'nucleus svc --list-services' { & uv run --locked --project $repoRoot nucleus svc --list-services }
-  Invoke-ListFlag 'test.ps1 --list-steps' { & pwsh -NoProfile -File (Join-Path $repoRoot 'scripts/test.ps1') --list-steps }
+  Invoke-ListFlag 'nucleus test --list-steps' { & uv run --locked --project $repoRoot nucleus test --list-steps }
 
   if (-not $IsWindows) {
     $hostName = if ((uname -s).Trim() -eq 'Darwin') { 'MacBook' } else { 'NixOS' }
     $svcJson = Get-Content (Join-Path $repoRoot 'src/modules/services.json') -Raw | ConvertFrom-Json -AsHashtable
     $svcWithEp = $null
-    foreach ($svc in @(& bash (Join-Path $repoRoot 'scripts/svc.sh') --list-services 2>$null)) {
+    foreach ($svc in @(& uv run --locked --project $repoRoot nucleus svc --list-services 2>$null)) {
       $s = [string]$svc
       if ([string]::IsNullOrWhiteSpace($s) -or $s.Contains('\')) { continue }
       $entry = $svcJson[$s]
@@ -213,8 +213,14 @@ $shUpdateSource = Get-Content -LiteralPath (Join-Path $repoRoot 'src/nucleus_upd
 Assert-True -cond ($shUpdateSource -match '"nltk"' -and $shUpdateSource -match '"qmd"') -name 'update no-updater warning covers nltk and qmd' -detail 'MANUAL_SECTIONS'
 
 Write-Output "`n=== [6] kebab flag binding (param-block scripts) ==="
+# WHY the Python command: ai has no PowerShell twin, so the surface it shares
+# with every other command is the packaged command.
+$aiOut = & uv run --locked --project $repoRoot nucleus ai list --json --profile MacBook 2>&1
+$aiRc = $LASTEXITCODE
+$aiTxt = (($aiOut | ForEach-Object { "$_" }) -join "`n")
+$aiHasParamErr = $aiTxt -match 'parameter cannot be found|A parameter cannot be found'
+Assert-True -cond ($aiRc -eq 0 -and -not $aiHasParamErr) -name 'nucleus ai list --json --profile binds' -detail ("rc={0} out={1}" -f $aiRc, $aiTxt)
 $kebabCases = @(
-  @{ name='ai.ps1 list --json --profile binds'; args=@('list','--json','--profile','MacBook'); cmd='scripts/ai.ps1' },
   @{ name='bootstrap.ps1 --no-replica-sync --help binds'; args=@('--no-replica-sync','--help') ; cmd='scripts/bootstrap.ps1' },
   @{ name='bootstrap.ps1 --no-apply --unknown-passthrough --help passes unknown flag through'; args=@('--no-apply','--unknown-passthrough','--help') ; cmd='scripts/bootstrap.ps1' }
 )

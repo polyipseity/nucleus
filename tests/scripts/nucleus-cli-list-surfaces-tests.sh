@@ -12,10 +12,6 @@ readonly SCRIPT_DIR REPO_ROOT
 require_command jq "D4 list-surface tests require jq"
 require_command uv "D4 list-surface tests run the Python nucleus commands through uv"
 
-LOGS_SH="$REPO_ROOT/scripts/logs.sh"
-CONFIG_SH="$REPO_ROOT/scripts/config.sh"
-CLOUD_SH="$REPO_ROOT/scripts/cloud.sh"
-SVC_SH="$REPO_ROOT/scripts/svc.sh"
 # WHY uv: check and test are Python entry points, so the project environment is
 # what makes `nucleus` dispatch them; running the module directly would skip the
 # entry-point table the real command reads.
@@ -30,7 +26,7 @@ trap 'rm -rf "$tmp_logs"' EXIT
 : >"$tmp_logs/beta.log.1"
 : >"$tmp_logs/beta.log.1.gz"
 mkdir -p "$tmp_logs/subdir.log" # directories must not be listed
-logs_out="$(NUCLEUS_LOG_DIR="$tmp_logs" "$LOGS_SH" --list-logs 2>/dev/null || true)"
+logs_out="$(NUCLEUS_LOG_DIR="$tmp_logs" nucleus_command logs --list-logs 2>/dev/null || true)"
 if [ "$logs_out" = $'alpha\nbeta' ]; then
   assert_pass "logs --list-logs lists live log base names sorted/unique"
 else
@@ -39,13 +35,13 @@ fi
 
 section 2 "config list --json emits dotted-key JSON object"
 
-config_json="$("$CONFIG_SH" list --json)"
+config_json="$(nucleus_command config list --json)"
 if printf '%s' "$config_json" | jq -e 'type == "object" and has("applyHistoryLimit") and has("camilladsp.enable")' >/dev/null; then
   assert_pass "config list --json is a dotted-key object"
 else
   assert_fail "config list --json is a dotted-key object" "$(printf '%s' "$config_json" | head -c 200)"
 fi
-config_text="$("$CONFIG_SH" list)"
+config_text="$(nucleus_command config list)"
 if printf '%s\n' "$config_text" | grep -q '^applyHistoryLimit='; then
   assert_pass "config list without --json remains key=value text"
 else
@@ -54,7 +50,7 @@ fi
 
 section 3 "cloud --list-replicas prints configured replica ids"
 
-cloud_replicas="$("$CLOUD_SH" --list-replicas)"
+cloud_replicas="$(nucleus_command cloud --list-replicas)"
 if printf '%s\n' "$cloud_replicas" | grep -qx 'GoogleDrive' && printf '%s\n' "$cloud_replicas" | grep -qx 'OneDrive' && printf '%s\n' "$cloud_replicas" | grep -qx 'iCloud'; then
   assert_pass "cloud --list-replicas includes configured replicas"
 else
@@ -79,7 +75,7 @@ fi
 
 section 5 "svc --list-services and endpoint --list-endpoints"
 
-svc_services="$("$SVC_SH" --list-services 2>/dev/null)"
+svc_services="$(nucleus_command svc --list-services 2>/dev/null)"
 host="${NUCLEUS_HOST:-}"
 if [ -z "$host" ]; then
   case "$(uname -s)" in
@@ -115,8 +111,8 @@ if [ -z "$svc_with_ep" ]; then
   assert_fail "svc endpoint --list-endpoints prints endpoint names (both arg orders)" "no host-declared service with network endpoints found; got: $(printf '%s' "$svc_services" | tr '\n' '|')"
 else
   expected_eps="$(jq -r --arg svc "$svc_with_ep" '.[$svc].network | keys[]' "$REPO_ROOT/src/modules/services.json")"
-  ep1="$("$SVC_SH" endpoint "$svc_with_ep" --list-endpoints 2>/dev/null || true)"
-  ep2="$("$SVC_SH" endpoint --list-endpoints "$svc_with_ep" 2>/dev/null || true)"
+  ep1="$(nucleus_command svc endpoint "$svc_with_ep" --list-endpoints 2>/dev/null || true)"
+  ep2="$(nucleus_command svc endpoint --list-endpoints "$svc_with_ep" 2>/dev/null || true)"
   if [ "$ep1" = "$expected_eps" ] && [ "$ep2" = "$expected_eps" ]; then
     assert_pass "svc endpoint --list-endpoints prints endpoint names (both arg orders)"
   else
@@ -126,13 +122,13 @@ fi
 
 section 6 "help documents new list surfaces"
 
-logs_help="$("$LOGS_SH" --help 2>&1 || true)"
+logs_help="$(nucleus_command logs --help 2>&1 || true)"
 if printf '%s' "$logs_help" | grep -q -- '--list-logs'; then
   assert_pass "logs --help documents --list-logs"
 else
   assert_fail "logs --help documents --list-logs" "missing"
 fi
-cloud_help="$("$CLOUD_SH" --help 2>&1 || true)"
+cloud_help="$(nucleus_command cloud --help 2>&1 || true)"
 if printf '%s' "$cloud_help" | grep -q -- '--list-replicas'; then
   assert_pass "cloud --help documents --list-replicas"
 else
@@ -150,7 +146,7 @@ if printf '%s' "$test_help" | grep -q -- '--list-steps'; then
 else
   assert_fail "test --help documents --list-steps" "missing"
 fi
-svc_help="$("$SVC_SH" --help 2>&1 || true)"
+svc_help="$(nucleus_command svc --help 2>&1 || true)"
 if printf '%s' "$svc_help" | grep -q -- '--list-services'; then
   assert_pass "svc --help documents --list-services"
 else
@@ -161,7 +157,7 @@ if printf '%s' "$svc_help" | grep -q -- '--list-endpoints'; then
 else
   assert_fail "svc --help documents --list-endpoints" "missing"
 fi
-config_help="$("$CONFIG_SH" --help 2>&1 || true)"
+config_help="$(nucleus_command config --help 2>&1 || true)"
 if printf '%s' "$config_help" | grep -q -- 'list \[--json\]'; then
   assert_pass "config --help documents list --json"
 else
@@ -196,16 +192,22 @@ run_list_flag() {
 }
 
 run_list_flag "check --list-steps" "${NUCLEUS[@]}" check --list-steps
-run_list_flag "cloud --list-replicas" "$CLOUD_SH" --list-replicas
-run_list_flag "gc --list-logs" env NUCLEUS_LOG_DIR="$tmp_logs" "$REPO_ROOT/scripts/gc.sh" --list-logs
-run_list_flag "logs --list-logs" env NUCLEUS_LOG_DIR="$tmp_logs" "$LOGS_SH" --list-logs
-run_list_flag "svc --list-services" "$SVC_SH" --list-services
+run_list_flag "cloud --list-replicas" nucleus_command cloud --list-replicas
+# WHY the wrappers: `env` cannot call a shell function, so each flag that needs a
+# log root sets it on the function call itself.
+# shellcheck disable=SC2329 # reason: invoked by name through run_list_flag
+gc_list_logs() { NUCLEUS_LOG_DIR="$tmp_logs" nucleus_command gc --list-logs; }
+# shellcheck disable=SC2329 # reason: invoked by name through run_list_flag
+logs_list() { NUCLEUS_LOG_DIR="$tmp_logs" nucleus_command logs --list-logs; }
+run_list_flag "gc --list-logs" gc_list_logs
+run_list_flag "logs --list-logs" logs_list
+run_list_flag "svc --list-services" nucleus_command svc --list-services
 run_list_flag "test --list-steps" "${NUCLEUS[@]}" test --list-steps
-run_list_flag "update lockfile --list-sections" "$REPO_ROOT/scripts/update.sh" lockfile --list-sections
+run_list_flag "update lockfile --list-sections" nucleus_command update lockfile --list-sections
 
 # svc endpoint --list-endpoints requires a service argument; reuse the one found in section 5.
 if [ -n "$svc_with_ep" ]; then
-  run_list_flag "svc endpoint --list-endpoints <svc>" "$SVC_SH" endpoint "$svc_with_ep" --list-endpoints
+  run_list_flag "svc endpoint --list-endpoints <svc>" nucleus_command svc endpoint "$svc_with_ep" --list-endpoints
 else
   assert_fail "svc endpoint --list-endpoints <svc> rc=0 and produces output" "no host-declared service with network endpoints found"
 fi

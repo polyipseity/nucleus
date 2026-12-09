@@ -17,15 +17,13 @@ SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)"
 
 ensure_safe_rm_env
 
-GC_SH="$SCRIPT_DIR/../../scripts/gc.sh"
-
 # seed_tool_cache_tree HOME: create one marker file inside each cache directory
 # that gc_tool_caches_if_available clears, and print the markers as lines. Each
 # marker sits inside a subdir so the step's own find -maxdepth 1 -exec rm -rf
 # must remove the subdir before the marker file is reachable.
 #
 # The uv and cargo-binstall markers sit under the same platform_cache_root the
-# step computes (scripts/gc.sh:419-422): Library/Caches on Darwin, and the
+# step computes (src/nucleus_gc/caches.py): Library/Caches on Darwin, and the
 # XDG_CACHE_HOME that run_gc_with_env pins to <home>/caches elsewhere. Seeding
 # only the macOS path would leave the real-run assertion failing on Linux,
 # where the step clears <home>/caches instead.
@@ -66,7 +64,7 @@ run_gc_with_env() { # <home> <gc args...>
     XDG_CACHE_HOME="$_h/caches" \
     BUN_INSTALL_CACHE_DIR="$_h/.bun/install/cache" \
     NUCLEUS_REPO_ROOT="$_h" \
-    bash "$GC_SH" "$@"
+    nucleus_command gc "$@"
 }
 
 # ---- Test A: --dry-run leaves every seeded cache entry in place ----

@@ -15,8 +15,6 @@ readonly SCRIPT_DIR REPO_ROOT
 
 require_command jq "the liveness column is projected with jq"
 
-SVC_SH="$REPO_ROOT/scripts/svc.sh"
-
 _tmp="$(mktemp -d)"
 trap 'rm -rf "$_tmp"' EXIT
 
@@ -63,11 +61,11 @@ cat >"$_tmp/repo/src/modules/services.json" <<JSON
 JSON
 
 run_svc() { # <svc.sh args...>
-  env NUCLEUS_HOST=MacBook \
+  NUCLEUS_HOST=MacBook \
     NUCLEUS_REPO_ROOT="$_tmp/repo" \
     HOME="$_tmp/home" \
     NUCLEUS_LOG_DIR="$_tmp/log" \
-    bash "$SVC_SH" "$@"
+    nucleus_command svc "$@"
 }
 
 section 1 "An endpoint that refuses the connection reports dead"
