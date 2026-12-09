@@ -3,10 +3,7 @@
 #
 # Asserted in the Nix lane because a Windows host has no Nix toolchain, so the
 # catalog cannot be evaluated there: this needs no Windows host and materializes
-# no artifact. The parity assertions that need no catalog data (shell profile,
-# apply.ps1 wiring) live in
-# tests/platforms/Windows/modules/EnvVarParity.Tests.ps1, which test step 6 runs
-# on Windows.
+# no artifact.
 let
   lib = import <nixpkgs/lib>;
   pkgs = import <nixpkgs> { };

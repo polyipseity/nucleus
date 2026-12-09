@@ -32,11 +32,6 @@ Describe 'Assert-NucleusPowerShell (F2)' {
       'src/scripts/lib/python-handover.ps1',
       'src/scripts/lib/step-runner.ps1',
       'src/scripts/tests/test-lib.ps1',
-      'src/scripts/tests/test-steps.ps1',
-      'src/scripts/tests/test-steps/01-nix-tests.ps1',
-      'src/scripts/tests/test-steps/02-powershell-lint.ps1',
-      'src/scripts/tests/test-steps/05-script-and-framework-tests.ps1',
-      'src/scripts/tests/test-steps/06-windows-pester.ps1',
       # shell templates/profiles (sourced/config), not standalone entrypoints
       'src/scripts/shell/init.ps1',
       'src/scripts/shell/profile.ps1'
