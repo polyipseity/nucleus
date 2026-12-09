@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Hermes backup wrappers, restore guard, and apply-only restore call.
+# Hermes restore guard, apply-only restore call, and the keep-20 contract.
 # Fixtures only: no case touches this host's live Hermes home.
 
 set -Eeuo pipefail
@@ -39,60 +39,10 @@ reset_log() {
   : >"$CALL_LOG"
 }
 
-run_backup() {
-  HOME="$FAKE_HOME" HERMES_HOME="$FAKE_HERMES_HOME" PATH="$STUB_BIN:$PATH" \
-    HERMES_TEST_LOG="$CALL_LOG" bash "$REPO_ROOT/src/scripts/agents/hermes-backup.sh" "$1"
-}
-
 run_restore() {
   HOME="$FAKE_HOME" HERMES_HOME="$FAKE_HERMES_HOME" PATH="$STUB_BIN:$PATH" \
     HERMES_TEST_LOG="$CALL_LOG" bash "$REPO_ROOT/src/scripts/agents/hermes-restore.sh" "$@"
 }
-
-section 1 "POSIX backup wrapper"
-
-reset_log
-if run_backup full; then
-  assert_pass "full backup wrapper succeeds with a stub CLI"
-else
-  assert_fail "full backup wrapper succeeds with a stub CLI" "wrapper exited non-zero"
-fi
-
-if [ "$(sed -n '1p' "$CALL_LOG")" = "backup" ] &&
-  [ "$(sed -n '2p' "$CALL_LOG")" = "-o" ] &&
-  [ -n "$(sed -n '3p' "$CALL_LOG")" ] &&
-  [ "$(sed -n '4p' "$CALL_LOG")" = "-k" ] &&
-  [ "$(sed -n '5p' "$CALL_LOG")" = "3" ]; then
-  assert_pass "full backup calls hermes backup -o <archive> -k 3"
-else
-  assert_fail "full backup calls hermes backup -o <archive> -k 3" "argv: $(tr '\n' ' ' <"$CALL_LOG")"
-fi
-
-_full_output="$(sed -n '3p' "$CALL_LOG")"
-case "$_full_output" in
-"$BACKUP_DIR/hermes-backup-full-"*.zip) ;;
-*)
-  _full_output="unexpected: $_full_output"
-  ;;
-esac
-if [ "$_full_output" != "unexpected: $_full_output" ]; then
-  assert_pass "full backup writes under the full prefix in the data backup tree"
-else
-  assert_fail "full backup writes under the full prefix in the data backup tree" "$_full_output"
-fi
-
-reset_log
-if run_backup quick; then
-  assert_pass "quick backup wrapper succeeds with a stub CLI"
-else
-  assert_fail "quick backup wrapper succeeds with a stub CLI" "wrapper exited non-zero"
-fi
-
-if [ "$(tr '\n' ' ' <"$CALL_LOG")" = "backup --quick " ]; then
-  assert_pass "quick backup calls hermes backup --quick without -o or -k"
-else
-  assert_fail "quick backup calls hermes backup --quick without -o or -k" "argv: $(tr '\n' ' ' <"$CALL_LOG")"
-fi
 
 if _keep20_check="$(
   python - "$REPO_ROOT" 2>&1 <<'PY'
@@ -101,8 +51,7 @@ from pathlib import Path
 
 root = Path(sys.argv[1])
 files = (
-    "src/scripts/agents/hermes-backup.sh",
-    "src/scripts/agents/hermes-backup.ps1",
+    "src/nucleus_utils/hermes.py",
     "src/platforms/macOS/modules/launchd-agents.nix",
     "src/platforms/NixOS/modules/default.nix",
     "src/hosts/Windows/system/scheduler.dsc.yml",
@@ -119,9 +68,9 @@ for rel in files:
             raise SystemExit(f"{rel} still says '{stale}'")
 PY
 )"; then
-  assert_pass "quick keep 20 is stated in wrappers, platform comments, and MANUALs"
+  assert_pass "quick keep 20 is stated in the owner, platform comments, and MANUALs"
 else
-  assert_fail "quick keep 20 is stated in wrappers, platform comments, and MANUALs" "$_keep20_check"
+  assert_fail "quick keep 20 is stated in the owner, platform comments, and MANUALs" "$_keep20_check"
 fi
 
 section 2 "POSIX restore guard"

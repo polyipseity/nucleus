@@ -7,15 +7,7 @@
   ...
 }:
 let
-  hermesBackupFull = pkgs.writeNucleusShellApplication {
-    name = "hermes-backup-full";
-    scriptName = "src/scripts/agents/hermes-backup";
-  };
-
-  hermesBackupQuick = pkgs.writeNucleusShellApplication {
-    name = "hermes-backup-quick";
-    scriptName = "src/scripts/agents/hermes-backup";
-  };
+  commands = import ../../../modules/service-commands.nix { inherit nucleusApps; };
 in
 lib.mkIf pkgs.stdenv.hostPlatform.isLinux {
   # Home Manager exposes GNOME settings via `dconf.*` (not `programs.dconf`), which
@@ -234,7 +226,7 @@ lib.mkIf pkgs.stdenv.hostPlatform.isLinux {
   };
 
   # Daily full Hermes backup at 12:00, matching the macOS agent and the
-  # Windows scheduled task. The wrapper owns the archive name and retention.
+  # Windows scheduled task. The command owns the archive name and retention.
   systemd.user.services."hermes-backup-full" = {
     Unit = {
       Description = "Daily full Hermes backup";
@@ -242,7 +234,7 @@ lib.mkIf pkgs.stdenv.hostPlatform.isLinux {
     Service = {
       Type = "oneshot";
       Environment = [ "PATH=${config.home.profileDirectory}/bin:${pkgs.coreutils}/bin:${pkgs.bash}/bin" ];
-      ExecStart = "${hermesBackupFull}/bin/nucleus-hermes-backup-full full";
+      ExecStart = lib.escapeShellArgs (commands.hermesBackup ++ [ "full" ]);
     };
   };
 
@@ -269,7 +261,7 @@ lib.mkIf pkgs.stdenv.hostPlatform.isLinux {
     Service = {
       Type = "oneshot";
       Environment = [ "PATH=${config.home.profileDirectory}/bin:${pkgs.coreutils}/bin:${pkgs.bash}/bin" ];
-      ExecStart = "${hermesBackupQuick}/bin/nucleus-hermes-backup-quick quick";
+      ExecStart = lib.escapeShellArgs (commands.hermesBackup ++ [ "quick" ]);
     };
   };
 

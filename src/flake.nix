@@ -1053,12 +1053,19 @@
             # distribution metadata for the entry-point lookup.
             pythonModules = [
               "nucleus"
+              "nucleus_cloud"
               "nucleus_svc"
             ];
             text = ''
               exec ${pythonEnv}/bin/python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from nucleus import Invocation; from nucleus_svc import main; raise SystemExit(main(Invocation("svc", tuple(sys.argv[2:]), frozenset(), {})))' ${placeholder "out"}/src "$@"
             '';
-            runtimeInputs = [ pkgs.jq ];
+            # The daemon verbs name their vendor binary from this PATH.
+            runtimeInputs = [
+              pkgs.camilladsp
+              pkgs.jq
+              pkgs.litellm
+              pkgs.rclone
+            ];
           };
           nucleus-test = nucleusApp {
             name = "test";

@@ -1,13 +1,11 @@
 #!/usr/bin/env bash
 # cloud-drives-units-tests.sh: contract of the generated NixOS mount units.
 #
-# The units delegate every per-mount value to the positional wrapper CLI and
+# The units delegate every per-mount value to the positional daemon CLI and
 # delegate revival to systemd Restart=always, mirroring launchd KeepAlive on
-# macOS. Two halves: static pins on the source, because rendering the units
-# needs nixpkgs, which is unreachable offline here, and a behavioural run of
-# the real wrapper against a space-containing mount point, which is the
-# argv-whole guarantee the old extracted-body tests existed for, now proven
-# against shipped code instead of a generated string.
+# macOS. Every pin is static because rendering the units needs nixpkgs, which
+# is unreachable offline here. The argv-whole guarantee moved with the mount
+# loop to tests/nucleus_svc/test_daemons.py.
 # shellcheck shell=bash
 set -euo pipefail
 
@@ -17,7 +15,6 @@ SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)"
 
 REPO_ROOT="$(CDPATH='' cd -- "$SCRIPT_DIR/../.." && pwd -P)"
 NIX_FILE="$REPO_ROOT/src/modules/cloud-drives.nix"
-WRAPPER="$REPO_ROOT/src/scripts/services/rclone-mount.sh"
 
 section "1" "the mount unit supervises instead of delegating retry"
 
@@ -50,10 +47,19 @@ else
   assert_fail "restart backoff is 30 seconds" "no RestartSec = 30 in the unit"
 fi
 
-if printf '%s' "$SERVICE_BLOCK" | grep -q 'ExecStartPre = .* clean .*escapeShellArg'; then
+# WHY the three facts and not one ordered regex: the assignment spans several
+# lines once it is formatted, and grep matches per line, so an ordered pattern
+# only passed while the expression happened to be a single line.
+CLEAN_PRE="$(
+  printf '%s\n' "$SERVICE_BLOCK" |
+    awk '/ExecStartPre =/ { in_pre = 1 } in_pre { print } in_pre && /^ *\);/ { exit }'
+)"
+if printf '%s' "$CLEAN_PRE" | grep -q 'escapeShellArgs' &&
+  printf '%s' "$CLEAN_PRE" | grep -q 'rcloneMount' &&
+  printf '%s' "$CLEAN_PRE" | grep -q '"clean"'; then
   assert_pass "ExecStartPre runs the wrapper clean pass on the escaped mount point"
 else
-  assert_fail "ExecStartPre runs the wrapper clean pass on the escaped mount point" "no clean-mode ExecStartPre found"
+  assert_fail "ExecStartPre runs the wrapper clean pass on the escaped mount point" "the clean-mode ExecStartPre lost escapeShellArgs, rcloneMount, or its clean word"
 fi
 
 # Regression pin (Task 8 caught the wrapper being invoked without its mode
@@ -69,10 +75,25 @@ else
   assert_fail "argument list starts with the mount mode word" "first token was ${first_token:-<none>}"
 fi
 
-if printf '%s' "$SERVICE_BLOCK" | grep -q 'ExecStart = .*escapeShellArgs (mkMountCliArgs mount)'; then
+# WHY two facts: same reason as the clean pass above, plus the call is now
+# wrapped across lines by the formatter.
+START_CMD="$(
+  printf '%s\n' "$SERVICE_BLOCK" |
+    awk '/ExecStart =/ { in_start = 1 } in_start { print } in_start && /^ *\);/ { exit }'
+)"
+if printf '%s' "$START_CMD" | grep -q 'escapeShellArgs' &&
+  printf '%s' "$START_CMD" | grep -q 'mkMountCliArgs mount'; then
   assert_pass "ExecStart carries the shared positional CLI with escaped words"
 else
-  assert_fail "ExecStart carries the shared positional CLI with escaped words" "ExecStart does not use escapeShellArgs over mkMountCliArgs"
+  assert_fail "ExecStart carries the shared positional CLI with escaped words" "ExecStart does not escape mkMountCliArgs mount"
+fi
+
+# The mount loop is Python now, so the unit must name the package whose wrapper
+# carries rclone on PATH rather than a retired shell payload.
+if grep -q 'service-commands.nix' "$NIX_FILE" && grep -q 'commands.rcloneMount' "$NIX_FILE"; then
+  assert_pass "the mount unit names the python rclone-mount daemon"
+else
+  assert_fail "the mount unit names the python rclone-mount daemon" "no nucleus-rclone-mount command in cloud-drives.nix"
 fi
 
 # Regression pin (Task 5 caught the POSIX rewrite silently dropping these):
@@ -126,60 +147,6 @@ if grep -qE 'backend=(fskit|nfs|smb)|registerFskitExtension|pluginkit' "$NIX_FIL
   assert_fail "no backend flag or extension registration in the module" "found: $(grep -oE 'backend=[a-z]+|registerFskitExtension|pluginkit' "$NIX_FILE" | sort -u | tr '\n' ' ')"
 else
   assert_pass "no backend flag or extension registration in the module"
-fi
-
-section "3" "the wrapper clean pass keeps a space-containing mount point whole"
-
-WORK="$(mktemp -d)"
-SHIM="$WORK/shim"
-mkdir -p "$SHIM"
-trap 'rm -rf "$WORK"' EXIT
-
-# make_shim NAME: install a recorder that logs its argv to its own per-name
-# file, so each assertion discriminates on one program's behaviour.
-make_shim() {
-  local name="$1"
-  cat >"$SHIM/$name" <<SHIM_BODY
-#!/bin/sh
-{
-  printf 'argc=%d\n' "\$#"
-  for _a in "\$@"; do
-    printf 'arg=<%s>\n' "\$_a"
-  done
-} >>"$WORK/$name.rec"
-SHIM_BODY
-  chmod +x "$SHIM/$name"
-}
-
-MOUNT_POINT="/Users/a b/clouds/iCloud"
-
-# The mount-table probe prints nothing, so the clean pass must skip the
-# unmount and hand the whole path to rmdir and mkdir as ONE argument each.
-make_shim mount
-make_shim umount
-make_shim rmdir
-make_shim mkdir
-make_shim rclone
-
-PATH="$SHIM:$PATH" bash "$WRAPPER" clean "$MOUNT_POINT"
-
-if grep -qxF "arg=<$MOUNT_POINT>" "$WORK/mkdir.rec" 2>/dev/null &&
-  grep -qxF "arg=<$MOUNT_POINT>" "$WORK/rmdir.rec" 2>/dev/null; then
-  assert_pass "clean passes the space-containing path as one argument"
-else
-  assert_fail "clean passes the space-containing path as one argument" "mkdir saw: $(tr '\n' ' ' <"$WORK/mkdir.rec" 2>/dev/null) rmdir saw: $(tr '\n' ' ' <"$WORK/rmdir.rec" 2>/dev/null)"
-fi
-
-if [ -s "$WORK/umount.rec" ]; then
-  assert_fail "clean skips the unmount when the mount table shows nothing" "$(tr '\n' ' ' <"$WORK/umount.rec")"
-else
-  assert_pass "clean skips the unmount when the mount table shows nothing"
-fi
-
-if [ -s "$WORK/rclone.rec" ]; then
-  assert_fail "clean never invokes rclone" "$(tr '\n' ' ' <"$WORK/rclone.rec")"
-else
-  assert_pass "clean never invokes rclone"
 fi
 
 finish_tests

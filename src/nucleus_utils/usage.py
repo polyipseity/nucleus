@@ -4,7 +4,7 @@
 __all__ = ("HARNESS", "COMMAND")
 
 """Top-level help: the subcommand surface, the presets, and the shared options."""
-COMMAND = """usage: nucleus utils optimize-pdf [--preset <name>] [--rm-bak] <file>... | strip-metadata [--rm-bak] [--dialog] <file>... | copy-to-clipboard | harness <verb> [args...]
+COMMAND = """usage: nucleus utils optimize-pdf [--preset <name>] [--rm-bak] <file>... | strip-metadata [--rm-bak] [--dialog] <file>... | copy-to-clipboard | harness <verb> [args...] | hermes-backup {full|quick}
   Grouped nucleus user utilities. optimize-pdf/strip-metadata process files; copy-to-clipboard
   copies stdin to the system clipboard through one backend choice; harness groups notification, approval, filter, drive, sandbox reporting, deletion checking, and model merge verbs.
 
@@ -23,6 +23,10 @@ Subcommands:
 
   harness <verb> [args...]
               Harness bridge and guard entry points. Run `nucleus utils harness --help` for verbs.
+
+  hermes-backup {full|quick}
+              Write one full archive under data/hermes-agent/backups or one
+              native quick snapshot under HERMES_HOME/state-snapshots.
 
   optimize-pdf presets (default: default):
     default   - high quality

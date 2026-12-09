@@ -616,10 +616,7 @@ def _under_tests(path: str, root: Path) -> bool:
 # --- cloud-mount invariants ---------------------------------------------------
 
 """The core cloud-mount files, which must stay backend-agnostic."""
-_CLOUD_MOUNT_CORE = (
-    "src/scripts/services/rclone-mount.sh",
-    "src/scripts/services/rclone-mount.ps1",
-)
+_CLOUD_MOUNT_CORE = ("src/nucleus_svc/daemons.py",)
 
 """An OS-specific FUSE or supervisor backend name."""
 _CLOUD_MOUNT_BACKENDS = re.compile(r"macfuse|fskit|WinFsp|fuse3|fuse-t", re.IGNORECASE)
@@ -633,7 +630,11 @@ _CLOUD_MOUNT_INSTALL = re.compile(
 )
 
 """The directories whose scripts must not install a FUSE library themselves."""
-_CLOUD_MOUNT_INSTALL_DIRS = ("src/scripts/lib", "src/scripts/services")
+_CLOUD_MOUNT_INSTALL_DIRS = (
+    "src/nucleus_svc",
+    "src/scripts/lib",
+    "src/scripts/services",
+)
 
 
 def _cloud_mount_invariants(context: StepContext, _paths: tuple[str, ...]) -> _Scanned:

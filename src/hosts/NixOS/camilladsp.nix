@@ -3,8 +3,8 @@
 # via modules/home.nix. The daemon is a system service, the heartbeat a systemd
 # USER service. Both log to journald like every other NixOS service.
 {
+  lib,
   nucleusApps,
-  pkgs,
   username,
   ...
 }:
@@ -13,13 +13,7 @@ let
   servicesJSON = builtins.fromJSON (builtins.readFile ../../modules/services.json);
   wsPort = toString servicesJSON.camilladsp.network.websocket.port;
 
-  camilladspRun = pkgs.writeNucleusShellApplication {
-    name = "camilladsp-run";
-    scriptName = "src/scripts/services/camilladsp-run";
-    runtimeInputs = [
-      pkgs.camilladsp
-    ];
-  };
+  commands = import ../../modules/service-commands.nix { inherit nucleusApps; };
 
   camilladspHeartbeat = nucleusApps.nucleus-camilladsp-heartbeat;
 in
@@ -42,7 +36,13 @@ in
     serviceConfig = {
       Type = "simple";
       User = username;
-      ExecStart = "${camilladspRun}/bin/nucleus-camilladsp-run --port ${toString wsPort}";
+      ExecStart = lib.escapeShellArgs (
+        commands.camilladspRun
+        ++ [
+          "--port"
+          (toString wsPort)
+        ]
+      );
       Restart = "always";
       WorkingDirectory = "%h";
     };

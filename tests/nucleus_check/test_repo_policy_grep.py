@@ -57,7 +57,8 @@ def _write(root: Path, name: str, text: str) -> None:
 
 def _clean_tree(root: Path) -> None:
     """Create the smallest tree every sub-check reports nothing on."""
-    _write(root, "src/scripts/services/rclone-mount.sh", "#!/usr/bin/env bash\n:\n")
+    _write(root, "src/nucleus_svc/daemons.py", '"""The mount daemons."""\n')
+    _write(root, "src/scripts/services/daemon.sh", "#!/usr/bin/env bash\n:\n")
     _write(root, "src/hosts/MacBook/homebrew.nix", 'casks = [ "fuse-t" ];\n')
     _write(root, "src/scripts/lib/service-health.sh", _CLEAN_HEALTH_LIBRARY)
 
@@ -529,15 +530,15 @@ def test_cloud_mount_reports_a_backend_name_and_a_missing_declaration(
     """A core file naming a backend and an undeclared cask are both violations."""
     _write(
         tmp_path,
-        "src/scripts/services/rclone-mount.sh",
-        "#!/usr/bin/env bash\n# macOS uses fuse-t here\n",
+        "src/nucleus_svc/daemons.py",
+        '"""The mount daemons."""\n# macOS uses fuse-t here\n',
     )
     context, paths = _full(tmp_path)
 
     scanned = repo_policy_grep._cloud_mount_invariants(context, paths)
 
     assert _messages(scanned) == (
-        "src/scripts/services/rclone-mount.sh contains OS-specific FUSE/backend "
+        "src/nucleus_svc/daemons.py contains OS-specific FUSE/backend "
         "names (invariant violation: macfuse|fskit|WinFsp|fuse3|fuse-t)",
         "no fuse-t declaration in src/hosts/MacBook/homebrew.nix; macOS cloud "
         "mounts need the cask",

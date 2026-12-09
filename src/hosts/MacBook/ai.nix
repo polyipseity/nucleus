@@ -5,6 +5,7 @@
 {
   config,
   lib,
+  nucleusApps,
   pkgs,
   username,
   ...
@@ -55,11 +56,7 @@ let
       OLLAMA_KV_CACHE_TYPE = resolveValue "OLLAMA_KV_CACHE_TYPE";
     };
 
-  litellmDaemon = pkgs.writeNucleusShellApplication {
-    name = "litellm-daemon";
-    runtimeInputs = [ pkgs.litellm ];
-    scriptName = "src/scripts/services/litellm-daemon";
-  };
+  commands = import ../../modules/service-commands.nix { inherit nucleusApps; };
 
   servicesJSON = builtins.fromJSON (builtins.readFile ../../modules/services.json);
   redisCfg = servicesJSON.redis.network.default;
@@ -79,9 +76,19 @@ in
       ProgramArguments = [
         "/bin/sh"
         "-c"
-        "exec ${litellmDaemon}/bin/nucleus-litellm-daemon '${litellmConfig}' '60' ${
-          lib.concatStringsSep " " (map (arg: "'${arg}'") secretArgs)
-        }"
+        # WHY parenthesised: a list element is a select expression, so a
+        # binary operator has to be wrapped to read as one element.
+        (
+          "exec "
+          + lib.escapeShellArgs (
+            commands.litellmDaemon
+            ++ [
+              litellmConfig
+              "60"
+            ]
+            ++ secretArgs
+          )
+        )
       ];
       KeepAlive = true;
       RunAtLoad = true;

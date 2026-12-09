@@ -147,15 +147,7 @@ let
 
   # Not an activation hook, same reason as the Spotlight markers: deleting
   # stale .DS_Store files takes noticeable time on a large checkout.
-  hermesBackupFull = pkgs.writeNucleusShellApplication {
-    name = "hermes-backup-full";
-    scriptName = "src/scripts/agents/hermes-backup";
-  };
-
-  hermesBackupQuick = pkgs.writeNucleusShellApplication {
-    name = "hermes-backup-quick";
-    scriptName = "src/scripts/agents/hermes-backup";
-  };
+  commands = import ../../../modules/service-commands.nix { inherit nucleusApps; };
 
   # WHY: launchd does not inherit the user's shell PATH, so the CLI installed
   # in the Home Manager profile has to be named explicitly for the wrappers.
@@ -204,16 +196,13 @@ in
   };
 
   # Daily full Hermes backup at 12:00, matching the NixOS timer and the
-  # Windows scheduled task. The wrapper owns the archive name and retention.
+  # Windows scheduled task. The command owns the archive name and retention.
   launchd.agents."hermes-backup-full" = {
     enable = true;
     domain = "gui";
     config = {
       Label = "local.hermes-backup-full";
-      ProgramArguments = [
-        "${hermesBackupFull}/bin/nucleus-hermes-backup-full"
-        "full"
-      ];
+      ProgramArguments = commands.hermesBackup ++ [ "full" ];
       EnvironmentVariables = {
         PATH = hermesAgentPath;
       };
@@ -237,10 +226,7 @@ in
     domain = "gui";
     config = {
       Label = "local.hermes-backup-quick";
-      ProgramArguments = [
-        "${hermesBackupQuick}/bin/nucleus-hermes-backup-quick"
-        "quick"
-      ];
+      ProgramArguments = commands.hermesBackup ++ [ "quick" ];
       EnvironmentVariables = {
         PATH = hermesAgentPath;
       };

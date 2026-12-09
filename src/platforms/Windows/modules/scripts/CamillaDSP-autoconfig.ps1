@@ -10,7 +10,7 @@
     pusher, which keeps a single writer for the audio graph and lets the
     camilladsp.enable toggle gate binding in exactly one place. Pushing here as
     well meant two writers racing at boot, each tearing down and rebuilding the
-    audio graph. Mirrors camilladsp-run.sh on POSIX.
+    audio graph. Mirrors the POSIX camilladsp-run daemon.
 
     The statefile path arrives as -StateFile instead of being derived here. The
     task action computes it from Get-CamillaDSPStateDir, so camilladsp's own

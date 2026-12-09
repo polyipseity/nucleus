@@ -61,7 +61,8 @@ def _wrapper(*, password_file: Path | None) -> str:
     return cloud_drive_catalog.wrapper(
         instance="i",
         rclone_dir=Path("/r"),
-        runner=Path("/runner.ps1"),
+        runner=Path("/python-handover.ps1"),
+        repo_root=Path("/repo"),
         mount_point=Path("/m"),
         remote_spec="r:/",
         arguments=(),
@@ -126,7 +127,8 @@ def test_the_wrapper_escapes_apostrophes():
     text = cloud_drive_catalog.wrapper(
         instance="i",
         rclone_dir="/r",
-        runner="/runner.ps1",
+        runner="/python-handover.ps1",
+        repo_root="/repo",
         mount_point="/mnt/O'Brien",
         remote_spec="r:/",
         arguments=(),
@@ -151,7 +153,8 @@ def test_an_argument_with_spaces_stays_one_element():
     text = cloud_drive_catalog.wrapper(
         instance="i",
         rclone_dir="/r",
-        runner="/runner.ps1",
+        runner="/python-handover.ps1",
+        repo_root="/repo",
         mount_point="/m",
         remote_spec="r:/",
         arguments=("--volname", "my drive"),
@@ -160,7 +163,18 @@ def test_an_argument_with_spaces_stays_one_element():
         stderr_log="/err",
         password_file=None,
     )
-    assert "@('--volname', 'my drive')" in text
+    assert (
+        "@('daemon', 'rclone-mount', 'mount', 'i', '/log', '/m', 'r:/', '--volname', 'my drive')"
+        in text
+    )
+
+
+def test_the_wrapper_hands_the_mount_to_the_python_owner() -> None:
+    """The task body binds the environment, then hands the argv to nucleus_svc."""
+    text = _wrapper(password_file=None)
+    assert ". '/python-handover.ps1'" in text
+    assert "Invoke-NucleusPythonHandover -Command 'svc' -Module 'nucleus_svc'" in text
+    assert "-RepoRoot '/repo'" in text
 
 
 def test_enabled_creates_directories_and_registers_each_mount(tmp_path):

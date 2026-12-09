@@ -13,7 +13,7 @@
 # through the KEYFILE:ENVVAR pipeline.
 #
 # Each api_key below is an environment variable (e.g. os.environ/KEY_AI_OPENCODE_ZEN)
-# that the daemon scripts export before litellm starts. On POSIX litellm-daemon.sh
+# that the daemon exports before litellm starts. On POSIX nucleus_svc.daemons
 # takes KEYFILE:ENVVAR args from the ai.nix service and exports each pair it finds;
 # sops-nix decrypts src/secrets/system.yml to /run/secrets/key_* at boot. On Windows
 # LiteLLM-run.ps1 reads every env_key_* file and uppercases the name
@@ -50,7 +50,7 @@ general_settings:
   # env_litellm_master_key so env-ref clients can read it), never in a tracked file.
   master_key: os.environ/LITELLM_MASTER_KEY
   # ref: https://docs.litellm.ai/docs/proxy/config_settings -- database_url is a general_settings key; verified in litellm 1.109.0 proxy_server.py:7116,7195 and proxy_server_config.yaml from nixpkgs source.
-  # DATABASE_URL is wired by src/scripts/services/litellm-daemon.sh from LITELLM_POSTGRES_* env vars + POSTGRES_PASSWORD (SOPS secret env_postgres_password).
+  # DATABASE_URL is wired by src/nucleus_svc/daemons.py from LITELLM_POSTGRES_* env vars + POSTGRES_PASSWORD (SOPS secret env_postgres_password).
   # Models remain declarative in this config; store_model_in_db is NOT set (defaults to false).
   database_url: "os.environ/DATABASE_URL"
   environment_variables:

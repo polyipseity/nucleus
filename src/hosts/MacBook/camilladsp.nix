@@ -17,13 +17,7 @@ let
   servicesJSON = builtins.fromJSON (builtins.readFile ../../modules/services.json);
   wsPort = toString servicesJSON.camilladsp.network.websocket.port;
 
-  camilladspRun = pkgs.writeNucleusShellApplication {
-    name = "camilladsp-run";
-    scriptName = "src/scripts/services/camilladsp-run";
-    runtimeInputs = [
-      pkgs.camilladsp
-    ];
-  };
+  commands = import ../../modules/service-commands.nix { inherit nucleusApps; };
 
   camilladspHeartbeat = nucleusApps.nucleus-camilladsp-heartbeat;
 
@@ -59,7 +53,18 @@ in
       ProgramArguments = [
         "/bin/sh"
         "-c"
-        "exec ${camilladspRun}/bin/nucleus-camilladsp-run --port ${toString wsPort}"
+        # WHY parenthesised: a list element is a select expression, so a binary
+        # operator has to be wrapped to read as one element.
+        (
+          "exec "
+          + lib.escapeShellArgs (
+            commands.camilladspRun
+            ++ [
+              "--port"
+              (toString wsPort)
+            ]
+          )
+        )
       ];
       UserName = username;
       EnvironmentVariables = daemonEnv;

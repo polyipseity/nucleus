@@ -238,16 +238,10 @@ let
     ++ readOnlyArgs
     ++ mount.extraArgs;
 
-  # Thin store wrapper around the shared rclone-mount.sh. Every per-mount value
-  # arrives as a positional argument from ProgramArguments (macOS) or ExecStart
-  # (NixOS), so the derivation carries no environment contract of its own.
-  mkRcloneMountScript =
-    mount:
-    pkgs.writeNucleusShellApplication {
-      name = "cloud-mount-${mount.id}";
-      scriptName = "src/scripts/services/rclone-mount";
-      runtimeInputs = [ pkgs.rclone ];
-    };
+  # Every per-mount value arrives as a positional argument from
+  # ProgramArguments (macOS) or ExecStart (NixOS), so the command carries no
+  # environment contract of its own.
+  commands = import ./service-commands.nix { inherit nucleusApps; };
 
   # One scheduled replica-sync command per replica id. The id reaches the
   # daemon verb through the unit environment.
@@ -394,10 +388,7 @@ in
               enable = true;
               config = {
                 Label = mountUnitName mount;
-                ProgramArguments = [
-                  "${mkRcloneMountScript mount}/bin/nucleus-cloud-mount-${mount.id}"
-                ]
-                ++ mkMountCliArgs mount;
+                ProgramArguments = commands.rcloneMount ++ mkMountCliArgs mount;
                 RunAtLoad = true;
                 # WHY KeepAlive with a throttle instead of in-script retries:
                 #   launchd owns the restart loop here exactly as systemd
@@ -427,7 +418,6 @@ in
             value =
               let
                 mountPoint = "${currentUserHome}/${mount.localPath}";
-                mountScript = "${mkRcloneMountScript mount}/bin/nucleus-cloud-mount-${mount.id}";
               in
               {
                 Unit = {
@@ -441,12 +431,18 @@ in
                   # directory before every start, and a FUSE mount disappears when
                   # its process does, so the unit needs neither a pre-create step
                   # nor a stop-time unmount.
-                  ExecStartPre = "${mountScript} clean ${lib.escapeShellArg mountPoint}";
+                  ExecStartPre = lib.escapeShellArgs (
+                    commands.rcloneMount
+                    ++ [
+                      "clean"
+                      mountPoint
+                    ]
+                  );
                   # WHY escapeShellArgs into one string: systemd splits the unit
                   #   command line itself, honouring single quotes and backslash
                   #   escapes, so each escaped word parses back to the exact argv
                   #   that the macOS ProgramArguments array carries natively.
-                  ExecStart = "${mountScript} " + lib.escapeShellArgs (mkMountCliArgs mount);
+                  ExecStart = lib.escapeShellArgs (commands.rcloneMount ++ mkMountCliArgs mount);
                   # WHY Restart=always with a throttle instead of in-script retries:
                   #   systemd owns the revival loop here exactly as launchd
                   #   KeepAlive owns it on macOS and the scheduled task owns it on

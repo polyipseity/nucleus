@@ -5,6 +5,7 @@
 {
   config,
   lib,
+  nucleusApps,
   pkgs,
   username,
   ...
@@ -14,11 +15,7 @@ let
   litellmLogConfig = "${
     config.users.users.${username}.home
   }/.local/share/nucleus/logging_config.json";
-  litellmDaemon = pkgs.writeNucleusShellApplication {
-    name = "litellm-daemon";
-    runtimeInputs = [ pkgs.litellm ];
-    scriptName = "src/scripts/services/litellm-daemon";
-  };
+  commands = import ../../modules/service-commands.nix { inherit nucleusApps; };
   servicesJSON = builtins.fromJSON (builtins.readFile ../../modules/services.json);
   ollamaCfg = servicesJSON.ollama.network.default;
   secrets = builtins.fromJSON (builtins.readFile ../../modules/env/env-secrets.json);
@@ -56,9 +53,14 @@ in
     };
     serviceConfig = {
       Type = "simple";
-      ExecStart = "${litellmDaemon}/bin/nucleus-litellm-daemon '${litellmConfig}' '0' ${
-        lib.concatStringsSep " " (map (arg: "'${arg}'") secretArgs)
-      }";
+      ExecStart = lib.escapeShellArgs (
+        commands.litellmDaemon
+        ++ [
+          litellmConfig
+          "0"
+        ]
+        ++ secretArgs
+      );
       Restart = "always";
       User = "litellm";
       PrivateTmp = true;
