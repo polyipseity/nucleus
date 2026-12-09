@@ -5,7 +5,7 @@ from collections.abc import Callable, Mapping
 from types import MappingProxyType
 
 from nucleus import Invocation
-from nucleus_utils import clipboard, harness, hermes, metadata, pdf, usage
+from nucleus_utils import clipboard, harness, hermes, metadata, pdf, symlinks, usage
 from nucleus_utils.console import error
 
 """Public API of this module."""
@@ -22,6 +22,7 @@ _SUBCOMMANDS: Mapping[str, Handler] = MappingProxyType(
         "hermes-backup": hermes.run,
         "optimize-pdf": pdf.run,
         "strip-metadata": metadata.run,
+        "symlinks": symlinks.run,
     }
 )
 

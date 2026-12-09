@@ -1,12 +1,12 @@
-"""The two usage texts ``nucleus utils`` prints."""
+"""The three usage texts ``nucleus utils`` prints."""
 
 """Public API of this module."""
-__all__ = ("HARNESS", "COMMAND")
+__all__ = ("HARNESS", "SYMLINKS", "COMMAND")
 
 """Top-level help: the subcommand surface, the presets, and the shared options."""
-COMMAND = """usage: nucleus utils optimize-pdf [--preset <name>] [--rm-bak] <file>... | strip-metadata [--rm-bak] [--dialog] <file>... | copy-to-clipboard | harness <verb> [args...] | hermes-backup {full|quick}
+COMMAND = """usage: nucleus utils optimize-pdf [--preset <name>] [--rm-bak] <file>... | strip-metadata [--rm-bak] [--dialog] <file>... | copy-to-clipboard | harness <verb> [args...] | hermes-backup {full|quick} | symlinks <verb> [args...]
   Grouped nucleus user utilities. optimize-pdf/strip-metadata process files; copy-to-clipboard
-  copies stdin to the system clipboard through one backend choice; harness groups notification, approval, filter, drive, sandbox reporting, deletion checking, and model merge verbs.
+  copies stdin to the system clipboard through one backend choice; harness groups notification, approval, filter, drive, sandbox reporting, deletion checking, and model merge verbs; symlinks is the bookkeeping the activation writes and the check reads back.
 
   -h|--help  Show usage.
 
@@ -27,6 +27,9 @@ Subcommands:
   hermes-backup {full|quick}
               Write one full archive under data/hermes-agent/backups or one
               native quick snapshot under HERMES_HOME/state-snapshots.
+
+  symlinks <verb> [args...]
+              Activation-side symlink bookkeeping. Run `nucleus utils symlinks --help` for verbs.
 
   optimize-pdf presets (default: default):
     default   - high quality
@@ -92,4 +95,22 @@ Verbs:
     --repo-root <dir>  Repository root for resolving payload and registry paths.
     --harness <id>     Only process this harness id (repeatable).
     --host <host>      Limit host-split config paths to this host key.
+"""
+
+"""Symlink bookkeeping help: the two activation verbs and their arguments."""
+SYMLINKS = """usage: nucleus utils symlinks {ensure-link-parents|write-method1-manifest} <path> <json>
+
+Activation-side symlink bookkeeping.
+
+Verbs:
+  ensure-link-parents <manifest> <paths-json>
+              Create the manifest's directory and the parent directory of every
+              link path in the JSON array. Activation runs it before linkGeneration.
+
+  write-method1-manifest <path> <entries-json>
+              Write the deployed method-1 manifest atomically, replacing any
+              previous one. Every entry must be an absolute path, because the
+              check's walk must not depend on the caller's working directory.
+
+  -h|--help  Show usage.
 """

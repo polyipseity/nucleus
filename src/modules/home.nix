@@ -2,6 +2,7 @@
 {
   config,
   lib,
+  nucleusApps,
   pkgs,
   repoRoot,
   username,
@@ -434,10 +435,9 @@ in
     # An activation artifact rather than a home.file entry, so the audited nucleus
     # root holds a plain file instead of a store symlink.
     home.activation.writeMethod1SymlinkManifest = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-      "${activationBundle}/src/scripts/configs/write-method1-symlink-manifest.sh" \
+      "${nucleusApps.nucleus-utils}/bin/nucleus-utils" symlinks write-method1-manifest \
         "${nucleusUserRoot}/method1-symlink-manifest.txt" \
-        '${builtins.toJSON method1ManifestPaths}' \
-        "${pkgs.jq}/bin/jq"
+        '${builtins.toJSON method1ManifestPaths}'
     '';
 
     # Runs after linkGeneration so symlinks.json entries are not clobbered.

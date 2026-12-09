@@ -8,7 +8,6 @@ The dummy-key fixture is composed at run time: the live step scans this file too
 so a literal key here would be a finding against the policy's own test.
 """
 
-import os
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
@@ -19,6 +18,8 @@ from nucleus.core.process import Completed
 from nucleus.core.steps import Mode
 from nucleus_check.checks import registered, repo_policy_data
 from nucleus_check.policy import Tree, TreeError
+from nucleus_utils import cli as symlinks_cli
+from nucleus_utils import symlinks
 from tests.nucleus_check._steps import completed, make_context
 
 """Public API of this test module (empty)."""
@@ -1027,12 +1028,12 @@ def test_home_nix_publishes_the_manifest_roots() -> None:
         assert marker in text
 
 
-def test_the_manifest_writer_exists_and_is_executable() -> None:
-    """The deployed manifest has one writer, and it stays runnable."""
-    writer = _REPO / "src/scripts/configs/write-method1-symlink-manifest.sh"
+def test_the_manifest_writer_is_reachable_from_the_activation() -> None:
+    """The deployed manifest has one writer, and the activation reaches it."""
+    home = (_REPO / "src/modules/home.nix").read_text(encoding="utf-8")
 
-    assert writer.is_file()
-    assert os.access(writer, os.X_OK)
+    assert 'nucleus-utils" symlinks write-method1-manifest' in home
+    assert symlinks_cli._SUBCOMMANDS["symlinks"] is symlinks.run
 
 
 # --- release age uniformity ---------------------------------------------------

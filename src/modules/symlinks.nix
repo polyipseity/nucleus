@@ -2,6 +2,7 @@
 args@{
   config,
   lib,
+  nucleusApps,
   pkgs,
   ...
 }:
@@ -125,7 +126,7 @@ in
     );
 
     home.activation.ensureSymlinkTargets = lib.hm.dag.entryBefore [ "prepareSymlinks" ] ''
-      "${activationBundle}/src/scripts/configs/ensure-symlink-targets.sh" \
+      "${nucleusApps.nucleus-utils}/bin/nucleus-utils" symlinks ensure-link-parents \
         "${managedSymlinkManifestPath}" \
         '${
           builtins.toJSON (
@@ -133,8 +134,7 @@ in
               builtins.filter (entry: entry.createTargetDirectory) selectedSymlinksResolved
             )
           )
-        }' \
-        "${pkgs.jq}/bin/jq"
+        }'
     '';
 
     home.activation.prepareSymlinks = lib.hm.dag.entryBefore [ "linkGeneration" ] ''
