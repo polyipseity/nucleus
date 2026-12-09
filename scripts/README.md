@@ -1,46 +1,67 @@
 # Scripts
 
-This directory holds the user-facing `nucleus-*` command entry points. Each app is either a paired `.sh` (POSIX) and `.ps1` (Windows) entry point kept in lockstep or one Python package under `src/`. A ported app keeps its `.ps1` only where Windows still needs a PowerShell implementation; where the port covers Windows, the `.ps1` is a handover shim that runs the same Python package as the `.sh`. The only files here that are not app entry points are non-app resource/config files and this README.
+This directory is nearly empty by design. Every user-facing `nucleus-*` command is a
+Python package under `src/`, and the flake builds it as `nucleus-<name>`. What remains
+here is bootstrap, payload that bootstrap installs before a checkout can run Python,
+and two analyzer settings files.
 
-## Cross-platform parity
+## What is here
 
-Each shell-backed nucleus app ships both a `.sh` and a `.ps1` twin. The `.sh` runs on POSIX hosts (macOS, NixOS); the `.ps1` runs on Windows. The two are maintained in lockstep so the same command surface exists on every platform. A ported command is one Python package that runs on all three. The exceptions are non-app resource/config files: `bootstrap-versions.env` (shared tool version pins for bootstrap), the `*.PSScriptAnalyzerSettings.psd1` settings files (consumed by `check pwsh`), and `prek-hooks.py` (pre-commit hook helper).
+| File | Why it is not Python |
+|------|----------------------|
+| `bootstrap.sh` | Bootstraps a machine that has no Nix and no managed interpreter yet. |
+| `bootstrap.ps1` | The Windows twin of `bootstrap.sh`. |
+| `bootstrap-versions.env` | Tool version pins read by both bootstrap files. A data file, not an entry point. |
+| `apply.sh` | The POSIX entry point `nucleus-apply` wraps. |
+| `camilladsp-heartbeat.sh` | Service payload named by a `scriptName` in the Nix service tree. |
+| `check-PSScriptAnalyzerSettings.psd1` | Settings consumed by `nucleus check pwsh`. |
+| `test-PSScriptAnalyzerSettings.psd1` | Settings consumed by the test runner's lint step. |
+| `prek-hooks.py` | Pre-commit hook helper. |
 
 ## `nucleus-*` commands
 
-The flake wraps each paired `.sh` / `.ps1` pair as `nucleus-<name>` (for example `nucleus-svc` → `scripts/svc.sh` + `scripts/svc.ps1`). The one exception is `nucleus-apply`: its POSIX entry point lives at `src/scripts/apply.sh`, with its Windows twin at `scripts/apply.ps1`. `nucleus-cloud`, `nucleus-gc`, and `nucleus-utils` are ported Python commands under `src/`; `nucleus-cloud` and `nucleus-gc` keep no Windows `.ps1` and run their Python package on Windows, while `nucleus-utils` groups user utilities such as `optimize-pdf` and `strip-metadata`.
+Every command below is one Python package that runs on macOS, NixOS, and Windows
+alike. No command needs a per-platform twin.
 
-| App | POSIX | Windows |
-|-----|-------|---------|
-| `nucleus-ai` | `scripts/ai.sh` | `scripts/ai.ps1` |
-| `nucleus-apply` | `src/scripts/apply.sh` | `scripts/apply.ps1` |
-| `nucleus-bootstrap` | `scripts/bootstrap.sh` | `scripts/bootstrap.ps1` |
-| `nucleus-check` | `src/nucleus_check/` | `src/nucleus_check/` |
-| `nucleus-cloud` | `scripts/cloud.sh` | `src/nucleus_cloud/` |
-| `nucleus-config` | `scripts/config.sh` | `scripts/config.ps1` |
-| `nucleus-gc` | `scripts/gc.sh` | `src/nucleus_gc/` |
-| `nucleus-utils` | `src/nucleus_utils/` | `src/nucleus_utils/` |
-| `nucleus-svc` | `scripts/svc.sh` | `scripts/svc.ps1` |
-| `nucleus-test` | `src/nucleus_test/` | `scripts/test.ps1` |
-| `nucleus-update` | `scripts/update.sh` | `src/nucleus_update/` |
-| `nucleus-vm` | `scripts/vm.sh` | `scripts/vm.ps1` |
+| App | Owner |
+|-----|-------|
+| `nucleus-ai` | `src/nucleus_ai/` |
+| `nucleus-apply` | `src/nucleus_apply/` |
+| `nucleus-bootstrap` | `src/nucleus_bootstrap/` |
+| `nucleus-check` | `src/nucleus_check/` |
+| `nucleus-cloud` | `src/nucleus_cloud/` |
+| `nucleus-config` | `src/nucleus_config/` |
+| `nucleus-gc` | `src/nucleus_gc/` |
+| `nucleus-logs` | `src/nucleus_logs/` |
+| `nucleus-packages` | `src/nucleus_packages/` |
+| `nucleus-svc` | `src/nucleus_svc/` |
+| `nucleus-test` | `src/nucleus_test/` |
+| `nucleus-update` | `src/nucleus_update/` |
+| `nucleus-utils` | `src/nucleus_utils/` |
+| `nucleus-vm` | `src/nucleus_vm/` |
 
-Wrappers bundle both trees so commands work from a dev checkout or an installed profile.
+`nucleus-bootstrap` is the one command whose first step cannot be Python, because it
+is what installs the interpreter. It hands over to `src/nucleus_bootstrap/` as soon
+as that is possible.
 
-## Orchestrators
+## Delegating to another command
 
-`test.sh` / `test.ps1` are thin drivers for the ported `src/nucleus_test/` command, which loads the framework from `src/scripts/tests/` and auto-discovers steps. `check` is a ported Python command under `src/nucleus_check/`, and the PowerShell lint path (`check pwsh`) it runs lives at `src/scripts/checks/check-pwsh.ps1`.
-
-Most shell scripts here source `src/scripts/lib/lib.sh` for `derive_repo_root`, usage helpers, and host detection (`resolve_nucleus_host`).
+A command that needs a second nucleus command runs it through
+`src/nucleus/core/command.py::command_argv`, which launches the same interpreter
+with the checkout's `src` on `sys.path`. The child keeps the parent's streams and
+reports its own exit status, so a delegation still streams and still fails loudly.
+Do not reach for a shell wrapper to do this.
 
 ## vs `src/scripts/`
 
 | | `scripts/` (here) | `src/scripts/` |
 |--|-------------------|----------------|
-| Who runs it | You, CI, post-apply hooks | Nix activation, systemd/launchd, internal callers |
+| Who runs it | A machine that is being bootstrapped, and `nucleus-apply` | Nix activation, systemd/launchd, internal callers |
 | Layout | Flat at repo root | Subdirs by domain (`services/`, `lib/`, `checks/`, …) |
 
-If a script becomes part of activation or a long-running service, it usually moves under `src/scripts/`. Internal dev tooling that is not a user-facing `nucleus-*` command also lives under `src/scripts/` (e.g. the completion generators in `src/scripts/completions/`).
+Payload that activation or a long-running service needs lives under `src/scripts/`.
+Dev tooling that is not a user-facing command also lives there, for example the
+completion generators in `src/scripts/completions/`.
 
 ## Cross-links
 

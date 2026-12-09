@@ -32,6 +32,6 @@ Keep `jq 'program'` and `"$FILE"` on one line: a quote on its own line is a comm
 
 ## Invocation
 
-Shellcheck runs inside treefmt-nix, never at Nix build time. Entry points: `nucleus-check sh` and CI (`scripts/check.sh` step 01, `scripts/check.sh sh`, `scripts/check.ps1 sh` with `shellcheck.exe -x -S style` and per-file `--source-path`). `src/treefmt.nix` sets `enable`, `source-path = "SCRIPTDIR"`, `external-sources`, and `severity = "style"`.
+Shellcheck runs inside treefmt-nix, never at Nix build time. Entry points: `nucleus check sh` and the CI check run, which passes `shellcheck.exe -x -S style` and per-file `--source-path` on Windows. `src/treefmt.nix` sets `enable`, `source-path = "SCRIPTDIR"`, `external-sources`, and `severity = "style"`.
 
 Severity is `style` everywhere, so any finding fails. Never raise it to `warning` or `error`. New scripts pass clean; surviving suppressions carry `# reason:`.

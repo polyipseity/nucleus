@@ -1,12 +1,12 @@
 ---
 description: "Use when changes need test coverage, or authoring a check or test that reads source text."
 name: "Testing Guidelines"
-applyTo: "tests/**, src/hosts/Windows/**/*.yml, src/platforms/Windows/modules/**/*.ps1, tests/scripts/**, src/scripts/checks/**, src/scripts/tests/**, scripts/check.sh, scripts/check.ps1, scripts/test.sh, scripts/test.ps1, .github/workflows/**"
+applyTo: "tests/**, src/hosts/Windows/**/*.yml, src/platforms/Windows/modules/**/*.ps1, tests/scripts/**, src/scripts/checks/**, src/scripts/tests/**, .github/workflows/**"
 ---
 
 # Testing guidelines
 
-Every feature addition or breaking change needs tests; layout mirrors `src/`. Nix tests run on macOS and NixOS, Pester on Windows. `nucleus check` (also `scripts/check.ps1`) always runs every step and reports each, so it takes no fail-fast flag; `test.sh` / `test.ps1` exit on first and accept `--fail-fast` / `--no-fail-fast`. prek uses defaults, CI passes `--no-fail-fast` to the test run.
+Every feature addition or breaking change needs tests; layout mirrors `src/`. Nix tests run on macOS and NixOS, Pester on Windows. `nucleus check` always runs every step and reports each, so it takes no fail-fast flag; `test.sh` / `test.ps1` exit on first and accept `--fail-fast` / `--no-fail-fast`. prek uses defaults, CI passes `--no-fail-fast` to the test run.
 
 Commands: `nix-instantiate --eval --strict tests/modules/package-parity-tests.nix`, the same for `posix-module-imports-tests.nix`, `nix-instantiate --eval --strict -A summary tests/modules/vm-setup-manifest-tests.nix`, `cd src && nix flake check`, and `Invoke-Pester -Path tests/platforms/Windows/modules/ -Verbose`.
 

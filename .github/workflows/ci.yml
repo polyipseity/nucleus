@@ -157,7 +157,9 @@ jobs:
         env:
           PACKER_GITHUB_API_TOKEN: ${{ github.token }}
           NUCLEUS_STEP_OUTPUT_DIR: ${{ runner.temp }}/nucleus-step-output
-        run: pwsh -NoLogo -NoProfile -NonInteractive -File scripts/check.ps1 --no-fail-fast ${{ env.NUCLEUS_VERBOSE == 'true' && '--verbose' || (env.NUCLEUS_VERBOSE != 'false' && format('--verbose={0}', env.NUCLEUS_VERBOSE) || '') }}
+        # WHY uv, not nix: Windows has no Nix, so the checkout's own project
+        # environment runs the same Python command the POSIX wrapper does.
+        run: uv run --locked nucleus check --no-fail-fast ${{ env.NUCLEUS_VERBOSE == 'true' && '--verbose' || (env.NUCLEUS_VERBOSE != 'false' && format('--verbose={0}', env.NUCLEUS_VERBOSE) || '') }}
 
       - name: Run repository tests (POSIX)
         if: runner.os != 'Windows'

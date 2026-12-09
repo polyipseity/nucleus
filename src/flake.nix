@@ -847,7 +847,7 @@
         {
           nucleus-apply = nucleusApp {
             name = "apply";
-            # Windows host entry point: scripts/apply.ps1, whose status
+            # Windows entry point: src/hosts/Windows/apply.ps1, whose status
             # hands over to this app.
             # WHY the direct module call: a store tree carries no installed
             # distribution metadata for the entry-point lookup.
@@ -1040,7 +1040,6 @@
           };
           nucleus-svc = nucleusApp {
             name = "svc";
-            # Windows twin: scripts/svc.ps1.
             # WHY the direct module call: a store tree carries no installed-
             # distribution metadata for the entry-point lookup.
             pythonModules = [

@@ -3,12 +3,9 @@
 # idempotent regeneration, the suite not touching the tracked completions tree, 14-command
 # coverage, generated headers + zsh syntax,
 # update lockfile --list-* dynamic wiring, flag-extraction correctness pins,
-# spec-word escaping of shell metacharacters in subcommand descriptions, and the
-# hand-coded subcommand lists (config, vm): the zsh table against
-# the app's scripts/<cmd>.sh dispatch, the PowerShell array against the app's
-# scripts/<cmd>.ps1 subcommand constraint. The ported utils list is compared
-# against the CLI spec and the profile completer instead, as are svc, gc, and
-# logs.
+# spec-word escaping of shell metacharacters in subcommand descriptions, and every
+# command's subcommand list: the CLI spec, the generated zsh table, and the
+# profile.ps1 completer array must name the same verbs.
 #
 # Also guards the PowerShell twin (src/scripts/completions/gen-completions.ps1):
 # its command list matches the canonical set, every Register-ArgumentCompleter
@@ -380,66 +377,17 @@ else
   assert_fail "gen-completions: tracked tree untouched" "files rewritten during the run: ${_moved_files:-none}|files deleted during the run: ${_deleted_files:-none}"
 fi
 
-# 15. Each hand-coded subcommand list answers to one surface, and --check cannot
+# 15. Each command's subcommand list answers to one surface, and --check cannot
 #     prove either: it compares the tracked file with the generator, so a label
 #     that vanished from both would stay green.
 #
-#     The zsh table answers to the dispatch in scripts/<cmd>.sh, the set of labels
-#     a POSIX user can actually type: a dispatched label the table omits ships
-#     silently (nucleus-gc logs shipped that way), and a table entry the dispatch
-#     cannot run is dead.
+#     The zsh table answers to the CLI spec, which is the one declaration of the
+#     surface: a spec verb the table omits ships silently, and a table entry the
+#     spec does not declare is dead.
 #
-#     The PowerShell array answers to the Windows app, not to the POSIX dispatch:
-#     a ValidateSet on the entry-point parameter of scripts/<cmd>.ps1, or the
-#     command switch in config.ps1, the one app of the six with no ValidateSet.
-#     That is why nucleus-gc all completes on Windows and is correctly absent from
-#     the zsh table.
-
-# _dispatch_subcommand_labels <script> <anchor> <first|last>: the arm labels of
-# the case block that starts on the anchor line. Only depth-one arm headers count,
-# so a case nested in an arm body contributes nothing, and non-word labels (-h,
-# --help, *) drop out: a subcommand is a bare word.
-_dispatch_subcommand_labels() {
-  awk -v anchor="$2" -v which="$3" '
-    { lines[NR] = $0; if ($0 == anchor) hits[++total] = NR }
-    END {
-      if (total == 0) exit 1
-      start = (which == "last") ? hits[total] : hits[1]
-      depth = 1
-      expecting = 1
-      for (i = start + 1; i <= NR; i++) {
-        line = lines[i]
-        if (line ~ /^[[:space:]]*esac([[:space:]]|;|$)/) {
-          depth--
-          if (depth == 0) exit 0
-          continue
-        }
-        if (line ~ /^[[:space:]]*case[[:space:]].*[[:space:]]in[[:space:]]*$/) {
-          depth++
-          continue
-        }
-        if (depth != 1) continue
-        if (expecting == 0) {
-          if (line ~ /;;[[:space:]]*$/) expecting = 1
-          continue
-        }
-        # A comment or blank line between arms is not an arm header.
-        if (line !~ /\)/) continue
-        labels = line
-        sub(/\).*/, "", labels)
-        rest = line
-        sub(/^[^)]*\)/, "", rest)
-        count = split(labels, alternates, "|")
-        for (j = 1; j <= count; j++) {
-          gsub(/[[:space:]]/, "", alternates[j])
-          if (alternates[j] ~ /^[a-z][a-z0-9-]*$/) print alternates[j]
-        }
-        # An arm that closes on its own line leaves the next line an arm header.
-        expecting = (rest ~ /;;/) ? 1 : 0
-      }
-    }
-  ' "$1"
-}
+#     The profile.ps1 array answers to the same spec: it is hand-kept beside the
+#     generated flag inventory, so a verb added to the spec without the array (or
+#     the reverse) is a PowerShell surface that completes the wrong words.
 
 # _completion_subcommand_labels <file>: subcommand labels from spec-driven zsh
 # completions (state-dispatched _subcmds arrays) or legacy 1:subcommand:((...)) specs.
@@ -460,45 +408,6 @@ _completion_subcommand_labels() {
   fi
 }
 
-# _validate_set_labels <ps1>: the labels of the ValidateSet on the entry-point
-# parameter, meaning the first one inside the script's top-level param block. Only
-# svc.ps1 declares more than one ValidateSet (:225 and :618), so anchoring on the
-# block keeps a nested option list from answering for the subcommands. Prefer a
-# canonical $ValidActions/$script:ValidActions declaration, then fall back to the
-# ValidateSet in the top-level param block.
-_validate_set_labels() {
-  local _labels
-  _labels="$(
-    # shellcheck disable=SC2016 # check-suppress:suppression_doc: grep ERE literal dollar for PowerShell variable
-    grep -E '(^|[[:space:]])\$([sS]cript:)?ValidActions[[:space:]]*=[[:space:]]*@\(' "$1" |
-      head -n 1 |
-      grep -oE "@\([^)]+\)" |
-      grep -oE "'[^']+'" |
-      tr -d "'"
-  )"
-  if [ -n "$_labels" ]; then
-    printf '%s\n' "$_labels"
-    return
-  fi
-  awk '
-    { sub(/\r$/, "") }
-    !in_block && $0 == "param(" { in_block = 1; next }
-    in_block && $0 == ")" { exit }
-    in_block && /ValidateSet\(/ { print; exit }
-  ' "$1" | grep -oE "'[^']+'" | tr -d "'"
-}
-
-# _switch_labels <ps1> <switch line>: the arm labels of a switch statement, for
-# the one app that constrains its subcommands with a switch instead.
-_switch_labels() {
-  awk -v anchor="$2" '
-    { sub(/\r$/, "") }
-    $0 == anchor { in_switch = 1; next }
-    in_switch && /^[[:space:]]*default/ { exit }
-    in_switch && /^[[:space:]]*\047[a-z]/ { print; next }
-  ' "$1" | grep -oE "'[^']+'" | tr -d "'"
-}
-
 # _profile_subcommand_labels <command>: the hand-coded $nucleus<Cmd>Commands
 # array profile.ps1 keeps for the PowerShell completer.
 _profile_subcommand_labels() {
@@ -512,10 +421,11 @@ _profile_subcommand_labels() {
 
 # _subcommand_diff <expected-list> <actual-list> [missing|surplus|both]: print the
 # one-sided labels, one per line, in either the first or the second list.
-# WHY separate from the row loop: the row loop can only show that today's six
-# lists agree, so a comparison that never reports a difference would pass it.
-# This function gets its own case, which fails when it reports nothing. The row
-# loop asks for one direction at a time so a failure keeps its own wording.
+# WHY separate from the per-command cases: those cases can only show that today's
+# lists agree, so a comparison that never reports a difference would pass them.
+# This function gets its own case, which fails when it reports nothing. The
+# per-command cases ask for one direction at a time so a failure keeps its own
+# wording.
 _subcommand_diff() {
   local _mode="${3:-both}" _missing _surplus
   _missing="$(comm -23 <(printf '%s\n' "$1" | LC_ALL=C sort) <(printf '%s\n' "$2" | LC_ALL=C sort))"
@@ -568,64 +478,24 @@ _self_test_diff() {
   fi
   _empty="$(_subcommand_diff '' '')"
   if [ -z "$_empty" ]; then
-    assert_pass "diff: two empty lists report nothing (the row loop rejects an empty extraction before comparing)"
+    assert_pass "diff: two empty lists report nothing (each per-command case rejects an empty extraction before comparing their labels)"
   else
     assert_fail "diff-empty" "reported [${_empty//$'\n'/ }]"
   fi
 }
 _self_test_diff
 
-# Fields: command | script | exact anchor line | which matching block | Windows
-# app | its subcommand constraint. The bash anchor is the whole line,
-# indentation included, because a trimmed match hits an in-function block first
-# (svc line 579, vm line 352), and logs matches three times on the same variable,
-# so there its anchor is only right because the selector is last. Heredoc data,
-# so each anchor stays the app's own text unquoted.
-_subcommand_ok=1
-while IFS='|' read -r _cmd _script _anchor _which _ps1 _mechanism; do
-  # WHY the empty-list clause below: a dispatch the extractor cannot parse, or a
-  # completer whose list moved, would otherwise compare two empty sets and pass,
-  # which is the one outcome this case exists to prevent.
-  _dispatched="$(_dispatch_subcommand_labels "$_script" "$_anchor" "$_which" | LC_ALL=C sort || true)"
-  _completed="$(_completion_subcommand_labels "$_COMPLETIONS_DIR/_nucleus-$_cmd" | LC_ALL=C sort || true)"
-  case "$_mechanism" in
-  validateset) _in_app="$(_validate_set_labels "$_ps1" | LC_ALL=C sort || true)" ;;
-  switch:*) _in_app="$(_switch_labels "$_ps1" "${_mechanism#switch:}" | LC_ALL=C sort || true)" ;;
-  *)
-    # WHY: the loop body runs in the main shell, so without this arm a mistyped
-    # mechanism would silently reuse the previous row's list.
-    assert_fail "gen-completions: $_cmd app subcommand list" \
-      "unknown mechanism '$_mechanism' for $_ps1"
-    _subcommand_ok=0
-    continue
-    ;;
-  esac
-  _in_profile="$(_profile_subcommand_labels "$_cmd" | LC_ALL=C sort || true)"
-  if [ -z "$_dispatched" ] || [ -z "$_completed" ] || [ -z "$_in_app" ] || [ -z "$_in_profile" ]; then
-    assert_fail "gen-completions: $_cmd subcommand lists" \
-      "empty extraction -- dispatch: [${_dispatched//$'\n'/ }]|zsh: [${_completed//$'\n'/ }]|app: [${_in_app//$'\n'/ }]|profile.ps1: [${_in_profile//$'\n'/ }]"
-    _subcommand_ok=0
-    continue
-  fi
-  _zsh_missing="$(_subcommand_diff "$_dispatched" "$_completed" missing | tr '\n' ' ')"
-  _zsh_stale="$(_subcommand_diff "$_dispatched" "$_completed" surplus | tr '\n' ' ')"
-  if [ -n "$_zsh_missing" ] || [ -n "$_zsh_stale" ]; then
-    assert_fail "gen-completions: $_cmd zsh completion subcommands" \
-      "missing: ${_zsh_missing:-none}|not dispatched: ${_zsh_stale:-none}"
-    _subcommand_ok=0
-  fi
-  _profile_missing="$(_subcommand_diff "$_in_app" "$_in_profile" missing | tr '\n' ' ')"
-  _profile_stale="$(_subcommand_diff "$_in_app" "$_in_profile" surplus | tr '\n' ' ')"
-  if [ -n "$_profile_missing" ] || [ -n "$_profile_stale" ]; then
-    assert_fail "gen-completions: $_cmd profile.ps1 completer subcommands" \
-      "missing: ${_profile_missing:-none}|not in $_ps1: ${_profile_stale:-none}"
-    _subcommand_ok=0
-  fi
-done <<'SUBCOMMAND_SOURCES'
-vm|scripts/vm.sh|case "$action" in|first|scripts/vm.ps1|validateset
-SUBCOMMAND_SOURCES
-if [ "$_subcommand_ok" -eq 1 ]; then
-  assert_pass "gen-completions: the hand-coded subcommand lists match their zsh and PowerShell sources"
+# vm is a ported Python command too, so its dispatch also lives in the CLI spec.
+# It has no shell entry point left, so compare the spec, the generated zsh
+# completion, and the profile.ps1 completer list.
+_vm_spec="$(jq -r '.apps[] | select(.name == "vm") | .subcommands[].name' "$REPO_ROOT/src/modules/completions/nucleus-cli-spec.json" | LC_ALL=C sort)"
+_vm_zsh="$(_completion_subcommand_labels "$_COMPLETIONS_DIR/_nucleus-vm" | LC_ALL=C sort)"
+_vm_profile="$(_profile_subcommand_labels vm | LC_ALL=C sort)"
+if [ -n "$_vm_spec" ] && [ "$_vm_spec" = "$_vm_zsh" ] && [ "$_vm_zsh" = "$_vm_profile" ]; then
+  assert_pass "gen-completions: vm subcommand lists match the spec, zsh completion, and profile.ps1"
+else
+  assert_fail "gen-completions: vm subcommand lists" \
+    "spec: [${_vm_spec//$'\n'/ }]|zsh: [${_vm_zsh//$'\n'/ }]|profile.ps1: [${_vm_profile//$'\n'/ }]"
 fi
 
 # utils is a ported Python command, so its dispatch lives in the CLI spec rather
@@ -669,18 +539,16 @@ else
 fi
 
 # svc is a ported Python command too, so its dispatch also lives in the CLI
-# spec. Compare the spec, the generated zsh completion, the profile.ps1
-# completer list, and svc.ps1's own ValidateSet, which the shell-dispatch row
-# used to check.
+# spec. It has no PowerShell entry point left, so compare the spec, the generated
+# zsh completion, and the profile.ps1 completer list.
 _svc_spec="$(jq -r '.apps[] | select(.name == "svc") | .subcommands[].name' "$REPO_ROOT/src/modules/completions/nucleus-cli-spec.json" | LC_ALL=C sort)"
 _svc_zsh="$(_completion_subcommand_labels "$_COMPLETIONS_DIR/_nucleus-svc" | LC_ALL=C sort)"
 _svc_profile="$(_profile_subcommand_labels svc | LC_ALL=C sort)"
-_svc_app="$(_validate_set_labels scripts/svc.ps1 | LC_ALL=C sort)"
-if [ -n "$_svc_spec" ] && [ "$_svc_spec" = "$_svc_zsh" ] && [ "$_svc_zsh" = "$_svc_profile" ] && [ "$_svc_profile" = "$_svc_app" ]; then
-  assert_pass "gen-completions: svc subcommand lists match the spec, zsh completion, profile.ps1, and svc.ps1"
+if [ -n "$_svc_spec" ] && [ "$_svc_spec" = "$_svc_zsh" ] && [ "$_svc_zsh" = "$_svc_profile" ]; then
+  assert_pass "gen-completions: svc subcommand lists match the spec, zsh completion, and profile.ps1"
 else
   assert_fail "gen-completions: svc subcommand lists" \
-    "spec: [${_svc_spec//$'\n'/ }]|zsh: [${_svc_zsh//$'\n'/ }]|profile.ps1: [${_svc_profile//$'\n'/ }]|svc.ps1: [${_svc_app//$'\n'/ }]"
+    "spec: [${_svc_spec//$'\n'/ }]|zsh: [${_svc_zsh//$'\n'/ }]|profile.ps1: [${_svc_profile//$'\n'/ }]"
 fi
 
 # logs is a ported Python command too, so its dispatch also lives in the CLI

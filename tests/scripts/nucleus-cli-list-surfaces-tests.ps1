@@ -1,4 +1,4 @@
-# D4: list surfaces for nucleus CLI dynamic providers (Windows twins, parse/smoke checks).
+# D4: list surfaces for nucleus CLI dynamic providers (Python entry points, parse/smoke checks).
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -95,9 +95,9 @@ Assert-True -cond $cfgOk -name 'config.ps1 list --json emits dotted-key object' 
 Write-Output "`n=== [2] check/test --list-steps ==="
 # WHY every number: the Python pipeline is one table for both hosts, so Windows
 # lists the flake evaluation too and skips it at run time as "requires: nix".
-$checkSteps = @(& pwsh -NoProfile -File (Join-Path $repoRoot 'scripts/check.ps1') --list-steps 2>$null)
+$checkSteps = @(& uv run --locked --project $repoRoot nucleus check --list-steps 2>$null)
 $checkNumbers = @($checkSteps | ForEach-Object { ($_.ToString() -split ' ', 2)[0] } | Where-Object { $_ -ne '' })
-Assert-True -cond (($checkNumbers -join ',') -eq '01,02,03,05,07,08,10,11,12,13,15') -name 'check.ps1 --list-steps prints every check step number' -detail ($checkNumbers -join '|')
+Assert-True -cond (($checkNumbers -join ',') -eq '01,02,03,05,07,08,10,11,12,13,15') -name 'nucleus check --list-steps prints every check step number' -detail ($checkNumbers -join '|')
 
 $testSteps = @(& pwsh -NoProfile -File (Join-Path $repoRoot 'scripts/test.ps1') --list-steps 2>$null)
 Assert-True -cond ($testSteps -contains 'nix-tests' -and $testSteps -contains 'script-and-framework-tests') -name 'test.ps1 --list-steps prints the Python step IDs'
@@ -122,30 +122,12 @@ try {
   Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
 }
 
-Write-Output "`n=== [4] svc.ps1 POSIX delegation ==="
-if (-not $IsWindows) {
-  $svcPs1 = Join-Path $repoRoot 'scripts/svc.ps1'
-  $svcSh = Join-Path $repoRoot 'scripts/svc.sh'
-  $psSvc = @(& pwsh -NoProfile -File $svcPs1 --list-services 2>$null)
-  $shSvc = @(& bash $svcSh --list-services 2>$null)
-  $svcOk = ($psSvc.Count -gt 0 -and (($psSvc -join "`n") -eq ($shSvc -join "`n")))
-  Assert-True -cond $svcOk -name 'svc.ps1 --list-services delegates to svc.sh on POSIX' -detail ("ps=" + ($psSvc -join '|') + " sh=" + ($shSvc -join '|'))
-  # WHY: live list output carries PID/status fields that can change between the
-  # two calls, so compare the delegation contract rather than racing processes.
-  $svcSource = Get-Content -LiteralPath $svcPs1 -Raw
-  $delegation = [regex]::Match($svcSource, '(?s)if \(-not \$IsWindows\)\s*\{(?<body>.*?)\r?\n\}')
-  $body = if ($delegation.Success) { $delegation.Groups['body'].Value } else { '' }
-  $forwardsAction = $body -match '\$forward\.Add\(\$Action\)'
-  $invokesBash = $body -match '& bash \$svcSh @forward'
-  $acceptsList = $svcSource -match "(?m)^\s*'list'\s*\{"
-  Assert-True -cond ($delegation.Success -and $forwardsAction -and $invokesBash -and $acceptsList) -name 'svc.ps1 list delegates to svc.sh on POSIX' -detail ("block=$($delegation.Success) action=$forwardsAction bash=$invokesBash list=$acceptsList")
-} else {
-  Write-Output "- SKIP: svc.ps1 POSIX delegation (Windows host)"
-}
-
-Write-Output "`n=== [4b] svc.ps1 --list-services with metadata-only registry ==="
+Write-Output "`n=== [4] svc --list-services with metadata-only registry ==="
 $fixtureRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("nucleus-svc-registry-" + [Guid]::NewGuid().ToString('n'))
 New-Item -ItemType Directory -Path (Join-Path -Path $fixtureRoot -ChildPath 'src' -AdditionalChildPath 'modules') -Force > $null
+# WHY the empty flake: the Python command validates that its repo root is a
+# checkout, which the binding-only Windows twin never asked for.
+New-Item -ItemType File -Path (Join-Path -Path $fixtureRoot -ChildPath 'src' -AdditionalChildPath 'flake.nix') -Force > $null
 @{
   '$schema'  = './services.schema.json'
   '$logging' = @{ capture = 'all' }
@@ -154,7 +136,7 @@ $fixtureRc = -1
 $fixtureText = ''
 try {
   $env:NUCLEUS_REPO_ROOT = $fixtureRoot
-  $fixtureOutput = @(& pwsh -NoProfile -File (Join-Path $repoRoot 'scripts/svc.ps1') --list-services 2>&1)
+  $fixtureOutput = @(& uv run --locked --project $repoRoot nucleus svc --list-services 2>&1)
   $fixtureRc = $LASTEXITCODE
   $fixtureText = (($fixtureOutput | ForEach-Object { "$_" }) -join "`n")
 } finally {
@@ -162,7 +144,7 @@ try {
   # check-suppress:suppression_doc: cleanup of test-owned state must not fail the test when already gone
   Remove-Item -Recurse -Force $fixtureRoot -ErrorAction SilentlyContinue
 }
-Assert-True -cond ($fixtureRc -eq 0 -and $fixtureText -notmatch 'null-valued expression') -name 'svc.ps1 --list-services succeeds with metadata-only registry' -detail "rc=$fixtureRc out=$fixtureText"
+Assert-True -cond ($fixtureRc -eq 0 -and $fixtureText -notmatch 'null-valued expression') -name 'nucleus svc --list-services succeeds with metadata-only registry' -detail "rc=$fixtureRc out=$fixtureText"
 
 Write-Output "`n=== [5] spec --list-* conformance (PowerShell) ==="
 $specFile = Join-Path $repoRoot 'src/modules/completions/nucleus-cli-spec.json'
@@ -187,7 +169,7 @@ New-Item -ItemType File -Path (Join-Path $tmp 'alpha.log') -Force > $null
 New-Item -ItemType File -Path (Join-Path $tmp 'beta.log') -Force > $null
 try {
   $env:NUCLEUS_LOG_DIR = $tmp
-  Invoke-ListFlag 'check.ps1 --list-steps' { & pwsh -NoProfile -File (Join-Path $repoRoot 'scripts/check.ps1') --list-steps }
+  Invoke-ListFlag 'nucleus check --list-steps' { & uv run --locked --project $repoRoot nucleus check --list-steps }
   # WHY the Python entry point: cloud has no PowerShell twin, so the surface it
   # shares with every other command is the packaged command. The id list and the
   # unknown-action rejection it used to assert are pinned by
@@ -195,7 +177,7 @@ try {
   Invoke-ListFlag 'nucleus cloud --list-replicas' { & uv run --locked --project $repoRoot nucleus cloud --list-replicas }
   Invoke-ListFlag 'nucleus gc --list-logs' { & uv run --locked --project $repoRoot nucleus gc --list-logs }
   Invoke-ListFlag 'nucleus logs --list-logs' { & uv run --locked --project $repoRoot nucleus logs --list-logs }
-  Invoke-ListFlag 'svc.ps1 --list-services' { & pwsh -NoProfile -File (Join-Path $repoRoot 'scripts/svc.ps1') --list-services }
+  Invoke-ListFlag 'nucleus svc --list-services' { & uv run --locked --project $repoRoot nucleus svc --list-services }
   Invoke-ListFlag 'test.ps1 --list-steps' { & pwsh -NoProfile -File (Join-Path $repoRoot 'scripts/test.ps1') --list-steps }
 
   if (-not $IsWindows) {
@@ -213,12 +195,12 @@ try {
       if ($null -ne $net -and @($net).Count -gt 0) { $svcWithEp = $s; break }
     }
     if ($svcWithEp) {
-      Invoke-ListFlag "svc.ps1 endpoint $svcWithEp --list-endpoints" { & pwsh -NoProfile -File (Join-Path $repoRoot 'scripts/svc.ps1') endpoint $svcWithEp --list-endpoints }
+      Invoke-ListFlag "nucleus svc endpoint $svcWithEp --list-endpoints" { & uv run --locked --project $repoRoot nucleus svc endpoint $svcWithEp --list-endpoints }
     } else {
-      Assert-True -cond $false -name 'svc.ps1 endpoint --list-endpoints has host service with network endpoints'
+      Assert-True -cond $false -name 'nucleus svc endpoint --list-endpoints has host service with network endpoints'
     }
   } else {
-    Write-Output "- SKIP: svc.ps1 endpoint --list-endpoints (covered by CI on Windows)"
+    Write-Output "- SKIP: nucleus svc endpoint --list-endpoints (covered by CI on Windows)"
   }
 } finally {
   Remove-Item Env:NUCLEUS_LOG_DIR -ErrorAction SilentlyContinue
@@ -249,17 +231,13 @@ foreach ($k in $kebabCases) {
   Assert-True -cond ($rc -eq 0 -and -not $hasParamErr) -name $k.name -detail $detail
 }
 
-# svc regression: --lines must bind as a parameter, not cause a binding error.
-$svcOut = & pwsh -NoProfile -File (Join-Path $repoRoot 'scripts/svc.ps1') list --lines 5 2>&1
-$svcRc = $LASTEXITCODE
-$svcTxt = (($svcOut | ForEach-Object { "$_" }) -join "`n")
-$svcBindErr = $svcTxt -match 'parameter cannot be found|A parameter cannot be found'
-Assert-True -cond (-not $svcBindErr) -name 'svc.ps1 list --lines 5 binds --lines' -detail ("rc={0}" -f $svcRc)
-
-$vmOut = & pwsh -NoProfile -File (Join-Path $repoRoot 'scripts/vm.ps1') sync --dry-run 2>&1
+# vm regression: --dry-run must reach the command rather than be rejected as an
+# unknown flag.
+$vmOut = & uv run --locked --project $repoRoot nucleus vm sync --dry-run 2>&1
+$vmRc = $LASTEXITCODE
 $vmTxt = (($vmOut | ForEach-Object { "$_" }) -join "`n")
-$vmBindErr = $vmTxt -match "unknown flag '--dry-run'|parameter cannot be found|A parameter cannot be found"
-Assert-True -cond (-not $vmBindErr) -name 'vm.ps1 sync --dry-run is not rejected as unknown normalizer flag' -detail ("rc={0} out={1}" -f $LASTEXITCODE, $vmTxt)
+$vmUnknown = $vmTxt -match "unknown flag '--dry-run'|unsupported argument '--dry-run'"
+Assert-True -cond ($vmRc -eq 0 -and -not $vmUnknown) -name 'nucleus vm sync --dry-run accepts --dry-run' -detail ("rc={0} out={1}" -f $vmRc, $vmTxt)
 
 Write-Output "`n=== [6a] log list without ambient NUCLEUS_REPO_ROOT (Python entry point) ==="
 # WHY one case: gc.ps1 bound --list-logs as a switch that rode along with other

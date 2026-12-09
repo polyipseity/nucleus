@@ -8,8 +8,8 @@ applyTo: "src/flake.nix, scripts/**/*.sh, scripts/**/*.ps1, src/scripts/**/*.sh,
 
 Declare every `nucleus-*` command once in `mkNucleusApps` (`src/flake.nix`); PATH, `nix run`, and `packages` derive from it. The `apps` output strips the `nucleus-` prefix. `service-watchdog` stays out (daemon, store path only); `nucleus-utils` groups utilities; `camilladsp-heartbeat` is registered despite being a daemon because operators run `--probe`.
 
-Adding functionality: keep non-user-facing work as a plain script, add a subcommand to an existing app, or register a new top-level app with paired `.sh`/`.ps1`. An entry with no Windows twin declares only POSIX and its completion. Internal code never calls a `nucleus-*` PATH command; use the script entry, flake attr, or store path.
+Adding functionality: keep non-user-facing work as a plain script, add a subcommand to an existing app, or register a new top-level app with a `.sh` entry point or a Python package under `src/`. An entry with no Windows surface declares only POSIX and its completion. Internal code never calls a `nucleus-*` PATH command; use the script entry, flake attr, or store path.
 
-`src/modules/completions/nucleus-apps.json` is generated from `mkNucleusApps`; regenerate manifest and completions in the same change and never hand-edit generated files. `nucleus-bootstrap` installs deps only and may call apply after. Windows self-elevates for `%ProgramData%\nucleus\bin`. Every POSIX command with subcommands needs a `.ps1` twin with matching `$Action`. The VS Code agent host wrapper is system-level, never per-user.
+`src/modules/completions/nucleus-apps.json` is generated from `mkNucleusApps`; regenerate manifest and completions in the same change and never hand-edit generated files. `nucleus-bootstrap` installs deps only and may call apply after. Windows self-elevates for `%ProgramData%\nucleus\bin`. A command keeps a `.ps1` twin only while that host still needs a PowerShell implementation; a ported command runs its Python package on every host. The VS Code agent host wrapper is system-level, never per-user.
 
 Details: `.agents/skills/nucleus-platform/references/nucleus-apps.md`.

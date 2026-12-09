@@ -83,34 +83,24 @@ if ($ParamsJson -and (Test-Path $ParamsJson)) {
 }
 
 $actionRepoRoot = (Resolve-Path -Path (Join-Path -Path $PSScriptRoot -ChildPath "..\..\..")).Path
-$applyScript = Join-Path -Path $actionRepoRoot -ChildPath "scripts\apply.ps1"
 switch ($Action) {
   "health-check" {
-    if (Test-Path -LiteralPath $applyScript) {
-      & $applyScript health-check @RemainingArgs
-      exit $LASTEXITCODE
-    } else {
-      Write-Output "scripts/apply.ps1 not found; health-check is not yet implemented for Windows; exiting 0"
-      exit 0
-    }
+    # WHY no command call: health-check reads df, curl, sops, and the Nix store,
+    # none of which this host provides, so claiming a result would be a lie.
+    Write-Output "health-check is not yet implemented for Windows; exiting 0"
+    exit 0
   }
   "audit-store" {
-    if (Test-Path -LiteralPath $applyScript) {
-      & $applyScript audit-store @RemainingArgs
-      exit $LASTEXITCODE
-    } else {
-      Write-Output "scripts/apply.ps1 not found; audit-store is not yet implemented for Windows; exiting 0"
-      exit 0
-    }
+    # WHY no command call: the store audit reports on the Nix store, which this
+    # host does not have.
+    Write-Output "audit-store is not yet implemented for Windows; exiting 0"
+    exit 0
   }
   "status" {
-    if (Test-Path -LiteralPath $applyScript) {
-      & $applyScript status @RemainingArgs
-    } else {
-      Write-Error "scripts/apply.ps1 not found; status is unavailable."
-      exit 1
-    }
-    exit $LASTEXITCODE
+    # WHY the handover: status is the Python command's, and it exits with the
+    # status the Python command returned.
+    . (Join-Path -Path $actionRepoRoot -ChildPath "src\scripts\lib\python-handover.ps1")
+    Invoke-NucleusPythonHandover -Command 'status' -Module 'nucleus_apply' -RepoRoot $actionRepoRoot -Arguments (@('status') + @($RemainingArgs))
   }
   "apply" {
   }

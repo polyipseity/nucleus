@@ -776,23 +776,6 @@ let
     in
     assert' (builtins.all (r: r == null) results) "VM template file existence check failed";
 
-  # vm-setup scripts must exist for both POSIX and Windows hosts.
-  test_vm_setup_scripts_exist =
-    let
-      checks = [
-        {
-          cond = builtins.pathExists ../../scripts/vm.sh;
-          msg = "scripts/vm.sh must exist";
-        }
-        {
-          cond = builtins.pathExists ../../scripts/vm.ps1;
-          msg = "scripts/vm.ps1 must exist";
-        }
-      ];
-      results = builtins.map (c: assert' c.cond c.msg) checks;
-    in
-    assert' (builtins.all (r: r == null) results) "VM setup script existence check failed";
-
   # base-guest.nix and guests/<id>/guest.nix must be non-empty.
   test_guest_nix_nonempty =
     let
@@ -847,7 +830,6 @@ let
     test_hostname_equals_name
     test_packer_templates_exist
     test_vm_templates_exist
-    test_vm_setup_scripts_exist
     test_guest_nix_nonempty
   ];
 
@@ -897,7 +879,6 @@ in
     test_hostname_equals_name
     test_packer_templates_exist
     test_vm_templates_exist
-    test_vm_setup_scripts_exist
     test_guest_nix_nonempty
     ;
 

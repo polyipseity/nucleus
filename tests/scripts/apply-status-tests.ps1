@@ -1,13 +1,16 @@
 #!/usr/bin/env pwsh
-# Tests for nucleus-apply status CLI behavior (G3 Task 7, Windows scripts/apply.ps1).
+# Tests for nucleus-apply status CLI behavior (G3 Task 7, the nucleus apply command).
 # Run: pwsh -NoProfile -File tests/scripts/apply-status-tests.ps1
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $RepoRoot = (Resolve-Path (Join-Path $ScriptDir '..\..')).Path
-$ApplyPs1 = Join-Path $RepoRoot 'scripts\apply.ps1'
-if (-not (Test-Path -LiteralPath $ApplyPs1)) { $ApplyPs1 = Join-Path $RepoRoot 'scripts/apply.ps1' }
+# WHY uv: status is a Python subcommand, so the project environment is what makes
+# the entry point dispatch it, as the sibling list-surface suite does.
+$UvApps = @(Get-Command uv -CommandType Application)
+if ($UvApps.Count -eq 0) { throw 'uv application not found on PATH' }
+$Uv = $UvApps[0].Source
 
 $script:Passed = 0
 $script:Failed = 0
@@ -70,13 +73,13 @@ function Invoke-Status {
     $null = New-Item -ItemType Directory -Path $env:HOME -Force # check-suppress:suppression_doc: test setup output not needed
     $null = New-Item -ItemType Directory -Path $env:NUCLEUS_USER_ROOT -Force # check-suppress:suppression_doc: test setup output not needed
     $null = New-Item -ItemType Directory -Path $env:LOCALAPPDATA -Force # check-suppress:suppression_doc: test setup output not needed
-    $invokeArgs = @('-NoProfile', '-File', $ApplyPs1, 'status') + @($StatusArgs)
+    $invokeArgs = @('run', '--locked', '--project', $RepoRoot, 'nucleus', 'apply', 'status') + @($StatusArgs)
     # Quote args for Start-Process -ArgumentList string form to handle paths with spaces.
     $argString = ($invokeArgs | ForEach-Object {
       $a = [string]$_
       if ($a -match '[\s"]') { '"' + ($a -replace '"', '\"') + '"' } else { $a }
     }) -join ' '
-    $p = Start-Process -FilePath 'pwsh' -ArgumentList $argString -NoNewWindow -Wait -PassThru -RedirectStandardOutput $outFile -RedirectStandardError $errFile
+    $p = Start-Process -FilePath $Uv -ArgumentList $argString -NoNewWindow -Wait -PassThru -RedirectStandardOutput $outFile -RedirectStandardError $errFile
     $script:LAST_RC = $p.ExitCode
     $script:LAST_OUT = if (Test-Path -LiteralPath $outFile) { (Get-Content -Raw -LiteralPath $outFile) } else { '' }
     $script:LAST_ERR = if (Test-Path -LiteralPath $errFile) { (Get-Content -Raw -LiteralPath $errFile) } else { '' }

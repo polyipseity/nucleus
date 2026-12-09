@@ -18,9 +18,9 @@ Stop at the first fit:
 
 1. Not user-facing (library, daemon helper, activation step): keep it a plain script, with no PATH command.
 2. A variant of an existing app: add a subcommand to `check`, `gc`, `apply`, `cloud`, or `update`.
-3. A new top-level concern: register it in `mkNucleusApps` with a matching `scripts/<name>.sh` and `scripts/<name>.ps1`. An entry with no Windows twin declares only the POSIX script and its zsh completion; an entry that must never be invoked by hand stays out of `mkNucleusApps` entirely and is wired from its store path.
+3. A new top-level concern: register it in `mkNucleusApps` with a matching `scripts/<name>.sh` or `src/nucleus_<name>/` package. An entry with no Windows surface declares only the POSIX script and its zsh completion; an entry that must never be invoked by hand stays out of `mkNucleusApps` entirely and is wired from its store path.
 
-`src/modules/completions/nucleus-apps.json` is the committed command manifest derived from flake `packages.<system>` / `mkNucleusApps`. `src/flake.nix` package output `nucleus-apps` builds it, and nix-capable checks compare the committed file to that derivation, so adding or removing an app in `mkNucleusApps` requires regenerating the manifest and committed completion artifacts in the same change. Completion generators and check step `10-completions-fresh` read the manifest, so Windows generation and checks do not evaluate nix at runtime and cannot pass from a stale static fallback. A `scripts/<name>.sh` (or the daemon mapping in `gen-completions.sh`) must still exist so `--help`-derived completions can be generated.
+`src/modules/completions/nucleus-apps.json` is the committed command manifest derived from flake `packages.<system>` / `mkNucleusApps`. `src/flake.nix` package output `nucleus-apps` builds it, and nix-capable checks compare the committed file to that derivation, so adding or removing an app in `mkNucleusApps` requires regenerating the manifest and committed completion artifacts in the same change. Completion generators and check step `10-completions-fresh` read the manifest, so Windows generation and checks do not evaluate nix at runtime and cannot pass from a stale static fallback.
 
 ## Internal invocation
 
@@ -32,7 +32,7 @@ Internal code must not call a `nucleus-*` PATH command: that couples activation 
 
 Windows provisioning self-elevates through `RunAs`, so writing to `%ProgramData%\nucleus\bin` is admin-normal: no non-admin fallback and no degraded branch, matching the inverse-family exception in `apply.ps1`.
 
-Every POSIX `scripts/<name>.sh` with subcommands needs a `scripts/<name>.ps1` twin with a matching `[ValidateSet(...)]` `$Action` dispatch and the same subcommand vocabulary. `apply` has a twin too, since `src/hosts/Windows/apply.ps1` consumes it for `health-check` and `audit-store`.
+`scripts/bootstrap.sh` and `scripts/bootstrap.ps1` are the one paired entry point left. Every other command is a Python package, so the Windows surface is a handover: `src/hosts/Windows/apply.ps1` for `apply`, `src/scripts/lib/python-handover.ps1` for a profile wrapper, and the managed `%ProgramData%\nucleus\bin` shim derived from `nucleus-apps.json` for the rest.
 
 ## Completions
 
