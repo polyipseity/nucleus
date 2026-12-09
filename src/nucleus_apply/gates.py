@@ -1,10 +1,8 @@
 """Clearing and repairing the managed-service enable gates around a rebuild.
 
 The registry tells which services exist on a host, ``svc`` clears each enable
-gate before the rebuild and starts each missing job after it. The probes mirror
-``supervisor_resolve_target``/``launchctl_job_loaded`` in
-``src/scripts/lib/macos-launch-services.sh`` and ``supervisor_enabled`` in
-``src/scripts/lib/supervisor-systemd.sh``; those files stay for ``scripts/svc.sh``.
+gate before the rebuild and starts each missing job after it. The probes mirror ``resolve_target`` and
+``job_loaded`` in ``src/nucleus_svc.supervisor``.
 """
 
 import shutil
@@ -198,7 +196,7 @@ def _systemd_loaded(entry: Mapping[str, jsonio.JSON], target: str, scope: str) -
 
 
 def _systemd_enabled(unit: str, scope_flag: str) -> bool:
-    """Return whether ``unit`` has install information, as ``supervisor_enabled`` asks."""
+    """Return whether ``unit`` has install information, as ``service_enabled`` asks."""
     state = process.run(
         ("systemctl", scope_flag, "is-enabled", unit), check=False
     ).stdout.strip()
