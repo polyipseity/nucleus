@@ -21,7 +21,7 @@ __all__ = ("expire", "expiry_days", "rotate")
 """The seconds one day holds, as the shell's ``find -mtime`` counts them."""
 _DAY_SECONDS = 86400
 
-"""The retention the shell's ``parse_expiry_days`` fell back to."""
+"""The retention used when ``expiry`` carries no ``d`` or ``h`` suffix."""
 _DEFAULT_DAYS = 7
 
 
@@ -71,10 +71,10 @@ def expire(directory: Path, *, expiry: str, dry_run: bool) -> None:
 
 
 def expiry_days(expiry: str) -> int:
-    """Return ``expiry`` in whole days, as ``parse_expiry_days`` resolved it.
+    """Return ``expiry`` in whole days.
 
-    A duration the shell could not read as a number expired nothing, so this
-    answers zero for the same input rather than inventing a retention window.
+    Hours round up, a count that is not an integer reads as zero, and a value
+    with neither a ``d`` nor an ``h`` suffix falls back to :data:`_DEFAULT_DAYS`.
     """
     if expiry.endswith("h"):
         return (_integer_or_zero(expiry.removesuffix("h")) + 23) // 24

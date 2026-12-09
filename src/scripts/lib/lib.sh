@@ -283,18 +283,6 @@ derive_repo_root() {
   return 1
 }
 
-# path_basename PATH: contract: PATH is a forward-slash path, REPLY is set to
-# its last component with no trailing separator. The extra backslash strip
-# covers a Windows-shaped path (`D:\a\repo\src\x.sh`): it reaches these step
-# files verbatim, `${p##*/}` then returns the whole string, and a basename
-# comparison against a file list silently stops matching. REPLY rather than
-# stdout: the repo-policy scans call this once per tracked file, where a fork
-# per call costs more than the scan itself.
-path_basename() {
-  REPLY="${1##*/}"
-  REPLY="${REPLY##*\\}"
-}
-
 resolve_nucleus_host() {
   if [ -n "${NUCLEUS_HOST:-}" ]; then
     printf '%s\n' "$NUCLEUS_HOST"
@@ -305,38 +293,6 @@ resolve_nucleus_host() {
   Linux) printf '%s\n' "NixOS" ;;
   *) printf '%s\n' "Unknown" ;;
   esac
-}
-
-# Args: declared path (may hold a __INSTANCE__ placeholder), instance id. The
-# placeholder takes the instance with the basename's literal prefix and suffix
-# around the token removed, so "local.cloud-mount.__INSTANCE__.plist" with
-# instance "local.cloud-mount.iCloud" yields "iCloud". A path without the
-# placeholder returns verbatim. A leading ~/ expands to $HOME.
-supervisor_resolve_unit_path() {
-  _srup_declared="$1" _srup_instance="$2"
-  case "$_srup_declared" in
-  *__INSTANCE__*)
-    _srup_base="${_srup_declared##*/}"
-    _srup_litpre="${_srup_base%%__INSTANCE__*}"
-    _srup_litpost="${_srup_base#*__INSTANCE__}"
-    _srup_value="$_srup_instance"
-    if [ -n "$_srup_litpost" ]; then
-      case "$_srup_value" in *"$_srup_litpost") _srup_value="${_srup_value%"$_srup_litpost"}" ;; esac
-    fi
-    if [ -n "$_srup_litpre" ]; then
-      case "$_srup_value" in "$_srup_litpre"*) _srup_value="${_srup_value#"$_srup_litpre"}" ;; esac
-    fi
-    # WHY: POSIX sh has no ${var/pat/rep}, so split at the first placeholder and
-    # rejoin, matching bash first-match substitution.
-    _srup_head="${_srup_declared%%__INSTANCE__*}"
-    _srup_tail="${_srup_declared#*__INSTANCE__}"
-    _srup_declared="${_srup_head}${_srup_value}${_srup_tail}"
-    ;;
-  esac
-  case "$_srup_declared" in
-  \~/*) _srup_declared="$HOME${_srup_declared#\~}" ;;
-  esac
-  printf '%s' "$_srup_declared"
 }
 
 merge_nix_config() {
@@ -413,39 +369,6 @@ require_command() {
   fi
 }
 
-# Pre-flight variant of require_command with a nucleus-apply hint. Does not
-# install anything, see package-installation-scope.instructions.md.
-ensure_tool() {
-  if ! command -v "$1" >/dev/null 2>&1; then
-    error "$1 is required but was not found in PATH"
-    printf '%s\n' "  Run nucleus-apply to install it, or use nix run .#check to run via flake." >&2
-    exit 1
-  fi
-}
-
-# run_command_with_timeout SECONDS COMMAND... exits 124 on timeout.
-run_command_with_timeout() {
-  _rcwt_timeout="$1"
-  shift
-  (
-    "$@" &
-    _rcwt_pid=$!
-    _rcwt_elapsed=0
-    while kill -0 "$_rcwt_pid" 2>/dev/null; do
-      if [ "$_rcwt_elapsed" -ge "$_rcwt_timeout" ]; then
-        # check-suppress:suppression_doc: timed-out process may already be dead; kill failure must not abort exit 124 path.
-        kill "$_rcwt_pid" 2>/dev/null || true
-        # check-suppress:suppression_doc: wait after kill on timed-out process may fail harmlessly.
-        wait "$_rcwt_pid" 2>/dev/null || true
-        exit 124
-      fi
-      sleep 1
-      _rcwt_elapsed=$((_rcwt_elapsed + 1))
-    done
-    wait "$_rcwt_pid"
-  )
-}
-
 sha256_of_file() {
   _sof_file="$1"
 
@@ -461,39 +384,6 @@ sha256_of_file() {
 
   require_command openssl
   openssl dgst -sha256 "$_sof_file" | awk '{ print $2 }'
-}
-
-nucleus_host_platform_registry_path() {
-  _nhprp_repo="$(derive_repo_root)" || return 1
-  printf '%s\n' "$_nhprp_repo/src/modules/host-platform-registry.json"
-}
-
-nucleus_platform_for_host() {
-  _npfh_host="${1:-}"
-  if [ -z "$_npfh_host" ]; then
-    _npfh_host="$(resolve_nucleus_host)"
-  fi
-  require_command jq
-  _npfh_json="$(nucleus_host_platform_registry_path)" || return 1
-  _npfh_platform="$(jq -r --arg h "$_npfh_host" '.hosts[$h].platform // empty' "$_npfh_json")"
-  if [ -z "$_npfh_platform" ]; then
-    printf '%s\n' "nucleus_platform_for_host: unknown host '$_npfh_host'" >&2
-    return 1
-  fi
-  printf '%s\n' "$_npfh_platform"
-}
-
-nucleus_flag_for_host() {
-  _nffh_host="${1:-}"
-  _nffh_flag="${2:-}"
-  if [ -z "$_nffh_host" ] || [ -z "$_nffh_flag" ]; then
-    printf '%s\n' "nucleus_flag_for_host: host and flag are required" >&2
-    return 1
-  fi
-  require_command jq
-  _nffh_json="$(nucleus_host_platform_registry_path)" || return 1
-  _nffh_platform="$(nucleus_platform_for_host "$_nffh_host")" || return 1
-  jq -e --arg p "$_nffh_platform" --arg f "$_nffh_flag" '.platforms[$p].flags[$f] == true' "$_nffh_json" >/dev/null
 }
 
 nucleus_services_json_path() {
@@ -542,56 +432,8 @@ nucleus_log_path_from_json() {
   fi
 }
 
-nucleus_log_dir() {
-  nucleus_log_path_from_json logDir
-}
-
 nucleus_system_log_dir() {
   nucleus_log_path_from_json systemLogDir
-}
-
-nucleus_caddy_state_dir() {
-  _ncsd_sys="$(nucleus_system_log_dir)" || return 1
-  printf '%s\n' "$(dirname -- "$_ncsd_sys")/caddy"
-}
-
-# SCCACHE_DIR when set, otherwise the defaults in upstream sccache Local.md.
-sccache_cache_dir() {
-  if [ -n "${SCCACHE_DIR:-}" ]; then
-    printf '%s\n' "$SCCACHE_DIR"
-    return 0
-  fi
-  case "$(uname -s)" in
-  Darwin) printf '%s\n' "${HOME}/Library/Caches/Mozilla.sccache" ;;
-  Linux) printf '%s\n' "${XDG_CACHE_HOME:-$HOME/.cache}/sccache" ;;
-  *) printf '%s\n' "${XDG_CACHE_HOME:-$HOME/.cache}/sccache" ;;
-  esac
-}
-
-# WHY: sccache has no --clear flag, so the disk cache is removed directly.
-clear_sccache_cache() {
-  if ! command -v sccache >/dev/null 2>&1; then
-    warn "sccache unavailable; skipping sccache cache gc"
-    return 0
-  fi
-
-  say "sccache: clearing cache"
-  # check-suppress:suppression_doc: sccache server may not be running; stop is best-effort before cache removal.
-  sccache --stop-server 2>/dev/null || true
-
-  _csc_cache_dir="$(sccache_cache_dir)"
-  if [ -d "$_csc_cache_dir" ]; then
-    rm -rf -- "${_csc_cache_dir:?}"/*
-  fi
-}
-
-# Strips ANSI and OSC sequences, \r, and control chars, keeping tab and newline.
-log_sanitize() {
-  sed -e 's/\x1b\[[0-9;]*[a-zA-Z]//g' \
-    -e 's/\x1b\][^\x07\x1b]*\x07//g' \
-    -e 's/\x1b[PX^_].*\x1b\\//g' \
-    -e 's/\r//g' |
-    tr -d '\000-\010\013\014\016-\037'
 }
 
 # Copy-truncate keeps the inode, so open launchd/systemd descriptors stay valid.
@@ -650,110 +492,4 @@ rotate_log_file() {
   else
     : >"$_rlf_logfile"
   fi
-}
-
-rotate_logs_in_directory() {
-  _rld_dir="$1"
-  _rld_maxsize="${2:-10000000}" # bytes
-  _rld_maxfiles="${3:-4}"
-  _rld_compress="${4:-true}"
-
-  [ -d "$_rld_dir" ] || return 0
-
-  # WHY the exclusion: rotation names its output <base>.<N>.log, which matches
-  # *.log, so a second pass would nest that history as <base>.<N>.1.log and
-  # truncate the archive. A live log whose own name carries a digit-led segment
-  # before .log is skipped too, the trade-off the Windows rotator already makes.
-  # WHY -H: the managed log root may itself be a symlink (deployed layout), so
-  # follow only the command-line operand to traverse into it.
-  find -H "$_rld_dir" -name '*.log' -type f ! -name '*.[0-9]*.log' | while IFS= read -r _rld_logfile; do
-    rotate_log_file "$_rld_logfile" "$_rld_maxsize" "$_rld_maxfiles" "$_rld_compress"
-  done
-}
-
-parse_expiry_days() {
-  _ped_exp="${1:-7d}"
-  case "$_ped_exp" in
-  *d) printf '%s\n' "${_ped_exp%d}" ;;
-  *h) printf '%s\n' $(((${_ped_exp%h} + 23) / 24)) ;;
-  *) printf '%s\n' 7 ;;
-  esac
-}
-
-expire_logs_in_directory() {
-  _eld_dir="$1"
-  _eld_expiry="${2:-7d}"
-
-  [ -d "$_eld_dir" ] || return 0
-  _eld_days="$(parse_expiry_days "$_eld_expiry")"
-  [ "$_eld_days" -gt 0 ] || return 0
-
-  # WHY -H: the managed log root may itself be a symlink (deployed layout).
-  find -H "$_eld_dir" -type f \
-    \( -name '*.[0-9]*.log' -o -name '*.log.gz' \) \
-    -mtime +"${_eld_days}" -delete
-}
-
-kill_processes_on_port() {
-  _klp_port="$1"
-
-  require_command lsof
-
-  # check-suppress:suppression_doc: no process may be listening on this port; empty result is expected.
-  _klp_pids="$(lsof -ti :"$_klp_port" 2>/dev/null)" || true
-  [ -z "$_klp_pids" ] && return 0
-
-  # check-suppress:suppression_doc: process may have already exited before SIGTERM arrives.
-  printf '%s\n' "$_klp_pids" | xargs kill -TERM 2>/dev/null || true
-
-  _klp_i=0
-  while [ "$_klp_i" -lt 4 ]; do
-    # check-suppress:suppression_doc: no process may be listening on this port; empty result is expected.
-    _klp_pids="$(lsof -ti :"$_klp_port" 2>/dev/null)" || true
-    [ -z "$_klp_pids" ] && return 0
-    sleep 0.5
-    _klp_i=$((_klp_i + 1))
-  done
-
-  # check-suppress:suppression_doc: process may have already exited before SIGKILL arrives.
-  printf '%s\n' "$_klp_pids" | xargs kill -KILL 2>/dev/null || true
-  sleep 0.5
-
-  # check-suppress:suppression_doc: no process may be listening on this port; empty result is expected.
-  _klp_pids="$(lsof -ti :"$_klp_port" 2>/dev/null)" || true
-  [ -z "$_klp_pids" ] && return 0
-  return 1
-}
-
-# Polls lsof -i :PORT every 0.5s up to TIMEOUT seconds, default 5. HOST is
-# accepted for API consistency and unused.
-wait_for_port() {
-  _wfp_port="$1"
-  _wfp_host="${2:-}" # unused on macOS/Linux
-  _wfp_timeout="${3:-5}"
-
-  require_command lsof
-
-  _wfp_max_checks=$((_wfp_timeout * 2))
-  _wfp_i=0
-  while [ "$_wfp_i" -lt "$_wfp_max_checks" ]; do
-    if lsof -i :"$_wfp_port" 2>/dev/null | grep -q LISTEN; then
-      return 0
-    fi
-    sleep 0.5
-    _wfp_i=$((_wfp_i + 1))
-  done
-  return 1
-}
-
-# Platform-filtered service entry JSON in, one "host port" line per endpoint out,
-# empty when the entry has no network block.
-extract_ports() {
-  _ep_json="$1"
-
-  require_command jq
-
-  printf '%s\n' "$_ep_json" | jq -r '
-    .network // empty | to_entries[] | "\(.value.host // "0.0.0.0") \(.value.port)"
-  ' 2>/dev/null || true # check-suppress:suppression_doc: service entry may not have a network block; jq returns empty, not an error.
 }

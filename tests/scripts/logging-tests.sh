@@ -261,17 +261,6 @@ test_rotate_log_file_hard_errors_on_unwritable() {
   fi
 }
 
-# (e) log_sanitize still strips escapes.
-test_log_sanitize_strips() {
-  local out
-  out="$(_run_lib 'FORCE_COLOR=1' 'say hello | log_sanitize')"
-  if ! echo "$out" | grep -q $'\033'; then
-    assert_pass "log_sanitize strips ESC bytes"
-  else
-    assert_fail "sanitize" "ESC bytes survived log_sanitize: $(echo "$out" | od -c | head -1)"
-  fi
-}
-
 # ---- Run tests ----
 section 1 "logging tests"
 echo ""
@@ -314,6 +303,5 @@ test_rotate_log_file_uses_recoverable_deletion() {
 
 test_rotate_log_file_hard_errors_on_unwritable
 test_rotate_log_file_uses_recoverable_deletion
-test_log_sanitize_strips
 
 finish_tests

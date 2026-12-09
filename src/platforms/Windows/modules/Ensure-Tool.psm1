@@ -6,7 +6,7 @@
     (command or PowerShell module) is available, and errors with an
     install hint if missing.
 
-    This is the Windows counterpart to require_command/ensure_tool in
+    This is the Windows counterpart to require_command in
     src/scripts/lib.sh.
 
     POLICY: This module MUST NOT accept an InstallCommand parameter. Preflight

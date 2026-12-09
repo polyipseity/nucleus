@@ -22,7 +22,7 @@ Flags live only in `host-platform-registry.json` under `platforms.<PlatformKey>.
 | Surface | Host resolution | Platform / flags |
 | ------- | --------------- | ---------------- |
 | Nix (`host-platform.nix`) | `platformForHost` | `flagsForPlatform`, `flagsForHost` |
-| POSIX shell | `resolve_nucleus_host` | `nucleus_platform_for_host`, `nucleus_flag_for_host` |
+| POSIX shell | `resolve_nucleus_host` | none |
 | PowerShell (`Get-NucleusHostPlatform.ps1`) | `Get-NucleusHostKey` (`$env:NUCLEUS_HOST` or `Windows`) | `Get-NucleusPlatformForHost`, `Test-NucleusPlatformFlag` |
 
 SSOT: `src/modules/host-platform-registry.json` for host to platform and platform to flags, `src/modules/services.json` for per-service `hosts.*` with its required `platform` field, `src/modules/lib/env-secrets.nix` for `values.MacBook|NixOS|Windows`.

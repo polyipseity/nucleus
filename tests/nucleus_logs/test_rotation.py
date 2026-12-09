@@ -264,7 +264,7 @@ def test_gc_rotates_then_expires(
     ),
 )
 def test_expiry_days_matches_the_shell_resolver(expiry: str, days: int) -> None:
-    """Day and hour durations resolve as ``parse_expiry_days`` resolved them."""
+    """Day and hour durations resolve to whole days."""
     assert rotation.expiry_days(expiry) == days
 
 

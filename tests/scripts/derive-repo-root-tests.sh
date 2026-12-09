@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 # Test: derive_repo_root() rejects Nix store paths as NUCLEUS_REPO_ROOT values.
 # Defense-in-depth against the 2026-09 gui-env LaunchAgent store-path poisoning.
-# Case F covers path_basename(), the separator-agnostic leaf its sibling path
-# helpers rely on.
 
 set -euo pipefail
 
@@ -96,71 +94,9 @@ test_system_file_store_path_rejected() {
   fi
 }
 
-# Case E: registry/services path helpers must not accept NUCLEUS_REPO_ROOT
-# verbatim (a store path would otherwise be used as the repo root).
-test_registry_helper_rejects_store_path() {
-  local tmpdir out rc=0 expected
-  tmpdir="$(mktemp -d)"
-  local live="$tmpdir/live"
-  mkdir -p "$live/src/modules"
-  printf 'marker\n' >"$live/src/flake.nix"
-  printf '%s\n' "$live" >"$tmpdir/system-repo-root"
-  out="$(NUCLEUS_REPO_ROOT=/nix/store/nonexistent-source \
-    NUCLEUS_REPO_ROOT_SYSTEM_FILE="$tmpdir/system-repo-root" \
-    bash -c '. "'"$LIB_SH"'"; nucleus_host_platform_registry_path' 2>/dev/null)" || rc=$?
-  expected="$live/src/modules/host-platform-registry.json"
-  rm -rf "$tmpdir"
-  if [ "$rc" -eq 0 ] && [ "$out" = "$expected" ]; then
-    assert_pass "nucleus_host_platform_registry_path ignores a store-path NUCLEUS_REPO_ROOT"
-  else
-    assert_fail "registry-helper-store-path" "rc=$rc output: $out expected: $expected"
-  fi
-}
-
-# Case F: path_basename takes the leaf of a backslash-separated path as well as a
-# slash-separated one. A Windows-shaped path reaches the bash check steps
-# verbatim, and the plain parameter expansion then returns the whole string, so a
-# self-exclusion comparison against a file list stops matching and the step
-# reports its own scan patterns as violations.
-test_path_basename_both_separators() {
-  local _impl _got
-  _impl="$(extract_func path_basename "$LIB_SH")"
-  if [ -z "$_impl" ]; then
-    assert_fail "path_basename is defined in lib.sh" "extract_func found nothing in $LIB_SH"
-    return 0
-  fi
-  eval "$_impl"
-
-  path_basename 'D:\a\repo\src\x.sh'
-  _got="$REPLY"
-  if [ "$_got" = 'x.sh' ]; then
-    assert_pass "path_basename takes the leaf of a Windows-shaped path"
-  else
-    assert_fail "path_basename takes the leaf of a Windows-shaped path" "got: $_got"
-  fi
-
-  path_basename 'src/scripts/checks/check-steps/11-repo-policy-grep.sh'
-  _got="$REPLY"
-  if [ "$_got" = '11-repo-policy-grep.sh' ]; then
-    assert_pass "path_basename keeps the slash-separated leaf unchanged"
-  else
-    assert_fail "path_basename keeps the slash-separated leaf unchanged" "got: $_got"
-  fi
-
-  path_basename '11-repo-policy-grep.sh'
-  _got="$REPLY"
-  if [ "$_got" = '11-repo-policy-grep.sh' ]; then
-    assert_pass "path_basename returns a bare name unchanged"
-  else
-    assert_fail "path_basename returns a bare name unchanged" "got: $_got"
-  fi
-}
-
 test_store_path_falls_through
 test_store_path_falls_through_to_script_dir
 test_normal_env_var_accepted
 test_system_file_store_path_rejected
-test_registry_helper_rejects_store_path
-test_path_basename_both_separators
 
 finish_tests

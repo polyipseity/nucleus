@@ -1,8 +1,8 @@
 """Where ``nucleus svc`` finds its host, its registry, its roots, and its boot.
 
 Every resolver mirrors a helper the shell entry point sourced:
-``resolve_nucleus_host``, ``derive_repo_root``, ``nucleus_log_dir``,
-``nucleus_system_log_dir``, and ``svc_health_boot_id``. The log-root readers
+``resolve_nucleus_host``, ``derive_repo_root``, ``nucleus_system_log_dir``,
+and ``svc_health_boot_id``. The log-root readers
 duplicate :mod:`nucleus_logs.context` for the same reason that module
 duplicates :mod:`nucleus_gc.context`: hoisting them into :mod:`nucleus.core` is
 a later slice.

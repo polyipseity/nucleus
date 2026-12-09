@@ -254,7 +254,7 @@ def _execute(argv: Sequence[str], *, timeout: float | None = None) -> Completed:
     """Run one host command and return its captured result.
 
     A command that outlives its deadline reports a failure rather than raising,
-    because the shell's ``run_command_with_timeout`` treated it as one.
+    so a caller sees the timeout as exit 124 instead of an exception.
     """
     try:
         return process.run(tuple(argv), timeout=timeout, check=False)

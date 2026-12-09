@@ -4,9 +4,9 @@ These are ``src/platforms/Windows/modules/Invoke-SccacheManagement.ps1`` and
 ``src/platforms/Windows/modules/Ensure-Tool.psm1``. sccache has no ``--clear``
 flag, so its local disk cache is removed directly after the server is stopped,
 and the cache directory itself survives so the next build writes into the same
-path. The tool check is the Windows counterpart of ``ensure_tool`` in
-``src/scripts/lib.sh``: a missing tool ends the run with a provisioning hint and
-is never installed from here, since bootstrap and activation provision tools.
+path. The tool check ends the run with a provisioning hint when a tool is
+missing and never installs one from here, since bootstrap and activation
+provision tools.
 
 The environment arrives as a ``Mapping[str, str]`` instead of being read from
 ``os.environ``, so the unset-variable cases are testable on any host. Each side

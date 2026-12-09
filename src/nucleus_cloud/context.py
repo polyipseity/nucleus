@@ -1,8 +1,7 @@
 """Where ``nucleus cloud`` finds its host, its checkout, its roots, and its user.
 
 Every resolver mirrors a helper the shell entry point sourced:
-``resolve_nucleus_host``, ``derive_repo_root``, ``nucleus_log_dir``, and
-``id -un``. The log-root reader duplicates :mod:`nucleus_svc.context` and
+``resolve_nucleus_host``, ``derive_repo_root``, and ``id -un``. The log-root reader duplicates :mod:`nucleus_svc.context` and
 :mod:`nucleus_logs.context` for the same reason those duplicate each other:
 hoisting one into :mod:`nucleus.core` is a later slice.
 """

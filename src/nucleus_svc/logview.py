@@ -22,16 +22,16 @@ __all__ = ("config", "paths", "run")
 """The default number of log lines ``logs`` prints."""
 _DEFAULT_LINES = "10"
 
-"""The control characters ``log_sanitize`` strips after the escape sequences."""
+"""The control characters stripped after the escape sequences."""
 _STRIPPED = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
 
-"""The escape sequences ``log_sanitize`` removes."""
+"""The ANSI CSI sequences removed first."""
 _CSI = re.compile(r"\x1b\[[0-9;]*[a-zA-Z]")
 
-"""The OSC sequences ``log_sanitize`` removes."""
+"""The OSC sequences removed next."""
 _OSC = re.compile(r"\x1b\][^\x07\x1b]*\x07")
 
-"""The remaining two-character escape introducers ``log_sanitize`` removes."""
+"""The remaining two-character escape introducers."""
 _ESCAPE = re.compile(r"\x1b[PX^_][^\n]*?\x1b\\")
 
 
@@ -383,7 +383,7 @@ def _qualifier(row: registry_module.Row) -> str:
 
 
 def sanitize(text: str) -> str:
-    """Strip terminal escape sequences and control characters, as ``log_sanitize`` did."""
+    """Strip terminal escape sequences and control characters."""
     text = _CSI.sub("", text)
     text = _OSC.sub("", text)
     text = _ESCAPE.sub("", text)

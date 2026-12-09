@@ -1,8 +1,8 @@
 """Where ``nucleus logs`` finds its host, its log roots, and its rotation knobs.
 
 Every resolver mirrors a helper ``src/scripts/lib/lib.sh`` exports to the shell
-entry point: ``resolve_nucleus_host``, ``nucleus_log_dir``,
-``nucleus_system_log_dir``, and the ``logs_schema_default`` reader in
+entry point: ``resolve_nucleus_host``, ``nucleus_system_log_dir``, and the
+``logs_schema_default`` reader in
 ``scripts/logs.sh``. ``nucleus_gc.context`` holds the same registry resolvers
 for the GC pipeline; hoisting them into :mod:`nucleus.core` is a later slice, so
 this module reads ``src/modules/services.json`` directly.

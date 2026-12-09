@@ -2,8 +2,7 @@
 
 ``launchctl`` and ``systemctl`` can only terminate processes in their tracked
 tree, so a stray process on a service port would survive a restart and keep the
-new instance from binding. This mirrors ``extract_ports``,
-``kill_processes_on_port`` and ``wait_for_port`` in ``src/scripts/lib/lib.sh``.
+new instance from binding.
 """
 
 import shutil
