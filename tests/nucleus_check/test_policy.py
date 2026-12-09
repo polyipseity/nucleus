@@ -235,6 +235,44 @@ def test_tree_gitignored_passes_every_path_outside_a_work_tree(
     assert _tree(tmp_path).gitignored(paths) == paths
 
 
+def test_tree_gitignored_subtracts_what_check_ignore_names(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Inside a work tree the ignored paths leave and the rest keep their order.
+
+    ``Tree.gitignored`` is the replacement for the shell's gitignore filter: a
+    batch is subtracted on exit 0 and passes through on exit 1, which is what git
+    answers when nothing in the batch is ignored.
+    """
+
+    def ignore(result: int) -> object:
+        """Return a git stand-in that reports ``result`` and names one ignored path."""
+
+        def run(
+            argv: tuple[str, ...],
+            **_options: Mapping[str, str] | Path | float | bool | None,
+        ) -> Completed:
+            """Answer the work-tree probe, then the ignore query."""
+            if "rev-parse" in argv:
+                return Completed(argv=argv, returncode=0, stdout="true\n", stderr="")
+            return Completed(
+                argv=argv,
+                returncode=result,
+                stdout="result\n" if result == 0 else "",
+                stderr="",
+            )
+
+        return run
+
+    monkeypatch.setattr("nucleus.core.process.run", ignore(0))
+
+    assert _tree(tmp_path).gitignored(("result", "one.sh")) == ("one.sh",)
+
+    monkeypatch.setattr("nucleus.core.process.run", ignore(1))
+
+    assert _tree(tmp_path).gitignored(("one.sh", "result")) == ("one.sh", "result")
+
+
 def test_totals_count_the_matches_a_report_left_out() -> None:
     """A rule report exposes what it matched beside what it printed."""
     collected = RuleReport(rule="probe", findings=(), matched=3)

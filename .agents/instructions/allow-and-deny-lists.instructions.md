@@ -12,7 +12,7 @@ Tiers: T1 eliminate or replace with dynamic discovery; T2 self-prune with an err
 
 ## Gitignore-based denylist
 
-`src/scripts/lib/deny-list.sh` provides `filter_gitignored` and `find_git_tracked`; `deny-list.ps1` provides `Select-GitIgnored` and `Get-GitTrackedFile`. File lists pipe through the filter: `step-runner.sh` does this in `cache_file_lists()`; POSIX check steps 11, 12, 13 and PowerShell steps 07, 11, 12, 13 call it directly. Hard-coded exclusions are only for non-gitignore reasons; drop duplicates of `.gitignore`. Structural directory exclusions such as `vendor/` use find `-prune` plus the filter (Category B). `git` is required; a missing one fails `require_command` in step-runner preflight.
+`nucleus.core.tree` filters POSIX file lists through `git check-ignore` in chunks; `deny-list.ps1` provides `Select-GitIgnored` and `Get-GitTrackedFile`. File lists pipe through the filter: POSIX check steps call `Tree.gitignored`, and PowerShell steps 07, 11, 12, 13 call the filter directly. Hard-coded exclusions are only for non-gitignore reasons; drop duplicates of `.gitignore`. Structural directory exclusions such as `vendor/` use find `-prune` plus the filter (Category B). `git` is required; a missing one fails the test preflight.
 
 A new exclusion needs a category id, tier, and `# ref:`. Tier 2 entries must error when stale.
 

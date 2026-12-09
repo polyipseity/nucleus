@@ -1,10 +1,10 @@
 """Discovering the files a step reads, and asking git what it ignores.
 
 Two kinds of list reach a step. A tracked list is ``git ls-files``, already
-free of ignored paths, so the shell's ``filter_gitignored`` on it was a no-op
+free of ignored paths, so the shell's gitignore filter on it was a no-op
 and this module does not repeat the query. A walked list comes from ``find``,
 which does see untracked files, so it goes through the gitignore filter exactly
-as ``src/scripts/lib/deny-list.sh`` did.
+as the shell library did.
 
 Traversal order is part of the contract: ``find`` visits entries in directory
 order and recurses as it meets a directory, and a rule that prints findings in
@@ -87,7 +87,7 @@ class Tree:
         """Return ``paths`` without the ones git ignores, in the order given.
 
         Outside a work tree there is no ignore state to query, so every path
-        passes through, which is ``filter_gitignored``'s own contract. The
+        passes through, which was the shell filter's own contract. The
         shell's retry for a pathspec beyond a symbolic link is not needed here
         because every list this method filters comes from :meth:`files`, and a
         walk without ``-L`` never yields a path inside a link.

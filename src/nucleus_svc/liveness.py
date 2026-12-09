@@ -1,9 +1,8 @@
 """The endpoint liveness probe behind the listing's ``liveness`` column.
 
-This mirrors ``svc_liveness_probe_endpoint`` in
-``src/scripts/lib/service-liveness.sh``: the column reports service health from
-the declared ``network.default`` endpoint, and an unreadable probe reads as
-unknown rather than as a confident false negative.
+The column reports service health from the declared ``network.default``
+endpoint, and an unreadable probe reads as unknown rather than as a confident
+false negative.
 """
 
 import socket

@@ -212,6 +212,28 @@ def test_expire_reads_the_environment_expiry(
     assert "older than 30d in" in capsys.readouterr().out
 
 
+def test_expire_ignores_the_gc_retention(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    logs_dir: Path,
+) -> None:
+    """Log retention defaults to 7d and never follows ``NUCLEUS_GC_EXPIRY``.
+
+    A resolver reading both would pass the default and the decoupling case while
+    silently preferring the GC variable, so precedence is asserted explicitly:
+    the two were one variable once, and raising GC retention raised log
+    retention with it.
+    """
+    assert _invoke(["expire", "--dry-run"]) == 0
+    assert "older than 7d in" in capsys.readouterr().out
+    monkeypatch.setenv("NUCLEUS_GC_EXPIRY", "99d")
+    assert _invoke(["expire", "--dry-run"]) == 0
+    assert "older than 7d in" in capsys.readouterr().out
+    monkeypatch.setenv("NUCLEUS_LOG_EXPIRY", "30d")
+    assert _invoke(["expire", "--dry-run"]) == 0
+    assert "older than 30d in" in capsys.readouterr().out
+
+
 def test_expire_honours_the_scope_flag(system_logs: Path, removal: Recorder) -> None:
     """``--scope system`` expires the SYSTEM root."""
     old = system_logs / "svc.1.log.gz"

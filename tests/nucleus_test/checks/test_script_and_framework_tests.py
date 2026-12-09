@@ -82,7 +82,6 @@ def test_discovery_runs_the_framework_suites_first(
     _git(monkeypatch)
     _suite(tmp_path, "zeta-tests.sh", _EXEMPT)
     _suite(tmp_path, "alpha-tests.sh", _EXEMPT)
-    _suite(tmp_path, "deny-list-tests.sh", _EXEMPT)
     _suite(tmp_path, "test-lib-unit-tests.sh", _EXEMPT)
     _suite(tmp_path, "notes.sh", _EXEMPT)
 
@@ -92,7 +91,6 @@ def test_discovery_runs_the_framework_suites_first(
 
     assert names == [
         "test-lib-unit-tests.sh",
-        "deny-list-tests.sh",
         "alpha-tests.sh",
         "zeta-tests.sh",
     ]

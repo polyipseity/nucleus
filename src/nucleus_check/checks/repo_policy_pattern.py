@@ -537,10 +537,7 @@ def _logging_self_checks(tree: Tree, title: str) -> list[Finding]:
 _SKIP_PATHSPECS = ("src/scripts", "scripts", "tests")
 
 """The files that document the declared-applicability contract or carry the list."""
-_SKIP_EXCLUDED = re.compile(
-    r"(^|/)1[123]-repo-policy-(grep|pattern|data)\.(sh|ps1)$"
-    r"|(^|/)service-liveness\.sh$"
-)
+_SKIP_EXCLUDED = re.compile(r"(^|/)1[123]-repo-policy-(grep|pattern|data)\.(sh|ps1)$")
 
 """Each removed construct and the pattern that finds it, in the shell's order."""
 _SKIP_CONSTRUCTS = (

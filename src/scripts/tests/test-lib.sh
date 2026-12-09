@@ -17,8 +17,6 @@ NUCLEUS_LIB_DIR="$(CDPATH='' cd -- "$SCRIPT_DIR/../lib" && pwd)"
 bash_guard_require 5 1 test
 # shellcheck source=../lib/lib.sh
 . "$NUCLEUS_LIB_DIR/lib.sh"
-# shellcheck source=../lib/step-runner.sh
-. "$NUCLEUS_LIB_DIR/step-runner.sh"
 
 # WHY: test.sh exports NIX_CONFIG once; never rebuild it here, so the repair's
 # retry extends exactly the config the caller chose.
@@ -32,13 +30,6 @@ REPO_ROOT=$(derive_repo_root)
 cd "$REPO_ROOT" || exit
 
 parse_args() {
-  # Mirror the step-runner.sh defaults so run_all_steps' context object has
-  # every key bound (test mode never runs online and takes no positional args).
-  ONLINE=false
-  SCOPED=false
-  FULL=false
-  HAS_ARGS=false
-  POSITIONAL_ARGS=()
   ONLY_STEPS=()
   quiet_mode=false
 
@@ -123,17 +114,6 @@ parse_args() {
 
   # check-suppress:suppression_doc: notice helper is optional when the freshness lib is not sourced by the caller
   command -v warn_if_bundle_predates_tree >/dev/null 2>&1 && warn_if_bundle_predates_tree
-}
-
-cache_file_lists() {
-  TEST_NIX_FILES=$(find tests -name '*.nix' -type f ! -name 'lib.nix' -print | filter_gitignored | sort) # ref: allow-and-deny-lists.instructions.md#A6 -- test helper library excluded from namespace of test files; gitignore filter applied on top
-  # Self-pruning: the A6 exclusion is stale once tests/lib.nix moves.
-  if [ ! -f "tests/lib.nix" ]; then
-    error "stale exclusion: tests/lib.nix no longer exists — remove ! -name 'lib.nix' from find"
-    return 1
-  fi
-  # shellcheck disable=SC2034 # reason: consumed by test step 01 (nix-tests) via transitive sourcing
-  readarray -t TEST_NIX_FILES_ARR <<<"$TEST_NIX_FILES"
 }
 
 # check_suite_tally -- the runner sees only the exit status, so a suite that

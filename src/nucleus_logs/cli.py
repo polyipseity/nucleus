@@ -53,7 +53,12 @@ _SUBCOMMANDS = frozenset(
 """The subcommand summary the missing-word and unknown-word errors carry."""
 _SUBCOMMAND_LIST = "append, expire, gc, label, rotate, show, stats, tail"
 
-"""The retention the shell's ``resolve_log_expiry`` fell back to."""
+"""The retention ``nucleus logs`` and ``nucleus-gc`` fall back to.
+
+WHY its own variable: retention used to read ``NUCLEUS_GC_EXPIRY``, a Nix GC
+knob, so raising GC retention silently raised log retention too. One concern,
+one variable.
+"""
 _DEFAULT_EXPIRY = "7d"
 
 """The rotation defaults the shell's ``logs_schema_default`` fell back to."""
