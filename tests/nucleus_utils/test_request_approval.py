@@ -232,11 +232,13 @@ def test_the_sweep_window_follows_the_longest_wait(home: Path) -> None:
 
 def test_the_sweep_removes_only_stale_state(home: Path) -> None:
     """An interrupted publish leaves a companion that would otherwise live forever."""
+    # WHY a wide window: publish() tries the real transports, and a narrow sweep
+    # would delete the live request under a loaded machine instead of the stale one.
     bridge = request_approval._Bridge(
         harness="pi",
         tool="bash",
         summary="rm x",
-        waits={"hermes": 1},
+        waits={"hermes": 600},
         sources={"hermes"},
     )
     bridge.publish()

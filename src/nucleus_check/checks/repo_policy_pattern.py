@@ -539,7 +539,6 @@ _SKIP_PATHSPECS = ("src/scripts", "scripts", "tests")
 """The files that document the declared-applicability contract or carry the list."""
 _SKIP_EXCLUDED = re.compile(
     r"(^|/)1[123]-repo-policy-(grep|pattern|data)\.(sh|ps1)$"
-    r"|(^|/)store-lock\.sh$"
     r"|(^|/)service-liveness\.sh$"
 )
 
