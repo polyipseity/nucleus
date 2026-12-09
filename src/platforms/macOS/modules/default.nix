@@ -193,7 +193,7 @@ lib.mkIf pkgs.stdenv.hostPlatform.isDarwin {
 
   home.activation = {
     macosConfigureDisplayResolutions = lib.hm.dag.entryAfter [ "macosConfigureHeadlessDisplay" ] ''
-      "${activationBundle}/src/platforms/macOS/scripts/macos-display-resolutions.sh"
+      ${macosStep "display_resolutions" [ ]}
     '';
 
     macosConfigureInputConfig = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
@@ -272,7 +272,7 @@ lib.mkIf pkgs.stdenv.hostPlatform.isDarwin {
     # No-op if nightlight is not installed.
     # Source: https://github.com/smudge/nightlight
     macosInstallNightlight = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-      "${activationBundle}/src/platforms/macOS/scripts/macos-install-nightlight.sh"
+      ${macosStep "install_nightlight" [ ]}
     '';
 
     # macosConfigureIcloudExclusions
@@ -337,7 +337,7 @@ lib.mkIf pkgs.stdenv.hostPlatform.isDarwin {
         '';
 
     macosConfigureHeadlessDisplay = lib.hm.dag.entryAfter [ "macosInstallNightlight" ] ''
-      "${activationBundle}/src/platforms/macOS/scripts/macos-configure-headless-display.sh"
+      ${macosStep "configure_headless_display" [ ]}
     '';
 
     # macosGenerateSfSymbols
@@ -392,12 +392,13 @@ lib.mkIf pkgs.stdenv.hostPlatform.isDarwin {
   # The gui-env LaunchAgent (below) provides login-time coverage before the
   # first activation runs.
   home.activation.macosGuiEnvPath = lib.hm.dag.entryAfter [ "setupLaunchAgents" ] ''
-    "${activationBundle}/src/platforms/macOS/scripts/macos-set-gui-env-path.sh" \
-      "${managedPaths.toShellPrependPath}" \
-      "${managedPaths.toShellAppendPath}" \
-      "${mkManagedDedupSet config.home.homeDirectory}" \
-      ${lib.escapeShellArg envVars.macBookAllVars} \
-      "${managedPaths.toLaunchctlConfigPath config.home.homeDirectory}"
+    ${macosStep "gui_env" [
+      (lib.escapeShellArg managedPaths.toShellPrependPath)
+      (lib.escapeShellArg managedPaths.toShellAppendPath)
+      (lib.escapeShellArg (mkManagedDedupSet config.home.homeDirectory))
+      (lib.escapeShellArg envVars.macBookAllVars)
+      (lib.escapeShellArg (managedPaths.toLaunchctlConfigPath config.home.homeDirectory))
+    ]}
   '';
 
 }

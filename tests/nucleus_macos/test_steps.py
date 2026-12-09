@@ -38,6 +38,7 @@ __all__ = ()
 _PORTED = {
     "macos-charge-limit.sh": "charge_limit",
     "macos-configure-finder-sidebar.sh": "finder_sidebar",
+    "macos-configure-headless-display.sh": "configure_headless_display",
     "macos-configure-icloud-exclusions.sh": "icloud_exclusions",
     "macos-configure-input-config.sh": "input_config",
     "macos-configure-launch-services.sh": "launch_services",
@@ -47,12 +48,16 @@ _PORTED = {
     "macos-configure-safari-defaults.sh": "safari_defaults",
     "macos-configure-spotlight-exclusions.sh": "spotlight",
     "macos-configure-universal-access.sh": "universal_access",
+    "macos-display-resolutions.sh": "display_resolutions",
     "macos-generate-sf-symbols.sh": "sf_symbols",
+    "macos-heartbeat-betterdisplay.sh": "heartbeat_betterdisplay",
+    "macos-install-nightlight.sh": "install_nightlight",
     "macos-install-raycast-aliases.sh": "raycast",
     "macos-purge-preferences.sh": "purge_preferences",
     "macos-relaunch-desktop-services.sh": "relaunch_desktop_services",
     "macos-reload-dock-preference-state.sh": "reload_dock",
     "macos-reload-user-preference-state.sh": "reload_user_preferences",
+    "macos-set-gui-env-path.sh": "gui_env",
     "macos-set-gui-env.sh": "gui_env",
 }
 
@@ -202,8 +207,49 @@ def test_gui_env_composes_path_and_sets_it(
     ) == ("/prepend:/usr/bin:/append")
     assert gui_env.run(("/prepend", "/append", "/managed", "")) == 0
     assert recorded.calls == [
-        ("/bin/launchctl", "setenv", "PATH", "/prepend:/usr/bin:/bin:/append")
+        ("/bin/launchctl", "getenv", "PATH"),
+        ("/bin/launchctl", "setenv", "PATH", "/prepend:/usr/bin:/bin:/append"),
     ]
+
+
+def test_gui_env_writes_the_persistent_user_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The activation's fifth argument updates the launchd user configuration."""
+    monkeypatch.setattr(gui_env, "_REPO_ROOT_FILE", tmp_path / "repo-root")
+    monkeypatch.setattr(_support, "console_user", lambda: None)
+    recorded = record(
+        monkeypatch,
+        {"PlistBuddy": answer(("PlistBuddy",), 0, "/old\n")},
+    )
+    assert gui_env.run(("/prepend", "/append", "/managed", "", "/desired")) == 0
+    assert recorded.calls[-1] == (
+        "/bin/launchctl",
+        "config",
+        "user",
+        "path",
+        "/desired",
+    )
+    assert "REBOOT REQUIRED" in capsys.readouterr().out
+
+
+def test_gui_env_leaves_an_up_to_date_user_path_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An already-converged persistent PATH is reported and not rewritten."""
+    monkeypatch.setattr(gui_env, "_REPO_ROOT_FILE", tmp_path / "repo-root")
+    recorded = record(
+        monkeypatch,
+        {"PlistBuddy": answer(("PlistBuddy",), 0, "/desired\n")},
+    )
+    assert gui_env.run(("/prepend", "/append", "/managed", "", "/desired")) == 0
+    assert (
+        "/bin/launchctl",
+        "config",
+        "user",
+        "path",
+        "/desired",
+    ) not in recorded.calls
 
 
 def test_reload_user_preferences_activates_settings(

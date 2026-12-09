@@ -15,7 +15,7 @@ import pytest
 from nucleus_macos import _support
 
 """Public API of this test helper module."""
-__all__ = ("Recorded", "answer", "record")
+__all__ = ("Recorded", "Script", "Sleeper", "answer", "executable", "record")
 
 
 @dataclass
@@ -55,3 +55,37 @@ def answer(
 ) -> subprocess.CompletedProcess[str]:
     """Build one canned child result."""
     return subprocess.CompletedProcess(list(argv), returncode, stdout, stderr)
+
+
+@dataclass
+class Script:
+    """Answer each process call from a fixed queue and record what ran."""
+
+    answers: list[subprocess.CompletedProcess[str]] = field(default_factory=list)
+    calls: list[tuple[str, ...]] = field(default_factory=list)
+
+    def __call__(self, argv: Sequence[str]) -> subprocess.CompletedProcess[str]:
+        """Record one call and return the next canned result."""
+        call = tuple(argv)
+        self.calls.append(call)
+        if not self.answers:
+            raise AssertionError(f"unexpected call: {call}")
+        return self.answers.pop(0)
+
+
+@dataclass
+class Sleeper:
+    """Record the seconds a step asks to sleep."""
+
+    sleeps: list[float] = field(default_factory=list)
+
+    def __call__(self, seconds: float) -> None:
+        """Record one requested sleep instead of waiting."""
+        self.sleeps.append(seconds)
+
+
+def executable(path: Path) -> Path:
+    """Write an empty executable so an availability check passes."""
+    path.write_text("", encoding="utf-8")
+    path.chmod(0o755)
+    return path

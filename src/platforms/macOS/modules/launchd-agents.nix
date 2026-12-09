@@ -109,11 +109,6 @@ let
     '';
   };
 
-  betterdisplayHeartbeat = pkgs.writeNucleusShellApplication {
-    name = "betterdisplay-heartbeat";
-    scriptName = "src/platforms/macOS/scripts/macos-heartbeat-betterdisplay";
-  };
-
   # In the Nix store so the ProgramArguments path is stable across
   # home-manager generations. The refresh compares against the pinned lockfile
   # hash and downloads only when the local database differs.
@@ -292,7 +287,13 @@ in
     domain = "gui";
     config = {
       Label = "local.betterdisplay-heartbeat";
-      ProgramArguments = [ "${betterdisplayHeartbeat}/bin/nucleus-betterdisplay-heartbeat" ];
+      # WHY sh -c: the command carries its own verb, and ProgramArguments is a
+      # literal argv, not a line launchd splits.
+      ProgramArguments = [
+        "/bin/sh"
+        "-c"
+        "exec ${nucleusApps.nucleus-macos}/bin/nucleus-macos heartbeat_betterdisplay"
+      ];
       # Start at login and stay alive; the internal loop handles the interval.
       RunAtLoad = true;
       KeepAlive = true;
