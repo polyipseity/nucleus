@@ -80,4 +80,3 @@ def run(args: tuple[str, ...]) -> int:
         sys.stderr.write(f"harness-clipboard: error: {cause}\n")
         return 1
     return 0
-

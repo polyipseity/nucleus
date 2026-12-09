@@ -435,7 +435,6 @@ class _Bridge:
                 f"could not publish the approval request ({cause})"
             ) from cause
 
-
         body = f"{self.tool}: {self.summary} (reply /harness approve {self.identifier})"
         if send_notification.run((self.harness, "approval", body), "") != 0:
             _warn(

@@ -12,7 +12,6 @@ from nucleus_utils.harness import decide_call
 __all__ = ()
 
 
-
 @pytest.fixture(name="unfiltered")
 def fixture_unfiltered(monkeypatch: pytest.MonkeyPatch) -> None:
     """Remove every reason a filter could not run."""

@@ -64,6 +64,8 @@ EX_CONFIG = 78
 _COMMAND = "service-watchdog"
 
 """The host whose entries this module reads."""
+
+
 def _host() -> str:
     """Return the ``services.json`` host section this process should read.
 
@@ -79,6 +81,7 @@ def _host() -> str:
     if mapped is None:
         raise WatchdogError(f"no registry host for platform {sys.platform!r}")
     return mapped
+
 
 """The status that means the bound elapsed before the repair finished."""
 _TIMED_OUT = 124

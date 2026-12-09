@@ -15,7 +15,6 @@ from nucleus_utils.harness import contract, request_approval
 __all__ = ()
 
 
-
 @pytest.fixture(name="home")
 def fixture_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Point the config home and the user root at one temporary tree."""
