@@ -212,7 +212,7 @@ def test_step_02_parses_the_scoped_files_then_runs_the_analyzer(
     (tmp_path / "src").mkdir()
     script = tmp_path / "src" / "apply.ps1"
     script.write_text("Write-Output 'ok'\n", encoding="utf-8")
-    calls = stub_run(monkeypatch, completed(stdout="[]"), completed())
+    calls = stub_run(monkeypatch, completed(stdout="[]"), completed(stdout="[]"))
     context = make_context(
         tmp_path, number=2, has_args=True, powershell_paths=("src/apply.ps1",)
     )
@@ -224,7 +224,8 @@ def test_step_02_parses_the_scoped_files_then_runs_the_analyzer(
     assert len(calls) == 2
     assert calls[0][:5] == ("pwsh", "-NoLogo", "-NoProfile", "-NonInteractive", "-File")
     assert calls[0][-1] == str(script)
-    assert calls[1][6:8] == ("-OnlyStep", "PSSA")
+    assert calls[1][6] == "-Settings"
+    assert calls[1][7] == str(tmp_path / "scripts/check-PSScriptAnalyzerSettings.psd1")
     assert calls[1][-1] == str(script)
     assert captured.out == (
         "[step 02] check: PowerShell syntax check passed for 1 files.\n"
@@ -334,7 +335,7 @@ def test_step_02_lists_the_tracked_files_when_it_gets_no_paths(
         monkeypatch,
         completed(stdout="one.ps1\ntwo.ps1\n"),
         completed(stdout="[]"),
-        completed(),
+        completed(stdout="[]"),
     )
     context = make_context(tmp_path, number=2)
 
@@ -342,7 +343,7 @@ def test_step_02_lists_the_tracked_files_when_it_gets_no_paths(
 
     captured = capsys.readouterr()
     assert code == 0
-    assert calls[0] == ("git", "-C", str(tmp_path), "ls-files", "*.ps1")
+    assert calls[0] == ("git", "-C", str(tmp_path), "ls-files", "--", "*.ps1")
     assert calls[1][-2:] == (str(tmp_path / "one.ps1"), str(tmp_path / "two.ps1"))
     assert captured.out == (
         "[step 02] check: PowerShell syntax check passed for 2 files.\n"
@@ -388,7 +389,7 @@ def test_step_02_reports_a_failed_git_listing_as_an_error(
     assert code == 1
     assert len(calls) == 1
     assert "fatal: not a git repository" in captured.err
-    assert "cannot list the tracked PowerShell files" in captured.err
+    assert "cannot list the tracked files" in captured.err
 
 
 def test_step_02_reports_a_malformed_parser_payload(
@@ -433,20 +434,22 @@ def test_step_02_reports_a_failure_of_the_parser_itself(
     assert "PowerShell syntax check could not run" in captured.err
 
 
-def test_step_02_returns_the_analyzers_code_and_forwards_its_findings(
+def test_step_02_reports_an_analyzer_finding_and_fails(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """The lint pass keeps the engine's report and decides the step's verdict."""
-    (tmp_path / "one.ps1").write_text("", encoding="utf-8")
+    """A finding from the analyzer fails the step and is reported once."""
+    script = tmp_path / "one.ps1"
+    script.write_text("", encoding="utf-8")
+    payload = (
+        '[{"ScriptPath":"' + str(script) + '","Line":3,"Column":1,'
+        '"Severity":"Warning","Message":"Use approved verbs"}]'
+    )
     calls = stub_run(
         monkeypatch,
         completed(stdout="[]"),
-        completed(
-            1,
-            stderr="check-pwsh: error: /repo/one.ps1:3:1: [Warning] Use approved verbs\n",
-        ),
+        completed(stdout=payload),
     )
     context = make_context(
         tmp_path, number=2, has_args=True, powershell_paths=("one.ps1",)
@@ -457,11 +460,36 @@ def test_step_02_returns_the_analyzers_code_and_forwards_its_findings(
     captured = capsys.readouterr()
     assert code == 1
     assert len(calls) == 2
-    assert "PSSA" in calls[1]
+    assert "pssa.ps1" in calls[1][5]
     assert captured.err == (
-        "[step 02] check-pwsh: error: /repo/one.ps1:3:1: [Warning] Use approved verbs\n"
-        "[step 02] check: error: PowerShell analyzer pass failed: pwsh exited with status 1\n"
+        f"[step 02] check: error: {script}:3:1: [Warning] Use approved verbs\n"
+        "[step 02] check: error: PowerShell lint check failed.\n"
     )
+
+
+def test_step_02_reports_an_analyzer_that_could_not_run(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A worker that never analyzed fails the step with its own message."""
+    (tmp_path / "one.ps1").write_text("", encoding="utf-8")
+    stub_run(
+        monkeypatch,
+        completed(stdout="[]"),
+        completed(1, stderr="pssa: error: PSScriptAnalyzer module is required\n"),
+    )
+    context = make_context(
+        tmp_path, number=2, has_args=True, powershell_paths=("one.ps1",)
+    )
+
+    code = powershell_lint.run(context, ("one.ps1",))
+
+    captured = capsys.readouterr()
+    assert code == 1
+    assert "PowerShell lint worker process failed with exit code 1." in captured.err
+    assert "PSScriptAnalyzer module is required" in captured.err
+    assert "PowerShell analyzer pass passed" not in captured.out
 
 
 def test_step_01_starts_each_child_in_its_own_process_group(
@@ -489,7 +517,9 @@ def test_step_02_starts_each_child_in_its_own_process_group(
     """A deadline takes the parser's and the analyzer's grandchildren with it."""
     (tmp_path / "one.ps1").write_text("", encoding="utf-8")
     options: list[_Options] = []
-    stub_run(monkeypatch, completed(stdout="[]"), completed(), options=options)
+    stub_run(
+        monkeypatch, completed(stdout="[]"), completed(stdout="[]"), options=options
+    )
     context = make_context(
         tmp_path, number=2, has_args=True, powershell_paths=("one.ps1",)
     )
@@ -509,7 +539,9 @@ def test_step_02_points_the_parser_at_the_checkout_that_holds_its_guard(
     guard.write_text("", encoding="utf-8")
     (repo_root / "one.ps1").write_text("", encoding="utf-8")
     options: list[_Options] = []
-    stub_run(monkeypatch, completed(stdout="[]"), completed(), options=options)
+    stub_run(
+        monkeypatch, completed(stdout="[]"), completed(stdout="[]"), options=options
+    )
     context = make_context(
         tmp_path,
         number=2,
@@ -541,7 +573,7 @@ def test_step_02_hands_both_phases_the_same_sorted_unique_paths(
     """The syntax and lint phases see one ordering rule, with no repeated path."""
     for name in ("a.ps1", "b.ps1"):
         (tmp_path / name).write_text("", encoding="utf-8")
-    calls = stub_run(monkeypatch, completed(stdout="[]"), completed())
+    calls = stub_run(monkeypatch, completed(stdout="[]"), completed(stdout="[]"))
     context = make_context(
         tmp_path, number=2, has_args=True, powershell_paths=("b.ps1", "a.ps1", "a.ps1")
     )

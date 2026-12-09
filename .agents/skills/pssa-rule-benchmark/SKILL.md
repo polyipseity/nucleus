@@ -1,6 +1,6 @@
 ---
 name: pssa-rule-benchmark
-description: "Benchmark each PSScriptAnalyzer rule independently to identify slow rules and measure per-rule performance. Use when debugging slow lint runs, optimizing the `check pwsh` PSSA path (src/scripts/checks/check-pwsh.ps1), or profiling PSSA rule timing."
+description: "Benchmark each PSScriptAnalyzer rule independently to identify slow rules and measure per-rule performance. Use when debugging slow lint runs, optimizing the `check pwsh` PSSA path (src/nucleus/core/pssa.py), or profiling PSSA rule timing."
 argument-hint: "[ResultsFile]"
 ---
 
@@ -8,7 +8,7 @@ argument-hint: "[ResultsFile]"
 
 ## When to use
 
-- Debug why the `check pwsh` PSSA path (src/scripts/checks/check-pwsh.ps1) or `Invoke-ScriptAnalyzer` is slow
+- Debug why the `check pwsh` PSSA path (src/nucleus/core/pssa.py) or `Invoke-ScriptAnalyzer` is slow
 - Profile individual rule timing across the repository's `.ps1` files
 - Compare performance between PSScriptAnalyzer versions
 - Identify rules that dominate total lint time
@@ -68,6 +68,8 @@ The three slow rules (`PSAvoidUsingCmdletAliases`, `PSUseCmdletCorrectly`, `PSSh
 `ElapsedMs` is wall-clock time (pipeline + I/O + module load overhead). The two `Get-Command`-intensive rules are a PSScriptAnalyzer engine limitation, not the rule definitions themselves.
 
 ## Internals
+
+`invoke-pssa-rule.ps1` stays PowerShell: it loads `PSScriptAnalyzer`, resolves one rule with `Get-ScriptAnalyzerRule`, and times `Invoke-ScriptAnalyzer` in a fresh process. The repository's Python driver (`src/nucleus/core/pssa.py`) runs the settings-filtered rule set over the tracked tree with no single-rule or timing mode, so it is not this skill's caller.
 
 - **Script split**: `invoke-pssa-rule.ps1` measures a single rule in a fresh process; `pssa-rule-benchmark.ps1` orchestrates the task matrix, spawns subprocesses, and aggregates results.
 - **Settings**: reads bundled `PSScriptAnalyzerSettings.psd1` for `Severity` and `ExcludeRules`

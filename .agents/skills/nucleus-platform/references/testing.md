@@ -32,4 +32,4 @@ A suite sourcing `tests/scripts/test-lib.sh` must end with `finish_tests`: sole 
 
 Push, PR, and manual runs: POSIX `nix run ./src#test`, Windows `bootstrap.ps1` then `test.ps1`.
 
-Validation: `find tests/modules tests/integration tests/hosts -name '*.nix' -exec nix-instantiate --eval {} +`; `cd src && nix flake check`; `nix run ./src#check`; `pwsh -File src/scripts/checks/check-pwsh.ps1 -OnlyStep PSSA`; the same with `-OnlyStep Syntax -Settings scripts/test-PSScriptAnalyzerSettings.psd1`; `pwsh -File scripts/test.ps1 --only-steps=nix-tests`.
+Validation: `find tests/modules tests/integration tests/hosts -name '*.nix' -exec nix-instantiate --eval {} +`; `cd src && nix flake check`; `nix run ./src#check`; `uv run --locked nucleus check --only-steps=02`; the same with `--scoped` over the edited `.ps1` files; `uv run --locked nucleus test --only-steps=powershell-lint-test`.

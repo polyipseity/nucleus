@@ -2,10 +2,10 @@
 
 Selection, path resolution, the syntax report, and the exit code live here. The
 parser stays ``pwsh``, because parsing PowerShell is PowerShell's job and the
-step reports what that parser found. The lint pass still runs the shell's
-analyzer engine, because PSScriptAnalyzer, its settings file, and the process
-fan-out it needs are PowerShell work; its output is passed through as the
-analyzer wrote it.
+step reports what that parser found. The lint pass runs through
+:mod:`nucleus.core.pssa`, which starts one ``pwsh`` process per file slice for
+PSScriptAnalyzer; the split, the JSON parse, and the ordering are Python's, and
+the step reports each finding it returns.
 """
 
 from collections.abc import Mapping
@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import jsonio, process
+from nucleus.core import jsonio, process, pssa
 from nucleus.core.jsonio import JSON
 from nucleus_check import report
 from nucleus_check.registration import StepContext
@@ -24,8 +24,8 @@ __all__ = ("run",)
 """The parser that reports PowerShell parse errors as one JSON array."""
 _SYNTAX = Path(__file__).resolve().parent.parent / "scripts" / "pwsh-syntax.ps1"
 
-"""The lint engine's path inside the checkout, which is the tree being checked."""
-_ENGINE = Path("src") / "scripts" / "checks" / "check-pwsh.ps1"
+"""The analyzer settings the check reads, relative to the checkout."""
+_SETTINGS = Path("scripts") / "check-PSScriptAnalyzerSettings.psd1"
 
 
 @dataclass(frozen=True, slots=True)
@@ -51,15 +51,19 @@ def run(context: StepContext, paths: tuple[str, ...]) -> int:
             context, "0 PowerShell files in scope — syntax check not run."
         )
         return 0
-    targets = context.powershell_paths if context.has_args else _tracked(context)
-    if targets is None:
+    try:
+        targets = (
+            context.powershell_paths
+            if context.has_args
+            else pssa.tracked_paths(context)
+        )
+        resolved = pssa.resolve_paths(context, targets)
+    except pssa.PssaError as error:
+        report.print_step_error(context, str(error))
         return 1
-    if not targets:
+    if not resolved:
         report.print_step_message(context, "No PowerShell files to check.")
         return 0
-    resolved = _resolved(context, targets)
-    if resolved is None:
-        return 1
     ordered = _ordered(resolved)
     code = _check_syntax(context, ordered)
     if code != 0:
@@ -67,60 +71,12 @@ def run(context: StepContext, paths: tuple[str, ...]) -> int:
     return _lint(context, ordered)
 
 
-def _tracked(context: StepContext) -> tuple[str, ...] | None:
-    """Return every tracked PowerShell file, or none after reporting why it cannot.
-
-    ``git ls-files`` lists tracked files only, so an ignored path is already
-    absent and no exclusion repeats ``.gitignore``. A submodule's files are not
-    listed either, which is why the vendored trees need no exclusion here. The
-    paths stay relative to the checkout, so the resolution below treats them
-    like the caller's own.
-    """
-    completed = process.run(
-        ("git", "-C", str(context.repo_root), "ls-files", "*.ps1"),
-        cwd=context.repo_root,
-        env=context.environment(),
-        timeout=context.remaining(),
-        check=False,
-    )
-    if not completed.ok:
-        report.print_step_output(context, completed)
-        report.print_step_error(
-            context,
-            "cannot list the tracked PowerShell files: git exited with status "
-            f"{completed.returncode}",
-        )
-        return None
-    return tuple(line for line in completed.stdout.splitlines() if line)
-
-
-def _resolved(
-    context: StepContext, targets: tuple[str, ...]
-) -> tuple[Path, ...] | None:
-    """Return ``targets`` as absolute paths, or none after reporting the missing ones.
-
-    A caller may pass checkout-relative or absolute paths, so a relative one
-    resolves against the checkout, not against this process's own directory.
-    """
-    resolved = tuple(
-        Path(target) if Path(target).is_absolute() else context.repo_root / target
-        for target in targets
-    )
-    missing = tuple(path for path in resolved if not path.exists())
-    if missing:
-        names = ", ".join(str(path) for path in missing)
-        report.print_step_error(context, f"path not found: {names}")
-        return None
-    return resolved
-
-
 def _ordered(resolved: tuple[Path, ...]) -> tuple[Path, ...]:
     """Return ``resolved`` sorted and deduplicated, which both children receive.
 
-    The engine sorts and uniques its own list (``Sort-Object -Unique`` in
-    ``src/scripts/checks/check-pwsh.ps1``), so this equality is belt-and-braces
-    rather than load-bearing; keeping the two phases on one rule is what stops
-    them drifting apart.
+    :func:`nucleus.core.pssa.analyse` sorts and uniques its own list too, so this
+    equality is belt-and-braces rather than load-bearing; keeping the two phases
+    on one rule is what stops them drifting apart.
     """
     return tuple(sorted(set(resolved)))
 
@@ -179,33 +135,19 @@ def _check_syntax(context: StepContext, resolved: tuple[Path, ...]) -> int:
 
 
 def _lint(context: StepContext, resolved: tuple[Path, ...]) -> int:
-    """Run the engine's analyzer pass over ``resolved`` and return its exit code."""
-    completed = process.run(
-        (
-            "pwsh",
-            "-NoLogo",
-            "-NoProfile",
-            "-NonInteractive",
-            "-File",
-            str(context.repo_root / _ENGINE),
-            "-OnlyStep",
-            "PSSA",
-            *(str(path) for path in resolved),
-        ),
-        cwd=context.repo_root,
-        env=context.environment(),
-        timeout=context.remaining(),
-        check=False,
-        new_session=True,
-    )
-    report.print_step_output(context, completed)
-    if not completed.ok:
-        report.print_step_error(
-            context,
-            "PowerShell analyzer pass failed: pwsh exited with status "
-            f"{completed.returncode}",
+    """Run the analyzer over ``resolved`` and report every finding it returns."""
+    try:
+        diagnostics = pssa.analyse(
+            context, resolved, settings=context.repo_root / _SETTINGS
         )
-        return completed.returncode
+    except pssa.PssaError as error:
+        report.print_step_error(context, str(error))
+        return 1
+    for diagnostic in diagnostics:
+        report.print_step_error(context, pssa.format_diagnostic(diagnostic))
+    if diagnostics:
+        report.print_step_error(context, "PowerShell lint check failed.")
+        return 1
     report.print_step_message(
         context, f"PowerShell analyzer pass passed for {len(resolved)} files."
     )

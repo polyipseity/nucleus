@@ -110,7 +110,7 @@ in
   # This is a reference copy that can be passed to Invoke-ScriptAnalyzer
   # via -Settings. PSSA does not auto-discover this path; it only discovers
   # PSScriptAnalyzerSettings.psd1 in the sibling directory of the analyzed file.
-  # The CI copies consumed by src/scripts/checks/check-pwsh.ps1 live at
+  # The CI copies consumed by src/nucleus/core/pssa.py live at
   # scripts/check-PSScriptAnalyzerSettings.psd1 and
   # scripts/test-PSScriptAnalyzerSettings.psd1 (Method 3).
   # Written against the live repo root so repo changes take effect without a
@@ -133,7 +133,7 @@ in
       "${sudoCommand}"
   '';
 
-  # Needed by Invoke-ScriptAnalyzer in src/scripts/checks/check-pwsh.ps1.
+  # Needed by Invoke-ScriptAnalyzer in src/nucleus/core/scripts/pssa.ps1.
   home.activation.installPwshScriptAnalyzer = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
     "${nucleusApps.nucleus-packages}/bin/nucleus-packages install-pwsh-module" \
       "${pkgs.powershell}/bin/pwsh" \
