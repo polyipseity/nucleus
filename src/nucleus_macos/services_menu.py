@@ -42,15 +42,14 @@ def run(argv: Sequence[str]) -> int:
         )
     pbs, launchctl, sudo = argv
     refresh()
-    console_user = _console_user()
-    if console_user is None:
+    user = _support.console_user()
+    if user is None:
         _support.warn(
             NAME,
             "no console user session (headless/SSH); Services rescan skipped",
         )
         return 0
-    uid, user = console_user
-    if not rescan(pbs, launchctl, sudo, uid, user):
+    if not rescan(pbs, launchctl, sudo, user.uid, user.name):
         _support.warn(
             NAME,
             "pbs rescan failed; the Services menu may stay stale until the next login",
@@ -79,23 +78,3 @@ def rescan(pbs: str, launchctl: str, sudo: str, uid: str, user: str) -> bool:
         (launchctl, "asuser", uid, sudo, "-H", "-u", user, pbs, "-update")
     )
     return completed.returncode == 0
-
-
-def _console_user() -> tuple[str, str] | None:
-    """Return the console session's uid and name, or ``None`` when it is headless."""
-    try:
-        completed = _support.run(("/usr/bin/stat", "-f%u", "/dev/console"))
-    except OSError:
-        return None
-    if completed.returncode != 0:
-        return None
-    uid = completed.stdout.strip()
-    if not uid or uid == "0":
-        return None
-    try:
-        named = _support.run(("/usr/bin/id", "-un", uid))
-    except OSError:
-        return None
-    if named.returncode != 0 or not named.stdout.strip():
-        return None
-    return uid, named.stdout.strip()

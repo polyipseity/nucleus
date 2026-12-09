@@ -5,13 +5,10 @@
 # WHY: postActivation.text, not a custom script name. nix-darwin assembles only a
 # hardcoded list of named scripts into the activate binary and silently ignores
 # custom names. lib.mkBefore prepends before the HM activation call.
-{ lib, pkgs, ... }:
-let
-  activationBundle = pkgs.callPackage ../../modules/lib/script-tree.nix { };
-in
+{ lib, nucleusApps, ... }:
 {
   # ---------------------------------------------------------------------------
   # configure-rosetta: `--agree-to-license` keeps activation non-interactive.
   # ---------------------------------------------------------------------------
-  system.activationScripts.postActivation.text = lib.mkBefore ''"${activationBundle}/src/hosts/MacBook/scripts/macos-install-rosetta.sh"'';
+  system.activationScripts.postActivation.text = lib.mkBefore ''"${nucleusApps.nucleus-macos}/bin/nucleus-macos install_rosetta"'';
 }

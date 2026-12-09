@@ -6,7 +6,7 @@
 # .agents/instructions/app-config-policy.instructions.md.
 {
   lib,
-  pkgs,
+  nucleusApps,
   mkPresentationModes,
   ...
 }:
@@ -14,9 +14,6 @@ let
   # Empty for now: every active service uses an Automator .workflow bundle.
   # Sorting policy: alphabetically by appDir (when list is non-empty).
   currentNucleusAppBundles = [ ];
-
-  activationBundle = pkgs.callPackage ../../../../modules/lib/script-tree.nix { };
-
 in
 {
   # home.file for manual.md is now in automator-workflows.nix (where the
@@ -32,8 +29,7 @@ in
   home.activation.macosDeployAppBundles =
     lib.hm.dag.entryAfter [ "linkGeneration" "macosDeployAutomatorWorkflows" ]
       ''
-        "${activationBundle}/src/hosts/MacBook/scripts/macos-deploy-app-bundles.sh" \
-          "${pkgs.jq}/bin/jq" \
+        "${nucleusApps.nucleus-macos}/bin/nucleus-macos" deploy_app_bundles \
           '${
             builtins.toJSON (
               map (svc: {

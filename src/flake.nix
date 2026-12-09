@@ -1202,6 +1202,29 @@
         runtimeInputs = [ pkgsLinux.jq ];
       };
 
+      # WHY not a mkNucleusApps entry: this runs the MacBook activation steps, it
+      # is not a nucleus command. It is injected into nucleusApps for the Darwin
+      # hosts only, so it never lands on a Linux PATH and carries no completion
+      # or --help surface. Each verb is a module of src/nucleus_macos.
+      macosStepPkg = writeNucleusShellApplication pkgsMac {
+        name = "macos";
+        pythonModules = [
+          "nucleus"
+          "nucleus_apply"
+          "nucleus_integrations"
+          "nucleus_macos"
+          "nucleus_svc"
+        ];
+        text = ''
+          # WHY -m and an exported PYTHONPATH: the package dispatches a verb by
+          # module name, and a store tree carries no installed-distribution
+          # metadata for the entry-point lookup.
+          export PYTHONPATH=${placeholder "out"}/src
+          exec ${import ./modules/lib/python-env.nix { pkgs = pkgsMac; }}/bin/python3 -m nucleus_macos "$@"
+        '';
+        runtimeInputs = [ pkgsMac.coreutils ];
+      };
+
     in
     {
       # WHY pin the engines here: the apply script must not find rebuild binaries on PATH.
@@ -1240,7 +1263,10 @@
             openai-tools
             smudge-smudge
             ;
+          # WHY the two extra entries: both are Darwin-only payloads, so they are
+          # injected here rather than registered for every system.
           nucleusApps = nucleusAppsMac // {
+            nucleus-macos = macosStepPkg;
             nucleus-service-watchdog = serviceWatchdogPkgMac;
           };
           treefmtPackage = mkTreefmtWrapper systems.mac pkgsMac;
@@ -1266,6 +1292,7 @@
               hermes-agent = hermes-agent;
               mac-app-util = mac-app-util;
               nucleusApps = nucleusAppsMac // {
+                nucleus-macos = macosStepPkg;
                 nucleus-service-watchdog = serviceWatchdogPkgMac;
               };
               vsCodeMarketplace = vsCodeMarketplaceMac;

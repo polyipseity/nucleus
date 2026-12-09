@@ -3,8 +3,7 @@
 import json
 import subprocess
 import sys
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
@@ -30,6 +29,7 @@ from nucleus_macos import (
     spotlight,
     universal_access,
 )
+from tests.nucleus_macos._steps import answer, record
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -58,45 +58,6 @@ _PORTED = {
 
 """The repository root, from this file's location."""
 _REPO_ROOT = Path(__file__).resolve().parents[2]
-
-
-@dataclass
-class Recorded:
-    """The argv sequences a step passed to the process runner."""
-
-    calls: list[tuple[str, ...]] = field(default_factory=list)
-
-
-def record(
-    monkeypatch: pytest.MonkeyPatch,
-    responses: Mapping[str, subprocess.CompletedProcess[str]] | None = None,
-) -> Recorded:
-    """Replace ``_support.run`` with a recorder and return its call log."""
-    recorded = Recorded()
-    answers = {} if responses is None else dict(responses)
-
-    def fake(argv: Sequence[str]) -> subprocess.CompletedProcess[str]:
-        """Record one call and return its canned result."""
-        call = tuple(argv)
-        recorded.calls.append(call)
-        program = Path(call[0]).name
-        if program in answers:
-            return answers[program]
-        if program == "id":
-            return subprocess.CompletedProcess(
-                list(call), 0, "1000\n" if call[1] == "-u" else "tester\n", ""
-            )
-        return subprocess.CompletedProcess(list(call), 0, "", "")
-
-    monkeypatch.setattr(_support, "run", fake)
-    return recorded
-
-
-def answer(
-    argv: Sequence[str], returncode: int = 0, stdout: str = "", stderr: str = ""
-) -> subprocess.CompletedProcess[str]:
-    """Build one canned child result."""
-    return subprocess.CompletedProcess(list(argv), returncode, stdout, stderr)
 
 
 def _fake_mysides(tmp_path: Path) -> Path:
@@ -556,7 +517,7 @@ def _plutil(plist: Path, key: str) -> str:
 
 def test_charge_limit_skips_a_headless_session(monkeypatch: pytest.MonkeyPatch) -> None:
     """No console session warns and succeeds, because nothing is misconfigured."""
-    monkeypatch.setattr(charge_limit, "_console_user", lambda: None)
+    monkeypatch.setattr(_support, "console_user", lambda: None)
     assert charge_limit.run(()) == 0
 
 
@@ -564,7 +525,9 @@ def test_charge_limit_reports_a_missing_tool(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """A machine with neither the CLI nor the app warns instead of failing."""
-    monkeypatch.setattr(charge_limit, "_console_user", lambda: "someone")
+    monkeypatch.setattr(
+        _support, "console_user", lambda: _support.ConsoleUser("501", "someone")
+    )
     monkeypatch.setattr(charge_limit, "_battery_cli", lambda: None)
     monkeypatch.setattr(charge_limit, "_BATTERY_APP", tmp_path / "absent.app")
     assert charge_limit.run(()) == 0
@@ -577,7 +540,9 @@ def test_charge_limit_runs_maintain_as_the_console_user(
     """The helper runs as the console user with -H and no inherited stdin."""
     cli = tmp_path / "battery"
     cli.write_text("", encoding="utf-8")
-    monkeypatch.setattr(charge_limit, "_console_user", lambda: "someone")
+    monkeypatch.setattr(
+        _support, "console_user", lambda: _support.ConsoleUser("501", "someone")
+    )
     monkeypatch.setattr(charge_limit, "_battery_cli", lambda: cli)
     recorded: list[tuple[str, ...]] = []
 

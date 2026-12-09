@@ -39,6 +39,7 @@
   lib,
   pkgs,
   mkPresentationModes,
+  nucleusApps,
   repoRoot,
   ...
 }:
@@ -168,7 +169,6 @@ let
       };
     }
   ];
-  activationBundle = pkgs.callPackage ../../../../modules/lib/script-tree.nix { };
 
   # Nix-built open-manual script with the manual path baked in.
   openManualScript = pkgs.writeNucleusShellApplication {
@@ -190,8 +190,7 @@ in
   };
 
   home.activation.macosDeployAutomatorWorkflows = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-    "${activationBundle}/src/hosts/MacBook/scripts/macos-deploy-automator-workflows.sh" \
-      "${pkgs.jq}/bin/jq" \
+    "${nucleusApps.nucleus-macos}/bin/nucleus-macos" deploy_automator_workflows \
       '${
         builtins.toJSON (
           map (wf: {

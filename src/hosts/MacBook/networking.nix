@@ -1,9 +1,6 @@
 # MacBook/networking.nix - network identity and firewall policy.
 # ref: activation.nix - nix-darwin postActivation hook constraint
-{ lib, pkgs, ... }:
-let
-  activationBundle = pkgs.callPackage ../../modules/lib/script-tree.nix { };
-in
+{ lib, nucleusApps, ... }:
 {
   # Application-level firewall: block unsigned inbound connections, allow
   # code-signed binaries.
@@ -25,7 +22,7 @@ in
   # launchctl load -w reports "Service already loaded" and may exit non-zero in
   # that steady state; launchctl list afterwards confirms the daemon is
   # registered.
-  system.activationScripts.postActivation.text = lib.mkBefore ''"${activationBundle}/src/hosts/MacBook/scripts/macos-setup-networking.sh"'';
+  system.activationScripts.postActivation.text = lib.mkBefore ''"${nucleusApps.nucleus-macos}/bin/nucleus-macos setup_networking"'';
 
   # Titlecase hostname matches the machine identity and keeps local discovery
   # working on macOS.

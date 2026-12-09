@@ -10,6 +10,7 @@
   config,
   lib,
   pkgs,
+  nucleusApps,
   ...
 }:
 let
@@ -193,7 +194,7 @@ in
   # that nix-darwin appends to postActivation.text at priority 1000.
   system.activationScripts.postActivation.text = lib.mkBefore ''
     # ---- remove-command-line-tools -----------------------------------------------
-    "${activationBundle}/src/hosts/MacBook/scripts/macos-remove-command-line-tools.sh" \
+    "${nucleusApps.nucleus-macos}/bin/nucleus-macos remove_command_line_tools" \
       "${config.nucleus.logging.systemLogDir}/command-line-tools.log"
 
     # ---- configure-xcode-select --------------------------------------------------
@@ -206,25 +207,25 @@ in
     # Create/update symlinks in /usr/local/bin for tools that GUI apps resolve
     # via PATH directly (without xcrun).  Only operates on Nix store symlinks
     # and leaves regular files and non-Nix symlinks untouched.
-    "${activationBundle}/src/hosts/MacBook/scripts/macos-symlink-farm.sh" \
+    "${nucleusApps.nucleus-macos}/bin/nucleus-macos" symlink_farm \
       "${symlinkFarmEntries}" \
       "${config.nucleus.logging.systemLogDir}/symlink-farm.log"
 
     # ---- configure-battery-policy ------------------------------------------------
-    "${activationBundle}/src/hosts/MacBook/scripts/macos-configure-battery-policy.sh"
+    "${nucleusApps.nucleus-macos}/bin/nucleus-macos configure_battery_policy"
 
     # ---- configure-charge-limit --------------------------------------------------
     # WHY the `battery` CLI: it is the only convergent gate for the 80 % cap. The
     # native macOS Charge Limit has no pmset key, no profile payload, and no CLI,
     # so it stays a manual setting (see MANUAL.md).
-    "${activationBundle}/src/hosts/MacBook/scripts/macos-charge-limit.sh"
+    "${nucleusApps.nucleus-macos}/bin/nucleus-macos charge_limit"
 
     # ---- macos-configure-menu-bar-icons --------------------------------------------
     "${activationBundle}/src/hosts/MacBook/scripts/macos-configure-menu-bar-icons.sh"
 
     # ---- macos-configure-menu-bar -------------------------------------------------
     # System items have no apps.json entry, so they stay here.
-    "${activationBundle}/src/hosts/MacBook/scripts/macos-configure-menu-bar.sh"
+    "${nucleusApps.nucleus-macos}/bin/nucleus-macos configure_menu_bar"
 
     # ---- configure-ssh-access -----------------------------------------------------
     # Deleting com.apple.access_ssh is what allows all users. When the group is
@@ -239,16 +240,16 @@ in
     # ---- configure-app-autostart ------------------------------------------------
     "${activationBundle}/src/hosts/MacBook/scripts/macos-configure-app-autostart.sh"
     # ---- configure-linearmouse-preferences --------------------------------------
-    "${activationBundle}/src/hosts/MacBook/scripts/macos-set-linearmouse-prefs.sh"
+    "${nucleusApps.nucleus-macos}/bin/nucleus-macos set_linearmouse_prefs"
     # ---- configure-utm-prefs ----------------------------------------------------
     # WHY the app container: the sandboxed prefs survive UTM updates. Runs
     # unconditionally, it is idempotent and harmless when UTM is absent.
-    "${activationBundle}/src/hosts/MacBook/scripts/macos-set-utm-prefs.sh"
+    "${nucleusApps.nucleus-macos}/bin/nucleus-macos set_utm_prefs"
     # ---- configure-gimp-scroll-sensitivity ---------------------------------------
     "${activationBundle}/src/scripts/configs/configure-gimp-scroll-sensitivity.sh"
 
     # ---- configure-mission-control-spans-displays ----------------------------------
-    "${activationBundle}/src/hosts/MacBook/scripts/macos-configure-mission-control.sh"
+    "${nucleusApps.nucleus-macos}/bin/nucleus-macos configure_mission_control"
 
     # ---- configure-caps-lock-roman-switch -----------------------------------------
     # WHY: NSGlobalDomain.TISRomanSwitchState is written declaratively by
@@ -261,7 +262,7 @@ in
     # SIP "Operation not permitted while System Integrity Protection is engaged".
     # The helper calls the private HIToolbox path autostart uses in the console
     # user's GUI session; next-login-only application was rejected by the owner.
-    "${activationBundle}/src/hosts/MacBook/scripts/macos-configure-caps-lock.sh" "0"
+    "${nucleusApps.nucleus-macos}/bin/nucleus-macos configure_caps_lock" "0"
 
     # ---- configure-monitor-color-profile ------------------------------------------
     # WHY the guard: `defaults delete` on a missing domain prints a noisy
@@ -271,10 +272,10 @@ in
     fi
 
     # ---- clear-finder-cache -------------------------------------------------------
-    "${activationBundle}/src/hosts/MacBook/scripts/macos-clear-finder-cache.sh"
+    "${nucleusApps.nucleus-macos}/bin/nucleus-macos clear_finder_cache"
 
     # ---- disable-spotlight -------------------------------------------------------
-    "${activationBundle}/src/hosts/MacBook/scripts/macos-disable-spotlight.sh"
+    "${nucleusApps.nucleus-macos}/bin/nucleus-macos disable_spotlight"
 
     # ---- launcher -----------------------------------------------------------
     # Pass empty arg to trigger runtime resolution from /dev/console (macOS).

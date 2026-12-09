@@ -85,7 +85,7 @@ def test_a_headless_host_skips_the_rescan_and_warns(
 ) -> None:
     """Nobody is logged in, so there is no session to rescan inside."""
     monkeypatch.setattr(services_menu, "refresh", lambda: None)
-    monkeypatch.setattr(services_menu, "_console_user", lambda: None)
+    monkeypatch.setattr(services_menu._support, "console_user", lambda: None)
 
     assert services_menu.run(("pbs", "launchctl", "sudo")) == 0
     assert "headless" in capsys.readouterr().err

@@ -7,6 +7,7 @@
 {
   config,
   lib,
+  nucleusApps,
   pkgs,
   username,
   ...
@@ -64,15 +65,11 @@ let
     NUCLEUS_HOST = resolveValue "NUCLEUS_HOST";
   };
 
-  # WHY a dedicated TMPDIR: macOS auto-cleans the default /tmp after 3 days of
-  # inactivity, which silently breaks the builder after a long sleep, and
-  # create-builder uses TMPDIR to share TLS certificates with the VM.
-  # WHY no runtimeInputs: create-builder is resolved from /nix/store at runtime
-  # to avoid the cycle daemon -> create-builder -> nixos-vm -> linux-builder.
-  linuxBuilderDaemon = pkgs.writeNucleusShellApplication {
-    name = "linux-builder-daemon";
-    scriptName = "src/hosts/MacBook/scripts/macos-daemonize-linux-builder";
-  };
+  # WHY the macOS step command and no package of its own: the daemon logic is
+  # nucleus_macos.daemonize_linux_builder, and the cycle it describes (daemon ->
+  # create-builder -> nixos-vm -> linux-builder) resumes inside that step, which
+  # resolves create-builder from /nix/store at runtime.
+  linuxBuilderCommand = "${nucleusApps.nucleus-macos}/bin/nucleus-macos daemonize_linux_builder";
 in
 {
   # WHY this works with Determinate Nix: nix-darwin writes /etc/nix/machines
@@ -134,7 +131,7 @@ in
       ProgramArguments = [
         "/bin/sh"
         "-c"
-        "exec ${linuxBuilderDaemon}/bin/nucleus-linux-builder-daemon '${workDir}'"
+        "exec ${linuxBuilderCommand} '${workDir}'"
       ];
       KeepAlive = false;
       RunAtLoad = false;

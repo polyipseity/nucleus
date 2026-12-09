@@ -38,29 +38,6 @@ _BATTERY_APP = Path("/Applications/battery.app")
 _LABEL = "power"
 
 
-def _console_user() -> str | None:
-    """Return the console session's user, or ``None`` for a headless run.
-
-    WHY stat on ``/dev/console`` rather than ``id`` on a name: the device's owner
-    is the session's user, so every caller resolves it the same way regardless of
-    ordering. A root-owned or missing device means no session is attached.
-    """
-    try:
-        uid = os.stat("/dev/console").st_uid
-    except OSError:
-        return None
-    if uid == 0:
-        return None
-    try:
-        return subprocess.run(
-            ("/usr/bin/stat", "-f%Su", "/dev/console"),
-            capture_output=True,
-            text=True,
-        ).stdout.strip()
-    except OSError:
-        return None
-
-
 def _battery_cli() -> Path | None:
     """Return the first installed ``battery`` command, or ``None``."""
     for candidate in _BATTERY_CANDIDATES:
@@ -78,7 +55,7 @@ def run(argv: Sequence[str]) -> int:
     if argv:
         _support.error(_LABEL, f"unexpected argument {argv[0]!r}")
         return 2
-    user = _console_user()
+    user = _support.console_user()
     if user is None:
         _support.warn(
             _LABEL,
@@ -113,7 +90,7 @@ def run(argv: Sequence[str]) -> int:
             "/usr/bin/sudo",
             "-H",
             "-u",
-            user,
+            user.name,
             str(cli),
             "maintain",
             str(CHARGE_LIMIT_PERCENT),
@@ -125,6 +102,6 @@ def run(argv: Sequence[str]) -> int:
     if completed.returncode != 0:
         _support.fail(
             _LABEL,
-            f"battery maintain {CHARGE_LIMIT_PERCENT} failed for user {user!r}.",
+            f"battery maintain {CHARGE_LIMIT_PERCENT} failed for user {user.name!r}.",
         )
     return 0
