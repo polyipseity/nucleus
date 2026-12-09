@@ -112,19 +112,6 @@ let
   allManagersDeclared = builtins.all (manager: desired ? ${manager}) managers;
   allHostsDeclared = builtins.all managerHasHosts managers;
 
-  lines = text: builtins.filter builtins.isString (builtins.split "\n" text);
-  hasQuotedPackageLine =
-    pattern: text: builtins.any (line: builtins.match pattern line != null) (lines text);
-
-  posixInstallers = [
-    "src/scripts/packages/install-bun-packages.sh"
-    "src/scripts/packages/install-pi-packages.sh"
-    "src/scripts/packages/install-uv-tools.sh"
-  ];
-  posixInstallersFreeOfLists = builtins.all (
-    path: !(hasQuotedPackageLine " *'[^']*' \\\\?" (readRepo path))
-  ) posixInstallers;
-
   # --- Cursor superpowers lockfile (from agents-superpowers-tests.nix) ---
   hasCursor = lockfile ? cursor;
   hasSuperpowers = hasCursor && lockfile.cursor ? superpowers;
@@ -399,7 +386,6 @@ let
     && nucleusScoopManifestsPresent
     && nucleusScoopVersionPinsMatch
     && deepFilterDesiredPresent
-    && posixInstallersFreeOfLists
     && passOtpResolved
     && stirlingRegistryPresent
     && stirlingDisabledHosts == [ ]
@@ -433,7 +419,6 @@ in
   test_nucleus_scoop_manifests_present = assert' nucleusScoopManifestsPresent "bucket 'nucleus' entries missing a src/modules/scoop-manifests manifest: ${builtins.concatStringsSep ", " missingNucleusScoopManifests}";
   test_nucleus_scoop_version_pins_match = assert' nucleusScoopVersionPinsMatch "nucleus Scoop lockfile pins must match their manifest versions: ${builtins.concatStringsSep ", " nucleusScoopVersionMismatches}";
   test_deep_filter_scoop_desired = assert' deepFilterDesiredPresent "deep-filter must be a nucleus-bucket Scoop entry in desired.json scoop.Windows";
-  test_no_hardcoded_posix_lists = assert' posixInstallersFreeOfLists "POSIX installers must not hardcode desired-package literals";
   test_pass_otp_resolved = assert' passOtpResolved "sharedPackages must contribute the pass-otp wrapper and not the plain pass attr";
   test_stirling_pdf_registry_present = assert' stirlingRegistryPresent "the stirling-pdf entry must exist in managedPackages";
   test_stirling_pdf_enabled_everywhere =

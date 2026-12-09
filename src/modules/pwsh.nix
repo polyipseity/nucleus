@@ -2,6 +2,7 @@
 {
   config,
   lib,
+  nucleusApps,
   pkgs,
   repoRoot,
   username,
@@ -125,7 +126,7 @@ in
   # Stays imperative: the suite resets module state between runs for isolation
   # and a store path is read-only.
   home.activation.installPwshPester = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-    "${activationBundle}/src/scripts/packages/install-pwsh-module.sh" \
+    "${nucleusApps.nucleus-packages}/bin/nucleus-packages install-pwsh-module" \
       "${pkgs.powershell}/bin/pwsh" \
       "Pester" \
       "${pwshPesterVersion}" \
@@ -134,7 +135,7 @@ in
 
   # Needed by Invoke-ScriptAnalyzer in src/scripts/checks/check-pwsh.ps1.
   home.activation.installPwshScriptAnalyzer = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-    "${activationBundle}/src/scripts/packages/install-pwsh-module.sh" \
+    "${nucleusApps.nucleus-packages}/bin/nucleus-packages install-pwsh-module" \
       "${pkgs.powershell}/bin/pwsh" \
       "PSScriptAnalyzer" \
       "${pwshAnalyzerVersion}" \
@@ -143,7 +144,7 @@ in
 
   # Needed by the DSC validation phase in src/nucleus_check/checks/schema_validation.py.
   home.activation.installPwshYaml = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-    "${activationBundle}/src/scripts/packages/install-pwsh-module.sh" \
+    "${nucleusApps.nucleus-packages}/bin/nucleus-packages install-pwsh-module" \
       "${pkgs.powershell}/bin/pwsh" \
       "powershell-yaml" \
       "${pwshYamlVersion}" \

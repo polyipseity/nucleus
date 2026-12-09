@@ -16,8 +16,6 @@ let
     name = "hermes-backup-quick";
     scriptName = "src/scripts/agents/hermes-backup";
   };
-
-  activationBundle = pkgs.callPackage ../../../modules/lib/script-tree.nix { };
 in
 lib.mkIf pkgs.stdenv.hostPlatform.isLinux {
   # Home Manager exposes GNOME settings via `dconf.*` (not `programs.dconf`), which
@@ -162,7 +160,7 @@ lib.mkIf pkgs.stdenv.hostPlatform.isLinux {
     # buildNixIndex: refresh the pinned prebuilt nix-index database on first
     # provision so the database is ready before the daily timer fires.
     buildNixIndex = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-      "${activationBundle}/src/scripts/packages/update-nix-index.sh" \
+      "${nucleusApps.nucleus-packages}/bin/nucleus-packages update-nix-index" \
         "$HOME/.cache/nix-index" \
         "${pkgs.coreutils}/bin/sha256sum" \
         "${pkgs.jq}/bin/jq" \
@@ -187,17 +185,7 @@ lib.mkIf pkgs.stdenv.hostPlatform.isLinux {
     };
     Service = {
       Type = "oneshot";
-      ExecStart = "${
-        pkgs.writeNucleusShellApplication {
-          name = "nix-index-update";
-          runtimeInputs = [
-            pkgs.coreutils
-            pkgs.curl
-            pkgs.jq
-          ];
-          scriptName = "src/scripts/packages/update-nix-index";
-        }
-      }/bin/nucleus-nix-index-update ${config.home.homeDirectory}/.cache/nix-index ${pkgs.coreutils}/bin/sha256sum ${pkgs.jq}/bin/jq ${config.home.homeDirectory}/.config/nucleus/src/lockfiles/lockfile.json";
+      ExecStart = "${nucleusApps.nucleus-packages}/bin/nucleus-packages update-nix-index ${config.home.homeDirectory}/.cache/nix-index ${pkgs.coreutils}/bin/sha256sum ${pkgs.jq}/bin/jq ${config.home.homeDirectory}/.config/nucleus/src/lockfiles/lockfile.json";
     };
   };
 

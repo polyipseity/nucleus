@@ -1119,6 +1119,8 @@ $nucleusSvcCommands = @('list', 'status', 'start', 'stop', 'restart', 'enable', 
 $nucleusConfigCommands = @('get', 'set', 'list')
 $nucleusGcCommands = @('cleanup-nix', 'graveyard', 'logs', 'preferences')
 $nucleusLogsCommands = @('append', 'expire', 'gc', 'label', 'rotate', 'show', 'stats', 'tail')
+$nucleusPackagesCommands = @('init-rustup', 'install-bun-packages', 'install-cargo-binstall-packages', 'install-pi-packages', 'install-pwsh-module', 'install-uv-tools', 'install-vagrant-plugins', 'update-nix-index', 'verify-archiving-stack')
+$nucleusPackagesFlags = @()
 $nucleusUtilsCommands = @('optimize-pdf', 'strip-metadata', 'harness')
 $nucleusHarnessCommands = @('send-notification', 'decide-call', 'request-approval', 'continue-turn', 'report-sandbox', 'check-deletion', 'merge-models')
 $nucleusCloudCommands = @('setup', 'reset', 'sync', 'status', 'restart')
@@ -1277,6 +1279,13 @@ Register-ArgumentCompleter -CommandName nucleus-logs -ScriptBlock {
     Get-NucleusLogNameCompletionItemList -WordToComplete $wordToComplete
   }
   $nucleusLogsFlags | Where-Object { $_ -like "$wordToComplete*" }
+}
+
+Register-ArgumentCompleter -CommandName nucleus-packages -ScriptBlock {
+  param($commandName, $parameterName, $wordToComplete, $commandAst, $fakeBoundParameters)
+  $null = $commandName, $parameterName, $commandAst, $fakeBoundParameters  # check-suppress:suppression_doc: completer callback params are signature-required but unused
+  $nucleusPackagesCommands | Where-Object { $_ -like "$wordToComplete*" }
+  $nucleusPackagesFlags | Where-Object { $_ -like "$wordToComplete*" }
 }
 
 Register-ArgumentCompleter -CommandName nucleus-cloud -ScriptBlock {

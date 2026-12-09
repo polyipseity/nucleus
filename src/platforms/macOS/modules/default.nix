@@ -333,7 +333,7 @@ lib.mkIf pkgs.stdenv.hostPlatform.isDarwin {
     macosVerifyArchivingStack =
       lib.hm.dag.entryAfter [ "macosConfigureLaunchServices" "installPackages" ]
         ''
-          "${activationBundle}/src/scripts/packages/verify-archiving-stack.sh" "${pkgs.p7zip}/bin/7z"
+          "${nucleusApps.nucleus-packages}/bin/nucleus-packages verify-archiving-stack" "${pkgs.p7zip}/bin/7z"
         '';
 
     macosConfigureHeadlessDisplay = lib.hm.dag.entryAfter [ "macosInstallNightlight" ] ''

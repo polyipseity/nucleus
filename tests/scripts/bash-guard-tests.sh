@@ -159,8 +159,7 @@ _t_no_duplicated_inline_guards() {
 
 # Every bash_guard_require <major> <minor> declaration in scripts/**/*.sh and
 # src/scripts/**/*.sh must declare at least 5 1, except the bootstrap-path set
-# (scripts/bootstrap.sh, src/scripts/packages/install-pwsh-module.sh) which must
-# declare 3 2.
+# (scripts/bootstrap.sh) which must declare 3 2.
 _t_bash_guard_floor_policy() {
   local match file lnum text rel major minor ok=1
   local violations=""
@@ -180,7 +179,7 @@ _t_bash_guard_floor_policy() {
       continue
     fi
     case "$rel" in
-    scripts/bootstrap.sh | src/scripts/packages/install-pwsh-module.sh)
+    scripts/bootstrap.sh)
       if [ "$major" -ne 3 ] || [ "$minor" -ne 2 ]; then
         violations="${violations}${rel}:${lnum}: bootstrap-path exception must declare 3 2 (got ${major} ${minor})"$'\n'
         ok=0
@@ -199,7 +198,7 @@ _t_bash_guard_floor_policy() {
       LC_ALL=C sort
   )
   if [ "$ok" -eq 1 ]; then
-    assert_pass "bash guard floors: bootstrap-path scripts (scripts/bootstrap.sh, src/scripts/packages/install-pwsh-module.sh) declare 3 2; all others >= 5.1"
+    assert_pass "bash guard floors: bootstrap-path scripts (scripts/bootstrap.sh) declare 3 2; all others >= 5.1"
   else
     assert_fail "bash guard floor policy" "$(printf '%s' "$violations")"
   fi

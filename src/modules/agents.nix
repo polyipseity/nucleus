@@ -14,6 +14,7 @@
   config,
   hostName,
   lib,
+  nucleusApps,
   pkgs,
   repoRoot,
   ...
@@ -179,7 +180,7 @@ in
     # Python interpreter nor make, so gyp's find-python step would abort the
     # whole activation.
     installBunPackages = lib.hm.dag.entryAfter [ "installAgentSkills" ] ''
-      "${activationBundle}/src/scripts/packages/install-bun-packages.sh" \
+      "${nucleusApps.nucleus-packages}/bin/nucleus-packages install-bun-packages" \
         "${pkgs.jq}/bin/jq" \
         "${pkgs.bun}/bin/bun" \
         "${pkgs.gawk}/bin/awk" \
@@ -193,7 +194,7 @@ in
     # npm: install (npmCommand in src/users/default/pi/settings.json), so bun's
     # directory must be on the child PATH, not only callable by path.
     installPiPackages = lib.hm.dag.entryAfter [ "installBunPackages" ] ''
-      "${activationBundle}/src/scripts/packages/install-pi-packages.sh" \
+      "${nucleusApps.nucleus-packages}/bin/nucleus-packages install-pi-packages" \
         "${pkgs.jq}/bin/jq" \
         "${pkgs.pi-coding-agent}/bin/pi" \
         "${pkgs.gawk}/bin/awk" \
@@ -205,7 +206,7 @@ in
     # Only tools absent from nixpkgs, cargo-binstall, and bun are managed here
     # (install preference: nixpkgs > cargo binstall > cargo > bun > uv).
     installUvTools = lib.hm.dag.entryAfter [ "installBunPackages" ] ''
-      "${activationBundle}/src/scripts/packages/install-uv-tools.sh" \
+      "${nucleusApps.nucleus-packages}/bin/nucleus-packages install-uv-tools" \
         "${pkgs.uv}/bin/uv" \
         "${pkgs.gawk}/bin/awk" \
         "${pkgs.gnugrep}/bin/grep" \
@@ -216,7 +217,7 @@ in
     # rustup default is none so rust-toolchain.toml stays authoritative.
     # Why after linkGeneration: must run before installCargoBinstallPackages.
     initRustup = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-      "${activationBundle}/src/scripts/packages/init-rustup.sh" \
+      "${nucleusApps.nucleus-packages}/bin/nucleus-packages init-rustup" \
         "${pkgs.rustup}/bin/rustup" \
         "${pkgs.jq}/bin/jq"
     '';
@@ -228,7 +229,7 @@ in
     # compilation fallback. Unified with Windows Invoke-RustupSetup and
     # Invoke-CargoBinstallSetup.
     installCargoBinstallPackages = lib.hm.dag.entryAfter [ "initRustup" ] ''
-      "${activationBundle}/src/scripts/packages/install-cargo-binstall-packages.sh" \
+      "${nucleusApps.nucleus-packages}/bin/nucleus-packages install-cargo-binstall-packages" \
         "${pkgs.jq}/bin/jq" \
         "${pkgs.gawk}/bin/awk" \
         '${builtins.toJSON (desiredFor "cargo-binstall")}' \

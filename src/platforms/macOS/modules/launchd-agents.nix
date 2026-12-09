@@ -117,16 +117,6 @@ let
   # In the Nix store so the ProgramArguments path is stable across
   # home-manager generations. The refresh compares against the pinned lockfile
   # hash and downloads only when the local database differs.
-  nixIndexUpdate = pkgs.writeNucleusShellApplication {
-    name = "nix-index-update";
-    runtimeInputs = [
-      pkgs.coreutils
-      pkgs.curl
-      pkgs.jq
-    ];
-    scriptName = "src/scripts/packages/update-nix-index";
-  };
-
   # `.metadata_never_index` is a Finder/Spotlight convention, so this list is
   # macOS-only.
   devSpotlightExcludedDirectoryNames = [
@@ -365,7 +355,8 @@ in
     config = {
       Label = "local.nix-index-update";
       ProgramArguments = [
-        "${nixIndexUpdate}/bin/nucleus-nix-index-update"
+        "${nucleusApps.nucleus-packages}/bin/nucleus-packages"
+        "update-nix-index"
         "${config.home.homeDirectory}/.cache/nix-index"
         "${pkgs.coreutils}/bin/sha256sum"
         "${pkgs.jq}/bin/jq"

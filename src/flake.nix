@@ -1002,6 +1002,28 @@
               MANAGED_PREF_DOMAINS = builtins.concatStringsSep " " managedPrefDomains.resetUserPreferenceDomains;
             };
           };
+          nucleus-packages = nucleusApp {
+            name = "packages";
+            # WHY the direct module call: a store tree carries no installed
+            # distribution metadata for the entry-point lookup.
+            pythonModules = [
+              "nucleus"
+              "nucleus_packages"
+            ];
+            text = ''
+              exec ${pythonEnv}/bin/python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from nucleus_packages import main; raise SystemExit(main(tuple(sys.argv[2:])))' ${placeholder "out"}/src "$@"
+            '';
+            # The verbs install toolchains, so they need the managers and the
+            # binaries they verify against on PATH.
+            runtimeInputs = [
+              pkgs.coreutils
+              pkgs.curl
+              pkgs.gawk
+              pkgs.gnugrep
+              pkgs.jq
+              pkgs.uv
+            ];
+          };
           nucleus-logs = nucleusApp {
             name = "logs";
             # WHY the direct module call: a store tree carries no installed
