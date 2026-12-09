@@ -484,10 +484,10 @@ def _skip_provider(context: StepContext, command: str, test: str, why: str) -> N
 
 
 def _repo_provider(context: StepContext, provider: str) -> str:
-    """Return ``provider`` with a leading repo ``nucleus-*`` mapped to its script.
+    """Return ``provider`` with a leading ``nucleus-*`` run from the checkout.
 
-    The dev checkout is ahead of any installed binary, so the provider runs the
-    repo's own script when one exists.
+    The dev checkout is ahead of any installed binary, and no shell forwarder
+    remains, so the provider runs the checkout's own entry point.
     """
     fields = provider.split(maxsplit=1)
     if not fields:
@@ -495,10 +495,8 @@ def _repo_provider(context: StepContext, provider: str) -> str:
     binary = fields[0]
     if not binary.startswith("nucleus-"):
         return provider
-    script = context.repo_root / "scripts" / f"{binary.removeprefix('nucleus-')}.sh"
-    if not script.is_file():
-        return provider
-    return f"bash {shlex.quote(str(script))}{provider.removeprefix(binary)}"
+    invoked = " ".join((shlex.quote(sys.executable), "-m", "nucleus", binary[8:]))
+    return f"{invoked} {fields[1]}".strip() if len(fields) > 1 else invoked
 
 
 def _first_service_with_endpoints(context: StepContext) -> str | None:

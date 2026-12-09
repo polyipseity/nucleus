@@ -5,7 +5,16 @@ from collections.abc import Callable, Mapping
 from types import MappingProxyType
 
 from nucleus import Invocation
-from nucleus_utils import clipboard, harness, hermes, metadata, pdf, symlinks, usage
+from nucleus_utils import (
+    clipboard,
+    dev_repos,
+    harness,
+    hermes,
+    metadata,
+    pdf,
+    symlinks,
+    usage,
+)
 from nucleus_utils.console import error
 
 """Public API of this module."""
@@ -18,6 +27,7 @@ type Handler = Callable[[tuple[str, ...]], int]
 _SUBCOMMANDS: Mapping[str, Handler] = MappingProxyType(
     {
         "copy-to-clipboard": clipboard.run,
+        "dev-repos": dev_repos.run,
         "harness": harness.run,
         "hermes-backup": hermes.run,
         "optimize-pdf": pdf.run,

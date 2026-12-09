@@ -28,7 +28,7 @@ Every `src/users/` tree reaches its content through a selector, never a hardcode
 | First-level names | `listFirstLevelEntries` | `Get-UserConfigFirstLevelEntryList` | `list_user_config_first_level_entries` |
 | Wallpaper encrypted | `listEncryptedWallpaperBlobs` | `Get-WallpaperEncryptedBlobList` | `list_wallpaper_encrypted_blobs` |
 | Wallpaper unencrypted | `listUnencryptedWallpaperFiles` | `Get-WallpaperUnencryptedFileList` | `list_unencrypted_wallpaper_files` |
-| Registry JSON | `users-registry.nix` | `Load-UserRegistry.ps1` | `load-user-registry.sh --host` |
+| Registry JSON | `users-registry.nix` | `nucleus.core.users` | `nucleus.core.users` |
 
 Wallpapers have two entries under `src/users/default/wallpapers/`: `encrypted/` (SOPS blobs decrypted to `~/Pictures/wallpapers/`) and `wallpapers/` (images, writable symlink to the same directory).
 

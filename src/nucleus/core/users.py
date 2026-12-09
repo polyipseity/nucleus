@@ -1,18 +1,17 @@
 """The user registry assembled from the ``src/users/`` domain files.
 
-``src/scripts/lib/load-user-registry.sh`` merges each user's domain files over
-``src/users/default/`` with a shallow object merge, resolves the host-keyed
-scalars, and projects one fixed per-user shape. This module is that assembly
-without bash or ``jq``, so a Python command reads the registry on any host,
-Windows included.
+Each user's domain files are merged over ``src/users/default/`` with a shallow
+object merge, the host-keyed scalars are resolved, and one fixed per-user shape
+is projected. Every consumer reads this assembly, so no shell loader, ``jq``
+program, or per-host copy states the rules a second time.
 
-The rules are the shell's, including the places they surprise: the merge is one
-level deep, so a nested object in a user file replaces the default's whole,
-``jq``'s ``//`` substitutes on ``false`` as well as on ``null``, and a missing
+The rules keep the places the earlier ``jq`` implementation surprised: the merge
+is one level deep, so a nested object in a user file replaces the default's
+whole, ``//`` substitutes on ``false`` as well as on ``null``, and a missing
 domain file contributes nothing at all.
 
-``src/modules/lib/users-registry.nix`` carries the same rules for its own
-consumer, and ``src/platforms/Windows/modules/Load-UserRegistry.ps1`` runs this
+``src/modules/lib/users-registry.nix`` mirrors the same rules for the Nix
+evaluation, and ``src/platforms/Windows/modules/Load-UserRegistry.ps1`` runs this
 module rather than a fourth copy of them.
 """
 

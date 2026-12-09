@@ -1,13 +1,29 @@
 """Behavioural tests for `nucleus.core.symlinks`."""
 
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 import pytest
 
-from nucleus.core import symlinks
+from nucleus.core import process, symlinks
 
 """Public API of this test module (empty)."""
 __all__ = ()
+
+
+def _recorder(
+    calls: list[tuple[str, ...]], *, ok: bool, stderr: str = ""
+) -> Callable[..., process.Completed]:
+    """Return a ``process.run`` stand-in that records the argv and answers."""
+
+    def run(argv: Sequence[str], **_options: object) -> process.Completed:
+        """Record one command and answer it."""
+        calls.append(tuple(argv))
+        return process.Completed(
+            argv=tuple(argv), returncode=0 if ok else 1, stdout="", stderr=stderr
+        )
+
+    return run
 
 
 def test_ensure_link_parents_creates_the_manifest_directory_and_each_link_parent(
@@ -83,3 +99,78 @@ def test_write_method1_manifest_drops_entries_the_new_write_does_not_list(
     symlinks.write_method1_manifest(target, ("/kept",))
 
     assert "/gone" not in target.read_text(encoding="utf-8")
+
+
+def test_protect_symlink_runs_chflags_on_darwin(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The Darwin arm sets the immutable flag on the link itself."""
+    calls: list[tuple[str, ...]] = []
+    monkeypatch.setattr(symlinks.sys, "platform", "darwin")
+    monkeypatch.setattr(symlinks.process, "run", _recorder(calls, ok=True))
+    link = tmp_path / "link"
+    link.symlink_to(tmp_path)
+
+    symlinks.protect_symlink("ctx", link)
+
+    assert calls == [("/usr/bin/chflags", "-h", "uchg", str(link))]
+
+
+def test_unprotect_symlink_clears_the_flag_it_set(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The clear is the inverse flag on the same tool."""
+    calls: list[tuple[str, ...]] = []
+    monkeypatch.setattr(symlinks.sys, "platform", "darwin")
+    monkeypatch.setattr(symlinks.process, "run", _recorder(calls, ok=True))
+    link = tmp_path / "link"
+    link.symlink_to(tmp_path)
+
+    symlinks.unprotect_symlink("ctx", link)
+
+    assert calls == [("/usr/bin/chflags", "-h", "nouchg", str(link))]
+
+
+def test_protect_symlink_does_nothing_off_darwin(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Linux has no user-scope equivalent, so the contract is detection there."""
+    calls: list[tuple[str, ...]] = []
+    monkeypatch.setattr(symlinks.sys, "platform", "linux")
+    monkeypatch.setattr(symlinks.process, "run", _recorder(calls, ok=True))
+    link = tmp_path / "link"
+    link.symlink_to(tmp_path)
+
+    symlinks.protect_symlink("ctx", link)
+
+    assert calls == []
+
+
+def test_protect_symlink_skips_a_path_that_is_not_there(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The post-link-generation seeders run before the links exist."""
+    calls: list[tuple[str, ...]] = []
+    monkeypatch.setattr(symlinks.sys, "platform", "darwin")
+    monkeypatch.setattr(symlinks.process, "run", _recorder(calls, ok=True))
+
+    symlinks.protect_symlink("ctx", tmp_path / "absent")
+
+    assert calls == []
+
+
+def test_a_refused_flag_names_its_context_and_the_tool_output(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A genuine flag failure is raised, never reported as success."""
+    monkeypatch.setattr(symlinks.sys, "platform", "darwin")
+    monkeypatch.setattr(
+        symlinks.process,
+        "run",
+        _recorder([], ok=False, stderr="Operation not permitted"),
+    )
+    link = tmp_path / "link"
+    link.symlink_to(tmp_path)
+
+    with pytest.raises(symlinks.SymlinkFlagError, match="ctx: could not protect"):
+        symlinks.protect_symlink("ctx", link)

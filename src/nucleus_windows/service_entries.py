@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import cast
 
 import nucleus
-from nucleus.core import jsonio, output, process
+from nucleus.core import dev_repos, jsonio, output, process
 from nucleus.core.jsonio import JSON
 from nucleus_integrations import autostart, menu_bar
 from nucleus_svc import health_records
@@ -27,7 +27,6 @@ from nucleus_windows import (
     cloud_drive_catalog,
     config_deploy,
     config_resolve,
-    dev_repo_catalog,
     executable,
     git_ssh_config,
     harness_models,
@@ -59,6 +58,7 @@ from nucleus_windows import (
     setup_uv,
     shell_profile,
     skill_manifests,
+    small,
     superpowers,
     symlink_manifest,
     system_keys,
@@ -1403,12 +1403,17 @@ def dev_repos_main(argv: Sequence[str]) -> int:
     repo_root = Path(parsed["--repo-root"])
     try:
         record = _record(repo_root, parsed["--user"])
-        dev_repo_catalog.converge(
+        dev_repos.converge(
             Path(_text(record, "homeDirectory")),
             _declared(record, "devRepositories"),
             enabled=_flag(parsed["--enabled"]),
+            confine_to_home=True,
+            protection=dev_repos.Protection(
+                set=small.set_delete_protection,
+                clear=small.remove_delete_protection,
+            ),
         )
-    except (dev_repo_catalog.CatalogError, ValueError) as error:
+    except (dev_repos.CatalogError, ValueError) as error:
         _error(str(error))
         return 1
     return 0

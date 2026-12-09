@@ -14,7 +14,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from nucleus.core import jsonio, process
+from nucleus.core import jsonio, users
 from nucleus_svc import console, context, entries, supervisor
 
 """Public API of this module."""
@@ -213,23 +213,17 @@ def _for_host(
 
 
 def _configured_mounts(host: str) -> tuple[jsonio.JSON, ...]:
-    """Return the invoking user's configured cloud mounts for ``host``."""
-    root = context.repository_root()
-    loader = root / "src" / "scripts" / "lib" / "load-user-registry.sh"
-    completed = process.run(
-        (str(loader), "--host", host, "--repo-root", str(root)), check=False
-    )
-    if not completed.ok:
-        raise console.SvcError(f"cannot read the user registry for {host}")
+    """Return the invoking user's configured cloud mounts for ``host``.
+
+    The registry is ``nucleus.core.users``, which reads the domain files under
+    ``src/users`` directly, so the expansion never depends on a shell on PATH.
+    """
     try:
-        document = jsonio.loads(completed.stdout, source=str(loader))
-    except ValueError as error:
+        registry = users.assemble(context.repository_root(), host)
+    except users.RegistryError as error:
         raise console.SvcError(f"cannot read the user registry for {host}") from error
-    users = context.object_of(document)
-    if users is None:
-        raise console.SvcError(f"cannot read the user registry for {host}")
     username = os.environ.get("SUDO_USER") or getpass.getuser()
-    user = context.object_of(users.get(username))
+    user = context.object_of(registry.get(username))
     if user is None:
         return ()
     cloud = context.object_of(user.get("cloudDrives"))

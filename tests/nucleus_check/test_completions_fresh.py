@@ -515,18 +515,50 @@ def test_a_failing_provider_command_is_reported(
     )
 
 
-def test_a_nucleus_provider_runs_the_repo_script(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+def test_a_nucleus_provider_runs_the_checkout_entry_point(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A leading ``nucleus-*`` names the checkout's script, not an installed binary."""
+    """A leading ``nucleus-*`` names the checkout, not an installed binary."""
     root = _tree(tmp_path)
     _write(
         root / "src/modules/completions/zsh/_nucleus-demo",
         _ZSH_BODY + "_call_program 'probe' nucleus-demo --probe\n",
     )
+    calls = stub_run(monkeypatch, completed())
 
     assert completions_fresh._providers(_context(root), ("demo",)) is True
-    assert _lines(capsys)[1] == []
+    assert len(calls) == 1
+    assert calls[0][:2] == ("bash", "-c")
+    assert calls[0][2].endswith("-m nucleus demo --probe")
+
+
+def test_the_repo_provider_rewrites_to_the_module_entry_point(tmp_path: Path) -> None:
+    """Every argument after the binary survives the rewrite, and none is left to PATH."""
+    root = _tree(tmp_path)
+
+    rewritten = completions_fresh._repo_provider(_context(root), "nucleus-demo --probe")
+
+    assert rewritten.endswith("-m nucleus demo --probe")
+    assert "nucleus-demo" not in rewritten
+
+
+def test_the_repo_provider_keeps_a_command_without_arguments(tmp_path: Path) -> None:
+    """A bare command has nothing to append, and no trailing space is left over."""
+    root = _tree(tmp_path)
+
+    rewritten = completions_fresh._repo_provider(_context(root), "nucleus-demo")
+
+    assert rewritten.endswith("-m nucleus demo")
+    assert rewritten == rewritten.strip()
+
+
+def test_a_provider_naming_another_program_is_left_alone(tmp_path: Path) -> None:
+    """Only a leading ``nucleus-*`` is the checkout's; anything else runs as written."""
+    root = _tree(tmp_path)
+
+    assert completions_fresh._repo_provider(_context(root), "git rev-parse") == (
+        "git rev-parse"
+    )
 
 
 def test_a_context_dependent_provider_without_a_service_is_skipped(
@@ -571,7 +603,7 @@ def test_a_provider_with_no_concrete_words_value_is_named(
 
 
 def test_the_endpoint_provider_gets_a_concrete_service(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The first service that answers ``--list-endpoints`` replaces ``$words[2]``."""
     root = _tree(tmp_path)
@@ -590,8 +622,11 @@ def test_the_endpoint_provider_gets_a_concrete_service(
         + "_call_program 'endpoints' nucleus-demo endpoint --list-endpoints \"$words[2]\"\n",
     )
 
+    # The listing, the endpoint probe, then the provider itself.
+    calls = stub_run(monkeypatch, completed(stdout="alpha\n"), completed(), completed())
+
     assert completions_fresh._providers(_context(root), ("demo",)) is True
-    assert _lines(capsys)[1] == []
+    assert calls[2][2].endswith("-m nucleus demo endpoint --list-endpoints alpha")
 
 
 def test_help_flag_only_in_help_is_reported(

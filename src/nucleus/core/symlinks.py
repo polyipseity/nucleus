@@ -11,23 +11,32 @@ overlay roots. A hand-maintained list of that set drifts, so the check then
 passes paths nobody deploys while missing paths that are. The step walks
 directory entries one level and inspects file entries directly.
 
-Delete protection is deliberately absent. Clearing an immutable flag needs the
-caller's own context label and the macOS ``uchg`` policy that
-``src/scripts/lib/symlink-hardening.sh`` owns for the shell call sites still
-sourcing it, so that primitive moves as one unit rather than being restated.
+Delete protection is the peer of those two jobs: a managed link whose target is
+wrong is replaced by clearing ``uchg`` on Darwin, and a link that was just
+created is protected by setting it. Linux has no user-scope equivalent, which is
+the policy ``src/scripts/lib/symlink-hardening.sh`` documents for the shell call
+sites that still source it, so the Linux arms here stay empty for the same
+reason it does there.
 """
 
+import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from nucleus.core import fs
+from nucleus.core import fs, process
 
 """Public API of this module."""
 __all__ = (
     "Method1ManifestError",
+    "SymlinkFlagError",
     "ensure_link_parents",
+    "protect_symlink",
+    "unprotect_symlink",
     "write_method1_manifest",
 )
+
+"""The tool that reads and writes the Darwin immutable flag."""
+_CHFLAGS = "/usr/bin/chflags"
 
 """The two comment lines every deployed manifest opens with."""
 _HEADER = (
@@ -39,6 +48,53 @@ _HEADER = (
 
 class Method1ManifestError(RuntimeError):
     """A manifest entry cannot be published as written."""
+
+
+class SymlinkFlagError(RuntimeError):
+    """The Darwin immutable flag on a managed link could not be set or cleared."""
+
+
+def protect_symlink(context: str, path: Path) -> None:
+    """Make ``path`` immutable on Darwin so nothing outside an apply removes it.
+
+    ``context`` labels the failure line a refusal reports. An absent path is not
+    a failure: the post-link-generation seeders run before the links exist.
+
+    Raises:
+        SymlinkFlagError: When ``chflags`` refuses the flag change.
+    """
+    _flag(context, path, "uchg", "protect")
+
+
+def unprotect_symlink(context: str, path: Path) -> None:
+    """Clear the Darwin immutable flag from ``path`` so it can be replaced.
+
+    Raises:
+        SymlinkFlagError: When ``chflags`` refuses the flag change.
+    """
+    _flag(context, path, "nouchg", "clear")
+
+
+def _flag(context: str, path: Path, flag: str, action: str) -> None:
+    """Apply or clear ``flag`` on ``path``, doing nothing off Darwin.
+
+    WHY only Darwin: clearing a flag needs the flag to be settable, and a
+    user-scope Linux activation has neither the capability nor the binary, so
+    NixOS enforces the same contract by detection instead.
+
+    Raises:
+        SymlinkFlagError: When ``chflags`` refuses the flag change.
+    """
+    if sys.platform != "darwin":
+        return
+    if not path.exists() and not path.is_symlink():
+        return
+    completed = process.run((_CHFLAGS, "-h", flag, str(path)), check=False)
+    if not completed.ok:
+        message = f"could not {action} symlink {path} with {flag}"
+        if completed.stderr.strip():
+            message = f"{message}: {completed.stderr.strip()}"
+        raise SymlinkFlagError(f"{context}: {message}")
 
 
 def ensure_link_parents(manifest: Path, links: Sequence[str]) -> None:

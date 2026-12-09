@@ -126,15 +126,23 @@ def test_macos_evaluates_the_darwin_system(
     )
 
 
+def _users_tree(root: Path, primaries: tuple[str, ...]) -> None:
+    """Write a users tree whose named users are the primary ones."""
+    users_root = root / "src" / "users"
+    (users_root / "default").mkdir(parents=True, exist_ok=True)
+    for name in ("admin", "backup"):
+        directory = users_root / name
+        directory.mkdir(exist_ok=True)
+        (directory / "profile.json").write_text(
+            f'{{"isPrimary": {str(name in primaries).lower()}}}', "utf-8"
+        )
+
+
 def test_nixos_evaluates_the_toplevel_and_the_home_activation_package(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    tmp_path: Path,
 ) -> None:
     """Both NixOS graphs are checked, named by the registry's primary user."""
-    monkeypatch.setattr(
-        system_config_eval,
-        "call",
-        lambda *_args, **_options: _completed(stdout='{"primaryUser": "admin"}\n'),
-    )
+    _users_tree(tmp_path, ("admin",))
 
     assert system_config_eval._targets(_context(tmp_path), "NixOS") == (
         (
@@ -149,16 +157,11 @@ def test_nixos_evaluates_the_toplevel_and_the_home_activation_package(
 
 
 def test_an_unresolvable_primary_user_is_an_error(
-    monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """A registry without a primary user cannot name the Home Manager target."""
-    monkeypatch.setattr(
-        system_config_eval,
-        "call",
-        lambda *_args, **_options: _completed(stdout="{}\n"),
-    )
+    _users_tree(tmp_path, ())
 
     assert system_config_eval._targets(_context(tmp_path), "NixOS") is None
     assert (
@@ -284,3 +287,25 @@ def test_the_ci_provisioning_keeps_an_existing_key(
 
     assert system_config_eval.provision_ci_sops(tmp_path) == 0
     assert key.read_text(encoding="utf-8") == "AGE-SECRET-KEY-1\n"
+
+
+def test_the_primary_user_comes_from_the_assembled_registry(tmp_path: Path) -> None:
+    """The single ``isPrimary`` user is the one the NixOS target names."""
+    users_root = tmp_path / "src" / "users"
+    (users_root / "default").mkdir(parents=True)
+    for name, primary in (("alice", True), ("bob", False)):
+        directory = users_root / name
+        directory.mkdir()
+        (directory / "profile.json").write_text(
+            f'{{"isPrimary": {str(primary).lower()}}}', "utf-8"
+        )
+
+    assert system_config_eval._primary_user(_context(tmp_path)) == "alice"
+
+
+def test_an_assembly_that_cannot_be_read_reports_and_names_no_user(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A checkout with no users tree is a reported step error, not a crash."""
+    assert system_config_eval._primary_user(_context(tmp_path)) is None
+    assert "cannot read the NixOS user registry" in capsys.readouterr().err

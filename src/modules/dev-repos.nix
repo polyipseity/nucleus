@@ -2,6 +2,7 @@
 args@{
   config,
   lib,
+  nucleusApps,
   pkgs,
   ...
 }:
@@ -24,7 +25,6 @@ let
       submoduleDirectories = [ ];
     };
 
-  activationBundle = pkgs.callPackage ./lib/script-tree.nix { };
 in
 {
   options.nucleus.devRepos = {
@@ -108,11 +108,10 @@ in
           "writeBoundary"
         ]
         ''
-          "${activationBundle}/src/scripts/configs/provision-dev-repos.sh" \
+          "${nucleusApps.nucleus-utils}/bin/nucleus-utils" dev-repos provision \
             "${currentUserHome}" \
-            "${pkgs.git}/bin" \
+            "${pkgs.git}/bin/git" \
             "${sshClient}" \
-            "${pkgs.jq}/bin/jq" \
             '${builtins.toJSON config.nucleus.devRepos}'
         '';
   };

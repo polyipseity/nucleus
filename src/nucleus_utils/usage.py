@@ -1,12 +1,15 @@
-"""The three usage texts ``nucleus utils`` prints."""
+"""The four usage texts ``nucleus utils`` prints."""
 
 """Public API of this module."""
-__all__ = ("HARNESS", "SYMLINKS", "COMMAND")
+__all__ = ("COMMAND", "DEV_REPOS", "HARNESS", "SYMLINKS")
 
 """Top-level help: the subcommand surface, the presets, and the shared options."""
-COMMAND = """usage: nucleus utils optimize-pdf [--preset <name>] [--rm-bak] <file>... | strip-metadata [--rm-bak] [--dialog] <file>... | copy-to-clipboard | harness <verb> [args...] | hermes-backup {full|quick} | symlinks <verb> [args...]
+COMMAND = """usage: nucleus utils optimize-pdf [--preset <name>] [--rm-bak] <file>... | strip-metadata [--rm-bak] [--dialog] <file>... | copy-to-clipboard | dev-repos <verb> [args...] | harness <verb> [args...] | hermes-backup {full|quick} | symlinks <verb> [args...]
   Grouped nucleus user utilities. optimize-pdf/strip-metadata process files; copy-to-clipboard
-  copies stdin to the system clipboard through one backend choice; harness groups notification, approval, filter, drive, sandbox reporting, deletion checking, and model merge verbs; symlinks is the bookkeeping the activation writes and the check reads back.
+  copies stdin to the system clipboard through one backend choice; dev-repos provisions the
+  declared ~/dev checkouts; harness groups notification, approval, filter, drive, sandbox reporting,
+  deletion checking, and model merge verbs; symlinks is the bookkeeping the activation writes and
+  the check reads back.
 
   -h|--help  Show usage.
 
@@ -27,6 +30,9 @@ Subcommands:
   hermes-backup {full|quick}
               Write one full archive under data/hermes-agent/backups or one
               native quick snapshot under HERMES_HOME/state-snapshots.
+
+  dev-repos <verb> [args...]
+              Activation-side dev checkout provisioning. Run `nucleus utils dev-repos --help` for verbs.
 
   symlinks <verb> [args...]
               Activation-side symlink bookkeeping. Run `nucleus utils symlinks --help` for verbs.
@@ -111,6 +117,28 @@ Verbs:
               Write the deployed method-1 manifest atomically, replacing any
               previous one. Every entry must be an absolute path, because the
               check's walk must not depend on the caller's working directory.
+
+  -h|--help  Show usage.
+"""
+
+"""Dev repository provisioning help: the one activation verb and its arguments."""
+DEV_REPOS = """usage: nucleus utils dev-repos provision <home> <git> <ssh-command> <json>
+
+Provision the checkouts below <home>/dev that the document declares.
+
+Verbs:
+  provision <home> <git> <ssh-command> <json>
+              Link or clone each repository in <json>.repositories below <home>,
+              then initialise the direct submodules of each directory in
+              <json>.submoduleDirectories. A glob in the last path component is
+              expanded. The declared symlink wins over the url, and
+              symlinkFromRepoRoot links the live checkout apply recorded.
+              <git> is the git executable; <ssh-command> reaches git as
+              GIT_SSH_COMMAND, and an empty value leaves it unset.
+
+              Each failure is a reported line, not a stop: one unreachable
+              remote must not abort the rest of the activation. The last line
+              counts them.
 
   -h|--help  Show usage.
 """

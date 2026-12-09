@@ -106,15 +106,6 @@ svc_configured_instance_ids() {
   esac
 }
 
-# WHY: the registry is the input the cloud-drives Nix module consumes, so discovery cannot drift from provisioning. Scope is the invoking user.
-svc_configured_mounts() {
-  local repo_root="$1" host="$2" username="${3:-${SUDO_USER:-$(id -un)}}" lib_dir
-
-  lib_dir="$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
-  "$lib_dir/load-user-registry.sh" --host "$host" --repo-root "$repo_root" |
-    jq -c --arg user "$username" '.[$user].cloudDrives.mounts // []'
-}
-
 # WHY: the path is <home>/<localPath>, the spelling src/modules/cloud-drives.nix feeds the mount wrapper, so the runtime side never invents a second one. The loader already resolved host-keyed localPath variants, so only a string is a mount point.
 svc_cloud_mount_point() {
   local entry="$1" mounts="$2" instance="$3" home="${4:-${HOME:-}}" suffix local_path

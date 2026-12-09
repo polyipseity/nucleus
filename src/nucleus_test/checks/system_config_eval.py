@@ -15,12 +15,11 @@ encrypted files is a repository inconsistency the evaluation cannot recover
 from.
 """
 
-import json
 import os
 import stat
 from pathlib import Path
 
-from nucleus.core import process
+from nucleus.core import process, users
 from nucleus.core.platform_ import Host, current_host
 from nucleus.core.steps import call
 from nucleus_test import report
@@ -250,33 +249,16 @@ def _targets(context: RunContext, host: str) -> tuple[tuple[str, str], ...] | No
 def _primary_user(context: RunContext) -> str | None:
     """Return the single primary NixOS Home Manager user, or ``None``.
 
-    The registry merge lives in ``load-user-registry.sh``, which the packages
-    layer also calls, so this reads its answer rather than re-implementing the
-    Nix merge in Python.
+    The assembly is ``nucleus.core.users``, the same code the packages layer
+    reads, so this asks it rather than merging the domains a second time.
     """
-    completed = call(
-        context,
-        (
-            "bash",
-            str(
-                context.repo_root / "src" / "scripts" / "lib" / "load-user-registry.sh"
-            ),
-            "--host",
-            "NixOS",
-            "--repo-root",
-            str(context.repo_root),
-        ),
-    )
-    if not completed.ok:
-        report.print_step_error(context, "cannot read the NixOS user registry")
-        report.print_raw(completed.stderr)
-        return None
     try:
-        registry = json.loads(completed.stdout)
-    except json.JSONDecodeError as error:
-        report.print_step_error(context, f"the user registry is not JSON: {error}")
+        registry = users.assemble(context.repo_root, "NixOS")
+    except users.RegistryError as error:
+        report.print_step_error(context, "cannot read the NixOS user registry")
+        report.print_raw(f"{error}\n")
         return None
-    primary = registry.get("primaryUser") if isinstance(registry, dict) else None
+    primary = registry.get("primaryUser")
     if not isinstance(primary, str) or not primary:
         report.print_step_error(
             context,
