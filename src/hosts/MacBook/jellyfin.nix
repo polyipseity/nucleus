@@ -5,6 +5,7 @@
 {
   config,
   lib,
+  nucleusApps,
   pkgs,
   username,
   ...
@@ -28,11 +29,6 @@ let
     NUCLEUS_HOST = resolveValue "NUCLEUS_HOST";
   };
 
-  jellyfinDaemon = pkgs.writeNucleusShellApplication {
-    name = "jellyfin-daemon";
-    runtimeInputs = [ pkgs.jellyfin ];
-    scriptName = "src/scripts/services/jellyfin-daemon";
-  };
 in
 {
   launchd.daemons.jellyfin = {
@@ -45,7 +41,7 @@ in
       ProgramArguments = [
         "/bin/sh"
         "-c"
-        "exec ${jellyfinDaemon}/bin/nucleus-jellyfin-daemon '${jellyfinStateRoot}' '${config.nucleus.logging.systemLogDir}/jellyfin-app' '${pkgs.jellyfin}/bin/jellyfin'"
+        "exec ${nucleusApps.nucleus-svc}/bin/nucleus-svc daemon jellyfin '${jellyfinStateRoot}' '${config.nucleus.logging.systemLogDir}/jellyfin-app' '${pkgs.jellyfin}/bin/jellyfin'"
       ];
       KeepAlive = true;
       RunAtLoad = true;

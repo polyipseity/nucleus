@@ -3,6 +3,7 @@
 args@{
   config,
   lib,
+  nucleusApps,
   pkgs,
   ...
 }:
@@ -248,20 +249,10 @@ let
       runtimeInputs = [ pkgs.rclone ];
     };
 
-  # Build a scheduled replica-sync runner that invokes
-  # scripts/cloud.sh sync for one replica id. replica_id and user_home are
-  # passed as environment variables via extraEnv.
-  mkReplicaScheduledSyncScript =
-    replica:
-    pkgs.writeNucleusShellApplication {
-      name = "cloud-replica-scheduled-sync-${replica.id}";
-      scriptName = "src/scripts/services/replica-scheduled-sync";
-      runtimeInputs = [ ];
-      extraEnv = {
-        NUCLEUS_REPLICA_ID = replica.id;
-        NUCLEUS_USER_HOME = currentUserHome;
-      };
-    };
+  # One scheduled replica-sync command per replica id. The id reaches the
+  # daemon verb through the unit environment.
+  mkReplicaScheduledSyncCommand =
+    _replica: "${nucleusApps.nucleus-svc}/bin/nucleus-svc daemon replica-sync";
 
   # Repository policy mandates 12:00 slots.
   mkScheduledSyncLaunchdCalendar =
@@ -485,9 +476,11 @@ in
               config = {
                 Label = "local.cloud-replica-scheduled-sync.${replica.id}";
                 ProgramArguments = [
-                  "${mkReplicaScheduledSyncScript replica}/bin/nucleus-cloud-replica-scheduled-sync-${replica.id}"
+                  "${mkReplicaScheduledSyncCommand replica}"
                 ];
-                EnvironmentVariables = { };
+                EnvironmentVariables = {
+                  NUCLEUS_REPLICA_ID = replica.id;
+                };
                 StartCalendarInterval = mkScheduledSyncLaunchdCalendar replica.fallbackTimer.interval;
                 # Keep scheduled sync runs on schedule boundaries only.
                 RunAtLoad = false;
@@ -513,7 +506,8 @@ in
               };
               Service = {
                 Type = "oneshot";
-                ExecStart = "${mkReplicaScheduledSyncScript replica}/bin/nucleus-cloud-replica-scheduled-sync-${replica.id}";
+                ExecStart = "${mkReplicaScheduledSyncCommand replica}";
+                Environment = "NUCLEUS_REPLICA_ID=${replica.id}";
               };
               Install = {
                 WantedBy = [ "default.target" ];

@@ -19,6 +19,7 @@ from nucleus_svc import (
     actions,
     console,
     context,
+    daemons,
     endpoint,
     entries,
     health,
@@ -134,6 +135,10 @@ def main(invocation: Invocation) -> int:
 
 def _run(arguments: Sequence[str]) -> int:
     """Parse ``arguments``, validate the domain, and dispatch the action."""
+    # WHY before parsing: a daemon verb takes its own positional argv, which the
+    # service-option parser would reject.
+    if arguments[:1] == ("daemon",):
+        return daemons.run(arguments[1:])
     options = _parse(arguments)
     if options is None:
         _write_usage(sys.stdout)

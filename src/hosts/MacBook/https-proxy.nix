@@ -5,6 +5,7 @@
 {
   config,
   lib,
+  nucleusApps,
   pkgs,
   username,
   ...
@@ -39,12 +40,6 @@ let
     globalConfig + "\n" + builtins.concatStringsSep "\n" virtualHostConfigs
   );
 
-  proxyDaemon = pkgs.writeNucleusShellApplication {
-    name = "https-proxy-daemon";
-    runtimeInputs = [ pkgs.caddy ];
-    scriptName = "src/scripts/services/https-proxy-daemon";
-  };
-
   systemLogDir = config.nucleus.logging.systemLogDir;
 
   envVars = import ../../modules/lib/env-secrets.nix {
@@ -75,7 +70,7 @@ in
       ProgramArguments = [
         "/bin/sh"
         "-c"
-        "exec ${proxyDaemon}/bin/nucleus-https-proxy-daemon '${caddyfile}'"
+        "exec ${nucleusApps.nucleus-svc}/bin/nucleus-svc daemon caddy '${caddyfile}'"
       ];
       KeepAlive = true;
       RunAtLoad = true;
