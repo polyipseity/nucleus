@@ -58,7 +58,6 @@ _FLAGS: tuple[Flag, ...] = (
     Flag("--ai-sync", None, False, "Run AI sync", ()),
     Flag("--allow-shrink", None, False, "Allow shrinking during resize", ()),
     Flag("--apply", None, False, "Also run the apply flow", ()),
-    Flag("--config", None, True, "Config path", ()),
     Flag("--disable", None, False, "With stop: disable auto-start after stopping", ()),
     Flag("--dry-run", None, False, "Print actions without executing", ()),
     Flag("--duperemove-gc", None, False, "Control btrfs duperemove on /nix/store", ()),
@@ -197,8 +196,6 @@ _FLAGS: tuple[Flag, ...] = (
     Flag("--ollama-gc", None, False, "Control stale Ollama model removal", ()),
     Flag("--online", None, False, "Run online checks", ()),
     Flag("--only-steps", None, True, "Run only the specified step IDs", ()),
-    Flag("--port", None, True, "Port", ()),
-    Flag("--probe", None, False, "Print what device detection sees and exit", ()),
     Flag(
         "--quiet",
         "-q",

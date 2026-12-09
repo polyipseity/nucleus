@@ -272,13 +272,11 @@ def test_help_lists_every_flag_a_command_honours(
 def test_help_excludes_flags_no_command_honours(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """The three retired heartbeat flags are absent from the flag block."""
+    """No flag survives in the table or the help block once its command retires."""
     assert main(["--help"]) == 0
     flags = _block(capsys.readouterr().out, _FLAG_HEADING)
-    retired = tuple(FLAGS[key].long for key in sorted(set(FLAGS) - _honoured()))
-    assert retired == ("--config", "--port", "--probe")
-    for spelled in retired:
-        assert all(spelled not in line.split() for line in flags)
+    assert set(FLAGS) == _honoured()
+    assert len(flags) == len(FLAGS)
 
 
 def test_help_after_a_command_passes_through(recorder: _Recorder) -> None:

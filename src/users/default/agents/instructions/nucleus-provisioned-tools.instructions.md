@@ -18,7 +18,6 @@ Inside a nucleus repository, prefer the `nucleus-*` wrapper over `./scripts/*.sh
 | `nucleus-ai` | Manage AI models and endpoints. |
 | `nucleus-apply` | Apply the nucleus configuration to this host. |
 | `nucleus-bootstrap` | Install Nix and base dependencies on a bare machine. |
-| `nucleus-camilladsp-heartbeat` | Run or probe the CamillaDSP heartbeat daemon. |
 | `nucleus-check` | Run repository validation checks. |
 | `nucleus-cloud` | Manage cloud mounts and replica sync. |
 | `nucleus-config` | Read and write nucleus runtime configuration. |

@@ -13,7 +13,6 @@ and two analyzer settings files.
 | `bootstrap.ps1` | The Windows twin of `bootstrap.sh`. |
 | `bootstrap-versions.env` | Tool version pins read by both bootstrap files. A data file, not an entry point. |
 | `apply.sh` | The POSIX entry point `nucleus-apply` wraps. |
-| `camilladsp-heartbeat.sh` | Service payload named by a `scriptName` in the Nix service tree. |
 | `check-PSScriptAnalyzerSettings.psd1` | Settings consumed by `nucleus check pwsh`. |
 | `test-PSScriptAnalyzerSettings.psd1` | Settings consumed by the test runner's lint step. |
 | `prek-hooks.py` | Pre-commit hook helper. |

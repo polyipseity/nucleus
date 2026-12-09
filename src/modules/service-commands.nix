@@ -5,6 +5,12 @@
 # ProgramArguments array and a systemd command line parse it identically.
 { nucleusApps }:
 {
+  camilladspHeartbeat = [
+    "${nucleusApps.nucleus-svc}/bin/nucleus-svc"
+    "daemon"
+    "camilladsp-heartbeat"
+  ];
+
   camilladspRun = [
     "${nucleusApps.nucleus-svc}/bin/nucleus-svc"
     "daemon"

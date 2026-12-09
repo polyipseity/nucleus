@@ -341,36 +341,6 @@
       "subcommands": []
     },
     {
-      "name": "camilladsp-heartbeat",
-      "summary": "Run or probe the CamillaDSP heartbeat daemon.",
-      "globalFlags": [
-        {
-          "long": "--help",
-          "takesValue": false,
-          "short": "-h",
-          "description": "Show this help message and exit"
-        },
-        {
-          "long": "--port",
-          "takesValue": true,
-          "valueType": "string",
-          "description": "Port"
-        },
-        {
-          "long": "--config",
-          "takesValue": true,
-          "valueType": "path",
-          "description": "Config path"
-        },
-        {
-          "long": "--probe",
-          "takesValue": false,
-          "description": "Print what device detection sees and exit"
-        }
-      ],
-      "subcommands": []
-    },
-    {
       "name": "check",
       "summary": "Run repository validation checks.",
       "globalFlags": [

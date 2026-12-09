@@ -897,6 +897,10 @@ $nucleusLogsFlags = @(
   '--since'
 )
 
+$nucleusPackagesFlags = @(
+  '--help'
+)
+
 $nucleusSvcFlags = @(
   '--disable',
   '--enable',

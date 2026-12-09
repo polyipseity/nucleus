@@ -16,7 +16,7 @@
   Compares the regenerated inventory against the on-disk file without writing.
 
 .PARAMETER ListCommands
-  Prints the Windows command names (manifest minus camilladsp-heartbeat), one per line.
+  Prints the Windows command names, one per line.
 
 .EXAMPLE
   .\gen-completions.ps1 -Check
@@ -65,9 +65,7 @@ $specAvailable = Test-Path -Path $specPath -PathType Leaf
 
 function Get-NucleusCommandList {
   $manifest = Get-Content -Raw -Path $manifestPath | ConvertFrom-Json
-  # WHY: camilladsp-heartbeat has no Windows app surface, so PowerShell completers
-  # and flag inventories cover the remaining commands only.
-  $names = @($manifest.commands | Where-Object { $_ -and $_ -ne 'camilladsp-heartbeat' })
+  $names = @($manifest.commands | Where-Object { $_ })
   if ($names.Count -eq 0) {
     Write-NucleusError "nucleus command manifest at $manifestPath contains no commands"
     exit 1

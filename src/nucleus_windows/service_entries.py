@@ -951,11 +951,10 @@ def _heartbeat_wrapper(home: Path, parsed: Mapping[str, str], log_root: Path) ->
     target.parent.mkdir(parents=True, exist_ok=True)
     replacements = (
         (
-            "__HEARTBEAT_SCRIPT__",
-            str(
-                repo_root / "src" / "scripts" / "services" / "camilladsp-heartbeat.ps1"
-            ),
+            "__HANDOVER__",
+            str(repo_root / "src" / "scripts" / "lib" / "python-handover.ps1"),
         ),
+        ("__REPO_ROOT__", str(repo_root)),
         ("__PORT__", parsed["--port"]),
         ("__STDOUT_LOG__", str(log_root / _HEARTBEAT_LOG / "stdout.log")),
         ("__STDERR_LOG__", str(log_root / _HEARTBEAT_LOG / "stderr.log")),

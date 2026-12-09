@@ -1,7 +1,6 @@
 # shellcheck shell=bash
-# require_command for the CamillaDSP heartbeat. Sourced by
-# camilladsp-heartbeat.sh; the heartbeat does not
-# source lib.sh itself, so lib.sh is resolved from this file's directory.
+# require_command for a shell caller that needs the preflight without
+# sourcing lib.sh itself, so lib.sh is resolved from this file's directory.
 
 # Source lib.sh from this library's own directory (callers set SCRIPT_DIR to
 # their own location, so resolve relative to this file).

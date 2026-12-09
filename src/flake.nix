@@ -896,17 +896,9 @@
             '';
             runtimeInputs = [ pkgs.curl ];
           };
-          nucleus-camilladsp-heartbeat = nucleusApp {
-            name = "camilladsp-heartbeat";
-            scriptName = "src/scripts/services/camilladsp-heartbeat";
-            # WHY: `aplay -l` is the heartbeat's only device source on Linux, and the
-            # wrapper prepends runtimeInputs to an inherited PATH, so alsa-utils has to
-            # be carried here instead of resolving from the ambient systemd user PATH.
-            runtimeInputs = [
-              (import ./modules/lib/python-env.nix { inherit pkgs; })
-            ]
-            ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux [ pkgs.alsa-utils ];
-          };
+          # WHY: every workload daemon now lives in nucleus-svc, so the
+          # heartbeat is a `daemon` verb rather than an app of its own. The two
+          # retired PowerShell payloads were the last host-specific twin.
           nucleus-check = nucleusApp {
             name = "check";
             # WHY: same dispatch as the utils entry, for the same reason: a store
@@ -1055,17 +1047,23 @@
               "nucleus"
               "nucleus_cloud"
               "nucleus_svc"
+              # WHY nucleus_windows: `nucleus_svc.cli` imports the Windows host
+              # services, so a store tree that omits it cannot import the package.
+              "nucleus_windows"
             ];
             text = ''
               exec ${pythonEnv}/bin/python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from nucleus import Invocation; from nucleus_svc import main; raise SystemExit(main(Invocation("svc", tuple(sys.argv[2:]), frozenset(), {})))' ${placeholder "out"}/src "$@"
             '';
             # The daemon verbs name their vendor binary from this PATH.
+            # WHY alsa-utils and the Linux guard: `aplay -l` is the heartbeat's
+            # only device source, and alsa-utils does not exist on darwin.
             runtimeInputs = [
               pkgs.camilladsp
               pkgs.jq
               pkgs.litellm
               pkgs.rclone
-            ];
+            ]
+            ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux [ pkgs.alsa-utils ];
           };
           nucleus-test = nucleusApp {
             name = "test";

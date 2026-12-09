@@ -53,9 +53,6 @@ _SERVICES_DIR = Path("src/scripts/services")
 """The shared build-and-compare result step 03 also writes."""
 _MANIFEST_RESULT = "nucleus-apps-manifest.result"
 
-"""The commands the PowerShell surface has no completer for."""
-_NO_WINDOWS_SURFACE = ("camilladsp-heartbeat",)
-
 """Whitespace that grep's ``[[:space:]]`` matches inside one line."""
 _BLANK = r"[^\S\n]*"
 
@@ -82,12 +79,11 @@ def run(context: StepContext, paths: tuple[str, ...]) -> int:
     commands = _commands(context)
     if commands is None:
         return 1
-    windows = tuple(name for name in commands if name not in _NO_WINDOWS_SURFACE)
     if not _manifest_matches(context):
         return 1
     if not _generated_matches(context, commands):
         return 1
-    if not _inventories(context, windows):
+    if not _inventories(context, commands):
         return 1
     if not _introspection(context, commands):
         return 1

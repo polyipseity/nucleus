@@ -19,8 +19,6 @@ let
 
   commands = import ../../modules/service-commands.nix { inherit nucleusApps; };
 
-  camilladspHeartbeat = nucleusApps.nucleus-camilladsp-heartbeat;
-
   envVars = import ../../modules/lib/env-secrets.nix {
     inherit
       config
@@ -94,8 +92,7 @@ in
     domain = "gui";
     config = {
       Label = "local.camilladsp-heartbeat";
-      ProgramArguments = [
-        "${camilladspHeartbeat}/bin/nucleus-camilladsp-heartbeat"
+      ProgramArguments = commands.camilladspHeartbeat ++ [
         "--port"
         wsPort
       ];

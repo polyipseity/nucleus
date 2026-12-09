@@ -10,7 +10,7 @@ Every `nucleus-*` command is declared once in `mkNucleusApps` (`src/flake.nix`);
 
 `service-watchdog` is the exception: a daemon, not an app. It stays out of `mkNucleusApps`, never appears on PATH or `nix run`, and runs only from its store path under systemd or launchd. `nucleus-utils` groups user utilities such as `optimize-pdf`.
 
-`nucleus-camilladsp-heartbeat` is the opposite case: a daemon whose `--probe` mode operators run by hand after an apply, so it is registered normally and lands on PATH with the rest.
+`camilladsp-heartbeat` is the opposite case: a daemon whose `--probe` mode operators run by hand after an apply, so it is a `daemon` verb under `nucleus-svc` rather than an app of its own.
 
 ## Adding functionality
 

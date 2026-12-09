@@ -14,8 +14,6 @@ let
   wsPort = toString servicesJSON.camilladsp.network.websocket.port;
 
   commands = import ../../modules/service-commands.nix { inherit nucleusApps; };
-
-  camilladspHeartbeat = nucleusApps.nucleus-camilladsp-heartbeat;
 in
 {
   systemd.services.camilladsp = {
@@ -63,7 +61,13 @@ in
     serviceConfig = {
       Type = "simple";
       Restart = "always";
-      ExecStart = "${camilladspHeartbeat}/bin/nucleus-camilladsp-heartbeat --port ${toString wsPort}";
+      ExecStart = lib.escapeShellArgs (
+        commands.camilladspHeartbeat
+        ++ [
+          "--port"
+          (toString wsPort)
+        ]
+      );
     };
     wantedBy = [ "default.target" ];
   };

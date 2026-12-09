@@ -27,13 +27,6 @@ _SPEC_PATH = (
     / "nucleus-cli-spec.json"
 )
 
-"""The heartbeat app the plan retires as a supervised service, so it is not a command.
-
-Its flags stay in ``FLAGS`` because the spec names them; no command honours
-them, so passing one is a usage error.
-"""
-_RETIRED_APP = "camilladsp-heartbeat"
-
 
 def _object(value: JSON, *, where: str) -> Mapping[str, JSON]:
     """Return ``value`` as a JSON object, raising when the spec holds something else."""
@@ -113,7 +106,7 @@ def _choices(declared: Mapping[str, JSON]) -> tuple[str, ...]:
 def test_every_command_is_a_spec_app() -> None:
     """``COMMAND_FLAGS`` names exactly the spec apps that are still commands."""
     apps = {_name(app) for app in _apps()}
-    assert set(COMMAND_FLAGS) == apps - {_RETIRED_APP}
+    assert set(COMMAND_FLAGS) == apps
     assert len(COMMAND_FLAGS) == 13
 
 
@@ -136,18 +129,10 @@ def test_command_summaries_match_the_spec() -> None:
         assert summary == _text(apps[command]["summary"], where="apps[].summary")
 
 
-def test_only_the_retired_app_leaves_flags_unhonoured() -> None:
-    """A flag no command honours is one the retired app declares.
-
-    ``--help`` is a member of both sets; subtracting the honoured keys keeps
-    the comparison honest if a command ever stops declaring it.
-    """
-    apps = {_name(app): app for app in _apps()}
+def test_every_flag_is_honoured_by_a_command() -> None:
+    """A flag no command honours is dead weight in the table."""
     honoured = frozenset(key for keys in COMMAND_FLAGS.values() for key in keys)
-    retired = frozenset(
-        _long(flag).removeprefix("--") for flag in _global_flags(apps[_RETIRED_APP])
-    )
-    assert frozenset(FLAGS) - honoured == retired - honoured
+    assert frozenset(FLAGS) <= honoured
 
 
 def test_flags_cover_every_long_name_the_spec_names() -> None:

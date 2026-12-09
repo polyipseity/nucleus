@@ -20,11 +20,13 @@ from nucleus import Invocation
 from nucleus.core import output, process
 from nucleus.core.output import Level
 from nucleus_cloud import main as cloud_main
+from nucleus_svc import camilladsp_heartbeat as heartbeat
 from nucleus_svc import console, context
 
 """Public API of this module."""
 __all__ = (
     "caddy",
+    "camilladsp_heartbeat",
     "camilladsp_run",
     "jellyfin",
     "litellm_daemon",
@@ -66,6 +68,7 @@ def run(argv: Sequence[str]) -> int:
     """Dispatch on the leading daemon verb."""
     verbs = {
         "caddy": caddy,
+        "camilladsp-heartbeat": camilladsp_heartbeat,
         "camilladsp-run": camilladsp_run,
         "jellyfin": jellyfin,
         "litellm-daemon": litellm_daemon,
@@ -93,6 +96,16 @@ def caddy(argv: Sequence[str]) -> int:
     os.environ["XDG_DATA_HOME"] = str(data_dir)
     caddyfile = os.environ.get("CADDYFILE_PATH") or (argv[0] if argv else "")
     return _exec(("caddy", "run", "--config", caddyfile, "--adapter", "caddyfile"))
+
+
+def camilladsp_heartbeat(argv: Sequence[str]) -> int:
+    """Run the resident playback-device binding loop.
+
+    The loop is the only component that pushes a config, so nothing else here
+    resolves a device. It keeps running with both runtime toggles off, which is
+    what leaves the websocket API up for camillagui without binding a device.
+    """
+    return heartbeat.main(argv)
 
 
 def camilladsp_run(argv: Sequence[str]) -> int:

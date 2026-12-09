@@ -241,10 +241,7 @@ fi
 _fx_repo="$_tmp_stub_repo/repo"
 mkdir -p "$_fx_repo/src/modules/completions" "$_fx_repo/scripts"
 for _cmd in "${_NUCLEUS_COMMANDS[@]}"; do
-  case "$_cmd" in
-  camilladsp-heartbeat) _stub_dir="$_fx_repo/src/scripts/services" ;;
-  *) _stub_dir="$_fx_repo/scripts" ;;
-  esac
+  _stub_dir="$_fx_repo/scripts"
   mkdir -p "$_stub_dir"
   {
     printf '#!/usr/bin/env bash\n'
@@ -320,7 +317,7 @@ fi
 _ps_commands="$(pwsh -NoLogo -NoProfile -NonInteractive -File "$_ps_gen_script" -ListCommands | tr -d '\r' | LC_ALL=C sort)"
 # The PowerShell twin derives the Windows command list from the flake via
 # gen-completions.ps1 -ListCommands (excluding POSIX-only daemon entry points).
-_expected_commands="$(printf '%s\n' "${_NUCLEUS_COMMANDS[@]}" | grep -vx -- 'camilladsp-heartbeat' | LC_ALL=C sort)"
+_expected_commands="$(printf '%s\n' "${_NUCLEUS_COMMANDS[@]}" | LC_ALL=C sort)"
 if [ "$_ps_commands" = "$_expected_commands" ]; then
   assert_pass "gen-completions.ps1: command list matches the canonical set"
 else
@@ -578,10 +575,7 @@ fi
 _prov_repo="$(mktemp -d)"
 mkdir -p "$_prov_repo/src/modules/completions" "$_prov_repo/scripts"
 for _cmd in "${_NUCLEUS_COMMANDS[@]}"; do
-  case "$_cmd" in
-  camilladsp-heartbeat) _stub_dir="$_prov_repo/src/scripts/services" ;;
-  *) _stub_dir="$_prov_repo/scripts" ;;
-  esac
+  _stub_dir="$_prov_repo/scripts"
   mkdir -p "$_stub_dir"
   # shellcheck disable=SC2016 # reason: stub script body is written literally; ${1:-} must not expand here.
   printf '#!/usr/bin/env bash\ncase "${1:-}" in --help) echo "usage: nucleus-%s";; esac\n' "$_cmd" >"$_stub_dir/$_cmd.sh"
@@ -665,25 +659,14 @@ rm -rf "$_prov_repo"
 #     naming the missing completion, so new registry entries cannot ship without
 #     generated zsh coverage.
 _extra_repo="$(mktemp -d)"
-mkdir -p "$_extra_repo/src/modules/completions" "$_extra_repo/scripts" "$_extra_repo/src/scripts/services"
+mkdir -p "$_extra_repo/src/modules/completions" "$_extra_repo/scripts"
 cp -R "$REPO_ROOT/src/modules/completions/zsh" "$_extra_repo/src/modules/completions/zsh"
 for _cmd in "${_NUCLEUS_COMMANDS[@]}"; do
-  case "$_cmd" in
-  camilladsp-heartbeat)
-    cat >"$_extra_repo/src/scripts/services/camilladsp-heartbeat.sh" <<EOF
+  cat >"$_extra_repo/scripts/${_cmd}.sh" <<EOF
 #!/usr/bin/env bash
 case "\${1:-}" in --help) echo "usage: nucleus-${_cmd}";; esac
 EOF
-    chmod +x "$_extra_repo/src/scripts/services/camilladsp-heartbeat.sh"
-    ;;
-  *)
-    cat >"$_extra_repo/scripts/${_cmd}.sh" <<EOF
-#!/usr/bin/env bash
-case "\${1:-}" in --help) echo "usage: nucleus-${_cmd}";; esac
-EOF
-    chmod +x "$_extra_repo/scripts/${_cmd}.sh"
-    ;;
-  esac
+  chmod +x "$_extra_repo/scripts/${_cmd}.sh"
 done
 cat >"$_extra_repo/scripts/zzz-extra-command.sh" <<'EOF'
 #!/usr/bin/env bash
