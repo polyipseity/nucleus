@@ -12,7 +12,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from nucleus.core.command import command_argv
-from nucleus_apply import console, env, stream
+from nucleus_apply import console, env, jellyfin, stream
 
 """Public API of this module."""
 __all__ = ("PostApply", "run")
@@ -35,14 +35,12 @@ class _Steps:
     log: Path | None = None
 
     def jellyfin(self) -> None:
-        """Sync the Jellyfin mirror when provisioning left a script for it."""
-        script = self.root / "src" / "scripts" / "services" / "jellyfin-sync.sh"
-        if not script.is_file():
-            return
-        completed = stream.forward(("bash", str(script)), env=self._environment())
-        if not completed.ok:
+        """Sync the Jellyfin mirror from every user's declarations, best effort."""
+        try:
+            jellyfin.sync(self.root)
+        except console.ApplyError as error:
             console.warn(
-                "jellyfin-sync.sh exited with an error (system apply succeeded)",
+                f"Jellyfin sync failed: {error} (system apply succeeded)",
                 label="jellyfin-sync",
             )
             self.failed.append("jellyfin-sync")

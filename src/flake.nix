@@ -854,6 +854,9 @@
             pythonModules = [
               "nucleus"
               "nucleus_apply"
+              # WHY nucleus_windows: post-apply converges Jellyfin through the
+              # shared jellyfin_accounts and jellyfin_libraries modules.
+              "nucleus_windows"
             ];
             text = ''
               exec ${pythonEnv}/bin/python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from nucleus import Invocation; from nucleus_apply import main; raise SystemExit(main(Invocation("apply", tuple(sys.argv[2:]), frozenset(), {})))' ${placeholder "out"}/src "$@"

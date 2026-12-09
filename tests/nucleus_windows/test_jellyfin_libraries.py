@@ -224,6 +224,47 @@ def test_different_options_are_updated(monkeypatch: pytest.MonkeyPatch) -> None:
     assert ("POST", "/Library/VirtualFolders/LibraryOptions") in server.calls
 
 
+def test_an_absent_option_that_defaults_to_true_stays_on(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Declaring neither ``enabled`` nor a chapter option leaves both on."""
+    server = _Server()
+    _patched(monkeypatch, server)
+    bare = jellyfin_libraries.Library(
+        owner="poly",
+        name="Movies",
+        collection_type="movies",
+        paths=("/media/movies",),
+        options={},
+    )
+    jellyfin_libraries.provision_libraries(
+        _server(), (bare,), (_CREDENTIALS,), wait=lambda _s: None
+    )
+    options = cast("Mapping[str, object]", server.bodies[-1]["LibraryOptions"])
+    assert options["Enabled"] is True
+    assert options["EnableChapterImageExtraction"] is True
+
+
+def test_an_explicitly_disabled_option_stays_off(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An explicit false is neither replaced by the default nor re-enabled."""
+    server = _Server()
+    _patched(monkeypatch, server)
+    off = jellyfin_libraries.Library(
+        owner="poly",
+        name="Movies",
+        collection_type="movies",
+        paths=("/media/movies",),
+        options={"enabled": False},
+    )
+    jellyfin_libraries.provision_libraries(
+        _server(), (off,), (_CREDENTIALS,), wait=lambda _s: None
+    )
+    options = cast("Mapping[str, object]", server.bodies[-1]["LibraryOptions"])
+    assert options["Enabled"] is False
+
+
 def test_a_duplicate_name_keeps_the_first(monkeypatch: pytest.MonkeyPatch) -> None:
     """Two users declaring the same library cannot race each other."""
     server = _Server()

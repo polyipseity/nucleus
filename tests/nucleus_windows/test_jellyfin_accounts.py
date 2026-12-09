@@ -247,6 +247,12 @@ def test_no_admin_is_an_actionable_error(monkeypatch: pytest.MonkeyPatch) -> Non
         jellyfin_accounts.sync_accounts(_server(), (_ACCOUNT,), wait=lambda _s: None)
 
 
+def test_no_declared_credentials_report_no_admin() -> None:
+    """A library pass with no declared account reports, rather than indexing."""
+    with pytest.raises(jellyfin_accounts.JellyfinError, match="no admin Jellyfin"):
+        jellyfin_accounts.admin_token(_server(), (), lambda _s: None)
+
+
 def test_a_working_password_is_left_alone(monkeypatch: pytest.MonkeyPatch) -> None:
     """Idempotency: converging twice rewrites nothing the second time."""
     server = _Server()

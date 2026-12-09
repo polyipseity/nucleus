@@ -40,7 +40,7 @@ __all__ = (
 """The command name every line reports under."""
 _COMMAND = "jellyfin"
 
-"""The client identity Jellyfin expects on every request."""
+"""The client identity the Windows host reports unless a caller names another."""
 _AUTHORIZATION = (
     'MediaBrowser Client="nucleus-apply", DeviceId="windows-apply", '
     'Device="Windows", Version="1.0.0"'
@@ -54,6 +54,12 @@ _BOOTSTRAP_SECONDS = 15
 
 """The request timeout, in seconds."""
 _TIMEOUT = 10
+
+"""The failure a registry with no usable administrator produces."""
+_NO_ADMIN = (
+    "no admin Jellyfin account configured; configure your own admin account "
+    "before account items can be synced."
+)
 
 
 class JellyfinError(RuntimeError):
@@ -77,6 +83,9 @@ class Server:
 
     base_url: str
     """The API root, without a trailing slash."""
+
+    authorization: str = _AUTHORIZATION
+    """The client identity Jellyfin expects on every request."""
 
     ready_timeout: int = _READY_SECONDS
     """How long to wait for ``/System/Info/Public`` to answer."""
@@ -165,6 +174,8 @@ def admin_token(
     The second pass exists because the first apply meets a server whose startup
     wizard is still open, so no account can log in until it is completed.
     """
+    if not credentials:
+        raise JellyfinError(_NO_ADMIN)
     for account in credentials:
         token = authenticate(server, account)
         if token and is_admin(server, token):
@@ -185,10 +196,7 @@ def admin_token(
         if token and is_admin(server, token):
             return token
         wait(1)
-    raise JellyfinError(
-        "no admin Jellyfin account configured; configure your own admin account "
-        "before account items can be synced."
-    )
+    raise JellyfinError(_NO_ADMIN)
 
 
 def _converge(
@@ -344,7 +352,8 @@ def call(
         f"{server.base_url}{path}", method=method
     )
     request.add_header(
-        "Authorization", f"{_AUTHORIZATION}, Token={token}" if token else _AUTHORIZATION
+        "Authorization",
+        f"{server.authorization}, Token={token}" if token else server.authorization,
     )
     payload: bytes | None = None
     if body is not None:

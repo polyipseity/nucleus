@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from nucleus.core.command import command_argv
-from nucleus_apply import post_apply
+from nucleus_apply import console, post_apply
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -136,6 +136,47 @@ def test_missing_tools_skip_the_sync(
         command_argv(tmp_path / "src", "vm", "sync"),
         command_argv(tmp_path / "src", "gc"),
     ]
+
+
+def test_a_failed_jellyfin_sync_warns_and_names_its_phase(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A Jellyfin convergence the server refused is reported and never raised."""
+
+    def fail(_root: Path) -> None:
+        """Refuse the convergence the way a missing administrator does."""
+        raise console.ApplyError("no admin Jellyfin account configured")
+
+    monkeypatch.setattr(post_apply.jellyfin, "sync", fail)
+    monkeypatch.setattr(post_apply.shutil, "which", lambda name: "/usr/bin/tool")
+    monkeypatch.setattr(post_apply.stream, "tee", lambda argv, **o: 0)
+    outcome = post_apply.run(tmp_path, ai_sync=False, vm_sync=False)
+    assert outcome.ok is False
+    assert outcome.failed == ("jellyfin-sync",)
+    assert "jellyfin-sync: warning: Jellyfin sync failed: no admin" in (
+        capsys.readouterr().err
+    )
+
+
+def test_the_jellyfin_sync_runs_first(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The Jellyfin step converges before any refresh that depends on it."""
+    order: list[str] = []
+    monkeypatch.setattr(
+        post_apply.jellyfin,
+        "sync",
+        lambda root: order.append(f"jellyfin:{root.name}"),
+    )
+    monkeypatch.setattr(post_apply.shutil, "which", lambda name: "/usr/bin/tool")
+    monkeypatch.setattr(
+        post_apply.stream,
+        "tee",
+        lambda argv, **o: order.append(" ".join(argv[:2])) or 0,
+    )
+    post_apply.run(tmp_path, ai_sync=False, vm_sync=False)
+    assert order[:1] == [f"jellyfin:{tmp_path.name}"]
+    assert len(order) == 2
 
 
 def test_the_manual_block_prints_for_the_named_host(

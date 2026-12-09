@@ -211,21 +211,22 @@ def _options(declared: Mapping[str, JSON]) -> dict[str, JSON]:
     images = _images(declared)
     fetchers = _strings(declared.get("imageFetchers"))
     return {
-        "Enabled": declared.get("enabled") is True,
-        "EnableRealtimeMonitor": declared.get("enableRealtimeMonitor") is True,
-        "EnableEmbeddedTitles": declared.get("enableEmbeddedTitles") is True,
+        "Enabled": _on(declared.get("enabled")),
+        "EnableRealtimeMonitor": _on(declared.get("enableRealtimeMonitor")),
+        "EnableEmbeddedTitles": _on(declared.get("enableEmbeddedTitles")),
         "EnableEmbeddedExtrasTitles": bool(declared.get("enableEmbeddedExtrasTitles")),
         "AllowEmbeddedSubtitles": _text(declared.get("allowEmbeddedSubtitles")),
         # WHY empty: the declaration sets no remote metadata saver, and Jellyfin
         # would otherwise write whatever a previous run left behind.
         "MetadataSavers": [],
         "SaveLocalMetadata": declared.get("saveLocalMetadata") is True,
-        "EnableChapterImageExtraction": declared.get("enableChapterImageExtraction")
-        is True,
+        "EnableChapterImageExtraction": _on(
+            declared.get("enableChapterImageExtraction")
+        ),
         "ExtractChapterImagesDuringLibraryScan": bool(
             declared.get("extractChapterImagesDuringLibraryScan")
         ),
-        "EnableTrickplayImageExtraction": bool(
+        "EnableTrickplayImageExtraction": _on(
             declared.get("enableTrickplayImageExtraction")
         ),
         "ExtractTrickplayImagesDuringLibraryScan": bool(
@@ -299,19 +300,18 @@ def _canonical(options: JSON) -> JSON:
                 entry["MinWidth"] = _integer(values_of_image.get("MinWidth"))
             images.append(entry)
     return {
-        "Enabled": values.get("Enabled") is True,
-        "EnableRealtimeMonitor": values.get("EnableRealtimeMonitor") is True,
-        "EnableEmbeddedTitles": values.get("EnableEmbeddedTitles") is True,
+        "Enabled": _on(values.get("Enabled")),
+        "EnableRealtimeMonitor": _on(values.get("EnableRealtimeMonitor")),
+        "EnableEmbeddedTitles": _on(values.get("EnableEmbeddedTitles")),
         "EnableEmbeddedExtrasTitles": values.get("EnableEmbeddedExtrasTitles") is True,
         "AllowEmbeddedSubtitles": _text(values.get("AllowEmbeddedSubtitles")),
         "MetadataSavers": [],
         "SaveLocalMetadata": values.get("SaveLocalMetadata") is True,
-        "EnableChapterImageExtraction": values.get("EnableChapterImageExtraction")
-        is True,
+        "EnableChapterImageExtraction": _on(values.get("EnableChapterImageExtraction")),
         "ExtractChapterImagesDuringLibraryScan": bool(
             values.get("ExtractChapterImagesDuringLibraryScan")
         ),
-        "EnableTrickplayImageExtraction": bool(
+        "EnableTrickplayImageExtraction": _on(
             values.get("EnableTrickplayImageExtraction")
         ),
         "ExtractTrickplayImagesDuringLibraryScan": bool(
@@ -345,6 +345,17 @@ def _text(value: JSON) -> str:
 def _integer(value: JSON) -> int:
     """Return ``value`` as an integer, and zero otherwise."""
     return value if isinstance(value, int) and not isinstance(value, bool) else 0
+
+
+def _on(value: JSON) -> bool:
+    """Return whether an option Jellyfin defaults to true is on.
+
+    WHY the explicit false test: ``value or default`` also skips an explicit
+    ``false``, pushing ``true`` back to the server and silently re-enabling an
+    option the user turned off. Only a value the declaration really sets to
+    false, or the server really reports as false, is off.
+    """
+    return value is not False
 
 
 def _strings(value: JSON) -> list[str]:
