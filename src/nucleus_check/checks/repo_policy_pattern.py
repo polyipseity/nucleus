@@ -453,7 +453,11 @@ _LOGGING_ECHO = re.compile(r"(^|[^A-Za-z0-9_])echo[ \t]+-e([^A-Za-z0-9_]|$)")
 """A backtick-e escape that ends its token."""
 _LOGGING_BACKTICK = re.compile(r"`e([^A-Za-z0-9_]|$)")
 
-"""The helpers, their tests, and the sanitizer that may emit raw escapes."""
+"""The helpers, their tests, and the sanitizer that may emit raw escapes.
+
+The scan reads shell and PowerShell sources only, so the Python colour owner
+never reaches this list; ``_logging_self_checks`` guards it instead.
+"""
 _LOGGING_ALLOWED = re.compile(
     r"(^|/)(lib|test-lib)\.(sh|ps1)$"
     r"|(^|/)Format-NucleusOutput(\.psm1|\.Tests\.ps1)$"
@@ -466,6 +470,9 @@ _SHELL_COLOR_HELPER = "src/scripts/lib/lib.sh"
 
 """The PowerShell helper that must reference ``NO_COLOR``."""
 _POWERSHELL_COLOR_HELPER = "src/platforms/Windows/modules/Format-NucleusOutput.psm1"
+
+"""The Python helper that must reference ``NO_COLOR``."""
+_PYTHON_COLOR_HELPER = "src/nucleus/core/output.py"
 
 
 def _logging_format(tree: Tree, has_args: bool, paths: tuple[str, ...]) -> _Scanned:
@@ -512,20 +519,33 @@ def _logging_messages(path: str, line: str) -> list[str]:
     return messages
 
 
+"""The colour helpers and the code form of the guard each one must keep.
+
+A bare ``NO_COLOR`` substring is not this check: the PowerShell helper names the
+variable three times in comments that explain the precedence, so prose alone
+would satisfy a substring test after the guard itself was deleted. Each entry
+pairs a path with the expression that actually reads the variable.
+"""
+_COLOR_GUARDS = (
+    (_SHELL_COLOR_HELPER, "${NO_COLOR"),
+    (_POWERSHELL_COLOR_HELPER, "$env:NO_COLOR"),
+    (_PYTHON_COLOR_HELPER, 'environ.get("NO_COLOR")'),
+)
+
+
 def _logging_self_checks(tree: Tree, title: str) -> list[Finding]:
     """Return the findings for colour helpers that lost their ``NO_COLOR`` guard."""
     findings: list[Finding] = []
-    for path in (_SHELL_COLOR_HELPER, _POWERSHELL_COLOR_HELPER):
+    for path, guard in _COLOR_GUARDS:
         if not (tree.root / path).is_file():
             continue
-        if "NO_COLOR" in tree.text(path):
+        if guard in tree.text(path):
             continue
         findings.append(
             Finding(
                 rule=title,
                 path=path,
-                message=f"{path} does not reference NO_COLOR "
-                "(logging-format self-check)",
+                message=f"{path} does not read NO_COLOR (logging-format self-check)",
             )
         )
     return findings

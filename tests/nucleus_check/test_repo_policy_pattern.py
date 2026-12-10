@@ -327,7 +327,7 @@ def test_logging_format_skips_an_allowlisted_colour_helper(tmp_path: Path) -> No
     _write(
         tmp_path,
         "src/scripts/lib/lib.sh",
-        "# NO_COLOR disables colour\nprintf '\\033[31m'\n",
+        "if [ -n \"${NO_COLOR-}\" ]; then :; fi\nprintf '\\033[31m'\n",
     )
 
     scanned = repo_policy_pattern._logging_format(
@@ -335,6 +335,39 @@ def test_logging_format_skips_an_allowlisted_colour_helper(tmp_path: Path) -> No
     )
 
     assert scanned.report.findings == ()
+
+
+def test_logging_format_guards_every_colour_helper(tmp_path: Path) -> None:
+    """A helper that stopped reading `NO_COLOR` is a finding, one per helper."""
+    for path, _ in repo_policy_pattern._COLOR_GUARDS:
+        _write(tmp_path, path, "colour without the guard\n")
+
+    scanned = repo_policy_pattern._logging_format(_tree(tmp_path), True, ())
+
+    assert [finding.message for finding in scanned.report.findings] == [
+        f"{path} does not read NO_COLOR (logging-format self-check)"
+        for path in (
+            repo_policy_pattern._SHELL_COLOR_HELPER,
+            repo_policy_pattern._POWERSHELL_COLOR_HELPER,
+            repo_policy_pattern._PYTHON_COLOR_HELPER,
+        )
+    ]
+
+
+def test_logging_format_a_mention_in_prose_is_not_the_guard(tmp_path: Path) -> None:
+    """Naming `NO_COLOR` in a comment must not stand in for reading it."""
+    _write(
+        tmp_path,
+        repo_policy_pattern._PYTHON_COLOR_HELPER,
+        "A docstring says NO_COLOR decides this, but the code never reads it.\n",
+    )
+
+    scanned = repo_policy_pattern._logging_format(_tree(tmp_path), True, ())
+
+    assert [finding.message for finding in scanned.report.findings] == [
+        f"{repo_policy_pattern._PYTHON_COLOR_HELPER} does not read NO_COLOR "
+        "(logging-format self-check)"
+    ]
 
 
 def test_removed_skip_mechanism_reports_a_construct_and_skips_the_runner(

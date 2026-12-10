@@ -1,18 +1,21 @@
-"""F1 console output: the line grammar and the per-stream colour rules.
+"""F1 console output: the line grammar, the printers, and the colour rules.
 
 The grammar, the SGR codes, and the detection order mirror ``_nuc_color_init``
-and the ``say``/``error``/``warn``/``dry_run``/``notice`` helpers in
-``src/scripts/lib/lib.sh``.
+and the ``say``/``error``/``warn``/``dry_run``/``notice``/``nuc_done``/``die``
+helpers in ``src/scripts/lib/lib.sh``, and ``format_usage`` is ``usage_std``.
+:class:`Printer` is that vocabulary bound to one command, so a caller writes
+lines without repeating the label or the two streams. The rules themselves are
+in ``.agents/instructions/output-handling.instructions.md``.
 """
 
 import os
 import re
 import sys
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from types import MappingProxyType
-from typing import TextIO, cast
+from typing import NoReturn, TextIO, cast
 
 from nucleus.core import jsonio
 from nucleus.core.jsonio import JSON
@@ -21,11 +24,15 @@ from nucleus.core.jsonio import JSON
 __all__ = (
     "Level",
     "Palette",
+    "Printer",
     "Style",
+    "command_label",
     "emit",
+    "format_done",
     "format_message",
     "format_section",
     "format_step_marker",
+    "format_usage",
     "palette",
     "write_json",
 )
@@ -107,6 +114,18 @@ _QUOTED = re.compile(r"'[^']*'")
 
 """A bare URL, which the semantic pass colours underline-cyan."""
 _URL = re.compile(r"https?://[^\s'\"]*")
+
+"""The script suffix ``lib.sh`` stripped before printing the command label."""
+_SCRIPT_SUFFIX = ".sh"
+
+"""The command prefix ``lib.sh`` stripped before printing the command label."""
+_COMMAND_PREFIX = "nucleus-"
+
+"""The word that lets one shell call override the label for its own line."""
+_LABEL_FLAG = "-l"
+
+"""The text ``nuc_done`` paints, which is the whole line after the label."""
+_DONE_MARKER = "done"
 
 
 @dataclass(frozen=True, slots=True)
@@ -211,6 +230,138 @@ def emit(
     """Write one F1 line to stderr for errors and warnings, and to stdout otherwise."""
     stream = stderr if level in _STDERR_LEVELS else stdout
     stream.write(format_message(command, message, level=level, paint=palette) + "\n")
+
+
+def format_done(command: str, *, paint: Palette | None = None) -> str:
+    """Return the line ``nuc_done`` prints: a bold label, then a bold green ``done``.
+
+    ``done`` is not a level: the shell helper printed no message and no
+    separator, so the marker is the whole line after ``<command>: ``.
+    """
+    active = paint if paint is not None else palette()
+    label = _paint(active.stdout_enabled, Style.BOLD, command)
+    marker = _paint_emphatic(active.stdout_enabled, Style.GREEN, _DONE_MARKER)
+    return f"{label}: {marker}"
+
+
+def format_usage(name: str, options: str = "", detail: str | None = None) -> str:
+    """Return the usage block ``usage_std`` printed: one line, then one detail line.
+
+    The shell wrote ``usage: <name> <options>`` through one format string, so an
+    empty option string ends the line with a single trailing space, and only the
+    first extra argument became a detail line, indented by two spaces. Usage text
+    carries no ``<command>:`` prefix.
+    """
+    first = f"usage: {name} {options}\n"
+    if detail is None:
+        return first
+    return f"{first}  {detail}\n"
+
+
+def command_label(path: str) -> str:
+    """Return the F1 label a script path implies: the basename, minus its prefixes.
+
+    ``lib.sh`` derived the default label from ``$0`` by dropping the directory,
+    a ``.sh`` suffix, and the ``nucleus-`` command prefix. The shell also let a
+    caller pin it through ``_nuc_prefix``, so a wrapper or a test could name the
+    command without renaming its file; here the caller passes the label in, so
+    no environment variable is consulted.
+    """
+    name = os.path.basename(path).removesuffix(_SCRIPT_SUFFIX)
+    return name.removeprefix(_COMMAND_PREFIX)
+
+
+@dataclass(frozen=True, slots=True)
+class Printer:
+    """One command's F1 printers, as ``lib.sh`` bound them to the script it ran in.
+
+    ``command`` is the label every line carries unless a call overrides it,
+    ``palette`` decides which stream may carry escapes, and the two streams are
+    where the lines go. ``error`` and ``warn`` write to ``stderr`` and the rest to
+    ``stdout``; ``error`` returns the status the shell's ``return 1`` gave, and
+    ``die`` reports and then exits with it.
+    """
+
+    command: str
+    palette: Palette
+    stdout: TextIO
+    stderr: TextIO
+
+    def say(self, *words: str, label: str | None = None) -> None:
+        """Write one unlevelled line to stdout."""
+        self._write(None, words, label)
+
+    def error(self, *words: str, label: str | None = None) -> int:
+        """Write one ``error`` line to stderr and return status 1."""
+        self._write(Level.ERROR, words, label)
+        return 1
+
+    def warn(self, *words: str, label: str | None = None) -> None:
+        """Write one ``warning`` line to stderr and continue."""
+        self._write(Level.WARNING, words, label)
+
+    def dry_run(self, *words: str, label: str | None = None) -> None:
+        """Write one ``[dry-run]`` line to stdout."""
+        self._write(Level.DRY_RUN, words, label)
+
+    def notice(self, *words: str, label: str | None = None) -> None:
+        """Write one ``[notice]`` line to stdout."""
+        self._write(Level.NOTICE, words, label)
+
+    def done(self, *words: str, label: str | None = None) -> None:
+        """Write the closing ``done`` line, which carries no message.
+
+        ``nuc_done`` read a ``-l`` label and printed nothing of the words after
+        it, so the words resolve the label and are then dropped.
+        """
+        resolved, _message = _parse_call(words, label)
+        self.stdout.write(format_done(self._label(resolved), paint=self.palette) + "\n")
+
+    def die(self, *words: str, label: str | None = None) -> NoReturn:
+        """Write one ``error`` line to stderr and exit with status 1.
+
+        Raises:
+            SystemExit: Always, as the shell's ``exit 1`` ended the script.
+        """
+        self.error(*words, label=label)
+        raise SystemExit(1)
+
+    def _label(self, resolved: str | None) -> str:
+        """Return ``resolved`` when a call named a label, and the command otherwise."""
+        return self.command if resolved is None else resolved
+
+    def _write(
+        self, level: Level | None, words: Sequence[str], label: str | None
+    ) -> None:
+        """Write one line at ``level`` under the label the call names or the command."""
+        resolved, message = _parse_call(words, label)
+        emit(
+            self._label(resolved),
+            message,
+            level=level,
+            palette=self.palette,
+            stdout=self.stdout,
+            stderr=self.stderr,
+        )
+
+
+def _parse_call(words: Sequence[str], label: str | None) -> tuple[str | None, str]:
+    """Return the label and the message one printer call names.
+
+    Every shell printer read an optional leading ``-l <label>`` pair and then
+    joined its remaining arguments with a single space, so ``say -l ai a b``
+    printed one line reading ``ai: a b``. ``label`` is the Python spelling of
+    that pair; naming the label both ways is a caller mistake, not a precedence
+    question, so it raises instead of picking one.
+
+    Raises:
+        ValueError: When a call gives both a ``-l`` pair and ``label=``.
+    """
+    if tuple(words[:1]) != (_LABEL_FLAG,):
+        return label, " ".join(words)
+    if label is not None:
+        raise ValueError("give the label as a -l pair or as label=, not both")
+    return (words[1] if len(words) > 1 else ""), " ".join(words[2:])
 
 
 def write_json(stdout: TextIO, value: JSON, *, version: int = 1) -> None:
