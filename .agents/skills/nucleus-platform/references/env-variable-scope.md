@@ -30,7 +30,7 @@ POSIX toolchain values (`CC`, `DEVELOPER_DIR`, and friends) never name a raw `/n
 
 | Var | macOS | NixOS | Windows | Rationale |
 | --- | --- | --- | --- | --- |
-| `NUCLEUS_REPO_ROOT` | `/Library/Application Support/nucleus/repo-root` + session/GUI env | `/var/lib/nucleus/repo-root` + `environment.variables` | Machine registry via `apply.ps1` | All-process root for out-of-store symlinks + cwd-independent commands. POSIX matches Windows Machine scope. |
+| `NUCLEUS_REPO_ROOT` | `/Library/Application Support/nucleus/repo-root` + session/GUI env | `/var/lib/nucleus/repo-root` + `environment.variables` | Machine registry via `nucleus-apply` | All-process root for out-of-store symlinks + cwd-independent commands. POSIX matches Windows Machine scope. |
 | `NIX_SSL_CERT_FILE` | daemon env | none | none | No system CA bundle on macOS. |
 | `NUCLEUS_HOST` | daemon env | daemon env | none | Not meaningful on Windows. |
 | `OLLAMA_HOST` | gui-env agent | none | none | CLI routes via LiteLLM proxy. |

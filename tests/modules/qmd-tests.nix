@@ -6,7 +6,7 @@
 #   - the Home Manager module and activation copy script exist and are wired
 #   - the qmd option defaults to true and fetchurl is used for each pin
 #   - POSIX activation and the Windows sync module create the model, config,
-#     and state roots; apply.ps1 wires the Windows module with an enable toggle
+#     and state roots; the Windows apply wires the module with an enable toggle
 #   - qmd model, config, and index environment variables reach all hosts
 #   - the schema requires a 40-character resolve revision in every qmd URL
 #   - the step 12 curl-provisioning pattern is present in the POSIX port and the

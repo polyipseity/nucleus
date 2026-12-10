@@ -62,12 +62,6 @@ def test_an_unknown_argument_is_refused():
     assert apply_module._options(("--mystery",)) is None
 
 
-def test_help_answers_the_usage_text(capsys):
-    """``-h`` prints the usage and exits zero without touching the host."""
-    assert apply_module.main(Invocation("apply", ("-h",), frozenset(), {})) == 0
-    assert "Usage: apply.ps1" in capsys.readouterr().out
-
-
 def test_a_usage_error_exits_two():
     """A refused command line reports the usage status, not a convergence one."""
     assert apply_module.main(Invocation("apply", ("--mystery",), frozenset(), {})) == 2

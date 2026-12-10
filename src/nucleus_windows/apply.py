@@ -1,16 +1,15 @@
 """The Windows apply: the ordered convergence one elevated session runs.
 
-``src/hosts/Windows/apply.ps1`` owned this order in PowerShell and started a
-fresh interpreter for every step. The sequence and each step's arguments are the
-same here; the difference is that one interpreter runs the whole apply, so a
-step's session mutation reaches the steps after it without a second process, and
-about thirty fewer interpreters start per run.
+The PowerShell apply owned this order and started a fresh interpreter for every
+step. The sequence and each step's arguments are the same here; the difference
+is that one interpreter runs the whole apply, so a step's session mutation
+reaches the steps after it without a second process, and about thirty fewer
+interpreters start per run.
 
-What stays in the PowerShell file is the part only PowerShell can own on this
-host: the refusal to run unelevated, the UAC re-launch, and recording
-``NUCLEUS_REPO_ROOT`` at machine scope. Every step reaches the module that owns
-it through :func:`nucleus_windows.service_entries.run`, so this module decides
-only the order.
+The privilege contract is the entry's, in :mod:`nucleus_windows.entry`. Every
+step reaches the module that owns it through
+:func:`nucleus_windows.service_entries.run`, so this module decides only the
+order.
 """
 
 import getpass
@@ -48,26 +47,6 @@ _COMMAND = "apply"
 
 """The host name the apply records and passes to the host-keyed steps."""
 _HOST = "Windows"
-
-"""The usage text ``--help`` prints."""
-_USAGE = """Usage: apply.ps1 [options]
-
-Options:
-  -User <name>              configure this user; repeatable, defaults to the session user
-  -ConfigFile <file>        apply this DSC file; repeatable, defaults to the host set
-  -NoOptionalParity         skip the secrets, user-state, and system parity groups
-  -NoSecretsParity          skip the per-user secret materialization
-  -NoUserStateParity        skip the per-user home convergence
-  -NoSystemParity           skip the machine-level remote-access and power steps
-  -NoAISync                 skip the post-apply model sync
-  -ReplicaSync              run the post-apply replica sync now
-  -NoVMSync                 skip the post-apply VM config refresh
-  -VMSetup                  provision the VMs fully in the post-apply
-  -Action status            show the apply history instead of applying
-  -Action health-check      report the health surface (not implemented on Windows)
-  -Action audit-store       report the store surface (not implemented on Windows)
-  -Help                     show this help
-"""
 
 """The DSC files the host applies when no ``-ConfigFile`` is given, in order."""
 _DEFAULT_CONFIG_FILES = (
@@ -187,9 +166,6 @@ class _Options:
     vm_setup: bool = False
     """Whether to provision the VMs fully in the post-apply."""
 
-    help: bool = False
-    """Whether the caller asked for the usage text instead of a run."""
-
     @property
     def secrets(self) -> bool:
         """Whether the per-user secret materialization runs."""
@@ -288,9 +264,6 @@ def main(invocation: Invocation) -> int:
     options = _options(invocation.args)
     if options is None:
         return 2
-    if options.help:
-        sys.stdout.write(_USAGE)
-        return 0
     try:
         _apply(options)
     except _ApplyError as error:
@@ -308,8 +281,6 @@ def _options(arguments: Sequence[str]) -> _Options | None:
     while index < len(arguments):
         token = arguments[index]
         match token:
-            case "-h" | "--help":
-                return _Options(help=True)
             case "--user" | "--config-file":
                 if index + 1 >= len(arguments):
                     _emit(f"{token} requires a value", Level.ERROR)

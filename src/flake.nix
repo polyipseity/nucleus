@@ -847,7 +847,7 @@
         {
           nucleus-apply = nucleusApp {
             name = "apply";
-            # Windows entry point: src/hosts/Windows/apply.ps1, whose status
+            # Windows entry point: src/nucleus_windows/entry.py, whose status
             # hands over to this app.
             # WHY the direct module call: a store tree carries no installed
             # distribution metadata for the entry-point lookup.
@@ -1429,7 +1429,7 @@
       };
 
       # Committed as src/hosts/Windows/system/winget-packages.json and read by
-      # apply.ps1, since Windows does not evaluate Nix.
+      # the Windows apply, since Windows does not evaluate Nix.
       winget-packages = pkgsMac.writeText "winget-packages.json" (
         let
           evaluated = nixpkgs.lib.evalModules {

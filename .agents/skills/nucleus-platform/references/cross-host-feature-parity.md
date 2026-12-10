@@ -14,13 +14,13 @@ Evaluate macOS (`src/hosts/MacBook/`), NixOS (`src/hosts/NixOS/`), and Windows (
 
 Desktop and UI work reduces persistent chrome where keyboard workflows cover it and keeps high-signal visibility defaults unless a host constraint forces the loss. State the tradeoff and remaining access path in DSC `directives.description:` or equivalent.
 
-POSIX-shared behavior belongs in `src/modules/*.nix`. Windows prefers a DSC resource, otherwise `src/platforms/Windows/modules/*.ps1` with `apply.ps1` orchestration only. Imperative Windows parity needs both config and cleanup paths, or disabling leaves state behind.
+POSIX-shared behavior belongs in `src/modules/*.nix`. Windows prefers a DSC resource, otherwise `src/platforms/Windows/modules/*.ps1`, with apply orchestration only in `src/nucleus_windows/apply.py`. Imperative Windows parity needs both config and cleanup paths, or disabling leaves state behind.
 
 A host-specific script needs genuinely host-specific behavior. Merge macOS and NixOS twins with `builtins.replaceStrings` or `case "$(uname)"`, not prefixes. Configs with native extension points (direnv `lib/*.sh`) use the host `lib/` convention from `app-config-policy.instructions.md`.
 
 ### Windows imperative recovery
 
-Config and deconfig paths both touch only declaratively managed blocks, stop on ambiguous ownership or preconditions, converge idempotently, remove only managed state and no-op when gone, and expose an enable/disable toggle wired in `apply.ps1`. macOS and NixOS need no equivalent because Nix removes units on re-apply; Windows does it by hand (`Sync-*Service.ps1` for SCM services, `Unregister-ScheduledTask` in task modules). A new Windows module implements both paths and warns without aborting on failed start.
+Config and deconfig paths both touch only declaratively managed blocks, stop on ambiguous ownership or preconditions, converge idempotently, remove only managed state and no-op when gone, and expose an enable/disable toggle wired in the Windows apply. macOS and NixOS need no equivalent because Nix removes units on re-apply; Windows does it by hand (`Sync-*Service.ps1` for SCM services, `Unregister-ScheduledTask` in task modules). A new Windows module implements both paths and warns without aborting on failed start.
 
 ### Service refresh and packages
 

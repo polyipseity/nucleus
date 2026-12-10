@@ -8,7 +8,7 @@ applyTo: "**/*.ps1, scripts/*-PSScriptAnalyzerSettings.psd1"
 
 ## Conventions
 
-Standalone entry points use PascalCase `Verb-Noun` (`Get-SystemInventory.ps1`). `scripts/` keeps paired `.sh` and `.ps1` basenames. A module under `src/platforms/Windows/modules/` exports one `Verb-Noun` function; rename it and update the `src/hosts/Windows/apply.ps1` dot-source in the same change. Collection functions take a collection-indicating singular noun.
+Standalone entry points use PascalCase `Verb-Noun` (`Get-SystemInventory.ps1`). `scripts/` keeps paired `.sh` and `.ps1` basenames. A module under `src/platforms/Windows/modules/` exports one `Verb-Noun` function; rename it and update its callers in the same change. Collection functions take a collection-indicating singular noun.
 
 Extract inline here-strings to `modules/scripts/<name>.ps1` and read them with `Get-Content -Raw (Join-Path -Path $PSScriptRoot -ChildPath "..\scripts\<name>.ps1")`. Replace `__TOKEN__` in double-quoted here-strings with `-replace '__TOKEN__', $value`; single-quoted strings need no replacement.
 

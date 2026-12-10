@@ -18,7 +18,7 @@
 ## `hosts/`
 
 - **MacBook** and **NixOS**: `.nix` modules, `activation.nix`, and `MANUAL.md` for steps that cannot be automated.
-- **Windows**: `apply.ps1`, DSC YAML under `system/` and `user/`, reusable logic in `modules/`.
+- **Windows**: DSC YAML under `system/` and `user/`, reusable logic in `modules/`, and the apply entry in `../nucleus_windows/`.
 
 ## `modules/`
 
@@ -34,7 +34,7 @@ User-facing commands (`nucleus-gc`, `nucleus-check`, …) live in the sibling [`
 
 ## Apply
 
-Quick apply commands are in the [root README](../README.md). From this directory: `nix run .#apply` on macOS or NixOS, or `src/hosts/Windows/apply.ps1` on Windows.
+Quick apply commands are in the [root README](../README.md). From this directory: `nix run .#apply` on macOS or NixOS, or `nucleus-apply` on Windows.
 
 Policy and invariants: `AGENTS.md` and `.agents/instructions/`.
 

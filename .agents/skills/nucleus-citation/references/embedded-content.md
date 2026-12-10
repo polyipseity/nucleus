@@ -16,7 +16,7 @@ File content (config templates, profiles, start scripts, wrappers, Caddyfiles, R
 | VM templates | `src/vms/templates/` | `Get-Content -Raw` + `.Replace` (Win), `sed` (POSIX) | `__TOKEN__` |
 | App configs | `src/modules/configs/` | `ConfigHelpers.ps1`, Nix `home.file` | none |
 
-Windows reads work because `apply.ps1` runs from the live checkout.
+Windows reads work because `nucleus-apply` runs from the live checkout.
 
 ## Shared cross-platform content
 

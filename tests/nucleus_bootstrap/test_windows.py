@@ -1,6 +1,7 @@
 """Tests for the Windows bootstrap flow, with winget and PowerShell stubbed."""
 
 import os
+import sys
 from pathlib import Path
 
 import pytest
@@ -215,15 +216,11 @@ def test_uv_tool_spec_pins_a_version(monkeypatch: pytest.MonkeyPatch) -> None:
     assert calls[1][-1] == "yamllint"
 
 
-def test_handoff_defaults_the_module_dir_and_user(
+def test_handoff_defaults_the_user_and_sync_flags(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Apply receives ``-ModuleDir`` and ``-Users`` plus the selected sync flags."""
-    apply_script = tmp_path / "src" / "hosts" / "Windows" / "apply.ps1"
-    apply_script.parent.mkdir(parents=True)
-    apply_script.write_text("", encoding="utf-8")
+    """Apply receives the session user plus the selected sync flags, through Python."""
     monkeypatch.setenv("USERNAME", "admin")
-    monkeypatch.setattr(windows.shutil, "which", lambda name: "C:/pwsh.exe")
     calls: list[tuple[str, ...]] = []
     monkeypatch.setattr(
         windows.process,
@@ -231,40 +228,37 @@ def test_handoff_defaults_the_module_dir_and_user(
         lambda argv, **options: calls.append(argv) or _completed(),
     )
     options = Options(
-        apply=True, ai_sync=False, replica_sync=True, passthrough=("-DryRun",)
+        apply=True, ai_sync=False, replica_sync=True, passthrough=("--vm-setup",)
     )
     windows._hand_off(tmp_path, options)
     argv = calls[0]
-    assert argv[:4] == ("C:/pwsh.exe", "-NoProfile", "-File", str(apply_script))
-    assert "-DryRun" in argv
-    assert "-NoAISync" in argv
-    assert "-ReplicaSync" in argv
-    assert argv[argv.index("-ModuleDir") + 1] == str(
-        tmp_path / "src" / "platforms" / "Windows" / "modules"
+    assert argv == (
+        sys.executable,
+        "-c",
+        windows._APPLY_DRIVER,
+        str(tmp_path / "src"),
+        "--vm-setup",
+        "--user",
+        "admin",
+        "--no-ai-sync",
+        "--replica-sync",
     )
-    assert argv[argv.index("-Users") + 1] == "admin"
 
 
-def test_handoff_keeps_an_explicit_module_dir_and_user(
+def test_handoff_keeps_an_explicit_user(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """An argument the caller already passed is not duplicated."""
-    apply_script = tmp_path / "src" / "hosts" / "Windows" / "apply.ps1"
-    apply_script.parent.mkdir(parents=True)
-    apply_script.write_text("", encoding="utf-8")
-    monkeypatch.setattr(windows.shutil, "which", lambda name: "C:/pwsh.exe")
+    """A user the caller already passed is not duplicated."""
     calls: list[tuple[str, ...]] = []
     monkeypatch.setattr(
         windows.process,
         "run",
         lambda argv, **options: calls.append(argv) or _completed(),
     )
-    options = Options(
-        apply=True, passthrough=("-ModuleDir", "custom", "-Users", "guest")
-    )
+    options = Options(apply=True, passthrough=("--user", "guest"))
     windows._hand_off(tmp_path, options)
-    assert calls[0].count("-ModuleDir") == 1
-    assert calls[0].count("-Users") == 1
+    assert calls[0].count("--user") == 1
+    assert "--user" in calls[0] and "guest" in calls[0]
 
 
 def test_github_path_gets_the_candidate_directories(

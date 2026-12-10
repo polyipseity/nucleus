@@ -49,8 +49,8 @@ _out=""
 
 # run_handover PATH SCRIPT: run SCRIPT, whose text follows as the heredoc on
 # standard input, with PATH replaced. The caller sets $ErrorActionPreference as
-# src/hosts/Windows/apply.ps1 and the profile do, so a Write-Error without an
-# explicit action would abort the script instead of reporting.
+# the profile does, so a Write-Error without an explicit action would abort the
+# script instead of reporting.
 run_handover() { # <path> <script>
   local _path="$1"
   local _script="$_tmp/case.ps1"

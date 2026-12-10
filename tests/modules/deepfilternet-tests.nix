@@ -7,7 +7,7 @@
 #   • POSIX deployment is wired: deepfilternet.nix exists, is imported by
 #     home.nix, and the fetch script exists
 #   • Windows deployment is wired: the artifacts step deploys it and the apply
-#     dot-sourced/called from apply.ps1
+#     called from the Windows apply
 #
 # The installed-version probe that hashes the deployed model is
 # `nucleus_update.verify`, and tests/nucleus_update/test_verify.py covers it.
@@ -69,7 +69,7 @@ let
     (assert' homeImportsDeepfilternet "src/modules/home.nix must import ./deepfilternet.nix")
     (assert' deepfilternetFetchScriptExists "src/scripts/ai/fetch-deepfilternet-models.sh must exist")
     (assert' syncPs1Exists "src/nucleus_windows/artifacts.py must exist")
-    (assert' applyDotSourcesSync "apply.ps1 must call the artifacts step for the deepfilternet section")
+    (assert' applyDotSourcesSync "the Windows apply must call the artifacts step for the deepfilternet section")
   ]
   ++ lib.map (
     name:

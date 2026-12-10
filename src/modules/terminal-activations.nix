@@ -1,6 +1,6 @@
 # Activation commands that must run in the user's terminal context so macOS TCC
 # grants survive. A Home Manager entry serialises them to a manifest that
-# nucleus apply (POSIX) / src/hosts/Windows/apply.ps1 (Windows) consume after the
+# nucleus apply (POSIX) / nucleus-apply (Windows) consume after the
 # rebuild.
 #
 # Terminal activations are a last resort; the three conditions an entry has to
@@ -49,7 +49,7 @@ in
       the Nix rebuild), serialised to
       ~/Library/Application Support/nucleus/terminal-activations.list (macOS) /
       ~/.local/share/nucleus/terminal-activations.list (NixOS) for consumption by
-      nucleus apply (POSIX) / src/hosts/Windows/apply.ps1 (Windows).
+      nucleus apply (POSIX) / nucleus-apply (Windows).
     '';
   };
 

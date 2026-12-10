@@ -10,7 +10,7 @@ properties:
           Schedule weekly garbage collection on Sunday at 12:00 local time to reclaim stale
           VM artifacts, build outputs, and tool caches (mirrors macOS launchd and NixOS
           systemd timers for cross-host gc parity). The task uses $env:NUCLEUS_REPO_ROOT
-          (set by apply.ps1) to locate the checkout whose Python command it runs.
+          (set by nucleus-apply) to locate the checkout whose Python command it runs.
       settings:
         TaskPath: \nucleus\
         TaskName: gc-weekly
@@ -18,7 +18,7 @@ properties:
         Action: |
           $RepoRoot = $env:NUCLEUS_REPO_ROOT
           if (-not $RepoRoot) {
-            Write-Output "gc: NUCLEUS_REPO_ROOT not set; run via apply.ps1"
+            Write-Output "gc: NUCLEUS_REPO_ROOT not set; run via nucleus-apply"
             exit 1
           }
           . (Join-Path $RepoRoot 'src\scripts\lib\python-handover.ps1')
@@ -46,7 +46,7 @@ properties:
         Action: |
           $RepoRoot = $env:NUCLEUS_REPO_ROOT
           if (-not $RepoRoot) {
-            Write-Output "watchdog: NUCLEUS_REPO_ROOT not set; run via apply.ps1"
+            Write-Output "watchdog: NUCLEUS_REPO_ROOT not set; run via nucleus-apply"
             exit 1
           }
           . (Join-Path $RepoRoot "src\scripts\lib\python-handover.ps1")
@@ -69,7 +69,7 @@ properties:
           Action: |
             $RepoRoot = $env:NUCLEUS_REPO_ROOT
             if (-not $RepoRoot) {
-              Write-Output "sccache-gc: NUCLEUS_REPO_ROOT not set; run via apply.ps1"
+              Write-Output "sccache-gc: NUCLEUS_REPO_ROOT not set; run via nucleus-apply"
               exit 1
             }
             $Handover = Join-Path $RepoRoot "src\scripts\lib\python-handover.ps1"
@@ -95,7 +95,7 @@ properties:
         Action: |
           $RepoRoot = $env:NUCLEUS_REPO_ROOT
           if (-not $RepoRoot) {
-            Write-Output "hermes-backup-full: NUCLEUS_REPO_ROOT not set; run via apply.ps1"
+            Write-Output "hermes-backup-full: NUCLEUS_REPO_ROOT not set; run via nucleus-apply"
             exit 1
           }
           . (Join-Path $RepoRoot "src\scripts\lib\python-handover.ps1")
@@ -119,7 +119,7 @@ properties:
         Action: |
           $RepoRoot = $env:NUCLEUS_REPO_ROOT
           if (-not $RepoRoot) {
-            Write-Output "hermes-backup-quick: NUCLEUS_REPO_ROOT not set; run via apply.ps1"
+            Write-Output "hermes-backup-quick: NUCLEUS_REPO_ROOT not set; run via nucleus-apply"
             exit 1
           }
           . (Join-Path $RepoRoot "src\scripts\lib\python-handover.ps1")
@@ -143,7 +143,7 @@ properties:
         Action: |
           $RepoRoot = $env:NUCLEUS_REPO_ROOT
           if (-not $RepoRoot) {
-            Write-Output "log-gc-system: NUCLEUS_REPO_ROOT not set; run via apply.ps1"
+            Write-Output "log-gc-system: NUCLEUS_REPO_ROOT not set; run via nucleus-apply"
             exit 1
           }
           $LogGcScript = Join-Path $RepoRoot "src\scripts\services\log-gc.ps1"
@@ -171,7 +171,7 @@ properties:
         Action: |
           $RepoRoot = $env:NUCLEUS_REPO_ROOT
           if (-not $RepoRoot) {
-            Write-Output "log-gc-user: NUCLEUS_REPO_ROOT not set; run via apply.ps1"
+            Write-Output "log-gc-user: NUCLEUS_REPO_ROOT not set; run via nucleus-apply"
             exit 1
           }
           $LogGcScript = Join-Path $RepoRoot "src\scripts\services\log-gc.ps1"

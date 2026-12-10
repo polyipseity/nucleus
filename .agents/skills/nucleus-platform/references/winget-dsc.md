@@ -6,7 +6,7 @@ applyTo: "src/hosts/Windows/**/*.yml, src/hosts/Windows/**/*.json"
 
 # WinGet DSC authoring
 
-`system/*.dsc.yml` applies to every user; `user/*.dsc.yml` is per user and listed in `dscConfigFiles` in `src/users/<username>/windows.json`. One file per subsystem; never mix concerns. `src/hosts/Windows/apply.ps1` applies files in order.
+`system/*.dsc.yml` applies to every user; `user/*.dsc.yml` is per user and listed in `dscConfigFiles` in `src/users/<username>/windows.json`. One file per subsystem; never mix concerns. `src/nucleus_windows/apply.py` applies files in order.
 
 Each document has top-level `properties` with `configurationVersion: 0.2.0` and a `resources:` list. Every entry needs `resource:` (fully qualified `Namespace/ResourceName`), `directives.description:`, and `settings:`.
 

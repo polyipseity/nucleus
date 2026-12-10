@@ -6,7 +6,7 @@ applyTo: "src/hosts/Windows/**/*.yml, src/hosts/Windows/**/*.json"
 
 # WinGet DSC authoring
 
-`system/*.dsc.yml` applies to every user; `user/*.dsc.yml` is per user via `dscConfigFiles` in `src/users/<username>/windows.json`. One file per subsystem; apply order comes from `apply.ps1`. Every resource needs `resource:`, `directives.description:`, and `settings:`; top level needs `configurationVersion: 0.2.0`.
+`system/*.dsc.yml` applies to every user; `user/*.dsc.yml` is per user via `dscConfigFiles` in `src/users/<username>/windows.json`. One file per subsystem; apply order comes from `src/nucleus_windows/apply.py`. Every resource needs `resource:`, `directives.description:`, and `settings:`; top level needs `configurationVersion: 0.2.0`.
 
 Group order: packages, system settings, registry, environment, script. Sort each group case-folded by `settings.id` or `settings.valueName`/`settings.name`. Use `.yml`, `source: winget`, canonical ids from `winget search`, `valueType` on registry values, User scope for env vars, and `%USERPROFILE%` for home. `src/hosts/Windows/system/winget-packages.json` is generated and never hand-edited.
 

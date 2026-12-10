@@ -5,7 +5,7 @@ Inspect the tree before assuming files, tests, or commands. Keep this file short
 ## Repository shape
 
 - `src/`: `flake.nix` beside `flake.lock`, `hosts/<Host>/`, `platforms/<Platform>/`, `modules/`, `scripts/`, `users/`.
-- `src/hosts/<Host>/`: host deployment (MacBook and NixOS flake configs, Windows `apply.ps1` plus DSC YAML, `<Host>/scripts/`). Hosts: `MacBook`, `NixOS`, `Windows`. Platform keys: `macOS`, `NixOS`, `Windows` (`host-platform-registry.json`).
+- `src/hosts/<Host>/`: host deployment (MacBook and NixOS flake configs, Windows DSC YAML, `<Host>/scripts/`). Hosts: `MacBook`, `NixOS`, `Windows`. Platform keys: `macOS`, `NixOS`, `Windows` (`host-platform-registry.json`).
 - `src/platforms/<Platform>/`: shared Home Manager modules, activation scripts, Windows PowerShell modules.
 - `src/modules/`: cross-host Nix, single-file modules preferred; `src/modules/env/` is the one directory module. Exceptions: `src/modules/configs/` (machine-wide singletons with host variants), `src/users/` (per-user overlays). See `user-config-placement.instructions.md`, `app-config-policy.instructions.md`.
 - `src/users/`: registry JSON (`<username>/<domain>.json` with `default/` and co-located schemas), per-user app trees, assembly via `users-registry.nix`, `load-user-registry.sh`. Deep merge with `lib.recursiveUpdate`; arrays replace wholesale.
@@ -62,5 +62,5 @@ Inspect the tree before assuming files, tests, or commands. Keep this file short
 - Wallpapers come from managed decrypted assets, never ad-hoc local files.
 - SOPS recipients stay real and shared; rewrap with `sops updatekeys` after recipient changes. A missing Jellyfin admin token is a hard error, not a gating case.
 - Verify target paths and list files before edits; check imports, `readFile`, and dot-sourcing when adding fragments. Map all cross-references before editing.
-- Keep reusable Windows PowerShell in `src/platforms/Windows/modules/` and `src/hosts/Windows/apply.ps1` orchestration-focused.
+- Keep reusable Windows PowerShell in `src/platforms/Windows/modules/` and `src/nucleus_windows/apply.py` orchestration-focused.
 - Root `.gitignore` is a hard invariant: never edit, stage, or remove it; escalate. User-scope ignore files symlink to `~/.config/git/ignore`; other `.gitignore` files need explicit request. Remove build pollution immediately.

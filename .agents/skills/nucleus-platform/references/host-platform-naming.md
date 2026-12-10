@@ -36,7 +36,7 @@ SSOT: `src/modules/host-platform-registry.json` for host to platform and platfor
 | DSC file IDs | `<scope>/<kebab-name>.dsc.yml` | `user/shell.dsc.yml` |
 | PowerShell functions/modules | PascalCase with approved verbs (`Sync-*`, `Deploy-*`, `Invoke-*`, `Get-*`, `Set-*`) | `terminal-activation` |
 | POSIX apply step functions (`src/scripts/apply.sh`) | snake_case `run_*` | `run_terminal_activations` |
-| Stage labels (`src/scripts/apply.sh`, `src/hosts/Windows/apply.ps1`) | `<label>:` kebab-case | `terminal-activations:` |
+| Stage labels (`src/scripts/apply.sh`, `src/nucleus_windows/entry.py`) | `<label>:` kebab-case | `terminal-activations:` |
 
 One step, four spellings: `writeTerminalActivations`, `terminal-activation`, `terminal-activations:`, `run_terminal_activations`. The casing change applies to activation keys only: script filenames stay kebab-case, PowerShell functions stay PascalCase, and apply stage labels stay kebab-case. The singular/plural asymmetry is deliberate (PowerShell singular, activation and stage plural), so do not "fix" it.
 

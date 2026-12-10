@@ -1014,7 +1014,7 @@ function Resolve-NucleusRepoRoot {
     return $gitRoot
   }
   if ($IsWindows) {
-    throw "Resolve-NucleusRepoRoot: NUCLEUS_REPO_ROOT not set; run via apply.ps1"
+    throw "Resolve-NucleusRepoRoot: NUCLEUS_REPO_ROOT not set; run via nucleus-apply"
   }
   return $null
 }
@@ -1060,13 +1060,7 @@ if ($IsWindows) {
     # check-suppress:SuppressMessageAttribute: PSUseApprovedVerbs -- intentional: wrapper function name is the fixed nucleus CLI contract
     [System.Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseApprovedVerbs', '')]
     param()
-    $repoRoot = Resolve-NucleusRepoRoot
-    $scriptPath = Join-Path $repoRoot 'src\hosts\Windows\apply.ps1'
-    $username = [System.Environment]::UserName
-    if (-not (Test-Path -Path $scriptPath -PathType Leaf)) {
-      throw "nucleus-apply: script not found at $scriptPath"
-    }
-    & $scriptPath -Users @($username) @Args
+    Invoke-NucleusPythonCommand -Command 'apply' -Module 'nucleus_windows.entry' -Arguments (@('--user', [System.Environment]::UserName) + $Args)
   }
   function nucleus-config {
     # check-suppress:SuppressMessageAttribute: PSUseApprovedVerbs -- intentional: wrapper function name is the fixed nucleus CLI contract

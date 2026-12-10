@@ -8,7 +8,6 @@ propagation; the order and the messages stay the script's.
 
 import hashlib
 import os
-import re
 import shutil
 import sys
 import tempfile
@@ -76,6 +75,20 @@ _GNUPG_DAEMONS: tuple[str, ...] = (
     "scdaemon",
 )
 
+"""The driver that runs the Windows apply entry from the checkout's own package.
+
+WHY the module call rather than ``nucleus apply``: the POSIX apply is a different
+command, and asking it to converge a Windows host would fail on the first root it
+resolves.
+"""
+_APPLY_DRIVER = (
+    "import sys; sys.path.insert(0, sys.argv[1]); "
+    "from nucleus import Invocation; "
+    "from nucleus_windows.entry import main; "
+    'raise SystemExit(main(Invocation("apply", tuple(sys.argv[2:]), '
+    "frozenset(), {})))"
+)
+
 """The probe that reports whether GnuPG registered in Add/Remove Programs."""
 _GNUPG_REGISTERED_COMMAND = (
     "$keys = @('HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*', "
@@ -100,10 +113,7 @@ def run(root: Path, options: Options, pinned: versions.Versions) -> int:
     if options.apply:
         _hand_off(root, options)
         return 0
-    console.say(
-        "Bootstrap complete. Run '.\\src\\hosts\\Windows\\apply.ps1' to configure "
-        "this host, or use -Apply."
-    )
+    console.say("Bootstrap complete. Re-run with -Apply to configure this host.")
     return 0
 
 
@@ -380,29 +390,26 @@ def _export_github_path(venv: Path) -> None:
 
 def _hand_off(root: Path, options: Options) -> None:
     """Run the Windows apply flow with the script's defaulted arguments."""
-    apply_script = root / "src" / "hosts" / "Windows" / "apply.ps1"
-    if not apply_script.is_file():
-        console.error(f"Apply script not found: {apply_script}")
     arguments = list(options.passthrough)
-    text = " ".join(arguments)
-    if re.search(r"(?i)(^|\s)-ModuleDir(\s|$)", text) is None:
-        arguments.extend(
-            ("-ModuleDir", str(root / "src" / "platforms" / "Windows" / "modules"))
-        )
-    if re.search(r"(?i)(^|\s)-Users(\s|$)", text) is None:
-        arguments.extend(("-Users", _required_environment("USERNAME")))
+    if "--user" not in arguments:
+        arguments += ["--user", _required_environment("USERNAME")]
     if not options.ai_sync:
-        arguments.append("-NoAISync")
+        arguments.append("--no-ai-sync")
     if options.replica_sync:
-        arguments.append("-ReplicaSync")
-    console.info(f"Running apply flow via {apply_script}")
+        arguments.append("--replica-sync")
+    console.info("Running apply flow")
+    # WHY this interpreter: the bootstrap already runs the checkout's pinned
+    # Python, so the apply needs no probe of its own. The driver runs this entry
+    # rather than `nucleus apply`, because the POSIX apply is a different command
+    # and asking it to converge a Windows host would fail on the first root it
+    # resolves.
     completed = process.run(
-        (_pwsh(), "-NoProfile", "-File", str(apply_script), *arguments),
+        (sys.executable, "-c", _APPLY_DRIVER, str(root / "src"), *arguments),
         check=False,
     )
     _forward(completed)
     if not completed.ok:
-        console.error(f"Apply script exited with code {completed.returncode}.")
+        console.error(f"Apply exited with code {completed.returncode}.")
 
 
 def _run_installer(installer: Path, install_dir: Path) -> None:

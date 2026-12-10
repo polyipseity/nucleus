@@ -30,9 +30,9 @@ Internal code must not call a `nucleus-*` PATH command: that couples activation 
 
 `nucleus-bootstrap` installs Nix and base deps only, must not assume prior state, and must succeed on a bare machine. It may call apply through `--apply`/`-Apply` once the deps exist, but apply is never a bootstrap dependency.
 
-Windows provisioning self-elevates through `RunAs`, so writing to `%ProgramData%\nucleus\bin` is admin-normal: no non-admin fallback and no degraded branch, matching the inverse-family exception in `apply.ps1`.
+Windows provisioning self-elevates through `RunAs`, so writing to `%ProgramData%\nucleus\bin` is admin-normal: no non-admin fallback and no degraded branch, matching the inverse-family exception in `src/nucleus_windows/entry.py`.
 
-`scripts/bootstrap.sh` and `scripts/bootstrap.ps1` are the one paired entry point left. Every other command is a Python package, so the Windows surface is a handover: `src/hosts/Windows/apply.ps1` for `apply`, `src/scripts/lib/python-handover.ps1` for a profile wrapper, and the managed `%ProgramData%\nucleus\bin` shim derived from `nucleus-apps.json` for the rest.
+`scripts/bootstrap.sh` and `scripts/bootstrap.ps1` are the one paired entry point left. Every other command is a Python package, so the Windows surface is a handover: `src/nucleus_windows/entry.py` for `apply`, `src/scripts/lib/python-handover.ps1` for a profile wrapper, and the managed `%ProgramData%\nucleus\bin` shim derived from `nucleus-apps.json` for the rest.
 
 ## Completions
 
