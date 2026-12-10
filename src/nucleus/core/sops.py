@@ -186,7 +186,13 @@ def _environment(
 
 
 def default_machine_age_key_path() -> Path:
-    """Return the derived machine age key file the SYSTEM root holds."""
+    """Return the machine age key file activation derives from the host SSH key.
+
+    WHY this file and the log dir share a root: both hang off the SYSTEM root, so
+    moving a host's root moves both. ``NUCLEUS_MACHINE_AGE_KEY_FILE`` is the CI
+    and test override; production never sets it, and an empty value is ignored
+    rather than treated as a path.
+    """
     override = os.environ.get(_MACHINE_KEY_ENV)
     if override:
         return Path(override)

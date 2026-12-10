@@ -140,11 +140,11 @@ let
   );
 
   # ---------------------------------------------------------------------------
-  # 4. Path drift guard. The machine age key path is spelled in three
-  #    independent sources. Each is extracted STRUCTURALLY and the three
-  #    results are compared, so editing any one of them alone fails here.
-  #    (Restating the literal as a search pattern would assert only that the
-  #    string I already typed exists -- the tautology this file exists to avoid.)
+  # 4. Path drift guard. The machine age key path is spelled in more than one
+  #    place. Each spelling is extracted STRUCTURALLY and compared against the
+  #    services.json manifest, so editing one alone fails here. (Restating the
+  #    literal as a search pattern would assert only that the string I already
+  #    typed exists -- the tautology this file exists to avoid.)
   # ---------------------------------------------------------------------------
 
   # The double-quoted runs on a line, extracted structurally. builtins.split
@@ -171,31 +171,9 @@ let
 
   isMachinePath = p: builtins.match ".*/sops/age/machine\\.txt" p != null;
 
-  # Body of a shell function, located by line index rather than by guessing a
-  # closing-brace delimiter. Delimiter splitting was tried first and did NOT
-  # match, which silently pulled the entire remainder of lib.sh into the
-  # extraction and compared dozens of unrelated strings.
-  shellFunctionBody =
-    text: header:
-    let
-      lines = lib.strings.splitString "\n" text;
-      start = indexWhere (l: lib.hasInfix header l) lines;
-      after = lib.lists.drop (start + 1) lines;
-      closing = indexWhere (l: lib.trim l == "}") after;
-    in
-    lib.take closing after;
-
-  # Path drift. The path is no longer spelled in three places: lib.sh and
-  # derive-host-age-key.sh derive it, taking the system root from the
-  # services.json manifest. The one remaining literal is the Nix side, which
-  # is now checked against the manifest instead of against a restated copy of
-  # itself -- so a root change in the manifest is caught here rather than
-  # needing a second edit in a second language.
-  libShText = builtins.readFile ./../../src/scripts/lib/lib.sh;
-  libShFunctionLines = shellFunctionBody libShText "nucleus_machine_age_key_path() {";
-
+  # posix/sops.nix derives the key path from nucleus-roots.nix and passes it to
+  # the derivation script, so the evaluated activation text carries the value.
   deriveScriptText = builtins.readFile ./../../src/scripts/secrets/derive-host-age-key.sh;
-  deriveScriptLines = lib.strings.splitString "\n" deriveScriptText;
 
   # secrets.nix: the two literals in the machineAgeKeyPath binding.
   secretsNixText = builtins.readFile ./../../src/modules/secrets.nix;
@@ -213,6 +191,9 @@ let
   loggingConfig =
     (builtins.fromJSON (builtins.readFile ./../../src/modules/services.json))."$logging";
 
+  nixosMachineKeyPath = "${builtins.dirOf loggingConfig.NixOS.systemLogDir}/sops/age/machine.txt";
+  darwinMachineKeyPath = "${builtins.dirOf loggingConfig.MacBook.systemLogDir}/sops/age/machine.txt";
+
   # step-runner.ps1 is cross-platform and cannot call the shell resolver, so it
   # carries the POSIX roots as literals. Those are the one remaining unguarded
   # duplication, pinned here. The PowerShell source quotes them singly, which
@@ -223,12 +204,10 @@ let
       lib.filter isMachinePath (lib.concatMap singleQuoted (lib.strings.splitString "\n" stepRunnerText))
     )
   );
-  manifestPaths = lib.sort (a: b: a < b) (
-    lib.map (host: "${builtins.dirOf loggingConfig.${host}.systemLogDir}/sops/age/machine.txt") [
-      "MacBook"
-      "NixOS"
-    ]
-  );
+  manifestPaths = lib.sort (a: b: a < b) [
+    darwinMachineKeyPath
+    nixosMachineKeyPath
+  ];
 
   # The Windows suffix is the one duplication left standing, in two PowerShell
   # consumers. It is not shared by a constant because Get-Secret.ps1 is
@@ -340,28 +319,29 @@ let
     assert' (builtins.length secretsNixPaths == 2)
       "the secrets.nix extractor found ${toString (builtins.length secretsNixPaths)} path(s), not 2; a drift guard over two empty lists is a false green";
 
-  # The shell side must keep deriving. Re-introducing a hardcoded platform branch
-  # is the regression these two prevent, and it is silent: such a branch agrees
-  # with secrets.nix until a root changes, then the two disagree invisibly.
-  test_lib_sh_derives_the_root_rather_than_spelling_it =
+  # The wiring can only rot in the activation text: a dropped argument, or a root
+  # that stopped tracking the manifest, shows up here instead of as an unwritable
+  # key during activation. Each platform must carry its own path and not the other
+  # one's, so a swapped root cannot pass.
+  test_posix_activation_passes_the_manifest_machine_key_path =
     assert'
       (
-        lib.hasInfix "nucleus_system_log_dir" (lib.concatStringsSep "\n" libShFunctionLines)
-        && !lib.any (
-          l: lib.hasInfix "/Library/Application Support/nucleus" l || lib.hasInfix "/var/lib/nucleus" l
-        ) libShFunctionLines
+        lib.hasInfix nixosMachineKeyPath nixosActivationText
+        && lib.hasInfix darwinMachineKeyPath darwinActivationText
+        && !lib.hasInfix darwinMachineKeyPath nixosActivationText
+        && !lib.hasInfix nixosMachineKeyPath darwinActivationText
       )
-      "nucleus_machine_age_key_path must take the system root from nucleus_system_log_dir; a hardcoded root in its body is the duplication this replaced";
+      "the evaluated activation must pass the services.json manifest machine age key path to derive-host-age-key.sh; nixos-activation=${nixosActivationText}, darwin-activation=${darwinActivationText}, manifest=${lib.strings.concatStringsSep " | " manifestPaths}";
 
-  # age_dir is still assigned, but from dirname of the shared path -- the
-  # discriminator is the quote-then-slash of a literal, not the name itself.
-  test_derivation_script_uses_the_shared_resolver =
+  # The script must not resolve the path itself. Spelling it there, or branching
+  # on the platform to build it, is how the three-way drift this file guards arose.
+  test_derivation_script_takes_the_path_from_activation =
     assert'
       (
-        lib.hasInfix "nucleus_machine_age_key_path" deriveScriptText
-        && !lib.any (l: lib.hasInfix "age_dir=\"/" l) deriveScriptLines
+        !lib.hasInfix "machine.txt" deriveScriptText
+        && !lib.hasInfix "nucleus_machine_age_key_path" deriveScriptText
       )
-      "derive-host-age-key.sh must build the key path from nucleus_machine_age_key_path; a literal age_dir branch is the duplication this replaced";
+      "derive-host-age-key.sh must take the machine age key path as an argument; a path or a resolver in its body is the duplication this replaced";
 
   # The two Windows consumers must agree on the suffix. Each must also yield
   # exactly one: an extractor that finds nothing makes the comparison below
@@ -389,8 +369,8 @@ let
     test_secrets_nix_matches_the_manifest_root
     test_secrets_nix_path_extraction_is_not_empty
     test_step_runner_posix_paths_match_the_manifest_root
-    test_lib_sh_derives_the_root_rather_than_spelling_it
-    test_derivation_script_uses_the_shared_resolver
+    test_posix_activation_passes_the_manifest_machine_key_path
+    test_derivation_script_takes_the_path_from_activation
     test_windows_suffix_extraction_is_not_empty
     test_windows_suffix_agrees_across_consumers
   ];

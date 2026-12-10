@@ -1,8 +1,7 @@
 """The checkout, the host profile, and the environment knobs the command reads.
 
-The shell entry point resolved all of these at the top of the file: the checkout
-from ``derive_repo_root``, the profile from ``resolve_nucleus_host``, the Ollama
-endpoint from ``services.json`` with an environment override, and the sync
+The command resolves the checkout from ``derive_repo_root``, the host profile, the
+Ollama endpoint from ``services.json`` with an environment override, and the sync
 timings from ``NUCLEUS_AI_SYNC_*``.
 """
 
@@ -101,7 +100,7 @@ def environment(settings: Paths) -> Environment:
 
 
 def _host() -> str:
-    """Return the profile host, as ``resolve_nucleus_host`` chose it."""
+    """Return ``NUCLEUS_HOST`` when set, else the platform's registry host key."""
     override = os.environ.get("NUCLEUS_HOST")
     if override:
         return override

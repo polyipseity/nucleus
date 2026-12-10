@@ -1,9 +1,9 @@
 """Where ``nucleus vm`` finds its checkout, its host, its VM tree, and its guests.
 
-Every resolver mirrors a helper the shell entry point sourced:
-``derive_repo_root``, ``resolve_nucleus_host``, ``vm_prepare_vm_command``'s
-accelerator default, and ``vm_init``'s directory defaults. The values live in one
-frozen record so a subcommand never reads a half-initialized global.
+The resolvers cover ``derive_repo_root``, the host name,
+``vm_prepare_vm_command``'s accelerator default, and ``vm_init``'s directory
+defaults. The values live in one frozen record so a subcommand never reads a
+half-initialized global.
 """
 
 import os
@@ -24,7 +24,7 @@ __all__ = ("Context", "build", "prepare", "prepare_strict")
 """The environment variable that overrides the recorded host name."""
 _HOST_ENV = "NUCLEUS_HOST"
 
-"""The host name ``resolve_nucleus_host`` reports for each platform."""
+"""The registry host key each platform reports."""
 _HOSTS = {"darwin": "MacBook", "linux": "NixOS"}
 
 """The MAC address prefix and port range the identity helpers reserve."""

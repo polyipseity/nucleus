@@ -67,7 +67,10 @@ _CONFIG_RELATIVE = Path(".local") / "state" / "nucleus" / "config.json"
 
 
 def host_name() -> str:
-    """Return the host name the shell's ``resolve_nucleus_host`` reports."""
+    """Return ``NUCLEUS_HOST`` when set, else the registry host name.
+
+    Windows reports ``Unknown``.
+    """
     override = os.environ.get(_HOST_ENV)
     if override:
         return override

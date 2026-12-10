@@ -21,14 +21,21 @@
 let
   isDarwin = pkgs.stdenv.hostPlatform.isDarwin;
   activationBundle = pkgs.callPackage ../lib/script-tree.nix { };
+  nucleusRoots = import ../lib/nucleus-roots.nix { inherit lib pkgs; };
   sopsGroup = "nucleus-sops";
   # darwin: the key belongs to the primary user, so HM reads it directly.
   # NixOS: a root-owned key needs a group so every managed user can read it.
   machineAgeOwnerSpec = if isDarwin then "user:${username}" else "group:${sopsGroup}";
+  # WHY passed in rather than resolved by the script: the SYSTEM root is spelled
+  # once, in nucleus-roots.nix, and secrets.nix reads the same path from the same
+  # place for sops.age.keyFile. Resolving it in the script would derive one fact
+  # twice.
+  machineAgeKeyPath = "${nucleusRoots.nucleusSystemRoot}/sops/age/machine.txt";
   deriveHostAgeKey = ''
     "${activationBundle}/src/scripts/secrets/derive-host-age-key.sh" \
       "${pkgs.ssh-to-age}/bin/ssh-to-age" \
-      "${machineAgeOwnerSpec}"
+      "${machineAgeOwnerSpec}" \
+      "${machineAgeKeyPath}"
   '';
 in
 {

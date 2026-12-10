@@ -61,7 +61,7 @@ _HOST_KEYS: Mapping[Host, str] = {
 
 
 def host_name() -> str:
-    """Return the host name ``resolve_nucleus_host`` reports."""
+    """Return ``NUCLEUS_HOST`` when set, else this platform's registry host key."""
     override = os.environ.get(_HOST_ENV)
     if override:
         return override

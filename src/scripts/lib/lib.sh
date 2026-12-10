@@ -22,19 +22,6 @@ derive_nucleus_user_root() {
 : "${NUCLEUS_USER_ROOT:=$(derive_nucleus_user_root)}"
 export NUCLEUS_USER_ROOT
 
-# Derived from the host SSH key by src/scripts/secrets/derive-host-age-key.sh.
-# Shares the services.json system root with the log dir, so one edit moves both.
-# NUCLEUS_MACHINE_AGE_KEY_FILE is the CI and test override; production never sets
-# it, and an empty value is ignored rather than treated as a path.
-nucleus_machine_age_key_path() {
-  if [ -n "${NUCLEUS_MACHINE_AGE_KEY_FILE:-}" ]; then
-    printf '%s\n' "$NUCLEUS_MACHINE_AGE_KEY_FILE"
-    return 0
-  fi
-  _nmakp_root="$(dirname -- "$(nucleus_system_log_dir)")" || return 1
-  printf '%s\n' "$_nmakp_root/sops/age/machine.txt"
-}
-
 usage_std() {
   _us_name="$1"
   _us_opts="${2:-}"
@@ -281,18 +268,6 @@ derive_repo_root() {
   return 1
 }
 
-resolve_nucleus_host() {
-  if [ -n "${NUCLEUS_HOST:-}" ]; then
-    printf '%s\n' "$NUCLEUS_HOST"
-    return 0
-  fi
-  case "$(uname -s)" in
-  Darwin) printf '%s\n' "MacBook" ;;
-  Linux) printf '%s\n' "NixOS" ;;
-  *) printf '%s\n' "Unknown" ;;
-  esac
-}
-
 merge_nix_config() {
   # WHY: min-free = 0 disables Nix automatic GC for scripted pipelines. On APFS
   # the whole container sets free space, so a full Data volume makes every nix
@@ -382,33 +357,6 @@ sha256_of_file() {
 
   require_command openssl
   openssl dgst -sha256 "$_sof_file" | awk '{ print $2 }'
-}
-
-nucleus_services_json_path() {
-  _nsjp_repo="$(derive_repo_root)" || return 1
-  printf '%s\n' "$_nsjp_repo/src/modules/services.json"
-}
-
-# The SYSTEM template is the only one the shell still reads; nucleus-logs and
-# the other Python commands resolve both roots from services.json themselves.
-nucleus_log_path_from_json() {
-  _nlpfj_field="$1"
-
-  if [ "$_nlpfj_field" = systemLogDir ] && [ -n "${NUCLEUS_SYSTEM_LOG_DIR:-}" ]; then
-    printf '%s\n' "$NUCLEUS_SYSTEM_LOG_DIR"
-    return 0
-  fi
-
-  require_command jq
-  _nlpfj_json="$(nucleus_services_json_path)" || return 1
-  _nlpfj_host="$(resolve_nucleus_host)"
-  _nlpfj_template="$(jq -r --arg h "$_nlpfj_host" --arg f "$_nlpfj_field" '.["$logging"][$h][$f] // empty' "$_nlpfj_json")"
-  [ -n "$_nlpfj_template" ] || return 1
-  printf '%s\n' "$_nlpfj_template"
-}
-
-nucleus_system_log_dir() {
-  nucleus_log_path_from_json systemLogDir
 }
 
 # Copy-truncate keeps the inode, so open launchd/systemd descriptors stay valid.

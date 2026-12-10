@@ -1,9 +1,10 @@
 """Where ``nucleus cloud`` finds its host, its checkout, its roots, and its user.
 
-Every resolver mirrors a helper the shell entry point sourced:
-``resolve_nucleus_host``, ``derive_repo_root``, and ``id -un``. The log-root reader duplicates :mod:`nucleus_svc.context` and
-:mod:`nucleus_logs.context` for the same reason those duplicate each other:
-hoisting one into :mod:`nucleus.core` is a later slice.
+The resolvers here cover the host name, the checkout from ``derive_repo_root``,
+``id -un``, and the log root. The log-root reader duplicates
+:mod:`nucleus_svc.context` and :mod:`nucleus_logs.context` for the same reason
+those duplicate each other: hoisting one into :mod:`nucleus.core` is a later
+slice.
 """
 
 import os
@@ -48,7 +49,7 @@ _HOST_KEYS: Mapping[str, str] = {
 
 
 def host_name() -> str:
-    """Return the host name ``resolve_nucleus_host`` reports."""
+    """Return ``NUCLEUS_HOST`` when set, else this platform's registry host key."""
     override = os.environ.get(_HOST_ENV)
     if override:
         return override

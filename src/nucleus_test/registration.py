@@ -140,8 +140,7 @@ def registered() -> tuple[Step[RunContext], ...]:
 def machine_key_path() -> Path:
     """Return the machine age key path, honouring the CI override.
 
-    This is ``nucleus_machine_age_key_path`` from ``src/scripts/lib/lib.sh``:
-    the override wins, and an empty value is ignored rather than read as a path.
+    The override wins, and an empty value is ignored rather than read as a path.
     """
     override = os.environ.get(_MACHINE_KEY_ENV)
     if override and current_host() is not Host.WINDOWS:

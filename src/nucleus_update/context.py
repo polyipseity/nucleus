@@ -1,10 +1,9 @@
 """Where ``nucleus update`` reads its host, roots, ages, and pinned paths.
 
-Every resolver here mirrors a helper ``scripts/update.sh`` sourced from
-``src/scripts/lib/lib.sh``: ``derive_repo_root``, ``resolve_nucleus_host``,
-``merge_nix_config``, the release-age lookups, the flake-input pin, and the
-Ollama endpoint. ``export_environment`` reproduces the one variable ``lib.sh``
-exports and the verification probes read.
+Every resolver here covers a value ``scripts/update.sh`` reads:
+``derive_repo_root``, the host name, ``merge_nix_config``, the release-age
+lookups, the flake-input pin, and the Ollama endpoint. ``export_environment``
+reproduces the one variable ``lib.sh`` exports and the verification probes read.
 """
 
 import hashlib
@@ -81,7 +80,7 @@ _DEFAULT_RELEASE_AGE = 432000
 """The default Ollama endpoint when the service registry names none."""
 _DEFAULT_OLLAMA_HOST = "127.0.0.1:11434"
 
-"""The host keys ``resolve_nucleus_host`` maps ``uname -s`` to."""
+"""The host keys the service registry uses, keyed by ``sys.platform``."""
 _HOST_KEYS: Mapping[str, str] = {"darwin": "MacBook", "linux": "NixOS"}
 
 
@@ -94,7 +93,7 @@ def repository_root() -> Path:
 
 
 def host_name() -> str:
-    """Return the host name ``resolve_nucleus_host`` reports."""
+    """Return ``NUCLEUS_HOST`` when set, else this platform's registry host key."""
     override = os.environ.get(_HOST_ENV)
     if override:
         return override

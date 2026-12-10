@@ -1,11 +1,9 @@
 """Where ``nucleus logs`` finds its host, its log roots, and its rotation knobs.
 
-Every resolver mirrors a helper ``src/scripts/lib/lib.sh`` exports to the shell
-entry point: ``resolve_nucleus_host``, ``nucleus_system_log_dir``, and the
-``logs_schema_default`` reader in
-``scripts/logs.sh``. ``nucleus_gc.context`` holds the same registry resolvers
-for the GC pipeline; hoisting them into :mod:`nucleus.core` is a later slice, so
-this module reads ``src/modules/services.json`` directly.
+Every resolver here covers the host name, the log roots, and the rotation defaults
+the services schema supplies. ``nucleus_gc.context`` holds the same registry
+resolvers for the GC pipeline; hoisting them into :mod:`nucleus.core` is a later
+slice, so this module reads ``src/modules/services.json`` directly.
 """
 
 import os
@@ -53,7 +51,7 @@ _LOGGING_PATH = ("definitions", "loggingEntry", "properties")
 
 
 def host_name() -> str:
-    """Return the host name ``resolve_nucleus_host`` reports."""
+    """Return ``NUCLEUS_HOST`` when set, else this platform's registry host key."""
     override = os.environ.get(_HOST_ENV)
     if override:
         return override
@@ -141,11 +139,10 @@ def _schema_value(schema: Path, field: str) -> jsonio.JSON:
 def _registry_log_root(field: str) -> Path:
     """Return the registry's ``field`` for this host.
 
-    WHY every field expands: ``nucleus_log_path_from_json`` expanded only the
-    USER template on POSIX because every POSIX SYSTEM template is already
-    absolute. The Windows templates carry ``%ENV%`` in both fields, so both
-    expand there (``Expand-NucleusLogPathTemplate`` in
-    ``Invoke-LogManagement.ps1`` does the same).
+    WHY every field expands: every POSIX SYSTEM template is already absolute, so
+    only the Windows templates need expansion, and those carry ``%ENV%`` in both
+    fields (``Expand-NucleusLogPathTemplate`` in ``Invoke-LogManagement.ps1`` does
+    the same).
     """
     root = repository_root()
     document = jsonio.read(root / "src" / "modules" / "services.json")
