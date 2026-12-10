@@ -74,7 +74,8 @@ def test_the_analyser_runs_over_the_tracked_files_with_the_test_settings(
         "-NonInteractive",
         "-File",
     )
-    assert calls[1][5].endswith("/nucleus/core/scripts/pssa.ps1")
+    assert Path(calls[1][5]).name == "pssa.ps1"
+    assert not Path(calls[1][5]).exists()
     assert calls[1][6:8] == (
         "-Settings",
         str(tmp_path / "scripts/test-PSScriptAnalyzerSettings.psd1"),

@@ -1,7 +1,7 @@
 ---
 description: "Use when adding, renaming, or reviewing nucleus command-surface entries (flake apps, scripts/*.sh/.ps1, or subcommand dispatch). Covers the canonical command set, the no-new-single-purpose-command rule, internal-invocation policy, Windows parity, completion generation, and the agent-host-shell wrapper location."
 name: "Nucleus Command Surface"
-applyTo: "src/flake.nix, scripts/**/*.sh, scripts/**/*.ps1, src/scripts/**/*.sh, src/scripts/completions/**, src/modules/shell/default.nix"
+applyTo: "src/flake.nix, scripts/**/*.sh, scripts/**/*.ps1, src/scripts/**/*.sh, src/nucleus_check/completions/**, src/modules/shell/default.nix"
 ---
 
 # Nucleus command surface
@@ -36,7 +36,7 @@ Windows provisioning self-elevates through `RunAs`, so writing to `%ProgramData%
 
 ## Completions
 
-`nucleus_check.completions.generate` writes the zsh completions from `src/modules/completions/nucleus-cli-spec.json`, and `gen-completions.ps1` writes the PowerShell flag inventory from the same spec, against the command list in `src/modules/completions/nucleus-apps.json`. Regenerate the manifest and committed completion artifacts after a command-surface change; step `10-completions-fresh` and the nix-capable flake/generated-artifact checks fail on drift. Never hand-edit generated files.
+`nucleus_check.completions.generate` writes both generated regions from `src/modules/completions/nucleus-cli-spec.json`, against the command list in `src/modules/completions/nucleus-apps.json`: the zsh completions and the PowerShell flag inventory in `src/scripts/shell/profile.ps1`. Regenerate the manifest and committed completion artifacts after a command-surface change; step `10-completions-fresh` and the nix-capable flake/generated-artifact checks fail on drift. Never hand-edit generated files.
 
 ## Agent host wrapper
 

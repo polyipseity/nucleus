@@ -27,6 +27,7 @@ from nucleus.core import fs, jsonio, process
 from nucleus.core.jsonio import JSON
 from nucleus.core.process import Completed
 from nucleus_check import report
+from nucleus_check.completions import generate
 from nucleus_check.registration import StepContext
 
 """Public API of this module."""
@@ -341,7 +342,7 @@ def _inventories(context: StepContext, windows: tuple[str, ...]) -> bool:
                 "src/scripts/shell/profile.ps1",
             )
             return False
-        pascal = _pascal_case(command)
+        pascal = generate.pascal_case(command)
         # WHY require the DEFINITION: the completer body names the same
         # variable, so a match anywhere in the file went green with nothing
         # defining it.
@@ -540,11 +541,6 @@ def _provider_commands(text: str) -> tuple[str, ...]:
         if matches:
             found.add(line[matches[-1].end() :])
     return tuple(sorted(found))
-
-
-def _pascal_case(name: str) -> str:
-    """Return the ``$nucleus<Cmd>Flags`` spelling the profile's generator emits."""
-    return "".join(part[:1].upper() + part[1:] for part in name.split("-"))
 
 
 def _drift(context: StepContext) -> bool:

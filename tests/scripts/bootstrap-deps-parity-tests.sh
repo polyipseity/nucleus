@@ -361,15 +361,9 @@ else
   assert_fail "CI opts in to check-only deps on both hosts" "missing flag in bootstrap steps"
 fi
 if python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from nucleus_check.completions.generate import main; raise SystemExit(main(tuple(sys.argv[2:])))' "$REPO_ROOT/src" --check >"$tmp/completions.out" 2>&1; then
-  assert_pass "generated zsh completions match the updated CLI spec"
+  assert_pass "generated completions and profile flag inventory match the updated CLI spec"
 else
-  assert_fail "generated zsh completions match the updated CLI spec" "$(head -c 200 "$tmp/completions.out")"
-fi
-if NUCLEUS_REPO_ROOT="$REPO_ROOT" pwsh -NoLogo -NoProfile -NonInteractive -File \
-  "$REPO_ROOT/src/scripts/completions/gen-completions.ps1" -Check >"$tmp/ps-completions.out" 2>&1; then
-  assert_pass "generated PowerShell flag inventory matches the updated CLI spec"
-else
-  assert_fail "generated PowerShell flag inventory matches the updated CLI spec" "$(head -c 200 "$tmp/ps-completions.out")"
+  assert_fail "generated completions and profile flag inventory match the updated CLI spec" "$(head -c 200 "$tmp/completions.out")"
 fi
 
 section 6 "dry-run PATH probe: no check-only install without the flag"

@@ -90,7 +90,6 @@ def run(context: StepContext, paths: tuple[str, ...]) -> int:
 _ACTIVATION_DIRS = (
     "src/scripts/agents",
     "src/scripts/ai",
-    "src/scripts/completions",
     "src/scripts/configs",
     "src/scripts/editors",
     "src/scripts/integrations",

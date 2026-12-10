@@ -160,7 +160,7 @@ def test_analyse_splits_the_sorted_files_round_robin(
     seen: list[tuple[str, ...]] = []
 
     def fake_slice(
-        _context: _Context, _settings: Path, paths: Sequence[Path]
+        _context: _Context, _settings: Path, paths: Sequence[Path], _engine: Path
     ) -> tuple[pssa.Diagnostic, ...]:
         """Record the slice and answer with no findings."""
         seen.append(tuple(path.name for path in paths))
@@ -183,7 +183,7 @@ def test_analyse_deduplicates_and_sorts_before_the_split(
     seen: list[tuple[Path, ...]] = []
 
     def fake_slice(
-        _context: _Context, _settings: Path, paths: Sequence[Path]
+        _context: _Context, _settings: Path, paths: Sequence[Path], _engine: Path
     ) -> tuple[pssa.Diagnostic, ...]:
         """Record the slice and answer with no findings."""
         seen.append(tuple(paths))
@@ -208,7 +208,7 @@ def test_analyse_sorts_the_merged_findings(
     second = pssa.Diagnostic("/a.ps1", 4, 1, "Warning", "first")
 
     def fake_slice(
-        _context: _Context, _settings: Path, _paths: Sequence[Path]
+        _context: _Context, _settings: Path, _paths: Sequence[Path], _engine: Path
     ) -> tuple[pssa.Diagnostic, ...]:
         """Answer with the two findings in the reverse of their report order."""
         return (first, second)
@@ -293,6 +293,48 @@ def test_analyse_raises_on_a_malformed_entry(
         pssa.analyse(
             _Context(tmp_path), (tmp_path / "a.ps1",), settings=tmp_path / "s.psd1"
         )
+
+
+def test_the_engine_is_written_for_the_run_and_removed_afterwards(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The engine exists as a real file while a worker runs, and as nothing after."""
+    written: list[Path] = []
+    contents: list[str] = []
+
+    def fake_run(
+        argv: Sequence[str], **_options: Mapping[str, str] | Path | float | bool | None
+    ) -> Completed:
+        """Read the engine the driver just generated and answer with no findings."""
+        engine = Path(argv[5])
+        written.append(engine)
+        contents.append(engine.read_text(encoding="utf-8"))
+        return Completed(argv=tuple(argv), returncode=0, stdout="[]", stderr="")
+
+    monkeypatch.setattr(process, "run", fake_run)
+
+    pssa.analyse(
+        _Context(tmp_path), (tmp_path / "a.ps1",), settings=tmp_path / "s.psd1"
+    )
+
+    assert len(written) == 1
+    assert written[0].name == pssa._ENGINE_NAME
+    assert "Invoke-ScriptAnalyzer" in contents[0]
+    assert not written[0].exists()
+    assert tmp_path not in written[0].parents
+
+
+def test_a_failed_engine_write_is_an_analyzer_error(tmp_path: Path) -> None:
+    """A directory that cannot take the engine is reported, never raised raw."""
+    with pytest.raises(pssa.PssaError, match="cannot write the analyzer engine"):
+        pssa._engine(tmp_path / "gone")
+
+
+def test_the_tree_holds_no_engine_script() -> None:
+    """The engine is module text, so no ``scripts`` directory sits beside it."""
+    assert not (
+        Path(__file__).resolve().parents[3] / "src/nucleus/core/scripts"
+    ).exists()
 
 
 def test_the_engine_finds_a_real_analyzer_finding(tmp_path: Path) -> None:

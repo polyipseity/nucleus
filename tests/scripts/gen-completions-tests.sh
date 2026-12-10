@@ -7,11 +7,10 @@
 # command's subcommand list: the CLI spec, the generated zsh table, and the
 # profile.ps1 completer array must name the same verbs.
 #
-# Also guards the PowerShell twin (src/scripts/completions/gen-completions.ps1):
-# its command list matches the canonical set, every Register-ArgumentCompleter
-# target in profile.ps1 is a canonical command, every flag inventory the profile
-# references is defined in it, and the generated utils inventory matches the zsh
-# flag set.
+# Also guards the generator's second region, the flag inventory in profile.ps1:
+# every Register-ArgumentCompleter target in profile.ps1 is a canonical command,
+# every flag inventory the profile references is defined in it, and the generated
+# utils inventory matches the zsh flag set.
 
 set -euo pipefail
 
@@ -22,12 +21,10 @@ REPO_ROOT="$(CDPATH='' cd -- "$SCRIPT_DIR/../.." && pwd -P)"
 
 cd "$REPO_ROOT"
 
-require_command pwsh "gen-completions: PowerShell generator (profile.ps1 completer inventory)"
 require_command zsh "gen-completions: zsh parses the generated completions"
 
 _COMPLETIONS_DIR="src/modules/completions/zsh"
-# The PowerShell-side generated artifacts these tests cross-check.
-_ps_gen_script="src/scripts/completions/gen-completions.ps1"
+# The profile region the same generator writes.
 _profile_ps1="src/scripts/shell/profile.ps1"
 
 # The canonical nucleus-* command set comes from the committed manifest.
@@ -51,7 +48,7 @@ else
   assert_fail "gen-completions: nucleus command manifest matches flake derivation" "manifest differs from ./src#nucleus-apps"
 fi
 
-# Marker for the no-touch assertion (case 14): plain mktemp, outside the tracked
+# Marker for the no-touch assertion (case 13): plain mktemp, outside the tracked
 # tree, timestamped before anything in the suite can generate. The one-second
 # buffer keeps a same-second write from sharing the marker's timestamp and
 # escaping find -newer on a one-second-granularity filesystem. The manifest
@@ -79,9 +76,10 @@ raise SystemExit(generate.main(tuple(sys.argv[3:])))
 ' "$REPO_ROOT/src" "$_root" "$@"
 }
 
-# 1. Idempotency via --check: it regenerates into a temp dir and exits 0 only
-#    when every generated file matches the tracked tree byte-for-byte, which is
-#    the same invocation check step 10 runs, and it never writes the real tree.
+# 1. Idempotency via --check: it regenerates in memory and exits 0 only
+#    when every generated file and the profile flag inventory match the tracked
+#    tree byte-for-byte, which is the same invocation check step 10 runs, and it
+#    never writes the real tree.
 _tmp_stub_repo="$(mktemp -d)"
 trap 'rm -rf "$_tree_marker" "$_tmp_stub_repo"' EXIT
 if _gen "$REPO_ROOT" --check >/dev/null 2>&1; then
@@ -239,7 +237,11 @@ fi
 #     spec-driven generator. Subcommand descriptions are emitted inside
 #     single-quoted zsh array elements and escaped by the generator.
 _fx_repo="$_tmp_stub_repo/repo"
-mkdir -p "$_fx_repo/src/modules/completions" "$_fx_repo/scripts"
+mkdir -p "$_fx_repo/src/modules/completions" "$_fx_repo/src/scripts/shell" "$_fx_repo/scripts"
+cat >"$_fx_repo/src/scripts/shell/profile.ps1" <<'EOF'
+# --- BEGIN GENERATED completer flag inventory ---
+# --- END GENERATED ---
+EOF
 for _cmd in "${_NUCLEUS_COMMANDS[@]}"; do
   _stub_dir="$_fx_repo/scripts"
   mkdir -p "$_stub_dir"
@@ -311,20 +313,7 @@ else
   fi
 fi
 
-# 10. The PowerShell twin's command list must be the canonical set. It is the
-#     list that decides which $nucleus<Cmd>Flags inventories exist, so a command
-#     missing here loses its flag completion silently.
-_ps_commands="$(pwsh -NoLogo -NoProfile -NonInteractive -File "$_ps_gen_script" -ListCommands | tr -d '\r' | LC_ALL=C sort)"
-# The PowerShell twin derives the Windows command list from the flake via
-# gen-completions.ps1 -ListCommands (excluding POSIX-only daemon entry points).
-_expected_commands="$(printf '%s\n' "${_NUCLEUS_COMMANDS[@]}" | LC_ALL=C sort)"
-if [ "$_ps_commands" = "$_expected_commands" ]; then
-  assert_pass "gen-completions.ps1: command list matches the canonical set"
-else
-  assert_fail "gen-completions.ps1: command list" "ps-only: $(comm -13 <(printf '%s\n' "$_expected_commands") <(printf '%s\n' "$_ps_commands") | tr '\n' ' ')|missing: $(comm -23 <(printf '%s\n' "$_expected_commands") <(printf '%s\n' "$_ps_commands") | tr '\n' ' ')"
-fi
-
-# 11. Every flag inventory profile.ps1 REFERENCES must be DEFINED in it. The
+# 10. Every flag inventory profile.ps1 REFERENCES must be DEFINED in it. The
 #     generated region is the only definition site, so a completer naming a
 #     variable the generator no longer emits completes nothing at all. This is
 #     the exact shipped regression: the utils completer existed while the
@@ -346,7 +335,10 @@ else
   assert_fail "profile.ps1: referenced flag inventories" "nothing defines: ${_undefined_vars:-<no $nucleus*Flags references found>}"
 fi
 
-# 12. Every completer entry targets a canonical command: a registration for a
+# The canonical command set, sorted, as the profile's completers must name it.
+_expected_commands="$(printf '%s\n' "${_NUCLEUS_COMMANDS[@]}" | LC_ALL=C sort)"
+
+# 11. Every completer entry targets a canonical command: a registration for a
 #     command that is not part of the nucleus surface is dead code that can also
 #     reference an inventory nothing defines.
 _targets="$(grep -oE '^Register-ArgumentCompleter -CommandName nucleus-[a-z0-9-]+' "$_profile_ps1" | awk '{print $3}' | sed 's/^nucleus-//' | LC_ALL=C sort -u || true)"
@@ -356,7 +348,7 @@ else
   assert_fail "profile.ps1: completer targets" "extra: $(comm -23 <(printf '%s\n' "$_targets") <(printf '%s\n' "$_expected_commands") | tr '\n' ' ')|missing: $(comm -13 <(printf '%s\n' "$_targets") <(printf '%s\n' "$_expected_commands") | tr '\n' ' ')"
 fi
 
-# 13. PowerShell/zsh flag parity for nucleus-utils: the two generators must
+# 12. PowerShell/zsh flag parity for nucleus-utils: the two generators must
 #     describe the same flag set, or a flag completes on one platform and not the
 #     other. Only utils is pinned -- the other commands' zsh files carry flags the
 #     pwsh inventory does not derive, so they are not parity-comparable here.
@@ -370,7 +362,7 @@ else
   assert_fail "gen-completions: nucleus-utils pwsh/zsh flag parity" "pwsh-only: $(comm -23 <(printf '%s\n' "$_ps_utils_flags") <(printf '%s\n' "$_zsh_utils_flags") | tr '\n' ' ')|zsh-only: $(comm -13 <(printf '%s\n' "$_ps_utils_flags") <(printf '%s\n' "$_zsh_utils_flags") | tr '\n' ' ')"
 fi
 
-# 14. A test run must not touch the tracked completions tree at all. Content
+# 13. A test run must not touch the tracked completions tree at all. Content
 #     equality cannot see this: rewriting a file with identical bytes replaces
 #     its inode and mtime, so only metadata shows that the suite wrote there,
 #     and a deletion leaves no file for -newer to see, so the manifest captured
@@ -384,7 +376,7 @@ else
   assert_fail "gen-completions: tracked tree untouched" "files rewritten during the run: ${_moved_files:-none}|files deleted during the run: ${_deleted_files:-none}"
 fi
 
-# 15. Each command's subcommand list answers to one surface, and --check cannot
+# 14. Each command's subcommand list answers to one surface, and --check cannot
 #     prove either: it compares the tracked file with the generator, so a label
 #     that vanished from both would stay green.
 #
@@ -571,9 +563,13 @@ else
     "spec: [${_logs_spec//$'\n'/ }]|zsh: [${_logs_zsh//$'\n'/ }]|profile.ps1: [${_logs_profile//$'\n'/ }]"
 fi
 
-# 15b. E2: every schema valueSource token has a generator arm (representative coverage).
+# 14b. E2: every schema valueSource token has a generator arm (representative coverage).
 _prov_repo="$(mktemp -d)"
-mkdir -p "$_prov_repo/src/modules/completions" "$_prov_repo/scripts"
+mkdir -p "$_prov_repo/src/modules/completions" "$_prov_repo/src/scripts/shell" "$_prov_repo/scripts"
+cat >"$_prov_repo/src/scripts/shell/profile.ps1" <<'EOF'
+# --- BEGIN GENERATED completer flag inventory ---
+# --- END GENERATED ---
+EOF
 for _cmd in "${_NUCLEUS_COMMANDS[@]}"; do
   _stub_dir="$_prov_repo/scripts"
   mkdir -p "$_stub_dir"
@@ -655,7 +651,7 @@ else
 fi
 rm -rf "$_prov_repo"
 
-# 16. A temporary 15th mkNucleusApps-derived command must make freshness fail
+# 15. A temporary 15th mkNucleusApps-derived command must make freshness fail
 #     naming the missing completion, so new registry entries cannot ship without
 #     generated zsh coverage.
 _extra_repo="$(mktemp -d)"
@@ -689,7 +685,7 @@ else
 fi
 rm -rf "$_extra_repo"
 
-# 17. Platform-scoped flags: a flag annotated ["posix"] is absent from the pwsh
+# 16. Platform-scoped flags: a flag annotated ["posix"] is absent from the pwsh
 #     inventory and present in the zsh one; passing it on Windows errors, and on
 #     POSIX a windows-only flag errors (same mechanism).
 _platform_repo="$(mktemp -d)"
@@ -737,16 +733,14 @@ else
   assert_fail "gen-completions: posix-only flag present in zsh, windows-only absent" "rc=$_platform_zsh_rc posix=$(grep -cF -- '--posix-only' "$_platform_zsh" 2>/dev/null || echo 0) windows=$(grep -cF -- '--windows-only' "$_platform_zsh" 2>/dev/null || echo 0)"
 fi
 
-_platform_pwsh_rc=0
-NUCLEUS_REPO_ROOT="$_platform_repo" pwsh -NoLogo -NoProfile -NonInteractive -File "$REPO_ROOT/$_ps_gen_script" >/dev/null 2>&1 || _platform_pwsh_rc=$?
 _platform_profile="$_platform_repo/src/scripts/shell/profile.ps1"
-if [ "$_platform_pwsh_rc" -eq 0 ] &&
+if [ "$_platform_zsh_rc" -eq 0 ] &&
   ! grep -qF -- '--posix-only' "$_platform_profile" &&
   grep -qF -- '--windows-only' "$_platform_profile" &&
   grep -qF -- '--both' "$_platform_profile"; then
   assert_pass "gen-completions: posix-only flag absent from pwsh inventory, windows-only present"
 else
-  assert_fail "gen-completions: posix-only flag absent from pwsh inventory, windows-only present" "rc=$_platform_pwsh_rc posix=$(grep -cF -- '--posix-only' "$_platform_profile" 2>/dev/null || echo 0) windows=$(grep -cF -- '--windows-only' "$_platform_profile" 2>/dev/null || echo 0)"
+  assert_fail "gen-completions: posix-only flag absent from pwsh inventory, windows-only present" "rc=$_platform_zsh_rc posix=$(grep -cF -- '--posix-only' "$_platform_profile" 2>/dev/null || echo 0) windows=$(grep -cF -- '--windows-only' "$_platform_profile" 2>/dev/null || echo 0)"
 fi
 
 rm -rf "$_platform_repo"

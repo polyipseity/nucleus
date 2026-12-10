@@ -131,7 +131,7 @@ in
       "${sudoCommand}"
   '';
 
-  # Needed by Invoke-ScriptAnalyzer in src/nucleus/core/scripts/pssa.ps1.
+  # Needed by Invoke-ScriptAnalyzer in src/nucleus/core/pssa.py.
   home.activation.installPwshScriptAnalyzer = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
     "${nucleusApps.nucleus-packages}/bin/nucleus-packages install-pwsh-module" \
       "${pkgs.powershell}/bin/pwsh" \
