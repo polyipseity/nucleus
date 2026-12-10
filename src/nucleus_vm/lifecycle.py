@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import NoReturn
 
 from nucleus.core import process
-from nucleus_vm import console, context, manifest, tools
+from nucleus_vm import android_qemu, console, context, manifest, tools
 from nucleus_vm.manifest import Vm
 from nucleus_vm.options import Options
 
@@ -40,7 +40,7 @@ def start(options: Options) -> NoReturn:
             tools.require("virsh")
             _exec(("virsh", "start", vm.id))
         case "win32":
-            _start_windows(resolved, vm.id)
+            _start_windows(resolved, vm)
         case other:
             console.error(f"cannot start '{vm.id}' on platform {other}")
 
@@ -123,12 +123,19 @@ def _stop_linux(vm_id: str) -> None:
     _exec(("virsh", "destroy", vm_id))
 
 
-def _start_windows(resolved: context.Context, vm_id: str) -> NoReturn:
-    """Run the generated PowerShell start script, or name the path it should be at."""
-    script = resolved.scripts_dir / f"start-{vm_id}.ps1"
+def _start_windows(resolved: context.Context, vm: Vm) -> NoReturn:
+    """Start an Android guest under QEMU, or run its generated start script.
+
+    An Android guest's QEMU argument list is Python's, so its generated script
+    only delegates back here and would start a second nucleus run.
+    """
+    if vm.type == "Android":
+        console.say(f"starting Android VM '{vm.id}' under QEMU...")
+        _exec(android_qemu.arguments(vm, vm_dir=resolved.vm_dir))
+    script = resolved.scripts_dir / f"start-{vm.id}.ps1"
     if script.is_file():
         _exec(("pwsh", "-File", str(script)))
-    console.error(f"cannot start '{vm_id}': no start script at {script}")
+    console.error(f"cannot start '{vm.id}': no start script at {script}")
 
 
 def _stop_windows(resolved: context.Context, vm_id: str) -> NoReturn:

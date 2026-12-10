@@ -96,7 +96,6 @@ _ACTIVATION_DIRS = (
     "src/scripts/secrets",
     "src/scripts/services",
     "src/scripts/shell",
-    "src/scripts/vms",
 )
 
 """The library whose function names a candidate file may call by bare name."""

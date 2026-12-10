@@ -28,9 +28,9 @@ A new exclusion needs a category id, tier, and `# ref:`.
 | --- | --- | --- | --- | --- | --- |
 | B1 | `repo_policy_pattern.py` | `vendor/`, `configs/` | T3 | Structural invariants | Quarterly |
 | B2 | `code_formatting.py` | `vendor/` | T3 | Speed; secrets by gitignore | Quarterly |
-| B3 | `schema_validation.py` | `vendor/` | T3 | Speed; secrets by gitignore + Select-GitIgnored | Quarterly |
-| B6 | `repo_policy_pattern.py`, `repo_policy_data.py` | `vendor/` | T3 | Supplemented by Select-GitIgnored | Quarterly |
-| B7 | `step-runner.sh`, `.ps1` | `vendor/` | T3 | Supplemented by filter_gitignored/Select-GitIgnored | Quarterly |
+| B3 | `schema_validation.py` | `vendor/` | T3 | Speed; secrets by gitignore + `Tree.gitignored` | Quarterly |
+| B6 | `repo_policy_pattern.py`, `repo_policy_data.py` | `vendor/` | T3 | Supplemented by `Tree.gitignored` | Quarterly |
+| B7 | `src/nucleus/core/tree.py` | `vendor/` | T3 | Supplemented by `Tree.gitignored` | Quarterly |
 | B8 | `cleanup-nix-build-artifacts.sh` | `vendor/` | T3 | Structural | Quarterly |
 
 ### Category C: content pattern (grep -v)

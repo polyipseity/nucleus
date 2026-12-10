@@ -24,10 +24,6 @@ let
   overlay = (import ./lib/users-overlay.nix { inherit lib; }).mkUserOverlay {
     inherit effectiveUsername repoRoot;
   };
-  clawhubManifestRelativePath = overlay.toRepoRelPath (
-    overlay.selectFile "agents" "clawhub-skills.json"
-  );
-
   managedPaths = import ./lib/managed-paths.nix { inherit pkgs; };
   sopsUtils = import ./lib/sops-utils.nix;
   litellmMasterKeyPath = sopsUtils.systemSecretPath "env_litellm_master_key";
@@ -246,12 +242,9 @@ in
     # Why after installBunPackages: ClawHub arrives with it. Skill sync is
     # additive, so a missing skill is not a failed system state.
     syncClawhubSkills = lib.hm.dag.entryAfter [ "installBunPackages" ] ''
-      "${activationBundle}/src/scripts/agents/sync-clawhub-skills.sh" \
-        "${pkgs.jq}/bin/jq" \
-        "${managedPaths.toShellPrependGuard}" \
-        "${managedPaths.toShellAppendGuard}" \
-        "${clawhubManifestRelativePath}" \
-        "$HOME/${builtins.elemAt managedPaths.pathComponents.append 0}/clawhub"
+      PATH="${managedPaths.toShellPrependGuard}$PATH${managedPaths.toShellAppendGuard}" \
+        "${nucleusApps.nucleus-utils}/bin/nucleus-utils" skills clawhub \
+          "${repoRoot}" "${effectiveUsername}"
     '';
 
     # builtins.fetchGit checks the pinned rev out into the store at build time;

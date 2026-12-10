@@ -183,7 +183,6 @@ def _unpack_descriptor(
         vm,
         resolved.vm_dir,
         resolved.templates_dir,
-        resolved.repo_root,
         host_kind=host_kind,
         machine=machine,
         qemu_system=scripts.qemu_system(machine),

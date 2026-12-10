@@ -11,11 +11,12 @@ import shutil
 import sys
 import time
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import replace
 from pathlib import Path
 from typing import cast
 
 import nucleus
-from nucleus.core import dev_repos, jsonio, output, process, user_overlay
+from nucleus.core import dev_repos, jsonio, output, process, skills, user_overlay
 from nucleus.core.jsonio import JSON
 from nucleus_integrations import autostart, menu_bar
 from nucleus_svc import health_records
@@ -56,7 +57,6 @@ from nucleus_windows import (
     setup_source_build,
     setup_uv,
     shell_profile,
-    skill_manifests,
     small,
     superpowers,
     symlink_manifest,
@@ -1155,16 +1155,23 @@ def skills_main(argv: Sequence[str]) -> int:
         return 2
     extra = parsed.get("--extra-skills-source")
     try:
-        skill_manifests.committed_skills(
-            skill_manifests.skills_dir(),
-            skill_manifests.sources(
+        skills.committed_skills(
+            skills.skills_dir(),
+            skills.sources(
                 parsed["--user"], Path(parsed["--repo-root"]), (extra,) if extra else ()
             ),
             enabled=_flag(parsed["--enabled"]),
+            # WHY the ACL pair: a Windows symlink has no write bit to clear, so
+            # delete protection there is a deny entry on the link itself.
+            effects=replace(
+                skills.default_effects(),
+                remove_protection=small.remove_delete_protection,
+                set_protection=small.set_delete_protection,
+            ),
         )
     except (
         user_overlay.ConfigResolveError,
-        skill_manifests.SkillsError,
+        skills.SkillsError,
     ) as error:
         _error(str(error))
         return 1
@@ -1177,16 +1184,14 @@ def clawhub_skills_main(argv: Sequence[str]) -> int:
     if parsed is None:
         return 2
     try:
-        skill_manifests.clawhub_skills(
-            skill_manifests.skills_dir(),
-            skill_manifests.manifest_path(
-                parsed["--user"], Path(parsed["--repo-root"])
-            ),
+        skills.clawhub_skills(
+            skills.skills_dir(),
+            skills.manifest_path(parsed["--user"], Path(parsed["--repo-root"])),
             enabled=_flag(parsed["--enabled"]),
         )
     except (
         user_overlay.ConfigResolveError,
-        skill_manifests.ClawHubError,
+        skills.ClawHubError,
     ) as error:
         _error(str(error))
         return 1

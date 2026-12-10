@@ -7,13 +7,14 @@ __all__ = (
     "DEV_REPOS",
     "HARNESS",
     "SECRETS",
+    "SKILLS",
     "SYMLINKS",
     "USER_CONFIG",
     "WALLPAPER",
 )
 
 """Top-level help: the subcommand surface, the presets, and the shared options."""
-COMMAND = """usage: nucleus utils optimize-pdf [--preset <name>] [--rm-bak] <file>... | strip-metadata [--rm-bak] [--dialog] <file>... | copy-to-clipboard | dev-repos <verb> [args...] | harness <verb> [args...] | hermes-backup {full|quick} | install-zsh-completions <bin>... <dir> | secrets <verb> [args...] | symlinks <verb> [args...] | user-config <verb> [args...] | wallpaper <verb> [args...]
+COMMAND = """usage: nucleus utils optimize-pdf [--preset <name>] [--rm-bak] <file>... | strip-metadata [--rm-bak] [--dialog] <file>... | copy-to-clipboard | dev-repos <verb> [args...] | harness <verb> [args...] | hermes-backup {full|quick} | install-zsh-completions <bin>... <dir> | secrets <verb> [args...] | skills <verb> [args...] | symlinks <verb> [args...] | user-config <verb> [args...] | wallpaper <verb> [args...]
   Grouped nucleus user utilities. optimize-pdf/strip-metadata process files; copy-to-clipboard
   copies stdin to the system clipboard through one backend choice; dev-repos provisions the
   declared ~/dev checkouts; harness groups notification, approval, filter, drive, sandbox reporting,
@@ -52,6 +53,9 @@ Subcommands:
 
   secrets <verb> [args...]
               Materialize the current user's SOPS secret payloads. Run `nucleus utils secrets --help` for verbs.
+
+  skills <verb> [args...]
+              Converge the fetched skills the ClawHub manifest lists. Run `nucleus utils skills --help` for verbs.
 
   user-config <verb> [args...]
               Resolve a per-user overlay source. Run `nucleus utils user-config --help` for verbs.
@@ -272,6 +276,21 @@ Verbs:
               identity chain, then route GPG material into the keyring, ssh_* keys
               below ~/.ssh, the Git identity into its include file, and the rclone
               passphrase below the USER root. Unmanaged prefixes are skipped.
+
+  -h|--help  Show usage.
+"""
+
+"""Fetched skill help: the manifest verb and the arguments the activation passes."""
+SKILLS = """usage: nucleus utils skills clawhub <repo-root> <user>
+
+Converge the fetched skills the user's ClawHub manifest lists.
+
+Verbs:
+  clawhub <repo-root> <user>
+              Install every slug <repo-root>'s overlay manifest lists, then remove
+              the fetched directories the manifest dropped. A directory counts as
+              fetched only when it carries the .clawhub/origin.json marker, and a
+              slug a committed-skill symlink occupies is skipped with a warning.
 
   -h|--help  Show usage.
 """

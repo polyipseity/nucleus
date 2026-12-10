@@ -1,14 +1,19 @@
 """The two owners of ``~/.agents/skills``: committed skills and fetched ones.
 
-The original pair split the directory by provenance. ``Sync-AgentsSkillManifest``
-linked each committed skill from the agents overlay, leaving a real directory
-alone because it could be a fetched download or user data.
-``Sync-AgentsClawHubSkillManifest`` installed the slugs its manifest lists and
-removed the ones it no longer does, keyed on the ``.clawhub\\origin.json`` marker
-so a directory it did not create survives.
+The directory is split by provenance. :func:`committed_skills` links each
+committed skill from the agents overlay, leaving a real directory alone because
+it could be a fetched download or user data. :func:`clawhub_skills` installs the
+slugs its manifest lists and removes the ones it no longer does, keyed on the
+``.clawhub/origin.json`` marker so a directory it did not create survives.
 
 They ship together because they share the directory: a slug that a committed
 link occupies is skipped with a warning rather than fought over.
+
+Both run on every host. Delete protection is the one host difference: the
+default binds :func:`nucleus.core.symlinks.protect_symlink`, which sets ``uchg``
+on Darwin and does nothing on Linux, and the Windows caller binds its ``icacls``
+ACL pair instead. Fetched skills need none of it: they are marked read-only,
+which is the POSIX protection, and that mode is what ClawHub overwrites.
 """
 
 import os
@@ -18,16 +23,19 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from nucleus.core import jsonio, output, process, user_overlay
+from nucleus.core import jsonio, output, process, symlinks, user_overlay
 from nucleus.core.output import Level
-from nucleus_windows import small
 
 """Public API of this module."""
 __all__ = (
     "ClawHubError",
+    "Effects",
     "SkillsError",
     "clawhub_skills",
     "committed_skills",
+    "default_effects",
+    "manifest_path",
+    "skills_dir",
 )
 
 """The command the committed-skill lines carry."""
@@ -64,7 +72,7 @@ class ClawHubError(RuntimeError):
 
 
 @dataclass(frozen=True, slots=True)
-class _Effects:
+class Effects:
     """Every side effect either convergence needs, named once."""
 
     exists: Callable[[Path], bool]
@@ -100,7 +108,7 @@ def committed_skills(
     sources: Sequence[Path],
     *,
     enabled: bool,
-    effects: _Effects | None = None,
+    effects: Effects | None = None,
 ) -> None:
     """Link every committed skill from ``sources`` into ``skills_dir``.
 
@@ -112,7 +120,7 @@ def committed_skills(
             name arrives from two sources, or a real directory sits where a
             committed skill's link belongs.
     """
-    applied = _default_effects() if effects is None else effects
+    applied = default_effects() if effects is None else effects
     if not enabled:
         _unlink_managed(
             skills_dir, sources, applied, f"removed managed skill symlink: {skills_dir}"
@@ -134,7 +142,7 @@ def clawhub_skills(
     manifest: Path,
     *,
     enabled: bool,
-    effects: _Effects | None = None,
+    effects: Effects | None = None,
 ) -> None:
     """Install the slugs ``manifest`` lists and remove the fetched ones it dropped.
 
@@ -145,7 +153,7 @@ def clawhub_skills(
         ClawHubError: When ``clawhub`` is unavailable or installs a slug with a
             non-zero exit, because a missing skill is not silently skipped.
     """
-    applied = _default_effects() if effects is None else effects
+    applied = default_effects() if effects is None else effects
     if not enabled:
         _report(
             _CLAWHUB_LABEL,
@@ -163,22 +171,22 @@ def clawhub_skills(
     _prune_unlisted(skills_dir, slugs, applied)
 
 
-def _default_effects() -> _Effects:
-    """Return the effects bound to the real filesystem and the delete-protection pair."""
-    return _Effects(
+def default_effects() -> Effects:
+    """Return the effects bound to the real filesystem and the POSIX protections."""
+    return Effects(
         exists=lambda path: path.exists() or path.is_symlink(),
         install=_clawhub_install,
         link=lambda target, source: target.symlink_to(source),
         list_dir=lambda path: tuple(sorted(path.iterdir())) if path.is_dir() else (),
         remove=_remove,
-        remove_protection=small.remove_delete_protection,
-        set_protection=small.set_delete_protection,
+        remove_protection=symlinks.unprotect_symlink,
+        set_protection=symlinks.protect_symlink,
         set_read_only=_set_read_only,
         target=lambda path: path.resolve() if path.is_symlink() else None,
     )
 
 
-def _by_skill_name(sources: Sequence[Path], effects: _Effects) -> dict[str, Path]:
+def _by_skill_name(sources: Sequence[Path], effects: Effects) -> dict[str, Path]:
     """Return each skill directory keyed by name across every source.
 
     Raises:
@@ -199,7 +207,7 @@ def _by_skill_name(sources: Sequence[Path], effects: _Effects) -> dict[str, Path
     return by_name
 
 
-def _converge_link(link: Path, source: Path, effects: _Effects) -> None:
+def _converge_link(link: Path, source: Path, effects: Effects) -> None:
     """Point ``link`` at ``source``, replacing only a managed link.
 
     Raises:
@@ -223,7 +231,7 @@ def _converge_link(link: Path, source: Path, effects: _Effects) -> None:
     _report(_SKILLS_LABEL, Level.NOTICE, f"linked {link} -> {source}")
 
 
-def _link_state(link: Path, source: Path, effects: _Effects) -> str:
+def _link_state(link: Path, source: Path, effects: Effects) -> str:
     """Classify what occupies ``link``: absent, right, wrong, or a real directory."""
     if not effects.exists(link):
         return "absent"
@@ -235,7 +243,7 @@ def _link_state(link: Path, source: Path, effects: _Effects) -> str:
 def _unlink_managed(
     skills_dir: Path,
     sources: Sequence[Path],
-    effects: _Effects,
+    effects: Effects,
     message: str,
 ) -> None:
     """Remove every skill link whose target lies inside a declared source."""
@@ -251,7 +259,7 @@ def _unlink_managed(
 def _prune_stale(
     skills_dir: Path,
     sources: Sequence[Path],
-    effects: _Effects,
+    effects: Effects,
     what: str,
 ) -> None:
     """Remove managed links pointing at a source that is gone."""
@@ -286,12 +294,12 @@ def _is_under(target: Path, source: Path) -> bool:
         parent = parent.parent
 
 
-def _is_whole_dir_symlink(path: Path, effects: _Effects) -> bool:
+def _is_whole_dir_symlink(path: Path, effects: Effects) -> bool:
     """Answer whether ``path`` itself is a symlink rather than a real directory."""
     return effects.target(path) is not None
 
 
-def _slugs(manifest: Path, effects: _Effects) -> tuple[str, ...]:
+def _slugs(manifest: Path, effects: Effects) -> tuple[str, ...]:
     """Return the slugs ``manifest`` lists, in the order it lists them.
 
     Raises:
@@ -314,7 +322,7 @@ def _slugs(manifest: Path, effects: _Effects) -> tuple[str, ...]:
     return tuple(slugs)
 
 
-def _install(skill_path: Path, slug: str, effects: _Effects) -> None:
+def _install(skill_path: Path, slug: str, effects: Effects) -> None:
     """Install ``slug`` into ``skill_path``, unlocking a prior install first.
 
     Raises:
@@ -340,7 +348,7 @@ def _install(skill_path: Path, slug: str, effects: _Effects) -> None:
         effects.set_read_only(skill_path, True)
 
 
-def _prune_unlisted(skills_dir: Path, slugs: Sequence[str], effects: _Effects) -> None:
+def _prune_unlisted(skills_dir: Path, slugs: Sequence[str], effects: Effects) -> None:
     """Remove every fetched directory the manifest no longer lists."""
     for child in effects.list_dir(skills_dir):
         if not child.is_dir() or child.is_symlink():

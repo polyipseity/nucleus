@@ -59,7 +59,6 @@ def run(options: Options) -> int:
         selected,
         resolved.vm_dir,
         resolved.templates_dir,
-        resolved.repo_root,
         dry_run=options.dry_run,
         host_kind_for=lambda vm_type: scripts.host_kind(vm_type, platform.system()),
         machine=platform.machine(),

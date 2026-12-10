@@ -25,9 +25,7 @@ Describe 'Assert-NucleusPowerShell (F2)' {
   It 'sweep: directly invocable PowerShell scripts are guarded or explicitly exempt' {
     $exempt = @(
       # sourced libs/loaders/steps/common
-      'src/scripts/lib/deny-list.ps1',
       'src/scripts/lib/discord-tray.ps1',
-      'src/scripts/lib/nix-test-eval.ps1',
       'src/scripts/lib/pwsh-guard.ps1',
       'src/scripts/lib/python-handover.ps1',
       'src/scripts/lib/step-runner.ps1',
