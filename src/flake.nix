@@ -884,6 +884,10 @@
             pythonModules = [
               "nucleus"
               "nucleus_apply"
+              # WHY nucleus_logs: the log health check rotates through the one
+              # rotation owner, so apply and nucleus-logs cannot disagree about
+              # an archive name.
+              "nucleus_logs"
               # WHY nucleus_windows: post-apply converges Jellyfin through the
               # shared jellyfin_accounts and jellyfin_libraries modules.
               "nucleus_windows"

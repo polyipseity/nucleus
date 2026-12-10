@@ -112,8 +112,8 @@ export interface PromptToolsDeps {
 }
 
 /**
- * Nucleus USER root, mirroring derive_nucleus_user_root in
- * src/scripts/lib/lib.sh and the harness bridge extensions.
+ * Nucleus USER root, mirroring `nucleus utils shell user-root` and the harness
+ * bridge extensions.
  */
 export function nucleusUserRoot(
 	platform: NodeJS.Platform = process.platform,

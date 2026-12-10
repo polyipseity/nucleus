@@ -7,8 +7,6 @@ SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)"
 # shellcheck source=../lib/bash-guard.sh
 . "$SCRIPT_DIR/../lib/bash-guard.sh"
 bash_guard_require 5 1 configure-git-identity
-# shellcheck source=../lib/lib.sh
-. "$SCRIPT_DIR/../lib/lib.sh"
 
 _git_secret_path="$1"
 _git_bin="$2"

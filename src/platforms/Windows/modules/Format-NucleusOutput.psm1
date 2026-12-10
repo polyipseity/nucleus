@@ -44,7 +44,8 @@ $script:NucleusCommandNameCache = $null
 # Semantic inline tokenizer (F spec, "more console colors"): single-quoted
 # spans -> blue, URLs -> underline cyan, only when color is on; byte-identical
 # passthrough otherwise. Quote pass runs first so URLs inside quotes still read
-# as URLs. Mirrors _nuc_semantic_color in src/scripts/lib/lib.sh.
+# as URLs. This module and nucleus.core.output are the only places that colour
+# semantic spans.
 function ConvertTo-NucleusSemanticColor {
     param(
         [string]$Text

@@ -440,8 +440,9 @@ in
         "$HOME/.hermes/profiles/gateway/config.yaml" \
         "${overlay.toRepoRelPath (overlay.selectFile "hermes" "profiles/gateway/config.yml")}" "${hostName}"
 
-      . "${activationBundle}/src/scripts/lib/lib.sh"
-      _hermes_live_root="$(derive_repo_root)" || exit 1
+      # WHY the store path: this activation body has no script of its own, so the
+      # resolver is called on its own path and sees no SCRIPT_DIR to walk.
+      _hermes_live_root="$("${nucleusApps.nucleus-utils}/bin/nucleus-utils" shell repo-root)" || exit 1
       export NUCLEUS_REPO_ROOT="$_hermes_live_root"
 
       # check-suppress:config-method: method 4 (runtime direct read) -- the registry is read from the live checkout at activation so both profiles see edits without a rebuild
@@ -464,8 +465,7 @@ in
   # The plugin link points at the live checkout so edits need no rebuild.
   home.activation.seedHermesHarnessBridgePlugin = lib.mkIf config.programs.hermes-agent.enable (
     lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-      . "${activationBundle}/src/scripts/lib/lib.sh"
-      _live_root="$(derive_repo_root)" || exit 1
+      _live_root="$("${nucleusApps.nucleus-utils}/bin/nucleus-utils" shell repo-root)" || exit 1
       _bridge_source="$_live_root/${overlay.toRepoRelPath (overlay.selectFile "hermes" "plugins/harness-bridge")}"
       _bridge_link="$HOME/.hermes/plugins/harness-bridge"
       if [ -e "$_bridge_link" ] && [ ! -L "$_bridge_link" ]; then

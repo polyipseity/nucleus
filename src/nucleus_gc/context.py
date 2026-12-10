@@ -1,7 +1,7 @@
 """Where ``nucleus gc`` reads its host, roots, and the checkout it operates on.
 
-Every resolver here mirrors a helper ``src/scripts/lib/lib.sh`` exports to the
-shell entry points. ``nucleus_apply.env`` holds the same registry resolvers for
+Every resolver here answers a question the shell entry points also asked.
+``nucleus_apply.env`` holds the same registry resolvers for
 the apply flow; hoisting them into :mod:`nucleus.core` is a later slice, so this
 module reads ``src/modules/services.json`` directly rather than depending on
 another command package.

@@ -8,8 +8,6 @@ SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)"
 # shellcheck source=../lib/bash-guard.sh
 . "$SCRIPT_DIR/../lib/bash-guard.sh"
 bash_guard_require 5 1 provision-harness-models
-# shellcheck source=../lib/lib.sh
-. "$SCRIPT_DIR/../lib/lib.sh"
 
 _pm_python_bin="$1"
 _pm_jq_bin="$2"

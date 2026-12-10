@@ -1,9 +1,8 @@
 """Behavioural tests for `nucleus_utils.output`, the shell-callable F1 printers.
 
-The shell helpers in `src/scripts/lib/lib.sh` are the contract: `say`,
-`notice`, `dry_run`, and `nuc_done` wrote to stdout, `error` and `warn` to
-stderr, an optional `-l` pair named the label, and `"$*"` joined the remaining
-arguments into one line rather than one line each.
+The verbs are the contract: `say`, `notice`, `dry-run`, and `done` write to
+stdout, `error` and `warn` to stderr, an optional `--label` pair names the label,
+and the remaining arguments join into one line rather than one line each.
 """
 
 import pytest
@@ -100,7 +99,7 @@ def test_error_reports_on_stderr_with_status_one(
 def test_notice_and_dry_run_carry_their_bracketed_markers(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Both bracket the marker and follow it with a space, as lib.sh wrote them."""
+    """Both bracket the marker and follow it with a space."""
     assert output.run(("notice", "--label", "harness-models", "skipped")) == 0
     assert capsys.readouterr().out == "harness-models: [notice] skipped\n"
 
@@ -109,7 +108,7 @@ def test_notice_and_dry_run_carry_their_bracketed_markers(
 
 
 def test_done_prints_only_the_marker(capsys: pytest.CaptureFixture[str]) -> None:
-    """`nuc_done` printed the label and the marker, and nothing else."""
+    """The token prints the label and the marker, and nothing else."""
     assert output.run(("done", "--label", "qmd")) == 0
 
     captured = capsys.readouterr()
@@ -158,7 +157,7 @@ def test_a_message_word_that_looks_like_a_label_stays_a_word(
 def test_a_late_label_flag_is_part_of_the_message(
     capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Only a leading pair is an option, as lib.sh read its `-l` pair first."""
+    """Only a leading pair is an option, so a later `--label` stays a word."""
     monkeypatch.setenv("NUCLEUS_OUTPUT_LABEL", "script")
 
     assert output.run(("say", "before", "--label", "x")) == 0
@@ -194,7 +193,7 @@ def test_forced_colour_reaches_both_streams(
 def test_no_color_wins_over_a_forced_colour(
     capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """`NO_COLOR` is checked before the forcing variables, as `_nuc_color_init` did."""
+    """`NO_COLOR` is checked before the forcing variables."""
     monkeypatch.setenv("FORCE_COLOR", "1")
     monkeypatch.setenv("NO_COLOR", "1")
 

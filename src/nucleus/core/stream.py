@@ -4,6 +4,11 @@
 and wrong for a rebuild: a build that prints nothing until it finishes looks
 hung. The children here keep stdout inherited, forward every stderr line
 unchanged, and keep a copy for the signature check that decides one retry.
+
+Two callers share this: ``nucleus apply`` for its rebuild and the log tee, and
+``nucleus utils shell run-nix`` for the script-facing runner. The two lines the
+deadline path prints are supplied by the caller as ``notice`` and ``expired``,
+because only the command knows its own label and its own error type.
 """
 
 import os
@@ -11,12 +16,11 @@ import subprocess
 import sys
 import threading
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
-from typing import TextIO
+from typing import NoReturn, TextIO
 
 from nucleus.core import process
-from nucleus_apply.console import error, notice
 
 """Public API of this module."""
 __all__ = ("forward", "tee")
@@ -33,26 +37,37 @@ _SIGTERM = 15
 """The forced signal number, which ends everything the deadline caught."""
 _SIGKILL = 9
 
+"""A reporter that writes one line and continues."""
+type Reporter = Callable[[str], None]
+
+"""A reporter that writes one line and abandons the run with status 124."""
+type Expired = Callable[[int], NoReturn]
+
 
 def forward(
     argv: Sequence[str],
     *,
     env: Mapping[str, str] | None = None,
     deadline: int = 0,
-    interval: int = _DEFAULT_INTERVAL,
+    interval: int = 30,
     marker: str | None = None,
     seen: Path | None = None,
+    notice: Reporter | None = None,
+    expired: Expired | None = None,
 ) -> process.Completed:
     """Run ``argv`` and return its status, forwarding output as it arrives.
 
     Every stderr line reaches this process's stderr as soon as the child writes
-    it, and a line containing ``marker`` fills ``seen``. With a positive
-    ``deadline`` the child leads its own process group and is signalled as a
-    group when the deadline expires; a heartbeat names the elapsed wait every
-    ``interval`` seconds once ``seen`` holds text. An expired deadline ends the
-    run with the ``error`` line and status 124 the shell reported.
+    it, and a line containing ``marker`` fills ``seen``. A ``seen`` marker needs
+    ``notice`` for the heartbeat and a positive ``deadline`` needs ``expired``
+    for the verdict, so a caller that asks for either without its reporter is
+    refused rather than silently given the wrong one.
     """
     command = tuple(argv)
+    if seen is not None and notice is None:
+        raise ValueError("a seen marker needs a notice reporter")
+    if deadline > 0 and expired is None:
+        raise ValueError("a deadline needs an expiry reporter")
     child = subprocess.Popen(
         command,
         env=env,
@@ -70,7 +85,7 @@ def forward(
         daemon=True,
     )
     pump.start()
-    status = _await(child, deadline, interval, seen)
+    status = _await(child, deadline, interval, seen, notice, expired)
     pump.join()
     return process.Completed(
         argv=command,
@@ -127,7 +142,12 @@ def _pump(
 
 
 def _await(
-    child: subprocess.Popen[str], deadline: int, interval: int, seen: Path | None
+    child: subprocess.Popen[str],
+    deadline: int,
+    interval: int,
+    seen: Path | None,
+    notice: Reporter | None,
+    expired: Expired | None,
 ) -> int:
     """Poll ``child`` until it exits, enforcing the store-lock deadline."""
     step = interval if interval > 0 else _DEFAULT_INTERVAL
@@ -136,19 +156,15 @@ def _await(
     while child.poll() is None:
         elapsed = int(time.monotonic() - started)
         if seen is not None and seen.is_file() and seen.stat().st_size > 0:
-            if elapsed >= next_report:
+            if elapsed >= next_report and notice is not None:
                 notice(
                     "waiting for the Nix store garbage collector lock "
                     f"(elapsed {elapsed}s, deadline {deadline}s)"
                 )
                 next_report += step
-        if deadline > 0 and elapsed >= deadline:
+        if deadline > 0 and elapsed >= deadline and expired is not None:
             _stop(child)
-            error(
-                f"store lock wait exceeded {deadline}s; aborting the command "
-                "(NUCLEUS_STORE_LOCK_DEADLINE)",
-                code=124,
-            )
+            expired(deadline)
         time.sleep(1)
     return child.wait()
 

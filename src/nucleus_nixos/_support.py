@@ -2,8 +2,8 @@
 
 Every step lives in its own module and exposes ``run(argv) -> int``. Nix calls
 the package with ``python -m nucleus_nixos <module>``, so this file owns the
-process runner, the F1 output grammar, and the repo-root resolution the shell
-steps used to share through ``lib.sh``.
+process runner, the F1 output grammar, and the repo-root resolution every step
+shares.
 """
 
 import os
@@ -76,22 +76,22 @@ def entry(main: Callable[[Sequence[str]], int], argv: Sequence[str]) -> int:
 
 
 def say(label: str, message: str) -> None:
-    """Write one stdout line in the prefix form ``lib.sh`` used."""
+    """Write one stdout line in the F1 prefix form."""
     print(f"{label}: {message}")
 
 
 def notice(label: str, message: str) -> None:
-    """Write one stdout notice line in the prefix form ``lib.sh`` used."""
+    """Write one stdout notice line in the F1 prefix form."""
     print(f"{label}: notice: {message}")
 
 
 def warn(label: str, message: str) -> None:
-    """Write one stderr warning line in the prefix form ``lib.sh`` used."""
+    """Write one stderr warning line in the F1 prefix form."""
     print(f"{label}: warning: {message}", file=sys.stderr)
 
 
 def error(label: str, message: str) -> None:
-    """Write one stderr error line in the prefix form ``lib.sh`` used."""
+    """Write one stderr error line in the F1 prefix form."""
     print(f"{label}: error: {message}", file=sys.stderr)
 
 
@@ -174,10 +174,9 @@ def _git_root() -> Path | None:
 def repo_root() -> Path | None:
     """Resolve the live nucleus checkout, or report why none was found.
 
-    Resolution order matches ``derive_repo_root`` in ``src/scripts/lib/lib.sh``:
-    ``NUCLEUS_REPO_ROOT``, the SYSTEM repo-root file, a walk up from the bundle,
-    then ``git rev-parse``. Every arm rejects a Nix store snapshot, which would
-    deploy symlinks into a read-only tree.
+    Resolution order: ``NUCLEUS_REPO_ROOT``, the SYSTEM repo-root file, a walk up
+    from the bundle, then ``git rev-parse``. Every arm rejects a Nix store
+    snapshot, which would deploy symlinks into a read-only tree.
     """
     configured = os.environ.get("NUCLEUS_REPO_ROOT")
     if configured and Path(configured).is_dir():

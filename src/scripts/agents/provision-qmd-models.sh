@@ -16,8 +16,6 @@ SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)"
 # shellcheck source=../lib/bash-guard.sh
 . "$SCRIPT_DIR/../lib/bash-guard.sh"
 bash_guard_require 5 1 provision-qmd-models
-# shellcheck source=../lib/lib.sh
-. "$SCRIPT_DIR/../lib/lib.sh"
 
 _qpm_model_dir="$1"
 _qpm_sha256sum_bin="$2"

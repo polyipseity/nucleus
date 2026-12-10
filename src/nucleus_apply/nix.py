@@ -1,18 +1,22 @@
 """Nix invocations for ``nucleus apply``, including the one-shot eval-cache repair.
 
 Every child here is built as an argv sequence and run through
-:func:`nucleus_apply.stream.forward`, so a long build keeps printing while its
-stderr stays available for the signature check.
+:func:`nucleus.core.stream.forward`, so a long build keeps printing while its
+stderr stays available for the signature check. The repair's ordering is
+:func:`nucleus.core.nix.run_repairing_eval_cache`, shared with the script-facing
+``nucleus utils shell run-nix``.
 """
 
 import os
 import subprocess
 from collections.abc import Sequence
 from pathlib import Path
+from typing import NoReturn
 
-from nucleus.core import process
-from nucleus_apply import env, stream
-from nucleus_apply.console import warn
+from nucleus.core import nix as eval_cache
+from nucleus.core import process, stream
+from nucleus_apply import env
+from nucleus_apply.console import error, notice, warn
 
 """Public API of this module."""
 __all__ = (
@@ -25,14 +29,8 @@ __all__ = (
 """The ``<nixpkgs>`` path used when the flake-input eval yields nothing."""
 _PLACEHOLDER_NIXPKGS = "/nix/store/placeholder-nixpkgs"
 
-"""The eval installable the shell asked for; ``lib.sh``'s own spelling."""
+"""The installable this command evaluates for the flake-locked nixpkgs path."""
 _PIN_INSTALLABLE = "#{self.flakeInputs.nixpkgs.outPath}"
-
-"""The stderr signature of the keep-derivations GC defect (NixOS/nix PR #15616)."""
-_EVAL_CACHE_SIGNATURE = "don't know how to recreate store derivation"
-
-"""The configuration line the single retry adds."""
-_EVAL_CACHE_REPAIR = "eval-cache = false"
 
 """The colour environment the escalated command forwards unchanged."""
 _COLOR_VARIABLES = ("FORCE_COLOR", "NO_COLOR", "CLICOLOR_FORCE", "TERM")
@@ -51,39 +49,23 @@ def run(
     """Run ``nix arguments`` and return its status, repairing the eval cache once.
 
     A non-zero status whose stderr carries the keep-derivations GC signature is
-    retried once with ``eval-cache = false``; the retry's status replaces the
-    first only when it succeeds, exactly as ``run_nix_with_eval_cache_repair``
-    reports it.
+    retried once with ``eval-cache = false``, and only then.
     """
-    first = _attempt(
-        root,
-        arguments,
-        as_root=as_root,
-        repair=False,
-        deadline=deadline,
-        interval=interval,
-        marker=marker,
-        seen=seen,
-    )
-    if first.returncode == 0:
-        return 0
-    if _EVAL_CACHE_SIGNATURE not in first.stderr:
-        return first.returncode
-    warn(
-        f"detected {_EVAL_CACHE_SIGNATURE} (NixOS/nix PR #15616, keep-derivations "
-        "GC); retrying once with eval-cache = false"
-    )
-    retry = _attempt(
-        root,
-        arguments,
-        as_root=as_root,
-        repair=True,
-        deadline=deadline,
-        interval=interval,
-        marker=marker,
-        seen=seen,
-    )
-    return 0 if retry.returncode == 0 else first.returncode
+
+    def attempt(repair: bool) -> process.Completed:
+        """Run one attempt with the configuration that attempt needs."""
+        return _attempt(
+            root,
+            arguments,
+            as_root=as_root,
+            repair=repair,
+            deadline=deadline,
+            interval=interval,
+            marker=marker,
+            seen=seen,
+        )
+
+    return eval_cache.run_repairing_eval_cache(attempt, warn=warn)
 
 
 def argv(
@@ -194,7 +176,7 @@ def _attempt(
     The privileged form embeds the configuration in ``sudo env``, so the retry
     line reaches it through the argv rather than through this process's copy.
     """
-    config = _repair_config(_config()) if repair else _config()
+    config = eval_cache.repair_config(_config()) if repair else _config()
     environment = dict(os.environ)
     environment["NIX_CONFIG"] = config
     if not as_root:
@@ -206,6 +188,8 @@ def _attempt(
         interval=interval,
         marker=marker,
         seen=seen,
+        notice=notice,
+        expired=_expired,
     )
 
 
@@ -214,8 +198,10 @@ def _config() -> str:
     return os.environ.get("NIX_CONFIG", "")
 
 
-def _repair_config(current: str) -> str:
-    """Return ``NIX_CONFIG`` with the eval-cache line appended."""
-    if current:
-        return f"{current}\n{_EVAL_CACHE_REPAIR}"
-    return _EVAL_CACHE_REPAIR
+def _expired(deadline: int) -> NoReturn:
+    """Report the store-lock deadline and end the run with the shell's 124."""
+    error(
+        f"store lock wait exceeded {deadline}s; aborting the command "
+        "(NUCLEUS_STORE_LOCK_DEADLINE)",
+        code=124,
+    )

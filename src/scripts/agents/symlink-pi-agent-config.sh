@@ -17,13 +17,11 @@ SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)"
 # shellcheck source=../lib/bash-guard.sh
 . "$SCRIPT_DIR/../lib/bash-guard.sh"
 bash_guard_require 5 1 symlink-pi-agent-config
-# shellcheck source=../lib/lib.sh
-. "$SCRIPT_DIR/../lib/lib.sh"
 
 _spi_repo_root="$1"
 _spi_username="$2"
 _spi_nucleus_utils="$3"
-# Skip exporting NUCLEUS_REPO_ROOT for a Nix store snapshot: derive_repo_root() then falls
+# Skip exporting NUCLEUS_REPO_ROOT for a Nix store snapshot: the resolver then falls
 # back to the system repo-root file silently.
 if [ -n "$_spi_repo_root" ] && case "$_spi_repo_root" in /nix/store/*) false ;; *) true ;; esac then
   export NUCLEUS_REPO_ROOT="$_spi_repo_root"
@@ -59,8 +57,8 @@ fi
 
 # Method-1 symlink from ~/.pi/agent/extensions/superpowers.ts to the Nix store target. The
 # plugin is fetched via builtins.fetchGit and lives at <nucleus user root>/plugins/superpowers;
-# the USER root is host-specific, so derive_nucleus_user_root resolves it.
-_spi_superpowers_ext="$(derive_nucleus_user_root)/plugins/superpowers/.pi/extensions/superpowers.ts"
+# the USER root is host-specific, so the shell verb resolves it.
+_spi_superpowers_ext="$(nucleus-utils shell user-root)/plugins/superpowers/.pi/extensions/superpowers.ts"
 _spi_superpowers_link="$_spi_pi_dir/extensions/superpowers.ts"
 if [ -L "$_spi_superpowers_link" ]; then
   if [ "$(readlink "$_spi_superpowers_link")" != "$_spi_superpowers_ext" ]; then

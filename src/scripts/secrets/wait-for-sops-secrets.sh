@@ -18,8 +18,6 @@ SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)"
 # shellcheck source=../lib/bash-guard.sh
 . "$SCRIPT_DIR/../lib/bash-guard.sh"
 bash_guard_require 5 1 wait-for-sops-secrets
-# shellcheck source=../lib/lib.sh
-. "$SCRIPT_DIR/../lib/lib.sh"
 
 if [ "$#" -eq 0 ]; then
   nucleus-utils output die --label wait-for-sops-secrets "no secret paths given; nothing to wait for" || exit 1

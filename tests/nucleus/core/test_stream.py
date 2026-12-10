@@ -1,12 +1,12 @@
-"""Tests for the two child runners the apply uses: streaming and teeing."""
+"""Tests for the two child runners: streaming and teeing."""
 
 import sys
 from pathlib import Path
+from typing import NoReturn
 
 import pytest
 
-from nucleus_apply import stream
-from nucleus_apply.console import ApplyError
+from nucleus.core import stream
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -37,22 +37,45 @@ def test_forward_fills_the_seen_marker(tmp_path: Path) -> None:
         ),
         marker="waiting for the big garbage collector lock",
         seen=seen,
+        notice=lambda line: None,
     )
     assert seen.read_text(encoding="utf-8") == "seen\n"
 
 
-def test_forward_reports_an_expired_deadline_as_124(
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    """The deadline ends the child with the shell's 124 and one error line."""
-    with pytest.raises(ApplyError) as raised:
+def test_forward_hands_an_expired_deadline_to_its_reporter() -> None:
+    """The deadline stops the child and reports the seconds the caller bounded."""
+    reported: list[int] = []
+
+    def expired(seconds: int) -> NoReturn:
+        """Record the deadline and end the run the way a command would."""
+        reported.append(seconds)
+        raise SystemExit(124)
+
+    with pytest.raises(SystemExit) as raised:
         stream.forward(
             (sys.executable, "-c", "import time; time.sleep(30)"),
             deadline=1,
             interval=1,
+            expired=expired,
         )
     assert raised.value.code == 124
-    assert "store lock wait exceeded 1s" in capsys.readouterr().err
+    assert reported == [1]
+
+
+def test_forward_refuses_a_deadline_without_a_reporter() -> None:
+    """A bounded child with nobody to report the verdict is a caller bug."""
+    with pytest.raises(ValueError, match="expiry reporter"):
+        stream.forward((sys.executable, "-c", "pass"), deadline=1)
+
+
+def test_forward_refuses_a_marker_without_a_reporter(tmp_path: Path) -> None:
+    """A heartbeat nobody prints would hide the lock wait it exists to show."""
+    with pytest.raises(ValueError, match="notice reporter"):
+        stream.forward(
+            (sys.executable, "-c", "pass"),
+            marker="lock",
+            seen=tmp_path / "seen",
+        )
 
 
 def test_tee_writes_the_same_bytes_to_the_log_and_the_terminal(

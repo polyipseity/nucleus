@@ -9,14 +9,12 @@ SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)"
 # shellcheck source=../lib/bash-guard.sh
 . "$SCRIPT_DIR/../lib/bash-guard.sh"
 bash_guard_require 5 1 adopt-ssh-key
-# shellcheck source=../lib/lib.sh
-. "$SCRIPT_DIR/../lib/lib.sh"
 
 _ssh_pub_path="$1"
 _ssh_keygen_bin="$2"
 _ssh_add_bin="$3"
 
-nucleus_config_dir="$NUCLEUS_USER_ROOT"
+nucleus_config_dir="$(nucleus-utils shell user-root)"
 managed_ssh_manifest="$nucleus_config_dir/managed-ssh-keys"
 
 if [ ! -f "$_ssh_pub_path" ]; then

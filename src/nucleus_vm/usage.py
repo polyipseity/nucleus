@@ -1,9 +1,9 @@
 """The usage text ``nucleus vm`` prints, byte-identical to the shell's.
 
-``usage_std`` in ``src/scripts/lib/lib.sh`` wrote the first line from
-``basename "$0"`` and the subcommand blocks after it; the provisioned command
-reached ``scripts/vm.sh``, so that is the name the port prints. ``--help``
-writes the text on stdout, and a caller mistake repeats it on stderr.
+The first line comes from :func:`nucleus.core.output.format_usage` and the
+subcommand blocks follow it; the provisioned command reached ``scripts/vm.sh``,
+so that is the name the port prints. ``--help`` writes the text on stdout, and a
+caller mistake repeats it on stderr.
 """
 
 import sys

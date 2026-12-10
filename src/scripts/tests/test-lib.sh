@@ -15,18 +15,15 @@ NUCLEUS_LIB_DIR="$(CDPATH='' cd -- "$SCRIPT_DIR/../lib" && pwd)"
 # shellcheck source=../lib/bash-guard.sh
 . "$NUCLEUS_LIB_DIR/bash-guard.sh"
 bash_guard_require 5 1 test
-# shellcheck source=../lib/lib.sh
-. "$NUCLEUS_LIB_DIR/lib.sh"
-
 # WHY: test.sh exports NIX_CONFIG once; never rebuild it here, so the repair's
 # retry extends exactly the config the caller chose.
 run_nix() {
-  run_nix_with_eval_cache_repair "$@"
+  nucleus-utils shell run-nix "$@"
 }
 
 export FAIL_FAST=true
 quiet_mode=false
-REPO_ROOT=$(derive_repo_root)
+REPO_ROOT=$(nucleus-utils shell repo-root "$SCRIPT_DIR") || exit 1
 cd "$REPO_ROOT" || exit
 
 parse_args() {
@@ -160,18 +157,12 @@ check_suite_tally() {
 }
 
 preflight_check() {
-  require_command nix
-  require_command nix-instantiate
-  require_command pwsh
-  require_command bash
-  require_command find
-  require_command xargs
-  require_command jq
-  require_command check-jsonschema
-  # WHY: the camilladsp heartbeat suite parses YAML fixtures, so declaring it here
-  # fails the pipeline once, up front, instead of as one suite among many in step 05.
-  # The module probe is a second line because require_command tests command presence only.
-  require_command python3
+  # Every command the suite calls is declared here, so a missing one fails the
+  # pipeline once, up front.
+  nucleus-utils shell require-command nix nix-instantiate pwsh bash find xargs jq check-jsonschema \
+    python3 || exit 1
+  # WHY: watching the process list reports presence only, so a module inside a
+  # present interpreter needs this second probe.
   if ! python3 -c 'import yaml, jsonschema, nltk, textstat' >/dev/null 2>&1; then
     nucleus-utils output error "python3 is missing a package the test runtime needs (PyYAML, jsonschema, nltk, textstat)"
     nucleus-utils output error "hint: rerun with a runtime that provides PyYAML, jsonschema, nltk, and textstat, for example:"
@@ -181,5 +172,5 @@ preflight_check() {
 }
 
 usage() {
-  usage_std "test.sh" "[-h|--help] [-q|--quiet] [--fail-fast|--no-fail-fast] [--verbose[=<ids>]] [--no-verbose] [--only-steps=<ids>] [--list-steps]" "Run the repository test suite. With --quiet, suppress success/progress output across applicable steps (failures always shown). With --verbose, stream all step output (default: headers + summaries only). --verbose=<ids> streams only the specified comma-separated step IDs. --fail-fast exits immediately on first failure (default); --no-fail-fast accumulates all failures. --only-steps=<ids> runs only the steps with the given comma-separated IDs. --list-steps prints registered step IDs."
+  nucleus-utils shell print-usage "test.sh" "[-h|--help] [-q|--quiet] [--fail-fast|--no-fail-fast] [--verbose[=<ids>]] [--no-verbose] [--only-steps=<ids>] [--list-steps]" "Run the repository test suite. With --quiet, suppress success/progress output across applicable steps (failures always shown). With --verbose, stream all step output (default: headers + summaries only). --verbose=<ids> streams only the specified comma-separated step IDs. --fail-fast exits immediately on first failure (default); --no-fail-fast accumulates all failures. --only-steps=<ids> runs only the steps with the given comma-separated IDs. --list-steps prints registered step IDs."
 }

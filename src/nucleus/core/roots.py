@@ -10,7 +10,10 @@ from pathlib import Path
 from nucleus.core.platform_ import Host
 
 """Public API of this module."""
-__all__ = ("Roots", "defaults", "link_dir")
+__all__ = ("USER_ROOT_ENV", "Roots", "defaults", "link_dir", "user_root")
+
+"""The environment variable that relocates the USER root for one process."""
+USER_ROOT_ENV = "NUCLEUS_USER_ROOT"
 
 
 @dataclass(frozen=True, slots=True)
@@ -39,6 +42,19 @@ def defaults(host: Host) -> Roots:
                 user=Path(os.environ["LOCALAPPDATA"]) / "nucleus",
                 system=Path(os.environ["PROGRAMDATA"]) / "nucleus",
             )
+
+
+def user_root(host: Host) -> Path:
+    """Return the USER data root ``host`` uses, honouring ``USER_ROOT_ENV``.
+
+    All user-scoped data lives under this root, never under ``~/.config/nucleus``,
+    which is only where an older layout left its state. ``nucleusUserRootFor`` in
+    ``src/modules/lib/nucleus-roots.nix`` spells the same two paths for Nix.
+    """
+    override = os.environ.get(USER_ROOT_ENV)
+    if override:
+        return Path(override)
+    return defaults(host).user
 
 
 def link_dir() -> Path:

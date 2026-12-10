@@ -1,9 +1,9 @@
 """The usage text ``nucleus cloud`` prints, byte-identical to the shell's.
 
-``usage_std`` in ``src/scripts/lib/lib.sh`` wrote the first line from
-``basename "$0"`` and the subcommand blocks after it; the shell entry point was
-``cloud.sh``, so that is the name the port prints. Every subcommand parser shows
-the same text, on stdout for ``--help`` and nowhere else.
+The first line comes from :func:`nucleus.core.output.format_usage` and the
+subcommand blocks follow it; the shell entry point was ``cloud.sh``, so that is
+the name the port prints. Every subcommand parser shows the same text, on stdout
+for ``--help`` and nowhere else.
 """
 
 import sys

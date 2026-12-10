@@ -377,7 +377,7 @@ def _user_root(phrase: str) -> Path | None:
     if not value:
         console.error_line(
             f"NUCLEUS_USER_ROOT is unset; cannot {phrase} "
-            "(source src/scripts/lib/lib.sh first)"
+            "(set it first, or run this under nucleus apply)"
         )
         return None
     return Path(value)

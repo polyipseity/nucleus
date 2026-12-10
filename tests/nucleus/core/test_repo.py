@@ -1,0 +1,98 @@
+"""Behavioural tests for `nucleus.core.repo`: the checkout a POSIX script belongs to.
+
+`script_repository_root` answers what `nucleus-utils shell repo-root` prints, and
+every case here pins one arm of its order: `NUCLEUS_REPO_ROOT`, the SYSTEM
+repo-root file, the walk above the script, and the refusal of a Nix store
+snapshot in the first two.
+"""
+
+from pathlib import Path
+
+import pytest
+
+from nucleus.core import repo
+
+"""Public API of this test module (empty)."""
+__all__ = ()
+
+"""A store path no case accepts: the GC'd snapshot Nix evaluation would yield."""
+_STORE = "/nix/store/nonexistent-source"
+
+
+def _checkout(root: Path) -> Path:
+    """Make ``root`` a checkout and return it: `src/flake.nix` is the marker."""
+    (root / "src").mkdir(parents=True)
+    (root / "src" / "flake.nix").write_text("", encoding="utf-8")
+    return root
+
+
+def _record(path: Path, value: str) -> Path:
+    """Write ``value`` as the SYSTEM repo-root file at ``path`` and return it."""
+    path.write_text(f"{value}\n", encoding="utf-8")
+    return path
+
+
+def _no_record(path: Path) -> Path:
+    """Return a repo-root file path that holds nothing, which is the absent case."""
+    return path / "absent"
+
+
+def test_a_store_override_falls_through_to_the_recorded_checkout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A store snapshot in the environment is refused, and the system file decides."""
+    live = _checkout(tmp_path / "live")
+    record = _record(tmp_path / "system-repo-root", str(live))
+    monkeypatch.setenv("NUCLEUS_REPO_ROOT", _STORE)
+    monkeypatch.setenv(repo.REPO_ROOT_FILE_ENV, str(record))
+    recorded: list[str] = []
+
+    assert repo.script_repository_root(None, warn=recorded.append) == live
+    assert len(recorded) == 1
+    assert _STORE in recorded[0]
+
+
+def test_a_store_override_falls_through_to_the_walk(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With no record, the walk above the script finds the checkout a store path hid."""
+    live = _checkout(tmp_path / "live")
+    scripts = live / "src" / "scripts" / "lib"
+    scripts.mkdir(parents=True)
+    monkeypatch.setenv("NUCLEUS_REPO_ROOT", _STORE)
+    monkeypatch.setenv(repo.REPO_ROOT_FILE_ENV, str(_no_record(tmp_path)))
+    recorded: list[str] = []
+
+    assert repo.script_repository_root(scripts, warn=recorded.append) == live.resolve()
+
+
+def test_an_ordinary_override_is_accepted_and_resolved(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A live path wins outright, and it is resolved before it is returned."""
+    live = _checkout(tmp_path / "live")
+    link = tmp_path / "link"
+    link.symlink_to(live)
+    monkeypatch.setenv("NUCLEUS_REPO_ROOT", str(link))
+    monkeypatch.setenv(repo.REPO_ROOT_FILE_ENV, str(_no_record(tmp_path)))
+    recorded: list[str] = []
+
+    assert repo.script_repository_root(None, warn=recorded.append) == live.resolve()
+    assert recorded == []
+
+
+def test_a_recorded_store_path_is_refused_and_the_walk_takes_over(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A system file that records a snapshot is reported, then the walk decides."""
+    live = _checkout(tmp_path / "live")
+    scripts = live / "src" / "scripts" / "lib"
+    scripts.mkdir(parents=True)
+    record = _record(tmp_path / "system-repo-root", f"{_STORE}-fake")
+    monkeypatch.delenv("NUCLEUS_REPO_ROOT", raising=False)
+    monkeypatch.setenv(repo.REPO_ROOT_FILE_ENV, str(record))
+    recorded: list[str] = []
+
+    assert repo.script_repository_root(scripts, warn=recorded.append) == live.resolve()
+    assert len(recorded) == 1
+    assert "Nix store path" in recorded[0]

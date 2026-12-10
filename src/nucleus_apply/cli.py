@@ -17,7 +17,7 @@ from pathlib import Path
 from types import FrameType
 
 from nucleus import Invocation
-from nucleus.core import jsonio, output, process
+from nucleus.core import jsonio, output, process, stream
 from nucleus.core.output import Level
 from nucleus_apply import (
     console,
@@ -30,7 +30,6 @@ from nucleus_apply import (
     preflight,
     rebuild,
     store,
-    stream,
     terminal,
 )
 from nucleus_apply.console import ApplyError

@@ -8,8 +8,6 @@ SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)"
 # shellcheck source=../lib/bash-guard.sh
 . "$SCRIPT_DIR/../lib/bash-guard.sh"
 bash_guard_require 5 1 import-gpg-key
-# shellcheck source=../lib/lib.sh
-. "$SCRIPT_DIR/../lib/lib.sh"
 
 _gnupghome="$1"
 _gpg_bin="$2"
@@ -23,7 +21,7 @@ fi
 mkdir -p "$_gnupghome"
 chmod 700 "$_gnupghome"
 
-nucleus_config_dir="$NUCLEUS_USER_ROOT"
+nucleus_config_dir="$(nucleus-utils shell user-root)"
 managed_keys_manifest="$nucleus_config_dir/managed-gpg-keys"
 
 _gpg_fingerprint_from_secret() {

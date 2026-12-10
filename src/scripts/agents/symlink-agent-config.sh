@@ -6,21 +6,19 @@ SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)"
 # shellcheck source=../lib/bash-guard.sh
 . "$SCRIPT_DIR/../lib/bash-guard.sh"
 bash_guard_require 5 1 symlink-agent-config
-# shellcheck source=../lib/lib.sh
-. "$SCRIPT_DIR/../lib/lib.sh"
 . "$SCRIPT_DIR/../lib/symlink-convergence.sh"
 
 _as_repo_root="$1"
 _as_username="$2"
 _as_nucleus_utils="$3"
 # WHY: a Nix store snapshot would be a bad NUCLEUS_REPO_ROOT, and
-# derive_repo_root() would fall back to the system repo-root file silently.
+# the resolver would fall back to the system repo-root file silently.
 if [ -n "$_as_repo_root" ] && case "$_as_repo_root" in /nix/store/*) false ;; *) true ;; esac then
   export NUCLEUS_REPO_ROOT="$_as_repo_root"
 fi
 # WHY: the resolvers link into the live checkout, never the store snapshot Nix
 # passed, so the root is resolved once here rather than per overlay entry.
-_as_live_repo_root="$(derive_repo_root)"
+_as_live_repo_root="$(nucleus-utils shell repo-root "$SCRIPT_DIR")"
 
 _as_agents_dir="$HOME/.agents"
 

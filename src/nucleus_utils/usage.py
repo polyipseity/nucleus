@@ -9,6 +9,7 @@ __all__ = (
     "HARNESS",
     "OUTPUT",
     "SECRETS",
+    "SHELL",
     "SKILLS",
     "SYMLINKS",
     "USER_CONFIG",
@@ -16,7 +17,7 @@ __all__ = (
 )
 
 """Top-level help: the subcommand surface, the presets, and the shared options."""
-COMMAND = """usage: nucleus utils optimize-pdf [--preset <name>] [--rm-bak] <file>... | strip-metadata [--rm-bak] [--dialog] <file>... | copy-to-clipboard | dev-repos <verb> [args...] | editors <verb> [args...] | harness <verb> [args...] | hermes-backup {full|quick} | install-zsh-completions <bin>... <dir> | output <verb> [args...] | secrets <verb> [args...] | skills <verb> [args...] | symlinks <verb> [args...] | user-config <verb> [args...] | wallpaper <verb> [args...]
+COMMAND = """usage: nucleus utils optimize-pdf [--preset <name>] [--rm-bak] <file>... | strip-metadata [--rm-bak] [--dialog] <file>... | copy-to-clipboard | dev-repos <verb> [args...] | editors <verb> [args...] | harness <verb> [args...] | hermes-backup {full|quick} | install-zsh-completions <bin>... <dir> | output <verb> [args...] | secrets <verb> [args...] | shell <verb> [args...] | skills <verb> [args...] | symlinks <verb> [args...] | user-config <verb> [args...] | wallpaper <verb> [args...]
   Grouped nucleus user utilities. optimize-pdf/strip-metadata process files; copy-to-clipboard
   copies stdin to the system clipboard through one backend choice; dev-repos provisions the
   declared ~/dev checkouts; editors converges VS Code's and Cursor's managed config; harness groups
@@ -63,6 +64,9 @@ Subcommands:
 
   secrets <verb> [args...]
               Materialize and verify the current user's SOPS secret payloads. Run `nucleus utils secrets --help` for verbs.
+
+  shell <verb> [args...]
+              The answers a POSIX script cannot compute itself. Run `nucleus utils shell --help` for verbs.
 
   skills <verb> [args...]
               Converge the fetched skills the ClawHub manifest lists. Run `nucleus utils skills --help` for verbs.
@@ -389,6 +393,45 @@ Verbs:
               the fetched directories the manifest dropped. A directory counts as
               fetched only when it carries the .clawhub/origin.json marker, and a
               slug a committed-skill symlink occupies is skipped with a warning.
+
+  -h|--help  Show usage.
+"""
+
+"""The POSIX-script verbs: the facts a script asks this command for."""
+SHELL = """usage: nucleus utils shell <verb> [args...]
+
+The answers a POSIX shell script cannot compute from inside itself, so no script
+carries a second copy of them. Every line is written under the label the calling
+script exported as NUCLEUS_OUTPUT_LABEL, or under this command's own name when a
+person runs it by hand.
+
+Verbs:
+  command-label <script-path>
+              Print the F1 label a script path implies: its basename without the
+              .sh suffix and without the nucleus- command prefix.
+
+  print-usage <name> [<options>] [<detail>]
+              Print "usage: <name> <options>" and, when <detail> is given, that
+              one line indented by two spaces.
+
+  repo-root [<script-dir>]
+              Print the live checkout: NUCLEUS_REPO_ROOT, then the system
+              repo-root file, then up to three parents of <script-dir>, then the
+              git working tree. A Nix store path is reported and skipped rather
+              than returned, because a snapshot cannot be edited. <script-dir> is
+              omitted by an activation body that has no script of its own.
+
+  require-command <name>...
+              Fail with status 1, naming the first <name> that PATH cannot
+              resolve. Presence only: a module inside a present interpreter is
+              the caller's own probe.
+
+  run-nix <command> [args...]
+              Run one command and print its output as it arrives. When it fails
+              with the keep-derivations GC signature, retry it once with
+              eval-cache = false and report the first status if the retry fails.
+
+  user-root   Print the USER data root, honouring NUCLEUS_USER_ROOT.
 
   -h|--help  Show usage.
 """

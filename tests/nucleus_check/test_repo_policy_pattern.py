@@ -326,12 +326,12 @@ def test_logging_format_skips_an_allowlisted_colour_helper(tmp_path: Path) -> No
     """The helper that owns the escape sequences may spell them out."""
     _write(
         tmp_path,
-        "src/scripts/lib/lib.sh",
+        "tests/scripts/test-lib.sh",
         "if [ -n \"${NO_COLOR-}\" ]; then :; fi\nprintf '\\033[31m'\n",
     )
 
     scanned = repo_policy_pattern._logging_format(
-        _tree(tmp_path), True, ("src/scripts/lib/lib.sh",)
+        _tree(tmp_path), True, ("tests/scripts/test-lib.sh",)
     )
 
     assert scanned.report.findings == ()

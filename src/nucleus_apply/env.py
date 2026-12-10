@@ -1,8 +1,7 @@
 """Where ``nucleus apply`` reads its host, roots, and Nix configuration from.
 
-Every value here mirrors a helper ``src/scripts/lib/lib.sh`` exports to the
-shell entry points, so a child started from this command sees the same
-environment the shell would have exported.
+Every value here resolves an input the shell entry points export to their
+children, so a child started from this command sees the same environment.
 """
 
 import os
@@ -59,7 +58,7 @@ _MACHINE_KEY_ENV = "NUCLEUS_MACHINE_AGE_KEY_FILE"
 """The base Nix configuration ``merge_nix_config`` appends ``min-free = 0`` to."""
 _NIX_CONFIG_BASE = "experimental-features = nix-command flakes"
 
-"""The line that disables Nix automatic GC; see ``merge_nix_config`` in ``lib.sh``."""
+"""The line that disables Nix automatic GC; see :func:`merge_nix_config`."""
 _NIX_CONFIG_MIN_FREE = "min-free = 0"
 
 """The runtime config file, from ``$HOME`` to ``nucleus-config``'s location."""
@@ -109,7 +108,7 @@ def services_document(root: Path) -> dict[str, jsonio.JSON]:
 
 
 def log_dir(root: Path) -> Path:
-    """Return the USER log root from the registry, expanded as ``lib.sh`` expands it."""
+    """Return the USER log root from the registry, with a leading ``~`` expanded."""
     override = os.environ.get(_LOG_DIR_ENV)
     if override:
         return Path(override)
@@ -163,7 +162,7 @@ def require_command(name: str) -> None:
 
 
 def ensure_environment(root: Path) -> None:
-    """Export the values ``lib.sh`` exports, so every child inherits them.
+    """Export the values a shell entry point would, so every child inherits them.
 
     ``NUCLEUS_USER_ROOT`` and ``NIX_CONFIG`` are read by sibling scripts this
     command runs, and ``NUCLEUS_REPO_ROOT`` is how those scripts find the live

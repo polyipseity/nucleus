@@ -12,8 +12,6 @@ SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)"
 # shellcheck source=../lib/bash-guard.sh
 . "$SCRIPT_DIR/../lib/bash-guard.sh"
 bash_guard_require 5 1 provision-rv-packages
-# shellcheck source=../lib/lib.sh
-. "$SCRIPT_DIR/../lib/lib.sh"
 
 _prv_dir="$1"
 _prv_rv_bin="${2:-rv}"
@@ -30,7 +28,7 @@ if ! command -v "$_prv_rv_bin" >/dev/null 2>&1; then
   nucleus-utils output die --label rv "rv binary not found ($_prv_rv_bin); install rv or provision it before apply" || exit 1
 fi
 
-_prv_user_root="$(derive_nucleus_user_root)"
+_prv_user_root="$(nucleus-utils shell user-root)"
 export RV_LIBRARY_DIR="${RV_LIBRARY_DIR:-$_prv_user_root/rv/library}"
 mkdir -p "$RV_LIBRARY_DIR"
 

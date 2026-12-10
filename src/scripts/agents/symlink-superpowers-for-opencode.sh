@@ -2,17 +2,15 @@
 # Creates ~/.opencode/plugins/superpowers -> the Nix store superpowers plugin.
 # The plugin is fetched via builtins.fetchGit and symlinked to
 # <nucleusUserRoot>/plugins/superpowers, so this is the method-1 symlink from
-# there. Paths come from derive_nucleus_user_root().
+# there. The path comes from the shell verb.
 set -euo pipefail
 
 SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)"
 # shellcheck source=../lib/bash-guard.sh
 . "$SCRIPT_DIR/../lib/bash-guard.sh"
 bash_guard_require 5 1 symlink-superpowers-for-opencode
-# shellcheck source=../lib/lib.sh
-. "$SCRIPT_DIR/../lib/lib.sh"
 
-_spo_superpowers_plugin="$(derive_nucleus_user_root)/plugins/superpowers/.opencode/plugins/superpowers.js"
+_spo_superpowers_plugin="$(nucleus-utils shell user-root)/plugins/superpowers/.opencode/plugins/superpowers.js"
 _spo_link_dir="$HOME/.opencode/plugins"
 _spo_link="$_spo_link_dir/superpowers"
 

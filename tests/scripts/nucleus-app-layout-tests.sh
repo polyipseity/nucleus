@@ -129,12 +129,12 @@ test_layout() {
     assert_fail "$pkg: \$out/src/$module is importable" "missing"
   fi
 
-  # Host-script regression: scripts/lib/lib must resolve from $out/src/scripts
-  # (the shared script-tree), so SCRIPT_DIR/../src/scripts/lib/lib.sh works.
-  if [ -e "$out/src/scripts/lib/lib.sh" ]; then
-    assert_pass "$pkg: \$out/src/scripts/lib/lib.sh present"
+  # Host-script regression: the shared script-tree must resolve from
+  # $out/src/scripts, so SCRIPT_DIR/../lib/bash-guard.sh works in a bundled script.
+  if [ -e "$out/src/scripts/lib/bash-guard.sh" ]; then
+    assert_pass "$pkg: \$out/src/scripts/lib/bash-guard.sh present"
   else
-    assert_fail "$pkg: \$out/src/scripts/lib/lib.sh present" "missing"
+    assert_fail "$pkg: \$out/src/scripts/lib/bash-guard.sh present" "missing"
   fi
 }
 

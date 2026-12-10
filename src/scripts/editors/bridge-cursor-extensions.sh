@@ -9,7 +9,6 @@ SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)"
 # shellcheck source=../lib/bash-guard.sh
 . "$SCRIPT_DIR/../lib/bash-guard.sh"
 bash_guard_require 5 1 bridge-cursor-extensions
-. "$SCRIPT_DIR/../lib/lib.sh"
 
 _extension_store="$1"
 _sed_nucleus_utils="$2"

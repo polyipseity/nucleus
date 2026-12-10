@@ -29,9 +29,9 @@ const NOTIFY_TIMEOUT_MS = 15_000;
 const FAILED_NOTIFICATION_CAP = 3;
 
 /**
- * Nucleus USER root, mirroring derive_nucleus_user_root in
- * src/scripts/lib/lib.sh.  pi is provisioned on macOS, NixOS and Windows, so the
- * path cannot be platform-specific.
+ * Nucleus USER root, mirroring `nucleus utils shell user-root`.  pi is
+ * provisioned on macOS, NixOS and Windows, so the path cannot be
+ * platform-specific.
  */
 function nucleusUserRoot(): string {
   if (process.platform === "darwin") {

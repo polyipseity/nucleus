@@ -1,7 +1,7 @@
 """The external tools a subcommand cannot run without.
 
-``require_command`` in ``src/scripts/lib/lib.sh`` ended the run when a tool was
-missing; the port keeps that hard failure instead of degrading to a silent skip.
+``nucleus utils shell require-command`` ends the run when a tool is missing, and
+this keeps that hard failure instead of degrading to a silent skip.
 """
 
 import shutil

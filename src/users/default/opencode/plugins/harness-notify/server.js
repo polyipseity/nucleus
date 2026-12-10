@@ -46,9 +46,8 @@ const APPROVAL_COMMAND = "nucleus-utils";
 const APPROVAL_TIMEOUT_MS = 3_600_000;
 
 /**
- * Nucleus USER root, mirroring derive_nucleus_user_root in
- * src/scripts/lib/lib.sh. OpenCode is provisioned on every host, so the path
- * cannot be platform-specific.
+ * Nucleus USER root, mirroring `nucleus utils shell user-root`. OpenCode is
+ * provisioned on every host, so the path cannot be platform-specific.
  */
 function nucleusUserRoot() {
   if (process.platform === "darwin") {

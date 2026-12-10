@@ -1,10 +1,8 @@
 """``output``: the F1 printers a shell script calls, one process per line.
 
-``src/scripts/lib/lib.sh`` bound ``say``, ``error``, ``warn``, ``notice``,
-``dry_run``, ``nuc_done``, and ``die`` to the calling script's label, to its two
-streams, and to its colour state. :mod:`nucleus.core.output` already owns that
-grammar in Python, and a shell script cannot reach it, so this verb is the
-process boundary between the two: one invocation prints one line through
+:mod:`nucleus.core.output` owns the grammar, the colour state, and the two
+streams, and a shell script cannot reach it, so this verb is the process
+boundary between the two: one invocation prints one line through
 :func:`nucleus.core.output.emit`.
 
 WHY a process per printed line: the alternative is a second implementation of
@@ -15,9 +13,8 @@ prints through this verb and no second grammar was added beside it.
 The label is the one piece of state a subprocess cannot inherit from the
 calling script. ``--label`` overrides it for one line, and with no override the
 label comes from ``NUCLEUS_OUTPUT_LABEL``, which is the variable a script sets
-once from its own name, exactly as ``lib.sh`` derived ``_nuc_prefix`` from
-``$0``. With neither, the call is refused rather than printed under the wrong
-name.
+once from its own name. With neither, the call is refused rather than printed
+under the wrong name.
 
 The label is resolved before the message is built, so a message word that begins
 with ``-l`` stays a word rather than becoming a second label pair. That is why
@@ -55,13 +52,11 @@ class _Verb:
     done: bool = False
 
 
-"""Each caller-facing verb token and the ``lib.sh`` helper it stood for.
+"""Each caller-facing verb token and the line it prints.
 
-The tokens are kebab-case because every command-surface verb is, so ``dry_run``
-is written ``dry-run`` and ``nuc_done`` is written ``done``. ``error`` and
-``die`` both report at the error level and both exit 1, which is the status
-``error`` returned and the status ``die`` exited with; they stay separate tokens
-because the caller's ``|| exit 1``, not the token, is what keeps a ``die`` site
+The tokens are kebab-case because every command-surface verb is. ``error`` and
+``die`` both report at the error level and both exit 1; they stay separate tokens
+because a script's ``|| exit 1``, not the token, is what keeps a ``die`` site
 from continuing.
 """
 _VERBS: Mapping[str, _Verb] = MappingProxyType(
@@ -115,8 +110,8 @@ def _call(args: Sequence[str], token: str, verb: _Verb) -> tuple[str, str] | Non
     """Return the label and the single-line message, or report why the call cannot print.
 
     ``--label`` followed by a value is read only at the start of the arguments,
-    because ``lib.sh`` read its ``-l`` pair before it joined the remaining
-    arguments, so a later ``--label`` is a word of the message. The words are
+    because the label pair is read before the remaining arguments, so a later
+    ``--label`` is a word of the message. The words are
     joined with single spaces for the same reason: ``"$*"`` made one line, never
     one line per argument.
     """

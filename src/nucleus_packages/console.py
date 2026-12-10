@@ -1,9 +1,8 @@
 """The F1 lines ``nucleus_packages`` writes, with the label each step named.
 
-``say``, ``error``, ``warn``, and ``nuc_done`` in ``src/scripts/lib/lib.sh``
-produced one line each; the grammar and the colour rules live in
-:mod:`nucleus.core.output`, and this module only fixes the command label the
-shell derived from the script name.
+``nucleus utils output`` printed one line per verb the shell called; the grammar
+and the colour rules live in :mod:`nucleus.core.output`, and this module only
+fixes the command label the shell derived from the script name.
 """
 
 import sys
@@ -67,11 +66,11 @@ def error_line(message: str, *, label: str | None = None) -> None:
 
 
 def done(*, label: str | None = None) -> None:
-    """Write the closing ``done`` line ``nuc_done`` writes.
+    """Write the closing ``done`` line, which carries no message.
 
-    WHY no message: ``nuc_done`` printed its label and ``done`` and dropped
-    every argument, so a step that named what it finished still wrote one
-    uncluttered line.
+    WHY no message: the verb prints its label and ``done`` and drops every
+    argument, so a step that named what it finished still writes one uncluttered
+    line.
     """
     _emit("done", level=None, label=label)
 

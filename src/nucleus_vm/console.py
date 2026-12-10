@@ -1,9 +1,8 @@
 """The F1 lines ``nucleus vm`` writes, with the label the shell wrote.
 
-``say``, ``error``, ``warn``, ``notice``, ``dry_run`` and ``nuc_done`` in
-``src/scripts/lib/lib.sh`` produced one line each; the grammar and the colour
-rules live in :mod:`nucleus.core.output`, and this module only fixes the command
-label the shell derived from ``vm.sh``.
+``nucleus utils output`` printed one line per verb the shell called; the grammar
+and the colour rules live in :mod:`nucleus.core.output`, and this module only
+fixes the command label the shell derived from ``vm.sh``.
 """
 
 import sys
@@ -92,7 +91,7 @@ def error(
 
 
 def done(*, label: str | None = None) -> None:
-    """Write the closing ``done`` line ``nuc_done`` writes."""
+    """Write the closing ``done`` line, which carries no message."""
     _emit("done", level=None, label=label)
 
 

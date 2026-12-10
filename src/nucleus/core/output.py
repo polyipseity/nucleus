@@ -1,12 +1,9 @@
 """F1 console output: the line grammar, the printers, and the colour rules.
 
-The grammar, the SGR codes, and the detection order mirrored ``_nuc_color_init``
-and the ``say``/``error``/``warn``/``dry_run``/``notice``/``nuc_done``/``die``
-helpers in ``src/scripts/lib/lib.sh``, which this module replaced, and
-``format_usage`` was ``usage_std``.
-:class:`Printer` is that vocabulary bound to one command, so a caller writes
-lines without repeating the label or the two streams. The rules themselves are
-in ``.agents/instructions/output-handling.instructions.md``.
+This module is the one owner of the grammar, the SGR codes, the detection order,
+and the usage block. :class:`Printer` is that vocabulary bound to one command, so
+a caller writes lines without repeating the label or the two streams. The rules
+themselves are in ``.agents/instructions/output-handling.instructions.md``.
 """
 
 import os
@@ -40,7 +37,7 @@ __all__ = (
 
 
 class Style(StrEnum):
-    """A text attribute, named as ``lib.sh`` named its escape variable."""
+    """One text attribute an F1 line may carry."""
 
     BOLD = "bold"
     RED = "red"
@@ -56,7 +53,7 @@ class Style(StrEnum):
 
 
 class Level(StrEnum):
-    """An F1 level, named as ``lib.sh`` named its helper."""
+    """One F1 level a line may carry."""
 
     NOTICE = "notice"
     ERROR = "error"
@@ -84,7 +81,7 @@ _SGR: Mapping[Style, str] = MappingProxyType(
     }
 )
 
-"""The colour each level marker takes, as the matching ``lib.sh`` helper wrote it."""
+"""The colour each level marker takes."""
 _LEVEL_STYLE: Mapping[Level, Style] = MappingProxyType(
     {
         Level.DRY_RUN: Style.MAGENTA,
@@ -94,7 +91,7 @@ _LEVEL_STYLE: Mapping[Level, Style] = MappingProxyType(
     }
 )
 
-"""The text each level paints, bracketed where ``lib.sh`` bracketed it."""
+"""The text each level paints; the two that read as labels are bracketed."""
 _LEVEL_MARKER: Mapping[Level, str] = MappingProxyType(
     {
         Level.DRY_RUN: "[dry-run]",
@@ -116,16 +113,16 @@ _QUOTED = re.compile(r"'[^']*'")
 """A bare URL, which the semantic pass colours underline-cyan."""
 _URL = re.compile(r"https?://[^\s'\"]*")
 
-"""The script suffix ``lib.sh`` stripped before printing the command label."""
+"""The script suffix ``command_label`` strips."""
 _SCRIPT_SUFFIX = ".sh"
 
-"""The command prefix ``lib.sh`` stripped before printing the command label."""
+"""The command prefix ``command_label`` strips."""
 _COMMAND_PREFIX = "nucleus-"
 
 """The word that let one shell call override the label for its own line."""
 _LABEL_FLAG = "-l"
 
-"""The text ``nuc_done`` paints, which is the whole line after the label."""
+"""The marker the closing ``done`` line paints after the label."""
 _DONE_MARKER = "done"
 
 
@@ -146,7 +143,7 @@ class Palette:
 
 
 def palette() -> Palette:
-    """Detect the colour state of this process, in the order ``_nuc_color_init`` used.
+    """Detect the colour state of this process from its environment and streams.
 
     A non-empty ``NO_COLOR`` disables both streams, then ``CLICOLOR_FORCE`` or a
     non-zero ``FORCE_COLOR`` enables both, then each stream is enabled only when
@@ -177,10 +174,10 @@ def format_message(
 
     The command and the level marker are bold, the marker also coloured; an
     error and a warning follow the marker with a colon, a notice and a dry run
-    with a space, exactly as ``lib.sh`` wrote them. Styles follow the palette
+    with a space. Styles follow the palette
     of the stream ``level`` selects, so a line for stderr stays plain when only
     stdout colour is enabled. The message takes the semantic pass: single-quoted
-    spans blue and URLs underline-cyan, as ``_nuc_semantic_color`` coloured them.
+    spans blue and URLs underline-cyan.
     """
     active = paint if paint is not None else palette()
     enabled = (
@@ -234,10 +231,10 @@ def emit(
 
 
 def format_done(command: str, *, paint: Palette | None = None) -> str:
-    """Return the line ``nuc_done`` prints: a bold label, then a bold green ``done``.
+    """Return the closing ``done`` line: a bold label, then a bold green ``done``.
 
-    ``done`` is not a level: the shell helper printed no message and no
-    separator, so the marker is the whole line after ``<command>: ``.
+    ``done`` is not a level: it prints no message and no separator, so the
+    marker is the whole line after ``<command>: ``.
     """
     active = paint if paint is not None else palette()
     label = _paint(active.stdout_enabled, Style.BOLD, command)
@@ -246,12 +243,12 @@ def format_done(command: str, *, paint: Palette | None = None) -> str:
 
 
 def format_usage(name: str, options: str = "", detail: str | None = None) -> str:
-    """Return the usage block ``usage_std`` printed: one line, then one detail line.
+    """Return the usage block: one line, then one detail line.
 
-    The shell wrote ``usage: <name> <options>`` through one format string, so an
-    empty option string ends the line with a single trailing space, and only the
-    first extra argument became a detail line, indented by two spaces. Usage text
-    carries no ``<command>:`` prefix.
+    ``usage: <name> <options>`` comes from one format string, so an empty option
+    string ends the line with a single trailing space, and only the first extra
+    argument becomes a detail line, indented by two spaces. Usage text carries no
+    ``<command>:`` prefix.
     """
     first = f"usage: {name} {options}\n"
     if detail is None:
@@ -262,10 +259,9 @@ def format_usage(name: str, options: str = "", detail: str | None = None) -> str
 def command_label(path: str) -> str:
     """Return the F1 label a script path implies: the basename, minus its prefixes.
 
-    ``lib.sh`` derived the default label from ``$0`` by dropping the directory,
-    a ``.sh`` suffix, and the ``nucleus-`` command prefix. The shell also let a
-    caller pin it through ``_nuc_prefix``, so a wrapper or a test could name the
-    command without renaming its file; here the caller passes the label in, so
+    The default label comes from ``$0`` by dropping the directory, a ``.sh``
+    suffix, and the ``nucleus-`` command prefix. A caller can also pass the label
+    in, so a wrapper or a test can name the command without renaming its file, and
     no environment variable is consulted.
     """
     name = os.path.basename(path).removesuffix(_SCRIPT_SUFFIX)
@@ -274,7 +270,7 @@ def command_label(path: str) -> str:
 
 @dataclass(frozen=True, slots=True)
 class Printer:
-    """One command's F1 printers, as ``lib.sh`` bound them to the script it ran in.
+    """One command's F1 printers, bound to the label and the streams of one run.
 
     ``command`` is the label every line carries unless a call overrides it,
     ``palette`` decides which stream may carry escapes, and the two streams are
@@ -312,8 +308,8 @@ class Printer:
     def done(self, *words: str, label: str | None = None) -> None:
         """Write the closing ``done`` line, which carries no message.
 
-        ``nuc_done`` read a ``-l`` label and printed nothing of the words after
-        it, so the words resolve the label and are then dropped.
+        A ``--label`` pair is read and nothing of the words after it is printed,
+        so the words resolve the label and are then dropped.
         """
         resolved, _message = _parse_call(words, label)
         self.stdout.write(format_done(self._label(resolved), paint=self.palette) + "\n")
@@ -388,8 +384,7 @@ def _highlight(enabled: bool, text: str) -> str:
     """Colour a message's quoted spans blue and its URLs underline-cyan.
 
     The quote pass runs first, so a URL inside quotes still reads as a URL, and
-    a disabled stream returns the text byte-identically, exactly as
-    ``_nuc_semantic_color`` in ``src/scripts/lib/lib.sh`` did.
+    a disabled stream returns the text byte-identically.
     """
     if not enabled:
         return text

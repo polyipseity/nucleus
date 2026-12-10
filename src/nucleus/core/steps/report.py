@@ -1,9 +1,8 @@
 """The F1, F2, F3, and F4 lines a step command writes.
 
-The formats are the ones in ``src/scripts/lib/lib.sh`` and
-this module. Every F1 line carries the command that wrote
-it, so the reporter takes the command name as a field rather than reading a
-module global: ``check`` writes ``check:`` and ``test`` writes ``test:`` from the
+The F1 formats are the ones in :mod:`nucleus.core.output`; the F2, F3, and F4
+lines are this module's. Every F1 line carries the command that wrote it, so the
+reporter takes the command name as a field rather than reading a module global: ``check`` writes ``check:`` and ``test`` writes ``test:`` from the
 same renderer. A step's lines either carry the ``[step NN]`` marker as they are
 written (``check``) or are captured and marked when replayed (``test``), which is
 the ``marker`` flag.

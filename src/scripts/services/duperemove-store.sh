@@ -8,8 +8,12 @@ SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)"
 # shellcheck source=../lib/bash-guard.sh
 . "$SCRIPT_DIR/../lib/bash-guard.sh"
 bash_guard_require 5 1 duperemove-store
-# shellcheck source=../lib/lib.sh
-. "$SCRIPT_DIR/../lib/lib.sh"
+# WHY: a caller that pinned NUCLEUS_OUTPUT_LABEL keeps it, and the lines below
+# take this script's own name when nothing did.
+if [ -z "${NUCLEUS_OUTPUT_LABEL:-}" ]; then
+  NUCLEUS_OUTPUT_LABEL="$(nucleus-utils shell command-label "$0")" || exit 1
+  export NUCLEUS_OUTPUT_LABEL
+fi
 
 _dry_run="${NUCLEUS_GC_DRY_RUN:-false}"
 _hashfile="/var/lib/duperemove/hashfile"

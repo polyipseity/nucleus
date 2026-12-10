@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Tests: test-lib's nix wrapper routes through run_nix_with_eval_cache_repair.
-# The apply wrappers this file once covered are src/nucleus_apply/nix.py now, and
-# tests/nucleus_apply/test_nix.py proves the same repair there.
+# Tests: test-lib's nix wrapper routes through `nucleus utils shell run-nix`, the
+# one eval-cache repair the scripts and `nucleus apply` share. The ordering itself
+# is tests/nucleus/core/test_nix.py; this suite proves the wrapper a suite calls
+# reaches it with the caller's own NIX_CONFIG.
 set -uo pipefail
 
 SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
@@ -13,8 +14,6 @@ init_test_state
 # The helper under test deletes its scratch files via the managed safe-delete
 # path; point that path at scratch state before any wrapper runs.
 ensure_safe_rm_env
-# shellcheck source=../../src/scripts/lib/lib.sh
-. "$REPO_ROOT/src/scripts/lib/lib.sh"
 
 # Every attempt's config and stdout/stderr go under the suite's temp HOME, so
 # no deletion is needed after the tally and no real nix or sudo is invoked.
@@ -52,60 +51,6 @@ done
 exec env "${_assigns[@]}" "$@"
 SHIM
 chmod +x "$_WIRING_BIN/sudo"
-
-_WIRING_SCAN_PY="$HOME/wiring-nix-call-scan.py"
-cat >"$_WIRING_SCAN_PY" <<'PY'
-import re
-import sys
-
-path = sys.argv[1]
-subcommand = re.compile(
-    r"(?<![\w-])nix\s+(build|eval|config|run|instantiate|flake|develop|shell|"
-    r"copy|show|path-info|metadata|hash|describe|log|store|gc|rebuild|print-env)\b"
-)
-noncalls = {"say", "error", "warn", "notice", "printf", "echo", "section", "nuc_done", "dry_run"}
-
-logical = []
-carry = ""
-for raw in open(path, encoding="utf-8").read().splitlines():
-    text = raw.rstrip()
-    if carry:
-        carry += " " + text.lstrip()
-        if text.endswith("\\"):
-            carry = carry[:-1].rstrip()
-            continue
-        logical.append(carry)
-        carry = ""
-        continue
-    stripped = text.lstrip()
-    if not stripped or stripped.startswith("#"):
-        continue
-    if text.endswith("\\"):
-        carry = text[:-1].rstrip()
-        continue
-    logical.append(stripped)
-if carry:
-    logical.append(carry)
-
-total = 0
-bare = []
-for line in logical:
-    parts = line.split(None, 1)
-    if parts and parts[0] in noncalls:
-        continue
-    for match in subcommand.finditer(line):
-        total += 1
-        if "run_nix" not in line[:match.start()]:
-            bare.append(line.strip())
-            break
-
-print(f"{path}: {total} nix subcommand calls, {len(bare)} bare")
-for line in bare:
-    print("  BARE: " + line)
-# total < 2 guards the scan against passing by matching nothing.
-if total < 2 or bare:
-    sys.exit(1)
-PY
 
 _wiring_case_no=0
 _wiring_begin_case() { # <tag>

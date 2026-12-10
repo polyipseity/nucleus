@@ -157,9 +157,3 @@ def test_a_missing_pin_falls_back_to_the_placeholder(
     monkeypatch.delenv(env.PIN_ENV, raising=False)
     monkeypatch.setattr(nix.process, "run", lambda argv, **options: _completed(1))
     assert nix._nixpkgs(as_root=True) == "/nix/store/placeholder-nixpkgs"
-
-
-def test_the_retry_configuration_carries_the_caller_lines() -> None:
-    """A caller's own ``NIX_CONFIG`` survives the repair line."""
-    assert nix._repair_config("max-jobs = 4") == "max-jobs = 4\neval-cache = false"
-    assert nix._repair_config("") == "eval-cache = false"

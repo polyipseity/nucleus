@@ -11,8 +11,9 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 
+from nucleus.core import stream
 from nucleus.core.command import command_argv
-from nucleus_apply import console, env, jellyfin, stream
+from nucleus_apply import console, env, jellyfin
 
 """Public API of this module."""
 __all__ = ("PostApply", "run")

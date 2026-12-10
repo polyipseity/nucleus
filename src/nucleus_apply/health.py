@@ -11,8 +11,10 @@ from pathlib import Path
 from typing import cast
 
 from nucleus.core import jsonio, process
-from nucleus_apply import console, env, stream
+from nucleus_apply import console, env
 from nucleus_apply.store import audit
+from nucleus_logs import console as logs_console
+from nucleus_logs import rotation
 
 """Public API of this module."""
 __all__ = ("run",)
@@ -23,15 +25,8 @@ _LABEL = "apply"
 """The two endpoints the connectivity check requires."""
 _CONNECTIVITY_TARGETS = ("https://github.com", "https://cache.nixos.org")
 
-"""The archive count and compression the log check rotates with."""
-_ROTATE_MAX_FILES = "4"
-
-"""The bash program that rotates one log file through the shared library."""
-_ROTATE_PROGRAM = """_nuc_prefix=apply
-. "$1"
-shift
-rotate_log_file "$@"
-"""
+"""The archive count the log check rotates with."""
+_ROTATE_MAX_FILES = 4
 
 
 def run(
@@ -156,29 +151,23 @@ def _scan(directory: Path, max_size: int, sanitize: bool) -> int:
 
 
 def _rotate(log: Path, max_size: int) -> None:
-    """Rotate ``log`` through ``rotate_log_file``, which other commands also use.
+    """Rotate ``log`` through the shared rotator, which other commands also use.
 
-    WHY the shared library: ``nucleus-logs`` and the log-gc services rotate the
+    WHY the shared rotator: ``nucleus-logs`` and the log-gc services rotate the
     same tree, and a second implementation would let the two disagree about
-    archive names. The child inherits the apply label so its message reads the
-    same as the shell's did.
+    archive names. It takes this command's ``warn``, so those lines keep the
+    apply label the child script printed them with.
     """
-    library = env.repository_root() / "src" / "scripts" / "lib" / "lib.sh"
-    completed = stream.forward(
-        (
-            "bash",
-            "-c",
-            _ROTATE_PROGRAM,
-            "nucleus-apply-rotate",
-            str(library),
-            str(log),
-            str(max_size),
-            _ROTATE_MAX_FILES,
-            "true",
+    try:
+        rotation.rotate_file(
+            log,
+            max_size=max_size,
+            max_files=_ROTATE_MAX_FILES,
+            compress=True,
+            warn=console.warn,
         )
-    )
-    if completed.returncode != 0:
-        raise console.ApplyError("", completed.returncode)
+    except logs_console.LogsError as failure:
+        console.error(str(failure))
 
 
 def _has_control_characters(log: Path) -> bool:

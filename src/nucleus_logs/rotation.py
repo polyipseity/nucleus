@@ -1,22 +1,25 @@
-"""Rotation and archive expiry, owned here as ``lib.sh`` owned them before.
+"""Rotation and archive expiry, the one owner of this log tree's archive names.
 
 Copy-truncate keeps the inode, so descriptors a service still holds stay valid.
 Archives are ``<base>.<N>.log``, gzipped as ``<base>.<N>.log.gz`` when
 compression is on, with ``.1`` newest and ``.<max-files>`` oldest.
+:func:`rotate_file` rotates one file and :func:`rotate` every live log under a
+directory, and ``nucleus apply``'s log health check calls the first, so the two
+commands cannot disagree about a name.
 """
 
 import os
 import shutil
 import stat
 import time
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
 
 from nucleus.core import process
 from nucleus_logs import console, deletion, store
 
 """Public API of this module."""
-__all__ = ("expire", "expiry_days", "rotate")
+__all__ = ("expire", "expiry_days", "rotate", "rotate_file")
 
 """The seconds one day holds, as the shell's ``find -mtime`` counts them."""
 _DAY_SECONDS = 86400
@@ -47,7 +50,7 @@ def rotate(
         )
         return
     for path in _rotation_candidates(directory):
-        _rotate_file(path, limit=limit, keep=keep, compress=compress == "true")
+        rotate_file(path, max_size=limit, max_files=keep, compress=compress == "true")
 
 
 def expire(directory: Path, *, expiry: str, dry_run: bool) -> None:
@@ -83,10 +86,27 @@ def expiry_days(expiry: str) -> int:
     return _DEFAULT_DAYS
 
 
-def _rotate_file(path: Path, *, limit: int, keep: int, compress: bool) -> None:
-    """Rotate one live log through copy, truncate, and optional compression."""
+def rotate_file(
+    path: Path,
+    *,
+    max_size: int,
+    max_files: int,
+    compress: bool,
+    warn: Callable[[str], None] = console.warn,
+) -> None:
+    """Rotate ``path`` when it is larger than ``max_size`` bytes.
+
+    ``warn`` reports a failed copy, truncate, or compression and lets the caller
+    continue, so a command that rotates on someone's behalf keeps its own label
+    on the line.
+
+    A path that vanished between the candidate walk and here raises through
+    :func:`_inspect` rather than returning quietly: ``nucleus logs`` reports it as
+    one error line, and ``nucleus apply`` catches the same error and prints it with
+    its own label.
+    """
     size = _inspect(path).st_size
-    if size <= limit:
+    if size <= max_size:
         return
     directory = path.parent
     if not os.access(path, os.W_OK) or not os.access(directory, os.W_OK):
@@ -94,21 +114,21 @@ def _rotate_file(path: Path, *, limit: int, keep: int, compress: bool) -> None:
             f"log rotation requires write access to '{path}' and '{directory}'; "
             "run as root or with sudo"
         )
-    if keep > 0:
-        _shift_archives(path.with_suffix(""), keep)
+    if max_files > 0:
+        _shift_archives(path.with_suffix(""), max_files)
         first = Path(f"{path.with_suffix('')}.1.log")
         try:
             shutil.copyfile(path, first)
         except OSError:
-            console.warn(f"failed to rotate '{path}': archive copy failed")
+            warn(f"failed to rotate '{path}': archive copy failed")
             return
         try:
             _truncate(path)
         except OSError:
-            console.warn(f"failed to rotate '{path}': truncate failed")
+            warn(f"failed to rotate '{path}': truncate failed")
             return
         if compress:
-            _compress(first)
+            _compress(first, warn=warn)
         return
     _truncate(path)
 
@@ -139,11 +159,11 @@ def _truncate(path: Path) -> None:
         handle.truncate(0)
 
 
-def _compress(archive: Path) -> None:
+def _compress(archive: Path, *, warn: Callable[[str], None]) -> None:
     """Compress ``archive`` with gzip, warning when the child cannot."""
     completed = process.run(("gzip", "-f", str(archive)), check=False)
     if not completed.ok:
-        console.warn(f"failed to compress '{archive}': {completed.stderr.strip()}")
+        warn(f"failed to compress '{archive}': {completed.stderr.strip()}")
 
 
 def _rotation_candidates(directory: Path) -> Iterator[Path]:

@@ -10,9 +10,6 @@ SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)"
 . "$SCRIPT_DIR/lib/bash-guard.sh"
 bash_guard_require 5 1 install-prek-hooks
 
-# shellcheck source=lib/lib.sh
-. "$SCRIPT_DIR/lib/lib.sh"
-
 _ephi_repo_root=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -21,14 +18,15 @@ while [ "$#" -gt 0 ]; do
     shift 2
     ;;
   *)
-    usage_std "$(basename "$0")" "[--repo-root <path>]" "Install prek Git hooks for a repository"
+    nucleus-utils shell print-usage "$(basename "$0")" "[--repo-root <path>]" \
+      "Install prek Git hooks for a repository"
     exit 2
     ;;
   esac
 done
 
 if [ -z "$_ephi_repo_root" ]; then
-  _ephi_repo_root="$(derive_repo_root)"
+  _ephi_repo_root="$(nucleus-utils shell repo-root "$SCRIPT_DIR")"
 fi
 _ephi_config_path="$_ephi_repo_root/prek.toml"
 

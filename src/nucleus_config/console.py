@@ -1,8 +1,8 @@
 """The F1 lines ``nucleus config`` writes, with the label the shell derived.
 
-``error`` in ``src/scripts/lib/lib.sh`` produced one line, and ``set -e`` turned
-its status into the script's exit status, so every failing path abandoned the
-run at the first line. The grammar and the colour rules live in
+``nucleus utils output error`` produced one line, and ``set -e`` turned its
+status into the script's exit status, so every failing path abandoned the run at
+the first line. The grammar and the colour rules live in
 :mod:`nucleus.core.output`; this module only fixes the command label.
 """
 

@@ -8,8 +8,6 @@ SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)"
 # shellcheck source=../lib/bash-guard.sh
 . "$SCRIPT_DIR/../lib/bash-guard.sh"
 bash_guard_require 5 1 install-agent-skills
-# shellcheck source=../lib/lib.sh
-. "$SCRIPT_DIR/../lib/lib.sh"
 . "$SCRIPT_DIR/../lib/symlink-convergence.sh"
 
 _ask_repo_root="$1"
@@ -17,13 +15,13 @@ _ask_username="$2"
 _ask_extra_skills_source="${3:-}"
 _ask_nucleus_utils="$4"
 # Do not export NUCLEUS_REPO_ROOT when the path is a Nix store snapshot;
-# derive_repo_root() falls back to the system repo-root file silently.
+# the resolver falls back to the system repo-root file silently.
 if [ -n "$_ask_repo_root" ] && case "$_ask_repo_root" in /nix/store/*) false ;; *) true ;; esac then
   export NUCLEUS_REPO_ROOT="$_ask_repo_root"
 fi
 # WHY: the skills source is linked into the live checkout, never the store
 # snapshot Nix passed, so resolve the root rather than trusting the argument.
-_ask_live_repo_root="$(derive_repo_root)"
+_ask_live_repo_root="$(nucleus-utils shell repo-root "$SCRIPT_DIR")"
 if ! _ask_skills_source="$("$_ask_nucleus_utils" user-config entry "$_ask_live_repo_root" "$_ask_username" "agents" "skills")"; then
   nucleus-utils output die --label skills "cannot resolve the agents skills overlay source — repo root unavailable (checked NUCLEUS_REPO_ROOT and the system repo-root file)" || exit 1
 fi
