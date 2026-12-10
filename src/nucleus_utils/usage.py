@@ -7,6 +7,7 @@ __all__ = (
     "DEV_REPOS",
     "EDITORS",
     "HARNESS",
+    "OUTPUT",
     "SECRETS",
     "SKILLS",
     "SYMLINKS",
@@ -15,13 +16,14 @@ __all__ = (
 )
 
 """Top-level help: the subcommand surface, the presets, and the shared options."""
-COMMAND = """usage: nucleus utils optimize-pdf [--preset <name>] [--rm-bak] <file>... | strip-metadata [--rm-bak] [--dialog] <file>... | copy-to-clipboard | dev-repos <verb> [args...] | editors <verb> [args...] | harness <verb> [args...] | hermes-backup {full|quick} | install-zsh-completions <bin>... <dir> | secrets <verb> [args...] | skills <verb> [args...] | symlinks <verb> [args...] | user-config <verb> [args...] | wallpaper <verb> [args...]
+COMMAND = """usage: nucleus utils optimize-pdf [--preset <name>] [--rm-bak] <file>... | strip-metadata [--rm-bak] [--dialog] <file>... | copy-to-clipboard | dev-repos <verb> [args...] | editors <verb> [args...] | harness <verb> [args...] | hermes-backup {full|quick} | install-zsh-completions <bin>... <dir> | output <verb> [args...] | secrets <verb> [args...] | skills <verb> [args...] | symlinks <verb> [args...] | user-config <verb> [args...] | wallpaper <verb> [args...]
   Grouped nucleus user utilities. optimize-pdf/strip-metadata process files; copy-to-clipboard
   copies stdin to the system clipboard through one backend choice; dev-repos provisions the
   declared ~/dev checkouts; editors converges VS Code's and Cursor's managed config; harness groups
   notification, approval, filter, drive, sandbox reporting, deletion checking, and model merge
-  verbs; secrets materializes and verifies the current user's SOPS payloads; symlinks is the
-  bookkeeping the activation writes and the check reads back.
+  verbs; output prints one F1 line for a shell caller; secrets materializes and verifies the
+  current user's SOPS payloads; symlinks is the bookkeeping the activation writes and the check
+  reads back.
 
   -h|--help  Show usage.
 
@@ -55,6 +57,9 @@ Subcommands:
   install-zsh-completions <bin>... <dir>
               Generate each tool's zsh completion file when it is stale, then copy the
               committed _nucleus* files from <dir>. Activation runs it once per apply.
+
+  output <verb> [args...]
+              Print one F1 line through the shared grammar. Run `nucleus utils output --help` for verbs.
 
   secrets <verb> [args...]
               Materialize and verify the current user's SOPS secret payloads. Run `nucleus utils secrets --help` for verbs.
@@ -132,6 +137,51 @@ Verbs:
     --repo-root <dir>  Repository root for resolving payload and registry paths.
     --harness <id>     Only process this harness id (repeatable).
     --host <host>      Limit host-split config paths to this host key.
+"""
+
+"""F1 printer help: the shell-callable line verbs and their arguments."""
+OUTPUT = """usage: nucleus utils output <verb> [--label <label>] <message>...
+
+Print one F1 line through the shared grammar, so a shell script keeps no second
+implementation of it.
+
+Verbs:
+  say <message>...
+              Print one unlevelled line on stdout.
+
+  error <message>...
+              Print one error line on stderr, then exit 1.
+
+  warn <message>...
+              Print one warning line on stderr.
+
+  notice <message>...
+              Print one [notice] line on stdout.
+
+  dry-run <message>...
+              Print one [dry-run] line on stdout.
+
+  done        Print the closing done line on stdout, which carries no message.
+
+  die <message>...
+              Print one error line on stderr, then exit 1. A command cannot end
+              its caller, so a call site that must stop writes the status check
+              itself: `nucleus utils output die --label <label> \"<message>\" || exit 1`.
+
+Arguments:
+  --label <label>
+              Name the line's command, overriding the label the script sets in
+              NUCLEUS_OUTPUT_LABEL. Every unlabelled call uses that variable, and
+              a call with neither is refused rather than printed under a guess.
+              Only a leading pair is an option, as the shell read its -l pair;
+              a later --label is a word of the message.
+
+  <message>...
+              The words of one line, joined with single spaces. Each extra
+              argument is another word of the same line, never an extra line,
+              because the shell joined \"$*\" into one message.
+
+  -h|--help  Show usage.
 """
 
 """Symlink bookkeeping help: the activation verbs and their arguments."""
