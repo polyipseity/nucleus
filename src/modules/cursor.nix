@@ -5,7 +5,6 @@
   config,
   lib,
   nucleusApps,
-  pkgs,
   repoRoot,
   managedUsername ? null,
   username ? null,
@@ -19,8 +18,6 @@ let
       username
     else
       config.home.username;
-
-  activationBundle = pkgs.callPackage ./lib/script-tree.nix { };
 in
 {
   home.activation = {
@@ -30,6 +27,7 @@ in
     #   - folder symlink skills/ -> ~/.agents/skills/
     #   - per-file extension-mapped symlinks for rules/, agents/, commands/
     #   - per-entry symlinks from src/users/<user>/cursor/ (hooks.json, mcp.json, …)
+    #   - the IDE User settings.json symlink at the overlay source
     # -------------------------------------------------------------------------
     symlinkCursorConfig =
       lib.hm.dag.entryAfter
@@ -38,9 +36,9 @@ in
           "installAgentSkills"
         ]
         ''
-          "${activationBundle}/src/scripts/configs/symlink-cursor-config.sh" \
-            "${repoRoot}" "${effectiveUsername}" \
-            "${nucleusApps.nucleus-utils}/bin/nucleus-utils"
+          "${nucleusApps.nucleus-utils}/bin/nucleus-utils" editors sync-cursor \
+            --repo-root "${repoRoot}" \
+            --user "${effectiveUsername}"
         '';
   };
 }

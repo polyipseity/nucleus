@@ -18,7 +18,7 @@ __all__ = (
 COMMAND = """usage: nucleus utils optimize-pdf [--preset <name>] [--rm-bak] <file>... | strip-metadata [--rm-bak] [--dialog] <file>... | copy-to-clipboard | dev-repos <verb> [args...] | editors <verb> [args...] | harness <verb> [args...] | hermes-backup {full|quick} | install-zsh-completions <bin>... <dir> | secrets <verb> [args...] | skills <verb> [args...] | symlinks <verb> [args...] | user-config <verb> [args...] | wallpaper <verb> [args...]
   Grouped nucleus user utilities. optimize-pdf/strip-metadata process files; copy-to-clipboard
   copies stdin to the system clipboard through one backend choice; dev-repos provisions the
-  declared ~/dev checkouts; editors converges VS Code's managed config; harness groups
+  declared ~/dev checkouts; editors converges VS Code's and Cursor's managed config; harness groups
   notification, approval, filter, drive, sandbox reporting, deletion checking, and model merge
   verbs; secrets materializes and verifies the current user's SOPS payloads; symlinks is the
   bookkeeping the activation writes and the check reads back.
@@ -227,8 +227,9 @@ Verbs:
 EDITORS = """usage: nucleus utils editors sync-vscode --repo-root <path> --user <name>
        --stable-base <path> --insiders-base <path> --keybindings <file>
        --chat-language-models <file>
+       nucleus utils editors sync-cursor --repo-root <path> --user <name>
 
-Converge VS Code's managed config under both channel base directories.
+Converge an editor's managed config from the repository overlay.
 
 Verbs:
   sync-vscode --repo-root <path> --user <name> --stable-base <path>
@@ -238,6 +239,13 @@ Verbs:
               mcp, tasks, snippets, prompts, profiles, and the Copilot memories
               alias, and merge-copy chatLanguageModels.json so entries VS Code
               added survive while repo entries refresh by name.
+
+  sync-cursor --repo-root <path> --user <name>
+              Bridge ~/.cursor onto the shared ~/.agents tree: the skills
+              directory, the extension-mapped rules, agents, and commands, and
+              every cursor overlay entry except the ones the bridges own. Then
+              link the IDE User settings.json at the overlay source; ~/.cursor
+              does not receive it because only the IDE reads that file.
 
   -h|--help  Show usage.
 """
