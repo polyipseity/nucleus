@@ -205,8 +205,6 @@ notice() {
   printf '%s\n' "${_nuc_c1_bold}${_notice_label}${_nuc_c1_reset}: ${_nuc_c1_bold}${_nuc_c1_blue}[notice]${_nuc_c1_reset} $_notice_msg"
 }
 
-section() { printf '\n%s=== [%s] %s ===%s\n' "${_nuc_c1_bold}${_nuc_c1_cyan}" "$1" "$2" "${_nuc_c1_reset}"; }
-
 nuc_done() {
   _done_label="$_nuc_prefix"
   if [ "${1-}" = "-l" ]; then

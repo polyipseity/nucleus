@@ -271,5 +271,5 @@ require_command() { # <name> <reason>
   finish_tests
 }
 
-# section; Print a section header to stdout (F3, mirrors lib.sh section()).
+# section; Print a section header to stdout (F3).
 section() { printf '\n%s=== [%s] %s ===%s\n' "$CYAN" "$1" "$2" "$NC"; }

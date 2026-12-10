@@ -9,8 +9,6 @@ SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)"
 bash_guard_require 5 1 cloud-drives-setup
 # shellcheck source=../lib/service-health.sh
 . "$SCRIPT_DIR/../lib/service-health.sh"
-# shellcheck source=../lib/svc-instances.sh
-. "$SCRIPT_DIR/../lib/svc-instances.sh"
 
 # _cd_ensure_real_directory PATH DISPLAY_NAME SERVICE_LABEL
 # WHY SERVICE_LABEL: it names the supervisor unit owning a mount there (macOS
