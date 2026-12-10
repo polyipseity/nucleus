@@ -109,29 +109,62 @@ def test_a_missing_checkout_package_keeps_running(
     assert called == []
 
 
-def test_install_host_keys_runs_both_scripts(
+def test_install_host_keys_runs_the_generation_then_the_registration(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Key generation and age registration run in that order."""
     secrets = tmp_path / "src" / "scripts" / "secrets"
     secrets.mkdir(parents=True)
-    for name in ("generate-ssh-host-key.sh", "register-host-age-key.sh"):
-        script = secrets / name
-        script.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
-        script.chmod(0o755)
+    script = secrets / "generate-ssh-host-key.sh"
+    script.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    script.chmod(0o755)
     seen: list[tuple[str, ...]] = []
     monkeypatch.setattr(
         preflight.process,
         "run",
         lambda argv, **options: seen.append(argv) or _completed(),
     )
-    preflight.install_host_keys(tmp_path)
-    assert seen[0] == (str(secrets / "generate-ssh-host-key.sh"),)
-    assert seen[1] == (
-        str(secrets / "register-host-age-key.sh"),
-        "--repo-root",
-        str(tmp_path),
+    registered: list[Path] = []
+    monkeypatch.setattr(
+        preflight.sops,
+        "register_machine_age_key",
+        lambda root: registered.append(root),
     )
+    preflight.install_host_keys(tmp_path)
+    assert seen == [(str(script),)]
+    assert registered == [tmp_path]
+
+
+def test_install_host_keys_still_registers_without_the_generation_script(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A checkout without the generation script still registers the age key."""
+    monkeypatch.setattr(preflight.process, "run", lambda argv, **options: _completed())
+    registered: list[Path] = []
+    monkeypatch.setattr(
+        preflight.sops,
+        "register_machine_age_key",
+        lambda root: registered.append(root),
+    )
+    preflight.install_host_keys(tmp_path)
+    assert registered == [tmp_path]
+
+
+def test_install_host_keys_reports_a_registration_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A refused registration ends the run with the sops label and status 1."""
+
+    def refuse(root: Path) -> None:
+        """Stand in for the registration and refuse it."""
+        del root
+        raise preflight.sops.RecipientError("ssh-to-age failed")
+
+    monkeypatch.setattr(preflight.sops, "register_machine_age_key", refuse)
+    with pytest.raises(ApplyError) as raised:
+        preflight.install_host_keys(tmp_path)
+    assert raised.value.code == 1
+    assert capsys.readouterr().err == "sops: error: ssh-to-age failed\n"
 
 
 def test_install_host_keys_propagates_the_child_status(

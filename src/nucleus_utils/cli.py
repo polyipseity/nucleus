@@ -9,6 +9,7 @@ from nucleus_utils import (
     clipboard,
     completions,
     dev_repos,
+    editors,
     harness,
     hermes,
     metadata,
@@ -33,6 +34,7 @@ _SUBCOMMANDS: Mapping[str, Handler] = MappingProxyType(
     {
         "copy-to-clipboard": clipboard.run,
         "dev-repos": dev_repos.run,
+        "editors": editors.run,
         "harness": harness.run,
         "hermes-backup": hermes.run,
         "install-zsh-completions": completions.run,

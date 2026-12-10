@@ -23,7 +23,7 @@ from typing import cast
 
 from nucleus.core import jsonio, process, sops
 from nucleus.core.jsonio import JSON
-from nucleus_utils import usage
+from nucleus_utils import secret_verify, usage
 from nucleus_utils.console import error
 
 """Public API of this module."""
@@ -98,14 +98,16 @@ def run(args: tuple[str, ...]) -> int:
     if not args or args[0] in ("-h", "--help"):
         sys.stdout.write(usage.SECRETS)
         return 0
-    if args[0] != "materialize":
-        error(f"unknown verb: {args[0]}")
-        sys.stderr.write(usage.SECRETS)
-        return 1
-    request = _parse(args[1:])
-    if request is None:
-        return 1
-    return _materialize(request)
+    if args[0] == "materialize":
+        request = _parse(args[1:])
+        if request is None:
+            return 1
+        return _materialize(request)
+    if args[0] == "verify":
+        return secret_verify.run(args[1:])
+    error(f"unknown verb: {args[0]}")
+    sys.stderr.write(usage.SECRETS)
+    return 1
 
 
 def _parse(args: Sequence[str]) -> _Request | None:

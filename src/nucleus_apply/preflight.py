@@ -10,7 +10,7 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from nucleus.core import process
+from nucleus.core import process, sops
 from nucleus.core.command import command_argv
 from nucleus_apply import console, env
 
@@ -70,16 +70,15 @@ def ensure_live_checkout(root: Path, arguments: Sequence[str]) -> None:
 
 def install_host_keys(root: Path) -> None:
     """Generate the host SSH key when missing, then register its age recipient."""
-    for name, arguments in (
-        ("generate-ssh-host-key.sh", ()),
-        ("register-host-age-key.sh", ("--repo-root", str(root))),
-    ):
-        script = root / "src" / "scripts" / "secrets" / name
-        if not script.is_file():
-            continue
-        completed = process.run((str(script), *arguments), check=False)
+    script = root / "src" / "scripts" / "secrets" / "generate-ssh-host-key.sh"
+    if script.is_file():
+        completed = process.run((str(script),), check=False)
         if not completed.ok:
             raise console.ApplyError("", completed.returncode)
+    try:
+        sops.register_machine_age_key(root)
+    except sops.RecipientError as cause:
+        console.error(str(cause), label="sops")
 
 
 def linux_builder(root: Path) -> bool:

@@ -1,9 +1,8 @@
 """Nix store children: bounded collection, generation expiry, and duperemove.
 
-``run_nix_gc_with_wait_progress`` in ``src/scripts/lib/gc-nix.sh`` stays for the
-daily ``nix-store-gc.sh`` service, which still sources it. This module carries
-the same behaviour for this command: the Nix GC lock wait becomes a heartbeat
-with a deadline, and the child's output passes through unchanged.
+The daily ``nucleus-nix-store-gc`` service runs this command, so the Nix GC lock
+wait is a heartbeat with a deadline and the child's output passes through
+unchanged here.
 """
 
 import os
@@ -209,8 +208,9 @@ def _nix_env_argv(
 def _whole_seconds(raw: str | None, default: int) -> int:
     """Return ``raw`` as whole seconds, or ``default`` when it is not one.
 
-    ``gc-nix.sh`` accepted an optional leading hyphen and digits; every other
-    value fell back to the default instead of failing the run.
+    WHY: a scheduled GC run must not fail on a malformed environment value. An
+    optional leading hyphen and digits are accepted; every other value falls back
+    to the default.
     """
     if raw is None:
         return default
@@ -221,6 +221,6 @@ def _whole_seconds(raw: str | None, default: int) -> int:
 
 
 def _interval(raw: str | None) -> int:
-    """Return the heartbeat interval, refusing zero and non-numbers as the shell did."""
+    """Return the heartbeat interval, refusing a zero or non-number in favour of the default."""
     seconds = _whole_seconds(raw, _DEFAULT_INTERVAL)
     return _DEFAULT_INTERVAL if seconds <= 0 else seconds

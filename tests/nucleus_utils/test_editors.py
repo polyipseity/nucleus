@@ -1,0 +1,271 @@
+"""Pin the VS Code config convergence: source mapping and the merge copy.
+
+The shell suite this replaces proved the chatLanguageModels merge against a real
+jq. The merge is in-process now, so the cases stay the same: corrupt-file
+recovery, a verbatim copy when none exists, name-keyed refresh that keeps
+VS Code-added entries, and refresh of an entry at index 0.
+"""
+
+import json
+import os
+from pathlib import Path
+from typing import cast
+
+import pytest
+
+from nucleus.core import jsonio
+from nucleus.core.jsonio import JSON
+from nucleus_utils import editors
+
+"""Public API of this test module (empty)."""
+__all__ = ()
+
+"""The repo-side chatLanguageModels entries every fixture starts with."""
+_REPO_MODELS = [
+    {"name": "LiteLLM", "fresh": True},
+]
+
+"""The user entry the merge must keep."""
+_LOCAL_MODEL = {"name": "OllamaLocal", "baseUrl": "http://localhost:11434"}
+
+
+def _repo(tmp_path: Path) -> Path:
+    """Write a checkout with the default VS Code overlay and return its root."""
+    repo = tmp_path / "repo"
+    (repo / "src").mkdir(parents=True)
+    (repo / "src" / "flake.nix").write_text("", encoding="utf-8")
+    config = repo / "src" / "users" / "default" / "vscode"
+    config.mkdir(parents=True)
+    (config / "settings.json").write_text("{}\n", encoding="utf-8")
+    (config / "mcp.json").write_text("{}\n", encoding="utf-8")
+    (config / "tasks.json").write_text("{}\n", encoding="utf-8")
+    (config / "keybindings.MacBook.json").write_text("[]\n", encoding="utf-8")
+    (config / "chatLanguageModels.MacBook.json").write_text(
+        json.dumps(_REPO_MODELS), encoding="utf-8"
+    )
+    for name in ("snippets", "prompts", "copilot-memories"):
+        (config / name).mkdir()
+    return repo
+
+
+def _base(tmp_path: Path, name: str = "stable") -> Path:
+    """Create one channel's User data directory and return it."""
+    base = tmp_path / name
+    base.mkdir()
+    return base
+
+
+def _arguments(repo: Path, base: Path, other: Path | None = None) -> tuple[str, ...]:
+    """Return the sync-vscode argv for one checkout and channel pair."""
+    return (
+        "sync-vscode",
+        "--repo-root",
+        str(repo),
+        "--user",
+        "default",
+        "--stable-base",
+        str(base),
+        "--insiders-base",
+        str(other if other is not None else base),
+        "--keybindings",
+        "keybindings.MacBook.json",
+        "--chat-language-models",
+        "chatLanguageModels.MacBook.json",
+    )
+
+
+def _links(monkeypatch: pytest.MonkeyPatch) -> list[tuple[Path, Path]]:
+    """Record the links the convergence asks the shared primitive to write."""
+    recorded: list[tuple[Path, Path]] = []
+
+    def record(_context: str, source: Path, link: Path) -> None:
+        """Record one link instead of writing it."""
+        recorded.append((source, link))
+
+    monkeypatch.setattr(editors, "ensure_symlink", record)
+    return recorded
+
+
+def _models(base: Path) -> list[JSON]:
+    """Return the chatLanguageModels entries written under one channel base."""
+    path = base / "chatLanguageModels.json"
+    document = jsonio.loads(path.read_text(encoding="utf-8"), source=str(path))
+    assert isinstance(document, list)
+    # WHY the cast: narrowing the recursive `JSON` alias's `list` member leaves
+    # its element type unresolved, and every element is a `JSON` value.
+    return cast("list[JSON]", document)
+
+
+def test_every_source_is_linked_for_both_channels(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Both channel base directories get the same resolved sources, in order."""
+    repo = _repo(tmp_path)
+    stable = _base(tmp_path, "stable")
+    insiders = _base(tmp_path, "insiders")
+    recorded = _links(monkeypatch)
+    assert editors.run(_arguments(repo, stable, insiders)) == 0
+    config = repo / "src" / "users" / "default" / "vscode"
+    expected = [
+        (config / "settings.json", stable / "settings.json"),
+        (config / "keybindings.MacBook.json", stable / "keybindings.json"),
+        (config / "mcp.json", stable / "mcp.json"),
+        (config / "tasks.json", stable / "tasks.json"),
+        (config / "snippets", stable / "snippets"),
+        (config / "prompts", stable / "prompts"),
+        (
+            config / "copilot-memories",
+            stable
+            / "globalStorage"
+            / "github.copilot-chat"
+            / "memory-tool"
+            / "memories",
+        ),
+    ] + [
+        (config / "settings.json", insiders / "settings.json"),
+        (config / "keybindings.MacBook.json", insiders / "keybindings.json"),
+        (config / "mcp.json", insiders / "mcp.json"),
+        (config / "tasks.json", insiders / "tasks.json"),
+        (config / "snippets", insiders / "snippets"),
+        (config / "prompts", insiders / "prompts"),
+        (
+            config / "copilot-memories",
+            insiders
+            / "globalStorage"
+            / "github.copilot-chat"
+            / "memory-tool"
+            / "memories",
+        ),
+    ]
+    assert recorded == expected
+
+
+def test_a_profiles_overlay_is_linked_when_the_user_has_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The profiles directory is linked only when the resolver finds one."""
+    repo = _repo(tmp_path)
+    (repo / "src" / "users" / "default" / "vscode" / "profiles").mkdir()
+    base = _base(tmp_path)
+    recorded = _links(monkeypatch)
+    assert editors.run(_arguments(repo, base)) == 0
+    assert (base / "profiles") in [link for _source, link in recorded]
+
+
+def test_a_corrupt_file_is_replaced_from_the_repo_source(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A file that is not JSON at all cannot be merged, so it is replaced."""
+    repo = _repo(tmp_path)
+    base = _base(tmp_path)
+    _links(monkeypatch)
+    (base / "chatLanguageModels.json").write_text("{ this is not valid json ")
+    assert editors.run(_arguments(repo, base)) == 0
+    assert _models(base) == _REPO_MODELS
+    assert "is not valid JSON; replacing from repo source." in capsys.readouterr().err
+
+
+def test_an_absent_file_is_copied_verbatim(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With no existing file the repo source is written unchanged."""
+    repo = _repo(tmp_path)
+    base = _base(tmp_path)
+    insiders = _base(tmp_path, "insiders")
+    _links(monkeypatch)
+    assert editors.run(_arguments(repo, base, insiders)) == 0
+    source = repo / "src" / "users" / "default" / "vscode"
+    assert (base / "chatLanguageModels.json").read_text() == (
+        source / "chatLanguageModels.MacBook.json"
+    ).read_text()
+
+
+def test_the_merge_keeps_machine_entries_and_refreshes_index_zero(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A repo entry at index 0 is refreshed in place and a local entry survives."""
+    repo = _repo(tmp_path)
+    base = _base(tmp_path)
+    _links(monkeypatch)
+    stale = {"name": "LiteLLM", "stale": True}
+    (base / "chatLanguageModels.json").write_text(
+        json.dumps([stale, _LOCAL_MODEL]), encoding="utf-8"
+    )
+    assert editors.run(_arguments(repo, base)) == 0
+    entries = _models(base)
+    assert entries[0] == _REPO_MODELS[0]
+    assert _LOCAL_MODEL in entries
+
+
+def test_a_symlink_is_replaced_by_a_merged_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An older generation's symlink is removed before the merge copy lands."""
+    repo = _repo(tmp_path)
+    base = _base(tmp_path)
+    _links(monkeypatch)
+    source = repo / "src" / "users" / "default" / "vscode"
+    link = base / "chatLanguageModels.json"
+    link.symlink_to(source / "chatLanguageModels.MacBook.json")
+    unprotected: list[Path] = []
+    monkeypatch.setattr(
+        editors, "unprotect_symlink", lambda _label, path: unprotected.append(path)
+    )
+    assert editors.run(_arguments(repo, base)) == 0
+    assert unprotected == [link]
+    assert not link.is_symlink()
+    assert _models(base) == _REPO_MODELS
+
+
+def test_a_document_that_cannot_be_merged_is_kept(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An object where an array belongs keeps the existing file and warns."""
+    repo = _repo(tmp_path)
+    base = _base(tmp_path)
+    _links(monkeypatch)
+    original = json.dumps({"not": "an array"})
+    (base / "chatLanguageModels.json").write_text(original, encoding="utf-8")
+    assert editors.run(_arguments(repo, base)) == 0
+    assert (base / "chatLanguageModels.json").read_text() == original
+    assert "JSON merge failed for" in capsys.readouterr().err
+
+
+def test_a_missing_source_is_an_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A user with no settings.json anywhere fails instead of skipping it."""
+    repo = _repo(tmp_path)
+    (repo / "src" / "users" / "default" / "vscode" / "settings.json").unlink()
+    base = _base(tmp_path)
+    _links(monkeypatch)
+    assert editors.run(_arguments(repo, base)) == 1
+    assert "no first-level entry" in capsys.readouterr().err
+
+
+def test_an_unknown_verb_is_reported(capsys: pytest.CaptureFixture[str]) -> None:
+    """A misspelled verb prints the usage text and exits 1."""
+    assert editors.run(("nope",)) == 1
+    assert "unknown verb: nope" in capsys.readouterr().err
+
+
+def test_a_store_snapshot_is_not_exported_as_the_repo_root(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A store snapshot the caller passed does not become NUCLEUS_REPO_ROOT."""
+    monkeypatch.delenv("NUCLEUS_REPO_ROOT", raising=False)
+    monkeypatch.setattr(editors.repo, "repository_root", lambda: tmp_path)
+    snapshot = Path("/nix/store/abc/nucleus")
+    assert editors._live_root(snapshot) == tmp_path
+    assert "NUCLEUS_REPO_ROOT" not in os.environ
+
+
+def test_a_live_root_is_exported_for_the_resolvers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A caller's live checkout is exported so every resolver reads the same root."""
+    monkeypatch.setattr(editors.repo, "repository_root", lambda: tmp_path)
+    live = tmp_path / "checkout"
+    assert editors._live_root(live) == tmp_path
+    assert os.environ["NUCLEUS_REPO_ROOT"] == str(live)
+    del os.environ["NUCLEUS_REPO_ROOT"]

@@ -239,15 +239,13 @@ in
     #   - Real file or directory at target path → fail; fix manually and re-apply.
     #   - Absent → create symlink (parent dirs created as needed).
     symlinkVscodeConfig = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-      "${activationBundle}/src/scripts/editors/symlink-vscode-config.sh" \
-        "${repoRoot}" \
-        "${effectiveUsername}" \
-        "${stableBaseDir}" \
-        "${insidersBaseDir}" \
-        "${vsCodeKeybindingsFile}" \
-        "${vsCodeChatLanguageModelsFile}" \
-        "${pkgs.jq}/bin/jq" \
-        "${nucleusApps.nucleus-utils}/bin/nucleus-utils"
+      "${nucleusApps.nucleus-utils}/bin/nucleus-utils" editors sync-vscode \
+        --repo-root "${repoRoot}" \
+        --user "${effectiveUsername}" \
+        --stable-base "${stableBaseDir}" \
+        --insiders-base "${insidersBaseDir}" \
+        --keybindings "${vsCodeKeybindingsFile}" \
+        --chat-language-models "${vsCodeChatLanguageModelsFile}"
     '';
 
     # VS Code writes extensions.json at startup, so the directory stays real and

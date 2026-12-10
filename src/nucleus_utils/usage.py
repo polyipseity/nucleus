@@ -5,6 +5,7 @@ __all__ = (
     "COMMAND",
     "COMPLETIONS",
     "DEV_REPOS",
+    "EDITORS",
     "HARNESS",
     "SECRETS",
     "SKILLS",
@@ -14,12 +15,13 @@ __all__ = (
 )
 
 """Top-level help: the subcommand surface, the presets, and the shared options."""
-COMMAND = """usage: nucleus utils optimize-pdf [--preset <name>] [--rm-bak] <file>... | strip-metadata [--rm-bak] [--dialog] <file>... | copy-to-clipboard | dev-repos <verb> [args...] | harness <verb> [args...] | hermes-backup {full|quick} | install-zsh-completions <bin>... <dir> | secrets <verb> [args...] | skills <verb> [args...] | symlinks <verb> [args...] | user-config <verb> [args...] | wallpaper <verb> [args...]
+COMMAND = """usage: nucleus utils optimize-pdf [--preset <name>] [--rm-bak] <file>... | strip-metadata [--rm-bak] [--dialog] <file>... | copy-to-clipboard | dev-repos <verb> [args...] | editors <verb> [args...] | harness <verb> [args...] | hermes-backup {full|quick} | install-zsh-completions <bin>... <dir> | secrets <verb> [args...] | skills <verb> [args...] | symlinks <verb> [args...] | user-config <verb> [args...] | wallpaper <verb> [args...]
   Grouped nucleus user utilities. optimize-pdf/strip-metadata process files; copy-to-clipboard
   copies stdin to the system clipboard through one backend choice; dev-repos provisions the
-  declared ~/dev checkouts; harness groups notification, approval, filter, drive, sandbox reporting,
-  deletion checking, and model merge verbs; secrets materializes the current user's SOPS payloads;
-  symlinks is the bookkeeping the activation writes and the check reads back.
+  declared ~/dev checkouts; editors converges VS Code's managed config; harness groups
+  notification, approval, filter, drive, sandbox reporting, deletion checking, and model merge
+  verbs; secrets materializes and verifies the current user's SOPS payloads; symlinks is the
+  bookkeeping the activation writes and the check reads back.
 
   -h|--help  Show usage.
 
@@ -47,12 +49,15 @@ Subcommands:
   symlinks <verb> [args...]
               Activation-side symlink bookkeeping. Run `nucleus utils symlinks --help` for verbs.
 
+  editors <verb> [args...]
+              Editor config convergence. Run `nucleus utils editors --help` for verbs.
+
   install-zsh-completions <bin>... <dir>
               Generate each tool's zsh completion file when it is stale, then copy the
               committed _nucleus* files from <dir>. Activation runs it once per apply.
 
   secrets <verb> [args...]
-              Materialize the current user's SOPS secret payloads. Run `nucleus utils secrets --help` for verbs.
+              Materialize and verify the current user's SOPS secret payloads. Run `nucleus utils secrets --help` for verbs.
 
   skills <verb> [args...]
               Converge the fetched skills the ClawHub manifest lists. Run `nucleus utils skills --help` for verbs.
@@ -218,6 +223,25 @@ Verbs:
   -h|--help  Show usage.
 """
 
+"""Editor help: the VS Code convergence verb and the sources it links."""
+EDITORS = """usage: nucleus utils editors sync-vscode --repo-root <path> --user <name>
+       --stable-base <path> --insiders-base <path> --keybindings <file>
+       --chat-language-models <file>
+
+Converge VS Code's managed config under both channel base directories.
+
+Verbs:
+  sync-vscode --repo-root <path> --user <name> --stable-base <path>
+              --insiders-base <path> --keybindings <file>
+              --chat-language-models <file>
+              Resolve every overlay source for <user>, link settings, keybindings,
+              mcp, tasks, snippets, prompts, profiles, and the Copilot memories
+              alias, and merge-copy chatLanguageModels.json so entries VS Code
+              added survive while repo entries refresh by name.
+
+  -h|--help  Show usage.
+"""
+
 """Wallpaper gallery help: the one activation verb and its arguments."""
 WALLPAPER = """usage: nucleus utils wallpaper provision --pictures <dir> --sops-dir <dir> --desktoppr <binary> --items <json> --plain <json> --converge <path>
 
@@ -260,12 +284,18 @@ Verbs:
   -h|--help  Show usage.
 """
 
-"""Secret materialization help: the one activation verb and its arguments."""
+"""Secret help: the materialization verb, the verifier, and their arguments."""
 SECRETS = """usage: nucleus utils secrets materialize --repo-root <path> --username <name>
        --gpg <binary> --git <binary> --ssh-keygen <binary> --ssh-add <binary>
        --sops <binary> --host-key-path <path> --machine-age-key-path <path>
+       nucleus utils secrets verify --gpg <binary> --ssh-to-age <binary>
+       --ssh-keygen <binary> --gnupg-home <path> --sops-files <json>
+       --git-identity <path> --ssh-private-key <path> --ssh-public-key <path>
+       --managed-gpg-keys <path> --managed-ssh-key-paths <path>
+       --managed-ssh-keys <path>
 
-Materialize the current user's decrypted SOPS secret payloads.
+Materialize the current user's decrypted SOPS secret payloads, or verify that this
+host can decrypt every registered SOPS file.
 
 Verbs:
   materialize --repo-root <path> --username <name> --gpg <binary>
@@ -276,6 +306,16 @@ Verbs:
               identity chain, then route GPG material into the keyring, ssh_* keys
               below ~/.ssh, the Git identity into its include file, and the rclone
               passphrase below the USER root. Unmanaged prefixes are skipped.
+
+  verify --gpg <binary> --ssh-to-age <binary> --ssh-keygen <binary>
+              --gnupg-home <path> --sops-files <json> --git-identity <path>
+              --ssh-private-key <path> --ssh-public-key <path>
+              --managed-gpg-keys <path> --managed-ssh-key-paths <path>
+              --managed-ssh-keys <path>
+              Check that the managed artefacts exist, that every managed SSH
+              private key parses, that every managed GPG key is in the keyring,
+              and that every SOPS file names this host's GPG and SSH age
+              recipients. A missing machine age key warns instead of failing.
 
   -h|--help  Show usage.
 """

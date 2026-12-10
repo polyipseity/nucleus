@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Verify /etc/ssh/ssh_host_ed25519_key exists so that
-# register-host-age-key.sh can derive the machine age public key from it.
+# Verify /etc/ssh/ssh_host_ed25519_key exists so that the apply pre-flight
+# can derive the machine age public key from it.
 # On freshly provisioned machines the OS may not have generated host keys
 # yet; ssh-keygen -A creates all standard host key types.
 

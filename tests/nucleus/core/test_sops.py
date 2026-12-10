@@ -280,3 +280,192 @@ def test_a_runner_that_cannot_start_an_identity_is_skipped(
 
     with pytest.raises(sops.SopsError):
         _decrypt(repo, host_key, age_key, _Missing())
+
+
+"""The machine age recipient the derivation stub returns."""
+_MACHINE_RECIPIENT = "age1machinefixture"
+
+"""The .sops.yaml fixture, shaped like the repository's own recipient list."""
+_REGISTRATION_YAML = """---
+keys:
+  age_primary: &age_primary
+    - age1personal
+    # -- machine keys end; personal SSH backup key below --
+    - age1backup
+creation_rules:
+  - key_groups:
+      - age: *age_primary
+"""
+
+
+class _Registration:
+    """A runner double that answers the derivation and every rewrap."""
+
+    def __init__(self, recipient: str = _MACHINE_RECIPIENT, fail: str = "") -> None:
+        """Hold the recipient to derive and the path the rewrap refuses."""
+        self.recipient = recipient
+        self.fail = fail
+        self.calls: list[tuple[str, ...]] = []
+
+    def __call__(
+        self, argv: Sequence[str], _env: Mapping[str, str]
+    ) -> process.Completed:
+        """Record the call and answer it by the program that ran."""
+        self.calls.append(tuple(argv))
+        if argv[0] == "ssh-to-age":
+            return _completed(0, self.recipient)
+        return _completed(1 if str(argv[-1]) == self.fail else 0)
+
+    def derived(self) -> list[tuple[str, ...]]:
+        """Return the derivation calls the double saw."""
+        return [call for call in self.calls if call[0] == "ssh-to-age"]
+
+
+def _registration_repo(tmp_path: Path) -> Path:
+    """Write a checkout with a secret file, a wallpaper blob, a decoy, and .sops.yaml."""
+    repo = tmp_path / "repo"
+    (repo / "src" / "secrets" / "users").mkdir(parents=True)
+    (repo / "src" / "secrets" / "users" / "alpha.yml").write_text("", encoding="utf-8")
+    encrypted = repo / "src" / "users" / "default" / "wallpapers" / "encrypted"
+    encrypted.mkdir(parents=True)
+    (encrypted / "one.sops").write_text("", encoding="utf-8")
+    (encrypted / "notes.txt").write_text("", encoding="utf-8")
+    elsewhere = repo / "src" / "users" / "default" / "backups" / "encrypted"
+    elsewhere.mkdir(parents=True)
+    (elsewhere / "two.sops").write_text("", encoding="utf-8")
+    (repo / ".sops.yaml").write_text(_REGISTRATION_YAML, encoding="utf-8")
+    return repo
+
+
+def _host_key(tmp_path: Path) -> Path:
+    """Write a host public key fixture and return its path."""
+    host_key = tmp_path / "ssh_host_ed25519_key.pub"
+    host_key.write_text("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEXAMPLE host\n")
+    return host_key
+
+
+def test_the_recipient_is_inserted_before_the_marker(tmp_path: Path) -> None:
+    """The machine recipient lands above the marker and the backup below it."""
+    repo = _registration_repo(tmp_path)
+    host_key = _host_key(tmp_path)
+    run = _Registration()
+    sops.register_machine_age_key(repo, host_public_key=host_key, run=run)
+    text = (repo / ".sops.yaml").read_text(encoding="utf-8")
+    assert f"    - {_MACHINE_RECIPIENT}\n    # -- machine keys end" in text
+    assert text.index("age1personal") < text.index(_MACHINE_RECIPIENT)
+    assert text.index(_MACHINE_RECIPIENT) < text.index("age1backup")
+
+
+def test_every_secret_and_wallpaper_blob_is_rewrapped(tmp_path: Path) -> None:
+    """Each per-user secret file and encrypted wallpaper blob is rewrapped.
+
+    A ``.sops`` file outside ``wallpapers/encrypted/`` is not a wallpaper blob
+    and stays untouched.
+    """
+    repo = _registration_repo(tmp_path)
+    run = _Registration()
+    sops.register_machine_age_key(repo, host_public_key=_host_key(tmp_path), run=run)
+    secrets = repo / "src" / "secrets" / "users" / "alpha.yml"
+    wallpaper = (
+        repo / "src" / "users" / "default" / "wallpapers" / "encrypted" / "one.sops"
+    )
+    assert run.calls == [
+        ("ssh-to-age", "-i", str(_host_key(tmp_path))),
+        ("sops", "updatekeys", "--yes", str(secrets)),
+        ("sops", "updatekeys", "--yes", str(wallpaper)),
+    ]
+
+
+def test_a_missing_host_key_is_a_skip(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An absent host public key warns and rewraps nothing."""
+    repo = _registration_repo(tmp_path)
+    run = _Registration()
+    sops.register_machine_age_key(
+        repo, host_public_key=tmp_path / "absent.pub", run=run
+    )
+    assert run.calls == []
+    assert "not found; skipping machine age key auto-registration." in (
+        capsys.readouterr().err
+    )
+
+
+def test_an_already_registered_recipient_is_a_skip(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A recipient the file already names needs no insertion and no rewrap."""
+    repo = _registration_repo(tmp_path)
+    (repo / ".sops.yaml").write_text(
+        _REGISTRATION_YAML.replace("age1personal", _MACHINE_RECIPIENT),
+        encoding="utf-8",
+    )
+    run = _Registration()
+    sops.register_machine_age_key(repo, host_public_key=_host_key(tmp_path), run=run)
+    assert run.derived() == [("ssh-to-age", "-i", str(_host_key(tmp_path)))]
+    assert len(run.calls) == 1
+    assert "already registered in .sops.yaml" in capsys.readouterr().out
+
+
+def test_a_failed_derivation_raises(tmp_path: Path) -> None:
+    """A derivation the child refuses is a hard failure."""
+
+    class _Failing:
+        """A runner whose derivation child fails."""
+
+        def __call__(
+            self, _argv: Sequence[str], _env: Mapping[str, str]
+        ) -> process.Completed:
+            """Report a failed derivation."""
+            return _completed(1)
+
+    with pytest.raises(sops.RecipientError) as raised:
+        sops.register_machine_age_key(
+            _registration_repo(tmp_path),
+            host_public_key=_host_key(tmp_path),
+            run=_Failing(),
+        )
+    assert "ssh-to-age failed to derive age public key" in str(raised.value)
+
+
+def test_an_empty_derivation_raises(tmp_path: Path) -> None:
+    """An empty key is a failure, not a recipient to insert."""
+    with pytest.raises(sops.RecipientError) as raised:
+        sops.register_machine_age_key(
+            _registration_repo(tmp_path),
+            host_public_key=_host_key(tmp_path),
+            run=_Registration(recipient=""),
+        )
+    assert "returned an empty age public key" in str(raised.value)
+
+
+def test_a_missing_marker_rewrites_nothing(tmp_path: Path) -> None:
+    """Without the marker the insertion is refused, and the file stays as it was."""
+    repo = _registration_repo(tmp_path)
+    original = _REGISTRATION_YAML.replace(
+        "    # -- machine keys end; personal SSH backup key below --\n", ""
+    )
+    (repo / ".sops.yaml").write_text(original, encoding="utf-8")
+    with pytest.raises(sops.RecipientError) as raised:
+        sops.register_machine_age_key(
+            repo, host_public_key=_host_key(tmp_path), run=_Registration()
+        )
+    assert "is the marker comment present?" in str(raised.value)
+    assert (repo / ".sops.yaml").read_text(encoding="utf-8") == original
+
+
+def test_a_failed_rewrap_names_the_gpg_hint(tmp_path: Path) -> None:
+    """A refused rewrap reports the file and how to import the primary key."""
+    repo = _registration_repo(tmp_path)
+    secret = repo / "src" / "secrets" / "users" / "alpha.yml"
+    with pytest.raises(sops.RecipientError) as raised:
+        sops.register_machine_age_key(
+            repo,
+            host_public_key=_host_key(tmp_path),
+            run=_Registration(fail=str(secret)),
+        )
+    assert str(raised.value) == (
+        f"sops updatekeys failed for {secret}.\n"
+        "sops: Ensure the primary GPG key is imported first:\n"
+        "sops:   gpg --import <backup-key-file>"
+    )

@@ -32,8 +32,6 @@ let
       "/Library/Application Support/nucleus/sops/age/machine.txt"
     else
       "/var/lib/nucleus/sops/age/machine.txt";
-
-  activationBundle = pkgs.callPackage ./lib/script-tree.nix { };
 in
 {
   # Derived from /etc/ssh/ssh_host_ed25519_key by
@@ -89,9 +87,9 @@ in
 
   # Checks every registered SOPS file against every backend, after
   # materializeUserSecrets: materialization sanity (a passphrase-protected
-  # SSH key is valid; see verify-secret-decryption.sh for what the probe
-  # cannot prove), GPG key presence, GPG SOPS recipients, personal SSH age
-  # recipients, then the machine host key (warning-only).
+  # SSH key is valid; see nucleus_utils.secret_verify for what the probe cannot
+  # prove), GPG key presence, GPG SOPS recipients, personal SSH age recipients,
+  # then the machine host key (warning-only).
   home.activation.verifySecretDecryption =
     let
       overlayLib = import ./lib/users-overlay.nix { inherit lib; };
@@ -122,19 +120,18 @@ in
     in
     lib.mkIf hasUserSecretFile (
       lib.hm.dag.entryAfter [ "materializeUserSecrets" ] ''
-        "${activationBundle}/src/scripts/secrets/verify-secret-decryption.sh" \
-          "${pkgs.jq}/bin/jq" \
-          "${pkgs.gnupg}/bin/gpg" \
-          "${pkgs.ssh-to-age}/bin/ssh-to-age" \
-          "${pkgs.openssh}/bin/ssh-keygen" \
-          "${config.home.homeDirectory}/.gnupg" \
-          '${builtins.toJSON allSopsFiles}' \
-          "${gitIdentityPath}" \
-          "${sshPrivateKeyPath}" \
-          "${sshPublicKeyPath}" \
-          "${managedGpgKeysManifest}" \
-          "${managedSshKeyPathsManifest}" \
-          "${managedSshKeysManifest}"
+        "${nucleusApps.nucleus-utils}/bin/nucleus-utils" secrets verify \
+          --gpg "${pkgs.gnupg}/bin/gpg" \
+          --ssh-to-age "${pkgs.ssh-to-age}/bin/ssh-to-age" \
+          --ssh-keygen "${pkgs.openssh}/bin/ssh-keygen" \
+          --gnupg-home "${config.home.homeDirectory}/.gnupg" \
+          --sops-files '${builtins.toJSON allSopsFiles}' \
+          --git-identity "${gitIdentityPath}" \
+          --ssh-private-key "${sshPrivateKeyPath}" \
+          --ssh-public-key "${sshPublicKeyPath}" \
+          --managed-gpg-keys "${managedGpgKeysManifest}" \
+          --managed-ssh-key-paths "${managedSshKeyPathsManifest}" \
+          --managed-ssh-keys "${managedSshKeysManifest}"
       ''
     );
 }

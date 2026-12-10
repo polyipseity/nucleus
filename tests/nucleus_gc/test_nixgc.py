@@ -76,10 +76,12 @@ def test_collect_garbage_reports_the_lock_wait(
 def test_collect_garbage_enforces_the_deadline(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A child stuck past the deadline is stopped and the step fails."""
+    """A child stuck past the deadline is stopped, reaped, and the step fails."""
+    pid_file = tmp_path / "pid"
     _stub(
         tmp_path,
         "nix-collect-garbage",
+        f"echo $$ > {pid_file}\n"
         'echo "waiting for the big garbage collector lock"\nsleep 30',
     )
     monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
@@ -89,6 +91,74 @@ def test_collect_garbage_enforces_the_deadline(
     assert nixgc.collect_garbage("7d") == 1
     assert time.monotonic() - started < 10
     assert "timed out waiting for nix-collect-garbage" in capsys.readouterr().err
+    child = int(pid_file.read_text())
+    with pytest.raises(ProcessLookupError):
+        os.kill(child, 0)
+
+
+def test_collect_garbage_stops_a_child_that_never_spoke(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A silent child is stopped by the deadline even without a lock line."""
+    pid_file = tmp_path / "pid"
+    _stub(
+        tmp_path,
+        "nix-collect-garbage",
+        f"echo $$ > {pid_file}\nsleep 30",
+    )
+    monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
+    monkeypatch.setenv("NUCLEUS_GC_LOCK_WAIT_DEADLINE", "1")
+    assert nixgc.collect_garbage("7d") == 1
+    assert "waiting for the Nix garbage collector lock (elapsed" not in (
+        capsys.readouterr().out
+    )
+    child = int(pid_file.read_text())
+    with pytest.raises(ProcessLookupError):
+        os.kill(child, 0)
+
+
+def test_collect_garbage_zero_deadline_waits_for_the_child(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A zero deadline disables the bound, so the child runs to completion."""
+    _stub(tmp_path, "nix-collect-garbage", "sleep 1")
+    monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
+    monkeypatch.setenv("NUCLEUS_GC_LOCK_WAIT_DEADLINE", "0")
+    started = time.monotonic()
+    assert nixgc.collect_garbage("7d") == 0
+    assert time.monotonic() - started >= 0.9
+
+
+def test_collect_garbage_reassembles_a_split_line(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A line the child writes in two pieces arrives whole on stdout."""
+    _stub(
+        tmp_path,
+        "nix-collect-garbage",
+        "printf 'waiting for the big garbage'\nsleep 1\nprintf ' collector lock...\\n'",
+    )
+    monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
+    assert nixgc.collect_garbage("7d") == 0
+    assert "waiting for the big garbage collector lock" in capsys.readouterr().out
+
+
+def test_collect_garbage_stops_progress_after_finding_roots(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The heartbeat stops once the child reports finding the collector roots."""
+    _stub(
+        tmp_path,
+        "nix-collect-garbage",
+        'echo "waiting for the big garbage collector lock"\n'
+        'echo "finding garbage collector roots"\nsleep 1.5',
+    )
+    monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
+    monkeypatch.setenv("NUCLEUS_GC_LOCK_WAIT_PROGRESS_INTERVAL", "1")
+    assert nixgc.collect_garbage("7d") == 0
+    out = capsys.readouterr().out
+    assert "finding garbage collector roots" in out
+    assert "waiting for the Nix garbage collector lock (elapsed" not in out
 
 
 def test_collect_garbage_honours_the_binary_seam(
