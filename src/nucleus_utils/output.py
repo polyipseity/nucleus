@@ -1,9 +1,9 @@
 """``output``: the F1 printers a shell script calls, one process per line.
 
-``src/scripts/lib/lib.sh`` binds ``say``, ``error``, ``warn``, ``notice``,
+``src/scripts/lib/lib.sh`` bound ``say``, ``error``, ``warn``, ``notice``,
 ``dry_run``, ``nuc_done``, and ``die`` to the calling script's label, to its two
 streams, and to its colour state. :mod:`nucleus.core.output` already owns that
-grammar in Python, and a shell function cannot reach it, so this verb is the
+grammar in Python, and a shell script cannot reach it, so this verb is the
 process boundary between the two: one invocation prints one line through
 :func:`nucleus.core.output.emit`.
 
@@ -55,7 +55,7 @@ class _Verb:
     done: bool = False
 
 
-"""Each caller-facing verb token and the ``lib.sh`` helper it stands for.
+"""Each caller-facing verb token and the ``lib.sh`` helper it stood for.
 
 The tokens are kebab-case because every command-surface verb is, so ``dry_run``
 is written ``dry-run`` and ``nuc_done`` is written ``done``. ``error`` and

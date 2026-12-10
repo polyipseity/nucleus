@@ -1,7 +1,7 @@
 """The F1 lines ``nucleus gc`` writes, with the label the shell wrote.
 
 ``say``, ``error``, ``warn``, ``notice``, ``dry_run`` and ``nuc_done`` in
-``src/scripts/lib/lib.sh`` produce one line each; the grammar and the colour
+``src/scripts/lib/lib.sh`` produced one line each; the grammar and the colour
 rules live in :mod:`nucleus.core.output`, and this module only fixes the command
 label the shell derived from the script name.
 """

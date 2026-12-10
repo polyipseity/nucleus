@@ -13,13 +13,13 @@ WARNING is best-effort work safe to skip and needs `# check-suppress:suppression
 
 ## Message formats
 
-F1: `[<ts> ]<cmd>: [<level>: ]<msg>`; timestamp optional and dim, `<cmd>` basename without `.sh` or `nucleus-`. Levels `notice`, `error`, `warning`, `[dry-run]`; `done` prints nothing. Errors and warnings go to stderr, others stdout. Helpers: `say`, `notice`, `error`, `warn`, `dry_run`, `nuc_done`, `die` in `src/scripts/lib/lib.sh`, and `Write-Nucleus*` in `Format-NucleusOutput.psm1`. Help and usage text has no `cmd:` prefix.
+F1: `[<ts> ]<cmd>: [<level>: ]<msg>`; timestamp optional and dim, `<cmd>` basename without `.sh` or `nucleus-`. Levels `notice`, `error`, `warning`, `[dry-run]`; `done` prints nothing. Errors and warnings go to stderr, others stdout. POSIX scripts print through `nucleus-utils output <verb>` (`say`, `notice`, `error`, `warn`, `dry-run`, `done`, `die`), whose label comes from `--label` or `NUCLEUS_OUTPUT_LABEL`; PowerShell uses `Write-Nucleus*` in `Format-NucleusOutput.psm1`. Help and usage text has no `cmd:` prefix.
 
 F2 step chrome `[step NN] <content>`, two-digit zero padding with `10#` guard, dim marker, console only. F3 header `=== [N] <title> ===`, bold cyan, no prefix, with `not applicable (<reason>)` or `not-selected` appended when skipped. F4 table: two-space indent, green check, red cross, yellow en dash for not applicable or not selected, dim labels. F5 `--json` emits one JSON object or array with integer `"version"` via `jq` or `ConvertTo-Json -Compress`; `--list-*` emits one entry per line and exits 0; errors stay on stderr as F1.
 
 ## Color and logs
 
-Sixteen named colors plus dim, underline (`4m`), underline-cyan (`4;36m`). Semantic coloring runs after the quote pass: URLs underline-cyan, single-quoted spans blue, regex only with no markup delimiters. POSIX `_nuc_semantic_color` in `lib.sh`, PowerShell `ConvertTo-NucleusSemanticColor` in `Format-NucleusOutput.psm1`.
+Sixteen named colors plus dim, underline (`4m`), underline-cyan (`4;36m`). Semantic coloring runs after the quote pass: URLs underline-cyan, single-quoted spans blue, regex only with no markup delimiters. POSIX `nucleus.core.output` through `nucleus-utils output`, PowerShell `ConvertTo-NucleusSemanticColor` in `Format-NucleusOutput.psm1`.
 
 Non-empty `NO_COLOR` disables decoration; `FORCE_COLOR` other than `0` or `CLICOLOR_FORCE` enables it; otherwise per-stream tty and `TERM != dumb`. PowerShell also needs `$Host.UI.SupportsVirtualTerminal` and `-not [Console]::IsOutputRedirected`. The engine owns `NO_COLOR` and sets `$PSStyle.OutputRendering = PlainText`; the output module must not mutate it. Color lives only in shared helpers; step 12 `repository-policy.awk` in logging-format mode fails raw ANSI, `tput`, `echo -e`, `[char]27`, and backtick-e escapes outside the helper allowlist.
 

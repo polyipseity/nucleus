@@ -1,7 +1,7 @@
 """The F1 lines ``nucleus_packages`` writes, with the label each step named.
 
 ``say``, ``error``, ``warn``, and ``nuc_done`` in ``src/scripts/lib/lib.sh``
-produce one line each; the grammar and the colour rules live in
+produced one line each; the grammar and the colour rules live in
 :mod:`nucleus.core.output`, and this module only fixes the command label the
 shell derived from the script name.
 """

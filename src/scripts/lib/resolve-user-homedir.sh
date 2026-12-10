@@ -13,7 +13,7 @@ resolve_user_homedir() {
   local username="$1"
 
   if [ -z "$username" ]; then
-    warn -l resolve-user-homedir "username must be non-empty"
+    nucleus-utils output warn --label resolve-user-homedir "username must be non-empty"
     return 1
   fi
 
@@ -39,7 +39,7 @@ resolve_user_homedir() {
     return 0
   fi
 
-  warn -l resolve-user-homedir "could not resolve homedir for user '$username'"
+  nucleus-utils output warn --label resolve-user-homedir "could not resolve homedir for user '$username'"
   return 1
 }
 

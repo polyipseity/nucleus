@@ -28,7 +28,7 @@ while [[ $# -gt 0 ]]; do
     exit 0
     ;;
   *)
-    error "unknown argument: $1"
+    nucleus-utils output error "unknown argument: $1"
     exit 1
     ;;
   esac
@@ -40,14 +40,14 @@ if [ -f "$_gsk_host_key" ]; then
   exit 0
 fi
 
-say -l SSH "$_gsk_host_key not found; generating SSH host keys..."
+nucleus-utils output say --label SSH "$_gsk_host_key not found; generating SSH host keys..."
 # Pass PATH explicitly so sudo finds the Nix openssh ssh-keygen.
 if ! sudo env "PATH=$PATH" ssh-keygen -A; then
-  die -l SSH "ssh-keygen -A failed; cannot generate SSH host keys."
+  nucleus-utils output die --label SSH "ssh-keygen -A failed; cannot generate SSH host keys." || exit 1
 fi
 
 if [ ! -f "$_gsk_host_key" ]; then
-  die -l SSH "ssh-keygen -A completed but $_gsk_host_key is still absent."
+  nucleus-utils output die --label SSH "ssh-keygen -A completed but $_gsk_host_key is still absent." || exit 1
 fi
 
-say -l SSH "SSH host keys generated successfully."
+nucleus-utils output say --label SSH "SSH host keys generated successfully."

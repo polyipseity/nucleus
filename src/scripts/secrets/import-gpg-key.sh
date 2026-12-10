@@ -17,7 +17,7 @@ shift 2
 _gpg_secret_paths=("$@")
 
 if [ "${#_gpg_secret_paths[@]}" -eq 0 ]; then
-  die -l gpg-import "no GPG secret paths provided; nothing to import."
+  nucleus-utils output die --label gpg-import "no GPG secret paths provided; nothing to import." || exit 1
 fi
 
 mkdir -p "$_gnupghome"
@@ -35,12 +35,12 @@ _gpg_fingerprint_from_secret() {
 current_fingerprints=()
 for _gpg_secret_path in "${_gpg_secret_paths[@]}"; do
   if [ ! -f "$_gpg_secret_path" ]; then
-    die -l gpg-import "missing decrypted GPG secret at '$_gpg_secret_path'; cannot import key material."
+    nucleus-utils output die --label gpg-import "missing decrypted GPG secret at '$_gpg_secret_path'; cannot import key material." || exit 1
   fi
 
   first_key_fingerprint="$(_gpg_fingerprint_from_secret "$_gpg_secret_path")"
   if [ -z "$first_key_fingerprint" ]; then
-    die -l secrets "could not determine managed primary fingerprint for '$_gpg_secret_path' before import."
+    nucleus-utils output die --label secrets "could not determine managed primary fingerprint for '$_gpg_secret_path' before import." || exit 1
   fi
 
   current_fingerprints+=("$first_key_fingerprint")
@@ -62,9 +62,9 @@ if [ "${#current_fingerprints[@]}" -gt 0 ] && [ -f "$managed_keys_manifest" ]; t
     if [ "$stale_is_current" -eq 0 ]; then
       if "$_gpg_bin" --batch --list-secret-keys "$stale_fpr" >/dev/null 2>&1; then
         if ! "$_gpg_bin" --batch --yes --delete-secret-and-public-key "$stale_fpr"; then
-          die -l gpg-import "failed to delete stale managed GPG key $stale_fpr from keyring."
+          nucleus-utils output die --label gpg-import "failed to delete stale managed GPG key $stale_fpr from keyring." || exit 1
         else
-          say -l gpg-import "deleted stale managed GPG key $stale_fpr."
+          nucleus-utils output say --label gpg-import "deleted stale managed GPG key $stale_fpr."
         fi
       fi
     fi
@@ -73,7 +73,7 @@ fi
 
 for _gpg_secret_path in "${_gpg_secret_paths[@]}"; do
   if ! "$_gpg_bin" --import "$_gpg_secret_path"; then
-    die -l secrets "gpg import failed for GPG secret '$_gpg_secret_path'."
+    nucleus-utils output die --label secrets "gpg import failed for GPG secret '$_gpg_secret_path'." || exit 1
   fi
 done
 
@@ -87,6 +87,6 @@ chmod 600 "$managed_keys_manifest"
 
 for current_fpr in "${current_fingerprints[@]}"; do
   if ! printf '%s:6:\n' "$current_fpr" | "$_gpg_bin" --import-ownertrust; then
-    die -l secrets "failed to enforce ultimate ownertrust for managed primary fingerprint $current_fpr; key is imported and tracked but trust state may require manual repair."
+    nucleus-utils output die --label secrets "failed to enforce ultimate ownertrust for managed primary fingerprint $current_fpr; key is imported and tracked but trust state may require manual repair." || exit 1
   fi
 done

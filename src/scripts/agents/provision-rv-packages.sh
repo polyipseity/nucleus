@@ -21,13 +21,13 @@ _prv_toml="$_prv_dir/rproject.toml"
 _prv_lock="$_prv_dir/rv.lock"
 
 if [ ! -f "$_prv_toml" ]; then
-  say -l rv "no rv manifest at $_prv_toml; skipping"
-  nuc_done -l rv
+  nucleus-utils output say --label rv "no rv manifest at $_prv_toml; skipping"
+  nucleus-utils output 'done' --label rv
   exit 0
 fi
 
 if ! command -v "$_prv_rv_bin" >/dev/null 2>&1; then
-  die -l rv "rv binary not found ($_prv_rv_bin); install rv or provision it before apply"
+  nucleus-utils output die --label rv "rv binary not found ($_prv_rv_bin); install rv or provision it before apply" || exit 1
 fi
 
 _prv_user_root="$(derive_nucleus_user_root)"
@@ -44,12 +44,12 @@ mkdir -p "$RV_LIBRARY_DIR"
 )
 
 if [ ! -f "$_prv_lock" ]; then
-  die -l rv "rv sync completed but rv.lock is still missing at $_prv_lock"
+  nucleus-utils output die --label rv "rv sync completed but rv.lock is still missing at $_prv_lock" || exit 1
 fi
 
 if [ "$(<"$_prv_lock" wc -c | tr -d ' ')" -eq 0 ]; then
-  die -l rv "rv.lock is empty at $_prv_lock"
+  nucleus-utils output die --label rv "rv.lock is empty at $_prv_lock" || exit 1
 fi
 
-say -l rv "synced rv packages for $_prv_dir"
-nuc_done -l rv
+nucleus-utils output say --label rv "synced rv packages for $_prv_dir"
+nucleus-utils output 'done' --label rv

@@ -18,7 +18,7 @@ _spo_link="$_spo_link_dir/superpowers"
 
 if [ ! -d "$_spo_link_dir" ]; then
   mkdir -p "$_spo_link_dir"
-  say -l opencode-superpowers "created $_spo_link_dir"
+  nucleus-utils output say --label opencode-superpowers "created $_spo_link_dir"
 fi
 
 if [ -L "$_spo_link" ]; then
@@ -26,9 +26,9 @@ if [ -L "$_spo_link" ]; then
     rm "$_spo_link"
   fi
 elif [ -e "$_spo_link" ]; then
-  warn -l opencode-superpowers "$_spo_link exists and is not a managed symlink — skipping"
+  nucleus-utils output warn --label opencode-superpowers "$_spo_link exists and is not a managed symlink — skipping"
 fi
 if [ ! -e "$_spo_link" ] && [ -e "$_spo_superpowers_plugin" ]; then
   ln -s "$_spo_superpowers_plugin" "$_spo_link"
-  say -l opencode-superpowers "linked $_spo_link -> $_spo_superpowers_plugin"
+  nucleus-utils output say --label opencode-superpowers "linked $_spo_link -> $_spo_superpowers_plugin"
 fi

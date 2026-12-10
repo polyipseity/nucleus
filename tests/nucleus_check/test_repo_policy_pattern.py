@@ -347,7 +347,6 @@ def test_logging_format_guards_every_colour_helper(tmp_path: Path) -> None:
     assert [finding.message for finding in scanned.report.findings] == [
         f"{path} does not read NO_COLOR (logging-format self-check)"
         for path in (
-            repo_policy_pattern._SHELL_COLOR_HELPER,
             repo_policy_pattern._POWERSHELL_COLOR_HELPER,
             repo_policy_pattern._PYTHON_COLOR_HELPER,
         )

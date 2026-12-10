@@ -14,7 +14,7 @@ _git_secret_path="$1"
 _git_bin="$2"
 
 if [ ! -f "$_git_secret_path" ]; then
-  die -l git-identity "missing decrypted Git identity secret at $_git_secret_path."
+  nucleus-utils output die --label git-identity "missing decrypted Git identity secret at $_git_secret_path." || exit 1
 fi
 
 identity_name="$(/usr/bin/grep -m1 '^name=' "$_git_secret_path" | /usr/bin/cut -d '=' -f 2-)"
@@ -22,7 +22,7 @@ identity_email="$(/usr/bin/grep -m1 '^email=' "$_git_secret_path" | /usr/bin/cut
 identity_signing_key="$(/usr/bin/grep -m1 '^signingKey=' "$_git_secret_path" | /usr/bin/cut -d '=' -f 2-)"
 
 if [ -z "$identity_name" ] || [ -z "$identity_email" ] || [ -z "$identity_signing_key" ]; then
-  die -l git-identity "git identity payload must include name/email/signingKey entries."
+  nucleus-utils output die --label git-identity "git identity payload must include name/email/signingKey entries." || exit 1
 fi
 
 # Write to the dedicated identity include file, not to the HM-managed config.

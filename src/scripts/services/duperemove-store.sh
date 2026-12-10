@@ -29,15 +29,15 @@ if [ "$_store_fstype" != "btrfs" ]; then
 fi
 
 if [ ! -x "$_duperemove_bin" ]; then
-  error "duperemove is required on btrfs NixOS hosts but is not executable at $_duperemove_bin"
+  nucleus-utils output error "duperemove is required on btrfs NixOS hosts but is not executable at $_duperemove_bin"
   exit 1
 fi
 
 if [ "$_dry_run" = true ]; then
-  dry_run "would run duperemove -dr --hashfile=$_hashfile /nix/store"
+  nucleus-utils output dry-run "would run duperemove -dr --hashfile=$_hashfile /nix/store"
   exit 0
 fi
 
 mkdir -p "$(dirname "$_hashfile")"
-say "running duperemove on /nix/store"
+nucleus-utils output say "running duperemove on /nix/store"
 "$_duperemove_bin" -dr --hashfile="$_hashfile" /nix/store

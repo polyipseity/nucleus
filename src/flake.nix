@@ -843,6 +843,36 @@
           pythonEnv = import ./modules/lib/python-env.nix { inherit pkgs; };
           # WHY: nucleus-gc needs the domain list without importing preference-gc.nix.
           managedPrefDomains = import ./platforms/macOS/modules/preference-gc.nix { };
+          # WHY a named binding: the apply preflight and the script test suites
+          # run shell scripts that print through this command, an app exposes
+          # only the runtimeInputs it names, and a `nix run` host has no profile
+          # command to fall back to.
+          nucleusUtils = nucleusApp {
+            name = "utils";
+            # WHY: one binary, one command tree. The wrapper puts src/ on sys.path
+            # and calls the command module directly: the store carries no
+            # installed-distribution metadata for the entry-point lookup.
+            # WHY the four extras: `nucleus_utils` imports its harness helpers,
+            # those import `nucleus_svc` on every `nucleus-utils` call, and each
+            # package's `__init__` imports its command module, so a store tree
+            # without them cannot even import the entry point.
+            pythonModules = [
+              "nucleus"
+              "nucleus_cloud"
+              "nucleus_logs"
+              "nucleus_svc"
+              "nucleus_utils"
+              "nucleus_windows"
+            ];
+            text = ''
+              exec ${pythonEnv}/bin/python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from nucleus import Invocation; from nucleus_utils import main; raise SystemExit(main(Invocation("utils", tuple(sys.argv[2:]), frozenset(), {})))' ${placeholder "out"}/src "$@"
+            '';
+            runtimeInputs = [
+              pkgs.ghostscript
+              pkgs.perlPackages.ImageExifTool
+              pythonEnv
+            ];
+          };
         in
         {
           nucleus-apply = nucleusApp {
@@ -866,6 +896,10 @@
               pkgs.gawk
               pkgs.git
               pkgs.jq
+              # WHY: the preflight runs generate-ssh-host-key.sh before any
+              # profile switch, so the new build is the only one that can carry
+              # the `output` verb that script prints through.
+              nucleusUtils
               pkgs.openssh
               pkgs.prek
               pkgs.sops
@@ -964,24 +998,7 @@
               exec ${pythonEnv}/bin/python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from nucleus import Invocation; from nucleus_config import main; raise SystemExit(main(Invocation("config", tuple(sys.argv[2:]), frozenset(), {})))' ${placeholder "out"}/src "$@"
             '';
           };
-          nucleus-utils = nucleusApp {
-            name = "utils";
-            # WHY: one binary, one command tree. The wrapper puts src/ on sys.path
-            # and calls the command module directly: the store carries no
-            # installed-distribution metadata for the entry-point lookup.
-            pythonModules = [
-              "nucleus"
-              "nucleus_utils"
-            ];
-            text = ''
-              exec ${pythonEnv}/bin/python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from nucleus import Invocation; from nucleus_utils import main; raise SystemExit(main(Invocation("utils", tuple(sys.argv[2:]), frozenset(), {})))' ${placeholder "out"}/src "$@"
-            '';
-            runtimeInputs = [
-              pkgs.ghostscript
-              pkgs.perlPackages.ImageExifTool
-              pythonEnv
-            ];
-          };
+          nucleus-utils = nucleusUtils;
           nucleus-gc = nucleusApp {
             name = "gc";
             # WHY the direct module call: a store tree carries no installed
@@ -1088,6 +1105,8 @@
               pkgs.findutils
               pkgs.git
               pkgs.jq
+              # WHY: the suites run scripts that print through this command.
+              nucleusUtils
               pkgs.powershell
               pkgs.ripgrep
               # WHY: the system-config-eval step generates a throwaway age key

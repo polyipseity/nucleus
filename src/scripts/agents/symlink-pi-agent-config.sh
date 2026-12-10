@@ -33,7 +33,7 @@ _spi_pi_dir="$HOME/.pi/agent"
 
 if [ ! -d "$_spi_pi_dir" ]; then
   mkdir -p "$_spi_pi_dir"
-  say -l pi-agent "created $_spi_pi_dir"
+  nucleus-utils output say --label pi-agent "created $_spi_pi_dir"
 fi
 
 "$_spi_nucleus_utils" symlinks seed-writable \
@@ -67,9 +67,9 @@ if [ -L "$_spi_superpowers_link" ]; then
     rm "$_spi_superpowers_link"
   fi
 elif [ -e "$_spi_superpowers_link" ]; then
-  warn -l pi-agent "$_spi_superpowers_link exists and is not a managed symlink — skipping"
+  nucleus-utils output warn --label pi-agent "$_spi_superpowers_link exists and is not a managed symlink — skipping"
 fi
 if [ ! -e "$_spi_superpowers_link" ] && [ -e "$_spi_superpowers_ext" ]; then
   ln -s "$_spi_superpowers_ext" "$_spi_superpowers_link"
-  say -l pi-agent "linked $_spi_superpowers_link -> $_spi_superpowers_ext"
+  nucleus-utils output say --label pi-agent "linked $_spi_superpowers_link -> $_spi_superpowers_ext"
 fi

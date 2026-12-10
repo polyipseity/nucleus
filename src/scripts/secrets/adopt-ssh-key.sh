@@ -22,13 +22,13 @@ managed_ssh_manifest="$nucleus_config_dir/managed-ssh-keys"
 if [ ! -f "$_ssh_pub_path" ]; then
   # Not a hard error: sops-nix reports its own materialization failure, and
   # warning here keeps this activation from masking it with another message.
-  warn -l secrets "managed SSH public key not found at '$_ssh_pub_path'; skipping fingerprint adoption."
+  nucleus-utils output warn --label secrets "managed SSH public key not found at '$_ssh_pub_path'; skipping fingerprint adoption."
 else
   # check-suppress:suppression_doc: SSH public key may not exist yet on first provision; ssh-keygen -lf exits 1 for missing/invalid keys.
   new_fingerprint="$("$_ssh_keygen_bin" -lf "$_ssh_pub_path" | /usr/bin/awk '{print $2}')" || true
 
   if [ -z "$new_fingerprint" ]; then
-    warn -l secrets "could not extract fingerprint from '$_ssh_pub_path'; skipping adoption."
+    nucleus-utils output warn --label secrets "could not extract fingerprint from '$_ssh_pub_path'; skipping adoption."
   else
     old_fingerprint=""
     if [ -f "$managed_ssh_manifest" ]; then
@@ -41,7 +41,7 @@ else
       # is absent and the value is empty, still evicts a pre-placed key.
       # AddKeysToAgent=yes in the SSH config re-loads the new key on the next
       # outbound connection.
-      warn -l secrets "managed SSH key fingerprint changed ($old_fingerprint -> $new_fingerprint); flushing SSH agent."
+      nucleus-utils output warn --label secrets "managed SSH key fingerprint changed ($old_fingerprint -> $new_fingerprint); flushing SSH agent."
       # check-suppress:suppression_doc: ssh-add -D fails when no agent is running; benign since nothing needs flushing.
       "$_ssh_add_bin" -D 2>/dev/null || true
     fi

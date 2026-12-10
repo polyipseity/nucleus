@@ -22,7 +22,7 @@ bash_guard_require 5 1 wait-for-sops-secrets
 . "$SCRIPT_DIR/../lib/lib.sh"
 
 if [ "$#" -eq 0 ]; then
-  die -l wait-for-sops-secrets "no secret paths given; nothing to wait for"
+  nucleus-utils output die --label wait-for-sops-secrets "no secret paths given; nothing to wait for" || exit 1
 fi
 
 _wss_deadline="${NUCLEUS_SOPS_WAIT_SECONDS:-30}"
@@ -35,10 +35,10 @@ while :; do
   done
   [ -n "$_wss_missing" ] || break
   if [ "$_wss_waited" -ge "$_wss_deadline" ]; then
-    die -l wait-for-sops-secrets "timed out after ${_wss_deadline} s waiting for sops-nix to materialize:$_wss_missing -- sops-install-secrets may have failed, or the machine age key may be absent."
+    nucleus-utils output die --label wait-for-sops-secrets "timed out after ${_wss_deadline} s waiting for sops-nix to materialize:$_wss_missing -- sops-install-secrets may have failed, or the machine age key may be absent." || exit 1
   fi
   sleep 1
   _wss_waited=$((_wss_waited + 1))
 done
 
-say -l wait-for-sops-secrets "materialized $# secret file(s) after ${_wss_waited} s"
+nucleus-utils output say --label wait-for-sops-secrets "materialized $# secret file(s) after ${_wss_waited} s"

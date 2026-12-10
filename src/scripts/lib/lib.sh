@@ -4,7 +4,6 @@
 # pass re-exports PARALLEL_JOBS and redefines the functions.
 [ -n "${_NUCLEUS_LIB_SOURCED-}" ] && return
 _NUCLEUS_LIB_SOURCED=1
-_NUCLEUS_ERROR_REPORTED=false
 
 : "${PARALLEL_JOBS:=$(getconf _NPROCESSORS_ONLN 2>/dev/null || nproc 2>/dev/null || echo 2)}"
 export PARALLEL_JOBS
@@ -34,184 +33,21 @@ usage_std() {
 }
 
 # WHY: only set if unset, tests export a correct prefix before subshells source
-# this file, and unconditionally overwriting it breaks notice output.
+# this file, and unconditionally overwriting it breaks the label a caller pinned.
 : "${_nuc_prefix:=$(basename "$0")}"
 _nuc_prefix="${_nuc_prefix%.sh}"
 case "$_nuc_prefix" in
 nucleus-*) _nuc_prefix="${_nuc_prefix#nucleus-}" ;;
 esac
-
-# Per-stream color flags _nuc_color_1/_2 and escape variables _nuc_c1_*/_nuc_c2_*,
-# empty when disabled. Rules: .agents/instructions/output-handling.instructions.md
-_nuc_color_init() {
-  [ -n "${_nuc_color_initialized-}" ] && return 0
-  _nuc_color_initialized=1
-
-  if [ -n "${NO_COLOR-}" ]; then
-    _nuc_color_1=0
-    _nuc_color_2=0
-  elif [ -n "${CLICOLOR_FORCE-}" ] || { [ -n "${FORCE_COLOR-}" ] && [ "$FORCE_COLOR" != "0" ]; }; then
-    _nuc_color_1=1
-    _nuc_color_2=1
-  else
-    _nuc_color_1=0
-    _nuc_color_2=0
-    case "${TERM-}" in
-    dumb) ;;
-    *)
-      [ -t 1 ] && _nuc_color_1=1
-      [ -t 2 ] && _nuc_color_2=1
-      ;;
-    esac
-  fi
-
-  _nuc_esc="$(printf '\033')"
-  if [ "$_nuc_color_1" -eq 1 ]; then
-    _nuc_c1_bold="${_nuc_esc}[1m"
-    _nuc_c1_red="${_nuc_esc}[31m"
-    _nuc_c1_green="${_nuc_esc}[32m"
-    _nuc_c1_yellow="${_nuc_esc}[33m"
-    _nuc_c1_magenta="${_nuc_esc}[35m"
-    _nuc_c1_cyan="${_nuc_esc}[36m"
-    _nuc_c1_blue="${_nuc_esc}[34m"
-    _nuc_c1_underline="${_nuc_esc}[4m"
-    _nuc_c1_ulcyan="${_nuc_esc}[4;36m"
-    _nuc_c1_dim="${_nuc_esc}[2m"
-    _nuc_c1_reset="${_nuc_esc}[0m"
-  else
-    _nuc_c1_bold=""
-    _nuc_c1_red=""
-    _nuc_c1_green=""
-    _nuc_c1_yellow=""
-    _nuc_c1_magenta=""
-    _nuc_c1_cyan=""
-    _nuc_c1_blue=""
-    _nuc_c1_underline=""
-    _nuc_c1_ulcyan=""
-    _nuc_c1_dim=""
-    _nuc_c1_reset=""
-  fi
-  if [ "$_nuc_color_2" -eq 1 ]; then
-    _nuc_c2_bold="${_nuc_esc}[1m"
-    _nuc_c2_red="${_nuc_esc}[31m"
-    _nuc_c2_green="${_nuc_esc}[32m"
-    _nuc_c2_yellow="${_nuc_esc}[33m"
-    _nuc_c2_magenta="${_nuc_esc}[35m"
-    _nuc_c2_cyan="${_nuc_esc}[36m"
-    _nuc_c2_blue="${_nuc_esc}[34m"
-    _nuc_c2_underline="${_nuc_esc}[4m"
-    _nuc_c2_ulcyan="${_nuc_esc}[4;36m"
-    _nuc_c2_dim="${_nuc_esc}[2m"
-    _nuc_c2_reset="${_nuc_esc}[0m"
-  else
-    _nuc_c2_bold=""
-    _nuc_c2_red=""
-    _nuc_c2_green=""
-    _nuc_c2_yellow=""
-    _nuc_c2_magenta=""
-    _nuc_c2_cyan=""
-    _nuc_c2_blue=""
-    _nuc_c2_underline=""
-    _nuc_c2_ulcyan=""
-    _nuc_c2_dim=""
-    _nuc_c2_reset=""
-  fi
-}
-_nuc_color_init
-
-# Output helpers. F1 grammar and colour rules:
-# .agents/instructions/output-handling.instructions.md
-
-# _nuc_semantic_color <ulcyan> <blue> <reset> colors a message read from stdin.
-# WHY: markup goes only through the color variables, which are empty when the
-# stream is color-disabled, so plain output stays byte-identical. Never use
-# markup delimiters such as backticks, they would run command substitution
-# inside a double-quoted printf call site.
-_nuc_semantic_color() {
-  _nsc_ulcyan="$1"
-  _nsc_blue="$2"
-  _nsc_reset="$3"
-  [ -n "$_nsc_ulcyan" ] || {
-    cat
-    return 0
-  }
-  # Quoted spans first, then URLs, so a URL inside quotes still reads as a URL.
-  sed -e "s|'\([^']*\)'|${_nsc_blue}'\\1'${_nsc_reset}|g" \
-    -e "s|https\{0,1\}://[^[:space:]'\"]*|${_nsc_ulcyan}&${_nsc_reset}|g"
-}
-
-say() {
-  _say_label="$_nuc_prefix"
-  if [ "${1-}" = "-l" ]; then
-    _say_label="$2"
-    shift 2
-  fi
-  _say_msg="$(printf '%s\n' "$*" | _nuc_semantic_color "$_nuc_c1_ulcyan" "$_nuc_c1_blue" "$_nuc_c1_reset")"
-  printf '%s\n' "${_nuc_c1_bold}${_say_label}${_nuc_c1_reset}: $_say_msg"
-}
-
-error() {
-  _err_label="$_nuc_prefix"
-  if [ "${1-}" = "-l" ]; then
-    _err_label="$2"
-    shift 2
-  fi
-  _err_msg="$(printf '%s\n' "$*" | _nuc_semantic_color "$_nuc_c2_ulcyan" "$_nuc_c2_blue" "$_nuc_c2_reset")"
-  printf '%s\n' "${_nuc_c2_bold}${_err_label}${_nuc_c2_reset}: ${_nuc_c2_bold}${_nuc_c2_red}error${_nuc_c2_reset}: $_err_msg" >&2
-  _NUCLEUS_ERROR_REPORTED=true
-  return 1
-}
-
-warn() {
-  _warn_label="$_nuc_prefix"
-  if [ "${1-}" = "-l" ]; then
-    _warn_label="$2"
-    shift 2
-  fi
-  _warn_msg="$(printf '%s\n' "$*" | _nuc_semantic_color "$_nuc_c2_ulcyan" "$_nuc_c2_blue" "$_nuc_c2_reset")"
-  printf '%s\n' "${_nuc_c2_bold}${_warn_label}${_nuc_c2_reset}: ${_nuc_c2_bold}${_nuc_c2_yellow}warning${_nuc_c2_reset}: $_warn_msg" >&2
-}
-
-dry_run() {
-  _dry_label="$_nuc_prefix"
-  if [ "${1-}" = "-l" ]; then
-    _dry_label="$2"
-    shift 2
-  fi
-  _dry_msg="$(printf '%s\n' "$*" | _nuc_semantic_color "$_nuc_c1_ulcyan" "$_nuc_c1_blue" "$_nuc_c1_reset")"
-  printf '%s\n' "${_nuc_c1_bold}${_dry_label}${_nuc_c1_reset}: ${_nuc_c1_bold}${_nuc_c1_magenta}[dry-run]${_nuc_c1_reset} $_dry_msg"
-}
-
-notice() {
-  _notice_label="$_nuc_prefix"
-  if [ "${1-}" = "-l" ]; then
-    _notice_label="$2"
-    shift 2
-  fi
-  _notice_msg="$(printf '%s\n' "$*" | _nuc_semantic_color "$_nuc_c1_ulcyan" "$_nuc_c1_blue" "$_nuc_c1_reset")"
-  printf '%s\n' "${_nuc_c1_bold}${_notice_label}${_nuc_c1_reset}: ${_nuc_c1_bold}${_nuc_c1_blue}[notice]${_nuc_c1_reset} $_notice_msg"
-}
-
-nuc_done() {
-  _done_label="$_nuc_prefix"
-  if [ "${1-}" = "-l" ]; then
-    _done_label="$2"
-    shift 2
-  fi
-  printf '%s\n' "${_nuc_c1_bold}${_done_label}${_nuc_c1_reset}: ${_nuc_c1_bold}${_nuc_c1_green}done${_nuc_c1_reset}"
-}
-
-die() {
-  error "$@"
-  exit 1
-}
+# The label every `nucleus-utils output` call in this script inherits.
+export NUCLEUS_OUTPUT_LABEL="$_nuc_prefix"
 
 # NUCLEUS_REPO_ROOT, then <SYSTEM root>/repo-root, SCRIPT_DIR walk, then git.
 derive_repo_root() {
   if [ -n "${NUCLEUS_REPO_ROOT:-}" ] && [ -d "$NUCLEUS_REPO_ROOT" ]; then
     case "$NUCLEUS_REPO_ROOT" in
     /nix/store/*)
-      warn "NUCLEUS_REPO_ROOT points to Nix store path ($NUCLEUS_REPO_ROOT); ignoring — use system repo-root file instead"
+      nucleus-utils output warn "NUCLEUS_REPO_ROOT points to Nix store path ($NUCLEUS_REPO_ROOT); ignoring — use system repo-root file instead"
       ;;
     *)
       NUCLEUS_REPO_ROOT="$(CDPATH='' cd -- "$NUCLEUS_REPO_ROOT" && pwd -P)"
@@ -234,7 +70,7 @@ derive_repo_root() {
     /nix/store/*)
       # WHY: Nix evaluation can only ever yield a store snapshot; accepting it
       # silently would deploy symlinks into a read-only tree.
-      warn "system repo-root file points to Nix store path ($_drr_system_root); ignoring — run nucleus-apply to re-materialize the live path"
+      nucleus-utils output warn "system repo-root file points to Nix store path ($_drr_system_root); ignoring — run nucleus-apply to re-materialize the live path"
       _drr_system_root=""
       ;;
     /*) ;;
@@ -315,7 +151,7 @@ run_nix_with_eval_cache_repair() {
     grep -q -F -- "$NUCLEUS_EVAL_CACHE_REPAIR_SIGNATURE" "$_nwecr_stderr" ||
       exit "$_nwecr_rc"
 
-    warn "detected $NUCLEUS_EVAL_CACHE_REPAIR_SIGNATURE (NixOS/nix PR #15616, keep-derivations GC); retrying once with eval-cache = false"
+    nucleus-utils output warn "detected $NUCLEUS_EVAL_CACHE_REPAIR_SIGNATURE (NixOS/nix PR #15616, keep-derivations GC); retrying once with eval-cache = false"
     _nwecr_retry_config="eval-cache = false"
     if [ -n "${NIX_CONFIG:-}" ]; then
       _nwecr_retry_config="$NIX_CONFIG
@@ -338,7 +174,7 @@ $_nwecr_retry_config"
 
 require_command() {
   if ! command -v "$1" >/dev/null 2>&1; then
-    die "$1 is required but was not found in PATH"
+    nucleus-utils output die "$1 is required but was not found in PATH" || exit 1
   fi
 }
 
@@ -375,7 +211,7 @@ rotate_log_file() {
 
   _rlf_logdir=$(dirname -- "$_rlf_logfile")
   if [ ! -w "$_rlf_logfile" ] || [ ! -w "$_rlf_logdir" ]; then
-    error "log rotation requires write access to '$_rlf_logfile' and '$_rlf_logdir'; run as root or with sudo"
+    nucleus-utils output error "log rotation requires write access to '$_rlf_logfile' and '$_rlf_logdir'; run as root or with sudo"
     return 1
   fi
 
@@ -400,11 +236,11 @@ rotate_log_file() {
     done
 
     if ! cp "$_rlf_logfile" "$_rlf_archive.1.log"; then
-      warn "failed to rotate '$_rlf_logfile': archive copy failed"
+      nucleus-utils output warn "failed to rotate '$_rlf_logfile': archive copy failed"
       return 0
     fi
     if ! : >"$_rlf_logfile"; then
-      warn "failed to rotate '$_rlf_logfile': truncate failed"
+      nucleus-utils output warn "failed to rotate '$_rlf_logfile': truncate failed"
       return 0
     fi
 

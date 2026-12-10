@@ -26,9 +26,9 @@ _as_agents_dir="$HOME/.agents"
 
 if [ ! -d "$_as_agents_dir" ]; then
   mkdir "$_as_agents_dir"
-  say -l agents-config "created $HOME/.agents"
+  nucleus-utils output say --label agents-config "created $HOME/.agents"
 elif [ -e "$_as_agents_dir" ] && [ ! -d "$_as_agents_dir" ]; then
-  die -l agents-config "$HOME/.agents exists but is not a directory — remove it and re-run apply."
+  nucleus-utils output die --label agents-config "$HOME/.agents exists but is not a directory — remove it and re-run apply." || exit 1
 fi
 
 _nucleus_remove_stale_merged_symlinks \
@@ -48,7 +48,7 @@ _nucleus_converge_merged_config_symlinks \
 # survive the repo root path changing between rebuilds.
 mkdir -p "$HOME/.config/opencode"
 if ! _as_opencode_source="$("$_as_nucleus_utils" user-config file "$_as_live_repo_root" "$_as_username" "opencode" "opencode.jsonc")"; then
-  die -l agents-config "cannot resolve the opencode.jsonc overlay source for user '$_as_username' — checked src/users/{$_as_username, default}/opencode/opencode.jsonc"
+  nucleus-utils output die --label agents-config "cannot resolve the opencode.jsonc overlay source for user '$_as_username' — checked src/users/{$_as_username, default}/opencode/opencode.jsonc" || exit 1
 fi
 _as_opencode_link="$HOME/.config/opencode/opencode.jsonc"
 if [ -L "$_as_opencode_link" ]; then
@@ -56,9 +56,9 @@ if [ -L "$_as_opencode_link" ]; then
     rm "$_as_opencode_link"
   fi
 elif [ -e "$_as_opencode_link" ]; then
-  die -l agents-config "$_as_opencode_link exists and is not a managed symlink — remove or back it up, then re-run apply."
+  nucleus-utils output die --label agents-config "$_as_opencode_link exists and is not a managed symlink — remove or back it up, then re-run apply." || exit 1
 fi
 if [ ! -e "$_as_opencode_link" ]; then
   ln -s "$_as_opencode_source" "$_as_opencode_link"
-  say -l agents-config "linked $HOME/.config/opencode/opencode.jsonc"
+  nucleus-utils output say --label agents-config "linked $HOME/.config/opencode/opencode.jsonc"
 fi

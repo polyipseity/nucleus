@@ -261,6 +261,27 @@ nucleus_command() { # <command> [args...]
   "${_NUCLEUS_TEST_COMMAND_ARGV[@]}" "$@"
 }
 
+# A script under test prints by running `nucleus-utils output <verb>`, so a suite
+# must resolve that command from this checkout: a bare-name lookup finds the
+# profile's copy, which can predate a verb the tree already uses, and a host with
+# no provisioned copy resolves nothing at all. The fixture directory below holds
+# that one name, and its entry forwards to the same argv nucleus_command runs, so a
+# suite exercises the tree's grammar and no second copy of it exists to drift.
+#
+# WHY a checked-in fixture rather than a generated temporary directory: a suite that
+# redirects HOME leaves the host's deletion route without a usable trash (measured:
+# safe-rm exits 1 there whatever the prompt is answered), so a generated directory
+# could be neither removed nor reported clean on exactly the suites that need the
+# fixture most, while a checked-in one leaves nothing to remove. The directory is
+# prepended, never PATH: it holds one entry, and the runner it sources is not
+# executable, so nothing else can be shadowed.
+_NUCLEUS_TEST_UTILS_BIN="$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../fixtures/nucleus-utils" && pwd -P)"
+readonly _NUCLEUS_TEST_UTILS_BIN
+if [ -d "$_NUCLEUS_TEST_UTILS_BIN" ] && [ "${PATH%%:*}" != "$_NUCLEUS_TEST_UTILS_BIN" ]; then
+  PATH="$_NUCLEUS_TEST_UTILS_BIN${PATH:+:$PATH}"
+  export PATH
+fi
+
 # require_command: Fail the suite when a provisioned prerequisite is missing.
 # Skip-guards are banned (tooling-and-validation.instructions.md): a missing tool
 # is a suite failure the tally has to record, not a silent pass. finish_tests

@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# WHY: the suites prepend this directory to PATH (tests/scripts/test-lib.sh), so a
+# script's `nucleus-utils output <verb>` call reaches this checkout instead of the
+# profile's copy, which can predate a verb the tree already uses. Nothing here
+# prints or formats: the entry runs the argv the suite library already runs for
+# every nucleus command, so the grammar keeps its one implementation in src/.
+#
+# It sources the suite library rather than repeating that argv, because a second
+# copy of the dispatch is the drift this directory exists to prevent.
+_self_dir="$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+# shellcheck source=../../scripts/test-lib.sh
+. "$_self_dir/../../scripts/test-lib.sh"
+nucleus_command utils "$@"

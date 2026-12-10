@@ -20,13 +20,13 @@ _pm_home="$6"
 _pm_master_key_file="${7:-}"
 
 if [ ! -x "$_pm_python_bin" ]; then
-  die -l harness-models "python interpreter not found: $_pm_python_bin"
+  nucleus-utils output die --label harness-models "python interpreter not found: $_pm_python_bin" || exit 1
 fi
 if [ ! -f "$_pm_registry" ]; then
-  die -l harness-models "registry not found: $_pm_registry"
+  nucleus-utils output die --label harness-models "registry not found: $_pm_registry" || exit 1
 fi
 if [ ! -f "$SCRIPT_DIR/merge-harness-models.py" ]; then
-  die -l harness-models "merge tool not found: $SCRIPT_DIR/merge-harness-models.py"
+  nucleus-utils output die --label harness-models "merge tool not found: $SCRIPT_DIR/merge-harness-models.py" || exit 1
 fi
 
 # shellcheck disable=SC2016 # reason: $home and $host are jq variables bound by --arg
@@ -41,7 +41,7 @@ _pm_installed=()
 while IFS=$'\t' read -r _pm_id _pm_config_file; do
   [ -n "$_pm_id" ] || continue
   if [ -z "$_pm_config_file" ]; then
-    die -l harness-models "registry has no config path for host '$_pm_host' (harness '$_pm_id')"
+    nucleus-utils output die --label harness-models "registry has no config path for host '$_pm_host' (harness '$_pm_id')" || exit 1
   fi
   _pm_config_dir="$(dirname -- "$_pm_config_file")"
   # WHY create: the registry row is the declaration of intent, so a missing
@@ -52,7 +52,7 @@ while IFS=$'\t' read -r _pm_id _pm_config_file; do
 done <<<"$_pm_targets"
 
 if [ "${#_pm_installed[@]}" -eq 0 ]; then
-  notice -l harness-models "no installed harness config directories; skipped model provisioning"
+  nucleus-utils output notice --label harness-models "no installed harness config directories; skipped model provisioning"
   exit 0
 fi
 
@@ -70,4 +70,4 @@ for _pm_id in "${_pm_installed[@]}"; do
   _pm_merge_args+=(--harness "$_pm_id")
 done
 "$_pm_python_bin" "${_pm_merge_args[@]}"
-nuc_done -l harness-models
+nucleus-utils output 'done' --label harness-models

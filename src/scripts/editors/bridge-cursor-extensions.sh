@@ -23,7 +23,7 @@ setup_cursor_extension_dir() {
   _sed_dir="$1"
 
   if [ -L "$_sed_dir" ]; then
-    error -l "Cursor extensions" "$_sed_dir is a symlink; remove it, recreate a directory, and re-apply"
+    nucleus-utils output error --label "Cursor extensions" "$_sed_dir is a symlink; remove it, recreate a directory, and re-apply"
     return 1
   fi
   mkdir -p "$_sed_dir"

@@ -24,7 +24,7 @@ test_no_scope_step_replays_and_passes() {
       # renders exactly as a production step does. An earlier `echo` here left
       # the runner's line-start anchor satisfied by the test alone, and the
       # feature it was meant to prove stayed inert in production.
-      say "0 lockfile files in scope - nothing to validate."
+      nucleus-utils output say "0 lockfile files in scope - nothing to validate."
       return 0
     }
     register_step "empty" 1 "Empty scope" step_empty
@@ -51,7 +51,7 @@ test_ordinary_passing_step_stays_quiet() {
     step_ordinary() {
       # WHY: also via the real helper, so the control is labelled too. The change
       # under test must key on the message, not on the absence of a label.
-      say "ORDINARY-STEP-OUTPUT-MARKER"
+      nucleus-utils output say "ORDINARY-STEP-OUTPUT-MARKER"
       return 0
     }
     register_step "ordinary" 1 "Ordinary" step_ordinary

@@ -96,7 +96,7 @@ parse_args() {
       shift
       ;;
     -*)
-      error "unsupported argument '$1'"
+      nucleus-utils output error "unsupported argument '$1'"
       usage >&2
       exit 1
       ;;
@@ -107,7 +107,7 @@ parse_args() {
   done
 
   if [ "$#" -gt 0 ]; then
-    error "unexpected argument '$1'"
+    nucleus-utils output error "unexpected argument '$1'"
     usage >&2
     exit 1
   fi
@@ -173,10 +173,10 @@ preflight_check() {
   # The module probe is a second line because require_command tests command presence only.
   require_command python3
   if ! python3 -c 'import yaml, jsonschema, nltk, textstat' >/dev/null 2>&1; then
-    error "python3 is missing a package the test runtime needs (PyYAML, jsonschema, nltk, textstat)"
-    error "hint: rerun with a runtime that provides PyYAML, jsonschema, nltk, and textstat, for example:"
-    error '  nucleus test'
-    die "test preflight failed: python3 is missing required packages"
+    nucleus-utils output error "python3 is missing a package the test runtime needs (PyYAML, jsonschema, nltk, textstat)"
+    nucleus-utils output error "hint: rerun with a runtime that provides PyYAML, jsonschema, nltk, and textstat, for example:"
+    nucleus-utils output error '  nucleus test'
+    nucleus-utils output die "test preflight failed: python3 is missing required packages" || exit 1
   fi
 }
 

@@ -25,10 +25,10 @@ fi
 # snapshot Nix passed, so resolve the root rather than trusting the argument.
 _ask_live_repo_root="$(derive_repo_root)"
 if ! _ask_skills_source="$("$_ask_nucleus_utils" user-config entry "$_ask_live_repo_root" "$_ask_username" "agents" "skills")"; then
-  die -l skills "cannot resolve the agents skills overlay source — repo root unavailable (checked NUCLEUS_REPO_ROOT and the system repo-root file)"
+  nucleus-utils output die --label skills "cannot resolve the agents skills overlay source — repo root unavailable (checked NUCLEUS_REPO_ROOT and the system repo-root file)" || exit 1
 fi
 if [ ! -d "$_ask_skills_source" ]; then
-  die -l skills "skills source dir not found: $_ask_skills_source"
+  nucleus-utils output die --label skills "skills source dir not found: $_ask_skills_source" || exit 1
 fi
 
 _ask_skills_dir="$HOME/.agents/skills"
@@ -36,7 +36,7 @@ _ask_skills_dir="$HOME/.agents/skills"
 # A real directory so fetched ClawHub downloads land outside the tracked tree.
 if [ ! -d "$_ask_skills_dir" ]; then
   mkdir -p "$_ask_skills_dir"
-  say -l skills "created $HOME/.agents/skills"
+  nucleus-utils output say --label skills "created $HOME/.agents/skills"
 fi
 
 _nucleus_remove_stale_symlinks \

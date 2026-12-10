@@ -26,7 +26,7 @@ _dha_age_key_file="$3"
 host_ssh_key="/etc/ssh/ssh_host_ed25519_key"
 
 if [ ! -f "$host_ssh_key" ]; then
-  warn -l sops "/etc/ssh/ssh_host_ed25519_key absent; skipping age key derivation." "This machine cannot decrypt SOPS secrets as a device age recipient" "until the host key is present and registered in .sops.yaml."
+  nucleus-utils output warn --label sops "/etc/ssh/ssh_host_ed25519_key absent; skipping age key derivation." "This machine cannot decrypt SOPS secrets as a device age recipient" "until the host key is present and registered in .sops.yaml."
 else
   age_dir="$(dirname -- "$_dha_age_key_file")"
   mkdir -p "$age_dir"
@@ -36,7 +36,7 @@ else
   derived_age_key_exit=0
   derived_age_key="$("$_dha_ssh_to_age_bin" -private-key -i "$host_ssh_key")" || derived_age_key_exit=$?
   if [ "$derived_age_key_exit" -ne 0 ] || [ -z "$derived_age_key" ]; then
-    die -l sops "ssh-to-age failed (exit $derived_age_key_exit) reading $host_ssh_key; $_dha_age_key_file not written."
+    nucleus-utils output die --label sops "ssh-to-age failed (exit $derived_age_key_exit) reading $host_ssh_key; $_dha_age_key_file not written." || exit 1
   else
     printf '%s\n' "$derived_age_key" >"$_dha_age_key_file"
     case "$_dha_owner_spec" in
@@ -49,7 +49,7 @@ else
       chmod 0600 "$_dha_age_key_file"
       ;;
     *)
-      error -l sops "invalid owner spec '$_dha_owner_spec'; expected user:<name> or group:<name>"
+      nucleus-utils output error --label sops "invalid owner spec '$_dha_owner_spec'; expected user:<name> or group:<name>"
       exit 1
       ;;
     esac

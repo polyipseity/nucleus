@@ -19,5 +19,5 @@ _erg_graveyard="$NUCLEUS_USER_ROOT/state/rip/graveyard"
 
 if [ ! -d "$_erg_graveyard" ]; then
   mkdir -p "$_erg_graveyard"
-  notice "created rip graveyard: $_erg_graveyard"
+  nucleus-utils output notice "created rip graveyard: $_erg_graveyard"
 fi

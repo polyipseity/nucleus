@@ -1,8 +1,9 @@
 """F1 console output: the line grammar, the printers, and the colour rules.
 
-The grammar, the SGR codes, and the detection order mirror ``_nuc_color_init``
+The grammar, the SGR codes, and the detection order mirrored ``_nuc_color_init``
 and the ``say``/``error``/``warn``/``dry_run``/``notice``/``nuc_done``/``die``
-helpers in ``src/scripts/lib/lib.sh``, and ``format_usage`` is ``usage_std``.
+helpers in ``src/scripts/lib/lib.sh``, which this module replaced, and
+``format_usage`` was ``usage_std``.
 :class:`Printer` is that vocabulary bound to one command, so a caller writes
 lines without repeating the label or the two streams. The rules themselves are
 in ``.agents/instructions/output-handling.instructions.md``.
@@ -39,7 +40,7 @@ __all__ = (
 
 
 class Style(StrEnum):
-    """A text attribute, named as ``lib.sh`` names its escape variable."""
+    """A text attribute, named as ``lib.sh`` named its escape variable."""
 
     BOLD = "bold"
     RED = "red"
@@ -55,7 +56,7 @@ class Style(StrEnum):
 
 
 class Level(StrEnum):
-    """An F1 level, named as ``lib.sh`` names its helper."""
+    """An F1 level, named as ``lib.sh`` named its helper."""
 
     NOTICE = "notice"
     ERROR = "error"
@@ -83,7 +84,7 @@ _SGR: Mapping[Style, str] = MappingProxyType(
     }
 )
 
-"""The colour each level marker takes, as the matching ``lib.sh`` helper writes it."""
+"""The colour each level marker takes, as the matching ``lib.sh`` helper wrote it."""
 _LEVEL_STYLE: Mapping[Level, Style] = MappingProxyType(
     {
         Level.DRY_RUN: Style.MAGENTA,
@@ -93,7 +94,7 @@ _LEVEL_STYLE: Mapping[Level, Style] = MappingProxyType(
     }
 )
 
-"""The text each level paints, bracketed where ``lib.sh`` brackets it."""
+"""The text each level paints, bracketed where ``lib.sh`` bracketed it."""
 _LEVEL_MARKER: Mapping[Level, str] = MappingProxyType(
     {
         Level.DRY_RUN: "[dry-run]",
@@ -121,7 +122,7 @@ _SCRIPT_SUFFIX = ".sh"
 """The command prefix ``lib.sh`` stripped before printing the command label."""
 _COMMAND_PREFIX = "nucleus-"
 
-"""The word that lets one shell call override the label for its own line."""
+"""The word that let one shell call override the label for its own line."""
 _LABEL_FLAG = "-l"
 
 """The text ``nuc_done`` paints, which is the whole line after the label."""
@@ -145,7 +146,7 @@ class Palette:
 
 
 def palette() -> Palette:
-    """Detect the colour state of this process, in the order ``_nuc_color_init`` uses.
+    """Detect the colour state of this process, in the order ``_nuc_color_init`` used.
 
     A non-empty ``NO_COLOR`` disables both streams, then ``CLICOLOR_FORCE`` or a
     non-zero ``FORCE_COLOR`` enables both, then each stream is enabled only when
@@ -176,10 +177,10 @@ def format_message(
 
     The command and the level marker are bold, the marker also coloured; an
     error and a warning follow the marker with a colon, a notice and a dry run
-    with a space, exactly as ``lib.sh`` writes them. Styles follow the palette
+    with a space, exactly as ``lib.sh`` wrote them. Styles follow the palette
     of the stream ``level`` selects, so a line for stderr stays plain when only
     stdout colour is enabled. The message takes the semantic pass: single-quoted
-    spans blue and URLs underline-cyan, as ``_nuc_semantic_color`` colours them.
+    spans blue and URLs underline-cyan, as ``_nuc_semantic_color`` coloured them.
     """
     active = paint if paint is not None else palette()
     enabled = (
@@ -388,7 +389,7 @@ def _highlight(enabled: bool, text: str) -> str:
 
     The quote pass runs first, so a URL inside quotes still reads as a URL, and
     a disabled stream returns the text byte-identically, exactly as
-    ``_nuc_semantic_color`` in ``src/scripts/lib/lib.sh`` does.
+    ``_nuc_semantic_color`` in ``src/scripts/lib/lib.sh`` did.
     """
     if not enabled:
         return text

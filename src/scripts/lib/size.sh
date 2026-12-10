@@ -13,7 +13,7 @@ parse_size() {
   local _ps_regex='^([0-9]+) ?(kB|MB|GB|TB|kiB|MiB|GiB|TiB)$'
   local _ps_input="$1" _ps_number _ps_suffix _ps_factor _ps_bytes
   if ! [[ "$_ps_input" =~ $_ps_regex ]]; then
-    error "invalid size string '$_ps_input' (expected ^[0-9]+ ?(kB|MB|GB|TB|kiB|MiB|GiB|TiB)$)"
+    nucleus-utils output error "invalid size string '$_ps_input' (expected ^[0-9]+ ?(kB|MB|GB|TB|kiB|MiB|GiB|TiB)$)"
     return 1
   fi
   _ps_number="${BASH_REMATCH[1]}"

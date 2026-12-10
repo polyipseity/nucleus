@@ -14,9 +14,9 @@ _ssp_src="$1"
 _ssp_target="$(derive_nucleus_user_root)/plugins/superpowers"
 
 if [ -L "$_ssp_target" ] && [ "$(readlink "$_ssp_target")" = "$_ssp_src" ]; then
-  say -l superpowers "superpowers symlink already converged; skipping"
+  nucleus-utils output say --label superpowers "superpowers symlink already converged; skipping"
 else
   mkdir -p "$(dirname "$_ssp_target")"
   ln -sfn "$_ssp_src" "$_ssp_target"
-  say -l superpowers "superpowers symlinked to $_ssp_src"
+  nucleus-utils output say --label superpowers "superpowers symlinked to $_ssp_src"
 fi

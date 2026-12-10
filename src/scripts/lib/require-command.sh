@@ -11,6 +11,6 @@ unset _LIB_DIR
 
 require_command() {
   if ! command -v "$1" >/dev/null 2>&1; then
-    die "$1 is required but was not found in PATH"
+    nucleus-utils output die "$1 is required but was not found in PATH" || exit 1
   fi
 }

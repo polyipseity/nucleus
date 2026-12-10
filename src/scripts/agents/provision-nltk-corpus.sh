@@ -21,10 +21,10 @@ _npc_unzip_bin="$3"
 _npc_source="$4"
 
 if [ ! -f "$_npc_source" ]; then
-  die -l nltk "source missing at $_npc_source: the fetchurl derivation was not realised"
+  nucleus-utils output die --label nltk "source missing at $_npc_source: the fetchurl derivation was not realised" || exit 1
 fi
 if [ ! -s "$_npc_source" ]; then
-  die -l nltk "source empty at $_npc_source: refusing to unpack an empty artifact"
+  nucleus-utils output die --label nltk "source empty at $_npc_source: refusing to unpack an empty artifact" || exit 1
 fi
 
 _npc_hash_line="$("$_npc_sha256sum_bin" "$_npc_source")"
@@ -35,16 +35,16 @@ _npc_marker="$_npc_corpora_dir/cmudict/.nucleus-sha256"
 
 if [ -s "$_npc_corpus" ] && [ -f "$_npc_marker" ] &&
   [ "$(cat "$_npc_marker")" = "$_npc_source_hash" ]; then
-  say -l nltk "cmudict already provisioned at $_npc_corpora_dir"
-  nuc_done -l nltk
+  nucleus-utils output say --label nltk "cmudict already provisioned at $_npc_corpora_dir"
+  nucleus-utils output 'done' --label nltk
   exit 0
 fi
 
 mkdir -p "$_npc_corpora_dir"
 "$_npc_unzip_bin" -oq "$_npc_source" -d "$_npc_corpora_dir"
 if [ ! -s "$_npc_corpus" ]; then
-  die -l nltk "cmudict.zip did not produce corpora/cmudict/cmudict under $_npc_data_dir"
+  nucleus-utils output die --label nltk "cmudict.zip did not produce corpora/cmudict/cmudict under $_npc_data_dir" || exit 1
 fi
 printf '%s\n' "$_npc_source_hash" >"$_npc_marker"
-say -l nltk "unpacked cmudict under $_npc_corpora_dir"
-nuc_done -l nltk
+nucleus-utils output say --label nltk "unpacked cmudict under $_npc_corpora_dir"
+nucleus-utils output 'done' --label nltk

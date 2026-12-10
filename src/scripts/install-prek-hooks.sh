@@ -37,10 +37,10 @@ if [ ! -f "$_ephi_config_path" ]; then
 fi
 
 if ! command -v prek >/dev/null 2>&1; then
-  warn -l prek "prek binary not found; skipping hook installation for $_ephi_repo_root"
+  nucleus-utils output warn --label prek "prek binary not found; skipping hook installation for $_ephi_repo_root"
   exit 0
 fi
 
 if ! (cd "$_ephi_repo_root" && prek install --quiet); then
-  die -l prek "failed to install hooks in $_ephi_repo_root"
+  nucleus-utils output die --label prek "failed to install hooks in $_ephi_repo_root" || exit 1
 fi

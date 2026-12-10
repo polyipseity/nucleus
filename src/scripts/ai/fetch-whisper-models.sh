@@ -44,17 +44,17 @@ for _fwm_entry in "${_fwm_entries[@]}"; do
   _fwm_source="${_fwm_entry#*	}"
 
   if [ ! -f "$_fwm_source" ]; then
-    die -l whisper "model source missing at $_fwm_source: the fetchurl derivation was not realised"
+    nucleus-utils output die --label whisper "model source missing at $_fwm_source: the fetchurl derivation was not realised" || exit 1
   fi
 
   _fwm_target="$_fwm_model_dir/$_fwm_file"
   if [ -f "$_fwm_target" ] && [ "$(_fwm_hash_of "$_fwm_target")" = "$(_fwm_hash_of "$_fwm_source")" ]; then
-    say -l whisper "$_fwm_file already current"
+    nucleus-utils output say --label whisper "$_fwm_file already current"
     continue
   fi
 
   install -m 644 "$_fwm_source" "$_fwm_target"
-  say -l whisper "deployed $_fwm_file"
+  nucleus-utils output say --label whisper "deployed $_fwm_file"
 done
 
-nuc_done -l whisper
+nucleus-utils output 'done' --label whisper

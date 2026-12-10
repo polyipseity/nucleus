@@ -465,9 +465,6 @@ _LOGGING_ALLOWED = re.compile(
     r"|(^|/)log-management\.Tests\.ps1$"
 )
 
-"""The shell helper that must reference ``NO_COLOR``."""
-_SHELL_COLOR_HELPER = "src/scripts/lib/lib.sh"
-
 """The PowerShell helper that must reference ``NO_COLOR``."""
 _POWERSHELL_COLOR_HELPER = "src/platforms/Windows/modules/Format-NucleusOutput.psm1"
 
@@ -527,7 +524,6 @@ would satisfy a substring test after the guard itself was deleted. Each entry
 pairs a path with the expression that actually reads the variable.
 """
 _COLOR_GUARDS = (
-    (_SHELL_COLOR_HELPER, "${NO_COLOR"),
     (_POWERSHELL_COLOR_HELPER, "$env:NO_COLOR"),
     (_PYTHON_COLOR_HELPER, 'environ.get("NO_COLOR")'),
 )

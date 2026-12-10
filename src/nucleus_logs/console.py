@@ -1,7 +1,7 @@
 """The F1 lines ``nucleus logs`` writes, with the label the shell wrote.
 
 ``say``, ``error``, ``warn`` and ``dry_run`` in ``src/scripts/lib/lib.sh``
-produce one line each; the grammar and the colour rules live in
+produced one line each; the grammar and the colour rules live in
 :mod:`nucleus.core.output`, and this module only fixes the command label the
 shell derived from ``logs.sh``.
 """

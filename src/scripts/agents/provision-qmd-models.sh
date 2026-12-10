@@ -40,23 +40,23 @@ for _qpm_entry in "${_qpm_entries[@]}"; do
   _qpm_source="${_qpm_entry#*	}"
 
   if [ ! -f "$_qpm_source" ]; then
-    die -l qmd "model source missing at $_qpm_source: the fetchurl derivation was not realised"
+    nucleus-utils output die --label qmd "model source missing at $_qpm_source: the fetchurl derivation was not realised" || exit 1
   fi
   if [ ! -s "$_qpm_source" ]; then
-    die -l qmd "model source empty at $_qpm_source: refusing to deploy an empty artifact"
+    nucleus-utils output die --label qmd "model source empty at $_qpm_source: refusing to deploy an empty artifact" || exit 1
   fi
 
   _qpm_target="$_qpm_model_dir/$_qpm_file"
   if [ -f "$_qpm_target" ] && [ "$(_qpm_hash_of "$_qpm_target")" = "$(_qpm_hash_of "$_qpm_source")" ]; then
-    say -l qmd "$_qpm_file already current"
+    nucleus-utils output say --label qmd "$_qpm_file already current"
     continue
   fi
 
   install -m 644 "$_qpm_source" "$_qpm_target"
   if [ ! -s "$_qpm_target" ]; then
-    die -l qmd "deployed model empty at $_qpm_target: refusing to finish with an empty artifact"
+    nucleus-utils output die --label qmd "deployed model empty at $_qpm_target: refusing to finish with an empty artifact" || exit 1
   fi
-  say -l qmd "deployed $_qpm_file"
+  nucleus-utils output say --label qmd "deployed $_qpm_file"
 done
 
-nuc_done -l qmd
+nucleus-utils output 'done' --label qmd

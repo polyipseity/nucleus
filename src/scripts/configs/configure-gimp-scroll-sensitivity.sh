@@ -37,17 +37,17 @@ if _nucleus_resolve_console_user; then
   # 3.2.4 -> 3.2
   gimp_version_branch="$(printf '%s' "$gimp_version_raw" | /usr/bin/awk -F. 'NF >= 2 { print $1 "." $2 }')"
   if [ -z "$gimp_version_branch" ]; then
-    warn -l gimp "unable to determine installed GIMP major.minor version from /Applications/GIMP.app; skipping sensitivity convergence."
+    nucleus-utils output warn --label gimp "unable to determine installed GIMP major.minor version from /Applications/GIMP.app; skipping sensitivity convergence."
   else
     gimprc_dir="$console_home/Library/Application Support/GIMP/$gimp_version_branch"
     gimprc_file="$gimprc_dir/gimprc"
 
     if ! /bin/mkdir -p "$gimprc_dir"; then
-      die -l gimp "failed to create $gimprc_dir."
+      nucleus-utils output die --label gimp "failed to create $gimprc_dir." || exit 1
     else
       if [ ! -f "$gimprc_file" ]; then
         if ! /usr/bin/touch "$gimprc_file"; then
-          die -l gimp "failed to create $gimprc_file."
+          nucleus-utils output die --label gimp "failed to create $gimprc_file." || exit 1
         fi
       fi
 
@@ -56,22 +56,22 @@ if _nucleus_resolve_console_user; then
         # setting survives.
         if /usr/bin/grep -Eq '^\(drag-zoom-speed[[:space:]]+[^)]*\)$' "$gimprc_file"; then
           if ! /usr/bin/sed -E -i.bak 's#^\(drag-zoom-speed[[:space:]]+[^)]*\)$#(drag-zoom-speed 25.0)#' "$gimprc_file"; then
-            die -l gimp "failed to update drag-zoom-speed in $gimprc_file."
+            nucleus-utils output die --label gimp "failed to update drag-zoom-speed in $gimprc_file." || exit 1
           fi
           /bin/rm -f "$gimprc_file.bak"
         else
           if ! printf '\n(drag-zoom-speed 25.0)\n' >>"$gimprc_file"; then
-            die -l gimp "failed to append drag-zoom-speed to $gimprc_file."
+            nucleus-utils output die --label gimp "failed to append drag-zoom-speed to $gimprc_file." || exit 1
           fi
         fi
 
         if [ -n "$console_group" ]; then
           if ! /usr/sbin/chown "$_nucleus_console_user:$console_group" "$gimprc_file"; then
-            die -l gimp "failed to set ownership on $gimprc_file."
+            nucleus-utils output die --label gimp "failed to set ownership on $gimprc_file." || exit 1
           fi
         else
           if ! /usr/sbin/chown "$_nucleus_console_user" "$gimprc_file"; then
-            die -l gimp "failed to set ownership on $gimprc_file."
+            nucleus-utils output die --label gimp "failed to set ownership on $gimprc_file." || exit 1
           fi
         fi
       fi

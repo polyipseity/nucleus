@@ -200,6 +200,14 @@ _SYSTEM_TOOLS = frozenset(
     "node npm npx python3 pip3 jq yq xmlstarlet xsltproc gawk getopt".split()
 )
 
+"""The nucleus commands an activation script reaches by name.
+
+Each is installed with the profile beside the system tools above, and
+``nucleus-utils`` is what every script prints through, so a call to one is a
+resolved command rather than an unresolved bare binary.
+"""
+_MANAGED_COMMANDS = frozenset({"nucleus-utils"})
+
 
 def _activation_tool_resolution(
     context: StepContext, paths: tuple[str, ...]
@@ -268,6 +276,7 @@ def _allowed_commands(tree: Tree, candidates: Sequence[str]) -> frozenset[str]:
     names.update(_POSIX_TOOLS)
     names.update(_COMMON_TOOLS)
     names.update(_SYSTEM_TOOLS)
+    names.update(_MANAGED_COMMANDS)
     for path in tree.files((_LIBRARY_DIR,)):
         names.update(_defined_names(tree.lines(path)))
     for path in candidates:

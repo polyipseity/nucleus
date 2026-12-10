@@ -32,7 +32,7 @@ while [ "$_i" -lt "$_count" ]; do
     _target="${_data_dir}/${_path}"
     if [ ! -d "$_target" ]; then
       mkdir -p "$_target"
-      notice "created directory: ${_path}"
+      nucleus-utils output notice "created directory: ${_path}"
     fi
     ;;
   file)
@@ -42,7 +42,7 @@ while [ "$_i" -lt "$_count" ]; do
       _parent=$(dirname "$_target")
       mkdir -p "$_parent"
       printf '%s' "$_content" >"$_target"
-      notice "created file: ${_path}"
+      nucleus-utils output notice "created file: ${_path}"
     fi
     ;;
   symlink)
@@ -52,15 +52,15 @@ while [ "$_i" -lt "$_count" ]; do
       _link_parent=$(dirname "$_link_path")
       mkdir -p "$_link_parent"
       ln -s "$_link_target" "$_link_path"
-      notice "created symlink: ${_link_path} -> ${_link_target}"
+      nucleus-utils output notice "created symlink: ${_link_path} -> ${_link_target}"
     fi
     ;;
   *)
-    warn "unknown op: ${_op} (skipped)"
+    nucleus-utils output warn "unknown op: ${_op} (skipped)"
     ;;
   esac
 
   _i=$((_i + 1))
 done
 
-notice "data-directory provisioning complete"
+nucleus-utils output notice "data-directory provisioning complete"

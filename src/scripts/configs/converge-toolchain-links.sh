@@ -26,7 +26,7 @@ bash_guard_require 5 1 converge-toolchain-links
 . "$SCRIPT_DIR/../lib/lib.sh"
 
 if [ "$#" -ne 4 ]; then
-  die "usage: $(basename "$0") <jq-bin> <link-dir> <targets-json> <nucleus-utils-bin>"
+  nucleus-utils output die "usage: $(basename "$0") <jq-bin> <link-dir> <targets-json> <nucleus-utils-bin>" || exit 1
 fi
 
 _cts_jq_bin="$1"
@@ -44,7 +44,7 @@ while IFS=$'\t' read -r _cts_name _cts_target; do
   [ -n "$_cts_name" ] || continue
   _cts_link="$_cts_link_dir/$_cts_name"
   if [ ! -e "$_cts_target" ]; then
-    die "target for $_cts_name does not exist: $_cts_target"
+    nucleus-utils output die "target for $_cts_name does not exist: $_cts_target" || exit 1
   fi
   # Already correct: record the name and skip the churn.
   if [ -L "$_cts_link" ] && [ "$(readlink "$_cts_link")" = "$_cts_target" ]; then
@@ -53,7 +53,7 @@ while IFS=$'\t' read -r _cts_name _cts_target; do
   fi
   # A real file where a symlink belongs is not recoverable by an apply.
   if [ -e "$_cts_link" ] && [ ! -L "$_cts_link" ]; then
-    die "$_cts_link exists and is not a symlink; refusing to clobber it"
+    nucleus-utils output die "$_cts_link exists and is not a symlink; refusing to clobber it" || exit 1
   fi
   # The stale link may be immutable from the previous apply's protect pass.
   "$_cts_nucleus_utils" symlinks unprotect "toolchains" "$_cts_link"

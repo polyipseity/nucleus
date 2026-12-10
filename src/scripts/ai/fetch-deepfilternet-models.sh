@@ -44,17 +44,17 @@ for _fdm_entry in "${_fdm_entries[@]}"; do
   _fdm_source="${_fdm_entry#*	}"
 
   if [ ! -f "$_fdm_source" ]; then
-    die -l deepfilternet "model source missing at $_fdm_source: the fetchurl derivation was not realised"
+    nucleus-utils output die --label deepfilternet "model source missing at $_fdm_source: the fetchurl derivation was not realised" || exit 1
   fi
 
   _fdm_target="$_fdm_model_dir/$_fdm_file"
   if [ -f "$_fdm_target" ] && [ "$(_fdm_hash_of "$_fdm_target")" = "$(_fdm_hash_of "$_fdm_source")" ]; then
-    say -l deepfilternet "$_fdm_file already current"
+    nucleus-utils output say --label deepfilternet "$_fdm_file already current"
     continue
   fi
 
   install -m 644 "$_fdm_source" "$_fdm_target"
-  say -l deepfilternet "deployed $_fdm_file"
+  nucleus-utils output say --label deepfilternet "deployed $_fdm_file"
 done
 
-nuc_done -l deepfilternet
+nucleus-utils output 'done' --label deepfilternet
