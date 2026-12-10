@@ -6,6 +6,7 @@
 {
   config,
   lib,
+  nucleusApps,
   pkgs,
   repoRoot,
   managedUsername ? null,
@@ -37,9 +38,6 @@ let
 
   iterm2DynamicProfilesDir = overlay.selectFirstLevelEntry "iterm2" "DynamicProfiles";
 
-  # Activation helper bundle (seed-writable-symlink.sh) resolved at eval time;
-  # the helper itself resolves the LIVE repo root at activation time.
-  activationBundle = pkgs.callPackage ./lib/script-tree.nix { };
 in
 lib.mkIf pkgs.stdenv.hostPlatform.isDarwin {
   home.file = {
@@ -55,7 +53,7 @@ lib.mkIf pkgs.stdenv.hostPlatform.isDarwin {
   # protectOutOfStoreSymlinks so the link gets hardened.
   # check-suppress:config-method: method 1 (writable symlink) -- repo changes take effect without rebuild.
   home.activation.seedIterm2DynamicProfiles = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-    "${activationBundle}/src/scripts/configs/seed-writable-symlink.sh" \
+    "${nucleusApps.nucleus-utils}/bin/nucleus-utils" symlinks seed-writable \
       "${config.home.homeDirectory}/Library/Application Support/iTerm2/DynamicProfiles" \
       "${overlay.toRepoRelPath iterm2DynamicProfilesDir}" \
   '';

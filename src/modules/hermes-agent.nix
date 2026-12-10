@@ -6,6 +6,7 @@
 {
   config,
   lib,
+  nucleusApps,
   pkgs,
   hostName,
   hermes-agent,
@@ -432,10 +433,11 @@ in
       printf '%s\n' ${lib.escapeShellArg hermesRestoreShell} |
         sh -s -- "$HOME/.hermes" "${activationBundle}/src/scripts/agents/hermes-restore.sh"
 
-      _seed="${activationBundle}/src/scripts/configs/seed-writable-symlink.sh"
-      "$_seed" "$HOME/.hermes/config.yaml" \
+      "${nucleusApps.nucleus-utils}/bin/nucleus-utils" symlinks seed-writable \
+        "$HOME/.hermes/config.yaml" \
         "${overlay.toRepoRelPath (overlay.selectFile "hermes" "config.yml")}" "${hostName}"
-      "$_seed" "$HOME/.hermes/profiles/gateway/config.yaml" \
+      "${nucleusApps.nucleus-utils}/bin/nucleus-utils" symlinks seed-writable \
+        "$HOME/.hermes/profiles/gateway/config.yaml" \
         "${overlay.toRepoRelPath (overlay.selectFile "hermes" "profiles/gateway/config.yml")}" "${hostName}"
 
       . "${activationBundle}/src/scripts/lib/lib.sh"

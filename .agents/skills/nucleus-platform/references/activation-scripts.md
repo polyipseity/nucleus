@@ -47,7 +47,7 @@ Start with `set -euo pipefail` except where failure is the point. Hard-error on 
 
 ## Prohibited patterns
 
-`builtins.readFile` and `builtins.replaceStrings` inside activation bodies (pure inline contains neither); string concatenation in script-producing expressions; `__TOKEN__` in bundle scripts or env vars as a data shim; `$REPO_ROOT` at runtime in a bundle; a wrapper that only sources a lib and calls functions (use `managed-symlink` or `manage-out-of-store-symlinks`); an outer string wrapping an invocation; inline Python in an activation block. Every exception needs an inline `# WHY:` stating the technical constraint.
+`builtins.readFile` and `builtins.replaceStrings` inside activation bodies (pure inline contains neither); string concatenation in script-producing expressions; `__TOKEN__` in bundle scripts or env vars as a data shim; `$REPO_ROOT` at runtime in a bundle; a wrapper that only sources a lib and calls functions (call `nucleus-utils symlinks <verb>` directly); an outer string wrapping an invocation; inline Python in an activation block. Every exception needs an inline `# WHY:` stating the technical constraint.
 
 ## Terminal activations
 

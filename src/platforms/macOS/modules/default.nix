@@ -184,11 +184,11 @@ lib.mkIf pkgs.stdenv.hostPlatform.isDarwin {
   home.activation.macosUnprotectIcloudDownloadsSymlink =
     lib.hm.dag.entryBefore [ "linkGeneration" ]
       ''
-        "${activationBundle}/src/scripts/configs/managed-symlink.sh" "unprotect" "macos.nix" "$HOME/Downloads/iCloud"
+        "${nucleusApps.nucleus-utils}/bin/nucleus-utils" symlinks unprotect "macos.nix" "$HOME/Downloads/iCloud"
       '';
 
   home.activation.macosProtectIcloudDownloadsSymlink = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-    "${activationBundle}/src/scripts/configs/managed-symlink.sh" "protect" "macos.nix" "$HOME/Downloads/iCloud"
+    "${nucleusApps.nucleus-utils}/bin/nucleus-utils" symlinks protect "macos.nix" "$HOME/Downloads/iCloud"
   '';
 
   home.activation = {

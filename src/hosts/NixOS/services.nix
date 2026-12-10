@@ -3,6 +3,7 @@
 {
   config,
   lib,
+  nucleusApps,
   pkgs,
   repoRoot,
   managedUsername ? null,
@@ -20,10 +21,6 @@ let
   overlay = (import ../../modules/lib/users-overlay.nix { inherit lib; }).mkUserOverlay {
     inherit effectiveUsername repoRoot;
   };
-
-  # Activation helper bundle (seed-writable-symlink.sh) resolved at eval time;
-  # the helper itself resolves the LIVE repo root at activation time.
-  activationBundle = pkgs.callPackage ../../modules/lib/script-tree.nix { };
 
   openManualScript = pkgs.writeNucleusShellApplication {
     name = "open-manual";
@@ -116,14 +113,14 @@ lib.mkIf pkgs.stdenv.hostPlatform.isLinux {
   home.activation = {
     # Shared script that Nautilus and Dolphin both invoke.
     seedOpenManual = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-      "${activationBundle}/src/scripts/configs/seed-writable-symlink.sh" \
+      "${nucleusApps.nucleus-utils}/bin/nucleus-utils" symlinks seed-writable \
         "${config.home.homeDirectory}/.local/lib/nucleus/open-manual" \
         "src/scripts/integrations/open-host-manual.sh" \
     '';
 
     # check-suppress:config-method: method 1 (writable symlink) -- repo edits take effect without rebuild.
     seedNucleusManualDesktop = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-      "${activationBundle}/src/scripts/configs/seed-writable-symlink.sh" \
+      "${nucleusApps.nucleus-utils}/bin/nucleus-utils" symlinks seed-writable \
         "${config.home.homeDirectory}/.local/share/kio/servicemenus/nucleus-manual.desktop" \
         "${overlay.toRepoRelPath (overlay.selectFile "plasma" "desktop/nucleus-manual.desktop")}" \
     '';
@@ -131,7 +128,7 @@ lib.mkIf pkgs.stdenv.hostPlatform.isLinux {
     # Dolphin: right-click → optimize PDF (5 presets as sub-actions).
     # check-suppress:config-method: method 1 (writable symlink) -- the GS PDF Opt preset file can be updated in-place; no rebuild needed after adding/changing presets.
     seedNucleusOptimizePdfDesktop = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-      "${activationBundle}/src/scripts/configs/seed-writable-symlink.sh" \
+      "${nucleusApps.nucleus-utils}/bin/nucleus-utils" symlinks seed-writable \
         "${config.home.homeDirectory}/.local/share/kio/servicemenus/nucleus-optimize-pdf.desktop" \
         "${overlay.toRepoRelPath (overlay.selectFile "plasma" "desktop/nucleus-optimize-pdf.desktop")}" \
     '';
@@ -139,7 +136,7 @@ lib.mkIf pkgs.stdenv.hostPlatform.isLinux {
     # Dolphin: right-click → strip metadata (all metadata-supportable formats).
     # check-suppress:config-method: method 1 (writable symlink) -- the desktop file can be updated in-place; no rebuild needed.
     seedNucleusStripMetadataDesktop = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-      "${activationBundle}/src/scripts/configs/seed-writable-symlink.sh" \
+      "${nucleusApps.nucleus-utils}/bin/nucleus-utils" symlinks seed-writable \
         "${config.home.homeDirectory}/.local/share/kio/servicemenus/nucleus-strip-metadata.desktop" \
         "${overlay.toRepoRelPath (overlay.selectFile "plasma" "desktop/nucleus-strip-metadata.desktop")}" \
     '';

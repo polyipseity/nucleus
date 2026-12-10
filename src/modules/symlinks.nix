@@ -70,8 +70,6 @@ let
   managedSymlinkManifestJson = builtins.toJSON (
     map (entry: entry.linkAbsolutePath) selectedSymlinksResolved
   );
-
-  activationBundle = pkgs.callPackage ./lib/script-tree.nix { };
 in
 {
   options.nucleus.symlinks = lib.mkOption {
@@ -138,16 +136,14 @@ in
     '';
 
     home.activation.prepareSymlinks = lib.hm.dag.entryBefore [ "linkGeneration" ] ''
-      "${activationBundle}/src/scripts/configs/provision-symlinks.sh" \
+      "${nucleusApps.nucleus-utils}/bin/nucleus-utils" symlinks provision \
         "${managedSymlinkManifestPath}" \
-        "${pkgs.jq}/bin/jq" \
         '${managedSymlinkManifestJson}'
     '';
 
     home.activation.finalizeSymlinks = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-      "${activationBundle}/src/scripts/configs/finalize-symlinks.sh" \
+      "${nucleusApps.nucleus-utils}/bin/nucleus-utils" symlinks finalize \
         "${managedSymlinkManifestPath}" \
-        "${pkgs.jq}/bin/jq" \
         '${builtins.toJSON (map (entry: entry.linkAbsolutePath) selectedSymlinksResolved)}' \
         '${managedSymlinkManifestJson}'
     '';

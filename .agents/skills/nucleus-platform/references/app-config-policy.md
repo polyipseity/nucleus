@@ -10,7 +10,7 @@ Method priority for `src/modules/configs/`. Method 1 is the default; deviations 
 
 ## Method 1: writable symlink
 
-Symlink the app config path into the repo tree. POSIX uses `seed-writable-symlink.sh` (`entryAfter [ "linkGeneration" ]`, re-anchored with `derive_repo_root`); Windows uses `New-Item -ItemType SymbolicLink` to `$env:NUCLEUS_REPO_ROOT` through `Deploy-WritableSymlink` in `ConfigHelpers.ps1`.
+Symlink the app config path into the repo tree. POSIX uses `nucleus-utils symlinks seed-writable` (`entryAfter [ "linkGeneration" ]`, anchored to `NUCLEUS_REPO_ROOT` or the recorded repo-root file); Windows uses `New-Item -ItemType SymbolicLink` to `$env:NUCLEUS_REPO_ROOT` through `Deploy-WritableSymlink` in `ConfigHelpers.ps1`.
 
 Never use `mkOutOfStoreSymlink` with a `repoRoot`-derived path: `repoRoot = ../.` copies into read-only `/nix/store/*-source`, so writes fail `EACCES`. See `src/platforms/macOS/scripts/macos-configure-linearmouse.sh`.
 

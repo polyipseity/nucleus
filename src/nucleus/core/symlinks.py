@@ -17,26 +17,44 @@ created is protected by setting it. Linux has no user-scope equivalent, which is
 the policy ``src/scripts/lib/symlink-hardening.sh`` documents for the shell call
 sites that still source it, so the Linux arms here stay empty for the same
 reason it does there.
+
+The activation's out-of-store passes live here too: the manifest rows an apply
+protects, unprotects, and verifies, the link list it clears before
+``linkGeneration`` and hardens after it, and the method-1 seed that points a
+writable link at the live checkout.
 """
 
 import sys
 from collections.abc import Sequence
+from dataclasses import dataclass
+from enum import StrEnum
 from pathlib import Path
 
-from nucleus.core import fs, process
+from nucleus.core import fs, process, repo
 
 """Public API of this module."""
 __all__ = (
+    "ManageAction",
+    "ManagedPath",
+    "ManagedSymlinkError",
     "Method1ManifestError",
     "SymlinkFlagError",
     "ensure_link_parents",
+    "finalize_managed_links",
+    "manage_paths",
     "protect_symlink",
+    "seed_writable_symlink",
+    "unprotect_links",
     "unprotect_symlink",
+    "verify_managed_paths",
     "write_method1_manifest",
 )
 
 """The tool that reads and writes the Darwin immutable flag."""
 _CHFLAGS = "/usr/bin/chflags"
+
+"""The label a seed uses when its caller passed no host key."""
+_SEED_LABEL = "nucleus"
 
 """The two comment lines every deployed manifest opens with."""
 _HEADER = (
@@ -52,6 +70,29 @@ class Method1ManifestError(RuntimeError):
 
 class SymlinkFlagError(RuntimeError):
     """The Darwin immutable flag on a managed link could not be set or cleared."""
+
+
+class ManagedSymlinkError(RuntimeError):
+    """A declared managed link cannot be published, protected, or verified."""
+
+
+class ManageAction(StrEnum):
+    """What an apply does to the out-of-store manifest's rows."""
+
+    PROTECT = "protect"
+    UNPROTECT = "unprotect"
+    VERIFY = "verify"
+
+
+@dataclass(frozen=True, slots=True)
+class ManagedPath:
+    """One row of the out-of-store manifest: a path and whether it stays writable."""
+
+    path: str
+    """The absolute path the row names."""
+
+    writable: bool = False
+    """Whether the link stays writable, so ``protect`` only clears a stale flag."""
 
 
 def protect_symlink(context: str, path: Path) -> None:
@@ -126,3 +167,140 @@ def write_method1_manifest(path: Path, entries: Sequence[str]) -> None:
                 f"manifest entry '{entry}' is not an absolute path"
             )
     fs.write_text_atomic(path, "".join(f"{line}\n" for line in (*_HEADER, *entries)))
+
+
+def finalize_managed_links(manifest: Path, links: Sequence[str], document: str) -> None:
+    """Protect every declared link, then publish the deployed manifest.
+
+    ``links`` are the managed paths Nix resolved for this host. A listed path
+    that is not a symlink means linkGeneration did not converge, so it is an
+    error rather than a skipped protect. ``document`` is the JSON text the
+    check reads back, written verbatim with the trailing newline the shell's
+    ``printf`` produced.
+
+    Raises:
+        ManagedSymlinkError: When a declared link is not a symlink.
+        SymlinkFlagError: When the flag change is refused.
+    """
+    fs.ensure_dir(manifest.parent)
+    for link in links:
+        if not link:
+            continue
+        path = Path(link)
+        if not path.is_symlink():
+            raise ManagedSymlinkError(f"expected managed symlink at {path}.")
+        protect_symlink("symlinks", path)
+    fs.write_text(manifest, f"{document}\n")
+
+
+def unprotect_links(links: Sequence[str]) -> None:
+    """Clear the immutable flag from every present link in ``links``.
+
+    A path that is not a symlink is skipped: provision runs before
+    linkGeneration, so its absence is the normal first-apply state.
+
+    Raises:
+        SymlinkFlagError: When a flag clear is refused.
+    """
+    for link in links:
+        if not link:
+            continue
+        path = Path(link)
+        if path.is_symlink():
+            unprotect_symlink("symlinks", path)
+
+
+def manage_paths(
+    action: ManageAction, context: str, rows: Sequence[ManagedPath]
+) -> None:
+    """Apply ``action`` to the rows an apply manages outside the store.
+
+    A writable row is still managed, so ``protect`` clears its stale immutable
+    flag once but never hardens it: applications must be able to write through
+    it. A non-writable row is hardened. ``verify`` is dispatched to its own check
+    so the two write actions stay one branch.
+
+    Raises:
+        ManagedSymlinkError: When verification finds an absent or dangling path.
+        SymlinkFlagError: When a flag change is refused.
+    """
+    if action is ManageAction.VERIFY:
+        verify_managed_paths(context, rows)
+        return
+    for row in rows:
+        if not row.path:
+            continue
+        path = Path(row.path)
+        if action is ManageAction.PROTECT and not row.writable:
+            protect_symlink(context, path)
+        else:
+            unprotect_symlink(context, path)
+
+
+def verify_managed_paths(context: str, rows: Sequence[ManagedPath]) -> None:
+    """Prove every managed path converged after the seeders ran.
+
+    Verify runs after the post-link-generation seeders, so an absent path means
+    the creating step did not converge and the application would read a
+    nonexistent config. A dangling symlink is the same defect with the link left
+    behind, so both are errors rather than skipped rows. Unprotect tolerates
+    absence because it runs before those seeders.
+
+    Raises:
+        ManagedSymlinkError: When a path is absent, or a link is dangling.
+    """
+    for row in rows:
+        if not row.path:
+            continue
+        path = Path(row.path)
+        if path.exists():
+            continue
+        if path.is_symlink():
+            raise ManagedSymlinkError(
+                f"managed symlink {path} is dangling; its target no longer exists"
+            )
+        raise ManagedSymlinkError(
+            f"managed path {path} does not exist after the seeders ran; "
+            "its creating activation step did not converge"
+        )
+
+
+def seed_writable_symlink(target: Path, repo_relative: str, host: str) -> None:
+    """Point ``target`` at ``repo_relative`` inside the live checkout.
+
+    WHY the live root: the flake's ``repoRoot`` evaluates to a read-only store
+    snapshot, which breaks write-through. The checkout is resolved at activation
+    time instead, and the source must exist there so an apply never creates a
+    dangling link. A stale link is unprotected before it is replaced, because
+    the previous protect pass may have made it immutable; a real file is never
+    clobbered.
+
+    Raises:
+        ManagedSymlinkError: When the checkout or the source cannot be resolved,
+            or ``target`` is a real file.
+        SymlinkFlagError: When clearing the stale link's flag is refused.
+    """
+    if Path(repo_relative).is_absolute():
+        raise ManagedSymlinkError(f"repo-rel-path must be relative: {repo_relative}")
+    try:
+        root = repo.repository_root()
+    except repo.RepositoryError as cause:
+        raise ManagedSymlinkError(
+            f"could not resolve the live repo root: {cause}"
+        ) from cause
+    source = root / repo_relative
+    if not source.exists():
+        raise ManagedSymlinkError(
+            f"source path does not exist: {source} (repo-rel-path: {repo_relative})"
+        )
+    fs.ensure_dir(target.parent)
+    if target.is_symlink():
+        if str(target.readlink()) == str(source):
+            return
+        unprotect_symlink(host or _SEED_LABEL, target)
+        target.unlink()
+    elif target.exists():
+        raise ManagedSymlinkError(
+            f"{target} exists and is not a symlink; fix manually and re-apply"
+        )
+    target.symlink_to(source)

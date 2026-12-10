@@ -4,6 +4,12 @@ from pathlib import Path
 
 import pytest
 
+from nucleus.core.symlinks import (
+    ManageAction,
+    ManagedPath,
+    ManagedSymlinkError,
+    SymlinkFlagError,
+)
 from nucleus_utils import symlinks, usage
 
 """Public API of this test module (empty)."""
@@ -104,3 +110,185 @@ def test_a_document_that_is_not_an_array_of_strings_is_reported(
     assert capsys.readouterr().err == (
         "utils: error: ensure-link-parents: expected a JSON array of path strings\n"
     )
+
+
+def test_finalize_reads_the_links_and_writes_the_document(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The verb narrows both arguments before the core pass sees them."""
+    seen: list[tuple[Path, tuple[str, ...], str]] = []
+
+    def finalize(manifest: Path, links: tuple[str, ...], document: str) -> None:
+        """Record the narrowed arguments."""
+        seen.append((manifest, links, document))
+
+    monkeypatch.setattr(symlinks, "finalize_managed_links", finalize)
+    manifest = tmp_path / "symlinks.json"
+
+    assert symlinks.run(("finalize", str(manifest), '["/a","/b"]', '["/a"]')) == 0
+
+    assert seen == [(manifest, ("/a", "/b"), '["/a"]')]
+
+
+def test_finalize_reports_a_refused_link(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A failed protect is an error line, not a silent success."""
+
+    def finalize(_manifest: Path, _links: tuple[str, ...], _document: str) -> None:
+        """Refuse the pass."""
+        raise ManagedSymlinkError("expected managed symlink at /absent.")
+
+    monkeypatch.setattr(symlinks, "finalize_managed_links", finalize)
+
+    assert symlinks.run(("finalize", str(tmp_path / "m"), "[]", "[]")) == 1
+    assert "expected managed symlink at /absent" in capsys.readouterr().err
+
+
+def test_manage_parses_the_rows_and_dispatches_the_action(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The writable flag survives the JSON boundary."""
+    seen: list[tuple[ManageAction, str, tuple[ManagedPath, ...]]] = []
+
+    def manage(
+        action: ManageAction, context: str, rows: tuple[ManagedPath, ...]
+    ) -> None:
+        """Record the parsed action and rows."""
+        seen.append((action, context, rows))
+
+    monkeypatch.setattr(symlinks, "manage_paths", manage)
+
+    assert (
+        symlinks.run(
+            (
+                "manage",
+                "protect",
+                "home.nix",
+                '[{"path":"/a","writable":true},{"path":"/b"}]',
+            )
+        )
+        == 0
+    )
+
+    assert seen == [
+        (
+            ManageAction.PROTECT,
+            "home.nix",
+            (ManagedPath("/a", True), ManagedPath("/b")),
+        )
+    ]
+
+
+def test_manage_rejects_an_unknown_action(capsys: pytest.CaptureFixture[str]) -> None:
+    """An unknown action never falls through to a write."""
+    assert symlinks.run(("manage", "bogus", "ctx", "[]")) == 1
+
+    assert capsys.readouterr().err.startswith("utils: error: unknown action 'bogus'")
+
+
+@pytest.mark.parametrize(
+    "document",
+    ['[{"path":1}]', '[{"path":"/a","writable":"yes"}]', '["/a"]', '{"path":"/a"}'],
+)
+def test_manage_rejects_a_row_shape_it_cannot_read(
+    document: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A row without a string path and a boolean writable is an error."""
+    assert symlinks.run(("manage", "protect", "ctx", document)) == 1
+
+    assert capsys.readouterr().err.startswith("utils: error: manage:")
+
+
+def test_provision_clears_the_declared_and_the_published_links(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The previous manifest still names links this generation dropped."""
+    seen: list[tuple[str, ...]] = []
+    monkeypatch.setattr(symlinks, "unprotect_links", lambda links: seen.append(links))
+    manifest = tmp_path / "symlinks.json"
+    manifest.write_text('["/published"]', encoding="utf-8")
+
+    assert symlinks.run(("provision", str(manifest), '["/declared"]')) == 0
+
+    assert seen == [("/declared", "/published")]
+
+
+def test_provision_reports_a_manifest_it_cannot_read(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A malformed manifest is an error naming the file, not an empty pass."""
+    manifest = tmp_path / "symlinks.json"
+    manifest.write_text("[oops", encoding="utf-8")
+
+    assert symlinks.run(("provision", str(manifest))) == 1
+
+    assert capsys.readouterr().err.startswith(
+        f"utils: error: {manifest}: invalid JSON: "
+    )
+
+
+def test_seed_writable_reads_the_host_argument(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The explicit host wins over the environment."""
+    seen: list[tuple[Path, str, str]] = []
+    monkeypatch.setenv("NUCLEUS_HOST", "NixOS")
+    monkeypatch.setattr(
+        symlinks,
+        "seed_writable_symlink",
+        lambda target, relative, host: seen.append((target, relative, host)),
+    )
+    target = tmp_path / "target"
+
+    assert symlinks.run(("seed-writable", str(target), "src/x", "MacBook")) == 0
+    assert seen == [(target, "src/x", "MacBook")]
+
+
+def test_seed_writable_falls_back_to_the_environment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An omitted host argument reads NUCLEUS_HOST, as the shell seed did."""
+    seen: list[tuple[Path, str, str]] = []
+    monkeypatch.setenv("NUCLEUS_HOST", "NixOS")
+    monkeypatch.setattr(
+        symlinks,
+        "seed_writable_symlink",
+        lambda target, relative, host: seen.append((target, relative, host)),
+    )
+
+    assert symlinks.run(("seed-writable", str(tmp_path / "t"), "src/x")) == 0
+    assert seen == [(tmp_path / "t", "src/x", "NixOS")]
+
+
+def test_protect_reports_a_refused_flag(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A refused flag change exits non-zero, so the activation aborts."""
+    monkeypatch.setattr(
+        symlinks,
+        "protect_symlink",
+        lambda _context, _path: (_ for _ in ()).throw(
+            SymlinkFlagError("ctx: could not protect symlink /link with uchg")
+        ),
+    )
+
+    assert symlinks.run(("protect", "ctx", str(tmp_path / "link"))) == 1
+
+
+def test_each_verb_rejects_the_wrong_argument_count(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A caller that drops an argument gets usage, not a silent success."""
+    for args in (
+        ("finalize", "one"),
+        ("manage", "protect", "ctx"),
+        ("protect", "ctx"),
+        ("unprotect", "ctx"),
+        ("provision", "a", "b", "c"),
+        ("seed-writable", "only-one"),
+    ):
+        assert symlinks.run(args) == 1
+        assert capsys.readouterr().err == usage.SYMLINKS

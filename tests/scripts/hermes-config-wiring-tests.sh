@@ -142,9 +142,10 @@ seed = next(
 )
 if seed is None:
     raise SystemExit("no seedHermesUserConfig activation entry")
+if seed.count("symlinks seed-writable") != 2:
+    raise SystemExit("expected two writable-symlink seeds")
 for rel in ("config.yaml", "profiles/gateway/config.yaml"):
-    call = f'"$_seed" "$HOME/.hermes/{rel}"'
-    if call not in seed:
+    if f'"$HOME/.hermes/{rel}"' not in seed:
         raise SystemExit(f"no writable-symlink seed for {rel}")
 for rel in ("SOUL.md", "profiles/gateway/SOUL.md"):
     if f'_seed_local "$HOME/.hermes/{rel}"' in seed:

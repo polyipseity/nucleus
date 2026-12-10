@@ -97,13 +97,13 @@ in
   };
 
   home.activation.unprotectOpencodeSymlinks = lib.hm.dag.entryBefore [ "linkGeneration" ] ''
-    "${activationBundle}/src/scripts/configs/managed-symlink.sh" "unprotect" "agents.nix" "$HOME/.config/opencode/agents"
-    "${activationBundle}/src/scripts/configs/managed-symlink.sh" "unprotect" "agents.nix" "$HOME/.config/opencode/commands"
+    "${nucleusApps.nucleus-utils}/bin/nucleus-utils" symlinks unprotect "agents.nix" "$HOME/.config/opencode/agents"
+    "${nucleusApps.nucleus-utils}/bin/nucleus-utils" symlinks unprotect "agents.nix" "$HOME/.config/opencode/commands"
   '';
 
   home.activation.protectOpencodeSymlinks = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-    "${activationBundle}/src/scripts/configs/managed-symlink.sh" "protect" "agents.nix" "$HOME/.config/opencode/agents"
-    "${activationBundle}/src/scripts/configs/managed-symlink.sh" "protect" "agents.nix" "$HOME/.config/opencode/commands"
+    "${nucleusApps.nucleus-utils}/bin/nucleus-utils" symlinks protect "agents.nix" "$HOME/.config/opencode/agents"
+    "${nucleusApps.nucleus-utils}/bin/nucleus-utils" symlinks protect "agents.nix" "$HOME/.config/opencode/commands"
   '';
 
   # check-suppress:config-method: method 4 (activation script manages whole-directory symlinks) -- the agents/
@@ -116,12 +116,12 @@ in
     # `tui.js`); seed the directory into both global plugin locations so config
     # and auto-discovery can find it.
     seedOpencodeNotifyPlugin = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-      "${activationBundle}/src/scripts/configs/seed-writable-symlink.sh" \
+      "${nucleusApps.nucleus-utils}/bin/nucleus-utils" symlinks seed-writable \
         "$HOME/.opencode/plugins/harness-notify" \
         "${overlay.toRepoRelPath (overlay.selectFile "opencode" "plugins/harness-notify")}" \
         "${hostName}"
       mkdir -p "$HOME/.config/opencode/plugins"
-      "${activationBundle}/src/scripts/configs/seed-writable-symlink.sh" \
+      "${nucleusApps.nucleus-utils}/bin/nucleus-utils" symlinks seed-writable \
         "$HOME/.config/opencode/plugins/harness-notify" \
         "${overlay.toRepoRelPath (overlay.selectFile "opencode" "plugins/harness-notify")}" \
         "${hostName}"
@@ -129,12 +129,12 @@ in
 
     # Method-1 writable symlink for the prompt-tools v2 TUI plugin directory.
     seedOpencodePromptToolsPlugin = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-      "${activationBundle}/src/scripts/configs/seed-writable-symlink.sh" \
+      "${nucleusApps.nucleus-utils}/bin/nucleus-utils" symlinks seed-writable \
         "$HOME/.opencode/plugins/prompt-tools" \
         "${overlay.toRepoRelPath (overlay.selectFile "opencode" "plugins/prompt-tools")}" \
         "${hostName}"
       mkdir -p "$HOME/.config/opencode/plugins"
-      "${activationBundle}/src/scripts/configs/seed-writable-symlink.sh" \
+      "${nucleusApps.nucleus-utils}/bin/nucleus-utils" symlinks seed-writable \
         "$HOME/.config/opencode/plugins/prompt-tools" \
         "${overlay.toRepoRelPath (overlay.selectFile "opencode" "plugins/prompt-tools")}" \
         "${hostName}"
@@ -168,7 +168,8 @@ in
     # Why after installAgentSkills: the extensions/ and pi-settings.json
     # entries come from symlink-agent-config.sh, which runs earlier.
     symlinkPiAgentConfig = lib.hm.dag.entryAfter [ "installAgentSkills" ] ''
-      "${activationBundle}/src/scripts/agents/symlink-pi-agent-config.sh" "${repoRoot}" "${effectiveUsername}"
+      "${activationBundle}/src/scripts/agents/symlink-pi-agent-config.sh" \
+        "${repoRoot}" "${effectiveUsername}" "${nucleusApps.nucleus-utils}/bin/nucleus-utils"
     '';
 
     # Only packages absent from nixpkgs and cargo-binstall are managed here

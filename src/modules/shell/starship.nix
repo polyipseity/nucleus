@@ -3,7 +3,7 @@
   config,
   lib,
   managedUsername ? null,
-  pkgs,
+  nucleusApps,
   repoRoot,
   username ? null,
   ...
@@ -23,9 +23,6 @@ let
 
   starshipConfigFile = overlay.selectFile "starship" "starship.toml";
 
-  # Activation helper bundle (seed-writable-symlink.sh) resolved at eval time;
-  # the helper itself resolves the LIVE repo root at activation time.
-  activationBundle = pkgs.callPackage ../lib/script-tree.nix { };
 in
 {
   # ~/.config/starship.toml, method-1 (writable) symlink to the selected repo file
@@ -33,7 +30,7 @@ in
   # without reactivation. Windows uses Deploy-WritableSymlink, same method.
   # check-suppress:config-method: method 1 (writable symlink) -- repo changes take effect without rebuild.
   home.activation.seedStarshipConfig = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-    "${activationBundle}/src/scripts/configs/seed-writable-symlink.sh" \
+    "${nucleusApps.nucleus-utils}/bin/nucleus-utils" symlinks seed-writable \
       "${config.home.homeDirectory}/.config/starship.toml" \
       "${overlay.toRepoRelPath starshipConfigFile}"
   '';

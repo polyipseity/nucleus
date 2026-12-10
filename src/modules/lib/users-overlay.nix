@@ -117,7 +117,7 @@ rec {
     let
       # WHY: under Nix flake eval the repo is copied into the store, so the literal
       # `repoRoot` prefix no longer matches and a naive strip returns an
-      # absolute store path that seed-writable-symlink.sh then joins onto the
+      # absolute store path that the method-1 seed then joins onto the
       # live repo root, producing a dangling symlink. Every nucleus repo has
       # `src/` at its root and every selector resolves under `src/`, so strip
       # through the `/src/` boundary.

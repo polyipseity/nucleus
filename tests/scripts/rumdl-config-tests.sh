@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tests for rumdl's managed global config: the owner's exact TOML block, the
-# method-1 symlink deployed by seed-writable-symlink.sh, and the first-level
+# method-1 symlink deployed by the symlinks seed-writable verb, and the first-level
 # per-user overlay selector. The apply simulation uses a temp HOME and a temp
 # fixture repo; no production user directory is ever modified.
 #
@@ -15,8 +15,6 @@ REPO_ROOT="$(CDPATH='' cd -- "$SCRIPT_DIR/../.." && pwd -P)"
 readonly REPO_ROOT
 CONFIG_FILE="$REPO_ROOT/src/users/default/rumdl/rumdl.toml"
 readonly CONFIG_FILE
-SEED_SCRIPT="$REPO_ROOT/src/scripts/configs/seed-writable-symlink.sh"
-readonly SEED_SCRIPT
 RESOLVER="$REPO_ROOT/src/scripts/lib/resolve-user-config.sh"
 readonly RESOLVER
 
@@ -114,11 +112,17 @@ section "rumdl-config" "apply simulation and overlay"
 
 deployed_config="$TMP_HOME/.config/rumdl/rumdl.toml"
 seed_output="$(env HOME="$TMP_HOME" NUCLEUS_REPO_ROOT="$REPO_ROOT" NUCLEUS_HOST=nucleus \
-  bash "$SEED_SCRIPT" "$deployed_config" "src/users/default/rumdl/rumdl.toml" 2>&1)" && seed_rc=0 || seed_rc=$?
+  PYTHONPATH="$REPO_ROOT/src" python -c '
+import sys
+
+from nucleus_utils import symlinks
+
+raise SystemExit(symlinks.run(("seed-writable", *sys.argv[1:])))
+' "$deployed_config" "src/users/default/rumdl/rumdl.toml" 2>&1)" && seed_rc=0 || seed_rc=$?
 if [ "$seed_rc" -eq 0 ]; then
-  assert_pass "seed-writable-symlink.sh deploys the rumdl config into a temp home"
+  assert_pass "the seed-writable verb deploys the rumdl config into a temp home"
 else
-  assert_fail "seed-writable-symlink.sh deploys the rumdl config into a temp home" "rc=$seed_rc: $seed_output"
+  assert_fail "the seed-writable verb deploys the rumdl config into a temp home" "rc=$seed_rc: $seed_output"
 fi
 
 if [ -d "$TMP_HOME/.config/rumdl" ]; then

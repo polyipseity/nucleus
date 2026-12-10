@@ -271,7 +271,7 @@ seed_entry_uses_overlay() { # <root>
   _block="$(activation_block "$1" "seedSafeRmConfig")"
   [ -n "$_block" ] || return 1
   contains "$_block" 'entryAfter [ "linkGeneration" ]' || return 1
-  contains "$_block" 'seed-writable-symlink.sh' || return 1
+  contains "$_block" 'symlinks seed-writable' || return 1
   contains "$_block" "$SAFE_RM_TARGET" || return 1
   contains "$_block" 'selectFile "safe-rm"'
 }
@@ -448,7 +448,7 @@ section 5 "the seed entry deploys the config through the overlay"
 
 expect "seedSafeRmConfig seeds ~/.safe-rm/config after linkGeneration" seed_entry_uses_overlay "$REPO_ROOT"
 copy_fixture "$_tmp/no-seeder"
-block_without_line "seedSafeRmConfig" 'seed-writable-symlink.sh' "$REPO_ROOT" "$_tmp/no-seeder"
+block_without_line "seedSafeRmConfig" 'symlinks seed-writable' "$REPO_ROOT" "$_tmp/no-seeder"
 expect_removal "the no-seeder copy lost exactly the seeder line" "$_tmp/no-seeder" "$HOME_NIX_REL" 1
 expect_failure "anti-vacuity: without the seeder call the seed entry check fails" seed_entry_uses_overlay "$_tmp/no-seeder"
 

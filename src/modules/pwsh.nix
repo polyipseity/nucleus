@@ -99,8 +99,6 @@ let
   # A reference copy for Invoke-ScriptAnalyzer -Settings. PSSA does not
   # auto-discover this path, only a settings file beside the analyzed file.
   ;
-
-  activationBundle = pkgs.callPackage ./lib/script-tree.nix { };
 in
 {
   # CurrentUserCurrentHost, where pwsh looks for the profile.
@@ -118,7 +116,7 @@ in
   # hardened; the writable/immutable decision is owned by managedSymlinkPaths.
   # check-suppress:config-method: method 1 (writable symlink) -- repo changes take effect without rebuild.
   home.activation.seedPwshPsscriptanalyzerSettings = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-    "${activationBundle}/src/scripts/configs/seed-writable-symlink.sh" \
+    "${nucleusApps.nucleus-utils}/bin/nucleus-utils" symlinks seed-writable \
       "${config.home.homeDirectory}/.config/powershell/PSScriptAnalyzerSettings.psd1" \
       "${overlay.toRepoRelPath (overlay.selectFile "pwsh" "PSScriptAnalyzerSettings.psd1")}" \
   '';

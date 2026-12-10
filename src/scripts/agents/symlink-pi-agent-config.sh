@@ -9,7 +9,7 @@
 # Skills are handled natively by Pi (auto-discovered from ~/.agents/skills/ and
 # .agents/skills/), so no symlink is needed for those.
 #
-# seed-writable-symlink.sh resolves the live repo root at activation time, so edits to
+# The method-1 seed resolves the live repo root at activation time, so edits to
 # source files propagate without a re-apply.
 set -euo pipefail
 
@@ -22,6 +22,7 @@ bash_guard_require 5 1 symlink-pi-agent-config
 
 _spi_repo_root="$1"
 _spi_username="$2"
+_spi_nucleus_utils="$3"
 # Skip exporting NUCLEUS_REPO_ROOT for a Nix store snapshot: derive_repo_root() then falls
 # back to the system repo-root file silently.
 if [ -n "$_spi_repo_root" ] && case "$_spi_repo_root" in /nix/store/*) false ;; *) true ;; esac then
@@ -35,24 +36,24 @@ if [ ! -d "$_spi_pi_dir" ]; then
   say -l pi-agent "created $_spi_pi_dir"
 fi
 
-"$SCRIPT_DIR/../configs/seed-writable-symlink.sh" \
+"$_spi_nucleus_utils" symlinks seed-writable \
   "$_spi_pi_dir/extensions" \
   "src/users/default/pi/extensions"
 
-"$SCRIPT_DIR/../configs/seed-writable-symlink.sh" \
+"$_spi_nucleus_utils" symlinks seed-writable \
   "$_spi_pi_dir/settings.json" \
   "src/users/default/pi/settings.json"
 
 # WHY: Pi extensions need the hoisted linker for Node.js module resolution. The global
 # bunfig.toml uses isolated (right for global CLI tools), but pi's npm directory needs hoisted
 # so dependencies land in top-level node_modules/.
-"$SCRIPT_DIR/../configs/seed-writable-symlink.sh" \
+"$_spi_nucleus_utils" symlinks seed-writable \
   "$_spi_pi_dir/npm/bunfig.toml" \
   "src/users/default/pi/bunfig.toml"
 
 # WHY: pi-web-access reads ~/.pi/web-search.json (legacy dir), not ~/.pi/agent/web-search.json.
 # See getWebSearchConfigDir() in pi-web-access utils.ts.
-"$SCRIPT_DIR/../configs/seed-writable-symlink.sh" \
+"$_spi_nucleus_utils" symlinks seed-writable \
   "$HOME/.pi/web-search.json" \
   "src/users/default/pi/web-search.json"
 

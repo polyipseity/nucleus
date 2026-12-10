@@ -103,8 +103,8 @@ Verbs:
     --host <host>      Limit host-split config paths to this host key.
 """
 
-"""Symlink bookkeeping help: the two activation verbs and their arguments."""
-SYMLINKS = """usage: nucleus utils symlinks {ensure-link-parents|write-method1-manifest} <path> <json>
+"""Symlink bookkeeping help: the activation verbs and their arguments."""
+SYMLINKS = """usage: nucleus utils symlinks <verb> [args...]
 
 Activation-side symlink bookkeeping.
 
@@ -112,6 +112,31 @@ Verbs:
   ensure-link-parents <manifest> <paths-json>
               Create the manifest's directory and the parent directory of every
               link path in the JSON array. Activation runs it before linkGeneration.
+
+  finalize <manifest> <links-json> <document>
+              Protect every link in the JSON array, then write <document> to
+              <manifest>. A listed path that is not a symlink is an error,
+              because linkGeneration did not converge.
+
+  manage <protect|unprotect|verify> <context> <rows-json>
+              Apply one pass to the out-of-store manifest rows. A writable row
+              is unprotected even on protect, so applications can write through
+              it. Verify fails on an absent path or a dangling link.
+
+  protect <context> <path>
+              Set the Darwin immutable flag on one managed link.
+
+  provision <manifest> [<links-json>]
+              Clear the immutable flag from the links this generation declares
+              and from the links <manifest> names, before linkGeneration.
+
+  seed-writable <target> <repo-rel-path> [host]
+              Point <target> at <repo-rel-path> inside the live checkout, which
+              is resolved at activation time. A stale link is unprotected and
+              replaced; a real file is never clobbered.
+
+  unprotect <context> <path>
+              Clear the Darwin immutable flag from one managed link.
 
   write-method1-manifest <path> <entries-json>
               Write the deployed method-1 manifest atomically, replacing any

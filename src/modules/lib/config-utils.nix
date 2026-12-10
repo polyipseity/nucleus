@@ -4,19 +4,16 @@
 # .agents/instructions/app-config-policy.instructions.md
 {
   lib,
-  pkgs,
+  nucleusApps,
   ...
 }:
-let
-  activationBundle = pkgs.callPackage ./script-tree.nix { };
-in
 {
   # Out-of-store symlink to the LIVE repo source, so repo edits take effect
   # without a rebuild. The writable-vs-immutable decision is owned by
   # managedSymlinkPaths in home.nix; this helper never calls protect/unprotect.
   deployWritableSymlink = name: repoRelPath: targetRelPath: {
     home.activation."seedSymlink_${name}" = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-      "${activationBundle}/src/scripts/configs/seed-writable-symlink.sh" \
+      "${nucleusApps.nucleus-utils}/bin/nucleus-utils" symlinks seed-writable \
         "$HOME/${targetRelPath}" \
         "${repoRelPath}" \
     '';

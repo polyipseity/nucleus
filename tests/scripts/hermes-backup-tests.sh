@@ -234,10 +234,12 @@ from pathlib import Path
 
 text = Path(sys.argv[1]).read_text(encoding="utf-8")
 required = (
-    '"$_seed" "$HOME/.hermes/config.yaml"',
-    '"$_seed" "$HOME/.hermes/profiles/gateway/config.yaml"',
+    '"$HOME/.hermes/config.yaml"',
+    '"$HOME/.hermes/profiles/gateway/config.yaml"',
 )
 missing = [line for line in required if line not in text]
+if text.count("symlinks seed-writable") != 2:
+    raise SystemExit("expected two writable-symlink seeds")
 if missing:
     raise SystemExit("missing provisioning: " + ", ".join(missing))
 if '_seed_local "$HOME/.hermes/config.yaml"' in text:

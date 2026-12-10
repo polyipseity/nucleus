@@ -4,7 +4,7 @@
   hostName,
   lib,
   managedUsername ? null,
-  pkgs,
+  nucleusApps,
   repoRoot,
   username,
   ...
@@ -20,9 +20,6 @@ let
 
   selectUserGitFile = ext: overlay.selectSource "git" ext;
 
-  # Activation helper bundle (seed-writable-symlink.sh) resolved at eval time;
-  # the helper itself resolves the LIVE repo root at activation time.
-  activationBundle = pkgs.callPackage ./lib/script-tree.nix { };
 in
 {
   # User-scope gitconfig (~/.gitconfig), method-1 (writable) symlink to the
@@ -30,7 +27,7 @@ in
   # renames a pre-existing regular file to ~/.gitconfig.bak on first activation.
   # check-suppress:config-method: method 1 (writable symlink) -- repo changes take effect without rebuild.
   home.activation.seedGitGitconfig = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-    "${activationBundle}/src/scripts/configs/seed-writable-symlink.sh" \
+    "${nucleusApps.nucleus-utils}/bin/nucleus-utils" symlinks seed-writable \
       "${config.home.homeDirectory}/.gitconfig" \
       "${overlay.toRepoRelPath (selectUserGitFile "gitconfig")}" \
       "${hostName}"
@@ -41,7 +38,7 @@ in
   # scoped ignore file, so ignore content lives at user scope.
   # check-suppress:config-method: method 1 (writable symlink) -- repo changes take effect without rebuild.
   home.activation.seedGitGitignore = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-    "${activationBundle}/src/scripts/configs/seed-writable-symlink.sh" \
+    "${nucleusApps.nucleus-utils}/bin/nucleus-utils" symlinks seed-writable \
       "${config.home.homeDirectory}/.config/git/ignore" \
       "${overlay.toRepoRelPath (selectUserGitFile "gitignore")}" \
       "${hostName}"

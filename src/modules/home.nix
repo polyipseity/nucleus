@@ -349,18 +349,18 @@ in
     # Protect out-of-store symlinks (mkOutOfStoreSymlink) against accidental
     # deletion between rebuilds.
     home.activation.unprotectOutOfStoreSymlinks = lib.hm.dag.entryBefore [ "linkGeneration" ] ''
-      "${activationBundle}/src/scripts/configs/manage-out-of-store-symlinks.sh" "unprotect" "home.nix" '${managedSymlinkPathsJson}' "${pkgs.jq}/bin/jq"
+      "${nucleusApps.nucleus-utils}/bin/nucleus-utils" symlinks manage unprotect "home.nix" '${managedSymlinkPathsJson}'
     '';
 
     home.activation.protectOutOfStoreSymlinks = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-      "${activationBundle}/src/scripts/configs/manage-out-of-store-symlinks.sh" "protect" "home.nix" '${managedSymlinkPathsJson}' "${pkgs.jq}/bin/jq"
+      "${nucleusApps.nucleus-utils}/bin/nucleus-utils" symlinks manage protect "home.nix" '${managedSymlinkPathsJson}'
     '';
 
     # Runs before protectOutOfStoreSymlinks so a writable link is hardened
     # if the entry is not marked writable.
     # check-suppress:config-method: method 1 (writable symlink) -- repo changes take effect without rebuild.
     home.activation.seedCamilladspConfigs = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-      "${activationBundle}/src/scripts/configs/seed-writable-symlink.sh" \
+      "${nucleusApps.nucleus-utils}/bin/nucleus-utils" symlinks seed-writable \
         "${config.home.homeDirectory}/.config/camilladsp/configs" \
         "src/modules/configs/camilladsp/configs/${hostName}" \
         "${hostName}"
@@ -368,7 +368,7 @@ in
 
     # check-suppress:config-method: method 1 (writable symlink) -- repo changes take effect without rebuild.
     home.activation.seedCamillaguiConfig = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-      "${activationBundle}/src/scripts/configs/seed-writable-symlink.sh" \
+      "${nucleusApps.nucleus-utils}/bin/nucleus-utils" symlinks seed-writable \
         "${config.home.homeDirectory}/.config/camillagui-backend/config.yml" \
         "src/modules/configs/camillagui-backend/config-${hostName}.yml" \
         "${hostName}"
@@ -376,39 +376,39 @@ in
 
     # check-suppress:config-method: method 1 (writable symlink) -- srt settings are user-overridable via the standard overlay pattern.
     home.activation.seedSrtSettings = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-      "${activationBundle}/src/scripts/configs/seed-writable-symlink.sh" \
+      "${nucleusApps.nucleus-utils}/bin/nucleus-utils" symlinks seed-writable \
         "${config.home.homeDirectory}/.srt-settings.json" \
         "${overlay.toRepoRelPath (overlay.selectFile "srt" "settings.json")}"
     '';
 
     # check-suppress:config-method: method 1 (writable symlink) -- rumdl config is user-overridable via the standard overlay pattern.
     home.activation.seedRumdlConfig = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-      "${activationBundle}/src/scripts/configs/seed-writable-symlink.sh" \
+      "${nucleusApps.nucleus-utils}/bin/nucleus-utils" symlinks seed-writable \
         "${config.home.homeDirectory}/.config/rumdl/rumdl.toml" \
         "${overlay.toRepoRelPath (overlay.selectFile "rumdl" "rumdl.toml")}"
     '';
 
     # check-suppress:config-method: method 1 (writable symlink) -- safe-rm config is user-overridable via the standard overlay pattern.
     home.activation.seedSafeRmConfig = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-      "${activationBundle}/src/scripts/configs/seed-writable-symlink.sh" \
+      "${nucleusApps.nucleus-utils}/bin/nucleus-utils" symlinks seed-writable \
         "${config.home.homeDirectory}/.safe-rm/config" \
         "${overlay.toRepoRelPath (overlay.selectFile "safe-rm" "config")}"
     '';
 
     # check-suppress:config-method: method 1 (writable symlink) -- repo changes take effect without rebuild.
     home.activation.seedLitellmConfig = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-      "${activationBundle}/src/scripts/configs/seed-writable-symlink.sh" \
+      "${nucleusApps.nucleus-utils}/bin/nucleus-utils" symlinks seed-writable \
         "${nucleusUserRoot}/litellm-config.yml" \
         "src/modules/configs/litellm/config.yml"
-      "${activationBundle}/src/scripts/configs/seed-writable-symlink.sh" \
+      "${nucleusApps.nucleus-utils}/bin/nucleus-utils" symlinks seed-writable \
         "${nucleusUserRoot}/cline_handler.py" \
         "src/modules/configs/litellm/cline_handler.py"
       # check-suppress:config-method: method 1 (writable symlink) -- litellm logging config; part of seedLitellmConfig activation block.
-      "${activationBundle}/src/scripts/configs/seed-writable-symlink.sh" \
+      "${nucleusApps.nucleus-utils}/bin/nucleus-utils" symlinks seed-writable \
         "${nucleusUserRoot}/logging_config.json" \
         "src/modules/configs/litellm/logging_config.json"
       # check-suppress:config-method: method 1 (writable symlink) -- litellm logging formatter; part of seedLitellmConfig activation block.
-      "${activationBundle}/src/scripts/configs/seed-writable-symlink.sh" \
+      "${nucleusApps.nucleus-utils}/bin/nucleus-utils" symlinks seed-writable \
         "${nucleusUserRoot}/logging_formatter.py" \
         "src/modules/configs/litellm/logging_formatter.py"
     '';
@@ -429,7 +429,7 @@ in
           "seedSrtSettings"
         ]
         ''
-          "${activationBundle}/src/scripts/configs/manage-out-of-store-symlinks.sh" "verify" "home.nix" '${managedSymlinkPathsJson}' "${pkgs.jq}/bin/jq"
+          "${nucleusApps.nucleus-utils}/bin/nucleus-utils" symlinks manage verify "home.nix" '${managedSymlinkPathsJson}'
         '';
 
     # An activation artifact rather than a home.file entry, so the audited nucleus

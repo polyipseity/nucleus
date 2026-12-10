@@ -148,7 +148,7 @@ in
   # Seeded against the LIVE repo root so repo edits apply without a rebuild.
   # check-suppress:config-method: method 1 (writable symlink) -- repo changes take effect without rebuild.
   home.activation.seedBunfig = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-    "${activationBundle}/src/scripts/configs/seed-writable-symlink.sh" \
+    "${nucleusApps.nucleus-utils}/bin/nucleus-utils" symlinks seed-writable \
       "${config.home.homeDirectory}/.bunfig.toml" \
       "${overlay.toRepoRelPath (overlay.selectFile "bun" "bunfig.toml")}" \
   '';
@@ -158,7 +158,7 @@ in
   # the bundled rust-lld.
   # check-suppress:config-method: method 1 (writable symlink) -- repo changes take effect without rebuild.
   home.activation.seedCargoConfig = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-    "${activationBundle}/src/scripts/configs/seed-writable-symlink.sh" \
+    "${nucleusApps.nucleus-utils}/bin/nucleus-utils" symlinks seed-writable \
       "${config.home.homeDirectory}/.cargo/config.toml" \
       "${overlay.toRepoRelPath (overlay.selectFile "cargo" "config.toml")}" \
   '';
@@ -166,7 +166,7 @@ in
   # nextest runner UI settings.
   # check-suppress:config-method: method 1 (writable symlink) -- repo changes take effect without rebuild.
   home.activation.seedNextestConfig = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-    "${activationBundle}/src/scripts/configs/seed-writable-symlink.sh" \
+    "${nucleusApps.nucleus-utils}/bin/nucleus-utils" symlinks seed-writable \
       "${config.home.homeDirectory}/.config/nextest/config.toml" \
       "${overlay.toRepoRelPath (overlay.selectFile "nextest" "config.toml")}" \
   '';
@@ -178,7 +178,7 @@ in
   # use_flake sets _nix_direnv_nix.
   # check-suppress:config-method: method 1 (writable symlink) -- cross-platform base config.
   home.activation.seedDirenvrc = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-    "${activationBundle}/src/scripts/configs/seed-writable-symlink.sh" \
+    "${nucleusApps.nucleus-utils}/bin/nucleus-utils" symlinks seed-writable \
       "${config.home.homeDirectory}/.config/direnv/direnvrc" \
       "${overlay.toRepoRelPath (overlay.selectFile "direnv" "direnvrc")}" \
   '';
@@ -186,7 +186,7 @@ in
   # WHY POSIX only: Windows deploys the base direnvrc without this override.
   # check-suppress:config-method: method 1 (writable symlink) -- POSIX-only; Windows deploys only the base config.
   home.activation.seedDirenvAppleSdkOverride = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-    "${activationBundle}/src/scripts/configs/seed-writable-symlink.sh" \
+    "${nucleusApps.nucleus-utils}/bin/nucleus-utils" symlinks seed-writable \
       "${config.home.homeDirectory}/.config/direnv/lib/apple-sdk-override.sh" \
       "${overlay.toRepoRelPath (overlay.selectFile "direnv" "lib/apple-sdk-override.sh")}" \
   '';
@@ -196,7 +196,7 @@ in
   # https://docs.astral.sh/uv/reference/settings/#exclude-newer
   # check-suppress:config-method: method 1 (writable symlink) -- repo changes take effect without rebuild.
   home.activation.seedUvConfig = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-    "${activationBundle}/src/scripts/configs/seed-writable-symlink.sh" \
+    "${nucleusApps.nucleus-utils}/bin/nucleus-utils" symlinks seed-writable \
       "${config.home.homeDirectory}/.config/uv/uv.toml" \
       "${overlay.toRepoRelPath (overlay.selectFile "uv" "uv.toml")}" \
   '';
@@ -250,13 +250,13 @@ in
   # the marketplace and plugin directories must exist after activation so Claude can load them.
   home.activation.seedClaudeSettings = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
     mkdir -p "${config.home.homeDirectory}/.claude/.claude-plugin" "${config.home.homeDirectory}/.claude/plugins"
-    "${activationBundle}/src/scripts/configs/seed-writable-symlink.sh" \
+    "${nucleusApps.nucleus-utils}/bin/nucleus-utils" symlinks seed-writable \
       "${config.home.homeDirectory}/.claude/settings.json" \
       "${overlay.toRepoRelPath (overlay.selectFile "claude" "settings.json")}"
-    "${activationBundle}/src/scripts/configs/seed-writable-symlink.sh" \
+    "${nucleusApps.nucleus-utils}/bin/nucleus-utils" symlinks seed-writable \
       "${config.home.homeDirectory}/.claude/.claude-plugin/marketplace.json" \
       "${overlay.toRepoRelPath (overlay.selectFile "claude" ".claude-plugin/marketplace.json")}"
-    "${activationBundle}/src/scripts/configs/seed-writable-symlink.sh" \
+    "${nucleusApps.nucleus-utils}/bin/nucleus-utils" symlinks seed-writable \
       "${config.home.homeDirectory}/.claude/plugins/nucleus-prompt-tools" \
       "${overlay.toRepoRelPath (overlay.selectFile "claude" "plugins/nucleus-prompt-tools")}"
   '';

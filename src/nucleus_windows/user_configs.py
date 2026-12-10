@@ -1,7 +1,8 @@
 """Deploy the user-scope config files as writable symlinks.
 
 Each entry is one file the repository owns and the user may edit in place, which
-is the same contract the POSIX side gives through ``seed-writable-symlink.sh``.
+is the same contract the POSIX side gives through
+``nucleus-utils symlinks seed-writable``.
 The declaration is data, so a new file is one table row rather than a new script.
 """
 

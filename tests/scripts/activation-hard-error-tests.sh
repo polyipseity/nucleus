@@ -11,8 +11,6 @@ SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)"
 . "$SCRIPT_DIR/test-lib.sh"
 
 REPO_ROOT="$(CDPATH='' cd -- "$SCRIPT_DIR/../.." && pwd)"
-MANAGED_SYMLINKS_SH="$REPO_ROOT/src/scripts/configs/manage-out-of-store-symlinks.sh"
-readonly MANAGED_SYMLINKS_SH
 
 # Run a command with its combined output captured to a file; the caller reads the
 # exit status from the list status. Needed because run_capture_rc discards output,
@@ -23,47 +21,59 @@ run_capture_output() {
   "$@" >"$out_file" 2>&1
 }
 
+# Run one `nucleus utils symlinks` verb through the Python owner, so the suite
+# exercises the same entry point activation calls.
+# shellcheck disable=SC2329 # reason: invoked indirectly through run_capture_output
+run_symlinks() {
+  PYTHONPATH="$REPO_ROOT/src" python -c '
+import sys
+
+from nucleus_utils import symlinks
+
+raise SystemExit(symlinks.run(tuple(sys.argv[1:])))
+' "$@"
+}
+
 test_managed_symlink_verify() {
-  local tmp jq_bin json rc out_file
+  local tmp json rc out_file
   tmp="$(mktemp -d)"
-  jq_bin="$(command -v jq)"
   : >"$tmp/present.txt"
   ln -s "$tmp/present.txt" "$tmp/present-link"
 
   json="[{\"path\":\"$tmp/present.txt\"},{\"path\":\"$tmp/present-link\"}]"
   rc=0
-  run_capture_output "$tmp/present.out" bash "$MANAGED_SYMLINKS_SH" verify home.nix "$json" "$jq_bin" || rc=$?
+  run_capture_output "$tmp/present.out" run_symlinks manage verify home.nix "$json" || rc=$?
   if [ "$rc" -eq 0 ]; then
-    assert_pass "manage-out-of-store-symlinks verify accepts present paths and links"
+    assert_pass "the manage verb accepts present paths and links"
   else
-    assert_fail "manage-out-of-store-symlinks verify accepts present paths and links" "rc=$rc output=[$(cat "$tmp/present.out")]"
+    assert_fail "the manage verb accepts present paths and links" "rc=$rc output=[$(cat "$tmp/present.out")]"
   fi
 
   json="[{\"path\":\"$tmp/absent\"}]"
   rc=0
-  run_capture_output "$tmp/absent.out" bash "$MANAGED_SYMLINKS_SH" verify home.nix "$json" "$jq_bin" || rc=$?
+  run_capture_output "$tmp/absent.out" run_symlinks manage verify home.nix "$json" || rc=$?
   if [ "$rc" -ne 0 ] && grep -q "error:" "$tmp/absent.out"; then
-    assert_pass "manage-out-of-store-symlinks verify hard-errors on an absent path"
+    assert_pass "the manage verb hard-errors on an absent path"
   else
-    assert_fail "manage-out-of-store-symlinks verify hard-errors on an absent path" "rc=$rc output=[$(cat "$tmp/absent.out")]"
+    assert_fail "the manage verb hard-errors on an absent path" "rc=$rc output=[$(cat "$tmp/absent.out")]"
   fi
 
   ln -s "$tmp/gone" "$tmp/dangling"
   json="[{\"path\":\"$tmp/dangling\"}]"
   rc=0
-  run_capture_output "$tmp/dangling.out" bash "$MANAGED_SYMLINKS_SH" verify home.nix "$json" "$jq_bin" || rc=$?
+  run_capture_output "$tmp/dangling.out" run_symlinks manage verify home.nix "$json" || rc=$?
   if [ "$rc" -ne 0 ] && grep -q "is dangling" "$tmp/dangling.out"; then
-    assert_pass "manage-out-of-store-symlinks verify hard-errors on a dangling symlink"
+    assert_pass "the manage verb hard-errors on a dangling symlink"
   else
-    assert_fail "manage-out-of-store-symlinks verify hard-errors on a dangling symlink" "rc=$rc output=[$(cat "$tmp/dangling.out")]"
+    assert_fail "the manage verb hard-errors on a dangling symlink" "rc=$rc output=[$(cat "$tmp/dangling.out")]"
   fi
 
   rc=0
-  run_capture_output "$tmp/unknown.out" bash "$MANAGED_SYMLINKS_SH" bogus home.nix '[]' "$jq_bin" || rc=$?
+  run_capture_output "$tmp/unknown.out" run_symlinks manage bogus home.nix '[]' || rc=$?
   if [ "$rc" -ne 0 ] && grep -q "unknown action" "$tmp/unknown.out"; then
-    assert_pass "manage-out-of-store-symlinks rejects an unknown action"
+    assert_pass "the manage verb rejects an unknown action"
   else
-    assert_fail "manage-out-of-store-symlinks rejects an unknown action" "rc=$rc output=[$(cat "$tmp/unknown.out")]"
+    assert_fail "the manage verb rejects an unknown action" "rc=$rc output=[$(cat "$tmp/unknown.out")]"
   fi
 
   rm -rf "$tmp"

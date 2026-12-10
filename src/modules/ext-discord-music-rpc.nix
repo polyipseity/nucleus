@@ -3,6 +3,7 @@
 args@{
   config,
   lib,
+  nucleusApps,
   pkgs,
   repoRoot,
   managedUsername ? null,
@@ -23,9 +24,6 @@ let
   };
 
   discordMusicRpcConfigFile = overlay.selectFile "discord-music-rpc" "config.yml";
-
-  # The helper resolves the LIVE repo root at activation time, not at eval.
-  activationBundle = pkgs.callPackage ./lib/script-tree.nix { };
 
   # Per-user service enable flag from src/users/ services.json (default: enabled).
   services = args.users.${config.home.username}.services or { };
@@ -102,7 +100,7 @@ in
       home.activation.seedDiscordMusicRpcConfig = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
         # WHY: the deployed name stays config.yaml because the app reads that
         # upstream filename; only the repo source is config.yml.
-        "${activationBundle}/src/scripts/configs/seed-writable-symlink.sh" \
+        "${nucleusApps.nucleus-utils}/bin/nucleus-utils" symlinks seed-writable \
           "${config.home.homeDirectory}/.config/discord-music-rpc/config.yaml" \
           "${overlay.toRepoRelPath discordMusicRpcConfigFile}" \
       '';

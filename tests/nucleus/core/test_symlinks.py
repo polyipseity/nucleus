@@ -174,3 +174,251 @@ def test_a_refused_flag_names_its_context_and_the_tool_output(
 
     with pytest.raises(symlinks.SymlinkFlagError, match="ctx: could not protect"):
         symlinks.protect_symlink("ctx", link)
+
+
+def test_finalize_managed_links_protects_each_link_then_writes_the_document(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every declared link is hardened before the manifest is published."""
+    calls: list[tuple[str, ...]] = []
+    monkeypatch.setattr(symlinks.sys, "platform", "darwin")
+    monkeypatch.setattr(symlinks.process, "run", _recorder(calls, ok=True))
+    first = tmp_path / "first"
+    second = tmp_path / "second"
+    first.symlink_to(tmp_path)
+    second.symlink_to(tmp_path)
+    manifest = tmp_path / "root" / "symlinks.json"
+    document = '["/one","/two"]'
+
+    symlinks.finalize_managed_links(manifest, (str(first), "", str(second)), document)
+
+    assert calls == [
+        ("/usr/bin/chflags", "-h", "uchg", str(first)),
+        ("/usr/bin/chflags", "-h", "uchg", str(second)),
+    ]
+    assert manifest.read_text(encoding="utf-8") == f"{document}\n"
+
+
+def test_finalize_managed_links_refuses_a_path_link_generation_missed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A listed path that is not a symlink aborts before the manifest is written."""
+    calls: list[tuple[str, ...]] = []
+    monkeypatch.setattr(symlinks.sys, "platform", "darwin")
+    monkeypatch.setattr(symlinks.process, "run", _recorder(calls, ok=True))
+    manifest = tmp_path / "symlinks.json"
+    absent = tmp_path / "absent"
+
+    with pytest.raises(
+        symlinks.ManagedSymlinkError, match=f"expected managed symlink at {absent}"
+    ):
+        symlinks.finalize_managed_links(manifest, (str(absent),), "[]")
+
+    assert calls == []
+    assert not manifest.exists()
+
+
+def test_unprotect_links_clears_only_the_paths_that_are_symlinks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Provision runs before linkGeneration, so an absent path is not an error."""
+    calls: list[tuple[str, ...]] = []
+    monkeypatch.setattr(symlinks.sys, "platform", "darwin")
+    monkeypatch.setattr(symlinks.process, "run", _recorder(calls, ok=True))
+    link = tmp_path / "link"
+    link.symlink_to(tmp_path)
+    real = tmp_path / "real"
+    real.write_text("x", encoding="utf-8")
+
+    symlinks.unprotect_links(("", str(link), str(real), str(tmp_path / "absent")))
+
+    assert calls == [("/usr/bin/chflags", "-h", "nouchg", str(link))]
+
+
+def test_manage_paths_protects_only_the_rows_that_are_not_writable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A writable row clears a stale flag; an immutable row is hardened."""
+    calls: list[tuple[str, ...]] = []
+    monkeypatch.setattr(symlinks.sys, "platform", "darwin")
+    monkeypatch.setattr(symlinks.process, "run", _recorder(calls, ok=True))
+    writable = tmp_path / "writable"
+    immutable = tmp_path / "immutable"
+    writable.symlink_to(tmp_path)
+    immutable.symlink_to(tmp_path)
+    rows = (
+        symlinks.ManagedPath(path=str(writable), writable=True),
+        symlinks.ManagedPath(path=str(immutable)),
+    )
+
+    symlinks.manage_paths(symlinks.ManageAction.PROTECT, "ctx", rows)
+
+    assert calls == [
+        ("/usr/bin/chflags", "-h", "nouchg", str(writable)),
+        ("/usr/bin/chflags", "-h", "uchg", str(immutable)),
+    ]
+
+
+def test_manage_paths_unprotects_every_row(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The unprotect pass ignores the writable flag, because both kinds block a replace."""
+    calls: list[tuple[str, ...]] = []
+    monkeypatch.setattr(symlinks.sys, "platform", "darwin")
+    monkeypatch.setattr(symlinks.process, "run", _recorder(calls, ok=True))
+    writable = tmp_path / "writable"
+    immutable = tmp_path / "immutable"
+    writable.symlink_to(tmp_path)
+    immutable.symlink_to(tmp_path)
+    rows = (
+        symlinks.ManagedPath(path=str(writable), writable=True),
+        symlinks.ManagedPath(path=str(immutable)),
+    )
+
+    symlinks.manage_paths(symlinks.ManageAction.UNPROTECT, "ctx", rows)
+
+    assert calls == [
+        ("/usr/bin/chflags", "-h", "nouchg", str(writable)),
+        ("/usr/bin/chflags", "-h", "nouchg", str(immutable)),
+    ]
+
+
+def test_manage_paths_verifies_a_present_link(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A present path passes, including one that resolves through a symlink."""
+    monkeypatch.setattr(symlinks.sys, "platform", "darwin")
+    monkeypatch.setattr(symlinks.process, "run", _recorder([], ok=True))
+    target = tmp_path / "target"
+    target.write_text("x", encoding="utf-8")
+    link = tmp_path / "link"
+    link.symlink_to(target)
+
+    symlinks.manage_paths(
+        symlinks.ManageAction.VERIFY,
+        "ctx",
+        (symlinks.ManagedPath(path=str(link)),),
+    )
+
+
+@pytest.mark.parametrize(
+    ("missing", "message"),
+    [
+        ("absent", "does not exist after the seeders ran"),
+        ("dangling", "is dangling; its target no longer exists"),
+    ],
+)
+def test_manage_paths_verify_names_the_failure(
+    missing: str, message: str, tmp_path: Path
+) -> None:
+    """An absent path and a dangling link are both hard errors with their own line."""
+    path = tmp_path / missing
+    if missing == "dangling":
+        path.symlink_to(tmp_path / "gone")
+
+    with pytest.raises(symlinks.ManagedSymlinkError, match=message):
+        symlinks.manage_paths(
+            symlinks.ManageAction.VERIFY,
+            "ctx",
+            (symlinks.ManagedPath(path=str(path)),),
+        )
+
+
+def test_seed_writable_symlink_points_at_the_live_checkout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The link target is the live root joined with the declared relative path."""
+    root = tmp_path / "repo"
+    source = root / "src" / "users" / "default" / "rumdl" / "rumdl.toml"
+    source.parent.mkdir(parents=True)
+    source.write_text("x", encoding="utf-8")
+    monkeypatch.setattr(symlinks.repo, "repository_root", lambda: root)
+    target = tmp_path / "home" / ".config" / "rumdl" / "rumdl.toml"
+
+    symlinks.seed_writable_symlink(target, "src/users/default/rumdl/rumdl.toml", "")
+
+    assert target.readlink() == source
+
+
+def test_seed_writable_symlink_is_idempotent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A link that already names the source is left alone, flag included."""
+    calls: list[tuple[str, ...]] = []
+    monkeypatch.setattr(symlinks.sys, "platform", "darwin")
+    monkeypatch.setattr(symlinks.process, "run", _recorder(calls, ok=True))
+    root = tmp_path / "repo"
+    source = root / "source"
+    source.parent.mkdir(parents=True)
+    source.write_text("x", encoding="utf-8")
+    monkeypatch.setattr(symlinks.repo, "repository_root", lambda: root)
+    target = tmp_path / "target"
+    target.symlink_to(source)
+
+    symlinks.seed_writable_symlink(target, "source", "host")
+
+    assert target.readlink() == source
+    assert calls == []
+
+
+def test_seed_writable_symlink_replaces_a_stale_link_after_unprotecting_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The previous protect pass may have made the old link immutable."""
+    calls: list[tuple[str, ...]] = []
+    monkeypatch.setattr(symlinks.sys, "platform", "darwin")
+    monkeypatch.setattr(symlinks.process, "run", _recorder(calls, ok=True))
+    root = tmp_path / "repo"
+    source = root / "source"
+    source.parent.mkdir(parents=True)
+    source.write_text("x", encoding="utf-8")
+    monkeypatch.setattr(symlinks.repo, "repository_root", lambda: root)
+    target = tmp_path / "target"
+    target.symlink_to(tmp_path / "old")
+
+    symlinks.seed_writable_symlink(target, "source", "host")
+
+    assert target.readlink() == source
+    assert calls == [("/usr/bin/chflags", "-h", "nouchg", str(target))]
+
+
+def test_seed_writable_symlink_refuses_to_clobber_a_real_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A real file at the target is not recoverable, so it aborts the apply."""
+    root = tmp_path / "repo"
+    source = root / "source"
+    source.parent.mkdir(parents=True)
+    source.write_text("x", encoding="utf-8")
+    monkeypatch.setattr(symlinks.repo, "repository_root", lambda: root)
+    target = tmp_path / "target"
+    target.write_text("real", encoding="utf-8")
+
+    with pytest.raises(
+        symlinks.ManagedSymlinkError, match="exists and is not a symlink"
+    ):
+        symlinks.seed_writable_symlink(target, "source", "host")
+
+
+def test_seed_writable_symlink_refuses_a_dangling_source(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A missing source would create a dangling link, so it is an error."""
+    monkeypatch.setattr(symlinks.repo, "repository_root", lambda: tmp_path)
+
+    with pytest.raises(
+        symlinks.ManagedSymlinkError, match="source path does not exist"
+    ):
+        symlinks.seed_writable_symlink(tmp_path / "target", "src/missing.toml", "host")
+
+
+def test_seed_writable_symlink_refuses_an_absolute_repo_relative_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An absolute path would escape the checkout, so the boundary refuses it."""
+    monkeypatch.setattr(symlinks.repo, "repository_root", lambda: tmp_path)
+
+    with pytest.raises(
+        symlinks.ManagedSymlinkError, match="repo-rel-path must be relative"
+    ):
+        symlinks.seed_writable_symlink(tmp_path / "target", "/etc/passwd", "host")
