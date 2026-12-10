@@ -9,7 +9,6 @@ SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)"
 . "$SCRIPT_DIR/../lib/bash-guard.sh"
 bash_guard_require 5 1 symlink-cursor-config
 . "$SCRIPT_DIR/../lib/lib.sh"
-. "$SCRIPT_DIR/../lib/resolve-user-config.sh"
 . "$SCRIPT_DIR/../lib/symlink-convergence.sh"
 
 _scc_repo_root="$1"
@@ -20,6 +19,9 @@ _scc_nucleus_utils="$3"
 if [ -n "$_scc_repo_root" ] && case "$_scc_repo_root" in /nix/store/*) false ;; *) true ;; esac then
   export NUCLEUS_REPO_ROOT="$_scc_repo_root"
 fi
+# WHY: the resolvers link into the live checkout, never the store snapshot Nix
+# passed, so the root is resolved once here rather than per overlay entry.
+_scc_live_repo_root="$(derive_repo_root)"
 _scc_label="cursor-config"
 
 _scc_agents_dir="$HOME/.agents"
@@ -135,10 +137,12 @@ _scc_converge_mapped_file_symlinks \
 _scc_overlay_skip_names="rules agents commands skills settings.json"
 _nucleus_remove_stale_merged_symlinks \
   "$_scc_nucleus_utils" \
+  "$_scc_live_repo_root" \
   "$_scc_cursor_dir" "$_scc_username" "cursor" "$_scc_label" "$_scc_overlay_skip_names"
 
 _nucleus_converge_merged_config_symlinks \
   "$_scc_nucleus_utils" \
+  "$_scc_live_repo_root" \
   "$_scc_username" "cursor" "$_scc_cursor_dir" "$_scc_label" \
   "" "-e" \
   "is not a managed symlink — merge any wanted content into the source entry and remove it, then re-run apply." \
@@ -158,6 +162,6 @@ Linux)
   exit 1
   ;;
 esac
-_scc_ide_settings="$(resolve_user_config_file "$_scc_username" "cursor" "settings.json")"
+_scc_ide_settings="$("$_scc_nucleus_utils" user-config file "$_scc_live_repo_root" "$_scc_username" "cursor" "settings.json")"
 # check-suppress:config-method: method 1 (writable symlink) -- repo changes take effect without rebuild.
 "$_scc_nucleus_utils" symlinks ensure "$_scc_label" "$_scc_ide_settings" "$_scc_ide_user_dir/settings.json"

@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Literal, cast
 
 from nucleus.core import fs
-from nucleus_windows.config_resolve import resolve_user_config_file
+from nucleus.core.user_overlay import resolve_user_config_file
 
 """Public API of this module."""
 __all__ = (

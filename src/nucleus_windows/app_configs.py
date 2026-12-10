@@ -13,9 +13,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
-from nucleus.core import output
+from nucleus.core import output, user_overlay
 from nucleus.core.output import Level
-from nucleus_windows import config_deploy, config_resolve
+from nucleus_windows import config_deploy
 
 """Public API of this module."""
 __all__ = ("MERGES", "Merge", "MergeError", "converge")
@@ -162,12 +162,10 @@ def _settings_for(
     """Return the keys the user's overlay declares, with any host overlay applied."""
     directory = merge.source_name or merge.name
     relative = merge.source_relative or Path(merge.relative).name
-    source = config_resolve.resolve_user_config_file(
-        user, directory, relative, repo_root
-    )
+    source = user_overlay.resolve_user_config_file(user, directory, relative, repo_root)
     settings = _read_overlay(merge, source)
     if merge.host_overlay and host:
-        entry = config_resolve.resolve_user_config_first_level_entry(
+        entry = user_overlay.resolve_user_config_first_level_entry(
             user, directory, merge.host_overlay.replace("*", host), repo_root
         )
         if entry.is_file():

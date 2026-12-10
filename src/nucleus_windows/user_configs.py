@@ -12,9 +12,9 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
-from nucleus.core import output
+from nucleus.core import output, user_overlay
 from nucleus.core.output import Level
-from nucleus_windows import config_deploy, config_resolve
+from nucleus_windows import config_deploy
 
 """Public API of this module."""
 __all__ = ("Config", "CONFIGS", "ConfigError", "sync_all", "sync_one")
@@ -135,7 +135,7 @@ def sync_all(
         except (
             OSError,
             config_deploy.ConfigDeployError,
-            config_resolve.ConfigResolveError,
+            user_overlay.ConfigResolveError,
         ) as error:
             raise ConfigError(f"{config.name}: could not deploy: {error}") from error
         if touched is not None:
@@ -197,7 +197,7 @@ def _root(config: Config, environ: Mapping[str, str]) -> Path:
 
 def _source(config: Config, user: str, repo_root: Path, relative: str) -> Path:
     """Return the file the overlay resolves for one entry of ``config``."""
-    return config_resolve.resolve_user_config_file(
+    return user_overlay.resolve_user_config_file(
         user, config.config, relative, repo_root
     )
 

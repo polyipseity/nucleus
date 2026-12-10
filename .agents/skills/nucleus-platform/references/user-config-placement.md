@@ -20,14 +20,14 @@ Only first-level files and directories take part, never deeper paths independent
 
 Every `src/users/` tree reaches its content through a selector, never a hardcoded `src/users/default/...` path in deployment code. Hardcoded references are allowed only in selectors, registry loaders, and default-baseline tests.
 
-| Mechanism | POSIX | Windows | Shell |
+| Mechanism | POSIX | Windows | Activation |
 | --- | --- | --- | --- |
 | Host-specific file | `selectSource` | `Resolve-UserConfigSource` | N/A |
-| File path, any depth | `selectFile` | `Resolve-UserConfigFile` / `Deploy-UserWritableSymlink` | `resolve_user_config_file` |
-| First-level entry | `selectFirstLevelEntry` | `Resolve-UserConfigFirstLevelEntry` | `resolve_user_config_first_level_entry` |
-| First-level names | `listFirstLevelEntries` | `Get-UserConfigFirstLevelEntryList` | `list_user_config_first_level_entries` |
-| Wallpaper encrypted | `listEncryptedWallpaperBlobs` | `Get-WallpaperEncryptedBlobList` | `list_wallpaper_encrypted_blobs` |
-| Wallpaper unencrypted | `listUnencryptedWallpaperFiles` | `Get-WallpaperUnencryptedFileList` | `list_unencrypted_wallpaper_files` |
+| File path, any depth | `selectFile` | `Resolve-UserConfigFile` / `Deploy-UserWritableSymlink` | `nucleus utils user-config file` |
+| First-level entry | `selectFirstLevelEntry` | `Resolve-UserConfigFirstLevelEntry` | `nucleus utils user-config entry` |
+| First-level names | `listFirstLevelEntries` | `Get-UserConfigFirstLevelEntryList` | `nucleus utils user-config list` |
+| Wallpaper encrypted | `listEncryptedWallpaperBlobs` | `Get-WallpaperEncryptedBlobList` | N/A |
+| Wallpaper unencrypted | `listUnencryptedWallpaperFiles` | `Get-WallpaperUnencryptedFileList` | N/A |
 | Registry JSON | `users-registry.nix` | `nucleus.core.users` | `nucleus.core.users` |
 
 Wallpapers have two entries under `src/users/default/wallpapers/`: `encrypted/` (SOPS blobs decrypted to `~/Pictures/wallpapers/`) and `wallpapers/` (images, writable symlink to the same directory).

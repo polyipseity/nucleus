@@ -14,6 +14,7 @@ from nucleus_utils import (
     pdf,
     symlinks,
     usage,
+    user_config,
     wallpapers,
 )
 from nucleus_utils.console import error
@@ -34,6 +35,7 @@ _SUBCOMMANDS: Mapping[str, Handler] = MappingProxyType(
         "optimize-pdf": pdf.run,
         "strip-metadata": metadata.run,
         "symlinks": symlinks.run,
+        "user-config": user_config.run,
         "wallpaper": wallpapers.run,
     }
 )

@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import cast
 
 import nucleus
-from nucleus.core import dev_repos, jsonio, output, process
+from nucleus.core import dev_repos, jsonio, output, process, user_overlay
 from nucleus.core.jsonio import JSON
 from nucleus_integrations import autostart, menu_bar
 from nucleus_svc import health_records
@@ -26,7 +26,6 @@ from nucleus_windows import (
     caddy_service,
     cloud_drive_catalog,
     config_deploy,
-    config_resolve,
     executable,
     git_ssh_config,
     harness_models,
@@ -1072,7 +1071,7 @@ def _discord_config_link() -> None:
     """Link the app's upstream-named config file to the repository source."""
     config_dir = Path(os.environ.get("LOCALAPPDATA", "")) / "discord-music-rpc"
     config_dir.mkdir(parents=True, exist_ok=True)
-    source = config_resolve.resolve_user_config_file(
+    source = user_overlay.resolve_user_config_file(
         "default", "discord-music-rpc", "config.yml", log_management.repo_root()
     )
     config_deploy.deploy_user_writable_symlink(
@@ -1164,7 +1163,7 @@ def skills_main(argv: Sequence[str]) -> int:
             enabled=_flag(parsed["--enabled"]),
         )
     except (
-        config_resolve.ConfigResolveError,
+        user_overlay.ConfigResolveError,
         skill_manifests.SkillsError,
     ) as error:
         _error(str(error))
@@ -1186,7 +1185,7 @@ def clawhub_skills_main(argv: Sequence[str]) -> int:
             enabled=_flag(parsed["--enabled"]),
         )
     except (
-        config_resolve.ConfigResolveError,
+        user_overlay.ConfigResolveError,
         skill_manifests.ClawHubError,
     ) as error:
         _error(str(error))
@@ -1386,7 +1385,7 @@ def qtpass_main(argv: Sequence[str]) -> int:
             enabled=_flag(parsed["--enabled"]),
         )
     except (
-        config_resolve.ConfigResolveError,
+        user_overlay.ConfigResolveError,
         qtpass.QtPassError,
         ValueError,
     ) as error:
@@ -1494,7 +1493,7 @@ def libreoffice_main(argv: Sequence[str]) -> int:
         )
     except (
         libreoffice.LibreOfficeError,
-        config_resolve.ConfigResolveError,
+        user_overlay.ConfigResolveError,
         ValueError,
     ) as error:
         _error(str(error))
@@ -1532,7 +1531,7 @@ def git_ssh_main(argv: Sequence[str]) -> int:
                 git_ssh_config.enable_agent()
     except (
         git_ssh_config.GitSshError,
-        config_resolve.ConfigResolveError,
+        user_overlay.ConfigResolveError,
         ValueError,
     ) as error:
         _error(str(error))
@@ -1583,7 +1582,7 @@ def hermes_config_main(argv: Sequence[str]) -> int:
     except (
         hermes_config.HermesError,
         config_deploy.ConfigDeployError,
-        config_resolve.ConfigResolveError,
+        user_overlay.ConfigResolveError,
         secrets_decrypt.DecryptError,
         ValueError,
         OSError,
@@ -1634,7 +1633,7 @@ def wallpapers_main(argv: Sequence[str]) -> int:
             print(deployed)
     except (
         wallpapers.WallpaperError,
-        config_resolve.ConfigResolveError,
+        user_overlay.ConfigResolveError,
         secrets_decrypt.DecryptError,
         ValueError,
     ) as error:

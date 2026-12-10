@@ -17,10 +17,9 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from nucleus.core import jsonio, output, process
+from nucleus.core import jsonio, output, process, user_overlay
 from nucleus.core.jsonio import JSON
 from nucleus.core.output import Level
-from nucleus_windows import config_resolve
 
 """Public API of this module."""
 __all__ = ("QtPassError", "RegistryValue", "converge", "settings")
@@ -75,7 +74,7 @@ def settings(
             type the registry cannot carry, because a coerced value would silently
             differ from what the overlay declares.
     """
-    path = config_resolve.resolve_user_config_file(user, _CONFIG, _RELATIVE, repo_root)
+    path = user_overlay.resolve_user_config_file(user, _CONFIG, _RELATIVE, repo_root)
     document = jsonio.read(path)
     if not isinstance(document, Mapping):
         raise QtPassError(f"QtPass settings are not an object: {path}")

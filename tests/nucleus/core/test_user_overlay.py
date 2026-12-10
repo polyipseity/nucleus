@@ -1,10 +1,10 @@
-"""Pin the overlay resolvers ported from ``ConfigHelpers.ps1``."""
+"""Pin the per-user overlay resolvers every host shares."""
 
 from pathlib import Path
 
 import pytest
 
-from nucleus_windows.config_resolve import (
+from nucleus.core.user_overlay import (
     ConfigResolveError,
     is_wallpaper_image_name,
     resolve_user_config_file,

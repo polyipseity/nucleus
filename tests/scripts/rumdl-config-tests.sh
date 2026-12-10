@@ -15,8 +15,6 @@ REPO_ROOT="$(CDPATH='' cd -- "$SCRIPT_DIR/../.." && pwd -P)"
 readonly REPO_ROOT
 CONFIG_FILE="$REPO_ROOT/src/users/default/rumdl/rumdl.toml"
 readonly CONFIG_FILE
-RESOLVER="$REPO_ROOT/src/scripts/lib/resolve-user-config.sh"
-readonly RESOLVER
 
 EXPECTED_SCHEMA_LINE='#:schema https://raw.githubusercontent.com/SchemaStore/schemastore/master/src/schemas/json/rumdl.json'
 readonly EXPECTED_SCHEMA_LINE
@@ -40,11 +38,13 @@ md007_indent() {
 }
 
 resolve_for_user() { # <username>
-  # shellcheck disable=SC2016 # reason: the resolver runs in a fresh shell, so $1 and $2 must be expanded there from its positional arguments
-  env HOME="$TMP_HOME" NUCLEUS_REPO_ROOT="$FIXTURE_REPO" bash -c '
-    . "$1"
-    resolve_user_config_file "$2" rumdl rumdl.toml
-  ' _ "$RESOLVER" "$1"
+  PYTHONPATH="$REPO_ROOT/src" python -c '
+import sys
+
+from nucleus_utils import user_config
+
+raise SystemExit(user_config.run(("file", *sys.argv[1:])))
+' "$FIXTURE_REPO" "$1" rumdl rumdl.toml
 }
 
 section "rumdl-config" "owner config block"

@@ -17,9 +17,8 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from nucleus.core import output, process
+from nucleus.core import output, process, user_overlay
 from nucleus.core.output import Level
-from nucleus_windows import config_resolve
 
 """Public API of this module."""
 __all__ = (
@@ -307,14 +306,14 @@ def _link_configs(
     home.joinpath(_GIT_DIR).mkdir(parents=True, exist_ok=True)
     effects.link(
         home / _GITCONFIG,
-        config_resolve.resolve_user_config_source(
+        user_overlay.resolve_user_config_source(
             user, "git", "gitconfig", host, repo_root
         ),
         backup=True,
     )
     effects.link(
         home / _IGNORE,
-        config_resolve.resolve_user_config_source(
+        user_overlay.resolve_user_config_source(
             user, "git", "gitignore", host, repo_root
         ),
         backup=True,

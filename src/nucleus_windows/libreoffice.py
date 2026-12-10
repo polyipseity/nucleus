@@ -16,10 +16,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import fs, jsonio, output
+from nucleus.core import fs, jsonio, output, user_overlay
 from nucleus.core.jsonio import JSON
 from nucleus.core.output import Level
-from nucleus_windows import config_resolve
 
 """Public API of this module."""
 __all__ = ("Entry", "LibreOfficeError", "converge", "entries", "remove")
@@ -295,7 +294,7 @@ def _settings(user: str, repo_root: Path) -> Mapping[str, JSON]:
     Raises:
         LibreOfficeError: When the overlay is not an object.
     """
-    path = config_resolve.resolve_user_config_file(user, _CONFIG, _RELATIVE, repo_root)
+    path = user_overlay.resolve_user_config_file(user, _CONFIG, _RELATIVE, repo_root)
     document = jsonio.read(path)
     if not isinstance(document, Mapping):
         raise LibreOfficeError(f"LibreOffice settings are not an object: {path}")

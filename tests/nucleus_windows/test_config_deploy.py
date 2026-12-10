@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from nucleus.core.user_overlay import ConfigResolveError
 from nucleus_windows.config_deploy import (
     ConfigDeployError,
     deploy_merge,
@@ -13,7 +14,6 @@ from nucleus_windows.config_deploy import (
     deploy_user_writable_symlink,
     deploy_writable_symlink,
 )
-from nucleus_windows.config_resolve import ConfigResolveError
 
 """Public API of this test module (empty)."""
 __all__ = ()

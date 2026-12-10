@@ -8,8 +8,8 @@ from pathlib import Path
 import pytest
 
 from nucleus.core import jsonio, process
+from nucleus.core.user_overlay import ConfigResolveError
 from nucleus_windows import setup_rustup
-from nucleus_windows.config_resolve import ConfigResolveError
 
 """Public API of this test module (empty)."""
 __all__ = ()

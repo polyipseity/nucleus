@@ -8,7 +8,6 @@ SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)"
 bash_guard_require 5 1 symlink-agent-config
 # shellcheck source=../lib/lib.sh
 . "$SCRIPT_DIR/../lib/lib.sh"
-. "$SCRIPT_DIR/../lib/resolve-user-config.sh"
 . "$SCRIPT_DIR/../lib/symlink-convergence.sh"
 
 _as_repo_root="$1"
@@ -19,6 +18,9 @@ _as_nucleus_utils="$3"
 if [ -n "$_as_repo_root" ] && case "$_as_repo_root" in /nix/store/*) false ;; *) true ;; esac then
   export NUCLEUS_REPO_ROOT="$_as_repo_root"
 fi
+# WHY: the resolvers link into the live checkout, never the store snapshot Nix
+# passed, so the root is resolved once here rather than per overlay entry.
+_as_live_repo_root="$(derive_repo_root)"
 
 _as_agents_dir="$HOME/.agents"
 
@@ -31,10 +33,12 @@ fi
 
 _nucleus_remove_stale_merged_symlinks \
   "$_as_nucleus_utils" \
+  "$_as_live_repo_root" \
   "$_as_agents_dir" "$_as_username" "agents" "agents-config" "skills pi-extensions"
 
 _nucleus_converge_merged_config_symlinks \
   "$_as_nucleus_utils" \
+  "$_as_live_repo_root" \
   "$_as_username" "agents" "$_as_agents_dir" "agents-config" \
   "" "-e" \
   "is not a managed symlink — merge any wanted content into the source entry and remove it, then re-run apply." \
@@ -43,7 +47,7 @@ _nucleus_converge_merged_config_symlinks \
 # WHY resolved here rather than through mkOutOfStoreSymlink: the link has to
 # survive the repo root path changing between rebuilds.
 mkdir -p "$HOME/.config/opencode"
-if ! _as_opencode_source="$(resolve_user_config_file "$_as_username" "opencode" "opencode.jsonc")"; then
+if ! _as_opencode_source="$("$_as_nucleus_utils" user-config file "$_as_live_repo_root" "$_as_username" "opencode" "opencode.jsonc")"; then
   die -l agents-config "cannot resolve the opencode.jsonc overlay source for user '$_as_username' — checked src/users/{$_as_username, default}/opencode/opencode.jsonc"
 fi
 _as_opencode_link="$HOME/.config/opencode/opencode.jsonc"

@@ -78,8 +78,8 @@ _nucleus_converge_symlinks() {
 # _nucleus_converge_overlay_entry NUCLEUS_UTILS SOURCE_PATH TARGET_LINK LABEL \
 #   CONFLICT_TEST CONFLICT_MSG_SUFFIX
 #
-# Symlinks one overlay-resolved first-level config entry into TARGET_LINK. The merged
-# helpers below need resolve-user-config.sh sourced at the call site.
+# Symlinks one overlay-resolved first-level config entry into TARGET_LINK. The
+# merged helpers below resolve the entry through nucleus-utils.
 _nucleus_converge_overlay_entry() {
   _coe_nucleus_utils="$1"
   _coe_source="$2"
@@ -106,27 +106,28 @@ _nucleus_converge_overlay_entry() {
   fi
 }
 
-# _nucleus_converge_merged_config_symlinks NUCLEUS_UTILS USERNAME CONFIG_NAME \
+# _nucleus_converge_merged_config_symlinks NUCLEUS_UTILS REPO_ROOT USERNAME CONFIG_NAME \
 #   TARGET_DIR LABEL FIND_TYPE CONFLICT_TEST CONFLICT_MSG_SUFFIX [SKIP_NAMES]
 #
 # Converges first-level merged overlay entries into TARGET_DIR, skipping SKIP_NAMES.
-# Requires resolve-user-config.sh sourced before symlink-convergence.sh.
+# REPO_ROOT is the live checkout the caller resolved with derive_repo_root.
 _nucleus_converge_merged_config_symlinks() {
   _cmc_nucleus_utils="$1"
-  _cmc_username="$2"
-  _cmc_config_name="$3"
-  _cmc_target="$4"
-  _cmc_label="$5"
-  _cmc_find_type="$6"
-  _cmc_conflict_test="$7"
-  _cmc_conflict_msg_suffix="$8"
-  _cmc_skips="${9:-}"
+  _cmc_repo_root="$2"
+  _cmc_username="$3"
+  _cmc_config_name="$4"
+  _cmc_target="$5"
+  _cmc_label="$6"
+  _cmc_find_type="$7"
+  _cmc_conflict_test="$8"
+  _cmc_conflict_msg_suffix="$9"
+  _cmc_skips="${10:-}"
   while IFS= read -r _cmc_entry_name; do
     [ -n "$_cmc_entry_name" ] || continue
     for _cmc_skip in $_cmc_skips; do
       [ "$_cmc_entry_name" = "$_cmc_skip" ] && continue 2
     done
-    _cmc_source="$(resolve_user_config_first_level_entry "$_cmc_username" "$_cmc_config_name" "$_cmc_entry_name")"
+    _cmc_source="$("$_cmc_nucleus_utils" user-config entry "$_cmc_repo_root" "$_cmc_username" "$_cmc_config_name" "$_cmc_entry_name")"
     if [ -n "$_cmc_find_type" ] && [ ! -d "$_cmc_source" ]; then
       continue
     fi
@@ -137,19 +138,20 @@ _nucleus_converge_merged_config_symlinks() {
         "$_cmc_conflict_test" "$_cmc_conflict_msg_suffix"
     fi
   done <<EOF
-$(list_user_config_first_level_entries "$_cmc_username" "$_cmc_config_name")
+$("$_cmc_nucleus_utils" user-config list "$_cmc_repo_root" "$_cmc_username" "$_cmc_config_name")
 EOF
 }
 
-# _nucleus_remove_stale_merged_symlinks NUCLEUS_UTILS TARGET_DIR USERNAME CONFIG_NAME \
-#   LABEL [SKIP_NAMES]
+# _nucleus_remove_stale_merged_symlinks NUCLEUS_UTILS REPO_ROOT TARGET_DIR USERNAME \
+#   CONFIG_NAME LABEL [SKIP_NAMES]
 _nucleus_remove_stale_merged_symlinks() {
   _rsm_nucleus_utils="$1"
-  _rsm_target="$2"
-  _rsm_username="$3"
-  _rsm_config_name="$4"
-  _rsm_label="$5"
-  _rsm_skips="${6:-}"
+  _rsm_repo_root="$2"
+  _rsm_target="$3"
+  _rsm_username="$4"
+  _rsm_config_name="$5"
+  _rsm_label="$6"
+  _rsm_skips="${7:-}"
   find "$_rsm_target" -mindepth 1 -maxdepth 1 -type l | while IFS= read -r _rsm_candidate; do
     _rsm_cname="$(basename "$_rsm_candidate")"
     for _rsm_skip in $_rsm_skips; do
@@ -157,7 +159,7 @@ _nucleus_remove_stale_merged_symlinks() {
     done
     _rsm_ctarget="$(readlink "$_rsm_candidate")"
     # check-suppress:suppression_doc: registry lookup may fail for unmanaged child names; empty expected skips stale cleanup.
-    _rsm_expected="$(resolve_user_config_first_level_entry "$_rsm_username" "$_rsm_config_name" "$_rsm_cname" 2>/dev/null || true)"
+    _rsm_expected="$("$_rsm_nucleus_utils" user-config entry "$_rsm_repo_root" "$_rsm_username" "$_rsm_config_name" "$_rsm_cname" 2>/dev/null || true)"
     if [ -n "$_rsm_expected" ] && [ "$_rsm_ctarget" = "$_rsm_expected" ]; then
       if [ ! -e "$_rsm_ctarget" ] && [ ! -L "$_rsm_ctarget" ]; then
         "$_rsm_nucleus_utils" symlinks unprotect "$_rsm_label" "$_rsm_candidate"

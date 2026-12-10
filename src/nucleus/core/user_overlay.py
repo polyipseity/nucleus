@@ -1,9 +1,11 @@
-"""Resolving per-user overlay config sources on Windows.
+"""Resolving per-user overlay config sources on every host.
 
-These are the ``Resolve-*`` and ``Get-*`` helpers of
-``src/platforms/Windows/modules/ConfigHelpers.ps1`` and the wallpaper name test
-they share. They answer which file in ``src/users/`` a config deploys from, so
-the deployment helpers stay about deployment.
+The Windows ``Resolve-*`` and ``Get-*`` helpers and the POSIX shell resolver
+``src/scripts/lib/resolve-user-config.sh`` both answered which file in
+``src/users/`` a config deploys from; this module is that answer for both hosts,
+so the deployment helpers stay about deployment. The shell resolver passed a
+live checkout root because a Nix store snapshot would deploy links into a
+read-only tree; a caller here passes the same validated root.
 
 Two contracts from that module's header hold here. Deployment priority is the
 order of ``.agents/instructions/app-config-policy.instructions.md``, and a

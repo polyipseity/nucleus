@@ -20,10 +20,10 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import jsonio, output, process
+from nucleus.core import jsonio, output, process, user_overlay
 from nucleus.core.jsonio import JSON
 from nucleus.core.output import Level
-from nucleus_windows import config_deploy, config_resolve, small
+from nucleus_windows import config_deploy, small
 
 """Public API of this module."""
 __all__ = (
@@ -421,7 +421,7 @@ def _converge_plugin(plugin: Path, repo_root: Path, effects: _Effects) -> None:
     if plugin.is_symlink() or not plugin.exists():
         effects.directory_link(
             f"{_LABEL}-plugin",
-            config_resolve.resolve_user_config_file(
+            user_overlay.resolve_user_config_file(
                 _LABEL, "hermes", _PLUGIN_SOURCE, repo_root
             ),
             plugin,

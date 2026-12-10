@@ -9,7 +9,6 @@ SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)"
 . "$SCRIPT_DIR/../lib/bash-guard.sh"
 bash_guard_require 5 1 symlink-vscode-config
 . "$SCRIPT_DIR/../lib/lib.sh"
-. "$SCRIPT_DIR/../lib/resolve-user-config.sh"
 
 _vsym_repo_root="$1"
 _vsym_username="$2"
@@ -25,19 +24,27 @@ _vsym_nucleus_utils="$8"
 if [ -n "$_vsym_repo_root" ] && case "$_vsym_repo_root" in /nix/store/*) false ;; *) true ;; esac then
   export NUCLEUS_REPO_ROOT="$_vsym_repo_root"
 fi
+# WHY: the resolvers link into the live checkout, never the store snapshot Nix
+# passed, so the root is resolved once here rather than per overlay entry.
+_vsym_live_repo_root="$(derive_repo_root)"
 
-_vsym_settings="$(resolve_user_config_file "$_vsym_username" "vscode" "settings.json")"
-_vsym_mcp="$(resolve_user_config_file "$_vsym_username" "vscode" "mcp.json")"
-_vsym_tasks="$(resolve_user_config_file "$_vsym_username" "vscode" "tasks.json")"
-_vsym_keybindings="$(resolve_user_config_file "$_vsym_username" "vscode" "$_vsym_keybindings_file")"
-_vsym_chat_lm_repo="$(resolve_user_config_file "$_vsym_username" "vscode" "$_vsym_chat_language_models_file")"
-_vsym_snippets="$(resolve_user_config_first_level_entry "$_vsym_username" "vscode" "snippets")"
-_vsym_prompts="$(resolve_user_config_first_level_entry "$_vsym_username" "vscode" "prompts")"
+# _vsym_resolve <verb> <config> <path>: resolve one overlay source for the user.
+_vsym_resolve() {
+  "$_vsym_nucleus_utils" user-config "$1" "$_vsym_live_repo_root" "$_vsym_username" "$2" "$3"
+}
+
+_vsym_settings="$(_vsym_resolve file vscode settings.json)"
+_vsym_mcp="$(_vsym_resolve file vscode mcp.json)"
+_vsym_tasks="$(_vsym_resolve file vscode tasks.json)"
+_vsym_keybindings="$(_vsym_resolve file vscode "$_vsym_keybindings_file")"
+_vsym_chat_lm_repo="$(_vsym_resolve file vscode "$_vsym_chat_language_models_file")"
+_vsym_snippets="$(_vsym_resolve entry vscode snippets)"
+_vsym_prompts="$(_vsym_resolve entry vscode prompts)"
 _vsym_profiles=""
-if _vsym_profiles_candidate="$(resolve_user_config_first_level_entry "$_vsym_username" "vscode" "profiles" 2>/dev/null)"; then
+if _vsym_profiles_candidate="$(_vsym_resolve entry vscode profiles 2>/dev/null)"; then
   _vsym_profiles="$_vsym_profiles_candidate"
 fi
-_vsym_copilot_memories="$(resolve_user_config_first_level_entry "$_vsym_username" "vscode" "copilot-memories")"
+_vsym_copilot_memories="$(_vsym_resolve entry vscode copilot-memories)"
 
 for _vsym_base_dir in "$_vsym_stable_base" "$_vsym_insiders_base"; do
   "$_vsym_nucleus_utils" symlinks ensure "VS Code" \

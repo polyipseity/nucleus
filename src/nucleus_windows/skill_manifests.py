@@ -18,9 +18,9 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from nucleus.core import jsonio, output, process
+from nucleus.core import jsonio, output, process, user_overlay
 from nucleus.core.output import Level
-from nucleus_windows import config_resolve, small
+from nucleus_windows import small
 
 """Public API of this module."""
 __all__ = (
@@ -418,7 +418,7 @@ def sources(user: str, repo_root: Path, extra: Sequence[str] = ()) -> tuple[Path
     The overlay entry is required; each extra source is optional, because it only
     exists once the plugin that carries it is provisioned.
     """
-    required = config_resolve.resolve_user_config_first_level_entry(
+    required = user_overlay.resolve_user_config_first_level_entry(
         user, _AGENTS, _SKILLS_ENTRY, repo_root
     )
     return (required, *(Path(item) for item in extra if item))
@@ -426,6 +426,6 @@ def sources(user: str, repo_root: Path, extra: Sequence[str] = ()) -> tuple[Path
 
 def manifest_path(user: str, repo_root: Path) -> Path:
     """Return the fetched-slug manifest for ``user``."""
-    return config_resolve.resolve_user_config_file(
+    return user_overlay.resolve_user_config_file(
         user, _AGENTS, _CLAWHUB_MANIFEST, repo_root
     )

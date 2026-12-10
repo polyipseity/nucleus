@@ -15,9 +15,9 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from nucleus.core import output
+from nucleus.core import output, user_overlay
 from nucleus.core.output import Level
-from nucleus_windows import config_resolve, small
+from nucleus_windows import small
 
 """Public API of this module."""
 __all__ = ("Link", "LinkError", "converge_links", "direct")
@@ -109,10 +109,10 @@ def _source(link: Link, user: str, repo_root: Path) -> Path:
             raise LinkError(f"{link.destination}: {link.source} does not exist")
         return link.source.resolve()
     try:
-        source = config_resolve.resolve_user_config_file(
+        source = user_overlay.resolve_user_config_file(
             user, link.config, link.entry, repo_root
         )
-    except config_resolve.ConfigResolveError as error:
+    except user_overlay.ConfigResolveError as error:
         raise LinkError(f"{link.config}/{link.entry}: {error}") from error
     if not source.exists():
         raise LinkError(f"{link.config}/{link.entry}: {source} does not exist")

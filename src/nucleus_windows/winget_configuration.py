@@ -16,10 +16,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import jsonio, output, process
+from nucleus.core import jsonio, output, process, user_overlay
 from nucleus.core.jsonio import JSON
 from nucleus.core.output import Level
-from nucleus_windows import config_resolve
 
 """Public API of this module."""
 __all__ = ("DscError", "SteamCmdUser", "provision_steamcmd", "winget_configuration")
@@ -165,7 +164,7 @@ def _rimsort_settings(
     The host overlay wins on an overlapping key, which is the merge the Nix side
     performs, so both hosts read the same effective settings.
     """
-    base_path = config_resolve.resolve_user_config_file(
+    base_path = user_overlay.resolve_user_config_file(
         username, "rimsort", "rimsort.json", repo_root
     )
     base = _object(jsonio.read(base_path))
@@ -177,10 +176,10 @@ def _rimsort_settings(
     # settings when the overlay was absent, so a host with no overlay still
     # converges instead of stopping the apply.
     try:
-        overlay_path = config_resolve.resolve_user_config_first_level_entry(
+        overlay_path = user_overlay.resolve_user_config_first_level_entry(
             username, "rimsort", f"{host_key}.rimsort.json", repo_root
         )
-    except config_resolve.ConfigResolveError:
+    except user_overlay.ConfigResolveError:
         return base
     if not overlay_path.is_file():
         return base

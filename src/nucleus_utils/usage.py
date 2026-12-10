@@ -1,10 +1,10 @@
 """The usage texts ``nucleus utils`` prints."""
 
 """Public API of this module."""
-__all__ = ("COMMAND", "DEV_REPOS", "HARNESS", "SYMLINKS", "WALLPAPER")
+__all__ = ("COMMAND", "DEV_REPOS", "HARNESS", "SYMLINKS", "USER_CONFIG", "WALLPAPER")
 
 """Top-level help: the subcommand surface, the presets, and the shared options."""
-COMMAND = """usage: nucleus utils optimize-pdf [--preset <name>] [--rm-bak] <file>... | strip-metadata [--rm-bak] [--dialog] <file>... | copy-to-clipboard | dev-repos <verb> [args...] | harness <verb> [args...] | hermes-backup {full|quick} | symlinks <verb> [args...] | wallpaper <verb> [args...]
+COMMAND = """usage: nucleus utils optimize-pdf [--preset <name>] [--rm-bak] <file>... | strip-metadata [--rm-bak] [--dialog] <file>... | copy-to-clipboard | dev-repos <verb> [args...] | harness <verb> [args...] | hermes-backup {full|quick} | symlinks <verb> [args...] | user-config <verb> [args...] | wallpaper <verb> [args...]
   Grouped nucleus user utilities. optimize-pdf/strip-metadata process files; copy-to-clipboard
   copies stdin to the system clipboard through one backend choice; dev-repos provisions the
   declared ~/dev checkouts; harness groups notification, approval, filter, drive, sandbox reporting,
@@ -36,6 +36,9 @@ Subcommands:
 
   symlinks <verb> [args...]
               Activation-side symlink bookkeeping. Run `nucleus utils symlinks --help` for verbs.
+
+  user-config <verb> [args...]
+              Resolve a per-user overlay source. Run `nucleus utils user-config --help` for verbs.
 
   wallpaper <verb> [args...]
               Activation-side wallpaper gallery provisioning. Run `nucleus utils wallpaper --help` for verbs.
@@ -195,6 +198,25 @@ Verbs:
               PATH) writes wallpaper-gallery.xml and points both picture keys at
               it. <desktoppr> is empty off macOS. The gallery is locked between
               runs, so anything that writes there outside activation is undone.
+
+  -h|--help  Show usage.
+"""
+
+"""Per-user overlay help: the three resolving verbs and their arguments."""
+USER_CONFIG = """usage: nucleus utils user-config <verb> [args...]
+
+Resolve a per-user overlay source under <repo-root>/src/users.
+
+Verbs:
+  entry <repo-root> <user> <config> <entry>
+              Print the per-user, else default, first-level entry path.
+
+  file <repo-root> <user> <config> <relative>
+              Print the file the relative path names. Only the first segment is
+              overlay-merged; the rest resolves inside the selected entry.
+
+  list <repo-root> <user> <config>
+              Print every first-level entry name, per-user and default merged.
 
   -h|--help  Show usage.
 """
