@@ -164,11 +164,9 @@ in
     # for bundle-time consumers and on rerun recovery without masking brew/homebrew
     # failures; converge-toolchain-links is idempotent and exits non-zero on real
     # conflicts, and postActivation convergence remains the end-state pass.
-    "${activationBundle}/src/scripts/configs/converge-toolchain-links.sh" \
-      "${pkgs.jq}/bin/jq" \
+    "${nucleusApps.nucleus-utils}/bin/nucleus-utils" configs converge-toolchain-links \
       "${toString (toolchainLinks.linkDirFor "MacBook")}" \
-      '${toolchainTargetsJson}' \
-      "${nucleusApps.nucleus-utils}/bin/nucleus-utils"
+      '${toolchainTargetsJson}'
 
     # ---- provision-homebrew-gcc16 (pre-homebrew) ---------------------------------
     # WHY Homebrew 7 compiler selection (clang, then gcc 8..16) rejects clang here because
@@ -247,7 +245,7 @@ in
     # unconditionally, it is idempotent and harmless when UTM is absent.
     "${nucleusApps.nucleus-macos}/bin/nucleus-macos set_utm_prefs"
     # ---- configure-gimp-scroll-sensitivity ---------------------------------------
-    "${activationBundle}/src/scripts/configs/configure-gimp-scroll-sensitivity.sh"
+    "${nucleusApps.nucleus-macos}/bin/nucleus-macos" configure_gimp_scroll_sensitivity
 
     # ---- configure-mission-control-spans-displays ----------------------------------
     "${nucleusApps.nucleus-macos}/bin/nucleus-macos configure_mission_control"

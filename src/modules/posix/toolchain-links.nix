@@ -14,7 +14,6 @@
   ...
 }:
 let
-  activationBundle = pkgs.callPackage ../lib/script-tree.nix { };
   toolchainLinks = import ../lib/toolchain-links.nix { inherit lib pkgs; };
   # The targets are derivations; coerce each to its store-path string before
   # toJSON, which would otherwise try to serialize the derivation attrset.
@@ -22,11 +21,9 @@ let
     builtins.mapAttrs (_name: target: "${target}") (toolchainLinks.linkTargetsFor hostName)
   );
   convergeToolchainLinks = ''
-    "${activationBundle}/src/scripts/configs/converge-toolchain-links.sh" \
-      "${pkgs.jq}/bin/jq" \
+    "${nucleusApps.nucleus-utils}/bin/nucleus-utils" configs converge-toolchain-links \
       "${toolchainLinks.linkDirFor hostName}" \
-      '${targetsJson}' \
-      "${nucleusApps.nucleus-utils}/bin/nucleus-utils"
+      '${targetsJson}'
   '';
 in
 {

@@ -4,6 +4,7 @@
 __all__ = (
     "COMMAND",
     "COMPLETIONS",
+    "CONFIGS",
     "DEV_REPOS",
     "EDITORS",
     "HARNESS",
@@ -17,9 +18,10 @@ __all__ = (
 )
 
 """Top-level help: the subcommand surface, the presets, and the shared options."""
-COMMAND = """usage: nucleus utils optimize-pdf [--preset <name>] [--rm-bak] <file>... | strip-metadata [--rm-bak] [--dialog] <file>... | copy-to-clipboard | dev-repos <verb> [args...] | editors <verb> [args...] | harness <verb> [args...] | hermes-backup {full|quick} | install-zsh-completions <bin>... <dir> | output <verb> [args...] | secrets <verb> [args...] | shell <verb> [args...] | skills <verb> [args...] | symlinks <verb> [args...] | user-config <verb> [args...] | wallpaper <verb> [args...]
+COMMAND = """usage: nucleus utils optimize-pdf [--preset <name>] [--rm-bak] <file>... | strip-metadata [--rm-bak] [--dialog] <file>... | copy-to-clipboard | configs <verb> [args...] | dev-repos <verb> [args...] | editors <verb> [args...] | harness <verb> [args...] | hermes-backup {full|quick} | install-zsh-completions <bin>... <dir> | output <verb> [args...] | secrets <verb> [args...] | shell <verb> [args...] | skills <verb> [args...] | symlinks <verb> [args...] | user-config <verb> [args...] | wallpaper <verb> [args...]
   Grouped nucleus user utilities. optimize-pdf/strip-metadata process files; copy-to-clipboard
-  copies stdin to the system clipboard through one backend choice; dev-repos provisions the
+  copies stdin to the system clipboard through one backend choice; configs merges the managed
+  subset of an app's own config and creates the declared ~/data entries; dev-repos provisions the
   declared ~/dev checkouts; editors converges VS Code's and Cursor's managed config; harness groups
   notification, approval, filter, drive, sandbox reporting, deletion checking, and model merge
   verbs; output prints one F1 line for a shell caller; secrets materializes and verifies the
@@ -45,6 +47,9 @@ Subcommands:
   hermes-backup {full|quick}
               Write one full archive under data/hermes-agent/backups or one
               native quick snapshot under HERMES_HOME/state-snapshots.
+
+  configs <verb> [args...]
+              Activation-side app config merges and data-directory provisioning. Run `nucleus utils configs --help` for verbs.
 
   dev-repos <verb> [args...]
               Activation-side dev checkout provisioning. Run `nucleus utils dev-repos --help` for verbs.
@@ -251,6 +256,52 @@ Arguments:
   <dir>       The directory holding the committed _nucleus* files, which are
               copied beside the generated ones. Check step 10 already proves
               them current, so this step never regenerates them.
+
+  -h|--help  Show usage.
+"""
+
+"""App config and data-directory help: every verb and its arguments."""
+CONFIGS = """usage: nucleus utils configs <verb> [args...]
+
+Activation-side app config merges and data-directory provisioning. Each verb
+replaces one script under src/scripts/configs/ and keeps that script's name, so
+an activation log line still names the step that ran.
+
+Verbs:
+  converge-toolchain-links <link-dir> <targets-json>
+              Point every link named in <targets-json> at its store path, and
+              remove every symlink in <link-dir> that the document no longer
+              names. A missing target, or a real file where a link belongs,
+              fails the step.
+
+  merge-obsidian <managed-json>
+              Merge the managed advanced settings into Obsidian's obsidian.json,
+              keeping the vault metadata Obsidian owns.
+
+  merge-picard <defaults-ini>
+              Upsert every key=<value> of the managed Picard INI document into
+              the user's Picard.ini, under the section it was declared in.
+
+  merge-qtpass <managed-json>
+              Write the managed QtPass settings into the macOS defaults domain,
+              or into the QSettings INI file on Linux.
+
+  merge-rimsort <managed-json>
+              Merge the managed instance keys into RimSort's settings.json, then
+              create the workshop folder and its appworkshop ACF file.
+
+  provision-data-directory <home> <manifest-json>
+              Create the dir, file, and symlink entries <manifest-json> declares
+              below <home>/data. An existing target is left alone, so the step
+              never deletes.
+
+  provision-steamcmd <steamcmd-store-path> <managed-json>
+              Link SteamCMD where RimSort's steamcmd_install_path expects it. An
+              empty path is a no-op, because the Windows host provisions it.
+
+Arguments:
+  Managed settings arrive as JSON or INI text, and paths are resolved here, so
+  no caller passes a jq, awk, or python3 binary any more.
 
   -h|--help  Show usage.
 """

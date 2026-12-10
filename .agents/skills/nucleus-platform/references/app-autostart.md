@@ -42,4 +42,4 @@ MacBook hides every icon by default, except the allow-list: Amphetamine (LSUIEle
 
 System items: Siri (`StatusMenuVisible`), Spotlight (`MenuItemHidden`, ByHost), Input Menu (`TextInputMenu.visible`), battery (`Battery = 12`, ByHost).
 
-Spacing `NSStatusItemSpacing` and `NSStatusItemSelectionPadding` take 0 minimum, falling back to 4 on overlap. The macOS 26 gate is `defaults write com.apple.controlcenter "NSStatusItem Visible <BundleID>"` via `menu-bar.sh`, and a no-op before Tahoe. No hide mechanism at all means `kind: "manual"`. ByHost plists go through `macos-console-user.sh` activation, never `system.defaults.CustomUserPreferences`.
+Spacing `NSStatusItemSpacing` and `NSStatusItemSelectionPadding` take 0 minimum, falling back to 4 on overlap. The macOS 26 gate is `defaults write com.apple.controlcenter "NSStatusItem Visible <BundleID>"` via `menu-bar.sh`, and a no-op before Tahoe. No hide mechanism at all means `kind: "manual"`. ByHost plists go through `nucleus_integrations.menu_bar`, which resolves the console user before running `defaults`, never `system.defaults.CustomUserPreferences`.

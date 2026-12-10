@@ -318,7 +318,7 @@ let
   # one exception: the WinGet SteamCMD package installs outside the
   # steamcmd_install_path RimSort reads, so src/nucleus_windows/winget_configuration.py provisions
   # the binary from Valve's CDN instead of a DSC resource (POSIX twin:
-  # src/scripts/configs/provision-steamcmd.sh).
+  # nucleus_utils.configs provision-steamcmd).
   # ref: allow-and-deny-lists.instructions.md#D8 -- tier 2, so the staleness
   #   guard below fails an exception that no longer holds.
   wingetDscExceptions = [ "Valve.SteamCMD" ];

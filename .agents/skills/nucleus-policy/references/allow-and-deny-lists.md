@@ -50,7 +50,7 @@ A new exclusion needs a category id, tier, and `# ref:`.
 | D3 | `supply-chain-hardening.instructions.md` | Allowlist (cross-ref) | — | External | See that file |
 | D4 | `tests/modules/posix-module-imports-tests.nix` | `hostScopedModules`: `security.nix` | T2 | `security.sudo` is NixOS-only, so the macOS-shared `posix/` aggregator cannot carry `security.nix`; the NixOS host imports it directly | Error if stale (`nix-tests`) |
 | D7 | `tests/modules/package-lists-tests.nix` | `wingetPinExceptions` | T3 | Ids the microsoft/winget-pkgs repository does not carry: msstore ids by design, plus any registry id with no manifest, each warned by the updater every run; verify msstore ids on Windows with `winget show <id> --source msstore` | Quarterly |
-| D8 | `tests/modules/package-lists-tests.nix` | `wingetDscExceptions`: `Valve.SteamCMD` | T2 | The WinGet SteamCMD package installs outside the `steamcmd_install_path` RimSort reads, so `src/nucleus_windows/winget_configuration.py` provisions the binary from Valve's CDN instead of a DSC resource (POSIX twin: `src/scripts/configs/provision-steamcmd.sh`) | Error if stale (`stale WinGet DSC exceptions`) |
+| D8 | `tests/modules/package-lists-tests.nix` | `wingetDscExceptions`: `Valve.SteamCMD` | T2 | The WinGet SteamCMD package installs outside the `steamcmd_install_path` RimSort reads, so `src/nucleus_windows/winget_configuration.py` provisions the binary from Valve's CDN instead of a DSC resource (POSIX twin: `nucleus utils configs provision-steamcmd`) | Error if stale (`stale WinGet DSC exceptions`) |
 
 ### Category E: upstream workarounds
 

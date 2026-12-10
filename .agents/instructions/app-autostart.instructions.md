@@ -10,6 +10,6 @@ One mechanism per app per host, ours rather than the app's: disable native auto-
 
 Registry kinds: `macos-launchagent`, `macos-system-extension`, `manual`, `nixos-xdg-desktop`, `windows-run-key`, `windows-startup-folder`. Platform-owned kinds carry platform prefixes; `autostartEnabled` is required for launched kinds and absent for `manual`. Converge with `autostart.sh`/`.ps1` and `src/nucleus_windows/user_state.py`; a new app must pass `verify`.
 
-`statusIcon` in `apps.json` is the single source for menu-bar icons, converged by `menu-bar.sh`/`.ps1` and `src/nucleus_windows/user_state.py`. MacBook hides icons by default except Amphetamine, Stats, Mounty, and OrbStack; system items have their own defaults and spacing uses 0 with fallback 4. ByHost plists go through `macos-console-user.sh`.
+`statusIcon` in `apps.json` is the single source for menu-bar icons, converged by `menu-bar.sh`/`.ps1` and `src/nucleus_windows/user_state.py`. MacBook hides icons by default except Amphetamine, Stats, Mounty, and OrbStack; system items have their own defaults and spacing uses 0 with fallback 4. ByHost plists go through `nucleus_integrations.menu_bar`, which resolves the console user before running `defaults`.
 
 Full tables and commands: `.agents/skills/nucleus-platform/references/app-autostart.md`.

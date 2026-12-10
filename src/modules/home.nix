@@ -274,11 +274,8 @@ in
     # stores. Merge writes the managed defaults into each store while
     # preserving any user-configured settings outside managed keys.
     home.activation.mergeQtpassIni = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-      "${activationBundle}/src/scripts/configs/merge-qtpass-ini.sh" \
-        "${pkgs.gawk}/bin/awk" \
-        ${lib.escapeShellArg qtpassModule.qtPassDarwinCommands} \
-        ${lib.escapeShellArg qtpassModule.qtPassPrimaryIniCommands} \
-        ${lib.escapeShellArg qtpassModule.qtPassSecondaryIniCommands}
+      "${nucleusApps.nucleus-utils}/bin/nucleus-utils" configs merge-qtpass \
+        ${lib.escapeShellArg qtpassModule.qtPassManagedSettingsJson}
     '';
 
     # The merge script takes the per-platform XCU path; Windows uses
@@ -310,10 +307,8 @@ in
     # writes reach the repo file. Merge applies managed defaults while
     # preserving all app-owned keys and sections.
     home.activation.mergePicardIni = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-      "${activationBundle}/src/scripts/configs/merge-picard-ini.sh" \
-        "${pkgs.gawk}/bin/awk" \
-        ${lib.escapeShellArg picardDefaultsIniText} \
-        ""
+      "${nucleusApps.nucleus-utils}/bin/nucleus-utils" configs merge-picard \
+        ${lib.escapeShellArg picardDefaultsIniText}
     '';
 
     # check-suppress:config-method: method 3 (merge) -- cannot use Method 1 (symlink) because Obsidian owns
@@ -322,8 +317,7 @@ in
     # mixing managed settings with runtime state that does not belong in the
     # repo. Merge preserves both managed and app-owned keys.
     home.activation.mergeObsidianJson = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-      "${activationBundle}/src/scripts/configs/merge-obsidian-json.sh" \
-        "${pkgs.python3}/bin/python3" \
+      "${nucleusApps.nucleus-utils}/bin/nucleus-utils" configs merge-obsidian \
         ${lib.escapeShellArg obsidianManagedSettingsJson}
     '';
 
@@ -333,15 +327,13 @@ in
     # mixing managed settings with runtime state that does not belong
     # in the repo.  Merge preserves both managed and app-owned keys.
     home.activation.mergeRimsortJson = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-      "${activationBundle}/src/scripts/configs/merge-rimsort-json.sh" \
-        "${pkgs.python3}/bin/python3" \
+      "${nucleusApps.nucleus-utils}/bin/nucleus-utils" configs merge-rimsort \
         ${lib.escapeShellArg rimsortManagedSettingsJson}
     '';
 
     # macOS links the store binary, NixOS the steam-run wrapper.
     home.activation.provisionSteamcmd = lib.hm.dag.entryAfter [ "mergeRimsortJson" ] ''
-      "${activationBundle}/src/scripts/configs/provision-steamcmd.sh" \
-        "${pkgs.python3}/bin/python3" \
+      "${nucleusApps.nucleus-utils}/bin/nucleus-utils" configs provision-steamcmd \
         "${pkgs.steamcmd}" \
         ${lib.escapeShellArg rimsortManagedSettingsJson}
     '';
@@ -442,10 +434,9 @@ in
 
     # Runs after linkGeneration so symlinks.json entries are not clobbered.
     home.activation.provisionDataDirectory = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-      "${activationBundle}/src/scripts/configs/provision-data-directory.sh" \
+      "${nucleusApps.nucleus-utils}/bin/nucleus-utils" configs provision-data-directory \
         "${config.home.homeDirectory}" \
-        ${lib.escapeShellArg (builtins.toJSON config.nucleus.dataDirectory.manifest)} \
-        "${pkgs.jq}/bin/jq"
+        ${lib.escapeShellArg (builtins.toJSON config.nucleus.dataDirectory.manifest)}
     '';
 
     home.activation.ensureRipGraveyard = lib.hm.dag.entryAfter [ "writeBoundary" ] ''

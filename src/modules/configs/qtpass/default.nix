@@ -1,6 +1,6 @@
 # QtPass settings baseline, shared across platforms unless the per-user overlay
-# overrides them. Returns the merged settings plus the command fragments that
-# apply them through `defaults` (macOS) or INI edits (Linux).
+# overrides them. Returns the merged settings, and the POSIX merge writes them
+# through `defaults` on macOS and the QSettings INI file on Linux.
 {
   lib,
   pkgs,
@@ -26,68 +26,16 @@ let
     passStore = "${lib.removeSuffix "/" passwordStoreDir}/";
   };
 
-  renderQtPassValue =
-    value:
-    if builtins.isBool value then
-      if value then "true" else "false"
-    else if builtins.isInt value then
-      toString value
-    else
-      value;
-
-  renderQtPassDefaultsCommand =
-    name: value:
-    let
-      renderedValue = renderQtPassValue value;
-      valueArg = lib.escapeShellArg renderedValue;
-      valueFlag =
-        if builtins.isBool value then
-          "-bool"
-        else if builtins.isInt value then
-          "-int"
-        else
-          "-string";
-    in
-    "/usr/bin/defaults write com.ijhack.QtPass ${name} ${valueFlag} ${valueArg}";
-
-  renderQtPassIniCommand =
-    confVar: name: value:
-    let
-      renderedValue = renderQtPassValue value;
-      valueArg =
-        if builtins.isString value then
-          ''"$(_escape_qsettings_ini_string ${lib.escapeShellArg renderedValue})"''
-        else
-          lib.escapeShellArg renderedValue;
-    in
-    ''_update_qtpass_ini_value "${confVar}" "${name}" ${valueArg}'';
-
-  qtPassDarwinCommands = builtins.concatStringsSep "\n" (
-    lib.mapAttrsToList renderQtPassDefaultsCommand qtPassManagedSettings
-  );
-
-  qtPassPrimaryIniCommands = builtins.concatStringsSep "\n" (
-    lib.mapAttrsToList (
-      name: value: renderQtPassIniCommand "$_primary_conf" name value
-    ) qtPassManagedSettings
-  );
-
-  qtPassSecondaryIniCommands = builtins.concatStringsSep "\n" (
-    lib.mapAttrsToList (
-      name: value: renderQtPassIniCommand "$_secondary_conf" name value
-    ) qtPassManagedSettings
-  );
+  # WHY JSON and not command fragments: the merge is one Python step now, so the
+  # settings cross the boundary as data. Generated `defaults` and shell command
+  # strings would put a second implementation of the platform branching in Nix.
+  qtPassManagedSettingsJson = builtins.toJSON qtPassManagedSettings;
 in
 {
   inherit
-    qtPassDarwinCommands
     qtPassDefaultSettings
     qtPassManagedSettings
+    qtPassManagedSettingsJson
     qtPassPlatformSettings
-    qtPassPrimaryIniCommands
-    qtPassSecondaryIniCommands
-    renderQtPassDefaultsCommand
-    renderQtPassIniCommand
-    renderQtPassValue
     ;
 }

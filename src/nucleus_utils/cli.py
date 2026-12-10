@@ -8,6 +8,7 @@ from nucleus import Invocation
 from nucleus_utils import (
     clipboard,
     completions,
+    configs,
     dev_repos,
     editors,
     harness,
@@ -35,6 +36,7 @@ type Handler = Callable[[tuple[str, ...]], int]
 _SUBCOMMANDS: Mapping[str, Handler] = MappingProxyType(
     {
         "copy-to-clipboard": clipboard.run,
+        "configs": configs.run,
         "dev-repos": dev_repos.run,
         "editors": editors.run,
         "harness": harness.run,

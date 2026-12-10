@@ -43,7 +43,7 @@ Standalone store executables (launchd, systemd, cron) use `pkgs.writeShellScript
 
 ## Script conventions
 
-Start with `set -euo pipefail` except where failure is the point. Hard-error on required-op failure (`die`/`error` then `exit 1`, PowerShell `Write-NucleusError` then `throw`); `warn` and continue is banned for required work (`output-handling.instructions.md`). Always define `SCRIPT_DIR`; never reference `$REPO_ROOT`, `${repoRoot}`, or a hardcoded path at runtime. Prefix variables per script (`_mqi_` for merge-qtpass-ini). No `main()`; scripts run top to bottom. The bundle rewrites `#!/usr/bin/env bash` to pinned bash; repo copies keep the env shebang for direct invocation.
+Start with `set -euo pipefail` except where failure is the point. Hard-error on required-op failure (`die`/`error` then `exit 1`, PowerShell `Write-NucleusError` then `throw`); `warn` and continue is banned for required work (`output-handling.instructions.md`). Always define `SCRIPT_DIR`; never reference `$REPO_ROOT`, `${repoRoot}`, or a hardcoded path at runtime. Prefix variables per script (`_erg_` for ensure-rip-graveyard). No `main()`; scripts run top to bottom. The bundle rewrites `#!/usr/bin/env bash` to pinned bash; repo copies keep the env shebang for direct invocation.
 
 ## Prohibited patterns
 
