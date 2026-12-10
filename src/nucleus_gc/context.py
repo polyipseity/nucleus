@@ -175,9 +175,9 @@ def system_log_dir(root: Path) -> Path:
 def _registry_log_root(root: Path, field: str) -> Path:
     """Return the registry's ``field`` for this host.
 
-    WHY only ``logDir`` expands ``~``: ``nucleus_log_path_from_json`` expands the
-    USER template and prints the SYSTEM template verbatim, because every SYSTEM
-    template is already absolute.
+    WHY only ``logDir`` expands ``~``: the shell reader this replaced expanded
+    only the USER template and printed the SYSTEM template verbatim, because
+    every SYSTEM template is already absolute.
     """
     entry = _object(services_document(root).get("$logging"))
     if entry is None:

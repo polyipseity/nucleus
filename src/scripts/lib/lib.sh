@@ -389,29 +389,11 @@ nucleus_services_json_path() {
   printf '%s\n' "$_nsjp_repo/src/modules/services.json"
 }
 
-nucleus_expand_log_path() {
-  _nelp_path="$1"
-  case "$_nelp_path" in
-  '~')
-    printf '%s\n' "${HOME}"
-    ;;
-  '~'/*)
-    _nelp_suffix="${_nelp_path#\~/}"
-    printf '%s\n' "${HOME}/${_nelp_suffix}"
-    ;;
-  *)
-    printf '%s\n' "$_nelp_path"
-    ;;
-  esac
-}
-
+# The SYSTEM template is the only one the shell still reads; nucleus-logs and
+# the other Python commands resolve both roots from services.json themselves.
 nucleus_log_path_from_json() {
   _nlpfj_field="$1"
 
-  if [ "$_nlpfj_field" = logDir ] && [ -n "${NUCLEUS_LOG_DIR:-}" ]; then
-    printf '%s\n' "$NUCLEUS_LOG_DIR"
-    return 0
-  fi
   if [ "$_nlpfj_field" = systemLogDir ] && [ -n "${NUCLEUS_SYSTEM_LOG_DIR:-}" ]; then
     printf '%s\n' "$NUCLEUS_SYSTEM_LOG_DIR"
     return 0
@@ -422,12 +404,7 @@ nucleus_log_path_from_json() {
   _nlpfj_host="$(resolve_nucleus_host)"
   _nlpfj_template="$(jq -r --arg h "$_nlpfj_host" --arg f "$_nlpfj_field" '.["$logging"][$h][$f] // empty' "$_nlpfj_json")"
   [ -n "$_nlpfj_template" ] || return 1
-
-  if [ "$_nlpfj_field" = logDir ]; then
-    nucleus_expand_log_path "$_nlpfj_template"
-  else
-    printf '%s\n' "$_nlpfj_template"
-  fi
+  printf '%s\n' "$_nlpfj_template"
 }
 
 nucleus_system_log_dir() {
