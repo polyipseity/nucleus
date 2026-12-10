@@ -10,8 +10,6 @@ SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)"
 bash_guard_require 5 1 sync-clawhub-skills
 # shellcheck source=../lib/lib.sh
 . "$SCRIPT_DIR/../lib/lib.sh"
-# shellcheck source=../lib/symlink-hardening.sh
-. "$SCRIPT_DIR/../lib/symlink-hardening.sh"
 
 _scs_jq_bin="$1"
 _scs_path_prepend="$2"

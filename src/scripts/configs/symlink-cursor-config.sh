@@ -9,12 +9,12 @@ SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)"
 . "$SCRIPT_DIR/../lib/bash-guard.sh"
 bash_guard_require 5 1 symlink-cursor-config
 . "$SCRIPT_DIR/../lib/lib.sh"
-. "$SCRIPT_DIR/../lib/symlink-hardening.sh"
 . "$SCRIPT_DIR/../lib/resolve-user-config.sh"
 . "$SCRIPT_DIR/../lib/symlink-convergence.sh"
 
 _scc_repo_root="$1"
 _scc_username="$2"
+_scc_nucleus_utils="$3"
 # Skip exporting NUCLEUS_REPO_ROOT when the path is a Nix store snapshot;
 # derive_repo_root() will fall back to the system repo-root file silently.
 if [ -n "$_scc_repo_root" ] && case "$_scc_repo_root" in /nix/store/*) false ;; *) true ;; esac then
@@ -68,14 +68,14 @@ _scc_converge_mapped_file_symlinks() {
         if [ "$(readlink "$_cms_link")" = "$_cms_source" ]; then
           continue
         fi
-        _nucleus_unprotect_symlink "$_scc_label" "$_cms_link"
+        "$_scc_nucleus_utils" symlinks unprotect "$_scc_label" "$_cms_link"
         rm "$_cms_link"
       elif [ -e "$_cms_link" ]; then
         error -l "$_scc_label" "$_cms_link is not a managed symlink — remove it and re-run apply."
         exit 1
       fi
       ln -s "$_cms_source" "$_cms_link"
-      _nucleus_protect_symlink "$_scc_label" "$_cms_link"
+      "$_scc_nucleus_utils" symlinks protect "$_scc_label" "$_cms_link"
       say -l "$_scc_label" "linked $_cms_link -> $_cms_source"
     done
   fi
@@ -86,7 +86,7 @@ _scc_converge_mapped_file_symlinks() {
       case "$_cms_ctarget" in
       "$_cms_source_dir"/*"$_cms_source_suffix")
         if [ ! -f "$_cms_ctarget" ]; then
-          _nucleus_unprotect_symlink "$_scc_label" "$_cms_candidate"
+          "$_scc_nucleus_utils" symlinks unprotect "$_scc_label" "$_cms_candidate"
           rm "$_cms_candidate"
           say -l "$_scc_label" "removed stale symlink $(basename "$_cms_candidate") (source removed)"
         fi
@@ -104,14 +104,14 @@ _scc_converge_folder_symlink() {
     if [ "$(readlink "$_cfs_link")" = "$_cfs_target" ]; then
       return 0
     fi
-    _nucleus_unprotect_symlink "$_scc_label" "$_cfs_link"
+    "$_scc_nucleus_utils" symlinks unprotect "$_scc_label" "$_cfs_link"
     rm "$_cfs_link"
   elif [ -e "$_cfs_link" ]; then
     error -l "$_scc_label" "$_cfs_link is not a managed symlink — remove it and re-run apply."
     exit 1
   fi
   ln -s "$_cfs_target" "$_cfs_link"
-  _nucleus_protect_symlink "$_scc_label" "$_cfs_link"
+  "$_scc_nucleus_utils" symlinks protect "$_scc_label" "$_cfs_link"
   say -l "$_scc_label" "linked $_cfs_link -> $_cfs_target"
 }
 
@@ -134,9 +134,11 @@ _scc_converge_mapped_file_symlinks \
 # places in the IDE User dir instead.
 _scc_overlay_skip_names="rules agents commands skills settings.json"
 _nucleus_remove_stale_merged_symlinks \
+  "$_scc_nucleus_utils" \
   "$_scc_cursor_dir" "$_scc_username" "cursor" "$_scc_label" "$_scc_overlay_skip_names"
 
 _nucleus_converge_merged_config_symlinks \
+  "$_scc_nucleus_utils" \
   "$_scc_username" "cursor" "$_scc_cursor_dir" "$_scc_label" \
   "" "-e" \
   "is not a managed symlink — merge any wanted content into the source entry and remove it, then re-run apply." \
@@ -158,4 +160,4 @@ Linux)
 esac
 _scc_ide_settings="$(resolve_user_config_file "$_scc_username" "cursor" "settings.json")"
 # check-suppress:config-method: method 1 (writable symlink) -- repo changes take effect without rebuild.
-ensure_file_symlink "$_scc_ide_settings" "$_scc_ide_user_dir/settings.json"
+"$_scc_nucleus_utils" symlinks ensure "$_scc_label" "$_scc_ide_settings" "$_scc_ide_user_dir/settings.json"

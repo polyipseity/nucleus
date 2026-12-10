@@ -143,14 +143,18 @@ in
     # skills/ is excluded because installAgentSkills manages it, so fetched
     # ClawHub downloads land in a real, untracked directory.
     symlinkAgentConfig = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-      "${activationBundle}/src/scripts/agents/symlink-agent-config.sh" "${repoRoot}" "${effectiveUsername}"
+      "${activationBundle}/src/scripts/agents/symlink-agent-config.sh" \
+        "${repoRoot}" "${effectiveUsername}" \
+        "${nucleusApps.nucleus-utils}/bin/nucleus-utils"
     '';
 
     # The skills/ tree is a real directory, so bundled per-skill symlinks can
     # coexist with fetched real dirs and ClawHub writes never land in the tracked
     # repo tree. A name collision with a fetched skill fails fast.
     installAgentSkills = lib.hm.dag.entryAfter [ "symlinkAgentConfig" ] ''
-      "${activationBundle}/src/scripts/agents/install-agent-skills.sh" "${repoRoot}" "${effectiveUsername}"
+      "${activationBundle}/src/scripts/agents/install-agent-skills.sh" \
+        "${repoRoot}" "${effectiveUsername}" "" \
+        "${nucleusApps.nucleus-utils}/bin/nucleus-utils"
     '';
 
     # The writing-lint skill needs corpora/cmudict under NLTK_DATA. The script
@@ -265,7 +269,8 @@ in
         ''
           "${activationBundle}/src/scripts/agents/install-agent-skills.sh" \
             "${repoRoot}" "${effectiveUsername}" \
-            "${superpowersSrc}/skills"
+            "${superpowersSrc}/skills" \
+            "${nucleusApps.nucleus-utils}/bin/nucleus-utils"
         '';
 
     # OpenCode is not installed on every host, so this step is best-effort.

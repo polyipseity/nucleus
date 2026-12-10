@@ -4,6 +4,7 @@
 {
   config,
   lib,
+  nucleusApps,
   pkgs,
   repoRoot,
   managedUsername ? null,
@@ -37,7 +38,9 @@ in
           "installAgentSkills"
         ]
         ''
-          "${activationBundle}/src/scripts/configs/symlink-cursor-config.sh" "${repoRoot}" "${effectiveUsername}"
+          "${activationBundle}/src/scripts/configs/symlink-cursor-config.sh" \
+            "${repoRoot}" "${effectiveUsername}" \
+            "${nucleusApps.nucleus-utils}/bin/nucleus-utils"
         '';
   };
 }

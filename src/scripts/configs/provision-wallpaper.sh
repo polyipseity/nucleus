@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Self-contained wallpaper provisioning script.
-# CLI args: is_darwin pictures_dir desktoppr_bin coreutils_bin current_user sops_symlink_path wallpaper_items_json jq_bin converge_python_bin
+# CLI args: is_darwin pictures_dir desktoppr_bin coreutils_bin current_user sops_symlink_path wallpaper_items_json jq_bin converge_python_bin nucleus_utils_bin
 set -eu
 
 SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)"
@@ -26,6 +26,7 @@ _coreutils_bin="$4"
 _current_user="$5"
 _sops_symlink_path="$6"
 _converge_python_bin="$9"
+_nucleus_utils="${10}"
 
 lock_wallpaper_dir() {
   if [ "$_is_darwin" -ne 1 ]; then
@@ -144,8 +145,6 @@ wallpaper_provision_symlink_unencrypted() {
   _script_dir="$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
   # shellcheck source=../lib/resolve-user-config.sh
   . "$_script_dir/../lib/resolve-user-config.sh"
-  # shellcheck source=../lib/symlink-hardening.sh
-  . "$_script_dir/../lib/symlink-hardening.sh"
 
   while IFS= read -r _fileName; do
     [ -n "$_fileName" ] || continue
@@ -157,7 +156,7 @@ wallpaper_provision_symlink_unencrypted() {
       fail_wallpaper_provision "refusing to write wallpaper outside $_pictures_dir: $_targetFile"
       ;;
     esac
-    ensure_file_symlink "$_sourcePath" "$_targetFile"
+    "$_nucleus_utils" symlinks ensure "provision-wallpaper" "$_sourcePath" "$_targetFile"
   done < <(list_wallpaper_unencrypted_files "$_current_user")
 }
 
@@ -167,8 +166,6 @@ wallpaper_post_copy_teardown() {
   _script_dir="$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
   # shellcheck source=../lib/resolve-user-config.sh
   . "$_script_dir/../lib/resolve-user-config.sh"
-  # shellcheck source=../lib/symlink-hardening.sh
-  . "$_script_dir/../lib/symlink-hardening.sh"
 
   # WHY: an unresolvable overlay is indistinguishable from a removed overlay
   # entry in the loop below, which deletes decrypted wallpapers. Refuse to run
@@ -183,7 +180,7 @@ wallpaper_post_copy_teardown() {
     baseName="$(basename "$decryptedFile")"
     if [ -L "$decryptedFile" ]; then
       if ! resolve_wallpaper_unencrypted_file "$_current_user" "$baseName" >/dev/null 2>&1; then
-        _nucleus_unprotect_symlink "provision-wallpaper" "$decryptedFile"
+        "$_nucleus_utils" symlinks unprotect "provision-wallpaper" "$decryptedFile"
         rm -f "$decryptedFile"
         say "removed stale wallpaper symlink $baseName (no matching overlay source)."
       fi

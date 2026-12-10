@@ -4,9 +4,9 @@
 anything links into them, and ``write-method1-manifest`` publishes the plain file
 check step 13 reads back. ``finalize`` and ``provision`` are the two passes
 around ``linkGeneration`` for the deployed manifest, ``manage`` applies the
-out-of-store rows, and ``seed-writable`` points a method-1 link at the live
-checkout. The JSON every verb takes is parsed here, so no call site passes
-``jq`` any more.
+out-of-store rows, ``ensure`` points one link at an absolute source, and
+``seed-writable`` points a method-1 link at the live checkout. The JSON every
+verb takes is parsed here, so no call site passes ``jq`` any more.
 """
 
 import os
@@ -25,6 +25,7 @@ from nucleus.core.symlinks import (
     Method1ManifestError,
     SymlinkFlagError,
     ensure_link_parents,
+    ensure_symlink,
     finalize_managed_links,
     manage_paths,
     protect_symlink,
@@ -50,6 +51,8 @@ def run(args: tuple[str, ...]) -> int:
         return 0
     verb = args[0]
     rest = args[1:]
+    if verb == "ensure":
+        return _ensure(rest)
     if verb == "ensure-link-parents":
         return _ensure_link_parents(rest)
     if verb == "finalize":
@@ -69,6 +72,20 @@ def run(args: tuple[str, ...]) -> int:
     error(f"unknown verb: {verb}")
     sys.stderr.write(usage.SYMLINKS)
     return 1
+
+
+def _ensure(args: tuple[str, ...]) -> int:
+    """Point one link at an absolute source and protect it on Darwin."""
+    if len(args) != 3:
+        sys.stderr.write(usage.SYMLINKS)
+        return 1
+    context, source, link = args
+    try:
+        ensure_symlink(context, Path(source), Path(link))
+    except (ManagedSymlinkError, SymlinkFlagError) as cause:
+        error(str(cause))
+        return 1
+    return 0
 
 
 def _ensure_link_parents(args: tuple[str, ...]) -> int:

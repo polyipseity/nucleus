@@ -10,14 +10,13 @@ SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)"
 bash_guard_require 5 1 install-agent-skills
 # shellcheck source=../lib/lib.sh
 . "$SCRIPT_DIR/../lib/lib.sh"
-# shellcheck source=../lib/symlink-hardening.sh
-. "$SCRIPT_DIR/../lib/symlink-hardening.sh"
 . "$SCRIPT_DIR/../lib/symlink-convergence.sh"
 . "$SCRIPT_DIR/../lib/resolve-user-config.sh"
 
 _ask_repo_root="$1"
 _ask_username="$2"
 _ask_extra_skills_source="${3:-}"
+_ask_nucleus_utils="$4"
 # Do not export NUCLEUS_REPO_ROOT when the path is a Nix store snapshot;
 # derive_repo_root() falls back to the system repo-root file silently.
 if [ -n "$_ask_repo_root" ] && case "$_ask_repo_root" in /nix/store/*) false ;; *) true ;; esac then
@@ -39,9 +38,11 @@ if [ ! -d "$_ask_skills_dir" ]; then
 fi
 
 _nucleus_remove_stale_symlinks \
+  "$_ask_nucleus_utils" \
   "$_ask_skills_dir" "$_ask_skills_source" "skills" ""
 
 _nucleus_converge_symlinks \
+  "$_ask_nucleus_utils" \
   "$_ask_skills_source" "$_ask_skills_dir" "skills" \
   "-type d" "-d" \
   "is a real directory — if it is a fetched ClawHub download for a skill that has been re-committed, remove it and re-run apply." \
@@ -51,6 +52,7 @@ _nucleus_converge_symlinks \
 # other externally fetched skills.
 if [ -n "$_ask_extra_skills_source" ] && [ -d "$_ask_extra_skills_source" ]; then
   _nucleus_converge_symlinks \
+    "$_ask_nucleus_utils" \
     "$_ask_extra_skills_source" "$_ask_skills_dir" "skills" \
     "-type d" "-d" \
     "is a real directory — if it is a fetched skill that has been re-committed, remove it and re-run apply." \

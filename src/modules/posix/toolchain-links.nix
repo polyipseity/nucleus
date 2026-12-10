@@ -10,6 +10,7 @@
   lib,
   pkgs,
   hostName,
+  nucleusApps,
   ...
 }:
 let
@@ -24,7 +25,8 @@ let
     "${activationBundle}/src/scripts/configs/converge-toolchain-links.sh" \
       "${pkgs.jq}/bin/jq" \
       "${toolchainLinks.linkDirFor hostName}" \
-      '${targetsJson}'
+      '${targetsJson}' \
+      "${nucleusApps.nucleus-utils}/bin/nucleus-utils"
   '';
 in
 {

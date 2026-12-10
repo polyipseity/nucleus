@@ -8,10 +8,11 @@
 # interpolated by the calling module, which keeps them alive in the system
 # closure for as long as the links reference them.
 #
-# Usage: converge-toolchain-links.sh <jq-bin> <link-dir> <targets-json>
-#   <jq-bin>        Store path to the jq binary (activation PATH is isolated).
-#   <link-dir>      Absolute directory holding the toolchain symlinks.
-#   <targets-json>  JSON object mapping link name -> store target path.
+# Usage: converge-toolchain-links.sh <jq-bin> <link-dir> <targets-json> <nucleus-utils-bin>
+#   <jq-bin>              Store path to the jq binary (activation PATH is isolated).
+#   <link-dir>            Absolute directory holding the toolchain symlinks.
+#   <targets-json>        JSON object mapping link name -> store target path.
+#   <nucleus-utils-bin>   Store path to nucleus-utils, which holds the flag verbs.
 #
 # Exits non-zero on any conflict (a real file where a link belongs, a missing
 # target, an unprotect/protect failure); it never warns past a broken apply.
@@ -23,16 +24,15 @@ SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)"
 bash_guard_require 5 1 converge-toolchain-links
 # shellcheck source=../lib/lib.sh
 . "$SCRIPT_DIR/../lib/lib.sh"
-# shellcheck source=../lib/symlink-hardening.sh
-. "$SCRIPT_DIR/../lib/symlink-hardening.sh"
 
-if [ "$#" -ne 3 ]; then
-  die "usage: $(basename "$0") <jq-bin> <link-dir> <targets-json>"
+if [ "$#" -ne 4 ]; then
+  die "usage: $(basename "$0") <jq-bin> <link-dir> <targets-json> <nucleus-utils-bin>"
 fi
 
 _cts_jq_bin="$1"
 _cts_link_dir="$2"
 _cts_targets_json="$3"
+_cts_nucleus_utils="$4"
 
 mkdir -p "$_cts_link_dir"
 
@@ -56,10 +56,10 @@ while IFS=$'\t' read -r _cts_name _cts_target; do
     die "$_cts_link exists and is not a symlink; refusing to clobber it"
   fi
   # The stale link may be immutable from the previous apply's protect pass.
-  _nucleus_unprotect_symlink "toolchains" "$_cts_link"
+  "$_cts_nucleus_utils" symlinks unprotect "toolchains" "$_cts_link"
   rm -f "$_cts_link"
   ln -s "$_cts_target" "$_cts_link"
-  _nucleus_protect_symlink "toolchains" "$_cts_link"
+  "$_cts_nucleus_utils" symlinks protect "toolchains" "$_cts_link"
   echo "toolchains: linked $_cts_link -> $_cts_target"
   _cts_valid_names="$_cts_valid_names $_cts_name"
 done < <("$_cts_jq_bin" -r 'to_entries[] | "\(.key)\t\(.value)"' <<<"$_cts_targets_json")
@@ -71,7 +71,7 @@ find "$_cts_link_dir" -mindepth 1 -maxdepth 1 -type l | while IFS= read -r _cts_
   case " $_cts_valid_names " in
   *" $_cts_cname "*) continue ;;
   esac
-  _nucleus_unprotect_symlink "toolchains" "$_cts_candidate"
+  "$_cts_nucleus_utils" symlinks unprotect "toolchains" "$_cts_candidate"
   rm "$_cts_candidate"
   echo "toolchains: removed stale symlink $_cts_cname (no longer declared)"
 done

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # VS Code extension bridge activation.
+# Needs the nucleus-utils binary from its last argument for the symlinks verbs.
 
 set -euo pipefail
 
@@ -8,9 +9,9 @@ SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)"
 . "$SCRIPT_DIR/../lib/bash-guard.sh"
 bash_guard_require 5 1 bridge-vscode-extensions
 . "$SCRIPT_DIR/../lib/lib.sh"
-. "$SCRIPT_DIR/../lib/symlink-hardening.sh"
 
 _extension_store="$1"
+_sed_nucleus_utils="$2"
 source_extensions="$_extension_store/share/vscode/extensions"
 stable_extensions="$HOME/.vscode/extensions"
 insiders_extensions="$HOME/.vscode-insiders/extensions"
@@ -40,7 +41,7 @@ setup_extension_dir() {
     if [ -L "$_sed_link" ]; then
       # Correct symlink → no-op; wrong target (e.g. after store upgrade) → replace.
       [ "$(readlink "$_sed_link")" = "$_sed_src" ] && continue
-      _nucleus_unprotect_symlink "VS Code" "$_sed_link"
+      "$_sed_nucleus_utils" symlinks unprotect "VS Code" "$_sed_link"
       rm "$_sed_link"
     elif [ -e "$_sed_link" ]; then
       # Non-symlink entry (user-installed extension): leave untouched.
@@ -48,7 +49,7 @@ setup_extension_dir() {
     fi
 
     ln -s "$_sed_src" "$_sed_link"
-    _nucleus_protect_symlink "VS Code" "$_sed_link"
+    "$_sed_nucleus_utils" symlinks protect "VS Code" "$_sed_link"
   done
 
   # Prune everything outside the Nix-managed set. A bare-star glob (no
@@ -58,7 +59,7 @@ setup_extension_dir() {
     _sed_ext_name="${_sed_existing##*/}"
     [ -e "$source_extensions/$_sed_ext_name" ] && continue
     if [ -L "$_sed_existing" ]; then
-      _nucleus_unprotect_symlink "VS Code" "$_sed_existing"
+      "$_sed_nucleus_utils" symlinks unprotect "VS Code" "$_sed_existing"
     fi
     rm -rf "$_sed_existing"
   done

@@ -167,7 +167,8 @@ in
     "${activationBundle}/src/scripts/configs/converge-toolchain-links.sh" \
       "${pkgs.jq}/bin/jq" \
       "${toString (toolchainLinks.linkDirFor "MacBook")}" \
-      '${toolchainTargetsJson}'
+      '${toolchainTargetsJson}' \
+      "${nucleusApps.nucleus-utils}/bin/nucleus-utils"
 
     # ---- provision-homebrew-gcc16 (pre-homebrew) ---------------------------------
     # WHY Homebrew 7 compiler selection (clang, then gcc 8..16) rejects clang here because

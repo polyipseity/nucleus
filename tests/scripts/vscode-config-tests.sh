@@ -22,6 +22,20 @@ readonly VSCODE_CHAT_LM_REPO
 JQ_BIN="$(command -v jq)"
 readonly JQ_BIN
 
+# The script runs the checked-in symlinks verbs, and a checkout has no
+# nucleus-utils wrapper, so the suite hands it a shim over the same driver
+# test-lib's nucleus_command uses.
+STUB_DIR="$(mktemp -d)"
+readonly STUB_DIR
+trap 'rm -rf "$STUB_DIR"' EXIT
+NUCLEUS_UTILS="$STUB_DIR/nucleus-utils"
+readonly NUCLEUS_UTILS
+{
+  printf '#!/usr/bin/env bash\nexec python3 -c %q %q utils "$@"\n' \
+    "$_NUCLEUS_TEST_COMMAND_DRIVER" "$_NUCLEUS_TEST_SRC"
+} >"$NUCLEUS_UTILS"
+chmod +x "$NUCLEUS_UTILS"
+
 # The script sets immutable flags (uchg on macOS, chattr +i on Linux) on the
 # symlinks it creates, so plain rm -rf fails on macOS. Clear the flags first.
 # shellcheck disable=SC2329 # reason: invoked via trap RETURN, not directly
@@ -49,7 +63,8 @@ run_vscode_config() {
     "$base/insiders" \
     "keybindings.MacBook.json" \
     "chatLanguageModels.MacBook.json" \
-    "$JQ_BIN"
+    "$JQ_BIN" \
+    "$NUCLEUS_UTILS"
 }
 
 assert_valid_json() {

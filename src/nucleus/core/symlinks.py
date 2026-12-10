@@ -13,15 +13,19 @@ directory entries one level and inspects file entries directly.
 
 Delete protection is the peer of those two jobs: a managed link whose target is
 wrong is replaced by clearing ``uchg`` on Darwin, and a link that was just
-created is protected by setting it. Linux has no user-scope equivalent, which is
-the policy ``src/scripts/lib/symlink-hardening.sh`` documents for the shell call
-sites that still source it, so the Linux arms here stay empty for the same
-reason it does there.
+created is protected by setting it. The Linux arms stay empty on purpose:
+``chattr`` needs CAP_LINUX_IMMUTABLE, which a login-user activation does not
+have, and nucleus does not ship e2fsprogs on that PATH, so the call would fail
+EPERM and abort every NixOS apply. NixOS enforces the same contract by detection
+instead, with check step 13 failing when a managed symlink does not resolve into
+the live repo and ``home.activation.verifyManagedSymlinkPaths`` failing when a
+seeded path is missing. macOS keeps prevention through ``uchg``.
 
 The activation's out-of-store passes live here too: the manifest rows an apply
 protects, unprotects, and verifies, the link list it clears before
-``linkGeneration`` and hardens after it, and the method-1 seed that points a
-writable link at the live checkout.
+``linkGeneration`` and hardens after it, and the two link creators, the one
+pointing a link at an absolute target for the editor and wallpaper bridges and
+the method-1 seed pointing a writable link at the live checkout.
 """
 
 import sys
@@ -40,6 +44,7 @@ __all__ = (
     "Method1ManifestError",
     "SymlinkFlagError",
     "ensure_link_parents",
+    "ensure_symlink",
     "finalize_managed_links",
     "manage_paths",
     "protect_symlink",
@@ -265,6 +270,50 @@ def verify_managed_paths(context: str, rows: Sequence[ManagedPath]) -> None:
         )
 
 
+def _place_link(context: str, source: Path, link: Path) -> bool:
+    """Make ``link`` point at ``source`` and report whether it wrote the link.
+
+    A link that already points at ``source`` is left untouched, so ``False``
+    means an unchanged apply wrote nothing. A stale link is unprotected before
+    it is removed, because a previous pass may have made it immutable. A real
+    file or directory at ``link`` is not recoverable by an apply, so it is an
+    error rather than a replacement.
+
+    Raises:
+        ManagedSymlinkError: When ``link`` exists and is not a symlink.
+        SymlinkFlagError: When clearing a stale link's flag is refused.
+    """
+    if link.is_symlink():
+        if str(link.readlink()) == str(source):
+            return False
+        unprotect_symlink(context, link)
+        link.unlink()
+    elif link.exists():
+        raise ManagedSymlinkError(
+            f"{link} exists and is not a symlink; fix manually and re-apply"
+        )
+    fs.ensure_dir(link.parent)
+    link.symlink_to(source)
+    return True
+
+
+def ensure_symlink(context: str, source: Path, link: Path) -> None:
+    """Point ``link`` at the absolute ``source`` and protect the new link.
+
+    This is the absolute-target form of :func:`seed_writable_symlink`: the
+    editor and wallpaper bridges link straight at a source they already
+    resolved, while the method-1 seed resolves its source from the live
+    checkout and leaves the link writable. An unprotected link is what an
+    application writes through, so only this form hardens.
+
+    Raises:
+        ManagedSymlinkError: When ``link`` exists and is not a symlink.
+        SymlinkFlagError: When a flag change is refused.
+    """
+    if _place_link(context, source, link):
+        protect_symlink(context, link)
+
+
 def seed_writable_symlink(target: Path, repo_relative: str, host: str) -> None:
     """Point ``target`` at ``repo_relative`` inside the live checkout.
 
@@ -293,14 +342,4 @@ def seed_writable_symlink(target: Path, repo_relative: str, host: str) -> None:
         raise ManagedSymlinkError(
             f"source path does not exist: {source} (repo-rel-path: {repo_relative})"
         )
-    fs.ensure_dir(target.parent)
-    if target.is_symlink():
-        if str(target.readlink()) == str(source):
-            return
-        unprotect_symlink(host or _SEED_LABEL, target)
-        target.unlink()
-    elif target.exists():
-        raise ManagedSymlinkError(
-            f"{target} exists and is not a symlink; fix manually and re-apply"
-        )
-    target.symlink_to(source)
+    _place_link(host or _SEED_LABEL, source, target)

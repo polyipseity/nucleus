@@ -109,6 +109,11 @@ SYMLINKS = """usage: nucleus utils symlinks <verb> [args...]
 Activation-side symlink bookkeeping.
 
 Verbs:
+  ensure <context> <source> <link>
+              Point <link> at the absolute <source>, replacing a stale link and
+              never clobbering a real file. The new link is protected on Darwin.
+              The editor and wallpaper bridges run it after resolving a source.
+
   ensure-link-parents <manifest> <paths-json>
               Create the manifest's directory and the parent directory of every
               link path in the JSON array. Activation runs it before linkGeneration.

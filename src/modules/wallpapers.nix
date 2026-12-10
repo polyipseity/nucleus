@@ -6,6 +6,7 @@
 {
   config,
   lib,
+  nucleusApps,
   pkgs,
   users ? { },
   ...
@@ -109,6 +110,7 @@ in
         )
       }' \
       "${pkgs.jq}/bin/jq" \
-      "${pkgs.python3}/bin/python3"
+      "${pkgs.python3}/bin/python3" \
+      "${nucleusApps.nucleus-utils}/bin/nucleus-utils"
   '';
 }

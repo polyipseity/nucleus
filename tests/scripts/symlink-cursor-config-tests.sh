@@ -14,6 +14,20 @@ SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)"
 SYMLINK_CURSOR_CONFIG="$REAL_REPO_ROOT/src/scripts/configs/symlink-cursor-config.sh"
 readonly SYMLINK_CURSOR_CONFIG
 
+# The script runs the checked-in symlinks verbs, and a checkout has no
+# nucleus-utils wrapper, so the suite hands it a shim over the same driver
+# test-lib's nucleus_command uses.
+STUB_DIR="$(mktemp -d)"
+readonly STUB_DIR
+trap 'rm -rf "$STUB_DIR"' EXIT
+NUCLEUS_UTILS="$STUB_DIR/nucleus-utils"
+readonly NUCLEUS_UTILS
+{
+  printf '#!/usr/bin/env bash\nexec python3 -c %q %q utils "$@"\n' \
+    "$_NUCLEUS_TEST_COMMAND_DRIVER" "$_NUCLEUS_TEST_SRC"
+} >"$NUCLEUS_UTILS"
+chmod +x "$NUCLEUS_UTILS"
+
 test_ide_settings_symlink_and_overlay_skip() {
   local ide_user_dir expected_ide_settings
   _scc_test_home="$(mktemp -d)"
@@ -40,7 +54,8 @@ test_ide_settings_symlink_and_overlay_skip() {
     ;;
   esac
 
-  HOME="$_scc_test_home" "$SYMLINK_CURSOR_CONFIG" "$FIXTURE_REPO_ROOT" "$FIXTURE_USERNAME"
+  HOME="$_scc_test_home" "$SYMLINK_CURSOR_CONFIG" \
+    "$FIXTURE_REPO_ROOT" "$FIXTURE_USERNAME" "$NUCLEUS_UTILS"
 
   expected_ide_settings="$FIXTURE_REPO_ROOT/src/users/default/cursor/settings.json"
   if [ ! -L "$ide_user_dir/settings.json" ]; then

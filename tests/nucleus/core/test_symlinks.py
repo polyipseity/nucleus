@@ -422,3 +422,94 @@ def test_seed_writable_symlink_refuses_an_absolute_repo_relative_path(
         symlinks.ManagedSymlinkError, match="repo-rel-path must be relative"
     ):
         symlinks.seed_writable_symlink(tmp_path / "target", "/etc/passwd", "host")
+
+
+def test_ensure_symlink_links_an_absolute_source_and_protects_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The editor bridge links at a resolved source and hardens the new link."""
+    calls: list[tuple[str, ...]] = []
+    monkeypatch.setattr(symlinks.sys, "platform", "darwin")
+    monkeypatch.setattr(symlinks.process, "run", _recorder(calls, ok=True))
+    source = tmp_path / "repo" / "settings.json"
+    source.parent.mkdir(parents=True)
+    source.write_text("{}", encoding="utf-8")
+    link = tmp_path / "user" / "settings.json"
+
+    symlinks.ensure_symlink("VS Code", source, link)
+
+    assert link.readlink() == source
+    assert calls == [("/usr/bin/chflags", "-h", "uchg", str(link))]
+
+
+def test_ensure_symlink_leaves_a_correct_link_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An unchanged apply spawns no tool and rewrites nothing."""
+    calls: list[tuple[str, ...]] = []
+    monkeypatch.setattr(symlinks.sys, "platform", "darwin")
+    monkeypatch.setattr(symlinks.process, "run", _recorder(calls, ok=True))
+    source = tmp_path / "source"
+    source.write_text("x", encoding="utf-8")
+    link = tmp_path / "link"
+    link.symlink_to(source)
+
+    symlinks.ensure_symlink("VS Code", source, link)
+
+    assert link.readlink() == source
+    assert calls == []
+
+
+def test_ensure_symlink_replaces_a_stale_link_after_unprotecting_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A link left immutable by a previous apply is cleared before it is replaced."""
+    calls: list[tuple[str, ...]] = []
+    monkeypatch.setattr(symlinks.sys, "platform", "darwin")
+    monkeypatch.setattr(symlinks.process, "run", _recorder(calls, ok=True))
+    source = tmp_path / "source"
+    source.write_text("x", encoding="utf-8")
+    link = tmp_path / "link"
+    link.symlink_to(tmp_path / "old")
+
+    symlinks.ensure_symlink("VS Code", source, link)
+
+    assert link.readlink() == source
+    assert calls == [
+        ("/usr/bin/chflags", "-h", "nouchg", str(link)),
+        ("/usr/bin/chflags", "-h", "uchg", str(link)),
+    ]
+
+
+def test_ensure_symlink_accepts_a_source_that_does_not_exist_yet(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A dangling link whose target still matches is the converged state.
+
+    The wallpaper bridges seed before the decrypted asset exists, and a link
+    that already names the resolved source is not churn worth reporting.
+    """
+    calls: list[tuple[str, ...]] = []
+    monkeypatch.setattr(symlinks.sys, "platform", "darwin")
+    monkeypatch.setattr(symlinks.process, "run", _recorder(calls, ok=True))
+    source = tmp_path / "absent.json"
+    link = tmp_path / "link"
+    link.symlink_to(source)
+
+    symlinks.ensure_symlink("provision-wallpaper", source, link)
+
+    assert link.is_symlink()
+    assert calls == []
+
+
+def test_ensure_symlink_refuses_to_clobber_a_real_file(tmp_path: Path) -> None:
+    """A real file where the link belongs needs a human, so it aborts the apply."""
+    link = tmp_path / "settings.json"
+    link.write_text("real", encoding="utf-8")
+
+    with pytest.raises(
+        symlinks.ManagedSymlinkError, match="exists and is not a symlink"
+    ):
+        symlinks.ensure_symlink("VS Code", tmp_path / "source", link)
+
+    assert link.read_text(encoding="utf-8") == "real"

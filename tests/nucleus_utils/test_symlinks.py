@@ -278,11 +278,44 @@ def test_protect_reports_a_refused_flag(
     assert symlinks.run(("protect", "ctx", str(tmp_path / "link"))) == 1
 
 
+def test_ensure_dispatches_the_context_the_source_and_the_link(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The verb forwards all three arguments in the order it documents."""
+    seen: list[tuple[str, Path, Path]] = []
+    monkeypatch.setattr(
+        symlinks,
+        "ensure_symlink",
+        lambda context, source, link: seen.append((context, source, link)),
+    )
+    source = tmp_path / "source"
+    link = tmp_path / "link"
+
+    assert symlinks.run(("ensure", "VS Code", str(source), str(link))) == 0
+    assert seen == [("VS Code", source, link)]
+
+
+def test_ensure_reports_a_link_it_will_not_clobber(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A real file at the link exits non-zero, so the activation aborts."""
+    monkeypatch.setattr(
+        symlinks,
+        "ensure_symlink",
+        lambda _context, _source, link: (_ for _ in ()).throw(
+            ManagedSymlinkError(f"{link} exists and is not a symlink")
+        ),
+    )
+
+    assert symlinks.run(("ensure", "ctx", str(tmp_path / "s"), "/link")) == 1
+
+
 def test_each_verb_rejects_the_wrong_argument_count(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """A caller that drops an argument gets usage, not a silent success."""
     for args in (
+        ("ensure", "ctx", "one"),
         ("finalize", "one"),
         ("manage", "protect", "ctx"),
         ("protect", "ctx"),

@@ -5,6 +5,7 @@
   hostName,
   managedUser ? null,
   managedUsername ? null,
+  nucleusApps,
   pkgs,
   repoRoot,
   username ? null,
@@ -245,18 +246,23 @@ in
         "${insidersBaseDir}" \
         "${vsCodeKeybindingsFile}" \
         "${vsCodeChatLanguageModelsFile}" \
-        "${pkgs.jq}/bin/jq"
+        "${pkgs.jq}/bin/jq" \
+        "${nucleusApps.nucleus-utils}/bin/nucleus-utils"
     '';
 
     # VS Code writes extensions.json at startup, so the directory stays real and
     # writable; a whole-directory store symlink would give EACCES.
     symlinkVscodeExtensions = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-      "${activationBundle}/src/scripts/editors/bridge-vscode-extensions.sh" "${extensionStore}"
+      "${activationBundle}/src/scripts/editors/bridge-vscode-extensions.sh" \
+        "${extensionStore}" \
+        "${nucleusApps.nucleus-utils}/bin/nucleus-utils"
     '';
 
     # Same store and directory policy as the VS Code bridge.
     symlinkCursorExtensions = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-      "${activationBundle}/src/scripts/editors/bridge-cursor-extensions.sh" "${extensionStore}"
+      "${activationBundle}/src/scripts/editors/bridge-cursor-extensions.sh" \
+        "${extensionStore}" \
+        "${nucleusApps.nucleus-utils}/bin/nucleus-utils"
     '';
 
     # -----------------------------------------------------------------------

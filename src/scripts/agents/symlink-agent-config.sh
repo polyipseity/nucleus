@@ -8,13 +8,12 @@ SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)"
 bash_guard_require 5 1 symlink-agent-config
 # shellcheck source=../lib/lib.sh
 . "$SCRIPT_DIR/../lib/lib.sh"
-# shellcheck source=../lib/symlink-hardening.sh
-. "$SCRIPT_DIR/../lib/symlink-hardening.sh"
 . "$SCRIPT_DIR/../lib/resolve-user-config.sh"
 . "$SCRIPT_DIR/../lib/symlink-convergence.sh"
 
 _as_repo_root="$1"
 _as_username="$2"
+_as_nucleus_utils="$3"
 # WHY: a Nix store snapshot would be a bad NUCLEUS_REPO_ROOT, and
 # derive_repo_root() would fall back to the system repo-root file silently.
 if [ -n "$_as_repo_root" ] && case "$_as_repo_root" in /nix/store/*) false ;; *) true ;; esac then
@@ -31,9 +30,11 @@ elif [ -e "$_as_agents_dir" ] && [ ! -d "$_as_agents_dir" ]; then
 fi
 
 _nucleus_remove_stale_merged_symlinks \
+  "$_as_nucleus_utils" \
   "$_as_agents_dir" "$_as_username" "agents" "agents-config" "skills pi-extensions"
 
 _nucleus_converge_merged_config_symlinks \
+  "$_as_nucleus_utils" \
   "$_as_username" "agents" "$_as_agents_dir" "agents-config" \
   "" "-e" \
   "is not a managed symlink — merge any wanted content into the source entry and remove it, then re-run apply." \
