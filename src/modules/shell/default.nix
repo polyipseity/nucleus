@@ -280,7 +280,7 @@ in
   # file is newer than the binary, and soft-fails on a non-zero subcommand exit.
   home.activation = {
     installZshCompletions = lib.hm.dag.entryAfter [ "installCargoBinstallPackages" ] ''
-      "${activationBundle}/src/scripts/shell/install-zsh-completions.sh" \
+      "${nucleusApps.nucleus-utils}/bin/nucleus-utils" install-zsh-completions \
         "${pkgs.bat}/bin/bat" \
         "${pkgs.bun}/bin/bun" \
         "${pkgs.fd}/bin/fd" \

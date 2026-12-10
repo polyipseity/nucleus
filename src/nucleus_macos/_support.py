@@ -38,6 +38,7 @@ __all__ = (
     "fda_warning",
     "home",
     "make_writable",
+    "notice",
     "remove_tree",
     "run",
     "say",
@@ -157,6 +158,11 @@ def entry(main: Callable[[Sequence[str]], int], argv: Sequence[str]) -> int:
 def say(label: str, message: str) -> None:
     """Write one stdout line in the prefix form ``lib.sh`` uses."""
     print(f"{label}: {message}")
+
+
+def notice(label: str, message: str) -> None:
+    """Write one stdout notice line in the prefix form ``lib.sh`` uses."""
+    print(f"{label}: [notice] {message}")
 
 
 def warn(label: str, message: str) -> None:

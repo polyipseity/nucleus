@@ -3,6 +3,7 @@
 """Public API of this module."""
 __all__ = (
     "COMMAND",
+    "COMPLETIONS",
     "DEV_REPOS",
     "HARNESS",
     "SECRETS",
@@ -12,7 +13,7 @@ __all__ = (
 )
 
 """Top-level help: the subcommand surface, the presets, and the shared options."""
-COMMAND = """usage: nucleus utils optimize-pdf [--preset <name>] [--rm-bak] <file>... | strip-metadata [--rm-bak] [--dialog] <file>... | copy-to-clipboard | dev-repos <verb> [args...] | harness <verb> [args...] | hermes-backup {full|quick} | secrets <verb> [args...] | symlinks <verb> [args...] | user-config <verb> [args...] | wallpaper <verb> [args...]
+COMMAND = """usage: nucleus utils optimize-pdf [--preset <name>] [--rm-bak] <file>... | strip-metadata [--rm-bak] [--dialog] <file>... | copy-to-clipboard | dev-repos <verb> [args...] | harness <verb> [args...] | hermes-backup {full|quick} | install-zsh-completions <bin>... <dir> | secrets <verb> [args...] | symlinks <verb> [args...] | user-config <verb> [args...] | wallpaper <verb> [args...]
   Grouped nucleus user utilities. optimize-pdf/strip-metadata process files; copy-to-clipboard
   copies stdin to the system clipboard through one backend choice; dev-repos provisions the
   declared ~/dev checkouts; harness groups notification, approval, filter, drive, sandbox reporting,
@@ -44,6 +45,10 @@ Subcommands:
 
   symlinks <verb> [args...]
               Activation-side symlink bookkeeping. Run `nucleus utils symlinks --help` for verbs.
+
+  install-zsh-completions <bin>... <dir>
+              Generate each tool's zsh completion file when it is stale, then copy the
+              committed _nucleus* files from <dir>. Activation runs it once per apply.
 
   secrets <verb> [args...]
               Materialize the current user's SOPS secret payloads. Run `nucleus utils secrets --help` for verbs.
@@ -164,6 +169,25 @@ Verbs:
               Write the deployed method-1 manifest atomically, replacing any
               previous one. Every entry must be an absolute path, because the
               check's walk must not depend on the caller's working directory.
+
+  -h|--help  Show usage.
+"""
+
+"""Zsh completion deployment help: the one activation verb and its arguments."""
+COMPLETIONS = """usage: nucleus utils install-zsh-completions <bat> <bun> <fd> <gh> <opencode> <ruff> <rustup> <typst> <uv> <dir>
+
+Generate and deploy the zsh completion files for the current user.
+
+Arguments:
+  <bat> <bun> <fd> <gh> <opencode> <ruff> <rustup> <typst> <uv>
+              The tool binaries, in this order. Each one's completion file is
+              written under ~/.local/share/zsh/completions/_<tool> unless the
+              file is newer than the binary. A subcommand that fails is skipped
+              with a warning; a missing binary fails the step.
+
+  <dir>       The directory holding the committed _nucleus* files, which are
+              copied beside the generated ones. Check step 10 already proves
+              them current, so this step never regenerates them.
 
   -h|--help  Show usage.
 """

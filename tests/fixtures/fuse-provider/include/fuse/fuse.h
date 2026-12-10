@@ -1,5 +1,5 @@
 /*
- * Fixture fuse-t header for tests/scripts/macos-fuse-provider-tests.sh.
+ * Fixture fuse-t header for tests/nucleus_macos/test_ntfs3g.py.
  * The provider digest hashes every regular file under include/fuse/, so only the
  * bytes of this file matter; it is not a compilable FUSE header.
  */

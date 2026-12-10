@@ -3,9 +3,13 @@
 # WHY from source in activation and not from nixpkgs: the fork links
 # /usr/local/lib/libfuse-t.dylib, an impure dependency a sandbox build cannot
 # resolve, so the build runs in activation after Homebrew has installed fuse-t.
-{ lib, pkgs, ... }:
+{
+  lib,
+  pkgs,
+  nucleusApps,
+  ...
+}:
 let
-  activationBundle = pkgs.callPackage ../../modules/lib/script-tree.nix { };
   appleSdkEnhanced = import ../../modules/lib/apple-sdk-enhanced.nix { inherit pkgs lib; };
   sdkRoot = "${appleSdkEnhanced}/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk";
   # WHY: the nix clang-wrapper's darwin-sdk-setup.bash overrides SDKROOT from
@@ -66,14 +70,11 @@ let
   # configure aborts with "Unable to find libdl". gnu17 makes it a warning.
   cFlags = "-std=gnu17";
   cxxFlags = "-std=gnu17";
-  # WHY fingerprint the build script: a path in the fingerprint is copied to the
-  # store, so a script-only edit would otherwise leave the previous /usr/local
-  # install in place.
-  buildScriptPath = ./scripts/macos-build-ntfs3g.sh;
-  # WHY fingerprint the provider helper: the build's provider digest and identity
-  # come from it, so an edit that changes what the digest covers would otherwise
-  # leave field 2 of the build record unchanged.
-  providerFingerprintScript = ../../scripts/lib/macos-fuse-provider.sh;
+  # WHY fingerprint the build module: a path in the fingerprint is copied to the
+  # store, so a module-only edit would otherwise leave the previous /usr/local
+  # install in place. The provider digest and identity live in the same module, so
+  # this path also covers what field 2 of the build record depends on.
+  buildModulePath = ../../nucleus_macos/build_ntfs3g.py;
   buildFingerprint = builtins.hashString "sha256" (
     builtins.concatStringsSep "\n" [
       ntfs3gSrc.outPath
@@ -92,30 +93,35 @@ let
       rootbindirPatchPath
       installHookPatchPath
       fuseProviderPatchPath
-      buildScriptPath
-      providerFingerprintScript
+      buildModulePath
     ]
   );
 in
 {
   system.activationScripts.postActivation.text = lib.mkBefore ''
-    "${activationBundle}/src/hosts/MacBook/scripts/macos-build-ntfs3g.sh" \
-      "${buildFingerprint}" \
-      "${buildToolsPath}" \
-      "${aclocalPath}" \
-      "${ntfs3gSrc}" \
-      "${clangBin}" \
-      "${clangxxBin}" \
-      "${cppFlags}" \
-      "${linkFlags}" \
-      "${configureFlags}" \
-      "${cryptoPatchPath}" \
-      "${rootbindirPatchPath}" \
-      "${installHookPatchPath}" \
-      "${fuseProviderPatchPath}" \
-      "${sdkRoot}" \
-      "${cFlags}" \
-      "${cxxFlags}" \
-      "${sdkDevDir}"
+    "${nucleusApps.nucleus-macos}/bin/nucleus-macos" build_ntfs3g \
+      '${
+        builtins.toJSON {
+          inherit
+            buildToolsPath
+            aclocalPath
+            cppFlags
+            linkFlags
+            configureFlags
+            sdkRoot
+            cFlags
+            cxxFlags
+            sdkDevDir
+            ;
+          fingerprint = buildFingerprint;
+          ntfs3gSrc = "${ntfs3gSrc}";
+          cc = clangBin;
+          cxx = clangxxBin;
+          cryptoPatchPath = "${cryptoPatchPath}";
+          rootbindirPatchPath = "${rootbindirPatchPath}";
+          installHookPatchPath = "${installHookPatchPath}";
+          fuseProviderPatchPath = "${fuseProviderPatchPath}";
+        }
+      }'
   '';
 }

@@ -68,6 +68,7 @@ def test_the_ported_host_scripts_are_gone() -> None:
     scripts = _REPO_ROOT / "src/hosts/MacBook/scripts"
     modules = _REPO_ROOT / "src/nucleus_macos"
     ported = {
+        "macos-build-ntfs3g.sh": "build_ntfs3g",
         "macos-charge-limit.sh": "charge_limit",
         "macos-clear-finder-cache.sh": "clear_finder_cache",
         "macos-configure-battery-policy.sh": "configure_battery_policy",

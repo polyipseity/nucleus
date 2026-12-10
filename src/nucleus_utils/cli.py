@@ -7,6 +7,7 @@ from types import MappingProxyType
 from nucleus import Invocation
 from nucleus_utils import (
     clipboard,
+    completions,
     dev_repos,
     harness,
     hermes,
@@ -33,6 +34,7 @@ _SUBCOMMANDS: Mapping[str, Handler] = MappingProxyType(
         "dev-repos": dev_repos.run,
         "harness": harness.run,
         "hermes-backup": hermes.run,
+        "install-zsh-completions": completions.run,
         "optimize-pdf": pdf.run,
         "secrets": secrets.run,
         "strip-metadata": metadata.run,

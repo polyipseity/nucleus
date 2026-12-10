@@ -60,7 +60,7 @@ Do not reach for a shell wrapper to do this.
 
 Payload that activation or a long-running service needs lives under `src/scripts/`.
 Dev tooling that is not a user-facing command also lives there, for example the
-completion generators in `src/scripts/completions/`.
+completion generator at `src/nucleus_check/completions/generate.py`.
 
 ## Cross-links
 
