@@ -1,10 +1,10 @@
-"""The four usage texts ``nucleus utils`` prints."""
+"""The usage texts ``nucleus utils`` prints."""
 
 """Public API of this module."""
-__all__ = ("COMMAND", "DEV_REPOS", "HARNESS", "SYMLINKS")
+__all__ = ("COMMAND", "DEV_REPOS", "HARNESS", "SYMLINKS", "WALLPAPER")
 
 """Top-level help: the subcommand surface, the presets, and the shared options."""
-COMMAND = """usage: nucleus utils optimize-pdf [--preset <name>] [--rm-bak] <file>... | strip-metadata [--rm-bak] [--dialog] <file>... | copy-to-clipboard | dev-repos <verb> [args...] | harness <verb> [args...] | hermes-backup {full|quick} | symlinks <verb> [args...]
+COMMAND = """usage: nucleus utils optimize-pdf [--preset <name>] [--rm-bak] <file>... | strip-metadata [--rm-bak] [--dialog] <file>... | copy-to-clipboard | dev-repos <verb> [args...] | harness <verb> [args...] | hermes-backup {full|quick} | symlinks <verb> [args...] | wallpaper <verb> [args...]
   Grouped nucleus user utilities. optimize-pdf/strip-metadata process files; copy-to-clipboard
   copies stdin to the system clipboard through one backend choice; dev-repos provisions the
   declared ~/dev checkouts; harness groups notification, approval, filter, drive, sandbox reporting,
@@ -36,6 +36,9 @@ Subcommands:
 
   symlinks <verb> [args...]
               Activation-side symlink bookkeeping. Run `nucleus utils symlinks --help` for verbs.
+
+  wallpaper <verb> [args...]
+              Activation-side wallpaper gallery provisioning. Run `nucleus utils wallpaper --help` for verbs.
 
   optimize-pdf presets (default: default):
     default   - high quality
@@ -169,6 +172,29 @@ Verbs:
               Each failure is a reported line, not a stop: one unreachable
               remote must not abort the rest of the activation. The last line
               counts them.
+
+  -h|--help  Show usage.
+"""
+
+"""Wallpaper gallery help: the one activation verb and its arguments."""
+WALLPAPER = """usage: nucleus utils wallpaper provision --pictures <dir> --sops-dir <dir> --desktoppr <binary> --items <json> --plain <json> --converge <path>
+
+Provision the managed wallpaper gallery for the current user.
+
+Verbs:
+  provision --pictures <dir> --sops-dir <dir> --desktoppr <binary>
+            --items <json> --plain <json> --converge <path>
+              Copy every decrypted secret named by <json> from <sops-dir> into
+              <dir>, link the plain overlay images beside them, and remove the
+              entries the overlay no longer names. Each item pairs a secretName
+              with the wallpaperName it becomes; each plain entry pairs a
+              fileName with the overlay sourcePath it links to.
+
+              macOS then points desktoppr folder mode at <dir> and converges the
+              lock-screen store through <converge>; GNOME (when gsettings is on
+              PATH) writes wallpaper-gallery.xml and points both picture keys at
+              it. <desktoppr> is empty off macOS. The gallery is locked between
+              runs, so anything that writes there outside activation is undone.
 
   -h|--help  Show usage.
 """

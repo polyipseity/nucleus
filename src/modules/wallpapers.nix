@@ -81,6 +81,17 @@ let
   desktopprBinPath =
     if pkgs.stdenv.hostPlatform.isDarwin then "${pkgs.desktoppr}/bin/desktoppr" else "";
 
+  # Repo-relative, not the path this evaluation sees: the flake evaluates to a
+  # read-only store snapshot when it is built, so a link into it would pin a
+  # snapshot and could dangle once the store entry is collected. Activation
+  # resolves these against the live checkout instead.
+  plainWallpaperItems = map (fileName: {
+    fileName = fileName;
+    sourcePath = lib.removePrefix "${toString repoRoot}/" (
+      wallpaperPaths.unencryptedFilePath currentUsername fileName
+    );
+  }) (wallpaperPaths.listUnencryptedWallpaperFiles currentUsername);
+
   activationBundle = pkgs.callPackage ./lib/script-tree.nix { };
 in
 {
@@ -94,14 +105,11 @@ in
   sops.secrets = wallpaperSecrets;
 
   home.activation.provisionWallpapers = lib.hm.dag.entryAfter [ "sops-nix" ] ''
-    "${activationBundle}/src/scripts/configs/provision-wallpaper.sh" \
-      "${if pkgs.stdenv.hostPlatform.isDarwin then "1" else "0"}" \
-      "${currentUserHome}/Pictures/wallpapers" \
-      "${desktopprBinPath}" \
-      "${pkgs.coreutils}" \
-      "${currentUsername}" \
-      "${config.sops.defaultSymlinkPath}" \
-      '${
+    "${nucleusApps.nucleus-utils}/bin/nucleus-utils" wallpaper provision \
+      --pictures "${currentUserHome}/Pictures/wallpapers" \
+      --sops-dir "${config.sops.defaultSymlinkPath}" \
+      --desktoppr "${desktopprBinPath}" \
+      --items '${
         builtins.toJSON (
           map (item: {
             secretName = item.secretName;
@@ -109,8 +117,7 @@ in
           }) wallpaperItemsForCurrentUser
         )
       }' \
-      "${pkgs.jq}/bin/jq" \
-      "${pkgs.python3}/bin/python3" \
-      "${nucleusApps.nucleus-utils}/bin/nucleus-utils"
+      --plain '${builtins.toJSON plainWallpaperItems}' \
+      --converge "${activationBundle}/src/scripts/configs/converge-macos-wallpaper-store.py"
   '';
 }
