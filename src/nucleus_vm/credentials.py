@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import jsonio, process, users
+from nucleus.core import jsonio, process, sops, users
 from nucleus_vm import console
 
 """Public API of this module."""
@@ -159,32 +159,22 @@ def _secret_keys(registry: Mapping[str, jsonio.JSON], owner: str) -> tuple[str, 
 
 
 def _decrypt(
-    repo_root: Path, secret_file: Path, sops: str
+    repo_root: Path, secret_file: Path, sops_exe: str
 ) -> Mapping[str, jsonio.JSON]:
-    """Return the plaintext secret document ``decrypt-sops.sh`` prints."""
-    decrypt = repo_root / "src" / "scripts" / "secrets" / "decrypt-sops.sh"
+    """Return the plaintext secret document the shared decryptor produces."""
     gpg = shutil.which("gpg")
     if gpg is None:
         console.error(f"failed to decrypt per-user VM secret file: {secret_file}")
-    completed = process.run(
-        (
-            str(decrypt),
-            "--repo-root",
-            str(repo_root),
-            "--sops-file",
-            str(secret_file),
-            "--sops-bin",
-            sops,
-            "--gpg-bin",
-            gpg,
-        ),
-        check=False,
-    )
-    if not completed.ok:
+    try:
+        plaintext = sops.decrypt(
+            secret_file=secret_file,
+            repo_root=repo_root,
+            sops=sops_exe,
+            gpg=gpg,
+        )
+    except sops.SopsError:
         console.error(f"failed to decrypt per-user VM secret file: {secret_file}")
-    return _object(
-        jsonio.loads(completed.stdout, source=str(secret_file)), str(secret_file)
-    )
+    return _object(jsonio.loads(plaintext, source=str(secret_file)), str(secret_file))
 
 
 def _value(values: Mapping[str, jsonio.JSON], key: str) -> str:

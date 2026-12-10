@@ -1,4 +1,4 @@
-"""The ``nucleus utils`` command: PDF optimization, metadata stripping, and the harness bridge."""
+"""The ``nucleus utils`` command: file utilities, activation bookkeeping, and the harness bridge."""
 
 from nucleus_utils.cli import main
 

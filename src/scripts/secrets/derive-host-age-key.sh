@@ -7,7 +7,7 @@
 #   group:<name> - root:group shared file (mode 0640), used on NixOS for every
 #                  managed user in nucleus-sops
 #
-# Personal SSH keys stay the per-user decrypt fallback via decrypt-sops.sh.
+# Personal SSH keys stay the per-user decrypt fallback via nucleus.core.sops.
 set -euo pipefail
 
 SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)"

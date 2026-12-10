@@ -1,15 +1,23 @@
 """The usage texts ``nucleus utils`` prints."""
 
 """Public API of this module."""
-__all__ = ("COMMAND", "DEV_REPOS", "HARNESS", "SYMLINKS", "USER_CONFIG", "WALLPAPER")
+__all__ = (
+    "COMMAND",
+    "DEV_REPOS",
+    "HARNESS",
+    "SECRETS",
+    "SYMLINKS",
+    "USER_CONFIG",
+    "WALLPAPER",
+)
 
 """Top-level help: the subcommand surface, the presets, and the shared options."""
-COMMAND = """usage: nucleus utils optimize-pdf [--preset <name>] [--rm-bak] <file>... | strip-metadata [--rm-bak] [--dialog] <file>... | copy-to-clipboard | dev-repos <verb> [args...] | harness <verb> [args...] | hermes-backup {full|quick} | symlinks <verb> [args...] | user-config <verb> [args...] | wallpaper <verb> [args...]
+COMMAND = """usage: nucleus utils optimize-pdf [--preset <name>] [--rm-bak] <file>... | strip-metadata [--rm-bak] [--dialog] <file>... | copy-to-clipboard | dev-repos <verb> [args...] | harness <verb> [args...] | hermes-backup {full|quick} | secrets <verb> [args...] | symlinks <verb> [args...] | user-config <verb> [args...] | wallpaper <verb> [args...]
   Grouped nucleus user utilities. optimize-pdf/strip-metadata process files; copy-to-clipboard
   copies stdin to the system clipboard through one backend choice; dev-repos provisions the
   declared ~/dev checkouts; harness groups notification, approval, filter, drive, sandbox reporting,
-  deletion checking, and model merge verbs; symlinks is the bookkeeping the activation writes and
-  the check reads back.
+  deletion checking, and model merge verbs; secrets materializes the current user's SOPS payloads;
+  symlinks is the bookkeeping the activation writes and the check reads back.
 
   -h|--help  Show usage.
 
@@ -36,6 +44,9 @@ Subcommands:
 
   symlinks <verb> [args...]
               Activation-side symlink bookkeeping. Run `nucleus utils symlinks --help` for verbs.
+
+  secrets <verb> [args...]
+              Materialize the current user's SOPS secret payloads. Run `nucleus utils secrets --help` for verbs.
 
   user-config <verb> [args...]
               Resolve a per-user overlay source. Run `nucleus utils user-config --help` for verbs.
@@ -217,6 +228,26 @@ Verbs:
 
   list <repo-root> <user> <config>
               Print every first-level entry name, per-user and default merged.
+
+  -h|--help  Show usage.
+"""
+
+"""Secret materialization help: the one activation verb and its arguments."""
+SECRETS = """usage: nucleus utils secrets materialize --repo-root <path> --username <name>
+       --gpg <binary> --git <binary> --ssh-keygen <binary> --ssh-add <binary>
+       --sops <binary> --host-key-path <path> --machine-age-key-path <path>
+
+Materialize the current user's decrypted SOPS secret payloads.
+
+Verbs:
+  materialize --repo-root <path> --username <name> --gpg <binary>
+              --git <binary> --ssh-keygen <binary> --ssh-add <binary>
+              --sops <binary> --host-key-path <path>
+              --machine-age-key-path <path>
+              Decrypt <repo-root>/src/secrets/users/<name>.yml through the shared
+              identity chain, then route GPG material into the keyring, ssh_* keys
+              below ~/.ssh, the Git identity into its include file, and the rclone
+              passphrase below the USER root. Unmanaged prefixes are skipped.
 
   -h|--help  Show usage.
 """

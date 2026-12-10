@@ -1,0 +1,293 @@
+"""POSIX SOPS decryption through the machine and per-user identity chain.
+
+``decrypt-sops.sh`` was the one place activation reached SOPS decryption. It tried
+the machine SSH host key, the derived machine age key, every user's materialized
+SSH private keys, then the GPG keyring, stopping at the first identity that
+decrypted. :func:`decrypt` keeps that order and fallback, so a key rotation needs
+no second implementation.
+
+The plaintext is returned and never written here: the caller that materializes a
+secret owns its path, ownership, mode, and lifetime.
+"""
+
+import os
+import shutil
+import sys
+from collections.abc import Callable, Mapping, Sequence
+from pathlib import Path
+
+from nucleus.core import output, platform_, process, roots
+
+"""Public API of this module."""
+__all__ = (
+    "Runner",
+    "SopsError",
+    "decrypt",
+    "default_gnupg_home",
+    "default_user_root",
+    "secret_users",
+)
+
+"""A child runner: an argv sequence and a whole environment, returning the child."""
+type Runner = Callable[[Sequence[str], Mapping[str, str]], process.Completed]
+
+"""The age variable that points sops at an SSH private key."""
+_SSH_KEY_ENV = "SOPS_AGE_SSH_PRIVATE_KEY_FILE"
+
+"""The age variable that points sops at an age key file."""
+_AGE_KEY_ENV = "SOPS_AGE_KEY_FILE"
+
+"""The GnuPG variable that selects the keyring sops and gpg read."""
+_GNUPG_HOME_ENV = "GNUPGHOME"
+
+"""The variable that relocates the derived machine age key."""
+_MACHINE_KEY_ENV = "NUCLEUS_MACHINE_AGE_KEY_FILE"
+
+"""The variable that relocates the USER data root."""
+_USER_ROOT_ENV = "NUCLEUS_USER_ROOT"
+
+"""The machine SSH host private key this host's age recipient derives from."""
+_HOST_KEY = Path("/etc/ssh/ssh_host_ed25519_key")
+
+"""The machine age key file below the SYSTEM root."""
+_MACHINE_AGE_KEY = ("sops", "age", "machine.txt")
+
+"""The per-user secret directory below the repository root."""
+_USER_SECRETS = ("src", "secrets", "users")
+
+"""The extension of a per-user secret file, whose stem names the user."""
+_SECRET_SUFFIX = ".yml"
+
+"""The per-user manifest listing that user's managed SSH private key paths."""
+_MANAGED_SSH_KEY_PATHS = "managed-ssh-key-paths"
+
+"""The GPG colon-delimited record types that say a secret key exists."""
+_GPG_SECRET = ("sec:", "ssb:")
+
+
+class SopsError(Exception):
+    """A decryption no identity in the chain could perform."""
+
+
+def secret_users(repo_root: Path) -> tuple[str, ...]:
+    """Return every user with a secret file, in the shell's ``LC_ALL=C`` order.
+
+    A directory whose name ends in ``.yml`` is not a secret file, exactly as the
+    shell's ``-f`` test skipped it.
+    """
+    directory = repo_root.joinpath(*_USER_SECRETS)
+    if not directory.is_dir():
+        return ()
+    names = [
+        entry.stem for entry in directory.glob(f"*{_SECRET_SUFFIX}") if entry.is_file()
+    ]
+    return tuple(sorted(names, key=lambda name: name.encode()))
+
+
+def decrypt(
+    *,
+    secret_file: Path,
+    repo_root: Path,
+    sops: str,
+    gpg: str = "gpg",
+    host_key_path: Path = _HOST_KEY,
+    machine_age_key_path: Path | None = None,
+    gnupg_home: Path | None = None,
+    run: Runner | None = None,
+) -> str:
+    """Return the plaintext ``secret_file`` decrypts to, or raise :class:`SopsError`.
+
+    The identities are tried in the shell's order: the machine SSH host key when
+    it is readable, the machine age key when it is a file, every secret user's
+    managed SSH private keys, then the GPG keyring when it holds a secret key.
+    ``machine_age_key_path`` and ``gnupg_home`` default to the same paths the
+    shell resolved, and ``run`` lets a caller supply the child runner.
+    """
+    runner = _run if run is None else run
+    argv = (sops, "--decrypt", "--output-type", "json", str(secret_file))
+    if os.access(host_key_path, os.R_OK):
+        plaintext = _attempt(argv, _environment(_SSH_KEY_ENV, host_key_path), runner)
+        if plaintext is not None:
+            return plaintext
+    age_key = (
+        _machine_age_key_path()
+        if machine_age_key_path is None
+        else machine_age_key_path
+    )
+    if age_key.is_file():
+        plaintext = _attempt(argv, _environment(_AGE_KEY_ENV, age_key), runner)
+        if plaintext is not None:
+            return plaintext
+    for user_key in _user_ssh_key_paths(repo_root):
+        if not user_key.is_file():
+            continue
+        plaintext = _attempt(argv, _environment(_SSH_KEY_ENV, user_key), runner)
+        if plaintext is not None:
+            return plaintext
+    keyring = default_gnupg_home() if gnupg_home is None else gnupg_home
+    if _has_gpg_secret_key(gpg, keyring, runner):
+        plaintext = _attempt(argv, _environment(_GNUPG_HOME_ENV, keyring), runner)
+        if plaintext is not None:
+            return plaintext
+    raise SopsError(
+        f"unable to decrypt '{secret_file}' with machine key, user SSH keys, "
+        "or GPG keyring"
+    )
+
+
+def _run(argv: Sequence[str], env: Mapping[str, str]) -> process.Completed:
+    """Run one decryption child with the environment the chain resolved."""
+    return process.run(argv, env=dict(env), check=False)
+
+
+def _attempt(argv: Sequence[str], env: Mapping[str, str], run: Runner) -> str | None:
+    """Return the child's stdout when it decrypted, or ``None`` when it failed."""
+    try:
+        completed = run(argv, env)
+    except OSError:
+        # WHY: a missing or unexecutable tool fails this identity exactly as the
+        # shell's non-zero child did; the exhaustion error below is the report.
+        return None
+    return completed.stdout if completed.ok else None
+
+
+def _environment(
+    variable: str | None = None, value: Path | None = None
+) -> dict[str, str]:
+    """Return this process's environment with both age variables cleared.
+
+    A variable left over from the caller's environment could point sops at the
+    wrong identity, so each attempt starts from neither and names at most one.
+    """
+    env = {
+        name: item
+        for name, item in os.environ.items()
+        if name not in (_SSH_KEY_ENV, _AGE_KEY_ENV)
+    }
+    if variable is not None and value is not None:
+        env[variable] = str(value)
+    return env
+
+
+def _machine_age_key_path() -> Path:
+    """Return the derived machine age key file the SYSTEM root holds."""
+    override = os.environ.get(_MACHINE_KEY_ENV)
+    if override:
+        return Path(override)
+    return roots.defaults(platform_.current_host()).system.joinpath(*_MACHINE_AGE_KEY)
+
+
+def default_gnupg_home() -> Path:
+    """Return the GnuPG home ``GNUPGHOME`` selects, else ``~/.gnupg``."""
+    override = os.environ.get(_GNUPG_HOME_ENV)
+    return Path(override) if override else Path.home() / ".gnupg"
+
+
+def _has_gpg_secret_key(gpg: str, gnupg_home: Path, run: Runner) -> bool:
+    """Return whether the keyring of ``gpg`` holds any secret key."""
+    try:
+        completed = run(
+            (gpg, "--with-colons", "--no-autostart", "--list-secret-keys"),
+            _environment(_GNUPG_HOME_ENV, gnupg_home),
+        )
+    except OSError:
+        return False
+    return any(line.startswith(_GPG_SECRET) for line in completed.stdout.splitlines())
+
+
+def _user_ssh_key_paths(repo_root: Path) -> tuple[Path, ...]:
+    """Return every manifest entry of every secret user, users in sorted name order.
+
+    ``NUCLEUS_USER_ROOT`` is absolute, and the shell joined it under each user's
+    home with a plain ``/``. The join is kept verbatim, so the fallback identity
+    list is the one activation used; resolving it inside each user's own home
+    instead is a separate decision.
+    """
+    root = default_user_root()
+    paths: list[Path] = []
+    for username in secret_users(repo_root):
+        home = _user_home(username)
+        if home is None:
+            continue
+        manifest = Path(f"{home}/{root}/{_MANAGED_SSH_KEY_PATHS}")
+        if not manifest.is_file():
+            continue
+        paths.extend(
+            Path(line)
+            for line in manifest.read_text(encoding="utf-8").splitlines()
+            if line
+        )
+    return tuple(paths)
+
+
+def default_user_root() -> Path:
+    """Return the USER data root, honouring ``NUCLEUS_USER_ROOT``."""
+    override = os.environ.get(_USER_ROOT_ENV)
+    if override:
+        return Path(override)
+    return roots.defaults(platform_.current_host()).user
+
+
+def _user_home(username: str) -> Path | None:
+    """Return ``username``'s home directory, or ``None`` when none resolves.
+
+    ``getent`` answers on Linux, ``dscl`` on macOS, and the conventional profile
+    directories cover a host without either. The invoking user falls back to
+    ``HOME``, exactly as the shell resolver did.
+    """
+    if not username:
+        _warn("username must be non-empty")
+        return None
+    home: Path | None = None
+    if _which("getent"):
+        completed = process.run(("getent", "passwd", username), check=False)
+        lines = completed.stdout.splitlines()
+        if completed.ok and lines:
+            fields = lines[0].split(":")
+            if len(fields) > 5:
+                home = Path(fields[5])
+    elif _which("dscl"):
+        completed = process.run(
+            ("dscl", ".", "-read", f"/Users/{username}", "NFSHomeDirectory"),
+            check=False,
+        )
+        words = completed.stdout.split()
+        if completed.ok and len(words) > 1:
+            home = Path(words[1])
+    elif Path(f"/Users/{username}").is_dir():
+        home = Path(f"/Users/{username}")
+    elif Path(f"/home/{username}").is_dir():
+        home = Path(f"/home/{username}")
+    if home is not None and home.is_dir():
+        return home
+    invoking = _current_login()
+    ambient = os.environ.get("HOME")
+    if username == invoking and ambient and Path(ambient).is_dir():
+        return Path(ambient)
+    _warn(f"could not resolve homedir for user '{username}'")
+    return None
+
+
+def _which(name: str) -> bool:
+    """Return whether ``name`` resolves from a directory on ``PATH``."""
+    return shutil.which(name) is not None
+
+
+def _current_login() -> str:
+    """Return the invoking user's login name, as ``id -un`` reports it."""
+    try:
+        return process.run(("id", "-un"), check=False).stdout.strip()
+    except OSError:
+        return ""
+
+
+def _warn(message: str) -> None:
+    """Write one ``resolve-user-homedir`` warning to stderr."""
+    output.emit(
+        "resolve-user-homedir",
+        message,
+        level=output.Level.WARNING,
+        palette=output.palette(),
+        stdout=sys.stdout,
+        stderr=sys.stderr,
+    )

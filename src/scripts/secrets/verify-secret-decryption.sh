@@ -61,12 +61,12 @@ while IFS= read -r _vsd_private_key_path; do
   /bin/ln -s "$_vsd_private_key_path" "$_vsd_probe_dir/key"
 
   if ! /usr/bin/grep -qE '^-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----$' "$_vsd_private_key_path"; then
-    die -l secrets "managed SSH private key at '$_vsd_private_key_path' is not a valid OpenSSH private key (no private-key PEM header); fix the SOPS value or re-run materialize-user-secrets."
+    die -l secrets "managed SSH private key at '$_vsd_private_key_path' is not a valid OpenSSH private key (no private-key PEM header); fix the SOPS value or re-run the secret materialization."
   fi
   # check-suppress:suppression_doc: ssh-keygen -l exits non-zero for a malformed or truncated key; the empty output is reported below with the file name.
   _vsd_key_fingerprint="$("$_vsd_ssh_keygen_bin" -l -f "$_vsd_probe_dir/key" </dev/null)" || true
   if [ -z "$_vsd_key_fingerprint" ]; then
-    die -l secrets "managed SSH private key at '$_vsd_private_key_path' is not a valid OpenSSH private key (ssh-keygen -l could not read it); fix the SOPS value or re-run materialize-user-secrets."
+    die -l secrets "managed SSH private key at '$_vsd_private_key_path' is not a valid OpenSSH private key (ssh-keygen -l could not read it); fix the SOPS value or re-run the secret materialization."
   fi
   /bin/rm -rf "$_vsd_probe_dir"
   trap - EXIT
@@ -79,7 +79,7 @@ _vsd_gpg_all_secret_fprs="$(GNUPGHOME="$_vsd_gpg_home" \
 while IFS= read -r _vsd_managed_fpr; do
   [ -n "$_vsd_managed_fpr" ] || continue
   if ! printf '%s\n' "$_vsd_gpg_all_secret_fprs" | /usr/bin/grep -qF "$_vsd_managed_fpr"; then
-    die -l secrets "managed GPG key $_vsd_managed_fpr not in keyring after materialize-user-secrets."
+    die -l secrets "managed GPG key $_vsd_managed_fpr not in keyring after the secret materialization."
   fi
 done <"$_vsd_gpg_manifest"
 

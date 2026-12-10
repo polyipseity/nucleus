@@ -42,9 +42,6 @@ def _repo(tmp_path: pathlib.Path) -> pathlib.Path:
     manifest_path.parent.mkdir(parents=True)
     manifest_path.write_text(_MANIFEST)
     (tmp_path / "src" / "flake.nix").write_text("{}\n")
-    secrets = tmp_path / "src" / "scripts" / "secrets"
-    secrets.mkdir(parents=True, exist_ok=True)
-    (secrets / "decrypt-sops.sh").write_text("#!/bin/sh\n")
     source = pathlib.Path(__file__).resolve().parents[2] / "src" / "vms" / "templates"
     target = tmp_path / "src" / "vms" / "templates"
     target.mkdir(parents=True)

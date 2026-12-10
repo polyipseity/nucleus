@@ -11,7 +11,6 @@ from typing import cast
 
 import pytest
 
-from nucleus.core import process
 from nucleus.core.jsonio import JSON
 from nucleus_apply import console, jellyfin
 
@@ -301,7 +300,12 @@ def test_an_undecryptable_secret_is_skipped(
     """A secret no identity can decrypt is reported, and nothing is sent."""
     monkeypatch.setattr(jellyfin.env, "host_name", lambda: "MacBook")
     monkeypatch.setattr(jellyfin.shutil, "which", lambda name: "/usr/bin/sops")
-    monkeypatch.setattr(jellyfin.process, "run", _failed_decryption)
+
+    def undecryptable(**_options: object) -> str:
+        """Fail the way an exhausted identity chain does."""
+        raise jellyfin.sops.SopsError("unable to decrypt")
+
+    monkeypatch.setattr(jellyfin.sops, "decrypt", undecryptable)
     server = _Jellyfin()
     _patched(monkeypatch, server)
     jellyfin.sync(_checkout(tmp_path), wait=lambda _s: None)
@@ -317,7 +321,12 @@ def test_a_secret_that_is_not_an_object_is_skipped(
     """A decrypted payload no key can be read from is reported, not indexed."""
     monkeypatch.setattr(jellyfin.env, "host_name", lambda: "MacBook")
     monkeypatch.setattr(jellyfin.shutil, "which", lambda name: "/usr/bin/sops")
-    monkeypatch.setattr(jellyfin.process, "run", _list_decryption)
+
+    def not_an_object(**_options: object) -> str:
+        """Decrypt into a payload the registry cannot index into."""
+        return "[]"
+
+    monkeypatch.setattr(jellyfin.sops, "decrypt", not_an_object)
     server = _Jellyfin()
     _patched(monkeypatch, server)
     jellyfin.sync(_checkout(tmp_path), wait=lambda _s: None)
@@ -329,51 +338,27 @@ def test_the_secret_comes_from_the_shared_decryptor(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The identity chain, not a bare sops call, produces the credentials."""
-    calls: list[tuple[str, ...]] = []
+    calls: list[tuple[Path, Path, str]] = []
 
-    def decrypted(argv: object, **_options: object) -> process.Completed:
-        """Record the child and return the declared secret pair."""
-        command = tuple(cast("tuple[str, ...]", argv))
-        calls.append(command)
-        return process.Completed(
-            argv=command,
-            returncode=0,
-            stdout='{"jellyfin_username": "poly", "jellyfin_password": "secret"}',
-            stderr="",
-        )
+    def decrypted(*, secret_file: Path, repo_root: Path, sops: str) -> str:
+        """Record the delegation and return the declared secret pair."""
+        calls.append((secret_file, repo_root, sops))
+        return '{"jellyfin_username": "poly", "jellyfin_password": "secret"}'
 
     monkeypatch.setattr(jellyfin.env, "host_name", lambda: "MacBook")
     monkeypatch.setattr(jellyfin.shutil, "which", lambda name: "/usr/bin/sops")
-    monkeypatch.setattr(jellyfin.process, "run", decrypted)
+    monkeypatch.setattr(jellyfin.sops, "decrypt", decrypted)
     server = _Jellyfin()
     _patched(monkeypatch, server)
-    jellyfin.sync(_checkout(tmp_path), wait=lambda _s: None)
-    assert calls[0][0].endswith("decrypt-sops.sh")
-    assert calls[0][-2:] == ("--sops-bin", "/usr/bin/sops")
+    root = _checkout(tmp_path)
+    jellyfin.sync(root, wait=lambda _s: None)
+    assert calls == [
+        (root / "src" / "secrets" / "users" / "poly.yml", root, "/usr/bin/sops")
+    ]
     created = next(
         body for body in server.bodies if "Password" in body and "Name" in body
     )
     assert created["Password"] == "secret"
-
-
-def _failed_decryption(argv: object, **_options: object) -> process.Completed:
-    """Fail every decryption the way an exhausted identity chain does."""
-    return process.Completed(
-        argv=tuple(cast("tuple[str, ...]", argv)),
-        returncode=1,
-        stdout="",
-        stderr="unable to decrypt",
-    )
-
-
-def _list_decryption(argv: object, **_options: object) -> process.Completed:
-    """Decrypt into a payload the registry cannot index into."""
-    return process.Completed(
-        argv=tuple(cast("tuple[str, ...]", argv)),
-        returncode=0,
-        stdout="[]",
-        stderr="",
-    )
 
 
 def test_no_administrator_is_an_error(

@@ -19,7 +19,7 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import jsonio, process, users
+from nucleus.core import jsonio, sops, users
 from nucleus.core.jsonio import JSON
 from nucleus_apply import console, env
 from nucleus_windows import jellyfin_accounts, jellyfin_libraries
@@ -124,29 +124,18 @@ def _decryption(root: Path, sops: str) -> Callable[[Path], Mapping[str, JSON]]:
     return decrypt
 
 
-def _secret(root: Path, secret_file: Path, sops: str) -> Mapping[str, JSON]:
-    """Return the plaintext secret document ``decrypt-sops.sh`` prints.
+def _secret(root: Path, secret_file: Path, sops_exe: str) -> Mapping[str, JSON]:
+    """Return the plaintext secret document the shared decryptor produces.
 
     Raises:
         OSError: When the identity chain cannot decrypt the file, which is the
             failure the Jellyfin passes report and skip a user for.
     """
-    decrypt = root / "src" / "scripts" / "secrets" / "decrypt-sops.sh"
-    completed = process.run(
-        (
-            str(decrypt),
-            "--repo-root",
-            str(root),
-            "--sops-file",
-            str(secret_file),
-            "--sops-bin",
-            sops,
-        ),
-        check=False,
-    )
-    if not completed.ok:
-        raise OSError(f"{decrypt.name} exited with status {completed.returncode}")
-    document = _object(jsonio.loads(completed.stdout, source=str(secret_file)))
+    try:
+        plaintext = sops.decrypt(secret_file=secret_file, repo_root=root, sops=sops_exe)
+    except sops.SopsError as cause:
+        raise OSError(str(cause)) from cause
+    document = _object(jsonio.loads(plaintext, source=str(secret_file)))
     if document is None:
         raise OSError(f"{secret_file} does not hold a JSON object")
     return document

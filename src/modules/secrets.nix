@@ -2,6 +2,7 @@
 {
   config,
   lib,
+  nucleusApps,
   pkgs,
   repoRoot,
   ...
@@ -24,8 +25,8 @@ let
   userSecretFilePath = ../secrets/users + "/${currentUsername}.yml";
   hasUserSecretFile = builtins.pathExists userSecretFilePath;
 
-  # Spelled once for sops.age.keyFile and the derive-host-age-key.sh
-  # invocation; the shell readers resolve it through nucleus_machine_age_key_path.
+  # Spelled once for sops.age.keyFile and the activation call; the shell readers
+  # and nucleus.core.sops resolve the same path through the shared SYSTEM root.
   machineAgeKeyPath =
     if pkgs.stdenv.hostPlatform.isDarwin then
       "/Library/Application Support/nucleus/sops/age/machine.txt"
@@ -69,21 +70,20 @@ in
       };
   };
 
-  # Decrypts src/secrets/users/<username>.yml through decrypt-sops.sh, which
+  # Decrypts src/secrets/users/<username>.yml through nucleus_utils.secrets, which
   # writes the per-user payloads where sops-nix secret paths cannot.
   home.activation.materializeUserSecrets = lib.mkIf hasUserSecretFile (
     lib.hm.dag.entryAfter [ "sops-nix" ] ''
-      "${activationBundle}/src/scripts/secrets/materialize-user-secrets.sh" \
-        "${repoRoot}" \
-        "${currentUsername}" \
-        "${pkgs.gnupg}/bin/gpg" \
-        "${pkgs.git}/bin/git" \
-        "${pkgs.openssh}/bin/ssh-keygen" \
-        "${pkgs.openssh}/bin/ssh-add" \
-        "${pkgs.sops}/bin/sops" \
-        "/etc/ssh/ssh_host_ed25519_key" \
-        "${machineAgeKeyPath}" \
-        "${pkgs.gawk}/bin/awk"
+      "${nucleusApps.nucleus-utils}/bin/nucleus-utils" secrets materialize \
+        --repo-root "${repoRoot}" \
+        --username "${currentUsername}" \
+        --gpg "${pkgs.gnupg}/bin/gpg" \
+        --git "${pkgs.git}/bin/git" \
+        --ssh-keygen "${pkgs.openssh}/bin/ssh-keygen" \
+        --ssh-add "${pkgs.openssh}/bin/ssh-add" \
+        --sops "${pkgs.sops}/bin/sops" \
+        --host-key-path "/etc/ssh/ssh_host_ed25519_key" \
+        --machine-age-key-path "${machineAgeKeyPath}"
     ''
   );
 
