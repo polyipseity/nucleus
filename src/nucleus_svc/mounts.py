@@ -26,7 +26,16 @@ _MOUNT_BOUND_SECONDS = 10.0
 
 
 def state(mount_point: str, bound: float = _MOUNT_BOUND_SECONDS) -> str:
-    """Classify the mount table for ``mount_point``, keeping the undeterminable case apart."""
+    """Classify the mount table for ``mount_point``, keeping the undeterminable case apart.
+
+    WHY the bound: a hung mount blocks the mount table inside the kernel, and
+    these scripts have no ``timeout`` binary to lean on, so a probe that can
+    touch a mount carries its own.
+    WHY the silence: this prints an answer and nothing else. The waits poll it
+    every 0.5 s or 5 s, so a warning here would write one line per tick for a
+    whole timeout. Callers that report use the token; callers that act use
+    :func:`contains`.
+    """
     try:
         completed = process.run(
             ("mount",), timeout=bound, check=False, new_session=True
@@ -97,10 +106,17 @@ def remount_until(
 ) -> bool:
     """Kick a stopped mount agent until the volume attaches, within ``budget``.
 
+    WHY the retry: a mount provider can refuse the first attempts right after
+    its own restart while a later one serves the volume, and the mount agent
+    does not retry such a refusal, so the bounded retry belongs to the command
+    that wants the mount up.
     A launch still in flight is never interrupted: an attach may take its own
     bound, and kicking it again would destroy an attempt that could still
     succeed. An unreadable table polls without spending a launch, and the budget
     still ends that run.
+    WHY two bounds: the budget is wall clock from the first poll, and the seconds
+    slept are a second bound on that same budget, because every poll also pays
+    the reader's own time.
     """
     start = time.monotonic()
     slept = 0.0

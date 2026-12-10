@@ -83,7 +83,12 @@ def instance_log_dirs(
     system_root: str,
     instance: str,
 ) -> tuple[str, ...]:
-    """Return the per-instance log directories ``entry`` declares for ``instance``."""
+    """Return the per-instance log directories ``entry`` declares for ``instance``.
+
+    WHY the templates: they carry an ``<instance>`` token expanded to the
+    instance suffix, and the service creates the directories itself because
+    apply-time provisioning cannot know the instance ids.
+    """
     suffix = instance_suffix(entry, instance)
     logging = _object(entry.get("logging"))
     if logging is None:
