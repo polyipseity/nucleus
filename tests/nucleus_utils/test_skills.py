@@ -99,3 +99,53 @@ def test_the_manifest_verb_needs_a_checkout_and_a_user(
     """A missing argument refuses the verb rather than guessing the paths."""
     assert skills.run(("clawhub", "only-one-argument")) == 1
     assert "usage: nucleus utils skills" in capsys.readouterr().err
+
+
+def _overlay(root: Path, names: tuple[str, ...]) -> Path:
+    """Create a checkout whose agents overlay carries one skill per name."""
+    for name in names:
+        (root / "src" / "users" / "default" / "agents" / "skills" / name).mkdir(
+            parents=True
+        )
+    (root / "src" / "flake.nix").write_text("{}")
+    return root
+
+
+def test_committed_links_each_overlay_skill(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each committed skill directory becomes one link in the profile."""
+    checkout = _overlay(tmp_path / "repo", ("humanizer", "writing-lint"))
+    install_dir = _home(monkeypatch, tmp_path)
+    monkeypatch.delenv("NUCLEUS_REPO_ROOT", raising=False)
+    assert skills.run(("committed", str(checkout), "test-user")) == 0
+    assert (install_dir / "humanizer").resolve() == (
+        checkout / "src/users/default/agents/skills/humanizer"
+    ).resolve()
+    assert (install_dir / "writing-lint").is_symlink()
+
+
+def test_committed_layers_an_extra_source(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The extra source's skills land beside the overlay's own."""
+    checkout = _overlay(tmp_path / "repo", ("humanizer",))
+    extra = tmp_path / "superpowers" / "skills"
+    (extra / "brainstorming").mkdir(parents=True)
+    install_dir = _home(monkeypatch, tmp_path)
+    assert skills.run(("committed", str(checkout), "test-user", str(extra))) == 0
+    assert (install_dir / "brainstorming").resolve() == (
+        extra / "brainstorming"
+    ).resolve()
+
+
+def test_committed_refuses_a_real_directory_in_the_way(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A fetched download is never overwritten by a committed link."""
+    checkout = _overlay(tmp_path / "repo", ("humanizer",))
+    install_dir = _home(monkeypatch, tmp_path)
+    (install_dir / "humanizer").mkdir(parents=True)
+    assert skills.run(("committed", str(checkout), "test-user")) == 1
+    assert "is a real directory" in capsys.readouterr().err
+    assert not (install_dir / "humanizer").is_symlink()

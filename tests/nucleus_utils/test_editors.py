@@ -256,7 +256,7 @@ def test_a_store_snapshot_is_not_exported_as_the_repo_root(
     monkeypatch.delenv("NUCLEUS_REPO_ROOT", raising=False)
     monkeypatch.setattr(editors.repo, "repository_root", lambda: tmp_path)
     snapshot = Path("/nix/store/abc/nucleus")
-    assert editors._live_root(snapshot) == tmp_path
+    assert editors.repo.live_root(snapshot) == tmp_path
     assert "NUCLEUS_REPO_ROOT" not in os.environ
 
 
@@ -266,6 +266,6 @@ def test_a_live_root_is_exported_for_the_resolvers(
     """A caller's live checkout is exported so every resolver reads the same root."""
     monkeypatch.setattr(editors.repo, "repository_root", lambda: tmp_path)
     live = tmp_path / "checkout"
-    assert editors._live_root(live) == tmp_path
+    assert editors.repo.live_root(live) == tmp_path
     assert os.environ["NUCLEUS_REPO_ROOT"] == str(live)
     del os.environ["NUCLEUS_REPO_ROOT"]

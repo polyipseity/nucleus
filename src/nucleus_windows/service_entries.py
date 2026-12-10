@@ -16,7 +16,16 @@ from pathlib import Path
 from typing import cast
 
 import nucleus
-from nucleus.core import dev_repos, jsonio, output, process, skills, user_overlay
+from nucleus.core import (
+    dev_repos,
+    harness_models,
+    jsonio,
+    output,
+    process,
+    rv_packages,
+    skills,
+    user_overlay,
+)
 from nucleus.core.jsonio import JSON
 from nucleus_integrations import autostart, menu_bar
 from nucleus_svc import health_records
@@ -29,7 +38,6 @@ from nucleus_windows import (
     config_deploy,
     executable,
     git_ssh_config,
-    harness_models,
     hermes_config,
     jellyfin_accounts,
     jellyfin_libraries,
@@ -44,7 +52,6 @@ from nucleus_windows import (
     post_apply,
     pwsh_module_removal,
     qtpass,
-    rv_packages,
     safe_delete_shims,
     setup_bun,
     setup_camilla,
@@ -795,11 +802,15 @@ def rv_packages_main(argv: Sequence[str]) -> int:
     if not repo_root.is_dir():
         _error(f"rv-packages: RepoRoot does not exist: {repo_root}")
         return 2
-    rv_packages.rv_packages(
-        repo_root,
-        enabled=_flag(parsed["--enabled"]),
-        rv_exe=parsed.get("--rv-exe", ""),
-    )
+    try:
+        rv_packages.rv_packages(
+            repo_root,
+            enabled=_flag(parsed["--enabled"]),
+            rv_exe=parsed.get("--rv-exe", ""),
+        )
+    except rv_packages.RvPackagesError as error:
+        _error(str(error))
+        return 1
     return 0
 
 
@@ -1364,7 +1375,11 @@ def harness_models_main(argv: Sequence[str]) -> int:
             parsed["--host"],
             Path(home) if home else _profile(os.environ),
             enabled=_flag(parsed["--enabled"]),
-            python=Path(python) if python else None,
+            # WHY the pin: the Windows apply runs before any POSIX activation step
+            # exists, so the harness interpreter is resolved here, not passed in.
+            python=Path(python)
+            if python
+            else Path(managed_paths.harness_python_exe(os.environ)),
             master_key_file=Path(master) if master else None,
         )
     except (

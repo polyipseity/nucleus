@@ -6,7 +6,9 @@ from pathlib import Path
 
 import pytest
 
-from nucleus_windows import rv_packages, service_entries
+from nucleus.core import roots, rv_packages
+from nucleus.core.platform_ import current_host
+from nucleus_windows import service_entries
 
 """Public API of this test module (empty)."""
 __all__: tuple[str, ...] = ()
@@ -52,10 +54,10 @@ def _rv(tmp_path: Path) -> str:
 
 
 def _library(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> str:
-    """Point the USER root at ``tmp_path``, clear the override, and name the default."""
-    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "local"))
+    """Relocate the USER root to ``tmp_path``, clear the override, name the default."""
+    monkeypatch.setenv(roots.USER_ROOT_ENV, str(tmp_path / "root"))
     monkeypatch.delenv("RV_LIBRARY_DIR", raising=False)
-    return "\\".join((str(tmp_path / "local"), "nucleus", "rv", "library"))
+    return str(roots.user_root(current_host()) / "rv" / "library")
 
 
 def test_disabled_reports_the_skip_and_runs_nothing(
@@ -98,7 +100,7 @@ def test_a_missing_binary_is_a_hard_error(
     _library(monkeypatch, tmp_path)
     monkeypatch.setenv("PATH", str(tmp_path / "empty"))
     repo = _project(tmp_path)
-    with pytest.raises(RuntimeError, match="rv binary not found: "):
+    with pytest.raises(rv_packages.RvPackagesError, match="rv binary not found: "):
         rv_packages.rv_packages(repo, enabled=True, run=_Runner())
     assert capsys.readouterr().err == "rv-packages: error: rv binary not found: \n"
 
@@ -110,7 +112,9 @@ def test_a_given_binary_that_does_not_exist_is_a_hard_error(
     _library(monkeypatch, tmp_path)
     repo = _project(tmp_path)
     absent = tmp_path / "bin" / "rv"
-    with pytest.raises(RuntimeError, match=f"rv binary not found: {absent}"):
+    with pytest.raises(
+        rv_packages.RvPackagesError, match=f"rv binary not found: {absent}"
+    ):
         rv_packages.rv_packages(repo, enabled=True, rv_exe=str(absent), run=_Runner())
 
 
@@ -164,7 +168,7 @@ def test_a_failing_locked_sync_names_the_verb(
     _library(monkeypatch, tmp_path)
     project = _rv_dir(tmp_path)
     (project / "rv.lock").write_text("version = 1\n")
-    with pytest.raises(RuntimeError, match="rv sync --locked exited 3"):
+    with pytest.raises(rv_packages.RvPackagesError, match="rv sync --locked exited 3"):
         rv_packages.rv_packages(
             _project(tmp_path),
             enabled=True,
@@ -180,7 +184,7 @@ def test_a_failing_generating_sync_names_the_verb(
     """The generating sync is reported by its own argv."""
     _library(monkeypatch, tmp_path)
     repo = _project(tmp_path)
-    with pytest.raises(RuntimeError, match="rv sync exited 1"):
+    with pytest.raises(rv_packages.RvPackagesError, match="rv sync exited 1"):
         rv_packages.rv_packages(
             repo, enabled=True, rv_exe=_rv(tmp_path), run=_Runner(1)
         )
@@ -194,7 +198,7 @@ def test_a_sync_that_writes_no_lockfile_is_an_error(
     repo = _project(tmp_path)
     lockfile = repo / "src" / "lockfiles" / "rv" / "rv.lock"
     with pytest.raises(
-        RuntimeError,
+        rv_packages.RvPackagesError,
         match=f"rv sync completed but rv.lock is still missing: {lockfile}",
     ):
         rv_packages.rv_packages(repo, enabled=True, rv_exe=_rv(tmp_path), run=_Runner())
@@ -207,7 +211,9 @@ def test_an_empty_lockfile_is_an_error(
     _library(monkeypatch, tmp_path)
     project = _rv_dir(tmp_path)
     (project / "rv.lock").write_text("")
-    with pytest.raises(RuntimeError, match=f"rv.lock is empty: {project / 'rv.lock'}"):
+    with pytest.raises(
+        rv_packages.RvPackagesError, match=f"rv.lock is empty: {project / 'rv.lock'}"
+    ):
         rv_packages.rv_packages(
             _project(tmp_path),
             enabled=True,
@@ -223,7 +229,7 @@ def test_a_declared_library_directory_is_reused(
     project = _rv_dir(tmp_path)
     (project / "rv.lock").write_text("version = 1\n")
     declared = tmp_path / "custom-library"
-    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "local"))
+    monkeypatch.setenv(roots.USER_ROOT_ENV, str(tmp_path / "root"))
     monkeypatch.setenv("RV_LIBRARY_DIR", str(declared))
     rv_packages.rv_packages(
         _project(tmp_path), enabled=True, rv_exe=_rv(tmp_path), run=_Runner()

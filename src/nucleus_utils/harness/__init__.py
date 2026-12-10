@@ -8,7 +8,7 @@ import shutil
 import sys
 from pathlib import Path
 
-from nucleus.core import process
+from nucleus.core import harness_models, process
 from nucleus_utils import sandbox, usage
 from nucleus_utils.console import error
 from nucleus_utils.harness import (
@@ -39,6 +39,8 @@ def run(args: tuple[str, ...]) -> int:
     rest = args[1:]
     if verb == "report-sandbox":
         return sandbox.run(rest)
+    if verb == "provision-models":
+        return _provision_models(rest)
     if verb == "merge-models":
         return _execute(
             (
@@ -71,6 +73,35 @@ def run(args: tuple[str, ...]) -> int:
     error(f"unknown harness verb: {verb}")
     sys.stderr.write(usage.HARNESS)
     return 1
+
+
+def _provision_models(args: tuple[str, ...]) -> int:
+    """Create each harness's config directory, then merge its model slots.
+
+    The positional contract keeps the shell's argument order: ``<repo-root>
+    <host> <home> <python> [master-key-file]``. ``<python>`` is the interpreter the
+    merge runs on, which the POSIX activation passes as the pinned environment's
+    binary and the Windows apply resolves from the USER root.
+    """
+    if len(args) not in (4, 5):
+        error(
+            "usage: nucleus utils harness provision-models <repo-root> <host> "
+            "<home> <python> [master-key-file]"
+        )
+        return 1
+    try:
+        harness_models.converge(
+            Path(args[0]),
+            args[1],
+            Path(args[2]),
+            enabled=True,
+            python=Path(args[3]),
+            master_key_file=Path(args[4]) if len(args) == 5 else None,
+        )
+    except harness_models.HarnessModelsError as cause:
+        error(str(cause))
+        return 1
+    return 0
 
 
 def _wire() -> None:

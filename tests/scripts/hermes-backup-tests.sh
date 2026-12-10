@@ -41,7 +41,7 @@ reset_log() {
 
 run_restore() {
   HOME="$FAKE_HOME" HERMES_HOME="$FAKE_HERMES_HOME" PATH="$STUB_BIN:$PATH" \
-    HERMES_TEST_LOG="$CALL_LOG" bash "$REPO_ROOT/src/scripts/agents/hermes-restore.sh" "$@"
+    HERMES_TEST_LOG="$CALL_LOG" nucleus_command utils hermes-restore "$@"
 }
 
 if _keep20_check="$(
@@ -134,23 +134,19 @@ import sys
 from pathlib import Path
 
 root = Path(sys.argv[1])
-module = (root / "src/platforms/Windows/modules/user/Sync-HermesConfig.ps1").read_text(encoding="utf-8")
-helper = root / "src/scripts/agents/hermes-restore.ps1"
-if "function Invoke-HermesRestore" not in module:
-    raise SystemExit("Windows apply has no restore boundary")
-if "hermes-restore.ps1" not in module:
-    raise SystemExit("Windows restore boundary does not name the helper")
-if not helper.is_file():
-    raise SystemExit(f"restore helper is missing at {helper}")
-provision_at = module.find("$hermesConfigLinks")
-call_at = module.find("Invoke-HermesRestore", module.find("function Sync-HermesConfig"))
-if provision_at < 0 or call_at < 0 or call_at > provision_at:
-    raise SystemExit("Windows restore call is not before config provisioning")
+manual = (root / "src/hosts/Windows/MANUAL.md").read_text(encoding="utf-8")
+owner = (root / "src/nucleus_utils/hermes.py").read_text(encoding="utf-8")
+if "nucleus-utils hermes-restore" not in manual:
+    raise SystemExit("Windows MANUAL does not name the restore command")
+if "def run_restore" not in owner:
+    raise SystemExit("the restore verb has no implementation")
+if (root / "src/scripts/agents/hermes-restore.ps1").exists():
+    raise SystemExit("a PowerShell restore twin survived the port")
 PY
 )"; then
-  assert_pass "Windows apply calls the shipped restore helper before config provisioning"
+  assert_pass "the Windows MANUAL names the one restore implementation"
 else
-  assert_fail "Windows apply calls the shipped restore helper before config provisioning" "$_windows_gate_check"
+  assert_fail "the Windows MANUAL names the one restore implementation" "$_windows_gate_check"
 fi
 
 if _gate_check="$(

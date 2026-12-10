@@ -103,9 +103,9 @@ in
   '';
 
   # check-suppress:config-method: method 4 (activation script manages whole-directory symlinks) -- the agents/
-  # config directory is deployed via symlink-agent-config.sh which creates per-entry
-  # symlinks in ~/.agents/. No Nix-level deployment needed; the scripts read
-  # directly from the repo tree at activation time.
+  # config directory is deployed via `nucleus utils agents sync-config`, which
+  # creates per-entry symlinks in ~/.agents/. No Nix-level deployment needed; the
+  # steps read directly from the repo tree at activation time.
   home.activation = {
     # Method-1 writable symlink so the plugin can be edited without a rebuild.
     # v2 loads a plugin directory with a `server.js` entrypoint (and optional
@@ -139,37 +139,33 @@ in
     # skills/ is excluded because installAgentSkills manages it, so fetched
     # ClawHub downloads land in a real, untracked directory.
     symlinkAgentConfig = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-      "${activationBundle}/src/scripts/agents/symlink-agent-config.sh" \
-        "${repoRoot}" "${effectiveUsername}" \
-        "${nucleusApps.nucleus-utils}/bin/nucleus-utils"
+      "${nucleusApps.nucleus-utils}/bin/nucleus-utils" agents sync-config \
+        "${repoRoot}" "${effectiveUsername}"
     '';
 
     # The skills/ tree is a real directory, so bundled per-skill symlinks can
     # coexist with fetched real dirs and ClawHub writes never land in the tracked
     # repo tree. A name collision with a fetched skill fails fast.
     installAgentSkills = lib.hm.dag.entryAfter [ "symlinkAgentConfig" ] ''
-      "${activationBundle}/src/scripts/agents/install-agent-skills.sh" \
-        "${repoRoot}" "${effectiveUsername}" "" \
-        "${nucleusApps.nucleus-utils}/bin/nucleus-utils"
+      "${nucleusApps.nucleus-utils}/bin/nucleus-utils" skills committed \
+        "${repoRoot}" "${effectiveUsername}"
     '';
 
-    # The writing-lint skill needs corpora/cmudict under NLTK_DATA. The script
+    # The writing-lint skill needs corpora/cmudict under NLTK_DATA. The verb
     # unpacks the fetched archive and skips work on repeated applies.
     provisionNltkCorpus = lib.hm.dag.entryAfter [ "installAgentSkills" ] ''
-      "${activationBundle}/src/scripts/agents/provision-nltk-corpus.sh" \
+      "${nucleusApps.nucleus-utils}/bin/nucleus-utils" artifacts unpack-corpus \
         "${nltkDataDir}" \
-        "${pkgs.coreutils}/bin/sha256sum" \
-        "${pkgs.unzip}/bin/unzip" \
         "${nltkCorpusArchive}"
     '';
 
     # Pi discovers skills natively from ~/.agents/skills/, so none is symlinked.
     #
     # Why after installAgentSkills: the extensions/ and pi-settings.json
-    # entries come from symlink-agent-config.sh, which runs earlier.
+    # entries come from symlinkAgentConfig, which runs earlier.
     symlinkPiAgentConfig = lib.hm.dag.entryAfter [ "installAgentSkills" ] ''
-      "${activationBundle}/src/scripts/agents/symlink-pi-agent-config.sh" \
-        "${repoRoot}" "${effectiveUsername}" "${nucleusApps.nucleus-utils}/bin/nucleus-utils"
+      "${nucleusApps.nucleus-utils}/bin/nucleus-utils" agents sync-pi \
+        "${repoRoot}"
     '';
 
     # Only packages absent from nixpkgs and cargo-binstall are managed here
@@ -251,7 +247,7 @@ in
     # activation only creates the symlink. A missing plugin is not a failed
     # system state.
     symlinkSuperpowersPlugin = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-      "${activationBundle}/src/scripts/agents/symlink-superpowers-plugin.sh" \
+      "${nucleusApps.nucleus-utils}/bin/nucleus-utils" agents link-superpowers \
         "${superpowersSrc}"
     '';
 
@@ -260,17 +256,16 @@ in
     symlinkSuperpowersSkills =
       lib.hm.dag.entryAfter [ "installAgentSkills" "symlinkSuperpowersPlugin" ]
         ''
-          "${activationBundle}/src/scripts/agents/install-agent-skills.sh" \
+          "${nucleusApps.nucleus-utils}/bin/nucleus-utils" skills committed \
             "${repoRoot}" "${effectiveUsername}" \
-            "${superpowersSrc}/skills" \
-            "${nucleusApps.nucleus-utils}/bin/nucleus-utils"
+            "${superpowersSrc}/skills"
         '';
 
     # OpenCode is not installed on every host, so this step is best-effort.
     symlinkSuperpowersForOpencode =
       lib.hm.dag.entryAfter [ "linkGeneration" "symlinkSuperpowersPlugin" ]
         ''
-          "${activationBundle}/src/scripts/agents/symlink-superpowers-for-opencode.sh"
+          "${nucleusApps.nucleus-utils}/bin/nucleus-utils" agents link-superpowers-opencode
         '';
 
     # WHY: a harness whose install is disabled has no config directory, so the
@@ -284,13 +279,11 @@ in
           "seedClaudeSettings"
         ]
         ''
-          "${activationBundle}/src/scripts/agents/provision-harness-models.sh" \
-            "${harnessModelsPython}/bin/python3" \
-            "${pkgs.jq}/bin/jq" \
+          "${nucleusApps.nucleus-utils}/bin/nucleus-utils" harness provision-models \
             "${repoRoot}" \
-            "${repoRoot}/src/modules/configs/harness-models.json" \
             "${hostName}" \
             "${config.home.homeDirectory}" \
+            "${harnessModelsPython}/bin/python3" \
             "${litellmMasterKeyPath}"
         '';
 
@@ -298,8 +291,8 @@ in
     # no dependencies the provisioner no-ops; when it does, the committed
     # rv.lock makes the sync deterministic.
     provisionRvPackages = lib.hm.dag.entryAfter [ "provisionHarnessModels" ] ''
-      "${activationBundle}/src/scripts/agents/provision-rv-packages.sh" \
-        "${repoRoot}/src/lockfiles/rv"
+      "${nucleusApps.nucleus-packages}/bin/nucleus-packages" sync-rv \
+        "${repoRoot}"
     '';
 
     # WHY: macOS sops-nix materializes secrets from an async LaunchAgent, so

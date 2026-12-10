@@ -1,18 +1,20 @@
 """The harness model slots, merged by the tool that already owns the merge.
 
-``Sync-HarnessModels.ps1`` was the Windows front door to
-``src/scripts/agents/merge-harness-models.py``: it read the registry, resolved
-each harness's config path for this host, created the containing directory, and
-invoked the merge with one ``--harness`` per installed target.
+``Sync-HarnessModels.ps1`` and ``provision-harness-models.sh`` were the Windows
+and POSIX front doors to ``src/scripts/agents/merge-harness-models.py``: each read
+the registry, resolved every harness's config path for its host, created the
+containing directory, and invoked the merge with one ``--harness`` per installed
+target. The two doors asked the same questions, so this module answers them for
+both hosts; the Windows apply and the POSIX activation step differ only in the
+interpreter they supply.
 
 The merge itself is unchanged and still called, so the payload shape has one
-owner. What moves here is the path resolution and the decision to create a
+owner. What lives here is the path resolution and the decision to create a
 missing install directory: the registry row is the declaration of intent, so a
 missing directory must not silently downgrade a managed harness to an unmanaged
 one.
 """
 
-import os
 import sys
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -22,7 +24,6 @@ from typing import cast
 from nucleus.core import jsonio, output, process
 from nucleus.core.jsonio import JSON
 from nucleus.core.output import Level
-from nucleus_windows import managed_paths
 
 """Public API of this module."""
 __all__ = ("HarnessModelsError", "converge", "config_paths")
@@ -135,17 +136,21 @@ def converge(
     home: Path,
     *,
     enabled: bool,
-    python: Path | None = None,
+    python: Path,
     master_key_file: Path | None = None,
     run: Callable[[Sequence[str]], process.Completed] | None = None,
 ) -> None:
     """Create each harness's config directory, then merge its model slots.
 
-    ``run`` is injected so the merge's argv is testable off Windows.
+    ``python`` is the interpreter the merge runs on. The caller supplies it
+    because the two hosts resolve it differently: the POSIX activation passes the
+    pinned environment's binary, and the Windows apply passes the managed harness
+    interpreter below the USER root. ``run`` is injected so the merge's argv is
+    testable without spawning it.
 
     Raises:
         HarnessModelsError: When the interpreter, the registry, or the merge tool
-            is missing, or the merge exits non-zero. A missing skill or merge is
+            is missing, or the merge exits non-zero. A missing harness config is
             never silently skipped.
     """
     if not enabled:
@@ -192,21 +197,16 @@ def converge(
     _report(Level.NOTICE, f"merged model slots for {len(harnesses)} harness(es)")
 
 
-def _interpreter(python: Path | None) -> Path:
-    """Return the interpreter to run, preferring the pin when it points at a file.
+def _interpreter(python: Path) -> Path:
+    """Return ``python`` after proving it exists.
 
     Raises:
-        HarnessModelsError: When no interpreter exists, because the merge cannot
-            run without one.
+        HarnessModelsError: When the interpreter is absent, because the merge
+            cannot run without one.
     """
-    if python is not None:
-        if not python.is_file():
-            raise HarnessModelsError(f"python interpreter not found: {python}")
-        return python
-    pinned = Path(managed_paths.harness_python_exe(os.environ))
-    if pinned.is_file():
-        return pinned
-    raise HarnessModelsError(f"python interpreter not found: {pinned}")
+    if not python.is_file():
+        raise HarnessModelsError(f"python interpreter not found: {python}")
+    return python
 
 
 def _report(level: Level | None, message: str) -> None:

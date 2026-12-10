@@ -130,7 +130,10 @@ def committed_skills(
         raise SkillsError(
             f"{skills_dir} is a whole-dir symlink; remove it manually and re-run apply"
         )
+    created = not skills_dir.is_dir()
     skills_dir.mkdir(parents=True, exist_ok=True)
+    if created:
+        _report(_SKILLS_LABEL, Level.NOTICE, f"created {skills_dir}")
     by_name = _by_skill_name(sources, applied)
     _prune_stale(skills_dir, sources, applied, "stale skill link")
     for name in sorted(by_name):

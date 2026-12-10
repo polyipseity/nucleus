@@ -139,7 +139,7 @@ let
   allowWrite = srt.filesystem.allowWrite or [ ];
 
   agentsNix = readIfExists "src/modules/agents.nix";
-  posixScriptPath = "src/scripts/agents/provision-nltk-corpus.sh";
+  posixScriptPath = "src/nucleus_utils/artifacts.py";
   windowsModulePath = "src/nucleus_windows/artifacts.py";
   windowsModule = readIfExists windowsModulePath;
   applyPy = readIfExists "src/nucleus_windows/apply.py";
@@ -213,13 +213,13 @@ let
     "~/AppData/Local/nucleus/corpora/nltk"
   ]) "srt filesystem.allowWrite must grant the corpus directory on every host";
 
-  test_posix_script_present = assert' (pathExists posixScriptPath) "${posixScriptPath} must exist for POSIX apply-time provisioning";
+  test_posix_script_present = assert' (pathExists posixScriptPath) "${posixScriptPath} must own the corpus unpack verb for POSIX apply-time provisioning";
 
   test_posix_activation_wired = assert' (
     libStub.hasInfix "provisionNltkCorpus" agentsNix
-    && libStub.hasInfix posixScriptPath agentsNix
+    && libStub.hasInfix "artifacts unpack-corpus" agentsNix
     && libStub.hasInfix "nltkCorpusArchive" agentsNix
-  ) "agents.nix must pass the fetched cmudict store path to the bundled provisioning script";
+  ) "agents.nix must pass the fetched cmudict store path to the corpus unpack verb";
 
   test_posix_fetchurl_wired = assert' (
     libStub.hasInfix "lockfile.nltk.cmudict" agentsNix

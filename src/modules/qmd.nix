@@ -10,6 +10,7 @@
 {
   config,
   lib,
+  nucleusApps,
   pkgs,
   ...
 }:
@@ -17,8 +18,6 @@ let
   inherit (lib) mkIf mkEnableOption;
 
   cfg = config.programs.qmd;
-
-  activationBundle = pkgs.callPackage ./lib/script-tree.nix { };
 
   nucleusUserRoot =
     if pkgs.stdenv.hostPlatform.isDarwin then
@@ -51,10 +50,8 @@ in
       "${pkgs.coreutils}/bin/mkdir" -p \
         "${nucleusUserRoot}/config/qmd" \
         "${nucleusUserRoot}/state/qmd"
-      "${activationBundle}/src/scripts/agents/provision-qmd-models.sh" \
+      "${nucleusApps.nucleus-utils}/bin/nucleus-utils" artifacts deploy-models \
         "${nucleusUserRoot}/models/qmd" \
-        "${pkgs.coreutils}/bin/sha256sum" \
-        "${pkgs.jq}/bin/jq" \
         '${builtins.toJSON models}'
     '';
   };

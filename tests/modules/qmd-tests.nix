@@ -69,7 +69,7 @@ let
   modulePath = "src/modules/qmd.nix";
   moduleText = if hasPath modulePath then readRepo modulePath else "";
   homeNixText = readRepo "src/modules/home.nix";
-  scriptPath = "src/scripts/agents/provision-qmd-models.sh";
+  scriptPath = "src/nucleus_utils/artifacts.py";
 
   optionDefaultsTrue = lib.hasInfix "default = true;" moduleText;
   fetchurlWired = lib.hasInfix "pkgs.fetchurl" moduleText;
@@ -116,7 +116,8 @@ let
     (assert' schemaRequiresSection "lockfile schema must require the qmd section")
     (assert' (hasPath modulePath) "src/modules/qmd.nix must exist")
     (assert' (lib.hasInfix "./qmd.nix" homeNixText) "src/modules/home.nix must import ./qmd.nix")
-    (assert' (hasPath scriptPath) "src/scripts/agents/provision-qmd-models.sh must exist")
+    (assert' (hasPath scriptPath) "src/nucleus_utils/artifacts.py must own the model deploy verb")
+    (assert' (lib.hasInfix "artifacts deploy-models" moduleText) "the activation must deploy the models through the artifacts verb")
     (assert' (lib.hasInfix "programs.qmd.provisionModels" moduleText) "the module must declare programs.qmd.provisionModels")
     (assert' optionDefaultsTrue "programs.qmd.provisionModels must default to true")
     (assert' fetchurlWired "the qmd pins must be fetched with pkgs.fetchurl")

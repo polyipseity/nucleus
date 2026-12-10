@@ -6,6 +6,8 @@ from types import MappingProxyType
 
 from nucleus import Invocation
 from nucleus_utils import (
+    agents,
+    artifacts,
     clipboard,
     completions,
     configs,
@@ -35,12 +37,15 @@ type Handler = Callable[[tuple[str, ...]], int]
 """The subcommands this command dispatches, keyed by the token a caller writes."""
 _SUBCOMMANDS: Mapping[str, Handler] = MappingProxyType(
     {
+        "agents": agents.run,
+        "artifacts": artifacts.run,
         "copy-to-clipboard": clipboard.run,
         "configs": configs.run,
         "dev-repos": dev_repos.run,
         "editors": editors.run,
         "harness": harness.run,
         "hermes-backup": hermes.run,
+        "hermes-restore": hermes.run_restore,
         "install-zsh-completions": completions.run,
         "optimize-pdf": pdf.run,
         "output": output.run,

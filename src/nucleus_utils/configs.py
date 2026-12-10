@@ -22,10 +22,11 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import config_merge, fs, jsonio, output, process
+from nucleus.core import config_merge, fs, jsonio, libreoffice, output, process, roots
 from nucleus.core.config_merge import ConfigMergeError
 from nucleus.core.jsonio import JSON
 from nucleus.core.output import Printer
+from nucleus.core.platform_ import current_host
 from nucleus.core.process import CommandFailed
 from nucleus.core.symlinks import SymlinkFlagError, protect_symlink, unprotect_symlink
 from nucleus_utils import usage
@@ -167,6 +168,46 @@ def _merge_picard(args: tuple[str, ...], printer: Printer) -> int:
     (managed,) = _arguments(args, 1)
     target = _xdg("XDG_CONFIG_HOME", ".config") / "MusicBrainz/Picard.ini"
     config_merge.write_ini_pairs(target, config_merge.read_ini_pairs(managed))
+    return 0
+
+
+def _ensure_rip_graveyard(args: tuple[str, ...], printer: Printer) -> int:
+    """Create the rip graveyard under the USER root, and report it once.
+
+    WHY a step rather than an environment variable: ``RIP_GRAVEYARD`` lives in
+    the environment, which an activation, a cron job, or ``sudo`` does not
+    necessarily carry. Without the directory, rip's first deletion from such a
+    process lands in its per-session ``$TMPDIR`` default, and nothing looks there
+    again. The directory is the managed root's, so the graveyard stays findable.
+    """
+    _arguments(args, 0)
+    directory = roots.user_root(current_host()) / "state" / "rip" / "graveyard"
+    created = not directory.is_dir()
+    fs.ensure_dir(directory)
+    if created:
+        printer.notice(f"created rip graveyard: {directory}")
+    return 0
+
+
+def _merge_libreoffice(args: tuple[str, ...], printer: Printer) -> int:
+    """Merge the managed metadata-stripping entries into a LibreOffice profile.
+
+    The activation names the profile path per platform, and the entries arrive as
+    ``path|name|value`` triples. The merge itself is
+    :func:`nucleus.core.libreoffice.merge`, which the Windows apply shares, so
+    both hosts write the same document.
+
+    Raises:
+        ConfigStepError: When the profile path is missing, because the triples
+            after it would otherwise be read as the path.
+    """
+    if not args:
+        raise ConfigStepError(
+            "usage: nucleus utils configs merge-libreoffice <xcu-file> "
+            "[path|name|value ...]"
+        )
+    profile = Path(args[0])
+    libreoffice.merge(profile, libreoffice.parse_entries(args[1:]))
     return 0
 
 
@@ -501,6 +542,8 @@ reference to one defined below is resolved when a verb runs rather than at impor
 """
 _HANDLERS: Mapping[str, Callable[[tuple[str, ...], Printer], int]] = {
     "converge-toolchain-links": _converge_toolchain_links,
+    "ensure-rip-graveyard": _ensure_rip_graveyard,
+    "merge-libreoffice": _merge_libreoffice,
     "merge-obsidian": _merge_obsidian,
     "merge-picard": _merge_picard,
     "merge-qtpass": _merge_qtpass,

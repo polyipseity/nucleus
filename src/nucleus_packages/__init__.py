@@ -18,6 +18,7 @@ from nucleus_packages import (
     pi,
     pwsh_module,
     rustup,
+    rv,
     uv_tools,
     vagrant_plugins,
 )
@@ -28,7 +29,7 @@ __all__ = ("main",)
 """How one verb receives the arguments that follow its name."""
 type Verb = Callable[[Sequence[str]], int]
 
-"""The nine verbs, keyed by the token a caller writes."""
+"""The verbs, keyed by the token a caller writes."""
 _VERBS: Mapping[str, Verb] = MappingProxyType(
     {
         "init-rustup": rustup.run,
@@ -38,6 +39,7 @@ _VERBS: Mapping[str, Verb] = MappingProxyType(
         "install-pwsh-module": pwsh_module.run,
         "install-uv-tools": uv_tools.run,
         "install-vagrant-plugins": vagrant_plugins.run,
+        "sync-rv": rv.run,
         "update-nix-index": nix_index.run,
         "verify-archiving-stack": archiving.run,
     }

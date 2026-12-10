@@ -10,7 +10,7 @@ from nucleus_packages import _VERBS, console, main
 """Public API of this test module (empty)."""
 __all__ = ()
 
-"""The nine verbs the nine retired shell files carried."""
+"""The ten verbs the ten retired shell files carried."""
 _VERBS_EXPECTED = {
     "init-rustup",
     "install-bun-packages",
@@ -19,13 +19,14 @@ _VERBS_EXPECTED = {
     "install-pwsh-module",
     "install-uv-tools",
     "install-vagrant-plugins",
+    "sync-rv",
     "update-nix-index",
     "verify-archiving-stack",
 }
 
 
 def test_the_table_names_every_retired_verb() -> None:
-    """Nix names these nine tokens by store path, so a rename must be deliberate."""
+    """Nix names these ten tokens by store path, so a rename must be deliberate."""
     assert set(_VERBS) == _VERBS_EXPECTED
 
 

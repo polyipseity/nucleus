@@ -190,8 +190,6 @@ let
   picardDefaultsIniText = builtins.readFile (selectUserAppConfigFile "picard" "Picard.ini");
 
   dotfilesRoot = ../dotfiles;
-
-  activationBundle = pkgs.callPackage ./lib/script-tree.nix { };
 in
 {
   options.nucleus.rclone = {
@@ -288,10 +286,9 @@ in
       if "${
         if pkgs.stdenv.hostPlatform.isDarwin then "/usr/bin/pgrep" else "${pkgs.procps}/bin/pgrep"
       }" -x soffice >/dev/null; then
-        printf '%s\n' "merge-libreoffice-xcu: warning: LibreOffice is running; managed XCU entries may be overwritten when it exits. Quit LibreOffice, then re-run nucleus-apply." >&2 # check-suppress:suppression_doc: best-effort warning; merge still runs because a running LibreOffice may overwrite the profile on exit
+        printf '%s\n' "merge-libreoffice: warning: LibreOffice is running; managed XCU entries may be overwritten when it exits. Quit LibreOffice, then re-run nucleus-apply." >&2 # check-suppress:suppression_doc: best-effort warning; merge still runs because a running LibreOffice may overwrite the profile on exit
       fi
-      "${activationBundle}/src/scripts/configs/merge-libreoffice-xcu.sh" \
-        "${pkgs.python3}/bin/python3" \
+      "${nucleusApps.nucleus-utils}/bin/nucleus-utils" configs merge-libreoffice \
         "${
           if pkgs.stdenv.hostPlatform.isDarwin then
             libreOfficeModule.libreOfficeDarwinXcuPath
@@ -440,7 +437,7 @@ in
     '';
 
     home.activation.ensureRipGraveyard = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-      "${activationBundle}/src/scripts/configs/ensure-rip-graveyard.sh"
+      "${nucleusApps.nucleus-utils}/bin/nucleus-utils" configs ensure-rip-graveyard
     '';
 
     # The launchd path option types require an absolute path and do not expand ~.

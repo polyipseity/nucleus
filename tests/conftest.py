@@ -4,10 +4,43 @@ The AnyIO plugin is configured here; tests across the repository simply
 depend on the ``anyio_backend`` fixture or use ``@pytest.mark.anyio``.
 """
 
+import os
+from collections.abc import Iterator
+from pathlib import Path
+
 import pytest
+
+from nucleus.core import symlinks
 
 """Public API of this test configuration module (empty)."""
 __all__ = ()
+
+
+@pytest.fixture(autouse=True)
+def _unprotect_temporary_links(request: pytest.FixtureRequest) -> Iterator[None]:
+    """Clear ``uchg`` on the temporary links a test created, then unlink them.
+
+    WHY here rather than per module: several suites drive the product's link steps,
+    which protect every link they create so an application cannot rewrite the file
+    behind it. On Darwin that flag also stops the temporary-directory cleanup from
+    removing the tree, and the failure surfaces as an error on whichever test runs
+    next, so it looked like an unrelated flake. Clearing through the product's own
+    helper keeps the flag name in one place, and it is a no-op on Linux, where the
+    same contract is enforced by detection instead of a flag.
+
+    ``request.node.funcargs`` is read after the test so only the tests that actually
+    asked for ``tmp_path`` pay for the walk.
+    """
+    yield
+    temporary = request.node.funcargs.get("tmp_path")
+    if not isinstance(temporary, Path):
+        return
+    for root, directories, files in os.walk(temporary, followlinks=False):
+        for name in (*directories, *files):
+            candidate = Path(root) / name
+            if candidate.is_symlink():
+                symlinks.unprotect_symlink("test teardown", candidate)
+                candidate.unlink()
 
 
 @pytest.fixture

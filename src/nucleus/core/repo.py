@@ -23,6 +23,7 @@ __all__ = (
     "REPO_ROOT_FILE_ENV",
     "RepositoryError",
     "is_checkout",
+    "live_root",
     "repo_root_file",
     "repository_root",
     "script_repository_root",
@@ -40,6 +41,9 @@ _REPO_ROOT_FILE = "repo-root"
 """How far above a script the checkout may sit: ``src/scripts/<domain>/<file>``."""
 _SCRIPT_DEPTHS = (1, 2, 3)
 
+"""The root prefix a caller must never deploy or link into."""
+_STORE_PREFIX = "/nix/store/"
+
 
 class RepositoryError(Exception):
     """No live checkout could be determined or the named one is not a checkout."""
@@ -56,6 +60,19 @@ def repo_root_file() -> Path:
     if override:
         return Path(override)
     return roots.defaults(current_host()).system / _REPO_ROOT_FILE
+
+
+def live_root(hint: Path) -> Path:
+    """Return the live checkout, ignoring a store snapshot ``hint``.
+
+    WHY: a store snapshot is read-only, so a link or a merge into it would deploy
+    content that never changes, and publishing it as ``NUCLEUS_REPO_ROOT`` would
+    make every later resolver reach the snapshot silently. The hint is only
+    published when it can be a checkout; the walk then answers.
+    """
+    if str(hint) and not str(hint).startswith(_STORE_PREFIX):
+        os.environ[_ROOT_ENV] = str(hint)
+    return repository_root()
 
 
 def repository_root() -> Path:

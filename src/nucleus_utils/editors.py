@@ -18,7 +18,6 @@ and appends the repo entries the file does not have yet.
 """
 
 import json
-import os
 import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -44,9 +43,6 @@ _VSCODE_LABEL = "VS Code"
 
 """The context every Cursor line this verb writes carries."""
 _CURSOR_LABEL = "cursor-config"
-
-"""The root prefix a caller must never deploy links into."""
-_STORE_PREFIX = "/nix/store/"
 
 """The overlay config directory the VS Code sources live under."""
 _VSCODE = "vscode"
@@ -232,7 +228,7 @@ def _values(args: Sequence[str], options: Sequence[str]) -> dict[str, str] | Non
 
 def _sync(request: _Request) -> None:
     """Resolve every source once, then converge both channels in the shell's order."""
-    root = _live_root(request.repo_root)
+    root = repo.live_root(request.repo_root)
     settings = _file(request.user, _VSCODE, "settings.json", root)
     mcp = _file(request.user, _VSCODE, "mcp.json", root)
     tasks = _file(request.user, _VSCODE, "tasks.json", root)
@@ -278,12 +274,14 @@ def _sync_cursor(request: _CursorRequest) -> None:
         SymlinkFlagError: When a stale link's flag cannot be cleared.
         user_overlay.ConfigResolveError: When an overlay source is missing.
     """
-    root = _live_root(request.repo_root)
+    root = repo.live_root(request.repo_root)
     home = Path.home()
     agents = home / ".agents"
     cursor = home / ".cursor"
     if not agents.is_dir():
-        raise _CursorError(f"{agents} not found; run symlink-agent-config first.")
+        raise _CursorError(
+            f'{agents} not found; run "nucleus-utils agents sync-config" first.'
+        )
     _ensure_cursor_dir(cursor)
     _link(agents / "skills", cursor / "skills", _CURSOR_REMOVE)
     for source_name, source_suffix, target_name, target_suffix in _MAPPED_LINKS:
@@ -431,17 +429,6 @@ def _ide_user_dir() -> Path:
     raise _CursorError(
         f"unsupported platform for the Cursor IDE settings symlink: {sys.platform}"
     )
-
-
-def _live_root(hint: Path) -> Path:
-    """Return the live checkout, ignoring a store snapshot the caller passed.
-
-    WHY: the resolvers link into the live checkout, never the store snapshot Nix
-    passed, so the root is resolved once here rather than per overlay entry.
-    """
-    if str(hint) and not str(hint).startswith(_STORE_PREFIX):
-        os.environ["NUCLEUS_REPO_ROOT"] = str(hint)
-    return repo.repository_root()
 
 
 def _file(user: str, config: str, relative: str, root: Path) -> Path:

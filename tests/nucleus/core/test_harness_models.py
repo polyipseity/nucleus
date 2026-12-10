@@ -2,8 +2,7 @@
 
 import pytest
 
-from nucleus.core import process
-from nucleus_windows import harness_models
+from nucleus.core import harness_models, process
 
 """Public API of this module."""
 __all__: tuple[str, ...] = ()
@@ -163,5 +162,6 @@ def test_disable_reports_and_runs_nothing(tmp_path):
         "Windows",
         tmp_path / "home",
         enabled=False,
+        python=tmp_path / "unused",
         run=lambda argv: pytest.fail("must not merge"),
     )

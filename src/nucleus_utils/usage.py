@@ -2,6 +2,8 @@
 
 """Public API of this module."""
 __all__ = (
+    "AGENTS",
+    "ARTIFACTS",
     "COMMAND",
     "COMPLETIONS",
     "CONFIGS",
@@ -18,9 +20,10 @@ __all__ = (
 )
 
 """Top-level help: the subcommand surface, the presets, and the shared options."""
-COMMAND = """usage: nucleus utils optimize-pdf [--preset <name>] [--rm-bak] <file>... | strip-metadata [--rm-bak] [--dialog] <file>... | copy-to-clipboard | configs <verb> [args...] | dev-repos <verb> [args...] | editors <verb> [args...] | harness <verb> [args...] | hermes-backup {full|quick} | install-zsh-completions <bin>... <dir> | output <verb> [args...] | secrets <verb> [args...] | shell <verb> [args...] | skills <verb> [args...] | symlinks <verb> [args...] | user-config <verb> [args...] | wallpaper <verb> [args...]
+COMMAND = """usage: nucleus utils optimize-pdf [--preset <name>] [--rm-bak] <file>... | strip-metadata [--rm-bak] [--dialog] <file>... | copy-to-clipboard | agents <verb> [args...] | artifacts <verb> [args...] | configs <verb> [args...] | dev-repos <verb> [args...] | editors <verb> [args...] | harness <verb> [args...] | hermes-backup {full|quick} | install-zsh-completions <bin>... <dir> | output <verb> [args...] | secrets <verb> [args...] | shell <verb> [args...] | skills <verb> [args...] | symlinks <verb> [args...] | user-config <verb> [args...] | wallpaper <verb> [args...]
   Grouped nucleus user utilities. optimize-pdf/strip-metadata process files; copy-to-clipboard
-  copies stdin to the system clipboard through one backend choice; configs merges the managed
+  copies stdin to the system clipboard through one backend choice; agents converges the shared
+  ~/.agents tree and the pinned superpowers plugin; configs merges the managed
   subset of an app's own config and creates the declared ~/data entries; dev-repos provisions the
   declared ~/dev checkouts; editors converges VS Code's and Cursor's managed config; harness groups
   notification, approval, filter, drive, sandbox reporting, deletion checking, and model merge
@@ -44,9 +47,18 @@ Subcommands:
   harness <verb> [args...]
               Harness bridge and guard entry points. Run `nucleus utils harness --help` for verbs.
 
+  agents <verb> [args...]
+              Activation-side agent tree convergence. Run `nucleus utils agents --help` for verbs.
+
+  artifacts <verb> [args...]
+              Activation-side pinned artifact deployment. Run `nucleus utils artifacts --help` for verbs.
+
   hermes-backup {full|quick}
               Write one full archive under data/hermes-agent/backups or one
               native quick snapshot under HERMES_HOME/state-snapshots.
+
+  hermes-restore [--force]
+              Import the newest full archive unless live Hermes state is newer.
 
   configs <verb> [args...]
               Activation-side app config merges and data-directory provisioning. Run `nucleus utils configs --help` for verbs.
@@ -101,6 +113,45 @@ Subcommands:
   input is refused. On failure, the original file is restored from backup.
 """
 
+"""Pinned artifact help: the two deploy verbs the activation calls."""
+ARTIFACTS = """usage: nucleus utils artifacts <verb> [args...]
+
+Deploy a pinned, Nix-verified artifact into the directory its consumer reads.
+
+Verbs:
+  deploy-models <model-dir> <models-json>
+              Copy each GGUF file <models-json> names into <model-dir>, skipping a
+              file whose SHA-256 already matches. The manifest is
+              [{"file": "<name>", "source": "<store path>"}, ...].
+  unpack-corpus <data-dir> <source-zip>
+              Unpack the cmudict archive into <data-dir>/corpora, and record the
+              archive's SHA-256 so a repeated apply does not unpack again.
+
+  -h|--help  Show usage.
+"""
+
+"""Agent tree help: the four convergence steps and the tree each one owns."""
+AGENTS = """usage: nucleus utils agents <verb> [args...]
+
+Converge the shared ~/.agents tree and the pinned superpowers plugin, as the four
+scripts under src/scripts/agents/ did.
+
+Verbs:
+  sync-config <repo-root> <user>
+              Link every directory entry of the user's agents overlay into
+              ~/.agents, drop the managed links whose source is gone, and bridge
+              ~/.config/opencode/opencode.jsonc onto the live checkout.
+  sync-pi <repo-root>
+              Seed ~/.pi/agent from src/users/default/pi, then link the
+              superpowers extension in that directory.
+  link-superpowers <source>
+              Point <USER root>/plugins/superpowers at <source>.
+  link-superpowers-opencode
+              Bridge ~/.opencode/plugins/superpowers onto the checkout link above.
+
+  -h|--help  Show usage.
+"""
+
 """Harness help: every verb, its arguments, and where it dispatches."""
 HARNESS = """usage: nucleus utils harness <verb> [args...]
 
@@ -146,6 +197,12 @@ Verbs:
     --repo-root <dir>  Repository root for resolving payload and registry paths.
     --harness <id>     Only process this harness id (repeatable).
     --host <host>      Limit host-split config paths to this host key.
+
+  provision-models <repo-root> <host> <home> <python> [master-key-file]
+              Create each harness's config directory, then merge the LiteLLM
+              gateway model aliases into its config. Activation runs it once.
+              <python> is the interpreter the merge runs on; <master-key-file>
+              carries the LiteLLM master key the merged config refers to.
 """
 
 """F1 printer help: the shell-callable line verbs and their arguments."""
@@ -273,6 +330,18 @@ Verbs:
               remove every symlink in <link-dir> that the document no longer
               names. A missing target, or a real file where a link belongs,
               fails the step.
+
+  ensure-rip-graveyard
+              Create <USER root>/state/rip/graveyard, the directory RIP_GRAVEYARD
+              names, and report it when it is new. A cron job or sudo process does
+              not carry that variable, so its first deletion would otherwise land
+              in rip's per-session temporary directory.
+
+  merge-libreoffice <xcu-file> [path|name|value ...]
+              Merge each managed entry into LibreOffice's registrymodifications.xcu,
+              keeping every entry it owns. The activation names <xcu-file> per
+              platform; the Windows apply merges each user's roaming profile through
+              the same core merge.
 
   merge-obsidian <managed-json>
               Merge the managed advanced settings into Obsidian's obsidian.json,
@@ -434,11 +503,16 @@ Verbs:
 """
 
 """Fetched skill help: the manifest verb and the arguments the activation passes."""
-SKILLS = """usage: nucleus utils skills clawhub <repo-root> <user>
+SKILLS = """usage: nucleus utils skills clawhub <repo-root> <user> | committed <repo-root> <user> [extra-skills-source]
 
-Converge the fetched skills the user's ClawHub manifest lists.
+Converge the committed and the fetched skills under ~/.agents/skills.
 
 Verbs:
+  committed <repo-root> <user> [extra-skills-source]
+              Link every committed skill directory of the user's agents overlay,
+              then the skills of <extra-skills-source> when one is named. A real
+              directory in the way is refused, because it may be a fetched
+              ClawHub download rather than a link this step owns.
   clawhub <repo-root> <user>
               Install every slug <repo-root>'s overlay manifest lists, then remove
               the fetched directories the manifest dropped. A directory counts as

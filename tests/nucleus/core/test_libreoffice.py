@@ -3,7 +3,9 @@
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-from nucleus_windows import libreoffice
+import pytest
+
+from nucleus.core import libreoffice
 
 """Public API of this module."""
 __all__: tuple[str, ...] = ()
@@ -124,3 +126,42 @@ def test_remove_of_an_absent_profile_does_nothing(tmp_path):
     """A profile that does not exist is not created by a cleanup."""
     assert libreoffice.remove(tmp_path / "absent.xcu", ()) is False
     assert not (tmp_path / "absent.xcu").exists()
+
+
+def test_an_empty_value_is_written_as_an_empty_element(tmp_path: Path) -> None:
+    """A cleared field stays an element LibreOffice reads as empty."""
+    profile = tmp_path / "p.xcu"
+    libreoffice.merge(profile, (libreoffice.Entry("/a", "mail", ""),))
+    assert "<oor:value />" in profile.read_text()
+
+
+def test_an_unmanaged_entry_survives_the_merge(tmp_path: Path) -> None:
+    """A prop this step never declared keeps its own value."""
+    profile = tmp_path / "p.xcu"
+    libreoffice.merge(
+        profile,
+        (
+            libreoffice.Entry("/a", "FirstRun", "true"),
+            libreoffice.Entry("/a", "ShowTipOfTheDay", "true"),
+        ),
+    )
+    libreoffice.merge(profile, (libreoffice.Entry("/a", "FirstRun", "false"),))
+    assert _values(profile) == {
+        ("/a", "FirstRun"): "false",
+        ("/a", "ShowTipOfTheDay"): "true",
+    }
+
+
+def test_the_argument_form_is_a_triple() -> None:
+    """The activation's ``path|name|value`` strings become entries verbatim."""
+    declared = libreoffice.parse_entries(("/a|b|c", "/d|e|"))
+    assert declared == (
+        libreoffice.Entry("/a", "b", "c"),
+        libreoffice.Entry("/d", "e", ""),
+    )
+
+
+def test_a_malformed_argument_is_refused() -> None:
+    """A string with the wrong separator count never becomes a literal path."""
+    with pytest.raises(libreoffice.LibreOfficeError):
+        libreoffice.parse_entries(("/a|b",))
