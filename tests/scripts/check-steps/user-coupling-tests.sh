@@ -16,11 +16,14 @@ test_no_real_user_test_coupling() {
     [ -d "$_user_path" ] || continue
     _user="$(basename "$_user_path")"
     [ "$_user" = default ] && continue
+    # WHY -I and the excluded cache dir: a compiled module carries the absolute
+    # checkout path in its code objects, so bytecode anywhere under a user's home
+    # matches every user name and reports an artifact as a reference.
     while IFS= read -r _hit; do
       [ -z "$_hit" ] && continue
       echo "FAIL: tests must not reference production user '$_user': $_hit"
       _errors=$((_errors + 1))
-    done < <(grep -rn -w "$_user" "$TESTS_DIR" 2>/dev/null || true)
+    done < <(grep -rn -w -I --exclude-dir='__pycache__' "$_user" "$TESTS_DIR" 2>/dev/null || true)
   done
 
   [ "$_errors" -eq 0 ]

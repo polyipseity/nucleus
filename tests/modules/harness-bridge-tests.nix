@@ -1,7 +1,7 @@
 # tests/modules/harness-bridge-tests.nix: harness bridge wiring and default parity.
 #
 # Hook JSON files call nested nucleus-utils harness subcommands (harness decide-call and harness continue-turn) by bare PATH name, so one shared hook definition drives every platform.
-# The implementations stay in src/scripts/notify/harness/ and are dispatched by the ported `nucleus utils harness` command.
+# The implementations live in src/nucleus_utils/harness/ and are dispatched by the `nucleus utils harness` command.
 #
 # Failures this test makes loud:
 #   1. a hook that names a command/shape no platform deploys: silent no-op;
@@ -16,12 +16,12 @@ let
   read = path: builtins.readFile (root + path);
   flatten = builtins.replaceStrings [ "\n" "\r" "\t" ] [ " " " " " " ];
 
-  # Implementation scripts remain the source of truth for harness bridge logic.
+  # The Python modules are the source of truth for harness bridge logic.
   harnessImpls = [
-    "harness/continue-turn"
-    "harness/decide-call"
-    "harness/request-approval"
-    "harness/send-notification"
+    "continue_turn.py"
+    "decide_call.py"
+    "request_approval.py"
+    "send_notification.py"
   ];
 
   guardPolicy = "/src/scripts/notify/filters/safe-delete.ts";
@@ -53,9 +53,9 @@ let
   # The POSIX nucleus-config defaults now live in the ported Python module.
   # WHY no flattened PowerShell twin: scripts/config.ps1 only hands the command
   # over to that module now, so its own text carries no defaults to compare.
-  flatConfigPy = flatten (read "src/nucleus_config/defaults.py");
-  flatApprovalScript = flatten (read "/src/scripts/notify/harness/request-approval.sh");
-  flatApprovalScriptPs1 = flatten (read "/src/scripts/notify/harness/request-approval.ps1");
+  flatConfigPy = flatten (read "/src/nucleus_config/defaults.py");
+  flatContractPy = flatten (read "/src/nucleus_utils/harness/contract.py");
+  flatApprovalPy = flatten (read "/src/nucleus_utils/harness/request_approval.py");
 
   # First token of a hook command (PATH-resolved executable).
   entryPointOf =
@@ -75,13 +75,11 @@ let
 in
 {
   tests = builtins.filter (x: x != null) [
-    # --- Implementation scripts exist for both platforms ---
-    (assert' (all (name: builtins.pathExists (root + "/src/scripts/notify/${name}.sh"))
-      harnessImpls
-    ) "every harness bridge implementation needs a POSIX script in src/scripts/notify/harness/")
-    (assert' (all (name: builtins.pathExists (root + "/src/scripts/notify/${name}.ps1"))
-      harnessImpls
-    ) "every harness bridge implementation needs a Windows script in src/scripts/notify/harness/")
+    # --- Implementation modules exist, one per bridge behaviour ---
+    (assert'
+      (all (name: builtins.pathExists (root + "/src/nucleus_utils/harness/${name}")) harnessImpls)
+      "every harness bridge behaviour needs its module in src/nucleus_utils/harness/: the hooks call nucleus-utils, which dispatches to these, and a missing one makes a hook a silent no-op"
+    )
 
     # --- Hooks resolve nucleus-utils by bare PATH name ---
     (assert' (all (entry: entryPointOf entry.command == "nucleus-utils") (
@@ -213,21 +211,19 @@ in
     (assert' (builtins.match ".*\"harness-drive\": [{][^}]*\"enable\": true.*" flatConfigPy != null)
       "nucleus-config DEFAULTS must ship harness-drive.enable=true, so a finished turn is announced and remote driving keeps working"
     )
+    # --- Resolver default parity ---
+    # WHY: the hook prints the contract bounds in every document, and the shipped
+    # config declares the same numbers, so the two copies must not drift.
     (assert'
-      (
-        builtins.match ".*'harness-approval' = @[{][ ]*sources[ ]*= @[(]'prompt', 'hermes'[)][ ]*'timeout-seconds' = @[{][ ]*hermes = 300; prompt = 600.*" flatApprovalScriptPs1
-        != null
-      )
-      "request-approval.ps1 carries its own copy of the defaults, and a hook that runs without a config file falls back to it, so it must ship the same source list and per-source timeouts"
+      (builtins.match ".*TIMEOUTS = [{]\"hermes\": 300, \"prompt\": 600[}].*" flatContractPy != null)
+      "the decision contract must report the same per-source timeouts nucleus-config ships, since the hook prints these bounds"
     )
-
-    # --- Source default parity ---
     (assert'
       (
-        builtins.match ".*\"harness-approval\":[{]\"sources\":[[]\"prompt\",\"hermes\"],\"timeout-seconds\":[{]\"hermes\":300,\"prompt\":600[}][}].*" flatApprovalScript
+        builtins.match ".*\"harness-approval\": [{][ ]*\"sources\": [[]\"prompt\", \"hermes\"],[ ]*\"timeout-seconds\": dict[(]TIMEOUTS[)].*" flatApprovalPy
         != null
       )
-      "harness-approval must ship the same source list and per-source timeouts as nucleus-config, since a hook that runs without a config file falls back to these"
+      "request-approval's fallback must ship nucleus-config's source list and derive its timeouts from the contract, so a third copy of the numbers cannot appear"
     )
   ];
 

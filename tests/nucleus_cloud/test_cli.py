@@ -28,6 +28,7 @@ def test_help_prints_the_shell_text_and_exits_zero(
         "usage: nucleus cloud setup|reset|sync|status|restart"
     )
     assert len(captured.out.splitlines()) == 34
+    assert "--list-replicas" in captured.out
     assert captured.err == ""
     assert _run("-h") == 0
     assert capsys.readouterr().out.startswith("usage: nucleus cloud ")

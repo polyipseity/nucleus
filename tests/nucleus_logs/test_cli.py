@@ -48,6 +48,18 @@ def test_list_logs_prints_each_name_once(
     assert capsys.readouterr().out == "app\nzeta\n"
 
 
+def test_list_logs_skips_archives_and_directories_named_like_a_log(
+    capsys: pytest.CaptureFixture[str], logs_dir: Path
+) -> None:
+    """Rotated history and a directory are not log identities, whatever their name."""
+    (logs_dir / "alpha.log").write_text("")
+    (logs_dir / "alpha.log.1").write_text("")
+    (logs_dir / "alpha.log.1.gz").write_text("")
+    (logs_dir / "subdir.log").mkdir()
+    assert _invoke(["--list-logs"]) == 0
+    assert capsys.readouterr().out == "alpha\n"
+
+
 def test_list_logs_honours_the_scope_flag(
     capsys: pytest.CaptureFixture[str], system_logs: Path
 ) -> None:

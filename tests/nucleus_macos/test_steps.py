@@ -1,6 +1,8 @@
 """One behavioural test per ported macOS activation step."""
 
 import json
+import re
+import shutil
 import subprocess
 import sys
 from collections.abc import Sequence
@@ -124,6 +126,51 @@ def test_sf_symbols_writes_sorted_unique(
     first = output.stat().st_mtime_ns
     assert sf_symbols.run(("plutil", "grep", "sort", "cmp")) == 0
     assert output.stat().st_mtime_ns == first
+
+
+def test_sf_symbols_extracts_each_bundle_directly(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Both bundles are read with ``plutil -extract symbols raw``, never ``plutil -p``."""
+    monkeypatch.setenv("NUCLEUS_USER_ROOT", str(tmp_path))
+    recorded = record(monkeypatch, {"plutil": answer(("plutil",), 0, "")})
+    assert sf_symbols.run(("plutil", "grep", "sort", "cmp")) == 0
+    bundles = ("CoreGlyphs.bundle", "CoreGlyphsPrivate.bundle")
+    assert len(recorded.calls) == len(bundles)
+    for call, bundle in zip(recorded.calls, bundles, strict=True):
+        assert call[:6] == ("plutil", "-extract", "symbols", "raw", "-o", "-")
+        assert call[6].endswith(f"{bundle}/Contents/Resources/name_availability.plist")
+        assert "-p" not in call
+
+
+def test_sf_symbols_refuses_an_incomplete_tool_list(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A missing tool is a hard usage failure, and writes nothing."""
+    monkeypatch.setenv("NUCLEUS_USER_ROOT", str(tmp_path))
+    with pytest.raises(_support.ActivationError):
+        sf_symbols.run(("plutil", "grep", "sort"))
+    assert (
+        "usage: macos-generate-sf-symbols <plutil> <grep> <sort> <cmp>"
+        in capsys.readouterr().err
+    )
+    assert not (tmp_path / "state").exists()
+
+
+@pytest.mark.skipif(
+    sys.platform != "darwin", reason="the SFSymbols framework is macOS-only"
+)
+def test_sf_symbols_extracts_the_installed_framework(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The live framework still answers the extraction with a large, clean list."""
+    monkeypatch.setenv("NUCLEUS_USER_ROOT", str(tmp_path))
+    tools = tuple(shutil.which(tool) or tool for tool in ("grep", "sort", "cmp"))
+    assert sf_symbols.run((_support.PLUTIL, *tools)) == 0
+    lines = (tmp_path / "state/sf-symbols.txt").read_text(encoding="utf-8").splitlines()
+    assert len(lines) > 10000
+    assert lines == sorted(set(lines))
+    assert not any(re.match(r"^[0-9A-F]{32}", line) for line in lines)
 
 
 def test_spotlight_marks_directories(

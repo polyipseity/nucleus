@@ -184,6 +184,12 @@ def test_gate_targets_refuses_a_missing_registry(tmp_path: Path) -> None:
         registry.gate_targets(tmp_path, "MacBook")
 
 
+def test_a_metadata_only_registry_lists_nothing(tmp_path: Path) -> None:
+    """`$schema` and `$logging` are not services, and reading them is not an error."""
+    _services(tmp_path, {"$logging": {"MacBook": {"logDir": "~/logs"}}})
+    assert registry.gate_targets(tmp_path, "MacBook") == ()
+
+
 def test_gate_targets_refuses_an_unsupported_service_type(tmp_path: Path) -> None:
     """A type no host filter understands cannot be enabled, so it is refused."""
     _services(

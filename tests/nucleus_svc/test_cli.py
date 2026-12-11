@@ -50,6 +50,8 @@ def test_help_prints_the_shell_text_and_exits_zero(
     captured = capsys.readouterr()
     assert captured.out.startswith("usage: nucleus svc list|status|")
     assert len(captured.out.splitlines()) == 43
+    assert "--list-services" in captured.out
+    assert "--list-endpoints" in captured.out
     assert captured.err == ""
     assert _run("-h") == 0
     assert capsys.readouterr().out.startswith("usage: nucleus svc ")
@@ -459,6 +461,8 @@ def test_endpoint_prints_one_or_every_endpoint(
         "protocol": "tcp",
     }
     assert _run("endpoint", "demo-agent", "--list-endpoints") == 0
+    assert capsys.readouterr().out == "default\n"
+    assert _run("endpoint", "--list-endpoints", "demo-agent") == 0
     assert capsys.readouterr().out == "default\n"
 
 

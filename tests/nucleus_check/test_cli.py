@@ -620,6 +620,7 @@ def test_help_prints_the_usage_and_exits_zero(
     captured = capsys.readouterr()
     assert code == 0
     assert captured.out.startswith("usage: nucleus check")
+    assert "--list-steps" in captured.out
     assert captured.err == ""
 
 

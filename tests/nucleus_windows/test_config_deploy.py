@@ -142,12 +142,12 @@ def test_a_read_only_deployment_without_a_source_is_an_error_naming_it(
 
 def test_a_user_writable_symlink_resolves_the_overlay_file(tmp_path: Path) -> None:
     """The link names the per-user overlay file, never a hardcoded default."""
-    repo = _repo(tmp_path, "src/users/polyipseity/starship/starship.toml")
+    repo = _repo(tmp_path, "src/users/test-user/starship/starship.toml")
     target = tmp_path / "target" / "starship.toml"
     result = deploy_user_writable_symlink(
-        "starship", "polyipseity", "starship", "starship.toml", repo, target
+        "starship", "test-user", "starship", "starship.toml", repo, target
     )
-    source = repo / "src/users/polyipseity/starship/starship.toml"
+    source = repo / "src/users/test-user/starship/starship.toml"
     assert target.is_symlink()
     assert target.resolve() == source.resolve()
     assert result.changed
@@ -161,7 +161,7 @@ def test_a_user_writable_symlink_falls_back_to_the_default_overlay(
     repo = _repo(tmp_path, "src/users/default/starship/starship.toml")
     target = tmp_path / "starship.toml"
     deploy_user_writable_symlink(
-        "starship", "polyipseity", "starship", "starship.toml", repo, target
+        "starship", "test-user", "starship", "starship.toml", repo, target
     )
     source = repo / "src/users/default/starship/starship.toml"
     assert target.resolve() == source.resolve()
@@ -175,16 +175,16 @@ def test_a_user_writable_symlink_without_a_source_keeps_the_resolver_error(
     with pytest.raises(ConfigResolveError) as raised:
         deploy_user_writable_symlink(
             "starship",
-            "polyipseity",
+            "test-user",
             "starship",
             "missing.toml",
             repo,
             tmp_path / "starship.toml",
         )
-    user_entry = repo / "src/users/polyipseity/starship/missing.toml"
+    user_entry = repo / "src/users/test-user/starship/missing.toml"
     default_entry = repo / "src/users/default/starship/missing.toml"
     assert str(raised.value) == (
-        "Resolve-UserConfigFile: no first-level entry for user 'polyipseity', "
+        "Resolve-UserConfigFile: no first-level entry for user 'test-user', "
         "config 'starship', relative path 'missing.toml' "
         f"(tried '{user_entry}' and '{default_entry}')"
     )
