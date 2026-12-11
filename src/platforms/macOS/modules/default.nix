@@ -167,7 +167,7 @@ let
   macosStep =
     module: args:
     "PYTHONPATH=${lib.escapeShellArg "${activationBundle}/src"} "
-    + "${lib.escapeShellArg "${pkgs.python3}/bin/python3"} -m nucleus_macos ${module}"
+    + "${lib.escapeShellArg "${pkgs.python3}/bin/python"} -m nucleus_macos ${module}"
     + lib.optionalString (args != [ ]) (" " + lib.concatStringsSep " " args);
 in
 lib.mkIf pkgs.stdenv.hostPlatform.isDarwin {

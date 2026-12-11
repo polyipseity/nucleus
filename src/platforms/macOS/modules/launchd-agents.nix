@@ -99,13 +99,13 @@ let
   # to add.
   icloudExclusionsScript = pkgs.writeNucleusShellApplication {
     name = "icloud-exclusions";
-    # WHY python3: launchd does not inherit the user's shell PATH, so the step
+    # WHY python: launchd does not inherit the user's shell PATH, so the step
     # cannot rely on the managed interpreter being visible.
     runtimeInputs = [ pkgs.python3 ]; # jq and find arrive as absolute args
     pythonModules = [ "nucleus_macos" ];
     text = ''
       export PYTHONPATH="$(/usr/bin/dirname -- "$(/usr/bin/dirname -- "$0")")/src"
-      exec python3 -m nucleus_macos icloud_exclusions "$@"
+      exec python -m nucleus_macos icloud_exclusions "$@"
     '';
   };
 
@@ -135,13 +135,13 @@ let
   # delay `nix run .#apply`.
   spotlightExclusions = pkgs.writeNucleusShellApplication {
     name = "spotlight-exclusions";
-    # WHY python3: launchd does not inherit the user's shell PATH, so the step
+    # WHY python: launchd does not inherit the user's shell PATH, so the step
     # cannot rely on the managed interpreter being visible.
     runtimeInputs = [ pkgs.python3 ];
     pythonModules = [ "nucleus_macos" ];
     text = ''
       export PYTHONPATH="$(/usr/bin/dirname -- "$(/usr/bin/dirname -- "$0")")/src"
-      exec python3 -m nucleus_macos spotlight "$@"
+      exec python -m nucleus_macos spotlight "$@"
     '';
   };
 
@@ -162,13 +162,13 @@ let
   # env vars.  All Nix-computed values are passed as CLI args to the script.
   guiEnvAgent = pkgs.writeNucleusShellApplication {
     name = "gui-env";
-    # WHY python3: launchd does not inherit the user's shell PATH, so the step
+    # WHY python: launchd does not inherit the user's shell PATH, so the step
     # cannot rely on the managed interpreter being visible.
     runtimeInputs = [ pkgs.python3 ];
     pythonModules = [ "nucleus_macos" ];
     text = ''
       export PYTHONPATH="$(/usr/bin/dirname -- "$(/usr/bin/dirname -- "$0")")/src"
-      exec python3 -m nucleus_macos gui_env "$@"
+      exec python -m nucleus_macos gui_env "$@"
     '';
   };
 in

@@ -865,7 +865,7 @@
               "nucleus_windows"
             ];
             text = ''
-              exec ${pythonEnv}/bin/python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from nucleus import Invocation; from nucleus_utils import main; raise SystemExit(main(Invocation("utils", tuple(sys.argv[2:]), frozenset(), {})))' ${placeholder "out"}/src "$@"
+              exec ${pythonEnv}/bin/python -c 'import sys; sys.path.insert(0, sys.argv[1]); from nucleus import Invocation; from nucleus_utils import main; raise SystemExit(main(Invocation("utils", tuple(sys.argv[2:]), frozenset(), {})))' ${placeholder "out"}/src "$@"
             '';
             runtimeInputs = [
               # WHY file: optimize-pdf --pdf-only probes the MIME type, which is
@@ -896,7 +896,7 @@
               "nucleus_windows"
             ];
             text = ''
-              exec ${pythonEnv}/bin/python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from nucleus import Invocation; from nucleus_apply import main; raise SystemExit(main(Invocation("apply", tuple(sys.argv[2:]), frozenset(), {})))' ${placeholder "out"}/src "$@"
+              exec ${pythonEnv}/bin/python -c 'import sys; sys.path.insert(0, sys.argv[1]); from nucleus import Invocation; from nucleus_apply import main; raise SystemExit(main(Invocation("apply", tuple(sys.argv[2:]), frozenset(), {})))' ${placeholder "out"}/src "$@"
             '';
             runtimeInputs = [
               pkgs.curl
@@ -921,7 +921,7 @@
               "nucleus_ai"
             ];
             text = ''
-              exec ${pythonEnv}/bin/python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from nucleus import Invocation; from nucleus_ai import main; raise SystemExit(main(Invocation("ai", tuple(sys.argv[2:]), frozenset(), {})))' ${placeholder "out"}/src "$@"
+              exec ${pythonEnv}/bin/python -c 'import sys; sys.path.insert(0, sys.argv[1]); from nucleus import Invocation; from nucleus_ai import main; raise SystemExit(main(Invocation("ai", tuple(sys.argv[2:]), frozenset(), {})))' ${placeholder "out"}/src "$@"
             '';
           };
           nucleus-bootstrap = nucleusApp {
@@ -934,7 +934,7 @@
               "nucleus_bootstrap"
             ];
             text = ''
-              exec ${pythonEnv}/bin/python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from nucleus import Invocation; from nucleus_bootstrap import main; raise SystemExit(main(Invocation("bootstrap", tuple(sys.argv[2:]), frozenset(), {})))' ${placeholder "out"}/src "$@"
+              exec ${pythonEnv}/bin/python -c 'import sys; sys.path.insert(0, sys.argv[1]); from nucleus import Invocation; from nucleus_bootstrap import main; raise SystemExit(main(Invocation("bootstrap", tuple(sys.argv[2:]), frozenset(), {})))' ${placeholder "out"}/src "$@"
             '';
             runtimeInputs = [ pkgs.curl ];
           };
@@ -951,7 +951,7 @@
               "nucleus_check"
             ];
             text = ''
-              exec ${pythonEnv}/bin/python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from nucleus import Invocation; from nucleus_check import main; raise SystemExit(main(Invocation("check", tuple(sys.argv[2:]), frozenset(), {})))' ${placeholder "out"}/src "$@"
+              exec ${pythonEnv}/bin/python -c 'import sys; sys.path.insert(0, sys.argv[1]); from nucleus import Invocation; from nucleus_check import main; raise SystemExit(main(Invocation("check", tuple(sys.argv[2:]), frozenset(), {})))' ${placeholder "out"}/src "$@"
             '';
             runtimeInputs = [
               pkgs.actionlint
@@ -982,7 +982,7 @@
               "nucleus_cloud"
             ];
             text = ''
-              exec ${pythonEnv}/bin/python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from nucleus import Invocation; from nucleus_cloud import main; raise SystemExit(main(Invocation("cloud", tuple(sys.argv[2:]), frozenset(), {})))' ${placeholder "out"}/src "$@"
+              exec ${pythonEnv}/bin/python -c 'import sys; sys.path.insert(0, sys.argv[1]); from nucleus import Invocation; from nucleus_cloud import main; raise SystemExit(main(Invocation("cloud", tuple(sys.argv[2:]), frozenset(), {})))' ${placeholder "out"}/src "$@"
             '';
             runtimeInputs = [
               pkgs.git
@@ -1000,7 +1000,7 @@
               "nucleus_config"
             ];
             text = ''
-              exec ${pythonEnv}/bin/python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from nucleus import Invocation; from nucleus_config import main; raise SystemExit(main(Invocation("config", tuple(sys.argv[2:]), frozenset(), {})))' ${placeholder "out"}/src "$@"
+              exec ${pythonEnv}/bin/python -c 'import sys; sys.path.insert(0, sys.argv[1]); from nucleus import Invocation; from nucleus_config import main; raise SystemExit(main(Invocation("config", tuple(sys.argv[2:]), frozenset(), {})))' ${placeholder "out"}/src "$@"
             '';
           };
           nucleus-utils = nucleusUtils;
@@ -1013,7 +1013,7 @@
               "nucleus_gc"
             ];
             text = ''
-              exec ${pythonEnv}/bin/python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from nucleus import Invocation; from nucleus_gc import main; raise SystemExit(main(Invocation("gc", tuple(sys.argv[2:]), frozenset(), {})))' ${placeholder "out"}/src "$@"
+              exec ${pythonEnv}/bin/python -c 'import sys; sys.path.insert(0, sys.argv[1]); from nucleus import Invocation; from nucleus_gc import main; raise SystemExit(main(Invocation("gc", tuple(sys.argv[2:]), frozenset(), {})))' ${placeholder "out"}/src "$@"
             '';
             # coreutils supplies du for the graveyard report; git drives the
             # cache sweep; jq and gnugrep serve the delegated vm/logs/ai scripts.
@@ -1037,7 +1037,7 @@
               "nucleus_packages"
             ];
             text = ''
-              exec ${pythonEnv}/bin/python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from nucleus_packages import main; raise SystemExit(main(tuple(sys.argv[2:])))' ${placeholder "out"}/src "$@"
+              exec ${pythonEnv}/bin/python -c 'import sys; sys.path.insert(0, sys.argv[1]); from nucleus_packages import main; raise SystemExit(main(tuple(sys.argv[2:])))' ${placeholder "out"}/src "$@"
             '';
             # The verbs install toolchains, so they need the managers and the
             # binaries they verify against on PATH.
@@ -1059,7 +1059,7 @@
               "nucleus_logs"
             ];
             text = ''
-              exec ${pythonEnv}/bin/python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from nucleus import Invocation; from nucleus_logs import main; raise SystemExit(main(Invocation("logs", tuple(sys.argv[2:]), frozenset(), {})))' ${placeholder "out"}/src "$@"
+              exec ${pythonEnv}/bin/python -c 'import sys; sys.path.insert(0, sys.argv[1]); from nucleus import Invocation; from nucleus_logs import main; raise SystemExit(main(Invocation("logs", tuple(sys.argv[2:]), frozenset(), {})))' ${placeholder "out"}/src "$@"
             '';
             # gzip writes and reads the rotated archives.
             runtimeInputs = [ pkgs.gzip ];
@@ -1077,7 +1077,7 @@
               "nucleus_windows"
             ];
             text = ''
-              exec ${pythonEnv}/bin/python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from nucleus import Invocation; from nucleus_svc import main; raise SystemExit(main(Invocation("svc", tuple(sys.argv[2:]), frozenset(), {})))' ${placeholder "out"}/src "$@"
+              exec ${pythonEnv}/bin/python -c 'import sys; sys.path.insert(0, sys.argv[1]); from nucleus import Invocation; from nucleus_svc import main; raise SystemExit(main(Invocation("svc", tuple(sys.argv[2:]), frozenset(), {})))' ${placeholder "out"}/src "$@"
             '';
             # The daemon verbs name their vendor binary from this PATH.
             # WHY alsa-utils and the Linux guard: `aplay -l` is the heartbeat's
@@ -1100,7 +1100,7 @@
               "nucleus_test"
             ];
             text = ''
-              exec ${pythonEnv}/bin/python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from nucleus import Invocation; from nucleus_test import main; raise SystemExit(main(Invocation("test", tuple(sys.argv[2:]), frozenset(), {})))' ${placeholder "out"}/src "$@"
+              exec ${pythonEnv}/bin/python -c 'import sys; sys.path.insert(0, sys.argv[1]); from nucleus import Invocation; from nucleus_test import main; raise SystemExit(main(Invocation("test", tuple(sys.argv[2:]), frozenset(), {})))' ${placeholder "out"}/src "$@"
             '';
             runtimeInputs = [
               pkgs.bash
@@ -1135,7 +1135,7 @@
               "nucleus_update"
             ];
             text = ''
-              exec ${pythonEnv}/bin/python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from nucleus import Invocation; from nucleus_update import main; raise SystemExit(main(Invocation("update", tuple(sys.argv[2:]), frozenset(), {})))' ${placeholder "out"}/src "$@"
+              exec ${pythonEnv}/bin/python -c 'import sys; sys.path.insert(0, sys.argv[1]); from nucleus import Invocation; from nucleus_update import main; raise SystemExit(main(Invocation("update", tuple(sys.argv[2:]), frozenset(), {})))' ${placeholder "out"}/src "$@"
             '';
             runtimeInputs = [
               pkgs.gnupg
@@ -1151,7 +1151,7 @@
               "nucleus_vm"
             ];
             text = ''
-              exec ${pythonEnv}/bin/python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from nucleus import Invocation; from nucleus_vm import main; raise SystemExit(main(Invocation("vm", tuple(sys.argv[2:]), frozenset(), {})))' ${placeholder "out"}/src "$@"
+              exec ${pythonEnv}/bin/python -c 'import sys; sys.path.insert(0, sys.argv[1]); from nucleus import Invocation; from nucleus_vm import main; raise SystemExit(main(Invocation("vm", tuple(sys.argv[2:]), frozenset(), {})))' ${placeholder "out"}/src "$@"
             '';
             runtimeInputs = [
               pkgs.android-tools
@@ -1215,7 +1215,7 @@
         text = ''
           exec ${
             import ./modules/lib/python-env.nix { pkgs = pkgsMac; }
-          }/bin/python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from nucleus_windows.service_entries import watchdog_main; raise SystemExit(watchdog_main(tuple(sys.argv[2:])))' ${placeholder "out"}/src "$@"
+          }/bin/python -c 'import sys; sys.path.insert(0, sys.argv[1]); from nucleus_windows.service_entries import watchdog_main; raise SystemExit(watchdog_main(tuple(sys.argv[2:])))' ${placeholder "out"}/src "$@"
         '';
         runtimeInputs = [ pkgsMac.jq ];
       };
@@ -1229,7 +1229,7 @@
         text = ''
           exec ${
             import ./modules/lib/python-env.nix { pkgs = pkgsLinux; }
-          }/bin/python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from nucleus_windows.service_entries import watchdog_main; raise SystemExit(watchdog_main(tuple(sys.argv[2:])))' ${placeholder "out"}/src "$@"
+          }/bin/python -c 'import sys; sys.path.insert(0, sys.argv[1]); from nucleus_windows.service_entries import watchdog_main; raise SystemExit(watchdog_main(tuple(sys.argv[2:])))' ${placeholder "out"}/src "$@"
         '';
         runtimeInputs = [ pkgsLinux.jq ];
       };
@@ -1252,7 +1252,7 @@
           # module name, and a store tree carries no installed-distribution
           # metadata for the entry-point lookup.
           export PYTHONPATH=${placeholder "out"}/src
-          exec ${import ./modules/lib/python-env.nix { pkgs = pkgsMac; }}/bin/python3 -m nucleus_macos "$@"
+          exec ${import ./modules/lib/python-env.nix { pkgs = pkgsMac; }}/bin/python -m nucleus_macos "$@"
         '';
         runtimeInputs = [ pkgsMac.coreutils ];
       };

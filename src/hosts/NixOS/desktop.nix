@@ -20,7 +20,7 @@ let
   nixosStep =
     module: args:
     "PYTHONPATH=${lib.escapeShellArg "${activationBundle}/src"} "
-    + "${lib.escapeShellArg "${pkgs.python3}/bin/python3"} -m nucleus_nixos "
+    + "${lib.escapeShellArg "${pkgs.python3}/bin/python"} -m nucleus_nixos "
     + lib.escapeShellArg module
     + lib.optionalString (args != [ ]) (" " + lib.concatStringsSep " " (map lib.escapeShellArg args));
 in

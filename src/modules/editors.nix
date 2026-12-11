@@ -266,13 +266,13 @@ in
     # only control the trust UI and cannot pre-trust a folder. A missing or
     # locked DB warns instead of failing, so a first run does not break.
     trustVscodeWorkspace = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-      "${pkgs.python3}/bin/python3" "${activationBundle}/src/scripts/editors/trust-vscode-workspace.py"
+      "${pkgs.python3}/bin/python" "${activationBundle}/src/scripts/editors/trust-vscode-workspace.py"
     '';
 
     # Shares trust-paths.json with trustVscodeWorkspace so both trust the
     # same directories.
     trustPiProject = lib.hm.dag.entryAfter [ "trustVscodeWorkspace" ] ''
-      "${pkgs.python3}/bin/python3" "${activationBundle}/src/scripts/editors/trust-pi-project.py"
+      "${pkgs.python3}/bin/python" "${activationBundle}/src/scripts/editors/trust-pi-project.py"
     '';
   };
 }

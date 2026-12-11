@@ -1,7 +1,7 @@
-# src/modules/lib/scripts-bundle.nix: Single derivation bundling all user-facing
-# CLIs from scripts/ at $out/scripts/. Consumed by writeNucleusShellApplication
-# when bundleDefault = true (symlinked into app $out) or for per-script symlinks
-# when bundleDefault = false and scriptName starts with scripts/.
+# src/modules/lib/scripts-bundle.nix: single derivation bundling the repo-root
+# scripts/ directory at $out/scripts/. writeNucleusShellApplication symlinks it
+# into every app as $out/scripts, and the app layout suite asserts that link, so
+# the directory stays until the wrapper drops it.
 #
 # Also symlinks script-tree's src/ as $out/src so scripts that source
 # ../src/scripts/lib/* still work when SCRIPT_DIR resolves inside scripts-bundle

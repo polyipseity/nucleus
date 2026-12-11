@@ -180,7 +180,7 @@ in
         "${pkgs.bun}/bin/bun" \
         "${pkgs.gawk}/bin/awk" \
         "${pkgs.node-gyp}/bin/node-gyp" \
-        "${pkgs.python3}/bin/python3" \
+        "${pkgs.python3}/bin/python" \
         "${pkgs.gnumake}/bin/make" \
         '${builtins.toJSON (desiredFor "bun")}'
     '';
@@ -281,7 +281,7 @@ in
             "${repoRoot}" \
             "${hostName}" \
             "${config.home.homeDirectory}" \
-            "${harnessModelsPython}/bin/python3" \
+            "${harnessModelsPython}/bin/python" \
             "${litellmMasterKeyPath}"
         '';
 

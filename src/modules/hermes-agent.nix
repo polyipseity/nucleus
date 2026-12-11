@@ -27,9 +27,6 @@ let
     inherit repoRoot hostName;
   };
 
-  # Shared activation-script bundle (same derivation every activation block uses).
-  activationBundle = pkgs.callPackage ./lib/script-tree.nix { };
-
   # homeManagerModules.default is a standard HM module {config, lib, ...}.
   upstreamModule = hermes-agent.homeManagerModules.default;
 
@@ -260,10 +257,10 @@ let
   hermesRestoreShell = ''
     # hermes-restore-shell-begin
     # shellcheck shell=sh
-    # Args: <hermes-home> <restore-helper>
+    # Args: <hermes-home> <nucleus-utils>
     set -eu
     hermes_home=$1
-    restore_helper=$2
+    utils_command=$2
     if [ ! -f "$hermes_home/state.db" ]; then
       # A first-provision host may have no archive and no CLI yet. Notice that
       # case and let the rest of activation seed; the helper keeps its own hard
@@ -277,7 +274,7 @@ let
         fi
       done
       if [ "$has_archive" = true ] && command -v hermes >/dev/null; then
-        "$restore_helper"
+        "$utils_command" hermes-restore
       else
         printf '%s\n' 'hermes-agent: no full archive or hermes CLI; skipping restore and continuing to seed'
       fi
@@ -431,7 +428,7 @@ in
   home.activation.seedHermesUserConfig = lib.mkIf config.programs.hermes-agent.enable (
     lib.hm.dag.entryBetween [ "hermesAgentSetup" ] [ "prepareHermesProfileDirs" "linkGeneration" ] ''
       printf '%s\n' ${lib.escapeShellArg hermesRestoreShell} |
-        sh -s -- "$HOME/.hermes" "${activationBundle}/src/scripts/agents/hermes-restore.sh"
+        sh -s -- "$HOME/.hermes" "${nucleusApps.nucleus-utils}/bin/nucleus-utils"
 
       "${nucleusApps.nucleus-utils}/bin/nucleus-utils" symlinks seed-writable \
         "$HOME/.hermes/config.yaml" \

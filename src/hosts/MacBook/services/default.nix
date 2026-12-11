@@ -39,7 +39,7 @@ in
     lib.hm.dag.entryAfter [ "macosDeployAutomatorWorkflows" "macosDeployAppBundles" ]
       ''
         PYTHONPATH=${lib.escapeShellArg "${activationBundle}/src"} \
-          ${lib.escapeShellArg "${pkgs.python3}/bin/python3"} -m nucleus_macos services_menu \
+          ${lib.escapeShellArg "${pkgs.python3}/bin/python"} -m nucleus_macos services_menu \
           "/System/Library/CoreServices/pbs" \
           "/bin/launchctl" \
           "/usr/bin/sudo"
