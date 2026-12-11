@@ -211,7 +211,6 @@ _t_guard_sweep() {
   # structurally in the sweep loop below.
   local -a _exempt=(
     # non-bash fragments (POSIX sh / guest scripts), not standalone bash entrypoints
-    "src/scripts/safe-delete-rm.sh"
     "src/scripts/safe-delete-shim.sh"
     "src/scripts/vms/android-fake-wifi-guest-revert.sh"
     "src/scripts/vms/android-fake-wifi-guest-setup.sh"

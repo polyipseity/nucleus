@@ -207,15 +207,16 @@ in
     source = "${managedPaths.nodeShim}/bin/node";
   };
 
-  # Non-interactive deletion defense: wrappers in ~/.local/bin (on append PATH, before
-  # system paths) delegate to safe-rm (kaelzhang) which moves to OS Trash.
-  # Interactive shells override with a blocking function in init.zsh.
+  # Non-interactive deletion defense: one wrapper in ~/.local/bin, deployed under
+  # every deletion command name, delegates to safe-rm (kaelzhang) which moves to
+  # the OS Trash. Interactive shells override with a blocking function in init.zsh.
   home.file.".local/bin/rm" = {
-    source = "${activationBundle}/src/scripts/safe-delete-rm.sh";
+    source = "${activationBundle}/src/scripts/safe-delete-shim.sh";
     executable = true;
   };
-  # Shims for the full union of deletion commands across all hosts (Windows-origin
-  # commands included) so they are safe on POSIX too.
+  # The full union of deletion commands across all hosts (Windows-origin commands
+  # included), so they are safe on POSIX too. The wrapper names no command itself,
+  # so one file serves every name.
   home.file.".local/bin/del" = {
     source = "${activationBundle}/src/scripts/safe-delete-shim.sh";
     executable = true;
