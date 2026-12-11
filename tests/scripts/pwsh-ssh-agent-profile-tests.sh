@@ -13,7 +13,7 @@ SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)"
 
 require_command pwsh "pwsh is required to load the PowerShell profile"
 
-PROFILE_TEMPLATE="$SCRIPT_DIR/../../src/scripts/shell/init.ps1"
+PROFILE_TEMPLATE="$SCRIPT_DIR/../../src/scripts/shell/init.ps1.in"
 FAKE_SOCKET="/tmp/nucleus-test-gpg-agent.ssh"
 
 # shellcheck disable=SC2016 # reason: PowerShell variable references, not shell expansion
