@@ -8,7 +8,7 @@ import pytest
 
 from nucleus.core import process
 from nucleus.core.process import Completed
-from nucleus.core.steps import Mode, Status, Step
+from nucleus.core.steps import Capture, Mode, Outcome, Status, Step
 from nucleus.core.steps.execute import effective_timeout
 from nucleus.core.steps.files import nix_config
 from nucleus_test import runner
@@ -228,6 +228,65 @@ def test_run_prints_the_table_and_passes(
     assert "  step  1  ✓" in out
     assert "  step  2  ✓" in out
     assert "test: all checks passed." in out
+
+
+def _outcome(
+    step: Step[RunContext], status: Status = Status.PASS
+) -> Outcome[RunContext]:
+    """Return ``step``'s verdict, which the replay rule reads."""
+    return Outcome(step=step, status=status, detail="", seconds=0.0)
+
+
+def _capture(*lines: str) -> Capture:
+    """Return one step's capture holding ``lines``."""
+    return Capture(header="=== [01] Step ===", lines=lines)
+
+
+def test_a_failed_capture_is_replayed() -> None:
+    """A failure is replayed so the reader sees why the step stopped."""
+    step = _step(1, "one")
+
+    assert runner._replay(())(_outcome(step, Status.FAIL), _capture("noise"))
+
+
+def test_a_passing_capture_is_replayed_only_when_its_id_is_streamed() -> None:
+    """A quiet run keeps a passing step's ordinary output out of the summary."""
+    step = _step(1, "one")
+    outcome = _outcome(step)
+    capture = _capture("test: ORDINARY-STEP-OUTPUT-MARKER")
+
+    assert not runner._replay(())(outcome, capture)
+    assert runner._replay(("one",))(outcome, capture)
+    assert runner._replay(("*",))(outcome, capture)
+    assert not runner._replay(("two",))(outcome, capture)
+
+
+def test_a_passing_step_that_found_nothing_in_scope_is_replayed() -> None:
+    """The no-scope report is replayed, or a step that did no work reads as a tick.
+
+    ``step-runner.sh`` matched ``(^|: )0 .+ in scope`` because a step emitting
+    through ``say`` prefixes its label, so this is the production line shape.
+    """
+    step = _step(1, "one")
+
+    assert runner._replay(())(
+        _outcome(step), _capture("test: 0 Nix files in scope — nothing to validate.")
+    )
+
+
+def test_a_bare_no_scope_line_is_replayed_too() -> None:
+    """The shipped pattern keeps its ``^`` alternative, so an unlabelled line matches."""
+    step = _step(1, "one")
+
+    assert runner._replay(())(_outcome(step), _capture("0 lockfile files in scope"))
+
+
+def test_an_ordinary_labelled_line_is_not_a_no_scope_report() -> None:
+    """A line carrying no count is not a no-scope report, labelled or not."""
+    step = _step(1, "one")
+
+    assert not runner._replay(())(_outcome(step), _capture("check: all checks passed."))
+    assert not runner._replay(())(_outcome(step), _capture("test: 3 files in scope"))
 
 
 def test_run_fails_and_lists_the_failed_step(

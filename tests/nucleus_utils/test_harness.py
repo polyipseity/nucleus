@@ -178,6 +178,20 @@ def test_check_deletion_forwards_the_shipped_filter_and_its_status(
     assert capsys.readouterr().out == "filter-output\n"
 
 
+def test_the_shipped_filter_is_reachable_from_the_script_root() -> None:
+    """The bundled tree keeps ``scripts/`` beside the Python package it serves.
+
+    The store app links ``$out/src`` to the script tree, which copies both
+    ``scripts/`` and the Python packages into it, so climbing two parents from
+    this module must land on the root the filter resolves through. A source path
+    that climbed one level further would find no ``scripts/`` in the bundle.
+    """
+    assert harness._SCRIPT_ROOT == _REPO_ROOT / "src"
+    assert (
+        harness._SCRIPT_ROOT / "scripts" / "notify" / "filters" / "safe-delete.ts"
+    ).is_file()
+
+
 def test_a_non_numeric_approval_timeout_is_a_typed_resolver_error(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

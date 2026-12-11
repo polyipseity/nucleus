@@ -21,6 +21,11 @@ _NO_SEVEN_ZIP = (
     "archive extraction may fail.\n"
 )
 
+"""The catalog the Windows gateway and the POSIX secret args both read."""
+_SHIPPED_CATALOG = (
+    Path(__file__).resolve().parents[2] / "src" / "modules" / "env" / "env-secrets.json"
+)
+
 """The line that closes a check which found anything missing."""
 _WARNED = (
     "archiving-stack: error: archiving stack health check completed with "
@@ -456,3 +461,47 @@ def test_the_catalog_is_read_from_the_absolute_path_it_is_given(
     monkeypatch.chdir(tmp_path.parent)
     assert misc.litellm_key_specs(catalog) == ()
     assert os.path.isabs(catalog)
+
+
+def test_the_shipped_catalog_selects_bare_names_not_paths() -> None:
+    """The Windows wrapper joins each name onto its own secrets directory.
+
+    ``Join-Path`` does not treat an absolute child as absolute, so a path in the
+    catalog would match no key file and the gateway would start with no
+    credentials. Every shipped entry is currently a litellm consumer, so this is
+    also the only assertion that reads the real catalog's names.
+    """
+    specs = misc.litellm_key_specs(_SHIPPED_CATALOG)
+
+    assert specs
+    for spec in specs:
+        assert "/" not in spec.name
+        assert "\\" not in spec.name
+        assert spec.name[1:2] != ":"
+
+
+def test_the_shipped_catalog_excludes_an_injected_other_consumer(
+    tmp_path: Path,
+) -> None:
+    """The real catalog cannot discriminate, so one foreign consumer is injected.
+
+    Every shipped secret is a litellm consumer, which means a filter that
+    selected everything would agree with the real catalog. Adding one entry with
+    a different consumer is the only input on which a working filter and a
+    broken one differ.
+    """
+    document = json.loads(_SHIPPED_CATALOG.read_text(encoding="utf-8"))
+    injected = {
+        "consumers": ["other-service"],
+        "envVar": "KEY_INJECTED_OTHER_SERVICE",
+        "name": "env_key_injected_other_service",
+    }
+    document["secrets"].append(injected)
+    perturbed = tmp_path / "env-secrets.json"
+    perturbed.write_text(json.dumps(document), encoding="utf-8")
+
+    assert len(document["secrets"]) == len(misc.litellm_key_specs(_SHIPPED_CATALOG)) + 1
+    assert misc.litellm_key_specs(perturbed) == misc.litellm_key_specs(_SHIPPED_CATALOG)
+    assert injected["name"] not in [
+        spec.name for spec in misc.litellm_key_specs(perturbed)
+    ]
