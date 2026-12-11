@@ -37,7 +37,7 @@ NUCLEUS_ACTIONLINT_VERSION=1.7.12
 
 def _write(tmp_path: Path) -> Path:
     """Write the sample env file and return its path."""
-    path = tmp_path / "bootstrap-versions.env"
+    path = tmp_path / "bootstrap.env"
     path.write_text(_VERSION_FILE, encoding="utf-8")
     return path
 

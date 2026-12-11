@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
-# Bootstrap-versions.env is the exact, bidirectional bootstrap set split into
-# two platform families (POSIX, Windows). The four conditions for these
-# structural assertions: (1) no behavioural enforcement point exists for
-# membership across three installers, (2) matches anchor to section markers,
-# key syntax and declared tool lists, (3) every failure names the missing or
-# undeclared tool, and (4) no other suite compares env keys with installer
-# lists. The flake attrs are derived from the same env file; this suite proves
-# neither installer can drift from it.
+# scripts/bootstrap.env is the exact, bidirectional bootstrap set split into
+# two platform families (POSIX, Windows). Membership is parsed once, by
+# nucleus_bootstrap.versions, and the flake derives its package lists from the
+# same file. The four conditions for these structural assertions: (1) the two
+# installers are handovers, so they carry no list of their own, (2) the file
+# matches anchor to section markers, key syntax and declared tool lists, (3)
+# every failure names the tool that disagrees, and (4) the three readers are
+# compared here against the tracked file, while the unit tests cover each flow
+# with fixtures. A nix eval failure is reported once and never replaced by a
+# literal read of the flake.
 set -euo pipefail
 
 SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)"
@@ -19,12 +21,11 @@ ensure_safe_rm_env
 require_command nix "bootstrap-deps parity tests require nix to read the declared attrs"
 require_command jq "bootstrap-deps parity tests require jq to read nix eval output"
 require_command awk "bootstrap-deps parity tests require awk to parse the env sections"
-require_command pwsh "bootstrap-deps parity tests require pwsh to check generated PowerShell completions"
+require_command python3 "bootstrap-deps parity tests require python3 to read the env file as nucleus_bootstrap does"
 
-ENV_FILE="$REPO_ROOT/scripts/bootstrap-versions.env"
+ENV_FILE="$REPO_ROOT/scripts/bootstrap.env"
 POSIX_INSTALLER="$REPO_ROOT/scripts/bootstrap.sh"
 PS_INSTALLER="$REPO_ROOT/scripts/bootstrap.ps1"
-FLAKE="$REPO_ROOT/src/flake.nix"
 CORE="$REPO_ROOT/src/modules/core.nix"
 SPEC="$REPO_ROOT/src/modules/completions/nucleus-cli-spec.json"
 CI="$REPO_ROOT/.github/workflows/ci.yml"
@@ -199,20 +200,6 @@ nix_tools() { # <passthru attr> <system>
   printf '%s\n' "$_out"
 }
 
-# RED fallback: the pre-change flake has literal paths lists, so read those to
-# name the tools that are missing from the declared set.
-flake_literal_tools() { # <attr> <pkgs prefix>
-  awk -v attr="$1" -v prefix="$2" '
-    index($0, attr " = pkgs" prefix ".symlinkJoin") { block = 1 }
-    block && /paths = \[/ { paths = 1 }
-    paths && /\];/ { paths = 0; block = 0 }
-    paths && match($0, /pkgs(Mac|Linux)\.[A-Za-z0-9_.-]+/) {
-      name = substr($0, RSTART, RLENGTH); sub(/^pkgs(Mac|Linux)\./, "", name); print name
-    }
-    paths && /mkTreefmtWrapper/ { print "treefmt" }
-  ' "$FLAKE" | LC_ALL=C sort -u
-}
-
 compare_tool_sets() { # <label> <expected tools text> <actual tools text>
   local _label="$1" _expected="$2" _actual="$3" _missing _extra
   _missing="$(comm -23 <(printf '%s\n' "$_expected") <(printf '%s\n' "$_actual"))"
@@ -225,9 +212,9 @@ compare_tool_sets() { # <label> <expected tools text> <actual tools text>
 }
 
 for _system in x86_64-linux aarch64-darwin; do
-  for _pair in 'bootstrap-deps:posixProvision:Linux' 'bootstrap-check-deps:posixCheck:Linux'; do
-    _attr="${_pair%%:*}" _rest="${_pair#*:}" _pkgs="${_pair##*:}"
-    _section="${_rest%%:*}"
+  for _pair in 'bootstrap-deps:posixProvision' 'bootstrap-check-deps:posixCheck'; do
+    _attr="${_pair%%:*}"
+    _section="${_pair#*:}"
     _expected="$(section_keys_to_tools "$([ "$_section" = posixProvision ] && printf '%s\n' "$posix_provision_keys" || printf '%s\n' "$posix_check_keys")")"
     if [ "$_system" = aarch64-darwin ] && [ "$_section" = posixProvision ]; then
       _expected="$(printf '%s\n' "$_expected" | grep -vx 'libnotify' || true)"
@@ -236,8 +223,6 @@ for _system in x86_64-linux aarch64-darwin; do
       compare_tool_sets "$_attr $_system matches env $_section keys" "$_expected" "$_actual"
     else
       assert_fail "nix evaluates $_attr $_system tool list" "$(printf '%s\n' "$_actual" | head -c 200)"
-      _actual="$(flake_literal_tools "$_attr" "$_pkgs")"
-      compare_tool_sets "$_attr $_system matches env $_section keys" "$_expected" "$_actual"
     fi
   done
 done
@@ -255,58 +240,57 @@ else
   assert_fail "bootstrap-deps mounts libnotify only on Linux" "linux=[$(printf '%s' "$_linux_tools" | tr '\n' ' ')] mac=[$(printf '%s' "$_mac_tools" | tr '\n' ' ')]"
 fi
 
-section 3 "PowerShell install routing follows the same sections"
+section 3 "both installers hand over and nucleus_bootstrap parses the same keys"
 
-# shellcheck disable=SC2016 # reason: grepping for the literal removed variable name.
-if grep -q '\$checkTools' "$PS_INSTALLER"; then
-  for _tool in $WINDOWS_CHECK_TOOLS; do
-    assert_fail "check tool $_tool is installed from a declared key" "hardcoded \$checkTools block in $PS_INSTALLER bypasses the env file"
-  done
-else
-  assert_pass "bootstrap.ps1 has no hardcoded \$checkTools list"
-fi
-
-if grep -Fq -- "$MARKER_WINDOWS_PROVISION" "$PS_INSTALLER" && grep -Fq -- "$MARKER_WINDOWS_CHECK" "$PS_INSTALLER"; then
-  assert_pass "bootstrap.ps1 declares provision and check-only install section markers"
-  awk -v start="$MARKER_WINDOWS_PROVISION" -v stop="$MARKER_WINDOWS_CHECK" '
-    { sub(/\r$/, "") }
-    $0 == start { inside = 1; next }
-    $0 == stop { inside = 0 }
-    inside { print }
-  ' "$PS_INSTALLER" >"$tmp/ps-provision.txt"
-  awk -v start="$MARKER_WINDOWS_CHECK" '
-    { sub(/\r$/, "") }
-    $0 == start { inside = 1; next }
-    inside && /^# ---/ { inside = 0 }
-    inside { print }
-  ' "$PS_INSTALLER" >"$tmp/ps-check.txt"
-  for _tool in $WINDOWS_PROVISION_TOOLS; do
-    if grep -Fiq -- "'$_tool'" "$tmp/ps-provision.txt"; then
-      assert_pass "bootstrap.ps1 routes provision tool $_tool unconditionally"
-    else
-      assert_fail "bootstrap.ps1 routes provision tool $_tool unconditionally" "no '$_tool' case in provision install section"
-    fi
-  done
-  for _tool in $WINDOWS_CHECK_TOOLS; do
-    if grep -Fiq -- "'$_tool'" "$tmp/ps-check.txt"; then
-      assert_pass "bootstrap.ps1 routes check tool $_tool from the check-only section"
-    else
-      assert_fail "bootstrap.ps1 routes check tool $_tool from the check-only section" "no '$_tool' case in check-only install section"
-    fi
-    if grep -Fiq -- "'$_tool'" "$tmp/ps-provision.txt"; then
-      assert_fail "check tool $_tool is never installed unconditionally" "found in provision install section"
-    else
-      assert_pass "check tool $_tool is never installed unconditionally"
-    fi
-  done
-  if grep -Eq 'if \(.*WithCheckDeps' "$tmp/ps-check.txt"; then
-    assert_pass "bootstrap.ps1 gates the check-only install section on -WithCheckDeps"
+# Membership is parsed once, by nucleus_bootstrap.versions, so an installer that
+# declares a section marker has started a second parser.
+for _installer in "$POSIX_INSTALLER" "$PS_INSTALLER"; do
+  _hits="$(grep -En '^# --- (PROVISION|CHECK-ONLY): (POSIX|WINDOWS)' "$_installer" || true)"
+  if [ -z "$_hits" ]; then
+    assert_pass "$(basename "$_installer") carries no section marker"
   else
-    assert_fail "bootstrap.ps1 gates the check-only install section on -WithCheckDeps" "no flag guard before the check-only install section"
+    assert_fail "$(basename "$_installer") carries no section marker" "$(printf '%s' "$_hits" | tr '\n' ' ')"
   fi
+done
+
+if grep -Fq -- 'from nucleus_bootstrap import main' "$POSIX_INSTALLER" &&
+  grep -Fq -- 'nucleus bootstrap "$@"' "$POSIX_INSTALLER"; then
+  assert_pass "bootstrap.sh hands its whole argument vector to nucleus bootstrap"
 else
-  assert_fail "bootstrap.ps1 declares provision and check-only install section markers" "missing section markers"
+  assert_fail "bootstrap.sh hands its whole argument vector to nucleus bootstrap" "missing the nucleus_bootstrap entry import or the forwarded vector"
 fi
+if grep -Fq -- 'from nucleus_bootstrap import main' "$PS_INSTALLER" &&
+  grep -Fq -- '@args' "$PS_INSTALLER"; then
+  assert_pass "bootstrap.ps1 hands its whole argument vector to nucleus bootstrap"
+else
+  assert_fail "bootstrap.ps1 hands its whole argument vector to nucleus bootstrap" "missing the nucleus_bootstrap entry import or @args"
+fi
+
+# WHY the real file and not a fixture: the unit tests prove the parser against
+# samples, so this compares the parser's own read of the tracked file with the
+# awk extraction in section 1.
+python_section_keys() { # <section>
+  python3 -c 'import sys
+sys.path.insert(0, sys.argv[1])
+from pathlib import Path
+from nucleus_bootstrap import versions
+for key in versions.load(Path(sys.argv[2])).keys(sys.argv[3]):
+    print(key)' "$REPO_ROOT/src" "$ENV_FILE" "$1"
+}
+
+for _pair in posixProvision:posix_provision_keys posixCheck:posix_check_keys windowsProvision:windows_provision_keys windowsCheck:windows_check_keys; do
+  _section="${_pair%%:*}"
+  _var="${_pair#*:}"
+  if ! _from_python="$(python_section_keys "$_section")"; then
+    assert_fail "nucleus_bootstrap parses $_section" "the load raised on $(basename "$ENV_FILE")"
+    continue
+  fi
+  if [ "$_from_python" = "${!_var}" ]; then
+    assert_pass "nucleus_bootstrap parses $_section from $(basename "$ENV_FILE")"
+  else
+    assert_fail "nucleus_bootstrap parses $_section from $(basename "$ENV_FILE")" "python=[$(printf '%s' "$_from_python" | tr '\n' ' ')] awk=[$(printf '%s' "${!_var}" | tr '\n' ' ')]"
+  fi
+done
 
 section 4 "host tokens and catalog coverage"
 
@@ -331,25 +315,10 @@ done | LC_ALL=C sort -u); do
   fi
 done
 
-section 5 "explicit opt-in flag on every surface, default off"
+section 5 "the opt-in flag reaches every declared surface"
 
-if grep -Fq -- '[--with-check-deps]' "$POSIX_INSTALLER" && grep -Fq -- '--with-check-deps)' "$POSIX_INSTALLER"; then
-  assert_pass "bootstrap.sh accepts --with-check-deps"
-else
-  assert_fail "bootstrap.sh accepts --with-check-deps" "missing from usage or flag parser"
-fi
-# shellcheck disable=SC2016 # reason: grepping for a literal assignment containing $.
-if grep -Fq -- 'with_check_deps="${NUCLEUS_BOOTSTRAP_CHECK_DEPS:-false}"' "$POSIX_INSTALLER"; then
-  assert_pass "bootstrap.sh defaults check deps to off"
-else
-  assert_fail "bootstrap.sh defaults check deps to off" "missing default-off assignment"
-fi
-# shellcheck disable=SC2016 # reason: grepping for a literal PowerShell switch declaration containing $.
-if grep -Fq -- '[switch]$WithCheckDeps' "$PS_INSTALLER" && grep -Fq -- 'NUCLEUS_BOOTSTRAP_CHECK_DEPS' "$PS_INSTALLER"; then
-  assert_pass "bootstrap.ps1 accepts -WithCheckDeps with env fallback"
-else
-  assert_fail "bootstrap.ps1 accepts -WithCheckDeps with env fallback" "missing switch or env fallback"
-fi
+# The parser and its default-off value are covered by tests/nucleus_bootstrap/
+# test_cli.py; this section proves the three surfaces the flag crosses.
 if grep -Fq -- '"--with-check-deps"' "$SPEC"; then
   assert_pass "CLI spec declares --with-check-deps"
 else
@@ -361,90 +330,58 @@ else
   assert_fail "CI opts in to check-only deps on both hosts" "missing flag in bootstrap steps"
 fi
 if python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from nucleus_check.completions.generate import main; raise SystemExit(main(tuple(sys.argv[2:])))' "$REPO_ROOT/src" --check >"$tmp/completions.out" 2>&1; then
-  assert_pass "generated completions and profile flag inventory match the updated CLI spec"
+  assert_pass "generated completions and profile flag inventory match the CLI spec"
 else
-  assert_fail "generated completions and profile flag inventory match the updated CLI spec" "$(head -c 200 "$tmp/completions.out")"
+  assert_fail "generated completions and profile flag inventory match the CLI spec" "$(head -c 200 "$tmp/completions.out")"
 fi
 
-section 6 "dry-run PATH probe: no check-only install without the flag"
+section 6 "bootstrap.sh forwards the whole argument vector to nucleus bootstrap"
 
-stub_bootstrap() { # <with-flag> <fake bin> <trace> <extra check binaries> [omit-notify]
-  local _with_flag="$1" _bin="$2" _trace="$3" _extras="$4" _omit_notify="${5:-false}" _tool
-  local _base='gpg sops ssh-to-age uv treefmt packer bun'
-  if [ "$_omit_notify" != true ]; then
-    _base="$_base notify-send"
-  fi
+# WHY a recording stand-in for uv: with no 3.14 interpreter on the restricted
+# PATH the script takes its uv route, so the trace is the exact handover argv.
+stub_forward() { # <fake bin> <trace> <bootstrap args...>
+  local _bin="$1" _trace="$2"
+  shift 2
   mkdir -p "$_bin"
-  for _tool in $_base $_extras; do
-    : >"$_bin/$_tool"
-    chmod +x "$_bin/$_tool"
-  done
-  cat >"$_bin/nix" <<'STUB'
+  cat >"$_bin/uv" <<'STUB'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"$NUCLEUS_TEST_BOOTSTRAP_TRACE"
 exit 0
 STUB
-  chmod +x "$_bin/nix"
-  local _args=(--no-apply --no-ai-sync --force-admin)
-  if [ "$_with_flag" = true ]; then
-    _args+=(--with-check-deps)
-  fi
+  chmod +x "$_bin/uv"
   env -u NUCLEUS_BOOTSTRAP_CHECK_DEPS \
     HOME="$tmp/empty-home" \
     NUCLEUS_REPO_ROOT="$REPO_ROOT" \
     NUCLEUS_TEST_BOOTSTRAP_TRACE="$_trace" \
     PATH="$_bin:/usr/bin:/bin" \
-    bash "$POSIX_INSTALLER" "${_args[@]}"
+    bash "$POSIX_INSTALLER" "$@"
+}
+
+expect_handover() { # <label> <trace> <expected trailing argv>
+  local _label="$1" _trace="$2" _trailer="$3"
+  if grep -Eq -- "nucleus bootstrap ${_trailer}\$" "$_trace"; then
+    assert_pass "$_label"
+  else
+    assert_fail "$_label" "trace=[$(tr '\n' ' ' <"$_trace")]"
+  fi
 }
 
 _default_rc=0
-stub_bootstrap false "$tmp/bin-default" "$tmp/trace-default" '' >"$tmp/default.out" 2>&1 || _default_rc=$?
+stub_forward "$tmp/bin-default" "$tmp/trace-default" --no-apply --no-ai-sync >"$tmp/default.out" 2>&1 || _default_rc=$?
 if [ "$_default_rc" -eq 0 ]; then
-  assert_pass "bootstrap.sh dry-run succeeds without --with-check-deps"
+  assert_pass "bootstrap.sh exits 0 through its uv handover"
 else
-  assert_fail "bootstrap.sh dry-run succeeds without --with-check-deps" "rc=$_default_rc: $(tail -c 200 "$tmp/default.out")"
+  assert_fail "bootstrap.sh exits 0 through its uv handover" "rc=$_default_rc: $(tail -c 200 "$tmp/default.out")"
 fi
-if grep -Fq -- "profile add $REPO_ROOT/src#bootstrap-deps" "$tmp/trace-default" && ! grep -Fq -- 'bootstrap-check-deps' "$tmp/trace-default"; then
-  assert_pass "default dry-run installs provision deps only"
-else
-  assert_fail "default dry-run installs provision deps only" "$(cat "$tmp/trace-default")"
-fi
+expect_handover "default run hands over without --with-check-deps" "$tmp/trace-default" "--no-apply --no-ai-sync"
 
 _flagged_rc=0
-stub_bootstrap true "$tmp/bin-flagged" "$tmp/trace-flagged" 'actionlint pinact shfmt taplo yq zizmor yamllint check-jsonschema' >"$tmp/flagged.out" 2>&1 || _flagged_rc=$?
+stub_forward "$tmp/bin-flagged" "$tmp/trace-flagged" --no-apply --with-check-deps >"$tmp/flagged.out" 2>&1 || _flagged_rc=$?
 if [ "$_flagged_rc" -eq 0 ]; then
-  assert_pass "bootstrap.sh dry-run succeeds with --with-check-deps"
+  assert_pass "bootstrap.sh exits 0 with --with-check-deps"
 else
-  assert_fail "bootstrap.sh dry-run succeeds with --with-check-deps" "rc=$_flagged_rc: $(tail -c 200 "$tmp/flagged.out")"
+  assert_fail "bootstrap.sh exits 0 with --with-check-deps" "rc=$_flagged_rc: $(tail -c 200 "$tmp/flagged.out")"
 fi
-if grep -Fq -- "profile add $REPO_ROOT/src#bootstrap-check-deps" "$tmp/trace-flagged"; then
-  assert_pass "flagged dry-run installs bootstrap-check-deps"
-else
-  assert_fail "flagged dry-run installs bootstrap-check-deps" "$(cat "$tmp/trace-flagged")"
-fi
-
-_missing_rc=0
-stub_bootstrap true "$tmp/bin-missing" "$tmp/trace-missing" '' >"$tmp/missing.out" 2>&1 || _missing_rc=$?
-if [ "$_missing_rc" -ne 0 ] && grep -Eq 'actionlint|pinact|check-jsonschema' "$tmp/missing.out"; then
-  assert_pass "verify_bootstrap_deps fails loudly when flagged check binaries are absent"
-else
-  assert_fail "verify_bootstrap_deps fails loudly when flagged check binaries are absent" "rc=$_missing_rc: $(tail -c 200 "$tmp/missing.out")"
-fi
-
-_scope_rc=0
-stub_bootstrap false "$tmp/bin-scope" "$tmp/trace-scope" '' true >"$tmp/scope.out" 2>&1 || _scope_rc=$?
-if [ "$(uname -s)" = Darwin ]; then
-  if [ "$_scope_rc" -eq 0 ]; then
-    assert_pass "macOS dry-run skips the Linux-scoped notify-send check"
-  else
-    assert_fail "macOS dry-run skips the Linux-scoped notify-send check" "rc=$_scope_rc: $(tail -c 200 "$tmp/scope.out")"
-  fi
-else
-  if [ "$_scope_rc" -ne 0 ] && grep -q 'notify-send' "$tmp/scope.out"; then
-    assert_pass "Linux dry-run requires the Linux-scoped notify-send binary"
-  else
-    assert_fail "Linux dry-run requires the Linux-scoped notify-send binary" "rc=$_scope_rc: $(tail -c 200 "$tmp/scope.out")"
-  fi
-fi
+expect_handover "flagged run hands over with --with-check-deps" "$tmp/trace-flagged" "--no-apply --with-check-deps"
 
 finish_tests

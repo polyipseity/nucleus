@@ -723,7 +723,7 @@
       # The env file is the single declaration of bootstrap membership. Both
       # families below are derived from its ordered keys, split at the section
       # markers; neither family carries a hand-maintained tool list.
-      bootstrapEnvLines = builtins.split "\n" (builtins.readFile ../scripts/bootstrap-versions.env);
+      bootstrapEnvLines = builtins.split "\n" (builtins.readFile ../scripts/bootstrap.env);
       bootstrapPosixProvisionMarker = "# --- PROVISION: POSIX -----------------------------------------------------";
       bootstrapPosixCheckMarker = "# --- CHECK-ONLY: POSIX ----------------------------------------------------";
       bootstrapWindowsProvisionMarker = "# --- PROVISION: WINDOWS ---------------------------------------------------";

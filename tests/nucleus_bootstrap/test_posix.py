@@ -40,7 +40,7 @@ def _pinned(tmp_path: Path, sha: str = "SHA") -> versions.Versions:
     text = _VERSION_FILE.replace(
         "NUCLEUS_NIX_INSTALLER_SHA256=SHA", f"NUCLEUS_NIX_INSTALLER_SHA256={sha}"
     )
-    path = tmp_path / "bootstrap-versions.env"
+    path = tmp_path / "bootstrap.env"
     path.write_text(text, encoding="utf-8")
     return versions.load(path)
 
@@ -235,6 +235,25 @@ def test_verify_deps_reports_success(
     monkeypatch.setattr(posix.shutil, "which", lambda name: f"/bin/{name}")
     posix.verify_deps(tmp_path, _pinned(tmp_path), with_check_deps=True)
     assert "Bootstrap dependency binaries verified" in capsys.readouterr().out
+
+
+def test_verify_deps_skips_a_tool_scoped_to_another_platform(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A linux-scoped pin is not required on macOS, and is required on Linux."""
+    monkeypatch.setattr(posix, "_add_profile_to_path", lambda: None)
+    monkeypatch.setattr(
+        posix.shutil,
+        "which",
+        lambda name: None if name == "notify-send" else f"/bin/{name}",
+    )
+    monkeypatch.setattr(posix.sys, "platform", "darwin")
+    posix.verify_deps(tmp_path, _pinned(tmp_path), with_check_deps=False)
+    assert "notify-send" not in capsys.readouterr().out
+    monkeypatch.setattr(posix.sys, "platform", "linux")
+    with pytest.raises(BootstrapError):
+        posix.verify_deps(tmp_path, _pinned(tmp_path), with_check_deps=False)
+    assert "notify-send" in capsys.readouterr().err
 
 
 def test_handoff_forwards_every_selected_flag(

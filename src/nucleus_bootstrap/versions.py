@@ -1,10 +1,10 @@
-"""The bootstrap dependency pins, read from ``scripts/bootstrap-versions.env``.
+"""The bootstrap dependency pins, read from ``scripts/bootstrap.env``.
 
 The env file is the single declaration of bootstrap membership: a tool is a
 bootstrap dependency if and only if it has a key there, split by section
-markers into the POSIX and Windows families. Both the shell scripts and the
-flake derive their lists from the same file, and this module reads it the way
-``load_bootstrap_versions`` and ``bootstrap_section_keys`` did.
+markers into the POSIX and Windows families. Both the flake and this module
+derive their lists from the same file, so neither installer carries a list of
+its own.
 """
 
 import re

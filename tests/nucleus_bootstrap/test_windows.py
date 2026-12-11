@@ -44,7 +44,7 @@ def _completed(
 
 def _pinned(tmp_path: Path) -> versions.Versions:
     """Write the sample Windows env file and return its parsed pins."""
-    path = tmp_path / "bootstrap-versions.env"
+    path = tmp_path / "bootstrap.env"
     path.write_text(_VERSION_FILE, encoding="utf-8")
     return versions.load(path)
 

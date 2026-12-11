@@ -49,7 +49,7 @@ def main(invocation: Invocation) -> int:
             sys.stdout.write(_USAGE)
             return 0
         root = _repository_root()
-        pinned = versions.load(root / "scripts" / "bootstrap-versions.env")
+        pinned = versions.load(root / "scripts" / "bootstrap.env")
         if current_host() == Host.WINDOWS:
             return windows.run(root, options, pinned)
         return posix.run(root, options, pinned)
