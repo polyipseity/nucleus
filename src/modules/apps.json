@@ -634,9 +634,12 @@
         "path": "/Applications/Discord.app",
         "bundleId": "com.hnc.Discord",
         "statusIcon": {
-          "kind": "activation-script",
-          "script": "src/scripts/lib/discord-tray.sh",
-          "iconVisible": false
+          "kind": "json-file-key",
+          "jsonPath": "~/.config/discord/settings.json",
+          "key": "systemTray",
+          "iconVisible": false,
+          "iconVisibleValue": true,
+          "iconHiddenValue": false
         }
       },
       "NixOS": {
@@ -645,9 +648,12 @@
         "kind": "nixos-xdg-desktop",
         "path": "/run/current-system/sw/bin/discord",
         "statusIcon": {
-          "kind": "activation-script",
-          "script": "src/scripts/lib/discord-tray.sh",
-          "iconVisible": false
+          "kind": "json-file-key",
+          "jsonPath": "~/.config/discord/settings.json",
+          "key": "systemTray",
+          "iconVisible": false,
+          "iconVisibleValue": true,
+          "iconHiddenValue": false
         },
         "justification": "Stable Discord not provisioned in core.nix (only discord-canary); binary absent until user installs. Entry neutralizes native startup when present."
       },
@@ -657,9 +663,12 @@
         "kind": "windows-run-key",
         "path": "%LOCALAPPDATA%\\Discord\\Discord.exe",
         "statusIcon": {
-          "kind": "activation-script",
-          "script": "src/scripts/lib/discord-tray.ps1",
-          "iconVisible": false
+          "kind": "json-file-key",
+          "jsonPath": "%APPDATA%\\discord\\settings.json",
+          "key": "systemTray",
+          "iconVisible": false,
+          "iconVisibleValue": true,
+          "iconHiddenValue": false
         }
       }
     }
@@ -675,9 +684,12 @@
         "path": "/Applications/Discord Canary.app",
         "bundleId": "com.hnc.DiscordCanary",
         "statusIcon": {
-          "kind": "activation-script",
-          "script": "src/scripts/lib/discord-tray.sh",
-          "iconVisible": false
+          "kind": "json-file-key",
+          "jsonPath": "~/.config/discordcanary/settings.json",
+          "key": "systemTray",
+          "iconVisible": false,
+          "iconVisibleValue": true,
+          "iconHiddenValue": false
         }
       },
       "NixOS": {
@@ -686,9 +698,12 @@
         "kind": "nixos-xdg-desktop",
         "path": "/run/current-system/sw/bin/discord-canary",
         "statusIcon": {
-          "kind": "activation-script",
-          "script": "src/scripts/lib/discord-tray.sh",
-          "iconVisible": false
+          "kind": "json-file-key",
+          "jsonPath": "~/.config/discordcanary/settings.json",
+          "key": "systemTray",
+          "iconVisible": false,
+          "iconVisibleValue": true,
+          "iconHiddenValue": false
         }
       },
       "Windows": {
@@ -697,9 +712,12 @@
         "kind": "windows-run-key",
         "path": "%LOCALAPPDATA%\\DiscordCanary\\DiscordCanary.exe",
         "statusIcon": {
-          "kind": "activation-script",
-          "script": "src/scripts/lib/discord-tray.ps1",
-          "iconVisible": false
+          "kind": "json-file-key",
+          "jsonPath": "%APPDATA%\\discordcanary\\settings.json",
+          "key": "systemTray",
+          "iconVisible": false,
+          "iconVisibleValue": true,
+          "iconHiddenValue": false
         }
       }
     }

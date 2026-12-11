@@ -30,7 +30,7 @@ _SCHEMA = {
             "enum": [
                 "macos-defaults-key",
                 "macos-plist",
-                "activation-script",
+                "json-file-key",
                 "manual",
             ]
         },

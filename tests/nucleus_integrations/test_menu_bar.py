@@ -203,42 +203,138 @@ def test_a_plist_kind_restarts_the_declared_daemon(
     assert any(argv[:2] == ("/usr/bin/pkill", "-f") for argv in recorder.calls)
 
 
-def test_an_activation_script_is_resolved_against_the_repo_root(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A relative script path is repo-relative, and a missing one is an error."""
-    monkeypatch.setenv("NUCLEUS_HOST", "MacBook")
-    script = tmp_path / "scripts/set-icon.sh"
-    script.parent.mkdir(parents=True)
-    script.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
-    script.chmod(0o755)
-    entry = {
-        "key": "Demo",
-        "displayName": "Demo",
+def _json_entry(
+    path: Path, *, visible: bool, key: str = "systemTray", settings: Path | None = None
+) -> dict[str, jsonio.JSON]:
+    """Return one app whose icon is a key in its own JSON settings file."""
+    return {
+        "key": "Discord",
+        "displayName": "Discord",
         "hostEntry": {
             "statusIcon": {
-                "kind": "activation-script",
-                "script": "scripts/set-icon.sh",
-                "iconVisible": True,
+                "kind": "json-file-key",
+                "jsonPath": str(settings if settings is not None else path),
+                "key": key,
+                "iconVisible": visible,
+                "iconVisibleValue": True,
+                "iconHiddenValue": False,
             }
         },
     }
+
+
+def test_a_json_file_key_creates_the_settings_file_with_the_declared_value(
+    tmp_path: Path,
+) -> None:
+    """A settings file that does not exist yet is created holding the key."""
+    settings = tmp_path / ".config/discord/settings.json"
+
+    menu_bar.converge(_json_entry(settings, visible=False), root=tmp_path)
+
+    assert jsonio.read(settings) == {"systemTray": False}
+
+
+def test_a_json_file_key_keeps_every_other_key_and_is_idempotent(
+    tmp_path: Path,
+) -> None:
+    """The app's own keys survive, and a converged file is not rewritten."""
+    settings = tmp_path / "settings.json"
+    settings.write_text(
+        jsonio.dumps({"locale": "en-US", "systemTray": True}), encoding="utf-8"
+    )
+
+    menu_bar.converge(_json_entry(settings, visible=False), root=tmp_path)
+
+    assert jsonio.read(settings) == {"locale": "en-US", "systemTray": False}
+    converged = settings.read_bytes()
+    menu_bar.converge(_json_entry(settings, visible=False), root=tmp_path)
+    assert settings.read_bytes() == converged
+
+
+def test_a_json_file_key_expands_the_home_shortcut(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A ``~`` path is the user's home, never a directory named after the tilde."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    entry = _json_entry(
+        tmp_path / "unused",
+        visible=False,
+        settings=Path("~/.config/discord/settings.json"),
+    )
 
     menu_bar.converge(entry, root=tmp_path)
 
-    missing = {
-        "key": "Demo",
-        "displayName": "Demo",
+    assert jsonio.read(tmp_path / ".config/discord/settings.json") == {
+        "systemTray": False
+    }
+
+
+def test_the_icon_state_of_a_json_file_key_is_read_back(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A converged declaration verifies, and a missing file is unknown drift-free."""
+    monkeypatch.setenv("NUCLEUS_HOST", "MacBook")
+    settings = tmp_path / ".config/discord/settings.json"
+    root = _registry(
+        tmp_path,
+        {
+            "Discord": {
+                "displayName": "Discord",
+                "hosts": {
+                    "MacBook": {
+                        "statusIcon": {
+                            "kind": "json-file-key",
+                            "jsonPath": str(settings),
+                            "key": "systemTray",
+                            "iconVisible": False,
+                            "iconVisibleValue": True,
+                            "iconHiddenValue": False,
+                        }
+                    }
+                },
+            }
+        },
+    )
+    entry = menu_bar.load(root)[0]
+
+    assert menu_bar.state(entry).actual == "unknown"
+
+    menu_bar.converge(entry, root=root)
+
+    assert menu_bar.state(entry).converged
+    settings.write_text(jsonio.dumps({"systemTray": True}), encoding="utf-8")
+    assert not menu_bar.state(entry).converged
+
+
+def test_a_json_file_key_without_its_value_is_an_error(tmp_path: Path) -> None:
+    """A declaration that names no value fails instead of writing a guess."""
+    entry = {
+        "key": "Discord",
+        "displayName": "Discord",
         "hostEntry": {
             "statusIcon": {
-                "kind": "activation-script",
-                "script": "scripts/gone.sh",
-                "iconVisible": True,
+                "kind": "json-file-key",
+                "jsonPath": str(tmp_path / "settings.json"),
+                "key": "systemTray",
+                "iconVisible": False,
             }
         },
     }
-    with pytest.raises(menu_bar.RegistryError, match="not found"):
-        menu_bar.converge(missing, root=tmp_path)
+
+    with pytest.raises(menu_bar.RegistryError, match="iconHiddenValue is missing"):
+        menu_bar.converge(entry, root=tmp_path)
+
+
+def test_a_json_settings_file_that_is_not_an_object_is_an_error(
+    tmp_path: Path,
+) -> None:
+    """A settings file holding an array is reported, never overwritten."""
+    settings = tmp_path / "settings.json"
+    settings.write_text("[]\n", encoding="utf-8")
+
+    with pytest.raises(menu_bar.RegistryError, match="not a JSON object"):
+        menu_bar.converge(_json_entry(settings, visible=False), root=tmp_path)
+    assert settings.read_text(encoding="utf-8") == "[]\n"
 
 
 def test_an_unknown_name_or_action_is_a_usage_error(
@@ -251,30 +347,6 @@ def test_an_unknown_name_or_action_is_a_usage_error(
     assert menu_bar.run(("nonsense",), root=root) == 2
     assert menu_bar.run((), root=root) == 2
     assert menu_bar.run(("show", "ghost"), root=root) == 1
-
-
-def test_a_failing_activation_script_fails_the_action(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A tray script that exits non-zero fails the run rather than reporting success."""
-    monkeypatch.setenv("NUCLEUS_HOST", "MacBook")
-    script = tmp_path / "src/scripts/lib/failing-tray.sh"
-    script.parent.mkdir(parents=True)
-    script.write_text("#!/bin/sh\nexit 3\n", encoding="utf-8")
-    script.chmod(0o755)
-    entry = {
-        "key": "TestApp",
-        "displayName": "TestApp",
-        "hostEntry": {
-            "statusIcon": {
-                "kind": "activation-script",
-                "script": "src/scripts/lib/failing-tray.sh",
-                "iconVisible": False,
-            }
-        },
-    }
-    with pytest.raises(menu_bar.RegistryError, match="activation-script failed"):
-        menu_bar.converge(entry, root=tmp_path)
 
 
 def test_an_unknown_app_exits_non_zero(

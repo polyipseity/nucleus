@@ -252,14 +252,36 @@ in
       macbookHost.statusIcon.kind == "manual"
     ) manualApps) "Manual apps must have statusIcon.kind=manual")
 
-    # === Menu-bar: Discord apps use activation-script ===
+    # === Menu-bar: Discord apps converge a key in their own JSON settings file ===
+    # WHY pinned: the tray has no readable preference domain, so the declaration
+    # names the file and the key. A host that falls back to a mechanism nobody
+    # writes would report converged while the icon never changes.
     (assert' (all (
       name:
       let
-        macbookHost = parsedApps.${name}.hosts.MacBook;
+        hosts = parsedApps.${name}.hosts;
+        shared =
+          h:
+          let
+            icon = hosts.${h}.statusIcon;
+          in
+          icon.kind == "json-file-key"
+          && icon.key == "systemTray"
+          && icon.iconVisible == false
+          && icon.iconVisibleValue == true
+          && icon.iconHiddenValue == false;
       in
-      macbookHost.statusIcon.kind == "activation-script"
-    ) discordApps) "Discord apps must use activation-script for tray convergence")
+      shared "MacBook" && shared "NixOS" && shared "Windows"
+    ) discordApps) "Discord apps must use json-file-key for tray convergence")
+
+    # === Menu-bar: each Discord build reads its own settings file ===
+    (assert' (
+      parsedApps."Discord".hosts.MacBook.statusIcon.jsonPath
+      != parsedApps."Discord Canary".hosts.MacBook.statusIcon.jsonPath
+      &&
+        parsedApps."Discord".hosts.Windows.statusIcon.jsonPath
+        != parsedApps."Discord Canary".hosts.Windows.statusIcon.jsonPath
+    ) "Discord and Discord Canary must read different settings files")
   ];
 
   success = true;

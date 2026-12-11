@@ -2,8 +2,9 @@
 
 A menu-bar icon is a native preference, so this module sets that preference
 rather than owning a mechanism of its own. Three kinds cover the declarations:
-a ``defaults`` key in the app's own domain, a key inside a plist file, and an
-activation script that speaks for apps with no readable preference.
+a ``defaults`` key in the app's own domain, a key inside a plist file, and a key
+inside a JSON settings file, which is where an app keeps its preferences when it
+exposes no preference domain.
 
 A ``manual`` entry declares a state nothing here can write; it is reported and
 counted as converged, so an apply never fails on a setting only a person can
@@ -33,7 +34,7 @@ __all__ = (
 )
 
 """The status kinds this module can write."""
-_KINDS = ("activation-script", "macos-defaults-key", "macos-plist", "manual")
+_KINDS = ("json-file-key", "macos-defaults-key", "macos-plist", "manual")
 
 """The value type to the ``defaults write`` flag that writes it."""
 _WRITE_FLAG = {"bool": "-bool", "int": "-int", "string": "-string"}
@@ -261,23 +262,67 @@ def _restart_daemon(bundle_id: str) -> None:
     )
 
 
-def _run_script(root: Path, entry: Mapping[str, jsonio.JSON], visible: bool) -> None:
-    """Run the activation script that speaks for an app with no preference."""
-    status = _status(entry)
-    script = _text(status, "script")
-    name = _text(entry, "displayName", _text(entry, "key"))
-    if not script:
-        raise RegistryError(f"{name}: statusIcon.script is empty")
-    path = Path(script) if script.startswith("/") else root / script
-    if not path.is_file():
-        raise RegistryError(f"{name}: activation-script not found: {path}")
-    completed = subprocess.run(
-        (str(path), "true" if visible else "false", _text(entry, "key")),
-        capture_output=True,
-        text=True,
-    )
-    if completed.returncode != 0:
-        raise RegistryError(f"{name}: activation-script failed")
+def _expand(path: str) -> Path:
+    """Return ``path`` with its home shortcut and environment variables expanded."""
+    if not path:
+        raise RegistryError("statusIcon.jsonPath is empty")
+    return Path(os.path.expandvars(os.path.expanduser(path)))
+
+
+def _json_key_path(status: Mapping[str, jsonio.JSON]) -> Path:
+    """Return the settings file a ``json-file-key`` entry names."""
+    return _expand(_text(status, "jsonPath"))
+
+
+def _json_key_value(status: Mapping[str, jsonio.JSON], visible: bool) -> jsonio.JSON:
+    """Return the native JSON value the declaration wants written."""
+    field = "iconVisibleValue" if visible else "iconHiddenValue"
+    value = status.get(field)
+    if isinstance(value, bool | int | str):
+        return value
+    raise RegistryError(f"statusIcon.{field} is missing")
+
+
+def _read_json_key(status: Mapping[str, jsonio.JSON]) -> str | None:
+    """Return the key's current value as text, or ``None`` unreadably."""
+    location = _json_key_path(status)
+    if not location.is_file():
+        return None
+    document = _object(jsonio.read(location))
+    if document is None:
+        return None
+    value = document.get(_text(status, "key"))
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, int | str):
+        return str(value)
+    return None
+
+
+def _write_json_key(status: Mapping[str, jsonio.JSON], visible: bool) -> None:
+    """Set the key in the app's settings file, keeping every other key.
+
+    WHY the file is created when absent: activation runs before the app opens,
+    and the app rewrites this file on launch, so a key written while it ran
+    would be dropped. The file holds only what the declaration asks for until
+    the app fills in the rest.
+    """
+    location = _json_key_path(status)
+    key = _text(status, "key")
+    if not key:
+        raise RegistryError("statusIcon.key is empty")
+    document: dict[str, jsonio.JSON] = {}
+    if location.is_file():
+        current = _object(jsonio.read(location))
+        if current is None:
+            raise RegistryError(f"{location}: settings file is not a JSON object")
+        document = dict(current)
+    wanted = _json_key_value(status, visible)
+    if document.get(key) == wanted:
+        return
+    document[key] = wanted
+    location.parent.mkdir(parents=True, exist_ok=True)
+    jsonio.write_atomic(location, document)
 
 
 def converge(entry: Mapping[str, jsonio.JSON], *, root: Path) -> None:
@@ -291,6 +336,9 @@ def converge(entry: Mapping[str, jsonio.JSON], *, root: Path) -> None:
             f"{name}: manual icon entry; not auto-provisioned (set in the app's UI)",
             label="menu-bar",
         )
+        return
+    if kind == "json-file-key":
+        _write_json_key(status, visible)
         return
     if kind == "macos-defaults-key":
         _write_defaults(
@@ -312,9 +360,6 @@ def converge(entry: Mapping[str, jsonio.JSON], *, root: Path) -> None:
         host_entry = _object(entry.get("hostEntry"))
         if host_entry is not None:
             _restart_daemon(_text(host_entry, "bundleId"))
-        return
-    if kind == "activation-script":
-        _run_script(root, entry, visible)
         return
     raise RegistryError(f"{name}: unsupported statusIcon kind {kind!r}")
 
@@ -341,6 +386,8 @@ def _current(status: Mapping[str, jsonio.JSON]) -> str | None:
                 _text(status, "key"),
             )
         )
+    if kind == "json-file-key":
+        return _read_json_key(status)
     return None
 
 

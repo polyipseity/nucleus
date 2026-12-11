@@ -127,11 +127,11 @@
       "type": "object"
     },
     "statusIconKind": {
-      "description": "How the menu-bar / tray icon visibility is controlled for one host. Platform-owned kinds carry a platform prefix, so a kind that does not belong to its host's platform is a validation error. 'manual' declares the desired state in config but the engine does not auto-provision it (no programmatic mechanism exists); the gap is surfaced via list/verify.",
+      "description": "How the menu-bar / tray icon visibility is controlled for one host. Platform-owned kinds carry a platform prefix, so a kind that does not belong to its host's platform is a validation error. 'json-file-key' sets one key in the app's own JSON settings file, which is how an app that exposes no preference domain keeps the setting; it is platform-neutral because the file and the key are the whole mechanism. 'manual' declares the desired state in config but the engine does not auto-provision it (no programmatic mechanism exists); the gap is surfaced via list/verify.",
       "enum": [
+        "json-file-key",
         "macos-defaults-key",
         "macos-plist",
-        "activation-script",
         "manual"
       ],
       "type": "string"
@@ -175,12 +175,16 @@
             }
           ]
         },
+        "jsonPath": {
+          "description": "JSON settings file for kind 'json-file-key' (e.g. ~/.config/discord/settings.json). A leading ~ and environment variables such as %APPDATA% are expanded.",
+          "type": "string"
+        },
         "justification": {
           "description": "Explanation of platform-specific configuration choices.",
           "type": "string"
         },
         "key": {
-          "description": "defaults key for kind 'macos-defaults-key' (e.g. ShowMenuBarIcon).",
+          "description": "defaults key for kind 'macos-defaults-key' (e.g. ShowMenuBarIcon), or the JSON property for kind 'json-file-key'.",
           "type": "string"
         },
         "kind": {
@@ -188,10 +192,6 @@
         },
         "plistPath": {
           "description": "Absolute plist path for kind 'macos-plist' (e.g. /Library/Objective-See/LuLu/preferences.plist).",
-          "type": "string"
-        },
-        "script": {
-          "description": "Host script for kind 'activation-script' (non-keyed convergence).",
           "type": "string"
         },
         "valueType": {
