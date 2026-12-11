@@ -16,7 +16,7 @@ backend.
 import shutil
 from pathlib import Path
 
-from nucleus_vm import console, manifest, scripts, sizes
+from nucleus_vm import console, manifest, qemu_windows, sizes
 
 """Public API of this module."""
 __all__ = ("arguments",)
@@ -93,7 +93,7 @@ def arguments(vm: manifest.Vm, *, vm_dir: Path) -> tuple[str, ...]:
         "virtio-blk-pci,drive=drive-userdata",
         *_gsi_arguments(vm_dir / _SRC / _ANDROID / _text(block, "gsiImage", vm)),
         "-netdev",
-        f"user,id=net0,{scripts.hostfwds(vm)}",
+        f"user,id=net0,{qemu_windows.hostfwds(vm)}",
         "-device",
         "virtio-net-pci,netdev=net0",
         "-device",

@@ -39,10 +39,10 @@ __VM_DIR_DISPLAY__/
 │   └── <id>.qcow2.vm-provision-sha256 : provision fingerprint for runtime disk
 ├── <id>.vm.json                       : self-describing VM descriptor (all manifest guests)
 ├── scripts/                           : generated helper scripts
-│   ├── start-<id>.ps1                 : start helper, every manifest guest (enabled or not)
-│   ├── start-<id>.sh                  : POSIX hosts: every guest; Windows: non-Android guest only
-│   ├── stop-<id>.ps1                  : stop helper, every manifest guest
-│   ├── stop-<id>.sh                   : POSIX hosts only
+│   ├── start-<id>.ps1                 : runs nucleus-vm start <id>, every manifest guest (enabled or not)
+│   ├── start-<id>.sh                  : the same delegation for a POSIX shell
+│   ├── stop-<id>.ps1                  : runs nucleus-vm stop <id>, every manifest guest
+│   ├── stop-<id>.sh                   : the same delegation for a POSIX shell
 │   └── pack.sh / unpack.sh (+ .ps1)   : pack/unpack delegation wrappers
 ├── <name>.utm/                        : UTM bundle directory (macOS only)
 │   ├── config.plist                   : UTM VM configuration
@@ -62,9 +62,10 @@ __VM_DIR_DISPLAY__/
 | macOS | macOS | Tart | `scripts/start-<id>.sh` or `scripts/start-<id>.ps1` |
 | macOS | NixOS / Windows | UTM | `scripts/start-<id>.sh` or `scripts/start-<id>.ps1` |
 | NixOS | NixOS / Windows | libvirt | `scripts/start-<id>.sh` or `scripts/start-<id>.ps1` |
-| Windows | NixOS / Windows | QEMU | `scripts/start-<id>.ps1` (`scripts/start-<id>.sh` for a non-Android guest) |
+| Windows | NixOS / Windows | QEMU | `scripts/start-<id>.ps1` or `scripts/start-<id>.sh` |
+| Windows | Android | QEMU | `scripts/start-<id>.ps1` or `scripts/start-<id>.sh` |
 
-Run from `__VM_DIR_DISPLAY__/scripts/`.
+Run from `__VM_DIR_DISPLAY__/scripts/`. Every generated script delegates to `nucleus-vm start` and `nucleus-vm stop`, which own the dispatch; `nucleus-vm` needs no particular working directory.
 
 ## Troubleshooting
 

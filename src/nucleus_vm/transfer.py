@@ -146,11 +146,8 @@ def unpack(options: Options) -> int:
         )
         return 0
     system = platform.system()
-    machine = platform.machine()
     for path, document in descriptors:
-        _unpack_descriptor(
-            resolved, options, path, document, system=system, machine=machine
-        )
+        _unpack_descriptor(resolved, options, path, document, system=system)
     scripts.write_pack_unpack(resolved.scripts_dir, dry_run=options.dry_run)
     console.say(
         f"unpack — summary: regenerated wrappers for {len(descriptors)} "
@@ -169,7 +166,6 @@ def _unpack_descriptor(
     document: Mapping[str, jsonio.JSON],
     *,
     system: str,
-    machine: str,
 ) -> None:
     """Re-render one descriptor's helpers, then its bundle or domain when enabled."""
     vm_id = _text(document, "id")
@@ -178,17 +174,8 @@ def _unpack_descriptor(
         return
     vm_type = _text(document, "type")
     vm = manifest.Vm(id=vm_id, type=vm_type, document=document)
-    host_kind = scripts.host_kind(vm_type, system)
-    render = scripts.start_documents(
-        vm,
-        resolved.vm_dir,
-        resolved.templates_dir,
-        host_kind=host_kind,
-        machine=machine,
-        qemu_system=scripts.qemu_system(machine),
-        softnet_expose="",
-    ) + scripts.stop_documents(
-        vm, resolved.vm_dir, resolved.templates_dir, host_kind=host_kind
+    render = scripts.start_documents(vm, resolved.vm_dir) + scripts.stop_documents(
+        vm, resolved.vm_dir
     )
     for document_path, text, mode in render:
         files.write_if_changed(document_path, text, mode, dry_run=options.dry_run)

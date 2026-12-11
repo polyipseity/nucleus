@@ -1,12 +1,16 @@
 """Tests for ``start``, ``stop``, and ``resize``, always through stubs."""
 
 import json
+import pathlib
 import sys
+from collections.abc import Callable
+from typing import NoReturn
 
 import pytest
 
 from nucleus import Invocation
-from nucleus_vm import cli, sizes
+from nucleus.core import process
+from nucleus_vm import cli, context, lifecycle, manifest, sizes
 
 from .conftest import Tree, child
 
@@ -54,33 +58,37 @@ def test_size_grammar_rejects_every_malformed_spelling(
     assert f"invalid size string '{text}'" in capsys.readouterr().err
 
 
-def test_start_runs_the_generated_script_and_keeps_its_exit_status(tree: Tree) -> None:
-    """The script replaces this process, so its status is the command's status."""
+def test_start_never_runs_the_generated_stub(tree: Tree) -> None:
+    """The stub delegates here, so running it would start a second dispatch."""
     marker = tree.root / "started"
     script = tree.vm_dir / "scripts" / "start-NixOS.sh"
-    script.write_text(f"#!/bin/sh\ntouch '{marker}'\nexit 7\n", encoding="utf-8")
+    script.write_text(f"#!/bin/sh\ntouch '{marker}'\n", encoding="utf-8")
     script.chmod(0o755)
     completed = child(tree).run(*_repo(tree), "start", "NixOS")
-    assert completed.returncode == 7
-    assert marker.is_file()
-    assert completed.stdout == "vm: starting VM 'NixOS' via generated script...\n"
-    assert "done" not in completed.stdout
+    expected = "utmctl" if sys.platform == "darwin" else "virsh"
+    assert completed.returncode == 0
+    assert (expected, "start NixOS") in tree.calls()
+    assert not marker.exists()
+    assert "via generated script" not in completed.stdout
 
 
-def test_stop_runs_the_generated_script(tree: Tree) -> None:
-    """The generated stop script owns the exit status, as ``exec`` did."""
+def test_stop_never_runs_the_generated_stub(tree: Tree) -> None:
+    """``stop`` owns the backend too, so a stale stub cannot run beside it."""
     marker = tree.root / "stopped"
     script = tree.vm_dir / "scripts" / "stop-NixOS.sh"
     script.write_text(f"#!/bin/sh\ntouch '{marker}'\n", encoding="utf-8")
     script.chmod(0o755)
     completed = child(tree).run(*_repo(tree), "stop", "NixOS")
+    expected = "utmctl" if sys.platform == "darwin" else "virsh"
     assert completed.returncode == 0
-    assert marker.is_file()
-    assert completed.stdout == "vm: stopping VM 'NixOS' via generated script...\n"
+    assert (expected, "shutdown NixOS" if expected == "virsh" else "stop NixOS") in (
+        tree.calls()
+    )
+    assert not marker.exists()
 
 
-def test_start_without_a_script_falls_back_to_the_host_hypervisor(tree: Tree) -> None:
-    """Setup not having run leaves the direct hypervisor call as the fallback."""
+def test_start_through_the_backend_starts_the_guest(tree: Tree) -> None:
+    """Setup not having run is no longer a precondition for starting a guest."""
     completed = child(tree).run(*_repo(tree), "start", "NixOS")
     expected = "utmctl" if sys.platform == "darwin" else "virsh"
     assert completed.returncode == 0
@@ -168,3 +176,188 @@ def test_resize_refuses_a_missing_disk(
     """No writable disk means setup has not run for this VM."""
     assert _run(*_repo(tree), "resize", "NixOS", "2kB") == 1
     assert "writable disk not found for 'NixOS'" in capsys.readouterr().err
+
+
+def _manifest_entry(tmp_path: pathlib.Path, *, vm_id: str, name: str) -> manifest.Vm:
+    """Return one manifest guest whose display name is not its id."""
+    path = tmp_path / "VMs.json"
+    path.write_text(
+        json.dumps(
+            {
+                "VMs": [
+                    {
+                        "id": vm_id,
+                        "name": name,
+                        "type": "NixOS",
+                        "enabled": True,
+                        "hosts": ["MacBook"],
+                        "cpus": 2,
+                        "ram": "4GB",
+                        "macAddressPrefix": "52",
+                        "portForwards": [{"guestPort": 22, "hostPort": 22020}],
+                    }
+                ]
+            }
+        )
+        + "\n"
+    )
+    return manifest.read(path)[0]
+
+
+def _context(root: pathlib.Path, vm: manifest.Vm) -> context.Context:
+    """Return the resolved context a dispatch reads, rooted at ``root``."""
+    return context.Context(
+        repo_root=root,
+        host="MacBook",
+        home=root,
+        vm_dir=root / "vms",
+        src_dir=root / "vms" / "src",
+        manifest=root / "VMs.json",
+        vms_dir=root,
+        templates_dir=root,
+        accelerator="",
+        vms=(vm,),
+    )
+
+
+def _completed(argv: tuple[str, ...], *, returncode: int = 0) -> process.Completed:
+    """Return the captured result a stub tool produces."""
+    return process.Completed(argv=argv, returncode=returncode, stdout="", stderr="")
+
+
+def _exec_stub(ran: list[tuple[str, ...]]) -> Callable[[tuple[str, ...]], NoReturn]:
+    """Return a replacement for ``_exec`` that records the argv and stops.
+
+    ``_exec`` never returns because it replaces the process, so the stub must
+    not return either: the code below it would otherwise run in the test.
+    """
+
+    def record(argv: tuple[str, ...]) -> NoReturn:
+        """Record one argv and abandon the run as ``exec`` would."""
+        ran.append(argv)
+        raise SystemExit(0)
+
+    return record
+
+
+def test_a_utm_guest_is_started_by_its_display_name(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """UTM registers a VM under its display name, while the bundle is the id."""
+    vm = _manifest_entry(tmp_path, vm_id="nv", name="NixOS VM")
+    ran: list[tuple[str, ...]] = []
+    monkeypatch.setattr(lifecycle.tools, "which", lambda name: True)
+    monkeypatch.setattr(
+        lifecycle.process,
+        "run",
+        lambda argv, **_: (ran.append(tuple(argv)), _completed(tuple(argv)))[1],
+    )
+    lifecycle._start_macos(_context(tmp_path, vm), vm)
+    assert ran == [("utmctl", "start", "NixOS VM")]
+    assert capsys.readouterr().err == ""
+
+
+def test_a_failed_utm_start_opens_the_bundle_instead(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The failure path names the failure and still starts the guest."""
+    vm = _manifest_entry(tmp_path, vm_id="nv", name="NixOS VM")
+    bundle = tmp_path / "vms" / "nv.utm"
+    bundle.mkdir(parents=True)
+    ran: list[tuple[str, ...]] = []
+    monkeypatch.setattr(lifecycle.tools, "which", lambda name: True)
+    monkeypatch.setattr(
+        lifecycle.process,
+        "run",
+        lambda argv, **_: _completed(tuple(argv), returncode=1),
+    )
+    monkeypatch.setattr(lifecycle, "_exec", _exec_stub(ran))
+    with pytest.raises(SystemExit):
+        lifecycle._start_macos(_context(tmp_path, vm), vm)
+    assert ran == [("open", str(bundle))]
+    assert "utmctl start failed for NixOS VM" in capsys.readouterr().err
+
+
+def test_a_libvirt_start_opens_a_console_when_virt_viewer_exists(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``virt-viewer`` owns the terminal when it is installed, as the script did."""
+    vm = _manifest_entry(tmp_path, vm_id="nv", name="NixOS VM")
+    ran: list[tuple[str, ...]] = []
+    monkeypatch.setattr(lifecycle.tools, "require", lambda name: None)
+    monkeypatch.setattr(lifecycle.tools, "which", lambda name: True)
+    monkeypatch.setattr(
+        lifecycle.process, "run", lambda argv, **_: _completed(tuple(argv))
+    )
+    monkeypatch.setattr(lifecycle, "_exec", _exec_stub(ran))
+    with pytest.raises(SystemExit):
+        lifecycle._start_linux(vm)
+    assert ran == [("virt-viewer", "--connect", "qemu:///system", "nv")]
+
+
+def test_a_libvirt_start_without_virt_viewer_prints_the_hint(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """No console program is not an error: the guest started."""
+    vm = _manifest_entry(tmp_path, vm_id="nv", name="NixOS VM")
+    monkeypatch.setattr(lifecycle.tools, "require", lambda name: None)
+    monkeypatch.setattr(lifecycle.tools, "which", lambda name: False)
+    monkeypatch.setattr(
+        lifecycle.process, "run", lambda argv, **_: _completed(tuple(argv))
+    )
+    lifecycle._start_linux(vm)
+    assert "install virt-viewer to open a console automatically" in (
+        capsys.readouterr().out
+    )
+
+
+def test_a_windows_stop_terminates_the_process_the_pipe_names(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The guest-agent pipe carries the id, so it is the match key, not the name."""
+    vm = _manifest_entry(tmp_path, vm_id="nv", name="NixOS VM")
+    ran: list[tuple[str, ...]] = []
+
+    def fake_run(argv: tuple[str, ...], **_: object) -> process.Completed:
+        """Answer the CIM scan with one matching and one unrelated row."""
+        ran.append(tuple(argv))
+        if "Stop-Process" in argv[-1]:
+            return _completed(tuple(argv))
+        return process.Completed(
+            argv=tuple(argv),
+            returncode=0,
+            stdout=(
+                "123 qemu-system-x86_64.exe -name 'NixOS VM' "
+                "-chardev pipe,id=qga,path=\\\\.\\pipe\\qga-nv\n"
+                "456 qemu-system-x86_64.exe -name 'Other VM'\n"
+            ),
+            stderr="",
+        )
+
+    monkeypatch.setattr(lifecycle.process, "run", fake_run)
+    lifecycle._stop_windows(vm)
+    assert ran[1][-1] == "Stop-Process -Id 123 -Force"
+    assert len(ran) == 2
+    assert "stopping QEMU process for VM: nv" in capsys.readouterr().out
+
+
+def test_a_windows_stop_without_a_qemu_process_warns(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Stopping a guest that is not running is reported, never a silent success."""
+    vm = _manifest_entry(tmp_path, vm_id="nv", name="NixOS VM")
+    monkeypatch.setattr(
+        lifecycle.process, "run", lambda argv, **_: _completed(tuple(argv))
+    )
+    lifecycle._stop_windows(vm)
+    assert "no running QEMU process found for VM: nv" in capsys.readouterr().err

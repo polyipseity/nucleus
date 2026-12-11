@@ -1,65 +1,67 @@
-"""``start`` and ``stop``: the generated script first, the hypervisor second.
+"""``start`` and ``stop``: one dispatch per host backend, owned here.
 
-Setup writes ``scripts/start-<id>.sh`` and ``scripts/stop-<id>.sh`` with the
-hypervisor-specific launch options, so the shell ran those scripts when they
-existed and only fell back to a direct hypervisor call for a VM setup had not
-provisioned yet. The port replaces itself with the same child, so the script
-owns the terminal, the signals, and the exit status exactly as before.
+Setup writes ``scripts/start-<id>`` and ``scripts/stop-<id>`` as stubs that run
+``nucleus-vm start`` and ``nucleus-vm stop``, so this module is the only
+implementation of every backend: Tart, UTM, libvirt, and QEMU. Every start path
+replaces this process with the backend, so it keeps the terminal, the signals,
+and the exit status exactly as the generated dispatcher did.
 """
 
 import os
-import shutil
+import platform
 import sys
-from pathlib import Path
 from typing import NoReturn
 
 from nucleus.core import process
-from nucleus_vm import android_qemu, console, context, manifest, tools
+from nucleus_vm import android_qemu, console, context, manifest, qemu_windows, tools
 from nucleus_vm.manifest import Vm
 from nucleus_vm.options import Options
 
 """Public API of this module."""
 __all__ = ("start", "stop")
 
+"""Where UTM installs itself, which decides whether ``utmctl`` is usable."""
+_UTMCTL = "utmctl"
 
-def start(options: Options) -> NoReturn:
-    """Start one VM, through its generated script when setup wrote one.
+"""The scan ``_windows_qemu_pids`` runs: one ``pid command line`` row per QEMU."""
+_WINDOWS_SCAN = (
+    "Get-CimInstance -ClassName Win32_Process "
+    "-Filter \"Name LIKE 'qemu-system-%'\" | "
+    'ForEach-Object { "$($_.ProcessId) $($_.CommandLine)" }'
+)
 
-    Every path replaces this process or abandons it, so nothing here returns.
+
+def start(options: Options) -> int:
+    """Start one VM through the backend this host runs.
+
+    Returns 0 after starting without a console to own; every other path replaces
+    this process, so nothing here reports a status.
     """
     resolved = context.build(options)
     vm = _one_vm(options, resolved, "start requires a VM name")
-    script = resolved.scripts_dir / f"start-{vm.id}.sh"
-    if script.is_file() and os.access(script, os.X_OK):
-        console.say(f"starting VM '{vm.id}' via generated script...")
-        _exec_path(script)
     match sys.platform:
         case "darwin":
-            _start_macos(resolved.vm_dir, vm)
+            _start_macos(resolved, vm)
         case "linux":
-            tools.require("virsh")
-            _exec(("virsh", "start", vm.id))
+            _start_linux(vm)
         case "win32":
             _start_windows(resolved, vm)
         case other:
             console.error(f"cannot start '{vm.id}' on platform {other}")
+    return 0
 
 
 def stop(options: Options) -> int:
-    """Stop one VM, through its generated script when setup wrote one."""
+    """Stop one VM through the backend this host runs."""
     resolved = context.build(options)
     vm = _one_vm(options, resolved, "stop requires a VM name")
-    script = resolved.scripts_dir / f"stop-{vm.id}.sh"
-    if script.is_file() and os.access(script, os.X_OK):
-        console.say(f"stopping VM '{vm.id}' via generated script...")
-        _exec_path(script)
     match sys.platform:
         case "darwin":
             _stop_macos(vm)
         case "linux":
             _stop_linux(vm.id)
         case "win32":
-            _stop_windows(resolved, vm.id)
+            _stop_windows(vm)
         case other:
             console.error(f"cannot stop '{vm.id}' on platform {other}")
     return 0
@@ -72,8 +74,13 @@ def _one_vm(options: Options, resolved: context.Context, message: str) -> Vm:
     return manifest.require(resolved.vms, options.arguments[0])
 
 
-def _start_macos(vm_dir: Path, vm: Vm) -> NoReturn:
-    """Start a Tart guest, or a UTM guest through ``utmctl`` or its bundle."""
+def _start_macos(resolved: context.Context, vm: Vm) -> None:
+    """Start a Tart guest, or a UTM guest through ``utmctl`` or its bundle.
+
+    UTM names a VM by its display name and its bundle by the id, so the two
+    commands take different spellings of the same guest. ``utmctl`` starts the
+    guest without taking over this process, so this path returns.
+    """
     if vm.type == "macOS":
         tools.require("tart")
         expose = ",".join(
@@ -90,14 +97,42 @@ def _start_macos(vm_dir: Path, vm: Vm) -> NoReturn:
                 vm.id,
             )
         )
-    if shutil.which("utmctl") is not None:
-        _exec(("utmctl", "start", vm.id))
-    bundle = vm_dir / f"{vm.id}.utm"
+    if tools.which(_UTMCTL):
+        completed = process.run((_UTMCTL, "start", vm.name), check=False)
+        if completed.ok:
+            return
+        console.warn(
+            f"{_UTMCTL} start failed for {vm.name}; opening the bundle instead"
+        )
+    bundle = resolved.vm_dir / f"{vm.id}.utm"
     if bundle.is_dir():
         _exec(("open", str(bundle)))
     console.error(
-        f"cannot start '{vm.id}': no generated script, utmctl not found, "
-        f"and no UTM bundle at {bundle}"
+        f"cannot start '{vm.id}': utmctl is not on PATH and there is no "
+        f"UTM bundle at {bundle}"
+    )
+
+
+def _start_linux(vm: Vm) -> None:
+    """Start a libvirt guest, then open a console when ``virt-viewer`` exists."""
+    tools.require("virsh")
+    completed = process.run(("virsh", "start", vm.id), check=False)
+    if not completed.ok:
+        console.warn(f"virsh start failed (or VM already running): {vm.id}")
+    if tools.which("virt-viewer"):
+        _exec(("virt-viewer", "--connect", "qemu:///system", vm.id))
+    console.say(f"VM started: {vm.id}")
+    console.say("install virt-viewer to open a console automatically")
+
+
+def _start_windows(resolved: context.Context, vm: Vm) -> NoReturn:
+    """Start a Windows host guest under QEMU, Android or otherwise."""
+    if vm.type == "Android":
+        console.say(f"starting Android VM '{vm.id}' under QEMU...")
+        _exec(android_qemu.arguments(vm, vm_dir=resolved.vm_dir))
+    console.say(f"starting Windows guest '{vm.id}' under QEMU...")
+    _exec(
+        qemu_windows.arguments(vm, vm_dir=resolved.vm_dir, machine=platform.machine())
     )
 
 
@@ -106,8 +141,8 @@ def _stop_macos(vm: Vm) -> NoReturn:
     if vm.type == "macOS":
         tools.require("tart")
         _exec(("tart", "stop", vm.id))
-    tools.require("utmctl")
-    _exec(("utmctl", "stop", vm.id))
+    tools.require(_UTMCTL)
+    _exec((_UTMCTL, "stop", vm.name))
 
 
 def _stop_linux(vm_id: str) -> None:
@@ -123,27 +158,53 @@ def _stop_linux(vm_id: str) -> None:
     _exec(("virsh", "destroy", vm_id))
 
 
-def _start_windows(resolved: context.Context, vm: Vm) -> NoReturn:
-    """Start an Android guest under QEMU, or run its generated start script.
+def _stop_windows(vm: Vm) -> None:
+    """Terminate the QEMU process whose guest-agent pipe names ``vm``."""
+    pids = _windows_qemu_pids(vm.id)
+    if not pids:
+        console.warn(f"no running QEMU process found for VM: {vm.id}")
+        return
+    console.say(f"stopping QEMU process for VM: {vm.id}")
+    for pid in pids:
+        _terminate(pid, vm.id)
 
-    An Android guest's QEMU argument list is Python's, so its generated script
-    only delegates back here and would start a second nucleus run.
+
+def _windows_qemu_pids(vm_id: str) -> tuple[str, ...]:
+    """Return the pids of the QEMU processes whose command line names ``vm_id``.
+
+    The guest-agent pipe carries the id and no other QEMU argument does, so it is
+    the match key. Windows has no ``ps``: ``Win32_Process`` rows carry the same
+    pid and command line through CIM, as ``nucleus_cloud`` reads rclone's.
     """
-    if vm.type == "Android":
-        console.say(f"starting Android VM '{vm.id}' under QEMU...")
-        _exec(android_qemu.arguments(vm, vm_dir=resolved.vm_dir))
-    script = resolved.scripts_dir / f"start-{vm.id}.ps1"
-    if script.is_file():
-        _exec(("pwsh", "-File", str(script)))
-    console.error(f"cannot start '{vm.id}': no start script at {script}")
+    completed = process.run(
+        (process.executable("pwsh"), "-NoProfile", "-Command", _WINDOWS_SCAN),
+        check=False,
+    )
+    pids: list[str] = []
+    for line in completed.stdout.splitlines():
+        fields = line.split()
+        if fields and f"qga-{vm_id}" in line:
+            pids.append(fields[0])
+    return tuple(pids)
 
 
-def _stop_windows(resolved: context.Context, vm_id: str) -> NoReturn:
-    """Run the generated PowerShell stop script, or name the path it should be at."""
-    script = resolved.scripts_dir / f"stop-{vm_id}.ps1"
-    if script.is_file():
-        _exec(("pwsh", "-File", str(script)))
-    console.error(f"cannot stop '{vm_id}': no stop script at {script}")
+def _terminate(pid: str, vm_id: str) -> None:
+    """Terminate one QEMU process, reporting a failure as one error line.
+
+    Raises:
+        VmError: When the process could not be stopped.
+    """
+    completed = process.run(
+        (
+            process.executable("pwsh"),
+            "-NoProfile",
+            "-Command",
+            f"Stop-Process -Id {pid} -Force",
+        ),
+        check=False,
+    )
+    if not completed.ok:
+        console.error(f"failed to stop QEMU process {pid} for VM: {vm_id}")
 
 
 def _exec(argv: tuple[str, ...]) -> NoReturn:
@@ -155,10 +216,3 @@ def _exec(argv: tuple[str, ...]) -> NoReturn:
     sys.stdout.flush()
     sys.stderr.flush()
     os.execvp(argv[0], list(argv))
-
-
-def _exec_path(path: Path) -> NoReturn:
-    """Replace this process with the script at ``path``."""
-    sys.stdout.flush()
-    sys.stderr.flush()
-    os.execv(str(path), [str(path)])

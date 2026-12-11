@@ -13,7 +13,7 @@ File content (config templates, profiles, start scripts, wrappers, Caddyfiles, R
 | POSIX, Nix eval | `src/scripts/`, `src/modules/configs/` | `builtins.readFile` | `__TOKEN__` via `builtins.replaceStrings` |
 | POSIX, sh runtime | adjacent under `src/scripts/` | SCRIPT_DIR-relative (`# shellcheck source=`) | `__TOKEN__` via `sed` |
 | Windows, PS runtime | `src/platforms/Windows/modules/scripts/<name>` or shared `src/scripts/` | `Get-Content -Raw (Join-Path $PSScriptRoot '..\scripts\<name>')` | `__TOKEN__` via `-replace` |
-| VM templates | `src/vms/templates/` | `Get-Content -Raw` + `.Replace` (Win), `sed` (POSIX) | `__TOKEN__` |
+| VM templates | `src/vms/templates/` | `nucleus_vm.files.render` over the file's text | `__TOKEN__` |
 | App configs | `src/modules/configs/` | `ConfigHelpers.ps1`, Nix `home.file` | none |
 
 Windows reads work because `nucleus-apply` runs from the live checkout.
@@ -22,7 +22,7 @@ Windows reads work because `nucleus-apply` runs from the live checkout.
 
 Same language and purpose means one shared file, never a per-platform copy. Shared files live in `src/scripts/` (VM templates in `src/vms/templates/`); divergence goes in conditionals or per-consumer `__TOKEN__`. A per-platform file is valid only when language or semantics differ, and then the file and every consumer cite the difference.
 
-Registry: `src/scripts/shell/profile.ps1`, `src/vms/templates/*`.
+Registry: `src/scripts/shell/profile.ps1`, `src/vms/templates/README.md`.
 
 ## Token convention
 
@@ -42,4 +42,4 @@ Structured data (git config, sshd_config, wallpaper registry, JSON or INI merge)
 
 ## Lint
 
-Check step 02 runs PSScriptAnalyzer on `.ps1` under `modules/scripts/` and `src/scripts/`; `check.sh sh` shellchecks `.sh` templates under `src/vms/templates/`. A `# check-suppress:` marker carries from an embedded string to the extracted file.
+Check step 02 runs PSScriptAnalyzer on `.ps1` under `modules/scripts/` and `src/scripts/`, and `nucleus-check sh` shellchecks every tracked `.sh`. A `# check-suppress:` marker carries from an embedded string to the extracted file.
