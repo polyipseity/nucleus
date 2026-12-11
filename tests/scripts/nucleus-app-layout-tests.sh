@@ -247,22 +247,7 @@ test_bundled_bash_shebang_pinning() {
     assert_fail "no bundled *.sh starts with #!/usr/bin/env bash" "found at least one"
   fi
 
-  # Named samples from each bundle (executable entry scripts).
-  script="$out/src/scripts/install-prek-hooks.sh"
-  if [ -f "$script" ]; then
-    first=$(sed -n '1p' "$script")
-    case "$first" in
-    '#!'"/nix/store/"*"-bash-"*"/bin/bash")
-      assert_pass "sample $script uses store bash"
-      ;;
-    *)
-      assert_fail "sample $script uses store bash" "got: $first"
-      ;;
-    esac
-  else
-    assert_fail "sample $script uses store bash" "missing"
-  fi
-
+  # Named sample from each bundle (an executable entry script).
   script="$out/scripts/apply.sh"
   if [ -f "$script" ]; then
     first=$(sed -n '1p' "$script")

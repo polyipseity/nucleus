@@ -260,3 +260,31 @@ def test_an_existing_backup_refuses_the_input_before_ghostscript_runs(
     assert _recorded(log) == []
     assert pdf.read_text(encoding="utf-8") == "original-bytes\n"
     assert "backup already exists, refusing to overwrite" in captured.err
+
+
+def test_pdf_only_omits_an_input_the_mime_probe_does_not_call_pdf(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``--pdf-only`` hands Ghostscript only the inputs whose MIME type is a PDF."""
+    bin_dir, log = _prepare(monkeypatch, tmp_path)
+    _ghostscript_stub(bin_dir / "gs", log, 0, "optimized-by-stub")
+    probe = bin_dir / "file"
+    probe.write_text(
+        "#!/bin/sh\n"
+        'case "$3" in\n'
+        '*.pdf) printf "%s\\n" "application/pdf" ;;\n'
+        '*) printf "%s\\n" "text/plain" ;;\n'
+        "esac\n",
+        encoding="utf-8",
+    )
+    probe.chmod(0o755)
+    pdf = _fixture(tmp_path)
+    text = tmp_path / "notes.txt"
+    text.write_text("not a PDF\n", encoding="utf-8")
+
+    assert _invoke("optimize-pdf", "--pdf-only", str(pdf), str(text)) == 0
+
+    recorded = _recorded(log)
+    assert len(recorded) == 1
+    assert str(pdf) in recorded[0]
+    assert str(text) not in recorded[0]

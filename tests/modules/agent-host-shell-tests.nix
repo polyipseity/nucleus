@@ -108,12 +108,8 @@ let
 
   test_linux_wrapper_path_is_in_the_activation = assert' (hasInfix (wrapperPathFor "linux") linuxActivation) "the linux activation must reference the documented wrapper path ${wrapperPathFor "linux"}";
 
-  test_activation_invokes_the_writer = assert' (
-    hasInfix "write-wrapper.sh" darwinActivation && hasInfix "write-wrapper.sh" linuxActivation
-  ) "both activations must invoke write-wrapper.sh";
-
-  # A renamed or deleted script would otherwise only surface as a failed apply.
-  test_writer_script_exists = assert' (builtins.pathExists ../../src/scripts/agent-host-shell/write-wrapper.sh) "src/scripts/agent-host-shell/write-wrapper.sh must exist for the activation to succeed";
+  # The wrapper body is a store file, so each activation must install it at the
+  # documented path rather than a checkout script writing it.
 
   test_darwin_wrapper_matches_vscode_profile =
     assert' (agentProfiles.osx.path == wrapperPathFor "osx")

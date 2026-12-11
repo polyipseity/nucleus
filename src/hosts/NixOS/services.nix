@@ -26,16 +26,15 @@ let
     name = "open-manual";
     runtimeInputs = [ pkgs.xdg-utils ];
     text = ''
-      exec '${../../scripts/integrations/open-host-manual.sh}' '${repoRoot}/src/hosts/NixOS/MANUAL.md' "$@"
+      exec xdg-open '${repoRoot}/src/hosts/NixOS/MANUAL.md' "$@"
     '';
   };
 
   # PDF optimization presets, numbered so they sort on every platform and kept
   # by hand in quality-descending order to match macOS and Windows.
   # check-suppress:config-method: method 1 (writable symlink) -- repo edits take effect without rebuild.
-  # Nautilus Scripts cannot declare a MIME filter, so the entry applies to
-  # every selection and strip-metadata reports what it could not process in a
-  # modal dialog. Declared formats: src/modules/lib/strip-metadata-types.nix.
+  # Nautilus Scripts cannot declare a MIME filter, so the wrapper asks
+  # optimize-pdf to keep PDFs only (--pdf-only).
   optimizePdfPresets = [
     "default"
     "prepress"
@@ -48,9 +47,10 @@ let
     preset:
     pkgs.writeNucleusShellApplication {
       name = "optimize-pdf-nautilus-${preset}";
-      runtimeInputs = [ pkgs.file ];
+      # WHY no runtimeInputs: nucleus-utils carries file, whose MIME probe does
+      # the filtering Nautilus cannot declare.
       text = ''
-        exec '${../../scripts/integrations/configure-file-manager-optimize-pdf.sh}' '${preset}' "$@"
+        exec ${nucleusApps.nucleus-utils}/bin/nucleus-utils optimize-pdf --preset '${preset}' --pdf-only "$@"
       '';
     };
 
@@ -68,7 +68,7 @@ let
   stripMetadataNautilusScript = pkgs.writeNucleusShellApplication {
     name = "strip-metadata-nautilus";
     text = ''
-      exec '${../../scripts/integrations/configure-file-manager-strip-metadata.sh}' "$@"
+      exec ${nucleusApps.nucleus-utils}/bin/nucleus-utils strip-metadata --dialog "$@"
     '';
   };
 in
@@ -111,11 +111,12 @@ lib.mkIf pkgs.stdenv.hostPlatform.isLinux {
   # edits take effect without a rebuild. These run before
   # protectOutOfStoreSymlinks so the links get hardened.
   home.activation = {
-    # Shared script that Nautilus and Dolphin both invoke.
-    seedOpenManual = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
+    # The Dolphin action opens the live manual, so the symlink points at the
+    # file itself rather than at a script that would only locate it.
+    seedNucleusManual = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
       "${nucleusApps.nucleus-utils}/bin/nucleus-utils" symlinks seed-writable \
-        "${config.home.homeDirectory}/.local/lib/nucleus/open-manual" \
-        "src/scripts/integrations/open-host-manual.sh" \
+        "${config.home.homeDirectory}/.local/lib/nucleus/manual.md" \
+        "src/hosts/NixOS/MANUAL.md" \
     '';
 
     # check-suppress:config-method: method 1 (writable symlink) -- repo edits take effect without rebuild.

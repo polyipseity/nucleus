@@ -92,7 +92,6 @@ _ACTIVATION_DIRS = (
     "src/scripts/ai",
     "src/scripts/configs",
     "src/scripts/editors",
-    "src/scripts/integrations",
     "src/scripts/secrets",
     "src/scripts/services",
     "src/scripts/shell",

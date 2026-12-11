@@ -34,6 +34,7 @@ def run(args: tuple[str, ...]) -> int:
     """Parse ``args``, optimize every named PDF, and return the exit code."""
     preset = "default"
     remove_backup = False
+    pdf_only = False
     files: list[str] = []
     index = 0
     while index < len(args):
@@ -51,6 +52,8 @@ def run(args: tuple[str, ...]) -> int:
             preset = token.removeprefix("--preset=")
         elif token == "--rm-bak":
             remove_backup = True
+        elif token == "--pdf-only":
+            pdf_only = True
         elif token.startswith("-"):
             warn(f"unknown option: {token}")
             return 1
@@ -61,6 +64,10 @@ def run(args: tuple[str, ...]) -> int:
     if not files:
         sys.stderr.write(usage.COMMAND)
         return 1
+    if pdf_only:
+        files = [raw for raw in files if _mime(raw) == "application/pdf"]
+        if not files:
+            return 0
 
     # WHY: validate the preset up front, never pass it to Ghostscript blindly,
     # so a typo fails before any file is moved.
@@ -102,6 +109,12 @@ def run(args: tuple[str, ...]) -> int:
             Path(backup).unlink(missing_ok=True)
         say(f"optimized: {raw} (preset: {preset})")
     return 0
+
+
+def _mime(raw: str) -> str:
+    """Return the MIME type ``file`` reports for ``raw``, empty when it cannot tell."""
+    completed = process.run(("file", "--mime-type", "-b", raw), check=False)
+    return completed.stdout.strip() if completed.ok else ""
 
 
 def _prepare_scratch() -> None:

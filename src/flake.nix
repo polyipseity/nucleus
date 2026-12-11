@@ -868,6 +868,9 @@
               exec ${pythonEnv}/bin/python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from nucleus import Invocation; from nucleus_utils import main; raise SystemExit(main(Invocation("utils", tuple(sys.argv[2:]), frozenset(), {})))' ${placeholder "out"}/src "$@"
             '';
             runtimeInputs = [
+              # WHY file: optimize-pdf --pdf-only probes the MIME type, which is
+              # the only filter a Nautilus selection can get.
+              pkgs.file
               pkgs.ghostscript
               pkgs.perlPackages.ImageExifTool
               pythonEnv
@@ -900,9 +903,8 @@
               pkgs.gawk
               pkgs.git
               pkgs.jq
-              # WHY: the apply runs install-prek-hooks.sh from the checkout, and
-              # that script asks nucleus-utils for its repo root and its lines.
-              nucleusUtils
+              # WHY: the prek hook install runs in process, and the child it
+              # starts is the only tool the apply needs from here.
               pkgs.openssh
               pkgs.prek
               pkgs.sops

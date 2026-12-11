@@ -6,5 +6,5 @@ Actions=openNucleusManual
 
 [Desktop Action openNucleusManual]
 Name=open nucleus manual
-Exec=sh -c "exec $HOME/.local/lib/nucleus/open-manual"
+Exec=xdg-open $HOME/.local/lib/nucleus/manual.md
 Icon=help-contents

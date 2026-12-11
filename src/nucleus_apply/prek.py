@@ -1,0 +1,42 @@
+"""Install the repository-local Git hooks a checkout opts into with ``prek.toml``.
+
+The shell installer asked ``nucleus-utils`` for the repo root and printed
+through it; the apply already holds the root, so the whole step is a manifest
+probe, a ``prek`` lookup, and one child.
+"""
+
+import shutil
+from pathlib import Path
+
+from nucleus.core import process
+from nucleus_apply import console
+
+"""Public API of this module."""
+__all__ = ("install_hooks",)
+
+"""The label every line from this step carries."""
+_LABEL = "prek"
+
+
+def install_hooks(root: Path) -> None:
+    """Install the hooks of the checkout at ``root``.
+
+    A checkout without ``prek.toml`` did not opt in, so nothing runs. A host
+    without ``prek`` warns and skips, because a checkout that opted in must not
+    lose its hooks silently; a failing ``prek install`` is an error.
+
+    Raises:
+        ApplyError: When ``prek install`` fails.
+    """
+    if not (root / "prek.toml").is_file():
+        return
+    executable = shutil.which("prek")
+    if executable is None:
+        console.warn(
+            f"prek binary not found; skipping hook installation for {root}",
+            label=_LABEL,
+        )
+        return
+    completed = process.run((executable, "install", "--quiet"), cwd=root, check=False)
+    if not completed.ok:
+        console.error(f"failed to install hooks in {root}", label=_LABEL)

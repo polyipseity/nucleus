@@ -20,7 +20,7 @@ __all__ = (
 )
 
 """Top-level help: the subcommand surface, the presets, and the shared options."""
-COMMAND = """usage: nucleus utils optimize-pdf [--preset <name>] [--rm-bak] <file>... | strip-metadata [--rm-bak] [--dialog] <file>... | copy-to-clipboard | agents <verb> [args...] | artifacts <verb> [args...] | configs <verb> [args...] | dev-repos <verb> [args...] | editors <verb> [args...] | harness <verb> [args...] | hermes-backup {full|quick} | install-zsh-completions <bin>... <dir> | output <verb> [args...] | secrets <verb> [args...] | shell <verb> [args...] | skills <verb> [args...] | symlinks <verb> [args...] | user-config <verb> [args...] | wallpaper <verb> [args...]
+COMMAND = """usage: nucleus utils optimize-pdf [--preset <name>] [--rm-bak] [--pdf-only] <file>... | strip-metadata [--rm-bak] [--dialog] <file>... | copy-to-clipboard | agents <verb> [args...] | artifacts <verb> [args...] | configs <verb> [args...] | dev-repos <verb> [args...] | editors <verb> [args...] | harness <verb> [args...] | hermes-backup {full|quick} | install-zsh-completions <bin>... <dir> | output <verb> [args...] | secrets <verb> [args...] | shell <verb> [args...] | skills <verb> [args...] | symlinks <verb> [args...] | user-config <verb> [args...] | wallpaper <verb> [args...]
   Grouped nucleus user utilities. optimize-pdf/strip-metadata process files; copy-to-clipboard
   copies stdin to the system clipboard through one backend choice; agents converges the shared
   ~/.agents tree and the pinned superpowers plugin; configs merges the managed
@@ -34,7 +34,7 @@ COMMAND = """usage: nucleus utils optimize-pdf [--preset <name>] [--rm-bak] <fil
   -h|--help  Show usage.
 
 Subcommands:
-  optimize-pdf [--preset <name>] [--rm-bak] <file>...
+  optimize-pdf [--preset <name>] [--rm-bak] [--pdf-only] <file>...
               Optimize PDF files using Ghostscript. Keeps a .bak backup by default.
 
   strip-metadata [--rm-bak] [--dialog] <file>...
@@ -103,6 +103,8 @@ Subcommands:
 
   Common options:
     --rm-bak  Remove the .bak backup on success (kept by default).
+    --pdf-only  Optimize only inputs whose MIME type is application/pdf
+              (Nautilus cannot filter a selection by type).
     --dialog  Show one popup listing the inputs that were not processed
               (strip-metadata only). Needed by GUI callers: a Finder Quick
               Action discards the action's stdout and stderr, so a modal

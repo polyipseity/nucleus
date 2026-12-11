@@ -85,8 +85,6 @@ let
     )
   );
 
-  activationBundle = pkgs.callPackage ../../modules/lib/script-tree.nix { };
-
   macBookUserLogDirSuffix = lib.removePrefix "~/" servicesJSON."$logging".MacBook.logDir;
 
   # Enhanced apple-sdk, so xcrun shims resolve to nixpkgs tools.
@@ -220,7 +218,7 @@ in
     "${nucleusApps.nucleus-macos}/bin/nucleus-macos charge_limit"
 
     # ---- macos-configure-menu-bar-icons --------------------------------------------
-    "${activationBundle}/src/hosts/MacBook/scripts/macos-configure-menu-bar-icons.sh"
+    "${nucleusApps.nucleus-macos}/bin/nucleus-macos" menu_bar
 
     # ---- macos-configure-menu-bar -------------------------------------------------
     # System items have no apps.json entry, so they stay here.
@@ -237,7 +235,7 @@ in
     fi
 
     # ---- configure-app-autostart ------------------------------------------------
-    "${activationBundle}/src/hosts/MacBook/scripts/macos-configure-app-autostart.sh"
+    "${nucleusApps.nucleus-macos}/bin/nucleus-macos" app_autostart
     # ---- configure-linearmouse-preferences --------------------------------------
     "${nucleusApps.nucleus-macos}/bin/nucleus-macos set_linearmouse_prefs"
     # ---- configure-utm-prefs ----------------------------------------------------

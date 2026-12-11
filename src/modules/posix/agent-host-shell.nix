@@ -29,7 +29,17 @@ let
     else
       "/var/lib/nucleus/bin/nucleus-agent-host-shell";
 
-  activationBundle = pkgs.callPackage ../lib/script-tree.nix { };
+  # WHY the wrapper is built here rather than by a checkout script: the body is
+  # three static lines, so a store file plus one install is the whole write.
+  # Its content is below the embedded-content cap of ten lines.
+  wrapper = pkgs.writeTextFile {
+    name = "nucleus-agent-host-shell";
+    text = ''
+      export NUCLEUS_AGENT_SESSION=1
+      export VSCODE_AGENT=1
+      exec ${realShellExe} "$@"
+    '';
+  };
 in
 {
   options.nucleus.agentHostShell = {
@@ -47,17 +57,13 @@ in
     (mkIf pkgs.stdenv.hostPlatform.isDarwin {
       # Fragment from src/modules/posix/agent-host-shell.nix
       system.activationScripts.postActivation.text = mkAfter ''
-        "${activationBundle}/src/scripts/agent-host-shell/write-wrapper.sh" \
-          "${wrapperPath}" \
-          "${realShellExe}"
+        '${pkgs.coreutils}/bin/install' -D -m 0755 '${wrapper}' '${wrapperPath}'
       '';
     })
     (mkIf (!pkgs.stdenv.hostPlatform.isDarwin) {
       # Fragment from src/modules/posix/agent-host-shell.nix
       system.activationScripts.agentHostShell.text = mkAfter ''
-        "${activationBundle}/src/scripts/agent-host-shell/write-wrapper.sh" \
-          "${wrapperPath}" \
-          "${realShellExe}"
+        '${pkgs.coreutils}/bin/install' -D -m 0755 '${wrapper}' '${wrapperPath}'
       '';
     })
   ];

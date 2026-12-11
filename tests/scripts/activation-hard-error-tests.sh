@@ -79,16 +79,23 @@ test_managed_symlink_verify() {
   rm -rf "$tmp"
 }
 
-test_activation_wrappers_invoke_repo_cli_via_bash() {
-  local mac_autostart="$REPO_ROOT/src/hosts/MacBook/scripts/macos-configure-app-autostart.sh"
+test_activation_app_registry_steps_call_the_python_owner() {
+  local mac_activation="$REPO_ROOT/src/hosts/MacBook/activation.nix"
+  local mac_autostart_step="$REPO_ROOT/src/nucleus_macos/app_autostart.py"
   local nix_autostart_step="$REPO_ROOT/src/nucleus_nixos/app_autostart.py"
 
-  # macOS autostart is a handover: the shell names the python owner and no longer
-  # shells out to a repo CLI of its own.
-  if grep -Fq 'nucleus_integrations.autostart' "$mac_autostart"; then
-    assert_pass "macOS autostart wrapper hands over to the python owner"
+  # Both hosts name a step module that hands over to the python owner, so no
+  # registry-driven startup mechanism is implemented in shell.
+  if grep -Fq 'nucleus-macos" app_autostart' "$mac_activation"; then
+    assert_pass "macOS activation calls the app-autostart step"
   else
-    assert_fail "macOS autostart wrapper hands over to the python owner" 'missing nucleus_integrations.autostart'
+    assert_fail "macOS activation calls the app-autostart step" 'missing nucleus-macos app_autostart'
+  fi
+
+  if grep -Fq 'from nucleus_integrations import autostart' "$mac_autostart_step"; then
+    assert_pass "macOS autostart step calls the python owner"
+  else
+    assert_fail "macOS autostart step calls the python owner" 'missing from nucleus_integrations import autostart'
   fi
 
   if grep -Fq 'nucleus_integrations' "$nix_autostart_step"; then
@@ -99,5 +106,5 @@ test_activation_wrappers_invoke_repo_cli_via_bash() {
 }
 
 test_managed_symlink_verify
-test_activation_wrappers_invoke_repo_cli_via_bash
+test_activation_app_registry_steps_call_the_python_owner
 finish_tests

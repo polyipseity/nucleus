@@ -17,7 +17,7 @@ from pathlib import Path
 from types import FrameType
 
 from nucleus import Invocation
-from nucleus.core import jsonio, output, process, stream
+from nucleus.core import jsonio, output
 from nucleus.core.output import Level
 from nucleus_apply import (
     console,
@@ -29,6 +29,7 @@ from nucleus_apply import (
     nix,
     post_apply,
     preflight,
+    prek,
     rebuild,
     store,
     terminal,
@@ -518,10 +519,7 @@ def _post_rebuild(
 
 def _prek_hooks(root: Path) -> None:
     """Install the prek hooks the rebuild's activation expects."""
-    script = root / "src" / "scripts" / "install-prek-hooks.sh"
-    completed = _run(script, "--repo-root", str(root))
-    if not completed.ok:
-        raise ApplyError("", completed.returncode)
+    prek.install_hooks(root)
 
 
 def _caddy_trust(mode: str) -> None:
@@ -532,11 +530,6 @@ def _caddy_trust(mode: str) -> None:
             "local CA trust did not take (continuing without failing apply)",
             label="caddy-trust",
         )
-
-
-def _run(script: Path, *arguments: str) -> process.Completed:
-    """Run one shell script of the checkout with its output forwarded."""
-    return stream.forward((str(script), *arguments))
 
 
 def _keepalive() -> nix.SudoKeepalive:
