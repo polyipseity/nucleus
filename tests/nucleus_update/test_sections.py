@@ -1,11 +1,28 @@
 """The section registry: printed order, aliases, and parent/child selection."""
 
+import json
+from pathlib import Path
+from typing import cast
+
 import pytest
 
 from nucleus_update import sections
 
 """Public API of this conftest module (empty)."""
 __all__ = ()
+
+"""The repository root of this checkout."""
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+
+"""The pinned lockfile whose top-level keys are updatable sections."""
+_LOCKFILE = _REPO_ROOT / "src" / "lockfiles" / "lockfile.json"
+
+"""The top-level lockfile keys that name no updatable section.
+
+``updated`` and ``version`` are this tool's own bookkeeping, and ``suggestions``
+reaches package registries from another source, so none of them dispatches.
+"""
+_NOT_SECTIONS = frozenset({"suggestions", "updated", "version"})
 
 
 def test_listed_sections_keep_the_shell_order() -> None:
@@ -63,3 +80,21 @@ def test_suggestions_ignore_tokens_outside_their_subtree() -> None:
     assert sections.suggestions_enabled(
         ("suggestions.cursor",), "suggestions.cursor.extra"
     )
+
+
+def test_every_pinned_lockfile_section_is_updatable() -> None:
+    """A section the lockfile pins but the registry omits can never refresh.
+
+    That is how the ``pi`` pins drifted: the section existed and the list did
+    not, so no query reached it.
+    """
+    document = cast(
+        "dict[str, object]",
+        json.loads(_LOCKFILE.read_text(encoding="utf-8")),
+    )
+    pinned = [
+        key for key in document if not key.startswith("$") and key not in _NOT_SECTIONS
+    ]
+
+    assert {"bun", "pi"} <= set(pinned)
+    assert [key for key in pinned if key not in sections.VALID_SECTIONS] == []

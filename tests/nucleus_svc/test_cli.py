@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from nucleus import Invocation
-from nucleus_svc import cli
+from nucleus_svc import cli, liveness
 
 from .conftest import Runner
 
@@ -165,6 +165,27 @@ def test_list_json_is_one_compact_document(
         "crashLoop": "-",
         "liveness": "n/a",
     }
+
+
+def test_list_json_carries_a_dead_liveness_verdict(
+    macos: None,
+    repo: Path,
+    runner: Runner,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A probe that answered dead reaches the document as dead, not as unknown.
+
+    The probe itself is covered in ``test_probes.py``; this pins the projection,
+    so a refused endpoint can never be softened into a missing verdict.
+    """
+    _running_agent(runner)
+    monkeypatch.setattr(liveness, "probe", lambda _endpoint: False)
+
+    assert _run("list", "--json") == 0
+    document = json.loads(capsys.readouterr().out)
+    assert document["services"]["demo-agent"]["liveness"] == "dead"
+    assert document["services"]["local.cloud-mount.iCloud"]["liveness"] == "n/a"
 
 
 def test_status_json_reuses_the_list_document(

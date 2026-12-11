@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from nucleus.core import process
 from nucleus_ai import context
 
 """Public API of this test module (empty)."""
@@ -70,3 +71,22 @@ def test_the_declared_manifest_path_resolves_in_the_checkout() -> None:
     """The one manifest every profile reads is the shipped models file."""
     root = Path(__file__).resolve().parents[2]
     assert (root / context.MODELS_MANIFEST).is_file()
+
+
+def test_the_declared_manifest_is_a_tracked_file() -> None:
+    """A manifest only this checkout has would not reach a fresh clone."""
+    root = Path(__file__).resolve().parents[2]
+    completed = process.run(
+        (
+            "git",
+            "-C",
+            str(root),
+            "ls-files",
+            "--error-unmatch",
+            "--",
+            context.MODELS_MANIFEST,
+        ),
+        check=False,
+    )
+
+    assert completed.ok, completed.stderr
