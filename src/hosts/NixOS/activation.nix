@@ -60,12 +60,12 @@ let
     ;
 in
 {
-  # nixos-launch-nvim.sh
+  # nixosLaunchNvim
   # Deterministic symlink at /etc/nucleus/bin/nvim for vscode-neovim, which does
   # not expand ${userHome} or ~.  The target comes from the home-manager profile
   # directory, so no username is hardcoded (matching useUserPackages = true).
   system.activationScripts.nixosLaunchNvim = lib.mkAfter ''
-    "${activationBundle}/src/scripts/editors/launch-nvim.sh" "${
+    "${nucleusApps.nucleus-utils}/bin/nucleus-utils" editors launch-nvim "${
       config.home-manager.users.${username}.home.profileDirectory
     }/bin/nvim"
   '';

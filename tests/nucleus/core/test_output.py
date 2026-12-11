@@ -314,9 +314,7 @@ def test_format_usage_writes_the_command_line() -> None:
 
 def test_format_usage_keeps_the_shells_space_when_no_option_is_given() -> None:
     """One format string wrote the pair, so an empty option leaves a trailing space."""
-    assert format_usage("generate-ssh-host-key.sh", "") == (
-        "usage: generate-ssh-host-key.sh \n"
-    )
+    assert format_usage("example.sh", "") == "usage: example.sh \n"
 
 
 def test_format_usage_indents_the_detail_line() -> None:

@@ -13,6 +13,7 @@
 # effect on the next run.
 {
   lib,
+  nucleusApps,
   pkgs,
   username,
   users ? { },
@@ -20,7 +21,6 @@
 }:
 let
   isDarwin = pkgs.stdenv.hostPlatform.isDarwin;
-  activationBundle = pkgs.callPackage ../lib/script-tree.nix { };
   nucleusRoots = import ../lib/nucleus-roots.nix { inherit lib pkgs; };
   sopsGroup = "nucleus-sops";
   # darwin: the key belongs to the primary user, so HM reads it directly.
@@ -32,15 +32,15 @@ let
   # twice.
   machineAgeKeyPath = "${nucleusRoots.nucleusSystemRoot}/sops/age/machine.txt";
   deriveHostAgeKey = ''
-    "${activationBundle}/src/scripts/secrets/derive-host-age-key.sh" \
-      "${pkgs.ssh-to-age}/bin/ssh-to-age" \
-      "${machineAgeOwnerSpec}" \
-      "${machineAgeKeyPath}"
+    "${nucleusApps.nucleus-utils}/bin/nucleus-utils" secrets derive-host-age-key \
+      --ssh-to-age "${pkgs.ssh-to-age}/bin/ssh-to-age" \
+      --owner "${machineAgeOwnerSpec}" \
+      --destination "${machineAgeKeyPath}"
   '';
 in
 {
-  # WHY: derive-host-age-key.sh chowns the key to group:nucleus-sops on NixOS,
-  # so the group must exist or the derivation hard-fails.
+  # WHY: the key belongs to group:nucleus-sops on NixOS, so the group must
+  # exist or the derivation hard-fails on the chown.
   users.groups.${sopsGroup} = lib.mkIf (!isDarwin) { };
 
   # WHY: the group grants read access to a key that decrypts every SOPS secret.

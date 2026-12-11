@@ -54,8 +54,6 @@ let
     fetchSubmodules = false;
   };
 
-  activationBundle = pkgs.callPackage ./lib/script-tree.nix { };
-
   nltkCorpusPin = lockfile.nltk.cmudict;
 
   # pkgs.fetchurl verifies the SRI hash when the activation is built. The
@@ -304,7 +302,7 @@ in
     waitForLitellmMasterKey =
       lib.hm.dag.entryBetween [ "provisionHarnessModels" ] [ "setupLaunchAgents" "sops-nix" ]
         ''
-          "${activationBundle}/src/scripts/secrets/wait-for-sops-secrets.sh" \
+          "${nucleusApps.nucleus-utils}/bin/nucleus-utils" secrets wait-for-sops \
             ${lib.escapeShellArg litellmMasterKeyPath}
         '';
 

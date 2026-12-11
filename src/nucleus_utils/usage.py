@@ -402,6 +402,9 @@ EDITORS = """usage: nucleus utils editors sync-vscode --repo-root <path> --user 
        --stable-base <path> --insiders-base <path> --keybindings <file>
        --chat-language-models <file>
        nucleus utils editors sync-cursor --repo-root <path> --user <name>
+       nucleus utils editors sync-vscode-extensions --extension-store <path>
+       nucleus utils editors sync-cursor-extensions --extension-store <path>
+       nucleus utils editors launch-nvim <path>
 
 Converge an editor's managed config from the repository overlay.
 
@@ -420,6 +423,20 @@ Verbs:
               every cursor overlay entry except the ones the bridges own. Then
               link the IDE User settings.json at the overlay source; ~/.cursor
               does not receive it because only the IDE reads that file.
+
+  sync-vscode-extensions --extension-store <path>
+              Link every directory below <path>/share/vscode/extensions into
+              ~/.vscode/extensions and ~/.vscode-insiders/extensions, protect
+              each link, and prune every entry the store does not declare. Then
+              drop .obsolete and extensions.json so the editor rescans.
+
+  sync-cursor-extensions --extension-store <path>
+              The same bridge for ~/.cursor/extensions.
+
+  launch-nvim <path>
+              Point /etc/nucleus/bin/nvim at <path>, or at the console user's
+              profile nvim when the argument is empty. Does nothing when the
+              target is not executable.
 
   -h|--help  Show usage.
 """
@@ -475,9 +492,14 @@ SECRETS = """usage: nucleus utils secrets materialize --repo-root <path> --usern
        --git-identity <path> --ssh-private-key <path> --ssh-public-key <path>
        --managed-gpg-keys <path> --managed-ssh-key-paths <path>
        --managed-ssh-keys <path>
+       nucleus utils secrets derive-host-age-key --ssh-to-age <binary>
+       --owner <spec> --destination <path>
+       nucleus utils secrets wait-for-sops <path>...
+       nucleus utils secrets configure-gpg-agent --pinentry <binary>
 
-Materialize the current user's decrypted SOPS secret payloads, or verify that this
-host can decrypt every registered SOPS file.
+Materialize the current user's decrypted SOPS secret payloads, verify that this
+host can decrypt every registered SOPS file, and run the activation steps that
+own the machine age identity, the sops-nix wait, and the GnuPG agent.
 
 Verbs:
   materialize --repo-root <path> --username <name> --gpg <binary>
@@ -498,6 +520,22 @@ Verbs:
               private key parses, that every managed GPG key is in the keyring,
               and that every SOPS file names this host's GPG and SSH age
               recipients. A missing machine age key warns instead of failing.
+
+  derive-host-age-key --ssh-to-age <binary> --owner <spec>
+              --destination <path>
+              Derive the machine age identity from
+              /etc/ssh/ssh_host_ed25519_key and write it to <path>.
+              user:<name> lands at 0600; group:<name> at 0640 owned by root and
+              that group. A missing host key warns and writes nothing.
+
+  wait-for-sops <path>...
+              Wait until sops-nix has materialized every path. The deadline is
+              NUCLEUS_SOPS_WAIT_SECONDS, default 30; a path still missing at the
+              deadline is an error.
+
+  configure-gpg-agent --pinentry <binary>
+              Point the console user's GnuPG agent at <binary> and allow
+              loopback pinentry. A headless or root-owned console is skipped.
 
   -h|--help  Show usage.
 """

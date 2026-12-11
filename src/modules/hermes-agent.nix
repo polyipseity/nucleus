@@ -350,7 +350,7 @@ in
   # setupLaunchAgents is absent on Linux, where sops-nix runs synchronously.
   home.activation.waitForHermesSecrets = lib.mkIf (hermesSecrets != [ ]) (
     lib.hm.dag.entryBetween [ "hermesAgentSetup" ] [ "setupLaunchAgents" "sops-nix" ] ''
-      "${activationBundle}/src/scripts/secrets/wait-for-sops-secrets.sh" \
+      "${nucleusApps.nucleus-utils}/bin/nucleus-utils" secrets wait-for-sops \
         ${lib.escapeShellArg hermesCliEnvPath} \
         ${lib.escapeShellArg hermesGatewayEnvPath}
     ''

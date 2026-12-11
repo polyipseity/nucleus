@@ -251,16 +251,14 @@ in
     # VS Code writes extensions.json at startup, so the directory stays real and
     # writable; a whole-directory store symlink would give EACCES.
     symlinkVscodeExtensions = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-      "${activationBundle}/src/scripts/editors/bridge-vscode-extensions.sh" \
-        "${extensionStore}" \
-        "${nucleusApps.nucleus-utils}/bin/nucleus-utils"
+      "${nucleusApps.nucleus-utils}/bin/nucleus-utils" editors sync-vscode-extensions \
+        --extension-store "${extensionStore}"
     '';
 
     # Same store and directory policy as the VS Code bridge.
     symlinkCursorExtensions = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-      "${activationBundle}/src/scripts/editors/bridge-cursor-extensions.sh" \
-        "${extensionStore}" \
-        "${nucleusApps.nucleus-utils}/bin/nucleus-utils"
+      "${nucleusApps.nucleus-utils}/bin/nucleus-utils" editors sync-cursor-extensions \
+        --extension-store "${extensionStore}"
     '';
 
     # -----------------------------------------------------------------------
@@ -268,13 +266,13 @@ in
     # only control the trust UI and cannot pre-trust a folder. A missing or
     # locked DB warns instead of failing, so a first run does not break.
     trustVscodeWorkspace = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-      "${activationBundle}/src/scripts/editors/trust-vscode-workspace.sh" "${pkgs.python3}/bin/python3"
+      "${pkgs.python3}/bin/python3" "${activationBundle}/src/scripts/editors/trust-vscode-workspace.py"
     '';
 
     # Shares trust-paths.json with trustVscodeWorkspace so both trust the
     # same directories.
     trustPiProject = lib.hm.dag.entryAfter [ "trustVscodeWorkspace" ] ''
-      "${activationBundle}/src/scripts/editors/trust-pi-project.sh" "${pkgs.python3}/bin/python3"
+      "${pkgs.python3}/bin/python3" "${activationBundle}/src/scripts/editors/trust-pi-project.py"
     '';
   };
 }

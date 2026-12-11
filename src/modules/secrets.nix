@@ -35,7 +35,7 @@ let
 in
 {
   # Derived from /etc/ssh/ssh_host_ed25519_key by
-  # src/scripts/secrets/derive-host-age-key.sh under the nucleus SYSTEM root.
+  # nucleus-utils secrets derive-host-age-key under the nucleus SYSTEM root.
   # gnupgHome is absent because sops-nix rejects setting both it and keyFile;
   # sshKeyPaths is empty because the host private key is root-only and HM reads
   # the derived identity from keyFile.

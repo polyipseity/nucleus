@@ -900,9 +900,8 @@
               pkgs.gawk
               pkgs.git
               pkgs.jq
-              # WHY: the preflight runs generate-ssh-host-key.sh before any
-              # profile switch, so the new build is the only one that can carry
-              # the `output` verb that script prints through.
+              # WHY: the apply runs install-prek-hooks.sh from the checkout, and
+              # that script asks nucleus-utils for its repo root and its lines.
               nucleusUtils
               pkgs.openssh
               pkgs.prek

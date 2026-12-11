@@ -278,7 +278,7 @@ in
 
     # ---- launcher -----------------------------------------------------------
     # Pass empty arg to trigger runtime resolution from /dev/console (macOS).
-    "${activationBundle}/src/scripts/editors/launch-nvim.sh" ""
+    "${nucleusApps.nucleus-utils}/bin/nucleus-utils" editors launch-nvim ""
 
     # ---- ensure-camilladsp-log-dir ----------------------------------------------
     # check-suppress:suppression_doc: /dev/console may not exist; guards below handle empty/root.

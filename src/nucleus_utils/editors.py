@@ -15,21 +15,29 @@ IDE settings file that the overlay owns but ``~/.cursor`` must not receive.
 WHY the chatLanguageModels copy: VS Code adds per-machine Ollama entries to that
 file, so a symlink would hide them. The merge refreshes every repo entry by name
 and appends the repo entries the file does not have yet.
+
+The two extension bridges and the vscode-neovim launcher are here too. A bridge
+links each Nix-managed extension into a real, writable directory and prunes
+everything else, because both editors write their extension manifest inside that
+directory and a whole-directory link into the immutable store fails with EACCES.
 """
 
 import json
+import os
+import shutil
 import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import fs, jsonio, repo, user_overlay
+from nucleus.core import fs, jsonio, process, repo, user_overlay
 from nucleus.core.jsonio import JSON
 from nucleus.core.symlinks import (
     ManagedSymlinkError,
     SymlinkFlagError,
     ensure_symlink,
+    protect_symlink,
     unprotect_symlink,
 )
 from nucleus_utils import usage
@@ -43,6 +51,9 @@ _VSCODE_LABEL = "VS Code"
 
 """The context every Cursor line this verb writes carries."""
 _CURSOR_LABEL = "cursor-config"
+
+"""The context the Cursor extension bridge's link lines carry."""
+_CURSOR_EXTENSION_LABEL = "Cursor"
 
 """The overlay config directory the VS Code sources live under."""
 _VSCODE = "vscode"
@@ -62,6 +73,36 @@ _OPTIONS = (
 
 """The options :func:`run` accepts for ``sync-cursor``, each taking one value."""
 _CURSOR_OPTIONS = ("--repo-root", "--user")
+
+"""The options both extension bridges accept, each taking one value."""
+_EXTENSION_OPTIONS = ("--extension-store",)
+
+"""The home directories whose ``extensions`` VS Code reads, in link order."""
+_VSCODE_EXTENSION_HOMES = (".vscode", ".vscode-insiders")
+
+"""The home directory whose ``extensions`` Cursor reads."""
+_CURSOR_EXTENSION_HOMES = (".cursor",)
+
+"""The store subpath holding the Nix-managed extensions."""
+_EXTENSION_STORE_SUBPATH = Path("share") / "vscode" / "extensions"
+
+"""The directory the vscode-neovim launcher link lives in."""
+_NUCLEUS_BIN = Path("/etc/nucleus/bin")
+
+"""The launcher link name vscode-neovim resolves."""
+_NVIM_LINK = "nvim"
+
+"""The per-user profile directory a macOS console user's tools live below."""
+_PROFILE_BIN = Path("/etc/profiles/per-user")
+
+"""The device whose owner is the console session's user."""
+_CONSOLE_DEVICE = "/dev/console"
+
+"""The deferred-deletion marker both editors keep beside their extensions."""
+_OBSOLETE = ".obsolete"
+
+"""The extension manifest both editors rewrite from a directory scan."""
+_MANIFEST = "extensions.json"
 
 """The advice for a real path the Cursor bridges find where a link belongs."""
 _CURSOR_REMOVE = "remove it and re-run apply"
@@ -103,6 +144,10 @@ class _CursorError(Exception):
     """A Cursor link class cannot run on this host or in this home."""
 
 
+class _ExtensionError(Exception):
+    """An extension bridge cannot converge the directory it was given."""
+
+
 @dataclass(frozen=True, slots=True)
 class _Request:
     """Everything one convergence pass needs, already narrowed."""
@@ -138,6 +183,16 @@ def run(args: tuple[str, ...]) -> int:
         if cursor is None:
             return 1
         return _converge_cursor(cursor)
+    if args[0] == "sync-vscode-extensions":
+        return _sync_extensions(
+            args[1:], label=_VSCODE_LABEL, homes=_VSCODE_EXTENSION_HOMES
+        )
+    if args[0] == "sync-cursor-extensions":
+        return _sync_extensions(
+            args[1:], label=_CURSOR_EXTENSION_LABEL, homes=_CURSOR_EXTENSION_HOMES
+        )
+    if args[0] == "launch-nvim":
+        return _launch_nvim(args[1:])
     error(f"unknown verb: {args[0]}")
     sys.stderr.write(usage.EDITORS)
     return 1
@@ -525,3 +580,135 @@ def _index_of(rows: Sequence[JSON], name: str | None) -> int | None:
         if _name(row) == name:
             return index
     return None
+
+
+def _sync_extensions(args: Sequence[str], *, label: str, homes: Sequence[str]) -> int:
+    """Converge every channel's extension directory onto the managed store."""
+    values = _values(args, _EXTENSION_OPTIONS)
+    if values is None:
+        return 1
+    source = Path(values["--extension-store"]) / _EXTENSION_STORE_SUBPATH
+    try:
+        for home in homes:
+            channel = Path.home() / home
+            channel.mkdir(parents=True, exist_ok=True)
+            _converge_extension_dir(label, source, channel / "extensions")
+    except (_ExtensionError, ManagedSymlinkError, OSError, SymlinkFlagError) as cause:
+        error(str(cause))
+        return 1
+    return 0
+
+
+def _converge_extension_dir(label: str, source: Path, directory: Path) -> None:
+    """Link every managed extension, prune the rest, and drop both manifests.
+
+    WHY the directory stays real: the editor writes ``extensions.json`` inside
+    it, so a whole-directory symlink into the immutable store fails with EACCES.
+    A non-symlink entry was installed by the user rather than by this bridge, so
+    it is left alone; everything else is pruned, because the bridge is the sole
+    source of truth for the directory's contents.
+
+    Raises:
+        _ExtensionError: When the directory that must stay real is a symlink.
+        ManagedSymlinkError: When an unmanaged path occupies a managed link.
+        SymlinkFlagError: When a link's flag cannot be set or cleared.
+    """
+    if directory.is_symlink():
+        raise _ExtensionError(
+            f"{label} extensions: {directory} is a symlink; "
+            "remove it, recreate a directory, and re-apply"
+        )
+    directory.mkdir(parents=True, exist_ok=True)
+    for extension in _source_extensions(source):
+        link = directory / extension.name
+        if link.is_symlink():
+            if str(link.readlink()) == str(extension):
+                continue
+            # A wrong target (for example after a store upgrade) is replaced.
+            unprotect_symlink(label, link)
+            link.unlink()
+        elif link.exists():
+            continue
+        link.symlink_to(extension)
+        protect_symlink(label, link)
+    for existing in _unmanaged_entries(directory, source):
+        if existing.is_symlink():
+            unprotect_symlink(label, existing)
+            existing.unlink()
+        elif existing.is_dir():
+            shutil.rmtree(existing)
+        else:
+            existing.unlink()
+    # WHY .obsolete: it is the editor's deferred-deletion marker and a dotfile,
+    # so the loops above never see it.
+    (directory / _OBSOLETE).unlink(missing_ok=True)
+    # WHY extensions.json: both editors derive it from a directory scan only
+    # when it is absent and trust a stale file otherwise, hiding new extensions.
+    (directory / _MANIFEST).unlink(missing_ok=True)
+
+
+def _source_extensions(source: Path) -> tuple[Path, ...]:
+    """Return the store's extension directories, skipping dotfile entries.
+
+    WHY the filter: the shell globbed ``*/`` and ``*``, whose leading word never
+    matches a dotfile, so a dot entry in the store was never linked or pruned.
+    """
+    if not source.is_dir():
+        return ()
+    return tuple(
+        sorted(
+            entry
+            for entry in source.iterdir()
+            if entry.is_dir() and not entry.name.startswith(".")
+        )
+    )
+
+
+def _unmanaged_entries(directory: Path, source: Path) -> tuple[Path, ...]:
+    """Return the directory's entries the store does not declare.
+
+    A broken store symlink is absent to ``exists``, which is how the shell's
+    ``-e`` test read it, so its target is pruned here too.
+    """
+    return tuple(
+        sorted(
+            entry
+            for entry in directory.iterdir()
+            if not entry.name.startswith(".") and not (source / entry.name).exists()
+        )
+    )
+
+
+def _launch_nvim(args: Sequence[str]) -> int:
+    """Point ``/etc/nucleus/bin/nvim`` at the nvim vscode-neovim should run.
+
+    ``args[0]`` is the Nix-known nvim path, or empty to resolve the console
+    user's profile at runtime. vscode-neovim does not expand ``~`` or a user
+    home, so the link is the only stable path it can be told.
+    """
+    if len(args) != 1:
+        sys.stderr.write(usage.EDITORS)
+        return 1
+    target = args[0] or _console_nvim()
+    if not target or not os.access(target, os.X_OK):
+        return 0
+    link = _NUCLEUS_BIN / _NVIM_LINK
+    try:
+        _NUCLEUS_BIN.mkdir(parents=True, exist_ok=True)
+        link.unlink(missing_ok=True)
+        link.symlink_to(target)
+    except OSError as cause:
+        error(str(cause))
+        return 1
+    return 0
+
+
+def _console_nvim() -> str:
+    """Return the console user's profile nvim, or the empty string for none."""
+    completed = process.run(("/usr/bin/stat", "-f%Su", _CONSOLE_DEVICE), check=False)
+    if not completed.ok:
+        return ""
+    user = completed.stdout.strip()
+    if not user or user == "root":
+        return ""
+    return str(_PROFILE_BIN / user / "bin" / _NVIM_LINK)

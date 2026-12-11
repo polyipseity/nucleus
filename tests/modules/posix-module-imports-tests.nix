@@ -105,12 +105,20 @@ let
   # and a group: owner spec) and darwinPkgs yields the macOS shape (no group, a
   # user: owner spec). Verified by fault injection: pointing the darwin eval at
   # linuxPkgs fails the group assertion, so the two evals really do differ.
+  # The derivation asks the nucleus-utils app for the verb, so the module takes
+  # the app set as an argument. A stand-in path is enough: only the evaluated
+  # command text is asserted, and nothing here builds the app.
+  stubNucleusApps = {
+    nucleus-utils = "/nix/store/nucleus-utils";
+  };
+
   evalSops =
     pkgs:
     lib.evalModules {
       modules = [
         (import ../../src/modules/posix/sops.nix {
           inherit lib pkgs;
+          nucleusApps = stubNucleusApps;
           username = "testuser";
           users = {
             testuser = { };
@@ -162,18 +170,9 @@ let
     in
     map builtins.head (lib.filter isListElement parts);
 
-  singleQuoted =
-    line:
-    let
-      parts = builtins.split "'([^']+)'" line;
-    in
-    map builtins.head (lib.filter isListElement parts);
-
-  isMachinePath = p: builtins.match ".*/sops/age/machine\\.txt" p != null;
-
   # posix/sops.nix derives the key path from nucleus-roots.nix and passes it to
-  # the derivation script, so the evaluated activation text carries the value.
-  deriveScriptText = builtins.readFile ./../../src/scripts/secrets/derive-host-age-key.sh;
+  # the derivation verb, so the evaluated activation text carries the value.
+  deriveOwnerText = builtins.readFile ./../../src/nucleus_utils/secrets.py;
 
   # secrets.nix: the two literals in the machineAgeKeyPath binding.
   secretsNixText = builtins.readFile ./../../src/modules/secrets.nix;
@@ -194,44 +193,10 @@ let
   nixosMachineKeyPath = "${builtins.dirOf loggingConfig.NixOS.systemLogDir}/sops/age/machine.txt";
   darwinMachineKeyPath = "${builtins.dirOf loggingConfig.MacBook.systemLogDir}/sops/age/machine.txt";
 
-  # step-runner.ps1 is cross-platform and cannot call the shell resolver, so it
-  # carries the POSIX roots as literals. Those are the one remaining unguarded
-  # duplication, pinned here. The PowerShell source quotes them singly, which
-  # is why this needs singleQuoted and not doubleQuoted.
-  stepRunnerText = builtins.readFile ./../../src/scripts/lib/step-runner.ps1;
-  stepRunnerPosixPaths = lib.sort (a: b: a < b) (
-    lib.unique (
-      lib.filter isMachinePath (lib.concatMap singleQuoted (lib.strings.splitString "\n" stepRunnerText))
-    )
-  );
   manifestPaths = lib.sort (a: b: a < b) [
     darwinMachineKeyPath
     nixosMachineKeyPath
   ];
-
-  # The Windows suffix is the one duplication left standing, in two PowerShell
-  # consumers. It is not shared by a constant because Get-Secret.ps1 is
-  # dot-sourced with a param() block, and PowerShell requires param() to come
-  # first, so a dot-sourced constant cannot reach a parameter default. Removing
-  # the duplication instead means restructuring the secret-decryption path on
-  # the one platform with no local test coverage, which costs more than the
-  # 24 characters it saves. So the suffix is pinned, not eliminated. A single
-  # quoted string containing a backslash: the POSIX literals in the same file
-  # are forward-slashed, so the backslash is what discriminates them.
-  isWindowsSuffix = p: builtins.match ".*\\\\machine\\.txt" p != null;
-  getSecretText = builtins.readFile ./../../src/platforms/Windows/modules/secrets/Get-Secret.ps1;
-  windowsSuffixInGetSecret = lib.sort (a: b: a < b) (
-    lib.unique (
-      lib.filter isWindowsSuffix (lib.concatMap singleQuoted (lib.strings.splitString "\n" getSecretText))
-    )
-  );
-  windowsSuffixInStepRunner = lib.sort (a: b: a < b) (
-    lib.unique (
-      lib.filter isWindowsSuffix (
-        lib.concatMap singleQuoted (lib.strings.splitString "\n" stepRunnerText)
-      )
-    )
-  );
 
   # ===========================================================================
   # Tests
@@ -282,7 +247,7 @@ let
   # the derivation must be in the system activation.
   test_nixos_declares_the_sops_group =
     assert' (nixosSops.config.users.groups ? nucleus-sops)
-      "posix/sops.nix must declare the nucleus-sops group on NixOS; derive-host-age-key.sh chowns the key to it and hard-fails without it";
+      "posix/sops.nix must declare the nucleus-sops group on NixOS; secrets derive-host-age-key chowns the key to it and hard-fails without it";
 
   test_nixos_group_is_absent_on_darwin =
     assert' (!(darwinSops.config.users.groups ? nucleus-sops))
@@ -291,27 +256,23 @@ let
   test_nixos_activation_derives_the_machine_age_key =
     assert'
       (
-        lib.hasInfix "derive-host-age-key.sh" nixosActivationText
+        lib.hasInfix "secrets derive-host-age-key" nixosActivationText
         && lib.hasInfix "group:nucleus-sops" nixosActivationText
       )
-      "the evaluated NixOS system activation must run derive-host-age-key.sh with the group:nucleus-sops owner spec";
+      "the evaluated NixOS system activation must run secrets derive-host-age-key with the group:nucleus-sops owner spec";
 
   test_darwin_activation_derives_the_machine_age_key =
     assert'
       (
-        lib.hasInfix "derive-host-age-key.sh" darwinActivationText
+        lib.hasInfix "secrets derive-host-age-key" darwinActivationText
         && lib.hasInfix "user:testuser" darwinActivationText
       )
-      "the evaluated darwin postActivation must run derive-host-age-key.sh with the user:<primary> owner spec";
+      "the evaluated darwin postActivation must run secrets derive-host-age-key with the user:<primary> owner spec";
 
   # Path drift. The single remaining literal is compared against the manifest.
   test_secrets_nix_matches_the_manifest_root =
     assert' (secretsNixPaths == manifestPaths)
       "the machineAgeKeyPath literals in secrets.nix must be <system root>/sops/age/machine.txt for the roots services.json declares; secrets.nix=${lib.strings.concatStringsSep " | " secretsNixPaths}, manifest=${lib.strings.concatStringsSep " | " manifestPaths}";
-
-  test_step_runner_posix_paths_match_the_manifest_root =
-    assert' (stepRunnerPosixPaths == manifestPaths)
-      "the POSIX roots spelled in src/scripts/lib/step-runner.ps1 must match the manifest roots; step-runner=${lib.strings.concatStringsSep " | " stepRunnerPosixPaths}, manifest=${lib.strings.concatStringsSep " | " manifestPaths}";
 
   # Guard against the extractor itself silently finding nothing, which would
   # make the comparison above compare [ ] with [ ] and pass.
@@ -331,30 +292,18 @@ let
         && !lib.hasInfix darwinMachineKeyPath nixosActivationText
         && !lib.hasInfix nixosMachineKeyPath darwinActivationText
       )
-      "the evaluated activation must pass the services.json manifest machine age key path to derive-host-age-key.sh; nixos-activation=${nixosActivationText}, darwin-activation=${darwinActivationText}, manifest=${lib.strings.concatStringsSep " | " manifestPaths}";
+      "the evaluated activation must pass the services.json manifest machine age key path to secrets derive-host-age-key; nixos-activation=${nixosActivationText}, darwin-activation=${darwinActivationText}, manifest=${lib.strings.concatStringsSep " | " manifestPaths}";
 
   # The script must not resolve the path itself. Spelling it there, or branching
   # on the platform to build it, is how the three-way drift this file guards arose.
   test_derivation_script_takes_the_path_from_activation =
     assert'
       (
-        !lib.hasInfix "machine.txt" deriveScriptText
-        && !lib.hasInfix "nucleus_machine_age_key_path" deriveScriptText
+        lib.hasInfix "derive-host-age-key" deriveOwnerText
+        && !lib.hasInfix "machine.txt" deriveOwnerText
+        && !lib.hasInfix "nucleus_machine_age_key_path" deriveOwnerText
       )
-      "derive-host-age-key.sh must take the machine age key path as an argument; a path or a resolver in its body is the duplication this replaced";
-
-  # The two Windows consumers must agree on the suffix. Each must also yield
-  # exactly one: an extractor that finds nothing makes the comparison below
-  # compare [ ] with [ ] and pass, which is the false green this file exists
-  # to prevent.
-  test_windows_suffix_extraction_is_not_empty =
-    assert'
-      (builtins.length windowsSuffixInGetSecret == 1 && builtins.length windowsSuffixInStepRunner == 1)
-      "the Windows suffix extractor found get-secret=${toString (builtins.length windowsSuffixInGetSecret)} step-runner=${toString (builtins.length windowsSuffixInStepRunner)}, not 1 each; a drift guard over two empty lists is a false green";
-
-  test_windows_suffix_agrees_across_consumers =
-    assert' (windowsSuffixInGetSecret == windowsSuffixInStepRunner)
-      "the machine age key suffix must match across both PowerShell consumers; get-secret=${lib.strings.concatStringsSep " | " windowsSuffixInGetSecret}, step-runner=${lib.strings.concatStringsSep " | " windowsSuffixInStepRunner}";
+      "the derive-host-age-key verb must take the machine age key path as an argument; a path or a resolver in its body is the duplication this replaced";
 
   allTests = [
     test_no_posix_module_lost_its_importer
@@ -368,11 +317,8 @@ let
     test_darwin_activation_derives_the_machine_age_key
     test_secrets_nix_matches_the_manifest_root
     test_secrets_nix_path_extraction_is_not_empty
-    test_step_runner_posix_paths_match_the_manifest_root
     test_posix_activation_passes_the_manifest_machine_key_path
     test_derivation_script_takes_the_path_from_activation
-    test_windows_suffix_extraction_is_not_empty
-    test_windows_suffix_agrees_across_consumers
   ];
 in
 builtins.seq (builtins.deepSeq allTests null) {

@@ -37,6 +37,9 @@ raise SystemExit(main(Invocation("apply", tuple(sys.argv[2:]), frozenset(), {}))
 """The package file that proves the checkout carries the ported command."""
 _LIVE_MARKER = Path("src") / "nucleus_apply" / "__init__.py"
 
+"""The host key an apply pre-flight creates before it can derive the age identity."""
+_HOST_KEY = Path("/etc/ssh/ssh_host_ed25519_key")
+
 
 def ensure_not_root() -> None:
     """Refuse to run as root, because the git ownership and sudo prompts assume a user."""
@@ -69,12 +72,30 @@ def ensure_live_checkout(root: Path, arguments: Sequence[str]) -> None:
 
 
 def install_host_keys(root: Path) -> None:
-    """Generate the host SSH key when missing, then register its age recipient."""
-    script = root / "src" / "scripts" / "secrets" / "generate-ssh-host-key.sh"
-    if script.is_file():
-        completed = process.run((str(script),), check=False)
+    """Generate the host SSH key when missing, then register its age recipient.
+
+    WHY sudo: ``/etc/ssh`` is root-owned, so ``ssh-keygen -A`` needs the
+    privilege apply escalates for. PATH is forwarded because sudo resets it and
+    the Nix openssh binary must be the one found.
+
+    Raises:
+        console.ApplyError: When the generation fails or leaves no key.
+    """
+    if not _HOST_KEY.is_file():
+        console.say(f"{_HOST_KEY} not found; generating SSH host keys...", label="SSH")
+        completed = process.run(
+            ("sudo", "env", f"PATH={os.environ['PATH']}", "ssh-keygen", "-A"),
+            check=False,
+        )
         if not completed.ok:
-            raise console.ApplyError("", completed.returncode)
+            console.die(
+                "ssh-keygen -A failed; cannot generate SSH host keys.", label="SSH"
+            )
+        if not _HOST_KEY.is_file():
+            console.die(
+                f"ssh-keygen -A completed but {_HOST_KEY} is still absent.", label="SSH"
+            )
+        console.say("SSH host keys generated successfully.", label="SSH")
     try:
         sops.register_machine_age_key(root)
     except sops.RecipientError as cause:

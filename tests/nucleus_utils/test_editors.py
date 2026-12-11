@@ -8,6 +8,7 @@ VS Code-added entries, and refresh of an entry at index 0.
 
 import json
 import os
+from collections.abc import Sequence
 from pathlib import Path
 from typing import cast
 
@@ -269,3 +270,161 @@ def test_a_live_root_is_exported_for_the_resolvers(
     assert editors.repo.live_root(live) == tmp_path
     assert os.environ["NUCLEUS_REPO_ROOT"] == str(live)
     del os.environ["NUCLEUS_REPO_ROOT"]
+
+
+def _extension_store(tmp_path: Path, names: Sequence[str]) -> Path:
+    """Write a store holding one directory per extension name."""
+    store = tmp_path / "store"
+    extensions = store / "share" / "vscode" / "extensions"
+    extensions.mkdir(parents=True)
+    for name in names:
+        (extensions / name).mkdir()
+    return store
+
+
+def _flags(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, Path]]:
+    """Record the protect and unprotect calls instead of setting ``uchg``."""
+    recorded: list[tuple[str, Path]] = []
+
+    def record(context: str, path: Path, action: str) -> None:
+        """Record one flag change."""
+        del context
+        recorded.append((action, path))
+
+    monkeypatch.setattr(
+        editors, "protect_symlink", lambda context, path: record(context, path, "set")
+    )
+    monkeypatch.setattr(
+        editors,
+        "unprotect_symlink",
+        lambda context, path: record(context, path, "clear"),
+    )
+    return recorded
+
+
+def _sync_extensions(verb: str, store: Path) -> int:
+    """Run one extension bridge for a store."""
+    return editors.run((verb, "--extension-store", str(store)))
+
+
+def test_sync_vscode_extensions_links_every_channel(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Both channels receive one protected link per store extension."""
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    flags = _flags(monkeypatch)
+    store = _extension_store(tmp_path, ["alpha", "beta"])
+    source = store / "share" / "vscode" / "extensions"
+    assert _sync_extensions("sync-vscode-extensions", store) == 0
+    for channel in (".vscode", ".vscode-insiders"):
+        directory = tmp_path / "home" / channel / "extensions"
+        assert sorted(entry.name for entry in directory.iterdir()) == ["alpha", "beta"]
+        for name in ("alpha", "beta"):
+            link = directory / name
+            assert link.is_symlink()
+            assert link.readlink() == source / name
+    assert flags == [
+        ("set", tmp_path / "home" / ".vscode" / "extensions" / "alpha"),
+        ("set", tmp_path / "home" / ".vscode" / "extensions" / "beta"),
+        ("set", tmp_path / "home" / ".vscode-insiders" / "extensions" / "alpha"),
+        ("set", tmp_path / "home" / ".vscode-insiders" / "extensions" / "beta"),
+    ]
+
+
+def test_sync_cursor_extensions_leaves_a_real_extension_and_prunes_the_rest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A real entry named by the store stays; a stale link is cleared and removed."""
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    flags = _flags(monkeypatch)
+    store = _extension_store(tmp_path, ["alpha", "beta"])
+    directory = tmp_path / "home" / ".cursor" / "extensions"
+    directory.mkdir(parents=True)
+    (directory / "alpha").mkdir()
+    (directory / "gone").symlink_to(tmp_path / "vanished")
+    (directory / ".obsolete").write_text("", encoding="utf-8")
+    (directory / "extensions.json").write_text("[]", encoding="utf-8")
+    assert _sync_extensions("sync-cursor-extensions", store) == 0
+    assert (directory / "alpha").is_dir()
+    assert not (directory / "alpha").is_symlink()
+    assert not (directory / "gone").exists()
+    assert not (directory / "gone").is_symlink()
+    assert not (directory / ".obsolete").exists()
+    assert not (directory / "extensions.json").exists()
+    assert (directory / "beta").is_symlink()
+    assert flags == [("set", directory / "beta"), ("clear", directory / "gone")]
+
+
+def test_a_wrong_extension_link_is_replaced(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A link into an older store generation is cleared and recreated."""
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    flags = _flags(monkeypatch)
+    store = _extension_store(tmp_path, ["alpha"])
+    directory = tmp_path / "home" / ".cursor" / "extensions"
+    directory.mkdir(parents=True)
+    stale = tmp_path / "older" / "alpha"
+    stale.mkdir(parents=True)
+    (directory / "alpha").symlink_to(stale)
+    assert _sync_extensions("sync-cursor-extensions", store) == 0
+    assert (directory / "alpha").readlink() == (
+        store / "share" / "vscode" / "extensions" / "alpha"
+    )
+    assert flags == [("clear", directory / "alpha"), ("set", directory / "alpha")]
+
+
+def test_an_extension_directory_that_is_a_symlink_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A whole-directory link into the store cannot work, so it is an error."""
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    store = _extension_store(tmp_path, ["alpha"])
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    channel = tmp_path / "home" / ".cursor"
+    channel.mkdir(parents=True)
+    (channel / "extensions").symlink_to(elsewhere)
+    assert _sync_extensions("sync-cursor-extensions", store) == 1
+    assert (
+        f"Cursor extensions: {channel / 'extensions'} is a symlink; "
+        "remove it, recreate a directory, and re-apply"
+    ) in capsys.readouterr().err
+
+
+def test_launch_nvim_links_an_executable_target(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An executable target becomes the launcher link."""
+    target = tmp_path / "nvim"
+    target.write_text("#!/bin/sh\n", encoding="utf-8")
+    target.chmod(0o755)
+    bin_dir = tmp_path / "etc" / "nucleus" / "bin"
+    monkeypatch.setattr(editors, "_NUCLEUS_BIN", bin_dir)
+    assert editors.run(("launch-nvim", str(target))) == 0
+    assert (bin_dir / "nvim").readlink() == target
+
+
+def test_launch_nvim_does_nothing_without_an_executable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A target that is not executable leaves the existing link alone."""
+    bin_dir = tmp_path / "etc" / "nucleus" / "bin"
+    monkeypatch.setattr(editors, "_NUCLEUS_BIN", bin_dir)
+    assert editors.run(("launch-nvim", str(tmp_path / "missing"))) == 0
+    assert not bin_dir.exists()
+
+
+def test_launch_nvim_resolves_the_console_profile_for_an_empty_argument(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The empty argument is the macOS runtime resolution, not a literal path."""
+    target = tmp_path / "profile" / "bin" / "nvim"
+    target.parent.mkdir(parents=True)
+    target.write_text("#!/bin/sh\n", encoding="utf-8")
+    target.chmod(0o755)
+    monkeypatch.setattr(editors, "_console_nvim", lambda: str(target))
+    bin_dir = tmp_path / "etc" / "nucleus" / "bin"
+    monkeypatch.setattr(editors, "_NUCLEUS_BIN", bin_dir)
+    assert editors.run(("launch-nvim", "")) == 0
+    assert (bin_dir / "nvim").readlink() == target

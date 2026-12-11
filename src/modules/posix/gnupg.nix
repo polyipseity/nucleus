@@ -1,6 +1,7 @@
 # Shared GnuPG runtime settings for non-Home-Manager hosts.
 {
   lib,
+  nucleusApps,
   pkgs,
   options,
   ...
@@ -26,7 +27,7 @@ lib.mkIf
     # allow-loopback-pinentry is unset, breaking non-interactive signing.
     # Fragment from src/modules/posix/gnupg.nix
     system.activationScripts.postActivation.text = lib.mkAfter ''
-      "${pkgs.callPackage ../lib/script-tree.nix { }}/src/scripts/secrets/configure-gpg-agent.sh" \
-        "${pkgs.pinentry_mac}/bin/pinentry-mac"
+      "${nucleusApps.nucleus-utils}/bin/nucleus-utils" secrets configure-gpg-agent \
+        --pinentry "${pkgs.pinentry_mac}/bin/pinentry-mac"
     '';
   }
