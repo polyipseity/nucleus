@@ -158,33 +158,18 @@ test_script_tree_inputs() {
     assert_pass "script tree has no whole-src/ input"
   fi
 
-  # Host script trees are still bundled, and nothing outside the script trees
-  # is, apart from the Python packages one app asks for by name.
-  local host host_dir host_scripts_checked=0
-  for host_dir in "$REPO_ROOT"/src/hosts/*/; do
-    host="$(basename "$host_dir")"
-    [ -d "$host_dir/scripts" ] || continue
-    host_scripts_checked=1
-    if [ -d "$tree/hosts/$host/scripts" ]; then
-      assert_pass "script tree bundles src/hosts/$host/scripts"
-    else
-      assert_fail "script tree bundles src/hosts/$host/scripts" "missing"
-    fi
-  done
-  if [ "$host_scripts_checked" -eq 0 ]; then
-    assert_fail "script tree bundles every host scripts directory" "no src/hosts/*/scripts found"
-  fi
-
+  # Host script trees and the platform modules are compiled from the live
+  # checkout by the module that needs them, so the shared tree carries neither.
   local bundled=""
-  for extra in modules nucleus_apply nucleus_bootstrap nucleus_utils; do
+  for extra in hosts modules platforms nucleus_apply nucleus_bootstrap nucleus_utils; do
     if [ -e "$tree/$extra" ]; then
       bundled="$bundled src/$extra"
     fi
   done
   if [ -n "$bundled" ]; then
-    assert_fail "script tree does not bundle non-script src/ trees" "present:$bundled"
+    assert_fail "script tree bundles scripts/ and the named packages only" "present:$bundled"
   else
-    assert_pass "script tree does not bundle non-script src/ trees"
+    assert_pass "script tree bundles scripts/ and the named packages only"
   fi
 
   # nucleus-gc names its own Python packages, so they must reach its tree and
