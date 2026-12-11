@@ -165,7 +165,7 @@ def test_a_mapped_link_is_dropped_when_its_source_is_removed(
 
     assert editors.run(_arguments(repo)) == 0
     assert not link.is_symlink()
-    assert "removed stale symlink one.mdc" in capsys.readouterr().out
+    assert "removed stale symlink for one.mdc" in capsys.readouterr().out
 
 
 def test_a_mapped_link_to_a_live_source_is_kept(

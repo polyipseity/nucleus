@@ -32,9 +32,12 @@ from nucleus.core import fs, output, repo, roots, user_overlay
 from nucleus.core.output import Printer
 from nucleus.core.platform_ import current_host
 from nucleus.core.symlinks import (
+    ManagedLinkSource,
     ManagedSymlinkError,
     SymlinkFlagError,
+    converge_overlay_links,
     ensure_symlink,
+    remove_stale_links,
     seed_writable_symlink,
     unprotect_symlink,
 )
@@ -140,8 +143,32 @@ def _sync_config(args: tuple[str, ...], printer: Printer) -> int:
     home = Path.home()
     directory = home / ".agents"
     _ensure_directory(directory, printer)
-    _drop_absent(printer, live, directory, user)
-    _converge_overlay(printer, live, directory, user)
+    # WHY the target decides rather than a resolver lookup: the resolver only
+    # answers for an entry that still exists, so asking it about a removed entry
+    # fails and no stale link could ever be named.
+    remove_stale_links(
+        printer.command,
+        directory,
+        sources=(
+            ManagedLinkSource(live / "src" / "users" / user / _AGENTS),
+            ManagedLinkSource(live / "src" / "users" / "default" / _AGENTS),
+        ),
+        skips=_AGENTS_SKIPS,
+        report=printer.say,
+    )
+    # WHY directories only: a first-level file belongs to a config this step does
+    # not own, and linking it would deploy something no consumer reads.
+    converge_overlay_links(
+        printer.command,
+        directory,
+        user=user,
+        config=_AGENTS,
+        root=live,
+        advice=_MERGE_ADVICE,
+        directories_only=True,
+        skips=_AGENTS_SKIPS,
+        report=printer.say,
+    )
     _bridge_opencode(printer, live, home, user)
     return 0
 
@@ -245,68 +272,6 @@ def _ensure_directory(directory: Path, printer: Printer) -> None:
         )
     directory.mkdir()
     printer.say(f"created {directory}")
-
-
-def _drop_absent(printer: Printer, live: Path, directory: Path, user: str) -> None:
-    """Remove each link that points into an overlay agents tree at a gone entry.
-
-    A link is stale when its target sits under the user's overlay agents
-    directory, or the default one, and no longer exists. A broken link whose
-    target is anywhere else is left alone: the user may have made it.
-
-    WHY the target decides rather than a resolver lookup: the resolver only
-    answers for an entry that still exists, so asking it about a removed entry
-    fails and no stale link could ever be named. The original asked the resolver
-    and suppressed that failure, which left the cleanup unreachable.
-
-    Raises:
-        SymlinkFlagError: When clearing a stale link's flag is refused.
-    """
-    roots = (
-        live / "src" / "users" / user / _AGENTS,
-        live / "src" / "users" / "default" / _AGENTS,
-    )
-    for child in sorted(directory.iterdir()):
-        if not child.is_symlink() or child.name in _AGENTS_SKIPS:
-            continue
-        target = child.readlink()
-        if not any(_is_under(target, root) for root in roots):
-            continue
-        if target.exists() or target.is_symlink():
-            continue
-        unprotect_symlink(printer.command, child)
-        child.unlink()
-        printer.say(f"removed stale symlink for {child.name} (source removed)")
-
-
-def _is_under(target: Path, root: Path) -> bool:
-    """Answer whether ``target`` sits directly below ``root``."""
-    return target.parent == root
-
-
-def _converge_overlay(printer: Printer, live: Path, directory: Path, user: str) -> None:
-    """Link each directory entry of the ``agents`` overlay into ``~/.agents``.
-
-    Only directories are bridged: a first-level file belongs to a config this
-    step does not own, and linking it would deploy something no consumer reads.
-
-    Raises:
-        ManagedSymlinkError: When an unmanaged path occupies a link.
-        SymlinkFlagError: When a stale link's flag cannot be cleared.
-        user_overlay.ConfigResolveError: When a listed entry cannot be resolved.
-    """
-    for name in user_overlay.user_config_first_level_entry_list(user, _AGENTS, live):
-        if name in _AGENTS_SKIPS:
-            continue
-        source = user_overlay.resolve_user_config_first_level_entry(
-            user, _AGENTS, name, live
-        )
-        if not source.is_dir():
-            continue
-        link = directory / name
-        existed = link.is_symlink()
-        if ensure_symlink(printer.command, source, link, advice=_MERGE_ADVICE):
-            printer.say(f"{'updated' if existed else 'linked'} {link} -> {source}")
 
 
 def _bridge_opencode(printer: Printer, live: Path, home: Path, user: str) -> None:

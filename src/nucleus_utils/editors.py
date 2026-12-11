@@ -34,10 +34,13 @@ from typing import cast
 from nucleus.core import fs, jsonio, process, repo, user_overlay
 from nucleus.core.jsonio import JSON
 from nucleus.core.symlinks import (
+    ManagedLinkSource,
     ManagedSymlinkError,
     SymlinkFlagError,
+    converge_overlay_links,
     ensure_symlink,
     protect_symlink,
+    remove_stale_links,
     unprotect_symlink,
 )
 from nucleus_utils import usage
@@ -343,7 +346,17 @@ def _sync_cursor(request: _CursorRequest) -> None:
         _converge_mapped(
             agents / source_name, source_suffix, cursor / target_name, target_suffix
         )
-    _converge_overlay(request.user, root, cursor)
+    converge_overlay_links(
+        _CURSOR_LABEL,
+        cursor,
+        user=request.user,
+        config=_CURSOR,
+        root=root,
+        advice=_CURSOR_MERGE,
+        directories_only=False,
+        skips=_OVERLAY_SKIPS,
+        report=say,
+    )
     _link_ide_settings(request.user, root)
 
 
@@ -398,6 +411,9 @@ def _converge_mapped(
 ) -> None:
     """Link each ``source_suffix`` file under its new name, then drop the gone ones.
 
+    The sweep expects a file, because this bridge links files only: a directory
+    that appears at a mapped name is not what the link promised, so it is stale.
+
     Raises:
         _CursorError: When the target directory is a symlink.
         ManagedSymlinkError: When an unmanaged path occupies a link.
@@ -410,45 +426,14 @@ def _converge_mapped(
                 continue
             stem = source.name[: -len(source_suffix)]
             _link(source, target_dir / f"{stem}{target_suffix}", _CURSOR_REMOVE)
-    _remove_stale_mapped(source_dir, source_suffix, target_dir)
-
-
-def _remove_stale_mapped(
-    source_dir: Path, source_suffix: str, target_dir: Path
-) -> None:
-    """Drop every mapped link whose source file is gone.
-
-    Raises:
-        SymlinkFlagError: When a stale link's flag cannot be cleared.
-    """
-    for link in sorted(target_dir.iterdir()):
-        if not link.is_symlink():
-            continue
-        source = link.readlink()
-        if source.parent != source_dir or not source.name.endswith(source_suffix):
-            continue
-        if source.is_file():
-            continue
-        unprotect_symlink(_CURSOR_LABEL, link)
-        link.unlink()
-        say(f"removed stale symlink {link.name} (source removed)")
-
-
-def _converge_overlay(user: str, root: Path, directory: Path) -> None:
-    """Link every overlay first-level entry the bridges do not own.
-
-    Raises:
-        ManagedSymlinkError: When an unmanaged path occupies a link.
-        SymlinkFlagError: When a stale link's flag cannot be cleared.
-        user_overlay.ConfigResolveError: When a listed entry cannot be resolved.
-    """
-    for name in user_overlay.user_config_first_level_entry_list(user, _CURSOR, root):
-        if name in _OVERLAY_SKIPS:
-            continue
-        source = user_overlay.resolve_user_config_first_level_entry(
-            user, _CURSOR, name, root
-        )
-        _link(source, directory / name, _CURSOR_MERGE)
+    remove_stale_links(
+        _CURSOR_LABEL,
+        target_dir,
+        sources=(ManagedLinkSource(source_dir, source_suffix),),
+        skips=frozenset(),
+        report=say,
+        expected=Path.is_file,
+    )
 
 
 def _link_ide_settings(user: str, root: Path) -> None:

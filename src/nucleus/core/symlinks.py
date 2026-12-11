@@ -26,28 +26,36 @@ protects, unprotects, and verifies, the link list it clears before
 ``linkGeneration`` and hardens after it, and the two link creators, the one
 pointing a link at an absolute target for the editor and wallpaper bridges and
 the method-1 seed pointing a writable link at the live checkout.
+
+The directory-level passes sit beside those creators: a step that deploys a set
+of first-level overlay entries links them with one in-process walk, and the
+sweep that drops a managed link whose source is gone walks the same way, so
+neither caller keeps its own loop and no entry costs a process.
 """
 
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
 
-from nucleus.core import fs, process, repo
+from nucleus.core import fs, process, repo, user_overlay
 
 """Public API of this module."""
 __all__ = (
     "ManageAction",
+    "ManagedLinkSource",
     "ManagedPath",
     "ManagedSymlinkError",
     "Method1ManifestError",
     "SymlinkFlagError",
+    "converge_overlay_links",
     "ensure_link_parents",
     "ensure_symlink",
     "finalize_managed_links",
     "manage_paths",
     "protect_symlink",
+    "remove_stale_links",
     "seed_writable_symlink",
     "unprotect_links",
     "unprotect_symlink",
@@ -90,6 +98,17 @@ class ManageAction(StrEnum):
     PROTECT = "protect"
     UNPROTECT = "unprotect"
     VERIFY = "verify"
+
+
+@dataclass(frozen=True, slots=True)
+class ManagedLinkSource:
+    """A directory a convergence step links entries from, and its name suffix."""
+
+    directory: Path
+    """The directory a managed link's target must sit directly inside."""
+
+    suffix: str = ""
+    """The target-name suffix marking a link this step owns; empty marks all."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -325,6 +344,82 @@ def ensure_symlink(
         return False
     protect_symlink(context, link)
     return True
+
+
+def converge_overlay_links(
+    context: str,
+    directory: Path,
+    *,
+    user: str,
+    config: str,
+    root: Path,
+    advice: str,
+    directories_only: bool,
+    skips: frozenset[str],
+    report: Callable[[str], None],
+) -> None:
+    """Link every first-level entry of the ``config`` overlay into ``directory``.
+
+    ``skips`` names the entries another step owns, so they are left alone.
+    ``directories_only`` is for a config whose first-level files belong to a
+    different step: linking one would publish something no consumer of this step
+    reads. ``advice`` is what a refused real path is told to do, because whether
+    the content can be merged into the source differs by link set.
+
+    Raises:
+        ManagedSymlinkError: When a real path occupies a link.
+        SymlinkFlagError: When a link's flag cannot be set or cleared.
+        user_overlay.ConfigResolveError: When a listed entry cannot be resolved.
+    """
+    for name in user_overlay.user_config_first_level_entry_list(user, config, root):
+        if name in skips:
+            continue
+        source = user_overlay.resolve_user_config_first_level_entry(
+            user, config, name, root
+        )
+        if directories_only and not source.is_dir():
+            continue
+        link = directory / name
+        existed = link.is_symlink()
+        if ensure_symlink(context, source, link, advice=advice):
+            report(f"{'updated' if existed else 'linked'} {link} -> {source}")
+
+
+def remove_stale_links(
+    context: str,
+    directory: Path,
+    *,
+    sources: Sequence[ManagedLinkSource],
+    skips: frozenset[str],
+    report: Callable[[str], None],
+    expected: Callable[[Path], bool] | None = None,
+) -> None:
+    """Remove each link in ``directory`` whose managed target is gone.
+
+    A link is managed when its target sits directly inside one of ``sources``
+    and carries that source's suffix. A link whose target lies anywhere else may
+    be the user's, so it stays even when it dangles. ``expected`` narrows what
+    counts as present for a step that links files, which would otherwise keep a
+    link to a directory that appeared where its file belonged.
+
+    Raises:
+        SymlinkFlagError: When clearing a stale link's flag is refused.
+    """
+    for link in sorted(directory.iterdir()):
+        if not link.is_symlink() or link.name in skips:
+            continue
+        target = link.readlink()
+        if not any(
+            target.parent == source.directory and target.name.endswith(source.suffix)
+            for source in sources
+        ):
+            continue
+        if target.exists() or target.is_symlink():
+            if expected is None or expected(target):
+                continue
+        unprotect_symlink(context, link)
+        link.unlink()
+        report(f"removed stale symlink for {link.name} (source removed)")
 
 
 def seed_writable_symlink(target: Path, repo_relative: str, host: str) -> None:

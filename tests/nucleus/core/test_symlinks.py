@@ -513,3 +513,251 @@ def test_ensure_symlink_refuses_to_clobber_a_real_file(tmp_path: Path) -> None:
         symlinks.ensure_symlink("VS Code", tmp_path / "source", link)
 
     assert link.read_text(encoding="utf-8") == "real"
+
+
+def _overlay(tmp_path: Path) -> tuple[Path, Path]:
+    """Return an overlay root holding two first-level entries, and a link target."""
+    root = tmp_path / "repo"
+    overlay = root / "src" / "users" / "default" / "agents"
+    (overlay / "agents").mkdir(parents=True)
+    (overlay / "instructions").mkdir()
+    (overlay / "settings.json").write_text("{}", encoding="utf-8")
+    return root, tmp_path / "target"
+
+
+def test_converge_overlay_links_links_each_entry_the_skips_do_not_name(
+    tmp_path: Path,
+) -> None:
+    """Every overlay entry becomes one link, and a skipped name stays absent."""
+    root, target = _overlay(tmp_path)
+    target.mkdir()
+    reported: list[str] = []
+
+    symlinks.converge_overlay_links(
+        "agents",
+        target,
+        user="test-user",
+        config="agents",
+        root=root,
+        advice="merge and remove it",
+        directories_only=True,
+        skips=frozenset({"settings.json"}),
+        report=reported.append,
+    )
+
+    assert (target / "agents").readlink() == root / "src/users/default/agents/agents"
+    assert (target / "instructions").is_symlink()
+    assert not (target / "settings.json").exists()
+    assert sorted(reported) == sorted(
+        [
+            f"linked {target / 'agents'} -> {root / 'src/users/default/agents/agents'}",
+            f"linked {target / 'instructions'} -> "
+            f"{root / 'src/users/default/agents/instructions'}",
+        ]
+    )
+
+
+def test_converge_overlay_links_links_a_file_only_when_directories_are_not_required(
+    tmp_path: Path,
+) -> None:
+    """A config whose first-level files another step deploys keeps them unlinked."""
+    root, target = _overlay(tmp_path)
+    target.mkdir()
+
+    symlinks.converge_overlay_links(
+        "agents",
+        target,
+        user="test-user",
+        config="agents",
+        root=root,
+        advice="merge and remove it",
+        directories_only=False,
+        skips=frozenset(),
+        report=lambda line: None,
+    )
+
+    assert (target / "settings.json").is_symlink()
+
+    target = tmp_path / "second"
+    target.mkdir()
+    symlinks.converge_overlay_links(
+        "agents",
+        target,
+        user="test-user",
+        config="agents",
+        root=root,
+        advice="merge and remove it",
+        directories_only=True,
+        skips=frozenset(),
+        report=lambda line: None,
+    )
+
+    assert (target / "agents").is_symlink()
+    assert not (target / "settings.json").is_symlink()
+
+
+def test_converge_overlay_links_reports_nothing_on_the_second_run(
+    tmp_path: Path,
+) -> None:
+    """A converged set is left alone, so a repeated pass writes and reports nothing."""
+    root, target = _overlay(tmp_path)
+    target.mkdir()
+    symlinks.converge_overlay_links(
+        "agents",
+        target,
+        user="test-user",
+        config="agents",
+        root=root,
+        advice="merge and remove it",
+        directories_only=True,
+        skips=frozenset({"settings.json"}),
+        report=lambda line: None,
+    )
+    reported: list[str] = []
+
+    symlinks.converge_overlay_links(
+        "agents",
+        target,
+        user="test-user",
+        config="agents",
+        root=root,
+        advice="merge and remove it",
+        directories_only=True,
+        skips=frozenset({"settings.json"}),
+        report=reported.append,
+    )
+
+    assert reported == []
+
+
+def test_converge_overlay_links_unprotects_before_replacing_and_protects_after(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A wrong target is cleared, replaced, and hardened in that order."""
+    calls: list[tuple[str, ...]] = []
+    monkeypatch.setattr(symlinks.sys, "platform", "darwin")
+    monkeypatch.setattr(symlinks.process, "run", _recorder(calls, ok=True))
+    root, target = _overlay(tmp_path)
+    target.mkdir()
+    link = target / "agents"
+    link.symlink_to(tmp_path / "old")
+
+    symlinks.converge_overlay_links(
+        "agents",
+        target,
+        user="test-user",
+        config="agents",
+        root=root,
+        advice="merge and remove it",
+        directories_only=True,
+        skips=frozenset({"instructions"}),
+        report=lambda line: None,
+    )
+
+    assert link.readlink() == root / "src/users/default/agents/agents"
+    assert calls == [
+        ("/usr/bin/chflags", "-h", "nouchg", str(link)),
+        ("/usr/bin/chflags", "-h", "uchg", str(link)),
+    ]
+
+
+def test_remove_stale_links_drops_a_dangling_managed_link_and_reports_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A link into an overlay entry that is gone is cleared, removed, and named."""
+    calls: list[tuple[str, ...]] = []
+    monkeypatch.setattr(symlinks.sys, "platform", "darwin")
+    monkeypatch.setattr(symlinks.process, "run", _recorder(calls, ok=True))
+    source = tmp_path / "overlay"
+    source.mkdir()
+    directory = tmp_path / "home"
+    directory.mkdir()
+    stale = directory / "skills"
+    stale.symlink_to(source / "skills")
+    reported: list[str] = []
+
+    symlinks.remove_stale_links(
+        "agents",
+        directory,
+        sources=(symlinks.ManagedLinkSource(source),),
+        skips=frozenset(),
+        report=reported.append,
+    )
+
+    assert not stale.is_symlink()
+    assert reported == ["removed stale symlink for skills (source removed)"]
+    assert calls == [("/usr/bin/chflags", "-h", "nouchg", str(stale))]
+
+
+def test_remove_stale_links_leaves_a_dangling_link_outside_its_sources(
+    tmp_path: Path,
+) -> None:
+    """A broken link the user made is not this step's to remove."""
+    source = tmp_path / "overlay"
+    source.mkdir()
+    directory = tmp_path / "home"
+    directory.mkdir()
+    foreign = directory / "elsewhere"
+    foreign.symlink_to(tmp_path / "gone")
+    reported: list[str] = []
+
+    symlinks.remove_stale_links(
+        "agents",
+        directory,
+        sources=(symlinks.ManagedLinkSource(source),),
+        skips=frozenset(),
+        report=reported.append,
+    )
+
+    assert foreign.is_symlink()
+    assert reported == []
+
+
+def test_remove_stale_links_honours_the_suffix_and_the_skips(tmp_path: Path) -> None:
+    """Only the target names a step owns are swept, and a skip is never swept."""
+    source = tmp_path / "shared"
+    source.mkdir()
+    (source / "one.instructions.md").write_text("x", encoding="utf-8")
+    directory = tmp_path / "home"
+    directory.mkdir()
+    skipped = directory / "skipped.mdc"
+    skipped.symlink_to(source / "skipped.instructions.md")
+    other = directory / "other.mdc"
+    other.symlink_to(source / "other.prompt.md")
+    stale = directory / "one.mdc"
+    stale.symlink_to(source / "gone.instructions.md")
+
+    symlinks.remove_stale_links(
+        "cursor",
+        directory,
+        sources=(symlinks.ManagedLinkSource(source, ".instructions.md"),),
+        skips=frozenset({"skipped.mdc"}),
+        report=lambda line: None,
+    )
+
+    assert skipped.is_symlink()
+    assert other.is_symlink()
+    assert not stale.is_symlink()
+
+
+def test_remove_stale_links_removes_a_target_that_fails_the_expected_kind(
+    tmp_path: Path,
+) -> None:
+    """A mapped bridge expects a file, so a directory at its name is stale."""
+    source = tmp_path / "shared"
+    (source / "one.instructions.md").mkdir(parents=True)
+    directory = tmp_path / "home"
+    directory.mkdir()
+    link = directory / "one.mdc"
+    link.symlink_to(source / "one.instructions.md")
+
+    symlinks.remove_stale_links(
+        "cursor",
+        directory,
+        sources=(symlinks.ManagedLinkSource(source, ".instructions.md"),),
+        skips=frozenset(),
+        report=lambda line: None,
+        expected=Path.is_file,
+    )
+
+    assert not link.is_symlink()
