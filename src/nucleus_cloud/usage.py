@@ -13,7 +13,7 @@ from typing import TextIO
 __all__ = ("TEXT", "write")
 
 """The usage text, exactly as ``scripts/cloud.sh`` printed it."""
-TEXT = """usage: nucleus cloud setup|reset|sync|status|restart [options] | --list-replicas
+TEXT = """usage: nucleus cloud setup|reset|sync|status|restart|provision-directories [options] | --list-replicas
   setup    Verify/create rclone remotes, validate credentials, sync display
            names, and optionally run nucleus apply.
   reset    Remove local replica data and rclone cache (local-only).
@@ -22,6 +22,10 @@ TEXT = """usage: nucleus cloud setup|reset|sync|status|restart [options] | --lis
            last 20 lines of each mount's log.
   restart  Stop the rclone process for each mount; the platform manager
            remounts it within 30 seconds.
+  provision-directories <mounts-json> <replicas-json> <svc-command>...
+           Create each enabled mount and replica directory, link the iCloud
+           replica to native CloudDocs storage, and report a blocked mount with
+           its recorded remedy. Runs as the activation step before any mount.
 
   setup options:
     --apply|--no-apply  Run nucleus apply to converge cloud mount services

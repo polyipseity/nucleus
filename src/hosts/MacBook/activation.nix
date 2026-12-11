@@ -144,7 +144,7 @@ in
 
     # WHY imperative: Home Manager orders activation alphabetically, not by
     # dependency, so this must run after the root symlinks resolve.
-    "${activationBundle}/src/scripts/services/log-dirs-init.sh" \
+    "${nucleusApps.nucleus-logs}/bin/nucleus-logs" provision-tree \
       "${config.nucleus.logging.systemLogDir}" \
       "${builtins.toString systemLogDirs}" \
       "${builtins.toString userLogDirsWithReplicas}" \

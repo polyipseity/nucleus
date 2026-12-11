@@ -284,8 +284,6 @@ let
     else
       "12:00:00";
 
-  activationBundle = pkgs.callPackage ./lib/script-tree.nix { };
-
 in
 {
   options.nucleus.cloudDrives = {
@@ -333,8 +331,7 @@ in
 
       {
         home.activation.cloudDrivesSetup = lib.hm.dag.entryAfter [ "writeBoundary" "setupLaunchAgents" ] ''
-          "${activationBundle}/src/scripts/services/cloud-drives-setup.sh" \
-            "${pkgs.jq}/bin/jq" \
+          "${nucleusApps.nucleus-cloud}/bin/nucleus-cloud" provision-directories \
             '${
               builtins.toJSON (
                 map (m: {
@@ -372,7 +369,7 @@ in
         home.activation.resetServiceHealth =
           lib.hm.dag.entryBetween [ "setupLaunchAgents" ] [ "linkGeneration" ]
             ''
-              "${activationBundle}/src/scripts/services/reset-service-health.sh"
+              "${nucleusApps.nucleus-svc}/bin/nucleus-svc" reset-health
             '';
       }
 

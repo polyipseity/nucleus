@@ -8,9 +8,10 @@ status that ``scripts/logs.sh``, ``log-gc.sh``, and ``nucleus-gc`` observe.
 
 import os
 import sys
+from pathlib import Path
 
 from nucleus import Invocation
-from nucleus_logs import console, context, events, options, rotation, store
+from nucleus_logs import console, context, events, options, rotation, store, tree
 from nucleus_logs.options import Options
 
 """Public API of this module."""
@@ -23,6 +24,10 @@ _USAGE = """usage: nucleus logs <subcommand> [options] | --list-logs [--scope <u
   expire [--scope <user|system>]         Delete archives older than the expiry.
   gc [--scope <user|system>]             Rotate, then expire.
   label <id> <verdict> [options]         Append a kind=label event (verdict: correct, false-allow, false-deny).
+  provision-tree <system-root> <system-subdirs> <user-subdirs> <chown-subdirs>
+                 [<user-root> [<user-home> [<owner>]]]
+                                         Create the log tree an activation needs before
+                                         any service starts, and chown the user tree.
   rotate [--scope <user|system>]         Rotate logs larger than the size limit.
   show <log-name> [options]              Print matching events, oldest first.
   stats [--scope <user|system>]          Count events, bytes, and archives per log.
@@ -47,11 +52,23 @@ _USAGE = """usage: nucleus logs <subcommand> [options] | --list-logs [--scope <u
 
 """The subcommand words the shell dispatched before parsing any flag."""
 _SUBCOMMANDS = frozenset(
-    {"append", "expire", "gc", "label", "rotate", "show", "stats", "tail"}
+    {
+        "append",
+        "expire",
+        "gc",
+        "label",
+        "provision-tree",
+        "rotate",
+        "show",
+        "stats",
+        "tail",
+    }
 )
 
 """The subcommand summary the missing-word and unknown-word errors carry."""
-_SUBCOMMAND_LIST = "append, expire, gc, label, rotate, show, stats, tail"
+_SUBCOMMAND_LIST = (
+    "append, expire, gc, label, provision-tree, rotate, show, stats, tail"
+)
 
 """The retention ``nucleus logs`` and ``nucleus-gc`` fall back to.
 
@@ -106,7 +123,40 @@ def _dispatch(invocation: Invocation) -> int:
     # WHY here as well as after the parse: a scope that came before the
     # subcommand must fail even for a group that never reads it.
     _require_scope(scope)
+    if action == "provision-tree":
+        tree.provision(_tree(arguments[1:]))
+        return 0
     return _run(action, _parse(action, arguments[1:], scope))
+
+
+def _tree(arguments: tuple[str, ...]) -> tree.Tree:
+    """Return the log tree the host activation declared on the line.
+
+    Four arguments are always present and the last three are optional, which is
+    the shape both host activation scripts write: macOS names no owner because
+    the console session supplies it, and NixOS names both because its activation
+    runs as root with no console user to infer from.
+
+    Raises:
+        LogsError: When the line does not carry four to seven arguments.
+    """
+    if not 4 <= len(arguments) <= 7:
+        _usage_error(
+            "provision-tree needs <system-root> <system-subdirs> <user-subdirs> "
+            "<chown-subdirs> [<user-root> [<user-home> [<owner>]]]"
+        )
+    padded = (*arguments, "", "", "")
+    system_root, system_subdirs, user_subdirs, chown_subdirs = padded[:4]
+    user_root, user_home, owner = padded[4:7]
+    return tree.Tree(
+        system_root=Path(system_root) if system_root else None,
+        system_subdirs=tuple(system_subdirs.split()),
+        user_subdirs=tuple(user_subdirs.split()),
+        chown_subdirs=tuple(chown_subdirs.split()),
+        user_root=user_root,
+        user_home=user_home,
+        owner=owner,
+    )
 
 
 def _parse(action: str, arguments: tuple[str, ...], scope: str) -> Options:

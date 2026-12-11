@@ -248,7 +248,7 @@ test_bundled_bash_shebang_pinning() {
   fi
 
   # Named samples from each bundle (executable entry scripts).
-  script="$out/src/scripts/services/log-dirs-init.sh"
+  script="$out/src/scripts/install-prek-hooks.sh"
   if [ -f "$script" ]; then
     first=$(sed -n '1p' "$script")
     case "$first" in

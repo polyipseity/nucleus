@@ -38,7 +38,7 @@ from nucleus_windows import host_services
 __all__ = ("main",)
 
 """The usage text, byte-identical to the text the shell entry point printed."""
-_USAGE = """usage: nucleus svc list|status|start|stop|restart|enable|disable|unblock|verify|endpoint|logs|log-paths|log-config [service...] [options]
+_USAGE = """usage: nucleus svc list|status|start|stop|restart|enable|disable|unblock|verify|endpoint|logs|log-paths|log-config|reset-health [service...] [options]
   list [service...]                 List services with status (instance ids included).
   status [service...]               Show status of specified services (all if omitted).
   --user                            Show only user-domain services (no sudo needed).
@@ -48,6 +48,7 @@ _USAGE = """usage: nucleus svc list|status|start|stop|restart|enable|disable|unb
   restart <service>                 Restart a service, repairing a blocked cloud mount first if needed.
   enable <service>                  Enable auto-start.
   disable <service>                 Disable auto-start.
+  reset-health                      Wipe every health record; the watchdog recreates them. Runs at apply time, before the agents start.
   unblock <service...>              Clear blocked/restart health state for services.
   health <verb> ...                 Read or write one health record (verbs:
                                     clear, field, is-blocked, set-blocked,

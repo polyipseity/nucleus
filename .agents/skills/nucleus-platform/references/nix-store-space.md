@@ -1,7 +1,7 @@
 ---
 description: "Use when changing Nix store policy, GC thresholds, script bundling, or store-space audits in nucleus. Documents rejected approaches, host filesystem limits, bundleDefault policy, and GC semantics."
 name: "Nix Store Space"
-applyTo: "src/modules/posix/base.nix, src/modules/configs/nix/**, src/flake.nix, src/modules/lib/script-tree.nix, src/modules/lib/gc-options.nix, scripts/gc.sh, src/scripts/cleanup-nix-build-artifacts.sh, src/scripts/services/duperemove-store.sh, src/scripts/services/nix-store-gc.sh"
+applyTo: "src/modules/posix/base.nix, src/modules/configs/nix/**, src/flake.nix, src/modules/lib/script-tree.nix, src/modules/lib/gc-options.nix, scripts/gc.sh, src/scripts/cleanup-nix-build-artifacts.sh, src/scripts/services/nix-store-gc.sh, src/nucleus_gc/nixgc.py"
 ---
 
 # Nix store space policy
@@ -24,7 +24,7 @@ Host `/nix`: MacBook is the APFS volume (Determinate). NixOS is Btrfs `@nix` ([`
 
 `compress-force=zstd` on `@` and `@nix` forces on substituted paths ([nix#3550](https://github.com/NixOS/nix/issues/3550)), so `df` and `du` under-report. Measure with `compsize` or `btdu`.
 
-NixOS runs `duperemove` weekly over `/nix/store` from `gc-weekly` through `gc.sh` into [`duperemove-store.sh`](src/scripts/services/duperemove-store.sh) with `--hashfile=/var/lib/duperemove/hashfile`. `nucleus-gc --no-duperemove-gc` opts out.
+NixOS runs `duperemove` weekly over `/nix/store` from `gc-weekly` through `gc.sh` into `nixgc.duperemove` in [`nixgc.py`](src/nucleus_gc/nixgc.py) with `--hashfile=/var/lib/duperemove/hashfile`. `nucleus-gc --no-duperemove-gc` opts out.
 
 ## `$out` layout and runtime copies
 

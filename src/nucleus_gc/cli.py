@@ -262,7 +262,7 @@ def _pipeline(flags: Options, arguments: Sequence[str]) -> int:
                 )
                 failures.append(f"nix-collect-garbage (expiry={schedule.nix_expiry})")
     if root_scheduler and flags.duperemove_gc:
-        status = nixgc.duperemove(root, dry_run=flags.dry_run)
+        status = nixgc.duperemove(dry_run=flags.dry_run)
         if status:
             console.warn(f"duperemove-store exited {status}")
             failures.append("duperemove-store")

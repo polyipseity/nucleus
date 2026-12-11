@@ -62,6 +62,6 @@ Proof the gateway with `systemctl --user status hermes-agent` and `hermes --prof
 
 Proof a harness approval: trigger a tool call that reaches the gate, run `/harness status` in a Hermes session, answer with `/harness approve <id>` or `/harness deny <id>`, keep the decision output, and read the event with `nucleus-logs show harness --json`.
 
-If apply fails on `/nix`, collect evidence before choosing a fix: `bash src/scripts/diagnostics/collect-apply-failure.sh <output-file>`. Keep the written decision on the store-lock holder. Nothing reclaims the store automatically.
+If apply fails on `/nix`, collect evidence before choosing a fix: `nucleus-apply diagnostics <output-file>`. Keep the written decision on the store-lock holder. Nothing reclaims the store automatically.
 
 The rules behind those switches and the `/harness` commands are in `.agents/instructions/agents-and-skills.instructions.md`.

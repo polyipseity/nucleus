@@ -46,8 +46,6 @@ let
   # without NUCLEUS_REPO_ROOT, like the macOS launchd watchdog.
   servicesJson = import ../../modules/lib/services-json-path.nix { };
 
-  activationBundle = pkgs.callPackage ../../modules/lib/script-tree.nix { };
-
   nucleusRoots = import ../../modules/lib/nucleus-roots.nix { inherit lib pkgs; };
   userHome = config.users.users.${username}.home;
   userGroup = config.users.users.${username}.group;
@@ -72,7 +70,7 @@ in
 
   # nixosNucleusRootSymlinks
   # Create the physical conventional dirs plus root->conventional symlinks
-  # BEFORE log-dirs-init, so `mkdir -p <root>/logs` resolves through the symlink
+  # BEFORE the log-dirs step, so `mkdir -p <root>/logs` resolves through the symlink
   # into the physical target (e.g. /var/log/nucleus).  Also creates the ~/.nucleus
   # hub for the managed user.  Only activation creates these; services reference
   # root paths only.  All nucleus config lives in the USER root
@@ -97,7 +95,7 @@ in
   # /var/lib/nucleus/logs/) and StateDirectory creates under /var/lib/ but cannot
   # make nested paths like nucleus/logs/<subdir>.
   system.activationScripts.nixosEnsureLogDirs = lib.mkAfter ''
-    "${activationBundle}/src/scripts/services/log-dirs-init.sh" \
+    "${nucleusApps.nucleus-logs}/bin/nucleus-logs" provision-tree \
       "${config.nucleus.logging.systemLogDir}" \
       "${builtins.toString linuxSystemLogDirs}" \
       "${builtins.toString linuxUserLogDirs}" \

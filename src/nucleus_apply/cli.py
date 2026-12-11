@@ -21,6 +21,7 @@ from nucleus.core import jsonio, output, process, stream
 from nucleus.core.output import Level
 from nucleus_apply import (
     console,
+    diagnostics,
     env,
     gates,
     health,
@@ -62,6 +63,13 @@ Subcommands:
                                                   enable or disable the Nix store baseline report
                             -h, --help            show this help
   audit-store               Report Nix store baseline.
+  diagnostics <output-file> [failure-message-file]
+                            Collect the evidence for a failed apply into
+                            <output-file>: the nix version and caching keys, the
+                            effective config files, the failing derivation from
+                            the captured message, the newest deriver from the
+                            eval-cache database, the eval-cache listing, and the
+                            process list. Reads nothing and changes nothing.
 
 Apply options:
   --ai-sync|--no-ai-sync
@@ -154,6 +162,12 @@ class _Interrupted(Exception):
 def main(invocation: Invocation) -> int:
     """Run ``nucleus apply`` and return its exit code, never raising for a caller mistake."""
     try:
+        # WHY before the apply pre-flight: the evidence collector exists for a
+        # failed apply, so it has to run in whatever context that failure left,
+        # root included. It reads and writes one report file and changes nothing,
+        # and the pre-flight's git assumptions do not hold there.
+        if invocation.args[:1] == ("diagnostics",):
+            return diagnostics.run(invocation.args[1:])
         preflight.ensure_not_root()
         root = env.repository_root()
         os.environ["NUCLEUS_REPO_ROOT"] = str(root)

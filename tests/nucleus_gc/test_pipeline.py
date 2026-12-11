@@ -183,7 +183,7 @@ def test_root_scheduler_runs_duperemove_then_the_user_pass(
     monkeypatch.setenv("NUCLEUS_USERNAME", "admin")
     order: list[str] = []
     monkeypatch.setattr(
-        nixgc, "duperemove", lambda _root, *, dry_run: order.append("duperemove") or 0
+        nixgc, "duperemove", lambda *, dry_run: order.append("duperemove") or 0
     )
 
     def dispatch(_root: object, _arguments: object) -> int:
@@ -205,7 +205,7 @@ def test_root_scheduler_aborts_when_the_user_pass_fails(
     """A failed dispatched pass ends the run with that status and no done line."""
     monkeypatch.setattr(context, "is_root", lambda: True)
     monkeypatch.setenv("NUCLEUS_USERNAME", "admin")
-    monkeypatch.setattr(nixgc, "duperemove", lambda _root, *, dry_run: 0)
+    monkeypatch.setattr(nixgc, "duperemove", lambda *, dry_run: 0)
     monkeypatch.setattr(cli, "_dispatch_user", lambda _root, _arguments: 5)
     arguments = tuple(token for token in DISABLE if token != "--no-duperemove-gc")
     assert _run(*arguments) == 5
@@ -342,7 +342,7 @@ def test_duperemove_failure_is_summarised(
     """A failed weekly deduplication is a failed step, not an abort."""
     monkeypatch.setattr(context, "is_root", lambda: True)
     monkeypatch.setenv("NUCLEUS_USERNAME", "admin")
-    monkeypatch.setattr(nixgc, "duperemove", lambda _root, *, dry_run: 1)
+    monkeypatch.setattr(nixgc, "duperemove", lambda *, dry_run: 1)
     monkeypatch.setattr(cli, "_dispatch_user", lambda _root, _arguments: 0)
     arguments = tuple(token for token in DISABLE if token != "--no-duperemove-gc")
     assert _run(*arguments) == 1

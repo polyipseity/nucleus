@@ -15,7 +15,8 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import TextIO
 
-from nucleus.core import process
+from nucleus.core import fs, process
+from nucleus.core.platform_ import Host, current_host
 from nucleus_gc import console, context, runner
 
 """Public API of this module."""
@@ -44,6 +45,15 @@ _SIGTERM = 15
 
 """The forced signal number, which ends everything the deadline caught."""
 _SIGKILL = 9
+
+"""The command label the retired ``duperemove-store.sh`` derived from its filename."""
+_DUPEREMOVE_LABEL = "duperemove-store"
+
+"""The hash database a repeated duperemove run extends instead of rebuilding."""
+_HASHFILE = Path("/var/lib/duperemove/hashfile")
+
+"""The store tree the weekly deduplication walks."""
+_STORE = Path("/nix/store")
 
 
 def collect_garbage(expiry: str) -> int:
@@ -130,25 +140,67 @@ def expire_generations(
     return 0
 
 
-def duperemove(root: Path, *, dry_run: bool) -> int:
-    """Run the btrfs deduplication helper after a successful collection.
+def duperemove(*, dry_run: bool) -> int:
+    """Deduplicate ``/nix/store`` in blocks, on the hosts that can.
 
-    Applicability belongs to ``duperemove-store.sh``: it exits 0 on a non-Linux
-    host, a missing ``/nix/store``, and a non-btrfs filesystem, and hard-errors
-    only on a btrfs host without the binary. Gating here would report a false
-    "unavailable" on every macOS run.
+    Applicability is decided here and nowhere else: a non-Linux host, a host with
+    no ``/nix/store``, and a store on any filesystem but btrfs are all "not
+    applicable" and exit 0, so a macOS or tmpfs run never reports a false
+    failure. A btrfs store without an executable duperemove is the one real
+    error, because there the weekly pass is expected to deduplicate.
+
+    WHY the filesystem comes from ``findmnt``: the shell probe read the mount
+    table the running host provides, and this process inherits the scheduler's
+    PATH, so no second copy of the mountinfo grammar lives here. A probe that
+    cannot run reads as undeterminable and skips, exactly as the shell's
+    ``|| exit 0`` did.
+
+    WHY the hashfile: duperemove is incremental only through it, so a weekly run
+    that reused nothing would rescan the whole store.
+
+    The shell derived its label from its own filename and honoured a caller's
+    ``NUCLEUS_OUTPUT_LABEL``; the label is named here, so neither exists.
+
+    Returns the child's status, so a failed pass fails the GC step.
     """
-    script = root / "src" / "scripts" / "services" / "duperemove-store.sh"
-    if not script.is_file():
-        console.error_line(f"duperemove-store.sh not found at {script}")
+    if current_host() is not Host.LINUX:
+        return 0
+    if not _STORE.is_dir():
+        return 0
+    if _filesystem(_STORE) != "btrfs":
+        return 0
+    binary = shutil.which("duperemove")
+    if binary is None:
+        console.error_line(
+            "duperemove is required on btrfs NixOS hosts but is not executable at "
+            f"{process.executable('duperemove')}",
+            label=_DUPEREMOVE_LABEL,
+        )
         return 1
-    # WHY the empty fallback: the helper owns applicability, and an empty value is
-    # "no binary found here", which it reports in its own words.
-    binary = shutil.which("duperemove") or ""
+    if dry_run:
+        console.dry_run(
+            f"would run duperemove -dr --hashfile={_HASHFILE} {_STORE}",
+            label=_DUPEREMOVE_LABEL,
+        )
+        return 0
+    fs.ensure_dir(_HASHFILE.parent)
+    console.say(f"running duperemove on {_STORE}", label=_DUPEREMOVE_LABEL)
     return runner.forward(
-        (str(script), binary),
-        env={**os.environ, "NUCLEUS_GC_DRY_RUN": "true" if dry_run else "false"},
+        (binary, "-dr", f"--hashfile={_HASHFILE}", str(_STORE)),
     )
+
+
+def _filesystem(path: Path) -> str:
+    """Return the filesystem type ``path`` is on, or ``""`` when it is undeterminable."""
+    try:
+        completed = process.run(
+            ("findmnt", "-n", "-o", "FSTYPE", "-T", str(path)), check=False
+        )
+    except OSError:
+        return ""
+    if not completed.ok:
+        return ""
+    return completed.stdout.strip()
 
 
 class _Waiting:

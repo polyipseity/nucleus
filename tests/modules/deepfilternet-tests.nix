@@ -54,7 +54,8 @@ let
   homeImportsDeepfilternet = lib.hasInfix "./deepfilternet.nix" homeNixText;
 
   deepfilternetModuleExists = hasPath "src/modules/deepfilternet.nix";
-  deepfilternetFetchScriptExists = hasPath "src/scripts/ai/fetch-deepfilternet-models.sh";
+  deepfilternetModuleText = readRepo "src/modules/deepfilternet.nix";
+  deepfilternetDeploysViaUtils = lib.hasInfix "artifacts deploy-models" deepfilternetModuleText;
 
   syncPs1Exists = hasPath "src/nucleus_windows/artifacts.py";
   applyText = readRepo "src/nucleus_windows/apply.py";
@@ -67,7 +68,7 @@ let
     (assert' schemaRequiresSection "lockfile schema must require the deepfilternet section")
     (assert' deepfilternetModuleExists "src/modules/deepfilternet.nix must exist")
     (assert' homeImportsDeepfilternet "src/modules/home.nix must import ./deepfilternet.nix")
-    (assert' deepfilternetFetchScriptExists "src/scripts/ai/fetch-deepfilternet-models.sh must exist")
+    (assert' deepfilternetDeploysViaUtils "src/modules/deepfilternet.nix must deploy the weights through nucleus-utils artifacts deploy-models")
     (assert' syncPs1Exists "src/nucleus_windows/artifacts.py must exist")
     (assert' applyDotSourcesSync "the Windows apply must call the artifacts step for the deepfilternet section")
   ]

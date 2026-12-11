@@ -33,6 +33,13 @@ Subcommands:
                                                   enable or disable the Nix store baseline report
                             -h, --help            show this help
   audit-store               Report Nix store baseline.
+  diagnostics <output-file> [failure-message-file]
+                            Collect the evidence for a failed apply into
+                            <output-file>: the nix version and caching keys, the
+                            effective config files, the failing derivation from
+                            the captured message, the newest deriver from the
+                            eval-cache database, the eval-cache listing, and the
+                            process list. Reads nothing and changes nothing.
 
 Apply options:
   --ai-sync|--no-ai-sync

@@ -77,8 +77,8 @@ def test_missing_subcommand_prints_the_usage(
     captured = capsys.readouterr()
     assert captured.out == ""
     assert captured.err == (
-        "logs: error: missing subcommand (append, expire, gc, label, rotate, show, "
-        "stats, tail)\n" + cli._USAGE
+        "logs: error: missing subcommand (append, expire, gc, label, "
+        "provision-tree, rotate, show, stats, tail)\n" + cli._USAGE
     )
 
 
@@ -90,7 +90,7 @@ def test_unknown_subcommand_prints_the_usage(
     captured = capsys.readouterr()
     assert captured.err == (
         "logs: error: unknown subcommand 'frobnicate' (append, expire, gc, label, "
-        "rotate, show, stats, tail)\n" + cli._USAGE
+        "provision-tree, rotate, show, stats, tail)\n" + cli._USAGE
     )
 
 

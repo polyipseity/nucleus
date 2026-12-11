@@ -45,11 +45,11 @@ def _running_agent(runner: Runner) -> None:
 def test_help_prints_the_shell_text_and_exits_zero(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """``--help`` prints the 42-line contract with no registry read."""
+    """``--help`` prints the 43-line contract with no registry read."""
     assert _run("--help") == 0
     captured = capsys.readouterr()
     assert captured.out.startswith("usage: nucleus svc list|status|")
-    assert len(captured.out.splitlines()) == 42
+    assert len(captured.out.splitlines()) == 43
     assert captured.err == ""
     assert _run("-h") == 0
     assert capsys.readouterr().out.startswith("usage: nucleus svc ")

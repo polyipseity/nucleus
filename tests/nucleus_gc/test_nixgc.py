@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from nucleus.core import process
+from nucleus.core.platform_ import Host
 from nucleus_gc import console, nixgc
 
 """Public API of this test module (empty)."""
@@ -307,27 +308,83 @@ def test_expire_generations_stops_at_the_first_failure(
     assert len(calls) == 1
 
 
-def test_duperemove_requires_the_helper(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """A checkout without the helper reports it and fails the step."""
-    assert nixgc.duperemove(tmp_path, dry_run=False) == 1
-    assert "duperemove-store.sh not found" in capsys.readouterr().err
-
-
-@pytest.mark.parametrize(("dry_run", "value"), ((False, "false"), (True, "true")))
-def test_duperemove_delegates_applicability(
+def _btrfs_host(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
-    dry_run: bool,
-    value: str,
+    *,
+    filesystem: str = "btrfs",
+    binary: str | None = "/bin/duperemove",
+) -> Path:
+    """Bind a Linux host with a store under ``tmp_path`` and return its hashfile."""
+    store = tmp_path / "store"
+    store.mkdir()
+    hashfile = tmp_path / "duperemove" / "hashfile"
+    monkeypatch.setattr(nixgc, "current_host", lambda: Host.LINUX)
+    monkeypatch.setattr(nixgc, "_STORE", store)
+    monkeypatch.setattr(nixgc, "_HASHFILE", hashfile)
+    monkeypatch.setattr(nixgc, "_filesystem", lambda _path: filesystem)
+    monkeypatch.setattr(nixgc.shutil, "which", lambda _name: binary)
+    return hashfile
+
+
+def test_duperemove_skips_every_host_it_cannot_deduplicate(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The helper decides applicability; the command only passes the mode."""
-    script = tmp_path / "src" / "scripts" / "services" / "duperemove-store.sh"
-    script.parent.mkdir(parents=True)
-    script.write_text("")
-    monkeypatch.setattr(nixgc.shutil, "which", lambda _name: "/bin/duperemove")
-    recorded: list[tuple[tuple[str, ...], dict[str, str]]] = []
+    """A non-Linux host is not applicable rather than a failure."""
+    monkeypatch.setattr(nixgc, "current_host", lambda: Host.MACOS)
+    assert nixgc.duperemove(dry_run=False) == 0
+    assert capsys.readouterr().out == ""
+
+
+def test_duperemove_skips_a_store_that_is_not_btrfs(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A store on any other filesystem has nothing to deduplicate."""
+    _btrfs_host(monkeypatch, tmp_path, filesystem="ext4")
+    assert nixgc.duperemove(dry_run=False) == 0
+    assert capsys.readouterr().out == ""
+
+
+def test_duperemove_skips_a_store_it_cannot_inspect(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An undeterminable filesystem is not applicable, not a failure."""
+    _btrfs_host(monkeypatch, tmp_path, filesystem="")
+    assert nixgc.duperemove(dry_run=False) == 0
+    assert capsys.readouterr().out == ""
+
+
+def test_duperemove_skips_a_host_without_a_store(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """No store means no deduplication, whatever the filesystem would be."""
+    _btrfs_host(monkeypatch, tmp_path)
+    monkeypatch.setattr(nixgc, "_STORE", tmp_path / "absent")
+    assert nixgc.duperemove(dry_run=False) == 0
+    assert capsys.readouterr().out == ""
+
+
+def test_a_btrfs_store_without_the_binary_is_an_error(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The weekly pass is expected to deduplicate, so a missing binary fails it."""
+    _btrfs_host(monkeypatch, tmp_path, binary=None)
+    assert nixgc.duperemove(dry_run=False) == 1
+    assert "not executable at duperemove" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(("dry_run", "runs"), ((True, False), (False, True)))
+def test_duperemove_dry_run_reports_instead_of_running(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    dry_run: bool,
+    runs: bool,
+) -> None:
+    """A dry run names the exact command and spawns nothing."""
+    hashfile = _btrfs_host(monkeypatch, tmp_path)
+    store = tmp_path / "store"
+    recorded: list[tuple[str, ...]] = []
 
     def forward(
         argv: tuple[str, ...],
@@ -335,15 +392,25 @@ def test_duperemove_delegates_applicability(
         cwd: Path | None = None,
         env: dict[str, str] | None = None,
     ) -> int:
-        """Stand in for the real child and record the call."""
-        recorded.append((argv, env or {}))
+        """Stand in for the child and record its argv."""
+        recorded.append(argv)
         return 0
 
     monkeypatch.setattr(nixgc.runner, "forward", forward)
-    assert nixgc.duperemove(tmp_path, dry_run=dry_run) == 0
-    argv, environment = recorded[0]
-    assert argv == (str(script), "/bin/duperemove")
-    assert environment["NUCLEUS_GC_DRY_RUN"] == value
+    assert nixgc.duperemove(dry_run=dry_run) == 0
+    out = capsys.readouterr().out
+    if runs:
+        assert recorded == [
+            ("/bin/duperemove", "-dr", f"--hashfile={hashfile}", str(store))
+        ]
+        assert hashfile.parent.is_dir()
+        assert out == f"duperemove-store: running duperemove on {store}\n"
+    else:
+        assert recorded == []
+        assert out == (
+            "duperemove-store: [dry-run] would run duperemove -dr "
+            f"--hashfile={hashfile} {store}\n"
+        )
 
 
 @pytest.mark.parametrize(

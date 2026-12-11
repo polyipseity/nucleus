@@ -13,6 +13,7 @@ from nucleus import Invocation
 from nucleus_cloud import (
     console,
     context,
+    directories,
     registry,
     reset,
     setup,
@@ -50,6 +51,8 @@ def _run(invocation: Invocation) -> int:
             return setup.run(rest)
         case "reset":
             return reset.run(rest)
+        case "provision-directories":
+            return _provision_directories(rest)
         case "sync":
             return sync.run(rest)
         case "status":
@@ -58,6 +61,28 @@ def _run(invocation: Invocation) -> int:
             return status.restart(rest)
         case _:
             console.error(f"unsupported subcommand '{action}'", show_usage=True)
+
+
+def _provision_directories(arguments: Sequence[str]) -> int:
+    """Create each mount and replica directory from the two documents Nix builds.
+
+    The trailing ``<svc-command>...`` is the ``nucleus-svc`` argv the caller owns;
+    this step asks it which mounts a previous attempt left blocked, and never
+    looks a command up on PATH.
+    """
+    if arguments and arguments[0] in ("-h", "--help"):
+        usage.write()
+        return 0
+    if len(arguments) < 2 or not arguments[0] or not arguments[1]:
+        console.error(
+            "provision-directories needs <mounts-json> <replicas-json> "
+            "<svc-command>...",
+            show_usage=True,
+        )
+    mounts = directories.parse(arguments[0], "mounts")
+    replicas = directories.parse(arguments[1], "replicas")
+    directories.provision(Path.home(), mounts, replicas, arguments[2:])
+    return 0
 
 
 def _list_replicas(arguments: Sequence[str]) -> int:

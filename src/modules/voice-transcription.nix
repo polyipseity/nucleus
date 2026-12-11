@@ -10,6 +10,7 @@
 {
   config,
   lib,
+  nucleusApps,
   pkgs,
   ...
 }:
@@ -17,8 +18,6 @@ let
   inherit (lib) mkIf mkEnableOption;
 
   cfg = config.nucleus.voiceTranscription;
-
-  activationBundle = pkgs.callPackage ./lib/script-tree.nix { };
 
   nucleusUserRoot =
     if pkgs.stdenv.hostPlatform.isDarwin then
@@ -53,10 +52,8 @@ in
 
   config = mkIf cfg.enable {
     home.activation.fetchWhisperModels = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-      "${activationBundle}/src/scripts/ai/fetch-whisper-models.sh" \
+      "${nucleusApps.nucleus-utils}/bin/nucleus-utils" artifacts deploy-models \
         "${nucleusUserRoot}/models" \
-        "${pkgs.coreutils}/bin/sha256sum" \
-        "${pkgs.jq}/bin/jq" \
         '${builtins.toJSON models}'
     '';
   };

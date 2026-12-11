@@ -649,15 +649,15 @@ def test_supervision_reports_sleep_in_the_setup_script(tmp_path: Path) -> None:
     """A setup step that sleeps is a second retry owner."""
     _write(
         tmp_path,
-        "src/scripts/services/cloud-drives-setup.sh",
-        "#!/usr/bin/env bash\nsleep 5\n",
+        "src/nucleus_cloud/directories.py",
+        "#!/usr/bin/env python\ntime.sleep(5)\n",
     )
     context, paths = _full(tmp_path)
 
     scanned = repo_policy_grep._service_supervision_invariants(context, paths)
 
     assert _messages(scanned) == (
-        "src/scripts/services/cloud-drives-setup.sh sleeps; retry/backoff is "
+        "src/nucleus_cloud/directories.py sleeps; retry/backoff is "
         "owned by the platform manager (launchd KeepAlive, systemd "
         "Restart=always, the Windows task loop)",
     )
