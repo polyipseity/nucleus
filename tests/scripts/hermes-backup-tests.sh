@@ -225,6 +225,7 @@ section 4 "Hermes home and service registry wiring"
 
 if _file_provisioning_check="$(
   python - "$MODULE" 2>&1 <<'PY'
+import re
 import sys
 from pathlib import Path
 
@@ -234,7 +235,20 @@ required = (
     '"$HOME/.hermes/profiles/gateway/config.yaml"',
 )
 missing = [line for line in required if line not in text]
-if text.count("symlinks seed-writable") != 2:
+# WHY scoped: the skill-link loop seeds links from the registry through the same
+# verb, so a module-wide count no longer describes the config provisioning.
+starts = list(re.finditer(r'^  home\.activation\.([A-Za-z0-9_]+)\s*=', text, re.M))
+seed = next(
+    (
+        text[match.end() : starts[i + 1].start() if i + 1 < len(starts) else len(text)]
+        for i, match in enumerate(starts)
+        if match.group(1) == "seedHermesUserConfig"
+    ),
+    None,
+)
+if seed is None:
+    raise SystemExit("no seedHermesUserConfig activation entry")
+if seed.count("symlinks seed-writable") != 2:
     raise SystemExit("expected two writable-symlink seeds")
 if missing:
     raise SystemExit("missing provisioning: " + ", ".join(missing))
