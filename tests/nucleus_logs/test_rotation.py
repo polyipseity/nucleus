@@ -361,3 +361,25 @@ def test_expire_reports_a_path_that_vanishes(
         f"logs: error: failed to inspect '{vanished}': [Errno 2] No such file "
         f"or directory: '{vanished}'\n"
     )
+
+
+def test_rotate_writes_through_a_symlinked_log_root(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A symlinked log root keeps the archive, the live file, and its truncation."""
+    physical = tmp_path / "physical"
+    physical.mkdir()
+    link = tmp_path / "logs"
+    link.symlink_to(physical)
+    live = _write(link, "deployed.log", 2048)
+    monkeypatch.setenv("NUCLEUS_LOG_DIR", str(link))
+    assert (
+        _invoke(
+            ["rotate", "--max-size", "1024", "--max-files", "4", "--compress", "false"]
+        )
+        == 0
+    )
+    assert (physical / "deployed.1.log").read_bytes() == b"x" * 2048
+    assert (link / "deployed.1.log").is_file()
+    assert live.is_file()
+    assert live.read_bytes() == b""

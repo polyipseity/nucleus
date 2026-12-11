@@ -2,14 +2,16 @@
 
 import io
 import json
+import os
 import sys
 from collections.abc import Mapping
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
 
 from nucleus import Invocation
-from nucleus_logs import cli, console, store
+from nucleus_logs import cli, console, events, store
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -57,6 +59,70 @@ def test_append_writes_one_canonical_line(
     assert event["summary"] is None
     assert isinstance(event["ts"], str)
     assert event["ts"].endswith("Z")
+
+
+def test_write_event_appends_in_one_append_write(
+    logs_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One event is one ``O_APPEND`` write, so a concurrent appender cannot interleave."""
+    opened: list[tuple[Path, int]] = []
+    written: list[int] = []
+    real_open = os.open
+    real_write = os.write
+
+    def record_open(path: str, flags: int, mode: int = 0o777) -> int:
+        """Record the open flags and delegate to the real ``os.open``."""
+        opened.append((Path(path), flags))
+        return real_open(path, flags, mode)
+
+    def record_write(descriptor: int, data: bytes) -> int:
+        """Record the payload length and delegate to the real ``os.write``."""
+        written.append(len(data))
+        return real_write(descriptor, data)
+
+    monkeypatch.setattr(events.os, "open", record_open)
+    monkeypatch.setattr(events.os, "write", record_write)
+    events.write_event(logs_dir, "app", {"id": "one", "kind": "decision"})
+    ((path, flags),) = opened
+    assert path == logs_dir / "app.log"
+    assert flags & os.O_APPEND
+    assert flags & os.O_CREAT
+    assert len(written) == 1
+    data = path.read_bytes()
+    assert data.count(b"\n") == 1
+    assert data.endswith(b"\n")
+
+
+def test_write_event_refuses_an_oversized_event(logs_dir: Path) -> None:
+    """A line over the page limit raises before anything is written."""
+    with pytest.raises(console.LogsError):
+        events.write_event(logs_dir, "app", {"id": "big", "summary": "x" * 5000})
+    assert not (logs_dir / "app.log").exists()
+
+
+def test_concurrent_appends_keep_every_line(logs_dir: Path) -> None:
+    """Fifty concurrent appends add fifty intact lines and leave the neighbour alone."""
+    neighbour = logs_dir / "decisions.log"
+    neighbour.write_text('{"id":"kept"}\n', encoding="utf-8")
+    before = neighbour.read_bytes()
+
+    def emit(index: int) -> None:
+        """Append one event from a worker thread."""
+        events.write_event(
+            logs_dir,
+            "concurrent",
+            {"id": f"c{index:02d}", "summary": f"line {index:02d}"},
+        )
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        list(pool.map(emit, range(1, 51)))
+    lines = (logs_dir / "concurrent.log").read_text(encoding="utf-8").splitlines()
+    assert len(lines) == 50
+    ids = [json.loads(line)["id"] for line in lines]
+    assert sorted(ids) == [f"c{index:02d}" for index in range(1, 51)]
+    # WHY the snapshot: an appender that rewrote the file instead of appending to
+    # it would lose history here, and nothing else in the tree would notice.
+    assert neighbour.read_bytes() == before
 
 
 def test_append_stamps_only_an_absent_timestamp(

@@ -1,5 +1,6 @@
 """Tests for the ordered gc pipeline, its dry-run text, and its failure report."""
 
+import shutil
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -17,9 +18,18 @@ from nucleus_gc import (
     nixgc,
     wallpapers,
 )
+from tests.nucleus_gc.stub import Recorder
 
 """Public API of this test module (empty)."""
 __all__ = ()
+
+"""The cache roots the tool-cache step clears, as ``tool_caches`` resolves them on macOS."""
+_TOOL_CACHE_DIRS = (
+    (".bun", "install", "cache"),
+    ("Library", "Caches", "cargo-binstall"),
+    (".rustup", "tmp"),
+    ("Library", "Caches", "uv"),
+)
 
 """Every capability flag in its disabling form."""
 DISABLE = (
@@ -41,9 +51,75 @@ DISABLE = (
 )
 
 
+class Clearer:
+    """Removes every entry the command attempts, so a real run is never inert."""
+
+    def __init__(self) -> None:
+        """Start with an empty recording."""
+        self.calls: list[Path] = []
+
+    def __call__(self, path: Path, *, recursive: bool = False) -> bool:
+        """Record one removal and make it real; ``recursive`` keeps the signature."""
+        self.calls.append(path)
+        if path.is_dir():
+            shutil.rmtree(path)
+        else:
+            path.unlink()
+        return True
+
+
 def _run(*arguments: str) -> int:
     """Run the command with ``arguments`` and return its status."""
     return cli.main(Invocation("gc", arguments, frozenset(), {}))
+
+
+def _seed_tool_caches(home: Path) -> tuple[Path, ...]:
+    """Create one non-empty entry inside each cache root, returning the roots."""
+    roots: list[Path] = []
+    for parts in _TOOL_CACHE_DIRS:
+        root = home.joinpath(*parts)
+        entry = root / "nested" / "marker"
+        entry.parent.mkdir(parents=True)
+        entry.write_text("", encoding="utf-8")
+        roots.append(root)
+    return tuple(roots)
+
+
+def test_tool_cache_dry_run_removes_nothing(
+    repo: Path,
+    home: Path,
+    removal: Recorder,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A dry run over a real cache tree leaves every entry and deletes nothing."""
+    monkeypatch.setattr(context, "is_darwin", lambda: True)
+    monkeypatch.setattr(caches.shutil, "which", lambda _name: None)
+    roots = _seed_tool_caches(home)
+    arguments = tuple(token for token in DISABLE if token != "--no-tool-cache-gc")
+    assert _run(*arguments, "--dry-run") == 0
+    assert capsys.readouterr().out == (
+        "gc: [dry-run] would clear tool caches\ngc: done\n"
+    )
+    assert removal.calls == []
+    for root in roots:
+        assert (root / "nested" / "marker").is_file()
+
+
+def test_a_real_run_clears_the_seeded_tool_caches(
+    repo: Path, home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Without ``--dry-run`` every seeded entry goes, so the dry run is not inert."""
+    monkeypatch.setattr(context, "is_darwin", lambda: True)
+    monkeypatch.setattr(caches.shutil, "which", lambda _name: None)
+    clearer = Clearer()
+    monkeypatch.setattr(caches.deletion, "remove", clearer)
+    roots = _seed_tool_caches(home)
+    arguments = tuple(token for token in DISABLE if token != "--no-tool-cache-gc")
+    assert _run(*arguments) == 0
+    assert [path.parent for path in clearer.calls] == list(roots)
+    for root in roots:
+        assert list(root.iterdir()) == []
 
 
 def _forbid(monkeypatch: pytest.MonkeyPatch, *names: str) -> None:

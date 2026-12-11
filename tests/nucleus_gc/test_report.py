@@ -11,6 +11,33 @@ from nucleus_gc import console, deletion, graveyard
 """Public API of this test module (empty)."""
 __all__ = ()
 
+"""A modification time far enough in the past that the oldest entry is unambiguous."""
+_OLDEST = 1_577_836_800
+
+"""A modification time between the other two."""
+_MIDDLE = 1_672_531_200
+
+"""A modification time newer than the other two."""
+_NEWER = 1_704_067_200
+
+"""The nested payload the recursive byte total has to include, in bytes."""
+_NESTED_BYTES = 131_072
+
+
+def _seed_grave(grave: Path) -> Path:
+    """Seed two files and one directory, each with a distinct mtime."""
+    nested = grave / "nested"
+    nested.mkdir()
+    deep = nested / "deep.bin"
+    deep.write_bytes(b"x" * _NESTED_BYTES)
+    (grave / "newer.txt").write_text("newer\n", encoding="utf-8")
+    (grave / "oldest.txt").write_text("oldest\n", encoding="utf-8")
+    # Directory mtimes move when a child is created, so the directory is stamped last.
+    os.utime(grave / "oldest.txt", (_OLDEST, _OLDEST))
+    os.utime(grave / "newer.txt", (_NEWER, _NEWER))
+    os.utime(nested, (_MIDDLE, _MIDDLE))
+    return deep
+
 
 def _completed(
     argv: tuple[str, ...], status: int = 0, stdout: str = "", stderr: str = ""
@@ -64,13 +91,60 @@ def test_graveyard_absent_is_reported_empty(
 def test_graveyard_defaults_to_the_user_root(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Without the variable the managed USER root supplies the path."""
+    """Without the variable the managed USER root supplies the path, still empty."""
+    monkeypatch.delenv("RIP_GRAVEYARD", raising=False)
     monkeypatch.setenv("NUCLEUS_USER_ROOT", str(tmp_path))
     graveyard.report()
-    assert (
-        f"graveyard: {tmp_path / 'state' / 'rip' / 'graveyard'}"
-        in capsys.readouterr().out
-    )
+    assert capsys.readouterr().out.splitlines() == [
+        f"gc: graveyard: {tmp_path / 'state' / 'rip' / 'graveyard'}",
+        "gc: entries: 0",
+        "gc: bytes: 0",
+        "gc: oldest: none",
+    ]
+
+
+def test_graveyard_report_totals_a_real_tree_and_removes_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A real ``du`` walk totals the tree recursively, and every entry survives."""
+    grave = tmp_path / "graveyard"
+    grave.mkdir()
+    deep = _seed_grave(grave)
+    monkeypatch.setenv("RIP_GRAVEYARD", str(grave))
+    # WHY the decoy root: a report that echoed NUCLEUS_USER_ROOT instead of reading
+    # RIP_GRAVEYARD would name the other path and count nothing under it.
+    monkeypatch.setenv("NUCLEUS_USER_ROOT", str(tmp_path / "other-root"))
+    graveyard.report()
+    lines = capsys.readouterr().out.splitlines()
+    assert len(lines) == 4
+    assert lines[0] == f"gc: graveyard: {grave}"
+    assert lines[1] == "gc: entries: 3"
+    assert lines[2].startswith("gc: bytes: ")
+    # WHY the nested payload: the total has to come from a recursive walk, so a
+    # report that sized only the top-level files would fall short of it.
+    assert int(lines[2].removeprefix("gc: bytes: ")) >= _NESTED_BYTES
+    assert lines[3] == f"gc: oldest: {grave / 'oldest.txt'}"
+    assert sorted(entry.name for entry in grave.iterdir()) == [
+        "nested",
+        "newer.txt",
+        "oldest.txt",
+    ]
+    assert deep.read_bytes() == b"x" * _NESTED_BYTES
+
+
+def test_graveyard_fallback_counts_the_entries_under_the_root(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An unset variable reads the entries under ``<USER root>/state/rip/graveyard``."""
+    grave = tmp_path / "state" / "rip" / "graveyard"
+    grave.mkdir(parents=True)
+    _seed_grave(grave)
+    monkeypatch.delenv("RIP_GRAVEYARD", raising=False)
+    monkeypatch.setenv("NUCLEUS_USER_ROOT", str(tmp_path))
+    graveyard.report()
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0] == f"gc: graveyard: {grave}"
+    assert lines[1] == "gc: entries: 3"
 
 
 def test_graveyard_du_failure_is_an_error(
