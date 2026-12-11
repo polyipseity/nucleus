@@ -46,7 +46,7 @@ _ZSH_DIR = Path("src/modules/completions/zsh")
 _GENERATOR = "nucleus_check.completions.generate"
 
 """The PowerShell profile carrying the generated flag inventory and completers."""
-_PROFILE = Path("src/scripts/shell/profile.ps1")
+_PROFILE = Path("src/scripts/shell/profile.ps1.in")
 
 """The second directory ``scripts`` may live under."""
 _SERVICES_DIR = Path("src/scripts/services")
@@ -339,7 +339,7 @@ def _inventories(context: StepContext, windows: tuple[str, ...]) -> bool:
             report.print_step_error(
                 context,
                 f"missing pwsh completer entry for nucleus-{command} in "
-                "src/scripts/shell/profile.ps1",
+                "src/scripts/shell/profile.ps1.in",
             )
             return False
         pascal = generate.pascal_case(command)
@@ -351,7 +351,7 @@ def _inventories(context: StepContext, windows: tuple[str, ...]) -> bool:
             report.print_step_error(
                 context,
                 f"missing pwsh flag inventory $nucleus{pascal}Flags for "
-                f"nucleus-{command} in src/scripts/shell/profile.ps1",
+                f"nucleus-{command} in src/scripts/shell/profile.ps1.in",
             )
             return False
     # Every referenced flag inventory must be defined: the generated region is
@@ -367,7 +367,7 @@ def _inventories(context: StepContext, windows: tuple[str, ...]) -> bool:
     if undefined:
         report.print_step_error(
             context,
-            "profile.ps1 references flag inventories nothing defines: "
+            "profile.ps1.in references flag inventories nothing defines: "
             + " ".join(undefined),
         )
         return False

@@ -66,7 +66,15 @@ def test_the_analyser_runs_over_the_tracked_files_with_the_test_settings(
     )
 
     assert powershell_lint.run(_context(tmp_path), ()) == 0
-    assert calls[0] == ("git", "-C", str(tmp_path), "ls-files", "--", "*.ps1")
+    assert calls[0] == (
+        "git",
+        "-C",
+        str(tmp_path),
+        "ls-files",
+        "--",
+        "*.ps1",
+        "*.ps1.in",
+    )
     assert calls[1][:5] == (
         "pwsh",
         "-NoLogo",

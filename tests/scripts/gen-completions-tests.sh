@@ -5,10 +5,10 @@
 # update lockfile --list-* dynamic wiring, flag-extraction correctness pins,
 # spec-word escaping of shell metacharacters in subcommand descriptions, and every
 # command's subcommand list: the CLI spec, the generated zsh table, and the
-# profile.ps1 completer array must name the same verbs.
+# profile.ps1.in completer array must name the same verbs.
 #
-# Also guards the generator's second region, the flag inventory in profile.ps1:
-# every Register-ArgumentCompleter target in profile.ps1 is a canonical command,
+# Also guards the generator's second region, the flag inventory in profile.ps1.in:
+# every Register-ArgumentCompleter target in profile.ps1.in is a canonical command,
 # every flag inventory the profile references is defined in it, and the generated
 # utils inventory matches the zsh flag set.
 
@@ -25,7 +25,7 @@ require_command zsh "gen-completions: zsh parses the generated completions"
 
 _COMPLETIONS_DIR="src/modules/completions/zsh"
 # The profile region the same generator writes.
-_profile_ps1="src/scripts/shell/profile.ps1"
+_profile_ps1="src/scripts/shell/profile.ps1.in"
 
 # The canonical nucleus-* command set comes from the committed manifest.
 # A nix-capable host must keep that manifest identical to the flake-derived set.
@@ -238,7 +238,7 @@ fi
 #     single-quoted zsh array elements and escaped by the generator.
 _fx_repo="$_tmp_stub_repo/repo"
 mkdir -p "$_fx_repo/src/modules/completions" "$_fx_repo/src/scripts/shell" "$_fx_repo/scripts"
-cat >"$_fx_repo/src/scripts/shell/profile.ps1" <<'EOF'
+cat >"$_fx_repo/src/scripts/shell/profile.ps1.in" <<'EOF'
 # --- BEGIN GENERATED completer flag inventory ---
 # --- END GENERATED ---
 EOF
@@ -313,7 +313,7 @@ else
   fi
 fi
 
-# 10. Every flag inventory profile.ps1 REFERENCES must be DEFINED in it. The
+# 10. Every flag inventory profile.ps1.in REFERENCES must be DEFINED in it. The
 #     generated region is the only definition site, so a completer naming a
 #     variable the generator no longer emits completes nothing at all. This is
 #     the exact shipped regression: the utils completer existed while the
@@ -330,9 +330,9 @@ done <<<"$_refs"
 # WHY: the _refs non-empty clause keeps a broken extractor from passing this
 # vacuously (nothing referenced, nothing undefined).
 if [ -z "$_undefined_vars" ] && [ -n "$_refs" ]; then
-  assert_pass "profile.ps1: every referenced flag inventory is defined"
+  assert_pass "profile.ps1.in: every referenced flag inventory is defined"
 else
-  assert_fail "profile.ps1: referenced flag inventories" "nothing defines: ${_undefined_vars:-<no $nucleus*Flags references found>}"
+  assert_fail "profile.ps1.in: referenced flag inventories" "nothing defines: ${_undefined_vars:-<no $nucleus*Flags references found>}"
 fi
 
 # The canonical command set, sorted, as the profile's completers must name it.
@@ -343,9 +343,9 @@ _expected_commands="$(printf '%s\n' "${_NUCLEUS_COMMANDS[@]}" | LC_ALL=C sort)"
 #     reference an inventory nothing defines.
 _targets="$(grep -oE '^Register-ArgumentCompleter -CommandName nucleus-[a-z0-9-]+' "$_profile_ps1" | awk '{print $3}' | sed 's/^nucleus-//' | LC_ALL=C sort -u || true)"
 if [ "$_targets" = "$_expected_commands" ]; then
-  assert_pass "profile.ps1: completer targets match the canonical command set"
+  assert_pass "profile.ps1.in: completer targets match the canonical command set"
 else
-  assert_fail "profile.ps1: completer targets" "extra: $(comm -23 <(printf '%s\n' "$_targets") <(printf '%s\n' "$_expected_commands") | tr '\n' ' ')|missing: $(comm -13 <(printf '%s\n' "$_targets") <(printf '%s\n' "$_expected_commands") | tr '\n' ' ')"
+  assert_fail "profile.ps1.in: completer targets" "extra: $(comm -23 <(printf '%s\n' "$_targets") <(printf '%s\n' "$_expected_commands") | tr '\n' ' ')|missing: $(comm -13 <(printf '%s\n' "$_targets") <(printf '%s\n' "$_expected_commands") | tr '\n' ' ')"
 fi
 
 # 12. PowerShell/zsh flag parity for nucleus-utils: the two generators must
@@ -384,7 +384,7 @@ fi
 #     surface: a spec verb the table omits ships silently, and a table entry the
 #     spec does not declare is dead.
 #
-#     The profile.ps1 array answers to the same spec: it is hand-kept beside the
+#     The profile.ps1.in array answers to the same spec: it is hand-kept beside the
 #     generated flag inventory, so a verb added to the spec without the array (or
 #     the reverse) is a PowerShell surface that completes the wrong words.
 
@@ -408,7 +408,7 @@ _completion_subcommand_labels() {
 }
 
 # _profile_subcommand_labels <command>: the hand-coded $nucleus<Cmd>Commands
-# array profile.ps1 keeps for the PowerShell completer.
+# array profile.ps1.in keeps for the PowerShell completer.
 _profile_subcommand_labels() {
   local _pascal _variable
   _pascal="$(printf '%s\n' "$1" | awk '{ print toupper(substr($0, 1, 1)) substr($0, 2) }')"
@@ -486,15 +486,15 @@ _self_test_diff
 
 # vm is a ported Python command too, so its dispatch also lives in the CLI spec.
 # It has no shell entry point left, so compare the spec, the generated zsh
-# completion, and the profile.ps1 completer list.
+# completion, and the profile.ps1.in completer list.
 _vm_spec="$(jq -r '.apps[] | select(.name == "vm") | .subcommands[].name' "$REPO_ROOT/src/modules/completions/nucleus-cli-spec.json" | LC_ALL=C sort)"
 _vm_zsh="$(_completion_subcommand_labels "$_COMPLETIONS_DIR/_nucleus-vm" | LC_ALL=C sort)"
 _vm_profile="$(_profile_subcommand_labels vm | LC_ALL=C sort)"
 if [ -n "$_vm_spec" ] && [ "$_vm_spec" = "$_vm_zsh" ] && [ "$_vm_zsh" = "$_vm_profile" ]; then
-  assert_pass "gen-completions: vm subcommand lists match the spec, zsh completion, and profile.ps1"
+  assert_pass "gen-completions: vm subcommand lists match the spec, zsh completion, and profile.ps1.in"
 else
   assert_fail "gen-completions: vm subcommand lists" \
-    "spec: [${_vm_spec//$'\n'/ }]|zsh: [${_vm_zsh//$'\n'/ }]|profile.ps1: [${_vm_profile//$'\n'/ }]"
+    "spec: [${_vm_spec//$'\n'/ }]|zsh: [${_vm_zsh//$'\n'/ }]|profile.ps1.in: [${_vm_profile//$'\n'/ }]"
 fi
 
 # utils is a ported Python command, so its dispatch lives in the CLI spec rather
@@ -504,69 +504,69 @@ _utils_spec="$(jq -r '.apps[] | select(.name == "utils") | .subcommands[].name' 
 _utils_zsh="$(_completion_subcommand_labels "$_COMPLETIONS_DIR/_nucleus-utils" | LC_ALL=C sort)"
 _utils_profile="$(_profile_subcommand_labels utils | LC_ALL=C sort)"
 if [ -n "$_utils_spec" ] && [ "$_utils_spec" = "$_utils_zsh" ] && [ "$_utils_zsh" = "$_utils_profile" ]; then
-  assert_pass "gen-completions: utils subcommand lists match the spec, zsh completion, and profile.ps1"
+  assert_pass "gen-completions: utils subcommand lists match the spec, zsh completion, and profile.ps1.in"
 else
   assert_fail "gen-completions: utils subcommand lists" \
-    "spec: [${_utils_spec//$'\n'/ }]|zsh: [${_utils_zsh//$'\n'/ }]|profile.ps1: [${_utils_profile//$'\n'/ }]"
+    "spec: [${_utils_spec//$'\n'/ }]|zsh: [${_utils_zsh//$'\n'/ }]|profile.ps1.in: [${_utils_profile//$'\n'/ }]"
 fi
 
 # config is a ported Python command too, so its dispatch also lives in the CLI
 # spec. Its PowerShell twin has no ValidateSet, so compare the spec, the
-# generated zsh completion, and the profile.ps1 completer list, which the
+# generated zsh completion, and the profile.ps1.in completer list, which the
 # shell-dispatch row used to check.
 _config_spec="$(jq -r '.apps[] | select(.name == "config") | .subcommands[].name' "$REPO_ROOT/src/modules/completions/nucleus-cli-spec.json" | LC_ALL=C sort)"
 _config_zsh="$(_completion_subcommand_labels "$_COMPLETIONS_DIR/_nucleus-config" | LC_ALL=C sort)"
 _config_profile="$(_profile_subcommand_labels config | LC_ALL=C sort)"
 if [ -n "$_config_spec" ] && [ "$_config_spec" = "$_config_zsh" ] && [ "$_config_zsh" = "$_config_profile" ]; then
-  assert_pass "gen-completions: config subcommand lists match the spec, zsh completion, and profile.ps1"
+  assert_pass "gen-completions: config subcommand lists match the spec, zsh completion, and profile.ps1.in"
 else
   assert_fail "gen-completions: config subcommand lists" \
-    "spec: [${_config_spec//$'\n'/ }]|zsh: [${_config_zsh//$'\n'/ }]|profile.ps1: [${_config_profile//$'\n'/ }]"
+    "spec: [${_config_spec//$'\n'/ }]|zsh: [${_config_zsh//$'\n'/ }]|profile.ps1.in: [${_config_profile//$'\n'/ }]"
 fi
 
 # gc is a ported Python command too, so its dispatch also lives in the CLI spec.
 # It has no PowerShell entry point left, so compare the spec, the generated zsh
-# completion, and the profile.ps1 completer list.
+# completion, and the profile.ps1.in completer list.
 _gc_spec="$(jq -r '.apps[] | select(.name == "gc") | .subcommands[].name' "$REPO_ROOT/src/modules/completions/nucleus-cli-spec.json" | LC_ALL=C sort)"
 _gc_zsh="$(_completion_subcommand_labels "$_COMPLETIONS_DIR/_nucleus-gc" | LC_ALL=C sort)"
 _gc_profile="$(_profile_subcommand_labels gc | LC_ALL=C sort)"
 if [ -n "$_gc_spec" ] && [ "$_gc_spec" = "$_gc_zsh" ] && [ "$_gc_zsh" = "$_gc_profile" ]; then
-  assert_pass "gen-completions: gc subcommand lists match the spec, zsh completion, and profile.ps1"
+  assert_pass "gen-completions: gc subcommand lists match the spec, zsh completion, and profile.ps1.in"
 else
   assert_fail "gen-completions: gc subcommand lists" \
-    "spec: [${_gc_spec//$'\n'/ }]|zsh: [${_gc_zsh//$'\n'/ }]|profile.ps1: [${_gc_profile//$'\n'/ }]"
+    "spec: [${_gc_spec//$'\n'/ }]|zsh: [${_gc_zsh//$'\n'/ }]|profile.ps1.in: [${_gc_profile//$'\n'/ }]"
 fi
 
 # svc is a ported Python command too, so its dispatch also lives in the CLI
 # spec. It has no PowerShell entry point left, so compare the spec, the generated
-# zsh completion, and the profile.ps1 completer list.
+# zsh completion, and the profile.ps1.in completer list.
 _svc_spec="$(jq -r '.apps[] | select(.name == "svc") | .subcommands[].name' "$REPO_ROOT/src/modules/completions/nucleus-cli-spec.json" | LC_ALL=C sort)"
 _svc_zsh="$(_completion_subcommand_labels "$_COMPLETIONS_DIR/_nucleus-svc" | LC_ALL=C sort)"
 _svc_profile="$(_profile_subcommand_labels svc | LC_ALL=C sort)"
 if [ -n "$_svc_spec" ] && [ "$_svc_spec" = "$_svc_zsh" ] && [ "$_svc_zsh" = "$_svc_profile" ]; then
-  assert_pass "gen-completions: svc subcommand lists match the spec, zsh completion, and profile.ps1"
+  assert_pass "gen-completions: svc subcommand lists match the spec, zsh completion, and profile.ps1.in"
 else
   assert_fail "gen-completions: svc subcommand lists" \
-    "spec: [${_svc_spec//$'\n'/ }]|zsh: [${_svc_zsh//$'\n'/ }]|profile.ps1: [${_svc_profile//$'\n'/ }]"
+    "spec: [${_svc_spec//$'\n'/ }]|zsh: [${_svc_zsh//$'\n'/ }]|profile.ps1.in: [${_svc_profile//$'\n'/ }]"
 fi
 
 # logs is a ported Python command too, so its dispatch also lives in the CLI
 # spec. It has no PowerShell script left, so compare the spec, the generated zsh
-# completion, and the profile.ps1 completer list.
+# completion, and the profile.ps1.in completer list.
 _logs_spec="$(jq -r '.apps[] | select(.name == "logs") | .subcommands[].name' "$REPO_ROOT/src/modules/completions/nucleus-cli-spec.json" | LC_ALL=C sort)"
 _logs_zsh="$(_completion_subcommand_labels "$_COMPLETIONS_DIR/_nucleus-logs" | LC_ALL=C sort)"
 _logs_profile="$(_profile_subcommand_labels logs | LC_ALL=C sort)"
 if [ -n "$_logs_spec" ] && [ "$_logs_spec" = "$_logs_zsh" ] && [ "$_logs_zsh" = "$_logs_profile" ]; then
-  assert_pass "gen-completions: logs subcommand lists match the spec, zsh completion, and profile.ps1"
+  assert_pass "gen-completions: logs subcommand lists match the spec, zsh completion, and profile.ps1.in"
 else
   assert_fail "gen-completions: logs subcommand lists" \
-    "spec: [${_logs_spec//$'\n'/ }]|zsh: [${_logs_zsh//$'\n'/ }]|profile.ps1: [${_logs_profile//$'\n'/ }]"
+    "spec: [${_logs_spec//$'\n'/ }]|zsh: [${_logs_zsh//$'\n'/ }]|profile.ps1.in: [${_logs_profile//$'\n'/ }]"
 fi
 
 # 14b. E2: every schema valueSource token has a generator arm (representative coverage).
 _prov_repo="$(mktemp -d)"
 mkdir -p "$_prov_repo/src/modules/completions" "$_prov_repo/src/scripts/shell" "$_prov_repo/scripts"
-cat >"$_prov_repo/src/scripts/shell/profile.ps1" <<'EOF'
+cat >"$_prov_repo/src/scripts/shell/profile.ps1.in" <<'EOF'
 # --- BEGIN GENERATED completer flag inventory ---
 # --- END GENERATED ---
 EOF
@@ -716,7 +716,7 @@ cat >"$_platform_repo/scripts/demo.sh" <<'EOF'
 case "${1:-}" in --help) echo "usage: nucleus-demo [--help] [--posix-only] [--both]";; esac
 EOF
 chmod +x "$_platform_repo/scripts/demo.sh"
-cat >"$_platform_repo/src/scripts/shell/profile.ps1" <<'EOF'
+cat >"$_platform_repo/src/scripts/shell/profile.ps1.in" <<'EOF'
 # --- BEGIN GENERATED completer flag inventory ---
 # --- END GENERATED ---
 EOF
@@ -733,7 +733,7 @@ else
   assert_fail "gen-completions: posix-only flag present in zsh, windows-only absent" "rc=$_platform_zsh_rc posix=$(grep -cF -- '--posix-only' "$_platform_zsh" 2>/dev/null || echo 0) windows=$(grep -cF -- '--windows-only' "$_platform_zsh" 2>/dev/null || echo 0)"
 fi
 
-_platform_profile="$_platform_repo/src/scripts/shell/profile.ps1"
+_platform_profile="$_platform_repo/src/scripts/shell/profile.ps1.in"
 if [ "$_platform_zsh_rc" -eq 0 ] &&
   ! grep -qF -- '--posix-only' "$_platform_profile" &&
   grep -qF -- '--windows-only' "$_platform_profile" &&

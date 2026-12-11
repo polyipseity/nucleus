@@ -24,6 +24,7 @@ from re import Pattern
 from typing import cast
 
 from nucleus.core import jsonio
+from nucleus.core.pssa import POWERSHELL_PATHSPECS, POWERSHELL_SUFFIXES
 from nucleus_check import report
 from nucleus_check.policy import RuleReport, Tree, TreeError, collect
 from nucleus_check.policy.findings import Finding
@@ -508,9 +509,13 @@ def _suppression_audit(context: StepContext, paths: tuple[str, ...]) -> _Scanned
 
     The shell half reads shell and Nix files and prints the offending line after
     a pattern label, so a reader can fix it from the log; the PowerShell half
-    reads ``.ps1`` files only and names the pattern instead. One pass covers
+    reads every PowerShell source and names the pattern instead. One pass covers
     every file and the whole violation set is sorted and deduplicated, so the
     two halves may interleave differently without changing the report.
+
+    ``.ps1.in`` templates count as PowerShell source: they carry documented
+    suppressions, and an extension the audit skips is one its annotations stop
+    covering while the run stays green.
     """
     title = "suppression audit"
     tree = Tree.of(context)
@@ -520,7 +525,7 @@ def _suppression_audit(context: StepContext, paths: tuple[str, ...]) -> _Scanned
         else (*context.cached_nix_paths, *context.cached_shell_paths)
     )
     powershell = (
-        tuple(path for path in paths if path.endswith(".ps1"))
+        tuple(path for path in paths if _is_powershell(path))
         if context.has_args
         else _walked_powershell(tree)
     )
@@ -543,20 +548,25 @@ def _suppression_audit(context: StepContext, paths: tuple[str, ...]) -> _Scanned
     )
 
 
+def _is_powershell(path: str) -> bool:
+    """Return whether ``path`` is PowerShell source, template included."""
+    return path.endswith(POWERSHELL_SUFFIXES)
+
+
 def _walked_powershell(tree: Tree) -> tuple[str, ...]:
     """Return every PowerShell file in the working tree, in sorted order.
 
     ref: allow-and-deny-lists.instructions.md#B7 -- vendor/ is a structural
     invariant; the gitignore filter is applied on top.
     """
-    found = tree.files((".",), names=("*.ps1",), exclude=("*/vendor/*",))
+    found = tree.files((".",), names=POWERSHELL_PATHSPECS, exclude=("*/vendor/*",))
     return tuple(sorted(tree.gitignored(found)))
 
 
 def _suppression_messages(tree: Tree, path: str) -> Iterator[str]:
     """Yield one file's findings, in the shell program's own message shapes."""
     under_tests = _under_tests(path, tree.root)
-    is_powershell = path.endswith(".ps1")
+    is_powershell = _is_powershell(path)
     previous = ""
     for number, line in enumerate(tree.lines(path), start=1):
         lowered = line.lower()
@@ -591,7 +601,7 @@ def _suppression_message(
     a later one; an id nothing registered cannot document anything, so the
     pattern is reported whatever annotation accompanies it.
     """
-    if suppression.powershell != path.endswith(".ps1"):
+    if suppression.powershell != _is_powershell(path):
         return None
     if suppression.tests_exempt and under_tests:
         return None
@@ -603,7 +613,7 @@ def _suppression_message(
             return None
         if number > 1 and f"# check-suppress:{check}" in previous:
             return None
-    if path.endswith(".ps1"):
+    if _is_powershell(path):
         return f"{path}:{number} ({suppression.label})"
     return f"undoc_supp:{path}:{number}:{suppression.label}: {line}"
 

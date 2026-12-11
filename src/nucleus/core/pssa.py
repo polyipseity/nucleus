@@ -20,10 +20,11 @@ step keeps small scoped runs on the single-process path they already use.
 
 import math
 import os
+import shutil
 import tempfile
 from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import cast
 
@@ -35,12 +36,25 @@ from nucleus.core.tree import Tree, TreeError
 """Public API of this module."""
 __all__ = (
     "Diagnostic",
+    "POWERSHELL_PATHSPECS",
+    "POWERSHELL_SUFFIXES",
     "PssaError",
     "analyse",
     "format_diagnostic",
     "resolve_paths",
     "tracked_paths",
 )
+
+"""The suffixes that mark PowerShell source.
+
+A ``.ps1.in`` shell template is substituted text, and it is still PowerShell: a
+bare ``.ps1`` pattern would drop it from every PowerShell gate while each run
+stayed green, so the one definition lives here and every selector reads it.
+"""
+POWERSHELL_SUFFIXES = (".ps1", ".ps1.in")
+
+"""The ``git ls-files`` and directory-walk patterns matching those suffixes."""
+POWERSHELL_PATHSPECS = ("*.ps1", "*.ps1.in")
 
 """The file name the engine takes in the run's temporary directory."""
 _ENGINE_NAME = "pssa.ps1"
@@ -197,6 +211,9 @@ exit 0
 """The most analyzer processes one run starts, which is the measured wall-clock minimum."""
 _MAX_WORKERS = 4
 
+"""The suffix of a shell template, which the analyzer cannot read as a script."""
+_TEMPLATE_SUFFIX = ".in"
+
 """The file count one worker takes before the run splits into another process."""
 _FILES_PER_WORKER = 8
 
@@ -212,6 +229,14 @@ class Diagnostic:
     message: str
 
 
+@dataclass(frozen=True, slots=True)
+class _Target:
+    """One file to analyze: what the analyzer reads and what the report names."""
+
+    analyzed: Path
+    reported: Path
+
+
 class PssaError(Exception):
     """The analyzer could not run, or returned a payload outside the contract."""
 
@@ -222,9 +247,14 @@ def tracked_paths(context: ChildContext) -> tuple[str, ...]:
     ``git ls-files`` lists tracked files only, so an ignored path is already
     absent and no exclusion repeats ``.gitignore``. A submodule's files are not
     listed either, which is why the vendored trees need no exclusion here.
+
+    ``*.ps1.in`` is a template whose tokens are substituted before anything runs
+    it, and it is still PowerShell source, so :data:`POWERSHELL_PATHSPECS` covers
+    both. The syntax step selects through this function rather than its own
+    pattern, so the analyzer and the parser cannot disagree about the file set.
     """
     try:
-        return Tree.of(context).tracked("*.ps1")
+        return Tree.of(context).tracked(*POWERSHELL_PATHSPECS)
     except TreeError as error:
         raise PssaError(str(error)) from error
 
@@ -261,11 +291,12 @@ def analyse(
     if not files:
         return ()
     workers = _worker_count(len(files))
-    slices = tuple(files[index::workers] for index in range(workers))
     # WHY a scratch directory per run: the engine is generated text, so it lives
     # only as long as this call, and the workers still name one real file each.
     with tempfile.TemporaryDirectory(prefix="nucleus-pssa-") as scratch:
         engine = _engine(Path(scratch))
+        targets = _stage(Path(scratch), files)
+        slices = tuple(targets[index::workers] for index in range(workers))
         with ThreadPoolExecutor(max_workers=workers) as pool:
             futures = [
                 pool.submit(_run_slice, context, settings, chunk, engine)
@@ -328,8 +359,32 @@ def _engine(directory: Path) -> Path:
     return script
 
 
+def _stage(scratch: Path, files: Sequence[Path]) -> tuple[_Target, ...]:
+    """Return one target per file, staging a template under a ``.ps1`` name.
+
+    WHY the copy: ``Invoke-ScriptAnalyzer`` reads scripts by extension and
+    answers an empty result for a ``.ps1.in`` path, so analyzing the template
+    where it sits reports it clean without running a single rule. The copy holds
+    the same bytes, so line and column still point at the template, and the
+    report names the template rather than the copy.
+    """
+    targets: list[_Target] = []
+    for position, path in enumerate(files):
+        if not path.name.endswith(_TEMPLATE_SUFFIX):
+            targets.append(_Target(analyzed=path, reported=path))
+            continue
+        staged = scratch / f"{position:03d}" / path.name.removesuffix(".in")
+        try:
+            staged.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(path, staged)
+        except OSError as error:
+            raise PssaError(f"cannot stage {path} for analysis: {error}") from error
+        targets.append(_Target(analyzed=staged, reported=path))
+    return tuple(targets)
+
+
 def _run_slice(
-    context: ChildContext, settings: Path, paths: Sequence[Path], engine: Path
+    context: ChildContext, settings: Path, targets: Sequence[_Target], engine: Path
 ) -> tuple[Diagnostic, ...]:
     """Analyze one slice in its own ``pwsh`` process and parse its JSON array.
 
@@ -348,7 +403,7 @@ def _run_slice(
             str(engine),
             "-Settings",
             str(settings),
-            *(str(path) for path in paths),
+            *(str(target.analyzed) for target in targets),
         ),
         cwd=context.repo_root,
         env=context.environment(),
@@ -365,7 +420,30 @@ def _run_slice(
         )
     if not completed.stdout.strip():
         raise PssaError("PowerShell lint worker returned no diagnostics payload.")
-    return _parse(completed.stdout)
+    return _attribute(targets, _parse(completed.stdout))
+
+
+def _attribute(
+    targets: Sequence[_Target], findings: Sequence[Diagnostic]
+) -> tuple[Diagnostic, ...]:
+    """Return ``findings`` naming the file the report is about.
+
+    A staged copy answers with its own path, so it is rewritten to the template
+    it was copied from. A finding for a path the slice was not given is an
+    error: attributing it to nothing would print a report a reader cannot find,
+    and dropping it would lose a finding.
+    """
+    reported = {str(target.analyzed): str(target.reported) for target in targets}
+    attributed: list[Diagnostic] = []
+    for diagnostic in findings:
+        path = reported.get(diagnostic.script_path)
+        if path is None:
+            raise PssaError(
+                f"{_ENGINE_NAME} reported a finding for a path it was not "
+                f"given: {diagnostic.script_path}"
+            )
+        attributed.append(replace(diagnostic, script_path=path))
+    return tuple(attributed)
 
 
 def _parse(payload: str) -> tuple[Diagnostic, ...]:

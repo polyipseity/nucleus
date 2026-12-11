@@ -17,7 +17,7 @@ SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)"
 . "$SCRIPT_DIR/test-lib.sh"
 
 REPO_ROOT="$(CDPATH='' cd -- "$SCRIPT_DIR/../.." && pwd -P)"
-PROFILE="$REPO_ROOT/src/scripts/shell/profile.ps1"
+PROFILE="$REPO_ROOT/src/scripts/shell/profile.ps1.in"
 HANDOVER="$REPO_ROOT/src/scripts/lib/python-handover.ps1"
 
 require_command pwsh "pwsh executes the handover helper"
@@ -127,9 +127,9 @@ fi
 _calls="$(grep -c 'Invoke-NucleusPythonHandover -Command' "$PROFILE" || true)"
 _returning="$(grep -c 'Invoke-NucleusPythonHandover -Command.*-NoExit[[:space:]]*$' "$PROFILE" || true)"
 if [ "$_calls" -gt 0 ] && [ "$_calls" -eq "$_returning" ]; then
-  assert_pass "profile.ps1: every handover call passes -NoExit ($_calls calls)"
+  assert_pass "profile.ps1.in: every handover call passes -NoExit ($_calls calls)"
 else
-  assert_fail "profile.ps1: every handover call passes -NoExit" \
+  assert_fail "profile.ps1.in: every handover call passes -NoExit" \
     "$_calls call(s), $_returning with -NoExit"
 fi
 
@@ -143,9 +143,9 @@ for _module in $_modules; do
   [ -f "$REPO_ROOT/src/$_module/__init__.py" ] || _missing="$_missing $_module"
 done
 if [ -n "$_modules" ] && [ -z "$_missing" ]; then
-  assert_pass "profile.ps1: every handover module exists under src/"
+  assert_pass "profile.ps1.in: every handover module exists under src/"
 else
-  assert_fail "profile.ps1: every handover module exists under src/" \
+  assert_fail "profile.ps1.in: every handover module exists under src/" \
     "read [$(printf '%s' "$_modules" | tr '\n' ' ')] missing:${_missing:-none}"
 fi
 

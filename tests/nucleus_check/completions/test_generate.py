@@ -39,7 +39,7 @@ def _copy_tree(tmp_path: Path) -> Path:
     for relative in (
         "src/modules/completions/nucleus-cli-spec.json",
         "src/modules/completions/nucleus-apps.json",
-        "src/scripts/shell/profile.ps1",
+        "src/scripts/shell/profile.ps1.in",
     ):
         source = _REPO_ROOT / relative
         destination = tmp_path / relative
@@ -55,7 +55,9 @@ def _copy_tree(tmp_path: Path) -> Path:
 
 def test_render_inventory_reproduces_the_profile_region() -> None:
     """Regenerating emits exactly the inventory bytes the profile carries."""
-    profile = (_REPO_ROOT / "src/scripts/shell/profile.ps1").read_text(encoding="utf-8")
+    profile = (_REPO_ROOT / "src/scripts/shell/profile.ps1.in").read_text(
+        encoding="utf-8"
+    )
     begin = profile.index(generate._INVENTORY_BEGIN) + len(generate._INVENTORY_BEGIN)
     end = profile.index(generate._INVENTORY_END)
 
@@ -67,7 +69,7 @@ def test_check_reports_a_stale_flag_value(
 ) -> None:
     """One flag the spec no longer implies fails check mode and names the profile."""
     root = _copy_tree(tmp_path)
-    profile = root / "src/scripts/shell/profile.ps1"
+    profile = root / "src/scripts/shell/profile.ps1.in"
     text = profile.read_text(encoding="utf-8")
     assert "'--ai-profile'," in text
     profile.write_text(
@@ -84,7 +86,7 @@ def test_generate_refreshes_the_inventory_in_the_profile_line_endings(
 ) -> None:
     """Generation rewrites the region and leaves the file's CRLF endings alone."""
     root = _copy_tree(tmp_path)
-    profile = root / "src/scripts/shell/profile.ps1"
+    profile = root / "src/scripts/shell/profile.ps1.in"
     stale = f"{generate._INVENTORY_BEGIN}\r\n# stale\r\n{generate._INVENTORY_END}\r\n"
     profile.write_bytes(stale.encode("utf-8"))
     monkeypatch.setattr(generate, "_root", lambda: root)
@@ -101,7 +103,7 @@ def test_generate_refuses_a_profile_without_markers(
 ) -> None:
     """A profile that carries no region fails before any file is written."""
     root = _copy_tree(tmp_path)
-    (root / "src/scripts/shell/profile.ps1").write_text(
+    (root / "src/scripts/shell/profile.ps1.in").write_text(
         "# no region\n", encoding="utf-8"
     )
     (root / "src/modules/completions/zsh").rename(root / "zsh-arrived")

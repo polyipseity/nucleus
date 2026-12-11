@@ -67,7 +67,9 @@ def test_tracked_paths_lists_the_tracked_powershell_files(
     )
 
     assert pssa.tracked_paths(_Context(tmp_path)) == ("src/a.ps1", "src/b.ps1")
-    assert calls == [("git", "-C", str(tmp_path), "ls-files", "--", "*.ps1")]
+    assert calls == [
+        ("git", "-C", str(tmp_path), "ls-files", "--", "*.ps1", "*.ps1.in")
+    ]
 
 
 def test_tracked_paths_reports_a_git_failure(
@@ -160,10 +162,13 @@ def test_analyse_splits_the_sorted_files_round_robin(
     seen: list[tuple[str, ...]] = []
 
     def fake_slice(
-        _context: _Context, _settings: Path, paths: Sequence[Path], _engine: Path
+        _context: _Context,
+        _settings: Path,
+        targets: Sequence[pssa._Target],
+        _engine: Path,
     ) -> tuple[pssa.Diagnostic, ...]:
         """Record the slice and answer with no findings."""
-        seen.append(tuple(path.name for path in paths))
+        seen.append(tuple(target.analyzed.name for target in targets))
         return ()
 
     monkeypatch.setattr(pssa, "_run_slice", fake_slice)
@@ -183,10 +188,13 @@ def test_analyse_deduplicates_and_sorts_before_the_split(
     seen: list[tuple[Path, ...]] = []
 
     def fake_slice(
-        _context: _Context, _settings: Path, paths: Sequence[Path], _engine: Path
+        _context: _Context,
+        _settings: Path,
+        targets: Sequence[pssa._Target],
+        _engine: Path,
     ) -> tuple[pssa.Diagnostic, ...]:
         """Record the slice and answer with no findings."""
-        seen.append(tuple(paths))
+        seen.append(tuple(target.analyzed for target in targets))
         return ()
 
     monkeypatch.setattr(pssa, "_run_slice", fake_slice)
@@ -208,7 +216,10 @@ def test_analyse_sorts_the_merged_findings(
     second = pssa.Diagnostic("/a.ps1", 4, 1, "Warning", "first")
 
     def fake_slice(
-        _context: _Context, _settings: Path, _paths: Sequence[Path], _engine: Path
+        _context: _Context,
+        _settings: Path,
+        _targets: Sequence[pssa._Target],
+        _engine: Path,
     ) -> tuple[pssa.Diagnostic, ...]:
         """Answer with the two findings in the reverse of their report order."""
         return (first, second)
@@ -335,6 +346,83 @@ def test_the_tree_holds_no_engine_script() -> None:
     assert not (
         Path(__file__).resolve().parents[3] / "src/nucleus/core/scripts"
     ).exists()
+
+
+def test_analyse_stages_a_template_under_a_ps1_name(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A template reaches the engine as a ``.ps1`` copy that still names the template.
+
+    ``Invoke-ScriptAnalyzer`` answers an empty result for a path it does not read
+    as a script, so the driver is what keeps the template analyzed at all.
+    """
+    seen: list[tuple[pssa._Target, ...]] = []
+    contents: list[str] = []
+
+    def fake_slice(
+        _context: _Context,
+        _settings: Path,
+        targets: Sequence[pssa._Target],
+        _engine: Path,
+    ) -> tuple[pssa.Diagnostic, ...]:
+        """Record each target and the bytes the engine would have read."""
+        seen.append(tuple(targets))
+        contents.extend(
+            target.analyzed.read_text(encoding="utf-8") for target in targets
+        )
+        return ()
+
+    monkeypatch.setattr(pssa, "_run_slice", fake_slice)
+    template = tmp_path / "profile.ps1.in"
+    template.write_text("Write-Output hi\n", encoding="utf-8")
+
+    pssa.analyse(_Context(tmp_path), (template,), settings=tmp_path / "s.psd1")
+
+    (target,) = seen[0]
+    assert target.reported == template
+    assert target.analyzed.name == "profile.ps1"
+    assert target.analyzed.suffix == ".ps1"
+    assert contents == ["Write-Output hi\n"]
+    assert not target.analyzed.exists()
+
+
+def test_analyse_reports_a_finding_for_a_path_it_was_not_given(
+    tmp_path: Path,
+) -> None:
+    """A finding attributed to no target is an error, never a silent drop."""
+    targets = (pssa._Target(analyzed=tmp_path / "a.ps1", reported=tmp_path / "a.ps1"),)
+    stray = pssa.Diagnostic("/elsewhere.ps1", 1, 1, "Warning", "stray")
+
+    with pytest.raises(pssa.PssaError, match="a path it was not given"):
+        pssa._attribute(targets, (stray,))
+
+
+def test_the_engine_finds_a_template_finding_and_names_the_template(
+    tmp_path: Path,
+) -> None:
+    """A ``.ps1.in`` file is analyzed, and the finding names the template."""
+    repository = Path(__file__).resolve().parents[2]
+    settings = tmp_path / "settings.psd1"
+    settings.write_text(
+        "@{\n"
+        "  Severity = @('Warning')\n"
+        "  ExcludeRules = @(\n"
+        "    'PSAvoidUsingCmdletAliases'\n"
+        "    'PSUseCmdletCorrectly'\n"
+        "    'PSShouldProcess'\n"
+        "    'PSUseBOMForUnicodeEncodedFile'\n"
+        "  )\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    template = tmp_path / "bad.ps1.in"
+    template.write_text("function Bad { Write-Host hi }\n", encoding="utf-8")
+
+    found = pssa.analyse(_Context(repository), (template,), settings=settings)
+
+    assert len(found) == 1
+    assert found[0].script_path == str(template)
+    assert "Write-Host" in found[0].message
 
 
 def test_the_engine_finds_a_real_analyzer_finding(tmp_path: Path) -> None:

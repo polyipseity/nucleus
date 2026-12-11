@@ -1,5 +1,5 @@
 #Requires -Version 7.4
-# Unit tests for Invoke-PrekHookInstallIfNeeded in src/scripts/shell/profile.ps1.
+# Unit tests for Invoke-PrekHookInstallIfNeeded in src/scripts/shell/profile.ps1.in.
 # Focus: the prompt wrapper calls it on every prompt, so a directory it has
 # already resolved must not cost a child process again. The directory memo, the
 # once-per-repository install, and the once-per-directory probe are the three
@@ -33,7 +33,7 @@ function Assert-Count([string]$Name, [int]$Actual, [int]$Expected) {
 }
 
 $repoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
-$profilePath = Join-Path $repoRoot 'src/scripts/shell/profile.ps1'
+$profilePath = Join-Path $repoRoot 'src/scripts/shell/profile.ps1.in'
 
 $tokens = $null
 $errors = $null
@@ -42,7 +42,7 @@ if ($errors.Count -gt 0) {
   throw ($errors | ForEach-Object Message | Join-String -Separator '; ')
 }
 $fn = $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Invoke-PrekHookInstallIfNeeded' }, $true) | Select-Object -First 1
-if (-not $fn) { throw 'Invoke-PrekHookInstallIfNeeded not found in profile.ps1' }
+if (-not $fn) { throw 'Invoke-PrekHookInstallIfNeeded not found in profile.ps1.in' }
 . ([scriptblock]::Create($fn.Extent.Text))
 
 # Stand-ins for the two children the function spawns. Functions rather than

@@ -19,7 +19,7 @@ SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)"
 REPO_ROOT="$(CDPATH='' cd -- "$SCRIPT_DIR/../.." && pwd -P)"
 
 require_command zsh "zsh loads the extracted wrapper from src/scripts/shell/init.zsh"
-require_command pwsh "pwsh loads the extracted wrapper from src/scripts/shell/profile.ps1"
+require_command pwsh "pwsh loads the extracted wrapper from src/scripts/shell/profile.ps1.in"
 require_command awk "the wrapper extraction parses both shell sources"
 
 _spw_tmp="$(mktemp -d)"
@@ -49,7 +49,7 @@ extract_func pi "$REPO_ROOT/src/scripts/shell/init.zsh" >"$_spw_zsh_pi"
 extract_func pi-unrestricted "$REPO_ROOT/src/scripts/shell/init.zsh" >"$_spw_zsh_unrestricted"
 # The PowerShell twin declares `function <name> {` rather than `<name>() {`, so
 # test-lib's extract_func does not match it. Its first sub drops the trailing CR:
-# profile.ps1 is stored with CRLF endings, and the match and the assertions both
+# profile.ps1.in is stored with CRLF endings, and the match and the assertions both
 # compare against bare text. PowerShell accepts the LF-normalized copy.
 _spw_ps1_extract() { # <name>
   awk -v name="$1" '
@@ -57,7 +57,7 @@ _spw_ps1_extract() { # <name>
     $0 == "function " name " {" { p = 1 }
     p { print }
     p && $0 == "}" { p = 0; exit }
-  ' "$REPO_ROOT/src/scripts/shell/profile.ps1"
+  ' "$REPO_ROOT/src/scripts/shell/profile.ps1.in"
 }
 _spw_ps1_extract pi >"$_spw_ps1_pi"
 _spw_ps1_extract pi-unrestricted >"$_spw_ps1_unrestricted"
@@ -226,9 +226,9 @@ assert_extraction_complete "zsh: init.zsh pi() extracted whole" \
   "$_spw_zsh_pi" "pi() {" "}"
 assert_extraction_complete "zsh: init.zsh pi-unrestricted() extracted whole" \
   "$_spw_zsh_unrestricted" "pi-unrestricted() {" "}"
-assert_extraction_complete "pwsh: profile.ps1 pi function extracted whole" \
+assert_extraction_complete "pwsh: profile.ps1.in pi function extracted whole" \
   "$_spw_ps1_pi" "function pi {" "}"
-assert_extraction_complete "pwsh: profile.ps1 pi-unrestricted function extracted whole" \
+assert_extraction_complete "pwsh: profile.ps1.in pi-unrestricted function extracted whole" \
   "$_spw_ps1_unrestricted" "function pi-unrestricted {" "}"
 
 section 1 "zsh wrapper (src/scripts/shell/init.zsh)"
@@ -304,7 +304,7 @@ run_zsh_case "$_spw_fail_bin" 'pi --help'
 assert_exit_status "zsh: pi propagates srt's exit status" 7
 unset NODE_OPTIONS
 
-section 2 "PowerShell wrapper (src/scripts/shell/profile.ps1)"
+section 2 "PowerShell wrapper (src/scripts/shell/profile.ps1.in)"
 
 reset_logs
 run_pwsh_case "$_spw_stub_bin" 'pi --help'

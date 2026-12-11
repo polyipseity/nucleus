@@ -98,7 +98,7 @@ def _tree(
     )
     _write(tmp_path / "expected/_nucleus-demo", _ZSH_BODY)
     _write(tmp_path / "src/modules/completions/zsh/_nucleus-demo", _ZSH_BODY)
-    _write(tmp_path / "src/scripts/shell/profile.ps1", _PROFILE)
+    _write(tmp_path / "src/scripts/shell/profile.ps1.in", _PROFILE)
     _write(tmp_path / "scripts/demo.sh", _HELP)
     _write(tmp_path / "wave/nucleus-apps-manifest.result", "status=ok\nout=\n")
     return tmp_path
@@ -377,7 +377,7 @@ def test_a_missing_completer_is_reported(
     """A command with a Windows surface needs its completer entry."""
     root = _tree(tmp_path)
     _write(
-        root / "src/scripts/shell/profile.ps1",
+        root / "src/scripts/shell/profile.ps1.in",
         "$nucleusDemoFlags = @('--help')\n",
     )
 
@@ -393,7 +393,7 @@ def test_a_missing_flag_inventory_is_reported(
     """The completer's inventory must be defined, not only mentioned."""
     root = _tree(tmp_path)
     _write(
-        root / "src/scripts/shell/profile.ps1",
+        root / "src/scripts/shell/profile.ps1.in",
         "Register-ArgumentCompleter -CommandName nucleus-demo -ScriptBlock {\n"
         "  $nucleusDemoFlags\n"
         "}\n",
@@ -414,7 +414,7 @@ def test_a_referenced_inventory_nothing_defines_is_reported(
     """A completer naming an unemitted variable completes nothing."""
     root = _tree(tmp_path)
     _write(
-        root / "src/scripts/shell/profile.ps1",
+        root / "src/scripts/shell/profile.ps1.in",
         _PROFILE + "\n$nucleusGhostFlags\n",
     )
 
@@ -422,7 +422,7 @@ def test_a_referenced_inventory_nothing_defines_is_reported(
 
     _, err = _lines(capsys)
     assert (
-        "[step 10] check: error: profile.ps1 references flag inventories nothing "
+        "[step 10] check: error: profile.ps1.in references flag inventories nothing "
         "defines: $nucleusGhostFlags" in err
     )
 
@@ -434,7 +434,7 @@ def test_the_pascal_spelling_covers_hyphens(
     root = _tree(tmp_path)
     _write(root / "src/modules/completions/zsh/_nucleus-demo-tool", _ZSH_BODY)
     _write(
-        root / "src/scripts/shell/profile.ps1",
+        root / "src/scripts/shell/profile.ps1.in",
         _PROFILE
         + "\nRegister-ArgumentCompleter -CommandName nucleus-demo-tool -ScriptBlock {\n"
         + "  $nucleusDemoToolFlags\n"

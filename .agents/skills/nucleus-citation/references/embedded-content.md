@@ -22,7 +22,7 @@ Windows reads work because `nucleus-apply` runs from the live checkout.
 
 Same language and purpose means one shared file, never a per-platform copy. Shared files live in `src/scripts/` (VM templates in `src/vms/templates/`); divergence goes in conditionals or per-consumer `__TOKEN__`. A per-platform file is valid only when language or semantics differ, and then the file and every consumer cite the difference.
 
-Registry: `src/scripts/shell/profile.ps1`, `src/vms/templates/README.md`.
+Registry: `src/scripts/shell/profile.ps1.in`, `src/vms/templates/README.md`.
 
 ## Token convention
 

@@ -45,7 +45,7 @@ _APPEND = "__NUCLEUS_APPEND_PATH__"
 _LLVM = "__NUCLEUS_LLVM_BIN_DIR__"
 
 """The shared profile holding the managed block, repo-relative."""
-_SHARED_PROFILE = Path("src", "scripts", "shell", "profile.ps1")
+_SHARED_PROFILE = Path("src", "scripts", "shell", "profile.ps1.in")
 
 """The analyser settings file deployed beside the current-host profile."""
 _SETTINGS = "PSScriptAnalyzerSettings.psd1"

@@ -23,4 +23,4 @@ srt parses its options anywhere on the line, including after the wrapped command
 | Space-prefixed commands | `setopt HIST_IGNORE_SPACE` | `-AddToHistoryHandler { ... }` | none |
 | Consecutive duplicates | `setopt HIST_IGNORE_DUPS` | `-HistoryNoDuplicates` | none |
 
-zsh lives in `src/scripts/shell/init.zsh`, PowerShell in `src/scripts/shell/profile.ps1`. A new managed shell enables the equivalent.
+zsh lives in `src/scripts/shell/init.zsh`, PowerShell in `src/scripts/shell/profile.ps1.in`. A new managed shell enables the equivalent.

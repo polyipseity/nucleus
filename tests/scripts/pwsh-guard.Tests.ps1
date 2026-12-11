@@ -29,11 +29,10 @@ Describe 'Assert-NucleusPowerShell (F2)' {
       'src/scripts/lib/pwsh-guard.ps1',
       'src/scripts/lib/python-handover.ps1',
       'src/scripts/lib/step-runner.ps1',
-      'src/scripts/tests/test-lib.ps1',
-      # shell templates/profiles (sourced/config), not standalone entrypoints
-      'src/scripts/shell/init.ps1',
-      'src/scripts/shell/profile.ps1'
+      'src/scripts/tests/test-lib.ps1'
     )
+    # Shell templates carry the .ps1.in extension instead, so the sweep below
+    # never walks them: they are substituted text, not scripts pwsh runs.
     $files = @(
       Get-ChildItem -Path (Join-Path $Script:RepoRoot 'scripts') -Filter '*.ps1' -File
       Get-ChildItem -Path (Join-Path $Script:RepoRoot 'src/scripts') -Filter '*.ps1' -File -Recurse

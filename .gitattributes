@@ -2,5 +2,6 @@
 *.bat text eol=crlf
 *.md text eol=lf
 *.ps1 text eol=crlf
+*.ps1.in text eol=crlf
 *.sh text eol=lf
 # }

@@ -58,7 +58,8 @@ let
   pwshYamlVersion = psgalleryVersion "powershell-yaml";
 
   profileContent =
-    # check-suppress:config-method: method 4 (runtime embedded) -- init.ps1 and profile.ps1 are read at eval time and embedded into the activation block as a literal string. No deployment step needed.
+    # check-suppress:config-method: method 4 (runtime embedded) -- init.ps1.in and profile.ps1.in are read at eval time and embedded into the activation block as a literal string. No deployment step needed.
+    # WHY the .in extension: both files are templates. Every __TOKEN__ is substituted before the text is written, so neither is a script pwsh ever runs, and a .ps1 name would put it in every PowerShell scan.
     # __NUCLEUS_*__ tokens are Windows-only (substituted by Sync-ShellProfile.ps1); they become empty strings on POSIX.
     # The file-deletion safety block is no longer gated on $IsWindows (it runs on every host); only the rclone/LLVM block stays gated.
     builtins.replaceStrings
@@ -95,7 +96,7 @@ let
         ""
         ""
       ]
-      (builtins.readFile ../scripts/shell/init.ps1 + builtins.readFile ../scripts/shell/profile.ps1)
+      (builtins.readFile ../scripts/shell/init.ps1.in + builtins.readFile ../scripts/shell/profile.ps1.in)
   # A reference copy for Invoke-ScriptAnalyzer -Settings. PSSA does not
   # auto-discover this path, only a settings file beside the analyzed file.
   ;

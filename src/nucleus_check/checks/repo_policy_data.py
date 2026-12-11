@@ -29,6 +29,7 @@ from typing import cast
 from nucleus.core import jsonio, process, roots
 from nucleus.core.jsonio import JSON
 from nucleus.core.platform_ import current_host
+from nucleus.core.pssa import POWERSHELL_PATHSPECS
 from nucleus.core.tree import split_lines
 from nucleus_check import report
 from nucleus_check.policy import (
@@ -538,18 +539,19 @@ def _here_string(context: StepContext, tree: Tree, _paths: tuple[str, ...]) -> b
 
 
 def _powershell_files(context: StepContext, tree: Tree) -> tuple[str, ...]:
-    """Return the ``.ps1`` files a scan reads.
+    """Return the PowerShell source files a scan reads.
 
-    A scoped run reads the caller's ``.ps1`` paths, which is what ``PS1_FILES``
-    held; a whole-tree run walks every ``.ps1`` outside ``vendor`` and ``.git``
-    and applies the gitignore filter.
+    A scoped run reads the caller's PowerShell paths, which is what ``PS1_FILES``
+    held; a whole-tree run walks every one outside ``vendor`` and ``.git`` and
+    applies the gitignore filter. The selector is :data:`POWERSHELL_PATHSPECS`,
+    so a ``.ps1.in`` template is read here rather than skipped.
     """
     if context.has_args:
         return context.powershell_paths
     walked = tree.gitignored(
         tree.files(
             (".",),
-            names=("*.ps1",),
+            names=POWERSHELL_PATHSPECS,
             exclude=("./vendor/*", "./.git/*"),
             prune=(".git",),
         )

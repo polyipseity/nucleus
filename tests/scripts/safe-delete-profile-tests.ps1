@@ -1,5 +1,5 @@
 #Requires -Version 7.4
-# Unit tests for Invoke-SafeDelete in src/scripts/shell/profile.ps1.
+# Unit tests for Invoke-SafeDelete in src/scripts/shell/profile.ps1.in.
 # Focus: argument shaping. On POSIX the function delegates to safe-rm; on
 # Windows it falls back to $script:OriginalRemoveItem for non-filesystem targets.
 
@@ -23,7 +23,7 @@ function Assert-Fail([string]$Name, [string]$Reason) {
 }
 
 $repoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
-$profilePath = Join-Path $repoRoot 'src/scripts/shell/profile.ps1'
+$profilePath = Join-Path $repoRoot 'src/scripts/shell/profile.ps1.in'
 
 $tokens = $null
 $errors = $null
@@ -32,7 +32,7 @@ if ($errors.Count -gt 0) {
   throw ($errors | ForEach-Object Message | Join-String -Separator '; ')
 }
 $fn = $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Invoke-SafeDelete' }, $true) | Select-Object -First 1
-if (-not $fn) { throw 'Invoke-SafeDelete not found in profile.ps1' }
+if (-not $fn) { throw 'Invoke-SafeDelete not found in profile.ps1.in' }
 . ([scriptblock]::Create($fn.Extent.Text))
 
 # POSIX in-process stub: records delegated argument shape. Created as a function

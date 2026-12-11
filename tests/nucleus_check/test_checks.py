@@ -343,7 +343,15 @@ def test_step_02_lists_the_tracked_files_when_it_gets_no_paths(
 
     captured = capsys.readouterr()
     assert code == 0
-    assert calls[0] == ("git", "-C", str(tmp_path), "ls-files", "--", "*.ps1")
+    assert calls[0] == (
+        "git",
+        "-C",
+        str(tmp_path),
+        "ls-files",
+        "--",
+        "*.ps1",
+        "*.ps1.in",
+    )
     assert calls[1][-2:] == (str(tmp_path / "one.ps1"), str(tmp_path / "two.ps1"))
     assert captured.out == (
         "[step 02] check: PowerShell syntax check passed for 2 files.\n"

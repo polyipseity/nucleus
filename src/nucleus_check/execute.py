@@ -16,6 +16,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 
+from nucleus.core.pssa import POWERSHELL_SUFFIXES
 from nucleus.core.steps import (
     Capture,
     Headers,
@@ -301,7 +302,7 @@ def _context(
         has_args=scoped,
         deadline=None if timeout is None else started + timeout,
         shell_paths=_matching(arguments, ".sh"),
-        powershell_paths=_matching(arguments, ".ps1"),
+        powershell_paths=_matching(arguments, POWERSHELL_SUFFIXES),
         packer_paths=_matching(arguments, ".pkr.hcl"),
         nix_paths=_matching(arguments, ".nix"),
         cached_nix_paths=files.cached_nix_paths,
@@ -312,7 +313,7 @@ def _context(
     )
 
 
-def _matching(paths: Sequence[str], suffix: str) -> tuple[str, ...]:
+def _matching(paths: Sequence[str], suffix: str | tuple[str, ...]) -> tuple[str, ...]:
     """Return the ``paths`` that end in ``suffix``, in the order given."""
     return tuple(path for path in paths if path.endswith(suffix))
 

@@ -19,6 +19,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from fnmatch import fnmatchcase
 
+from nucleus.core.pssa import POWERSHELL_PATHSPECS, POWERSHELL_SUFFIXES
 from nucleus.core.tree import split_lines
 from nucleus_check import report
 from nucleus_check.policy import (
@@ -334,7 +335,7 @@ def _config_method(tree: Tree, _has_args: bool, _paths: tuple[str, ...]) -> _Sca
     sources = tree.gitignored(
         tree.files(
             ("src",),
-            names=("*.nix", "*.ps1", "*.py", "*.sh"),
+            names=("*.nix", *POWERSHELL_PATHSPECS, "*.py", "*.sh"),
             exclude=("*/vendor/*", "*/configs/*"),
         )
     )
@@ -439,7 +440,7 @@ def _tier(index: Sequence[_IndexEntry], needle: str) -> list[_IndexEntry]:
 # --- logging format policy ----------------------------------------------------
 
 """The file extensions the logging scan reads."""
-_LOGGING_EXTENSION = re.compile(r"\.(sh|zsh|ps1|psm1)$")
+_LOGGING_EXTENSION = re.compile(r"\.(sh|zsh|ps1|psm1|ps1\.in)$")
 
 """A raw ANSI escape spelled out instead of going through the colour helpers."""
 _LOGGING_ANSI = re.compile(r"\\033\[|\\e\[|\\x1b\[")
@@ -508,7 +509,7 @@ def _logging_messages(path: str, line: str) -> list[str]:
         messages.append("terminal capability query (use shared color helpers)")
     if path.endswith(".sh") and _LOGGING_ECHO.search(line):
         messages.append("echo dash-e flag (use printf with %b)")
-    if path.endswith((".ps1", ".psm1")):
+    if path.endswith((*POWERSHELL_SUFFIXES, ".psm1")):
         if "[char]27" in line:
             messages.append("char-27 escape literal (use PSStyle helpers)")
         if _LOGGING_BACKTICK.search(line):
