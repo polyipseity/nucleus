@@ -1,7 +1,7 @@
 ---
 name: pssa-rule-benchmark
 description: "Benchmark each PSScriptAnalyzer rule independently to identify slow rules and measure per-rule performance. Use when debugging slow lint runs, optimizing the `check pwsh` PSSA path (src/nucleus/core/pssa.py), or profiling PSSA rule timing."
-argument-hint: "[ResultsFile]"
+argument-hint: "[--runs N] [--seed N] [--rules A,B] [--skip-existing]"
 ---
 
 # PSScriptAnalyzer per-rule benchmarking
@@ -16,41 +16,48 @@ argument-hint: "[ResultsFile]"
 ## Prerequisites
 
 - `pwsh` 7+, `PSScriptAnalyzer`, and `git` on `PATH`
-- Run from the repository root (script uses `git ls-files` for file discovery)
+- Run from the repository root: the tool lists files with `git ls-files` and resolves the shared PowerShell guard at `src/scripts/lib/pwsh-guard.ps1` from there
+- Run through the repository environment, which carries the `nucleus` package the tool imports: `uv run --locked python ...`
 - Settings file `PSScriptAnalyzerSettings.psd1` is bundled in the skill folder; tweak `Severity` / `ExcludeRules` there
-- The two-script split (`invoke-pssa-rule.ps1` + `pssa-rule-benchmark.ps1`) must stay together in the same directory
 
 ## Procedure
 
 Run the benchmark:
 
-```powershell
-pwsh .agents/skills/pssa-rule-benchmark/pssa-rule-benchmark.ps1
+```bash
+uv run --locked python .agents/skills/pssa-rule-benchmark/main.py
 ```
 
-Optionally tune runs or output path:
+Optionally tune runs, rule scope, or output path:
 
-```powershell
+```bash
 # 5 runs per rule (default: 3)
-pwsh .agents/skills/pssa-rule-benchmark/pssa-rule-benchmark.ps1 -Runs 5
+uv run --locked python .agents/skills/pssa-rule-benchmark/main.py --runs 5
 
 # Write results elsewhere
-pwsh .agents/skills/pssa-rule-benchmark/pssa-rule-benchmark.ps1 -ResultsFile /tmp/my-results.json
+uv run --locked python .agents/skills/pssa-rule-benchmark/main.py --results-file /tmp/my-results.json
+
+# Benchmark two rules only
+uv run --locked python .agents/skills/pssa-rule-benchmark/main.py --rules PSAvoidUsingCmdletAliases,PSShouldProcess
+
+# Reproduce a shuffle order printed by an earlier run
+uv run --locked python .agents/skills/pssa-rule-benchmark/main.py --seed 12345
 
 # Skip existing rules (resume after partial run; skipped rules keep their rows)
-pwsh .agents/skills/pssa-rule-benchmark/pssa-rule-benchmark.ps1 -SkipExisting
-
-# Check the aggregation itself, no benchmarking
-pwsh .agents/skills/pssa-rule-benchmark/pssa-rule-benchmark.ps1 -SelfTest
+uv run --locked python .agents/skills/pssa-rule-benchmark/main.py --skip-existing
 ```
 
-`-Runs 1` is supported: every summary row counts exactly the rows recorded for it, so a single run reports `Runs: 1` with mean, min, max, and median equal and a standard deviation of 0. `-SkipExisting` merges: rules skipped because the file already has enough runs keep the rows already recorded there, so the written file still describes every rule it holds. On load, duplicate entries and entries for rules the settings no longer enable are dropped and reported. When every enabled rule is skipped, the run reports that and leaves the file untouched.
+`--runs 1` is supported: every summary row counts exactly the rows recorded for it, so a single run reports `Runs: 1` with mean, min, max, and median equal and a standard deviation of 0. `--skip-existing` merges: rules skipped because the file already records enough runs keep the rows already recorded there, so the written file still describes every rule it holds. On load, duplicate entries and entries for rules the settings no longer enable are dropped and reported. When every enabled rule is skipped, the run reports that and leaves the file untouched. A rule name `--rules` names that the settings do not enable is an error, not a skipped rule.
 
-The benchmark launches a **separate `pwsh` subprocess per task**, each running `invoke-pssa-rule.ps1` with `-RuleName` set. This ensures complete isolation: no cross-rule state leaks, no cached AST or module state. Each subprocess imports `PSScriptAnalyzer` fresh and runs `Invoke-ScriptAnalyzer` against all repository `.ps1` files using the given rule in isolation (via `IncludeRules` + empty `Rules` hashtable). Subprocess output (JSON) is parsed; if parsing fails or the subprocess exits non-zero, the error is recorded and the run continues.
+The benchmark launches a **separate `pwsh` subprocess per task**. This ensures complete isolation: no cross-rule state leaks, no cached AST or module state. Each subprocess imports `PSScriptAnalyzer` fresh and runs `Invoke-ScriptAnalyzer` against all tracked `.ps1` files using the given rule in isolation (via `IncludeRules` + empty `Rules` hashtable). Subprocess output (JSON) is parsed by the driver.
 
-The task execution order is **globally randomized** using a printed seed (for reproducibility). Each task outputs progress: `[N/222 (P%)] RuleName (run R/R)` with elapsed time and diagnostic count. Results are checkpoint-incremented every 10 tasks, so partial output survives interruption.
+The task execution order is **globally randomized** using a printed seed (for reproducibility). Each task outputs progress: `[N/222 (P%)] RuleName (run R/R)` with elapsed time and diagnostic count. Results are checkpoint-incremented every 10 tasks to `<ResultsFile>.raw`, so partial output survives interruption.
 
-### Known performance (recorded run: macOS Apple Silicon, pwsh 7.6.3, PSScriptAnalyzer 1.25.0, 128 files × 63 rules × 3 runs; reproduction 2026-11-04 on pwsh 7.6.6 counted 240 files; 2026-11-06 settings enable 74 rules, 222 tasks at -Runs 3)
+### A run that does not measure
+
+A task that times out (`--timeout`, default 600 s), exits non-zero, or prints something outside the engine's JSON contract is an **unmeasured run**. It contributes no duration and it is never dropped: the rule still gets an entry, carrying `Runs: 0`, null timing fields, and one `Failures` element per failed run. Timed-out and failed rules are listed under an `unmeasured rules` heading on stderr. A rule that partly measured counts only its measured rows and lists the rest under `Failures`, so a slow rule can never hide behind a failed run.
+
+## Known performance (recorded run: macOS Apple Silicon, pwsh 7.6.3, PSScriptAnalyzer 1.25.0, 128 files × 63 rules × 3 runs; reproduction 2026-11-04 on pwsh 7.6.6 counted 240 files; 2026-11-06 settings enable 74 rules, 222 tasks at --runs 3). This table records the PowerShell implementation and predates the Python port; the ported tool times the same analyzer call, so the ranking still holds
 
 | Metric | Mean | Max | StdDev | Notes |
 | ------------------------------ | ----- | ----- | ------ | -------------------------------------- |
@@ -65,22 +72,23 @@ The three slow rules (`PSAvoidUsingCmdletAliases`, `PSUseCmdletCorrectly`, `PSSh
 
 ## Interpreting results
 
-`ElapsedMs` is wall-clock time (pipeline + I/O + module load overhead). The two `Get-Command`-intensive rules are a PSScriptAnalyzer engine limitation, not the rule definitions themselves.
+`ElapsedMs` is wall-clock time of the analyzer call alone: the stopwatch starts after the module import and the settings parse, so every rule is timed on the same footing. The two `Get-Command`-intensive rules are a PSScriptAnalyzer engine limitation, not the rule definitions themselves.
 
 ## Internals
 
-`invoke-pssa-rule.ps1` stays PowerShell: it loads `PSScriptAnalyzer`, resolves one rule with `Get-ScriptAnalyzerRule`, and times `Invoke-ScriptAnalyzer` in a fresh process. The repository's Python driver (`src/nucleus/core/pssa.py`) runs the settings-filtered rule set over the tracked tree with no single-rule or timing mode, so it is not this skill's caller.
+The tool is Python (`main.py` plus the `pssa_rule_benchmark/` package). **PSScriptAnalyzer has no Python equivalent**, so the boundary sits where the analyzer itself is needed: the engine (`pssa_rule_benchmark/engine.py`) is a PowerShell text the driver writes into a scratch directory, and it does exactly two things, `list` and `measure`. The repository's Python driver (`src/nucleus/core/pssa.py`) runs the settings-filtered rule set over the tracked tree with no single-rule or timing mode, so it is not this skill's caller.
 
-- **Script split**: `invoke-pssa-rule.ps1` measures a single rule in a fresh process; `pssa-rule-benchmark.ps1` orchestrates the task matrix, spawns subprocesses, and aggregates results.
-- **Settings**: reads bundled `PSScriptAnalyzerSettings.psd1` for `Severity` and `ExcludeRules`
-- **File discovery**: `git ls-files '*.ps1'`, version-controlled files only
-- **Task matrix**: all enabled rules × `$Runs` (default 3) = $N$ tasks, then **shuffled** with `Sort-Object { Get-Random }` and a printed seed for reproducibility
-- **Subprocess runner** (`invoke-pssa-rule.psl`): imports `PSScriptAnalyzer`, calls `Invoke-ScriptAnalyzer` with `-IncludeRules @($ruleName) -ExcludeRules @()`, measures with `[System.Diagnostics.Stopwatch]`, outputs JSON to stdout via `ConvertTo-Json -Compress`. Exit 0 on success, 1 on failure.
-- **Subprocess spawning** (`pssa-rule-benchmark.ps1`): `System.Diagnostics.Process` with `RedirectStandardOutput=true`, `RedirectStandardError=true`, 600s timeout per task. Stdout parsed from JSON; stderr captured to `ErrorMessage` on parse failure.
-- **Aggregation**: per rule across the rows recorded for it: `Runs` (the row count), `MeanMs`, `MinMs`, `MaxMs`, `StdDevMs` (population stddev), `MedianMs`, `MeanDiagCount`. Raw per-run data is always a `RawData` array, even for one run, and the results file is always a JSON array. Failed runs are excluded from every statistic.
-- **Resume**: with `-SkipExisting`, rules that already have `-Runs` rows are not re-run and their entries are carried into the written file unchanged; rules that are re-run replace their own entry.
-- **Self-test**: `-SelfTest` exercises the aggregation and the resume merge against synthetic rows (one, two, and three samples, a failed row, an overlapping re-run) and throws when a summary disagrees with its recorded rows. It needs neither `git` nor PSScriptAnalyzer.
-- **Incremental output**: raw results saved to `$ResultsFile.raw` every 10 tasks; deleted on success. Final aggregated JSON written to `$ResultsFile`.
+- **The boundary cannot move further out**: `Invoke-ScriptAnalyzer` and `Get-ScriptAnalyzerRule` live in the PSScriptAnalyzer module and are executed by the PowerShell runtime; nothing outside `pwsh` can enumerate or run its rules.
+- **The boundary cannot move further in**: one measurement needs a fresh process running one rule, which is what the engine's `measure` mode is. Anything smaller stops being a measurement.
+- **Rule discovery**: the `list` call returns the PowerShell version, the analyzer version, the settings contents, and every rule the module ships. The driver applies the settings (`Severity` in, `ExcludeRules` out), sorts by name, and owns the task matrix.
+- **Settings**: the bundled `PSScriptAnalyzerSettings.psd1` is read by the engine through `Import-PowerShellDataFile`, because a `.psd1` is PowerShell data, not JSON.
+- **File discovery**: `git ls-files '*.ps1'` through `nucleus.core.tree`, version-controlled files only. A tracked path missing from the working tree is skipped with a warning.
+- **Task matrix**: all enabled rules × `--runs` (default 3) = $N$ tasks, then shuffled with the printed seed.
+- **Subprocess wall**: `nucleus.core.process` with a per-task deadline, stdout and stderr captured separately, and a process group the deadline can end. Exit 0 plus a JSON object is a measurement; anything else is an unmeasured run.
+- **Aggregation**: per rule across the rows recorded for it: `Runs` (the measured row count), `MeanMs`, `MinMs`, `MaxMs`, `StdDevMs` (population stddev), `MedianMs`, `MeanDiagCount`, plus `FailedRuns` and `Failures`. Raw per-run data is always a `RawData` array, and the results file is always a JSON array, with sorted keys and two-space indent.
+- **Resume**: with `--skip-existing`, rules that already have `--runs` rows are not re-run and their entries are carried into the written file unchanged; rules that are re-run replace their own entry, including when the re-run failed to measure.
+- **Incremental output**: raw rows saved to `<ResultsFile>.raw` every 10 tasks; deleted on success. Final aggregated JSON written to `ResultsFile`.
+- **Self-test**: the aggregation and merge self-test is a pytest suite, because the tool is Python and the repository runs its tests that way. `uv run --locked pytest .agents/skills/pssa-rule-benchmark/tests_benchmark` needs neither `git` nor PSScriptAnalyzer.
 
 ## File layout
 
@@ -88,7 +96,12 @@ The three slow rules (`PSAvoidUsingCmdletAliases`, `PSUseCmdletCorrectly`, `PSSh
 .agents/skills/pssa-rule-benchmark/
 ├── SKILL.md                               # This file
 ├── PSScriptAnalyzerSettings.psd1          # Rule severity/exclusion config
-├── invoke-pssa-rule.ps1                   # Single-rule subprocess runner
-├── pssa-rule-benchmark.ps1                # Benchmark orchestrator
+├── main.py                                # Entry point, run through uv
+├── conftest.py                            # Anchors the package for the test suites
+├── pssa_rule_benchmark/
+│   ├── cli.py                             # Task matrix, progress, report
+│   ├── engine.py                          # The pwsh boundary: list and measure
+│   └── aggregate.py                       # Aggregation, resume merge, file shape
+├── tests_benchmark/                       # pytest suites for the aggregation and the CLI
 └── pssa-rule-benchmark-results.json       # Latest aggregated results (63 rules × 3 runs) (reference data)
 ```
