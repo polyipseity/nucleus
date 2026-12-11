@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Layout tests: every writeNucleusShellApplication call site produces one
-# identical $out layout; $out/scripts and $out/src are symlinks to the
-# shared bundles, and every command runs from $out/bin/nucleus-<name> with its
-# Python module importable from $out/src.
+# identical $out layout; $out/src is a symlink to the shared tree, and every
+# command runs from $out/bin/nucleus-<name> with its Python module importable
+# from $out/src.
 # This guards the uniform-layout refactor: no per-call-site divergence, no
 # repo-root detection, no bundleDefault toggle.
 #
@@ -14,11 +14,11 @@
 #   - nucleus-cloud         (ported Python command: text= wrapper)
 #   - nucleus-apply         (ported Python command: text= wrapper)
 #   - nucleus-bootstrap     (ported Python command: text= wrapper)
-#   - nucleus-check         (pwsh subcommand: text= wrapper, no scriptName)
-#   - nucleus-gc            (ported Python command: text= wrapper)
-#   - nucleus-svc           (ported Python command: text= wrapper)
-#   - nucleus-utils         (ported Python command: text= wrapper, no scriptName)
-#   - nucleus-vm            (ported Python command: text= wrapper)
+#   - nucleus-check         (Python command: text= wrapper)
+#   - nucleus-gc            (Python command: text= wrapper)
+#   - nucleus-svc           (Python command: text= wrapper)
+#   - nucleus-utils         (Python command: text= wrapper)
+#   - nucleus-vm            (Python command: text= wrapper)
 #
 # Dependencies: nix (with flakes enabled), jq.
 
@@ -47,9 +47,8 @@ declare -a LAYOUT_PACKAGES=(
   nucleus-vm
   nucleus-cloud
 )
-# Ported Python packages ship a text-mode wrapper: the command is inlined into
-# $out/bin/nucleus-<name>, and its package lives in the bundle's src/ tree. The
-# uniform $out/scripts + $out/src layout still applies to every one of them.
+# Every package builds a text-mode wrapper: the command is inlined into
+# $out/bin/nucleus-<name>, and the packages it imports live in $out/src.
 
 echo "Building ${#LAYOUT_PACKAGES[@]} nucleus packages..."
 
@@ -96,14 +95,7 @@ test_layout() {
   local out module
   out=$(pkg_path "$pkg") || return 1
 
-  # $out/scripts and $out/src must both exist and be symlinks.
-  if [ -L "$out/scripts" ] && [ -e "$out/scripts" ]; then
-    assert_pass "$pkg: \$out/scripts is a symlink"
-  else
-    assert_fail "$pkg: \$out/scripts is a symlink" "missing or not a symlink"
-    return
-  fi
-
+  # $out/src must exist and be a symlink.
   if [ -L "$out/src" ] && [ -e "$out/src" ]; then
     assert_pass "$pkg: \$out/src is a symlink"
   else
@@ -129,7 +121,7 @@ test_layout() {
     assert_fail "$pkg: \$out/src/$module is importable" "missing"
   fi
 
-  # Host-script regression: the shared script-tree must resolve from
+  # Host-script regression: the shared tree must resolve from
   # $out/src/scripts, so SCRIPT_DIR/../lib/bash-guard.sh works in a bundled script.
   if [ -e "$out/src/scripts/lib/bash-guard.sh" ]; then
     assert_pass "$pkg: \$out/src/scripts/lib/bash-guard.sh present"
@@ -239,7 +231,7 @@ test_bundled_bash_shebang_pinning() {
       bad_env=1
       echo "still env-bash: $shfile" >&2
     fi
-  done < <(find -L "$out/scripts" "$out/src" -type f -name '*.sh' -print0 2>/dev/null)
+  done < <(find -L "$out/src" -type f -name '*.sh' -print0)
 
   if [ "$bad_env" -eq 0 ]; then
     assert_pass "no bundled *.sh starts with #!/usr/bin/env bash"
@@ -247,8 +239,8 @@ test_bundled_bash_shebang_pinning() {
     assert_fail "no bundled *.sh starts with #!/usr/bin/env bash" "found at least one"
   fi
 
-  # Named sample from each bundle (an executable entry script).
-  script="$out/scripts/apply.sh"
+  # Named sample: the one tracked script that still carries the env shebang.
+  script="$out/src/scripts/tests/test-lib.sh"
   if [ -f "$script" ]; then
     first=$(sed -n '1p' "$script")
     case "$first" in

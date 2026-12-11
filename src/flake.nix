@@ -619,25 +619,22 @@
       vsCodeMarketplaceMac = nix-vscode-extensions.extensions.${systems.mac}.vscode-marketplace;
       vsCodeMarketplaceLinux = nix-vscode-extensions.extensions.${systems.linux}.vscode-marketplace;
 
-      # Unified shell app builder. script-tree serves repo paths, scripts-bundle
-      # serves scripts/. Wrapper lands at $out/bin/nucleus-${name}.
+      # App builder: the launcher at $out/bin/nucleus-${name}, with the Python
+      # packages it names at $out/src. `text` is the entire program body, so a
+      # call site cannot build an app that then runs nothing.
       writeNucleusShellApplication =
         pkgs:
         {
           name,
-          scriptName ? "scripts/${name}",
           runtimeInputs ? [ ],
           extraEnv ? { },
-          text ? null,
+          text,
           pythonModules ? [ ],
           meta ? { },
         }:
         let
           inherit (pkgs) lib;
           thisScriptTree = pkgs.callPackage ./modules/lib/script-tree.nix { inherit pythonModules; };
-          thisScriptsBundle = pkgs.callPackage ./modules/lib/scripts-bundle.nix {
-            scriptTree = thisScriptTree;
-          };
         in
         pkgs.runCommand "${name}-nucleus-app"
           {
@@ -646,58 +643,23 @@
           ''
             mkdir -p "$out/bin"
 
-            # WHY: every call site gets the same $out/scripts + $out/src, so
-            # SCRIPT_DIR-relative resolution behaves identically from the store.
-            ln -s ${thisScriptsBundle}/scripts "$out/scripts"
+            # WHY: every call site gets the same $out/src, so a launcher that
+            # resolves its packages from there behaves identically from the store.
             ln -s ${thisScriptTree}/src "$out/src"
 
+            # Inlined body, so it inherits the strict mode set above (no exec boundary).
+            cat > "$out/bin/nucleus-${name}" << 'WRAPPER'
+            #!${pkgs.runtimeShell}
+            set -euo pipefail
+            export PATH="${lib.makeBinPath runtimeInputs}:$PATH"
             ${
-              if text != null then
-                ''
-                  # Inlined body, so it inherits the strict mode set above (no exec boundary).
-                  cat > "$out/bin/nucleus-${name}" << 'WRAPPER'
-                  #!${pkgs.runtimeShell}
-                  set -euo pipefail
-                  export PATH="${lib.makeBinPath runtimeInputs}:$PATH"
-                  ${
-                    let
-                      envExports = lib.mapAttrsToList (k: v: "export ${k}=${lib.escapeShellArg v}") extraEnv;
-                    in
-                    if envExports == [ ] then "" else lib.concatStringsSep "\n" envExports + "\n"
-                  }${text}
-                  WRAPPER
-                  chmod +x "$out/bin/nucleus-${name}"
-                ''
-              else
-                ''
-                  # Thin wrapper: resolve symlinks (profile links), then exec the store script.
-                  # WHY the strict mode above stops here: shell options do not cross `exec`,
-                  # so a store script that needs strict mode must set it in its own body.
-                  cat > "$out/bin/nucleus-${name}" << 'WRAPPER'
-                  #!${pkgs.runtimeShell}
-                  set -euo pipefail
-                  export PATH="${lib.makeBinPath runtimeInputs}:$PATH"
-                  ${
-                    let
-                      envExports = lib.mapAttrsToList (k: v: "export ${k}=${lib.escapeShellArg v}") extraEnv;
-                    in
-                    if envExports == [ ] then "" else lib.concatStringsSep "\n" envExports + "\n"
-                  }_self="$0"
-                  while [ -h "$_self" ]; do
-                    _target="$(readlink "$_self")"
-                    case "$_target" in
-                      /*) _self="$_target" ;;
-                      *) _self="$(CDPATH="" cd -- "$(dirname -- "$_self")" && pwd -P)/$_target" ;;
-                    esac
-                  done
-                  # $out/scripts + $out/src are always mirrored, so the store script is the
-                  # canonical path, no repo-root detection, no fallback.
-                  _store_root="$(CDPATH="" cd -- "$(dirname -- "$_self")/.." && pwd)"
-                  exec "$_store_root/${scriptName}.sh" "$@"
-                  WRAPPER
-                  chmod +x "$out/bin/nucleus-${name}"
-                ''
-            }
+              let
+                envExports = lib.mapAttrsToList (k: v: "export ${k}=${lib.escapeShellArg v}") extraEnv;
+              in
+              if envExports == [ ] then "" else lib.concatStringsSep "\n" envExports + "\n"
+            }${text}
+            WRAPPER
+            chmod +x "$out/bin/nucleus-${name}"
           ''
         // {
           inherit meta;
