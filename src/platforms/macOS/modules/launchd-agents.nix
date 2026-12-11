@@ -93,21 +93,10 @@ let
       sanitizeICloudManagedRoots [ ]
   );
 
-  # WHY the python entry and not the retired shell forwarder: the exclusion
-  # convergence is nucleus_macos.icloud_exclusions.run, which takes the same four
-  # positional arguments this agent passes, so the shell file had nothing left
-  # to add.
-  icloudExclusionsScript = pkgs.writeNucleusShellApplication {
-    name = "icloud-exclusions";
-    # WHY python: launchd does not inherit the user's shell PATH, so the step
-    # cannot rely on the managed interpreter being visible.
-    runtimeInputs = [ pkgs.python3 ]; # jq and find arrive as absolute args
-    pythonModules = [ "nucleus_macos" ];
-    text = ''
-      export PYTHONPATH="$(/usr/bin/dirname -- "$(/usr/bin/dirname -- "$0")")/src"
-      exec python -m nucleus_macos icloud_exclusions "$@"
-    '';
-  };
+  # WHY nucleus-macos: the exclusion convergence is
+  # nucleus_macos.icloud_exclusions.run, which takes the same four positional
+  # arguments this agent passes, and the app's launcher already resolves the
+  # interpreter and PYTHONPATH that launchd does not inherit.
 
   # In the Nix store so the ProgramArguments path is stable across
   # home-manager generations. The refresh compares against the pinned lockfile
@@ -133,17 +122,6 @@ let
 
   # Not an activation hook: a full scan of a large worktree would noticeably
   # delay `nix run .#apply`.
-  spotlightExclusions = pkgs.writeNucleusShellApplication {
-    name = "spotlight-exclusions";
-    # WHY python: launchd does not inherit the user's shell PATH, so the step
-    # cannot rely on the managed interpreter being visible.
-    runtimeInputs = [ pkgs.python3 ];
-    pythonModules = [ "nucleus_macos" ];
-    text = ''
-      export PYTHONPATH="$(/usr/bin/dirname -- "$(/usr/bin/dirname -- "$0")")/src"
-      exec python -m nucleus_macos spotlight "$@"
-    '';
-  };
 
   # Not an activation hook, same reason as the Spotlight markers: deleting
   # stale .DS_Store files takes noticeable time on a large checkout.
@@ -160,17 +138,6 @@ let
 
   # guiEnvAgent: launchd login agent that manages GUI-environment PATH and
   # env vars.  All Nix-computed values are passed as CLI args to the script.
-  guiEnvAgent = pkgs.writeNucleusShellApplication {
-    name = "gui-env";
-    # WHY python: launchd does not inherit the user's shell PATH, so the step
-    # cannot rely on the managed interpreter being visible.
-    runtimeInputs = [ pkgs.python3 ];
-    pythonModules = [ "nucleus_macos" ];
-    text = ''
-      export PYTHONPATH="$(/usr/bin/dirname -- "$(/usr/bin/dirname -- "$0")")/src"
-      exec python -m nucleus_macos gui_env "$@"
-    '';
-  };
 in
 {
   # Daily sccache cache clearing at 12:00, between weekly GC runs, so the cache
@@ -320,7 +287,8 @@ in
     config = {
       Label = "local.spotlight-exclusions";
       ProgramArguments = [
-        "${spotlightExclusions}/bin/nucleus-spotlight-exclusions"
+        "${nucleusApps.nucleus-macos}/bin/nucleus-macos"
+        "spotlight"
         (builtins.concatStringsSep " " devSpotlightExcludedDirectoryNames)
       ];
       RunAtLoad = false;
@@ -370,7 +338,8 @@ in
     config = {
       Label = "local.icloud-exclusions";
       ProgramArguments = [
-        "${icloudExclusionsScript}/bin/nucleus-icloud-exclusions"
+        "${nucleusApps.nucleus-macos}/bin/nucleus-macos"
+        "icloud_exclusions"
         "${pkgs.jq}/bin/jq"
         "${pkgs.findutils}/bin/find"
         icloudExcludedDirsJson
@@ -416,7 +385,8 @@ in
     config = {
       Label = "local.gui-env";
       ProgramArguments = [
-        "${guiEnvAgent}/bin/nucleus-gui-env"
+        "${nucleusApps.nucleus-macos}/bin/nucleus-macos"
+        "gui_env"
         (managedPaths.toAbsolutePrependPath config.home.homeDirectory)
         (managedPaths.toAbsoluteAppendPath config.home.homeDirectory)
         (mkManagedDedupSet config.home.homeDirectory)
