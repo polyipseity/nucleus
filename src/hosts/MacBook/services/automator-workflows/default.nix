@@ -170,7 +170,8 @@ let
     }
   ];
 
-  # Nix-built open-manual script with the manual path baked in.
+  # Nix-built open-manual script with the manual path baked in. WHY a launcher
+  # file: an Automator workflow runs a file and passes no argv to spell.
   openManualScript = pkgs.writeNucleusShellApplication {
     name = "open-manual";
     runtimeInputs = [ ];

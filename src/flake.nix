@@ -619,9 +619,12 @@
       vsCodeMarketplaceMac = nix-vscode-extensions.extensions.${systems.mac}.vscode-marketplace;
       vsCodeMarketplaceLinux = nix-vscode-extensions.extensions.${systems.linux}.vscode-marketplace;
 
-      # App builder: the launcher at $out/bin/nucleus-${name}, with the Python
-      # packages it names at $out/src. `text` is the entire program body, so a
-      # call site cannot build an app that then runs nothing.
+      # App launcher builder: `$out/bin/nucleus-${name}` runs one command line
+      # with the Python packages it names at `$out/src`. It is the only builder
+      # that produces a nucleus executable, so a call site cannot build an app
+      # that then runs nothing, and it never composes a program of its own: the
+      # body is one `exec` line, the form a Nautilus or Automator payload needs
+      # because those launch a file rather than an argv.
       writeNucleusShellApplication =
         pkgs:
         {
@@ -630,7 +633,6 @@
           extraEnv ? { },
           text,
           pythonModules ? [ ],
-          meta ? { },
         }:
         let
           inherit (pkgs) lib;
@@ -651,7 +653,11 @@
             cat > "$out/bin/nucleus-${name}" << 'WRAPPER'
             #!${pkgs.runtimeShell}
             set -euo pipefail
-            export PATH="${lib.makeBinPath runtimeInputs}:$PATH"
+            ${
+              # WHY conditional: makeBinPath of an empty list is "", and an empty
+              # PATH element makes the shell search the working directory.
+              lib.optionalString (runtimeInputs != [ ]) ''export PATH="${lib.makeBinPath runtimeInputs}:$PATH"''
+            }
             ${
               let
                 envExports = lib.mapAttrsToList (k: v: "export ${k}=${lib.escapeShellArg v}") extraEnv;
@@ -660,10 +666,7 @@
             }${text}
             WRAPPER
             chmod +x "$out/bin/nucleus-${name}"
-          ''
-        // {
-          inherit meta;
-        };
+          '';
 
       # WHY: apps derives from the single mkNucleusApps registration, so PATH,
       # `nix run`, and `packages` cannot drift apart. Key is the short name.

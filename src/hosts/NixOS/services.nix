@@ -22,6 +22,9 @@ let
     inherit effectiveUsername repoRoot;
   };
 
+  # WHY a launcher file: Nautilus runs each script as a file with the selection
+  # as argv and offers no place to spell a command line, so the hand-off is one
+  # `exec` line with the live manual path baked in.
   openManualScript = pkgs.writeNucleusShellApplication {
     name = "open-manual";
     runtimeInputs = [ pkgs.xdg-utils ];
@@ -34,7 +37,8 @@ let
   # by hand in quality-descending order to match macOS and Windows.
   # check-suppress:config-method: method 1 (writable symlink) -- repo edits take effect without rebuild.
   # Nautilus Scripts cannot declare a MIME filter, so the wrapper asks
-  # optimize-pdf to keep PDFs only (--pdf-only).
+  # optimize-pdf to keep PDFs only (--pdf-only). WHY a launcher file rather than
+  # a symlink: the preset is a baked argument, and Nautilus passes its own argv.
   optimizePdfPresets = [
     "default"
     "prepress"
@@ -64,7 +68,8 @@ let
   # Nautilus Scripts cannot declare a MIME filter, so this entry is offered for
   # every selection; strip-metadata reports whatever it could not process in a
   # modal dialog (--dialog). Declared input formats:
-  # src/modules/lib/strip-metadata-types.nix.
+  # src/modules/lib/strip-metadata-types.nix. WHY a launcher file: same reason as
+  # open-manual, the --dialog flag is a baked argument.
   stripMetadataNautilusScript = pkgs.writeNucleusShellApplication {
     name = "strip-metadata-nautilus";
     text = ''
