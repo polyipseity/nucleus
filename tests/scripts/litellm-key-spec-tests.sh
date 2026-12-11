@@ -106,9 +106,9 @@ with open(sys.argv[1], encoding="utf-8") as fh:
 }
 
 # Every shipped secret is currently a litellm consumer, so assert the shape the
-# caller depends on: a bare secret name, never a path. LiteLLM-run.ps1 joins
-# $spec.file onto its own secrets directory, and Join-Path does not treat an
-# absolute child as absolute, so a path here silently matches nothing at runtime.
+# caller depends on: a bare secret name, never a path. The Windows gateway
+# entry point joins each name onto its own secrets directory, and a `Join-Path`
+# absolute child is not treated as absolute, so a path here matches nothing.
 test_selected_names_are_bare_not_paths() {
   local _out
   if _out="$(names_ps "$CATALOG" | grep -E '[/\\]|^[A-Za-z]:' || true)" && [ -z "$_out" ]; then

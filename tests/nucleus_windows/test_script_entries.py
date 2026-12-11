@@ -14,6 +14,7 @@ from typing import TextIO, cast
 
 import pytest
 
+from nucleus import Invocation
 from nucleus.core import process
 from nucleus_windows import script_entries
 
@@ -253,32 +254,32 @@ def test_heartbeat_appends_the_two_streams_to_two_files(
     assert stderr_log.read_text(encoding="utf-8") == "older\nchild\n"
 
 
-def test_heartbeat_passes_the_port_and_config_to_the_script(
+def test_heartbeat_passes_the_port_and_config_through_the_handover(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The wrapper hands the heartbeat its port and config file."""
+    """The child is the handover naming the svc daemon, with both values quoted."""
     children: list[_Child] = []
     monkeypatch.setattr(script_entries.subprocess, "Popen", _popen(children))
     script_entries.camilladsp_heartbeat_run_main(
         (
-            "heartbeat.ps1",
+            str(tmp_path),
             "1234",
             "config.yml",
             str(tmp_path / "stdout.log"),
             str(tmp_path / "stderr.log"),
         )
     )
-    assert children[0].argv[1:] == (
-        "-NoLogo",
-        "-NoProfile",
-        "-ExecutionPolicy",
-        "Bypass",
-        "-File",
-        "heartbeat.ps1",
-        "-Port",
-        "1234",
-        "-ConfigFile",
-        "config.yml",
+    argv = children[0].argv
+    assert argv[1:5] == ("-NoLogo", "-ExecutionPolicy", "Bypass", "-Command")
+    command = argv[5]
+    assert f". '{tmp_path}/src/scripts/lib/python-handover.ps1'" in command
+    assert (
+        "Invoke-NucleusPythonHandover -Command 'svc' -Module 'nucleus_svc'" in command
+    )
+    assert f"-RepoRoot '{tmp_path}'" in command
+    assert (
+        "-Arguments @('daemon','camilladsp-heartbeat','--port','1234',"
+        "'--config','config.yml')" in command
     )
 
 
@@ -308,7 +309,7 @@ def test_heartbeat_reports_the_wrong_value_count(
     """A caller that passed the wrong number of values gets status 1 and a report."""
     status = script_entries.camilladsp_heartbeat_run_main(("heartbeat.ps1",))
     assert status == 1
-    assert "CamillaDSP-heartbeat-run.ps1: expected 5 values" in capsys.readouterr().err
+    assert "camilladsp-heartbeat: expected 5 values" in capsys.readouterr().err
 
 
 def test_litellm_publishes_the_key_files_and_the_settings(
@@ -330,7 +331,9 @@ def test_litellm_publishes_the_key_files_and_the_settings(
             str(tmp_path / "stdout.log"),
             str(tmp_path / "stderr.log"),
             '[{"file": "openai.key", "env": "OPENAI_API_KEY"}]',
-        )
+            "127.0.0.1",
+            "6379",
+        ),
     )
     assert status == 0
     published = children[0].env
@@ -357,7 +360,9 @@ def test_litellm_skips_a_key_file_that_is_absent(
             str(tmp_path / "stdout.log"),
             str(tmp_path / "stderr.log"),
             '[{"file": "absent.key", "env": "ABSENT_API_KEY"}]',
-        )
+            "127.0.0.1",
+            "6379",
+        ),
     )
     assert status == 0
     published = children[0].env
@@ -382,7 +387,9 @@ def test_litellm_publishes_the_settings_before_the_key_files(
             str(tmp_path / "stdout.log"),
             str(tmp_path / "stderr.log"),
             '[{"file": "redis.key", "env": "REDIS_HOST"}]',
-        )
+            "127.0.0.1",
+            "6379",
+        ),
     )
     published = children[0].env
     assert published is not None
@@ -405,7 +412,9 @@ def test_litellm_starts_the_gateway_with_the_given_endpoint(
             str(tmp_path / "stdout.log"),
             str(tmp_path / "stderr.log"),
             "[]",
-        )
+            "127.0.0.1",
+            "6379",
+        ),
     )
     assert children[0].argv == (
         "C:\\bin\\litellm.exe",
@@ -437,7 +446,9 @@ def test_litellm_answers_zero_when_the_gateway_fails(
             str(tmp_path / "stdout.log"),
             str(tmp_path / "stderr.log"),
             "[]",
-        )
+            "127.0.0.1",
+            "6379",
+        ),
     )
     assert status == 0
 
@@ -448,7 +459,7 @@ def test_litellm_reports_the_wrong_value_count(
     """A caller that passed the wrong number of values gets status 1 and a report."""
     status = script_entries.litellm_run_main(("litellm",))
     assert status == 1
-    assert "LiteLLM-run.ps1: expected 7 values" in capsys.readouterr().err
+    assert "litellm: expected 9 values" in capsys.readouterr().err
 
 
 def test_replica_sync_prefers_the_installed_command(
@@ -518,7 +529,9 @@ def test_litellm_fails_when_the_secrets_directory_has_no_program_data(
                 str(tmp_path / "stdout.log"),
                 str(tmp_path / "stderr.log"),
                 '[{"file": "openai.key", "env": "OPENAI_API_KEY"}]',
-            )
+                "127.0.0.1",
+                "6379",
+            ),
         )
 
 
@@ -548,3 +561,36 @@ def test_autoconfig_reports_a_port_that_is_not_a_number(
         capsys.readouterr().err
     )
     assert children == []
+
+
+def test_main_runs_the_entry_point_the_command_word_names(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The handover names one command word, and it reaches that entry point."""
+    status = script_entries.main(
+        Invocation("camilladsp-heartbeat", ("only-one-value",), frozenset(), {})
+    )
+    assert status == 1
+    assert "camilladsp-heartbeat: expected 5 values" in capsys.readouterr().err
+
+
+def test_main_refuses_a_word_that_names_no_entry_point(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """An unknown word is reported rather than dispatched to a default."""
+    status = script_entries.main(Invocation("camilladsp", (), frozenset(), {}))
+    assert status == 2
+    assert "unknown entry point: camilladsp" in capsys.readouterr().err
+
+
+def test_the_handover_quotes_a_value_that_carries_a_quote(tmp_path: Path) -> None:
+    """A checkout path with an apostrophe must not end the PowerShell string."""
+    argument = script_entries.camilladsp_heartbeat_arguments(
+        tmp_path / "o'brien",
+        port=1234,
+        config_file=tmp_path / "config.yml",
+        stdout_log=tmp_path / "stdout.log",
+        stderr_log=tmp_path / "stderr.log",
+    )
+    assert "-RepoRoot '" in argument
+    assert "o''brien'" in argument

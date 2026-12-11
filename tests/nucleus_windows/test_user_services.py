@@ -11,11 +11,23 @@ from nucleus_windows import user_services
 __all__: tuple[str, ...] = ()
 
 
-def _serve(tmp_path: Path) -> tuple[Path, Path, Path]:
-    """Return a log file, state file, and written supervisor wrapper."""
-    wrapper = tmp_path / "autoconfig.ps1"
-    wrapper.write_text("")
-    return tmp_path / "combined.log", tmp_path / "statefile.yml", wrapper
+def _autoconfig_argument(
+    repo_root: Path, binary: Path, log_file: Path, state_file: Path
+) -> str:
+    """Return the task argument the supervisor registers, spelled out in full."""
+    return (
+        '-NoLogo -ExecutionPolicy Bypass -Command ". '
+        f"'{repo_root}/src/scripts/lib/python-handover.ps1'; "
+        "Invoke-NucleusPythonHandover -Command 'camilladsp-autoconfig' "
+        f"-Module 'nucleus_windows.script_entries' -RepoRoot '{repo_root}' "
+        f"-Arguments @('-CamillaDSPBin','{binary}','-Port','1234',"
+        f"'-LogFile','{log_file}','-StateFile','{state_file}')\""
+    )
+
+
+def _serve(tmp_path: Path) -> tuple[Path, Path]:
+    """Return the log file and state file the supervisor task is given."""
+    return tmp_path / "combined.log", tmp_path / "statefile.yml"
 
 
 class _Tasks:
@@ -69,7 +81,7 @@ def test_disabling_removes_the_registered_task(
         port=1234,
         log_file=Path("/l"),
         state_file=Path("/s"),
-        wrapper=lambda: pytest.fail("wrapper"),
+        repo_root=Path("/repo"),
     )
     assert tasks.calls == [("unregister", "NucleusCamillaDSP")]
     assert capsys.readouterr().out == (
@@ -88,7 +100,7 @@ def test_disabling_an_absent_task_is_quiet(
         port=1234,
         log_file=Path("/l"),
         state_file=Path("/s"),
-        wrapper=lambda: pytest.fail("wrapper"),
+        repo_root=Path("/repo"),
     )
     assert tasks.calls == []
     assert capsys.readouterr().out == ""
@@ -105,7 +117,7 @@ def test_enabling_without_the_binary_names_the_setup(
         port=1234,
         log_file=Path("/l"),
         state_file=Path("/s"),
-        wrapper=lambda: pytest.fail("wrapper"),
+        repo_root=Path("/repo"),
     )
     assert tasks.calls == []
     assert "binary not found" in capsys.readouterr().out
@@ -118,7 +130,7 @@ def test_enabling_with_the_binary_registers_it(
     binary = tmp_path / ".local" / "bin" / "camilladsp.exe"
     binary.parent.mkdir(parents=True)
     binary.write_text("")
-    log_file, state_file, wrapper = _serve(tmp_path)
+    log_file, state_file = _serve(tmp_path)
     user_services.camilladsp_service(
         enabled=True,
         tasks=tasks,
@@ -126,15 +138,14 @@ def test_enabling_with_the_binary_registers_it(
         port=1234,
         log_file=log_file,
         state_file=state_file,
-        wrapper=lambda: wrapper,
+        repo_root=tmp_path,
     )
     assert tasks.calls == [
         (
             "register",
             "NucleusCamillaDSP",
             "pwsh.exe",
-            f'-File "{wrapper}" -CamillaDSPBin "{binary}" -Port 1234 '
-            f'-LogFile "{log_file}" -StateFile "{state_file}"',
+            _autoconfig_argument(tmp_path, binary, log_file, state_file),
         )
     ]
     assert state_file.parent.is_dir()
@@ -150,7 +161,7 @@ def test_a_running_task_is_restarted_after_reregistration(
     binary.write_text("")
     tasks.registered.add("NucleusCamillaDSP")
     tasks.running = True
-    log_file, state_file, wrapper = _serve(tmp_path)
+    log_file, state_file = _serve(tmp_path)
     user_services.camilladsp_service(
         enabled=True,
         tasks=tasks,
@@ -158,7 +169,7 @@ def test_a_running_task_is_restarted_after_reregistration(
         port=1234,
         log_file=log_file,
         state_file=state_file,
-        wrapper=lambda: wrapper,
+        repo_root=tmp_path,
     )
     assert tasks.calls == [
         ("unregister", "NucleusCamillaDSP"),
@@ -166,8 +177,7 @@ def test_a_running_task_is_restarted_after_reregistration(
             "register",
             "NucleusCamillaDSP",
             "pwsh.exe",
-            f'-File "{wrapper}" -CamillaDSPBin "{binary}" -Port 1234 '
-            f'-LogFile "{log_file}" -StateFile "{state_file}"',
+            _autoconfig_argument(tmp_path, binary, log_file, state_file),
         ),
         ("restart", "NucleusCamillaDSP"),
     ]
@@ -187,29 +197,44 @@ def test_the_gui_enable_path_delegates_registration(
     assert "delegated to DSC" in capsys.readouterr().out
 
 
-def test_the_heartbeat_writes_its_wrapper_before_registering(
+def test_the_heartbeat_registers_the_stream_splitting_entry_point(
     tasks: _Tasks, tmp_path: Path
 ) -> None:
-    """The task action names the wrapper the service writes first."""
-    wrapper = tmp_path / "heartbeat-run.ps1"
-    wrapper.write_text("")
+    """The task action names the entry point that splits the two streams."""
     user_services.camilladsp_heartbeat_service(
-        enabled=True, tasks=tasks, wrapper=lambda: wrapper, port=1234
+        enabled=True,
+        tasks=tasks,
+        repo_root=tmp_path,
+        port=1234,
+        config_file=tmp_path / "config.yml",
+        stdout_log=tmp_path / "stdout.log",
+        stderr_log=tmp_path / "stderr.log",
     )
     assert tasks.calls == [
         (
             "register",
             "NucleusCamillaDSPHeartbeat",
             "pwsh.exe",
-            f'-File "{wrapper}" -Port 1234',
+            '-NoLogo -ExecutionPolicy Bypass -Command ". '
+            f"'{tmp_path}/src/scripts/lib/python-handover.ps1'; "
+            "Invoke-NucleusPythonHandover -Command 'camilladsp-heartbeat' "
+            f"-Module 'nucleus_windows.script_entries' -RepoRoot '{tmp_path}' "
+            f"-Arguments @('{tmp_path}','1234','{tmp_path}/config.yml',"
+            f"'{tmp_path}/stdout.log','{tmp_path}/stderr.log')\"",
         )
     ]
 
 
-def test_the_heartbeat_disable_path_skips_the_wrapper(tasks: _Tasks) -> None:
-    """A disabled heartbeat removes its task and writes nothing."""
+def test_the_heartbeat_disable_path_registers_nothing(tasks: _Tasks) -> None:
+    """A disabled heartbeat removes its task and names no entry point."""
     user_services.camilladsp_heartbeat_service(
-        enabled=False, tasks=tasks, wrapper=lambda: pytest.fail("wrapper"), port=1234
+        enabled=False,
+        tasks=tasks,
+        repo_root=Path("/repo"),
+        port=1234,
+        config_file=Path("/config.yml"),
+        stdout_log=Path("/stdout.log"),
+        stderr_log=Path("/stderr.log"),
     )
     assert tasks.calls == []
 

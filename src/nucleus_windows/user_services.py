@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Protocol
 
 from nucleus.core import output
+from nucleus_windows import script_entries
 
 """Public API of this module."""
 __all__ = (
@@ -73,13 +74,13 @@ def camilladsp_service(
     port: int,
     log_file: Path,
     state_file: Path,
-    wrapper: Callable[[], Path],
+    repo_root: Path,
 ) -> None:
     """Register or remove the camilladsp supervisor task.
 
-    The wrapper never pushes a config: the heartbeat is the only writer of the
-    audio graph, so pushing here too would race it at logon. Every parameter the
-    wrapper declares is Mandatory, so the action has to bind all four or the
+    The supervisor never pushes a config: the heartbeat is the only writer of
+    the audio graph, so pushing here too would race it at logon. Every value the
+    entry point declares is Mandatory, so the action has to pass all four or the
     task registers and then fails at logon.
     """
     name = _TASK_NAMES["camilladsp"]
@@ -90,13 +91,15 @@ def camilladsp_service(
     if not binary.is_file():
         _say("camilladsp", f"binary not found at {binary}; run the setup first")
         return
-    script = wrapper()
     state_file.parent.mkdir(parents=True, exist_ok=True)
-    argument = (
-        f'-File "{script}" -CamillaDSPBin "{binary}" -Port {port} '
-        f'-LogFile "{log_file}" -StateFile "{state_file}"'
+    argument = script_entries.camilladsp_autoconfig_arguments(
+        repo_root,
+        binary=binary,
+        port=port,
+        log_file=log_file,
+        state_file=state_file,
     )
-    _register(tasks, name, "camilladsp", argument=argument)
+    _register(tasks, name, "camilladsp", execute="pwsh.exe", argument=argument)
 
 
 def camilladsp_gui_service(*, enabled: bool, tasks: Tasks, home: Path) -> None:
@@ -120,21 +123,33 @@ def camilladsp_gui_service(*, enabled: bool, tasks: Tasks, home: Path) -> None:
 
 
 def camilladsp_heartbeat_service(
-    *, enabled: bool, tasks: Tasks, wrapper: Callable[[], Path], port: int
+    *,
+    enabled: bool,
+    tasks: Tasks,
+    repo_root: Path,
+    port: int,
+    config_file: Path,
+    stdout_log: Path,
+    stderr_log: Path,
 ) -> None:
-    """Register or remove the heartbeat task after writing its stream wrapper.
+    """Register or remove the heartbeat task that splits its two streams.
 
-    A scheduled task cannot redirect a child's streams, so the task runs a
-    wrapper that writes ``stdout.log`` and ``stderr.log`` apart. ``wrapper``
-    writes it and returns its path, which the task action names.
+    A scheduled task cannot redirect a child's streams, so the task runs the
+    heartbeat entry point, which writes ``stdout.log`` and ``stderr.log`` apart.
     """
     name = _TASK_NAMES["camilladsp-heartbeat"]
     if not enabled:
         _remove(tasks, name, "camilladsp-heartbeat")
         return
-    script = wrapper()
+    argument = script_entries.camilladsp_heartbeat_arguments(
+        repo_root,
+        port=port,
+        config_file=config_file,
+        stdout_log=stdout_log,
+        stderr_log=stderr_log,
+    )
     _register(
-        tasks, name, "camilladsp-heartbeat", argument=f'-File "{script}" -Port {port}'
+        tasks, name, "camilladsp-heartbeat", execute="pwsh.exe", argument=argument
     )
 
 
@@ -172,7 +187,9 @@ def _remove(tasks: Tasks, name: str, command: str) -> None:
     _say(command, f"removed scheduled task '{name}' (disabled)")
 
 
-def _register(tasks: Tasks, name: str, command: str, *, argument: str) -> None:
+def _register(
+    tasks: Tasks, name: str, command: str, *, execute: str, argument: str
+) -> None:
     """Register ``name``, restarting it when it was already running.
 
     The restart closes the gap a re-registration opens: unregistering kills the
@@ -182,7 +199,7 @@ def _register(tasks: Tasks, name: str, command: str, *, argument: str) -> None:
     was_running = previous is not None and previous.running
     if previous is not None:
         tasks.unregister(name)
-    tasks.register(name, "pwsh.exe", argument)
+    tasks.register(name, execute, argument)
     _say(command, f"registered scheduled task '{name}'")
     if was_running:
         tasks.restart(name)

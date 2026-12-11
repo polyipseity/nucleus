@@ -11,6 +11,9 @@ from nucleus_windows import misc, system_services
 """Public API of this module."""
 __all__: tuple[str, ...] = ()
 
+"""The service name the gateway is registered under."""
+_LITELLM_SERVICE = "nucleus-litellm"
+
 """The service declaration every test starts from."""
 _SERVICES = """\
 {
@@ -66,6 +69,13 @@ def fixture_binaries(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 def _program_data(tmp_path: pathlib.Path) -> pathlib.Path:
     """Return a ProgramData directory the step can write into."""
     return tmp_path / "ProgramData"
+
+
+def _registered_image_path(services: list[tuple[str, ...]]) -> str:
+    """Return the image path the step registered, which is the second word."""
+    recorded = [call for call in services if call[0] == _LITELLM_SERVICE]
+    assert recorded, "the LiteLLM service was never registered"
+    return recorded[-1][1]
 
 
 def test_redis_writes_the_acl_and_the_configuration(
@@ -295,33 +305,12 @@ def test_litellm_links_the_configuration_and_writes_the_wrapper(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The wrapper is substituted and the config is a link to the source."""
+    """The config is a link to the source and the image path runs the entry point."""
     program_data = _program_data(tmp_path)
     configs = repo / "src" / "modules" / "configs" / "litellm"
     configs.mkdir(parents=True)
     (configs / "config.yml").write_text("model_list: []\n")
     (configs / "cline_handler.py").write_text("# handler\n")
-    template = (
-        repo
-        / "src"
-        / "platforms"
-        / "Windows"
-        / "modules"
-        / "scripts"
-        / "LiteLLM-run.ps1"
-    )
-    template.parent.mkdir(parents=True)
-    template.write_text(
-        "$bin = '__LITELLM_BIN__'\n"
-        "$config = '__CONFIG_LINK__'\n"
-        "$out = '__STDOUT_LOG__'\n"
-        "$err = '__STDERR_LOG__'\n"
-        "$host = '__HOST__'\n"
-        "$port = '__PORT__'\n"
-        "$keys = '__KEY_SPECS__'\n"
-        "$redisHost = '__REDIS_HOST__'\n"
-        "$redisPort = '__REDIS_PORT__'\n"
-    )
     catalog = repo / "src" / "modules" / "env" / "env-secrets.json"
     catalog.parent.mkdir(parents=True)
     catalog.write_text(
@@ -347,12 +336,14 @@ def test_litellm_links_the_configuration_and_writes_the_wrapper(
     root = program_data / "nucleus" / "litellm"
     assert (root / "litellm-config.yml").is_symlink()
     assert (root / "litellm-config.yml").resolve() == configs / "config.yml"
-    wrapper = (root / "run-litellm.ps1").read_text()
-    assert "'/bin/litellm'" in wrapper
-    assert "__LITELLM_BIN__" not in wrapper
-    assert '"file": "env_openai_api_key"' in wrapper
-    assert '"env": "OPENAI_API_KEY"' in wrapper
-    assert "env_other" not in wrapper
+    image_path = _registered_image_path(services)
+    assert image_path.startswith('pwsh.exe -NoLogo -ExecutionPolicy Bypass -Command ".')
+    assert "Invoke-NucleusPythonHandover -Command 'litellm'" in image_path
+    assert "'/bin/litellm'" in image_path
+    assert '"file": "env_openai_api_key"' in image_path
+    assert '"env": "OPENAI_API_KEY"' in image_path
+    assert "env_other" not in image_path
+    assert not (root / "run-litellm.ps1").exists()
     assert (
         program_data / "nucleus" / "secrets" / "env_openai_api_key"
     ).read_text() == "sk-1"

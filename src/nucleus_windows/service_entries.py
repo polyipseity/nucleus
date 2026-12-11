@@ -143,17 +143,11 @@ __all__ = (
 """The command name every line reports under."""
 _COMMAND = "system/services"
 
-"""The camilladsp supervisor wrapper the task action runs."""
-_AUTOCONFIG_TEMPLATE = "CamillaDSP-autoconfig.ps1"
-
 """The log file the camilladsp supervisor writes."""
 _CAMILLADSP_LOG = "camilladsp/combined.log"
 
 """The statefile camilladsp and the heartbeat share."""
 _CAMILLADSP_STATE = "statefile.yml"
-
-"""The heartbeat wrapper template the task action runs."""
-_HEARTBEAT_TEMPLATE = "CamillaDSP-heartbeat-run.ps1"
 
 """The user log directory the heartbeat streams are written under."""
 _HEARTBEAT_LOG = "camilladsp-heartbeat"
@@ -880,30 +874,9 @@ def camilladsp_service_main(argv: Sequence[str]) -> int:
         port=int(parsed["--port"]),
         log_file=Path(parsed["--log-root"]) / _CAMILLADSP_LOG,
         state_file=Path(parsed["--state-dir"]) / _CAMILLADSP_STATE,
-        wrapper=lambda: _autoconfig_wrapper(home),
+        repo_root=log_management.repo_root(),
     )
     return 0
-
-
-def _autoconfig_wrapper(home: Path) -> Path:
-    """Write the camilladsp supervisor wrapper and return its path.
-
-    The template declares every parameter the task action binds, so the wrapper
-    is copied verbatim and the action supplies the values.
-    """
-    template = (
-        log_management.repo_root()
-        / "src"
-        / "platforms"
-        / "Windows"
-        / "modules"
-        / "scripts"
-        / _AUTOCONFIG_TEMPLATE
-    )
-    target = home / ".config" / "camilladsp" / "bin" / "autoconfig.ps1"
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(template.read_text())
-    return target
 
 
 def camilladsp_gui_main(argv: Sequence[str]) -> int:
@@ -936,11 +909,18 @@ def camilladsp_heartbeat_main(argv: Sequence[str]) -> int:
     if parsed is None:
         return 2
     home = Path(os.environ.get("USERPROFILE", ""))
+    config = parsed.get("--config-file") or str(
+        home / ".config" / "camilladsp" / "configs" / "config.yml"
+    )
+    logs = _log_root(parsed) / _HEARTBEAT_LOG
     user_services.camilladsp_heartbeat_service(
         enabled=_flag(parsed["--enabled"]),
         tasks=_live_tasks(),
-        wrapper=lambda: _heartbeat_wrapper(home, parsed, _log_root(parsed)),
+        repo_root=log_management.repo_root(),
         port=int(parsed["--port"]),
+        config_file=Path(config),
+        stdout_log=logs / "stdout.log",
+        stderr_log=logs / "stderr.log",
     )
     return 0
 
@@ -957,46 +937,6 @@ def discord_music_rpc_main(argv: Sequence[str]) -> int:
         on_path=_on_path,
     )
     return 0
-
-
-def _heartbeat_wrapper(home: Path, parsed: Mapping[str, str], log_root: Path) -> Path:
-    """Write the heartbeat wrapper from its template and return its path.
-
-    The template is the single source of the wrapper body, so a token the
-    template declares and this mapping omits would survive into the deployed
-    script; the assertion in the test suite pins that every token is replaced.
-    """
-    repo_root = log_management.repo_root()
-    template = (
-        repo_root
-        / "src"
-        / "platforms"
-        / "Windows"
-        / "modules"
-        / "scripts"
-        / _HEARTBEAT_TEMPLATE
-    )
-    config = parsed.get("--config-file") or str(
-        home / ".config" / "camilladsp" / "configs" / "config.yml"
-    )
-    target = home / ".config" / "camilladsp" / "bin" / "heartbeat-run.ps1"
-    target.parent.mkdir(parents=True, exist_ok=True)
-    replacements = (
-        (
-            "__HANDOVER__",
-            str(repo_root / "src" / "scripts" / "lib" / "python-handover.ps1"),
-        ),
-        ("__REPO_ROOT__", str(repo_root)),
-        ("__PORT__", parsed["--port"]),
-        ("__STDOUT_LOG__", str(log_root / _HEARTBEAT_LOG / "stdout.log")),
-        ("__STDERR_LOG__", str(log_root / _HEARTBEAT_LOG / "stderr.log")),
-        ("__CONFIG_FILE__", config),
-    )
-    text = template.read_text()
-    for token, value in replacements:
-        text = text.replace(token, value)
-    target.write_text(text)
-    return target
 
 
 def _live_tasks() -> user_services.Tasks:

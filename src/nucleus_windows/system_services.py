@@ -18,7 +18,7 @@ from typing import cast
 
 from nucleus.core import jsonio, output, process
 from nucleus.core.output import Level
-from nucleus_windows import log_management, misc, small
+from nucleus_windows import log_management, misc, script_entries, small
 
 """Public API of this module."""
 __all__ = ("sync_litellm_service", "sync_postgres_service", "sync_redis_service")
@@ -245,27 +245,27 @@ def sync_litellm_service(
         "nucleus service sync",
     )
     host, port = _endpoint(repo_root, "litellm", "127.0.0.1", 4000)
-    wrapper = _wrapper(
-        template=repo_root
-        / "src"
-        / "platforms"
-        / "Windows"
-        / "modules"
-        / "scripts"
-        / "LiteLLM-run.ps1",
-        destination=root / "run-litellm.ps1",
+    keys = [
+        {"file": entry.name, "env": entry.env_var}
+        for entry in misc.litellm_key_specs(secrets_file)
+    ]
+    command = script_entries.litellm_arguments(
+        repo_root,
         binary=binary,
-        configuration=configuration,
-        logs=logs,
-        catalog=secrets_file,
-        host=host,
+        config_link=configuration,
         port=port,
+        host=host,
+        stdout_log=logs / "stdout.log",
+        stderr_log=logs / "stderr.log",
+        # WHY: one JSON document rather than expanded values, so a key name never
+        # reaches the PowerShell command line as code.
+        key_specs=jsonio.dumps(keys),
         redis=_endpoint(repo_root, "redis", "127.0.0.1", 6379),
     )
     existed = misc.service_exists(_LITELLM_SERVICE)
     misc.set_nucleus_service(
         _LITELLM_SERVICE,
-        f'pwsh.exe -NoLogo -ExecutionPolicy Bypass -File "{wrapper}"',
+        f"pwsh.exe {command}",
         "nucleus LiteLLM AI gateway proxy",
         f"Managed LiteLLM proxy for unified AI model access (http://{host}:{port})",
     )
@@ -275,42 +275,6 @@ def sync_litellm_service(
     )
     _report("litellm", "ensured SCM service on http://127.0.0.1:4000")
     return True
-
-
-def _wrapper(
-    *,
-    template: Path,
-    destination: Path,
-    binary: str,
-    configuration: Path,
-    logs: Path,
-    catalog: Path,
-    host: str,
-    port: int,
-    redis: tuple[str, int],
-) -> Path:
-    """Substitute the wrapper's placeholders and return the written path."""
-    keys = [
-        {"file": entry.name, "env": entry.env_var}
-        for entry in misc.litellm_key_specs(catalog)
-    ]
-    # WHY: one JSON document rather than an expanded PowerShell literal, so the
-    # replacement never re-parses the key names as code.
-    text = template.read_text()
-    for placeholder, value in (
-        ("__LITELLM_BIN__", binary),
-        ("__CONFIG_LINK__", str(configuration)),
-        ("__STDOUT_LOG__", str(logs / "stdout.log")),
-        ("__STDERR_LOG__", str(logs / "stderr.log")),
-        ("__HOST__", host),
-        ("__PORT__", str(port)),
-    ):
-        text = text.replace(placeholder, value)
-    text = text.replace("'__KEY_SPECS__'", jsonio.dumps(keys))
-    text = text.replace("'__REDIS_HOST__'", redis[0])
-    text = text.replace("'__REDIS_PORT__'", str(redis[1]))
-    destination.write_text(text)
-    return destination
 
 
 def _materialise(

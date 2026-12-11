@@ -16,8 +16,8 @@
 # that the daemon exports before litellm starts. On POSIX nucleus_svc.daemons
 # takes KEYFILE:ENVVAR args from the ai.nix service and exports each pair it finds;
 # sops-nix decrypts src/secrets/system.yml to /run/secrets/key_* at boot. On Windows
-# LiteLLM-run.ps1 reads every env_key_* file and uppercases the name
-# (env_key_ai_foo → KEY_AI_FOO).
+# nucleus_windows.script_entries.litellm_run_main reads every env_key_* file and
+# uppercases the name (env_key_ai_foo → KEY_AI_FOO).
 #
 # To add a provider: add the SOPS key to system.yml (env_key_<name>), add a
 # model_list entry here, and map it in src/modules/lib/env-secrets.nix. The env var
