@@ -40,7 +40,6 @@
   pkgs,
   mkPresentationModes,
   nucleusApps,
-  repoRoot,
   ...
 }:
 let
@@ -169,26 +168,9 @@ let
       };
     }
   ];
-
-  # Nix-built open-manual script with the manual path baked in. WHY a launcher
-  # file: an Automator workflow runs a file and passes no argv to spell.
-  openManualScript = pkgs.writeNucleusShellApplication {
-    name = "open-manual";
-    runtimeInputs = [ ];
-    text = ''
-      exec xdg-open "${repoRoot}/src/hosts/MacBook/MANUAL.md"
-    '';
-  };
 in
 {
   home.file."Library/Application Support/nucleus/manual.md".source = ../../MANUAL.md;
-
-  # WHY symlink rather than copy: the workflow script needs the manual at a
-  # fixed path without NUCLEUS_REPO_ROOT at runtime.
-  home.file.".local/lib/nucleus/open-manual" = {
-    source = "${openManualScript}/bin/nucleus-open-manual";
-    executable = true;
-  };
 
   home.activation.macosDeployAutomatorWorkflows = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
     "${nucleusApps.nucleus-macos}/bin/nucleus-macos" deploy_automator_workflows \
