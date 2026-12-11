@@ -1,7 +1,6 @@
 """textstat-backed readability scores and the ported word helpers."""
 
 import re
-from math import sqrt
 from pathlib import Path
 from typing import Any
 

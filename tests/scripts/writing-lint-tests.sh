@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 # Focused tests for the writing-lint skeleton: CLI help, config migration, corpus probe,
 # and dependency artifact checks.
+#
+# The skill declares its own exact dependencies in a PEP 723 header, so every invocation
+# goes through `uv run` rather than an ambient interpreter. See
+# src/nucleus_test/runner.py for why they are not project dependencies.
 
 set -uo pipefail
 
@@ -44,26 +48,68 @@ readonly HARD_TEXT
 
 require_command python3 "config fixtures and results are JSON"
 require_command check-jsonschema "band schema validation runs through check-jsonschema"
+require_command uv "the PEP 723 block resolves through uv"
+
+# WHY the cache is captured before any test changes HOME: uv keys its environment
+# cache off the home directory, so a test home would rebuild the pinned environment
+# and fetch every wheel again.
+UV_CACHE="$(uv cache dir)"
+readonly UV_CACHE
 
 TMP_ROOT="$(mktemp -d)"
 export TMP_ROOT
 
+_pep723_dependencies() { # print the declared dependencies, one per line
+  python3 - "$MAIN_PY" <<'PY'
+import sys
+import tomllib
+from pathlib import Path
+
+block, inside = [], False
+for line in Path(sys.argv[1]).read_text(encoding="utf-8").splitlines():
+    if line == "# /// script":
+        inside = True
+        continue
+    if line == "# ///" and inside:
+        break
+    if inside:
+        block.append(line[2:] if line.startswith("# ") else line.lstrip("#"))
+dependencies = tomllib.loads("\n".join(block)).get("dependencies", [])
+if not dependencies:
+    raise SystemExit(f"no PEP 723 dependencies in {sys.argv[1]}")
+print("\n".join(dependencies))
+PY
+}
+
+UV_WITH_ARGS=()
+_dependency_names=()
+while IFS= read -r _dependency; do
+  UV_WITH_ARGS+=(--with "$_dependency")
+  _dependency_names+=("${_dependency%%==*}")
+done < <(_pep723_dependencies)
+readonly UV_WITH_ARGS
+readonly _dependency_names
+if [ "${#UV_WITH_ARGS[@]}" -eq 0 ]; then
+  assert_fail "the PEP 723 block declares dependencies" "no dependencies parsed from $MAIN_PY"
+  finish_tests
+fi
+
 _run_main() { # <stdout-file> <stderr-file> <args...>
   local out="$1" err="$2"
   shift 2
-  (cd "$REPO_ROOT" && PYTHONDONTWRITEBYTECODE=1 python3 "$MAIN_PY" "$@") >"$out" 2>"$err"
+  (cd "$REPO_ROOT" && PYTHONDONTWRITEBYTECODE=1 uv run --script "$MAIN_PY" "$@") >"$out" 2>"$err"
 }
 
 _run_main_isolated() { # <home> <nltk-data> <stdout-file> <stderr-file> <args...>
   local home="$1" data="$2" out="$3" err="$4"
   shift 4
-  (cd "$REPO_ROOT" && HOME="$home" NLTK_DATA="$data" PYTHONDONTWRITEBYTECODE=1 python3 "$MAIN_PY" "$@") >"$out" 2>"$err"
+  (cd "$REPO_ROOT" && HOME="$home" NLTK_DATA="$data" UV_CACHE_DIR="$UV_CACHE" PYTHONDONTWRITEBYTECODE=1 uv run --script "$MAIN_PY" "$@") >"$out" 2>"$err"
 }
 
 _run_main_stdin() { # <home> <nltk-data> <input> <stdout-file> <stderr-file> <args...>
   local home="$1" data="$2" input="$3" out="$4" err="$5"
   shift 5
-  (cd "$REPO_ROOT" && HOME="$home" NLTK_DATA="$data" PYTHONDONTWRITEBYTECODE=1 python3 "$MAIN_PY" "$@") <"$input" >"$out" 2>"$err"
+  (cd "$REPO_ROOT" && HOME="$home" NLTK_DATA="$data" UV_CACHE_DIR="$UV_CACHE" PYTHONDONTWRITEBYTECODE=1 uv run --script "$MAIN_PY" "$@") <"$input" >"$out" 2>"$err"
 }
 
 _run_schema_check() { # <instance> <stdout-file> <stderr-file> [schema-file]
@@ -196,19 +242,22 @@ readonly LINT_HOME LINT_NLTK
 _run_lint() { # <stdout-file> <stderr-file> <args...>
   local out="$1" err="$2"
   shift 2
-  (cd "$REPO_ROOT" && HOME="$LINT_HOME" NLTK_DATA="$LINT_NLTK" PYTHONDONTWRITEBYTECODE=1 python3 "$MAIN_PY" "$@") >"$out" 2>"$err"
+  (cd "$REPO_ROOT" && HOME="$LINT_HOME" NLTK_DATA="$LINT_NLTK" UV_CACHE_DIR="$UV_CACHE" PYTHONDONTWRITEBYTECODE=1 uv run --script "$MAIN_PY" "$@") >"$out" 2>"$err"
 }
 
 _run_lint_stdin() { # <input> <stdout-file> <stderr-file> <args...>
   local input="$1" out="$2" err="$3"
   shift 3
-  (cd "$REPO_ROOT" && HOME="$LINT_HOME" NLTK_DATA="$LINT_NLTK" PYTHONDONTWRITEBYTECODE=1 python3 "$MAIN_PY" "$@") <"$input" >"$out" 2>"$err"
+  (cd "$REPO_ROOT" && HOME="$LINT_HOME" NLTK_DATA="$LINT_NLTK" UV_CACHE_DIR="$UV_CACHE" PYTHONDONTWRITEBYTECODE=1 uv run --script "$MAIN_PY" "$@") <"$input" >"$out" 2>"$err"
 }
 
+# WHY --no-project and --with: `python -m writing_lint` has no PEP 723 header to
+# read, so the module entry point gets the same declared dependencies as --with
+# arguments parsed from the script's block.
 _run_module() { # <stdout-file> <stderr-file> <args...>
   local out="$1" err="$2"
   shift 2
-  (cd "$REPO_ROOT" && PYTHONPATH="$SKILL_DIR" NLTK_DATA="$LINT_NLTK" PYTHONDONTWRITEBYTECODE=1 python3 -m writing_lint "$@") >"$out" 2>"$err"
+  (cd "$REPO_ROOT" && UV_CACHE_DIR="$UV_CACHE" PYTHONPATH="$SKILL_DIR" NLTK_DATA="$LINT_NLTK" PYTHONDONTWRITEBYTECODE=1 uv run --no-project "${UV_WITH_ARGS[@]}" python -m writing_lint "$@") >"$out" 2>"$err"
 }
 
 _finding_summary() { # <result-file> <kind> <field>
@@ -390,50 +439,36 @@ _t_present_corpus_probe_succeeds() {
   fi
 }
 
-_t_pep723_pins_match_the_test_interpreter() {
-  local _rc=0 _out
-  _out="$(
-    python3 - "$MAIN_PY" <<'PY'
+_t_pep723_pins_are_exact_and_uv_installs_them() {
+  local _rc=0 _declared _floating _installed
+  _declared="$(_pep723_dependencies)" || _rc=$?
+  if [ "$_rc" -ne 0 ]; then
+    assert_fail "the PEP 723 pins are exact and the uv environment installs them" \
+      "rc=$_rc declared=[$_declared]"
+    return
+  fi
+  _floating="$(printf '%s\n' "$_declared" | awk '!/==[0-9]/')"
+  _installed="$(
+    cd "$REPO_ROOT" && UV_CACHE_DIR="$UV_CACHE" uv run --no-project "${UV_WITH_ARGS[@]}" \
+      python -c '
 import importlib.metadata as md
 import sys
-import tomllib
-from pathlib import Path
 
-path = Path(sys.argv[1])
-block, inside = [], False
-for line in path.read_text(encoding="utf-8").splitlines():
-    if line == "# /// script":
-        inside = True
-        continue
-    if line == "# ///" and inside:
-        break
-    if inside:
-        block.append(line[2:] if line.startswith("# ") else line.lstrip("#"))
-deps = tomllib.loads("\n".join(block)).get("dependencies", [])
-if not deps:
-    raise SystemExit(f"no PEP 723 dependencies in {path}")
-bad = []
-for dep in deps:
-    name, _, pinned = dep.partition("==")
-    if not pinned:
-        bad.append(f"{dep}: not an exact pin")
-        continue
-    installed = md.version(name)
-    if installed != pinned:
-        bad.append(f"{name}: pinned {pinned}, installed {installed}")
-print("\n".join(bad))
-PY
+print("\n".join(f"{name}=={md.version(name)}" for name in sys.argv[1:]))
+' "${_dependency_names[@]}"
   )" || _rc=$?
-  if [ "$_rc" -eq 0 ] && [ -z "$_out" ]; then
-    assert_pass "the PEP 723 pins match the interpreter running the suite"
+  if [ "$_rc" -eq 0 ] && [ -z "$_floating" ] &&
+    [ "$(printf '%s\n' "$_installed" | sort)" = "$(printf '%s\n' "$_declared" | sort)" ]; then
+    assert_pass "the PEP 723 pins are exact and the uv environment installs them"
   else
-    assert_fail "the PEP 723 pins match the interpreter running the suite" "rc=$_rc ${_out}"
+    assert_fail "the PEP 723 pins are exact and the uv environment installs them" \
+      "rc=$_rc floating=[$_floating] declared=[$(printf '%s' "$_declared" | tr '\n' ' ')] installed=[$(printf '%s' "$_installed" | tr '\n' ' ')]"
   fi
 }
 
 _t_bootstrap_provisions_uv() {
   local _flake="$REPO_ROOT/src/flake.nix"
-  local _env="$REPO_ROOT/scripts/bootstrap-versions.env"
+  local _env="$REPO_ROOT/scripts/bootstrap.env"
   local _mac_bootstrap _linux_bootstrap _out_dir _provision
   local _uv_key=no _mac_derived=no _linux_derived=no
   _out_dir=$(mktemp -d)
@@ -1506,7 +1541,7 @@ _t_boolean_version_is_rejected
 section 3 "corpus probe"
 _t_missing_corpus_error_names_nltk_data
 _t_present_corpus_probe_succeeds
-_t_pep723_pins_match_the_test_interpreter
+_t_pep723_pins_are_exact_and_uv_installs_them
 section 4 "dependency artifacts"
 _t_no_dependency_artifacts_in_the_skill_tree
 _t_bootstrap_provisions_uv
