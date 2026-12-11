@@ -760,9 +760,6 @@ _SLEEP = re.compile(r"(^|[^A-Za-z0-9_])sleep([^A-Za-z0-9_]|$)")
 """A service script calling the loop predicate, which only the watchdog may do."""
 _LOOP_CALL = re.compile(r"is_looping\(")
 
-"""The files allowed to call the loop predicate."""
-_LOOP_CALLERS = (_HEALTH_LIBRARY, _WATCHDOG)
-
 
 def _service_supervision_invariants(
     context: StepContext, _paths: tuple[str, ...]
@@ -915,26 +912,26 @@ def _per_service_fields(document: jsonio.JSON) -> list[str]:
 
 
 def _loop_caller_findings(tree: Tree, title: str) -> list[Finding]:
-    """Report a service script that calls the loop predicate itself."""
-    callers = {
-        path
-        for path in tree.files(("src/scripts", "scripts"), names=("*.sh",))
-        if any(
-            _LOOP_CALL.search(line) is not None and _COMMENT_LINE.match(line) is None
-            for line in tree.lines(path)
-        )
-    }
+    """Report a shell script that calls the loop predicate itself.
+
+    Shell is scanned because the predicate has no shell owner: the watchdog
+    decides every loop verdict, so a script that reads a record and decides for
+    itself splits the policy in two.
+    """
     return [
         Finding(
             rule=title,
             path=path,
             message=(
-                f"{path} calls svc_health_is_looping; the watchdog is the only "
+                f"{path} calls the loop predicate; the watchdog is the only "
                 "loop-policy consumer"
             ),
         )
-        for path in sorted(callers)
-        if path not in _LOOP_CALLERS
+        for path in sorted(tree.files(("src/scripts", "scripts"), names=("*.sh",)))
+        if any(
+            _LOOP_CALL.search(line) is not None and _COMMENT_LINE.match(line) is None
+            for line in tree.lines(path)
+        )
     ]
 
 

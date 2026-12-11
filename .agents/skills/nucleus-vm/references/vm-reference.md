@@ -32,7 +32,7 @@ Paths: runtime `~/virtual machines/src/<type>/`, build templates `src/vms/<type>
 
 ## Size suffix grammar
 
-All size fields take suffixed strings, and the three parsers (`size.nix`, `size.sh`, `SizeStrings.ps1`) share this grammar. Malformed strings abort.
+All size fields take suffixed strings, and the two parsers (`size.nix`, `SizeStrings.ps1`) share this grammar, with `nucleus_vm/sizes.py` implementing it for the runner. Malformed strings abort.
 
 ```text
 ^[0-9]+ ?(kB|MB|GB|TB|kiB|MiB|GiB|TiB)$

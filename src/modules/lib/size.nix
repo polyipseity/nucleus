@@ -1,6 +1,6 @@
-# Size string parsing shared by VM provisioning. src/scripts/lib/size.sh and
-# src/platforms/Windows/modules/SizeStrings.ps1 implement the IDENTICAL grammar;
-# keep all three in sync (see test_size_grammar_parity_across_implementations).
+# Size string parsing shared by VM provisioning. src/platforms/Windows/modules/SizeStrings.ps1
+# implements the IDENTICAL grammar; keep both in sync (see
+# test_size_grammar_parity_across_implementations).
 #
 # Grammar: ^([0-9]+) ?(kB|MB|GB|TB|kiB|MiB|GiB|TiB)$
 #   - Decimal prefixes (kB/MB/GB/TB) multiply by powers of 10.

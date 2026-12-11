@@ -1,10 +1,9 @@
 """Prefix-match instance resolution, pure and free of every supervisor probe.
 
 A registry entry flagged ``prefixMatch`` stands in for one runtime service per
-configured cloud mount or live instance. The shell spread this across
-``svc-instances.sh``; the live enumeration stayed with the supervisor probe in
-:mod:`nucleus_svc.supervisor`, and everything derivable from the registry alone
-lives here.
+configured cloud mount or live instance. The live enumeration is the supervisor
+probe in :mod:`nucleus_svc.supervisor`, and everything derivable from the
+registry alone lives here.
 """
 
 from collections.abc import Mapping

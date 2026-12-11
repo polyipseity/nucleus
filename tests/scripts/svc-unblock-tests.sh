@@ -19,9 +19,6 @@ init_test_state
 
 require_command jq "svc unblock tests inspect health records and CLI JSON with jq"
 
-# shellcheck source=../../src/scripts/lib/service-health.sh
-. "$REPO_ROOT/src/scripts/lib/service-health.sh"
-
 _tmp="$(mktemp -d)"
 trap 'rm -rf "$_tmp"' EXIT
 
@@ -41,7 +38,7 @@ assert_eq() {
 }
 
 record_state() {
-  jq -r '.state // "missing"' "$(svc_health_state_file "$1")" 2>/dev/null || printf 'missing'
+  jq -r '.state // "missing"' "$(nucleus_command svc health state-file "$1")" 2>/dev/null || printf 'missing'
 }
 
 mkdir -p "$_tmp/repo/src/modules" "$_tmp/bin" "$_tmp/home" "$_tmp/log"
@@ -174,7 +171,7 @@ reset_cli() {
 
 section 1 "unblock clears a blocked record and reports the instance"
 
-svc_health_set_blocked demo crash-loop "restart storm"
+nucleus_command svc health set-blocked demo crash-loop "restart storm"
 assert_eq "blocked" "$(record_state demo)" "seeded demo record is blocked"
 reset_cli unblock demo
 assert_eq "0" "$cli_status" "unblock exits 0"
@@ -187,7 +184,7 @@ fi
 
 section 2 "unblock is a no-op when not blocked"
 
-svc_health_clear demo
+nucleus_command svc health clear demo
 reset_cli unblock demo
 assert_eq "0" "$cli_status" "unblock exits 0 for a clear record"
 if contains "$cli_output" "unblocked demo"; then
@@ -217,7 +214,7 @@ cat >"$_tmp/repo/src/users/test-user/cloud-drives.json" <<'JSON'
 }
 JSON
 
-svc_health_set_blocked local.cloud-mount.iCloud crash-loop "not loaded"
+nucleus_command svc health set-blocked local.cloud-mount.iCloud crash-loop "not loaded"
 assert_eq "blocked" "$(record_state local.cloud-mount.iCloud)" "configured instance seeded blocked"
 printf 'absent\n' >"$FAKE_STATE"
 : >"$FAKE_LOG"
@@ -274,7 +271,7 @@ JSON
 section 4 "restart --unblock clears before restart in both orders"
 
 for _order in "restart demo --unblock" "restart --unblock demo"; do
-  svc_health_set_blocked demo crash-loop "restart storm"
+  nucleus_command svc health set-blocked demo crash-loop "restart storm"
   read -r -a _argv <<<"$_order"
   reset_cli "${_argv[@]}"
   assert_eq "0" "$cli_status" "'$_order' exits 0"
@@ -289,7 +286,7 @@ done
 section 5 "start --unblock clears before start in both orders"
 
 for _order in "start demo --unblock" "start --unblock demo"; do
-  svc_health_set_blocked demo crash-loop "restart storm"
+  nucleus_command svc health set-blocked demo crash-loop "restart storm"
   read -r -a _argv <<<"$_order"
   reset_cli "${_argv[@]}"
   assert_eq "0" "$cli_status" "'$_order' exits 0"

@@ -2,8 +2,7 @@
 
 A reload that starts while the previous volume is still attached gets the new
 mount destroyed as a duplicate, leaving the drive missing until the next reboot.
-The shell spread this across ``svc-instances.sh``; every bounded probe and the
-two waits live here.
+Every bounded probe and the two waits live here.
 """
 
 import os

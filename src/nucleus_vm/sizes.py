@@ -1,6 +1,6 @@
 """The suffixed size grammar every VM size field uses.
 
-``src/scripts/lib/size.sh``, ``src/modules/lib/size.nix`` and
+``src/modules/lib/size.nix`` and
 ``src/platforms/Windows/modules/SizeStrings.ps1`` share one grammar:
 ``^[0-9]+ ?(kB|MB|GB|TB|kiB|MiB|GiB|TiB)$``. Decimal suffixes are powers of ten,
 binary ones powers of two, one space before the suffix is allowed, and the
@@ -16,7 +16,7 @@ from nucleus_vm import console
 """Public API of this module."""
 __all__ = ("parse_size",)
 
-"""The one grammar all three parsers accept."""
+"""The one grammar both parsers accept."""
 _PATTERN = re.compile(r"^([0-9]+) ?(kB|MB|GB|TB|kiB|MiB|GiB|TiB)$")
 
 """How many bytes one unit of each suffix holds."""

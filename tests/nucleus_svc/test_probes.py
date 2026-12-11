@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from nucleus.core import process
+from nucleus.core import jsonio, process
 from nucleus_svc import (
     context,
     entries,
@@ -315,3 +315,78 @@ def test_liveness_column_maps_the_probe_answer(
     assert liveness.column(document, "demo-daemon", "live") == "-"
     assert liveness.column(document, "missing", "live") == "-"
     assert liveness.column(document, "demo-agent", "configured") == "n/a"
+
+
+# --- live instance enumeration ------------------------------------------------
+
+
+def _prefix_entry(
+    svc_type: str, service: str, scope: str = "user"
+) -> dict[str, jsonio.JSON]:
+    """Return one prefix-match host entry of the given supervisor kind."""
+    return {
+        "type": svc_type,
+        "service": service,
+        "scope": scope,
+        "prefixMatch": True,
+    }
+
+
+def test_launchd_instances_match_the_literal_prefix_only(
+    runner: Runner,
+) -> None:
+    """A label the prefix does not start with is not one of its instances.
+
+    WHY literal: registry prefixes carry the dots the shell's ``index()==1``
+    compared byte for byte, so a regex would match unrelated labels.
+    """
+    runner.rule(
+        ("launchctl", "list"),
+        out=(
+            "PID\tStatus\tLabel\n"
+            "4242\t0\tlocal.cloud-mount.a\n"
+            "4242\t0\txlocal.cloud-mount.b\n"
+            "4242\t0\tlocal.cloud-mount.c\n"
+            "4242\t0\tunrelated\n"
+        ),
+    )
+    assert supervisor.live_instances(
+        _prefix_entry("macos-launchctl", "local.cloud-mount.")
+    ) == ("local.cloud-mount.a", "local.cloud-mount.c")
+
+
+def test_no_live_instance_is_an_empty_tuple_not_an_error(runner: Runner) -> None:
+    """A manager that knows nothing matching answers empty, which callers accept."""
+    runner.rule(("launchctl", "list"), out="PID\tStatus\tLabel\n")
+    assert supervisor.live_instances(_prefix_entry("macos-launchctl", "local.x.")) == ()
+
+
+def test_systemd_instances_match_the_literal_prefix_only(runner: Runner) -> None:
+    """The systemd half applies the same literal comparison to unit names."""
+    runner.rule(
+        ("systemctl",),
+        out=(
+            "cloud-mount-b.service loaded active running fake\n"
+            "xcloud-mount-c.service loaded active running fake\n"
+        ),
+    )
+    assert supervisor.live_instances(
+        _prefix_entry("nixos-systemctl", "cloud-mount-", "system")
+    ) == ("cloud-mount-b.service",)
+
+
+def test_an_entry_with_no_prefix_enumerates_nothing(runner: Runner) -> None:
+    """Without a prefix the comparison would match every row, so it is refused.
+
+    WHY: an empty prefix makes a ``startswith`` test true of every label the
+    manager knows, which is the one input the enumeration must never expand.
+    """
+    runner.rule(("launchctl", "list"), out="PID\tStatus\tLabel\n4242\t0\tother\n")
+    assert supervisor.live_instances(_prefix_entry("macos-launchctl", "")) == ()
+
+
+def test_a_non_prefix_entry_names_only_itself(runner: Runner) -> None:
+    """A plain row stands for one id, so it has no instances to enumerate."""
+    assert (
+        supervisor.live_instances({"type": "macos-launchctl", "service": "one"}) == ()
+    )

@@ -71,9 +71,9 @@ let
   # Phase 2: VM sizes are suffixed strings (kB/MB/GB/TB and kiB/MiB/GiB/TiB)
   # ---------------------------------------------------------------------------
   # The Nix parser (src/modules/lib/size.nix) is the reference implementation;
-  # src/scripts/lib/size.sh and src/platforms/Windows/modules/SizeStrings.ps1 must
-  # accept and reject exactly the same inputs.  Grammar parity is enforced
-  # textually by test_size_grammar_parity_across_implementations; functional
+  # src/platforms/Windows/modules/SizeStrings.ps1 must accept and reject exactly
+  # the same inputs.  Grammar parity is enforced textually by
+  # test_size_grammar_parity_across_implementations; functional
   # acceptance/rejection is pinned on the reference parser below.
   size = import ../../src/modules/lib/size.nix;
   sizePrefixes = [
@@ -146,7 +146,6 @@ let
     " GB"
     "8MBK"
   ];
-  size_sh_text = builtins.readFile ../../src/scripts/lib/size.sh;
   size_ps_text = builtins.readFile ../../src/platforms/Windows/modules/SizeStrings.ps1;
   vms_schema_text = builtins.readFile ../../src/modules/vms/VMs.schema.json;
 
@@ -168,18 +167,17 @@ let
       )
       "size.ceilMib must round UP so allocated memory never under-allocates (8GB -> 7630 MiB, not 7629)";
 
-  # Grammar parity: all three parsers plus the schema must support the same
+  # Grammar parity: both parsers plus the schema must support the same
   # canonical prefix set.  Textual hasInfix keeps the gate language-agnostic
   # (each implementation escapes its own regex metacharacters).
   test_size_grammar_parity_across_implementations =
     assert'
       (
         builtins.all (p: lib.hasInfix p (builtins.readFile ../../src/modules/lib/size.nix)) sizePrefixes
-        && builtins.all (p: lib.hasInfix p size_sh_text) sizePrefixes
         && builtins.all (p: lib.hasInfix p size_ps_text) sizePrefixes
         && builtins.all (p: lib.hasInfix p vms_schema_text) sizePrefixes
       )
-      "size.nix, size.sh, SizeStrings.ps1 and VMs.schema.json must all support the same canonical prefix set (kB MB GB TB kiB MiB GiB TiB)";
+      "size.nix, SizeStrings.ps1 and VMs.schema.json must all support the same canonical prefix set (kB MB GB TB kiB MiB GiB TiB)";
 
   # The schema must declare the identical suffixed-size pattern for ram,
   # diskSize and minImageSize (3 occurrences -> 4 splitString parts).

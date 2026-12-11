@@ -1,7 +1,7 @@
 """Where ``nucleus svc`` finds its host, its registry, its roots, and its boot.
 
-The resolvers here cover the host name, ``derive_repo_root``, the log roots, and
-``svc_health_boot_id``. The log-root readers duplicate
+The resolvers here cover the host name, the recorded repository root, the log
+roots, and the boot identity. The log-root readers duplicate
 :mod:`nucleus_logs.context` for the same reason that module duplicates
 :mod:`nucleus_gc.context`: hoisting them into :mod:`nucleus.core` is a later
 slice.
@@ -138,9 +138,9 @@ def system_log_dir() -> Path:
 def boot_id() -> str:
     """Return the value constant within one boot, or the not-evidence sentinel.
 
-    The sources are the ones ``svc_health_boot_id`` reads: ``/proc/stat``
-    btime, ``uptime -s`` where ``/proc`` is unavailable, ``sysctl kern.boottime``,
-    and ``who -b``, the only one that works where sysctl is denied. A boot the
+    The sources are ``/proc/stat`` btime, ``uptime -s`` where ``/proc`` is
+    unavailable, ``sysctl kern.boottime``, and ``who -b``, the only one that works
+    where sysctl is denied. A boot the
     OS cannot report keeps a block standing rather than re-admitting a storm.
     """
     for source in (

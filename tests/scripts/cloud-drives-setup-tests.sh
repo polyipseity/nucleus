@@ -16,11 +16,6 @@ SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)"
 
 ensure_safe_rm_env
 init_test_state
-# shellcheck source=../../src/scripts/lib/service-health.sh
-. "$SCRIPT_DIR/../../src/scripts/lib/service-health.sh"
-# shellcheck source=../../src/scripts/lib/svc-instances.sh
-. "$SCRIPT_DIR/../../src/scripts/lib/svc-instances.sh"
-
 CD_SETUP_SH="$SCRIPT_DIR/../../src/scripts/services/cloud-drives-setup.sh"
 
 require_command jq "cloud-drives-setup.sh parses its mount and replica arguments with jq"
@@ -29,17 +24,17 @@ JQ_BIN="$(command -v jq)"
 run_setup() { # <home> <mounts_json> <replicas_json>
   # NUCLEUS_USER_ROOT is pinned per test: init_test_state exports one shared
   # root for the whole suite, and the script would otherwise read another
-  # test's records. HOME alone does not move it (lib.sh only derives the root
-  # when the variable is unset).
+  # test's records. HOME alone does not move it (the root resolver only derives
+  # it when the variable is unset).
   HOME="$1" NUCLEUS_USER_ROOT="$(user_root_for_home "$1")" \
-    bash "$CD_SETUP_SH" "$JQ_BIN" "$2" "$3"
+    bash "$CD_SETUP_SH" "$JQ_BIN" "$2" "$3" "${_NUCLEUS_TEST_COMMAND_ARGV[@]}" svc
 }
 
 # Same invocation with the progress output discarded, so the caller can capture
 # the error line with `2>&1`.
 run_setup_stderr() { # <home> <mounts_json> <replicas_json>
   HOME="$1" NUCLEUS_USER_ROOT="$(user_root_for_home "$1")" \
-    bash "$CD_SETUP_SH" "$JQ_BIN" "$2" "$3" 1>/dev/null
+    bash "$CD_SETUP_SH" "$JQ_BIN" "$2" "$3" "${_NUCLEUS_TEST_COMMAND_ARGV[@]}" svc 1>/dev/null
 }
 
 _mounts_plain='[{"localPath":"clouds/GoogleDrive"}]'
@@ -144,7 +139,8 @@ test_mount_path_symlink_error_without_a_label_stays_generic() {
 mark_blocked() { # <home> <label>
   (
     NUCLEUS_USER_ROOT="$(user_root_for_home "$1")"
-    svc_health_set_blocked "$2" "fskit-provider" "stale marker from the pre-rewrite era"
+    nucleus_command svc health set-blocked "$2" "fskit-provider" \
+      "stale marker from the pre-rewrite era"
   )
 }
 

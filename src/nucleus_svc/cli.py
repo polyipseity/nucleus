@@ -23,6 +23,7 @@ from nucleus_svc import (
     endpoint,
     entries,
     health,
+    health_cli,
     health_records,
     listing,
     logview,
@@ -48,6 +49,9 @@ _USAGE = """usage: nucleus svc list|status|start|stop|restart|enable|disable|unb
   enable <service>                  Enable auto-start.
   disable <service>                 Disable auto-start.
   unblock <service...>              Clear blocked/restart health state for services.
+  health <verb> ...                 Read or write one health record (verbs:
+                                    clear, field, is-blocked, set-blocked,
+                                    state-file).
   verify [service...]               Check all (or specified) services, warn if inactive.
   --list-services                   Print host-filtered service instance IDs, one per line.
   endpoint <service> [<name>]       Show network endpoint(s) for a service.
@@ -88,6 +92,7 @@ _ACTIONS = frozenset(
         "restart",
         "enable",
         "disable",
+        "health",
         "unblock",
         "verify",
         "endpoint",
@@ -143,6 +148,10 @@ def _run(arguments: Sequence[str]) -> int:
     if options is None:
         _write_usage(sys.stdout)
         return 0
+    # WHY before the registry load: a health verb reads one record, so it needs
+    # no registry, no service manager, and no host name to answer.
+    if options.action == "health":
+        return health_cli.run(options.names)
     host = context.host_name()
     if host not in ("MacBook", "NixOS"):
         console.error(f"unsupported host '{host}'")

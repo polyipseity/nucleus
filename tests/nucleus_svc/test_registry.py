@@ -1,6 +1,7 @@
 """The registry's own reads: the mounts a prefix-match entry expands to."""
 
 import json
+from collections.abc import Mapping
 from pathlib import Path
 
 import pytest
@@ -91,3 +92,126 @@ def test_a_checkout_without_users_is_a_registry_error(
         registry.console.SvcError, match="cannot read the user registry"
     ):
         registry._configured_mounts("MacBook")
+
+
+def _services(root: Path, document: Mapping[str, object]) -> Path:
+    """Write a checkout's service registry under ``root``."""
+    target = root / "src" / "modules" / "services.json"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(
+        json.dumps({"$schema": "./services.schema.json", **document}), "utf-8"
+    )
+    return root
+
+
+def _gate_registry() -> dict[str, object]:
+    """Return one exact row, one prefix row, and one row this host omits."""
+    return {
+        "caddy": {
+            "hosts": {
+                "MacBook": {"type": "macos-launchctl", "service": "homebrew.mxcl.caddy"}
+            }
+        },
+        "cloud-mount": {
+            "hosts": {
+                "MacBook": {
+                    "type": "macos-launchctl",
+                    "service": "local.cloud-mount.",
+                    "prefixMatch": True,
+                },
+                "NixOS": {"type": "omitted"},
+            }
+        },
+    }
+
+
+def test_gate_targets_lists_exact_rows_and_live_prefix_instances(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The order follows the registry: an exact key, then one id per live instance."""
+    _services(tmp_path, _gate_registry())
+    monkeypatch.setattr(
+        registry.supervisor,
+        "live_instances",
+        lambda entry: (
+            ("local.cloud-mount.a", "local.cloud-mount.c")
+            if entry.get("prefixMatch") is True
+            else ()
+        ),
+    )
+    assert registry.gate_targets(tmp_path, "MacBook") == (
+        "caddy",
+        "local.cloud-mount.a",
+        "local.cloud-mount.c",
+    )
+
+
+def test_gate_targets_omits_a_prefix_row_with_no_live_instance(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A configured-only row contributes nothing: the key names no unit to enable."""
+    _services(tmp_path, _gate_registry())
+    monkeypatch.setattr(registry.supervisor, "live_instances", lambda entry: ())
+    assert registry.gate_targets(tmp_path, "MacBook") == ("caddy",)
+
+
+def test_gate_targets_skips_a_host_the_row_omits(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A row another host owns is not a target here."""
+    _services(tmp_path, _gate_registry())
+    monkeypatch.setattr(registry.supervisor, "live_instances", lambda entry: ())
+    assert registry.gate_targets(tmp_path, "NixOS") == ()
+
+
+def test_gate_targets_reads_the_given_checkout_not_the_recorded_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The apply clears gates for the tree it is about to build."""
+    _services(tmp_path, _gate_registry())
+    monkeypatch.setattr(
+        registry.context,
+        "services_json",
+        lambda: tmp_path / "elsewhere" / "services.json",
+    )
+    monkeypatch.setattr(registry.supervisor, "live_instances", lambda entry: ())
+    assert registry.gate_targets(tmp_path, "MacBook") == ("caddy",)
+
+
+def test_gate_targets_refuses_a_missing_registry(tmp_path: Path) -> None:
+    """A registry the apply cannot read is an error, never an empty pass."""
+    with pytest.raises(registry.console.SvcError):
+        registry.gate_targets(tmp_path, "MacBook")
+
+
+def test_gate_targets_refuses_an_unsupported_service_type(tmp_path: Path) -> None:
+    """A type no host filter understands cannot be enabled, so it is refused."""
+    _services(
+        tmp_path,
+        {"mystery": {"hosts": {"MacBook": {"type": "mystery-type"}}}},
+    )
+    with pytest.raises(registry.console.SvcError):
+        registry.gate_targets(tmp_path, "MacBook")
+
+
+@pytest.mark.parametrize(
+    ("svc_type", "accepted"),
+    (
+        ("macos-launchctl", True),
+        ("nixos-systemctl", True),
+        ("windows-native", True),
+        ("windows-schtask", True),
+        ("windows-user-autostart", True),
+        ("not-a-service-type", False),
+    ),
+)
+def test_the_host_filter_accepts_exactly_the_declared_types(
+    tmp_path: Path, svc_type: str, accepted: bool
+) -> None:
+    """The one type gate the registry and the apply share."""
+    _services(tmp_path, {"row": {"hosts": {"MacBook": {"type": svc_type}}}})
+    if accepted:
+        assert registry.gate_targets(tmp_path, "MacBook") == ("row",)
+        return
+    with pytest.raises(registry.console.SvcError):
+        registry.gate_targets(tmp_path, "MacBook")

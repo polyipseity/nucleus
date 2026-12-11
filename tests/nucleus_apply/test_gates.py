@@ -45,29 +45,71 @@ def _registry() -> dict[str, jsonio.JSON]:
     }
 
 
-def test_clear_returns_the_targets_the_shell_lists(
+def _write_registry(root: Path) -> None:
+    """Write the fixture registry where the gate pass reads it."""
+    target = root / "src" / "modules" / "services.json"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(json.dumps(_registry()), encoding="utf-8")
+
+
+def test_clear_enables_each_live_target(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The listed targets are trimmed and kept in the order the helper printed them."""
-    seen: list[tuple[str, ...]] = []
+    """Every listed target is enabled once, prefix rows through their live instances."""
+    _write_registry(tmp_path)
+    monkeypatch.setattr(
+        gates.registry_module.supervisor,
+        "live_instances",
+        lambda entry: ("cloud-mount@home",) if entry.get("prefixMatch") is True else (),
+    )
+    enabled: list[tuple[str, ...]] = []
 
     def fake(argv: tuple[str, ...], **options: object) -> process.Completed:
-        """Record the argv and answer with the scripted listing."""
-        seen.append(argv)
-        return (
-            _completed(stdout="caddy\ncloud-mount@home\n") if options else _completed()
-        )
+        """Record the argv and answer success."""
+        enabled.append(argv)
+        return _completed()
 
     monkeypatch.setattr(gates.process, "run", fake)
     assert gates.clear(tmp_path, "MacBook") == ("caddy", "cloud-mount@home")
-    assert seen[0][0] == "bash"
-    assert seen[0][1].endswith("managed-services-enable.sh")
+    assert enabled == [
+        command_argv(tmp_path / "src", "svc", "enable", "caddy"),
+        command_argv(tmp_path / "src", "svc", "enable", "cloud-mount@home"),
+    ]
+
+
+def test_clear_skips_a_prefix_row_with_no_live_instance(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A configured-only prefix row names no unit, so there is no gate to clear."""
+    _write_registry(tmp_path)
+    monkeypatch.setattr(
+        gates.registry_module.supervisor, "live_instances", lambda entry: ()
+    )
+    monkeypatch.setattr(gates.process, "run", lambda *a, **k: _completed())
+    assert gates.clear(tmp_path, "MacBook") == ("caddy",)
+
+
+def test_clear_reports_a_failed_listing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A registry the gate pass cannot read is a hard error, not an empty pass."""
+    monkeypatch.setattr(gates.process, "run", lambda *a, **k: _completed())
+    with pytest.raises(ApplyError):
+        gates.clear(tmp_path, "MacBook")
+    assert (
+        "enable: error: could not list managed service targets for MacBook"
+        in capsys.readouterr().err
+    )
 
 
 def test_clear_reports_a_failed_enable_pass(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """A failing enable pass reports the shell's hard error."""
+    _write_registry(tmp_path)
+    monkeypatch.setattr(
+        gates.registry_module.supervisor, "live_instances", lambda entry: ()
+    )
     monkeypatch.setattr(gates.process, "run", lambda *a, **k: _completed(1))
     with pytest.raises(ApplyError):
         gates.clear(tmp_path, "MacBook")

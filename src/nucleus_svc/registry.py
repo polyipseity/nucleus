@@ -1,10 +1,8 @@
 """The service registry: host filtering, name resolution, and prefix expansion.
 
-This mirrors ``service_registry_for_host`` and ``service_targets_for_host`` in
-``src/scripts/lib/service-targets.sh`` plus ``resolve_entry`` and
-``resolve_service_names`` in ``scripts/svc.sh``. A prefix-match entry stands in
-for one runtime service per configured mount or live instance, so every
-consumer expands it the same way.
+A prefix-match entry stands in for one runtime service per configured mount or
+live instance, so every consumer expands it the same way: :func:`live_targets`
+for a listing, :func:`gate_targets` for the enable pass around a rebuild.
 """
 
 import getpass
@@ -21,6 +19,7 @@ from nucleus_svc import console, context, entries, supervisor
 __all__ = (
     "Registry",
     "Row",
+    "gate_targets",
     "live_targets",
     "scope_of",
 )
@@ -167,6 +166,30 @@ def live_targets(host: str) -> tuple[str, ...]:
     return tuple(targets)
 
 
+def gate_targets(root: Path, host: str) -> tuple[str, ...]:
+    """Return the ids a pre-rebuild enable pass clears for ``host``.
+
+    A prefix-match row contributes one id per live instance and nothing when none
+    is live: a configured-only instance has no unit to enable, and the row's own
+    key names no unit either. Every other row contributes its key. The registry
+    is read from ``root`` rather than the recorded checkout, because the apply
+    clears gates for the tree it is about to build.
+
+    Raises:
+        SvcError: When the registry is missing, unreadable, or names a service
+            type no host filter accepts.
+    """
+    document = _document_at(root / "src" / "modules" / "services.json", host)
+    targets: list[str] = []
+    for key, value in document.items():
+        entry = _host_entry(value)
+        if entry.get("prefixMatch") is not True:
+            targets.append(key)
+            continue
+        targets.extend(supervisor.live_instances(entry))
+    return tuple(targets)
+
+
 def scope_of(registry: Registry, target: str) -> str:
     """Return the scope ``target`` runs under, defaulting to the system domain."""
     if target in registry.document:
@@ -210,6 +233,24 @@ def _for_host(
             "hostEntry": declared,
         }
     return filtered
+
+
+def _document_at(path: Path, host: str) -> Mapping[str, jsonio.JSON]:
+    """Read and host-filter the registry at ``path``, refusing a document no filter accepts.
+
+    Raises:
+        SvcError: When ``path`` is unreadable, is not a JSON object, or carries
+            a service type the host filter does not know.
+    """
+    try:
+        document = jsonio.read(path)
+    except (OSError, ValueError) as error:
+        raise console.SvcError(f"cannot read services registry at {path}") from error
+    object_document = context.object_of(document)
+    if object_document is None:
+        sys.stderr.write(f"{path}: not a JSON object\n")
+        raise console.SvcError(f"cannot read services registry at {path}")
+    return _for_host(object_document, host, path)
 
 
 def _configured_mounts(host: str) -> tuple[jsonio.JSON, ...]:

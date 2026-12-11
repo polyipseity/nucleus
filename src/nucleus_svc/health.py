@@ -3,9 +3,8 @@
 The record lands in ``<USER root>/state/service-stats/<instance>.json`` and has
 two writers, the watchdog and the cloud-mount runner; this command only reads
 the fields it reports and clears them on ``unblock``. The field names, the
-``unknown`` boot sentinel, and the loop thresholds mirror
-``src/scripts/lib/service-health.sh``, which stays in place for the watchdog
-until the supervision slice ports it too.
+``unknown`` boot sentinel, and the loop thresholds are declared in
+:mod:`nucleus_svc.health_records`, which Windows reads too.
 """
 
 import json

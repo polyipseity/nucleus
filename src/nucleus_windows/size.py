@@ -1,7 +1,7 @@
 """Suffixed size-string parsing shared by VM provisioning.
 
 Three implementations of this grammar exist and must agree:
-``src/modules/lib/size.nix``, ``src/scripts/lib/size.sh``, and the PowerShell
+``src/modules/lib/size.nix``, ``src/nucleus_vm/sizes.py``, and the PowerShell
 module this replaces. The tests here pin the grammar, not one implementation of
 it, so a divergence names the file that drifted.
 """

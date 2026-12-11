@@ -14,16 +14,11 @@ from nucleus.core import jsonio, process
 from nucleus.core.command import command_argv
 from nucleus_apply import console
 from nucleus_apply.console import ApplyError
+from nucleus_svc import registry as registry_module
+from nucleus_svc.console import SvcError
 
 """Public API of this module."""
 __all__ = ("clear", "repair")
-
-"""The bash program that prints the host's concrete service targets."""
-_TARGETS_PROGRAM = """set -euo pipefail
-. "$1"
-shift
-service_targets_for_host "$@"
-"""
 
 """The label every gate line carries."""
 _LABEL = "enable"
@@ -36,39 +31,21 @@ def clear(root: Path, host: str) -> tuple[str, ...]:
     """Clear every managed enable gate for ``host`` and return the targets cleared.
 
     Raises:
-        ApplyError: When the enable pass or the target listing fails.
+        ApplyError: When the target listing or the enable pass fails.
     """
-    registry = root / "src" / "modules" / "services.json"
-    enable = root / "src" / "scripts" / "services" / "managed-services-enable.sh"
-    enabled = process.run(
-        (
-            "bash",
-            str(enable),
-            str(registry),
-            host,
-            *command_argv(root / "src", "svc"),
-        ),
-        check=False,
-    )
-    if not enabled.ok:
-        console.die(
-            f"could not clear managed service enable gates for {host}", label=_LABEL
-        )
-    listed = process.run(
-        (
-            "bash",
-            "-c",
-            _TARGETS_PROGRAM,
-            "nucleus-apply-targets",
-            str(root / "src" / "scripts" / "lib" / "service-targets.sh"),
-            str(registry),
-            host,
-        ),
-        check=False,
-    )
-    if not listed.ok:
+    try:
+        targets = registry_module.gate_targets(root, host)
+    except SvcError:
         console.die(f"could not list managed service targets for {host}", label=_LABEL)
-    return tuple(line for line in listed.stdout.splitlines() if line)
+    for target in targets:
+        enabled = process.run(
+            command_argv(root / "src", "svc", "enable", target), check=False
+        )
+        if not enabled.ok:
+            console.die(
+                f"could not clear managed service enable gates for {host}", label=_LABEL
+            )
+    return targets
 
 
 def repair(root: Path, host: str, targets: Sequence[str]) -> None:

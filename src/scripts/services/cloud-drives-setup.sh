@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# cloud-drives-setup.sh <jq> <mounts-json> <replicas-json> <svc-command...>
 # Create the mount point and replica directories. A mount blocked by the previous
 # attempt is reported with its recorded remedy, so a missing drive is never silent.
 set -eu
@@ -7,8 +8,6 @@ SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)"
 # shellcheck source=../lib/bash-guard.sh
 . "$SCRIPT_DIR/../lib/bash-guard.sh"
 bash_guard_require 5 1 cloud-drives-setup
-# shellcheck source=../lib/service-health.sh
-. "$SCRIPT_DIR/../lib/service-health.sh"
 
 # _cd_ensure_real_directory PATH DISPLAY_NAME SERVICE_LABEL
 # WHY SERVICE_LABEL: it names the supervisor unit owning a mount there (macOS
@@ -41,6 +40,15 @@ _cd_ensure_real_directory() {
 _vsd_jq_bin="$1"
 _vsd_mounts_json="$2"
 _vsd_replicas_json="$3"
+shift 3
+# WHY the command is passed in rather than looked up on PATH: repository code
+# must reach a nucleus command by the path its owner supplies, never by a bare
+# name that a stale profile could answer.
+if [ "$#" -lt 1 ]; then
+  printf '%s\n' "cloud-drives-setup.sh: missing the nucleus-svc command" >&2
+  exit 1
+fi
+_vsd_svc=("$@")
 
 mkdir -p "$HOME/clouds"
 
@@ -56,9 +64,9 @@ while IFS= read -r _vsd_entry; do
   # WHY a warning, not an error: failing the apply here would block convergence
   #   of everything else for a state this script cannot fix.
   if [ -n "$_vsd_service_label" ]; then
-    if svc_health_is_blocked "$_vsd_service_label"; then
-      _vsd_class=$(svc_health_get "$_vsd_service_label" "class" 2>/dev/null || echo "unknown")
-      _vsd_remedy=$(svc_health_get "$_vsd_service_label" "remedy" 2>/dev/null || echo "")
+    if "${_vsd_svc[@]}" health is-blocked "$_vsd_service_label"; then
+      _vsd_class=$("${_vsd_svc[@]}" health field "$_vsd_service_label" class || printf '%s' unknown)
+      _vsd_remedy=$("${_vsd_svc[@]}" health field "$_vsd_service_label" remedy || printf '%s' "")
       printf '%s\n' "cloud-drives ($_vsd_local_path): warning: the last mount attempt was blocked ($_vsd_class); $_vsd_remedy" >&2
     fi
   fi

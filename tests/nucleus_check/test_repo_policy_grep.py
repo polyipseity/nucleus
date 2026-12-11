@@ -60,7 +60,7 @@ def _clean_tree(root: Path) -> None:
     _write(root, "src/nucleus_svc/daemons.py", '"""The mount daemons."""\n')
     _write(root, "src/scripts/services/daemon.sh", "#!/usr/bin/env bash\n:\n")
     _write(root, "src/hosts/MacBook/homebrew.nix", 'casks = [ "fuse-t" ];\n')
-    _write(root, "src/scripts/lib/service-health.sh", _CLEAN_HEALTH_LIBRARY)
+    _write(root, "src/nucleus_svc/health.py", _CLEAN_HEALTH_LIBRARY)
 
 
 def _stub_git(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, ...]]:
@@ -666,11 +666,6 @@ def test_supervision_reports_sleep_in_the_setup_script(tmp_path: Path) -> None:
 def test_supervision_accepts_a_single_owner(tmp_path: Path) -> None:
     """One library, one watchdog, and no per-service field pass."""
     _clean_tree(tmp_path)
-    _write(
-        tmp_path,
-        "src/scripts/services/service-watchdog.sh",
-        "#!/usr/bin/env bash\nsvc_health_is_looping probe\n",
-    )
     _write(
         tmp_path,
         "src/modules/services.json",

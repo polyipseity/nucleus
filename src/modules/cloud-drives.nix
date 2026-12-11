@@ -355,7 +355,8 @@ in
                     && r.localPath == "clouds/iCloudReplica";
                 }) enabledReplicas
               )
-            }'
+            }' \
+            "${nucleusApps.nucleus-svc}/bin/nucleus-svc"
         '';
       }
 

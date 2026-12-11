@@ -31,6 +31,10 @@ def _home(monkeypatch: pytest.MonkeyPatch, root: Path) -> Path:
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv(roots.USER_ROOT_ENV, str(root / "root"))
     monkeypatch.delenv("NUCLEUS_HOST", raising=False)
+    # WHY: the product publishes the checkout as NUCLEUS_REPO_ROOT, which
+    # outlives the test and would point every later registry read at a deleted
+    # temporary tree. Registering the absent value restores it at teardown.
+    monkeypatch.delenv("NUCLEUS_REPO_ROOT", raising=False)
     return home
 
 

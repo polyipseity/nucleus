@@ -2,9 +2,9 @@
 
 A registry entry flagged ``prefixMatch`` stands in for one runtime service per
 configured instance, so its concrete ids exist only at runtime. The PowerShell
-module is the Windows implementation of that mapping and mirrors
-``src/scripts/lib/svc-instances.sh``; :mod:`nucleus_svc.entries` carries the
-registry-only half of the same rules for the POSIX hosts. Every function here
+module is the Windows implementation of that mapping;
+:mod:`nucleus_svc.entries` carries the registry-only half of the same rules for
+the POSIX hosts. Every function here
 takes a host entry already resolved from ``src/modules/services.json``
 (``hosts.Windows``) or a mount already resolved from the user registry, so the
 registry lookup and its "service not found" answer stay with the modules that
