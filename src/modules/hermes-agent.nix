@@ -116,13 +116,13 @@ let
   hermesSkillsShell = ''
     # hermes-skills-shell-begin
     # shellcheck shell=sh
-    # Args: <registry> <cli-skills> <gateway-skills> <allow-builtin> <seed> <rip> <jq> <host>
+    # Args: <registry> <cli-skills> <gateway-skills> <allow-builtin> <utils> <rip> <jq> <host>
     set -eu
     registry_path=$1
     cli_skills=$2
     gateway_skills=$3
     allow_builtin=$4
-    seed_tool=$5
+    utils_command=$5
     rip_tool=$6
     jq_tool=$7
     host_name=$8
@@ -243,8 +243,10 @@ let
         record_suppressed "$gateway_skills" "$link_name"
         continue
       fi
-      "$seed_tool" "$cli_skills/$link_name" "$link_source" "$host_name"
-      "$seed_tool" "$gateway_skills/$link_name" "$link_source" "$host_name"
+      # WHY nucleus-utils: the shared verb resolves the live checkout itself, so
+      # this loop names no repo path and owns no second linker.
+      "$utils_command" symlinks seed-writable "$cli_skills/$link_name" "$link_source" "$host_name"
+      "$utils_command" symlinks seed-writable "$gateway_skills/$link_name" "$link_source" "$host_name"
     done
 
     prune_profile "$cli_skills"
@@ -282,18 +284,6 @@ let
     # hermes-restore-shell-end
   '';
 
-  # WHY: the registry passes three arguments, and the host name is unused by
-  # this local linker. NUCLEUS_REPO_ROOT must be the live checkout, not a
-  # store path, so the deployed link stays writable.
-  hermesSkillsSeeder = pkgs.writeNucleusShellApplication {
-    name = "hermes-skills-seed";
-    runtimeInputs = [ pkgs.coreutils ];
-    text = ''
-      : "''${NUCLEUS_REPO_ROOT:?NUCLEUS_REPO_ROOT must point at the live checkout}"
-      mkdir -p "$(dirname "$1")"
-      ln -sfn "$NUCLEUS_REPO_ROOT/$2" "$1"
-    '';
-  };
 in
 {
 
@@ -449,7 +439,7 @@ in
           "$HOME/.hermes/skills" \
           "$HOME/.hermes/profiles/gateway/skills" \
           ${if config.hermesSkills.allowBuiltinSkills then "true" else "false"} \
-          "${hermesSkillsSeeder}/bin/nucleus-hermes-skills-seed" \
+          "${nucleusApps.nucleus-utils}/bin/nucleus-utils" \
           "${pkgs.rip2}/bin/rip" \
           "${pkgs.jq}/bin/jq" \
           "${hostName}"

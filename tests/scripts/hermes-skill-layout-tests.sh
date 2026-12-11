@@ -126,6 +126,12 @@ fi
 cat >"$STUB_SEED" <<'SH'
 #!/bin/sh
 set -eu
+# The linking loop must pass the shared verb, not a linker of its own.
+if [ "$1" != symlinks ] || [ "$2" != seed-writable ]; then
+  printf '%s\n' "hermes-agent: unexpected seed verbs: $1 $2" >&2
+  exit 1
+fi
+shift 2
 target=$1
 source=$2
 mkdir -p "$(dirname "$target")"
