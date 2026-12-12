@@ -12,8 +12,15 @@ __all__ = ()
 
 
 @pytest.fixture(autouse=True)
-def _clean_environment(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Clear every variable the command reads so one test cannot seed another."""
+def _clean_environment(
+    monkeypatch: pytest.MonkeyPatch, restore_published_environment: None
+) -> None:
+    """Clear every variable the command reads so one test cannot seed another.
+
+    The command also publishes ``NIX_CONFIG`` and the preference domains for the
+    children it runs, which is harmless for the short-lived process but would
+    hand them to the next test on the same xdist worker, so the restore runs too.
+    """
     for name in (
         "NIX_CONFIG",
         "NIX_STORE_BIN",

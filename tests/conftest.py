@@ -17,7 +17,19 @@ from nucleus.core import symlinks
 __all__ = ()
 
 """The variables a command writes into its own process for the children it runs."""
-_PUBLISHED_ENV = ("NUCLEUS_REPO_ROOT", "XDG_CONFIG_HOME", "XDG_DATA_HOME")
+_PUBLISHED_ENV = (
+    "MANAGED_PREF_DOMAINS",
+    "NIX_CONFIG",
+    "NIX_PATH",
+    "NIX_STORE_BIN",
+    "NUCLEUS_FLAKE_INPUTS_NIXPKGS",
+    "NUCLEUS_REPO_ROOT",
+    "NUCLEUS_USER_ROOT",
+    "PATH",
+    "XDG_CONFIG_HOME",
+    "XDG_DATA_HOME",
+    "npm_config_python",
+)
 
 
 def _read_published_environment() -> dict[str, str | None]:

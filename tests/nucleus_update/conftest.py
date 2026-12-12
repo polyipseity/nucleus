@@ -77,8 +77,15 @@ _REAL_RUN = process.run
 
 
 @pytest.fixture(autouse=True)
-def _clean_environment(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Clear every variable the command reads so one test cannot seed another."""
+def _clean_environment(
+    monkeypatch: pytest.MonkeyPatch, restore_published_environment: None
+) -> None:
+    """Clear every variable the command reads so one test cannot seed another.
+
+    The Windows export also publishes ``NUCLEUS_USER_ROOT`` for the children it
+    runs, which is harmless for the short-lived process but would hand it to the
+    next test on the same xdist worker, so the restore runs too.
+    """
     for name in (
         "HOME",
         "MINIMUM_RELEASE_AGE",
