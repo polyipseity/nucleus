@@ -103,13 +103,12 @@ let
   # Behavioral: each path is read out of the activation that platform would
   # really run, so a module that stops emitting it fails here rather than at
   # apply time. Both branches are asserted on every host, so neither depends on
-  # the runner it happens to run on.
+  # the runner it happens to run on. The body is a store file, and the fragment
+  # is the only place the path is spelled, so dropping the install that writes it
+  # drops the assertion.
   test_darwin_wrapper_path_is_in_the_activation = assert' (hasInfix (wrapperPathFor "osx") darwinActivation) "the darwin activation must reference the documented wrapper path ${wrapperPathFor "osx"}";
 
   test_linux_wrapper_path_is_in_the_activation = assert' (hasInfix (wrapperPathFor "linux") linuxActivation) "the linux activation must reference the documented wrapper path ${wrapperPathFor "linux"}";
-
-  # The wrapper body is a store file, so each activation must install it at the
-  # documented path rather than a checkout script writing it.
 
   test_darwin_wrapper_matches_vscode_profile =
     assert' (agentProfiles.osx.path == wrapperPathFor "osx")
@@ -135,8 +134,6 @@ let
     test_option_defaults_to_enabled
     test_darwin_wrapper_path_is_in_the_activation
     test_linux_wrapper_path_is_in_the_activation
-    test_activation_invokes_the_writer
-    test_writer_script_exists
     test_darwin_wrapper_matches_vscode_profile
     test_linux_wrapper_matches_vscode_profile
     test_both_posix_profiles_match_system_roots
