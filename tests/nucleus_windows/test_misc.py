@@ -42,6 +42,11 @@ def _completed(
     )
 
 
+def _exe(name: str) -> str:
+    """Return the file name ``process.executable`` resolves for ``name`` here."""
+    return process.executable(name)
+
+
 def _children(
     monkeypatch: pytest.MonkeyPatch,
     *,
@@ -145,7 +150,7 @@ def test_an_absent_service_is_created_with_its_description(
     )
     assert calls == [
         (
-            "powershell",
+            _exe("powershell"),
             "-NoProfile",
             "-Command",
             "\n$service = Get-Service -Name "
@@ -153,7 +158,7 @@ def test_an_absent_service_is_created_with_its_description(
             "if ($null -eq $service) { '' } else { [string]$service.Status }\n",
         ),
         (
-            "sc",
+            _exe("sc"),
             "create",
             "nucleus-caddy",
             "binPath=",
@@ -163,8 +168,13 @@ def test_an_absent_service_is_created_with_its_description(
             "DisplayName=",
             "nucleus Caddy HTTPS proxy",
         ),
-        ("sc", "description", "nucleus-caddy", "managed TLS ingress"),
-        ("powershell", "-NoProfile", "-Command", "Start-Service -Name 'nucleus-caddy'"),
+        (_exe("sc"), "description", "nucleus-caddy", "managed TLS ingress"),
+        (
+            _exe("powershell"),
+            "-NoProfile",
+            "-Command",
+            "Start-Service -Name 'nucleus-caddy'",
+        ),
     ]
 
 
@@ -175,8 +185,8 @@ def test_creation_without_a_description_skips_that_call(
     calls = _children(monkeypatch)
     misc.set_nucleus_service("nucleus-redis", "redis-server.exe", "nucleus Redis")
     assert [call[:2] for call in calls[1:]] == [
-        ("sc", "create"),
-        ("powershell", "-NoProfile"),
+        (_exe("sc"), "create"),
+        (_exe("powershell"), "-NoProfile"),
     ]
 
 
@@ -190,13 +200,13 @@ def test_a_running_service_is_stopped_and_reconfigured(
     )
     assert calls[1:] == [
         (
-            "powershell",
+            _exe("powershell"),
             "-NoProfile",
             "-Command",
             "Stop-Service -Name 'nucleus-postgres' -Force",
         ),
         (
-            "sc",
+            _exe("sc"),
             "config",
             "nucleus-postgres",
             "binPath=",
@@ -205,7 +215,7 @@ def test_a_running_service_is_stopped_and_reconfigured(
             "Manual",
         ),
         (
-            "powershell",
+            _exe("powershell"),
             "-NoProfile",
             "-Command",
             "Start-Service -Name 'nucleus-postgres'",
@@ -220,8 +230,8 @@ def test_a_stopped_service_is_reconfigured_without_a_stop(
     calls = _children(monkeypatch, stdout="Stopped\n")
     misc.set_nucleus_service("nucleus-litellm", "pwsh.exe", "nucleus LiteLLM")
     assert [call[:3] for call in calls[1:]] == [
-        ("sc", "config", "nucleus-litellm"),
-        ("powershell", "-NoProfile", "-Command"),
+        (_exe("sc"), "config", "nucleus-litellm"),
+        (_exe("powershell"), "-NoProfile", "-Command"),
     ]
 
 
@@ -231,7 +241,7 @@ def test_a_dry_run_reports_every_gated_step_and_performs_none(
     """An absent service reports the create and the start, and spawns only the probe."""
     calls = _children(monkeypatch)
     misc.set_nucleus_service("nucleus-bun", "bun.exe", "nucleus Bun", dry_run=True)
-    assert [call[0] for call in calls] == ["powershell"]
+    assert [call[0] for call in calls] == [_exe("powershell")]
     assert capsys.readouterr().out == (
         'What if: Performing the operation "Create service" on target '
         '"nucleus-bun".\n'
@@ -247,12 +257,12 @@ def test_removing_a_running_service_stops_then_deletes_it(
     misc.remove_nucleus_service("nucleus-caddy")
     assert calls[1:] == [
         (
-            "powershell",
+            _exe("powershell"),
             "-NoProfile",
             "-Command",
             "Stop-Service -Name 'nucleus-caddy' -Force",
         ),
-        ("sc", "delete", "nucleus-caddy"),
+        (_exe("sc"), "delete", "nucleus-caddy"),
     ]
 
 
@@ -262,7 +272,7 @@ def test_removing_an_absent_service_does_nothing(
     """An absent service is the converged state, so only the probe runs."""
     calls = _children(monkeypatch)
     misc.remove_nucleus_service("nucleus-caddy")
-    assert [call[0] for call in calls] == ["powershell"]
+    assert [call[0] for call in calls] == [_exe("powershell")]
 
 
 def test_a_dry_run_removal_reports_and_keeps_the_service(
@@ -271,7 +281,7 @@ def test_a_dry_run_removal_reports_and_keeps_the_service(
     """The gate comes before the stop, so a dry pass touches nothing but the probe."""
     calls = _children(monkeypatch, stdout="Running\n")
     misc.remove_nucleus_service("nucleus-caddy", dry_run=True)
-    assert [call[0] for call in calls] == ["powershell"]
+    assert [call[0] for call in calls] == [_exe("powershell")]
     assert capsys.readouterr().out == (
         'What if: Performing the operation "Remove service" on target '
         '"nucleus-caddy".\n'

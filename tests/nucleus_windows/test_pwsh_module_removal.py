@@ -66,6 +66,7 @@ def test_current_user_module_path_falls_back_to_the_profile(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A blank Documents folder joins the profile root, as PowerShellGet does."""
+    monkeypatch.setattr(pwsh_module_removal, "_documents_folder", lambda: "")
     monkeypatch.setenv("HOME", "C:\\Users\\admin")
     assert (
         pwsh_module_removal.current_user_module_path("  ", "Core")
@@ -77,6 +78,7 @@ def test_current_user_module_path_reads_userprofile_for_desktop(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The Desktop session's profile root is ``USERPROFILE``, not ``HOME``."""
+    monkeypatch.setattr(pwsh_module_removal, "_documents_folder", lambda: "")
     monkeypatch.setenv("HOME", "C:\\ignored")
     monkeypatch.setenv("USERPROFILE", "C:\\Users\\admin")
     assert (
@@ -89,6 +91,7 @@ def test_current_user_module_path_errors_when_no_root_resolves(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Neither a Documents folder nor a profile root leaves the path unknown."""
+    monkeypatch.setattr(pwsh_module_removal, "_documents_folder", lambda: "")
     monkeypatch.delenv("HOME", raising=False)
     with pytest.raises(pwsh_module_removal.PwshModuleRemovalError) as raised:
         pwsh_module_removal.current_user_module_path("", "Core")
@@ -102,8 +105,12 @@ def test_current_user_module_path_errors_when_no_root_resolves(
 def test_current_user_module_path_resolves_the_running_documents_folder(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """``None`` asks the running account, which answers nothing off Windows."""
-    monkeypatch.setenv("HOME", "C:\\Users\\admin")
+    """``None`` asks the running account, whose answer is used as given."""
+    monkeypatch.setattr(
+        pwsh_module_removal,
+        "_documents_folder",
+        lambda: "C:\\Users\\admin\\Documents",
+    )
     assert (
         pwsh_module_removal.current_user_module_path(None, "Core")
         == "C:\\Users\\admin\\Documents\\PowerShell\\Modules"
@@ -124,6 +131,9 @@ def test_enable_module_tree_removal_does_nothing_off_windows(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Ownership and ACLs are a Windows security model, so no tool is spawned."""
+    # WHY: the early return is what this test pins, so it names the platform
+    # instead of inheriting the host's, which on Windows would take the other path.
+    monkeypatch.setattr(sys, "platform", "linux")
     monkeypatch.setattr(
         process, "run", lambda *_a, **_o: pytest.fail("nothing runs off Windows")
     )
@@ -200,6 +210,9 @@ def test_clear_module_tree_read_only_attribute_does_nothing_off_windows(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The read-only attribute is a Windows file attribute."""
+    # WHY: the early return is what this test pins, so it names the platform
+    # instead of inheriting the host's, which on Windows would take the other path.
+    monkeypatch.setattr(sys, "platform", "linux")
     monkeypatch.setattr(
         process, "run", lambda *_a, **_o: pytest.fail("nothing runs off Windows")
     )
@@ -756,7 +769,7 @@ def test_invoke_powershell_module_setup_raises_when_the_install_fails(
         pwsh_module_removal.invoke_powershell_module_setup(
             repo_root=_lockfile(tmp_path, _pins()), module_path=per_user
         )
-    assert str(raised.value) == "pwsh exited with status 1"
+    assert str(raised.value) == f"{process.executable('pwsh')} exited with status 1"
 
 
 def test_invoke_powershell_module_setup_records_a_pin_that_did_not_land(
@@ -798,6 +811,7 @@ def test_invoke_powershell_module_setup_resolves_a_blank_per_user_path(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A blank override resolves the running account's directory, as no argument did."""
+    monkeypatch.setattr(pwsh_module_removal, "_documents_folder", lambda: "")
     monkeypatch.setenv("HOME", str(tmp_path / "profile"))
     _children(monkeypatch, "", installed_listing=[])
     with pytest.raises(pwsh_module_removal.PwshModuleRemovalError) as raised:

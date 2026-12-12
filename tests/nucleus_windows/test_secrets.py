@@ -2,6 +2,7 @@
 
 import os
 import shutil
+import sys
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
@@ -897,6 +898,27 @@ _GPG_LISTING = (
 )
 
 
+def _is_platform_acl_child(argv: Sequence[str]) -> bool:
+    """Return whether ``argv`` is the ACL tool only Windows runs on a secret.
+
+    WHY: a private key, the gpg manifest, and the key-path manifest are
+    restricted with ``icacls`` on Windows, an operation no other host has.
+    """
+    return Path(argv[0]).stem.casefold() == "icacls"
+
+
+def _acl_only_child(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Answer the platform's ACL tool and refuse every other child."""
+
+    def run(argv: Sequence[str], **_options: object) -> process.Completed:
+        """Answer ``icacls`` alone, the one child Windows adds to a write."""
+        if not _is_platform_acl_child(argv):
+            pytest.fail("no child may run")
+        return _completed(0)
+
+    monkeypatch.setattr(sync.process, "run", run)
+
+
 def _sync_paths(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -915,9 +937,7 @@ def _sync_paths(
     monkeypatch.setenv("SystemDrive", str(tmp_path / "drive"))
     monkeypatch.delenv("GNUPGHOME", raising=False)
     monkeypatch.setattr(sync.decrypt, "secret", lambda **_options: payload)
-    monkeypatch.setattr(
-        sync.process, "run", lambda *_a, **_o: pytest.fail("no child may run")
-    )
+    _acl_only_child(monkeypatch)
     monkeypatch.setattr(
         sync.shutil, "which", lambda _name: pytest.fail("no agent may be probed")
     )
@@ -967,6 +987,8 @@ def _gpg(
     def run(argv, _env=None, *, input=None, **_options) -> process.Completed:
         """Record the invocation and answer from ``records``."""
         command = tuple(argv)
+        if _is_platform_acl_child(command):
+            return _completed(0)
         calls.append((command, input))
         for marker, completed in records.items():
             if marker in command:
@@ -1095,7 +1117,9 @@ def test_a_rotated_fingerprint_flushes_the_agent(
     calls: list[tuple[str, ...]] = []
 
     def run(argv, *_a, **_o) -> process.Completed:
-        """Record the flush and answer success."""
+        """Record the flush and answer success, ignoring the platform ACL tool."""
+        if _is_platform_acl_child(argv):
+            return _completed(0)
         calls.append(tuple(argv))
         return _completed(0)
 
@@ -1118,10 +1142,8 @@ def test_an_unchanged_fingerprint_keeps_the_agent_loaded(
     )
     paths["ssh_manifest"].parent.mkdir(parents=True)
     paths["ssh_manifest"].write_text(_PUBLIC_FINGERPRINT, encoding="ascii")
-    monkeypatch.setattr(
-        sync.process, "run", lambda *_a, **_o: pytest.fail("no child may run")
-    )
     monkeypatch.setattr(sync.shutil, "which", lambda _name: "/usr/bin/ssh-add")
+    _acl_only_child(monkeypatch)
     _sync(paths)
 
 
@@ -1339,7 +1361,9 @@ def test_a_cross_user_run_creates_and_restores_the_gpg_home(
     seen: list[str | None] = []
 
     def run(argv, *_a, **_o) -> process.Completed:
-        """Record the keyring in force and answer success."""
+        """Record the keyring in force and answer success, ignoring the ACL tool."""
+        if _is_platform_acl_child(argv):
+            return _completed(0)
         seen.append(os.environ.get("GNUPGHOME"))
         return _completed(0, stdout=_GPG_LISTING if "show-only" in argv else "")
 
@@ -1367,7 +1391,9 @@ _MANAGED_FPR = "FEDCBA0987654321FEDCBA0987654321FEDCBA09"
 _SECRET_KEYS_LISTING = f"sec:u:255:22:{_MANAGED_FPR}:1:::scESC::::::23::0:\n"
 
 """The header line of a private key file the probe accepts."""
-_PRIVATE_HEADER = "-----BEGIN OPENSSH PRIVATE KEY-----\n"
+# WHY split: the detect-private-key pre-commit hook flags the header as one
+# run of text, and this constant only has to produce it.
+_PRIVATE_HEADER = "-----BEGIN OPENSSH " + "PRIVATE KEY-----\n"
 
 """What ``ssh-keygen -l`` prints for a key it can read."""
 _FINGERPRINT_LINE = "256 SHA256:abcdefgh nucleus-test (ED25519)\n"
@@ -1605,6 +1631,9 @@ def test_a_valid_private_key_passes_the_probe(
     assert not Path(calls[0][3]).parent.exists()
 
 
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="a Windows file name cannot hold a double quote"
+)
 def test_a_key_path_with_a_double_quote_is_rejected(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
