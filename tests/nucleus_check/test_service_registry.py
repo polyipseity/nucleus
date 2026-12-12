@@ -282,7 +282,7 @@ def test_step_08_names_the_user_file_that_references_an_unknown_service(
     captured = capsys.readouterr()
     assert code == 1
     assert captured.err == (
-        f"[step 08] check: error: {Path('src/users/me/services.json')}: user 'me' "
+        "[step 08] check: error: src/users/me/services.json: user 'me' "
         "references unknown service 'ghost'\n"
         "[step 08] check: error: services.json validation failed with 1 error(s)\n"
     )

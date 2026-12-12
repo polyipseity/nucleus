@@ -30,8 +30,12 @@ _SERVICES = Path("src/modules/services.json")
 """The registry that decides which platform each host runs."""
 _HOST_PLATFORMS = Path("src/modules/host-platform-registry.json")
 
-"""The tree that holds one override file per user."""
-_USERS = Path("src/users")
+"""The tree that holds one override file per user, spelled as the messages print it.
+
+WHY a string, not a ``Path``: every message joins this prefix with ``/``, and a
+Windows ``Path`` prints a mixed ``src\\users/me``.
+"""
+_USERS = "src/users"
 
 """The user whose overrides are the defaults rather than an override."""
 _DEFAULTS = "default"
