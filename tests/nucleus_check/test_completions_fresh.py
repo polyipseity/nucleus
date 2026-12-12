@@ -54,6 +54,17 @@ def _plain_output(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("NO_COLOR", "1")
 
 
+@pytest.fixture(name="nix_available")
+def fixture_nix_available(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Pin the availability probe to a host that has Nix.
+
+    The build tests stub the child, so they need the probe to say yes whatever the
+    host carries; a runner that runs the Python gates before installing Nix has
+    none, and the step then records ``not_applicable`` instead of building.
+    """
+    monkeypatch.setattr(completions_fresh.shutil, "which", lambda _name: "/bin/nix")
+
+
 def _write(path: Path, text: str) -> Path:
     """Write ``text`` to ``path`` and return the path."""
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -269,7 +280,10 @@ def test_a_cached_failed_build_fails(
 
 
 def test_a_built_manifest_that_matches_passes(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    nix_available: None,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     """A store output equal to the committed manifest records an ``ok`` result."""
     context = _context(_tree(tmp_path))
@@ -289,7 +303,10 @@ def test_a_built_manifest_that_matches_passes(
 
 
 def test_a_built_manifest_that_differs_is_stale(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    nix_available: None,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     """A store output that differs from the committed manifest is drift."""
     context = _context(_tree(tmp_path))
@@ -307,7 +324,10 @@ def test_a_built_manifest_that_differs_is_stale(
 
 
 def test_a_failing_build_is_reported(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    nix_available: None,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     """A non-zero nix build fails the phase and records ``build_failed``."""
     context = _context(_tree(tmp_path))
