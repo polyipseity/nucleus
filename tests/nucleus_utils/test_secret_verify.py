@@ -31,6 +31,24 @@ pytestmark = pytest.mark.skipif(
     reason="the secrets verbs run from POSIX activation",
 )
 
+
+@pytest.fixture(autouse=True)
+def _registered_machine_age_key(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Stand in for the machine age key activation derives from the host SSH key.
+
+    WHY: the verb warns when that file is missing, and a bare runner has no SYSTEM
+    root to hold it, so a test that asserts on stderr read the warning instead of
+    its subject. ``NUCLEUS_MACHINE_AGE_KEY_FILE`` is the override the verb
+    documents; ``test_a_missing_machine_age_key_only_warns`` replaces the resolver
+    itself, so it still sees the key absent.
+    """
+    key = tmp_path / "machine-age-key.txt"
+    key.touch()
+    monkeypatch.setenv("NUCLEUS_MACHINE_AGE_KEY_FILE", str(key))
+
+
 """The ssh-keygen the probe checks with; a host without one fails the suite."""
 _SSH_KEYGEN = shutil.which("ssh-keygen")
 
