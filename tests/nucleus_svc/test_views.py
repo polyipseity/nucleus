@@ -29,9 +29,14 @@ def _write_log(home: Path, text: str) -> Path:
 
 
 def test_logs_without_a_name_lists_available_services(
-    macos: None, repo: Path, home: Path, capsys: pytest.CaptureFixture[str]
+    macos: None,
+    repo: Path,
+    home: Path,
+    runner: Runner,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     """The listing names each row and marks the ones with nothing to read."""
+    runner.rule(("launchctl", "list"), out="PID\tStatus\tLabel\n")
     assert _run("logs") == 0
     out = capsys.readouterr().out
     assert out.startswith("Available services:\n\n")
@@ -39,9 +44,14 @@ def test_logs_without_a_name_lists_available_services(
 
 
 def test_logs_without_a_name_lists_ids_as_json(
-    macos: None, repo: Path, home: Path, capsys: pytest.CaptureFixture[str]
+    macos: None,
+    repo: Path,
+    home: Path,
+    runner: Runner,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     """``--json`` turns the listing into one compact array of ids."""
+    runner.rule(("launchctl", "list"), out="PID\tStatus\tLabel\n")
     assert _run("logs", "--json") == 0
     assert json.loads(capsys.readouterr().out) == [
         "demo-agent",
@@ -184,9 +194,17 @@ def test_log_config_json_keeps_nulls(
 
 
 def test_log_config_deduplicates_instances_of_one_key(
-    macos: None, repo: Path, home: Path, capsys: pytest.CaptureFixture[str]
+    macos: None,
+    repo: Path,
+    home: Path,
+    runner: Runner,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     """Two instances of one registry entry print one block."""
+    runner.rule(
+        ("launchctl", "list"),
+        out="PID\tStatus\tLabel\n4242\t0\tlocal.cloud-mount.iCloud\n",
+    )
     assert _run("log-config", "cloud-drive", "local.cloud-mount.iCloud") == 0
     assert capsys.readouterr().out.count("cloud-drive:\n") == 1
 

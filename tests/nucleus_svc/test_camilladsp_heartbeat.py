@@ -24,8 +24,14 @@ __all__ = ()
 
 @pytest.fixture(autouse=True)
 def _isolated_state(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    """Give each test its own device state and forget the once-per-cause records."""
+    """Give each test its own device state and forget the once-per-cause records.
+
+    WHY both roots: the module reads ``XDG_STATE_HOME`` on POSIX and
+    ``%LOCALAPPDATA%`` on Windows, so redirecting one left the Windows runner
+    sharing a saved device and a device cache between tests.
+    """
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "local"))
     heartbeat._TOPOLOGY.clear()
     heartbeat._REFUSAL.clear()
 

@@ -130,9 +130,14 @@ def _exec_recorder(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, ...]]:
 def test_camilladsp_defaults_name_the_state_and_log_files(
     monkeypatch: pytest.MonkeyPatch, tmp_path
 ) -> None:
-    """No flags means the managed state path and the per-daemon log."""
+    """No flags means the managed state path and the per-daemon log.
+
+    WHY both home variables: the default state file hangs off ``Path.home()``,
+    which POSIX expands from ``HOME`` and ``ntpath`` from ``USERPROFILE``.
+    """
     home = tmp_path / "home"
     monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
     monkeypatch.delenv("WS_PORT", raising=False)
     monkeypatch.setattr(daemons.shutil, "which", lambda _name: "/bin/camilladsp")
     monkeypatch.setattr(daemons.context, "log_dir", lambda: tmp_path / "logs")
@@ -164,6 +169,7 @@ def test_camilladsp_flags_override_the_port_state_and_log(
 ) -> None:
     """The unit passes the port, and the two path flags replace the defaults."""
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path / "home"))
     monkeypatch.setattr(daemons.shutil, "which", lambda _name: "/bin/camilladsp")
     seen = _exec_recorder(monkeypatch)
 
@@ -187,10 +193,11 @@ def test_camilladsp_flags_override_the_port_state_and_log(
 
 
 def test_camilladsp_rejects_an_unknown_argument(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path
 ) -> None:
     """The shell reported an unknown flag and exited 1."""
-    monkeypatch.setenv("HOME", "/tmp")
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
     monkeypatch.setattr(daemons.shutil, "which", lambda _name: "/bin/camilladsp")
 
     assert daemons.camilladsp_run(("--bogus",)) == 1
@@ -202,6 +209,7 @@ def test_camilladsp_reports_a_missing_binary(
 ) -> None:
     """A unit whose camilladsp vanished must log, not traceback."""
     monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
     monkeypatch.setattr(daemons.context, "log_dir", lambda: tmp_path / "logs")
     monkeypatch.setattr(daemons.shutil, "which", lambda _name: None)
 

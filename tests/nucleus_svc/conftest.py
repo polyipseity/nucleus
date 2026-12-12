@@ -170,10 +170,16 @@ def runner(monkeypatch: pytest.MonkeyPatch) -> Runner:
 
 @pytest.fixture
 def home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
-    """Point ``HOME`` and the USER root at the temporary directory."""
+    """Point ``HOME``, ``USERPROFILE``, and the USER root at the temporary directory.
+
+    WHY both home variables: POSIX expands ``~`` from ``HOME``, while ``ntpath``
+    reads ``USERPROFILE`` first, so a suite that set only ``HOME`` redirected
+    nothing on the Windows runner and every log root read the real profile.
+    """
     root = tmp_path / "home"
     root.mkdir()
     monkeypatch.setenv("HOME", str(root))
+    monkeypatch.setenv("USERPROFILE", str(root))
     monkeypatch.setenv("NUCLEUS_USER_ROOT", str(root / "nucleus"))
     return root
 

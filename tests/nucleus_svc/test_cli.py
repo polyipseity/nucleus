@@ -68,9 +68,14 @@ def test_unsupported_argument_reports_it_and_the_usage(
 
 
 def test_missing_action_reports_it_and_the_usage(
-    capsys: pytest.CaptureFixture[str],
+    macos: None, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A bare invocation names every action it could have taken."""
+    """A bare invocation names every action it could have taken.
+
+    WHY the host: the parse is the same on every host, but a host the command
+    does not serve is refused before the usage is chosen, so the fixture pins a
+    served host and the sudo binary the run looks for.
+    """
     assert _run("--json") == 1
     captured = capsys.readouterr()
     assert "missing action (list, status, start, stop" in captured.err

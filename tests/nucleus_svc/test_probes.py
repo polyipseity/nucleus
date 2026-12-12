@@ -250,9 +250,10 @@ def test_bootstrap_retries_the_asynchronous_unload_race(
 
 
 def test_registry_reports_an_unknown_instance_with_the_prefix(
-    macos: None, repo: Path
+    macos: None, repo: Path, runner: Runner
 ) -> None:
     """The error names the prefix the caller could have used."""
+    runner.rule(("launchctl", "list"), out="PID\tStatus\tLabel\n")
     loaded = registry.Registry.load("MacBook")
     row = loaded.resolve(("local.cloud-mount.Nope",))[0]
     assert row.is_error
@@ -333,12 +334,15 @@ def _prefix_entry(
 
 
 def test_launchd_instances_match_the_literal_prefix_only(
-    runner: Runner,
+    macos: None, runner: Runner
 ) -> None:
     """A label the prefix does not start with is not one of its instances.
 
     WHY literal: registry prefixes carry the dots the shell's ``index()==1``
     compared byte for byte, so a regex would match unrelated labels.
+
+    WHY the host: the enumeration asks ``launchctl`` for the invoking user's
+    domain when the process has no uid, so the fixture pins a real one.
     """
     runner.rule(
         ("launchctl", "list"),
@@ -353,12 +357,16 @@ def test_launchd_instances_match_the_literal_prefix_only(
     assert supervisor.live_instances(
         _prefix_entry("macos-launchctl", "local.cloud-mount.")
     ) == ("local.cloud-mount.a", "local.cloud-mount.c")
+    assert runner.ran("launchctl", "list")
 
 
-def test_no_live_instance_is_an_empty_tuple_not_an_error(runner: Runner) -> None:
+def test_no_live_instance_is_an_empty_tuple_not_an_error(
+    macos: None, runner: Runner
+) -> None:
     """A manager that knows nothing matching answers empty, which callers accept."""
     runner.rule(("launchctl", "list"), out="PID\tStatus\tLabel\n")
     assert supervisor.live_instances(_prefix_entry("macos-launchctl", "local.x.")) == ()
+    assert runner.ran("launchctl", "list")
 
 
 def test_systemd_instances_match_the_literal_prefix_only(runner: Runner) -> None:
