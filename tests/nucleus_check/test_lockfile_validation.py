@@ -170,5 +170,5 @@ def test_step_05_reports_a_missing_lockfile(
     assert code == 1
     assert captured.err == (
         "[step 05] check: error: lockfile.json not found at "
-        "src/lockfiles/lockfile.json\n"
+        f"{Path('src/lockfiles/lockfile.json')}\n"
     )

@@ -8,6 +8,7 @@ The dummy-key fixture is composed at run time: the live step scans this file too
 so a literal key here would be a finding against the policy's own test.
 """
 
+import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
@@ -804,6 +805,18 @@ def test_the_here_string_rule_advises_extraction(
 
 # --- method-1 symlink resolution ----------------------------------------------
 
+"""The deployed method-1 manifest belongs to the POSIX activation, so Windows has none.
+
+WHY: an entry is a POSIX absolute path written by ``write_method1_manifest``, and
+the store prefix the rule refuses is ``/nix/store/``. Windows deploys its links
+through ``nucleus_windows`` and writes no manifest, so the rule reports a skip
+there and these cases have nothing to audit.
+"""
+_posix = pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="the method-1 symlink manifest is a POSIX activation artifact",
+)
+
 
 def _manifest(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, *entries: str) -> Path:
     """Write the deployed manifest under a fixture user root and return the tree."""
@@ -818,6 +831,7 @@ def _manifest(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, *entries: str) ->
     return tree
 
 
+@_posix
 def test_a_live_repo_link_verifies(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -844,6 +858,7 @@ def test_a_live_repo_link_verifies(
     assert captured.err == ""
 
 
+@_posix
 def test_a_store_snapshot_link_fails(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -870,6 +885,7 @@ def test_a_store_snapshot_link_fails(
     )
 
 
+@_posix
 def test_a_walked_directory_is_audited_one_level_deep(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -897,6 +913,7 @@ def test_a_walked_directory_is_audited_one_level_deep(
     assert "cccc-source" not in captured.err
 
 
+@_posix
 def test_a_plain_store_target_warns_and_a_non_symlink_is_skipped(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -925,6 +942,7 @@ def test_a_plain_store_target_warns_and_a_non_symlink_is_skipped(
     assert "verified 2 method-1 symlink(s)" in captured.out
 
 
+@_posix
 def test_a_link_outside_the_repo_root_warns(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,

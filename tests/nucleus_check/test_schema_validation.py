@@ -120,7 +120,8 @@ def test_step_07_names_the_file_without_a_schema(
     captured = capsys.readouterr()
     assert code == 1
     assert captured.err == (
-        "[step 07] check: error: Missing $schema in src/modules/broken.json\n"
+        f"[step 07] check: error: Missing $schema in "
+        f"{Path('src/modules/broken.json')}\n"
         "[step 07] check: error: schema validation failed with 1 error(s)\n"
     )
 
@@ -139,8 +140,8 @@ def test_step_07_rejects_an_empty_schema_value(
     captured = capsys.readouterr()
     assert code == 1
     assert captured.err == (
-        "[step 07] check: error: Invalid $schema in src/modules/empty.json: must be "
-        "a non-empty string\n"
+        f"[step 07] check: error: Invalid $schema in "
+        f"{Path('src/modules/empty.json')}: must be a non-empty string\n"
         "[step 07] check: error: schema validation failed with 1 error(s)\n"
     )
 
@@ -160,7 +161,7 @@ def test_step_07_names_a_whole_tree_file_relative_to_the_checkout(
 
     captured = capsys.readouterr()
     assert code == 1
-    assert "Missing $schema in src/modules/broken.json\n" in captured.err
+    assert f"Missing $schema in {Path('src/modules/broken.json')}\n" in captured.err
     assert str(tmp_path) not in captured.err
 
 

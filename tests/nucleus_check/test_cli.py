@@ -484,7 +484,10 @@ def test_the_registry_steps_run_only_when_the_whole_tree_is_in_scope(
     assert whole == 1
     # A replayed capture goes to one stream, as the shell's FIFO did, so the
     # step's diagnostics arrive on stdout while the verdict stays on stderr.
-    assert "services.json not found at src/modules/services.json" in whole_output.out
+    assert (
+        f"services.json not found at {Path('src/modules/services.json')}"
+        in whole_output.out
+    )
     assert "apps.schema.json" in whole_output.out
     assert "some checks failed: steps 8 15" in whole_output.err
 

@@ -355,7 +355,7 @@ def test_a_missing_manifest_names_the_path(
     _, err = _lines(capsys)
     assert err == [
         "[step 10] check: error: nucleus command manifest not found: "
-        f"{tmp_path}/src/modules/completions/nucleus-apps.json"
+        f"{tmp_path / 'src' / 'modules' / 'completions' / 'nucleus-apps.json'}"
     ]
 
 
@@ -728,8 +728,8 @@ def test_a_missing_help_source_is_reported(
 
     _, err = _lines(capsys)
     assert (
-        f"[step 10] check: error: demo: help source not found: {root}/scripts/demo.sh"
-        in err
+        f"[step 10] check: error: demo: help source not found: "
+        f"{root / 'scripts' / 'demo.sh'}" in err
     )
 
 

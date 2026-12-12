@@ -9,6 +9,7 @@ without a store or a network.
 import json
 import os
 import stat
+import sys
 from pathlib import Path
 
 import pytest
@@ -19,6 +20,18 @@ from tests.nucleus_check._steps import make_context
 
 """Public API of this test module (empty)."""
 __all__ = ()
+
+"""Nix is unavailable on Windows, and the stub tools are POSIX shebang scripts.
+
+WHY the same verdict as the step: ``nucleus_check.checks`` declares step 03 with
+``requires="nix"``, so the runner skips it there rather than failing on a
+missing binary. The stubs cannot run either, because CreateProcess resolves a
+program by its extension and these carry none.
+"""
+pytestmark = pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="Windows has no Nix, and the stub nix is a POSIX shebang script",
+)
 
 """The stub ``nix``: it logs, then answers from ``STUB_*`` variables.
 

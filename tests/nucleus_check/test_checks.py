@@ -1,5 +1,6 @@
 """Tests for the ported step bodies: what they run and what they report."""
 
+import json
 import os
 import stat
 import sys
@@ -76,6 +77,7 @@ def test_step_01_formats_the_caller_paths_then_validates_the_templates(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """A scoped run formats the paths it was given and validates the VM templates."""
+    _on_posix(monkeypatch)
     template = "src/vms/macOS/packer.pkr.hcl"
     root = _packer_repository(tmp_path, monkeypatch)
     calls = stub_run(monkeypatch, *_packer_results(_validated_directories()))
@@ -102,6 +104,7 @@ def test_step_01_formats_the_whole_tree_when_it_gets_no_paths(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """A whole-tree run hands ``treefmt`` no arguments and validates every template."""
+    _on_posix(monkeypatch)
     root = _packer_repository(tmp_path, monkeypatch)
     calls = stub_run(monkeypatch, *_packer_results(_validated_directories()))
     context = make_context(tmp_path, repo_root=root)
@@ -123,6 +126,7 @@ def test_step_01_reports_no_template_in_scope_without_running_the_verb(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """A scoped run with no template validates nothing and claims no validation."""
+    _on_posix(monkeypatch)
     calls = stub_run(monkeypatch, completed())
     context = make_context(tmp_path, has_args=True)
 
@@ -143,6 +147,7 @@ def test_step_01_returns_the_formatters_code_and_stops_there(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """A formatting failure fails the step and never reaches Packer."""
+    _on_posix(monkeypatch)
     calls = stub_run(
         monkeypatch, completed(2, stderr="error: cannot format src/flake.nix\n")
     )
@@ -165,6 +170,7 @@ def test_step_01_returns_the_packer_code_and_reports_no_pass(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """A validation failure fails the step and drops the passing line."""
+    _on_posix(monkeypatch)
     directories = _validated_directories()
     root = _packer_repository(tmp_path, monkeypatch)
     results = _packer_results(directories)
@@ -242,9 +248,18 @@ def test_step_02_reports_a_parse_error_and_skips_the_analyzer(
     """A syntax failure is reported once per diagnostic and ends the step."""
     script = tmp_path / "broken.ps1"
     script.write_text("$($_..Value)\n", encoding="utf-8")
-    payload = (
-        '[{"file":"' + str(script) + '","line":1,"column":7,'
-        '"message":"You must provide a value expression following the \'..\' operator."}]'
+    # WHY json.dumps: a Windows path in a hand-built JSON string is an invalid
+    # escape, so the payload is composed by the encoder that escapes it.
+    payload = json.dumps(
+        [
+            {
+                "file": str(script),
+                "line": 1,
+                "column": 7,
+                "message": "You must provide a value expression following the "
+                "'..' operator.",
+            }
+        ]
     )
     calls = stub_run(monkeypatch, completed(stdout=payload))
     context = make_context(
@@ -309,9 +324,15 @@ def test_step_02_keeps_a_suppression_annotation_out_of_the_report(
         "$($_..Value)\n",
         encoding="utf-8",
     )
-    payload = (
-        '[{"file":"' + str(script) + '","line":2,"column":7,'
-        '"message":"Unexpected token \'Value\' in expression or statement."}]'
+    payload = json.dumps(
+        [
+            {
+                "file": str(script),
+                "line": 2,
+                "column": 7,
+                "message": "Unexpected token 'Value' in expression or statement.",
+            }
+        ]
     )
     stub_run(monkeypatch, completed(stdout=payload))
     context = make_context(tmp_path, has_args=True, powershell_paths=("annotated.ps1",))
@@ -450,9 +471,16 @@ def test_step_02_reports_an_analyzer_finding_and_fails(
     """A finding from the analyzer fails the step and is reported once."""
     script = tmp_path / "one.ps1"
     script.write_text("", encoding="utf-8")
-    payload = (
-        '[{"ScriptPath":"' + str(script) + '","Line":3,"Column":1,'
-        '"Severity":"Warning","Message":"Use approved verbs"}]'
+    payload = json.dumps(
+        [
+            {
+                "ScriptPath": str(script),
+                "Line": 3,
+                "Column": 1,
+                "Severity": "Warning",
+                "Message": "Use approved verbs",
+            }
+        ]
     )
     calls = stub_run(
         monkeypatch,
@@ -504,6 +532,7 @@ def test_step_01_starts_each_child_in_its_own_process_group(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """A deadline takes the formatter's and Packer's grandchildren with it."""
+    _on_posix(monkeypatch)
     directories = _validated_directories()
     root = _packer_repository(tmp_path, monkeypatch)
     options: list[_Options] = []
@@ -664,6 +693,11 @@ def _write_file(root: Path, path: str, text: str) -> None:
     target = root / path
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(text, encoding="utf-8")
+
+
+def _on_posix(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make the step take its treefmt path without patching the real platform."""
+    monkeypatch.setattr(code_formatting, "_treefmt_host", lambda: True)
 
 
 def _on_windows(monkeypatch: pytest.MonkeyPatch) -> None:
