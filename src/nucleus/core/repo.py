@@ -70,7 +70,10 @@ def live_root(hint: Path) -> Path:
     make every later resolver reach the snapshot silently. The hint is only
     published when it can be a checkout; the walk then answers.
     """
-    if str(hint) and not str(hint).startswith(_STORE_PREFIX):
+    # WHY as_posix: the store prefix is spelled with forward slashes, and
+    # Windows turns a leading one into a backslash, which would publish a store
+    # snapshot as the repository root on the host that has no Nix store.
+    if str(hint) and not hint.as_posix().startswith(_STORE_PREFIX):
         os.environ[_ROOT_ENV] = str(hint)
     return repository_root()
 
