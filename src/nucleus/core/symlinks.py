@@ -308,7 +308,10 @@ def _place_link(context: str, source: Path, link: Path, *, advice: str) -> bool:
         SymlinkFlagError: When clearing a stale link's flag is refused.
     """
     if link.is_symlink():
-        if str(link.readlink()) == str(source):
+        # WHY the resolve: Windows reports an absolute target in its extended-length
+        # form, so comparing the stored target with the source never matches there
+        # and every apply would rewrite a converged link.
+        if link.resolve() == source.resolve():
             return False
         unprotect_symlink(context, link)
         link.unlink()

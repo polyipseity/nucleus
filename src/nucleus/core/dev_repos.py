@@ -17,7 +17,6 @@ the profile, so that host refuses a target that escapes it. The POSIX option
 documents an absolute target as used as-is, so Home Manager does not confine.
 """
 
-import os
 import sys
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -254,7 +253,10 @@ def _link(
         )
         return
     if repository.target.is_symlink():
-        if os.readlink(repository.target) == str(source):
+        # WHY the resolve: Windows reports an absolute target in its extended-length
+        # form, so comparing the stored target with the source never matches there
+        # and every apply would rewrite a converged link.
+        if repository.target.resolve() == source.resolve():
             return
         if protection is not None:
             protection.clear(_LABEL, repository.target)

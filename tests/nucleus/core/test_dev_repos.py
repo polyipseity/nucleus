@@ -260,6 +260,32 @@ def test_a_satisfied_symlink_is_left_alone(tmp_path: Path) -> None:
     assert touched == []
 
 
+def test_a_relative_symlink_that_reaches_the_checkout_is_left_alone(
+    tmp_path: Path,
+) -> None:
+    """A link that reaches the checkout is converged however it spells the target."""
+    git = _Git()
+    links = _Links()
+    (tmp_path / "dev").mkdir()
+    (tmp_path / "checkout").mkdir()
+    (tmp_path / "dev" / "r").symlink_to("../checkout")
+    touched: list[Path] = []
+
+    failed = dev_repos.converge(
+        tmp_path,
+        ({"name": "r", "target": "dev/r", "symlink": str(tmp_path / "checkout")},),
+        enabled=True,
+        protection=dev_repos.Protection(
+            set=lambda _label, path: touched.append(path),
+            clear=lambda _label, path: touched.append(path),
+        ),
+        effects=_effects(git, links),
+    )
+
+    assert failed == 0
+    assert touched == []
+
+
 def test_a_symlink_from_the_repo_root_links_the_live_checkout(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

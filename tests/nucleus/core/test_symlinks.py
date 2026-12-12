@@ -1,5 +1,6 @@
 """Behavioural tests for `nucleus.core.symlinks`."""
 
+import re
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
@@ -9,6 +10,16 @@ from nucleus.core import process, symlinks
 
 """Public API of this test module (empty)."""
 __all__ = ()
+
+
+def _resolved(link: Path) -> Path:
+    """Return what ``link`` points at, resolved.
+
+    WHY resolve: Windows reports an absolute symlink target in its
+    extended-length form, so the stored target never equals the source path the
+    caller passed; both resolve to the same path there.
+    """
+    return link.resolve()
 
 
 def _recorder(
@@ -210,7 +221,8 @@ def test_finalize_managed_links_refuses_a_path_link_generation_missed(
     absent = tmp_path / "absent"
 
     with pytest.raises(
-        symlinks.ManagedSymlinkError, match=f"expected managed symlink at {absent}"
+        symlinks.ManagedSymlinkError,
+        match=re.escape(f"expected managed symlink at {absent}"),
     ):
         symlinks.finalize_managed_links(manifest, (str(absent),), "[]")
 
@@ -337,7 +349,7 @@ def test_seed_writable_symlink_points_at_the_live_checkout(
 
     symlinks.seed_writable_symlink(target, "src/users/default/rumdl/rumdl.toml", "")
 
-    assert target.readlink() == source
+    assert _resolved(target) == source.resolve()
 
 
 def test_seed_writable_symlink_is_idempotent(
@@ -357,7 +369,7 @@ def test_seed_writable_symlink_is_idempotent(
 
     symlinks.seed_writable_symlink(target, "source", "host")
 
-    assert target.readlink() == source
+    assert _resolved(target) == source.resolve()
     assert calls == []
 
 
@@ -378,7 +390,7 @@ def test_seed_writable_symlink_replaces_a_stale_link_after_unprotecting_it(
 
     symlinks.seed_writable_symlink(target, "source", "host")
 
-    assert target.readlink() == source
+    assert _resolved(target) == source.resolve()
     assert calls == [("/usr/bin/chflags", "-h", "nouchg", str(target))]
 
 
@@ -438,7 +450,7 @@ def test_ensure_symlink_links_an_absolute_source_and_protects_it(
 
     symlinks.ensure_symlink("VS Code", source, link)
 
-    assert link.readlink() == source
+    assert _resolved(link) == source.resolve()
     assert calls == [("/usr/bin/chflags", "-h", "uchg", str(link))]
 
 
@@ -456,7 +468,23 @@ def test_ensure_symlink_leaves_a_correct_link_alone(
 
     symlinks.ensure_symlink("VS Code", source, link)
 
-    assert link.readlink() == source
+    assert _resolved(link) == source.resolve()
+    assert calls == []
+
+
+def test_ensure_symlink_leaves_a_relative_link_that_reaches_the_source(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A link is converged when it reaches the source, however it spells the target."""
+    calls: list[tuple[str, ...]] = []
+    monkeypatch.setattr(symlinks.sys, "platform", "darwin")
+    monkeypatch.setattr(symlinks.process, "run", _recorder(calls, ok=True))
+    source = tmp_path / "source"
+    source.write_text("x", encoding="utf-8")
+    link = tmp_path / "link"
+    link.symlink_to("source")
+
+    assert symlinks.ensure_symlink("VS Code", source, link) is False
     assert calls == []
 
 
@@ -474,7 +502,7 @@ def test_ensure_symlink_replaces_a_stale_link_after_unprotecting_it(
 
     symlinks.ensure_symlink("VS Code", source, link)
 
-    assert link.readlink() == source
+    assert _resolved(link) == source.resolve()
     assert calls == [
         ("/usr/bin/chflags", "-h", "nouchg", str(link)),
         ("/usr/bin/chflags", "-h", "uchg", str(link)),
@@ -545,7 +573,10 @@ def test_converge_overlay_links_links_each_entry_the_skips_do_not_name(
         report=reported.append,
     )
 
-    assert (target / "agents").readlink() == root / "src/users/default/agents/agents"
+    assert (
+        _resolved(target / "agents")
+        == (root / "src/users/default/agents/agents").resolve()
+    )
     assert (target / "instructions").is_symlink()
     assert not (target / "settings.json").exists()
     assert sorted(reported) == sorted(
@@ -654,7 +685,7 @@ def test_converge_overlay_links_unprotects_before_replacing_and_protects_after(
         report=lambda line: None,
     )
 
-    assert link.readlink() == root / "src/users/default/agents/agents"
+    assert _resolved(link) == (root / "src/users/default/agents/agents").resolve()
     assert calls == [
         ("/usr/bin/chflags", "-h", "nouchg", str(link)),
         ("/usr/bin/chflags", "-h", "uchg", str(link)),
