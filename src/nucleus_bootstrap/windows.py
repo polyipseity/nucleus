@@ -13,9 +13,8 @@ import sys
 import tempfile
 import urllib.request
 from pathlib import Path
-from typing import TextIO
 
-from nucleus.core import process
+from nucleus.core import process, stream
 from nucleus_bootstrap import console, versions
 from nucleus_bootstrap.console import BootstrapError
 from nucleus_bootstrap.options import Options
@@ -470,29 +469,8 @@ def _require_command(name: str, message: str) -> str:
 
 def _forward(completed: process.Completed) -> None:
     """Write a child's captured streams through, as an inherited child did."""
-    _write(sys.stdout, completed.stdout)
-    _write(sys.stderr, completed.stderr)
-
-
-def _write(stream: TextIO, text: str) -> None:
-    """Write ``text`` to ``stream``, replacing what its encoding cannot carry.
-
-    WHY not the bare write: the console is cp1252 unless its code page says
-    otherwise, while the capture decoded the child as UTF-8 with replacement, so
-    a byte that would not decode is U+FFFD, which cp1252 cannot encode either.
-    The write then raised and ended a run that had only reached the child's
-    progress lines. Replacement is the policy the decode at
-    :func:`nucleus.core.process.run` already applies, so one byte keeps one
-    standing on both sides of the capture.
-    """
-    # WHY a missing encoding is not a failure: an in-memory sink records text as
-    # text, so it carries nothing to narrow and nothing to lose.
-    encoding: str | None = getattr(stream, "encoding", None)
-    if encoding is None:
-        stream.write(text)
-    else:
-        stream.write(text.encode(encoding, errors="replace").decode(encoding))
-    stream.flush()
+    stream.forward_text(sys.stdout, completed.stdout)
+    stream.forward_text(sys.stderr, completed.stderr)
 
 
 def _prepend_path(directory: Path) -> None:

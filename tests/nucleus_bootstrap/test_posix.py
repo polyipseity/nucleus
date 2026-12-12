@@ -1,6 +1,7 @@
 """Tests for the POSIX bootstrap flow, with every child stubbed."""
 
 import hashlib
+import io
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -409,3 +410,20 @@ def test_pwsh_module_provisioning_is_skipped_without_pwsh(
     """No ``pwsh`` means no module work at all."""
     monkeypatch.setattr(posix.shutil, "which", lambda name: None)
     posix.provision_pwsh_modules(tmp_path)
+
+
+def test_run_nix_forwards_output_an_ascii_console_cannot_carry(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A check mark in ``nix`` output reaches a ``LANG=C`` console instead of raising."""
+    monkeypatch.setattr(
+        posix.process,
+        "run",
+        lambda *_args, **_options: _completed(stdout="ok \u2713\n"),
+    )
+    buffer = io.BytesIO()
+    console = io.TextIOWrapper(buffer, encoding="ascii", newline="")
+    monkeypatch.setattr(posix.sys, "stdout", console)
+    posix.run_nix(("--version",))
+    console.flush()
+    assert buffer.getvalue() == b"ok ?\n"

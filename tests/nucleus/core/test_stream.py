@@ -1,5 +1,6 @@
 """Tests for the two child runners: streaming and teeing."""
 
+import io
 import sys
 from pathlib import Path
 from typing import NoReturn
@@ -94,3 +95,41 @@ def test_tee_writes_the_same_bytes_to_the_log_and_the_terminal(
     assert status == 0
     assert capsys.readouterr().out == "out\nerr\n"
     assert log.read_text(encoding="utf-8") == "out\nerr\n"
+
+
+def test_forward_text_replaces_what_the_console_cannot_encode() -> None:
+    """A check mark and a substituted byte reach an ascii console as text.
+
+    WHY this console stands in for the host: a ``LANG=C`` Linux host and a
+    Windows code page both encode as something a UTF-8 child's output may not
+    fit, and the raw write raised after the child had done its work.
+    """
+    buffer = io.BytesIO()
+    console = io.TextIOWrapper(buffer, encoding="ascii", newline="")
+    stream.forward_text(console, "Pester 5.7.1 \u2713\n\ufffd\n")
+    console.flush()
+    assert buffer.getvalue() == b"Pester 5.7.1 ?\n?\n"
+
+
+def test_forward_text_leaves_a_sink_without_an_encoding_alone() -> None:
+    """An in-memory sink records the text as text, with nothing to narrow."""
+    sink = io.StringIO()
+    stream.forward_text(sink, "\u2713\n")
+    assert sink.getvalue() == "\u2713\n"
+
+
+def test_tee_keeps_a_character_the_terminal_cannot_show(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The log keeps the child's bytes while an ascii terminal replaces the glyph."""
+    log = tmp_path / "apply.log"
+    buffer = io.BytesIO()
+    console = io.TextIOWrapper(buffer, encoding="ascii", newline="")
+    monkeypatch.setattr(stream.sys, "stdout", console)
+    status = stream.tee(
+        (sys.executable, "-c", "print('done \u2713', flush=True)"), log=log
+    )
+    console.flush()
+    assert status == 0
+    assert log.read_text(encoding="utf-8") == "done \u2713\n"
+    assert buffer.getvalue() == b"done ?\n"

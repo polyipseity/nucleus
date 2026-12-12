@@ -9,6 +9,10 @@ Two callers share this: ``nucleus apply`` for its rebuild and the log tee, and
 ``nucleus utils shell run-nix`` for the script-facing runner. The two lines the
 deadline path prints are supplied by the caller as ``notice`` and ``expired``,
 because only the command knows its own label and its own error type.
+
+The module also owns writing captured child output to this process's console,
+which cannot always carry it: :func:`forward_text` picks the one replacement
+policy every forwarder here uses.
 """
 
 import subprocess
@@ -22,7 +26,7 @@ from typing import NoReturn, TextIO
 from nucleus.core import process
 
 """Public API of this module."""
-__all__ = ("forward", "tee")
+__all__ = ("forward", "forward_text", "tee")
 
 """The heartbeat interval used when a caller passes none or a zero."""
 _DEFAULT_INTERVAL = 30
@@ -88,6 +92,26 @@ def forward(
     )
 
 
+def forward_text(stream: TextIO, text: str) -> None:
+    """Write captured child output to ``stream``, replacing what it cannot encode.
+
+    WHY not ``stream.write``: the capture decodes a child as UTF-8 with
+    replacement, so one undecodable byte arrives as U+FFFD, and the console may
+    encode as cp1252 on Windows or as ascii under ``LANG=C``. Neither that byte
+    nor a check mark can be encoded back, so the write raised and ended a run
+    that had already done its work. Replacement is the policy the capture already
+    applies, so the console loses only the glyph.
+    """
+    encoding = getattr(stream, "encoding", None)
+    if not isinstance(encoding, str):
+        # WHY a missing encoding is not a failure: an in-memory sink records text
+        # as text, so it carries nothing to narrow and nothing to lose.
+        stream.write(text)
+    else:
+        stream.write(text.encode(encoding, errors="replace").decode(encoding))
+    stream.flush()
+
+
 def tee(argv: Sequence[str], *, log: Path, env: Mapping[str, str] | None = None) -> int:
     """Run ``argv`` with stderr merged into stdout, copying both to ``log`` and here.
 
@@ -112,8 +136,7 @@ def tee(argv: Sequence[str], *, log: Path, env: Mapping[str, str] | None = None)
         for line in output:
             handle.write(line)
             handle.flush()
-            sys.stdout.write(line)
-            sys.stdout.flush()
+            forward_text(sys.stdout, line)
     return child.wait()
 
 
@@ -128,8 +151,7 @@ def _pump(
         return
     for line in stream:
         collected.append(line)
-        sys.stderr.write(line)
-        sys.stderr.flush()
+        forward_text(sys.stderr, line)
         if marker is not None and seen is not None and marker in line:
             seen.write_text("seen\n", encoding="utf-8")
 

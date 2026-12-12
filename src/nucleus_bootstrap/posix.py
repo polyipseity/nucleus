@@ -15,7 +15,7 @@ import tempfile
 from collections.abc import Sequence
 from pathlib import Path
 
-from nucleus.core import process
+from nucleus.core import process, stream
 from nucleus_bootstrap import console, versions
 from nucleus_bootstrap.console import BootstrapError
 from nucleus_bootstrap.options import Options
@@ -131,8 +131,8 @@ def run_nix(
     }
     completed = process.run(argv, env=environment, check=False)
     if forward:
-        sys.stdout.write(completed.stdout)
-        sys.stderr.write(completed.stderr)
+        stream.forward_text(sys.stdout, completed.stdout)
+        stream.forward_text(sys.stderr, completed.stderr)
     if check and not completed.ok:
         raise BootstrapError("", completed.returncode, reported=True)
     return completed

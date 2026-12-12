@@ -5,7 +5,7 @@ import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
-from nucleus.core import process
+from nucleus.core import process, stream
 
 """Public API of this module."""
 __all__ = ("executable", "streamed")
@@ -39,9 +39,7 @@ def streamed(
     """
     completed = process.run(argv, env=env, check=False)
     if stdout:
-        sys.stdout.write(completed.stdout)
-        sys.stdout.flush()
+        stream.forward_text(sys.stdout, completed.stdout)
     if stderr:
-        sys.stderr.write(completed.stderr)
-        sys.stderr.flush()
+        stream.forward_text(sys.stderr, completed.stderr)
     return completed
