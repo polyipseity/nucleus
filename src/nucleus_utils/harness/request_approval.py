@@ -32,7 +32,7 @@ from pathlib import Path
 from typing import TextIO, cast
 
 from nucleus.core.jsonio import JSON, loads
-from nucleus_svc import context
+from nucleus_svc import console, context
 from nucleus_utils import harness_audit
 from nucleus_utils.harness import send_notification
 from nucleus_utils.harness.contract import TIMEOUTS, Decision
@@ -533,7 +533,7 @@ def _audit(
             text=harness_audit.summary(text),
             payload_digest=harness_audit.digest(f"{tool}\t{summary}"),
         )
-    except (OSError, ValueError) as cause:
+    except (OSError, ValueError, console.SvcError) as cause:
         _warn(f"could not write the harness audit log ({cause})")
 
 

@@ -9,6 +9,7 @@ import pytest
 
 from nucleus.core.jsonio import JSON
 from nucleus_utils.harness import send_notification
+from tests.nucleus_utils.support import point_home
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -17,7 +18,7 @@ __all__ = ()
 @pytest.fixture(name="home")
 def fixture_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Point the config home at one temporary tree."""
-    monkeypatch.setenv("HOME", str(tmp_path))
+    point_home(monkeypatch, tmp_path)
     (tmp_path / ".local" / "state" / "nucleus").mkdir(parents=True)
     return tmp_path
 
@@ -186,3 +187,26 @@ def test_the_desktop_channel_uses_notify_send_on_linux(
     assert send_notification.run(("pi", "done", "body", "--json"), "") == 0
     assert _document(capsys)["delivered"] == ["desktop"]
     assert seen == [("/usr/bin/notify-send", "[pi] finished", "body")]
+
+
+def test_an_unresolvable_log_root_still_delivers_and_exits_0(
+    home: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A host whose log root cannot be resolved must not fail the hook.
+
+    WHY: a stop hook that exits non-zero is read as a denial, so the audit append
+    warns and the notification's own outcome is what the document reports.
+    """
+    from nucleus_svc import console  # noqa: PLC0415 # WHY: the port is optional.
+
+    def log_dir() -> Path:
+        """Report the unresolvable host the Windows runner used to hit."""
+        raise console.SvcError("no $logging entry for host 'Unknown'")
+
+    monkeypatch.setattr(send_notification.shutil, "which", lambda _name: None)
+    monkeypatch.setattr("nucleus_svc.context.log_dir", log_dir)
+
+    assert send_notification.run(("pi", "done", "--json"), "") == 0
+    captured = capsys.readouterr()
+    assert json.loads(captured.out)["status"] == "dropped"
+    assert "could not write the harness audit log" in captured.err

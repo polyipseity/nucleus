@@ -322,7 +322,10 @@ def _command_ok(argv: tuple[str, ...], *, stdin: str | None = None) -> bool:
 
 def _audit(state: _State, *, label: str, started: int) -> None:
     """Record the attempt, warning rather than failing when the append fails."""
-    from nucleus_svc import context  # noqa: PLC0415 # WHY: optional at import time.
+    from nucleus_svc import (  # noqa: PLC0415 # WHY: optional at import time.
+        console,
+        context,
+    )
 
     text = (
         f"{label}: {state.message}"
@@ -339,7 +342,7 @@ def _audit(state: _State, *, label: str, started: int) -> None:
             text=harness_audit.summary(text),
             payload_digest=harness_audit.digest(state.message),
         )
-    except (OSError, ValueError) as cause:
+    except (OSError, ValueError, console.SvcError) as cause:
         _warn(f"could not write the harness audit log ({cause})")
 
 

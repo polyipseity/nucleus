@@ -251,7 +251,10 @@ def _discard(path: Path) -> bool:
 
 def _audit(kind: str, decision: str, text: str, started: int) -> None:
     """Record one drive-side event, warning rather than failing when it cannot."""
-    from nucleus_svc import context  # noqa: PLC0415 # WHY: optional at import time.
+    from nucleus_svc import (  # noqa: PLC0415 # WHY: optional at import time.
+        console,
+        context,
+    )
 
     try:
         harness_audit.record(
@@ -261,7 +264,7 @@ def _audit(kind: str, decision: str, text: str, started: int) -> None:
             latency_ms=harness_audit.now_ms() - started,
             text=harness_audit.summary(text),
         )
-    except (OSError, ValueError) as cause:
+    except (OSError, ValueError, console.SvcError) as cause:
         _warn(f"could not write the harness audit log ({cause})")
 
 

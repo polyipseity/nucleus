@@ -8,6 +8,7 @@ slice.
 """
 
 import os
+import re
 import sys
 from collections.abc import Mapping
 from pathlib import Path
@@ -52,6 +53,7 @@ _BOOT_UNKNOWN = "unknown"
 _HOST_KEYS: Mapping[str, str] = {
     "darwin": "MacBook",
     "linux": "NixOS",
+    "win32": "Windows",
 }
 
 
@@ -180,18 +182,41 @@ def _log_root(field: str, environment: str) -> Path:
         raise console.SvcError(
             f"$logging entry for host '{host_name()}' has no {field}"
         )
-    if field != "logDir":
-        return Path(template)
-    return _expand_home(template)
+    return _expand_template(template)
 
 
-def _expand_home(template: str) -> Path:
-    """Return ``template`` with a leading ``~/`` expanded, as the shared helper does."""
+def _expand_template(template: str) -> Path:
+    """Return ``template`` with its ``~`` and ``%NAME%`` forms expanded.
+
+    WHY every field expands: the Windows templates carry ``%LOCALAPPDATA%`` and
+    ``%ProgramData%``, and no POSIX shell resolves that form, so the Windows log
+    roots reached this command as literal directory names. The expansion mirrors
+    :mod:`nucleus_logs.context`, which reads the same registry block.
+    """
+    return Path(_expand_percent(_expand_home(template)))
+
+
+def _expand_percent(template: str) -> str:
+    """Return ``template`` with each set ``%NAME%`` replaced by its value.
+
+    An unset name stays literal, as ``[Environment]::ExpandEnvironmentVariables``
+    leaves it.
+    """
+
+    def _replace(match: re.Match[str]) -> str:
+        """Return the variable's value, or the whole match when it is unset."""
+        return os.environ.get(match.group(1), match.group(0))
+
+    return re.sub(r"%([^%]+)%", _replace, template)
+
+
+def _expand_home(template: str) -> str:
+    """Return ``template`` with a leading ``~/`` replaced by this home directory."""
     if template == "~":
-        return Path.home()
+        return str(Path.home())
     if template.startswith("~/"):
-        return Path.home() / template.removeprefix("~/")
-    return Path(template)
+        return str(Path.home() / template.removeprefix("~/"))
+    return template
 
 
 def _proc_boot_time() -> str:

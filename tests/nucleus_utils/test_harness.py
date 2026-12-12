@@ -15,6 +15,7 @@ from nucleus.core import jsonio
 from nucleus.core.jsonio import JSON
 from nucleus_utils import harness, main
 from nucleus_utils.harness import decide_call, request_approval
+from tests.nucleus_utils.support import point_home
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -94,7 +95,7 @@ def test_decide_call_runs_in_process_and_renders_the_harness_document(
     No platform script is consulted any more, so the answer arrives as one
     document on stdout whatever the host.
     """
-    monkeypatch.setenv("HOME", str(tmp_path))
+    point_home(monkeypatch, tmp_path)
     monkeypatch.setattr(decide_call, "decide", lambda *_a, **_k: _verdict())
     monkeypatch.setattr(decide_call.shutil, "which", lambda _name: "/usr/bin/bun")
     monkeypatch.setattr(
@@ -117,14 +118,14 @@ def test_send_notification_runs_in_process(
 ) -> None:
     """The ported verb answers from Python, so no shipped script is consulted."""
     monkeypatch.setattr(harness, "_SCRIPT_ROOT", tmp_path)
-    monkeypatch.setenv("HOME", str(tmp_path))
+    point_home(monkeypatch, tmp_path)
 
     assert _invoke("harness", "send-notification", "pi", "done", "--json") == 0
 
     document = cast("Mapping[str, JSON]", jsonio.loads(capsys.readouterr().out))
     assert document["harness"] == "pi"
     assert document["event"] == "done"
-    # WHY dropped, not disabled: nothing is configured under this HOME, so the
+    # WHY dropped, not disabled: nothing is configured under this home, so the
     # default channels are enabled and none of them can reach a transport.
     assert document["status"] == "dropped"
 
@@ -201,7 +202,7 @@ def test_a_non_numeric_approval_timeout_is_a_typed_resolver_error(
     A non-integer used to be rewritten before dispatch so the PowerShell twin could
     report it; the resolver now reads it directly and types the outcome itself.
     """
-    monkeypatch.setenv("HOME", str(tmp_path))
+    point_home(monkeypatch, tmp_path)
 
     assert _invoke("harness", "request-approval", "pi", "bash", "rm x", "later") == 0
 
@@ -215,7 +216,7 @@ def test_request_approval_answers_ask_when_no_terminal_is_present(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """A hook under a GUI editor has no terminal, and silence is not a refusal."""
-    monkeypatch.setenv("HOME", str(tmp_path))
+    point_home(monkeypatch, tmp_path)
     state = tmp_path / ".local" / "state" / "nucleus"
     state.mkdir(parents=True)
     (state / "config.json").write_text(
