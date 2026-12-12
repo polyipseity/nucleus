@@ -50,12 +50,16 @@ def _seed(tree: Tree) -> dict[str, Path]:
 def test_gc_dry_run_reports_every_orphan_and_removes_nothing(
     tree: Tree, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A dry run names each artifact and leaves every one in place."""
+    """A dry run names each artifact and leaves every one in place.
+
+    The data disk stays out of the report, because ``--gc-data`` is off.
+    """
     seeded = _seed(tree)
     assert _run(*_repo(tree), "gc", "--dry-run") == 0
     out = capsys.readouterr().out
     assert "GC — removing non-provisioned disk image: " in out
     assert "GC — removing orphaned VM descriptor: " in out
+    assert str(seeded["data"]) not in out
     assert all(path.exists() for path in seeded.values())
     assert not any(call[0] == "safe-rm" for call in tree.calls())
     assert out.splitlines()[-2:] == ["vm: GC — done", "vm: done"]
@@ -76,6 +80,7 @@ def test_gc_removes_orphans_through_the_recoverable_transport(
     assert "GC — removing orphaned VM descriptor: " in capsys.readouterr().out
 
 
+@posix_double
 def test_gc_keeps_the_data_disks_without_the_data_flag(
     tree: Tree, capsys: pytest.CaptureFixture[str]
 ) -> None:
