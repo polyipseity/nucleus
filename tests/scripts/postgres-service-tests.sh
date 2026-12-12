@@ -201,7 +201,7 @@ import sys, yaml
 cfg = yaml.safe_load(open(sys.argv[1]))
 gs = cfg.get('general_settings') or {}
 print(gs.get('database_url', 'MISSING'))
-print(gs.get('store_model_in_db', 'MISSING'))
+print(gs.get('store_model_in_db', 'ABSENT'))
 " "$LITELLM_CONFIG")"
 litellm_db_url="$(printf '%s\n' "$litellm_db_state" | sed -n '1p')"
 litellm_store_model="$(printf '%s\n' "$litellm_db_state" | sed -n '2p')"
@@ -212,12 +212,13 @@ else
   assert_fail "LiteLLM database_url uses environment indirection" "got [$litellm_db_url]"
 fi
 
-# Task 9/11 wiring blocker: database_url key is present but runtime secret/env
-# wiring is not complete. store_model_in_db stays false until Task 9 lands.
-if [ "$litellm_store_model" = "False" ] || [ "$litellm_store_model" = "false" ]; then
-  assert_pass "LiteLLM store_model_in_db remains false until DB wiring lands (Task 9 blocker)"
+# Models stay declarative in litellm config.yml; DATABASE_URL serves virtual keys and
+# spend tracking only. litellm 1.109.0 proxy_server.py:5946 turns DB model storage on
+# only for a literal True, so an absent key and an explicit false both leave it off.
+if [ "$litellm_store_model" = "ABSENT" ] || [ "$litellm_store_model" = "False" ] || [ "$litellm_store_model" = "false" ]; then
+  assert_pass "LiteLLM leaves DB model storage off"
 else
-  assert_fail "LiteLLM store_model_in_db remains false until DB wiring lands (Task 9 blocker)" "got [$litellm_store_model]"
+  assert_fail "LiteLLM leaves DB model storage off" "got [$litellm_store_model]"
 fi
 
 if grep -q 'env_postgres_password' "$ENV_SECRETS_JSON" && grep -q 'DATABASE_URL' "$ENV_SECRETS_JSON"; then
