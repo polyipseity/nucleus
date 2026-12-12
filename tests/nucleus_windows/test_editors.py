@@ -827,12 +827,15 @@ def _user_dir(app_data: Path, channel: str = "Code") -> Path:
 
 
 def _target(link: Path) -> Path:
-    r"""Return what ``link`` points at, without ``os.readlink``'s ``\\?\`` form.
+    r"""Return what ``link`` points at, after lifting the link's protection.
 
-    WHY: a Windows link created from a drive path is read back in the Win32
-    extended-length form, which names the same file but never equals the plain
-    path the repo holds.
+    WHY the lift: a Windows link carrying the delete-protection ACE answers
+    ``os.readlink`` with ``WinError 5``, so a link the product just protected is
+    readable only once its ACE is cleared. WHY the strip: a link created from a
+    drive path is read back in the Win32 extended-length form, which names the
+    same file but never equals the plain path the repo holds.
     """
+    vscode_config._set_delete_protection(link, remove=True)
     return Path(str(link.readlink()).removeprefix("\\\\?\\"))
 
 
@@ -1572,18 +1575,15 @@ def test_cursor_uninstall_failure_warns_and_carries_on(
     assert lines[0] == f"cursor-extensions: warning: {expected}"
 
 
-def test_vscode_config_second_run_keeps_the_protected_links(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """A converged link is recognised from what it reaches, so nothing is rewritten.
+@pytest.fixture(name="protected_links")
+def fixture_protected_links(monkeypatch: pytest.MonkeyPatch) -> set[str]:
+    """Record the delete protection the product leaves, and refuse reading a protected link.
 
-    WHY the refused read: the delete-protection ACE sits on the link itself, so a
-    converged link must be recognised without reading its stored target, and this
-    shim refuses that read on a host whose product protection is a no-op.
+    WHY the refused read: a Windows link carrying the product's delete-protection
+    ACE answers ``os.readlink`` with ``WinError 5``, measured on the Windows
+    runner, so a converged link cannot be recognised from its stored target.
+    Reproducing the refusal covers that on a host whose protection is a no-op.
     """
-    app_data = _appdata(monkeypatch, tmp_path)
-    repo = _vscode_overlay(tmp_path, user="me")
-    source = repo / "src" / "users" / "me" / "vscode"
     protected: set[str] = set()
 
     def protect(link: Path, *, remove: bool) -> None:
@@ -1603,18 +1603,53 @@ def test_vscode_config_second_run_keeps_the_protected_links(
 
     monkeypatch.setattr(vscode_config, "_set_delete_protection", protect)
     monkeypatch.setattr(Path, "readlink", readlink)
+    return protected
+
+
+def test_vscode_config_second_run_keeps_the_protected_links(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    protected_links: set[str],
+) -> None:
+    """A converged link is recognised from what it reaches, so nothing is rewritten."""
+    app_data = _appdata(monkeypatch, tmp_path)
+    repo = _vscode_overlay(tmp_path, user="me")
+    source = repo / "src" / "users" / "me" / "vscode"
+    managed = 2 * (len(vscode_config._MANAGED_FILES) + len(vscode_config._MANAGED_DIRS))
     vscode_config.sync_vscode_config(repo_root=repo, enabled=True, username="me")
     capsys.readouterr()
-    assert len(protected) == 2 * (
-        len(vscode_config._MANAGED_FILES) + len(vscode_config._MANAGED_DIRS)
-    )
+    assert len(protected_links) == managed
 
     vscode_config.sync_vscode_config(repo_root=repo, enabled=True, username="me")
 
     assert capsys.readouterr() == ("", "")
-    assert len(protected) == 2 * (
-        len(vscode_config._MANAGED_FILES) + len(vscode_config._MANAGED_DIRS)
-    )
+    assert len(protected_links) == managed
     assert (_user_dir(app_data) / "keybindings.json").resolve() == (
         source / "keybindings.Windows.json"
     ).resolve()
+
+
+def test_vscode_config_disabled_removes_a_protected_link(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    protected_links: set[str],
+) -> None:
+    """A removal run recognises the link it protected, and removes it."""
+    app_data = _appdata(monkeypatch, tmp_path)
+    repo = _vscode_overlay(tmp_path, user="me")
+    settings = _user_dir(app_data) / "settings.json"
+    vscode_config.sync_vscode_config(repo_root=repo, enabled=True, username="me")
+    capsys.readouterr()
+    assert str(settings) in protected_links
+
+    vscode_config.sync_vscode_config(repo_root=repo, enabled=False, username="me")
+
+    assert not settings.is_symlink()
+    assert str(settings) not in protected_links
+    lines = capsys.readouterr().out.splitlines()
+    assert len(lines) == 2 * (
+        len(vscode_config._MANAGED_FILES) + len(vscode_config._MANAGED_DIRS)
+    )
+    assert f"vscode-config: removed VS Code config file symlink: {settings}" in lines
