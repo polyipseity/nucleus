@@ -252,6 +252,10 @@ def test_linux_builder_start_is_reported(
     assert seen[0] == command_argv(tmp_path / "src", "svc", "status", "linux-builder")
 
 
+@pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="the phase feeds each line to bash, which this host does not have",
+)
 def test_terminal_activations_run_each_line_and_remove_the_manifest(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

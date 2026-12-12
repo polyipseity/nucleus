@@ -1,6 +1,7 @@
 """Tests for step 10: generated completions and the inventories they feed."""
 
 import json
+import sys
 from collections.abc import Mapping
 from pathlib import Path
 
@@ -10,6 +11,12 @@ from nucleus.core.jsonio import JSON
 from nucleus_check.checks import completions_fresh
 from nucleus_check.registration import StepContext
 from tests.nucleus_check._steps import completed, make_context, stub_run
+
+"""The reason the help-stub tests cannot run here, named by the tool that is absent."""
+_NO_BASH = pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="the stub commands are bash scripts and this host has no bash",
+)
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -134,6 +141,7 @@ def _app(entries: tuple[JSON, ...], index: int) -> Mapping[str, JSON]:
     return body
 
 
+@_NO_BASH
 def test_a_fresh_tree_passes(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -466,6 +474,7 @@ def test_the_pascal_spelling_covers_hyphens(
     assert _lines(capsys)[1] == []
 
 
+@_NO_BASH
 def test_a_list_flag_missing_from_help_is_reported(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -485,6 +494,7 @@ def test_a_list_flag_missing_from_help_is_reported(
     )
 
 
+@_NO_BASH
 def test_help_that_exits_non_zero_is_reported(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -649,6 +659,7 @@ def test_the_endpoint_provider_gets_a_concrete_service(
     assert calls[2][2].endswith("-m nucleus demo endpoint --list-endpoints alpha")
 
 
+@_NO_BASH
 def test_help_flag_only_in_help_is_reported(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -666,6 +677,7 @@ def test_help_flag_only_in_help_is_reported(
     assert "[step 10] check: error: help/spec drift detected" in err
 
 
+@_NO_BASH
 def test_spec_flag_missing_from_help_is_reported(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -682,6 +694,7 @@ def test_spec_flag_missing_from_help_is_reported(
     assert "[step 10] check: error: demo: spec flag --flag missing from help" in err
 
 
+@_NO_BASH
 def test_a_windows_only_spec_flag_is_not_required_in_posix_help(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -704,6 +717,7 @@ def test_a_platform_scoped_spec_flag_counts_for_its_own_platform() -> None:
     }
 
 
+@_NO_BASH
 def test_a_help_source_that_fails_is_reported(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

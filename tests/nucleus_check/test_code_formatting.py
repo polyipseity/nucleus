@@ -69,6 +69,12 @@ source "qemu" "windows" {
 """The Windows template path the fixture checkout carries."""
 _WINDOWS = Path("src") / "vms" / "Windows" / "packer.pkr.hcl"
 
+"""The reason the stub children cannot run here, named by the tool that is absent."""
+_NO_SH = pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="the stub children are POSIX shell scripts and this host has no sh",
+)
+
 """The NixOS template path the fixture checkout carries."""
 _NIXOS = Path("src") / "vms" / "NixOS" / "packer.pkr.hcl"
 
@@ -144,6 +150,7 @@ def _validated() -> tuple[str, ...]:
     return ("src/vms/NixOS", "src/vms/Windows")
 
 
+@_NO_SH
 def test_unannotated_none_checksum_fails_naming_the_line(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -176,6 +183,7 @@ def test_unannotated_none_checksum_fails_naming_the_line(
     assert _calls(tmp_path) == ()
 
 
+@_NO_SH
 def test_annotated_none_checksum_passes(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -200,6 +208,7 @@ def test_annotated_none_checksum_passes(
     )
 
 
+@_NO_SH
 def test_known_checksum_warning_is_filtered(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -226,6 +235,7 @@ def test_known_checksum_warning_is_filtered(
     assert "after the warning" in captured.err
 
 
+@_NO_SH
 def test_an_unterminated_warning_block_is_replayed_unchanged(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -285,6 +295,40 @@ def test_missing_packer_is_a_hard_failure(
     assert code == 1
     assert "packer is required but was not found in PATH" in captured.err
     assert _calls(tmp_path) == ()
+
+
+def test_a_missing_formatter_fails_the_step_instead_of_raising(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A host without one of the Windows formatters reports it instead of raising.
+
+    WHY: the Windows pipeline spawns each tool by bare name, so an absent program
+    reached the step as a ``FileNotFoundError`` traceback rather than its own
+    error line.
+    """
+    root = _fixture(tmp_path, monkeypatch)
+    bare = tmp_path / "bare-bin"
+    bare.mkdir()
+    monkeypatch.setenv("PATH", str(bare))
+    monkeypatch.setattr(code_formatting, "_treefmt_host", lambda: False)
+    monkeypatch.setattr(
+        code_formatting,
+        "_PHASES",
+        (
+            code_formatting._Phase(
+                "shfmt",
+                "0 shell files in scope — shfmt not run.",
+                lambda _context, _paths: ("a.sh",),
+                lambda files: ("shfmt", *files),
+                "shfmt failed.",
+            ),
+        ),
+    )
+
+    code = code_formatting.run(make_context(tmp_path, repo_root=root), ())
+
+    assert code == 1
+    assert "shfmt is required but was not found in PATH" in capsys.readouterr().err
 
 
 def test_sandbox_skips_validation_before_reading_the_template(

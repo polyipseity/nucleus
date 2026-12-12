@@ -140,6 +140,10 @@ def test_run_raises_timeout_error_naming_the_command() -> None:
     assert repr(sys.executable) in str(raised.value)
 
 
+@pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="bash is absent here, and Windows has no process group to signal",
+)
 def test_run_kills_the_whole_group_on_timeout(tmp_path: Path) -> None:
     """`new_session` makes the deadline end the child's grandchildren too."""
     pid_file = tmp_path / "grandchild.pid"
