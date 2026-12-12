@@ -542,8 +542,12 @@ def _ensure_icloud_symlink(relative_path: str, dry_run: bool) -> bool:
         )
         return False
     if replica.is_symlink():
-        current = os.readlink(replica)
-        if current == str(native):
+        # WHY the resolve: a link created by hand stores whatever target text it
+        # was given, and Windows reports an absolute one in its extended-length
+        # form, so comparing the stored text refuses a link that already reaches
+        # the native directory.
+        current = replica.resolve()
+        if current == native.resolve():
             return True
         console.error_line(
             f"[iCloud] {replica} must symlink to {native} (found {current}); "

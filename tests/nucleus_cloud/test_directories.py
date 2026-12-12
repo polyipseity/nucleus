@@ -11,7 +11,6 @@ followed or deleted).
 """
 
 import json
-import os
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
@@ -104,7 +103,9 @@ def test_mount_symlink_error_names_target_agent_and_removal(
     with pytest.raises(console.CloudError):
         _provision(tmp_path, _LABELED, _NO_REPLICAS)
     err = capsys.readouterr().err
-    assert "/Volumes/nucleus-cloud-GoogleDrive" in err
+    # WHY the stored target: the line quotes the link's own text, and Windows
+    # reports an absolute one in its extended-length form.
+    assert str(point.readlink()) in err
     assert 'launchctl bootout "gui/$(id -u)/local.cloud-mount.GoogleDrive"' in err
     assert f'rm "{point}"' in err
     assert point.is_symlink()
@@ -216,16 +217,21 @@ def test_icloud_replica_links_to_native_storage(
     )
     replica = tmp_path / "clouds/iCloudReplica"
     assert replica.is_symlink()
-    assert os.readlink(replica) == str(tmp_path / "Library/Mobile Documents")
+    native = tmp_path / "Library/Mobile Documents"
+    assert replica.resolve() == native.resolve()
     assert "native iCloud replica path" in capsys.readouterr().out
 
 
 def test_a_correct_icloud_link_is_left_alone(tmp_path: Path) -> None:
-    """Re-applying an unchanged iCloud link reports nothing."""
+    """Re-applying a link that reaches the native area reports nothing."""
     target = tmp_path / "Library/Mobile Documents"
     replica = tmp_path / "clouds/iCloudReplica"
     replica.parent.mkdir(parents=True)
-    replica.symlink_to(target)
+    # WHY a relative target: a link an operator made by hand stores whatever text
+    # it was given, and reaching the native area is what this step owns.
+    replica.symlink_to(
+        Path("..") / "Library/Mobile Documents", target_is_directory=True
+    )
     _provision(
         tmp_path,
         [],
@@ -237,7 +243,7 @@ def test_a_correct_icloud_link_is_left_alone(tmp_path: Path) -> None:
             }
         ],
     )
-    assert replica.readlink() == target
+    assert replica.resolve() == target.resolve()
 
 
 def test_an_icloud_replica_pointing_elsewhere_is_refused(
@@ -260,7 +266,7 @@ def test_an_icloud_replica_pointing_elsewhere_is_refused(
             ],
         )
     assert "must symlink to" in capsys.readouterr().err
-    assert replica.readlink() == tmp_path / "somewhere-else"
+    assert replica.resolve() == (tmp_path / "somewhere-else").resolve()
 
 
 def test_an_icloud_replica_directory_is_refused(

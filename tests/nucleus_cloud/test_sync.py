@@ -434,6 +434,29 @@ def test_sync_reports_a_missing_native_icloud_target(
     assert "skipping on macOS" not in captured.out
 
 
+def test_an_already_linked_icloud_replica_is_accepted(
+    capsys: pytest.CaptureFixture[str],
+    repo: Path,
+    host: None,
+    home: Path,
+    runner: Runner,
+) -> None:
+    """A link that reaches native storage is kept, whatever target text it stores."""
+    native = home / "Library" / "Mobile Documents"
+    native.mkdir(parents=True)
+    replica = home / "clouds" / "iCloud"
+    replica.parent.mkdir()
+    replica.symlink_to(
+        Path("..") / "Library" / "Mobile Documents", target_is_directory=True
+    )
+    assert _run("sync", "--replica-id", "iCloud") == 0
+    assert not runner.ran("ln")
+    assert (
+        "cloud: [iCloud Drive] skipping on macOS (native iCloud handles sync)\n"
+        in capsys.readouterr().out
+    )
+
+
 def test_sync_reports_a_foreign_symlink_target(
     capsys: pytest.CaptureFixture[str],
     repo: Path,
@@ -448,9 +471,9 @@ def test_sync_reports_a_foreign_symlink_target(
     (home / "clouds" / "iCloud").symlink_to(home / "elsewhere")
     assert _run("sync", "--replica-id", "iCloud") == 1
     assert (
-        f"cloud: error: [iCloud] {home}/clouds/iCloud must symlink to {native} "
-        f"(found {home}/elsewhere); fix manually and re-run sync\n"
-        in capsys.readouterr().err
+        f"cloud: error: [iCloud] {home / 'clouds' / 'iCloud'} must symlink to "
+        f"{native} (found {(home / 'elsewhere').resolve()}); "
+        "fix manually and re-run sync\n" in capsys.readouterr().err
     )
 
 

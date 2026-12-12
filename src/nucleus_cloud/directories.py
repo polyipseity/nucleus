@@ -133,7 +133,10 @@ def _link_icloud(path: Path, native_target: Path, display: str) -> None:
     twice. ``isSpecialICloud`` is set at Nix eval time, on Darwin only.
     """
     if path.is_symlink():
-        if path.readlink() != native_target:
+        # WHY the resolve: Windows reports an absolute target in its
+        # extended-length form, so comparing the stored target with the native
+        # directory refuses a link that already reaches it.
+        if path.resolve() != native_target.resolve():
             _refuse(
                 f"{path} must symlink to {native_target}; fix manually and re-apply"
             )
