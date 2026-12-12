@@ -177,7 +177,10 @@ def litellm_daemon(argv: Sequence[str]) -> int:
     if ticks is None:
         return 1
     for spec in argv[2:]:
-        keyfile, separator, variable = spec.partition(":")
+        # WHY the last colon: a Windows keyfile path starts with a drive letter,
+        # so the first colon there names no variable; a variable name never
+        # carries one.
+        keyfile, separator, variable = spec.rpartition(":")
         if not separator or not variable:
             _error(_LITELLM, f"invalid KEYFILE:ENVVAR pair {spec!r}")
             return 2

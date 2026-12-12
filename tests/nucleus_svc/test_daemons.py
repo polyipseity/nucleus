@@ -445,3 +445,31 @@ def test_rclone_windows_mount_retries_after_each_exit(
     output = capsys.readouterr().out
     assert "exited with status 7" in output
     assert log.is_file()
+
+
+def test_a_keyfile_path_with_a_colon_still_names_its_variable(
+    monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    """The pair splits at the last colon, so a drive letter is part of the path.
+
+    WHY: on Windows the keyfile starts with ``C:``, and a split at the first
+    colon read the drive letter as the file and the rest as the variable name, so
+    the variable was never exported.
+    """
+    keyfile = tmp_path / "key:one"
+    keyfile.write_text("secret\n", encoding="utf-8")
+    monkeypatch.delenv("LITELLM_CONFIG", raising=False)
+    monkeypatch.delenv("LITELLM_EVAL_TIMEOUT", raising=False)
+    monkeypatch.delenv("LITELLM_LOG_CONFIG", raising=False)
+    monkeypatch.delenv("LITELLM_REDIS_POLL_TICKS", raising=False)
+    monkeypatch.delenv("TEST_TOKEN", raising=False)
+    _exec_recorder(monkeypatch)
+
+    assert (
+        daemons.litellm_daemon(
+            (str(tmp_path / "config.yml"), "0", f"{keyfile}:TEST_TOKEN")
+        )
+        == 0
+    )
+
+    assert daemons.os.environ["TEST_TOKEN"] == "secret"
