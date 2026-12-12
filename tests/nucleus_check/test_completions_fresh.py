@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from nucleus.core.command import command_argv
 from nucleus.core.jsonio import JSON
 from nucleus_check.checks import completions_fresh
 from nucleus_check.registration import StepContext
@@ -592,7 +593,9 @@ def test_a_provider_naming_another_program_is_left_alone(tmp_path: Path) -> None
 
 
 def test_a_context_dependent_provider_without_a_service_is_skipped(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     """No service with endpoints means no concrete value to substitute."""
     root = _tree(tmp_path)
@@ -601,6 +604,7 @@ def test_a_context_dependent_provider_without_a_service_is_skipped(
         _ZSH_BODY
         + "_call_program 'endpoints' nucleus-demo endpoint --list-endpoints \"$words[2]\"\n",
     )
+    stub_run(monkeypatch, completed(1, stderr="no services"))
 
     assert completions_fresh._providers(_context(root), ("demo",)) is True
 
@@ -638,15 +642,6 @@ def test_the_endpoint_provider_gets_a_concrete_service(
     """The first service that answers ``--list-endpoints`` replaces ``$words[2]``."""
     root = _tree(tmp_path)
     _write(
-        root / "scripts/svc.sh",
-        "#!/usr/bin/env bash\n"
-        'case "${1-}" in\n'
-        "--list-services) printf 'alpha\\n' ;;\n"
-        "endpoint) exit 0 ;;\n"
-        "*) exit 1 ;;\n"
-        "esac\n",
-    )
-    _write(
         root / "src/modules/completions/zsh/_nucleus-demo",
         _ZSH_BODY
         + "_call_program 'endpoints' nucleus-demo endpoint --list-endpoints \"$words[2]\"\n",
@@ -656,6 +651,10 @@ def test_the_endpoint_provider_gets_a_concrete_service(
     calls = stub_run(monkeypatch, completed(stdout="alpha\n"), completed(), completed())
 
     assert completions_fresh._providers(_context(root), ("demo",)) is True
+    assert calls[0] == command_argv(root / "src", "svc", "--list-services")
+    assert calls[1] == command_argv(
+        root / "src", "svc", "endpoint", "--list-endpoints", "alpha"
+    )
     assert calls[2][2].endswith("-m nucleus demo endpoint --list-endpoints alpha")
 
 

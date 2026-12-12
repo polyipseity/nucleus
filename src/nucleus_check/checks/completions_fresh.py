@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import cast
 
 from nucleus.core import fs, jsonio, process
+from nucleus.core.command import command_argv
 from nucleus.core.jsonio import JSON
 from nucleus.core.process import Completed
 from nucleus_check import report
@@ -504,11 +505,13 @@ def _first_service_with_endpoints(context: StepContext) -> str | None:
     """Return a service that answers ``--list-endpoints``, or ``None``.
 
     A listing that fails yields no candidates, which is what the shell's
-    ``|| true`` did; the probe's failure is the selection signal.
+    ``|| true`` did; the probe's failure is the selection signal. Both run
+    ``nucleus svc`` from this checkout, since ``scripts/svc.sh`` is gone and the
+    completion provider names the same command.
     """
-    service_script = context.repo_root / "scripts" / "svc.sh"
+    source = context.repo_root / "src"
     listing = process.run(
-        ("bash", str(service_script), "--list-services"),
+        command_argv(source, "svc", "--list-services"),
         cwd=context.repo_root,
         env=context.environment(),
         timeout=context.remaining(),
@@ -521,7 +524,7 @@ def _first_service_with_endpoints(context: StepContext) -> str | None:
         if not name:
             continue
         probe = process.run(
-            ("bash", str(service_script), "endpoint", "--list-endpoints", name),
+            command_argv(source, "svc", "endpoint", "--list-endpoints", name),
             cwd=context.repo_root,
             env=context.environment(),
             timeout=context.remaining(),
