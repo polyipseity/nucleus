@@ -150,6 +150,19 @@ def _validated() -> tuple[str, ...]:
     return ("src/vms/NixOS", "src/vms/Windows")
 
 
+def _one_shfmt_phase() -> tuple[code_formatting._Phase, ...]:
+    """Return a single ``shfmt`` phase pinned to one file."""
+    return (
+        code_formatting._Phase(
+            "shfmt",
+            "0 shell files in scope — shfmt not run.",
+            lambda _context, _paths: ("a.sh",),
+            lambda files: ("shfmt", *files),
+            "shfmt failed.",
+        ),
+    )
+
+
 @_NO_SH
 def test_unannotated_none_checksum_fails_naming_the_line(
     tmp_path: Path,
@@ -311,19 +324,31 @@ def test_a_missing_formatter_fails_the_step_instead_of_raising(
     bare.mkdir()
     monkeypatch.setenv("PATH", str(bare))
     monkeypatch.setattr(code_formatting, "_treefmt_host", lambda: False)
-    monkeypatch.setattr(
-        code_formatting,
-        "_PHASES",
-        (
-            code_formatting._Phase(
-                "shfmt",
-                "0 shell files in scope — shfmt not run.",
-                lambda _context, _paths: ("a.sh",),
-                lambda files: ("shfmt", *files),
-                "shfmt failed.",
-            ),
-        ),
-    )
+    monkeypatch.setattr(code_formatting, "_PHASES", _one_shfmt_phase())
+
+    code = code_formatting.run(make_context(tmp_path, repo_root=root), ())
+
+    assert code == 1
+    assert "shfmt is required but was not found in PATH" in capsys.readouterr().err
+
+
+def test_a_spawn_failure_names_the_program_without_the_exception(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The error line names the program even when the spawn error carries no filename.
+
+    WHY: a Windows spawn reports the absent program as an ``OSError`` with no
+    filename, so the name has to come from the phase rather than the exception.
+    """
+    root = _fixture(tmp_path, monkeypatch)
+    monkeypatch.setattr(code_formatting, "_treefmt_host", lambda: False)
+    monkeypatch.setattr(code_formatting, "_PHASES", _one_shfmt_phase())
+
+    def spawn(_argv: tuple[str, ...], **_options: object) -> None:
+        """Fail the way a Windows spawn of an absent program does."""
+        raise FileNotFoundError(2, "No such file or directory")
+
+    monkeypatch.setattr(code_formatting.process, "run", spawn)
 
     code = code_formatting.run(make_context(tmp_path, repo_root=root), ())
 

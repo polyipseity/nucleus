@@ -531,9 +531,13 @@ def _each_tool(context: StepContext, paths: tuple[str, ...]) -> int:
                 continue
             try:
                 code = _run_phase(context, phase, files)
-            except FileNotFoundError as cause:
+            except FileNotFoundError:
+                # WHY the phase's own argv: a Windows spawn raises an ``OSError``
+                # that carries no filename, so the exception cannot supply the
+                # program name the way it does on POSIX.
                 report.print_step_error(
-                    context, f"{cause.filename} is required but was not found in PATH"
+                    context,
+                    f"{phase.argv(files)[0]} is required but was not found in PATH",
                 )
                 return 1
             if code != 0:
