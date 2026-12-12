@@ -253,7 +253,7 @@ def _same_target(link: Path, source: Path) -> bool:
 
 
 def _link_target(link: Path) -> Path:
-    """Return what ``link`` points at, in the plain path form the repo spells.
+    r"""Return what ``link`` points at, in the plain path form the repo spells.
 
     WHY: ``os.readlink`` reports a Windows link created from a drive path in the
     ``\\?\`` extended-length form, which names the same file but never equals

@@ -16,6 +16,82 @@ from nucleus.core import symlinks
 """Public API of this test configuration module (empty)."""
 __all__ = ()
 
+"""The variables a command writes into its own process for the children it runs."""
+_PUBLISHED_ENV = ("NUCLEUS_REPO_ROOT", "XDG_CONFIG_HOME", "XDG_DATA_HOME")
+
+
+def _read_published_environment() -> dict[str, str | None]:
+    """Return what each published variable holds now, with ``None`` for absent."""
+    return {name: os.environ.get(name) for name in _PUBLISHED_ENV}
+
+
+def _set_published_environment(values: dict[str, str | None]) -> None:
+    """Put every published variable back to ``values``, removing the absent ones."""
+    for name, value in values.items():
+        if value is None:
+            os.environ.pop(name, None)
+        else:
+            os.environ[name] = value
+
+
+@pytest.fixture
+def restore_published_environment() -> Iterator[None]:
+    """Put the published variables back after a test that ran a command in-process.
+
+    A suite whose tests run a command entry point inside the shared test process
+    asks for this autouse, because the command publishes the checkout it resolved
+    and the XDG directories it execs into on purpose and never withdraws them.
+    ``monkeypatch`` cannot express that: its ``setenv`` and ``delenv`` only undo a
+    change they make themselves, and ``delenv(name, raising=False)`` on an absent
+    variable records no undo at all, so the value the command writes afterwards
+    survives the test.
+    """
+    original = _read_published_environment()
+    yield
+    _set_published_environment(original)
+
+
+@pytest.fixture(autouse=True)
+def _fail_on_leaked_environment(request: pytest.FixtureRequest) -> Iterator[None]:
+    """Fail a test that publishes a command's environment and leaves it behind.
+
+    WHY here rather than per module: ``nucleus.core.repo.live_root``, the
+    ``nucleus utils`` verbs, ``nucleus_apply.cli.main``, and
+    ``nucleus_svc.daemons.caddy`` publish into their own process on purpose,
+    because every later resolver and every child command must reach the same
+    checkout and the same XDG directories, and the command then exits. A test that
+    drives such an entry point in-process inherits the mutation, so every later
+    test on the same xdist worker reads a directory that its owner has already
+    deleted, and the damage surfaces as an unrelated file-not-found inside
+    whichever test happens to run next. Restoring here keeps one leak from
+    poisoning a neighbour; failing the leaking test names the culprit instead of
+    the victim.
+
+    A suite that publishes on purpose declares ``restore_published_environment``
+    autouse in its own directory, whose fixture is set up after this one and torn
+    down before it.
+    """
+    original = _read_published_environment()
+    yield
+    published = _read_published_environment()
+    leaked = {
+        name: (original[name], published[name])
+        for name in _PUBLISHED_ENV
+        if published[name] != original[name]
+    }
+    if not leaked:
+        return
+    _set_published_environment(original)
+    detail = "; ".join(
+        f"{name} went from {before!r} to {after!r}"
+        for name, (before, after) in leaked.items()
+    )
+    raise AssertionError(
+        f"{request.node.nodeid} left the published environment changed ({detail}); "
+        "restore it, for example by making ``restore_published_environment`` "
+        "autouse for the suite"
+    )
+
 
 @pytest.fixture(autouse=True)
 def _unprotect_temporary_links(request: pytest.FixtureRequest) -> Iterator[None]:

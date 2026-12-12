@@ -786,7 +786,7 @@ def _user_dir(app_data: Path, channel: str = "Code") -> Path:
 
 
 def _target(link: Path) -> Path:
-    """Return what ``link`` points at, without the ``\\?\`` form ``os.readlink`` reports.
+    r"""Return what ``link`` points at, without ``os.readlink``'s ``\\?\`` form.
 
     WHY: a Windows link created from a drive path is read back in the Win32
     extended-length form, which names the same file but never equals the plain
@@ -918,7 +918,7 @@ def test_vscode_config_replaces_a_wrong_symlink(
 def test_a_windows_extended_length_target_is_the_same_link(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A target read back in the ``\\?\`` form is the plain path the repo holds."""
+    r"""A target read back in the ``\\?\`` form is the plain path the repo holds."""
     source = tmp_path / "settings.json"
     source.write_text("{}", encoding="utf-8")
     link = tmp_path / "link.json"

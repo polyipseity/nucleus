@@ -143,6 +143,18 @@ def _clean_environment(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
+def _published_environment_is_local(restore_published_environment: None) -> None:
+    """Restore the XDG directories ``daemons.caddy`` publishes for the child it execs.
+
+    ``caddy run`` reads ``XDG_CONFIG_HOME`` and ``XDG_DATA_HOME`` from its own
+    process, so the daemon sets them under the service root, which is harmless for
+    the short-lived process it serves. Keeping them would hand them to every later
+    test on the same xdist worker, so the tests/conftest.py guard fails any suite
+    that leaks one without this declaration.
+    """
+
+
+@pytest.fixture(autouse=True)
 def _no_network(monkeypatch: pytest.MonkeyPatch) -> None:
     """Report the liveness column as unknown instead of opening a socket."""
     monkeypatch.setattr(liveness, "probe", lambda _endpoint: None)
