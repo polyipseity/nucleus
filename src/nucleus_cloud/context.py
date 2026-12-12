@@ -1,19 +1,20 @@
 """Where ``nucleus cloud`` finds its host, its checkout, its roots, and its user.
 
 The resolvers here cover the host name, the checkout from ``derive_repo_root``,
-``id -un``, and the log root. The log-root reader duplicates
-:mod:`nucleus_svc.context` and :mod:`nucleus_logs.context` for the same reason
-those duplicate each other: hoisting one into :mod:`nucleus.core` is a later
-slice.
+the login name, the USER root from :mod:`nucleus.core.roots`, and the log root.
+The log-root reader duplicates :mod:`nucleus_svc.context` and
+:mod:`nucleus_logs.context` for the same reason those duplicate each other:
+hoisting one into :mod:`nucleus.core` is a later slice.
 """
 
+import getpass
 import os
 import sys
 from collections.abc import Mapping
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import jsonio, process, repo
+from nucleus.core import jsonio, platform_, repo, roots
 from nucleus_cloud import console
 
 """Public API of this module."""
@@ -33,9 +34,6 @@ __all__ = (
 
 """The environment variable that overrides the recorded host name."""
 _HOST_ENV = "NUCLEUS_HOST"
-
-"""The environment variable that overrides the USER root."""
-_ROOT_ENV = "NUCLEUS_USER_ROOT"
 
 """The environment variable that overrides the USER log root."""
 _LOG_ENV = "NUCLEUS_LOG_DIR"
@@ -90,13 +88,13 @@ def services_document() -> Mapping[str, jsonio.JSON]:
 
 
 def user_root() -> Path:
-    """Return the USER native root, honouring ``NUCLEUS_USER_ROOT``."""
-    override = os.environ.get(_ROOT_ENV)
-    if override:
-        return Path(override)
-    if sys.platform == "darwin":
-        return home() / "Library" / "Application Support" / "nucleus"
-    return home() / ".local" / "share" / "nucleus"
+    """Return the USER native root, honouring ``NUCLEUS_USER_ROOT``.
+
+    WHY the shared resolver: every host's native root is already declared once
+    in :mod:`nucleus.core.roots`, and a second copy here read the NixOS path on
+    Windows, where the managed rclone passphrase lives under ``%LOCALAPPDATA%``.
+    """
+    return roots.user_root(platform_.current_host())
 
 
 def log_dir() -> Path:
@@ -126,8 +124,12 @@ def uid() -> int:
 
 
 def username() -> str:
-    """Return the invoking user's name, as ``id -un`` reports it."""
-    return process.run(("id", "-un"), check=True).stdout.strip()
+    """Return the invoking user's login name, as ``id -un`` reports it.
+
+    WHY not ``id -un``: Windows carries no ``id``, and every subcommand resolves
+    the registry user, so the child failed there before any replica was read.
+    """
+    return getpass.getuser()
 
 
 def rclone_environment() -> Mapping[str, str] | None:
