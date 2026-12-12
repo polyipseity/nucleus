@@ -254,7 +254,7 @@ def test_a_missing_package_is_installed_at_its_pin(
         "install -g --linker hoisted clawhub@0.23.3",
     ]
     assert capsys.readouterr().out == (
-        f"bun-setup: node-gyp Python: {Path('/python/python.exe')}\n"
+        "bun-setup: node-gyp Python: /python/python.exe\n"
         "bun-setup: installing @anthropic-ai/sandbox-runtime@0.0.81\n"
         "bun-setup: @anthropic-ai/sandbox-runtime installed successfully\n"
         "bun-setup: installing clawhub@0.23.3\n"
@@ -517,7 +517,7 @@ def test_a_converged_host_never_probes_the_interpreter(
     monkeypatch.setattr(setup_bun.shutil, "which", which)
     setup_bun.setup_bun(repo_root=_repo(tmp_path))
     assert calls == []
-    assert probed == ["bun"]
+    assert probed == [process.executable("bun")]
 
 
 def test_a_configured_interpreter_is_not_overwritten(

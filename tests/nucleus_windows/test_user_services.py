@@ -15,9 +15,10 @@ def _autoconfig_argument(
     repo_root: Path, binary: Path, log_file: Path, state_file: Path
 ) -> str:
     """Return the task argument the supervisor registers, spelled out in full."""
+    handover = repo_root / "src" / "scripts" / "lib" / "python-handover.ps1"
     return (
         '-NoLogo -ExecutionPolicy Bypass -Command ". '
-        f"'{repo_root}/src/scripts/lib/python-handover.ps1'; "
+        f"'{handover}'; "
         "Invoke-NucleusPythonHandover -Command 'camilladsp-autoconfig' "
         f"-Module 'nucleus_windows.script_entries' -RepoRoot '{repo_root}' "
         f"-Arguments @('-CamillaDSPBin','{binary}','-Port','1234',"
@@ -210,13 +211,14 @@ def test_the_heartbeat_registers_the_stream_splitting_entry_point(
         stdout_log=tmp_path / "stdout.log",
         stderr_log=tmp_path / "stderr.log",
     )
+    handover = tmp_path / "src" / "scripts" / "lib" / "python-handover.ps1"
     assert tasks.calls == [
         (
             "register",
             "NucleusCamillaDSPHeartbeat",
             "pwsh.exe",
             '-NoLogo -ExecutionPolicy Bypass -Command ". '
-            f"'{tmp_path}/src/scripts/lib/python-handover.ps1'; "
+            f"'{handover}'; "
             "Invoke-NucleusPythonHandover -Command 'camilladsp-heartbeat' "
             f"-Module 'nucleus_windows.script_entries' -RepoRoot '{tmp_path}' "
             f"-Arguments @('{tmp_path}','1234','{tmp_path}/config.yml',"

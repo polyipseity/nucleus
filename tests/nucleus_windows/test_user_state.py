@@ -4,7 +4,7 @@ Every registry write is injected, so a test proves the declaration the port
 builds without owning a registry hive.
 """
 
-import pathlib
+import sys
 
 import pytest
 
@@ -131,8 +131,13 @@ def test_a_repeated_path_convergence_does_not_duplicate() -> None:
     assert first == second
 
 
-def test_the_registry_is_refused_off_windows(tmp_path: pathlib.Path) -> None:
+def test_the_registry_is_refused_off_windows(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """A POSIX host cannot silently succeed at a registry write."""
+    # WHY: the refusal is what this test pins, so it names the platform instead
+    # of inheriting the host's, which on Windows would write the registry.
+    monkeypatch.setattr(sys, "platform", "linux")
     apps = user_state.read_apps(_REGISTRY)
     with pytest.raises(user_state.RegistryError, match="only available on Windows"):
         user_state.converge_menu_bar(apps, enabled=True)

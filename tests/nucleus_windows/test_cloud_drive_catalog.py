@@ -172,9 +172,9 @@ def test_an_argument_with_spaces_stays_one_element():
 def test_the_wrapper_hands_the_mount_to_the_python_owner() -> None:
     """The task body binds the environment, then hands the argv to nucleus_svc."""
     text = _wrapper(password_file=None)
-    assert ". '/python-handover.ps1'" in text
+    assert f". '{Path('/python-handover.ps1')}'" in text
     assert "Invoke-NucleusPythonHandover -Command 'svc' -Module 'nucleus_svc'" in text
-    assert "-RepoRoot '/repo'" in text
+    assert f"-RepoRoot '{Path('/repo')}'" in text
 
 
 def test_enabled_creates_directories_and_registers_each_mount(tmp_path):

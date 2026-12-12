@@ -166,7 +166,7 @@ def test_a_tilde_path_resolves_to_the_profile(tmp_path):
     assert declared[0].link == home
     assert declared[0].target == home / "abs"
     assert declared[1].link == home / "rel"
-    assert declared[1].target == Path("/abs/target")
+    assert declared[1].target == home / Path("/abs/target")
 
 
 def test_create_target_directory_makes_the_target(tmp_path):
