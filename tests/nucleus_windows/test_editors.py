@@ -99,8 +99,11 @@ def test_trusts_every_directory(
     first = _project(tmp_path, "alpha")
     second = _project(tmp_path, "beta")
     pi_trust.set_pi_project_trust(repo_root=_repo(tmp_path, [str(second), str(first)]))
+    # WHY json.dumps: the file holds JSON, and a Windows path carries backslashes
+    # the text must escape.
     assert _trust_file(home).read_text(encoding="utf-8") == (
-        f'{{\n  "{first}": true,\n  "{second}": true\n}}\n'
+        json.dumps({str(first): True, str(second): True}, indent=2, sort_keys=True)
+        + "\n"
     )
     assert capsys.readouterr().out == (
         f"pi-project-trust: Set-PiProjectTrust: trusted 2 path(s) in "
@@ -140,9 +143,10 @@ def test_already_trusted_writes_nothing(
     project = _project(tmp_path)
     trust_file = _trust_file(home)
     trust_file.parent.mkdir(parents=True)
-    trust_file.write_text(f'{{"{project}": true}}\n', encoding="utf-8")
+    document = json.dumps({str(project): True}, indent=2) + "\n"
+    trust_file.write_text(document, encoding="utf-8")
     pi_trust.set_pi_project_trust(repo_root=_repo(tmp_path, [str(project)]))
-    assert trust_file.read_text(encoding="utf-8") == f'{{"{project}": true}}\n'
+    assert trust_file.read_text(encoding="utf-8") == document
     assert capsys.readouterr() == ("", "")
 
 
@@ -333,11 +337,24 @@ def test_vscode_trusts_every_directory(
     vscode_trust.set_vscode_workspace_trust(
         repo_root=_repo(tmp_path, [str(first), str(second)])
     )
+    # WHY _uri_path: VS Code stores a file URI's path, and
+    # test_vscode_uri_path_lowercases_the_drive_letter pins that spelling.
     expected = {
         "uriTrustInfo": [
-            {"uri": {"$mid": 1, "path": str(first), "scheme": "file"}, "trusted": True},
             {
-                "uri": {"$mid": 1, "path": str(second), "scheme": "file"},
+                "uri": {
+                    "$mid": 1,
+                    "path": vscode_trust._uri_path(first),
+                    "scheme": "file",
+                },
+                "trusted": True,
+            },
+            {
+                "uri": {
+                    "$mid": 1,
+                    "path": vscode_trust._uri_path(second),
+                    "scheme": "file",
+                },
                 "trusted": True,
             },
         ]
@@ -361,7 +378,11 @@ def test_vscode_expands_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
     assert _stored(database) == {
         "uriTrustInfo": [
             {
-                "uri": {"$mid": 1, "path": str(project), "scheme": "file"},
+                "uri": {
+                    "$mid": 1,
+                    "path": vscode_trust._uri_path(project),
+                    "scheme": "file",
+                },
                 "trusted": True,
             }
         ]
@@ -414,7 +435,11 @@ def test_vscode_already_trusted_writes_nothing(
     model = {
         "uriTrustInfo": [
             {
-                "uri": {"$mid": 1, "path": str(project), "scheme": "file"},
+                "uri": {
+                    "$mid": 1,
+                    "path": vscode_trust._uri_path(project),
+                    "scheme": "file",
+                },
                 "trusted": True,
             }
         ]
@@ -436,7 +461,13 @@ def test_vscode_keeps_the_rest_of_the_model(
         database,
         {
             "uriTrustInfo": [
-                {"uri": {"$mid": 1, "path": str(project), "scheme": "vscode-vfs"}}
+                {
+                    "uri": {
+                        "$mid": 1,
+                        "path": vscode_trust._uri_path(project),
+                        "scheme": "vscode-vfs",
+                    }
+                }
             ],
             "authSessionInfo": {"recent": "kept"},
         },
@@ -444,9 +475,19 @@ def test_vscode_keeps_the_rest_of_the_model(
     vscode_trust.set_vscode_workspace_trust(repo_root=_repo(tmp_path, [str(project)]))
     assert _stored(database) == {
         "uriTrustInfo": [
-            {"uri": {"$mid": 1, "path": str(project), "scheme": "vscode-vfs"}},
             {
-                "uri": {"$mid": 1, "path": str(project), "scheme": "file"},
+                "uri": {
+                    "$mid": 1,
+                    "path": vscode_trust._uri_path(project),
+                    "scheme": "vscode-vfs",
+                }
+            },
+            {
+                "uri": {
+                    "$mid": 1,
+                    "path": vscode_trust._uri_path(project),
+                    "scheme": "file",
+                },
                 "trusted": True,
             },
         ],
@@ -915,16 +956,20 @@ def test_vscode_config_replaces_a_wrong_symlink(
     assert _target(user_dir / "tasks.json") == source / "tasks.json"
 
 
-def test_a_windows_extended_length_target_is_the_same_link(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    r"""A target read back in the ``\\?\`` form is the plain path the repo holds."""
+def test_a_link_that_reaches_the_source_is_the_same_link(tmp_path: Path) -> None:
+    """A link spelled differently from its source still names the same file.
+
+    WHY: Windows stores a link made from a drive path in the extended-length form
+    and reports it back that way, so comparing the stored text never matched the
+    plain source path and every apply rewrote a converged link.
+    """
     source = tmp_path / "settings.json"
     source.write_text("{}", encoding="utf-8")
-    link = tmp_path / "link.json"
-    link.symlink_to(source)
-    monkeypatch.setattr(type(link), "readlink", lambda _link: Path(f"\\\\?\\{source}"))
+    link = tmp_path / "nested" / "link.json"
+    link.parent.mkdir()
+    link.symlink_to("../settings.json")
     assert vscode_config._same_target(link, source)
+    assert not vscode_config._same_target(link, tmp_path / "tasks.json")
 
 
 def test_vscode_config_real_file_reports_and_stops(
@@ -1525,3 +1570,51 @@ def test_cursor_uninstall_failure_warns_and_carries_on(
     lines = capsys.readouterr().err.splitlines()
     assert len(lines) == len(cursor_manifest._MANAGED)
     assert lines[0] == f"cursor-extensions: warning: {expected}"
+
+
+def test_vscode_config_second_run_keeps_the_protected_links(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A converged link is recognised from what it reaches, so nothing is rewritten.
+
+    WHY the refused read: the delete-protection ACE sits on the link itself, so a
+    converged link must be recognised without reading its stored target, and this
+    shim refuses that read on a host whose product protection is a no-op.
+    """
+    app_data = _appdata(monkeypatch, tmp_path)
+    repo = _vscode_overlay(tmp_path, user="me")
+    source = repo / "src" / "users" / "me" / "vscode"
+    protected: set[str] = set()
+
+    def protect(link: Path, *, remove: bool) -> None:
+        """Record the protection the product leaves on ``link``."""
+        if remove:
+            protected.discard(str(link))
+        else:
+            protected.add(str(link))
+
+    real_readlink = Path.readlink
+
+    def readlink(link: Path) -> Path:
+        """Refuse to read a link while it carries the protection."""
+        if str(link) in protected:
+            raise PermissionError(13, "Access is denied", str(link))
+        return real_readlink(link)
+
+    monkeypatch.setattr(vscode_config, "_set_delete_protection", protect)
+    monkeypatch.setattr(Path, "readlink", readlink)
+    vscode_config.sync_vscode_config(repo_root=repo, enabled=True, username="me")
+    capsys.readouterr()
+    assert len(protected) == 2 * (
+        len(vscode_config._MANAGED_FILES) + len(vscode_config._MANAGED_DIRS)
+    )
+
+    vscode_config.sync_vscode_config(repo_root=repo, enabled=True, username="me")
+
+    assert capsys.readouterr() == ("", "")
+    assert len(protected) == 2 * (
+        len(vscode_config._MANAGED_FILES) + len(vscode_config._MANAGED_DIRS)
+    )
+    assert (_user_dir(app_data) / "keybindings.json").resolve() == (
+        source / "keybindings.Windows.json"
+    ).resolve()

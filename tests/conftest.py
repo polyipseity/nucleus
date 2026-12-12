@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 from nucleus.core import symlinks
+from nucleus_windows.editors import vscode_config
 
 """Public API of this test configuration module (empty)."""
 __all__ = ()
@@ -107,15 +108,16 @@ def _fail_on_leaked_environment(request: pytest.FixtureRequest) -> Iterator[None
 
 @pytest.fixture(autouse=True)
 def _unprotect_temporary_links(request: pytest.FixtureRequest) -> Iterator[None]:
-    """Clear ``uchg`` on the temporary links a test created, then unlink them.
+    """Clear each host's delete protection on the temporary links, then unlink them.
 
     WHY here rather than per module: several suites drive the product's link steps,
     which protect every link they create so an application cannot rewrite the file
     behind it. On Darwin that flag also stops the temporary-directory cleanup from
     removing the tree, and the failure surfaces as an error on whichever test runs
-    next, so it looked like an unrelated flake. Clearing through the product's own
-    helper keeps the flag name in one place, and it is a no-op on Linux, where the
-    same contract is enforced by detection instead of a flag.
+    next, so it looked like an unrelated flake. Windows carries the same contract
+    as a deny-delete ACE, which refuses the removal as well. Clearing through the
+    product's own helper keeps each host's protection in one place, and it is a
+    no-op on Linux, where the same contract is enforced by detection instead.
 
     ``request.node.funcargs`` is read after the test so only the tests that actually
     asked for ``tmp_path`` pay for the walk.
@@ -130,6 +132,8 @@ def _unprotect_temporary_links(request: pytest.FixtureRequest) -> Iterator[None]
             if not candidate.is_symlink():
                 continue
             symlinks.unprotect_symlink("test teardown", candidate)
+            if sys.platform == "win32":
+                vscode_config._set_delete_protection(candidate, remove=True)
             # WHY: Windows records a link's target kind when it is created and
             # refuses to delete one that points at a directory, so only
             # RemoveDirectory removes it. On POSIX that call refuses a symlink
