@@ -1,6 +1,7 @@
 """Tests for the POSIX bootstrap flow, with every child stubbed."""
 
 import hashlib
+from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
@@ -9,6 +10,7 @@ from nucleus.core import process
 from nucleus_bootstrap import posix, versions
 from nucleus_bootstrap.console import BootstrapError
 from nucleus_bootstrap.options import Options
+from nucleus_packages import pwsh_module
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -291,42 +293,35 @@ def test_handoff_forwards_every_selected_flag(
 def test_pwsh_modules_install_each_lockfile_pin(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Each ``name|version`` line reaches the shared install helper."""
+    """Each ``name|version`` line reaches the ``nucleus-packages`` verb."""
     lockfile = tmp_path / "src" / "lockfiles" / "lockfile.json"
     lockfile.parent.mkdir(parents=True)
     lockfile.write_text("{}", encoding="utf-8")
-    helper = tmp_path / "src" / "scripts" / "packages" / "install-pwsh-module.sh"
-    helper.parent.mkdir(parents=True)
-    helper.write_text("", encoding="utf-8")
     monkeypatch.setattr(
         posix.shutil, "which", lambda name: "/usr/bin/pwsh" if name == "pwsh" else None
     )
     monkeypatch.setenv("NUCLEUS_PRIVILEGE_COMMAND", "/usr/bin/sudo")
-    calls: list[tuple[str, ...]] = []
+    listed: list[tuple[str, ...]] = []
+    installed: list[tuple[str, ...]] = []
 
-    def fake_run(argv: tuple[str, ...], **options: bool) -> process.Completed:
-        """Answer the pwsh listing with two pins, then succeed."""
-        calls.append(argv)
-        if argv[0] == "/usr/bin/pwsh":
-            return _completed(stdout="Pester|5.7.1\nPSScriptAnalyzer|1.25.0\n")
-        return _completed()
+    def fake_listing(argv: tuple[str, ...], **options: bool) -> process.Completed:
+        """Answer the pwsh listing with two pins and record that it ran alone."""
+        listed.append(argv)
+        return _completed(stdout="Pester|5.7.1\nPSScriptAnalyzer|1.25.0\n")
 
-    monkeypatch.setattr(posix.process, "run", fake_run)
+    def fake_install(argv: Sequence[str]) -> int:
+        """Record the verb's positionals and report success."""
+        installed.append(tuple(argv))
+        return 0
+
+    monkeypatch.setattr(posix.process, "run", fake_listing)
+    monkeypatch.setattr(pwsh_module, "run", fake_install)
     posix.provision_pwsh_modules(tmp_path)
-    assert calls[1] == (
-        str(helper),
-        "/usr/bin/pwsh",
-        "Pester",
-        "5.7.1",
-        "/usr/bin/sudo",
-    )
-    assert calls[2] == (
-        str(helper),
-        "/usr/bin/pwsh",
-        "PSScriptAnalyzer",
-        "1.25.0",
-        "/usr/bin/sudo",
-    )
+    assert len(listed) == 1
+    assert installed == [
+        ("/usr/bin/pwsh", "Pester", "5.7.1", "/usr/bin/sudo"),
+        ("/usr/bin/pwsh", "PSScriptAnalyzer", "1.25.0", "/usr/bin/sudo"),
+    ]
 
 
 def test_pwsh_module_listing_failure_fails_the_run(

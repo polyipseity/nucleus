@@ -19,6 +19,7 @@ from nucleus.core import process
 from nucleus_bootstrap import console, versions
 from nucleus_bootstrap.console import BootstrapError
 from nucleus_bootstrap.options import Options
+from nucleus_packages import pwsh_module
 
 """Public API of this module."""
 __all__ = (
@@ -238,7 +239,9 @@ def provision_pwsh_modules(root: Path) -> None:
     Reads the ``psgallery`` section and installs each module at its pinned
     version. A pin is either a version string or a ``{version, hash}`` object;
     only the version is passed on, since ``Install-Module`` cannot verify a
-    nupkg hash. ``install-pwsh-module.sh`` is shared with Nix activation.
+    nupkg hash. The install is the ``install-pwsh-module`` verb of
+    ``nucleus-packages``, which Nix activation runs through the same module, so
+    the two cannot converge a module differently.
     """
     pwsh = shutil.which("pwsh")
     if pwsh is None:
@@ -253,7 +256,6 @@ def provision_pwsh_modules(root: Path) -> None:
             f"failed to list the PowerShell module pins from {lockfile}: "
             f"pwsh exited with status {listed.returncode}"
         )
-    helper = root / "src" / "scripts" / "packages" / "install-pwsh-module.sh"
     privilege = ""
     for line in listed.stdout.splitlines():
         name, separator, version = line.partition("|")
@@ -263,11 +265,12 @@ def provision_pwsh_modules(root: Path) -> None:
         # nothing to install never needs a privilege command.
         if not privilege:
             privilege = _privilege_command("install the pinned PowerShell modules")
-        completed = process.run(
-            (str(helper), pwsh, name, version, privilege), check=False
-        )
-        if not completed.ok:
-            raise BootstrapError("", completed.returncode, reported=True)
+        # WHY in process: the shell helper this step named is gone, and the verb
+        # it became sits in this checkout beside the bootstrap, so a second
+        # interpreter would add a spawn and a PATH probe for nothing.
+        status = pwsh_module.run((pwsh, name, version, privilege))
+        if status != 0:
+            raise BootstrapError("", status, reported=True)
 
 
 def _install_profile(root: Path, attribute: str, installing: str, present: str) -> None:

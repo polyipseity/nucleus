@@ -897,6 +897,9 @@
             pythonModules = [
               "nucleus"
               "nucleus_bootstrap"
+              # WHY nucleus_packages: the PowerShell-module step is its
+              # install-pwsh-module verb, shared with Nix activation.
+              "nucleus_packages"
             ];
             text = ''
               exec ${pythonEnv}/bin/python -c 'import sys; sys.path.insert(0, sys.argv[1]); from nucleus import Invocation; from nucleus_bootstrap import main; raise SystemExit(main(Invocation("bootstrap", tuple(sys.argv[2:]), frozenset(), {})))' ${placeholder "out"}/src "$@"
