@@ -22,7 +22,7 @@ Flags live only in `host-platform-registry.json` under `platforms.<PlatformKey>.
 | Surface | Host resolution | Platform / flags |
 | ------- | --------------- | ---------------- |
 | Nix (`host-platform.nix`) | `platformForHost` | `flagsForPlatform`, `flagsForHost` |
-| PowerShell (`Get-NucleusHostPlatform.ps1`) | `Get-NucleusHostKey` (`$env:NUCLEUS_HOST` or `Windows`) | `Get-NucleusPlatformForHost`, `Test-NucleusPlatformFlag` |
+| Python (`nucleus/core/platform_.py`) | `current_host()` | none; flags stay in Nix |
 
 POSIX scripts have no host resolver of their own: a Nix caller passes the resolved value in, as `posix/sops.nix` does for the machine age key path.
 
@@ -35,10 +35,10 @@ SSOT: `src/modules/host-platform-registry.json` for host to platform and platfor
 | Nix/POSIX activation entries (`home.activation.*`, `system.activationScripts.*`, `nucleus.terminalActivations.*`) | lowerCamelCase, verb-first (`activation-scripts.instructions.md`) | `writeTerminalActivations` |
 | Nix script filenames | kebab-case, following the repository filename convention | `host-platform.nix` |
 | DSC file IDs | `<scope>/<kebab-name>.dsc.yml` | `user/shell.dsc.yml` |
-| PowerShell functions/modules | PascalCase with approved verbs (`Sync-*`, `Deploy-*`, `Invoke-*`, `Get-*`, `Set-*`) | `terminal-activation` |
-| POSIX apply step functions (`src/scripts/apply.sh`) | snake_case `run_*` | `run_terminal_activations` |
-| Stage labels (`src/scripts/apply.sh`, `src/nucleus_windows/entry.py`) | `<label>:` kebab-case | `terminal-activations:` |
+| PowerShell functions/modules | PascalCase `Verb-Noun` with an approved verb | `Write-NucleusError`, `Format-NucleusMessage` |
+| Python apply phases (`src/nucleus_apply/`) | kebab-case phase strings on the run record | `post-apply` |
+| Output labels (`src/nucleus/core/output.py`) | `<label>:` kebab-case, one per command or phase | `terminal-activations:` |
 
-One step, four spellings: `writeTerminalActivations`, `terminal-activation`, `terminal-activations:`, `run_terminal_activations`. The casing change applies to activation keys only: script filenames stay kebab-case, PowerShell functions stay PascalCase, and apply stage labels stay kebab-case. The singular/plural asymmetry is deliberate (PowerShell singular, activation and stage plural), so do not "fix" it.
+One phase, four spellings: `nucleus.terminalActivations` (activation key), `terminal-activation` (Windows service entry), `terminal-activations:` (output label), and `terminal-activations.list` (the manifest that phase reads). The casing change applies to activation keys only: Python entry names stay kebab-case, PowerShell functions stay PascalCase, and output labels stay kebab-case. The singular/plural asymmetry is deliberate (entry name singular; activation key, label, and manifest plural), so do not "fix" it.
 
-Kept as is: `Disable-SteamAutoStartup` keeps the approved `Disable` verb, and the `config-utils.nix` generated names (`unprotectSymlink_${name}` and friends) stay exempt from the activation key casing rule, mirrored on Windows by the `Deploy-*` names in `ConfigHelpers.ps1`.
+Kept as is: the `config-utils.nix` generated names (`deployWritableSymlink`, `deployReadonly`, `deployMerge`) are not activation keys and stay outside the activation key casing rule.
