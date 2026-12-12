@@ -1,5 +1,6 @@
 """Tests for the Windows bootstrap flow, with winget and PowerShell stubbed."""
 
+import io
 import os
 import sys
 from pathlib import Path
@@ -301,3 +302,22 @@ def test_refresh_path_reads_machine_and_user_values(
     monkeypatch.setattr(windows.shutil, "which", lambda name: "C:/pwsh.exe")
     windows._refresh_path()
     assert windows.os.environ["PATH"].endswith("C:/machine;C:/user")
+
+
+def test_forward_replaces_output_a_cp1252_console_cannot_carry(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A child's check mark and a decoded byte reach the console instead of aborting.
+
+    WHY this host can prove it: the runner's console code page is cp1252, and the
+    captured stream is decoded as UTF-8 with replacement, so U+FFFD arrives here as
+    an ordinary character. Both cases failed only on that console, one step after
+    the run had done its work.
+    """
+    payload = "Pester 5.7.1 \u2713\n\ufffd\n"
+    buffer = io.BytesIO()
+    console = io.TextIOWrapper(buffer, encoding="cp1252", newline="")
+    monkeypatch.setattr(windows.sys, "stdout", console)
+    windows._forward(_completed(stdout=payload))
+    console.flush()
+    assert buffer.getvalue() == b"Pester 5.7.1 ?\n?\n"
