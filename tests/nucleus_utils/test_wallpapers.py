@@ -12,6 +12,18 @@ from nucleus_utils import usage, wallpapers
 """Public API of this test module (empty)."""
 __all__ = ()
 
+"""The gallery verb is the POSIX activation path.
+
+WHY: it locks the gallery with POSIX modes and the Darwin immutable flag, while
+``os.chmod`` on Windows only toggles the read-only attribute and ignores every
+other bit, so the mode assertions cannot hold there. Windows provisions
+wallpapers through ``nucleus_windows.wallpapers`` instead.
+"""
+pytestmark = pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="the gallery verb runs from POSIX activation",
+)
+
 
 @pytest.fixture(autouse=True)
 def _plain_output(monkeypatch: pytest.MonkeyPatch) -> None:

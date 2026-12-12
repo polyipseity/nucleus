@@ -17,6 +17,7 @@ import pytest
 from nucleus.core import jsonio
 from nucleus.core.jsonio import JSON
 from nucleus_utils import editors
+from tests.nucleus_utils.support import point_home
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -311,7 +312,7 @@ def test_sync_vscode_extensions_links_every_channel(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Both channels receive one protected link per store extension."""
-    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    point_home(monkeypatch, tmp_path / "home")
     flags = _flags(monkeypatch)
     store = _extension_store(tmp_path, ["alpha", "beta"])
     source = store / "share" / "vscode" / "extensions"
@@ -322,7 +323,7 @@ def test_sync_vscode_extensions_links_every_channel(
         for name in ("alpha", "beta"):
             link = directory / name
             assert link.is_symlink()
-            assert link.readlink() == source / name
+            assert link.resolve() == (source / name).resolve()
     assert flags == [
         ("set", tmp_path / "home" / ".vscode" / "extensions" / "alpha"),
         ("set", tmp_path / "home" / ".vscode" / "extensions" / "beta"),
@@ -335,7 +336,7 @@ def test_sync_cursor_extensions_leaves_a_real_extension_and_prunes_the_rest(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A real entry named by the store stays; a stale link is cleared and removed."""
-    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    point_home(monkeypatch, tmp_path / "home")
     flags = _flags(monkeypatch)
     store = _extension_store(tmp_path, ["alpha", "beta"])
     directory = tmp_path / "home" / ".cursor" / "extensions"
@@ -359,7 +360,7 @@ def test_a_wrong_extension_link_is_replaced(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A link into an older store generation is cleared and recreated."""
-    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    point_home(monkeypatch, tmp_path / "home")
     flags = _flags(monkeypatch)
     store = _extension_store(tmp_path, ["alpha"])
     directory = tmp_path / "home" / ".cursor" / "extensions"
@@ -368,17 +369,37 @@ def test_a_wrong_extension_link_is_replaced(
     stale.mkdir(parents=True)
     (directory / "alpha").symlink_to(stale)
     assert _sync_extensions("sync-cursor-extensions", store) == 0
-    assert (directory / "alpha").readlink() == (
+    assert (directory / "alpha").resolve() == (
         store / "share" / "vscode" / "extensions" / "alpha"
-    )
+    ).resolve()
     assert flags == [("clear", directory / "alpha"), ("set", directory / "alpha")]
+
+
+def test_a_link_that_reaches_the_store_extension_is_left_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A link spelled through a redundant ``..`` is converged, so no flag moves.
+
+    WHY: Windows reports a stored absolute target in its extended-length form, so
+    only resolving both sides states the same rule on every host.
+    """
+    point_home(monkeypatch, tmp_path / "home")
+    flags = _flags(monkeypatch)
+    store = _extension_store(tmp_path, ["alpha"])
+    directory = tmp_path / "home" / ".cursor" / "extensions"
+    directory.mkdir(parents=True)
+    extension = store / "share" / "vscode" / "extensions" / "alpha"
+    (directory / "alpha").symlink_to(extension / ".." / "alpha")
+
+    assert _sync_extensions("sync-cursor-extensions", store) == 0
+    assert flags == []
 
 
 def test_an_extension_directory_that_is_a_symlink_is_refused(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """A whole-directory link into the store cannot work, so it is an error."""
-    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    point_home(monkeypatch, tmp_path / "home")
     store = _extension_store(tmp_path, ["alpha"])
     elsewhere = tmp_path / "elsewhere"
     elsewhere.mkdir()
@@ -402,7 +423,7 @@ def test_launch_nvim_links_an_executable_target(
     bin_dir = tmp_path / "etc" / "nucleus" / "bin"
     monkeypatch.setattr(editors, "_NUCLEUS_BIN", bin_dir)
     assert editors.run(("launch-nvim", str(target))) == 0
-    assert (bin_dir / "nvim").readlink() == target
+    assert (bin_dir / "nvim").resolve() == target.resolve()
 
 
 def test_launch_nvim_does_nothing_without_an_executable(
@@ -427,4 +448,4 @@ def test_launch_nvim_resolves_the_console_profile_for_an_empty_argument(
     bin_dir = tmp_path / "etc" / "nucleus" / "bin"
     monkeypatch.setattr(editors, "_NUCLEUS_BIN", bin_dir)
     assert editors.run(("launch-nvim", "")) == 0
-    assert (bin_dir / "nvim").readlink() == target
+    assert (bin_dir / "nvim").resolve() == target.resolve()

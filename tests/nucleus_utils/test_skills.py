@@ -2,11 +2,13 @@
 
 import json
 import stat
+import sys
 from pathlib import Path
 
 import pytest
 
 from nucleus_utils import skills
+from tests.nucleus_utils.support import point_home
 
 """Public API of this test module (empty)."""
 __all__: tuple[str, ...] = ()
@@ -21,8 +23,8 @@ def _checkout(root: Path, slugs: list[str]) -> Path:
 
 
 def _home(monkeypatch: pytest.MonkeyPatch, root: Path) -> Path:
-    """Point ``HOME`` at ``root`` so the verb converges a temporary profile."""
-    monkeypatch.setenv("HOME", str(root))
+    """Point the home at ``root`` so the verb converges a temporary profile."""
+    point_home(monkeypatch, root)
     return root / ".agents" / "skills"
 
 
@@ -53,6 +55,9 @@ def _clawhub(monkeypatch: pytest.MonkeyPatch, bin_dir: Path) -> None:
     monkeypatch.setenv("PATH", f"{bin_dir}:/usr/bin:/bin")
 
 
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="the clawhub stub is a POSIX shell script"
+)
 def test_the_verb_installs_each_listed_slug_read_only(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -67,6 +72,9 @@ def test_the_verb_installs_each_listed_slug_read_only(
     _writable(install_dir)
 
 
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="the clawhub stub is a POSIX shell script"
+)
 def test_the_verb_removes_a_dropped_fetched_directory(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -6,6 +6,7 @@ import pytest
 
 from nucleus.core import roots
 from nucleus_utils import agents
+from tests.nucleus_utils.support import point_home
 
 """Public API of this test module (empty)."""
 __all__: tuple[str, ...] = ()
@@ -25,10 +26,10 @@ def _checkout(root: Path) -> Path:
 
 
 def _home(monkeypatch: pytest.MonkeyPatch, root: Path) -> Path:
-    """Point ``HOME``, the USER root, and the checkout hint at ``root``'s tree."""
+    """Point the home, the USER root, and the checkout hint at ``root``'s tree."""
     home = root / "home"
     home.mkdir(parents=True)
-    monkeypatch.setenv("HOME", str(home))
+    point_home(monkeypatch, home)
     monkeypatch.setenv(roots.USER_ROOT_ENV, str(root / "root"))
     monkeypatch.delenv("NUCLEUS_HOST", raising=False)
     # WHY: the product publishes the checkout as NUCLEUS_REPO_ROOT, which
@@ -155,7 +156,7 @@ def test_link_superpowers_points_the_user_root_at_the_source(
     assert agents.run(("link-superpowers", str(source))) == 0
     link = tmp_path / "root" / "plugins" / "superpowers"
     assert link.is_symlink()
-    assert str(link.readlink()) == str(source)
+    assert link.resolve() == source.resolve()
 
 
 def test_link_superpowers_is_idempotent(
@@ -167,6 +168,25 @@ def test_link_superpowers_is_idempotent(
     source.mkdir(parents=True)
     assert agents.run(("link-superpowers", str(source))) == 0
     capsys.readouterr()
+    assert agents.run(("link-superpowers", str(source))) == 0
+    assert "already converged" in capsys.readouterr().out
+
+
+def test_link_superpowers_accepts_a_link_that_reaches_the_source(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A link spelled through a redundant ``..`` is converged, so it is not rewritten.
+
+    WHY: Windows reports a stored absolute target in its extended-length form, so
+    only resolving both sides states the same rule on every host.
+    """
+    _home(monkeypatch, tmp_path)
+    source = tmp_path / "store" / "superpowers"
+    source.mkdir(parents=True)
+    link = tmp_path / "root" / "plugins" / "superpowers"
+    link.parent.mkdir(parents=True)
+    link.symlink_to(source / ".." / "superpowers")
+
     assert agents.run(("link-superpowers", str(source))) == 0
     assert "already converged" in capsys.readouterr().out
 
@@ -203,7 +223,7 @@ def test_link_superpowers_opencode_links_the_plugin(
     (plugin / "plugins" / "superpowers.js").write_text("// plugin\n")
     assert agents.run(("link-superpowers-opencode",)) == 0
     link = home / ".opencode" / "plugins" / "superpowers"
-    assert str(link.readlink()) == str(plugin / "plugins" / "superpowers.js")
+    assert link.resolve() == (plugin / "plugins" / "superpowers.js").resolve()
 
 
 def test_an_unknown_verb_exits_non_zero(capsys: pytest.CaptureFixture[str]) -> None:

@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 from nucleus_utils import completions
+from tests.nucleus_utils.support import point_home
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -56,8 +57,8 @@ def _invoke(
     returncode: int = 0,
     stderr: str = "",
 ) -> list[tuple[str, ...]]:
-    """Point HOME at ``home``, record each child, and run the verb."""
-    monkeypatch.setenv("HOME", str(home))
+    """Point the home at ``home``, record each child, and run the verb."""
+    point_home(monkeypatch, home)
     calls: list[tuple[str, ...]] = []
     outputs = {} if stdout is None else dict(stdout)
 

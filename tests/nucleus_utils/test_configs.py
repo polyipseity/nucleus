@@ -9,6 +9,7 @@ import pytest
 
 from nucleus.core import process
 from nucleus_utils import configs
+from tests.nucleus_utils.support import point_home
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -25,8 +26,8 @@ def _platform(monkeypatch: pytest.MonkeyPatch, name: str) -> None:
 
 
 def _home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    """Point ``Path.home`` at the test directory through ``HOME``."""
-    monkeypatch.setenv("HOME", str(tmp_path))
+    """Point ``Path.home`` at the test directory."""
+    point_home(monkeypatch, tmp_path)
 
 
 def _recorder(
@@ -319,7 +320,7 @@ def test_the_data_directory_creates_every_declared_operation(
     printed = capsys.readouterr().out
     assert "created directory: hermes-agent" in printed
     assert "created file: notes/one.txt" in printed
-    assert f"created symlink: {tmp_path}/.hermes -> hermes-agent" in printed
+    assert f"created symlink: {tmp_path / '.hermes'} -> hermes-agent" in printed
     assert "data-directory provisioning complete" in printed
 
 
@@ -436,7 +437,7 @@ def test_the_toolchain_farm_links_each_target_and_protects_it(
     assert outcome == 0
     link = links / "clang"
     assert link.is_symlink()
-    assert Path(link.readlink()) == target
+    assert link.resolve() == target.resolve()
     assert [call[1] for call in flags] == [str(link), str(link)]
 
 

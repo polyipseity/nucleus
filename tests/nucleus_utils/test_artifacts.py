@@ -1,6 +1,7 @@
 """Behaviour of ``artifacts``: the pinned model and corpus deploy verbs."""
 
 import json
+import sys
 import zipfile
 from pathlib import Path
 
@@ -41,7 +42,9 @@ def test_deploy_copies_every_pinned_model(tmp_path: Path) -> None:
     assert artifacts.run(("deploy-models", str(target), _manifest(sources))) == 0
     for name in MODELS:
         assert (target / name).read_bytes() == (sources / name).read_bytes()
-    assert (target / MODELS[0]).stat().st_mode & 0o777 == 0o644
+    # WHY: POSIX permission bits do not exist on Windows, which reports 0o666.
+    if sys.platform != "win32":
+        assert (target / MODELS[0]).stat().st_mode & 0o777 == 0o644
 
 
 def test_deploy_is_idempotent(

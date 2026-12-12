@@ -9,6 +9,7 @@ a valid key, so it passes.
 import json
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -18,6 +19,17 @@ from nucleus_utils import secret_verify
 
 """Public API of this test module (empty)."""
 __all__ = ()
+
+"""The verification verb is the POSIX activation path, and its probes are shell stubs.
+
+WHY: it reads the keyring through ``gpg``, ``ssh-to-age``, and ``ssh-keygen``, and
+the suite stubs the first two as POSIX shell scripts. Windows verifies through
+``nucleus_windows.secrets.verification`` instead.
+"""
+pytestmark = pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="the secrets verbs run from POSIX activation",
+)
 
 """The ssh-keygen the probe checks with; a host without one fails the suite."""
 _SSH_KEYGEN = shutil.which("ssh-keygen")

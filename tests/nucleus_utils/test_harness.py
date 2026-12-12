@@ -143,7 +143,8 @@ def test_merge_models_routes_to_the_agent_script(
 
     assert _invoke("harness", "merge-models", "--check") == 4
 
-    assert capsys.readouterr().out == "merged:--check\n"
+    # WHY splitlines: the child's text-mode output ends with this host's newline.
+    assert capsys.readouterr().out.splitlines() == ["merged:--check"]
 
 
 def test_check_deletion_forwards_the_shipped_filter_and_its_status(

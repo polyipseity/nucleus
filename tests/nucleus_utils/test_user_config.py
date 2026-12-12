@@ -1,5 +1,6 @@
 """Behaviour of ``user-config``: the three resolving verbs activation calls."""
 
+import sys
 from pathlib import Path
 
 import pytest
@@ -8,6 +9,15 @@ from nucleus_utils import user_config
 
 """Public API of this test module (empty)."""
 __all__ = ()
+
+"""A store path is POSIX, so the store arm of the refusal cannot fire on Windows.
+
+WHY: the refusal matches ``/nix/store`` in the spelling of the root, and Windows
+has neither Nix nor that anchor.
+"""
+_store_path = pytest.mark.skipif(
+    sys.platform == "win32", reason="a Nix store path is POSIX"
+)
 
 
 def _overlay(root: Path, relative: str, text: str = "x") -> Path:
@@ -28,7 +38,7 @@ def test_file_prints_the_per_user_path(
         == 0
     )
     assert capsys.readouterr().out == (
-        f"{root}/src/users/test-user/starship/starship.toml\n"
+        f"{root / 'src/users/test-user/starship/starship.toml'}\n"
     )
 
 
@@ -42,7 +52,7 @@ def test_file_falls_back_to_the_default_path(
         == 0
     )
     assert capsys.readouterr().out == (
-        f"{root}/src/users/default/starship/starship.toml\n"
+        f"{root / 'src/users/default/starship/starship.toml'}\n"
     )
 
 
@@ -67,7 +77,9 @@ def test_entry_prints_the_resolved_directory(
     """The entry verb selects the per-user directory whole."""
     root = _overlay(tmp_path / "repo", "test-user/agents/skills/one/SKILL.md")
     assert user_config.run(("entry", str(root), "test-user", "agents", "skills")) == 0
-    assert capsys.readouterr().out == (f"{root}/src/users/test-user/agents/skills\n")
+    assert capsys.readouterr().out == (
+        f"{root / 'src/users/test-user/agents/skills'}\n"
+    )
 
 
 def test_list_prints_the_merged_names(
@@ -86,6 +98,7 @@ def test_list_prints_the_merged_names(
     ]
 
 
+@_store_path
 def test_a_store_root_is_refused(capsys: pytest.CaptureFixture[str]) -> None:
     """A Nix store snapshot is read-only, so it is never a deploy source."""
     assert (

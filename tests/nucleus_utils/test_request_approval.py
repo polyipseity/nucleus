@@ -10,6 +10,7 @@ import pytest
 
 from nucleus.core.jsonio import JSON
 from nucleus_utils.harness import contract, request_approval
+from tests.nucleus_utils.support import point_home
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -18,7 +19,7 @@ __all__ = ()
 @pytest.fixture(name="home")
 def fixture_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Point the config home and the user root at one temporary tree."""
-    monkeypatch.setenv("HOME", str(tmp_path))
+    point_home(monkeypatch, tmp_path)
     state = tmp_path / ".local" / "state" / "nucleus"
     state.mkdir(parents=True)
     monkeypatch.setattr(request_approval.context, "user_root", lambda: tmp_path)

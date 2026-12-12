@@ -8,6 +8,7 @@ import pytest
 
 from nucleus.core import process
 from nucleus_utils import hermes
+from tests.nucleus_utils.support import point_home
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -71,8 +72,8 @@ def test_a_missing_cli_is_reported(
 
 
 def _profile(monkeypatch: pytest.MonkeyPatch, root: Path) -> None:
-    """Point ``HOME`` at ``root`` and leave ``HERMES_HOME`` unset, as a bare host has it."""
-    monkeypatch.setenv("HOME", str(root))
+    """Point the home at ``root`` and leave ``HERMES_HOME`` unset, as a bare host has it."""
+    point_home(monkeypatch, root)
     monkeypatch.delenv("HERMES_HOME", raising=False)
 
 

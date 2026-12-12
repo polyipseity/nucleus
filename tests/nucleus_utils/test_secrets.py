@@ -2,6 +2,7 @@
 
 import json
 import stat
+import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -13,6 +14,18 @@ from nucleus_utils import secrets
 
 """Public API of this test module (empty)."""
 __all__ = ()
+
+"""The materialization verb is the POSIX activation path.
+
+WHY: it writes owner-only POSIX modes, and ``os.chmod`` on Windows only toggles
+the read-only attribute and ignores every other bit, so the mode assertions
+cannot hold there. Windows materializes secrets through
+``nucleus_windows.secrets`` instead.
+"""
+pytestmark = pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="the secrets verb runs from POSIX activation",
+)
 
 """The GPG material the fixture routes into the keyring."""
 _GPG_KEY = "-----BEGIN PGP PRIVATE KEY BLOCK-----\nfixture"

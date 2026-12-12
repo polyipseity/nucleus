@@ -1,5 +1,6 @@
 """Behavioural tests for `nucleus_utils.symlinks`, the two activation verbs."""
 
+import json
 from pathlib import Path
 
 import pytest
@@ -48,7 +49,10 @@ def test_ensure_link_parents_creates_the_directories_it_is_given(
     manifest = tmp_path / "root" / "symlinks.json"
     link = tmp_path / "home" / "data"
 
-    assert symlinks.run(("ensure-link-parents", str(manifest), f'["{link}"]')) == 0
+    assert (
+        symlinks.run(("ensure-link-parents", str(manifest), json.dumps([str(link)])))
+        == 0
+    )
 
     assert manifest.parent.is_dir()
     assert link.parent.is_dir()
