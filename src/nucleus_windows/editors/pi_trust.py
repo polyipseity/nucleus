@@ -89,12 +89,12 @@ def set_pi_project_trust(*, repo_root: Path, enabled: bool = True) -> None:
 def _home() -> Path:
     """Return the invoking user's profile directory.
 
-    WHY: the original read ``$HOME``, which a non-PowerShell Windows process
-    leaves unset, so ``USERPROFILE`` names the same profile there.
+    WHY: it is what the original read, and ``Path.home()`` ignores it on
+    Windows, where ``ntpath`` resolves ``~`` from ``USERPROFILE``; a process that
+    leaves ``HOME`` unset reaches the same profile there.
     """
-    if sys.platform == "win32" and not os.environ.get("HOME"):
-        return Path(os.environ.get("USERPROFILE", ""))
-    return Path.home()
+    home = os.environ.get("HOME")
+    return Path(home) if home else Path.home()
 
 
 def _path_list(trust_paths_file: Path) -> tuple[str, ...]:

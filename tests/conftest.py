@@ -5,6 +5,7 @@ depend on the ``anyio_backend`` fixture or use ``@pytest.mark.anyio``.
 """
 
 import os
+import sys
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -38,8 +39,16 @@ def _unprotect_temporary_links(request: pytest.FixtureRequest) -> Iterator[None]
     for root, directories, files in os.walk(temporary, followlinks=False):
         for name in (*directories, *files):
             candidate = Path(root) / name
-            if candidate.is_symlink():
-                symlinks.unprotect_symlink("test teardown", candidate)
+            if not candidate.is_symlink():
+                continue
+            symlinks.unprotect_symlink("test teardown", candidate)
+            # WHY: Windows records a link's target kind when it is created and
+            # refuses to delete one that points at a directory, so only
+            # RemoveDirectory removes it. On POSIX that call refuses a symlink
+            # and unlink removes it.
+            if sys.platform == "win32" and candidate.is_dir():
+                candidate.rmdir()
+            else:
                 candidate.unlink()
 
 

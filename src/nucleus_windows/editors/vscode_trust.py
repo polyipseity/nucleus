@@ -122,12 +122,12 @@ def _path_list(trust_paths_file: Path) -> tuple[str, ...]:
 def _home() -> Path:
     """Return the invoking user's profile directory.
 
-    WHY: the original read ``$HOME`` and fell back to ``$USERPROFILE``, which a
-    non-PowerShell Windows process relies on when ``HOME`` is unset.
+    WHY: it is what the original read, and ``Path.home()`` ignores it on
+    Windows, where ``ntpath`` resolves ``~`` from ``USERPROFILE``; a process that
+    leaves ``HOME`` unset reaches the same profile there.
     """
-    if sys.platform == "win32" and not os.environ.get("HOME"):
-        return Path(os.environ.get("USERPROFILE", ""))
-    return Path.home()
+    home = os.environ.get("HOME")
+    return Path(home) if home else Path.home()
 
 
 def _expand(raw: str) -> Path:

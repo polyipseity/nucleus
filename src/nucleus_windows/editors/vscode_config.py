@@ -246,10 +246,20 @@ def _same_target(link: Path, source: Path) -> bool:
     if not link.is_symlink():
         return False
     try:
-        target = link.readlink()
+        target = _link_target(link)
     except OSError:
         return False
     return str(target).casefold() == str(source).casefold()
+
+
+def _link_target(link: Path) -> Path:
+    """Return what ``link`` points at, in the plain path form the repo spells.
+
+    WHY: ``os.readlink`` reports a Windows link created from a drive path in the
+    ``\\?\`` extended-length form, which names the same file but never equals
+    the plain path a caller holds.
+    """
+    return Path(str(link.readlink()).removeprefix("\\\\?\\"))
 
 
 def _resolve_entry(repo_root: Path, user: str, entry_name: str) -> Path:

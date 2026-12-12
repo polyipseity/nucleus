@@ -249,9 +249,12 @@ def _pictures_dir(user: str) -> Path:
     WHY: the original asked ``[Environment]::GetFolderPath`` for that user's
     ``Pictures`` folder, and that call is the only place the profile of a user
     other than the invoking one is known to Windows; every other host reaches
-    the invoking user's folder through the environment's own home.
+    the invoking user's folder through the environment's own home. ``HOME`` names
+    that home, and ``Path.home()`` ignores it on Windows, where ``ntpath``
+    resolves ``~`` from ``USERPROFILE``.
     """
-    home = Path.home()
+    configured = os.environ.get("HOME")
+    home = Path(configured) if configured else Path.home()
     if home.name.casefold() != user.casefold():
         home = _PROFILES / user
     return home.joinpath(*_PICTURES)

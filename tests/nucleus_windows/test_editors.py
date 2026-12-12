@@ -785,6 +785,16 @@ def _user_dir(app_data: Path, channel: str = "Code") -> Path:
     return app_data / channel / "User"
 
 
+def _target(link: Path) -> Path:
+    """Return what ``link`` points at, without the ``\\?\`` form ``os.readlink`` reports.
+
+    WHY: a Windows link created from a drive path is read back in the Win32
+    extended-length form, which names the same file but never equals the plain
+    path the repo holds.
+    """
+    return Path(str(link.readlink()).removeprefix("\\\\?\\"))
+
+
 def _icacls_and_reg(
     monkeypatch: pytest.MonkeyPatch,
     *,
@@ -860,13 +870,13 @@ def test_vscode_config_links_every_managed_item(
     vscode_config.sync_vscode_config(repo_root=repo, enabled=True, username="me")
     for channel in ("Code", "Code - Insiders"):
         user_dir = _user_dir(app_data, channel)
-        assert (user_dir / "keybindings.json").readlink() == (
+        assert _target(user_dir / "keybindings.json") == (
             source / "keybindings.Windows.json"
         )
-        assert (user_dir / "settings.json").readlink() == source / "settings.json"
-        assert (user_dir / "snippets").readlink() == source / "snippets"
+        assert _target(user_dir / "settings.json") == source / "settings.json"
+        assert _target(user_dir / "snippets") == source / "snippets"
         memories = user_dir / "globalStorage/github.copilot-chat/memory-tool/memories"
-        assert memories.readlink() == source / "copilot-memories"
+        assert _target(memories) == source / "copilot-memories"
     lines = capsys.readouterr().out.splitlines()
     assert len(lines) == 2 * (len(vscode_config._MANAGED_FILES) + 4 + 1)
     assert lines[0] == (
@@ -887,7 +897,7 @@ def test_vscode_config_correct_symlink_is_a_noop(
     user_dir.mkdir(parents=True)
     (user_dir / "settings.json").symlink_to(source / "settings.json")
     vscode_config.sync_vscode_config(repo_root=repo, enabled=True, username="me")
-    assert (user_dir / "settings.json").readlink() == source / "settings.json"
+    assert _target(user_dir / "settings.json") == source / "settings.json"
     assert str(user_dir / "settings.json") not in capsys.readouterr().out
 
 
@@ -902,7 +912,19 @@ def test_vscode_config_replaces_a_wrong_symlink(
     user_dir.mkdir(parents=True)
     (user_dir / "tasks.json").symlink_to(tmp_path / "old-tasks.json")
     vscode_config.sync_vscode_config(repo_root=repo, enabled=True, username="me")
-    assert (user_dir / "tasks.json").readlink() == source / "tasks.json"
+    assert _target(user_dir / "tasks.json") == source / "tasks.json"
+
+
+def test_a_windows_extended_length_target_is_the_same_link(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A target read back in the ``\\?\`` form is the plain path the repo holds."""
+    source = tmp_path / "settings.json"
+    source.write_text("{}", encoding="utf-8")
+    link = tmp_path / "link.json"
+    link.symlink_to(source)
+    monkeypatch.setattr(type(link), "readlink", lambda _link: Path(f"\\\\?\\{source}"))
+    assert vscode_config._same_target(link, source)
 
 
 def test_vscode_config_real_file_reports_and_stops(
