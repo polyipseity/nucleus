@@ -11,6 +11,9 @@ from nucleus.core import process, symlinks
 """Public API of this test module (empty)."""
 __all__ = ()
 
+r"""The prefix Windows puts on a link target it made from a drive path."""
+_EXTENDED_LENGTH = "\\\\?\\"
+
 
 def _resolved(link: Path) -> Path:
     """Return what ``link`` points at, resolved.
@@ -810,11 +813,17 @@ def test_remove_stale_links_reads_a_windows_extended_length_target(
     stale.symlink_to(source / "skills")
     reported: list[str] = []
     real_readlink = Path.readlink
-    monkeypatch.setattr(
-        Path,
-        "readlink",
-        lambda link: Path(f"\\\\?\\{real_readlink(link)}"),
-    )
+
+    def extended(link: Path) -> Path:
+        r"""Return what ``link`` stores in the ``\\?\`` form Windows reports."""
+        target = str(real_readlink(link))
+        # WHY the guard: Windows already answers in this form, so prefixing it
+        # again would name a different path than the sweep compares against.
+        return Path(
+            target if target.startswith(_EXTENDED_LENGTH) else _EXTENDED_LENGTH + target
+        )
+
+    monkeypatch.setattr(Path, "readlink", extended)
 
     symlinks.remove_stale_links(
         "agents",
