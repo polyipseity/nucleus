@@ -35,12 +35,15 @@ posix_double = pytest.mark.skipif(
 
 """A test that asserts on the live running state of a guest.
 
-WHY: ``nucleus_vm.manifest.running_ids`` answers ``()`` for every platform other
-than Darwin and Linux, because Windows has no running probe; every guest reads as
-stopped there, so a state assertion cannot discriminate.
+WHY macOS only: ``nucleus_vm.manifest.running_ids`` asks Tart and then UTM on
+macOS, libvirt on Linux, and nothing on Windows. Every caller here seeds
+``TART_JSON``, ``TART_TABLE``, or ``UTM_ROWS``, which only the macOS probe reads,
+so on Linux every guest would read as stopped and the assertion would prove
+nothing. The libvirt probe is covered by ``test_inject``.
 """
 running_probe = pytest.mark.skipif(
-    sys.platform == "win32", reason="Windows has no running-state probe"
+    sys.platform != "darwin",
+    reason="the live running probe asks tart and utmctl, which only macOS has",
 )
 
 """The manifest both fixtures render: one VM per backend plus a disabled guest."""
