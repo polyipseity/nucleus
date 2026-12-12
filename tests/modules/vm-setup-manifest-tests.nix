@@ -71,8 +71,8 @@ let
   # Phase 2: VM sizes are suffixed strings (kB/MB/GB/TB and kiB/MiB/GiB/TiB)
   # ---------------------------------------------------------------------------
   # The Nix parser (src/modules/lib/size.nix) is the reference implementation;
-  # src/platforms/Windows/modules/SizeStrings.ps1 must accept and reject exactly
-  # the same inputs.  Grammar parity is enforced textually by
+  # src/nucleus_windows/size.py and src/nucleus_vm/sizes.py must accept and
+  # reject exactly the same inputs.  Grammar parity is enforced textually by
   # test_size_grammar_parity_across_implementations; functional
   # acceptance/rejection is pinned on the reference parser below.
   size = import ../../src/modules/lib/size.nix;
@@ -146,7 +146,8 @@ let
     " GB"
     "8MBK"
   ];
-  size_ps_text = builtins.readFile ../../src/platforms/Windows/modules/SizeStrings.ps1;
+  size_py_text = builtins.readFile ../../src/nucleus_windows/size.py;
+  sizes_py_text = builtins.readFile ../../src/nucleus_vm/sizes.py;
   vms_schema_text = builtins.readFile ../../src/modules/vms/VMs.schema.json;
 
   test_size_parser_accepts = assert' (builtins.all (f: size.parse f.input == f.bytes)
@@ -167,17 +168,18 @@ let
       )
       "size.ceilMib must round UP so allocated memory never under-allocates (8GB -> 7630 MiB, not 7629)";
 
-  # Grammar parity: both parsers plus the schema must support the same
+  # Grammar parity: every parser plus the schema must support the same
   # canonical prefix set.  Textual hasInfix keeps the gate language-agnostic
   # (each implementation escapes its own regex metacharacters).
   test_size_grammar_parity_across_implementations =
     assert'
       (
         builtins.all (p: lib.hasInfix p (builtins.readFile ../../src/modules/lib/size.nix)) sizePrefixes
-        && builtins.all (p: lib.hasInfix p size_ps_text) sizePrefixes
+        && builtins.all (p: lib.hasInfix p size_py_text) sizePrefixes
+        && builtins.all (p: lib.hasInfix p sizes_py_text) sizePrefixes
         && builtins.all (p: lib.hasInfix p vms_schema_text) sizePrefixes
       )
-      "size.nix, SizeStrings.ps1 and VMs.schema.json must all support the same canonical prefix set (kB MB GB TB kiB MiB GiB TiB)";
+      "size.nix, size.py, sizes.py and VMs.schema.json must all support the same canonical prefix set (kB MB GB TB kiB MiB GiB TiB)";
 
   # The schema must declare the identical suffixed-size pattern for ram,
   # diskSize and minImageSize (3 occurrences -> 4 splitString parts).
@@ -737,37 +739,15 @@ let
     in
     assert' (builtins.all (r: r == null) results) "Packer template file existence check failed";
 
-  # VM setup templates must exist.
+  # Start and stop are Python: src/nucleus_vm/lifecycle.py, covered by
+  # tests/nucleus_vm/test_lifecycle.py. What this directory still holds is the
+  # README template that src/nucleus_vm/context.py renders into the VM dir.
   test_vm_templates_exist =
     let
       checks = [
         {
           cond = builtins.pathExists ../../src/vms/templates/README.md;
           msg = "src/vms/templates/README.md must exist";
-        }
-        {
-          cond = builtins.pathExists ../../src/vms/templates/start-posix.sh;
-          msg = "src/vms/templates/start-posix.sh must exist";
-        }
-        {
-          cond = builtins.pathExists ../../src/vms/templates/start-windows.ps1;
-          msg = "src/vms/templates/start-windows.ps1 must exist";
-        }
-        {
-          cond = builtins.pathExists ../../src/vms/templates/start-windows-host.sh;
-          msg = "src/vms/templates/start-windows-host.sh must exist";
-        }
-        {
-          cond = builtins.pathExists ../../src/vms/templates/start-host.ps1;
-          msg = "src/vms/templates/start-host.ps1 must exist";
-        }
-        {
-          cond = builtins.pathExists ../../src/vms/templates/stop-posix.sh;
-          msg = "src/vms/templates/stop-posix.sh must exist";
-        }
-        {
-          cond = builtins.pathExists ../../src/vms/templates/stop-host.ps1;
-          msg = "src/vms/templates/stop-host.ps1 must exist";
         }
       ];
       results = builtins.map (c: assert' c.cond c.msg) checks;
