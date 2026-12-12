@@ -298,8 +298,13 @@ def test_adb_keys_pushes_the_pubkey_in_recovery(
     )
 
 
-def test_adb_keys_refuses_an_unauthorized_guest(tmp_path: Path, seams: Seams) -> None:
+def test_adb_keys_refuses_an_unauthorized_guest(
+    tmp_path: Path, seams: Seams, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """An unauthorized guest names both ways to authorize it."""
+    # WHY: the key install reads the host public key before the guest state, so an
+    # unpinned HOME reports the missing key instead of the guest's refusal.
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
     with _vm(tmp_path) as resolved:
         seams.states[0] = "unauthorized"
         with pytest.raises(console.VmError, match="ADB unauthorized"):
