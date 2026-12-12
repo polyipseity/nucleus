@@ -2,8 +2,8 @@
 
 This directory is nearly empty by design. Every user-facing `nucleus-*` command is a
 Python package under `src/`, and the flake builds it as `nucleus-<name>`. What remains
-here is bootstrap, payload that bootstrap installs before a checkout can run Python,
-and two analyzer settings files.
+here is the bootstrap pair, `apply.sh`, the payload bootstrap needs before a checkout
+can run Python, two analyzer settings files, and the pre-commit hook helper.
 
 ## What is here
 
@@ -11,7 +11,7 @@ and two analyzer settings files.
 |------|----------------------|
 | `bootstrap.sh` | Bootstraps a machine that has no Nix and no managed interpreter yet. |
 | `bootstrap.ps1` | The Windows twin of `bootstrap.sh`. |
-| `bootstrap-versions.env` | Tool version pins read by both bootstrap files. A data file, not an entry point. |
+| `bootstrap.env` | Tool version pins read by `src/nucleus_bootstrap/`. A data file, not an entry point. |
 | `apply.sh` | The POSIX entry point `nucleus-apply` wraps. |
 | `check-PSScriptAnalyzerSettings.psd1` | Settings consumed by `nucleus check pwsh`. |
 | `test-PSScriptAnalyzerSettings.psd1` | Settings consumed by the test runner's lint step. |
@@ -55,12 +55,13 @@ Do not reach for a shell wrapper to do this.
 
 | | `scripts/` (here) | `src/scripts/` |
 |--|-------------------|----------------|
-| Who runs it | A machine that is being bootstrapped, and `nucleus-apply` | Nix activation, systemd/launchd, internal callers |
-| Layout | Flat at repo root | Subdirs by domain (`services/`, `lib/`, `checks/`, …) |
+| Who runs it | A machine that is being bootstrapped, and `nucleus-apply` | Nix activation, launchd/systemd units, the harness bridge |
+| Layout | Flat at repo root | Grouped by the consumer that runs it |
 
-Payload that activation or a long-running service needs lives under `src/scripts/`.
-Dev tooling that is not a user-facing command also lives there, for example the
-completion generator at `src/nucleus_check/completions/generate.py`.
+Payload that runs as a file lives under `src/scripts/`: the shims, the shell profile
+templates, single-file helpers, and the harness-bridge data. Everything a command can
+import is a Python package in `src/nucleus_*/`, for example the completion generator at
+`src/nucleus_check/completions/generate.py`.
 
 ## Cross-links
 
