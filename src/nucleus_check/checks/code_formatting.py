@@ -529,7 +529,13 @@ def _each_tool(context: StepContext, paths: tuple[str, ...]) -> int:
                     report.print_step_message(context, phase.inapplicable)
                     inapplicable += 1
                 continue
-            code = _run_phase(context, phase, files)
+            try:
+                code = _run_phase(context, phase, files)
+            except FileNotFoundError as cause:
+                report.print_step_error(
+                    context, f"{cause.filename} is required but was not found in PATH"
+                )
+                return 1
             if code != 0:
                 return code
     except TreeError as error:
