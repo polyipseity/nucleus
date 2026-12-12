@@ -320,9 +320,17 @@ def test_expire_keeps_an_archive_inside_the_window(
     ),
 )
 def test_a_count_flag_fails_in_both_forms(
-    capsys: pytest.CaptureFixture[str], logs_dir: Path, flag: str, args: list[str]
+    capsys: pytest.CaptureFixture[str],
+    repo: Path,
+    logs_dir: Path,
+    flag: str,
+    args: list[str],
 ) -> None:
-    """``--dry-run`` cannot accept a value the real run refuses."""
+    """``--dry-run`` cannot accept a value the real run refuses.
+
+    The checkout is pinned so the only line stderr carries is the usage error; an
+    unresolvable one warns about each default it fell back to first.
+    """
     assert _invoke(args) == 1
     captured = capsys.readouterr()
     assert captured.out == ""
@@ -332,9 +340,14 @@ def test_a_count_flag_fails_in_both_forms(
 def test_rotate_reports_a_path_that_vanishes(
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
+    repo: Path,
     logs_dir: Path,
 ) -> None:
-    """A log that disappears between the walk and the stat is one error line."""
+    """A log that disappears between the walk and the stat is one error line.
+
+    With the checkout pinned, the defaults come from the schema and the walk is
+    the only thing that fails, so stderr holds that one line and nothing else.
+    """
     vanished = logs_dir / "app.log"
     monkeypatch.setattr(
         rotation, "_rotation_candidates", lambda _directory: iter((vanished,))
