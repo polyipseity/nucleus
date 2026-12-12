@@ -175,13 +175,16 @@ fi
 store_model_in_db="$(python3 -c "
 import sys, yaml
 cfg = yaml.safe_load(open(sys.argv[1]))
-print((cfg.get('general_settings') or {}).get('store_model_in_db', 'MISSING'))
+print((cfg.get('general_settings') or {}).get('store_model_in_db', 'ABSENT'))
 " "$CONFIG_YML")"
-# Task 9 blocker: DATABASE_URL/secret wiring is not present yet; keep DB mode off.
-if [ "$store_model_in_db" = "False" ] || [ "$store_model_in_db" = "false" ]; then
-  assert_pass "general_settings.store_model_in_db is false until DB wiring lands"
+# Models stay declarative in config.yml; DATABASE_URL is wired for virtual keys and
+# spend tracking only. litellm 1.109.0 proxy_server.py:5946 enables DB model storage
+# only on a literal True ("general_settings.get(..., False) is True"), so an absent
+# key and an explicit false both leave it off. Absence is the shape the config ships.
+if [ "$store_model_in_db" = "ABSENT" ] || [ "$store_model_in_db" = "False" ] || [ "$store_model_in_db" = "false" ]; then
+  assert_pass "general_settings leaves DB model storage off"
 else
-  assert_fail "general_settings.store_model_in_db is false until DB wiring lands" "got [$store_model_in_db]"
+  assert_fail "general_settings leaves DB model storage off" "got [$store_model_in_db]"
 fi
 
 finish_tests
