@@ -212,7 +212,9 @@ def _link_superpowers(args: tuple[str, ...], printer: Printer) -> int:
     (source_text,) = _arguments(args, 1)
     source = Path(source_text)
     target = roots.user_root(current_host()).joinpath(*_SUPERPOWERS)
-    if target.is_symlink() and str(target.readlink()) == str(source):
+    # WHY the resolve: Windows reports a link's absolute target in its
+    # extended-length form, so the stored text never equals the source there.
+    if target.is_symlink() and target.resolve() == source.resolve():
         printer.say("superpowers symlink already converged; skipping")
         return 0
     if target.exists() and not target.is_symlink():
@@ -247,7 +249,8 @@ def _link_superpowers_opencode(args: tuple[str, ...], printer: Printer) -> int:
         fs.ensure_dir(directory)
         printer.say(f"created {directory}")
     if link.is_symlink():
-        if str(link.readlink()) != str(plugin):
+        # WHY the resolve: see ``_link_superpowers``.
+        if link.resolve() != plugin.resolve():
             unprotect_symlink(printer.command, link)
             link.unlink()
     elif link.exists():
@@ -320,7 +323,8 @@ def _link_superpowers_extension(printer: Printer, link: Path) -> None:
     """
     source = roots.user_root(current_host()).joinpath(*_SUPERPOWERS, *_SUPERPOWERS_PI)
     if link.is_symlink():
-        if str(link.readlink()) != str(source):
+        # WHY the resolve: see ``_link_superpowers``.
+        if link.resolve() != source.resolve():
             unprotect_symlink(printer.command, link)
             link.unlink()
     elif link.exists():

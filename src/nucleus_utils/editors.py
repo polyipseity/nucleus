@@ -607,7 +607,9 @@ def _converge_extension_dir(label: str, source: Path, directory: Path) -> None:
     for extension in _source_extensions(source):
         link = directory / extension.name
         if link.is_symlink():
-            if str(link.readlink()) == str(extension):
+            # WHY the resolve: the store path is reported in the extended-length
+            # form on Windows, so a converged link never matched the source there.
+            if link.resolve() == extension.resolve():
                 continue
             # A wrong target (for example after a store upgrade) is replaced.
             unprotect_symlink(label, link)
