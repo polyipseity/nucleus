@@ -126,8 +126,12 @@ jobs:
           # WHY ./src: the flake lives at src/flake.nix and the repository root
           # has none, so a bare `nix flake archive` fails with "not part of a
           # flake". Capturing the output first keeps that error visible instead
-          # of letting the pipeline report only an exit code.
-          archive="$(nix flake archive --json ./src)"
+          # of letting the pipeline report only an exit code. WHY the `path:`
+          # scheme: resolving the flake as a git input re-derives its narHash
+          # from the checkout, and a shallow CI clone derives a different one
+          # than the lock recorded, which failed every run with "mismatch in
+          # field 'narHash'". A path input carries no such lock entry.
+          archive="$(nix flake archive --json path:./src)"
           jq -r '.inputs | .. | objects | select(.path? != null) | .path' <<<"${archive}" | while read -r p; do
             [ -n "$p" ] || continue
             nix-store --verify-path "$p" || {
