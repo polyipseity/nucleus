@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from nucleus.core.command import command_argv
 from nucleus_gc import console, context, logs, options
 
 """Public API of this test module (empty)."""
@@ -62,11 +63,11 @@ def test_user_scope_rotates_and_expires(
     """With one log root only the user scope runs, with the schema defaults."""
     monkeypatch.setenv("NUCLEUS_LOG_DIR", str(checkout / "logs"))
     monkeypatch.setenv("NUCLEUS_SYSTEM_LOG_DIR", str(checkout / "logs"))
-    monkeypatch.setenv("NUCLEUS_LOGS_BIN", "/stub/logs")
     assert logs.rotate_and_expire(checkout, options.Options()) == 0
     assert calls == [
-        (
-            "/stub/logs",
+        command_argv(
+            checkout / "src",
+            "logs",
             "rotate",
             "--scope",
             "user",
@@ -77,7 +78,9 @@ def test_user_scope_rotates_and_expires(
             "--compress",
             "true",
         ),
-        ("/stub/logs", "expire", "--scope", "user", "--expiry", "7d"),
+        command_argv(
+            checkout / "src", "logs", "expire", "--scope", "user", "--expiry", "7d"
+        ),
     ]
 
 
@@ -87,7 +90,6 @@ def test_flags_override_the_schema_defaults(
     """Explicit flags and the log expiry variable reach the child."""
     monkeypatch.setenv("NUCLEUS_LOG_DIR", str(checkout / "logs"))
     monkeypatch.setenv("NUCLEUS_SYSTEM_LOG_DIR", str(checkout / "logs"))
-    monkeypatch.setenv("NUCLEUS_LOGS_BIN", "/stub/logs")
     monkeypatch.setenv("NUCLEUS_LOG_EXPIRY", "3d")
     flags = options.parse(
         ("--log-max-size", "2048", "--log-max-files", "9", "--log-compress", "false")
@@ -101,7 +103,9 @@ def test_flags_override_the_schema_defaults(
         "--compress",
         "false",
     )
-    assert calls[1] == ("/stub/logs", "expire", "--scope", "user", "--expiry", "3d")
+    assert calls[1] == command_argv(
+        checkout / "src", "logs", "expire", "--scope", "user", "--expiry", "3d"
+    )
 
 
 def test_system_scope_runs_when_writable(
@@ -110,11 +114,10 @@ def test_system_scope_runs_when_writable(
     """A writable SYSTEM root rotates in place, without escalation."""
     monkeypatch.setenv("NUCLEUS_LOG_DIR", str(checkout / "user-logs"))
     monkeypatch.setenv("NUCLEUS_SYSTEM_LOG_DIR", str(checkout / "system-logs"))
-    monkeypatch.setenv("NUCLEUS_LOGS_BIN", "/stub/logs")
     monkeypatch.setattr(logs.os, "access", lambda _path, _mode: True)
     assert logs.rotate_and_expire(checkout, options.Options()) == 0
-    assert [call[1] for call in calls] == ["rotate", "expire", "rotate", "expire"]
-    assert calls[2][3] == "system"
+    assert [call[5] for call in calls] == ["rotate", "expire", "rotate", "expire"]
+    assert calls[2][7] == "system"
 
 
 def test_unwritable_system_scope_escalates(
@@ -126,22 +129,28 @@ def test_unwritable_system_scope_escalates(
     """An unwritable SYSTEM root is rotated by the helper under sudo."""
     monkeypatch.setenv("NUCLEUS_LOG_DIR", str(checkout / "user-logs"))
     monkeypatch.setenv("NUCLEUS_SYSTEM_LOG_DIR", str(checkout / "system-logs"))
-    monkeypatch.setenv("NUCLEUS_LOGS_BIN", "/stub/logs")
     monkeypatch.setattr(logs.os, "access", lambda _path, _mode: False)
     monkeypatch.setattr(logs.shutil, "which", lambda _name: "/usr/bin/sudo")
     monkeypatch.setattr(context, "is_root", lambda: False)
     assert logs.rotate_and_expire(checkout, options.Options()) == 0
     assert "escalating to root" in capsys.readouterr().out
-    escalated = calls[-1]
-    assert escalated[:4] == (
+    assert calls[-1] == (
         "sudo",
-        "env",
-        f"NUCLEUS_REPO_ROOT={checkout}",
-        "NUCLEUS_LOG_EXPIRY=7d",
-    )
-    assert escalated[-2:] == (
-        str(checkout / "src" / "scripts" / "services" / "log-gc.sh"),
-        "system",
+        *command_argv(
+            checkout / "src",
+            "logs",
+            "gc",
+            "--scope",
+            "system",
+            "--max-size",
+            "10000000",
+            "--max-files",
+            "4",
+            "--compress",
+            "true",
+            "--expiry",
+            "7d",
+        ),
     )
 
 
@@ -154,7 +163,6 @@ def test_unwritable_system_scope_without_sudo_warns(
     """Without an escalation path the SYSTEM scope is skipped with a warning."""
     monkeypatch.setenv("NUCLEUS_LOG_DIR", str(checkout / "user-logs"))
     monkeypatch.setenv("NUCLEUS_SYSTEM_LOG_DIR", str(checkout / "system-logs"))
-    monkeypatch.setenv("NUCLEUS_LOGS_BIN", "/stub/logs")
     monkeypatch.setattr(logs.os, "access", lambda _path, _mode: False)
     monkeypatch.setattr(logs.shutil, "which", lambda _name: None)
     assert logs.rotate_and_expire(checkout, options.Options()) == 0
@@ -168,7 +176,6 @@ def test_last_failure_is_returned(
     """The step reports the last failing child, as the shell's accumulator did."""
     monkeypatch.setenv("NUCLEUS_LOG_DIR", str(checkout / "logs"))
     monkeypatch.setenv("NUCLEUS_SYSTEM_LOG_DIR", str(checkout / "logs"))
-    monkeypatch.setenv("NUCLEUS_LOGS_BIN", "/stub/logs")
     statuses = iter((2, 3))
 
     def forward(argv: tuple[str, ...], **_options: object) -> int:

@@ -35,7 +35,6 @@ def _clean_environment(
         "NUCLEUS_GC_SYSTEM_GENERATIONS_KEEP",
         "NUCLEUS_GC_USER_ONLY",
         "NUCLEUS_HOST",
-        "NUCLEUS_LOGS_BIN",
         "NUCLEUS_LOG_DIR",
         "NUCLEUS_NIX_COLLECT_GARBAGE_BIN",
         "NUCLEUS_SYSTEM_LOG_DIR",
