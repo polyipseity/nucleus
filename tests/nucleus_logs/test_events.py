@@ -395,8 +395,11 @@ def test_stats_counts_events_bytes_and_archives(
 ) -> None:
     """The text table reports one row per live log, never per archive."""
     text = '{"ts":"2024-01-01T00:00:00Z"}\n{"ts":"2024-02-01T00:00:00Z"}\n'
-    (logs_dir / "app.log").write_text(text, encoding="utf-8")
-    (logs_dir / "app.1.log").write_text("{}\n", encoding="utf-8")
+    # WHY bytes: the counter reports the file size, and a text write turns each
+    # newline into two bytes on Windows, which would grow the file behind the
+    # assertion rather than prove the count.
+    (logs_dir / "app.log").write_bytes(text.encode("utf-8"))
+    (logs_dir / "app.1.log").write_bytes(b"{}\n")
     assert _invoke(["stats"]) == 0
     out = capsys.readouterr().out.splitlines()
     assert out[0] == "log\tevents\tbytes\tarchives\tlast_ts"
@@ -408,7 +411,9 @@ def test_stats_json_reports_numbers_and_a_null_timestamp(
 ) -> None:
     """The JSON form carries counters as numbers and an absent timestamp as null."""
     text = '{"id":"one"}\n'
-    (logs_dir / "app.log").write_text(text, encoding="utf-8")
+    # WHY bytes: the counter reports the file size, so the fixture must hold the
+    # same bytes on every host rather than a platform newline translation.
+    (logs_dir / "app.log").write_bytes(text.encode("utf-8"))
     assert _invoke(["stats", "--json"]) == 0
     payload = json.loads(capsys.readouterr().out)
     assert payload == [

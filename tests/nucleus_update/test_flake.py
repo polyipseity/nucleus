@@ -1,17 +1,29 @@
 """The default action: the age guard, the pinned bump, and the SOPS rewrap."""
 
 import json
+import re
 import sys
 import time
 from pathlib import Path
 
 import pytest
 
+from nucleus.core import process
 from nucleus_update import console, context, flake, usage
 from tests.nucleus_update.conftest import Runner
 
 """Public API of this test module (empty)."""
 __all__ = ()
+
+"""The lockfile every guard reads, relative to the checkout."""
+_LOCK = Path("src") / "flake.lock"
+
+"""The program file a probe and a spawn name for sops on this host.
+
+WHY: a Windows tool file is ``sops.exe``, and the message that names a missing
+one, the probe, and every recorded argv must agree with the spawn.
+"""
+_SOPS = process.executable("sops")
 
 
 def _lock(*, revision: str = "old", modified: int = 0) -> str:
@@ -77,7 +89,7 @@ def test_unreadable_lock_stops_the_guard(repo: Path, runner: Runner) -> None:
     with pytest.raises(console.UpdateError) as raised:
         flake.run(repo, [])
     assert "cannot read" in str(raised.value)
-    assert "src/flake.lock" in str(raised.value)
+    assert str(repo / _LOCK) in str(raised.value)
     assert raised.value.code == 1
     assert runner.calls == []
 
@@ -88,7 +100,7 @@ def test_malformed_lock_stops_the_guard(repo: Path, runner: Runner) -> None:
     with pytest.raises(console.UpdateError) as raised:
         flake.run(repo, [])
     assert "invalid JSON" in str(raised.value)
-    assert "src/flake.lock" in str(raised.value)
+    assert str(repo / _LOCK) in str(raised.value)
     assert raised.value.code == 1
     assert runner.calls == []
 
@@ -108,7 +120,7 @@ def test_lock_without_a_timestamp_stops_the_guard(repo: Path, runner: Runner) ->
     with pytest.raises(console.UpdateError) as raised:
         flake.run(repo, [])
     assert "lastModified" in str(raised.value)
-    assert "src/flake.lock" in str(raised.value)
+    assert str(repo / _LOCK) in str(raised.value)
     assert runner.calls == []
 
 
@@ -270,10 +282,10 @@ def test_sops_rewraps_secrets_and_wallpapers(
     wallpaper.parent.mkdir(parents=True)
     wallpaper.write_text("encrypted\n")
     assert flake.run(repo, ["--no-flake"]) == 0
-    calls = [call for call in runner.calls if call[0] == "sops"]
+    calls = [call for call in runner.calls if call[0] == _SOPS]
     assert calls == [
         (
-            "sops",
+            _SOPS,
             "--config",
             str(repo / ".sops.yaml"),
             "updatekeys",
@@ -281,7 +293,7 @@ def test_sops_rewraps_secrets_and_wallpapers(
             str(secrets),
         ),
         (
-            "sops",
+            _SOPS,
             "--config",
             str(repo / ".sops.yaml"),
             "updatekeys",
@@ -300,7 +312,7 @@ def test_sops_failure_keeps_the_child_status(
     secret.parent.mkdir(parents=True)
     secret.write_text("secret\n")
     runner.answer(
-        "sops",
+        _SOPS,
         "--config",
         str(repo / ".sops.yaml"),
         "updatekeys",
@@ -352,7 +364,7 @@ def test_missing_sops_stops_before_any_rewrap(
     secret.parent.mkdir(parents=True)
     secret.write_text("secret\n")
     monkeypatch.setattr(context.shutil, "which", lambda name: None)
-    with pytest.raises(console.UpdateError, match="sops is required"):
+    with pytest.raises(console.UpdateError, match=re.escape(f"{_SOPS} is required")):
         flake.run(repo, ["--no-flake"])
     assert runner.calls == []
     assert flake.run(repo, ["--no-flake", "--no-sops"]) == 0

@@ -26,6 +26,21 @@ def _invoke(args: list[str]) -> int:
     return cli.main(Invocation("logs", tuple(args), frozenset(), {}))
 
 
+def _missing_error(path: Path) -> str:
+    """Return the message ``stat`` raises for the absent ``path`` on this host.
+
+    WHY the host's own text: POSIX renders this failure as ``[Errno 2] No such
+    file or directory`` and Windows as ``[WinError 2] The system cannot find the
+    file specified``, so the expected line comes from the same call rather than
+    from one host's spelling.
+    """
+    try:
+        path.stat()
+    except OSError as error:
+        return str(error)
+    raise AssertionError(f"'{path}' exists")
+
+
 @pytest.fixture
 def gzip_calls(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, ...]]:
     """Record every gzip child and move the archive to its compressed name."""
@@ -354,8 +369,7 @@ def test_rotate_reports_a_path_that_vanishes(
     )
     assert _invoke(["rotate", "--max-size", "1024"]) == 1
     assert capsys.readouterr().err == (
-        f"logs: error: failed to inspect '{vanished}': [Errno 2] No such file "
-        f"or directory: '{vanished}'\n"
+        f"logs: error: failed to inspect '{vanished}': {_missing_error(vanished)}\n"
     )
 
 
@@ -371,8 +385,7 @@ def test_expire_reports_a_path_that_vanishes(
     )
     assert _invoke(["expire", "--expiry", "7d"]) == 1
     assert capsys.readouterr().err == (
-        f"logs: error: failed to inspect '{vanished}': [Errno 2] No such file "
-        f"or directory: '{vanished}'\n"
+        f"logs: error: failed to inspect '{vanished}': {_missing_error(vanished)}\n"
     )
 
 

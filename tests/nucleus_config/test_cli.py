@@ -1,6 +1,7 @@
 """Tests for the config dispatcher: subcommands, flags, output, and exit codes."""
 
 import json
+import sys
 from collections.abc import Callable
 from pathlib import Path
 
@@ -12,6 +13,11 @@ from nucleus_config import cli, defaults, store
 
 """Public API of this test module (empty)."""
 __all__ = ()
+
+"""POSIX permission bits do not exist on Windows, where ``st_mode`` is synthetic."""
+_requires_posix_modes = pytest.mark.skipif(
+    sys.platform == "win32", reason="POSIX permission bits do not exist on Windows"
+)
 
 """The flat document a host with no config file lists."""
 LIST_TEXT = (
@@ -360,6 +366,7 @@ def test_set_refuses_a_non_object_document(
     assert config_file.read_text(encoding="utf-8") == document
 
 
+@_requires_posix_modes
 def test_get_reports_an_unreadable_file(
     capsys: pytest.CaptureFixture[str], config_file: Path
 ) -> None:
@@ -373,6 +380,7 @@ def test_get_reports_an_unreadable_file(
     config_file.chmod(0o644)
 
 
+@_requires_posix_modes
 def test_unsearchable_parent_fails_instead_of_reading_defaults(
     capsys: pytest.CaptureFixture[str], config_file: Path
 ) -> None:

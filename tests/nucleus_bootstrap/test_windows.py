@@ -279,7 +279,9 @@ def test_github_path_gets_the_candidate_directories(
         for line in lines
     )
     assert any(line.endswith("uv") for line in lines)
-    assert lines[-1] == "C:/venv/Scripts"
+    # WHY the host's spelling: the step writes the ``Path`` it was given, which
+    # reads with backslashes on Windows and forward slashes on POSIX.
+    assert lines[-1] == str(Path("C:/venv/Scripts"))
 
 
 def test_refresh_path_reads_machine_and_user_values(

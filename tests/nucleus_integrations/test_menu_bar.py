@@ -255,7 +255,10 @@ def test_a_json_file_key_expands_the_home_shortcut(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A ``~`` path is the user's home, never a directory named after the tilde."""
+    # WHY both spellings: ``expanduser`` reads ``HOME`` on POSIX and
+    # ``USERPROFILE`` on Windows, so one alone expands nothing there.
     monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
     entry = _json_entry(
         tmp_path / "unused",
         visible=False,

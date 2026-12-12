@@ -1,6 +1,7 @@
 """Tests for the Nix store children: collection, generation expiry, deduplication."""
 
 import os
+import sys
 import time
 from pathlib import Path
 
@@ -12,6 +13,18 @@ from nucleus_gc import console, nixgc
 
 """Public API of this test module (empty)."""
 __all__ = ()
+
+"""A test of the bounded Nix collection, which only a POSIX host can run.
+
+WHY: the double is a ``#!/bin/sh`` script, the child leads its own process group,
+and the deadline stops it with a group signal. Windows has none of the three, and
+it has no Nix store to collect, so the supervision it would exercise cannot exist
+there.
+"""
+_nix_gc = pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="nix-collect-garbage and the process-group supervision are POSIX-only",
+)
 
 
 def _completed(argv: tuple[str, ...], status: int = 0) -> process.Completed:
@@ -27,6 +40,7 @@ def _stub(directory: Path, name: str, body: str) -> Path:
     return path
 
 
+@_nix_gc
 def test_collect_garbage_passes_output_through(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -49,6 +63,7 @@ def test_collect_garbage_passes_output_through(
     ]
 
 
+@_nix_gc
 def test_collect_garbage_exits_with_the_child_status(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -58,6 +73,7 @@ def test_collect_garbage_exits_with_the_child_status(
     assert nixgc.collect_garbage("7d") == 3
 
 
+@_nix_gc
 def test_collect_garbage_reports_the_lock_wait(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -74,6 +90,7 @@ def test_collect_garbage_reports_the_lock_wait(
     assert "waiting for the Nix garbage collector lock (elapsed " in out
 
 
+@_nix_gc
 def test_collect_garbage_enforces_the_deadline(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -97,6 +114,7 @@ def test_collect_garbage_enforces_the_deadline(
         os.kill(child, 0)
 
 
+@_nix_gc
 def test_collect_garbage_stops_a_child_that_never_spoke(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -118,6 +136,7 @@ def test_collect_garbage_stops_a_child_that_never_spoke(
         os.kill(child, 0)
 
 
+@_nix_gc
 def test_collect_garbage_zero_deadline_waits_for_the_child(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -130,6 +149,7 @@ def test_collect_garbage_zero_deadline_waits_for_the_child(
     assert time.monotonic() - started >= 0.9
 
 
+@_nix_gc
 def test_collect_garbage_reassembles_a_split_line(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -144,6 +164,7 @@ def test_collect_garbage_reassembles_a_split_line(
     assert "waiting for the big garbage collector lock" in capsys.readouterr().out
 
 
+@_nix_gc
 def test_collect_garbage_stops_progress_after_finding_roots(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -162,6 +183,7 @@ def test_collect_garbage_stops_progress_after_finding_roots(
     assert "waiting for the Nix garbage collector lock (elapsed" not in out
 
 
+@_nix_gc
 def test_collect_garbage_honours_the_binary_seam(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

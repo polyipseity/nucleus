@@ -47,6 +47,12 @@ class HarnessBridgePromptsTests(unittest.TestCase):
         self.assertLess(out.index("newer"), out.index("older"))
         self.assertIn("Sent history unavailable", out)
 
+    # WHY skip on Windows: the clipboard double is a POSIX shell script, which
+    # Windows cannot execute, so the copy would report the clipboard unavailable
+    # and the assertion would fail on the double rather than on the plugin.
+    @unittest.skipIf(
+        sys.platform == "win32", reason="the clipboard double is a POSIX shell script"
+    )
     def test_prompts_index_copies_selected_prompt(self):
         self.write_queue("100-a.json", "older", 100)
         self.write_queue("200-b.json", "newer", 200)

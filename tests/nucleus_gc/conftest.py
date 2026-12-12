@@ -72,10 +72,18 @@ def repo(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
 
 @pytest.fixture
 def home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
-    """Point ``HOME`` and every cache root at the temporary directory."""
+    """Point the home and every platform cache root at the temporary directory.
+
+    WHY ``USERPROFILE``: ``pathlib`` resolves ``~`` from ``HOME`` on POSIX but
+    from ``USERPROFILE`` on Windows, so one without the other redirected nothing
+    on the Windows runner and every step read the real profile. ``LOCALAPPDATA``
+    is the Windows platform cache root the tool-cache step clears.
+    """
     root = tmp_path / "home"
     root.mkdir()
     monkeypatch.setenv("HOME", str(root))
+    monkeypatch.setenv("USERPROFILE", str(root))
+    monkeypatch.setenv("LOCALAPPDATA", str(root))
     monkeypatch.setenv("XDG_CACHE_HOME", str(root / ".cache"))
     monkeypatch.delenv("CARGO_HOME", raising=False)
     monkeypatch.delenv("RUSTUP_HOME", raising=False)

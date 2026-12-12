@@ -122,7 +122,9 @@ def test_elevated_posix_caller_is_refused(
 ) -> None:
     """Running as root writes the shell's line and ends with status 1."""
     monkeypatch.setattr(cli, "current_host", lambda: Host.LINUX)
-    monkeypatch.setattr(cli.os, "geteuid", lambda: 0)
+    # WHY raising=False: ``os.geteuid`` exists only on POSIX, and the guard the
+    # test drives is the one a POSIX host runs.
+    monkeypatch.setattr(cli.os, "geteuid", lambda: 0, raising=False)
     with pytest.raises(BootstrapError) as raised:
         cli._refuse_elevated(())
     assert raised.value.code == 1
@@ -135,7 +137,8 @@ def test_elevated_posix_caller_is_refused(
 def test_force_admin_stands_the_guard_down(monkeypatch: pytest.MonkeyPatch) -> None:
     """``--force-admin`` bypasses the refusal, as its help says."""
     monkeypatch.setattr(cli, "current_host", lambda: Host.LINUX)
-    monkeypatch.setattr(cli.os, "geteuid", lambda: 0)
+    # WHY raising=False: see ``test_elevated_posix_caller_is_refused``.
+    monkeypatch.setattr(cli.os, "geteuid", lambda: 0, raising=False)
     cli._refuse_elevated(("--force-admin",))
 
 

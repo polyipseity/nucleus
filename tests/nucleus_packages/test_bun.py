@@ -82,8 +82,14 @@ def _argv(
 
 
 def _home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
-    """Point ``HOME`` at ``tmp_path`` so bun's record and bin dir land there."""
+    """Point the home directory at ``tmp_path`` so bun's record and bin dir land there.
+
+    WHY ``USERPROFILE`` too: ``pathlib`` expands ``~`` from ``HOME`` on POSIX and
+    from ``USERPROFILE`` on Windows, so one without the other left the command
+    reading the real profile on the Windows runner.
+    """
     monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
     return tmp_path
 
 

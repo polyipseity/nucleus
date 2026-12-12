@@ -20,10 +20,16 @@ _REAL_CONFIG_PATH = store.config_path
 
 @pytest.fixture(autouse=True)
 def _isolated_home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
-    """Point the command at a temporary HOME and a temporary config file."""
+    """Point the command at a temporary home and a temporary config file.
+
+    WHY both spellings: ``pathlib`` expands ``~`` from ``HOME`` on POSIX and from
+    ``USERPROFILE`` on Windows, so one alone redirected nothing on the Windows
+    runner.
+    """
     home = tmp_path / "home"
     home.mkdir()
     monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
     monkeypatch.setattr(store, "config_path", lambda: home / "config.json")
     return home
 

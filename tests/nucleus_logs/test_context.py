@@ -105,7 +105,10 @@ def test_a_bare_home_form_is_the_home_directory(
 ) -> None:
     """A USER template that is exactly ``~`` resolves to ``HOME`` with no suffix."""
     home = tmp_path / "home"
+    # WHY both spellings: ``pathlib`` expands ``~`` from ``HOME`` on POSIX and
+    # from ``USERPROFILE`` on Windows, so one alone redirects nothing there.
     monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
     monkeypatch.setenv("NUCLEUS_HOST", "MacBook")
     monkeypatch.setattr(
         context, "repository_root", lambda: _checkout_with_user_template(tmp_path, "~")

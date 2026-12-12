@@ -1,5 +1,6 @@
 """Tests for step 02 of ``nucleus test``: the analyzer over the tracked tree."""
 
+import json
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
@@ -97,9 +98,19 @@ def test_a_finding_fails_the_step(
     """A diagnostic from the analyzer is reported and fails the step."""
     script = tmp_path / "a.ps1"
     script.write_text("", encoding="utf-8")
-    payload = (
-        '[{"ScriptPath":"' + str(script) + '","Line":3,"Column":2,'
-        '"Severity":"Warning","Message":"Use approved verbs"}]'
+    # WHY the encoder: the analyzer prints this with PowerShell's ConvertTo-Json,
+    # which escapes a Windows path's backslashes; a hand-built string would be
+    # invalid JSON there and the step would report a parse failure instead.
+    payload = json.dumps(
+        [
+            {
+                "ScriptPath": str(script),
+                "Line": 3,
+                "Column": 2,
+                "Severity": "Warning",
+                "Message": "Use approved verbs",
+            }
+        ]
     )
     _stub_run(
         monkeypatch,

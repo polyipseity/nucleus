@@ -1,6 +1,7 @@
 """One updater at a time, with every child answered from the recorder."""
 
 import json
+import os
 from collections.abc import Sequence
 from pathlib import Path
 from typing import cast
@@ -481,7 +482,9 @@ def test_tart_images_pin_the_manifest_digest(
         "-D",
         "-",
         "-o",
-        "/dev/null",
+        # WHY the resolved name: the probe sends ``os.devnull``, which is ``nul``
+        # on Windows and ``/dev/null`` on POSIX, so the answer must match it.
+        os.devnull,
         "-H",
         "Authorization: Bearer secret",
         "-H",

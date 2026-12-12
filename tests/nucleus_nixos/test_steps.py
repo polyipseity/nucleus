@@ -1,6 +1,7 @@
 """One behavioural test per ported NixOS activation step."""
 
 import subprocess
+import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -11,6 +12,17 @@ from nucleus_nixos import _support, app_autostart, charge_limit, menu_bar
 
 """Public API of this test module (empty)."""
 __all__ = ()
+
+"""A test that reads a NixOS activation artifact, which only a POSIX host has.
+
+WHY: the SYSTEM repo-root file holds a POSIX absolute path and the charge limit
+writes ``/sys/class/power_supply`` attributes. Neither exists on Windows, where
+``nucleus-nixos`` is never injected.
+"""
+_nixos_artifact = pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="/sys/class/power_supply and /nix/var/nix profiles are NixOS paths",
+)
 
 """The ported shell entry points and the module that replaced each."""
 _PORTED = {
@@ -212,6 +224,7 @@ def test_charge_limit_fails_when_the_write_is_refused(
     assert "failed to write" in capsys.readouterr().err
 
 
+@_nixos_artifact
 def test_charge_limit_fails_when_the_value_cannot_be_read_back(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -245,6 +258,7 @@ def test_repo_root_prefers_the_configured_checkout(
     assert _support.repo_root() == root.resolve()
 
 
+@_nixos_artifact
 def test_repo_root_reads_the_system_file(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -274,6 +288,7 @@ def test_repo_root_rejects_a_store_snapshot(
     assert "cannot determine nucleus repository root" in captured.err
 
 
+@_nixos_artifact
 def test_repo_root_falls_back_to_git(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

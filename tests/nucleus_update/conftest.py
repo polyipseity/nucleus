@@ -134,6 +134,9 @@ def commands(monkeypatch: pytest.MonkeyPatch) -> set[str]:
         "sops",
         "uv",
     }
+    # WHY the platform spelling: a Windows host probes and spawns ``sops.exe``,
+    # so the fixture must answer the name it is asked rather than the POSIX one.
+    found.add(process.executable("sops"))
     monkeypatch.setattr(
         context.shutil,
         "which",
@@ -144,10 +147,16 @@ def commands(monkeypatch: pytest.MonkeyPatch) -> set[str]:
 
 @pytest.fixture
 def home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
-    """Point ``HOME`` and the data directories at the temporary directory."""
+    """Point the home and the data directories at the temporary directory.
+
+    WHY ``USERPROFILE`` too: ``pathlib`` expands ``~`` from ``HOME`` on POSIX and
+    from ``USERPROFILE`` on Windows, so one without the other left the probes
+    reading the real profile on the Windows runner.
+    """
     root = tmp_path / "home"
     root.mkdir()
     monkeypatch.setenv("HOME", str(root))
+    monkeypatch.setenv("USERPROFILE", str(root))
     return root
 
 

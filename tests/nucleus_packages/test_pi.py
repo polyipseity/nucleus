@@ -69,10 +69,16 @@ def _lockfile(
 
 
 def _home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
-    """Point ``HOME`` at ``tmp_path`` so pi's records live there."""
+    """Point the home directory at ``tmp_path`` so pi's records live there.
+
+    WHY ``USERPROFILE`` too: ``pathlib`` expands ``~`` from ``HOME`` on POSIX and
+    from ``USERPROFILE`` on Windows, so one without the other left the command
+    reading the real profile on the Windows runner.
+    """
     home = tmp_path / "home"
     home.mkdir()
     monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
     return home
 
 

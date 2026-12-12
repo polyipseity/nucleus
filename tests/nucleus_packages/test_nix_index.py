@@ -4,7 +4,8 @@ import base64
 import hashlib
 import json
 import os
-from collections.abc import Mapping, Sequence
+import sys
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
 import pytest
@@ -15,6 +16,11 @@ from nucleus_packages import main, nix_index
 
 """Public API of this test module (empty)."""
 __all__ = ()
+
+"""POSIX permission bits do not exist on Windows, where ``st_mode`` is synthetic."""
+_requires_posix_modes = pytest.mark.skipif(
+    sys.platform == "win32", reason="POSIX permission bits do not exist on Windows"
+)
 
 """The bytes the pinned database carries in these tests."""
 _CONTENT = b"database"
@@ -32,6 +38,7 @@ _OTHER = "0" * 64
 def _capture(
     monkeypatch: pytest.MonkeyPatch,
     results: Mapping[tuple[str, ...], process.Completed] | None = None,
+    effect: Callable[[tuple[str, ...]], None] | None = None,
 ) -> list[tuple[str, ...]]:
     """Replace ``process.run`` with a recorder and return its call log."""
     calls: list[tuple[str, ...]] = []
@@ -43,10 +50,12 @@ def _capture(
         env: Mapping[str, str] | None = None,
         check: bool = True,
     ) -> process.Completed:
-        """Record one call and answer with the canned result for its argv."""
+        """Record one call, apply ``effect``, and answer with the canned result."""
         del env, check
         call = tuple(argv)
         calls.append(call)
+        if effect is not None:
+            effect(call)
         return answers.get(call, process.Completed(call, 0, "", ""))
 
     monkeypatch.setattr(process, "run", fake)
@@ -168,9 +177,35 @@ def test_a_matching_download_is_installed(
     assert main(("update-nix-index", str(model), sha, "jq", str(lockfile))) == 0
     assert calls == [curl, (sha, str(temporary))]
     assert (model / "files").read_bytes() == _CONTENT
-    assert (model / "files").stat().st_mode & 0o777 == 0o644
     assert not temporary.exists()
     assert "done" in capsys.readouterr().out
+
+
+@_requires_posix_modes
+def test_a_matching_download_is_readable_by_all(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The verified database lands at the mode the shell's install gave it."""
+    _platform(monkeypatch)
+    model = tmp_path / "model"
+    lockfile = _lockfile(tmp_path, {"url": "https://example/db", "hash": _SRI})
+    temporary = _temporary(monkeypatch, tmp_path)
+    sha = "/bin/sha256sum"
+    curl = ("curl", "-fsSL", "https://example/db", "-o", str(temporary))
+
+    def write(call: tuple[str, ...]) -> None:
+        """Materialize the download the way ``curl -o`` would."""
+        if call == curl:
+            temporary.write_bytes(_CONTENT)
+
+    _capture(
+        monkeypatch,
+        {(sha, str(temporary)): process.Completed((), 0, f"{_DIGEST}  x\n", "")},
+        write,
+    )
+
+    assert main(("update-nix-index", str(model), sha, "jq", str(lockfile))) == 0
+    assert (model / "files").stat().st_mode & 0o777 == 0o644
 
 
 def test_a_substituted_download_is_refused(

@@ -167,7 +167,9 @@ def test_dry_run_names_every_step_in_order(
         return 0
 
     monkeypatch.setattr(artifacts, "vm_artifacts", vm_step)
-    assert _run("--dry-run", "--no-system-gc", "--no-hm-gc") == 0
+    # WHY the scoop flag: the step exists only on Windows, so leaving it on
+    # would add a line this order does not list on that host and nothing else.
+    assert _run("--dry-run", "--no-system-gc", "--no-hm-gc", "--no-scoop-gc") == 0
     assert seen == [True]
     assert capsys.readouterr().out.splitlines() == [
         "gc: [dry-run] would remove stale Nix build result symlinks",
