@@ -27,7 +27,7 @@ let
   recipe = readRepo "src/modules/packages/litellm-1.109.nix";
   config = readRepo "src/modules/configs/litellm/config.yml";
   lockfile = builtins.fromJSON (readRepo "src/lockfiles/lockfile.json");
-  windowsUvSetup = readRepo "src/platforms/Windows/modules/setup/Invoke-UvSetup.ps1";
+  windowsUvSetup = readRepo "src/nucleus_windows/setup_uv.py";
   instruction = readRepo ".agents/instructions/nixpkgs-overrides.instructions.md";
   reference = readRepo ".agents/skills/nucleus-platform/references/nixpkgs-overrides.md";
 
@@ -96,7 +96,8 @@ let
       lockfile.uv.litellm == "1.109.0"
       && lib.hasInfix "opencode_go/deepseek-v4.1-flash" config
       && lib.hasInfix "opencode_go/iceman-contributor-free" config
-      && lib.hasInfix "\$lockfile.uv" windowsUvSetup
+      && lib.hasInfix "_LOCKFILE = Path(\"src\") / \"lockfiles\" / \"lockfile.json\"" windowsUvSetup
+      && lib.hasInfix "_LOCKFILE_KEY = \"uv\"" windowsUvSetup
     ) "Windows uv litellm pin must serve the shared config's opencode_go providers")
   ];
 in
