@@ -94,6 +94,11 @@ def _repo(
     return root
 
 
+def _binary(name: str) -> str:
+    """Return the absolute path a fake probe resolves ``name`` to."""
+    return str(Path("/bun/bin") / process.executable(name))
+
+
 def _fake_children(
     monkeypatch: pytest.MonkeyPatch,
     *,
@@ -111,11 +116,15 @@ def _fake_children(
         return _completed((failures or {}).get(" ".join(command[1:]), 0))
 
     def which(name: str) -> str | None:
-        """Resolve only the programs the test says are installed."""
-        if name == "bun":
-            return "/bun/bin/bun" if bun else None
-        if name == "pi":
-            return "/bun/bin/pi" if pi else None
+        """Resolve only the programs the test says are installed.
+
+        The probe names the file the spawn would run, so the stub answers to the
+        host's spelling (``bun.exe`` on Windows) rather than the bare name.
+        """
+        if name == process.executable("bun"):
+            return _binary("bun") if bun else None
+        if name == process.executable("pi"):
+            return _binary("pi") if pi else None
         return None
 
     monkeypatch.setattr(process, "run", run)
@@ -231,16 +240,17 @@ def test_bun_on_disk_is_found_when_the_process_path_lacks_it(
     _install_record(home, {"pi-memory": "0.4.2"})
     bun_dir = tmp_path / "winget" / "bun"
     bun_dir.mkdir(parents=True)
-    (bun_dir / "bun.exe").touch()
+    executable = bun_dir / process.executable("bun")
+    executable.touch()
     monkeypatch.setenv("PATH", str(bun_dir))
-    answers = iter([None, str(bun_dir / "bun.exe")])
+    answers = iter([None, str(executable)])
 
     def which(name: str) -> str | None:
         """Fail the first bun probe, then resolve the executable found on disk."""
-        if name == "bun":
+        if name == process.executable("bun"):
             return next(answers, None)
-        if name == "pi":
-            return "/bun/bin/pi"
+        if name == process.executable("pi"):
+            return _binary("pi")
         return None
 
     calls: list[tuple[str, ...]] = []
@@ -494,11 +504,15 @@ def test_the_session_path_gains_bun_and_the_managed_bin_dir(
     monkeypatch.setattr(
         setup_pi.shutil,
         "which",
-        lambda name: {"bun": "/bun/bin/bun", "pi": "/bun/bin/pi"}.get(name),
+        lambda name: {
+            process.executable("bun"): _binary("bun"),
+            process.executable("pi"): _binary("pi"),
+        }.get(name),
     )
     setup_pi.setup_pi(repo_root=_repo(tmp_path))
     managed = managed_bin_dir("bun", os.environ)
-    expected = f"/usr/bin{os.pathsep}/bun/bin{os.pathsep}{managed}"
+    bun_dir = str(Path("/bun/bin"))
+    expected = f"/usr/bin{os.pathsep}{bun_dir}{os.pathsep}{managed}"
     assert observed == [expected]
     assert os.environ["PATH"] == expected
 
@@ -509,13 +523,14 @@ def test_an_already_present_directory_is_not_appended_again(
     """The original only appended when the directory was not already on PATH."""
     home = _home(tmp_path, monkeypatch)
     managed = managed_bin_dir("bun", os.environ)
-    monkeypatch.setenv("PATH", f"/bun/bin{os.pathsep}{managed}")
+    bun_dir = str(Path("/bun/bin"))
+    monkeypatch.setenv("PATH", f"{bun_dir}{os.pathsep}{managed}")
     _settings(home, [])
     _install_record(home, _CONVERGED)
     calls = _fake_children(monkeypatch)
     setup_pi.setup_pi(repo_root=_repo(tmp_path))
     assert calls == []
-    assert os.environ["PATH"] == f"/bun/bin{os.pathsep}{managed}"
+    assert os.environ["PATH"] == f"{bun_dir}{os.pathsep}{managed}"
 
 
 def test_the_environment_repository_root_wins(
