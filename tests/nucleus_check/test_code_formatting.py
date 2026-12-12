@@ -299,7 +299,12 @@ def test_missing_packer_is_a_hard_failure(
     root = _fixture(tmp_path, monkeypatch)
     binary = tmp_path / "no-packer"
     binary.mkdir()
-    _executable(binary / "treefmt", _STUB_TREEFMT)
+    # WHY the stubbed formatter phase: this test needs to reach the Packer phase
+    # on every host, and Windows runs the formatters one tool at a time, so a
+    # fixture carrying only ``treefmt`` fails that phase before Packer is looked
+    # for. The formatter phase is the neighbouring test's subject.
+    monkeypatch.setattr(code_formatting, "_treefmt", lambda _context, _paths: 0)
+    monkeypatch.setattr(code_formatting, "_each_tool", lambda _context, _paths: 0)
     monkeypatch.setenv("PATH", str(binary))
 
     code = code_formatting.run(make_context(tmp_path, repo_root=root), ())
