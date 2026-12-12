@@ -33,12 +33,18 @@ _FIELDS = (
 
 @pytest.fixture(name="roots")
 def fixture_roots(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """Point the USER root and the HOME config at one temporary tree."""
+    """Point the USER root and the HOME config at one temporary tree.
+
+    WHY both home variables: the config lives under ``Path.home()``, which POSIX
+    expands from ``HOME`` and ``ntpath`` from ``USERPROFILE``, so a suite that
+    set only ``HOME`` wrote to the Windows runner's own profile.
+    """
     user_root = tmp_path / "nucleus"
     home = tmp_path / "home"
     home.mkdir()
     monkeypatch.setenv("NUCLEUS_USER_ROOT", str(user_root))
     monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
     return user_root
 
 

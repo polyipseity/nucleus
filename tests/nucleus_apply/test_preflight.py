@@ -255,10 +255,17 @@ def test_linux_builder_start_is_reported(
 def test_terminal_activations_run_each_line_and_remove_the_manifest(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Each pending command runs once, and the manifest is removed afterwards."""
+    """Each pending command runs once, and the manifest is removed afterwards.
+
+    WHY the portable line: the phase feeds each line to ``bash``, so the marker
+    is written by a shell builtin through a path with forward slashes, which is
+    the one spelling ``bash`` resolves on every host.
+    """
     manifest = tmp_path / "terminal-activations.list"
     marker = tmp_path / "ran"
-    manifest.write_text(f"# comment\ntouch {marker}\nfalse\n", encoding="utf-8")
+    manifest.write_text(
+        f"# comment\nprintf ran > {marker.as_posix()}\nfalse\n", encoding="utf-8"
+    )
     terminal.run(tmp_path)
     assert marker.is_file()
     assert not manifest.exists()

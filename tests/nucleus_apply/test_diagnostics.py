@@ -96,8 +96,13 @@ def _answers(
 
 
 def _cache(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, deriver: str) -> Path:
-    """Point the home directory at ``tmp_path`` and seed one eval-cache database."""
+    """Point the home directory at ``tmp_path`` and seed one eval-cache database.
+
+    WHY both home variables: the cache lives under ``Path.home()``, which POSIX
+    expands from ``HOME`` and ``ntpath`` from ``USERPROFILE``.
+    """
     monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
     database = tmp_path / ".cache" / "nix" / "eval-cache-v6" / "fixture.sqlite"
     database.parent.mkdir(parents=True)
     connection = sqlite3.connect(database)
@@ -244,6 +249,7 @@ def test_a_database_that_cannot_be_read_is_reported(
     """A corrupt eval-cache database is named, and the next one is still tried."""
     _answers(monkeypatch)
     monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
     broken = tmp_path / ".cache" / "nix" / "eval-cache-v6" / "broken.sqlite"
     broken.parent.mkdir(parents=True)
     broken.write_text("not a database\n")

@@ -216,8 +216,13 @@ def test_switch_does_not_bound_the_standalone_rebuild(
 def test_repo_root_is_recorded_at_the_system_root(
     host: str, directory: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The live checkout is written where activation's ``derive_repo_root`` reads it."""
+    """The live checkout is written where activation's ``derive_repo_root`` reads it.
+
+    WHY the ``Path`` form: the expected path is built the same way the module's
+    own root is, so the separator is the host's.
+    """
     calls: list[tuple[str, ...]] = []
+    system_root = Path(directory)
 
     def fake(argv: tuple[str, ...], **options: object) -> process.Completed:
         """Record the argv the installation ran."""
@@ -226,5 +231,13 @@ def test_repo_root_is_recorded_at_the_system_root(
 
     monkeypatch.setattr(rebuild.process, "run", fake)
     rebuild.install_repo_root(tmp_path, host)
-    assert calls[0] == ("sudo", "-H", "install", "-d", "-m", "0755", directory)
-    assert calls[1] == ("sudo", "-H", "tee", f"{directory}/repo-root")
+    assert calls[0] == (
+        "sudo",
+        "-H",
+        "install",
+        "-d",
+        "-m",
+        "0755",
+        str(system_root),
+    )
+    assert calls[1] == ("sudo", "-H", "tee", str(system_root / "repo-root"))
