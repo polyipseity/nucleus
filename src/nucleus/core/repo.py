@@ -88,7 +88,9 @@ def repository_root() -> Path:
     recorded = _recorded_root(repo_root_file())
     if recorded is not None:
         return recorded
-    root = Path(__file__).resolve().parents[2]
+    # WHY parents[3]: this module sits at ``src/nucleus/core/``, so two parents stop
+    # at ``src`` and report a checkout that was never resolved.
+    root = Path(__file__).resolve().parents[3]
     if is_checkout(root):
         return root
     raise RepositoryError(
