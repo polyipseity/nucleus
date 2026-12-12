@@ -28,6 +28,25 @@ pytestmark = pytest.mark.skipif(
     reason="the step drives displayplacer and betterdisplaycli",
 )
 
+
+@pytest.fixture(autouse=True)
+def _installed_tools(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Install a stand-in for each Homebrew tool the steps look for.
+
+    WHY: both steps return early when their tool is absent, so the suite would
+    record no call at all. A bare macOS runner has neither tool installed, and the
+    tests prove the argv the step builds rather than the presence of the install.
+    """
+    monkeypatch.setattr(
+        display_resolutions,
+        "DISPLAYPLACER",
+        str(executable(tmp_path / "displayplacer")),
+    )
+    monkeypatch.setattr(
+        install_nightlight, "NIGHTLIGHT", str(executable(tmp_path / "nightlight"))
+    )
+
+
 """A console session the steps must run their GUI commands inside."""
 _CONSOLE = _support.ConsoleUser("501", "someone")
 
