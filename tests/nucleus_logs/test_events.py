@@ -1,5 +1,6 @@
 """Tests for appending and reading canonical events."""
 
+import errno
 import io
 import json
 import os
@@ -7,6 +8,7 @@ import sys
 from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -123,6 +125,29 @@ def test_concurrent_appends_keep_every_line(logs_dir: Path) -> None:
     # WHY the snapshot: an appender that rewrote the file instead of appending to
     # it would lose history here, and nothing else in the tree would notice.
     assert neighbour.read_bytes() == before
+
+
+def test_a_refused_append_lock_is_an_error(
+    logs_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A Windows appender that cannot take the byte range fails and writes no event.
+
+    WHY the fake platform: only Windows locks the range, and the contract is that
+    ``msvcrt.locking`` refusing it reaches the caller as an error instead of being
+    caught and reported as an append that succeeded.
+    """
+
+    def refuse(_descriptor: int, _mode: int, _count: int) -> None:
+        """Refuse the lock the way ``msvcrt.locking`` reports one it cannot take."""
+        raise OSError(errno.EACCES, "cannot take the append lock")
+
+    monkeypatch.setattr(events, "sys", SimpleNamespace(platform="win32"))
+    monkeypatch.setattr(events, "_msvcrt_locking", lambda: refuse)
+    with pytest.raises(OSError, match="cannot take the append lock"):
+        events.write_event(logs_dir, "app", {"id": "one", "kind": "decision"})
+    path = logs_dir / "app.log"
+    assert path.is_file()
+    assert path.read_bytes() == b""
 
 
 def test_append_stamps_only_an_absent_timestamp(
