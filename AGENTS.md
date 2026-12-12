@@ -4,19 +4,19 @@ Inspect the tree before assuming files, tests, or commands. Keep this file short
 
 ## Repository shape
 
-- `src/`: `flake.nix` beside `flake.lock`, `hosts/<Host>/`, `platforms/<Platform>/`, `modules/`, `scripts/`, `users/`.
+- `src/`: `flake.nix` beside `flake.lock`, `hosts/<Host>/`, `platforms/<Platform>/`, `modules/`, `users/`, and one Python package per command (`src/nucleus_*/` for the commands, `src/nucleus/` for the shared core).
 - `src/hosts/<Host>/`: host deployment (MacBook and NixOS flake configs, Windows DSC YAML, `<Host>/scripts/`). Hosts: `MacBook`, `NixOS`, `Windows`. Platform keys: `macOS`, `NixOS`, `Windows` (`host-platform-registry.json`).
 - `src/platforms/<Platform>/`: shared Home Manager modules, activation scripts, Windows PowerShell modules.
 - `src/modules/`: cross-host Nix, single-file modules preferred; `src/modules/env/` is the one directory module. Exceptions: `src/modules/configs/` (machine-wide singletons with host variants), `src/users/` (per-user overlays). See `user-config-placement.instructions.md`, `app-config-policy.instructions.md`.
-- `src/users/`: registry JSON (`<username>/<domain>.json` with `default/` and co-located schemas), per-user app trees, assembly via `users-registry.nix`, `load-user-registry.sh`. Deep merge with `lib.recursiveUpdate`; arrays replace wholesale.
-- `scripts/`: user-facing `nucleus-*` commands, each `.sh`/`.ps1`. `src/scripts/`: Nix-internal tooling by domain. See `script-authoring.instructions.md`, `nucleus-apps.instructions.md`.
+- `src/users/`: registry JSON (`<username>/<domain>.json` with `default/` and co-located schemas), per-user app trees, assembly via `users-registry.nix` and `nucleus/core/users.py`. Deep merge with `lib.recursiveUpdate`; arrays replace wholesale.
+- `scripts/`: the bootstrap pair, `apply.sh`, the PSScriptAnalyzer settings, and `prek-hooks.py`. `src/scripts/`: payload that runs as a file rather than an import (shell and PowerShell shims, the shell profile templates, single-file helpers, harness-bridge data). See `script-authoring.instructions.md`, `nucleus-apps.instructions.md`.
 - `tests/` mirrors `src/`, uses `tests/fixtures/`, never couples to real users (`testing.instructions.md`).
-- `opencode.jsonc` registers `.agents/instructions/**/*.md`, `.agents/skills/`, and `src/users/default/agents/skills`; `.opencode/commands/` mirrors `.agents/prompts/`. Automation in `.github/`; formatting in `.editorconfig`, `.gitattributes`, `.markdownlint.jsonc`, `.agents/.markdownlint.jsonc`.
+- `opencode.jsonc` registers `.agents/instructions/**/*.instructions.md`, `.agents/skills/`, and `src/users/default/agents/skills`; `.opencode/commands/` mirrors `.agents/prompts/`. Automation in `.github/`; formatting in `.editorconfig`, `.gitattributes`, `.markdownlint.jsonc`, `.agents/.markdownlint.jsonc`.
 
 ## Build and validation
 
 - Discover commands in the repo. See `tooling-and-validation.instructions.md`.
-- Every external tool used by `check.sh` is declared in preflight; missing tools hard-fail.
+- A missing tool hard-fails and never skips (`tooling-and-validation.instructions.md`).
 - Every JSON and YAML data file needs inline `$schema` pointing at its co-located schema. JSONC with an embedded one is exempt.
 - `cargo-nextest` is the managed Rust runner; limits in `src/users/default/nextest/config.toml`.
 - Declare each `nucleus-*` command once in `mkNucleusApps` (`src/flake.nix`); PATH, `nix run`, and `packages` derive from it. No second registration.
@@ -39,8 +39,8 @@ Inspect the tree before assuming files, tests, or commands. Keep this file short
 - Prefer preview, beta, or canary; stable needs `# WHY:`.
 - Do not hide meaningful errors (`2>/dev/null`, `|| true`, `-ErrorAction SilentlyContinue`) unless expected, justified, and still checked.
 - Pause below 1% free space or on out-of-space error; search only inside the task target (`resource-boundaries.instructions.md`).
-- Output: `output-handling.instructions.md`. Annotations: `comment-annotations.instructions.md`. Privileges: hard error in `src/`, escalation in `scripts/` (`script-authoring.instructions.md`). Packages: `package-installation-scope.instructions.md`. Host scope: `host-filesystem-scope.instructions.md`. Tests: `testing.instructions.md`. Runner: `step-runner.instructions.md`.
-- Shared state flows through the step-runner context, never ambient scope.
+- Output: `output-handling.instructions.md`. Annotations: `comment-annotations.instructions.md`. Privileges: hard error in `src/`, escalation in `scripts/` (`script-authoring.instructions.md`). Packages: `package-installation-scope.instructions.md`. Host scope: `host-filesystem-scope.instructions.md`. Tests: `testing.instructions.md`. Runner: `step-runner.instructions.md`, whose steps live in `src/nucleus_check/` and `src/nucleus_test/`.
+- Shared state flows through the immutable step context (`nucleus/core/context.py`), never ambient scope.
 
 ## Directory roots
 

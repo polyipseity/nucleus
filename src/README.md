@@ -10,27 +10,30 @@
 | `hosts/` | Per-host modules and apply entrypoints |
 | `modules/` | Shared Nix logic imported by hosts |
 | `users/` | Per-user overlays, see [users/README.md](users/README.md) |
-| `scripts/` | Activation and service scripts (not the repo-root `scripts/` CLI folder) |
+| `scripts/` | Payload that runs as a file rather than an import, see below |
 | `secrets/` | Repo-level SOPS YAML |
 | `vms/` | VM templates and per-platform artifact dirs |
 | `lockfiles/` | Non-flake lockfiles; `flake.lock` must stay beside `flake.nix` |
+| `nucleus_*/` | One Python package per `nucleus-*` command; their shared code is `nucleus/` |
 
 ## `hosts/`
 
-- **MacBook** and **NixOS**: `.nix` modules, `activation.nix`, and `MANUAL.md` for steps that cannot be automated.
+- **MacBook** and **NixOS**: `.nix` modules and `MANUAL.md` for steps that cannot be automated; NixOS also carries `activation.nix`.
 - **Windows**: DSC YAML under `system/` and `user/`, reusable logic in `modules/`, and the apply entry in `../nucleus_windows/`.
 
 ## `modules/`
 
-Flat `*.nix` files (`home.nix`, `core.nix`, `cloud-drives.nix`, …) plus allowed subdirs: `configs/` (machine-wide singletons), `lib/` (shared helpers), `macos/`, `env/`.
+Flat `*.nix` files (`home.nix`, `core.nix`, `cloud-drives.nix`, …) plus the directories `configs/` (machine-wide singletons), `lib/` (shared helpers), `packages/`, `posix/`, `shell/`, `env/`, `completions/`, `scoop-manifests/`, and `vms/`. macOS-only modules live in `platforms/macOS/modules/`.
 
 Machine-wide app config belongs in `modules/configs/`. Per-user homedir config belongs under `users/`.
 
-## `scripts/`
+## `scripts/` and the Python packages
 
-Internal scripts run from Nix activation, launchd/systemd units, or the repo-root `scripts/` helpers. Subdirs group by domain: `services/`, `lib/`, `secrets/`, `hosts/MacBook/`, `hosts/NixOS/`, and others. Naming rules are in `AGENTS.md`.
+Command logic is Python: one package per `nucleus-*` command under `src/nucleus_<name>/`, with the code they share in `src/nucleus/`. `src/flake.nix` builds each package into its command, so no command needs a per-platform twin.
 
-User-facing commands (`nucleus-gc`, `nucleus-check`, …) live in the sibling [`scripts/`](../scripts/) directory at the repo root. See [scripts/README.md](../scripts/README.md).
+`src/scripts/` holds only payload that runs as a file rather than an import, such as the shell shims and the shell profile templates. The harness bridge's filter and its decision schema live there too, as do single-file Python helpers. Naming rules are in `script-authoring.instructions.md`.
+
+Every command is declared once in `mkNucleusApps` (`src/flake.nix`); PATH, `nix run`, and `packages` derive from it. See [scripts/README.md](../scripts/README.md).
 
 ## Apply
 
