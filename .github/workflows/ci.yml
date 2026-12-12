@@ -156,6 +156,10 @@ jobs:
         env:
           PACKER_GITHUB_API_TOKEN: ${{ github.token }}
           NUCLEUS_STEP_OUTPUT_DIR: ${{ runner.temp }}/nucleus-step-output
+          # WHY: the wrapper runs from the Nix store, where the checkout cannot
+          # be found by walking up from the package, so the run has to be told
+          # which tree it is checking.
+          NUCLEUS_REPO_ROOT: ${{ github.workspace }}
         # WHY the explicit flag: the default accumulates every failure, and
         # naming it keeps a later default change from silently truncating the
         # report. --verbose is the same selection the test run uses below.
@@ -174,6 +178,8 @@ jobs:
         if: runner.os != 'Windows'
         env:
           NUCLEUS_STEP_OUTPUT_DIR: ${{ runner.temp }}/nucleus-step-output
+          # WHY: same store-wrapper reason as the check step above.
+          NUCLEUS_REPO_ROOT: ${{ github.workspace }}
         run: nix run ${{ env.NUCLEUS_VERBOSE == 'false' && '--quiet' || '' }} ./src#test -- --no-fail-fast ${{ env.NUCLEUS_VERBOSE == 'true' && '--verbose' || (env.NUCLEUS_VERBOSE != 'false' && format('--verbose={0}', env.NUCLEUS_VERBOSE) || '') }}
 
       - name: Run repository tests (Windows)
