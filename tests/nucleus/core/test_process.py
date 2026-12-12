@@ -3,13 +3,16 @@
 import copy
 import os
 import pickle
+import subprocess
 import sys
 import time
+from collections.abc import Sequence
 from dataclasses import FrozenInstanceError
 from pathlib import Path
 
 import pytest
 
+from nucleus.core import process
 from nucleus.core.process import CommandFailed, executable, run
 
 """Public API of this test module (empty)."""
@@ -132,7 +135,9 @@ def test_run_raises_timeout_error_naming_the_command() -> None:
     script = "import time; time.sleep(30)"
     with pytest.raises(TimeoutError) as raised:
         run([sys.executable, "-c", script], timeout=0.2)
-    assert sys.executable in str(raised.value)
+    # WHY the repr: the message renders the argv tuple, which reprs each element,
+    # so a Windows path there carries its backslashes escaped.
+    assert repr(sys.executable) in str(raised.value)
 
 
 def test_run_kills_the_whole_group_on_timeout(tmp_path: Path) -> None:
@@ -144,6 +149,27 @@ def test_run_kills_the_whole_group_on_timeout(tmp_path: Path) -> None:
         run(["bash", "-c", script], timeout=0.3, new_session=True)
 
     assert not _alive(int(pid_file.read_text(encoding="utf-8")))
+
+
+def test_end_tree_ends_the_windows_tree_by_pid(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A Windows child keeps no process group, so the tree is ended by PID."""
+    child = subprocess.Popen([sys.executable, "-c", "pass"])
+    child.wait()
+    calls: list[tuple[str, ...]] = []
+
+    def record(argv: Sequence[str], **_options: object) -> subprocess.CompletedProcess:
+        """Record one command and answer it."""
+        calls.append(tuple(argv))
+        return subprocess.CompletedProcess(argv, 0)
+
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(process.subprocess, "run", record)
+
+    process.end_tree(child, grace=0.0)
+
+    assert calls == [("taskkill", "/T", "/F", "/PID", str(child.pid))]
 
 
 def _alive(pid: int) -> bool:
@@ -167,6 +193,7 @@ def test_executable_names_the_windows_program_file(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A Windows host names the ``.exe`` file; every other host keeps the name."""
-    assert executable("sops") == "sops"
     monkeypatch.setattr(sys, "platform", "win32")
     assert executable("sops") == "sops.exe"
+    monkeypatch.setattr(sys, "platform", "linux")
+    assert executable("sops") == "sops"

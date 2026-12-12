@@ -11,7 +11,6 @@ deadline path prints are supplied by the caller as ``notice`` and ``expired``,
 because only the command knows its own label and its own error type.
 """
 
-import os
 import subprocess
 import sys
 import threading
@@ -30,12 +29,6 @@ _DEFAULT_INTERVAL = 30
 
 """How long a stalled command gets between SIGTERM and SIGKILL, in seconds."""
 _TERM_GRACE = 1.0
-
-"""The graceful and forced signals, named without ``signal.Signals`` lookups."""
-_SIGTERM = 15
-
-"""The forced signal number, which ends everything the deadline caught."""
-_SIGKILL = 9
 
 """A reporter that writes one line and continues."""
 type Reporter = Callable[[str], None]
@@ -170,19 +163,5 @@ def _await(
 
 
 def _stop(child: subprocess.Popen[str]) -> None:
-    """Send SIGTERM to the child's group, then SIGKILL after the grace period."""
-    _signal_group(child, _SIGTERM)
-    time.sleep(_TERM_GRACE)
-    _signal_group(child, _SIGKILL)
-
-
-def _signal_group(child: subprocess.Popen[str], number: int) -> None:
-    """Signal the child's process group, treating a vanished group as done.
-
-    WHY silent: the child has already outlived its deadline, so a signal that
-    cannot be delivered must not replace the 124 verdict the caller reports.
-    """
-    try:
-        os.kill(-child.pid, number)
-    except ProcessLookupError, PermissionError:
-        return
+    """End the child and everything it started, allowing the grace period."""
+    process.end_tree(child, grace=_TERM_GRACE)
