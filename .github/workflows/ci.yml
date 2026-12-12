@@ -123,7 +123,12 @@ jobs:
           set -euo pipefail
           echo "Verifying restored Nix store paths..."
           # Resolve each locked input to its store path and verify presence.
-          nix flake archive --json 2>/dev/null | jq -r '.inputs | to_entries[] | .value.path' | while read -r p; do
+          # WHY ./src: the flake lives at src/flake.nix and the repository root
+          # has none, so a bare `nix flake archive` fails with "not part of a
+          # flake". Capturing the output first keeps that error visible instead
+          # of letting the pipeline report only an exit code.
+          archive="$(nix flake archive --json ./src)"
+          jq -r '.inputs | .. | objects | select(.path? != null) | .path' <<<"${archive}" | while read -r p; do
             [ -n "$p" ] || continue
             nix-store --verify-path "$p" || {
               echo "Restored cache is missing expected path: $p" >&2
