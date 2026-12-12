@@ -8,6 +8,7 @@ beyond those keys is kept, because a label event adds ``verdict`` and ``note``.
 """
 
 import gzip
+import importlib
 import json
 import os
 import sys
@@ -15,7 +16,7 @@ from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TextIO, cast
+from typing import Any, TextIO, cast
 
 from nucleus.core import fs
 from nucleus.core.jsonio import JSON
@@ -34,7 +35,14 @@ __all__ = (
     "tail",
 )
 
-"""A single ``O_APPEND`` write of at most one page cannot interleave with a
+"""The lock mode that waits for the byte range, as ``msvcrt.LK_LOCK`` defines it."""
+_LK_LOCK = 1
+
+"""The lock mode that releases it, as ``msvcrt.LK_UNLCK`` defines it."""
+_LK_UNLCK = 0
+
+
+"""A single append write of at most one page cannot interleave with a
 concurrent appender, so an event is refused once its line plus its newline
 reaches this size. It is never truncated, because a truncated event is
 unparseable history."""
@@ -226,7 +234,7 @@ def _read_event(stdin: TextIO) -> str:
 
 
 def _write(directory: Path, name: str, line: str) -> None:
-    """Append one canonical line in a single ``O_APPEND`` write."""
+    """Append one canonical line in a single append write."""
     store.validate_name(name)
     payload = line.encode() + b"\n"
     _check_size(len(payload) - 1)
@@ -234,13 +242,55 @@ def _write(directory: Path, name: str, line: str) -> None:
     path = store.live_path(directory, name)
     descriptor = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
     try:
-        written = os.write(descriptor, payload)
+        _lock(descriptor)
+        try:
+            written = os.write(descriptor, payload)
+        finally:
+            _unlock(descriptor)
     finally:
         os.close(descriptor)
     if written != len(payload):
         raise console.LogsError(
             f"short write to '{path}': {written} of {len(payload)} bytes"
         )
+
+
+def _lock(descriptor: int) -> None:
+    """Serialize this append against every other one on Windows.
+
+    WHY: ``O_APPEND`` makes one ``write`` atomic on POSIX, but the Windows C
+    runtime seeks to the end before each write, so two appenders that opened the
+    file at the same offset overwrite each other and events are lost. A lock on
+    the file itself serializes them; Windows allows locking past the end of the
+    file, every appender here locks the same first byte, and the POSIX hosts
+    need nothing because their append already is atomic.
+    """
+    if sys.platform == "win32":
+        os.lseek(descriptor, 0, os.SEEK_SET)
+        _msvcrt_locking()(descriptor, _LK_LOCK, 1)
+
+
+def _unlock(descriptor: int) -> None:
+    """Release the append lock ``_lock`` took, where one was taken.
+
+    WHY the seek: ``msvcrt.locking`` locks relative to the current position, and
+    the write left it at the end, so releasing the same first byte needs the
+    position put back first. An unlock of a range that is not held raises.
+    """
+    if sys.platform == "win32":
+        os.lseek(descriptor, 0, os.SEEK_SET)
+        _msvcrt_locking()(descriptor, _LK_UNLCK, 1)
+
+
+def _msvcrt_locking() -> Any:
+    """Return ``msvcrt.locking``, which only the Windows runtime provides.
+
+    WHY the import: ``msvcrt`` is absent from a POSIX interpreter, so it is
+    imported where it exists. The cast is the one ``nucleus_windows.user_state``
+    already uses for a platform-only standard module, whose members no POSIX
+    typeshed can describe.
+    """
+    return cast("Any", importlib.import_module("msvcrt")).locking
 
 
 def _check_size(size: int) -> None:
