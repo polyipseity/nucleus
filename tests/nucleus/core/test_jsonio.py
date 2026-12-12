@@ -1,5 +1,6 @@
 """Behavioural tests for `nucleus.core.jsonio`."""
 
+import json
 from pathlib import Path
 from types import MappingProxyType
 from typing import cast
@@ -54,7 +55,7 @@ def test_dumps_serializes_a_path_as_its_string(tmp_path: Path) -> None:
     # WHY: `Path` sits outside the `JSON` type on purpose; `dumps` is what encodes it.
     root = tmp_path / "nucleus"
     value = cast(JSON, {"root": root})
-    assert jsonio.dumps(value) == f'{{\n  "root": "{root}"\n}}\n'
+    assert jsonio.dumps(value) == json.dumps({"root": str(root)}, indent=2) + "\n"
 
 
 def test_dumps_normalizes_a_mapping_to_a_dict() -> None:

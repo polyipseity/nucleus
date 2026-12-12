@@ -358,7 +358,11 @@ def test_home_manager_expiry_aborts_on_a_nix_env_failure(
     profile = home / ".local" / "state" / "nix" / "profiles" / "home-manager"
     profile.parent.mkdir(parents=True)
     profile.write_text("")
+    # WHY both home variables: POSIX expands ``~`` from ``HOME`` and ``ntpath``
+    # from ``USERPROFILE``, so a suite that set only ``HOME`` read the real
+    # profile on the Windows runner.
     monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
     monkeypatch.setattr(context, "login_name", lambda: "admin")
     monkeypatch.setattr(nixgc, "expire_generations", lambda *args, **kwargs: 4)
     arguments = tuple(token for token in DISABLE if token != "--no-hm-gc")

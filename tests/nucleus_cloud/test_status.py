@@ -191,13 +191,20 @@ def test_status_json_carries_the_shell_field_order(
     log.parent.mkdir(parents=True)
     log.write_text("one\ntwo\n", encoding="utf-8")
     assert _run("status", "--json") == 0
-    assert capsys.readouterr().out == (
-        '[{"id":"iCloud","mount_point":"'
-        f"{home}/clouds/iCloud"
-        '","log_file":"'
-        f"{log}"
-        '","state":"up","up":true,"log_tail":["one","two"]}]\n'
-    )
+    document = [
+        {
+            "id": "iCloud",
+            "mount_point": f"{home}/clouds/iCloud",
+            "log_file": str(log),
+            "state": "up",
+            "up": True,
+            "log_tail": ["one", "two"],
+        }
+    ]
+    # WHY json.dumps: the document quotes paths, and a Windows path carries
+    # backslashes the JSON text must escape.
+    expected = json.dumps(document, separators=(",", ":")) + "\n"
+    assert capsys.readouterr().out == expected
 
 
 def test_status_json_keeps_the_unknown_state(

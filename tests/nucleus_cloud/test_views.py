@@ -33,12 +33,16 @@ def test_instance_suffix_reads_a_windows_path_separator() -> None:
 
 
 def test_mount_point_joins_the_home_directory() -> None:
-    """``<home>/<localPath>`` is the one spelling the mount wrapper sees."""
+    """``<home>/<localPath>`` is the one spelling the mount wrapper sees.
+
+    WHY ``str(home)``: the home is spelled as the host spells it, and the
+    declared path is appended with the forward slash the wrapper reads.
+    """
     entry = {"service": "local.cloud-mount."}
     declared = ({"id": "iCloud", "localPath": "clouds/iCloud"},)
-    assert mounts.mount_point(
-        entry, declared, "local.cloud-mount.iCloud", Path("/h")
-    ) == ("/h/clouds/iCloud")
+    home = Path("/h")
+    point = mounts.mount_point(entry, declared, "local.cloud-mount.iCloud", home)
+    assert point == f"{home}/clouds/iCloud"
 
 
 def test_mount_point_is_empty_for_an_empty_or_non_string_local_path() -> None:
@@ -68,9 +72,9 @@ def test_mount_point_skips_a_non_string_path_for_a_later_string() -> None:
         {"id": "Dup", "localPath": 3},
         {"id": "Dup", "localPath": "clouds/Dup"},
     )
-    assert mounts.mount_point(entry, declared, "local.cloud-mount.Dup", Path("/h")) == (
-        "/h/clouds/Dup"
-    )
+    home = Path("/h")
+    point = mounts.mount_point(entry, declared, "local.cloud-mount.Dup", home)
+    assert point == f"{home}/clouds/Dup"
 
 
 def test_tail_lines_drops_an_unterminated_final_line(tmp_path: Path) -> None:

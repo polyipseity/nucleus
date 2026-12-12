@@ -212,6 +212,18 @@ def test_the_heartbeat_registers_the_stream_splitting_entry_point(
         stderr_log=tmp_path / "stderr.log",
     )
     handover = tmp_path / "src" / "scripts" / "lib" / "python-handover.ps1"
+    # WHY str(): the paths reach PowerShell as the host spells them, so a
+    # Windows run of this suite must expect backslashes.
+    arguments = ",".join(
+        f"'{path}'"
+        for path in (
+            tmp_path,
+            1234,
+            tmp_path / "config.yml",
+            tmp_path / "stdout.log",
+            tmp_path / "stderr.log",
+        )
+    )
     assert tasks.calls == [
         (
             "register",
@@ -221,8 +233,7 @@ def test_the_heartbeat_registers_the_stream_splitting_entry_point(
             f"'{handover}'; "
             "Invoke-NucleusPythonHandover -Command 'camilladsp-heartbeat' "
             f"-Module 'nucleus_windows.script_entries' -RepoRoot '{tmp_path}' "
-            f"-Arguments @('{tmp_path}','1234','{tmp_path}/config.yml',"
-            f"'{tmp_path}/stdout.log','{tmp_path}/stderr.log')\"",
+            f'-Arguments @({arguments})"',
         )
     ]
 

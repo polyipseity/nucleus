@@ -1,5 +1,7 @@
 """Pin the managed PATH getters against unset environment variables."""
 
+from pathlib import Path
+
 import pytest
 
 from nucleus_windows import managed_paths
@@ -116,9 +118,5 @@ def test_host_path_keeps_the_drive_root_separator() -> None:
 
 
 def test_host_path_splits_a_posix_path_unchanged() -> None:
-    """A value with no separator stays one component, as a POSIX root answers."""
-    assert managed_paths.host_path("/local/nucleus").parts == (
-        "/",
-        "local",
-        "nucleus",
-    )
+    """A value with no backslash is the host's own parsing of the same path."""
+    assert managed_paths.host_path("/local/nucleus") == Path("/local/nucleus")
