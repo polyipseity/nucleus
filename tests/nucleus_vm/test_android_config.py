@@ -271,11 +271,21 @@ def test_a_missing_gapps_url_is_an_error(tmp_path: Path, seams: Seams) -> None:
             android_config._gapps(resolved, guest)
 
 
+def _home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str) -> None:
+    """Pin the home the key install reads on the host's own variable.
+
+    WHY both names: ``Path.home`` reads HOME on POSIX and USERPROFILE on Windows,
+    so an unpinned run reads the runner's real profile and reports its own key.
+    """
+    for variable in ("HOME", "USERPROFILE"):
+        monkeypatch.setenv(variable, str(tmp_path / name))
+
+
 def test_adb_keys_needs_the_host_key(
     tmp_path: Path, seams: Seams, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A host without ``adbkey.pub`` is told how to generate one."""
-    monkeypatch.setenv("HOME", str(tmp_path / "empty home"))
+    _home(tmp_path, monkeypatch, "empty home")
     with _vm(tmp_path) as resolved:
         seams.states[0] = "recovery"
         with pytest.raises(console.VmError, match="host ADB public key not found"):
@@ -286,7 +296,7 @@ def test_adb_keys_pushes_the_pubkey_in_recovery(
     tmp_path: Path, seams: Seams, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Recovery installs the key directly, with its mode and SELinux label."""
-    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    _home(tmp_path, monkeypatch, "home")
     with _vm(tmp_path) as resolved:
         seams.states[0] = "recovery"
         android_config._adb_keys(_guest(resolved))
@@ -303,8 +313,8 @@ def test_adb_keys_refuses_an_unauthorized_guest(
 ) -> None:
     """An unauthorized guest names both ways to authorize it."""
     # WHY: the key install reads the host public key before the guest state, so an
-    # unpinned HOME reports the missing key instead of the guest's refusal.
-    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    # unpinned home reports the missing key instead of the guest's refusal.
+    _home(tmp_path, monkeypatch, "home")
     with _vm(tmp_path) as resolved:
         seams.states[0] = "unauthorized"
         with pytest.raises(console.VmError, match="ADB unauthorized"):
@@ -315,7 +325,7 @@ def test_a_booted_adb_keys_install_needs_magisk_su(
     tmp_path: Path, seams: Seams, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A booted user build without Magisk su is refused before any push."""
-    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    _home(tmp_path, monkeypatch, "home")
     monkeypatch.setattr(android_config, "_su_probe", lambda guest: False)
     with _vm(tmp_path) as resolved:
         seams.states[0] = "device"

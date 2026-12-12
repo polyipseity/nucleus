@@ -14,8 +14,19 @@ import pytest
 from nucleus_vm import android, console, manifest
 from nucleus_vm.options import Options
 
+from .conftest import posix_double
+
 """Public API of this module."""
 __all__: tuple[str, ...] = ()
+
+
+def _path(*directories: pathlib.Path) -> str:
+    """Join ``directories`` onto the host's ``PATH``, POSIX ``:`` or Windows ``;``.
+
+    WHY: the separator is an ``os.pathsep`` decision, and only the POSIX one is a
+    colon, so a hard-coded colon makes the whole ``PATH`` one directory on Windows.
+    """
+    return os.pathsep.join(str(directory) for directory in directories)
 
 
 def _manifest(path: pathlib.Path, *, forwards: str | None = None) -> manifest.Vm:
@@ -46,7 +57,7 @@ def guest(
     """Return an Android guest over a manifest with the usual forwards."""
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
-    monkeypatch.setenv("PATH", f"{bin_dir}{':'}{pathlib.Path('/usr/bin')}")
+    monkeypatch.setenv("PATH", _path(bin_dir, pathlib.Path("/usr/bin")))
     vm = _manifest(tmp_path / "VMs.json")
     yield android.as_android(vm, timeout=4, interval=1, poll=lambda _s: None)
 
@@ -85,6 +96,7 @@ def test_the_poll_interval_reads_the_environment(
     assert overridden.tick() == 0.5
 
 
+@posix_double
 def test_fastboot_waits_for_a_getvar_answer(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -101,7 +113,7 @@ def test_fastboot_waits_for_a_getvar_answer(
         '*getvar*) printf "is-userspace: yes\\n" ;;\n'
         "esac\n",
     )
-    monkeypatch.setenv("PATH", f"{bin_dir}:/usr/bin")
+    monkeypatch.setenv("PATH", _path(bin_dir))
     vm = _manifest(tmp_path / "VMs.json")
     android.wait_fastboot(android.as_android(vm, timeout=2, poll=lambda _s: None))
     assert calls.read_text().splitlines()[0] == (
@@ -109,6 +121,7 @@ def test_fastboot_waits_for_a_getvar_answer(
     )
 
 
+@posix_double
 def test_fastboot_times_out_when_nothing_answers(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -116,7 +129,7 @@ def test_fastboot_times_out_when_nothing_answers(
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     _stub(bin_dir, "fastboot", "#!/bin/sh\nexit 1\n")
-    monkeypatch.setenv("PATH", f"{bin_dir}:/usr/bin")
+    monkeypatch.setenv("PATH", _path(bin_dir))
     vm = _manifest(tmp_path / "VMs.json")
     with pytest.raises(android.NotReady, match="timed out waiting for fastboot"):
         android.wait_fastboot(
@@ -145,11 +158,12 @@ def _adb_stub(bin_dir: pathlib.Path, state: str, *, boot: str = "1") -> None:
     )
 
 
+@posix_double
 def test_authorized_returns_once_the_device_is_listed(
     guest: android.Android, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A listed device is authorized, and no wait follows."""
-    bin_dir = pathlib.Path(os.environ["PATH"].split(":")[0])
+    bin_dir = pathlib.Path(os.environ["PATH"].split(os.pathsep)[0])
     _adb_stub(bin_dir, "device")
     waited: list[float] = []
     ready = android.as_android(guest.vm, timeout=4, interval=1, poll=waited.append)
@@ -157,6 +171,7 @@ def test_authorized_returns_once_the_device_is_listed(
     assert waited == []
 
 
+@posix_double
 def test_unauthorized_times_out_with_the_instruction(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -164,7 +179,7 @@ def test_unauthorized_times_out_with_the_instruction(
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     _adb_stub(bin_dir, "unauthorized")
-    monkeypatch.setenv("PATH", f"{bin_dir}:/usr/bin")
+    monkeypatch.setenv("PATH", _path(bin_dir))
     vm = _manifest(tmp_path / "VMs.json")
     with pytest.raises(android.NotReady, match="state: unauthorized"):
         android.wait_authorized(
@@ -172,6 +187,7 @@ def test_unauthorized_times_out_with_the_instruction(
         )
 
 
+@posix_double
 def test_a_booted_guest_returns(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -179,13 +195,14 @@ def test_a_booted_guest_returns(
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     _adb_stub(bin_dir, "device", boot="1")
-    monkeypatch.setenv("PATH", f"{bin_dir}:/usr/bin")
+    monkeypatch.setenv("PATH", _path(bin_dir))
     vm = _manifest(tmp_path / "VMs.json")
     android.wait_boot_completed(
         android.as_android(vm, timeout=2, interval=1, poll=lambda _s: None)
     )
 
 
+@posix_double
 def test_an_authorized_guest_still_booting_times_out(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -193,7 +210,7 @@ def test_an_authorized_guest_still_booting_times_out(
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     _adb_stub(bin_dir, "device", boot="0")
-    monkeypatch.setenv("PATH", f"{bin_dir}:/usr/bin")
+    monkeypatch.setenv("PATH", _path(bin_dir))
     vm = _manifest(tmp_path / "VMs.json")
     with pytest.raises(android.NotReady, match="boot completion"):
         android.wait_boot_completed(

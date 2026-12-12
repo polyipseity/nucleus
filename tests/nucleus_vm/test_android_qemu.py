@@ -1,7 +1,9 @@
 """The QEMU command line the Windows Android guest starts with."""
 
 import json
+import os
 import stat
+import sys
 from pathlib import Path
 
 import pytest
@@ -9,7 +11,17 @@ import pytest
 from nucleus_vm import android_qemu, console, manifest
 
 """Public API of this test module (empty)."""
+
 __all__: tuple[str, ...] = ()
+
+"""A test that needs a symlinked shim naming the QEMU binary.
+
+WHY win32: the shim models Homebrew's ``qemu-system`` symlink, and creating a
+symlink there needs a privilege the runner does not have.
+"""
+symlinked_shim = pytest.mark.skipif(
+    sys.platform == "win32", reason="a symlinked QEMU shim is a POSIX packaging detail"
+)
 
 
 def _guest(root: Path) -> manifest.Vm:
@@ -58,6 +70,15 @@ def _disks(vm_dir: Path, *, gsi: bool) -> Path:
     return vm_dir
 
 
+def _path(*directories: Path) -> str:
+    """Join ``directories`` onto the host's ``PATH``, POSIX ``:`` or Windows ``;``.
+
+    WHY: the separator is an ``os.pathsep`` decision, and only the POSIX one is a
+    colon, so a hard-coded colon makes the whole ``PATH`` one directory on Windows.
+    """
+    return os.pathsep.join(str(directory) for directory in directories)
+
+
 def _qemu(monkeypatch: pytest.MonkeyPatch, root: Path, *, qemu_img: bool) -> Path:
     """Put a QEMU stub first on ``PATH`` and return the directory holding it."""
     bin_dir = root / "bin"
@@ -68,7 +89,7 @@ def _qemu(monkeypatch: pytest.MonkeyPatch, root: Path, *, qemu_img: bool) -> Pat
         stub = bin_dir / name
         stub.write_text("#!/bin/sh\nexit 0\n")
         stub.chmod(stub.stat().st_mode | stat.S_IXUSR)
-    monkeypatch.setenv("PATH", f"{bin_dir}:/usr/bin:/bin")
+    monkeypatch.setenv("PATH", _path(bin_dir, Path("/usr/bin"), Path("/bin")))
     return bin_dir
 
 
@@ -100,6 +121,7 @@ def test_the_argv_names_every_disk_and_the_firmware(
     assert f"file={vm_dir / 'data' / 'Android (nvram).fd'}" in joined
 
 
+@symlinked_shim
 def test_the_firmware_comes_from_the_qemu_img_directory(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

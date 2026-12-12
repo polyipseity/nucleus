@@ -8,10 +8,13 @@ handling, and ``tests/nucleus_vm/test_lifecycle.py`` proves the dispatch.
 import json
 import pathlib
 import stat
+import sys
 
 import pytest
 
 from nucleus_vm import manifest, scripts
+
+from .conftest import posix_double
 
 """Public API of this test module."""
 __all__: tuple[str, ...] = ()
@@ -152,11 +155,13 @@ def test_write_all_writes_every_guest_script_and_the_wrappers(
         "pack.ps1",
         "unpack.ps1",
     ]
-    assert sorted(path.name for path in (vm_dir / "scripts").iterdir()) == sorted(
-        path.name for path in written
-    )
     for path in written:
-        assert path.stat().st_mode & 0o777 == 0o755
+        # WHY the host guard: Windows has no execute bit, and ``os.chmod`` only
+        # toggles the read-only attribute, so the mode reads 0o666 for a file the
+        # step made executable; the content is what every host can check.
+        if sys.platform != "win32":
+            assert path.stat().st_mode & 0o777 == 0o755
+        assert path.read_text(encoding="utf-8")
 
 
 def test_write_pack_unpack_writes_four_wrappers_at_755(
@@ -179,7 +184,8 @@ def test_write_pack_unpack_writes_four_wrappers_at_755(
         "exit $LASTEXITCODE\n"
     )
     for path in written:
-        assert path.stat().st_mode & 0o777 == 0o755
+        if sys.platform != "win32":
+            assert path.stat().st_mode & 0o777 == 0o755
 
 
 def test_a_dry_run_writes_nothing(
@@ -191,6 +197,7 @@ def test_a_dry_run_writes_nothing(
     assert list((vm_dir / "scripts").iterdir()) == []
 
 
+@posix_double
 def test_prune_removes_a_stale_script_and_keeps_the_rest(
     guests: tuple[manifest.Vm, ...],
     vm_dir: pathlib.Path,

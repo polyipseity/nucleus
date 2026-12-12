@@ -15,6 +15,8 @@ import pytest
 
 from nucleus_vm import context, manifest, utm
 
+from .conftest import posix_double
+
 """The keys ``vm_validate_utm_plist_template`` requires, as the shell listed them."""
 _UTM_KEYS = (
     "IconCustom",
@@ -383,6 +385,7 @@ def test_nvram_adoption_overwrites_a_canonical_copy_that_drifted(
     assert os.path.samefile(canonical, nvram)
 
 
+@posix_double
 def test_drift_re_registers_the_bundle_and_preserves_its_files(
     machine: _Machine, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -425,6 +428,7 @@ def test_a_registration_that_does_not_drift_is_left_alone(
     )
 
 
+@posix_double
 def test_a_failed_deregistration_keeps_the_current_registration(
     machine: _Machine, capsys: pytest.CaptureFixture[str]
 ) -> None:

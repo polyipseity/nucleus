@@ -15,7 +15,7 @@ from nucleus_vm import console, context, manifest, provision, provision_marker
 from nucleus_vm.credentials import Credentials
 from nucleus_vm.options import Options
 
-from .conftest import Tree
+from .conftest import Tree, posix_double
 
 """Public API of this test module."""
 __all__ = ()
@@ -90,6 +90,7 @@ def test_selection_rejects_an_unknown_name(
     assert "VM 'Ghost' not found in manifest" in capsys.readouterr().err
 
 
+@posix_double
 def test_setup_skips_a_disabled_guest_unless_it_is_named(
     tree: Tree,
     tmp_path: Path,
@@ -133,6 +134,7 @@ def test_a_missing_image_warns_and_yields_none(
     assert "image not found" in capsys.readouterr().err
 
 
+@posix_double
 def test_an_undersized_image_warns_and_yields_none(
     tree: Tree, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -146,6 +148,7 @@ def test_an_undersized_image_warns_and_yields_none(
     assert "pre-built image is invalid for 'NixOS'" in capsys.readouterr().err
 
 
+@posix_double
 def test_a_missing_data_disk_is_created_as_an_overlay(
     tree: Tree,
     tmp_path: Path,
@@ -308,6 +311,7 @@ def test_setup_macos_warns_when_tart_has_no_such_vm(
     assert not (resolved.vm_dir / "MacBook.utm").exists()
 
 
+@posix_double
 def test_setup_macos_reports_a_registered_tart_vm(
     tree: Tree, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -329,6 +333,7 @@ def test_setup_macos_reports_a_registered_tart_vm(
     assert not any(_tool(call)[0] == "qemu-img" for call in tree.calls())
 
 
+@posix_double
 def test_setup_macos_defers_a_non_macos_guest_to_utm(
     tree: Tree, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -363,6 +368,7 @@ def test_a_linux_guest_without_an_image_is_only_named(
     assert "image not found" in captured.err
 
 
+@posix_double
 def test_windows_android_userdata_is_created_when_absent(
     tree: Tree,
     tmp_path: Path,
@@ -386,6 +392,7 @@ def test_windows_android_userdata_is_created_when_absent(
     )
 
 
+@posix_double
 def test_windows_android_userdata_grows_only(
     tree: Tree, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -422,6 +429,7 @@ def test_tart_names_are_empty_without_tart(
     assert tree.calls() == ()
 
 
+@posix_double
 def test_tart_names_parse_the_listing(
     tree: Tree, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -432,6 +440,7 @@ def test_tart_names_parse_the_listing(
     assert ("tart", "list") in tree.calls()
 
 
+@posix_double
 def test_tart_names_are_empty_when_the_listing_fails(
     tree: Tree, monkeypatch: pytest.MonkeyPatch
 ) -> None:

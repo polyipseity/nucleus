@@ -19,7 +19,7 @@ from nucleus_vm import build, console, context, manifest, provision_marker, size
 from nucleus_vm.credentials import Credentials
 from nucleus_vm.options import Options
 
-from .conftest import Tree
+from .conftest import Tree, posix_double
 
 """Public API of this test module."""
 __all__ = ()
@@ -309,6 +309,7 @@ def test_nixos_build_errors_without_the_guest_base_config(tree: Tree) -> None:
         build._build_nixos(resolved, Options(dry_run=True), vm)
 
 
+@posix_double
 def test_resize_to_grows_the_image_and_records_the_marker(
     tree: Tree, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -338,6 +339,7 @@ def test_macos_build_skips_off_darwin(
     assert tree.calls() == ()
 
 
+@posix_double
 def test_macos_build_errors_without_tart_or_packer(
     tree: Tree, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -357,6 +359,7 @@ def test_macos_build_errors_without_tart_or_packer(
     assert "packer" in str(failure.value)
 
 
+@posix_double
 def test_macos_build_is_a_no_op_for_a_matching_marker(
     tree: Tree,
     tmp_path: Path,
@@ -379,6 +382,7 @@ def test_macos_build_is_a_no_op_for_a_matching_marker(
     assert tree.calls() == ()
 
 
+@posix_double
 def test_macos_build_rebuilds_on_drift(
     tree: Tree,
     tmp_path: Path,
@@ -437,6 +441,7 @@ def test_windows_build_requires_an_installer_without_an_iso_url(
         build._build_windows(resolved, Options(dry_run=True), vm)
 
 
+@posix_double
 def test_windows_build_uses_a_cached_installer_without_network(
     tree: Tree,
     tmp_path: Path,
@@ -471,6 +476,7 @@ def test_android_build_rejects_share_dev_dir(tree: Tree) -> None:
         build._build_android(resolved, Options(), vm)
 
 
+@posix_double
 def test_android_build_creates_the_userdata_disk(
     tree: Tree,
     tmp_path: Path,
@@ -571,6 +577,7 @@ def test_tart_names_are_empty_without_tart(
     assert tree.calls() == ()
 
 
+@posix_double
 def test_tart_names_parse_the_listing(
     tree: Tree, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -581,6 +588,7 @@ def test_tart_names_parse_the_listing(
     assert ("tart", "list") in tree.calls()
 
 
+@posix_double
 def test_tart_names_are_empty_when_the_listing_fails(
     tree: Tree, monkeypatch: pytest.MonkeyPatch
 ) -> None:

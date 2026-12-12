@@ -8,7 +8,7 @@ import pytest
 from nucleus import Invocation
 from nucleus_vm import cli
 
-from .conftest import Tree
+from .conftest import Tree, posix_double, running_probe
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -61,6 +61,7 @@ def test_gc_dry_run_reports_every_orphan_and_removes_nothing(
     assert out.splitlines()[-2:] == ["vm: GC — done", "vm: done"]
 
 
+@posix_double
 def test_gc_removes_orphans_through_the_recoverable_transport(
     tree: Tree, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -85,6 +86,7 @@ def test_gc_keeps_the_data_disks_without_the_data_flag(
     assert seeded["marker"].exists()
 
 
+@posix_double
 def test_gc_disabled_narrows_the_keep_set_to_the_host(
     tree: Tree, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -153,6 +155,7 @@ def test_pack_is_a_dry_run_unless_forced(
     assert not any(call[0] == "safe-rm" for call in tree.calls())
 
 
+@posix_double
 def test_pack_force_removes_the_regenerable_artifacts(
     tree: Tree, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -172,6 +175,8 @@ def test_pack_force_removes_the_regenerable_artifacts(
     assert payload.exists()
 
 
+@running_probe
+@posix_double
 def test_pack_refuses_while_a_vm_runs(
     tree: Tree, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:

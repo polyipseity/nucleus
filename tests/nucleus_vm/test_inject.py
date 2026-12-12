@@ -19,6 +19,17 @@ from nucleus_vm.options import Options
 """Public API of this test module."""
 __all__ = ()
 
+"""A test that injects through the Linux network block device.
+
+WHY win32: ``inject._free_nbd`` reads ``/sys/class/block/nbd<n>/pid`` and the
+NixOS path mounts ``/dev/nbd<n>``, so both the device path and the sysfs probe
+exist only on Linux.
+"""
+nixos_device = pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="the NixOS path mounts /dev/nbd and reads /sys/class/block",
+)
+
 """The manifest fields every fixture document carries."""
 _BASE = {"portForwards": [], "macAddressPrefix": "52", "hostname": "Guest"}
 
@@ -228,6 +239,7 @@ def test_force_on_an_existing_disk_recreates_it(
     assert target.read_text() == "disk"
 
 
+@nixos_device
 def test_nixos_writes_the_identity_and_cleans_up(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -289,6 +301,7 @@ def test_nixos_writes_the_identity_and_cleans_up(
     assert not mount_dir.exists()
 
 
+@nixos_device
 def test_nixos_cleans_up_when_the_mount_fails(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

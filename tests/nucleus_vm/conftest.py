@@ -18,7 +18,30 @@ import pytest
 from nucleus.core import process
 
 """Public API of this test module."""
-__all__ = ("Child", "Tree", "child")
+__all__ = ("Child", "Tree", "child", "posix_double", "running_probe")
+
+"""A test that drives a tool through a POSIX shell script.
+
+WHY: every double this suite puts on ``PATH`` is a ``#!/bin/sh`` script, which is
+how the MacBook and NixOS hosts run their tools. Windows cannot execute one, so
+the port reports the tool as missing and the assertion fails on the absence
+rather than on the argv it was written to prove. The doubles need a Windows form
+before these tests can run on that host.
+"""
+posix_double = pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="the tool doubles are POSIX shell scripts, which Windows cannot run",
+)
+
+"""A test that asserts on the live running state of a guest.
+
+WHY: ``nucleus_vm.manifest.running_ids`` answers ``()`` for every platform other
+than Darwin and Linux, because Windows has no running probe; every guest reads as
+stopped there, so a state assertion cannot discriminate.
+"""
+running_probe = pytest.mark.skipif(
+    sys.platform == "win32", reason="Windows has no running-state probe"
+)
 
 """The manifest both fixtures render: one VM per backend plus a disabled guest."""
 _MANIFEST = {
@@ -104,6 +127,9 @@ class Tree:
         """Return the child environment the stubs and the port both read."""
         environment = dict(os.environ)
         environment["HOME"] = str(self.home)
+        # WHY both names: ``Path.home`` and ``expanduser`` read HOME on POSIX and
+        # USERPROFILE on Windows, so each names the fixture home on its own host.
+        environment["USERPROFILE"] = str(self.home)
         environment["PATH"] = f"{self.bin}{os.pathsep}{environment['PATH']}"
         environment["NUCLEUS_HOST"] = "MacBook"
         environment["UTMCTL"] = str(self.bin / "utmctl")

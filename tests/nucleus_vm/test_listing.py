@@ -7,7 +7,7 @@ import pytest
 from nucleus import Invocation
 from nucleus_vm import cli
 
-from .conftest import Tree
+from .conftest import Tree, running_probe
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -23,6 +23,7 @@ def _repo(tree: Tree) -> tuple[str, ...]:
     return ("--repo-root", tree.repo.as_posix())
 
 
+@running_probe
 def test_list_prints_the_shell_table_with_the_running_state(
     tree: Tree, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -86,6 +87,7 @@ def test_status_filters_by_id_and_an_unknown_id_is_silent(
     assert len(capsys.readouterr().out.splitlines()) == 1
 
 
+@running_probe
 def test_a_failed_tart_probe_is_reported_and_reads_as_stopped(
     tree: Tree, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -100,6 +102,7 @@ def test_a_failed_tart_probe_is_reported_and_reads_as_stopped(
     assert "stopped" in captured.out
 
 
+@running_probe
 def test_utm_rows_and_libvirt_names_both_count_as_running(
     tree: Tree, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -112,6 +115,7 @@ def test_utm_rows_and_libvirt_names_both_count_as_running(
     assert "running" in row
 
 
+@running_probe
 def test_running_state_comes_from_the_live_listing_not_the_manifest(
     tree: Tree, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:

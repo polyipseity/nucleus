@@ -12,7 +12,7 @@ from nucleus import Invocation
 from nucleus.core import process
 from nucleus_vm import cli, context, lifecycle, manifest, sizes
 
-from .conftest import Tree, child
+from .conftest import Tree, child, posix_double, running_probe
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -58,6 +58,7 @@ def test_size_grammar_rejects_every_malformed_spelling(
     assert f"invalid size string '{text}'" in capsys.readouterr().err
 
 
+@posix_double
 def test_start_never_runs_the_generated_stub(tree: Tree) -> None:
     """The stub delegates here, so running it would start a second dispatch."""
     marker = tree.root / "started"
@@ -72,6 +73,7 @@ def test_start_never_runs_the_generated_stub(tree: Tree) -> None:
     assert "via generated script" not in completed.stdout
 
 
+@posix_double
 def test_stop_never_runs_the_generated_stub(tree: Tree) -> None:
     """``stop`` owns the backend too, so a stale stub cannot run beside it."""
     marker = tree.root / "stopped"
@@ -87,6 +89,7 @@ def test_stop_never_runs_the_generated_stub(tree: Tree) -> None:
     assert not marker.exists()
 
 
+@posix_double
 def test_start_through_the_backend_starts_the_guest(tree: Tree) -> None:
     """Setup not having run is no longer a precondition for starting a guest."""
     completed = child(tree).run(*_repo(tree), "start", "NixOS")
@@ -112,6 +115,7 @@ def test_start_without_a_name_repeats_the_usage(
     assert captured.err.startswith("vm: error: start requires a VM name\n")
 
 
+@posix_double
 def test_resize_grows_the_checked_disk(
     tree: Tree, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -128,6 +132,7 @@ def test_resize_grows_the_checked_disk(
     ]
 
 
+@posix_double
 def test_resize_refuses_a_shrink_without_the_flag(
     tree: Tree, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -140,6 +145,7 @@ def test_resize_refuses_a_shrink_without_the_flag(
     assert ("qemu-img", f"resize {disk} 1000") not in tree.calls()
 
 
+@posix_double
 def test_resize_with_allow_shrink_passes_the_flag(
     tree: Tree, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -151,6 +157,7 @@ def test_resize_with_allow_shrink_passes_the_flag(
     assert ("qemu-img", f"resize --shrink {disk} 1000") in tree.calls()
 
 
+@running_probe
 def test_resize_refuses_a_running_vm(
     tree: Tree, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -162,6 +169,7 @@ def test_resize_refuses_a_running_vm(
     assert "is running; stop it before resizing" in capsys.readouterr().err
 
 
+@posix_double
 def test_resize_requires_two_arguments(
     tree: Tree, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -170,6 +178,7 @@ def test_resize_requires_two_arguments(
     assert "resize requires a VM name and a size" in capsys.readouterr().err
 
 
+@posix_double
 def test_resize_refuses_a_missing_disk(
     tree: Tree, capsys: pytest.CaptureFixture[str]
 ) -> None:
