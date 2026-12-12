@@ -10,12 +10,14 @@ name the working directory instead of the managed one.
 """
 
 from collections.abc import Mapping
+from pathlib import Path
 
 """Public API of this module."""
 __all__ = (
     "MANAGED_BIN_COMPONENTS",
     "ManagedPathError",
     "harness_python_exe",
+    "host_path",
     "llvm_bin_dir",
     "managed_bin_dir",
     "scoop_shims_dir",
@@ -86,6 +88,21 @@ def user_root(environ: Mapping[str, str]) -> str:
             "the nucleus USER root is undefined on this host"
         )
     return _join(local, _USER_ROOT_NAME)
+
+
+def host_path(value: str) -> Path:
+    """Return one of this module's Windows path strings as a path here.
+
+    WHY the drive keeps its separator: splitting on the separator leaves a bare
+    ``C:`` segment, and joining a drive-relative segment drops the root
+    separator, so ``C:\\Users`` would become ``C:Users``, a path outside the
+    root. A POSIX host keeps every backslash as one component name, which the
+    split also answers.
+    """
+    segments = value.split("\\")
+    if len(segments[0]) == 2 and segments[0].endswith(":"):
+        segments[0] = f"{segments[0]}\\"
+    return Path(*segments)
 
 
 def harness_python_exe(environ: Mapping[str, str], root: str | None = None) -> str:

@@ -118,9 +118,9 @@ def converge(
     """
     applied = _default_effects() if effects is None else effects
     pin = _pin(repo_root)
-    checkout = _windows_path(managed_paths.user_root(_environ(environ))).joinpath(
-        *_CHECKOUT
-    )
+    checkout = managed_paths.host_path(
+        managed_paths.user_root(_environ(environ))
+    ).joinpath(*_CHECKOUT)
     pi_link = _home(environ) / Path(*_LINKS[0][0])
     opencode_link = _home(environ) / Path(*_LINKS[1][0])
 
@@ -153,16 +153,6 @@ def _default_effects() -> _Effects:
         remove_protection=small.remove_delete_protection,
         set_protection=small.set_delete_protection,
     )
-
-
-def _windows_path(value: str) -> Path:
-    """Return ``value`` as a path, splitting the separators Windows left in it.
-
-    WHY: the USER root answers a Windows-style string, and ``Path`` on a POSIX
-    host keeps every backslash as part of one component name, so the split has
-    to happen here rather than in the caller.
-    """
-    return Path(*value.split("\\"))
 
 
 def _environ(environ: Mapping[str, str] | None) -> Mapping[str, str]:

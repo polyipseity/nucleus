@@ -105,3 +105,20 @@ def test_harness_python_exe_errors_on_an_empty_root() -> None:
     """An empty root was an empty ``-Path``, not a relative path."""
     with pytest.raises(managed_paths.ManagedPathError, match="an empty string"):
         managed_paths.harness_python_exe({}, "")
+
+
+def test_host_path_keeps_the_drive_root_separator() -> None:
+    """A bare ``C:`` segment is drive-relative, so the root keeps its separator."""
+    assert managed_paths.host_path("C:\\Users\\admin\\nucleus").parts[:2] == (
+        "C:\\",
+        "Users",
+    )
+
+
+def test_host_path_splits_a_posix_path_unchanged() -> None:
+    """A value with no separator stays one component, as a POSIX root answers."""
+    assert managed_paths.host_path("/local/nucleus").parts == (
+        "/",
+        "local",
+        "nucleus",
+    )
