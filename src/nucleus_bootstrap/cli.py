@@ -43,11 +43,13 @@ _ALIASES = {
 def main(invocation: Invocation) -> int:
     """Run ``nucleus bootstrap`` and return its exit code, never raising for a caller mistake."""
     try:
-        _refuse_elevated(invocation.args)
         options = _parse(invocation.args)
+        # WHY help first: an operator reads the usage before deciding whether to
+        # run the flow, so an elevated shell must not make it unreachable.
         if options.help:
             sys.stdout.write(_USAGE)
             return 0
+        _refuse_elevated(invocation.args)
         root = _repository_root()
         pinned = versions.load(root / "scripts" / "bootstrap.env")
         if current_host() == Host.WINDOWS:
