@@ -78,13 +78,18 @@ def _profile(monkeypatch: pytest.MonkeyPatch, root: Path) -> None:
 
 
 def _archive(root: Path, stamp: str, *, state: datetime | None = None) -> Path:
-    """Write one full archive, and the live state.db when ``state`` is given."""
+    """Write one full archive, and the live state.db when ``state`` is given.
+
+    WHY the archive's mtime comes from its stamp: the restore orders archives by
+    mtime, ``glob`` returns directory order, and that order differs between
+    filesystems, so two archives left at one mtime let either one win the sort.
+    """
     backup_dir = root / "data" / "hermes-agent" / "backups"
     backup_dir.mkdir(parents=True, exist_ok=True)
     archive = backup_dir / f"hermes-backup-full-{stamp}.zip"
     archive.write_text("archive\n")
-    when = datetime(2026, 1, 1).timestamp()
-    os.utime(archive, (when, when))
+    written = datetime.strptime(stamp, "%Y%m%d-%H%M%S").timestamp()
+    os.utime(archive, (written, written))
     if state is not None:
         (root / ".hermes").mkdir(exist_ok=True)
         database = root / ".hermes" / "state.db"
