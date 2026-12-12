@@ -36,6 +36,17 @@ from tests.nucleus_macos._steps import answer, record
 """Public API of this test module (empty)."""
 __all__ = ()
 
+"""The macOS tools this suite drives, which only macOS has.
+
+WHY: each test drives a MacBook activation step, and the tools those steps call
+are the macOS ones: ``defaults``, ``plutil``, ``xattr``, ``mdfind``, and the
+``/usr/local/bin`` farm. None of them exists on another host.
+"""
+pytestmark = pytest.mark.skipif(
+    sys.platform != "darwin",
+    reason="the step drives defaults, plutil, xattr, mdfind, and /usr/local/bin",
+)
+
 """The ported shell entry points and the module that replaced each."""
 _PORTED = {
     "macos-charge-limit.sh": "charge_limit",
@@ -157,9 +168,6 @@ def test_sf_symbols_refuses_an_incomplete_tool_list(
     assert not (tmp_path / "state").exists()
 
 
-@pytest.mark.skipif(
-    sys.platform != "darwin", reason="the SFSymbols framework is macOS-only"
-)
 def test_sf_symbols_extracts_the_installed_framework(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -476,9 +484,6 @@ def test_purge_preferences_deletes_managed_domains(
     assert ("nix-store", "--verify", "--check-contents") in recorded.calls
 
 
-@pytest.mark.skipif(
-    sys.platform != "darwin", reason="plutil and defaults are macOS tools"
-)
 def test_input_config_preserves_value_binding(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

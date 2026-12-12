@@ -6,6 +6,7 @@ store path is gone must be reported as dangling. The farm directory comes from
 the environment, so no test touches the real ``/usr/local/bin``.
 """
 
+import os
 from pathlib import Path
 
 import pytest
@@ -70,7 +71,10 @@ def test_a_changed_target_is_relinked(
     second = target(tmp_path, "two")
     assert symlink_farm.run((f"{first}->tool", str(log))) == 0
     assert symlink_farm.run((f"{second}->tool", str(log))) == 0
-    assert (directory / "tool").readlink() == Path(second)
+    # WHY ``samefile`` and not the link text: Windows stores an absolute target
+    # behind a ``\\?\`` prefix, so the text a link reads back is not the text a
+    # caller wrote. The claim is that the link reaches the new file.
+    assert os.path.samefile(directory / "tool", second)
 
 
 def test_an_unlisted_store_link_is_reaped_and_a_foreign_link_is_kept(

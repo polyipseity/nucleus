@@ -34,6 +34,18 @@ from tests.nucleus_macos._steps import answer, record
 """Public API of this test module (empty)."""
 __all__ = ()
 
+"""The macOS tools this suite drives, which only macOS has.
+
+WHY: each test drives a MacBook activation step, and the tools those steps call
+are the macOS ones: ``pmset``, ``defaults``, ``PlistBuddy``, ``launchctl``, and
+``chflags``. None of them exists on another host, so their argv cannot be built
+there.
+"""
+pytestmark = pytest.mark.skipif(
+    sys.platform != "darwin",
+    reason="the step drives pmset, defaults, PlistBuddy, launchctl, and chflags",
+)
+
 """The repository root, from this file's location."""
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 

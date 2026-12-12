@@ -5,6 +5,7 @@ the argv the step would run, so no display and no Night Shift session is needed.
 """
 
 import subprocess
+import sys
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -15,6 +16,17 @@ from tests.nucleus_macos._steps import Script, Sleeper, answer, executable
 
 """Public API of this test module (empty)."""
 __all__ = ()
+
+"""The macOS display tools this suite drives, which only macOS has.
+
+WHY: the step sets a display mode through ``displayplacer`` and ``betterdisplaycli``
+in ``/opt/homebrew/bin``, and it enters the console session through ``launchctl``.
+None of them exists on another host.
+"""
+pytestmark = pytest.mark.skipif(
+    sys.platform != "darwin",
+    reason="the step drives displayplacer and betterdisplaycli",
+)
 
 """A console session the steps must run their GUI commands inside."""
 _CONSOLE = _support.ConsoleUser("501", "someone")

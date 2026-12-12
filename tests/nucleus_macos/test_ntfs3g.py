@@ -11,6 +11,7 @@ no compiler, patch, or make ever runs.
 import json
 import os
 import shutil
+import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -21,6 +22,16 @@ from nucleus_macos import _support, build_ntfs3g
 
 """Public API of this test module (empty)."""
 __all__ = ()
+
+"""The macOS provider this suite builds against, which only macOS has.
+
+WHY: the provider is a fuse-t dylib tree and the build produces the macOS
+filesystem bundle, so the digest and the gate describe a macOS artifact.
+"""
+pytestmark = pytest.mark.skipif(
+    sys.platform != "darwin",
+    reason="the provider is a fuse-t dylib tree, so the build targets macOS",
+)
 
 """The checked-in provider tree, copied per case so no case disturbs it."""
 _FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "fuse-provider"
