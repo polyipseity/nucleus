@@ -1,6 +1,7 @@
 """Pin the rv package step: the argv it runs, and every way it can refuse."""
 
 import os
+import re
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -89,7 +90,7 @@ def test_a_missing_manifest_is_a_no_op(
     assert runner.calls == []
     assert capsys.readouterr().out == (
         f"rv-packages: no rv manifest at "
-        f"{repo}/src/lockfiles/rv/rproject.toml; skipping\n"
+        f"{repo / 'src' / 'lockfiles' / 'rv' / 'rproject.toml'}; skipping\n"
     )
 
 
@@ -113,7 +114,8 @@ def test_a_given_binary_that_does_not_exist_is_a_hard_error(
     repo = _project(tmp_path)
     absent = tmp_path / "bin" / "rv"
     with pytest.raises(
-        rv_packages.RvPackagesError, match=f"rv binary not found: {absent}"
+        rv_packages.RvPackagesError,
+        match=re.escape(f"rv binary not found: {absent}"),
     ):
         rv_packages.rv_packages(repo, enabled=True, rv_exe=str(absent), run=_Runner())
 
@@ -138,7 +140,7 @@ def test_an_absent_lockfile_is_generated_and_reported(
     assert runner.calls == [(binary, "sync")]
     assert runner.cwds == [project]
     assert capsys.readouterr().out == (
-        f"rv-packages: [notice] generated {project}/rv.lock; commit it\n"
+        f"rv-packages: [notice] generated {project / 'rv.lock'}; commit it\n"
         f"rv-packages: synced rv packages for {project}\n"
     )
     assert os.environ["RV_LIBRARY_DIR"] == library
@@ -199,7 +201,7 @@ def test_a_sync_that_writes_no_lockfile_is_an_error(
     lockfile = repo / "src" / "lockfiles" / "rv" / "rv.lock"
     with pytest.raises(
         rv_packages.RvPackagesError,
-        match=f"rv sync completed but rv.lock is still missing: {lockfile}",
+        match=re.escape(f"rv sync completed but rv.lock is still missing: {lockfile}"),
     ):
         rv_packages.rv_packages(repo, enabled=True, rv_exe=_rv(tmp_path), run=_Runner())
 
@@ -212,7 +214,8 @@ def test_an_empty_lockfile_is_an_error(
     project = _rv_dir(tmp_path)
     (project / "rv.lock").write_text("")
     with pytest.raises(
-        rv_packages.RvPackagesError, match=f"rv.lock is empty: {project / 'rv.lock'}"
+        rv_packages.RvPackagesError,
+        match=re.escape(f"rv.lock is empty: {project / 'rv.lock'}"),
     ):
         rv_packages.rv_packages(
             _project(tmp_path),

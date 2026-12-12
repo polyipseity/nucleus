@@ -118,7 +118,10 @@ def test_a_tilde_inside_the_instance_is_expanded_and_an_absolute_path_is_not(
     An absolute path is left exactly as declared, which is the guard against an
     expansion that also rewrites paths the app already resolved.
     """
+    # WHY both: ``expanduser`` reads HOME on POSIX and USERPROFILE on Windows,
+    # so each names the fixture home on its own host.
     monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
     target = tmp_path / "settings.json"
 
     config_merge.merge_instance_settings(

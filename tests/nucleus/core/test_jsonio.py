@@ -49,11 +49,12 @@ def test_dumps_serializes_sets_as_sorted_lists() -> None:
     assert jsonio.dumps(frozen) == '{\n  "tags": [\n    "a",\n    "b"\n  ]\n}\n'
 
 
-def test_dumps_serializes_a_path_as_its_string() -> None:
-    """A `Path` is written as the literal path text."""
+def test_dumps_serializes_a_path_as_its_string(tmp_path: Path) -> None:
+    """A `Path` is written as the literal path text, separators included."""
     # WHY: `Path` sits outside the `JSON` type on purpose; `dumps` is what encodes it.
-    value = cast(JSON, {"root": Path("/tmp/nucleus")})
-    assert jsonio.dumps(value) == '{\n  "root": "/tmp/nucleus"\n}\n'
+    root = tmp_path / "nucleus"
+    value = cast(JSON, {"root": root})
+    assert jsonio.dumps(value) == f'{{\n  "root": "{root}"\n}}\n'
 
 
 def test_dumps_normalizes_a_mapping_to_a_dict() -> None:

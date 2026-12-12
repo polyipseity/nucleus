@@ -522,9 +522,17 @@ def test_the_real_git_backend_keeps_both_streams(tmp_path: Path) -> None:
     assert result.output
 
 
-def test_a_given_environment_is_the_whole_environment_git_sees() -> None:
+def test_a_given_environment_is_the_whole_environment_git_sees(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """The mapping reaches the child in place of the inherited one, not on top."""
+    monkeypatch.setenv("NUCLEUS_TEST_SENTINEL", "inherited")
     result = dev_repos.run_git("env", (), {"GIT_SSH_COMMAND": "ssh -i fixture-key"})
 
     assert result.ok
-    assert result.output == "GIT_SSH_COMMAND=ssh -i fixture-key"
+    lines = result.output.splitlines()
+    assert "GIT_SSH_COMMAND=ssh -i fixture-key" in lines
+    # WHY the absence check: Git for Windows adds variables of its own (HOME,
+    # TERM), so the output is not the mapping verbatim; a variable this process
+    # exported and the mapping omits is what proves the environment was replaced.
+    assert not any(line.startswith("NUCLEUS_TEST_SENTINEL=") for line in lines)

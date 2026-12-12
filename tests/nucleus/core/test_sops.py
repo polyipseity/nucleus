@@ -1,5 +1,6 @@
 """Pin the POSIX SOPS identity chain and the user discovery behind it."""
 
+import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
@@ -9,6 +10,19 @@ from nucleus.core import process, sops
 
 """Public API of this test module (empty)."""
 __all__ = ()
+
+"""The chain is the POSIX activation path, and Windows decrypts through its own module.
+
+WHY: the identities are the ``/etc/ssh`` host key, ``gpg``, and ``ssh-add``, and
+``_user_ssh_key_paths`` composes the absolute USER root under each home with a
+POSIX join, so a Windows home cannot hold the manifest it looks for. Windows
+runs ``nucleus_windows.secrets`` instead, which ``nucleus_windows.apply``
+dispatches.
+"""
+pytestmark = pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="the SOPS identity chain is the POSIX activation path",
+)
 
 """The plaintext a successful fake decryption returns; no real secret is involved."""
 _PLAINTEXT = '{"fixture": "value"}'

@@ -6,6 +6,7 @@ repo-root file, the walk above the script, and the refusal of a Nix store
 snapshot in the first two.
 """
 
+import sys
 from pathlib import Path
 
 import pytest
@@ -17,6 +18,13 @@ __all__ = ()
 
 """A store path no case accepts: the GC'd snapshot Nix evaluation would yield."""
 _STORE = "/nix/store/nonexistent-source"
+
+"""The store arm of the refusal is POSIX, because only a POSIX host has a store.
+
+WHY: ``_in_store`` matches the ``/nix/store`` anchor of a Nix store path, and
+Windows has neither Nix nor that anchor, so the arm cannot fire there.
+"""
+_posix = pytest.mark.skipif(sys.platform == "win32", reason="a Nix store path is POSIX")
 
 
 def _checkout(root: Path) -> Path:
@@ -37,6 +45,7 @@ def _no_record(path: Path) -> Path:
     return path / "absent"
 
 
+@_posix
 def test_a_store_override_falls_through_to_the_recorded_checkout(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -52,6 +61,7 @@ def test_a_store_override_falls_through_to_the_recorded_checkout(
     assert _STORE in recorded[0]
 
 
+@_posix
 def test_a_store_override_falls_through_to_the_walk(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -81,6 +91,7 @@ def test_an_ordinary_override_is_accepted_and_resolved(
     assert recorded == []
 
 
+@_posix
 def test_a_recorded_store_path_is_refused_and_the_walk_takes_over(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
