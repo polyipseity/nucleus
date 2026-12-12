@@ -280,9 +280,14 @@ def _nixos_digest(context: StepContext) -> str | None:
 
 
 def _nix_arch() -> str | None:
-    """Return the nixpkgs architecture name for this machine, or none when unsupported."""
-    machine = platform.machine()
-    if machine == "x86_64":
+    """Return the nixpkgs architecture name for this machine, or none when unsupported.
+
+    WHY the casefolded table: ``platform.machine()`` spells the same host
+    ``AMD64`` on Windows and ``x86_64`` on POSIX, and ``ARM64`` against
+    ``arm64`` or ``aarch64``, so the spelling is matched rather than compared.
+    """
+    machine = platform.machine().casefold()
+    if machine in {"amd64", "x86_64"}:
         return "x86_64-linux"
     if machine in {"aarch64", "arm64"}:
         return "aarch64-linux"

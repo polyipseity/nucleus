@@ -715,6 +715,25 @@ def _windows_results(directories: int) -> list[Completed]:
     return [completed() for _ in range(_WINDOWS_TOOLS)] + packer
 
 
+@pytest.mark.parametrize(
+    ("machine", "arch"),
+    (
+        ("AMD64", "x86_64-linux"),
+        ("x86_64", "x86_64-linux"),
+        ("ARM64", "aarch64-linux"),
+        ("arm64", "aarch64-linux"),
+        ("riscv64", None),
+    ),
+)
+def test_the_nix_arch_reads_every_host_spelling(
+    monkeypatch: pytest.MonkeyPatch, machine: str, arch: str | None
+) -> None:
+    """Windows spells the host arch ``AMD64`` and ``ARM64`` where POSIX has ``x86_64`` and ``arm64``."""
+    monkeypatch.setattr(code_formatting.platform, "machine", lambda: machine)
+
+    assert code_formatting._nix_arch() == arch
+
+
 def test_step_01_on_windows_formats_each_tool_then_validates_the_templates(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
