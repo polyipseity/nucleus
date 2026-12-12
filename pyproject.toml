@@ -52,6 +52,9 @@ repository = "https://github.com/polyipseity/nucleus"
 # inside the verbatim template tests). Upgrading either is a deliberate change that
 # also updates the template tests upstream, never a bare `uv lock --upgrade`.
 dev = [
+  # WHY the same pin as scripts/bootstrap.env: step 07 shells out to this validator,
+  # so the dev run and the provisioned host must carry the one engine, not two.
+  "check-jsonschema==0.38.0",
   "hypothesis>=6.151.0",
   "prek>=0.3.0",
   "pytest>=9.0.0",
