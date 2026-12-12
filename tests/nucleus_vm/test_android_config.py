@@ -446,3 +446,18 @@ def test_a_missing_gapps_archive_is_downloaded(tmp_path: Path, seams: Seams) -> 
 def _refuse_tool(name: str) -> None:
     """Refuse a tool, so a test proves which branch reached it."""
     raise AssertionError(f"{name} must not be required")
+
+
+def test_both_fake_wifi_guest_scripts_are_in_the_checkout() -> None:
+    """The flag pushes scripts the checkout carries, not only a fixture's copy.
+
+    WHY the real checkout: the case above stubs the read, which is how the two
+    scripts were deleted while the suite still passed.
+    """
+    root = Path(__file__).resolve().parents[2]
+    missing: list[str] = []
+    for name in (android_config._GUEST_SETUP, android_config._GUEST_REVERT):
+        path = root / android_config._SCRIPTS / name
+        if not path.is_file():
+            missing.append(str(path.relative_to(root)))
+    assert missing == []
