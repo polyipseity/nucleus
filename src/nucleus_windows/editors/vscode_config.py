@@ -26,7 +26,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import jsonio, output, process, symlinks
+from nucleus.core import jsonio, output, process
 from nucleus.core.jsonio import JSON
 from nucleus.core.output import Level
 
@@ -121,19 +121,18 @@ def _sync_link(source: Path, link: Path, *, noun: str, enabled: bool) -> bool:
             link.unlink()
             _emit(f"removed VS Code config {noun} symlink: {link}", None)
         return True
-    if link.is_symlink() or link.exists():
+    if link.is_symlink():
         if _same_target(link, source):
             return True
-        if link.is_symlink():
-            _set_delete_protection(link, remove=True)
-            link.unlink()
-        else:
-            _emit(
-                f"Sync-VSCodeConfig: {link} is not a managed symlink — merge any "
-                f"wanted content into {source} and remove it, then re-run apply.",
-                Level.ERROR,
-            )
-            return False
+        _set_delete_protection(link, remove=True)
+        link.unlink()
+    elif link.exists():
+        _emit(
+            f"Sync-VSCodeConfig: {link} is not a managed symlink — merge any "
+            f"wanted content into {source} and remove it, then re-run apply.",
+            Level.ERROR,
+        )
+        return False
     link.parent.mkdir(parents=True, exist_ok=True)
     link.symlink_to(source)
     _set_delete_protection(link, remove=False)
@@ -170,7 +169,12 @@ def _merge_chat_language_models(source: Path, destination: Path) -> None:
     appended when the destination has none, so VS Code-added entries survive.
     """
     repo_items = _array(jsonio.read(source))
-    merged = _merged(_destination_items(destination), repo_items)
+    existing = _destination_items(destination)
+    merged = _merged(existing, repo_items)
+    # WHY the early return: a converged destination must stay untouched, or every
+    # apply rewrites the file and reports a merge that changed nothing.
+    if destination.is_file() and merged == existing:
+        return
     jsonio.write_atomic(destination, merged)
     _emit(f"merged chatLanguageModels from {source} to {destination}", None)
 
@@ -242,14 +246,18 @@ def _user_dirs() -> tuple[Path, ...]:
 
 
 def _same_target(link: Path, source: Path) -> bool:
-    """Return whether ``link`` is a symlink to ``source``, ignoring case."""
+    r"""Return whether ``link`` reaches ``source``.
+
+    WHY the resolve: the deny-delete ACE this module leaves on a Windows link sits
+    on the link, so a converged link is recognised from the path the filesystem
+    ends at rather than from the target text read off the link. The two sibling
+    convergers, ``symlinks._place_link`` and ``nucleus_windows.managed_links``,
+    resolve for the same reason, which also folds the ``\\?\`` form and the case
+    differences the filesystem itself ignores.
+    """
     if not link.is_symlink():
         return False
-    try:
-        target = symlinks.link_target(link)
-    except OSError:
-        return False
-    return str(target).casefold() == str(source).casefold()
+    return link.resolve() == source.resolve()
 
 
 def _resolve_entry(repo_root: Path, user: str, entry_name: str) -> Path:
