@@ -5,7 +5,9 @@ Every fetch is a local copy, so no test reaches the network.
 
 import base64
 import hashlib
+import os
 import pathlib
+import tempfile
 import zipfile
 
 import pytest
@@ -155,3 +157,41 @@ def test_a_missing_lockfile_is_an_error(tmp_path: pathlib.Path) -> None:
     """A repository without pins stops instead of converging nothing."""
     with pytest.raises(artifacts.ArtifactError, match="lockfile not found"):
         artifacts.read_lockfile(tmp_path)
+
+
+def test_the_temporary_descriptor_is_closed_before_the_artifact_is_moved(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Windows cannot replace a file whose mkstemp descriptor is still open."""
+    pin, _ = _pin(tmp_path, "ggml.bin", b"model")
+    user = tmp_path / "user"
+    (user / "models").mkdir(parents=True)
+    (user / "models" / "ggml.bin").write_bytes(b"trunc")
+    opened: list[int] = []
+    closed: list[int] = []
+    real_mkstemp = tempfile.mkstemp
+    real_close = os.close
+
+    def mkstemp(
+        suffix: str | None = None,
+        prefix: str | None = None,
+        dir: str | None = None,
+        text: bool = False,
+    ) -> tuple[int, str]:
+        """Record the descriptor the module reserved the name with."""
+        handle, name = real_mkstemp(suffix, prefix, dir, text)
+        opened.append(handle)
+        return handle, name
+
+    def close(handle: int) -> None:
+        """Record the descriptor the module closed, then close it."""
+        closed.append(handle)
+        real_close(handle)
+
+    monkeypatch.setattr(tempfile, "mkstemp", mkstemp)
+    monkeypatch.setattr(os, "close", close)
+    artifacts.converge(
+        user, _lockfile(whisper={"ggml.bin": pin}), enabled=True, fetch=_copy
+    )
+    assert opened
+    assert set(opened) <= set(closed)

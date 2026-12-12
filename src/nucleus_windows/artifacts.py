@@ -8,6 +8,7 @@ transfer is never mistaken for a good artifact.
 
 import base64
 import hashlib
+import os
 import shutil
 import tempfile
 import urllib.request
@@ -150,6 +151,9 @@ def _place(
     """
     destination.parent.mkdir(parents=True, exist_ok=True)
     handle, temporary = tempfile.mkstemp(prefix=f"nucleus-{destination.name}-")
+    # WHY close at once: mkstemp opens the file only to reserve the name, and
+    # Windows refuses to replace or remove a file another handle still holds.
+    os.close(handle)
     try:
         path = Path(temporary)
         fetch(url, path)
@@ -180,6 +184,9 @@ def _unpack(
         raise ArtifactError(f"unpacking {url} needs an unpacker")
     directory.mkdir(parents=True, exist_ok=True)
     handle, temporary = tempfile.mkstemp(prefix="nucleus-archive-")
+    # WHY close at once: mkstemp opens the file only to reserve the name, and
+    # Windows refuses to replace or remove a file another handle still holds.
+    os.close(handle)
     try:
         path = Path(temporary)
         fetch(url, path)
