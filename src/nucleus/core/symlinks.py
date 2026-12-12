@@ -37,7 +37,7 @@ import sys
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from nucleus.core import fs, process, repo, user_overlay
 
@@ -53,6 +53,7 @@ __all__ = (
     "ensure_link_parents",
     "ensure_symlink",
     "finalize_managed_links",
+    "link_target",
     "manage_paths",
     "protect_symlink",
     "remove_stale_links",
@@ -411,7 +412,7 @@ def remove_stale_links(
     for link in sorted(directory.iterdir()):
         if not link.is_symlink() or link.name in skips:
             continue
-        target = link.readlink()
+        target = link_target(link)
         if not any(
             target.parent == source.directory and target.name.endswith(source.suffix)
             for source in sources
@@ -423,6 +424,18 @@ def remove_stale_links(
         unprotect_symlink(context, link)
         link.unlink()
         report(f"removed stale symlink for {link.name} (source removed)")
+
+
+def link_target(link: Path) -> Path:
+    r"""Return what ``link`` points at, in the plain path form the tree spells.
+
+    WHY: ``os.readlink`` reports a Windows link, made from a drive path, in the
+    ``\\?\`` extended-length form, which names the same file but never equals
+    the plain path a caller holds. ``remove_stale_links`` compares the target's
+    parent against a source directory, so a stored ``\\?\`` name kept every
+    stale link on that host.
+    """
+    return Path(str(link.readlink()).removeprefix("\\\\?\\"))
 
 
 def seed_writable_symlink(target: Path, repo_relative: str, host: str) -> None:
@@ -440,7 +453,10 @@ def seed_writable_symlink(target: Path, repo_relative: str, host: str) -> None:
             or ``target`` is a real file.
         SymlinkFlagError: When clearing the stale link's flag is refused.
     """
-    if Path(repo_relative).is_absolute():
+    # WHY both parsers: a repo-relative path is spelled with ``/``, and Windows
+    # reads no leading ``/`` as absolute, so only the POSIX reading refuses it;
+    # the host reading refuses a drive or UNC path a Nix value would not carry.
+    if PurePosixPath(repo_relative).is_absolute() or Path(repo_relative).is_absolute():
         raise ManagedSymlinkError(f"repo-rel-path must be relative: {repo_relative}")
     try:
         root = repo.repository_root()

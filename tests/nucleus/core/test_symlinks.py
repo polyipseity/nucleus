@@ -792,3 +792,37 @@ def test_remove_stale_links_removes_a_target_that_fails_the_expected_kind(
     )
 
     assert not link.is_symlink()
+
+
+def test_remove_stale_links_reads_a_windows_extended_length_target(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    r"""A target read back in the ``\\?\`` form still names the managed source.
+
+    WHY: Windows reports a link made from a drive path in the extended-length
+    form, so a sweep that compares the stored text kept every stale link there.
+    """
+    source = tmp_path / "overlay"
+    source.mkdir()
+    directory = tmp_path / "home"
+    directory.mkdir()
+    stale = directory / "skills"
+    stale.symlink_to(source / "skills")
+    reported: list[str] = []
+    real_readlink = Path.readlink
+    monkeypatch.setattr(
+        Path,
+        "readlink",
+        lambda link: Path(f"\\\\?\\{real_readlink(link)}"),
+    )
+
+    symlinks.remove_stale_links(
+        "agents",
+        directory,
+        sources=(symlinks.ManagedLinkSource(source),),
+        skips=frozenset(),
+        report=reported.append,
+    )
+
+    assert not stale.is_symlink()
+    assert reported == ["removed stale symlink for skills (source removed)"]

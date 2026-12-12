@@ -122,7 +122,11 @@ def _converge_toolchain_links(args: tuple[str, ...], printer: Printer) -> int:
         link = directory / name
         if not Path(target).exists():
             raise ConfigStepError(f"target for {name} does not exist: {target}")
-        if link.is_symlink() and os.readlink(link) == target:
+        # WHY the resolve: a link made by hand stores whatever text it was given,
+        # and Windows reports an absolute one in its extended-length form, so
+        # comparing the stored text relinked a link that already reached the
+        # target.
+        if link.is_symlink() and link.resolve() == Path(target).resolve():
             declared.append(name)
             continue
         if link.exists() and not link.is_symlink():
