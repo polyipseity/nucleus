@@ -110,7 +110,12 @@ def vm_artifacts(root: Path, *, dry_run: bool, data: bool) -> int:
 
 
 def _result_candidates(root: Path) -> Iterator[Path]:
-    """Yield every ``result``-named entry under ``root``.
+    """Yield every ``result``-named entry under ``root``, in name order.
+
+    WHY the sort: ``os.walk`` yields directory order, which differs between
+    filesystems, so an unsorted scan printed the same tree in a different order on
+    each host. Sorting the entries, and the directories it descends into, keeps one
+    report per tree.
 
     WHY the prune is top-level only: the shell's ``find`` matched the three
     literal repo-root paths, so a nested ``.git`` or ``vendor`` stayed in scope.
@@ -118,7 +123,8 @@ def _result_candidates(root: Path) -> Iterator[Path]:
     for directory, children, files in os.walk(root):
         if Path(directory) == root:
             children[:] = [name for name in children if name not in _PRUNED]
-        for name in (*children, *files):
+        children.sort()
+        for name in (*children, *sorted(files)):
             if name == _RESULT or name.startswith(_RESULT_PREFIX):
                 yield Path(directory) / name
 
