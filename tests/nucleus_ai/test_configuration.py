@@ -1,6 +1,7 @@
 """Tests for ``config``: the resolved values, the profile counts, and the document."""
 
 import json
+import sys
 from collections.abc import Callable
 from pathlib import Path
 
@@ -65,6 +66,18 @@ def test_the_json_document_carries_the_same_values(
             "AI_SYNC_PROFILE": "",
         },
     }
+
+
+def test_the_host_follows_the_platform_when_no_override_is_set(
+    invoke: Callable[[list[str]], int],
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Without ``NUCLEUS_HOST`` each platform names its own registry key."""
+    monkeypatch.delenv("NUCLEUS_HOST")
+    monkeypatch.setattr(sys, "platform", "win32")
+    assert invoke(["config"]) == 0
+    assert "ai: host: Windows\n" in capsys.readouterr().out
 
 
 def test_the_declared_manifest_path_resolves_in_the_checkout() -> None:

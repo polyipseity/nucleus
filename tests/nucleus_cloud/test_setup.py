@@ -302,8 +302,10 @@ def test_setup_restarts_the_managed_mounts_and_skips_icloud(
     host: None,
     binaries: None,
     runner: Runner,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Every enabled mount is kickstarted except the iCloud one."""
+    monkeypatch.setattr("nucleus_cloud.setup.sys.platform", "darwin")
     set_registry(repo, _mounts())
     runner.rule(("rclone", "listremotes"), out=_ALL_REMOTES)
     runner.rule(("rclone", "lsd"), out="")
@@ -364,8 +366,10 @@ def test_setup_warns_about_a_missing_mount_service(
     host: None,
     binaries: None,
     runner: Runner,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A job launchd does not carry is a hint to run apply, not a failure."""
+    monkeypatch.setattr("nucleus_cloud.setup.sys.platform", "darwin")
     set_registry(repo, _mounts())
     runner.rule(("rclone", "listremotes"), out=_ALL_REMOTES)
     runner.rule(("rclone", "lsd"), out="")

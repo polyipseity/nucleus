@@ -2,7 +2,8 @@
 
 ``NUCLEUS_REPO_ROOT`` is redirected to a temporary checkout holding the three
 documents the command reads, so no suite resolves the real checkout or a real
-service.
+service. ``NUCLEUS_HOST`` names the profile every asserted document carries, so
+the suite reads the same values on every machine.
 """
 
 import json
@@ -27,6 +28,10 @@ _DOCUMENTS: dict[str, JSON] = {
 }
 
 
+"""The host profile every document these tests assert carries."""
+_HOST = "MacBook"
+
+
 @pytest.fixture(autouse=True)
 def _isolated_checkout(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     """Point the command at a temporary checkout and clear every AI variable."""
@@ -38,11 +43,14 @@ def _isolated_checkout(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
     monkeypatch.setenv("NUCLEUS_REPO_ROOT", str(root))
+    # WHY the host: profile and host name every expected document here, so it is
+    # an input of the suite rather than whichever machine runs it. The
+    # derivation from the platform has its own test.
+    monkeypatch.setenv("NUCLEUS_HOST", _HOST)
     for name in (
         "NUCLEUS_AI_SYNC_POLL",
         "NUCLEUS_AI_SYNC_PROFILE",
         "NUCLEUS_AI_SYNC_TIMEOUT",
-        "NUCLEUS_HOST",
         "NUCLEUS_OLLAMA_HOST",
     ):
         monkeypatch.delenv(name, raising=False)

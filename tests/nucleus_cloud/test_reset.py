@@ -77,7 +77,7 @@ def test_reset_reports_a_missing_users_root(
     assert _run("reset") == 1
     assert (
         "cloud: error: users registry root not found at "
-        f"{repo}/src/users\n" in capsys.readouterr().err
+        f"{repo / 'src' / 'users'}\n" in capsys.readouterr().err
     )
 
 
@@ -159,7 +159,8 @@ def test_reset_leaves_a_non_symlink_icloud_path(
     captured = capsys.readouterr()
     assert (
         "cloud: warning: [iCloud] expected iCloud drive symlink at "
-        f"'{home}/clouds/iCloud'; leaving non-symlink path untouched\n" in captured.err
+        f"'{home / 'clouds' / 'iCloud'}'; leaving non-symlink path untouched\n"
+        in captured.err
     )
     assert not runner.ran("rm")
 

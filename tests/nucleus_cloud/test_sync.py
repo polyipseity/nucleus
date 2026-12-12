@@ -112,7 +112,7 @@ def test_sync_reports_a_missing_users_root(
     assert _run("sync") == 1
     assert (
         "cloud: error: users registry root not found at "
-        f"{repo}/src/users\n" in capsys.readouterr().err
+        f"{repo / 'src' / 'users'}\n" in capsys.readouterr().err
     )
 
 
@@ -134,6 +134,7 @@ def test_sync_runs_the_pull_and_locks_the_tree_again(
     host: None,
     home: Path,
     runner: Runner,
+    posix_platform: None,
 ) -> None:
     """The tree is unlocked, synced, then locked read-only between runs."""
     runner.rule(("rclone", "sync"), out="")
@@ -155,6 +156,7 @@ def test_sync_orders_the_lock_after_the_transfer(
     host: None,
     home: Path,
     runner: Runner,
+    posix_platform: None,
 ) -> None:
     """The read-only invariant is restored only once rclone has finished."""
     runner.rule(("rclone", "sync"), out="")
@@ -179,6 +181,7 @@ def test_sync_dry_run_reports_the_transfer_without_running_it(
     host: None,
     home: Path,
     runner: Runner,
+    posix_platform: None,
 ) -> None:
     """A dry run still creates the tree, as the shell's ``mkdir -p`` did."""
     runner.rule(("rclone", "sync"), out="")
@@ -285,6 +288,7 @@ def test_sync_fails_when_a_filters_file_is_missing(
     host: None,
     home: Path,
     runner: Runner,
+    posix_platform: None,
 ) -> None:
     """A read-only replica with no filters file fails and is re-locked."""
     set_registry(repo, _replicas(_drive(filtersFile="filters.txt")))
@@ -292,8 +296,8 @@ def test_sync_fails_when_a_filters_file_is_missing(
     tree = str(home / "clouds" / "GoogleDrive")
     captured = capsys.readouterr()
     assert (
-        f"cloud: warning: filters file '{home}/filters.txt' not found for replica "
-        "'Google Drive'\n" in captured.err
+        f"cloud: warning: filters file '{home / 'filters.txt'}' not found for "
+        "replica 'Google Drive'\n" in captured.err
     )
     assert runner.ran("chmod", "-R", "a-w", tree)
     assert not runner.ran("rclone", "sync")
@@ -407,7 +411,10 @@ def test_sync_skips_native_icloud_on_macos(
     assert _run("sync", "--replica-id", "iCloud") == 0
     assert runner.ran("ln", "-s", str(native), str(home / "clouds" / "iCloud"))
     captured = capsys.readouterr()
-    assert f"cloud: [iCloud] linked {home}/clouds/iCloud -> {native}\n" in captured.out
+    assert (
+        f"cloud: [iCloud] linked {home / 'clouds' / 'iCloud'} -> {native}\n"
+        in captured.out
+    )
     assert (
         "cloud: [iCloud Drive] skipping on macOS (native iCloud handles sync)\n"
         in captured.out
@@ -423,12 +430,12 @@ def test_sync_reports_a_missing_native_icloud_target(
     runner: Runner,
 ) -> None:
     """Without the native directory the link cannot be protected, so the run fails."""
+    native = home / "Library" / "Mobile Documents"
     assert _run("sync", "--replica-id", "iCloud") == 1
     captured = capsys.readouterr()
     assert (
-        f"cloud: error: [iCloud] native target missing at "
-        f"{home}/Library/Mobile Documents; cannot protect iCloudReplica symlink\n"
-        in captured.err
+        f"cloud: error: [iCloud] native target missing at {native}; "
+        "cannot protect iCloudReplica symlink\n" in captured.err
     )
     assert "cloud: error: completed with 1 failure(s)\n" in captured.err
     assert "skipping on macOS" not in captured.out

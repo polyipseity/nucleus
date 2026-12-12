@@ -8,6 +8,7 @@ so the assembly itself is exercised rather than replaced.
 """
 
 import json
+import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import cast
@@ -205,10 +206,19 @@ def runner(monkeypatch: pytest.MonkeyPatch) -> Runner:
 
     The filesystem helpers the mount and replica paths share are granted, so a
     test only declares what its own subject may call; every other program still
-    fails by default, which makes an unexpected call visible.
+    fails by default, which makes an unexpected call visible. The Windows lock
+    pair is granted too, because it is the same shared plumbing on that host.
     """
     fake = Runner()
-    for permitted in (("chmod",), ("find",), ("ln",), ("kill",), ("rm",)):
+    for permitted in (
+        ("attrib.exe",),
+        ("chmod",),
+        ("find",),
+        ("icacls.exe",),
+        ("kill",),
+        ("ln",),
+        ("rm",),
+    ):
         fake.rule(permitted)
     monkeypatch.setattr(process, "run", fake)
     return fake
@@ -216,12 +226,31 @@ def runner(monkeypatch: pytest.MonkeyPatch) -> Runner:
 
 @pytest.fixture
 def home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
-    """Point ``HOME`` and the USER root at a temporary directory."""
+    """Point ``HOME``, ``USERPROFILE``, and the USER root at a temporary directory.
+
+    WHY both variables: POSIX expands ``~`` from ``HOME``, while ``ntpath`` reads
+    ``USERPROFILE`` first, so a suite that set only ``HOME`` redirected nothing
+    on the Windows runner and every verb read the real profile.
+    """
     root = tmp_path / "home"
     root.mkdir()
     monkeypatch.setenv("HOME", str(root))
+    monkeypatch.setenv("USERPROFILE", str(root))
     monkeypatch.setenv("NUCLEUS_USER_ROOT", str(root / "nucleus"))
     return root
+
+
+@pytest.fixture
+def posix_platform(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Select the POSIX limb of the platform plumbing on any test machine.
+
+    WHY: the replica lock is a mode-bit change on POSIX and an ACL change on
+    Windows, and the mount table is a ``mount`` read on POSIX and a directory
+    probe on Windows, so a test that asserts the POSIX argv names the limb it
+    asserts. Only ``sys.platform`` moves: the ``host`` fixture still names the
+    registry entry, and the Windows limb has its own tests.
+    """
+    monkeypatch.setattr(sys, "platform", "linux")
 
 
 @pytest.fixture

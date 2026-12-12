@@ -100,6 +100,7 @@ def test_status_reports_up_down_and_the_unknown_state(
     host: None,
     home: Path,
     runner: Runner,
+    posix_platform: None,
 ) -> None:
     """The mount table decides up and down, and an unreadable one stays apart."""
     set_registry(
@@ -115,9 +116,8 @@ def test_status_reports_up_down_and_the_unknown_state(
     assert f"cloud: Up up {home}/clouds/Up\n" in captured.out
     assert f"cloud: Down down {home}/clouds/Down\n" in captured.out
     assert "cloud: --- Up log (last 20 lines) ---\n" in captured.out
-    assert f"cloud: (no log yet at {home}/logs/cloud-drive-mount-Up/mount.log)\n" in (
-        captured.out
-    )
+    log = home / "logs" / "cloud-drive-mount-Up" / "mount.log"
+    assert f"cloud: (no log yet at {log})\n" in captured.out
 
 
 def test_status_warns_when_the_mount_table_cannot_be_read(
@@ -126,6 +126,7 @@ def test_status_warns_when_the_mount_table_cannot_be_read(
     host: None,
     home: Path,
     runner: Runner,
+    posix_platform: None,
 ) -> None:
     """``mount`` exiting non-zero is the ``unknown:`` state, not ``down``."""
     set_registry(repo, _mounts({"id": "Up", "localPath": "clouds/Up"}))
@@ -181,6 +182,7 @@ def test_status_json_carries_the_shell_field_order(
     host: None,
     home: Path,
     runner: Runner,
+    posix_platform: None,
 ) -> None:
     """``status --json`` is one compact array whose keys keep ``jq``'s order."""
     set_registry(repo, _mounts({"id": "iCloud", "localPath": "clouds/iCloud"}))
@@ -204,6 +206,7 @@ def test_status_json_keeps_the_unknown_state(
     host: None,
     home: Path,
     runner: Runner,
+    posix_platform: None,
 ) -> None:
     """An unreadable table leaves ``up`` false and keeps the reason in ``state``."""
     set_registry(repo, _mounts({"id": "Up", "localPath": "clouds/Up"}))
@@ -220,6 +223,7 @@ def test_status_does_not_read_a_path_mention_as_a_mount(
     host: None,
     home: Path,
     runner: Runner,
+    posix_platform: None,
 ) -> None:
     """Only ``on <path> (`` counts; a source that merely names the path does not."""
     set_registry(repo, _mounts({"id": "Up", "localPath": "clouds/Up"}))
@@ -235,6 +239,7 @@ def test_status_reports_an_empty_mount_table(
     repo: Path,
     host: None,
     runner: Runner,
+    posix_platform: None,
 ) -> None:
     """An empty table reads as down, not as unknown."""
     set_registry(repo, _mounts({"id": "Up", "localPath": "clouds/Up"}))
@@ -248,11 +253,12 @@ def test_status_reports_a_missing_services_registry(
     capsys: pytest.CaptureFixture[str], repo: Path, host: None
 ) -> None:
     """A checkout without ``services.json`` cannot name the cloud-drive entry."""
-    (repo / "src" / "modules" / "services.json").unlink()
+    path = repo / "src" / "modules" / "services.json"
+    path.unlink()
     assert _run("status") == 1
     assert (
-        "cloud: error: services registry not found at "
-        f"{repo}/src/modules/services.json\n" in capsys.readouterr().err
+        f"cloud: error: services registry not found at {path}\n"
+        in capsys.readouterr().err
     )
 
 
@@ -260,13 +266,14 @@ def test_status_reports_a_missing_host_entry(
     capsys: pytest.CaptureFixture[str], repo: Path, host: None
 ) -> None:
     """The cloud-drive service must carry the host this command runs on."""
-    (repo / "src" / "modules" / "services.json").write_text(
+    path = repo / "src" / "modules" / "services.json"
+    path.write_text(
         json.dumps({"cloud-drive": {"hosts": {"NixOS": {}}}}), encoding="utf-8"
     )
     assert _run("status") == 1
     assert (
         "cloud: error: no cloud-drive service entry for host 'MacBook' in "
-        f"{repo}/src/modules/services.json\n" in capsys.readouterr().err
+        f"{path}\n" in capsys.readouterr().err
     )
 
 
@@ -276,6 +283,7 @@ def test_restart_terminates_every_matching_rclone(
     host: None,
     home: Path,
     runner: Runner,
+    posix_platform: None,
 ) -> None:
     """The mount point is the match key, so an unrelated rclone is left alone."""
     set_registry(repo, _mounts({"id": "iCloud", "localPath": "clouds/iCloud"}))
@@ -304,6 +312,7 @@ def test_restart_reports_a_mount_without_a_process(
     host: None,
     home: Path,
     runner: Runner,
+    posix_platform: None,
 ) -> None:
     """No matching process is not an error; the manager starts it on its beat."""
     set_registry(repo, _mounts({"id": "iCloud", "localPath": "clouds/iCloud"}))
@@ -322,6 +331,7 @@ def test_restart_skips_a_failed_process_scan(
     host: None,
     home: Path,
     runner: Runner,
+    posix_platform: None,
 ) -> None:
     """A ``ps`` that cannot be read is reported instead of read as no process."""
     set_registry(repo, _mounts({"id": "iCloud", "localPath": "clouds/iCloud"}))
