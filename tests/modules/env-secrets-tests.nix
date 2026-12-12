@@ -65,6 +65,10 @@ let
       envVar = "LITELLM_MASTER_KEY";
     }
     {
+      name = "env_postgres_password";
+      envVar = "POSTGRES_PASSWORD";
+    }
+    {
       name = "env_redis_password";
       envVar = "REDIS_PASSWORD";
     }
