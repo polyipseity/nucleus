@@ -109,10 +109,19 @@ def test_effective_timeout_scales_the_base(
 
 
 def _tools_directory(tmp_path: Path, names: Sequence[str]) -> Path:
-    """Return a PATH directory holding one runnable file per name in ``names``."""
+    """Return a PATH directory holding one runnable file per name in ``names``.
+
+    WHY the suffix and the body differ by host: ``shutil.which`` matches a bare
+    name against ``PATHEXT`` on Windows, so an extensionless file is never found
+    however executable it is, and a Windows runner would fail these cases for a
+    reason the rule under test has nothing to do with.
+    """
     directory = tmp_path / "bin"
     directory.mkdir()
     for name in names:
+        if sys.platform == "win32":
+            (directory / f"{name}.exe").write_bytes(b"MZ")
+            continue
         tool = directory / name
         tool.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
         tool.chmod(0o755)
