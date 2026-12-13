@@ -170,6 +170,21 @@ def _seven_zip_at(tmp_path: Path) -> Path:
     return seven_zip
 
 
+"""The name ``shutil.which("pwsh")`` returns on Windows, where PATHEXT applies.
+
+WHY pinned here: this host resolves the bare name and the child sees ``pwsh``,
+while Windows appends the PATHEXT entry it found and the child sees
+``pwsh.EXE``. Pinning the Windows spelling on every host keeps the branch the
+runner failed on covered here instead of only on a Windows runner.
+"""
+_PWSH_ON_WINDOWS = "/PowerShell/pwsh.EXE"
+
+
+def _pwsh_named(monkeypatch: pytest.MonkeyPatch, name: str) -> None:
+    """Make the installer resolve ``pwsh`` under ``name``."""
+    monkeypatch.setattr(windows, "_pwsh", lambda: name)
+
+
 def _extraction_root(argv: tuple[str, ...]) -> Path:
     """Return the output directory a ``7z`` argument vector names."""
     return Path(next(argument[2:] for argument in argv if argument.startswith("-o")))
@@ -196,14 +211,19 @@ def _gnupg_children(
     def fake_run(argv: tuple[str, ...], **options: object) -> process.Completed:
         """Fill the extraction root, copy it as the elevated step would, and answer."""
         calls.append(argv)
-        if argv[0].endswith("7z.exe"):
+        # WHY the stem and the casefold: a bare name reaches ``shutil.which``
+        # through PATHEXT on Windows, which returns it with the extension it
+        # found, so ``pwsh`` arrives as ``pwsh.EXE`` and a case-sensitive suffix
+        # test misses the child that lands the payload.
+        program = Path(argv[0]).stem.casefold()
+        if program == "7z":
             binary = _extraction_root(argv) / "bin"
             binary.mkdir(parents=True)
             (binary / "gpg.exe").write_bytes(b"gpg")
             (binary / "gpgconf.exe").write_bytes(b"")
             (binary.parent / "$PLUGINSDIR").mkdir()
             return _completed()
-        if argv[0].endswith("pwsh"):
+        if program == "pwsh":
             # WHY the cast: the stub receives ``process.run``'s keyword arguments
             # untyped, and this is the one the production call sets.
             env = cast("dict[str, str]", options["env"])
@@ -253,6 +273,7 @@ def test_gnupg_upper_case_pin_matches_the_digest_it_names(
     pin = hashlib.sha256(payload).hexdigest().upper()
     monkeypatch.setenv("ProgramFiles", str(tmp_path / "ProgramFiles"))
     _seven_zip_at(tmp_path)
+    _pwsh_named(monkeypatch, _PWSH_ON_WINDOWS)
     calls: list[tuple[str, ...]] = []
     monkeypatch.setattr(windows.process, "run", _gnupg_children(calls, []))
     monkeypatch.setattr(windows, "_download", _write_installer(payload))
@@ -278,6 +299,7 @@ def test_gnupg_unpacks_the_payload_and_extends_the_machine_path(
     program_files = tmp_path / "ProgramFiles"
     monkeypatch.setenv("ProgramFiles", str(program_files))
     seven_zip = _seven_zip_at(tmp_path)
+    _pwsh_named(monkeypatch, _PWSH_ON_WINDOWS)
     calls: list[tuple[str, ...]] = []
     environments: list[Mapping[str, str]] = []
     monkeypatch.setattr(windows.process, "run", _gnupg_children(calls, environments))
@@ -309,6 +331,7 @@ def test_gnupg_install_succeeds_only_when_gpg_reports_the_pin(
     program_files = tmp_path / "ProgramFiles"
     monkeypatch.setenv("ProgramFiles", str(program_files))
     _seven_zip_at(tmp_path)
+    _pwsh_named(monkeypatch, _PWSH_ON_WINDOWS)
     monkeypatch.setattr(
         windows.process,
         "run",
@@ -320,6 +343,9 @@ def test_gnupg_install_succeeds_only_when_gpg_reports_the_pin(
     message = capsys.readouterr().err
     assert str(program_files / "GnuPG" / "bin" / "gpg.exe") in message
     assert "2.5.24" in message
+    # WHY the landed file: a payload that never landed makes the same message, so
+    # the assertion above would hold without the child that reports the version.
+    assert (program_files / "GnuPG" / "bin" / "gpg.exe").is_file()
 
 
 def test_gnupg_unpack_failure_aborts(
