@@ -15,13 +15,28 @@ from nucleus_bootstrap.options import Options
 """Public API of this test module (empty)."""
 __all__ = ()
 
+"""The checkout whose ``scripts/bootstrap.env`` pins the real Windows set."""
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+
+"""The GnuPG installer gnupg.org publishes, and the sha256 it publishes for it.
+
+Transcribed 2026-12-13 from https://gnupg.org/download/integrity_check.html,
+which also gives sha1 d326f1255be90eb297b076baa3fbbb240329e79f for the same file,
+the value ScoopInstaller/Main's ``bucket/gpg.json`` carries. The directory
+listing at https://gnupg.org/ftp/gcrypt/binary/ records 5804864 bytes for it.
+"""
+_PUBLISHED_GNUPG_INSTALLER = (
+    "gnupg-w32-2.5.24_20260923.exe",
+    "ea6f9dee2cccd83287432625b8b399173805add81d27067fcaf019c0c4da1ad8",
+)
+
 """A representative dependency env file, mirroring the real sections."""
 _VERSION_FILE = """# --- PROVISION: WINDOWS ---------------------------------------------------
 
 NUCLEUS_BUN_VERSION=1.4.4
-NUCLEUS_GNUPG_INSTALLER_DATE=20260702
+NUCLEUS_GNUPG_INSTALLER_DATE=20260923
 NUCLEUS_GNUPG_INSTALLER_SHA256=ABC
-NUCLEUS_GNUPG_VERSION=2.5.21
+NUCLEUS_GNUPG_VERSION=2.5.24
 NUCLEUS_PACKER_VERSION=1.16.0
 NUCLEUS_SOPS_VERSION=3.11.0
 NUCLEUS_SSH_TO_AGE_VERSION=1.3.0
@@ -148,7 +163,7 @@ def test_gnupg_already_installed_is_left_alone(
     monkeypatch.setattr(
         windows.process,
         "run",
-        lambda argv, **options: _completed(stdout="gpg (GnuPG) 2.5.21"),
+        lambda argv, **options: _completed(stdout="gpg (GnuPG) 2.5.24"),
     )
     monkeypatch.setattr(
         windows, "_download", lambda url, destination: pytest.fail("downloaded")
@@ -177,6 +192,37 @@ def test_gnupg_digest_mismatch_aborts(
     with pytest.raises(BootstrapError):
         windows.install_gnupg(_pinned(tmp_path))
     assert "GnuPG installer hash mismatch" in capsys.readouterr().err
+
+
+def test_gnupg_pin_names_the_published_installer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The pinned installer is the build gnupg.org publishes a digest for.
+
+    The download is stubbed, so this compares the real ``scripts/bootstrap.env``
+    pins against the publisher's record without a network call: a stale build,
+    or a digest taken from anywhere but that record, fails here.
+    """
+    pinned = versions.load(_REPO_ROOT / "scripts" / "bootstrap.env")
+    monkeypatch.setenv("ProgramFiles", str(tmp_path / "ProgramFiles"))
+    monkeypatch.setattr(
+        windows.process, "run", lambda argv, **options: _completed(stdout="")
+    )
+    requested: list[str] = []
+
+    def fake_urlretrieve(url: str, filename: str | Path) -> None:
+        """Record the requested URL and abandon the download."""
+        requested.append(url)
+        raise OSError("offline")
+
+    monkeypatch.setattr(windows.urllib.request, "urlretrieve", fake_urlretrieve)
+    with pytest.raises(BootstrapError):
+        windows.install_gnupg(pinned)
+    assert len(requested) == 1
+    published_name, published_sha256 = _PUBLISHED_GNUPG_INSTALLER
+    assert requested[0].rsplit("/", 1)[-1] == published_name
+    pinned_sha256 = pinned.required("NUCLEUS_GNUPG_INSTALLER_SHA256").lower()
+    assert pinned_sha256 == published_sha256
 
 
 def test_check_tools_use_winget_and_uv(
