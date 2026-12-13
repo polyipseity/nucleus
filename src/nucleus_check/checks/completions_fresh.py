@@ -26,6 +26,7 @@ from typing import cast
 from nucleus.core import fs, jsonio, process
 from nucleus.core.command import command_argv
 from nucleus.core.jsonio import JSON
+from nucleus.core.platform_ import Host, current_host
 from nucleus.core.process import Completed
 from nucleus_check import report
 from nucleus_check.completions import generate
@@ -389,18 +390,18 @@ def _introspection(context: StepContext, commands: tuple[str, ...]) -> bool:
         if "_call_program" not in text:
             continue
         # WHY the entry point decides the help source: a command still reached
-        # through scripts/<command>.sh answers from that shim, and a command
-        # whose shim was retired answers from the Python entry point, which is
-        # the only implementation left.
+        # through scripts/<command>.sh answers from that shim on a host that can
+        # run it, and a command whose shim was retired answers from the Python
+        # entry point, which is the only implementation left.
         # WHY command_argv rather than ``-m nucleus``: a store bundle carries its
         # packages in ``$out/src`` and puts that path on ``sys.path`` inside its
         # own body, so a bare ``-m nucleus`` child cannot import the command
         # there. Only the checkout-installed environment resolves it, which is
         # why this probe passed locally and failed in CI.
-        shim = context.repo_root / "scripts" / f"{command}.sh"
+        shim = _posix_shim(context, command)
         help_argv = (
             ("bash", str(shim), "--help")
-            if shim.is_file()
+            if shim is not None
             else command_argv(context.repo_root / "src", command, "--help")
         )
         completed = process.run(
@@ -679,7 +680,7 @@ def _app_drift(context: StepContext, name: str, app: Mapping[str, JSON]) -> list
     windows = _spec_flags(app, "windows")
     windows_globals: set[str] = set()
     _flag_longs(app.get("globalFlags"), "windows", windows_globals)
-    help_path = _resolve_script(context.repo_root, name, "sh")
+    help_path = _posix_shim(context, name)
     ps1 = _resolve_script(context.repo_root, name, "ps1")
     bash_error: str | None = None
     if help_path is not None:
@@ -722,6 +723,20 @@ def _app_drift(context: StepContext, name: str, app: Mapping[str, JSON]) -> list
             f"scripts/{name}.ps1, or {package}"
         ]
     return _python_flag_errors(context, name, posix | windows)
+
+
+def _posix_shim(context: StepContext, name: str) -> Path | None:
+    """Return ``name``'s POSIX shim when this host can run it, or ``None``.
+
+    WHY the host decides alone: ``scripts/<name>.sh`` is a POSIX entry point,
+    and this repository runs bash on the two POSIX hosts and never on Windows.
+    A ``bash`` found on Windows is the WSL launcher, whose answer to ``--help``
+    is its own "no installed distributions" error rather than the command's, so
+    the shim is no help source there and the Python entry point is.
+    """
+    if current_host() is Host.WINDOWS:
+        return None
+    return _resolve_script(context.repo_root, name, "sh")
 
 
 def _resolve_script(root: Path, name: str, extension: str) -> Path | None:

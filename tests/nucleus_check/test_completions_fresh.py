@@ -9,6 +9,7 @@ import pytest
 
 from nucleus.core.command import command_argv
 from nucleus.core.jsonio import JSON
+from nucleus.core.platform_ import Host
 from nucleus_check.checks import completions_fresh
 from nucleus_check.registration import StepContext
 from tests.nucleus_check._steps import completed, make_context, stub_run
@@ -549,6 +550,61 @@ def test_a_retired_shim_introspects_through_the_checkout_packages(
     assert calls[0][1] == "-c"
     assert calls[0][3:] == (str(root / "src"), "demo", "--help")
     assert "-m" not in calls[0]
+
+
+def test_a_windows_host_introspects_through_the_python_entry_point(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Windows answers the help from the Python entry point, not from the shim.
+
+    WHY: ``scripts/<command>.sh`` is a POSIX entry point, and the ``bash`` this
+    host resolves is the WSL launcher, which answered step 10 with "Windows
+    Subsystem for Linux has no installed distributions" instead of the help.
+    """
+    root = _tree(tmp_path)
+    monkeypatch.setattr(completions_fresh, "current_host", lambda: Host.WINDOWS)
+    _write(
+        root / "src/modules/completions/zsh/_nucleus-demo",
+        _ZSH_BODY + "_call_program 'things' nucleus-demo --list-things\n",
+    )
+    calls = stub_run(monkeypatch, completed(stdout="usage: demo [--list-things]\n"))
+
+    assert completions_fresh._introspection(_context(root), ("demo",)) is True
+    assert calls == [command_argv(root / "src", "demo", "--help")]
+
+
+def test_a_posix_host_introspects_through_the_shim(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A shim the host can run stays the help source, so no Python child starts."""
+    root = _tree(tmp_path)
+    monkeypatch.setattr(completions_fresh, "current_host", lambda: Host.MACOS)
+    _write(
+        root / "src/modules/completions/zsh/_nucleus-demo",
+        _ZSH_BODY + "_call_program 'things' nucleus-demo --list-things\n",
+    )
+    calls = stub_run(monkeypatch, completed(stdout="usage: demo [--list-things]\n"))
+
+    assert completions_fresh._introspection(_context(root), ("demo",)) is True
+    assert calls == [("bash", str(root / "scripts/demo.sh"), "--help")]
+
+
+def test_a_windows_host_reads_the_drift_help_from_the_python_entry_point(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The CI failure itself: ``apply``'s POSIX shim is not a Windows help source.
+
+    WHY ``apply``: it is the one command in scope whose ``scripts/<command>.sh``
+    survives, so it is the one command this branch reached before the host gate.
+    """
+    root = _tree(tmp_path)
+    monkeypatch.setattr(completions_fresh, "current_host", lambda: Host.WINDOWS)
+    _write(root / "src/nucleus_demo/__init__.py", "")
+    calls = stub_run(monkeypatch, completed(stdout="usage: demo [--help] [--flag]\n"))
+
+    assert completions_fresh._drift(_context(root)) is True
+    assert calls == [command_argv(root / "src", "demo", "--help")]
+    assert _lines(capsys)[1] == []
 
 
 def test_a_handover_shim_asks_the_checkout_packages_for_help(
