@@ -23,6 +23,7 @@ __all__ = (
     "REGISTRY",
     "PrepareFn",
     "RunContext",
+    "host_capability_unmet",
     "machine_key_path",
     "prerequisite_unmet",
     "register_step",
@@ -83,6 +84,9 @@ type PrepareFn = Callable[[Path], int]
 
 """The prerequisite tokens a test step may declare."""
 _REQUIREMENTS = frozenset({"nix", "sops-machine-key"})
+
+"""The declared tokens naming a host capability, which no prepare can supply."""
+_HOST_CAPABILITIES = frozenset({"nix"})
 
 """The test steps, registered by ``nucleus_test.checks`` when it imports."""
 REGISTRY: Registry[RunContext] = Registry()
@@ -165,3 +169,20 @@ def prerequisite_unmet(token: str) -> bool:
     if token == "sops-machine-key":
         return not machine_key_path().is_file()
     raise ValueError(f"unknown requires token '{token}'")
+
+
+def host_capability_unmet(token: str) -> bool:
+    """Return whether ``token`` names a capability this host cannot gain during a run.
+
+    A declared token is one of two kinds. A host capability is a property of
+    the machine itself -- Nix is installed on it, or it is not -- and no
+    prepare hook can supply it, so running that step's prepare first only turns
+    a clean skip into a crash. A preparable input is a file a prepare hook
+    creates, and the machine age key is the case that matters: CI has none, so
+    the configuration eval's own hook generates one before the prerequisite
+    gating that step is asked. Every declared token is answered here, and only
+    a host capability can be unmet.
+    """
+    if token not in _REQUIREMENTS:
+        raise ValueError(f"unknown requires token '{token}'")
+    return token in _HOST_CAPABILITIES and prerequisite_unmet(token)

@@ -29,7 +29,7 @@ from nucleus.core.steps import (
 )
 from nucleus_test import report, runner
 from nucleus_test.checks import registered as registered_steps
-from nucleus_test.registration import RunContext
+from nucleus_test.registration import RunContext, host_capability_unmet
 
 """Public API of this module."""
 __all__ = ("main",)
@@ -256,7 +256,7 @@ def _run(
     repo_root = repo.repository_root()
     _announce_pin()
     for step in steps:
-        if step.prepare is None:
+        if step.prepare is None or not _host_capabilities_met(step):
             continue
         if step.prepare(repo_root) != 0:
             raise runner.RunnerError(
@@ -272,6 +272,20 @@ def _run(
     with tempfile.TemporaryDirectory(prefix="nucleus-test-") as temporary:
         files = runner.prepare(repo_root, Path(temporary))
         return runner.dispatch(steps, chosen, settings, repo_root, files)
+
+
+def _host_capabilities_met(step: Step[RunContext]) -> bool:
+    """Return whether every host-capability prerequisite of ``step`` holds here.
+
+    A prepare hook runs for every step before dispatch and before any
+    prerequisite is evaluated, because a preparable input is exactly what a
+    hook supplies: on CI the configuration eval's hook makes the machine key
+    that step's own prerequisite asks about. A host capability is the other
+    kind, and no hook installs Nix on Windows, so running that step's prepare
+    there would only turn a clean skip into a crash. The full unmet set is not
+    the question: filtering by it would skip every provisioning hook.
+    """
+    return not any(host_capability_unmet(token) for token in step.requires)
 
 
 def _announce_pin() -> None:

@@ -1,11 +1,16 @@
 """Tests for the ``nucleus test`` entry point's arguments, help text, and exit codes."""
 
+from pathlib import Path
+
 import pytest
 
 from nucleus import Invocation
+from nucleus.core import output
 from nucleus.core.flags import COMMAND_FLAGS, FLAGS
-from nucleus.core.steps import UsageError
-from nucleus_test import cli
+from nucleus.core.platform_ import Host
+from nucleus.core.steps import Step, UsageError
+from nucleus_test import cli, registration, runner
+from nucleus_test.registration import RunContext
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -206,3 +211,108 @@ def test_a_pre_command_conflict_resolves_to_the_positive_flag() -> None:
 
     assert streaming.verbose_ids == ("nix-tests",)
     assert fail_fast.fail_fast is True
+
+
+def _bare_options() -> cli._Options:
+    """Return the options a bare ``nucleus test`` invocation resolves to."""
+    return cli._Options(
+        help=False,
+        list_steps=False,
+        only=None,
+        quiet=False,
+        fail_fast=True,
+        verbose_ids=(),
+    )
+
+
+def _stub_runner(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Answer the run's probes, checkout lookup, and prepared file list."""
+    monkeypatch.setattr(cli.runner, "preflight", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(cli.repo, "repository_root", lambda: tmp_path)
+    monkeypatch.setattr(
+        cli.runner,
+        "prepare",
+        lambda _root, run_dir: runner.Files(wave=run_dir, nix_config="", nix_files=()),
+    )
+
+
+def test_a_step_the_host_cannot_run_never_runs_its_prepare(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A host capability skips the step before its prepare, and names the token.
+
+    Windows has no Nix and no prepare hook can install it, so starting that
+    hook first only replaced the skip with a crash inside the hook.
+    """
+    prepared: list[str] = []
+    monkeypatch.setattr(registration, "current_host", lambda: Host.WINDOWS)
+    _stub_runner(monkeypatch, tmp_path)
+
+    def prepare(_root: Path) -> int:
+        """Record the call a step this host cannot run must not make."""
+        prepared.append("called")
+        return 0
+
+    steps = (
+        Step(
+            number=1,
+            name="Nix suite",
+            run=lambda _context, _paths: 0,
+            id="nix-suite",
+            requires=("nix",),
+            prepare=prepare,
+        ),
+    )
+
+    assert cli._run(steps, steps, _bare_options(), output.palette()) == 0
+    assert prepared == []
+    assert "not applicable (requires: nix)" in capsys.readouterr().out
+
+
+def test_a_preparable_input_still_runs_its_prepare_and_then_the_step(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The CI provisioning path keeps its hook, which is what makes the token met.
+
+    The machine key is a file, so the hook runs before the prerequisite is
+    asked; filtering by the whole unmet set would skip that hook and leave the
+    step skipped on every CI runner.
+    """
+    prepared: list[str] = []
+    ran: list[int] = []
+    monkeypatch.setattr(registration, "current_host", lambda: Host.MACOS)
+    monkeypatch.setenv("NUCLEUS_MACHINE_AGE_KEY_FILE", str(tmp_path / "absent.txt"))
+    _stub_runner(monkeypatch, tmp_path)
+
+    def prepare(_root: Path) -> int:
+        """Provision the key this step's own prerequisite asks about."""
+        key = tmp_path / "machine.txt"
+        key.write_text("AGE-SECRET-KEY-1\n", encoding="utf-8")
+        monkeypatch.setenv("NUCLEUS_MACHINE_AGE_KEY_FILE", str(key))
+        prepared.append("called")
+        return 0
+
+    def body(_context: RunContext, _paths: tuple[str, ...]) -> int:
+        """Record that the step ran."""
+        ran.append(1)
+        return 0
+
+    steps = (
+        Step(
+            number=1,
+            name="System config eval",
+            run=body,
+            id="system-config-eval",
+            requires=("sops-machine-key",),
+            prepare=prepare,
+        ),
+    )
+
+    assert cli._run(steps, steps, _bare_options(), output.palette()) == 0
+    assert prepared == ["called"]
+    assert ran == [1]
+    assert "not applicable" not in capsys.readouterr().out
