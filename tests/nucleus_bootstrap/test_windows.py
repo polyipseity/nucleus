@@ -551,23 +551,92 @@ def test_github_path_gets_the_candidate_directories(
     assert lines[-1] == str(Path("C:/venv/Scripts"))
 
 
-def test_refresh_path_reads_machine_and_user_values(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """WinGet's registry write is rebuilt into this process's ``PATH``."""
-    # WHY: ``_refresh_path`` assigns ``os.environ`` directly, so the original
-    # PATH has to be captured for monkeypatch to put back. Without this the
-    # whole test process loses its PATH and every later child spawn fails.
-    monkeypatch.setenv("PATH", os.environ["PATH"])
+"""The directory ``_refresh_path`` prepends once the registry values are merged."""
+_LOCAL_BIN = str(Path.home() / ".local" / "bin")
+
+
+def _registry_read_returns(monkeypatch: pytest.MonkeyPatch, value: str) -> None:
+    """Make ``_refresh_path``'s PowerShell child report the registry ``Path``."""
     monkeypatch.setattr(
         windows.process,
         "run",
-        lambda argv, **options: _completed(stdout="C:/machine;C:/user"),
+        lambda argv, **options: _completed(stdout=value),
     )
     monkeypatch.setattr(windows, "_pwsh", lambda: "C:/pwsh.exe")
-    monkeypatch.setattr(windows.shutil, "which", lambda name: "C:/pwsh.exe")
+
+
+def test_refresh_path_keeps_inherited_entries_and_appends_registry(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The process ``PATH`` keeps its order, with absent registry entries last.
+
+    WHY the exact list: GitHub Actions supplies uv from ``C:/hostedtoolcache``,
+    which is in the process ``PATH`` and never in the registry, so a refresh that
+    replaced the process value with the registry's alone lost it and the harness
+    venv step failed. The registry value repeats the inherited Windows entry and
+    ends with its separator; the inherited spelling has to keep its place, and
+    that trailing separator must not append an empty entry.
+
+    WHY host-shaped paths: this host separates ``PATH`` with a colon, which a
+    drive letter also contains, so a literal ``C:/Windows`` entry cannot be
+    re-read here. The merge rule is about order and case, not path syntax, and a
+    Windows runner exercises the drive letters.
+    """
+    inherited = [
+        _LOCAL_BIN,
+        "/hostedtoolcache/windows/uv/0.11.0/x86_64",
+        "/Windows",
+        "/Windows/System32",
+    ]
+    monkeypatch.setenv("PATH", os.pathsep.join(inherited))
+    _registry_read_returns(
+        monkeypatch,
+        "/Windows;/Program Files/GnuPG/bin;",
+    )
     windows._refresh_path()
-    assert windows.os.environ["PATH"].endswith("C:/machine;C:/user")
+    assert os.environ["PATH"].split(os.pathsep) == [
+        *inherited,
+        "/Program Files/GnuPG/bin",
+    ]
+
+
+def test_refresh_path_keeps_one_entry_when_only_the_case_differs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A registry spelling that differs only in case does not duplicate an entry.
+
+    WHY: Windows paths compare case-insensitively, and WinGet writes values whose
+    case need not match the spelling the process inherited.
+    """
+    inherited = [_LOCAL_BIN, "/Windows", "/Windows/System32"]
+    monkeypatch.setenv("PATH", os.pathsep.join(inherited))
+    _registry_read_returns(
+        monkeypatch,
+        "/windows;/Program Files/GnuPG/bin",
+    )
+    windows._refresh_path()
+    assert os.environ["PATH"].split(os.pathsep) == [
+        *inherited,
+        "/Program Files/GnuPG/bin",
+    ]
+
+
+def test_refresh_path_raises_when_the_registry_read_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A failed registry read ends the run instead of keeping a partial ``PATH``."""
+    inherited = os.pathsep.join((_LOCAL_BIN, "/Windows"))
+    monkeypatch.setenv("PATH", inherited)
+    monkeypatch.setattr(
+        windows.process,
+        "run",
+        lambda argv, **options: _completed(status=1, stderr="pwsh failed"),
+    )
+    monkeypatch.setattr(windows, "_pwsh", lambda: "C:/pwsh.exe")
+    with pytest.raises(BootstrapError) as raised:
+        windows._refresh_path()
+    assert raised.value.reported is True
+    assert os.environ["PATH"] == inherited
 
 
 def test_forward_replaces_output_a_cp1252_console_cannot_carry(

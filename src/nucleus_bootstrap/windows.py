@@ -341,11 +341,16 @@ def _provision_modules(root: Path) -> None:
 
 
 def _refresh_path() -> None:
-    """Rebuild ``PATH`` from the machine and user registry values.
+    """Add the machine and user registry ``Path`` values to this process's ``PATH``.
 
     WinGet writes PATH in the registry, invisible to this and child processes
-    until the terminal restarts (winget-cli#549), so the script rebuilt it
-    explicitly.
+    until the terminal restarts (winget-cli#549), so bootstrap still reads the
+    registry directly. It used to *replace* the process ``PATH`` with those two
+    values, which held only for the terminal the script was written for: a
+    caller that contributes a directory outside the registry, such as GitHub
+    Actions' tool cache, lost it. The values are therefore merged in instead:
+    inherited entries keep their positions, and a registry entry that is not
+    already present is appended.
     """
     completed = process.run(
         (
@@ -359,8 +364,30 @@ def _refresh_path() -> None:
     )
     if not completed.ok:
         raise BootstrapError("", completed.returncode, reported=True)
-    os.environ["PATH"] = completed.stdout.strip()
+    _merge_registry_path(completed.stdout.strip())
     _prepend_path(Path.home() / ".local" / "bin")
+
+
+def _merge_registry_path(value: str) -> None:
+    """Append every entry in ``value`` that ``PATH`` does not already carry.
+
+    The inherited entries are left exactly as they were. Entries compare
+    case-insensitively, because Windows paths do and WinGet writes values whose
+    case need not match the inherited spelling. Empty registry entries are
+    skipped, because a registry value can start or end with its list separator
+    and an empty entry means the current directory. WHY the ``;`` and not
+    ``os.pathsep``: a Windows registry ``Path`` is always ``;``-delimited, while
+    ``os.pathsep`` is the running host's, which is a colon where these tests run.
+    """
+    inherited = os.environ.get("PATH", "")
+    entries = inherited.split(os.pathsep) if inherited else []
+    seen = {entry.casefold() for entry in entries if entry}
+    for entry in value.split(";"):
+        if not entry or entry.casefold() in seen:
+            continue
+        seen.add(entry.casefold())
+        entries.append(entry)
+    os.environ["PATH"] = os.pathsep.join(entries)
 
 
 def _harness_python_venv(root: Path) -> Path:
