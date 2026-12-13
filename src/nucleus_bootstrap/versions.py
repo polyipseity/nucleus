@@ -22,6 +22,7 @@ __all__ = (
     "PROVISION_MARKERS",
     "Versions",
     "load",
+    "same_digest",
     "tool_for_key",
     "tool_scope",
 )
@@ -109,6 +110,18 @@ def load(path: Path) -> Versions:
         values=MappingProxyType(values),
         sections=MappingProxyType(frozen),
     )
+
+
+def same_digest(pinned: str, computed: str) -> bool:
+    """Return whether ``pinned`` and ``computed`` name the same sha256 digest.
+
+    A digest names bytes, not a spelling: ``scripts/bootstrap.env`` writes the
+    GnuPG pin in upper case, and ``hashlib``'s ``hexdigest`` always yields lower
+    case, so a digest that matches the download exactly still fails a comparison
+    that reads the spelling. Every digest comparison in bootstrap goes through
+    here.
+    """
+    return pinned.casefold() == computed.casefold()
 
 
 def tool_for_key(key: str) -> str:

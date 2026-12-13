@@ -1,5 +1,6 @@
 """Tests for the Windows bootstrap flow, with winget and PowerShell stubbed."""
 
+import hashlib
 import io
 import os
 import sys
@@ -58,10 +59,14 @@ def _completed(
     return process.Completed(argv=(), returncode=status, stdout=stdout, stderr=stderr)
 
 
-def _pinned(tmp_path: Path) -> versions.Versions:
+def _pinned(tmp_path: Path, installer_sha256: str = "ABC") -> versions.Versions:
     """Write the sample Windows env file and return its parsed pins."""
+    text = _VERSION_FILE.replace(
+        "NUCLEUS_GNUPG_INSTALLER_SHA256=ABC",
+        f"NUCLEUS_GNUPG_INSTALLER_SHA256={installer_sha256}",
+    )
     path = tmp_path / "bootstrap.env"
-    path.write_text(_VERSION_FILE, encoding="utf-8")
+    path.write_text(text, encoding="utf-8")
     return versions.load(path)
 
 
@@ -172,6 +177,41 @@ def test_gnupg_already_installed_is_left_alone(
     assert "already installed" in capsys.readouterr().out
 
 
+def test_gnupg_upper_case_pin_matches_the_digest_it_names(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A pin written in upper case accepts the download it hashes to.
+
+    ``scripts/bootstrap.env`` writes this pin in upper case while
+    ``hashlib.sha256(...).hexdigest()`` yields lower case by definition, so a
+    comparison that reads the spelling refuses the published installer itself.
+    """
+    payload = b"gnupg installer"
+    pin = hashlib.sha256(payload).hexdigest().upper()
+    monkeypatch.setenv("ProgramFiles", str(tmp_path / "ProgramFiles"))
+    monkeypatch.setattr(windows.shutil, "which", lambda name: f"/bin/{name}")
+    calls: list[tuple[str, ...]] = []
+
+    def fake_run(argv: tuple[str, ...], **options: object) -> process.Completed:
+        """Record each child and report GnuPG registered after the install."""
+        calls.append(argv)
+        return _completed(stdout="registered" if argv[0].endswith("pwsh") else "")
+
+    def fake_download(url: str, destination: Path) -> None:
+        """Write the installer body the pin hashes."""
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_bytes(payload)
+
+    monkeypatch.setattr(windows.process, "run", fake_run)
+    monkeypatch.setattr(windows, "_download", fake_download)
+    windows.install_gnupg(_pinned(tmp_path, pin))
+    captured = capsys.readouterr()
+    assert calls[0][0].endswith("gnupg-w32-2.5.24_20260923.exe")
+    assert calls[0][1:] == ("/S", f"/D={tmp_path / 'ProgramFiles' / 'GnuPG'}")
+    assert "GnuPG installer hash mismatch" not in captured.err
+    assert "installed successfully" in captured.out
+
+
 def test_gnupg_digest_mismatch_aborts(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -191,7 +231,10 @@ def test_gnupg_digest_mismatch_aborts(
     monkeypatch.setattr(windows, "_download", fake_download)
     with pytest.raises(BootstrapError):
         windows.install_gnupg(_pinned(tmp_path))
-    assert "GnuPG installer hash mismatch" in capsys.readouterr().err
+    message = capsys.readouterr().err
+    assert "GnuPG installer hash mismatch" in message
+    assert "expected ABC" in message
+    assert hashlib.sha256(b"other").hexdigest() in message
 
 
 def test_gnupg_pin_names_the_published_installer(

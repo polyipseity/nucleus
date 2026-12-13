@@ -157,7 +157,7 @@ def install_gnupg(pinned: versions.Versions) -> None:
         console.info(f"Downloading GnuPG {version} from {url}")
         _download(url, installer)
         actual = hashlib.sha256(installer.read_bytes()).hexdigest()
-        if actual != expected:
+        if not versions.same_digest(expected, actual):
             console.error(
                 f"GnuPG installer hash mismatch: expected {expected}, got {actual}"
             )

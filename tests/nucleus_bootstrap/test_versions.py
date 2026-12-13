@@ -70,6 +70,21 @@ def test_values_and_versions_are_available(tmp_path: Path) -> None:
     assert pinned.tool_version("sops") == "3.11.0"
 
 
+def test_same_digest_reads_the_value_not_the_spelling() -> None:
+    """The same digest compares equal in either case, in either argument."""
+    digest = "ea6f9dee2cccd83287432625b8b399173805add81d27067fcaf019c0c4da1ad8"
+    assert versions.same_digest(digest.upper(), digest)
+    assert versions.same_digest(digest, digest.upper())
+
+
+def test_same_digest_separates_different_digests() -> None:
+    """A changed character is still a mismatch, whatever the case."""
+    digest = "ea6f9dee2cccd83287432625b8b399173805add81d27067fcaf019c0c4da1ad8"
+    changed = f"{digest[:-1]}0"
+    assert not versions.same_digest(digest.upper(), changed)
+    assert not versions.same_digest(digest, changed.upper())
+
+
 @pytest.mark.parametrize(
     ("key", "tool"),
     (

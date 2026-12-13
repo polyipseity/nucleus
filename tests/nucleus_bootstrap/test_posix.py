@@ -142,6 +142,37 @@ def test_install_downloads_verifies_and_runs_the_installer(
     assert calls[1][3] == "--no-daemon"
 
 
+def test_install_accepts_an_upper_case_pin(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A pin written in upper case verifies the same bytes and runs the installer.
+
+    The env file spells digests in upper case while ``hexdigest`` yields lower case,
+    so this is the case a spelling-sensitive comparison refuses.
+    """
+    payload = b"installer"
+    sha = hashlib.sha256(payload).hexdigest().upper()
+    monkeypatch.setattr(
+        posix.shutil,
+        "which",
+        lambda name: None if name == "nix" else f"/usr/bin/{name}",
+    )
+    monkeypatch.setattr(posix, "_activate_nix_profile", lambda: None)
+    monkeypatch.setattr(posix, "_require_command", lambda name: None)
+    calls: list[tuple[str, ...]] = []
+
+    def fake_run(argv: tuple[str, ...], **options: str) -> process.Completed:
+        """Record the call and create the file curl asked for."""
+        calls.append(argv)
+        if argv[0] == "curl":
+            Path(argv[argv.index("-o") + 1]).write_bytes(payload)
+        return _completed()
+
+    monkeypatch.setattr(posix.process, "run", fake_run)
+    posix.install_nix_if_missing(_pinned(tmp_path, sha))
+    assert calls[1][1] == calls[0][-1]
+
+
 def test_install_rejects_a_checksum_mismatch(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

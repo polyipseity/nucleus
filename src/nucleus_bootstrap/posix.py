@@ -190,7 +190,7 @@ def install_nix_if_missing(pinned: versions.Versions) -> None:
             )
         else:
             actual = hashlib.sha256(installer.read_bytes()).hexdigest()
-            if actual != expected:
+            if not versions.same_digest(expected, actual):
                 console.error(
                     f"Nix installer checksum mismatch (expected: {expected}, "
                     f"actual: {actual})"
