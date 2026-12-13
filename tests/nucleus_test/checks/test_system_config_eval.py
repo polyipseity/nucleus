@@ -7,6 +7,7 @@ import pytest
 from nucleus.core.process import Completed
 from nucleus_test.checks import system_config_eval
 from nucleus_test.registration import RunContext
+from nucleus_test.runner import RunnerError
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -287,6 +288,28 @@ def test_the_ci_provisioning_keeps_an_existing_key(
 
     assert system_config_eval.provision_ci_sops(tmp_path) == 0
     assert key.read_text(encoding="utf-8") == "AGE-SECRET-KEY-1\n"
+
+
+def test_a_missing_key_generator_is_a_named_error(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A host without ``age-keygen`` reads a sentence, not a spawn traceback."""
+    monkeypatch.setenv("CI", "true")
+    monkeypatch.setattr(
+        system_config_eval, "machine_key_path", lambda: tmp_path / "machine.txt"
+    )
+    monkeypatch.setattr(system_config_eval.shutil, "which", lambda _name: None)
+
+    def spawn_fails(*_args: object, **_options: object) -> Completed:
+        """Fail the way spawning a program the host does not have fails."""
+        raise FileNotFoundError(2, "The system cannot find the file specified")
+
+    monkeypatch.setattr(system_config_eval.process, "run", spawn_fails)
+
+    with pytest.raises(
+        RunnerError, match="age-keygen is required but was not found in PATH"
+    ):
+        system_config_eval.provision_ci_sops(tmp_path)
 
 
 def test_the_primary_user_comes_from_the_assembled_registry(tmp_path: Path) -> None:

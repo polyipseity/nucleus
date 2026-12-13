@@ -16,6 +16,7 @@ from.
 """
 
 import os
+import shutil
 import stat
 from pathlib import Path
 
@@ -55,6 +56,9 @@ _CI_SECRET = "ci-dummy.sops.yaml"
 
 """The plaintext the CI provisioning encrypts."""
 _CI_PLAINTEXT = "ci-dummy: dummy\n"
+
+"""The key generator the CI provisioning runs, which Nix supplies."""
+_AGE_KEYGEN = "age-keygen"
 
 """The template the CI provisioning deploys beside the generated key."""
 _CI_SOPS_TEMPLATE = Path(__file__).resolve().parents[1] / "scripts" / "ci-sops.nix"
@@ -96,7 +100,9 @@ def provision_ci_sops(repo_root: Path) -> int:
     skip it and the evaluation would never run there. The generated material
     lives under ``$TMPDIR`` and is reached through the same two overrides the
     unit tests use, so production behaviour is untouched and nothing lands in
-    the checkout.
+    the checkout. A host without the key generator fails the run by naming it,
+    rather than reporting the spawn's ``FileNotFoundError``: a prepare that
+    cannot do its job must not silently skip the step it was written for.
     """
     del repo_root
     if not os.environ.get("CI"):
@@ -104,6 +110,8 @@ def provision_ci_sops(repo_root: Path) -> int:
     key = machine_key_path()
     if key.is_file():
         return 0
+    if shutil.which(_AGE_KEYGEN) is None:
+        raise RunnerError(f"{_AGE_KEYGEN} is required but was not found in PATH")
     directory = Path(os.environ.get("TMPDIR") or "/tmp") / _CI_DIRECTORY
     try:
         directory.mkdir(parents=True, exist_ok=True)
@@ -111,14 +119,14 @@ def provision_ci_sops(repo_root: Path) -> int:
         report.print_error(f"ci sops: cannot create {directory}")
         return 1
     machine = directory / "machine.txt"
-    generated = process.run(("age-keygen", "-o", str(machine)), check=False)
+    generated = process.run((_AGE_KEYGEN, "-o", str(machine)), check=False)
     if not generated.ok:
         report.print_error(
             "ci sops: age-keygen failed; age must be a nucleus-test runtime input"
         )
         return 1
     machine.chmod(stat.S_IRUSR)
-    public = process.run(("age-keygen", "-y", str(machine)), check=False)
+    public = process.run((_AGE_KEYGEN, "-y", str(machine)), check=False)
     if not public.ok:
         return 1
     sops_nix = directory / "sops.nix"
