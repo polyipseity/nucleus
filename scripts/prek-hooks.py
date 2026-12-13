@@ -6,7 +6,9 @@
 """Cross-platform Python wrapper for prek hooks.
 
 Runs the ``check`` command from ``src/nucleus_check`` through the same dispatch
-body the app shim uses, and ``nix run ./src#test`` for the test suite.
+body the app shim uses, and the test suite through the same body for
+``nucleus_test`` on Windows, where no Nix is available, and through
+``nix run ./src#test`` everywhere else, where the store carries the tools.
 """
 
 import argparse
@@ -24,6 +26,52 @@ _CHECK_DISPATCH = (
     "from nucleus import Invocation; from nucleus_check import main; "
     "raise SystemExit(main(Invocation('check', tuple(sys.argv[2:]), frozenset(), {})))"
 )
+
+"""The same body with ``test`` substituted, for the Windows half of that hook."""
+_TEST_DISPATCH = (
+    "import sys; sys.path.insert(0, sys.argv[1]); "
+    "from nucleus import Invocation; from nucleus_test import main; "
+    "raise SystemExit(main(Invocation('test', tuple(sys.argv[2:]), frozenset(), {})))"
+)
+
+"""The Nix features the hook's own ``nix run`` needs before it can start."""
+_REQUIRED_NIX_FEATURES = ("nix-command", "flakes")
+
+"""The Nix setting that carries those features."""
+_NIX_FEATURES_KEY = "experimental-features"
+
+
+def merged_nix_config(inherited: str | None) -> str:
+    """Return ``inherited`` with the hook's Nix features added, nothing removed.
+
+    Replacing the caller's ``NIX_CONFIG`` costs it every setting it carries. A
+    store below its ``min-free`` threshold is the case that bites: the dropped
+    ``min-free = 0`` sends the hook's own ``nix run`` into a garbage collector
+    loop that cannot terminate, so a green tree fails the push. Other settings
+    survive verbatim, in their order, and the features are appended to the
+    existing value so a caller's extra feature stays enabled.
+
+    Args:
+        inherited: The caller's ``NIX_CONFIG``, or ``None`` when it sets none.
+
+    Returns:
+        A configuration that still carries every inherited setting.
+    """
+    required = " ".join(_REQUIRED_NIX_FEATURES)
+    if inherited is None or not inherited.strip():
+        return f"{_NIX_FEATURES_KEY} = {required}"
+    lines = inherited.splitlines()
+    for index, line in enumerate(lines):
+        key, separator, value = line.partition("=")
+        if not separator or key.strip() != _NIX_FEATURES_KEY:
+            continue
+        features = value.split()
+        missing = [item for item in _REQUIRED_NIX_FEATURES if item not in features]
+        if not missing:
+            return inherited
+        lines[index] = f"{_NIX_FEATURES_KEY} = {' '.join([*features, *missing])}"
+        return "\n".join(lines)
+    return f"{inherited.rstrip()}\n{_NIX_FEATURES_KEY} = {required}"
 
 
 def get_repo_root() -> Path:
@@ -84,9 +132,10 @@ def run_check(files: list[str], repo_root: Path, scoped: bool = False) -> int:
 def run_test(files: list[str], repo_root: Path) -> int:
     """Run the test suite.
 
-    On POSIX, delegates to ``nix run ./src#test``.  On Windows, runs
-    ``scripts/test.ps1``, which hands the same suite over to the ported
-    ``nucleus_test`` command.
+    On POSIX, delegates to ``nix run ./src#test``.  On Windows, runs the ported
+    ``nucleus_test`` command through the same dispatch body the app shim and the
+    Nix wrapper use, so the hook needs nothing beyond the interpreter it already
+    runs under: a clean checkout can push before any dependency is installed.
 
     The test suite runs the full suite and does not accept file arguments —
     the ``files`` parameter is accepted for API consistency but ignored.
@@ -101,7 +150,7 @@ def run_test(files: list[str], repo_root: Path) -> int:
     """
     if sys.platform != "win32":
         env = os.environ.copy()
-        env["NIX_CONFIG"] = "experimental-features = nix-command flakes"
+        env["NIX_CONFIG"] = merged_nix_config(env.get("NIX_CONFIG"))
         # Intentionally NOT passing --no-fail-fast: test defaults to fail-fast.
         # CI explicitly passes --no-fail-fast to accumulate all failures.
         cmd = ["nix", "run", "./src#test"]
@@ -114,16 +163,13 @@ def run_test(files: list[str], repo_root: Path) -> int:
             return result.returncode
         return 0
 
-    # Windows: the .ps1 is a handover shim to the ported nucleus_test command.
     cmd = [
-        "pwsh",
-        "-NoLogo",
-        "-NoProfile",
-        "-NonInteractive",
-        "-File",
-        str(repo_root / "scripts" / "test.ps1"),
+        sys.executable,
+        "-c",
+        _TEST_DISPATCH,
+        str(repo_root / "src"),
     ]
-    result = subprocess.run(cmd, shell=False, check=False)
+    result = subprocess.run(cmd, cwd=repo_root, shell=False, check=False)
     if result.returncode != 0:
         print(
             f"scripts/prek-hooks.py: error: test failed (exit {result.returncode})",

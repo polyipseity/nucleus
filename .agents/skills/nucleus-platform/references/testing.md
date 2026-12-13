@@ -6,7 +6,7 @@ applyTo: "tests/**, src/hosts/Windows/**/*.yml, src/platforms/Windows/modules/**
 
 # Testing guidelines
 
-Every feature addition or breaking change needs tests; layout mirrors `src/`. Nix tests run on macOS and NixOS, Pester on Windows. `nucleus check` always runs every step and reports each, so it takes no fail-fast flag; `test.sh` / `test.ps1` exit on first and accept `--fail-fast` / `--no-fail-fast`. prek uses defaults, CI passes `--no-fail-fast` to the test run.
+Every feature addition or breaking change needs tests; layout mirrors `src/`. Nix tests run on macOS and NixOS, Pester on Windows. `nucleus check` always runs every step and reports each, so it takes no fail-fast flag; `nucleus test` exits on first and accepts `--fail-fast` / `--no-fail-fast`. prek uses defaults, CI passes `--no-fail-fast` to the test run.
 
 Commands: `nix-instantiate --eval --strict tests/modules/package-parity-tests.nix`, the same for `posix-module-imports-tests.nix`, `nix-instantiate --eval --strict -A summary tests/modules/vm-setup-manifest-tests.nix`, `cd src && nix flake check`, and `Invoke-Pester -Path tests/platforms/Windows/modules/ -Verbose`.
 
@@ -26,10 +26,10 @@ Banned unless all four hold: no behavioral enforcement point exists; the match a
 
 ## Gotchas
 
-`tests/scripts/check-steps/` are plain pwsh with PASS/FAIL; Pester discovers zero, so run them directly and check exit code (step 5 wires them). `exit` is not catchable by `try/catch`; spawn a subprocess and read `$LASTEXITCODE`. `& script.ps1` does not set `$LASTEXITCODE`. `UNDEFINED` assertions pass alone but fail in-suite because `test-lib.ps1` defines the writers. `test.ps1` fail-fast kills before summary; debug with `--no-fail-fast`. `.sh` test comments carry no `__TOKEN__` names and no two fragments of one same-line regex.
+`tests/scripts/check-steps/` are plain pwsh with PASS/FAIL; Pester discovers zero, so run them directly and check exit code (step 5 wires them). `exit` is not catchable by `try/catch`; spawn a subprocess and read `$LASTEXITCODE`. `& script.ps1` does not set `$LASTEXITCODE`. `UNDEFINED` assertions pass alone but fail in-suite because `test-lib.ps1` defines the writers. `nucleus test` fail-fast kills before summary; debug with `--no-fail-fast`. `.sh` test comments carry no `__TOKEN__` names and no two fragments of one same-line regex.
 
 A suite sourcing `tests/scripts/test-lib.sh` must end with `finish_tests`: sole sanctioned exit and emitter of `# nucleus-tally`, which step 5 requires. Early or unreachable calls report `no tally`; the tally holds only `passed` and `failed`; a case that cannot run on the host asserts the host-correct expectation rather than skipping; missing prerequisites fail through `require_command`. `nucleus-utils shell require-command` also exits through `die`, so a suite calling it yields a missing tally. Run suites through `nucleus-test` for python3 with PyYAML. `.sh` with shebangs are executable, `.ps1` stay 644; libraries derive `REPO_ROOT`; `cache_file_lists()` stubs initialize `CACHED_*_FILES=()` (SC2178).
 
-Push, PR, and manual runs: POSIX `nix run ./src#test`, Windows `bootstrap.ps1` then `test.ps1`.
+Push, PR, and manual runs: POSIX `nix run ./src#test`, Windows `bootstrap.ps1` then `nucleus-test`.
 
 Validation: `find tests/modules tests/integration tests/hosts -name '*.nix' -exec nix-instantiate --eval {} +`; `cd src && nix flake check`; `nix run ./src#check`; `uv run --locked nucleus check --only-steps=02`; the same with `--scoped` over the edited `.ps1` files; `uv run --locked nucleus test --only-steps=powershell-lint-test`.

@@ -26,7 +26,7 @@ Scoped mode keys off `_has_args`: POSIX steps read `ctx[HAS_ARGS]`/`ctx[REPO_ROO
 
 ## Bash baseline guard
 
-Guarded `nucleus-*` entrypoints enforce their bash baseline through `src/scripts/lib/bash-guard.sh` instead of inline version checks. `scripts/check.sh`, `scripts/test.sh`, and `scripts/update.sh` require bash 5.1 for the step runner, while `scripts/bootstrap.sh` remains the 3.2-compatible exception. A preflight failure names the required version, the running bash, and copy-pastable remediation.
+Guarded `nucleus-*` entrypoints enforce their bash baseline through `src/scripts/lib/bash-guard.sh` instead of inline version checks. `scripts/bootstrap.sh` stays bash 3.2 compatible, and every other direct POSIX entry point declares its own floor. A preflight failure names the required version, the running bash, and copy-pastable remediation.
 
 ## Stack specifics
 
