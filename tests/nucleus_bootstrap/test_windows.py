@@ -16,6 +16,10 @@ from nucleus.core import process
 from nucleus_bootstrap import versions, windows
 from nucleus_bootstrap.console import BootstrapError
 from nucleus_bootstrap.options import Options
+from nucleus_windows.setup_harness_python import (
+    HarnessPythonSetupError,
+    HarnessPythonVenv,
+)
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -583,3 +587,38 @@ def test_forward_replaces_output_a_cp1252_console_cannot_carry(
     windows._forward(_completed(stdout=payload))
     console.flush()
     assert buffer.getvalue() == b"Pester 5.7.1 ?\n?\n"
+
+
+def test_harness_venv_returns_the_ported_setup_scripts_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The venv comes back from the ported setup, run against the checkout's lockfile."""
+    calls: list[dict[str, object]] = []
+    venv = HarnessPythonVenv(
+        venv_python="C:/root/envs/harness-python/Scripts/python.exe",
+        venv_scripts_dir="C:/root/envs/harness-python/Scripts",
+        pyyaml_version="6.0.2",
+    )
+    monkeypatch.setattr(
+        windows, "setup_harness_python", lambda **options: calls.append(options) or venv
+    )
+    assert windows._harness_python_venv(tmp_path) == Path(venv.venv_scripts_dir)
+    assert calls == [
+        {"lockfile_path": tmp_path / "src" / "lockfiles" / "lockfile.json"}
+    ]
+
+
+def test_harness_venv_turns_a_failed_setup_into_a_bootstrap_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A setup that reports and raises ends the run instead of returning a path."""
+
+    def fail(**options: object) -> HarnessPythonVenv:
+        """Raise the error the ported setup raises after it reports."""
+        raise HarnessPythonSetupError("lockfile not found")
+
+    monkeypatch.setattr(windows, "setup_harness_python", fail)
+    with pytest.raises(BootstrapError) as raised:
+        windows._harness_python_venv(tmp_path)
+    assert raised.value.reported is True
+    assert str(raised.value) == "lockfile not found"

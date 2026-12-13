@@ -20,6 +20,11 @@ from nucleus.core import process, stream
 from nucleus_bootstrap import console, versions
 from nucleus_bootstrap.console import BootstrapError
 from nucleus_bootstrap.options import Options
+from nucleus_windows import pwsh_module_removal
+from nucleus_windows.setup_harness_python import (
+    HarnessPythonSetupError,
+    setup_harness_python,
+)
 
 """Public API of this module."""
 __all__ = (
@@ -327,23 +332,12 @@ def _install_uv_tool(name: str, version: str) -> None:
 
 
 def _provision_modules(root: Path) -> None:
-    """Run the lockfile-pinned PowerShell module setup when it exists."""
-    script = root / "src" / "platforms" / "Windows" / "modules" / "setup"
-    setup = script / "Invoke-PowerShellModuleSetup.ps1"
-    if not setup.is_file():
-        return
-    completed = process.run(
-        (
-            _pwsh(),
-            "-NoProfile",
-            "-Command",
-            f". {_quote(str(setup))}; Invoke-PowerShellModuleSetup",
-        ),
-        check=False,
-    )
-    _forward(completed)
-    if not completed.ok:
-        raise BootstrapError("", completed.returncode, reported=True)
+    """Converge every PowerShell module the checkout's lockfile pins."""
+    try:
+        pwsh_module_removal.invoke_powershell_module_setup(repo_root=root)
+    except pwsh_module_removal.PwshModuleRemovalError as error:
+        # the ported step reported each failure before raising this summary
+        raise BootstrapError(str(error), reported=True) from error
 
 
 def _refresh_path() -> None:
@@ -371,28 +365,14 @@ def _refresh_path() -> None:
 
 def _harness_python_venv(root: Path) -> Path:
     """Run the harness Python setup and return the venv's scripts directory."""
-    setup = (
-        root
-        / "src"
-        / "platforms"
-        / "Windows"
-        / "modules"
-        / "setup"
-        / "Invoke-HarnessPythonSetup.ps1"
-    )
-    completed = process.run(
-        (
-            _pwsh(),
-            "-NoProfile",
-            "-Command",
-            f". {_quote(str(setup))}; (Invoke-HarnessPythonSetup).VenvScriptsDir",
-        ),
-        check=False,
-    )
-    _forward(completed)
-    if not completed.ok:
-        raise BootstrapError("", completed.returncode, reported=True)
-    return Path(completed.stdout.strip())
+    try:
+        venv = setup_harness_python(
+            lockfile_path=root / "src" / "lockfiles" / "lockfile.json"
+        )
+    except HarnessPythonSetupError as error:
+        # the ported step reported the line it failed on before raising
+        raise BootstrapError(str(error), reported=True) from error
+    return Path(venv.venv_scripts_dir)
 
 
 def _export_github_path(venv: Path) -> None:
@@ -555,8 +535,3 @@ def _required_environment(name: str) -> str:
     if not value:
         console.error(f"{name} is not set")
     return value
-
-
-def _quote(value: str) -> str:
-    """Quote ``value`` for a single-quoted PowerShell string."""
-    return "'" + value.replace("'", "''") + "'"
