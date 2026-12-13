@@ -19,6 +19,7 @@ import sys
 import time
 from pathlib import Path
 
+from nucleus.core import stream
 from nucleus.core.steps import call, tally
 from nucleus.core.tree import Tree, TreeError
 from nucleus_test import report
@@ -176,7 +177,13 @@ def _run_suite(context: RunContext, suite: Path) -> str | None:
 
 
 def _indent(text: str) -> None:
-    """Show the capture's tail under a gutter, eliding the middle when it is long."""
+    """Show the capture's tail under a gutter, eliding the middle when it is long.
+
+    The lines are the suite's own, so they go through the console's one
+    encoding policy: a framework suite prints check marks and the capture
+    decodes an undecodable byte as U+FFFD, and neither can be written back to
+    a cp1252 console.
+    """
     lines = text.splitlines()
     if len(lines) <= _FULL_LINES:
         shown = lines
@@ -187,7 +194,7 @@ def _indent(text: str) -> None:
             *lines[-_EDGE_LINES:],
         ]
     for line in shown:
-        sys.stderr.write(f"  | {line}\n")
+        stream.forward_text(sys.stderr, f"  | {line}\n")
 
 
 register_step(

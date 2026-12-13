@@ -1,5 +1,7 @@
 """Tests for step 05: discovery order, the tally contract, and the failure report."""
 
+import io
+import sys
 import time
 from dataclasses import replace
 from pathlib import Path
@@ -269,6 +271,41 @@ def test_the_run_names_a_suite_that_outlives_the_deadline(
     assert "FAILED script tests:" in captured.err
     assert f"alpha-hangs-tests{_SUFFIX} (timed out after" in captured.out
     assert "discovered suites not run: 1" in captured.out
+
+
+def test_the_capture_reaches_a_console_that_cannot_encode_it(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A suite's check mark reaches a cp1252 stderr as ``?`` instead of raising.
+
+    WHY the encoding is pinned here: a framework suite prints check marks, and
+    the capture decodes an undecodable byte as U+FFFD, so the console decides
+    whether the failure report can be written at all. This host's UTF-8 stderr
+    would let a raw write pass, so the console never comes from the host.
+    """
+    _git(monkeypatch)
+    path = _suite(tmp_path, "alpha-tests.sh", _PASSING)
+    monkeypatch.setattr(
+        script_and_framework_tests,
+        "call",
+        lambda *_args, **_options: Completed(
+            argv=(), returncode=1, stdout="done \u2713\n", stderr=""
+        ),
+    )
+    buffer = io.BytesIO()
+    console = io.TextIOWrapper(buffer, encoding="cp1252", newline="")
+    monkeypatch.setattr(sys, "stderr", console)
+
+    assert (
+        script_and_framework_tests._run_suite(
+            replace(_context(tmp_path), quiet=True), path
+        )
+        is not None
+    )
+    console.flush()
+    written = buffer.getvalue().decode("cp1252")
+    assert "  | done ?" in written
+    assert "\u2713" not in written
 
 
 def test_the_run_names_every_failed_suite(
