@@ -72,13 +72,31 @@ def run(context: RunContext, paths: tuple[str, ...]) -> int:
     report.print_step_message(context, "--- discovered script tests ---")
     timings: list[tuple[float, str]] = []
     failures: list[str] = []
-    for suite in suites:
+    not_run: tuple[Path, ...] = ()
+    for index, suite in enumerate(suites):
         report.print_step_message(context, f"running {suite.name}")
         started = time.monotonic()
-        reason = _run_suite(context, suite)
+        try:
+            reason = _run_suite(context, suite)
+        except TimeoutError:
+            # WHY the step stops and names the suite here: every suite shares the
+            # step's one deadline, so the suite that reached it has spent what was
+            # left. The step's own timeout message named nothing, which left the
+            # runner unable to say what hung. Starting the rest with nothing left
+            # would report each of them as another timeout and bury the culprit.
+            # WHY no per-suite share: ``nucleus-app-layout-tests.sh`` takes 203 s
+            # against a 10 s mean here, so a share derived from the suite count
+            # fails a legitimate suite instead of a hung one.
+            elapsed = time.monotonic() - started
+            timings.append((elapsed, suite.name))
+            failures.append(f"{suite} (timed out after {elapsed:.1f} s)")
+            not_run = suites[index + 1 :]
+            break
         timings.append((time.monotonic() - started, suite.name))
         if reason is not None:
             failures.append(f"{suite} ({reason})")
+    if not_run:
+        failures.append(f"deadline spent; discovered suites not run: {len(not_run)}")
     if timings:
         report.print_step_message(context, "suite wall times (slowest first):")
         for seconds, name in sorted(timings, key=lambda timing: -timing[0]):

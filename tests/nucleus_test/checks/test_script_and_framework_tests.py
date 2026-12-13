@@ -1,5 +1,6 @@
 """Tests for step 05: discovery order, the tally contract, and the failure report."""
 
+import time
 from dataclasses import replace
 from pathlib import Path
 
@@ -35,6 +36,12 @@ echo "checking"
 _EXEMPT = """\
 #!/usr/bin/env bash
 echo "no tally here"
+"""
+
+"""A suite that only the step's deadline ends."""
+_HANGING = """\
+#!/usr/bin/env bash
+sleep 30
 """
 
 
@@ -218,6 +225,29 @@ def test_the_run_reports_a_suite_wall_time_table(
     out = capsys.readouterr().out
     assert "suite wall times (slowest first):" in out
     assert "alpha-tests.sh" in out
+
+
+def test_the_run_names_a_suite_that_outlives_the_deadline(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The suite holding the deadline is named, unlike the step's generic timeout.
+
+    The suites share the step's deadline, so a hang in one of them used to end
+    the step with a message that named nothing, and that is where the culprit
+    stayed invisible. This drives the real child, so the deadline itself is what
+    ends it.
+    """
+    _suite(tmp_path, "alpha-hangs-tests.sh", _HANGING)
+    _suite(tmp_path, "zeta-tests.sh", _EXEMPT)
+    context = replace(_context(tmp_path), deadline=time.monotonic() + 0.5)
+
+    assert script_and_framework_tests.run(context, ()) == 1
+
+    captured = capsys.readouterr()
+    assert "running alpha-hangs-tests.sh" in captured.out
+    assert "FAILED script tests:" in captured.err
+    assert "alpha-hangs-tests.sh (timed out after" in captured.out
+    assert "discovered suites not run: 1" in captured.out
 
 
 def test_the_run_names_every_failed_suite(
