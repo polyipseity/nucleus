@@ -108,6 +108,9 @@ def test_posix_test_hook_hands_nix_the_merged_config(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The POSIX half keeps the caller's settings and adds the features to them."""
+    # WHY the pinned platform: `run_test` branches on the host, so without this
+    # the case would assert the POSIX command on a Windows runner and fail there.
+    monkeypatch.setattr(sys, "platform", "linux")
     monkeypatch.setenv("NIX_CONFIG", "min-free = 0\nmax-free = 0")
     assert hook.run_test([], _HOOK_PATH.parent.parent) == 0
     cmd, env = captured[-1]
