@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from nucleus.core import process
+from nucleus.core.platform_ import Host, current_host
 from nucleus.core.process import Completed
 from nucleus_test.checks import script_and_framework_tests
 from nucleus_test.registration import RunContext
@@ -17,7 +18,12 @@ __all__ = ()
 """The tally line a clean enrolled suite prints."""
 _TALLY = "checking\n# nucleus-tally passes=1 failed=0\n"
 
-"""A suite that enrols in the tally contract and reports a clean run."""
+"""A suite that enrols in the tally contract and reports a clean run.
+
+WHY bash on every host: ``tally`` recognises enrolment by the bash library's
+``. .../test-lib.sh`` source line, so no PowerShell suite can enrol, and these
+two fixtures are only parsed by the checker, never run.
+"""
 _PASSING = """\
 #!/usr/bin/env bash
 . "{lib}/test-lib.sh"
@@ -32,17 +38,32 @@ _SILENT = """\
 echo "checking"
 """
 
-"""A suite that prints no tally and never sources the library, so it is exempt."""
-_EXEMPT = """\
-#!/usr/bin/env bash
-echo "no tally here"
-"""
+"""The extension of the suites this module starts a real child for."""
+_SUFFIX = ".ps1" if current_host() is Host.WINDOWS else ".sh"
 
-"""A suite that only the step's deadline ends."""
-_HANGING = """\
-#!/usr/bin/env bash
-sleep 30
+"""A suite that prints no tally and never sources the library, so it is exempt.
+
+WHY the host's own shell: discovery takes ``*-tests.sh`` and ``*-tests.ps1``,
+but a Windows runner's ``bash`` is the WSL launcher, which exits 1 with a
+UTF-16 message instead of running the script. A bash fixture there never
+reaches its body, so the suite is judged by an exit status that says nothing
+about the deadline.
 """
+_EXEMPT = {
+    ".sh": '#!/usr/bin/env bash\necho "no tally here"\n',
+    ".ps1": 'Write-Output "no tally here"\n',
+}[_SUFFIX]
+
+"""A suite that only the step's deadline ends, in the shell this host runs.
+
+WHY not skipped where bash is absent: the deadline is the behaviour under
+test here, and PowerShell exercises it end to end. Only the fixture language
+follows the host.
+"""
+_HANGING = {
+    ".sh": "#!/usr/bin/env bash\nsleep 30\n",
+    ".ps1": "Start-Sleep -Seconds 30\n",
+}[_SUFFIX]
 
 
 def _context(root: Path) -> RunContext:
@@ -87,19 +108,19 @@ def test_discovery_runs_the_framework_suites_first(
 ) -> None:
     """A framework break explains the rest, so those suites lead in a fixed order."""
     _git(monkeypatch)
-    _suite(tmp_path, "zeta-tests.sh", _EXEMPT)
-    _suite(tmp_path, "alpha-tests.sh", _EXEMPT)
-    _suite(tmp_path, "test-lib-unit-tests.sh", _EXEMPT)
-    _suite(tmp_path, "notes.sh", _EXEMPT)
+    _suite(tmp_path, f"zeta-tests{_SUFFIX}", _EXEMPT)
+    _suite(tmp_path, f"alpha-tests{_SUFFIX}", _EXEMPT)
+    _suite(tmp_path, f"test-lib-unit-tests{_SUFFIX}", _EXEMPT)
+    _suite(tmp_path, "notes.sh", "")
 
     names = [
         path.name for path in script_and_framework_tests._discover(_context(tmp_path))
     ]
 
     assert names == [
-        "test-lib-unit-tests.sh",
-        "alpha-tests.sh",
-        "zeta-tests.sh",
+        f"test-lib-unit-tests{_SUFFIX}",
+        f"alpha-tests{_SUFFIX}",
+        f"zeta-tests{_SUFFIX}",
     ]
 
 
@@ -145,7 +166,7 @@ def test_a_exempt_suite_is_judged_by_its_exit_only(
 ) -> None:
     """A suite that never sources the library promised no tally."""
     _git(monkeypatch)
-    path = _suite(tmp_path, "alpha-tests.sh", _EXEMPT)
+    path = _suite(tmp_path, f"alpha-tests{_SUFFIX}", _EXEMPT)
     monkeypatch.setattr(
         script_and_framework_tests,
         "call",
@@ -211,7 +232,7 @@ def test_the_run_reports_a_suite_wall_time_table(
 ) -> None:
     """Every suite's wall time is listed slowest first, so the cost is visible."""
     _git(monkeypatch)
-    _suite(tmp_path, "alpha-tests.sh", _EXEMPT)
+    _suite(tmp_path, f"alpha-tests{_SUFFIX}", _EXEMPT)
     monkeypatch.setattr(
         script_and_framework_tests,
         "call",
@@ -224,7 +245,7 @@ def test_the_run_reports_a_suite_wall_time_table(
 
     out = capsys.readouterr().out
     assert "suite wall times (slowest first):" in out
-    assert "alpha-tests.sh" in out
+    assert f"alpha-tests{_SUFFIX}" in out
 
 
 def test_the_run_names_a_suite_that_outlives_the_deadline(
@@ -237,16 +258,16 @@ def test_the_run_names_a_suite_that_outlives_the_deadline(
     stayed invisible. This drives the real child, so the deadline itself is what
     ends it.
     """
-    _suite(tmp_path, "alpha-hangs-tests.sh", _HANGING)
-    _suite(tmp_path, "zeta-tests.sh", _EXEMPT)
+    _suite(tmp_path, f"alpha-hangs-tests{_SUFFIX}", _HANGING)
+    _suite(tmp_path, f"zeta-tests{_SUFFIX}", _EXEMPT)
     context = replace(_context(tmp_path), deadline=time.monotonic() + 0.5)
 
     assert script_and_framework_tests.run(context, ()) == 1
 
     captured = capsys.readouterr()
-    assert "running alpha-hangs-tests.sh" in captured.out
+    assert f"running alpha-hangs-tests{_SUFFIX}" in captured.out
     assert "FAILED script tests:" in captured.err
-    assert "alpha-hangs-tests.sh (timed out after" in captured.out
+    assert f"alpha-hangs-tests{_SUFFIX} (timed out after" in captured.out
     assert "discovered suites not run: 1" in captured.out
 
 
@@ -257,8 +278,8 @@ def test_the_run_names_every_failed_suite(
 ) -> None:
     """A run with two failing suites exits 1 and lists both paths."""
     _git(monkeypatch)
-    _suite(tmp_path, "alpha-tests.sh", _EXEMPT)
-    _suite(tmp_path, "beta-tests.sh", _EXEMPT)
+    _suite(tmp_path, f"alpha-tests{_SUFFIX}", _EXEMPT)
+    _suite(tmp_path, f"beta-tests{_SUFFIX}", _EXEMPT)
     monkeypatch.setattr(
         script_and_framework_tests,
         "call",
@@ -270,5 +291,5 @@ def test_the_run_names_every_failed_suite(
     assert script_and_framework_tests.run(_context(tmp_path), ()) == 1
     captured = capsys.readouterr()
     assert "FAILED script tests:" in captured.err
-    assert "alpha-tests.sh" in captured.err
-    assert "beta-tests.sh" in captured.err
+    assert f"alpha-tests{_SUFFIX}" in captured.err
+    assert f"beta-tests{_SUFFIX}" in captured.err
