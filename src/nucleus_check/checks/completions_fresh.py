@@ -49,9 +49,6 @@ _GENERATOR = "nucleus_check.completions.generate"
 """The PowerShell profile carrying the generated flag inventory and completers."""
 _PROFILE = Path("src/scripts/shell/profile.ps1.in")
 
-"""The second directory ``scripts`` may live under."""
-_SERVICES_DIR = Path("src/scripts/services")
-
 """The shared build-and-compare result step 03 also writes."""
 _MANIFEST_RESULT = "nucleus-apps-manifest.result"
 
@@ -609,7 +606,7 @@ def _app_drift(context: StepContext, name: str, app: Mapping[str, JSON]) -> list
     help_path = _resolve_script(context.repo_root, name, "sh")
     ps1 = _resolve_script(context.repo_root, name, "ps1")
     bash_error: str | None = None
-    if help_path.exists():
+    if help_path is not None:
         completed = process.run(
             ("bash", str(help_path), "--help"),
             cwd=context.repo_root,
@@ -628,35 +625,37 @@ def _app_drift(context: StepContext, name: str, app: Mapping[str, JSON]) -> list
                 f"{name}: spec flag {flag} missing from help"
                 for flag in sorted(posix - found)
             ]
-            if ps1.exists():
+            if ps1 is not None:
                 errors.extend(
                     _reflection_errors(context, name, ps1, windows, windows_globals)
                 )
             return errors
         bash_error = (completed.stdout + "\n" + completed.stderr).strip()
-    if ps1.exists():
+    if ps1 is not None:
         return _reflection_errors(context, name, ps1, windows, windows_globals)
     if bash_error is not None:
         return [f"{name}: --help failed (exit non-zero): {bash_error}"]
     # WHY the python entry point is the last source: a command whose shim was
     # retired has no script to read, and its help is the only implementation
-    # left, so asking for the path would report a file nobody promised. A name
-    # with no package either really has no help source, which is its own error.
-    if not (context.repo_root / "src" / f"nucleus_{name.replace('-', '_')}").is_dir():
-        return [f"{name}: help source not found: {help_path}"]
+    # left, so there is no path to report. A name with no package either really
+    # has no help source, which is its own error.
+    package = f"src/nucleus_{name.replace('-', '_')}"
+    if not (context.repo_root / package).is_dir():
+        return [
+            f"{name}: help source not found: no scripts/{name}.sh, "
+            f"scripts/{name}.ps1, or {package}"
+        ]
     return _python_flag_errors(context, name, posix | windows)
 
 
-def _resolve_script(root: Path, name: str, extension: str) -> Path:
-    """Return the help source for ``name``, preferring where the app lives."""
-    for relative in (
-        Path("scripts") / f"{name}.{extension}",
-        _SERVICES_DIR / f"{name}.{extension}",
-    ):
-        candidate = root / relative
-        if candidate.exists():
-            return candidate
-    return root / "scripts" / f"{name}.{extension}"
+def _resolve_script(root: Path, name: str, extension: str) -> Path | None:
+    """Return ``name``'s script under ``scripts/``, or ``None`` when it is gone.
+
+    Only a file the tree holds is a help source, so absence is ``None`` rather
+    than a path the caller would report as if it were there.
+    """
+    script = root / "scripts" / f"{name}.{extension}"
+    return script if script.exists() else None
 
 
 def _extract_long_flags(text: str) -> set[str]:

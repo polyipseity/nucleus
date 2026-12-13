@@ -790,9 +790,28 @@ def test_a_missing_help_source_is_reported(
 
     _, err = _lines(capsys)
     assert (
-        f"[step 10] check: error: demo: help source not found: "
-        f"{root / 'scripts' / 'demo.sh'}" in err
+        "[step 10] check: error: demo: help source not found: no "
+        "scripts/demo.sh, scripts/demo.ps1, or src/nucleus_demo" in err
     )
+
+
+def test_the_resolver_returns_a_script_that_exists(tmp_path: Path) -> None:
+    """A script in the surviving tree is the help source; no twin means no path."""
+    root = _tree(tmp_path)
+
+    assert completions_fresh._resolve_script(root, "demo", "sh") == (
+        root / "scripts/demo.sh"
+    )
+    assert completions_fresh._resolve_script(root, "demo", "ps1") is None
+
+
+def test_the_resolver_ignores_a_script_in_a_retired_tree(tmp_path: Path) -> None:
+    """Nothing is a help source outside ``scripts/``, so a stray copy is no path."""
+    root = _tree(tmp_path)
+    (root / "scripts/demo.sh").unlink()
+    _write(root / "src/scripts/services/demo.sh", _HELP)
+
+    assert completions_fresh._resolve_script(root, "demo", "sh") is None
 
 
 def test_a_spec_flag_must_be_bindable_in_the_pwsh_twin(
