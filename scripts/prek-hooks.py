@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 # /// script
 # dependencies = []
-# requires-python = ">=3.9.0"
+# requires-python = ">=3.10.0"
 # ///
 """Cross-platform Python wrapper for prek hooks.
 
