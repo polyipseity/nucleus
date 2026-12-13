@@ -337,23 +337,31 @@ fi
 
 section 6 "bootstrap.sh forwards the whole argument vector to nucleus bootstrap"
 
-# WHY a recording stand-in for uv: with no 3.14 interpreter on the restricted
-# PATH the script takes its uv route, so the trace is the exact handover argv.
+# WHY a PATH built from nothing but this bin: the script prefers the first
+# python >= 3.14 it finds and only then falls back to uv, so a PATH that also
+# carries /usr/bin lets the host decide which route runs. On a distro whose
+# system python is 3.14 (ubuntu-latest runs the 26.04 image, Python 3.14.4) the
+# script took its interpreter handover instead, and this suite ran the real
+# provisioning flow with no stand-in at all: no trace, and the installer child's
+# exit status with its output dropped. The bins below hold the uv recorder and
+# the two tools the script needs to reach it, and nothing else, so the uv route
+# is the only one any host can take.
 stub_forward() { # <fake bin> <trace> <bootstrap args...>
   local _bin="$1" _trace="$2"
   shift 2
   mkdir -p "$_bin"
+  ln -sf "$(command -v bash)" "$_bin/bash"
+  ln -sf "$(command -v dirname)" "$_bin/dirname"
   cat >"$_bin/uv" <<'STUB'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"$NUCLEUS_TEST_BOOTSTRAP_TRACE"
-exit 0
 STUB
   chmod +x "$_bin/uv"
   env -u NUCLEUS_BOOTSTRAP_CHECK_DEPS \
     HOME="$tmp/empty-home" \
     NUCLEUS_REPO_ROOT="$REPO_ROOT" \
     NUCLEUS_TEST_BOOTSTRAP_TRACE="$_trace" \
-    PATH="$_bin:/usr/bin:/bin" \
+    PATH="$_bin" \
     bash "$POSIX_INSTALLER" "$@"
 }
 
