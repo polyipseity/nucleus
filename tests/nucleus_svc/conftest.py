@@ -204,12 +204,19 @@ def mounts() -> tuple[jsonio.JSON, ...]:
 
 @pytest.fixture
 def macos(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Select the macOS host, the invoking user, and a sudo binary."""
+    """Select the macOS host, the invoking user, a fixed macOS version, and sudo."""
     monkeypatch.setattr(context, "host_name", lambda: "MacBook")
     monkeypatch.setattr(context, "elevated", lambda: False)
     monkeypatch.setattr(context, "uid", lambda: 501)
     monkeypatch.setattr(context, "real_uid", lambda: 501)
     monkeypatch.setattr("nucleus_svc.cli.shutil.which", lambda name: f"/usr/bin/{name}")
+    # WHY a pinned release: the unload picks ``bootout --wait`` from the host's
+    # macOS version, so an assertion would otherwise hold on one machine and
+    # not the next. Both branches of that decision are pinned in test_probes.
+    monkeypatch.setattr(
+        "nucleus_svc.supervisor.platform.mac_ver",
+        lambda: ("15.6", ("", "", ""), "arm64"),
+    )
 
 
 @pytest.fixture

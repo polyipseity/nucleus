@@ -249,6 +249,38 @@ def test_bootstrap_retries_the_asynchronous_unload_race(
     assert "Bootstrap failed" in output
 
 
+def test_an_unload_spawns_only_the_manager(runner: Runner) -> None:
+    """No host-specific binary sits on the unload path.
+
+    A probe that spawns an absolute path this host lacks raises instead of
+    answering, and the raise takes the whole action with it, so an aggregate
+    disable stopped after its first instance.
+    """
+    target = "gui/501/local.cloud-mount.iCloud"
+    assert supervisor.bootout_wait(target, ()) is True
+    assert [call[0] for call in runner.calls] == ["launchctl", "launchctl"]
+    assert runner.ran("launchctl", "bootout")
+    assert runner.ran("launchctl", "print", target)
+
+
+def test_the_unload_waits_only_where_launchctl_takes_the_flag(
+    runner: Runner, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The flag follows the host's macOS version, and a host without one gets the plain verb."""
+    target = "gui/501/local.cloud-mount.iCloud"
+    for release in ("26.1", "15.6", ""):
+        runner.calls.clear()
+        monkeypatch.setattr(
+            "nucleus_svc.supervisor.platform.mac_ver",
+            lambda release=release: (release, ("", "", ""), "arm64"),
+        )
+        assert supervisor.bootout_wait(target, ()) is True
+        assert runner.ran("launchctl", "bootout", "--wait", target) is (
+            release == "26.1"
+        )
+        assert runner.ran("launchctl", "bootout", target) is (release != "26.1")
+
+
 def test_registry_reports_an_unknown_instance_with_the_prefix(
     macos: None, repo: Path, runner: Runner
 ) -> None:

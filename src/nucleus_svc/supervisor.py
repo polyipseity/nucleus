@@ -5,6 +5,7 @@ entry, because a read must fail fast rather than prompt inside a status table.
 """
 
 import os
+import platform
 import re
 from collections.abc import Mapping, Sequence
 
@@ -141,9 +142,14 @@ def bootout_wait(service_target: str, prefix: Sequence[str]) -> bool:
     macOS 26+ unloads asynchronously, so a bootstrap issued right after a
     bootout can fail with "Bootstrap failed: 5" while the job is still loaded.
     ``--wait`` covers that; the poll covers older macOS, which lacks the flag.
+
+    The version comes from the standard library rather than from a ``sw_vers``
+    child: ``/usr/bin/sw_vers`` exists only on macOS, and spawning an absolute
+    path a host lacks raises instead of answering, which ended the action before
+    it could report anything. A host with no macOS version answers the empty
+    string and takes the polled branch.
     """
-    version = process.run(("/usr/bin/sw_vers", "-productVersion"), check=False)
-    major = version.stdout.strip().split(".", 1)[0]
+    major = platform.mac_ver()[0].split(".", 1)[0]
     if major.isdigit() and int(major) >= 26:
         process.run(
             (*prefix, "launchctl", "bootout", "--wait", service_target), check=False
