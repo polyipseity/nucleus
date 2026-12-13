@@ -1,11 +1,12 @@
 """Step 05: every suite under ``tests/scripts`` runs and reports its tally.
 
 Discovery is one name match over the directory, so a new suite is picked up
-without a list to edit. The three framework suites run first because a break in
-the runner or the tally library explains every later failure. Each suite is
-captured rather than streamed, for two reasons: the tally has to be read from
-the capture, and a failing suite is not run a second time just to show output
-that ``--quiet`` suppressed.
+without a list to edit, and the host decides which of the two shells' suites the
+match offers. The three framework suites run first because a break in the runner
+or the tally library explains every later failure. Each suite is captured rather
+than streamed, for two reasons: the tally has to be read from the capture, and a
+failing suite is not run a second time just to show output that ``--quiet``
+suppressed.
 
 The shell step ran the non-priority suites through an ``xargs`` job pool and
 reported them in a second format, and its wall-time table covered only that
@@ -13,11 +14,11 @@ pool. This runner starts one suite at a time, reports every suite the way the
 framework suites were reported, and times every suite, which is the same table
 without the gap.
 
-The declared tools are the ones a suite's interpreter and the suites themselves
-start: ``bash`` and ``pwsh`` run a suite by its extension, and
-``check-jsonschema``, ``find``, ``jq``, and ``xargs`` run inside the suites, so
-the step declares them instead of letting a missing one surface as a failing
-suite partway through the sweep.
+The declared tools are the ones the discovered suites start: an interpreter per
+extension, then whatever the suites of that extension invoke for themselves. The
+table below is what discovery and the declaration both read, so the step never
+demands a tool its own run would not use, and a missing one still surfaces before
+the sweep instead of partway through it.
 """
 
 import os
@@ -26,6 +27,7 @@ import time
 from pathlib import Path
 
 from nucleus.core import stream
+from nucleus.core.platform_ import Host, current_host
 from nucleus.core.steps import call, tally
 from nucleus.core.tree import Tree, TreeError
 from nucleus_test import report
@@ -54,8 +56,25 @@ _PRIORITY = ("test-lib-unit-tests",)
 """The directory every discovered suite lives under."""
 _DIRECTORY = "tests/scripts"
 
-"""The names a suite may carry; the twin extension decides how it runs."""
-_NAMES = ("*-tests.sh", "*-tests.ps1")
+"""The suite extensions each host discovers.
+
+WHY the host decides: this repository keeps bash on the POSIX hosts and
+PowerShell on Windows (``AGENTS.md``), so a ``*-tests.sh`` suite is not a suite
+Windows can run. The interpreter a suite starts follows its extension, so this
+table is also what the declared tools read and the two cannot disagree about
+which suites a host starts.
+"""
+_EXTENSIONS: dict[Host, tuple[str, ...]] = {
+    Host.MACOS: (".sh", ".ps1"),
+    Host.LINUX: (".sh", ".ps1"),
+    Host.WINDOWS: (".ps1",),
+}
+
+"""The tools one suite of each extension starts: its interpreter, then its own."""
+_TOOLS: dict[str, tuple[str, ...]] = {
+    ".sh": ("bash", "check-jsonschema", "find", "jq", "xargs"),
+    ".ps1": ("pwsh",),
+}
 
 """How many capture lines the failure report shows before it elides the middle."""
 _FULL_LINES = 40
@@ -116,11 +135,24 @@ def run(context: RunContext, paths: tuple[str, ...]) -> int:
     return 0
 
 
+def _names(host: Host) -> tuple[str, ...]:
+    """Return the suite name patterns discovery takes on ``host``."""
+    return tuple(f"*-tests{extension}" for extension in _EXTENSIONS[host])
+
+
+def _tools(host: Host) -> tuple[str, ...]:
+    """Return every tool the suites ``host`` discovers start, sorted."""
+    return tuple(
+        sorted({tool for extension in _EXTENSIONS[host] for tool in _TOOLS[extension]})
+    )
+
+
 def _discover(context: RunContext) -> tuple[Path, ...]:
     """Return every suite under ``tests/scripts``, framework suites first.
 
-    The rest keep the byte order ``LC_ALL=C sort`` gave them, so a run's order
-    is the same on every host and does not depend on the locale.
+    Only the extensions this host runs are taken. The rest keep the byte order
+    ``LC_ALL=C sort`` gave them, so a run's order is the same on every host and
+    does not depend on the locale.
     """
     tree = Tree(
         root=context.repo_root,
@@ -128,7 +160,7 @@ def _discover(context: RunContext) -> tuple[Path, ...]:
         timeout=context.remaining(),
     )
     try:
-        found = tree.files((_DIRECTORY,), names=_NAMES)
+        found = tree.files((_DIRECTORY,), names=_names(current_host()))
     except TreeError as error:
         raise RuntimeError(
             f"cannot discover the script test suites: {error}"
@@ -209,5 +241,5 @@ register_step(
     _NAME,
     run,
     multiplier=_MULTIPLIER,
-    tools=("bash", "check-jsonschema", "find", "jq", "pwsh", "xargs"),
+    tools=_tools(current_host()),
 )

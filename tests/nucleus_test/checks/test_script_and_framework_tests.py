@@ -126,6 +126,46 @@ def test_discovery_runs_the_framework_suites_first(
     ]
 
 
+@pytest.mark.parametrize(
+    ("host", "expected"),
+    [
+        (Host.WINDOWS, ("beta-tests.ps1", "gamma-tests.ps1")),
+        (
+            Host.MACOS,
+            ("alpha-tests.sh", "beta-tests.ps1", "gamma-tests.ps1"),
+        ),
+        (
+            Host.LINUX,
+            ("alpha-tests.sh", "beta-tests.ps1", "gamma-tests.ps1"),
+        ),
+    ],
+)
+def test_discovery_takes_the_suites_the_host_runs(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    host: Host,
+    expected: tuple[str, ...],
+) -> None:
+    """Windows runs no bash suite, and the two POSIX hosts run both shells' suites.
+
+    WHY the both-extensions fixture: the host is patched rather than read, so
+    discovery has to choose between a ``.sh`` suite and a ``.ps1`` suite that
+    both exist. A fixture in this host's own shell would only show that the
+    other one was filtered out, not that this host keeps its own.
+    """
+    _git(monkeypatch)
+    _suite(tmp_path, "alpha-tests.sh", "")
+    _suite(tmp_path, "beta-tests.ps1", "")
+    _suite(tmp_path, "gamma-tests.ps1", "")
+    monkeypatch.setattr(script_and_framework_tests, "current_host", lambda: host)
+
+    names = tuple(
+        path.name for path in script_and_framework_tests._discover(_context(tmp_path))
+    )
+
+    assert names == expected
+
+
 def test_a_passing_suite_with_a_tally_passes(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -330,3 +370,28 @@ def test_the_run_names_every_failed_suite(
     assert "FAILED script tests:" in captured.err
     assert f"alpha-tests{_SUFFIX}" in captured.err
     assert f"beta-tests{_SUFFIX}" in captured.err
+
+
+@pytest.mark.parametrize(
+    ("host", "expected"),
+    [
+        (Host.WINDOWS, ("pwsh",)),
+        (
+            Host.MACOS,
+            ("bash", "check-jsonschema", "find", "jq", "pwsh", "xargs"),
+        ),
+        (
+            Host.LINUX,
+            ("bash", "check-jsonschema", "find", "jq", "pwsh", "xargs"),
+        ),
+    ],
+)
+def test_the_declared_tools_are_the_ones_the_host_starts(
+    host: Host, expected: tuple[str, ...]
+) -> None:
+    """The step declares what its own suites start, and Windows starts no bash.
+
+    Preflight asks for the declared set, so a declaration that keeps ``bash`` on
+    a host with no ``*-tests.sh`` suite demands a tool the run never uses.
+    """
+    assert script_and_framework_tests._tools(host) == expected
