@@ -1,7 +1,6 @@
 """Tests for step 10: generated completions and the inventories they feed."""
 
 import json
-import shlex
 import sys
 from collections.abc import Mapping
 from pathlib import Path
@@ -568,13 +567,23 @@ def test_a_handover_shim_asks_the_checkout_packages_for_help(
 
 
 def test_a_failing_provider_command_is_reported(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """A provider that exits non-zero is a failure, output aside."""
+    """A provider that exits non-zero is a failure naming its status.
+
+    WHY the child's stderr: a Windows run reported only the command text, so the
+    log named the probe and withheld the reason it failed.
+    """
     root = _tree(tmp_path)
     _write(
         root / "src/modules/completions/zsh/_nucleus-demo",
-        _ZSH_BODY + "_call_program 'probe' false\n",
+        _ZSH_BODY + "_call_program 'probe' nucleus-demo --probe\n",
+    )
+    stub_run(
+        monkeypatch,
+        completed(1, stdout="partial", stderr="ModuleNotFoundError: nucleus_demo\n"),
     )
 
     assert completions_fresh._providers(_context(root), ("demo",)) is False
@@ -582,14 +591,21 @@ def test_a_failing_provider_command_is_reported(
     _, err = _lines(capsys)
     assert (
         "[step 10] check: error: nucleus-demo: completion provider command exited "
-        "non-zero: false" in err
+        "with status 1: nucleus-demo --probe" in err
     )
+    assert "[step 10] ModuleNotFoundError: nucleus_demo" in err
+    # WHY only stderr: a provider's stdout is the candidate list, not its reason.
+    assert not any("partial" in line for line in err)
 
 
 def test_a_nucleus_provider_runs_the_checkout_entry_point(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A leading ``nucleus-*`` names the checkout, not an installed binary."""
+    """A leading ``nucleus-*`` names the checkout, not an installed binary.
+
+    WHY argv and not a shell: this repository forbids ``bash`` on Windows, where
+    an MSYS run would also re-quote the interpreter path and the ``-c`` program.
+    """
     root = _tree(tmp_path)
     _write(
         root / "src/modules/completions/zsh/_nucleus-demo",
@@ -598,40 +614,39 @@ def test_a_nucleus_provider_runs_the_checkout_entry_point(
     calls = stub_run(monkeypatch, completed())
 
     assert completions_fresh._providers(_context(root), ("demo",)) is True
-    assert len(calls) == 1
-    assert calls[0][:2] == ("bash", "-c")
-    assert shlex.split(calls[0][2])[3:] == [str(root / "src"), "demo", "--probe"]
+    assert calls == [command_argv(root / "src", "demo", "--probe")]
 
 
 def test_the_repo_provider_rewrites_to_the_checkout_driver(tmp_path: Path) -> None:
     """Every argument after the binary survives the rewrite, and none is left to PATH."""
     root = _tree(tmp_path)
 
-    rewritten = completions_fresh._repo_provider(_context(root), "nucleus-demo --probe")
+    rewritten = completions_fresh._repo_provider(
+        _context(root), ("nucleus-demo", "--probe")
+    )
 
-    fields = shlex.split(rewritten)
-    assert fields[3:] == [str(root / "src"), "demo", "--probe"]
+    assert rewritten[3:] == (str(root / "src"), "demo", "--probe")
     # WHY no ``-m``: a store bundle conveys its packages inside its own body, so a
     # child that asks the interpreter for an importable module fails there.
-    assert "-m" not in fields
+    assert "-m" not in rewritten
 
 
 def test_the_repo_provider_keeps_a_command_without_arguments(tmp_path: Path) -> None:
     """A bare command has nothing to append, and no trailing space is left over."""
     root = _tree(tmp_path)
 
-    rewritten = completions_fresh._repo_provider(_context(root), "nucleus-demo")
+    rewritten = completions_fresh._repo_provider(_context(root), ("nucleus-demo",))
 
-    assert shlex.split(rewritten)[3:] == [str(root / "src"), "demo"]
-    assert rewritten == rewritten.strip()
+    assert rewritten[3:] == (str(root / "src"), "demo")
 
 
 def test_a_provider_naming_another_program_is_left_alone(tmp_path: Path) -> None:
     """Only a leading ``nucleus-*`` is the checkout's; anything else runs as written."""
     root = _tree(tmp_path)
 
-    assert completions_fresh._repo_provider(_context(root), "git rev-parse") == (
-        "git rev-parse"
+    assert completions_fresh._repo_provider(_context(root), ("git", "rev-parse")) == (
+        "git",
+        "rev-parse",
     )
 
 
@@ -698,13 +713,60 @@ def test_the_endpoint_provider_gets_a_concrete_service(
     assert calls[1] == command_argv(
         root / "src", "svc", "endpoint", "--list-endpoints", "alpha"
     )
-    assert shlex.split(calls[2][2])[3:] == [
-        str(root / "src"),
-        "demo",
-        "endpoint",
-        "--list-endpoints",
-        "alpha",
+    assert calls[2] == command_argv(
+        root / "src", "demo", "endpoint", "--list-endpoints", "alpha"
+    )
+
+
+def test_a_piped_provider_runs_each_stage_as_argv(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A provider piped into ``jq`` runs as two argv stages, the first feeding the second.
+
+    WHY no shell: the probe has to behave the same on all three hosts, and this
+    repository forbids ``bash`` on Windows. Every stage's status is checked,
+    which is stricter than a shell pipeline's last-stage status.
+    """
+    root = _tree(tmp_path)
+    _write(
+        root / "src/modules/completions/zsh/_nucleus-demo",
+        _ZSH_BODY + "_call_program 'keys' nucleus-demo list --json | jq -r 'keys[]'\n",
+    )
+    options: list[dict[str, Mapping[str, str] | Path | str | float | bool | None]] = []
+    calls = stub_run(
+        monkeypatch, completed(stdout='{"a":1}\n'), completed(), options=options
+    )
+
+    assert completions_fresh._providers(_context(root), ("demo",)) is True
+    assert calls == [
+        command_argv(root / "src", "demo", "list", "--json"),
+        ("jq", "-r", "keys[]"),
     ]
+    assert options[0]["input"] is None
+    assert options[1]["input"] == '{"a":1}\n'
+
+
+def test_a_provider_with_shell_redirection_is_reported(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A provider no argv can express fails in the open.
+
+    WHY an error and not a skip: a skip would leave that provider unprobed while
+    the phase still read as a clean check of it.
+    """
+    root = _tree(tmp_path)
+    _write(
+        root / "src/modules/completions/zsh/_nucleus-demo",
+        _ZSH_BODY + "_call_program 'probe' nucleus-demo --probe 2>/dev/null\n",
+    )
+
+    assert completions_fresh._providers(_context(root), ("demo",)) is False
+
+    _, err = _lines(capsys)
+    assert (
+        "[step 10] check: error: nucleus-demo: completion provider command cannot "
+        "be run without a shell: nucleus-demo --probe 2>/dev/null" in err
+    )
 
 
 @_NO_BASH

@@ -21,7 +21,7 @@ from tests.nucleus_check._steps import completed, make_context, stub_run
 __all__ = ()
 
 """The keyword options one recorded child was started with."""
-type _Options = dict[str, Mapping[str, str] | Path | float | bool | None]
+type _Options = dict[str, Mapping[str, str] | Path | str | float | bool | None]
 
 
 def _validated_directories() -> int:

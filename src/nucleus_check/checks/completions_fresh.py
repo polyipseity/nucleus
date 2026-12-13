@@ -58,6 +58,9 @@ _BLANK = r"[^\S\n]*"
 """The longest prefix a provider command is extracted from."""
 _CALL_PROGRAM = re.compile(r"_call_program '[^']*' ")
 
+"""The shell syntax a provider line may not hide beyond a plain ``|`` pipeline."""
+_SHELL_SYNTAX = re.compile(r"[&;<>()`$]")
+
 """The generator's own line for a check run whose output differs."""
 # ref: nucleus_check.completions.generate --check prints this line, and
 # exits 1, only in the branch that found differing checked-in files.
@@ -432,7 +435,11 @@ def _introspection(context: StepContext, commands: tuple[str, ...]) -> bool:
 
 
 def _providers(context: StepContext, commands: tuple[str, ...]) -> bool:
-    """Check that every dynamic completion provider command exits zero."""
+    """Check that every dynamic completion provider command exits zero.
+
+    Each generated line runs as its own argv pipeline, so the probe asks the
+    same question on every host and reports the child's own reason when it fails.
+    """
     started = time.monotonic()
     zsh_dir = context.repo_root / _ZSH_DIR
     for command in commands:
@@ -442,56 +449,128 @@ def _providers(context: StepContext, commands: tuple[str, ...]) -> bool:
             report.print_step_error(context, str(error))
             return False
         for provider in _provider_commands(text):
-            test = _repo_provider(context, provider)
-            if "$words" in test:
-                if "endpoint --list-endpoints" not in test:
+            line = provider
+            if "$words" in line:
+                if "endpoint --list-endpoints" not in line:
                     # A context-dependent provider with no safe concrete value
                     # to substitute cannot be exercised here.
-                    _skip_provider(context, command, test, "no concrete $words value")
+                    _skip_provider(
+                        context, command, provider, "no concrete $words value"
+                    )
                     continue
                 service = _first_service_with_endpoints(context)
                 if service is None:
                     _skip_provider(
-                        context, command, test, "no service answers --list-endpoints"
+                        context,
+                        command,
+                        provider,
+                        "no service answers --list-endpoints",
                     )
                     continue
-                test = test.replace('"$words[2]"', service).replace(
+                line = line.replace('"$words[2]"', service).replace(
                     "$words[2]", service
                 )
-            # Pipelines must succeed as a whole, and their output is not
-            # user-facing here: the exit status is the signal.
-            completed = process.run(
-                ("bash", "-c", test),
-                cwd=context.repo_root,
-                env=context.environment(),
-                timeout=context.remaining(),
-                check=False,
-                new_session=True,
-            )
-            if not completed.ok:
+            stages = _provider_stages(context, line)
+            if stages is None:
                 report.print_step_error(
                     context,
-                    f"nucleus-{command}: completion provider command exited "
-                    f"non-zero: {test}",
+                    f"nucleus-{command}: completion provider command cannot be run "
+                    f"without a shell: {provider}",
                 )
+                return False
+            completed = _run_stages(context, stages)
+            if completed is not None:
+                report.print_step_error(
+                    context,
+                    f"nucleus-{command}: completion provider command exited with "
+                    f"status {completed.returncode}: {provider}",
+                )
+                # WHY only stderr: a provider's stdout is the candidate list the
+                # completion offers, so the reason a probe failed is its stderr.
+                report.print_step_output(context, replace(completed, stdout=""))
                 return False
     _say_phase(context, "provider commands", started)
     return True
 
 
-def _skip_provider(context: StepContext, command: str, test: str, why: str) -> None:
+def _provider_stages(
+    context: StepContext, line: str
+) -> tuple[tuple[str, ...], ...] | None:
+    """Return the argv stages ``line`` runs as a pipeline, or ``None``.
+
+    WHY argv rather than a shell: this repository forbids ``bash`` on Windows,
+    and an MSYS shell re-quotes a Windows interpreter path and a multi-line
+    ``-c`` program. A generated provider is a command with arguments, or such a
+    command piped into ``jq``, so each stage runs as its own argv and the probe
+    behaves the same on all three hosts. ``None`` means the line holds shell
+    syntax no argv can express, which the caller reports instead of skipping.
+    """
+    try:
+        tokens = shlex.split(line)
+    except ValueError:
+        # WHY report rather than raise: a line this step cannot read is a defect
+        # in the generated file, and the caller names it in the failure.
+        return None
+    stages: list[tuple[str, ...]] = []
+    stage: list[str] = []
+    for token in tokens:
+        if token == "|":
+            if not stage:
+                return None
+            stages.append(tuple(stage))
+            stage = []
+        elif _SHELL_SYNTAX.search(token):
+            return None
+        else:
+            stage.append(token)
+    if not stage:
+        return None
+    stages.append(tuple(stage))
+    # WHY the rewrite comes last: it inlines this module's child driver, whose
+    # parentheses and arguments belong to no shell, so the guard above reads the
+    # line the completion itself runs.
+    return (_repo_provider(context, stages[0]), *stages[1:])
+
+
+def _run_stages(
+    context: StepContext, stages: tuple[tuple[str, ...], ...]
+) -> Completed | None:
+    """Run each argv stage in order, feeding one stage's stdout to the next.
+
+    Returns the stage that exited non-zero, or ``None`` when every stage did.
+    Checking every stage is stricter than a shell pipeline's last-stage status,
+    and the returned stage's own stderr says why it failed.
+    """
+    pending: str | None = None
+    for stage in stages:
+        completed = process.run(
+            stage,
+            cwd=context.repo_root,
+            env=context.environment(),
+            input=pending,
+            timeout=context.remaining(),
+            check=False,
+            new_session=True,
+        )
+        if not completed.ok:
+            return completed
+        pending = completed.stdout
+    return None
+
+
+def _skip_provider(context: StepContext, command: str, provider: str, why: str) -> None:
     """Report a provider the step could not exercise, naming it and the reason.
 
     WHY not a silent skip: an endpoint listing that fails yields no candidate,
     and the phase would otherwise read as a clean check of that provider.
     """
     report.print_step_message(
-        context, f"nucleus-{command}: skipped provider ({why}): {test}"
+        context, f"nucleus-{command}: skipped provider ({why}): {provider}"
     )
 
 
-def _repo_provider(context: StepContext, provider: str) -> str:
-    """Return ``provider`` with a leading ``nucleus-*`` run from the checkout.
+def _repo_provider(context: StepContext, argv: tuple[str, ...]) -> tuple[str, ...]:
+    """Return ``argv`` with a leading ``nucleus-*`` run from the checkout.
 
     The dev checkout is ahead of any installed binary, and no shell forwarder
     remains, so the provider runs the checkout's own entry point. The argv is the
@@ -499,16 +578,13 @@ def _repo_provider(context: StepContext, provider: str) -> str:
     bundle conveys its packages inside its own body and a ``-m nucleus`` child
     cannot import them there.
     """
-    fields = provider.split(maxsplit=1)
-    if not fields:
-        return provider
-    binary = fields[0]
+    binary = argv[0]
     if not binary.startswith("nucleus-"):
-        return provider
-    invoked = shlex.join(
-        command_argv(context.repo_root / "src", binary.removeprefix("nucleus-"))
+        return argv
+    return (
+        *command_argv(context.repo_root / "src", binary.removeprefix("nucleus-")),
+        *argv[1:],
     )
-    return f"{invoked} {fields[1]}".strip() if len(fields) > 1 else invoked
 
 
 def _first_service_with_endpoints(context: StepContext) -> str | None:

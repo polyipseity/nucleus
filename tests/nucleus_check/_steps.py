@@ -81,7 +81,7 @@ def completed(returncode: int = 0, *, stdout: str = "", stderr: str = "") -> Com
 def stub_run(
     monkeypatch: pytest.MonkeyPatch,
     *results: Completed,
-    options: list[dict[str, Mapping[str, str] | Path | float | bool | None]]
+    options: list[dict[str, Mapping[str, str] | Path | str | float | bool | None]]
     | None = None,
 ) -> list[tuple[str, ...]]:
     """Replace ``process.run`` with a recorder that replays ``results`` in order.
@@ -95,7 +95,7 @@ def stub_run(
 
     def fake_run(
         argv: Sequence[str],
-        **_options: Mapping[str, str] | Path | float | bool | None,
+        **_options: Mapping[str, str] | Path | str | float | bool | None,
     ) -> Completed:
         """Record ``argv`` and its options, then return the next prepared result."""
         recorded = tuple(argv)
