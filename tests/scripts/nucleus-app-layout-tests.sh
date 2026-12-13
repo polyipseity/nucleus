@@ -1,24 +1,32 @@
 #!/usr/bin/env bash
-# Layout tests: every writeNucleusShellApplication call site produces one
-# identical $out layout; $out/src is a symlink to the shared tree, and every
-# command runs from $out/bin/nucleus-<name> with its Python module importable
-# from $out/src.
-# This guards the uniform-layout refactor: no per-call-site divergence, no
-# repo-root detection, no bundleDefault toggle.
+# Layout tests: one built app proves the shared $out layout, and the derivation
+# graph pins every registered command to that builder and to its own Python
+# package.
 #
-# Also guards the script tree's input set: it must depend on the script
-# directories only, never on the whole src/ tree (which would re-key the
-# shared tree, and every app built from it, on any edit under src/).
+# WHY one build: writeNucleusShellApplication is the only builder that produces
+# a nucleus executable and mkNucleusApps is the only registration, so the
+# $out/bin entry, the $out/src symlink and the bundled tree are the builder's
+# shape rather than an app's. Section 4 reads, per app, the same derivations a
+# build would consume. A second builder, or a wrapper body that branches on a
+# per-app argument, is what would make one sample insufficient. Building every
+# command instead asked the store for each app's runtimeInputs closure
+# (powershell, bun, camilladsp, litellm, rclone, android-tools, ...) to check
+# four paths per app, and on a cold store that is what pushed this suite past
+# its deadline.
 #
-# Representative packages:
-#   - nucleus-cloud         (ported Python command: text= wrapper)
-#   - nucleus-apply         (ported Python command: text= wrapper)
-#   - nucleus-bootstrap     (ported Python command: text= wrapper)
-#   - nucleus-check         (Python command: text= wrapper)
-#   - nucleus-gc            (Python command: text= wrapper)
-#   - nucleus-svc           (Python command: text= wrapper)
-#   - nucleus-utils         (Python command: text= wrapper)
-#   - nucleus-vm            (Python command: text= wrapper)
+# The one build is nucleus-gc: sections 2 and 3 already inspect its tree, and
+# its runtimeInputs exercise the PATH branch of the wrapper.
+#
+# Section 2 guards the script tree's input set: it must depend on the script
+# directories and the named Python packages only, never on the whole src/ tree
+# (which would re-key the shared tree, and every app built from it, on any edit
+# under src/).
+#
+# Section 3 guards bundled bash-shebang pinning.
+#
+# Section 4 guards the registration: every nucleus-* package the flake exports
+# is a `<name>-nucleus-app` derivation with one nucleus-script-tree input, and
+# that tree carries src/nucleus and src/nucleus_<name>.
 #
 # Dependencies: nix (with flakes enabled), jq.
 
@@ -31,69 +39,19 @@ REPO_ROOT="$(CDPATH='' cd -- "$SCRIPT_DIR/../.." && pwd -P)"
 
 cd "$REPO_ROOT"
 
-# Packages under test, with their expected entry script path under $out.
-declare -a LAYOUT_PACKAGES=(
-  nucleus-apply
-  nucleus-ai
-  nucleus-bootstrap
-  nucleus-check
-  nucleus-config
-  nucleus-utils
-  nucleus-gc
-  nucleus-logs
-  nucleus-svc
-  nucleus-test
-  nucleus-update
-  nucleus-vm
-  nucleus-cloud
-)
-# Every package builds a text-mode wrapper: the command is inlined into
-# $out/bin/nucleus-<name>, and the packages it imports live in $out/src.
+# The only app this suite builds, for the reasons in the header.
+SAMPLE_PACKAGE=nucleus-gc
 
-echo "Building ${#LAYOUT_PACKAGES[@]} nucleus packages..."
-
-BUILD_JSON=$(nix build --no-link --json \
-  "${LAYOUT_PACKAGES[@]/#/./src#}")
+echo "Building $SAMPLE_PACKAGE..."
+SAMPLE_JSON=$(nix build --no-link --json "./src#$SAMPLE_PACKAGE")
+SAMPLE_OUT=$(printf '%s' "$SAMPLE_JSON" | jq -r '.[0].outputs.out')
+SAMPLE_DRV=$(printf '%s' "$SAMPLE_JSON" | jq -r '.[0].drvPath')
 echo "Build complete."
-
-declare -a PKG_PATHS
-declare -a PKG_DRVS
-while IFS=$'\t' read -r _idx _path _drv; do
-  PKG_PATHS[_idx]="$_path"
-  PKG_DRVS[_idx]="$_drv"
-done < <(echo "$BUILD_JSON" | jq -r 'to_entries | .[] | [.key, .value.outputs.out, .value.drvPath] | @tsv')
-
-# Resolve a package's index, output path, or drv path from its name. One loop,
-# two fields: the caller keeps its own error handling.
-pkg_field() {
-  local pkg="$1"
-  local field="$2"
-  local i
-  for i in "${!LAYOUT_PACKAGES[@]}"; do
-    if [ "${LAYOUT_PACKAGES[$i]}" = "$pkg" ]; then
-      case "$field" in
-      out) printf '%s' "${PKG_PATHS[$i]}" ;;
-      drv) printf '%s' "${PKG_DRVS[$i]}" ;;
-      esac
-      return 0
-    fi
-  done
-  echo "error: unknown package $pkg" >&2
-  return 1
-}
-
-pkg_path() {
-  pkg_field "$1" out
-}
-
-pkg_drv() {
-  pkg_field "$1" drv
-}
 
 test_layout() {
   local pkg="$1"
   local out module
-  out=$(pkg_path "$pkg") || return 1
+  out="$SAMPLE_OUT"
 
   # $out/src must exist and be a symlink.
   if [ -L "$out/src" ] && [ -e "$out/src" ]; then
@@ -130,23 +88,20 @@ test_layout() {
   fi
 }
 
-section 1 "Uniform writeNucleusShellApplication \$out layout"
-for pkg in "${LAYOUT_PACKAGES[@]}"; do
-  test_layout "$pkg"
-done
+section 1 "Uniform writeNucleusShellApplication \$out layout ($SAMPLE_PACKAGE)"
+test_layout "$SAMPLE_PACKAGE"
 
 section 2 "Script tree input set"
 
 test_script_tree_inputs() {
-  local app_out tree tree_drv refs
-  app_out=$(pkg_path nucleus-gc) || return 1
+  local tree tree_drv refs
   # $out/src is a symlink to <nucleus-script-tree>/src, and the derivation's
   # references expose that tree's inputs. The drv path comes from the build
   # JSON rather than `nix-store --deriver` because a substituted output can be
   # registered as the literal `unknown-deriver`, which would die under set -e
   # and skip the tally instead of reporting a named failure.
-  tree="$(readlink -f "$app_out/src")"
-  tree_drv=$(pkg_drv nucleus-gc) || return 1
+  tree="$(readlink -f "$SAMPLE_OUT/src")"
+  tree_drv="$SAMPLE_DRV"
   if ! refs="$(nix-store -q --references "$tree_drv")"; then
     assert_fail "script tree derivation references are readable" "nix-store -q --references $tree_drv failed"
     return
@@ -172,37 +127,24 @@ test_script_tree_inputs() {
     assert_pass "script tree bundles scripts/ and the named packages only"
   fi
 
-  # nucleus-gc names its own Python packages, so they must reach its tree and
-  # nothing beyond them.
+  # The tree names its Python packages one by one, so they must reach it.
   local extra
   for extra in nucleus nucleus_gc; do
     if [ -e "$tree/$extra" ]; then
-      assert_pass "nucleus-gc tree carries src/$extra"
+      assert_pass "$SAMPLE_PACKAGE tree carries src/$extra"
     else
-      assert_fail "nucleus-gc tree carries src/$extra" "missing"
-    fi
-  done
-
-  # The Python packages are scoped to the app whose wrapper imports them, so
-  # that scoping must still reach nucleus-utils' own $out/src.
-  local utils_tree
-  utils_tree="$(readlink -f "$(pkg_path nucleus-utils)/src")"
-  for extra in nucleus nucleus_utils; do
-    if [ -e "$utils_tree/$extra" ]; then
-      assert_pass "nucleus-utils tree carries src/$extra"
-    else
-      assert_fail "nucleus-utils tree carries src/$extra" "missing"
+      assert_fail "$SAMPLE_PACKAGE tree carries src/$extra" "missing"
     fi
   done
 }
 
 test_script_tree_inputs
 
-section 3 "Bundled bash shebang pinning (nucleus-gc)"
+section 3 "Bundled bash shebang pinning ($SAMPLE_PACKAGE)"
 test_bundled_bash_shebang_pinning() {
   local pkg out script first
-  pkg=nucleus-gc
-  out=$(pkg_path "$pkg") || return 1
+  pkg="$SAMPLE_PACKAGE"
+  out="$SAMPLE_OUT"
 
   # No bundled *.sh may keep the unpinned env shebang. Executable bash scripts
   # that used #!/usr/bin/env bash are rewritten to the store bash by the bundle
@@ -242,6 +184,95 @@ test_bundled_bash_shebang_pinning() {
 }
 
 test_bundled_bash_shebang_pinning
+
+section 4 "Every registered command comes from the one app builder"
+
+test_registered_apps() {
+  local system apps_json name drv short module expected drv_name tree refs
+  local checked=0
+
+  # WHY --impure: the flake's packages output is keyed by system, and a pure
+  # flake evaluation has no builtins.currentSystem to pick the running one.
+  if ! system=$(nix eval --raw --impure --expr builtins.currentSystem); then
+    assert_fail "the running Nix system is readable" "nix eval builtins.currentSystem failed"
+    return
+  fi
+
+  # WHY the name filter: nucleus-apps is the generated command manifest
+  # (writeText), not a command, so it has no app derivation. Every other
+  # nucleus-* attribute is a mkNucleusApps entry.
+  # WHY SC2016: the single-quoted text is Nix, not shell; its `${name}` is
+  # attribute access, and expanding it here would hand nix a literal path.
+  # shellcheck disable=SC2016  # check-suppress:suppression_doc: the quoted text is Nix, so its ${name} must not expand.
+  if ! apps_json=$(nix eval --json "./src#packages.$system" --apply '
+    ps: builtins.mapAttrs (name: pkg: pkg.drvPath) (builtins.listToAttrs (map
+      (name: { inherit name; value = ps.${name}; })
+      (builtins.filter
+        (name: name != "nucleus-apps" && builtins.match "nucleus-[a-z]+(-[a-z]+)*" name != null)
+        (builtins.attrNames ps))))
+  '); then
+    assert_fail "flake package derivations are readable" "nix eval ./src#packages.$system failed"
+    return
+  fi
+
+  while IFS=$'\t' read -r name drv; do
+    short="${name#nucleus-}"
+    module="nucleus_${short//-/_}"
+    expected="$short-nucleus-app"
+    drv_name="$(basename "$drv")"
+    drv_name="${drv_name#*-}"
+    drv_name="${drv_name%.drv}"
+    checked=$((checked + 1))
+
+    # The builder names its derivation from the same argument it inlines into
+    # $out/bin/nucleus-<name>, so this pins both the entry command and the
+    # builder; a hand-written app derivation does not match.
+    if [ "$drv_name" = "$expected" ]; then
+      assert_pass "$name: built by writeNucleusShellApplication"
+    else
+      assert_fail "$name: built by writeNucleusShellApplication" "derivation is $drv_name, not $expected"
+    fi
+
+    # One app links one shared tree; a missing or duplicated input means the
+    # app does not resolve $out/src the way the wrapper expects.
+    tree="$(nix-store -q --references "$drv" | grep -E 'nucleus-script-tree\.drv$' || true)"
+    if [ -n "$tree" ] && [ "$(printf '%s\n' "$tree" | wc -l)" -eq 1 ]; then
+      assert_pass "$name: links one shared script tree"
+    else
+      assert_fail "$name: links one shared script tree" "found: ${tree:-none}"
+      continue
+    fi
+
+    if ! refs="$(nix-store -q --references "$tree")"; then
+      assert_fail "$name: tree references are readable" "nix-store -q --references $tree failed"
+      continue
+    fi
+
+    # The wrapper imports both, so both have to be inputs of the tree; the
+    # tree derivation copies exactly the names it is given and nothing else.
+    local missing=""
+    local extra
+    for extra in nucleus "$module"; do
+      printf '%s\n' "$refs" | grep -qE "/[0-9a-z]{32}-${extra}$" || missing="$missing src/$extra"
+    done
+    if [ -n "$missing" ]; then
+      assert_fail "$name: tree carries src/nucleus and src/$module" "missing:$missing"
+    else
+      assert_pass "$name: tree carries src/nucleus and src/$module"
+    fi
+  done < <(printf '%s' "$apps_json" | jq -r 'to_entries[] | [.key, .value] | @tsv')
+
+  # A filter that stopped matching would leave the loop with nothing to assert,
+  # and the tally would still pass.
+  if [ "$checked" -eq 0 ]; then
+    assert_fail "registered apps were read from the flake" "no nucleus-* package matched"
+  fi
+  if ! printf '%s' "$apps_json" | jq -e 'has("nucleus-gc") and has("nucleus-utils")' >/dev/null; then
+    assert_fail "the sample and the utility app are registered" "nucleus-gc or nucleus-utils missing from the flake"
+  fi
+}
+
+test_registered_apps
 
 # --- Summary -----------------------------------------------------------------
 finish_tests
