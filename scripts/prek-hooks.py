@@ -40,6 +40,18 @@ _REQUIRED_NIX_FEATURES = ("nix-command", "flakes")
 """The Nix setting that carries those features."""
 _NIX_FEATURES_KEY = "experimental-features"
 
+"""The threshold the hook's own Nix child must not inherit from the host.
+
+WHY: ``nix run`` blocks on the daemon's ``min-free`` and starts a collection it
+cannot finish when the store is below that threshold, so a green tree fails the
+push. Every nucleus step already sets this through ``merge_nix_config``; the hook
+runs outside those steps, so it sets the same value itself.
+"""
+_NIX_FREE_KEY = "min-free"
+
+"""The value that threshold takes, matching what every nucleus step applies."""
+_NIX_FREE_VALUE = "0"
+
 
 def merged_nix_config(inherited: str | None) -> str:
     """Return ``inherited`` with the hook's Nix features added, nothing removed.
@@ -59,7 +71,7 @@ def merged_nix_config(inherited: str | None) -> str:
     """
     required = " ".join(_REQUIRED_NIX_FEATURES)
     if inherited is None or not inherited.strip():
-        return f"{_NIX_FEATURES_KEY} = {required}"
+        return f"{_NIX_FEATURES_KEY} = {required}\n{_NIX_FREE_KEY} = {_NIX_FREE_VALUE}"
     lines = inherited.splitlines()
     for index, line in enumerate(lines):
         key, separator, value = line.partition("=")
@@ -68,10 +80,25 @@ def merged_nix_config(inherited: str | None) -> str:
         features = value.split()
         missing = [item for item in _REQUIRED_NIX_FEATURES if item not in features]
         if not missing:
-            return inherited
+            return _with_free_threshold("\n".join(lines))
         lines[index] = f"{_NIX_FEATURES_KEY} = {' '.join([*features, *missing])}"
-        return "\n".join(lines)
-    return f"{inherited.rstrip()}\n{_NIX_FEATURES_KEY} = {required}"
+        return _with_free_threshold("\n".join(lines))
+    return _with_free_threshold(
+        f"{inherited.rstrip()}\n{_NIX_FEATURES_KEY} = {required}"
+    )
+
+
+def _with_free_threshold(config: str) -> str:
+    """Return ``config`` with the hook's own ``min-free`` unless it sets one.
+
+    A caller that names its own ``min-free`` keeps it: the value is the caller's
+    decision, and the hook only refuses to run under the host's default.
+    """
+    if _NIX_FREE_KEY in {
+        line.partition("=")[0].strip() for line in config.splitlines()
+    }:
+        return config
+    return f"{config.rstrip()}\n{_NIX_FREE_KEY} = {_NIX_FREE_VALUE}"
 
 
 def get_repo_root() -> Path:

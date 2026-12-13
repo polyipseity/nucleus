@@ -27,6 +27,12 @@ _HOOK_PATH = Path(__file__).resolve().parents[2] / "scripts" / "prek-hooks.py"
 """The features the hook's own ``nix run`` needs, as it has to write them."""
 _REQUIRED_CONFIG = "experimental-features = nix-command flakes"
 
+"""The threshold the hook applies when the caller names none."""
+_FREE_THRESHOLD = "min-free = 0"
+
+"""What the hook writes when the caller sets nothing at all."""
+_DEFAULT_CONFIG = f"{_REQUIRED_CONFIG}\n{_FREE_THRESHOLD}"
+
 
 @pytest.fixture(scope="module")
 def hook() -> ModuleType:
@@ -68,15 +74,15 @@ def captured(
 @pytest.mark.parametrize(
     ("inherited", "expected"),
     [
-        (None, _REQUIRED_CONFIG),
-        ("", _REQUIRED_CONFIG),
+        (None, _DEFAULT_CONFIG),
+        ("", _DEFAULT_CONFIG),
         (
             "min-free = 0\nmax-free = 0",
             f"min-free = 0\nmax-free = 0\n{_REQUIRED_CONFIG}",
         ),
         (
             "experimental-features = nix-command",
-            "experimental-features = nix-command flakes",
+            f"experimental-features = nix-command flakes\n{_FREE_THRESHOLD}",
         ),
         (
             "min-free = 0\nexperimental-features = flakes\nmax-free = 0",
@@ -84,7 +90,8 @@ def captured(
         ),
         (
             "access-tokens = github.com=token\nexperimental-features = nix-command flakes",
-            "access-tokens = github.com=token\nexperimental-features = nix-command flakes",
+            "access-tokens = github.com=token\n"
+            f"experimental-features = nix-command flakes\n{_FREE_THRESHOLD}",
         ),
     ],
 )
