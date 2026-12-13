@@ -1,6 +1,7 @@
 """Tests for step 10: generated completions and the inventories they feed."""
 
 import json
+import shlex
 import sys
 from collections.abc import Mapping
 from pathlib import Path
@@ -499,19 +500,19 @@ def test_a_list_flag_missing_from_help_is_reported(
 def test_help_that_exits_non_zero_is_reported(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """An introspection help run that fails names the app, not just the status."""
+    """An introspection help run that fails names the app and its own error text."""
     root = _tree(tmp_path)
     _write(
         root / "src/modules/completions/zsh/_nucleus-demo",
         _ZSH_BODY + "_call_program 'things' nucleus-demo --list-things\n",
     )
-    _write(root / "scripts/demo.sh", "#!/usr/bin/env bash\nexit 1\n")
+    _write(root / "scripts/demo.sh", "#!/usr/bin/env bash\necho boom >&2\nexit 1\n")
 
     assert completions_fresh._introspection(_context(root), ("demo",)) is False
 
     _, err = _lines(capsys)
     assert (
-        "[step 10] check: error: nucleus-demo: --help failed during introspection"
+        "[step 10] check: error: nucleus-demo: --help failed during introspection: boom"
         in err
     )
 
@@ -525,6 +526,45 @@ def test_a_zsh_file_without_call_program_is_skipped(
 
     assert completions_fresh._introspection(_context(root), ("demo",)) is True
     assert _lines(capsys)[1] == []
+
+
+def test_a_retired_shim_introspects_through_the_checkout_packages(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The help probe names the checkout's packages instead of an installed module.
+
+    WHY the shape matters: a store bundle carries its packages under its own
+    ``src`` and puts that path on ``sys.path`` in its body, so a child started as
+    ``-m nucleus`` cannot import the command there. This check passed in the
+    checkout and failed only in the store bundle CI runs.
+    """
+    root = _tree(tmp_path)
+    (root / "scripts/demo.sh").unlink()
+    _write(
+        root / "src/modules/completions/zsh/_nucleus-demo",
+        _ZSH_BODY + "_call_program 'things' nucleus-demo --list-things\n",
+    )
+    calls = stub_run(monkeypatch, completed(stdout="usage: demo [--list-things]\n"))
+
+    assert completions_fresh._introspection(_context(root), ("demo",)) is True
+    assert calls[0][1] == "-c"
+    assert calls[0][3:] == (str(root / "src"), "demo", "--help")
+    assert "-m" not in calls[0]
+
+
+def test_a_handover_shim_asks_the_checkout_packages_for_help(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A command with no script left answers its spec flags from the checkout."""
+    root = _tree(tmp_path)
+    (root / "scripts/demo.sh").unlink()
+    _write(root / "src/nucleus_demo/__init__.py", "")
+    calls = stub_run(monkeypatch, completed(stdout="usage: demo [--help] [--flag]\n"))
+
+    assert completions_fresh._drift(_context(root)) is True
+    assert calls[0][1] == "-c"
+    assert calls[0][3:] == (str(root / "src"), "demo", "--help")
+    assert "-m" not in calls[0]
 
 
 def test_a_failing_provider_command_is_reported(
@@ -560,17 +600,20 @@ def test_a_nucleus_provider_runs_the_checkout_entry_point(
     assert completions_fresh._providers(_context(root), ("demo",)) is True
     assert len(calls) == 1
     assert calls[0][:2] == ("bash", "-c")
-    assert calls[0][2].endswith("-m nucleus demo --probe")
+    assert shlex.split(calls[0][2])[3:] == [str(root / "src"), "demo", "--probe"]
 
 
-def test_the_repo_provider_rewrites_to_the_module_entry_point(tmp_path: Path) -> None:
+def test_the_repo_provider_rewrites_to_the_checkout_driver(tmp_path: Path) -> None:
     """Every argument after the binary survives the rewrite, and none is left to PATH."""
     root = _tree(tmp_path)
 
     rewritten = completions_fresh._repo_provider(_context(root), "nucleus-demo --probe")
 
-    assert rewritten.endswith("-m nucleus demo --probe")
-    assert "nucleus-demo" not in rewritten
+    fields = shlex.split(rewritten)
+    assert fields[3:] == [str(root / "src"), "demo", "--probe"]
+    # WHY no ``-m``: a store bundle conveys its packages inside its own body, so a
+    # child that asks the interpreter for an importable module fails there.
+    assert "-m" not in fields
 
 
 def test_the_repo_provider_keeps_a_command_without_arguments(tmp_path: Path) -> None:
@@ -579,7 +622,7 @@ def test_the_repo_provider_keeps_a_command_without_arguments(tmp_path: Path) -> 
 
     rewritten = completions_fresh._repo_provider(_context(root), "nucleus-demo")
 
-    assert rewritten.endswith("-m nucleus demo")
+    assert shlex.split(rewritten)[3:] == [str(root / "src"), "demo"]
     assert rewritten == rewritten.strip()
 
 
@@ -655,7 +698,13 @@ def test_the_endpoint_provider_gets_a_concrete_service(
     assert calls[1] == command_argv(
         root / "src", "svc", "endpoint", "--list-endpoints", "alpha"
     )
-    assert calls[2][2].endswith("-m nucleus demo endpoint --list-endpoints alpha")
+    assert shlex.split(calls[2][2])[3:] == [
+        str(root / "src"),
+        "demo",
+        "endpoint",
+        "--list-endpoints",
+        "alpha",
+    ]
 
 
 @_NO_BASH

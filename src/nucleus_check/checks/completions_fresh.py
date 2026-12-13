@@ -392,11 +392,16 @@ def _introspection(context: StepContext, commands: tuple[str, ...]) -> bool:
         # through scripts/<command>.sh answers from that shim, and a command
         # whose shim was retired answers from the Python entry point, which is
         # the only implementation left.
+        # WHY command_argv rather than ``-m nucleus``: a store bundle carries its
+        # packages in ``$out/src`` and puts that path on ``sys.path`` inside its
+        # own body, so a bare ``-m nucleus`` child cannot import the command
+        # there. Only the checkout-installed environment resolves it, which is
+        # why this probe passed locally and failed in CI.
         shim = context.repo_root / "scripts" / f"{command}.sh"
         help_argv = (
             ("bash", str(shim), "--help")
             if shim.is_file()
-            else (sys.executable, "-m", "nucleus", command, "--help")
+            else command_argv(context.repo_root / "src", command, "--help")
         )
         completed = process.run(
             help_argv,
@@ -406,11 +411,14 @@ def _introspection(context: StepContext, commands: tuple[str, ...]) -> bool:
             check=False,
             new_session=True,
         )
-        # WHY stderr stays unread: help output is stdout-only per the
-        # output-format contract, and the exit status is the failure signal.
+        # WHY flags come from stdout alone: help output is stdout-only per the
+        # output-format contract, so stderr carries no flag. It does carry the
+        # reason a probe failed, which the exit status alone cannot name.
         if not completed.ok:
+            detail = _first_line(completed.stderr)
+            message = f"nucleus-{command}: --help failed during introspection"
             report.print_step_error(
-                context, f"nucleus-{command}: --help failed during introspection"
+                context, f"{message}: {detail}" if detail else message
             )
             return False
         flags = sorted(set(re.findall(r"--list-[a-z0-9-]+", text)))
@@ -489,7 +497,10 @@ def _repo_provider(context: StepContext, provider: str) -> str:
     """Return ``provider`` with a leading ``nucleus-*`` run from the checkout.
 
     The dev checkout is ahead of any installed binary, and no shell forwarder
-    remains, so the provider runs the checkout's own entry point.
+    remains, so the provider runs the checkout's own entry point. The argv is the
+    shared command driver, which names the checkout's ``src``, because a store
+    bundle conveys its packages inside its own body and a ``-m nucleus`` child
+    cannot import them there.
     """
     fields = provider.split(maxsplit=1)
     if not fields:
@@ -497,7 +508,9 @@ def _repo_provider(context: StepContext, provider: str) -> str:
     binary = fields[0]
     if not binary.startswith("nucleus-"):
         return provider
-    invoked = " ".join((shlex.quote(sys.executable), "-m", "nucleus", binary[8:]))
+    invoked = shlex.join(
+        command_argv(context.repo_root / "src", binary.removeprefix("nucleus-"))
+    )
     return f"{invoked} {fields[1]}".strip() if len(fields) > 1 else invoked
 
 
@@ -730,7 +743,7 @@ def _reflection_errors(
 def _python_flag_errors(context: StepContext, name: str, flags: set[str]) -> list[str]:
     """Return the spec flags a handover shim's Python command does not accept."""
     completed = process.run(
-        (sys.executable, "-m", "nucleus", name, "--help"),
+        command_argv(context.repo_root / "src", name, "--help"),
         cwd=context.repo_root,
         env=context.environment(),
         timeout=context.remaining(),
