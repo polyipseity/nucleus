@@ -571,7 +571,7 @@ def test_a_failing_provider_command_is_reported(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """A provider that exits non-zero is a failure naming its status.
+    """A provider that exits non-zero names its status and the child's stderr.
 
     WHY the child's stderr: a Windows run reported only the command text, so the
     log named the probe and withheld the reason it failed.
@@ -632,7 +632,7 @@ def test_the_repo_provider_rewrites_to_the_checkout_driver(tmp_path: Path) -> No
 
 
 def test_the_repo_provider_keeps_a_command_without_arguments(tmp_path: Path) -> None:
-    """A bare command has nothing to append, and no trailing space is left over."""
+    """A bare command has no arguments to append."""
     root = _tree(tmp_path)
 
     rewritten = completions_fresh._repo_provider(_context(root), ("nucleus-demo",))
