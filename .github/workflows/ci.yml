@@ -47,11 +47,6 @@ jobs:
           - ubuntu-latest
           - macos-latest
           - windows-latest
-    # WHY: the Nix store cache save needs actions: write. Scoping it to the job
-    # keeps the workflow-level permission at the least privilege the rest needs.
-    permissions:
-      actions: write
-      contents: read
     env:
       # GITHUB_TOKEN covers the api.github.com fetch only; codeload.github.com redirects arrive unauthenticated and retry-throttle per IP. Read-only token is enough.
       NIX_CONFIG: |
@@ -97,49 +92,23 @@ jobs:
           uv run --locked ty check
           uv build
 
+      # WHY no Nix store cache: cache-nix-action restores with an exclude list of
+      # every path already in /nix/store, /nix/store/.links included, while its
+      # archive stores optimised files as hard links into .links. A Linux runner
+      # enables auto-optimise-store, so the restore drops those files instead of
+      # linking them (measured: 2386 files, 630 of them .drv) and restores a
+      # db.sqlite that still advertises them as valid. Evaluation hashes
+      # derivation inputs by reading their .drv files from the store, so the
+      # first dropped one fails with "store path ... does not exist". A cache is
+      # only safe once the runner keeps no .links, meaning
+      # auto-optimise-store = false here plus fresh cache generations.
+
       # nix-installer-action v22 writes build-provenance-tags for upstream Nix too; expected warning. # ref: https://github.com/DeterminateSystems/nix-installer-action/pull/236
       - name: Install Nix (POSIX)
         if: runner.os != 'Windows'
         uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa  # v23
         with:
           determinate: false
-
-      - name: Restore Nix store cache (POSIX)
-        id: nix-cache
-        if: runner.os != 'Windows'
-        uses: nix-community/cache-nix-action/restore@7df957e333c1e5da7721f60227dbba6d06080569  # v7.0.2 # zizmor: ignore[cache-poisoning] trusted CI runners only
-        with:
-          primary-key: nix-${{ runner.os }}-${{ hashFiles('src/flake.lock') }}
-          restore-prefixes-first-match: nix-${{ runner.os }}-
-
-      # WHY: a partial cache restore (a first-match tarball that extracts but
-      # omits paths it advertised, such as catm-1.9.1.drv) surfaces downstream
-      # as a cryptic step failure. Probe the restored store with
-      # `nix-store --verify-path` on the flake's locked inputs so the job fails
-      # closed at the restore boundary instead.
-      - name: Verify Nix store cache integrity (POSIX)
-        if: runner.os != 'Windows' && steps.nix-cache.outputs.hit == 'true'
-        run: |
-          set -euo pipefail
-          echo "Verifying restored Nix store paths..."
-          # Resolve each locked input to its store path and verify presence.
-          # WHY ./src: the flake lives at src/flake.nix and the repository root
-          # has none, so a bare `nix flake archive` fails with "not part of a
-          # flake". Capturing the output first keeps that error visible instead
-          # of letting the pipeline report only an exit code. WHY the `path:`
-          # scheme: resolving the flake as a git input re-derives its narHash
-          # from the checkout, and a shallow CI clone derives a different one
-          # than the lock recorded, which failed every run with "mismatch in
-          # field 'narHash'". A path input carries no such lock entry.
-          archive="$(nix flake archive --json path:./src)"
-          jq -r '.inputs | .. | objects | select(.path? != null) | .path' <<<"${archive}" | while read -r p; do
-            [ -n "$p" ] || continue
-            nix-store --verify-path "$p" || {
-              echo "Restored cache is missing expected path: $p" >&2
-              exit 1
-            }
-          done
-          echo "Nix store cache verification passed."
 
       # WHY the explicit flag: bootstrap defaults to the provision route, but
       # the checks in the next steps need the check-only tools at bootstrap time.
@@ -187,41 +156,6 @@ jobs:
         env:
           NUCLEUS_STEP_OUTPUT_DIR: ${{ runner.temp }}/nucleus-step-output
         run: pwsh -NoLogo -NoProfile -NonInteractive -File scripts/test.ps1 --no-fail-fast ${{ env.NUCLEUS_VERBOSE == 'true' && '--verbose' || (env.NUCLEUS_VERBOSE != 'false' && format('--verbose={0}', env.NUCLEUS_VERBOSE) || '') }}
-
-      # WHY a separate save step: the combined action's post hook is
-      # `post-if: success()`, so a red job never populates the cache and every
-      # later run starts cold. This one runs on failure too. Keep one
-      # generation per OS: measured 0.89 GB kept of 70.96 GB on Linux and
-      # 0.72 GB cache on macOS, so the tail is small and the prefix purge
-      # below bounds growth. The purge must be prefix-based because
-      # `purge-primary-key: always` cannot match a key that does not exist on
-      # a miss.
-      # WHY: Nix creates .lock files in /nix/store during store operations.
-      # When Nix processes are killed (e.g. by step timeouts or crashes),
-      # these locks are left behind owned by root. The cache save's tar
-      # runs as the runner user and cannot read root-owned files, causing
-      # "Cannot open: Permission denied". Remove stale root-owned locks.
-      - name: Clean stale Nix store lock files (POSIX)
-        if: always() && runner.os != 'Windows'
-        run: sudo find /nix/store -maxdepth 1 -name '*.lock' -user root -delete
-      - name: Save Nix store cache (POSIX)
-        id: nix-save
-        if: always() && github.ref == 'refs/heads/main' && runner.os != 'Windows' && steps.nix-cache.outputs.hit-primary-key != 'true'
-        uses: nix-community/cache-nix-action/save@7df957e333c1e5da7721f60227dbba6d06080569  # v7.0.2 # zizmor: ignore[cache-poisoning] trusted CI runners only
-        with:
-          primary-key: ${{ steps.nix-cache.outputs.primary-key }}
-          gc-max-store-size: 5G
-
-      - name: Drop old Nix store cache generations (POSIX)
-        if: always() && steps.nix-save.outcome == 'success'
-        uses: nix-community/cache-nix-action/save@7df957e333c1e5da7721f60227dbba6d06080569  # v7.0.2 # zizmor: ignore[cache-poisoning] trusted CI runners only
-        with:
-          primary-key: ${{ steps.nix-cache.outputs.primary-key }}
-          save: false
-          purge: true
-          purge-prefixes: nix-${{ runner.os }}-
-          purge-created: 0
-          purge-primary-key: never
 
       - name: Upload step output on failure
         if: failure() || cancelled()
