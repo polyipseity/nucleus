@@ -57,8 +57,17 @@ _POSIX_ONLY = {
     "treefmt": "treefmt is POSIX-only; Windows checks do not use it.",
 }
 
-"""The WinGet exit code meaning the package is already present and current."""
-_WINGET_NO_APPLICABLE_UPGRADE = -1978335189
+"""The WinGet exit code meaning the package is already present and current.
+
+WHY unsigned: Windows reports a child's exit status as a 32-bit ``DWORD``, and
+``subprocess`` converts it with ``PyLong_FromUnsignedLong``, so this code is
+observed as 2316632107. The same 32 bits written as a signed integer are
+-1978335189.
+"""
+_WINGET_NO_APPLICABLE_UPGRADE = 0x8A15002B
+
+"""The mask that keeps an exit status inside the 32 bits Windows reports."""
+_EXIT_STATUS_BITS = 0xFFFFFFFF
 
 """The safety net for an install that hangs on a resident child process."""
 _WINGET_TIMEOUT_SECONDS = 300
@@ -214,6 +223,17 @@ def _provision_check_tools(pinned: versions.Versions) -> None:
             )
 
 
+def _is_winget_no_applicable_upgrade(status: int) -> bool:
+    """Return whether ``status`` is WinGet's no-applicable-upgrade code.
+
+    WHY the mask: Windows reports the status as an unsigned 32-bit value and
+    POSIX reports ``-N`` for signal ``N``, so one mask compares the bits both
+    ways. The signed spelling of this code masks to the same value, and no
+    signal number can produce it.
+    """
+    return (status & _EXIT_STATUS_BITS) == _WINGET_NO_APPLICABLE_UPGRADE
+
+
 def _winget_install(identifier: str, version: str | None = None) -> bool:
     """Run one winget install, returning whether it failed at a withdrawn pin."""
     arguments = [
@@ -244,7 +264,7 @@ def _winget_install(identifier: str, version: str | None = None) -> bool:
     _forward(completed)
     if completed.returncode == 0:
         return True
-    if completed.returncode == _WINGET_NO_APPLICABLE_UPGRADE:
+    if _is_winget_no_applicable_upgrade(completed.returncode):
         console.info(
             f"Package '{identifier}' is already installed at the requested "
             "version (or newer available version is not applicable)."

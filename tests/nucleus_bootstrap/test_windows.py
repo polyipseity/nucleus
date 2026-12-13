@@ -38,7 +38,7 @@ _PUBLISHED_GNUPG_INSTALLER = (
 """A representative dependency env file, mirroring the real sections."""
 _VERSION_FILE = """# --- PROVISION: WINDOWS ---------------------------------------------------
 
-NUCLEUS_7ZIP_VERSION=26.06
+NUCLEUS_7ZIP_VERSION=latest
 NUCLEUS_BUN_VERSION=1.4.4
 NUCLEUS_GNUPG_INSTALLER_DATE=20260923
 NUCLEUS_GNUPG_INSTALLER_SHA256=ABC
@@ -89,7 +89,7 @@ def test_provision_maps_every_tool(
     monkeypatch.setattr(windows, "_install_uv", lambda: seen.append("uv"))
     windows._provision(tmp_path, _pinned(tmp_path))
     assert seen == [
-        "winget:7zip.7zip:26.06",
+        "winget:7zip.7zip:latest",
         "winget:Oven-sh.Bun:1.4.4",
         "gnupg",
         "winget:Hashicorp.Packer:1.16.0",
@@ -127,21 +127,38 @@ def test_latest_omits_the_version_flag(monkeypatch: pytest.MonkeyPatch) -> None:
     assert "--version" not in calls[0]
 
 
+@pytest.mark.parametrize("status", [2316632107, -1978335189])
 def test_no_applicable_upgrade_is_success(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], status: int
 ) -> None:
-    """Already-current packages are accepted and do not fall back."""
+    """Already-current packages are accepted and do not fall back.
+
+    WHY both spellings: Windows reports the exit status unsigned (2316632107),
+    and the signed spelling names the same 32 bits.
+    """
     calls: list[tuple[str, ...]] = []
     monkeypatch.setattr(
         windows.process,
         "run",
-        lambda argv, **options: (
-            calls.append(argv) or _completed(windows._WINGET_NO_APPLICABLE_UPGRADE)
-        ),
+        lambda argv, **options: calls.append(argv) or _completed(status),
     )
     windows.install_winget_tool("Oven-sh.Bun", "1.4.4")
     assert len(calls) == 1
     assert "already installed" in capsys.readouterr().out
+
+
+def test_a_different_status_is_not_the_no_upgrade_code() -> None:
+    """Only the no-applicable-upgrade code is tolerated, not a failure or a signal."""
+    assert not windows._is_winget_no_applicable_upgrade(0)
+    assert not windows._is_winget_no_applicable_upgrade(1)
+    assert not windows._is_winget_no_applicable_upgrade(0x8A15000F)
+    assert not windows._is_winget_no_applicable_upgrade(-15)
+
+
+@pytest.mark.parametrize("status", [2316632107, -1978335189])
+def test_the_no_upgrade_code_survives_either_sign(status: int) -> None:
+    """The comparison reads the same 32 bits however the status is spelled."""
+    assert windows._is_winget_no_applicable_upgrade(status)
 
 
 def test_withdrawn_version_falls_back_to_latest(
