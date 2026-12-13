@@ -12,7 +12,7 @@ from collections.abc import Callable, Sequence
 from nucleus.core.steps.registry import Mode, Step
 
 """Public API of this module."""
-__all__ = ("UsageError", "scoped_run", "select", "skip_state")
+__all__ = ("UsageError", "scoped_run", "select", "skip_state", "skip_states")
 
 
 class UsageError(Exception):
@@ -41,17 +41,45 @@ def skip_state[ContextT](
     This is the runner's ``_step_run_state``: a ``full`` step reads the
     tree as a whole, so a scoped run skips it, a ``scoped`` step needs the
     caller's paths, so a whole-tree run skips it, and a declared prerequisite
-    skips the step when ``unmet`` reports the token unsatisfied.
-    checked selection first and ran an explicitly selected step whatever its
-    mode, so a caller only asks this about a step the caller did not name.
+    skips the step when ``unmet`` reports the token unsatisfied, naming that
+    token. checked selection first and ran an explicitly selected step whatever
+    its mode, so a caller only asks this about a step the caller did not name.
     """
     if step.mode is Mode.FULL and scoped:
         return f"not applicable (mode: {Mode.FULL.value})"
     if step.mode is Mode.SCOPED and not scoped:
         return f"not applicable (mode: {Mode.SCOPED.value})"
-    if step.requires != "none" and unmet(step.requires):
-        return f"not applicable (requires: {step.requires})"
+    for token in step.requires:
+        if unmet(token):
+            return f"not applicable (requires: {token})"
     return None
+
+
+def skip_states[ContextT](
+    steps: Sequence[Step[ContextT]],
+    chosen: Sequence[Step[ContextT]],
+    *,
+    explicit: bool,
+    scoped: bool,
+    unmet: Callable[[str], bool] = lambda _token: False,
+) -> dict[int, str | None]:
+    """Return every step's skip state, keyed by number, as a run dispatches it.
+
+    This is the one answer to what a run will start: the loop reads it to decide
+    what to dispatch and to print the skip headers, and a command that must gate
+    the run on its steps' declared tools reads it rather than deriving a second
+    rule that could drift from the loop's. An explicitly selected step is
+    ``None``, because ``--only-steps`` runs it whatever its mode or
+    prerequisite; every other step asks :func:`skip_state`.
+    """
+    selection = {step.number for step in chosen}
+    states: dict[int, str | None] = {}
+    for step in steps:
+        if explicit:
+            states[step.number] = None if step.number in selection else "not-selected"
+        else:
+            states[step.number] = skip_state(step, scoped=scoped, unmet=unmet)
+    return states
 
 
 def select[ContextT](

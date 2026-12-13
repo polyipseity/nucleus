@@ -1,7 +1,7 @@
 """Tests for the prepared run, the deadline, and one run's dispatch and report."""
 
 import sys
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 import pytest
@@ -59,6 +59,8 @@ def _step(
     *,
     name: str = "Step",
     mode: Mode = Mode.ANY,
+    requires: tuple[str, ...] = (),
+    tools: tuple[str, ...] = (),
 ) -> Step[RunContext]:
     """Return a fixture step whose body returns ``code`` without side effects."""
     return Step(
@@ -67,6 +69,8 @@ def _step(
         run=lambda _context, _paths: code,
         id=step_id,
         mode=mode,
+        requires=requires,
+        tools=tools,
     )
 
 
@@ -104,11 +108,96 @@ def test_effective_timeout_scales_the_base(
     assert effective_timeout(base, step) == expected
 
 
-def test_preflight_names_the_missing_tool(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A tool the suites need is caught once, up front, by name."""
-    monkeypatch.setenv("PATH", "")
-    with pytest.raises(runner.RunnerError, match="bash is required"):
-        runner.preflight()
+def _tools_directory(tmp_path: Path, names: Sequence[str]) -> Path:
+    """Return a PATH directory holding one runnable file per name in ``names``."""
+    directory = tmp_path / "bin"
+    directory.mkdir()
+    for name in names:
+        tool = directory / name
+        tool.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        tool.chmod(0o755)
+    return directory
+
+
+def test_preflight_names_the_missing_tool(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A tool a step the run starts declares is caught once, up front, by name."""
+    monkeypatch.setenv("PATH", str(_tools_directory(tmp_path, ("git",))))
+    steps = (_step(1, "one", tools=("probe-tool",)),)
+
+    with pytest.raises(runner.RunnerError, match="probe-tool is required"):
+        runner.preflight(steps, steps, explicit=False)
+
+
+def test_preflight_ignores_a_tool_only_an_out_of_scope_step_declares(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A step this host cannot run contributes nothing, however it declares.
+
+    The prerequisite is patched rather than read from the host, because the
+    point is the rule and not which host runs this test.
+    """
+    monkeypatch.setenv("PATH", str(_tools_directory(tmp_path, ("git", "present"))))
+    monkeypatch.setattr(runner, "prerequisite_unmet", lambda token: token == "probe")
+    steps = (
+        _step(1, "runs", tools=("present",)),
+        _step(2, "skipped", requires=("probe",), tools=("absent",)),
+    )
+
+    assert runner.preflight(steps, steps, explicit=False) is None
+
+
+def test_preflight_honours_the_only_steps_selection(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A step the caller excluded is not in scope, so its tools are not demanded."""
+    monkeypatch.setenv("PATH", str(_tools_directory(tmp_path, ("git", "present"))))
+    excluded = _step(1, "excluded", tools=("absent",))
+    selected = _step(2, "selected", tools=("present",))
+    steps = (excluded, selected)
+
+    assert runner.preflight(steps, (selected,), explicit=True) is None
+    with pytest.raises(runner.RunnerError, match="absent is required"):
+        runner.preflight(steps, steps, explicit=True)
+
+
+def test_a_skipped_step_is_reported_and_does_not_fail_the_run(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A prerequisite this host cannot satisfy skips its step, naming the token."""
+    monkeypatch.setattr(
+        runner, "prerequisite_unmet", lambda token: token == "sops-machine-key"
+    )
+    started: list[int] = []
+
+    def record(number: int, code: int) -> Step[RunContext]:
+        """Return a step that records its own dispatch and returns ``code``."""
+
+        def body(_context: RunContext, _paths: tuple[str, ...]) -> int:
+            """Record the dispatch, then answer with the step's code."""
+            started.append(number)
+            return code
+
+        return Step(number=number, name=f"S{number}", run=body, id=f"s{number}")
+
+    steps = (
+        record(1, 0),
+        Step(
+            number=2,
+            name="Gated",
+            run=lambda _context, _paths: 0,
+            id="gated",
+            requires=("sops-machine-key",),
+        ),
+    )
+
+    assert runner.dispatch(steps, steps, _options(), tmp_path, _files(tmp_path)) == 0
+
+    assert started == [1]
+    assert "not applicable (requires: sops-machine-key)" in capsys.readouterr().out
 
 
 def test_prepare_refuses_a_stale_library_exclusion(tmp_path: Path) -> None:

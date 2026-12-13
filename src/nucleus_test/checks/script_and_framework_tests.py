@@ -12,6 +12,12 @@ reported them in a second format, and its wall-time table covered only that
 pool. This runner starts one suite at a time, reports every suite the way the
 framework suites were reported, and times every suite, which is the same table
 without the gap.
+
+The declared tools are the ones a suite's interpreter and the suites themselves
+start: ``bash`` and ``pwsh`` run a suite by its extension, and
+``check-jsonschema``, ``find``, ``jq``, and ``xargs`` run inside the suites, so
+the step declares them instead of letting a missing one surface as a failing
+suite partway through the sweep.
 """
 
 import os
@@ -203,5 +209,5 @@ register_step(
     _NAME,
     run,
     multiplier=_MULTIPLIER,
-    tools=("bash", "pwsh"),
+    tools=("bash", "check-jsonschema", "find", "jq", "pwsh", "xargs"),
 )

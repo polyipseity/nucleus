@@ -20,7 +20,7 @@ from nucleus.core.output import Palette
 from nucleus.core.steps.execute import effective_timeout
 from nucleus.core.steps.registry import Outcome, Status, Step
 from nucleus.core.steps.report import Capture, Reporter
-from nucleus.core.steps.select import skip_state
+from nucleus.core.steps.select import skip_states
 
 """Public API of this module."""
 __all__ = ("Headers", "Order", "Policy", "run")
@@ -93,13 +93,7 @@ def run[ContextT](
         if policy.order is Order.NUMBER
         else tuple(steps)
     )
-    selection = {step.number for step in chosen}
-    states: dict[int, str | None] = {}
-    for step in ordered:
-        if explicit:
-            states[step.number] = None if step.number in selection else "not-selected"
-        else:
-            states[step.number] = skip_state(step, scoped=scoped, unmet=unmet)
+    states = skip_states(ordered, chosen, explicit=explicit, scoped=scoped, unmet=unmet)
     outcomes: dict[int, Outcome[ContextT]] = {}
     captures: dict[int, Capture] = {}
     if policy.headers is Headers.UPFRONT:

@@ -651,8 +651,8 @@ def test_the_table_declares_the_nix_prerequisite_for_the_flake_step() -> None:
     """Only 03 needs Nix, which Windows does not have; every other step needs none."""
     requires = {step.number: step.requires for step in checks.registered()}
 
-    assert requires.pop(3) == "nix"
-    assert set(requires.values()) == {"none"}
+    assert requires.pop(3) == ("nix",)
+    assert set(requires.values()) == {()}
 
 
 @pytest.mark.parametrize("number", (8, 15))
@@ -865,7 +865,7 @@ def test_only_the_flake_step_declares_a_prerequisite() -> None:
         requires=claim.requires,
     )
 
-    assert step.requires == "nix"
+    assert step.requires == ("nix",)
     assert skip_state(step, scoped=False, unmet=lambda token: token == "nix") == (
         "not applicable (requires: nix)"
     )

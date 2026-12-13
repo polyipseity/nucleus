@@ -188,4 +188,6 @@ def _read(path: Path) -> str | None:
         return None
 
 
-register_step(_NUMBER, _ID, _NAME, run, tools=("nix", "nix-instantiate"))
+register_step(
+    _NUMBER, _ID, _NAME, run, requires=("nix",), tools=("nix", "nix-instantiate")
+)

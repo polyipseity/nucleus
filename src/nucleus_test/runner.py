@@ -1,9 +1,9 @@
 """Preparing one test run and dispatching its steps.
 
 This module is the test command's configuration of the shared runner: the
-prepared file list, the preflight probes the suites need, the per-step context,
-and the policy that captures each body for replay. The loop, the reporting, and
-the child policy live in ``nucleus.core.steps``.
+prepared file list, the preflight probe for the tools the steps declare, the
+per-step context, and the policy that captures each body for replay. The loop,
+the reporting, and the child policy live in ``nucleus.core.steps``.
 """
 
 import os
@@ -29,6 +29,7 @@ from nucleus.core.steps import (
     environment,
     nix_config,
     run,
+    skip_states,
     wave,
 )
 from nucleus.core.steps import (
@@ -73,18 +74,6 @@ ref: allow-and-deny-lists.instructions.md#A6 -- test helper library excluded fro
 the namespace of test files
 """
 _NIX_TEST_LIBRARY = "lib.nix"
-
-"""The commands the suites this run dispatches need, as ``preflight_check`` fixed them."""
-_REQUIRED_TOOLS = (
-    "bash",
-    "check-jsonschema",
-    "find",
-    "jq",
-    "nix",
-    "nix-instantiate",
-    "pwsh",
-    "xargs",
-)
 
 """The third-party modules the suites import, which the runner probes once.
 
@@ -136,14 +125,23 @@ class Options:
     timeout: int | None
 
 
-def preflight() -> None:
-    """Fail the run once, up front, when a tool the steps need is missing.
+def preflight(
+    steps: Sequence[Step[RunContext]],
+    chosen: Sequence[Step[RunContext]],
+    *,
+    explicit: bool,
+) -> None:
+    """Fail the run once, up front, when a tool an in-scope step needs is missing.
 
     ``preflight_check`` required the whole tool set before dispatch rather than
-    discovering a gap inside one suite, and it required the interpreter's
-    third-party modules for the same reason.
+    discovering a gap inside one suite, and this keeps that property: the run is
+    refused before the first step starts. What changed is the set: it is the
+    tools the steps this run will actually start declare, so a step a
+    prerequisite skips on this host contributes nothing, and a tool only an
+    out-of-scope step names is not demanded here. ``git`` is required in
+    addition on every host, because the prepared file list reads it.
     """
-    for tool in (*_REQUIRED_TOOLS, "git"):
+    for tool in (*_required_tools(steps, chosen, explicit=explicit), "git"):
         if shutil.which(tool) is None:
             raise RunnerError(f"{tool} is required but was not found in PATH")
     if not _modules_available():
@@ -151,6 +149,37 @@ def preflight() -> None:
             f"{_PYTHON} is missing a package the test runtime needs "
             f"({', '.join(_REQUIRED_MODULES)})"
         )
+
+
+def _required_tools(
+    steps: Sequence[Step[RunContext]],
+    chosen: Sequence[Step[RunContext]],
+    *,
+    explicit: bool,
+) -> tuple[str, ...]:
+    """Return every tool a step this run will start declares, sorted.
+
+    The steps are the ones :func:`skip_states` leaves runnable, which is the
+    loop's own answer to what it dispatches, so this cannot gate a step the
+    loop skips.
+    """
+    states = skip_states(
+        steps,
+        chosen,
+        explicit=explicit,
+        scoped=False,
+        unmet=prerequisite_unmet,
+    )
+    return tuple(
+        sorted(
+            {
+                tool
+                for step in steps
+                if states[step.number] is None
+                for tool in step.tools
+            }
+        )
+    )
 
 
 def _modules_available() -> bool:

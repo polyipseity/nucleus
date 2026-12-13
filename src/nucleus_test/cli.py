@@ -252,7 +252,7 @@ def _run(
     """Prepare the run, dispatch the selected steps, and report the verdict."""
     _progress_interval()
     timeout = _timeout()
-    runner.preflight()
+    runner.preflight(steps, chosen, explicit=options.only is not None)
     repo_root = repo.repository_root()
     _announce_pin()
     for step in steps:

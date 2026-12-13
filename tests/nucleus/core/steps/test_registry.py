@@ -25,7 +25,7 @@ def _step(
     step_id: str = "",
     name: str = "Probe",
     mode: Mode = Mode.ANY,
-    requires: str = "none",
+    requires: tuple[str, ...] = (),
     multiplier: float = 1.0,
     scope: Scope = Scope.ANY,
     platform: Host | None = None,
@@ -57,7 +57,7 @@ def test_register_keeps_every_defaulted_field() -> None:
             run=_succeed,
             id="",
             mode=Mode.ANY,
-            requires="none",
+            requires=(),
             multiplier=1.0,
             scope=Scope.ANY,
             platform=None,
@@ -76,7 +76,7 @@ def test_register_keeps_every_declared_field() -> None:
             step_id="declared",
             name="Declared",
             mode=Mode.SCOPED,
-            requires="nix",
+            requires=("nix",),
             multiplier=2.5,
             scope=Scope.DARWIN,
             platform=Host.LINUX,
@@ -86,7 +86,7 @@ def test_register_keeps_every_declared_field() -> None:
     (step,) = registry.registered()
     assert step.id == "declared"
     assert step.mode is Mode.SCOPED
-    assert step.requires == "nix"
+    assert step.requires == ("nix",)
     assert step.multiplier == 2.5
     assert step.scope is Scope.DARWIN
     assert step.platform is Host.LINUX
@@ -166,5 +166,13 @@ def test_register_rejects_an_unknown_prerequisite() -> None:
     """A prerequisite the runner cannot evaluate is a declaration mistake."""
     registry: Registry[object] = Registry()
     with pytest.raises(ValueError, match="requires token"):
-        registry.register(_step(requires="gpu"))
+        registry.register(_step(requires=("gpu",)))
+    assert registry.registered() == ()
+
+
+def test_register_validates_every_declared_prerequisite() -> None:
+    """A tuple of tokens is checked token by token, not only its first."""
+    registry: Registry[object] = Registry()
+    with pytest.raises(ValueError, match="unknown requires token 'gpu'"):
+        registry.register(_step(requires=("nix", "gpu")))
     assert registry.registered() == ()

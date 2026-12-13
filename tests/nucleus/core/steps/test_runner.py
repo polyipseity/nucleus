@@ -25,7 +25,7 @@ def _step(
     visited: list[int] | None = None,
     step_id: str = "",
     mode: Mode = Mode.ANY,
-    requires: str = "none",
+    requires: tuple[str, ...] = (),
     multiplier: float = 1.0,
 ) -> Step[None]:
     """Return a step whose body records its own dispatch."""
@@ -156,7 +156,7 @@ def test_an_unmet_prerequisite_skips_the_step(
 ) -> None:
     """A declared prerequisite the run cannot satisfy reports its own reason."""
     visited: list[int] = []
-    steps = (_step(1, "One", visited=visited, requires="nix"),)
+    steps = (_step(1, "One", visited=visited, requires=("nix",)),)
     code = _dispatch(steps, steps, unmet=lambda _token: True)
     assert code == 0
     assert visited == []

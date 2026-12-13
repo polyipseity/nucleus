@@ -82,7 +82,7 @@ type StepFn = Callable[[RunContext, tuple[str, ...]], int]
 type PrepareFn = Callable[[Path], int]
 
 """The prerequisite tokens a test step may declare."""
-_REQUIREMENTS = frozenset({"none", "sops-machine-key"})
+_REQUIREMENTS = frozenset({"nix", "sops-machine-key"})
 
 """The test steps, registered by ``nucleus_test.checks`` when it imports."""
 REGISTRY: Registry[RunContext] = Registry()
@@ -101,7 +101,7 @@ def register_step(
     run: StepFn,
     *,
     mode: Mode = Mode.ANY,
-    requires: str = "none",
+    requires: tuple[str, ...] = (),
     multiplier: float = 1.0,
     tools: tuple[str, ...] = (),
     prepare: PrepareFn | None = None,
@@ -110,13 +110,16 @@ def register_step(
 
     Registration happens at import time, so a bad declaration fails loudly
     instead of disappearing from a run. The shared registry refuses the
-    duplicate and malformed declarations; this wrapper adds the one prerequisite
-    token the command can evaluate, so a token no step here can satisfy is a
-    declaration mistake rather than a run-time surprise.
+    duplicate and malformed declarations; this wrapper adds the prerequisite
+    tokens the command can evaluate, so a token no step here can satisfy is a
+    declaration mistake rather than a run-time surprise. A step may declare
+    more than one, because the configuration eval needs both Nix and the
+    machine key.
     """
-    if requires not in _REQUIREMENTS:
-        expected = "|".join(sorted(_REQUIREMENTS))
-        raise ValueError(f"unknown requires token '{requires}' (expected {expected})")
+    expected = "|".join(sorted(_REQUIREMENTS))
+    for token in requires:
+        if token not in _REQUIREMENTS:
+            raise ValueError(f"unknown requires token '{token}' (expected {expected})")
     REGISTRY.register(
         Step(
             number=number,
@@ -149,5 +152,16 @@ def machine_key_path() -> Path:
 
 
 def prerequisite_unmet(token: str) -> bool:
-    """Return whether this run cannot satisfy the declared prerequisite ``token``."""
-    return token == "sops-machine-key" and not machine_key_path().is_file()
+    """Return whether this run cannot satisfy the declared prerequisite ``token``.
+
+    Nix is unavailable on Windows, so a step that evaluates the flake has
+    nothing to run there and is skipped instead of failing on a missing binary.
+    The machine key is a file, so its token is unmet wherever the host key has
+    not been materialized yet. Every declared token is answered here; a token
+    that is not is a declaration the registration already refused.
+    """
+    if token == "nix":
+        return current_host() is Host.WINDOWS
+    if token == "sops-machine-key":
+        return not machine_key_path().is_file()
+    raise ValueError(f"unknown requires token '{token}'")

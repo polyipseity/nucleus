@@ -14,7 +14,7 @@ def _step(
     step_id: str,
     *,
     mode: Mode = Mode.ANY,
-    requires: str = "none",
+    requires: tuple[str, ...] = (),
 ) -> Step[None]:
     """Return a fixture step carrying the declarations a test inspects."""
 
@@ -98,7 +98,7 @@ def test_a_scoped_step_is_skipped_when_the_run_is_not() -> None:
 
 def test_an_unmet_prerequisite_skips_the_step() -> None:
     """A prerequisite the predicate reports unsatisfied is the reason, not the mode."""
-    step = _step(4, "four", requires="sops-machine-key")
+    step = _step(4, "four", requires=("sops-machine-key",))
 
     assert skip_state(step, scoped=False, unmet=lambda _token: True) == (
         "not applicable (requires: sops-machine-key)"

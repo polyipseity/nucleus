@@ -13,7 +13,13 @@ from nucleus.core.steps.registry import (
 )
 from nucleus.core.steps.report import Capture, Reporter, section_title
 from nucleus.core.steps.runner import Headers, Order, Policy, run
-from nucleus.core.steps.select import UsageError, scoped_run, select, skip_state
+from nucleus.core.steps.select import (
+    UsageError,
+    scoped_run,
+    select,
+    skip_state,
+    skip_states,
+)
 
 """Public API of this module."""
 __all__ = (
@@ -41,5 +47,6 @@ __all__ = (
     "section_title",
     "select",
     "skip_state",
+    "skip_states",
     "wave",
 )

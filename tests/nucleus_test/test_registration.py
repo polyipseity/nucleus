@@ -1,10 +1,13 @@
-"""Tests for the machine age key path a test step's prerequisite reads."""
+"""Tests for the machine age key path and the prerequisites a test step declares."""
 
 from pathlib import Path
 
 import pytest
 
 from nucleus.core.platform_ import Host, current_host
+from nucleus.core.steps import skip_state
+from nucleus_test import registration
+from nucleus_test.checks import registered
 from nucleus_test.registration import machine_key_path, prerequisite_unmet
 
 """Public API of this test module (empty)."""
@@ -55,3 +58,31 @@ def test_a_missing_key_leaves_the_prerequisite_unmet(
     monkeypatch.setenv("NUCLEUS_MACHINE_AGE_KEY_FILE", str(tmp_path / "absent.txt"))
 
     assert prerequisite_unmet("sops-machine-key") is True
+
+
+def test_the_nix_prerequisite_is_unmet_only_on_a_windows_host(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """``prerequisite_unmet`` answers for the host, not for whatever is on PATH."""
+    monkeypatch.setattr(registration, "current_host", lambda: Host.WINDOWS)
+    assert prerequisite_unmet("nix") is True
+
+    monkeypatch.setattr(registration, "current_host", lambda: Host.MACOS)
+    assert prerequisite_unmet("nix") is False
+
+
+def test_only_the_nix_dependent_steps_skip_on_a_host_without_nix() -> None:
+    """Windows still runs the PowerShell lint and the script suites."""
+
+    def windows(token: str) -> bool:
+        """Answer the prerequisite for a host without Nix."""
+        return token == "nix"
+
+    assert {
+        step.id: skip_state(step, scoped=False, unmet=windows) for step in registered()
+    } == {
+        "nix-tests": "not applicable (requires: nix)",
+        "powershell-lint-test": None,
+        "system-config-eval": "not applicable (requires: nix)",
+        "script-and-framework-tests": None,
+    }

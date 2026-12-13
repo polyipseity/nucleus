@@ -319,7 +319,7 @@ register_step(
     _ID,
     _NAME,
     run,
-    requires="sops-machine-key",
+    requires=("nix", "sops-machine-key"),
     multiplier=_MULTIPLIER,
     tools=("nix", "sops"),
     prepare=provision_ci_sops,
