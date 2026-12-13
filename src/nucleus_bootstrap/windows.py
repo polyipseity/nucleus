@@ -6,12 +6,14 @@ tool route, the module and harness-venv setup, and the ``GITHUB_PATH``
 propagation; the order and the messages stay the script's.
 """
 
+import base64
 import hashlib
 import os
 import shutil
 import sys
 import tempfile
 import urllib.request
+from collections.abc import Mapping
 from pathlib import Path
 
 from nucleus.core import process, stream
@@ -30,6 +32,7 @@ __all__ = (
 
 """The WinGet id of every PROVISION tool that has one."""
 PROVISION_WINGET_IDS: dict[str, str] = {
+    "7zip": "7zip.7zip",
     "bun": "Oven-sh.Bun",
     "packer": "Hashicorp.Packer",
     "sops": "SecretsOPerationS.SOPS",
@@ -60,19 +63,31 @@ _WINGET_NO_APPLICABLE_UPGRADE = -1978335189
 """The safety net for an install that hangs on a resident child process."""
 _WINGET_TIMEOUT_SECONDS = 300
 
-"""The GnuPG NSIS installer's timeout, matching the PowerShell script."""
-_GNUPG_TIMEOUT_SECONDS = 420
+"""The elevated step that lands the payload and extends the machine ``Path``.
 
-"""The GnuPG daemon processes a headless installer can leave behind."""
-_GNUPG_DAEMONS: tuple[str, ...] = (
-    "dirmngr",
-    "gpa",
-    "gpg-agent",
-    "gpg-connect-agent",
-    "gpgme-w32spawn",
-    "keyboxd",
-    "launch-gpa",
-    "scdaemon",
+WHY elevated: ``%ProgramFiles%`` and the machine ``Path`` are machine state, and
+this is the step the NSIS installer used to perform for itself. The script reads
+its arguments from the environment so no path has to survive a second quoting
+layer.
+"""
+_GNUPG_ELEVATED_STEP = (
+    "$ErrorActionPreference = 'Stop'\n"
+    "New-Item -ItemType Directory -Force -Path $env:NUCLEUS_GPG_DIR | Out-Null\n"
+    "Copy-Item -Path (Join-Path $env:NUCLEUS_GPG_STAGE '*') "
+    "-Destination $env:NUCLEUS_GPG_DIR -Recurse -Force\n"
+    "$path = [Environment]::GetEnvironmentVariable('Path', 'Machine')\n"
+    "if (($path -split ';') -notcontains $env:NUCLEUS_GPG_BIN) {\n"
+    "    [Environment]::SetEnvironmentVariable("
+    "'Path', ($path.TrimEnd(';') + ';' + $env:NUCLEUS_GPG_BIN), 'Machine')\n"
+    "}\n"
+)
+
+"""The launcher that runs :data:`_GNUPG_ELEVATED_STEP` and forwards its status."""
+_GNUPG_ELEVATED_LAUNCH = (
+    "$p = Start-Process -FilePath $env:NUCLEUS_ELEVATED_PWSH -Verb RunAs "
+    "-Wait -PassThru -ArgumentList "
+    "@('-NoProfile','-EncodedCommand',$env:NUCLEUS_ELEVATED_ENCODED); "
+    "exit $p.ExitCode"
 )
 
 """The driver that runs the Windows apply entry from the checkout's own package.
@@ -122,21 +137,22 @@ def install_winget_tool(identifier: str, version: str) -> None:
 
 
 def install_gnupg(pinned: versions.Versions) -> None:
-    """Install GnuPG from its pinned NSIS installer, verified by the tool itself.
+    """Install GnuPG from its pinned installer's payload, verified by the tool.
 
-    WHY the tool and not the installer: the silent path has no way to skip a
+    WHY the payload and not the installer: the silent path has no way to skip a
     section, because NSIS itself parses only ``/S``, ``/NCRC``, and ``/D=``
-    (``Source/exehead/Main.c``) and ``inst.nsi`` never reads ``$CMDLINE``. The
-    ``gpgex`` section registers the Explorer extension and raises a MessageBox
+    (``Source/exehead/Main.c``) and ``inst.nsi`` never reads ``$CMDLINE``. Its
+    ``gpgex`` section registers the Explorer extension, raising a MessageBox
     that silent mode does not suppress, and the Add/Remove Programs entry is
-    written in a later section, so a blocked installer leaves the files on disk
-    and registers nothing.
+    written only in a later section, so a silent run blocks after the files are
+    laid down. 7-Zip reads the same payload out, and the layout below is the one
+    ScoopInstaller/Main's ``gpg`` package uses for this same file and digest.
     """
     version = pinned.required("NUCLEUS_GNUPG_VERSION")
     date = pinned.required("NUCLEUS_GNUPG_INSTALLER_DATE")
     expected = pinned.required("NUCLEUS_GNUPG_INSTALLER_SHA256")
     install_dir = _program_files() / "GnuPG"
-    gpg = install_dir / "gpg.exe"
+    gpg = install_dir / "bin" / "gpg.exe"
     if _reports_version(gpg, version):
         console.info(f"GnuPG {version} is already installed at {install_dir}.")
         return
@@ -144,6 +160,7 @@ def install_gnupg(pinned: versions.Versions) -> None:
     url = f"https://gnupg.org/ftp/gcrypt/binary/{name}"
     with tempfile.TemporaryDirectory(prefix="gnupg-install-") as directory:
         installer = Path(directory) / name
+        stage = Path(directory) / "payload"
         console.info(f"Downloading GnuPG {version} from {url}")
         _download(url, installer)
         actual = hashlib.sha256(installer.read_bytes()).hexdigest()
@@ -151,9 +168,9 @@ def install_gnupg(pinned: versions.Versions) -> None:
             console.error(
                 f"GnuPG installer hash mismatch: expected {expected}, got {actual}"
             )
-        console.info(f"Installing GnuPG {version} to {install_dir}")
-        _run_installer(installer, install_dir)
-    _stop_gnupg_daemons()
+        console.info(f"Unpacking GnuPG {version} to {install_dir}")
+        _unpack_installer(installer, stage)
+        _install_payload(stage, install_dir)
     if not _reports_version(gpg, version):
         console.error(f"GnuPG {gpg} does not report version {version}")
     console.info(f"GnuPG {version} installed successfully at {install_dir}")
@@ -400,29 +417,67 @@ def _hand_off(root: Path, options: Options) -> None:
         console.error(f"Apply exited with code {completed.returncode}.")
 
 
-def _run_installer(installer: Path, install_dir: Path) -> None:
-    """Run the pinned installer, abandoning the run when it outlives its deadline."""
-    try:
-        completed = process.run(
-            (str(installer), "/S", f"/D={install_dir}"),
-            timeout=_GNUPG_TIMEOUT_SECONDS,
-            check=False,
-        )
-    except TimeoutError:
+def _unpack_installer(installer: Path, stage: Path) -> None:
+    """Unpack the pinned installer's payload into ``stage``, ready to be landed.
+
+    The layout is the one the installer would have written and Scoop's ``gpg``
+    package reproduces: the archive root holds ``bin`` and ``share``,
+    ``$PLUGINSDIR`` is NSIS's own scratch directory, an empty ``bin/gpgconf.ctl``
+    marks the tree portable (``common/homedir.c`` ``check_portable_app``) so gpg
+    finds its siblings without the registry value the installer would have
+    written, and ``gpg2.exe`` stays for callers that ask for it by that name.
+    """
+    stage.mkdir(parents=True)
+    completed = process.run(
+        (str(_seven_zip()), "x", "-y", f"-o{stage}", str(installer)),
+        check=False,
+    )
+    _forward(completed)
+    if not completed.ok:
         console.error(
-            f"{installer.name} was still running {_GNUPG_TIMEOUT_SECONDS} seconds "
-            "after it started"
+            f"7-Zip could not unpack {installer.name} (exit {completed.returncode})"
         )
-    console.info(f"Install exit code: {completed.returncode}")
+    plugins = stage / "$PLUGINSDIR"
+    if plugins.is_dir():
+        shutil.rmtree(plugins)
+    binary = stage / "bin"
+    (binary / "gpgconf.ctl").touch()
+    shutil.copyfile(binary / "gpg.exe", binary / "gpg2.exe")
 
 
-def _stop_gnupg_daemons() -> None:
-    """Stop the GnuPG daemons a headless install can leave resident."""
-    for daemon in _GNUPG_DAEMONS:
-        process.run(
-            ("taskkill", "/IM", f"{daemon}.exe", "/F"),
-            check=False,
+def _install_payload(stage: Path, install_dir: Path) -> None:
+    """Copy the unpacked payload into ``install_dir`` and extend the machine ``Path``.
+
+    WHY elevated: both are machine state, and the NSIS installer performed the
+    same two writes for itself through its own elevation.
+    """
+    encoded = base64.b64encode(_GNUPG_ELEVATED_STEP.encode("utf-16-le")).decode("ascii")
+    values: Mapping[str, str] = {
+        "NUCLEUS_ELEVATED_ENCODED": encoded,
+        "NUCLEUS_ELEVATED_PWSH": _pwsh(),
+        "NUCLEUS_GPG_BIN": str(install_dir / "bin"),
+        "NUCLEUS_GPG_DIR": str(install_dir),
+        "NUCLEUS_GPG_STAGE": str(stage),
+    }
+    completed = process.run(
+        (_pwsh(), "-NoProfile", "-Command", _GNUPG_ELEVATED_LAUNCH),
+        env={**os.environ, **values},
+        check=False,
+    )
+    _forward(completed)
+    if not completed.ok:
+        console.error(
+            f"could not install the unpacked GnuPG payload into {install_dir} "
+            f"(exit {completed.returncode})"
         )
+
+
+def _seven_zip() -> Path:
+    """Return the 7-Zip console program WinGet installs, or name the missing one."""
+    seven_zip = _program_files() / "7-Zip" / "7z.exe"
+    if not seven_zip.is_file():
+        console.error(f"7-Zip is required to unpack GnuPG but {seven_zip} is missing")
+    return seven_zip
 
 
 def _reports_version(gpg: Path, version: str) -> bool:

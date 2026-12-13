@@ -37,7 +37,7 @@ MARKER_WINDOWS_CHECK='# --- CHECK-ONLY: WINDOWS --------------------------------
 
 POSIX_PROVISION_TOOLS='bun gnupg libnotify packer sops ssh-to-age treefmt uv'
 POSIX_CHECK_TOOLS='actionlint check-jsonschema pinact shfmt taplo yamllint yq zizmor'
-WINDOWS_PROVISION_TOOLS='bun gnupg packer sops ssh-to-age treefmt uv'
+WINDOWS_PROVISION_TOOLS='7zip bun gnupg packer sops ssh-to-age treefmt uv'
 WINDOWS_CHECK_TOOLS='actionlint check-jsonschema pinact shfmt taplo yamllint yq zizmor'
 
 tmp="$(mktemp -d)"

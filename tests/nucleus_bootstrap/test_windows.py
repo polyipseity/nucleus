@@ -1,10 +1,14 @@
 """Tests for the Windows bootstrap flow, with winget and PowerShell stubbed."""
 
+import base64
 import hashlib
 import io
 import os
+import shutil
 import sys
+from collections.abc import Callable, Mapping
 from pathlib import Path
+from typing import cast
 
 import pytest
 
@@ -34,6 +38,7 @@ _PUBLISHED_GNUPG_INSTALLER = (
 """A representative dependency env file, mirroring the real sections."""
 _VERSION_FILE = """# --- PROVISION: WINDOWS ---------------------------------------------------
 
+NUCLEUS_7ZIP_VERSION=26.06
 NUCLEUS_BUN_VERSION=1.4.4
 NUCLEUS_GNUPG_INSTALLER_DATE=20260923
 NUCLEUS_GNUPG_INSTALLER_SHA256=ABC
@@ -84,6 +89,7 @@ def test_provision_maps_every_tool(
     monkeypatch.setattr(windows, "_install_uv", lambda: seen.append("uv"))
     windows._provision(tmp_path, _pinned(tmp_path))
     assert seen == [
+        "winget:7zip.7zip:26.06",
         "winget:Oven-sh.Bun:1.4.4",
         "gnupg",
         "winget:Hashicorp.Packer:1.16.0",
@@ -156,12 +162,69 @@ def test_withdrawn_version_falls_back_to_latest(
     assert "Falling back to latest" in capsys.readouterr().out
 
 
+def _seven_zip_at(tmp_path: Path) -> Path:
+    """Create the 7-Zip program the unpacker expects and return it."""
+    seven_zip = tmp_path / "ProgramFiles" / "7-Zip" / "7z.exe"
+    seven_zip.parent.mkdir(parents=True)
+    seven_zip.write_bytes(b"")
+    return seven_zip
+
+
+def _extraction_root(argv: tuple[str, ...]) -> Path:
+    """Return the output directory a ``7z`` argument vector names."""
+    return Path(next(argument[2:] for argument in argv if argument.startswith("-o")))
+
+
+def _write_installer(payload: bytes) -> Callable[[str, Path], None]:
+    """Return a download stub that writes the body the pin hashes."""
+
+    def fake_download(url: str, destination: Path) -> None:
+        """Write ``payload`` where the installer would have been downloaded."""
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_bytes(payload)
+
+    return fake_download
+
+
+def _gnupg_children(
+    calls: list[tuple[str, ...]],
+    environments: list[Mapping[str, str]],
+    version: str = "gpg (GnuPG) 2.5.24",
+) -> Callable[..., process.Completed]:
+    """Return a child stub that unpacks, lands, and reports ``gpg --version``."""
+
+    def fake_run(argv: tuple[str, ...], **options: object) -> process.Completed:
+        """Fill the extraction root, copy it as the elevated step would, and answer."""
+        calls.append(argv)
+        if argv[0].endswith("7z.exe"):
+            binary = _extraction_root(argv) / "bin"
+            binary.mkdir(parents=True)
+            (binary / "gpg.exe").write_bytes(b"gpg")
+            (binary / "gpgconf.exe").write_bytes(b"")
+            (binary.parent / "$PLUGINSDIR").mkdir()
+            return _completed()
+        if argv[0].endswith("pwsh"):
+            # WHY the cast: the stub receives ``process.run``'s keyword arguments
+            # untyped, and this is the one the production call sets.
+            env = cast("dict[str, str]", options["env"])
+            environments.append(dict(env))
+            shutil.copytree(
+                env["NUCLEUS_GPG_STAGE"],
+                env["NUCLEUS_GPG_DIR"],
+                dirs_exist_ok=True,
+            )
+            return _completed()
+        return _completed(stdout=version)
+
+    return fake_run
+
+
 def test_gnupg_already_installed_is_left_alone(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """A matching installed GnuPG version skips the download entirely."""
     program_files = tmp_path / "ProgramFiles"
-    install_dir = program_files / "GnuPG"
+    install_dir = program_files / "GnuPG" / "bin"
     install_dir.mkdir(parents=True)
     (install_dir / "gpg.exe").write_bytes(b"")
     monkeypatch.setenv("ProgramFiles", str(program_files))
@@ -189,95 +252,94 @@ def test_gnupg_upper_case_pin_matches_the_digest_it_names(
     payload = b"gnupg installer"
     pin = hashlib.sha256(payload).hexdigest().upper()
     monkeypatch.setenv("ProgramFiles", str(tmp_path / "ProgramFiles"))
-    monkeypatch.setattr(windows.shutil, "which", lambda name: f"/bin/{name}")
+    _seven_zip_at(tmp_path)
     calls: list[tuple[str, ...]] = []
-    gpg = tmp_path / "ProgramFiles" / "GnuPG" / "gpg.exe"
-
-    def fake_run(argv: tuple[str, ...], **options: object) -> process.Completed:
-        """Lay down ``gpg.exe`` from the installer and answer its version."""
-        calls.append(argv)
-        if argv[0].endswith("gnupg-w32-2.5.24_20260923.exe"):
-            gpg.parent.mkdir(parents=True, exist_ok=True)
-            gpg.write_bytes(b"")
-            return _completed()
-        return _completed(stdout="gpg (GnuPG) 2.5.24" if argv[0] == str(gpg) else "")
-
-    def fake_download(url: str, destination: Path) -> None:
-        """Write the installer body the pin hashes."""
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        destination.write_bytes(payload)
-
-    monkeypatch.setattr(windows.process, "run", fake_run)
-    monkeypatch.setattr(windows, "_download", fake_download)
+    monkeypatch.setattr(windows.process, "run", _gnupg_children(calls, []))
+    monkeypatch.setattr(windows, "_download", _write_installer(payload))
     windows.install_gnupg(_pinned(tmp_path, pin))
     captured = capsys.readouterr()
-    assert calls[0][0].endswith("gnupg-w32-2.5.24_20260923.exe")
-    assert calls[0][1:] == ("/S", f"/D={tmp_path / 'ProgramFiles' / 'GnuPG'}")
     assert "GnuPG installer hash mismatch" not in captured.err
     assert "installed successfully" in captured.out
+    assert calls[0][1:3] == ("x", "-y")
 
 
-def test_gnupg_installer_timeout_aborts(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+def test_gnupg_unpacks_the_payload_and_extends_the_machine_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """An installer still running at its deadline aborts the run, naming both.
+    """The landed tree carries Scoop's two markers, and its bin reaches machine PATH.
 
-    The timeout was previously logged as information and returned, so the run
-    carried on and reported the missing Add/Remove entry instead of the hang.
+    The markers are the ones ScoopInstaller/Main's ``gpg`` package writes for the
+    same file: an empty ``bin/gpgconf.ctl`` marks the tree portable, and
+    ``gpg2.exe`` stays for callers that ask by that name. ``$PLUGINSDIR`` is NSIS
+    scratch space and never lands.
     """
     payload = b"gnupg installer"
     pin = hashlib.sha256(payload).hexdigest()
-    monkeypatch.setenv("ProgramFiles", str(tmp_path / "ProgramFiles"))
-
-    def fake_run(argv: tuple[str, ...], **options: object) -> process.Completed:
-        """Let the installer outlive its deadline and answer everything else."""
-        if argv[0].endswith("gnupg-w32-2.5.24_20260923.exe"):
-            raise TimeoutError(f"timed out after {windows._GNUPG_TIMEOUT_SECONDS}s")
-        return _completed()
-
-    def fake_download(url: str, destination: Path) -> None:
-        """Write the installer body the pin hashes."""
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        destination.write_bytes(payload)
-
-    monkeypatch.setattr(windows.process, "run", fake_run)
-    monkeypatch.setattr(windows, "_download", fake_download)
-    with pytest.raises(BootstrapError):
-        windows.install_gnupg(_pinned(tmp_path, pin))
-    message = capsys.readouterr().err
-    assert "gnupg-w32-2.5.24_20260923.exe" in message
-    assert str(windows._GNUPG_TIMEOUT_SECONDS) in message
+    program_files = tmp_path / "ProgramFiles"
+    monkeypatch.setenv("ProgramFiles", str(program_files))
+    seven_zip = _seven_zip_at(tmp_path)
+    calls: list[tuple[str, ...]] = []
+    environments: list[Mapping[str, str]] = []
+    monkeypatch.setattr(windows.process, "run", _gnupg_children(calls, environments))
+    monkeypatch.setattr(windows, "_download", _write_installer(payload))
+    windows.install_gnupg(_pinned(tmp_path, pin))
+    install_dir = program_files / "GnuPG"
+    assert calls[0][0] == str(seven_zip)
+    assert calls[0][1:3] == ("x", "-y")
+    assert calls[0][3].startswith("-o")
+    assert calls[0][4].endswith("gnupg-w32-2.5.24_20260923.exe")
+    assert (install_dir / "bin" / "gpgconf.ctl").read_bytes() == b""
+    assert (install_dir / "bin" / "gpg2.exe").read_bytes() == b"gpg"
+    assert not (install_dir / "$PLUGINSDIR").exists()
+    assert environments[0]["NUCLEUS_GPG_BIN"] == str(install_dir / "bin")
+    step = base64.b64decode(environments[0]["NUCLEUS_ELEVATED_ENCODED"]).decode(
+        "utf-16-le"
+    )
+    assert "Copy-Item" in step
+    assert "[Environment]::GetEnvironmentVariable('Path', 'Machine')" in step
+    assert "SetEnvironmentVariable('Path'," in step.replace("\n    ", "")
 
 
 def test_gnupg_install_succeeds_only_when_gpg_reports_the_pin(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """An installer that exits zero still fails on a different installed version."""
+    """A landed payload whose gpg reports another version is a failed install."""
     payload = b"gnupg installer"
     pin = hashlib.sha256(payload).hexdigest()
-    monkeypatch.setenv("ProgramFiles", str(tmp_path / "ProgramFiles"))
-    gpg = tmp_path / "ProgramFiles" / "GnuPG" / "gpg.exe"
-
-    def fake_run(argv: tuple[str, ...], **options: object) -> process.Completed:
-        """Succeed at both steps while installing the wrong version."""
-        if argv[0].endswith("gnupg-w32-2.5.24_20260923.exe"):
-            gpg.parent.mkdir(parents=True, exist_ok=True)
-            gpg.write_bytes(b"")
-            return _completed()
-        return _completed(stdout="gpg (GnuPG) 2.5.23" if argv[0] == str(gpg) else "")
-
-    def fake_download(url: str, destination: Path) -> None:
-        """Write the installer body the pin hashes."""
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        destination.write_bytes(payload)
-
-    monkeypatch.setattr(windows.process, "run", fake_run)
-    monkeypatch.setattr(windows, "_download", fake_download)
+    program_files = tmp_path / "ProgramFiles"
+    monkeypatch.setenv("ProgramFiles", str(program_files))
+    _seven_zip_at(tmp_path)
+    monkeypatch.setattr(
+        windows.process,
+        "run",
+        _gnupg_children([], [], version="gpg (GnuPG) 2.5.23"),
+    )
+    monkeypatch.setattr(windows, "_download", _write_installer(payload))
     with pytest.raises(BootstrapError):
         windows.install_gnupg(_pinned(tmp_path, pin))
     message = capsys.readouterr().err
-    assert str(gpg) in message
+    assert str(program_files / "GnuPG" / "bin" / "gpg.exe") in message
     assert "2.5.24" in message
+
+
+def test_gnupg_unpack_failure_aborts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A 7-Zip that cannot read the installer aborts before anything is landed."""
+    payload = b"gnupg installer"
+    pin = hashlib.sha256(payload).hexdigest()
+    monkeypatch.setenv("ProgramFiles", str(tmp_path / "ProgramFiles"))
+    _seven_zip_at(tmp_path)
+    monkeypatch.setattr(
+        windows.process,
+        "run",
+        lambda argv, **options: _completed(1),
+    )
+    monkeypatch.setattr(windows, "_download", _write_installer(payload))
+    with pytest.raises(BootstrapError):
+        windows.install_gnupg(_pinned(tmp_path, pin))
+    message = capsys.readouterr().err
+    assert "7-Zip could not unpack gnupg-w32-2.5.24_20260923.exe" in message
 
 
 def test_gnupg_digest_mismatch_aborts(
