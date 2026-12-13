@@ -1,6 +1,7 @@
 """Tests for the two child runners: streaming and teeing."""
 
 import io
+import os
 import sys
 from pathlib import Path
 from typing import NoReturn
@@ -121,13 +122,22 @@ def test_forward_text_leaves_a_sink_without_an_encoding_alone() -> None:
 def test_tee_keeps_a_character_the_terminal_cannot_show(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The log keeps the child's bytes while an ascii terminal replaces the glyph."""
+    """The log keeps the child's bytes while an ascii terminal replaces the glyph.
+
+    WHY the child's own stdio encoding: this process reads the child as UTF-8,
+    but the child picks the encoding of its own stdout from the host, which is
+    the ANSI code page when that stdout is a pipe. On Windows cp1252 has no
+    U+2713, so the child died inside its own ``print`` and the forwarding this
+    test names never ran. The variable is the documented override for the
+    standard streams, so the child prints the same character on every host.
+    """
     log = tmp_path / "apply.log"
     buffer = io.BytesIO()
     console = io.TextIOWrapper(buffer, encoding="ascii", newline="")
     monkeypatch.setattr(stream.sys, "stdout", console)
+    env = dict(os.environ, PYTHONIOENCODING="utf-8")
     status = stream.tee(
-        (sys.executable, "-c", "print('done \u2713', flush=True)"), log=log
+        (sys.executable, "-c", "print('done \u2713', flush=True)"), log=log, env=env
     )
     console.flush()
     assert status == 0
