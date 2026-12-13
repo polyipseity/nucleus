@@ -89,16 +89,6 @@ _APPLY_DRIVER = (
     "frozenset(), {})))"
 )
 
-"""The probe that reports whether GnuPG registered in Add/Remove Programs."""
-_GNUPG_REGISTERED_COMMAND = (
-    "$keys = @('HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*', "
-    "'HKLM:\\SOFTWARE\\Wow6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*', "
-    "'HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*'); "
-    "if (Get-ChildItem -Path $keys -ErrorAction SilentlyContinue | "
-    "ForEach-Object { Get-ItemProperty $_.PSPath -ErrorAction SilentlyContinue } | "
-    "Where-Object { $_.DisplayName -like 'GNU Privacy Guard*' }) { 'registered' }"
-)
-
 
 def run(root: Path, options: Options, pinned: versions.Versions) -> int:
     """Run the Windows bootstrap flow and return its exit status."""
@@ -132,24 +122,24 @@ def install_winget_tool(identifier: str, version: str) -> None:
 
 
 def install_gnupg(pinned: versions.Versions) -> None:
-    """Install GnuPG from its NSIS installer, bypassing winget.
+    """Install GnuPG from its pinned NSIS installer, verified by the tool itself.
 
-    ``winget --silent`` does not suppress the GpgEX ``regsvr32`` dialog on
-    headless CI, and the NSIS installer blocks on a modal MessageBox. Success is
-    therefore verified through the Add/Remove Programs entry, which ``inst.nsi``
-    writes in its last hidden section, so the exit code alone is unreliable.
+    WHY the tool and not the installer: the silent path has no way to skip a
+    section, because NSIS itself parses only ``/S``, ``/NCRC``, and ``/D=``
+    (``Source/exehead/Main.c``) and ``inst.nsi`` never reads ``$CMDLINE``. The
+    ``gpgex`` section registers the Explorer extension and raises a MessageBox
+    that silent mode does not suppress, and the Add/Remove Programs entry is
+    written in a later section, so a blocked installer leaves the files on disk
+    and registers nothing.
     """
     version = pinned.required("NUCLEUS_GNUPG_VERSION")
     date = pinned.required("NUCLEUS_GNUPG_INSTALLER_DATE")
     expected = pinned.required("NUCLEUS_GNUPG_INSTALLER_SHA256")
     install_dir = _program_files() / "GnuPG"
     gpg = install_dir / "gpg.exe"
-    if gpg.is_file():
-        completed = process.run((str(gpg), "--version"), check=False)
-        first = completed.stdout.splitlines()[0] if completed.stdout else ""
-        if version in first:
-            console.info(f"GnuPG {version} is already installed at {install_dir}.")
-            return
+    if _reports_version(gpg, version):
+        console.info(f"GnuPG {version} is already installed at {install_dir}.")
+        return
     name = f"gnupg-w32-{version}_{date}.exe"
     url = f"https://gnupg.org/ftp/gcrypt/binary/{name}"
     with tempfile.TemporaryDirectory(prefix="gnupg-install-") as directory:
@@ -164,10 +154,8 @@ def install_gnupg(pinned: versions.Versions) -> None:
         console.info(f"Installing GnuPG {version} to {install_dir}")
         _run_installer(installer, install_dir)
     _stop_gnupg_daemons()
-    if not _gnupg_registered():
-        console.error(
-            "GnuPG did not register in Add/Remove Programs after installation"
-        )
+    if not _reports_version(gpg, version):
+        console.error(f"GnuPG {gpg} does not report version {version}")
     console.info(f"GnuPG {version} installed successfully at {install_dir}")
 
 
@@ -413,7 +401,7 @@ def _hand_off(root: Path, options: Options) -> None:
 
 
 def _run_installer(installer: Path, install_dir: Path) -> None:
-    """Run the GnuPG installer, stopping it when it outlives its deadline."""
+    """Run the pinned installer, abandoning the run when it outlives its deadline."""
     try:
         completed = process.run(
             (str(installer), "/S", f"/D={install_dir}"),
@@ -421,10 +409,10 @@ def _run_installer(installer: Path, install_dir: Path) -> None:
             check=False,
         )
     except TimeoutError:
-        console.info(
-            f"Installer still running after {_GNUPG_TIMEOUT_SECONDS}s; stopping it."
+        console.error(
+            f"{installer.name} was still running {_GNUPG_TIMEOUT_SECONDS} seconds "
+            "after it started"
         )
-        return
     console.info(f"Install exit code: {completed.returncode}")
 
 
@@ -437,13 +425,13 @@ def _stop_gnupg_daemons() -> None:
         )
 
 
-def _gnupg_registered() -> bool:
-    """Return whether Add/Remove Programs carries the GnuPG entry."""
-    completed = process.run(
-        (_pwsh(), "-NoProfile", "-Command", _GNUPG_REGISTERED_COMMAND),
-        check=False,
-    )
-    return completed.ok and completed.stdout.strip() == "registered"
+def _reports_version(gpg: Path, version: str) -> bool:
+    """Return whether the file ``gpg`` reports ``version`` on its first line."""
+    if not gpg.is_file():
+        return False
+    completed = process.run((str(gpg), "--version"), check=False)
+    first = completed.stdout.splitlines()[0] if completed.stdout else ""
+    return version in first
 
 
 def _download(url: str, destination: Path) -> None:

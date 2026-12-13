@@ -191,11 +191,16 @@ def test_gnupg_upper_case_pin_matches_the_digest_it_names(
     monkeypatch.setenv("ProgramFiles", str(tmp_path / "ProgramFiles"))
     monkeypatch.setattr(windows.shutil, "which", lambda name: f"/bin/{name}")
     calls: list[tuple[str, ...]] = []
+    gpg = tmp_path / "ProgramFiles" / "GnuPG" / "gpg.exe"
 
     def fake_run(argv: tuple[str, ...], **options: object) -> process.Completed:
-        """Record each child and report GnuPG registered after the install."""
+        """Lay down ``gpg.exe`` from the installer and answer its version."""
         calls.append(argv)
-        return _completed(stdout="registered" if argv[0].endswith("pwsh") else "")
+        if argv[0].endswith("gnupg-w32-2.5.24_20260923.exe"):
+            gpg.parent.mkdir(parents=True, exist_ok=True)
+            gpg.write_bytes(b"")
+            return _completed()
+        return _completed(stdout="gpg (GnuPG) 2.5.24" if argv[0] == str(gpg) else "")
 
     def fake_download(url: str, destination: Path) -> None:
         """Write the installer body the pin hashes."""
@@ -210,6 +215,69 @@ def test_gnupg_upper_case_pin_matches_the_digest_it_names(
     assert calls[0][1:] == ("/S", f"/D={tmp_path / 'ProgramFiles' / 'GnuPG'}")
     assert "GnuPG installer hash mismatch" not in captured.err
     assert "installed successfully" in captured.out
+
+
+def test_gnupg_installer_timeout_aborts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An installer still running at its deadline aborts the run, naming both.
+
+    The timeout was previously logged as information and returned, so the run
+    carried on and reported the missing Add/Remove entry instead of the hang.
+    """
+    payload = b"gnupg installer"
+    pin = hashlib.sha256(payload).hexdigest()
+    monkeypatch.setenv("ProgramFiles", str(tmp_path / "ProgramFiles"))
+
+    def fake_run(argv: tuple[str, ...], **options: object) -> process.Completed:
+        """Let the installer outlive its deadline and answer everything else."""
+        if argv[0].endswith("gnupg-w32-2.5.24_20260923.exe"):
+            raise TimeoutError(f"timed out after {windows._GNUPG_TIMEOUT_SECONDS}s")
+        return _completed()
+
+    def fake_download(url: str, destination: Path) -> None:
+        """Write the installer body the pin hashes."""
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_bytes(payload)
+
+    monkeypatch.setattr(windows.process, "run", fake_run)
+    monkeypatch.setattr(windows, "_download", fake_download)
+    with pytest.raises(BootstrapError):
+        windows.install_gnupg(_pinned(tmp_path, pin))
+    message = capsys.readouterr().err
+    assert "gnupg-w32-2.5.24_20260923.exe" in message
+    assert str(windows._GNUPG_TIMEOUT_SECONDS) in message
+
+
+def test_gnupg_install_succeeds_only_when_gpg_reports_the_pin(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An installer that exits zero still fails on a different installed version."""
+    payload = b"gnupg installer"
+    pin = hashlib.sha256(payload).hexdigest()
+    monkeypatch.setenv("ProgramFiles", str(tmp_path / "ProgramFiles"))
+    gpg = tmp_path / "ProgramFiles" / "GnuPG" / "gpg.exe"
+
+    def fake_run(argv: tuple[str, ...], **options: object) -> process.Completed:
+        """Succeed at both steps while installing the wrong version."""
+        if argv[0].endswith("gnupg-w32-2.5.24_20260923.exe"):
+            gpg.parent.mkdir(parents=True, exist_ok=True)
+            gpg.write_bytes(b"")
+            return _completed()
+        return _completed(stdout="gpg (GnuPG) 2.5.23" if argv[0] == str(gpg) else "")
+
+    def fake_download(url: str, destination: Path) -> None:
+        """Write the installer body the pin hashes."""
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_bytes(payload)
+
+    monkeypatch.setattr(windows.process, "run", fake_run)
+    monkeypatch.setattr(windows, "_download", fake_download)
+    with pytest.raises(BootstrapError):
+        windows.install_gnupg(_pinned(tmp_path, pin))
+    message = capsys.readouterr().err
+    assert str(gpg) in message
+    assert "2.5.24" in message
 
 
 def test_gnupg_digest_mismatch_aborts(
