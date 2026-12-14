@@ -792,15 +792,17 @@ def test_the_selection_record_repeats_only_when_the_decision_changes(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """An unchanged device logs nothing new; a different one does."""
+    """An unchanged decision logs nothing new, not even when the raw default flips."""
     config = _config(tmp_path / "config.yml")
     default = {"name": "Speakers"}
     ticks = {"count": 0}
 
     def _next_tick() -> None:
-        """Move the default output on after the second tick."""
+        """Flip the default to the capture endpoint, then to a new device."""
         ticks["count"] += 1
         if ticks["count"] == 2:
+            default["name"] = "BlackHole 2ch"
+        if ticks["count"] == 3:
             default["name"] = "Headphones"
 
     monkeypatch.setattr(heartbeat, "probe_default_output", lambda: default["name"])
@@ -812,7 +814,7 @@ def test_the_selection_record_repeats_only_when_the_decision_changes(
     _drive(
         monkeypatch,
         config,
-        ticks=3,
+        ticks=4,
         replies=_Replies(up=True, state="Running"),
         on_tick=_next_tick,
     )
