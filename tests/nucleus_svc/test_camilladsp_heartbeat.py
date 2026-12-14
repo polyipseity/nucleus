@@ -560,6 +560,7 @@ def _drive(
     ticks: int,
     replies: _Replies,
     toggles: tuple[bool, bool] = (True, True),
+    on_tick: Callable[[], None] | None = None,
 ) -> _Trace:
     """Run the loop for ``ticks`` waits against a fake endpoint."""
     trace = _Trace(calls=[], pushes=[], waits=[])
@@ -592,8 +593,10 @@ def _drive(
             return {"GetConfig": {"value": replies.live}}
 
     def _sleep(seconds: float) -> None:
-        """Record one wait and stop the loop once the budget is spent."""
+        """Record one wait, run the tick hook, and stop once the budget is spent."""
         trace.waits.append(seconds)
+        if on_tick is not None:
+            on_tick()
         if len(trace.waits) >= ticks:
             raise _StopLoop
 
@@ -603,6 +606,15 @@ def _drive(
     with pytest.raises(_StopLoop):
         heartbeat.run(1234, config)
     return trace
+
+
+def _selection_records(capsys: pytest.CaptureFixture[str]) -> list[str]:
+    """The `device_selection` lines the loop wrote to its log."""
+    return [
+        line
+        for line in capsys.readouterr().err.splitlines()
+        if "device_selection" in line
+    ]
 
 
 def test_an_absent_endpoint_costs_no_probe_and_waits_its_own_cadence(
@@ -734,39 +746,80 @@ def test_the_flags_default_to_the_configured_port_and_config() -> None:
     options = heartbeat._parse(())
     assert options.port == heartbeat.DEFAULT_PORT
     assert options.config == heartbeat.DEFAULT_CONFIG
-    assert options.probe is False
 
 
-def test_the_flags_override_the_port_config_and_probe() -> None:
-    """Every flag is honoured, and probe is a switch rather than a value."""
-    options = heartbeat._parse(
-        ("--port", "4321", "--config", "/tmp/custom.yml", "--probe")
-    )
+def test_the_flags_override_the_port_and_config() -> None:
+    """Every flag is honoured."""
+    options = heartbeat._parse(("--port", "4321", "--config", "/tmp/custom.yml"))
     assert options.port == 4321
     assert options.config == Path("/tmp/custom.yml")
-    assert options.probe is True
 
 
-def test_probe_prints_what_detection_sees_and_answers_by_the_target(
+def test_the_retired_probe_flag_is_rejected(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The flag is gone, so an operator who runs it gets argparse's error."""
+    assert not hasattr(heartbeat, "probe")
+    with pytest.raises(SystemExit) as raised:
+        heartbeat._parse(("--probe",))
+    assert raised.value.code == 2
+    assert "unrecognized arguments: --probe" in capsys.readouterr().err
+
+
+def test_the_selection_record_carries_the_decision_at_startup(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """The probe is the only way to see the values a silent tick works from."""
+    """The facts the retired flag printed live in the daemon's log instead."""
     config = _config(tmp_path / "config.yml")
-    monkeypatch.setattr(heartbeat, "probe_default_output", lambda: "BlackHole 2ch")
+    monkeypatch.setattr(heartbeat, "probe_default_output", lambda: "Speakers")
     monkeypatch.setattr(
-        heartbeat, "list_available_devices", lambda _capture: ["Headphones", "Speakers"]
+        heartbeat, "list_available_devices", lambda _capture: ["Speakers", "Spare"]
     )
-    assert heartbeat.probe(config) == 0
-    out = capsys.readouterr().out
-    assert "capture=BlackHole 2ch" in out
-    assert "default_output=BlackHole 2ch" in out
-    assert "available=Headphones,Speakers" in out
-    assert "target=Headphones" in out
+    _drive(monkeypatch, config, ticks=1, replies=_Replies(up=True, state="Running"))
+    records = _selection_records(capsys)
+    assert len(records) == 1
+    assert f"config={config}" in records[0]
+    assert "capture=BlackHole 2ch" in records[0]
+    assert "default_output=Speakers" in records[0]
+    assert "target_available=yes" in records[0]
+    assert "target=Speakers" in records[0]
 
-    assert heartbeat.probe(tmp_path / "absent.yml") == 1
-    assert "target=\n" in capsys.readouterr().out
+
+def test_the_selection_record_repeats_only_when_the_decision_changes(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """An unchanged device logs nothing new; a different one does."""
+    config = _config(tmp_path / "config.yml")
+    default = {"name": "Speakers"}
+    ticks = {"count": 0}
+
+    def _next_tick() -> None:
+        """Move the default output on after the second tick."""
+        ticks["count"] += 1
+        if ticks["count"] == 2:
+            default["name"] = "Headphones"
+
+    monkeypatch.setattr(heartbeat, "probe_default_output", lambda: default["name"])
+    monkeypatch.setattr(
+        heartbeat,
+        "list_available_devices",
+        lambda _capture: ["Speakers", "Headphones"],
+    )
+    _drive(
+        monkeypatch,
+        config,
+        ticks=3,
+        replies=_Replies(up=True, state="Running"),
+        on_tick=_next_tick,
+    )
+    records = _selection_records(capsys)
+    assert len(records) == 2
+    assert "target=Speakers" in records[0]
+    assert "target=Headphones" in records[1]
 
 
 def test_a_warning_line_carries_its_own_timestamp(

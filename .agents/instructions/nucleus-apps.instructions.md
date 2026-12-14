@@ -6,7 +6,7 @@ applyTo: "src/flake.nix, scripts/**/*.sh, scripts/**/*.ps1, src/scripts/**/*.sh,
 
 # Nucleus command surface
 
-Declare every `nucleus-*` command once in `mkNucleusApps` (`src/flake.nix`); PATH, `nix run`, and `packages` derive from it. The `apps` output strips the `nucleus-` prefix. `service-watchdog` stays out (daemon, store path only); `nucleus-utils` groups utilities; `camilladsp-heartbeat` is registered despite being a daemon because operators run `--probe`.
+Declare every `nucleus-*` command once in `mkNucleusApps` (`src/flake.nix`); PATH, `nix run`, and `packages` derive from it. The `apps` output strips the `nucleus-` prefix. `service-watchdog` stays out (daemon, store path only); `nucleus-utils` groups utilities. A service is never a command: `camilladsp-heartbeat` is reached through `nucleus-svc daemon camilladsp-heartbeat`, the argv its supervisor runs and the host `MANUAL.md` names.
 
 Adding functionality: keep non-user-facing work as a plain script, add a subcommand to an existing app, or register a new top-level app with a `.sh` entry point or a Python package under `src/`. An entry with no Windows surface declares only POSIX and its completion. Internal code never calls a `nucleus-*` PATH command; use the script entry, flake attr, or store path.
 

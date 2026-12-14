@@ -120,14 +120,17 @@ class _PropertyAddress(ctypes.Structure):
     ]
 
 
-def _warn(message: str) -> None:
-    """Write one timestamped warning line to stderr."""
+def _note(message: str) -> None:
+    """Write one timestamped record line to stderr."""
     # The heartbeat log is append-only and read long after the fact, so every
     # line carries its own local time.
     stamp = time.strftime("%Y-%m-%dT%H:%M:%S")
-    print(
-        f"{stamp} camilladsp-heartbeat: warning: {message}", file=sys.stderr, flush=True
-    )
+    print(f"{stamp} camilladsp-heartbeat: {message}", file=sys.stderr, flush=True)
+
+
+def _warn(message: str) -> None:
+    """Write one timestamped warning line to stderr."""
+    _note(f"warning: {message}")
 
 
 class _Once:
@@ -421,9 +424,9 @@ def _macos_list_available(capture_device: str) -> list[str] | None:
 # spelling of the same interfaces.
 #
 # WHY the backend is unexercised off Windows: a render endpoint needs a live
-# audio service and a real device. `nucleus-svc daemon camilladsp-heartbeat --probe` is the
-# argv entry that exercises it, and the Windows job in .github/workflows/ci.yml
-# is the proof. Nothing here is stubbed for a host that cannot run it.
+# audio service and a real device. Only the heartbeat reads it, on every tick it
+# resolves, and its `device_selection` record names the endpoint that came back.
+# Nothing here is stubbed for a host that cannot run it.
 
 """The MMDevice enumerator's class id."""
 _CLSID_MM_DEVICE_ENUMERATOR = "BCDE0395-E52F-467C-8E3D-C4579291692E"
@@ -1107,36 +1110,6 @@ def target_playback_device(config_file: Path) -> str:
     return _device_of(config, "playback")
 
 
-def probe(config_file: Path) -> int:
-    """Print what device detection sees, and exit non-zero when it binds nothing.
-
-    Detection failures are silent in the loop: a successful tick logs nothing and
-    a failed one logs a traceback, so this is the only way to see the values the
-    resolver works from. `capture` prints the endpoint playback must avoid, which
-    for a loopback capture is the default render endpoint.
-    """
-    capture = ""
-    if config_file.is_file():
-        try:
-            capture = capture_exclusion(config_file)
-        except (OSError, yaml.YAMLError) as error:
-            _warn(f"cannot read {config_file}: {error}")
-            return 1
-    default = probe_default_output() or ""
-    available = list_available_devices(capture) or []
-    target = target_playback_device(config_file) if config_file.is_file() else ""
-    print(f"platform={sys.platform}")
-    print(f"config={config_file}")
-    print(f"capture={capture}")
-    print(f"default_output={default}")
-    print(f"available={','.join(available)}")
-    print(f"target={target}")
-    if not target:
-        _warn("probe found no playback device to bind")
-        return 1
-    return 0
-
-
 def needs_push(
     state: str, live_device: str, target_device: str, config_changed: bool
 ) -> bool:
@@ -1366,9 +1339,70 @@ def read_toggles() -> tuple[bool, bool]:
     )
 
 
+class _Changed:
+    """One record per distinct decision, so an unchanged tick repeats nothing.
+
+    WHY mutable: the resident loop resolves every tick, so an unchanged
+    selection would otherwise repeat the same line every five seconds.
+    """
+
+    __slots__ = ("selection",)
+
+    def __init__(self) -> None:
+        """Start with no recorded selection."""
+        self.selection: tuple[str, str, str, str] | None = None
+
+    def record(
+        self, selection: tuple[str, str, str, str], line: Callable[[], str]
+    ) -> None:
+        """Log ``line`` when ``selection`` differs from the last one."""
+        if self.selection == selection:
+            return
+        self.selection = selection
+        _note(line())
+
+
+def _selection_line(config_file: Path, capture: str, target: str, reason: str) -> str:
+    """The `device_selection` record for one resolved decision."""
+    default = probe_default_output()
+    fields = [
+        f"config={config_file}",
+        f"capture={capture}",
+        f"default_output={'unknown' if default is None else default}",
+        f"target_available={'yes' if target else 'no'}",
+        f"target={target}",
+    ]
+    if reason:
+        fields.append(f"reason={reason}")
+    return f"device_selection {' '.join(fields)}"
+
+
+def record_device_selection(
+    selection: _Changed, config_file: Path, present: bool, target: str, capture: str
+) -> None:
+    """Log the device decision on the first resolved tick and whenever it changes.
+
+    The record carries the decision, never the raw default-output string: that
+    string flips between ticks, and keying the record on it would turn every
+    flip into a line. `default_output` joins the record only when it is
+    emitted, so an unchanged tick costs no extra backend read.
+    """
+    if target:
+        reason = ""
+    elif present:
+        reason = "unresolved"
+    else:
+        reason = "no-config"
+    selection.record(
+        (str(config_file), capture, target, reason),
+        lambda: _selection_line(config_file, capture, target, reason),
+    )
+
+
 def run(port: int, config_file: Path) -> int:
     """Run the resident loop forever, answering only on interruption."""
     client = CamillaClient(port)
+    selection = _Changed()
     sleep_seconds = BASE_SLEEP
 
     while True:
@@ -1392,6 +1426,7 @@ def run(port: int, config_file: Path) -> int:
             present = config_file.is_file()
             target = target_playback_device(config_file) if present else ""
             capture = capture_exclusion(config_file) if present else ""
+            record_device_selection(selection, config_file, present, target, capture)
             changed = present and config_changed(config_file, target, capture)
             if needs_push(state, live, target, changed):
                 success = push_config(client, config_file, target, capture)
@@ -1422,7 +1457,6 @@ class _Options:
 
     port: int
     config: Path
-    probe: bool
 
 
 def _parse(arguments: Sequence[str]) -> _Options:
@@ -1435,22 +1469,11 @@ def _parse(arguments: Sequence[str]) -> _Options:
     )
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
     parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
-    parser.add_argument(
-        "--probe",
-        action="store_true",
-        help="print what device detection sees and exit (0 bound, 1 nothing)",
-    )
     namespace = parser.parse_args(tuple(arguments))
-    return _Options(
-        port=int(namespace.port),
-        config=Path(namespace.config),
-        probe=bool(namespace.probe),
-    )
+    return _Options(port=int(namespace.port), config=Path(namespace.config))
 
 
 def main(argv: Sequence[str]) -> int:
-    """Run the loop, or one probe, and answer the caller's status."""
+    """Run the resident loop and answer the caller's status."""
     options = _parse(argv)
-    if options.probe:
-        return probe(options.config)
     return run(options.port, options.config)
