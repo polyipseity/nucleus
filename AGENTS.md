@@ -20,6 +20,7 @@ Inspect the tree before assuming files, tests, or commands. Keep this file short
 - Every JSON and YAML data file needs inline `$schema` pointing at its co-located schema. JSONC with an embedded one is exempt.
 - `cargo-nextest` is the managed Rust runner; limits in `src/users/default/nextest/config.toml`.
 - Declare each `nucleus-*` command once in `mkNucleusApps` (`src/flake.nix`); PATH, `nix run`, and `packages` derive from it. No second registration.
+- `nucleus <command>` dispatches through the `nucleus.commands` entry points (`src/nucleus/__init__.py`). Global flags come before the command, every token after it belongs to the command, and a flag the command does not declare is a usage error (exit 2).
 - `nucleus-bootstrap` installs Nix and base deps only and never depends on apply; it may call apply via `--apply`/`-Apply` after deps exist.
 - Never filter or truncate `nucleus-apply` output: capture stdout and stderr, ignore the direnv dump at the end, and on non-zero exit read the last activation step instead of rerunning.
 - Nix is unavailable on Windows: keep Nix changes small and isolated, lean on CI.

@@ -1,7 +1,7 @@
 ---
 description: "Use when editing pyproject.toml, prek.toml, CI workflows, commitlint config, or dependency automation. Preserves UV-first tooling contracts and lockfile-safe workflows."
 name: "UV and Tooling Contracts"
-applyTo: "pyproject.toml, prek.toml, opencode.jsonc, .commitlintrc.mjs, .github/workflows/**/*.yml, .github/dependabot.yml"
+applyTo: "pyproject.toml, prek.toml, opencode.jsonc, .commitlintrc.mjs, .github/workflows/**/*.yml, .github/dependabot.yml, src/flake.nix, src/modules/lib/python-env.nix, src/modules/lib/script-tree.nix"
 ---
 
 # UV and Tooling Contracts
@@ -19,6 +19,7 @@ applyTo: "pyproject.toml, prek.toml, opencode.jsonc, .commitlintrc.mjs, .github/
     - `uv run --locked ty check`
     - `uv build`
 - Prefer `uv run --locked ...` for Python lint/format/test commands.
+- Python reaches the host through Nix, never through a second entry point: `mkNucleusApps` (`src/flake.nix`) registers each command once, and `writeNucleusShellApplication` builds `$out/bin/nucleus-<name>` from a one-line `exec python -c` body, an `$out/src` symlink to `src/modules/lib/script-tree.nix` carrying only the packages `pythonModules` names, and the `runtimeInputs` binaries. `src/modules/lib/python-env.nix` is the one interpreter environment those binaries share.
 - Keep commit-message conventions compatible with `.commitlintrc.mjs` (`@commitlint/config-conventional`).
 - When changing dependency config, ensure `uv.lock` stays in sync and `dependabot.yml` remains accurate.
 - Keep `opencode.jsonc` instruction/skill paths valid when moving directories.
