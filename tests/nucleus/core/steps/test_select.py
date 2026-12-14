@@ -62,7 +62,7 @@ def test_select_keeps_the_callers_order() -> None:
 
 
 def test_select_runs_a_repeated_id_once() -> None:
-    """A repeated id is one step, as ``validate_only_steps`` reported."""
+    """A repeated id is selected once, however many times it is named."""
     steps = (_step(1, "one"),)
 
     assert len(select(steps, ("one", "one"), key=lambda s: s.id, label="id")) == 1

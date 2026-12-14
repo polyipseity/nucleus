@@ -1,10 +1,8 @@
 """Recoverable deletion through the repository's safe-delete transport.
 
-The shell entry point deleted archives with ``rm`` and ``find -delete``. This
-command keeps the repository's rule instead: every removal goes through
-``safe-rm`` and, where it is absent, ``rip``, so a mistaken deletion stays
-recoverable. A host with neither is a provisioning defect and refuses to delete
-rather than reaching for ``rm``.
+Every removal goes through ``safe-rm`` and, where it is absent, ``rip``, so a
+mistaken deletion stays recoverable. A host with neither is a provisioning
+defect and refuses to delete rather than reaching for ``rm``.
 """
 
 import shutil

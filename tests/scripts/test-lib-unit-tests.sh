@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Unit tests for test-lib.sh (--skip-system-build removal and flag parsing).
-#
-# Verifies --skip-system-build is removed and step 04 runs without it.
+# Unit tests for test-lib.sh: flag parsing and usage text, the runner tally
+# contract and consumer hygiene, the safe-rm environment helper, and the
+# timing-bound assertion helpers.
 
 set -euo pipefail
 
