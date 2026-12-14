@@ -58,8 +58,9 @@ let
   };
   resolveValue = name: envVars.resolveValue name "MacBook";
   daemonEnv = lib.filterAttrs (_name: value: value != null) {
-    # WHY: launchd sets no HOME for a root daemon and lib.sh needs it for
-    # derive_nucleus_user_root(). Root's home on macOS is always /var/root.
+    # WHY: launchd sets no HOME for a root daemon and nucleus.core.roots.defaults
+    # reads it through Path.home() to resolve the USER root. Root's home on macOS
+    # is always /var/root.
     HOME = "/var/root";
     NIX_SSL_CERT_FILE = resolveValue "NIX_SSL_CERT_FILE";
     NUCLEUS_HOST = resolveValue "NUCLEUS_HOST";

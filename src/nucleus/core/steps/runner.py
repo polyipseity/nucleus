@@ -44,10 +44,11 @@ class Order(StrEnum):
 class Policy:
     """One command's dispatch policy, as the loop's knobs.
 
-    ``capture`` keeps each body's output for replay, ``progress`` writes the
-    heartbeat lines, ``fail_fast`` stops at the first failure, ``bound_return``
-    checks the wall clock after an in-process body returns, and ``scale_timeout``
-    applies the step's multiplier to the base deadline.
+    ``capture`` keeps each body's output for replay, ``progress`` writes a start
+    line and a finish line for each step, ``fail_fast`` stops at the first
+    failure, ``bound_return`` checks the wall clock after an in-process body
+    returns, and ``scale_timeout`` applies the step's multiplier to the base
+    deadline.
     """
 
     order: Order = Order.NUMBER

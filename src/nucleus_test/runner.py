@@ -54,7 +54,7 @@ __all__ = (
 """The reporter every line ``nucleus test`` writes carries."""
 REPORTER = Reporter("test", marker=False)
 
-"""The policy's fixed knobs: skip headers up front, number order, capture, heartbeat."""
+"""The policy's fixed knobs: skip headers up front, number order, capture, start and finish lines."""
 _POLICY = Policy(
     order=Order.NUMBER,
     headers=Headers.UPFRONT,

@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
-# Test framework library: sources step-runner.sh and sets test defaults.
+# Test framework library: the shared Nix runner, argument parsing, tally check,
+# preflight, and usage line a test suite sources.
 #
-# Guard against re-sourcing: step files source this independently, and a second
-# source would overwrite SCRIPT_DIR and REPO_ROOT.
+# Guard against re-sourcing: a second source would overwrite SCRIPT_DIR and
+# REPO_ROOT.
 [ -n "${_NUCLEUS_TEST_LIB_SOURCED-}" ] && return
 _NUCLEUS_TEST_LIB_SOURCED=1
 
-# WHY: relative to this file, so a standalone step file works without a
-# pre-set SCRIPT_DIR.
+# WHY: relative to this file, so a suite sourced from any directory works
+# without a pre-set SCRIPT_DIR.
 _self="${BASH_SOURCE[0]:-$0}"
 SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "$_self")" && pwd)
 
@@ -89,7 +90,6 @@ parse_args() {
         $_duplicate || ONLY_STEPS+=("$_id")
       done
       IFS="$_IFS_SAVE"
-      validate_only_steps
       shift
       ;;
     -*)
@@ -108,9 +108,6 @@ parse_args() {
     usage >&2
     exit 1
   fi
-
-  # check-suppress:suppression_doc: notice helper is optional when the freshness lib is not sourced by the caller
-  command -v warn_if_bundle_predates_tree >/dev/null 2>&1 && warn_if_bundle_predates_tree
 }
 
 # check_suite_tally -- the runner sees only the exit status, so a suite that

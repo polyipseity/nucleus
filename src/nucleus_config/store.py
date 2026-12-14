@@ -33,7 +33,7 @@ __all__ = (
 
 """The runtime configuration file, relative to ``$HOME``.
 
-WHY the conventional path and not ``<root>/config``: ``config.ps1``,
+WHY the conventional path and not ``<root>/config``: ``nucleus_config``,
 ``nucleus_apply.history``, the harness bridge scripts, and
 ``camilladsp-heartbeat`` all read this one path, and no managed symlink deploys
 it. Moving the file under the USER root needs a migration (an existing file

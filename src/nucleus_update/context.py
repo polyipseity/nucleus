@@ -1,9 +1,9 @@
 """Where ``nucleus update`` reads its host, roots, ages, and pinned paths.
 
-Every resolver here covers a value ``scripts/update.sh`` reads:
-``derive_repo_root``, the host name, ``merge_nix_config``, the release-age
-lookups, the flake-input pin, and the Ollama endpoint. ``export_environment``
-reproduces the one variable ``lib.sh`` exports and the verification probes read.
+Every resolver here covers a value ``nucleus update`` needs: ``derive_repo_root``,
+the host name, ``merge_nix_config``, the release-age lookups, the flake-input
+pin, and the Ollama endpoint. ``export_environment`` exports
+``NUCLEUS_USER_ROOT``, the one variable the verification probes read.
 """
 
 import hashlib
@@ -71,7 +71,7 @@ _NIX_CONFIG_MIN_FREE = "min-free = 0"
 """The ``<nixpkgs>`` path used when the flake-input eval yields nothing."""
 _PLACEHOLDER_NIXPKGS = "/nix/store/placeholder-nixpkgs"
 
-"""The eval installable the shell asked for; ``lib.sh``'s own spelling."""
+"""The installable this command evaluates for the flake-locked nixpkgs path."""
 _PIN_INSTALLABLE = "#{self.flakeInputs.nixpkgs.outPath}"
 
 """The threshold a missing or malformed release-age entry falls back to."""
@@ -101,7 +101,7 @@ def host_name() -> str:
 
 
 def user_root() -> Path:
-    """Return the USER data root ``lib.sh`` exports, honouring its override.
+    """Return the USER data root :func:`nucleus.core.roots.user_root` defines.
 
     WHY: every host's native root is already declared once in
     :mod:`nucleus.core.roots`; a second copy here would disagree with it the
@@ -114,13 +114,13 @@ def user_root() -> Path:
 
 
 def export_environment() -> None:
-    """Export ``NUCLEUS_USER_ROOT`` when unset, as sourcing ``lib.sh`` does."""
+    """Export ``NUCLEUS_USER_ROOT`` when unset, so every child resolves one root."""
     if _USER_ROOT_ENV not in os.environ:
         os.environ[_USER_ROOT_ENV] = str(user_root())
 
 
 def merge_nix_config(base: str = _NIX_CONFIG_BASE) -> str:
-    """Return ``NIX_CONFIG`` with automatic GC disabled, as ``merge_nix_config`` does."""
+    """Return ``NIX_CONFIG`` with automatic GC disabled."""
     current = os.environ.get("NIX_CONFIG")
     if current:
         return f"{current}\n{base}\n{_NIX_CONFIG_MIN_FREE}"

@@ -24,7 +24,10 @@ def wave(run_dir: Path) -> Path:
 
 
 def nix_config(inherited: str | None) -> str:
-    """Return ``merge_nix_config``'s output: the caller's config, the features, ``min-free``."""
+    """Return the config ``nucleus_bootstrap.posix.merge_nix_config`` builds.
+
+    The caller's own settings come first, then the features, then ``min-free``.
+    """
     if inherited:
         return f"{inherited}\n{_NIX_FEATURES}\nmin-free = 0"
     return f"{_NIX_FEATURES}\nmin-free = 0"

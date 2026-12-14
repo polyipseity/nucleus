@@ -30,7 +30,7 @@ _PESTER_QUERY = (
 
 @pytest.fixture(autouse=True)
 def _user_root(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
-    """Export a USER root, as sourcing lib.sh does for every real caller."""
+    """Export a USER root, as every real caller of the command has."""
     root = tmp_path / "user-root"
     root.mkdir()
     monkeypatch.setenv("NUCLEUS_USER_ROOT", str(root))

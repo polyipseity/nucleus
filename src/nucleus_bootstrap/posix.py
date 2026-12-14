@@ -103,7 +103,7 @@ def load_environment(pinned: versions.Versions) -> None:
 
 
 def merge_nix_config(base: str = _NIX_CONFIG_BASE) -> str:
-    """Return ``NIX_CONFIG`` with automatic GC disabled, as ``merge_nix_config`` does."""
+    """Return ``NIX_CONFIG`` with automatic GC disabled."""
     current = os.environ.get("NIX_CONFIG")
     if current:
         return f"{current}\n{base}\n{_NIX_CONFIG_MIN_FREE}"

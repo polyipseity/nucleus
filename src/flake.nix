@@ -959,7 +959,6 @@
           };
           nucleus-config = nucleusApp {
             name = "config";
-            # Windows entry point: scripts/config.ps1, a handover shim.
             # WHY the direct module call: a store tree carries no installed
             # distribution metadata for the entry-point lookup.
             pythonModules = [

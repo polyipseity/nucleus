@@ -16,7 +16,7 @@ from nucleus_gc import console
 """Public API of this module."""
 __all__ = ("remove",)
 
-"""The recoverable deletion transports, in the order ``lib.sh`` prefers them."""
+"""The recoverable deletion transports, in preference order."""
 _TRANSPORTS = ("safe-rm", "rip")
 
 
