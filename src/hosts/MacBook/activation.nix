@@ -98,13 +98,26 @@ let
     builtins.mapAttrs (_name: target: "${target}") (toolchainLinks.linkTargetsFor "MacBook")
   );
 
+  # The paths and values the extraActivation hook reads as one JSON document
+  # (D77); the Nix text stays a trampoline and the steps live in Python.
+  pathsJson = builtins.toJSON {
+    systemLogDir = config.nucleus.logging.systemLogDir;
+    systemLogDirs = systemLogDirs;
+    userLogDirs = userLogDirsWithReplicas;
+    chownLogDirs = chownLogDirs;
+    userLogDirSuffix = macBookUserLogDirSuffix;
+    appleSdkEnhanced = "${appleSdkEnhanced}";
+    toolchainLinkDir = toString (toolchainLinks.linkDirFor "MacBook");
+    toolchainTargetsJson = toolchainTargetsJson;
+  };
+  pathsJsonFile = pkgs.writeText "macbook-extra-activation-paths.json" pathsJson;
+
   # GUI apps that spawn() tools by name resolve via PATH without xcrun.
   appleSdkTools = import ../../modules/lib/apple-sdk-tools.nix { inherit pkgs; };
   symlinkFarmEntries = lib.concatStringsSep " " (
     lib.mapAttrsToList (name: target: "${target}->${name}") appleSdkTools.symlinkFarmTools
   );
 
-  nucleusRoots = import ../../modules/lib/nucleus-roots.nix { inherit lib pkgs; };
 in
 {
   power.sleep.computer = "never";
@@ -114,77 +127,14 @@ in
   # and setting it at all fails activation.
   # power.restartAfterPowerFailure = true;  # Keep the comment and keep it disabled.
 
+  # WHY extraActivation keeps its name and a single trampoline: nix-darwin only
+  # assembles its fixed activation-script list, and D100 moves the hook body to
+  # nucleus-apply's internal dispatch without changing the hook name or order.
+  # WHY the pre-homebrew steps stay in extraActivation: brew bundle validates the
+  # selected developer dir and aborts activation on failure, so xcode-select and
+  # the toolchain links must converge before nix-darwin's homebrew phase.
   system.activationScripts.extraActivation.text = ''
-    # ---- ensure-local-install-dirs -----------------------------------------------
-    # WHY: the source-built ntfs-3g consumes its fuse-t provider under /usr/local
-    # (lib/libfuse-t.dylib, include/fuse), so both parent directories are created
-    # here instead of relying on whatever installed the provider.
-    /bin/mkdir -p /usr/local/include /usr/local/lib
-
-    # ---- ensure-nucleus-roots ------------------------------------------------------
-    # The console user is unknown at eval time, so resolve it at activation time.
-    # check-suppress:suppression_doc: /dev/console may not exist; guards handle empty/root.
-    _console_user="$(/usr/bin/stat -f%Su /dev/console 2>/dev/null || true)"
-    if [ -n "$_console_user" ] && [ "$_console_user" != "root" ]; then
-      # check-suppress:suppression_doc: dscl may fail if the user record is missing; treat as absent.
-      _console_home="$(/usr/bin/dscl . -read "/Users/''${_console_user}" NFSHomeDirectory 2>/dev/null | /usr/bin/awk '{print $2}' || true)"
-      if [ -n "$_console_home" ]; then
-        ${nucleusRoots.mkNucleusRootSymlinks {
-          userHome = "$_console_home";
-          userName = "$_console_user";
-        }}
-        ${nucleusRoots.mkNucleusHub {
-          userHome = "$_console_home";
-          userName = "$_console_user";
-        }}
-      fi
-    fi
-
-    # WHY imperative: Home Manager orders activation alphabetically, not by
-    # dependency, so this must run after the root symlinks resolve.
-    "${nucleusApps.nucleus-logs}/bin/nucleus-logs" provision-tree \
-      "${config.nucleus.logging.systemLogDir}" \
-      "${builtins.toString systemLogDirs}" \
-      "${builtins.toString userLogDirsWithReplicas}" \
-      "${builtins.toString chownLogDirs}" \
-      "${macBookUserLogDirSuffix}"
-
-    # ---- configure-xcode-select (pre-homebrew) -----------------------------------
-    # WHY run before nix-darwin homebrew: brew bundle validates the selected developer
-    # dir (Xcode >= 27.0 on macOS 27), so the versioned apple-sdk-enhanced shim must be
-    # selected before homebrew activation runs.
-    /usr/bin/xcode-select --switch "${appleSdkEnhanced}"
-
-    # ---- converge-toolchain-links (pre-homebrew) ---------------------------------
-    # WHY run before nix-darwin homebrew: brew bundle aborts activation on failure, so a
-    # postActivation-only pass can leave the stable apple-sdk link (DEVELOPER_DIR/SDKROOT)
-    # behind the newly selected xcode-select dev dir. Converging here keeps them consistent
-    # for bundle-time consumers and on rerun recovery without masking brew/homebrew
-    # failures; converge-toolchain-links is idempotent and exits non-zero on real
-    # conflicts, and postActivation convergence remains the end-state pass.
-    "${nucleusApps.nucleus-utils}/bin/nucleus-utils" configs converge-toolchain-links \
-      "${toString (toolchainLinks.linkDirFor "MacBook")}" \
-      '${toolchainTargetsJson}'
-
-    # ---- provision-homebrew-gcc16 (pre-homebrew) ---------------------------------
-    # WHY Homebrew 7 compiler selection (clang, then gcc 8..16) rejects clang here because
-    # DevelopmentTools.clang_build_version is null (/usr/bin/clang aborts SIGABRT under the
-    # Nix-selected developer dir and Nix clang output is not an Apple build version), and
-    # locate() cannot resolve gcc-N via /usr/bin or xcrun (xcrun also aborts) when no CLT,
-    # real Xcode, or brewed gcc is installed. Providing $HOMEBREW_PREFIX/bin/gcc-16 as a
-    # symlink to the Nix gcc wrapper in the enhanced SDK makes locate("gcc-16") and
-    # gcc_version succeed, so formula build-env/compiler selection works for
-    # openai/tools/softnet without installing CLT, making a real Xcode the default dev
-    # dir, or running `brew install gcc`. Runs in extraActivation so it is in place before
-    # nix-darwin's homebrew activation/brew bundle phase.
-    _hb_gcc16="/opt/homebrew/bin/gcc-16"
-    _hb_gcc16_target="${appleSdkEnhanced}/usr/bin/gcc"
-    /bin/mkdir -p /opt/homebrew/bin
-    if [ -e "$_hb_gcc16" ] && [ ! -L "$_hb_gcc16" ]; then
-      echo "activation: refusing to replace non-symlink $_hb_gcc16; expected Homebrew-locatable gcc-16 symlink to $_hb_gcc16_target" >&2
-      exit 1
-    fi
-    /bin/ln -sfn "$_hb_gcc16_target" "$_hb_gcc16"
+    exec "${nucleusApps.nucleus-apply}/bin/nucleus-apply" internal extraActivation "${pathsJsonFile}"
   '';
 
   # WHY lib.mkBefore: it puts these fragments ahead of the home-manager call

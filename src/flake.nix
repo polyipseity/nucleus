@@ -852,10 +852,20 @@
             pythonModules = [
               "nucleus"
               "nucleus_apply"
+              # WHY nucleus_cloud: nucleus_svc.daemons imports nucleus_cloud.main
+              # when nucleus_svc.cli loads.
+              "nucleus_cloud"
               # WHY nucleus_logs: the log health check rotates through the one
               # rotation owner, so apply and nucleus-logs cannot disagree about
               # an archive name.
               "nucleus_logs"
+              # WHY nucleus_svc: the apply gates and CA trust import nucleus_svc,
+              # and nucleus_utils.harness imports its console and context modules.
+              "nucleus_svc"
+              # WHY nucleus_utils: extraActivation converges the toolchain links
+              # through nucleus_utils.configs, and importing the package runs its
+              # cli imports too.
+              "nucleus_utils"
               # WHY nucleus_windows: post-apply converges Jellyfin through the
               # shared jellyfin_accounts and jellyfin_libraries modules.
               "nucleus_windows"

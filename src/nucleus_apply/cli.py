@@ -20,6 +20,7 @@ from nucleus import Invocation
 from nucleus.core import jsonio, output
 from nucleus.core.output import Level
 from nucleus_apply import (
+    activation,
     console,
     diagnostics,
     env,
@@ -169,6 +170,8 @@ def main(invocation: Invocation) -> int:
         # and the pre-flight's git assumptions do not hold there.
         if invocation.args[:1] == ("diagnostics",):
             return diagnostics.run(invocation.args[1:])
+        if invocation.args[:1] == ("internal",):
+            return _internal(invocation.args[1:])
         preflight.ensure_not_root()
         root = env.repository_root()
         os.environ["NUCLEUS_REPO_ROOT"] = str(root)
@@ -180,6 +183,14 @@ def main(invocation: Invocation) -> int:
         return error.code
     except _Interrupted as interruption:
         return interruption.status
+
+
+def _internal(arguments: Sequence[str]) -> int:
+    """Run one hidden activation hook from its paths document."""
+    if len(arguments) != 2:
+        console.error("internal requires <hook> <paths-json>")
+    hook, document = arguments
+    return activation.run(hook, Path(document))
 
 
 def _dispatch(invocation: Invocation) -> int:
