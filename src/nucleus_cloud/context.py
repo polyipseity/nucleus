@@ -160,7 +160,7 @@ def object_of(value: jsonio.JSON | None) -> Mapping[str, jsonio.JSON] | None:
 
 
 def _expand_home(template: str) -> Path:
-    """Return ``template`` with a leading ``~/`` expanded, as ``lib.sh`` does."""
+    """Return ``template`` with a leading ``~/`` expanded."""
     if template == "~":
         return home()
     if template.startswith("~/"):

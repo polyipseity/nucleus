@@ -156,22 +156,22 @@ def entry(main: Callable[[Sequence[str]], int], argv: Sequence[str]) -> int:
 
 
 def say(label: str, message: str) -> None:
-    """Write one stdout line in the prefix form ``lib.sh`` used."""
+    """Write one stdout line with its label."""
     print(f"{label}: {message}")
 
 
 def notice(label: str, message: str) -> None:
-    """Write one stdout notice line in the prefix form ``lib.sh`` used."""
+    """Write one stdout notice line with its label."""
     print(f"{label}: [notice] {message}")
 
 
 def warn(label: str, message: str) -> None:
-    """Write one stderr warning line in the prefix form ``lib.sh`` used."""
+    """Write one stderr warning line with its label."""
     print(f"{label}: warning: {message}", file=sys.stderr)
 
 
 def error(label: str, message: str) -> None:
-    """Write one stderr error line in the prefix form ``lib.sh`` used."""
+    """Write one stderr error line with its label."""
     print(f"{label}: error: {message}", file=sys.stderr)
 
 

@@ -27,7 +27,6 @@ Describe 'Assert-NucleusPowerShell (F2)' {
       # sourced libs/loaders/steps/common
       'src/scripts/lib/pwsh-guard.ps1',
       'src/scripts/lib/python-handover.ps1',
-      'src/scripts/lib/step-runner.ps1',
       'src/scripts/tests/test-lib.ps1'
     )
     # Shell templates carry the .ps1.in extension instead, so the sweep below

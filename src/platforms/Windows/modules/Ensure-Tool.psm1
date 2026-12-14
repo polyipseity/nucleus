@@ -6,9 +6,6 @@
     (command or PowerShell module) is available, and errors with an
     install hint if missing.
 
-    This is the Windows counterpart to require_command in
-    src/scripts/lib.sh.
-
     POLICY: This module MUST NOT accept an InstallCommand parameter. Preflight
     checks must fail hard on missing tools, not suggest ad-hoc installation.
     Provisioning and preflight are separate: bootstrap/apply installs tools;

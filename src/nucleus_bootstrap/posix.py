@@ -47,7 +47,7 @@ _PLACEHOLDER_SHA256 = "REPLACE_WITH_NIX_INSTALLER_SHA256"
 """The base Nix configuration ``merge_nix_config`` appends ``min-free = 0`` to."""
 _NIX_CONFIG_BASE = "experimental-features = nix-command flakes"
 
-"""The line that disables Nix automatic GC; see ``merge_nix_config`` in ``lib.sh``."""
+"""The line that disables Nix automatic GC."""
 _NIX_CONFIG_MIN_FREE = "min-free = 0"
 
 """The Nix path the installer expects the flake registry to resolve."""

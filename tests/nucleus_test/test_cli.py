@@ -95,17 +95,6 @@ def test_malformed_timeout_exits_two(
     )
 
 
-def test_malformed_progress_interval_is_refused(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """``NUCLEUS_STEP_PROGRESS_INTERVAL`` is validated where it always was."""
-    monkeypatch.setenv("NUCLEUS_STEP_PROGRESS_INTERVAL", "fast")
-    assert cli.main(_invocation()) == 2
-    assert "NUCLEUS_STEP_PROGRESS_INTERVAL must be whole seconds" in (
-        capsys.readouterr().err
-    )
-
-
 @pytest.mark.parametrize(("raw", "expected"), [("0", None), ("60", 60)])
 def test_timeout_reads_whole_seconds(
     monkeypatch: pytest.MonkeyPatch, raw: str, expected: int | None

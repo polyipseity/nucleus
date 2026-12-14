@@ -1,14 +1,12 @@
 #Requires -Version 7.4
 # Test-specific framework library (PowerShell).
-# Sources step-runner.ps1 and sets test-specific defaults.
+# Sets test-specific defaults for the suites that source it.
 
 Set-StrictMode -Version Latest
 
-. (Join-Path $FrameworkDir "step-runner.ps1")
-
-# WHY: tell the runspace which lib to dot-source so step actions can call the
-# Write-* helpers defined below.
-Set-StepLibPath -Path $MyInvocation.MyCommand.Path
+# WHY: derived from this file so sourcing the library does not depend on a
+# runner having exported the checkout first.
+$RepoRoot = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $PSScriptRoot))
 
 $script:FAIL_FAST = $true
 $script:usageAction = {
@@ -97,7 +95,16 @@ function Read-Argument {
         break
       }
       '^--only-steps=(.*)$' {
-        $script:OnlySteps = @(Get-StepSelection -Value $Matches[1])
+        $script:OnlySteps = @()
+        $value = $Matches[1]
+        if ($value) {
+          foreach ($id in $value -split ',') {
+            $id = $id.Trim()
+            if ($id -and $script:OnlySteps -notcontains $id) {
+              $script:OnlySteps += $id
+            }
+          }
+        }
         break
       }
       '^-.*' {

@@ -4,11 +4,6 @@ The surface is the one the POSIX shell runner published, including its exit
 codes: a caller mistake or a failed step exits 1, and a malformed
 ``NUCLEUS_STEP_TIMEOUT`` exits 2. The usage text is byte-identical to what that
 runner printed, because the command must not change what a caller reads.
-
-``NUCLEUS_STEP_PROGRESS_INTERVAL`` is still validated so a bad value fails where
-it always did. Its heartbeat line is not emitted: the shell polled a work queue
-every quarter second, and this runner starts one step at a time in this process,
-so there is no queue to report on.
 """
 
 import os
@@ -59,9 +54,6 @@ _DEFAULT_TIMEOUT = 600
 
 """The environment variable that overrides the base per-step deadline."""
 _TIMEOUT_ENV = "NUCLEUS_STEP_TIMEOUT"
-
-"""The environment variable that sets the progress heartbeat interval."""
-_PROGRESS_ENV = "NUCLEUS_STEP_PROGRESS_INTERVAL"
 
 
 @dataclass(frozen=True, slots=True)
@@ -238,11 +230,6 @@ def _timeout() -> int | None:
     return None if seconds == 0 else seconds
 
 
-def _progress_interval() -> int:
-    """Return the progress heartbeat interval, refusing a value the shell refused."""
-    return _whole_seconds(_PROGRESS_ENV, 15)
-
-
 def _run(
     steps: tuple[Step[RunContext], ...],
     chosen: tuple[Step[RunContext], ...],
@@ -250,7 +237,6 @@ def _run(
     paint: Palette,
 ) -> int:
     """Prepare the run, dispatch the selected steps, and report the verdict."""
-    _progress_interval()
     timeout = _timeout()
     runner.preflight(steps, chosen, explicit=options.only is not None)
     repo_root = repo.repository_root()
