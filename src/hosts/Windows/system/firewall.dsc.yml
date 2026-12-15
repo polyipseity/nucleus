@@ -1,11 +1,14 @@
 ---
 # WinGet DSC v3 - firewall enable/disable
-$schema: https://aka.ms/configuration-dsc-schema/0.2
-properties:
-  configurationVersion: 0.2.0
-  resources:
-    - resource: Microsoft.Windows.Settings/Firewall
-      directives:
-        description: Enable firewall parity with macOS and NixOS host hardening so baseline inbound filtering remains active
-      settings:
-        IsEnabled: true
+$schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
+resources:
+  - name: enableFirewallParityWithMacos
+    type: Microsoft.Windows/WindowsPowerShell
+    metadata:
+      description: Enable firewall parity with macOS and NixOS host hardening so baseline inbound filtering remains active
+    properties:
+      resources:
+        - name: enableFirewallParityWithMacosResource
+          type: Microsoft.Windows.Settings/Firewall
+          properties:
+            IsEnabled: true

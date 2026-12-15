@@ -5,85 +5,98 @@
 # the PowerShell Sync-* modules resolve dynamic config, generate wrapper scripts
 # and restart services. Tasks whose arguments are computed at runtime (CamillaDSP
 # wrapper, per-mount Cloud Drive tasks) stay in PowerShell for that reason.
-$schema: https://aka.ms/configuration-dsc-schema/0.2
-properties:
-  configurationVersion: 0.2.0
-  resources:
-    - resource: Microsoft.Windows.Settings/TaskScheduler
-      directives:
-        description: >-
-          CamillaGUI web backend — starts camillagui_backend.exe at logon with
-          the user's config.yml. The config symlink is deployed by
-          Invoke-CamillaGUISetup.
-      settings:
-        TaskPath: \nucleus\
-        TaskName: NucleusCamillaGUI
-        TaskDescriptionLiteral: CamillaGUI web backend for CamillaDSP
-        Action: |
-          $RepoRoot = $env:NUCLEUS_REPO_ROOT
-          $CamillaGUIBin = Join-Path $HOME ".local\bin\camillagui_backend\camillagui_backend.exe"
-          $ConfigPath = Join-Path $HOME ".config\camillagui-backend\config.yml"
-          $LogDir = Join-Path $env:LOCALAPPDATA "nucleus\log\camillagui-backend"
-          New-Item -Path $LogDir -ItemType Directory -Force -ErrorAction SilentlyContinue
-          $StdoutLog = Join-Path $LogDir "stdout.log"
-          $StderrLog = Join-Path $LogDir "stderr.log"
-          & pwsh.exe -WindowStyle Hidden -NoLogo -ExecutionPolicy Bypass -NoProfile -Command "& '$CamillaGUIBin' -c '$ConfigPath' 1>> '$StdoutLog' 2>> '$StderrLog'"
-        Trigger: AtLogOn
-        Enabled: true
-        RunWithHighestPrivileges: false
-        RunOnlyWhenNetworkAvailable: false
-        RunOnlyIfLoggedOn: true
+$schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
+resources:
+  - name: camillaguiWebBackendStartsCamillaguiBackend
+    type: Microsoft.Windows/WindowsPowerShell
+    metadata:
+      description: >-
+        CamillaGUI web backend — starts camillagui_backend.exe at logon with
+        the user's config.yml. The config symlink is deployed by
+        Invoke-CamillaGUISetup.
+    properties:
+      resources:
+        - name: camillaguiWebBackendStartsCamillaguiBackendResource
+          type: Microsoft.Windows.Settings/TaskScheduler
+          properties:
+            TaskPath: \nucleus\
+            TaskName: NucleusCamillaGUI
+            TaskDescriptionLiteral: CamillaGUI web backend for CamillaDSP
+            Action: |
+              $RepoRoot = $env:NUCLEUS_REPO_ROOT
+              $CamillaGUIBin = Join-Path $HOME ".local\bin\camillagui_backend\camillagui_backend.exe"
+              $ConfigPath = Join-Path $HOME ".config\camillagui-backend\config.yml"
+              $LogDir = Join-Path $env:LOCALAPPDATA "nucleus\log\camillagui-backend"
+              New-Item -Path $LogDir -ItemType Directory -Force -ErrorAction SilentlyContinue
+              $StdoutLog = Join-Path $LogDir "stdout.log"
+              $StderrLog = Join-Path $LogDir "stderr.log"
+              & pwsh.exe -WindowStyle Hidden -NoLogo -ExecutionPolicy Bypass -NoProfile -Command "& '$CamillaGUIBin' -c '$ConfigPath' 1>> '$StdoutLog' 2>> '$StderrLog'"
+            Trigger: AtLogOn
+            Enabled: true
+            RunWithHighestPrivileges: false
+            RunOnlyWhenNetworkAvailable: false
+            RunOnlyIfLoggedOn: true
 
-    - resource: Microsoft.Windows.Settings/TaskScheduler
-      directives:
-        description: >-
-          Discord Rich Presence tray app — starts discord-music-rpc at logon.
-          Config symlink is deployed by nucleus-apply.
-      settings:
-        TaskPath: \nucleus\
-        TaskName: NucleusDiscordMusicRPC
-        TaskDescriptionLiteral: Discord Music Rich Presence tray app
-        Action: |
-          $LogDir = Join-Path $env:LOCALAPPDATA "nucleus\log\discord-music-rpc"
-          New-Item -Path $LogDir -ItemType Directory -Force -ErrorAction SilentlyContinue
-          $StdoutLog = Join-Path $LogDir "stdout.log"
-          $StderrLog = Join-Path $LogDir "stderr.log"
-          $Cmd = Get-Command -Name "discord-music-rpc" -ErrorAction SilentlyContinue
-          if ($Cmd) {
-            & pwsh.exe -WindowStyle Hidden -NoLogo -ExecutionPolicy Bypass -NoProfile -Command "& '$($Cmd.Source)' 1>> '$StdoutLog' 2>> '$StderrLog'"
-          }
-        Trigger: AtLogOn
-        Enabled: true
-        RunWithHighestPrivileges: false
-        RunOnlyWhenNetworkAvailable: false
-        RunOnlyIfLoggedOn: true
+  - name: discordRichPresenceTrayAppStarts
+    type: Microsoft.Windows/WindowsPowerShell
+    metadata:
+      description: >-
+        Discord Rich Presence tray app — starts discord-music-rpc at logon.
+        Config symlink is deployed by nucleus-apply.
+    properties:
+      resources:
+        - name: discordRichPresenceTrayAppStartsResource
+          type: Microsoft.Windows.Settings/TaskScheduler
+          properties:
+            TaskPath: \nucleus\
+            TaskName: NucleusDiscordMusicRPC
+            TaskDescriptionLiteral: Discord Music Rich Presence tray app
+            Action: |
+              $LogDir = Join-Path $env:LOCALAPPDATA "nucleus\log\discord-music-rpc"
+              New-Item -Path $LogDir -ItemType Directory -Force -ErrorAction SilentlyContinue
+              $StdoutLog = Join-Path $LogDir "stdout.log"
+              $StderrLog = Join-Path $LogDir "stderr.log"
+              $Cmd = Get-Command -Name "discord-music-rpc" -ErrorAction SilentlyContinue
+              if ($Cmd) {
+                & pwsh.exe -WindowStyle Hidden -NoLogo -ExecutionPolicy Bypass -NoProfile -Command "& '$($Cmd.Source)' 1>> '$StdoutLog' 2>> '$StderrLog'"
+              }
+            Trigger: AtLogOn
+            Enabled: true
+            RunWithHighestPrivileges: false
+            RunOnlyWhenNetworkAvailable: false
+            RunOnlyIfLoggedOn: true
 
-    - resource: Microsoft.Windows.Settings/TaskScheduler
-      directives:
-        description: >-
-          Daily replica sync fallback at 12:00 — runs `nucleus cloud sync`
-          through the checkout's Python handover as a backstop for missed
-          post-apply runs.
-      settings:
-        TaskPath: \nucleus\
-        TaskName: NucleusReplicaSyncDaily
-        TaskDescriptionLiteral: Daily nucleus replica fallback sync
-        Action: |
-          $RepoRoot = $env:NUCLEUS_REPO_ROOT
-          if (-not $RepoRoot) {
-            Write-Output "replica-sync: NUCLEUS_REPO_ROOT not set; run via nucleus-apply"
-            exit 1
-          }
-          $Handover = Join-Path $RepoRoot "src\scripts\lib\python-handover.ps1"
-          if (-not (Test-Path $Handover)) {
-            Write-Output "replica-sync: python handover not found at '$Handover'"
-            exit 1
-          }
-          & pwsh.exe -NoLogo -ExecutionPolicy Bypass -Command ". '$Handover'; Invoke-NucleusPythonHandover -Command 'cloud' -Module 'nucleus_cloud' -RepoRoot '$RepoRoot' -Arguments @('sync')"
-        Trigger: Daily
-        AtTime: 12:00
-        DaysInterval: 1
-        Enabled: true
-        RunWithHighestPrivileges: false
-        RunOnlyWhenNetworkAvailable: false
-        RunOnlyIfLoggedOn: true
+  - name: dailyReplicaSyncFallbackAt12
+    type: Microsoft.Windows/WindowsPowerShell
+    metadata:
+      description: >-
+        Daily replica sync fallback at 12:00 — runs `nucleus cloud sync`
+        through the checkout's Python handover as a backstop for missed
+        post-apply runs.
+    properties:
+      resources:
+        - name: dailyReplicaSyncFallbackAt12Resource
+          type: Microsoft.Windows.Settings/TaskScheduler
+          properties:
+            TaskPath: \nucleus\
+            TaskName: NucleusReplicaSyncDaily
+            TaskDescriptionLiteral: Daily nucleus replica fallback sync
+            Action: |
+              $RepoRoot = $env:NUCLEUS_REPO_ROOT
+              if (-not $RepoRoot) {
+                Write-Output "replica-sync: NUCLEUS_REPO_ROOT not set; run via nucleus-apply"
+                exit 1
+              }
+              $Handover = Join-Path $RepoRoot "src\scripts\lib\python-handover.ps1"
+              if (-not (Test-Path $Handover)) {
+                Write-Output "replica-sync: python handover not found at '$Handover'"
+                exit 1
+              }
+              & pwsh.exe -NoLogo -ExecutionPolicy Bypass -Command ". '$Handover'; Invoke-NucleusPythonHandover -Command 'cloud' -Module 'nucleus_cloud' -RepoRoot '$RepoRoot' -Arguments @('sync')"
+            Trigger: Daily
+            AtTime: 12:00
+            DaysInterval: 1
+            Enabled: true
+            RunWithHighestPrivileges: false
+            RunOnlyWhenNetworkAvailable: false
+            RunOnlyIfLoggedOn: true

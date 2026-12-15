@@ -2,810 +2,906 @@
 # WinGet DSC v3 - system-level package baseline for Windows host
 # ref: https://learn.microsoft.com/windows/package-manager/winget/ -- WinGet package manager documentation
 # ref: https://github.com/microsoft/winget-pkgs -- WinGet package manifest repository; source of truth for package ID validity
-$schema: https://aka.ms/configuration-dsc-schema/0.2
-properties:
-  configurationVersion: 0.2.0
-  resources:
-    - resource: Microsoft.WinGet.Client/Package
-      directives:
-        description: Ensure 7-Zip is installed with CLI PATH integration and shell extensions for cross-host archive handling parity with macOS (Keka) and NixOS (File Roller + Ark)
-      settings:
-        id: 7zip.7zip
-        source: winget
-
-    - resource: Microsoft.WinGet.Client/Package
-      directives:
-        description: Ensure WhatsApp Beta is installed to mirror the macOS beta-channel application baseline; Microsoft Store currently exposes only generated ID `9NBDXK71NK08` (no stable named alias)
-      settings:
-        id: 9NBDXK71NK08
-        source: msstore
-
-    - resource: Microsoft.WinGet.Client/Package
-      directives:
-        description: >-
-          rv R project package manager for Windows; POSIX workflow is handled by T18.
-      settings:
-        id: A2-Ai.rv
-        source: winget
-
-    - resource: Microsoft.WinGet.Client/Package
-      directives:
-        description: Ensure zoxide is installed for cross-host shell navigation parity with macOS and NixOS
-      settings:
-        id: ajeetdsouza.zoxide
-        source: winget
-
-    - resource: Microsoft.WinGet.Client/Package
-      directives:
-        description: Ensure opencode is installed for cross-host agent tooling parity with macOS and NixOS
-      settings:
-        id: Anomaly.OpenCode
-        source: winget
-
-    - resource: Microsoft.WinGet.Client/Package
-      directives:
-        description: Ensure Claude Code is installed for cross-host AI coding agent CLI parity with macOS (Homebrew cask claude-code) and NixOS (nixpkgs claude-code)
-      settings:
-        id: Anthropic.ClaudeCode
-        source: winget
-
-    - resource: Microsoft.WinGet.Client/Package
-      directives:
-        description: Ensure Ruff is installed for cross-host Python lint/format CLI parity with macOS and NixOS
-      settings:
-        id: astral-sh.ruff
-        source: winget
-
-    - resource: Microsoft.WinGet.Client/Package
-      directives:
-        description: Ensure ty is installed for cross-host Python type-check/LSP CLI parity with macOS and NixOS
-      settings:
-        id: astral-sh.ty
-        source: winget
-
-    - resource: Microsoft.WinGet.Client/Package
-      directives:
-        description: Ensure uv is installed for cross-host Python workflow parity with macOS and NixOS
-      settings:
-        id: astral-sh.uv
-        source: winget
-
-    - resource: Microsoft.WinGet.Client/Package
-      directives:
-        description: >-
-          Ensure Audacity is installed for cross-host audio editing parity with
-          macOS (Homebrew cask) and NixOS (nixpkgs).
-      settings:
-        id: Audacity.Audacity
-        source: winget
-
-    - resource: Microsoft.WinGet.Client/Package
-      directives:
-        description: >-
-          Blender — 3D creation suite for modelling, animation, rendering, and video
-          editing. Cross-platform parity with macOS (Homebrew cask) and NixOS (nixpkgs).
-      settings:
-        id: BlenderFoundation.Blender
-        source: winget
-
-    - resource: Microsoft.WinGet.Client/Package
-      directives:
-        description: Ensure ripgrep is installed for cross-host search tooling parity with macOS and NixOS
-      settings:
-        id: BurntSushi.ripgrep
-        source: winget
-
-    - resource: Microsoft.WinGet.Client/Package
-      directives:
-        description: Ensure Caddy is installed as the host-local HTTPS reverse proxy used for Jellyfin and other managed service TLS ingress
-      settings:
-        id: CaddyServer.Caddy
-        source: winget
-
-    - resource: Microsoft.WinGet.Client/Package
-      directives:
-        description: Ensure Clink is installed for cmd.exe command-line editing and to support safe-delete Lua interception hooks
-      settings:
-        id: chrisant996.Clink
-        source: winget
-
-    - resource: Microsoft.WinGet.Client/Package
-      directives:
-        description: Ensure bottom is installed for cross-host terminal monitoring parity with macOS and NixOS
-      settings:
-        id: Clement.bottom
-        source: winget
-
-    - resource: Microsoft.WinGet.Client/Package
-      directives:
-        description: >-
-          Ensure Deno is installed for cross-host JavaScript and TypeScript
-          runtime parity with macOS and NixOS. Deno is also provisioned because
-          yt-dlp has no official bun support for its JavaScript challenge
-          solving; bun remains the default JavaScript runtime for everything else.
-      settings:
-        id: DenoLand.Deno
-        source: winget
-
-    - resource: Microsoft.WinGet.Client/Package
-      directives:
-        description: Ensure JetBrains Mono Nerd Font is installed as the open-source terminal monospace + icon baseline for Windows font parity with POSIX hosts
-      settings:
-        id: DEVCOM.JetBrainsMonoNerdFont
-        source: winget
-
-    - resource: Microsoft.WinGet.Client/Package
-      directives:
-        description: Ensure direnv is installed for cross-host per-directory environment parity with macOS and NixOS
-      settings:
-        id: direnv.direnv
-        source: winget
-
-    - resource: Microsoft.WinGet.Client/Package
-      directives:
-        description: Ensure Discord Canary is installed to match the macOS canary-channel declaration
-      settings:
-        id: Discord.Discord.Canary
-        source: winget
-
-    - resource: Microsoft.WinGet.Client/Package
-      directives:
-        description: >-
-          Docker Desktop supplies the daemon and CLI the Hermes gateway uses on
-          Windows; macOS keeps OrbStack and NixOS runs the system daemon.
-      settings:
-        id: Docker.DockerDesktop
-        source: winget
-
-    - resource: Microsoft.WinGet.Client/Package
-      directives:
-        description: >-
-          Eclipse Temurin JDK 25 (latest LTS) — cross-platform parity with macOS
-          (Homebrew cask openjdk@25) and NixOS (nixpkgs jdk floating LTS alias).
-          Enabled by default via the single-source overlap enable flag.
-      settings:
-        id: EclipseAdoptium.Temurin.25.JDK
-        source: winget
-
-    - resource: Microsoft.WinGet.Client/Package
-      directives:
-        description: Ensure eza is installed for cross-host shell listing parity with macOS and NixOS
-      settings:
-        id: eza-community.eza
-        source: winget
-
-    - resource: PSDscResources/Script
-      id: FontAwesomeInstall
-      directives:
-        description: >-
-          Install Font Awesome 7 Free OTF fonts (Regular, Solid, Brands) from
-          GitHub releases for Typst CV icon glyphs; no WinGet package exists
-          for Font Awesome, so we download and install directly; matches
-          pkgs.font-awesome on POSIX hosts
-      settings:
-        GetScript: |
-          return @{ Result = if (Test-Path "$env:WINDIR\Fonts\Font Awesome 7 Free-Solid-900.otf") { "Present" } else { "Absent" } }
-        TestScript: |
-          return Test-Path "$env:WINDIR\Fonts\Font Awesome 7 Free-Solid-900.otf"
-        SetScript: |
-          $zipUrl = "https://github.com/FortAwesome/Font-Awesome/releases/download/7.3.1/fontawesome-free-7.3.1-desktop.zip"
-          $zipPath = Join-Path $env:TEMP "fontawesome-free-desktop.zip"
-          $extractPath = Join-Path $env:TEMP "fontawesome-extract"
-          Invoke-WebRequest -Uri $zipUrl -OutFile $zipPath
-          Expand-Archive -Path $zipPath -DestinationPath $extractPath -Force
-          $otfDir = Join-Path $extractPath "fontawesome-free-7.3.1-desktop" "otfs"
-          Get-ChildItem -Path $otfDir -Filter "*.otf" | ForEach-Object {
-            Copy-Item $_.FullName "$env:WINDIR\Fonts" -Force
-            New-ItemProperty -Path "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts" -Name $_.Name -Value $_.Name -PropertyType String -Force
-          }
-          Remove-Item $zipPath -Force -ErrorAction SilentlyContinue
-          Remove-Item $extractPath -Recurse -Force -ErrorAction SilentlyContinue
-
-    - resource: Microsoft.WinGet.Client/Package
-      directives:
-        description: >-
-          GIMP — raster image editor. Cross-platform parity with macOS (Homebrew cask)
-          and NixOS (nixpkgs).
-      settings:
-        id: GIMP.GIMP
-        source: winget
-
-    - resource: Microsoft.WinGet.Client/Package
-      id: GitInstall
-      directives:
-        description: Ensure Git is installed (includes gitk for cross-host Git history browser parity with macOS and NixOS)
-      settings:
-        id: Git.Git
-        source: winget
-
-    - resource: Microsoft.WinGet.Client/Package
-      id: GithubCliInstall
-      directives:
-        description: Ensure GitHub CLI is installed for cross-host Git repository management parity with macOS and NixOS
-      settings:
-        id: GitHub.cli
-        source: winget
-
-    - resource: Microsoft.WinGet.Client/Package
-      id: GitLfsInstall
-      directives:
-        description: Ensure Git LFS is installed so cloned LFS repositories materialize their large files on Windows as they do on macOS and NixOS
-      settings:
-        id: GitHub.GitLFS
-        source: winget
-
-    - resource: Microsoft.WinGet.Client/Package
-      directives:
-        description: Ensure standalone GnuPG is installed (lightweight, no GUI)
-      settings:
-        id: GnuPG.GnuPG
-        source: winget
-
-    - resource: Microsoft.WinGet.Client/Package
-      directives:
-        description: Ensure Chrome is installed
-      settings:
-        id: Google.Chrome
-        source: winget
-
-    - resource: Microsoft.WinGet.Client/Package
-      directives:
-        description: Ensure Chrome Canary is installed to mirror the macOS canary-channel browser declaration
-      settings:
-        id: Google.Chrome.Canary
-        source: winget
-
-    - resource: Microsoft.WinGet.Client/Package
-      directives:
-        description: Ensure Chrome Remote Desktop Host is installed to mirror the macOS remote-access host declaration
-      settings:
-        id: Google.ChromeRemoteDesktopHost
-        source: winget
-
-    - resource: Microsoft.WinGet.Client/Package
-      directives:
-        description: Ensure Google Platform Tools (adb, fastboot) is installed for Android VM configuration
-      settings:
-        id: Google.PlatformTools
-        source: winget
-
-    - resource: Microsoft.WinGet.Client/Package
-      directives:
-        description: Ensure FFmpeg is installed for cross-host multimedia processing and transcoding parity with macOS and NixOS; GPL build from gyan.dev includes comprehensive open-source codec support (x264, x265, AAC, Opus, and others)
-      settings:
-        id: Gyan.FFmpeg
-        source: winget
-
-    - resource: Microsoft.WinGet.Client/Package
-      directives:
-        description: >-
-          Ensure HashiCorp Packer is installed for automated VM image building
-          (scripts\VM-build.ps1; cross-host parity with pkgs.packer on macOS/NixOS).
-      settings:
-        id: Hashicorp.Packer
-        source: winget
-
-    - resource: Microsoft.WinGet.Client/Package
-      directives:
-        description: >-
-          Ensure HashiCorp Vagrant is installed for VM development environments,
-          cross-host parity with pkgs.vagrant on MacBook and NixOS.
-      settings:
-        id: Hashicorp.Vagrant
-        source: winget
-
-    - resource: Microsoft.WinGet.Client/Package
-      directives:
-        description: >-
-          QtPass — Qt GUI frontend for gopass/pass. Parity with NixOS (nixpkgs qtpass);
-          macOS excluded because the Homebrew cask fails Gatekeeper checks.
-      settings:
-        id: IJHack.QtPass
-        source: winget
-
-    - resource: Microsoft.WinGet.Client/Package
-      directives:
-        description: Ensure ImageMagick is installed for cross-host image conversion and processing parity with macOS and NixOS (`convert`, `magick`)
-      settings:
-        id: ImageMagick.ImageMagick
-        source: winget
-
-    - resource: Microsoft.WinGet.Client/Package
-      directives:
-        description: Ensure prek is installed for cross-host pre-commit hook manager parity with macOS and NixOS
-      settings:
-        id: j178.Prek
-        source: winget
-
-    - resource: Microsoft.WinGet.Client/Package
-      directives:
-        description: >-
-          Ensure Jellyfin Server is installed for cross-host media-server parity
-          with the macOS launchd agent and Linux systemd user service. WinGet
-          package ID verified from microsoft/winget-pkgs manifests:
-          https://github.com/microsoft/winget-pkgs/tree/master/manifests/j/Jellyfin/Server
-      settings:
-        id: Jellyfin.Server
-        source: winget
-
-    - resource: Microsoft.WinGet.Client/Package
-      directives:
-        description: Ensure jq is installed for cross-host JSON tooling parity with macOS and NixOS
-      settings:
-        id: jqlang.jq
-        source: winget
-
-    - resource: Microsoft.WinGet.Client/Package
-      directives:
-        description: Ensure fzf is installed for cross-host fuzzy finder parity with macOS and NixOS
-      settings:
-        id: junegunn.fzf
-        source: winget
-
-    - resource: Microsoft.WinGet.Client/Package
-      directives:
-        description: >-
-          Krita — digital painting and illustration editor. Cross-platform parity with
-          macOS (Homebrew cask) and NixOS (nixpkgs).
-      settings:
-        id: KDE.Krita
-        source: winget
-
-    - resource: Microsoft.WinGet.Client/Package
-      directives:
-        description: Ensure ShellCheck is installed for cross-host shell script linting parity with macOS and NixOS
-      settings:
-        id: koalaman.shellcheck
-        source: winget
-
-    - resource: Microsoft.WinGet.Client/Package
-      directives:
-        description: Ensure LLVM/Clang is installed so clang and lld are available for cross-host native build parity with macOS and NixOS
-      settings:
-        id: LLVM.LLVM
-        source: winget
-
-    - resource: Microsoft.WinGet.Client/Package
-      directives:
-        description: Ensure the Shotcut video editor is installed to match the macOS Homebrew cask and NixOS nixpkgs declarations, so the editor is available on Windows
-      settings:
-        id: Meltytech.Shotcut
-        source: winget
-
-    - resource: Microsoft.WinGet.Client/Package
-      directives:
-        description: Ensure .NET 6 runtime is installed for EIDE/runtime parity with macOS and NixOS
-      settings:
-        id: Microsoft.DotNet.Runtime.6
-        source: winget
-
-    - resource: Microsoft.WinGet.Client/Package
-      directives:
-        description: Ensure PowerShell (`pwsh`) is installed for cross-host shell and script parity with macOS and NixOS
-      settings:
-        id: Microsoft.PowerShell
-        source: winget
-
-    - resource: Microsoft.WinGet.Client/Package
-      directives:
-        description: Ensure Microsoft PowerToys is installed for Windows productivity tooling; Raycast (`9PFXXSHC64H3`) is intentionally not used on Windows and Rectangle is macOS-specific
-      settings:
-        id: Microsoft.PowerToys
-        source: winget
-
-    - resource: Microsoft.WinGet.Client/Package
-      directives:
-        description: Ensure Visual Studio Code is installed
-      settings:
-        id: Microsoft.VisualStudioCode
-        source: winget
-
-    - resource: Microsoft.WinGet.Client/Package
-      directives:
-        description: Ensure Visual Studio Code Insiders is installed to match the dual-channel editor baseline declared for macOS and NixOS
-      settings:
-        id: Microsoft.VisualStudioCode.Insiders
-        source: winget
-
-    - resource: Microsoft.WinGet.Client/Package
-      directives:
-        description: >-
-          Windows Terminal Preview — preferred over stable per repository policy
-          (preview/beta channels are favoured when available).  Provides "Open in
-          Windows Terminal" context menu option in Explorer for cross-platform parity
-          with macOS (Terminal/iTerm) and NixOS (GNOME Terminal/Konsole).
-      settings:
-        id: Microsoft.WindowsTerminal.Preview
-        source: winget
-
-    - resource: Microsoft.WinGet.Client/Package
-      directives:
-        description: Ensure yq is installed for YAML/JSON processing in check and activation scripts (parity with nixpkgs yq-go)
-      settings:
-        id: MikeFarah.yq
-        source: winget
-
-    - resource: Microsoft.WinGet.Client/Package
-      directives:
-        description: Ensure sccache is installed for Rust/C/C++ compiler caching (cross-host parity with pkgs.sccache on macOS and NixOS)
-      settings:
-        id: Mozilla.sccache
-        source: winget
-
-    - resource: Microsoft.WinGet.Client/Package
-      directives:
-        description: >-
-          Ensure MusicBrainz Picard is installed for cross-host tagging workflow
-          parity with macOS (Homebrew cask musicbrainz-picard) and NixOS
-          (nixpkgs picard). WinGet does not expose a preview/beta channel for
-          Picard, so stable is used by policy exception.
-      settings:
-        id: MusicBrainz.Picard
-        source: winget
-
-    - resource: Microsoft.WinGet.Client/Package
-      directives:
-        description: Ensure shfmt is installed for cross-host shell formatting parity with macOS and NixOS
-      settings:
-        id: mvdan.shfmt
-        source: winget
-
-    - resource: Microsoft.WinGet.Client/Package
-      directives:
-        description: Ensure Neovim is installed to mirror the default-editor baseline declared on macOS and NixOS
-      settings:
-        id: Neovim.Neovim
-        source: winget
-
-    - resource: Microsoft.WinGet.Client/Package
-      directives:
-        description: Ensure Obsidian is installed to mirror the macOS GUI package declaration
-      settings:
-        id: Obsidian.Obsidian
-        source: winget
-
-    - resource: Microsoft.WinGet.Client/Package
-      directives:
-        description: >-
-          OBS Studio (stable) — cross-platform parity with macOS (Homebrew cask obs)
-          and NixOS (nixpkgs obs-studio). Gated by the single-source overlap enable
-          flag; excluded at apply time unless managedPackages."obs-studio".enable
-          is true for Windows.
-      settings:
-        id: OBSProject.OBSStudio
-        source: winget
-
-    - resource: Microsoft.WinGet.Client/Package
-      directives:
-        description: Ensure ExifTool is installed to provide metadata read/write CLI for cross-host parity with macOS and NixOS
-      settings:
-        id: OliverBetz.ExifTool
-        source: winget
-
-    - resource: Microsoft.WinGet.Client/Package
-      directives:
-        description: >-
-          Ensure Ollama is installed as the local LLM inference backend for
-          cross-host AI parity with macOS (launchd user agent) and NixOS
-          (system services.ollama unit).  The WinGet installer registers Ollama
-          as a background service that starts at user login and binds to
-          127.0.0.1:11434 by default.
-      settings:
-        id: Ollama.Ollama
-        source: winget
-
-    - resource: Microsoft.WinGet.Client/Package
-      id: BunInstall
-      directives:
-        description: >-
-          Ensure Bun is installed as the global JS runtime and package manager; provides
-          `bun` CLI for running JS ecosystem tools and `bun install -g` for global package
-          installs (for example pi-coding-agent).  Bun fills the last tier of the install
-          hierarchy (winget > scoop > cargo binstall > cargo > bun > uv) for JS-only tools absent from
-          all higher tiers.
-      settings:
-        id: Oven-sh.Bun
-        source: winget
-
-    - resource: Microsoft.WinGet.Client/Package
-      directives:
-        description: Ensure Parsec is installed to mirror the macOS low-latency remote-desktop package declaration
-      settings:
-        id: Parsec.Parsec
-        source: winget
-
-    - resource: Microsoft.WinGet.Client/Package
-      directives:
-        description: >-
-          Quarto CLI for technical publishing; POSIX uses nixpkgs quarto.
-      settings:
-        id: Posit.Quarto
-        source: winget
-
-    - resource: Microsoft.WinGet.Client/Package
-      directives:
-        description: Ensure PostgreSQL is installed as the local loopback database for cross-service persistence, matching the NixOS postgresql service and macOS local postgres daemon
-      settings:
-        id: PostgreSQL.PostgreSQL.18
-        source: winget
-
-    - resource: Microsoft.WinGet.Client/Package
-      directives:
-        description: Ensure Python 3.13 is installed for cross-host Python interpreter parity with macOS and NixOS (pkgs.python3)
-      settings:
-        id: Python.Python.3.13
-        source: winget
-
-    - resource: Microsoft.WinGet.Client/Package
-      directives:
-        description: >-
-          Czkawka CLI — duplicate file finder CLI. Cross-platform parity with
-          nixpkgs pkgs.czkawka (provides czkawka_cli, czkawka_gui, krokiet)
-          on POSIX hosts. Paired with qarmin.krokiet for GUI parity.
-      settings:
-        id: qarmin.czkawka.cli
-        source: winget
-
-    - resource: Microsoft.WinGet.Client/Package
-      directives:
-        description: >-
-          Krokiet — Slint GUI frontend of Czkawka. Provides duplicate file
-          finding with a modern Rust UI. Cross-platform parity with the
-          krokiet binary bundled inside nixpkgs pkgs.czkawka on POSIX hosts.
-      settings:
-        id: qarmin.krokiet
-        source: winget
-
-    - resource: Microsoft.WinGet.Client/Package
-      directives:
-        description: Ensure rclone is installed as the cross-platform cloud storage sync and mount tool for cloud drive parity with macOS and NixOS
-      settings:
-        id: Rclone.Rclone
-        source: winget
-
-    - resource: Microsoft.WinGet.Client/Package
-      directives:
-        description: Ensure Redis is installed as the local loopback in-memory data store for cross-service coordination and caching, matching the NixOS nucleus-redis server
-      settings:
-        id: Redis.Redis
-        source: winget
-
-    - resource: Microsoft.WinGet.Client/Package
-      directives:
-        description: Ensure actionlint is installed for cross-host GitHub Actions workflow lint parity with macOS and NixOS
-      settings:
-        id: rhysd.actionlint
-        source: winget
-
-    - resource: Microsoft.WinGet.Client/Package
-      directives:
-        description: Ensure RimSort is installed as the RimWorld mod manager for mod management parity with macOS and NixOS
-      settings:
-        id: RimSort.RimSort
-        source: winget
-
-    - resource: Microsoft.WinGet.Client/Package
-      directives:
-        description: >-
-          R 4.6.1 runtime for Windows; POSIX uses a nixpkgs R.withPackages carrier.
-      settings:
-        id: RProject.R
-        source: winget
-
-    - resource: Microsoft.WinGet.Client/Package
-      directives:
-        description: Ensure rustup is installed for cross-host Rust toolchain parity with macOS and NixOS
-      settings:
-        id: Rustlang.Rustup
-        source: winget
-
-    - resource: Microsoft.WinGet.Client/Package
-      directives:
-        description: Ensure rumdl is installed for cross-host Markdown lint and formatting parity with macOS and NixOS
-      settings:
-        id: rvben.rumdl
-        source: winget
-
-    - resource: PSDscResources/Script
-      id: ScoopInstall
-      directives:
-        description: >-
-          Bootstrap the Scoop user-space package manager from a commit-pinned,
-          SHA256-checked installer, because winget-pkgs carries no Scoop
-          manifest; Git is required for bucket management, hence dependsOn.
-      settings:
-        GetScript: |
-          $scoopDir = Join-Path $env:USERPROFILE 'scoop'
-          return @{ Result = if (Test-Path (Join-Path $scoopDir 'shims\scoop.cmd')) { 'Present' } else { 'Absent' } }
-        TestScript: |
-          $scoopDir = Join-Path $env:USERPROFILE 'scoop'
-          return Test-Path (Join-Path $scoopDir 'shims\scoop.cmd')
-        SetScript: |
-          $url = 'https://raw.githubusercontent.com/ScoopInstaller/Install/1e2f334083d609986d8c8bc9e31ae8e87c39fab4/install.ps1'
-          # WHY: commit-pinned URL already fixes the bytes; the hash catches a tampered download path. Bump both together.
-          $sha = '94f983b190438311e006b957db7c8422709e0ba62a6c2ac04e278164108f2512'
-          $tmp = Join-Path $env:TEMP 'nucleus-scoop-install.ps1'
-          Invoke-WebRequest -Uri $url -OutFile $tmp
-          $actual = (Get-FileHash -Path $tmp -Algorithm SHA256).Hash.ToLowerInvariant()
-          if ($actual -ne $sha) {
-            Remove-Item $tmp -Force -ErrorAction SilentlyContinue
-            throw "scoop installer hash mismatch: expected $sha, got $actual"
-          }
-          # WHY -RunAsAdmin: the pinned installer denies an elevated session without it, and nucleus-apply always elevates.
-          # WHY -ScoopDir: it pins the directory the TestScript asserts, which is the path Get-NucleusScoopShimsDir owns; the installer would otherwise use its own default.
-          $scoopDir = Join-Path $env:USERPROFILE 'scoop'
-          & powershell -NoProfile -ExecutionPolicy Bypass -File $tmp -RunAsAdmin -ScoopDir $scoopDir
-          if ($LASTEXITCODE -ne 0) {
-            Remove-Item $tmp -Force -ErrorAction SilentlyContinue
-            throw "scoop installer exited with code $LASTEXITCODE"
-          }
-          Remove-Item $tmp -Force -ErrorAction SilentlyContinue
-      dependsOn:
-        - GitInstall
-
-    - resource: Microsoft.WinGet.Client/Package
-      directives:
-        description: Ensure SOPS is installed
-      settings:
-        id: SecretsOPerationS.SOPS
-        source: winget
-
-    - resource: Microsoft.WinGet.Client/Package
-      directives:
-        description: Ensure bat is installed for cross-host shell utility parity with macOS and NixOS
-      settings:
-        id: sharkdp.bat
-        source: winget
-
-    - resource: Microsoft.WinGet.Client/Package
-      directives:
-        description: Ensure fd is installed for cross-host file search parity with macOS and NixOS
-      settings:
-        id: sharkdp.fd
-        source: winget
-
-    - resource: Microsoft.WinGet.Client/Package
-      directives:
-        description: Ensure PulseView (sigrok logic-analyzer GUI) is installed for cross-host logic-analyzer parity with nixpkgs pulseview on macOS and NixOS; no Homebrew cask carries it
-      settings:
-        id: Sigrok.PulseView
-        source: winget
-
-    - resource: Microsoft.WinGet.Client/Package
-      directives:
-        description: Ensure SQLite is installed for command-line database access
-      settings:
-        id: SQLite.SQLite
-        source: winget
-
-    - resource: Microsoft.WinGet.Client/Package
-      directives:
-        description: Ensure Starship is installed for cross-shell prompt parity with macOS and NixOS
-      settings:
-        id: Starship.Starship
-        source: winget
-
-    - resource: Microsoft.WinGet.Client/Package
-      directives:
-        description: Ensure Stirling PDF desktop is installed for PDF editing; the three carriers are not version-aligned (Homebrew cask, nixpkgs and WinGet ship different releases). This is the desktop build, which starts its own local server only while the app runs, so nothing listens at boot
-      settings:
-        id: StirlingTools.StirlingPDF
-        source: winget
-
-    - resource: Microsoft.WinGet.Client/Package
-      directives:
-        description: Ensure pinact is installed for cross-host GitHub Actions pin auditing parity with macOS and NixOS
-      settings:
-        id: suzuki-shunsuke.pinact
-        source: winget
-
-    - resource: Microsoft.WinGet.Client/Package
-      directives:
-        description: Ensure taplo is installed for cross-host TOML formatting parity with macOS and NixOS
-      settings:
-        id: tamasfe.taplo
-        source: winget
-
-    - resource: Microsoft.WinGet.Client/Package
-      directives:
-        description: Ensure Telegram Desktop Beta is installed to mirror the macOS beta-channel messaging baseline
-      settings:
-        id: Telegram.TelegramDesktop.Beta
-        source: winget
-
-    - resource: Microsoft.WinGet.Client/Package
-      directives:
-        description: Ensure WeChat is installed for cross-host messaging parity with macOS (Homebrew cask wechat) and NixOS (nixpkgs wechat-uos)
-      settings:
-        id: Tencent.WeChat.Universal
-        source: winget
-
-    - resource: Microsoft.WinGet.Client/Package
-      directives:
-        description: >-
-          LibreOffice — open-source office suite. Cross-platform parity with macOS
-          (Homebrew cask) and NixOS (nixpkgs).
-      settings:
-        id: TheDocumentFoundation.LibreOffice
-        source: winget
-
-    - resource: Microsoft.WinGet.Client/Package
-      directives:
-        description: >-
-          Ensure Typst is installed as the command-line document-composition
-          compiler for cross-host parity with macOS and NixOS (pkgs.typst);
-          pairs with the Tinymist language server managed by VS Code extension
-          sync on all platforms.
-      settings:
-        id: Typst.Typst
-        source: winget
-
-    - resource: Microsoft.WinGet.Client/Package
-      directives:
-        description: >-
-          Steam — game distribution and launcher platform. Cross-platform parity with
-          macOS (Homebrew steam cask) and NixOS (programs.steam.enable). No Steam
-          beta/preview channel is available via WinGet; stable release only per
-          repository channel policy exception.
-      settings:
-        id: Valve.Steam
-        source: winget
-
-    - resource: Microsoft.WinGet.Client/Package
-      directives:
-        description: Ensure VLC media player is installed to mirror the macOS GUI package declaration
-      settings:
-        id: VideoLAN.VLC
-        source: winget
-
-    - resource: Microsoft.WinGet.Client/Package
-      directives:
-        description: Ensure dos2unix is installed for cross-platform text file line-ending conversion (DOS/Unix/Mac) parity with macOS (pkgs.dos2unix) and NixOS (pkgs.dos2unix)
-      settings:
-        id: waterlan.dos2unix
-        source: winget
-
-    - resource: Microsoft.WinGet.Client/Package
-      directives:
-        description: >-
-          Ensure PowerSession is installed as the asciinema-compatible terminal
-          session recorder for Windows (ConPTY-based). Provides `PowerSession.exe`
-          for recording terminal sessions to .cast format and converting to plain
-          text for LLM ingestion. Cross-platform parity with pkgs.asciinema on
-          NixOS and macOS.
-      settings:
-        id: Watfaq.PowerSession
-        source: winget
-
-    - resource: Microsoft.WinGet.Client/Package
-      directives:
-        description: Ensure WinFsp (FUSE for Windows) is installed as a prerequisite for rclone mount on Windows; required for any cloud drive mount operation
-      settings:
-        id: WinFsp.WinFsp
-        source: winget
-
-    - resource: Microsoft.WinGet.Client/Package
-      directives:
-        description: >-
-          Ensure yt-dlp is installed for cross-host media download parity with
-          macOS and NixOS. It relies on the provisioned ffmpeg and Deno tools
-          for muxing and JavaScript challenge solving.
-      settings:
-        id: yt-dlp.yt-dlp
-        source: winget
-
-    - resource: Microsoft.WinGet.Client/Package
-      directives:
-        description: Ensure zizmor is installed for cross-host GitHub Actions security auditing parity with macOS and NixOS
-      settings:
-        id: zizmor.zizmor
-        source: winget
-
-    - resource: Microsoft.WinGet.Client/Package
-      directives:
-        description: >-
-          Zoom — video conferencing client. Cross-platform parity with macOS (Homebrew
-          cask) and NixOS (nixpkgs zoom-us).
-      settings:
-        id: Zoom.Zoom
-        source: winget
+$schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
+resources:
+  - name: ensure7ZipIsInstalled
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: Ensure 7-Zip is installed with CLI PATH integration and shell extensions for cross-host archive handling parity with macOS (Keka) and NixOS (File Roller + Ark)
+    properties:
+      id: 7zip.7zip
+      source: winget
+
+  - name: ensureWhatsappBetaIsInstalled
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: Ensure WhatsApp Beta is installed to mirror the macOS beta-channel application baseline; Microsoft Store currently exposes only generated ID `9NBDXK71NK08` (no stable named alias)
+    properties:
+      id: 9NBDXK71NK08
+      source: msstore
+
+  - name: rvRProjectPackageManager
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: >-
+        rv R project package manager for Windows; POSIX workflow is handled by T18.
+    properties:
+      id: A2-Ai.rv
+      source: winget
+
+  - name: ensureZoxideIsInstalledForCross
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: Ensure zoxide is installed for cross-host shell navigation parity with macOS and NixOS
+    properties:
+      id: ajeetdsouza.zoxide
+      source: winget
+
+  - name: ensureOpencodeIsInstalledForCross
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: Ensure opencode is installed for cross-host agent tooling parity with macOS and NixOS
+    properties:
+      id: Anomaly.OpenCode
+      source: winget
+
+  - name: ensureClaudeCodeIsInstalled
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: Ensure Claude Code is installed for cross-host AI coding agent CLI parity with macOS (Homebrew cask claude-code) and NixOS (nixpkgs claude-code)
+    properties:
+      id: Anthropic.ClaudeCode
+      source: winget
+
+  - name: ensureRuffIsInstalledForCross
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: Ensure Ruff is installed for cross-host Python lint/format CLI parity with macOS and NixOS
+    properties:
+      id: astral-sh.ruff
+      source: winget
+
+  - name: ensureTyIsInstalledForCross
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: Ensure ty is installed for cross-host Python type-check/LSP CLI parity with macOS and NixOS
+    properties:
+      id: astral-sh.ty
+      source: winget
+
+  - name: ensureUvIsInstalledForCross
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: Ensure uv is installed for cross-host Python workflow parity with macOS and NixOS
+    properties:
+      id: astral-sh.uv
+      source: winget
+
+  - name: ensureAudacityIsInstalledForCross
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: >-
+        Ensure Audacity is installed for cross-host audio editing parity with
+        macOS (Homebrew cask) and NixOS (nixpkgs).
+    properties:
+      id: Audacity.Audacity
+      source: winget
+
+  - name: blender3dCreationSuiteForModelling
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: >-
+        Blender — 3D creation suite for modelling, animation, rendering, and video
+        editing. Cross-platform parity with macOS (Homebrew cask) and NixOS (nixpkgs).
+    properties:
+      id: BlenderFoundation.Blender
+      source: winget
+
+  - name: ensureRipgrepIsInstalledForCross
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: Ensure ripgrep is installed for cross-host search tooling parity with macOS and NixOS
+    properties:
+      id: BurntSushi.ripgrep
+      source: winget
+
+  - name: ensureCaddyIsInstalled
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: Ensure Caddy is installed as the host-local HTTPS reverse proxy used for Jellyfin and other managed service TLS ingress
+    properties:
+      id: CaddyServer.Caddy
+      source: winget
+
+  - name: ensureClinkIsInstalledForCmd
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: Ensure Clink is installed for cmd.exe command-line editing and to support safe-delete Lua interception hooks
+    properties:
+      id: chrisant996.Clink
+      source: winget
+
+  - name: ensureBottomIsInstalledForCross
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: Ensure bottom is installed for cross-host terminal monitoring parity with macOS and NixOS
+    properties:
+      id: Clement.bottom
+      source: winget
+
+  - name: ensureDenoIsInstalledForCross
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: >-
+        Ensure Deno is installed for cross-host JavaScript and TypeScript
+        runtime parity with macOS and NixOS. Deno is also provisioned because
+        yt-dlp has no official bun support for its JavaScript challenge
+        solving; bun remains the default JavaScript runtime for everything else.
+    properties:
+      id: DenoLand.Deno
+      source: winget
+
+  - name: ensureJetbrainsMonoNerdFont
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: Ensure JetBrains Mono Nerd Font is installed as the open-source terminal monospace + icon baseline for Windows font parity with POSIX hosts
+    properties:
+      id: DEVCOM.JetBrainsMonoNerdFont
+      source: winget
+
+  - name: ensureDirenvIsInstalledForCross
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: Ensure direnv is installed for cross-host per-directory environment parity with macOS and NixOS
+    properties:
+      id: direnv.direnv
+      source: winget
+
+  - name: ensureDiscordCanaryIsInstalled
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: Ensure Discord Canary is installed to match the macOS canary-channel declaration
+    properties:
+      id: Discord.Discord.Canary
+      source: winget
+
+  - name: dockerDesktopSuppliesTheDaemon
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: >-
+        Docker Desktop supplies the daemon and CLI the Hermes gateway uses on
+        Windows; macOS keeps OrbStack and NixOS runs the system daemon.
+    properties:
+      id: Docker.DockerDesktop
+      source: winget
+
+  - name: eclipseTemurinJdk25LatestLts
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: >-
+        Eclipse Temurin JDK 25 (latest LTS) — cross-platform parity with macOS
+        (Homebrew cask openjdk@25) and NixOS (nixpkgs jdk floating LTS alias).
+        Enabled by default via the single-source overlap enable flag.
+    properties:
+      id: EclipseAdoptium.Temurin.25.JDK
+      source: winget
+
+  - name: ensureEzaIsInstalledForCross
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: Ensure eza is installed for cross-host shell listing parity with macOS and NixOS
+    properties:
+      id: eza-community.eza
+      source: winget
+
+  - name: FontAwesomeInstall
+    type: Microsoft.Windows/WindowsPowerShell
+    metadata:
+      description: >-
+        Install Font Awesome 7 Free OTF fonts (Regular, Solid, Brands) from
+        GitHub releases for Typst CV icon glyphs; no WinGet package exists
+        for Font Awesome, so we download and install directly; matches
+        pkgs.font-awesome on POSIX hosts
+    properties:
+      resources:
+        - name: FontAwesomeInstallResource
+          type: PSDscResources/Script
+          properties:
+            GetScript: |
+              return @{ Result = if (Test-Path "$env:WINDIR\Fonts\Font Awesome 7 Free-Solid-900.otf") { "Present" } else { "Absent" } }
+            TestScript: |
+              return Test-Path "$env:WINDIR\Fonts\Font Awesome 7 Free-Solid-900.otf"
+            SetScript: |
+              $zipUrl = "https://github.com/FortAwesome/Font-Awesome/releases/download/7.3.1/fontawesome-free-7.3.1-desktop.zip"
+              $zipPath = Join-Path $env:TEMP "fontawesome-free-desktop.zip"
+              $extractPath = Join-Path $env:TEMP "fontawesome-extract"
+              Invoke-WebRequest -Uri $zipUrl -OutFile $zipPath
+              Expand-Archive -Path $zipPath -DestinationPath $extractPath -Force
+              $otfDir = Join-Path $extractPath "fontawesome-free-7.3.1-desktop" "otfs"
+              Get-ChildItem -Path $otfDir -Filter "*.otf" | ForEach-Object {
+                Copy-Item $_.FullName "$env:WINDIR\Fonts" -Force
+                New-ItemProperty -Path "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts" -Name $_.Name -Value $_.Name -PropertyType String -Force
+              }
+              Remove-Item $zipPath -Force -ErrorAction SilentlyContinue
+              Remove-Item $extractPath -Recurse -Force -ErrorAction SilentlyContinue
+
+  - name: gimpRasterImageEditorCrossPlatform
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: >-
+        GIMP — raster image editor. Cross-platform parity with macOS (Homebrew cask)
+        and NixOS (nixpkgs).
+    properties:
+      id: GIMP.GIMP
+      source: winget
+
+  - name: GitInstall
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: Ensure Git is installed (includes gitk for cross-host Git history browser parity with macOS and NixOS)
+    properties:
+      id: Git.Git
+      source: winget
+
+  - name: GithubCliInstall
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: Ensure GitHub CLI is installed for cross-host Git repository management parity with macOS and NixOS
+    properties:
+      id: GitHub.cli
+      source: winget
+
+  - name: GitLfsInstall
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: Ensure Git LFS is installed so cloned LFS repositories materialize their large files on Windows as they do on macOS and NixOS
+    properties:
+      id: GitHub.GitLFS
+      source: winget
+
+  - name: ensureStandaloneGnupgIsInstalledLightweight
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: Ensure standalone GnuPG is installed (lightweight, no GUI)
+    properties:
+      id: GnuPG.GnuPG
+      source: winget
+
+  - name: ensureChromeIsInstalled
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: Ensure Chrome is installed
+    properties:
+      id: Google.Chrome
+      source: winget
+
+  - name: ensureChromeCanaryIsInstalled
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: Ensure Chrome Canary is installed to mirror the macOS canary-channel browser declaration
+    properties:
+      id: Google.Chrome.Canary
+      source: winget
+
+  - name: ensureChromeRemoteDesktopHost
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: Ensure Chrome Remote Desktop Host is installed to mirror the macOS remote-access host declaration
+    properties:
+      id: Google.ChromeRemoteDesktopHost
+      source: winget
+
+  - name: ensureGooglePlatformToolsAdbFastboot
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: Ensure Google Platform Tools (adb, fastboot) is installed for Android VM configuration
+    properties:
+      id: Google.PlatformTools
+      source: winget
+
+  - name: ensureFfmpegIsInstalledForCross
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: Ensure FFmpeg is installed for cross-host multimedia processing and transcoding parity with macOS and NixOS; GPL build from gyan.dev includes comprehensive open-source codec support (x264, x265, AAC, Opus, and others)
+    properties:
+      id: Gyan.FFmpeg
+      source: winget
+
+  - name: ensureHashicorpPackerIsInstalled
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: >-
+        Ensure HashiCorp Packer is installed for automated VM image building
+        (scripts\VM-build.ps1; cross-host parity with pkgs.packer on macOS/NixOS).
+    properties:
+      id: Hashicorp.Packer
+      source: winget
+
+  - name: ensureHashicorpVagrantIsInstalled
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: >-
+        Ensure HashiCorp Vagrant is installed for VM development environments,
+        cross-host parity with pkgs.vagrant on MacBook and NixOS.
+    properties:
+      id: Hashicorp.Vagrant
+      source: winget
+
+  - name: qtpassQtGuiFrontendForGopass
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: >-
+        QtPass — Qt GUI frontend for gopass/pass. Parity with NixOS (nixpkgs qtpass);
+        macOS excluded because the Homebrew cask fails Gatekeeper checks.
+    properties:
+      id: IJHack.QtPass
+      source: winget
+
+  - name: ensureImagemagickIsInstalledForCross
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: Ensure ImageMagick is installed for cross-host image conversion and processing parity with macOS and NixOS (`convert`, `magick`)
+    properties:
+      id: ImageMagick.ImageMagick
+      source: winget
+
+  - name: ensurePrekIsInstalledForCross
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: Ensure prek is installed for cross-host pre-commit hook manager parity with macOS and NixOS
+    properties:
+      id: j178.Prek
+      source: winget
+
+  - name: ensureJellyfinServerIsInstalled
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: >-
+        Ensure Jellyfin Server is installed for cross-host media-server parity
+        with the macOS launchd agent and Linux systemd user service. WinGet
+        package ID verified from microsoft/winget-pkgs manifests:
+        https://github.com/microsoft/winget-pkgs/tree/master/manifests/j/Jellyfin/Server
+    properties:
+      id: Jellyfin.Server
+      source: winget
+
+  - name: ensureJqIsInstalledForCross
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: Ensure jq is installed for cross-host JSON tooling parity with macOS and NixOS
+    properties:
+      id: jqlang.jq
+      source: winget
+
+  - name: ensureFzfIsInstalledForCross
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: Ensure fzf is installed for cross-host fuzzy finder parity with macOS and NixOS
+    properties:
+      id: junegunn.fzf
+      source: winget
+
+  - name: kritaDigitalPaintingAndIllustrationEditor
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: >-
+        Krita — digital painting and illustration editor. Cross-platform parity with
+        macOS (Homebrew cask) and NixOS (nixpkgs).
+    properties:
+      id: KDE.Krita
+      source: winget
+
+  - name: ensureShellcheckIsInstalledForCross
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: Ensure ShellCheck is installed for cross-host shell script linting parity with macOS and NixOS
+    properties:
+      id: koalaman.shellcheck
+      source: winget
+
+  - name: ensureLlvmClangIsInstalled
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: Ensure LLVM/Clang is installed so clang and lld are available for cross-host native build parity with macOS and NixOS
+    properties:
+      id: LLVM.LLVM
+      source: winget
+
+  - name: ensureTheShotcutVideoEditor
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: Ensure the Shotcut video editor is installed to match the macOS Homebrew cask and NixOS nixpkgs declarations, so the editor is available on Windows
+    properties:
+      id: Meltytech.Shotcut
+      source: winget
+
+  - name: ensureNet6RuntimeIsInstalled
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: Ensure .NET 6 runtime is installed for EIDE/runtime parity with macOS and NixOS
+    properties:
+      id: Microsoft.DotNet.Runtime.6
+      source: winget
+
+  - name: ensurePowershellPwshIsInstalled
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: Ensure PowerShell (`pwsh`) is installed for cross-host shell and script parity with macOS and NixOS
+    properties:
+      id: Microsoft.PowerShell
+      source: winget
+
+  - name: ensureMicrosoftPowertoysIsInstalled
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: Ensure Microsoft PowerToys is installed for Windows productivity tooling; Raycast (`9PFXXSHC64H3`) is intentionally not used on Windows and Rectangle is macOS-specific
+    properties:
+      id: Microsoft.PowerToys
+      source: winget
+
+  - name: ensureVisualStudioCodeIsInstalled
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: Ensure Visual Studio Code is installed
+    properties:
+      id: Microsoft.VisualStudioCode
+      source: winget
+
+  - name: ensureVisualStudioCodeInsiders
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: Ensure Visual Studio Code Insiders is installed to match the dual-channel editor baseline declared for macOS and NixOS
+    properties:
+      id: Microsoft.VisualStudioCode.Insiders
+      source: winget
+
+  - name: windowsTerminalPreviewPreferredOverStable
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: >-
+        Windows Terminal Preview — preferred over stable per repository policy
+        (preview/beta channels are favoured when available).  Provides "Open in
+        Windows Terminal" context menu option in Explorer for cross-platform parity
+        with macOS (Terminal/iTerm) and NixOS (GNOME Terminal/Konsole).
+    properties:
+      id: Microsoft.WindowsTerminal.Preview
+      source: winget
+
+  - name: ensureYqIsInstalledForYaml
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: Ensure yq is installed for YAML/JSON processing in check and activation scripts (parity with nixpkgs yq-go)
+    properties:
+      id: MikeFarah.yq
+      source: winget
+
+  - name: ensureSccacheIsInstalledForRust
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: Ensure sccache is installed for Rust/C/C++ compiler caching (cross-host parity with pkgs.sccache on macOS and NixOS)
+    properties:
+      id: Mozilla.sccache
+      source: winget
+
+  - name: ensureMusicbrainzPicardIsInstalled
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: >-
+        Ensure MusicBrainz Picard is installed for cross-host tagging workflow
+        parity with macOS (Homebrew cask musicbrainz-picard) and NixOS
+        (nixpkgs picard). WinGet does not expose a preview/beta channel for
+        Picard, so stable is used by policy exception.
+    properties:
+      id: MusicBrainz.Picard
+      source: winget
+
+  - name: ensureShfmtIsInstalledForCross
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: Ensure shfmt is installed for cross-host shell formatting parity with macOS and NixOS
+    properties:
+      id: mvdan.shfmt
+      source: winget
+
+  - name: ensureNeovimIsInstalledToMirror
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: Ensure Neovim is installed to mirror the default-editor baseline declared on macOS and NixOS
+    properties:
+      id: Neovim.Neovim
+      source: winget
+
+  - name: ensureObsidianIsInstalledToMirror
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: Ensure Obsidian is installed to mirror the macOS GUI package declaration
+    properties:
+      id: Obsidian.Obsidian
+      source: winget
+
+  - name: obsStudioStableCrossPlatformParity
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: >-
+        OBS Studio (stable) — cross-platform parity with macOS (Homebrew cask obs)
+        and NixOS (nixpkgs obs-studio). Gated by the single-source overlap enable
+        flag; excluded at apply time unless managedPackages."obs-studio".enable
+        is true for Windows.
+    properties:
+      id: OBSProject.OBSStudio
+      source: winget
+
+  - name: ensureExiftoolIsInstalledToProvide
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: Ensure ExifTool is installed to provide metadata read/write CLI for cross-host parity with macOS and NixOS
+    properties:
+      id: OliverBetz.ExifTool
+      source: winget
+
+  - name: ensureOllamaIsInstalled
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: >-
+        Ensure Ollama is installed as the local LLM inference backend for
+        cross-host AI parity with macOS (launchd user agent) and NixOS
+        (system services.ollama unit).  The WinGet installer registers Ollama
+        as a background service that starts at user login and binds to
+        127.0.0.1:11434 by default.
+    properties:
+      id: Ollama.Ollama
+      source: winget
+
+  - name: BunInstall
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: >-
+        Ensure Bun is installed as the global JS runtime and package manager; provides
+        `bun` CLI for running JS ecosystem tools and `bun install -g` for global package
+        installs (for example pi-coding-agent).  Bun fills the last tier of the install
+        hierarchy (winget > scoop > cargo binstall > cargo > bun > uv) for JS-only tools absent from
+        all higher tiers.
+    properties:
+      id: Oven-sh.Bun
+      source: winget
+
+  - name: ensureParsecIsInstalledToMirror
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: Ensure Parsec is installed to mirror the macOS low-latency remote-desktop package declaration
+    properties:
+      id: Parsec.Parsec
+      source: winget
+
+  - name: quartoCliForTechnicalPublishingPosix
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: >-
+        Quarto CLI for technical publishing; POSIX uses nixpkgs quarto.
+    properties:
+      id: Posit.Quarto
+      source: winget
+
+  - name: ensurePostgresqlIsInstalled
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: Ensure PostgreSQL is installed as the local loopback database for cross-service persistence, matching the NixOS postgresql service and macOS local postgres daemon
+    properties:
+      id: PostgreSQL.PostgreSQL.18
+      source: winget
+
+  - name: ensurePython313IsInstalled
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: Ensure Python 3.13 is installed for cross-host Python interpreter parity with macOS and NixOS (pkgs.python3)
+    properties:
+      id: Python.Python.3.13
+      source: winget
+
+  - name: czkawkaCliDuplicateFileFinderCli
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: >-
+        Czkawka CLI — duplicate file finder CLI. Cross-platform parity with
+        nixpkgs pkgs.czkawka (provides czkawka_cli, czkawka_gui, krokiet)
+        on POSIX hosts. Paired with qarmin.krokiet for GUI parity.
+    properties:
+      id: qarmin.czkawka.cli
+      source: winget
+
+  - name: krokietSlintGuiFrontendOfCzkawka
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: >-
+        Krokiet — Slint GUI frontend of Czkawka. Provides duplicate file
+        finding with a modern Rust UI. Cross-platform parity with the
+        krokiet binary bundled inside nixpkgs pkgs.czkawka on POSIX hosts.
+    properties:
+      id: qarmin.krokiet
+      source: winget
+
+  - name: ensureRcloneIsInstalled
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: Ensure rclone is installed as the cross-platform cloud storage sync and mount tool for cloud drive parity with macOS and NixOS
+    properties:
+      id: Rclone.Rclone
+      source: winget
+
+  - name: ensureRedisIsInstalled
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: Ensure Redis is installed as the local loopback in-memory data store for cross-service coordination and caching, matching the NixOS nucleus-redis server
+    properties:
+      id: Redis.Redis
+      source: winget
+
+  - name: ensureActionlintIsInstalledForCross
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: Ensure actionlint is installed for cross-host GitHub Actions workflow lint parity with macOS and NixOS
+    properties:
+      id: rhysd.actionlint
+      source: winget
+
+  - name: ensureRimsortIsInstalled
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: Ensure RimSort is installed as the RimWorld mod manager for mod management parity with macOS and NixOS
+    properties:
+      id: RimSort.RimSort
+      source: winget
+
+  - name: r461Runtime
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: >-
+        R 4.6.1 runtime for Windows; POSIX uses a nixpkgs R.withPackages carrier.
+    properties:
+      id: RProject.R
+      source: winget
+
+  - name: ensureRustupIsInstalledForCross
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: Ensure rustup is installed for cross-host Rust toolchain parity with macOS and NixOS
+    properties:
+      id: Rustlang.Rustup
+      source: winget
+
+  - name: ensureRumdlIsInstalledForCross
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: Ensure rumdl is installed for cross-host Markdown lint and formatting parity with macOS and NixOS
+    properties:
+      id: rvben.rumdl
+      source: winget
+
+  - name: ScoopInstall
+    type: Microsoft.Windows/WindowsPowerShell
+    metadata:
+      description: >-
+        Bootstrap the Scoop user-space package manager from a commit-pinned,
+        SHA256-checked installer, because winget-pkgs carries no Scoop
+        manifest; Git is required for bucket management, hence dependsOn.
+    properties:
+      resources:
+        - name: ScoopInstallResource
+          type: PSDscResources/Script
+          properties:
+            GetScript: |
+              $scoopDir = Join-Path $env:USERPROFILE 'scoop'
+              return @{ Result = if (Test-Path (Join-Path $scoopDir 'shims\scoop.cmd')) { 'Present' } else { 'Absent' } }
+            TestScript: |
+              $scoopDir = Join-Path $env:USERPROFILE 'scoop'
+              return Test-Path (Join-Path $scoopDir 'shims\scoop.cmd')
+            SetScript: |
+              $url = 'https://raw.githubusercontent.com/ScoopInstaller/Install/1e2f334083d609986d8c8bc9e31ae8e87c39fab4/install.ps1'
+              # WHY: commit-pinned URL already fixes the bytes; the hash catches a tampered download path. Bump both together.
+              $sha = '94f983b190438311e006b957db7c8422709e0ba62a6c2ac04e278164108f2512'
+              $tmp = Join-Path $env:TEMP 'nucleus-scoop-install.ps1'
+              Invoke-WebRequest -Uri $url -OutFile $tmp
+              $actual = (Get-FileHash -Path $tmp -Algorithm SHA256).Hash.ToLowerInvariant()
+              if ($actual -ne $sha) {
+                Remove-Item $tmp -Force -ErrorAction SilentlyContinue
+                throw "scoop installer hash mismatch: expected $sha, got $actual"
+              }
+              # WHY -RunAsAdmin: the pinned installer denies an elevated session without it, and nucleus-apply always elevates.
+              # WHY -ScoopDir: it pins the directory the TestScript asserts, which is the path Get-NucleusScoopShimsDir owns; the installer would otherwise use its own default.
+              $scoopDir = Join-Path $env:USERPROFILE 'scoop'
+              & powershell -NoProfile -ExecutionPolicy Bypass -File $tmp -RunAsAdmin -ScoopDir $scoopDir
+              if ($LASTEXITCODE -ne 0) {
+                Remove-Item $tmp -Force -ErrorAction SilentlyContinue
+                throw "scoop installer exited with code $LASTEXITCODE"
+              }
+              Remove-Item $tmp -Force -ErrorAction SilentlyContinue
+    dependsOn:
+      - "[resourceId('Microsoft.WinGet/Package', 'GitInstall')]"
+
+  - name: ensureSopsIsInstalled
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: Ensure SOPS is installed
+    properties:
+      id: SecretsOPerationS.SOPS
+      source: winget
+
+  - name: ensureBatIsInstalledForCross
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: Ensure bat is installed for cross-host shell utility parity with macOS and NixOS
+    properties:
+      id: sharkdp.bat
+      source: winget
+
+  - name: ensureFdIsInstalledForCross
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: Ensure fd is installed for cross-host file search parity with macOS and NixOS
+    properties:
+      id: sharkdp.fd
+      source: winget
+
+  - name: ensurePulseviewSigrokLogicAnalyzerGui
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: Ensure PulseView (sigrok logic-analyzer GUI) is installed for cross-host logic-analyzer parity with nixpkgs pulseview on macOS and NixOS; no Homebrew cask carries it
+    properties:
+      id: Sigrok.PulseView
+      source: winget
+
+  - name: ensureSqliteIsInstalledForCommand
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: Ensure SQLite is installed for command-line database access
+    properties:
+      id: SQLite.SQLite
+      source: winget
+
+  - name: ensureStarshipIsInstalledForCross
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: Ensure Starship is installed for cross-shell prompt parity with macOS and NixOS
+    properties:
+      id: Starship.Starship
+      source: winget
+
+  - name: ensureStirlingPdfDesktopIsInstalled
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: Ensure Stirling PDF desktop is installed for PDF editing; the three carriers are not version-aligned (Homebrew cask, nixpkgs and WinGet ship different releases). This is the desktop build, which starts its own local server only while the app runs, so nothing listens at boot
+    properties:
+      id: StirlingTools.StirlingPDF
+      source: winget
+
+  - name: ensurePinactIsInstalledForCross
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: Ensure pinact is installed for cross-host GitHub Actions pin auditing parity with macOS and NixOS
+    properties:
+      id: suzuki-shunsuke.pinact
+      source: winget
+
+  - name: ensureTaploIsInstalledForCross
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: Ensure taplo is installed for cross-host TOML formatting parity with macOS and NixOS
+    properties:
+      id: tamasfe.taplo
+      source: winget
+
+  - name: ensureTelegramDesktopBetaIsInstalled
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: Ensure Telegram Desktop Beta is installed to mirror the macOS beta-channel messaging baseline
+    properties:
+      id: Telegram.TelegramDesktop.Beta
+      source: winget
+
+  - name: ensureWechatIsInstalledForCross
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: Ensure WeChat is installed for cross-host messaging parity with macOS (Homebrew cask wechat) and NixOS (nixpkgs wechat-uos)
+    properties:
+      id: Tencent.WeChat.Universal
+      source: winget
+
+  - name: libreofficeOpenSourceOfficeSuiteCross
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: >-
+        LibreOffice — open-source office suite. Cross-platform parity with macOS
+        (Homebrew cask) and NixOS (nixpkgs).
+    properties:
+      id: TheDocumentFoundation.LibreOffice
+      source: winget
+
+  - name: ensureTypstIsInstalled
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: >-
+        Ensure Typst is installed as the command-line document-composition
+        compiler for cross-host parity with macOS and NixOS (pkgs.typst);
+        pairs with the Tinymist language server managed by VS Code extension
+        sync on all platforms.
+    properties:
+      id: Typst.Typst
+      source: winget
+
+  - name: steamGameDistributionAndLauncherPlatform
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: >-
+        Steam — game distribution and launcher platform. Cross-platform parity with
+        macOS (Homebrew steam cask) and NixOS (programs.steam.enable). No Steam
+        beta/preview channel is available via WinGet; stable release only per
+        repository channel policy exception.
+    properties:
+      id: Valve.Steam
+      source: winget
+
+  - name: ensureVlcMediaPlayerIsInstalled
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: Ensure VLC media player is installed to mirror the macOS GUI package declaration
+    properties:
+      id: VideoLAN.VLC
+      source: winget
+
+  - name: ensureDos2unixIsInstalledForCross
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: Ensure dos2unix is installed for cross-platform text file line-ending conversion (DOS/Unix/Mac) parity with macOS (pkgs.dos2unix) and NixOS (pkgs.dos2unix)
+    properties:
+      id: waterlan.dos2unix
+      source: winget
+
+  - name: ensurePowersessionIsInstalled
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: >-
+        Ensure PowerSession is installed as the asciinema-compatible terminal
+        session recorder for Windows (ConPTY-based). Provides `PowerSession.exe`
+        for recording terminal sessions to .cast format and converting to plain
+        text for LLM ingestion. Cross-platform parity with pkgs.asciinema on
+        NixOS and macOS.
+    properties:
+      id: Watfaq.PowerSession
+      source: winget
+
+  - name: ensureWinfspFuseForWindows
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: Ensure WinFsp (FUSE for Windows) is installed as a prerequisite for rclone mount on Windows; required for any cloud drive mount operation
+    properties:
+      id: WinFsp.WinFsp
+      source: winget
+
+  - name: ensureYtDlpIsInstalled
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: >-
+        Ensure yt-dlp is installed for cross-host media download parity with
+        macOS and NixOS. It relies on the provisioned ffmpeg and Deno tools
+        for muxing and JavaScript challenge solving.
+    properties:
+      id: yt-dlp.yt-dlp
+      source: winget
+
+  - name: ensureZizmorIsInstalledForCross
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: Ensure zizmor is installed for cross-host GitHub Actions security auditing parity with macOS and NixOS
+    properties:
+      id: zizmor.zizmor
+      source: winget
+
+  - name: zoomVideoConferencingClientCrossPlatform
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: >-
+        Zoom — video conferencing client. Cross-platform parity with macOS (Homebrew
+        cask) and NixOS (nixpkgs zoom-us).
+    properties:
+      id: Zoom.Zoom
+      source: winget

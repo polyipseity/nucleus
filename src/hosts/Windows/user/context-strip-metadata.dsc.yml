@@ -7,120 +7,118 @@
 # --dialog is required: the verb runs -WindowStyle Hidden, so its stdout and stderr
 # are discarded and the modal popup is the only feedback when a selected file
 # (legacy OLE2, or a PDF on the command line) was not processed.
-$schema: https://aka.ms/configuration-dsc-schema/0.2
-properties:
-  configurationVersion: 0.2.0
-  resources:
-    - resource: Microsoft.Windows.Registry/RegistryValue
-      id: stripMetadataVerbDocx
-      directives:
-        description: Add "strip metadata" to the right-click context menu for .docx files
-      settings:
-        keyPath: HKCU\Software\Classes\SystemFileAssociations\.docx\shell\strip metadata
-        valueData: "strip metadata"
-        valueType: String
-    - resource: Microsoft.Windows.Registry/RegistryValue
-      id: stripMetadataCmdDocx
-      directives:
-        description: Command for the strip metadata context menu entry on .docx files
-      settings:
-        keyPath: HKCU\Software\Classes\SystemFileAssociations\.docx\shell\strip metadata\command
-        valueData: >-
+$schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
+resources:
+  - name: stripMetadataVerbDocx
+    type: Microsoft.Windows/Registry
+    metadata:
+      description: Add "strip metadata" to the right-click context menu for .docx files
+    properties:
+      keyPath: HKCU\Software\Classes\SystemFileAssociations\.docx\shell\strip metadata
+      valueData:
+        String: "strip metadata"
+  - name: stripMetadataCmdDocx
+    type: Microsoft.Windows/Registry
+    metadata:
+      description: Command for the strip metadata context menu entry on .docx files
+    properties:
+      keyPath: HKCU\Software\Classes\SystemFileAssociations\.docx\shell\strip metadata\command
+      valueData:
+        String: >-
           powershell.exe -NoProfile -WindowStyle Hidden -Command
           "nucleus-utils strip-metadata --dialog '%1'"
-        valueType: String
 
-    - resource: Microsoft.Windows.Registry/RegistryValue
-      id: stripMetadataVerbXls
-      directives:
-        description: Add "strip metadata" to the right-click context menu for .xls files
-      settings:
-        keyPath: HKCU\Software\Classes\SystemFileAssociations\.xls\shell\strip metadata
-        valueData: "strip metadata"
-        valueType: String
-    - resource: Microsoft.Windows.Registry/RegistryValue
-      id: stripMetadataCmdXls
-      directives:
-        description: Command for the strip metadata context menu entry on .xls files
-      settings:
-        keyPath: HKCU\Software\Classes\SystemFileAssociations\.xls\shell\strip metadata\command
-        valueData: >-
+  - name: stripMetadataVerbXls
+    type: Microsoft.Windows/Registry
+    metadata:
+      description: Add "strip metadata" to the right-click context menu for .xls files
+    properties:
+      keyPath: HKCU\Software\Classes\SystemFileAssociations\.xls\shell\strip metadata
+      valueData:
+        String: "strip metadata"
+  - name: stripMetadataCmdXls
+    type: Microsoft.Windows/Registry
+    metadata:
+      description: Command for the strip metadata context menu entry on .xls files
+    properties:
+      keyPath: HKCU\Software\Classes\SystemFileAssociations\.xls\shell\strip metadata\command
+      valueData:
+        String: >-
           powershell.exe -NoProfile -WindowStyle Hidden -Command
           "nucleus-utils strip-metadata --dialog '%1'"
-        valueType: String
 
-    - resource: Microsoft.Windows.Registry/RegistryValue
-      id: stripMetadataVerbXlsx
-      directives:
-        description: Add "strip metadata" to the right-click context menu for .xlsx files
-      settings:
-        keyPath: HKCU\Software\Classes\SystemFileAssociations\.xlsx\shell\strip metadata
-        valueData: "strip metadata"
-        valueType: String
-    - resource: Microsoft.Windows.Registry/RegistryValue
-      id: stripMetadataCmdXlsx
-      directives:
-        description: Command for the strip metadata context menu entry on .xlsx files
-      settings:
-        keyPath: HKCU\Software\Classes\SystemFileAssociations\.xlsx\shell\strip metadata\command
-        valueData: >-
+  - name: stripMetadataVerbXlsx
+    type: Microsoft.Windows/Registry
+    metadata:
+      description: Add "strip metadata" to the right-click context menu for .xlsx files
+    properties:
+      keyPath: HKCU\Software\Classes\SystemFileAssociations\.xlsx\shell\strip metadata
+      valueData:
+        String: "strip metadata"
+  - name: stripMetadataCmdXlsx
+    type: Microsoft.Windows/Registry
+    metadata:
+      description: Command for the strip metadata context menu entry on .xlsx files
+    properties:
+      keyPath: HKCU\Software\Classes\SystemFileAssociations\.xlsx\shell\strip metadata\command
+      valueData:
+        String: >-
           powershell.exe -NoProfile -WindowStyle Hidden -Command
           "nucleus-utils strip-metadata --dialog '%1'"
-        valueType: String
 
-    - resource: Microsoft.Windows.Registry/RegistryValue
-      id: stripMetadataVerbPpt
-      directives:
-        description: Add "strip metadata" to the right-click context menu for .ppt files
-      settings:
-        keyPath: HKCU\Software\Classes\SystemFileAssociations\.ppt\shell\strip metadata
-        valueData: "strip metadata"
-        valueType: String
-    - resource: Microsoft.Windows.Registry/RegistryValue
-      id: stripMetadataCmdPpt
-      directives:
-        description: Command for the strip metadata context menu entry on .ppt files
-      settings:
-        keyPath: HKCU\Software\Classes\SystemFileAssociations\.ppt\shell\strip metadata\command
-        valueData: >-
+  - name: stripMetadataVerbPpt
+    type: Microsoft.Windows/Registry
+    metadata:
+      description: Add "strip metadata" to the right-click context menu for .ppt files
+    properties:
+      keyPath: HKCU\Software\Classes\SystemFileAssociations\.ppt\shell\strip metadata
+      valueData:
+        String: "strip metadata"
+  - name: stripMetadataCmdPpt
+    type: Microsoft.Windows/Registry
+    metadata:
+      description: Command for the strip metadata context menu entry on .ppt files
+    properties:
+      keyPath: HKCU\Software\Classes\SystemFileAssociations\.ppt\shell\strip metadata\command
+      valueData:
+        String: >-
           powershell.exe -NoProfile -WindowStyle Hidden -Command
           "nucleus-utils strip-metadata --dialog '%1'"
-        valueType: String
 
-    - resource: Microsoft.Windows.Registry/RegistryValue
-      id: stripMetadataVerbPptx
-      directives:
-        description: Add "strip metadata" to the right-click context menu for .pptx files
-      settings:
-        keyPath: HKCU\Software\Classes\SystemFileAssociations\.pptx\shell\strip metadata
-        valueData: "strip metadata"
-        valueType: String
-    - resource: Microsoft.Windows.Registry/RegistryValue
-      id: stripMetadataCmdPptx
-      directives:
-        description: Command for the strip metadata context menu entry on .pptx files
-      settings:
-        keyPath: HKCU\Software\Classes\SystemFileAssociations\.pptx\shell\strip metadata\command
-        valueData: >-
+  - name: stripMetadataVerbPptx
+    type: Microsoft.Windows/Registry
+    metadata:
+      description: Add "strip metadata" to the right-click context menu for .pptx files
+    properties:
+      keyPath: HKCU\Software\Classes\SystemFileAssociations\.pptx\shell\strip metadata
+      valueData:
+        String: "strip metadata"
+  - name: stripMetadataCmdPptx
+    type: Microsoft.Windows/Registry
+    metadata:
+      description: Command for the strip metadata context menu entry on .pptx files
+    properties:
+      keyPath: HKCU\Software\Classes\SystemFileAssociations\.pptx\shell\strip metadata\command
+      valueData:
+        String: >-
           powershell.exe -NoProfile -WindowStyle Hidden -Command
           "nucleus-utils strip-metadata --dialog '%1'"
-        valueType: String
 
-    - resource: Microsoft.Windows.Registry/RegistryValue
-      id: stripMetadataVerbDoc
-      directives:
-        description: Add "strip metadata" to the right-click context menu for .doc files
-      settings:
-        keyPath: HKCU\Software\Classes\SystemFileAssociations\.doc\shell\strip metadata
-        valueData: "strip metadata"
-        valueType: String
-    - resource: Microsoft.Windows.Registry/RegistryValue
-      id: stripMetadataCmdDoc
-      directives:
-        description: Command for the strip metadata context menu entry on .doc files
-      settings:
-        keyPath: HKCU\Software\Classes\SystemFileAssociations\.doc\shell\strip metadata\command
-        valueData: >-
+  - name: stripMetadataVerbDoc
+    type: Microsoft.Windows/Registry
+    metadata:
+      description: Add "strip metadata" to the right-click context menu for .doc files
+    properties:
+      keyPath: HKCU\Software\Classes\SystemFileAssociations\.doc\shell\strip metadata
+      valueData:
+        String: "strip metadata"
+  - name: stripMetadataCmdDoc
+    type: Microsoft.Windows/Registry
+    metadata:
+      description: Command for the strip metadata context menu entry on .doc files
+    properties:
+      keyPath: HKCU\Software\Classes\SystemFileAssociations\.doc\shell\strip metadata\command
+      valueData:
+        String: >-
           powershell.exe -NoProfile -WindowStyle Hidden -Command
           "nucleus-utils strip-metadata --dialog '%1'"
-        valueType: String

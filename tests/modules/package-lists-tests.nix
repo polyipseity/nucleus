@@ -293,23 +293,24 @@ let
   # Every DSC WinGet id must be in the generated allow-list.
   dscText = readRepo "src/hosts/Windows/system/packages.dsc.yml";
   dscLines = lib.splitString "\n" dscText;
-  dscIdsRaw = builtins.filter (l: builtins.match "^        id: .*" l != null) dscLines;
-  dscIds = builtins.map (l: builtins.substring 12 (builtins.stringLength l - 12) l) dscIdsRaw;
+  dscIdsRaw = builtins.filter (l: builtins.match "^      id: .*" l != null) dscLines;
+  dscIds = builtins.map (l: builtins.substring 10 (builtins.stringLength l - 10) l) dscIdsRaw;
   wpDscCovered = builtins.all (id: builtins.elem id resolvedWindowsPackages) dscIds;
   dscOutsideEnableList = builtins.filter (id: !(builtins.elem id resolvedWindowsPackages)) dscIds;
 
-  # The Scoop bootstrap is a Script resource, so its id sits at the resource
-  # level and the settings.id scan above cannot see it. WHY anchor to the
-  # ScoopInstall Script resource block: split on DSC resource markers so the id
-  # and its dependsOn must appear in that same Script block, and a dependency
-  # moved under any other block fails instead of passing on a wider scan.
+  # The Scoop bootstrap name sits at the resource level and the properties.id scan
+  # above cannot see it. WHY anchor to the ScoopInstall resource block: split on
+  # v3 resource markers so the name and its dependsOn resourceId expression must
+  # appear in that same block, and a dependency moved under any other block fails
+  # instead of passing on a wider scan.
   scoopScriptBlock =
     let
-      entries = lib.splitString "\n    - resource: " dscText;
+      entries = lib.splitString "\n  - name: " dscText;
     in
-    lib.findFirst (entry: lib.hasInfix "\n      id: ScoopInstall\n" entry) null entries;
+    lib.findFirst (entry: lib.hasPrefix "ScoopInstall\n" entry) null entries;
   wpScoopInstallPresent =
-    scoopScriptBlock != null && lib.hasInfix "\n        - GitInstall\n" scoopScriptBlock;
+    scoopScriptBlock != null
+    && lib.hasInfix "\n      - \"[resourceId('Microsoft.WinGet/Package', 'GitInstall')]\"\n" scoopScriptBlock;
 
   # The enable list and the DSC file are two halves of one deployment: the list
   # decides which ids the updater pins, the DSC file decides which of them an
@@ -448,7 +449,7 @@ in
   test_wp_dsc_sorted = assert' dscSorted "DSC package ids must be sorted alphabetically (case-folded): ${
     builtins.concatStringsSep ", " (builtins.map (pair: "${pair.fst} before ${pair.snd}") dscInversions)
   }";
-  test_wp_scoop_install_present = assert' wpScoopInstallPresent "the DSC file must keep the six-space id: ScoopInstall block with its GitInstall dependency";
+  test_wp_scoop_install_present = assert' wpScoopInstallPresent "the DSC file must keep the ScoopInstall resource block with its GitInstall resourceId dependency";
   test_wp_dsc_covers_enable_list = assert' wpDscCoversEnableList "DSC coverage must be two-way; enabled WinGet ids with no DSC resource: ${builtins.concatStringsSep ", " wingetMissingDscResources}; stale DSC exceptions: ${builtins.concatStringsSep ", " wingetStaleDscExceptions}; DSC ids outside the enable set: ${builtins.concatStringsSep ", " dscOutsideEnableList}";
   test_wp_dsc_exceptions_fresh = assert' wpDscExceptionsFresh "stale WinGet DSC exceptions (no longer enabled, or now carrying a DSC resource): ${builtins.concatStringsSep ", " wingetStaleDscExceptions}";
   test_wp_json_sorted = assert' (

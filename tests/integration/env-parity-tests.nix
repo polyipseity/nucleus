@@ -17,12 +17,13 @@ let
 
   repoRoot = ../..;
 
-  # Both DSC files contain nothing but Microsoft.Windows.Environment/Variable
-  # resources, each with exactly one settings.name. The resource count is
-  # compared against the extracted name count because a resource whose shape
-  # changes would otherwise read as absent, and every subset assertion below
-  # would then pass vacuously.
-  dscResourceMarker = "resource: Microsoft.Windows.Environment/Variable";
+  # Both DSC files contain only Microsoft.Windows.Environment/Variable
+  # resources nested inside Microsoft.Windows/WindowsPowerShell adapters, each
+  # with exactly one properties.name. The nested type count is compared against
+  # the extracted name count because a resource whose shape changes would
+  # otherwise read as absent, and every subset assertion below would then pass
+  # vacuously.
+  dscResourceMarker = "type: Microsoft.Windows.Environment/Variable";
   dscNamePattern = "[ \t]*name:[ \t]*([A-Za-z_][A-Za-z0-9_]*)[ \t]*";
 
   readDscVarNames =
@@ -80,9 +81,9 @@ let
   joinNames = names: builtins.concatStringsSep ", " names;
 in
 assert lib.assertMsg userDsc.shapeOk
-  "src/hosts/Windows/user/env.dsc.yml: resource count does not match its settings.name count — the parity parser must be updated";
+  "src/hosts/Windows/user/env.dsc.yml: resource count does not match its properties.name count — the parity parser must be updated";
 assert lib.assertMsg systemDsc.shapeOk
-  "src/hosts/Windows/system/env.dsc.yml: resource count does not match its settings.name count — the parity parser must be updated";
+  "src/hosts/Windows/system/env.dsc.yml: resource count does not match its properties.name count — the parity parser must be updated";
 assert lib.assertMsg
   (builtins.length requiredUserVarNames > 0 && builtins.length requiredMachineVarNames > 0)
   "the catalog resolved no Windows-applicable env vars — the exclusion list or the catalog import is broken";

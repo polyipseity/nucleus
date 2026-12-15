@@ -3,23 +3,22 @@
 #
 # cmd.exe has no equivalent of HIST_IGNORE_SPACE or ignoredups, so space-prefixed
 # and duplicate commands still land in doskey /history. No workaround exists.
-$schema: https://aka.ms/configuration-dsc-schema/0.2
-properties:
-  configurationVersion: 0.2.0
-  resources:
-    - resource: Microsoft.Windows.Registry/RegistryValue
-      id: cmdAutoRun
-      directives:
-        description: >-
-          Suppress cmd.exe echo and simplify prompt in AI agent sessions.
-          Agent env var names sourced from src/modules/agent-env-vars.nix.
-          Uses chained batch if-not-defined conditionals — when any agent
-          indicator is present, the command block is skipped (no echo off,
-          no prompt change), preserving default cmd.exe behavior.
-      settings:
-        keyPath: HKCU\Software\Microsoft\Command Processor
-        valueName: AutoRun
-        valueData: >-
+$schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
+resources:
+  - name: cmdAutoRun
+    type: Microsoft.Windows/Registry
+    metadata:
+      description: >-
+        Suppress cmd.exe echo and simplify prompt in AI agent sessions.
+        Agent env var names sourced from src/modules/agent-env-vars.nix.
+        Uses chained batch if-not-defined conditionals — when any agent
+        indicator is present, the command block is skipped (no echo off,
+        no prompt change), preserving default cmd.exe behavior.
+    properties:
+      keyPath: HKCU\Software\Microsoft\Command Processor
+      valueName: AutoRun
+      valueData:
+        String: >-
           @if not defined AGENT if not defined AI_AGENT if not defined
           AUGMENT_AGENT if not defined CLAUDECODE if not defined CLAUDE_CODE
           if not defined CURSOR_AGENT if not defined GOOSE_TERMINAL if not
