@@ -2,6 +2,7 @@
 
 import json
 import re
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from types import MappingProxyType
 
@@ -28,11 +29,45 @@ _EXTRA_ACTIVATION_STEPS = (
     "provision_homebrew_gcc16",
 )
 
-"""The trampoline line the MacBook ``extraActivation`` hook must carry."""
-_TRAMPOLINE = re.compile(
-    r'exec "\$\{nucleusApps\.nucleus-apply\}/bin/nucleus-apply" '
-    r'internal extraActivation "\$\{pathsJsonFile\}"'
+"""The twenty ``postActivation`` steps in their required order."""
+_POST_ACTIVATION_STEPS = (
+    "remove_command_line_tools",
+    "configure_xcode_select",
+    "configure_symlink_farm",
+    "configure_battery_policy",
+    "configure_charge_limit",
+    "configure_menu_bar_icons",
+    "configure_menu_bar",
+    "configure_ssh_access",
+    "configure_app_autostart",
+    "configure_linearmouse_preferences",
+    "configure_utm_preferences",
+    "configure_gimp_scroll_sensitivity",
+    "configure_mission_control",
+    "configure_caps_lock",
+    "configure_monitor_color_profile",
+    "clear_finder_cache",
+    "disable_spotlight",
+    "launch_editors",
+    "ensure_camilladsp_log_dir",
+    "verify_services",
 )
+
+"""The ``lib.mkBefore`` fragment that carries the ``postActivation`` trampoline."""
+_POST_ACTIVATION_BLOCK = re.compile(
+    r"system\.activationScripts\.postActivation\.text\s*=\s*lib\.mkBefore\s*''"
+    r"(?P<body>.*?)''",
+    re.DOTALL,
+)
+
+
+def _trampoline(hook: str) -> re.Pattern[str]:
+    """Return the regex for the trampoline line ``hook`` must carry."""
+    return re.compile(
+        r'exec "\$\{nucleusApps\.nucleus-apply\}/bin/nucleus-apply" '
+        r"internal " + re.escape(hook) + r' "\$\{pathsJsonFile\}"'
+    )
+
 
 """The ``pathsJson`` object literal the MacBook hook reads."""
 _PATHS_JSON_BLOCK = re.compile(
@@ -54,6 +89,14 @@ def _activate_paths_file(tmp_path: Path) -> Path:
                 "appleSdkEnhanced": str(tmp_path / "apple-sdk"),
                 "toolchainLinkDir": str(tmp_path / "toolchain"),
                 "toolchainTargetsJson": '{"clang":"/store/clang"}',
+                "symlinkFarmEntries": [
+                    ["clang", "/store/clang"],
+                    ["ld", "/store/ld"],
+                ],
+                "commandLineToolsLog": str(
+                    tmp_path / "system-logs" / "command-line-tools.log"
+                ),
+                "symlinkFarmLog": str(tmp_path / "system-logs" / "symlink-farm.log"),
             }
         ),
         encoding="utf-8",
@@ -72,12 +115,20 @@ def _paths(tmp_path: Path) -> activation.ActivationPaths:
         apple_sdk_enhanced=tmp_path / "apple-sdk",
         toolchain_link_dir=tmp_path / "toolchain",
         toolchain_targets_json='{"clang":"/store/clang"}',
+        symlink_farm_entries=(("clang", "/store/clang"), ("ld", "/store/ld")),
+        command_line_tools_log=tmp_path / "system-logs" / "command-line-tools.log",
+        symlink_farm_log=tmp_path / "system-logs" / "symlink-farm.log",
     )
 
 
 def test_extra_activation_steps_are_in_nix_order() -> None:
     """The hook table preserves the six steps in their Nix order."""
     assert activation._HOOKS["extraActivation"] == _EXTRA_ACTIVATION_STEPS
+
+
+def test_post_activation_steps_are_in_nix_order() -> None:
+    """The hook table preserves the twenty postActivation steps in Nix order."""
+    assert activation._HOOKS["postActivation"] == _POST_ACTIVATION_STEPS
 
 
 def test_unknown_hook_is_a_hard_error_naming_hook_and_known(
@@ -107,6 +158,31 @@ def test_run_reads_the_paths_json_into_typed_fields(
     )
     assert activation.run("example", _activate_paths_file(tmp_path)) == 0
     assert seen == [_paths(tmp_path)]
+
+
+@pytest.mark.parametrize(
+    ("case", "entries"),
+    (
+        pytest.param("missing", None, id="missing-key"),
+        pytest.param("non-list", {}, id="non-list"),
+        pytest.param("wrong-length", [["clang"]], id="wrong-length"),
+        pytest.param("non-string", [["clang", 3]], id="non-string"),
+    ),
+)
+def test_malformed_symlink_farm_entries_are_rejected(
+    tmp_path: Path, case: str, entries: object
+) -> None:
+    """Every malformed symlinkFarmEntries shape fails paths parsing."""
+    path = _activate_paths_file(tmp_path)
+    document = json.loads(path.read_text(encoding="utf-8"))
+    assert isinstance(document, dict)
+    if case == "missing":
+        del document["symlinkFarmEntries"]
+    else:
+        document["symlinkFarmEntries"] = entries
+    path.write_text(json.dumps(document), encoding="utf-8")
+    with pytest.raises(ValueError, match="symlinkFarmEntries"):
+        activation._read_paths(path)
 
 
 def test_a_step_failure_stops_the_hook_with_that_code(
@@ -321,12 +397,280 @@ def test_provision_homebrew_gcc16_refuses_a_non_symlink(
     assert link.read_text(encoding="utf-8") == "real file"
 
 
+def test_remove_command_line_tools_passes_the_nix_log(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The step runs in process with the log path the paths document carries."""
+    paths = _paths(tmp_path)
+    calls: list[tuple[str, ...]] = []
+
+    def run(argv: Sequence[str]) -> int:
+        """Record the argv the module receives and answer success."""
+        calls.append(tuple(argv))
+        return 0
+
+    monkeypatch.setattr(activation.remove_command_line_tools_module, "run", run)
+    assert activation.remove_command_line_tools(paths) == 0
+    assert calls == [(str(paths.command_line_tools_log),)]
+
+
+def test_configure_symlink_farm_builds_target_to_name_entries(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The step joins the name/target pairs as target->name words with the log."""
+    paths = _paths(tmp_path)
+    calls: list[tuple[str, ...]] = []
+
+    def run(argv: Sequence[str]) -> int:
+        """Record the argv the module receives and answer success."""
+        calls.append(tuple(argv))
+        return 0
+
+    monkeypatch.setattr(activation.symlink_farm, "run", run)
+    assert activation.configure_symlink_farm(paths) == 0
+    assert calls == [("/store/clang->clang /store/ld->ld", str(paths.symlink_farm_log))]
+
+
+@pytest.mark.parametrize(
+    ("step", "module"),
+    (
+        (
+            activation.configure_battery_policy,
+            activation.configure_battery_policy_module,
+        ),
+        (activation.configure_charge_limit, activation.charge_limit),
+        (activation.configure_menu_bar_icons, activation.menu_bar),
+        (activation.configure_menu_bar, activation.configure_menu_bar_module),
+        (activation.configure_app_autostart, activation.app_autostart),
+        (
+            activation.configure_linearmouse_preferences,
+            activation.set_linearmouse_prefs,
+        ),
+        (activation.configure_utm_preferences, activation.set_utm_prefs),
+        (
+            activation.configure_gimp_scroll_sensitivity,
+            activation.configure_gimp_scroll_sensitivity_module,
+        ),
+        (
+            activation.configure_mission_control,
+            activation.configure_mission_control_module,
+        ),
+        (activation.clear_finder_cache, activation.clear_finder_cache_module),
+        (activation.disable_spotlight, activation.disable_spotlight_module),
+    ),
+)
+def test_zero_argument_macos_steps_run_in_process(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    step: Callable[[activation.ActivationPaths], int],
+    module: object,
+) -> None:
+    """Each no-argument step calls its module with an empty argv."""
+    calls: list[tuple[str, ...]] = []
+
+    def run(argv: Sequence[str]) -> int:
+        """Record the argv the module receives and answer success."""
+        calls.append(tuple(argv))
+        return 0
+
+    monkeypatch.setattr(module, "run", run)
+    assert step(_paths(tmp_path)) == 0
+    assert calls == [()]
+
+
+def test_configure_caps_lock_passes_zero(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The step passes the state value the Nix body passed."""
+    calls: list[tuple[str, ...]] = []
+
+    def run(argv: Sequence[str]) -> int:
+        """Record the argv the module receives and answer success."""
+        calls.append(tuple(argv))
+        return 0
+
+    monkeypatch.setattr(activation.configure_caps_lock_module, "run", run)
+    assert activation.configure_caps_lock(_paths(tmp_path)) == 0
+    assert calls == [("0",)]
+
+
+def test_configure_ssh_access_reports_removal_on_success(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A successful delete prints the Nix success line on stdout."""
+    calls: list[tuple[str, ...]] = []
+
+    def run(argv: tuple[str, ...], **_options: object) -> process.Completed:
+        """Record the child argv and answer success with hidden stderr."""
+        calls.append(argv)
+        return process.Completed(argv=argv, returncode=0, stdout="", stderr="hidden")
+
+    monkeypatch.setattr(activation.process, "run", run)
+    assert activation.configure_ssh_access(_paths(tmp_path)) == 0
+    captured = capsys.readouterr()
+    assert calls == [
+        ("/usr/sbin/dseditgroup", "-o", "delete", "-q", "com.apple.access_ssh")
+    ]
+    assert captured.out == (
+        "ssh: removed com.apple.access_ssh group; all users can now connect via SSH.\n"
+    )
+    assert captured.err == ""
+
+
+def test_configure_ssh_access_reports_absence_on_failure(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A failed delete prints the Nix already-absent line on stderr."""
+
+    def run(argv: tuple[str, ...], **_options: object) -> process.Completed:
+        """Answer failure to the delete probe."""
+        return process.Completed(argv=argv, returncode=1, stdout="", stderr="hidden")
+
+    monkeypatch.setattr(activation.process, "run", run)
+    assert activation.configure_ssh_access(_paths(tmp_path)) == 0
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == (
+        "ssh: com.apple.access_ssh group does not exist (already allowing all users).\n"
+    )
+
+
+def test_configure_monitor_color_profile_skips_when_the_plist_is_absent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The missing plist guard prevents the noisy defaults delete."""
+    monkeypatch.setattr(activation, "_COLOR_SYNC_PLIST", tmp_path / "missing.plist")
+    calls: list[tuple[str, ...]] = []
+
+    def run(argv: tuple[str, ...], **_options: object) -> process.Completed:
+        """Record any child argv the step would run."""
+        calls.append(argv)
+        return process.Completed(argv=argv, returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(activation.process, "run", run)
+    assert activation.configure_monitor_color_profile(_paths(tmp_path)) == 0
+    assert calls == []
+
+
+def test_configure_monitor_color_profile_deletes_when_the_plist_exists(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The present plist allows the defaults delete with the Nix domain."""
+    plist = tmp_path / "DeviceCache.plist"
+    plist.write_text("", encoding="utf-8")
+    monkeypatch.setattr(activation, "_COLOR_SYNC_PLIST", plist)
+    calls: list[tuple[str, ...]] = []
+
+    def run(argv: tuple[str, ...], **_options: object) -> process.Completed:
+        """Record the child argv and answer success."""
+        calls.append(argv)
+        return process.Completed(argv=argv, returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(activation.process, "run", run)
+    assert activation.configure_monitor_color_profile(_paths(tmp_path)) == 0
+    assert calls == [
+        (
+            "/usr/bin/defaults",
+            "delete",
+            "/Library/Preferences/com.apple.ColorSync.DeviceCache",
+        )
+    ]
+
+
+def test_launch_editors_passes_the_empty_console_user_argument(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The editors verb is called in process with the Nix empty-string arg."""
+    calls: list[tuple[str, ...]] = []
+
+    def run(args: tuple[str, ...]) -> int:
+        """Record the editors argv and answer success."""
+        calls.append(args)
+        return 0
+
+    monkeypatch.setattr(activation.editors, "run", run)
+    assert activation.launch_editors(_paths(tmp_path)) == 0
+    assert calls == [("launch-nvim", "")]
+
+
+def test_ensure_camilladsp_log_dir_creates_the_console_user_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The step creates the CamillaDSP log directory under the console home."""
+    home = tmp_path / "Users" / "alice"
+    monkeypatch.setattr(activation, "_console_user_home", lambda: ("alice", str(home)))
+    assert activation.ensure_camilladsp_log_dir(_paths(tmp_path)) == 0
+    assert (
+        home / "Library" / "Application Support" / "nucleus" / "logs" / "camilladsp"
+    ).is_dir()
+
+
+def test_ensure_camilladsp_log_dir_skips_a_root_console_user(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A root-owned console device creates nothing."""
+    home = tmp_path / "var" / "root"
+    monkeypatch.setattr(activation, "_console_user_home", lambda: ("root", str(home)))
+    assert activation.ensure_camilladsp_log_dir(_paths(tmp_path)) == 0
+    assert not home.exists()
+
+
+def test_verify_services_warns_and_returns_zero_when_verify_fails(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A failed verify prints the Nix warning and never fails activation."""
+    seen: list[tuple[str, tuple[str, ...], frozenset[str], dict[str, str]]] = []
+
+    def main(invocation: Invocation) -> int:
+        """Record the invocation and answer that a service is inactive."""
+        seen.append(
+            (
+                invocation.command,
+                invocation.args,
+                invocation.flags,
+                dict(invocation.values),
+            )
+        )
+        return 1
+
+    monkeypatch.setattr(activation.svc_cli, "main", main)
+    assert activation.verify_services(_paths(tmp_path)) == 0
+    assert seen == [("svc", ("verify",), frozenset(), {})]
+    assert capsys.readouterr().err == (
+        "svc: some services are inactive (non-fatal; check journalctl for details)\n"
+    )
+
+
+def test_verify_services_prints_nothing_when_verify_succeeds(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """An active service set returns zero without the warning line."""
+
+    def main(_invocation: Invocation) -> int:
+        """Answer that every service is active."""
+        return 0
+
+    monkeypatch.setattr(activation.svc_cli, "main", main)
+    assert activation.verify_services(_paths(tmp_path)) == 0
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == ""
+
+
 def test_macbook_extra_activation_nix_trampoline() -> None:
-    """The Nix hook execs internal extraActivation with the paths JSON file."""
+    """The Nix hooks exec internal dispatch with the shared paths JSON file."""
     text = (_REPO_ROOT / "src" / "hosts" / "MacBook" / "activation.nix").read_text(
         encoding="utf-8"
     )
-    assert _TRAMPOLINE.search(text)
+    assert _trampoline("extraActivation").search(text)
     match = _PATHS_JSON_BLOCK.search(text)
     assert match is not None
     block = match.group("body")
@@ -339,8 +683,21 @@ def test_macbook_extra_activation_nix_trampoline() -> None:
         "appleSdkEnhanced",
         "toolchainLinkDir",
         "toolchainTargetsJson",
+        "symlinkFarmEntries",
+        "commandLineToolsLog",
+        "symlinkFarmLog",
     ):
         assert re.search(rf"\b{re.escape(key)}\s*=", block)
+
+
+def test_macbook_post_activation_nix_trampoline() -> None:
+    """postActivation keeps lib.mkBefore and execs internal postActivation."""
+    text = (_REPO_ROOT / "src" / "hosts" / "MacBook" / "activation.nix").read_text(
+        encoding="utf-8"
+    )
+    match = _POST_ACTIVATION_BLOCK.search(text)
+    assert match is not None
+    assert _trampoline("postActivation").search(match.group("body"))
 
 
 @pytest.mark.parametrize("arguments", ((), ("extraActivation",)))

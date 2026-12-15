@@ -855,10 +855,19 @@
               # WHY nucleus_cloud: nucleus_svc.daemons imports nucleus_cloud.main
               # when nucleus_svc.cli loads.
               "nucleus_cloud"
+              # WHY nucleus_integrations: activation.postActivation reaches it
+              # through nucleus_macos.menu_bar and nucleus_macos.app_autostart,
+              # which import nucleus_integrations.menu_bar and
+              # nucleus_integrations.autostart.
+              "nucleus_integrations"
               # WHY nucleus_logs: the log health check rotates through the one
               # rotation owner, so apply and nucleus-logs cannot disagree about
               # an archive name.
               "nucleus_logs"
+              # WHY nucleus_macos: activation.postActivation imports the macOS
+              # activation step modules in process, so the store tree must carry
+              # nucleus_macos.
+              "nucleus_macos"
               # WHY nucleus_svc: the apply gates and CA trust import nucleus_svc,
               # and nucleus_utils.harness imports its console and context modules.
               "nucleus_svc"
@@ -1219,9 +1228,24 @@
         pythonModules = [
           "nucleus"
           "nucleus_apply"
+          # WHY nucleus_cloud: nucleus_svc.cli imports nucleus_svc.daemons,
+          # which imports nucleus_cloud.main, and heartbeat_betterdisplay
+          # reaches nucleus_svc.cli through its package __init__.
+          "nucleus_cloud"
           "nucleus_integrations"
+          # WHY nucleus_logs: nucleus_macos.menu_bar and app_autostart import
+          # nucleus_integrations, whose modules import nucleus_apply.console
+          # through nucleus_apply.__init__ -> cli -> activation, which imports
+          # nucleus_logs.
+          "nucleus_logs"
           "nucleus_macos"
           "nucleus_svc"
+          # WHY nucleus_utils: the same nucleus_apply activation import reaches
+          # nucleus_utils.configs and nucleus_utils.editors.
+          "nucleus_utils"
+          # WHY nucleus_windows: nucleus_svc.cli imports
+          # nucleus_windows.host_services when nucleus_svc loads.
+          "nucleus_windows"
         ];
         text = ''
           # WHY -m and an exported PYTHONPATH: the package dispatches a verb by

@@ -5,6 +5,7 @@ suite needs no preference domain, no GUI session, and no privileged tool.
 """
 
 import json
+import re
 import subprocess
 import sys
 from collections.abc import Callable, Sequence
@@ -12,6 +13,7 @@ from pathlib import Path
 
 import pytest
 
+from nucleus_apply import activation as apply_activation
 from nucleus_macos import (
     _support,
     clear_finder_cache,
@@ -248,11 +250,42 @@ def test_caps_lock_probes_the_private_hitoolbox_setter() -> None:
     assert "TISIsRomanSwitchEnabled" in configure_caps_lock._PROBE
 
 
-def test_caps_lock_is_wired_to_its_declared_default() -> None:
+def test_caps_lock_is_wired_to_its_declared_default(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The declarative default, the activation call, and the manual agree."""
-    activation = (_REPO_ROOT / "src/hosts/MacBook/activation.nix").read_text()
-    assert "nucleus-macos configure_caps_lock" in activation
-    assert "TISRomanSwitchState" in activation
+    activation = (_REPO_ROOT / "src/hosts/MacBook/activation.nix").read_text(
+        encoding="utf-8"
+    )
+    assert re.search(
+        r'exec "\$\{nucleusApps\.nucleus-apply\}/bin/nucleus-apply" '
+        r'internal postActivation "\$\{pathsJsonFile\}"',
+        activation,
+    )
+    assert "configure_caps_lock" in apply_activation._HOOKS["postActivation"]
+    calls: list[tuple[str, ...]] = []
+
+    def run(argv: Sequence[str]) -> int:
+        """Record the argv the caps-lock module receives and answer success."""
+        calls.append(tuple(argv))
+        return 0
+
+    monkeypatch.setattr(configure_caps_lock, "run", run)
+    paths = apply_activation.ActivationPaths(
+        system_log_dir=tmp_path / "logs",
+        system_log_dirs=(),
+        user_log_dirs=(),
+        chown_log_dirs=(),
+        user_log_dir_suffix="logs",
+        apple_sdk_enhanced=tmp_path / "sdk",
+        toolchain_link_dir=tmp_path / "links",
+        toolchain_targets_json="{}",
+        symlink_farm_entries=(),
+        command_line_tools_log=tmp_path / "clt.log",
+        symlink_farm_log=tmp_path / "farm.log",
+    )
+    assert apply_activation.configure_caps_lock(paths) == 0
+    assert calls == [("0",)]
     defaults = (_REPO_ROOT / "src/hosts/MacBook/defaults.nix").read_text()
     assert "TISRomanSwitchState = 0;" in defaults
     manual = (_REPO_ROOT / "src/hosts/MacBook/MANUAL.md").read_text()

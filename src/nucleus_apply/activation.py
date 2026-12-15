@@ -1,19 +1,20 @@
 """The activation hooks ``nucleus apply internal <hook>`` dispatches.
 
-nix-darwin's ``extraActivation`` entry keeps its name and position as a shell
-trampoline that passes one JSON document of paths and values (D77, D100); the
-ordered steps it runs live here so their bodies are Python rather than
-Nix-embedded shell.
+nix-darwin's ``extraActivation`` and ``postActivation`` entries keep their names
+and positions as shell trampolines that each pass one JSON document of paths and
+values (D77, D100); the ordered steps they run live here so their bodies are
+Python rather than Nix-embedded shell.
 """
 
 import os
 import sys
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
 from typing import cast
 
+from nucleus import Invocation
 from nucleus.core import fs, jsonio, output, process, roots
 from nucleus.core.jsonio import JSON
 from nucleus.core.output import Level
@@ -21,7 +22,43 @@ from nucleus.core.platform_ import Host
 from nucleus_logs import console as logs_console
 from nucleus_logs import tree
 from nucleus_logs.console import LogsError
-from nucleus_utils import configs
+from nucleus_macos import (
+    _support as macos_support,
+)
+from nucleus_macos import (
+    app_autostart,
+    charge_limit,
+    menu_bar,
+    set_linearmouse_prefs,
+    set_utm_prefs,
+    symlink_farm,
+)
+from nucleus_macos import (
+    clear_finder_cache as clear_finder_cache_module,
+)
+from nucleus_macos import (
+    configure_battery_policy as configure_battery_policy_module,
+)
+from nucleus_macos import (
+    configure_caps_lock as configure_caps_lock_module,
+)
+from nucleus_macos import (
+    configure_gimp_scroll_sensitivity as configure_gimp_scroll_sensitivity_module,
+)
+from nucleus_macos import (
+    configure_menu_bar as configure_menu_bar_module,
+)
+from nucleus_macos import (
+    configure_mission_control as configure_mission_control_module,
+)
+from nucleus_macos import (
+    disable_spotlight as disable_spotlight_module,
+)
+from nucleus_macos import (
+    remove_command_line_tools as remove_command_line_tools_module,
+)
+from nucleus_svc import cli as svc_cli
+from nucleus_utils import configs, editors
 
 if sys.platform != "win32":
     import pwd
@@ -29,13 +66,32 @@ if sys.platform != "win32":
 """Public API of this module."""
 __all__ = (
     "ActivationPaths",
+    "clear_finder_cache",
+    "configure_app_autostart",
+    "configure_battery_policy",
+    "configure_caps_lock",
+    "configure_charge_limit",
+    "configure_gimp_scroll_sensitivity",
+    "configure_linearmouse_preferences",
+    "configure_menu_bar",
+    "configure_menu_bar_icons",
+    "configure_mission_control",
+    "configure_monitor_color_profile",
+    "configure_ssh_access",
+    "configure_symlink_farm",
+    "configure_utm_preferences",
     "configure_xcode_select",
     "converge_toolchain_links",
+    "disable_spotlight",
+    "ensure_camilladsp_log_dir",
     "ensure_local_install_dirs",
     "ensure_nucleus_roots",
+    "launch_editors",
     "provision_homebrew_gcc16",
     "provision_log_tree",
+    "remove_command_line_tools",
     "run",
+    "verify_services",
 )
 
 """The label every hook error line carries."""
@@ -59,10 +115,40 @@ _HOMEBREW_BIN = Path("/opt/homebrew/bin")
 """The compiler shim name Homebrew's compiler selection locates."""
 _GCC16_NAME = "gcc-16"
 
+"""The tool that removes the restrictive SSH group."""
+_DSEDITGROUP = "/usr/sbin/dseditgroup"
+
+"""The SSH access group whose absence lets every user connect."""
+_SSH_ACCESS_GROUP = "com.apple.access_ssh"
+
+"""The line configure_ssh_access prints after removing the SSH group."""
+_SSH_REMOVED = (
+    "ssh: removed com.apple.access_ssh group; all users can now connect via SSH."
+)
+
+"""The stderr line configure_ssh_access prints when the SSH group is absent."""
+_SSH_ABSENT = (
+    "ssh: com.apple.access_ssh group does not exist (already allowing all users)."
+)
+
+"""The macOS defaults binary the monitor color profile step invokes."""
+_DEFAULTS = "/usr/bin/defaults"
+
+"""The ColorSync device cache plist guarding the defaults delete."""
+_COLOR_SYNC_PLIST = Path("/Library/Preferences/com.apple.ColorSync.DeviceCache.plist")
+
+"""The ColorSync device cache domain the defaults delete removes."""
+_COLOR_SYNC_DOMAIN = "/Library/Preferences/com.apple.ColorSync.DeviceCache"
+
+"""The warn-only line verify_services prints when an instance is inactive."""
+_SERVICES_WARNING = (
+    "svc: some services are inactive (non-fatal; check journalctl for details)"
+)
+
 
 @dataclass(frozen=True, slots=True)
 class ActivationPaths:
-    """The paths and values the ``extraActivation`` steps read from JSON."""
+    """The paths and values the activation hooks read from JSON."""
 
     system_log_dir: Path
     """The SYSTEM log root."""
@@ -87,6 +173,15 @@ class ActivationPaths:
 
     toolchain_targets_json: str
     """The JSON object mapping each toolchain link name to its target."""
+
+    symlink_farm_entries: tuple[tuple[str, str], ...]
+    """The ``(name, target)`` entries the ``/usr/local/bin`` farm installs."""
+
+    command_line_tools_log: Path
+    """The log file the Command Line Tools removal records in."""
+
+    symlink_farm_log: Path
+    """The log file the symlink farm records its writes in."""
 
 
 """One activation step: it returns 0 on success or its non-zero exit code."""
@@ -269,6 +364,154 @@ def provision_homebrew_gcc16(paths: ActivationPaths) -> int:
     return 0
 
 
+def _run_macos(step: Callable[[Sequence[str]], int], argv: Sequence[str] = ()) -> int:
+    """Run one in-process macOS step through the package's error boundary."""
+    return macos_support.entry(step, argv)
+
+
+def remove_command_line_tools(paths: ActivationPaths) -> int:
+    """Remove Apple's Command Line Tools tree, logging to the Nix path."""
+    return _run_macos(
+        remove_command_line_tools_module.run, (str(paths.command_line_tools_log),)
+    )
+
+
+def configure_symlink_farm(paths: ActivationPaths) -> int:
+    """Converge the ``/usr/local/bin`` symlink farm to the Nix tool list."""
+    entries = " ".join(
+        f"{target}->{name}" for name, target in paths.symlink_farm_entries
+    )
+    return _run_macos(symlink_farm.run, (entries, str(paths.symlink_farm_log)))
+
+
+def configure_battery_policy(_paths: ActivationPaths) -> int:
+    """Apply every supported ``pmset`` key per power source."""
+    return _run_macos(configure_battery_policy_module.run)
+
+
+def configure_charge_limit(_paths: ActivationPaths) -> int:
+    """Converge the battery charge limit for the console user."""
+    return _run_macos(charge_limit.run)
+
+
+def configure_menu_bar_icons(_paths: ActivationPaths) -> int:
+    """Converge per-app menu-bar icon visibility from the app registry."""
+    return _run_macos(menu_bar.run)
+
+
+def configure_menu_bar(_paths: ActivationPaths) -> int:
+    """Hide the default menu bar items in the console session."""
+    return _run_macos(configure_menu_bar_module.run)
+
+
+def configure_ssh_access(_paths: ActivationPaths) -> int:
+    """Delete the SSH access group so sshd allows every user.
+
+    WHY no propagation of the child's stderr: the Nix `if` redirected it to
+    ``/dev/null``, so only the success or already-absent line reaches the log.
+    """
+    completed = process.run(
+        (_DSEDITGROUP, "-o", "delete", "-q", _SSH_ACCESS_GROUP), check=False
+    )
+    if completed.returncode == 0:
+        sys.stdout.write(f"{_SSH_REMOVED}\n")
+    else:
+        sys.stderr.write(f"{_SSH_ABSENT}\n")
+    return 0
+
+
+def configure_app_autostart(_paths: ActivationPaths) -> int:
+    """Converge GUI app auto-start from the app registry."""
+    return _run_macos(app_autostart.run)
+
+
+def configure_linearmouse_preferences(_paths: ActivationPaths) -> int:
+    """Disable LinearMouse update checks inside the console session."""
+    return _run_macos(set_linearmouse_prefs.run)
+
+
+def configure_utm_preferences(_paths: ActivationPaths) -> int:
+    """Write the declared UTM preferences into the console user's domain."""
+    return _run_macos(set_utm_prefs.run)
+
+
+def configure_gimp_scroll_sensitivity(_paths: ActivationPaths) -> int:
+    """Converge the GIMP scroll-sensitivity setting for the console user."""
+    return _run_macos(configure_gimp_scroll_sensitivity_module.run)
+
+
+def configure_mission_control(_paths: ActivationPaths) -> int:
+    """Enable Mission Control spans-displays for the console session."""
+    return _run_macos(configure_mission_control_module.run)
+
+
+def configure_caps_lock(_paths: ActivationPaths) -> int:
+    """Apply the declared Caps Lock RomanSwitch state to the console user."""
+    return _run_macos(configure_caps_lock_module.run, ("0",))
+
+
+def configure_monitor_color_profile(_paths: ActivationPaths) -> int:
+    """Delete the ColorSync device cache when its plist exists.
+
+    WHY the guard: ``defaults delete`` on a missing domain prints a noisy
+    "Domain not found" that is neither a real failure nor actionable.
+    """
+    if not _COLOR_SYNC_PLIST.is_file():
+        return 0
+    completed = process.run((_DEFAULTS, "delete", _COLOR_SYNC_DOMAIN), check=False)
+    if completed.stdout:
+        sys.stdout.write(completed.stdout)
+    if completed.stderr:
+        sys.stderr.write(completed.stderr)
+    return completed.returncode
+
+
+def clear_finder_cache(_paths: ActivationPaths) -> int:
+    """Remove the console user's Finder saved state when present."""
+    return _run_macos(clear_finder_cache_module.run)
+
+
+def disable_spotlight(_paths: ActivationPaths) -> int:
+    """Disable Spotlight hotkeys and indexing and remove the stale cache."""
+    return _run_macos(disable_spotlight_module.run)
+
+
+def launch_editors(_paths: ActivationPaths) -> int:
+    """Point the shared nvim link at the console user's nvim.
+
+    WHY the empty string: it triggers runtime resolution of the console user's
+    profile inside the editors verb, as the Nix activation comment explains.
+    """
+    return editors.run(("launch-nvim", ""))
+
+
+def ensure_camilladsp_log_dir(_paths: ActivationPaths) -> int:
+    """Create the console user's CamillaDSP log directory when a user is attached."""
+    resolved = _console_user_home()
+    if resolved is None:
+        return 0
+    user, home_dir = resolved
+    if user in ("", _ROOT_USER) or not home_dir:
+        return 0
+    fs.ensure_dir(
+        Path(home_dir)
+        / "Library"
+        / "Application Support"
+        / "nucleus"
+        / "logs"
+        / "camilladsp"
+    )
+    return 0
+
+
+def verify_services(_paths: ActivationPaths) -> int:
+    """Verify the services and warn without failing activation when any is inactive."""
+    code = svc_cli.main(Invocation("svc", ("verify",), frozenset(), {}))
+    if code != 0:
+        sys.stderr.write(f"{_SERVICES_WARNING}\n")
+    return 0
+
+
 """The step functions keyed by the name the hook table lists."""
 _STEPS: Mapping[str, Step] = MappingProxyType(
     {
@@ -278,6 +521,25 @@ _STEPS: Mapping[str, Step] = MappingProxyType(
         "configure_xcode_select": configure_xcode_select,
         "converge_toolchain_links": converge_toolchain_links,
         "provision_homebrew_gcc16": provision_homebrew_gcc16,
+        "remove_command_line_tools": remove_command_line_tools,
+        "configure_symlink_farm": configure_symlink_farm,
+        "configure_battery_policy": configure_battery_policy,
+        "configure_charge_limit": configure_charge_limit,
+        "configure_menu_bar_icons": configure_menu_bar_icons,
+        "configure_menu_bar": configure_menu_bar,
+        "configure_ssh_access": configure_ssh_access,
+        "configure_app_autostart": configure_app_autostart,
+        "configure_linearmouse_preferences": configure_linearmouse_preferences,
+        "configure_utm_preferences": configure_utm_preferences,
+        "configure_gimp_scroll_sensitivity": configure_gimp_scroll_sensitivity,
+        "configure_mission_control": configure_mission_control,
+        "configure_caps_lock": configure_caps_lock,
+        "configure_monitor_color_profile": configure_monitor_color_profile,
+        "clear_finder_cache": clear_finder_cache,
+        "disable_spotlight": disable_spotlight,
+        "launch_editors": launch_editors,
+        "ensure_camilladsp_log_dir": ensure_camilladsp_log_dir,
+        "verify_services": verify_services,
     }
 )
 
@@ -291,7 +553,29 @@ _HOOKS: Mapping[str, tuple[str, ...]] = MappingProxyType(
             "configure_xcode_select",
             "converge_toolchain_links",
             "provision_homebrew_gcc16",
-        )
+        ),
+        "postActivation": (
+            "remove_command_line_tools",
+            "configure_xcode_select",
+            "configure_symlink_farm",
+            "configure_battery_policy",
+            "configure_charge_limit",
+            "configure_menu_bar_icons",
+            "configure_menu_bar",
+            "configure_ssh_access",
+            "configure_app_autostart",
+            "configure_linearmouse_preferences",
+            "configure_utm_preferences",
+            "configure_gimp_scroll_sensitivity",
+            "configure_mission_control",
+            "configure_caps_lock",
+            "configure_monitor_color_profile",
+            "clear_finder_cache",
+            "disable_spotlight",
+            "launch_editors",
+            "ensure_camilladsp_log_dir",
+            "verify_services",
+        ),
     }
 )
 
@@ -317,6 +601,9 @@ def _read_paths(path: Path) -> ActivationPaths:
         apple_sdk_enhanced=_path(fields, "appleSdkEnhanced"),
         toolchain_link_dir=_path(fields, "toolchainLinkDir"),
         toolchain_targets_json=_string(fields, "toolchainTargetsJson"),
+        symlink_farm_entries=_pairs(fields, "symlinkFarmEntries"),
+        command_line_tools_log=_path(fields, "commandLineToolsLog"),
+        symlink_farm_log=_path(fields, "symlinkFarmLog"),
     )
 
 
@@ -354,6 +641,22 @@ def _strings(fields: Mapping[str, JSON], key: str) -> tuple[str, ...]:
             raise ValueError(f"'{key}' must be an array of strings")
         items.append(item)
     return tuple(items)
+
+
+def _pairs(fields: Mapping[str, JSON], key: str) -> tuple[tuple[str, str], ...]:
+    """Return the array of two-string arrays value of ``key``."""
+    value = _field(fields, key)
+    if not isinstance(value, list):
+        raise ValueError(f"'{key}' must be an array of [name, target] pairs")
+    pairs: list[tuple[str, str]] = []
+    for item in value:
+        if not isinstance(item, list) or len(item) != 2:
+            raise ValueError(f"'{key}' must be an array of [name, target] pairs")
+        name, target = item
+        if not isinstance(name, str) or not isinstance(target, str):
+            raise ValueError(f"'{key}' must be an array of [name, target] pairs")
+        pairs.append((name, target))
+    return tuple(pairs)
 
 
 def _error(message: str) -> None:
