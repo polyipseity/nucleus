@@ -60,6 +60,33 @@ _POST_ACTIVATION_BLOCK = re.compile(
     re.DOTALL,
 )
 
+"""The NixOS hooks in the order their ``system.activationScripts`` entries appear."""
+_NIXOS_HOOK_ORDER = (
+    "nixosLaunchNvim",
+    "nixosNucleusRootSymlinks",
+    "nixosEnsureLogDirs",
+    "nixosVerifyNucleusServices",
+)
+
+"""Each NixOS hook and its ordered step names."""
+_NIXOS_HOOKS = (
+    ("nixosLaunchNvim", ("launch_nixos_nvim",)),
+    (
+        "nixosNucleusRootSymlinks",
+        ("configure_nixos_root_symlinks", "configure_nixos_hub"),
+    ),
+    ("nixosEnsureLogDirs", ("provision_nixos_log_tree",)),
+    ("nixosVerifyNucleusServices", ("verify_nixos_services",)),
+)
+
+"""Each NixOS hook and the ordering marker its Nix entry keeps."""
+_NIXOS_TRAMPOLINES = (
+    ("nixosLaunchNvim", "mkAfter"),
+    ("nixosNucleusRootSymlinks", "mkBefore"),
+    ("nixosEnsureLogDirs", "mkAfter"),
+    ("nixosVerifyNucleusServices", "mkAfter"),
+)
+
 
 def _trampoline(hook: str) -> re.Pattern[str]:
     """Return the regex for the trampoline line ``hook`` must carry."""
@@ -69,7 +96,7 @@ def _trampoline(hook: str) -> re.Pattern[str]:
     )
 
 
-"""The ``pathsJson`` object literal the MacBook hook reads."""
+"""The ``pathsJson`` object literal the activation hooks read."""
 _PATHS_JSON_BLOCK = re.compile(
     r"pathsJson\s*=\s*builtins\.toJSON\s*\{(?P<body>.*?)\};", re.DOTALL
 )
@@ -121,6 +148,50 @@ def _paths(tmp_path: Path) -> activation.ActivationPaths:
     )
 
 
+def _nixos_paths(tmp_path: Path) -> activation.ActivationPaths:
+    """Return typed NixOS activation paths rooted at ``tmp_path``."""
+    return activation.ActivationPaths(
+        system_log_dir=tmp_path / "system-logs",
+        system_log_dirs=("caddy", "ollama"),
+        user_log_dirs=("harness",),
+        chown_log_dirs=(),
+        user_log_dir=tmp_path
+        / "home"
+        / "alice"
+        / ".local"
+        / "share"
+        / "nucleus"
+        / "logs",
+        user_home=tmp_path / "home" / "alice",
+        username="alice",
+        user_group="users",
+        nvim_profile_dir=tmp_path / "profile",
+    )
+
+
+def _nixos_paths_file(tmp_path: Path) -> Path:
+    """Write a complete NixOS activation paths document and return its path."""
+    paths = _nixos_paths(tmp_path)
+    path = tmp_path / "nixos-paths.json"
+    path.write_text(
+        json.dumps(
+            {
+                "systemLogDir": str(paths.system_log_dir),
+                "systemLogDirs": list(paths.system_log_dirs),
+                "userLogDirs": list(paths.user_log_dirs),
+                "chownLogDirs": list(paths.chown_log_dirs),
+                "userLogDir": str(paths.user_log_dir),
+                "userHome": str(paths.user_home),
+                "username": paths.username,
+                "userGroup": paths.user_group,
+                "nvimProfileDir": str(paths.nvim_profile_dir),
+            }
+        ),
+        encoding="utf-8",
+    )
+    return path
+
+
 def test_extra_activation_steps_are_in_nix_order() -> None:
     """The hook table preserves the six steps in their Nix order."""
     assert activation._HOOKS["extraActivation"] == _EXTRA_ACTIVATION_STEPS
@@ -129,6 +200,39 @@ def test_extra_activation_steps_are_in_nix_order() -> None:
 def test_post_activation_steps_are_in_nix_order() -> None:
     """The hook table preserves the twenty postActivation steps in Nix order."""
     assert activation._HOOKS["postActivation"] == _POST_ACTIVATION_STEPS
+
+
+def test_nixos_hooks_are_registered_in_nix_order() -> None:
+    """The four NixOS hooks appear in the order their scripts are declared."""
+    assert tuple(name for name in activation._HOOKS if name.startswith("nixos")) == (
+        _NIXOS_HOOK_ORDER
+    )
+
+
+@pytest.mark.parametrize(("hook", "steps"), _NIXOS_HOOKS)
+def test_nixos_hook_steps_preserve_the_body_order(
+    hook: str, steps: tuple[str, ...]
+) -> None:
+    """Each NixOS hook runs its body's steps in the declared order."""
+    assert activation._HOOKS[hook] == steps
+
+
+def test_nixos_paths_json_parses_into_typed_fields(tmp_path: Path) -> None:
+    """The NixOS document keys parse into the NixOS activation fields."""
+    assert activation._read_paths(
+        _nixos_paths_file(tmp_path), "nixosEnsureLogDirs"
+    ) == _nixos_paths(tmp_path)
+
+
+def test_nixos_paths_json_rejects_a_missing_key(tmp_path: Path) -> None:
+    """A NixOS document that omits a required key fails paths parsing."""
+    path = _nixos_paths_file(tmp_path)
+    document = json.loads(path.read_text(encoding="utf-8"))
+    assert isinstance(document, dict)
+    del document["userHome"]
+    path.write_text(json.dumps(document), encoding="utf-8")
+    with pytest.raises(ValueError, match="userHome"):
+        activation._read_paths(path, "nixosEnsureLogDirs")
 
 
 def test_unknown_hook_is_a_hard_error_naming_hook_and_known(
@@ -297,6 +401,7 @@ def test_provision_log_tree_calls_nucleus_logs_with_the_nix_values(
 ) -> None:
     """The step builds the log tree from the paths document fields."""
     paths = _paths(tmp_path)
+    assert paths.user_log_dir_suffix is not None
     captured: list[object] = []
 
     def provision(log_tree: object) -> None:
@@ -367,6 +472,7 @@ def test_provision_homebrew_gcc16_links_to_the_enhanced_sdk_gcc(
     homebrew_bin = tmp_path / "homebrew" / "bin"
     monkeypatch.setattr(activation, "_HOMEBREW_BIN", homebrew_bin)
     paths = _paths(tmp_path)
+    assert paths.apple_sdk_enhanced is not None
     target = paths.apple_sdk_enhanced / "usr" / "bin" / "gcc"
     assert activation.provision_homebrew_gcc16(paths) == 0
     link = homebrew_bin / "gcc-16"
@@ -387,6 +493,7 @@ def test_provision_homebrew_gcc16_refuses_a_non_symlink(
     paths = _paths(tmp_path)
     link = homebrew_bin / "gcc-16"
     link.write_text("real file", encoding="utf-8")
+    assert paths.apple_sdk_enhanced is not None
     target = paths.apple_sdk_enhanced / "usr" / "bin" / "gcc"
     assert activation.provision_homebrew_gcc16(paths) == 1
     expected = (
@@ -663,6 +770,156 @@ def test_verify_services_prints_nothing_when_verify_succeeds(
     captured = capsys.readouterr()
     assert captured.out == ""
     assert captured.err == ""
+
+
+def test_nixos_launch_nvim_passes_the_profile_bin_nvim(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The NixOS step passes the home-manager profile's bin/nvim to editors."""
+    paths = _nixos_paths(tmp_path)
+    calls: list[tuple[str, ...]] = []
+
+    def run(args: tuple[str, ...]) -> int:
+        """Record the editors argv and answer success."""
+        calls.append(args)
+        return 0
+
+    monkeypatch.setattr(activation.editors, "run", run)
+    assert activation.launch_nixos_nvim(paths) == 0
+    assert calls == [
+        (
+            "launch-nvim",
+            str(tmp_path / "profile" / "bin" / "nvim"),
+        )
+    ]
+
+
+def test_nixos_root_symlinks_create_roots_then_hub(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The NixOS root steps call the shared creators for the Linux host."""
+    paths = _nixos_paths(tmp_path)
+    calls: list[tuple[str, Host, Path, str]] = []
+
+    def create_user_roots(host: Host, home: Path, user: str) -> None:
+        """Record the user-root creation call."""
+        calls.append(("roots", host, home, user))
+
+    def create_hub(host: Host, home: Path, user: str) -> None:
+        """Record the hub creation call."""
+        calls.append(("hub", host, home, user))
+
+    monkeypatch.setattr(activation.roots, "create_user_roots", create_user_roots)
+    monkeypatch.setattr(activation.roots, "create_hub", create_hub)
+    assert activation.configure_nixos_root_symlinks(paths) == 0
+    assert activation.configure_nixos_hub(paths) == 0
+    expected = [
+        ("roots", Host.LINUX, tmp_path / "home" / "alice", "alice"),
+        ("hub", Host.LINUX, tmp_path / "home" / "alice", "alice"),
+    ]
+    assert calls == expected
+
+
+def test_nixos_provision_log_tree_passes_the_nix_arguments(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The NixOS step passes all seven values including the empty chown list."""
+    paths = _nixos_paths(tmp_path)
+    captured: list[object] = []
+
+    def provision(log_tree: object) -> None:
+        """Record the tree passed to nucleus-logs provision-tree."""
+        captured.append(log_tree)
+
+    monkeypatch.setattr(activation.tree, "provision", provision)
+    assert activation.provision_nixos_log_tree(paths) == 0
+    assert captured == [
+        activation.tree.Tree(
+            system_root=paths.system_log_dir,
+            system_subdirs=paths.system_log_dirs,
+            user_subdirs=paths.user_log_dirs,
+            chown_subdirs=(),
+            user_root=str(paths.user_log_dir),
+            user_home=str(paths.user_home),
+            owner="alice:users",
+        )
+    ]
+
+
+def test_nixos_verify_services_warns_and_returns_zero_when_verify_fails(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A failed verify prints the NixOS warning and never fails activation."""
+    seen: list[tuple[str, tuple[str, ...], frozenset[str], dict[str, str]]] = []
+
+    def main(invocation: Invocation) -> int:
+        """Record the invocation and answer that a service is inactive."""
+        seen.append(
+            (
+                invocation.command,
+                invocation.args,
+                invocation.flags,
+                dict(invocation.values),
+            )
+        )
+        return 1
+
+    monkeypatch.setattr(activation.svc_cli, "main", main)
+    assert activation.verify_nixos_services(_nixos_paths(tmp_path)) == 0
+    assert seen == [("svc", ("verify",), frozenset(), {})]
+    assert capsys.readouterr().err == (
+        "svc: warning: some services are inactive "
+        "(non-fatal; check journalctl for details)\n"
+    )
+
+
+def _nixos_activation_block(hook: str) -> re.Pattern[str]:
+    """Return the regex matching the NixOS activationScripts entry for ``hook``."""
+    return re.compile(
+        r"system\.activationScripts\."
+        + re.escape(hook)
+        + r"\s*=\s*lib\.(?P<priority>mkBefore|mkAfter)\s*''(?P<body>.*?)''",
+        re.DOTALL,
+    )
+
+
+def test_nixos_activation_nix_trampolines() -> None:
+    """Each NixOS entry execs internal with its hook name and ordering marker."""
+    text = (_REPO_ROOT / "src" / "hosts" / "NixOS" / "activation.nix").read_text(
+        encoding="utf-8"
+    )
+    for hook, priority in _NIXOS_TRAMPOLINES:
+        match = _nixos_activation_block(hook).search(text)
+        assert match is not None
+        assert match.group("priority") == priority
+        assert _trampoline(hook).search(match.group("body"))
+    match = _PATHS_JSON_BLOCK.search(text)
+    assert match is not None
+    block = match.group("body")
+    for key in (
+        "systemLogDir",
+        "systemLogDirs",
+        "userLogDirs",
+        "chownLogDirs",
+        "userLogDir",
+        "userHome",
+        "username",
+        "userGroup",
+        "nvimProfileDir",
+    ):
+        assert re.search(rf"\b{re.escape(key)}\s*=", block)
+
+
+def test_nucleus_roots_generator_helpers_are_gone() -> None:
+    """The Nix snippet generators deleted with their last caller stay gone."""
+    text = (_REPO_ROOT / "src" / "modules" / "lib" / "nucleus-roots.nix").read_text(
+        encoding="utf-8"
+    )
+    assert "mkNucleusRootSymlinks" not in text
+    assert "mkNucleusHub" not in text
+    assert "nucleusSystemRoot" in text
 
 
 def test_macbook_extra_activation_nix_trampoline() -> None:

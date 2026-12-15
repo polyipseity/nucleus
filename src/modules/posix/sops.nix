@@ -21,7 +21,7 @@
 }:
 let
   isDarwin = pkgs.stdenv.hostPlatform.isDarwin;
-  nucleusRoots = import ../lib/nucleus-roots.nix { inherit lib pkgs; };
+  nucleusRoots = import ../lib/nucleus-roots.nix { inherit pkgs; };
   sopsGroup = "nucleus-sops";
   # darwin: the key belongs to the primary user, so HM reads it directly.
   # NixOS: a root-owned key needs a group so every managed user can read it.

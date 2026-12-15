@@ -46,9 +46,24 @@ let
   # without NUCLEUS_REPO_ROOT, like the macOS launchd watchdog.
   servicesJson = import ../../modules/lib/services-json-path.nix { };
 
-  nucleusRoots = import ../../modules/lib/nucleus-roots.nix { inherit lib pkgs; };
   userHome = config.users.users.${username}.home;
   userGroup = config.users.users.${username}.group;
+  nvimProfileDir = config.home-manager.users.${username}.home.profileDirectory;
+
+  # The paths and values the NixOS activation hooks read as one JSON document
+  # (D77); each Nix script stays a trampoline and the steps live in Python.
+  pathsJson = builtins.toJSON {
+    systemLogDir = config.nucleus.logging.systemLogDir;
+    systemLogDirs = linuxSystemLogDirs;
+    userLogDirs = linuxUserLogDirs;
+    chownLogDirs = [ ];
+    userLogDir = config.nucleus.logging.logDir;
+    userHome = userHome;
+    username = username;
+    userGroup = userGroup;
+    nvimProfileDir = nvimProfileDir;
+  };
+  pathsJsonFile = pkgs.writeText "nixos-activation-paths.json" pathsJson;
 
   inherit (import ../../modules/gc-activations.nix { inherit nucleusApps; })
     gcWeekly
@@ -63,9 +78,7 @@ in
   # not expand ${userHome} or ~.  The target comes from the home-manager profile
   # directory, so no username is hardcoded (matching useUserPackages = true).
   system.activationScripts.nixosLaunchNvim = lib.mkAfter ''
-    "${nucleusApps.nucleus-utils}/bin/nucleus-utils" editors launch-nvim "${
-      config.home-manager.users.${username}.home.profileDirectory
-    }/bin/nvim"
+    exec "${nucleusApps.nucleus-apply}/bin/nucleus-apply" internal nixosLaunchNvim "${pathsJsonFile}"
   '';
 
   # nixosNucleusRootSymlinks
@@ -76,14 +89,7 @@ in
   # root paths only.  All nucleus config lives in the USER root
   # (~/.local/share/nucleus), with no legacy config location.
   system.activationScripts.nixosNucleusRootSymlinks = lib.mkBefore ''
-    ${nucleusRoots.mkNucleusRootSymlinks {
-      inherit userHome;
-      userName = username;
-    }}
-    ${nucleusRoots.mkNucleusHub {
-      inherit userHome;
-      userName = username;
-    }}
+    exec "${nucleusApps.nucleus-apply}/bin/nucleus-apply" internal nixosNucleusRootSymlinks "${pathsJsonFile}"
   '';
 
   # nixosEnsureLogDirs
@@ -95,14 +101,7 @@ in
   # /var/lib/nucleus/logs/) and StateDirectory creates under /var/lib/ but cannot
   # make nested paths like nucleus/logs/<subdir>.
   system.activationScripts.nixosEnsureLogDirs = lib.mkAfter ''
-    "${nucleusApps.nucleus-logs}/bin/nucleus-logs" provision-tree \
-      "${config.nucleus.logging.systemLogDir}" \
-      "${builtins.toString linuxSystemLogDirs}" \
-      "${builtins.toString linuxUserLogDirs}" \
-      "" \
-      "${config.nucleus.logging.logDir}" \
-      "${userHome}" \
-      "${username}:${userGroup}"
+    exec "${nucleusApps.nucleus-apply}/bin/nucleus-apply" internal nixosEnsureLogDirs "${pathsJsonFile}"
   '';
 
   # System-scope service watchdog for stuck nucleus services, internal 300s sleep
@@ -228,10 +227,6 @@ in
   # that fails to start should not block activation, but the warning surfaces it
   # for post-apply investigation.
   system.activationScripts.nixosVerifyNucleusServices = lib.mkAfter ''
-    if command -v nucleus-svc >/dev/null 2>&1; then
-      if ! nucleus-svc verify; then
-        echo "svc: warning: some services are inactive (non-fatal; check journalctl for details)" >&2
-      fi
-    fi
+    exec "${nucleusApps.nucleus-apply}/bin/nucleus-apply" internal nixosVerifyNucleusServices "${pathsJsonFile}"
   '';
 }

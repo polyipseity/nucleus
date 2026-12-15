@@ -313,7 +313,7 @@ def create_hub(
 ) -> None:
     """Create ``user_home/.nucleus`` with its ``user`` and ``system`` junctions.
 
-    This mirrors ``mkNucleusHub`` in ``src/modules/lib/nucleus-roots.nix``: the
+    This is the Windows hub mirror of ``nucleus.core.roots.create_hub``: the
     ``user`` entry points at the USER root and the ``system`` entry at the SYSTEM
     root. A junction is used rather than a symbolic link because both targets are
     local, same-volume directories and a junction needs no symlink privilege.

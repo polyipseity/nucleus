@@ -1,4 +1,4 @@
-# Nucleus consolidated root paths and activation helpers.
+# Nucleus consolidated root paths.
 #
 # At most two native roots per host, plus a ~/.nucleus hub per user. Code
 # references only root paths, never the physical conventional locations they
@@ -9,8 +9,8 @@
 #   NixOS:   USER  ~/.local/share/nucleus
 #            SYSTEM /var/lib/nucleus
 #
-# Pure function, not a module: call with `lib` + `pkgs`.
-{ lib, pkgs }:
+# Pure function, not a module: call with `pkgs`.
+{ pkgs }:
 let
   isDarwin = pkgs.stdenv.hostPlatform.isDarwin;
 
@@ -39,77 +39,6 @@ let
       {
         logs = "${userHome}/.local/state/nucleus/log";
       };
-
-  # The root owns the symlink and the conventional directory is its target. The
-  # physical conventional dirs are created here because activation is the only
-  # place that should.
-  #
-  # `userName` is chowned onto the user-root symlinks and physical user dirs
-  # when given, since system activation runs as root.
-  mkNucleusRootSymlinks =
-    {
-      userHome,
-      userName ? null,
-    }:
-    let
-      userRoot = nucleusUserRootFor userHome;
-      systemRoot = nucleusSystemRoot;
-      userLinkTargets = userLinkTargetsFor userHome;
-      sortedTargetNames = builtins.sort builtins.lessThan (builtins.attrNames userLinkTargets);
-      sortedTargets = map (name: userLinkTargets.${name}) sortedTargetNames;
-      userMkdirTargets = lib.concatStringsSep " " (map (target: "\"${target}\"") sortedTargets);
-      userLinkLines = lib.concatMapStringsSep "\n" (
-        name: "ln -sfn \"${userLinkTargets.${name}}\" \"${userRoot}/${name}\""
-      ) sortedTargetNames;
-      userLinks = ''
-        mkdir -p ${userMkdirTargets}
-        ${userLinkLines}
-      '';
-      systemLinks =
-        if isDarwin then
-          ''
-            mkdir -p "/var/log/nucleus"
-            ln -sfn "/var/log/nucleus" "${systemRoot}/logs"
-          ''
-        else
-          ''
-            mkdir -p "/var/log/nucleus" "/run/nucleus"
-            ln -sfn "/var/log/nucleus" "${systemRoot}/logs"
-            ln -sfn "/run/nucleus" "${systemRoot}/run"
-          '';
-      userChownDirs = if isDarwin then sortedTargets else lib.unique (map dirOf sortedTargets);
-      userChownArgs = lib.concatStringsSep " " (
-        [ "\"${userRoot}\"" ] ++ map (dir: "\"${dir}\"") userChownDirs
-      );
-      chownUser = lib.optionalString (userName != null) "chown -R \"${userName}:\" ${userChownArgs}";
-    in
-    ''
-      mkdir -p "${userRoot}" "${systemRoot}"
-      ${userLinks}
-      ${systemLinks}
-      ${chownUser}
-    '';
-
-  # ~/.nucleus hub, pointing at the roots rather than the other way round.
-  mkNucleusHub =
-    {
-      userHome,
-      userName ? null,
-    }:
-    let
-      userRoot = nucleusUserRootFor userHome;
-      systemRoot = nucleusSystemRoot;
-      hubDir = nucleusHubDirFor userHome;
-      chown = lib.optionalString (
-        userName != null
-      ) "chown \"${userName}:\" \"${hubDir}\" \"${hubDir}/user\" \"${hubDir}/system\"";
-    in
-    ''
-      mkdir -p "${hubDir}"
-      ln -sfn "${userRoot}" "${hubDir}/user"
-      ln -sfn "${systemRoot}" "${hubDir}/system"
-      ${chown}
-    '';
 in
 {
   inherit
@@ -117,7 +46,5 @@ in
     nucleusSystemRoot
     nucleusHubDirFor
     userLinkTargetsFor
-    mkNucleusRootSymlinks
-    mkNucleusHub
     ;
 }

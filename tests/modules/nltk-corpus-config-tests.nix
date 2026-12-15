@@ -119,7 +119,6 @@ let
   rootsFor =
     isDarwin:
     import ../../src/modules/lib/nucleus-roots.nix {
-      lib = libStub;
       pkgs = {
         stdenv.hostPlatform.isDarwin = isDarwin;
       };

@@ -74,7 +74,7 @@ class Layout:
 def layout(host: Host, home: Path) -> Layout:
     """Return the activation paths for ``host`` and the user's ``home``.
 
-    The values mirror ``mkNucleusRootSymlinks`` and ``mkNucleusHub`` in
+    The root path values mirror those declared in
     ``src/modules/lib/nucleus-roots.nix``.
 
     Raises:
@@ -129,9 +129,8 @@ def create_user_roots(
 ) -> None:
     """Create the root directories, conventional links, and ownership.
 
-    This is the Python body of ``mkNucleusRootSymlinks`` in
-    ``src/modules/lib/nucleus-roots.nix``. ``layout`` defaults to the real paths
-    for ``host`` and ``home``.
+    The Nix root path values live in ``src/modules/lib/nucleus-roots.nix``.
+    ``layout`` defaults to the real paths for ``host`` and ``home``.
     """
     resolved = layout if layout is not None else _layout_for(host, home)
     fs.ensure_dir(resolved.user_root)
@@ -158,9 +157,8 @@ def create_hub(
 ) -> None:
     """Create ``~/.nucleus`` and point its entries at the two roots.
 
-    This is the Python body of ``mkNucleusHub`` in
-    ``src/modules/lib/nucleus-roots.nix``. ``layout`` defaults to the real paths
-    for ``host`` and ``home``.
+    The Nix root path values live in ``src/modules/lib/nucleus-roots.nix``.
+    ``layout`` defaults to the real paths for ``host`` and ``home``.
     """
     resolved = layout if layout is not None else _layout_for(host, home)
     fs.ensure_dir(resolved.hub_dir)
@@ -249,7 +247,7 @@ def user_root(host: Host) -> Path:
 
     All user-scoped data lives under this root, never under ``~/.config/nucleus``,
     which is only where an older layout left its state. ``nucleusUserRootFor`` in
-    ``src/modules/lib/nucleus-roots.nix`` spells the same two paths for Nix.
+    ``src/modules/lib/nucleus-roots.nix`` spells the same two paths.
     """
     override = os.environ.get(USER_ROOT_ENV)
     if override:

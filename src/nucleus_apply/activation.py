@@ -1,9 +1,10 @@
 """The activation hooks ``nucleus apply internal <hook>`` dispatches.
 
-nix-darwin's ``extraActivation`` and ``postActivation`` entries keep their names
-and positions as shell trampolines that each pass one JSON document of paths and
-values (D77, D100); the ordered steps they run live here so their bodies are
-Python rather than Nix-embedded shell.
+The macOS ``extraActivation`` and ``postActivation`` entries and the NixOS
+``system.activationScripts`` entries keep their names and positions as shell
+trampolines that each pass one JSON document of paths and values (D77, D100);
+the ordered steps they run live here so their bodies are Python rather than
+Nix-embedded shell.
 """
 
 import os
@@ -77,6 +78,8 @@ __all__ = (
     "configure_menu_bar_icons",
     "configure_mission_control",
     "configure_monitor_color_profile",
+    "configure_nixos_hub",
+    "configure_nixos_root_symlinks",
     "configure_ssh_access",
     "configure_symlink_farm",
     "configure_utm_preferences",
@@ -87,10 +90,13 @@ __all__ = (
     "ensure_local_install_dirs",
     "ensure_nucleus_roots",
     "launch_editors",
+    "launch_nixos_nvim",
     "provision_homebrew_gcc16",
     "provision_log_tree",
+    "provision_nixos_log_tree",
     "remove_command_line_tools",
     "run",
+    "verify_nixos_services",
     "verify_services",
 )
 
@@ -145,6 +151,16 @@ _SERVICES_WARNING = (
     "svc: some services are inactive (non-fatal; check journalctl for details)"
 )
 
+"""The warn-only line verify_nixos_services prints when an instance is inactive."""
+_NIXOS_SERVICES_WARNING = (
+    "svc: warning: some services are inactive (non-fatal; check journalctl for details)"
+)
+
+"""The keys only the NixOS activation paths document carries."""
+_NIXOS_PATH_KEYS = frozenset(
+    {"userLogDir", "userHome", "username", "userGroup", "nvimProfileDir"}
+)
+
 
 @dataclass(frozen=True, slots=True)
 class ActivationPaths:
@@ -162,26 +178,41 @@ class ActivationPaths:
     chown_log_dirs: tuple[str, ...]
     """The SYSTEM log subdirectories chowned to the console user."""
 
-    user_log_dir_suffix: str
-    """The USER log root relative to the user's home, as declared."""
+    user_log_dir_suffix: str | None = None
+    """The macOS USER log root relative to the user's home, as declared."""
 
-    apple_sdk_enhanced: Path
-    """The enhanced apple-sdk root xcode-select switches to."""
+    apple_sdk_enhanced: Path | None = None
+    """The macOS enhanced apple-sdk root xcode-select switches to."""
 
-    toolchain_link_dir: Path
-    """The directory holding the stable toolchain links."""
+    toolchain_link_dir: Path | None = None
+    """The macOS directory holding the stable toolchain links."""
 
-    toolchain_targets_json: str
-    """The JSON object mapping each toolchain link name to its target."""
+    toolchain_targets_json: str | None = None
+    """The macOS JSON object mapping each toolchain link name to its target."""
 
-    symlink_farm_entries: tuple[tuple[str, str], ...]
-    """The ``(name, target)`` entries the ``/usr/local/bin`` farm installs."""
+    symlink_farm_entries: tuple[tuple[str, str], ...] | None = None
+    """The macOS ``(name, target)`` entries the ``/usr/local/bin`` farm installs."""
 
-    command_line_tools_log: Path
-    """The log file the Command Line Tools removal records in."""
+    command_line_tools_log: Path | None = None
+    """The macOS log file the Command Line Tools removal records in."""
 
-    symlink_farm_log: Path
-    """The log file the symlink farm records its writes in."""
+    symlink_farm_log: Path | None = None
+    """The macOS log file the symlink farm records its writes in."""
+
+    user_log_dir: Path | None = None
+    """The NixOS absolute USER log root."""
+
+    user_home: Path | None = None
+    """The NixOS managed user's home directory."""
+
+    username: str | None = None
+    """The NixOS managed user's name."""
+
+    user_group: str | None = None
+    """The NixOS managed user's primary group."""
+
+    nvim_profile_dir: Path | None = None
+    """The NixOS home-manager profile directory holding ``bin/nvim``."""
 
 
 """One activation step: it returns 0 on success or its non-zero exit code."""
@@ -201,7 +232,7 @@ def run(hook: str, paths: Path) -> int:
         _error(f"unknown activation hook '{hook}' (known: {known})")
         return 1
     try:
-        resolved = _read_paths(paths)
+        resolved = _read_paths(paths, hook)
     except (OSError, ValueError) as error:
         _error(f"cannot read activation paths {paths}: {error}")
         return 1
@@ -279,7 +310,7 @@ def provision_log_tree(paths: ActivationPaths) -> int:
         system_subdirs=paths.system_log_dirs,
         user_subdirs=paths.user_log_dirs,
         chown_subdirs=paths.chown_log_dirs,
-        user_root=paths.user_log_dir_suffix,
+        user_root=_required(paths.user_log_dir_suffix, "userLogDirSuffix"),
         user_home="",
         owner="",
     )
@@ -299,9 +330,8 @@ def configure_xcode_select(paths: ActivationPaths) -> int:
     developer dir (Xcode >= 27.0 on macOS 27), so the versioned
     apple-sdk-enhanced shim must be selected before homebrew activation runs.
     """
-    completed = process.run(
-        (_XCODE_SELECT, "--switch", str(paths.apple_sdk_enhanced)), check=False
-    )
+    sdk = _required(paths.apple_sdk_enhanced, "appleSdkEnhanced")
+    completed = process.run((_XCODE_SELECT, "--switch", str(sdk)), check=False)
     if completed.stdout:
         sys.stdout.write(completed.stdout)
     if completed.stderr:
@@ -322,11 +352,13 @@ def converge_toolchain_links(paths: ActivationPaths) -> int:
     idempotent and exits non-zero on real conflicts, and postActivation
     convergence remains the end-state pass.
     """
+    link_dir = _required(paths.toolchain_link_dir, "toolchainLinkDir")
+    targets_json = _required(paths.toolchain_targets_json, "toolchainTargetsJson")
     return configs.run(
         (
             "converge-toolchain-links",
-            str(paths.toolchain_link_dir),
-            paths.toolchain_targets_json,
+            str(link_dir),
+            targets_json,
         )
     )
 
@@ -348,7 +380,9 @@ def provision_homebrew_gcc16(paths: ActivationPaths) -> int:
     nix-darwin's homebrew activation/brew bundle phase.
     """
     link = _HOMEBREW_BIN / _GCC16_NAME
-    target = paths.apple_sdk_enhanced / "usr" / "bin" / "gcc"
+    target = (
+        _required(paths.apple_sdk_enhanced, "appleSdkEnhanced") / "usr" / "bin" / "gcc"
+    )
     fs.ensure_dir(_HOMEBREW_BIN)
     if link.exists() and not link.is_symlink():
         sys.stderr.write(
@@ -371,17 +405,18 @@ def _run_macos(step: Callable[[Sequence[str]], int], argv: Sequence[str] = ()) -
 
 def remove_command_line_tools(paths: ActivationPaths) -> int:
     """Remove Apple's Command Line Tools tree, logging to the Nix path."""
-    return _run_macos(
-        remove_command_line_tools_module.run, (str(paths.command_line_tools_log),)
-    )
+    log = _required(paths.command_line_tools_log, "commandLineToolsLog")
+    return _run_macos(remove_command_line_tools_module.run, (str(log),))
 
 
 def configure_symlink_farm(paths: ActivationPaths) -> int:
     """Converge the ``/usr/local/bin`` symlink farm to the Nix tool list."""
     entries = " ".join(
-        f"{target}->{name}" for name, target in paths.symlink_farm_entries
+        f"{target}->{name}"
+        for name, target in _required(paths.symlink_farm_entries, "symlinkFarmEntries")
     )
-    return _run_macos(symlink_farm.run, (entries, str(paths.symlink_farm_log)))
+    log = _required(paths.symlink_farm_log, "symlinkFarmLog")
+    return _run_macos(symlink_farm.run, (entries, str(log)))
 
 
 def configure_battery_policy(_paths: ActivationPaths) -> int:
@@ -512,6 +547,79 @@ def verify_services(_paths: ActivationPaths) -> int:
     return 0
 
 
+def launch_nixos_nvim(paths: ActivationPaths) -> int:
+    """Point ``/etc/nucleus/bin/nvim`` at the NixOS home-manager profile nvim.
+
+    WHY the profile directory: vscode-neovim does not expand ``~`` or a user
+    home, and the home-manager profile path comes from Nix so no username is
+    hardcoded (matching useUserPackages = true).
+    """
+    profile = _required(paths.nvim_profile_dir, "nvimProfileDir")
+    return editors.run(("launch-nvim", str(profile / "bin" / "nvim")))
+
+
+def configure_nixos_root_symlinks(paths: ActivationPaths) -> int:
+    """Create the NixOS conventional directories and root-to-conventional links.
+
+    WHY before the log-dirs step: ``mkdir -p <root>/logs`` must resolve through
+    the symlink into the physical target (e.g. /var/log/nucleus).
+    """
+    roots.create_user_roots(
+        Host.LINUX,
+        _required(paths.user_home, "userHome"),
+        _required(paths.username, "username"),
+    )
+    return 0
+
+
+def configure_nixos_hub(paths: ActivationPaths) -> int:
+    """Create the NixOS managed user's ``~/.nucleus`` hub."""
+    roots.create_hub(
+        Host.LINUX,
+        _required(paths.user_home, "userHome"),
+        _required(paths.username, "username"),
+    )
+    return 0
+
+
+def provision_nixos_log_tree(paths: ActivationPaths) -> int:
+    """Create the NixOS SYSTEM and USER log directories and chown the user tree.
+
+    WHY imperative: activation order is alphabetical, not dependency-based, so
+    this must run after the root symlinks resolve. systemd ``LogsDirectory`` and
+    ``StateDirectory`` create the wrong paths and cannot make nested
+    subdirectories like ``nucleus/logs/<subdir>``.
+    """
+    owner = (
+        f"{_required(paths.username, 'username')}:"
+        f"{_required(paths.user_group, 'userGroup')}"
+    )
+    log_tree = tree.Tree(
+        system_root=paths.system_log_dir,
+        system_subdirs=paths.system_log_dirs,
+        user_subdirs=paths.user_log_dirs,
+        chown_subdirs=paths.chown_log_dirs,
+        user_root=str(_required(paths.user_log_dir, "userLogDir")),
+        user_home=str(_required(paths.user_home, "userHome")),
+        owner=owner,
+    )
+    try:
+        tree.provision(log_tree)
+    except LogsError as error:
+        if not error.reported:
+            logs_console.error_line(str(error))
+        return error.code
+    return 0
+
+
+def verify_nixos_services(_paths: ActivationPaths) -> int:
+    """Verify services and warn without failing NixOS activation when inactive."""
+    code = svc_cli.main(Invocation("svc", ("verify",), frozenset(), {}))
+    if code != 0:
+        sys.stderr.write(f"{_NIXOS_SERVICES_WARNING}\n")
+    return 0
+
+
 """The step functions keyed by the name the hook table lists."""
 _STEPS: Mapping[str, Step] = MappingProxyType(
     {
@@ -540,6 +648,11 @@ _STEPS: Mapping[str, Step] = MappingProxyType(
         "launch_editors": launch_editors,
         "ensure_camilladsp_log_dir": ensure_camilladsp_log_dir,
         "verify_services": verify_services,
+        "launch_nixos_nvim": launch_nixos_nvim,
+        "configure_nixos_root_symlinks": configure_nixos_root_symlinks,
+        "configure_nixos_hub": configure_nixos_hub,
+        "provision_nixos_log_tree": provision_nixos_log_tree,
+        "verify_nixos_services": verify_nixos_services,
     }
 )
 
@@ -576,12 +689,23 @@ _HOOKS: Mapping[str, tuple[str, ...]] = MappingProxyType(
             "ensure_camilladsp_log_dir",
             "verify_services",
         ),
+        "nixosLaunchNvim": ("launch_nixos_nvim",),
+        "nixosNucleusRootSymlinks": (
+            "configure_nixos_root_symlinks",
+            "configure_nixos_hub",
+        ),
+        "nixosEnsureLogDirs": ("provision_nixos_log_tree",),
+        "nixosVerifyNucleusServices": ("verify_nixos_services",),
     }
 )
 
 
-def _read_paths(path: Path) -> ActivationPaths:
+def _read_paths(path: Path, hook: str | None = None) -> ActivationPaths:
     """Parse the activation paths document at ``path`` into typed fields.
+
+    A hook named ``nixos*`` reads the NixOS document keys; every other hook
+    reads the macOS document keys. When ``hook`` is omitted, the keys present in
+    the document select the shape.
 
     Raises:
         OSError: When the document cannot be read.
@@ -592,6 +716,23 @@ def _read_paths(path: Path) -> ActivationPaths:
         raise ValueError(f"{path}: expected a JSON object")
     # WHY the cast: narrowing `JSON`'s `Mapping` member drops its type arguments.
     fields = cast("Mapping[str, JSON]", document)
+    nixos = (
+        hook.startswith("nixos")
+        if hook is not None
+        else any(key in fields for key in _NIXOS_PATH_KEYS)
+    )
+    if nixos:
+        return ActivationPaths(
+            system_log_dir=_path(fields, "systemLogDir"),
+            system_log_dirs=_strings(fields, "systemLogDirs"),
+            user_log_dirs=_strings(fields, "userLogDirs"),
+            chown_log_dirs=_strings(fields, "chownLogDirs"),
+            user_log_dir=_path(fields, "userLogDir"),
+            user_home=_path(fields, "userHome"),
+            username=_string(fields, "username"),
+            user_group=_string(fields, "userGroup"),
+            nvim_profile_dir=_path(fields, "nvimProfileDir"),
+        )
     return ActivationPaths(
         system_log_dir=_path(fields, "systemLogDir"),
         system_log_dirs=_strings(fields, "systemLogDirs"),
@@ -612,6 +753,13 @@ def _field(fields: Mapping[str, JSON], key: str) -> JSON:
     if key not in fields:
         raise ValueError(f"missing key '{key}'")
     return fields[key]
+
+
+def _required[T](value: T | None, key: str) -> T:
+    """Return ``value``, raising when the activation paths omit ``key``."""
+    if value is None:
+        raise ValueError(f"missing key '{key}'")
+    return value
 
 
 def _string(fields: Mapping[str, JSON], key: str) -> str:

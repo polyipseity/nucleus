@@ -10,15 +10,6 @@ let
   srtSettings = builtins.fromJSON (builtins.readFile ../../src/users/default/srt/settings.json);
   allowWrite = srtSettings.filesystem.allowWrite;
 
-  libStub = {
-    concatStringsSep = sep: list: builtins.concatStringsSep sep list;
-    concatMapStringsSep =
-      sep: f: list:
-      builtins.concatStringsSep sep (map f list);
-    optionalString = cond: str: if cond then str else "";
-    unique = list: builtins.foldl' (acc: x: if builtins.elem x acc then acc else acc ++ [ x ]) [ ] list;
-  };
-
   mkRoots =
     isDarwin:
     let
@@ -27,7 +18,6 @@ let
       };
     in
     import ../../src/modules/lib/nucleus-roots.nix {
-      lib = libStub;
       pkgs = pkgs;
     };
 
