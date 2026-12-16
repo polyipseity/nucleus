@@ -1,5 +1,6 @@
 """The macOS app-registry steps run the shared owner against the live checkout."""
 
+import re
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -40,7 +41,12 @@ def test_the_macbook_activation_calls_the_app_autostart_step(
     activation = (_REPO_ROOT / "src/hosts/MacBook/activation.nix").read_text(
         encoding="utf-8"
     )
-    assert 'internal postActivation "${pathsJsonFile}"' in activation
+    assert re.search(
+        r'^[ \t]*"\$\{nucleusApps\.nucleus-apply\}/bin/nucleus-apply" '
+        r'internal postActivation "\$\{pathsJsonFile\}"$',
+        activation,
+        re.MULTILINE,
+    )
     assert "configure_app_autostart" in apply_activation._HOOKS["postActivation"]
     calls: list[tuple[str, ...]] = []
 

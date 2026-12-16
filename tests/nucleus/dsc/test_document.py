@@ -280,6 +280,18 @@ def test_each_v0_2_root_key_is_rejected(tmp_path: pathlib.Path, extra: str) -> N
     assert key in message
 
 
+def test_the_directives_hint_points_at_metadata_description(
+    tmp_path: pathlib.Path,
+) -> None:
+    """The v0.2 directives hint names metadata.description, not the identifier."""
+    path = _write(
+        tmp_path / "directives.dsc.yml", _ROOT_EXTRA.format(extra="directives: {}")
+    )
+    with pytest.raises(document.DocumentError) as caught:
+        document.load(path)
+    assert "metadata.description" in str(caught.value)
+
+
 @pytest.mark.parametrize(
     "extra",
     [

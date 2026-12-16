@@ -258,9 +258,10 @@ def test_caps_lock_is_wired_to_its_declared_default(
         encoding="utf-8"
     )
     assert re.search(
-        r'exec "\$\{nucleusApps\.nucleus-apply\}/bin/nucleus-apply" '
-        r'internal postActivation "\$\{pathsJsonFile\}"',
+        r'^[ \t]*"\$\{nucleusApps\.nucleus-apply\}/bin/nucleus-apply" '
+        r'internal postActivation "\$\{pathsJsonFile\}"$',
         activation,
+        re.MULTILINE,
     )
     assert "configure_caps_lock" in apply_activation._HOOKS["postActivation"]
     calls: list[tuple[str, ...]] = []

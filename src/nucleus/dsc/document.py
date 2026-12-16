@@ -44,7 +44,7 @@ _ROOT_KEYS: frozenset[str] = frozenset({"$schema", "resources"})
 _V0_2_HINTS: Mapping[str, str] = MappingProxyType(
     {
         "configurationVersion": "drop it",
-        "directives": "put the description in 'name' or 'metadata'",
+        "directives": "put the description in 'metadata.description'",
         "id": "use 'name'",
         "resource": "use 'type'",
         "settings": "use 'properties'",

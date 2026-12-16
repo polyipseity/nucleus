@@ -89,11 +89,20 @@ _NIXOS_TRAMPOLINES = (
 
 
 def _trampoline(hook: str) -> re.Pattern[str]:
-    """Return the regex for the trampoline line ``hook`` must carry."""
+    """Return the regex for the trampoline command ``hook`` must carry."""
     return re.compile(
-        r'exec "\$\{nucleusApps\.nucleus-apply\}/bin/nucleus-apply" '
+        r'"\$\{nucleusApps\.nucleus-apply\}/bin/nucleus-apply" '
         r"internal " + re.escape(hook) + r' "\$\{pathsJsonFile\}"'
     )
+
+
+def _assert_trampoline_returns(text: str, hook: str) -> None:
+    """Assert the ``hook`` trampoline is a plain command, never a leading ``exec``."""
+    match = _trampoline(hook).search(text)
+    assert match is not None
+    line_start = text.rfind("\n", 0, match.start()) + 1
+    prefix = text[line_start : match.start()].strip()
+    assert prefix == "", f"trampoline for {hook} must return: {prefix!r}"
 
 
 """The ``pathsJson`` object literal the activation hooks read."""
@@ -886,7 +895,7 @@ def _nixos_activation_block(hook: str) -> re.Pattern[str]:
 
 
 def test_nixos_activation_nix_trampolines() -> None:
-    """Each NixOS entry execs internal with its hook name and ordering marker."""
+    """Each NixOS entry runs internal with its hook name and ordering marker."""
     text = (_REPO_ROOT / "src" / "hosts" / "NixOS" / "activation.nix").read_text(
         encoding="utf-8"
     )
@@ -894,7 +903,7 @@ def test_nixos_activation_nix_trampolines() -> None:
         match = _nixos_activation_block(hook).search(text)
         assert match is not None
         assert match.group("priority") == priority
-        assert _trampoline(hook).search(match.group("body"))
+        _assert_trampoline_returns(match.group("body"), hook)
     match = _PATHS_JSON_BLOCK.search(text)
     assert match is not None
     block = match.group("body")
@@ -923,11 +932,11 @@ def test_nucleus_roots_generator_helpers_are_gone() -> None:
 
 
 def test_macbook_extra_activation_nix_trampoline() -> None:
-    """The Nix hooks exec internal dispatch with the shared paths JSON file."""
+    """The Nix hooks call internal dispatch with the shared paths JSON file."""
     text = (_REPO_ROOT / "src" / "hosts" / "MacBook" / "activation.nix").read_text(
         encoding="utf-8"
     )
-    assert _trampoline("extraActivation").search(text)
+    _assert_trampoline_returns(text, "extraActivation")
     match = _PATHS_JSON_BLOCK.search(text)
     assert match is not None
     block = match.group("body")
@@ -948,13 +957,13 @@ def test_macbook_extra_activation_nix_trampoline() -> None:
 
 
 def test_macbook_post_activation_nix_trampoline() -> None:
-    """postActivation keeps lib.mkBefore and execs internal postActivation."""
+    """postActivation keeps lib.mkBefore and runs internal postActivation."""
     text = (_REPO_ROOT / "src" / "hosts" / "MacBook" / "activation.nix").read_text(
         encoding="utf-8"
     )
     match = _POST_ACTIVATION_BLOCK.search(text)
     assert match is not None
-    assert _trampoline("postActivation").search(match.group("body"))
+    _assert_trampoline_returns(match.group("body"), "postActivation")
 
 
 @pytest.mark.parametrize("arguments", ((), ("extraActivation",)))

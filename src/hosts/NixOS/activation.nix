@@ -78,7 +78,7 @@ in
   # not expand ${userHome} or ~.  The target comes from the home-manager profile
   # directory, so no username is hardcoded (matching useUserPackages = true).
   system.activationScripts.nixosLaunchNvim = lib.mkAfter ''
-    exec "${nucleusApps.nucleus-apply}/bin/nucleus-apply" internal nixosLaunchNvim "${pathsJsonFile}"
+    "${nucleusApps.nucleus-apply}/bin/nucleus-apply" internal nixosLaunchNvim "${pathsJsonFile}"
   '';
 
   # nixosNucleusRootSymlinks
@@ -89,7 +89,7 @@ in
   # root paths only.  All nucleus config lives in the USER root
   # (~/.local/share/nucleus), with no legacy config location.
   system.activationScripts.nixosNucleusRootSymlinks = lib.mkBefore ''
-    exec "${nucleusApps.nucleus-apply}/bin/nucleus-apply" internal nixosNucleusRootSymlinks "${pathsJsonFile}"
+    "${nucleusApps.nucleus-apply}/bin/nucleus-apply" internal nixosNucleusRootSymlinks "${pathsJsonFile}"
   '';
 
   # nixosEnsureLogDirs
@@ -101,7 +101,7 @@ in
   # /var/lib/nucleus/logs/) and StateDirectory creates under /var/lib/ but cannot
   # make nested paths like nucleus/logs/<subdir>.
   system.activationScripts.nixosEnsureLogDirs = lib.mkAfter ''
-    exec "${nucleusApps.nucleus-apply}/bin/nucleus-apply" internal nixosEnsureLogDirs "${pathsJsonFile}"
+    "${nucleusApps.nucleus-apply}/bin/nucleus-apply" internal nixosEnsureLogDirs "${pathsJsonFile}"
   '';
 
   # System-scope service watchdog for stuck nucleus services, internal 300s sleep
@@ -227,6 +227,6 @@ in
   # that fails to start should not block activation, but the warning surfaces it
   # for post-apply investigation.
   system.activationScripts.nixosVerifyNucleusServices = lib.mkAfter ''
-    exec "${nucleusApps.nucleus-apply}/bin/nucleus-apply" internal nixosVerifyNucleusServices "${pathsJsonFile}"
+    "${nucleusApps.nucleus-apply}/bin/nucleus-apply" internal nixosVerifyNucleusServices "${pathsJsonFile}"
   '';
 }

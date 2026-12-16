@@ -11,7 +11,7 @@ resources:
       keyPath: HKCU\Control Panel\Desktop
       valueName: Wallpaper
       valueData:
-        String: "__NUCLEUS_ACTIVE_WALLPAPER__"
+        String: __NUCLEUS_ACTIVE_WALLPAPER__
 
   - name: wallpaperRefresh
     type: Microsoft.Windows/WindowsPowerShell

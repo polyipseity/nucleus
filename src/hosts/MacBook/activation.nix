@@ -138,12 +138,12 @@ in
   # selected developer dir and aborts activation on failure, so xcode-select and
   # the toolchain links must converge before nix-darwin's homebrew phase.
   system.activationScripts.extraActivation.text = ''
-    exec "${nucleusApps.nucleus-apply}/bin/nucleus-apply" internal extraActivation "${pathsJsonFile}"
+    "${nucleusApps.nucleus-apply}/bin/nucleus-apply" internal extraActivation "${pathsJsonFile}"
   '';
 
   # WHY lib.mkBefore: it puts these fragments ahead of the home-manager call
   # that nix-darwin appends to postActivation.text at priority 1000.
   system.activationScripts.postActivation.text = lib.mkBefore ''
-    exec "${nucleusApps.nucleus-apply}/bin/nucleus-apply" internal postActivation "${pathsJsonFile}"
+    "${nucleusApps.nucleus-apply}/bin/nucleus-apply" internal postActivation "${pathsJsonFile}"
   '';
 }

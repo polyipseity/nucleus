@@ -6,7 +6,7 @@ import zipfile
 import pytest
 
 from nucleus.core import process
-from nucleus.dsc import engine
+from nucleus.dsc import document, engine
 from nucleus_windows import winget_configuration
 
 """Public API of this module."""
@@ -25,7 +25,11 @@ resources:
         String: __NUCLEUS_ACTIVE_WALLPAPER__
 """
 
-"""A DSC v3 document carrying the wallpaper token twice, as a real one does."""
+"""A synthetic DSC v3 document carrying the token twice to count substitutions.
+
+The real shipped ``src/hosts/Windows/user/wallpaper.dsc.yml`` is read directly
+by its own test.
+"""
 _DSC = """\
 $schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
 resources:
@@ -97,6 +101,30 @@ def test_a_missing_config_is_an_error(tmp_path: pathlib.Path) -> None:
     """There is nothing to apply, and that is named."""
     with pytest.raises(FileNotFoundError, match="WinGet DSC configuration not found"):
         winget_configuration.winget_configuration(tmp_path / "absent.yml")
+
+
+def test_the_shipped_wallpaper_token_resolves_to_a_plain_scalar(
+    tmp_path: pathlib.Path,
+) -> None:
+    """The real wallpaper document keeps a Windows path literal after substitution."""
+    config = (
+        pathlib.Path(__file__).resolve().parents[2]
+        / "src"
+        / "hosts"
+        / "Windows"
+        / "user"
+        / "wallpaper.dsc.yml"
+    )
+    resolved = winget_configuration.winget_configuration(
+        config, wallpaper_path="D:\\bg.png", temp_dir=tmp_path, run=False
+    )
+    loaded = document.load(resolved)
+    wallpaper = next(
+        resource
+        for resource in loaded.resources
+        if resource.properties.get("valueName") == "Wallpaper"
+    )
+    assert wallpaper.properties["valueData"] == {"String": "D:\\bg.png"}
 
 
 def test_a_v0_2_copy_is_rejected_before_the_engine_runs(
