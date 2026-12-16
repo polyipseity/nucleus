@@ -100,9 +100,10 @@ let
 
   # GUI apps that spawn() tools by name resolve via PATH without xcrun.
   appleSdkTools = import ../../modules/lib/apple-sdk-tools.nix { inherit pkgs; };
-  symlinkFarmEntries = lib.mapAttrsToList (
-    name: target: [ name target ]
-  ) appleSdkTools.symlinkFarmTools;
+  symlinkFarmEntries = lib.mapAttrsToList (name: target: [
+    name
+    target
+  ]) appleSdkTools.symlinkFarmTools;
 
   # The paths and values the activation hooks read as one JSON document
   # (D77); the Nix text stays a trampoline and the steps live in Python.
