@@ -4,6 +4,7 @@ import pytest
 
 from nucleus import Invocation
 from nucleus_vm import cli, usage
+from nucleus_vm.options import Options
 
 from .conftest import Tree
 
@@ -129,3 +130,59 @@ def test_dispatcher_flags_before_the_command_are_honoured(
     )
     assert status == 0
     assert capsys.readouterr().out.startswith("[{")
+
+
+def test_options_defaults_are_pinned() -> None:
+    """Every field default of the dataclass is pinned to its value."""
+    assert Options() == Options(
+        action="help",
+        arguments=(),
+        dry_run=False,
+        accept_gsi_license=False,
+        windows_iso="",
+        windows_iso_source="auto",
+        windows_iso_retries=0,
+        headless=True,
+        accelerator="",
+        gc=False,
+        gc_disabled=False,
+        gc_data=False,
+        force=False,
+        allow_shrink=False,
+        vm_dir_override="",
+        mido_patch_file="",
+        mido_script="",
+        json=False,
+        repo_root="",
+    )
+
+
+def test_parser_defaults_pin_every_field() -> None:
+    """The parser's initial table keeps the two parse shapes ``_finish`` converts."""
+    assert cli._defaults() == {
+        "action": "",
+        "dry_run": False,
+        "accept_gsi_license": False,
+        "windows_iso": "",
+        "windows_iso_source": "auto",
+        "windows_iso_retries": "0",
+        "headless": True,
+        "accelerator": "",
+        "gc": False,
+        "gc_disabled": False,
+        "gc_data": False,
+        "force": False,
+        "allow_shrink": False,
+        "vm_dir_override": "",
+        "mido_patch_file": "",
+        "mido_script": "",
+        "json": False,
+        "repo_root": "",
+    }
+
+
+def test_parsed_defaults_convert_to_the_options_shape() -> None:
+    """A bare action lands on the dataclass defaults for every other field."""
+    assert cli.parse(Invocation("vm", ("list",), frozenset(), {})) == Options(
+        action="list"
+    )

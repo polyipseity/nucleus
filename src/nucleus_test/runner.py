@@ -98,9 +98,9 @@ _PYTHON = sys.executable
 
 """The no-scope convention's marker in a step's captured output.
 
-``step-runner.sh`` matched ``(^|: )0 .+ in scope``: a step that emits through
-``say`` prefixes its label, so a real line reads ``test: 0 Nix files in scope``
-and never starts with ``0``.
+A step that emits through ``say`` prefixes its label, so a real line reads
+``test: 0 Nix files in scope``; an unlabelled line starts with the count. The
+pattern matches the count after either a line start or a ``: `` label prefix.
 """
 _NO_SCOPE = re.compile(r"(^|: )0 .+ in scope")
 

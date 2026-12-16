@@ -433,7 +433,7 @@ def test_naming_a_whole_repository_step_runs_it_in_a_scoped_run(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Selection comes before the mode, as it did in ``step-runner.sh``."""
+    """Selection comes before the mode: a named step runs even in a scoped run."""
     _prepare_tree(monkeypatch, tmp_path, (_step(1, "One", mode=Mode.FULL),))
 
     code = cli.main(_invocation("--scoped", "--only-steps", "01"))

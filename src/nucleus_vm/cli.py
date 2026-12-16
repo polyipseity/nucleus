@@ -175,26 +175,32 @@ def run(options: Options) -> int:
 
 
 def _defaults() -> dict[str, bool | str]:
-    """Return the shell's initial globals before any flag is read."""
+    """Return the parser's initial table from the ``Options`` defaults.
+
+    Two values keep their parser shape for ``_finish`` to convert: an empty
+    ``action`` is a missing action rather than ``ACTION``, and the retry count
+    stays text until ``_finish`` validates and converts it.
+    """
+    options = Options()
     return {
         "action": "",
-        "dry_run": False,
-        "accept_gsi_license": False,
-        "windows_iso": "",
-        "windows_iso_source": "auto",
-        "windows_iso_retries": "0",
-        "headless": True,
-        "accelerator": "",
-        "gc": False,
-        "gc_disabled": False,
-        "gc_data": False,
-        "force": False,
-        "allow_shrink": False,
-        "vm_dir_override": "",
-        "mido_patch_file": "",
-        "mido_script": "",
-        "json": False,
-        "repo_root": "",
+        "dry_run": options.dry_run,
+        "accept_gsi_license": options.accept_gsi_license,
+        "windows_iso": options.windows_iso,
+        "windows_iso_source": options.windows_iso_source,
+        "windows_iso_retries": str(options.windows_iso_retries),
+        "headless": options.headless,
+        "accelerator": options.accelerator,
+        "gc": options.gc,
+        "gc_disabled": options.gc_disabled,
+        "gc_data": options.gc_data,
+        "force": options.force,
+        "allow_shrink": options.allow_shrink,
+        "vm_dir_override": options.vm_dir_override,
+        "mido_patch_file": options.mido_patch_file,
+        "mido_script": options.mido_script,
+        "json": options.json,
+        "repo_root": options.repo_root,
     }
 
 

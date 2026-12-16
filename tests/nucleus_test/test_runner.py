@@ -362,8 +362,8 @@ def test_a_passing_capture_is_replayed_only_when_its_id_is_streamed() -> None:
 def test_a_passing_step_that_found_nothing_in_scope_is_replayed() -> None:
     """The no-scope report is replayed, or a step that did no work reads as a tick.
 
-    ``step-runner.sh`` matched ``(^|: )0 .+ in scope`` because a step emitting
-    through ``say`` prefixes its label, so this is the production line shape.
+    A step emitting through ``say`` prefixes its label, so this is the production
+    line shape the no-scope pattern matches.
     """
     step = _step(1, "one")
 
