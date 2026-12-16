@@ -1,4 +1,4 @@
-"""Tests for the WinGet DSC application and the SteamCMD provisioner."""
+"""Tests for the DSC v3 application and the SteamCMD provisioner."""
 
 import pathlib
 import zipfile
@@ -6,29 +6,55 @@ import zipfile
 import pytest
 
 from nucleus.core import process
+from nucleus.dsc import engine
 from nucleus_windows import winget_configuration
 
 """Public API of this module."""
 __all__: tuple[str, ...] = ()
 
-"""A DSC file carrying the wallpaper token twice, as a real one does."""
+"""A v0.2 document carrying the wallpaper token, which the loader must reject."""
+_V0_2 = """\
+configurationVersion: 0.2.0
+resources:
+  - name: desktopBackground
+    type: Microsoft.Windows/Registry
+    properties:
+      keyPath: HKCU\\Control Panel\\Desktop
+      valueName: Wallpaper
+      valueData:
+        String: __NUCLEUS_ACTIVE_WALLPAPER__
+"""
+
+"""A DSC v3 document carrying the wallpaper token twice, as a real one does."""
 _DSC = """\
-properties:
-  resources:
-    - resource: Microsoft.WinGet.DSC/WinGetPackage
-      settings:
-        id: Some.Package
-    - resource: Microsoft.Windows.Settings/DesktopBackground
-      settings:
-        path: __NUCLEUS_ACTIVE_WALLPAPER__
-        also: __NUCLEUS_ACTIVE_WALLPAPER__
+$schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
+resources:
+  - name: package
+    type: Microsoft.WinGet/Package
+    properties:
+      id: Some.Package
+      source: winget
+  - name: desktopBackground
+    type: Microsoft.Windows/Registry
+    properties:
+      keyPath: HKCU\\Control Panel\\Desktop
+      valueName: Wallpaper
+      valueData:
+        String: __NUCLEUS_ACTIVE_WALLPAPER__
+  - name: desktopBackgroundCopy
+    type: Microsoft.Windows/Registry
+    properties:
+      keyPath: HKCU\\Control Panel\\Desktop
+      valueName: Wallpaper
+      valueData:
+        String: __NUCLEUS_ACTIVE_WALLPAPER__
 """
 
 
 def test_a_config_without_the_token_is_used_as_is(tmp_path: pathlib.Path) -> None:
     """The tracked file is never replaced when nothing needs substituting."""
     config = tmp_path / "dsc.yml"
-    config.write_text("properties: {}\n")
+    config.write_text(_DSC.replace("__NUCLEUS_ACTIVE_WALLPAPER__", "D:\\bg.png"))
     assert winget_configuration.winget_configuration(config, run=False) == config
 
 
@@ -73,50 +99,79 @@ def test_a_missing_config_is_an_error(tmp_path: pathlib.Path) -> None:
         winget_configuration.winget_configuration(tmp_path / "absent.yml")
 
 
-def test_a_failing_configure_names_the_exit_code(
+def test_a_v0_2_copy_is_rejected_before_the_engine_runs(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """WinGet's status is reported rather than swallowed."""
+    """A v0.2 document raises DscError naming it before any process starts."""
     config = tmp_path / "dsc.yml"
-    config.write_text("properties: {}\n")
-    monkeypatch.setattr(
-        winget_configuration.process,
-        "run",
-        lambda argv, **_o: process.Completed(
-            argv=tuple(argv), returncode=3, stdout="", stderr=""
-        ),
-    )
-    with pytest.raises(
-        winget_configuration.DscError, match="failed for .* with exit code 3"
-    ):
-        winget_configuration.winget_configuration(config)
-
-
-def test_the_launch_passes_the_interactivity_flags(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The defaults are explicit, so an unattended apply never prompts."""
-    config = tmp_path / "dsc.yml"
-    config.write_text("properties: {}\n")
+    config.write_text(_V0_2)
     launched: list[tuple[str, ...]] = []
+    monkeypatch.setattr(engine.shutil, "which", lambda _name: "/fake/dsc")
     monkeypatch.setattr(
-        winget_configuration.process,
+        engine.process,
         "run",
         lambda argv, **_o: (
-            launched.append(tuple(argv)),
-            process.Completed(argv=tuple(argv), returncode=0, stdout="", stderr=""),
-        )[1],
+            launched.append(tuple(argv))
+            or process.Completed(argv=tuple(argv), returncode=0, stdout="", stderr="")
+        ),
     )
-    winget_configuration.winget_configuration(config)
-    assert launched == [
-        (
-            "winget",
-            "configure",
-            "--accept-configuration-agreements",
-            "--disable-interactivity",
-            str(config),
-        )
-    ]
+    with pytest.raises(winget_configuration.DscError) as caught:
+        winget_configuration.winget_configuration(config, wallpaper_path="D:\\bg.png")
+    message = str(caught.value)
+    assert str(config) in message
+    assert "configurationVersion" in message
+    assert launched == []
+
+
+def test_a_failing_engine_run_names_the_config_and_captured_output(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The engine's status and output reach the apply failure."""
+    config = tmp_path / "dsc.yml"
+    config.write_text(_DSC.replace("__NUCLEUS_ACTIVE_WALLPAPER__", "D:\\bg.png"))
+    monkeypatch.setattr(engine.shutil, "which", lambda _name: "/fake/dsc")
+    monkeypatch.setattr(
+        engine.process,
+        "run",
+        lambda argv, **_o: process.Completed(
+            argv=tuple(argv),
+            returncode=3,
+            stdout="stdout detail\n",
+            stderr="stderr detail\n",
+        ),
+    )
+    with pytest.raises(winget_configuration.DscError) as caught:
+        winget_configuration.winget_configuration(config)
+    message = str(caught.value)
+    assert str(config) in message
+    assert "exit code 3" in message
+    assert "stdout detail" in message
+    assert "stderr detail" in message
+
+
+def test_the_engine_runs_dsc_config_set_with_the_substituted_document(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The apply hands the temporary copy to the DSC v3 engine."""
+    config = tmp_path / "dsc.yml"
+    config.write_text(_DSC)
+    monkeypatch.setattr(engine.shutil, "which", lambda _name: "/fake/dsc")
+    launched: list[tuple[str, ...]] = []
+
+    def _run(argv: tuple[str, ...], *, check: bool = True) -> process.Completed:
+        """Record the engine invocation and return success."""
+        assert check is False
+        launched.append(tuple(argv))
+        return process.Completed(argv=tuple(argv), returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(engine.process, "run", _run)
+    resolved = winget_configuration.winget_configuration(
+        config, wallpaper_path="D:\\bg.png"
+    )
+    assert resolved != config
+    assert "D:\\bg.png" in resolved.read_text()
+    assert config.read_text() == _DSC
+    assert launched == [("dsc", "config", "set", "--file", str(resolved))]
 
 
 def _rimsort_repo(tmp_path: pathlib.Path, overlay: str | None = None) -> pathlib.Path:

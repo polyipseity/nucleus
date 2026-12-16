@@ -1,7 +1,7 @@
-"""Merge the lockfile's WinGet pins into a DSC file.
+"""Merge the lockfile's WinGet pins into a DSC v3 document.
 
-The DSC file a Windows apply hands to the configuration service carries no
-version pins, so this injects them from ``lockfile.json`` and drops the package
+The DSC v3 document a Windows apply hands to the engine carries no version
+pins, so this injects them from ``lockfile.json`` and drops the ``Microsoft.WinGet/Package``
 resources the host has disabled. A missing or unreadable lockfile copies the
 config as-is, which is the original's deliberate degradation: an apply without
 pins still converges, it just floats.
@@ -22,17 +22,17 @@ __all__ = ("convert",)
 """The command name the conversion reports under."""
 _COMMAND = "winget-dsc"
 
-"""A resource block's opening line, at the DSC file's four-space indent."""
-_RESOURCE = re.compile(r"^    - resource:")
+"""A resource block's opening line, at the v3 document's two-space indent."""
+_RESOURCE = re.compile(r"^  - name:")
 
 """A WinGet package resource, which is the only kind the filter drops."""
-_WINGET_RESOURCE = re.compile(r"^    - resource:\s+Microsoft\.WinGet\.Client/Package")
+_WINGET_RESOURCE = re.compile(r"^    type:\s+Microsoft\.WinGet/Package\s*$")
 
-"""A resource's settings-level package id."""
-_ID = re.compile(r"^        id:\s+(.+)$")
+"""A resource's properties-level package id."""
+_ID = re.compile(r"^      id:\s+(.+)$")
 
 """The source line an injected version has to follow."""
-_SOURCE = re.compile(r"^        source:\s+winget$")
+_SOURCE = re.compile(r"^      source:\s+winget$")
 
 
 def convert(
@@ -55,29 +55,20 @@ def convert(
     kept: list[str] = []
     buffer: list[str] = []
     in_resource = False
-    winget_id: str | None = None
-    is_winget = False
     for line in lines:
         if _RESOURCE.match(line):
             if in_resource:
-                _flush(kept, buffer, enabled, is_winget, winget_id)
+                _flush(kept, buffer, enabled, versions)
             buffer = []
             in_resource = True
-            winget_id = None
-            is_winget = _WINGET_RESOURCE.match(line) is not None
             buffer.append(line)
             continue
         if in_resource:
             buffer.append(line)
-            identifier = _ID.match(line)
-            if identifier is not None:
-                winget_id = identifier.group(1)
-            if _SOURCE.match(line) and winget_id is not None and winget_id in versions:
-                buffer.append(f"        version: {versions[winget_id]}")
             continue
         kept.append(line)
     if in_resource:
-        _flush(kept, buffer, enabled, is_winget, winget_id)
+        _flush(kept, buffer, enabled, versions)
     output_path.write_text("".join(f"{line}\n" for line in kept))
     output.emit(
         _COMMAND,
@@ -90,24 +81,24 @@ def convert(
     return str(output_path)
 
 
-def _versions(lockfile_path: Path) -> Mapping[str, str]:
-    """Return the lockfile's WinGet pins, or none when they cannot be read."""
+def _versions(lockfile_path: Path) -> Mapping[str, str] | None:
+    """Return the lockfile's WinGet pins, or ``None`` when it declares none."""
     if not lockfile_path.is_file():
         _warn(f"lockfile not found at {lockfile_path}, copying config as-is")
-        return {}
+        return None
     try:
         declaration = jsonio.read(lockfile_path)
     except ValueError:
         _warn("lockfile parse failed, copying config as-is")
-        return {}
+        return None
     if not isinstance(declaration, dict):
         _warn("lockfile parse failed, copying config as-is")
-        return {}
+        return None
     # WHY: narrowing a ``Mapping`` drops its key and value arguments, which the
     # decoded JSON already carries.
     section = cast("Mapping[str, object]", declaration).get("winget")
-    if not isinstance(section, dict) or not section:
-        return {}
+    if not isinstance(section, dict):
+        return None
     return {
         name: value
         for name, value in cast("Mapping[str, object]", section).items()
@@ -119,16 +110,52 @@ def _flush(
     kept: list[str],
     buffer: Sequence[str],
     enabled: set[str] | None,
-    is_winget: bool,
-    winget_id: str | None,
+    versions: Mapping[str, str] | None,
 ) -> None:
-    """Append the buffered resource unless the filter drops it."""
-    if (
+    """Append the buffered resource unless the filter drops it, pinning its package."""
+    is_winget = any(_WINGET_RESOURCE.match(line) for line in buffer)
+    winget_id = _resource_id(buffer)
+    keep = (
         enabled is None
         or not is_winget
         or (winget_id is not None and winget_id in enabled)
-    ):
+    )
+    if not keep:
+        return
+    if not is_winget or winget_id is None or versions is None:
         kept.extend(buffer)
+        return
+    if winget_id not in versions:
+        _warn(f"package '{winget_id}' has no lockfile pin; leaving it unpinned")
+        kept.extend(buffer)
+        return
+    pinned, injected = _insert_version(buffer, versions[winget_id])
+    if not injected:
+        _warn(
+            f"package '{winget_id}' has no 'source: winget' line; leaving it unpinned"
+        )
+    kept.extend(pinned)
+
+
+def _resource_id(buffer: Sequence[str]) -> str | None:
+    """Return the top-level package id declared in ``buffer``, if any."""
+    for line in buffer:
+        identifier = _ID.match(line)
+        if identifier is not None:
+            return identifier.group(1)
+    return None
+
+
+def _insert_version(buffer: Sequence[str], version: str) -> tuple[list[str], bool]:
+    """Return ``buffer`` with ``version`` after its source line, and whether it fit."""
+    pinned: list[str] = []
+    injected = False
+    for line in buffer:
+        pinned.append(line)
+        if not injected and _SOURCE.match(line):
+            pinned.append(f"      version: {version}")
+            injected = True
+    return pinned, injected
 
 
 def _warn(message: str) -> None:

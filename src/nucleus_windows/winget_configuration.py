@@ -1,6 +1,6 @@
-"""Apply a WinGet DSC file and provision SteamCMD where RimSort expects it.
+"""Apply a DSC v3 document and provision SteamCMD where RimSort expects it.
 
-The DSC file may carry a wallpaper token, which is replaced in a temporary copy
+The document may carry a wallpaper token, which is replaced in a temporary copy
 so the source on disk stays untouched. SteamCMD's location comes from the
 merged RimSort settings, because RimSort looks for the executable at that exact
 path rather than searching the path.
@@ -16,9 +16,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import jsonio, output, process, user_overlay
+from nucleus.core import jsonio, output, user_overlay
 from nucleus.core.jsonio import JSON
 from nucleus.core.output import Level
+from nucleus.dsc import document, engine
 
 """Public API of this module."""
 __all__ = ("DscError", "SteamCmdUser", "provision_steamcmd", "winget_configuration")
@@ -30,14 +31,14 @@ _WALLPAPER_TOKEN = "__NUCLEUS_ACTIVE_WALLPAPER__"
 _STEAMCMD_URL = "https://steamcdn-a.akamaihd.net/client/installer/steamcmd.zip"
 
 """The command name the DSC step reports under."""
-_WINGET_COMMAND = "winget"
+_DSC_COMMAND = "dsc"
 
 """The command name the SteamCMD step reports under."""
 _STEAMCMD_COMMAND = "steamcmd"
 
 
 class DscError(RuntimeError):
-    """A WinGet configuration run could not complete."""
+    """A DSC document apply could not complete."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -60,11 +61,12 @@ def winget_configuration(
     fallback_wallpaper: Path | None = None,
     run: bool = True,
 ) -> Path:
-    """Apply ``config_path``, returning the file WinGet was handed.
+    """Apply ``config_path``, returning the file the DSC engine was handed.
 
     The wallpaper resolves as the given path, then the registry value, then the
     pictures directory. ``run`` false performs the substitution and returns the
-    copy without invoking WinGet, which is how the copy is inspected off Windows.
+    copy without invoking the engine, which is how the copy is inspected off
+    Windows.
     """
     if not config_path.is_file():
         raise FileNotFoundError(f"WinGet DSC configuration not found: {config_path}")
@@ -86,24 +88,17 @@ def winget_configuration(
         os.close(descriptor)
         Path(name).write_text(content.replace(_WALLPAPER_TOKEN, effective))
         resolved = Path(name)
-    _report(_WINGET_COMMAND, f"Applying WinGet DSC: {resolved}")
+    _report(_DSC_COMMAND, f"Applying DSC v3 document: {resolved}")
+    try:
+        document.load(resolved)
+    except document.DocumentError as error:
+        raise DscError(f"DSC document invalid for '{config_path}': {error}") from error
     if not run:
         return resolved
-    completed = process.run(
-        (
-            "winget",
-            "configure",
-            "--accept-configuration-agreements",
-            "--disable-interactivity",
-            str(resolved),
-        ),
-        check=False,
-    )
-    if not completed.ok:
-        raise DscError(
-            f"winget configure failed for '{config_path}' with exit code "
-            f"{completed.returncode}."
-        )
+    try:
+        engine.run_config(engine.Verb.SET, resolved)
+    except engine.DscEngineError as error:
+        raise DscError(f"DSC apply failed for '{config_path}': {error}") from error
     return resolved
 
 

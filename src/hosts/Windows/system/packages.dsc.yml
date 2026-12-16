@@ -423,6 +423,14 @@ resources:
       id: Microsoft.DotNet.Runtime.6
       source: winget
 
+  - name: ensureDscV3EngineIsInstalled
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: Ensure the DSC v3 engine (`Microsoft.DSC`) is installed so the Windows apply can run its configuration documents
+    properties:
+      id: Microsoft.DSC
+      source: winget
+
   - name: ensurePowershellPwshIsInstalled
     type: Microsoft.WinGet/Package
     metadata:

@@ -914,10 +914,36 @@
             # distribution metadata for the entry-point lookup.
             pythonModules = [
               "nucleus"
+              # WHY nucleus_apply: the apply handoff's driver imports
+              # nucleus_windows.entry, which imports nucleus_apply.main and
+              # nucleus_windows.apply imports nucleus_apply.history.
+              "nucleus_apply"
               "nucleus_bootstrap"
-              # WHY nucleus_packages: the PowerShell-module step is its
-              # install-pwsh-module verb, shared with Nix activation.
+              # WHY nucleus_cloud: nucleus_svc.daemons imports nucleus_cloud.main
+              # when nucleus_svc.cli loads through the apply closure.
+              "nucleus_cloud"
+              # WHY nucleus_integrations: nucleus_windows.service_entries imports
+              # nucleus_integrations.menu_bar and autostart.
+              "nucleus_integrations"
+              # WHY nucleus_logs: nucleus_apply.activation imports nucleus_logs
+              # to rotate log state during the apply.
+              "nucleus_logs"
+              # WHY nucleus_macos: nucleus_apply.activation imports the macOS
+              # activation step modules when the apply package loads.
+              "nucleus_macos"
+              # WHY nucleus_packages: nucleus_bootstrap.posix imports
+              # nucleus_packages.pwsh_module for the PowerShell-module step.
               "nucleus_packages"
+              # WHY nucleus_svc: nucleus_apply.cli imports nucleus_svc.caddy_trust,
+              # and nucleus_windows.service_entries imports nucleus_svc.health_records.
+              "nucleus_svc"
+              # WHY nucleus_utils: nucleus_apply.activation imports
+              # nucleus_utils.configs and editors.
+              "nucleus_utils"
+              # WHY nucleus_windows: nucleus_bootstrap.windows imports
+              # nucleus_windows.pwsh_module_removal and setup_harness_python, and
+              # its apply driver spawns nucleus_windows.entry.
+              "nucleus_windows"
             ];
             text = ''
               exec ${pythonEnv}/bin/python -c 'import sys; sys.path.insert(0, sys.argv[1]); from nucleus import Invocation; from nucleus_bootstrap import main; raise SystemExit(main(Invocation("bootstrap", tuple(sys.argv[2:]), frozenset(), {})))' ${placeholder "out"}/src "$@"

@@ -65,7 +65,7 @@ _EXPECTED_COUNTS = {
     "system/font-substitutes.dsc.yml": 3,
     "system/hyperv.dsc.yml": 1,
     "system/long-paths.dsc.yml": 1,
-    "system/packages.dsc.yml": 96,
+    "system/packages.dsc.yml": 97,
     "system/power-policy.dsc.yml": 1,
     "system/remote-desktop.dsc.yml": 2,
     "system/scheduler-user.dsc.yml": 3,
@@ -183,7 +183,7 @@ def test_every_resource_uses_a_documented_v3_type() -> None:
 
 
 def test_every_resource_keeps_its_metadata_description() -> None:
-    """All 202 converted resources carry a non-empty metadata description."""
+    """All 203 converted resources carry a non-empty metadata description."""
     described = 0
     for path in _documents():
         loaded = document.load(path)
@@ -193,7 +193,7 @@ def test_every_resource_keeps_its_metadata_description() -> None:
                 f"{path}: {resource.name}"
             )
             described += 1
-    assert described == sum(_EXPECTED_COUNTS.values()) == 202
+    assert described == sum(_EXPECTED_COUNTS.values()) == 203
 
 
 def test_no_resource_properties_carry_value_type_or_untagged_registry_values() -> None:

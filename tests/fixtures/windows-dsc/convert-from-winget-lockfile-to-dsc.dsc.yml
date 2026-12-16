@@ -1,39 +1,47 @@
-$schema: https://aka.ms/configuration-dsc-schema/0.2
-properties:
-  configurationVersion: 0.2.0
-  resources:
-    - resource: Microsoft.WinGet.Client/Package
-      directives:
-        description: enabled package
-      settings:
-        id: Example.Enabled
-        source: winget
+$schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
+resources:
+  - name: enabledPackage
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: enabled package
+    properties:
+      id: Example.Enabled
+      source: winget
 
-    - resource: Microsoft.WinGet.Client/Package
-      directives:
-        description: disabled package
-      settings:
-        id: Example.Disabled
-        source: winget
+  - name: disabledPackage
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: disabled package
+    properties:
+      id: Example.Disabled
+      source: winget
 
-    - resource: PSDscResources/Script
-      id: ScoopInstall
-      directives:
-        description: script resource with a document id
-      settings:
-        TestScript: |
-          return $true
-        SetScript: |
-          'scoop-install-marker'
-      dependsOn:
-        - GitInstall
+  - name: ScoopInstall
+    type: Microsoft.Windows/WindowsPowerShell
+    metadata:
+      description: script resource with a document name
+    properties:
+      resources:
+        - name: ScoopInstallResource
+          type: PSDscResources/Script
+          properties:
+            TestScript: |
+              return $true
+            SetScript: |
+              'scoop-install-marker'
+    dependsOn:
+      - "[resourceId('Microsoft.Windows/WindowsPowerShell', 'GitInstall')]"
 
-    - resource: PSDscResources/Script
-      id: FontAwesomeInstall
-      directives:
-        description: script resource without a settings id
-      settings:
-        TestScript: |
-          return $true
-        SetScript: |
-          'font-awesome-marker'
+  - name: FontAwesomeInstall
+    type: Microsoft.Windows/WindowsPowerShell
+    metadata:
+      description: script resource without a properties id
+    properties:
+      resources:
+        - name: FontAwesomeInstallResource
+          type: PSDscResources/Script
+          properties:
+            TestScript: |
+              return $true
+            SetScript: |
+              'font-awesome-marker'

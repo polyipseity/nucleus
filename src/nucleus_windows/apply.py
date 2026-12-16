@@ -530,7 +530,7 @@ def _plaintext(paths: _Paths, blob: Path) -> bytes:
 def _dsc(
     paths: _Paths, config_files: tuple[str, ...], wallpaper: str
 ) -> tuple[str, ...]:
-    """Pin the DSC files from the lockfile, then apply them through WinGet.
+    """Pin the DSC files from the lockfile, then apply them through DSC v3.
 
     Returns the services whose enable gates the pinning pass cleared, which the
     repair after the services converge restores.
@@ -560,7 +560,7 @@ def _dsc(
 
 
 def _locked_documents(paths: _Paths) -> None:
-    """Write every lockfile-pinned copy of a DSC file WinGet will apply."""
+    """Write every lockfile-pinned copy of a DSC file the engine will apply."""
     lockfile = str(paths.repo_root / _LOCKFILE)
     for name in _LOCKED_CONFIG_FILES:
         target = _locked_path(paths, name)

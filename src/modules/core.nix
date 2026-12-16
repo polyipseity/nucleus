@@ -271,6 +271,12 @@ let
       nixpkgs = "dotnetCorePackages.runtime_6_0";
       winget = "Microsoft.DotNet.Runtime.6";
     };
+    dsc = {
+      # WHY: Microsoft.DSC.Preview's newest WinGet manifest is 3.2.13, older than
+      # stable 3.3.0, so the newest channel available is stable.
+      category = "cli";
+      winget = "Microsoft.DSC";
+    };
     duti = {
       category = "cli";
       platforms = [ "darwin" ];

@@ -12,7 +12,8 @@ from typing import cast
 
 import pytest
 
-from nucleus.core import process
+from nucleus.core import jsonio, process
+from nucleus.core.jsonio import JSON
 from nucleus_bootstrap import versions, windows
 from nucleus_bootstrap.console import BootstrapError
 from nucleus_bootstrap.options import Options
@@ -44,6 +45,7 @@ _VERSION_FILE = """# --- PROVISION: WINDOWS ------------------------------------
 
 NUCLEUS_7ZIP_VERSION=latest
 NUCLEUS_BUN_VERSION=1.4.4
+NUCLEUS_DSC_VERSION=3.3.0
 NUCLEUS_GNUPG_INSTALLER_DATE=20260923
 NUCLEUS_GNUPG_INSTALLER_SHA256=ABC
 NUCLEUS_GNUPG_VERSION=2.5.24
@@ -95,11 +97,25 @@ def test_provision_maps_every_tool(
     assert seen == [
         "winget:7zip.7zip:latest",
         "winget:Oven-sh.Bun:1.4.4",
+        "winget:Microsoft.DSC:3.3.0",
         "gnupg",
         "winget:Hashicorp.Packer:1.16.0",
         "winget:SecretsOPerationS.SOPS:3.11.0",
         "uv",
     ]
+
+
+def test_real_env_pins_the_dsc_engine_at_the_lockfile_version() -> None:
+    """Bootstrap provisions the same DSC engine version the apply pins."""
+    pinned = versions.load(_REPO_ROOT / "scripts" / "bootstrap.env")
+    assert "NUCLEUS_DSC_VERSION" in pinned.keys("windowsProvision")
+    assert windows.PROVISION_WINGET_IDS["dsc"] == "Microsoft.DSC"
+    lockfile = cast(
+        "Mapping[str, JSON]",
+        jsonio.read(_REPO_ROOT / "src" / "lockfiles" / "lockfile.json"),
+    )
+    winget = cast("Mapping[str, JSON]", lockfile["winget"])
+    assert pinned.tool_version("dsc") == winget["Microsoft.DSC"]
 
 
 def test_winget_passes_the_pinned_version(monkeypatch: pytest.MonkeyPatch) -> None:

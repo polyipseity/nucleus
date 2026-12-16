@@ -39,6 +39,7 @@ __all__ = (
 PROVISION_WINGET_IDS: dict[str, str] = {
     "7zip": "7zip.7zip",
     "bun": "Oven-sh.Bun",
+    "dsc": "Microsoft.DSC",
     "packer": "Hashicorp.Packer",
     "sops": "SecretsOPerationS.SOPS",
 }
