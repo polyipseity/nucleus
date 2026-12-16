@@ -17,7 +17,7 @@ from collections.abc import Sequence
 from datetime import datetime
 from pathlib import Path
 
-from nucleus.core import process
+from nucleus.core import process, stream
 
 """Public API of this module."""
 __all__ = ("run", "run_restore")
@@ -103,8 +103,8 @@ def run_restore(argv: Sequence[str]) -> int:
     # step must return so the rest of the activation continues. Forwarding both
     # streams keeps hermes's own output and its exit status.
     completed = process.run((hermes, "import", str(newest), "--force"), check=False)
-    sys.stdout.write(completed.stdout)
-    sys.stderr.write(completed.stderr)
+    stream.forward_text(sys.stdout, completed.stdout)
+    stream.forward_text(sys.stderr, completed.stderr)
     return completed.returncode
 
 

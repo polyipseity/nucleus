@@ -16,7 +16,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import jsonio, process
+from nucleus.core import jsonio, process, stream
 from nucleus.core.command import command_argv
 from nucleus_apply import console, env, nix
 from nucleus_apply.console import ApplyError
@@ -446,7 +446,7 @@ def _fail_with_output(message: str, output: str) -> None:
     if output and not output.endswith("\n"):
         output = f"{output}\n"
     if output:
-        sys.stderr.write(output)
+        stream.forward_text(sys.stderr, output)
     if message:
         console.error(message)
     raise ApplyError("", 1)

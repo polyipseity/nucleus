@@ -1,6 +1,8 @@
 """Tests for the graveyard report and the recoverable deletion transport."""
 
+import io
 import os
+import sys
 from pathlib import Path
 
 import pytest
@@ -247,3 +249,23 @@ def test_failed_removal_writes_the_transport_stderr(
     )
     assert deletion.remove(tmp_path / "entry") is False
     assert capsys.readouterr().err == "denied\n"
+
+
+def test_failed_removal_replaces_what_the_console_cannot_encode(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A transport check mark reaches an ascii stderr as ``?`` instead of raising."""
+    monkeypatch.setattr(deletion.shutil, "which", lambda name: f"/bin/{name}")
+    monkeypatch.setattr(
+        deletion.process,
+        "run",
+        lambda argv, **_options: _completed(
+            tuple(argv), status=1, stderr="done \u2713\n"
+        ),
+    )
+    buffer = io.BytesIO()
+    console = io.TextIOWrapper(buffer, encoding="ascii", newline="")
+    monkeypatch.setattr(sys, "stderr", console)
+    assert deletion.remove(tmp_path / "entry") is False
+    console.flush()
+    assert buffer.getvalue() == b"done ?\n"

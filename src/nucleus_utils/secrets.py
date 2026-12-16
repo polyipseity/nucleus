@@ -29,7 +29,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import fs, jsonio, process, sops
+from nucleus.core import fs, jsonio, process, sops, stream
 from nucleus.core.jsonio import JSON
 from nucleus_utils import secret_verify, usage
 from nucleus_utils.console import error, say, warn
@@ -410,7 +410,7 @@ def _gpg_fingerprint(gpg: str, path: Path) -> str | None:
         ),
         check=False,
     )
-    sys.stderr.write(completed.stderr)
+    stream.forward_text(sys.stderr, completed.stderr)
     for line in completed.stdout.splitlines():
         fields = line.split(":")
         if fields[0] == "fpr":
@@ -543,8 +543,8 @@ def _ssh_fingerprint(public_key: Path, ssh_keygen: str) -> str | None:
 
 def _forward(completed: process.Completed) -> None:
     """Write a child's captured streams through, keeping them separate."""
-    sys.stdout.write(completed.stdout)
-    sys.stderr.write(completed.stderr)
+    stream.forward_text(sys.stdout, completed.stdout)
+    stream.forward_text(sys.stderr, completed.stderr)
 
 
 def _derive_host_age_key(args: Sequence[str]) -> int:

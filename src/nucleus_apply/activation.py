@@ -16,7 +16,7 @@ from types import MappingProxyType
 from typing import cast
 
 from nucleus import Invocation
-from nucleus.core import fs, jsonio, output, process, roots
+from nucleus.core import fs, jsonio, output, process, roots, stream
 from nucleus.core.jsonio import JSON
 from nucleus.core.output import Level
 from nucleus.core.platform_ import Host
@@ -333,9 +333,9 @@ def configure_xcode_select(paths: ActivationPaths) -> int:
     sdk = _required(paths.apple_sdk_enhanced, "appleSdkEnhanced")
     completed = process.run((_XCODE_SELECT, "--switch", str(sdk)), check=False)
     if completed.stdout:
-        sys.stdout.write(completed.stdout)
+        stream.forward_text(sys.stdout, completed.stdout)
     if completed.stderr:
-        sys.stderr.write(completed.stderr)
+        stream.forward_text(sys.stderr, completed.stderr)
     return completed.returncode
 
 
@@ -495,9 +495,9 @@ def configure_monitor_color_profile(_paths: ActivationPaths) -> int:
         return 0
     completed = process.run((_DEFAULTS, "delete", _COLOR_SYNC_DOMAIN), check=False)
     if completed.stdout:
-        sys.stdout.write(completed.stdout)
+        stream.forward_text(sys.stdout, completed.stdout)
     if completed.stderr:
-        sys.stderr.write(completed.stderr)
+        stream.forward_text(sys.stderr, completed.stderr)
     return completed.returncode
 
 

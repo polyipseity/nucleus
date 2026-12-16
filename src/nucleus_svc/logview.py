@@ -9,10 +9,11 @@ directories.
 import json
 import re
 import shutil
+import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
-from nucleus.core import jsonio, process
+from nucleus.core import jsonio, process, stream
 from nucleus_svc import console, context, entries
 from nucleus_svc import registry as registry_module
 
@@ -219,7 +220,9 @@ def _show_files(
         return False
     completed = process.run(("tail", "-n", lines, *files), check=False)
     text = completed.stdout if raw else sanitize(completed.stdout)
-    print(text, end="" if text.endswith("\n") or not text else "\n")
+    stream.forward_text(
+        sys.stdout, text if text.endswith("\n") or not text else f"{text}\n"
+    )
     return True
 
 
@@ -241,7 +244,9 @@ def _show_journald(unit: str, lines: str, raw: bool, since: str) -> bool:
     if not completed.ok:
         return False
     text = completed.stdout if raw else sanitize(completed.stdout)
-    print(text, end="" if text.endswith("\n") or not text else "\n")
+    stream.forward_text(
+        sys.stdout, text if text.endswith("\n") or not text else f"{text}\n"
+    )
     return True
 
 

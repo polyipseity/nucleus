@@ -13,7 +13,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from types import MappingProxyType
 
-from nucleus.core import jsonio, process
+from nucleus.core import jsonio, process, stream
 from nucleus_cloud import console, context, registry, usage
 
 """Public API of this module."""
@@ -179,7 +179,7 @@ def _create(
     options = _create_options(provider, remote, document)
     completed = _rclone(("config", "create", remote, provider, *options), environment)
     if not completed.ok:
-        sys.stderr.write(completed.stderr)
+        stream.forward_text(sys.stderr, completed.stderr)
         raise console.CloudError(
             f"rclone config create {remote} exited with status {completed.returncode}"
         )
@@ -390,8 +390,8 @@ def _apply(root: Path) -> int:
         raise console.CloudError(f"cannot run nix: {error}") from error
     # WHY replay: process.run captures both streams, while the shell let apply
     # write straight to the terminal, and apply output is never filtered.
-    sys.stdout.write(completed.stdout)
-    sys.stderr.write(completed.stderr)
+    stream.forward_text(sys.stdout, completed.stdout)
+    stream.forward_text(sys.stderr, completed.stderr)
     if not completed.ok:
         return completed.returncode
     console.say("setup complete")

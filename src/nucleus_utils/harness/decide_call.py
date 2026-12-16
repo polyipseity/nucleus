@@ -25,6 +25,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
+from nucleus.core import stream
 from nucleus.core.jsonio import JSON, loads
 from nucleus_svc import console, context
 from nucleus_utils import harness_audit, sandbox
@@ -233,7 +234,7 @@ def _one_filter(
     # WHY the filter's stderr is forwarded rather than parsed: it is a diagnostic,
     # and merging it into the line would make it read as the verdict.
     if completed.stderr:
-        sys.stderr.write(completed.stderr)
+        stream.forward_text(sys.stderr, completed.stderr)
     if completed.returncode != 0:
         return _Verdict(
             "ask",

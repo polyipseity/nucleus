@@ -16,7 +16,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import fs, jsonio, process
+from nucleus.core import fs, jsonio, process, stream
 from nucleus.core.jsonio import JSON
 from nucleus_update import console, context, document, usage
 
@@ -111,7 +111,7 @@ def _update_flake_inputs(root: Path, *, force: bool) -> bool:
         )
         output = (completed.stdout + completed.stderr).rstrip("\n")
         if not completed.ok:
-            sys.stderr.write(f"{output}\n")
+            stream.forward_text(sys.stderr, f"{output}\n")
             if _TRANSIENT.search(output):
                 console.error_line(
                     "flake update failed due to transient fetch/rate-limit error"
@@ -120,7 +120,7 @@ def _update_flake_inputs(root: Path, *, force: bool) -> bool:
                 console.error_line("flake update failed")
             return False
         if output:
-            sys.stdout.write(f"{output}\n")
+            stream.forward_text(sys.stdout, f"{output}\n")
         if not produced.is_file():
             console.error_line("nix flake lock exited 0 but wrote no lock file")
             return False
@@ -291,8 +291,8 @@ def _sops(sops: str, config: Path, path: Path) -> None:
         (sops, "--config", str(config), "updatekeys", "--yes", str(path)),
         check=False,
     )
-    sys.stdout.write(completed.stdout)
-    sys.stderr.write(completed.stderr)
+    stream.forward_text(sys.stdout, completed.stdout)
+    stream.forward_text(sys.stderr, completed.stderr)
     if not completed.ok:
         raise console.UpdateError(
             f"sops updatekeys failed for {path}",

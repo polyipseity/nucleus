@@ -17,7 +17,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from nucleus import Invocation
-from nucleus.core import output, process
+from nucleus.core import output, process, stream
 from nucleus.core.output import Level
 from nucleus_cloud import main as cloud_main
 from nucleus_svc import camilladsp_heartbeat as heartbeat
@@ -552,8 +552,7 @@ def _stream(argv: tuple[str, ...], log_file: Path) -> int:
         for line in handle.stdout:
             log.write(line)
             log.flush()
-            sys.stdout.write(line)
-            sys.stdout.flush()
+            stream.forward_text(sys.stdout, line)
         return handle.wait()
 
 

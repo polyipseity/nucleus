@@ -8,7 +8,7 @@ import shutil
 import sys
 from pathlib import Path
 
-from nucleus.core import harness_models, process
+from nucleus.core import harness_models, process, stream
 from nucleus_utils import sandbox, usage
 from nucleus_utils.console import error
 from nucleus_utils.harness import (
@@ -144,8 +144,8 @@ def _execute(argv: tuple[str, ...]) -> int:
     except OSError as exc:
         error(f"cannot run {argv[0]}: {exc}")
         return 1
-    sys.stdout.write(completed.stdout)
-    sys.stderr.write(completed.stderr)
+    stream.forward_text(sys.stdout, completed.stdout)
+    stream.forward_text(sys.stderr, completed.stderr)
     if completed.returncode < 0:
         # WHY: a child killed by a signal reports -N; the shell convention for
         # that status is 128+N.

@@ -23,6 +23,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import cast
 
+from nucleus.core import stream
 from nucleus.core.jsonio import JSON, loads
 from nucleus_utils import harness_audit
 
@@ -314,9 +315,9 @@ def _command_ok(argv: tuple[str, ...], *, stdin: str | None = None) -> bool:
         _warn(f"could not run {argv[0]} ({cause})")
         return False
     if completed.stdout:
-        sys.stderr.write(completed.stdout)
+        stream.forward_text(sys.stderr, completed.stdout)
     if completed.stderr:
-        sys.stderr.write(completed.stderr)
+        stream.forward_text(sys.stderr, completed.stderr)
     return completed.returncode == 0
 
 

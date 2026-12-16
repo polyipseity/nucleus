@@ -10,7 +10,7 @@ import shutil
 import sys
 from pathlib import Path
 
-from nucleus.core import process
+from nucleus.core import process, stream
 from nucleus_utils import usage
 from nucleus_utils.console import error, say, warn
 from nucleus_utils.dialogs import notify, popup
@@ -147,8 +147,8 @@ def _strip(
     # WHY: the tool's own message is the diagnostic, so it is printed before
     # the restore branch and a failure still explains itself.
     if completed is not None:
-        sys.stdout.write(completed.stdout)
-        sys.stderr.write(completed.stderr)
+        stream.forward_text(sys.stdout, completed.stdout)
+        stream.forward_text(sys.stderr, completed.stderr)
     if completed is None or completed.returncode != 0:
         Path(backup).replace(raw)
         error(f"metadata stripping failed, restored original: {raw}")

@@ -17,6 +17,7 @@ from typing import TextIO
 
 from nucleus.core import fs, process
 from nucleus.core.platform_ import Host, current_host
+from nucleus.core.stream import forward_text
 from nucleus_gc import console, context, runner
 
 """Public API of this module."""
@@ -214,8 +215,7 @@ def _pump(stream: TextIO | None, waiting: _Waiting) -> None:
     if stream is None:
         return
     for line in stream:
-        sys.stdout.write(line)
-        sys.stdout.flush()
+        forward_text(sys.stdout, line)
         if _LOCK_MARKER in line:
             waiting.lock = True
         elif _ROOTS_MARKER in line:

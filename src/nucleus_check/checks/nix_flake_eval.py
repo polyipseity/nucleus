@@ -23,7 +23,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import fs, jsonio, process
+from nucleus.core import fs, jsonio, process, stream
 from nucleus.core.jsonio import JSON
 from nucleus.core.process import Completed
 from nucleus_check import report
@@ -708,8 +708,7 @@ def _raw(text: str) -> None:
     the shell runner passed a step's captured output through verbatim.
     """
     if text:
-        sys.stderr.write(text if text.endswith("\n") else text + "\n")
-        sys.stderr.flush()
+        stream.forward_text(sys.stderr, text if text.endswith("\n") else text + "\n")
 
 
 def _duration(started: float) -> str:

@@ -9,7 +9,7 @@ import shutil
 import sys
 from pathlib import Path
 
-from nucleus.core import process
+from nucleus.core import process, stream
 from nucleus.core.deletion import DELETION_TRANSPORTS
 from nucleus_logs import console
 
@@ -27,7 +27,7 @@ def remove(path: Path) -> bool:
     executable, name = _transport()
     completed = process.run((executable, *_flags(name), "--", str(path)), check=False)
     if not completed.ok:
-        sys.stderr.write(completed.stderr)
+        stream.forward_text(sys.stderr, completed.stderr)
         return False
     return True
 
