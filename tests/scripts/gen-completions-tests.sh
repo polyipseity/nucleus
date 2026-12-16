@@ -22,6 +22,7 @@ REPO_ROOT="$(CDPATH='' cd -- "$SCRIPT_DIR/../.." && pwd -P)"
 cd "$REPO_ROOT"
 
 require_command zsh "gen-completions: zsh parses the generated completions"
+require_command uv "gen-completions: Python probes run through the locked project interpreter"
 
 _COMPLETIONS_DIR="src/modules/completions/zsh"
 # The profile region the same generator writes.
@@ -64,7 +65,7 @@ sleep 1
 _gen() { # <root> <args...>
   local _root="$1"
   shift
-  python3 -c '
+  project_python -c '
 import sys
 from pathlib import Path
 
@@ -256,7 +257,7 @@ _fx_desc="Strip a file's \"\$HOME\" metadata"
 cat >"$_fx_repo/src/modules/completions/nucleus-apps.json" <<'JSON'
 {"$schema":"./nucleus-apps.schema.json","commands":["utils"]}
 JSON
-python3 - "$_fx_repo/src/modules/completions/nucleus-cli-spec.json" "$_fx_desc" <<'PY'
+project_python - "$_fx_repo/src/modules/completions/nucleus-cli-spec.json" "$_fx_desc" <<'PY'
 import json, sys
 p, desc = sys.argv[1], sys.argv[2]
 spec = {

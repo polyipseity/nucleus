@@ -1121,6 +1121,8 @@
               pkgs.findutils
               pkgs.git
               pkgs.jq
+              # WHY: the POSIX suites run their Python probes through uv.
+              pkgs.uv
               # WHY: the suites run scripts that print through this command.
               nucleusUtils
               pkgs.powershell

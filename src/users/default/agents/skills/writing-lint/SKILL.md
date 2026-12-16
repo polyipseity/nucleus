@@ -21,7 +21,7 @@ The module entry point needs the same dependencies installed and `<skill-dir>` o
 PYTHONPATH=<skill-dir> python -m writing_lint --mode files path/to/file.md
 ```
 
-The managed interpreter also carries the pinned packages, so `python3 <skill-dir>/main.py` works without uv.
+The managed interpreter also carries the pinned packages, so `python <skill-dir>/main.py` works without uv.
 
 ## Quick reference
 

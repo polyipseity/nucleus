@@ -634,7 +634,7 @@ def test_python_interpreter_policy_needs_a_reason_for_the_future_import(
 
 
 def test_python_interpreter_policy_scans_a_non_env_shebang(tmp_path: Path) -> None:
-    """Any python shebang selects the script, so a bare future import is reported."""
+    """Any python shebang selects the script and a python3 shebang is reported."""
     future = "from " + "__future__ import annotations\n"
     _write(tmp_path, "src/probe", f"#!/usr/bin/python3\n{future}")
 
@@ -643,10 +643,103 @@ def test_python_interpreter_policy_scans_a_non_env_shebang(tmp_path: Path) -> No
     )
 
     assert [finding.message for finding in scanned.report.findings] == [
+        "python interpreter policy: 'src/probe:1' uses a python3 shebang; use "
+        "'#!/usr/bin/env python'",
         "python interpreter policy: 'src/probe:2' imports annotations from "
         "__future__ without a '# WHY:' reason; remove the import or name the "
-        "forward reference"
+        "forward reference",
     ]
+
+
+def test_python_interpreter_policy_reports_a_python3_invocation(
+    tmp_path: Path,
+) -> None:
+    """A shipped script that runs python3 fails; probes and comments pass."""
+    _write(
+        tmp_path,
+        "src/scripts/probe.sh",
+        "#!/usr/bin/env bash\n"
+        "# python3 is mentioned here\n"
+        "candidate=python3\n"
+        "for name in python3 python; do :; done\n"
+        "if command -v python3; then :; fi\n"
+        "python3 -c 'print(1)'\n"
+        'result="$(python3 helper.py)"\n',
+    )
+    _write(
+        tmp_path,
+        "scripts/bootstrap.sh",
+        "for candidate in python3.14 python3 python; do :; done\n",
+    )
+
+    scanned = repo_policy_pattern._python_interpreter_policy(
+        _tree(tmp_path), True, ("src/scripts/probe.sh", "scripts/bootstrap.sh")
+    )
+
+    assert [finding.message for finding in scanned.report.findings] == [
+        "python interpreter policy: 'src/scripts/probe.sh:6' uses a python3 "
+        "invocation; use 'python'",
+        "python interpreter policy: 'src/scripts/probe.sh:7' uses a python3 "
+        "invocation; use 'python'",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("path", "line"),
+    [
+        ("src/scripts/probe.sh", "   python3 script.py"),
+        ("src/scripts/probe.sh", "xargs -0 python3 script.py"),
+        ("src/scripts/probe.sh", "find . -exec python3 {} +"),
+        ("src/scripts/probe.sh", "env -S 'python3 -c print(1)'"),
+        ("src/scripts/probe.sh", "sudo -u root python3 script.py"),
+        ("src/scripts/probe.sh", "command -p python3 script.py"),
+        ("src/scripts/probe.sh", "exec python3 script.py"),
+        ("src/scripts/probe.ps1", '& "python3.exe" script.py'),
+        ("src/platforms/Windows/modules/Probe.psm1", "python3 script.py"),
+        ("src/scripts/shell/probe.ps1.in", "python3 script.py"),
+    ],
+    ids=(
+        "leading-whitespace",
+        "xargs",
+        "find-exec",
+        "env-split-string",
+        "sudo",
+        "command-p",
+        "exec",
+        "powershell-exe",
+        "psm1",
+        "powershell-template",
+    ),
+)
+def test_python_interpreter_policy_reports_a_wrapped_python3_invocation(
+    tmp_path: Path, path: str, line: str
+) -> None:
+    """Every shipped command wrapper and PowerShell suffix reaches the policy."""
+    _write(tmp_path, path, f"{line}\n")
+
+    scanned = repo_policy_pattern._python_interpreter_policy(
+        _tree(tmp_path), True, (path,)
+    )
+
+    assert [finding.message for finding in scanned.report.findings] == [
+        f"python interpreter policy: '{path}:1' uses a python3 invocation; use 'python'"
+    ]
+
+
+def test_python_interpreter_policy_keeps_fixtures_and_shell_wrappers_unscanned(
+    tmp_path: Path,
+) -> None:
+    """Fixture scripts and the deliberate PowerShell wrapper stay outside policy."""
+    _write(tmp_path, "tests/fixtures/probe.sh", "python3 script.py\n")
+    _write(tmp_path, "src/scripts/shell/profile.ps1.in", "python3 script.py\n")
+
+    scanned = repo_policy_pattern._python_interpreter_policy(
+        _tree(tmp_path),
+        True,
+        ("tests/fixtures/probe.sh", "src/scripts/shell/profile.ps1.in"),
+    )
+
+    assert not scanned.report.findings
 
 
 def test_python_target_accepts_any_python_shebang(tmp_path: Path) -> None:

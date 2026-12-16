@@ -11,7 +11,7 @@ ensure_safe_rm_env
 REPO_ROOT="$(CDPATH='' cd -- "$SCRIPT_DIR/../.." && pwd -P)"
 readonly REPO_ROOT
 
-require_command python3 "registry and activation wiring checks are Python-based"
+require_command uv "registry and activation wiring checks are Python-based"
 require_command check-jsonschema "Hermes skill registry validation needs check-jsonschema"
 
 CLI_CONFIG="$REPO_ROOT/src/users/default/hermes/config.yml"
@@ -64,7 +64,7 @@ fi
 section 2 "Activation wiring"
 
 if _order_check="$(
-  python3 - "$MODULE" 2>&1 <<'PY'
+  project_python - "$MODULE" 2>&1 <<'PY'
 import re
 import sys
 
@@ -125,7 +125,7 @@ else
 fi
 
 if _provision_check="$(
-  python3 - "$MODULE" 2>&1 <<'PY'
+  project_python - "$MODULE" 2>&1 <<'PY'
 import re
 import sys
 from pathlib import Path
@@ -162,7 +162,7 @@ fi
 section 3 "Hermes owns its provider block"
 
 if _registry_check="$(
-  python3 - "$REGISTRY" "$REPO_ROOT" <<'PY'
+  project_python - "$REGISTRY" "$REPO_ROOT" <<'PY'
 import json
 import sys
 from pathlib import Path
@@ -188,7 +188,7 @@ fi
 section 4 "Hermes skill bundle sources"
 
 if _skill_check="$(
-  python3 - "$REPO_ROOT" "$MODULE" 2>&1 <<'PY'
+  project_python - "$REPO_ROOT" "$MODULE" 2>&1 <<'PY'
 import json
 import re
 import sys
@@ -224,7 +224,7 @@ fi
 section 5 "Hermes skill registry and schema"
 
 if _skills_registry_check="$(
-  python3 - "$REPO_ROOT" "$SKILLS_REGISTRY" "$MODULE" 2>&1 <<'PY'
+  project_python - "$REPO_ROOT" "$SKILLS_REGISTRY" "$MODULE" 2>&1 <<'PY'
 import json
 import re
 import sys

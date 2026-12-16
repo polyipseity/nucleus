@@ -20,8 +20,8 @@ readonly LITELLM_CONFIG
 ENV_SECRETS_JSON="$REPO_ROOT/src/modules/env/env-secrets.json"
 readonly ENV_SECRETS_JSON
 
-require_command python3 "postgres service tests parse JSON/YAML with Python"
-if ! python3 -c "import yaml" 2>/dev/null; then
+require_command uv "postgres service tests parse JSON/YAML with Python"
+if ! project_python -c "import yaml" 2>/dev/null; then
   assert_fail "prerequisite: PyYAML" "PyYAML is required to parse litellm config"
   finish_tests
 fi
@@ -29,7 +29,7 @@ fi
 section "postgres-service" "services.json contract"
 
 postgres_service_json() {
-  python3 -c "
+  project_python -c "
 import json, sys
 data = json.load(open(sys.argv[1]))
 svc = data.get('postgres')
@@ -68,7 +68,7 @@ else
   assert_fail "postgres service entry declares tcp protocol" "got [$svc_proto]"
 fi
 
-host_types="$(python3 -c "
+host_types="$(project_python -c "
 import json, sys
 data = json.load(open(sys.argv[1]))
 hosts = (data.get('postgres') or {}).get('hosts') or {}
@@ -155,7 +155,7 @@ section "postgres-service" "password and secret catalog contract"
 # Task 9 blocker: env_postgres_password is absent from env-secrets.json and
 # src/secrets/system.yml, and postgres.nix defers password sync. The contract
 # requires no inline password and a secrets-catalog reference when wired.
-inline_password_hits="$(python3 -c "
+inline_password_hits="$(project_python -c "
 import re, sys
 text = open(sys.argv[1]).read()
 hits = []
@@ -174,7 +174,7 @@ else
   assert_fail "postgres module contains no inline password literal" "$inline_password_hits"
 fi
 
-catalog_has_pg_password="$(python3 -c "
+catalog_has_pg_password="$(project_python -c "
 import json, sys
 data = json.load(open(sys.argv[1]))
 names = [s.get('name') for s in data.get('secrets', []) if isinstance(s, dict)]
@@ -196,7 +196,7 @@ fi
 
 section "postgres-service" "LiteLLM database wiring"
 
-litellm_db_state="$(python3 -c "
+litellm_db_state="$(project_python -c "
 import sys, yaml
 cfg = yaml.safe_load(open(sys.argv[1]))
 gs = cfg.get('general_settings') or {}

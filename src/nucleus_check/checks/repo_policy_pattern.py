@@ -885,23 +885,126 @@ _PYTHON_IGNORED_EXTENSIONS = (".md",)
 _PYTHON_SHEBANG = re.compile(r"^#!.*python")
 
 """A shebang that runs the ``python3`` name rather than the ``python`` command."""
-_PYTHON3_SHEBANG = re.compile(r"^#!.*env\s+python3(\W|$)")
+_PYTHON3_SHEBANG = re.compile(r"^#!.*\bpython3(?:\.[0-9]+)?\b")
 
 """The future import that needs a reason on its own line."""
 _PYTHON_FUTURE = re.compile(r"^\s*from\s+__future__\s+import\s+annotations(\W|$)")
+
+"""The shipped tree roots whose script commands are scanned."""
+_SHIPPED_PREFIXES = ("src/", "scripts/")
+
+"""The script extensions whose command words are scanned for an invocation."""
+_PYTHON_INVOCATION_EXTENSIONS = (
+    ".sh",
+    ".ps1",
+    ".psm1",
+    ".ps1.in",
+    ".zsh",
+    ".bash",
+)
+
+"""The shell wrappers that deliberately intercept the ``python3`` name."""
+_PYTHON_INVOCATION_EXEMPT = frozenset(
+    {
+        "src/scripts/shell/init.zsh",
+        "src/scripts/shell/profile.ps1.in",
+    }
+)
+
+"""A Python 3 executable name, including a version and PowerShell's suffix."""
+_PYTHON3_EXECUTABLE = r"python3(?:\.[0-9]+)?(?i:\.exe)?"
+
+"""A command word for a Python 3 executable, optionally quoted or pathed."""
+_PYTHON3_WORD = r"['\"]?(?:/usr/bin/)?" + _PYTHON3_EXECUTABLE + r"['\"]?(?=[ \t]|$)"
+
+"""A command boundary that starts a shell or PowerShell command."""
+_PYTHON3_COMMAND_START = (
+    r"(?:^[ \t]*|[;&|(`][ \t]*|"
+    r"\b(?:then|do|else|elif|if|while|until|nohup|time)[ \t]+|![ \t]+)"
+)
+
+"""A find action that starts the command it executes."""
+_PYTHON3_FIND_EXEC = r"(?:^|[ \t])(?:-exec|-execdir|-ok|-okdir)[ \t]+"
+
+"""A sudo argument-taking option, which consumes the following command token."""
+_PYTHON3_SUDO_ARG_OPTION = (
+    r"(?:-[ughprtTUCDRac]|--(?:user|group|host|prompt|role|type|"
+    r"command-timeout|other-user|close-from|chdir|chroot|auth-type|"
+    r"login-class))"
+)
+
+"""The sudo command wrapper with its options and option arguments."""
+_PYTHON3_SUDO = (
+    r"sudo(?:[ \t]+(?:--|" + _PYTHON3_SUDO_ARG_OPTION + r"(?:=[^\s]+|[ \t]+\S+)|"
+    r"-{1,2}[A-Za-z0-9-]+(?:=[^\s]+)?))*[ \t]+"
+)
+
+"""The env command wrapper with its options and environment assignments."""
+_PYTHON3_ENV = (
+    r"env(?:[ \t]+(?:--|-[i0vS]+|"
+    r"(?:-u|-C|--unset|--chdir)(?:=[^\s]+|[ \t]+\S+)|"
+    r"--(?:ignore-environment|null|debug|split-string)|"
+    r"[A-Za-z_][A-Za-z0-9_]*=\S+))*[ \t]+"
+)
+
+"""The xargs command wrapper with its options and option arguments."""
+_PYTHON3_XARGS_NO_ARG = (
+    r"(?:--|-[0rtpx]+|--(?:null|no-run-if-empty|verbose|interactive|exit))"
+)
+
+"""An xargs option that consumes the following token as its argument."""
+_PYTHON3_XARGS_ARG = (
+    r"(?:-[adEILlnPs]|--(?:arg-file|delimiter|eof|replace|max-lines|"
+    r"max-args|max-procs|max-chars|process-slot-var))"
+)
+
+"""The xargs wrapper with its options and attached or separate arguments."""
+_PYTHON3_XARGS = (
+    r"xargs(?:[ \t]+(?:"
+    + _PYTHON3_XARGS_NO_ARG
+    + r"|"
+    + _PYTHON3_XARGS_ARG
+    + r"(?:=[^\s]+|[ \t]+\S+)|"
+    + _PYTHON3_XARGS_ARG
+    + r"[A-Za-z0-9{}=._-]+))*[ \t]+"
+)
+
+"""A command wrapper or assignment that precedes the executable word."""
+_PYTHON3_PREFIX = (
+    r"(?:[A-Za-z_][A-Za-z0-9_]*=\S*[ \t]+|"
+    + _PYTHON3_SUDO
+    + r"|"
+    + _PYTHON3_ENV
+    + r"|"
+    + _PYTHON3_XARGS
+    + r"|command(?:[ \t]+-p)?[ \t]+|"
+    r"exec(?:[ \t]+-a[ \t]+\S+)?[ \t]+)"
+)
+
+"""A command position that starts a ``python3`` executable."""
+_PYTHON3_INVOCATION = re.compile(
+    r"(?:"
+    + _PYTHON3_COMMAND_START
+    + r"|"
+    + _PYTHON3_FIND_EXEC
+    + r")(?:"
+    + _PYTHON3_PREFIX
+    + r")*"
+    + _PYTHON3_WORD
+)
 
 
 def _python_interpreter_policy(
     tree: Tree, has_args: bool, paths: tuple[str, ...]
 ) -> _Scanned:
-    """Report a ``python3`` shebang or an unreasoned future-annotations import."""
+    """Report a ``python3`` shebang or invocation or an unreasoned future import."""
     title = "python interpreter policy"
-    if has_args:
-        candidates = tuple(path for path in paths if _python_target(tree, path))
-    else:
-        candidates = tuple(
-            path for path in tree.tracked() if _python_target(tree, path)
-        )
+    scoped = paths if has_args else tree.tracked()
+    candidates = tuple(
+        path
+        for path in scoped
+        if _python_target(tree, path) or _python_invocation_target(path)
+    )
     findings: list[Finding] = []
     for path in candidates:
         if not _readable(tree, path):
@@ -916,6 +1019,23 @@ def _python_interpreter_policy(
                         message=(
                             f"python interpreter policy: '{path}:{number}' uses a "
                             "python3 shebang; use '#!/usr/bin/env python'"
+                        ),
+                    )
+                )
+                continue
+            if (
+                _python_invocation_target(path)
+                and not line.lstrip().startswith("#")
+                and _PYTHON3_INVOCATION.search(line)
+            ):
+                findings.append(
+                    Finding(
+                        rule=title,
+                        path=path,
+                        line=number,
+                        message=(
+                            f"python interpreter policy: '{path}:{number}' uses a "
+                            "python3 invocation; use 'python'"
                         ),
                     )
                 )
@@ -958,6 +1078,15 @@ def _python_target(tree: Tree, path: str) -> bool:
     if not (tree.root / path).is_file():
         return False
     return any(_PYTHON_SHEBANG.search(line) for line in tree.lines(path))
+
+
+def _python_invocation_target(path: str) -> bool:
+    """Return whether ``path`` is a shipped script whose commands are scanned."""
+    if path in _PYTHON_INVOCATION_EXEMPT:
+        return False
+    if not path.startswith(_SHIPPED_PREFIXES):
+        return False
+    return path.endswith(_PYTHON_INVOCATION_EXTENSIONS)
 
 
 # --- instruction skill scope --------------------------------------------------

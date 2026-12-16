@@ -7,6 +7,7 @@ REPO_ROOT="$(CDPATH='' cd -- "$SCRIPT_DIR/../.." && pwd -P)"
 . "$SCRIPT_DIR/test-lib.sh"
 init_test_state
 require_command rg "capability truth checks need ripgrep to inspect implementation files"
+require_command uv "capability truth checks run Python through the locked project interpreter"
 matrix="$REPO_ROOT/src/modules/configs/harness-capabilities.json"
 
 # Rule 1: no prompt-file surface can exist, by construction.
@@ -45,7 +46,7 @@ while IFS="$(printf '\t')" read -r harness name path; do
 done < <(jq -r '.harnesses | to_entries[] | .key as $h | .value.commands[] | "\($h)\t\(.name)\t\(.path)"' "$matrix")
 
 # Rule 3: hints list only recorded sources, in either spelling.
-if hint_output="$(python3 "$SCRIPT_DIR/harness-capability-truth-hintcheck" "$matrix" "$REPO_ROOT")"; then
+if hint_output="$(project_python "$SCRIPT_DIR/harness-capability-truth-hintcheck" "$matrix" "$REPO_ROOT")"; then
   assert_pass "argument hints list only supported sources" ""
 else
   assert_fail "argument hints list only supported sources" "$hint_output"
@@ -60,7 +61,7 @@ fi
 
 # Rule 7: every harness declares notification rows that point at real adapters.
 if notification_failures="$(
-  python3 - "$matrix" "$REPO_ROOT" <<'PY'
+  project_python - "$matrix" "$REPO_ROOT" <<'PY'
 import json
 import os
 import sys

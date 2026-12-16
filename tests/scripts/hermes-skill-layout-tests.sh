@@ -11,7 +11,7 @@ ensure_safe_rm_env
 REPO_ROOT="$(CDPATH='' cd -- "$SCRIPT_DIR/../.." && pwd -P)"
 readonly REPO_ROOT
 
-require_command python3 "registry layout checks are Python-based"
+require_command uv "registry layout checks are Python-based"
 require_command jq "the linking probe reads the registry with jq"
 require_command check-jsonschema "the registry probe needs schema validation"
 
@@ -102,7 +102,7 @@ for name in nucleus-policy nucleus-vm; do
   printf '%s\n' "name: $name" >"$FIXTURE_REPO/.agents/skills/$name/SKILL.md"
 done
 
-if python3 - "$MODULE" "$SKILLS_SH" 2>&1 <<'PY'
+if project_python - "$MODULE" "$SKILLS_SH" 2>&1 <<'PY'
 import sys
 from pathlib import Path
 

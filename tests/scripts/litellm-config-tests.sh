@@ -33,15 +33,15 @@ readonly EXPECTED_CLINE_MODEL
 OVERRIDES="$REPO_ROOT/src/modules/packages/nixpkgs-overrides.nix"
 readonly OVERRIDES
 
-require_command python3 "litellm config tests parse config.yml with Python"
-if ! python3 -c "import yaml" 2>/dev/null; then
+require_command uv "litellm config tests parse config.yml with Python"
+if ! project_python -c "import yaml" 2>/dev/null; then
   assert_fail "prerequisite: PyYAML" "PyYAML is required to parse config.yml"
   finish_tests
 fi
 
 # Count litellm_settings.callbacks entries. Prints 0 when the key is absent.
 callbacks_count() {
-  python3 -c "
+  project_python -c "
 import sys, yaml
 cfg = yaml.safe_load(open(sys.argv[1]))
 print(len((cfg.get('litellm_settings') or {}).get('callbacks') or []))
@@ -50,7 +50,7 @@ print(len((cfg.get('litellm_settings') or {}).get('callbacks') or []))
 
 # Read a path out of the CommandCode deployment entry, or report why not.
 commandcode_field() { # <top-level key> <litellm_params key>
-  python3 -c "
+  project_python -c "
 import sys, yaml
 cfg = yaml.safe_load(open(sys.argv[1]))
 matches = [
@@ -73,7 +73,7 @@ print('present' if nested.get('allowed_fails_policy') is not None else 'absent')
 # unless exactly one deployment uses that base, so a missing or duplicated entry
 # cannot pass either Cline assertion.
 cline_model() {
-  python3 -c "
+  project_python -c "
 import sys, yaml
 cfg = yaml.safe_load(open(sys.argv[1]))
 matches = [
@@ -161,7 +161,7 @@ fi
 
 section "litellm-config" "postgres control plane"
 
-database_url="$(python3 -c "
+database_url="$(project_python -c "
 import sys, yaml
 cfg = yaml.safe_load(open(sys.argv[1]))
 print((cfg.get('general_settings') or {}).get('database_url', 'MISSING'))
@@ -172,7 +172,7 @@ else
   assert_fail "general_settings.database_url uses env indirection" "got [$database_url]"
 fi
 
-store_model_in_db="$(python3 -c "
+store_model_in_db="$(project_python -c "
 import sys, yaml
 cfg = yaml.safe_load(open(sys.argv[1]))
 print((cfg.get('general_settings') or {}).get('store_model_in_db', 'ABSENT'))

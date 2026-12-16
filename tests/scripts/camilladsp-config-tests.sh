@@ -17,7 +17,7 @@ REPO_ROOT="$(CDPATH='' cd -- "$SCRIPT_DIR/../.." && pwd -P)"
 CONFIG_DIR="$REPO_ROOT/src/modules/configs/camilladsp/configs"
 ASOUND_CONF="$REPO_ROOT/src/modules/configs/asound/asound.conf"
 
-require_command python3 "the CamillaDSP configs are YAML and PyYAML is the parser the suite uses"
+require_command uv "the CamillaDSP configs are YAML and PyYAML is the parser the suite uses"
 require_command mktemp "the case runs from a private helper file"
 
 # Plain mktemp: -t takes a template without X's on BSD but demands them on GNU,
@@ -229,7 +229,7 @@ run_case() { # <case name>
   local case_name="$1"
   local output
   if output=$(PYTHONDONTWRITEBYTECODE=1 CONFIG_DIR="$CONFIG_DIR" ASOUND_CONF="$ASOUND_CONF" \
-    python3 "$helper" "$case_name" 2>&1); then
+    project_python "$helper" "$case_name" 2>&1); then
     assert_pass "$case_name"
   else
     assert_fail "$case_name" "${output:-exited non-zero without a message}"

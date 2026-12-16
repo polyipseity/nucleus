@@ -153,18 +153,21 @@ check_suite_tally() {
   return 0
 }
 
+_NUCLEUS_PREFLIGHT_REPO_ROOT="$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../../.." && pwd -P)"
+readonly _NUCLEUS_PREFLIGHT_REPO_ROOT
+
 preflight_check() {
   # Every command the suite calls is declared here, so a missing one fails the
   # pipeline once, up front.
   nucleus-utils shell require-command nix nix-instantiate pwsh bash find xargs jq check-jsonschema \
-    python3 || exit 1
+    uv || exit 1
   # WHY: watching the process list reports presence only, so a module inside a
   # present interpreter needs this second probe.
-  if ! python3 -c 'import yaml, jsonschema, nltk, textstat' >/dev/null 2>&1; then
-    nucleus-utils output error "python3 is missing a package the test runtime needs (PyYAML, jsonschema, nltk, textstat)"
-    nucleus-utils output error "hint: rerun with a runtime that provides PyYAML, jsonschema, nltk, and textstat, for example:"
+  if ! env -u VIRTUAL_ENV uv run --locked --project "$_NUCLEUS_PREFLIGHT_REPO_ROOT" python -c 'import yaml' >/dev/null 2>&1; then
+    nucleus-utils output error "the locked project Python (uv run --locked python) cannot import yaml (PyYAML), which the shell suites need"
+    nucleus-utils output error "hint: rerun through the project environment, for example:"
     nucleus-utils output error '  nucleus test'
-    nucleus-utils output die "test preflight failed: python3 is missing required packages" || exit 1
+    nucleus-utils output die "test preflight failed: locked project Python cannot import yaml (PyYAML)" || exit 1
   fi
 }
 

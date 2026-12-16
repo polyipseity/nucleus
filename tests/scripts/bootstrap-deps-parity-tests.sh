@@ -21,7 +21,7 @@ ensure_safe_rm_env
 require_command nix "bootstrap-deps parity tests require nix to read the declared attrs"
 require_command jq "bootstrap-deps parity tests require jq to read nix eval output"
 require_command awk "bootstrap-deps parity tests require awk to parse the env sections"
-require_command python3 "bootstrap-deps parity tests require python3 to read the env file as nucleus_bootstrap does"
+require_command uv "bootstrap-deps parity tests run Python through the locked project interpreter"
 
 ENV_FILE="$REPO_ROOT/scripts/bootstrap.env"
 POSIX_INSTALLER="$REPO_ROOT/scripts/bootstrap.sh"
@@ -270,7 +270,7 @@ fi
 # samples, so this compares the parser's own read of the tracked file with the
 # awk extraction in section 1.
 python_section_keys() { # <section>
-  python3 -c 'import sys
+  project_python -c 'import sys
 sys.path.insert(0, sys.argv[1])
 from pathlib import Path
 from nucleus_bootstrap import versions
@@ -329,7 +329,7 @@ if grep -Fq -- '--with-check-deps' "$CI" && grep -Fq -- '-WithCheckDeps' "$CI"; 
 else
   assert_fail "CI opts in to check-only deps on both hosts" "missing flag in bootstrap steps"
 fi
-if python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from nucleus_check.completions.generate import main; raise SystemExit(main(tuple(sys.argv[2:])))' "$REPO_ROOT/src" --check >"$tmp/completions.out" 2>&1; then
+if project_python -c 'import sys; sys.path.insert(0, sys.argv[1]); from nucleus_check.completions.generate import main; raise SystemExit(main(tuple(sys.argv[2:])))' "$REPO_ROOT/src" --check >"$tmp/completions.out" 2>&1; then
   assert_pass "generated completions and profile flag inventory match the CLI spec"
 else
   assert_fail "generated completions and profile flag inventory match the CLI spec" "$(head -c 200 "$tmp/completions.out")"

@@ -11,7 +11,7 @@ readonly SCRIPT_DIR REPO_ROOT
 init_test_state
 ensure_safe_rm_env
 
-require_command python3 "merge-harness-models.py is a Python script"
+require_command uv "merge-harness-models.py is a Python script"
 
 MERGE_PY="$REPO_ROOT/src/scripts/agents/merge-harness-models.py"
 readonly MERGE_PY
@@ -24,7 +24,7 @@ trap "rm -rf '$WORK'" EXIT
 json_get() {
   local file="$1"
   local expr="$2"
-  python3 - "$file" "$expr" <<'PY'
+  project_python - "$file" "$expr" <<'PY'
 import json, sys
 path, expr = sys.argv[1], sys.argv[2]
 with open(path, encoding='utf-8') as f:
@@ -48,7 +48,7 @@ run_merge() {
   local err="$4"
   shift 4
   set +e
-  python3 "$MERGE_PY" --registry "$registry" --home "$home_dir" --repo-root "$REPO_ROOT" "$@" >"$out" 2>"$err"
+  project_python "$MERGE_PY" --registry "$registry" --home "$home_dir" --repo-root "$REPO_ROOT" "$@" >"$out" 2>"$err"
   local rc=$?
   set -e
   printf '%s' "$rc"
@@ -90,7 +90,7 @@ cat >"$json_registry" <<'JSON'
 }
 JSON
 
-python3 - "$json_registry" "$json_payload" <<'PY'
+project_python - "$json_registry" "$json_payload" <<'PY'
 import json, sys
 reg, payload = sys.argv[1], sys.argv[2]
 d = json.load(open(reg))
@@ -121,7 +121,7 @@ else
   assert_fail "json: second run is idempotent" "rc=$json_rc err=$(cat "$json_err")"
 fi
 
-python3 - "$json_target" <<'PY'
+project_python - "$json_target" <<'PY'
 import json, sys
 p = sys.argv[1]
 d = json.load(open(p))
@@ -205,7 +205,7 @@ else
   assert_fail "json: absent dotted slot is inserted" "rc=$json_rc err=$(cat "$json_err") target=$(cat "$json_target")"
 fi
 
-if python3 - "$WORK/json.missing-slot.before" "$json_target" <<'PY'
+if project_python - "$WORK/json.missing-slot.before" "$json_target" <<'PY'
 import sys
 
 before, after = (open(path, encoding='utf-8').read() for path in sys.argv[1:3])
@@ -253,7 +253,7 @@ else
   assert_fail "json: absent leaf key is inserted into an existing parent" "rc=$json_rc err=$(cat "$json_err") target=$(cat "$json_target")"
 fi
 
-if python3 - "$WORK/json.missing-leaf.before" "$json_target" <<'PY'
+if project_python - "$WORK/json.missing-leaf.before" "$json_target" <<'PY'
 import sys
 
 before, after = (open(path, encoding='utf-8').read() for path in sys.argv[1:3])
@@ -298,7 +298,7 @@ cat >"$jsonc_registry" <<'JSON'
   ]
 }
 JSON
-python3 - "$jsonc_registry" "$jsonc_payload" <<'PY'
+project_python - "$jsonc_registry" "$jsonc_payload" <<'PY'
 import json, sys
 reg, payload = sys.argv[1], sys.argv[2]
 d = json.load(open(reg))
@@ -515,7 +515,7 @@ cat >"$yaml_registry" <<'JSON'
   ]
 }
 JSON
-python3 - "$yaml_registry" "$yaml_payload" <<'PY'
+project_python - "$yaml_registry" "$yaml_payload" <<'PY'
 import json, sys
 reg, payload = sys.argv[1], sys.argv[2]
 d = json.load(open(reg))
@@ -568,7 +568,7 @@ else
   assert_fail "yaml: second run is idempotent" "rc=$yaml_rc err=$(cat "$yaml_err")"
 fi
 
-python3 - "$yaml_target" <<'PY'
+project_python - "$yaml_target" <<'PY'
 import sys
 p = sys.argv[1]
 text = open(p).read().replace('default-free', 'drifted')
@@ -617,7 +617,7 @@ else
   assert_fail "yaml: absent list key is appended" "rc=$yaml_rc err=$(cat "$yaml_err") target=$(cat "$yaml_target")"
 fi
 
-if python3 - "$WORK/yaml.no-list-key.before" "$yaml_target" <<'PY'
+if project_python - "$WORK/yaml.no-list-key.before" "$yaml_target" <<'PY'
 import sys
 
 before, after = (open(path, encoding='utf-8').read() for path in sys.argv[1:3])
@@ -680,7 +680,7 @@ cat >"$toml_registry" <<'JSON'
   ]
 }
 JSON
-python3 - "$toml_registry" "$toml_payload" <<'PY'
+project_python - "$toml_registry" "$toml_payload" <<'PY'
 import json, sys
 reg, payload = sys.argv[1], sys.argv[2]
 d = json.load(open(reg))
@@ -739,7 +739,7 @@ else
   assert_fail "toml: second run is idempotent" "rc=$toml_rc err=$(cat "$toml_err")"
 fi
 
-python3 - "$toml_target" <<'PY'
+project_python - "$toml_target" <<'PY'
 import sys
 p = sys.argv[1]
 text = open(p).read().replace('127.0.0.1:4000', '127.0.0.1:9999')
@@ -838,7 +838,7 @@ else
   assert_fail "json: named-array-item second run is idempotent" "rc=$arr_rc err=$(cat "$arr_err")"
 fi
 
-python3 - "$arr_target" <<'PY'
+project_python - "$arr_target" <<'PY'
 import json, sys
 p=sys.argv[1]
 d=json.load(open(p))
@@ -863,7 +863,7 @@ json_new_absent=1
 [ ! -e "$json_new_home" ] || json_new_absent=0
 json_rc="$(run_merge "$json_registry" "$json_new_home" "$json_out" "$json_err")"
 if [ "$json_new_absent" -eq 1 ] && [ "$json_rc" -eq 0 ] && [ -f "$json_new_target" ] &&
-  python3 - "$json_new_target" <<'PY'
+  project_python - "$json_new_target" <<'PY'
 import json
 import sys
 
@@ -884,7 +884,7 @@ yaml_new_absent=1
 [ ! -e "$yaml_new_home" ] || yaml_new_absent=0
 yaml_rc="$(run_merge "$yaml_registry" "$yaml_new_home" "$yaml_out" "$yaml_err")"
 if [ "$yaml_new_absent" -eq 1 ] && [ "$yaml_rc" -eq 0 ] && [ -f "$yaml_new_target" ] &&
-  python3 - "$yaml_new_target" <<'PY'
+  project_python - "$yaml_new_target" <<'PY'
 import sys
 
 import yaml
@@ -959,7 +959,7 @@ else
   assert_fail "symlink: fixture target could not be seeded" "rc=$link_rc err=$(cat "$link_err")"
 fi
 
-python3 - "$link_source" <<'PY'
+project_python - "$link_source" <<'PY'
 import json, sys
 p = sys.argv[1]
 d = json.load(open(p, encoding='utf-8'))
@@ -1008,7 +1008,7 @@ cat >"$notify_registry" <<'JSON'
   ]
 }
 JSON
-python3 - "$notify_registry" "$notify_payload" <<'PY'
+project_python - "$notify_registry" "$notify_payload" <<'PY'
 import json, sys
 reg, payload = sys.argv[1], sys.argv[2]
 d = json.load(open(reg))
@@ -1066,7 +1066,7 @@ else
   assert_fail "toml-notify: second run is idempotent" "rc=$notify_rc err=$(cat "$notify_err")"
 fi
 
-python3 - "$notify_target" <<'PY'
+project_python - "$notify_target" <<'PY'
 import sys
 p = sys.argv[1]
 text = open(p).read().replace('"needs-input"', '"approval"')
@@ -1142,7 +1142,7 @@ else
   assert_fail "placeholder: merge exits 0 with master key file" "rc=$placeholder_rc err=$(cat "$placeholder_err")"
 fi
 
-if python3 - "$placeholder_target" <<'PY'
+if project_python - "$placeholder_target" <<'PY'
 import json, sys
 d = json.load(open(sys.argv[1]))
 v = d.get('providers', {}).get('litellm', {}).get('apiKey')
@@ -1231,7 +1231,7 @@ else
   assert_fail "pi: merge exits 0 without key file" "rc=$pi_rc err=$(cat "$pi_err")"
 fi
 
-if python3 - "$pi_target" <<'PY'
+if project_python - "$pi_target" <<'PY'
 import json, sys
 d = json.load(open(sys.argv[1]))
 v = d.get('providers', {}).get('litellm', {}).get('apiKey')
@@ -1251,7 +1251,7 @@ fi
 
 # With key file provided, substitution is still a no-op for pi (no placeholder).
 pi_rc="$(run_merge "$pi_registry" "$pi_home" "$pi_out" "$pi_err" --litellm-master-key-file "$pi_key")"
-if [ "$pi_rc" -eq 0 ] && python3 - "$pi_target" <<'PY'
+if [ "$pi_rc" -eq 0 ] && project_python - "$pi_target" <<'PY'
 import json, sys
 d = json.load(open(sys.argv[1]))
 v = d.get('providers', {}).get('litellm', {}).get('apiKey')

@@ -252,7 +252,18 @@ readonly _NUCLEUS_TEST_SRC
 
 # The argv nucleus_command runs, for a suite that must hand the command to another
 # program (a fake terminal) rather than call the shell function itself.
-readonly -a _NUCLEUS_TEST_COMMAND_ARGV=(python3 -c "$_NUCLEUS_TEST_COMMAND_DRIVER" "$_NUCLEUS_TEST_SRC")
+_NUCLEUS_TEST_REPO_ROOT="${_NUCLEUS_TEST_SRC%/*}"
+readonly _NUCLEUS_TEST_REPO_ROOT
+
+# The checkout interpreter every suite parses fixtures and drives helpers with.
+# WHY uv run --locked: a host interpreter on PATH is not the project environment.
+# WHY env -u VIRTUAL_ENV: a hook or activated shell exports one, and uv then warns
+# on stderr about the mismatch, which a suite capturing a command's stderr sees.
+project_python() {
+  env -u VIRTUAL_ENV uv run --locked --project "$_NUCLEUS_TEST_REPO_ROOT" python "$@"
+}
+
+readonly -a _NUCLEUS_TEST_COMMAND_ARGV=(project_python -c "$_NUCLEUS_TEST_COMMAND_DRIVER" "$_NUCLEUS_TEST_SRC")
 
 # nucleus_command <command> [args...]: run a nucleus command from this checkout.
 # The src path comes from this file, so a suite may still point

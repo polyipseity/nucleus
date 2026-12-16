@@ -378,11 +378,11 @@ def test_the_run_names_every_failed_suite(
         (Host.WINDOWS, ("pwsh",)),
         (
             Host.MACOS,
-            ("bash", "check-jsonschema", "find", "jq", "pwsh", "xargs"),
+            ("bash", "check-jsonschema", "find", "jq", "pwsh", "uv", "xargs"),
         ),
         (
             Host.LINUX,
-            ("bash", "check-jsonschema", "find", "jq", "pwsh", "xargs"),
+            ("bash", "check-jsonschema", "find", "jq", "pwsh", "uv", "xargs"),
         ),
     ],
 )

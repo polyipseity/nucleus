@@ -11,7 +11,7 @@ readonly SCRIPT_DIR REPO_ROOT
 init_test_state
 ensure_safe_rm_env
 
-require_command python3 "litellm-aliases.py is a Python script"
+require_command uv "litellm-aliases.py is a Python script"
 require_command jq "tests assert JSON output with jq"
 
 ALIASES_PY="$REPO_ROOT/src/scripts/lib/litellm-aliases.py"
@@ -32,7 +32,7 @@ run_aliases() {
   local out="$2"
   local err="$3"
   set +e
-  python3 "$ALIASES_PY" --config "$config" >"$out" 2>"$err"
+  project_python "$ALIASES_PY" --config "$config" >"$out" 2>"$err"
   local rc=$?
   set -e
   printf '%s' "$rc"
@@ -186,7 +186,7 @@ fi
 default_rc=0
 (
   cd "$REPO_ROOT"
-  python3 "$ALIASES_PY" >"$WORK/default-path.out" 2>"$WORK/default-path.err"
+  project_python "$ALIASES_PY" >"$WORK/default-path.out" 2>"$WORK/default-path.err"
 ) || default_rc=$?
 if [ "$default_rc" -eq 0 ] && jq -e '.default and ."default-free"' "$WORK/default-path.out" >/dev/null 2>&1; then
   assert_pass "default config path resolves from repo root"

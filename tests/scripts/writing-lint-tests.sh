@@ -46,7 +46,6 @@ done
 HARD_TEXT="${HARD_TEXT# }"
 readonly HARD_TEXT
 
-require_command python3 "config fixtures and results are JSON"
 require_command check-jsonschema "band schema validation runs through check-jsonschema"
 require_command uv "the PEP 723 block resolves through uv"
 
@@ -60,7 +59,7 @@ TMP_ROOT="$(mktemp -d)"
 export TMP_ROOT
 
 _pep723_dependencies() { # print the declared dependencies, one per line
-  python3 - "$MAIN_PY" <<'PY'
+  project_python - "$MAIN_PY" <<'PY'
 import sys
 import tomllib
 from pathlib import Path
@@ -118,7 +117,7 @@ _run_schema_check() { # <instance> <stdout-file> <stderr-file> [schema-file]
 }
 
 _make_bands_fixture() { # <fixture> <mutation>
-  python3 -c '
+  project_python -c '
 import json
 import sys
 
@@ -144,7 +143,7 @@ with open(destination, "w") as handle:
 }
 
 _count_findings() { # <result-file> <kind>
-  python3 -c '
+  project_python -c '
 import json
 import os
 import sys
@@ -158,7 +157,7 @@ print(sum(1 for finding in document["findings"] if finding["kind"] == sys.argv[2
 }
 
 _result_paths() { # <result-file>
-  python3 -c '
+  project_python -c '
 import json
 import os
 import sys
@@ -172,7 +171,7 @@ print(",".join(sorted(os.path.basename(result["path"]) for result in document["r
 }
 
 _warning_kinds() { # <result-file>
-  python3 -c '
+  project_python -c '
 import json
 import os
 import sys
@@ -186,7 +185,7 @@ print(",".join(sorted({warning["kind"] for warning in document["warnings"]})))
 }
 
 _changed_count() { # <result-file>
-  python3 -c '
+  project_python -c '
 import json
 import os
 import sys
@@ -261,7 +260,7 @@ _run_module() { # <stdout-file> <stderr-file> <args...>
 }
 
 _finding_summary() { # <result-file> <kind> <field>
-  python3 -c '
+  project_python -c '
 import json
 import os
 import sys
@@ -276,7 +275,7 @@ print(",".join(str(item.get(sys.argv[3], "")) for item in items) if items else "
 }
 
 _finding_kinds() { # <result-file>
-  python3 -c '
+  project_python -c '
 import json
 import os
 import sys
@@ -290,7 +289,7 @@ print(",".join(sorted({item["kind"] for item in document["findings"]})))
 }
 
 _metric_presence() { # <result-file>
-  python3 -c '
+  project_python -c '
 import json
 import os
 import sys
@@ -305,7 +304,7 @@ print("ok" if all(isinstance(document.get(key), (int, float)) for key in keys) e
 }
 
 _six_metrics_without_smog() { # <result-file>
-  python3 -c '
+  project_python -c '
 import json
 import os
 import sys
@@ -533,7 +532,7 @@ _t_analysis_pins_reference_scores_for_the_fixed_sample() {
   _make_corpus_fixture "$data"
   printf '%s\n' "$SAMPLE_TEXT" >"$input"
   _run_main_stdin "$home" "$data" "$input" "$out" "$err" --analyze || rc=$?
-  actual="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(*[d[k] for k in sys.argv[2:]], sep=" ")' "$out" words sentences flesch fk fog smog cli ari dale_chall gated profile scores_within_band)"
+  actual="$(project_python -c 'import json,sys; d=json.load(open(sys.argv[1])); print(*[d[k] for k in sys.argv[2:]], sep=" ")' "$out" words sentences flesch fk fog smog cli ari dale_chall gated profile scores_within_band)"
   expected='136 16 98.68 1.61 3.4 3.13 1.53 0.27 4.99 False general True'
   if [ "$rc" -eq 0 ] && [ "$actual" = "$expected" ]; then
     assert_pass "analysis pins the seven reference scores for the 136-word sample"
@@ -551,7 +550,7 @@ _t_analysis_gates_short_inputs() {
   _make_corpus_fixture "$data"
   printf '%s\n' "$SHORT_TEXT" >"$input"
   _run_main_stdin "$home" "$data" "$input" "$out" "$err" --analyze || rc=$?
-  actual="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(*[d[k] for k in sys.argv[2:]], sep=" ")' "$out" words sentences flesch fk fog smog cli ari dale_chall gated minimum_words minimum_sentences)"
+  actual="$(project_python -c 'import json,sys; d=json.load(open(sys.argv[1])); print(*[d[k] for k in sys.argv[2:]], sep=" ")' "$out" words sentences flesch fk fog smog cli ari dale_chall gated minimum_words minimum_sentences)"
   expected='9 1 None None None None None None None True 120 8'
   if [ "$rc" -eq 0 ] && [ "$actual" = "$expected" ]; then
     assert_pass "analysis withholds scores below 120 words or 8 sentences"
@@ -579,7 +578,7 @@ _t_analysis_requires_corpus_before_scoring() {
 
 _t_band_profiles_are_ordered_from_tightest_to_loosest() {
   local actual expected rc=0
-  actual="$(python3 -c 'import json,sys; p=json.load(open(sys.argv[1]))["profiles"]; maxima=("ari_max", "cli_max", "dale_chall_max", "fk_max", "fog_max", "smog_max"); ok=set(p)=={"commit-message", "general", "technical-docs"}; ok=ok and all(p["commit-message"][k] < p["general"][k] < p["technical-docs"][k] for k in maxima); ok=ok and p["commit-message"]["flesch_min"] > p["general"]["flesch_min"] > p["technical-docs"]["flesch_min"]; print("ok" if ok else "bad")' "$BANDS_JSON")" || rc=$?
+  actual="$(project_python -c 'import json,sys; p=json.load(open(sys.argv[1]))["profiles"]; maxima=("ari_max", "cli_max", "dale_chall_max", "fk_max", "fog_max", "smog_max"); ok=set(p)=={"commit-message", "general", "technical-docs"}; ok=ok and all(p["commit-message"][k] < p["general"][k] < p["technical-docs"][k] for k in maxima); ok=ok and p["commit-message"]["flesch_min"] > p["general"]["flesch_min"] > p["technical-docs"]["flesch_min"]; print("ok" if ok else "bad")' "$BANDS_JSON")" || rc=$?
   expected='ok'
   if [ "$rc" -eq 0 ] && [ "$actual" = "$expected" ]; then
     assert_pass "band profiles run from commit-message to general to technical-docs"
@@ -597,7 +596,7 @@ _t_analysis_defaults_to_the_general_band() {
   _make_corpus_fixture "$data"
   printf '%s\n' "$SAMPLE_TEXT" >"$input"
   _run_main_stdin "$home" "$data" "$input" "$out" "$err" --analyze || rc=$?
-  actual="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["profile"], d["band"]["flesch_min"], d["scores_within_band"])' "$out")"
+  actual="$(project_python -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["profile"], d["band"]["flesch_min"], d["scores_within_band"])' "$out")"
   expected='general 70.0 True'
   if [ "$rc" -eq 0 ] && [ "$actual" = "$expected" ]; then
     assert_pass "analysis defaults to the general band"
@@ -615,7 +614,7 @@ _t_analysis_selects_the_technical_docs_band() {
   _make_corpus_fixture "$data"
   printf '%s\n' "$SAMPLE_TEXT" >"$input"
   _run_main_stdin "$home" "$data" "$input" "$out" "$err" --analyze --profile technical-docs || rc=$?
-  actual="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["profile"], d["band"]["flesch_min"], d["scores_within_band"])' "$out")"
+  actual="$(project_python -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["profile"], d["band"]["flesch_min"], d["scores_within_band"])' "$out")"
   expected='technical-docs 60.0 True'
   if [ "$rc" -eq 0 ] && [ "$actual" = "$expected" ]; then
     assert_pass "analysis selects the looser technical-docs band"
@@ -633,7 +632,7 @@ _t_analysis_selects_the_commit_message_band() {
   _make_corpus_fixture "$data"
   printf '%s\n' "$SAMPLE_TEXT" >"$input"
   _run_main_stdin "$home" "$data" "$input" "$out" "$err" --analyze --profile commit-message || rc=$?
-  actual="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["profile"], d["band"]["flesch_min"], d["scores_within_band"])' "$out")"
+  actual="$(project_python -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["profile"], d["band"]["flesch_min"], d["scores_within_band"])' "$out")"
   expected='commit-message 80.0 False'
   if [ "$rc" -eq 0 ] && [ "$actual" = "$expected" ]; then
     assert_pass "analysis selects the tighter commit-message band"
@@ -781,7 +780,7 @@ _t_diff_mode_analyzes_added_lines_and_names_the_file() {
     done
   } >"$input"
   _run_lint_stdin "$input" "$out" "$err" --mode diff || rc=$?
-  actual="$(python3 -c '
+  actual="$(project_python -c '
 import json
 import os
 import sys
@@ -868,7 +867,7 @@ _t_python_docstrings_are_analyzed_but_string_literals_are_not() {
   } >"$dir/docstring.py"
   printf 'VALUE = "%s"\n' "$HARD_TEXT" >"$dir/literal.py"
   _run_lint "$out" "$err" --mode files "$dir/docstring.py" "$dir/literal.py" || rc=$?
-  doc_actual="$(python3 -c '
+  doc_actual="$(project_python -c '
 import json
 import os
 import sys
@@ -879,7 +878,7 @@ if not os.path.getsize(sys.argv[1]):
 document = json.load(open(sys.argv[1]))
 print(sum(1 for item in document["findings"] if item["kind"] == "readability" and item["path"].endswith("docstring.py")))
 ' "$out")"
-  literal_actual="$(python3 -c '
+  literal_actual="$(project_python -c '
 import json
 import os
 import sys
@@ -905,7 +904,7 @@ _t_hash_comment_code_files_are_analyzed() {
   printf '# %s\n' "$HARD_TEXT" >"$dir/config.ps1"
   printf '# %s\n' "$HARD_TEXT" >"$dir/config.nix"
   _run_lint "$out" "$err" --mode files "$dir/config.ps1" "$dir/config.nix" || rc=$?
-  ps_actual="$(python3 -c '
+  ps_actual="$(project_python -c '
 import json
 import os
 import sys
@@ -916,7 +915,7 @@ if not os.path.getsize(sys.argv[1]):
 document = json.load(open(sys.argv[1]))
 print(sum(1 for item in document["findings"] if item["kind"] == "readability" and item["path"].endswith("config.ps1")))
 ' "$out")"
-  nix_actual="$(python3 -c '
+  nix_actual="$(project_python -c '
 import json
 import os
 import sys
@@ -939,7 +938,7 @@ _t_data_files_contribute_only_prose_valued_fields() {
   local dir="$TMP_ROOT/data-extract" out="$TMP_ROOT/data.out" err="$TMP_ROOT/data.err"
   local actual rc=0
   mkdir -p "$dir"
-  python3 -c '
+  project_python -c '
 import json
 import sys
 
@@ -962,7 +961,7 @@ _t_sweep_defaults_to_markdown_and_code() {
   mkdir -p "$dir"
   printf '%s\n' "$HARD_TEXT" >"$dir/notes.md"
   printf '# %s\n' "$HARD_TEXT" >"$dir/code.py"
-  python3 -c '
+  project_python -c '
 import json
 import sys
 
@@ -1018,7 +1017,7 @@ _t_sweep_all_scope_includes_data_and_unknown_text() {
   printf '%s\n' "$HARD_TEXT" >"$dir/notes.md"
   printf '# %s\n' "$HARD_TEXT" >"$dir/code.py"
   printf '%s\n' "$HARD_TEXT" >"$dir/notes.rst"
-  python3 -c '
+  project_python -c '
 import json
 import sys
 
@@ -1040,7 +1039,7 @@ _t_binary_files_are_skipped_with_a_distinct_warning() {
   local warnings paths rc=0
   mkdir -p "$dir"
   printf '%s\n' "$HARD_TEXT" >"$dir/notes.md"
-  python3 -c 'import sys; open(sys.argv[1], "wb").write(bytes([0, 1, 2, 255]))' "$dir/blob.bin"
+  project_python -c 'import sys; open(sys.argv[1], "wb").write(bytes([0, 1, 2, 255]))' "$dir/blob.bin"
   _run_lint "$out" "$err" --mode sweep --scope all "$dir" || rc=$?
   warnings="$(_warning_kinds "$out")"
   paths="$(_result_paths "$out")"
@@ -1115,7 +1114,7 @@ _t_suppression_with_reason_exempts_the_readability_finding() {
   } >"$dir/notes.md"
   _run_lint "$out" "$err" --mode files "$dir/notes.md" || rc=$?
   readability="$(_count_findings "$out" readability)"
-  suppressions="$(python3 -c '
+  suppressions="$(project_python -c '
 import json
 import os
 import sys
@@ -1218,7 +1217,7 @@ _t_autofix_skips_binary_files_with_a_warning() {
   local dir="$TMP_ROOT/autofix-binary" out="$TMP_ROOT/autofix-binary.out"
   local err="$TMP_ROOT/autofix-binary.err" warnings changed rc=0
   mkdir -p "$dir"
-  python3 -c 'import sys; open(sys.argv[1], "wb").write(bytes([0, 1, 2, 255]))' "$dir/blob.bin"
+  project_python -c 'import sys; open(sys.argv[1], "wb").write(bytes([0, 1, 2, 255]))' "$dir/blob.bin"
   _run_lint "$out" "$err" --mode autofix "$dir/blob.bin" || rc=$?
   warnings="$(_warning_kinds "$out")"
   changed="$(_changed_count "$out")"
@@ -1249,7 +1248,7 @@ _t_familiar_word_list_excludes_common_words() {
   local err="$TMP_ROOT/familiar.err" actual rc=0
   printf '%s\n' 'the cat sat on the mat' >"$input"
   _run_lint_stdin "$input" "$out" "$err" --analyze || rc=$?
-  actual="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["difficult_words"])' "$out" 2>/dev/null)"
+  actual="$(project_python -c 'import json,sys; print(json.load(open(sys.argv[1]))["difficult_words"])' "$out" 2>/dev/null)"
   if [ "$rc" -eq 0 ] && [ "$actual" = 0 ]; then
     assert_pass "the ported familiar-word list excludes common words"
   else
@@ -1263,7 +1262,7 @@ _t_syllable_override_keeps_business_simple() {
   local err="$TMP_ROOT/syllables.err" actual rc=0
   printf '%s\n' 'business' >"$input"
   _run_lint_stdin "$input" "$out" "$err" --analyze || rc=$?
-  actual="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["complex_words"])' "$out" 2>/dev/null)"
+  actual="$(project_python -c 'import json,sys; print(json.load(open(sys.argv[1]))["complex_words"])' "$out" 2>/dev/null)"
   if [ "$rc" -eq 0 ] && [ "$actual" = 0 ]; then
     assert_pass "the syllable override keeps business out of complex words"
   else
@@ -1295,7 +1294,7 @@ _t_withheld_smog_keeps_the_band_verdict() {
     printf '%s\n' 'The cat and the dog play with a ball on a soft mat today.' >>"$input"
   done
   _run_lint_stdin "$input" "$out" "$err" --analyze || rc=$?
-  actual="$(python3 -c '
+  actual="$(project_python -c '
 import json
 import os
 import sys
@@ -1319,7 +1318,7 @@ print("ok" if document["smog"] is None and document["gated"] is False and
 
 _t_bands_json_declares_direction_for_every_metric() {
   local actual expected rc=0
-  actual="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(" ".join("%s:%s" % (k, d["directions"][k]) for k in sorted(d["directions"])))' "$BANDS_JSON")" || rc=$?
+  actual="$(project_python -c 'import json,sys; d=json.load(open(sys.argv[1])); print(" ".join("%s:%s" % (k, d["directions"][k]) for k in sorted(d["directions"])))' "$BANDS_JSON")" || rc=$?
   expected='ari:above cli:above dale_chall:above fk:above flesch:below fog:above smog:above'
   if [ "$rc" -eq 0 ] && [ "$actual" = "$expected" ]; then
     assert_pass "bands declare an explicit direction for all seven metrics"
@@ -1333,7 +1332,7 @@ _t_band_direction_controls_the_verdict() {
   local fixture="$TMP_ROOT/bands-flipped.json" input="$TMP_ROOT/direction.txt"
   local out="$TMP_ROOT/direction.out" err="$TMP_ROOT/direction.err"
   local actual rc=0
-  python3 -c '
+  project_python -c '
 import json
 import sys
 
@@ -1344,7 +1343,7 @@ with open(sys.argv[2], "w") as handle:
 ' "$BANDS_JSON" "$fixture"
   printf '%s\n' "$SAMPLE_TEXT" >"$input"
   _run_lint_stdin "$input" "$out" "$err" --analyze --bands "$fixture" || rc=$?
-  actual="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["scores_within_band"])' "$out" 2>/dev/null)"
+  actual="$(project_python -c 'import json,sys; print(json.load(open(sys.argv[1]))["scores_within_band"])' "$out" 2>/dev/null)"
   if [ "$rc" -eq 0 ] && [ "$actual" = False ]; then
     assert_pass "flipping a band direction flips the within-band verdict"
   else
@@ -1356,7 +1355,7 @@ with open(sys.argv[2], "w") as handle:
 _t_default_config_carries_reference_bands() {
   local out="$TMP_ROOT/default-schema.out" err="$TMP_ROOT/default-schema.err"
   local actual expected rc=0
-  actual="$(python3 -c '
+  actual="$(project_python -c '
 import json
 import sys
 
@@ -1378,8 +1377,8 @@ _t_default_config_merges_under_repo_config() {
   local ids detail rc=0
   printf '%s\n' '{"version":1,"rules":{"em-dash":{"severity":"error"}}}' >"$cfg"
   _run_lint "$out" "$err" --effective-config --config "$cfg" || rc=$?
-  ids="$(python3 -c 'import json,sys; print(",".join(sorted(json.load(open(sys.argv[1]))["rules"])))' "$out" 2>/dev/null)"
-  detail="$(python3 -c '
+  ids="$(project_python -c 'import json,sys; print(",".join(sorted(json.load(open(sys.argv[1]))["rules"])))' "$out" 2>/dev/null)"
+  detail="$(project_python -c '
 import json
 import sys
 
@@ -1446,7 +1445,7 @@ _t_punctuation_rules_flag_dash_and_rule_of_three() {
 _t_structure_rules_flag_four_patterns() {
   local input="$TMP_ROOT/structure.txt" out="$TMP_ROOT/structure.out"
   local err="$TMP_ROOT/structure.err" kinds rc=0
-  python3 -c '
+  project_python -c '
 import sys
 
 long_sentence = "The %s details are documented here." % " ".join(["useful"] * 100)
@@ -1490,7 +1489,7 @@ _t_abbreviation_aware_sentence_splitting() {
   local err="$TMP_ROOT/abbreviation.err" actual rc=0
   printf '%s\n' 'We used e.g. sample data. The next sentence is here.' >"$input"
   _run_lint_stdin "$input" "$out" "$err" --sentences || rc=$?
-  actual="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(len(d), "|", d[0])' "$out" 2>/dev/null)"
+  actual="$(project_python -c 'import json,sys; d=json.load(open(sys.argv[1])); print(len(d), "|", d[0])' "$out" 2>/dev/null)"
   if [ "$rc" -eq 0 ] && [ "$actual" = '2 | We used e.g. sample data' ]; then
     assert_pass "sentence splitting keeps abbreviations intact"
   else
@@ -1514,7 +1513,7 @@ fenced content stays out
 ```
 MARKUP
   _run_lint_stdin "$input" "$out" "$err" --extract || rc=$?
-  actual="$(python3 -c '
+  actual="$(project_python -c '
 import json
 import sys
 

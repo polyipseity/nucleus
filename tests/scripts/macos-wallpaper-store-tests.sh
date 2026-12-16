@@ -21,9 +21,7 @@
 REPO_ROOT="$(CDPATH='' cd -- "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 CONVERGE_SCRIPT="$REPO_ROOT/src/scripts/configs/converge-macos-wallpaper-store.py"
 
-require_command python3 "python3 is required to exercise the wallpaper store convergence"
-
-PYTHON3=python3
+require_command uv "the wallpaper store convergence runs through the locked project interpreter"
 
 TMPDIR_TEST="$(mktemp -d)"
 trap 'rm -rf "$TMPDIR_TEST"' EXIT
@@ -37,7 +35,7 @@ STALE_URI="$FOLDER_URI/(2026-04-07)%20sweet%20mushroom.png"
 #   normal:   folder choice plus stale file choices and default Idle surfaces
 #   no-folder: image file choices only, no folder choice to copy
 write_fixture() {
-  "$PYTHON3" - "$1" "$2" "$FOLDER_URI" "$STALE_URI" <<'PY'
+  project_python - "$1" "$2" "$FOLDER_URI" "$STALE_URI" <<'PY'
 import datetime
 import plistlib
 import sys
@@ -102,7 +100,7 @@ PY
 
 # store_urls <path> -- one "<surface-key> <url-or-shape>" line per Desktop/Idle slot.
 store_urls() {
-  "$PYTHON3" - "$1" <<'PY'
+  project_python - "$1" <<'PY'
 import plistlib
 import sys
 
@@ -137,7 +135,7 @@ PY
 
 # store_value <path> <python-expression> -- evaluate an expression over the store.
 store_value() {
-  "$PYTHON3" -c "import plistlib, sys; store = plistlib.load(open(sys.argv[1], 'rb')); print($2)" "$1"
+  project_python -c "import plistlib, sys; store = plistlib.load(open(sys.argv[1], 'rb')); print($2)" "$1"
 }
 
 # ── Test: every surface converges onto the wallpaper folder ──────────
@@ -145,7 +143,7 @@ test_converges_every_surface() {
   local store="$TMPDIR_TEST/converge.plist"
   write_fixture "$store" normal
 
-  if ! "$PYTHON3" "$CONVERGE_SCRIPT" "$store" "$FOLDER" >"$TMPDIR_TEST/converge.log" 2>&1; then
+  if ! project_python "$CONVERGE_SCRIPT" "$store" "$FOLDER" >"$TMPDIR_TEST/converge.log" 2>&1; then
     assert_fail "converge: script exits 0" "$(cat "$TMPDIR_TEST/converge.log")"
     return
   fi
@@ -178,7 +176,7 @@ test_converges_every_surface() {
 test_preserves_unmanaged_state() {
   local store="$TMPDIR_TEST/preserve.plist"
   write_fixture "$store" normal
-  "$PYTHON3" "$CONVERGE_SCRIPT" "$store" "$FOLDER" >/dev/null 2>&1
+  project_python "$CONVERGE_SCRIPT" "$store" "$FOLDER" >/dev/null 2>&1
 
   local root_custom surface_custom type_value content_custom
   root_custom="$(store_value "$store" "store['X-Custom-Root']")"
@@ -204,9 +202,9 @@ test_preserves_unmanaged_state() {
 test_idempotent() {
   local store="$TMPDIR_TEST/idempotent.plist" first second out
   write_fixture "$store" normal
-  "$PYTHON3" "$CONVERGE_SCRIPT" "$store" "$FOLDER" >/dev/null 2>&1
+  project_python "$CONVERGE_SCRIPT" "$store" "$FOLDER" >/dev/null 2>&1
   first="$(shasum -a 256 "$store" | awk '{print $1}')"
-  out="$("$PYTHON3" "$CONVERGE_SCRIPT" "$store" "$FOLDER" 2>&1)"
+  out="$(project_python "$CONVERGE_SCRIPT" "$store" "$FOLDER" 2>&1)"
   second="$(shasum -a 256 "$store" | awk '{print $1}')"
 
   if [ "$first" = "$second" ] && printf '%s' "$out" | grep -q "already synced"; then
@@ -220,7 +218,7 @@ test_idempotent() {
 test_backup_once() {
   local store="$TMPDIR_TEST/backup.plist" backup="$TMPDIR_TEST/backup.plist.nucleus.bak"
   write_fixture "$store" normal
-  "$PYTHON3" "$CONVERGE_SCRIPT" "$store" "$FOLDER" >/dev/null 2>&1
+  project_python "$CONVERGE_SCRIPT" "$store" "$FOLDER" >/dev/null 2>&1
 
   if [ ! -f "$backup" ]; then
     assert_fail "converge: the previous store is backed up" "no backup at $backup"
@@ -230,7 +228,7 @@ test_backup_once() {
   original_backup_hash="$(shasum -a 256 "$backup" | awk '{print $1}')"
 
   # Drift one surface back to an old picture, then converge again.
-  "$PYTHON3" - "$store" "$STALE_URI" <<'PY'
+  project_python - "$store" "$STALE_URI" <<'PY'
 import plistlib
 import sys
 
@@ -244,7 +242,7 @@ surface["Content"]["Choices"][0]["Configuration"] = plistlib.dumps(
 with open(path, "wb") as handle:
     plistlib.dump(store, handle, fmt=plistlib.FMT_BINARY)
 PY
-  "$PYTHON3" "$CONVERGE_SCRIPT" "$store" "$FOLDER" >/dev/null 2>&1
+  project_python "$CONVERGE_SCRIPT" "$store" "$FOLDER" >/dev/null 2>&1
 
   if [ "$(shasum -a 256 "$backup" | awk '{print $1}')" = "$original_backup_hash" ]; then
     assert_pass "converge: the backup is written once and never overwritten"
@@ -263,7 +261,7 @@ PY
 test_fails_without_folder_choice() {
   local store="$TMPDIR_TEST/no-folder.plist" out rc=0
   write_fixture "$store" no-folder
-  out="$("$PYTHON3" "$CONVERGE_SCRIPT" "$store" "$FOLDER" 2>&1)" || rc=$?
+  out="$(project_python "$CONVERGE_SCRIPT" "$store" "$FOLDER" 2>&1)" || rc=$?
   if [ "$rc" -ne 0 ] && printf '%s' "$out" | grep -q "no image folder choice"; then
     assert_pass "converge: a store without a folder choice fails loudly"
   else
@@ -273,7 +271,7 @@ test_fails_without_folder_choice() {
 
 test_fails_when_store_missing() {
   local out rc=0
-  out="$("$PYTHON3" "$CONVERGE_SCRIPT" "$TMPDIR_TEST/absent.plist" "$FOLDER" 2>&1)" || rc=$?
+  out="$(project_python "$CONVERGE_SCRIPT" "$TMPDIR_TEST/absent.plist" "$FOLDER" 2>&1)" || rc=$?
   if [ "$rc" -ne 0 ] && printf '%s' "$out" | grep -q "wallpaper store not found"; then
     assert_pass "converge: a missing store fails loudly"
   else
@@ -283,7 +281,7 @@ test_fails_when_store_missing() {
 
 test_usage_requires_two_arguments() {
   local out rc=0
-  out="$("$PYTHON3" "$CONVERGE_SCRIPT" "$TMPDIR_TEST/whatever.plist" 2>&1)" || rc=$?
+  out="$(project_python "$CONVERGE_SCRIPT" "$TMPDIR_TEST/whatever.plist" 2>&1)" || rc=$?
   if [ "$rc" -ne 0 ] && printf '%s' "$out" | grep -q "usage:"; then
     assert_pass "converge: a bad argument list fails loudly"
   else
@@ -296,7 +294,7 @@ test_refuses_when_store_is_read_only() {
   mkdir -p "$dir"
   write_fixture "$store" normal
   chmod 555 "$dir"
-  out="$("$PYTHON3" "$CONVERGE_SCRIPT" "$store" "$FOLDER" 2>&1)" || rc=$?
+  out="$(project_python "$CONVERGE_SCRIPT" "$store" "$FOLDER" 2>&1)" || rc=$?
   chmod 755 "$dir"
   if [ "$rc" -eq 3 ] && printf '%s' "$out" | grep -q "refused write access"; then
     assert_pass "converge: a refused write reports its own exit status"

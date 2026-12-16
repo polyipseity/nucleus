@@ -72,7 +72,7 @@ _EXTENSIONS: dict[Host, tuple[str, ...]] = {
 
 """The tools one suite of each extension starts: its interpreter, then its own."""
 _TOOLS: dict[str, tuple[str, ...]] = {
-    ".sh": ("bash", "check-jsonschema", "find", "jq", "xargs"),
+    ".sh": ("bash", "check-jsonschema", "find", "jq", "uv", "xargs"),
     ".ps1": ("pwsh",),
 }
 
