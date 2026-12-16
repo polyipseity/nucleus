@@ -487,7 +487,8 @@ def test_provision_homebrew_gcc16_links_to_the_enhanced_sdk_gcc(
     link = homebrew_bin / "gcc-16"
     assert homebrew_bin.is_dir()
     assert link.is_symlink()
-    assert link.readlink() == target
+    readlink = str(link.readlink()).removeprefix("\\\\?\\").removeprefix("//?/")
+    assert Path(readlink) == target
 
 
 def test_provision_homebrew_gcc16_refuses_a_non_symlink(
