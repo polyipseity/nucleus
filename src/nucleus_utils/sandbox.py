@@ -191,7 +191,7 @@ def _session_id(payload: str, explicit: str) -> str:
 
 def _record_path(harness: str) -> Path:
     """Return the record file for ``harness`` under the current host's USER root."""
-    user_root = roots.defaults(platform_.current_host()).user
+    user_root = roots.user_root(platform_.current_host())
     return user_root / "state" / "harness-bridge" / "sandbox" / f"{harness}.json"
 
 

@@ -37,9 +37,6 @@ __all__ = (
 """The environment variable that overrides the recorded host name."""
 _HOST_ENV = "NUCLEUS_HOST"
 
-"""The environment variable that relocates the USER root."""
-_USER_ROOT_ENV = "NUCLEUS_USER_ROOT"
-
 """The environment variables that override the log roots."""
 _LOG_DIR_ENV = "NUCLEUS_LOG_DIR"
 
@@ -92,10 +89,7 @@ def _login_from_child() -> str:
 
 def user_root() -> Path:
     """Return the USER data root, honouring ``NUCLEUS_USER_ROOT``."""
-    override = os.environ.get(_USER_ROOT_ENV)
-    if override:
-        return Path(override)
-    return roots.defaults(current_host()).user
+    return roots.user_root(current_host())
 
 
 def repository_root() -> Path:

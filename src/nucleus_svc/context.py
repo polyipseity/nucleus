@@ -14,12 +14,11 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import jsonio, process, repo
+from nucleus.core import jsonio, platform_, process, repo, roots
 from nucleus_svc import console
 
 """Public API of this module."""
 __all__ = (
-    "ROOT_ENV",
     "boot_id",
     "elevated",
     "host_name",
@@ -36,9 +35,6 @@ __all__ = (
 
 """The environment variable that overrides the recorded host name."""
 _HOST_ENV = "NUCLEUS_HOST"
-
-"""The environment variable that overrides the USER root."""
-ROOT_ENV = "NUCLEUS_USER_ROOT"
 
 """The environment variable that overrides the USER log root."""
 _LOG_ENV = "NUCLEUS_LOG_DIR"
@@ -113,13 +109,7 @@ def uid() -> int:
 
 def user_root() -> Path:
     """Return the USER native root, honouring ``NUCLEUS_USER_ROOT``."""
-    override = os.environ.get(ROOT_ENV)
-    if override:
-        return Path(override)
-    home = Path.home()
-    if sys.platform == "darwin":
-        return home / "Library" / "Application Support" / "nucleus"
-    return home / ".local" / "share" / "nucleus"
+    return roots.user_root(platform_.current_host())
 
 
 def state_dir() -> Path:

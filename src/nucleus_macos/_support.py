@@ -15,6 +15,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import NoReturn
 
+from nucleus.core import roots
+from nucleus.core.platform_ import Host
+
 """Public API of this module."""
 __all__ = (
     "ACTIVATE_SETTINGS",
@@ -136,10 +139,7 @@ def home() -> Path:
 
 def user_root() -> Path:
     """Return the macOS USER root, honouring the environment override."""
-    override = os.environ.get("NUCLEUS_USER_ROOT")
-    if override:
-        return Path(override)
-    return home() / "Library/Application Support/nucleus"
+    return roots.user_root(Host.MACOS)
 
 
 def run(argv: Sequence[str]) -> subprocess.CompletedProcess[str]:

@@ -10,13 +10,11 @@ import sys
 from pathlib import Path
 
 from nucleus.core import process
+from nucleus.core.deletion import DELETION_TRANSPORTS
 from nucleus_vm import console
 
 """Public API of this module."""
 __all__ = ("remove",)
-
-"""The recoverable deletion transports, in preference order."""
-_TRANSPORTS = ("safe-rm", "rip")
 
 
 def remove(path: Path, *, recursive: bool = False) -> bool:
@@ -38,7 +36,7 @@ def remove(path: Path, *, recursive: bool = False) -> bool:
 
 def _transport() -> tuple[str, str]:
     """Return the resolved deletion transport and its program name."""
-    for name in _TRANSPORTS:
+    for name in DELETION_TRANSPORTS:
         executable = shutil.which(name)
         if executable is not None:
             return (executable, name)

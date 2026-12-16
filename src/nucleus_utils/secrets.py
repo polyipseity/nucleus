@@ -91,9 +91,6 @@ _AGENT_OPTIONS = ("--pinentry",)
 """The GPG home the shell resolved when ``GNUPGHOME`` was unset."""
 _GNUPG_HOME_ENV = "GNUPGHOME"
 
-"""The variable that relocates the USER data root."""
-_USER_ROOT_ENV = "NUCLEUS_USER_ROOT"
-
 """The options :func:`_parse` accepts, each taking one value."""
 _OPTIONS = (
     "--git",

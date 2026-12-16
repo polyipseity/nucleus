@@ -42,9 +42,6 @@ __all__ = (
 """The environment variable that overrides the recorded host name."""
 _HOST_ENV = "NUCLEUS_HOST"
 
-"""The environment variable that relocates the USER root."""
-_USER_ROOT_ENV = "NUCLEUS_USER_ROOT"
-
 """The environment variable that overrides the Ollama endpoint."""
 _OLLAMA_HOST_ENV = "NUCLEUS_OLLAMA_HOST"
 
@@ -101,16 +98,13 @@ def user_root() -> Path:
     :mod:`nucleus.core.roots`; a second copy here would disagree with it the
     moment a host is added.
     """
-    override = os.environ.get(_USER_ROOT_ENV)
-    if override:
-        return Path(override)
-    return roots.defaults(current_host()).user
+    return roots.user_root(current_host())
 
 
 def export_environment() -> None:
     """Export ``NUCLEUS_USER_ROOT`` when unset, so every child resolves one root."""
-    if _USER_ROOT_ENV not in os.environ:
-        os.environ[_USER_ROOT_ENV] = str(user_root())
+    if roots.USER_ROOT_ENV not in os.environ:
+        os.environ[roots.USER_ROOT_ENV] = str(user_root())
 
 
 def merge_nix_config() -> str:

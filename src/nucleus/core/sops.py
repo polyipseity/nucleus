@@ -46,9 +46,6 @@ _GNUPG_HOME_ENV = "GNUPGHOME"
 """The variable that relocates the derived machine age key."""
 _MACHINE_KEY_ENV = "NUCLEUS_MACHINE_AGE_KEY_FILE"
 
-"""The variable that relocates the USER data root."""
-_USER_ROOT_ENV = "NUCLEUS_USER_ROOT"
-
 """The machine SSH host private key this host's age recipient derives from."""
 _HOST_KEY = Path("/etc/ssh/ssh_host_ed25519_key")
 
@@ -356,10 +353,7 @@ def _user_ssh_key_paths(repo_root: Path) -> tuple[Path, ...]:
 
 def default_user_root() -> Path:
     """Return the USER data root, honouring ``NUCLEUS_USER_ROOT``."""
-    override = os.environ.get(_USER_ROOT_ENV)
-    if override:
-        return Path(override)
-    return roots.defaults(platform_.current_host()).user
+    return roots.user_root(platform_.current_host())
 
 
 def _user_home(username: str) -> Path | None:
