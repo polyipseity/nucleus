@@ -95,11 +95,11 @@ def captured(
         ),
     ],
 )
-def test_merged_nix_config_keeps_every_inherited_setting(
+def test_nix_config_keeps_every_inherited_setting(
     hook: ModuleType, inherited: str | None, expected: str
 ) -> None:
     """The features are added to the caller's configuration, never swapped for it."""
-    assert hook.merged_nix_config(inherited) == expected
+    assert hook.nix_config(inherited) == expected
 
 
 def test_posix_test_hook_hands_nix_the_merged_config(

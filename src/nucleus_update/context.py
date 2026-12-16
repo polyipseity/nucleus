@@ -14,7 +14,7 @@ import time
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
-from nucleus.core import jsonio, process, repo, roots
+from nucleus.core import jsonio, nixconf, process, repo, roots
 from nucleus.core.jsonio import JSON
 from nucleus.core.platform_ import current_host
 from nucleus_update import console, document
@@ -61,12 +61,6 @@ _RELEASE_AGES_ENV = "NUCLEUS_RELEASE_AGES_FILE"
 # check-suppress:config-method: read at runtime to bound how new an input may
 # be; the file is never deployed to a host path, so no deployment method applies.
 _RELEASE_AGES_FILE = Path("src") / "modules" / "configs" / "release-ages.json"
-
-"""The base Nix configuration ``merge_nix_config`` appends ``min-free = 0`` to."""
-_NIX_CONFIG_BASE = "experimental-features = nix-command flakes"
-
-"""The line that disables Nix automatic GC."""
-_NIX_CONFIG_MIN_FREE = "min-free = 0"
 
 """The ``<nixpkgs>`` path used when the flake-input eval yields nothing."""
 _PLACEHOLDER_NIXPKGS = "/nix/store/placeholder-nixpkgs"
@@ -119,12 +113,9 @@ def export_environment() -> None:
         os.environ[_USER_ROOT_ENV] = str(user_root())
 
 
-def merge_nix_config(base: str = _NIX_CONFIG_BASE) -> str:
+def merge_nix_config() -> str:
     """Return ``NIX_CONFIG`` with automatic GC disabled."""
-    current = os.environ.get("NIX_CONFIG")
-    if current:
-        return f"{current}\n{base}\n{_NIX_CONFIG_MIN_FREE}"
-    return f"{base}\n{_NIX_CONFIG_MIN_FREE}"
+    return nixconf.nix_config(os.environ.get("NIX_CONFIG"))
 
 
 def require_command(name: str) -> None:

@@ -10,7 +10,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import jsonio, process, repo, roots
+from nucleus.core import jsonio, nixconf, process, repo, roots
 from nucleus.core.platform_ import Host, current_host
 from nucleus_apply.console import ApplyError
 
@@ -54,12 +54,6 @@ _SYSTEM_LOG_DIR_ENV = "NUCLEUS_SYSTEM_LOG_DIR"
 
 """The environment variable that overrides the derived machine age key path."""
 _MACHINE_KEY_ENV = "NUCLEUS_MACHINE_AGE_KEY_FILE"
-
-"""The base Nix configuration ``merge_nix_config`` appends ``min-free = 0`` to."""
-_NIX_CONFIG_BASE = "experimental-features = nix-command flakes"
-
-"""The line that disables Nix automatic GC; see :func:`merge_nix_config`."""
-_NIX_CONFIG_MIN_FREE = "min-free = 0"
 
 """The runtime config file, from ``$HOME`` to ``nucleus-config``'s location."""
 _CONFIG_RELATIVE = Path(".local") / "state" / "nucleus" / "config.json"
@@ -142,12 +136,9 @@ def config_path() -> Path:
     return Path.home() / _CONFIG_RELATIVE
 
 
-def merge_nix_config(base: str = _NIX_CONFIG_BASE) -> str:
+def merge_nix_config() -> str:
     """Return ``NIX_CONFIG`` with automatic GC disabled."""
-    current = os.environ.get("NIX_CONFIG")
-    if current:
-        return f"{current}\n{base}\n{_NIX_CONFIG_MIN_FREE}"
-    return f"{base}\n{_NIX_CONFIG_MIN_FREE}"
+    return nixconf.nix_config(os.environ.get("NIX_CONFIG"))
 
 
 def nix_config() -> str:

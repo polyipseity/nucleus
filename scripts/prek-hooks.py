@@ -12,10 +12,13 @@ body the app shim uses, and the test suite through the same body for
 """
 
 import argparse
+import importlib.util
 import os
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
+from typing import cast
 
 """Public API of this module (empty)."""
 __all__ = ()
@@ -34,71 +37,29 @@ _TEST_DISPATCH = (
     "raise SystemExit(main(Invocation('test', tuple(sys.argv[2:]), frozenset(), {})))"
 )
 
-"""The Nix features the hook's own ``nix run`` needs before it can start."""
-_REQUIRED_NIX_FEATURES = ("nix-command", "flakes")
 
-"""The Nix setting that carries those features."""
-_NIX_FEATURES_KEY = "experimental-features"
-
-"""The threshold the hook's own Nix child must not inherit from the host.
-
-WHY: ``nix run`` blocks on the daemon's ``min-free`` and starts a collection it
-cannot finish when the store is below that threshold, so a green tree fails the
-push. Every nucleus step already sets this through ``merge_nix_config``; the hook
-runs outside those steps, so it sets the same value itself.
-"""
-_NIX_FREE_KEY = "min-free"
-
-"""The value that threshold takes, matching what every nucleus step applies."""
-_NIX_FREE_VALUE = "0"
-
-
-def merged_nix_config(inherited: str | None) -> str:
-    """Return ``inherited`` with the hook's Nix features added, nothing removed.
-
-    Replacing the caller's ``NIX_CONFIG`` costs it every setting it carries. A
-    store below its ``min-free`` threshold is the case that bites: the dropped
-    ``min-free = 0`` sends the hook's own ``nix run`` into a garbage collector
-    loop that cannot terminate, so a green tree fails the push. Other settings
-    survive verbatim, in their order, and the features are appended to the
-    existing value so a caller's extra feature stays enabled.
-
-    Args:
-        inherited: The caller's ``NIX_CONFIG``, or ``None`` when it sets none.
-
-    Returns:
-        A configuration that still carries every inherited setting.
-    """
-    required = " ".join(_REQUIRED_NIX_FEATURES)
-    if inherited is None or not inherited.strip():
-        return f"{_NIX_FEATURES_KEY} = {required}\n{_NIX_FREE_KEY} = {_NIX_FREE_VALUE}"
-    lines = inherited.splitlines()
-    for index, line in enumerate(lines):
-        key, separator, value = line.partition("=")
-        if not separator or key.strip() != _NIX_FEATURES_KEY:
-            continue
-        features = value.split()
-        missing = [item for item in _REQUIRED_NIX_FEATURES if item not in features]
-        if not missing:
-            return _with_free_threshold("\n".join(lines))
-        lines[index] = f"{_NIX_FEATURES_KEY} = {' '.join([*features, *missing])}"
-        return _with_free_threshold("\n".join(lines))
-    return _with_free_threshold(
-        f"{inherited.rstrip()}\n{_NIX_FEATURES_KEY} = {required}"
+def _load_nix_config() -> Callable[[str | None], str]:
+    """Return the shared ``nix_config`` loaded from its module file."""
+    # WHY by path: the hook runs under `uv run` with no dependencies, so importing
+    # the `nucleus` package would pull the command tree's dependencies it cannot see.
+    path = (
+        Path(__file__).resolve().parent.parent
+        / "src"
+        / "nucleus"
+        / "core"
+        / "nixconf.py"
     )
+    spec = importlib.util.spec_from_file_location("nucleus_core_nixconf", path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"cannot load the shared Nix config from {path}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    # WHY the cast: a module loaded by path carries no static attribute types.
+    return cast("Callable[[str | None], str]", vars(module)["nix_config"])
 
 
-def _with_free_threshold(config: str) -> str:
-    """Return ``config`` with the hook's own ``min-free`` unless it sets one.
-
-    A caller that names its own ``min-free`` keeps it: the value is the caller's
-    decision, and the hook only refuses to run under the host's default.
-    """
-    if _NIX_FREE_KEY in {
-        line.partition("=")[0].strip() for line in config.splitlines()
-    }:
-        return config
-    return f"{config.rstrip()}\n{_NIX_FREE_KEY} = {_NIX_FREE_VALUE}"
+"""The shared Nix configuration merger, loaded from the core file so no import is needed."""
+nix_config = _load_nix_config()
 
 
 def get_repo_root() -> Path:
@@ -177,7 +138,7 @@ def run_test(files: list[str], repo_root: Path) -> int:
     """
     if sys.platform != "win32":
         env = os.environ.copy()
-        env["NIX_CONFIG"] = merged_nix_config(env.get("NIX_CONFIG"))
+        env["NIX_CONFIG"] = nix_config(env.get("NIX_CONFIG"))
         # Intentionally NOT passing --no-fail-fast: test defaults to fail-fast.
         # CI explicitly passes --no-fail-fast to accumulate all failures.
         cmd = ["nix", "run", "./src#test"]

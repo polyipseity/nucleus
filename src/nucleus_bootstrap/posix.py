@@ -15,7 +15,7 @@ import tempfile
 from collections.abc import Sequence
 from pathlib import Path
 
-from nucleus.core import process, stream
+from nucleus.core import nixconf, process, stream
 from nucleus_bootstrap import console, versions
 from nucleus_bootstrap.console import BootstrapError
 from nucleus_bootstrap.options import Options
@@ -43,12 +43,6 @@ CHECK_DEPS = "bootstrap-check-deps"
 
 """The Nix installer placeholder that skips checksum verification."""
 _PLACEHOLDER_SHA256 = "REPLACE_WITH_NIX_INSTALLER_SHA256"
-
-"""The base Nix configuration ``merge_nix_config`` appends ``min-free = 0`` to."""
-_NIX_CONFIG_BASE = "experimental-features = nix-command flakes"
-
-"""The line that disables Nix automatic GC."""
-_NIX_CONFIG_MIN_FREE = "min-free = 0"
 
 """The Nix path the installer expects the flake registry to resolve."""
 _NIX_PATH = "nixpkgs=flake:nixpkgs"
@@ -102,12 +96,9 @@ def load_environment(pinned: versions.Versions) -> None:
     pinned.required("NUCLEUS_NIX_INSTALLER_URL")
 
 
-def merge_nix_config(base: str = _NIX_CONFIG_BASE) -> str:
+def merge_nix_config() -> str:
     """Return ``NIX_CONFIG`` with automatic GC disabled."""
-    current = os.environ.get("NIX_CONFIG")
-    if current:
-        return f"{current}\n{base}\n{_NIX_CONFIG_MIN_FREE}"
-    return f"{base}\n{_NIX_CONFIG_MIN_FREE}"
+    return nixconf.nix_config(os.environ.get("NIX_CONFIG"))
 
 
 def run_nix(
