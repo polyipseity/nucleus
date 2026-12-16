@@ -8,7 +8,7 @@ SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 . "$SCRIPT_DIR/../src/scripts/lib/bash-guard.sh"
 bash_guard_require 5 1 apply
 
-exec uv run --locked --project "$SCRIPT_DIR/.." python -c 'import sys
+exec env -u VIRTUAL_ENV uv run --locked --project "$SCRIPT_DIR/.." python -c 'import sys
 sys.path.insert(0, sys.argv[1])
 from nucleus import Invocation
 from nucleus_apply import main

@@ -13,7 +13,6 @@ from pathlib import Path
 
 from nucleus import Invocation
 from nucleus.core.command import command_argv
-from nucleus_bootstrap.posix import merge_nix_config
 from nucleus_gc import (
     artifacts,
     caches,
@@ -156,7 +155,7 @@ def _nix_store() -> int:
     ``min-free = 0`` keeps Nix from starting its own collection on a full disk,
     which would hold the store lock and stall every other Nix command.
     """
-    os.environ.setdefault("NIX_CONFIG", merge_nix_config())
+    os.environ.setdefault("NIX_CONFIG", context.merge_nix_config())
     expiry = os.environ.get("NUCLEUS_GC_EXPIRY") or "7d"
     store_expiry = os.environ.get("NUCLEUS_GC_NIX_EXPIRY") or expiry
     keep = os.environ.get("NUCLEUS_GC_GENERATIONS_KEEP") or "7"

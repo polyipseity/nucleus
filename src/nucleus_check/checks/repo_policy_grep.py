@@ -197,7 +197,7 @@ _SYSTEM_TOOLS = frozenset(
     "nix-instantiate nix-prefetch-url nix-store nix-hash nixos-rebuild "
     "darwin-rebuild systemctl launchctl sw_vers xcode-select brew nix-shell "
     "nix-build git ssh scp rsync tar unzip zip make cmake cargo rustup rustc bun "
-    "node npm npx python3 pip3 jq yq xmlstarlet xsltproc gawk getopt".split()
+    "node npm npx jq yq xmlstarlet xsltproc gawk getopt".split()
 )
 
 """The nucleus commands an activation script reaches by name.

@@ -1022,6 +1022,9 @@
             pythonModules = [
               "nucleus"
               "nucleus_gc"
+              # WHY nucleus_macos: the gc cli runs purge_preferences and
+              # services_menu through the macOS package.
+              "nucleus_macos"
             ];
             text = ''
               exec ${pythonEnv}/bin/python -c 'import sys; sys.path.insert(0, sys.argv[1]); from nucleus import Invocation; from nucleus_gc import main; raise SystemExit(main(Invocation("gc", tuple(sys.argv[2:]), frozenset(), {})))' ${placeholder "out"}/src "$@"
