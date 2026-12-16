@@ -54,13 +54,18 @@ class HarnessBridgePromptsTests(unittest.TestCase):
     def test_prompts_index_copies_selected_prompt(self):
         self.write_queue("100-a.json", "older", 100)
         self.write_queue("200-b.json", "newer", 200)
+        bindir = Path(self.tmp.name) / "bin"
+        bindir.mkdir()
         capture = Path(self.tmp.name) / "captured.txt"
-        stub = Path(self.tmp.name) / "harness-clipboard"
-        stub.write_text(f"#!/bin/sh\ncat > '{capture}'\n", encoding="utf-8")
+        stub = bindir / "nucleus-utils"
+        stub.write_text(
+            f"#!/bin/sh\n[ \"$#\" -eq 1 ] && [ \"$1\" = copy-to-clipboard ] || exit 2\n/bin/cat > '{capture}'\n",
+            encoding="utf-8",
+        )
         stub.chmod(stub.stat().st_mode | stat.S_IXUSR)
-        env = {**os.environ, "NUCLEUS_HARNESS_CLIPBOARD": str(stub)}
+        env = {**os.environ, "PATH": str(bindir)}
         with mock.patch.object(self.mod, "_nucleus_user_root", return_value=self.root), mock.patch.dict(
-            os.environ, env, clear=False
+            os.environ, env, clear=True
         ):
             out = self.mod._handle_command("prompts 1")
         self.assertIn("Copied", out)

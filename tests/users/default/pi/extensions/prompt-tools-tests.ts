@@ -1,5 +1,5 @@
 import { describe, expect, mock, test } from "bun:test";
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -427,6 +427,35 @@ describe("copyTextToClipboard", () => {
 	test("uses injected clipboard writer and falls back on failure", async () => {
 		expect(await copyTextToClipboard("hello", { copyToClipboard: async () => true })).toBe(true);
 		expect(await copyTextToClipboard("hello", { copyToClipboard: async () => false })).toBe(false);
+	});
+
+	test("uses nucleus-utils copy-to-clipboard when no custom writer is injected", async () => {
+		const root = mkdtempSync(join(tmpdir(), "prompt-tools-clipboard-"));
+		try {
+			const bin = join(root, "bin");
+			mkdirSync(bin, { recursive: true });
+			const capture = join(root, "captured.txt");
+			writeFileSync(
+				join(bin, "nucleus-utils"),
+				`#!/bin/sh\n[ "$#" -eq 1 ] && [ "$1" = copy-to-clipboard ] || exit 2\n/bin/cat > "${capture}"\n`,
+				{ encoding: "utf8", mode: 0o755 },
+			);
+			const previousPath = process.env.PATH;
+			process.env.PATH = bin;
+			try {
+				const ok = await copyTextToClipboard("copy me", { platform: "linux" });
+				expect(ok).toBe(true);
+				expect(readFileSync(capture, "utf8")).toBe("copy me");
+			} finally {
+				if (previousPath === undefined) {
+					delete process.env.PATH;
+				} else {
+					process.env.PATH = previousPath;
+				}
+			}
+		} finally {
+			cleanup(root);
+		}
 	});
 
 	test("tries platform clipboard commands until one succeeds", async () => {

@@ -93,4 +93,6 @@ def test_run_reports_a_missing_backend_and_returns_one(
     )
 
     assert clipboard.run(()) == 1
-    assert "no clipboard backend available" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert err.startswith("nucleus-utils copy-to-clipboard: error: ")
+    assert "no clipboard backend available" in err

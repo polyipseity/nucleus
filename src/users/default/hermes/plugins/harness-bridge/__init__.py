@@ -309,11 +309,11 @@ def _format_prompts(prompts: List[Dict[str, Any]]) -> str:
     return "\n".join(lines)
 
 
-def _copy_with_harness_clipboard(text: str) -> bool:
-    command = os.environ.get("NUCLEUS_HARNESS_CLIPBOARD") or "harness-clipboard"
+def _copy_to_clipboard(text: str) -> bool:
+    """Copy text through nucleus-utils, returning False when the command cannot run."""
     try:
         subprocess.run(
-            [command],
+            ["nucleus-utils", "copy-to-clipboard"],
             input=text,
             text=True,
             check=True,
@@ -349,7 +349,7 @@ def _cmd_prompts(args: List[str]) -> str:
     if index < 1 or index > len(prompts):
         return f"Index {index} out of range. Enter a number from 1 to {len(prompts) or 1}."
     choice = prompts[index - 1]
-    if _copy_with_harness_clipboard(choice["text"]):
+    if _copy_to_clipboard(choice["text"]):
         return f"Copied queued prompt to clipboard. ({choice['text']})"
     return f"Clipboard unavailable. Prompt:\n{choice['text']}"
 
