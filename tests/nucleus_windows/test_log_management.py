@@ -97,11 +97,19 @@ def test_the_system_override_wins(tmp_path: Path) -> None:
     ) == (tmp_path / "system")
 
 
-def test_a_creation_request_creates_the_directory(tmp_path: Path) -> None:
+def test_a_creation_request_creates_the_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """``New-Item -Force`` created the directory and its parents, and still answered it."""
+    monkeypatch.chdir(tmp_path)
     root = _checkout(tmp_path)
-    path = log_management.log_dir(root, environ=_ENVIRON, create=True)
+    environ = {
+        "LOCALAPPDATA": str(tmp_path / "local"),
+        "PROGRAMDATA": str(tmp_path / "programdata"),
+    }
+    path = log_management.log_dir(root, environ=environ, create=True)
     assert path.is_dir()
+    assert path.resolve().is_relative_to(tmp_path.resolve())
 
 
 def test_a_registry_without_logging_is_an_error(tmp_path: Path) -> None:
