@@ -24,7 +24,7 @@ from nucleus.core.output import Level
 from nucleus_windows import managed_paths
 
 """Public API of this module."""
-__all__ = ("SafeDeleteError", "converge", "manifest_path", "manifest")
+__all__ = ("SafeDeleteError", "converge", "manifest", "manifest_path")
 
 """The command every reported line carries."""
 _LABEL = "Sync-SafeDelete"
@@ -203,10 +203,15 @@ class _Effects:
     """Remove the path when it is there, and do nothing when it is not."""
 
 
+def _copy(source: Path, target: Path) -> None:
+    """Copy ``source`` to ``target``, replacing it."""
+    shutil.copy2(source, target)
+
+
 def _default_effects() -> _Effects:
     """Return the effects bound to the real filesystem."""
     return _Effects(
-        copy=lambda source, target: shutil.copy2(source, target),
+        copy=_copy,
         digest=_sha256,
         note_autorun=_note_autorun,
         note_bashrc=_note_bashrc,
@@ -274,7 +279,7 @@ def _clink_dir(environ: Mapping[str, str] | None) -> Path:
     """Return Clink's config directory below ``LOCALAPPDATA``."""
     resolved = os.environ if environ is None else environ
     local = resolved.get("LOCALAPPDATA")
-    if not local:
+    if not bool(local):
         raise SafeDeleteError(
             "LOCALAPPDATA is not set, so Clink's directory is unknown"
         )

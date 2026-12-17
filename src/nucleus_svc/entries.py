@@ -6,8 +6,8 @@ probe in :mod:`nucleus_svc.supervisor`, and everything derivable from the
 registry alone lives here.
 """
 
-from collections.abc import Mapping
-from typing import Sequence, cast
+from collections.abc import Mapping, Sequence
+from typing import cast
 
 from nucleus.core import jsonio
 

@@ -545,9 +545,7 @@ def test_the_job_enrolment_performs_nothing_off_windows(
     """A host without a job object must not reach for the Windows kernel API."""
     monkeypatch.setattr(script_entries.sys, "platform", "linux")
     child = _Child(("camilladsp",))
-    script_entries._enrol_in_job(  # noqa: SLF001 - the seam under test
-        cast("subprocess.Popen[bytes]", child)
-    )
+    script_entries._enrol_in_job(cast("subprocess.Popen[bytes]", child))
     assert not child.waited
 
 

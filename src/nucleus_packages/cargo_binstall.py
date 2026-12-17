@@ -87,7 +87,7 @@ def _desired(document: str) -> list[str]:
     """
     try:
         entries = locks.desired_entries(document)
-    except ValueError as error:
+    except (TypeError, ValueError) as error:
         console.error(
             f"could not parse the desired cargo-binstall crate list: {error}",
             label=_LABEL,

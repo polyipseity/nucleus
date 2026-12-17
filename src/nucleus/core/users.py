@@ -118,7 +118,7 @@ def _merged(
         if path.is_file()
     ]
     if not documents:
-        return {}
+        return dict[str, JSON]()
     if all(document is None for document in documents):
         return None
     merged: dict[str, JSON] = {}
@@ -135,7 +135,7 @@ def _fields(merged: Mapping[str, JSON] | None) -> Mapping[str, JSON]:
     ``jq`` read a null merge as a value with no members, so ``has`` answered
     false and ``.symlinks`` was null. This is that view of it.
     """
-    return {} if merged is None else merged
+    return dict[str, JSON]() if merged is None else merged
 
 
 def _document(path: Path) -> Mapping[str, JSON] | None:

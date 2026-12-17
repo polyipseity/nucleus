@@ -148,8 +148,10 @@ def test_start_starts_the_named_task(scripts: list[str]) -> None:
     supervisor_schtask.start(_NESTED)
 
     assert scripts == [
-        "Start-ScheduledTask -TaskPath '\\nucleus' -TaskName 'camilladsp' "
-        "-ErrorAction Stop"
+        (
+            "Start-ScheduledTask -TaskPath '\\nucleus' -TaskName 'camilladsp' "
+            "-ErrorAction Stop"
+        )
     ]
 
 
@@ -175,8 +177,10 @@ def test_stop_stops_the_named_task(scripts: list[str]) -> None:
     supervisor_schtask.stop(_NESTED)
 
     assert scripts == [
-        "Stop-ScheduledTask -TaskPath '\\nucleus' -TaskName 'camilladsp' "
-        "-ErrorAction SilentlyContinue"
+        (
+            "Stop-ScheduledTask -TaskPath '\\nucleus' -TaskName 'camilladsp' "
+            "-ErrorAction SilentlyContinue"
+        )
     ]
 
 
@@ -215,11 +219,15 @@ def test_repair_stops_then_starts(monkeypatch: pytest.MonkeyPatch) -> None:
     supervisor_schtask.repair(_NESTED)
 
     assert calls == [
-        "Stop-ScheduledTask -TaskPath '\\nucleus' -TaskName 'camilladsp' "
-        "-ErrorAction SilentlyContinue",
+        (
+            "Stop-ScheduledTask -TaskPath '\\nucleus' -TaskName 'camilladsp' "
+            "-ErrorAction SilentlyContinue"
+        ),
         "sleep",
-        "Start-ScheduledTask -TaskPath '\\nucleus' -TaskName 'camilladsp' "
-        "-ErrorAction Stop",
+        (
+            "Start-ScheduledTask -TaskPath '\\nucleus' -TaskName 'camilladsp' "
+            "-ErrorAction Stop"
+        ),
     ]
 
 

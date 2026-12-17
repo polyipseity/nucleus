@@ -264,9 +264,11 @@ def _home(username: str) -> Path | None:
             process.executable("powershell"),
             "-NoProfile",
             "-Command",
-            "Get-CimInstance -ClassName Win32_UserProfile | "
-            f"Where-Object {{ $_.LocalPath -match '\\\\{re.escape(username)}$' }} | "
-            "Select-Object -First 1 -ExpandProperty LocalPath",
+            (
+                "Get-CimInstance -ClassName Win32_UserProfile | "
+                f"Where-Object {{ $_.LocalPath -match '\\\\{re.escape(username)}$' }} | "
+                "Select-Object -First 1 -ExpandProperty LocalPath"
+            ),
         ),
         check=False,
     )

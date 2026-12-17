@@ -104,7 +104,7 @@ def test_converge_writes_the_visible_value_as_the_console_user(
         "write" in argv and "com.example.demo" in argv and "-bool" in argv
         for argv in recorder.calls
     )
-    written = [argv for argv in recorder.calls if "write" in argv][0]
+    written = next(argv for argv in recorder.calls if "write" in argv)
     assert written[-1] == "true"
 
 
@@ -122,7 +122,7 @@ def test_a_hidden_icon_writes_the_hidden_value(
 
     menu_bar.converge(entry, root=tmp_path)
 
-    written = [argv for argv in recorder.calls if "write" in argv][0]
+    written = next(argv for argv in recorder.calls if "write" in argv)
     assert written[-1] == "false"
 
 

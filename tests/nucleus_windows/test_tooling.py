@@ -179,8 +179,10 @@ def test_a_present_module_is_listed_by_pwsh(
             process.executable("pwsh"),
             "-NoProfile",
             "-Command",
-            "if (Get-Module -ListAvailable -Name 'powershell-yaml') "
-            "{ Write-Output 'found' }",
+            (
+                "if (Get-Module -ListAvailable -Name 'powershell-yaml') "
+                "{ Write-Output 'found' }"
+            ),
         )
     ]
     assert capsys.readouterr().out == ""

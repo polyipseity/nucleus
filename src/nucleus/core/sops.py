@@ -191,7 +191,7 @@ def default_machine_age_key_path() -> Path:
     rather than treated as a path.
     """
     override = os.environ.get(_MACHINE_KEY_ENV)
-    if override:
+    if bool(override):
         return Path(override)
     return roots.defaults(platform_.current_host()).system.joinpath(*_MACHINE_AGE_KEY)
 
@@ -199,7 +199,7 @@ def default_machine_age_key_path() -> Path:
 def default_gnupg_home() -> Path:
     """Return the GnuPG home ``GNUPGHOME`` selects, else ``~/.gnupg``."""
     override = os.environ.get(_GNUPG_HOME_ENV)
-    return Path(override) if override else Path.home() / ".gnupg"
+    return Path(override) if bool(override) else Path.home() / ".gnupg"
 
 
 def register_machine_age_key(
@@ -390,7 +390,7 @@ def _user_home(username: str) -> Path | None:
         return home
     invoking = _current_login()
     ambient = os.environ.get("HOME")
-    if username == invoking and ambient and Path(ambient).is_dir():
+    if username == invoking and bool(ambient) and Path(ambient).is_dir():
         return Path(ambient)
     _warn(f"could not resolve homedir for user '{username}'")
     return None

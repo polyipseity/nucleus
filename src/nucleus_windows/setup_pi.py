@@ -162,7 +162,7 @@ def setup_pi(*, repo_root: Path | None = None) -> None:
 
     _require_bun()
     pi = shutil.which(process.executable(_PI))
-    if not pi:
+    if not bool(pi):
         _fail(
             _SETUP_COMMAND,
             "pi not found on PATH; ensure Invoke-BunSetup installed "
@@ -219,9 +219,9 @@ def _pi_pins(lockfile: JSON) -> Mapping[str, JSON]:
     """Return the extension pins under ``pi`` in the parsed repository lockfile."""
     document = _object(lockfile)
     if document is None:
-        return {}
+        return dict[str, JSON]()
     section = _object(_lookup(document, _LOCKFILE_KEY))
-    return section if section is not None else {}
+    return section if section is not None else dict[str, JSON]()
 
 
 def _host_desired(document: JSON, host: str) -> JSON:
@@ -298,8 +298,8 @@ def _specs(settings: JSON) -> tuple[JSON, ...]:
     """Return the ``packages`` entries of pi's settings document as a list."""
     value = _lookup(_object(settings) or {}, "packages")
     if isinstance(value, (list, tuple)):
-        return tuple(value)
-    return () if value is None else (value,)
+        return tuple(cast("Iterable[JSON]", value))
+    return () if value is None else (cast("JSON", value),)
 
 
 def _strip_version(spec: str) -> str:
@@ -380,7 +380,7 @@ def _require_bun() -> None:
     holds bun-installed binaries.
     """
     bun = shutil.which(process.executable(_BUN))
-    if not bun:
+    if not bool(bun):
         # WHY the second probe: WinGet updates the persisted PATH after this
         # process started, so a freshly installed bun can be missing from the
         # process PATH while the executable is already on disk.
@@ -388,7 +388,7 @@ def _require_bun() -> None:
         if installed:
             _extend_path(str(Path(installed).parent))
             bun = shutil.which(process.executable(_BUN))
-    if not bun:
+    if not bool(bun):
         _fail(
             _SETUP_COMMAND,
             "bun not found on PATH; ensure Oven-sh.Bun was installed before this step",
@@ -472,7 +472,7 @@ def _profile() -> Path:
     WHY: the original read ``$HOME``, which a non-PowerShell Windows process
     leaves unset, so ``USERPROFILE`` names the same profile there.
     """
-    if sys.platform == "win32" and not os.environ.get("HOME"):
+    if sys.platform == "win32" and not bool(os.environ.get("HOME")):
         return Path(os.environ.get("USERPROFILE", ""))
     return Path(os.environ.get("HOME") or os.environ.get("USERPROFILE", ""))
 

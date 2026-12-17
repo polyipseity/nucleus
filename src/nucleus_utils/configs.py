@@ -405,12 +405,12 @@ def _instance(document: JSON, source: str) -> Mapping[str, JSON]:
         raise ConfigStepError(f"{source}: expected a JSON object")
     instances = cast("Mapping[str, JSON]", document).get("instances")
     if instances is None:
-        return {}
+        return dict[str, JSON]()
     if not isinstance(instances, dict):
         raise ConfigStepError(f"{source}: 'instances' is not an object")
     instance = cast("Mapping[str, JSON]", instances).get("Default")
     if instance is None:
-        return {}
+        return dict[str, JSON]()
     if not isinstance(instance, dict):
         raise ConfigStepError(f"{source}: 'instances.Default' is not an object")
     return cast("Mapping[str, JSON]", instance)
@@ -526,7 +526,7 @@ def _scalar(value: JSON) -> str:
 def _xdg(variable: str, fallback: str) -> Path:
     """Return the directory ``variable`` names, or ``fallback`` below the home."""
     value = os.environ.get(variable)
-    return Path(value) if value else Path.home() / fallback
+    return Path(value) if bool(value) else Path.home() / fallback
 
 
 def _printer(verb: str) -> Printer:

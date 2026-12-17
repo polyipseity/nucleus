@@ -15,7 +15,7 @@ import re
 import shutil
 import sys
 import tempfile
-from collections.abc import Iterator
+from collections.abc import Generator
 from pathlib import Path
 
 from nucleus.core import output, process
@@ -316,7 +316,7 @@ def verify_secrets(
 
 
 @contextlib.contextmanager
-def _staged_probe_link(private_key_path: Path) -> Iterator[Path]:
+def _staged_probe_link(private_key_path: Path) -> Generator[Path]:
     """Yield a symlink to ``private_key_path`` inside a private temp directory.
 
     WHY the symlink: given the managed key path directly, ``ssh-keygen -l``
@@ -468,9 +468,11 @@ def _profile_record(username: str) -> str:
             process.executable("powershell"),
             "-NoProfile",
             "-Command",
-            "Get-CimInstance -ClassName Win32_UserProfile | "
-            f"Where-Object {{ $_.LocalPath -match '\\\\{re.escape(username)}$' }} | "
-            "Select-Object -First 1 -ExpandProperty LocalPath",
+            (
+                "Get-CimInstance -ClassName Win32_UserProfile | "
+                f"Where-Object {{ $_.LocalPath -match '\\\\{re.escape(username)}$' }} | "
+                "Select-Object -First 1 -ExpandProperty LocalPath"
+            ),
         ),
         check=False,
     )

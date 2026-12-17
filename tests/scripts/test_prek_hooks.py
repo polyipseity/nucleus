@@ -90,8 +90,10 @@ def captured(
         ),
         (
             "access-tokens = github.com=token\nexperimental-features = nix-command flakes",
-            "access-tokens = github.com=token\n"
-            f"experimental-features = nix-command flakes\n{_FREE_THRESHOLD}",
+            (
+                "access-tokens = github.com=token\n"
+                f"experimental-features = nix-command flakes\n{_FREE_THRESHOLD}"
+            ),
         ),
     ],
 )

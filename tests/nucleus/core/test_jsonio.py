@@ -16,7 +16,7 @@ __all__ = ()
 
 def test_dumps_is_byte_deterministic() -> None:
     """Key order, indentation, and empty containers have exactly one rendering."""
-    value: JSON = {"b": 1, "a": [], "c": {}, "d": [1, 2]}
+    value: JSON = cast("JSON", {"b": 1, "a": [], "c": {}, "d": [1, 2]})
     assert jsonio.dumps(value) == (
         '{\n  "a": [],\n  "b": 1,\n  "c": {},\n  "d": [\n    1,\n    2\n  ]\n}\n'
     )
@@ -70,8 +70,9 @@ def test_dumps_normalizes_a_mapping_to_a_dict() -> None:
 def test_dumps_rejects_a_value_json_cannot_encode() -> None:
     """An unsupported object raises instead of being written as a placeholder."""
     # WHY: bytes sit outside the `JSON` type on purpose; this proves the refusal path.
+    raw = cast("object", b"raw")
     with pytest.raises(TypeError, match="bytes"):
-        jsonio.dumps(cast(JSON, b"raw"))
+        jsonio.dumps(cast("JSON", raw))
 
 
 def test_loads_inverts_dumps() -> None:

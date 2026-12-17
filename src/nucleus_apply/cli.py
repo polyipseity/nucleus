@@ -304,7 +304,7 @@ def _record(arguments: Sequence[str]) -> int:
 def _host_name() -> str:
     """Return the host name the history records for this machine."""
     override = os.environ.get("NUCLEUS_HOST")
-    if override:
+    if bool(override):
         return override
     return {"darwin": "MacBook", "linux": "NixOS", "win32": "Windows"}.get(
         sys.platform, ""
@@ -543,7 +543,7 @@ def _caddy_trust(mode: str) -> None:
         )
 
 
-def _keepalive() -> nix.SudoKeepalive:
+def _keepalive() -> nix.SudoKeepalive | None:
     """Start the sudo keepalive that keeps a long rebuild authenticated."""
     return nix.keepalive()
 
@@ -625,9 +625,7 @@ def _parse_apply(arguments: Sequence[str]) -> _Options:
                     options.username = value
                 if not value:
                     console.error(f"--{name} requires a non-empty value")
-            case _ if token.startswith("--target-user=") or token.startswith(
-                "--username="
-            ):
+            case _ if token.startswith(("--target-user=", "--username=")):
                 name, _, value = token.partition("=")
                 if not value:
                     console.error(f"{name} requires a non-empty value")

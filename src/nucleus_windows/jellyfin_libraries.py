@@ -112,7 +112,7 @@ def _merged(libraries: Sequence[Library]) -> tuple[Library, ...]:
 def _by_name(body: JSON) -> Mapping[str, Mapping[str, JSON]]:
     """Return the listed virtual folders keyed by lower-cased name."""
     if not isinstance(body, list):
-        return {}
+        return dict[str, Mapping[str, JSON]]()
     listed: dict[str, Mapping[str, JSON]] = {}
     for folder in cast("Sequence[JSON]", body):
         if not isinstance(folder, dict):
@@ -279,7 +279,7 @@ def _canonical(options: JSON) -> JSON:
         return None
     values = jellyfin_accounts.as_object(options)
     type_options = values.get("TypeOptions")
-    first: Mapping[str, JSON] = {}
+    first: Mapping[str, JSON] = dict[str, JSON]()
     if isinstance(type_options, list):
         for candidate in cast("Sequence[JSON]", type_options):
             if isinstance(candidate, dict) and jellyfin_accounts.as_object(candidate):
@@ -299,13 +299,13 @@ def _canonical(options: JSON) -> JSON:
             if values_of_image.get("MinWidth") is not None:
                 entry["MinWidth"] = _integer(values_of_image.get("MinWidth"))
             images.append(entry)
-    return {
+    canonical: dict[str, JSON] = {
         "Enabled": _on(values.get("Enabled")),
         "EnableRealtimeMonitor": _on(values.get("EnableRealtimeMonitor")),
         "EnableEmbeddedTitles": _on(values.get("EnableEmbeddedTitles")),
         "EnableEmbeddedExtrasTitles": values.get("EnableEmbeddedExtrasTitles") is True,
         "AllowEmbeddedSubtitles": _text(values.get("AllowEmbeddedSubtitles")),
-        "MetadataSavers": [],
+        "MetadataSavers": list[JSON](),
         "SaveLocalMetadata": values.get("SaveLocalMetadata") is True,
         "EnableChapterImageExtraction": _on(values.get("EnableChapterImageExtraction")),
         "ExtractChapterImagesDuringLibraryScan": bool(
@@ -323,13 +323,14 @@ def _canonical(options: JSON) -> JSON:
                 "Type": _text(first.get("Type")),
                 "ImageFetchers": _strings(first.get("ImageFetchers")),
                 "ImageFetcherOrder": _strings(first.get("ImageFetcherOrder")),
-                "MetadataFetchers": [],
+                "MetadataFetchers": list[JSON](),
                 "ImageOptions": images,
             }
         ]
         if first
-        else [],
+        else list[JSON](),
     }
+    return canonical
 
 
 def _matches(current: JSON, desired: Mapping[str, JSON]) -> bool:
@@ -484,7 +485,7 @@ def _libraries(
 
 def _path(declared: str, home: Path) -> str:
     """Resolve a leading ``~`` against ``home``, keeping every other path."""
-    if declared.startswith("~/") or declared.startswith("~\\"):
+    if declared.startswith(("~/", "~\\")):
         return str(home / declared[2:])
     return declared
 

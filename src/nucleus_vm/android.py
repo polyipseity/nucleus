@@ -70,7 +70,7 @@ class Android:
         declared = self.interval
         if declared is None:
             raw = self.environ.get(_POLL_VARIABLE)
-            declared = float(raw) if raw else 5.0
+            declared = float(raw) if bool(raw) else 5.0
         if declared <= 0:
             raise console.VmError(
                 f"{_POLL_VARIABLE} must be a positive number of seconds: {declared}"

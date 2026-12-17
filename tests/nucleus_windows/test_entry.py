@@ -95,19 +95,19 @@ def test_the_parameters_round_trip_through_the_document():
 
 def test_a_document_that_is_no_object_is_refused():
     """A parameters document with the wrong shape stops the apply."""
-    with pytest.raises(ValueError, match="not a JSON object"):
+    with pytest.raises(TypeError, match="not a JSON object"):
         entry._values([])
 
 
 def test_a_document_with_no_name_list_is_refused():
     """A users entry that is not a list would converge an unknowable set."""
-    with pytest.raises(ValueError, match="no users list"):
+    with pytest.raises(TypeError, match="no users list"):
         entry._values(jsonio.loads('{"users": "admin"}'))
 
 
 def test_a_document_with_a_non_string_name_is_refused():
     """A users entry that is not a name cannot reach the command line."""
-    with pytest.raises(ValueError, match="no string"):
+    with pytest.raises(TypeError, match="no string"):
         entry._values(jsonio.loads('{"users": [1]}'))
 
 

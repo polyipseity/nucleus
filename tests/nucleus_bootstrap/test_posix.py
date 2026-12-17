@@ -199,8 +199,10 @@ def test_install_rejects_a_checksum_mismatch(
     ("listing", "present"),
     (
         (
-            "Name:               bootstrap-deps\n"
-            "Flake attribute:    packages.aarch64-darwin.bootstrap-deps\n",
+            (
+                "Name:               bootstrap-deps\n"
+                "Flake attribute:    packages.aarch64-darwin.bootstrap-deps\n"
+            ),
             True,
         ),
         ("Flake attribute:    packages.aarch64-darwin.bootstrap-deps-extra\n", False),

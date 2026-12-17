@@ -233,7 +233,7 @@ def run(hook: str, paths: Path) -> int:
         return 1
     try:
         resolved = _read_paths(paths, hook)
-    except (OSError, ValueError) as error:
+    except (OSError, TypeError, ValueError) as error:
         _error(f"cannot read activation paths {paths}: {error}")
         return 1
     for name in steps:
@@ -709,11 +709,12 @@ def _read_paths(path: Path, hook: str | None = None) -> ActivationPaths:
 
     Raises:
         OSError: When the document cannot be read.
-        ValueError: When the document is not an object with the expected keys.
+        TypeError: When the document or one of its fields has the wrong type.
+        ValueError: When the document omits a key or a field has the wrong length.
     """
     document = jsonio.read(path)
     if not isinstance(document, Mapping):
-        raise ValueError(f"{path}: expected a JSON object")
+        raise TypeError(f"{path}: expected a JSON object")
     # WHY the cast: narrowing `JSON`'s `Mapping` member drops its type arguments.
     fields = cast("Mapping[str, JSON]", document)
     nixos = (
@@ -766,7 +767,7 @@ def _string(fields: Mapping[str, JSON], key: str) -> str:
     """Return the string value of ``key``, raising when it is not a string."""
     value = _field(fields, key)
     if not isinstance(value, str):
-        raise ValueError(f"'{key}' must be a string")
+        raise TypeError(f"'{key}' must be a string")
     return value
 
 
@@ -782,11 +783,11 @@ def _strings(fields: Mapping[str, JSON], key: str) -> tuple[str, ...]:
     """Return the string-array value of ``key``, raising on any non-string."""
     value = _field(fields, key)
     if not isinstance(value, list):
-        raise ValueError(f"'{key}' must be an array of strings")
+        raise TypeError(f"'{key}' must be an array of strings")
     items: list[str] = []
     for item in value:
         if not isinstance(item, str):
-            raise ValueError(f"'{key}' must be an array of strings")
+            raise TypeError(f"'{key}' must be an array of strings")
         items.append(item)
     return tuple(items)
 
@@ -795,14 +796,14 @@ def _pairs(fields: Mapping[str, JSON], key: str) -> tuple[tuple[str, str], ...]:
     """Return the array of two-string arrays value of ``key``."""
     value = _field(fields, key)
     if not isinstance(value, list):
-        raise ValueError(f"'{key}' must be an array of [name, target] pairs")
+        raise TypeError(f"'{key}' must be an array of [name, target] pairs")
     pairs: list[tuple[str, str]] = []
     for item in value:
         if not isinstance(item, list) or len(item) != 2:
             raise ValueError(f"'{key}' must be an array of [name, target] pairs")
         name, target = item
         if not isinstance(name, str) or not isinstance(target, str):
-            raise ValueError(f"'{key}' must be an array of [name, target] pairs")
+            raise TypeError(f"'{key}' must be an array of [name, target] pairs")
         pairs.append((name, target))
     return tuple(pairs)
 

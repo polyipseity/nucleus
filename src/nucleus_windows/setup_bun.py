@@ -125,7 +125,7 @@ def setup_bun(*, repo_root: Path | None = None) -> None:
 
     bun_bin_dir = managed_bin_dir(_BUN, os.environ)
     bun = shutil.which(process.executable(_BUN))
-    if not bun:
+    if not bool(bun):
         _emit(
             _PROBE_COMMAND,
             "bun not found on PATH; ensure Oven-sh.Bun was installed by WinGet DSC "
@@ -182,12 +182,12 @@ def _bun_pins(repo_root: Path) -> Mapping[str, JSON]:
     """
     lockfile_path = repo_root / _LOCKFILE
     if not lockfile_path.is_file():
-        return {}
+        return dict[str, JSON]()
     document = _object(jsonio.read(lockfile_path))
     if document is None:
-        return {}
+        return dict[str, JSON]()
     section = _object(_lookup(document, _LOCKFILE_KEY))
-    return section if section is not None else {}
+    return section if section is not None else dict[str, JSON]()
 
 
 def _host_desired(document: JSON, host: str) -> JSON:
@@ -349,10 +349,10 @@ def _prime_session(bun_bin_dir: str, *, installing: bool) -> bool:
     current = os.environ.get(_PATH, "")
     if bun_bin_dir.casefold() not in current.casefold():
         os.environ[_PATH] = f"{current}{os.pathsep}{bun_bin_dir}"
-    if not installing or os.environ.get(_NPM_CONFIG_PYTHON):
+    if not installing or bool(os.environ.get(_NPM_CONFIG_PYTHON)):
         return True
     python = shutil.which(process.executable(_PYTHON))
-    if not python:
+    if not bool(python):
         _emit(
             _COMMAND,
             "python.exe not found on PATH; node-gyp cannot rebuild native "

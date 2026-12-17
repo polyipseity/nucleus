@@ -67,7 +67,7 @@ class Registry:
     mounts: tuple[jsonio.JSON, ...]
 
     @classmethod
-    def load(cls, host: str) -> "Registry":
+    def load(cls, host: str) -> Registry:
         """Read, host-filter, and validate the registry, expanding its mounts once."""
         document = _for_host(context.services_document(), host, context.services_json())
         expands = False
@@ -316,6 +316,6 @@ def _host_entry(value: jsonio.JSON) -> Mapping[str, jsonio.JSON]:
     """Return one host-filtered registry row's host entry."""
     service = context.object_of(value)
     if service is None:
-        return {}
+        return dict[str, jsonio.JSON]()
     platform = context.object_of(service.get("hostEntry"))
-    return platform if platform is not None else {}
+    return platform if platform is not None else dict[str, jsonio.JSON]()

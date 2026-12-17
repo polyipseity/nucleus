@@ -7,6 +7,7 @@ hand off to the shipped ``bun`` and Python programs they always did.
 import shutil
 import sys
 from pathlib import Path
+from typing import cast
 
 from nucleus.core import harness_models, process, stream
 from nucleus_utils import sandbox, usage
@@ -106,7 +107,7 @@ def _provision_models(args: tuple[str, ...]) -> int:
 
 def _wire() -> None:
     """Connect the in-process hooks to the router they cannot import back."""
-    if continue_turn._notifier is None:  # noqa: SLF001 # WHY: wiring state, not behaviour.
+    if continue_turn._notifier is None:  # WHY: wiring state, not behaviour.
         continue_turn.wire(notify=_notify, sandbox=_report_sandbox)
 
 
@@ -130,7 +131,7 @@ def _read_payload() -> str:
     if sys.stdin is None or sys.stdin.isatty():
         return ""
     try:
-        return sys.stdin.read()
+        return cast("str", sys.stdin.read())
     except OSError:
         # WHY: a harness that runs the hook with no attached stdin still expects the
         # notification, and an unreadable stdin means an empty payload, not a failure.

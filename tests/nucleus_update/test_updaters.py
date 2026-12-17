@@ -4,7 +4,7 @@ import json
 import os
 from collections.abc import Sequence
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 
 import pytest
 
@@ -16,7 +16,7 @@ from tests.nucleus_update.conftest import Runner
 __all__ = ()
 
 
-def _state(body: dict) -> updaters.State:
+def _state(body: dict[str, Any]) -> updaters.State:
     """Wrap one lockfile body in the mutable state every updater takes."""
     return updaters.State(document=body)
 

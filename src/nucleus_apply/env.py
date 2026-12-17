@@ -62,7 +62,7 @@ def host_name() -> str:
     Windows reports ``Unknown``.
     """
     override = os.environ.get(_HOST_ENV)
-    if override:
+    if bool(override):
         return override
     match current_host():
         case Host.MACOS:
@@ -98,7 +98,7 @@ def services_document(root: Path) -> dict[str, jsonio.JSON]:
 def log_dir(root: Path) -> Path:
     """Return the USER log root from the registry, with a leading ``~`` expanded."""
     override = os.environ.get(_LOG_DIR_ENV)
-    if override:
+    if bool(override):
         return Path(override)
     return _expanded_log_root(root, "logDir")
 
@@ -106,7 +106,7 @@ def log_dir(root: Path) -> Path:
 def system_log_dir(root: Path) -> Path:
     """Return the SYSTEM log root from the registry."""
     override = os.environ.get(_SYSTEM_LOG_DIR_ENV)
-    if override:
+    if bool(override):
         return Path(override)
     return _expanded_log_root(root, "systemLogDir")
 
@@ -114,7 +114,7 @@ def system_log_dir(root: Path) -> Path:
 def machine_age_key_path(root: Path) -> Path:
     """Return the derived machine age key beside the SYSTEM log root."""
     override = os.environ.get(_MACHINE_KEY_ENV)
-    if override:
+    if bool(override):
         return Path(override)
     return system_log_dir(root).parent / "sops" / "age" / "machine.txt"
 

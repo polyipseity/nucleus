@@ -225,16 +225,22 @@ def _hive_program(user: str, body: Sequence[str]) -> str:
     return "; ".join(
         [
             "$ErrorActionPreference = 'Stop'",
-            "$profile = Get-CimInstance -ClassName Win32_UserProfile | "
-            f"Where-Object {{ $_.LocalPath -like '*{user}' }} | Select-Object -First 1",
-            "if ($null -eq $profile -or -not $profile.SID) "
-            "{ throw 'Unable to resolve a user profile SID' }",
+            (
+                "$profile = Get-CimInstance -ClassName Win32_UserProfile | "
+                f"Where-Object {{ $_.LocalPath -like '*{user}' }} | Select-Object -First 1"
+            ),
+            (
+                "if ($null -eq $profile -or -not $profile.SID) "
+                "{ throw 'Unable to resolve a user profile SID' }"
+            ),
             '$root = "Registry::HKEY_USERS\\$($profile.SID)"',
             "$loaded = $false",
             "if (-not (Test-Path -LiteralPath $root)) {",
             "$path = Join-Path -Path $profile.LocalPath -ChildPath 'NTUSER.DAT'",
-            "if (-not (Test-Path -LiteralPath $path -PathType Leaf)) "
-            '{ throw "user hive file not found at $path" }',
+            (
+                "if (-not (Test-Path -LiteralPath $path -PathType Leaf)) "
+                '{ throw "user hive file not found at $path" }'
+            ),
             f"$temp = 'NUCLEUS_QTPASS_{user}_' + $PID",
             '& reg.exe load "HKU\\$temp" "$path" > $null',
             "if ($LASTEXITCODE -ne 0) { throw 'Failed to load the registry hive' }",
@@ -245,9 +251,11 @@ def _hive_program(user: str, body: Sequence[str]) -> str:
             "try {",
             *body,
             "} finally {",
-            'if ($loaded) { & reg.exe unload "HKU\\$temp" > $null; '
-            "if ($LASTEXITCODE -ne 0) "
-            "{ throw 'Failed to unload the temporary registry hive' } }",
+            (
+                'if ($loaded) { & reg.exe unload "HKU\\$temp" > $null; '
+                "if ($LASTEXITCODE -ne 0) "
+                "{ throw 'Failed to unload the temporary registry hive' } }"
+            ),
             "}",
         ]
     )

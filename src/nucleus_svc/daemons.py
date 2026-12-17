@@ -309,7 +309,7 @@ def replica_sync(argv: Sequence[str]) -> int:
     replica, which is not what a per-replica unit means.
     """
     replica_id = os.environ.get("NUCLEUS_REPLICA_ID")
-    if not replica_id:
+    if not bool(replica_id):
         console.error_line("NUCLEUS_REPLICA_ID is required for a replica sync")
         return 2
     os.environ["NUCLEUS_REPO_ROOT"] = str(context.repository_root())

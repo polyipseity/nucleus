@@ -122,6 +122,7 @@ def parse(document: JSON) -> tuple[Language, ...]:
     object for a single entry and a list for several, so both shapes are read.
 
     Raises:
+        TypeError: When an entry is not an object.
         ValueError: When an entry carries no language tag, so a malformed answer
             never reads as an empty list.
     """
@@ -131,7 +132,7 @@ def parse(document: JSON) -> tuple[Language, ...]:
     languages: list[Language] = []
     for entry in entries:
         if not isinstance(entry, Mapping):
-            raise ValueError(f"language entry is not an object: {entry!r}")
+            raise TypeError(f"language entry is not an object: {entry!r}")
         record = dict(entry)
         tag = record.get("LanguageTag")
         if not isinstance(tag, str) or not tag:

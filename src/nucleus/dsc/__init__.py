@@ -6,13 +6,13 @@ from nucleus.dsc.engine import DscEngineError, Verb, run_config
 
 """Public API of this package."""
 __all__ = (
+    "WALLPAPER_TOKEN",
     "ApplyError",
     "DocumentError",
     "DscDocument",
     "DscEngineError",
     "DscResource",
     "Verb",
-    "WALLPAPER_TOKEN",
     "apply_configuration",
     "load",
     "run_config",

@@ -7,7 +7,7 @@ import urllib.request
 from collections.abc import Mapping
 from email.message import Message
 from pathlib import Path
-from typing import cast
+from typing import Self, cast
 
 import pytest
 
@@ -95,7 +95,7 @@ def _patched(monkeypatch: pytest.MonkeyPatch, server: _Jellyfin) -> None:
                 json.dumps(self._payload).encode() if self._payload is not None else b""
             )
 
-        def __enter__(self) -> "_Response":
+        def __enter__(self) -> Self:
             """Enter the response."""
             return self
 
@@ -110,7 +110,7 @@ def _patched(monkeypatch: pytest.MonkeyPatch, server: _Jellyfin) -> None:
         path = "/" + target.split("/", 3)[3]
         server.urls.append(target)
         server.authorizations.append(request.get_header("Authorization") or "")
-        if data:
+        if bool(data):
             server.bodies.append(cast("Mapping[str, object]", json.loads(data)))
         token = ""
         authorization = request.get_header("Authorization") or ""
@@ -119,7 +119,7 @@ def _patched(monkeypatch: pytest.MonkeyPatch, server: _Jellyfin) -> None:
         status, payload = server.reply(
             request.get_method() or "GET",
             path,
-            json.loads(data) if data else None,
+            json.loads(data) if bool(data) else None,
             token,
         )
         if status >= 400:

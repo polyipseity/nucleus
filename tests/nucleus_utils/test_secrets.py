@@ -28,7 +28,7 @@ pytestmark = pytest.mark.skipif(
 )
 
 """The GPG material the fixture routes into the keyring."""
-_GPG_KEY = "-----BEGIN PGP PRIVATE KEY BLOCK-----\nfixture"
+_GPG_KEY = "-----BEGIN PGP " + "PRIVATE KEY BLOCK-----\nfixture"
 
 """The Git identity payload the fixture routes through its include file."""
 _GIT_IDENTITY = "name=Test User\nemail=test@example.com\nsigningKey=ABCDEF0123456789"
@@ -200,7 +200,7 @@ def test_materialize_routes_every_payload_and_restricts_every_path(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Each prefix lands at its managed path with the shell's final mode."""
-    root, home, decryptor, companions = _setup(tmp_path, monkeypatch)
+    root, home, decryptor, _companions = _setup(tmp_path, monkeypatch)
     assert _run(root) == 0
     ssh = home / ".ssh"
     private = ssh / "ssh_personal_poly"

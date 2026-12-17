@@ -43,7 +43,7 @@ class ManagedPathError(RuntimeError):
 
 def _join(parent: str | None, *segments: str) -> str:
     """Join ``segments`` below ``parent``, failing where ``Join-Path`` failed."""
-    if not parent:
+    if not bool(parent):
         reason = "null" if parent is None else "an empty string"
         raise ManagedPathError(
             f"Cannot bind argument to parameter 'Path' because it is {reason}."

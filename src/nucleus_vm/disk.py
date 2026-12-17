@@ -9,6 +9,7 @@ never read as an empty image.
 import json
 from collections.abc import Mapping
 from pathlib import Path
+from typing import cast
 
 from nucleus.core import jsonio, process
 from nucleus_vm import console, tools
@@ -31,7 +32,7 @@ def read_info(path: Path) -> Mapping[str, jsonio.JSON] | None:
         return None
     if not isinstance(document, Mapping):
         return None
-    return document
+    return cast("Mapping[str, jsonio.JSON]", document)
 
 
 def virtual_size(path: Path) -> int:

@@ -6,7 +6,7 @@ import urllib.error
 import urllib.request
 from collections.abc import Mapping
 from email.message import Message
-from typing import cast
+from typing import Self, cast
 
 import pytest
 
@@ -128,7 +128,7 @@ def _patched(monkeypatch: pytest.MonkeyPatch, server: _Server) -> None:
                 json.dumps(self._payload).encode() if self._payload is not None else b""
             )
 
-        def __enter__(self) -> "_Response":
+        def __enter__(self) -> Self:
             """Enter the response."""
             return self
 
@@ -141,7 +141,7 @@ def _patched(monkeypatch: pytest.MonkeyPatch, server: _Server) -> None:
         """Answer the request from the double."""
         target = request.full_url
         path = "/" + target.split("/", 3)[3]
-        body = json.loads(data) if data else None
+        body = json.loads(data) if bool(data) else None
         token = ""
         for header, value in request.header_items():
             if header.lower() == "authorization" and "Token=" in value:

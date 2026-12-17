@@ -272,8 +272,10 @@ def _generated_matches(context: StepContext, commands: tuple[str, ...]) -> bool:
         (
             sys.executable,
             "-c",
-            "import sys; sys.path.insert(0, sys.argv[1]); "
-            f"from {_GENERATOR} import main; raise SystemExit(main(sys.argv[2:]))",
+            (
+                "import sys; sys.path.insert(0, sys.argv[1]); "
+                f"from {_GENERATOR} import main; raise SystemExit(main(sys.argv[2:]))"
+            ),
             str(context.repo_root / "src"),
             "--check",
         ),
@@ -719,8 +721,10 @@ def _app_drift(context: StepContext, name: str, app: Mapping[str, JSON]) -> list
     package = f"src/nucleus_{name.replace('-', '_')}"
     if not (context.repo_root / package).is_dir():
         return [
-            f"{name}: help source not found: no scripts/{name}.sh, "
-            f"scripts/{name}.ps1, or {package}"
+            (
+                f"{name}: help source not found: no scripts/{name}.sh, "
+                f"scripts/{name}.ps1, or {package}"
+            )
         ]
     return _python_flag_errors(context, name, posix | windows)
 

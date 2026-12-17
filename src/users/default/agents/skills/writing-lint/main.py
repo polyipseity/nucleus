@@ -18,7 +18,7 @@ from pathlib import Path
 # instead of depending on the caller's working directory.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from writing_lint.cli import main  # noqa: E402
+from writing_lint.cli import main
 
 if __name__ == "__main__":
     raise SystemExit(main())

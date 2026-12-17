@@ -39,8 +39,7 @@ def run(argv: Sequence[str]) -> int:
     handle, temporary = tempfile.mkstemp(dir=output_dir, prefix="sf-symbols.")
     try:
         with open(handle, "w", encoding="utf-8", closefd=True) as stream:
-            for name in unique:
-                stream.write(f"{name}\n")
+            stream.writelines(f"{name}\n" for name in unique)
         _replace_if_changed(Path(temporary), output)
     finally:
         Path(temporary).unlink(missing_ok=True)

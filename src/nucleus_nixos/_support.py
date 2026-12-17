@@ -45,7 +45,9 @@ def run(
     argv: Sequence[str], env: Mapping[str, str] | None = None
 ) -> subprocess.CompletedProcess[str]:
     """Run ``argv`` without a shell and return its captured result."""
-    return subprocess.run(list(argv), capture_output=True, text=True, env=env)
+    return subprocess.run(
+        list(argv), capture_output=True, text=True, env=env, check=False
+    )
 
 
 def repo_environment(root: Path) -> dict[str, str]:
@@ -138,7 +140,7 @@ def _configured_root(value: str) -> Path | None:
 def _system_root() -> Path | None:
     """Return the checkout named by the SYSTEM repo-root file, if any."""
     override = os.environ.get("NUCLEUS_REPO_ROOT_SYSTEM_FILE")
-    source = Path(override) if override else DEFAULT_REPO_ROOT_FILE
+    source = Path(override) if bool(override) else DEFAULT_REPO_ROOT_FILE
     if not source.is_file():
         return None
     try:
@@ -179,7 +181,7 @@ def repo_root() -> Path | None:
     snapshot, which would deploy symlinks into a read-only tree.
     """
     configured = os.environ.get("NUCLEUS_REPO_ROOT")
-    if configured and Path(configured).is_dir():
+    if bool(configured and Path(configured).is_dir()):
         root = _configured_root(configured)
         if root is not None:
             return root

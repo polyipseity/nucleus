@@ -68,7 +68,12 @@ def initialize_ssh_host_key(
     ``present`` overrides the filesystem probe, which is how the wait is
     exercised without a real sshd writing a key.
     """
-    if _exists(key_path) if present is None else present:
+
+    def appeared() -> bool:
+        """Return whether the host key is present, honouring the test override."""
+        return _exists(key_path) if present is None else present
+
+    if appeared():
         return True
     if not _service_known("sshd"):
         _emit(
@@ -82,10 +87,7 @@ def initialize_ssh_host_key(
         _emit("starting sshd temporarily to generate SSH host keys...")
         _service("sshd", "start")
     elapsed = 0
-    while (
-        not (_exists(key_path) if present is None else present)
-        and elapsed < timeout_seconds
-    ):
+    while not appeared() and elapsed < timeout_seconds:
         time.sleep(1)
         elapsed += 1
     if not was_running:

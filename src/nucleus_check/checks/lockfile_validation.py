@@ -208,7 +208,7 @@ def _nested(document: Mapping[str, JSON], path: tuple[str, ...]) -> Mapping[str,
     for name in path:
         value = _object(current.get(name))
         if value is None:
-            return {}
+            return dict[str, JSON]()
         current = value
     return current
 

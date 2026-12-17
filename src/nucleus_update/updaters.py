@@ -10,7 +10,7 @@ import os
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
 
@@ -208,10 +208,11 @@ def _newest(names: Sequence[str]) -> str | None:
 
 def _version_key(name: str) -> tuple[tuple[int, int | str], ...]:
     """Return a natural-sort key, so ``1.10`` sorts after ``1.9``."""
-    parts = re.split(r"(\d+)", name)
-    return tuple(
-        (1, int(part)) if part.isdigit() else (0, part) for part in parts if part
-    )
+    key: list[tuple[int, int | str]] = []
+    for part in re.split(r"(\d+)", name):
+        if part:
+            key.append((1, int(part)) if part.isdigit() else (0, part))
+    return tuple(key)
 
 
 def _package_version(raw: str) -> str:
@@ -647,7 +648,7 @@ def tart_images(state: State) -> None:
 def _age_cutoff(root: Path, chains: Sequence[Sequence[str]]) -> int:
     """Return the epoch before which a release must have appeared to be eligible."""
     override = os.environ.get("MINIMUM_RELEASE_AGE")
-    if override:
+    if bool(override):
         try:
             seconds = int(override)
         except ValueError as error:
@@ -737,7 +738,7 @@ def _iso_stamp(stamp: str) -> int | None:
         parsed = datetime.strptime(stamp, "%Y-%m-%dT%H:%M:%SZ")
     except ValueError:
         return None
-    return int(parsed.replace(tzinfo=timezone.utc).timestamp())
+    return int(parsed.replace(tzinfo=UTC).timestamp())
 
 
 def _run(
@@ -806,7 +807,7 @@ def _checksum(text: str) -> str:
 def _ghcr_token(text: str) -> str:
     """Return the GHCR bearer token in ``text``, or ``""``."""
     found = re.search(r'"token":"([^"]*)"', text)
-    return found.group(1) if found else ""
+    return cast("str", found.group(1)) if found else ""
 
 
 def _content_digest(headers: str) -> str:

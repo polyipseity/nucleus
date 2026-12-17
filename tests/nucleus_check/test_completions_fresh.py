@@ -364,8 +364,10 @@ def test_a_missing_manifest_names_the_path(
 
     _, err = _lines(capsys)
     assert err == [
-        "[step 10] check: error: nucleus command manifest not found: "
-        f"{tmp_path / 'src' / 'modules' / 'completions' / 'nucleus-apps.json'}"
+        (
+            "[step 10] check: error: nucleus command manifest not found: "
+            f"{tmp_path / 'src' / 'modules' / 'completions' / 'nucleus-apps.json'}"
+        )
     ]
 
 
@@ -954,8 +956,10 @@ def test_a_spec_flag_must_be_bindable_in_the_pwsh_twin(
     assert completions_fresh._reflection_errors(
         _context(root), "demo", ps1, {"--missing"}
     ) == [
-        "demo: spec flag --missing not bindable in pwsh (missing declared "
-        "parameter/alias)"
+        (
+            "demo: spec flag --missing not bindable in pwsh (missing declared "
+            "parameter/alias)"
+        )
     ]
     assert _lines(capsys)[1] == []
 
@@ -1016,8 +1020,10 @@ def test_real_pwsh_reflection_binds_a_parameter_and_an_alias(
     assert completions_fresh._reflection_errors(
         _context(root), "demo", ps1, {"--text-only"}
     ) == [
-        "demo: spec flag --text-only not bindable in pwsh (missing declared "
-        "parameter/alias)"
+        (
+            "demo: spec flag --text-only not bindable in pwsh (missing declared "
+            "parameter/alias)"
+        )
     ]
 
 

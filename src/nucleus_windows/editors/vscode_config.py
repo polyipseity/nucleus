@@ -240,7 +240,7 @@ def _user_dirs() -> tuple[Path, ...]:
     inventing a path below a profile.
     """
     app_data = os.environ.get("APPDATA")
-    if not app_data:
+    if not bool(app_data):
         return ()
     return tuple(Path(app_data) / channel / "User" for channel in _CHANNELS)
 
@@ -316,7 +316,7 @@ def _require_symlink_privilege() -> None:
 
 def _elevated() -> bool:
     """Return whether the invoking Windows token is elevated."""
-    windll = getattr(ctypes, "windll")
+    windll = ctypes.windll  # ty: ignore[possibly-missing-attribute] - Windows-only ctypes attribute
     return bool(windll.shell32.IsUserAnAdmin())
 
 

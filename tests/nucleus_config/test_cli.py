@@ -432,7 +432,7 @@ def test_malformed_defaults_surface_as_one_error_line(
     def _stray(_text: str, *, source: str) -> JSON:
         """Return a value the declaration must never hold."""
         del source
-        return []
+        return list[JSON]()
 
     monkeypatch.setattr(defaults.jsonio, "loads", _stray)
     # WHY a key and not the bare dump: with no file, `get` prints the declared

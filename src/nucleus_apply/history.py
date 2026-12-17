@@ -23,8 +23,8 @@ __all__ = (
     "history_path",
     "latest_human",
     "limit",
-    "record",
     "read_entries",
+    "record",
     "render_json",
 )
 

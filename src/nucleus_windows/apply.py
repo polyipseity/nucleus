@@ -347,7 +347,7 @@ def _preflight(
                 f"user '{name}' not found in registry. Registered users: "
                 f"{', '.join(sorted(known))}"
             )
-    if not document.get("primaryUser"):
+    if not bool(document.get("primaryUser")):
         raise _ApplyError("no primary user marked (isPrimary=true) in user registry")
     session = getpass.getuser()
     wanted = options.users or (session,)
@@ -505,6 +505,7 @@ def _wallpapers(paths: _Paths, users: tuple[_User, ...]) -> str:
     except (
         wallpapers.WallpaperError,
         secrets_decrypt.DecryptError,
+        TypeError,
         ValueError,
     ) as error:
         raise _ApplyError(str(error)) from error
@@ -523,7 +524,7 @@ def _plaintext(paths: _Paths, blob: Path) -> bytes:
     )
     rendered = document.get("data")
     if not isinstance(rendered, str):
-        raise ValueError(f"decrypted {blob} carries no data")
+        raise TypeError(f"decrypted {blob} carries no data")
     return rendered.encode("latin-1")
 
 
@@ -936,7 +937,7 @@ def _steamcmd(paths: _Paths, user_state: bool, users: tuple[_User, ...]) -> None
 def _dev_repos_enabled(users: tuple[_User, ...], session: str) -> bool:
     """Return whether the session user declares the clone step enabled."""
     record = next((user for user in users if user.name == session), None)
-    if record is None or not record.dev_repos.get("repositories"):
+    if record is None or not bool(record.dev_repos.get("repositories")):
         return False
     return bool(record.dev_repos.get("enable"))
 
@@ -1203,12 +1204,12 @@ def _ssh_keygen_candidates() -> tuple[str, ...]:
         Path(_environment("ProgramFiles")) / "Git" / "usr" / "bin" / "ssh-keygen.exe",
         shutil.which("ssh-keygen.exe"),
     )
-    return tuple(str(location) for location in locations if location)
+    return tuple(str(location) for location in locations if bool(location))
 
 
 def _existing(*candidates: str | None) -> tuple[str, ...]:
     """Return the candidates that resolved to a non-empty path."""
-    return tuple(candidate for candidate in candidates if candidate)
+    return tuple(candidate for candidate in candidates if bool(candidate))
 
 
 def _gpg_candidates() -> tuple[str, ...]:
@@ -1223,7 +1224,7 @@ def _gpg_candidates() -> tuple[str, ...]:
         _under(("ProgramFiles(x86)",), "GnuPG", "bin", "gpg.exe"),
         shutil.which("gpg.exe"),
     )
-    return tuple(str(location) for location in locations if location)
+    return tuple(str(location) for location in locations if bool(location))
 
 
 def _under(variables: tuple[str, ...], *parts: str) -> Path | None:
@@ -1244,7 +1245,7 @@ def _prek() -> str:
         shutil.which("prek.exe"),
         shutil.which("prek"),
     ):
-        if candidate:
+        if bool(candidate):
             return candidate
     return ""
 

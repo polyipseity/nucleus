@@ -56,6 +56,7 @@ import uuid
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any, cast
 
 import yaml
 
@@ -243,7 +244,7 @@ def state_dir() -> Path:
     """
     if sys.platform == "win32":
         local = os.environ.get("LOCALAPPDATA")
-        if not local:
+        if not bool(local):
             raise OSError("LOCALAPPDATA is unset, so the state directory is unknown")
         return Path(local) / "nucleus" / "camilladsp"
     base = os.environ.get("XDG_STATE_HOME") or str(Path.home() / ".local/state")
@@ -343,7 +344,7 @@ def _read_cfstring(
     buffer = ctypes.create_string_buffer(1024)
     if not cf.CFStringGetCString(ref, buffer, len(buffer), _CFSTRING_UTF8):
         return None
-    return buffer.value.decode("utf-8", "replace")
+    return cast("bytes", buffer.value).decode("utf-8", "replace")
 
 
 def _device_ids() -> list[int]:
@@ -386,7 +387,7 @@ def _has_output(device_id: int) -> bool:
     )
     if status != 0:
         return False
-    return ctypes.cast(buffer, ctypes.POINTER(ctypes.c_uint32))[0] > 0
+    return cast("int", ctypes.cast(buffer, ctypes.POINTER(ctypes.c_uint32))[0]) > 0
 
 
 def _macos_default_output() -> str | None:
@@ -409,7 +410,7 @@ def _macos_list_available(capture_device: str) -> list[str] | None:
         if not _has_output(device_id):
             continue
         name = _read_cfstring(device_id, _SEL_NAME)
-        if name and name != capture_device:
+        if bool(name) and name != capture_device:
             names.append(name)
     # Locale-independent ordering, matching the previous bash implementation.
     return sorted(names, key=lambda value: value.encode("utf-8"))
@@ -458,7 +459,7 @@ _CALL_TYPE = getattr(ctypes, "WINFUNCTYPE", ctypes.CFUNCTYPE)
 _VOID = ctypes.c_void_p
 
 """The loaded ole32 library, once `_ole32_library` has run."""
-_ole32 = None
+_ole32: ctypes.CDLL | None = None
 
 
 class _Guid(ctypes.Structure):
@@ -573,7 +574,7 @@ def _ole32_library() -> ctypes.CDLL:
     if _ole32 is not None:
         return _ole32
     loader = getattr(ctypes, "WinDLL", ctypes.CDLL)
-    library = loader("ole32")
+    library = cast("ctypes.CDLL", loader("ole32"))
     library.CoCreateInstance.argtypes = (
         ctypes.POINTER(_Guid),
         _VOID,
@@ -713,7 +714,7 @@ def _windows_list_available(capture_device: str) -> list[str] | None:
                     name = _friendly_name(device)
                 finally:
                     _release(device)
-                if name and name != capture_device:
+                if bool(name and name != capture_device):
                     names.append(name)
         finally:
             _release(collection)
@@ -784,7 +785,7 @@ def _linux_default_output() -> str | None:
     resolver leaves untouched.
     """
     output = _run(["aplay", "-l"])
-    if not output:
+    if not bool(output):
         return None
     devices = _alsa_devices(output)
     if not devices:
@@ -802,7 +803,7 @@ def _linux_list_available(capture_device: str) -> list[str] | None:
     broken audio service for the first, so the two must stay apart here.
     """
     output = _run(["aplay", "-l"])
-    if not output:
+    if not bool(output):
         return None
     devices = _alsa_devices(output)
     if not devices:
@@ -955,18 +956,18 @@ def clear_last_device() -> None:
 # --- Config resolution -------------------------------------------------------
 
 
-def _load_config(config_file: Path) -> dict:
+def _load_config(config_file: Path) -> dict[str, Any]:
     """Parse one CamillaDSP config file."""
     return yaml.safe_load(config_file.read_text()) or {}
 
 
-def _devices(config: dict) -> dict:
+def _devices(config: dict[str, Any]) -> dict[str, Any]:
     """The `devices` mapping of a config, or an empty one."""
     value = config.get("devices")
     return value if isinstance(value, dict) else {}
 
 
-def _device_of(config: dict, direction: str) -> str:
+def _device_of(config: dict[str, Any], direction: str) -> str:
     """The device string of one direction, or an empty string."""
     section = _devices(config).get(direction)
     if not isinstance(section, dict):
@@ -975,13 +976,13 @@ def _device_of(config: dict, direction: str) -> str:
     return value if isinstance(value, str) else ""
 
 
-def is_loopback(config: dict) -> bool:
+def is_loopback(config: dict[str, Any]) -> bool:
     """Whether the capture side reads a render endpoint, as WASAPI loopback does."""
     capture = _devices(config).get("capture")
     return isinstance(capture, dict) and capture.get("loopback") is True
 
 
-def _capture_endpoint_of(config: dict) -> tuple[str, str]:
+def _capture_endpoint_of(config: dict[str, Any]) -> tuple[str, str]:
     """(device playback must avoid, loopback endpoint to write back).
 
     A loopback capture reads a render endpoint, so a null capture device means
@@ -1006,12 +1007,12 @@ def capture_exclusion(config_file: Path) -> str:
     return _capture_endpoint_of(_load_config(config_file))[0]
 
 
-def _dump_config(config: dict) -> str:
+def _dump_config(config: dict[str, Any]) -> str:
     """Serialise a config with its key order preserved."""
     return yaml.safe_dump(config, sort_keys=False, allow_unicode=True)
 
 
-def _with_device(config: dict, device: str, capture_device: str = "") -> str:
+def _with_device(config: dict[str, Any], device: str, capture_device: str = "") -> str:
     """Config text with the playback device set, and a loopback capture's endpoint.
 
     WHY the capture endpoint is written too: a loopback capture with a null
@@ -1034,18 +1035,16 @@ def _with_device(config: dict, device: str, capture_device: str = "") -> str:
     return _dump_config(config)
 
 
-def _resolve_in(config: dict, capture_device: str) -> str:
+def _resolve_in(config: dict[str, Any], capture_device: str) -> str:
     """Device detection selects from one parsed config, or an empty string."""
     probe = probe_default_output() or ""
     detected = "" if probe == capture_device else probe
 
     if not detected:
         saved = load_last_device()
-        if saved and saved != capture_device:
+        if bool(saved) and saved != capture_device:
             devices = list_available_devices_cached(capture_device, saved)
-            if devices is None:
-                detected = saved
-            elif saved in devices:
+            if devices is None or saved in devices:
                 detected = saved
             else:
                 clear_last_device()
@@ -1120,14 +1119,12 @@ def needs_push(
     """
     if state == "Running" and not target_device:
         return False
-    if (
+    return not (
         state == "Running"
         and live_device
         and live_device == target_device
         and not config_changed
-    ):
-        return False
-    return True
+    )
 
 
 def config_fingerprint(
@@ -1212,7 +1209,7 @@ class CamillaClient:
         connect = importlib.import_module("websockets.sync.client").connect
         return connect(self.url, open_timeout=3, close_timeout=1, max_size=None)
 
-    def request(self, payload: dict) -> dict:
+    def request(self, payload: dict[str, Any]) -> dict[str, Any]:
         """Send one protocol request and return its reply."""
         if self._socket is None:
             self._socket = self._connect()
@@ -1223,7 +1220,7 @@ class CamillaClient:
         return json.loads(raw)
 
 
-def _state_of(response: dict) -> str:
+def _state_of(response: dict[str, Any]) -> str:
     """The state string of a `GetState` reply, or empty."""
     section = response.get("GetState")
     if not isinstance(section, dict):
@@ -1247,7 +1244,7 @@ def _live_device(client: CamillaClient) -> str:
     return _device_of(config, "playback")
 
 
-def _set_config_result(response: dict) -> str:
+def _set_config_result(response: dict[str, Any]) -> str:
     """The result string of a `SetConfig` reply, or empty."""
     section = response.get("SetConfig")
     if not isinstance(section, dict):

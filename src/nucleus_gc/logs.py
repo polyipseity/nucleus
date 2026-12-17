@@ -149,7 +149,7 @@ def _default(schema: Path, field: str) -> str:
     if node is None or node is False:
         return _FALLBACKS[field]
     if isinstance(node, bool):
-        return "true" if node else "false"
+        return "true"
     if isinstance(node, (int, str)):
         return str(node)
     console.error(f"{schema}: logging default '{field}' is not a scalar")

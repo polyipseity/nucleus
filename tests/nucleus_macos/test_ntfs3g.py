@@ -12,9 +12,10 @@ import json
 import os
 import shutil
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import cast
 
 import pytest
 
@@ -89,7 +90,7 @@ class Stage:
 def _is_root() -> bool:
     """Return whether this process bypasses file mode bits, as root does."""
     geteuid = getattr(os, "geteuid", None)
-    return geteuid is not None and geteuid() == 0
+    return geteuid is not None and cast("Callable[[], int]", geteuid)() == 0
 
 
 def _binary(root: Path) -> Path:

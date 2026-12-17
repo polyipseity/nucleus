@@ -136,10 +136,14 @@ def run_diff(
     known = extract.MD_EXTENSIONS | extract.CODE_EXTENSIONS | extract.DATA_EXTENSIONS
     for path, added in sections:
         extension = (
-            ".md" if path == "<diff>" else extract.normalized_extension(Path(path).suffix)
+            ".md"
+            if path == "<diff>"
+            else extract.normalized_extension(Path(path).suffix)
         )
         if extension not in known:
-            warnings.append(extract.make_warning("unknown-format", path, "treated as prose"))
+            warnings.append(
+                extract.make_warning("unknown-format", path, "treated as prose")
+            )
         result, file_findings = rules.analyze_source(
             added, extension, path, profile, effective, bands_path
         )
@@ -295,10 +299,14 @@ def main(argv: list[str] | None = None) -> int:
         if args.sentences:
             text = sys.stdin.read()
             extension = extract.normalized_extension(args.as_extension)
-            write_result(metrics.split_sentences(extract.extract_prose(text, extension)), None)
+            write_result(
+                metrics.split_sentences(extract.extract_prose(text, extension)), None
+            )
             return 0
         if args.analyze:
-            write_result(metrics.analyze_text(sys.stdin.read(), args.profile, args.bands), None)
+            write_result(
+                metrics.analyze_text(sys.stdin.read(), args.profile, args.bands), None
+            )
             return 0
         if args.mode is None:
             raise WritingLintError("no mode selected; run --help")
@@ -306,7 +314,9 @@ def main(argv: list[str] | None = None) -> int:
             if not args.paths:
                 raise WritingLintError("files mode needs at least one path")
             effective = config.load_config(args.config)
-            write_result(run_files(args.paths, args.profile, effective, args.bands), args.output)
+            write_result(
+                run_files(args.paths, args.profile, effective, args.bands), args.output
+            )
         elif args.mode == "stdin":
             effective = config.load_config(args.config)
             write_result(
@@ -324,13 +334,18 @@ def main(argv: list[str] | None = None) -> int:
             write_result(run_sweep(args.paths or ["."], args, effective), args.output)
         elif args.mode == "diff":
             effective = config.load_config(args.config)
-            write_result(run_diff(sys.stdin.read(), args.profile, effective, args.bands), args.output)
+            write_result(
+                run_diff(sys.stdin.read(), args.profile, effective, args.bands),
+                args.output,
+            )
         elif args.mode == "autofix":
             if not args.paths:
                 raise WritingLintError("autofix mode needs at least one path")
             write_result(run_autofix(args.paths, args), args.output)
         elif args.mode == "migrate-config":
-            write_result(config.migrate_config(config.read_config(args.config)), args.output)
+            write_result(
+                config.migrate_config(config.read_config(args.config)), args.output
+            )
         else:
             raise WritingLintError(f"mode '{args.mode}' is not available; run --help")
         return 0

@@ -114,8 +114,10 @@ def boot_id() -> str:
                 process.executable("powershell"),
                 "-NoProfile",
                 "-Command",
-                "(Get-CimInstance -ClassName Win32_OperatingSystem)"
-                ".LastBootUpTime.ToString('o')",
+                (
+                    "(Get-CimInstance -ClassName Win32_OperatingSystem)"
+                    ".LastBootUpTime.ToString('o')"
+                ),
             ),
         )
     except OSError, process.CommandFailed:

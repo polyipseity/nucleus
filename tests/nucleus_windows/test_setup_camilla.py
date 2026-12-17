@@ -2,6 +2,7 @@
 
 import zipfile
 from pathlib import Path
+from typing import Self
 
 import pytest
 
@@ -161,8 +162,10 @@ def test_the_lockfile_pin_wins_and_loses_its_v(
     urls = _serve_release(monkeypatch, {"camilladsp.exe": b"new"})
     setup_camilla.install_dsp(repo_root=repo)
     assert urls == [
-        "https://github.com/HEnquist/camilladsp/releases/download/v5.0.1/"
-        "camilladsp-windows-amd64.zip"
+        (
+            "https://github.com/HEnquist/camilladsp/releases/download/v5.0.1/"
+            "camilladsp-windows-amd64.zip"
+        )
     ]
 
 
@@ -274,13 +277,13 @@ def test_a_download_writes_the_release_archive(
     class _Response:
         """A minimal stand-in for the release response body."""
 
-        def __enter__(self) -> "_Response":
+        def __enter__(self) -> Self:
             """Enter the response context."""
             return self
 
         def __exit__(self, *_arguments: object) -> None:
             """Leave the response context."""
-            return None
+            return
 
         def read(self) -> bytes:
             """Return the canned payload."""
@@ -348,8 +351,10 @@ def test_the_bundle_is_unpacked_and_the_old_install_replaced(
     monkeypatch.setattr(setup_camilla, "_download", download)
     setup_camilla.install_gui(repo_root=repo)
     assert urls == [
-        "https://github.com/HEnquist/camillagui-backend/releases/download/v4.2.0/"
-        "bundle_windows_amd64.zip"
+        (
+            "https://github.com/HEnquist/camillagui-backend/releases/download/v4.2.0/"
+            "bundle_windows_amd64.zip"
+        )
     ]
     assert (install_dir / "camillagui_backend.exe").read_bytes() == b"exe"
     assert (install_dir / "config" / "extra.yml").read_bytes() == b"extra"

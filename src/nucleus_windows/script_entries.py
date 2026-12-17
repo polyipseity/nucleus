@@ -25,7 +25,7 @@ import os
 import shutil
 import subprocess
 import sys
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 from typing import TextIO, cast
@@ -510,7 +510,7 @@ def _wrong_argument_count(program: str, names: tuple[str, ...]) -> int:
 
 
 @contextmanager
-def _appending(stdout_log: str, stderr_log: str) -> Iterator[tuple[TextIO, TextIO]]:
+def _appending(stdout_log: str, stderr_log: str) -> Generator[tuple[TextIO, TextIO]]:
     """Open the two log files for appending, which is what ``1>>`` and ``2>>`` did."""
     # WHY: appending rather than truncating is the wrapper's whole contract, so
     # a restart of the task keeps the history the previous run wrote.
@@ -571,7 +571,7 @@ def _publish_environment(
 def _secrets_directory() -> Path:
     """Return ``%ProgramData%\\nucleus\\secrets``, failing where ``Join-Path`` failed."""
     program_data = os.environ.get("ProgramData")
-    if not program_data:
+    if not bool(program_data):
         raise OSError("Cannot bind argument to parameter 'Path' because it is null.")
     return Path(program_data) / "nucleus" / "secrets"
 
@@ -583,7 +583,7 @@ def _enrol_in_job(child: subprocess.Popen[bytes]) -> None:
     # so a host without it performs nothing rather than emulating one.
     if sys.platform != "win32":
         return
-    kernel32 = getattr(ctypes, "windll").kernel32
+    kernel32 = ctypes.windll.kernel32  # ty: ignore[possibly-missing-attribute] - Windows-only ctypes attribute
     job = kernel32.CreateJobObjectW(None, None)
     if not job:
         return
@@ -596,7 +596,7 @@ def _enrol_in_job(child: subprocess.Popen[bytes]) -> None:
         limits,
         _JOB_OBJECT_LIMITS_BYTES,
     )
-    handle = getattr(child, "_handle")
+    handle = child._handle  # ty: ignore[missing-attribute] - Windows-only Popen handle attribute
     if not configured or not kernel32.AssignProcessToJobObject(job, handle):
         kernel32.CloseHandle(job)
 

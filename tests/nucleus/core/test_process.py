@@ -80,8 +80,9 @@ def test_run_raises_with_the_completed_record_when_check_is_enabled() -> None:
     assert raised.value.completed.returncode == 4
     assert not raised.value.completed.ok
     assert sys.executable in str(raised.value)
+    attribute = "completed"
     with pytest.raises(FrozenInstanceError):
-        setattr(raised.value, "completed", raised.value.completed)
+        setattr(raised.value, attribute, raised.value.completed)
 
 
 def test_command_failed_carries_its_message_into_args() -> None:
@@ -163,7 +164,9 @@ def test_end_tree_ends_the_windows_tree_by_pid(
     child.wait()
     calls: list[tuple[str, ...]] = []
 
-    def record(argv: Sequence[str], **_options: object) -> subprocess.CompletedProcess:
+    def record(
+        argv: Sequence[str], **_options: object
+    ) -> subprocess.CompletedProcess[str]:
         """Record one command and answer it."""
         calls.append(tuple(argv))
         return subprocess.CompletedProcess(argv, 0)

@@ -169,7 +169,7 @@ def set_value(key: str, raw: str) -> None:
             reported as stored in any of them.
     """
     path = config_path()
-    existing: JSON = {}
+    existing: JSON = dict[str, JSON]()
     if _present(path):
         existing = _load(path)
     segments = _segments(key)
@@ -219,7 +219,7 @@ def _load(path: Path) -> JSON:
     except OSError as error:
         raise console.ConfigError(f"cannot read {path}: {error}") from error
     try:
-        parsed: JSON = json.loads(text, parse_constant=_reject_constant)
+        parsed: JSON = cast("JSON", json.loads(text, parse_constant=_reject_constant))
     except ValueError as error:
         raise console.ConfigError(f"{path}: invalid JSON: {error}") from error
     return parsed
@@ -276,7 +276,7 @@ def _set_at(
 def _typed(raw: str) -> JSON:
     """Return ``raw`` parsed as JSON, or the raw string when it is not JSON."""
     try:
-        return json.loads(raw, parse_constant=_reject_constant)
+        return cast("JSON", json.loads(raw, parse_constant=_reject_constant))
     except ValueError:
         return raw
 

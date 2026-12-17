@@ -12,6 +12,7 @@ import re
 from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
+from typing import override
 
 import pytest
 import yaml
@@ -176,7 +177,7 @@ def test_macos_treats_an_empty_hal_as_a_failed_enumeration(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """No devices at all is a failed read, because a null device must never be pushed."""
-    monkeypatch.setattr(heartbeat, "_device_ids", lambda: [])
+    monkeypatch.setattr(heartbeat, "_device_ids", list)
     assert heartbeat._macos_list_available("BlackHole 2ch") is None
 
 
@@ -452,6 +453,7 @@ class _Endpoint(heartbeat.CamillaClient):
         self.requests: list[dict[str, object]] = []
         self.result = result
 
+    @override
     def request(self, payload: dict[str, object]) -> dict[str, object]:
         """Record one request and answer the configured SetConfig result."""
         self.requests.append(payload)

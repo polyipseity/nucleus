@@ -86,7 +86,7 @@ def repository_root() -> Path:
 def host_name() -> str:
     """Return ``NUCLEUS_HOST`` when set, else this platform's registry host key."""
     override = os.environ.get(_HOST_ENV)
-    if override:
+    if bool(override):
         return override
     return _HOST_KEYS.get(sys.platform, "Unknown")
 
@@ -201,7 +201,7 @@ def nixpkgs_pin() -> str:
     ``<nixpkgs>``; the eval is a hint, so its failure is not an update failure.
     """
     pinned = os.environ.get(_PIN_ENV)
-    if pinned:
+    if bool(pinned):
         return pinned
     if not available("nix"):
         return _PLACEHOLDER_NIXPKGS
@@ -221,7 +221,7 @@ def ollama_host(root: Path) -> str:
     there; only an unreadable registry takes the hard-coded default.
     """
     override = os.environ.get(_OLLAMA_HOST_ENV)
-    if override:
+    if bool(override):
         return override
     path = root / "src" / "modules" / "services.json"
     try:

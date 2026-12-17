@@ -49,5 +49,6 @@ def test_results_compare_by_class_and_payload() -> None:
 def test_results_are_immutable() -> None:
     """Construction freezes the payload, so a result cannot be rewritten in place."""
     result = Ok(1)
+    attribute = "value"
     with pytest.raises(FrozenInstanceError):
-        setattr(result, "value", 2)
+        setattr(result, attribute, 2)

@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -23,8 +24,10 @@ _PESTER_QUERY = (
     "-NoProfile",
     "-NonInteractive",
     "-Command",
-    "Get-Module -ListAvailable -Name 'Pester' | Select-Object -First 1 "
-    "| ForEach-Object { $_.Version.ToString() }",
+    (
+        "Get-Module -ListAvailable -Name 'Pester' | Select-Object -First 1 "
+        "| ForEach-Object { $_.Version.ToString() }"
+    ),
 )
 
 
@@ -37,19 +40,19 @@ def _user_root(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     return root
 
 
-def _write(path: Path, body: dict) -> Path:
+def _write(path: Path, body: dict[str, Any]) -> Path:
     """Write one JSON fixture, creating its directory first."""
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(body))
     return path
 
 
-def _lockfile(repo: Path, body: dict) -> None:
+def _lockfile(repo: Path, body: dict[str, Any]) -> None:
     """Replace the temporary checkout's lockfile."""
     _write(repo / "src" / "lockfiles" / "lockfile.json", body)
 
 
-def _desired(repo: Path, body: dict) -> None:
+def _desired(repo: Path, body: dict[str, Any]) -> None:
     """Replace the temporary checkout's package registry."""
     _write(repo / "src" / "modules" / "packages" / "desired.json", body)
 

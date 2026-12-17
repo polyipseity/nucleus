@@ -105,7 +105,7 @@ def provision_ci_sops(repo_root: Path) -> int:
     cannot do its job must not silently skip the step it was written for.
     """
     del repo_root
-    if not os.environ.get("CI"):
+    if not bool(os.environ.get("CI")):
         return 0
     key = machine_key_path()
     if key.is_file():
@@ -176,7 +176,7 @@ def _sops_secrets_available(context: RunContext, host: str) -> bool:
     configured = os.environ.get(_SOPS_NIX_ENV)
     sops_nix = (
         Path(configured)
-        if configured
+        if bool(configured)
         else context.repo_root / "src" / "hosts" / host / "sops.nix"
     )
     if not sops_nix.is_file():

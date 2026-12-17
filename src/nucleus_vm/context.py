@@ -134,7 +134,7 @@ def _credentials(context: Context) -> Credentials | None:
             "guest credential resolution failed; proceeding without drift detection"
         )
         return None
-    if not resolved.ssh_public_key:
+    if not bool(resolved.ssh_public_key):
         console.warn("no SSH public key found; NixOS guest will use password auth only")
     return resolved
 
@@ -184,7 +184,7 @@ def _repo_root(override: str) -> Path:
 def _host() -> str:
     """Return the provisioning host, honouring ``NUCLEUS_HOST``."""
     override = os.environ.get(_HOST_ENV)
-    if override:
+    if bool(override):
         return override
     return _HOSTS.get(sys.platform, "Unknown")
 

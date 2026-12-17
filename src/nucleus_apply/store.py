@@ -75,7 +75,7 @@ def audit(root: Path) -> None:
             keepalive.stop()
 
 
-def _acquire_privileges() -> "nix.SudoKeepalive | None":
+def _acquire_privileges() -> nix.SudoKeepalive | None:
     """Refresh sudo before the privileged sections, as the shell's helper did."""
     if platform.system() != "Darwin" or env.is_root():
         return None
@@ -155,7 +155,7 @@ def _group_prefix(path: str) -> str:
     match = _STORE_NAME.search(path)
     if match is None:
         return "other"
-    name = match.group("name")
+    name = cast("str", match.group("name"))
     for prefix in _GROUPS:
         if name.startswith(prefix):
             return prefix

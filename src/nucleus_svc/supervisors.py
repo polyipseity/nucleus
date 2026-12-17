@@ -53,14 +53,14 @@ class Supervisor:
     """One host manager, reduced to the questions the watchdog asks."""
 
     __slots__ = (
-        "kind",
         "enabled",
-        "live",
         "generation",
+        "kind",
         "last_exit",
+        "live",
+        "repair",
         "start",
         "stop",
-        "repair",
     )
 
     def __init__(

@@ -381,7 +381,7 @@ def _environment(context: StepContext) -> dict[str, str]:
     empty value counts as unset, so an empty value takes the shared default too.
     """
     environment = context.environment()
-    if not environment.get("PACKER_PLUGIN_CACHE_DIR"):
+    if not bool(environment.get("PACKER_PLUGIN_CACHE_DIR")):
         environment["PACKER_PLUGIN_CACHE_DIR"] = str(
             Path.home() / ".cache" / "packer" / "plugins"
         )

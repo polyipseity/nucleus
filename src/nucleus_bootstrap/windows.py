@@ -358,8 +358,10 @@ def _refresh_path() -> None:
             _pwsh(),
             "-NoProfile",
             "-Command",
-            "[Environment]::GetEnvironmentVariable('Path','Machine') + ';' + "
-            "[Environment]::GetEnvironmentVariable('Path','User')",
+            (
+                "[Environment]::GetEnvironmentVariable('Path','Machine') + ';' + "
+                "[Environment]::GetEnvironmentVariable('Path','User')"
+            ),
         ),
         check=False,
     )
@@ -406,7 +408,7 @@ def _harness_python_venv(root: Path) -> Path:
 def _export_github_path(venv: Path) -> None:
     """Append the directories CI needs in later steps to ``GITHUB_PATH``."""
     target = os.environ.get("GITHUB_PATH")
-    if not target:
+    if not bool(target):
         return
     local = Path(os.environ["LOCALAPPDATA"])
     candidates = (
@@ -560,6 +562,6 @@ def _program_files() -> Path:
 def _required_environment(name: str) -> str:
     """Return the non-empty environment variable ``name``."""
     value = os.environ.get(name)
-    if not value:
+    if not bool(value):
         console.error(f"{name} is not set")
     return value

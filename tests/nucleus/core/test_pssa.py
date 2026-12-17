@@ -28,7 +28,7 @@ class _Context:
 
     def remaining(self) -> None:
         """Return no deadline, as a run without a time limit does."""
-        return None
+        return
 
 
 def _stub_run(

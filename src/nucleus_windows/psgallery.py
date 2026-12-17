@@ -42,7 +42,7 @@ def nupkg_hash(module_name: str, version: str) -> str:
     """
     url = _PACKAGE_URL.format(module=module_name, version=version)
     try:
-        with urllib.request.urlopen(url) as response:  # noqa: S310 - fixed https URL
+        with urllib.request.urlopen(url) as response:
             payload = response.read()
     except OSError:
         return ""

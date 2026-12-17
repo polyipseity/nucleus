@@ -631,8 +631,10 @@ def test_a_here_string_one_line_past_the_cap_fails(tmp_path: Path) -> None:
     collected = _here_report(tmp_path, _written(11))
 
     assert [finding.message for finding in collected.findings] == [
-        "probe.ps1:1: here-string with 11 content lines (limit 10) — extract to "
-        "a shared file per the embedded-content policy"
+        (
+            "probe.ps1:1: here-string with 11 content lines (limit 10) — extract to "
+            "a shared file per the embedded-content policy"
+        )
     ]
 
 
@@ -648,8 +650,10 @@ def test_an_interop_block_one_line_past_the_cap_fails(tmp_path: Path) -> None:
     collected = _here_report(tmp_path, _here_string('Add-Type @"', 26, '"@'))
 
     assert [finding.message for finding in collected.findings] == [
-        "probe.ps1:1: here-string with 26 content lines (limit 25) — extract to "
-        "a shared file per the embedded-content policy"
+        (
+            "probe.ps1:1: here-string with 26 content lines (limit 25) — extract to "
+            "a shared file per the embedded-content policy"
+        )
     ]
 
 

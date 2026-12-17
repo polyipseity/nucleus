@@ -167,37 +167,235 @@ _STRUCTURAL_WORDS = frozenset(
 
 """The shell's own keywords and builtins."""
 _SHELL_KEYWORDS = frozenset(
-    "set export local readonly declare if then else elif fi for while do done "
-    "case esac function return exit trap shift source . eval exec cd pwd echo "
-    "printf read test [ [[ true false break continue wait kill shopt type hash "
-    "builtin command enable help let unset popd pushd dirs complete compgen "
-    "compopt mapfile readarray caller times suspend".split()
+    [
+        "set",
+        "export",
+        "local",
+        "readonly",
+        "declare",
+        "if",
+        "then",
+        "else",
+        "elif",
+        "fi",
+        "for",
+        "while",
+        "do",
+        "done",
+        "case",
+        "esac",
+        "function",
+        "return",
+        "exit",
+        "trap",
+        "shift",
+        "source",
+        ".",
+        "eval",
+        "exec",
+        "cd",
+        "pwd",
+        "echo",
+        "printf",
+        "read",
+        "test",
+        "[",
+        "[[",
+        "true",
+        "false",
+        "break",
+        "continue",
+        "wait",
+        "kill",
+        "shopt",
+        "type",
+        "hash",
+        "builtin",
+        "command",
+        "enable",
+        "help",
+        "let",
+        "unset",
+        "popd",
+        "pushd",
+        "dirs",
+        "complete",
+        "compgen",
+        "compopt",
+        "mapfile",
+        "readarray",
+        "caller",
+        "times",
+        "suspend",
+    ]
 )
 
 """The POSIX utilities a script may invoke by bare name."""
 _POSIX_TOOLS = frozenset(
-    "cat chmod chown cp date dd du env expand expr factor fmt fold head id "
-    "install join link ln logname ls md5sum mkdir mkfifo mknod mktemp mv nice nl "
-    "nohup nproc od paste pathchk pinky pr printenv ptx readlink realpath rm "
-    "rmdir sha1sum sha224sum sha256sum sha384sum sha512sum shred shuf sleep sort "
-    "stat stty sum sync tac tail tee touch tr truncate tsort tty uname unexpand "
-    "uniq unlink users vdir wc who whoami yes seq stdbuf".split()
+    [
+        "cat",
+        "chmod",
+        "chown",
+        "cp",
+        "date",
+        "dd",
+        "du",
+        "env",
+        "expand",
+        "expr",
+        "factor",
+        "fmt",
+        "fold",
+        "head",
+        "id",
+        "install",
+        "join",
+        "link",
+        "ln",
+        "logname",
+        "ls",
+        "md5sum",
+        "mkdir",
+        "mkfifo",
+        "mknod",
+        "mktemp",
+        "mv",
+        "nice",
+        "nl",
+        "nohup",
+        "nproc",
+        "od",
+        "paste",
+        "pathchk",
+        "pinky",
+        "pr",
+        "printenv",
+        "ptx",
+        "readlink",
+        "realpath",
+        "rm",
+        "rmdir",
+        "sha1sum",
+        "sha224sum",
+        "sha256sum",
+        "sha384sum",
+        "sha512sum",
+        "shred",
+        "shuf",
+        "sleep",
+        "sort",
+        "stat",
+        "stty",
+        "sum",
+        "sync",
+        "tac",
+        "tail",
+        "tee",
+        "touch",
+        "tr",
+        "truncate",
+        "tsort",
+        "tty",
+        "uname",
+        "unexpand",
+        "uniq",
+        "unlink",
+        "users",
+        "vdir",
+        "wc",
+        "who",
+        "whoami",
+        "yes",
+        "seq",
+        "stdbuf",
+    ]
 )
 
 """The common tools the provisioning scripts may invoke by bare name."""
 _COMMON_TOOLS = frozenset(
-    "grep sed awk find xargs cut diff file which man basename dirname timeout "
-    "sudo curl tar gzip gunzip chmod kill rm ln cp mv mkdir touch chmod killall "
-    "lsof fuser env time mktemp".split()
+    [
+        "grep",
+        "sed",
+        "awk",
+        "find",
+        "xargs",
+        "cut",
+        "diff",
+        "file",
+        "which",
+        "man",
+        "basename",
+        "dirname",
+        "timeout",
+        "sudo",
+        "curl",
+        "tar",
+        "gzip",
+        "gunzip",
+        "chmod",
+        "kill",
+        "rm",
+        "ln",
+        "cp",
+        "mv",
+        "mkdir",
+        "touch",
+        "chmod",
+        "killall",
+        "lsof",
+        "fuser",
+        "env",
+        "time",
+        "mktemp",
+    ]
 )
 
 """The build, package, and Nix tools the provisioning scripts may invoke."""
 _SYSTEM_TOOLS = frozenset(
-    "nix nix-env nix-build nix-channel nix-shell nix-store nix-collect-garbage "
-    "nix-instantiate nix-prefetch-url nix-store nix-hash nixos-rebuild "
-    "darwin-rebuild systemctl launchctl sw_vers xcode-select brew nix-shell "
-    "nix-build git ssh scp rsync tar unzip zip make cmake cargo rustup rustc bun "
-    "node npm npx jq yq xmlstarlet xsltproc gawk getopt".split()
+    [
+        "nix",
+        "nix-env",
+        "nix-build",
+        "nix-channel",
+        "nix-shell",
+        "nix-store",
+        "nix-collect-garbage",
+        "nix-instantiate",
+        "nix-prefetch-url",
+        "nix-store",
+        "nix-hash",
+        "nixos-rebuild",
+        "darwin-rebuild",
+        "systemctl",
+        "launchctl",
+        "sw_vers",
+        "xcode-select",
+        "brew",
+        "nix-shell",
+        "nix-build",
+        "git",
+        "ssh",
+        "scp",
+        "rsync",
+        "tar",
+        "unzip",
+        "zip",
+        "make",
+        "cmake",
+        "cargo",
+        "rustup",
+        "rustc",
+        "bun",
+        "node",
+        "npm",
+        "npx",
+        "jq",
+        "yq",
+        "xmlstarlet",
+        "xsltproc",
+        "gawk",
+        "getopt",
+    ]
 )
 
 """The nucleus commands an activation script reaches by name.
@@ -291,7 +489,7 @@ def _defined_names(lines: Sequence[str]) -> Iterator[str]:
         for definition in (_POSIX_DEFINITION, _KEYWORD_DEFINITION):
             match = definition.match(line)
             if match is not None:
-                yield match.group(1)
+                yield cast("str", match.group(1))
                 break
 
 
@@ -384,7 +582,7 @@ def _embedded_opener(line: str) -> str:
         match = _QUOTE_START.search(rest)
         if match is None:
             return ""
-        quote = match.group(2)
+        quote = cast("str", match.group(2))
         after = rest[match.end() :]
         close = after.find(quote)
         if close < 0:

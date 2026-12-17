@@ -17,7 +17,7 @@ from nucleus.core.output import Level
 from nucleus_windows import config_deploy
 
 """Public API of this module."""
-__all__ = ("Config", "CONFIGS", "ConfigError", "sync_all", "sync_one")
+__all__ = ("CONFIGS", "Config", "ConfigError", "sync_all", "sync_one")
 
 
 class ConfigError(RuntimeError):
@@ -187,7 +187,7 @@ def _root(config: Config, environ: Mapping[str, str]) -> Path:
             quietly replaced with the current one.
     """
     root = environ.get(config.environment)
-    if not root:
+    if not bool(root):
         raise ConfigError(
             f"{config.name}: {config.environment} is unset, so {config.target} "
             "has no destination"

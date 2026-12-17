@@ -14,7 +14,7 @@ from nucleus.core.output import Level
 from nucleus.dsc import document, engine
 
 """Public API of this module."""
-__all__ = ("ApplyError", "WALLPAPER_TOKEN", "apply_configuration")
+__all__ = ("WALLPAPER_TOKEN", "ApplyError", "apply_configuration")
 
 """The token a DSC file carries where the wallpaper belongs."""
 WALLPAPER_TOKEN = "__NUCLEUS_ACTIVE_WALLPAPER__"

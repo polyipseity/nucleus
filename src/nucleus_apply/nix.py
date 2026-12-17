@@ -101,7 +101,7 @@ def argv(
     )
 
 
-def keepalive() -> "SudoKeepalive":
+def keepalive() -> SudoKeepalive:
     """Prompt for the sudo password once and start the timestamp refresher."""
     return SudoKeepalive().start()
 
@@ -113,7 +113,7 @@ class SudoKeepalive:
         """Hold no child until :meth:`start` runs."""
         self._child: subprocess.Popen[str] | None = None
 
-    def start(self) -> "SudoKeepalive":
+    def start(self) -> SudoKeepalive:
         """Refresh the sudo timestamp now, then every 55 seconds until stopped."""
         process.run(("sudo", "-v"), check=False)
         script = (
@@ -149,7 +149,7 @@ def _nixpkgs(as_root: bool) -> str:
     ``<nixpkgs>``; the eval is a hint, so its failure is not a build failure.
     """
     pinned = os.environ.get(env.PIN_ENV)
-    if pinned:
+    if bool(pinned):
         return pinned
     evaluation = ["eval", "--raw", "--impure", _PIN_INSTALLABLE]
     if as_root:

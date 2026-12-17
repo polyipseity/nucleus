@@ -76,14 +76,14 @@ def setup_rustup(*, user: str | None = None, repo_root: Path | None = None) -> N
     installed name does not. stable and beta pins are tracking metadata, never
     removal or install arguments.
     """
-    account = user.strip() if user else ""
+    account = user.strip() if bool(user) else ""
     if not account:
         account = os.environ.get("USERNAME", "")
     root = _repository_root(repo_root)
     pins = _rustup_pins(root)
 
     rustup = shutil.which(process.executable(_RUSTUP))
-    if not rustup:
+    if not bool(rustup):
         _emit(
             _PROBE_COMMAND,
             "rustup not found on PATH; ensure Rustlang.Rustup was installed by "
@@ -215,9 +215,12 @@ def _toolchains_to_remove(
             removals.append(toolchain)
             continue
         pin = _pin(pins, channel)
-        if pin is not None and _NIGHTLY_ARCHIVE_PIN.match(pin):
-            if re.search(re.escape(pin), toolchain, re.IGNORECASE) is None:
-                removals.append(toolchain)
+        if (
+            pin is not None
+            and _NIGHTLY_ARCHIVE_PIN.match(pin)
+            and re.search(re.escape(pin), toolchain, re.IGNORECASE) is None
+        ):
+            removals.append(toolchain)
     return tuple(removals)
 
 

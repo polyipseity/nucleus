@@ -61,7 +61,7 @@ def _settings_paths() -> tuple[Path, ...]:
     below it, so the answer is empty rather than a path invented from nowhere.
     """
     app_data = os.environ.get("APPDATA")
-    if not app_data:
+    if not bool(app_data):
         return ()
     return tuple(Path(app_data) / channel / _SETTINGS_FILE for channel in _CHANNELS)
 

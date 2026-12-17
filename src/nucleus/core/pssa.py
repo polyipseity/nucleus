@@ -35,9 +35,9 @@ from nucleus.core.tree import Tree, TreeError
 
 """Public API of this module."""
 __all__ = (
-    "Diagnostic",
     "POWERSHELL_PATHSPECS",
     "POWERSHELL_SUFFIXES",
+    "Diagnostic",
     "PssaError",
     "analyse",
     "format_diagnostic",

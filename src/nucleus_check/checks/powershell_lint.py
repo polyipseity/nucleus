@@ -116,7 +116,7 @@ def _check_syntax(context: StepContext, resolved: tuple[Path, ...]) -> int:
         return 1
     try:
         diagnostics = _parse(completed.stdout)
-    except ValueError as error:
+    except (TypeError, ValueError) as error:
         report.print_step_error(context, str(error))
         return 1
     if diagnostics:
@@ -163,11 +163,11 @@ def _parse(payload: str) -> tuple[_Diagnostic, ...]:
     """
     document = jsonio.loads(payload, source="pwsh-syntax.ps1")
     if not isinstance(document, list):
-        raise ValueError("pwsh-syntax.ps1 returned no JSON array of diagnostics")
+        raise TypeError("pwsh-syntax.ps1 returned no JSON array of diagnostics")
     found: list[_Diagnostic] = []
     for entry in document:
         if not isinstance(entry, Mapping):
-            raise ValueError(
+            raise TypeError(
                 f"pwsh-syntax.ps1 returned a diagnostic that is not an object: {entry!r}"
             )
         # WHY the cast: narrowing the recursive ``JSON`` alias's ``Mapping``
@@ -184,7 +184,7 @@ def _parse(payload: str) -> tuple[_Diagnostic, ...]:
             or not isinstance(column, int)
             or not isinstance(message, str)
         ):
-            raise ValueError(
+            raise TypeError(
                 f"pwsh-syntax.ps1 returned a malformed diagnostic: {record!r}"
             )
         found.append(_Diagnostic(file=file, line=line, column=column, message=message))

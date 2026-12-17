@@ -7,7 +7,7 @@ or unzip.
 """
 
 import base64
-from collections.abc import Iterator, Sequence
+from collections.abc import Generator, Sequence
 from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
@@ -110,7 +110,7 @@ def _guest(resolved: context.Context, index: int = 0) -> android.Android:
 
 
 @contextmanager
-def _vm(tmp_path: Path) -> Iterator[context.Context]:
+def _vm(tmp_path: Path) -> Generator[context.Context]:
     """Yield a checkout whose manifest holds one Android guest and one other."""
     repo = tmp_path / "repo"
     (repo / "src" / "modules" / "vms").mkdir(parents=True)
@@ -238,9 +238,11 @@ def test_the_required_tools_are_all_asked_for(
 def test_gapps_refuses_a_booted_guest(tmp_path: Path, seams: Seams) -> None:
     """GApps needs recovery, so a booted guest is refused by name."""
     seams.states[0] = "device"
-    with _vm(tmp_path) as resolved:
-        with pytest.raises(console.VmError, match="requires LineageOS Recovery"):
-            android_config._gapps(resolved, _guest(resolved))
+    with (
+        _vm(tmp_path) as resolved,
+        pytest.raises(console.VmError, match="requires LineageOS Recovery"),
+    ):
+        android_config._gapps(resolved, _guest(resolved))
 
 
 def test_gapps_sideloads_the_cached_zip(tmp_path: Path, seams: Seams) -> None:
@@ -364,9 +366,11 @@ def test_a_wrong_root_access_is_reported(
 ) -> None:
     """A property the guest did not take is named with both values."""
     monkeypatch.setattr(android_config, "_su_getprop", lambda guest, name: "0")
-    with _vm(tmp_path) as resolved:
-        with pytest.raises(console.VmError, match="persist.sys.root_access is 0"):
-            android_config._verify_root_props(_guest(resolved))
+    with (
+        _vm(tmp_path) as resolved,
+        pytest.raises(console.VmError, match="persist.sys.root_access is 0"),
+    ):
+        android_config._verify_root_props(_guest(resolved))
 
 
 def test_a_debuggable_user_build_is_reported(
@@ -377,9 +381,11 @@ def test_a_debuggable_user_build_is_reported(
     monkeypatch.setattr(
         android_config, "_su_getprop", lambda guest, name: properties[name]
     )
-    with _vm(tmp_path) as resolved:
-        with pytest.raises(console.VmError, match="ro.debuggable is 1"):
-            android_config._verify_root_props(_guest(resolved))
+    with (
+        _vm(tmp_path) as resolved,
+        pytest.raises(console.VmError, match="ro.debuggable is 1"),
+    ):
+        android_config._verify_root_props(_guest(resolved))
 
 
 def test_magisk_refuses_a_gsi_guest(

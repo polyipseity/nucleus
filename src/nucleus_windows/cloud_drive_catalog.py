@@ -263,11 +263,13 @@ def wrapper(
     lines.extend(
         (
             f". '{_quoted(str(runner))}'",
-            "Invoke-NucleusPythonHandover "
-            f"-Command '{_COMMAND}' -Module '{_MODULE}' "
-            f"-RepoRoot '{_quoted(str(repo_root))}' "
-            f"-Arguments {_literal(package)} "
-            f"1>> '{_quoted(str(stdout_log))}' 2>> '{_quoted(str(stderr_log))}'",
+            (
+                "Invoke-NucleusPythonHandover "
+                f"-Command '{_COMMAND}' -Module '{_MODULE}' "
+                f"-RepoRoot '{_quoted(str(repo_root))}' "
+                f"-Arguments {_literal(package)} "
+                f"1>> '{_quoted(str(stdout_log))}' 2>> '{_quoted(str(stderr_log))}'"
+            ),
         )
     )
     return "\r\n".join(lines) + "\r\n"
@@ -434,16 +436,22 @@ def _task_script(task_name: str, wrapper_path: Path) -> str:
             action,
             f"$userId = {user}",
             "$trigger = New-ScheduledTaskTrigger -AtLogOn -User $userId",
-            "$settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries "
-            "-DontStopIfGoingOnBatteries -StartWhenAvailable -RestartCount 10 "
-            "-RestartInterval (New-TimeSpan -Minutes 1) "
-            "-ExecutionTimeLimit ([TimeSpan]::Zero)",
+            (
+                "$settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries "
+                "-DontStopIfGoingOnBatteries -StartWhenAvailable -RestartCount 10 "
+                "-RestartInterval (New-TimeSpan -Minutes 1) "
+                "-ExecutionTimeLimit ([TimeSpan]::Zero)"
+            ),
             "$principal = New-ScheduledTaskPrincipal -UserId $userId -RunLevel Limited",
-            f"Get-ScheduledTask -TaskName '{task_name}' -TaskPath '{_TASK_PATH}' "
-            "| Unregister-ScheduledTask -Confirm:$false",
-            f"Register-ScheduledTask -TaskName '{task_name}' -TaskPath '{_TASK_PATH}' "
-            "-Action $action -Trigger $trigger -Settings $settings "
-            "-Principal $principal -Force > $null",
+            (
+                f"Get-ScheduledTask -TaskName '{task_name}' -TaskPath '{_TASK_PATH}' "
+                "| Unregister-ScheduledTask -Confirm:$false"
+            ),
+            (
+                f"Register-ScheduledTask -TaskName '{task_name}' -TaskPath '{_TASK_PATH}' "
+                "-Action $action -Trigger $trigger -Settings $settings "
+                "-Principal $principal -Force > $null"
+            ),
         )
     )
 

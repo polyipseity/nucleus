@@ -133,7 +133,7 @@ def setup_uv(*, repo_root: Path | None = None) -> None:
 
     uv_bin_dir = managed_bin_dir(_UV_BIN_COMPONENT, os.environ)
     uv = shutil.which(process.executable(_UV))
-    if not uv:
+    if not bool(uv):
         _emit(
             _PROBE_COMMAND,
             "uv not found on PATH; ensure astral-sh.uv was installed by WinGet DSC "
@@ -196,12 +196,12 @@ def _uv_versions(lockfile_path: Path) -> Mapping[str, JSON]:
     which is what ``ConvertFrom-Json`` did under the caller's error preference.
     """
     if not lockfile_path.is_file():
-        return {}
+        return dict[str, JSON]()
     document = _object(jsonio.read(lockfile_path))
     if document is None:
-        return {}
+        return dict[str, JSON]()
     section = _object(_lookup(document, _LOCKFILE_KEY))
-    return section if section is not None else {}
+    return section if section is not None else dict[str, JSON]()
 
 
 def _host_desired(document: JSON, host: str) -> JSON:
@@ -395,7 +395,7 @@ def _install(
     if isinstance(entry, str):
         named = f"{package}=={entry}" if entry else package
         extras = _lookup(declaration.extras, package)
-        spec = f"{named}{extras}" if extras else named
+        spec = f"{named}{extras}" if bool(extras) else named
     else:
         # WHY the empty default: the original read ``.source`` and ``.rev`` off
         # whatever the entry held, and a tool with no pin of either kind read
@@ -403,12 +403,12 @@ def _install(
         pin = entry if isinstance(entry, flake_pin.Pin) else flake_pin.Pin("", "")
         spec = f"{package} @ git+{pin.source}@{pin.rev}"
     argv = [uv, "tool", "install"]
-    if python:
+    if bool(python):
         argv.extend(("--python", python))
     if any(name.casefold() == package.casefold() for name, _v in installed):
         argv.append("--reinstall")
     argv.append(spec)
-    if python:
+    if bool(python):
         _emit(_COMMAND, f"installing tool '{spec}' with Python {python}", None)
     else:
         _emit(_COMMAND, f"installing tool '{spec}'", None)

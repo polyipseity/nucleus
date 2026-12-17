@@ -336,7 +336,7 @@ def _missing_instruction_links(tree: Tree) -> tuple[str, ...]:
     The caller checks that the index exists first: an absent ``AGENTS.md`` is its
     own error, never an empty link set that would read as a pass.
     """
-    links = sorted(set(_AGENTS_LINK.findall(tree.text(_AGENTS_MD))))
+    links = sorted(set(cast("list[str]", _AGENTS_LINK.findall(tree.text(_AGENTS_MD)))))
     return tuple(link for link in links if not (tree.root / link).is_file())
 
 

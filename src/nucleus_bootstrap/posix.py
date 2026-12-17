@@ -23,8 +23,8 @@ from nucleus_packages import pwsh_module
 
 """Public API of this module."""
 __all__ = (
-    "PROVISION_DEPS",
     "CHECK_DEPS",
+    "PROVISION_DEPS",
     "ensure_macos_nix_mount",
     "install_nix_if_missing",
     "load_environment",
@@ -321,7 +321,7 @@ def _privilege_command(purpose: str) -> str:
     and receives none is a hard error rather than an empty program name.
     """
     command = os.environ.get(_PRIVILEGE_ENVIRONMENT)
-    if not command:
+    if not bool(command):
         console.error(
             f"sudo is required to {purpose}, and no privilege command was supplied "
             f"in {_PRIVILEGE_ENVIRONMENT}; run scripts/bootstrap.sh, which resolves it"

@@ -251,10 +251,10 @@ def _render_json(
 def _include(row: registry_module.Row, domain_filter: str) -> bool:
     """Return whether the domain filter shows ``row``."""
     domain = _text(row.entry, "scope", "system")
-    if domain_filter == "user" and domain != "user":
-        return False
-    if domain_filter == "system" and domain != "system":
-        return False
+    if domain_filter == "user":
+        return domain == "user"
+    if domain_filter == "system":
+        return domain == "system"
     return True
 
 
@@ -321,7 +321,7 @@ def _pid_cell(status: Mapping[str, jsonio.JSON]) -> str:
 def _print_blocked_note(status: Mapping[str, jsonio.JSON]) -> None:
     """Print the blocked class and remedy under its row, where the columns do not fit."""
     blocked = status.get("blocked")
-    if not blocked:
+    if not bool(blocked):
         return
     remedy = status.get("blockedRemedy")
     print(f"{'':<20} blocked ({blocked}): {'' if remedy is None else remedy}")

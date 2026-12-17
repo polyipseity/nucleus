@@ -111,7 +111,7 @@ def _parse(invocation: Invocation) -> _Options:
     """
     unsupported = invocation.flags - COMMAND_FLAGS[_COMMAND]
     if unsupported:
-        name = sorted(unsupported)[0]
+        name = min(unsupported)
         raise UsageError(f"--{name} is not supported by nucleus test")
     only = (
         _ids(invocation.values["only-steps"])
@@ -276,7 +276,7 @@ def _host_capabilities_met(step: Step[RunContext]) -> bool:
 
 def _announce_pin() -> None:
     """Write the two ``nix pinning`` lines the shell printed before dispatch."""
-    if os.environ.get("NUCLEUS_PINNED_NIXPKGS"):
+    if bool(os.environ.get("NUCLEUS_PINNED_NIXPKGS")):
         report.print_message("nix pinning: pinned (NUCLEUS_PINNED_NIXPKGS set)")
         return
     report.print_message(

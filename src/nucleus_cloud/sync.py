@@ -211,13 +211,12 @@ def _sync_replicas(
             console.warn(
                 f"filters file '{resolved_filters}' not found for replica '{display}'"
             )
-            if not read_write:
-                if not _set_tree_read_only(local_dir, dry_run):
-                    console.warn(
-                        f"[{display}] failed to re-lock replica tree '{local_dir}' "
-                        "after filter validation failure"
-                    )
-                    failures += 1
+            if not read_write and not _set_tree_read_only(local_dir, dry_run):
+                console.warn(
+                    f"[{display}] failed to re-lock replica tree '{local_dir}' "
+                    "after filter validation failure"
+                )
+                failures += 1
             failures += 1
             continue
         _gc_local_artifacts(local_dir, file_globs, dir_names, dry_run)

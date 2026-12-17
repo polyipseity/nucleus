@@ -1,7 +1,8 @@
-from pathlib import Path
 import sys
+from pathlib import Path
 
 LIMIT = 100_000
+
 
 def main() -> int:
     if len(sys.argv) != 2:
@@ -21,6 +22,7 @@ def main() -> int:
         return 1
     print(f"instruction byte cap: {total}/{LIMIT} bytes")
     return 0
+
 
 if __name__ == "__main__":
     raise SystemExit(main())

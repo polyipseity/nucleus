@@ -540,8 +540,8 @@ def _merged(existing: JSON, incoming: JSON) -> list[JSON]:
     """
     if not isinstance(existing, list) or not isinstance(incoming, list):
         raise _MergeError("both chatLanguageModels documents must be JSON arrays")
-    merged = list(existing)
-    for item in incoming:
+    merged = list(cast("list[JSON]", existing))
+    for item in cast("list[JSON]", incoming):
         name = _name(item)
         index = _index_of(merged, name)
         if index is None:

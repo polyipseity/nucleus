@@ -160,14 +160,14 @@ def wifi_mac_randomization(*, enabled: bool) -> tuple[str, ...]:
             continue
         parameters = f"{path}\\Parameters"
         _registry_make(parameters)
-        if _registry_value(parameters, _RANDOMIZATION) != target:
-            if not _registry_set(parameters, _RANDOMIZATION, target):
-                _emit(
-                    f"failed to set RandomizationEnabled on interface {guid} "
-                    f"({labelled})",
-                    Level.WARNING,
-                )
-                continue
+        if _registry_value(parameters, _RANDOMIZATION) != target and not _registry_set(
+            parameters, _RANDOMIZATION, target
+        ):
+            _emit(
+                f"failed to set RandomizationEnabled on interface {guid} ({labelled})",
+                Level.WARNING,
+            )
+            continue
         _emit(f"randomization on '{labelled}' ({guid}) {action}d.")
         touched.append(labelled)
     if not touched:
@@ -219,7 +219,7 @@ def _admin_address(services_json: Path) -> str:
 def _object(value: JSON) -> Mapping[str, JSON]:
     """Return ``value`` as an object, or an empty one when it is not."""
     if not isinstance(value, dict):
-        return {}
+        return dict[str, JSON]()
     # WHY: narrowing a ``Mapping`` drops its key and value arguments, which
     # ``JSON`` itself declares.
     return cast("Mapping[str, JSON]", value)
@@ -334,7 +334,7 @@ def _scheme_of(stdout: str) -> str:
         raise RuntimeError(
             f"Failed to parse active power scheme GUID from output: {stdout.strip()}"
         )
-    return match.group(1)
+    return cast("str", match.group(1))
 
 
 def _is_wireless(name: str | int | None, description: str | int | None) -> bool:

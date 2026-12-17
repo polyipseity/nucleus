@@ -200,7 +200,7 @@ def convert_to_sanitized_text(text: str | None) -> str:
     ``None`` and an empty string answer ``''``, as the original emitted nothing
     for either. Tabs, newlines, printable ASCII, and the Latin-1 range survive.
     """
-    if not text:
+    if not bool(text):
         return ""
     sanitized = _ANSI.sub("", text)
     sanitized = _OSC.sub("", sanitized)

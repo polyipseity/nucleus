@@ -188,8 +188,10 @@ def test_activation_resolution_reports_a_two_character_command(
     scanned = repo_policy_grep._activation_tool_resolution(context, paths)
 
     assert _messages(scanned) == (
-        "src/scripts/configs/probe.sh:2: bare external command 'ip' not resolved "
-        "via store-path arg or PATH prepend",
+        (
+            "src/scripts/configs/probe.sh:2: bare external command 'ip' not resolved "
+            "via store-path arg or PATH prepend"
+        ),
     )
 
 
@@ -232,8 +234,10 @@ def test_activation_resolution_resets_the_case_state_between_files(
     scanned = repo_policy_grep._activation_tool_resolution(context, paths)
 
     assert _messages(scanned) == (
-        "src/scripts/configs/probe.sh:2: bare external command 'ip' not resolved "
-        "via store-path arg or PATH prepend",
+        (
+            "src/scripts/configs/probe.sh:2: bare external command 'ip' not resolved "
+            "via store-path arg or PATH prepend"
+        ),
     )
 
 
@@ -252,8 +256,10 @@ def test_activation_resolution_survives_a_one_line_case(
     scanned = repo_policy_grep._activation_tool_resolution(context, paths)
 
     assert _messages(scanned) == (
-        "src/scripts/configs/probe.sh:3: bare external command 'ip' not resolved "
-        "via store-path arg or PATH prepend",
+        (
+            "src/scripts/configs/probe.sh:3: bare external command 'ip' not resolved "
+            "via store-path arg or PATH prepend"
+        ),
     )
 
 
@@ -538,10 +544,14 @@ def test_cloud_mount_reports_a_backend_name_and_a_missing_declaration(
     scanned = repo_policy_grep._cloud_mount_invariants(context, paths)
 
     assert _messages(scanned) == (
-        "src/nucleus_svc/daemons.py contains OS-specific FUSE/backend "
-        "names (invariant violation: macfuse|fskit|WinFsp|fuse3|fuse-t)",
-        "no fuse-t declaration in src/hosts/MacBook/homebrew.nix; macOS cloud "
-        "mounts need the cask",
+        (
+            "src/nucleus_svc/daemons.py contains OS-specific FUSE/backend "
+            "names (invariant violation: macfuse|fskit|WinFsp|fuse3|fuse-t)"
+        ),
+        (
+            "no fuse-t declaration in src/hosts/MacBook/homebrew.nix; macOS cloud "
+            "mounts need the cask"
+        ),
     )
 
 
@@ -558,8 +568,10 @@ def test_cloud_mount_reports_an_install_site(tmp_path: Path) -> None:
     scanned = repo_policy_grep._cloud_mount_invariants(context, paths)
 
     assert _messages(scanned) == (
-        "found 1 FUSE-library install call sites; the mount path must install "
-        "none (the cask is Nix-managed)",
+        (
+            "found 1 FUSE-library install call sites; the mount path must install "
+            "none (the cask is Nix-managed)"
+        ),
     )
 
 
@@ -589,8 +601,10 @@ def test_supervision_reports_a_second_threshold_definition(tmp_path: Path) -> No
     scanned = repo_policy_grep._service_supervision_invariants(context, paths)
 
     assert _messages(scanned) == (
-        "src/nucleus_svc/health.py defines _LOOP_RESTARTS 2 "
-        "times; loop thresholds must have exactly one source",
+        (
+            "src/nucleus_svc/health.py defines _LOOP_RESTARTS 2 "
+            "times; loop thresholds must have exactly one source"
+        ),
     )
 
 
@@ -607,8 +621,10 @@ def test_supervision_reports_an_outside_threshold_reference(tmp_path: Path) -> N
     scanned = repo_policy_grep._service_supervision_invariants(context, paths)
 
     assert _messages(scanned) == (
-        "the loop thresholds are referenced outside "
-        "src/nucleus_svc/health.py; they have one definition and one owner",
+        (
+            "the loop thresholds are referenced outside "
+            "src/nucleus_svc/health.py; they have one definition and one owner"
+        ),
     )
 
 
@@ -625,10 +641,14 @@ def test_supervision_reports_a_per_service_loop_field(tmp_path: Path) -> None:
     scanned = repo_policy_grep._service_supervision_invariants(context, paths)
 
     assert _messages(scanned) == (
-        "src/modules/services.json declares a per-service loop/throttle/exempt "
-        "field: probe: loopLimit",
-        "loop protection is uniform for every service; it must not become a "
-        "per-service field",
+        (
+            "src/modules/services.json declares a per-service loop/throttle/exempt "
+            "field: probe: loopLimit"
+        ),
+        (
+            "loop protection is uniform for every service; it must not become a "
+            "per-service field"
+        ),
     )
 
 
@@ -640,8 +660,10 @@ def test_supervision_reports_invalid_registry_json(tmp_path: Path) -> None:
     scanned = repo_policy_grep._service_supervision_invariants(context, paths)
 
     assert _messages(scanned) == (
-        "src/modules/services.json is not valid JSON; cannot verify the "
-        "loop-policy invariants",
+        (
+            "src/modules/services.json is not valid JSON; cannot verify the "
+            "loop-policy invariants"
+        ),
     )
 
 
@@ -657,9 +679,11 @@ def test_supervision_reports_sleep_in_the_setup_script(tmp_path: Path) -> None:
     scanned = repo_policy_grep._service_supervision_invariants(context, paths)
 
     assert _messages(scanned) == (
-        "src/nucleus_cloud/directories.py sleeps; retry/backoff is "
-        "owned by the platform manager (launchd KeepAlive, systemd "
-        "Restart=always, the Windows task loop)",
+        (
+            "src/nucleus_cloud/directories.py sleeps; retry/backoff is "
+            "owned by the platform manager (launchd KeepAlive, systemd "
+            "Restart=always, the Windows task loop)"
+        ),
     )
 
 

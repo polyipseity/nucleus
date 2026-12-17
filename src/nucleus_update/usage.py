@@ -9,7 +9,7 @@ caller mistake repeats it on stderr.
 import sys
 
 """Public API of this module."""
-__all__ = ("TEXT", "LOCKFILE_TEXT", "write_lockfile", "write_update")
+__all__ = ("LOCKFILE_TEXT", "TEXT", "write_lockfile", "write_update")
 
 """The usage text, exactly as ``scripts/update.sh --help`` printed it."""
 TEXT = """usage: nucleus update update|lockfile [options]

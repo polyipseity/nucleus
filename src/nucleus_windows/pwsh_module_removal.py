@@ -641,13 +641,13 @@ def _documents_folder() -> str:
     """
     if sys.platform != "win32":
         return ""
-    windll = getattr(ctypes, "windll")
+    windll = ctypes.windll  # ty: ignore[possibly-missing-attribute] - Windows-only ctypes attribute
     buffer = ctypes.create_unicode_buffer(_MAX_PATH)
     try:
         windll.shell32.SHGetFolderPathW(None, _CSIDL_MYDOCUMENTS, None, 0, buffer)
     except OSError:
         return ""
-    return buffer.value
+    return cast("str", buffer.value)
 
 
 def _power_shell_edition() -> str:

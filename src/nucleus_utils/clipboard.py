@@ -52,7 +52,7 @@ def copy(text: str, *, environ: dict[str, str]) -> None:
     """Copy ``text``, raising ``ClipboardError`` when no backend can take it."""
     argv = backend(environ)
     try:
-        completed = subprocess.run(  # noqa: S603 # WHY: argv comes from the fixed backend table.
+        completed = subprocess.run(  # WHY: argv comes from the fixed backend table.
             argv,
             input=text,
             text=True,

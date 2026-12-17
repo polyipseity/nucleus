@@ -333,7 +333,7 @@ def _identifier(body: JSON) -> str:
 def as_object(value: JSON) -> Mapping[str, JSON]:
     """Return ``value`` as an object, or an empty one when it is not."""
     if not isinstance(value, dict):
-        return {}
+        return dict[str, JSON]()
     # WHY: narrowing a ``Mapping`` drops its key and value arguments, which
     # ``JSON`` itself declares.
     return cast("Mapping[str, JSON]", value)
@@ -348,9 +348,7 @@ def call(
     body: Mapping[str, JSON] | None = None,
 ) -> Reply:
     """Make one API call, reporting an unreachable server as status 0."""
-    request = urllib.request.Request(  # noqa: S310
-        f"{server.base_url}{path}", method=method
-    )
+    request = urllib.request.Request(f"{server.base_url}{path}", method=method)
     request.add_header(
         "Authorization",
         f"{server.authorization}, Token={token}" if token else server.authorization,
@@ -360,7 +358,7 @@ def call(
         request.add_header("Content-Type", "application/json")
         payload = json.dumps(body).encode()
     try:
-        with urllib.request.urlopen(  # noqa: S310
+        with urllib.request.urlopen(
             request, data=payload, timeout=_TIMEOUT
         ) as response:
             return Reply(status=response.status, body=_decode(response.read()))

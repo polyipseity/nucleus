@@ -8,6 +8,7 @@ import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import override
 
 """Public API of this module."""
 __all__ = ("CommandFailed", "Completed", "end_tree", "executable", "run")
@@ -48,10 +49,12 @@ class CommandFailed(Exception):
         """
         super().__init__(self.__str__())
 
+    @override
     def __reduce__(self) -> tuple[type[CommandFailed], tuple[Completed]]:
         """Reconstruct from ``completed``, since ``args`` holds only the message."""
         return (type(self), (self.completed,))
 
+    @override
     def __str__(self) -> str:
         """Name the executed program and its exit status."""
         argv0 = self.completed.argv[0]

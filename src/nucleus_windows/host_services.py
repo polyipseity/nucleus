@@ -18,8 +18,8 @@ from nucleus.core import jsonio, process
 
 """Public API of this module."""
 __all__ = (
-    "HostServiceError",
     "SERVICE_TYPES",
+    "HostServiceError",
     "action",
     "autostart_command",
     "status",

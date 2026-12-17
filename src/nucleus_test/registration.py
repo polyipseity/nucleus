@@ -150,7 +150,7 @@ def machine_key_path() -> Path:
     The override wins, and an empty value is ignored rather than read as a path.
     """
     override = os.environ.get(_MACHINE_KEY_ENV)
-    if override and current_host() is not Host.WINDOWS:
+    if bool(override) and current_host() is not Host.WINDOWS:
         return Path(override)
     return roots.defaults(current_host()).system / _MACHINE_KEY
 

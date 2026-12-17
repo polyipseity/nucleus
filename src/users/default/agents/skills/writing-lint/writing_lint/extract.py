@@ -141,11 +141,11 @@ def python_prose_lines(text: str) -> list[int]:
         for token in tokenize.generate_tokens(io.StringIO(text).readline):
             if token.type == tokenize.COMMENT:
                 marked.update(range(token.start[0], token.end[0] + 1))
-    except (IndentationError, SyntaxError, tokenize.TokenError):
+    except IndentationError, SyntaxError, tokenize.TokenError:
         pass
     try:
         tree = ast.parse(text)
-    except (SyntaxError, ValueError):
+    except SyntaxError, ValueError:
         tree = None
     if tree is not None:
         for node in ast.walk(tree):

@@ -169,8 +169,10 @@ def test_the_enable_pass_enables_a_scheduled_task(
 
     assert enable_managed_service_set(path, "Windows") == ("camilla",)
     assert scripts == [
-        "Enable-ScheduledTask -TaskPath '\\' "
-        "-TaskName 'NucleusCamillaDSP' -ErrorAction Stop"
+        (
+            "Enable-ScheduledTask -TaskPath '\\' "
+            "-TaskName 'NucleusCamillaDSP' -ErrorAction Stop"
+        )
     ]
 
 

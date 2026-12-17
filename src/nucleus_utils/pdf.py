@@ -120,7 +120,7 @@ def _mime(raw: str) -> str:
 def _prepare_scratch() -> None:
     """Point ``TMPDIR`` at a writable directory and create it."""
     tmpdir = os.environ.get("TMPDIR")
-    if not tmpdir:
+    if not bool(tmpdir):
         tmpdir = str(Path.home().joinpath(*_CACHE_DIR))
     os.environ["TMPDIR"] = tmpdir
     fs.ensure_dir(Path(tmpdir))

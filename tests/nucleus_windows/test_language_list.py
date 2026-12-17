@@ -3,7 +3,7 @@
 import pytest
 
 from nucleus.core import process
-from nucleus_windows import language_list
+from nucleus_windows import language_list, service_entries
 
 """Public API of this module."""
 __all__: tuple[str, ...] = ()
@@ -103,3 +103,14 @@ def test_parse_refuses_an_entry_without_a_tag():
     """A malformed answer never reads as an empty list."""
     with pytest.raises(ValueError, match="carries no LanguageTag"):
         language_list.parse({"InputMethodTips": []})
+
+
+def test_language_list_main_reports_a_malformed_entry(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A non-object language entry fails as exit 1, not a TypeError."""
+    monkeypatch.setattr(
+        language_list, "_powershell", lambda _script: _completed(True, "[1]")
+    )
+    assert service_entries.language_list_main(["--enabled", "true"]) == 1
+    assert "language entry is not an object" in capsys.readouterr().err

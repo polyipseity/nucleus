@@ -184,7 +184,8 @@ def _document(registry_path: Path) -> Mapping[str, JSON]:
     """Read the registry document; a document that is not an object filters to nothing."""
     # WHY: the original enumerated `$RegistryRaw.Keys`, and PowerShell enumerates
     # `$null` zero times, so a non-object registry produced no entries at all.
-    return _object(jsonio.read(registry_path)) or {}
+    document = _object(jsonio.read(registry_path))
+    return document if document is not None else dict[str, JSON]()
 
 
 def _host_service_entries(
@@ -300,7 +301,7 @@ def _repair_row(row: _Row, target: str) -> None:
     if svc_type == _SCHEDULED_TASK_TYPE:
         path, name = _split_target(_text(host_entry.get("taskPath")))
         enabled = _task_enabled(path, name)
-        if enabled:
+        if bool(enabled):
             return
         _enable_scheduled_task(path, name)
         return

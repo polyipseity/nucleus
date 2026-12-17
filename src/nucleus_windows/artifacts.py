@@ -21,9 +21,9 @@ from nucleus.core import jsonio
 
 """Public API of this module."""
 __all__ = (
+    "SECTIONS",
     "Artifact",
     "ArtifactError",
-    "SECTIONS",
     "converge",
     "sri_hash",
 )

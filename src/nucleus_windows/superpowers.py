@@ -163,7 +163,7 @@ def _environ(environ: Mapping[str, str] | None) -> Mapping[str, str]:
 def _home(environ: Mapping[str, str] | None) -> Path:
     """Return the profile directory the two link paths hang below."""
     profile = _environ(environ).get("HOME") or _environ(environ).get("USERPROFILE")
-    if not profile:
+    if not bool(profile):
         raise SuperpowersError(
             "neither HOME nor USERPROFILE names the profile directory"
         )

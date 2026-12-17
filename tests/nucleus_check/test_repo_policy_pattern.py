@@ -276,9 +276,11 @@ def test_activation_naming_reports_a_kebab_case_name_and_stays_quiet_on_camel(
     )
 
     assert [finding.message for finding in scanned.report.findings] == [
-        "activation name 'bad-name' at src/modules/bad.nix:1 is not "
-        "lowerCamelCase; kebab-case names are reserved for external and upstream "
-        "entries (see .agents/instructions/activation-scripts.instructions.md)"
+        (
+            "activation name 'bad-name' at src/modules/bad.nix:1 is not "
+            "lowerCamelCase; kebab-case names are reserved for external and upstream "
+            "entries (see .agents/instructions/activation-scripts.instructions.md)"
+        )
     ]
 
 
@@ -297,9 +299,11 @@ def test_activation_naming_reports_a_macos_only_name_without_the_prefix(
     )
 
     assert [finding.message for finding in scanned.report.findings] == [
-        "macOS-only activation name 'controlThing' at "
-        "src/platforms/macOS/default.nix:1 lacks the lowerCamelCase macos prefix "
-        "(see .agents/instructions/activation-scripts.instructions.md)"
+        (
+            "macOS-only activation name 'controlThing' at "
+            "src/platforms/macOS/default.nix:1 lacks the lowerCamelCase macos prefix "
+            "(see .agents/instructions/activation-scripts.instructions.md)"
+        )
     ]
 
 
@@ -364,8 +368,10 @@ def test_logging_format_a_mention_in_prose_is_not_the_guard(tmp_path: Path) -> N
     scanned = repo_policy_pattern._logging_format(_tree(tmp_path), True, ())
 
     assert [finding.message for finding in scanned.report.findings] == [
-        f"{repo_policy_pattern._PYTHON_COLOR_HELPER} does not read NO_COLOR "
-        "(logging-format self-check)"
+        (
+            f"{repo_policy_pattern._PYTHON_COLOR_HELPER} does not read NO_COLOR "
+            "(logging-format self-check)"
+        )
     ]
 
 
@@ -441,11 +447,15 @@ def test_nix_file_structure_reports_both_layout_violations(tmp_path: Path) -> No
     )
 
     assert [finding.message for finding in scanned.report.findings] == [
-        "nix file structure: 'src/testmod.nix' exists alongside directory "
-        "'src/testmod/' — move to 'src/testmod/default.nix' "
-        "(nix-authoring.instructions.md)",
-        "nix file structure: 'src/mymod/mymod.nix' has same name as parent "
-        "directory — rename to 'default.nix' (nix-authoring.instructions.md)",
+        (
+            "nix file structure: 'src/testmod.nix' exists alongside directory "
+            "'src/testmod/' — move to 'src/testmod/default.nix' "
+            "(nix-authoring.instructions.md)"
+        ),
+        (
+            "nix file structure: 'src/mymod/mymod.nix' has same name as parent "
+            "directory — rename to 'default.nix' (nix-authoring.instructions.md)"
+        ),
     ]
 
 
@@ -468,16 +478,24 @@ def test_log_capture_pair_reports_discard_then_merge_then_a_lone_stream(
 
     messages = [finding.message for finding in scanned.report.findings]
     assert messages == [
-        "log capture pair: 'src/service.nix:2:StandardOutPath = \"/dev/null\";' "
-        "discards a stream to /dev/null; capture stdout.log and stderr.log "
-        "instead (output-handling.instructions.md)",
-        "log capture pair: 'src/service.nix:3:StandardErrorPath = "
-        '"/dev/null";\' discards a stream to /dev/null; capture stdout.log and '
-        "stderr.log instead (output-handling.instructions.md)",
-        "log capture pair: 'src/service.nix:1:merged = \"*>>\" + out;' merges "
-        "stdout and stderr; use 1>> and 2>> into stdout.log and stderr.log",
-        "log capture pair: 'src/lone.nix' declares only one of "
-        "StandardOutPath/StandardErrorPath; declare both or neither",
+        (
+            "log capture pair: 'src/service.nix:2:StandardOutPath = \"/dev/null\";' "
+            "discards a stream to /dev/null; capture stdout.log and stderr.log "
+            "instead (output-handling.instructions.md)"
+        ),
+        (
+            "log capture pair: 'src/service.nix:3:StandardErrorPath = "
+            '"/dev/null";\' discards a stream to /dev/null; capture stdout.log and '
+            "stderr.log instead (output-handling.instructions.md)"
+        ),
+        (
+            "log capture pair: 'src/service.nix:1:merged = \"*>>\" + out;' merges "
+            "stdout and stderr; use 1>> and 2>> into stdout.log and stderr.log"
+        ),
+        (
+            "log capture pair: 'src/lone.nix' declares only one of "
+            "StandardOutPath/StandardErrorPath; declare both or neither"
+        ),
     ]
 
 
@@ -516,12 +534,18 @@ def test_prompt_template_contract_reports_a_missing_slot_and_a_vscode_variable(
     )
 
     assert [finding.message for finding in scanned.report.findings] == [
-        ".agents/prompts/plain.prompt.md: no argument slot; text typed after the "
-        "command is discarded",
-        ".agents/prompts/vscode.prompt.md: VS Code ${input:...} cannot expand; "
-        "use $1, $@, or ${N:-default}",
-        ".agents/prompts/vscode.prompt.md: no argument slot; text typed after the "
-        "command is discarded",
+        (
+            ".agents/prompts/plain.prompt.md: no argument slot; text typed after the "
+            "command is discarded"
+        ),
+        (
+            ".agents/prompts/vscode.prompt.md: VS Code ${input:...} cannot expand; "
+            "use $1, $@, or ${N:-default}"
+        ),
+        (
+            ".agents/prompts/vscode.prompt.md: no argument slot; text typed after the "
+            "command is discarded"
+        ),
     ]
 
 
@@ -560,8 +584,10 @@ def test_prompt_template_contract_reports_an_unbalanced_child_prompt_block(
     )
 
     assert [finding.message for finding in scanned.report.findings] == [
-        "src/users/default/agents/instructions/standing-orders.instructions.md: "
-        "child-prompt-block markers are unbalanced"
+        (
+            "src/users/default/agents/instructions/standing-orders.instructions.md: "
+            "child-prompt-block markers are unbalanced"
+        )
     ]
     assert scanned.report.findings[0].path == (
         "src/users/default/agents/instructions/standing-orders.instructions.md"
@@ -579,8 +605,10 @@ def test_prompt_template_contract_scans_the_user_prompts_directory(
     scanned = repo_policy_pattern._prompt_template_contract(_tree(tmp_path), False, ())
 
     assert [finding.message for finding in scanned.report.findings] == [
-        "src/users/default/agents/prompts/two.prompt.md: no argument slot; text "
-        "typed after the command is discarded"
+        (
+            "src/users/default/agents/prompts/two.prompt.md: no argument slot; text "
+            "typed after the command is discarded"
+        )
     ]
 
 
@@ -598,8 +626,10 @@ def test_prompt_template_contract_needs_a_template_in_a_whole_tree_run(
     scanned = repo_policy_pattern._prompt_template_contract(_tree(tmp_path), False, ())
 
     assert [finding.message for finding in scanned.report.findings] == [
-        "no prompt templates found under .agents/prompts or "
-        "src/users/default/agents/prompts"
+        (
+            "no prompt templates found under .agents/prompts or "
+            "src/users/default/agents/prompts"
+        )
     ]
     assert scanned.report.findings[0].path == ".agents/prompts"
 
@@ -613,8 +643,10 @@ def test_python_interpreter_policy_reports_a_python3_shebang(tmp_path: Path) -> 
     )
 
     assert [finding.message for finding in scanned.report.findings] == [
-        "python interpreter policy: 'src/probe:1' uses a python3 shebang; use "
-        "'#!/usr/bin/env python'"
+        (
+            "python interpreter policy: 'src/probe:1' uses a python3 shebang; use "
+            "'#!/usr/bin/env python'"
+        )
     ]
 
 
@@ -643,11 +675,15 @@ def test_python_interpreter_policy_scans_a_non_env_shebang(tmp_path: Path) -> No
     )
 
     assert [finding.message for finding in scanned.report.findings] == [
-        "python interpreter policy: 'src/probe:1' uses a python3 shebang; use "
-        "'#!/usr/bin/env python'",
-        "python interpreter policy: 'src/probe:2' imports annotations from "
-        "__future__ without a '# WHY:' reason; remove the import or name the "
-        "forward reference",
+        (
+            "python interpreter policy: 'src/probe:1' uses a python3 shebang; use "
+            "'#!/usr/bin/env python'"
+        ),
+        (
+            "python interpreter policy: 'src/probe:2' imports annotations from "
+            "__future__ without a '# WHY:' reason; remove the import or name the "
+            "forward reference"
+        ),
     ]
 
 
@@ -677,10 +713,14 @@ def test_python_interpreter_policy_reports_a_python3_invocation(
     )
 
     assert [finding.message for finding in scanned.report.findings] == [
-        "python interpreter policy: 'src/scripts/probe.sh:6' uses a python3 "
-        "invocation; use 'python'",
-        "python interpreter policy: 'src/scripts/probe.sh:7' uses a python3 "
-        "invocation; use 'python'",
+        (
+            "python interpreter policy: 'src/scripts/probe.sh:6' uses a python3 "
+            "invocation; use 'python'"
+        ),
+        (
+            "python interpreter policy: 'src/scripts/probe.sh:7' uses a python3 "
+            "invocation; use 'python'"
+        ),
     ]
 
 
@@ -777,9 +817,11 @@ def test_instruction_skill_scope_reads_only_the_top_level_instructions(
     scanned = repo_policy_pattern._instruction_skill_scope(_tree(tmp_path), False, ())
 
     assert [finding.message for finding in scanned.report.findings] == [
-        "instruction skill scope: '.agents/instructions/top.instructions.md:1' "
-        "references src/users/default/agents/skills/; use .agents/skills/ instead "
-        "(agents-and-skills.instructions.md)"
+        (
+            "instruction skill scope: '.agents/instructions/top.instructions.md:1' "
+            "references src/users/default/agents/skills/; use .agents/skills/ instead "
+            "(agents-and-skills.instructions.md)"
+        )
     ]
 
 
@@ -798,9 +840,11 @@ def test_curl_provisioning_reports_a_fetch_command_but_not_a_comment(
     )
 
     assert [finding.message for finding in scanned.report.findings] == [
-        "curl provisioning: 'src/scripts/agents/fetch.sh:2' invokes curl in "
-        "src/scripts/agents/; use pkgs.fetchurl with a pinned SRI hash in "
-        "src/lockfiles/lockfile.json (nix-authoring.instructions.md)"
+        (
+            "curl provisioning: 'src/scripts/agents/fetch.sh:2' invokes curl in "
+            "src/scripts/agents/; use pkgs.fetchurl with a pinned SRI hash in "
+            "src/lockfiles/lockfile.json (nix-authoring.instructions.md)"
+        )
     ]
 
 
@@ -819,8 +863,10 @@ def test_yaml_extension_reports_repo_owned_yaml_and_exempts_sops_and_why(
     )
 
     assert [finding.message for finding in scanned.report.findings] == [
-        "yaml extension policy: 'src/plain.yaml' is repo-owned .yaml; rename to "
-        ".yml or add a # WHY: exception comment"
+        (
+            "yaml extension policy: 'src/plain.yaml' is repo-owned .yaml; rename to "
+            ".yml or add a # WHY: exception comment"
+        )
     ]
 
 
@@ -840,8 +886,10 @@ def test_yaml_extension_reports_only_the_yaml_files_git_tracks(
     tracked = repo_policy_pattern._yaml_extension(_tree(tmp_path), False, ())
 
     assert [finding.message for finding in tracked.report.findings] == [
-        "yaml extension policy: 'bad.yaml' is repo-owned .yaml; rename to "
-        ".yml or add a # WHY: exception comment"
+        (
+            "yaml extension policy: 'bad.yaml' is repo-owned .yaml; rename to "
+            ".yml or add a # WHY: exception comment"
+        )
     ]
 
 
@@ -864,8 +912,12 @@ def test_fixture_shape_reports_an_assignment_name_and_an_absolute_home(
     )
 
     assert [finding.message for finding in scanned.report.findings] == [
-        "tests/fixtures/probe=one.txt: fixture name contains '=', which awk reads "
-        "as a variable assignment; generate it at runtime instead",
-        "tests/fixtures/home.txt: fixture contains an absolute home path; store a "
-        "repo-relative form",
+        (
+            "tests/fixtures/probe=one.txt: fixture name contains '=', which awk reads "
+            "as a variable assignment; generate it at runtime instead"
+        ),
+        (
+            "tests/fixtures/home.txt: fixture contains an absolute home path; store a "
+            "repo-relative form"
+        ),
     ]

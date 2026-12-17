@@ -77,7 +77,7 @@ def _desired(document: str) -> dict[str, Row]:
     """
     try:
         entries = locks.desired_entries(document)
-    except ValueError as error:
+    except (TypeError, ValueError) as error:
         console.error(
             f"could not parse the desired uv tool list: {error}", label=_LABEL
         )
@@ -136,7 +136,7 @@ def _needs_install(
     """
     if name not in recorded:
         return True
-    version, source, rev = locks.pin_fields(locks.pin(document, _SECTION, name))
+    version, _source, rev = locks.pin_fields(locks.pin(document, _SECTION, name))
     pin = version or rev
     return bool(pin) and recorded[name] != pin
 

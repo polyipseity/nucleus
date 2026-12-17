@@ -17,6 +17,9 @@ _REPORTER = Reporter("probe", marker=False)
 """The step context these tests pass, which no body reads."""
 _CONTEXT = None
 
+"""The policy a dispatch uses when the test sets none."""
+_DEFAULT_POLICY = Policy()
+
 
 def _step(
     number: int,
@@ -73,7 +76,7 @@ def _dispatch(
     *,
     explicit: bool = False,
     scoped: bool = False,
-    policy: Policy = Policy(),
+    policy: Policy = _DEFAULT_POLICY,
     codes: dict[int, int] | None = None,
     unmet: Callable[[str], bool] = lambda _token: False,
     verbose_ids: Sequence[str] = (),

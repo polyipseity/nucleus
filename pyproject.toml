@@ -46,15 +46,8 @@ vm = "nucleus_vm"
 repository = "https://github.com/polyipseity/nucleus"
 
 [dependency-groups]
-# WHY the lock, not the manifest, pins these tools: `uv.lock` holds ruff 0.15.7 and
-# ty 0.0.31 because the adopted template tests are clean only under those versions
-# (ruff >= 0.16 enables ~350 more default rules; ty >= 0.0.114 adds rules that fire
-# inside the verbatim template tests). Upgrading either is a deliberate change that
-# also updates the template tests upstream, never a bare `uv lock --upgrade`.
 dev = [
-  # WHY the same pin as scripts/bootstrap.env: step 07 shells out to this validator,
-  # so the dev run and the provisioned host must carry the one engine, not two.
-  "check-jsonschema==0.38.0",
+  "check-jsonschema>=0.38.0",
   "hypothesis>=6.151.0",
   "prek>=0.3.0",
   "pytest>=9.0.0",
@@ -82,10 +75,6 @@ python_files = "test_*.py"
 line-length = 88
 extend-exclude = [
   # self
-  # WHY: trees a later slice deletes (plan S2-S18); drop each line in the commit that removes its owner.
-  "src/modules",
-  "src/scripts",
-  "src/users",
 ]
 
 [tool.ruff.lint]
@@ -94,6 +83,7 @@ extend-exclude = [
 extend-select = ["I", "PLC0415"]
 
 [tool.ty.environment]
+extra-paths = ["src/users/default/agents/skills/writing-lint"]
 python-platform = "all"
 
 [tool.ty.rules]
@@ -106,10 +96,6 @@ exclude = [
   "**/.*",
   ".venv",
   # self
-  # WHY: same not-yet-ported trees as [tool.ruff].extend-exclude.
-  "src/modules",
-  "src/scripts",
-  "src/users",
 ]
 
 [tool.uv]
@@ -120,10 +106,8 @@ package = true
 required-version = ">=0.11.0"
 
 [tool.uv.build-backend]
-# WHY a module-name list: uv_build otherwise derives the module name from the
-# distribution name, which carries the UUID, and would look for
-# src/nucleus_b948a0fa_.../. The list is the only working expression of one
-# distribution over the plan's 14 flat modules.
+# WHY a module-name list: uv_build derives the module name from the UUID distribution
+# name and would look for a UUID-named package instead of the flat modules.
 module-root = "src"
 module-name = [
   "nucleus",

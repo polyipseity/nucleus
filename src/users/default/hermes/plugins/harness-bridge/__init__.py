@@ -1,3 +1,6 @@
+# WHY N999: Hermes requires the plugin directory name to match plugin.yml (harness-bridge).
+# ruff: noqa: N999
+
 """Harness bridge — remote control for the coding harnesses nucleus provisions.
 
 The Hermes gateway already owns the messaging platforms (Telegram, ntfy, …),
@@ -35,7 +38,7 @@ import subprocess
 import time
 import uuid
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 COMMAND_NAME = "harness"
 
@@ -62,7 +65,7 @@ def _nucleus_user_root() -> Path:
         return Path.home() / "Library" / "Application Support" / "nucleus"
     if system == "Windows":
         local_app_data = os.environ.get("LOCALAPPDATA")
-        if local_app_data:
+        if bool(local_app_data):
             return Path(local_app_data) / "nucleus"
         return Path.home() / "AppData" / "Local" / "nucleus"
     return Path.home() / ".local" / "share" / "nucleus"
@@ -84,17 +87,17 @@ def _commands_dir() -> Path:
     return _state_dir() / "commands"
 
 
-def _read_json(path: Path) -> Optional[Dict[str, Any]]:
+def _read_json(path: Path) -> dict[str, Any] | None:
     """Read a JSON object, or None when the file is absent or unreadable."""
     try:
         with path.open(encoding="utf-8") as handle:
             payload = json.load(handle)
-    except (OSError, ValueError):
+    except OSError, ValueError:
         return None
     return payload if isinstance(payload, dict) else None
 
 
-def _write_json(path: Path, payload: Dict[str, Any]) -> None:
+def _write_json(path: Path, payload: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(path.suffix + ".tmp")
     with tmp.open("w", encoding="utf-8") as handle:
@@ -120,9 +123,9 @@ def _decision_reason(decision: str) -> str:
     return reason
 
 
-def _pending_requests() -> List[Dict[str, Any]]:
+def _pending_requests() -> list[dict[str, Any]]:
     """Requests that have no response yet, newest last."""
-    pending: List[Dict[str, Any]] = []
+    pending: list[dict[str, Any]] = []
     if not _requests_dir().is_dir():
         return pending
     for path in sorted(_requests_dir().glob("*.json")):
@@ -136,7 +139,7 @@ def _pending_requests() -> List[Dict[str, Any]]:
     return pending
 
 
-def _describe(request: Dict[str, Any]) -> str:
+def _describe(request: dict[str, Any]) -> str:
     harness = request.get("harness", "?")
     tool = request.get("tool", "?")
     summary = request.get("summary", "")
@@ -149,12 +152,14 @@ def _cmd_status() -> str:
     pending = _pending_requests()
     if not pending:
         return "No pending harness approvals."
-    return "Pending harness approvals:\n" + "\n".join(_describe(item) for item in pending)
+    return "Pending harness approvals:\n" + "\n".join(
+        _describe(item) for item in pending
+    )
 
 
 def _cmd_sessions() -> str:
     """Activity summary per harness, derived from the request store."""
-    seen: Dict[str, Dict[str, Any]] = {}
+    seen: dict[str, dict[str, Any]] = {}
     if _requests_dir().is_dir():
         for path in sorted(_requests_dir().glob("*.json")):
             request = _read_json(path)
@@ -175,7 +180,7 @@ def _cmd_sessions() -> str:
     return "Harness activity:\n" + "\n".join(lines)
 
 
-def _cmd_decide(args: List[str], decision: str) -> str:
+def _cmd_decide(args: list[str], decision: str) -> str:
     if not args:
         return f"Usage: /{COMMAND_NAME} {'approve' if decision == 'allow' else 'deny'} <id>"
     request_id = args[0]
@@ -196,7 +201,7 @@ def _cmd_decide(args: List[str], decision: str) -> str:
     return f"{decision} — {request.get('harness', '?')} {request.get('tool', '?')} ({request_id})"
 
 
-def _cmd_send(args: List[str]) -> str:
+def _cmd_send(args: list[str]) -> str:
     if len(args) < 2:
         return f"Usage: /{COMMAND_NAME} send <harness> <text>"
     harness = args[0].lower()
@@ -218,12 +223,12 @@ def _cmd_send(args: List[str]) -> str:
 PROMPT_LIST_WINDOW = 10
 
 
-def _queued_prompts(harness: str = "hermes") -> List[Dict[str, Any]]:
+def _queued_prompts(harness: str = "hermes") -> list[dict[str, Any]]:
     """Queued bridge prompts for a harness, newest first. Never consumes files."""
     directory = _commands_dir() / harness
     if not directory.is_dir():
         return []
-    prompts: List[Dict[str, Any]] = []
+    prompts: list[dict[str, Any]] = []
     for path in directory.glob("*.json"):
         payload = _read_json(path)
         if payload is None:
@@ -245,12 +250,12 @@ def _queued_prompts(harness: str = "hermes") -> List[Dict[str, Any]]:
     return prompts
 
 
-def _fuzzy_token_score(text: str, token: str) -> Optional[int]:
+def _fuzzy_token_score(text: str, token: str) -> int | None:
     haystack = str(text).lower()
     needle = str(token).lower()
     if needle == "":
         return 0
-    best: Optional[int] = None
+    best: int | None = None
     for start, char in enumerate(haystack):
         if char != needle[0]:
             continue
@@ -272,7 +277,7 @@ def _fuzzy_token_score(text: str, token: str) -> Optional[int]:
     return best
 
 
-def _fuzzy_match_score(text: str, query: str) -> Optional[int]:
+def _fuzzy_match_score(text: str, query: str) -> int | None:
     tokens = [token for token in str(query).lower().strip().split() if token != ""]
     if not tokens:
         return 0
@@ -285,10 +290,12 @@ def _fuzzy_match_score(text: str, query: str) -> Optional[int]:
     return total
 
 
-def filter_prompt_choices(prompts: List[Dict[str, Any]], query: str) -> List[Dict[str, Any]]:
+def filter_prompt_choices(
+    prompts: list[dict[str, Any]], query: str
+) -> list[dict[str, Any]]:
     if query == "":
         return list(prompts)
-    scored: List[tuple[int, int, Dict[str, Any]]] = []
+    scored: list[tuple[int, int, dict[str, Any]]] = []
     for index, prompt in enumerate(prompts):
         score = _fuzzy_match_score(str(prompt.get("text", "")), query)
         if score is not None:
@@ -297,9 +304,11 @@ def filter_prompt_choices(prompts: List[Dict[str, Any]], query: str) -> List[Dic
     return [entry[2] for entry in scored]
 
 
-def _format_prompts(prompts: List[Dict[str, Any]]) -> str:
+def _format_prompts(prompts: list[dict[str, Any]]) -> str:
     shown = prompts[:PROMPT_LIST_WINDOW]
-    lines = [f"{index}. queued · {item['text']}" for index, item in enumerate(shown, start=1)]
+    lines = [
+        f"{index}. queued · {item['text']}" for index, item in enumerate(shown, start=1)
+    ]
     if not lines:
         lines.append("No queued prompts.")
     remaining = len(prompts) - len(shown)
@@ -322,14 +331,14 @@ def _copy_to_clipboard(text: str) -> bool:
             stderr=subprocess.DEVNULL,
         )
         return True
-    except (OSError, subprocess.SubprocessError):
+    except OSError, subprocess.SubprocessError:
         return False
 
 
-def _cmd_prompts(args: List[str]) -> str:
+def _cmd_prompts(args: list[str]) -> str:
     all_prompts = _queued_prompts("hermes")
     filter_query = ""
-    index_arg: Optional[str] = None
+    index_arg: str | None = None
     if args:
         if args[0].lower() == "filter":
             filter_query = " ".join(args[1:]).strip()
@@ -347,7 +356,9 @@ def _cmd_prompts(args: List[str]) -> str:
         return f'Invalid index "{raw}". Enter a number from 1 to {len(prompts) or 1}.'
     index = int(raw)
     if index < 1 or index > len(prompts):
-        return f"Index {index} out of range. Enter a number from 1 to {len(prompts) or 1}."
+        return (
+            f"Index {index} out of range. Enter a number from 1 to {len(prompts) or 1}."
+        )
     choice = prompts[index - 1]
     if _copy_to_clipboard(choice["text"]):
         return f"Copied queued prompt to clipboard. ({choice['text']})"
@@ -360,20 +371,27 @@ def _record_sandbox_context_best_effort() -> None:
     handling."""
     try:
         subprocess.run(
-            ["nucleus-utils", "harness", "report-sandbox", "hermes", "--format", "check"],
+            [
+                "nucleus-utils",
+                "harness",
+                "report-sandbox",
+                "hermes",
+                "--format",
+                "check",
+            ],
             check=False,
             timeout=5,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
-    except (OSError, subprocess.SubprocessError):
+    except OSError, subprocess.SubprocessError:
         pass
 
 
 def _handle_command(raw_args: str) -> str:
     """Dispatch one /harness invocation. Never raises: the gateway shows the text."""
     _record_sandbox_context_best_effort()
-    args = (raw_args or "").split()
+    args: list[str] = raw_args.split()
     if not args:
         return _HELP_TEXT
     subcommand = args[0].lower()

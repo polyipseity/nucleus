@@ -34,7 +34,7 @@ _LABELED = [
 ]
 
 """An empty replica document."""
-_NO_REPLICAS: Sequence[Mapping[str, object]] = []
+_NO_REPLICAS: tuple[Mapping[str, object], ...] = ()
 
 """The command every probe answers through, standing in for ``nucleus-svc``."""
 _SVC = ("nucleus-svc",)

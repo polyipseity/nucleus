@@ -191,7 +191,7 @@ def _text(node: _Node, key: str, default: str = "") -> str:
     if value is None:
         return default
     if not isinstance(value, str):
-        raise ValueError(f"field {key!r} must be a string, got {type(value).__name__}")
+        raise TypeError(f"field {key!r} must be a string, got {type(value).__name__}")
     return value if value else default
 
 
@@ -219,7 +219,7 @@ def _choices(node: _Node) -> str:
     if raw is None:
         return ""
     if not isinstance(raw, list):
-        raise ValueError("field 'choices' must be a list")
+        raise TypeError("field 'choices' must be a list")
     return " ".join(choice for choice in raw if isinstance(choice, str))
 
 
@@ -229,7 +229,7 @@ def _subcommands(node: _Node) -> list[_Node]:
     if raw is None:
         return []
     if not isinstance(raw, list):
-        raise ValueError("field 'subcommands' must be a list")
+        raise TypeError("field 'subcommands' must be a list")
     return _objects(raw)
 
 
@@ -239,7 +239,7 @@ def _positionals(node: _Node) -> list[_Node]:
     if raw is None:
         return []
     if not isinstance(raw, list):
-        raise ValueError("field 'positionals' must be a list")
+        raise TypeError("field 'positionals' must be a list")
     return _objects(raw)
 
 
@@ -599,7 +599,7 @@ def read_commands(root: Path) -> tuple[str, ...]:
         raise ValueError(f"nucleus command manifest not found: {source}")
     document = json.loads(source.read_text(encoding="utf-8"))
     if not isinstance(document, dict):
-        raise ValueError(f"{source}: expected a JSON object")
+        raise TypeError(f"{source}: expected a JSON object")
     commands = document.get("commands")
     if not isinstance(commands, list) or not commands:
         raise ValueError(f"{source}: 'commands' must be a non-empty list")
@@ -613,10 +613,10 @@ def read_spec(root: Path) -> dict[str, _Node]:
         return {}
     document = json.loads(source.read_text(encoding="utf-8"))
     if not isinstance(document, dict):
-        raise ValueError(f"{source}: expected a JSON object")
+        raise TypeError(f"{source}: expected a JSON object")
     apps = document.get("apps")
     if not isinstance(apps, list):
-        raise ValueError(f"{source}: 'apps' must be a list")
+        raise TypeError(f"{source}: 'apps' must be a list")
     entries: dict[str, _Node] = {}
     for app in apps:
         if not isinstance(app, dict):

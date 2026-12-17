@@ -106,18 +106,18 @@ def run(arguments: Sequence[str]) -> int:
             )
     console.say("all credentials valid.")
 
-    if "GoogleDrive:" in _listed_remotes(environment):
-        if (
-            _config_value("GoogleDrive", "acknowledge_abuse", environment, "false")
-            != "true"
-        ):
-            if _rclone(
-                ("config", "update", "GoogleDrive", "acknowledge_abuse", "true"),
-                environment,
-            ).ok:
-                console.say("enabled acknowledge_abuse on GoogleDrive")
-            else:
-                console.warn("failed to enable acknowledge_abuse on GoogleDrive")
+    if (
+        "GoogleDrive:" in _listed_remotes(environment)
+        and _config_value("GoogleDrive", "acknowledge_abuse", environment, "false")
+        != "true"
+    ):
+        if _rclone(
+            ("config", "update", "GoogleDrive", "acknowledge_abuse", "true"),
+            environment,
+        ).ok:
+            console.say("enabled acknowledge_abuse on GoogleDrive")
+        else:
+            console.warn("failed to enable acknowledge_abuse on GoogleDrive")
 
     if document:
         _sync_descriptions(document, environment)
@@ -132,7 +132,7 @@ def run(arguments: Sequence[str]) -> int:
 def _users_document(root: Path) -> Mapping[str, jsonio.JSON]:
     """Return the user registry, or an empty one when the checkout declares no users."""
     if not (root / "src" / "users").is_dir():
-        return {}
+        return dict[str, jsonio.JSON]()
     return registry.load(root)
 
 

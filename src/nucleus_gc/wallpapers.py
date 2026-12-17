@@ -32,11 +32,10 @@ def stale(root: Path) -> None:
         if candidate.name.startswith(".") or candidate.suffix == ".xml":
             continue
         if candidate.is_symlink():
-            if not _resolves(root, user, _DECRYPTED, candidate.name):
-                if not deletion.remove(candidate):
-                    console.warn(
-                        f"failed to remove stale wallpaper symlink '{candidate}'"
-                    )
+            if not _resolves(root, user, _DECRYPTED, candidate.name) and not (
+                deletion.remove(candidate)
+            ):
+                console.warn(f"failed to remove stale wallpaper symlink '{candidate}'")
             continue
         if not candidate.is_file():
             continue

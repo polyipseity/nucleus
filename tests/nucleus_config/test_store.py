@@ -121,7 +121,7 @@ def test_defaults_rejects_a_declaration_that_is_not_an_object(
     def _stray(_text: str, *, source: str) -> JSON:
         """Return a value the declaration must never hold."""
         del source
-        return []
+        return list[JSON]()
 
     monkeypatch.setattr(defaults.jsonio, "loads", _stray)
     with pytest.raises(console.ConfigError, match="TEXT is not a JSON object"):

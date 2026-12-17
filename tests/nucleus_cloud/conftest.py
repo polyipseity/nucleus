@@ -256,7 +256,7 @@ def posix_platform(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.fixture
 def document() -> dict[str, object]:
     """Return the user registry document the tests start from."""
-    return json.loads(json.dumps(_REGISTRY))
+    return cast("dict[str, object]", json.loads(json.dumps(_REGISTRY)))
 
 
 @pytest.fixture

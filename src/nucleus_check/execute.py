@@ -40,8 +40,8 @@ from nucleus_check.registration import StepContext, prerequisite_unmet
 
 """Public API of this module."""
 __all__ = (
-    "Files",
     "REPORTER",
+    "Files",
     "RunnerError",
     "dispatch",
     "execute",

@@ -26,7 +26,7 @@ from nucleus.core.jsonio import JSON
 from nucleus.core.output import Level
 
 """Public API of this module."""
-__all__ = ("HarnessModelsError", "converge", "config_paths")
+__all__ = ("HarnessModelsError", "config_paths", "converge")
 
 """The command every reported line carries."""
 _LABEL = "harness-models"

@@ -50,7 +50,7 @@ _sandbox_reporter: Callable[[str], object] | None = None
 
 def wire(*, notify: Callable[..., int], sandbox: Callable[[str], object]) -> None:
     """Connect the two sibling calls this hook makes."""
-    global _notifier, _sandbox_reporter  # noqa: PLW0603 # WHY: the router wires these after import.
+    global _notifier, _sandbox_reporter  # WHY: the router wires these after import.
     _notifier = notify
     _sandbox_reporter = sandbox
 
@@ -136,7 +136,7 @@ def _config() -> Mapping[str, JSON] | None:
     the empty document and exit 0.
     """
     path = _home() / ".local" / "state" / "nucleus" / "config.json"
-    user: Mapping[str, JSON] = {}
+    user: Mapping[str, JSON] = dict[str, JSON]()
     try:
         raw = path.read_text(encoding="utf-8")
     except FileNotFoundError:

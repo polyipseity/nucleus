@@ -153,9 +153,11 @@ def test_an_absent_service_is_created_with_its_description(
             _exe("powershell"),
             "-NoProfile",
             "-Command",
-            "\n$service = Get-Service -Name "
-            "'nucleus-caddy' -ErrorAction SilentlyContinue\n"
-            "if ($null -eq $service) { '' } else { [string]$service.Status }\n",
+            (
+                "\n$service = Get-Service -Name "
+                "'nucleus-caddy' -ErrorAction SilentlyContinue\n"
+                "if ($null -eq $service) { '' } else { [string]$service.Status }\n"
+            ),
         ),
         (
             _exe("sc"),

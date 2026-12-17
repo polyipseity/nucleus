@@ -4,8 +4,9 @@ import re
 from pathlib import Path
 from typing import Any
 
-import nltk
-import textstat
+# WHY: PEP 723 skill dependencies, installed by the skill's uv run or managed interpreter.
+import nltk  # ty: ignore[import-not-found]
+import textstat  # ty: ignore[import-not-found]
 
 from . import bands
 from .config import WritingLintError
@@ -201,7 +202,9 @@ def analyze_text(
         if value is None:
             return True
         limit_key = f"{name}_min" if name == "flesch" else f"{name}_max"
-        return value >= band[limit_key] if direction[name] else value <= band[limit_key]
+        return bool(
+            value >= band[limit_key] if direction[name] else value <= band[limit_key]
+        )
 
     result["scores_within_band"] = all(within(name) for name in METRICS)
     return result

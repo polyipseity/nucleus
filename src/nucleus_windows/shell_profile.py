@@ -246,7 +246,7 @@ def _current_host(profiles: Sequence[Path] | None) -> Path:
 def _home() -> Path:
     """Return the profile directory the two PowerShell profiles hang below."""
     home = os.environ.get("USERPROFILE") or os.environ.get("HOME")
-    if not home:
+    if not bool(home):
         raise ShellProfileError(
             "neither USERPROFILE nor HOME names the profile directory"
         )

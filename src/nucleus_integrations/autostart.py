@@ -15,11 +15,11 @@ import plistlib
 import re
 import subprocess
 import sys
-import xml.etree.ElementTree as ElementTree
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
+from xml.etree import ElementTree
 
 from nucleus.core import jsonio
 from nucleus_apply import console
@@ -98,7 +98,7 @@ class State:
 def _host() -> str:
     """Return the host name the registry is keyed by."""
     override = os.environ.get("NUCLEUS_HOST")
-    if override:
+    if bool(override):
         return override
     return {"darwin": "MacBook", "linux": "NixOS", "win32": "Windows"}.get(
         sys.platform, ""
@@ -164,6 +164,7 @@ def _launchagents_dir() -> Path:
             ("/usr/bin/stat", "-f%Su", "/dev/console"),
             capture_output=True,
             text=True,
+            check=False,
         )
     except OSError:
         return _home() / "Library/LaunchAgents"
@@ -175,6 +176,7 @@ def _launchagents_dir() -> Path:
             ("/usr/bin/dscl", ".", "-read", f"/Users/{user}", "NFSHomeDirectory"),
             capture_output=True,
             text=True,
+            check=False,
         )
     except OSError:
         return _home() / "Library/LaunchAgents"
@@ -226,7 +228,7 @@ def _desktop_body(name: str, exec_path: str) -> str:
 def _autostart_dir() -> Path:
     """Return the XDG autostart directory."""
     config = os.environ.get("XDG_CONFIG_HOME")
-    base = Path(config) if config else _home() / ".config"
+    base = Path(config) if bool(config) else _home() / ".config"
     return base / "autostart"
 
 
@@ -269,6 +271,7 @@ def _fskit_registered(bundle_id: str) -> bool:
             ("/usr/bin/pluginkit", "-m", "-v", "-i", bundle_id),
             capture_output=True,
             text=True,
+            check=False,
         )
     except OSError:
         return False
@@ -282,6 +285,7 @@ def _extension_present(bundle_id: str) -> bool:
             ("/usr/bin/systemextensionsctl", "list"),
             capture_output=True,
             text=True,
+            check=False,
         )
     except OSError:
         return False
@@ -354,6 +358,7 @@ def _run_value_present(key: str) -> bool:
         ("/usr/bin/env", "reg", "query", _RUN_KEY, "/v", f"{_RUN_PREFIX}{key}"),
         capture_output=True,
         text=True,
+        check=False,
     )
     return completed.returncode == 0
 
@@ -371,6 +376,7 @@ def _converge_run_key(entry: Mapping[str, jsonio.JSON], enabled: bool) -> None:
             ("/usr/bin/env", "reg", "delete", _RUN_KEY, "/v", value, "/f"),
             capture_output=True,
             text=True,
+            check=False,
         )
         return
     app_path = _expand(_text(_host_entry(entry), "path"))
@@ -392,6 +398,7 @@ def _converge_run_key(entry: Mapping[str, jsonio.JSON], enabled: bool) -> None:
         ),
         capture_output=True,
         text=True,
+        check=False,
     )
     if completed.returncode != 0:
         raise RegistryError(

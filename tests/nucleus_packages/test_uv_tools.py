@@ -74,13 +74,13 @@ def test_it_installs_a_pinned_tool(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """A string pin becomes a ``==`` requirement, with builds disabled."""
-    _checkout(monkeypatch, tmp_path, lockfile={"uv": {"ruff": "0.15.7"}})
+    _checkout(monkeypatch, tmp_path, lockfile={"uv": {"ruff": "0.17.7"}})
     calls = _capture(monkeypatch)
 
     assert main(_argv([{"name": "ruff"}])) == 0
     assert calls == [
         ("/nix/uv", "tool", "list"),
-        ("/nix/uv", "tool", "install", "--no-build", "ruff==0.15.7"),
+        ("/nix/uv", "tool", "install", "--no-build", "ruff==0.17.7"),
     ]
 
 
@@ -186,7 +186,7 @@ def test_a_drifted_version_is_reinstalled(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """The reinstall flag makes uv replace the tool rather than report it present."""
-    _checkout(monkeypatch, tmp_path, lockfile={"uv": {"ruff": "0.15.7"}})
+    _checkout(monkeypatch, tmp_path, lockfile={"uv": {"ruff": "0.17.7"}})
     listed = ("/nix/uv", "tool", "list")
     calls = _capture(
         monkeypatch, {listed: process.Completed(listed, 0, "ruff v0.5.0\n", "")}
@@ -199,7 +199,7 @@ def test_a_drifted_version_is_reinstalled(
         "install",
         "--no-build",
         "--reinstall",
-        "ruff==0.15.7",
+        "ruff==0.17.7",
     )
 
 
@@ -207,10 +207,10 @@ def test_a_converged_host_reports_a_skip(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """Nothing is installed when every tool already sits at its pin."""
-    _checkout(monkeypatch, tmp_path, lockfile={"uv": {"ruff": "0.15.7"}})
+    _checkout(monkeypatch, tmp_path, lockfile={"uv": {"ruff": "0.17.7"}})
     listed = ("/nix/uv", "tool", "list")
     calls = _capture(
-        monkeypatch, {listed: process.Completed(listed, 0, "ruff v0.15.7\n", "")}
+        monkeypatch, {listed: process.Completed(listed, 0, "ruff v0.17.7\n", "")}
     )
 
     assert main(_argv([{"name": "ruff"}])) == 0
@@ -256,8 +256,8 @@ def test_a_failed_install_returns_the_child_status(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """A failed install ends the step with the child's status."""
-    _checkout(monkeypatch, tmp_path, lockfile={"uv": {"ruff": "0.15.7"}})
-    install = ("/nix/uv", "tool", "install", "--no-build", "ruff==0.15.7")
+    _checkout(monkeypatch, tmp_path, lockfile={"uv": {"ruff": "0.17.7"}})
+    install = ("/nix/uv", "tool", "install", "--no-build", "ruff==0.17.7")
     _capture(monkeypatch, {install: process.Completed(install, 2, "", "no wheel")})
 
     assert main(_argv([{"name": "ruff"}])) == 2
@@ -270,3 +270,12 @@ def test_a_missing_argument_is_a_usage_error(
     """The desired list is the fifth argument and nothing else supplies it."""
     assert main(("install-uv-tools", "/nix/uv")) == 1
     assert "usage: install-uv-tools" in capsys.readouterr().err
+
+
+def test_a_malformed_desired_list_is_reported(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A non-object desired entry fails cleanly instead of escaping as TypeError."""
+    _checkout(monkeypatch, tmp_path, lockfile={"uv": {}})
+    assert main(_argv(["not-an-object"])) == 1
+    assert "could not parse the desired uv tool list" in capsys.readouterr().err

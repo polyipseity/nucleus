@@ -81,7 +81,7 @@ def provision_steamcmd(
 
 def fetch_steamcmd(destination: Path) -> Path:
     """Download Valve's archive to ``destination`` and return it."""
-    with urllib.request.urlopen(_STEAMCMD_URL) as response:  # noqa: S310
+    with urllib.request.urlopen(_STEAMCMD_URL) as response:
         destination.write_bytes(response.read())
     return destination
 
@@ -145,7 +145,7 @@ def _steamcmd_path(settings: Mapping[str, JSON]) -> str:
 def _object(value: JSON) -> Mapping[str, JSON]:
     """Return ``value`` as an object, or an empty one when it is not."""
     if not isinstance(value, dict):
-        return {}
+        return dict[str, JSON]()
     # WHY: narrowing a ``Mapping`` drops its key and value arguments, which
     # ``JSON`` itself declares.
     return cast("Mapping[str, JSON]", value)

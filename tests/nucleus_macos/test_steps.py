@@ -94,7 +94,7 @@ def test_linearmouse_links_both_locations(
     source = tmp_path / "linearmouse.json"
     source.write_text("{}", encoding="utf-8")
     assert linearmouse.run((str(source),)) == 0
-    for relative in linearmouse._CONFIG_DIRS:  # noqa: SLF001 - the contract is these paths
+    for relative in linearmouse._CONFIG_DIRS:
         link = tmp_path / relative / "linearmouse.json"
         assert link.is_symlink()
         assert link.readlink() == source
@@ -492,7 +492,7 @@ def test_input_config_preserves_value_binding(
     plist.write_text(_PLIST, encoding="utf-8")
     monkeypatch.setenv("NUCLEUS_HOTKEY_PLIST", str(plist))
     monkeypatch.setenv("NUCLEUS_HOTKEY_TMPDIR", str(tmp_path))
-    input_config.enable_symbolic_hotkey("60", input_config._HOTKEYS[0][1])  # noqa: SLF001
+    input_config.enable_symbolic_hotkey("60", input_config._HOTKEYS[0][1])
     enabled = _plutil(plist, "AppleSymbolicHotKeys.60.enabled")
     kind = _plutil(plist, "AppleSymbolicHotKeys.60.value.type")
     assert enabled == "true"
@@ -608,6 +608,7 @@ def _plutil(plist: Path, key: str) -> str:
         ("/usr/bin/plutil", "-extract", key, "raw", str(plist)),
         capture_output=True,
         text=True,
+        check=False,
     )
     assert completed.returncode == 0
     return completed.stdout.strip()

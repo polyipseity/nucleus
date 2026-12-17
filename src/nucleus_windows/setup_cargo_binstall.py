@@ -127,7 +127,7 @@ def setup_cargo_binstall(*, repo_root: Path | None = None) -> None:
     # this process chose. The original saved and restored inline, so every early
     # return leaked the mutation into the session.
     try:
-        if not shutil.which(process.executable(_CARGO_BINSTALL)):
+        if not bool(shutil.which(process.executable(_CARGO_BINSTALL))):
             _emit(
                 _PROBE_COMMAND,
                 "cargo-binstall not found on PATH; ensure Invoke-ScoopSetup has run "
@@ -364,7 +364,7 @@ def _prime_session(cargo_bin_dir: str) -> str | None:
         os.environ[_PATH] = f"{current}{os.pathsep}{cargo_bin_dir}"
     saved = os.environ.get(_RUSTC_WRAPPER)
     sccache = shutil.which(process.executable(_SCCACHE))
-    if sccache:
+    if bool(sccache):
         os.environ[_RUSTC_WRAPPER] = sccache
     return saved
 

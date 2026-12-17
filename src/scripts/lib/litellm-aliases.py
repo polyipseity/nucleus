@@ -21,7 +21,7 @@ import argparse
 import json
 import sys
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 try:
     import yaml
@@ -77,7 +77,11 @@ def _deployment_label(deployment: dict[str, Any], index: int) -> str:
         if isinstance(raw_model, str) and raw_model.strip():
             model = raw_model.strip()
     model_name = deployment.get("model_name")
-    alias = model_name.strip() if isinstance(model_name, str) and model_name.strip() else f"<deployment {index}>"
+    alias = (
+        cast("str", model_name).strip()
+        if isinstance(model_name, str) and model_name.strip()
+        else f"<deployment {index}>"
+    )
     if model:
         return f"{alias} ({model})"
     return alias
@@ -113,14 +117,10 @@ def _extract_limit(deployment: dict[str, Any], field: str) -> int | None:
 def _coerce_limit(value: Any, field: str, deployment: dict[str, Any]) -> int:
     if isinstance(value, bool) or not isinstance(value, int):
         label = _deployment_label(deployment, -1)
-        raise AliasError(
-            f"deployment {label} declares non-integer {field}: {value!r}"
-        )
+        raise AliasError(f"deployment {label} declares non-integer {field}: {value!r}")
     if value < 0:
         label = _deployment_label(deployment, -1)
-        raise AliasError(
-            f"deployment {label} declares negative {field}: {value!r}"
-        )
+        raise AliasError(f"deployment {label} declares negative {field}: {value!r}")
     return value
 
 

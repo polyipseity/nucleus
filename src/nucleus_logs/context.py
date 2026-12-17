@@ -53,7 +53,7 @@ _LOGGING_PATH = ("definitions", "loggingEntry", "properties")
 def host_name() -> str:
     """Return ``NUCLEUS_HOST`` when set, else this platform's registry host key."""
     override = os.environ.get(_HOST_ENV)
-    if override:
+    if bool(override):
         return override
     return _HOST_KEYS[current_host()]
 
@@ -74,7 +74,7 @@ def scope_dir(scope: str) -> Path:
 def user_log_dir() -> Path:
     """Return the USER log root, honouring ``NUCLEUS_LOG_DIR``."""
     override = os.environ.get(_USER_LOG_ENV)
-    if override:
+    if bool(override):
         return Path(override)
     return _registry_log_root("logDir")
 
@@ -82,7 +82,7 @@ def user_log_dir() -> Path:
 def system_log_dir() -> Path:
     """Return the SYSTEM log root, honouring ``NUCLEUS_SYSTEM_LOG_DIR``."""
     override = os.environ.get(_SYSTEM_LOG_ENV)
-    if override:
+    if bool(override):
         return Path(override)
     return _registry_log_root("systemLogDir")
 

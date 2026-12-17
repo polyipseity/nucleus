@@ -135,7 +135,8 @@ def converge_ssh_block(
             head.append("")
         tail = _without_leading_blanks(lines[end:])
         # The tail keeps exactly one blank separator, matching the head.
-        return (*head, *block, *([""] if tail else []), *tail)
+        separator: tuple[str, ...] = ("",) if tail else ()
+        return (*head, *block, *separator, *tail)
     if start < 0:
         return tuple(lines)
     joined = (*lines[:start], *lines[end:])
@@ -449,9 +450,11 @@ def enable_agent() -> None:
             process.executable("powershell"),
             "-NoProfile",
             "-Command",
-            "$s = Get-Service -Name 'ssh-agent' -ErrorAction SilentlyContinue; "
-            "if ($s) { Set-Service -Name 'ssh-agent' -StartupType Automatic; "
-            "if ($s.Status -ne 'Running') { Start-Service -Name 'ssh-agent' } }",
+            (
+                "$s = Get-Service -Name 'ssh-agent' -ErrorAction SilentlyContinue; "
+                "if ($s) { Set-Service -Name 'ssh-agent' -StartupType Automatic; "
+                "if ($s.Status -ne 'Running') { Start-Service -Name 'ssh-agent' } }"
+            ),
         ),
         check=False,
     )

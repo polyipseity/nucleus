@@ -160,7 +160,7 @@ def _documents(
     for path in files:
         try:
             parsed.append(_File(path=path, document=_read(path)))
-        except (OSError, ValueError, yaml.YAMLError) as error:
+        except (OSError, TypeError, ValueError, yaml.YAMLError) as error:
             report.print_step_error(context, str(error))
             errors += 1
     return tuple(parsed), errors

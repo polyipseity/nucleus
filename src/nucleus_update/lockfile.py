@@ -141,21 +141,11 @@ def _verify(lockfile: Path, body: document.Object) -> int:
 
 def _differences(lockfile: Path, body: document.Object) -> str:
     """Return ``diff``'s output between the sorted document and the lockfile."""
-    handle = tempfile.NamedTemporaryFile(
-        mode="w",
-        encoding="utf-8",
-        prefix=".lockfile.",
-        suffix=".verify",
-        delete=False,
-    )
-    temp = Path(handle.name)
-    try:
-        with handle:
-            handle.write(jsonio.dumps(body))
-        completed = process.run(("diff", str(temp), str(lockfile)), check=False)
+    with tempfile.TemporaryDirectory(prefix=".lockfile.") as tmp:
+        temp_path = Path(tmp) / "lockfile.json"
+        temp_path.write_text(jsonio.dumps(body), encoding="utf-8")
+        completed = process.run(("diff", str(temp_path), str(lockfile)), check=False)
         return completed.stdout
-    finally:
-        temp.unlink(missing_ok=True)
 
 
 """The sections in the order the shell ran them."""

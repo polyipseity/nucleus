@@ -35,7 +35,7 @@ import re
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 try:
     import yaml
@@ -43,10 +43,7 @@ except Exception as exc:  # pragma: no cover - runtime env dependency
     print(f"merge-harness-models: cannot import yaml: {exc}", file=sys.stderr)
     raise SystemExit(2) from exc
 
-try:
-    import tomllib
-except Exception:  # pragma: no cover - py<3.11 fallback
-    tomllib = None  # type: ignore[assignment]
+import tomllib
 
 
 class MergeError(ValueError):
@@ -160,13 +157,20 @@ def _load_registry(path: Path) -> list[HarnessEntry]:
         if isinstance(payload, str):
             if not payload.strip():
                 raise MergeError(f"registry.harnesses[{i}] missing payload")
-            payload_norm: str | dict[str, str] = payload.strip()
+            payload_norm: str | dict[str, str] = cast("str", payload).strip()
         elif isinstance(payload, dict):
-            if not payload or not all(isinstance(k, str) and isinstance(v, str) and v.strip() for k, v in payload.items()):
-                raise MergeError(f"registry.harnesses[{i}] payload map must be string:string")
+            if not payload or not all(
+                isinstance(k, str) and isinstance(v, str) and v.strip()
+                for k, v in payload.items()
+            ):
+                raise MergeError(
+                    f"registry.harnesses[{i}] payload map must be string:string"
+                )
             payload_norm = {k: v.strip() for k, v in payload.items()}
         else:
-            raise MergeError(f"registry.harnesses[{i}] payload must be string or host map")
+            raise MergeError(
+                f"registry.harnesses[{i}] payload must be string or host map"
+            )
         out.append(
             HarnessEntry(
                 harness=harness.strip(),
@@ -207,18 +211,21 @@ def _json_compact(value: Any) -> str:
 
 
 def _payload_value(entry: HarnessEntry, repo_root: Path) -> Any:
-    payload_path = _resolve_repo_path(repo_root, entry.payload)
+    payload = entry.payload
+    if not isinstance(payload, str):
+        raise MergeError(f"{entry.harness}: payload is a host map, not a file path")
+    payload_path = _resolve_repo_path(repo_root, payload)
     raw = payload_path.read_text(encoding="utf-8")
     try:
         if entry.fmt == "yaml":
             value = yaml.safe_load(raw)
         elif entry.fmt == "toml":
-            if tomllib is None:
-                raise MergeError(f"tomllib unavailable; cannot read TOML payload {payload_path}")
             try:
                 value = tomllib.loads(raw)
             except Exception as exc:
-                raise MergeError(f"invalid TOML in payload {payload_path}: {exc}") from exc
+                raise MergeError(
+                    f"invalid TOML in payload {payload_path}: {exc}"
+                ) from exc
         else:
             value = json.loads(raw)
     except json.JSONDecodeError as exc:
@@ -256,6 +263,7 @@ def _payload_value(entry: HarnessEntry, repo_root: Path) -> Any:
 
 # ---- JSON/JSONC value-span replacement ------------------------------------
 
+
 def _skip_ws(text: str, i: int) -> int:
     while i < len(text) and text[i] in " \t\r\n":
         i += 1
@@ -263,7 +271,8 @@ def _skip_ws(text: str, i: int) -> int:
 
 
 def _skip_string(text: str, i: int) -> int:
-    assert text[i] == '"'
+    if i >= len(text) or text[i] != '"':
+        raise MergeError(f"expected JSON string at offset {i}")
     i += 1
     while i < len(text):
         ch = text[i]
@@ -329,7 +338,8 @@ def _consume_json_value(text: str, i: int, allow_comments: bool, path: Path) -> 
 
 
 def _consume_json_array(text: str, i: int, allow_comments: bool, path: Path) -> int:
-    assert text[i] == "["
+    if i >= len(text) or text[i] != "[":
+        raise MergeError(f"expected JSON array in {path} at offset {i}")
     i = _skip_ws_comments(text, i + 1, allow_comments)
     if i < len(text) and text[i] == "]":
         return i + 1
@@ -350,7 +360,8 @@ def _consume_json_array(text: str, i: int, allow_comments: bool, path: Path) -> 
 
 
 def _consume_json_object(text: str, i: int, allow_comments: bool, path: Path) -> int:
-    assert text[i] == "{"
+    if i >= len(text) or text[i] != "{":
+        raise MergeError(f"expected JSON object in {path} at offset {i}")
     i = _skip_ws_comments(text, i + 1, allow_comments)
     if i < len(text) and text[i] == "}":
         return i + 1
@@ -380,7 +391,9 @@ def _consume_json_object(text: str, i: int, allow_comments: bool, path: Path) ->
     raise MergeError(f"unterminated JSON object in {path}")
 
 
-def _find_object_key_span(text: str, obj_start: int, key: str, allow_comments: bool, path: Path) -> tuple[int, int, int, int]:
+def _find_object_key_span(
+    text: str, obj_start: int, key: str, allow_comments: bool, path: Path
+) -> tuple[int, int, int, int]:
     """Return (key_start, colon_end, value_start, value_end) for key in object."""
     i = _skip_ws_comments(text, obj_start + 1, allow_comments)
     if i < len(text) and text[i] == "}":
@@ -391,7 +404,7 @@ def _find_object_key_span(text: str, obj_start: int, key: str, allow_comments: b
             col = i - (text.rfind("\n", 0, i) + 1) + 1
             raise MergeError(f"expected object key in {path}: line {line} column {col}")
         key_start = i
-        key_raw = json.loads(text[i:_skip_string(text, i)])
+        key_raw = json.loads(text[i : _skip_string(text, i)])
         i = _skip_string(text, i)
         i = _skip_ws_comments(text, i, allow_comments)
         if i >= len(text) or text[i] != ":":
@@ -606,7 +619,10 @@ def _extract_dotted_json_value(
 
 # ---- YAML surgical replacement --------------------------------------------
 
-def _yaml_item_range(text: str, list_key: str, item_key: str, item_name: str, path: Path) -> tuple[int, int]:
+
+def _yaml_item_range(
+    text: str, list_key: str, item_key: str, item_name: str, path: Path
+) -> tuple[int, int]:
     """Find start/end span of a mapping item in a top-level-ish YAML sequence.
 
     The YAML merge contract is narrow: custom_providers is a list keyed by name.
@@ -614,7 +630,9 @@ def _yaml_item_range(text: str, list_key: str, item_key: str, item_name: str, pa
     and replace that whole item block up to next item or end of list block.
     """
     # Locate list key line.
-    key_re = re.compile(rf"^(?P<ind>[ \t]*){re.escape(list_key)}:\s*(?:#.*)?$", re.M)
+    key_re = re.compile(
+        rf"^(?P<ind>[ \t]*){re.escape(list_key)}:\s*(?:#.*)?$", re.MULTILINE
+    )
     m = key_re.search(text)
     if not m:
         raise MergeError(f"missing YAML key '{list_key}' in {path}")
@@ -626,19 +644,26 @@ def _yaml_item_range(text: str, list_key: str, item_key: str, item_name: str, pa
     # created, while _render_yaml_item and existing configs use two spaces.
     # Both spell the same slot, and create-then-remerge must converge.
     dash_indent = rf"(?:{re.escape(item_indent)}|{re.escape(list_indent)})"
-    item_re = re.compile(rf"^(?P<ind>{dash_indent})-\s+{re.escape(item_key)}:\s*{re.escape(item_name)}\s*(?:#.*)?$", re.M)
+    item_re = re.compile(
+        rf"^(?P<ind>{dash_indent})-\s+{re.escape(item_key)}:\s*{re.escape(item_name)}\s*(?:#.*)?$",
+        re.MULTILINE,
+    )
 
     # Find target item.
     im = item_re.search(text, pos)
     if not im:
-        raise MergeError(f"missing YAML item {item_key}={item_name} in {list_key} in {path}")
+        raise MergeError(
+            f"missing YAML item {item_key}={item_name} in {list_key} in {path}"
+        )
     start = im.start()
     # End is the next item at the target's own indentation, the next key at
     # list indentation, or EOF. Deriving this from the match keeps an
     # indentless created file stable across repeated merges.
     target_indent = im.group("ind")
-    next_item_re = re.compile(rf"^(?P<ind>{re.escape(target_indent)})-\s+\S", re.M)
-    next_top_re = re.compile(rf"^(?P<ind>{re.escape(list_indent)})\S", re.M)
+    next_item_re = re.compile(
+        rf"^(?P<ind>{re.escape(target_indent)})-\s+\S", re.MULTILINE
+    )
+    next_top_re = re.compile(rf"^(?P<ind>{re.escape(list_indent)})\S", re.MULTILINE)
 
     end = len(text)
     for nm in next_item_re.finditer(text, im.end()):
@@ -668,7 +693,9 @@ def _render_yaml_item(item: dict[str, Any], item_indent: str) -> str:
     return "\n".join(out) + "\n"
 
 
-def _replace_yaml_named_item(text: str, slot: dict[str, Any], value: Any, path: Path) -> str:
+def _replace_yaml_named_item(
+    text: str, slot: dict[str, Any], value: Any, path: Path
+) -> str:
     list_key = slot.get("listKey")
     item_key = slot.get("itemKey", "name")
     item_name = slot.get("itemName")
@@ -720,7 +747,9 @@ def _extract_yaml_named_item(text: str, slot: dict[str, Any], path: Path) -> Any
     for item in items:
         if isinstance(item, dict) and item.get(item_key) == item_name:
             return item
-    raise MergeError(f"missing YAML item {item_key}={item_name} in {list_key} in {path}")
+    raise MergeError(
+        f"missing YAML item {item_key}={item_name} in {list_key} in {path}"
+    )
 
 
 # ---- TOML surgical replacement --------------------------------------------
@@ -735,7 +764,7 @@ def _toml_key_match(line: str, key: str) -> bool:
         return False
     for candidate in (key, f'"{key}"', f"'{key}'"):
         if stripped == candidate or stripped.startswith(candidate):
-            rest = stripped[len(candidate):]
+            rest = stripped[len(candidate) :]
             if rest.startswith((" ", "\t", "=")):
                 return True
     return False
@@ -849,12 +878,6 @@ def _replace_toml_table(text: str, table: str, value: Any, path: Path) -> str:
 
 
 def _validate_toml_text(text: str, path: Path) -> None:
-    if tomllib is None:
-        # Without tomllib we cannot reliably validate; fail loudly rather than
-        # risk corrupting a file we cannot parse.
-        raise MergeError(
-            f"tomllib unavailable; cannot safely parse TOML file {path}"
-        )
     try:
         tomllib.loads(text)
     except Exception as exc:
@@ -882,12 +905,14 @@ def _extract_toml_slot(text: str, slot: dict[str, Any], path: Path) -> Any:
         try:
             result[top_key] = json.loads(raw)
         except Exception as exc:
-            raise MergeError(f"invalid TOML scalar for '{top_key}' in {path}: {raw}") from exc
+            raise MergeError(
+                f"invalid TOML scalar for '{top_key}' in {path}: {raw}"
+            ) from exc
     if isinstance(table, str):
         rng = _find_toml_table_range(text, table, path)
         if rng is None:
             raise MergeError(f"missing TOML table '[{table}]' in {path}")
-        block = text[rng[0]:rng[1]]
+        block = text[rng[0] : rng[1]]
         # Parse simple key = scalar lines; our payload is flat.
         tbl: dict[str, Any] = {}
         for line in block.splitlines()[1:]:
@@ -901,7 +926,7 @@ def _extract_toml_slot(text: str, slot: dict[str, Any], path: Path) -> Any:
             v = v.strip()
             try:
                 tbl[k] = json.loads(v)
-            except Exception:
+            except json.JSONDecodeError:
                 if v == "true":
                     tbl[k] = True
                 elif v == "false":
@@ -910,12 +935,15 @@ def _extract_toml_slot(text: str, slot: dict[str, Any], path: Path) -> Any:
                     try:
                         tbl[k] = int(v)
                     except Exception as exc:
-                        raise MergeError(f"unsupported TOML value in {path}: {line}") from exc
+                        raise MergeError(
+                            f"unsupported TOML value in {path}: {line}"
+                        ) from exc
         result[table] = tbl
     return result
 
 
 # ---- Slot dispatch ---------------------------------------------------------
+
 
 def _slot_kind(slot: dict[str, Any]) -> str:
     kind = slot.get("kind")
@@ -960,12 +988,16 @@ def _create_minimal_file(entry: HarnessEntry, target: Path, value: Any) -> str:
         arr_path = slot.get("arrayPath")
         item = value
         if not isinstance(item, dict):
-            raise MergeError(f"named-array-item payload must be object for {entry.harness}")
+            raise MergeError(
+                f"named-array-item payload must be object for {entry.harness}"
+            )
         if arr_path in (None, "", "$", "@root"):
             data: Any = [item]
         else:
             if not isinstance(arr_path, str):
-                raise MergeError(f"named-array-item arrayPath must be string for {entry.harness}")
+                raise MergeError(
+                    f"named-array-item arrayPath must be string for {entry.harness}"
+                )
             keys = [k for k in arr_path.split(".") if k]
             data = {}
             cur = data
@@ -982,7 +1014,9 @@ def _create_minimal_file(entry: HarnessEntry, target: Path, value: Any) -> str:
         if not isinstance(list_key, str) or not isinstance(item_name, str):
             raise MergeError(f"yaml-named-item slot incomplete for {entry.harness}")
         if not isinstance(value, dict):
-            raise MergeError(f"yaml-named-item payload must be mapping for {entry.harness}")
+            raise MergeError(
+                f"yaml-named-item payload must be mapping for {entry.harness}"
+            )
         item = dict(value)
         item.setdefault(item_key, item_name)
         doc = {list_key: [item]}
@@ -1018,14 +1052,18 @@ def _create_minimal_file(entry: HarnessEntry, target: Path, value: Any) -> str:
     raise MergeError(f"unsupported slot kind '{kind}' for {entry.harness}")
 
 
-def _replace_named_array_item(text: str, slot: dict[str, Any], value: Any, path: Path) -> str:
+def _replace_named_array_item(
+    text: str, slot: dict[str, Any], value: Any, path: Path
+) -> str:
     allow_comments = True  # jsonc tolerated; harmless for json
-    parsed = _parse_json_like(text, path, allow_comments)
+    _parse_json_like(text, path, allow_comments)
     match_key = slot.get("matchKey")
     match_value = slot.get("matchValue")
     arr_path = slot.get("arrayPath", "$")
     if not isinstance(match_key, str) or not isinstance(match_value, str):
-        raise MergeError(f"named-array-item slot requires matchKey/matchValue for {path}")
+        raise MergeError(
+            f"named-array-item slot requires matchKey/matchValue for {path}"
+        )
     if not isinstance(value, dict):
         raise MergeError(f"named-array-item payload must be object for {path}")
 
@@ -1042,7 +1080,9 @@ def _replace_named_array_item(text: str, slot: dict[str, Any], value: Any, path:
         cur = obj_start
         for i, key in enumerate(keys):
             try:
-                _, _, vs, _ve = _find_object_key_span(text, cur, key, allow_comments, path)
+                _, _, vs, _ve = _find_object_key_span(
+                    text, cur, key, allow_comments, path
+                )
             except KeyError as exc:
                 raise MergeError(f"missing array path '{arr_path}' in {path}") from exc
             vs = _skip_ws_comments(text, vs, allow_comments)
@@ -1052,15 +1092,18 @@ def _replace_named_array_item(text: str, slot: dict[str, Any], value: Any, path:
                 arr_start = vs
             else:
                 if text[vs] != "{":
-                    raise MergeError(f"'{arr_path}' does not traverse objects in {path}")
+                    raise MergeError(
+                        f"'{arr_path}' does not traverse objects in {path}"
+                    )
                 cur = vs
-        else:
-            arr_start = obj_start  # unreachable
+        arr_start = obj_start  # unreachable
 
     # Walk array items to find matching object.
     i = _skip_ws_comments(text, arr_start + 1, allow_comments)
     if i < len(text) and text[i] == "]":
-        raise MergeError(f"named-array-item {match_key}={match_value} not found in {path}")
+        raise MergeError(
+            f"named-array-item {match_key}={match_value} not found in {path}"
+        )
     while i < len(text):
         item_start = _skip_ws_comments(text, i, allow_comments)
         item_end = _consume_json_value(text, item_start, allow_comments, path)
@@ -1095,7 +1138,9 @@ def _extract_named_array_item(text: str, slot: dict[str, Any], path: Path) -> An
     match_value = slot.get("matchValue")
     arr_path = slot.get("arrayPath", "$")
     if not isinstance(match_key, str) or not isinstance(match_value, str):
-        raise MergeError(f"named-array-item slot requires matchKey/matchValue for {path}")
+        raise MergeError(
+            f"named-array-item slot requires matchKey/matchValue for {path}"
+        )
     arr: Any = data
     if arr_path not in ("$", "@root"):
         for k in [p for p in str(arr_path).split(".") if p]:
@@ -1127,7 +1172,9 @@ def _merge_text(entry: HarnessEntry, target: Path, text: str, value: Any) -> str
         return _replace_yaml_named_item(text, slot, value, target)
     if kind == "toml-provider-table":
         if not isinstance(value, dict):
-            raise MergeError(f"toml-provider-table payload must be object for {entry.harness}")
+            raise MergeError(
+                f"toml-provider-table payload must be object for {entry.harness}"
+            )
         _validate_toml_text(text, target)
         out = text
         top_key = slot.get("topLevelKey")
@@ -1192,7 +1239,9 @@ def _normalize_for_compare(entry: HarnessEntry, value: Any) -> Any:
     return json.loads(json.dumps(value))
 
 
-def _target_paths(entry: HarnessEntry, home: Path, host: str | None) -> list[tuple[str, Path]]:
+def _target_paths(
+    entry: HarnessEntry, home: Path, host: str | None
+) -> list[tuple[str, Path]]:
     if isinstance(entry.path, str):
         return [(entry.harness, _resolve_home_path(entry.path, home))]
     # Host map. Without --host, --check seeds every host into one temporary
@@ -1203,7 +1252,10 @@ def _target_paths(entry: HarnessEntry, home: Path, host: str | None) -> list[tup
         if host_key not in entry.path:
             raise MergeError(f"{entry.harness}: no config path for host {host_key}")
         items.append(
-            (f"{entry.harness}:{host_key}", _resolve_home_path(entry.path[host_key], home))
+            (
+                f"{entry.harness}:{host_key}",
+                _resolve_home_path(entry.path[host_key], home),
+            )
         )
     return items
 
@@ -1216,11 +1268,15 @@ def _payload_for_target(entry: HarnessEntry, repo_root: Path, target_label: str)
             if not isinstance(host_payload, str):
                 raise MergeError(f"{entry.harness}: missing payload for host {host}")
             # Load payload file specific to host.
-            payload_entry = HarnessEntry(entry.harness, entry.path, entry.fmt, entry.slot, host_payload)
+            payload_entry = HarnessEntry(
+                entry.harness, entry.path, entry.fmt, entry.slot, host_payload
+            )
             payload = _payload_value(payload_entry, repo_root)
         else:
             payload = _payload_value(entry, repo_root)
-            if isinstance(payload, dict) and set(payload.keys()) == set(entry.path.keys()):
+            if isinstance(payload, dict) and set(payload.keys()) == set(
+                entry.path.keys()
+            ):
                 payload = payload[host]
         # For VS Code host-split files the expected value is the LiteLLM entry
         # inside the host chatLanguageModels file (plan B3).
@@ -1232,7 +1288,9 @@ def _payload_for_target(entry: HarnessEntry, repo_root: Path, target_label: str)
                     if isinstance(item, dict) and item.get(mk) == mv:
                         return item
                 raise MergeError(f"{entry.harness}:{host}: payload missing {mk}={mv}")
-            if isinstance(payload, dict) and payload.get(entry.slot.get("matchKey")) == entry.slot.get("matchValue"):
+            if isinstance(payload, dict) and payload.get(
+                entry.slot.get("matchKey")
+            ) == entry.slot.get("matchValue"):
                 return payload
         return payload
     payload = _payload_value(entry, repo_root)
@@ -1253,7 +1311,7 @@ def _process_entry(
         try:
             payload = _payload_for_target(entry, repo_root, label)
             payload = _substitute_master_key(payload, master_key, label)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - report each payload failure and continue
             errors.append(f"{label}: {exc}")
             continue
 
@@ -1272,7 +1330,7 @@ def _process_entry(
                 content = _create_minimal_file(entry, target, payload)
                 target.write_text(content, encoding="utf-8")
                 changed.append(f"{label}: created {target}")
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - report each creation failure and continue
                 errors.append(f"{label}: cannot create {target}: {exc}")
             continue
 
@@ -1286,14 +1344,16 @@ def _process_entry(
         try:
             if check:
                 current = _extract_slot(entry, target, text)
-                if _normalize_for_compare(entry, current) != _normalize_for_compare(entry, payload):
+                if _normalize_for_compare(entry, current) != _normalize_for_compare(
+                    entry, payload
+                ):
                     changed.append(f"{label}: slot drift in {target}")
                 continue
             merged = _merge_text(entry, target, text, payload)
         except MergeError as exc:
             errors.append(f"{label}: {exc}")
             continue
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - one bad target must not abort the batch
             errors.append(f"{label}: unexpected merge error in {target}: {exc}")
             continue
 

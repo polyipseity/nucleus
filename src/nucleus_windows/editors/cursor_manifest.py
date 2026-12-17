@@ -288,7 +288,7 @@ def _home() -> Path:
     leaves ``HOME`` unset reaches the same profile there.
     """
     home = os.environ.get("HOME")
-    return Path(home) if home else Path.home()
+    return Path(home) if bool(home) else Path.home()
 
 
 def _emit(message: str, level: Level | None) -> None:

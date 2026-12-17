@@ -95,16 +95,16 @@ def _registry(context: StepContext) -> tuple[Mapping[str, JSON], int]:
     path = context.repo_root / _SERVICES
     if not path.is_file():
         report.print_step_error(context, f"services.json not found at {_SERVICES}")
-        return {}, 1
+        return dict[str, JSON](), 1
     try:
         document = jsonio.read(path)
     except (OSError, ValueError) as error:
         report.print_step_error(context, str(error))
-        return {}, 1
+        return dict[str, JSON](), 1
     body = _object(document)
     if body is None:
         report.print_step_error(context, f"{_SERVICES}: not a JSON object")
-        return {}, 1
+        return dict[str, JSON](), 1
     return body, 0
 
 
@@ -137,7 +137,7 @@ def _entries(context: StepContext, registry: Mapping[str, JSON]) -> int:
         if hosts is None:
             report.print_step_error(context, f"services.json: '{name}' missing hosts")
             errors += 1
-        if not hosts:
+        if not bool(hosts):
             report.print_step_error(
                 context, f"services.json: '{name}' has no host entries"
             )

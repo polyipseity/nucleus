@@ -3,6 +3,7 @@
 import sys
 from collections.abc import Generator
 from pathlib import Path
+from typing import override
 
 import pytest
 
@@ -60,7 +61,8 @@ def test_windows_state_reads_an_unreadable_directory_as_absent(
     class Unreadable(Path):
         """A directory whose listing fails the way an offline drive does."""
 
-        def iterdir(self) -> Generator["Unreadable", None, None]:
+        @override
+        def iterdir(self) -> Generator[Unreadable]:
             """Fail the listing with the OS error an offline drive raises."""
             raise OSError("drive is offline")
 

@@ -267,7 +267,7 @@ def _reported_version(binary_path: Path) -> str | None:
     if not completed.ok:
         return None
     matched = _VERSION_PATTERN.search(completed.stdout)
-    return matched.group(1) if matched else None
+    return cast("str", matched.group(1)) if matched else None
 
 
 def _download(url: str, archive: Path) -> None:
@@ -280,7 +280,7 @@ def _download(url: str, archive: Path) -> None:
     # WHY: fetching the release asset is the only network side effect of this
     # module, so it stays behind this one function.
     try:
-        with urllib.request.urlopen(url) as response:  # noqa: S310 - fixed https release URL
+        with urllib.request.urlopen(url) as response:
             payload = response.read()
     except OSError:
         return

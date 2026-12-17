@@ -137,7 +137,12 @@ def converge(
                 path=merge.path,
                 section=merge.section,
             )
-        except (OSError, config_deploy.ConfigDeployError, ValueError) as error:
+        except (
+            OSError,
+            TypeError,
+            config_deploy.ConfigDeployError,
+            ValueError,
+        ) as error:
             raise MergeError(
                 f"{merge.name}: cannot merge into {target}: {error}"
             ) from error

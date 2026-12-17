@@ -30,7 +30,7 @@ def tool_caches() -> None:
         platform_root = home / "Library" / "Caches"
     elif context.is_windows():
         local = os.environ.get("LOCALAPPDATA")
-        if not local:
+        if not bool(local):
             raise console.GcError(
                 "LOCALAPPDATA is unset; cannot locate the platform cache root"
             )
@@ -124,19 +124,19 @@ def _clear(directory: Path, label: str) -> None:
 def _xdg_cache() -> Path:
     """Return the XDG cache root, defaulting to ``~/.cache`` as the shell did."""
     override = os.environ.get("XDG_CACHE_HOME")
-    return Path(override) if override else Path.home() / ".cache"
+    return Path(override) if bool(override) else Path.home() / ".cache"
 
 
 def _sccache_dir() -> Path:
     """Return the compiler cache directory, matching ``sccache_cache_dir``."""
     override = os.environ.get("SCCACHE_DIR")
-    if override:
+    if bool(override):
         return Path(override)
     if context.is_darwin():
         return Path.home() / "Library" / "Caches" / _SCCACHE_MACOS
     if context.is_windows():
         local = os.environ.get("LOCALAPPDATA")
-        if not local:
+        if not bool(local):
             raise console.GcError(
                 "LOCALAPPDATA is unset; cannot locate the sccache cache"
             )
@@ -154,7 +154,7 @@ def scoop() -> int:
     if not context.is_windows():
         return 0
     profile = os.environ.get("USERPROFILE")
-    if not profile:
+    if not bool(profile):
         raise console.GcError("USERPROFILE is unset; cannot locate the Scoop shims")
     shims = Path(profile) / "scoop" / "shims"
     if not (shims / "scoop.cmd").is_file():

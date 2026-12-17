@@ -4,6 +4,7 @@ import json
 import socket
 from collections.abc import Sequence
 from pathlib import Path
+from typing import override
 
 import pytest
 
@@ -211,6 +212,7 @@ def test_bootstrap_retries_the_asynchronous_unload_race(
             super().__init__()
             self.attempts = 0
 
+        @override
         def __call__(
             self, argv: Sequence[str], **_options: object
         ) -> process.Completed:

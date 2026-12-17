@@ -70,7 +70,7 @@ def choice_config(choice):
         return None
     try:
         config = plistlib.loads(blob)
-    except (plistlib.InvalidFileException, ValueError):
+    except plistlib.InvalidFileException, ValueError:
         return None
     return config if isinstance(config, dict) else None
 
@@ -133,7 +133,9 @@ def converged_surface(template_surface, target_url, now, previous):
         fail("wallpaper folder choice template is missing its Configuration blob")
     config["url"]["relative"] = target_url
     choice["Configuration"] = plistlib.dumps(config, fmt=plistlib.FMT_BINARY)
-    if isinstance(previous, dict) and isinstance(previous.get("LastUse"), datetime.datetime):
+    if isinstance(previous, dict) and isinstance(
+        previous.get("LastUse"), datetime.datetime
+    ):
         surface["LastUse"] = previous["LastUse"]
     return surface
 
@@ -155,7 +157,7 @@ def surface_last_set(template_surface):
     """Current time in the type the store uses for LastSet timestamps."""
     if not isinstance(template_surface.get("LastSet"), datetime.datetime):
         fail("wallpaper surface template has no LastSet timestamp to mirror")
-    return datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None, microsecond=0)
+    return datetime.datetime.now(datetime.UTC).replace(tzinfo=None, microsecond=0)
 
 
 def write_atomically(store_path, payload):
@@ -176,7 +178,9 @@ def write_atomically(store_path, payload):
 
 def converge(store_path, folder):
     if not store_path.is_file():
-        fail(f"wallpaper store not found at {store_path}; set the wallpaper folder once in System Settings")
+        fail(
+            f"wallpaper store not found at {store_path}; set the wallpaper folder once in System Settings"
+        )
     original = plistlib.loads(store_path.read_bytes())
 
     surfaces = []
@@ -209,11 +213,15 @@ def converge(store_path, folder):
                 continue
             if is_converged(node.get(key), uris):
                 continue
-            node[key] = converged_surface(template_surface, target_url, now, node.get(key))
+            node[key] = converged_surface(
+                template_surface, target_url, now, node.get(key)
+            )
             changed_count += 1
 
     if updated == original:
-        print(f"wallpaper store already synced with the folder wallpaper ({len(surfaces)} surfaces)")
+        print(
+            f"wallpaper store already synced with the folder wallpaper ({len(surfaces)} surfaces)"
+        )
         return 0
 
     try:
@@ -232,5 +240,7 @@ def converge(store_path, folder):
 
 if __name__ == "__main__":
     if len(sys.argv) != 3:
-        fail("usage: converge-macos-wallpaper-store.py <store-plist> <wallpaper-folder>")
+        fail(
+            "usage: converge-macos-wallpaper-store.py <store-plist> <wallpaper-folder>"
+        )
     sys.exit(converge(Path(sys.argv[1]), sys.argv[2]))

@@ -4,23 +4,25 @@ import os
 import stat
 import sys
 import tempfile
-import time
 import unittest
 from pathlib import Path
+from typing import override
 from unittest import mock
 
 
 def load_module():
     path = Path(__file__).with_name("__init__.py")
     spec = importlib.util.spec_from_file_location("harness_bridge_prompts", path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"cannot load harness bridge from {path}")
     mod = importlib.util.module_from_spec(spec)
-    assert spec and spec.loader
     sys.modules[spec.name] = mod
     spec.loader.exec_module(mod)
     return mod
 
 
 class HarnessBridgePromptsTests(unittest.TestCase):
+    @override
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name) / "nucleus"
@@ -28,12 +30,20 @@ class HarnessBridgePromptsTests(unittest.TestCase):
         self.commands.mkdir(parents=True)
         self.mod = load_module()
 
+    @override
     def tearDown(self):
         self.tmp.cleanup()
 
     def write_queue(self, name, text, created_at):
         (self.commands / name).write_text(
-            json.dumps({"id": name, "harness": "hermes", "text": text, "created_at": created_at}),
+            json.dumps(
+                {
+                    "id": name,
+                    "harness": "hermes",
+                    "text": text,
+                    "created_at": created_at,
+                }
+            ),
             encoding="utf-8",
         )
 
@@ -50,7 +60,9 @@ class HarnessBridgePromptsTests(unittest.TestCase):
     # WHY skip on Windows: the clipboard double needs sh to run, and Windows
     # cannot spawn a shell script, so the copy would report the clipboard
     # unavailable and the assertion would fail on the double, not on the plugin.
-    @unittest.skipIf(sys.platform == "win32", reason="Windows has no sh to run the double")
+    @unittest.skipIf(
+        sys.platform == "win32", reason="Windows has no sh to run the double"
+    )
     def test_prompts_index_copies_selected_prompt(self):
         self.write_queue("100-a.json", "older", 100)
         self.write_queue("200-b.json", "newer", 200)
@@ -59,13 +71,14 @@ class HarnessBridgePromptsTests(unittest.TestCase):
         capture = Path(self.tmp.name) / "captured.txt"
         stub = bindir / "nucleus-utils"
         stub.write_text(
-            f"#!/bin/sh\n[ \"$#\" -eq 1 ] && [ \"$1\" = copy-to-clipboard ] || exit 2\n/bin/cat > '{capture}'\n",
+            f'#!/bin/sh\n[ "$#" -eq 1 ] && [ "$1" = copy-to-clipboard ] || exit 2\n/bin/cat > \'{capture}\'\n',
             encoding="utf-8",
         )
         stub.chmod(stub.stat().st_mode | stat.S_IXUSR)
         env = {**os.environ, "PATH": str(bindir)}
-        with mock.patch.object(self.mod, "_nucleus_user_root", return_value=self.root), mock.patch.dict(
-            os.environ, env, clear=True
+        with (
+            mock.patch.object(self.mod, "_nucleus_user_root", return_value=self.root),
+            mock.patch.dict(os.environ, env, clear=True),
         ):
             out = self.mod._handle_command("prompts 1")
         self.assertIn("Copied", out)
@@ -99,7 +112,12 @@ class HarnessBridgePromptsTests(unittest.TestCase):
         self.assertNotIn("run git reset", out)
 
     def test_shared_fuzzy_fixture_cases(self):
-        fixture_path = Path(__file__).resolve().parents[6] / "tests" / "fixtures" / "prompt-picker-fuzzy.json"
+        fixture_path = (
+            Path(__file__).resolve().parents[6]
+            / "tests"
+            / "fixtures"
+            / "prompt-picker-fuzzy.json"
+        )
         fixture = json.loads(fixture_path.read_text(encoding="utf-8"))
         for case in fixture["cases"]:
             prompts = [{"text": item} for item in case["items"]]

@@ -72,11 +72,13 @@ def test_native_running_reports_active_with_pid(runner: Recording) -> None:
     """A RUNNING SCM service reports active and carries its process id."""
     runner.answers[("sc.exe", "queryex", "nucleus-liteLLM")] = (
         0,
-        "SERVICE_NAME: nucleus-liteLLM\n"
-        "        TYPE               : 10  WIN32_OWN_PROCESS\n"
-        "        STATE              : 4  RUNNING\n"
-        "        WIN32_EXIT_CODE    : 0  (0x0)\n"
-        "        PID                : 4242\n",
+        (
+            "SERVICE_NAME: nucleus-liteLLM\n"
+            "        TYPE               : 10  WIN32_OWN_PROCESS\n"
+            "        STATE              : 4  RUNNING\n"
+            "        WIN32_EXIT_CODE    : 0  (0x0)\n"
+            "        PID                : 4242\n"
+        ),
     )
     runner.answers[("sc.exe", "qc", "nucleus-liteLLM")] = (
         0,
@@ -143,8 +145,10 @@ def test_schtask_running_and_disabled(runner: Recording) -> None:
         ("schtasks.exe", "/query", "/tn", "\\nucleus\\sccache-gc", "/fo", "list")
     ] = (
         0,
-        "\nFolder: \\nucleus\nHostName:  MACHINE\nTaskName:  \\sccache-gc\n"
-        "Status:  Running\n",
+        (
+            "\nFolder: \\nucleus\nHostName:  MACHINE\nTaskName:  \\sccache-gc\n"
+            "Status:  Running\n"
+        ),
     )
 
     running = host_services.status(_SCHTASK)
@@ -182,8 +186,10 @@ def test_autostart_reads_the_run_value(runner: Recording) -> None:
     """An HKCU Run value is the carrier's enabled command, and nothing else."""
     runner.answers[("reg", "query", host_services._RUN_KEY, "/v", "nucleus-agent")] = (
         0,
-        "HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Run\n"
-        "    nucleus-agent    REG_SZ    C:\\Program Files\\nucleus\\agent.exe --flag\n",
+        (
+            "HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Run\n"
+            "    nucleus-agent    REG_SZ    C:\\Program Files\\nucleus\\agent.exe --flag\n"
+        ),
     )
 
     answer = host_services.status(_AUTOSTART)

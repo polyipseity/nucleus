@@ -39,7 +39,7 @@ def dumps(value: JSON) -> str:
 def loads(text: str, *, source: str = "<string>") -> JSON:
     """Parse ``text`` as JSON, raising ``ValueError`` naming ``source`` when malformed."""
     try:
-        parsed: JSON = json.loads(text)
+        parsed: JSON = cast("JSON", json.loads(text))
     except json.JSONDecodeError as exc:
         raise ValueError(f"{source}: invalid JSON: {exc}") from exc
     return parsed
@@ -76,5 +76,5 @@ def _encode_unsupported(value: JSON) -> JSON:
     if isinstance(value, Path):
         return str(value)
     if isinstance(value, (set, frozenset)):
-        return sorted(value)
+        return cast("JSON", sorted(value))
     raise TypeError(f"not JSON-serializable: {type(value).__name__}")

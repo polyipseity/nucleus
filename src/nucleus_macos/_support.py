@@ -144,7 +144,7 @@ def user_root() -> Path:
 
 def run(argv: Sequence[str]) -> subprocess.CompletedProcess[str]:
     """Run ``argv`` without a shell and return its captured result."""
-    return subprocess.run(list(argv), capture_output=True, text=True)
+    return subprocess.run(list(argv), capture_output=True, text=True, check=False)
 
 
 def entry(main: Callable[[Sequence[str]], int], argv: Sequence[str]) -> int:

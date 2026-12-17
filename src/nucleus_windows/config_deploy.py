@@ -118,12 +118,15 @@ def deploy_read_only(
             f"Deploy-ReadOnly ({name}): source not found at {source_path}"
         )
     fs.ensure_dir(target_path.parent)
-    if skip_if_identical and target_path.is_file():
-        if fs.read_text(source_path) == fs.read_text(target_path):
-            return Deployment(
-                changed=False,
-                message=f"{name}: no change needed at {target_path}",
-            )
+    if (
+        skip_if_identical
+        and target_path.is_file()
+        and fs.read_text(source_path) == fs.read_text(target_path)
+    ):
+        return Deployment(
+            changed=False,
+            message=f"{name}: no change needed at {target_path}",
+        )
     _make_writable(target_path)
     shutil.copyfile(source_path, target_path)
     target_path.chmod(_READ_ONLY)
@@ -209,14 +212,14 @@ def _descend(
     """Return the mapping at ``path``, creating it when absent.
 
     Raises:
-        ValueError: When a segment exists but does not hold a mapping, because
+        TypeError: When a segment exists but does not hold a mapping, because
             replacing it would discard sibling state the caller did not name.
     """
     node = existing
     for segment in path:
         current = node.setdefault(segment, {})
         if not isinstance(current, dict):
-            raise ValueError(
+            raise TypeError(
                 f"Deploy-Merge: {target_path} holds {segment!r} that is not an "
                 "object, so the managed keys cannot be merged beneath it"
             )

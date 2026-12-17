@@ -382,13 +382,16 @@ def _act(
         if action in ("start", "restart") and options.action_unblock:
             health.clear(row.instance)
         enabled = True
-        if action == "start" and options.start_enable:
-            if not actions.perform(
+        if (
+            action == "start"
+            and options.start_enable
+            and not actions.perform(
                 registry, "enable", row.instance, row.entry, prefix_entry
-            ):
-                console.warn(f"{row.instance} — enable before start failed")
-                enabled = False
-                overall = 1
+            )
+        ):
+            console.warn(f"{row.instance} — enable before start failed")
+            enabled = False
+            overall = 1
         if enabled and not actions.perform(
             registry,
             action,
@@ -399,12 +402,15 @@ def _act(
         ):
             console.warn(f"{row.instance} — action {action} failed")
             overall = 1
-        if action == "stop" and options.stop_disable:
-            if not actions.perform(
+        if (
+            action == "stop"
+            and options.stop_disable
+            and not actions.perform(
                 registry, "disable", row.instance, row.entry, prefix_entry
-            ):
-                console.warn(f"{row.instance} — disable after stop failed")
-                overall = 1
+            )
+        ):
+            console.warn(f"{row.instance} — disable after stop failed")
+            overall = 1
         if options.verbose and action in ("start", "restart"):
             status = supervisor.status(row.instance, row.entry)
             if status.get("running") is True:

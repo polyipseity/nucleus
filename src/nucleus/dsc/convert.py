@@ -102,7 +102,7 @@ def _versions(lockfile_path: Path) -> Mapping[str, str] | None:
     return {
         name: value
         for name, value in cast("Mapping[str, object]", section).items()
-        if isinstance(name, str) and isinstance(value, str)
+        if isinstance(value, str)
     }
 
 
@@ -142,7 +142,7 @@ def _resource_id(buffer: Sequence[str]) -> str | None:
     for line in buffer:
         identifier = _ID.match(line)
         if identifier is not None:
-            return identifier.group(1)
+            return cast("str", identifier.group(1))
     return None
 
 

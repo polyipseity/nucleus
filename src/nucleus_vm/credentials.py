@@ -121,10 +121,10 @@ def ssh_public_key(username: str, repo_root: Path) -> str | None:
 def _owner() -> str:
     """Return the explicit owner, then the session user, then ``id -un``."""
     override = os.environ.get(_OWNER_ENV)
-    if override:
+    if bool(override):
         return override
     user = os.environ.get("USER")
-    if user:
+    if bool(user):
         return user
     if shutil.which("id") is None:
         return ""

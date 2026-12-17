@@ -19,45 +19,53 @@ responses, and parses tool call deltas from streaming SSE chunks.
 
 import json
 import logging
-from collections.abc import AsyncIterator, Callable, Iterator
+from collections.abc import AsyncIterator, Callable, Iterator, Mapping
 from typing import Any
 
 import httpx
 import litellm
-from litellm.llms.custom_httpx.http_handler import AsyncHTTPHandler, HTTPHandler
-from litellm.llms.custom_llm import CustomLLM, CustomLLMError
-from litellm.types.llms.openai import (
+
+# WHY: litellm is installed into the deployed handler's environment, not the project's.
+from litellm.llms.custom_httpx.http_handler import (  # ty: ignore[import-not-found]
+    AsyncHTTPHandler,
+    HTTPHandler,
+)
+from litellm.llms.custom_llm import (  # ty: ignore[import-not-found]
+    CustomLLM,
+    CustomLLMError,
+)
+from litellm.types.llms.openai import (  # ty: ignore[import-not-found]
     ChatCompletionToolCallChunk,
     ChatCompletionToolCallFunctionChunk,
 )
-from litellm.types.utils import (
+from litellm.types.utils import (  # ty: ignore[import-not-found]
     ChatCompletionUsageBlock,
     GenericStreamingChunk,
 )
-from litellm.utils import ModelResponse
+from litellm.utils import ModelResponse  # ty: ignore[import-not-found]
 
 logger = logging.getLogger("litellm_logger")
 
 
 def _build_request_headers(
     api_key: str | None,
-    extra_headers: dict | None,
+    extra_headers: Mapping[str, str] | None,
 ) -> dict[str, str]:
     """Build HTTP headers for the Cline API request."""
     headers: dict[str, str] = {
         "Content-Type": "application/json",
     }
-    if api_key:
+    if bool(api_key):
         headers["Authorization"] = f"Bearer {api_key}"
-    if extra_headers:
+    if extra_headers is not None:
         headers.update(extra_headers)
     return headers
 
 
 def _build_request_body(
     model: str,
-    messages: list,
-    optional_params: dict,
+    messages: list[dict[str, Any]],
+    optional_params: dict[str, Any],
     stream: bool,
     reasoning_effort: str | None = None,
 ) -> dict[str, Any]:
@@ -100,7 +108,7 @@ def _strip_cline_envelope(data: dict[str, Any]) -> dict[str, Any]:
     return data
 
 
-def _extract_reasoning_effort(litellm_params: dict | None) -> str | None:
+def _extract_reasoning_effort(litellm_params: dict[str, Any] | None) -> str | None:
     """Extract reasoning_effort from litellm_params if present."""
     if litellm_params is None:
         return None
@@ -133,8 +141,8 @@ def _get_http_client(
     if client is not None:
         return client
     if async_client:
-        return litellm.module_level_aclient
-    return litellm.module_level_client
+        return litellm.module_level_aclient  # ty: ignore[missing-attribute] - dynamic litellm shared client
+    return litellm.module_level_client  # ty: ignore[missing-attribute] - dynamic litellm shared client
 
 
 class ClineHandler(CustomLLM):
@@ -143,19 +151,19 @@ class ClineHandler(CustomLLM):
     def completion(
         self,
         model: str,
-        messages: list,
+        messages: list[dict[str, Any]],
         api_base: str,
-        custom_prompt_dict: dict,
+        custom_prompt_dict: dict[str, Any],
         model_response: ModelResponse,
-        print_verbose: Callable,
+        print_verbose: Callable[..., Any],
         encoding: Any,
         api_key: str | None,
         logging_obj: Any,
-        optional_params: dict,
+        optional_params: dict[str, Any],
         acompletion: bool | None = None,
-        litellm_params: dict | None = None,
-        logger_fn: Callable | None = None,
-        headers: dict | None = None,
+        litellm_params: dict[str, Any] | None = None,
+        logger_fn: Callable[..., Any] | None = None,
+        headers: Mapping[str, str] | None = None,
         timeout: float | httpx.Timeout | None = None,
         client: HTTPHandler | None = None,
     ) -> ModelResponse:
@@ -203,19 +211,19 @@ class ClineHandler(CustomLLM):
     def streaming(
         self,
         model: str,
-        messages: list,
+        messages: list[dict[str, Any]],
         api_base: str,
-        custom_prompt_dict: dict,
+        custom_prompt_dict: dict[str, Any],
         model_response: ModelResponse,
-        print_verbose: Callable,
+        print_verbose: Callable[..., Any],
         encoding: Any,
         api_key: str | None,
         logging_obj: Any,
-        optional_params: dict,
+        optional_params: dict[str, Any],
         acompletion: bool | None = None,
-        litellm_params: dict | None = None,
-        logger_fn: Callable | None = None,
-        headers: dict | None = None,
+        litellm_params: dict[str, Any] | None = None,
+        logger_fn: Callable[..., Any] | None = None,
+        headers: Mapping[str, str] | None = None,
         timeout: float | httpx.Timeout | None = None,
         client: HTTPHandler | None = None,
     ) -> Iterator[GenericStreamingChunk]:
@@ -285,19 +293,19 @@ class ClineHandler(CustomLLM):
     async def acompletion(
         self,
         model: str,
-        messages: list,
+        messages: list[dict[str, Any]],
         api_base: str,
-        custom_prompt_dict: dict,
+        custom_prompt_dict: dict[str, Any],
         model_response: ModelResponse,
-        print_verbose: Callable,
+        print_verbose: Callable[..., Any],
         encoding: Any,
         api_key: str | None,
         logging_obj: Any,
-        optional_params: dict,
+        optional_params: dict[str, Any],
         acompletion: bool | None = None,
-        litellm_params: dict | None = None,
-        logger_fn: Callable | None = None,
-        headers: dict | None = None,
+        litellm_params: dict[str, Any] | None = None,
+        logger_fn: Callable[..., Any] | None = None,
+        headers: Mapping[str, str] | None = None,
         timeout: float | httpx.Timeout | None = None,
         client: AsyncHTTPHandler | None = None,
     ) -> ModelResponse:
@@ -341,19 +349,19 @@ class ClineHandler(CustomLLM):
     async def astreaming(
         self,
         model: str,
-        messages: list,
+        messages: list[dict[str, Any]],
         api_base: str,
-        custom_prompt_dict: dict,
+        custom_prompt_dict: dict[str, Any],
         model_response: ModelResponse,
-        print_verbose: Callable,
+        print_verbose: Callable[..., Any],
         encoding: Any,
         api_key: str | None,
         logging_obj: Any,
-        optional_params: dict,
+        optional_params: dict[str, Any],
         acompletion: bool | None = None,
-        litellm_params: dict | None = None,
-        logger_fn: Callable | None = None,
-        headers: dict | None = None,
+        litellm_params: dict[str, Any] | None = None,
+        logger_fn: Callable[..., Any] | None = None,
+        headers: Mapping[str, str] | None = None,
         timeout: float | httpx.Timeout | None = None,
         client: AsyncHTTPHandler | None = None,
     ) -> AsyncIterator[GenericStreamingChunk]:

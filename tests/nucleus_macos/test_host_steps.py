@@ -750,8 +750,10 @@ def test_app_bundles_copy_then_register_then_enable(
             "NSServicesStatus",
             "-dict-add",
             "com.example.app - do thing - runWorkflowAsService",
-            "<dict><key>presentation_modes</key>"
-            "<dict><key>ContextMenu</key><true/></dict></dict>",
+            (
+                "<dict><key>presentation_modes</key>"
+                "<dict><key>ContextMenu</key><true/></dict></dict>"
+            ),
         ),
     ]
 
@@ -795,9 +797,11 @@ def test_automator_deploys_each_workflow_and_writes_one_dictionary(
             "write",
             "pbs",
             "NSServicesStatus",
-            "<dict><key>com.nucleus.Thing - do thing - runWorkflowAsService</key>"
-            "<dict><key>presentation_modes</key>"
-            "<dict><key>ServicesMenu</key><true/></dict></dict></dict>",
+            (
+                "<dict><key>com.nucleus.Thing - do thing - runWorkflowAsService</key>"
+                "<dict><key>presentation_modes</key>"
+                "<dict><key>ServicesMenu</key><true/></dict></dict></dict>"
+            ),
         ),
     ]
 

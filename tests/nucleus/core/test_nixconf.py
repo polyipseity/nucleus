@@ -43,8 +43,10 @@ _CASES: tuple[tuple[str | None, str], ...] = (
     ),
     (
         "access-tokens = github.com=token\nexperimental-features = nix-command flakes",
-        "access-tokens = github.com=token\n"
-        "experimental-features = nix-command flakes\nmin-free = 0",
+        (
+            "access-tokens = github.com=token\n"
+            "experimental-features = nix-command flakes\nmin-free = 0"
+        ),
     ),
 )
 

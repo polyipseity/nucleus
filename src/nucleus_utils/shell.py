@@ -128,7 +128,7 @@ def _printer() -> output.Printer:
     """Return this process's printers under the name of the script that ran it."""
     label = os.environ.get(_LABEL_VARIABLE)
     return output.Printer(
-        command=label if label else _OWN_LABEL,
+        command=label if bool(label) else _OWN_LABEL,
         palette=output.palette(),
         stdout=sys.stdout,
         stderr=sys.stderr,

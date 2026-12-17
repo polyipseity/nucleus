@@ -348,7 +348,7 @@ def _read_params(path: Path) -> _Values:
     """Read the document the re-launched session was handed."""
     try:
         return _values(jsonio.read(path))
-    except (OSError, ValueError) as error:
+    except (OSError, TypeError, ValueError) as error:
         raise _EntryError(f"cannot read the apply parameters: {error}") from error
 
 
@@ -366,7 +366,7 @@ def _document(values: _Values) -> dict[str, JSON]:
 def _values(document: JSON) -> _Values:
     """Return the values a parameters document carries, refusing a malformed one."""
     if not isinstance(document, Mapping):
-        raise ValueError("the apply parameters are not a JSON object")
+        raise TypeError("the apply parameters are not a JSON object")
     body = cast("Mapping[str, JSON]", document)
     return _Values(
         users=_names(body.get("users"), "users"),
@@ -384,11 +384,11 @@ def _names(value: JSON, key: str) -> tuple[str, ...]:
     if value is None:
         return ()
     if not isinstance(value, list):
-        raise ValueError(f"the apply parameters carry no {key} list")
+        raise TypeError(f"the apply parameters carry no {key} list")
     names: list[str] = []
     for entry in cast("list[JSON]", value):
         if not isinstance(entry, str):
-            raise ValueError(
+            raise TypeError(
                 f"the apply parameters carry a {key} entry that is no string"
             )
         names.append(entry)
@@ -435,7 +435,8 @@ def _require_windows() -> None:
 def _is_administrator() -> bool:
     """Report whether this process already runs elevated."""
     _require_windows()
-    return bool(getattr(ctypes, "windll").shell32.IsUserAnAdmin())
+    windll = ctypes.windll  # ty: ignore[possibly-missing-attribute] - Windows-only ctypes attribute
+    return bool(windll.shell32.IsUserAnAdmin())
 
 
 def _elevate(parameters: str) -> int | None:
@@ -449,7 +450,7 @@ def _elevate(parameters: str) -> int | None:
     elevated session or read the status it exited with.
     """
     _require_windows()
-    windll = getattr(ctypes, "windll")
+    windll = ctypes.windll  # ty: ignore[possibly-missing-attribute] - Windows-only ctypes attribute
     shell32 = windll.shell32
     shell32.ShellExecuteExW.argtypes = (ctypes.POINTER(_ShellExecuteInfo),)
     shell32.ShellExecuteExW.restype = ctypes.c_int
@@ -556,7 +557,8 @@ def _broadcast_environment_change() -> None:
     the timeout, which is what a desktop with no shell looks like.
     """
     _require_windows()
-    getattr(ctypes, "windll").user32.SendMessageTimeoutW(
+    windll = ctypes.windll  # ty: ignore[possibly-missing-attribute] - Windows-only ctypes attribute
+    windll.user32.SendMessageTimeoutW(
         _HWND_BROADCAST,
         _WM_SETTINGCHANGE,
         0,

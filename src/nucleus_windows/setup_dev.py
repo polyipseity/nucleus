@@ -88,7 +88,7 @@ def install_prek_hook(
     if not prek_config.is_file():
         return
     prek_executable = (
-        prek_executable_path.strip() if prek_executable_path else ""
+        prek_executable_path.strip() if bool(prek_executable_path) else ""
     ) or _prek_on_path()
     if not prek_executable:
         _emit(
@@ -116,7 +116,7 @@ def _prek_on_path() -> str:
     """Return the first of :data:`_PREK_NAMES` that ``PATH`` resolves, or an empty string."""
     for name in _PREK_NAMES:
         found = shutil.which(name)
-        if found:
+        if bool(found):
             return found
     return ""
 

@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from nucleus.core.jsonio import JSON
 
 """Public API of this module."""
-__all__ = ("Decision", "TIMEOUTS")
+__all__ = ("TIMEOUTS", "Decision")
 
 """The approval bounds the schema declares, which the document always reports."""
 TIMEOUTS = {"hermes": 300, "prompt": 600}

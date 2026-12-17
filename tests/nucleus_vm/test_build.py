@@ -396,7 +396,7 @@ def test_macos_build_rebuilds_on_drift(
     monkeypatch.setattr(build, "platform", _DARWIN)
     _fake_tools(tmp_path, monkeypatch, "tart", "packer")
     monkeypatch.setattr(build, "_tart_names", lambda: ("macOS",))
-    marker, expected = _type_marker(resolved, vm.type, with_credentials=True)
+    marker, _expected = _type_marker(resolved, vm.type, with_credentials=True)
     _write_marker(marker, "stale")
 
     build._build_macos(resolved, Options(dry_run=True), vm)

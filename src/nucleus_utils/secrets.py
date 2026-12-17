@@ -303,7 +303,7 @@ def _rclone_payload(value: str, secrets_dir: Path) -> None:
 
 def _jit_only(key: str) -> bool:
     """Return whether ``key`` feeds a runtime consumer instead of a file."""
-    return key == "sops" or key.startswith("jellyfin_") or key.startswith("vm_guest_")
+    return key == "sops" or key.startswith(("jellyfin_", "vm_guest_"))
 
 
 def _raw(value: JSON) -> str:

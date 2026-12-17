@@ -9,7 +9,7 @@ another command package.
 
 import os
 import shutil
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import cast
 
@@ -54,7 +54,7 @@ _HOST_KEYS: Mapping[Host, str] = {
 def host_name() -> str:
     """Return ``NUCLEUS_HOST`` when set, else this platform's registry host key."""
     override = os.environ.get(_HOST_ENV)
-    if override:
+    if bool(override):
         return override
     return _HOST_KEYS[current_host()]
 
@@ -74,7 +74,7 @@ def is_root() -> bool:
     # WHY getattr: `geteuid` is POSIX-only, and this module must still import on
     # Windows so the dispatcher can refuse the command there.
     geteuid = getattr(os, "geteuid", None)
-    return geteuid is not None and geteuid() == 0
+    return geteuid is not None and cast("Callable[[], int]", geteuid)() == 0
 
 
 def login_name() -> str:
@@ -144,7 +144,7 @@ def services_document(root: Path) -> Mapping[str, jsonio.JSON]:
 def log_dir(root: Path) -> Path:
     """Return the USER log root, honouring ``NUCLEUS_LOG_DIR``."""
     override = os.environ.get(_LOG_DIR_ENV)
-    if override:
+    if bool(override):
         return Path(override)
     return _registry_log_root(root, "logDir")
 
@@ -152,7 +152,7 @@ def log_dir(root: Path) -> Path:
 def system_log_dir(root: Path) -> Path:
     """Return the SYSTEM log root, honouring ``NUCLEUS_SYSTEM_LOG_DIR``."""
     override = os.environ.get(_SYSTEM_LOG_DIR_ENV)
-    if override:
+    if bool(override):
         return Path(override)
     return _registry_log_root(root, "systemLogDir")
 

@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -12,7 +13,7 @@ from tests.nucleus_update.conftest import Runner
 __all__ = ()
 
 
-def _read(path: Path) -> dict:
+def _read(path: Path) -> dict[str, Any]:
     """Return the lockfile as the test wrote or the command rewrote it."""
     return json.loads(path.read_text())
 

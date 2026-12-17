@@ -237,14 +237,8 @@ def test_the_managed_bin_entries_are_the_ones_on_path(monkeypatch):
     """The session's managed bin directories are the ones handed to the step."""
     monkeypatch.setenv(
         "PATH",
-        ";".join(
-            (
-                r"C:\Users\me\.local\bin",
-                r"C:\Users\me\AppData\Local\nucleus\bin",
-                r"C:\ProgramData\nucleus\bin",
-                r"C:\Windows\System32",
-            )
-        ),
+        r"C:\Users\me\.local\bin;C:\Users\me\AppData\Local\nucleus\bin;"
+        r"C:\ProgramData\nucleus\bin;C:\Windows\System32",
     )
     assert apply_module._managed_path_directories() == (
         r"C:\Users\me\AppData\Local\nucleus\bin;C:\ProgramData\nucleus\bin"
@@ -293,3 +287,25 @@ def _paths_at(root: Path) -> apply_module._Paths:
         ssh_keygen="ssh-keygen",
         prek="",
     )
+
+
+def test_wallpapers_reports_a_malformed_decrypted_document(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A decrypted wallpaper with no string data becomes an _ApplyError."""
+    user = tmp_path.name
+    repo = tmp_path / "repo"
+    overlay = repo / "src" / "users" / user / "wallpapers"
+    (overlay / "encrypted").mkdir(parents=True)
+    (overlay / "encrypted" / "a.png.sops").write_text("blob")
+    (overlay / "wallpapers").mkdir(parents=True)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setattr(apply_module.getpass, "getuser", lambda: user)
+    monkeypatch.setattr(
+        apply_module.service_entries,
+        "decrypted",
+        lambda *_args, **_kwargs: {"data": 1},
+    )
+    record = apply_module._User(name=user, home=tmp_path)
+    with pytest.raises(apply_module._ApplyError, match="carries no data"):
+        apply_module._wallpapers(_paths_at(repo), (record,))

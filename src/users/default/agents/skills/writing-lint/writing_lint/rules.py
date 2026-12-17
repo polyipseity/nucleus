@@ -1,8 +1,10 @@
 """Rule registry and evaluation of vocabulary, punctuation, and structure rules."""
 
 import re
+from collections.abc import Callable
+from itertools import pairwise
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, cast
 
 from . import config as config_module
 from . import extract, metrics, suppressions
@@ -73,7 +75,10 @@ def _count_groups_of_three(text: str) -> int:
 
 def _longest_sentence(text: str) -> int:
     return max(
-        (len(metrics.word_tokens(sentence)) for sentence in metrics.split_sentences(text)),
+        (
+            len(metrics.word_tokens(sentence))
+            for sentence in metrics.split_sentences(text)
+        ),
         default=0,
     )
 
@@ -95,7 +100,7 @@ def _repeated_openings(text: str) -> int:
     ]
     return sum(
         1
-        for previous, current in zip(openings, openings[1:])
+        for previous, current in pairwise(openings)
         if len(previous) == 2 and previous == current
     )
 
@@ -174,7 +179,7 @@ def evaluate(text: str, config: dict[str, Any]) -> list[dict[str, Any]]:
             continue
         threshold = options.get("threshold", 0)
         definition = RULE_DEFINITIONS[rule_id]
-        measure: Callable[[str], int] = definition["measure"]
+        measure = cast("Callable[[str], int]", definition["measure"])
         value = measure(text)
         if value <= threshold:
             continue

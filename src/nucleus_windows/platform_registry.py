@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import cast
 
 """Public API of this module."""
-__all__ = ("RegistryError", "host_key", "platform_for_host", "platform_flag")
+__all__ = ("RegistryError", "host_key", "platform_flag", "platform_for_host")
 
 """The JSON object type the registry parses into."""
 JSONObject = dict[str, object]

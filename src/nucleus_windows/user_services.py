@@ -41,7 +41,7 @@ _DEFAULT_PORT = 1234
 class Tasks(Protocol):
     """The four scheduling operations, injected so no test needs Windows."""
 
-    def existing(self, name: str) -> "TaskState | None":
+    def existing(self, name: str) -> TaskState | None:
         """Return the live task's state, or ``None`` when it is not registered."""
         ...
 

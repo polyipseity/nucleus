@@ -102,7 +102,7 @@ def environment(settings: Paths) -> Environment:
 def _host() -> str:
     """Return ``NUCLEUS_HOST`` when set, else the platform's registry host key."""
     override = os.environ.get("NUCLEUS_HOST")
-    if override:
+    if bool(override):
         return override
     match sys.platform:
         case "darwin":
@@ -118,7 +118,7 @@ def _host() -> str:
 def _ollama_host(services: Path) -> str:
     """Return the endpoint: the environment override, the registry binding, or the default."""
     override = os.environ.get("NUCLEUS_OLLAMA_HOST")
-    if override:
+    if bool(override):
         return override
     if not services.is_file():
         return DEFAULT_OLLAMA_HOST

@@ -22,7 +22,7 @@ from nucleus.core.output import Level
 from nucleus_windows import small
 
 """Public API of this module."""
-__all__ = ("SymlinkManifestError", "Entry", "converge")
+__all__ = ("Entry", "SymlinkManifestError", "converge")
 
 """The command every reported line carries."""
 _LABEL = "symlink-manifest"

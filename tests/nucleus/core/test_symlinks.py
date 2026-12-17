@@ -585,8 +585,10 @@ def test_converge_overlay_links_links_each_entry_the_skips_do_not_name(
     assert sorted(reported) == sorted(
         [
             f"linked {target / 'agents'} -> {root / 'src/users/default/agents/agents'}",
-            f"linked {target / 'instructions'} -> "
-            f"{root / 'src/users/default/agents/instructions'}",
+            (
+                f"linked {target / 'instructions'} -> "
+                f"{root / 'src/users/default/agents/instructions'}"
+            ),
         ]
     )
 

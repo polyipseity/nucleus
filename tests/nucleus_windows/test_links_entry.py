@@ -117,3 +117,26 @@ def test_links_is_reachable_under_its_service_name(tmp_path):
         )
         == 2
     )
+
+
+def test_links_reports_a_malformed_user_record(tmp_path, capsys):
+    """A record missing its home directory fails as exit 1, not a TypeError."""
+    user = tmp_path / "src" / "users" / "u"
+    user.mkdir(parents=True)
+    (user / "user.json").write_text(json.dumps({"name": "u"}))
+    assert (
+        service_entries.links_main(
+            [
+                "--repo-root",
+                str(tmp_path),
+                "--user",
+                "u",
+                "--label",
+                "agents-config",
+                "--enabled",
+                "true",
+            ]
+        )
+        == 1
+    )
+    assert "homeDirectory" in capsys.readouterr().err

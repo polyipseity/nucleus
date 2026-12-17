@@ -98,7 +98,9 @@ def resolve_user_config_file(
     """
     per_user_root = repo_root / _USERS / user / config_name
     default_root = repo_root / _USERS / _DEFAULT_USER / config_name
-    segments = [segment for segment in re.split(r"[/\\]", relative_path) if segment]
+    segments = [
+        segment for segment in relative_path.replace("\\", "/").split("/") if segment
+    ]
     first_segment = segments[0] if segments else relative_path
     rest_path = "/".join(segments[1:])
     per_user_entry = per_user_root / first_segment

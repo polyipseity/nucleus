@@ -226,11 +226,11 @@ def _uv_version(listed: str, tool: str) -> str:
 def _uv_commit(tool: str) -> str:
     """Return the commit uv recorded for ``tool``, or ``""`` when absent."""
     override = os.environ.get("UV_TOOL_DIR")
-    if override:
+    if bool(override):
         root = Path(override) / tool
     else:
         data_home = os.environ.get("XDG_DATA_HOME")
-        base = Path(data_home) if data_home else Path.home() / ".local" / "share"
+        base = Path(data_home) if bool(data_home) else Path.home() / ".local" / "share"
         root = base / "uv" / "tools" / tool
     if not root.is_dir():
         return ""
@@ -374,7 +374,7 @@ def _superpowers(lockfile: document.Object) -> int:
 def _user_root(phrase: str) -> Path | None:
     """Return the exported USER root, reporting and returning none when unset."""
     value = os.environ.get("NUCLEUS_USER_ROOT")
-    if not value:
+    if not bool(value):
         console.error_line(
             f"NUCLEUS_USER_ROOT is unset; cannot {phrase} "
             "(set it first, or run this under nucleus apply)"

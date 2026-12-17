@@ -43,7 +43,7 @@ def run_all_vars(block: str) -> None:
     if not block:
         return
     completed = subprocess.run(
-        ["/bin/bash", "-c", block], capture_output=True, text=True
+        ["/bin/bash", "-c", block], capture_output=True, text=True, check=False
     )
     if completed.returncode != 0:
         _support.fail(

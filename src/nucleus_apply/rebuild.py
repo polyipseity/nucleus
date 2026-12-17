@@ -18,9 +18,9 @@ __all__ = (
     "pin_devshell",
     "pin_flake_inputs",
     "pre_build",
-    "switch",
-    "run_health_check",
     "rebuild",
+    "run_health_check",
+    "switch",
 )
 
 """The profile that keeps the flake-input sources alive across GC."""

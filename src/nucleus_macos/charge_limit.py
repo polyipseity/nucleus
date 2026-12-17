@@ -98,6 +98,7 @@ def run(argv: Sequence[str]) -> int:
         stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,
+        check=False,
     )
     if completed.returncode != 0:
         _support.fail(

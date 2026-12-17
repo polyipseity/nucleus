@@ -217,7 +217,7 @@ def _one_filter(
         command,
     )
     try:
-        completed = subprocess.run(  # noqa: S603 # WHY: argv is fixed; only bun and the filter path are named.
+        completed = subprocess.run(  # WHY: argv is fixed; only bun and the filter path are named.
             argv,
             input=payload,
             text=True,

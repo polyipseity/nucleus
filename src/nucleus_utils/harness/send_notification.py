@@ -151,7 +151,7 @@ def _config() -> Mapping[str, JSON] | None:
     activation context.
     """
     path = Path.home() / ".local" / "state" / "nucleus" / "config.json"
-    user: Mapping[str, JSON] = {}
+    user: Mapping[str, JSON] = dict[str, JSON]()
     try:
         raw = path.read_text(encoding="utf-8")
     except FileNotFoundError:
@@ -304,7 +304,7 @@ def _deliver_hermes(hermes: str, target: str, subject: str, body: str) -> bool:
 def _command_ok(argv: tuple[str, ...], *, stdin: str | None = None) -> bool:
     """Run ``argv`` with its output on stderr, and return whether it exited 0."""
     try:
-        completed = subprocess.run(  # noqa: S603 # WHY: argv is fixed; only hermes and the notifier are named.
+        completed = subprocess.run(  # WHY: argv is fixed; only hermes and the notifier are named.
             argv,
             input=stdin,
             text=True,

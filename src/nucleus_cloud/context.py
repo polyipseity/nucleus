@@ -10,7 +10,7 @@ hoisting one into :mod:`nucleus.core` is a later slice.
 import getpass
 import os
 import sys
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import cast
 
@@ -49,7 +49,7 @@ _HOST_KEYS: Mapping[str, str] = {
 def host_name() -> str:
     """Return ``NUCLEUS_HOST`` when set, else this platform's registry host key."""
     override = os.environ.get(_HOST_ENV)
-    if override:
+    if bool(override):
         return override
     return _HOST_KEYS.get(sys.platform, "Unknown")
 
@@ -100,7 +100,7 @@ def user_root() -> Path:
 def log_dir() -> Path:
     """Return the USER log root, honouring ``NUCLEUS_LOG_DIR``."""
     override = os.environ.get(_LOG_ENV)
-    if override:
+    if bool(override):
         return Path(override)
     document = services_document()
     logging = object_of(document.get("$logging"))
@@ -120,7 +120,7 @@ def log_dir() -> Path:
 def uid() -> int:
     """Return the process uid, or 0 where the platform has none."""
     getuid = getattr(os, "getuid", None)
-    return getuid() if getuid is not None else 0
+    return cast("Callable[[], int]", getuid)() if getuid is not None else 0
 
 
 def username() -> str:

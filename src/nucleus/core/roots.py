@@ -250,7 +250,7 @@ def user_root(host: Host) -> Path:
     ``src/modules/lib/nucleus-roots.nix`` spells the same two paths.
     """
     override = os.environ.get(USER_ROOT_ENV)
-    if override:
+    if bool(override):
         return Path(override)
     return defaults(host).user
 

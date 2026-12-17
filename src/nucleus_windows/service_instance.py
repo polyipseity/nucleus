@@ -95,7 +95,7 @@ def instance_suffix(host_entry: Mapping[str, JSON], instance: str) -> str:
     registry prefix rather than being stored separately. The unit-type suffix is
     dropped when present.
     """
-    segment = _ID_SEPARATORS.split(instance)[-1]
+    segment = cast("list[str]", _ID_SEPARATORS.split(instance))[-1]
     service = _text(host_entry.get("service"))
     if service and segment.startswith(service):
         segment = segment[len(service) :]
@@ -226,8 +226,10 @@ def scheduled_tasks() -> tuple[tuple[str, str], ...]:
             process.executable("powershell"),
             "-NoProfile",
             "-Command",
-            "Get-ScheduledTask | Select-Object -Property TaskPath, TaskName "
-            "| ConvertTo-Json -Compress",
+            (
+                "Get-ScheduledTask | Select-Object -Property TaskPath, TaskName "
+                "| ConvertTo-Json -Compress"
+            ),
         ),
     )
     text = completed.stdout.strip()

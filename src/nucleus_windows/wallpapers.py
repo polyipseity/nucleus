@@ -254,7 +254,7 @@ def _pictures_dir(user: str) -> Path:
     resolves ``~`` from ``USERPROFILE``.
     """
     configured = os.environ.get("HOME")
-    home = Path(configured) if configured else Path.home()
+    home = Path(configured) if bool(configured) else Path.home()
     if home.name.casefold() != user.casefold():
         home = _PROFILES / user
     return home.joinpath(*_PICTURES)

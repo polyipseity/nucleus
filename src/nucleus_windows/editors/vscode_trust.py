@@ -102,7 +102,7 @@ def _state_databases() -> tuple[Path, ...]:
     below it, so the answer is empty rather than a path invented from nowhere.
     """
     app_data = os.environ.get("APPDATA")
-    if not app_data:
+    if not bool(app_data):
         return ()
     return tuple(Path(app_data) / channel / _STATE_FILE for channel in _CHANNELS)
 
@@ -127,7 +127,7 @@ def _home() -> Path:
     leaves ``HOME`` unset reaches the same profile there.
     """
     home = os.environ.get("HOME")
-    return Path(home) if home else Path.home()
+    return Path(home) if bool(home) else Path.home()
 
 
 def _expand(raw: str) -> Path:

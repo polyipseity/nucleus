@@ -28,11 +28,11 @@ __all__ = (
     "MAX_EVENT_BYTES",
     "VERDICTS",
     "append",
-    "write_event",
     "label",
     "show",
     "stats",
     "tail",
+    "write_event",
 )
 
 """The lock mode that waits for the byte range, as ``msvcrt.LK_LOCK`` defines it."""
@@ -332,7 +332,7 @@ def _plain(value: JSON) -> JSON:
 def _parse_event(raw: str) -> Mapping[str, JSON]:
     """Parse ``raw`` as one JSON object, refusing anything else."""
     try:
-        parsed: JSON = json.loads(raw)
+        parsed: JSON = cast("JSON", json.loads(raw))
     except ValueError:
         raise console.LogsError("event is not a JSON object") from None
     if not isinstance(parsed, Mapping):
@@ -343,7 +343,7 @@ def _parse_event(raw: str) -> Mapping[str, JSON]:
 def _parse_line(line: str, path: Path) -> Mapping[str, JSON] | None:
     """Parse one stored line, skipping unparseable history and refusing non-objects."""
     try:
-        parsed: JSON = json.loads(line)
+        parsed: JSON = cast("JSON", json.loads(line))
     except ValueError:
         return None
     if not isinstance(parsed, Mapping):

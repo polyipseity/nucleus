@@ -96,7 +96,7 @@ def _desired(document: str) -> list[tuple[str, str]]:
     """
     try:
         entries = locks.desired_entries(document)
-    except ValueError as error:
+    except (TypeError, ValueError) as error:
         console.error(
             f"could not parse the desired bun package list: {error}", label=_LABEL
         )

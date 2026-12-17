@@ -571,8 +571,10 @@ def _install_adb_key(serial: str, pubkey: Path) -> None:
             "-s",
             serial,
             "shell",
-            "chmod 640 /data/misc/adb/adb_keys && chown system:shell "
-            "/data/misc/adb/adb_keys",
+            (
+                "chmod 640 /data/misc/adb/adb_keys && chown system:shell "
+                "/data/misc/adb/adb_keys"
+            ),
         )
     )
     _execute(
@@ -581,8 +583,10 @@ def _install_adb_key(serial: str, pubkey: Path) -> None:
             "-s",
             serial,
             "shell",
-            "restorecon /data/misc/adb/adb_keys 2>/dev/null || chcon "
-            "u:object_r:adb_keys_file:s0 /data/misc/adb/adb_keys",
+            (
+                "restorecon /data/misc/adb/adb_keys 2>/dev/null || chcon "
+                "u:object_r:adb_keys_file:s0 /data/misc/adb/adb_keys"
+            ),
         )
     )
     _execute(("adb", "-s", serial, "shell", "setprop ctl.restart adbd"))
@@ -693,8 +697,10 @@ def _patch_boot(
             "-s",
             serial,
             "shell",
-            f"cd {_PATCH_REMOTE} && BOOTMODE=true sh ./boot_patch.sh "
-            f"{_STOCK_BOOT_REMOTE}",
+            (
+                f"cd {_PATCH_REMOTE} && BOOTMODE=true sh ./boot_patch.sh "
+                f"{_STOCK_BOOT_REMOTE}"
+            ),
         )
     )
     if not patched.ok:

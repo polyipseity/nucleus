@@ -437,7 +437,7 @@ def _release_tag(asset: str) -> str:
             location = line.split(":", 1)[1].strip()
             found = re.search(r"/releases/download/([^/]+)/", location)
             if found is not None:
-                return found.group(1)
+                return cast("str", found.group(1))
     raise console.VmError(
         f"failed to resolve jqssun release tag for {asset} (no Location header)"
     )

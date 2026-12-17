@@ -321,7 +321,7 @@ def _runner(
     """Return a runner succeeding only for ``succeeds`` and its sops attempt log."""
     attempts: list[tuple[tuple[str, ...], dict[str, str]]] = []
 
-    def run(argv, env) -> process.Completed:
+    def run(argv: Sequence[str], env: Mapping[str, str]) -> process.Completed:
         """Answer the GPG probe, and record every sops attempt with its identity."""
         command = tuple(argv)
         if "--list-secret-keys" in command:
@@ -923,10 +923,11 @@ def _sync_paths(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     *,
-    payload: JSON = {},
+    payload: JSON | None = None,
     user: str = _SYNC_USER,
 ) -> dict[str, Path]:
     """Lay out a profile and fake the decryption that yields ``payload``."""
+    decrypted: JSON = dict[str, JSON]() if payload is None else payload
     home = tmp_path / "profile"
     home.mkdir()
     if user != _SYNC_USER:
@@ -936,7 +937,7 @@ def _sync_paths(
     monkeypatch.setenv("USERPROFILE", str(tmp_path / "profile"))
     monkeypatch.setenv("SystemDrive", str(tmp_path / "drive"))
     monkeypatch.delenv("GNUPGHOME", raising=False)
-    monkeypatch.setattr(sync.decrypt, "secret", lambda **_options: payload)
+    monkeypatch.setattr(sync.decrypt, "secret", lambda **_options: decrypted)
     _acl_only_child(monkeypatch)
     monkeypatch.setattr(
         sync.shutil, "which", lambda _name: pytest.fail("no agent may be probed")
@@ -984,7 +985,13 @@ def _gpg(
     """Answer each gpg invocation by its distinguishing argument, and log it."""
     calls: list[tuple[tuple[str, ...], str | None]] = []
 
-    def run(argv, _env=None, *, input=None, **_options) -> process.Completed:
+    def run(
+        argv: Sequence[str],
+        _env: Mapping[str, str] | None = None,
+        *,
+        input: str | None = None,
+        **_options: object,
+    ) -> process.Completed:
         """Record the invocation and answer from ``records``."""
         command = tuple(argv)
         if _is_platform_acl_child(command):
@@ -1008,7 +1015,7 @@ def test_the_decryption_arguments_are_forwarded(
     def fake(**options) -> JSON:
         """Record the decryption options and yield no payload."""
         seen.append(options)
-        return {}
+        return dict[str, JSON]()
 
     monkeypatch.setattr(sync.decrypt, "secret", fake)
     _sync(paths, ssh_key_fallback_path=tmp_path / "id_ed25519")
@@ -1085,7 +1092,7 @@ def test_writing_no_private_key_leaves_the_manifest_alone(
     paths = _sync_paths(tmp_path, monkeypatch, payload={"ssh_personal_admin": "KEY"})
     paths["key_paths_manifest"].parent.mkdir(parents=True)
     paths["key_paths_manifest"].write_text("stale\n", encoding="ascii")
-    payload: JSON = {}
+    payload: JSON = dict[str, JSON]()
     monkeypatch.setattr(sync.decrypt, "secret", lambda **_options: payload)
     _sync(paths)
     assert paths["key_paths_manifest"].read_text(encoding="ascii") == "stale\n"

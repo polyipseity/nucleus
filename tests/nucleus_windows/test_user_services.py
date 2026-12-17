@@ -229,11 +229,13 @@ def test_the_heartbeat_registers_the_stream_splitting_entry_point(
             "register",
             "NucleusCamillaDSPHeartbeat",
             "pwsh.exe",
-            '-NoLogo -ExecutionPolicy Bypass -Command ". '
-            f"'{handover}'; "
-            "Invoke-NucleusPythonHandover -Command 'camilladsp-heartbeat' "
-            f"-Module 'nucleus_windows.script_entries' -RepoRoot '{tmp_path}' "
-            f'-Arguments @({arguments})"',
+            (
+                '-NoLogo -ExecutionPolicy Bypass -Command ". '
+                f"'{handover}'; "
+                "Invoke-NucleusPythonHandover -Command 'camilladsp-heartbeat' "
+                f"-Module 'nucleus_windows.script_entries' -RepoRoot '{tmp_path}' "
+                f'-Arguments @({arguments})"'
+            ),
         )
     ]
 

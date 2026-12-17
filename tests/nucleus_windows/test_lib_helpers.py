@@ -3,6 +3,7 @@
 import json
 import urllib.request
 from pathlib import Path
+from typing import Self
 
 import pytest
 
@@ -45,7 +46,7 @@ def test_nupkg_hash_downloads_and_hashes_the_payload(
     class Response:
         """The minimal response the helper reads."""
 
-        def __enter__(self) -> "Response":
+        def __enter__(self) -> Self:
             """Enter the response context."""
             return self
 

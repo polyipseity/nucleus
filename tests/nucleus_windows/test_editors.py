@@ -6,6 +6,7 @@ import sqlite3
 import sys
 from pathlib import Path
 from types import SimpleNamespace
+from typing import cast
 
 import pytest
 
@@ -262,7 +263,7 @@ def _store(db: Path, model: jsonio.JSON) -> None:
 def _stored(db: Path) -> jsonio.JSON | None:
     """Return the trust model stored in ``db``, or ``None`` when it holds none."""
     raw = _raw_stored(db)
-    return None if raw is None else json.loads(raw)
+    return None if raw is None else cast("jsonio.JSON", json.loads(raw))
 
 
 def test_vscode_disabled_writes_nothing(
@@ -1178,7 +1179,9 @@ def _write_settings(path: Path, settings: object) -> None:
 
 def _read_settings(path: Path) -> dict[str, object]:
     """Return the settings object stored in ``path``."""
-    settings: dict[str, object] = json.loads(path.read_text(encoding="utf-8"))
+    settings: dict[str, object] = cast(
+        "dict[str, object]", json.loads(path.read_text(encoding="utf-8"))
+    )
     return settings
 
 

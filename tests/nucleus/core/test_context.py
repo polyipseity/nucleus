@@ -19,7 +19,7 @@ _ROOTS = Roots(user=Path("/nucleus/user"), system=Path("/nucleus/system"))
 
 def _context(values: dict[str, ContextValue] | None = None) -> Context:
     """Return a context for a fixed host and roots."""
-    return Context(host=Host.MACOS, roots=_ROOTS, values=values if values else {})
+    return Context(host=Host.MACOS, roots=_ROOTS, values=values if bool(values) else {})
 
 
 def test_get_returns_a_stored_value() -> None:

@@ -557,10 +557,7 @@ def test_github_path_gets_the_candidate_directories(
     monkeypatch.setenv("GITHUB_PATH", str(target))
     windows._export_github_path(Path("C:/venv/Scripts"))
     lines = target.read_text(encoding="utf-8").splitlines()
-    assert any(
-        line.endswith("WinGet/Links") or line.endswith(r"WinGet\Links")
-        for line in lines
-    )
+    assert any(line.endswith(("WinGet/Links", r"WinGet\Links")) for line in lines)
     assert any(line.endswith("uv") for line in lines)
     # WHY the host's spelling: the step writes the ``Path`` it was given, which
     # reads with backslashes on Windows and forward slashes on POSIX.

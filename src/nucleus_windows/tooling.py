@@ -61,7 +61,7 @@ def sccache_cache_dir(environ: Mapping[str, str]) -> str:
     if configured:
         return configured
     local_app_data = environ.get("LOCALAPPDATA")
-    if not local_app_data:
+    if not bool(local_app_data):
         reason = "null" if local_app_data is None else "an empty string"
         raise ToolingError(
             f"Cannot bind argument to parameter 'Path' because it is {reason}."

@@ -110,17 +110,17 @@ __all__ = (
     "artifacts_main",
     "caddy_ca_main",
     "caddy_main",
-    "cloud_drives_main",
-    "dev_repos_main",
     "camilladsp_gui_main",
     "camilladsp_heartbeat_main",
     "camilladsp_service_main",
+    "cloud_drives_main",
+    "dev_repos_main",
     "discord_music_rpc_main",
     "ensure_log_dir_main",
     "jellyfin_accounts_main",
     "jellyfin_libraries_main",
-    "libreoffice_main",
     "language_list_main",
+    "libreoffice_main",
     "links_main",
     "litellm_main",
     "openssh_main",
@@ -135,8 +135,8 @@ __all__ = (
     "ssh_host_key_main",
     "steamcmd_main",
     "terminal_activation_main",
-    "wifi_mac_main",
     "wallpapers_main",
+    "wifi_mac_main",
     "winget_configuration_main",
 )
 
@@ -250,7 +250,7 @@ def decrypted(
         primary_ssh_key_path=primary_ssh_key_path,
     )
     if not isinstance(data, Mapping):
-        raise ValueError(f"decrypted {path} is not a mapping")
+        raise TypeError(f"decrypted {path} is not a mapping")
     return cast("Mapping[str, JSON]", data)
 
 
@@ -562,7 +562,12 @@ def _member(value: JSON, key: str) -> Mapping[str, JSON] | None:
 
 
 def _text(value: JSON, key: str) -> str:
-    """Return the string at ``key``, failing when the record does not carry one."""
+    """Return the string at ``key``, failing when the record does not carry one.
+
+    Raises:
+        TypeError: When the field is absent or is not a string.
+        ValueError: When the field is a nested object rather than a string.
+    """
     field = _member(value, key)
     if field is not None:
         raise ValueError(f"record field {key!r} must be a string, not an object")
@@ -572,7 +577,7 @@ def _text(value: JSON, key: str) -> str:
         else None
     )
     if not isinstance(inner, str):
-        raise ValueError(f"record is missing the string field {key!r}")
+        raise TypeError(f"record is missing the string field {key!r}")
     return inner
 
 
@@ -668,7 +673,7 @@ def _invoke(module: str, command: str, extra: Sequence[str], repo_root: Path) ->
         invocation = nucleus.Invocation(
             command=command, args=tuple(extra), flags=frozenset(), values={}
         )
-        return imported.main(invocation) == 0
+        return cast("int", imported.main(invocation)) == 0
     finally:
         sys.path.pop(0)
 
@@ -844,7 +849,7 @@ def _profile(environ: Mapping[str, str]) -> Path:
             in an invented directory.
     """
     home = environ.get("USERPROFILE") or environ.get("HOME")
-    if not home:
+    if not bool(home):
         raise KeyError("neither USERPROFILE nor HOME is set, so the profile is unknown")
     return Path(home)
 
@@ -852,7 +857,7 @@ def _profile(environ: Mapping[str, str]) -> Path:
 def _user_root(environ: Mapping[str, str]) -> Path:
     """Return the nucleus USER root the artifacts are deployed under."""
     local_app_data = environ.get("LOCALAPPDATA")
-    if not local_app_data:
+    if not bool(local_app_data):
         raise KeyError("LOCALAPPDATA is unset, so the nucleus USER root is unknown")
     return Path(local_app_data) / "nucleus"
 
@@ -954,7 +959,7 @@ class _LiveTasks:
 
     def unregister(self, name: str) -> None:
         """Remove the registered task ``name``."""
-        _task_shell("Unregister-ScheduledTask -TaskName '%s' -Confirm:$false" % name)
+        _task_shell(f"Unregister-ScheduledTask -TaskName '{name}' -Confirm:$false")
 
     def register(self, name: str, execute: str, argument: str) -> None:
         """Register ``name`` to run ``execute`` with ``argument`` at logon."""
@@ -962,7 +967,7 @@ class _LiveTasks:
 
     def restart(self, name: str) -> None:
         """Start the newly registered task ``name``."""
-        _task_shell("Start-ScheduledTask -TaskName '%s'" % name)
+        _task_shell(f"Start-ScheduledTask -TaskName '{name}'")
 
 
 def _task_state(name: str) -> user_services.TaskState | None:
@@ -972,8 +977,7 @@ def _task_state(name: str) -> user_services.TaskState | None:
             process.executable("powershell"),
             "-NoProfile",
             "-Command",
-            "if (Get-ScheduledTask -TaskName '%s' -ErrorAction SilentlyContinue) { 'present' }"
-            % name,
+            f"if (Get-ScheduledTask -TaskName '{name}' -ErrorAction SilentlyContinue) {{ 'present' }}",
         ),
         check=False,
     )
@@ -984,8 +988,7 @@ def _task_state(name: str) -> user_services.TaskState | None:
             process.executable("powershell"),
             "-NoProfile",
             "-Command",
-            "(Get-ScheduledTask -TaskName '%s' -ErrorAction SilentlyContinue).State"
-            % name,
+            f"(Get-ScheduledTask -TaskName '{name}' -ErrorAction SilentlyContinue).State",
         ),
         check=False,
     )
@@ -994,12 +997,13 @@ def _task_state(name: str) -> user_services.TaskState | None:
 
 def _task_register(name: str, execute: str, argument: str) -> None:
     """Register one logon task under ``name`` running ``execute``."""
+    escaped = argument.replace("'", "''")
     _task_shell(
-        "Register-ScheduledTask -TaskName '%s' -Action (New-ScheduledTaskAction "
-        "-Execute '%s' -Argument '%s') -Trigger (New-ScheduledTaskTrigger -AtLogOn) "
-        "-Settings (New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries "
-        "-DontStopIfGoingOnBatteries -StartWhenAvailable) -Force"
-        % (name, execute, argument.replace("'", "''"))
+        f"Register-ScheduledTask -TaskName '{name}' -Action (New-ScheduledTaskAction "
+        f"-Execute '{execute}' -Argument '{escaped}') "
+        f"-Trigger (New-ScheduledTaskTrigger -AtLogOn) "
+        f"-Settings (New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries "
+        f"-DontStopIfGoingOnBatteries -StartWhenAvailable) -Force"
     )
 
 
@@ -1050,7 +1054,7 @@ def links_main(argv: Sequence[str]) -> int:
     except KeyError:
         _error(f"no link declaration is labelled {label!r}")
         return 2
-    except ValueError as error:
+    except (TypeError, ValueError) as error:
         _error(str(error))
         return 1
     if not links and _flag(parsed["--enabled"]):
@@ -1074,6 +1078,7 @@ def _home(user: str, repo_root: str) -> Path:
     """Return ``user``'s home directory from the registry.
 
     Raises:
+        TypeError: When a user record lacks a string name or home directory.
         ValueError: When the registry carries no such user, so a mistyped name
             never converges another user's links.
     """
@@ -1110,7 +1115,9 @@ def skills_main(argv: Sequence[str]) -> int:
         skills.committed_skills(
             skills.skills_dir(),
             skills.sources(
-                parsed["--user"], Path(parsed["--repo-root"]), (extra,) if extra else ()
+                parsed["--user"],
+                Path(parsed["--repo-root"]),
+                (extra,) if bool(extra) else (),
             ),
             enabled=_flag(parsed["--enabled"]),
             # WHY the ACL pair: a Windows symlink has no write bit to clear, so
@@ -1168,7 +1175,7 @@ def app_configs_main(argv: Sequence[str]) -> int:
                 repo_root=repo_root,
                 host=parsed.get("--host") or "",
             )
-    except app_configs.MergeError as error:
+    except (TypeError, app_configs.MergeError) as error:
         _error(str(error))
         return 1
     return 0
@@ -1247,7 +1254,7 @@ def language_list_main(argv: Sequence[str]) -> int:
         return 2
     try:
         language_list.converge(enabled=_flag(parsed["--enabled"]))
-    except (RuntimeError, ValueError) as error:
+    except (RuntimeError, TypeError, ValueError) as error:
         _error(str(error))
         return 1
     return 0
@@ -1314,14 +1321,14 @@ def harness_models_main(argv: Sequence[str]) -> int:
         harness_models.converge(
             Path(parsed["--repo-root"]),
             parsed["--host"],
-            Path(home) if home else _profile(os.environ),
+            Path(home) if bool(home) else _profile(os.environ),
             enabled=_flag(parsed["--enabled"]),
             # WHY the pin: the Windows apply runs before any POSIX activation step
             # exists, so the harness interpreter is resolved here, not passed in.
             python=Path(python)
-            if python
+            if bool(python)
             else Path(managed_paths.harness_python_exe(os.environ)),
-            master_key_file=Path(master) if master else None,
+            master_key_file=Path(master) if bool(master) else None,
         )
     except (
         harness_models.HarnessModelsError,
@@ -1433,6 +1440,7 @@ def _record(repo_root: Path, user: str) -> Mapping[str, JSON]:
     """Return one user's registry record.
 
     Raises:
+        TypeError: When a user record lacks a string name.
         ValueError: When no record carries that name.
     """
     for record in _user_records(repo_root):
@@ -1545,6 +1553,7 @@ def hermes_config_main(argv: Sequence[str]) -> int:
         config_deploy.ConfigDeployError,
         user_overlay.ConfigResolveError,
         secrets_decrypt.DecryptError,
+        TypeError,
         ValueError,
         OSError,
     ) as error:
@@ -1580,7 +1589,7 @@ def wallpapers_main(argv: Sequence[str]) -> int:
         )
         rendered = document.get("data")
         if not isinstance(rendered, str):
-            raise ValueError(f"decrypted {blob} carries no data")
+            raise TypeError(f"decrypted {blob} carries no data")
         return rendered.encode("latin-1")
 
     try:
@@ -1596,6 +1605,7 @@ def wallpapers_main(argv: Sequence[str]) -> int:
         wallpapers.WallpaperError,
         user_overlay.ConfigResolveError,
         secrets_decrypt.DecryptError,
+        TypeError,
         ValueError,
     ) as error:
         _error(str(error))

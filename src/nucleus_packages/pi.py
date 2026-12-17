@@ -176,7 +176,7 @@ def _desired(document: str) -> list[str]:
     """Return the packages the desired list names."""
     try:
         entries = locks.desired_entries(document)
-    except ValueError as error:
+    except (TypeError, ValueError) as error:
         console.error(
             f"could not parse the desired pi package list: {error}", label=_LABEL
         )
@@ -250,13 +250,13 @@ def _needs_install(
     if name not in present:
         return True
     version, source, rev = locks.pin_fields(locks.pin(document, _SECTION, name))
-    recorded = versions[name] if name in versions else ""
+    recorded = versions.get(name)
     if version:
         return recorded != version
     if source and rev:
         # WHY a substring: a git install records no comparable version, so the
         # pinned revision only has to appear in the recorded value.
-        return rev not in recorded
+        return recorded is None or rev not in recorded
     return False
 
 

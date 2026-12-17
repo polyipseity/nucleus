@@ -19,7 +19,7 @@ def run(argv: Sequence[str]) -> int:
         _support.fail(NAME, "usage: macos-purge-preferences")
     store_bin = os.environ.get("NIX_STORE_BIN")
     domains = os.environ.get("MANAGED_PREF_DOMAINS")
-    if not store_bin:
+    if not bool(store_bin):
         _support.fail(NAME, "NIX_STORE_BIN is not set")
     if domains is None:
         _support.fail(NAME, "MANAGED_PREF_DOMAINS is not set")

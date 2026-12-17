@@ -8,6 +8,7 @@ import os
 import platform
 import re
 from collections.abc import Mapping, Sequence
+from typing import cast
 
 from nucleus.core import jsonio, process
 from nucleus_svc import console, context, entries, health, timing
@@ -15,9 +16,9 @@ from nucleus_windows import host_services
 
 """Public API of this module."""
 __all__ = (
+    "bootout_wait",
     "bootstrap_domain",
     "bootstrap_plist",
-    "bootout_wait",
     "diagnostic",
     "job_loaded",
     "live_instances",
@@ -410,9 +411,12 @@ def _macos_status(
     else:
         domain_target = bootstrap_domain(domain or "gui", session_uid())
     enabled_text = service_enabled(domain_target, svc_id, ())
-    if enabled_text == "unknown" and scope == "system":
-        enabled_text = service_enabled(domain_target, svc_id, domain_prefix)
-    elif enabled_text == "unknown" and domain_prefix:
+    if (
+        enabled_text == "unknown"
+        and scope == "system"
+        or enabled_text == "unknown"
+        and domain_prefix
+    ):
         enabled_text = service_enabled(domain_target, svc_id, domain_prefix)
     enabled: jsonio.JSON = None
     if enabled_text == "enabled":
@@ -557,7 +561,7 @@ def _pid_of(output: str) -> str:
     for line in output.splitlines():
         match = re.search(r".*pid = ([0-9]+)", line)
         if match is not None:
-            return match.group(1)
+            return cast("str", match.group(1))
     return ""
 
 

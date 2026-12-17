@@ -83,9 +83,11 @@ def test_default_preset_runs_ghostscript_once_with_the_documented_argv(
     assert _invoke("optimize-pdf", str(pdf)) == 0
 
     assert _recorded(log) == [
-        f"{gs} -sDEVICE=pdfwrite -dCompatibilityLevel=2.0 "
-        f"-dPDFSETTINGS=/default -dNOPAUSE -dQUIET -dBATCH "
-        f"-sOutputFile={pdf} {pdf}.bak"
+        (
+            f"{gs} -sDEVICE=pdfwrite -dCompatibilityLevel=2.0 "
+            f"-dPDFSETTINGS=/default -dNOPAUSE -dQUIET -dBATCH "
+            f"-sOutputFile={pdf} {pdf}.bak"
+        )
     ]
     assert capsys.readouterr().err == ""
 

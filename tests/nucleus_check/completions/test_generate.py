@@ -119,7 +119,7 @@ def test_check_reports_a_stale_file(
 ) -> None:
     """A file whose bytes drifted is named and fails the check."""
     root = _copy_tree(tmp_path)
-    victim = sorted(generate.render_all(root))[0]
+    victim = min(generate.render_all(root))
     (root / "src/modules/completions/zsh" / victim).write_text(
         "drift\n", encoding="utf-8"
     )
@@ -155,5 +155,5 @@ def test_a_malformed_spec_raises_rather_than_writing(tmp_path: Path) -> None:
     (tmp_path / "src/modules/completions/nucleus-cli-spec.json").write_text(
         json.dumps({"apps": "not-a-list"}), encoding="utf-8"
     )
-    with pytest.raises(ValueError, match="'apps' must be a list"):
+    with pytest.raises(TypeError, match="'apps' must be a list"):
         generate.read_spec(tmp_path)

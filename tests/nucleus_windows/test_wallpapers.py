@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from nucleus.core import process
-from nucleus_windows import wallpapers
+from nucleus_windows import service_entries, wallpapers
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -457,3 +457,37 @@ def test_the_deploy_directory_is_created_for_a_user_who_has_sources(
     assert not _deployed(tmp_path).exists()
     wallpapers.sync_inventory(repo_root=repo, users=[user], decrypt=_decryptor([]))
     assert _deployed(tmp_path).is_dir()
+
+
+def test_wallpapers_main_reports_a_malformed_decrypted_document(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A decrypted blob with no string data fails as exit 1, not a TypeError."""
+    user = tmp_path.name
+    repo = _repo(tmp_path, user, blobs=("a.png.sops",))
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setattr(
+        service_entries, "decrypted", lambda *_args, **_kwargs: {"data": 1}
+    )
+    assert (
+        service_entries.wallpapers_main(
+            [
+                "--repo-root",
+                str(repo),
+                "--gpg-exe",
+                "gpg",
+                "--host-key-path",
+                str(tmp_path / "machine-key"),
+                "--sops-exe",
+                "sops",
+                "--primary-ssh-key-path",
+                "",
+                "--user",
+                user,
+                "--output-dir",
+                str(tmp_path / "out"),
+            ]
+        )
+        == 1
+    )
+    assert "carries no data" in capsys.readouterr().err

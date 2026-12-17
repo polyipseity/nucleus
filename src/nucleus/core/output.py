@@ -149,10 +149,12 @@ def palette() -> Palette:
     non-zero ``FORCE_COLOR`` enables both, then each stream is enabled only when
     it is a terminal and ``TERM`` is not ``dumb``.
     """
-    if os.environ.get("NO_COLOR"):
+    if bool(os.environ.get("NO_COLOR")):
         return Palette(stdout_enabled=False, stderr_enabled=False)
     force_color = os.environ.get("FORCE_COLOR")
-    if os.environ.get("CLICOLOR_FORCE") or (bool(force_color) and force_color != "0"):
+    if bool(os.environ.get("CLICOLOR_FORCE")) or (
+        bool(force_color) and force_color != "0"
+    ):
         return Palette(stdout_enabled=True, stderr_enabled=True)
     if os.environ.get("TERM") == "dumb":
         return Palette(stdout_enabled=False, stderr_enabled=False)

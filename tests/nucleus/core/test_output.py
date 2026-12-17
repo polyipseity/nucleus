@@ -3,6 +3,7 @@
 import io
 import sys
 from types import MappingProxyType
+from typing import override
 
 import pytest
 
@@ -49,6 +50,7 @@ def _printer(
 class _Terminal(io.StringIO):
     """A text buffer that reports itself as a terminal."""
 
+    @override
     def isatty(self) -> bool:
         """Claim to be a terminal."""
         return True

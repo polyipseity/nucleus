@@ -52,7 +52,7 @@ def _step(
     run: StepFn = _pass,
     *,
     mode: Mode = Mode.ANY,
-) -> Step:
+) -> Step[StepContext]:
     """Return a fixture step carrying a Python body, so no shell file is discovered."""
     return Step(number=number, name=name, run=run, mode=mode)
 
@@ -74,7 +74,7 @@ def _invocation(
 def _prepare_tree(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
-    steps: Sequence[Step],
+    steps: Sequence[Step[StepContext]],
 ) -> None:
     """Point the runner at a fixture tree and a fake preparation step.
 

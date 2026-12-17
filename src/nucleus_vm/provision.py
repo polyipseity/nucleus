@@ -180,9 +180,12 @@ def _setup_utm(resolved: context.Context, options: Options, vm: manifest.Vm) -> 
 def _setup_linux(resolved: context.Context, options: Options, vm: manifest.Vm) -> None:
     """Provision one libvirt guest's disks, then leave the domain to ``sync``."""
     console.say(f"configuring libvirt VM {vm.name!r} (hosts: {', '.join(vm.hosts)})")
-    if vm.type != _ANDROID_TYPE and not options.dry_run:
-        if _usable_image(vm, resolved) is None:
-            return
+    if (
+        vm.type != _ANDROID_TYPE
+        and not options.dry_run
+        and _usable_image(vm, resolved) is None
+    ):
+        return
     if not options.dry_run and vm.type != _ANDROID_TYPE:
         _ensure_disk(vm, resolved, options)
 

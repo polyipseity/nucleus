@@ -57,7 +57,7 @@ def is_checkout(path: Path) -> bool:
 def repo_root_file() -> Path:
     """Return the system repo-root file, honouring the shell runner's override."""
     override = os.environ.get(REPO_ROOT_FILE_ENV)
-    if override:
+    if bool(override):
         return Path(override)
     return roots.defaults(current_host()).system / _REPO_ROOT_FILE
 
@@ -86,7 +86,7 @@ def repository_root() -> Path:
     rather than replaced.
     """
     override = os.environ.get(_ROOT_ENV)
-    if override:
+    if bool(override):
         return _checkout(Path(override), f"NUCLEUS_REPO_ROOT '{override}'")
     recorded = _recorded_root(repo_root_file())
     if recorded is not None:
@@ -118,7 +118,7 @@ def script_repository_root(
     symlinks into a read-only tree. ``warn`` receives the line that says so.
     """
     override = os.environ.get(_ROOT_ENV)
-    if override:
+    if bool(override):
         candidate = Path(override)
         if _in_store(candidate):
             warn(

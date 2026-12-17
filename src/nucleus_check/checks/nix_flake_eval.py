@@ -592,7 +592,7 @@ def _flag_for_host(context: StepContext, host: str, flag: str) -> bool:
 def _host() -> str:
     """Return the caller's host, or the name the platform maps to."""
     declared = os.environ.get("NUCLEUS_HOST")
-    if declared:
+    if bool(declared):
         return declared
     return {"Darwin": "MacBook", "Linux": "NixOS"}.get(platform.system(), "Unknown")
 

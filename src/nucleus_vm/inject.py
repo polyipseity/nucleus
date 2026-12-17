@@ -218,6 +218,14 @@ def _inject_nixos(
     nbd = _free_nbd()
     partition = Path(f"{nbd}p2")
     mount_dir = Path(tempfile.mkdtemp())
+
+    def cleanup(connected: bool) -> None:
+        """Unmount, disconnect the NBD device when attached, and remove the mount."""
+        _execute(["umount", str(mount_dir)])
+        if connected:
+            _execute(["qemu-nbd", "--disconnect", str(nbd)])
+        shutil.rmtree(mount_dir, ignore_errors=True)
+
     connected = False
     try:
         if not _execute(
@@ -247,11 +255,11 @@ def _inject_nixos(
         )
         if not rebuild.ok:
             console.error(f"nixos-rebuild switch failed inside {vm.id!r}")
-    finally:
-        _execute(["umount", str(mount_dir)])
-        if connected:
-            _execute(["qemu-nbd", "--disconnect", str(nbd)])
-        shutil.rmtree(mount_dir, ignore_errors=True)
+    except BaseException:
+        cleanup(connected)
+        raise
+    else:
+        cleanup(True)
     console.say(f"injected NixOS guest identity into {vm.id!r}")
 
 
@@ -322,7 +330,7 @@ def _inject_windows(
         f"user:{credentials.username}:password:{credentials.password}",
     ]
     key_file = ""
-    if credentials.ssh_public_key:
+    if bool(credentials.ssh_public_key):
         handle, key_file = tempfile.mkstemp()
         os.close(handle)
         Path(key_file).write_text(credentials.ssh_public_key, encoding="utf-8")

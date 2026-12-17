@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+from typing import override
 
 import pytest
 
@@ -194,6 +195,7 @@ def test_a_failed_link_creation_raises(tmp_path):
     class _Refuses(_Fakes):
         """A fake whose link creation always fails."""
 
+        @override
         def link(self, target: Path, source: Path) -> None:
             """Refuse to create the link."""
             raise OSError("refused")

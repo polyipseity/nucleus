@@ -144,7 +144,7 @@ def _parse(invocation: Invocation) -> _Options:
     """
     unsupported = invocation.flags - COMMAND_FLAGS[_COMMAND]
     if unsupported:
-        name = sorted(unsupported)[0]
+        name = min(unsupported)
         raise UsageError(f"--{name} is not supported by nucleus check")
     if invocation.args[:1] in (("packer",), ("sh",), ("pwsh",)):
         return _parse_subcommand(invocation)

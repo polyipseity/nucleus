@@ -5,6 +5,7 @@ builds without owning a registry hive.
 """
 
 import sys
+from typing import override
 
 import pytest
 
@@ -110,6 +111,7 @@ def test_a_repeated_path_convergence_does_not_duplicate() -> None:
     class _Stable(_Recorder):
         """A recorder whose read answers the last written value."""
 
+        @override
         def __call__(self, *arguments: object) -> object:
             """Answer with the previously written value."""
             if arguments[:1] == ("read-user-path",) and self.calls:

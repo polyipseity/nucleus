@@ -170,7 +170,7 @@ def _names(value: JSON) -> tuple[str, ...]:
 def _object(value: JSON) -> Mapping[str, JSON]:
     """Return ``value`` as an object, or an empty one when it is not."""
     if not isinstance(value, Mapping):
-        return {}
+        return dict[str, JSON]()
     # WHY: narrowing a ``Mapping`` drops its key and value arguments, which
     # ``JSON`` itself declares.
     return cast("Mapping[str, JSON]", value)

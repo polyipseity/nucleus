@@ -52,7 +52,7 @@ def test_a_converged_farm_reports_links_as_active_not_zero(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """A second run writes nothing and still reports both links."""
-    directory, log = farm(tmp_path, monkeypatch)
+    _directory, log = farm(tmp_path, monkeypatch)
     first = target(tmp_path, "one")
     second = target(tmp_path, "two")
     entry = f"{first}->one {second}->two"

@@ -294,8 +294,22 @@ def test_malformed_symlink_farm_entries_are_rejected(
     else:
         document["symlinkFarmEntries"] = entries
     path.write_text(json.dumps(document), encoding="utf-8")
-    with pytest.raises(ValueError, match="symlinkFarmEntries"):
+    expected = ValueError if case in {"missing", "wrong-length"} else TypeError
+    with pytest.raises(expected, match="symlinkFarmEntries"):
         activation._read_paths(path)
+
+
+def test_run_reports_a_malformed_document(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A malformed paths document returns 1 instead of escaping as TypeError."""
+    path = _nixos_paths_file(tmp_path)
+    document = json.loads(path.read_text(encoding="utf-8"))
+    assert isinstance(document, dict)
+    document["systemLogDirs"] = "not-an-array"
+    path.write_text(json.dumps(document), encoding="utf-8")
+    assert activation.run("nixosEnsureLogDirs", path) == 1
+    assert "cannot read activation paths" in capsys.readouterr().err
 
 
 def test_a_step_failure_stops_the_hook_with_that_code(

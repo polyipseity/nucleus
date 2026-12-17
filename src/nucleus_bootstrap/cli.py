@@ -95,7 +95,7 @@ def _forced_admin(arguments: Sequence[str]) -> bool:
 
 def _windows_admin() -> bool:
     """Return whether the Windows token is elevated."""
-    windll = getattr(ctypes, "windll")
+    windll = ctypes.windll  # ty: ignore[possibly-missing-attribute] - Windows-only ctypes attribute
     return bool(windll.shell32.IsUserAnAdmin())
 
 

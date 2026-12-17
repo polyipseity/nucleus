@@ -140,7 +140,7 @@ def _config() -> Mapping[str, Mapping[str, JSON]]:
     try:
         raw = path.read_text(encoding="utf-8")
     except FileNotFoundError:
-        parsed: Mapping[str, JSON] = {}
+        parsed: Mapping[str, JSON] = dict[str, JSON]()
     except OSError as cause:
         raise _ResolverError(f"could not read nucleus config ({cause})") from cause
     else:
@@ -236,7 +236,7 @@ def _race(
     }
 
     try:
-        while answer is None:
+        while True:
             now = time.monotonic()
             if hermes_live:
                 reply = bridge.poll()
@@ -297,23 +297,23 @@ def _race(
 class _Terminal:
     """The controlling terminal, read one line at a time without blocking the poll."""
 
-    def __init__(self, stream: "TextIO", descriptor: int) -> None:
+    def __init__(self, stream: TextIO, descriptor: int) -> None:
         """Hold the descriptor the answers arrive on."""
         self._stream = stream
         self._descriptor = descriptor
         self._buffer = ""
 
     @classmethod
-    def open(cls) -> "_Terminal | None":
+    def open(cls) -> _Terminal | None:
         """Open ``/dev/tty`` for reading and writing, or return ``None`` without one."""
         try:
             # WHY two handles: Python's ``open`` refuses ``r+`` on a character
             # device, because its buffered random-access layer needs a seekable
             # stream and a terminal reports itself as not seekable.
             reader = os.open("/dev/tty", os.O_RDONLY)
-            stream = open(
+            stream = open(  # noqa: SIM115 -- WHY: closed in ``close``.
                 "/dev/tty", "w", buffering=1, encoding="utf-8", errors="replace"
-            )  # noqa: SIM115 # WHY: closed in ``close``.
+            )
         except OSError:
             return None
         try:

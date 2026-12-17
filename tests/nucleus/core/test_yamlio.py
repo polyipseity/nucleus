@@ -43,7 +43,7 @@ def test_loads_keeps_an_unquoted_date_as_text() -> None:
 
 def test_loads_rejects_a_node_outside_the_json_vocabulary() -> None:
     """A `!!set` is a Python set, and the error names the path of that node."""
-    with pytest.raises(ValueError) as caught:
+    with pytest.raises(TypeError) as caught:
         yamlio.loads("services:\n  enabled: !!set\n    a: null\n")
     assert "set" in str(caught.value)
     assert "services: enabled" in str(caught.value)
@@ -51,14 +51,14 @@ def test_loads_rejects_a_node_outside_the_json_vocabulary() -> None:
 
 def test_loads_rejects_a_non_string_top_level_key() -> None:
     """A numeric key cannot be held by `Mapping[str, JSON]` and is named by path."""
-    with pytest.raises(ValueError) as caught:
+    with pytest.raises(TypeError) as caught:
         yamlio.loads("1: a\n")
     assert str(caught.value) == "1: mapping key is not a string"
 
 
 def test_loads_rejects_a_non_string_nested_key() -> None:
     """A nested numeric key is rejected with the path of its parent."""
-    with pytest.raises(ValueError) as caught:
+    with pytest.raises(TypeError) as caught:
         yamlio.loads("services:\n  2: a\n")
     assert str(caught.value) == "services: 2: mapping key is not a string"
 

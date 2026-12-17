@@ -696,13 +696,15 @@ def _symlinks_allowed() -> bool:
             process.executable("powershell"),
             "-NoProfile",
             "-Command",
-            "if (([Security.Principal.WindowsPrincipal]"
-            "[Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole("
-            "[Security.Principal.WindowsBuiltInRole]::Administrator)) { exit 0 }; "
-            "$p = Get-ItemProperty -Path "
-            "'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\AppModelUnlock' "
-            "-Name AllowDevelopmentWithoutDevLicense -ErrorAction SilentlyContinue; "
-            "if ($p -and $p.AllowDevelopmentWithoutDevLicense -eq 1) { exit 0 }; exit 1",
+            (
+                "if (([Security.Principal.WindowsPrincipal]"
+                "[Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole("
+                "[Security.Principal.WindowsBuiltInRole]::Administrator)) { exit 0 }; "
+                "$p = Get-ItemProperty -Path "
+                "'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\AppModelUnlock' "
+                "-Name AllowDevelopmentWithoutDevLicense -ErrorAction SilentlyContinue; "
+                "if ($p -and $p.AllowDevelopmentWithoutDevLicense -eq 1) { exit 0 }; exit 1"
+            ),
         )
     ).ok
 

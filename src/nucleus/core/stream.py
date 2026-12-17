@@ -170,13 +170,18 @@ def _await(
     next_report = step
     while child.poll() is None:
         elapsed = int(time.monotonic() - started)
-        if seen is not None and seen.is_file() and seen.stat().st_size > 0:
-            if elapsed >= next_report and notice is not None:
-                notice(
-                    "waiting for the Nix store garbage collector lock "
-                    f"(elapsed {elapsed}s, deadline {deadline}s)"
-                )
-                next_report += step
+        if (
+            seen is not None
+            and seen.is_file()
+            and seen.stat().st_size > 0
+            and elapsed >= next_report
+            and notice is not None
+        ):
+            notice(
+                "waiting for the Nix store garbage collector lock "
+                f"(elapsed {elapsed}s, deadline {deadline}s)"
+            )
+            next_report += step
         if deadline > 0 and elapsed >= deadline and expired is not None:
             _stop(child)
             expired(deadline)

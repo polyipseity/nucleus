@@ -132,7 +132,7 @@ class _Locations:
     nodes: Mapping[tuple[str | int, ...], int]
 
     @classmethod
-    def from_node(cls, node: yaml.Node | None) -> "_Locations":
+    def from_node(cls, node: yaml.Node | None) -> _Locations:
         """Collect the line of every key and node under ``node``."""
         keys: dict[tuple[str | int, ...], int] = {}
         nodes: dict[tuple[str | int, ...], int] = {}
@@ -171,8 +171,8 @@ def _parse_yaml(text: str, path: Path, locations: _Locations) -> JSON:
     except yaml.YAMLError as error:
         line = _error_line(error)
         raise DocumentError(f"{path}:{line}: invalid YAML: {error}") from error
-    except ValueError as error:
-        line = _value_error_line(error, locations)
+    except (TypeError, ValueError) as error:
+        line = _shape_error_line(error, locations)
         raise DocumentError(f"{path}:{line}: invalid YAML: {error}") from error
 
 
@@ -184,7 +184,7 @@ def _error_line(error: yaml.YAMLError) -> int:
     return 1
 
 
-def _value_error_line(error: ValueError, locations: _Locations) -> int:
+def _shape_error_line(error: TypeError | ValueError, locations: _Locations) -> int:
     """Return the line of the node a ``yamlio`` shape error names."""
     message = str(error)
     for suffix in (": mapping key is not a string", ": not a JSON-shaped node"):
@@ -221,7 +221,7 @@ def _collect_locations(
 
 def _line(node: yaml.Node) -> int:
     """Return the one-based line where ``node`` starts."""
-    return node.start_mark.line + 1
+    return cast("int", node.start_mark.line) + 1
 
 
 def _path_text(node_path: tuple[str | int, ...]) -> str:
@@ -261,7 +261,7 @@ def _reject_v0_2(
                 "DSC v3 document; 'resources' belongs at the root"
             )
         hint = _V0_2_HINTS.get(key)
-        detail = f"; {hint}" if hint else ""
+        detail = f"; {hint}" if bool(hint) else ""
         raise DocumentError(
             f"{path}:{line}: {where}v0.2 key '{key}' is not valid in a DSC v3 "
             f"document{detail}"

@@ -5,7 +5,7 @@ import pathlib
 
 import pytest
 
-from nucleus_windows import app_configs
+from nucleus_windows import app_configs, service_entries
 
 """Public API of this module."""
 __all__: tuple[str, ...] = ()
@@ -152,3 +152,40 @@ def test_an_app_without_keys_is_an_error(tmp_path: pathlib.Path) -> None:
 def test_a_name_list_becomes_an_empty_mapping() -> None:
     """A declaration of names only carries no values."""
     assert app_configs.keys_for(("vaults",)) == {"vaults": None}
+
+
+def test_a_nested_non_object_target_is_a_merge_error(
+    tmp_path: pathlib.Path,
+) -> None:
+    """A nested target node that is not an object fails as a MergeError."""
+    repo = _repo(tmp_path)
+    home = _home(tmp_path)
+    target = repo / "src" / "users" / "u"
+    target.mkdir(parents=True)
+    (target / "user.json").write_text(
+        json.dumps({"name": "u", "homeDirectory": str(home)})
+    )
+    rim = home / "AppData" / "Local" / "RimSort" / "settings.json"
+    rim.parent.mkdir(parents=True)
+    rim.write_text(json.dumps({"instances": 1}))
+    with pytest.raises(app_configs.MergeError, match="not an object"):
+        app_configs.converge(
+            _MANAGED, enabled=True, user="u", home=home, repo_root=repo
+        )
+
+
+def test_app_configs_main_reports_a_malformed_user_record(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A registry record missing its home directory fails as exit 1."""
+    repo = _repo(tmp_path)
+    user_record = repo / "src" / "users" / "u" / "user.json"
+    user_record.parent.mkdir(parents=True)
+    user_record.write_text(json.dumps({"name": "u"}))
+    assert (
+        service_entries.app_configs_main(
+            ["--repo-root", str(repo), "--enabled", "true", "--app", "rimsort"]
+        )
+        == 1
+    )
+    assert "homeDirectory" in capsys.readouterr().err

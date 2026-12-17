@@ -40,9 +40,9 @@ from nucleus_test.registration import RunContext, prerequisite_unmet
 
 """Public API of this module."""
 __all__ = (
+    "REPORTER",
     "Files",
     "Options",
-    "REPORTER",
     "RunnerError",
     "dispatch",
     "execute",

@@ -10,7 +10,7 @@ slice.
 import os
 import re
 import sys
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import cast
 
@@ -56,7 +56,7 @@ _HOST_KEYS: Mapping[str, str] = {
 def host_name() -> str:
     """Return ``NUCLEUS_HOST`` when set, else this platform's registry host key."""
     override = os.environ.get(_HOST_ENV)
-    if override:
+    if bool(override):
         return override
     return _HOST_KEYS.get(sys.platform, "Unknown")
 
@@ -98,13 +98,13 @@ def real_uid() -> int:
 def elevated() -> bool:
     """Return whether the process runs as root, on a platform that carries a uid."""
     geteuid = getattr(os, "geteuid", None)
-    return geteuid is not None and geteuid() == 0
+    return geteuid is not None and cast("Callable[[], int]", geteuid)() == 0
 
 
 def uid() -> int:
     """Return the process uid, or 0 where the platform has none."""
     getuid = getattr(os, "getuid", None)
-    return getuid() if getuid is not None else 0
+    return cast("Callable[[], int]", getuid)() if getuid is not None else 0
 
 
 def user_root() -> Path:
@@ -158,7 +158,7 @@ def object_of(value: jsonio.JSON | None) -> Mapping[str, jsonio.JSON] | None:
 def _log_root(field: str, environment: str) -> Path:
     """Return one managed log root from its override or the registry's ``$logging``."""
     override = os.environ.get(environment)
-    if override:
+    if bool(override):
         return Path(override)
     document = services_document()
     logging = object_of(document.get("$logging"))

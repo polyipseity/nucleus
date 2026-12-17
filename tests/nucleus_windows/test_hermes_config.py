@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from nucleus_windows import hermes_config
+from nucleus_windows import hermes_config, service_entries
 
 """Public API of this module."""
 __all__: tuple[str, ...] = ()
@@ -214,3 +214,33 @@ def _null_effects(**overrides):
     }
     base.update(overrides)
     return hermes_config._Effects(**base)
+
+
+def test_hermes_config_main_reports_a_malformed_user_record(tmp_path, capsys):
+    """A registry record without its home directory fails as exit 1."""
+    repo = tmp_path / "repo"
+    user = repo / "src" / "users" / "u"
+    user.mkdir(parents=True)
+    (user / "user.json").write_text('{"name": "u"}')
+    assert (
+        service_entries.hermes_config_main(
+            [
+                "--enabled",
+                "true",
+                "--gpg-exe",
+                "gpg",
+                "--host-key-path",
+                str(tmp_path / "machine-key"),
+                "--primary-ssh-key-path",
+                "",
+                "--repo-root",
+                str(repo),
+                "--sops-exe",
+                "sops",
+                "--user",
+                "u",
+            ]
+        )
+        == 1
+    )
+    assert "homeDirectory" in capsys.readouterr().err

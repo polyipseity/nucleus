@@ -69,12 +69,17 @@ if not added:
 # Write back sorted JSON with 2-space indent and trailing newline.
 try:
     os.makedirs(trust_dir, exist_ok=True)
-    sorted_data = {k: v for k, v in sorted(trust_data.items()) if v is True or v is False}
+    sorted_data = {
+        k: v for k, v in sorted(trust_data.items()) if v is True or v is False
+    }
     with open(trust_path, "w", encoding="utf-8") as f:
         json.dump(sorted_data, f, indent=2)
         f.write("\n")
     print(
-        "pi-trust: trusted", len(paths_to_trust), "path(s) in", trust_path,
+        "pi-trust: trusted",
+        len(paths_to_trust),
+        "path(s) in",
+        trust_path,
         file=sys.stderr,
     )
 except OSError as e:

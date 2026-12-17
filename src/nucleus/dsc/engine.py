@@ -84,8 +84,10 @@ def _require_engine() -> None:
 def _failure_message(verb: Verb, document: Path, completed: process.Completed) -> str:
     """Return the error message for a non-zero exit, carrying the captured output."""
     lines = [
-        f"{_COMMAND} config {verb.value} failed for '{document}' with exit code "
-        f"{completed.returncode}."
+        (
+            f"{_COMMAND} config {verb.value} failed for '{document}' with exit code "
+            f"{completed.returncode}."
+        )
     ]
     if completed.stdout:
         lines.append(f"stdout:\n{completed.stdout.rstrip()}")
