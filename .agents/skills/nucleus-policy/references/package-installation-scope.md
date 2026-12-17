@@ -36,14 +36,14 @@ Not for interactive dev use:
 
 Blocked tools are overridden as shell functions that intercept toward devShell: `$DIRENV_DIR` → devShell → alternative bundle → error. Educational blocks (`npm`/`npx`/`node`/`corepack`, `pip`/`pip3`, `python`/`python3`) ban outright.
 
-- POSIX zsh: `src/scripts/shell/init.zsh`.
+- POSIX zsh: one-line wrappers in `src/scripts/shell/init.zsh` delegate to `nucleus utils shell zsh-run-command` in `src/nucleus_utils/shell_startup.py`.
 - PowerShell: `src/scripts/shell/profile.ps1.in` (shared, consumed by `pwsh.nix` on POSIX and `Sync-ShellProfile.ps1` on Windows).
 
 `DIRENV_DIR` pass-through is required in every blocking function. Not blocked: `cargo-binstall`, `cargo-cache`, `rustup`, `ruff`, `ty`.
 
 PATH goes through `home.sessionPath` (→ `~/.zshenv`), not `initContent`, so it survives direnv deactivation.
 
-To change the blocked set: edit `initContent` in `src/modules/shell/default.nix` and the matching block in `profile.ps1`, update this file, and add devShell tools to `devShells.default` in `src/flake.nix`.
+To change the blocked set: edit `src/nucleus_utils/shell_startup.py`, the zsh trampoline list in `src/scripts/shell/init.zsh`, and the matching block in `src/scripts/shell/profile.ps1.in`, update this file, and add devShell tools to `devShells.default` in `src/flake.nix`.
 
 ## Managed package classification
 

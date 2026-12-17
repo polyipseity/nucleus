@@ -20,7 +20,7 @@ from pathlib import Path
 
 from nucleus.core import nix, output, process, repo, roots, stream
 from nucleus.core.platform_ import current_host
-from nucleus_utils import usage
+from nucleus_utils import shell_startup, usage
 from nucleus_utils.console import error
 
 """Public API of this module."""
@@ -82,6 +82,14 @@ def run(args: tuple[str, ...]) -> int:
             return _run_nix(rest)
         case "user-root":
             return _user_root(rest)
+        case "zsh-agent-session":
+            return shell_startup.run_zsh_agent_session(rest)
+        case "zsh-hook":
+            return shell_startup.run_zsh_hook(rest)
+        case "zsh-run-command":
+            return shell_startup.run_zsh_run_command(rest)
+        case "zsh-scrub-env":
+            return shell_startup.run_zsh_scrub_env(rest)
     error(f"unknown verb: {verb}")
     sys.stderr.write(usage.SHELL)
     return 1

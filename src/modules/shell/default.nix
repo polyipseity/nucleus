@@ -104,20 +104,18 @@ in
     # pay-respects needs initContent rather than an alias: `eval "$(pay-respects
     # zsh --alias)"` defines a zsh FUNCTION, and an alias would expand first and
     # leave `f` as a bare binary call that neither fixes nor records the command.
-    # The build-tool bans must also stay functions, so they can emit heredoc
-    # guidance and pass through in a devShell.
+    # The build-tool bans must also stay functions: zsh functions shadow PATH
+    # commands and forward to the shared Python dispatcher.
     initContent =
       builtins.replaceStrings
         [
-          "__AGENT_ENV_VAR_CHECKS__"
-          "__AGENT_DEVIN_PATH__"
+          "__AGENT_ENV_VAR_NAMES__"
+          "__AGENT_DEVIN_POSIX_PATH__"
           "__DEFAULT_DEV_TOOLS_PATH__"
           "__MACOS_ICLOUD_HOOKS__"
         ]
         [
-          (lib.concatStringsSep "\n" (
-            map (v: "  [[ -n \"\${${v}:-}\" ]] && return 0") agentEnv.agentEnvVarNames
-          ))
+          (lib.concatStringsSep " " agentEnv.agentEnvVarNames)
           agentEnv.devinPosixPath
           "${managedPaths.defaultDevTools}"
           (lib.optionalString pkgs.stdenv.hostPlatform.isDarwin (

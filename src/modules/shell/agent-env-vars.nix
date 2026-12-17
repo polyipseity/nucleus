@@ -1,8 +1,8 @@
 # shell/agent-env-vars.nix - AI agent session detection environment variables.
 #
 # Canonical list of the variables coding agents set to mark a non-human
-# session. shell.nix, pwsh.nix and Sync-ShellProfile.ps1 consume it; add or
-# remove a name here and in those consumers.
+# session. shell/default.nix and pwsh.nix consume it; the Windows cmd AutoRun in
+# src/hosts/Windows/user/shell.dsc.yml mirrors the names.
 # https://docs.anthropic.com/en/docs/claude-code/overview
 {
   # Keep alphabetical.

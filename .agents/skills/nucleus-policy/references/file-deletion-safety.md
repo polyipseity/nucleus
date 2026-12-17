@@ -9,7 +9,7 @@ alwaysApply: false
 
 ## POSIX
 
-Packages: `rip2` via managedPackages (nixpkgs and Homebrew), `safe-rm` via bun (kaelzhang package). Interactive shells (`src/scripts/shell/init.zsh`) block `rm`, `del`, `rd`, `rmdir`, `erase`, `ri`, `unlink`, `shred` with an error and return 1.
+Packages: `rip2` via managedPackages (nixpkgs and Homebrew), `safe-rm` via bun (kaelzhang package). Interactive zsh wrappers in `src/scripts/shell/init.zsh` delegate to `src/nucleus_utils/shell_startup.py`, which blocks `rm`, `del`, `rd`, `rmdir`, `erase`, `ri`, `unlink`, `shred` with an error and returns 1.
 
 Non-interactive shells have two defenses: a `rm()` function in `.zshenv` via `programs.zsh.envExtra` delegating to `safe-rm`, and a `~/.local/bin/rm` wrapper via `home.file` doing the same. The PATH wrapper is the reliable path for `sh -c "rm ..."` and agent subshells because managed append PATH puts `~/.local/bin` before system paths. Non-managed shells (bash, sh, fish) get only the PATH binary, no alias.
 

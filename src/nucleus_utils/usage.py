@@ -602,5 +602,23 @@ Verbs:
 
   user-root   Print the USER data root, honouring NUCLEUS_USER_ROOT.
 
+  zsh-agent-session <env-var-names> <devin-path>
+              Exit 0 when any space-separated name in <env-var-names> is set to
+              a non-empty value or <devin-path> exists, else exit 1.
+
+  zsh-hook <event> <pwd>
+              Run the zsh hook for <event> (startup, chpwd, or precmd) in <pwd>.
+              The prek hook installs repository hooks once per shell session.
+
+  zsh-run-command <name> <default-dev-tools> [args...]
+              Run wrapper <name> with [args...], applying the Python/pip scope,
+              dev-tool fallbacks, srt pi wrapping, blocked-command messages, and
+              <default-dev-tools> as the fallback toolchain root.
+
+  zsh-scrub-env
+              Read the inherited environment and write NUL-delimited unset and
+              export actions for nix store paths that no longer exist, with the
+              report on stderr.
+
   -h|--help  Show usage.
 """

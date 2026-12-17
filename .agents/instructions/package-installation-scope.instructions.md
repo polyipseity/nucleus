@@ -8,7 +8,7 @@ applyTo: "src/**/*.nix, src/**/*.ps1, src/hosts/Windows/**/*.yml, scripts/**, sr
 
 Install tools and libraries at user level. System-wide installs are limited to infrastructure: nix-darwin `environment.systemPackages`, the NixOS system config, and the WinGet DSC registry. Python uses `uv tool install`, never `pip install --system`; Rust uses devShell then `cargo-binstall` then `cargo install` into `~/.cargo/bin`; JS uses `bun install -g`, never `npm install -g`.
 
-System-install-only tools are not for interactive dev use: `bun`, `cargo`, `rustup`, `uv`, `prek`; `python`/`pip` and `npm`/`npx`/`node`/`corepack` are banned. Blocked tools are shell functions that check `$DIRENV_DIR` and redirect to devShell; POSIX `init.zsh` and PowerShell `profile.ps1` share the set. PATH goes through `home.sessionPath`.
+System-install-only tools are not for interactive dev use: `bun`, `cargo`, `rustup`, `uv`, `prek`; `python`/`pip` and `npm`/`npx`/`node`/`corepack` are banned. Blocked tools are shell functions; POSIX `init.zsh` wrappers delegate to `src/nucleus_utils/shell_startup.py`, and PowerShell `profile.ps1.in` shares the set. PATH goes through `home.sessionPath`.
 
 `managedPackages` in `src/modules/core.nix` is the single declared registry, sorted by name; `platforms` gates nixpkgs and Homebrew carriers, never WinGet ids. No duplicate of a registry package in host files. A tap-qualified Homebrew formula requires uninstalling it on every MacBook before dropping the tap; no migration shim.
 
