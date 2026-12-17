@@ -66,6 +66,8 @@ fi
 
 # Directory and prompt hooks; the Python handlers keep the per-session memo.
 autoload -Uz add-zsh-hook
+# macOS iCloud hook setup is substituted here by the shell module.
+__MACOS_ICLOUD_HOOKS__
 _nucleus_zsh_chpwd() {
   command nucleus utils shell zsh-hook chpwd "$PWD"
 }
@@ -96,6 +98,3 @@ erase() { command nucleus utils shell zsh-run-command erase '__DEFAULT_DEV_TOOLS
 ri() { command nucleus utils shell zsh-run-command ri '__DEFAULT_DEV_TOOLS_PATH__' "$@"; }
 unlink() { command nucleus utils shell zsh-run-command unlink '__DEFAULT_DEV_TOOLS_PATH__' "$@"; }
 shred() { command nucleus utils shell zsh-run-command shred '__DEFAULT_DEV_TOOLS_PATH__' "$@"; }
-
-# macOS iCloud exclusion hooks are substituted here by the shell module.
-__MACOS_ICLOUD_HOOKS__

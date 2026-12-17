@@ -20,6 +20,7 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import BinaryIO, TextIO, cast
 
+from nucleus_macos import icloud_hooks
 from nucleus_utils import usage
 
 """Public API of this module."""
@@ -30,6 +31,7 @@ __all__ = (
     "encode_actions",
     "run_zsh_agent_session",
     "run_zsh_hook",
+    "run_zsh_mkdir",
     "run_zsh_run_command",
     "run_zsh_scrub_env",
     "scrub_environment",
@@ -698,8 +700,14 @@ def _prek_hook(event: str, pwd: Path, session: str) -> None:
         in_progress.unlink(missing_ok=True)
 
 
+def _icloud_hook(event: str, pwd: Path, session: str) -> None:
+    """Run the configured iCloud exclusion scan for one hook event."""
+    del session
+    icloud_hooks.run_hook(event, pwd)
+
+
 """Handlers invoked for each zsh hook event."""
-_HOOK_HANDLERS: tuple[HookHandler, ...] = (_prek_hook,)
+_HOOK_HANDLERS: tuple[HookHandler, ...] = (_prek_hook, _icloud_hook)
 
 
 def zsh_hook(event: str, pwd: Path, session: str) -> int:
@@ -714,6 +722,13 @@ def run_zsh_hook(args: tuple[str, ...]) -> int:
     if len(args) != 2 or args[0] not in _HOOK_EVENTS or not args[1]:
         return _refuse()
     return zsh_hook(args[0], Path(args[1]), session=_shell_session_id())
+
+
+def run_zsh_mkdir(args: tuple[str, ...]) -> int:
+    """Handle ``zsh-mkdir <cwd> [args...]``."""
+    if not args or not args[0]:
+        return _refuse()
+    return icloud_hooks.run_mkdir(Path(args[0]), args[1:], _spawn)
 
 
 def run_zsh_agent_session(args: tuple[str, ...]) -> int:

@@ -1,0 +1,564 @@
+"""Behavioural tests for the Python iCloud zsh hooks."""
+
+import subprocess
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+
+import pytest
+
+from nucleus_macos import _support, icloud_exclusions, icloud_hooks
+from nucleus_utils import shell, shell_startup, usage
+
+"""Public API of this test module (empty)."""
+__all__ = ()
+
+"""The managed root relative path used by hook tests."""
+_MANAGED_ROOT = "Library/Mobile Documents/root"
+
+
+def _config(
+    names: Sequence[str] = ("node_modules",),
+    roots: Sequence[str] = (_MANAGED_ROOT,),
+) -> icloud_hooks.Config:
+    """Build one hook configuration with the given names and roots."""
+    return icloud_hooks.Config(
+        excluded_names=frozenset(names),
+        managed_roots=tuple(roots),
+    )
+
+
+def _xattr_runner(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    marks: Mapping[Path, str] | None = None,
+    write_status: int = 0,
+) -> list[tuple[str, ...]]:
+    """Replace ``_support.run`` with an xattr recorder and return its call log."""
+    calls: list[tuple[str, ...]] = []
+    existing = {} if marks is None else dict(marks)
+
+    def fake(argv: Sequence[str]) -> subprocess.CompletedProcess[str]:
+        """Record one xattr call and answer probe or write deterministically."""
+        call = tuple(argv)
+        calls.append(call)
+        if len(call) == 4 and call[1] == "-p":
+            value = existing.get(Path(call[3]), "")
+            status = 0 if value else 1
+            return subprocess.CompletedProcess(list(call), status, value, "")
+        if len(call) == 5 and call[1] == "-w":
+            return subprocess.CompletedProcess(list(call), write_status, "", "")
+        raise AssertionError(f"unexpected call: {call}")
+
+    monkeypatch.setattr(_support, "run", fake)
+    return calls
+
+
+def _environment(
+    names: str = '["node_modules"]',
+    roots: str = f'["{_MANAGED_ROOT}"]',
+) -> dict[str, str]:
+    """Build the hook environment variables for one test configuration."""
+    return {
+        icloud_hooks.EXCLUDED_NAMES_VARIABLE: names,
+        icloud_hooks.MANAGED_ROOTS_VARIABLE: roots,
+    }
+
+
+def test_load_config_decodes_json_arrays_and_treats_absent_as_none() -> None:
+    """Both JSON arrays decode, while missing or empty values are a no-op."""
+    config = icloud_hooks.load_config(
+        _environment('["node_modules", "with space"]', '["a/root"]')
+    )
+    assert config == icloud_hooks.Config(
+        excluded_names=frozenset({"node_modules", "with space"}),
+        managed_roots=("a/root",),
+    )
+    assert icloud_hooks.load_config({}) is None
+    assert (
+        icloud_hooks.load_config(
+            {
+                icloud_hooks.EXCLUDED_NAMES_VARIABLE: "",
+                icloud_hooks.MANAGED_ROOTS_VARIABLE: '["a/root"]',
+            }
+        )
+        is None
+    )
+    assert (
+        icloud_hooks.load_config({icloud_hooks.EXCLUDED_NAMES_VARIABLE: "[]"}) is None
+    )
+
+
+@pytest.mark.parametrize(
+    ("raw", "fragment"),
+    [
+        ("not-json", "invalid JSON"),
+        ("{}", "expected a JSON array of strings"),
+        ('["ok", 1]', "expected a JSON array of strings"),
+    ],
+)
+def test_load_config_rejects_malformed_excluded_names(raw: str, fragment: str) -> None:
+    """Malformed excluded names raise a config error naming the variable."""
+    environment = _environment(raw, '["a/root"]')
+    with pytest.raises(icloud_hooks.ConfigError) as failure:
+        icloud_hooks.load_config(environment)
+    assert icloud_hooks.EXCLUDED_NAMES_VARIABLE in str(failure.value)
+    assert fragment in str(failure.value)
+
+
+def test_load_config_rejects_malformed_managed_roots() -> None:
+    """Malformed managed roots raise a config error naming the variable."""
+    environment = _environment('["node_modules"]', '{"bad": true}')
+    with pytest.raises(icloud_hooks.ConfigError) as failure:
+        icloud_hooks.load_config(environment)
+    assert icloud_hooks.MANAGED_ROOTS_VARIABLE in str(failure.value)
+    assert "expected a JSON array of strings" in str(failure.value)
+
+
+def test_is_managed_path_accepts_root_and_descendants_only(tmp_path: Path) -> None:
+    """Managed roots match exactly or by a path component boundary."""
+    home = tmp_path
+    config = _config()
+    root = home / _MANAGED_ROOT
+    assert icloud_hooks.is_managed_path(root, config, home)
+    assert icloud_hooks.is_managed_path(root / "project/node_modules", config, home)
+    assert not icloud_hooks.is_managed_path(root.parent, config, home)
+    assert not icloud_hooks.is_managed_path(home / f"{_MANAGED_ROOT}2", config, home)
+    assert not icloud_hooks.is_managed_path(
+        home / "Library/Mobile Documents/other/node_modules", config, home
+    )
+
+
+def test_normalize_path_joins_relative_and_strips_trailing_slash(
+    tmp_path: Path,
+) -> None:
+    """Relative paths join the cwd and normalization removes trailing slashes."""
+    cwd = tmp_path / "cwd"
+    assert icloud_hooks.normalize_path(cwd, "node_modules/") == cwd / "node_modules"
+    assert icloud_hooks.normalize_path(cwd, "/a//b/") == Path("/a/b")
+
+
+def test_mark_path_marks_only_excluded_basenames(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An excluded basename is marked, while near misses and other roots are not."""
+    home = tmp_path
+    config = _config()
+    root = home / _MANAGED_ROOT
+    matched = root / "project/node_modules"
+    near = root / "project/node_modules_extra"
+    other = root / "project/src"
+    unmanaged = home / "elsewhere/node_modules"
+    for path in (matched, near, other, unmanaged):
+        path.mkdir(parents=True)
+    calls = _xattr_runner(monkeypatch)
+
+    for path in (matched, near, other, unmanaged):
+        icloud_hooks.mark_path(path, config, home)
+
+    attribute = icloud_exclusions.ATTRIBUTE
+    assert calls == [
+        (_support.XATTR, "-p", attribute, str(matched)),
+        (_support.XATTR, "-w", attribute, "1", str(matched)),
+    ]
+
+
+def test_mark_path_normalizes_parent_segments_before_probing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Parent segments collapse before the managed-root check and xattr probe."""
+    home = tmp_path
+    config = _config()
+    root = home / _MANAGED_ROOT
+    matched = root / "node_modules"
+    matched.mkdir(parents=True)
+    calls = _xattr_runner(monkeypatch)
+    unnormalized = matched / ".." / "node_modules"
+
+    icloud_hooks.mark_path(unnormalized, config, home)
+
+    attribute = icloud_exclusions.ATTRIBUTE
+    assert calls == [
+        (_support.XATTR, "-p", attribute, str(matched)),
+        (_support.XATTR, "-w", attribute, "1", str(matched)),
+    ]
+
+
+def test_mark_path_skips_an_existing_mark_of_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An existing value of one needs no write and produces no output."""
+    home = tmp_path
+    config = _config()
+    target = home / _MANAGED_ROOT / "node_modules"
+    target.mkdir(parents=True)
+    calls = _xattr_runner(monkeypatch, marks={target: " 1 \n"})
+
+    icloud_hooks.mark_path(target, config, home)
+
+    assert calls == [(_support.XATTR, "-p", icloud_exclusions.ATTRIBUTE, str(target))]
+    assert capsys.readouterr().err == ""
+
+
+@pytest.mark.parametrize(
+    ("write_status", "expected"),
+    [
+        (0, "shell: iCloud exclusion marked {target}\n"),
+        (1, "shell: error: failed to mark iCloud exclusion for {target}\n"),
+    ],
+)
+def test_mark_path_reports_mark_success_and_failure(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    write_status: int,
+    expected: str,
+) -> None:
+    """A write result prints the exact marked or failure line on stderr."""
+    home = tmp_path
+    config = _config()
+    target = home / _MANAGED_ROOT / "node_modules"
+    target.mkdir(parents=True)
+    calls = _xattr_runner(monkeypatch, write_status=write_status)
+
+    icloud_hooks.mark_path(target, config, home)
+
+    attribute = icloud_exclusions.ATTRIBUTE
+    assert calls == [
+        (_support.XATTR, "-p", attribute, str(target)),
+        (_support.XATTR, "-w", attribute, "1", str(target)),
+    ]
+    assert capsys.readouterr().err == expected.format(target=target)
+
+
+def test_recursive_scan_prunes_matched_directories(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Matched directories are marked and never descended into."""
+    home = tmp_path
+    config = _config()
+    root = home / _MANAGED_ROOT
+    outer = root / "project/node_modules"
+    inner = outer / "nested/node_modules"
+    deep = root / "project/src/node_modules"
+    near = root / "project/src/node_modules_extra"
+    for path in (inner, deep, near):
+        path.mkdir(parents=True)
+    calls = _xattr_runner(monkeypatch)
+
+    icloud_hooks.scan_recursive(root, config, home)
+
+    attribute = icloud_exclusions.ATTRIBUTE
+    probed = {call[3] for call in calls if call[1] == "-p"}
+    written = {call[4] for call in calls if call[1] == "-w"}
+    assert probed == {str(outer), str(deep)}
+    assert written == {str(outer), str(deep)}
+    assert len(calls) == 4
+    assert all(call[0] == _support.XATTR and call[2] == attribute for call in calls)
+
+
+def test_recursive_scan_marks_matching_root_and_prunes_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The scan root itself is considered and pruned when its name matches."""
+    home = tmp_path
+    config = _config()
+    root = home / _MANAGED_ROOT / "node_modules"
+    nested = root / "nested/node_modules"
+    nested.mkdir(parents=True)
+    calls = _xattr_runner(monkeypatch)
+
+    icloud_hooks.scan_recursive(root, config, home)
+
+    attribute = icloud_exclusions.ATTRIBUTE
+    assert calls == [
+        (_support.XATTR, "-p", attribute, str(root)),
+        (_support.XATTR, "-w", attribute, "1", str(root)),
+    ]
+
+
+def test_recursive_scan_does_not_follow_directory_symlinks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A symlinked directory is not walked even when it points inside home."""
+    home = tmp_path
+    config = _config()
+    root = home / _MANAGED_ROOT
+    root.mkdir(parents=True)
+    target = home / "outside/node_modules"
+    target.mkdir(parents=True)
+    (root / "linked").symlink_to(target, target_is_directory=True)
+    root_link = root / "node_modules"
+    root_link.symlink_to(target, target_is_directory=True)
+    calls = _xattr_runner(monkeypatch)
+
+    icloud_hooks.scan_recursive(root, config, home)
+    icloud_hooks.scan_recursive(root_link, config, home)
+
+    assert calls == []
+
+
+def test_immediate_scan_checks_pwd_and_depth_one_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The prompt scan marks direct children without a recursive walk."""
+    home = tmp_path
+    config = _config()
+    root = home / _MANAGED_ROOT
+    direct = root / "node_modules"
+    deep = root / "project/node_modules"
+    deep.mkdir(parents=True)
+    direct.mkdir(parents=True)
+    calls = _xattr_runner(monkeypatch)
+
+    icloud_hooks.scan_immediate(root, config, home)
+
+    attribute = icloud_exclusions.ATTRIBUTE
+    assert calls == [
+        (_support.XATTR, "-p", attribute, str(direct)),
+        (_support.XATTR, "-w", attribute, "1", str(direct)),
+    ]
+
+
+def test_immediate_scan_marks_matching_pwd_itself(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A prompt directory whose own basename is excluded is marked too."""
+    home = tmp_path
+    config = _config()
+    root = home / _MANAGED_ROOT / "node_modules"
+    (root / "nested").mkdir(parents=True)
+    calls = _xattr_runner(monkeypatch)
+
+    icloud_hooks.scan_immediate(root, config, home)
+
+    attribute = icloud_exclusions.ATTRIBUTE
+    assert calls == [
+        (_support.XATTR, "-p", attribute, str(root)),
+        (_support.XATTR, "-w", attribute, "1", str(root)),
+    ]
+
+
+def test_scans_noop_outside_managed_roots_or_without_names(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Outside managed roots or with no excluded names nothing runs."""
+    home = tmp_path
+    root = home / _MANAGED_ROOT
+    outside = home / "elsewhere/node_modules"
+    matched = root / "node_modules"
+    outside.mkdir(parents=True)
+    matched.mkdir(parents=True)
+    calls = _xattr_runner(monkeypatch)
+    config = _config()
+    empty = _config(names=())
+
+    icloud_hooks.scan_recursive(outside, config, home)
+    icloud_hooks.scan_immediate(outside, config, home)
+    icloud_hooks.scan_recursive(root, empty, home)
+    icloud_hooks.scan_immediate(root, empty, home)
+
+    assert calls == []
+
+
+def test_run_mkdir_forwards_raw_args_and_marks_matching_directories(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """mkdir arguments stay unchanged and relative and absolute dirs are marked."""
+    home = tmp_path
+    root = home / _MANAGED_ROOT
+    cwd = root / "project"
+    relative = cwd / "node_modules"
+    absolute = root / "other/node_modules"
+    option_named = cwd / "-p"
+    for path in (relative, absolute, option_named):
+        path.mkdir(parents=True)
+    calls = _xattr_runner(monkeypatch)
+    mkdir_calls: list[tuple[str, ...]] = []
+
+    def fake_mkdir(argv: Sequence[str]) -> int:
+        """Record one mkdir invocation and return success."""
+        mkdir_calls.append(tuple(argv))
+        return 0
+
+    status = icloud_hooks.run_mkdir(
+        cwd,
+        ("-p", "node_modules/", str(absolute)),
+        fake_mkdir,
+        environment=_environment('["node_modules", "-p"]'),
+        home=home,
+    )
+
+    attribute = icloud_exclusions.ATTRIBUTE
+    assert status == 0
+    assert mkdir_calls == [("/bin/mkdir", "-p", "node_modules/", str(absolute))]
+    assert calls == [
+        (_support.XATTR, "-p", attribute, str(relative)),
+        (_support.XATTR, "-w", attribute, "1", str(relative)),
+        (_support.XATTR, "-p", attribute, str(absolute)),
+        (_support.XATTR, "-w", attribute, "1", str(absolute)),
+    ]
+
+
+def test_run_mkdir_returns_failure_without_scanning(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A failed mkdir returns its status immediately and runs no exclusions."""
+    home = tmp_path
+    cwd = home / _MANAGED_ROOT / "project"
+    (cwd / "node_modules").mkdir(parents=True)
+    calls = _xattr_runner(monkeypatch)
+    mkdir_calls: list[tuple[str, ...]] = []
+
+    def failing_mkdir(argv: Sequence[str]) -> int:
+        """Record one mkdir invocation and return failure."""
+        mkdir_calls.append(tuple(argv))
+        return 3
+
+    status = icloud_hooks.run_mkdir(
+        cwd,
+        ("node_modules",),
+        failing_mkdir,
+        environment=_environment(),
+        home=home,
+    )
+
+    assert status == 3
+    assert mkdir_calls == [("/bin/mkdir", "node_modules")]
+    assert calls == []
+
+
+def test_run_mkdir_with_malformed_config_reports_error_and_returns_success(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Malformed config is reported without changing the mkdir status."""
+    home = tmp_path
+    cwd = home / _MANAGED_ROOT / "project"
+    (cwd / "node_modules").mkdir(parents=True)
+    calls = _xattr_runner(monkeypatch)
+
+    def fake_mkdir(argv: Sequence[str]) -> int:
+        """Record one mkdir invocation and return success."""
+        del argv
+        return 0
+
+    status = icloud_hooks.run_mkdir(
+        cwd,
+        ("node_modules",),
+        fake_mkdir,
+        environment=_environment("not-json"),
+        home=home,
+    )
+
+    assert status == 0
+    assert calls == []
+    assert capsys.readouterr().err.startswith(
+        f"shell: error: {icloud_hooks.EXCLUDED_NAMES_VARIABLE}: invalid JSON"
+    )
+
+
+def test_run_hook_missing_config_is_a_noop(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Without configured env variables every hook event does nothing."""
+    home = tmp_path
+    target = home / _MANAGED_ROOT / "node_modules"
+    target.mkdir(parents=True)
+    calls = _xattr_runner(monkeypatch)
+
+    for event in ("startup", "chpwd", "precmd"):
+        assert icloud_hooks.run_hook(event, target, environment={}, home=home) == 0
+
+    assert calls == []
+
+
+@pytest.mark.parametrize("event", ["startup", "chpwd", "precmd"])
+def test_run_hook_malformed_config_reports_error_and_returns_zero(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    event: str,
+) -> None:
+    """Malformed config reports a clear error and never crashes the hook."""
+    home = tmp_path
+    target = home / _MANAGED_ROOT / "node_modules"
+    target.mkdir(parents=True)
+    calls = _xattr_runner(monkeypatch)
+    environment = _environment('["node_modules"]', "bad-json")
+
+    assert icloud_hooks.run_hook(event, target, environment=environment, home=home) == 0
+    assert calls == []
+    assert capsys.readouterr().err.startswith(
+        f"shell: error: {icloud_hooks.MANAGED_ROOTS_VARIABLE}: invalid JSON"
+    )
+
+
+def test_zsh_hook_verb_runs_icloud_scan_for_each_event(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The nucleus utils shell zsh-hook verb reaches the iCloud scans."""
+    home = tmp_path
+    root = home / _MANAGED_ROOT
+    target = root / "node_modules"
+    target.mkdir(parents=True)
+    monkeypatch.setenv("HOME", str(home))
+    for name, value in _environment().items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setattr(shell_startup.shutil, "which", lambda _name: None)
+    calls = _xattr_runner(monkeypatch)
+    attribute = icloud_exclusions.ATTRIBUTE
+
+    for event in ("startup", "chpwd", "precmd"):
+        calls.clear()
+        assert shell.run(("zsh-hook", event, str(root))) == 0
+        assert calls == [
+            (_support.XATTR, "-p", attribute, str(target)),
+            (_support.XATTR, "-w", attribute, "1", str(target)),
+        ]
+        capsys.readouterr()
+
+
+def test_zsh_mkdir_verb_runs_system_mkdir_and_scan(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The nucleus utils shell zsh-mkdir verb spawns mkdir and marks matches."""
+    home = tmp_path
+    cwd = home / _MANAGED_ROOT / "project"
+    target = cwd / "node_modules"
+    target.mkdir(parents=True)
+    monkeypatch.setenv("HOME", str(home))
+    for name, value in _environment().items():
+        monkeypatch.setenv(name, value)
+    spawns: list[tuple[str, ...]] = []
+
+    def fake_spawn(
+        argv: Sequence[str],
+        *,
+        cwd: Path | None = None,
+        env: Mapping[str, str] | None = None,
+    ) -> int:
+        """Record one spawned mkdir command and return success."""
+        del cwd, env
+        spawns.append(tuple(argv))
+        return 0
+
+    monkeypatch.setattr(shell_startup, "_spawn", fake_spawn)
+    calls = _xattr_runner(monkeypatch)
+    attribute = icloud_exclusions.ATTRIBUTE
+
+    assert shell.run(("zsh-mkdir", str(cwd), "-p", "node_modules")) == 0
+    assert spawns == [("/bin/mkdir", "-p", "node_modules")]
+    assert calls == [
+        (_support.XATTR, "-p", attribute, str(target)),
+        (_support.XATTR, "-w", attribute, "1", str(target)),
+    ]
+
+
+def test_zsh_mkdir_verb_requires_cwd(capsys: pytest.CaptureFixture[str]) -> None:
+    """A missing cwd prints the shell verb usage and fails."""
+    assert shell.run(("zsh-mkdir",)) == 1
+    assert capsys.readouterr().err == usage.SHELL

@@ -608,7 +608,12 @@ Verbs:
 
   zsh-hook <event> <pwd>
               Run the zsh hook for <event> (startup, chpwd, or precmd) in <pwd>.
-              The prek hook installs repository hooks once per shell session.
+              The prek hook installs repository hooks once per shell session, and
+              the iCloud hook marks matching directories in managed roots.
+
+  zsh-mkdir <cwd> [args...]
+              Run /bin/mkdir with [args...], then mark matching iCloud
+              exclusions for the directories created below <cwd>.
 
   zsh-run-command <name> <default-dev-tools> [args...]
               Run wrapper <name> with [args...], applying the Python/pip scope,

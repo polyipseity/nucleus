@@ -86,6 +86,8 @@ def run(args: tuple[str, ...]) -> int:
             return shell_startup.run_zsh_agent_session(rest)
         case "zsh-hook":
             return shell_startup.run_zsh_hook(rest)
+        case "zsh-mkdir":
+            return shell_startup.run_zsh_mkdir(rest)
         case "zsh-run-command":
             return shell_startup.run_zsh_run_command(rest)
         case "zsh-scrub-env":

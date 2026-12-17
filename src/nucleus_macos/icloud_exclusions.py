@@ -9,13 +9,13 @@ from pathlib import Path
 from nucleus_macos import _support
 
 """Public API of this module."""
-__all__ = ("NAME", "run")
+__all__ = ("ATTRIBUTE", "NAME", "run")
+
+"""The attribute FileProvider reads to keep a directory out of iCloud sync."""
+ATTRIBUTE = "com.apple.fileprovider.ignore#P"
 
 """The activation step name."""
 NAME = "macos-configure-icloud-exclusions"
-
-"""The attribute FileProvider reads to keep a directory out of iCloud sync."""
-_ATTRIBUTE = "com.apple.fileprovider.ignore#P"
 
 
 def run(argv: Sequence[str]) -> int:
@@ -71,7 +71,7 @@ def _apply(root: Path, names: list[str]) -> int:
         if Path(directory).name not in wanted:
             continue
         subdirectories.clear()
-        completed = _support.run((_support.XATTR, "-w", _ATTRIBUTE, "1", directory))
+        completed = _support.run((_support.XATTR, "-w", ATTRIBUTE, "1", directory))
         if completed.returncode == 0:
             count += 1
     return count

@@ -118,15 +118,16 @@ in
           (lib.concatStringsSep " " agentEnv.agentEnvVarNames)
           agentEnv.devinPosixPath
           "${managedPaths.defaultDevTools}"
-          (lib.optionalString pkgs.stdenv.hostPlatform.isDarwin (
-            builtins.replaceStrings
-              [ "__ICLOUD_EXCLUDED_NAMES__" "__ICLOUD_MANAGED_ROOTS__" ]
-              [
-                (lib.concatStringsSep " " (map lib.escapeShellArg iCloudExcludedDirNames))
-                (lib.concatStringsSep " " (map lib.escapeShellArg iCloudManagedRoots))
-              ]
-              (builtins.readFile ../../platforms/macOS/scripts/macos-install-icloud-hooks.zsh)
-          ))
+          (lib.optionalString pkgs.stdenv.hostPlatform.isDarwin ''
+            # WHY zsh-only: these configure interactive shell startup hooks, not child processes.
+            export NUCLEUS_ICLOUD_EXCLUDED_NAMES=${lib.escapeShellArg (builtins.toJSON iCloudExcludedDirNames)}
+            export NUCLEUS_ICLOUD_MANAGED_ROOTS=${lib.escapeShellArg (builtins.toJSON iCloudManagedRoots)}
+            _nucleus_zsh_precmd() {
+              command nucleus utils shell zsh-hook precmd "$PWD"
+            }
+            add-zsh-hook precmd _nucleus_zsh_precmd
+            mkdir() { command nucleus utils shell zsh-mkdir "$PWD" "$@"; }
+          '')
         ]
         (builtins.readFile ../../scripts/shell/init.zsh);
   };

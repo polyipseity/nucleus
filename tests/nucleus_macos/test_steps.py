@@ -64,6 +64,7 @@ _PORTED = {
     "macos-display-resolutions.sh": "display_resolutions",
     "macos-generate-sf-symbols.sh": "sf_symbols",
     "macos-heartbeat-betterdisplay.sh": "heartbeat_betterdisplay",
+    "macos-install-icloud-hooks.zsh": "icloud_hooks",
     "macos-install-nightlight.sh": "install_nightlight",
     "macos-install-raycast-aliases.sh": "raycast",
     "macos-purge-preferences.sh": "purge_preferences",

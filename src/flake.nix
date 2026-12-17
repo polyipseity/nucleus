@@ -817,7 +817,7 @@
             # WHY: one binary, one command tree. The wrapper puts src/ on sys.path
             # and calls the command module directly: the store carries no
             # installed-distribution metadata for the entry-point lookup.
-            # WHY the four extras: `nucleus_utils` imports its harness helpers,
+            # WHY the extras: `nucleus_utils` imports its harness helpers,
             # those import `nucleus_svc` on every `nucleus-utils` call, and each
             # package's `__init__` imports its command module, so a store tree
             # without them cannot even import the entry point.
@@ -825,6 +825,9 @@
               "nucleus"
               "nucleus_cloud"
               "nucleus_logs"
+              # WHY nucleus_macos: shell startup runs the macOS iCloud hooks
+              # from nucleus_macos.icloud_hooks.
+              "nucleus_macos"
               "nucleus_svc"
               "nucleus_utils"
               "nucleus_windows"

@@ -1127,16 +1127,19 @@ def test_shell_dispatch_routes_new_verbs(
         record("agent", 2),
     )
     monkeypatch.setattr(shell_startup, "run_zsh_hook", record("hook", 3))
+    monkeypatch.setattr(shell_startup, "run_zsh_mkdir", record("mkdir", 6))
     monkeypatch.setattr(shell_startup, "run_zsh_run_command", record("run", 4))
     monkeypatch.setattr(shell_startup, "run_zsh_scrub_env", record("scrub", 5))
 
     assert shell.run(("zsh-agent-session", "a", "b")) == 2
     assert shell.run(("zsh-hook", "event", "pwd")) == 3
+    assert shell.run(("zsh-mkdir", "/tmp", "dir")) == 6
     assert shell.run(("zsh-run-command", "name", "default", "arg")) == 4
     assert shell.run(("zsh-scrub-env",)) == 5
     assert seen == [
         ("agent", ("a", "b")),
         ("hook", ("event", "pwd")),
+        ("mkdir", ("/tmp", "dir")),
         ("run", ("name", "default", "arg")),
         ("scrub", ()),
     ]
@@ -1147,6 +1150,7 @@ def test_usage_lists_all_startup_verbs() -> None:
     for verb in (
         "zsh-agent-session",
         "zsh-hook",
+        "zsh-mkdir",
         "zsh-run-command",
         "zsh-scrub-env",
     ):
@@ -1157,6 +1161,9 @@ def test_init_zsh_renders_tokens_and_keeps_minimal_trampolines() -> None:
     """The template renders cleanly and wrapper lines forward to Python."""
     raw = (_REPO_ROOT / "src/scripts/shell/init.zsh").read_text(encoding="utf-8")
     assert "__MACOS_ICLOUD_HOOKS__" in raw
+    assert raw.index("__MACOS_ICLOUD_HOOKS__") < raw.index(
+        'command nucleus utils shell zsh-hook startup "$PWD"'
+    )
     assert "__AGENT_ENV_VAR_CHECKS__" not in raw
     assert "__AGENT_DEVIN_PATH__" not in raw
     assert "__AGENT_ENV_VAR_NAMES__" in raw
@@ -1189,6 +1196,7 @@ def test_init_zsh_renders_tokens_and_keeps_minimal_trampolines() -> None:
     assert "command nucleus utils shell zsh-scrub-env" in rendered
     assert "add-zsh-hook chpwd _nucleus_zsh_chpwd" in rendered
     assert "_nucleus_zsh_precmd" not in rendered
+    assert "zsh-mkdir" not in rendered
     assert 'command nucleus utils shell zsh-hook startup "$PWD"' in rendered
     assert "command nucleus utils shell zsh-agent-session" in rendered
 
@@ -1212,6 +1220,22 @@ def test_init_zsh_renders_tokens_and_keeps_minimal_trampolines() -> None:
         "__nucleus_python_scope_active",
     ):
         assert removed not in raw
+
+
+def test_shell_module_exports_icloud_config_and_darwin_only_hooks() -> None:
+    """The shell module passes JSON config and keeps iCloud hooks Darwin-only."""
+    text = (_REPO_ROOT / "src/modules/shell/default.nix").read_text(encoding="utf-8")
+    assert "macos-install-icloud-hooks.zsh" not in text
+    assert "__ICLOUD_EXCLUDED_NAMES__" not in text
+    assert "__ICLOUD_MANAGED_ROOTS__" not in text
+    assert "builtins.toJSON iCloudExcludedDirNames" in text
+    assert "builtins.toJSON iCloudManagedRoots" in text
+    assert "export NUCLEUS_ICLOUD_EXCLUDED_NAMES=" in text
+    assert "export NUCLEUS_ICLOUD_MANAGED_ROOTS=" in text
+    assert "lib.optionalString pkgs.stdenv.hostPlatform.isDarwin" in text
+    assert 'command nucleus utils shell zsh-hook precmd "$PWD"' in text
+    assert "add-zsh-hook precmd _nucleus_zsh_precmd" in text
+    assert 'mkdir() { command nucleus utils shell zsh-mkdir "$PWD" "$@"; }' in text
 
 
 def test_session_directory_uses_runtime_dir_and_uid(
