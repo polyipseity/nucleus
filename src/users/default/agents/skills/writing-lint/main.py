@@ -3,7 +3,7 @@
 # requires-python = ">=3.11"
 # dependencies = [
 #   "jsonschema==4.26.0",
-#   # WHY: exact pins only; tests/scripts/writing-lint-tests.sh fails on a
+#   # WHY: exact pins only; tests/scripts/test_writing_lint.py fails on a
 #   # floating pin or an environment that installs something else.
 #   "nltk==3.10.3",
 #   "textstat==0.7.13",

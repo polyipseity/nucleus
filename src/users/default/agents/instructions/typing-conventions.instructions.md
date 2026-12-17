@@ -62,4 +62,4 @@ A catch-all type arriving from an untyped source gets handled in this order. Lev
 | `object`/`dynamic` (C#) | `is` pattern match |
 | Test idiom suppression | `// eslint-disable-next-line -- <why intentional>` |
 
-Type-aware checking of the pi extensions needs pi's whole runtime dependency closure. Mapping only its published declarations leaves 40 or more errors inside pi itself, so a type check here reports pi's shape rather than this repository's. The gate for that code is behaviour: the bun suites under `tests/users/default/pi/extensions/` execute it. Shape invariants that need no resolver live in `tests/scripts/typescript-extension-tests.sh`.
+Type-aware checking of the pi extensions needs pi's whole runtime dependency closure. Mapping only its published declarations leaves 40 or more errors inside pi itself, so a type check here reports pi's shape rather than this repository's. The gate for that code is behaviour: the bun suites under `tests/users/default/pi/extensions/` execute it. Shape invariants that need no resolver live in `tests/scripts/test_typescript_extensions.py`.

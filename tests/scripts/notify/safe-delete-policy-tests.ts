@@ -23,6 +23,15 @@ import { CORPUS_ROWS } from "../../fixtures/safe-delete-corpus.ts";
 
 const FILTER = join(import.meta.dir, "../../../src/scripts/notify/filters/safe-delete.ts");
 
+// The corpus and POSIX syntax cases exercise backslash escapes and cmd.exe
+// spellings under POSIX shell rules; Windows cases pass platform "win32".
+const POSIX_PLATFORM = "linux";
+
+// The home-manager wrapper proof reads POSIX colon-separated PATH entries and
+// follows symlinks under a home directory, so those cases run on POSIX hosts.
+// Windows resolution is covered by the Windows proof and profile suites.
+const posixHostTest = test.skipIf(process.platform === "win32");
+
 const managedResolver: RedirectResolver = (word) => ({
   proven: true,
   via: "wrapper",
@@ -59,6 +68,17 @@ function emptyPath(home: string): string {
   return path;
 }
 
+// Hook-mode probes on every platform use the same isolated home and PATH so
+// the host's wrapper, shim manifest, or installed deletion words cannot decide.
+function isolatedHookEnvironment(home: string): Record<string, string> {
+  return {
+    HOME: home,
+    USERPROFILE: home,
+    LOCALAPPDATA: join(home, "local-app-data"),
+    PATH: emptyPath(home),
+  };
+}
+
 interface RunResult {
   readonly status: number | null;
   readonly stdout: string;
@@ -78,6 +98,7 @@ describe("measured corpus", () => {
   for (const row of CORPUS_ROWS) {
     test(`${row.decision} ${row.rule}: ${row.command}`, () => {
       const verdict = decideDeletion(row.command, {
+        platform: POSIX_PLATFORM,
         settings: { unproven: row.unproven },
         redirect: row.redirect === "managed" ? managedResolver : plainResolver,
       });
@@ -91,6 +112,7 @@ describe("measured corpus", () => {
 // One verdict per case with an injected resolver, so nothing here reads the host.
 function verdictOf(command: string, redirect: "managed" | "plain", unproven = "ask"): Verdict {
   return decideDeletion(command, {
+    platform: POSIX_PLATFORM,
     settings: { unproven },
     redirect: redirect === "managed" ? managedResolver : plainResolver,
   });
@@ -387,13 +409,13 @@ describe("settings.unproven", () => {
 });
 
 describe("redirect proof", () => {
-  test("a word that resolves to the home-manager wrapper is proven", () => {
+  posixHostTest("a word that resolves to the home-manager wrapper is proven", () => {
     const { home, wrapperDir } = managedHome("rm");
     const resolver = managedRedirectResolver({ home, path: wrapperDir, platform: "darwin" });
     expect(resolver("rm")).toEqual({ proven: true, via: "wrapper", path: join(wrapperDir, "rm") });
   });
 
-  test("a plain deletion binary ahead of the wrapper is unproven", () => {
+  posixHostTest("a plain deletion binary ahead of the wrapper is unproven", () => {
     const { home, wrapperDir } = managedHome("rm");
     const plainBin = join(home, "plain-bin");
     mkdirSync(plainBin);
@@ -404,7 +426,7 @@ describe("redirect proof", () => {
     if (!proof.proven) expect(proof.why).toContain("not the managed safe-delete wrapper");
   });
 
-  test("a plain file at the wrapper path is unproven", () => {
+  posixHostTest("a plain file at the wrapper path is unproven", () => {
     const home = fixtureHome();
     const wrapperDir = join(home, ".local", "bin");
     mkdirSync(wrapperDir, { recursive: true });
@@ -415,7 +437,7 @@ describe("redirect proof", () => {
     if (!proof.proven) expect(proof.why).toContain("plain file rather than the managed symlink");
   });
 
-  test("a wrapper symlinked to something else is unproven", () => {
+  posixHostTest("a wrapper symlinked to something else is unproven", () => {
     const home = fixtureHome();
     const wrapperDir = join(home, ".local", "bin");
     mkdirSync(wrapperDir, { recursive: true });
@@ -458,7 +480,7 @@ describe("redirect proof", () => {
     if (!proof.proven) expect(proof.why).toContain("missing");
   });
 
-  test("a POSIX resolver ignores -NoProfile", () => {
+  posixHostTest("a POSIX resolver ignores -NoProfile", () => {
     const { home, wrapperDir } = managedHome("rm");
     const proof = managedRedirectResolver({ home, path: wrapperDir, platform: "darwin", noProfile: true })("rm");
     expect(proof.proven).toBe(true);
@@ -476,6 +498,7 @@ describe("redirect proof", () => {
 
   test("a prefix that overrides PATH reaches the -c script it starts", () => {
     const verdict = decideDeletion('env PATH=/usr/bin sh -c "rm x"', {
+      platform: POSIX_PLATFORM,
       settings: { unproven: "ask" },
       redirect: managedResolver,
     });
@@ -718,7 +741,7 @@ describe("settings.powershell", () => {
 });
 
 describe("home discovery", () => {
-  test("a POSIX command resolves the wrapper from HOME, not USERPROFILE", () => {
+  posixHostTest("a POSIX command resolves the wrapper from HOME, not USERPROFILE", () => {
     const { home, wrapperDir } = managedHome("rm");
     const saved = { HOME: process.env.HOME, PATH: process.env.PATH, USERPROFILE: process.env.USERPROFILE };
     try {
@@ -798,10 +821,7 @@ describe("hook mode", () => {
 
   test("an unproven deletion exits 0 under the default ask", () => {
     const home = fixtureHome();
-    const result = runFilter(["--hook"], JSON.stringify({ command: "rm x" }), {
-      HOME: home,
-      PATH: emptyPath(home),
-    });
+    const result = runFilter(["--hook"], JSON.stringify({ command: "rm x" }), isolatedHookEnvironment(home));
     expect(result.status).toBe(0);
     expect(result.stderr).toBe("");
   });
@@ -811,10 +831,14 @@ describe("hook mode", () => {
     const result = runFilter(
       ["--hook", "--settings", JSON.stringify({ unproven: "deny" })],
       JSON.stringify({ command: "rm x" }),
-      { HOME: home, PATH: emptyPath(home) },
+      isolatedHookEnvironment(home),
     );
     expect(result.status).toBe(2);
-    expect(result.stderr).toContain("BLOCKED: deletion command: rm does not resolve on PATH");
+    const reason =
+      process.platform === "win32"
+        ? "BLOCKED: deletion command: rm does not resolve on a PATH entry"
+        : "BLOCKED: deletion command: rm does not resolve on PATH";
+    expect(result.stderr).toContain(reason);
   });
 
   test("a payload without a command exits 0", () => {

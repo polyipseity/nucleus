@@ -44,14 +44,14 @@ if [ "$TEST_COLOR" -eq 1 ]; then
   RED='\033[0;31m'
   GREEN='\033[0;32m'
   CYAN='\033[1;36m'
-  # shellcheck disable=SC2034 # reason: consumed by sibling test files (gen-completions-tests.sh, nucleus-apps-smoke-tests.sh) via sourcing
+  # shellcheck disable=SC2034 # reason: consumed by sibling test files via sourcing
   YELLOW='\033[0;33m'
   NC='\033[0m'
 else
   RED=''
   GREEN=''
   CYAN=''
-  # shellcheck disable=SC2034 # reason: consumed by sibling test files (gen-completions-tests.sh, nucleus-apps-smoke-tests.sh) via sourcing
+  # shellcheck disable=SC2034 # reason: consumed by sibling test files via sourcing
   YELLOW=''
   NC=''
 fi

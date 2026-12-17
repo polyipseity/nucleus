@@ -65,6 +65,9 @@ jobs:
       # signal, and they need no Nix store to run. Running them first reports a
       # red gate in about a minute instead of at the end of a multi-minute Nix
       # setup, and a Nix regression never hides a Python one in the same job.
+      # Script test suites under tests/scripts run external tools from the
+      # provisioned toolchain (nix, bun, zsh, pwsh), so they run later through
+      # nucleus test's pytest step and the early gate covers the unit suites.
 
       # WHY caching is off: zizmor's cache-poisoning audit flags uv's download
       # cache as a vector for substituting wheels at runtime, and these gates
@@ -82,7 +85,7 @@ jobs:
 
       - name: Run tests
         run: |
-          uv run --locked pytest
+          uv run --locked pytest --ignore=tests/scripts
 
       - name: Build project
         run: |
