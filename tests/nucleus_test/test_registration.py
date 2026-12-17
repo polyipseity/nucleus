@@ -83,6 +83,7 @@ def test_only_the_nix_dependent_steps_skip_on_a_host_without_nix() -> None:
     } == {
         "nix-tests": "not applicable (requires: nix)",
         "powershell-lint-test": None,
+        "pytest": None,
         "system-config-eval": "not applicable (requires: nix)",
         "script-and-framework-tests": None,
     }

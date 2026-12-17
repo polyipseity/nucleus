@@ -980,6 +980,8 @@
               pkgs.shfmt
               pkgs.taplo
               treefmtWrapper
+              # WHY: the Python lint and type check steps run through uv.
+              pkgs.uv
               pkgs.yamllint
               pkgs.yq-go
               pkgs.zizmor
@@ -1124,7 +1126,7 @@
               pkgs.findutils
               pkgs.git
               pkgs.jq
-              # WHY: the POSIX suites run their Python probes through uv.
+              # WHY: the pytest step and the POSIX suites' Python probes run through uv.
               pkgs.uv
               # WHY: the suites run scripts that print through this command.
               nucleusUtils

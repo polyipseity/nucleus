@@ -19,6 +19,8 @@ from nucleus_check.checks import (
     lockfile_validation,
     nix_flake_eval,
     powershell_lint,
+    python_lint,
+    python_type_check,
     repo_policy_data,
     repo_policy_grep,
     repo_policy_pattern,
@@ -41,7 +43,9 @@ _STEPS: tuple[tuple[int, str, Mode, StepFn, tuple[str, ...]], ...] = (
         nix_flake_eval.run,
         ("nix",),
     ),
+    (4, "Python lint (ruff)", Mode.ANY, python_lint.run, ()),
     (5, "Lockfile validation", Mode.ANY, lockfile_validation.run, ()),
+    (6, "Python type check (ty)", Mode.ANY, python_type_check.run, ()),
     (7, "Schema validation (JSON/YAML)", Mode.ANY, schema_validation.run, ()),
     (8, "Service registry validation", Mode.FULL, service_registry.run, ()),
     (

@@ -12,17 +12,24 @@ hook's ``nix run`` then waited on a collector loop that cannot terminate.
 import importlib.util
 import subprocess
 import sys
+import tomllib
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from types import ModuleType
 
 import pytest
 
+from nucleus_check.checks import registered as registered_check_steps
+from nucleus_test.checks import registered as registered_test_steps
+
 """Public API of this test module (empty)."""
 __all__ = ()
 
 """The hook script under test, whose path cannot be imported by module name."""
 _HOOK_PATH = Path(__file__).resolve().parents[2] / "scripts" / "prek-hooks.py"
+
+"""The hook configuration the ported commands now own."""
+_PREK_CONFIG = Path(__file__).resolve().parents[2] / "prek.toml"
 
 """The features the hook's own ``nix run`` needs, as it has to write them."""
 _REQUIRED_CONFIG = "experimental-features = nix-command flakes"
@@ -32,6 +39,59 @@ _FREE_THRESHOLD = "min-free = 0"
 
 """What the hook writes when the caller sets nothing at all."""
 _DEFAULT_CONFIG = f"{_REQUIRED_CONFIG}\n{_FREE_THRESHOLD}"
+
+
+def _hook_ids() -> tuple[str, ...]:
+    """Return every hook id declared in ``prek.toml``, in file order."""
+    document: Mapping[str, object] = tomllib.loads(
+        _PREK_CONFIG.read_text(encoding="utf-8")
+    )
+    repos = document.get("repos")
+    if not isinstance(repos, list):
+        raise TypeError("prek.toml has no repos array")
+    ids: list[str] = []
+    for repo in repos:
+        if not isinstance(repo, Mapping):
+            raise TypeError("prek.toml has a repo entry that is not a table")
+        hooks = repo.get("hooks")
+        if hooks is None:
+            continue
+        if not isinstance(hooks, list):
+            raise TypeError("prek.toml has a repo hooks value that is not an array")
+        for hook in hooks:
+            if not isinstance(hook, Mapping):
+                raise TypeError("prek.toml has a hook entry that is not a table")
+            hook_id = hook.get("id")
+            if not isinstance(hook_id, str):
+                raise TypeError("prek.toml has a hook entry without a string id")
+            ids.append(hook_id)
+    return tuple(ids)
+
+
+def test_the_removed_python_hooks_are_absent_from_prek() -> None:
+    """ruff-check, ty-check, and test-pytest moved into the ported commands."""
+    ids = _hook_ids()
+
+    assert "ruff-check" not in ids
+    assert "ty-check" not in ids
+    assert "test-pytest" not in ids
+    assert {"ruff-format", "repo-check", "repo-test"} <= set(ids)
+
+
+def test_the_check_registry_owns_the_ruff_and_ty_steps() -> None:
+    """Steps 04 and 06 replace the removed ruff-check and ty-check hooks."""
+    names = {step.number: step.name for step in registered_check_steps()}
+
+    assert names[4] == "Python lint (ruff)"
+    assert names[6] == "Python type check (ty)"
+
+
+def test_the_test_registry_owns_the_pytest_step() -> None:
+    """Step 03 registers the pytest id the removed test-pytest hook ran."""
+    steps = {step.id: step for step in registered_test_steps()}
+
+    assert "pytest" in steps
+    assert steps["pytest"].number == 3
 
 
 @pytest.fixture(scope="module")

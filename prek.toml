@@ -70,21 +70,11 @@ hooks = [{ id = "uv-lock" }]
 [[repos]]
 repo = "https://github.com/astral-sh/ruff-pre-commit.git"
 rev = "0470f7c8a653e950f7cc5a653204ceb3fde4c02a"
-hooks = [{ id = "ruff-check", args = ["--fix"] }, { id = "ruff-format" }]
+hooks = [{ id = "ruff-format" }]
 
 [[repos]]
 repo = "local"
 hooks = [
-  # Type checkers need global context, not individual files
-  { id = "ty-check", name = "ty check", entry = "uv run --locked ty check", language = "system", types_or = [
-    "cython",
-    "pyi",
-    "python",
-  ], pass_filenames = false, always_run = true },
-  # Run all tests, not just those with changed files
-  { id = "test-pytest", name = "test with Pytest", entry = "uv run --locked pytest", language = "system", pass_filenames = false, always_run = true, stages = [
-    "pre-push",
-  ] },
   # Repository check and test entry points keep firing through the existing
   # Python wrapper until the check and test commands are ported.
   { id = "repo-check", name = "repository checks", language = "python", always_run = true, require_serial = true, entry = "python scripts/prek-hooks.py check", args = [
