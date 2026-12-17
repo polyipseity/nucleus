@@ -124,8 +124,7 @@ def install_dsp(*, repo_root: Path) -> None:
     file.
 
     A failed download, a missing archive member, and a missing extraction each
-    report on stderr and return, as the original's non-terminating
-    ``Write-NucleusError`` did.
+    report on stderr and return.
     """
     profile = Path.home()
     install_dir = profile / ".local" / "bin"
@@ -187,8 +186,7 @@ def install_gui(*, repo_root: Path) -> None:
     ``~/.config/camillagui-backend/config.yml`` links back to the repository
     file.
 
-    A failed download and a missing extraction each report on stderr and return,
-    as the original's non-terminating ``Write-NucleusError`` did.
+    A failed download and a missing extraction each report on stderr and return.
     """
     profile = Path.home()
     install_dir = profile / ".local" / "bin" / _GUI_MEMBER

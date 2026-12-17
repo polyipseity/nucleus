@@ -181,8 +181,7 @@ def enable_module_tree_removal(path: Path) -> None:
     a tree this repository is removing on purpose: granting full control is a
     real permission change, not a cleanup step.
 
-    A failed take-ownership or grant reports on stderr and raises, as the
-    original's ``Write-NucleusError`` followed by a bare ``throw`` did.
+    A failed take-ownership or grant reports on stderr and raises.
     """
     # WHY: ownership and ACLs are a Windows security model, so a host without it
     # performs nothing rather than spawning a tool it does not have. This path is

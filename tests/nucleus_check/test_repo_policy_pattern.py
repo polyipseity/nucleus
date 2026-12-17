@@ -341,18 +341,35 @@ def test_logging_format_skips_an_allowlisted_colour_helper(tmp_path: Path) -> No
     assert scanned.report.findings == ()
 
 
+def test_logging_format_reports_powershell_escape_literals(tmp_path: Path) -> None:
+    """A PowerShell script's raw escape literals are reported too."""
+    _write(
+        tmp_path,
+        "src/probe.ps1",
+        "Write-Output '\\033[31m'\nWrite-Output \"`e[31m\"\n",
+    )
+
+    scanned = repo_policy_pattern._logging_format(
+        _tree(tmp_path), True, ("src/probe.ps1",)
+    )
+
+    assert [finding.message for finding in scanned.report.findings] == [
+        "src/probe.ps1:1: raw ANSI escape literal (use shared color helpers)",
+        "src/probe.ps1:2: backtick-e escape literal (use PSStyle helpers)",
+    ]
+
+
 def test_logging_format_guards_every_colour_helper(tmp_path: Path) -> None:
-    """A helper that stopped reading `NO_COLOR` is a finding, one per helper."""
+    """A helper that stopped reading `NO_COLOR` is a finding."""
     for path, _ in repo_policy_pattern._COLOR_GUARDS:
         _write(tmp_path, path, "colour without the guard\n")
 
     scanned = repo_policy_pattern._logging_format(_tree(tmp_path), True, ())
 
     assert [finding.message for finding in scanned.report.findings] == [
-        f"{path} does not read NO_COLOR (logging-format self-check)"
-        for path in (
-            repo_policy_pattern._POWERSHELL_COLOR_HELPER,
-            repo_policy_pattern._PYTHON_COLOR_HELPER,
+        (
+            f"{repo_policy_pattern._PYTHON_COLOR_HELPER} does not read NO_COLOR "
+            "(logging-format self-check)"
         )
     ]
 

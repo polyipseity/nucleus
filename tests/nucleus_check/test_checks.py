@@ -229,7 +229,10 @@ def test_step_02_parses_the_scoped_files_then_runs_the_analyzer(
     assert code == 0
     assert len(calls) == 2
     assert calls[0][:5] == ("pwsh", "-NoLogo", "-NoProfile", "-NonInteractive", "-File")
-    assert calls[0][-1] == str(script)
+    parser = Path(calls[0][5])
+    assert parser.name == powershell_lint._PARSER_NAME
+    assert not parser.exists()
+    assert calls[0][6:] == (str(script),)
     assert calls[1][6] == "-Settings"
     assert calls[1][7] == str(tmp_path / "scripts/check-PSScriptAnalyzerSettings.psd1")
     assert calls[1][-1] == str(script)
@@ -311,12 +314,11 @@ def test_step_02_keeps_a_suppression_annotation_out_of_the_report(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """A ``# check-suppress:`` comment stays source text, not a filter.
+    """The parser reports exactly what ``pwsh`` found.
 
-    The engine this step replaces read no suppression annotation: the repository
-    documents a suppression for the policy steps, not for the parser. The port
-    reports exactly what ``pwsh`` found, so a real syntax error in a file that
-    carries an annotation still fails the step.
+    The repository documents a suppression for the policy steps, not for the
+    parser, so a real syntax error in a file that carries an annotation still
+    fails the step.
     """
     script = tmp_path / "annotated.ps1"
     script.write_text(
@@ -602,6 +604,37 @@ def test_step_02_points_the_parser_at_the_checkout_that_holds_its_guard(
     )
     assert resolved == guard
     assert resolved.is_file()
+
+
+def test_the_embedding_parser_keeps_the_guard_and_json_contract() -> None:
+    """The parser sources the checkout guard and prints one JSON array of errors."""
+    script = powershell_lint._PARSER_SCRIPT
+
+    assert (
+        "(Join-Path $env:NUCLEUS_REPO_ROOT 'src/scripts/lib/pwsh-guard.ps1')" in script
+    )
+    assert "Assert-NucleusPowerShell -Minimum '7.0'" in script
+    assert "[System.Management.Automation.Language.Parser]::ParseFile" in script
+    assert "ConvertTo-Json -InputObject @($diagnostics) -Compress" in script
+
+
+def test_step_02_reports_a_malformed_parser_entry(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A diagnostic entry missing a field is an error, not a dropped parse error."""
+    (tmp_path / "one.ps1").write_text("", encoding="utf-8")
+    stub_run(monkeypatch, completed(stdout='[{"file": "one.ps1"}]\n'))
+    context = make_context(
+        tmp_path, number=2, has_args=True, powershell_paths=("one.ps1",)
+    )
+
+    code = powershell_lint.run(context, ("one.ps1",))
+
+    captured = capsys.readouterr()
+    assert code == 1
+    assert "returned a malformed diagnostic" in captured.err
 
 
 def test_step_02_hands_both_phases_the_same_sorted_unique_paths(

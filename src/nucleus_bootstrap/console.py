@@ -48,7 +48,7 @@ def say(message: str, *, label: str | None = None) -> None:
 
 
 def info(message: str, *, label: str | None = None) -> None:
-    """Write one informational line, as ``Write-NucleusInfo`` did on Windows."""
+    """Write one informational line."""
     say(message, label=label)
 
 

@@ -56,7 +56,6 @@ _FRONTMATTER = (
 """The step's rule titles, in the shell's ``_POLICY_DATA_CHECKS`` order."""
 _RULE_ORDER = (
     "dummy key uniformity",
-    "preflight install command policy",
     "agents policy",
     "instruction byte cap",
     "embedded content enforcement",
@@ -333,48 +332,6 @@ def test_a_listed_directory_is_not_a_missing_file(tmp_path: Path) -> None:
     findings = repo_policy_data._dummy_findings(_tree(tmp_path), frozenset(), ("link",))
 
     assert findings == ()
-
-
-# --- preflight install command policy -----------------------------------------
-
-
-def test_preflight_install_command_is_reported_with_its_line(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """A probe that offers an install command is reported verbatim."""
-    line = "Assert-ToolAvailable -Name git -InstallCommand 'install git'"
-    _write(tmp_path, "probe.ps1", f"{line}\n")
-    context = make_context(
-        tmp_path, number=13, has_args=True, powershell_paths=("probe.ps1",)
-    )
-
-    failed = repo_policy_data._preflight_install_commands(context, _tree(tmp_path), ())
-
-    captured = capsys.readouterr()
-    assert failed
-    assert captured.err == f"[step 13] check: error: probe.ps1:1:{line}\n"
-    assert captured.out == (
-        "[step 13] check:   Remove -InstallCommand parameters from "
-        "Assert-ToolAvailable calls — preflight checks must hard-fail, not "
-        "suggest install.\n"
-    )
-
-
-def test_a_listed_probe_the_tree_lacks_is_reported(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """A scoped path that names no file is reported rather than skipped."""
-    context = make_context(
-        tmp_path, number=13, has_args=True, powershell_paths=("gone.ps1",)
-    )
-
-    failed = repo_policy_data._preflight_install_commands(context, _tree(tmp_path), ())
-
-    captured = capsys.readouterr()
-    assert failed
-    assert (
-        captured.err == "[step 13] check: error: gone.ps1: listed file does not exist\n"
-    )
 
 
 # --- agents policy ------------------------------------------------------------
@@ -1334,7 +1291,7 @@ def test_the_step_passes_a_clean_tree_in_the_declared_order(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """A clean tree runs all nine rules and prints the shell step's full output."""
+    """A clean tree runs all eight rules and prints the shell step's full output."""
     _clean_tree(tmp_path)
     _stub_children(
         monkeypatch,
@@ -1350,8 +1307,6 @@ def test_the_step_passes_a_clean_tree_in_the_declared_order(
     assert captured.out == (
         "[step 13] check: --- dummy key uniformity ---\n"
         "[step 13] check: dummy key uniformity policy passed.\n"
-        "[step 13] check: --- preflight install command policy ---\n"
-        "[step 13] check: no preflight InstallCommand violations found.\n"
         "[step 13] check: --- agents policy ---\n"
         "[step 13] check: AGENTS.md instruction links resolve.\n"
         "[step 13] check: agents policy passed.\n"
@@ -1387,7 +1342,7 @@ def test_the_step_fails_and_keeps_checking_after_a_rule_fails(
     captured = capsys.readouterr()
     assert code == 1
     assert "dummy key uniformity check failed with 1 error(s)" in captured.err
-    assert "--- preflight install command policy ---" in captured.out
+    assert "--- agents policy ---" in captured.out
     assert captured.err.endswith(
         "[step 13] check: error: repository policy (data-driven) check failed\n"
     )

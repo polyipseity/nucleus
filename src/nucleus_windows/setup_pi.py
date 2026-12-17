@@ -43,7 +43,7 @@ __all__ = ("PiSetupError", "installed_bun_executable", "setup_pi")
 """The command label every convergence line carries, as the original spelled it."""
 _COMMAND = "pi"
 
-"""The command label the guard lines carry, as the original's ``Write-NucleusError`` did."""
+"""The command label the guard lines carry."""
 _SETUP_COMMAND = "pi-setup"
 
 """The prefix every raised message carries, as the original's terminating error did."""

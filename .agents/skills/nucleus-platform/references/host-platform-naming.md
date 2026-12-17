@@ -35,7 +35,7 @@ SSOT: `src/modules/host-platform-registry.json` for host to platform and platfor
 | Nix/POSIX activation entries (`home.activation.*`, `system.activationScripts.*`, `nucleus.terminalActivations.*`) | lowerCamelCase, verb-first (`activation-scripts.instructions.md`) | `writeTerminalActivations` |
 | Nix script filenames | kebab-case, following the repository filename convention | `host-platform.nix` |
 | DSC file IDs | `<scope>/<kebab-name>.dsc.yml` | `user/shell.dsc.yml` |
-| PowerShell functions/modules | PascalCase `Verb-Noun` with an approved verb | `Write-NucleusError`, `Format-NucleusMessage` |
+| PowerShell functions/modules | PascalCase `Verb-Noun` with an approved verb | `Assert-NucleusPowerShell`, `Find-NucleusPythonInterpreter` |
 | Python apply phases (`src/nucleus_apply/`) | kebab-case phase strings on the run record | `post-apply` |
 | Output labels (`src/nucleus/core/output.py`) | `<label>:` kebab-case, one per command or phase | `terminal-activations:` |
 

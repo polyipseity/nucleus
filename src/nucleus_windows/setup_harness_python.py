@@ -34,7 +34,7 @@ __all__ = ("HarnessPythonSetupError", "HarnessPythonVenv", "setup_harness_python
 """The command label the guard lines carry, as the original spelled it."""
 _COMMAND = "Invoke-HarnessPythonSetup"
 
-"""The command label a failed uv child carries, as the original's ``Write-NucleusError`` did."""
+"""The command label a failed uv child carries."""
 _UV_COMMAND = "uv"
 
 """The consolidated lockfile, relative to the repository root."""

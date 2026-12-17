@@ -1,13 +1,15 @@
 """Step 02: PowerShell syntax validation, then the analyzer's lint pass.
 
 Selection, path resolution, the syntax report, and the exit code live here. The
-parser stays ``pwsh``, because parsing PowerShell is PowerShell's job and the
-step reports what that parser found. The lint pass runs through
+parser stays ``pwsh``, because parsing PowerShell is PowerShell's job, but the
+parser script is text this module writes into the run's temporary directory, so
+the tree holds no PowerShell copy. The lint pass runs through
 :mod:`nucleus.core.pssa`, which starts one ``pwsh`` process per file slice for
-PSScriptAnalyzer; the split, the JSON parse, and the ordering are Python's, and
-the step reports each finding it returns.
+PSScriptAnalyzer; the split, the JSON parse, and the ordering are Python's. The
+step reports each finding either phase returns.
 """
 
+import tempfile
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -21,8 +23,89 @@ from nucleus_check.registration import StepContext
 """Public API of this module."""
 __all__ = ("run",)
 
-"""The parser that reports PowerShell parse errors as one JSON array."""
-_SYNTAX = Path(__file__).resolve().parent.parent / "scripts" / "pwsh-syntax.ps1"
+"""The file name the parser takes in the run's temporary directory."""
+_PARSER_NAME = "parser.ps1"
+
+"""The parser, carried as text so the tree holds no PowerShell copy.
+
+The driver owns the file selection and the report; this parser parses each path
+with the PowerShell parser and prints its errors as one JSON array. It is
+written into a temporary directory for the run, so the repository holds no copy
+and a wheel still carries the parser.
+
+WHY embedded rather than shipped beside this module: a wheel carries no
+``scripts`` tree, so the run materialises this text instead of depending on a
+path only one of the two layouts has.
+
+stdout is the JSON protocol: one array of ``{file, line, column, message}``
+objects and nothing else. Exit codes: 0 when the parse ran, whether or not it
+found errors, and 1 when it could not run.
+"""
+_PARSER_SCRIPT = """<#
+.SYNOPSIS
+  Reports the parse errors of the given PowerShell files as one JSON array.
+
+.DESCRIPTION
+  Parses each path with the PowerShell parser and prints every error it found,
+  without running any of the code. The Python driver owns file selection and
+  the report; this script is only the parser, because parsing PowerShell is
+  PowerShell's job. One entry per error, each carrying the file, the line, the
+  column, and the parser's message.
+
+.PARAMETER Paths
+  Absolute paths to parse. The driver resolves and checks them before calling.
+
+.NOTES
+  stdout is the JSON protocol, so nothing else may write there. Exit codes: 0
+  when the parse ran, whether or not it found errors; 1 when it could not run.
+#>
+
+[CmdletBinding()]
+param(
+  [Parameter(Position = 0, ValueFromRemainingArguments = $true)]
+  [string[]]$Paths = @()
+)
+
+# WHY NUCLEUS_REPO_ROOT: the driver writes this script into a temporary
+# directory, so there is no src tree beside it to walk, and the checkout named
+# by the run's environment is the one place the guard still lives. An unset
+# variable is an error rather than a guessed path.
+if (-not $env:NUCLEUS_REPO_ROOT) {
+  [Console]::Error.WriteLine('powershell-syntax: error: NUCLEUS_REPO_ROOT is required to find src/scripts/lib/pwsh-guard.ps1')
+  exit 1
+}
+. (Join-Path $env:NUCLEUS_REPO_ROOT 'src/scripts/lib/pwsh-guard.ps1')
+Assert-NucleusPowerShell -Minimum '7.0'
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+
+$diagnostics = @(
+  foreach ($path in $Paths) {
+    $tokens = $null
+    $parseErrors = $null
+    [void][System.Management.Automation.Language.Parser]::ParseFile($path, [ref]$tokens, [ref]$parseErrors)  # check-suppress:suppression_doc: ParseFile returns the AST, discarded; only the token and error refs are read
+    if ($parseErrors) {
+      foreach ($parseError in $parseErrors) {
+        # WHY the asked-for path when the extent carries none: Extent.File is null
+        # when the parser could not read the file at all, and the step has to name
+        # the file it asked about either way. The message still says it was unreadable.
+        $file = $parseError.Extent.File
+        if (-not $file) { $file = $path }
+        [pscustomobject]@{
+          file    = $file
+          line    = $parseError.Extent.StartLineNumber
+          column  = $parseError.Extent.StartColumnNumber
+          message = $parseError.Message
+        }
+      }
+    }
+  }
+)
+
+Write-Output (ConvertTo-Json -InputObject @($diagnostics) -Compress -Depth 3)
+exit 0
+"""
 
 """The analyzer settings the check reads, relative to the checkout."""
 _SETTINGS = Path("scripts") / "check-PSScriptAnalyzerSettings.psd1"
@@ -86,26 +169,36 @@ def _check_syntax(context: StepContext, resolved: tuple[Path, ...]) -> int:
 
     The caller hands the paths over already sorted, which is what made the
     engine's report deterministic; each file's diagnostics then keep the order
-    the parser reported them in.
+    the parser reported them in. The parser script exists only for this run, in
+    a temporary directory the call removes when it returns.
     """
-    completed = process.run(
-        (
-            "pwsh",
-            "-NoLogo",
-            "-NoProfile",
-            "-NonInteractive",
-            "-File",
-            str(_SYNTAX),
-            *(str(path) for path in resolved),
-        ),
-        cwd=context.repo_root,
-        env=context.environment(),
-        timeout=context.remaining(),
-        check=False,
-        # WHY: the parser leads its own process group, so the deadline takes a
-        # pwsh grandchild with it instead of waiting on the pipes it holds.
-        new_session=True,
-    )
+    with tempfile.TemporaryDirectory(prefix="nucleus-syntax-") as scratch:
+        parser = Path(scratch) / _PARSER_NAME
+        try:
+            parser.write_text(_PARSER_SCRIPT, encoding="utf-8")
+        except OSError as error:
+            report.print_step_error(
+                context, f"cannot write the PowerShell parser to {parser}: {error}"
+            )
+            return 1
+        completed = process.run(
+            (
+                "pwsh",
+                "-NoLogo",
+                "-NoProfile",
+                "-NonInteractive",
+                "-File",
+                str(parser),
+                *(str(path) for path in resolved),
+            ),
+            cwd=context.repo_root,
+            env=context.environment(),
+            timeout=context.remaining(),
+            check=False,
+            # WHY: the parser leads its own process group, so the deadline takes a
+            # pwsh grandchild with it instead of waiting on the pipes it holds.
+            new_session=True,
+        )
     if not completed.ok:
         report.print_step_output(context, completed)
         report.print_step_error(
@@ -161,14 +254,14 @@ def _parse(payload: str) -> tuple[_Diagnostic, ...]:
     error naming the payload: dropping it would report a file that does not parse
     as valid.
     """
-    document = jsonio.loads(payload, source="pwsh-syntax.ps1")
+    document = jsonio.loads(payload, source=_PARSER_NAME)
     if not isinstance(document, list):
-        raise TypeError("pwsh-syntax.ps1 returned no JSON array of diagnostics")
+        raise TypeError(f"{_PARSER_NAME} returned no JSON array of diagnostics")
     found: list[_Diagnostic] = []
     for entry in document:
         if not isinstance(entry, Mapping):
             raise TypeError(
-                f"pwsh-syntax.ps1 returned a diagnostic that is not an object: {entry!r}"
+                f"{_PARSER_NAME} returned a diagnostic that is not an object: {entry!r}"
             )
         # WHY the cast: narrowing the recursive ``JSON`` alias's ``Mapping``
         # member leaves its key type unresolved, so name the shape that the
@@ -185,7 +278,7 @@ def _parse(payload: str) -> tuple[_Diagnostic, ...]:
             or not isinstance(message, str)
         ):
             raise TypeError(
-                f"pwsh-syntax.ps1 returned a malformed diagnostic: {record!r}"
+                f"{_PARSER_NAME} returned a malformed diagnostic: {record!r}"
             )
         found.append(_Diagnostic(file=file, line=line, column=column, message=message))
     return tuple(found)

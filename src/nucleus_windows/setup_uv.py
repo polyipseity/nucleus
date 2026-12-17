@@ -14,8 +14,7 @@ Requires uv on ``PATH``; WinGet DSC's ``astral-sh.uv`` installs it first. The
 ``%USERPROFILE%\\.local\\bin`` directory uv installs tool binaries into joins the
 session ``PATH``, so later steps of the same apply run resolve them.
 
-A failed step reports on stderr and returns, as the original's non-terminating
-``Write-NucleusError`` did, leaving the steps behind it unrun.
+A failed step reports on stderr and returns, leaving the steps behind it unrun.
 """
 
 import os

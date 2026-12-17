@@ -8,8 +8,7 @@ each installed binary.
 Only packages absent from both WinGet and Scoop are declared here, following the
 repository preference hierarchy. ``cargo-binstall`` and ``cargo`` must be on
 ``PATH``: Scoop's main bucket and rustup provide them. A failed step reports on
-stderr and returns, as the original's non-terminating ``Write-NucleusError``
-did, leaving the steps behind it unrun.
+stderr and returns, leaving the steps behind it unrun.
 
 Two of the original's quirks are kept because the declared data relies on them:
 a crate the lockfile does not pin is never installed, and a crate pinned to an

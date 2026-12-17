@@ -12,8 +12,7 @@ the session ``PATH`` so binaries installed during this apply run resolve in late
 steps. An install also needs a Python interpreter for node-gyp, but only when an
 install is pending, so a converged host never depends on one.
 
-A failed step reports on stderr and returns, as the original's non-terminating
-``Write-NucleusError`` did, leaving the steps behind it unrun.
+A failed step reports on stderr and returns, leaving the steps behind it unrun.
 
 Three of the original's quirks are kept because the declared data relies on them:
 a package the lockfile does not pin is never installed, a package pinned to an

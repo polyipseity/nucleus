@@ -461,13 +461,9 @@ never reaches this list; ``_logging_self_checks`` guards it instead.
 """
 _LOGGING_ALLOWED = re.compile(
     r"(^|/)(lib|test-lib)\.(sh|ps1)$"
-    r"|(^|/)Format-NucleusOutput(\.psm1|\.Tests\.ps1)$"
     r"|(^|/)Invoke-LogManagement\.ps1$"
     r"|(^|/)log-management\.Tests\.ps1$"
 )
-
-"""The PowerShell helper that must reference ``NO_COLOR``."""
-_POWERSHELL_COLOR_HELPER = "src/platforms/Windows/modules/Format-NucleusOutput.psm1"
 
 """The Python helper that must reference ``NO_COLOR``."""
 _PYTHON_COLOR_HELPER = "src/nucleus/core/output.py"
@@ -519,15 +515,11 @@ def _logging_messages(path: str, line: str) -> list[str]:
 
 """The colour helpers and the code form of the guard each one must keep.
 
-A bare ``NO_COLOR`` substring is not this check: the PowerShell helper names the
-variable three times in comments that explain the precedence, so prose alone
+A bare ``NO_COLOR`` substring is not this check: prose that names the variable
 would satisfy a substring test after the guard itself was deleted. Each entry
 pairs a path with the expression that actually reads the variable.
 """
-_COLOR_GUARDS = (
-    (_POWERSHELL_COLOR_HELPER, "$env:NO_COLOR"),
-    (_PYTHON_COLOR_HELPER, 'environ.get("NO_COLOR")'),
-)
+_COLOR_GUARDS = ((_PYTHON_COLOR_HELPER, 'environ.get("NO_COLOR")'),)
 
 
 def _logging_self_checks(tree: Tree, title: str) -> list[Finding]:

@@ -1,6 +1,6 @@
 """Step 13: the data-driven repository policy rules.
 
-The shell step ran nine sub-checks and printed one ``--- <label> ---`` line per
+The shell step ran eight sub-checks and printed one ``--- <label> ---`` line per
 rule, then the rule's findings, then either its own pass line or its failure
 summary. Every rule keeps the shell function's file selection and its wording,
 because the printed text is that step's output byte for byte. What the rules
@@ -202,49 +202,6 @@ def _dummy_findings(
                     )
                 )
     return tuple(findings)
-
-
-# --- preflight install command policy ----------------------------------------
-
-"""A preflight probe that offers an install command instead of failing hard."""
-_PREFLIGHT_INSTALL = re.compile(r"Assert-ToolAvailable.*-InstallCommand")
-
-
-def _preflight_install_commands(
-    context: StepContext, tree: Tree, _paths: tuple[str, ...]
-) -> bool:
-    """Report a preflight probe that carries an install hint."""
-    files = _powershell_files(context, tree)
-    findings: list[Finding] = []
-    for path in files:
-        location = tree.root / path
-        if not location.exists():
-            findings.append(_absent_listed("preflight install command policy", path))
-            continue
-        if not location.is_file():
-            continue
-        for number, line in enumerate(tree.lines(path), start=1):
-            if _PREFLIGHT_INSTALL.search(line) is None:
-                continue
-            findings.append(
-                Finding(
-                    rule="preflight install command policy",
-                    path=path,
-                    line=number,
-                    message=f"{path}:{number}:{line}",
-                )
-            )
-    if findings:
-        for finding in findings:
-            report.print_step_error(context, finding.message)
-        report.print_step_message(
-            context,
-            "  Remove -InstallCommand parameters from Assert-ToolAvailable "
-            "calls — preflight checks must hard-fail, not suggest install.",
-        )
-        return True
-    report.print_step_message(context, "no preflight InstallCommand violations found.")
-    return False
 
 
 # --- agents policy ------------------------------------------------------------
@@ -1076,7 +1033,6 @@ def _leaf(path: str) -> str:
 """Every sub-check, in the order ``_POLICY_DATA_CHECKS`` declared them."""
 _RULES: tuple[tuple[str, _Body], ...] = (
     ("dummy key uniformity", _dummy_key_uniformity),
-    ("preflight install command policy", _preflight_install_commands),
     ("agents policy", _agents_policy),
     ("instruction byte cap", _instruction_byte_cap),
     ("embedded content enforcement", _embedded_content),

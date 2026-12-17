@@ -11,11 +11,10 @@ process and its ``PATH`` additions never reach this session; the shims directory
 is appended here so the ``scoop`` calls resolve. Only packages absent from
 WinGet are declared here, following the repository preference hierarchy.
 
-A failed step reports on stderr and returns, as the original's non-terminating
-``Write-NucleusError`` did, leaving the steps behind it unrun. Two quirks are
-kept because the declared data relies on them: a package the lockfile does not
-pin is never reinstalled, and an installed package whose version ``scoop list``
-does not report counts as off its pin.
+A failed step reports on stderr and returns, leaving the steps behind it unrun.
+Two quirks are kept because the declared data relies on them: a package the
+lockfile does not pin is never reinstalled, and an installed package whose
+version ``scoop list`` does not report counts as off its pin.
 """
 
 import os

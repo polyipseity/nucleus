@@ -4,10 +4,6 @@
 
 Set-StrictMode -Version Latest
 
-# WHY: derived from this file so sourcing the library does not depend on a
-# runner having exported the checkout first.
-$RepoRoot = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $PSScriptRoot))
-
 $script:FAIL_FAST = $true
 $script:usageAction = {
   Write-Output "Usage: test.ps1 [--fail-fast|--no-fail-fast] [--quiet] [--verbose[=<ids>]] [--no-verbose] [--scoped|--full] [--only-steps=<ids>] [--list-steps]"
@@ -27,10 +23,15 @@ function Write-Message { Write-Output "test: $args" }
 function Write-WarningMessage { Write-Output "test: warning: $args" }
 function Write-ErrorMessage { Write-Output "test: error: $args" }
 
-$modulesPath = Join-Path $RepoRoot 'src\platforms\Windows\modules'
-Import-Module (Join-Path $modulesPath 'Ensure-Tool.psm1') -Force
-Assert-ToolAvailable -Name 'Pester' -Type 'Module'
-Assert-ToolAvailable -Name 'PSScriptAnalyzer' -Type 'Module'
+function Assert-TestModule {
+  param([Parameter(Mandatory = $true)][string]$Name)
+  if (-not (Get-Module -ListAvailable -Name $Name)) {
+    Write-Output "check: error: $Name is required but was not found. Run bootstrap or nucleus-apply to install it."
+    exit 1
+  }
+}
+Assert-TestModule -Name 'Pester'
+Assert-TestModule -Name 'PSScriptAnalyzer'
 
 # Override Read-Argument for test-specific flags
 function Read-Argument {
@@ -144,6 +145,6 @@ function Read-Argument {
 
 # Override Test-Prerequisite for test-specific tools
 function Test-Prerequisite {
-  Assert-ToolAvailable -Name 'Pester' -Type 'Module'
-  Assert-ToolAvailable -Name 'PSScriptAnalyzer' -Type 'Module'
+  Assert-TestModule -Name 'Pester'
+  Assert-TestModule -Name 'PSScriptAnalyzer'
 }

@@ -6,8 +6,7 @@ the global default to ``none``, and symlink the cargo config into the repository
 overlay.
 
 Requires rustup on ``PATH``; WinGet DSC's ``Rustlang.Rustup`` installs it first.
-A failed step reports on stderr and returns, as the original's non-terminating
-``Write-NucleusError`` did, leaving the steps behind it unrun.
+A failed step reports on stderr and returns, leaving the steps behind it unrun.
 """
 
 import os

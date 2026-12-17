@@ -13,7 +13,7 @@ from nucleus_windows import setup_uv
 """Public API of this test module (empty)."""
 __all__ = ()
 
-"""The missing-uv line, spelled as the original's ``Write-NucleusError`` was."""
+"""The missing-uv line, spelled with the step label and an error level."""
 _MISSING_UV = (
     "Invoke-UvSetup: error: uv not found on PATH; ensure astral-sh.uv was "
     "installed by WinGet DSC before calling this function\n"

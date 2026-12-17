@@ -12,9 +12,8 @@ the registry file lives, the revision marker is compared case-insensitively as
 ``-eq`` compared it, and the version pattern is .NET's, whose named group
 ``(?<name>...)`` Python spells ``(?P<name>...)``.
 
-A failed step reports on stderr and moves to the next package, as the original's
-non-terminating ``Write-NucleusError`` did. A registry that is missing stops
-before anything is pruned.
+A failed step reports on stderr and moves to the next package. A registry that
+is missing stops before anything is pruned.
 
 The registry is read from ``src/hosts/Windows/source-builds.json``, beside the
 host configuration it describes. The PowerShell original resolved it beside the

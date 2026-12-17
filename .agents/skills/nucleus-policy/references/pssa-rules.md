@@ -22,7 +22,7 @@ if ($_ps1Files.Count -gt 0) { ... $_ps1Files ... }
 
 ### `PSUseApprovedVerbs`
 
-**Trigger:** unapproved verb in a function name, e.g. `Ensure-Tool`. `Sort` is unapproved (`Sort-Object` is a legacy exception).
+**Trigger:** unapproved verb in a function name, e.g. `Ensure-Configuration`. `Sort` is unapproved (`Sort-Object` is a legacy exception).
 
 **Fix:** rename to an [approved verb](https://learn.microsoft.com/en-us/powershell/scripting/developer/cmdlet/approved-verbs-for-windows-powershell-commands). Lowercase helpers (`say`, `warn`, `error`) become Verb-Noun too.
 
