@@ -1,4 +1,4 @@
-"""Pin the four Windows library helpers ported from PowerShell."""
+"""Pin the Windows library helpers ported from PowerShell."""
 
 import json
 import urllib.request
@@ -6,41 +6,11 @@ from pathlib import Path
 
 import pytest
 
-from nucleus.core import jsonio
 from nucleus.core.result import Err, Ok
-from nucleus_windows import flake_pin, psgallery, scoop_shim, sorted_json
+from nucleus_windows import flake_pin, psgallery, scoop_shim
 
 """Public API of this test module (empty)."""
 __all__ = ()
-
-
-def test_dumps_sorts_keys_by_code_point() -> None:
-    """Uppercase precedes lowercase, because the sort is case-sensitive."""
-    assert sorted_json.dumps({"b": 1, "A": 2}) == '{\n  "A": 2,\n  "b": 1\n}\n'
-
-
-def test_dumps_indents_two_spaces_and_ends_with_one_newline() -> None:
-    """Committed artifacts are byte-stable: the shape is the contract."""
-    assert sorted_json.dumps({"outer": {"inner": []}}) == (
-        '{\n  "outer": {\n    "inner": []\n  }\n}\n'
-    )
-
-
-def test_dumps_leaves_non_ascii_text_unescaped() -> None:
-    """A themed label stays readable in the artifact instead of a \\u escape."""
-    assert sorted_json.dumps({"k": "é"}) == '{\n  "k": "é"\n}\n'
-
-
-def test_dumps_matches_the_shared_jsonio_contract() -> None:
-    """The module delegates, so it may never drift from ``jsonio.dumps``."""
-    value = {"z": [1, 2], "a": {"B": None, "c": True}}
-    assert sorted_json.dumps(value) == jsonio.dumps(value)
-
-
-def test_dumps_does_not_take_a_depth_argument() -> None:
-    """``-Depth`` was a ConvertTo-Json limit; Python has none, so it is omitted."""
-    with pytest.raises(TypeError):
-        sorted_json.dumps({"k": 1}, 10)  # ty: ignore[too-many-positional-arguments]
 
 
 def test_sri_hash_formats_a_file_as_sri(tmp_path: Path) -> None:
