@@ -16,7 +16,7 @@ Guest credentials come from per-user SOPS secrets, never the host login: `vm_gue
 
 ## android-config
 
-All hosts: `nucleus vm android-config`, implemented in `src/nucleus_vm/android_config.py`. Flags: `--gapps`, `--adb-keys`, `--magisk`, `--root`, `--fake-wifi`, `--fake-wifi-revert`; no flags means manual path. Privileged access uses Magisk `su`, never `adb root`. `--root` sets `persist.sys.root_access=3` and leaves `ro.debuggable` at `0`.
+All hosts: `nucleus vm android-config`, implemented in `src/nucleus_vm/android_config.py`. Flags: `--gapps`, `--adb-keys`, `--magisk`, `--root`, `--fake-wifi`, `--fake-wifi-revert`; no flags means manual path. Privileged access uses Magisk `su`, never `adb root`. `--root` sets `persist.sys.root_access=3` and leaves `ro.debuggable` at `0`. Fake Wi-Fi is host-side orchestration over fixed guest shell commands: setup and revert run through Magisk `su`, and setup persists the boot script at `/data/adb/service.d/nucleus-fake-wifi.sh`.
 
 A change touches `VMs.json` + `VMs.schema.json`, `src/nucleus_vm/`, the Windows modules, `tests/scripts/android-config-tests.{sh,ps1}`, `tests/platforms/Windows/modules/embedded-content/android-config-parity.Tests.ps1`, `tests/modules/vm-setup-manifest-tests.nix`, and every `MANUAL.md`.
 

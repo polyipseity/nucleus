@@ -6,8 +6,8 @@ argv the port built and the messages it wrote. No test runs adb, fastboot, curl,
 or unzip.
 """
 
-import base64
-from collections.abc import Generator, Sequence
+import shlex
+from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
@@ -31,6 +31,7 @@ class Seams:
         self.shells: list[tuple[str, str]] = []
         self.states: list[str] = ["recovery"]
         self.properties: dict[str, str] = {}
+        self.responder: Callable[[str], tuple[int, str] | None] | None = None
         self.shells_answer: dict[str, tuple[int, str]] = {
             "id -u": (0, "0\n"),
             "echo 1": (0, "1\n"),
@@ -68,14 +69,28 @@ class Seams:
             marker = f"getprop {name}"
             if marker in command:
                 return (0, f"{self.properties[name]}\n")
-        for name, answer in self.shells_answer.items():
-            if name in command:
+        if self.responder is not None:
+            answer = self.responder(command)
+            if answer is not None:
                 return (answer[0], answer[1])
+        matches = [name for name in self.shells_answer if name in command]
+        if matches:
+            answer = self.shells_answer[max(matches, key=len)]
+            return (answer[0], answer[1])
         return (0, "")
 
     def guest(self, fragment: str) -> list[str]:
         """Return every recorded guest command holding ``fragment``."""
         return [command for _, command in self.shells if fragment in command]
+
+    def su_commands(self) -> list[str]:
+        """Return every recorded ``su -c`` command with its quoting resolved."""
+        commands: list[str] = []
+        for command in self.guest("su -c "):
+            fields = shlex.split(command)
+            if len(fields) == 3:
+                commands.append(fields[2])
+        return commands
 
     def getprop(self, vm: object, name: str) -> str:
         """Answer one guest property from the fixture's table."""
@@ -116,14 +131,6 @@ def _vm(tmp_path: Path) -> Generator[context.Context]:
     (repo / "src" / "modules" / "vms").mkdir(parents=True)
     (repo / "src" / "flake.nix").write_text("", encoding="utf-8")
     (repo / "src" / "vms" / "guests").mkdir(parents=True)
-    for name in (
-        android_config._GUEST_SETUP,
-        android_config._GUEST_REVERT,
-    ):
-        (repo / "src" / "scripts" / "vms").mkdir(parents=True, exist_ok=True)
-        (repo / "src" / "scripts" / "vms" / name).write_text(
-            f"# {name}\n", encoding="utf-8"
-        )
     (repo / "src" / "modules" / "vms" / "VMs.json").write_text(
         '{"VMs": ['
         '{"id": "Android", "type": "Android", "enabled": true, "hostname": "Android",'
@@ -222,7 +229,7 @@ def test_the_required_tools_are_all_asked_for(
     monkeypatch.setattr(android_config.tools, "require", asked.append)
     for name in ("_gapps", "_adb_keys", "_magisk", "_root", "_fake_wifi"):
         monkeypatch.setattr(
-            android_config, name, lambda resolved, guest, step=name: ran.append(step)
+            android_config, name, lambda *args, step=name: ran.append(step)
         )
     with _vm(tmp_path) as resolved:
         options = Options(
@@ -406,27 +413,255 @@ def test_magisk_stages_the_patch_kit(tmp_path: Path, seams: Seams) -> None:
     assert "libinit-ld.so" in members
 
 
-def test_the_fake_wifi_script_is_read_from_the_checkout(tmp_path: Path) -> None:
-    """The guest script comes from ``src/scripts/vms``, not from a copy."""
-    with _vm(tmp_path) as resolved:
-        assert android_config._guest_script(resolved, android_config._GUEST_SETUP) == (
-            f"# {android_config._GUEST_SETUP}\n"
-        )
+def test_fake_wifi_setup_command_keeps_every_guest_branch() -> None:
+    """The fixed setup command preserves the join, module, interface, and link steps."""
+    setup = android_config._FAKE_WIFI_SETUP
+    for snippet in (
+        "svc wifi enable 2>/dev/null || true",
+        "cmd wifi set-wifi-enabled enabled 2>/dev/null || true",
+        "sleep 1",
+        "cmd wifi connect-network VirtWifi open 2>/dev/null",
+        "cmd -w wifi connect-network VirtWifi open 2>/dev/null || true",
+        "sleep 2",
+        "if ip link show wlan0",
+        "ip link set wlan0 up 2>/dev/null || true",
+        "for dir in /vendor/lib/modules /odm/lib/modules /vendor_dlkm/lib/modules; do",
+        'modprobe -d "$dir" virt_wifi 2>/dev/null',
+        "modprobe virt_wifi 2>/dev/null || true",
+        "[ ! -e /sys/module/virt_wifi ]",
+        "virt_wifi: module not loaded (checked /vendor/lib/modules, /odm/lib/modules, /vendor_dlkm/lib/modules)",
+        "for iface in eth0 eth1; do",
+        "ip -o link show 2>/dev/null | awk -F': ' '/: eth/",
+        'if [ -z "$eth" ]; then',
+        "virt_wifi: no ethernet interface found",
+        'ip link set "$eth" down',
+        'ip link set "$eth" name wifi_eth',
+        "ip link set wifi_eth up",
+        "ip link add link wifi_eth name wlan0 type virt_wifi",
+        "ip link set wlan0 up || exit 1",
+    ):
+        assert snippet in setup
+    assert setup.count("  exit 1\n") == 2
+    assert setup.index("ip link set wlan0 up || exit 1") < setup.rindex(
+        "cmd wifi connect-network VirtWifi open"
+    )
+    assert android_config._FAKE_WIFI_BOOT_SCRIPT == ("#!/system/bin/sh\n" + setup)
 
 
-def test_a_root_script_is_base64_encoded(
-    tmp_path: Path, seams: Seams, monkeypatch: pytest.MonkeyPatch
+def test_fake_wifi_runs_fixed_setup_async_and_persists_boot_script(
+    tmp_path: Path, seams: Seams, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The script crosses the guest shell base64-encoded, so no quoting nests."""
+    """Live setup backgrounds after one second and writes the same setup as a boot script."""
+    seams.states[0] = "device"
+    applied = False
+
+    def responder(command: str) -> tuple[int, str] | None:
+        """Answer the wlan0 probe after the background setup was kicked off."""
+        nonlocal applied
+        if "virt_wifi: module not loaded" in command and "mkdir -p" not in command:
+            applied = True
+            return (0, "")
+        if "ip link show wlan0" in command and "\n" not in command:
+            return (0, "2: wlan0: <BROADCAST>" if applied else "")
+        return None
+
+    seams.responder = responder
     with _vm(tmp_path) as resolved:
-        android_config._run_guest_script(
-            _guest(resolved), "echo 1\n", asynchronous=True
-        )
-    command = seams.guest("su -c")[0]
-    encoded = command.split("echo ", 1)[1].split(" |", 1)[0]
-    assert base64.b64decode(encoded).decode() == "echo 1\n"
-    assert command.startswith("su -c ")
-    assert "NUCLEUS_FAKE_WIFI_ASYNC=1" in command
+        android_config._fake_wifi(_guest(resolved))
+    commands = seams.su_commands()
+    kickoff = next(command for command in commands if command.startswith("(\n"))
+    assert kickoff.startswith("(\n  sleep 1\n")
+    assert kickoff.endswith(") >/dev/null 2>&1 &")
+    assert android_config._FAKE_WIFI_SETUP in kickoff
+    assert any(command[:2] == ("adb", "reconnect") for command in seams.commands)
+    persist = next(
+        command for command in commands if "mkdir -p /data/adb/service.d" in command
+    )
+    assert "printf '%s' " in persist
+    assert shlex.quote(android_config._FAKE_WIFI_BOOT_SCRIPT) in persist
+    assert f"> {android_config._FAKE_WIFI_SERVICE}" in persist
+    assert f"chmod 755 {android_config._FAKE_WIFI_SERVICE}" in persist
+    output = capsys.readouterr().out
+    assert "loading virt_wifi and creating wlan0 on localhost:22040" in output
+    assert (
+        f"persisted fake Wi-Fi startup at {android_config._FAKE_WIFI_SERVICE}" in output
+    )
+    assert "fake Wi-Fi enabled on localhost:22040" in output
+
+
+def test_fake_wifi_skips_apply_when_wlan0_is_present(
+    tmp_path: Path, seams: Seams, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An existing wlan0 skips the async apply and still persists the boot script."""
+    seams.states[0] = "device"
+    seams.shells_answer["ip link show wlan0"] = (0, "2: wlan0: <BROADCAST>")
+    with _vm(tmp_path) as resolved:
+        android_config._fake_wifi(_guest(resolved))
+    commands = seams.su_commands()
+    assert not [command for command in commands if command.startswith("(\n")]
+    assert any("mkdir -p /data/adb/service.d" in command for command in commands)
+    out = capsys.readouterr().out
+    assert "wlan0 already present on localhost:22040 (VirtWifi already joined)" in out
+
+
+def test_fake_wifi_kickoff_failure_reports_diagnostics(
+    tmp_path: Path, seams: Seams, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A failed async kickoff reports diagnostics and abandons the step."""
+    seams.states[0] = "device"
+
+    def responder(command: str) -> tuple[int, str] | None:
+        """Fail the background kickoff and the diagnostics probe."""
+        if "mkdir -p /data/adb/service.d" in command:
+            return (0, "")
+        if "virt_wifi: module not loaded" in command:
+            return (1, "")
+        if "uname -r;" in command:
+            return (1, "")
+        return None
+
+    seams.responder = responder
+    with (
+        _vm(tmp_path) as resolved,
+        pytest.raises(
+            console.VmError, match="failed to start fake Wi-Fi setup on guest"
+        ),
+    ):
+        android_config._fake_wifi(_guest(resolved))
+    assert len(seams.guest("virt_wifi: module not loaded")) == 3
+    err = capsys.readouterr().err
+    assert "could not collect fake Wi-Fi diagnostics (is Magisk su available?)" in err
+
+
+def test_fake_wifi_wait_failure_reports_diagnostics(
+    tmp_path: Path,
+    seams: Seams,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A guest that never reports wlan0 fails after diagnostics."""
+    seams.states[0] = "device"
+    monkeypatch.setattr(android_config, "_VIRT_WIFI_TIMEOUT", 4.0)
+
+    def responder(command: str) -> tuple[int, str] | None:
+        """Let the kickoff succeed and keep wlan0 absent."""
+        if "virt_wifi: module not loaded" in command and "mkdir -p" not in command:
+            return (0, "")
+        return None
+
+    seams.responder = responder
+    with (
+        _vm(tmp_path) as resolved,
+        pytest.raises(
+            console.VmError,
+            match="ADB or wlan0 did not become ready after fake Wi-Fi setup",
+        ),
+    ):
+        android_config._fake_wifi(_guest(resolved))
+    assert seams.guest("uname -r;")
+    assert (
+        "waiting for guest VirtWifi setup on localhost:22040" in capsys.readouterr().out
+    )
+
+
+def test_fake_wifi_persist_failure_warns_and_finishes(
+    tmp_path: Path, seams: Seams, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A failed service.d write warns but still reports fake Wi-Fi enabled."""
+    seams.states[0] = "device"
+    seams.shells_answer["ip link show wlan0"] = (0, "2: wlan0: <BROADCAST>")
+
+    def responder(command: str) -> tuple[int, str] | None:
+        """Fail the persist command."""
+        if "mkdir -p /data/adb/service.d" in command:
+            return (1, "")
+        return None
+
+    seams.responder = responder
+    with _vm(tmp_path) as resolved:
+        android_config._fake_wifi(_guest(resolved))
+    captured = capsys.readouterr()
+    assert (
+        "could not persist fake Wi-Fi script (Magisk service.d may be unavailable); "
+        "re-run after reboot if needed" in captured.err
+    )
+    assert "fake Wi-Fi enabled on localhost:22040" in captured.out
+
+
+def test_fake_wifi_revert_cleans_links_asynchronously(
+    tmp_path: Path, seams: Seams, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A present wlan0 is removed by the async revert command and ADB recovers."""
+    seams.states[0] = "device"
+    seams.shells_answer["ip link show wlan0"] = (0, "2: wlan0: <BROADCAST>")
+    with _vm(tmp_path) as resolved:
+        android_config._fake_wifi_revert(_guest(resolved))
+    commands = seams.su_commands()
+    assert f"rm -f {android_config._FAKE_WIFI_SERVICE}" in commands
+    assert any(command[:2] == ("adb", "reconnect") for command in seams.commands)
+    revert = next(command for command in commands if command.startswith("(\n"))
+    assert revert.startswith("(\n  sleep 1\n")
+    assert revert.endswith(") >/dev/null 2>&1 &")
+    for snippet in (
+        "ip link set wlan0 down 2>/dev/null || true",
+        "ip link delete wlan0 2>/dev/null || true",
+        "ip link set wifi_eth down 2>/dev/null || true",
+        "ip link set wifi_eth name eth0 2>/dev/null || true",
+        "ip link set eth0 up 2>/dev/null || true",
+        "[ -e /sys/module/virt_wifi ]",
+        "rmmod virt_wifi 2>/dev/null || true",
+    ):
+        assert snippet in revert
+    captured = capsys.readouterr()
+    assert captured.err == ""
+    assert "reverting fake Wi-Fi on localhost:22040..." in captured.out
+    assert "fake Wi-Fi reverted on localhost:22040" in captured.out
+
+
+def test_fake_wifi_revert_warns_when_adb_does_not_recover(
+    tmp_path: Path,
+    seams: Seams,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A link change that never restores root shell warns with recovery commands."""
+    seams.states[0] = "device"
+    seams.shells_answer["ip link show wlan0"] = (0, "2: wlan0: <BROADCAST>")
+    probes = 0
+
+    def responder(command: str) -> tuple[int, str] | None:
+        """Answer the first su probe, then refuse root after the revert kickoff."""
+        nonlocal probes
+        if "id -u" in command:
+            probes += 1
+            return (0, "0\n") if probes == 1 else (1, "")
+        return None
+
+    seams.responder = responder
+    monkeypatch.setattr(android_config, "_ADB_RECOVER_TIMEOUT", 4.0)
+    with _vm(tmp_path) as resolved:
+        android_config._fake_wifi_revert(_guest(resolved))
+    err = capsys.readouterr().err
+    assert (
+        "ADB did not recover within 4s after revert; if commands hang, run: "
+        "adb disconnect localhost:22040 && adb connect localhost:22040"
+    ) in err
+
+
+def test_fake_wifi_revert_reports_eth0_when_wlan0_is_absent(
+    tmp_path: Path, seams: Seams, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Without wlan0 the revert removes the boot script and reports eth0 up."""
+    seams.states[0] = "device"
+    seams.shells_answer["ip link show eth0"] = (0, "2: eth0: <BROADCAST>")
+    with _vm(tmp_path) as resolved:
+        android_config._fake_wifi_revert(_guest(resolved))
+    commands = seams.su_commands()
+    assert f"rm -f {android_config._FAKE_WIFI_SERVICE}" in commands
+    assert not [command for command in commands if command.startswith("(\n")]
+    out = capsys.readouterr().out
+    assert "wlan0 already absent; eth0 is up on localhost:22040" in out
+    assert "fake Wi-Fi reverted on localhost:22040" in out
 
 
 def test_fake_wifi_refuses_a_guest_without_su(
@@ -437,7 +672,7 @@ def test_fake_wifi_refuses_a_guest_without_su(
     with _vm(tmp_path) as resolved:
         seams.states[0] = "device"
         with pytest.raises(console.VmError, match="fake Wi-Fi requires Magisk su"):
-            android_config._fake_wifi(resolved, _guest(resolved))
+            android_config._fake_wifi(_guest(resolved))
 
 
 def test_a_missing_gapps_archive_is_downloaded(tmp_path: Path, seams: Seams) -> None:
@@ -452,18 +687,3 @@ def test_a_missing_gapps_archive_is_downloaded(tmp_path: Path, seams: Seams) -> 
 def _refuse_tool(name: str) -> None:
     """Refuse a tool, so a test proves which branch reached it."""
     raise AssertionError(f"{name} must not be required")
-
-
-def test_both_fake_wifi_guest_scripts_are_in_the_checkout() -> None:
-    """The flag pushes scripts the checkout carries, not only a fixture's copy.
-
-    WHY the real checkout: the case above stubs the read, which is how the two
-    scripts were deleted while the suite still passed.
-    """
-    root = Path(__file__).resolve().parents[2]
-    missing: list[str] = []
-    for name in (android_config._GUEST_SETUP, android_config._GUEST_REVERT):
-        path = root / android_config._SCRIPTS / name
-        if not path.is_file():
-            missing.append(str(path.relative_to(root)))
-    assert missing == []

@@ -210,10 +210,8 @@ _t_guard_sweep() {
   # a bash 5.1 guard. Sourced libs, loaders, and step definitions are exempted
   # structurally in the sweep loop below.
   local -a _exempt=(
-    # non-bash fragments (POSIX sh / guest scripts), not standalone bash entrypoints
+    # non-bash fragments (POSIX sh), not standalone bash entrypoints
     "src/scripts/safe-delete-shim.sh"
-    "src/scripts/vms/android-fake-wifi-guest-revert.sh"
-    "src/scripts/vms/android-fake-wifi-guest-setup.sh"
   )
   _is_exempt() {
     local _x

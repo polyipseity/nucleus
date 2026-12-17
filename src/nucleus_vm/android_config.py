@@ -1,14 +1,12 @@
 """``android-config``: the Android post-provision passes.
 
-``src/scripts/vms/android-config.sh`` ran the whole flow, with
-``android-magisk.sh`` and ``android-fake-wifi.sh`` sourced into it: MindTheGapps
-sideload, ADB key install, Magisk patch and flash, rooted debugging, and the
-fake Wi-Fi switches. Every guest interaction goes through
+MindTheGapps sideload, ADB key install, Magisk patch and flash, rooted
+debugging, and the fake Wi-Fi switches. Every guest interaction goes through
 :mod:`nucleus_vm.android`, and every host command goes through
-:func:`_execute`, so a test needs no ADB, fastboot, curl, or unzip.
+:func:`_execute`, so a test needs no ADB, fastboot, curl, or unzip. Fake Wi-Fi
+setup and revert are host-side orchestration over fixed guest shell commands.
 """
 
-import base64
 import shlex
 import shutil
 import sys
@@ -118,13 +116,67 @@ _ROOT_PROPS_SERVICE = "/data/adb/service.d/nucleus-root-props.sh"
 """The Magisk boot script that re-creates the fake Wi-Fi link after a reboot."""
 _FAKE_WIFI_SERVICE = "/data/adb/service.d/nucleus-fake-wifi.sh"
 
-"""Where the guest scripts ``android-fake-wifi.sh`` ran through ``su`` live."""
-_SCRIPTS = Path("src") / "scripts" / "vms"
+"""The guest join sequence that enables Wi-Fi and connects to VirtWifi."""
+_FAKE_WIFI_JOIN = """svc wifi enable 2>/dev/null || true
+cmd wifi set-wifi-enabled enabled 2>/dev/null || true
+sleep 1
+cmd wifi connect-network VirtWifi open 2>/dev/null || cmd -w wifi connect-network VirtWifi open 2>/dev/null || true
+sleep 2
+"""
 
-"""The guest scripts ``android-fake-wifi.sh`` ran through ``su``."""
-_GUEST_SETUP = "android-fake-wifi-guest-setup.sh"
-"""Guest revert."""
-_GUEST_REVERT = "android-fake-wifi-guest-revert.sh"
+"""The fixed guest shell command that creates wlan0 and joins VirtWifi."""
+_FAKE_WIFI_SETUP = f"""if ip link show wlan0 2>/dev/null | grep -q wlan0; then
+  ip link set wlan0 up 2>/dev/null || true
+  {_FAKE_WIFI_JOIN}  exit 0
+fi
+loaded=0
+for dir in /vendor/lib/modules /odm/lib/modules /vendor_dlkm/lib/modules; do
+  if [ -d "$dir" ] && modprobe -d "$dir" virt_wifi 2>/dev/null; then
+    loaded=1
+    break
+  fi
+done
+if [ "$loaded" -eq 0 ]; then
+  modprobe virt_wifi 2>/dev/null || true
+fi
+if [ ! -e /sys/module/virt_wifi ]; then
+  echo "virt_wifi: module not loaded (checked /vendor/lib/modules, /odm/lib/modules, /vendor_dlkm/lib/modules)" >&2
+  exit 1
+fi
+eth=""
+for iface in eth0 eth1; do
+  if ip link show "$iface" 2>/dev/null | grep -q "$iface"; then
+    eth="$iface"
+    break
+  fi
+done
+if [ -z "$eth" ]; then
+  eth="$(ip -o link show 2>/dev/null | awk -F': ' '/: eth/{{sub(/[:@].*/, "", $2); print $2; exit}}')"
+fi
+if [ -z "$eth" ]; then
+  echo "virt_wifi: no ethernet interface found" >&2
+  exit 1
+fi
+ip link set "$eth" down &&
+ip link set "$eth" name wifi_eth &&
+ip link set wifi_eth up &&
+ip link add link wifi_eth name wlan0 type virt_wifi &&
+ip link set wlan0 up || exit 1
+{_FAKE_WIFI_JOIN}"""
+
+"""The Magisk boot script that runs the fixed fake Wi-Fi setup at boot."""
+_FAKE_WIFI_BOOT_SCRIPT = f"#!/system/bin/sh\n{_FAKE_WIFI_SETUP}"
+
+"""The fixed guest shell command that restores eth0 and unloads virt_wifi."""
+_FAKE_WIFI_REVERT = """ip link set wlan0 down 2>/dev/null || true
+ip link delete wlan0 2>/dev/null || true
+ip link set wifi_eth down 2>/dev/null || true
+ip link set wifi_eth name eth0 2>/dev/null || true
+ip link set eth0 up 2>/dev/null || true
+if [ -e /sys/module/virt_wifi ]; then
+  rmmod virt_wifi 2>/dev/null || true
+fi
+"""
 
 """The root-access value a rooted user build keeps."""
 _ROOT_ACCESS = "3"
@@ -199,9 +251,9 @@ def run(options: Options) -> int:
         elif step == "root":
             _root(guest)
         elif step == "fake-wifi":
-            _fake_wifi(resolved, guest)
+            _fake_wifi(guest)
         else:
-            _fake_wifi_revert(resolved, guest)
+            _fake_wifi_revert(guest)
     console.say(f"android-config complete for {vm.id!r}")
     return 0
 
@@ -371,19 +423,14 @@ def _su_link(guest: android.Android, interface: str) -> bool:
     return status == 0 and interface in output
 
 
-def _guest_script(resolved: context.Context, name: str) -> str:
-    """Return the guest script ``android-fake-wifi.sh`` ran through su."""
-    return (resolved.repo_root / _SCRIPTS / name).read_text()
+def _async_guest_command(body: str) -> str:
+    """Return a guest shell command that runs ``body`` in the background after a delay.
 
-
-def _run_guest_script(
-    guest: android.Android, script: str, *, asynchronous: bool
-) -> bool:
-    """Run a guest script as root, base64-encoded so no quoting nests."""
-    encoded = base64.b64encode(script.encode()).decode()
-    prefix = "NUCLEUS_FAKE_WIFI_ASYNC=1 " if asynchronous else ""
-    timeout = _KICKOFF_TIMEOUT if asynchronous else _ROOT_COMMAND_TIMEOUT
-    return _run_root(guest, f"{prefix}echo {encoded} | base64 -d | sh", timeout=timeout)
+    WHY the delay and redirect: renaming the ethernet interface drops the ADB
+    transport the live command arrived on, so the command returns at once and
+    the caller reconnects while the guest applies the change.
+    """
+    return f"(\n  sleep 1\n{body}) >/dev/null 2>&1 &"
 
 
 def _diagnostics(guest: android.Android) -> None:
@@ -901,21 +948,22 @@ def _smoke_test_development(guest: android.Android) -> None:
         )
 
 
-def _fake_wifi(resolved: context.Context, guest: android.Android) -> None:
+def _fake_wifi(guest: android.Android) -> None:
     """Create ``wlan0`` through the ``virt_wifi`` module on ``eth0``."""
     _authorized_or_error(guest, "fake Wi-Fi")
     if not _has_magisk_su(guest):
         raise console.VmError("fake Wi-Fi requires Magisk su; run --magisk first")
     serial = android.adb_serial(guest.vm)
     _require_su(guest)
-    script = _guest_script(resolved, _GUEST_SETUP)
     if _su_link(guest, "wlan0"):
         console.say(f"wlan0 already present on {serial} (VirtWifi already joined)")
     else:
         console.say(
             f"loading virt_wifi and creating wlan0 on {serial} (ADB will reconnect)..."
         )
-        if not _run_guest_script(guest, script, asynchronous=True):
+        if not _run_root(
+            guest, _async_guest_command(_FAKE_WIFI_SETUP), timeout=_KICKOFF_TIMEOUT
+        ):
             _diagnostics(guest)
             raise console.VmError("failed to start fake Wi-Fi setup on guest")
         if not _wait_virt_wifi(guest, timeout=_VIRT_WIFI_TIMEOUT):
@@ -924,8 +972,9 @@ def _fake_wifi(resolved: context.Context, guest: android.Android) -> None:
                 "ADB or wlan0 did not become ready after fake Wi-Fi setup"
             )
     persist = (
-        f"mkdir -p /data/adb/service.d && cat > {_FAKE_WIFI_SERVICE} <<'NUCLEUS'\n"
-        f"{script}NUCLEUS\nchmod 755 {_FAKE_WIFI_SERVICE}"
+        "mkdir -p /data/adb/service.d && "
+        f"printf '%s' {shlex.quote(_FAKE_WIFI_BOOT_SCRIPT)} > {_FAKE_WIFI_SERVICE} && "
+        f"chmod 755 {_FAKE_WIFI_SERVICE}"
     )
     if _run_root(guest, persist, timeout=_ROOT_COMMAND_TIMEOUT):
         console.say(f"persisted fake Wi-Fi startup at {_FAKE_WIFI_SERVICE}")
@@ -937,7 +986,7 @@ def _fake_wifi(resolved: context.Context, guest: android.Android) -> None:
     console.say(f"fake Wi-Fi enabled on {serial}")
 
 
-def _fake_wifi_revert(resolved: context.Context, guest: android.Android) -> None:
+def _fake_wifi_revert(guest: android.Android) -> None:
     """Remove the persisted fake Wi-Fi and restore ``eth0``."""
     _authorized_or_error(guest, "fake Wi-Fi revert")
     serial = android.adb_serial(guest.vm)
@@ -946,8 +995,8 @@ def _fake_wifi_revert(resolved: context.Context, guest: android.Android) -> None
     had_wlan0 = _su_link(guest, "wlan0")
     _run_root(guest, f"rm -f {_FAKE_WIFI_SERVICE}", timeout=_KICKOFF_TIMEOUT)
     if had_wlan0:
-        _run_guest_script(
-            guest, _guest_script(resolved, _GUEST_REVERT), asynchronous=True
+        _run_root(
+            guest, _async_guest_command(_FAKE_WIFI_REVERT), timeout=_KICKOFF_TIMEOUT
         )
         if not _wait_root(guest, timeout=_ADB_RECOVER_TIMEOUT):
             console.warn(
