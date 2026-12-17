@@ -30,12 +30,35 @@ import sys
 from copy import deepcopy
 from pathlib import Path
 
+"""Public API of this module."""
+__all__ = (
+    "StoreNotWritable",
+    "choice_config",
+    "choice_url",
+    "converge",
+    "converged_surface",
+    "fail",
+    "find_template",
+    "first_choice",
+    "folder_uris",
+    "is_converged",
+    "is_folder_choice",
+    "surface_last_set",
+    "walk_surfaces",
+    "write_atomically",
+)
+
+"""Wallpaper provider identifier for image choices."""
 _IMAGE_PROVIDER = "com.apple.wallpaper.choice.image"
+"""Configuration type marking a folder-backed wallpaper choice."""
 _FOLDER_TYPE = "imageFolder"
+"""Wallpaper surface keys synced between desktop and lock screen."""
 _SURFACE_KEYS = ("Desktop", "Idle")
 # macOS can refuse the write outright: the wallpaper store sits under
 # ~/Library/Application Support, which is off limits to some processes.
+"""Errno values macOS uses to refuse writing the store."""
 _REFUSAL_ERRNOS = (errno.EACCES, errno.EPERM, errno.EROFS)
+"""Exit code reported when macOS refuses write access."""
 _EXIT_REFUSED = 3
 
 
@@ -44,6 +67,7 @@ class StoreNotWritable(Exception):
 
 
 def fail(message):
+    """Print a diagnostic and exit with failure."""
     print(f"wallpaper-store: {message}", file=sys.stderr)
     sys.exit(1)
 
@@ -76,11 +100,13 @@ def choice_config(choice):
 
 
 def is_folder_choice(choice):
+    """Whether the choice holds a folder-backed wallpaper configuration."""
     config = choice_config(choice)
     return config is not None and config.get("type") == _FOLDER_TYPE
 
 
 def choice_url(choice):
+    """Return the folder URL recorded by a wallpaper choice."""
     config = choice_config(choice)
     if config is None:
         return None
@@ -177,6 +203,7 @@ def write_atomically(store_path, payload):
 
 
 def converge(store_path, folder):
+    """Sync the desktop and lock-screen surfaces in the store with the folder."""
     if not store_path.is_file():
         fail(
             f"wallpaper store not found at {store_path}; set the wallpaper folder once in System Settings"

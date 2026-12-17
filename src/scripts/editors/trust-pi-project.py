@@ -10,13 +10,19 @@ import json
 import os
 import sys
 
+"""Public API of this module."""
+__all__ = ()
+
+"""User home directory from the environment, if set."""
 HOME = os.environ.get("HOME", "")
 if not HOME:
     print("pi-trust: warning: HOME not set", file=sys.stderr)
     sys.exit(0)
 
 # Locate trust-paths.json relative to this script.
+"""Directory containing this script."""
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+"""Shared trust path list beside this script."""
 TRUST_PATHS_FILE = os.path.join(SCRIPT_DIR, "trust-paths.json")
 
 if not os.path.isfile(TRUST_PATHS_FILE):
@@ -24,15 +30,20 @@ if not os.path.isfile(TRUST_PATHS_FILE):
     sys.exit(0)
 
 with open(TRUST_PATHS_FILE, encoding="utf-8") as f:
+    """Parsed trust path configuration."""
     config = json.load(f)
 
+"""Canonical directories to add to the pi trust database."""
 paths_to_trust = []
 for raw in config.get("paths", []):
+    """Trust path with the home shorthand expanded."""
     expanded = os.path.expanduser(raw)
     # Canonicalize via realpath to match pi's canonicalizePath (realpathSync).
     try:
+        """Canonical path resolved through symlinks."""
         canonical = os.path.realpath(expanded)
     except OSError:
+        """Fallback path when realpath fails."""
         canonical = expanded
     if os.path.isdir(canonical):
         paths_to_trust.append(canonical)
@@ -43,24 +54,31 @@ if not paths_to_trust:
     sys.exit(0)
 
 # Trust file location.
+"""Directory holding the pi trust database."""
 trust_dir = os.path.join(HOME, ".pi", "agent")
+"""Path to the pi trust database file."""
 trust_path = os.path.join(trust_dir, "trust.json")
 
 # Read existing trust data (create if absent).
+"""Existing trust entries loaded from disk."""
 trust_data = {}
 if os.path.isfile(trust_path):
     try:
         with open(trust_path, encoding="utf-8") as f:
+            """Trust entries read from the database."""
             trust_data = json.load(f)
     except (json.JSONDecodeError, OSError) as e:
         print("pi-trust: warning: could not read", trust_path, "-", e, file=sys.stderr)
+        """Empty trust data when reading fails."""
         trust_data = {}
 
 # Add entries.
+"""Whether any trust entry was added."""
 added = False
 for path in paths_to_trust:
     if trust_data.get(path) is not True:
         trust_data[path] = True
+        """Mark that at least one entry was added."""
         added = True
 
 if not added:
@@ -69,6 +87,7 @@ if not added:
 # Write back sorted JSON with 2-space indent and trailing newline.
 try:
     os.makedirs(trust_dir, exist_ok=True)
+    """Trust data sorted by path for deterministic output."""
     sorted_data = {
         k: v for k, v in sorted(trust_data.items()) if v is True or v is False
     }

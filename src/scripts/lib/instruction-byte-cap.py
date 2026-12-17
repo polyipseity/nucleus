@@ -1,10 +1,17 @@
+"""Verify the combined size of AGENTS.md and scoped instruction files against the byte cap."""
+
 import sys
 from pathlib import Path
 
+"""Public API of this module."""
+__all__ = ("LIMIT", "main")
+
+"""Maximum combined instruction byte count."""
 LIMIT = 100_000
 
 
 def main() -> int:
+    """Check the instruction files under the given repo root and report the total."""
     if len(sys.argv) != 2:
         print("usage: instruction-byte-cap.py <repo-root>")
         return 1

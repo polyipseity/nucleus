@@ -20,5 +20,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from writing_lint.cli import main
 
+"""Public API of this module."""
+__all__ = ()
+
 if __name__ == "__main__":
     raise SystemExit(main())

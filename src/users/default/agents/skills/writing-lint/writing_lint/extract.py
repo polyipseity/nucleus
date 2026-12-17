@@ -11,7 +11,36 @@ from typing import Any
 
 from .config import WritingLintError
 
+"""Public API of this module."""
+__all__ = (
+    "CODE_EXTENSIONS",
+    "DATA_EXTENSIONS",
+    "HASH_COMMENT_EXTENSIONS",
+    "MD_EXTENSIONS",
+    "SKIPPED_DIRECTORIES",
+    "SLASH_COMMENT_EXTENSIONS",
+    "candidate_files",
+    "clean_markup",
+    "collect_string_values",
+    "comment_prose_lines",
+    "data_prose_lines",
+    "extract_prose",
+    "extract_prose_lines",
+    "is_table_line",
+    "make_warning",
+    "markdown_prose_lines",
+    "normalized_extension",
+    "parse_diff",
+    "prose_from_lines",
+    "python_prose_lines",
+    "read_source",
+    "selected_extensions",
+    "strip_json_comments",
+)
+
+"""Extensions treated as Markdown prose."""
 MD_EXTENSIONS = frozenset({".md", ".markdown"})
+"""Extensions treated as source code with comments and docstrings."""
 CODE_EXTENSIONS = frozenset(
     {
         ".bash",
@@ -41,10 +70,13 @@ CODE_EXTENSIONS = frozenset(
         ".zsh",
     }
 )
+"""Extensions treated as structured data files."""
 DATA_EXTENSIONS = frozenset({".json", ".jsonc", ".toml", ".yaml", ".yml"})
+"""Code extensions whose prose lives in hash comments."""
 HASH_COMMENT_EXTENSIONS = frozenset(
     {".bash", ".nix", ".pl", ".ps1", ".psm1", ".rb", ".sh", ".zsh"}
 )
+"""Code extensions whose prose lives in slash comments."""
 SLASH_COMMENT_EXTENSIONS = frozenset(
     {
         ".c",
@@ -65,17 +97,20 @@ SLASH_COMMENT_EXTENSIONS = frozenset(
         ".tsx",
     }
 )
+"""Directory names skipped while walking candidate files."""
 SKIPPED_DIRECTORIES = frozenset(
     {".git", ".venv", "__pycache__", "dist", "node_modules", "target"}
 )
 
 
 def normalized_extension(value: str) -> str:
+    """Normalize an extension to a lower-case leading-dot form."""
     suffix = value if value.startswith(".") else f".{value}"
     return suffix.lower()
 
 
 def read_source(path: Path) -> tuple[str, str | None]:
+    """Read UTF-8 source text, reporting binary files instead of failing."""
     try:
         data = path.read_bytes()
     except OSError as exc:
@@ -89,6 +124,7 @@ def read_source(path: Path) -> tuple[str, str | None]:
 
 
 def is_table_line(line: str) -> bool:
+    """Whether a markdown line is part of a table."""
     stripped = line.strip()
     if stripped.startswith("|"):
         return True
@@ -96,6 +132,7 @@ def is_table_line(line: str) -> bool:
 
 
 def markdown_prose_lines(text: str) -> list[int]:
+    """Return line numbers of Markdown prose outside tables and code fences."""
     lines = text.splitlines()
     frontmatter_end = 0
     if lines and lines[0].strip() == "---":
@@ -135,6 +172,7 @@ def markdown_prose_lines(text: str) -> list[int]:
 
 
 def python_prose_lines(text: str) -> list[int]:
+    """Return line numbers of Python comments and docstrings."""
     lines = text.splitlines()
     marked: set[int] = set()
     try:
@@ -168,6 +206,7 @@ def python_prose_lines(text: str) -> list[int]:
 
 
 def comment_prose_lines(text: str, style: str) -> list[int]:
+    """Return line numbers of comments for a code comment style."""
     start_marker = "<#" if style == "powershell" else "/*"
     end_marker = "#>" if style == "powershell" else "*/"
     marked: set[int] = set()
@@ -208,6 +247,7 @@ def comment_prose_lines(text: str, style: str) -> list[int]:
 
 
 def strip_json_comments(text: str) -> str:
+    """Replace JSON comments with spaces while preserving line structure."""
     output: list[str] = []
     index = 0
     in_string = False
@@ -244,6 +284,7 @@ def strip_json_comments(text: str) -> str:
 
 
 def collect_string_values(value: Any) -> list[str]:
+    """Collect all string values nested in parsed data."""
     if isinstance(value, str):
         return [value]
     if isinstance(value, dict):
@@ -256,6 +297,7 @@ def collect_string_values(value: Any) -> list[str]:
 
 
 def data_prose_lines(text: str, extension: str) -> list[int]:
+    """Return line numbers holding prose values in structured data."""
     lines = text.splitlines()
     values: list[str] = []
     if extension in (".json", ".jsonc"):
@@ -292,6 +334,7 @@ def data_prose_lines(text: str, extension: str) -> list[int]:
 
 
 def extract_prose_lines(text: str, extension: str) -> list[int]:
+    """Return line numbers containing prose for a file extension."""
     if extension in MD_EXTENSIONS:
         return markdown_prose_lines(text)
     if extension == ".py":
@@ -308,6 +351,7 @@ def extract_prose_lines(text: str, extension: str) -> list[int]:
 
 
 def prose_from_lines(text: str, numbers: list[int]) -> str:
+    """Join the selected line numbers back into prose text."""
     wanted = set(numbers)
     return "\n".join(
         line for number, line in enumerate(text.splitlines(), 1) if number in wanted
@@ -339,6 +383,7 @@ def extract_prose(text: str, extension: str) -> str:
 
 
 def selected_extensions(scope: str, extra: list[str]) -> set[str]:
+    """Return the file extensions selected by a scope and extra list."""
     selected: set[str] = set()
     if scope in ("md", "md+code", "all"):
         selected |= MD_EXTENSIONS
@@ -350,6 +395,7 @@ def selected_extensions(scope: str, extra: list[str]) -> set[str]:
 
 
 def candidate_files(paths: list[str]) -> list[Path]:
+    """Expand paths into sorted candidate files, skipping ignored directories."""
     candidates: list[Path] = []
     for raw in paths:
         path = Path(raw)
@@ -368,6 +414,7 @@ def candidate_files(paths: list[str]) -> list[Path]:
 
 
 def parse_diff(text: str) -> tuple[list[tuple[str, str]], list[dict[str, str]]]:
+    """Split unified diff text into added-line sections and warnings."""
     sections: list[tuple[str, str]] = []
     warnings: list[dict[str, str]] = []
     path = "<diff>"
@@ -391,4 +438,5 @@ def parse_diff(text: str) -> tuple[list[tuple[str, str]], list[dict[str, str]]]:
 
 
 def make_warning(kind: str, path: str, detail: str) -> dict[str, str]:
+    """Build one warning record for a skipped or unusual input."""
     return {"detail": detail, "kind": kind, "path": path}

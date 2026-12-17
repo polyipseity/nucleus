@@ -5,7 +5,20 @@ import re
 from .extract import MD_EXTENSIONS, extract_prose_lines
 from .suppressions import SUPPRESSION_MARKER
 
+"""Public API of this module."""
+__all__ = (
+    "FLAGGED_PHRASES",
+    "LONG_SENTENCE_WORDS",
+    "apply_fixes",
+    "conservative_line",
+    "mechanical_line",
+    "paragraph_line",
+    "split_long_sentences",
+)
+
+"""Word count above which a sentence may be split."""
 LONG_SENTENCE_WORDS = 30
+"""Replacement phrases used by conservative rewrites."""
 FLAGGED_PHRASES = {
     "additionally": "also",
     "in order to": "to",
@@ -17,6 +30,7 @@ FLAGGED_PHRASES = {
 
 
 def mechanical_line(line: str, extension: str) -> str:
+    """Apply mechanical whitespace, heading, and bullet fixes to one line."""
     fixed = re.sub(r"(?<=\S)[ \t]{2,}(?=\S)", " ", line.rstrip())
     if extension in MD_EXTENSIONS:
         heading = re.match(r"^(\s{0,3}#{1,6}\s+)(.+)$", fixed)
@@ -29,6 +43,7 @@ def mechanical_line(line: str, extension: str) -> str:
 
 
 def paragraph_line(line: str) -> bool:
+    """Whether a line belongs to a joinable prose paragraph."""
     stripped = line.strip()
     if not stripped or SUPPRESSION_MARKER in line:
         return False
@@ -40,6 +55,7 @@ def paragraph_line(line: str) -> bool:
 
 
 def split_long_sentences(text: str) -> tuple[str, int]:
+    """Split long sentences at a conjunction and return the text and change count."""
     sentences = re.split(r"(?<=[.!?])\s+", text)
     rewritten: list[str] = []
     changes = 0
@@ -61,11 +77,13 @@ def split_long_sentences(text: str) -> tuple[str, int]:
 
 
 def conservative_line(line: str) -> tuple[str, int]:
+    """Apply conservative phrase rewrites and sentence splits to a line."""
     changes = 0
     for phrase, replacement in FLAGGED_PHRASES.items():
         pattern = re.compile(r"\b" + re.escape(phrase) + r"\b", re.IGNORECASE)
 
         def replace(match: re.Match[str], replacement: str = replacement) -> str:
+            """Substitute one matched phrase while counting the change."""
             nonlocal changes
             changes += 1
             if match.group(0)[0].isupper():
@@ -80,6 +98,7 @@ def conservative_line(line: str) -> tuple[str, int]:
 def apply_fixes(
     text: str, extension: str, allow_conservative: bool
 ) -> tuple[str, int, int]:
+    """Apply mechanical and optional conservative fixes to file text."""
     lines = text.splitlines()
     numbers = set(extract_prose_lines(text, extension))
     updated = list(lines)

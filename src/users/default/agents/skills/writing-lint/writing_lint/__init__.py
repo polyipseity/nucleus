@@ -8,6 +8,7 @@ from .config import WritingLintError, load_config
 from .metrics import require_corpus
 from .rules import analyze_source
 
+"""Public API of this module."""
 __all__ = (
     "WritingLintError",
     "check_corpus",

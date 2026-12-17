@@ -11,10 +11,33 @@ import textstat  # ty: ignore[import-not-found]
 from . import bands
 from .config import WritingLintError
 
+"""Public API of this module."""
+__all__ = (
+    "METRICS",
+    "MINIMUM_SENTENCES",
+    "MINIMUM_WORDS",
+    "SCORE_FUNCTIONS",
+    "SMOG_SENTENCES",
+    "analyze_text",
+    "complex_word_count",
+    "difficult_word_count",
+    "is_familiar",
+    "load_familiar_words",
+    "require_corpus",
+    "split_sentences",
+    "syllables",
+    "word_tokens",
+)
+
+"""Minimum sentence count before readability scores are reported."""
 MINIMUM_SENTENCES = 8
+"""Minimum word count before readability scores are reported."""
 MINIMUM_WORDS = 120
+"""Minimum sentence count required for a SMOG score."""
 SMOG_SENTENCES = 10
+"""Names of the readability metrics in report order."""
 METRICS = bands.METRICS
+"""Textstat formula callables keyed by metric name."""
 SCORE_FUNCTIONS = {
     "ari": textstat.automated_readability_index,
     "cli": textstat.coleman_liau_index,
@@ -25,7 +48,9 @@ SCORE_FUNCTIONS = {
     "smog": textstat.smog_index,
 }
 
+"""Placeholder character used to protect periods during sentence splitting."""
 _DOT = "\ue000"
+"""Abbreviations whose periods must not end a sentence."""
 _ABBREVIATIONS = (
     "e.g.",
     "i.e.",
@@ -37,8 +62,11 @@ _ABBREVIATIONS = (
     "al.",
     "no.",
 )
+"""Pattern matching word tokens."""
 _WORD_RE = re.compile(r"[A-Za-z][A-Za-z'\-]*")
+"""Pattern matching vowel groups for syllable counting."""
 _VOWEL_RE = re.compile(r"[aeiouy]+")
+"""Spelling exceptions for syllable counting."""
 _SYLLABLE_OVERRIDES: dict[str, int] = {
     "business": 2,
     "create": 2,
@@ -47,7 +75,9 @@ _SYLLABLE_OVERRIDES: dict[str, int] = {
     "quiet": 2,
     "science": 2,
 }
+"""Suffixes tried when checking familiar-word inflections."""
 _INFLECTIONS = ("s", "es", "ed", "ing", "ly", "er", "est")
+"""Path to the shipped Dale-Chall familiar word list."""
 _FAMILIAR_WORDS_PATH = Path(__file__).resolve().parent / "data" / "dale_chall_words.txt"
 
 
@@ -56,6 +86,7 @@ def require_corpus() -> None:
     # LookupError for English syllable counts
     # (textstat/backend/utils/_get_cmudict.py), so a missing corpus must fail
     # fast instead of triggering a runtime download.
+    """Fail fast when the local cmudict corpus is missing."""
     try:
         nltk.data.find("corpora/cmudict")
     except LookupError as exc:
@@ -73,6 +104,7 @@ def load_familiar_words() -> frozenset[str]:
     return frozenset(line.strip() for line in lines if line.strip())
 
 
+"""Familiar word set loaded from the shipped word list."""
 _FAMILIAR = load_familiar_words()
 
 
@@ -160,6 +192,7 @@ def analyze_text(
     # WHY: textstat 0.7.13 guards the cmudict lookup but still downloads on
     # LookupError; the corpus probe must finish before any formula can reach
     # that download path.
+    """Compute readability scores and band comparisons for prose."""
     require_corpus()
     profiles = bands.load_bands(bands_path)
     direction = bands.load_directions(bands_path)
@@ -196,6 +229,7 @@ def analyze_text(
     band = result["band"]
 
     def within(name: str) -> bool:
+        """Whether one metric score satisfies its band limit."""
         value = result[name]
         # WHY: SMOG is withheld below ten sentences, so a withheld score must
         # not be compared against a numeric band limit.

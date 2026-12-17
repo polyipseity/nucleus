@@ -10,11 +10,28 @@ from . import autofix, bands, config, extract, metrics, rules
 from .config import WritingLintError
 from .suppressions import SUPPRESSION_MARKER
 
+"""Public API of this module."""
+__all__ = (
+    "MODES",
+    "SCOPES",
+    "build_parser",
+    "main",
+    "run_autofix",
+    "run_diff",
+    "run_files",
+    "run_stdin",
+    "run_sweep",
+    "write_result",
+)
+
+"""Supported writing-lint operation modes."""
 MODES = ("files", "stdin", "sweep", "diff", "autofix", "migrate-config")
+"""File extension scopes accepted by sweep and autofix."""
 SCOPES = ("md", "md+code", "all")
 
 
 def write_result(value: Any, output: Path | None) -> None:
+    """Write a JSON result to stdout or the requested output path."""
     text = json.dumps(value, sort_keys=True, indent=2, ensure_ascii=False) + "\n"
     try:
         if output is None:
@@ -31,6 +48,7 @@ def run_files(
     effective: dict[str, Any],
     bands_path: Path | None = None,
 ) -> dict[str, Any]:
+    """Analyze the named files and return the files-mode result."""
     metrics.require_corpus()
     findings: list[dict[str, Any]] = []
     results: list[dict[str, Any]] = []
@@ -70,6 +88,7 @@ def run_stdin(
     effective: dict[str, Any],
     bands_path: Path | None = None,
 ) -> dict[str, Any]:
+    """Analyze stdin text with a virtual extension and return the result."""
     result, findings = rules.analyze_source(
         text, extension, "<stdin>", profile, effective, bands_path
     )
@@ -87,6 +106,7 @@ def run_sweep(
     args: argparse.Namespace,
     effective: dict[str, Any],
 ) -> dict[str, Any]:
+    """Walk the given roots and analyze files in the selected scope."""
     metrics.require_corpus()
     selected = extract.selected_extensions(args.scope, args.ext)
     extra = {extract.normalized_extension(item) for item in args.ext}
@@ -129,6 +149,7 @@ def run_diff(
     effective: dict[str, Any],
     bands_path: Path | None = None,
 ) -> dict[str, Any]:
+    """Analyze added lines from a unified diff and return the result."""
     metrics.require_corpus()
     sections, warnings = extract.parse_diff(text)
     findings: list[dict[str, Any]] = []
@@ -159,6 +180,7 @@ def run_diff(
 
 
 def run_autofix(paths: list[str], args: argparse.Namespace) -> dict[str, Any]:
+    """Apply available autofixes to the selected files and report changes."""
     metrics.require_corpus()
     selected = extract.selected_extensions(args.scope, args.ext)
     extra = {extract.normalized_extension(item) for item in args.ext}
@@ -199,6 +221,7 @@ def run_autofix(paths: list[str], args: argparse.Namespace) -> dict[str, Any]:
 
 
 def build_parser() -> argparse.ArgumentParser:
+    """Build the command-line argument parser for writing-lint."""
     parser = argparse.ArgumentParser(
         prog="writing-lint",
         description="Deterministic readability checks for human-facing text.",
@@ -277,6 +300,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Run the selected writing-lint mode and return the exit code."""
     args = build_parser().parse_args(argv)
     try:
         if args.check_corpus:

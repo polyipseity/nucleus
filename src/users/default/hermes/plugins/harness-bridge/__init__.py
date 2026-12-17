@@ -40,6 +40,16 @@ import uuid
 from pathlib import Path
 from typing import Any
 
+"""Public API of this module."""
+__all__ = (
+    "COMMAND_NAME",
+    "DECISION_REASONS",
+    "PROMPT_LIST_WINDOW",
+    "filter_prompt_choices",
+    "register",
+)
+
+"""Slash command name registered with Hermes."""
 COMMAND_NAME = "harness"
 
 # Stale-request housekeeping deliberately lives in the writer/consumer rather
@@ -47,6 +57,7 @@ COMMAND_NAME = "harness"
 # window and removes its own request once it is answered or times out, so the
 # plugin has nothing to expire and must not grow a second, drifting lifetime.
 
+"""Help text listing the harness slash commands."""
 _HELP_TEXT = """Harness bridge
 
 /harness status                pending approval requests
@@ -72,18 +83,22 @@ def _nucleus_user_root() -> Path:
 
 
 def _state_dir() -> Path:
+    """Return the harness bridge state directory under the nucleus user root."""
     return _nucleus_user_root() / "state" / "harness-bridge"
 
 
 def _requests_dir() -> Path:
+    """Return the directory holding pending approval requests."""
     return _state_dir() / "requests"
 
 
 def _responses_dir() -> Path:
+    """Return the directory holding approval responses."""
     return _state_dir() / "responses"
 
 
 def _commands_dir() -> Path:
+    """Return the directory holding queued harness commands."""
     return _state_dir() / "commands"
 
 
@@ -98,6 +113,7 @@ def _read_json(path: Path) -> dict[str, Any] | None:
 
 
 def _write_json(path: Path, payload: dict[str, Any]) -> None:
+    """Write a JSON object atomically to the given path."""
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(path.suffix + ".tmp")
     with tmp.open("w", encoding="utf-8") as handle:
@@ -106,6 +122,7 @@ def _write_json(path: Path, payload: dict[str, Any]) -> None:
     tmp.replace(path)
 
 
+"""Response reasons emitted for approve and deny decisions."""
 DECISION_REASONS = {"allow": "approved by chat", "deny": "denied by chat"}
 
 
@@ -140,6 +157,7 @@ def _pending_requests() -> list[dict[str, Any]]:
 
 
 def _describe(request: dict[str, Any]) -> str:
+    """Format one pending approval request for display."""
     harness = request.get("harness", "?")
     tool = request.get("tool", "?")
     summary = request.get("summary", "")
@@ -149,6 +167,7 @@ def _describe(request: dict[str, Any]) -> str:
 
 
 def _cmd_status() -> str:
+    """Return the status command response for pending approvals."""
     pending = _pending_requests()
     if not pending:
         return "No pending harness approvals."
@@ -181,6 +200,7 @@ def _cmd_sessions() -> str:
 
 
 def _cmd_decide(args: list[str], decision: str) -> str:
+    """Record an approval decision for a pending request."""
     if not args:
         return f"Usage: /{COMMAND_NAME} {'approve' if decision == 'allow' else 'deny'} <id>"
     request_id = args[0]
@@ -202,6 +222,7 @@ def _cmd_decide(args: list[str], decision: str) -> str:
 
 
 def _cmd_send(args: list[str]) -> str:
+    """Queue a prompt for a harness and return the confirmation text."""
     if len(args) < 2:
         return f"Usage: /{COMMAND_NAME} send <harness> <text>"
     harness = args[0].lower()
@@ -220,6 +241,7 @@ def _cmd_send(args: list[str]) -> str:
     return f"Queued for {harness} ({command_id}): {text}"
 
 
+"""Number of queued prompts shown before the more-count line."""
 PROMPT_LIST_WINDOW = 10
 
 
@@ -251,6 +273,7 @@ def _queued_prompts(harness: str = "hermes") -> list[dict[str, Any]]:
 
 
 def _fuzzy_token_score(text: str, token: str) -> int | None:
+    """Return the fuzzy match score for one query token, or None."""
     haystack = str(text).lower()
     needle = str(token).lower()
     if needle == "":
@@ -278,6 +301,7 @@ def _fuzzy_token_score(text: str, token: str) -> int | None:
 
 
 def _fuzzy_match_score(text: str, query: str) -> int | None:
+    """Return the summed fuzzy score for all query tokens, or None."""
     tokens = [token for token in str(query).lower().strip().split() if token != ""]
     if not tokens:
         return 0
@@ -293,6 +317,7 @@ def _fuzzy_match_score(text: str, query: str) -> int | None:
 def filter_prompt_choices(
     prompts: list[dict[str, Any]], query: str
 ) -> list[dict[str, Any]]:
+    """Filter queued prompts by fuzzy match against a query."""
     if query == "":
         return list(prompts)
     scored: list[tuple[int, int, dict[str, Any]]] = []
@@ -305,6 +330,7 @@ def filter_prompt_choices(
 
 
 def _format_prompts(prompts: list[dict[str, Any]]) -> str:
+    """Format the visible queued prompts and remaining count."""
     shown = prompts[:PROMPT_LIST_WINDOW]
     lines = [
         f"{index}. queued · {item['text']}" for index, item in enumerate(shown, start=1)
@@ -336,6 +362,7 @@ def _copy_to_clipboard(text: str) -> bool:
 
 
 def _cmd_prompts(args: list[str]) -> str:
+    """List, filter, or copy queued prompts for Hermes."""
     all_prompts = _queued_prompts("hermes")
     filter_query = ""
     index_arg: str | None = None

@@ -45,6 +45,15 @@ except Exception as exc:  # pragma: no cover - runtime env dependency
 
 import tomllib
 
+"""Public API of this module."""
+__all__ = (
+    "LITELLM_MASTER_KEY_PLACEHOLDER",
+    "HarnessEntry",
+    "MergeError",
+    "main",
+    "parse_args",
+)
+
 
 class MergeError(ValueError):
     """A harness merge/check failed safely."""
@@ -52,6 +61,8 @@ class MergeError(ValueError):
 
 @dataclass(frozen=True)
 class HarnessEntry:
+    """Registry entry describing one harness config target and its owned slot."""
+
     harness: str
     path: str | dict[str, str]
     fmt: str
@@ -60,14 +71,17 @@ class HarnessEntry:
 
 
 def _repo_root() -> Path:
+    """Return the repository root from this script's location."""
     return Path(__file__).resolve().parents[3]
 
 
 def _default_registry() -> Path:
     # check-suppress:config-method: method 4 (runtime direct read) -- registry is data read by merge-harness-models.py at runtime.
+    """Return the default harness model registry path."""
     return _repo_root() / "src/modules/configs/harness-models.json"
 
 
+"""Placeholder token replaced with the LiteLLM master key in payloads."""
 LITELLM_MASTER_KEY_PLACEHOLDER = "__NUCLEUS_LITELLM_MASTER_KEY__"
 # pi payload uses env interpolation (${LITELLM_MASTER_KEY}) instead of the
 # placeholder, so _substitute_master_key is a no-op for pi. vscode and codex
@@ -75,10 +89,12 @@ LITELLM_MASTER_KEY_PLACEHOLDER = "__NUCLEUS_LITELLM_MASTER_KEY__"
 
 
 def _eprint(msg: str) -> None:
+    """Write one diagnostic line to stderr with the tool prefix."""
     print(f"merge-harness-models: {msg}", file=sys.stderr)
 
 
 def _read_master_key(path: Path) -> str:
+    """Read and validate the LiteLLM master key file."""
     try:
         raw = path.read_text(encoding="utf-8")
     except FileNotFoundError as exc:
@@ -92,6 +108,7 @@ def _read_master_key(path: Path) -> str:
 
 
 def _substitute_master_key(value: Any, key: str | None, source: str) -> Any:
+    """Recursively replace the master key placeholder in a payload value."""
     if isinstance(value, str):
         if LITELLM_MASTER_KEY_PLACEHOLDER in value:
             if key is None:
@@ -108,6 +125,7 @@ def _substitute_master_key(value: Any, key: str | None, source: str) -> Any:
 
 
 def _load_json_file(path: Path, label: str) -> Any:
+    """Read and parse one JSON file with labeled error reporting."""
     try:
         raw = path.read_text(encoding="utf-8")
     except FileNotFoundError as exc:
@@ -123,6 +141,7 @@ def _load_json_file(path: Path, label: str) -> Any:
 
 
 def _load_registry(path: Path) -> list[HarnessEntry]:
+    """Load and validate the harness registry entries."""
     data = _load_json_file(path, "registry")
     if not isinstance(data, dict):
         raise MergeError(f"registry must be a top-level object: {path}")
@@ -184,6 +203,7 @@ def _load_registry(path: Path) -> list[HarnessEntry]:
 
 
 def _resolve_repo_path(repo_root: Path, raw: str) -> Path:
+    """Resolve a registry path relative to the repository root."""
     p = Path(raw)
     if p.is_absolute():
         return p
@@ -194,6 +214,7 @@ def _resolve_home_path(raw: str, home: Path) -> Path:
     # WHY: resolve() follows a method-1 symlink into the tracked source, which
     # hides the link from the write-through guard. absolute() keeps the logical
     # target path and still makes it independent of the caller's cwd.
+    """Resolve a target path against home without following symlinks."""
     if raw.startswith("~/"):
         return (home / raw[2:]).absolute()
     p = Path(raw)
@@ -203,14 +224,17 @@ def _resolve_home_path(raw: str, home: Path) -> Path:
 
 
 def _json_text(value: Any) -> str:
+    """Render a value as indented JSON with a trailing newline."""
     return json.dumps(value, indent=2, ensure_ascii=False) + "\n"
 
 
 def _json_compact(value: Any) -> str:
+    """Render a value as compact JSON without a trailing newline."""
     return json.dumps(value, separators=(",", ":"), ensure_ascii=False)
 
 
 def _payload_value(entry: HarnessEntry, repo_root: Path) -> Any:
+    """Load and normalize the payload file for one harness entry."""
     payload = entry.payload
     if not isinstance(payload, str):
         raise MergeError(f"{entry.harness}: payload is a host map, not a file path")
@@ -265,12 +289,14 @@ def _payload_value(entry: HarnessEntry, repo_root: Path) -> Any:
 
 
 def _skip_ws(text: str, i: int) -> int:
+    """Skip JSON whitespace and return the next offset."""
     while i < len(text) and text[i] in " \t\r\n":
         i += 1
     return i
 
 
 def _skip_string(text: str, i: int) -> int:
+    """Skip a JSON string literal and return the offset after its closing quote."""
     if i >= len(text) or text[i] != '"':
         raise MergeError(f"expected JSON string at offset {i}")
     i += 1
@@ -286,11 +312,13 @@ def _skip_string(text: str, i: int) -> int:
 
 
 def _skip_line_comment(text: str, i: int) -> int:
+    """Skip a line comment through the end of its line."""
     j = text.find("\n", i + 2)
     return len(text) if j < 0 else j + 1
 
 
 def _skip_block_comment(text: str, i: int) -> int:
+    """Skip a block comment and return the offset after it."""
     j = text.find("*/", i + 2)
     if j < 0:
         raise MergeError("unterminated block comment")
@@ -298,6 +326,7 @@ def _skip_block_comment(text: str, i: int) -> int:
 
 
 def _skip_ws_comments(text: str, i: int, allow_comments: bool) -> int:
+    """Skip whitespace and optional comments in JSON or JSONC text."""
     while i < len(text):
         j = _skip_ws(text, i)
         if allow_comments and text.startswith("//", j):
@@ -311,6 +340,7 @@ def _skip_ws_comments(text: str, i: int, allow_comments: bool) -> int:
 
 
 def _consume_json_value(text: str, i: int, allow_comments: bool, path: Path) -> int:
+    """Return the offset after one JSON value starting at the given index."""
     i = _skip_ws_comments(text, i, allow_comments)
     if i >= len(text):
         raise MergeError(f"unexpected end of JSON in {path}")
@@ -338,6 +368,7 @@ def _consume_json_value(text: str, i: int, allow_comments: bool, path: Path) -> 
 
 
 def _consume_json_array(text: str, i: int, allow_comments: bool, path: Path) -> int:
+    """Return the offset after one JSON array."""
     if i >= len(text) or text[i] != "[":
         raise MergeError(f"expected JSON array in {path} at offset {i}")
     i = _skip_ws_comments(text, i + 1, allow_comments)
@@ -360,6 +391,7 @@ def _consume_json_array(text: str, i: int, allow_comments: bool, path: Path) -> 
 
 
 def _consume_json_object(text: str, i: int, allow_comments: bool, path: Path) -> int:
+    """Return the offset after one JSON object."""
     if i >= len(text) or text[i] != "{":
         raise MergeError(f"expected JSON object in {path} at offset {i}")
     i = _skip_ws_comments(text, i + 1, allow_comments)
@@ -431,6 +463,7 @@ def _find_object_key_span(
 
 
 def _parse_json_like(text: str, path: Path, allow_comments: bool) -> Any:
+    """Parse JSON or JSONC text into Python data."""
     if allow_comments:
         stripped = _strip_json_trailing_commas(_strip_json_comments(text, path))
         try:
@@ -530,6 +563,7 @@ def _strip_json_comments(text: str, path: Path) -> str:
 
 
 def _render_json_value(value: Any, indent: str, key_col: int) -> str:
+    """Render a JSON value indented to align with its key column."""
     raw = json.dumps(value, indent=2, ensure_ascii=False)
     if "\n" not in raw:
         return raw
@@ -565,6 +599,7 @@ def _insert_dotted_json_path(
 def _replace_dotted_json_key_preserving_between(
     text: str, dotted: str, value: Any, path: Path, allow_comments: bool
 ) -> str:
+    """Replace one dotted JSON key value while preserving surrounding bytes."""
     keys = [k for k in dotted.split(".") if k]
     if not keys:
         raise MergeError(f"empty slot path for {path}")
@@ -608,6 +643,7 @@ def _replace_dotted_json_key_preserving_between(
 def _extract_dotted_json_value(
     text: str, dotted: str, path: Path, allow_comments: bool
 ) -> Any:
+    """Read one dotted JSON key value from the file text."""
     data = _parse_json_like(text, path, allow_comments)
     cur: Any = data
     for key in [k for k in dotted.split(".") if k]:
@@ -677,6 +713,7 @@ def _yaml_item_range(
 
 
 def _render_yaml_item(item: dict[str, Any], item_indent: str) -> str:
+    """Render a mapping as one indented YAML sequence item."""
     dumped = yaml.safe_dump(item, sort_keys=False, allow_unicode=False)
     # yaml.safe_dump emits a mapping; convert to list-item form.
     lines = dumped.rstrip("\n").splitlines()
@@ -696,6 +733,7 @@ def _render_yaml_item(item: dict[str, Any], item_indent: str) -> str:
 def _replace_yaml_named_item(
     text: str, slot: dict[str, Any], value: Any, path: Path
 ) -> str:
+    """Replace one named mapping item in a YAML sequence."""
     list_key = slot.get("listKey")
     item_key = slot.get("itemKey", "name")
     item_name = slot.get("itemName")
@@ -730,6 +768,7 @@ def _replace_yaml_named_item(
 
 
 def _extract_yaml_named_item(text: str, slot: dict[str, Any], path: Path) -> Any:
+    """Return one named mapping item from a YAML sequence."""
     list_key = slot.get("listKey")
     item_key = slot.get("itemKey", "name")
     item_name = slot.get("itemName")
@@ -754,11 +793,13 @@ def _extract_yaml_named_item(text: str, slot: dict[str, Any], path: Path) -> Any
 
 # ---- TOML surgical replacement --------------------------------------------
 
+"""Pattern matching a bare TOML key."""
 _TOML_BARE_KEY = re.compile(r"[A-Za-z0-9_-]+")
 
 
 def _toml_key_match(line: str, key: str) -> bool:
     # Match `key = ...` at line start, allowing quoted key or bare key.
+    """Whether a TOML line defines the given key."""
     stripped = line.lstrip()
     if stripped.startswith("#"):
         return False
@@ -773,6 +814,7 @@ def _toml_key_match(line: str, key: str) -> bool:
 def _replace_toml_top_level_key(text: str, key: str, value: Any, path: Path) -> str:
     # A scalar for the provider slot, an argv array for toml-notify; both go
     # through the same renderer so the replaced line keeps its original ending.
+    """Replace or insert one top-level TOML key assignment."""
     lines = text.splitlines(keepends=True)
     out: list[str] = []
     replaced = False
@@ -807,6 +849,7 @@ def _find_toml_table_range(text: str, table: str, path: Path) -> tuple[int, int]
     # Find `[table]` header line start/end span until next table header that is
     # not a child subtable (`[table.something]`). This is intentionally narrow
     # and refuses ambiguous multiline-string cases by not trying to parse them.
+    """Return the character span of a TOML table and its subtables."""
     header_re = re.compile(rf"(?m)^[ \t]*\[{re.escape(table)}\][ \t]*(?:#.*)?\r?\n?")
     m = header_re.search(text)
     if not m:
@@ -827,6 +870,7 @@ def _find_toml_table_range(text: str, table: str, path: Path) -> tuple[int, int]
 
 
 def _render_toml_table(table: str, value: Any, path: Path) -> str:
+    """Render one TOML table with flat scalar entries."""
     if not isinstance(value, dict):
         raise MergeError(f"TOML table payload must be object for {path}")
     lines = [f"[{table}]"]
@@ -838,6 +882,7 @@ def _render_toml_table(table: str, value: Any, path: Path) -> str:
 
 
 def _toml_scalar(value: Any, path: Path) -> str:
+    """Render one Python value as a TOML literal."""
     if isinstance(value, bool):
         return "true" if value else "false"
     if isinstance(value, int) and not isinstance(value, bool):
@@ -862,6 +907,7 @@ def _toml_scalar(value: Any, path: Path) -> str:
 
 
 def _replace_toml_table(text: str, table: str, value: Any, path: Path) -> str:
+    """Replace one TOML table, appending it when absent."""
     rendered = _render_toml_table(table, value, path)
     rng = _find_toml_table_range(text, table, path)
     if rng is None:
@@ -878,6 +924,7 @@ def _replace_toml_table(text: str, table: str, value: Any, path: Path) -> str:
 
 
 def _validate_toml_text(text: str, path: Path) -> None:
+    """Validate TOML text and raise MergeError with location details."""
     try:
         tomllib.loads(text)
     except Exception as exc:
@@ -893,6 +940,7 @@ def _validate_toml_text(text: str, path: Path) -> None:
 
 def _extract_toml_slot(text: str, slot: dict[str, Any], path: Path) -> Any:
     # Validate whole file first: corrupt files must be hard errors.
+    """Read the configured top-level key and table from TOML text."""
     _validate_toml_text(text, path)
     top_key = slot.get("topLevelKey")
     table = slot.get("table")
@@ -946,6 +994,7 @@ def _extract_toml_slot(text: str, slot: dict[str, Any], path: Path) -> Any:
 
 
 def _slot_kind(slot: dict[str, Any]) -> str:
+    """Return the declared or inferred slot kind."""
     kind = slot.get("kind")
     if isinstance(kind, str) and kind:
         return kind
@@ -962,10 +1011,12 @@ def _slot_kind(slot: dict[str, Any]) -> str:
 
 
 def _ensure_parent(path: Path) -> None:
+    """Create the parent directory for a target file."""
     path.parent.mkdir(parents=True, exist_ok=True)
 
 
 def _create_minimal_file(entry: HarnessEntry, target: Path, value: Any) -> str:
+    """Render the minimal file content for a new harness config."""
     slot = entry.slot
     kind = _slot_kind(slot)
     if kind == "dotted-key":
@@ -1055,6 +1106,7 @@ def _create_minimal_file(entry: HarnessEntry, target: Path, value: Any) -> str:
 def _replace_named_array_item(
     text: str, slot: dict[str, Any], value: Any, path: Path
 ) -> str:
+    """Replace one named object in a JSON array."""
     allow_comments = True  # jsonc tolerated; harmless for json
     _parse_json_like(text, path, allow_comments)
     match_key = slot.get("matchKey")
@@ -1132,6 +1184,7 @@ def _replace_named_array_item(
 
 
 def _extract_named_array_item(text: str, slot: dict[str, Any], path: Path) -> Any:
+    """Return one named object from a JSON array."""
     allow_comments = True
     data = _parse_json_like(text, path, allow_comments)
     match_key = slot.get("matchKey")
@@ -1156,6 +1209,7 @@ def _extract_named_array_item(text: str, slot: dict[str, Any], path: Path) -> An
 
 
 def _merge_text(entry: HarnessEntry, target: Path, text: str, value: Any) -> str:
+    """Merge a payload value into harness config text by slot kind."""
     slot = entry.slot
     kind = _slot_kind(slot)
     allow_comments = entry.fmt == "jsonc"
@@ -1205,6 +1259,7 @@ def _merge_text(entry: HarnessEntry, target: Path, text: str, value: Any) -> str
 
 
 def _extract_slot(entry: HarnessEntry, target: Path, text: str) -> Any:
+    """Extract the current slot value from harness config text."""
     slot = entry.slot
     kind = _slot_kind(slot)
     allow_comments = entry.fmt == "jsonc"
@@ -1242,6 +1297,7 @@ def _normalize_for_compare(entry: HarnessEntry, value: Any) -> Any:
 def _target_paths(
     entry: HarnessEntry, home: Path, host: str | None
 ) -> list[tuple[str, Path]]:
+    """Return labeled target paths for a harness entry and optional host."""
     if isinstance(entry.path, str):
         return [(entry.harness, _resolve_home_path(entry.path, home))]
     # Host map. Without --host, --check seeds every host into one temporary
@@ -1261,6 +1317,7 @@ def _target_paths(
 
 
 def _payload_for_target(entry: HarnessEntry, repo_root: Path, target_label: str) -> Any:
+    """Return the payload value for one labeled target."""
     if isinstance(entry.path, dict):
         host = target_label.split(":", 1)[1]
         if isinstance(entry.payload, dict):
@@ -1305,6 +1362,7 @@ def _process_entry(
     host: str | None,
     master_key: str | None = None,
 ) -> tuple[list[str], list[str]]:
+    """Merge or check one harness entry across its target paths."""
     changed: list[str] = []
     errors: list[str] = []
     for label, target in _target_paths(entry, home, host):
@@ -1375,6 +1433,7 @@ def _process_entry(
 
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
+    """Parse command-line arguments for the harness model merger."""
     parser = argparse.ArgumentParser(
         description="Merge LiteLLM model slots into harness config files."
     )
@@ -1422,6 +1481,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
 
 
 def main(argv: list[str]) -> int:
+    """Run the harness model merge or check and return the exit code."""
     args = parse_args(argv)
     repo_root = args.repo_root.resolve() if args.repo_root else _repo_root()
     registry_path = args.registry.resolve() if args.registry else _default_registry()

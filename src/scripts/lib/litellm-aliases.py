@@ -29,8 +29,21 @@ except Exception as exc:  # pragma: no cover - exercised by runtime env
     print(f"litellm-aliases: cannot import yaml: {exc}", file=sys.stderr)
     raise SystemExit(2) from exc
 
+"""Public API of this module."""
+__all__ = (
+    "LIMIT_FIELDS",
+    "OUTPUT_FIELDS",
+    "AliasError",
+    "build_alias_table",
+    "main",
+    "parse_args",
+    "render_json",
+)
 
+
+"""Token-limit fields looked up for each deployment."""
 LIMIT_FIELDS = ("max_input_tokens", "max_output_tokens")
+"""Output key names for each limit field."""
 OUTPUT_FIELDS = {
     "max_input_tokens": "maxInputTokens",
     "max_output_tokens": "maxOutputTokens",
@@ -42,14 +55,17 @@ class AliasError(ValueError):
 
 
 def _repo_root() -> Path:
+    """Return the repository root from this script's location."""
     return Path(__file__).resolve().parents[3]
 
 
 def _default_config() -> Path:
+    """Return the default LiteLLM configuration path."""
     return _repo_root() / "src/modules/configs/litellm/config.yml"
 
 
 def _load_yaml(path: Path) -> dict[str, Any]:
+    """Load and validate a LiteLLM YAML configuration file."""
     try:
         raw = path.read_text(encoding="utf-8")
     except FileNotFoundError as exc:
@@ -70,6 +86,7 @@ def _load_yaml(path: Path) -> dict[str, Any]:
 
 
 def _deployment_label(deployment: dict[str, Any], index: int) -> str:
+    """Return a human-readable label for a deployment entry."""
     litellm_params = deployment.get("litellm_params")
     model = None
     if isinstance(litellm_params, dict):
@@ -88,6 +105,7 @@ def _deployment_label(deployment: dict[str, Any], index: int) -> str:
 
 
 def _extract_limit(deployment: dict[str, Any], field: str) -> int | None:
+    """Return the declared value for one limit field, or None."""
     candidates: list[int] = []
     for container_key in ("model_info",):
         container = deployment.get(container_key)
@@ -115,6 +133,7 @@ def _extract_limit(deployment: dict[str, Any], field: str) -> int | None:
 
 
 def _coerce_limit(value: Any, field: str, deployment: dict[str, Any]) -> int:
+    """Validate a limit value as a non-negative integer."""
     if isinstance(value, bool) or not isinstance(value, int):
         label = _deployment_label(deployment, -1)
         raise AliasError(f"deployment {label} declares non-integer {field}: {value!r}")
@@ -125,6 +144,7 @@ def _coerce_limit(value: Any, field: str, deployment: dict[str, Any]) -> int:
 
 
 def build_alias_table(data: dict[str, Any]) -> dict[str, dict[str, int | None]]:
+    """Build the alias-to-limits table from the parsed configuration."""
     model_list = data.get("model_list")
     if model_list is None:
         return {}
@@ -172,10 +192,12 @@ def build_alias_table(data: dict[str, Any]) -> dict[str, dict[str, int | None]]:
 
 
 def render_json(table: dict[str, dict[str, int | None]]) -> str:
+    """Render the alias table as deterministic JSON text."""
     return json.dumps(table, indent=2, sort_keys=False) + "\n"
 
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
+    """Parse command-line arguments for the alias exporter."""
     parser = argparse.ArgumentParser(
         description="Emit LiteLLM alias token limits as JSON."
     )
@@ -189,6 +211,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
 
 
 def main(argv: list[str]) -> int:
+    """Run the alias exporter and return a process exit code."""
     args = parse_args(argv)
     config_path = args.config if args.config is not None else _default_config()
     try:

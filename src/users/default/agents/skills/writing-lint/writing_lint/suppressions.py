@@ -3,13 +3,24 @@
 import re
 from typing import Any
 
+"""Public API of this module."""
+__all__ = (
+    "SUPPRESSION_MARKER",
+    "SUPPRESSION_RE",
+    "parse_suppressions",
+    "suppressed_rules",
+)
+
+"""Marker text introducing a writing-lint suppression."""
 SUPPRESSION_MARKER = "agents-skill-writing-lint:"
+"""Pattern matching a reasoned suppression marker."""
 SUPPRESSION_RE = re.compile(
     re.escape(SUPPRESSION_MARKER) + r"\s*([a-z][a-z-]*)\[([^\]]+)\]\s*:\s*(\S.*?)\s*$"
 )
 
 
 def parse_suppressions(text: str) -> list[dict[str, Any]]:
+    """Parse suppression markers and validation details from text."""
     suppressions: list[dict[str, Any]] = []
     for number, line in enumerate(text.splitlines(), 1):
         if SUPPRESSION_MARKER not in line:

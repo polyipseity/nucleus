@@ -44,6 +44,10 @@ from litellm.types.utils import (  # ty: ignore[import-not-found]
 )
 from litellm.utils import ModelResponse  # ty: ignore[import-not-found]
 
+"""Public API of this module."""
+__all__ = ("ClineHandler", "cline_handler")
+
+"""Logger for the Cline handler module."""
 logger = logging.getLogger("litellm_logger")
 
 
@@ -167,6 +171,7 @@ class ClineHandler(CustomLLM):
         timeout: float | httpx.Timeout | None = None,
         client: HTTPHandler | None = None,
     ) -> ModelResponse:
+        """Handle one non-streaming chat completion request."""
         url = f"{api_base.rstrip('/')}/chat/completions"
         http_headers = _build_request_headers(api_key, headers)
         reasoning_effort = _extract_reasoning_effort(litellm_params)
@@ -227,6 +232,7 @@ class ClineHandler(CustomLLM):
         timeout: float | httpx.Timeout | None = None,
         client: HTTPHandler | None = None,
     ) -> Iterator[GenericStreamingChunk]:
+        """Yield streaming chunks from the Cline SSE endpoint."""
         url = f"{api_base.rstrip('/')}/chat/completions"
         http_headers = _build_request_headers(api_key, headers)
         reasoning_effort = _extract_reasoning_effort(litellm_params)
@@ -309,6 +315,7 @@ class ClineHandler(CustomLLM):
         timeout: float | httpx.Timeout | None = None,
         client: AsyncHTTPHandler | None = None,
     ) -> ModelResponse:
+        """Handle one asynchronous non-streaming chat completion request."""
         url = f"{api_base.rstrip('/')}/chat/completions"
         http_headers = _build_request_headers(api_key, headers)
         reasoning_effort = _extract_reasoning_effort(litellm_params)
@@ -365,6 +372,7 @@ class ClineHandler(CustomLLM):
         timeout: float | httpx.Timeout | None = None,
         client: AsyncHTTPHandler | None = None,
     ) -> AsyncIterator[GenericStreamingChunk]:
+        """Yield streaming chunks from the Cline SSE endpoint asynchronously."""
         url = f"{api_base.rstrip('/')}/chat/completions"
         http_headers = _build_request_headers(api_key, headers)
         reasoning_effort = _extract_reasoning_effort(litellm_params)
@@ -432,4 +440,5 @@ class ClineHandler(CustomLLM):
 # Module-level instance for litellm's get_instance_fn resolution.
 # Config value: cline_handler.cline_handler
 #   module = cline_handler.py, attribute = cline_handler (this instance)
+"""Module-level handler instance referenced by litellm config."""
 cline_handler = ClineHandler()
