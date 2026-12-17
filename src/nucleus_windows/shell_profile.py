@@ -1,10 +1,10 @@
 """The managed block in the PowerShell profile, and the PSSA settings link.
 
-``Sync-ShellProfile.ps1`` owned a bounded region of the two PowerShell profiles
-by exact sentinel text, and deployed ``PSScriptAnalyzerSettings.psd1`` beside the
+This module owns a bounded region of the two PowerShell profiles by exact
+sentinel text, and deploys ``PSScriptAnalyzerSettings.psd1`` beside the
 current-host profile as a writable symlink. The block's content is the shared
-cross-platform profile with three platform tokens substituted, so the parity
-content keeps one source.
+cross-platform profile with the Windows tokens substituted and the POSIX-only
+tokens cleared, so the parity content keeps one source.
 
 The sentinels are compared by exact text on purpose: an older wording is not
 stripped, because a block this version does not recognise belongs to the user.
@@ -44,6 +44,21 @@ _APPEND = "__NUCLEUS_APPEND_PATH__"
 """The token the LLVM bin directory replaces."""
 _LLVM = "__NUCLEUS_LLVM_BIN_DIR__"
 
+"""The POSIX-only tokens cleared into a Windows profile."""
+_POSIX_TOKENS = (
+    "__MANAGED_PREPEND_PATH__",
+    "__MANAGED_APPEND_PATH__",
+    "__ENV_CC__",
+    "__ENV_CXX__",
+    "__ENV_LD__",
+    "__ENV_SSH_AUTH_SOCK__",
+    "__DEFAULT_DEV_TOOLS_PATH__",
+    "__SSH_AGENT_TTY_BIN__",
+    "__GPG_CONNECT_AGENT_BIN__",
+    "__AGENT_ENV_VAR_NAMES__",
+    "__AGENT_DEVIN_POSIX_PATH__",
+)
+
 """The shared profile holding the managed block, repo-relative."""
 _SHARED_PROFILE = Path("src", "scripts", "shell", "profile.ps1.in")
 
@@ -67,8 +82,9 @@ def block(
 ) -> tuple[str, ...]:
     """Return the managed block's lines, from the shared profile.
 
-    Each PATH entry becomes a variable definition, a guard, and a PATH
-    assignment, which is how the original spliced them in.
+    The Windows PATH and LLVM tokens are substituted and the POSIX-only tokens
+    are cleared to empty strings. Each PATH entry becomes a variable
+    definition, a guard, and a PATH assignment.
     """
     text = shared
     for token, lines in (
@@ -78,6 +94,8 @@ def block(
     ):
         replacement = lines if isinstance(lines, str) else "\r\n".join(lines)
         text = text.replace(token, replacement)
+    for token in _POSIX_TOKENS:
+        text = text.replace(token, "")
     body = text.splitlines()
     return (_START, *body, _END)
 

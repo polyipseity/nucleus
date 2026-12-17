@@ -18,7 +18,7 @@ An entry keyed to a single host resolves to null elsewhere, and consumers guard 
 
 ## Delivery
 
-The catalog is the single source of truth for anything that must reach more than one surface: POSIX shells read `allVars` through Home Manager session variables, macOS GUI processes read `macBookAllVars` through the `gui-env` agent (`launchctl setenv`), and PowerShell reads the value substituted into its profile by `src/modules/pwsh.nix` (`init.ps1`) or `Sync-ShellProfile.ps1`.
+The catalog is the single source of truth for anything that must reach more than one surface: POSIX shells read `allVars` through Home Manager session variables, macOS GUI processes read `macBookAllVars` through the `gui-env` agent (`launchctl setenv`), and PowerShell reads the value substituted into its shared `src/scripts/shell/profile.ps1.in` template by `src/modules/pwsh.nix` on POSIX or `src/nucleus_windows/shell_profile.py` on Windows.
 
 A framework export that reaches one shell family is not enough. nix-darwin, for example, exports the GPG agent environment for zsh, bash, and fish from the snippet it sources in `/etc/zshenv`, so a PowerShell started outside a zsh parent has no `SSH_AUTH_SOCK` and falls back to an `IdentityFile` it cannot read. A value a provisioned shell or GUI process needs belongs in the catalog, or the uncovered surface carries a `# WHY:`.
 

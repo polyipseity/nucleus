@@ -13,7 +13,7 @@ SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)"
 
 require_command pwsh "pwsh is required to load the PowerShell profile"
 
-PROFILE_TEMPLATE="$SCRIPT_DIR/../../src/scripts/shell/init.ps1.in"
+PROFILE_TEMPLATE="$SCRIPT_DIR/../../src/scripts/shell/profile.ps1.in"
 FAKE_SOCKET="/tmp/nucleus-test-gpg-agent.ssh"
 
 # shellcheck disable=SC2016 # reason: PowerShell variable references, not shell expansion
@@ -27,9 +27,10 @@ PS_TTY_STATE='if ($null -eq $env:GPG_TTY) { "absent" } else { $env:GPG_TTY }'
 # a temporary .ps1 (pwsh hands an extensionless path to the macOS document
 # handler instead of dot-sourcing it) and print its path.
 #
-# Mirrors the token list in src/modules/pwsh.nix. A token left behind is asserted
-# by test_all_tokens_substituted, so drift between the two lists fails loudly
-# instead of silently producing a profile with placeholder text in it.
+# Mirrors the token lists in src/modules/pwsh.nix and
+# src/nucleus_windows/shell_profile.py. A token left behind is asserted by
+# test_all_tokens_substituted, so drift between the lists fails loudly instead
+# of silently producing a profile with placeholder text in it.
 make_profile() {
   local _sock="$1" _out
   _out="$(mktemp -d)/profile.ps1"
@@ -45,6 +46,9 @@ make_profile() {
     -e 's|"__GPG_CONNECT_AGENT_BIN__"|"/usr/bin/true"|' \
     -e 's|"__AGENT_ENV_VAR_NAMES__"|"NUCLEUS_TEST_AGENT"|' \
     -e 's|"__AGENT_DEVIN_POSIX_PATH__"|"/tmp/nucleus-test-absent-devin"|' \
+    -e 's|__NUCLEUS_PREPEND_PATH__|# substituted for test|' \
+    -e 's|__NUCLEUS_APPEND_PATH__|# substituted for test|' \
+    -e 's|"__NUCLEUS_LLVM_BIN_DIR__"|"/tmp"|' \
     "$PROFILE_TEMPLATE" >"$_out"
   printf '%s\n' "$_out"
 }
@@ -59,8 +63,11 @@ discard_profile() {
 # expression, so what is read is what the profile set and nothing inherited.
 profile_value() {
   local _profile="$1" _expression="$2"
-  env -u SSH_AUTH_SOCK -u GPG_TTY \
-    pwsh -NoProfile -Command ". '$_profile'; $_expression" </dev/null 2>&1
+  (
+    cd "$(dirname -- "$_profile")" &&
+      env -u SSH_AUTH_SOCK -u GPG_TTY \
+        pwsh -NoProfile -Command ". '$_profile'; $_expression" </dev/null 2>&1
+  )
 }
 
 test_all_tokens_substituted() {

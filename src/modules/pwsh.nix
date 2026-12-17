@@ -58,10 +58,10 @@ let
   pwshYamlVersion = psgalleryVersion "powershell-yaml";
 
   profileContent =
-    # check-suppress:config-method: method 4 (runtime embedded) -- init.ps1.in and profile.ps1.in are read at eval time and embedded into the activation block as a literal string. No deployment step needed.
-    # WHY the .in extension: both files are templates. Every __TOKEN__ is substituted before the text is written, so neither is a script pwsh ever runs, and a .ps1 name would put it in every PowerShell scan.
-    # __NUCLEUS_*__ tokens are Windows-only (substituted by Sync-ShellProfile.ps1); they become empty strings on POSIX.
-    # The file-deletion safety block is no longer gated on $IsWindows (it runs on every host); only the rclone/LLVM block stays gated.
+    # check-suppress:config-method: method 4 (runtime embedded) -- profile.ps1.in is read at eval time and embedded into the activation block as a literal string. No deployment step needed.
+    # WHY the .in extension: it is a template. Every __TOKEN__ is substituted before the text is written, so it is not a script pwsh ever runs, and a .ps1 name would put it in every PowerShell scan.
+    # The __MANAGED_*__, __ENV_*__, __DEFAULT_*, __SSH_*, __GPG_*, and __AGENT_* tokens are POSIX-only; Windows clears them to empty strings in src/nucleus_windows/shell_profile.py.
+    # The __NUCLEUS_*__ tokens are Windows-only; they become empty strings here.
     builtins.replaceStrings
       [
         "__MANAGED_PREPEND_PATH__"
@@ -96,7 +96,7 @@ let
         ""
         ""
       ]
-      (builtins.readFile ../scripts/shell/init.ps1.in + builtins.readFile ../scripts/shell/profile.ps1.in)
+      (builtins.readFile ../scripts/shell/profile.ps1.in)
   # A reference copy for Invoke-ScriptAnalyzer -Settings. PSSA does not
   # auto-discover this path, only a settings file beside the analyzed file.
   ;

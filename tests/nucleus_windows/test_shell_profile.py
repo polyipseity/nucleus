@@ -1,5 +1,6 @@
 """The managed block in the PowerShell profile and the PSSA settings link."""
 
+import re
 from pathlib import Path
 
 from nucleus_windows import shell_profile
@@ -11,6 +12,26 @@ __all__: tuple[str, ...] = ()
 _SHARED = (
     "# profile\n__NUCLEUS_PREPEND_PATH__\n__NUCLEUS_APPEND_PATH__\n"
     "__NUCLEUS_LLVM_BIN_DIR__\n"
+)
+
+"""The real shared profile template in the repository."""
+_REAL_SHARED_PROFILE = (
+    Path(__file__).resolve().parents[2] / "src/scripts/shell/profile.ps1.in"
+)
+
+"""The POSIX-only tokens the shared template carries."""
+_POSIX_TOKENS = (
+    "__MANAGED_PREPEND_PATH__",
+    "__MANAGED_APPEND_PATH__",
+    "__ENV_CC__",
+    "__ENV_CXX__",
+    "__ENV_LD__",
+    "__ENV_SSH_AUTH_SOCK__",
+    "__DEFAULT_DEV_TOOLS_PATH__",
+    "__SSH_AGENT_TTY_BIN__",
+    "__GPG_CONNECT_AGENT_BIN__",
+    "__AGENT_ENV_VAR_NAMES__",
+    "__AGENT_DEVIN_POSIX_PATH__",
 )
 
 
@@ -71,6 +92,23 @@ def test_a_prepend_component_goes_before_the_default_path():
     """The prepend side puts the directory first."""
     lines = shell_profile.block(_SHARED, (".bun\\bin",), (), r"C:\LLVM\bin")
     assert '$env:PATH = "$bunBinDir;$env:PATH"' in "\n".join(lines)
+
+
+def test_the_real_shared_template_clears_posix_tokens_and_substitutes_windows_tokens():
+    """The shared template renders with no placeholder and the Windows values in place."""
+    shared = _REAL_SHARED_PROFILE.read_text(encoding="utf-8")
+    lines = shell_profile.block(
+        shared, (".bun\\bin",), (".cargo\\bin",), r"C:\LLVM\bin"
+    )
+    body = "\n".join(lines)
+    assert set(shell_profile._POSIX_TOKENS) == set(_POSIX_TOKENS)
+    for token in _POSIX_TOKENS:
+        assert token in shared
+        assert token not in body
+    assert re.search(r"__[A-Z0-9_]+__", body) is None
+    assert '$bunBinDir = Join-Path $env:USERPROFILE ".bun\\bin"' in body
+    assert '$cargoBinDir = Join-Path $env:USERPROFILE ".cargo\\bin"' in body
+    assert r'$llvmBinDir = "C:\LLVM\bin"' in body
 
 
 def test_enabled_writes_the_block_and_deploys_the_link(tmp_path):

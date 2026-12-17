@@ -37,7 +37,7 @@ Not for interactive dev use:
 Blocked tools are overridden as shell functions that intercept toward devShell: `$DIRENV_DIR` → devShell → alternative bundle → error. Educational blocks (`npm`/`npx`/`node`/`corepack`, `pip`/`pip3`, `python`/`python3`) ban outright.
 
 - POSIX zsh: one-line wrappers in `src/scripts/shell/init.zsh` delegate to `nucleus utils shell zsh-run-command` in `src/nucleus_utils/shell_startup.py`.
-- PowerShell: `src/scripts/shell/profile.ps1.in` (shared, consumed by `pwsh.nix` on POSIX and `Sync-ShellProfile.ps1` on Windows).
+- PowerShell: `src/scripts/shell/profile.ps1.in` (shared, consumed by `pwsh.nix` on POSIX and `src/nucleus_windows/shell_profile.py` on Windows).
 
 `DIRENV_DIR` pass-through is required in every blocking function. Not blocked: `cargo-binstall`, `cargo-cache`, `rustup`, `ruff`, `ty`.
 
