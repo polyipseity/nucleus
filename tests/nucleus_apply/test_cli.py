@@ -12,8 +12,8 @@ from nucleus_apply import cli, history
 """Public API of this test module (empty)."""
 __all__ = ()
 
-"""The usage text the shell printed, which must not change."""
-_SHELL_USAGE = """Usage: apply.sh [subcommand] [options]
+"""The usage text ``nucleus apply --help`` prints."""
+_USAGE = """Usage: nucleus apply [subcommand] [options]
 
 Subcommands:
   apply                     Apply the Nix configuration (default).
@@ -63,9 +63,9 @@ def _invocation(*args: str) -> Invocation:
 
 
 def test_help_prints_the_caller_facing_text(capsys: pytest.CaptureFixture[str]) -> None:
-    """``--help`` prints the shell's usage text byte for byte and exits 0."""
+    """``--help`` prints the usage text byte for byte and exits 0."""
     assert cli.main(_invocation("--help")) == 0
-    assert capsys.readouterr().out == _SHELL_USAGE
+    assert capsys.readouterr().out == _USAGE
 
 
 def test_help_text_is_the_module_constant(capsys: pytest.CaptureFixture[str]) -> None:
@@ -87,9 +87,9 @@ def test_subcommand_help_matches_the_apply_help(
 ) -> None:
     """``status --help`` and ``health-check --help`` print the same usage text."""
     assert cli.main(_invocation("status", "--help")) == 0
-    assert capsys.readouterr().out == _SHELL_USAGE
+    assert capsys.readouterr().out == _USAGE
     assert cli.main(_invocation("health-check", "--help")) == 0
-    assert capsys.readouterr().out == _SHELL_USAGE
+    assert capsys.readouterr().out == _USAGE
 
 
 @pytest.mark.parametrize("name", sorted(COMMAND_FLAGS["apply"] - {"help"}))

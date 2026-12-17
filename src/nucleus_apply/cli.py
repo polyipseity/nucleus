@@ -44,8 +44,8 @@ __all__ = ("main",)
 """The label every line this command writes carries."""
 _COMMAND = "apply"
 
-"""The usage text, byte-identical to the text the shell entry point printed."""
-_USAGE = """Usage: apply.sh [subcommand] [options]
+"""The usage text ``nucleus apply --help`` prints."""
+_USAGE = """Usage: nucleus apply [subcommand] [options]
 
 Subcommands:
   apply                     Apply the Nix configuration (default).

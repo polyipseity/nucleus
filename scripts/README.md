@@ -2,17 +2,18 @@
 
 This directory is nearly empty by design. Every user-facing `nucleus-*` command is a
 Python package under `src/`, and the flake builds it as `nucleus-<name>`. What remains
-here is the bootstrap pair, `apply.sh`, the payload bootstrap needs before a checkout
-can run Python, two analyzer settings files, and the pre-commit hook helper.
+here is the bootstrap pair, the payload bootstrap needs before a checkout can run
+Python, two analyzer settings files, and the pre-commit hook helper. `apply.py` is the
+Python launcher for the live checkout; it runs `nucleus apply` through locked uv.
 
 ## What is here
 
-| File | Why it is not Python |
-|------|----------------------|
+| File | Why it is here |
+|------|----------------|
 | `bootstrap.sh` | Bootstraps a machine that has no Nix and no managed interpreter yet. |
 | `bootstrap.ps1` | The Windows twin of `bootstrap.sh`. |
 | `bootstrap.env` | Tool version pins read by `src/nucleus_bootstrap/`. A data file, not an entry point. |
-| `apply.sh` | The POSIX entry point `nucleus-apply` wraps. |
+| `apply.py` | The Python launcher for the live checkout that runs `nucleus apply` through locked uv. |
 | `check-PSScriptAnalyzerSettings.psd1` | Settings consumed by `nucleus check pwsh`. |
 | `test-PSScriptAnalyzerSettings.psd1` | Settings consumed by the test runner's lint step. |
 | `prek-hooks.py` | Pre-commit hook helper. |
