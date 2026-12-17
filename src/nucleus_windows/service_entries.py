@@ -27,6 +27,8 @@ from nucleus.core import (
     user_overlay,
 )
 from nucleus.core.jsonio import JSON
+from nucleus.dsc import apply as dsc_apply
+from nucleus.dsc import convert as dsc_convert
 from nucleus_integrations import autostart, menu_bar
 from nucleus_svc import health_records
 from nucleus_windows import (
@@ -65,6 +67,7 @@ from nucleus_windows import (
     setup_uv,
     shell_profile,
     small,
+    steamcmd,
     superpowers,
     symlink_manifest,
     system_keys,
@@ -77,8 +80,6 @@ from nucleus_windows import (
     user_state,
     wallpapers,
     watchdog,
-    winget_configuration,
-    winget_dsc,
 )
 from nucleus_windows.editors import (
     cursor_manifest,
@@ -445,7 +446,7 @@ def steamcmd_main(argv: Sequence[str]) -> int:
     if parsed is None:
         return 2
     users = tuple(_steam_user(raw) for raw in _repeated(argv, "--user"))
-    winget_configuration.provision_steamcmd(
+    steamcmd.provision_steamcmd(
         users,
         Path(parsed["--repo-root"]),
         enabled=_flag(parsed["--enabled"]),
@@ -455,7 +456,7 @@ def steamcmd_main(argv: Sequence[str]) -> int:
     return 0
 
 
-def _steam_user(raw: str) -> winget_configuration.SteamCmdUser:
+def _steam_user(raw: str) -> steamcmd.SteamCmdUser:
     """Parse one ``name=home`` pair into the record the provisioner takes.
 
     Raises:
@@ -464,7 +465,7 @@ def _steam_user(raw: str) -> winget_configuration.SteamCmdUser:
     name, separator, home = raw.partition("=")
     if not separator:
         raise ValueError(f"--user expects name=home, got {raw!r}")
-    return winget_configuration.SteamCmdUser(username=name, home=Path(home))
+    return steamcmd.SteamCmdUser(username=name, home=Path(home))
 
 
 def _repeated(argv: Sequence[str], name: str) -> tuple[str, ...]:
@@ -494,7 +495,7 @@ def winget_configuration_main(argv: Sequence[str]) -> int:
     )
     if parsed is None:
         return 2
-    winget_configuration.winget_configuration(
+    dsc_apply.apply_configuration(
         Path(parsed["--config-path"]),
         wallpaper_path=parsed["--wallpaper-path"],
         existing_wallpaper=parsed["--existing-wallpaper"],
@@ -696,7 +697,7 @@ def winget_dsc_main(argv: Sequence[str]) -> int:
     # WHY the repeatable read: the apply passes one flag per enabled package, and
     # `_parse` keeps only the last value of a flag it sees twice.
     enabled = _repeated(argv, "--enabled-packages")
-    winget_dsc.convert(
+    dsc_convert.convert(
         Path(parsed["--config-path"]),
         Path(parsed["--lockfile-path"]),
         Path(parsed["--output-path"]),

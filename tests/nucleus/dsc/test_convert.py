@@ -4,8 +4,7 @@ import pathlib
 
 import pytest
 
-from nucleus.dsc import document
-from nucleus_windows import winget_dsc
+from nucleus.dsc import convert, document
 
 """Public API of this module."""
 __all__: tuple[str, ...] = ()
@@ -64,8 +63,8 @@ resources:
       id: Anysphere.Cursor
 """
 
-"""The repository root, two directories above this test module."""
-_ROOT = pathlib.Path(__file__).resolve().parents[2]
+"""The repository root, three directories above this test module."""
+_ROOT = pathlib.Path(__file__).resolve().parents[3]
 
 """The shipped v3 fixture the converter is exercised against."""
 _FIXTURE = (
@@ -93,7 +92,7 @@ def _check(
     if lockfile is not None:
         lock.write_text(lockfile)
     output = tmp_path / "out.yml"
-    winget_dsc.convert(config, lock, output, enabled)
+    convert.convert(config, lock, output, enabled)
     return output.read_text().splitlines()
 
 
@@ -182,7 +181,7 @@ def test_no_filter_keeps_every_package(tmp_path: pathlib.Path) -> None:
 def test_a_missing_config_is_an_error(tmp_path: pathlib.Path) -> None:
     """There is nothing to merge into, and that is reported."""
     with pytest.raises(FileNotFoundError, match="source DSC not found at"):
-        winget_dsc.convert(
+        convert.convert(
             tmp_path / "absent.yml", tmp_path / "lock.json", tmp_path / "out.yml"
         )
 

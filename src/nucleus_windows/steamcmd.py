@@ -1,14 +1,10 @@
-"""Apply a DSC v3 document and provision SteamCMD where RimSort expects it.
+"""Provision SteamCMD where RimSort expects it.
 
-The document may carry a wallpaper token, which is replaced in a temporary copy
-so the source on disk stays untouched. SteamCMD's location comes from the
-merged RimSort settings, because RimSort looks for the executable at that exact
-path rather than searching the path.
+SteamCMD's location comes from the merged RimSort settings, because RimSort
+looks for the executable at that exact path rather than searching the path.
 """
 
-import os
 import sys
-import tempfile
 import urllib.request
 import zipfile
 from collections.abc import Mapping, Sequence
@@ -19,26 +15,15 @@ from typing import cast
 from nucleus.core import jsonio, output, user_overlay
 from nucleus.core.jsonio import JSON
 from nucleus.core.output import Level
-from nucleus.dsc import document, engine
 
 """Public API of this module."""
-__all__ = ("DscError", "SteamCmdUser", "provision_steamcmd", "winget_configuration")
-
-"""The token a DSC file carries where the wallpaper belongs."""
-_WALLPAPER_TOKEN = "__NUCLEUS_ACTIVE_WALLPAPER__"
+__all__ = ("SteamCmdUser", "fetch_steamcmd", "provision_steamcmd")
 
 """Valve's SteamCMD archive."""
 _STEAMCMD_URL = "https://steamcdn-a.akamaihd.net/client/installer/steamcmd.zip"
 
-"""The command name the DSC step reports under."""
-_DSC_COMMAND = "dsc"
-
 """The command name the SteamCMD step reports under."""
 _STEAMCMD_COMMAND = "steamcmd"
-
-
-class DscError(RuntimeError):
-    """A DSC document apply could not complete."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -50,56 +35,6 @@ class SteamCmdUser:
 
     home: Path
     """That user's home directory, which ``~`` expands to."""
-
-
-def winget_configuration(
-    config_path: Path,
-    *,
-    wallpaper_path: str = "",
-    existing_wallpaper: str = "",
-    temp_dir: Path | None = None,
-    fallback_wallpaper: Path | None = None,
-    run: bool = True,
-) -> Path:
-    """Apply ``config_path``, returning the file the DSC engine was handed.
-
-    The wallpaper resolves as the given path, then the registry value, then the
-    pictures directory. ``run`` false performs the substitution and returns the
-    copy without invoking the engine, which is how the copy is inspected off
-    Windows.
-    """
-    if not config_path.is_file():
-        raise FileNotFoundError(f"WinGet DSC configuration not found: {config_path}")
-    content = config_path.read_text()
-    resolved = config_path
-    if _WALLPAPER_TOKEN in content:
-        effective = (
-            wallpaper_path
-            or existing_wallpaper
-            or str(fallback_wallpaper or Path.home() / "Pictures" / "wallpapers")
-        )
-        # WHY a temporary copy rather than an edit: the DSC file is tracked, so
-        # applying must not dirty the working tree.
-        descriptor, name = tempfile.mkstemp(
-            prefix="winget-config-", suffix=".yml", dir=temp_dir
-        )
-        # WHY close first: the descriptor ``mkstemp`` returns owns the file, and
-        # writing through the path keeps this one call rather than two.
-        os.close(descriptor)
-        Path(name).write_text(content.replace(_WALLPAPER_TOKEN, effective))
-        resolved = Path(name)
-    _report(_DSC_COMMAND, f"Applying DSC v3 document: {resolved}")
-    try:
-        document.load(resolved)
-    except document.DocumentError as error:
-        raise DscError(f"DSC document invalid for '{config_path}': {error}") from error
-    if not run:
-        return resolved
-    try:
-        engine.run_config(engine.Verb.SET, resolved)
-    except engine.DscEngineError as error:
-        raise DscError(f"DSC apply failed for '{config_path}': {error}") from error
-    return resolved
 
 
 def provision_steamcmd(
