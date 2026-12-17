@@ -16,7 +16,7 @@ Desktop and UI work reduces persistent chrome where keyboard workflows cover it 
 
 POSIX-shared behavior belongs in `src/modules/*.nix`. Windows prefers a DSC resource, otherwise `src/platforms/Windows/modules/*.ps1`, with apply orchestration only in `src/nucleus_windows/apply.py`. Imperative Windows parity needs both config and cleanup paths, or disabling leaves state behind.
 
-A host-specific script needs genuinely host-specific behavior. Merge macOS and NixOS twins with `builtins.replaceStrings` or `case "$(uname)"`, not prefixes. Configs with native extension points (direnv `lib/*.sh`) use the host `lib/` convention from `app-config-policy.instructions.md`.
+A host-specific script needs genuinely host-specific behavior. Merge macOS and NixOS twins with `builtins.replaceStrings` or `case "$(uname)"`, not prefixes. Configs with native extension points use the host `lib/` convention from `app-config-policy.instructions.md`.
 
 ### Windows imperative recovery
 

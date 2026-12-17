@@ -30,7 +30,7 @@ Nucleus-owned scripts only, reading config through `$NUCLEUS_REPO_ROOT`.
 
 ## Host-specific lib/
 
-`src/modules/configs/<name>/lib/` holds overrides an app auto-loads (direnv `lib/*.sh`). The base config stays valid on all hosts; an override deploys only where it applies, documented in the lib header and deployment module. Example: `src/users/default/direnv/lib/apple-sdk-override.sh`, a macOS `_nix()` override deployed by `shell/default.nix`; Windows gets only base `direnvrc`.
+`src/modules/configs/<name>/lib/` holds overrides an app auto-loads. The base config stays valid on all hosts; an override deploys only where it applies, documented in the lib header and deployment module. When the override is host-neutral, keep it in the base config: `src/users/default/direnv/direnvrc` defines the `_nix()` hook that pipes `nix print-dev-env` through `nucleus utils shell filter-nix-dev-env`.
 
 ## Per-user overrides
 

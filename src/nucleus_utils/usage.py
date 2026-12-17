@@ -83,7 +83,7 @@ Subcommands:
               Materialize and verify the current user's SOPS secret payloads. Run `nucleus utils secrets --help` for verbs.
 
   shell <verb> [args...]
-              The answers a POSIX script cannot compute itself. Run `nucleus utils shell --help` for verbs.
+              Facts and filters a POSIX script takes from this command. Run `nucleus utils shell --help` for verbs.
 
   skills <verb> [args...]
               Converge the fetched skills the ClawHub manifest lists. Run `nucleus utils skills --help` for verbs.
@@ -565,15 +565,19 @@ Verbs:
 """The POSIX-script verbs: the facts a script asks this command for."""
 SHELL = """usage: nucleus utils shell <verb> [args...]
 
-The answers a POSIX shell script cannot compute from inside itself, so no script
-carries a second copy of them. Every line is written under the label the calling
-script exported as NUCLEUS_OUTPUT_LABEL, or under this command's own name when a
-person runs it by hand.
+Facts and filters a POSIX shell script takes from this command instead of
+carrying a second copy. F1 lines are written under the label the calling script
+exported as NUCLEUS_OUTPUT_LABEL, or under this command's own name when a person
+runs it by hand.
 
 Verbs:
   command-label <script-path>
               Print the F1 label a script path implies: its basename without the
               .sh suffix and without the nucleus- command prefix.
+
+  filter-nix-dev-env
+              Read nix print-dev-env output from stdin and write it out without
+              the DEVELOPER_DIR, SDKROOT, or NIX_APPLE_SDK_VERSION lines.
 
   print-usage <name> [<options>] [<detail>]
               Print "usage: <name> <options>" and, when <detail> is given, that

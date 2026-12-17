@@ -171,24 +171,16 @@ in
       "${overlay.toRepoRelPath (overlay.selectFile "nextest" "config.toml")}" \
   '';
 
-  # WHY the lib/ override: apple-sdk's setup-hook exports DEVELOPER_DIR, SDKROOT
-  # and NIX_APPLE_SDK_VERSION into the set direnv manages and strips on leave,
-  # breaking xcrun. Filtering them out of print-dev-env keeps them out of that
-  # set. direnv sources lib/*.sh before direnvrc, so the override runs before
-  # use_flake sets _nix_direnv_nix.
+  # WHY the hook: apple-sdk's setup-hook exports DEVELOPER_DIR, SDKROOT, and
+  # NIX_APPLE_SDK_VERSION into the set direnv manages and strips on leave,
+  # breaking xcrun. direnv loads lib/*.sh before direnvrc, so the _nix hook in
+  # direnvrc replaces nix-direnv's and pipes print-dev-env through the Python
+  # filter `nucleus utils shell filter-nix-dev-env`, keeping those lines out.
   # check-suppress:config-method: method 1 (writable symlink) -- cross-platform base config.
   home.activation.seedDirenvrc = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
     "${nucleusApps.nucleus-utils}/bin/nucleus-utils" symlinks seed-writable \
       "${config.home.homeDirectory}/.config/direnv/direnvrc" \
       "${overlay.toRepoRelPath (overlay.selectFile "direnv" "direnvrc")}" \
-  '';
-
-  # WHY POSIX only: Windows deploys the base direnvrc without this override.
-  # check-suppress:config-method: method 1 (writable symlink) -- POSIX-only; Windows deploys only the base config.
-  home.activation.seedDirenvAppleSdkOverride = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-    "${nucleusApps.nucleus-utils}/bin/nucleus-utils" symlinks seed-writable \
-      "${config.home.homeDirectory}/.config/direnv/lib/apple-sdk-override.sh" \
-      "${overlay.toRepoRelPath (overlay.selectFile "direnv" "lib/apple-sdk-override.sh")}" \
   '';
 
   # Exact pinning and supply-chain hardening. Sources:

@@ -1,10 +1,10 @@
-"""``shell``: the answers a POSIX script cannot compute from inside itself.
+"""``shell``: what POSIX scripts delegate to Python instead of reimplementing.
 
-Each verb answers one question a POSIX script cannot compute from inside itself.
-The scripts need those answers, and a subprocess is the only boundary that keeps
-one implementation of each: a script asks this command instead of carrying a
-second copy of the checkout resolution, the USER root, the label derivation, the
-usage block, the presence probe, or the eval-cache repair.
+Each verb is one job a POSIX script should not carry a second implementation of:
+the checkout resolution, the USER root, the label derivation, the usage block, the
+presence probe, the eval-cache repair, or the Apple SDK line filter on
+``nix print-dev-env`` output. A subprocess is the only boundary that keeps one
+implementation of each.
 
 WHY the label comes from the caller: a subprocess cannot see the script that ran
 it, so the script exports ``NUCLEUS_OUTPUT_LABEL`` and every line this command
@@ -13,6 +13,7 @@ command's own name, which is then the truth.
 """
 
 import os
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -23,13 +24,41 @@ from nucleus_utils import usage
 from nucleus_utils.console import error
 
 """Public API of this module."""
-__all__ = ("run",)
+__all__ = ("filter_nix_dev_env", "run")
+
+"""A line ``nix print-dev-env`` emits for one of the Apple SDK variables.
+
+ref: allow-and-deny-lists.instructions.md#C3 -- Nix env debug output suppression
+"""
+_APPLE_SDK_VARIABLE_LINE = re.compile(
+    r"^(DEVELOPER_DIR=|SDKROOT=|NIX_APPLE_SDK_VERSION=)"
+    r"|^export (DEVELOPER_DIR|SDKROOT|NIX_APPLE_SDK_VERSION)$"
+    r"|^unset (DEVELOPER_DIR|SDKROOT|NIX_APPLE_SDK_VERSION)$"
+)
 
 """The variable a calling script exports to name itself on every line."""
 _LABEL_VARIABLE = "NUCLEUS_OUTPUT_LABEL"
 
 """The label this command writes under when no script named itself."""
 _OWN_LABEL = "utils"
+
+
+def filter_nix_dev_env(text: str) -> str:
+    """Return ``nix print-dev-env`` output with the Apple SDK lines removed.
+
+    A line that assigns, exports, or unsets ``DEVELOPER_DIR``, ``SDKROOT``, or
+    ``NIX_APPLE_SDK_VERSION`` is dropped. Every other character passes through
+    unchanged, including Unicode text and the input's line endings.
+    """
+    # WHY split on "\n" only: grep and nix print-dev-env break lines there, so
+    # Unicode line separators and CR characters stay part of their line.
+    lines = text.split("\n")
+    last = len(lines) - 1
+    return "".join(
+        f"{line}\n" if index < last else line
+        for index, line in enumerate(lines)
+        if _APPLE_SDK_VARIABLE_LINE.match(line) is None
+    )
 
 
 def run(args: tuple[str, ...]) -> int:
@@ -41,6 +70,8 @@ def run(args: tuple[str, ...]) -> int:
     match verb:
         case "command-label":
             return _command_label(rest)
+        case "filter-nix-dev-env":
+            return _filter_nix_dev_env(rest)
         case "print-usage":
             return _print_usage(rest)
         case "repo-root":
@@ -61,6 +92,20 @@ def _command_label(args: tuple[str, ...]) -> int:
     if len(args) != 1:
         return _refuse()
     sys.stdout.write(f"{output.command_label(args[0])}\n")
+    return 0
+
+
+def _filter_nix_dev_env(args: tuple[str, ...]) -> int:
+    """Filter ``nix print-dev-env`` output on stdin and write it to stdout."""
+    if args:
+        return _refuse()
+    # WHY bytes and surrogateescape: the pipeline is byte-oriented and runs in
+    # locales that may not decode every byte; text streams would also translate
+    # newlines on Windows and in universal-newline mode.
+    raw = sys.stdin.buffer.read()
+    text = raw.decode("utf-8", errors="surrogateescape")
+    filtered = filter_nix_dev_env(text)
+    sys.stdout.buffer.write(filtered.encode("utf-8", errors="surrogateescape"))
     return 0
 
 
