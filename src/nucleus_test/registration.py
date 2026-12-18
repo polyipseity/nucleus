@@ -3,9 +3,9 @@
 ``nucleus test`` names a step by its stable id, so each record carries one and
 ``--list-steps``, ``--only-steps``, and ``--verbose=<ids>`` all select by it. A
 test step may also declare a timeout multiplier, the external tools its body
-starts, and a prepare hook. The context carries the run state a shell step
-received in ``STEP_CTX``; ``nucleus test`` takes no positional paths, so a
-whole-tree run is the only scope this command knows.
+starts, and a prepare hook. The context carries the run state each step body
+reads; ``nucleus test`` takes no positional paths, so a whole-tree run is the
+only scope this command knows.
 """
 
 import os
@@ -36,13 +36,12 @@ class RunContext:
     """Everything one test run hands a step: its number, inputs, and deadline.
 
     ``number`` is the step's two-digit position, which prefixes its header and
-    its ``[step NN]`` marker. ``wave`` is the run's scratch directory, where the
-    shell steps kept their shared result files, and ``nix_config`` is the
-    prepared ``NIX_CONFIG`` every nix child receives. ``quiet`` is the caller's
-    ``--quiet``. ``nix_files`` is the prepared list of ``tests/**/*.nix`` a
-    whole-tree run evaluates, built once per run. ``deadline`` is the
-    ``time.monotonic()`` instant the step must finish by, or ``None`` when the
-    run set no limit.
+    its ``[step NN]`` marker. ``wave`` is the run's scratch directory shared by
+    steps, and ``nix_config`` is the prepared ``NIX_CONFIG`` every nix child
+    receives. ``quiet`` is the caller's ``--quiet``. ``nix_files`` is the
+    prepared list of ``tests/**/*.nix`` a whole-tree run evaluates, built once
+    per run. ``deadline`` is the ``time.monotonic()`` instant the step must
+    finish by, or ``None`` when the run set no limit.
     """
 
     number: int
@@ -56,9 +55,9 @@ class RunContext:
     def environment(self) -> dict[str, str]:
         """Return this process's environment with the run's root and Nix config set.
 
-        A child the step starts reads the checkout from ``NUCLEUS_REPO_ROOT``,
-        exactly as the shell step's child did, because the suite it runs may
-        live in a store snapshot while the tree to test lives elsewhere.
+        ``NUCLEUS_REPO_ROOT`` and ``NIX_CONFIG`` are set so a child the step
+        starts reads the checkout even from a store snapshot while the tree to
+        test lives elsewhere.
         """
         environment = dict(os.environ)
         environment["NUCLEUS_REPO_ROOT"] = str(self.repo_root)

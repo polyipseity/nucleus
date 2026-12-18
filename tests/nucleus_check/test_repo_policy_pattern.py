@@ -326,21 +326,6 @@ def test_logging_format_reports_ansi_tput_and_echo_dash_e(tmp_path: Path) -> Non
     ]
 
 
-def test_logging_format_skips_an_allowlisted_colour_helper(tmp_path: Path) -> None:
-    """The helper that owns the escape sequences may spell them out."""
-    _write(
-        tmp_path,
-        "tests/scripts/test-lib.sh",
-        "if [ -n \"${NO_COLOR-}\" ]; then :; fi\nprintf '\\033[31m'\n",
-    )
-
-    scanned = repo_policy_pattern._logging_format(
-        _tree(tmp_path), True, ("tests/scripts/test-lib.sh",)
-    )
-
-    assert scanned.report.findings == ()
-
-
 def test_logging_format_reports_powershell_escape_literals(tmp_path: Path) -> None:
     """A PowerShell script's raw escape literals are reported too."""
     _write(

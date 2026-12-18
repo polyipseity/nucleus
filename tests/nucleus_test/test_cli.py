@@ -83,7 +83,7 @@ def test_unknown_step_id_names_the_known_ones(
 def test_malformed_timeout_exits_two(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A non-numeric ``NUCLEUS_STEP_TIMEOUT`` keeps the shell runner's exit 2."""
+    """A non-numeric ``NUCLEUS_STEP_TIMEOUT`` exits 2."""
     monkeypatch.setenv("NUCLEUS_STEP_TIMEOUT", "soon")
     assert cli.main(_invocation()) == 2
     assert capsys.readouterr().err == (
@@ -101,7 +101,7 @@ def test_timeout_reads_whole_seconds(
 
 
 def test_timeout_defaults_when_unset(monkeypatch: pytest.MonkeyPatch) -> None:
-    """An unset variable keeps the shell runner's 600-second base."""
+    """An unset variable defaults to the 600-second base."""
     monkeypatch.delenv("NUCLEUS_STEP_TIMEOUT", raising=False)
     assert cli._timeout() == cli._DEFAULT_TIMEOUT
 

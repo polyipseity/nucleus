@@ -1129,20 +1129,18 @@
               pkgs.findutils
               pkgs.git
               pkgs.jq
-              # WHY: the pytest step and the POSIX suites' Python probes run through uv.
+              # WHY: the pytest step and the script test helpers run through uv.
               pkgs.uv
               # WHY: the suites run scripts that print through this command.
               nucleusUtils
               pkgs.powershell
-              pkgs.ripgrep
               # WHY: the system-config-eval step generates a throwaway age key
               # for CI and decrypts host sops secrets through this runner.
               pkgs.age
               pkgs.sops
-              # WHY: the runner image ships no zsh, and two suites need it.
+              # WHY: the test_gen_completions pytest runs zsh to generate and
+              # syntax-check completions.
               pkgs.zsh
-              # WHY: android-config-tests needs zip, which Ubuntu does not ship.
-              pkgs.zip
               (import ./modules/lib/python-env.nix { inherit pkgs; })
               treefmtWrapper
             ];

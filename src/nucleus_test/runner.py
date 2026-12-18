@@ -65,7 +65,7 @@ _POLICY = Policy(
     scale_timeout=True,
 )
 
-"""The directory holding the Nix test files the shell's A6 exclusion skips."""
+"""The directory holding the candidate Nix test files."""
 _NIX_TEST_DIRECTORY = "tests"
 
 """The helper library beside the test files, which is not itself a test file.
@@ -80,18 +80,17 @@ _NIX_TEST_LIBRARY = "lib.nix"
 WHY ``yaml`` alone: the suites that need ``jsonschema``, ``nltk``, and
 ``textstat`` run the ``writing-lint`` skill, which declares them in its own PEP 723
 header and reaches them through ``uv run --script``. They are not dependencies of
-this project, so probing this interpreter for them rejected every run while their
-absence was harmless.
+this project, so probing this interpreter for them would reject every run
+although the skill fetches its own dependencies.
 """
 _REQUIRED_MODULES = ("yaml",)
 
 """The interpreter that runs the steps, which is the one probing for modules.
 
 WHY ``sys.executable`` and not a PATH ``python3``: a PATH lookup finds whatever
-interpreter the caller's shell resolves, which is not the managed environment the
-rest of the run uses. Probing it reported missing modules that the real
-interpreter had, and a bare ``python3`` outside the environment reported them
-missing for a different reason. The runner runs under the managed interpreter, so
+interpreter the caller's environment puts first, which is not the managed
+environment the rest of the run uses, so probing it can report modules missing
+that the real interpreter has. The runner runs under the managed interpreter, so
 that is the one to ask.
 """
 _PYTHON = sys.executable
@@ -133,13 +132,11 @@ def preflight(
 ) -> None:
     """Fail the run once, up front, when a tool an in-scope step needs is missing.
 
-    ``preflight_check`` required the whole tool set before dispatch rather than
-    discovering a gap inside one suite, and this keeps that property: the run is
-    refused before the first step starts. What changed is the set: it is the
-    tools the steps this run will actually start declare, so a step a
-    prerequisite skips on this host contributes nothing, and a tool only an
-    out-of-scope step names is not demanded here. ``git`` is required in
-    addition on every host, because the prepared file list reads it.
+    The run is refused before the first step starts. The tool set is the tools
+    the steps this run will actually start declare, so a step a prerequisite
+    skips on this host contributes nothing, and a tool only an out-of-scope step
+    names is not demanded here. ``git`` is required in addition on every host,
+    because the prepared file list reads it.
     """
     for tool in (*_required_tools(steps, chosen, explicit=explicit), "git"):
         if shutil.which(tool) is None:
@@ -255,7 +252,7 @@ def dispatch(
     A step whose mode or prerequisite does not suit the run is skipped with the
     reason in its header and a dash row, and every such header is printed before
     the first step starts. An explicitly selected step runs whatever its mode:
-    the shell checked ``--only-steps`` before the mode.
+    ``--only-steps`` takes precedence over the mode.
     """
 
     def run_one(
@@ -286,8 +283,7 @@ def _replay(
     """Return the rule that decides which captures the summary carries.
 
     A step's output is replayed when the caller asked to stream its id, when it
-    failed, and when it passed having found nothing in scope, which is
-    ``aggregate_results``' own three rules.
+    failed, and when it passed having found nothing in scope.
     """
 
     def replay(outcome: Outcome[RunContext], capture: Capture) -> bool:
@@ -326,5 +322,5 @@ def _tree(repo_root: Path) -> Tree:
 
 
 def _byte_order(path: str) -> bytes:
-    """Return the key that sorts ``path`` in the C locale, as ``LC_ALL=C sort`` did."""
+    """Return the key that sorts ``path`` in the C locale's byte order."""
     return path.encode()

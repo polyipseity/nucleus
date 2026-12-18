@@ -454,17 +454,6 @@ _LOGGING_ECHO = re.compile(r"(^|[^A-Za-z0-9_])echo[ \t]+-e([^A-Za-z0-9_]|$)")
 """A backtick-e escape that ends its token."""
 _LOGGING_BACKTICK = re.compile(r"`e([^A-Za-z0-9_]|$)")
 
-"""The helpers, their tests, and the sanitizer that may emit raw escapes.
-
-The scan reads shell and PowerShell sources only, so the Python colour owner
-never reaches this list; ``_logging_self_checks`` guards it instead.
-"""
-_LOGGING_ALLOWED = re.compile(
-    r"(^|/)(lib|test-lib)\.(sh|ps1)$"
-    r"|(^|/)Invoke-LogManagement\.ps1$"
-    r"|(^|/)log-management\.Tests\.ps1$"
-)
-
 """The Python helper that must reference ``NO_COLOR``."""
 _PYTHON_COLOR_HELPER = "src/nucleus/core/output.py"
 
@@ -480,7 +469,7 @@ def _logging_format(tree: Tree, has_args: bool, paths: tuple[str, ...]) -> _Scan
         )
     findings: list[Finding] = []
     for path in files:
-        if not _readable(tree, path) or _LOGGING_ALLOWED.search(path):
+        if not _readable(tree, path):
             continue
         for number, line in enumerate(tree.lines(path), start=1):
             for message in _logging_messages(path, line):

@@ -1,18 +1,15 @@
 """Step 04: the host configuration evaluates, and its graph is dry-run.
 
 The dry run inspects the derivation graph without building any closure, so the
-step finishes in minutes rather than the hours a cold closure build took. Each
-host target is evaluated and dry-run on its own, because a single call carrying
-both could not name the target it stalled on.
+step finishes in minutes. Each host target is evaluated and dry-run on its own,
+because a single call carrying both could not name the target it stalled on.
 
-Two pieces of the shell step survive in shape rather than in code. The machine
-age key must exist before dispatch, so the CI provisioning runs as this step's
-prepare hook instead of at a sourced file's top level: a throwaway key and a
-placeholder secret under ``$TMPDIR`` are what let CI, which has no host key,
-evaluate the configuration at all. And the secret material is verified before
-the evaluation, because a secret wired into ``sops.nix`` but absent from the
-encrypted files is a repository inconsistency the evaluation cannot recover
-from.
+The machine age key must exist before dispatch, so the CI provisioning runs as
+this step's prepare hook: a throwaway key and a placeholder secret under
+``$TMPDIR`` let CI, which has no host key, evaluate the configuration at all.
+The secret material is verified before the evaluation, because a secret wired
+into ``sops.nix`` but absent from the encrypted files is a repository
+inconsistency the evaluation cannot recover from.
 """
 
 import os
@@ -40,9 +37,8 @@ _NUMBER = 4
 _NAME = "System config eval and dry-run"
 
 """WHY 2.0: the dry run inspects the graph without building closures, and a cold
-eval-cache miss on this host already exceeded 120 s, so the 600 s base would be
-tight on CI. The multiplier leaves headroom without approaching the old
-3600 s build ceiling."""
+eval-cache miss on this host already exceeded 120 s, so the 600 s base is tight
+on CI. The multiplier leaves headroom for a cold eval-cache miss."""
 _MULTIPLIER = 2.0
 
 """The environment variable that moves the host ``sops.nix`` the check reads."""
