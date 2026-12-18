@@ -1,7 +1,7 @@
 ---
 description: "Use when implementing or modifying the check and test step-runner framework."
 name: "Step-Runner Framework"
-applyTo: "src/nucleus/core/steps/**, src/nucleus_check/**, src/nucleus_test/**, tests/scripts/**"
+applyTo: "src/nucleus/core/steps/**, src/nucleus_check/**, src/nucleus_test/**, tests/nucleus/core/steps/**, tests/nucleus_check/**, tests/nucleus_test/**"
 ---
 
 # Step-runner framework

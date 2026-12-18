@@ -74,7 +74,7 @@ def _stub(directory: Path, name: str, body: str) -> Path:
 
 
 def _fixture(tmp_path: Path) -> dict[str, Path]:
-    """Build the fixture tree the shell suite used, keyed by its artefact names."""
+    """Build the fixture tree keyed by its artefact names."""
     binary = tmp_path / "bin"
     binary.mkdir()
     _stub(

@@ -1,10 +1,9 @@
 """Pin the Cursor bridges: the three link classes, the suffix map, and the skips.
 
-The shell suite this replaces proved the IDE settings link and the overlay skip
-against a real activation step. The link writing is in-process now, so the cases
-name the three classes it keeps apart: the shared agents bridges, the per-user
-overlay entries, and the IDE settings file that the overlay owns but ``~/.cursor``
-must not receive.
+The link writing runs in process and keeps three classes apart: the shared
+agents bridges, the per-user overlay entries, and the IDE settings file that the
+overlay owns but ``~/.cursor`` must not receive. The cases prove the IDE settings
+link and the overlay skip.
 """
 
 import sys

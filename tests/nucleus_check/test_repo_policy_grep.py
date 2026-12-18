@@ -1,10 +1,9 @@
 """Tests for step 11: the grep-heavy repository policy rules.
 
 Each test builds a ``tmp_path`` tree and drives one sub-check, so the
-repository's own files never decide a result. The regression pins the deleted
-shell test carried are here too: the two-character command, the per-file reset
-of the case state, the embedded awk body, the continuation line, the guest
-script exclusion, and the acceptance rules of the suppression audit.
+repository's own files never decide a result. The regression pins cover the
+two-character command, the per-file reset of the case state, the embedded awk
+body, the continuation line, and the acceptance rules of the suppression audit.
 """
 
 from collections.abc import Mapping

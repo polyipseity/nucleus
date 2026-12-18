@@ -1,7 +1,6 @@
 """Pin the VS Code config convergence: source mapping and the merge copy.
 
-The shell suite this replaces proved the chatLanguageModels merge against a real
-jq. The merge is in-process now, so the cases stay the same: corrupt-file
+The chatLanguageModels merge runs in process. The cases cover corrupt-file
 recovery, a verbatim copy when none exists, name-keyed refresh that keeps
 VS Code-added entries, and refresh of an entry at index 0.
 """

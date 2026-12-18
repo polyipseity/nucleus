@@ -1,17 +1,19 @@
 ---
 description: "Use when changes need test coverage, or authoring a check or test that reads source text."
 name: "Testing Guidelines"
-applyTo: "tests/**, src/hosts/Windows/**/*.yml, src/platforms/Windows/modules/**/*.ps1, src/scripts/tests/**, src/nucleus_check/**, src/nucleus_test/**, .github/workflows/**"
+applyTo: "tests/**, src/hosts/Windows/**/*.yml, src/platforms/Windows/modules/**/*.ps1, src/nucleus_check/**, src/nucleus_test/**, .github/workflows/**"
 ---
 
 # Testing guidelines
 
-Every feature or breaking change needs tests; layout mirrors `src/`. Nix tests and the system config evaluation need Nix, so Windows skips both, and the config evaluation also needs the materialized machine age key. `nucleus check` accumulates every failure and accepts `--fail-fast`; `nucleus test` fails fast by default and accepts `--no-fail-fast`, which CI passes to the test run only.
+Every feature or breaking change needs tests; layout mirrors `src/`. Nix tests and the system config evaluation need Nix, so Windows skips both, and the config evaluation also needs the materialized machine age key. `nucleus check` accumulates every failure and accepts `--fail-fast`; `nucleus test` fails fast by default and accepts `--no-fail-fast`; CI passes `--no-fail-fast` to both the check and test runs.
 
 Nix tests must force evaluation with `builtins.seq (builtins.deepSeq <tests> null)` or `builtins.all`; counting-only tests are green with zero tests run. No test references a real production user; use `tests/fixtures/user-registry/` with `test-user`, `src/users/default/` only for baseline reads, or a selector's `repo_root` argument. `posix-module-imports-tests.nix` catches dropped modules from `src/modules/posix/`.
 
-Assertions must discriminate and be confirmed by breaking the behavior. A text-only check needs all four: no behavioral point, structural match, actionable failure, no duplicate enforcement. A bash suite sources `src/scripts/tests/test-lib.sh` and ends with `finish_tests`, which emits `# nucleus-tally`; the runner fails a suite that sources the library without exactly one tally and exempts one that does not. A PowerShell suite is self-contained: a `*-tests.ps1` under `tests/scripts/`, the only `.ps1` spelling discovery matches. `exit` needs a subprocess, and `& script.ps1` does not set `$LASTEXITCODE`.
+Pytest suites run through `uv run --locked pytest`, the `pytest` test step. `tests/scripts_support.py` holds the shared subprocess and tool helpers (`capture`, `require_tool`, `project_python`, `nucleus_command`); a missing tool fails the test rather than skipping, `pytest.mark.skipif` is for inherently host-specific behavior only with a stated reason, and subprocess assertions inspect exit status and output explicitly.
 
-Windows coverage is narrower than POSIX: step 05 discovers only `*-tests.ps1`, so a bash suite has no Windows run, and a rule that must hold there belongs in a `.ps1` suite or a Python test under `tests/` (CI runs `uv run --locked pytest` on all three hosts).
+CI runs `uv run --locked pytest` on all three hosts. The early CI gate excludes `tests/scripts` because those suites launch provisioned external tools, and the full `nucleus test` run runs them after provisioning. Nix tests and Nix-dependent test steps skip Windows. Windows-only Python behavior needs a platform-gated test under `tests/` or an in-seam fixture.
 
-Validation: `find tests/modules tests/integration tests/hosts -name '*.nix' -exec nix-instantiate --eval {} +`, `cd src && nix flake check`, `nix run ./src#check`, the PowerShell syntax and PSSA check steps, and `uv run --locked nucleus test --only-steps=nix-tests`. Details: `.agents/skills/nucleus-platform/references/testing.md`.
+Assertions must discriminate and be confirmed by breaking the behavior. A text-only check needs all four: no behavioral point, structural match, actionable failure, no duplicate enforcement.
+
+Validation: `uv run --locked pytest`; `env -u VIRTUAL_ENV uv run --locked pytest` when the shell exports a stale `VIRTUAL_ENV`; `uv run --locked nucleus test --only-steps=nix-tests`; `nix run ./src#check`; `nix run ./src#test -- --no-fail-fast`; `uv run --locked nucleus check --no-fail-fast`; `uv run --locked nucleus test --no-fail-fast`; `uv run --locked nucleus check --only-steps=02 --scoped <file.ps1>`; `uv run --locked nucleus test --only-steps=powershell-lint-test`; and `nix-instantiate --eval --strict tests/modules/<file>.nix`. Details: `.agents/skills/nucleus-platform/references/testing.md`.

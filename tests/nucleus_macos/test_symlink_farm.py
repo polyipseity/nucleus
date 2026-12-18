@@ -1,9 +1,9 @@
 """Behaviour of the ``/usr/local/bin`` symlink farm.
 
-Two defects the shell suite guarded still apply: the summary must report the
-farm's state rather than its write count, and a link whose text matches but whose
-store path is gone must be reported as dangling. The farm directory comes from
-the environment, so no test touches the real ``/usr/local/bin``.
+The summary reports the farm's state rather than its write count, and a link
+whose text matches but whose store path is gone is reported as dangling. The
+farm directory comes from the environment, so no test touches the real
+``/usr/local/bin``.
 """
 
 import os
