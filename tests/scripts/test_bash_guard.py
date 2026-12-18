@@ -199,7 +199,6 @@ def test_every_standalone_script_has_a_bash_guard() -> None:
         if (
             rel.startswith("src/scripts/lib/")
             or (rel.startswith("src/scripts/checks/") and rel.endswith("-lib.sh"))
-            or rel == "src/scripts/tests/test-lib.sh"
             or rel == "src/scripts/safe-delete-shim.sh"
         ):
             continue

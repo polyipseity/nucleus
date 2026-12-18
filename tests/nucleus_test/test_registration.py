@@ -72,7 +72,7 @@ def test_the_nix_prerequisite_is_unmet_only_on_a_windows_host(
 
 
 def test_only_the_nix_dependent_steps_skip_on_a_host_without_nix() -> None:
-    """Windows still runs the PowerShell lint and the script suites."""
+    """Windows still runs the PowerShell lint and pytest steps."""
 
     def windows(token: str) -> bool:
         """Answer the prerequisite for a host without Nix."""
@@ -85,5 +85,4 @@ def test_only_the_nix_dependent_steps_skip_on_a_host_without_nix() -> None:
         "powershell-lint-test": None,
         "pytest": None,
         "system-config-eval": "not applicable (requires: nix)",
-        "script-and-framework-tests": None,
     }

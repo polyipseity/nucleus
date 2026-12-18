@@ -258,13 +258,13 @@ def test_no_bundled_shell_script_keeps_env_bash_shebang(sample: _Sample) -> None
     )
 
 
-def test_sample_test_lib_uses_store_bash(sample: _Sample) -> None:
-    """The named sample script starts with the pinned store bash shebang."""
-    script = sample.out / "src/scripts/tests/test-lib.sh"
-    assert script.is_file(), f"sample {script} uses store bash: missing"
-    first = _first_line(script)
+def test_sample_wrapper_uses_store_bash(sample: _Sample) -> None:
+    """The built sample wrapper starts with the pinned store bash shebang."""
+    wrapper = sample.out / "bin" / _SAMPLE_PACKAGE
+    assert wrapper.is_file(), f"sample {wrapper} uses store bash: missing"
+    first = _first_line(wrapper)
     assert re.fullmatch(r"#!/nix/store/.*-bash-.*/bin/bash", first), (
-        f"sample {script} uses store bash: got: {first}"
+        f"sample {wrapper} uses store bash: got: {first}"
     )
 
 

@@ -39,13 +39,6 @@ def test_the_typescript_findings_baseline_is_gone() -> None:
     )
 
 
-def test_test_lib_does_not_require_deno() -> None:
-    """The shell test library does not require deno."""
-    test_lib = REPO_ROOT / "src/scripts/tests/test-lib.sh"
-    text = test_lib.read_text(encoding="utf-8")
-    assert "require_command deno" not in text, "require_command deno is still present"
-
-
 def test_typing_conventions_records_the_dependency_closure_constraint() -> None:
     """The guidance states the real runtime-dependency constraint."""
     guidance = (

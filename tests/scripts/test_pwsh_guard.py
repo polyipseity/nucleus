@@ -16,7 +16,6 @@ _EXEMPT = frozenset(
     {
         "src/scripts/lib/pwsh-guard.ps1",
         "src/scripts/lib/python-handover.ps1",
-        "src/scripts/tests/test-lib.ps1",
     }
 )
 

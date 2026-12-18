@@ -9,9 +9,6 @@ order ``--list-steps`` prints and the order a run dispatches.
 from nucleus_test.checks import nix_tests as nix_tests
 from nucleus_test.checks import powershell_lint as powershell_lint
 from nucleus_test.checks import python_tests as python_tests
-from nucleus_test.checks import (
-    script_and_framework_tests as script_and_framework_tests,
-)
 from nucleus_test.checks import system_config_eval as system_config_eval
 from nucleus_test.registration import registered
 
