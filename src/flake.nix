@@ -1123,7 +1123,7 @@
             '';
             runtimeInputs = [
               pkgs.bash
-              # WHY: pi-context-cap-tests runs bun test over the extension source.
+              # WHY: the Pi extension pytest wrappers run bun test over the extension source.
               pkgs.bun
               pkgs.check-jsonschema
               pkgs.findutils

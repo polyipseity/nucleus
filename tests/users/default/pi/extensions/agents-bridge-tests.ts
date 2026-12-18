@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import agentsBridge, {
   collectInstructionFiles,
   matchesApplyTo,
@@ -24,6 +24,8 @@ interface BridgeFixture {
 
 const createdRoots: string[] = [];
 let originalHome: string | undefined;
+// The drive-path fixture synthesizes a C: path under a POSIX temp root.
+const posixHostTest = test.skipIf(process.platform === "win32");
 
 beforeEach(() => {
   originalHome = process.env.HOME;
@@ -57,8 +59,7 @@ function fixture(
     mkdirSync(dir, { recursive: true });
     for (const [name, contents] of Object.entries(files)) {
       const target = join(dir, name);
-      const slash = target.lastIndexOf("/");
-      if (slash === -1) throw new Error(`unexpected flat path: ${target}`);
+      mkdirSync(dirname(target), { recursive: true });
       writeFileSync(target, contents);
     }
   }
@@ -263,7 +264,7 @@ describe("agents bridge Windows-style paths", () => {
     expect(section).toContain("backslash nix body");
   });
 
-  test("injects a narrow instruction after a drive-prefixed absolute tool path", async () => {
+  posixHostTest("injects a narrow instruction after a drive-prefixed absolute tool path", async () => {
     const root = mkdtempSync(join(tmpdir(), "agents-bridge-win-"));
     createdRoots.push(root);
     const projectDir = join(root, "C:", "repo", ".agents", "instructions");

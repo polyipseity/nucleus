@@ -1,6 +1,7 @@
 """Shared process and environment helpers for script test suites."""
 
 import os
+import re
 import shutil
 import subprocess
 from collections.abc import Mapping, Sequence
@@ -9,9 +10,12 @@ from pathlib import Path
 """Public API of this helper module."""
 __all__ = (
     "REPO_ROOT",
+    "bun_test_suites",
     "capture",
     "environment",
     "isolated_test_environment",
+    "nucleus_command",
+    "nucleus_command_argv",
     "project_python",
     "project_tool",
     "require_tool",
@@ -22,8 +26,22 @@ __all__ = (
 """The repository root, from this file's location."""
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
+"""The pattern that recognizes a non-zero Bun test pass count."""
+_BUN_PASS_COUNT = re.compile(r"(^|[^0-9])[1-9][0-9]* pass", re.MULTILINE)
+
 """The safe-rm configuration fixture the script tests use."""
 _SAFE_RM_CONFIG_FIXTURE = REPO_ROOT / "tests/fixtures/safe-rm/config"
+
+"""The child driver that runs one nucleus command from this checkout."""
+_NUCLEUS_COMMAND_DRIVER = (
+    "import sys\n"
+    "sys.path.insert(0, sys.argv[1])\n"
+    "from importlib import import_module\n"
+    "from nucleus import Invocation\n"
+    "command = sys.argv[2]\n"
+    "raise SystemExit(import_module(f'nucleus_{command}').main("
+    "Invocation(command, tuple(sys.argv[3:]), frozenset(), {})))\n"
+)
 
 
 def require_tool(name: str) -> str:
@@ -123,6 +141,55 @@ def _project_env(env: Mapping[str, str] | None) -> dict[str, str]:
     result = dict(os.environ if env is None else env)
     result.pop("VIRTUAL_ENV", None)
     return result
+
+
+def bun_test_suites(*suites: Path) -> None:
+    """Run Bun test files and require a zero exit with a non-zero pass count."""
+    bun = require_tool("bun")
+    completed = capture((bun, "test", *(str(suite) for suite in suites)), cwd=REPO_ROOT)
+    output = completed.stdout + completed.stderr
+    assert completed.returncode == 0, output
+    assert _BUN_PASS_COUNT.search(output), f"no non-zero pass count in: {output}"
+
+
+def nucleus_command_argv(
+    command: str, arguments: Sequence[str] = ()
+) -> tuple[str, ...]:
+    """Return the locked-uv argv that runs ``command`` from this checkout.
+
+    Callers invoking the argv directly strip ``VIRTUAL_ENV`` themselves.
+    """
+    require_tool("uv")
+    return (
+        "uv",
+        "run",
+        "--locked",
+        "--project",
+        str(REPO_ROOT),
+        "python",
+        "-c",
+        _NUCLEUS_COMMAND_DRIVER,
+        str(REPO_ROOT / "src"),
+        command,
+        *arguments,
+    )
+
+
+def nucleus_command(
+    command: str,
+    arguments: Sequence[str] = (),
+    *,
+    cwd: Path = REPO_ROOT,
+    env: Mapping[str, str] | None = None,
+    input_text: str | None = None,
+) -> subprocess.CompletedProcess[str]:
+    """Run one nucleus command from this checkout and capture its output."""
+    return capture(
+        nucleus_command_argv(command, arguments),
+        cwd=cwd,
+        env=_project_env(env),
+        input_text=input_text,
+    )
 
 
 def project_python(

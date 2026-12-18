@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import sandboxIndicator, {
@@ -243,7 +243,7 @@ describe("readSafeDeleteUnproven", () => {
 	test("reads from NUCLEUS_REPO_ROOT candidate first", () => {
 		const root = mkdtempSync(join(tmpdir(), "sandbox-indicator-"));
 		const path = join(root, "src", "modules", "configs");
-		Bun.spawnSync(["mkdir", "-p", path]);
+		mkdirSync(path, { recursive: true });
 		const registryPath = join(path, "harness-filters.json");
 		writeFileSync(registryPath, JSON.stringify({ filters: [{ id: "safe-delete", settings: { unproven: "ask" } }] }));
 
@@ -253,7 +253,7 @@ describe("readSafeDeleteUnproven", () => {
 	test("falls back to cwd candidate", () => {
 		const cwd = mkdtempSync(join(tmpdir(), "sandbox-indicator-cwd-"));
 		const path = join(cwd, "src", "modules", "configs");
-		Bun.spawnSync(["mkdir", "-p", path]);
+		mkdirSync(path, { recursive: true });
 		writeFileSync(join(path, "harness-filters.json"), JSON.stringify({ filters: [{ id: "safe-delete", settings: { unproven: "deny" } }] }));
 
 		expect(readSafeDeleteUnproven({}, cwd)).toBe("deny");
@@ -274,7 +274,7 @@ describe("readSandboxContextInjectOnChange", () => {
 	test("reads configured boolean value", () => {
 		const home = mkdtempSync(join(tmpdir(), "sandbox-indicator-home-"));
 		const configDir = join(home, ".local", "state", "nucleus");
-		Bun.spawnSync(["mkdir", "-p", configDir]);
+		mkdirSync(configDir, { recursive: true });
 		writeFileSync(
 			join(configDir, "config.json"),
 			JSON.stringify({ "sandbox-context": { "inject-on-change": false } }),
@@ -508,7 +508,9 @@ describe("readSafeDeleteUnproven real registry", () => {
 });
 
 describe("defaultProbeRedirect spawn path", () => {
-	test("runs a fake nucleus-utils harness check-deletion CLI without settings.json", () => {
+	// The fake CLI is a POSIX shebang script found through a colon-separated PATH.
+	const posixHostTest = test.skipIf(process.platform === "win32");
+	posixHostTest("runs a fake nucleus-utils harness check-deletion CLI without settings.json", () => {
 		const binDir = mkdtempSync(join(tmpdir(), "sandbox-indicator-cli-"));
 		const scriptPath = join(binDir, "nucleus-utils");
 		writeFileSync(

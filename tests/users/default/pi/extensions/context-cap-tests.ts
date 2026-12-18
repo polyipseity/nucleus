@@ -56,6 +56,8 @@ import contextCap, {
 } from "../../../../../src/users/default/pi/extensions/context-cap.ts";
 
 const active: ActiveModel = { provider: "opencode-go", id: "glm-5.1" };
+// Link traversal and link-count semantics differ across Windows filesystems and privileges.
+const posixLinkTest = test.skipIf(process.platform === "win32");
 
 const catalog: ModelCatalog = {
   getAll: () => [
@@ -860,7 +862,7 @@ describe("applyToFiles", () => {
     expect(existsSync(paths.models)).toBe(false);
   });
 
-  test("writing through a symlink keeps the link and updates the target", () => {
+  posixLinkTest("writing through a symlink keeps the link and updates the target", () => {
     const paths = tempPaths();
     const target = join(dirname(paths.settings), "settings.real.json");
     writeFileSync(target, "{}\n", "utf8");
@@ -870,7 +872,7 @@ describe("applyToFiles", () => {
     expect(readFileSync(target, "utf8")).toBe('{\n  "contextWindowCap": 256000\n}\n');
   });
 
-  test("writing through a hardlink keeps both names on one inode", () => {
+  posixLinkTest("writing through a hardlink keeps both names on one inode", () => {
     const paths = tempPaths({ settings: "{}\n" });
     const sibling = join(dirname(paths.settings), "settings.sibling.json");
     linkSync(paths.settings, sibling);
