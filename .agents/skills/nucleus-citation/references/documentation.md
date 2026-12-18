@@ -47,4 +47,4 @@ Byte-stable across runs. Sort keys case-sensitively by char code (`ConvertTo-Jso
 
 ## Markdown and agent files
 
-Keep docs short, scannable, repo-specific. `.markdownlint.jsonc` at root and `.agents/.markdownlint.jsonc` under `.agents/**`; `MD013`, `MD033`, `MD051` are off, `MD036` off under `.agents/**`. `.instructions.md` and `.prompt.md` need valid YAML frontmatter. `commit-staged.prompt.md` exists in both `.agents/prompts/` and `src/users/default/agents/prompts/`, and `tests/scripts/check-steps/agents-prompt-parity-tests.sh` compares bodies, so edit both. Never add `.github/copilot-instructions.md`.
+Keep docs short, scannable, repo-specific. `.markdownlint.jsonc` at root and `.agents/.markdownlint.jsonc` under `.agents/**`; `MD013`, `MD033`, `MD051` are off, `MD036` off under `.agents/**`. `.instructions.md` and `.prompt.md` need valid YAML frontmatter. `commit-staged.prompt.md` exists in both `.agents/prompts/` and `src/users/default/agents/prompts/`, and `tests/scripts/test_agents_prompt_parity.py` compares bodies, so edit both. Never add `.github/copilot-instructions.md`.
