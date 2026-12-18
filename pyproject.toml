@@ -36,6 +36,7 @@ cloud = "nucleus_cloud"
 config = "nucleus_config"
 gc = "nucleus_gc"
 logs = "nucleus_logs"
+packages = "nucleus_packages"
 svc = "nucleus_svc"
 test = "nucleus_test"
 update = "nucleus_update"
@@ -121,6 +122,7 @@ module-name = [
   "nucleus_logs",
   "nucleus_macos",
   "nucleus_nixos",
+  "nucleus_packages",
   "nucleus_svc",
   "nucleus_test",
   "nucleus_update",

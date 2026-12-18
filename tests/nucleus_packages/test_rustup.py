@@ -6,12 +6,18 @@ from pathlib import Path
 
 import pytest
 
+from nucleus import Invocation
 from nucleus.core import process
 from nucleus.core.jsonio import JSON
 from nucleus_packages import locks, main
 
 """Public API of this test module (empty)."""
 __all__ = ()
+
+
+def _invoke(argv: Sequence[str]) -> int:
+    """Run the package dispatcher over ``argv`` as a top-level invocation."""
+    return main(Invocation("packages", tuple(argv), frozenset(), {}))
 
 
 def _capture(
@@ -70,7 +76,7 @@ def test_it_clears_the_default_and_installs_stable(
     _unlocked(monkeypatch)
     calls = _capture(monkeypatch)
 
-    assert main(("init-rustup", rustup_binary)) == 0
+    assert _invoke(("init-rustup", rustup_binary)) == 0
     assert calls == [
         (rustup_binary, "default", "none"),
         (rustup_binary, "toolchain", "list"),
@@ -87,7 +93,7 @@ def test_a_nightly_pin_is_appended_to_the_spec(
     _lockfile(monkeypatch, tmp_path, {"rustup": {"nightly": "nightly-2026-04-14"}})
     calls = _capture(monkeypatch)
 
-    assert main(("init-rustup", rustup_binary, "/nix/jq")) == 0
+    assert _invoke(("init-rustup", rustup_binary, "/nix/jq")) == 0
     assert calls[-1] == (
         rustup_binary,
         "toolchain",
@@ -105,7 +111,7 @@ def test_a_rolling_channel_pin_installs_the_bare_channel(
     _lockfile(monkeypatch, tmp_path, {"rustup": {"stable": "1.95.0"}})
     calls = _capture(monkeypatch)
 
-    assert main(("init-rustup", rustup_binary)) == 0
+    assert _invoke(("init-rustup", rustup_binary)) == 0
     assert calls[-1] == (
         rustup_binary,
         "toolchain",
@@ -127,7 +133,7 @@ def test_a_present_toolchain_is_not_reinstalled(
         {listed: process.Completed(listed, 0, "stable-x86_64-linux (default)\n", "")},
     )
 
-    assert main(("init-rustup", rustup_binary)) == 0
+    assert _invoke(("init-rustup", rustup_binary)) == 0
     assert calls == [(rustup_binary, "default", "none"), listed]
     assert "stable toolchain already present" in capsys.readouterr().out
 
@@ -139,7 +145,7 @@ def test_a_missing_binary_is_an_error(
     _unlocked(monkeypatch)
     calls = _capture(monkeypatch)
 
-    assert main(("init-rustup", "/nix/store/none/rustup")) == 1
+    assert _invoke(("init-rustup", "/nix/store/none/rustup")) == 1
     assert calls == []
     assert "cannot initialise the Rust toolchain" in capsys.readouterr().err
 
@@ -159,7 +165,7 @@ def test_a_failed_install_returns_the_child_status(
     )
     _capture(monkeypatch, {install: process.Completed(install, 3, "", "no network")})
 
-    assert main(("init-rustup", rustup_binary)) == 3
+    assert _invoke(("init-rustup", rustup_binary)) == 3
     assert "failed" in capsys.readouterr().err
 
 
@@ -170,5 +176,5 @@ def test_a_bare_call_is_a_usage_error(
     _unlocked(monkeypatch)
     _capture(monkeypatch)
 
-    assert main(("init-rustup",)) == 1
+    assert _invoke(("init-rustup",)) == 1
     assert "usage: init-rustup" in capsys.readouterr().err

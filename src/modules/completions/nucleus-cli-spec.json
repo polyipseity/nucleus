@@ -1357,6 +1357,80 @@
       ]
     },
     {
+      "name": "packages",
+      "summary": "Converge managed developer toolchains and package sets.",
+      "globalFlags": [
+        {
+          "long": "--help",
+          "takesValue": false,
+          "short": "-h",
+          "description": "Show usage"
+        }
+      ],
+      "subcommands": [
+        {
+          "name": "init-rustup",
+          "flags": [],
+          "positionals": [],
+          "description": "Clear the default rustup toolchain and install the locked channels."
+        },
+        {
+          "name": "install-bun-packages",
+          "flags": [],
+          "positionals": [],
+          "description": "Converge the declared global Bun packages."
+        },
+        {
+          "name": "install-cargo-binstall-packages",
+          "flags": [],
+          "positionals": [],
+          "description": "Converge the managed cargo-binstall crate set."
+        },
+        {
+          "name": "install-pi-packages",
+          "flags": [],
+          "positionals": [],
+          "description": "Converge the declared Pi packages."
+        },
+        {
+          "name": "install-pwsh-module",
+          "flags": [],
+          "positionals": [],
+          "description": "Install a PowerShell module at its lockfile-pinned version."
+        },
+        {
+          "name": "install-uv-tools",
+          "flags": [],
+          "positionals": [],
+          "description": "Converge the managed uv tool set."
+        },
+        {
+          "name": "install-vagrant-plugins",
+          "flags": [],
+          "positionals": [],
+          "description": "Write and verify the managed Vagrant provider registry."
+        },
+        {
+          "name": "sync-rv",
+          "flags": [],
+          "positionals": [],
+          "description": "Sync the rv project package lock."
+        },
+        {
+          "name": "update-nix-index",
+          "flags": [],
+          "positionals": [],
+          "description": "Refresh the pinned prebuilt nix-index database."
+        },
+        {
+          "name": "verify-archiving-stack",
+          "flags": [],
+          "positionals": [],
+          "description": "Verify the 7z CLI and macOS Keka registration."
+        }
+      ]
+    },
+    {
       "name": "svc",
       "summary": "List and control nucleus services.",
       "globalFlags": [

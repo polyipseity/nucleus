@@ -334,6 +334,22 @@ def test_merged_subcommands_covered_by_parent_completions() -> None:
         ("apply", "_nucleus-apply", ("health-check", "audit-store")),
         ("cloud", "_nucleus-cloud", ("setup", "reset", "sync", "status", "restart")),
         ("update", "_nucleus-update", ("update", "lockfile")),
+        (
+            "packages",
+            "_nucleus-packages",
+            (
+                "init-rustup",
+                "install-bun-packages",
+                "install-cargo-binstall-packages",
+                "install-pi-packages",
+                "install-pwsh-module",
+                "install-uv-tools",
+                "install-vagrant-plugins",
+                "sync-rv",
+                "update-nix-index",
+                "verify-archiving-stack",
+            ),
+        ),
     )
     failures: list[str] = []
     for label, filename, words in groups:
@@ -715,7 +731,9 @@ def test_subcommand_diff_rejects_an_unknown_direction() -> None:
         _subcommand_diff(("a",), ("b",), "sideways")
 
 
-@pytest.mark.parametrize("command", ("vm", "utils", "config", "gc", "svc", "logs"))
+@pytest.mark.parametrize(
+    "command", ("vm", "utils", "config", "gc", "svc", "logs", "packages")
+)
 def test_ported_command_subcommand_lists_match(command: str) -> None:
     """The spec, generated zsh completion, and profile list the same subcommands."""
     spec = "\n".join(_spec_subcommand_labels(command))

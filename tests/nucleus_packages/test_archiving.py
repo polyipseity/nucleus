@@ -5,11 +5,17 @@ from pathlib import Path
 
 import pytest
 
+from nucleus import Invocation
 from nucleus.core import process
 from nucleus_packages import archiving, main
 
 """Public API of this test module (empty)."""
 __all__ = ()
+
+
+def _invoke(argv: Sequence[str]) -> int:
+    """Run the package dispatcher over ``argv`` as a top-level invocation."""
+    return main(Invocation("packages", tuple(argv), frozenset(), {}))
 
 
 def _capture(
@@ -56,7 +62,7 @@ def test_a_missing_binary_is_a_warning_not_a_failure(
     _keka(monkeypatch, tmp_path / "Keka.app")
     calls = _capture(monkeypatch)
 
-    assert main(("verify-archiving-stack", "/nix/store/none/7z")) == 0
+    assert _invoke(("verify-archiving-stack", "/nix/store/none/7z")) == 0
     assert calls == []
     assert "7z binary not found at /nix/store/none/7z" in capsys.readouterr().err
 
@@ -72,7 +78,7 @@ def test_a_binary_that_cannot_run_its_help_is_warned_about(
         {(seven_zip, "--help"): process.Completed((seven_zip, "--help"), 1, "", "")},
     )
 
-    assert main(("verify-archiving-stack", seven_zip)) == 0
+    assert _invoke(("verify-archiving-stack", seven_zip)) == 0
     assert calls == [(seven_zip, "--help")]
     assert "7z exists but --help failed" in capsys.readouterr().err
 
@@ -85,7 +91,7 @@ def test_a_missing_keka_is_warned_about(
     _keka(monkeypatch, tmp_path / "Keka.app")
     _capture(monkeypatch)
 
-    assert main(("verify-archiving-stack", seven_zip)) == 0
+    assert _invoke(("verify-archiving-stack", seven_zip)) == 0
     assert "Keka.app not found" in capsys.readouterr().err
 
 
@@ -99,7 +105,7 @@ def test_a_complete_stack_reports_nothing(
     _keka(monkeypatch, keka)
     _capture(monkeypatch)
 
-    assert main(("verify-archiving-stack", seven_zip)) == 0
+    assert _invoke(("verify-archiving-stack", seven_zip)) == 0
     captured = capsys.readouterr()
     assert captured.out == ""
     assert captured.err == ""
@@ -107,5 +113,5 @@ def test_a_complete_stack_reports_nothing(
 
 def test_a_bare_call_is_a_usage_error(capsys: pytest.CaptureFixture[str]) -> None:
     """The 7z store path is the whole contract."""
-    assert main(("verify-archiving-stack",)) == 1
+    assert _invoke(("verify-archiving-stack",)) == 1
     assert "usage: verify-archiving-stack" in capsys.readouterr().err

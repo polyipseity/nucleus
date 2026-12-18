@@ -6,11 +6,17 @@ from pathlib import Path
 
 import pytest
 
+from nucleus import Invocation
 from nucleus.core import process
 from nucleus_packages import locks, main
 
 """Public API of this test module (empty)."""
 __all__ = ()
+
+
+def _invoke(argv: Sequence[str]) -> int:
+    """Run the package dispatcher over ``argv`` as a top-level invocation."""
+    return main(Invocation("packages", tuple(argv), frozenset(), {}))
 
 
 class _Runner:
@@ -117,7 +123,7 @@ def test_it_installs_a_pinned_package_without_lifecycle_scripts(
     runner = _runner(monkeypatch)
     runner.effect = lambda call: _links(home, "safe-rm") if "install" in call else None
 
-    assert main(_argv(tmp_path, [{"name": "safe-rm"}])) == 0
+    assert _invoke(_argv(tmp_path, [{"name": "safe-rm"}])) == 0
     assert runner.calls == [
         (
             _binary(tmp_path, "bun"),
@@ -148,7 +154,7 @@ def test_an_allowlisted_package_runs_its_lifecycle_scripts(
         _links(home, "onnxruntime-node") if "install" in call else None
     )
 
-    assert main(_argv(tmp_path, [{"name": "onnxruntime-node"}])) == 0
+    assert _invoke(_argv(tmp_path, [{"name": "onnxruntime-node"}])) == 0
     assert "--ignore-scripts" not in runner.calls[0]
     assert runner.calls[0][-1] == "onnxruntime-node@1.20.1"
 
@@ -166,7 +172,7 @@ def test_a_git_pin_installs_from_the_revision(
     runner = _runner(monkeypatch)
     runner.effect = lambda call: _links(home, "tool") if "install" in call else None
 
-    assert main(_argv(tmp_path, [{"name": "@scope/tool"}])) == 0
+    assert _invoke(_argv(tmp_path, [{"name": "@scope/tool"}])) == 0
     assert runner.calls[0][-1] == "git+https://example/tool#abc123"
 
 
@@ -180,7 +186,7 @@ def test_a_drifted_version_is_reinstalled(
     _lockfile(monkeypatch, tmp_path, {"bun": {"safe-rm": "3.4.1"}})
     runner = _runner(monkeypatch)
 
-    assert main(_argv(tmp_path, [{"name": "safe-rm"}])) == 0
+    assert _invoke(_argv(tmp_path, [{"name": "safe-rm"}])) == 0
     assert runner.calls[0][-1] == "safe-rm@3.4.1"
 
 
@@ -194,7 +200,7 @@ def test_a_converged_package_is_left_alone(
     _lockfile(monkeypatch, tmp_path, {"bun": {"safe-rm": "3.4.1"}})
     runner = _runner(monkeypatch)
 
-    assert main(_argv(tmp_path, [{"name": "safe-rm"}])) == 0
+    assert _invoke(_argv(tmp_path, [{"name": "safe-rm"}])) == 0
     assert runner.calls == []
     assert capsys.readouterr().out == ""
 
@@ -208,7 +214,7 @@ def test_an_unmanaged_package_is_removed(
     _lockfile(monkeypatch, tmp_path, {"bun": {}})
     runner = _runner(monkeypatch)
 
-    assert main(_argv(tmp_path, [])) == 0
+    assert _invoke(_argv(tmp_path, [])) == 0
     assert runner.calls == [(_binary(tmp_path, "bun"), "remove", "-g", "left-pad")]
 
 
@@ -220,7 +226,7 @@ def test_an_install_that_links_no_binary_is_an_error(
     _lockfile(monkeypatch, tmp_path, {"bun": {"safe-rm": "3.4.1"}})
     _runner(monkeypatch)
 
-    assert main(_argv(tmp_path, [{"name": "safe-rm"}])) == 1
+    assert _invoke(_argv(tmp_path, [{"name": "safe-rm"}])) == 1
     assert "installed but binary 'safe-rm' not found" in capsys.readouterr().err
 
 
@@ -234,7 +240,7 @@ def test_a_missing_toolchain_binary_is_an_error(
     argv = list(_argv(tmp_path, []))
     argv[5] = "/nix/store/none/python3"
 
-    assert main(argv) == 1
+    assert _invoke(argv) == 1
     assert runner.calls == []
     assert "node-gyp requires a Python interpreter" in capsys.readouterr().err
 
@@ -257,7 +263,7 @@ def test_a_failed_install_returns_the_child_status(
     )
     runner.answers[install] = process.Completed(install, 5, "", "boom")
 
-    assert main(_argv(tmp_path, [{"name": "safe-rm"}])) == 5
+    assert _invoke(_argv(tmp_path, [{"name": "safe-rm"}])) == 5
     assert "failed" in capsys.readouterr().err
 
 
@@ -268,5 +274,5 @@ def test_a_missing_argument_is_a_usage_error(
     _home(monkeypatch, tmp_path)
     _runner(monkeypatch)
 
-    assert main(("install-bun-packages", "/nix/jq", _binary(tmp_path, "bun"))) == 1
+    assert _invoke(("install-bun-packages", "/nix/jq", _binary(tmp_path, "bun"))) == 1
     assert "usage: install-bun-packages" in capsys.readouterr().err

@@ -6,11 +6,18 @@ from pathlib import Path
 
 import pytest
 
+from nucleus import Invocation
 from nucleus.core import process
 from nucleus_packages import main
 
 """Public API of this test module (empty)."""
 __all__ = ()
+
+
+def _invoke(argv: Sequence[str]) -> int:
+    """Run the package dispatcher over ``argv`` as a top-level invocation."""
+    return main(Invocation("packages", tuple(argv), frozenset(), {}))
+
 
 """The registry the repository declares, in Vagrant's ``plugins.json`` shape."""
 _REGISTRY = json.dumps(
@@ -84,7 +91,7 @@ def test_it_writes_the_registry_and_confirms_the_provider_loaded(
     home = tmp_path / "vagrant"
     calls = _capture(monkeypatch, _listing(vagrant, _LISTING))
 
-    assert main(_call(vagrant, home)) == 0
+    assert _invoke(_call(vagrant, home)) == 0
     assert calls == [(vagrant, "plugin", "list")]
     written = (home / "plugins.json").read_text()
     assert written == (
@@ -100,7 +107,7 @@ def test_a_provider_that_did_not_load_is_an_error(
     vagrant = _binary(tmp_path)
     _capture(monkeypatch, _listing(vagrant, "vagrant-hostmanager (1.8.9)\n"))
 
-    assert main(_call(vagrant, tmp_path / "vagrant")) == 1
+    assert _invoke(_call(vagrant, tmp_path / "vagrant")) == 1
     captured = capsys.readouterr()
     assert "provider vagrant-libvirt 0.12.2 did not load" in captured.err
     assert "vagrant-hostmanager 1.8.9" in captured.err
@@ -114,7 +121,7 @@ def test_a_registry_without_providers_is_an_error(
     _capture(monkeypatch)
 
     empty = json.dumps({"version": "1", "installed": {}})
-    assert main(_call(vagrant, tmp_path / "vagrant", empty)) == 1
+    assert _invoke(_call(vagrant, tmp_path / "vagrant", empty)) == 1
     assert "declares no providers" in capsys.readouterr().err
 
 
@@ -138,7 +145,7 @@ def test_a_registry_file_with_an_unmanaged_provider_is_refused(
     )
     _capture(monkeypatch, _listing(vagrant, _LISTING))
 
-    assert main(_call(vagrant, home)) == 1
+    assert _invoke(_call(vagrant, home)) == 1
     captured = capsys.readouterr()
     assert "registers providers this repo does not manage" in captured.err
     assert "vagrant-hostmanager" in captured.err
@@ -150,7 +157,7 @@ def test_an_unexecutable_vagrant_is_an_error(
     """The verification needs a wrapper that runs, not just one that exists."""
     _capture(monkeypatch)
 
-    assert main(_call(str(tmp_path / "vagrant"), tmp_path / "home")) == 1
+    assert _invoke(_call(str(tmp_path / "vagrant"), tmp_path / "home")) == 1
     assert "not executable" in capsys.readouterr().err
 
 
@@ -158,5 +165,5 @@ def test_a_missing_argument_is_a_usage_error(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """The sixth argument is the registry, and nothing else can supply it."""
-    assert main(("install-vagrant-plugins", "/bin/vagrant")) == 1
+    assert _invoke(("install-vagrant-plugins", "/bin/vagrant")) == 1
     assert "usage: install-vagrant-plugins" in capsys.readouterr().err

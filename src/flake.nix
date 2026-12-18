@@ -1056,7 +1056,7 @@
               "nucleus_packages"
             ];
             text = ''
-              exec ${pythonEnv}/bin/python -c 'import sys; sys.path.insert(0, sys.argv[1]); from nucleus_packages import main; raise SystemExit(main(tuple(sys.argv[2:])))' ${placeholder "out"}/src "$@"
+              exec ${pythonEnv}/bin/python -c 'import sys; sys.path.insert(0, sys.argv[1]); from nucleus import Invocation; from nucleus_packages import main; raise SystemExit(main(Invocation("packages", tuple(sys.argv[2:]), frozenset(), {})))' ${placeholder "out"}/src "$@"
             '';
             # The verbs install toolchains, so they need the managers and the
             # binaries they verify against on PATH.

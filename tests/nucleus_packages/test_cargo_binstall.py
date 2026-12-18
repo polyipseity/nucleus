@@ -6,11 +6,18 @@ from pathlib import Path
 
 import pytest
 
+from nucleus import Invocation
 from nucleus.core import process
 from nucleus_packages import locks, main
 
 """Public API of this test module (empty)."""
 __all__ = ()
+
+
+def _invoke(argv: Sequence[str]) -> int:
+    """Run the package dispatcher over ``argv`` as a top-level invocation."""
+    return main(Invocation("packages", tuple(argv), frozenset(), {}))
+
 
 """A ``cargo install --list`` answer for a crate installed at ``version``."""
 
@@ -84,7 +91,7 @@ def test_it_installs_a_pinned_crate(
     _lockfile(monkeypatch, tmp_path, {"cargo-binstall": {"cargo-cache": "0.8.3"}})
     runner = _runner(monkeypatch)
 
-    assert main(_argv(tmp_path, [{"name": "cargo-cache"}])) == 0
+    assert _invoke(_argv(tmp_path, [{"name": "cargo-cache"}])) == 0
     assert runner.calls == [
         ("cargo", "install", "--list"),
         (
@@ -106,7 +113,7 @@ def test_a_git_pin_installs_from_the_revision(
     )
     runner = _runner(monkeypatch)
 
-    assert main(_argv(tmp_path, [{"name": "tool"}])) == 0
+    assert _invoke(_argv(tmp_path, [{"name": "tool"}])) == 0
     assert runner.calls[1] == (
         str(tmp_path / "cargo-binstall"),
         "--no-confirm",
@@ -129,7 +136,7 @@ def test_a_drifted_version_is_reinstalled(
         listing, 0, _listing("cargo-cache", "0.8.0"), ""
     )
 
-    assert main(_argv(tmp_path, [{"name": "cargo-cache"}])) == 0
+    assert _invoke(_argv(tmp_path, [{"name": "cargo-cache"}])) == 0
     assert runner.calls[1][-1] == "cargo-cache@0.8.3"
 
 
@@ -144,7 +151,7 @@ def test_a_converged_host_reports_a_skip(
         listing, 0, _listing("cargo-cache", "0.8.3"), ""
     )
 
-    assert main(_argv(tmp_path, [{"name": "cargo-cache"}])) == 0
+    assert _invoke(_argv(tmp_path, [{"name": "cargo-cache"}])) == 0
     assert runner.calls == [listing]
     assert "all managed packages already converged" in capsys.readouterr().out
 
@@ -160,7 +167,7 @@ def test_an_unmanaged_crate_is_removed(
         listing, 0, _listing("stale-tool", "1.0.0"), ""
     )
 
-    assert main(_argv(tmp_path, [])) == 0
+    assert _invoke(_argv(tmp_path, [])) == 0
     assert runner.calls == [listing, ("cargo", "uninstall", "stale-tool")]
     assert "'stale-tool' removed" in capsys.readouterr().out
 
@@ -172,7 +179,7 @@ def test_sccache_becomes_the_rustc_wrapper(
     _lockfile(monkeypatch, tmp_path, {"cargo-binstall": {}})
     runner = _runner(monkeypatch)
 
-    assert main(_argv(tmp_path, [], sccache="/nix/store/x/sccache")) == 0
+    assert _invoke(_argv(tmp_path, [], sccache="/nix/store/x/sccache")) == 0
     environment = runner.environments[0]
     assert environment is not None
     assert environment["RUSTC_WRAPPER"] == "/nix/store/x/sccache"
@@ -186,7 +193,7 @@ def test_an_omitted_sccache_leaves_the_wrapper_unset(
     _lockfile(monkeypatch, tmp_path, {"cargo-binstall": {}})
     runner = _runner(monkeypatch)
 
-    assert main(_argv(tmp_path, [])) == 0
+    assert _invoke(_argv(tmp_path, [])) == 0
     environment = runner.environments[0]
     assert environment is not None
     assert "RUSTC_WRAPPER" not in environment
@@ -201,7 +208,7 @@ def test_a_missing_cargo_binstall_argument_is_an_error(
     argv = _argv(tmp_path, [])
     argv[5] = ""
 
-    assert main(argv) == 1
+    assert _invoke(argv) == 1
     assert runner.calls == []
     assert "arg 5) is required" in capsys.readouterr().err
 
@@ -215,5 +222,5 @@ def test_a_failed_install_returns_the_child_status(
     install = (str(tmp_path / "cargo-binstall"), "--no-confirm", "tool")
     runner.answers[install] = process.Completed(install, 2, "", "no crate")
 
-    assert main(_argv(tmp_path, [{"name": "tool"}])) == 2
+    assert _invoke(_argv(tmp_path, [{"name": "tool"}])) == 2
     assert "failed" in capsys.readouterr().err

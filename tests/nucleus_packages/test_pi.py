@@ -6,11 +6,18 @@ from pathlib import Path
 
 import pytest
 
+from nucleus import Invocation
 from nucleus.core import process
 from nucleus_packages import locks, main, pi
 
 """Public API of this test module (empty)."""
 __all__ = ()
+
+
+def _invoke(argv: Sequence[str]) -> int:
+    """Run the package dispatcher over ``argv`` as a top-level invocation."""
+    return main(Invocation("packages", tuple(argv), frozenset(), {}))
+
 
 """The marker that tells the aliases patcher it knows the file's layout."""
 _MARKER = 'readManifest(piPackageRoot)?.version === "0.85.0"'
@@ -122,7 +129,7 @@ def test_it_installs_a_pinned_package(
     _lockfile(monkeypatch, tmp_path, {"pi": {"pi-memory": "0.4.2"}})
     runner = _runner(monkeypatch)
 
-    assert main(_argv(tmp_path, [{"name": "pi-memory"}])) == 0
+    assert _invoke(_argv(tmp_path, [{"name": "pi-memory"}])) == 0
     assert runner.calls[1] == (
         str(tmp_path / "store" / "pi"),
         "install",
@@ -143,7 +150,7 @@ def test_a_git_pin_uses_pis_git_source_form(
     )
     runner = _runner(monkeypatch)
 
-    assert main(_argv(tmp_path, [{"name": "pi-x"}])) == 0
+    assert _invoke(_argv(tmp_path, [{"name": "pi-x"}])) == 0
     assert runner.calls[1][2] == "git:https://example/x#abc"
 
 
@@ -160,7 +167,7 @@ def test_a_recorded_revision_is_left_alone(
     )
     runner = _runner(monkeypatch)
 
-    assert main(_argv(tmp_path, [{"name": "pi-x"}])) == 0
+    assert _invoke(_argv(tmp_path, [{"name": "pi-x"}])) == 0
     assert runner.calls[1:] == []
 
 
@@ -173,7 +180,7 @@ def test_a_recorded_version_at_the_pin_is_left_alone(
     _lockfile(monkeypatch, tmp_path, {"pi": {"pi-memory": "0.4.2"}})
     runner = _runner(monkeypatch)
 
-    assert main(_argv(tmp_path, [{"name": "pi-memory"}])) == 0
+    assert _invoke(_argv(tmp_path, [{"name": "pi-memory"}])) == 0
     assert runner.calls[1:] == []
 
 
@@ -186,7 +193,7 @@ def test_a_drifted_version_is_reinstalled(
     _lockfile(monkeypatch, tmp_path, {"pi": {"pi-memory": "0.4.2"}})
     runner = _runner(monkeypatch)
 
-    assert main(_argv(tmp_path, [{"name": "pi-memory"}])) == 0
+    assert _invoke(_argv(tmp_path, [{"name": "pi-memory"}])) == 0
     assert runner.calls[1][2] == "npm:pi-memory@0.4.2"
 
 
@@ -199,7 +206,7 @@ def test_an_unwanted_package_is_removed(
     _lockfile(monkeypatch, tmp_path, {"pi": {}})
     runner = _runner(monkeypatch)
 
-    assert main(_argv(tmp_path, [])) == 0
+    assert _invoke(_argv(tmp_path, [])) == 0
     assert runner.calls[1][1:] == ("remove", "npm:stale")
 
 
@@ -218,7 +225,7 @@ def test_a_settings_spec_is_not_removed(
     _lockfile(monkeypatch, tmp_path, {"pi": {"@scope/pkg": "1.2.3"}})
     runner = _runner(monkeypatch)
 
-    assert main(_argv(tmp_path, [{"name": "@scope/pkg"}])) == 0
+    assert _invoke(_argv(tmp_path, [{"name": "@scope/pkg"}])) == 0
     assert [call[1] for call in runner.calls[1:]] == ["install"]
     assert runner.calls[1][2] == "npm:@scope/pkg@1.2.3"
 
@@ -232,7 +239,7 @@ def test_an_unrunnable_bun_is_an_error(
     version = (str(tmp_path / "store" / "bun"), "--version")
     runner.answers[version] = process.Completed(version, 1, "", "")
 
-    assert main(_argv(tmp_path, [])) == 1
+    assert _invoke(_argv(tmp_path, [])) == 1
     assert "is not runnable" in capsys.readouterr().err
 
 
@@ -249,7 +256,7 @@ def test_the_aliases_patch_replaces_the_old_block(
     lines[135] = f"  {_MARKER}\n"
     aliases.write_text("".join(lines))
 
-    assert main(_argv(tmp_path, [])) == 0
+    assert _invoke(_argv(tmp_path, [])) == 0
     text = aliases.read_text()
     assert pi._SUPPLEMENT_BLOCK in text
     assert "line 133\n" not in text
@@ -270,9 +277,9 @@ def test_the_aliases_patch_is_idempotent(
     lines[135] = f"  {_MARKER}\n"
     aliases.write_text("".join(lines))
 
-    assert main(_argv(tmp_path, [])) == 0
+    assert _invoke(_argv(tmp_path, [])) == 0
     once = aliases.read_text()
-    assert main(_argv(tmp_path, [])) == 0
+    assert _invoke(_argv(tmp_path, [])) == 0
     assert aliases.read_text() == once
 
 
@@ -291,7 +298,7 @@ def test_the_preload_patch_generalises_the_interceptor(
         "}\n"
     )
 
-    assert main(_argv(tmp_path, [])) == 0
+    assert _invoke(_argv(tmp_path, [])) == 0
     text = preload.read_text()
     assert text.startswith("// Intercept all supplemented host peer specifiers")
     assert "if (aliases[specifier]) {" in text
@@ -306,7 +313,7 @@ def test_a_missing_extension_is_not_an_error(
     _lockfile(monkeypatch, tmp_path, {"pi": {}})
     _runner(monkeypatch)
 
-    assert main(_argv(tmp_path, [])) == 0
+    assert _invoke(_argv(tmp_path, [])) == 0
     assert "patched" not in capsys.readouterr().out
 
 
@@ -317,5 +324,5 @@ def test_a_missing_argument_is_a_usage_error(
     _home(monkeypatch, tmp_path)
     _runner(monkeypatch)
 
-    assert main(("install-pi-packages", "/nix/jq", _binary(tmp_path, "pi"))) == 1
+    assert _invoke(("install-pi-packages", "/nix/jq", _binary(tmp_path, "pi"))) == 1
     assert "usage: install-pi-packages" in capsys.readouterr().err

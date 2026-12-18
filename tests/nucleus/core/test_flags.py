@@ -107,7 +107,7 @@ def test_every_command_is_a_spec_app() -> None:
     """``COMMAND_FLAGS`` names exactly the spec apps that are still commands."""
     apps = {_name(app) for app in _apps()}
     assert set(COMMAND_FLAGS) == apps
-    assert len(COMMAND_FLAGS) == 13
+    assert len(COMMAND_FLAGS) == 14
 
 
 def test_command_flags_match_the_spec_global_flags() -> None:

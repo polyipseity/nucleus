@@ -6,11 +6,17 @@ from pathlib import Path
 
 import pytest
 
+from nucleus import Invocation
 from nucleus.core import process
 from nucleus_packages import locks, main
 
 """Public API of this test module (empty)."""
 __all__ = ()
+
+
+def _invoke(argv: Sequence[str]) -> int:
+    """Run the package dispatcher over ``argv`` as a top-level invocation."""
+    return main(Invocation("packages", tuple(argv), frozenset(), {}))
 
 
 def _capture(
@@ -77,7 +83,7 @@ def test_it_installs_a_pinned_tool(
     _checkout(monkeypatch, tmp_path, lockfile={"uv": {"ruff": "0.17.7"}})
     calls = _capture(monkeypatch)
 
-    assert main(_argv([{"name": "ruff"}])) == 0
+    assert _invoke(_argv([{"name": "ruff"}])) == 0
     assert calls == [
         ("/nix/uv", "tool", "list"),
         ("/nix/uv", "tool", "install", "--no-build", "ruff==0.17.7"),
@@ -107,7 +113,7 @@ def test_a_flake_pin_resolves_through_the_flake_lock(
     )
     calls = _capture(monkeypatch)
 
-    assert main(_argv([{"name": "toolkit", "pin": "flake:nixpkgs"}])) == 0
+    assert _invoke(_argv([{"name": "toolkit", "pin": "flake:nixpkgs"}])) == 0
     assert calls[1][-1] == "toolkit @ git+https://github.com/NixOS/nixpkgs@abc123"
 
 
@@ -118,7 +124,7 @@ def test_extras_attach_to_the_distribution_name(
     _checkout(monkeypatch, tmp_path, lockfile={"uv": {"toolkit": "1.2.0"}})
     calls = _capture(monkeypatch)
 
-    assert main(_argv([{"name": "toolkit", "extras": "cli,extra"}])) == 0
+    assert _invoke(_argv([{"name": "toolkit", "extras": "cli,extra"}])) == 0
     assert calls[1][-1] == "toolkit[cli,extra]==1.2.0"
 
 
@@ -144,7 +150,9 @@ def test_extras_follow_the_name_of_a_direct_reference(
     )
     calls = _capture(monkeypatch)
 
-    assert main(_argv([{"name": "toolkit", "pin": "flake:tool", "extras": "cli"}])) == 0
+    assert (
+        _invoke(_argv([{"name": "toolkit", "pin": "flake:tool", "extras": "cli"}])) == 0
+    )
     assert calls[1][-1] == "toolkit[cli] @ git+https://example/tool@abc"
 
 
@@ -155,7 +163,7 @@ def test_a_python_version_is_installed_before_any_tool(
     _checkout(monkeypatch, tmp_path, lockfile={"uv": {"toolkit": "1.0"}})
     calls = _capture(monkeypatch)
 
-    assert main(_argv([{"name": "toolkit", "python": "3.13"}])) == 0
+    assert _invoke(_argv([{"name": "toolkit", "python": "3.13"}])) == 0
     assert calls[0] == ("/nix/uv", "python", "install", "3.13")
     assert calls[2] == (
         "/nix/uv",
@@ -178,7 +186,7 @@ def test_an_unmanaged_tool_is_uninstalled(
         monkeypatch, {listed: process.Completed(listed, 0, "stale v1.0.0\n", "")}
     )
 
-    assert main(_argv([])) == 0
+    assert _invoke(_argv([])) == 0
     assert calls == [listed, ("/nix/uv", "tool", "uninstall", "stale")]
 
 
@@ -192,7 +200,7 @@ def test_a_drifted_version_is_reinstalled(
         monkeypatch, {listed: process.Completed(listed, 0, "ruff v0.5.0\n", "")}
     )
 
-    assert main(_argv([{"name": "ruff"}])) == 0
+    assert _invoke(_argv([{"name": "ruff"}])) == 0
     assert calls[1] == (
         "/nix/uv",
         "tool",
@@ -213,7 +221,7 @@ def test_a_converged_host_reports_a_skip(
         monkeypatch, {listed: process.Completed(listed, 0, "ruff v0.17.7\n", "")}
     )
 
-    assert main(_argv([{"name": "ruff"}])) == 0
+    assert _invoke(_argv([{"name": "ruff"}])) == 0
     assert calls == [listed]
     assert "already converged" in capsys.readouterr().out
 
@@ -225,7 +233,7 @@ def test_an_unknown_pin_source_is_an_error(
     _checkout(monkeypatch, tmp_path, lockfile={"uv": {}})
     _capture(monkeypatch)
 
-    assert main(_argv([{"name": "toolkit", "pin": "homebrew:toolkit"}])) == 1
+    assert _invoke(_argv([{"name": "toolkit", "pin": "homebrew:toolkit"}])) == 1
     assert "unknown pin source 'homebrew:toolkit'" in capsys.readouterr().err
 
 
@@ -236,7 +244,7 @@ def test_a_flake_pin_without_a_flake_lock_is_an_error(
     _checkout(monkeypatch, tmp_path, lockfile={"uv": {}})
     _capture(monkeypatch)
 
-    assert main(_argv([{"name": "toolkit", "pin": "flake:nixpkgs"}])) == 1
+    assert _invoke(_argv([{"name": "toolkit", "pin": "flake:nixpkgs"}])) == 1
     assert "src/flake.lock not found" in capsys.readouterr().err
 
 
@@ -247,7 +255,7 @@ def test_a_name_with_a_space_is_skipped(
     _checkout(monkeypatch, tmp_path, lockfile={"uv": {}})
     calls = _capture(monkeypatch)
 
-    assert main(_argv([{"name": "bad name"}])) == 0
+    assert _invoke(_argv([{"name": "bad name"}])) == 0
     assert calls == [("/nix/uv", "tool", "list")]
     assert "skipping invalid install token 'bad name'" in capsys.readouterr().out
 
@@ -260,7 +268,7 @@ def test_a_failed_install_returns_the_child_status(
     install = ("/nix/uv", "tool", "install", "--no-build", "ruff==0.17.7")
     _capture(monkeypatch, {install: process.Completed(install, 2, "", "no wheel")})
 
-    assert main(_argv([{"name": "ruff"}])) == 2
+    assert _invoke(_argv([{"name": "ruff"}])) == 2
     assert "failed" in capsys.readouterr().err
 
 
@@ -268,7 +276,7 @@ def test_a_missing_argument_is_a_usage_error(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """The desired list is the fifth argument and nothing else supplies it."""
-    assert main(("install-uv-tools", "/nix/uv")) == 1
+    assert _invoke(("install-uv-tools", "/nix/uv")) == 1
     assert "usage: install-uv-tools" in capsys.readouterr().err
 
 
@@ -277,5 +285,5 @@ def test_a_malformed_desired_list_is_reported(
 ) -> None:
     """A non-object desired entry fails cleanly instead of escaping as TypeError."""
     _checkout(monkeypatch, tmp_path, lockfile={"uv": {}})
-    assert main(_argv(["not-an-object"])) == 1
+    assert _invoke(_argv(["not-an-object"])) == 1
     assert "could not parse the desired uv tool list" in capsys.readouterr().err

@@ -380,6 +380,7 @@ COMMAND_FLAGS: Mapping[str, frozenset[str]] = MappingProxyType(
             }
         ),
         "logs": frozenset({"help", "list-logs", "scope"}),
+        "packages": frozenset({"help"}),
         "svc": frozenset(
             {
                 "disable",
@@ -448,6 +449,7 @@ COMMAND_SUMMARIES: Mapping[str, str] = MappingProxyType(
         "config": "Read and write nucleus runtime configuration.",
         "gc": "Clean caches, generations, logs, and stale artifacts.",
         "logs": "Append, rotate, query, and label nucleus logs.",
+        "packages": "Converge managed developer toolchains and package sets.",
         "svc": "List and control nucleus services.",
         "test": "Run the repository test suite.",
         "update": "Update flake inputs and managed lock state.",

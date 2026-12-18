@@ -10,12 +10,19 @@ from pathlib import Path
 
 import pytest
 
+from nucleus import Invocation
 from nucleus.core import process
 from nucleus.core.jsonio import JSON
 from nucleus_packages import main, nix_index
 
 """Public API of this test module (empty)."""
 __all__ = ()
+
+
+def _invoke(argv: Sequence[str]) -> int:
+    """Run the package dispatcher over ``argv`` as a top-level invocation."""
+    return main(Invocation("packages", tuple(argv), frozenset(), {}))
+
 
 """POSIX permission bits do not exist on Windows, where ``st_mode`` is synthetic."""
 _requires_posix_modes = pytest.mark.skipif(
@@ -96,7 +103,9 @@ def test_an_unpinned_platform_is_skipped(
     monkeypatch.setattr(nix_index, "_platform", lambda: "i686-linux")
     calls = _capture(monkeypatch)
 
-    assert main(("update-nix-index", str(tmp_path), "/bin/sha256sum", "jq", "x")) == 0
+    assert (
+        _invoke(("update-nix-index", str(tmp_path), "/bin/sha256sum", "jq", "x")) == 0
+    )
     assert calls == []
     assert "no pinned nix-index database for i686-linux" in capsys.readouterr().out
 
@@ -109,7 +118,7 @@ def test_a_lockfile_without_the_platform_entry_is_an_error(
     lockfile = _lockfile(tmp_path, None)
     _capture(monkeypatch)
 
-    status = main(
+    status = _invoke(
         (
             "update-nix-index",
             str(tmp_path / "model"),
@@ -139,7 +148,7 @@ def test_an_already_current_database_is_left_alone(
         {(sha, str(model / "files")): process.Completed((), 0, f"{_DIGEST}  x\n", "")},
     )
 
-    assert main(("update-nix-index", str(model), sha, "jq", str(lockfile))) == 0
+    assert _invoke(("update-nix-index", str(model), sha, "jq", str(lockfile))) == 0
     assert calls == [(sha, str(model / "files"))]
     assert "database already current" in capsys.readouterr().out
 
@@ -174,7 +183,7 @@ def test_a_matching_download_is_installed(
 
     monkeypatch.setattr(process, "run", fake)
 
-    assert main(("update-nix-index", str(model), sha, "jq", str(lockfile))) == 0
+    assert _invoke(("update-nix-index", str(model), sha, "jq", str(lockfile))) == 0
     assert calls == [curl, (sha, str(temporary))]
     assert (model / "files").read_bytes() == _CONTENT
     assert not temporary.exists()
@@ -204,7 +213,7 @@ def test_a_matching_download_is_readable_by_all(
         write,
     )
 
-    assert main(("update-nix-index", str(model), sha, "jq", str(lockfile))) == 0
+    assert _invoke(("update-nix-index", str(model), sha, "jq", str(lockfile))) == 0
     assert (model / "files").stat().st_mode & 0o777 == 0o644
 
 
@@ -233,7 +242,7 @@ def test_a_substituted_download_is_refused(
 
     monkeypatch.setattr(process, "run", fake)
 
-    status = main(("update-nix-index", str(model), sha, "jq", str(lockfile)))
+    status = _invoke(("update-nix-index", str(model), sha, "jq", str(lockfile)))
     assert status == 1
     assert "hash mismatch" in capsys.readouterr().err
     assert not (model / "files").exists()
@@ -261,7 +270,7 @@ def test_the_environment_supplies_the_arguments(
         },
     )
 
-    assert main(("update-nix-index",)) == 0
+    assert _invoke(("update-nix-index",)) == 0
     assert calls == [("/bin/sha256sum", str(model / "files"))]
 
 
@@ -277,7 +286,7 @@ def test_a_missing_argument_is_a_usage_error(
     ):
         monkeypatch.delenv(name, raising=False)
 
-    assert main(("update-nix-index", "/model")) == 1
+    assert _invoke(("update-nix-index", "/model")) == 1
     assert "usage: update-nix-index" in capsys.readouterr().err
 
 

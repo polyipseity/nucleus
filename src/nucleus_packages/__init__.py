@@ -6,9 +6,11 @@ would converge the wrong tools. A verb returns the step's exit status and report
 its own failures through :mod:`nucleus_packages.console`.
 """
 
+import sys
 from collections.abc import Callable, Mapping, Sequence
 from types import MappingProxyType
 
+from nucleus import Invocation
 from nucleus_packages import (
     archiving,
     bun,
@@ -45,18 +47,26 @@ _VERBS: Mapping[str, Verb] = MappingProxyType(
     }
 )
 
+"""The single usage line, its verb list taken from :data:`_VERBS` order."""
+_USAGE = f"usage: nucleus packages [-h|--help] {{{'|'.join(_VERBS)}}}"
 
-def main(argv: Sequence[str]) -> int:
+
+def main(invocation: Invocation) -> int:
     """Dispatch one managed-package verb and return its exit code.
 
-    An unknown or missing verb is a usage error and exits 2, so a mistyped store
-    path fails loudly instead of converging nothing.
+    ``-h`` and ``--help`` print the usage line on stdout and exit 0. An unknown
+    or missing verb is a usage error and exits 2, so a mistyped store path fails
+    loudly instead of converging nothing.
     """
     try:
-        if not argv or argv[0] not in _VERBS:
-            console.error_line(f"usage: nucleus-packages {{{'|'.join(_VERBS)}}}")
+        arguments = invocation.args
+        if arguments and arguments[0] in ("-h", "--help"):
+            sys.stdout.write(f"{_USAGE}\n")
+            return 0
+        if not arguments or arguments[0] not in _VERBS:
+            console.error_line(_USAGE)
             return 2
-        return _VERBS[argv[0]](argv[1:])
+        return _VERBS[arguments[0]](arguments[1:])
     except console.PackagesError as failure:
         if not failure.reported:
             console.error_line(str(failure))

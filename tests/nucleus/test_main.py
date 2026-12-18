@@ -157,6 +157,19 @@ def test_arguments_after_the_command_are_unparsed(recorder: _Recorder) -> None:
     assert recorder.invocations[0].values == {}
 
 
+def test_packages_command_args_forward_through_dispatch(recorder: _Recorder) -> None:
+    """The ``packages`` command reaches its module with the verb arguments intact."""
+    assert main(["packages", "init-rustup", "/nix/rustup"]) == 0
+    assert recorder.invocations == [
+        Invocation(
+            command="packages",
+            args=("init-rustup", "/nix/rustup"),
+            flags=frozenset(),
+            values={},
+        )
+    ]
+
+
 def test_command_exit_code_passes_through(recorder: _Recorder) -> None:
     """The command's own failure code is ``main``'s return value."""
     recorder.exit_code = 7
@@ -229,12 +242,12 @@ def test_argv_defaults_to_the_process_arguments(
 def test_help_lists_the_public_commands(
     recorder: _Recorder, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """``--help`` lists all 13 commands with their summaries and exits 0."""
+    """``--help`` lists all 14 commands with their summaries and exits 0."""
     assert main(["--help"]) == 0
     captured = capsys.readouterr()
     assert captured.err == ""
     lines = _block(captured.out, _COMMAND_HEADING)
-    assert len(lines) == 13
+    assert len(lines) == 14
     expected = sorted(COMMAND_SUMMARIES.items())
     assert tuple(tuple(line.split(None, 1)) for line in lines) == tuple(expected)
     assert recorder.invocations == []
