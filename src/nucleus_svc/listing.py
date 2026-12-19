@@ -189,7 +189,7 @@ def render_verify(
             any_inactive = True
             changed += 1
             console.warn(
-                f"{row.instance} — configured but not loaded (run 'nucleus-apply', "
+                f"{row.instance} — configured but not loaded (run 'nucleus apply', "
                 "or start it with the service manager)"
             )
             continue
@@ -209,7 +209,7 @@ def render_verify(
             changed += 1
             console.warn(
                 f"{row.instance} — inactive ({supervisor.diagnostic(row.entry)}); "
-                f"check 'nucleus-svc logs {row.instance}'"
+                f"check 'nucleus svc logs {row.instance}'"
             )
         else:
             unchanged += 1

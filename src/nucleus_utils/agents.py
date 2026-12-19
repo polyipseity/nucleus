@@ -12,7 +12,7 @@ in one command and each keeps its own verb.
 
 The committed skills are not here: :mod:`nucleus.core.skills` owns ``~/.agents/skills``
 because the Windows apply converges the same directory, and the fetched ClawHub
-half already lives behind ``nucleus-utils skills``.
+half already lives behind ``nucleus utils skills``.
 
 WHY ``~/.agents/skills`` and ``~/.agents/pi-extensions`` are skipped: skills are
 a real directory so ClawHub downloads land outside the tracked tree, and Pi
@@ -20,7 +20,7 @@ discovers skills natively, so neither is a first-level link this step owns.
 
 WHY the live checkout rather than the store snapshot Nix passed: the links have
 to survive a rebuild, so they point at the resolved checkout, exactly as
-``nucleus-utils symlinks seed-writable`` does.
+``nucleus utils symlinks seed-writable`` does.
 """
 
 import os

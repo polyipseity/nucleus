@@ -1,6 +1,6 @@
 """Tests for the QEMU argument list a Windows guest starts with.
 
-The list used to be a template rendered by ``nucleus-vm setup``, so these tests
+The list used to be a template rendered by ``nucleus vm setup``, so these tests
 are the only place the argument list is pinned: nothing generates a copy of it.
 """
 
@@ -115,7 +115,7 @@ def test_every_manifest_port_forward_becomes_one_hostfwd(
 def test_the_guest_agent_pipe_carries_the_id_stop_matches_on(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """``nucleus-vm stop`` finds the process by the pipe, so it must hold the id."""
+    """``nucleus vm stop`` finds the process by the pipe, so it must hold the id."""
     vm = _vm(tmp_path / "VMs.json", vm_id="Win11", name="Windows 11")
     monkeypatch.setattr(qemu_windows.shutil, "which", lambda name: f"/qemu/{name}")
     argv = qemu_windows.arguments(vm, vm_dir=tmp_path / "vms", machine="AMD64")

@@ -120,7 +120,7 @@ def pack(options: Options) -> int:
     )
     console.say(
         "pack — next: copy the packed tree to the target host, then run "
-        "'nucleus-vm unpack' or 'nucleus-vm setup' there"
+        "'nucleus vm unpack' or 'nucleus vm setup' there"
     )
     if dry_run:
         console.say("pack — dry-run: nothing was removed; pass --force to perform")
@@ -142,7 +142,7 @@ def unpack(options: Options) -> int:
     if not descriptors:
         console.notice(
             f"unpack — no descriptors found in {resolved.vm_dir}; "
-            "run 'nucleus-vm setup' to write them"
+            "run 'nucleus vm setup' to write them"
         )
         return 0
     system = platform.system()
@@ -329,7 +329,7 @@ def _link_android_disks(resolved: context.Context, vm: manifest.Vm, data: Path) 
     if not overlay.is_file():
         console.warn(
             f"unpack — Android system overlay missing: {overlay}; "
-            "run 'nucleus-vm setup' then retry"
+            "run 'nucleus vm setup' then retry"
         )
         return False
     links = (

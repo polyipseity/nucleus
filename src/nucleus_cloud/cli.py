@@ -66,7 +66,7 @@ def _run(invocation: Invocation) -> int:
 def _provision_directories(arguments: Sequence[str]) -> int:
     """Create each mount and replica directory from the two documents Nix builds.
 
-    The trailing ``<svc-command>...`` is the ``nucleus-svc`` argv the caller owns;
+    The trailing ``<svc-command>...`` is the ``nucleus svc`` argv the caller owns;
     this step asks it which mounts a previous attempt left blocked, and never
     looks a command up on PATH.
     """

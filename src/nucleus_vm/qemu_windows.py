@@ -1,6 +1,6 @@
 """QEMU on a Windows host: the guest argument list and the host facts it needs.
 
-A Windows guest starts by ``nucleus-vm start``, which replaces itself with QEMU
+A Windows guest starts by ``nucleus vm start``, which replaces itself with QEMU
 exactly as it does for the Android guest, so the argument list has one owner
 here. Setup once rendered it into ``start-<id>.ps1`` from
 ``src/vms/templates/start-windows.ps1``, which made a generated copy the only
@@ -86,7 +86,7 @@ def arguments(vm: manifest.Vm, *, vm_dir: Path, machine: str) -> tuple[str, ...]
         "-rtc",
         "base=localtime",
         # WHY the pipe names the id: the guest agent's channel is per guest, and
-        # the id is what `nucleus-vm stop` matches the running QEMU process by.
+        # the id is what `nucleus vm stop` matches the running QEMU process by.
         "-chardev",
         f"pipe,id=qga,path=\\\\.\\pipe\\qga-{vm.id}",
         "-device",

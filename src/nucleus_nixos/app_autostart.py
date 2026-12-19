@@ -24,7 +24,7 @@ def run(argv: Sequence[str]) -> int:
     if root is None:
         _support.fail(
             NAME,
-            "cannot resolve the nucleus repo root; run nucleus-apply before "
+            "cannot resolve the nucleus repo root; run nucleus apply before "
             "this activation step.",
         )
     if autostart.run(("apply",), root=root) != 0:

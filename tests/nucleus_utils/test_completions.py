@@ -197,12 +197,12 @@ def test_the_committed_nucleus_files_are_copied_without_generation(
     """Only ``_nucleus*`` files are copied, and nothing else in the tree is."""
     home = tmp_path / "home"
     binaries = [_binary(tmp_path, f"tool{index}") for index in range(9)]
-    source = _source(tmp_path, ("_nucleus", "_nucleus-ai", "README.md"))
+    source = _source(tmp_path, ("_nucleus", "_nucleus-local", "README.md"))
     _invoke(monkeypatch, home, binaries, source)
     installed = home / _COMPLETIONS
     assert not (installed / "README.md").exists()
     assert (installed / "_nucleus").read_text() == "# committed\n"
-    assert (installed / "_nucleus-ai").read_text() == "# committed\n"
+    assert (installed / "_nucleus-local").read_text() == "# committed\n"
 
 
 def test_an_empty_completions_source_fails_the_step(

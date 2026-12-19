@@ -93,30 +93,30 @@ class _Steps:
         """Provision the VMs, or refresh their shared config after a successful rebuild."""
         if setup:
             console.say(
-                "running post-apply VM provisioning (setup)...", label="nucleus-vm"
+                "running post-apply VM provisioning (setup)...", label="nucleus vm"
             )
             if not self._logged(self._command("vm", "setup", "--accept-gsi-license")):
                 console.warn(
                     "nucleus vm setup exited with an error; VM setup incomplete "
                     "(system apply succeeded)",
-                    label="nucleus-vm",
+                    label="nucleus vm",
                 )
                 self.failed.append("vm")
             return
         if not sync:
             console.say(
                 "--no-vm-sync set; skipping post-apply VM config refresh",
-                label="nucleus-vm",
+                label="nucleus vm",
             )
             return
         console.say(
-            "running post-apply VM config refresh (sync)...", label="nucleus-vm"
+            "running post-apply VM config refresh (sync)...", label="nucleus vm"
         )
         if not self._logged(self._command("vm", "sync")):
             console.warn(
                 "nucleus vm sync exited with an error; VM sync incomplete "
                 "(system apply succeeded)",
-                label="nucleus-vm",
+                label="nucleus vm",
             )
             self.failed.append("vm")
 

@@ -3,7 +3,7 @@
 The shell entry point owned all of this. The append half now lives in
 :mod:`nucleus_logs.events`, rotation and expiry in :mod:`nucleus_logs.rotation`,
 and this module keeps the subcommand surface, the flag groups, and the exit
-status that ``scripts/logs.sh``, ``log-gc.sh``, and ``nucleus-gc`` observe.
+status that ``scripts/logs.sh``, ``log-gc.sh``, and ``nucleus gc`` observe.
 """
 
 import os
@@ -70,7 +70,7 @@ _SUBCOMMAND_LIST = (
     "append, expire, gc, label, provision-tree, rotate, show, stats, tail"
 )
 
-"""The retention ``nucleus logs`` and ``nucleus-gc`` fall back to.
+"""The retention ``nucleus logs`` and ``nucleus gc`` fall back to.
 
 WHY its own variable: retention used to read ``NUCLEUS_GC_EXPIRY``, a Nix GC
 knob, so raising GC retention silently raised log retention too. One concern,

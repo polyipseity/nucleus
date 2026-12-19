@@ -338,7 +338,7 @@ def _sync_cursor(request: _CursorRequest) -> None:
     cursor = home / ".cursor"
     if not agents.is_dir():
         raise _CursorError(
-            f'{agents} not found; run "nucleus-utils agents sync-config" first.'
+            f'{agents} not found; run "nucleus utils agents sync-config" first.'
         )
     _ensure_cursor_dir(cursor)
     _link(agents / "skills", cursor / "skills", _CURSOR_REMOVE)

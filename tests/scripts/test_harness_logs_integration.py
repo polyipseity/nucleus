@@ -1,4 +1,4 @@
-"""Harness-bridge decisions land in the shared ``nucleus-logs`` audit trail.
+"""Harness-bridge decisions land in the shared ``nucleus logs`` audit trail.
 
 Each event kind is driven through its real entry point: an approval answered over
 the Hermes file bridge, a notification, filter verdicts in both directions, a

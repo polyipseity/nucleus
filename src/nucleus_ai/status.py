@@ -104,8 +104,8 @@ def _write_text(
     console.say(f"desired models ({environment.host} profile): {desired}")
     console.say(f"installed models: {installed}")
     if installed < desired:
-        console.warn("some models not yet installed — run 'nucleus-ai sync'")
+        console.warn("some models not yet installed — run 'nucleus ai sync'")
     elif installed > desired:
-        console.warn("orphan models detected — run 'nucleus-ai sync' to clean up")
+        console.warn("orphan models detected — run 'nucleus ai sync' to clean up")
     else:
         console.say("model sync: up to date")

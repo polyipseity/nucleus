@@ -401,10 +401,10 @@ _SYSTEM_TOOLS = frozenset(
 """The nucleus commands an activation script reaches by name.
 
 Each is installed with the profile beside the system tools above, and
-``nucleus-utils`` is what every script prints through, so a call to one is a
+``nucleus`` is the command every script prints through, so a call to it is a
 resolved command rather than an unresolved bare binary.
 """
-_MANAGED_COMMANDS = frozenset({"nucleus-utils"})
+_MANAGED_COMMANDS = frozenset({"nucleus"})
 
 
 def _activation_tool_resolution(

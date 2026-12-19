@@ -31,20 +31,20 @@ Flags: --gapps --adb-keys --magisk --root --fake-wifi --fake-wifi-revert
 persist.sys.root_access (ro.debuggable stays 0; Magisk su for automation). --fake-wifi needs Magisk su.
 
 Recovery (GApps, optional ADB keys):
-  1. nucleus-vm reset Android; start VM; boot LineageOS Recovery (factory-reset if needed).
+  1. nucleus vm reset Android; start VM; boot LineageOS Recovery (factory-reset if needed).
   2. Recovery → Advanced → Enter fastboot.
-  3. nucleus-vm android-config Android --gapps
+  3. nucleus vm android-config Android --gapps
   4. Recovery → Advanced → Enable ADB.
   5. Tap Install anyway when sideload asks about signature verification.
   6. Reboot system now.
-  7. Optional: nucleus-vm android-config Android --adb-keys (skip if you will tap Allow on first boot).
+  7. Optional: nucleus vm android-config Android --adb-keys (skip if you will tap Allow on first boot).
 
 Booted system:
   8. Finish setup wizard; enable USB debugging; tap Allow.
-  9. nucleus-vm android-config Android --magisk
+  9. nucleus vm android-config Android --magisk
  10. Open Magisk app; complete environment-fix if prompted; re-run --magisk if needed.
- 11. nucleus-vm android-config Android --root
- 12. nucleus-vm android-config Android --fake-wifi
+ 11. nucleus vm android-config Android --root
+ 12. nucleus vm android-config Android --fake-wifi
 """
 
 """The flag block the shell's ``usage`` printed after its first line."""

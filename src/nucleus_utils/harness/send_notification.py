@@ -69,7 +69,7 @@ def run(argv: Sequence[str], payload: str) -> int:
 
     state = _State(harness=harness, event=event, as_json=as_json)
     if not harness or not event:
-        _warn("usage: nucleus-utils harness send-notification <harness> <event> [text]")
+        _warn("usage: nucleus utils harness send-notification <harness> <event> [text]")
         state.emit("invalid")
         return 0
     if event not in EVENTS:

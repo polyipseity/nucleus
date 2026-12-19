@@ -3,7 +3,7 @@
 The activation steps link editor and agent config out of ``src/users/<user>/``
 with ``src/users/default/`` as the fallback. :mod:`nucleus.core.user_overlay`
 owns that lookup, and these verbs expose it to the shell steps that still carry a
-``nucleus-utils`` path.
+``nucleus utils`` path.
 
 Every verb takes the checkout root the caller resolved with ``derive_repo_root``.
 A Nix store snapshot is refused: it is read-only, so a link into it would deploy

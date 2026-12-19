@@ -12,7 +12,7 @@ __all__ = ("main",)
 def main(argv: Sequence[str]) -> int:
     """Import the module named by ``argv[0]`` and run its step with the rest."""
     if not argv:
-        _support.error("nucleus-macos", "no step module given")
+        _support.error("nucleus apply internal macos", "no step module given")
         return 2
     module = importlib.import_module(f"nucleus_macos.{argv[0]}")
     return _support.entry(module.run, argv[1:])

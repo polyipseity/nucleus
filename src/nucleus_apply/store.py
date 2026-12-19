@@ -230,7 +230,7 @@ def _reclaim_hint() -> None:
     console.say(f"policy: keep newest {keep} AND newer than {age} (intersection)")
     console.say(
         f"system generations: {len(parsed)} total, {kept} kept, {reclaimable} "
-        "reclaimable via nucleus-gc"
+        "reclaimable via nucleus gc"
     )
 
 

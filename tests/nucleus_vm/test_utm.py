@@ -253,7 +253,7 @@ def test_an_absent_bundle_is_a_notice_and_not_an_error(
     captured = capsys.readouterr()
     assert "[notice]" in captured.out
     assert "UTM bundle not found for 'NixOS'" in captured.out
-    assert "run 'nucleus-vm setup' to create it" in captured.out
+    assert "run 'nucleus vm setup' to create it" in captured.out
     assert captured.err == ""
 
 

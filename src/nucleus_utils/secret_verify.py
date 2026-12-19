@@ -188,7 +188,7 @@ def _verify(request: _Request) -> None:
         warn(
             f"{machine_key} missing; this machine cannot be a SOPS age device "
             "recipient until the host key is registered in .sops.yaml and "
-            "nucleus-utils secrets derive-host-age-key has run successfully."
+            "nucleus utils secrets derive-host-age-key has run successfully."
         )
 
 

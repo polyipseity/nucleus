@@ -37,7 +37,7 @@ def test_dry_run_names_each_symlink_and_its_origin(
         f"gc: [dry-run] would remove stale Nix build symlink: {tree / 'result'} -> "
         "/nix/store/aaaa-one"
     )
-    assert "Run 'nucleus-cleanup-nix' or 'rm" in out[1]
+    assert "Run 'nucleus gc cleanup-nix' or 'rm" in out[1]
 
 
 def test_pruned_directories_and_real_directories_are_untouched(

@@ -22,7 +22,7 @@ __all__ = ("build", "path_for", "write_all")
 _SCHEMA = "src/modules/vms/vm-descriptor.schema.json"
 
 """The value ``createdBy`` carries, which identifies the writer."""
-_CREATED_BY = "nucleus-vm"
+_CREATED_BY = "nucleus vm"
 
 
 def path_for(vm_dir: Path, vm_id: str) -> Path:

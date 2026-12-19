@@ -1,11 +1,8 @@
 """Every repository path a command builds or a runner names is a file that is there.
 
-``nucleus-bootstrap`` pointed at ``src/scripts/packages/install-pwsh-module.sh``
-and ``nucleus-gc`` at ``scripts/logs.sh`` after the migration had ported both to
-Python, and ``nucleus-bootstrap`` still dot-sourced
-``src/platforms/Windows/modules/setup`` after that whole directory was deleted.
-The checkout still built, and only the host that ran the step found out, because
-these paths execute before any dependency exists and nothing else reaches them.
+A path that outlived its target does not break the checkout build; only the host
+that runs the step finds out, because these paths execute before any dependency
+exists and nothing else reaches them.
 The corpus is every module under ``src/`` and ``scripts/``, and a tail resolves
 from the repository root or from an ancestor of the module that builds it, which
 is where ``Path(__file__).resolve().parents[N]`` lands. A path a constructor
@@ -158,7 +155,7 @@ def _named_paths(text: str) -> set[str]:
 
     A GitHub expression is dropped first, because its contents are an expression
     rather than a path. A ``./`` reference is a path spelled from the checkout
-    root, so ``./src#test`` is deliberately not one: the ``#`` names a flake
+    root, so ``./src#nucleus`` is deliberately not one: the ``#`` names a flake
     attribute, not a file, and no existence check applies to it. A token that
     still carries a ``$`` is a variable this text cannot resolve, and the scan
     leaves it alone rather than guessing what it expands to.

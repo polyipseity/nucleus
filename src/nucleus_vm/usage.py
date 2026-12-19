@@ -15,7 +15,7 @@ __all__ = ("TEXT", "write")
 """The usage text, exactly as ``scripts/vm.sh`` printed it."""
 TEXT = """usage: nucleus vm setup|sync|build-system|list|status|start|stop|upgrade|reset|android-config|inject|gc|resize|pack|unpack [vm...] [options]
   sync [vm...]             Refresh VM config (scripts, UTM plists, virsh define).
-                          Non-destructive; runs automatically after nucleus-apply.
+                          Non-destructive; runs automatically after nucleus apply.
   build-system <type>      Build/rebuild the type-scoped system image (src/<type>/system image.qcow2).
   setup [vm...]            Full provision: config sync + image build + disk/bundle setup.
   inject <vm>              Re-run in-place disk injection for one VM; --force recreates the data disk (destructive).
@@ -63,7 +63,7 @@ TEXT = """usage: nucleus vm setup|sync|build-system|list|status|start|stop|upgra
                                 (default: --no-gc-data).
   --force                       Recreate invalid data disks during setup, and
                                 perform pack removals (default: off; invalid disks
-                                are skipped with a pointer to 'nucleus-vm reset <vm>').
+                                are skipped with a pointer to 'nucleus vm reset <vm>').
   --allow-shrink                Allow shrinking during resize (default: off).
   --vm-dir-override PATH        Override the default ~/virtual machines path.
   --mido-patch-file PATH        Override runtime Mido patch file path.

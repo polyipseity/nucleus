@@ -142,6 +142,18 @@ def test_an_unmanaged_regular_file_survives_the_sweep(
     assert (directory / "unmanaged").is_file()
 
 
+def test_no_arguments_prints_the_hidden_route_usage(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The step usage names the hidden apply route."""
+    status = _support.entry(lambda _argv: symlink_farm.run(()), ())
+    assert status == 1
+    assert (
+        "usage: nucleus apply internal macos symlink_farm '<target->name> ...' [log]"
+        in capsys.readouterr().err
+    )
+
+
 def test_a_malformed_entry_is_reported(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

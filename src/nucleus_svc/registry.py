@@ -152,7 +152,7 @@ class Registry:
                 return _instance_row(key, _display(value), platform, name, "configured")
         prefix = entries.text(platform, "service")
         return _error_row(
-            name, f"no such instance (prefix '{prefix}'); run 'nucleus-svc list'"
+            name, f"no such instance (prefix '{prefix}'); run 'nucleus svc list'"
         )
 
 

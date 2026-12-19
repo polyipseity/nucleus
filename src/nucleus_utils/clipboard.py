@@ -77,6 +77,6 @@ def run(args: tuple[str, ...]) -> int:
     try:
         copy(text, environ=dict(os.environ))
     except ClipboardError as cause:
-        sys.stderr.write(f"nucleus-utils copy-to-clipboard: error: {cause}\n")
+        sys.stderr.write(f"nucleus utils copy-to-clipboard: error: {cause}\n")
         return 1
     return 0

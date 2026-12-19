@@ -57,7 +57,7 @@ def provision(
 
     ``mounts`` carries ``{localPath, serviceLabel}`` rows and ``replicas``
     carries ``{localPath, name, isSpecialICloud}`` rows, both built by the Nix
-    module. ``svc_command`` is the ``nucleus-svc`` argv the caller owns.
+    module. ``svc_command`` is the ``nucleus svc`` argv the caller owns.
 
     WHY ``svc_command`` arrives as an argument rather than a bare name on PATH:
     repository code must reach a nucleus command by the path its owner supplies,
@@ -69,7 +69,7 @@ def provision(
             reported, so the caller only returns the code.
     """
     if not svc_command:
-        console.error("missing the nucleus-svc command", show_usage=True)
+        console.error("missing the nucleus svc command", show_usage=True)
     fs.ensure_dir(home / _CLOUDS)
     for row in mounts:
         entry = _entry(row, "mount")

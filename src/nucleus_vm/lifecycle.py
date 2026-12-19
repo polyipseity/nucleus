@@ -1,7 +1,7 @@
 """``start`` and ``stop``: one dispatch per host backend, owned here.
 
 Setup writes ``scripts/start-<id>`` and ``scripts/stop-<id>`` as stubs that run
-``nucleus-vm start`` and ``nucleus-vm stop``, so this module is the only
+``nucleus vm start`` and ``nucleus vm stop``, so this module is the only
 implementation of every backend: Tart, UTM, libvirt, and QEMU. Every start path
 replaces this process with the backend, so it keeps the terminal, the signals,
 and the exit status exactly as the generated dispatcher did.

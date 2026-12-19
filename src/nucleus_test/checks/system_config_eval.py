@@ -118,7 +118,7 @@ def provision_ci_sops(repo_root: Path) -> int:
     generated = process.run((_AGE_KEYGEN, "-o", str(machine)), check=False)
     if not generated.ok:
         report.print_error(
-            "ci sops: age-keygen failed; age must be a nucleus-test runtime input"
+            "ci sops: age-keygen failed; age must be a nucleus test runtime input"
         )
         return 1
     machine.chmod(stat.S_IRUSR)

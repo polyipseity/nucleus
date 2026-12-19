@@ -101,7 +101,7 @@ def test_a_replica_sync_without_an_id_is_a_usage_error(
 def test_an_unknown_verb_is_a_usage_error(capsys: pytest.CaptureFixture[str]) -> None:
     """The list is the contract."""
     assert daemons.run(("nope",)) == 2
-    assert "usage: nucleus-svc daemon" in capsys.readouterr().err
+    assert "usage: nucleus svc daemon" in capsys.readouterr().err
 
 
 def test_watchdog_forwards_its_arguments_and_returns_the_status(

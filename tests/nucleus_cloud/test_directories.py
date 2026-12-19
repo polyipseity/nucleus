@@ -36,8 +36,8 @@ _LABELED = [
 """An empty replica document."""
 _NO_REPLICAS: tuple[Mapping[str, object], ...] = ()
 
-"""The command every probe answers through, standing in for ``nucleus-svc``."""
-_SVC = ("nucleus-svc",)
+"""The command every probe answers through, standing in for ``nucleus svc``."""
+_SVC = ("nucleus", "svc")
 
 
 def _provision(
@@ -63,7 +63,7 @@ def _records(
     def run(argv: tuple[str, ...], **_options: object) -> process.Completed:
         """Answer one health probe as the real command would."""
         answers = {"class": klass, "remedy": remedy}
-        stdout = answers[argv[4]] if argv[2] == "field" else blocked
+        stdout = answers[argv[5]] if argv[3] == "field" else blocked
         return process.Completed(argv=argv, returncode=0, stdout=stdout, stderr="")
 
     monkeypatch.setattr(directories.process, "run", run)
@@ -175,10 +175,15 @@ def test_an_unanswerable_health_probe_is_a_reported_warning(
         raise FileNotFoundError(2, "No such file or directory", argv[0])
 
     monkeypatch.setattr(directories.process, "run", run)
-    _provision(tmp_path, _LABELED, _NO_REPLICAS, svc=("/nonexistent/nucleus-svc",))
+    _provision(
+        tmp_path,
+        _LABELED,
+        _NO_REPLICAS,
+        svc=("/nonexistent/nucleus", "svc"),
+    )
     err = capsys.readouterr().err
     assert "cannot query the mount health record" in err
-    assert "/nonexistent/nucleus-svc" in err
+    assert "/nonexistent/nucleus" in err
     assert (tmp_path / "clouds/GoogleDrive").is_dir()
 
 

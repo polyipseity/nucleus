@@ -76,7 +76,7 @@ def _inject(resolved: context.Context, options: Options, vm: manifest.Vm) -> Non
     if vm.id in _running_ids(resolved):
         console.say(
             f"VM {vm.id!r} is running; skipping in-place injection "
-            f"(stop it first, then re-run 'nucleus-vm inject {vm.id}')"
+            f"(stop it first, then re-run 'nucleus vm inject {vm.id}')"
         )
         return
     marker: Path | None = None
@@ -126,7 +126,7 @@ def _prepare_disk(
         if not options.force:
             console.error(
                 f"data disk not found for {vm.id!r}: {target} "
-                f"(run 'nucleus-vm setup {vm.id}' first, "
+                f"(run 'nucleus vm setup {vm.id}' first, "
                 "or pass --force to recreate it)"
             )
         if options.dry_run:
@@ -309,7 +309,7 @@ def _inject_windows(
     if not target.is_file():
         console.error(
             f"data disk not found for {vm.id!r}: {target} "
-            f"(run 'nucleus-vm setup {vm.id}' first, "
+            f"(run 'nucleus vm setup {vm.id}' first, "
             "or pass --force to recreate it)"
         )
     console.say(f"injecting Windows guest identity into {vm.id!r} (libguestfs offline)")
@@ -367,7 +367,7 @@ def _inject_macos(resolved: context.Context, options: Options, vm: manifest.Vm) 
     if vm.type not in names:
         console.error(
             f"type base VM {vm.type!r} not found in Tart; "
-            f"run 'nucleus-vm build-system {vm.type}' first"
+            f"run 'nucleus vm build-system {vm.type}' first"
         )
     if options.dry_run:
         console.dry_run(f"tart clone {vm.type} {vm.id}")

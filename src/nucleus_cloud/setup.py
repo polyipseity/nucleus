@@ -382,7 +382,9 @@ def _apply(root: Path) -> int:
                 "warn-dirty",
                 "false",
                 "run",
-                f"{root}/src#apply",
+                f"{root}/src#nucleus",
+                "--",
+                "apply",
             ),
             check=False,
         )

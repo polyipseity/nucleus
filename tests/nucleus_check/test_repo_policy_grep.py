@@ -194,6 +194,46 @@ def test_activation_resolution_reports_a_two_character_command(
     )
 
 
+def test_activation_resolution_accepts_the_managed_nucleus_command(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The single nucleus binary sits beside the system tools, so it resolves."""
+    _write(
+        tmp_path,
+        "src/scripts/configs/probe.sh",
+        "#!/usr/bin/env bash\nnucleus apply\n",
+    )
+    _stub_git(monkeypatch)
+    context, paths = _full(tmp_path)
+
+    scanned = repo_policy_grep._activation_tool_resolution(context, paths)
+
+    assert _messages(scanned) == ()
+    assert scanned.passed == "all activation scripts use resolved tool paths."
+
+
+def test_activation_resolution_rejects_a_bare_nucleus_utils_call(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A bare nucleus-utils call is not a managed command, so it is rejected."""
+    _write(
+        tmp_path,
+        "src/scripts/configs/probe.sh",
+        "#!/usr/bin/env bash\nnucleus-utils output say hi\n",
+    )
+    _stub_git(monkeypatch)
+    context, paths = _full(tmp_path)
+
+    scanned = repo_policy_grep._activation_tool_resolution(context, paths)
+
+    assert _messages(scanned) == (
+        (
+            "src/scripts/configs/probe.sh:2: bare external command 'nucleus-utils' "
+            "not resolved via store-path arg or PATH prepend"
+        ),
+    )
+
+
 def test_activation_resolution_accepts_a_path_provided_tool(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

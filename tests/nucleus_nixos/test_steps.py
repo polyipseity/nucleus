@@ -17,7 +17,7 @@ __all__ = ()
 
 WHY: the SYSTEM repo-root file holds a POSIX absolute path and the charge limit
 writes ``/sys/class/power_supply`` attributes. Neither exists on Windows, where
-``nucleus-nixos`` is never injected.
+the NixOS step runner is never injected.
 """
 _nixos_artifact = pytest.mark.skipif(
     sys.platform == "win32",

@@ -94,7 +94,7 @@ def run(argv: Sequence[str], payload: str) -> int:
 
     if not harness or not tool:
         sys.stderr.write(
-            "usage: nucleus-utils harness request-approval <harness> <tool> <summary> "
+            "usage: nucleus utils harness request-approval <harness> <tool> <summary> "
             "[timeout-seconds]\n"
         )
     try:

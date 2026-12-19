@@ -309,7 +309,7 @@ def _ready(name: str, entry: Mapping[str, jsonio.JSON], verb: str) -> bool:
         return True
     console.warn(
         f"{name} — {verb} but not running ({supervisor.diagnostic(entry)}); "
-        f"check 'nucleus-svc logs {name}'"
+        f"check 'nucleus svc logs {name}'"
     )
     return False
 
@@ -345,7 +345,7 @@ def _wait_attached(
         return True
     console.error_line(
         f"{name}: {mount} did not attach within {budget:g}s; "
-        f"check 'nucleus-cloud status' and 'nucleus-svc logs {name}'"
+        f"check 'nucleus cloud status' and 'nucleus svc logs {name}'"
     )
     return False
 

@@ -181,7 +181,7 @@ def _script_recorded_root(path: Path, *, warn: Callable[[str], None]) -> Path | 
     if _in_store(candidate):
         warn(
             f"system repo-root file points to Nix store path ({candidate}); "
-            "ignoring it; run nucleus-apply to re-materialize the live path"
+            "ignoring it; run nucleus apply to re-materialize the live path"
         )
         return None
     if not candidate.is_absolute():

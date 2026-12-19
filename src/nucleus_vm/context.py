@@ -163,7 +163,7 @@ def _write_readme(context: Context, *, dry_run: bool) -> None:
     console.warn(f"README template not found at {template}; writing minimal guide")
     context.readme.write_text(
         "# virtual machines\n\n"
-        "This directory stores VM artifacts managed by `nucleus-vm`.\n",
+        "This directory stores VM artifacts managed by `nucleus vm`.\n",
         encoding="utf-8",
     )
 

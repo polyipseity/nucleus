@@ -57,7 +57,11 @@ def run_health_check(
     if min_free_bytes:
         arguments.extend(("--min-free-bytes", min_free_bytes))
     _require(
-        nix.run(root, ("run", f"{root}/src#apply", "--", *arguments), as_root=False)
+        nix.run(
+            root,
+            ("run", f"{root}/src#nucleus", "--", "apply", *arguments),
+            as_root=False,
+        )
     )
 
 

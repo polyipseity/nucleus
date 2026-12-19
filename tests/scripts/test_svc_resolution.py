@@ -466,7 +466,7 @@ def test_configured_but_not_loaded_mounts(tmp_path: Path) -> None:
     )
     assert rc == 1, output
     assert "configured but not loaded" in output, output
-    assert "nucleus-apply" in output, output
+    assert "nucleus apply" in output, output
     ws.clear_launchctl_log()
     rc, output = ws.run_cli("restart", "cloud-drive", sudo_user="test-user", live="")
     assert rc == 0 and "configured but not loaded" in output, f"rc={rc} out={output}"

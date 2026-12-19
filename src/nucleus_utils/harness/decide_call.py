@@ -532,7 +532,7 @@ def _text(value: JSON) -> str:
 
 def _reason(token: str, detail: str) -> str:
     """Return the reason line a runner-level outcome carries."""
-    return f"nucleus-utils harness decide-call ({token}): {detail}"
+    return f"nucleus utils harness decide-call ({token}): {detail}"
 
 
 def _warn(message: str) -> None:

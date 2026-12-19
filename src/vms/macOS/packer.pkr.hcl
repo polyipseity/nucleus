@@ -17,14 +17,14 @@
 #   - Apple Silicon Mac (Tart requires Virtualization.framework)
 #
 # The resulting VM is stored in ~/virtual machines/tart/vms/<vm_id>/
-# (via the ~/.tart symlink created by nucleus-vm setup).
+# (via the ~/.tart symlink created by nucleus vm setup).
 # Start with: tart run <vm_id> [--no-graphics]
 #
 # Source: https://github.com/cirruslabs/packer-plugin-tart
 #         https://github.com/cirruslabs/tart
 #         https://github.com/cirruslabs/macos-image-templates
 #
-# Base image OCI reference is pinned by digest.  Run `nucleus-update lockfile` to update;
+# Base image OCI reference is pinned by digest.  Run `nucleus update lockfile` to update;
 # the lockfile (src/lockfiles/lockfile.json) is the source of truth.
 
 variable "macos_version" {

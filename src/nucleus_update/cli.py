@@ -1,7 +1,7 @@
 """The ``nucleus update`` entry point: dispatch, the two subcommands, and the exit code.
 
 The shell captured the first word as the subcommand, tolerated its absence, and
-treated a leading flag as ``update`` so ``nucleus-update --flake`` kept working.
+treated a leading flag as ``update`` so ``nucleus update --flake`` kept working.
 All three survive here, and so does the order of the two usage errors.
 """
 

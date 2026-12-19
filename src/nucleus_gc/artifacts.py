@@ -24,7 +24,7 @@ _RESULT_PREFIX = "result-"
 """How the dry-run explains where a result symlink came from."""
 _ORIGIN = (
     "  how it was created: 'nix build' or 'nix build -o result' at the repo root. "
-    "Run 'nucleus-cleanup-nix' or 'rm {path}' to remove."
+    "Run 'nucleus gc cleanup-nix' or 'rm {path}' to remove."
 )
 
 

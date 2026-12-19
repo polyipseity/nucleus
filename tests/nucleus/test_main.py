@@ -324,7 +324,7 @@ def test_hidden_namespaces_dispatch_to_their_command(recorder: _Recorder) -> Non
     """The activation and supervisor entries reach their owning command."""
     assert main(["apply", "internal", "pre"]) == 0
     assert main(["apply", "internal", "post"]) == 0
-    assert main(["svc", "run", "nucleus-apply"]) == 0
+    assert main(["svc", "run", "local.example"]) == 0
     assert recorder.invocations == [
         Invocation(
             command="apply", args=("internal", "pre"), flags=frozenset(), values={}
@@ -333,7 +333,7 @@ def test_hidden_namespaces_dispatch_to_their_command(recorder: _Recorder) -> Non
             command="apply", args=("internal", "post"), flags=frozenset(), values={}
         ),
         Invocation(
-            command="svc", args=("run", "nucleus-apply"), flags=frozenset(), values={}
+            command="svc", args=("run", "local.example"), flags=frozenset(), values={}
         ),
     ]
 

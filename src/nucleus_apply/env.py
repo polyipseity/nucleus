@@ -52,7 +52,7 @@ _SYSTEM_LOG_DIR_ENV = "NUCLEUS_SYSTEM_LOG_DIR"
 """The environment variable that overrides the derived machine age key path."""
 _MACHINE_KEY_ENV = "NUCLEUS_MACHINE_AGE_KEY_FILE"
 
-"""The runtime config file, from ``$HOME`` to ``nucleus-config``'s location."""
+"""The runtime config file, from ``$HOME`` to ``nucleus config``'s location."""
 _CONFIG_RELATIVE = Path(".local") / "state" / "nucleus" / "config.json"
 
 
@@ -120,7 +120,7 @@ def machine_age_key_path(root: Path) -> Path:
 
 
 def config_path() -> Path:
-    """Return the runtime config file ``nucleus-config`` reads and writes.
+    """Return the runtime config file ``nucleus config`` reads and writes.
 
     WHY the same relative path on every host: ``nucleus_config.store`` pins one
     canonical location with ``CONFIG_RELATIVE``, so automation that reads the

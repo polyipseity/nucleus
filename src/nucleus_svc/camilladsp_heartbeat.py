@@ -1461,7 +1461,7 @@ def _parse(arguments: Sequence[str]) -> _Options:
     # WHY prog is fixed: the Windows handover starts this module through `-c`, so
     # the derived argv[0] would spell the usage line `-c`.
     parser = argparse.ArgumentParser(
-        prog="nucleus-svc daemon camilladsp-heartbeat",
+        prog="nucleus svc daemon camilladsp-heartbeat",
         description="CamillaDSP device binding heartbeat",
     )
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)

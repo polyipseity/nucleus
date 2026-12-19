@@ -177,7 +177,7 @@ def sync_one(
         return
     if not bundle.is_dir():
         console.notice(
-            f"UTM bundle not found for '{vm.name}'; run 'nucleus-vm setup' to create it"
+            f"UTM bundle not found for '{vm.name}'; run 'nucleus vm setup' to create it"
         )
         return
     _remove_screenshot(bundle, dry_run=dry_run)

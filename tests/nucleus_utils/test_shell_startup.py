@@ -146,7 +146,7 @@ _PIP_BAN = (
 """Exact error message when srt is absent."""
 _SRT_REQUIRED = (
     "error: srt (sandbox-runtime) is required but not installed. "
-    "Run 'nucleus-apply' to install it.\n"
+    "Run 'nucleus apply' to install it.\n"
 )
 
 """The NODE_OPTIONS flag scoped to the srt-wrapped pi child."""
@@ -344,7 +344,7 @@ def test_scrub_reports_toolchain_remedy_without_devshell_remedy() -> None:
             "this shell inherited nix store paths that no longer exist; dropped: "
             "LIBRARY_PATH (1 of 2 entries)"
         ),
-        "toolchain paths are stale; run nucleus-apply to converge stable symlinks.",
+        "toolchain paths are stale; run nucleus apply to converge stable symlinks.",
     )
 
 
@@ -365,7 +365,7 @@ def test_scrub_reports_both_remedies_for_nix_toolchain_scalar() -> None:
             "those devShell tools are gone; re-enter the devShell "
             "(direnv reload, or exit and re-enter) to restore them."
         ),
-        "toolchain paths are stale; run nucleus-apply to converge stable symlinks.",
+        "toolchain paths are stale; run nucleus apply to converge stable symlinks.",
     )
 
 

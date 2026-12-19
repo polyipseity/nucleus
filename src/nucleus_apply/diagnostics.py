@@ -1,7 +1,7 @@
 """The evidence bundle an operator collects after a failed apply.
 
 ``collect-apply-failure.sh`` existed because the standing rule is that a failed
-``nucleus-apply`` is read, never rerun: its output is never filtered or truncated,
+``nucleus apply`` is read, never rerun: its output is never filtered or truncated,
 and the last activation step in it is the place to look. This step therefore
 preserves evidence rather than formatting it, and it lands in one file, the
 ``<output-file>`` the operator names, because that file is what gets attached to a
@@ -79,7 +79,7 @@ _PROCESS_LISTING = ("ps", "-axo", "pid=,etime=,time=,command=")
 
 """The usage line a caller mistake repeats on stderr."""
 _USAGE = (
-    "usage: nucleus-apply diagnostics <output-file> [failure-message-file]\n"
+    "usage: nucleus apply diagnostics <output-file> [failure-message-file]\n"
     "  Collect the evidence for a failed apply into <output-file>, optionally\n"
     "  naming the file the failure message was captured in.\n"
 )

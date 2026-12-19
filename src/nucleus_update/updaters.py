@@ -37,7 +37,7 @@ __all__ = (
 )
 
 """The User-Agent crates.io requires; without it the API answers 403."""
-_CRATES_AGENT = "nucleus-update-lockfile"
+_CRATES_AGENT = "nucleus update lockfile"
 
 """The nupkg URL the psgallery hash pin downloads."""
 _PSGALLERY_PACKAGE = "https://www.powershellgallery.com/api/v2/package/{name}/{version}"

@@ -406,7 +406,14 @@ def test_setup_runs_nucleus_apply_only_when_asked(
     runner.rule(("nix",), out="applied\n")
     assert _run("setup", "--apply") == 0
     assert runner.ran(
-        "nix", "--option", "warn-dirty", "false", "run", f"{repo}/src#apply"
+        "nix",
+        "--option",
+        "warn-dirty",
+        "false",
+        "run",
+        f"{repo}/src#nucleus",
+        "--",
+        "apply",
     )
     captured = capsys.readouterr()
     assert "cloud: running nucleus apply to converge cloud mount services...\n" in (

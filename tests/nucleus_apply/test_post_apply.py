@@ -65,7 +65,7 @@ def test_a_failed_step_warns_and_names_its_phase(
     assert outcome.failed == ("ai-sync", "vm", "gc")
     err = capsys.readouterr().err
     assert "ai: warning: nucleus ai sync exited with an error" in err
-    assert "nucleus-vm: warning: nucleus vm sync exited with an error" in err
+    assert "nucleus vm: warning: nucleus vm sync exited with an error" in err
     assert "gc: warning: nucleus gc exited with an error" in err
 
 
@@ -115,7 +115,7 @@ def test_disabled_syncs_report_their_flags(
     post_apply.run(tmp_path, ai_sync=False, vm_sync=False)
     out = capsys.readouterr().out
     assert "ai: --no-ai-sync set; skipping post-apply model sync" in out
-    assert "nucleus-vm: --no-vm-sync set; skipping post-apply VM config refresh" in out
+    assert "nucleus vm: --no-vm-sync set; skipping post-apply VM config refresh" in out
 
 
 def test_missing_tools_skip_the_sync(

@@ -13,9 +13,12 @@ __all__ = ()
 
 
 def test_no_step_module_is_a_usage_error(capsys: pytest.CaptureFixture[str]) -> None:
-    """An empty command line reports the nucleus-macos error and exits 2."""
+    """An empty command line reports the hidden-route error and exits 2."""
     assert cli.main(()) == 2
-    assert capsys.readouterr().err == "nucleus-macos: error: no step module given\n"
+    assert (
+        capsys.readouterr().err
+        == "nucleus apply internal macos: error: no step module given\n"
+    )
 
 
 def test_step_module_receives_the_arguments(

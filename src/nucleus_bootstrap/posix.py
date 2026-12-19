@@ -81,7 +81,9 @@ def run(
     if options.apply:
         _hand_off(root, options)
         return 0
-    console.say("Bootstrap complete. Run 'nix run ./src#apply' to configure this host.")
+    console.say(
+        "Bootstrap complete. Run 'nix run ./src#nucleus -- apply' to configure this host."
+    )
     return 0
 
 
@@ -231,7 +233,7 @@ def provision_pwsh_modules(root: Path) -> None:
     version. A pin is either a version string or a ``{version, hash}`` object;
     only the version is passed on, since ``Install-Module`` cannot verify a
     nupkg hash. The install is the ``install-pwsh-module`` verb of
-    ``nucleus-packages``, which Nix activation runs through the same module, so
+    ``nucleus packages``, which Nix activation runs through the same module, so
     the two cannot converge a module differently.
     """
     pwsh = shutil.which("pwsh")
@@ -331,7 +333,7 @@ def _privilege_command(purpose: str) -> str:
 
 def _hand_off(root: Path, options: Options) -> None:
     """Build the apply argv the script built and run the apply flow."""
-    console.say("Running apply flow via src#apply...")
+    console.say("Running apply flow via src#nucleus -- apply...")
     arguments: list[str] = []
     if not options.ai_sync:
         arguments.append("--no-ai-sync")
@@ -340,7 +342,7 @@ def _hand_off(root: Path, options: Options) -> None:
     if options.target_user:
         arguments.extend(("--target-user", options.target_user))
     arguments.extend(options.passthrough)
-    run_nix(("run", f"{root}/src#apply", "--", *arguments))
+    run_nix(("run", f"{root}/src#nucleus", "--", "apply", *arguments))
 
 
 def _activate_nix_profile() -> None:

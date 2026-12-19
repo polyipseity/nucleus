@@ -93,7 +93,7 @@ def test_a_shortfall_warns(
     captured = capsys.readouterr()
     assert captured.out.endswith("ai: installed models: 1\n")
     assert captured.err == (
-        "ai: warning: some models not yet installed — run 'nucleus-ai sync'\n"
+        "ai: warning: some models not yet installed — run 'nucleus ai sync'\n"
     )
 
 
@@ -109,7 +109,7 @@ def test_an_excess_warns_about_orphans(
     assert invoke(["status"]) == 0
     captured = capsys.readouterr()
     assert captured.err == (
-        "ai: warning: orphan models detected — run 'nucleus-ai sync' to clean up\n"
+        "ai: warning: orphan models detected — run 'nucleus ai sync' to clean up\n"
     )
 
 

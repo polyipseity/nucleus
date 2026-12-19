@@ -39,14 +39,20 @@ class _Calls:
 def test_health_check_forwards_the_default_invocation(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The default pre-flight is exactly ``nix run <root>/src#apply -- health-check``."""
+    """The default pre-flight is ``nix run <root>/src#nucleus -- apply health-check``."""
     calls = _Calls()
     monkeypatch.setattr(rebuild.nix, "run", calls)
     rebuild.run_health_check(
         tmp_path, enabled=True, store_audit=False, min_free_bytes=""
     )
     arguments, _ = calls.entries[0]
-    assert arguments == ("run", f"{tmp_path}/src#apply", "--", "health-check")
+    assert arguments == (
+        "run",
+        f"{tmp_path}/src#nucleus",
+        "--",
+        "apply",
+        "health-check",
+    )
 
 
 def test_health_check_appends_the_requested_options(

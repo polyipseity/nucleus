@@ -256,7 +256,7 @@ def test_drift_reporting_advises_injection_for_other_types(
     provision._report_drift(vm, resolved)
 
     assert marker.read_text(encoding="utf-8") == "stale\n"
-    assert "run 'nucleus-vm inject NixOS' to re-inject in place" in (
+    assert "run 'nucleus vm inject NixOS' to re-inject in place" in (
         capsys.readouterr().out
     )
 

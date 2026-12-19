@@ -280,7 +280,7 @@ def test_the_collector_writes_nothing_to_stdout_and_deletes_nothing(
 def test_run_requires_an_output_path(capsys: pytest.CaptureFixture[str]) -> None:
     """A missing report path is a caller mistake with the shell's status 2."""
     assert diagnostics.run(()) == 2
-    assert capsys.readouterr().err.startswith("usage: nucleus-apply diagnostics ")
+    assert capsys.readouterr().err.startswith("usage: nucleus apply diagnostics ")
 
 
 def test_run_writes_the_report_and_exits_zero(

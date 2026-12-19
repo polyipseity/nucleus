@@ -41,7 +41,7 @@ def _transport() -> tuple[str, str]:
         if executable is not None:
             return (executable, name)
     console.error(
-        "no recoverable deletion tool is available; nucleus-apply provisions "
+        "no recoverable deletion tool is available; nucleus apply provisions "
         "safe-rm, and rip is its fallback"
     )
 

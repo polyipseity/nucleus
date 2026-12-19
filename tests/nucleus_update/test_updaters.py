@@ -144,7 +144,7 @@ def test_cargo_falls_back_to_search_when_crates_timestamps_are_fractional(
         "curl",
         "-fsSL",
         "-A",
-        "nucleus-update-lockfile",
+        "nucleus update lockfile",
         "https://crates.io/api/v1/crates/ripgrep",
         stdout=json.dumps(
             {
@@ -181,7 +181,7 @@ def test_cargo_takes_the_newest_eligible_strict_timestamp(
         "curl",
         "-fsSL",
         "-A",
-        "nucleus-update-lockfile",
+        "nucleus update lockfile",
         "https://crates.io/api/v1/crates/ripgrep",
         stdout=json.dumps(
             {

@@ -227,7 +227,7 @@ def test_a_missing_agents_tree_fails_the_step(
     assert editors.run(_arguments(repo)) == 1
     # WHY the new name: the agents tree is converged by ``nucleus utils agents
     # sync-config`` now, and a hint naming a retired script sends the reader nowhere.
-    assert "nucleus-utils agents sync-config" in capsys.readouterr().err
+    assert "nucleus utils agents sync-config" in capsys.readouterr().err
 
 
 def test_a_file_at_the_cursor_directory_is_refused(

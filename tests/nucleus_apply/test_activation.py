@@ -428,7 +428,7 @@ def test_provision_log_tree_calls_nucleus_logs_with_the_nix_values(
     captured: list[object] = []
 
     def provision(log_tree: object) -> None:
-        """Record the tree passed to nucleus-logs provision-tree."""
+        """Record the tree passed to nucleus logs provision-tree."""
         captured.append(log_tree)
 
     monkeypatch.setattr(activation.tree, "provision", provision)
@@ -852,7 +852,7 @@ def test_nixos_provision_log_tree_passes_the_nix_arguments(
     captured: list[object] = []
 
     def provision(log_tree: object) -> None:
-        """Record the tree passed to nucleus-logs provision-tree."""
+        """Record the tree passed to nucleus logs provision-tree."""
         captured.append(log_tree)
 
     monkeypatch.setattr(activation.tree, "provision", provision)

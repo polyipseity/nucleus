@@ -32,7 +32,7 @@ _COMMAND = "jellyfin"
 
 """The client identity Jellyfin records for this host."""
 _AUTHORIZATION = (
-    'MediaBrowser Client="nucleus-apply", DeviceId="posix-apply", '
+    'MediaBrowser Client="nucleus apply", DeviceId="posix-apply", '
     'Device="POSIX", Version="1.0.0"'
 )
 

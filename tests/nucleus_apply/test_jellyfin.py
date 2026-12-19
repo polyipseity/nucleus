@@ -18,7 +18,7 @@ from nucleus_apply import console, jellyfin
 __all__: tuple[str, ...] = ()
 
 """The identity every request this host makes carries."""
-_CLIENT = 'MediaBrowser Client="nucleus-apply", DeviceId="posix-apply"'
+_CLIENT = 'MediaBrowser Client="nucleus apply", DeviceId="posix-apply"'
 
 
 class _Jellyfin:

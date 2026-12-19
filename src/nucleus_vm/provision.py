@@ -122,7 +122,7 @@ def _report_drift(vm: manifest.Vm, resolved: context.Context) -> None:
         return
     console.say(
         f"guest provision drift detected for {vm.id!r}; run "
-        f"'nucleus-vm inject {vm.id}' to re-inject in place (data disk preserved)"
+        f"'nucleus vm inject {vm.id}' to re-inject in place (data disk preserved)"
     )
 
 

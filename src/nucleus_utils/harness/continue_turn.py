@@ -60,7 +60,7 @@ def run(argv: tuple[str, ...], payload: str) -> int:
     started = harness_audit.now_ms()
     harness = argv[0] if argv else ""
     if not harness:
-        sys.stderr.write("usage: nucleus-utils harness continue-turn <harness>\n")
+        sys.stderr.write("usage: nucleus utils harness continue-turn <harness>\n")
         return 0
 
     config = _config()

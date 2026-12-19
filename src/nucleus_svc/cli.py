@@ -373,7 +373,7 @@ def _act(
             if row.instance in options.names:
                 console.error_line(
                     f"{row.instance} — configured but not loaded (run "
-                    "'nucleus-apply', or start it with the service manager)"
+                    "'nucleus apply', or start it with the service manager)"
                 )
                 overall = 1
             else:

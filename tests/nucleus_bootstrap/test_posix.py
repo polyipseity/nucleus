@@ -313,8 +313,9 @@ def test_handoff_forwards_every_selected_flag(
     posix._hand_off(tmp_path, options)
     assert calls[0] == (
         "run",
-        f"{tmp_path}/src#apply",
+        f"{tmp_path}/src#nucleus",
         "--",
+        "apply",
         "--no-ai-sync",
         "--replica-sync",
         "--target-user",
@@ -327,7 +328,7 @@ def test_handoff_forwards_every_selected_flag(
 def test_pwsh_modules_install_each_lockfile_pin(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Each ``name|version`` line reaches the ``nucleus-packages`` verb."""
+    """Each ``name|version`` line reaches the ``nucleus packages`` verb."""
     lockfile = tmp_path / "src" / "lockfiles" / "lockfile.json"
     lockfile.parent.mkdir(parents=True)
     lockfile.write_text("{}", encoding="utf-8")

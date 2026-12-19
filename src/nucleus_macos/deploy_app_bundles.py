@@ -42,7 +42,8 @@ def run(argv: Sequence[str]) -> int:
     """
     if len(argv) != 1:
         _support.fail(
-            _LABEL, "usage: nucleus-macos deploy_app_bundles '<bundles-json>'"
+            _LABEL,
+            "usage: nucleus apply internal macos deploy_app_bundles '<bundles-json>'",
         )
     entries = _entries(argv[0])
     home = _support.home()

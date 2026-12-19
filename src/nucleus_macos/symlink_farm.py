@@ -68,7 +68,8 @@ def run(argv: Sequence[str]) -> int:
     """Converge the farm to ``argv[0]``, then sweep what it no longer names."""
     if not 1 <= len(argv) <= 2:
         _support.fail(
-            _LABEL, "usage: nucleus-macos symlink_farm '<target->name> ...' [log]"
+            _LABEL,
+            "usage: nucleus apply internal macos symlink_farm '<target->name> ...' [log]",
         )
     entries = _parse(argv[0])
     log_file = Path(argv[1]) if len(argv) > 1 else _default_log()

@@ -892,7 +892,7 @@ def _notify_fixture(
         slot={"kind": "toml-notify", "key": "notify"},
         payload_name="payload.toml",
         payload_text=_lines(
-            'notify = ["nucleus-utils", "harness", "send-notification", "codex", "needs-input"]'
+            'notify = ["nucleus", "utils", "harness", "send-notification", "codex", "needs-input"]'
         ),
         target_text=target_text,
         version=1,
@@ -924,7 +924,7 @@ def test_toml_notify_replaces_key_preserves_context_and_detects_drift(
     assert result.returncode == 0, f"rc={result.returncode} err={result.stderr}"
     text = fixture.target.read_text(encoding="utf-8")
     assert (
-        'notify = ["nucleus-utils", "harness", "send-notification", "codex", "needs-input"]'
+        'notify = ["nucleus", "utils", "harness", "send-notification", "codex", "needs-input"]'
         in text
     ), text
     for needle in (
@@ -964,13 +964,13 @@ def test_toml_notify_missing_target_and_corrupt_file(tmp_path: Path) -> None:
         f"rc={result.returncode} err={result.stderr}"
     )
     assert (
-        'notify = ["nucleus-utils", "harness", "send-notification", "codex", "needs-input"]'
+        'notify = ["nucleus", "utils", "harness", "send-notification", "codex", "needs-input"]'
         in target.read_text(encoding="utf-8")
     )
     corrupt = _notify_fixture(
         tmp_path,
         name="notify-corrupt",
-        target_text=_lines('notify = ["nucleus-utils"'),
+        target_text=_lines('notify = ["nucleus"'),
     )
     before = corrupt.target.read_bytes()
     failed = _run_merge(corrupt.registry, corrupt.home)

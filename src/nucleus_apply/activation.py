@@ -300,7 +300,7 @@ def ensure_nucleus_roots(_paths: ActivationPaths) -> int:
 def provision_log_tree(paths: ActivationPaths) -> int:
     """Create the SYSTEM and USER log directories and chown the user tree.
 
-    This is the behaviour of ``nucleus-logs provision-tree`` with the values the
+    This is the behaviour of ``nucleus logs provision-tree`` with the values the
     Nix text passed. WHY imperative: Home Manager orders activation
     alphabetically, not by dependency, so this must run after the root symlinks
     resolve.
@@ -342,7 +342,7 @@ def configure_xcode_select(paths: ActivationPaths) -> int:
 def converge_toolchain_links(paths: ActivationPaths) -> int:
     """Converge the stable SYSTEM-root toolchain links to this generation.
 
-    This is the behaviour of ``nucleus-utils configs converge-toolchain-links``
+    This is the behaviour of ``nucleus utils configs converge-toolchain-links``
     with the link dir and targets JSON the Nix text passed. WHY before
     nix-darwin homebrew: brew bundle aborts activation on failure, so a
     postActivation-only pass can leave the stable apple-sdk link

@@ -82,7 +82,7 @@ def run(argv: Sequence[str]) -> int:
         "watchdog": service_entries.watchdog_main,
     }
     if not argv or argv[0] not in verbs:
-        console.error_line(f"usage: nucleus-svc daemon {{{'|'.join(verbs)}}}")
+        console.error_line(f"usage: nucleus svc daemon {{{'|'.join(verbs)}}}")
         return 2
     return verbs[argv[0]](argv[1:])
 
@@ -565,10 +565,10 @@ def _stream(argv: tuple[str, ...], log_file: Path) -> int:
 def _rclone_usage() -> None:
     """Write the two accepted forms to stderr."""
     sys.stderr.write(
-        "usage: nucleus-svc daemon rclone-mount "
+        "usage: nucleus svc daemon rclone-mount "
         "mount <instance> <log-file> <mount-point> <remote-spec> [rclone-flags...]\n"
     )
-    sys.stderr.write("usage: nucleus-svc daemon rclone-mount clean <mount-point>\n")
+    sys.stderr.write("usage: nucleus svc daemon rclone-mount clean <mount-point>\n")
 
 
 def _error(label: str, message: str) -> None:

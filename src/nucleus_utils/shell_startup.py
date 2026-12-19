@@ -213,7 +213,7 @@ _DEVSHELL_REMEDY = (
 
 """Remedy printed when a dead path belongs to a managed toolchain variable."""
 _TOOLCHAIN_REMEDY = (
-    "toolchain paths are stale; run nucleus-apply to converge stable symlinks."
+    "toolchain paths are stale; run nucleus apply to converge stable symlinks."
 )
 
 """Error printed when system-wide Python is invoked outside a scope."""
@@ -239,7 +239,7 @@ _PIP_BAN = (
 """Error printed when srt is unavailable for the pi wrapper."""
 _SRT_REQUIRED = (
     "error: srt (sandbox-runtime) is required but not installed. "
-    "Run 'nucleus-apply' to install it.\n"
+    "Run 'nucleus apply' to install it.\n"
 )
 
 """NODE_OPTIONS flag scoped to the srt-wrapped pi process."""

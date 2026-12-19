@@ -153,7 +153,7 @@ def _scan(directory: Path, max_size: int, sanitize: bool) -> int:
 def _rotate(log: Path, max_size: int) -> None:
     """Rotate ``log`` through the shared rotator, which other commands also use.
 
-    WHY the shared rotator: ``nucleus-logs`` and the log-gc services rotate the
+    WHY the shared rotator: ``nucleus logs`` and the log-gc services rotate the
     same tree, and a second implementation would let the two disagree about
     archive names. It takes this command's ``warn``, so those lines keep the
     apply label the child script printed them with.
