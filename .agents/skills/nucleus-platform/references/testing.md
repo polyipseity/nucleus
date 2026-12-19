@@ -1,7 +1,7 @@
 ---
 description: "Use when changes need test coverage, or authoring a check or test that reads source text."
 name: "Testing Guidelines"
-applyTo: "tests/**, src/hosts/Windows/**/*.yml, src/nucleus_check/**, src/nucleus_test/**, .github/workflows/**"
+applyTo: "tests/**, src/hosts/Windows/**/*.yml, src/nucleus_windows/**/*.py, src/nucleus_check/**, src/nucleus_test/**, .github/workflows/**"
 ---
 
 # Testing guidelines
@@ -26,4 +26,4 @@ A text-only check needs all four conditions: no behavioral enforcement point exi
 
 ## Validation
 
-`uv run --locked pytest` (CI early gate adds `--ignore=tests/scripts`); `env -u VIRTUAL_ENV uv run --locked pytest` when a stale `VIRTUAL_ENV` is exported; `nix run ./src#check`; `nix run ./src#test -- --no-fail-fast`; `uv run --locked nucleus check --no-fail-fast`; `uv run --locked nucleus test --no-fail-fast`; `uv run --locked nucleus test --only-steps=nix-tests`; `uv run --locked nucleus check --only-steps=02 --scoped <edited.ps1>`; `uv run --locked nucleus test --only-steps=powershell-lint-test`; `nix-instantiate --eval --strict tests/modules/<file>.nix`.
+`uv run --locked pytest` (CI early gate adds `--ignore=tests/scripts`); `env -u VIRTUAL_ENV uv run --locked pytest` when a stale `VIRTUAL_ENV` is exported; `nix run ./src#nucleus -- check`; `nix run ./src#nucleus -- test --no-fail-fast`; `uv run --locked nucleus check --no-fail-fast`; `uv run --locked nucleus test --no-fail-fast`; `uv run --locked nucleus test --only-steps=nix-tests`; `uv run --locked nucleus check --only-steps=02 --scoped <edited.ps1>`; `uv run --locked nucleus test --only-steps=powershell-lint-test`; `nix-instantiate --eval --strict tests/modules/<file>.nix`.

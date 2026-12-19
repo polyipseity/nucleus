@@ -1,7 +1,7 @@
 ---
 description: "Use when authoring or editing git configuration or gitignore files."
 name: "Git Scope Terminology"
-applyTo: "src/modules/**/*.nix, src/hosts/**/*.nix, src/hosts/Windows/**/*.ps1, src/users/**, src/modules/configs/git/**"
+applyTo: "src/modules/**/*.nix, src/hosts/**/*.nix, src/nucleus_windows/**/*.py, src/users/**, src/modules/configs/git/**"
 ---
 
 # Git scope terminology

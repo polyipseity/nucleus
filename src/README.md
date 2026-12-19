@@ -6,20 +6,20 @@
 
 | Path | Role |
 |------|------|
-| `flake.nix` / `flake.lock` | Flake entry, packages, `nix run` apps, host configurations |
-| `hosts/` | Per-host modules and apply entrypoints |
+| `flake.nix` / `flake.lock` | Flake entry, packages, the `nucleus` app, host configurations |
+| `hosts/` | Per-host modules, host payloads, and manuals |
 | `modules/` | Shared Nix logic imported by hosts |
 | `users/` | Per-user overlays, see [users/README.md](users/README.md) |
 | `scripts/` | Payload that runs as a file rather than an import, see below |
 | `secrets/` | Repo-level SOPS YAML |
 | `vms/` | VM templates and per-platform artifact dirs |
 | `lockfiles/` | Non-flake lockfiles; `flake.lock` must stay beside `flake.nix` |
-| `nucleus_*/` | One Python package per `nucleus-*` command; their shared code is `nucleus/` |
+| `nucleus_*/` | `nucleus/` shared core plus one package per `nucleus <command>` and platform implementation |
 
 ## `hosts/`
 
 - **MacBook** and **NixOS**: `.nix` modules and `MANUAL.md` for steps that cannot be automated; NixOS also carries `activation.nix`.
-- **Windows**: DSC YAML under `system/` and `user/`, reusable logic in `modules/`, and the apply entry in `../nucleus_windows/`.
+- **Windows**: DSC YAML under `system/` and `user/`, platform payloads under `platforms/Windows/modules/`, and Python implementation in `nucleus_windows/`.
 
 ## `modules/`
 
@@ -29,15 +29,15 @@ Machine-wide app config belongs in `modules/configs/`. Per-user homedir config b
 
 ## `scripts/` and the Python packages
 
-Command logic is Python: one package per `nucleus-*` command under `src/nucleus_<name>/`, with the code they share in `src/nucleus/`. `src/flake.nix` builds each package into its command, so no command needs a per-platform twin.
+Command logic is Python: one `nucleus` executable dispatches to the command packages under `src/nucleus_<name>/`, with shared code in `src/nucleus/`. `src/flake.nix` builds that one package and exposes one `nucleus` flake app, so every command runs the same Python on macOS, NixOS, and Windows.
 
 `src/scripts/` holds only payload that runs as a file rather than an import, such as the shell shims and the shell profile templates. The harness bridge's filter and its decision schema live there too, as do single-file Python helpers. Naming rules are in `script-authoring.instructions.md`.
 
-Every command is declared once in `mkNucleusApps` (`src/flake.nix`); PATH, `nix run`, and `packages` derive from it. See [scripts/README.md](../scripts/README.md).
+`src/modules/completions/nucleus-apps.json` carries the single command manifest `["nucleus"]`; `packages.nucleus-apps` builds it and checks compare it byte-for-byte. Commands register through `pyproject.toml` `nucleus.commands` entry points and `COMMAND_FLAGS` in `src/nucleus/core/flags.py`. See [scripts/README.md](../scripts/README.md).
 
 ## Apply
 
-Quick apply commands are in the [root README](../README.md). From this directory: `nix run .#apply` on macOS or NixOS, or `nucleus-apply` on Windows.
+From this directory: `nix run ./src#nucleus -- apply` on macOS or NixOS, or `nucleus apply` on Windows. In a checkout, `scripts/apply.py` runs `nucleus apply` through locked uv.
 
 Policy and invariants: `AGENTS.md` and `.agents/instructions/`.
 

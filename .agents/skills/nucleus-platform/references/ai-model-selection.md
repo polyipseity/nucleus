@@ -1,14 +1,14 @@
 ---
-description: "Use when adding or reviewing AI model selections in Ollama, VS Code chatLanguageModels, or AI sync scripts."
+description: "Use when adding or reviewing AI model selections in Ollama, VS Code chatLanguageModels, or Windows post-apply model sync."
 name: "AI Model Selection"
-applyTo: "scripts/ai.sh, src/modules/ai.nix, src/modules/configs/ollama/**, src/modules/configs/litellm/**, src/users/*/vscode/chatLanguageModels.*.json, src/hosts/*/ai.nix, src/nucleus_ai/**, src/nucleus_windows/system_services.py"
+applyTo: "src/modules/ai.nix, src/modules/configs/ollama/**, src/modules/configs/litellm/**, src/users/*/vscode/chatLanguageModels.*.json, src/hosts/*/ai.nix, src/nucleus_ai/**, src/nucleus_windows/post_apply.py"
 ---
 
 # AI model selection
 
 ## Profile keys
 
-`src/modules/configs/ollama/models.json` keys by PascalCase host name matching `networking.hostName` and `ComputerName`: `MacBook`, `NixOS`, `Windows`. No lowercase or generic names; a new host also needs detection in `Invoke-AISync.ps1`.
+`src/modules/configs/ollama/models.json` keys by PascalCase host name matching `networking.hostName` and `ComputerName`: `MacBook`, `NixOS`, `Windows`. No lowercase or generic names; a new host also needs detection in `src/nucleus_ai/context.py`.
 
 ## Budgets
 

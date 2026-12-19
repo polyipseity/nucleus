@@ -290,7 +290,7 @@ def test_caps_lock_is_wired_to_its_declared_default(
     defaults = (_REPO_ROOT / "src/hosts/MacBook/defaults.nix").read_text()
     assert "TISRomanSwitchState = 0;" in defaults
     manual = (_REPO_ROOT / "src/hosts/MacBook/MANUAL.md").read_text()
-    assert "nucleus-macos configure_caps_lock" in manual
+    assert "nucleus apply internal macos configure_caps_lock" in manual
     assert "TISSetRomanSwitchState" in manual
 
 

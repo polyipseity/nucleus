@@ -16,7 +16,7 @@ User-level only. System-wide is limited to system infrastructure: nix-darwin `en
 | Prebuilt binaries | N/A | N/A | `cargo-binstall`, Scoop |
 | Python tools | `uv tool install` | `uv tool install` | `uv tool install` |
 
-Install form: Python via `uv tool install`, never `pip install --system`. Rust via devShell, then `cargo-binstall`, then `cargo install`, landing in `~/.cargo/bin`. JS via `bun install -g` only, never `npm install -g` (POSIX `agents.nix`, Windows `Invoke-BunSetup.ps1`).
+Install form: Python via `uv tool install`, never `pip install --system`. Rust via devShell, then `cargo-binstall`, then `cargo install`, landing in `~/.cargo/bin`. JS via `bun install -g` only, never `npm install -g` (POSIX `agents.nix`, Windows `src/nucleus_windows/setup_bun.py`).
 
 ## System-install-only tools
 

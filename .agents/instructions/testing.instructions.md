@@ -1,7 +1,7 @@
 ---
 description: "Use when changes need test coverage, or authoring a check or test that reads source text."
 name: "Testing Guidelines"
-applyTo: "tests/**, src/hosts/Windows/**/*.yml, src/platforms/Windows/modules/**/*.ps1, src/nucleus_check/**, src/nucleus_test/**, .github/workflows/**"
+applyTo: "tests/**, src/hosts/Windows/**/*.yml, src/nucleus_windows/**/*.py, src/nucleus_check/**, src/nucleus_test/**, .github/workflows/**"
 ---
 
 # Testing guidelines
@@ -16,4 +16,4 @@ CI runs `uv run --locked pytest` on all three hosts. The early CI gate excludes 
 
 Assertions must discriminate and be confirmed by breaking the behavior. A text-only check needs all four: no behavioral point, structural match, actionable failure, no duplicate enforcement.
 
-Validation: `uv run --locked pytest`; `env -u VIRTUAL_ENV uv run --locked pytest` when the shell exports a stale `VIRTUAL_ENV`; `uv run --locked nucleus test --only-steps=nix-tests`; `nix run ./src#check`; `nix run ./src#test -- --no-fail-fast`; `uv run --locked nucleus check --no-fail-fast`; `uv run --locked nucleus test --no-fail-fast`; `uv run --locked nucleus check --only-steps=02 --scoped <file.ps1>`; `uv run --locked nucleus test --only-steps=powershell-lint-test`; and `nix-instantiate --eval --strict tests/modules/<file>.nix`. Details: `.agents/skills/nucleus-platform/references/testing.md`.
+Validation: `uv run --locked pytest`; `env -u VIRTUAL_ENV uv run --locked pytest` when the shell exports a stale `VIRTUAL_ENV`; `uv run --locked nucleus test --only-steps=nix-tests`; `nix run ./src#nucleus -- check`; `nix run ./src#nucleus -- test --no-fail-fast`; `uv run --locked nucleus check --no-fail-fast`; `uv run --locked nucleus test --no-fail-fast`; `uv run --locked nucleus check --only-steps=02 --scoped <file.ps1>`; `uv run --locked nucleus test --only-steps=powershell-lint-test`; and `nix-instantiate --eval --strict tests/modules/<file>.nix`. Details: `.agents/skills/nucleus-platform/references/testing.md`.

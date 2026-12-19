@@ -20,7 +20,7 @@ All hosts: `nucleus vm android-config`, implemented in `src/nucleus_vm/android_c
 
 A change touches `VMs.json` + `VMs.schema.json`, `src/nucleus_vm/`, the Windows apply hooks in `src/nucleus_windows/`, `tests/nucleus_vm/`, `tests/modules/vm-setup-manifest-tests.nix`, and every `MANUAL.md`.
 
-Android UTM freeze: CocoaSpice GStreamer teardown races CoreAudio, so `sound` is `none` in `VMs.json`. Recover by quitting UTM and running `nucleus-vm start Android`. Diagnose with `sample <utm-pid> 5 -mayDie` and `adb devices` reporting `offline` (UTM #2221, #2364, #4781; CocoaSpice #5).
+Android UTM freeze: CocoaSpice GStreamer teardown races CoreAudio, so `sound` is `none` in `VMs.json`. Recover by quitting UTM and running `nucleus vm start Android`. Diagnose with `sample <utm-pid> 5 -mayDie` and `adb devices` reporting `offline` (UTM #2221, #2364, #4781; CocoaSpice #5).
 
 Running state comes only from `vm_get_running_ids` (POSIX) and `Get-VMRunningProcessNameList` (Windows); never a registration helper, unfiltered `utmctl list`, or `tart list`.
 
@@ -30,7 +30,7 @@ Config sync is on by default (`--no-vm-sync` / `-NoVMSync`). Full provision is o
 
 `sync` follows manifest changes on provisioned VMs and refreshes descriptors, scripts, UTM plists, and `virsh define`, never builds or GCs. `setup` handles first VM, missing images, drift, or new guest. `android-config` takes the flags above or the manual sequence: fastboot, `--gapps`, Enable ADB, sideload, reboot, Allow debugging, `--magisk`, `--root`, `--fake-wifi`. `gc` clears stale artifacts (`--gc-data` for orphaned disks, `--gc-disabled` for enabled guests only). `pack`/`unpack` copies a tree to another host. `start`/`stop` handles runtime; restart after sync when ports changed.
 
-Adding a VM: add the full `VMs.json` entry, run `nucleus-vm setup` on each host platform, add a `tests/modules/vm-setup-manifest-tests.nix` case for platform constraints, and update `src/hosts/<platform>/MANUAL.md` when manual steps remain. Removing one: delete the `VMs.json` entry, then the disk and registration (`.utm` bundle on macOS, `virsh undefine` plus `.qcow2` on NixOS, `.qcow2` and start script on Windows).
+Adding a VM: add the full `VMs.json` entry, run `nucleus vm setup` on each host platform, add a `tests/modules/vm-setup-manifest-tests.nix` case for platform constraints, and update `src/hosts/<platform>/MANUAL.md` when manual steps remain. Removing one: delete the `VMs.json` entry, then the disk and registration (`.utm` bundle on macOS, `virsh undefine` plus `.qcow2` on NixOS, `.qcow2` and start script on Windows).
 
 ## Image building
 

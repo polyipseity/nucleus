@@ -1,22 +1,22 @@
 # MacBook manual steps
 
-Steps `nucleus-apply` cannot do. Everything else is already converged.
+Steps `nucleus apply` cannot do. Everything else is already converged.
 
 ## system
 
-1. `/nix` missing before the first Nix install: run `nucleus-bootstrap`, reboot when prompted, then re-run bootstrap. Apply never edits `/etc/synthetic.conf`.
+1. `/nix` missing before the first Nix install: run `scripts/bootstrap.sh` (it hands over to `nucleus bootstrap`), reboot when prompted, then re-run bootstrap. Apply never edits `/etc/synthetic.conf`.
 2. Cloud mounts need no file system extension: rclone loads fuse-t and mounts through a local NFSv4 server, so a fresh install has nothing to enable or approve. If a fuse-t enablement prompt ever appears, it targets the optional FSKit mode the mounts do not use; leave it off.
 3. Never install a kernel extension for the mounts.
 4. NTFS read-write: ntfs-3g needs the declared `fuse-t` cask. An absent provider means that cask is missing: install it (`brew install --cask fuse-t`) and re-run apply, then launch Mounty and remount from the menu-bar icon. Read-only after Windows Fast Startup: unmount, `sudo ntfsfix /dev/diskXsY`, reconnect. A failed ntfs-3g build logs to `/Library/Application Support/nucleus/logs/ntfs-3g-build.log`.
 5. Mounty's embedded `com.cu4uc.MountyHelper` cannot be unregistered by a script on macOS 13+: turn it off in Mounty's settings so only the registry-driven launch agent remains.
 6. Hide MiddleClick from the menu bar with command-drag until the icon shows the ✖️ mark. The icon returns each time the app relaunches. Parsec has no hide option, so hide it per session the same way.
 7. Grant Accessibility to BetterDisplay, Chrome Remote Desktop Host, and MiddleClick, and Screen Recording to BetterDisplay and Chrome Remote Desktop Host.
-8. Grant Automation to the terminal that runs `nucleus-vm setup`, so UTM imports can be approved.
+8. Grant Automation to the terminal that runs `nucleus vm setup`, so UTM imports can be approved.
 9. Allow full disk access for remote users: System Settings > General > Sharing > Remote Login > (i) > Allow full disk access for remote users.
 10. LuLu's icon is hidden through `noIconMode`, so reopening LuLu restores its preferences window.
 11. The nix daemon's priority cannot be tuned from `nix.custom.conf`: `daemon-nice-level` and `daemon-ionice-level` are NixOS systemd options rather than settings this nix reads. A wrong name there now fails the check pipeline.
 12. pi reports its sandbox state through the `sandbox` status indicator: `SANDBOX: srt` inside the srt sandbox and `SANDBOX: NONE (unsandboxed)` outside it. Run `/sandbox-status` for the evidence, mode, resolved `rm`, `safe-rm`/`rip` presence, and the `safe-delete` filter's `unproven` setting. The unsandboxed warning is emitted once per process.
-13. Caps Lock uses `NSGlobalDomain.TISRomanSwitchState = 0`, written by defaults and hot-applied by `nucleus-macos configure_caps_lock` during activation via the private HIToolbox `TISSetRomanSwitchState` path. `TISSetRomanSwitchState` is process-local and TextInput agent restart is SIP-blocked, so an app that cached the old state may still need relaunch or next login. `hidutil property --set '{"CapsLockDelayOverride":0}'` controls the separate long-press delay (`kCapsLockDelayMS 75` in `IOHIDKeyboardFilter.mm`). It is not the same knob as this switch.
+13. Caps Lock uses `NSGlobalDomain.TISRomanSwitchState = 0`, written by defaults and hot-applied by `nucleus apply internal macos configure_caps_lock` during activation via the private HIToolbox `TISSetRomanSwitchState` path. `TISSetRomanSwitchState` is process-local and TextInput agent restart is SIP-blocked, so an app that cached the old state may still need relaunch or next login. `hidutil property --set '{"CapsLockDelayOverride":0}'` controls the separate long-press delay (`kCapsLockDelayMS 75` in `IOHIDKeyboardFilter.mm`). It is not the same knob as this switch.
 
 ## macOS settings with no API
 
@@ -26,7 +26,7 @@ Steps `nucleus-apply` cannot do. Everything else is already converged.
 ## apps
 
 1. Sign in to the App Store so `mas` can provision Amphetamine.
-2. Install Amphetamine Power Protect per its upstream README: copy the script to `~/Library/Application Scripts/com.if.Amphetamine/` and the sudoers file to `/private/etc/sudoers.d/`, then re-run `nucleus-apply`. The install toggle itself is declarative (`Enable Power Protect Install`).
+2. Install Amphetamine Power Protect per its upstream README: copy the script to `~/Library/Application Scripts/com.if.Amphetamine/` and the sudoers file to `/private/etc/sudoers.d/`, then re-run `nucleus apply`. The install toggle itself is declarative (`Enable Power Protect Install`).
 3. Picard: sign in and add the AcoustID API key under Options.
 4. Equaliser: open it once, then approve its audio driver in System Settings > Privacy & Security > Extensions > Audio Extensions. It is menu-bar-only: never add a LaunchAgent.
 5. CamillaDSP: run `camilladsp --version`, then approve BlackHole in System Settings > Privacy & Security and grant Microphone.
@@ -39,16 +39,16 @@ Steps `nucleus-apply` cannot do. Everything else is already converged.
 
 ## secrets and remotes
 
-1. Generate `rclone_config_pass`: `openssl rand -hex 64` into `rclone_config_pass` in `src/secrets/users/<username>.yml`, commit, re-run `nucleus-apply`. Delete `~/.config/rclone/rclone.conf` first when unencrypted remotes exist.
-2. Run `nucleus-cloud setup` and complete `rclone config` for GoogleDrive, iCloud, and OneDrive.
-3. Cloud mounts supervise themselves; no manual step is needed. `nucleus-cloud status` prints each mount's state with the last 20 lines of its retained mount log under the host's log root; `nucleus-cloud restart` stops the mounts and lets the platform manager bring them back.
+1. Generate `rclone_config_pass`: `openssl rand -hex 64` into `rclone_config_pass` in `src/secrets/users/<username>.yml`, commit, re-run `nucleus apply`. Delete `~/.config/rclone/rclone.conf` first when unencrypted remotes exist.
+2. Run `nucleus cloud setup` and complete `rclone config` for GoogleDrive, iCloud, and OneDrive.
+3. Cloud mounts supervise themselves; no manual step is needed. `nucleus cloud status` prints each mount's state with the last 20 lines of its retained mount log under the host's log root; `nucleus cloud restart` stops the mounts and lets the platform manager bring them back.
 
 ## recovery
 
 1. Caddy local-CA trust runs during apply. To redo it: `sudo caddy trust --address 127.0.0.1:2019`.
 2. Lock-screen wallpaper: apply rewrites the WallpaperKit store and warns when macOS denies the write. To fix it by hand, choose Photos in System Settings > Wallpaper > Screen Saver, point it at `~/Pictures/wallpapers`, then lock the screen to confirm.
 3. Pre-login (FileVault) wallpaper: if the image is stale, set the wallpaper in System Settings and log out to let macOS export it. Some machines never export (missing space map in WallpaperAgent); then the image stays as-is.
-4. LiteLLM returning HTTP 429/500 (`Missing credentials`, `No deployments available`) on every `default` request means the daemon was built with no `KEYFILE:ENVVAR` pairs, usually because `src/modules/lib/env-secrets.nix` is out of sync with the decrypted SOPS secrets. Check `sudo launchctl print system/local.litellm | grep ProgramArguments`, then run `nucleus-apply` and `nucleus-svc restart litellm`. `ai.nix` fails eval first when the catalog declares keys that resolve to nothing.
+4. LiteLLM returning HTTP 429/500 (`Missing credentials`, `No deployments available`) on every `default` request means the daemon was built with no `KEYFILE:ENVVAR` pairs, usually because `src/modules/lib/env-secrets.nix` is out of sync with the decrypted SOPS secrets. Check `sudo launchctl print system/local.litellm | grep ProgramArguments`, then run `nucleus apply` and `nucleus svc restart litellm`. `ai.nix` fails eval first when the catalog declares keys that resolve to nothing.
 5. Activation runs the Python tools from the sealed store path built in `src/modules/lib/python-env.nix`, so a broken user environment cannot break activation. A failing build leaves the active generation untouched, so recovery is a plain rebuild or rollback with no Python setup.
 
 ## speech to text
@@ -60,9 +60,9 @@ Steps `nucleus-apply` cannot do. Everything else is already converged.
 
 ## harness bridge
 
-WHY: Hermes reads the upstream filename config.yaml; the repo sources are config.yml. `~/.hermes` is a normal local directory. Apply links `config.yaml` as a writable symlink into the per-user overlay. If either `config.yaml` path exists and is not a symlink, apply stops with `exists and is not a symlink; fix manually and re-apply`; move the file aside first so its edits are not lost. Two daily jobs at 12:00 run `nucleus-utils hermes-backup full` and `nucleus-utils hermes-backup quick`. Full archives land in `~/data/hermes-agent/backups/hermes-backup-full-<ts>.zip` with three kept; quick backups leave native snapshots in `$HERMES_HOME/state-snapshots` under upstream keep 20. To restore, stop the gateway and run `nucleus-utils hermes-restore`. It imports the newest full archive and refuses when live `state.db` is newer; pass `--force` to override. Apply runs the same command only when `~/.hermes/state.db` is absent.
+WHY: Hermes reads the upstream filename config.yaml; the repo sources are config.yml. `~/.hermes` is a normal local directory. Apply links `config.yaml` as a writable symlink into the per-user overlay. If either `config.yaml` path exists and is not a symlink, apply stops with `exists and is not a symlink; fix manually and re-apply`; move the file aside first so its edits are not lost. Two daily jobs at 12:00 run `nucleus utils hermes-backup full` and `nucleus utils hermes-backup quick`. Full archives land in `~/data/hermes-agent/backups/hermes-backup-full-<ts>.zip` with three kept; quick backups leave native snapshots in `$HERMES_HOME/state-snapshots` under upstream keep 20. To restore, stop the gateway and run `nucleus utils hermes-restore`. It imports the newest full archive and refuses when live `state.db` is newer; pass `--force` to override. Apply runs the same command only when `~/.hermes/state.db` is absent.
 
-Apply installs the `harness-bridge` plugin. To provision a channel once: seal `TELEGRAM_BOT_TOKEN`, or `NTFY_TOPIC` with `NTFY_TOKEN`, or `DISCORD_BOT_TOKEN` in your SOPS file, list it in `src/users/<user>/env-secrets.json` with `consumers: ["hermes-agent"]`, set `platforms.<name>.enabled` in the gateway config, then re-run `nucleus-apply`.
+Apply installs the `harness-bridge` plugin. To provision a channel once: seal `TELEGRAM_BOT_TOKEN`, or `NTFY_TOPIC` with `NTFY_TOKEN`, or `DISCORD_BOT_TOKEN` in your SOPS file, list it in `src/users/<user>/env-secrets.json` with `consumers: ["hermes-agent"]`, set `platforms.<name>.enabled` in the gateway config, then re-run `nucleus apply`.
 
 Gateway channel credentials live in the SOPS-backed `.env` materialized beside the profile. Hermes reads them from there. Names below come from the pinned Hermes `v2026.9.24` platform manifests and adapters.
 
@@ -74,15 +74,15 @@ Gateway channel credentials live in the SOPS-backed `.env` materialized beside t
 
 Discord admin IDs for exec approvals go in `platforms.discord.extra.allow_admin_from` in a user overlay. The repo leaves that list empty and `require_admin_for_exec_approval` on, so approval buttons stay unavailable until an admin is named. Fixed allowlists in the gateway profile are empty on purpose. Fill them in a user overlay after the owner has confirmed the paired identity. Do not set any `allow_all_users` flag.
 
-Approval sources default to `["prompt","hermes"]`. Hermes waits 300 seconds and the terminal prompt waits 600 seconds as independent races, so the first answer wins. An all-timeout decision is a typed deny with source `all-timeouts` and reason `all approval sources timed out (hermes 300s, prompt 600s)`. `nucleus-config get harness-notify.channels` lists the notification channels; `nucleus-config set harness-notify.enable false` stops the bridge on this machine. The six-field decision contract and native rendering live in `src/users/default/agents/instructions/harness-adapters.reference.md`.
+Approval sources default to `["prompt","hermes"]`. Hermes waits 300 seconds and the terminal prompt waits 600 seconds as independent races, so the first answer wins. An all-timeout decision is a typed deny with source `all-timeouts` and reason `all approval sources timed out (hermes 300s, prompt 600s)`. `nucleus config get harness-notify.channels` lists the notification channels; `nucleus config set harness-notify.enable false` stops the bridge on this machine. The six-field decision contract and native rendering live in `src/users/default/agents/instructions/harness-adapters.reference.md`.
 
 Proof the local Hermes profile with `hermes model`, `hermes chat -q "Reply with exactly: ready"` for a real model call, and `hermes chat -q "Use the shell tool to print the current working directory" -v` for a real tool call. Keep the terminal output.
 
 Proof the gateway with `hermes --profile gateway gateway status`. Send one real Telegram message and one real Discord message from approved accounts, and publish one message to the private ntfy topic. Keep the replies in Telegram and Discord and the delivered ntfy message. Pair unknown senders with `hermes --profile gateway pairing list`, `hermes --profile gateway pairing approve telegram <request-id or code>`, `hermes --profile gateway pairing approve discord <request-id or code>`, then `hermes --profile gateway pairing list` again for pairing state.
 
-Proof a harness approval: trigger a tool call that reaches the gate, run `/harness status` in a Hermes session, answer with `/harness approve <id>` or `/harness deny <id>`, keep the decision output, and read the event with `nucleus-logs show harness --json`.
+Proof a harness approval: trigger a tool call that reaches the gate, run `/harness status` in a Hermes session, answer with `/harness approve <id>` or `/harness deny <id>`, keep the decision output, and read the event with `nucleus logs show harness --json`.
 
-If apply fails on `/nix`, collect evidence before choosing a fix: `nucleus-apply diagnostics <output-file>`. Keep the written decision on the store-lock holder. Nothing reclaims the store automatically.
+If apply fails on `/nix`, collect evidence before choosing a fix: `nucleus apply diagnostics <output-file>`. Keep the written decision on the store-lock holder. Nothing reclaims the store automatically.
 
 The rules behind those switches and the `/harness` commands are in `.agents/instructions/agents-and-skills.instructions.md`.
 

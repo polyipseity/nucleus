@@ -1,14 +1,14 @@
 ---
 description: "Use when adding or changing capabilities across hosts, GC timing, or provisioned symlinks."
 name: "Cross-Host Feature Parity"
-applyTo: "src/modules/**/*.json, src/modules/**/*.nix, src/hosts/**/*.nix, src/hosts/Windows/**/*.yml, scripts/**/*.{sh,ps1}, src/scripts/**/*.{sh,ps1}, scripts/gc.*"
+applyTo: "src/modules/**/*.json, src/modules/**/*.nix, src/hosts/**/*.nix, src/hosts/Windows/**/*.yml, scripts/**/*.{sh,ps1}, src/scripts/**/*.{sh,ps1}, src/nucleus_gc/**/*.py"
 ---
 
 # Cross-host feature parity
 
 ## Upstream workarounds registry: .agents/instructions/upstream-workarounds.instructions.md
 
-Same capability on every host. One Python codebase (`src/nucleus/` plus one `src/nucleus_*/` package per command) runs on all three, so a host difference is a narrow dispatch on `Host` (`src/nucleus/core/platform_.py`), never a second implementation. Shared Nix lives in `src/modules/`; a per-platform module lives in `src/platforms/<Platform>/modules/`, and a value that genuinely differs splits on `pkgs.stdenv.hostPlatform.isDarwin` or a `match` on `Host`. PowerShell is for what Windows alone needs: `src/hosts/Windows/**/*.dsc.yml`, their helper scripts in `src/platforms/Windows/modules/`, and the shell profile. Never a `.sh` path on Windows. A difference needs `# WHY:`. Evaluate MacBook, NixOS, and Windows before writing and implement all applicable hosts together; state implemented, already in parity, or not practical yet. Sweep packages, tooling, security, desktop, remote access, secrets, editor, git, power, network, and automation.
+Same capability on every host. One Python codebase (`src/nucleus/` plus one `src/nucleus_*/` package per command) runs on all three, so a host difference is a narrow dispatch on `Host` (`src/nucleus/core/platform_.py`), never a second implementation. Shared Nix lives in `src/modules/`; a per-platform module lives in `src/platforms/<Platform>/modules/`, and a value that genuinely differs splits on `pkgs.stdenv.hostPlatform.isDarwin` or a `match` on `Host`. Windows uses DSC YAML under `src/hosts/Windows/`, Python under `src/nucleus_windows/`, static payload under `src/platforms/Windows/modules/`, and the shell profile. Never a `.sh` path on Windows. A difference needs `# WHY:`. Evaluate MacBook, NixOS, and Windows before writing and implement all applicable hosts together; state implemented, already in parity, or not practical yet. Sweep packages, tooling, security, desktop, remote access, secrets, editor, git, power, network, and automation.
 
 Windows imperative parity needs config, cleanup, idempotence, managed-state-only changes, and an enable/disable toggle wired in `src/nucleus_windows/apply.py`; failed starts warn without aborting.
 

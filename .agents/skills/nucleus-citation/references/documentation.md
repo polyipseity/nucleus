@@ -1,7 +1,7 @@
 ---
 description: "Use when editing infrastructure code, data files, or MANUAL.md."
 name: "Documentation Standards"
-applyTo: "src/**/*.nix, src/**/*.ps1, src/**/*.json, src/**/*.jsonc, src/**/*.yaml, src/**/*.yml, src/hosts/Windows/**/*.yml, src/hosts/**/MANUAL.md, scripts/**, src/scripts/**"
+applyTo: "src/**/*.nix, src/**/*.py, src/**/*.ps1, src/**/*.json, src/**/*.jsonc, src/**/*.yml, src/hosts/Windows/**/*.yml, src/hosts/**/MANUAL.md, scripts/**, src/scripts/**"
 alwaysApply: true
 ---
 
@@ -29,7 +29,7 @@ Nix: `# <relative-path>: <purpose>` header, `let`-binding comments where the why
 
 PowerShell: comment-based help on every function and entry point. Script level `<# .SYNOPSIS … .DESCRIPTION … .PARAMETER … .EXAMPLE … #>` before `param(…)`; function level the same with one `.PARAMETER` per parameter and `.OUTPUTS` when returning a value. Document why behind security and error handling.
 
-WinGet DSC YAML: `directives.description:` on every resource, stating reason and practical effect, not resource type. Explain non-obvious values and `dependsOn:` ordering.
+WinGet DSC YAML: `metadata.description:` on every resource, stating reason and practical effect, not resource type. Explain non-obvious values and `dependsOn:` ordering.
 
 Shell: header after the shebang covering purpose, args, env vars, and exit conditions. Per function: what, args, outputs, preconditions (`scripts/bootstrap.sh`). `#` for non-obvious branches, conditionals, env reads, and tool or flag choices.
 
@@ -43,7 +43,7 @@ Developer docs over user help; Apple URLs include `en-us`; never cite a deprecat
 
 ## Deterministic JSON
 
-Byte-stable across runs. Sort keys case-sensitively by char code (`ConvertTo-Json` does not sort); sort arrays that are sets or allow-lists. One trailing newline, 2-space indent, compact empty objects and arrays. Use `toSortedJSON` (Nix) or `ConvertTo-SortedJson` (PowerShell). In-memory JSON never persisted is exempt.
+Byte-stable across runs. Sort keys case-sensitively by char code (`ConvertTo-Json` does not sort); sort arrays that are sets or allow-lists. One trailing newline, 2-space indent, compact empty objects and arrays. Use `toSortedJSON` (Nix) or `nucleus.core.jsonio` (Python). In-memory JSON never persisted is exempt.
 
 ## Markdown and agent files
 

@@ -19,7 +19,7 @@ applyTo: "pyproject.toml, prek.toml, opencode.jsonc, .commitlintrc.mjs, .github/
     - `uv run --locked ty check`
     - `uv build`
 - Prefer `uv run --locked ...` for Python lint/format/test commands.
-- Python reaches the host through Nix, never through a second entry point: `mkNucleusApps` (`src/flake.nix`) registers each command once, and `writeNucleusShellApplication` builds `$out/bin/nucleus-<name>` from a one-line `exec python -c` body, an `$out/src` symlink to `src/modules/lib/script-tree.nix` carrying only the packages `pythonModules` names, and the `runtimeInputs` binaries. `src/modules/lib/python-env.nix` is the one interpreter environment those binaries share.
+- Python reaches the host through Nix, never through a second entry point: `mkNucleusPackage` (`src/flake.nix`) defines the single `nucleus` package through `writeNucleusShellApplication`, which writes one `$out/bin/nucleus` from a one-line `exec python -c` body dispatching through `nucleus.store`, an `$out/src` symlink to `src/modules/lib/script-tree.nix` carrying only the packages `pythonModules` names, and the `runtimeInputs` binaries. `src/modules/lib/python-env.nix` is the one interpreter environment that package uses.
 - Keep commit-message conventions compatible with `.commitlintrc.mjs` (`@commitlint/config-conventional`).
 - When changing dependency config, ensure `uv.lock` stays in sync and `dependabot.yml` remains accurate.
 - Keep `opencode.jsonc` instruction/skill paths valid when moving directories.

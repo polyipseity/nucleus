@@ -11,12 +11,11 @@ File content (config templates, profiles, start scripts, wrappers, Caddyfiles, R
 | Platform | Content location | Read mechanism | Token |
 | --- | --- | --- | --- |
 | POSIX, Nix eval | `src/scripts/`, `src/modules/configs/` | `builtins.readFile` | `__TOKEN__` via `builtins.replaceStrings` |
-| POSIX, sh runtime | adjacent under `src/scripts/` | SCRIPT_DIR-relative (`# shellcheck source=`) | `__TOKEN__` via `sed` |
-| Windows, PS runtime | `src/platforms/Windows/modules/scripts/<name>` or shared `src/scripts/` | `Get-Content -Raw (Join-Path $PSScriptRoot '..\scripts\<name>')` | `__TOKEN__` via `-replace` |
+| Python runtime | `src/scripts/`, `src/vms/templates/` | `Path.read_text` or `nucleus_vm.files.render` | `__TOKEN__` via `str.replace` or `render` |
 | VM templates | `src/vms/templates/` | `nucleus_vm.files.render` over the file's text | `__TOKEN__` |
-| App configs | `src/modules/configs/` | `ConfigHelpers.ps1`, Nix `home.file` | none |
+| App configs | `src/modules/configs/` | `src/nucleus_windows/config_deploy.py`, Nix `home.file` | none |
 
-Windows reads work because `nucleus-apply` runs from the live checkout.
+Windows reads work because `nucleus apply` runs from the live checkout.
 
 ## Shared cross-platform content
 
@@ -42,4 +41,4 @@ Structured data (git config, sshd_config, wallpaper registry, JSON or INI merge)
 
 ## Lint
 
-Check step 02 runs PSScriptAnalyzer on `.ps1` under `modules/scripts/` and `src/scripts/`, and `nucleus-check sh` shellchecks every tracked `.sh`. A `# check-suppress:` marker carries from an embedded string to the extracted file.
+Check step 02 runs PowerShell syntax and naming checks on tracked `.ps1` files, and `nucleus check sh` shellchecks every tracked `.sh`. A `# check-suppress:` marker carries from an embedded string to the extracted file.

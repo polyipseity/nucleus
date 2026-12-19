@@ -1,48 +1,41 @@
 # Scripts
 
-This directory is nearly empty by design. Every user-facing `nucleus-*` command is a
-Python package under `src/`, and the flake builds it as `nucleus-<name>`. What remains
-here is the bootstrap pair, the payload bootstrap needs before a checkout can run
-Python, two analyzer settings files, and the pre-commit hook helper. `apply.py` is the
-Python launcher for the live checkout; it runs `nucleus apply` through locked uv.
+This directory is nearly empty by design. One `nucleus` executable runs every command as a Python package under `src/`. What remains here is the bootstrap pair, the payload bootstrap needs before a checkout can run Python, two analyzer settings files, and the pre-commit hook helper. `apply.py` is the Python launcher for the live checkout; it runs `nucleus apply` through locked uv.
 
 ## What is here
 
 | File | Why it is here |
 |------|----------------|
 | `bootstrap.sh` | Bootstraps a machine that has no Nix and no managed interpreter yet. |
-| `bootstrap.ps1` | The Windows twin of `bootstrap.sh`. |
+| `bootstrap.ps1` | The Windows bootstrap entry point; shares `bootstrap.env` with `bootstrap.sh`. |
 | `bootstrap.env` | Tool version pins read by `src/nucleus_bootstrap/`. A data file, not an entry point. |
 | `apply.py` | The Python launcher for the live checkout that runs `nucleus apply` through locked uv. |
 | `check-PSScriptAnalyzerSettings.psd1` | Settings consumed by `nucleus check pwsh`. |
 | `test-PSScriptAnalyzerSettings.psd1` | Settings consumed by the test runner's lint step. |
 | `prek-hooks.py` | Pre-commit hook helper. |
 
-## `nucleus-*` commands
+## Commands
 
-Every command below is one Python package that runs on macOS, NixOS, and Windows
-alike. No command needs a per-platform twin.
+Every command below is one subcommand of the single `nucleus` executable and runs on macOS, NixOS, and Windows.
 
-| App | Owner |
-|-----|-------|
-| `nucleus-ai` | `src/nucleus_ai/` |
-| `nucleus-apply` | `src/nucleus_apply/` |
-| `nucleus-bootstrap` | `src/nucleus_bootstrap/` |
-| `nucleus-check` | `src/nucleus_check/` |
-| `nucleus-cloud` | `src/nucleus_cloud/` |
-| `nucleus-config` | `src/nucleus_config/` |
-| `nucleus-gc` | `src/nucleus_gc/` |
-| `nucleus-logs` | `src/nucleus_logs/` |
-| `nucleus-packages` | `src/nucleus_packages/` |
-| `nucleus-svc` | `src/nucleus_svc/` |
-| `nucleus-test` | `src/nucleus_test/` |
-| `nucleus-update` | `src/nucleus_update/` |
-| `nucleus-utils` | `src/nucleus_utils/` |
-| `nucleus-vm` | `src/nucleus_vm/` |
+| Command | Owner |
+|---------|-------|
+| `nucleus ai` | `src/nucleus_ai/` |
+| `nucleus apply` | `src/nucleus_apply/` |
+| `nucleus bootstrap` | `src/nucleus_bootstrap/` |
+| `nucleus check` | `src/nucleus_check/` |
+| `nucleus cloud` | `src/nucleus_cloud/` |
+| `nucleus config` | `src/nucleus_config/` |
+| `nucleus gc` | `src/nucleus_gc/` |
+| `nucleus logs` | `src/nucleus_logs/` |
+| `nucleus packages` | `src/nucleus_packages/` |
+| `nucleus svc` | `src/nucleus_svc/` |
+| `nucleus test` | `src/nucleus_test/` |
+| `nucleus update` | `src/nucleus_update/` |
+| `nucleus utils` | `src/nucleus_utils/` |
+| `nucleus vm` | `src/nucleus_vm/` |
 
-`nucleus-bootstrap` is the one command whose first step cannot be Python, because it
-is what installs the interpreter. It hands over to `src/nucleus_bootstrap/` as soon
-as that is possible.
+`nucleus bootstrap` installs Nix and the base dependencies, and the checkout entry points `scripts/bootstrap.sh` and `scripts/bootstrap.ps1` hand over to `src/nucleus_bootstrap/` as soon as an interpreter is available.
 
 ## Delegating to another command
 
@@ -56,7 +49,7 @@ Do not reach for a shell wrapper to do this.
 
 | | `scripts/` (here) | `src/scripts/` |
 |--|-------------------|----------------|
-| Who runs it | A machine that is being bootstrapped, and `nucleus-apply` | Nix activation, launchd/systemd units, the harness bridge |
+| Who runs it | A machine being bootstrapped, and the live checkout launcher | Nix activation, launchd/systemd units, the harness bridge |
 | Layout | Flat at repo root | Grouped by the consumer that runs it |
 
 Payload that runs as a file lives under `src/scripts/`: the shims, the shell profile

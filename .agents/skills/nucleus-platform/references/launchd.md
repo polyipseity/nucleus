@@ -34,7 +34,7 @@ A global agent means a shared definition under `/Library/LaunchAgents` plus the 
 
 ## Persistent jobs use Home Manager `launchd.agents` with `domain = "gui"`
 
-`environment.userLaunchAgents` only `launchctl load`s an agent that is not already loaded, so a `KeepAlive` job runs its stale binary across every `nucleus-apply` until logout. HM's `setupLaunchAgents` does `cmp -s` and bootout+bootstrap on a plist change, so anything persistent (KeepAlive, `Restart = always`, a long-lived loop) belongs in HM `launchd.agents.<name>` with `domain = "gui"`: same install path, same `gui/<uid>` bootstrap target, same TCC scope, and per-user configurability.
+`environment.userLaunchAgents` only `launchctl load`s an agent that is not already loaded, so a `KeepAlive` job runs its stale binary across every `nucleus apply` until logout. HM's `setupLaunchAgents` does `cmp -s` and bootout+bootstrap on a plist change, so anything persistent (KeepAlive, `Restart = always`, a long-lived loop) belongs in HM `launchd.agents.<name>` with `domain = "gui"`: same install path, same `gui/<uid>` bootstrap target, same TCC scope, and per-user configurability.
 
 `environment.userLaunchAgents` is nix-darwin top-level and invalid inside HM modules (`home.nix`, `home-manager.sharedModules`); a build fails with `home-manager.users.<user>.environment does not exist`. In the nix-darwin config context (`hosts/MacBook/*.nix` via `MacBook/default.nix`) it takes raw `text` instead of `serviceConfig`, and in HM modules the same attrset shape goes under `config`. No persistent entry uses it; reserve it for short-lived jobs.
 

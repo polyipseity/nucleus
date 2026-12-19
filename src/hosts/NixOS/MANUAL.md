@@ -1,6 +1,6 @@
 # NixOS manual steps
 
-Steps `nucleus-apply` cannot do. Everything else is already converged.
+Steps `nucleus apply` cannot do. Everything else is already converged.
 
 ## first install
 
@@ -23,13 +23,13 @@ Steps `nucleus-apply` cannot do. Everything else is already converged.
 
 ## secrets and remotes
 
-1. Generate `rclone_config_pass`: `openssl rand -hex 64` into `rclone_config_pass` in `src/secrets/users/<username>.yml`, commit, re-run `nucleus-apply`. Delete `~/.config/rclone/rclone.conf` first when unencrypted remotes exist.
-2. Run `nucleus-cloud setup` and complete `rclone config` for GoogleDrive, iCloud, and OneDrive.
+1. Generate `rclone_config_pass`: `openssl rand -hex 64` into `rclone_config_pass` in `src/secrets/users/<username>.yml`, commit, re-run `nucleus apply`. Delete `~/.config/rclone/rclone.conf` first when unencrypted remotes exist.
+2. Run `nucleus cloud setup` and complete `rclone config` for GoogleDrive, iCloud, and OneDrive.
 
 ## recovery
 
 1. Caddy local-CA trust runs during apply. To redo it: `sudo caddy trust --address 127.0.0.1:2019`.
-2. LiteLLM returning HTTP 429/500 (`Missing credentials`, `No deployments available`) on every `default` request means the daemon was built with no `KEYFILE:ENVVAR` pairs, usually because `src/modules/lib/env-secrets.nix` is out of sync with the decrypted SOPS secrets. Check `systemctl cat litellm.service | grep ExecStart`, then run `nucleus-apply` and `nucleus-svc restart litellm`. `ai.nix` fails eval first when the catalog declares keys that resolve to nothing.
+2. LiteLLM returning HTTP 429/500 (`Missing credentials`, `No deployments available`) on every `default` request means the daemon was built with no `KEYFILE:ENVVAR` pairs, usually because `src/modules/lib/env-secrets.nix` is out of sync with the decrypted SOPS secrets. Check `systemctl cat litellm.service | grep ExecStart`, then run `nucleus apply` and `nucleus svc restart litellm`. `ai.nix` fails eval first when the catalog declares keys that resolve to nothing.
 3. Activation runs the Python tools from the sealed store path built in `src/modules/lib/python-env.nix`, so a broken user environment cannot break activation. A failing build leaves the active generation untouched, so recovery is a plain rebuild or rollback with no Python setup.
 
 ## speech to text
@@ -41,9 +41,9 @@ Steps `nucleus-apply` cannot do. Everything else is already converged.
 
 ## harness bridge
 
-WHY: Hermes reads the upstream filename config.yaml; the repo sources are config.yml. `~/.hermes` is a normal local directory. Apply links `config.yaml` as a writable symlink into the per-user overlay. If either `config.yaml` path exists and is not a symlink, apply stops with `exists and is not a symlink; fix manually and re-apply`; move the file aside first so its edits are not lost. Two daily user timers at 12:00 run `nucleus-utils hermes-backup full` and `nucleus-utils hermes-backup quick`. Full archives land in `~/data/hermes-agent/backups/hermes-backup-full-<ts>.zip` with three kept; quick backups leave native snapshots in `$HERMES_HOME/state-snapshots` under upstream keep 20. To restore, stop `hermes-agent.service` and run `nucleus-utils hermes-restore`. It imports the newest full archive and refuses when live `state.db` is newer; pass `--force` to override. Apply runs the same command only when `~/.hermes/state.db` is absent.
+WHY: Hermes reads the upstream filename config.yaml; the repo sources are config.yml. `~/.hermes` is a normal local directory. Apply links `config.yaml` as a writable symlink into the per-user overlay. If either `config.yaml` path exists and is not a symlink, apply stops with `exists and is not a symlink; fix manually and re-apply`; move the file aside first so its edits are not lost. Two daily user timers at 12:00 run `nucleus utils hermes-backup full` and `nucleus utils hermes-backup quick`. Full archives land in `~/data/hermes-agent/backups/hermes-backup-full-<ts>.zip` with three kept; quick backups leave native snapshots in `$HERMES_HOME/state-snapshots` under upstream keep 20. To restore, stop `hermes-agent.service` and run `nucleus utils hermes-restore`. It imports the newest full archive and refuses when live `state.db` is newer; pass `--force` to override. Apply runs the same command only when `~/.hermes/state.db` is absent.
 
-Set `services.hermes-agent.gateway.enable = true` for this host, otherwise nothing can arrive remotely; apply enables the `harness-bridge` plugin and runs the gateway as a user service. To provision a channel once: seal `TELEGRAM_BOT_TOKEN`, or `NTFY_TOPIC` with `NTFY_TOKEN`, or `DISCORD_BOT_TOKEN` in your SOPS file, list it in `src/users/<user>/env-secrets.json` with `consumers: ["hermes-agent"]`, set `platforms.<name>.enabled` in the gateway config, then re-run `nucleus-apply`. Check the gateway with `systemctl --user status hermes-agent`.
+Set `services.hermes-agent.gateway.enable = true` for this host, otherwise nothing can arrive remotely; apply enables the `harness-bridge` plugin and runs the gateway as a user service. To provision a channel once: seal `TELEGRAM_BOT_TOKEN`, or `NTFY_TOPIC` with `NTFY_TOKEN`, or `DISCORD_BOT_TOKEN` in your SOPS file, list it in `src/users/<user>/env-secrets.json` with `consumers: ["hermes-agent"]`, set `platforms.<name>.enabled` in the gateway config, then re-run `nucleus apply`. Check the gateway with `systemctl --user status hermes-agent`.
 
 Gateway channel credentials live in the SOPS-backed `.env` materialized beside the profile. Hermes reads them from there. Names below come from the pinned Hermes `v2026.9.24` platform manifests and adapters.
 
@@ -55,14 +55,14 @@ Gateway channel credentials live in the SOPS-backed `.env` materialized beside t
 
 Discord admin IDs for exec approvals go in `platforms.discord.extra.allow_admin_from` in a user overlay. The repo leaves that list empty and `require_admin_for_exec_approval` on, so approval buttons stay unavailable until an admin is named. Fixed allowlists in the gateway profile are empty on purpose. Fill them in a user overlay after the owner has confirmed the paired identity. Do not set any `allow_all_users` flag.
 
-Approval sources default to `["prompt","hermes"]`. Hermes waits 300 seconds and the terminal prompt waits 600 seconds as independent races, so the first answer wins. An all-timeout decision is a typed deny with source `all-timeouts` and reason `all approval sources timed out (hermes 300s, prompt 600s)`. `nucleus-config get harness-notify.channels` lists the notification channels; `nucleus-config set harness-notify.enable false` stops the bridge on this machine. The six-field decision contract and native rendering live in `src/users/default/agents/instructions/harness-adapters.reference.md`.
+Approval sources default to `["prompt","hermes"]`. Hermes waits 300 seconds and the terminal prompt waits 600 seconds as independent races, so the first answer wins. An all-timeout decision is a typed deny with source `all-timeouts` and reason `all approval sources timed out (hermes 300s, prompt 600s)`. `nucleus config get harness-notify.channels` lists the notification channels; `nucleus config set harness-notify.enable false` stops the bridge on this machine. The six-field decision contract and native rendering live in `src/users/default/agents/instructions/harness-adapters.reference.md`.
 
 Proof the local Hermes profile with `hermes model`, `hermes chat -q "Reply with exactly: ready"` for a real model call, and `hermes chat -q "Use the shell tool to print the current working directory" -v` for a real tool call. Keep the terminal output.
 
 Proof the gateway with `systemctl --user status hermes-agent` and `hermes --profile gateway gateway status`. Send one real Telegram message and one real Discord message from approved accounts, and publish one message to the private ntfy topic. Keep the replies in Telegram and Discord and the delivered ntfy message. Pair unknown senders with `hermes --profile gateway pairing list`, `hermes --profile gateway pairing approve telegram <request-id or code>`, `hermes --profile gateway pairing approve discord <request-id or code>`, then `hermes --profile gateway pairing list` again for pairing state.
 
-Proof a harness approval: trigger a tool call that reaches the gate, run `/harness status` in a Hermes session, answer with `/harness approve <id>` or `/harness deny <id>`, keep the decision output, and read the event with `nucleus-logs show harness --json`.
+Proof a harness approval: trigger a tool call that reaches the gate, run `/harness status` in a Hermes session, answer with `/harness approve <id>` or `/harness deny <id>`, keep the decision output, and read the event with `nucleus logs show harness --json`.
 
-If apply fails on `/nix`, collect evidence before choosing a fix: `nucleus-apply diagnostics <output-file>`. Keep the written decision on the store-lock holder. Nothing reclaims the store automatically.
+If apply fails on `/nix`, collect evidence before choosing a fix: `nucleus apply diagnostics <output-file>`. Keep the written decision on the store-lock holder. Nothing reclaims the store automatically.
 
 The rules behind those switches and the `/harness` commands are in `.agents/instructions/agents-and-skills.instructions.md`.

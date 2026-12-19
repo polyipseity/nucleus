@@ -162,7 +162,7 @@ def test_windows_manual_names_the_one_restore_implementation() -> None:
     """Windows documents the Python restore verb and carries no PowerShell twin."""
     manual = (REPO_ROOT / "src/hosts/Windows/MANUAL.md").read_text(encoding="utf-8")
     owner = _OWNER.read_text(encoding="utf-8")
-    assert "nucleus-utils hermes-restore" in manual, (
+    assert "nucleus utils hermes-restore" in manual, (
         "Windows MANUAL does not name the restore command"
     )
     assert "def run_restore" in owner, "the restore verb has no implementation"

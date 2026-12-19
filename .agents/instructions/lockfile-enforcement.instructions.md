@@ -1,12 +1,12 @@
 ---
 description: "Use when editing the lockfile, its enforcement lib, or the update lockfile action."
 name: "Lockfile Enforcement"
-applyTo: "src/lockfiles/lockfile.json, src/lockfiles/lockfile.schema.json, src/nucleus_update/**, src/platforms/Windows/modules/user/Sync-SuperpowersPlugin.ps1, src/platforms/Windows/modules/user/Sync-OpenCodeConfig.ps1"
+applyTo: "src/lockfiles/lockfile.json, src/lockfiles/lockfile.schema.json, src/nucleus_update/**, src/nucleus_windows/superpowers.py, src/nucleus_utils/editors.py"
 ---
 
 # Lockfile enforcement
 
-`lockfile.json` pins versions; its schema is authoritative and every section is required, possibly `{}`. Homebrew has no cask pins; taps follow `flake.lock`, and only `suggestions.homebrew.masApps` lives here. Update with `scripts/update.sh`/`.ps1`; Nix pins come from `nix flake lock` in `src/`. Object-shaped uv, bun, and pi pins are skipped; psgallery recomputes hashes for object entries.
+`lockfile.json` pins versions; its schema is authoritative and every section is required, possibly `{}`. Homebrew has no cask pins; taps follow `flake.lock`, and only `suggestions.homebrew.masApps` lives here. Update with `nucleus update`; Nix pins come from `nix flake lock` in `src/`. Object-shaped uv, bun, and pi pins are skipped; psgallery recomputes hashes for object entries.
 
 rv commits `src/lockfiles/rv/rv.lock` beside `src/lockfiles/rv/rproject.toml`; apply generates the lockfile when it is absent and runs `rv sync --locked` when it is present. uv tool locks are preview-gated and per-tool, so uv versions stay in `lockfile.json`. Homebrew, Scoop, and WinGet have no repo-committable lockfile; WinGet stays ID-based on purpose.
 

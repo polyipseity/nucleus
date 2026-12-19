@@ -1,18 +1,16 @@
 ---
 description: "Use when authoring or editing PowerShell files and fixing PSScriptAnalyzer findings."
 name: "PowerShell Lint Policy"
-applyTo: "**/*.ps1, scripts/*-PSScriptAnalyzerSettings.psd1"
+applyTo: "**/*.ps1, **/*.psd1"
 ---
 
 # PowerShell lint rule fixing policy
 
 ## Conventions
 
-Standalone entry points use PascalCase `Verb-Noun` (`Get-SystemInventory.ps1`). `scripts/` keeps paired `.sh` and `.ps1` basenames. A module under `src/platforms/Windows/modules/` exports one `Verb-Noun` function; rename it and update its callers in the same change. Collection functions take a collection-indicating singular noun.
+Functions use approved PascalCase `Verb-Noun` names; collection functions take a collection-indicating singular noun. PowerShell files are limited to the approved bootstrap and guard/handover exceptions; do not add PowerShell modules or paired CLI scripts under `src/platforms/Windows/modules/`. Get/Test/Set bodies stay inline in DSC `PSDscResources/Script` resources; reusable logic belongs in `src/nucleus_windows/`.
 
-Extract inline here-strings to `modules/scripts/<name>.ps1` and read them with `Get-Content -Raw (Join-Path -Path $PSScriptRoot -ChildPath "..\scripts\<name>.ps1")`. Replace `__TOKEN__` in double-quoted here-strings with `-replace '__TOKEN__', $value`; single-quoted strings need no replacement.
-
-Behavioral parameters (`Enabled`, `Users`) are `[Parameter(Mandatory)]`. Never auto-derive paths from `$PSScriptRoot`. Functions touching profiles need explicit `-Username` or `-Users`. Remove deprecated parameters rather than keeping them working. Document every mandatory parameter in `.SYNOPSIS` and `.EXAMPLE`.
+Behavioral parameters are `[Parameter(Mandatory)]`. Never auto-derive paths from `$PSScriptRoot`; callers pass explicit roots such as `-RepoRoot`. Remove deprecated parameters rather than keeping them working. Document every mandatory parameter in `.SYNOPSIS` and `.EXAMPLE`.
 
 ## Suppression rules
 
@@ -28,7 +26,7 @@ Behavioral parameters (`Enabled`, `Users`) are `[Parameter(Mandatory)]`. Never a
 
 ## Rule fixes
 
-Triggers, root causes, fixes, and the quick reference table live in `.agents/skills/nucleus-policy/references/pssa-rules.md`. Key constraints: PSSA 1.25.0 flags only eight state-changing verbs (`New`, `Set`, `Remove`, `Reset`, `Stop`, `Restart`, `Start`, `Update`), fixed with `[CmdletBinding(SupportsShouldProcess)]` and `$PSCmdlet.ShouldProcess()`; `PSUseSingularNouns` is never suppressed; remove `[ValidateSet]` from a positional `Action` that also accepts `--list-*` flags and handle the flag before dispatch.
+Triggers, root causes, fixes, and the quick reference table live in `.agents/skills/nucleus-policy/references/pssa-rules.md`. Key constraints: PSSA 1.25.0 flags only eight state-changing verbs (`New`, `Set`, `Remove`, `Reset`, `Stop`, `Restart`, `Start`, `Update`), fixed with `[CmdletBinding(SupportsShouldProcess)]` and `$PSCmdlet.ShouldProcess()`; `PSUseSingularNouns` is never suppressed.
 
 ## Adding a new rule policy
 

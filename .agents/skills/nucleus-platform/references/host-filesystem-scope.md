@@ -8,7 +8,7 @@ applyTo: "src/hosts/**, scripts/bootstrap.*, src/vms/NixOS/**"
 
 ## Not managed
 
-Disk encryption (FileVault, BitLocker, LUKS) is an installer or manual decision; `nucleus-apply` never repartitions or reformats. MacBook keeps APFS/HFS+ layout, container sizing, and FileVault. Windows keeps NTFS layout, BitLocker, and partition tables.
+Disk encryption (FileVault, BitLocker, LUKS) is an installer or manual decision; `nucleus apply` never repartitions or reformats. MacBook keeps APFS/HFS+ layout, container sizing, and FileVault. Windows keeps NTFS layout, BitLocker, and partition tables.
 
 ## Desired root filesystem
 
@@ -21,7 +21,7 @@ Disk encryption (FileVault, BitLocker, LUKS) is an installer or manual decision;
 
 ## Bootstrap only, MacBook
 
-`/nix` needs an APFS synthetic mount: `ensure_macos_nix_mount` in `scripts/bootstrap.sh` appends `nix` to `/etc/synthetic.conf` when missing and exits until reboot. `nucleus-apply` never touches that file.
+`/nix` needs an APFS synthetic mount: `ensure_macos_nix_mount` in `scripts/bootstrap.sh` appends `nix` to `/etc/synthetic.conf` when missing and exits until reboot. `nucleus apply` never touches that file.
 
 ## First install, NixOS
 

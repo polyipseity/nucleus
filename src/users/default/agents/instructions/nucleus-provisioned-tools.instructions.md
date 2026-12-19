@@ -11,23 +11,24 @@ This host is provisioned by nucleus. The tools below are installed and managed; 
 
 ## Nucleus commands
 
-Inside a nucleus repository, prefer the `nucleus-*` wrapper over `./scripts/*.sh` or `./scripts/*.ps1`. Repository-internal code must not shell out to a PATH `nucleus-*` command; call the script entry, flake attr, or store path instead.
+The single `nucleus` executable runs every command as `nucleus <command>`. Inside a nucleus repository, prefer it over checkout launchers. Repository-internal code calls the entry module, `command_argv`, or the store path rather than a separate command binary.
 
 | Command | Purpose |
 | --- | --- |
-| `nucleus-ai` | Manage AI models and endpoints. |
-| `nucleus-apply` | Apply the nucleus configuration to this host. |
-| `nucleus-bootstrap` | Install Nix and base dependencies on a bare machine. |
-| `nucleus-check` | Run repository validation checks. |
-| `nucleus-cloud` | Manage cloud mounts and replica sync. |
-| `nucleus-config` | Read and write nucleus runtime configuration. |
-| `nucleus-gc` | Clean caches, generations, logs, and stale artifacts. |
-| `nucleus-logs` | Append, rotate, query, and label nucleus logs. |
-| `nucleus-svc` | List and control nucleus services. |
-| `nucleus-test` | Run the repository test suite. |
-| `nucleus-update` | Update flake inputs and managed lock state. |
-| `nucleus-utils` | Run nucleus utility subcommands. |
-| `nucleus-vm` | Provision and manage virtual machines. |
+| `nucleus ai` | Manage AI models and endpoints. |
+| `nucleus apply` | Apply the nucleus configuration to this host. |
+| `nucleus bootstrap` | Install Nix and base dependencies on a bare machine. |
+| `nucleus check` | Run repository validation checks. |
+| `nucleus cloud` | Manage cloud mounts and replica sync. |
+| `nucleus config` | Read and write nucleus runtime configuration. |
+| `nucleus gc` | Clean caches, generations, logs, and stale artifacts. |
+| `nucleus logs` | Append, rotate, query, and label nucleus logs. |
+| `nucleus packages` | Converge managed developer-toolchain packages. |
+| `nucleus svc` | List and control nucleus services. |
+| `nucleus test` | Run the repository test suite. |
+| `nucleus update` | Update flake inputs and managed lock state. |
+| `nucleus utils` | Run nucleus utility subcommands. |
+| `nucleus vm` | Provision and manage virtual machines. |
 
 `codex` is registry-managed with installs disabled. Only its `~/.codex/config.toml` LiteLLM slot is provisioned.
 

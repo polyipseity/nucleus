@@ -1,7 +1,7 @@
 ---
 description: "Use when working with shell scripts and shellcheck suppressions."
 name: "ShellCheck Policy"
-applyTo: "scripts/**/*.sh, src/scripts/**/*.sh, src/vms/**/*.sh, tests/**/*.sh"
+applyTo: "scripts/**/*.sh, src/scripts/**/*.sh"
 ---
 
 # ShellCheck policy

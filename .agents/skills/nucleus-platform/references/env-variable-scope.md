@@ -1,7 +1,7 @@
 ---
 description: "Use when configuring environment variables across hosts. Default scope is all-process; narrower scope requires documented justification."
 name: "Environment Variable Scope"
-applyTo: "src/modules/**/*.nix, src/hosts/**/*.nix, src/hosts/**/*.ps1, src/hosts/Windows/**/*.yml"
+applyTo: "src/modules/**/*.nix, src/hosts/**/*.nix, src/nucleus_windows/**/*.py, src/hosts/Windows/**/*.yml"
 ---
 
 # Environment variable scope
@@ -12,7 +12,7 @@ Every env var is all-process by default. Narrower scope needs an inline `# WHY:`
 
 The `catalog` in `src/modules/lib/env-secrets.nix` holds per-host `values`, a `why`, and an optional `userSpecific` flag. Helpers: `allVars`, `systemVars`, `macBookAllVars`, `toJsonManifest`. PATH lives separately in `src/modules/lib/managed-paths.nix`, where `pathComponents.prepend` and `pathComponents.append` are separate lists and both need handling.
 
-On Windows, `nucleus-apply` self-elevates and the DSC mirror keeps the same split: non-user-specific entries go to `system/env.dsc.yml` at Machine scope, user-specific ones to `user/env.dsc.yml` at User scope. Elevation failure is a hard error.
+On Windows, `nucleus apply` self-elevates and the DSC mirror keeps the same split: non-user-specific entries go to `system/env.dsc.yml` at Machine scope, user-specific ones to `user/env.dsc.yml` at User scope. Elevation failure is a hard error.
 
 An entry keyed to a single host resolves to null elsewhere, and consumers guard on that rather than substituting a default, so a host that manages no such value keeps whatever its session environment provides.
 
@@ -24,13 +24,13 @@ A framework export that reaches one shell family is not enough. nix-darwin, for 
 
 POSIX toolchain values (`CC`, `DEVELOPER_DIR`, and friends) never name a raw `/nix/store` path: they route through stable symlinks under the host SYSTEM root (`<root>/toolchains/<name>`) that activation repoints each apply (`src/modules/lib/toolchain-links.nix`), so `nix-collect-garbage` cannot leave an inherited value dangling.
 
-`RIP_GRAVEYARD` is `userSpecific = true`, so Windows writes it at User scope from `user/env.dsc.yml` and each value names that user's own nucleus root. The directory is created by POSIX activation (`ensureRipGraveyard`) and by `Sync-SafeDelete.ps1` on Windows rather than by the variable alone, because an activation, cron, or elevated session does not necessarily carry user scope; `nucleus-gc graveyard` falls back to `<USER root>/state/rip/graveyard` for the same reason.
+`RIP_GRAVEYARD` is `userSpecific = true`, so Windows writes it at User scope from `user/env.dsc.yml` and each value names that user's own nucleus root. The directory is created by POSIX activation (`ensureRipGraveyard`) and by `src/nucleus_windows/safe_delete_shims.py` on Windows rather than by the variable alone, because an activation, cron, or elevated session does not necessarily carry user scope; `nucleus gc graveyard` falls back to `<USER root>/state/rip/graveyard` for the same reason.
 
 ## Cross-host exceptions
 
 | Var | macOS | NixOS | Windows | Rationale |
 | --- | --- | --- | --- | --- |
-| `NUCLEUS_REPO_ROOT` | `/Library/Application Support/nucleus/repo-root` + session/GUI env | `/var/lib/nucleus/repo-root` + `environment.variables` | Machine registry via `nucleus-apply` | All-process root for out-of-store symlinks + cwd-independent commands. POSIX matches Windows Machine scope. |
+| `NUCLEUS_REPO_ROOT` | `/Library/Application Support/nucleus/repo-root` + session/GUI env | `/var/lib/nucleus/repo-root` + `environment.variables` | Machine registry via `nucleus apply` | All-process root for out-of-store symlinks + cwd-independent commands. POSIX matches Windows Machine scope. |
 | `NIX_SSL_CERT_FILE` | daemon env | none | none | No system CA bundle on macOS. |
 | `NUCLEUS_HOST` | daemon env | daemon env | none | Not meaningful on Windows. |
 | `OLLAMA_HOST` | gui-env agent | none | none | CLI routes via LiteLLM proxy. |
@@ -43,4 +43,4 @@ Incorrect behavior for unintended consumers (`CC`/`CXX`/`LD` on macOS), platform
 
 ## Tests
 
-`tests/integration/env-parity-tests.nix` checks the catalog against the DSC scope split, and `tests/platforms/Windows/modules/EnvVarParity.Tests.ps1` checks the Windows-only wiring. A new variable needs coverage in both.
+`tests/integration/env-parity-tests.nix` checks the catalog against the DSC scope split and reads both Windows env files. A new variable needs coverage there.

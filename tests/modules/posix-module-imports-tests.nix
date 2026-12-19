@@ -17,7 +17,7 @@
 # between the three places that spell it (which is exactly how defect 1 arose).
 #
 # Run with: nix-instantiate --eval --strict tests/modules/posix-module-imports-tests.nix
-# or: nix run ./src#test -- --only-steps=nix-tests
+# or: nix run ./src#nucleus -- test --only-steps=nix-tests
 
 let
   inherit (import ../lib.nix) assert';

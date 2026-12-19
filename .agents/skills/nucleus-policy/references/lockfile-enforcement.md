@@ -8,7 +8,7 @@ applyTo: "src/lockfiles/lockfile.json, src/lockfiles/lockfile.schema.json, src/n
 
 `src/lockfiles/lockfile.json` pins tool versions; `lockfile.schema.json` is the authoritative field list. Every section is required and may be `{}`. Homebrew has no native lockfile or per-cask pin: taps follow `flake.lock` revisions (`mutableTaps = false`), `auto_updates` casks move on their own, and the only Homebrew data here is `suggestions.homebrew.masApps` (App Store ids are not versions).
 
-Update with `scripts/update.sh`; Nix pins come from `nix flake lock` in `src/`. The uv updater skips `.uv[<pkg>]` object values; bun and pi skip object-shaped pins. `psgallery` recomputes the nupkg hash for object entries, warning and leaving the entry unchanged when the hash cannot be fetched.
+Update with `nucleus update`; Nix pins come from `nix flake lock` in `src/`. The uv updater skips `.uv[<pkg>]` object values; bun and pi skip object-shaped pins. `psgallery` recomputes the nupkg hash for object entries, warning and leaving the entry unchanged when the hash cannot be fetched.
 
 ## Two tiers
 
@@ -28,6 +28,6 @@ Whisper weights ship in no package manager, so entries are always `{revision, ha
 
 Probe logic lives in `src/nucleus_update/verify.py` (`_bun`, `_uv`, `_model`, `_psgallery`, and the rest behind `run`, called by `nucleus update lockfile --verify-installed`). Check and test steps never call it; step 05 checks structure separately and step 07 validates the file against its schema. Probes cover packages declared for the current host in `src/modules/packages/desired.json`. A `pin: "flake:<node>"` has no lockfile version and is resolved against `src/flake.lock` and checked against uv's `direct_url.json`; `{source, rev}` pins use the same path on both hosts.
 
-`cursor.superpowers` is the single source-plus-rev pin. POSIX `builtins.fetchGit` in `agents.nix` checks it out at build time and activation symlinks `<nucleusUserRoot>/plugins/superpowers` to the store path; the `_superpowers` probe verifies the `/nix/store/` target. Windows `Sync-SuperpowersPlugin.ps1` clones it to `%LOCALAPPDATA%\nucleus\plugins\superpowers`, checks out detached, and links the pi extension and opencode plugin; the same probe verifies HEAD.
+`cursor.superpowers` is the single source-plus-rev pin. POSIX `builtins.fetchGit` in `agents.nix` checks it out at build time and activation symlinks `<nucleusUserRoot>/plugins/superpowers` to the store path; the `_superpowers` probe verifies the `/nix/store/` target. Windows `src/nucleus_windows/superpowers.py` clones it to `%LOCALAPPDATA%\nucleus\plugins\superpowers`, checks out detached, and links the pi extension and opencode plugin; the same probe verifies HEAD.
 
-`--verify` / `-Verify` exits 1 when the lockfile would change; `--verify-installed` / `-VerifyInstalled` compares installed versions, exits 1 on drift, never writes, and always warns for `suggestions`.
+`--verify` exits 1 when the lockfile would change; `--verify-installed` compares installed versions, exits 1 on drift, never writes, and always warns for `suggestions`.

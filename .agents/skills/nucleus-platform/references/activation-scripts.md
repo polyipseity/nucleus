@@ -25,29 +25,29 @@ system.activationScripts.postActivation.text = lib.mkAfter ''
 
 ## Bundle architecture
 
-`src/modules/lib/script-tree.nix` builds `nucleus-script-tree`, bundling `src/scripts/` into `$out/src/scripts/` with the same layout, so `$out/` is the repo root. New scripts under `src/scripts/`, `src/platforms/<Platform>/scripts/`, or `src/hosts/<Host>/scripts/` are picked up automatically and invoked as `"${activationBundle}/src/scripts/<path>.sh" <pos-arg1> <pos-arg2>`.
+`src/modules/lib/script-tree.nix` builds `nucleus-script-tree`, copying `src/scripts/` into `$out/src/scripts/` and each package named in `pythonModules` into `$out/src/<package>`. Only the caller's listed packages are copied; host and platform trees are compiled from the live checkout and are never bundled. `$out/src` is the `PYTHONPATH` root for a bundled Python module.
 
-Each bundle script sets `SCRIPT_DIR` from `$0`, sources libs via `"$SCRIPT_DIR/../lib/<name>.sh"`, takes per-user values as positional args, and runs standalone. That keeps `builtins.readFile`, `__TOKEN__`, and `+` out of activation bodies.
+Callers bind the tree with `pkgs.callPackage ./lib/script-tree.nix { pythonModules = [ "nucleus_macos" ]; }` (or `{ }` when only `src/scripts/` is needed), never a hardcoded store path. Activation calls the built command:
 
 ```nix
 home.activation.someStep = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-  "${activationBundle}/src/scripts/configs/script-name.sh" \
-    "${pkgs.tool}/bin/tool" \
-    '${builtins.toJSON nixValue}'
+  "${nucleusApps.nucleus}/bin/nucleus" utils symlinks seed-writable \
+    "<target>" \
+    "<repo-rel-path>"
 '';
 ```
 
-Bind `activationBundle` with `pkgs.callPackage ./lib/script-tree.nix { }`, never a hardcoded store path. Write the bundle path with the leading quote so Nix expands it. Use `lib.escapeShellArg` for shell single-quoted values and `builtins.toJSON` for structured data as one quoted argument. Double-quote store paths; `$HOME` survives Nix `''` strings. Use `${...}` interpolation, never `+`, in any script-producing expression. Pure inline is the sole exception: at most 3 lines, no conditionals, loops, or external tools.
+A step with no nucleus subcommand runs its own package from the bundle: `PYTHONPATH="${activationBundle}/src" "${pkgs.python3}/bin/python" -m nucleus_macos services_menu ...`. Use `lib.escapeShellArg` for shell single-quoted values and `builtins.toJSON` for structured data as one quoted argument. Double-quote store paths; `$HOME` survives Nix `''` strings. Use `${...}` interpolation, never `+`, in any script-producing expression. Pure inline is the sole exception: at most 3 lines, no conditionals, loops, or external tools.
 
-Standalone store executables (launchd, systemd, cron) use `pkgs.writeShellScript`, or `writeTextFile` for a specific shebang. They may use `readFile` plus `replaceStrings`, still with interpolation rather than concatenation.
+Nautilus launchers use `pkgs.writeNucleusShellApplication` with a default `nucleus-${name}` binary and a one-line `exec` body. System daemons invoke the built nucleus binary directly.
 
 ## Script conventions
 
-Start with `set -euo pipefail` except where failure is the point. Hard-error on required-op failure (`die`/`error` then `exit 1`, PowerShell `Write-Error` then `throw`); `warn` and continue is banned for required work (`output-handling.instructions.md`). Always define `SCRIPT_DIR`; never reference `$REPO_ROOT`, `${repoRoot}`, or a hardcoded path at runtime. Prefix variables per script (`_erg_` for ensure-rip-graveyard). No `main()`; scripts run top to bottom. The bundle rewrites `#!/usr/bin/env bash` to pinned bash; repo copies keep the env shebang for direct invocation.
+The remaining shell payload is limited to the approved runtime exceptions (`scripts/bootstrap.sh`, `src/scripts/lib/bash-guard.sh`, `src/scripts/safe-delete-shim.sh`). Start with `set -euo pipefail` except where failure is the point. Hard-error on required-op failure (`die`/`error` then `exit 1`, PowerShell `Write-Error` then `throw`); `warn` and continue is banned for required work (`output-handling.instructions.md`). Always define `SCRIPT_DIR`; never reference `$REPO_ROOT`, `${repoRoot}`, or a hardcoded path at runtime. Prefix variables per script. No `main()`; scripts run top to bottom.
 
 ## Prohibited patterns
 
-`builtins.readFile` and `builtins.replaceStrings` inside activation bodies (pure inline contains neither); string concatenation in script-producing expressions; `__TOKEN__` in bundle scripts or env vars as a data shim; `$REPO_ROOT` at runtime in a bundle; a wrapper that only sources a lib and calls functions (call `nucleus-utils symlinks <verb>` directly); an outer string wrapping an invocation; inline Python in an activation block. Every exception needs an inline `# WHY:` stating the technical constraint.
+`builtins.readFile` and `builtins.replaceStrings` inside activation bodies (pure inline contains neither); string concatenation in script-producing expressions; `__TOKEN__` in activation bodies or env vars as a data shim; `$REPO_ROOT` at runtime in an activation step; a wrapper that only sources a lib and calls functions (call `nucleus utils symlinks <verb>` directly); an outer string wrapping an invocation; inline Python in an activation block. Every exception needs an inline `# WHY:` stating the technical constraint.
 
 ## Terminal activations
 

@@ -1,6 +1,6 @@
 # Windows manual steps
 
-Steps `nucleus-apply` cannot do. Everything else is already converged.
+Steps `nucleus apply` cannot do. Everything else is already converged.
 
 ## system
 
@@ -24,8 +24,8 @@ Steps `nucleus-apply` cannot do. Everything else is already converged.
 
 ## secrets and remotes
 
-1. Generate `rclone_config_pass`: `openssl rand -hex 64` into `rclone_config_pass` in `src/secrets/users/<username>.yml`, commit, re-run `nucleus-apply`. Delete `%USERPROFILE%\.config\rclone\rclone.conf` first when unencrypted remotes exist.
-2. Run `nucleus-cloud setup` in PowerShell and complete `rclone config` for GoogleDrive, iCloud, and OneDrive.
+1. Generate `rclone_config_pass`: `openssl rand -hex 64` into `rclone_config_pass` in `src/secrets/users/<username>.yml`, commit, re-run `nucleus apply`. Delete `%USERPROFILE%\.config\rclone\rclone.conf` first when unencrypted remotes exist.
+2. Run `nucleus cloud setup` in PowerShell and complete `rclone config` for GoogleDrive, iCloud, and OneDrive.
 
 ## recovery
 
@@ -40,9 +40,9 @@ Steps `nucleus-apply` cannot do. Everything else is already converged.
 
 ## harness bridge
 
-WHY: Hermes reads the upstream filename config.yaml; the repo sources are config.yml. `%USERPROFILE%\.hermes` is a normal local directory. Apply links `config.yaml` as a writable symlink into the per-user overlay. If either `config.yaml` path exists and is not a symlink, apply throws `hermes-config: <path> exists and is not a symlink; fix manually and re-apply`; move the file aside first so its edits are not lost. Two daily tasks at 12:00 run `nucleus-utils hermes-backup full` and `nucleus-utils hermes-backup quick`. Full archives land in `%USERPROFILE%\data\hermes-agent\backups\hermes-backup-full-<ts>.zip` with three kept; quick backups leave native snapshots in `%HERMES_HOME%\state-snapshots` under upstream keep 20. To restore, sign out of the gateway and run `nucleus-utils hermes-restore`. It imports the newest full archive and refuses when live `state.db` is newer; pass `--force` to override. Apply runs the same guard only when `%USERPROFILE%\.hermes\state.db` is absent.
+WHY: Hermes reads the upstream filename config.yaml; the repo sources are config.yml. `%USERPROFILE%\.hermes` is a normal local directory. Apply links `config.yaml` as a writable symlink into the per-user overlay. If either `config.yaml` path exists and is not a symlink, apply throws `hermes-config: <path> exists and is not a symlink; fix manually and re-apply`; move the file aside first so its edits are not lost. Two daily tasks at 12:00 run `nucleus utils hermes-backup full` and `nucleus utils hermes-backup quick`. Full archives land in `%USERPROFILE%\data\hermes-agent\backups\hermes-backup-full-<ts>.zip` with three kept; quick backups leave native snapshots in `%HERMES_HOME%\state-snapshots` under upstream keep 20. To restore, sign out of the gateway and run `nucleus utils hermes-restore`. It imports the newest full archive and refuses when live `state.db` is newer; pass `--force` to override. Apply runs the same guard only when `%USERPROFILE%\.hermes\state.db` is absent.
 
-Apply writes the gateway as a nucleus-managed HKCU Run value named `nucleus-hermes-gateway`, with the command `hermes --profile gateway gateway run --replace`. It starts when that user logs on, so `nucleus-svc` reports the carrier's state but does not start or stop it; log off and on to pick up a changed command. Apply also enables the `harness-bridge` plugin and deploys the hook entry points as `.cmd` shims in `%USERPROFILE%\.local\bin`. To provision a channel once: seal `TELEGRAM_BOT_TOKEN`, or `NTFY_TOPIC` with `NTFY_TOKEN`, or `DISCORD_BOT_TOKEN` in your SOPS file, list it in `src/users/<user>/env-secrets.json` with `consumers: ["hermes-agent"]`, set `platforms.<name>.enabled` in the gateway config, then re-run `nucleus-apply`.
+Apply writes the gateway as a nucleus-managed HKCU Run value named `nucleus-hermes-gateway`, with the command `hermes --profile gateway gateway run --replace`. It starts when that user logs on, so `nucleus svc` reports the carrier's state but does not start or stop it; log off and on to pick up a changed command. Apply also enables the `harness-bridge` plugin and deploys the `nucleus.cmd` shim in `%USERPROFILE%\.local\bin` so the harness hooks find `nucleus` on PATH. To provision a channel once: seal `TELEGRAM_BOT_TOKEN`, or `NTFY_TOPIC` with `NTFY_TOKEN`, or `DISCORD_BOT_TOKEN` in your SOPS file, list it in `src/users/<user>/env-secrets.json` with `consumers: ["hermes-agent"]`, set `platforms.<name>.enabled` in the gateway config, then re-run `nucleus apply`.
 
 Gateway channel credentials live in the SOPS-backed `.env` materialized beside the profile. Hermes reads them from there. Names below come from the pinned Hermes `v2026.9.24` platform manifests and adapters.
 
@@ -54,7 +54,7 @@ Gateway channel credentials live in the SOPS-backed `.env` materialized beside t
 
 Discord admin IDs for exec approvals go in `platforms.discord.extra.allow_admin_from` in a user overlay. The repo leaves that list empty and `require_admin_for_exec_approval` on, so approval buttons stay unavailable until an admin is named. Fixed allowlists in the gateway profile are empty on purpose. Fill them in a user overlay after the owner has confirmed the paired identity. Do not set any `allow_all_users` flag.
 
-Approval sources default to `["prompt","hermes"]`. Hermes waits 300 seconds and the terminal prompt waits 600 seconds as independent races, so the first answer wins. An all-timeout decision is a typed deny with source `all-timeouts` and reason `all approval sources timed out (hermes 300s, prompt 600s)`. `nucleus-config get harness-notify.channels` lists the notification channels; `nucleus-config set harness-notify.enable false` stops the bridge on this machine, and `nucleus-apply -NoUserStateParity` removes the shims entirely. The six-field decision contract and native rendering live in `src/users/default/agents/instructions/harness-adapters.reference.md`. After an apply, trigger one deletion and confirm the approval prompt waits for Enter rather than accepting a single keypress: it reads `CONIN$` directly, so no unattended run can answer it, and `settings.unproven` defaults to `ask`, which puts that read on the default path for every deletion a harness runs on Windows.
+Approval sources default to `["prompt","hermes"]`. Hermes waits 300 seconds and the terminal prompt waits 600 seconds as independent races, so the first answer wins. An all-timeout decision is a typed deny with source `all-timeouts` and reason `all approval sources timed out (hermes 300s, prompt 600s)`. `nucleus config get harness-notify.channels` lists the notification channels; `nucleus config set harness-notify.enable false` stops the bridge on this machine, and `nucleus apply --no-user-state-parity` removes the shims entirely. The six-field decision contract and native rendering live in `src/users/default/agents/instructions/harness-adapters.reference.md`. After an apply, trigger one deletion and confirm the approval prompt waits for Enter rather than accepting a single keypress: it reads `CONIN$` directly, so no unattended run can answer it, and `settings.unproven` defaults to `ask`, which puts that read on the default path for every deletion a harness runs on Windows.
 
 Proof autostart after logon with `Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name nucleus-hermes-gateway` and `hermes --profile gateway gateway status`.
 
@@ -62,6 +62,6 @@ Proof the local Hermes profile with `hermes model`, `hermes chat -q "Reply with 
 
 Proof the gateway with `hermes --profile gateway gateway status`. Send one real Telegram message and one real Discord message from approved accounts, and publish one message to the private ntfy topic. Keep the replies in Telegram and Discord and the delivered ntfy message. Pair unknown senders with `hermes --profile gateway pairing list`, `hermes --profile gateway pairing approve telegram <request-id or code>`, `hermes --profile gateway pairing approve discord <request-id or code>`, then `hermes --profile gateway pairing list` again for pairing state.
 
-Proof a harness approval: trigger a tool call that reaches the gate, run `/harness status` in a Hermes session, answer with `/harness approve <id>` or `/harness deny <id>`, keep the decision output, and read the event with `nucleus-logs show harness --json`.
+Proof a harness approval: trigger a tool call that reaches the gate, run `/harness status` in a Hermes session, answer with `/harness approve <id>` or `/harness deny <id>`, keep the decision output, and read the event with `nucleus logs show harness --json`.
 
 Cursor ignores remote prompts on Windows (upstream bug), so drive Cursor sessions from macOS or NixOS. The rules behind those switches and the `/harness` commands are in `.agents/instructions/agents-and-skills.instructions.md`.
