@@ -599,7 +599,7 @@
         {
           "long": "--list-logs",
           "takesValue": false,
-          "description": "Print known nucleus-logs names, one per line"
+          "description": "Print known log names, one per line"
         },
         {
           "long": "--tool-cache-gc",
@@ -997,7 +997,7 @@
           "positionals": [
             {
               "name": "subcommand",
-              "description": "nucleus-logs subcommand",
+              "description": "nucleus logs subcommand",
               "choices": [
                 "append",
                 "expire",
@@ -1010,7 +1010,7 @@
               ]
             }
           ],
-          "description": "Rotate and expire managed logs via nucleus-logs; defaults to gc."
+          "description": "Rotate and expire managed logs via nucleus logs; defaults to gc."
         },
         {
           "name": "preferences",

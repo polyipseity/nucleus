@@ -1,6 +1,6 @@
 """Step 10: generated completions, their inventories, and their help agree.
 
-The generated zsh files come from ``nucleus_check.completions.generate``,
+The generated zsh file comes from ``nucleus_check.completions.generate``,
 which owns the spec rendering, so the step runs it in check mode instead of
 growing a second generator that would have to match the first byte for byte. The
 help/spec comparison is Python: it runs each app's ``--help`` and reflects a
@@ -41,10 +41,13 @@ _MANIFEST = Path("src/modules/completions/nucleus-apps.json")
 """The CLI spec that owns every flag the completions render."""
 _SPEC = Path("src/modules/completions/nucleus-cli-spec.json")
 
-"""The directory holding the generated per-command zsh files."""
+"""The directory holding the generated zsh completion file."""
 _ZSH_DIR = Path("src/modules/completions/zsh")
 
-"""The generator that writes, and with ``--check`` verifies, the zsh files."""
+"""The single generated zsh completion file's name."""
+_ZSH_FILE = "_nucleus"
+
+"""The generator that writes, and with ``--check`` verifies, the zsh file."""
 _GENERATOR = "nucleus_check.completions.generate"
 
 """The PowerShell profile carrying the generated flag inventory and completers."""
@@ -84,7 +87,7 @@ def run(context: StepContext, paths: tuple[str, ...]) -> int:
         return 1
     if not _manifest_matches(context):
         return 1
-    if not _generated_matches(context, commands):
+    if not _generated_matches(context):
         return 1
     if not _inventories(context, commands):
         return 1
@@ -252,21 +255,19 @@ def _write_manifest_result(
         )
 
 
-def _generated_matches(context: StepContext, commands: tuple[str, ...]) -> bool:
+def _generated_matches(context: StepContext) -> bool:
     """Report a missing generated file, then run the generator in check mode.
 
     WHY presence first: the generator reports a file it did not find as one more
     diff, so a missing file would otherwise read as stale output.
     """
-    zsh_dir = context.repo_root / _ZSH_DIR
-    for command in commands:
-        if not (zsh_dir / f"_nucleus-{command}").is_file():
-            report.print_step_error(
-                context,
-                "missing zsh completion file "
-                f"src/modules/completions/zsh/_nucleus-{command}",
-            )
-            return False
+    zsh_file = context.repo_root / _ZSH_DIR / _ZSH_FILE
+    if not zsh_file.is_file():
+        report.print_step_error(
+            context,
+            f"missing zsh completion file src/modules/completions/zsh/{_ZSH_FILE}",
+        )
+        return False
     started = time.monotonic()
     completed = process.run(
         (
@@ -323,8 +324,8 @@ def _first_line(text: str) -> str:
 def _inventories(context: StepContext, windows: tuple[str, ...]) -> bool:
     """Check every PowerShell completer and the flag inventory it references.
 
-    The generated zsh files themselves are the generator's question; this phase
-    reads only the profile they feed.
+    The generated zsh file itself is the generator's question; this phase reads
+    only the profile it feeds.
     """
     started = time.monotonic()
     try:
@@ -379,17 +380,46 @@ def _inventories(context: StepContext, windows: tuple[str, ...]) -> bool:
     return True
 
 
+def _command_body(text: str, command: str) -> str | None:
+    """Return one embedded command function's body, or ``None`` when it is absent.
+
+    The generator emits each command as ``_nucleus_<command>() { ... }`` at column
+    zero, so the body ends at the closing brace the generator places there.
+    """
+    header = f"_nucleus_{command}() {{"
+    body: list[str] = []
+    inside = False
+    closed = False
+    for line in text.splitlines():
+        if not inside:
+            if line == header:
+                inside = True
+            continue
+        if line == "}":
+            closed = True
+            break
+        body.append(line)
+    return "\n".join(body) if inside and closed else None
+
+
 def _introspection(context: StepContext, commands: tuple[str, ...]) -> bool:
-    """Check that every ``--list-*`` a zsh file wires exists in the app's ``--help``."""
+    """Check that every ``--list-*`` a zsh command body wires exists in ``--help``."""
     started = time.monotonic()
-    zsh_dir = context.repo_root / _ZSH_DIR
+    zsh_path = context.repo_root / _ZSH_DIR / _ZSH_FILE
+    try:
+        text = fs.read_text(zsh_path)
+    except OSError as error:
+        report.print_step_error(context, str(error))
+        return False
     for command in commands:
-        try:
-            text = fs.read_text(zsh_dir / f"_nucleus-{command}")
-        except OSError as error:
-            report.print_step_error(context, str(error))
+        body = _command_body(text, command)
+        if body is None:
+            report.print_step_error(
+                context,
+                f"completion file lacks a function for nucleus {command}: {zsh_path}",
+            )
             return False
-        if "_call_program" not in text:
+        if "_call_program" not in body:
             continue
         # WHY the entry point decides the help source: a command still reached
         # through scripts/<command>.sh answers from that shim on a host that can
@@ -419,17 +449,17 @@ def _introspection(context: StepContext, commands: tuple[str, ...]) -> bool:
         # reason a probe failed, which the exit status alone cannot name.
         if not completed.ok:
             detail = _first_line(completed.stderr)
-            message = f"nucleus-{command}: --help failed during introspection"
+            message = f"nucleus {command}: --help failed during introspection"
             report.print_step_error(
                 context, f"{message}: {detail}" if detail else message
             )
             return False
-        flags = sorted(set(re.findall(r"--list-[a-z0-9-]+", text)))
+        flags = sorted(set(re.findall(r"--list-[a-z0-9-]+", body)))
         for flag in flags:
             if flag not in completed.stdout:
                 report.print_step_error(
                     context,
-                    f"nucleus-{command}: completion wires {flag} but --help output "
+                    f"nucleus {command}: completion wires {flag} but --help output "
                     "lacks it",
                 )
                 return False
@@ -444,14 +474,21 @@ def _providers(context: StepContext, commands: tuple[str, ...]) -> bool:
     same question on every host and reports the child's own reason when it fails.
     """
     started = time.monotonic()
-    zsh_dir = context.repo_root / _ZSH_DIR
+    zsh_path = context.repo_root / _ZSH_DIR / _ZSH_FILE
+    try:
+        text = fs.read_text(zsh_path)
+    except OSError as error:
+        report.print_step_error(context, str(error))
+        return False
     for command in commands:
-        try:
-            text = fs.read_text(zsh_dir / f"_nucleus-{command}")
-        except OSError as error:
-            report.print_step_error(context, str(error))
+        body = _command_body(text, command)
+        if body is None:
+            report.print_step_error(
+                context,
+                f"completion file lacks a function for nucleus {command}: {zsh_path}",
+            )
             return False
-        for provider in _provider_commands(text):
+        for provider in _provider_commands(body):
             line = provider
             if "$words" in line:
                 if "endpoint --list-endpoints" not in line:
@@ -477,7 +514,7 @@ def _providers(context: StepContext, commands: tuple[str, ...]) -> bool:
             if stages is None:
                 report.print_step_error(
                     context,
-                    f"nucleus-{command}: completion provider command cannot be run "
+                    f"nucleus {command}: completion provider command cannot be run "
                     f"without a shell: {provider}",
                 )
                 return False
@@ -485,7 +522,7 @@ def _providers(context: StepContext, commands: tuple[str, ...]) -> bool:
             if completed is not None:
                 report.print_step_error(
                     context,
-                    f"nucleus-{command}: completion provider command exited with "
+                    f"nucleus {command}: completion provider command exited with "
                     f"status {completed.returncode}: {provider}",
                 )
                 # WHY only stderr: a provider's stdout is the candidate list the
@@ -568,12 +605,12 @@ def _skip_provider(context: StepContext, command: str, provider: str, why: str) 
     and the phase would otherwise read as a clean check of that provider.
     """
     report.print_step_message(
-        context, f"nucleus-{command}: skipped provider ({why}): {provider}"
+        context, f"nucleus {command}: skipped provider ({why}): {provider}"
     )
 
 
 def _repo_provider(context: StepContext, argv: tuple[str, ...]) -> tuple[str, ...]:
-    """Return ``argv`` with a leading ``nucleus-*`` run from the checkout.
+    """Return ``argv`` with a leading ``nucleus <command>`` run from the checkout.
 
     The dev checkout is ahead of any installed binary, and no shell forwarder
     remains, so the provider runs the checkout's own entry point. The argv is the
@@ -581,12 +618,11 @@ def _repo_provider(context: StepContext, argv: tuple[str, ...]) -> tuple[str, ..
     bundle conveys its packages inside its own body and a ``-m nucleus`` child
     cannot import them there.
     """
-    binary = argv[0]
-    if not binary.startswith("nucleus-"):
+    if len(argv) < 2 or argv[0] != "nucleus":
         return argv
     return (
-        *command_argv(context.repo_root / "src", binary.removeprefix("nucleus-")),
-        *argv[1:],
+        *command_argv(context.repo_root / "src", argv[1]),
+        *argv[2:],
     )
 
 
@@ -626,7 +662,7 @@ def _first_service_with_endpoints(context: StepContext) -> str | None:
 
 
 def _provider_commands(text: str) -> tuple[str, ...]:
-    """Return the provider commands a generated zsh file wires, deduplicated."""
+    """Return the provider commands a completion body wires, deduplicated."""
     found: set[str] = set()
     for line in text.splitlines():
         matches = list(_CALL_PROGRAM.finditer(line))

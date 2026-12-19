@@ -1,12 +1,12 @@
-"""Generate every committed region from the committed command spec.
+"""Generate the zsh completion file and inventory region from the command spec.
 
-The spec, not the wrappers, is the source of truth: every ``nucleus-*`` file
+The spec, not the wrappers, is the sole source of truth: the ``_nucleus`` file
 under ``src/modules/completions/zsh`` and the inventory region inside
 ``src/scripts/shell/profile.ps1.in`` are produced here and must never be edited by
 hand. ``--check`` regenerates into memory and reports each file or region that
 differs, and each file that the tree carries without a producer.
 
-The generated files are compared byte for byte by check step 10, so the emitted
+The generated file is compared byte for byte by check step 10, so the emitted
 text is the contract. Anything that changes spacing, quoting, or ordering here
 shows up as stale completions.
 """
@@ -58,8 +58,8 @@ _DYNAMIC_SOURCES = (
 """The helper the generated file calls for a live service list."""
 _SVC_GLUE = """_nucleus_svc_services() {
   local -a svc_names
-  svc_names=("${(@f)$(nucleus-svc --list-services 2>/dev/null)}")
-  (( ${#svc_names} )) || svc_names=("${(@f)$(nucleus-svc logs --json 2>/dev/null | jq -r '.[]?' 2>/dev/null)}")
+  svc_names=("${(@f)$(nucleus svc --list-services 2>/dev/null)}")
+  (( ${#svc_names} )) || svc_names=("${(@f)$(nucleus svc logs --json 2>/dev/null | jq -r '.[]?' 2>/dev/null)}")
   (( ${#svc_names} )) && _describe -t services 'service' svc_names
 }
 """
@@ -82,22 +82,19 @@ _INVENTORY_BEGIN = "# --- BEGIN GENERATED completer flag inventory ---"
 """The marker line closing the profile's generated flag inventory."""
 _INVENTORY_END = "# --- END GENERATED ---"
 
-"""The command manifest, relative to the repository root."""
-_APPS_MANIFEST = "src/modules/completions/nucleus-apps.json"
-
 """The line the check step matches to call the tree stale rather than broken."""
 _STALE_REPORT = "are stale"
 
 """One JSON object as the spec decodes it, before any shape is checked."""
 type _Node = Mapping[str, _Node | Sequence[_Node] | str | bool | None]
 
-"""The generated command files' name pattern, used to find orphans."""
+"""The generated completion file's name pattern, used to find orphans."""
 _GENERATED = re.compile(r"^_nucleus.*$")
 
 
 @dataclass
 class _Refs:
-    """The dynamic provider states and actions one command file collects.
+    """The dynamic provider states and actions one command body collects.
 
     The shell threaded two accumulator variable names through every emitter; a
     single mutable object replaces them so a call cannot record into the wrong
@@ -142,37 +139,40 @@ def provider_action(command: str, source: str) -> str:
     match source:
         case "sections":
             return (
-                f"_call_program 'sections' nucleus-{command} lockfile --list-sections"
+                f"_call_program 'sections' nucleus {command} lockfile --list-sections"
             )
         case "steps":
-            return f"_call_program 'steps' nucleus-{command} --list-steps"
+            return f"_call_program 'steps' nucleus {command} --list-steps"
         case "vm-ids":
             return (
-                f"_call_program 'vm-ids' nucleus-{command} list --json | jq -r '.[].id'"
+                f"_call_program 'vm-ids' nucleus {command} list --json | jq -r '.[].id'"
             )
         case "log-names":
-            return "_call_program 'log-names' nucleus-logs --list-logs"
+            return "_call_program 'log-names' nucleus logs --list-logs"
         case "config-keys":
-            return f"_call_program 'config-keys' nucleus-{command} list --json | jq -r 'keys[]'"
+            return (
+                f"_call_program 'config-keys' nucleus {command} list --json "
+                "| jq -r 'keys[]'"
+            )
         case "replicas":
-            return f"_call_program 'replicas' nucleus-{command} --list-replicas"
+            return f"_call_program 'replicas' nucleus {command} --list-replicas"
         case "profiles":
             if command == "ai":
                 return (
-                    f"_call_program 'profiles' nucleus-{command} list --json "
+                    f"_call_program 'profiles' nucleus {command} list --json "
                     "2>/dev/null | jq -r '.profiles[]?.profile // empty'"
                 )
             # WHY the `|| true`: not every command exposes a profile list, and a
             # failing probe must leave the completion empty rather than abort the
             # shell.
             return (
-                f"_call_program 'profiles' nucleus-{command} --list-profiles "
+                f"_call_program 'profiles' nucleus {command} --list-profiles "
                 "2>/dev/null || true"
             )
         case "endpoints":
             return (
-                f"_call_program 'endpoints' nucleus-{command} "
-                'endpoint --list-endpoints "$words[2]"'
+                f"_call_program 'endpoints' nucleus {command} endpoint "
+                '--list-endpoints "$words[2]"'
             )
         case _:
             return ""
@@ -307,26 +307,15 @@ def _flag_action(
 def needs_stateful(app: _Node) -> bool:
     """Report whether a command needs per-subcommand completion.
 
-    Any per-subcommand flag, positional, nested subcommand, or dynamic provider
-    needs the stateful form. Several subcommands carrying only names and
-    descriptions stay in the flat form.
+    Any per-subcommand flag, positional, or nested subcommand needs the
+    stateful form. Several subcommands carrying only names and descriptions
+    stay in the flat form.
     """
-    subcommands = _subcommands(app)
-    if not subcommands:
-        return False
-    for subcommand in subcommands:
+    for subcommand in _subcommands(app):
         if _posix_flags(subcommand, "flags") or _positionals(subcommand):
             return True
         if _subcommands(subcommand):
             return True
-        if any(_text(subcommand, "valueSource") for _ in ()):
-            return True
-        for positional in _positionals(subcommand):
-            if _text(positional, "valueSource"):
-                return True
-        for flag in _posix_flags(subcommand, "flags"):
-            if _text(flag, "valueSource"):
-                return True
     return False
 
 
@@ -392,7 +381,7 @@ def _dynamic_arms(refs: _Refs, indent: str) -> list[str]:
 
 
 def _dynamic_case(refs: _Refs, indent: str) -> list[str]:
-    """Return a whole ``case $state`` block for a flat file's providers."""
+    """Return a whole ``case $state`` block for a flat command's providers."""
     if not refs.states:
         return []
     return [
@@ -469,13 +458,13 @@ def _positional_specs(
     return specs
 
 
-def _stateful_file(
+def _stateful_lines(
     command: str,
     app: _Node,
     global_specs: Sequence[str],
     refs: _Refs,
 ) -> list[str]:
-    """Return the body of a stateful command file."""
+    """Return the body lines of a stateful command function."""
     kept = [spec for spec in global_specs if "--help" not in spec]
     entries = [
         "  '(-h --help)'{--help,-h}'[Show usage]'",
@@ -527,12 +516,12 @@ def _stateful_file(
     return lines
 
 
-def _flat_file(
+def _flat_lines(
     app: _Node,
     global_specs: Sequence[str],
     refs: _Refs,
 ) -> list[str]:
-    """Return the body of a command file whose subcommands carry no arguments."""
+    """Return the body lines of a command function whose subcommands carry no arguments."""
     subcommands = _subcommands(app)
     kept = [spec for spec in global_specs if "--help" not in spec]
     entries = ["  '(-h --help)'{--help,-h}'[Show usage]'"]
@@ -550,21 +539,15 @@ def _flat_file(
     return lines
 
 
-def render_command(command: str, app: _Node) -> str:
-    """Return one generated command file's text."""
+def _command_body(command: str, app: _Node) -> list[str]:
+    """Return the completion lines one embedded command function runs."""
     refs = _Refs()
     global_specs: list[str] = []
     for flag in _posix_flags(app, "globalFlags"):
         global_specs.extend(emit_flag_spec(command, "-", flag, refs))
-    needs_glue = command == "svc" or _mentions_services(app)
-    lines = [f"#compdef nucleus-{command}", "", _BANNER, ""]
-    if needs_glue:
-        lines.extend([_SVC_GLUE.rstrip("\n"), ""])
     if needs_stateful(app):
-        lines.extend(_stateful_file(command, app, global_specs, refs))
-    else:
-        lines.extend(_flat_file(app, global_specs, refs))
-    return "\n".join(lines) + "\n"
+        return _stateful_lines(command, app, global_specs, refs)
+    return _flat_lines(app, global_specs, refs)
 
 
 def _mentions_services(app: _Node) -> bool:
@@ -577,73 +560,95 @@ def _mentions_services(app: _Node) -> bool:
     return '"valueSource": "services"' in json.dumps(app, sort_keys=True)
 
 
-def render_dispatcher(commands: Sequence[str]) -> str:
-    """Return the generated dispatcher file's text."""
+def _render_dispatch(commands: Sequence[str]) -> list[str]:
+    """Return the lines that select and invoke one embedded command function."""
     joined = " ".join(commands)
-    lines = [
-        "#compdef nucleus-",
-        "",
-        _BANNER,
-        "",
+    return [
+        "local context state state_descr line",
+        "typeset -A opt_args",
         "local -a _nucleus_commands",
         f"_nucleus_commands=({joined})",
-        "_describe -t commands 'nucleus command' _nucleus_commands",
+        "if (( CURRENT <= 2 )); then",
+        "  _describe -t commands 'nucleus command' _nucleus_commands",
+        "  return",
+        "fi",
+        "local _nucleus_command=$words[2]",
+        "if (( ! $+functions[_nucleus_${_nucleus_command}] )); then",
+        "  return 1",
+        "fi",
+        "local -a _nucleus_saved_words",
+        "local _nucleus_saved_current=$CURRENT",
+        '_nucleus_saved_words=("${words[@]}")',
+        'words=("${words[@]:1}")',
+        "(( CURRENT-- ))",
+        "local _nucleus_status",
+        "_nucleus_${_nucleus_command}",
+        "_nucleus_status=$?",
+        'words=("${_nucleus_saved_words[@]}")',
+        "CURRENT=$_nucleus_saved_current",
+        "return $_nucleus_status",
     ]
+
+
+def _render_file(spec: Mapping[str, _Node]) -> str:
+    """Return the single ``_nucleus`` completion file's text."""
+    commands = tuple(spec)
+    lines = ["#compdef nucleus", "", _BANNER, ""]
+    if any(
+        command == "svc" or _mentions_services(app) for command, app in spec.items()
+    ):
+        lines.extend([_SVC_GLUE.rstrip("\n"), ""])
+    for command in commands:
+        body = _command_body(command, spec[command])
+        lines.append(f"_nucleus_{command}() {{")
+        lines.extend(f"  {line}" if line else "" for line in body)
+        lines.extend(["}", ""])
+    lines.extend(_render_dispatch(commands))
     return "\n".join(lines) + "\n"
 
 
-def read_commands(root: Path) -> tuple[str, ...]:
-    """Return the command names the manifest lists, in its own order."""
-    source = root / _APPS_MANIFEST
-    if not source.is_file():
-        raise ValueError(f"nucleus command manifest not found: {source}")
-    document = json.loads(source.read_text(encoding="utf-8"))
-    if not isinstance(document, dict):
-        raise TypeError(f"{source}: expected a JSON object")
-    commands = document.get("commands")
-    if not isinstance(commands, list) or not commands:
-        raise ValueError(f"{source}: 'commands' must be a non-empty list")
-    return tuple(str(command) for command in commands)
-
-
 def read_spec(root: Path) -> dict[str, _Node]:
-    """Return each command name mapped to its spec entry, or an empty mapping."""
+    """Return each command name mapped to its spec entry, in spec order.
+
+    A missing, unreadable, or malformed spec, an app without a non-empty string
+    name, and a duplicate app name are all errors rather than silent defaults.
+    """
     source = root / _SPEC_FILE
     if not source.is_file():
-        return {}
-    document = json.loads(source.read_text(encoding="utf-8"))
+        raise ValueError(f"nucleus CLI spec not found: {source}")
+    try:
+        text = source.read_text(encoding="utf-8")
+    except (OSError, UnicodeError) as error:
+        raise OSError(f"cannot read nucleus CLI spec {source}: {error}") from error
+    try:
+        document = json.loads(text)
+    except json.JSONDecodeError as error:
+        raise ValueError(f"{source}: invalid JSON: {error}") from error
     if not isinstance(document, dict):
         raise TypeError(f"{source}: expected a JSON object")
     apps = document.get("apps")
     if not isinstance(apps, list):
         raise TypeError(f"{source}: 'apps' must be a list")
+    if not apps:
+        raise ValueError(f"{source}: 'apps' must be a non-empty list")
     entries: dict[str, _Node] = {}
     for app in apps:
         if not isinstance(app, dict):
-            continue
-        name = _text(app, "name")
-        if name:
-            entries[name] = app
+            raise TypeError(f"{source}: every app must be an object")
+        name = app.get("name")
+        if not isinstance(name, str):
+            raise TypeError(f"{source}: every app needs a string 'name'")
+        if not name:
+            raise ValueError(f"{source}: every app needs a non-empty 'name'")
+        if name in entries:
+            raise ValueError(f"{source}: duplicate app name {name!r}")
+        entries[name] = app
     return entries
 
 
 def render_all(root: Path) -> dict[str, str]:
-    """Return every generated file's name mapped to its text."""
-    commands = read_commands(root)
-    spec = read_spec(root)
-    rendered = {
-        f"_nucleus-{command}": render_command(command, spec[command])
-        for command in commands
-        if command in spec
-    }
-    for command in commands:
-        if command not in spec:
-            rendered[f"_nucleus-{command}"] = render_command(
-                command,
-                {"name": command, "summary": "", "globalFlags": [], "subcommands": []},
-            )
-    rendered["_nucleus"] = render_dispatcher(commands)
-    return rendered
+    """Return the single generated ``_nucleus`` file's name mapped to its text."""
+    return {"_nucleus": _render_file(read_spec(root))}
 
 
 def pascal_case(name: str) -> str:
@@ -683,16 +688,13 @@ def _windows_longs(app: _Node) -> set[str]:
 def render_inventory(root: Path, eol: str) -> str:
     """Return the profile's generated inventory in ``eol`` line endings.
 
-    One alphabetically sorted ``$nucleus<Cmd>Flags`` array per command, in the
-    manifest's own order, so a command without a spec entry still gets the
-    ``--help`` inventory every command supports.
+    One alphabetically sorted ``$nucleus<Cmd>Flags`` array per command, in spec
+    order, with the ``--help`` inventory every command supports.
     """
-    commands = read_commands(root)
     spec = read_spec(root)
     blocks: list[str] = []
-    for command in commands:
-        app = spec.get(command)
-        flags = sorted(_windows_longs(app)) if app is not None else ["--help"]
+    for command, app in spec.items():
+        flags = sorted(_windows_longs(app))
         lines = [f"$nucleus{pascal_case(command)}Flags = @("]
         for position, flag in enumerate(flags):
             literal = flag.replace("'", "''")
@@ -770,7 +772,7 @@ def _replace_bytes(path: Path, data: bytes) -> None:
 
 
 def _write_all(root: Path, rendered: Mapping[str, str]) -> None:
-    """Write every generated file and refresh the profile's inventory region.
+    """Write the generated completion file and refresh the profile's inventory region.
 
     The profile is read and validated before any file is written, so a profile
     without its markers cannot leave the tree half regenerated.
@@ -795,7 +797,7 @@ def _check(root: Path, rendered: Mapping[str, str]) -> int:
         existing = target / name
         if not existing.is_file() or existing.read_text(encoding="utf-8") != text:
             print(
-                f"check: {target}/{name} differs from generated output: regenerate "
+                f"check: {target / name} differs from generated output: regenerate "
                 "with the nucleus_check.completions.generate module",
                 file=sys.stderr,
             )
@@ -852,7 +854,7 @@ def main(argv: Sequence[str]) -> int:
             _write_all(root, rendered)
             print(
                 "gen-completions: generated "
-                f"{len(rendered)} completion files in {_COMPLETIONS_DIR} and the "
+                f"{len(rendered)} completion file in {_COMPLETIONS_DIR} and the "
                 f"{_PROFILE} flag inventory"
             )
             return 0

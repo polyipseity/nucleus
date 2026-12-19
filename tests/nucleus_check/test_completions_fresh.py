@@ -23,8 +23,8 @@ _NO_BASH = pytest.mark.skipif(
 """Public API of this test module (empty)."""
 __all__ = ()
 
-"""The body the fixture generator expects in each checked-in zsh file."""
-_ZSH_BODY = "#compdef nucleus-demo\n# fixture generated file\n"
+"""The header the fixture single completion file carries."""
+_ZSH_HEADER = "#compdef nucleus\n# fixture generated file\n"
 
 """The profile carrying one completer and the inventory it references."""
 _PROFILE = """# --- BEGIN GENERATED completer flag inventory ---
@@ -81,6 +81,17 @@ def _write(path: Path, text: str) -> Path:
     return path
 
 
+def _zsh_file(command: str = "demo", *body_lines: str) -> str:
+    """Return a single completion fixture carrying one embedded command function."""
+    lines = [
+        *_ZSH_HEADER.splitlines(),
+        f"_nucleus_{command}() {{",
+        *(f"  {line}" for line in body_lines),
+        "}",
+    ]
+    return "\n".join(lines) + "\n"
+
+
 def _spec(flags: tuple[str, ...], windows: tuple[str, ...] = ()) -> JSON:
     """Return a spec with one app and the given POSIX and Windows flag spellings."""
     return {
@@ -116,8 +127,7 @@ def _tree(
         tmp_path / "src/modules/completions/nucleus-cli-spec.json",
         json.dumps(_spec(flags, windows)),
     )
-    _write(tmp_path / "expected/_nucleus-demo", _ZSH_BODY)
-    _write(tmp_path / "src/modules/completions/zsh/_nucleus-demo", _ZSH_BODY)
+    _write(tmp_path / "src/modules/completions/zsh/_nucleus", _zsh_file())
     _write(tmp_path / "src/scripts/shell/profile.ps1.in", _PROFILE)
     _write(tmp_path / "scripts/demo.sh", _HELP)
     _write(tmp_path / "wave/nucleus-apps-manifest.result", "status=ok\nout=\n")
@@ -176,7 +186,7 @@ def test_a_stale_generated_file_fails(
 ) -> None:
     """A checked-in zsh file that differs from its generated body fails the step."""
     root = _tree(tmp_path)
-    _write(root / "src/modules/completions/zsh/_nucleus-demo", "#compdef stale\n")
+    _write(root / "src/modules/completions/zsh/_nucleus", "#compdef stale\n")
     stub_run(
         monkeypatch,
         completed(
@@ -196,16 +206,16 @@ def test_a_stale_generated_file_fails(
 def test_a_missing_generated_file_fails(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A command with no checked-in zsh file fails before any comparison."""
+    """A tree without the checked-in zsh file fails before any comparison."""
     root = _tree(tmp_path)
-    (root / "src/modules/completions/zsh/_nucleus-demo").unlink()
+    (root / "src/modules/completions/zsh/_nucleus").unlink()
 
     assert completions_fresh.run(_context(root), ()) == 1
 
     _, err = _lines(capsys)
     assert (
         "[step 10] check: error: missing zsh completion file "
-        "src/modules/completions/zsh/_nucleus-demo"
+        "src/modules/completions/zsh/_nucleus"
     ) in err
     assert not any("generated completions are stale" in line for line in err)
 
@@ -390,16 +400,16 @@ def test_a_manifest_without_commands_fails(
 def test_a_missing_zsh_file_is_reported(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Every command needs a zsh completion file."""
+    """A missing generated completion file is reported before the check runs."""
     root = _tree(tmp_path)
-    (root / "src/modules/completions/zsh/_nucleus-demo").unlink()
+    (root / "src/modules/completions/zsh/_nucleus").unlink()
 
-    assert completions_fresh._generated_matches(_context(root), ("demo",)) is False
+    assert completions_fresh._generated_matches(_context(root)) is False
 
     _, err = _lines(capsys)
     assert (
         "[step 10] check: error: missing zsh completion file "
-        "src/modules/completions/zsh/_nucleus-demo" in err
+        "src/modules/completions/zsh/_nucleus" in err
     )
 
 
@@ -464,7 +474,6 @@ def test_the_pascal_spelling_covers_hyphens(
 ) -> None:
     """A hyphenated command maps to the CamelCase variable the generator emits."""
     root = _tree(tmp_path)
-    _write(root / "src/modules/completions/zsh/_nucleus-demo-tool", _ZSH_BODY)
     _write(
         root / "src/scripts/shell/profile.ps1.in",
         _PROFILE
@@ -485,15 +494,15 @@ def test_a_list_flag_missing_from_help_is_reported(
     """A ``--list-*`` the completion wires must exist in the live CLI's help."""
     root = _tree(tmp_path)
     _write(
-        root / "src/modules/completions/zsh/_nucleus-demo",
-        _ZSH_BODY + "_call_program 'things' nucleus-demo --list-things\n",
+        root / "src/modules/completions/zsh/_nucleus",
+        _zsh_file("demo", "_call_program 'things' nucleus demo --list-things"),
     )
 
     assert completions_fresh._introspection(_context(root), ("demo",)) is False
 
     _, err = _lines(capsys)
     assert (
-        "[step 10] check: error: nucleus-demo: completion wires --list-things but "
+        "[step 10] check: error: nucleus demo: completion wires --list-things but "
         "--help output lacks it" in err
     )
 
@@ -505,8 +514,8 @@ def test_help_that_exits_non_zero_is_reported(
     """An introspection help run that fails names the app and its own error text."""
     root = _tree(tmp_path)
     _write(
-        root / "src/modules/completions/zsh/_nucleus-demo",
-        _ZSH_BODY + "_call_program 'things' nucleus-demo --list-things\n",
+        root / "src/modules/completions/zsh/_nucleus",
+        _zsh_file("demo", "_call_program 'things' nucleus demo --list-things"),
     )
     _write(root / "scripts/demo.sh", "#!/usr/bin/env bash\necho boom >&2\nexit 1\n")
 
@@ -514,7 +523,7 @@ def test_help_that_exits_non_zero_is_reported(
 
     _, err = _lines(capsys)
     assert (
-        "[step 10] check: error: nucleus-demo: --help failed during introspection: boom"
+        "[step 10] check: error: nucleus demo: --help failed during introspection: boom"
         in err
     )
 
@@ -543,8 +552,8 @@ def test_a_retired_shim_introspects_through_the_checkout_packages(
     root = _tree(tmp_path)
     (root / "scripts/demo.sh").unlink()
     _write(
-        root / "src/modules/completions/zsh/_nucleus-demo",
-        _ZSH_BODY + "_call_program 'things' nucleus-demo --list-things\n",
+        root / "src/modules/completions/zsh/_nucleus",
+        _zsh_file("demo", "_call_program 'things' nucleus demo --list-things"),
     )
     calls = stub_run(monkeypatch, completed(stdout="usage: demo [--list-things]\n"))
 
@@ -566,8 +575,8 @@ def test_a_windows_host_introspects_through_the_python_entry_point(
     root = _tree(tmp_path)
     monkeypatch.setattr(completions_fresh, "current_host", lambda: Host.WINDOWS)
     _write(
-        root / "src/modules/completions/zsh/_nucleus-demo",
-        _ZSH_BODY + "_call_program 'things' nucleus-demo --list-things\n",
+        root / "src/modules/completions/zsh/_nucleus",
+        _zsh_file("demo", "_call_program 'things' nucleus demo --list-things"),
     )
     calls = stub_run(monkeypatch, completed(stdout="usage: demo [--list-things]\n"))
 
@@ -582,8 +591,8 @@ def test_a_posix_host_introspects_through_the_shim(
     root = _tree(tmp_path)
     monkeypatch.setattr(completions_fresh, "current_host", lambda: Host.MACOS)
     _write(
-        root / "src/modules/completions/zsh/_nucleus-demo",
-        _ZSH_BODY + "_call_program 'things' nucleus-demo --list-things\n",
+        root / "src/modules/completions/zsh/_nucleus",
+        _zsh_file("demo", "_call_program 'things' nucleus demo --list-things"),
     )
     calls = stub_run(monkeypatch, completed(stdout="usage: demo [--list-things]\n"))
 
@@ -636,8 +645,8 @@ def test_a_failing_provider_command_is_reported(
     """
     root = _tree(tmp_path)
     _write(
-        root / "src/modules/completions/zsh/_nucleus-demo",
-        _ZSH_BODY + "_call_program 'probe' nucleus-demo --probe\n",
+        root / "src/modules/completions/zsh/_nucleus",
+        _zsh_file("demo", "_call_program 'probe' nucleus demo --probe"),
     )
     stub_run(
         monkeypatch,
@@ -648,8 +657,8 @@ def test_a_failing_provider_command_is_reported(
 
     _, err = _lines(capsys)
     assert (
-        "[step 10] check: error: nucleus-demo: completion provider command exited "
-        "with status 1: nucleus-demo --probe" in err
+        "[step 10] check: error: nucleus demo: completion provider command exited "
+        "with status 1: nucleus demo --probe" in err
     )
     assert "[step 10] ModuleNotFoundError: nucleus_demo" in err
     # WHY only stderr: a provider's stdout is the candidate list, not its reason.
@@ -659,15 +668,15 @@ def test_a_failing_provider_command_is_reported(
 def test_a_nucleus_provider_runs_the_checkout_entry_point(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A leading ``nucleus-*`` names the checkout, not an installed binary.
+    """A leading ``nucleus <command>`` names the checkout, not an installed binary.
 
     WHY argv and not a shell: this repository forbids ``bash`` on Windows, where
     an MSYS run would also re-quote the interpreter path and the ``-c`` program.
     """
     root = _tree(tmp_path)
     _write(
-        root / "src/modules/completions/zsh/_nucleus-demo",
-        _ZSH_BODY + "_call_program 'probe' nucleus-demo --probe\n",
+        root / "src/modules/completions/zsh/_nucleus",
+        _zsh_file("demo", "_call_program 'probe' nucleus demo --probe"),
     )
     calls = stub_run(monkeypatch, completed())
 
@@ -676,11 +685,11 @@ def test_a_nucleus_provider_runs_the_checkout_entry_point(
 
 
 def test_the_repo_provider_rewrites_to_the_checkout_driver(tmp_path: Path) -> None:
-    """Every argument after the binary survives the rewrite, and none is left to PATH."""
+    """Every argument after the command word survives, and none is left to PATH."""
     root = _tree(tmp_path)
 
     rewritten = completions_fresh._repo_provider(
-        _context(root), ("nucleus-demo", "--probe")
+        _context(root), ("nucleus", "demo", "--probe")
     )
 
     assert rewritten[3:] == (str(root / "src"), "demo", "--probe")
@@ -690,21 +699,24 @@ def test_the_repo_provider_rewrites_to_the_checkout_driver(tmp_path: Path) -> No
 
 
 def test_the_repo_provider_keeps_a_command_without_arguments(tmp_path: Path) -> None:
-    """A bare command has no arguments to append."""
+    """A bare ``nucleus <command>`` has no arguments to append."""
     root = _tree(tmp_path)
 
-    rewritten = completions_fresh._repo_provider(_context(root), ("nucleus-demo",))
+    rewritten = completions_fresh._repo_provider(_context(root), ("nucleus", "demo"))
 
     assert rewritten[3:] == (str(root / "src"), "demo")
 
 
 def test_a_provider_naming_another_program_is_left_alone(tmp_path: Path) -> None:
-    """Only a leading ``nucleus-*`` is the checkout's; anything else runs as written."""
+    """Only a leading ``nucleus <command>`` is the checkout's; anything else runs as written."""
     root = _tree(tmp_path)
 
     assert completions_fresh._repo_provider(_context(root), ("git", "rev-parse")) == (
         "git",
         "rev-parse",
+    )
+    assert completions_fresh._repo_provider(_context(root), ("nucleus",)) == (
+        "nucleus",
     )
 
 
@@ -716,9 +728,11 @@ def test_a_context_dependent_provider_without_a_service_is_skipped(
     """No service with endpoints means no concrete value to substitute."""
     root = _tree(tmp_path)
     _write(
-        root / "src/modules/completions/zsh/_nucleus-demo",
-        _ZSH_BODY
-        + "_call_program 'endpoints' nucleus-demo endpoint --list-endpoints \"$words[2]\"\n",
+        root / "src/modules/completions/zsh/_nucleus",
+        _zsh_file(
+            "demo",
+            "_call_program 'endpoints' nucleus demo endpoint --list-endpoints \"$words[2]\"",
+        ),
     )
     stub_run(monkeypatch, completed(1, stderr="no services"))
 
@@ -727,7 +741,7 @@ def test_a_context_dependent_provider_without_a_service_is_skipped(
     out, err = _lines(capsys)
     assert err == []
     assert any(
-        "nucleus-demo: skipped provider (no service answers --list-endpoints)" in line
+        "nucleus demo: skipped provider (no service answers --list-endpoints)" in line
         for line in out
     )
 
@@ -738,8 +752,8 @@ def test_a_provider_with_no_concrete_words_value_is_named(
     """A provider the step cannot substitute a word for is skipped in the open."""
     root = _tree(tmp_path)
     _write(
-        root / "src/modules/completions/zsh/_nucleus-demo",
-        _ZSH_BODY + "_call_program 'logs' nucleus-demo logs \"$words[2]\"\n",
+        root / "src/modules/completions/zsh/_nucleus",
+        _zsh_file("demo", "_call_program 'logs' nucleus demo logs \"$words[2]\""),
     )
 
     assert completions_fresh._providers(_context(root), ("demo",)) is True
@@ -747,7 +761,7 @@ def test_a_provider_with_no_concrete_words_value_is_named(
     out, err = _lines(capsys)
     assert err == []
     assert any(
-        "nucleus-demo: skipped provider (no concrete $words value)" in line
+        "nucleus demo: skipped provider (no concrete $words value)" in line
         for line in out
     )
 
@@ -758,9 +772,11 @@ def test_the_endpoint_provider_gets_a_concrete_service(
     """The first service that answers ``--list-endpoints`` replaces ``$words[2]``."""
     root = _tree(tmp_path)
     _write(
-        root / "src/modules/completions/zsh/_nucleus-demo",
-        _ZSH_BODY
-        + "_call_program 'endpoints' nucleus-demo endpoint --list-endpoints \"$words[2]\"\n",
+        root / "src/modules/completions/zsh/_nucleus",
+        _zsh_file(
+            "demo",
+            "_call_program 'endpoints' nucleus demo endpoint --list-endpoints \"$words[2]\"",
+        ),
     )
 
     # The listing, the endpoint probe, then the provider itself.
@@ -787,8 +803,10 @@ def test_a_piped_provider_runs_each_stage_as_argv(
     """
     root = _tree(tmp_path)
     _write(
-        root / "src/modules/completions/zsh/_nucleus-demo",
-        _ZSH_BODY + "_call_program 'keys' nucleus-demo list --json | jq -r 'keys[]'\n",
+        root / "src/modules/completions/zsh/_nucleus",
+        _zsh_file(
+            "demo", "_call_program 'keys' nucleus demo list --json | jq -r 'keys[]'"
+        ),
     )
     options: list[dict[str, Mapping[str, str] | Path | str | float | bool | None]] = []
     calls = stub_run(
@@ -814,16 +832,16 @@ def test_a_provider_with_shell_redirection_is_reported(
     """
     root = _tree(tmp_path)
     _write(
-        root / "src/modules/completions/zsh/_nucleus-demo",
-        _ZSH_BODY + "_call_program 'probe' nucleus-demo --probe 2>/dev/null\n",
+        root / "src/modules/completions/zsh/_nucleus",
+        _zsh_file("demo", "_call_program 'probe' nucleus demo --probe 2>/dev/null"),
     )
 
     assert completions_fresh._providers(_context(root), ("demo",)) is False
 
     _, err = _lines(capsys)
     assert (
-        "[step 10] check: error: nucleus-demo: completion provider command cannot "
-        "be run without a shell: nucleus-demo --probe 2>/dev/null" in err
+        "[step 10] check: error: nucleus demo: completion provider command cannot "
+        "be run without a shell: nucleus demo --probe 2>/dev/null" in err
     )
 
 
@@ -1045,4 +1063,51 @@ def test_a_host_without_nix_reports_the_manifest_check_as_skipped(
             "nucleus app manifest freshness not checked: Nix is unavailable on this host"
         )
         for line in out
+    )
+
+
+@pytest.mark.parametrize("phase", ("_introspection", "_providers"))
+def test_a_missing_command_function_is_reported(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    phase: str,
+) -> None:
+    """Each phase rejects a generated file that lacks the command's function."""
+    root = _tree(tmp_path)
+    _write(
+        root / "src/modules/completions/zsh/_nucleus",
+        _zsh_file("other", "_call_program 'probe' nucleus demo --probe"),
+    )
+
+    check = getattr(completions_fresh, phase)
+    assert check(_context(root), ("demo",)) is False
+
+    _, err = _lines(capsys)
+    assert (
+        "[step 10] check: error: completion file lacks a function for nucleus demo: "
+        f"{root / 'src' / 'modules' / 'completions' / 'zsh' / '_nucleus'}" in err
+    )
+
+
+@pytest.mark.parametrize("phase", ("_introspection", "_providers"))
+def test_a_truncated_command_function_is_reported(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    phase: str,
+) -> None:
+    """Each phase rejects a command function with no closing brace."""
+    root = _tree(tmp_path)
+    _write(
+        root / "src/modules/completions/zsh/_nucleus",
+        _ZSH_HEADER
+        + "_nucleus_demo() {\n  _call_program 'probe' nucleus demo --probe\n",
+    )
+
+    check = getattr(completions_fresh, phase)
+    assert check(_context(root), ("demo",)) is False
+
+    _, err = _lines(capsys)
+    assert (
+        "[step 10] check: error: completion file lacks a function for nucleus demo: "
+        f"{root / 'src' / 'modules' / 'completions' / 'zsh' / '_nucleus'}" in err
     )

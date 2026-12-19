@@ -1,10 +1,11 @@
 """Behavioral tests for the completions generator and its committed outputs.
 
-The generator owns the zsh completion files under ``src/modules/completions/zsh``
-and the flag inventory inside ``src/scripts/shell/profile.ps1.in``. These tests
-pin check-mode idempotency, command coverage, dynamic provider wiring, the
-spec-driven flags and subcommands, shell-metacharacter escaping, flag parity,
-subcommand lists against the CLI spec, and the fixture-driven failure modes.
+The generator owns the single zsh completion file under
+``src/modules/completions/zsh`` and the flag inventory inside
+``src/scripts/shell/profile.ps1.in``. These tests pin check-mode idempotency,
+command coverage, dynamic provider wiring, the spec-driven flags and
+subcommands, shell-metacharacter escaping, flag parity, subcommand lists against
+the CLI spec, and the fixture-driven failure modes.
 """
 
 import json
@@ -24,6 +25,9 @@ __all__ = ()
 
 """The managed zsh completion directory."""
 _COMPLETIONS_DIR = REPO_ROOT / "src/modules/completions/zsh"
+
+"""The single generated zsh completion file."""
+_NUCLEUS_ZSH = _COMPLETIONS_DIR / "_nucleus"
 
 """The committed nucleus command manifest."""
 _MANIFEST = REPO_ROOT / "src/modules/completions/nucleus-apps.json"
@@ -145,13 +149,55 @@ def _contains_word(text: str, word: str) -> bool:
     )
 
 
+def _nucleus_text() -> str:
+    """Return the committed single zsh completion file's text."""
+    return _NUCLEUS_ZSH.read_text(encoding="utf-8")
+
+
+def _command_body(text: str, command: str) -> str:
+    """Return one embedded completion function's lines, empty when absent."""
+    header = f"_nucleus_{command}() {{"
+    body: list[str] = []
+    inside = False
+    closed = False
+    for line in text.splitlines():
+        if not inside:
+            if line == header:
+                inside = True
+            continue
+        if line == "}":
+            closed = True
+            break
+        body.append(line)
+    return "\n".join(body) if inside and closed else ""
+
+
+def _command_completion(command: str) -> str:
+    """Return the embedded completion body for ``command``."""
+    return _command_body(_nucleus_text(), command)
+
+
+def _spec_command_names() -> tuple[str, ...]:
+    """Return the command names the committed CLI spec lists, in spec order."""
+    document = _json_document(_SPEC)
+    raw = document.get("apps")
+    if not isinstance(raw, list):
+        raise TypeError(f"{_SPEC}: 'apps' must be a list")
+    names: list[str] = []
+    for app in raw:
+        if not isinstance(app, dict):
+            continue
+        name = app.get("name")
+        if isinstance(name, str) and name:
+            names.append(name)
+    if not names:
+        raise AssertionError(f"{_SPEC}: no command names")
+    return tuple(names)
+
+
 def _generated_zsh_paths() -> tuple[Path, ...]:
-    """Return the dispatcher and command completion files that exist."""
-    candidates = [
-        _COMPLETIONS_DIR / "_nucleus",
-        *sorted(_COMPLETIONS_DIR.glob("_nucleus-*")),
-    ]
-    return tuple(path for path in candidates if path.is_file())
+    """Return the single generated completion file."""
+    return (_NUCLEUS_ZSH,)
 
 
 @_NO_NIX_WINDOWS
@@ -186,21 +232,31 @@ def test_regeneration_via_check_is_byte_identical(
     )
 
 
-def test_every_command_has_a_zsh_completion_file() -> None:
-    """Every manifest command has ``_nucleus-<command>`` under the zsh tree."""
+def test_every_spec_command_has_an_embedded_completion_function() -> None:
+    """Every spec command has one ``_nucleus_<command>()`` function in ``_nucleus``."""
+    text = _nucleus_text()
     failures: list[str] = []
-    for command in _manifest_commands():
-        path = _COMPLETIONS_DIR / f"_nucleus-{command}"
-        if not path.is_file():
+    for command in _spec_command_names():
+        if text.count(f"_nucleus_{command}() {{") != 1:
             failures.append(
                 "gen-completions: coverage: missing "
-                f"src/modules/completions/zsh/_nucleus-{command}"
+                f"src/modules/completions/zsh/_nucleus function _nucleus_{command}()"
             )
     assert not failures, "\n".join(failures)
 
 
+def test_only_the_single_nucleus_completion_file_is_committed() -> None:
+    """The managed zsh directory carries only the single ``_nucleus`` file."""
+    names = tuple(
+        sorted(
+            path.name for path in _COMPLETIONS_DIR.glob("_nucleus*") if path.is_file()
+        )
+    )
+    assert names == ("_nucleus",), names
+
+
 def test_generated_files_have_headers() -> None:
-    """Every generated zsh file carries the GENERATED banner."""
+    """The generated zsh file carries the GENERATED banner."""
     failures: list[str] = []
     for path in _generated_zsh_paths():
         text = path.read_text(encoding="utf-8")
@@ -216,7 +272,7 @@ def test_generated_files_have_headers() -> None:
 
 @_NO_ZSH_WINDOWS
 def test_generated_files_pass_zsh_syntax() -> None:
-    """Every generated zsh file parses under ``zsh -n``."""
+    """The generated zsh file parses under ``zsh -n``."""
     zsh = require_tool("zsh")
     failures: list[str] = []
     for path in _generated_zsh_paths():
@@ -229,11 +285,26 @@ def test_generated_files_pass_zsh_syntax() -> None:
     assert not failures, "\n".join(failures)
 
 
+def test_generated_completion_uses_nucleus_command_word_for_every_provider() -> None:
+    """No old ``nucleus-<command>`` executable spelling or provider call remains."""
+    text = _nucleus_text()
+    old = re.findall(r"(?<![A-Za-z0-9_-])nucleus-[a-z][a-z0-9-]*", text)
+    assert not old, old
+    providers = [line.strip() for line in text.splitlines() if "_call_program" in line]
+    assert providers
+    wrong = [
+        line
+        for line in providers
+        if re.search(r"_call_program '[^']*' nucleus [a-z]", line) is None
+    ]
+    assert not wrong, wrong
+
+
 def test_update_lockfile_sections_dynamic_wiring() -> None:
     """The update completion completes lockfile sections through the CLI."""
-    text = (_COMPLETIONS_DIR / "_nucleus-update").read_text(encoding="utf-8")
+    text = _nucleus_text()
     wired = (
-        "_call_program 'sections' nucleus-update lockfile --list-sections" in text
+        "_call_program 'sections' nucleus update lockfile --list-sections" in text
         and re.search(
             r"--sections(\[[^]]*\])?:sections( name)?:->sections",
             text,
@@ -248,13 +319,13 @@ def test_update_lockfile_sections_dynamic_wiring() -> None:
 
 def test_svc_endpoint_has_two_independent_dynamic_providers() -> None:
     """The svc endpoint completion completes services and endpoints separately."""
-    text = (_COMPLETIONS_DIR / "_nucleus-svc").read_text(encoding="utf-8")
+    text = _nucleus_text()
     wired = (
         "1:service:_nucleus_svc_services" in text
         and "2:name:->endpoints" in text
-        and re.search(r"^  endpoints\)$", text, re.MULTILINE) is not None
+        and re.search(r"^\s*endpoints\)$", text, re.MULTILINE) is not None
         and re.search(
-            r"_call_program .*endpoints.*nucleus-svc endpoint --list-endpoints",
+            r"_call_program .*endpoints.*nucleus svc endpoint --list-endpoints",
             text,
         )
         is not None
@@ -266,15 +337,15 @@ def test_svc_endpoint_has_two_independent_dynamic_providers() -> None:
 
 def test_steps_provider_wired_for_check_and_test() -> None:
     """Both check and test complete ``--only-steps`` from their steps provider."""
-    check_text = (_COMPLETIONS_DIR / "_nucleus-check").read_text(encoding="utf-8")
-    test_text = (_COMPLETIONS_DIR / "_nucleus-test").read_text(encoding="utf-8")
+    check_body = _command_completion("check")
+    test_body = _command_completion("test")
     wired = (
-        "--only-steps" in check_text
-        and "->steps" in check_text
-        and "nucleus-check --list-steps" in check_text
-        and "--only-steps" in test_text
-        and "->steps" in test_text
-        and "nucleus-test --list-steps" in test_text
+        "--only-steps" in check_body
+        and "->steps" in check_body
+        and "_call_program 'steps' nucleus check --list-steps" in check_body
+        and "--only-steps" in test_body
+        and "->steps" in test_body
+        and "_call_program 'steps' nucleus test --list-steps" in test_body
     )
     assert wired, (
         "gen-completions: steps provider wiring: "
@@ -284,8 +355,11 @@ def test_steps_provider_wired_for_check_and_test() -> None:
 
 def test_services_provider_uses_cli_not_services_json() -> None:
     """The svc service completion asks the CLI, not ``services.json``."""
-    text = (_COMPLETIONS_DIR / "_nucleus-svc").read_text(encoding="utf-8")
-    assert "nucleus-svc --list-services" in text and "services.json" not in text, (
+    text = _nucleus_text()
+    assert "nucleus svc --list-services" in text
+    assert "nucleus svc logs --json" in text
+    assert text.count("_nucleus_svc_services() {") == 1
+    assert "services.json" not in text, (
         "gen-completions: services provider source: "
         "services.json still referenced or CLI call missing"
     )
@@ -293,18 +367,17 @@ def test_services_provider_uses_cli_not_services_json() -> None:
 
 def test_spec_driven_flags_and_subcommands_are_present() -> None:
     """Key spec flags and subcommands appear and no tool-internal flags leak."""
-    apply_text = (_COMPLETIONS_DIR / "_nucleus-apply").read_text(encoding="utf-8")
-    test_text = (_COMPLETIONS_DIR / "_nucleus-test").read_text(encoding="utf-8")
-    utils_text = (_COMPLETIONS_DIR / "_nucleus-utils").read_text(encoding="utf-8")
-    config_text = (_COMPLETIONS_DIR / "_nucleus-config").read_text(encoding="utf-8")
-    leaked_internal = any(
+    text = _nucleus_text()
+    apply_text = _command_completion("apply")
+    test_text = _command_completion("test")
+    utils_text = _command_completion("utils")
+    config_text = _command_completion("config")
+    leaked_internal = (
         re.search(
             r"'--(arg|argjson|max-time|contimeout|import|all)(\[|:|')",
-            path.read_text(encoding="utf-8"),
+            text,
         )
         is not None
-        for path in sorted(_COMPLETIONS_DIR.glob("_nucleus-*"))
-        if path.is_file()
     )
     present = (
         "--ai-sync" in apply_text
@@ -329,14 +402,13 @@ def test_spec_driven_flags_and_subcommands_are_present() -> None:
 def test_merged_subcommands_covered_by_parent_completions() -> None:
     """Each merged parent completion enumerates its subcommands, without repair."""
     groups = (
-        ("check", "_nucleus-check", ("packer", "sh", "pwsh")),
-        ("gc", "_nucleus-gc", ("cleanup-nix", "logs", "preferences")),
-        ("apply", "_nucleus-apply", ("health-check", "audit-store")),
-        ("cloud", "_nucleus-cloud", ("setup", "reset", "sync", "status", "restart")),
-        ("update", "_nucleus-update", ("update", "lockfile")),
+        ("check", ("packer", "sh", "pwsh")),
+        ("gc", ("cleanup-nix", "logs", "preferences")),
+        ("apply", ("health-check", "audit-store")),
+        ("cloud", ("setup", "reset", "sync", "status", "restart")),
+        ("update", ("update", "lockfile")),
         (
             "packages",
-            "_nucleus-packages",
             (
                 "init-rustup",
                 "install-bun-packages",
@@ -352,12 +424,12 @@ def test_merged_subcommands_covered_by_parent_completions() -> None:
         ),
     )
     failures: list[str] = []
-    for label, filename, words in groups:
-        text = (_COMPLETIONS_DIR / filename).read_text(encoding="utf-8")
+    for label, words in groups:
+        text = _command_completion(label)
         for word in words:
             if not _contains_word(text, word):
                 failures.append(f"gen-completions: subcommand: {label} missing {word}")
-    cloud_text = (_COMPLETIONS_DIR / "_nucleus-cloud").read_text(encoding="utf-8")
+    cloud_text = _command_completion("cloud")
     if _contains_word(cloud_text, "repair"):
         failures.append(
             "gen-completions: subcommand: cloud still offers the deleted repair"
@@ -366,26 +438,24 @@ def test_merged_subcommands_covered_by_parent_completions() -> None:
 
 
 def test_nucleus_dispatcher_lists_commands() -> None:
-    """The ``_nucleus`` dispatcher completes ``nucleus-<TAB>`` with commands."""
-    text = (_COMPLETIONS_DIR / "_nucleus").read_text(encoding="utf-8")
-    decorated = any(line == "#compdef nucleus-" for line in text.splitlines())
-    listed = all(
-        _contains_word(text, word)
-        for word in ("apply", "check", "cloud", "gc", "update", "vm")
+    """The ``_nucleus`` dispatcher completes ``nucleus <TAB>`` with the spec commands."""
+    text = _nucleus_text()
+    lines = text.splitlines()
+    decorated = bool(lines) and lines[0] == "#compdef nucleus"
+    match = re.search(r"^_nucleus_commands=\(([^)]*)\)$", text, re.MULTILINE)
+    listed = (
+        match is not None and tuple(match.group(1).split()) == _spec_command_names()
     )
-    assert decorated and listed, (
+    describes = "_describe -t commands 'nucleus command' _nucleus_commands" in text
+    assert decorated and listed and describes, (
         "gen-completions: _nucleus dispatcher: "
-        "missing #compdef nucleus- or command names"
+        "missing #compdef nucleus, command list, or _describe"
     )
 
 
 def _write_metacharacter_fixture(root: Path) -> None:
     """Write a fixture repository whose subcommand description has metacharacters."""
     _write(root / "src/scripts/shell/profile.ps1.in", _PROFILE_MARKERS)
-    _write(
-        root / "src/modules/completions/nucleus-apps.json",
-        '{"$schema":"./nucleus-apps.schema.json","commands":["utils"]}\n',
-    )
     spec = {
         "$schema": "./nucleus-cli-spec.schema.json",
         "apps": [
@@ -427,7 +497,7 @@ def _generate_metacharacter_fixture(
         "gen-completions: metacharacters in a subcommand description: "
         f"generator exited {code} against the stub repo root"
     )
-    return root / "src/modules/completions/zsh/_nucleus-utils"
+    return root / "src/modules/completions/zsh/_nucleus"
 
 
 def test_metacharacter_description_generates_a_file(
@@ -591,12 +661,12 @@ def test_nucleus_utils_flag_set_agrees_across_pwsh_and_zsh() -> None:
     ps_flags = tuple(
         sorted(set(re.findall(r"--[a-z][a-z0-9-]*", ps_block.replace("'", ""))))
     )
-    zsh_text = (_COMPLETIONS_DIR / "_nucleus-utils").read_text(encoding="utf-8")
+    zsh_text = _command_completion("utils")
     zsh_flags = tuple(sorted(set(re.findall(r"--[a-z][a-z0-9-]*", zsh_text))))
     pwsh_only = " ".join(sorted(set(ps_flags) - set(zsh_flags)))
     zsh_only = " ".join(sorted(set(zsh_flags) - set(ps_flags)))
     assert ps_flags and ps_flags == zsh_flags, (
-        "gen-completions: nucleus-utils pwsh/zsh flag parity: "
+        "gen-completions: nucleus utils pwsh/zsh flag parity: "
         f"pwsh-only: {pwsh_only}|zsh-only: {zsh_only}"
     )
 
@@ -656,9 +726,8 @@ def test_check_leaves_the_tracked_completions_tree_untouched(
     )
 
 
-def _completion_subcommand_labels(path: Path) -> tuple[str, ...]:
-    """Return the top-level subcommand labels from a generated zsh file."""
-    text = path.read_text(encoding="utf-8")
+def _completion_subcommand_labels(text: str) -> tuple[str, ...]:
+    """Return the top-level subcommand labels from a generated command body."""
     if "1:subcommand:->subcmd" in text:
         collected: list[str] = []
         inside = False
@@ -677,7 +746,7 @@ def _completion_subcommand_labels(path: Path) -> tuple[str, ...]:
         return tuple(sorted(labels))
     labels = set()
     for line in text.splitlines():
-        match = re.match(r"^  '1:subcommand:\(\((.*)\)\)'.*$", line)
+        match = re.match(r"^\s*'1:subcommand:\(\((.*)\)\)'.*$", line)
         if match is None:
             continue
         body = re.sub(r'"[^"]*"', "", match.group(1))
@@ -737,9 +806,7 @@ def test_subcommand_diff_rejects_an_unknown_direction() -> None:
 def test_ported_command_subcommand_lists_match(command: str) -> None:
     """The spec, generated zsh completion, and profile list the same subcommands."""
     spec = "\n".join(_spec_subcommand_labels(command))
-    zsh = "\n".join(
-        _completion_subcommand_labels(_COMPLETIONS_DIR / f"_nucleus-{command}")
-    )
+    zsh = "\n".join(_completion_subcommand_labels(_command_completion(command)))
     profile = "\n".join(sorted(_profile_subcommand_labels(command)))
     detail = (
         f"spec: [{' '.join(spec.splitlines())}]|"
@@ -755,10 +822,6 @@ def test_ported_command_subcommand_lists_match(command: str) -> None:
 def _write_provider_fixture(root: Path) -> Path:
     """Write the schema valueSource fixture and return its expected output path."""
     _write(root / "src/scripts/shell/profile.ps1.in", _PROFILE_MARKERS)
-    _write(
-        root / "src/modules/completions/nucleus-apps.json",
-        '{"$schema":"./nucleus-apps.schema.json","commands":["prov"]}\n',
-    )
     _write(
         root / "src/modules/completions/nucleus-cli-spec.json",
         """{
@@ -791,7 +854,7 @@ def _write_provider_fixture(root: Path) -> Path:
 }
 """,
     )
-    return root / "src/modules/completions/zsh/_nucleus-prov"
+    return root / "src/modules/completions/zsh/_nucleus"
 
 
 def test_schema_value_source_tokens_have_generator_arms(
@@ -809,34 +872,39 @@ def test_schema_value_source_tokens_have_generator_arms(
     checks = (
         (
             "sections",
-            "->sections" in text and "nucleus-prov lockfile --list-sections" in text,
+            "->sections" in text and "nucleus prov lockfile --list-sections" in text,
         ),
-        ("steps", "->steps" in text and "nucleus-prov --list-steps" in text),
+        ("steps", "->steps" in text and "nucleus prov --list-steps" in text),
         (
             "vm-ids",
-            "->vm_ids" in text and "nucleus-prov list --json" in text,
+            "->vm_ids" in text and "nucleus prov list --json" in text,
         ),
         (
             "log-names",
-            "->log_names" in text and "nucleus-logs --list-logs" in text,
+            "->log_names" in text and "nucleus logs --list-logs" in text,
         ),
         (
             "config-keys",
-            "->config_keys" in text and "nucleus-prov list --json" in text,
+            "->config_keys" in text and "nucleus prov list --json" in text,
         ),
         (
             "replicas",
-            "->replicas" in text and "nucleus-prov --list-replicas" in text,
+            "->replicas" in text and "nucleus prov --list-replicas" in text,
         ),
         (
             "profiles",
-            "->profiles" in text and "_call_program 'profiles'" in text,
+            "->profiles" in text
+            and "_call_program 'profiles' nucleus prov --list-profiles" in text,
         ),
         ("verdicts", "(ok bad)" in text),
         ("services", "_nucleus_svc_services" in text),
         (
             "endpoints",
-            "->endpoints" in text and "nucleus-prov endpoint --list-endpoints" in text,
+            "->endpoints" in text and "nucleus prov endpoint --list-endpoints" in text,
+        ),
+        (
+            "no-old-names",
+            re.search(r"(?<![A-Za-z0-9_-])nucleus-[a-z][a-z0-9-]*", text) is None,
         ),
     )
     missing = tuple(name for name, ok in checks if not ok)
@@ -867,36 +935,36 @@ def test_schema_value_source_fixture_passes_zsh_syntax(
     )
 
 
-def test_extra_derived_command_fails_check_naming_it(
+def test_extra_spec_command_fails_check_naming_the_single_file(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """A temporary extra manifest command makes check fail naming its completion."""
+    """A temporary extra spec app makes check fail naming the generated single file."""
     root = tmp_path / "repo"
     target = root / "src/modules/completions/zsh"
     target.parent.mkdir(parents=True, exist_ok=True)
     shutil.copytree(_COMPLETIONS_DIR, target)
-    shutil.copyfile(_SPEC, root / "src/modules/completions/nucleus-cli-spec.json")
+    spec = _json_document(_SPEC)
+    apps = spec.get("apps")
+    if not isinstance(apps, list):
+        raise TypeError(f"{_SPEC}: 'apps' must be a list")
+    spec["apps"] = [*apps, {"name": "zzz-extra-command"}]
+    _write(
+        root / "src/modules/completions/nucleus-cli-spec.json",
+        json.dumps(spec, indent=2) + "\n",
+    )
     profile = root / "src/scripts/shell/profile.ps1.in"
     profile.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(_PROFILE, profile)
-    commands = [*_manifest_commands(), "zzz-extra-command"]
-    _write(
-        root / "src/modules/completions/nucleus-apps.json",
-        json.dumps(
-            {"$schema": "./nucleus-apps.schema.json", "commands": commands},
-            indent=2,
-        )
-        + "\n",
-    )
     code = _run_generator(monkeypatch, root, ("--check",))
     captured = capsys.readouterr()
     output = captured.out + captured.err
     detail = f"rc={code} output={' | '.join(output.splitlines())}"
-    assert code != 0 and "_nucleus-zzz-extra-command" in output, (
-        f"gen-completions: 15th derived command detection: {detail}"
-    )
+    assert code != 0 and "src/modules/completions/zsh/_nucleus" in output.replace(
+        "\\", "/"
+    ), f"gen-completions: extra spec command detection: {detail}"
+    assert "_nucleus-zzz-extra-command" not in output, detail
 
 
 def _count_lines(text: str, needle: str) -> int:
@@ -910,10 +978,6 @@ def test_platform_scoped_flags_split_between_zsh_and_pwsh(
     """A posix-only flag stays in zsh and a windows-only flag in the inventory."""
     root = tmp_path / "repo"
     _write(root / "src/scripts/shell/profile.ps1.in", _PROFILE_MARKERS)
-    _write(
-        root / "src/modules/completions/nucleus-apps.json",
-        '{"$schema":"./nucleus-apps.schema.json","commands":["demo"]}\n',
-    )
     _write(
         root / "src/modules/completions/nucleus-cli-spec.json",
         """{
@@ -935,7 +999,7 @@ def test_platform_scoped_flags_split_between_zsh_and_pwsh(
 """,
     )
     code = _run_generator(monkeypatch, root, ())
-    zsh_path = root / "src/modules/completions/zsh/_nucleus-demo"
+    zsh_path = root / "src/modules/completions/zsh/_nucleus"
     zsh_text = zsh_path.read_text(encoding="utf-8") if zsh_path.is_file() else ""
     zsh_ok = (
         code == 0
