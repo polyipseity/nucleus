@@ -22,7 +22,7 @@ resources:
       valueData:
         String: >-
           powershell.exe -NoProfile -WindowStyle Hidden -Command
-          "nucleus-utils optimize-pdf --preset default '%1'"
+          "nucleus utils optimize-pdf --preset default '%1'"
 
   - name: optimizePdfVerbPrepress
     type: Microsoft.Windows/Registry
@@ -41,7 +41,7 @@ resources:
       valueData:
         String: >-
           powershell.exe -NoProfile -WindowStyle Hidden -Command
-          "nucleus-utils optimize-pdf --preset prepress '%1'"
+          "nucleus utils optimize-pdf --preset prepress '%1'"
 
   - name: optimizePdfVerbPrinter
     type: Microsoft.Windows/Registry
@@ -60,7 +60,7 @@ resources:
       valueData:
         String: >-
           powershell.exe -NoProfile -WindowStyle Hidden -Command
-          "nucleus-utils optimize-pdf --preset printer '%1'"
+          "nucleus utils optimize-pdf --preset printer '%1'"
 
   - name: optimizePdfVerbEbook
     type: Microsoft.Windows/Registry
@@ -79,7 +79,7 @@ resources:
       valueData:
         String: >-
           powershell.exe -NoProfile -WindowStyle Hidden -Command
-          "nucleus-utils optimize-pdf --preset ebook '%1'"
+          "nucleus utils optimize-pdf --preset ebook '%1'"
 
   - name: optimizePdfVerbScreen
     type: Microsoft.Windows/Registry
@@ -98,4 +98,4 @@ resources:
       valueData:
         String: >-
           powershell.exe -NoProfile -WindowStyle Hidden -Command
-          "nucleus-utils optimize-pdf --preset screen '%1'"
+          "nucleus utils optimize-pdf --preset screen '%1'"

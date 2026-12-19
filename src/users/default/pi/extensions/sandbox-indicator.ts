@@ -185,15 +185,15 @@ export function defaultProbeRedirect(
 	_cwd: string = process.cwd(),
 ): RedirectProbeResult {
 	const result = spawnSync(
-		"nucleus-utils",
-		["harness", "check-deletion", "--command", "rm -rf __nucleus_status_probe__"],
+		"nucleus",
+		["utils", "harness", "check-deletion", "--command", "rm -rf __nucleus_status_probe__"],
 		{ encoding: "utf8", env, timeout: 10_000 },
 	);
 
 	if (result.error) {
 		const err = result.error as NodeJS.ErrnoException;
 		if (err.code === "ENOENT") {
-			return { kind: "unavailable", reason: "nucleus-utils not on PATH" };
+			return { kind: "unavailable", reason: "nucleus not on PATH" };
 		}
 		return { kind: "unavailable", reason: `harness check-deletion error: ${err.message}` };
 	}
@@ -285,7 +285,7 @@ export async function buildSandboxStatusReport(
 	const rmPath = commandPath("rm");
 	const safeRmPath = commandPath("safe-rm");
 	const ripPath = commandPath("rip");
-	const utilsPath = commandPath("nucleus-utils");
+	const utilsPath = commandPath("nucleus");
 	const utilsDisplay = utilsPath === "not found" ? "missing" : utilsPath;
 	const unproven = readUnproven(env, cwd);
 	const injectOnChange = readInject(env, cwd);
@@ -300,7 +300,7 @@ export async function buildSandboxStatusReport(
 		`safe-rm present: ${presentPath(safeRmPath)}`,
 		`rip present: ${presentPath(ripPath)}`,
 		redirectLine,
-		`nucleus-utils: ${utilsDisplay}`,
+		`nucleus: ${utilsDisplay}`,
 		`safe-delete.settings.unproven: ${unproven}`,
 		`sandbox-context.inject-on-change: ${String(injectOnChange)}`,
 	].join("\n");

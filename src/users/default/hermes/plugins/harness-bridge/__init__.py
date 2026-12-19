@@ -26,7 +26,7 @@ State lives under the nucleus user root (``<root>/state/harness-bridge``):
     commands/<harness>/   written by /harness send, read by the harness adapter
 
 The adapter side is a hook in each harness plus the shared
-`nucleus-utils harness send-notification` / `nucleus-utils harness request-approval` scripts; the plugin never talks to a
+`nucleus utils harness send-notification` / `nucleus utils harness request-approval` scripts; the plugin never talks to a
 harness process directly, so a harness that is not running simply leaves its
 requests unanswered and the adapter falls back to asking locally.
 """
@@ -345,10 +345,10 @@ def _format_prompts(prompts: list[dict[str, Any]]) -> str:
 
 
 def _copy_to_clipboard(text: str) -> bool:
-    """Copy text through nucleus-utils, returning False when the command cannot run."""
+    """Copy text through nucleus utils, returning False when the command cannot run."""
     try:
         subprocess.run(
-            ["nucleus-utils", "copy-to-clipboard"],
+            ["nucleus", "utils", "copy-to-clipboard"],
             input=text,
             text=True,
             check=True,
@@ -399,7 +399,8 @@ def _record_sandbox_context_best_effort() -> None:
     try:
         subprocess.run(
             [
-                "nucleus-utils",
+                "nucleus",
+                "utils",
                 "harness",
                 "report-sandbox",
                 "hermes",

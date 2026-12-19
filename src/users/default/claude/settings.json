@@ -22,7 +22,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "nucleus-utils harness send-notification claude needs-input",
+            "command": "nucleus utils harness send-notification claude needs-input",
             "timeout": 130
           }
         ]
@@ -34,7 +34,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "nucleus-utils harness decide-call claude",
+            "command": "nucleus utils harness decide-call claude",
             "timeout": 3600
           }
         ]
@@ -45,7 +45,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "nucleus-utils harness continue-turn claude",
+            "command": "nucleus utils harness continue-turn claude",
             "timeout": 130
           }
         ]
@@ -56,7 +56,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "nucleus-utils harness report-sandbox claude --format claude",
+            "command": "nucleus utils harness report-sandbox claude --format claude",
             "timeout": 10
           }
         ]

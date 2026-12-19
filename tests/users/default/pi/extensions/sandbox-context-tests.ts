@@ -80,8 +80,9 @@ describe("sandbox context CLI-driven injection", () => {
 		const { events, calls } = registerExtension(async () => ({ stdout: block, stderr: "", code: 0 }));
 		const result = await events.context?.(contextEvent([userMessage("run tests")]));
 		expect(calls).toHaveLength(1);
-		expect(calls[0]?.command).toBe("nucleus-utils");
+		expect(calls[0]?.command).toBe("nucleus");
 		expect(calls[0]?.args).toEqual([
+			"utils",
 			"harness",
 			"report-sandbox",
 			"pi",
@@ -165,6 +166,7 @@ describe("sandbox context CLI-driven injection", () => {
 		);
 		await events.context?.(contextEvent([userMessage("hello")]));
 		expect(calls[0]?.args).toEqual([
+			"utils",
 			"harness",
 			"report-sandbox",
 			"pi",

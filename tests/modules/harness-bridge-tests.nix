@@ -1,6 +1,6 @@
 # tests/modules/harness-bridge-tests.nix: harness bridge wiring and default parity.
 #
-# Hook JSON files call nested nucleus-utils harness subcommands (harness decide-call and harness continue-turn) by bare PATH name, so one shared hook definition drives every platform.
+# Hook JSON files call nested nucleus utils harness subcommands (harness decide-call and harness continue-turn) by bare PATH name, so one shared hook definition drives every platform.
 # The implementations live in src/nucleus_utils/harness/ and are dispatched by the `nucleus utils harness` command.
 #
 # Failures this test makes loud:
@@ -62,10 +62,10 @@ let
     builtins.head (builtins.filter (x: builtins.isString x && x != "") (builtins.split " " command));
   entriesWithCommand = entries: command: builtins.filter (entry: entry.command == command) entries;
 
-  # Filter/drive hooks are now invoked as: nucleus-utils harness decide-call <harness>
-  # and nucleus-utils harness continue-turn <harness>.
+  # Filter/drive hooks are now invoked as: nucleus utils harness decide-call <harness>
+  # and nucleus utils harness continue-turn <harness>.
   isUtilsSubcommand =
-    subcommand: command: builtins.match "nucleus-utils ${subcommand}( [a-z0-9_-]+)+" command != null;
+    subcommand: command: builtins.match "nucleus utils ${subcommand}( [a-z0-9_-]+)+" command != null;
   filterEntries = builtins.filter (
     entry:
     isUtilsSubcommand "harness" entry.command
@@ -77,18 +77,18 @@ in
     # --- Implementation modules exist, one per bridge behaviour ---
     (assert'
       (all (name: builtins.pathExists (root + "/src/nucleus_utils/harness/${name}")) harnessImpls)
-      "every harness bridge behaviour needs its module in src/nucleus_utils/harness/: the hooks call nucleus-utils, which dispatches to these, and a missing one makes a hook a silent no-op"
+      "every harness bridge behaviour needs its module in src/nucleus_utils/harness/: the hooks call nucleus utils, which dispatches to these, and a missing one makes a hook a silent no-op"
     )
 
-    # --- Hooks resolve nucleus-utils by bare PATH name ---
-    (assert' (all (entry: entryPointOf entry.command == "nucleus-utils") (
+    # --- Hooks resolve the bare PATH nucleus executable followed by utils ---
+    (assert' (all (entry: entryPointOf entry.command == "nucleus") (
       allEntries ++ claudeEntries
-    )) "every hook command must invoke nucleus-utils by bare PATH name")
+    )) "every hook command must invoke nucleus by bare PATH name")
     (assert'
-      (all (entry: builtins.match "nucleus-utils( [a-z0-9_-]+)+" entry.command != null) (
+      (all (entry: builtins.match "nucleus utils( [a-z0-9_-]+)+" entry.command != null) (
         allEntries ++ claudeEntries
       ))
-      "hook commands must be bare PATH-resolved nucleus-utils subcommands; no absolute path, home expansion, or environment reference"
+      "hook commands must be bare PATH-resolved nucleus utils subcommands; no absolute path, home expansion, or environment reference"
     )
 
     # --- Shared deletion-guard policy remains the single source ---
@@ -99,19 +99,19 @@ in
     # --- POSIX/Windows command-surface deployment (no internal ~/.local/bin harness executables) ---
     (assert' (
       builtins.match ".*home[.]file[.]\"\\.local/bin/harness-notify\".*" flatAgentsNix == null
-    ) "agents.nix must not deploy a harness-notify ~/.local/bin entry; hooks use nucleus-utils")
+    ) "agents.nix must not deploy a harness-notify ~/.local/bin entry; hooks use nucleus utils")
     (assert' (
       builtins.match ".*home[.]file[.]\"\\.local/bin/harness-approval\".*" flatAgentsNix == null
-    ) "agents.nix must not deploy a harness-approval ~/.local/bin entry; hooks use nucleus-utils")
+    ) "agents.nix must not deploy a harness-approval ~/.local/bin entry; hooks use nucleus utils")
     (assert' (
       builtins.match ".*home[.]file[.]\"\\.local/bin/harness-filter\".*" flatAgentsNix == null
-    ) "agents.nix must not deploy a harness-filter ~/.local/bin entry; hooks use nucleus-utils")
+    ) "agents.nix must not deploy a harness-filter ~/.local/bin entry; hooks use nucleus utils")
     (assert' (
       builtins.match ".*home[.]file[.]\"\\.local/bin/harness-drive\".*" flatAgentsNix == null
-    ) "agents.nix must not deploy a harness-drive ~/.local/bin entry; hooks use nucleus-utils")
+    ) "agents.nix must not deploy a harness-drive ~/.local/bin entry; hooks use nucleus utils")
     (assert'
       (builtins.match ".*home[.]file[.]\"\\.local/bin/safe-delete-guard\".*" flatShellDefaultNix == null)
-      "shell/default.nix must not deploy a safe-delete-guard ~/.local/bin entry; invoke via nucleus-utils"
+      "shell/default.nix must not deploy a safe-delete-guard ~/.local/bin entry; invoke via nucleus utils"
     )
     (assert' (
       builtins.match ".*home[.]file[.]\"\\.local/bin/harness-.*" (
@@ -125,7 +125,7 @@ in
     # --- Timeout budget covers the approval wait ---
     (assert' (all (entry: entry ? timeout) allEntries) "every hook entry must declare a timeout")
     (assert' (filterEntries != [ ])
-      "the hook files must run the filter runner via nucleus-utils at least once, or the approval budget below is vacuous"
+      "the hook files must run the filter runner via nucleus utils at least once, or the approval budget below is vacuous"
     )
     (assert' (all (entry: entry.timeout == hookCeiling) filterEntries)
       "a filter entry's timeout must be the hook ceiling (${toString hookCeiling} s); approval sources race under finite 300/600 s bounds, so a shorter hook timeout can stop the bridge before either source answers"
@@ -138,10 +138,10 @@ in
     (assert'
       (
         builtins.length (
-          entriesWithCommand claudeBashPreToolUseEntries "nucleus-utils harness decide-call claude"
+          entriesWithCommand claudeBashPreToolUseEntries "nucleus utils harness decide-call claude"
         ) == 1
       )
-      "Claude's Bash PreToolUse must run exactly the filter runner via nucleus-utils: one entry point makes the decision, so no second hook can answer a deletion differently"
+      "Claude's Bash PreToolUse must run exactly the filter runner via nucleus utils: one entry point makes the decision, so no second hook can answer a deletion differently"
     )
     (assert' (all (entry: entry ? timeout) claudeEntries)
       "every Claude hook entry must declare a timeout, or the harness applies a budget of its own and the filter can be killed before the approval window"
@@ -150,13 +150,13 @@ in
       builtins.length claudeHooks.Stop == 1
       &&
         (builtins.head ((builtins.head claudeHooks.Stop).hooks)).command
-        == "nucleus-utils harness continue-turn claude"
-    ) "Claude Stop must end the turn through nucleus-utils, which notifies and injects a queued prompt")
+        == "nucleus utils harness continue-turn claude"
+    ) "Claude Stop must end the turn through nucleus utils, which notifies and injects a queued prompt")
     (assert' (
       builtins.length claudeHooks.Notification == 1
       &&
         (builtins.head ((builtins.head claudeHooks.Notification).hooks)).command
-        == "nucleus-utils harness send-notification claude needs-input"
+        == "nucleus utils harness send-notification claude needs-input"
     ) "Claude Notification must announce needs-input through the shared contract")
 
     # --- Copilot wiring ---
@@ -164,9 +164,9 @@ in
       builtins.length copilotHooks.PreToolUse == 1
       &&
         builtins.length (
-          entriesWithCommand copilotHooks.PreToolUse "nucleus-utils harness decide-call copilot"
+          entriesWithCommand copilotHooks.PreToolUse "nucleus utils harness decide-call copilot"
         ) == 1
-    ) "VS Code Copilot PreToolUse must run exactly the filter runner via nucleus-utils")
+    ) "VS Code Copilot PreToolUse must run exactly the filter runner via nucleus utils")
     (assert' (all (
       entry: entry.type == "command"
     ) copilotHooks.PreToolUse) "VS Code Copilot PreToolUse hooks must all be command hooks")
@@ -174,8 +174,8 @@ in
       builtins.length copilotHooks.Stop == 1
     ) "VS Code Copilot must drive turn ends with exactly one Stop hook")
     (assert'
-      ((builtins.head copilotHooks.Stop).command == "nucleus-utils harness continue-turn copilot")
-      "VS Code Copilot Stop must run harness continue-turn via nucleus-utils, which notifies and injects a queued prompt"
+      ((builtins.head copilotHooks.Stop).command == "nucleus utils harness continue-turn copilot")
+      "VS Code Copilot Stop must run harness continue-turn via nucleus utils, which notifies and injects a queued prompt"
     )
 
     # --- Cursor wiring ---
@@ -184,16 +184,16 @@ in
       builtins.length cursorHooks.beforeShellExecution == 1
       &&
         builtins.length (
-          entriesWithCommand cursorHooks.beforeShellExecution "nucleus-utils harness decide-call cursor"
+          entriesWithCommand cursorHooks.beforeShellExecution "nucleus utils harness decide-call cursor"
         ) == 1
-    ) "Cursor shell executions must run exactly the filter runner via nucleus-utils")
+    ) "Cursor shell executions must run exactly the filter runner via nucleus utils")
     (assert' (
       builtins.length cursorHooks.beforeMCPExecution == 1
       &&
-        (builtins.head cursorHooks.beforeMCPExecution).command == "nucleus-utils harness decide-call cursor"
-    ) "Cursor MCP calls must run the filter runner via nucleus-utils too")
-    (assert' ((builtins.head cursorHooks.stop).command == "nucleus-utils harness continue-turn cursor")
-      "Cursor stop must run harness continue-turn via nucleus-utils, which notifies and injects a queued prompt"
+        (builtins.head cursorHooks.beforeMCPExecution).command == "nucleus utils harness decide-call cursor"
+    ) "Cursor MCP calls must run the filter runner via nucleus utils too")
+    (assert' ((builtins.head cursorHooks.stop).command == "nucleus utils harness continue-turn cursor")
+      "Cursor stop must run harness continue-turn via nucleus utils, which notifies and injects a queued prompt"
     )
 
     # --- Per-action gates: master on, approval defaults, drive on ---

@@ -14,23 +14,30 @@ const DENY_WITH_EXTRA_KEY = `${DENY_DOCUMENT.slice(0, -1)},"extra":"unexpected"}
 const ASK_DOCUMENT =
   '{"version":1,"decision":"ask","reason":"","source":"none","timeouts":{"hermes":300,"prompt":600},"timedOutSources":[]}';
 let approvalStdout = DENY_DOCUMENT;
+let approvalFile = "";
 let approvalArgs: readonly string[] = [];
 type NotificationCall = { event: string; text: string };
 let notificationCalls: NotificationCall[] = [];
 
 mock.module("node:child_process", () => ({
   execFile: (
-    _file: string,
+    file: string,
     args: readonly string[],
     _options: unknown,
     callback: (error: Error | null, result: { stdout: string; stderr: string }) => void,
   ) => {
+    approvalFile = file;
     approvalArgs = args;
     callback(null, { stdout: `${approvalStdout}\n`, stderr: "" });
   },
-  spawn: (_command: string, args: readonly string[]) => {
-    if (args[1] === "send-notification") {
-      notificationCalls.push({ event: String(args[3]), text: String(args[4]) });
+  spawn: (command: string, args: readonly string[]) => {
+    if (
+      command === "nucleus" &&
+      args[0] === "utils" &&
+      args[1] === "harness" &&
+      args[2] === "send-notification"
+    ) {
+      notificationCalls.push({ event: String(args[4]), text: String(args[5]) });
     }
     return { on: () => {}, unref: () => {}, stdin: { on: () => {}, end: () => {} } };
   },
@@ -141,7 +148,9 @@ describe("opencode v2 plugins", () => {
     expect(replies).toEqual([
       { sessionID: "sess-7", requestID: "req-7", decision: "reject" },
     ]);
+    expect(approvalFile).toBe("nucleus");
     expect(approvalArgs).toEqual([
+      "utils",
       "harness",
       "request-approval",
       "opencode",

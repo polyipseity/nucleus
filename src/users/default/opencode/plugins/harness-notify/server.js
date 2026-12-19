@@ -1,6 +1,6 @@
 /**
  * OpenCode v2 server plugin that routes session lifecycle events to the shared
- * harness notification entry point (`nucleus-utils harness send-notification`),
+ * harness notification entry point (`nucleus utils harness send-notification`),
  * answers tool-permission requests from a messaging channel, and delivers prompts
  * queued with `/harness send opencode <text>`.
  *
@@ -20,10 +20,10 @@
  * bridge reply, queued prompt injection) is reachable from the server plugin.
  * `attention.notify` is TUI-only in v2 typings, but in-app attention is not part
  * of the surviving contract; external notification remains the detached
- * `nucleus-utils harness send-notification` child. This plugin is therefore server-only.
+ * `nucleus utils harness send-notification` child. This plugin is therefore server-only.
  *
  * Only *when* to speak is decided here; channel selection and message formatting
- * belong to `nucleus-utils harness send-notification`. Every failure is discarded: a notification or a
+ * belong to `nucleus utils harness send-notification`. Every failure is discarded: a notification or a
  * bridge outage must never surface as an OpenCode error, and a request nobody
  * answered keeps OpenCode's own local prompt (the broker answers `ask` when the
  * bridge is disabled, unreachable, or unanswered).
@@ -37,8 +37,8 @@ import { promisify } from "node:util";
 
 const runFile = promisify(execFile);
 
-const NOTIFY_COMMAND = "nucleus-utils";
-const APPROVAL_COMMAND = "nucleus-utils";
+const NOTIFY_COMMAND = "nucleus";
+const APPROVAL_COMMAND = "nucleus";
 // The approval sources race with finite bounds by default (300 s for hermes,
 // 600 s for prompt), so this is the ceiling for the whole wait rather than a
 // limit under the gate: 3600 s matches the hook budget the shared hook files
@@ -118,7 +118,7 @@ function takeQueuedPrompt() {
  * @param {string} text  Notification body.
  */
 function notify(event, text) {
-  const child = spawn(NOTIFY_COMMAND, ["harness", "send-notification", "opencode", event, text], {
+  const child = spawn(NOTIFY_COMMAND, ["utils", "harness", "send-notification", "opencode", event, text], {
     detached: true,
     stdio: "ignore",
   });
@@ -182,7 +182,7 @@ function asId(value) {
  */
 async function decideRemotely(tool, summary) {
   try {
-    const { stdout } = await runFile(APPROVAL_COMMAND, ["harness", "request-approval", "opencode", tool, summary], {
+    const { stdout } = await runFile(APPROVAL_COMMAND, ["utils", "harness", "request-approval", "opencode", tool, summary], {
       timeout: APPROVAL_TIMEOUT_MS,
     });
     const parsed = parseDecisionDocument(stdout);
@@ -229,7 +229,7 @@ function projectLabel(directory) {
  */
 function recordSandboxContext(sessionID) {
   try {
-    const args = ["harness", "report-sandbox", "opencode", "--format", "check"];
+    const args = ["utils", "harness", "report-sandbox", "opencode", "--format", "check"];
     if (typeof sessionID === "string" && sessionID !== "") {
       args.push("--session-id", sessionID);
     }

@@ -343,7 +343,7 @@ describe("buildSandboxStatusReport and /sandbox-status", () => {
 					if (command === "rm") return "/usr/bin/rm";
 					if (command === "safe-rm") return "not found";
 					if (command === "rip") return "/opt/homebrew/bin/rip";
-					if (command === "nucleus-utils") return "/opt/nucleus/bin/nucleus-utils";
+					if (command === "nucleus") return "/opt/nucleus/bin/nucleus";
 					return "not found";
 				},
 				readRegistryUnproven: () => "ask",
@@ -366,7 +366,7 @@ describe("buildSandboxStatusReport and /sandbox-status", () => {
 		expect(report).toContain(
 			"rm redirected: yes (proven-redirect: deletion command: rm resolves to the deployed rip shim at /usr/bin/rm)",
 		);
-		expect(report).toContain("nucleus-utils: /opt/nucleus/bin/nucleus-utils");
+		expect(report).toContain("nucleus: /opt/nucleus/bin/nucleus");
 		expect(report).toContain("safe-delete.settings.unproven: ask");
 		expect(report).toContain("sandbox-context.inject-on-change: false");
 	});
@@ -381,7 +381,7 @@ describe("buildSandboxStatusReport and /sandbox-status", () => {
 					if (command === "safe-rm") return "not found";
 					if (command === "rip") return "not found";
 					if (command === "rm") return "/usr/bin/rm";
-					return "/usr/bin/nucleus-utils";
+					return "/usr/bin/nucleus";
 				},
 				readRegistryUnproven: () => "ask",
 				readInjectOnChange: () => true,
@@ -409,7 +409,7 @@ describe("buildSandboxStatusReport and /sandbox-status", () => {
 					if (command === "safe-rm") return "/home/user/.bun/bin/safe-rm";
 					if (command === "rip") return "/nix/store/abc/bin/rip";
 					if (command === "rm") return "/usr/bin/rm";
-					if (command === "nucleus-utils") return "/usr/bin/nucleus-utils";
+					if (command === "nucleus") return "/usr/bin/nucleus";
 					return "not found";
 				},
 				readRegistryUnproven: () => "deny",
@@ -441,12 +441,12 @@ describe("buildSandboxStatusReport and /sandbox-status", () => {
 				commandPath: () => "not found",
 				readRegistryUnproven: () => "unavailable",
 				readInjectOnChange: () => true,
-				probeRedirect: () => ({ kind: "unavailable", reason: "nucleus-utils not on PATH" }),
+				probeRedirect: () => ({ kind: "unavailable", reason: "nucleus not on PATH" }),
 			},
 		);
 
-		expect(report).toContain("rm redirected: unavailable (nucleus-utils not on PATH)");
-		expect(report).toContain("nucleus-utils: missing");
+		expect(report).toContain("rm redirected: unavailable (nucleus not on PATH)");
+		expect(report).toContain("nucleus: missing");
 	});
 
 	test("/sandbox-status command prints report via notify", async () => {
@@ -458,7 +458,7 @@ describe("buildSandboxStatusReport and /sandbox-status", () => {
 			env: { SANDBOX_RUNTIME: "1" },
 			cwd: "/tmp",
 			commandPath: (command) => {
-				if (command === "nucleus-utils") return "/nucleus/bin/nucleus-utils";
+				if (command === "nucleus") return "/nucleus/bin/nucleus";
 				if (command === "safe-rm") return "/bin/safe-rm";
 				if (command === "rip") return "not found";
 				return "/bin/rm";
@@ -510,14 +510,14 @@ describe("readSafeDeleteUnproven real registry", () => {
 describe("defaultProbeRedirect spawn path", () => {
 	// The fake CLI is a POSIX shebang script found through a colon-separated PATH.
 	const posixHostTest = test.skipIf(process.platform === "win32");
-	posixHostTest("runs a fake nucleus-utils harness check-deletion CLI without settings.json", () => {
+	posixHostTest("runs a fake nucleus utils harness check-deletion CLI without settings.json", () => {
 		const binDir = mkdtempSync(join(tmpdir(), "sandbox-indicator-cli-"));
-		const scriptPath = join(binDir, "nucleus-utils");
+		const scriptPath = join(binDir, "nucleus");
 		writeFileSync(
 			scriptPath,
 			[
 				"#!/bin/sh",
-				'if [ "$1" = "harness" ] && [ "$2" = "check-deletion" ] && [ "$3" = "--command" ]; then',
+				'if [ "$1" = "utils" ] && [ "$2" = "harness" ] && [ "$3" = "check-deletion" ] && [ "$4" = "--command" ]; then',
 				"  printf 'allow\\tproven-redirect\\tdeletion command: rm resolves to the fake safe-delete wrapper at /fake/bin/rm\\n'",
 				"  exit 0",
 				"fi",

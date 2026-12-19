@@ -82,9 +82,9 @@ class HarnessBridgePromptsTests(unittest.TestCase):
         bindir = Path(self.tmp.name) / "bin"
         bindir.mkdir()
         capture = Path(self.tmp.name) / "captured.txt"
-        stub = bindir / "nucleus-utils"
+        stub = bindir / "nucleus"
         stub.write_text(
-            f'#!/bin/sh\n[ "$#" -eq 1 ] && [ "$1" = copy-to-clipboard ] || exit 2\n/bin/cat > \'{capture}\'\n',
+            f'#!/bin/sh\n[ "$#" -eq 2 ] && [ "$1" = utils ] && [ "$2" = copy-to-clipboard ] || exit 2\n/bin/cat > \'{capture}\'\n',
             encoding="utf-8",
         )
         stub.chmod(stub.stat().st_mode | stat.S_IXUSR)

@@ -26,7 +26,7 @@ resources:
       valueData:
         String: >-
           powershell.exe -NoProfile -WindowStyle Hidden -Command
-          "nucleus-utils strip-metadata --dialog '%1'"
+          "nucleus utils strip-metadata --dialog '%1'"
 
   - name: stripMetadataVerbXls
     type: Microsoft.Windows/Registry
@@ -45,7 +45,7 @@ resources:
       valueData:
         String: >-
           powershell.exe -NoProfile -WindowStyle Hidden -Command
-          "nucleus-utils strip-metadata --dialog '%1'"
+          "nucleus utils strip-metadata --dialog '%1'"
 
   - name: stripMetadataVerbXlsx
     type: Microsoft.Windows/Registry
@@ -64,7 +64,7 @@ resources:
       valueData:
         String: >-
           powershell.exe -NoProfile -WindowStyle Hidden -Command
-          "nucleus-utils strip-metadata --dialog '%1'"
+          "nucleus utils strip-metadata --dialog '%1'"
 
   - name: stripMetadataVerbPpt
     type: Microsoft.Windows/Registry
@@ -83,7 +83,7 @@ resources:
       valueData:
         String: >-
           powershell.exe -NoProfile -WindowStyle Hidden -Command
-          "nucleus-utils strip-metadata --dialog '%1'"
+          "nucleus utils strip-metadata --dialog '%1'"
 
   - name: stripMetadataVerbPptx
     type: Microsoft.Windows/Registry
@@ -102,7 +102,7 @@ resources:
       valueData:
         String: >-
           powershell.exe -NoProfile -WindowStyle Hidden -Command
-          "nucleus-utils strip-metadata --dialog '%1'"
+          "nucleus utils strip-metadata --dialog '%1'"
 
   - name: stripMetadataVerbDoc
     type: Microsoft.Windows/Registry
@@ -121,4 +121,4 @@ resources:
       valueData:
         String: >-
           powershell.exe -NoProfile -WindowStyle Hidden -Command
-          "nucleus-utils strip-metadata --dialog '%1'"
+          "nucleus utils strip-metadata --dialog '%1'"

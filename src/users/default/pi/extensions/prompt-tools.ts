@@ -4,7 +4,7 @@
  * Semantics are shared: `sent`/`queued` shortcuts return the newest prompt of
  * that kind, and `pick` lists every retained sent and queued prompt in reverse
  * chronological order behind a text filter. Queued prompts are read without
- * consumption. Copy prefers the shared `nucleus-utils copy-to-clipboard`
+ * consumption. Copy prefers the shared `nucleus utils copy-to-clipboard`
  * command with a selectable-text fallback, repeat resubmits as a new user turn and confirms
  * while streaming, and continue retries or continues the turn.
  */
@@ -818,7 +818,7 @@ export function clipboardCommands(platform: NodeJS.Platform): Array<{ command: s
 }
 
 function harnessClipboardCommands(): Array<{ command: string; args: string[] }> {
-	return [{ command: "nucleus-utils", args: ["copy-to-clipboard"] }];
+	return [{ command: "nucleus", args: ["utils", "copy-to-clipboard"] }];
 }
 
 export async function copyTextToClipboard(

@@ -1,5 +1,5 @@
 /**
- * Calls `nucleus-utils harness report-sandbox` on every context event whose last
+ * Calls `nucleus utils harness report-sandbox` on every context event whose last
  * message is a user message and inserts the returned text. The command owns the
  * record, the decision, and the emitted context, so this extension does not
  * select the block itself.
@@ -7,7 +7,7 @@
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
-const SANDBOX_CONTEXT_COMMAND = "nucleus-utils";
+const SANDBOX_CONTEXT_COMMAND = "nucleus";
 const SANDBOX_CONTEXT_TIMEOUT_MS = 10_000;
 
 export interface SandboxContextExecResult {
@@ -74,7 +74,7 @@ export function createSandboxContextExtension(
 				const exec = deps.exec ?? ((command, args, options) => pi.exec(command, [...args], options));
 				result = await exec(
 					SANDBOX_CONTEXT_COMMAND,
-					["harness", "report-sandbox", harness, "--format", "text", "--session-id", sessionId],
+					["utils", "harness", "report-sandbox", harness, "--format", "text", "--session-id", sessionId],
 					{ timeout: SANDBOX_CONTEXT_TIMEOUT_MS },
 				);
 			} catch {

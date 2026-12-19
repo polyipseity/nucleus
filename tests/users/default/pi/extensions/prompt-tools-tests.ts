@@ -429,15 +429,15 @@ describe("copyTextToClipboard", () => {
 		expect(await copyTextToClipboard("hello", { copyToClipboard: async () => false })).toBe(false);
 	});
 
-	test("uses nucleus-utils copy-to-clipboard when no custom writer is injected", async () => {
+	test("uses nucleus utils copy-to-clipboard when no custom writer is injected", async () => {
 		const root = mkdtempSync(join(tmpdir(), "prompt-tools-clipboard-"));
 		try {
 			const bin = join(root, "bin");
 			mkdirSync(bin, { recursive: true });
 			const capture = join(root, "captured.txt");
 			writeFileSync(
-				join(bin, "nucleus-utils"),
-				`#!/bin/sh\n[ "$#" -eq 1 ] && [ "$1" = copy-to-clipboard ] || exit 2\n/bin/cat > "${capture}"\n`,
+				join(bin, "nucleus"),
+				`#!/bin/sh\n[ "$#" -eq 2 ] && [ "$1" = utils ] && [ "$2" = copy-to-clipboard ] || exit 2\n/bin/cat > "${capture}"\n`,
 				{ encoding: "utf8", mode: 0o755 },
 			);
 			const previousPath = process.env.PATH;

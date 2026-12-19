@@ -2,7 +2,7 @@
  * Routes deletion-shaped bash tool calls through the shared harness filter so the
  * deletion policy lives in `src/scripts/notify/filters/safe-delete.ts`, not here.
  * This extension only pre-filters on deletion words, forwards the hook payload to
- * `nucleus-utils harness decide-call pi`, and turns the verdict into a block, a confirmation prompt,
+ * `nucleus utils harness decide-call pi`, and turns the verdict into a block, a confirmation prompt,
  * or an allow. It must not classify commands locally.
  */
 
@@ -15,7 +15,7 @@ import { statusText } from "./shared/status-style.ts";
 // CLI-subcommand cases (`git rm`, `brew rm`, and friends) to the shared policy.
 const DELETION_WORD_RE = /\b(?:rm|del|rd|rmdir|erase|ri|unlink|shred|remove-item)\b/i;
 
-export const DEFAULT_RUNNER_COMMAND = "nucleus-utils";
+export const DEFAULT_RUNNER_COMMAND = "nucleus";
 export const DEFAULT_TIMEOUT_MS = 10_000;
 const STATUS_KEY = "safe-delete";
 
@@ -170,7 +170,7 @@ export async function runHarnessFilter(
 	options: RunnerOptions = {},
 ): Promise<Verdict> {
 	const runnerCommand = options.runnerCommand ?? DEFAULT_RUNNER_COMMAND;
-	const runnerArgs = options.runnerArgs ?? ["harness", "decide-call", "pi"];
+	const runnerArgs = options.runnerArgs ?? ["utils", "harness", "decide-call", "pi"];
 	const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
 	const spawnFn = options.spawnFn ?? spawnHarnessFilter;
 	const result = await spawnFn(runnerCommand, runnerArgs, buildPayload(command), timeoutMs);

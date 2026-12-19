@@ -127,11 +127,12 @@ describe("harness-approval typed decision consumer", () => {
 
     await handler(riskyEvent);
     expect(calls).toHaveLength(1);
-    expect(calls[0]?.[0]).toBe("nucleus-utils");
-    expect(calls[0]?.[1]).toBe("harness");
-    expect(calls[0]?.[2]).toBe("request-approval");
-    expect(calls[0]?.[3]).toBe("pi");
-    expect(calls[0]?.[4]).toBe("bash");
-    expect(calls[0]?.[5]).toContain("git push");
+    expect(calls[0]?.[0]).toBe("nucleus");
+    expect(calls[0]?.[1]).toBe("utils");
+    expect(calls[0]?.[2]).toBe("harness");
+    expect(calls[0]?.[3]).toBe("request-approval");
+    expect(calls[0]?.[4]).toBe("pi");
+    expect(calls[0]?.[5]).toBe("bash");
+    expect(calls[0]?.[6]).toContain("git push");
   });
 });
