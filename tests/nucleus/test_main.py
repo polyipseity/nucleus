@@ -1,7 +1,8 @@
 """Behavioural tests for the ``nucleus`` entry point and its dispatch."""
 
+import importlib
 import sys
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from importlib import metadata
 from types import ModuleType
@@ -72,6 +73,25 @@ def _install(monkeypatch: pytest.MonkeyPatch, points: Sequence[_EntryPoint]) -> 
         return tuple(points)
 
     monkeypatch.setattr(metadata, "entry_points", entry_points)
+
+
+def _install_modules(
+    monkeypatch: pytest.MonkeyPatch,
+    modules: Mapping[str, ModuleType | Exception],
+) -> None:
+    """Serve ``modules`` as the import boundary static dispatch calls."""
+    real_import = importlib.import_module
+
+    def import_module(name: str) -> ModuleType:
+        """Return the scripted module, raise the scripted error, or import for real."""
+        target = modules.get(name)
+        if target is None:
+            return real_import(name)
+        if isinstance(target, Exception):
+            raise target
+        return target
+
+    monkeypatch.setattr(importlib, "import_module", import_module)
 
 
 @pytest.fixture
@@ -400,3 +420,57 @@ def test_target_lookup_failure_exits_one(
     assert "'ai'" in err
     assert "cannot resolve main" in err
     assert "Traceback" not in err
+
+
+def test_command_modules_dispatch_to_the_mapped_module(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A static map resolves the command and parses its flags as usual."""
+    record = _Recorder()
+    _install_modules(monkeypatch, {"nucleus_fake": _module(record.handle)})
+    assert main(["--json", "ai", "--arg"], command_modules={"ai": "nucleus_fake"}) == 0
+    assert record.invocations == [
+        Invocation(command="ai", args=("--arg",), flags=frozenset({"json"}), values={})
+    ]
+    assert capsys.readouterr().err == ""
+
+
+def test_command_modules_import_failure_exits_one(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A mapped module that cannot import reports one line, not a traceback."""
+    _install_modules(monkeypatch, {"nucleus_broken": SyntaxError("invalid syntax")})
+    assert main(["ai"], command_modules={"ai": "nucleus_broken"}) == 1
+    err = capsys.readouterr().err
+    assert err.startswith("nucleus: error: ")
+    assert len(err.splitlines()) == 1
+    assert "'ai'" in err
+    assert "invalid syntax" in err
+    assert "Traceback" not in err
+
+
+def test_command_modules_module_without_main_exits_one(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A mapped module that exposes no ``main`` callable exits 1."""
+    module = ModuleType("nucleus_fake")
+    _install_modules(monkeypatch, {"nucleus_fake": module})
+    assert main(["ai"], command_modules={"ai": "nucleus_fake"}) == 1
+    err = capsys.readouterr().err
+    assert err.startswith("nucleus: error: ")
+    assert len(err.splitlines()) == 1
+    assert "'ai'" in err
+    assert "'main'" in err
+
+
+def test_command_modules_missing_command_exits_one(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A command absent from the static map is a broken installation, not usage."""
+    _install_modules(monkeypatch, {})
+    assert main(["ai"], command_modules={"gc": "nucleus_gc"}) == 1
+    err = capsys.readouterr().err
+    assert err.startswith("nucleus: error: ")
+    assert len(err.splitlines()) == 1
+    assert "'ai'" in err
+    assert "static command map" in err

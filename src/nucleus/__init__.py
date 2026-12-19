@@ -2,11 +2,12 @@
 
 ``main`` is the ``nucleus`` console script: it reads the global flags that
 precede the subcommand, resolves the named command through the
-``nucleus.commands`` entry points, and returns that command's exit code. A
-caller mistake exits 2 and a broken installation exits 1; both report one F1
-line on stderr and neither raises.
+``nucleus.commands`` entry points or a supplied static module map, and returns
+that command's exit code. A caller mistake exits 2 and a broken installation
+exits 1; both report one F1 line on stderr and neither raises.
 """
 
+import importlib
 import sys
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -87,13 +88,19 @@ class _InternalError(Exception):
     """A broken installation that ends the run with the hard-error exit code."""
 
 
-def main(argv: Sequence[str] | None = None) -> int:
+def main(
+    argv: Sequence[str] | None = None,
+    *,
+    command_modules: Mapping[str, str] | None = None,
+) -> int:
     """Run ``nucleus`` and return its exit code, never raising for a caller mistake.
 
     The global flags come first and then the command; every token after the
     command name is its own argument. ``--help`` before a command prints the
     usage and exits 0, while ``--help`` after one is left to that command. A
-    caller mistake exits 2 and a broken installation exits 1.
+    caller mistake exits 2 and a broken installation exits 1. When
+    ``command_modules`` is given, each command name maps to the Python module
+    path to import instead of the ``nucleus.commands`` entry points.
     """
     tokens = tuple(sys.argv[1:] if argv is None else argv)
     try:
@@ -101,7 +108,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         if invocation is None:
             _write_help()
             return 0
-        return _dispatch(invocation)
+        return _dispatch(invocation, command_modules)
     except _UsageError as error:
         _write_error(str(error))
         return _USAGE_EXIT
@@ -161,9 +168,13 @@ def _flag_name(token: str) -> str:
     return name
 
 
-def _dispatch(invocation: Invocation) -> int:
-    """Call the module registered for ``invocation.command`` and return its exit code."""
-    module = _command_module(invocation.command)
+def _dispatch(invocation: Invocation, command_modules: Mapping[str, str] | None) -> int:
+    """Call the module for ``invocation.command`` and return its exit code."""
+    module = (
+        _command_module(invocation.command)
+        if command_modules is None
+        else _mapped_module(command_modules, invocation.command)
+    )
     target = _command_target(module, invocation.command)
     return target(invocation)
 
@@ -194,6 +205,21 @@ def _command_module(command: str) -> ModuleType:
             )
         return loaded
     raise _InternalError(f"command '{command}' has no {_ENTRY_POINT_GROUP} entry point")
+
+
+def _mapped_module(command_modules: Mapping[str, str], command: str) -> ModuleType:
+    """Import the module ``command_modules`` maps ``command`` to."""
+    name = command_modules.get(command)
+    if name is None:
+        raise _InternalError(
+            f"command '{command}' is absent from the static command map"
+        )
+    # WHY: importing a command package can fail for reasons the caller cannot
+    # see, such as a syntax error; report it rather than print a traceback.
+    try:
+        return importlib.import_module(name)
+    except Exception as error:
+        raise _InternalError(f"command '{command}' failed to load: {error}") from error
 
 
 def _command_target(module: ModuleType, command: str) -> Command:

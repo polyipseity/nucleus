@@ -1,8 +1,11 @@
 """Behaviour of ``daemons``: the argv each vendor binary receives."""
 
+from collections.abc import Sequence
+
 import pytest
 
 from nucleus_svc import daemons
+from nucleus_windows import service_entries
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -99,6 +102,22 @@ def test_an_unknown_verb_is_a_usage_error(capsys: pytest.CaptureFixture[str]) ->
     """The list is the contract."""
     assert daemons.run(("nope",)) == 2
     assert "usage: nucleus-svc daemon" in capsys.readouterr().err
+
+
+def test_watchdog_forwards_its_arguments_and_returns_the_status(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The hidden watchdog route hands its argv to the Windows entry unchanged."""
+    seen: list[tuple[str, ...]] = []
+
+    def watchdog_main(argv: Sequence[str]) -> int:
+        """Record the forwarded argv and return a distinct status."""
+        seen.append(tuple(argv))
+        return 4
+
+    monkeypatch.setattr(service_entries, "watchdog_main", watchdog_main)
+    assert daemons.run(("watchdog", "--scope", "system")) == 4
+    assert seen == [("--scope", "system")]
 
 
 def test_a_missing_binary_is_reported_not_raised(

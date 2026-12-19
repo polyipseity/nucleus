@@ -36,6 +36,7 @@ from nucleus_apply import (
     terminal,
 )
 from nucleus_apply.console import ApplyError
+from nucleus_macos import cli as macos_cli
 from nucleus_svc import caddy_trust
 
 """Public API of this module."""
@@ -186,7 +187,9 @@ def main(invocation: Invocation) -> int:
 
 
 def _internal(arguments: Sequence[str]) -> int:
-    """Run one hidden activation hook from its paths document."""
+    """Run one hidden activation hook or macOS activation step."""
+    if arguments[:1] == ("macos",):
+        return macos_cli.main(arguments[1:])
     if len(arguments) != 2:
         console.error("internal requires <hook> <paths-json>")
     hook, document = arguments

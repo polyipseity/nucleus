@@ -1,6 +1,7 @@
 """Tests for the ``nucleus apply`` entry point: help text, flags, and exit codes."""
 
 import json
+from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
@@ -347,3 +348,36 @@ def test_record_rejects_an_unknown_result(capsys: pytest.CaptureFixture[str]) ->
     """A result outside the two the record shape allows is a usage error."""
     assert cli.main(_invocation("record", "--result", "maybe")) != 0
     assert "--result must be success or failure" in capsys.readouterr().err
+
+
+def test_internal_macos_delegates_to_the_macos_step_dispatcher(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The hidden macOS route forwards the step and its arguments unchanged."""
+    seen: list[tuple[str, ...]] = []
+
+    def macos_main(argv: Sequence[str]) -> int:
+        """Record the step arguments and return a distinct status."""
+        seen.append(tuple(argv))
+        return 5
+
+    monkeypatch.setattr(cli.macos_cli, "main", macos_main)
+    assert cli.main(_invocation("internal", "macos", "install_rosetta")) == 5
+    assert seen == [("install_rosetta",)]
+
+
+def test_internal_hook_still_runs_the_activation_step(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The two-argument internal contract still reaches ``activation.run``."""
+    seen: list[tuple[str, Path]] = []
+
+    def activation_run(hook: str, document: Path) -> int:
+        """Record the hook and its paths document and return success."""
+        seen.append((hook, document))
+        return 0
+
+    monkeypatch.setattr(cli.activation, "run", activation_run)
+    document = tmp_path / "paths.json"
+    assert cli.main(_invocation("internal", "pre", str(document))) == 0
+    assert seen == [("pre", document)]
