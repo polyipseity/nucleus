@@ -120,7 +120,7 @@ in
     ) "agents.nix and shell/default.nix must not deploy any harness-* ~/.local/bin executable")
     (assert' (
       builtins.match ".*nucleus-apps[.]json.*" flatAppShim != null
-    ) "the app shim must derive Windows nucleus-* shims from nucleus-apps.json")
+    ) "the app shim must derive the Windows nucleus shim from nucleus-apps.json")
 
     # --- Timeout budget covers the approval wait ---
     (assert' (all (entry: entry ? timeout) allEntries) "every hook entry must declare a timeout")

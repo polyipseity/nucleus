@@ -1,4 +1,4 @@
-"""Tests for the ``nucleus-*`` command shim convergence.
+"""Tests for the single ``nucleus`` command shim convergence.
 
 Every filesystem effect is a real temporary directory, and the harness
 interpreter is injected, so no test reads the host's own profile.
@@ -24,21 +24,16 @@ def _interpreter(_environ: Mapping[str, str]) -> str:
     return _PYTHON
 
 
-def _entry(spec: str) -> tuple[str, str]:
-    """Return the kind and command name one fixture entry names.
-
-    A bare name carries no implementation, so its kind is the empty string.
-    """
-    kind, separator, name = spec.partition(":")
-    return (kind, name) if separator else ("", kind)
-
-
-def _repo(root: Path, *commands: str) -> Path:
+def _repo(
+    root: Path,
+    *,
+    commands: tuple[str, ...] = ("nucleus",),
+    package: bool = True,
+) -> Path:
     """Write a checkout declaring ``commands``, and return its root.
 
-    Each entry names the implementation to write: ``script:<name>`` writes the
-    PowerShell twin, ``python:<name>`` writes the Python package, and a bare name
-    writes nothing, which is the command no shim should own.
+    The Python package ``src/nucleus/__init__.py`` exists unless ``package`` is
+    false, so a test can exercise a checkout without the single implementation.
     """
     manifest = root / "src" / "modules" / "completions" / "nucleus-apps.json"
     manifest.parent.mkdir(parents=True, exist_ok=True)
@@ -46,108 +41,108 @@ def _repo(root: Path, *commands: str) -> Path:
         json.dumps(
             {
                 "$schema": "./nucleus-apps.schema.json",
-                "commands": [_entry(spec)[1] for spec in commands],
+                "commands": list(commands),
             }
         ),
         encoding="utf-8",
     )
-    for spec in commands:
-        kind, command = _entry(spec)
-        if kind == "script":
-            twin = root / "scripts" / f"{command}.ps1"
-            twin.parent.mkdir(parents=True, exist_ok=True)
-            twin.write_text("", encoding="utf-8")
-        elif kind == "python":
-            package = root / "src" / f"nucleus_{command.replace('-', '_')}"
-            package.mkdir(parents=True, exist_ok=True)
-            (package / "__init__.py").write_text("", encoding="utf-8")
+    if package:
+        package_dir = root / "src" / "nucleus"
+        package_dir.mkdir(parents=True, exist_ok=True)
+        (package_dir / "__init__.py").write_text("", encoding="utf-8")
     return root
 
 
-def _shim(shim_dir: Path, name: str) -> Path:
-    """Return the shim path one command owns."""
-    return shim_dir / f"nucleus-{name}.cmd"
+def _shim(shim_dir: Path, name: str = "nucleus") -> Path:
+    """Return one shim path in ``shim_dir``."""
+    return shim_dir / f"{name}.cmd"
 
 
-def test_the_disable_path_removes_the_shims_it_owns(tmp_path: Path) -> None:
-    """A disabled step deletes the owned shims and answers which went."""
-    repo = _repo(tmp_path / "repo", "script:gc", "python:logs")
-    shim_dir = tmp_path / "bin"
-    shim_dir.mkdir()
-    for name in ("gc", "logs"):
-        _shim(shim_dir, name).write_text("stale", encoding="utf-8")
-    changed = app_shim.converge(
-        shim_dir, repo, enabled=False, environ={}, python_exe=_interpreter
-    )
-    assert changed == (_shim(shim_dir, "gc"), _shim(shim_dir, "logs"))
-    assert sorted(path.name for path in shim_dir.iterdir()) == []
-
-
-def test_the_disable_path_leaves_a_shim_it_does_not_own(tmp_path: Path) -> None:
-    """Only the owned prefix goes, so an unrelated command in the dir survives."""
-    repo = _repo(tmp_path / "repo", "script:gc")
-    shim_dir = tmp_path / "bin"
-    shim_dir.mkdir()
-    _shim(shim_dir, "gc").write_text("stale", encoding="utf-8")
-    foreign = shim_dir / "rip.cmd"
-    foreign.write_text("stale", encoding="utf-8")
-    app_shim.converge(
-        shim_dir, repo, enabled=False, environ={}, python_exe=_interpreter
-    )
-    assert foreign.is_file()
-
-
-def test_a_script_command_dispatches_through_pwsh(tmp_path: Path) -> None:
-    """A command with a PowerShell twin keeps running that twin."""
-    repo = _repo(tmp_path / "repo", "script:gc")
-    shim_dir = tmp_path / "bin"
-    app_shim.converge(shim_dir, repo, enabled=True, environ={}, python_exe=_interpreter)
-    assert _shim(shim_dir, "gc").read_text(newline="") == (
-        "@echo off\r\n"
-        'pwsh -NoProfile -File "%NUCLEUS_REPO_ROOT%\\scripts\\gc.ps1" %*\r\n'
-    )
-
-
-def test_a_python_command_dispatches_through_the_harness_interpreter(
-    tmp_path: Path,
-) -> None:
-    """A ported command's Python package is the only implementation to detect."""
-    repo = _repo(tmp_path / "repo", "python:camilladsp-heartbeat")
-    shim_dir = tmp_path / "bin"
-    app_shim.converge(shim_dir, repo, enabled=True, environ={}, python_exe=_interpreter)
-    assert _shim(shim_dir, "camilladsp-heartbeat").read_text(newline="") == (
+def _expected_body() -> str:
+    """Return the exact CRLF text the single shim carries."""
+    return (
         "@echo off\r\n"
         f'"{_PYTHON}" -c "import sys; sys.path.insert(0, sys.argv[1]); '
         "from nucleus import Invocation; "
-        "from nucleus_camilladsp_heartbeat import main; "
-        "raise SystemExit(main(Invocation('camilladsp-heartbeat', "
-        'tuple(sys.argv[2:]), frozenset(), {})))" '
+        "from nucleus.store import main; "
+        "raise SystemExit(main(Invocation('nucleus', tuple(sys.argv[2:]), "
+        'frozenset(), {})))" '
         '"%NUCLEUS_REPO_ROOT%\\src" %*\r\n'
     )
 
 
-def test_the_script_twin_wins_over_a_python_package(tmp_path: Path) -> None:
-    """A command with both implementations shims its twin, as the original did."""
-    repo = _repo(tmp_path / "repo", "script:logs")
-    package = repo / "src" / "nucleus_logs"
-    package.mkdir(parents=True)
-    (package / "__init__.py").write_text("", encoding="utf-8")
+def test_the_disable_path_removes_the_owned_nucleus_shim(tmp_path: Path) -> None:
+    """A disabled step deletes ``nucleus.cmd`` and answers which went."""
+    repo = _repo(tmp_path / "repo")
     shim_dir = tmp_path / "bin"
-    app_shim.converge(shim_dir, repo, enabled=True, environ={}, python_exe=_interpreter)
-    assert "pwsh -NoProfile" in _shim(shim_dir, "logs").read_text(newline="")
+    shim_dir.mkdir()
+    _shim(shim_dir).write_text("stale", encoding="utf-8")
+    changed = app_shim.converge(
+        shim_dir, repo, enabled=False, environ={}, python_exe=_interpreter
+    )
+    assert changed == (_shim(shim_dir),)
+    assert sorted(path.name for path in shim_dir.iterdir()) == []
 
 
-def test_a_command_with_no_implementation_gets_no_shim(tmp_path: Path) -> None:
-    """Ownership is file presence, so an unimplemented name is skipped."""
-    repo = _repo(tmp_path / "repo", "script:gc", "missing")
+def test_the_disable_path_leaves_foreign_files_and_old_shims(tmp_path: Path) -> None:
+    """Only the owned ``nucleus.cmd`` goes, and a disabled step never sweeps."""
+    repo = _repo(tmp_path / "repo")
     shim_dir = tmp_path / "bin"
-    app_shim.converge(shim_dir, repo, enabled=True, environ={}, python_exe=_interpreter)
-    assert sorted(path.name for path in shim_dir.iterdir()) == ["nucleus-gc.cmd"]
+    shim_dir.mkdir()
+    _shim(shim_dir).write_text("stale", encoding="utf-8")
+    foreign = shim_dir / "rip.cmd"
+    foreign.write_text("stale", encoding="utf-8")
+    old = _shim(shim_dir, "nucleus-gc")
+    old.write_text("stale", encoding="utf-8")
+    app_shim.converge(
+        shim_dir, repo, enabled=False, environ={}, python_exe=_interpreter
+    )
+    assert foreign.is_file()
+    assert old.is_file()
+    assert not _shim(shim_dir).exists()
+
+
+def test_the_enabled_path_writes_the_exact_python_dispatch_body(
+    tmp_path: Path,
+) -> None:
+    """The one shim dispatches through the harness interpreter and the store."""
+    repo = _repo(tmp_path / "repo")
+    shim_dir = tmp_path / "bin"
+    changed = app_shim.converge(
+        shim_dir, repo, enabled=True, environ={}, python_exe=_interpreter
+    )
+    assert changed == (_shim(shim_dir),)
+    assert _shim(shim_dir).read_text(newline="") == _expected_body()
+
+
+def test_a_checkout_without_the_nucleus_package_gets_no_shim(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Ownership needs ``src/nucleus/__init__.py`` and skips silently without it."""
+    repo = _repo(tmp_path / "repo", package=False)
+    shim_dir = tmp_path / "bin"
+    changed = app_shim.converge(
+        shim_dir, repo, enabled=True, environ={}, python_exe=_interpreter
+    )
+    assert changed == ()
+    assert not _shim(shim_dir).exists()
+    assert capsys.readouterr().err == ""
+
+
+def test_a_manifest_without_the_nucleus_name_gets_no_shim(tmp_path: Path) -> None:
+    """The manifest must declare the single app binary for it to be owned."""
+    repo = _repo(tmp_path / "repo", commands=("gc", "logs"))
+    shim_dir = tmp_path / "bin"
+    changed = app_shim.converge(
+        shim_dir, repo, enabled=True, environ={}, python_exe=_interpreter
+    )
+    assert changed == ()
+    assert not _shim(shim_dir).exists()
 
 
 def test_an_unchanged_shim_is_not_rewritten(tmp_path: Path) -> None:
     """A shim whose text already matches is left alone, as the content compare did."""
-    repo = _repo(tmp_path / "repo", "script:gc")
+    repo = _repo(tmp_path / "repo")
     shim_dir = tmp_path / "bin"
     app_shim.converge(shim_dir, repo, enabled=True, environ={}, python_exe=_interpreter)
 
@@ -168,17 +163,51 @@ def test_an_unchanged_shim_is_not_rewritten(tmp_path: Path) -> None:
 
 def test_a_changed_shim_is_rewritten(tmp_path: Path) -> None:
     """A shim holding other text is replaced and answered as changed."""
-    repo = _repo(tmp_path / "repo", "script:gc")
+    repo = _repo(tmp_path / "repo")
     shim_dir = tmp_path / "bin"
     shim_dir.mkdir()
-    _shim(shim_dir, "gc").write_text("old", encoding="utf-8")
+    _shim(shim_dir).write_text("old", encoding="utf-8")
     changed = app_shim.converge(
         shim_dir, repo, enabled=True, environ={}, python_exe=_interpreter
     )
-    assert changed == (_shim(shim_dir, "gc"),)
-    assert '"%NUCLEUS_REPO_ROOT%\\scripts\\gc.ps1"' in _shim(shim_dir, "gc").read_text(
-        newline=""
+    assert changed == (_shim(shim_dir),)
+    assert _shim(shim_dir).read_text(newline="") == _expected_body()
+
+
+def test_the_stale_sweep_removes_old_per_command_shims(tmp_path: Path) -> None:
+    """An old ``nucleus-*.cmd`` shim is removed while the kept shim stays."""
+    repo = _repo(tmp_path / "repo")
+    shim_dir = tmp_path / "bin"
+    shim_dir.mkdir()
+    old = _shim(shim_dir, "nucleus-gc")
+    old.write_text("old", encoding="utf-8")
+    upper = _shim(shim_dir, "NUCLEUS-OLD")
+    upper.write_text("old", encoding="utf-8")
+    changed = app_shim.converge(
+        shim_dir, repo, enabled=True, environ={}, python_exe=_interpreter
     )
+    assert changed[0] == _shim(shim_dir)
+    assert set(changed[1:]) == {old, upper}
+    assert not old.exists()
+    assert not upper.exists()
+    assert _shim(shim_dir).is_file()
+
+
+def test_unrelated_cmd_files_survive_the_stale_sweep(tmp_path: Path) -> None:
+    """A foreign ``.cmd`` and a non-shim name are left untouched."""
+    repo = _repo(tmp_path / "repo")
+    shim_dir = tmp_path / "bin"
+    shim_dir.mkdir()
+    unrelated = shim_dir / "rip.cmd"
+    unrelated.write_text("old", encoding="utf-8")
+    not_a_shim = shim_dir / "nucleus-gc.cmd.bak"
+    not_a_shim.write_text("old", encoding="utf-8")
+    changed = app_shim.converge(
+        shim_dir, repo, enabled=True, environ={}, python_exe=_interpreter
+    )
+    assert changed == (_shim(shim_dir),)
+    assert unrelated.is_file()
+    assert not_a_shim.is_file()
 
 
 def test_a_missing_manifest_is_reported_as_a_warning(
@@ -208,27 +237,13 @@ def test_a_malformed_manifest_is_reported_as_a_warning(
     repo = tmp_path / "repo"
     manifest = repo / "src" / "modules" / "completions" / "nucleus-apps.json"
     manifest.parent.mkdir(parents=True)
-    manifest.write_text(json.dumps({"commands": "gc"}), encoding="utf-8")
+    manifest.write_text(json.dumps({"commands": "nucleus"}), encoding="utf-8")
     app_shim.converge(
         tmp_path / "bin", repo, enabled=True, environ={}, python_exe=_interpreter
     )
     assert capsys.readouterr().err == (
         f"nucleus-apps: warning: failed: manifest declares no commands list: {manifest}\n"
     )
-
-
-def test_the_stale_sweep_removes_a_shim_of_a_dropped_command(tmp_path: Path) -> None:
-    """An owned shim whose command is no longer implemented is removed."""
-    repo = _repo(tmp_path / "repo", "script:gc")
-    shim_dir = tmp_path / "bin"
-    shim_dir.mkdir()
-    stale = _shim(shim_dir, "retired")
-    stale.write_text("old", encoding="utf-8")
-    changed = app_shim.converge(
-        shim_dir, repo, enabled=True, environ={}, python_exe=_interpreter
-    )
-    assert changed == (_shim(shim_dir, "gc"), stale)
-    assert not stale.exists()
 
 
 def test_the_entry_point_converges_the_managed_bin_directory(

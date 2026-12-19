@@ -42,11 +42,14 @@ function Invoke-NucleusPythonHandover {
     With an interpreter on PATH this runs the checkout's `src` directory through
     one `-c` driver: it puts `src` on sys.path, imports the command module, and
     calls its `main` with the caller's arguments verbatim. Without one it falls
-    back to `uv run --locked --project <root> nucleus <command>`, which builds
-    the pinned environment instead of borrowing an installed one. With neither it
-    reports both requirements and exits 1; nothing is swallowed.
+    back to `uv run --locked --project <root> nucleus ...`, which builds the
+    pinned environment instead of borrowing an installed one. The store module
+    receives the caller's arguments directly because its first argument is the
+    subcommand; every other module receives `$Command` before them. With neither
+    it reports both requirements and exits 1; nothing is swallowed.
   .PARAMETER Command
-    The command word, as `nucleus` names it and as the usage line spells it.
+    The command word for a direct module, or the `nucleus` binary name for the
+    store module.
   .PARAMETER Module
     The Python module that owns the command, such as `nucleus_cloud`.
   .PARAMETER RepoRoot
@@ -78,6 +81,8 @@ function Invoke-NucleusPythonHandover {
     [Switch]$NoExit
   )
 
+  $store = $Module -eq 'nucleus.store'
+  $label = if ($store) { 'nucleus' } else { "nucleus $Command" }
   $python = Find-NucleusPythonInterpreter
   if ($null -ne $python) {
     $code = @(
@@ -96,14 +101,18 @@ function Invoke-NucleusPythonHandover {
   $uv = Get-Command uv -CommandType Application -ErrorAction SilentlyContinue |
     Select-Object -First 1
   if ($uv) {
-    & $uv.Source run --locked --project $RepoRoot nucleus $Command @Arguments
+    if ($store) {
+      & $uv.Source run --locked --project $RepoRoot nucleus @Arguments
+    } else {
+      & $uv.Source run --locked --project $RepoRoot nucleus $Command @Arguments
+    }
     if ($NoExit) { return }
     exit $LASTEXITCODE
   }
 
   # WHY -ErrorAction Continue: the caller sets $ErrorActionPreference = "Stop", which
   # would make the first Write-Error terminating and drop the hint line.
-  Write-Error "${Command}: error: nucleus $Command needs Python 3.14 or newer, and uv is not available either." -ErrorAction Continue
+  Write-Error "${label}: error: needs Python 3.14 or newer, and uv is not available either." -ErrorAction Continue
   Write-Error "hint: install Python 3.14 or uv, then re-run this script." -ErrorAction Continue
   if ($NoExit) {
     # WHY the explicit code: no child ran, so $LASTEXITCODE still holds whatever

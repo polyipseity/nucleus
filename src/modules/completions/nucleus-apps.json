@@ -1,19 +1,6 @@
 {
   "$schema": "./nucleus-apps.schema.json",
   "commands": [
-    "ai",
-    "apply",
-    "bootstrap",
-    "check",
-    "cloud",
-    "config",
-    "gc",
-    "logs",
-    "packages",
-    "svc",
-    "test",
-    "update",
-    "utils",
-    "vm"
+    "nucleus"
   ]
 }

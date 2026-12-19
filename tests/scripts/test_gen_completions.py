@@ -612,14 +612,14 @@ def test_every_referenced_flag_inventory_is_defined() -> None:
 
 
 def test_completer_targets_match_the_canonical_command_set() -> None:
-    """Every profile completer targets a command in the manifest."""
+    """Every profile completer targets a nucleus app in the manifest."""
     text = _PROFILE.read_text(encoding="utf-8")
     targets = tuple(
         sorted(
             {
                 match.group(1)
                 for match in re.finditer(
-                    r"^Register-ArgumentCompleter -CommandName nucleus-([a-z0-9-]+)",
+                    r"^Register-ArgumentCompleter -CommandName ([^\s]+)",
                     text,
                     re.MULTILINE,
                 )

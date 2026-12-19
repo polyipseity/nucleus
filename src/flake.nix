@@ -898,10 +898,7 @@
         nucleus = mkNucleusPackage pkgsLinux (mkTreefmtWrapper systems.linux pkgsLinux);
       };
 
-      nucleusCommandNames = builtins.sort builtins.lessThan (
-        map (app: app.name)
-          (builtins.fromJSON (builtins.readFile ./modules/completions/nucleus-cli-spec.json)).apps
-      );
+      nucleusCommandNames = builtins.sort builtins.lessThan (builtins.attrNames nucleusAppsMac);
 
       # WHY: nucleus apply adds this to the flake-inputs profile after a successful
       # rebuild, so GC cannot prune the *-source paths the next evaluation needs.

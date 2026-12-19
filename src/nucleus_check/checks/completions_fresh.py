@@ -35,7 +35,7 @@ from nucleus_check.registration import StepContext
 """Public API of this module."""
 __all__ = ("run",)
 
-"""The canonical nucleus-* command manifest."""
+"""The canonical nucleus app binary manifest."""
 _MANIFEST = Path("src/modules/completions/nucleus-apps.json")
 
 """The CLI spec that owns every flag the completions render."""
@@ -79,7 +79,7 @@ def run(context: StepContext, paths: tuple[str, ...]) -> int:
     """Check the generated completions and every inventory they feed.
 
     The step declares ``Mode.FULL``, so the runner never starts it in a scoped
-    run: the inventories span the whole command manifest, and ``paths`` is never
+    run: the inventories span the CLI spec command set, and ``paths`` is never
     consulted.
     """
     commands = _commands(context)
@@ -102,28 +102,32 @@ def run(context: StepContext, paths: tuple[str, ...]) -> int:
 
 
 def _commands(context: StepContext) -> tuple[str, ...] | None:
-    """Return the manifest's command names, or ``None`` after reporting why not."""
-    manifest = context.repo_root / _MANIFEST
-    if not manifest.is_file():
-        report.print_step_error(
-            context, f"nucleus command manifest not found: {manifest}"
-        )
+    """Return the CLI spec's command names, or ``None`` after reporting why not."""
+    spec = context.repo_root / _SPEC
+    if not spec.is_file():
+        report.print_step_error(context, f"nucleus CLI spec not found: {spec}")
         return None
     try:
-        document = jsonio.read(manifest)
+        document = jsonio.read(spec)
     except (OSError, ValueError) as error:
         report.print_step_error(context, str(error))
         return None
     body = _object(document)
     if body is None:
-        report.print_step_error(context, f"{_MANIFEST}: not a JSON object")
+        report.print_step_error(context, f"{_SPEC}: not a JSON object")
         return None
-    commands = tuple(
-        item for item in _array(body.get("commands")) if isinstance(item, str) and item
-    )
+    names: list[str] = []
+    for entry in _array(body.get("apps")):
+        app = _object(entry)
+        if app is None:
+            continue
+        name = app.get("name")
+        if isinstance(name, str) and name:
+            names.append(name)
+    commands = tuple(names)
     if not commands:
         report.print_step_error(
-            context, f"nucleus command manifest contains no commands: {manifest}"
+            context, f"nucleus CLI spec contains no commands: {spec}"
         )
         return None
     return commands
@@ -321,8 +325,8 @@ def _first_line(text: str) -> str:
     return ""
 
 
-def _inventories(context: StepContext, windows: tuple[str, ...]) -> bool:
-    """Check every PowerShell completer and the flag inventory it references.
+def _inventories(context: StepContext, commands: tuple[str, ...]) -> bool:
+    """Check the single PowerShell completer and every spec command's flag inventory.
 
     The generated zsh file itself is the generator's question; this phase reads
     only the profile it feeds.
@@ -333,20 +337,18 @@ def _inventories(context: StepContext, windows: tuple[str, ...]) -> bool:
     except OSError as error:
         report.print_step_error(context, str(error))
         return False
-    for command in windows:
-        # Anchored at the line start: the command name alone also matches a
-        # comment or a longer command (nucleus-svc inside nucleus-service-watchdog).
-        completer = (
-            rf"^Register-ArgumentCompleter -CommandName "
-            rf"nucleus-{re.escape(command)}(?=\s|$)"
+    # Anchored at the line start: a comment or a longer command name is not
+    # the single completer registration.
+    completer = r"^Register-ArgumentCompleter -CommandName nucleus(?=\s|$)"
+    count = len(re.findall(completer, profile, re.MULTILINE))
+    if count != 1:
+        report.print_step_error(
+            context,
+            "expected exactly one pwsh completer entry for nucleus in "
+            f"src/scripts/shell/profile.ps1.in, found {count}",
         )
-        if re.search(completer, profile, re.MULTILINE) is None:
-            report.print_step_error(
-                context,
-                f"missing pwsh completer entry for nucleus-{command} in "
-                "src/scripts/shell/profile.ps1.in",
-            )
-            return False
+        return False
+    for command in commands:
         pascal = generate.pascal_case(command)
         # WHY require the DEFINITION: the completer body names the same
         # variable, so a match anywhere in the file went green with nothing
@@ -356,7 +358,7 @@ def _inventories(context: StepContext, windows: tuple[str, ...]) -> bool:
             report.print_step_error(
                 context,
                 f"missing pwsh flag inventory $nucleus{pascal}Flags for "
-                f"nucleus-{command} in src/scripts/shell/profile.ps1.in",
+                f"nucleus {command} in src/scripts/shell/profile.ps1.in",
             )
             return False
     # Every referenced flag inventory must be defined: the generated region is

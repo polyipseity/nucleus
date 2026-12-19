@@ -26,7 +26,7 @@ __all__ = ()
 """The header the fixture single completion file carries."""
 _ZSH_HEADER = "#compdef nucleus\n# fixture generated file\n"
 
-"""The profile carrying one completer and the inventory it references."""
+"""The profile carrying the single completer and the inventory it references."""
 _PROFILE = """# --- BEGIN GENERATED completer flag inventory ---
 $nucleusDemoFlags = @(
   '--help',
@@ -34,7 +34,7 @@ $nucleusDemoFlags = @(
 )
 # --- END GENERATED ---
 
-Register-ArgumentCompleter -CommandName nucleus-demo -ScriptBlock {
+Register-ArgumentCompleter -CommandName nucleus -ScriptBlock {
   $nucleusDemoFlags
 }
 """
@@ -366,35 +366,50 @@ def _manifest_text() -> str:
     return json.dumps({"$schema": "./nucleus-apps.schema.json", "commands": ["demo"]})
 
 
-def test_a_missing_manifest_names_the_path(
+def test_a_missing_spec_names_the_path(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A tree without the command manifest fails before any child runs."""
+    """A tree without the CLI spec fails before any child runs."""
     assert completions_fresh.run(_context(tmp_path), ()) == 1
 
     _, err = _lines(capsys)
     assert err == [
         (
-            "[step 10] check: error: nucleus command manifest not found: "
-            f"{tmp_path / 'src' / 'modules' / 'completions' / 'nucleus-apps.json'}"
+            "[step 10] check: error: nucleus CLI spec not found: "
+            f"{tmp_path / 'src' / 'modules' / 'completions' / 'nucleus-cli-spec.json'}"
         )
     ]
 
 
-def test_a_manifest_without_commands_fails(
+def test_a_spec_without_commands_fails(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """An empty command list cannot be checked and is reported."""
+    """An empty spec command list cannot be checked and is reported."""
     root = _tree(tmp_path)
     _write(
-        root / "src/modules/completions/nucleus-apps.json",
-        json.dumps({"commands": []}),
+        root / "src/modules/completions/nucleus-cli-spec.json",
+        json.dumps({"apps": []}),
     )
 
     assert completions_fresh.run(_context(root), ()) == 1
 
     _, err = _lines(capsys)
     assert any("contains no commands" in line for line in err)
+
+
+@_NO_BASH
+def test_spec_commands_are_independent_of_the_manifest(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The inventory check derives commands from the CLI spec, not the manifest."""
+    root = _tree(tmp_path)
+    _write(
+        root / "src/modules/completions/nucleus-apps.json",
+        json.dumps({"$schema": "./nucleus-apps.schema.json", "commands": ["nucleus"]}),
+    )
+
+    assert completions_fresh.run(_context(root), ()) == 0
+    assert _lines(capsys)[1] == []
 
 
 def test_a_missing_zsh_file_is_reported(
@@ -416,7 +431,7 @@ def test_a_missing_zsh_file_is_reported(
 def test_a_missing_completer_is_reported(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A command with a Windows surface needs its completer entry."""
+    """The profile must carry the single nucleus completer entry."""
     root = _tree(tmp_path)
     _write(
         root / "src/scripts/shell/profile.ps1.in",
@@ -426,7 +441,31 @@ def test_a_missing_completer_is_reported(
     assert completions_fresh._inventories(_context(root), ("demo",)) is False
 
     _, err = _lines(capsys)
-    assert any("missing pwsh completer entry for nucleus-demo" in line for line in err)
+    assert (
+        "[step 10] check: error: expected exactly one pwsh completer entry for nucleus "
+        "in src/scripts/shell/profile.ps1.in, found 0" in err
+    )
+
+
+def test_a_duplicate_completer_is_reported(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Two nucleus completer entries fail the exactly-one requirement."""
+    root = _tree(tmp_path)
+    _write(
+        root / "src/scripts/shell/profile.ps1.in",
+        _PROFILE + "\nRegister-ArgumentCompleter -CommandName nucleus -ScriptBlock {\n"
+        "  $nucleusDemoFlags\n"
+        "}\n",
+    )
+
+    assert completions_fresh._inventories(_context(root), ("demo",)) is False
+
+    _, err = _lines(capsys)
+    assert (
+        "[step 10] check: error: expected exactly one pwsh completer entry for nucleus "
+        "in src/scripts/shell/profile.ps1.in, found 2" in err
+    )
 
 
 def test_a_missing_flag_inventory_is_reported(
@@ -436,7 +475,7 @@ def test_a_missing_flag_inventory_is_reported(
     root = _tree(tmp_path)
     _write(
         root / "src/scripts/shell/profile.ps1.in",
-        "Register-ArgumentCompleter -CommandName nucleus-demo -ScriptBlock {\n"
+        "Register-ArgumentCompleter -CommandName nucleus -ScriptBlock {\n"
         "  $nucleusDemoFlags\n"
         "}\n",
     )
@@ -444,9 +483,26 @@ def test_a_missing_flag_inventory_is_reported(
     assert completions_fresh._inventories(_context(root), ("demo",)) is False
 
     _, err = _lines(capsys)
-    assert any(
-        "missing pwsh flag inventory $nucleusDemoFlags for nucleus-demo" in line
-        for line in err
+    assert (
+        "[step 10] check: error: missing pwsh flag inventory $nucleusDemoFlags for "
+        "nucleus demo in src/scripts/shell/profile.ps1.in" in err
+    )
+
+
+def test_a_missing_flag_inventory_for_a_later_command_is_reported(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Every spec command needs its own flag inventory definition."""
+    root = _tree(tmp_path)
+
+    assert (
+        completions_fresh._inventories(_context(root), ("demo", "demo-tool")) is False
+    )
+
+    _, err = _lines(capsys)
+    assert (
+        "[step 10] check: error: missing pwsh flag inventory $nucleusDemoToolFlags "
+        "for nucleus demo-tool in src/scripts/shell/profile.ps1.in" in err
     )
 
 
@@ -476,11 +532,7 @@ def test_the_pascal_spelling_covers_hyphens(
     root = _tree(tmp_path)
     _write(
         root / "src/scripts/shell/profile.ps1.in",
-        _PROFILE
-        + "\nRegister-ArgumentCompleter -CommandName nucleus-demo-tool -ScriptBlock {\n"
-        + "  $nucleusDemoToolFlags\n"
-        + "}\n"
-        + "$nucleusDemoToolFlags = @('--help')\n",
+        _PROFILE + "\n$nucleusDemoToolFlags = @('--help')\n",
     )
 
     assert completions_fresh._inventories(_context(root), ("demo", "demo-tool")) is True

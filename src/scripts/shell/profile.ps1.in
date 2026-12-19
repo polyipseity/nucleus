@@ -775,7 +775,7 @@ function uv {
 function pi {
   # check-suppress:suppression_doc: probe whether srt is installed; throws when absent
   if (-not (Get-Command srt -ErrorAction SilentlyContinue)) {
-    Write-Error "srt (sandbox-runtime) is required but not installed. Run 'nucleus-apply' to install it." -ErrorAction Stop
+    Write-Error "srt (sandbox-runtime) is required but not installed. Run 'nucleus apply' to install it." -ErrorAction Stop
   }
   # WHY: srt parses its own options (-h, -V, -d, -s, -c, --control-fd) wherever
   #      they appear, so without "--" a plain `pi --help` prints srt's help and
@@ -814,7 +814,7 @@ function pi-unrestricted {
   # check-suppress:suppression_doc: probe whether pi is installed; throws when absent
   $piApplication = Get-Command pi -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
   if (-not $piApplication) {
-    Write-Error "pi is not installed. Run 'nucleus-apply' to install it." -ErrorAction Stop
+    Write-Error "pi is not installed. Run 'nucleus apply' to install it." -ErrorAction Stop
   }
   & $piApplication.Source @args
 }
@@ -1062,27 +1062,13 @@ function Resolve-NucleusRepoRoot {
     return $gitRoot
   }
   if ($IsWindows) {
-    throw "Resolve-NucleusRepoRoot: NUCLEUS_REPO_ROOT not set; run via nucleus-apply"
+    throw "Resolve-NucleusRepoRoot: NUCLEUS_REPO_ROOT not set; run via nucleus apply"
   }
   return $null
 }
 
 if ($IsWindows) {
-  function Invoke-NucleusRepoScript {
-    param(
-      [Parameter(Mandatory = $true)]
-      [string]$ScriptRelativePath,
-      [Parameter(ValueFromRemainingArguments = $true)]
-      [object[]]$ScriptArguments
-    )
-    $repoRoot = Resolve-NucleusRepoRoot
-    $scriptPath = Join-Path $repoRoot $ScriptRelativePath
-    if (-not (Test-Path -Path $scriptPath -PathType Leaf)) {
-      throw "managed script not found at $scriptPath"
-    }
-    & $scriptPath @ScriptArguments
-  }
-  # WHY -NoExit: these wrappers run inside the interactive session, so the shared
+  # WHY -NoExit: the wrapper runs inside the interactive session, so the shared
   # handover must return to the prompt instead of ending the process.
   function Invoke-NucleusPythonCommand {
     param(
@@ -1098,65 +1084,11 @@ if ($IsWindows) {
     . (Join-Path $repoRoot 'src\scripts\lib\python-handover.ps1')
     Invoke-NucleusPythonHandover -Command $Command -Module $Module -RepoRoot $repoRoot -Arguments $Arguments -NoExit
   }
-  function nucleus-ai {
-    # check-suppress:SuppressMessageAttribute: PSUseApprovedVerbs -- intentional: wrapper function name is the fixed nucleus CLI contract
+  function nucleus {
+    # check-suppress:SuppressMessageAttribute: PSUseApprovedVerbs -- intentional: user-facing command word is the fixed nucleus CLI contract
     [System.Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseApprovedVerbs', '')]
     param()
-    Invoke-NucleusPythonCommand -Command 'ai' -Module 'nucleus_ai' -Arguments @($Args)
-  }
-  function nucleus-apply {
-    # check-suppress:SuppressMessageAttribute: PSUseApprovedVerbs -- intentional: wrapper function name is the fixed nucleus CLI contract
-    [System.Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseApprovedVerbs', '')]
-    param()
-    Invoke-NucleusPythonCommand -Command 'apply' -Module 'nucleus_windows.entry' -Arguments (@('--user', [System.Environment]::UserName) + $Args)
-  }
-  function nucleus-config {
-    # check-suppress:SuppressMessageAttribute: PSUseApprovedVerbs -- intentional: wrapper function name is the fixed nucleus CLI contract
-    [System.Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseApprovedVerbs', '')]
-    param()
-    Invoke-NucleusPythonCommand -Command 'config' -Module 'nucleus_config' -Arguments @($Args)
-  }
-  function nucleus-gc {
-    # check-suppress:SuppressMessageAttribute: PSUseApprovedVerbs -- intentional: wrapper function name is the fixed nucleus CLI contract
-    [System.Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseApprovedVerbs', '')]
-    param()
-    Invoke-NucleusPythonCommand -Command 'gc' -Module 'nucleus_gc' -Arguments @($Args)
-  }
-  function nucleus-logs {
-    # check-suppress:SuppressMessageAttribute: PSUseApprovedVerbs -- intentional: wrapper function name is the fixed nucleus CLI contract
-    [System.Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseApprovedVerbs', '')]
-    param()
-    Invoke-NucleusPythonCommand -Command 'logs' -Module 'nucleus_logs' -Arguments @($Args)
-  }
-  function nucleus-update {
-    # check-suppress:SuppressMessageAttribute: PSUseApprovedVerbs -- intentional: wrapper function name is the fixed nucleus CLI contract
-    [System.Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseApprovedVerbs', '')]
-    param()
-    Invoke-NucleusPythonCommand -Command 'update' -Module 'nucleus_update' -Arguments @($Args)
-  }
-  function nucleus-bootstrap {
-    # check-suppress:SuppressMessageAttribute: PSUseApprovedVerbs -- intentional: wrapper function name is the fixed nucleus CLI contract
-    [System.Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseApprovedVerbs', '')]
-    param()
-    Invoke-NucleusRepoScript 'scripts\bootstrap.ps1' @Args
-  }
-  function nucleus-vm {
-    # check-suppress:SuppressMessageAttribute: PSUseApprovedVerbs -- intentional: wrapper function name is the fixed nucleus CLI contract
-    [System.Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseApprovedVerbs', '')]
-    param()
-    Invoke-NucleusPythonCommand -Command 'vm' -Module 'nucleus_vm' -Arguments @($Args)
-  }
-  function nucleus-svc {
-    # check-suppress:SuppressMessageAttribute: PSUseApprovedVerbs -- intentional: wrapper function name is the fixed nucleus CLI contract
-    [System.Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseApprovedVerbs', '')]
-    param()
-    Invoke-NucleusPythonCommand -Command 'svc' -Module 'nucleus_svc' -Arguments @($Args)
-  }
-  function nucleus-utils {
-    # check-suppress:SuppressMessageAttribute: PSUseApprovedVerbs -- intentional: wrapper function name is the fixed nucleus CLI contract
-    [System.Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseApprovedVerbs', '')]
-    param()
-    Invoke-NucleusPythonCommand -Command 'utils' -Module 'nucleus_utils' -Arguments @($Args)
+    Invoke-NucleusPythonCommand -Command 'nucleus' -Module 'nucleus.store' -Arguments @($Args)
   }
 }
 
@@ -1170,6 +1102,7 @@ $nucleusHarnessCommands = @('send-notification', 'decide-call', 'request-approva
 $nucleusCloudCommands = @('setup', 'reset', 'sync', 'status', 'restart')
 $nucleusUpdateCommands = @('update', 'lockfile')
 $nucleusCheckCommands = @('packer', 'pwsh', 'sh')
+$nucleusCommands = @('ai', 'apply', 'bootstrap', 'check', 'cloud', 'config', 'gc', 'logs', 'packages', 'svc', 'test', 'update', 'utils', 'vm')
 
 function Get-NucleusCompletionItemList {
   param(
@@ -1178,7 +1111,9 @@ function Get-NucleusCompletionItemList {
     [string[]]$Arguments = @()
   )
   try {
-    $cmd = Get-Command -Name $CommandName -ErrorAction SilentlyContinue | Select-Object -First 1 # check-suppress:suppression_doc: dynamic completion probe; command may be absent
+    # WHY -CommandType Application: the interactive profile shadows the CLI with
+    # the nucleus function, so the executable must be resolved without it.
+    $cmd = Get-Command -Name $CommandName -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1 # check-suppress:suppression_doc: dynamic completion probe; command may be absent
     if (-not $cmd) { return @() }
     $out = & $cmd.Source @Arguments 2>$null # check-suppress:suppression_doc: dynamic completion probe; provider stderr not useful
     if ($null -eq $out) { return @() }
@@ -1190,9 +1125,9 @@ function Get-NucleusCompletionItemList {
 
 function Get-NucleusServiceCompletionItemList {
   param([string]$WordToComplete)
-  $vals = @(Get-NucleusCompletionItemList -CommandName 'nucleus-svc' -Arguments @('--list-services'))
+  $vals = @(Get-NucleusCompletionItemList -CommandName 'nucleus' -Arguments @('svc', '--list-services'))
   if ($vals.Count -eq 0) {
-    $json = @(Get-NucleusCompletionItemList -CommandName 'nucleus-svc' -Arguments @('logs', '--json'))
+    $json = @(Get-NucleusCompletionItemList -CommandName 'nucleus' -Arguments @('svc', 'logs', '--json'))
     foreach ($line in $json) {
       try { $vals = @($line | ConvertFrom-Json) } catch { $null = $_ } # check-suppress:suppression_doc: dynamic completion probe; ignore parse failures
       if ($vals.Count -gt 0) { break }
@@ -1204,33 +1139,33 @@ function Get-NucleusServiceCompletionItemList {
 function Get-NucleusEndpointCompletionItemList {
   param([string]$ServiceName, [string]$WordToComplete)
   if ([string]::IsNullOrWhiteSpace($ServiceName)) { return @() }
-  $vals = @(Get-NucleusCompletionItemList -CommandName 'nucleus-svc' -Arguments @('endpoint', '--list-endpoints', $ServiceName))
+  $vals = @(Get-NucleusCompletionItemList -CommandName 'nucleus' -Arguments @('svc', 'endpoint', '--list-endpoints', $ServiceName))
   $vals | Where-Object { $_ -like "$WordToComplete*" }
 }
 
 function Get-NucleusLogNameCompletionItemList {
   param([string]$WordToComplete)
-  @(Get-NucleusCompletionItemList -CommandName 'nucleus-logs' -Arguments @('--list-logs')) | Where-Object { $_ -like "$WordToComplete*" }
+  @(Get-NucleusCompletionItemList -CommandName 'nucleus' -Arguments @('logs', '--list-logs')) | Where-Object { $_ -like "$WordToComplete*" }
 }
 
 function Get-NucleusReplicaCompletionItemList {
   param([string]$WordToComplete)
-  @(Get-NucleusCompletionItemList -CommandName 'nucleus-cloud' -Arguments @('--list-replicas')) | Where-Object { $_ -like "$WordToComplete*" }
+  @(Get-NucleusCompletionItemList -CommandName 'nucleus' -Arguments @('cloud', '--list-replicas')) | Where-Object { $_ -like "$WordToComplete*" }
 }
 
 function Get-NucleusStepCompletionItemList {
-  param([string]$CommandName, [string]$WordToComplete)
-  @(Get-NucleusCompletionItemList -CommandName $CommandName -Arguments @('--list-steps')) | Where-Object { $_ -like "$WordToComplete*" }
+  param([string]$Subcommand, [string]$WordToComplete)
+  @(Get-NucleusCompletionItemList -CommandName 'nucleus' -Arguments @($Subcommand, '--list-steps')) | Where-Object { $_ -like "$WordToComplete*" }
 }
 
 function Get-NucleusSectionCompletionItemList {
   param([string]$WordToComplete)
-  @(Get-NucleusCompletionItemList -CommandName 'nucleus-update' -Arguments @('lockfile', '--list-sections')) | Where-Object { $_ -like "$WordToComplete*" }
+  @(Get-NucleusCompletionItemList -CommandName 'nucleus' -Arguments @('update', 'lockfile', '--list-sections')) | Where-Object { $_ -like "$WordToComplete*" }
 }
 
 function Get-NucleusVmIdCompletionItemList {
   param([string]$WordToComplete)
-  $json = @(Get-NucleusCompletionItemList -CommandName 'nucleus-vm' -Arguments @('list', '--json'))
+  $json = @(Get-NucleusCompletionItemList -CommandName 'nucleus' -Arguments @('vm', 'list', '--json'))
   $ids = @()
   foreach ($line in $json) {
     try {
@@ -1243,7 +1178,7 @@ function Get-NucleusVmIdCompletionItemList {
 
 function Get-NucleusConfigKeyCompletionItemList {
   param([string]$WordToComplete)
-  $json = @(Get-NucleusCompletionItemList -CommandName 'nucleus-config' -Arguments @('list', '--json'))
+  $json = @(Get-NucleusCompletionItemList -CommandName 'nucleus' -Arguments @('config', 'list', '--json'))
   $keys = @()
   foreach ($line in $json) {
     try {
@@ -1257,7 +1192,7 @@ function Get-NucleusConfigKeyCompletionItemList {
 
 function Get-NucleusAiProfileCompletionItemList {
   param([string]$WordToComplete)
-  $json = @(Get-NucleusCompletionItemList -CommandName 'nucleus-ai' -Arguments @('list', '--json'))
+  $json = @(Get-NucleusCompletionItemList -CommandName 'nucleus' -Arguments @('ai', 'list', '--json'))
   $profiles = @()
   foreach ($line in $json) {
     try {
@@ -1269,131 +1204,6 @@ function Get-NucleusAiProfileCompletionItemList {
   $profiles | Where-Object { $_ -like "$WordToComplete*" }
 }
 
-Register-ArgumentCompleter -CommandName nucleus-svc -ScriptBlock {
-  param($commandName, $parameterName, $wordToComplete, $commandAst, $fakeBoundParameters)
-  $null = $commandName, $parameterName, $fakeBoundParameters  # check-suppress:suppression_doc: parameter metadata variables, declared for introspection
-  $nucleusSvcCommands | Where-Object { $_ -like "$wordToComplete*" }
-  if ($commandAst.CommandElements.Count -ge 2) {
-    $sub = [string]$commandAst.CommandElements[1].Extent.Text
-    if ($sub -eq 'endpoint' -and $commandAst.CommandElements.Count -ge 3) {
-      $svcName = [string]$commandAst.CommandElements[2].Extent.Text
-      if ($wordToComplete -eq $svcName) {
-        Get-NucleusServiceCompletionItemList -WordToComplete $wordToComplete
-      } else {
-        Get-NucleusEndpointCompletionItemList -ServiceName $svcName -WordToComplete $wordToComplete
-      }
-    } elseif ($nucleusSvcCommands -contains $sub) {
-      Get-NucleusServiceCompletionItemList -WordToComplete $wordToComplete
-    }
-  }
-  $nucleusSvcFlags | Where-Object { $_ -like "$wordToComplete*" }
-}
-
-Register-ArgumentCompleter -CommandName nucleus-config -ScriptBlock {
-  param($commandName, $parameterName, $wordToComplete, $commandAst, $fakeBoundParameters)
-  $null = $commandName, $parameterName, $fakeBoundParameters  # check-suppress:suppression_doc: parameter metadata variables, declared for introspection
-  $nucleusConfigCommands | Where-Object { $_ -like "$wordToComplete*" }
-  if ($commandAst.CommandElements.Count -ge 2) {
-    $sub = [string]$commandAst.CommandElements[1].Extent.Text
-    if ($sub -in @('get', 'set')) {
-      Get-NucleusConfigKeyCompletionItemList -WordToComplete $wordToComplete
-    }
-  }
-  $nucleusConfigFlags | Where-Object { $_ -like "$wordToComplete*" }
-}
-
-Register-ArgumentCompleter -CommandName nucleus-gc -ScriptBlock {
-  param($commandName, $parameterName, $wordToComplete, $commandAst, $fakeBoundParameters)
-  $null = $commandName, $parameterName, $commandAst, $fakeBoundParameters  # check-suppress:suppression_doc: parameter metadata variables, declared for introspection
-  $nucleusGcCommands | Where-Object { $_ -like "$wordToComplete*" }
-  $nucleusGcFlags | Where-Object { $_ -like "$wordToComplete*" }
-}
-
-Register-ArgumentCompleter -CommandName nucleus-logs -ScriptBlock {
-  param($commandName, $parameterName, $wordToComplete, $commandAst, $fakeBoundParameters)
-  $null = $commandName, $parameterName, $fakeBoundParameters  # check-suppress:suppression_doc: parameter metadata variables, declared for introspection
-  $nucleusLogsCommands | Where-Object { $_ -like "$wordToComplete*" }
-  if ($commandAst.CommandElements.Count -ge 2) {
-    $sub = [string]$commandAst.CommandElements[1].Extent.Text
-    $prev = [string]$commandAst.CommandElements[$commandAst.CommandElements.Count - 1].Extent.Text
-    if ($prev -eq '--log' -or $sub -in @('append', 'show', 'tail')) {
-      Get-NucleusLogNameCompletionItemList -WordToComplete $wordToComplete
-    }
-  } elseif ($wordToComplete -and $wordToComplete -notlike '-*') {
-    Get-NucleusLogNameCompletionItemList -WordToComplete $wordToComplete
-  }
-  $nucleusLogsFlags | Where-Object { $_ -like "$wordToComplete*" }
-}
-
-Register-ArgumentCompleter -CommandName nucleus-packages -ScriptBlock {
-  param($commandName, $parameterName, $wordToComplete, $commandAst, $fakeBoundParameters)
-  $null = $commandName, $parameterName, $commandAst, $fakeBoundParameters  # check-suppress:suppression_doc: completer callback params are signature-required but unused
-  $nucleusPackagesCommands | Where-Object { $_ -like "$wordToComplete*" }
-  $nucleusPackagesFlags | Where-Object { $_ -like "$wordToComplete*" }
-}
-
-Register-ArgumentCompleter -CommandName nucleus-cloud -ScriptBlock {
-  param($commandName, $parameterName, $wordToComplete, $commandAst, $fakeBoundParameters)
-  $null = $commandName, $parameterName, $fakeBoundParameters  # check-suppress:suppression_doc: completer callback params are signature-required but unused
-  $nucleusCloudCommands | Where-Object { $_ -like "$wordToComplete*" }
-  $prev = ''
-  if ($commandAst.CommandElements.Count -ge 1) { $prev = [string]$commandAst.CommandElements[$commandAst.CommandElements.Count - 1].Extent.Text }
-  if ($prev -eq '--replica-id') {
-    Get-NucleusReplicaCompletionItemList -WordToComplete $wordToComplete
-  }
-  $nucleusCloudFlags | Where-Object { $_ -like "$wordToComplete*" }
-}
-
-Register-ArgumentCompleter -CommandName nucleus-update -ScriptBlock {
-  param($commandName, $parameterName, $wordToComplete, $commandAst, $fakeBoundParameters)
-  $null = $commandName, $parameterName, $fakeBoundParameters  # check-suppress:suppression_doc: completer callback params are signature-required but unused
-  $nucleusUpdateCommands | Where-Object { $_ -like "$wordToComplete*" }
-  $prev = ''
-  if ($commandAst.CommandElements.Count -ge 1) { $prev = [string]$commandAst.CommandElements[$commandAst.CommandElements.Count - 1].Extent.Text }
-  if ($prev -eq '--sections') {
-    Get-NucleusSectionCompletionItemList -WordToComplete $wordToComplete
-  }
-  $nucleusUpdateFlags | Where-Object { $_ -like "$wordToComplete*" }
-}
-
-Register-ArgumentCompleter -CommandName nucleus-check -ScriptBlock {
-  param($commandName, $parameterName, $wordToComplete, $commandAst, $fakeBoundParameters)
-  $null = $commandName, $parameterName, $fakeBoundParameters  # check-suppress:suppression_doc: completer callback params are signature-required but unused
-  $nucleusCheckCommands | Where-Object { $_ -like "$wordToComplete*" }
-  $prev = ''
-  if ($commandAst.CommandElements.Count -ge 1) { $prev = [string]$commandAst.CommandElements[$commandAst.CommandElements.Count - 1].Extent.Text }
-  if ($prev -eq '--only-steps' -or $prev -eq '--verbose') {
-    Get-NucleusStepCompletionItemList -CommandName 'nucleus-check' -WordToComplete $wordToComplete
-  }
-  $nucleusCheckFlags | Where-Object { $_ -like "$wordToComplete*" }
-}
-
-Register-ArgumentCompleter -CommandName nucleus-ai -ScriptBlock {
-  param($commandName, $parameterName, $wordToComplete, $commandAst, $fakeBoundParameters)
-  $null = $commandName, $parameterName, $fakeBoundParameters  # check-suppress:suppression_doc: completer callback params are signature-required but unused
-  $prev = ''
-  if ($commandAst.CommandElements.Count -ge 1) { $prev = [string]$commandAst.CommandElements[$commandAst.CommandElements.Count - 1].Extent.Text }
-  if ($IsWindows) {
-    $nucleusAiFlags | Where-Object { $_ -like "$wordToComplete*" }
-    if ($prev -in @('--profile', '--ai-profile', '--ollama-profile')) {
-      Get-NucleusAiProfileCompletionItemList -WordToComplete $wordToComplete
-    }
-  } else {
-    @('--help', 'sync', 'list', 'status', 'endpoint', 'config') |
-      Where-Object { $_ -like "$wordToComplete*" }
-    if ($prev -in @('--profile', '--ai-profile', '--ollama-profile')) {
-      Get-NucleusAiProfileCompletionItemList -WordToComplete $wordToComplete
-    }
-    $nucleusAiFlags | Where-Object { $_ -like "$wordToComplete*" }
-  }
-}
-
-Register-ArgumentCompleter -CommandName nucleus-bootstrap -ScriptBlock {
-  param($commandName, $parameterName, $wordToComplete, $commandAst, $fakeBoundParameters)
-  $null = $commandName, $parameterName, $commandAst, $fakeBoundParameters  # check-suppress:suppression_doc: completer callback params are signature-required but unused
-  $nucleusBootstrapFlags | Where-Object { $_ -like "$wordToComplete*" }
-}
-
 $nucleusVmCommands = @('setup', 'sync', 'build-system', 'list', 'status', 'start', 'stop', 'upgrade', 'reset', 'android-config', 'inject', 'resize', 'gc', 'pack', 'unpack')
 # Setup accepts the vm.sh global flag set minus android-config-only flags.
 # WHY: derived from the generated inventory so it can never go stale.
@@ -1401,49 +1211,129 @@ $nucleusVmSetupFlags = $nucleusVmFlags | Where-Object {
   $_ -notin @('--gapps', '--adb-keys', '--magisk', '--root', '--fake-wifi', '--fake-wifi-revert')
 }
 
-Register-ArgumentCompleter -CommandName nucleus-vm -ScriptBlock {
+Register-ArgumentCompleter -CommandName nucleus -ScriptBlock {
   param($commandName, $parameterName, $wordToComplete, $commandAst, $fakeBoundParameters)
-  $null = $commandName, $parameterName, $fakeBoundParameters  # check-suppress:suppression_doc: completer callback params are signature-required but unused
-  $nucleusVmCommands | Where-Object { $_ -like "$wordToComplete*" }
-  if ($commandAst.CommandElements.Count -ge 2) {
-    $subcommand = [string]$commandAst.CommandElements[1].Extent.Text
-    if ($subcommand -eq 'setup') {
-      $nucleusVmSetupFlags | Where-Object { $_ -like "$wordToComplete*" }
-    }
-    if ($subcommand -in @('sync', 'build-system', 'status', 'start', 'stop', 'upgrade', 'reset', 'android-config', 'inject', 'resize')) {
-      Get-NucleusVmIdCompletionItemList -WordToComplete $wordToComplete
-    }
-  }
-  $nucleusVmFlags | Where-Object { $_ -like "$wordToComplete*" }
-}
-
-Register-ArgumentCompleter -CommandName nucleus-apply -ScriptBlock {
-  param($commandName, $parameterName, $wordToComplete, $commandAst, $fakeBoundParameters)
-  $null = $commandName, $parameterName, $commandAst, $fakeBoundParameters  # check-suppress:suppression_doc: completer callback params are signature-required but unused
-  $nucleusApplyFlags | Where-Object { $_ -like "$wordToComplete*" }
-}
-
-Register-ArgumentCompleter -CommandName nucleus-utils -ScriptBlock {
-  param($commandName, $parameterName, $wordToComplete, $commandAst, $fakeBoundParameters)
-  $null = $commandName, $parameterName, $fakeBoundParameters  # check-suppress:suppression_doc: completer callback params are signature-required but unused
+  $null = $commandName, $parameterName, $fakeBoundParameters  # check-suppress:suppression_doc: parameter metadata variables, declared for introspection
   $tokens = @($commandAst.CommandElements | ForEach-Object { [string]$_.Extent.Text })
-  $first = if ($tokens.Count -ge 2) { [string]$tokens[1] } else { '' }
-  $second = if ($tokens.Count -ge 3) { [string]$tokens[2] } else { '' }
-  if ($first -eq 'harness' -and ($tokens.Count -le 3 -or $wordToComplete -eq $second)) {
-    $nucleusHarnessCommands | Where-Object { $_ -like "$wordToComplete*" }
-    return
+  $subcommand = if ($tokens.Count -ge 2) { $tokens[1] } else { '' }
+  $sub = if ($tokens.Count -ge 3) { $tokens[2] } else { '' }
+  $prev = if ($tokens.Count -ge 1) { $tokens[$tokens.Count - 1] } else { '' }
+  switch ($subcommand) {
+    'svc' {
+      $nucleusSvcCommands | Where-Object { $_ -like "$wordToComplete*" }
+      if ($tokens.Count -ge 3) {
+        if ($sub -eq 'endpoint' -and $tokens.Count -ge 4) {
+          $svcName = $tokens[3]
+          if ($wordToComplete -eq $svcName) {
+            Get-NucleusServiceCompletionItemList -WordToComplete $wordToComplete
+          } else {
+            Get-NucleusEndpointCompletionItemList -ServiceName $svcName -WordToComplete $wordToComplete
+          }
+        } elseif ($nucleusSvcCommands -contains $sub) {
+          Get-NucleusServiceCompletionItemList -WordToComplete $wordToComplete
+        }
+      }
+      $nucleusSvcFlags | Where-Object { $_ -like "$wordToComplete*" }
+    }
+    'config' {
+      $nucleusConfigCommands | Where-Object { $_ -like "$wordToComplete*" }
+      if ($tokens.Count -ge 3 -and $sub -in @('get', 'set')) {
+        Get-NucleusConfigKeyCompletionItemList -WordToComplete $wordToComplete
+      }
+      $nucleusConfigFlags | Where-Object { $_ -like "$wordToComplete*" }
+    }
+    'gc' {
+      $nucleusGcCommands | Where-Object { $_ -like "$wordToComplete*" }
+      $nucleusGcFlags | Where-Object { $_ -like "$wordToComplete*" }
+    }
+    'logs' {
+      $nucleusLogsCommands | Where-Object { $_ -like "$wordToComplete*" }
+      if ($tokens.Count -ge 3) {
+        if ($prev -eq '--log' -or $sub -in @('append', 'show', 'tail')) {
+          Get-NucleusLogNameCompletionItemList -WordToComplete $wordToComplete
+        }
+      } elseif ($wordToComplete -and $wordToComplete -notlike '-*') {
+        Get-NucleusLogNameCompletionItemList -WordToComplete $wordToComplete
+      }
+      $nucleusLogsFlags | Where-Object { $_ -like "$wordToComplete*" }
+    }
+    'packages' {
+      $nucleusPackagesCommands | Where-Object { $_ -like "$wordToComplete*" }
+      $nucleusPackagesFlags | Where-Object { $_ -like "$wordToComplete*" }
+    }
+    'cloud' {
+      $nucleusCloudCommands | Where-Object { $_ -like "$wordToComplete*" }
+      if ($prev -eq '--replica-id') {
+        Get-NucleusReplicaCompletionItemList -WordToComplete $wordToComplete
+      }
+      $nucleusCloudFlags | Where-Object { $_ -like "$wordToComplete*" }
+    }
+    'update' {
+      $nucleusUpdateCommands | Where-Object { $_ -like "$wordToComplete*" }
+      if ($prev -eq '--sections') {
+        Get-NucleusSectionCompletionItemList -WordToComplete $wordToComplete
+      }
+      $nucleusUpdateFlags | Where-Object { $_ -like "$wordToComplete*" }
+    }
+    'check' {
+      $nucleusCheckCommands | Where-Object { $_ -like "$wordToComplete*" }
+      if ($prev -eq '--only-steps' -or $prev -eq '--verbose') {
+        Get-NucleusStepCompletionItemList -Subcommand 'check' -WordToComplete $wordToComplete
+      }
+      $nucleusCheckFlags | Where-Object { $_ -like "$wordToComplete*" }
+    }
+    'ai' {
+      if ($IsWindows) {
+        $nucleusAiFlags | Where-Object { $_ -like "$wordToComplete*" }
+        if ($prev -in @('--profile', '--ai-profile', '--ollama-profile')) {
+          Get-NucleusAiProfileCompletionItemList -WordToComplete $wordToComplete
+        }
+      } else {
+        @('--help', 'sync', 'list', 'status', 'endpoint', 'config') |
+          Where-Object { $_ -like "$wordToComplete*" }
+        if ($prev -in @('--profile', '--ai-profile', '--ollama-profile')) {
+          Get-NucleusAiProfileCompletionItemList -WordToComplete $wordToComplete
+        }
+        $nucleusAiFlags | Where-Object { $_ -like "$wordToComplete*" }
+      }
+    }
+    'bootstrap' {
+      $nucleusBootstrapFlags | Where-Object { $_ -like "$wordToComplete*" }
+    }
+    'vm' {
+      $nucleusVmCommands | Where-Object { $_ -like "$wordToComplete*" }
+      if ($tokens.Count -ge 3) {
+        if ($sub -eq 'setup') {
+          $nucleusVmSetupFlags | Where-Object { $_ -like "$wordToComplete*" }
+        }
+        if ($sub -in @('sync', 'build-system', 'status', 'start', 'stop', 'upgrade', 'reset', 'android-config', 'inject', 'resize')) {
+          Get-NucleusVmIdCompletionItemList -WordToComplete $wordToComplete
+        }
+      }
+      $nucleusVmFlags | Where-Object { $_ -like "$wordToComplete*" }
+    }
+    'apply' {
+      $nucleusApplyFlags | Where-Object { $_ -like "$wordToComplete*" }
+    }
+    'utils' {
+      $second = if ($tokens.Count -ge 4) { $tokens[3] } else { '' }
+      if ($sub -eq 'harness' -and ($tokens.Count -le 4 -or $wordToComplete -eq $second)) {
+        $nucleusHarnessCommands | Where-Object { $_ -like "$wordToComplete*" }
+        return
+      }
+      $nucleusUtilsCommands | Where-Object { $_ -like "$wordToComplete*" }
+      $nucleusUtilsFlags | Where-Object { $_ -like "$wordToComplete*" }
+    }
+    'test' {
+      if ($prev -eq '--only-steps' -or $prev -eq '--verbose') {
+        Get-NucleusStepCompletionItemList -Subcommand 'test' -WordToComplete $wordToComplete
+      }
+      $nucleusTestFlags | Where-Object { $_ -like "$wordToComplete*" }
+    }
+    default {
+      if ($tokens.Count -le 1 -or ($tokens.Count -eq 2 -and $wordToComplete -eq $tokens[1])) {
+        $nucleusCommands | Where-Object { $_ -like "$wordToComplete*" }
+      }
+    }
   }
-  $nucleusUtilsCommands | Where-Object { $_ -like "$wordToComplete*" }
-  $nucleusUtilsFlags | Where-Object { $_ -like "$wordToComplete*" }
-}
-
-Register-ArgumentCompleter -CommandName nucleus-test -ScriptBlock {
-  param($commandName, $parameterName, $wordToComplete, $commandAst, $fakeBoundParameters)
-  $null = $commandName, $parameterName, $fakeBoundParameters  # check-suppress:suppression_doc: completer callback params are signature-required but unused
-  $prev = ''
-  if ($commandAst.CommandElements.Count -ge 1) { $prev = [string]$commandAst.CommandElements[$commandAst.CommandElements.Count - 1].Extent.Text }
-  if ($prev -eq '--only-steps' -or $prev -eq '--verbose') {
-    Get-NucleusStepCompletionItemList -CommandName 'nucleus-test' -WordToComplete $wordToComplete
-  }
-  $nucleusTestFlags | Where-Object { $_ -like "$wordToComplete*" }
 }
