@@ -176,7 +176,7 @@ def test_posix_test_hook_hands_nix_the_merged_config(
     monkeypatch.setenv("NIX_CONFIG", "min-free = 0\nmax-free = 0")
     assert hook.run_test([], _HOOK_PATH.parent.parent) == 0
     cmd, env = captured[-1]
-    assert list(cmd) == ["nix", "run", "./src#test"]
+    assert list(cmd) == ["nix", "run", "./src#nucleus", "--", "test"]
     assert env is not None
     assert env["NIX_CONFIG"] == f"min-free = 0\nmax-free = 0\n{_REQUIRED_CONFIG}"
 

@@ -81,13 +81,13 @@ def sync_redis_service(repo_root: Path, program_data: Path, *, enabled: bool) ->
     admin = _secret(
         secrets_dir / "env_redis_password",
         "Redis default user password secret not found at "
-        f"{secrets_dir / 'env_redis_password'}; ensure nucleus-apply has materialised "
+        f"{secrets_dir / 'env_redis_password'}; ensure nucleus apply has materialised "
         "system.yml secrets.",
     )
     scoped = _secret(
         secrets_dir / "env_redis_user_litellm_password",
         "Redis LiteLLM ACL secret not found at "
-        f"{secrets_dir / 'env_redis_user_litellm_password'}; ensure nucleus-apply has "
+        f"{secrets_dir / 'env_redis_user_litellm_password'}; ensure nucleus apply has "
         "materialised system.yml secrets.",
     )
     acl = root / "users.acl"

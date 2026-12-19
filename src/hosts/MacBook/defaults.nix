@@ -94,7 +94,7 @@ in
         # TISIsRomanSwitchEnabled() follows TISRomanSwitchState only (measured:
         # value 1 => enabled 1, value 0 => enabled 0, regardless of that old key).
         # Activation hot-applies it for the console session through
-        # `nucleus-macos configure_caps_lock` because running processes cache the
+        # `nucleus apply internal macos configure_caps_lock` because running processes cache the
         # state.
         TISRomanSwitchState = 0;
       };

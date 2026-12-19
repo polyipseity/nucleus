@@ -469,7 +469,7 @@ def test_litellm_reports_the_wrong_value_count(
 def test_replica_sync_prefers_the_installed_command(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A resolvable ``nucleus-cloud`` wins, and its status becomes the task's."""
+    """A resolvable ``nucleus`` wins, and its status becomes the task's."""
     launched: list[tuple[str, ...]] = []
 
     def run(argv: Sequence[str], **options: object) -> process.Completed:
@@ -479,11 +479,11 @@ def test_replica_sync_prefers_the_installed_command(
 
     monkeypatch.setattr(process, "run", run)
     monkeypatch.setattr(
-        script_entries.shutil, "which", lambda _name: "C:\\bin\\nucleus-cloud.exe"
+        script_entries.shutil, "which", lambda _name: "C:\\bin\\nucleus.exe"
     )
     status = script_entries.replica_sync_task_action_main(())
     assert status == 4
-    assert launched == [("nucleus-cloud", "sync")]
+    assert launched == [("nucleus", "cloud", "sync")]
 
 
 def test_replica_sync_falls_back_to_the_module(monkeypatch: pytest.MonkeyPatch) -> None:

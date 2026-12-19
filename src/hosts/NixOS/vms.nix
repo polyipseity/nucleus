@@ -1,6 +1,6 @@
 # NixOS/vms.nix - KVM/libvirt virtual machine infrastructure for the NixOS host.
 # Guests are declared in src/modules/vms/VMs.json and provisioned by
-# scripts/vm.sh (`nucleus-vm setup`).  Disk images live under
+# scripts/vm.sh (`nucleus vm setup`).  Disk images live under
 # ~/virtual machines/{data,src}/ in QCOW2, which copies to UTM (macOS) and QEMU
 # (Windows) without conversion; the tree is local-only and excluded from cloud
 # sync.  VirtioFS (virtiofsd) shares ~/dev with Linux guests, mounted at

@@ -132,7 +132,7 @@ def test_blocked_record_beats_revival(
 def test_not_loaded_record_is_not_started(
     store: Path, adapters: dict[str, _Adapter]
 ) -> None:
-    """Rule 4b: only nucleus-apply re-arms a not-loaded record."""
+    """Rule 4b: only nucleus apply re-arms a not-loaded record."""
     adapter = adapters["adapter"]
     adapter.live_answer = False
     health_records.initialize("redis")

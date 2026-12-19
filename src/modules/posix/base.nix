@@ -64,7 +64,7 @@ in
 
       # Writable symlink into the repo tree, with a same-folder .bak for any
       # system-owned original replaced the first time.
-      # check-suppress:config-method: method 1 (writable symlink) -- symlink; runs as root via nucleus-apply.
+      # check-suppress:config-method: method 1 (writable symlink) -- symlink; runs as root via nucleus apply.
       system.activationScripts.gitconfig = lib.mkAfter gitconfigActivation;
 
       nix.gc = {

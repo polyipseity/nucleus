@@ -62,7 +62,7 @@ def test_an_unknown_action_is_refused(capsys):
 def test_help_answers_the_usage_text(capsys):
     """``-h`` prints the usage and exits zero without touching the host."""
     assert entry.main(_invocation("-h")) == 0
-    assert "Usage: nucleus-apply" in capsys.readouterr().out
+    assert "Usage: nucleus apply" in capsys.readouterr().out
 
 
 def test_a_value_flag_without_a_value_is_refused():

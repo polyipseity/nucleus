@@ -104,7 +104,7 @@ def assert_tool_available(name: str, tool_type: str = "Command") -> None:
     # because the message already carries its own ``check: error:`` prefix.
     print(
         f"check: error: {name} is required but was not found. "
-        "Run bootstrap or nucleus-apply to install it."
+        "Run bootstrap or nucleus apply to install it."
     )
     raise SystemExit(1)
 

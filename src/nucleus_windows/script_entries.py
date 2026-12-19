@@ -77,11 +77,10 @@ _JOB_OBJECT_LIMITS_BYTES = 144
 """The offset of ``BasicLimitInformation.LimitFlags`` in that structure."""
 _JOB_OBJECT_LIMIT_FLAGS_OFFSET = 16
 
-"""The command the replica-sync action prefers when it is installed."""
-_REPLICA_COMMAND = "nucleus-cloud"
+"""The installed binary the replica-sync action prefers when it resolves."""
+_REPLICA_COMMAND = "nucleus"
 
-"""The checkout script the replica-sync action falls back to, below the repo root."""
-"""The command the fallback branch runs when ``nucleus-cloud`` does not resolve."""
+"""The command the checkout fallback runs when ``nucleus`` does not resolve."""
 _REPLICA_FALLBACK = ("-m", "nucleus_cloud", "sync")
 
 """The supervisor's parameters, in the order ``param()`` declared them."""
@@ -158,7 +157,7 @@ def camilladsp_heartbeat_run_main(argv: Sequence[str]) -> int:
     two files, because the house default is the ``stdout.log``/``stderr.log``
     shape and the capture setting never chooses a destination shape.
 
-    The heartbeat itself stays the ``nucleus-svc`` daemon behind the handover,
+    The heartbeat itself stays the ``nucleus svc`` daemon behind the handover,
     which is the command the original wrapper dot-sourced and invoked.
 
     The answer is 0 whatever the heartbeat exited with, since the original's
@@ -237,14 +236,14 @@ def replica_sync_task_action_main(argv: Sequence[str]) -> int:
     """Run the daily replica sync and answer the status the sync exited with.
 
     The action takes no arguments, so ``argv`` is ignored, as the original's
-    script block ignored the ones it was handed. ``nucleus-cloud`` wins when it
+    script block ignored the ones it was handed. ``nucleus cloud`` wins when it
     resolves; otherwise the ported module runs directly, which is the same
     command the wrapper resolves to. This is the one entry point that forwards
     its child's status, because the original ended with ``exit $LASTEXITCODE``.
     """
     del argv
     arguments = (
-        (_REPLICA_COMMAND, "sync")
+        (_REPLICA_COMMAND, "cloud", "sync")
         if _replica_command_available()
         else (_sys_executable(), *_REPLICA_FALLBACK)
     )
@@ -602,7 +601,7 @@ def _enrol_in_job(child: subprocess.Popen[bytes]) -> None:
 
 
 def _replica_command_available() -> bool:
-    """Return whether ``nucleus-cloud`` resolves, as ``Get-Command`` asked."""
+    """Return whether the installed ``nucleus`` binary resolves, as ``Get-Command`` asked."""
     return shutil.which(_REPLICA_COMMAND) is not None
 
 

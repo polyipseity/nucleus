@@ -121,7 +121,7 @@ let
   ];
 
   # Not an activation hook: a full scan of a large worktree would noticeably
-  # delay `nix run .#apply`.
+  # delay `nix run .#nucleus -- apply`.
 
   # Not an activation hook, same reason as the Spotlight markers: deleting
   # stale .DS_Store files takes noticeable time on a large checkout.

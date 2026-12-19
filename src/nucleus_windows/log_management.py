@@ -2,7 +2,7 @@
 
 Paths come from ``services.json`` ``$logging``, with the host key and platform
 read through :mod:`nucleus_windows.platform_registry` rather than re-read here.
-Rotation belongs to ``nucleus-logs``, so this module holds none of it.
+Rotation belongs to ``nucleus logs``, so this module holds none of it.
 
 Quirks kept on purpose: an override that is merely blank still wins, because the
 original tested the variable's truthiness; only the USER template expands a
@@ -85,7 +85,7 @@ _HOURS = re.compile(r"^(\d+)h$")
 
 """The names rotation writes an archive as.
 
-WHY the original's pattern: ``nucleus-logs`` rotation writes ``name.N.log`` and
+WHY the original's pattern: ``nucleus logs`` rotation writes ``name.N.log`` and
 ``name.N.log.gz``, plus a bare compressed ``name.log.gz``.
 """
 _EXPIRY = re.compile(r"(\.\d+\.log(\.gz)?$|\.log\.gz$)")

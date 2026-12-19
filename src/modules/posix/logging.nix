@@ -56,7 +56,7 @@ in
       expiry = mkOption {
         type = types.str;
         default = "7d";
-        description = "Age at which rotated log archives are deleted. Independent of modules.gc.expiry by design, and read at runtime from NUCLEUS_LOG_EXPIRY by nucleus-logs and nucleus-gc, which fall back to 7d.";
+        description = "Age at which rotated log archives are deleted. Independent of modules.gc.expiry by design, and read at runtime from NUCLEUS_LOG_EXPIRY by nucleus logs and nucleus gc, which fall back to 7d.";
       };
     };
 

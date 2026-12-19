@@ -6,7 +6,7 @@ fields are shared policy, so this module states them once for Windows.
 
 The rule order is load-bearing, not illustrative. Rule 2 must precede Rule 4,
 because a block is never auto-cleared and only a reboot or an explicit
-``nucleus-apply`` re-arm clears one:
+``nucleus apply`` re-arm clears one:
 
 1. user-disabled, or not registered: report once, do nothing
 2. blocked record: report once, do nothing

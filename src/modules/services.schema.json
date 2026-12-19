@@ -21,7 +21,7 @@
         "description": "Shared policy data for the service, consumed by the CLI tooling from a single definition. Contains no failure-classification tokens and no user-facing text: restart cadence and revival belong to the platform manager on every host.",
         "properties": {
           "mountAttachTimeoutSeconds": {
-            "description": "Seconds nucleus-svc waits for a cloud mount volume to attach after an agent start or restart. A timeout, not an interval and not a retry count.",
+            "description": "Seconds nucleus svc waits for a cloud mount volume to attach after an agent start or restart. A timeout, not an interval and not a retry count.",
             "type": "integer",
             "minimum": 1
           }
@@ -568,7 +568,7 @@
       "type": "object"
     }
   },
-  "description": "Registry of manageable services for nucleus-svc across macOS, NixOS, and Windows",
+  "description": "Registry of manageable services for nucleus svc across macOS, NixOS, and Windows",
   "title": "nucleus service registry",
   "type": "object"
 }

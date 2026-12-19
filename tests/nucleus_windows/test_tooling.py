@@ -17,7 +17,7 @@ _CACHE = "C:\\Users\\admin\\AppData\\Local\\Mozilla\\sccache"
 """The missing-tool line the original wrote before exiting with status 1."""
 _MISSING = (
     "check: error: {name} is required but was not found. "
-    "Run bootstrap or nucleus-apply to install it.\n"
+    "Run bootstrap or nucleus apply to install it.\n"
 )
 
 

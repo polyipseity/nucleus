@@ -8,7 +8,7 @@
 Runs the ``check`` command from ``src/nucleus_check`` through the same dispatch
 body the app shim uses, and the test suite through the same body for
 ``nucleus_test`` on Windows, where no Nix is available, and through
-``nix run ./src#test`` everywhere else, where the store carries the tools.
+``nix run ./src#nucleus -- test`` everywhere else, where the store carries the tools.
 """
 
 import argparse
@@ -120,7 +120,7 @@ def run_check(files: list[str], repo_root: Path, scoped: bool = False) -> int:
 def run_test(files: list[str], repo_root: Path) -> int:
     """Run the test suite.
 
-    On POSIX, delegates to ``nix run ./src#test``.  On Windows, runs the ported
+    On POSIX, delegates to ``nix run ./src#nucleus -- test``.  On Windows, runs the ported
     ``nucleus_test`` command through the same dispatch body the app shim and the
     Nix wrapper use, so the hook needs nothing beyond the interpreter it already
     runs under: a clean checkout can push before any dependency is installed.
@@ -141,7 +141,7 @@ def run_test(files: list[str], repo_root: Path) -> int:
         env["NIX_CONFIG"] = nix_config(env.get("NIX_CONFIG"))
         # Intentionally NOT passing --no-fail-fast: test defaults to fail-fast.
         # CI explicitly passes --no-fail-fast to accumulate all failures.
-        cmd = ["nix", "run", "./src#test"]
+        cmd = ["nix", "run", "./src#nucleus", "--", "test"]
         result = subprocess.run(cmd, env=env, cwd=repo_root, shell=False, check=False)
         if result.returncode != 0:
             print(

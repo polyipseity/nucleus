@@ -50,7 +50,7 @@ let
   # WHY: text reads, not behavior. The hook budget has no runtime surface to test
   # against; the ceiling is declared here and compared against every filter entry.
   hookCeiling = 3600;
-  # WHY no flattened PowerShell twin: nucleus-config is one Python module on
+  # WHY no flattened PowerShell twin: nucleus config is one Python module on
   # every host, so no second copy of its defaults exists to compare.
   flatConfigPy = flatten (read "/src/nucleus_config/defaults.py");
   flatContractPy = flatten (read "/src/nucleus_utils/harness/contract.py");
@@ -205,24 +205,24 @@ in
         builtins.match ".*\"harness-approval\": [{][ ]*\"sources\": [[]\"prompt\", \"hermes\"],[ ]*\"timeout-seconds\": [{][ ]*\"hermes\": 300,[ ]*\"prompt\": 600.*" flatConfigPy
         != null
       )
-      "nucleus-config DEFAULTS must ship harness-approval.sources=[\"prompt\",\"hermes\"] with hermes=300 and prompt=600 timeouts"
+      "nucleus config DEFAULTS must ship harness-approval.sources=[\"prompt\",\"hermes\"] with hermes=300 and prompt=600 timeouts"
     )
     (assert' (builtins.match ".*\"harness-drive\": [{][^}]*\"enable\": true.*" flatConfigPy != null)
-      "nucleus-config DEFAULTS must ship harness-drive.enable=true, so a finished turn is announced and remote driving keeps working"
+      "nucleus config DEFAULTS must ship harness-drive.enable=true, so a finished turn is announced and remote driving keeps working"
     )
     # --- Resolver default parity ---
     # WHY: the hook prints the contract bounds in every document, and the shipped
     # config declares the same numbers, so the two copies must not drift.
     (assert'
       (builtins.match ".*TIMEOUTS = [{]\"hermes\": 300, \"prompt\": 600[}].*" flatContractPy != null)
-      "the decision contract must report the same per-source timeouts nucleus-config ships, since the hook prints these bounds"
+      "the decision contract must report the same per-source timeouts nucleus config ships, since the hook prints these bounds"
     )
     (assert'
       (
         builtins.match ".*\"harness-approval\": [{][ ]*\"sources\": [[]\"prompt\", \"hermes\"],[ ]*\"timeout-seconds\": dict[(]TIMEOUTS[)].*" flatApprovalPy
         != null
       )
-      "request-approval's fallback must ship nucleus-config's source list and derive its timeouts from the contract, so a third copy of the numbers cannot appear"
+      "request-approval's fallback must ship nucleus config's source list and derive its timeouts from the contract, so a third copy of the numbers cannot appear"
     )
   ];
 

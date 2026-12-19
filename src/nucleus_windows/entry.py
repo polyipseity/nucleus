@@ -73,7 +73,7 @@ _SW_SHOWNORMAL = 1
 _INFINITE = 0xFFFFFFFF
 
 """The usage text ``-h`` and ``--help`` print."""
-_USAGE = """Usage: nucleus-apply [options]
+_USAGE = """Usage: nucleus apply [options]
 
 Options:
   --user <name>              configure this user; repeatable, defaults to the session user
@@ -123,7 +123,7 @@ _DRIVER = (
 
 """The message a cancelled or failed elevation prompt reports."""
 _CANCELLED = (
-    "User cancelled the elevation prompt (UAC). nucleus-apply requires elevation "
+    "User cancelled the elevation prompt (UAC). nucleus apply requires elevation "
     "for system configuration."
 )
 

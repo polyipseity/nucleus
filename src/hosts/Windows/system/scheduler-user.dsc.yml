@@ -42,7 +42,7 @@ resources:
     metadata:
       description: >-
         Discord Rich Presence tray app — starts discord-music-rpc at logon.
-        Config symlink is deployed by nucleus-apply.
+        Config symlink is deployed by nucleus apply.
     properties:
       resources:
         - name: discordRichPresenceTrayAppStartsResource
@@ -84,7 +84,7 @@ resources:
             Action: |
               $RepoRoot = $env:NUCLEUS_REPO_ROOT
               if (-not $RepoRoot) {
-                Write-Output "replica-sync: NUCLEUS_REPO_ROOT not set; run via nucleus-apply"
+                Write-Output "replica-sync: NUCLEUS_REPO_ROOT not set; run via nucleus apply"
                 exit 1
               }
               $Handover = Join-Path $RepoRoot "src\scripts\lib\python-handover.ps1"
