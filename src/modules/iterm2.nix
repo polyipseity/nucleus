@@ -53,7 +53,7 @@ lib.mkIf pkgs.stdenv.hostPlatform.isDarwin {
   # protectOutOfStoreSymlinks so the link gets hardened.
   # check-suppress:config-method: method 1 (writable symlink) -- repo changes take effect without rebuild.
   home.activation.seedIterm2DynamicProfiles = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-    "${nucleusApps.nucleus-utils}/bin/nucleus-utils" symlinks seed-writable \
+    "${nucleusApps.nucleus}/bin/nucleus" utils symlinks seed-writable \
       "${config.home.homeDirectory}/Library/Application Support/iTerm2/DynamicProfiles" \
       "${overlay.toRepoRelPath iterm2DynamicProfilesDir}" \
   '';

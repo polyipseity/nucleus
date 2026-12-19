@@ -41,7 +41,7 @@ in
       ProgramArguments = [
         "/bin/sh"
         "-c"
-        "exec ${nucleusApps.nucleus-svc}/bin/nucleus-svc daemon jellyfin '${jellyfinStateRoot}' '${config.nucleus.logging.systemLogDir}/jellyfin-app' '${pkgs.jellyfin}/bin/jellyfin'"
+        "exec ${nucleusApps.nucleus}/bin/nucleus svc daemon jellyfin '${jellyfinStateRoot}' '${config.nucleus.logging.systemLogDir}/jellyfin-app' '${pkgs.jellyfin}/bin/jellyfin'"
       ];
       KeepAlive = true;
       RunAtLoad = true;

@@ -13,7 +13,7 @@
   # managedSymlinkPaths in home.nix; this helper never calls protect/unprotect.
   deployWritableSymlink = name: repoRelPath: targetRelPath: {
     home.activation."seedSymlink_${name}" = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-      "${nucleusApps.nucleus-utils}/bin/nucleus-utils" symlinks seed-writable \
+      "${nucleusApps.nucleus}/bin/nucleus" utils symlinks seed-writable \
         "$HOME/${targetRelPath}" \
         "${repoRelPath}" \
     '';

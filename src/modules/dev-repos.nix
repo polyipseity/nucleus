@@ -108,7 +108,7 @@ in
           "writeBoundary"
         ]
         ''
-          "${nucleusApps.nucleus-utils}/bin/nucleus-utils" dev-repos provision \
+          "${nucleusApps.nucleus}/bin/nucleus" utils dev-repos provision \
             "${currentUserHome}" \
             "${pkgs.git}/bin/git" \
             "${sshClient}" \

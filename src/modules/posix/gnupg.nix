@@ -27,7 +27,7 @@ lib.mkIf
     # allow-loopback-pinentry is unset, breaking non-interactive signing.
     # Fragment from src/modules/posix/gnupg.nix
     system.activationScripts.postActivation.text = lib.mkAfter ''
-      "${nucleusApps.nucleus-utils}/bin/nucleus-utils" secrets configure-gpg-agent \
+      "${nucleusApps.nucleus}/bin/nucleus" utils secrets configure-gpg-agent \
         --pinentry "${pkgs.pinentry_mac}/bin/pinentry-mac"
     '';
   }

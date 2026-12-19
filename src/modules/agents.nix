@@ -91,13 +91,13 @@ in
   };
 
   home.activation.unprotectOpencodeSymlinks = lib.hm.dag.entryBefore [ "linkGeneration" ] ''
-    "${nucleusApps.nucleus-utils}/bin/nucleus-utils" symlinks unprotect "agents.nix" "$HOME/.config/opencode/agents"
-    "${nucleusApps.nucleus-utils}/bin/nucleus-utils" symlinks unprotect "agents.nix" "$HOME/.config/opencode/commands"
+    "${nucleusApps.nucleus}/bin/nucleus" utils symlinks unprotect "agents.nix" "$HOME/.config/opencode/agents"
+    "${nucleusApps.nucleus}/bin/nucleus" utils symlinks unprotect "agents.nix" "$HOME/.config/opencode/commands"
   '';
 
   home.activation.protectOpencodeSymlinks = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-    "${nucleusApps.nucleus-utils}/bin/nucleus-utils" symlinks protect "agents.nix" "$HOME/.config/opencode/agents"
-    "${nucleusApps.nucleus-utils}/bin/nucleus-utils" symlinks protect "agents.nix" "$HOME/.config/opencode/commands"
+    "${nucleusApps.nucleus}/bin/nucleus" utils symlinks protect "agents.nix" "$HOME/.config/opencode/agents"
+    "${nucleusApps.nucleus}/bin/nucleus" utils symlinks protect "agents.nix" "$HOME/.config/opencode/commands"
   '';
 
   # check-suppress:config-method: method 4 (activation script manages whole-directory symlinks) -- the agents/
@@ -110,12 +110,12 @@ in
     # `tui.js`); seed the directory into both global plugin locations so config
     # and auto-discovery can find it.
     seedOpencodeNotifyPlugin = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-      "${nucleusApps.nucleus-utils}/bin/nucleus-utils" symlinks seed-writable \
+      "${nucleusApps.nucleus}/bin/nucleus" utils symlinks seed-writable \
         "$HOME/.opencode/plugins/harness-notify" \
         "${overlay.toRepoRelPath (overlay.selectFile "opencode" "plugins/harness-notify")}" \
         "${hostName}"
       mkdir -p "$HOME/.config/opencode/plugins"
-      "${nucleusApps.nucleus-utils}/bin/nucleus-utils" symlinks seed-writable \
+      "${nucleusApps.nucleus}/bin/nucleus" utils symlinks seed-writable \
         "$HOME/.config/opencode/plugins/harness-notify" \
         "${overlay.toRepoRelPath (overlay.selectFile "opencode" "plugins/harness-notify")}" \
         "${hostName}"
@@ -123,12 +123,12 @@ in
 
     # Method-1 writable symlink for the prompt-tools v2 TUI plugin directory.
     seedOpencodePromptToolsPlugin = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-      "${nucleusApps.nucleus-utils}/bin/nucleus-utils" symlinks seed-writable \
+      "${nucleusApps.nucleus}/bin/nucleus" utils symlinks seed-writable \
         "$HOME/.opencode/plugins/prompt-tools" \
         "${overlay.toRepoRelPath (overlay.selectFile "opencode" "plugins/prompt-tools")}" \
         "${hostName}"
       mkdir -p "$HOME/.config/opencode/plugins"
-      "${nucleusApps.nucleus-utils}/bin/nucleus-utils" symlinks seed-writable \
+      "${nucleusApps.nucleus}/bin/nucleus" utils symlinks seed-writable \
         "$HOME/.config/opencode/plugins/prompt-tools" \
         "${overlay.toRepoRelPath (overlay.selectFile "opencode" "plugins/prompt-tools")}" \
         "${hostName}"
@@ -137,7 +137,7 @@ in
     # skills/ is excluded because installAgentSkills manages it, so fetched
     # ClawHub downloads land in a real, untracked directory.
     symlinkAgentConfig = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-      "${nucleusApps.nucleus-utils}/bin/nucleus-utils" agents sync-config \
+      "${nucleusApps.nucleus}/bin/nucleus" utils agents sync-config \
         "${repoRoot}" "${effectiveUsername}"
     '';
 
@@ -145,14 +145,14 @@ in
     # coexist with fetched real dirs and ClawHub writes never land in the tracked
     # repo tree. A name collision with a fetched skill fails fast.
     installAgentSkills = lib.hm.dag.entryAfter [ "symlinkAgentConfig" ] ''
-      "${nucleusApps.nucleus-utils}/bin/nucleus-utils" skills committed \
+      "${nucleusApps.nucleus}/bin/nucleus" utils skills committed \
         "${repoRoot}" "${effectiveUsername}"
     '';
 
     # The writing-lint skill needs corpora/cmudict under NLTK_DATA. The verb
     # unpacks the fetched archive and skips work on repeated applies.
     provisionNltkCorpus = lib.hm.dag.entryAfter [ "installAgentSkills" ] ''
-      "${nucleusApps.nucleus-utils}/bin/nucleus-utils" artifacts unpack-corpus \
+      "${nucleusApps.nucleus}/bin/nucleus" utils artifacts unpack-corpus \
         "${nltkDataDir}" \
         "${nltkCorpusArchive}"
     '';
@@ -162,7 +162,7 @@ in
     # Why after installAgentSkills: the extensions/ and pi-settings.json
     # entries come from symlinkAgentConfig, which runs earlier.
     symlinkPiAgentConfig = lib.hm.dag.entryAfter [ "installAgentSkills" ] ''
-      "${nucleusApps.nucleus-utils}/bin/nucleus-utils" agents sync-pi \
+      "${nucleusApps.nucleus}/bin/nucleus" utils agents sync-pi \
         "${repoRoot}"
     '';
 
@@ -175,7 +175,7 @@ in
     # Python interpreter nor make, so gyp's find-python step would abort the
     # whole activation.
     installBunPackages = lib.hm.dag.entryAfter [ "installAgentSkills" ] ''
-      "${nucleusApps.nucleus-packages}/bin/nucleus-packages install-bun-packages" \
+      "${nucleusApps.nucleus}/bin/nucleus" packages install-bun-packages \
         "${pkgs.jq}/bin/jq" \
         "${pkgs.bun}/bin/bun" \
         "${pkgs.gawk}/bin/awk" \
@@ -189,7 +189,7 @@ in
     # npm: install (npmCommand in src/users/default/pi/settings.json), so bun's
     # directory must be on the child PATH, not only callable by path.
     installPiPackages = lib.hm.dag.entryAfter [ "installBunPackages" ] ''
-      "${nucleusApps.nucleus-packages}/bin/nucleus-packages install-pi-packages" \
+      "${nucleusApps.nucleus}/bin/nucleus" packages install-pi-packages \
         "${pkgs.jq}/bin/jq" \
         "${pkgs.pi-coding-agent}/bin/pi" \
         "${pkgs.gawk}/bin/awk" \
@@ -201,7 +201,7 @@ in
     # Only tools absent from nixpkgs, cargo-binstall, and bun are managed here
     # (install preference: nixpkgs > cargo binstall > cargo > bun > uv).
     installUvTools = lib.hm.dag.entryAfter [ "installBunPackages" ] ''
-      "${nucleusApps.nucleus-packages}/bin/nucleus-packages install-uv-tools" \
+      "${nucleusApps.nucleus}/bin/nucleus" packages install-uv-tools \
         "${pkgs.uv}/bin/uv" \
         "${pkgs.gawk}/bin/awk" \
         "${pkgs.gnugrep}/bin/grep" \
@@ -212,7 +212,7 @@ in
     # rustup default is none so rust-toolchain.toml stays authoritative.
     # Why after linkGeneration: must run before installCargoBinstallPackages.
     initRustup = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-      "${nucleusApps.nucleus-packages}/bin/nucleus-packages init-rustup" \
+      "${nucleusApps.nucleus}/bin/nucleus" packages init-rustup \
         "${pkgs.rustup}/bin/rustup" \
         "${pkgs.jq}/bin/jq"
     '';
@@ -224,7 +224,7 @@ in
     # compilation fallback. Unified with Windows Invoke-RustupSetup and
     # Invoke-CargoBinstallSetup.
     installCargoBinstallPackages = lib.hm.dag.entryAfter [ "initRustup" ] ''
-      "${nucleusApps.nucleus-packages}/bin/nucleus-packages install-cargo-binstall-packages" \
+      "${nucleusApps.nucleus}/bin/nucleus" packages install-cargo-binstall-packages \
         "${pkgs.jq}/bin/jq" \
         "${pkgs.gawk}/bin/awk" \
         '${builtins.toJSON (desiredFor "cargo-binstall")}' \
@@ -237,7 +237,7 @@ in
     # additive, so a missing skill is not a failed system state.
     syncClawhubSkills = lib.hm.dag.entryAfter [ "installBunPackages" ] ''
       PATH="${managedPaths.toShellPrependGuard}$PATH${managedPaths.toShellAppendGuard}" \
-        "${nucleusApps.nucleus-utils}/bin/nucleus-utils" skills clawhub \
+        "${nucleusApps.nucleus}/bin/nucleus" utils skills clawhub \
           "${repoRoot}" "${effectiveUsername}"
     '';
 
@@ -245,7 +245,7 @@ in
     # activation only creates the symlink. A missing plugin is not a failed
     # system state.
     symlinkSuperpowersPlugin = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-      "${nucleusApps.nucleus-utils}/bin/nucleus-utils" agents link-superpowers \
+      "${nucleusApps.nucleus}/bin/nucleus" utils agents link-superpowers \
         "${superpowersSrc}"
     '';
 
@@ -254,7 +254,7 @@ in
     symlinkSuperpowersSkills =
       lib.hm.dag.entryAfter [ "installAgentSkills" "symlinkSuperpowersPlugin" ]
         ''
-          "${nucleusApps.nucleus-utils}/bin/nucleus-utils" skills committed \
+          "${nucleusApps.nucleus}/bin/nucleus" utils skills committed \
             "${repoRoot}" "${effectiveUsername}" \
             "${superpowersSrc}/skills"
         '';
@@ -263,7 +263,7 @@ in
     symlinkSuperpowersForOpencode =
       lib.hm.dag.entryAfter [ "linkGeneration" "symlinkSuperpowersPlugin" ]
         ''
-          "${nucleusApps.nucleus-utils}/bin/nucleus-utils" agents link-superpowers-opencode
+          "${nucleusApps.nucleus}/bin/nucleus" utils agents link-superpowers-opencode
         '';
 
     # WHY: a harness whose install is disabled has no config directory, so the
@@ -277,7 +277,7 @@ in
           "seedClaudeSettings"
         ]
         ''
-          "${nucleusApps.nucleus-utils}/bin/nucleus-utils" harness provision-models \
+          "${nucleusApps.nucleus}/bin/nucleus" utils harness provision-models \
             "${repoRoot}" \
             "${hostName}" \
             "${config.home.homeDirectory}" \
@@ -289,7 +289,7 @@ in
     # no dependencies the provisioner no-ops; when it does, the committed
     # rv.lock makes the sync deterministic.
     provisionRvPackages = lib.hm.dag.entryAfter [ "provisionHarnessModels" ] ''
-      "${nucleusApps.nucleus-packages}/bin/nucleus-packages" sync-rv \
+      "${nucleusApps.nucleus}/bin/nucleus" packages sync-rv \
         "${repoRoot}"
     '';
 
@@ -302,7 +302,7 @@ in
     waitForLitellmMasterKey =
       lib.hm.dag.entryBetween [ "provisionHarnessModels" ] [ "setupLaunchAgents" "sops-nix" ]
         ''
-          "${nucleusApps.nucleus-utils}/bin/nucleus-utils" secrets wait-for-sops \
+          "${nucleusApps.nucleus}/bin/nucleus" utils secrets wait-for-sops \
             ${lib.escapeShellArg litellmMasterKeyPath}
         '';
 

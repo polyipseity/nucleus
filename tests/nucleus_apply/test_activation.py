@@ -91,7 +91,7 @@ _NIXOS_TRAMPOLINES = (
 def _trampoline(hook: str) -> re.Pattern[str]:
     """Return the regex for the trampoline command ``hook`` must carry."""
     return re.compile(
-        r'"\$\{nucleusApps\.nucleus-apply\}/bin/nucleus-apply" '
+        r'"\$\{nucleusApps\.nucleus\}/bin/nucleus" apply '
         r"internal " + re.escape(hook) + r' "\$\{pathsJsonFile\}"'
     )
 

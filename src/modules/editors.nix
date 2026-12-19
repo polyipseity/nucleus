@@ -239,7 +239,7 @@ in
     #   - Real file or directory at target path → fail; fix manually and re-apply.
     #   - Absent → create symlink (parent dirs created as needed).
     symlinkVscodeConfig = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-      "${nucleusApps.nucleus-utils}/bin/nucleus-utils" editors sync-vscode \
+      "${nucleusApps.nucleus}/bin/nucleus" utils editors sync-vscode \
         --repo-root "${repoRoot}" \
         --user "${effectiveUsername}" \
         --stable-base "${stableBaseDir}" \
@@ -251,13 +251,13 @@ in
     # VS Code writes extensions.json at startup, so the directory stays real and
     # writable; a whole-directory store symlink would give EACCES.
     symlinkVscodeExtensions = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-      "${nucleusApps.nucleus-utils}/bin/nucleus-utils" editors sync-vscode-extensions \
+      "${nucleusApps.nucleus}/bin/nucleus" utils editors sync-vscode-extensions \
         --extension-store "${extensionStore}"
     '';
 
     # Same store and directory policy as the VS Code bridge.
     symlinkCursorExtensions = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-      "${nucleusApps.nucleus-utils}/bin/nucleus-utils" editors sync-cursor-extensions \
+      "${nucleusApps.nucleus}/bin/nucleus" utils editors sync-cursor-extensions \
         --extension-store "${extensionStore}"
     '';
 

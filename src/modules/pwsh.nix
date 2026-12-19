@@ -117,7 +117,7 @@ in
   # hardened; the writable/immutable decision is owned by managedSymlinkPaths.
   # check-suppress:config-method: method 1 (writable symlink) -- repo changes take effect without rebuild.
   home.activation.seedPwshPsscriptanalyzerSettings = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-    "${nucleusApps.nucleus-utils}/bin/nucleus-utils" symlinks seed-writable \
+    "${nucleusApps.nucleus}/bin/nucleus" utils symlinks seed-writable \
       "${config.home.homeDirectory}/.config/powershell/PSScriptAnalyzerSettings.psd1" \
       "${overlay.toRepoRelPath (overlay.selectFile "pwsh" "PSScriptAnalyzerSettings.psd1")}" \
   '';
@@ -125,7 +125,7 @@ in
   # Stays imperative: the suite resets module state between runs for isolation
   # and a store path is read-only.
   home.activation.installPwshPester = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-    "${nucleusApps.nucleus-packages}/bin/nucleus-packages install-pwsh-module" \
+    "${nucleusApps.nucleus}/bin/nucleus" packages install-pwsh-module \
       "${pkgs.powershell}/bin/pwsh" \
       "Pester" \
       "${pwshPesterVersion}" \
@@ -134,7 +134,7 @@ in
 
   # Needed by Invoke-ScriptAnalyzer in src/nucleus/core/pssa.py.
   home.activation.installPwshScriptAnalyzer = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-    "${nucleusApps.nucleus-packages}/bin/nucleus-packages install-pwsh-module" \
+    "${nucleusApps.nucleus}/bin/nucleus" packages install-pwsh-module \
       "${pkgs.powershell}/bin/pwsh" \
       "PSScriptAnalyzer" \
       "${pwshAnalyzerVersion}" \
@@ -143,7 +143,7 @@ in
 
   # Needed by the DSC validation phase in src/nucleus_check/checks/schema_validation.py.
   home.activation.installPwshYaml = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-    "${nucleusApps.nucleus-packages}/bin/nucleus-packages install-pwsh-module" \
+    "${nucleusApps.nucleus}/bin/nucleus" packages install-pwsh-module \
       "${pkgs.powershell}/bin/pwsh" \
       "powershell-yaml" \
       "${pwshYamlVersion}" \

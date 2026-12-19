@@ -306,7 +306,7 @@ def test_restore_gate_extracts_from_module(tmp_path: Path) -> None:
     _extract_restore_gate(gate)
     text = gate.read_text(encoding="utf-8")
     assert text.startswith("# hermes-restore-shell-begin"), text[:40]
-    assert '"$utils_command" hermes-restore' in text, text
+    assert '"$nucleus_command" utils hermes-restore' in text, text
 
 
 def test_prepare_guard_extracts_from_module(tmp_path: Path) -> None:

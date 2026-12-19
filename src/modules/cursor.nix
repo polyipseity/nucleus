@@ -36,7 +36,7 @@ in
           "installAgentSkills"
         ]
         ''
-          "${nucleusApps.nucleus-utils}/bin/nucleus-utils" editors sync-cursor \
+          "${nucleusApps.nucleus}/bin/nucleus" utils editors sync-cursor \
             --repo-root "${repoRoot}" \
             --user "${effectiveUsername}"
         '';

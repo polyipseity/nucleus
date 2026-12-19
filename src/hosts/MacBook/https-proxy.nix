@@ -70,7 +70,7 @@ in
       ProgramArguments = [
         "/bin/sh"
         "-c"
-        "exec ${nucleusApps.nucleus-svc}/bin/nucleus-svc daemon caddy '${caddyfile}'"
+        "exec ${nucleusApps.nucleus}/bin/nucleus svc daemon caddy '${caddyfile}'"
       ];
       KeepAlive = true;
       RunAtLoad = true;

@@ -92,9 +92,7 @@ _FLAGS: tuple[Flag, ...] = (
     Flag("--hm-generations-keep", None, True, "Home Manager generations to keep", ()),
     Flag("--journald-gc", None, False, "Control journald log vacuum", ()),
     Flag("--json", None, False, "Machine-readable JSON output", ()),
-    Flag(
-        "--list-logs", None, False, "Print known nucleus-logs names, one per line", ()
-    ),
+    Flag("--list-logs", None, False, "Print known log names, one per line", ()),
     Flag(
         "--list-replicas", None, False, "Print configured replica ids, one per line", ()
     ),

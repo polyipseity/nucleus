@@ -11,7 +11,7 @@
   ...
 }:
 let
-  nucleusSvcWatchdog = "${nucleusApps.nucleus-service-watchdog}/bin/nucleus-service-watchdog";
+  nucleusSvcWatchdog = "${nucleusApps.nucleus}/bin/nucleus svc daemon watchdog";
   # launchd-rooted daemons cannot read an iCloud Drive path, even through the
   # ~/dev/nucleus symlink, so services.json is bundled into the store.
   servicesJson = import ../../modules/lib/services-json-path.nix { };

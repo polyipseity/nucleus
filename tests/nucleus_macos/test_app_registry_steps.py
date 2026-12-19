@@ -42,7 +42,7 @@ def test_the_macbook_activation_calls_the_app_autostart_step(
         encoding="utf-8"
     )
     assert re.search(
-        r'^[ \t]*"\$\{nucleusApps\.nucleus-apply\}/bin/nucleus-apply" '
+        r'^[ \t]*"\$\{nucleusApps\.nucleus\}/bin/nucleus" apply '
         r'internal postActivation "\$\{pathsJsonFile\}"$',
         activation,
         re.MULTILINE,

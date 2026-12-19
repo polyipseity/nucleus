@@ -70,7 +70,7 @@ let
   # nucleus_macos.daemonize_linux_builder, and the cycle it describes (daemon ->
   # create-builder -> nixos-vm -> linux-builder) resumes inside that step, which
   # resolves create-builder from /nix/store at runtime.
-  linuxBuilderCommand = "${nucleusApps.nucleus-macos}/bin/nucleus-macos daemonize_linux_builder";
+  linuxBuilderCommand = "${nucleusApps.nucleus}/bin/nucleus apply internal macos daemonize_linux_builder";
 in
 {
   # WHY this works with Determinate Nix: nix-darwin writes /etc/nix/machines
@@ -121,7 +121,7 @@ in
   '';
 
   # Disabled by default to save ~500 MiB RAM. Start and stop it with
-  # nucleus-svc; nucleus-apply and nucleus-vm do it as needed.
+  # nucleus svc; nucleus apply and nucleus vm do it as needed.
   launchd.daemons.linux-builder = {
     serviceConfig = {
       # macOS 26+ SIP blocks unsigned Nix store binaries for system daemons

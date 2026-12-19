@@ -30,7 +30,7 @@ in
   # without reactivation. Windows uses Deploy-WritableSymlink, same method.
   # check-suppress:config-method: method 1 (writable symlink) -- repo changes take effect without rebuild.
   home.activation.seedStarshipConfig = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-    "${nucleusApps.nucleus-utils}/bin/nucleus-utils" symlinks seed-writable \
+    "${nucleusApps.nucleus}/bin/nucleus" utils symlinks seed-writable \
       "${config.home.homeDirectory}/.config/starship.toml" \
       "${overlay.toRepoRelPath starshipConfigFile}"
   '';

@@ -52,7 +52,7 @@ in
 
   config = mkIf cfg.enable {
     home.activation.fetchWhisperModels = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-      "${nucleusApps.nucleus-utils}/bin/nucleus-utils" artifacts deploy-models \
+      "${nucleusApps.nucleus}/bin/nucleus" utils artifacts deploy-models \
         "${nucleusUserRoot}/models" \
         '${builtins.toJSON models}'
     '';

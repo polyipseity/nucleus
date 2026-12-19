@@ -78,7 +78,7 @@ in
   # not expand ${userHome} or ~.  The target comes from the home-manager profile
   # directory, so no username is hardcoded (matching useUserPackages = true).
   system.activationScripts.nixosLaunchNvim = lib.mkAfter ''
-    "${nucleusApps.nucleus-apply}/bin/nucleus-apply" internal nixosLaunchNvim "${pathsJsonFile}"
+    "${nucleusApps.nucleus}/bin/nucleus" apply internal nixosLaunchNvim "${pathsJsonFile}"
   '';
 
   # nixosNucleusRootSymlinks
@@ -89,7 +89,7 @@ in
   # root paths only.  All nucleus config lives in the USER root
   # (~/.local/share/nucleus), with no legacy config location.
   system.activationScripts.nixosNucleusRootSymlinks = lib.mkBefore ''
-    "${nucleusApps.nucleus-apply}/bin/nucleus-apply" internal nixosNucleusRootSymlinks "${pathsJsonFile}"
+    "${nucleusApps.nucleus}/bin/nucleus" apply internal nixosNucleusRootSymlinks "${pathsJsonFile}"
   '';
 
   # nixosEnsureLogDirs
@@ -101,7 +101,7 @@ in
   # /var/lib/nucleus/logs/) and StateDirectory creates under /var/lib/ but cannot
   # make nested paths like nucleus/logs/<subdir>.
   system.activationScripts.nixosEnsureLogDirs = lib.mkAfter ''
-    "${nucleusApps.nucleus-apply}/bin/nucleus-apply" internal nixosEnsureLogDirs "${pathsJsonFile}"
+    "${nucleusApps.nucleus}/bin/nucleus" apply internal nixosEnsureLogDirs "${pathsJsonFile}"
   '';
 
   # System-scope service watchdog for stuck nucleus services, internal 300s sleep
@@ -110,7 +110,7 @@ in
   systemd.services."nucleus-service-watchdog" = {
     description = "Nucleus service watchdog — restart stuck services";
     environment.NUCLEUS_SERVICES_JSON = "${servicesJson}";
-    script = "exec ${nucleusApps.nucleus-service-watchdog}/bin/nucleus-service-watchdog --scope system";
+    script = "exec ${nucleusApps.nucleus}/bin/nucleus svc daemon watchdog --scope system";
     serviceConfig = {
       Restart = "always";
       Type = "simple";
@@ -126,7 +126,7 @@ in
     serviceConfig = {
       Type = "simple";
       Restart = "always";
-      ExecStart = "${nucleusApps.nucleus-service-watchdog}/bin/nucleus-service-watchdog --scope user";
+      ExecStart = "${nucleusApps.nucleus}/bin/nucleus svc daemon watchdog --scope user";
     };
     wantedBy = [ "default.target" ];
   };
@@ -227,6 +227,6 @@ in
   # that fails to start should not block activation, but the warning surfaces it
   # for post-apply investigation.
   system.activationScripts.nixosVerifyNucleusServices = lib.mkAfter ''
-    "${nucleusApps.nucleus-apply}/bin/nucleus-apply" internal nixosVerifyNucleusServices "${pathsJsonFile}"
+    "${nucleusApps.nucleus}/bin/nucleus" apply internal nixosVerifyNucleusServices "${pathsJsonFile}"
   '';
 }

@@ -124,7 +124,7 @@ in
     );
 
     home.activation.ensureSymlinkTargets = lib.hm.dag.entryBefore [ "prepareSymlinks" ] ''
-      "${nucleusApps.nucleus-utils}/bin/nucleus-utils" symlinks ensure-link-parents \
+      "${nucleusApps.nucleus}/bin/nucleus" utils symlinks ensure-link-parents \
         "${managedSymlinkManifestPath}" \
         '${
           builtins.toJSON (
@@ -136,13 +136,13 @@ in
     '';
 
     home.activation.prepareSymlinks = lib.hm.dag.entryBefore [ "linkGeneration" ] ''
-      "${nucleusApps.nucleus-utils}/bin/nucleus-utils" symlinks provision \
+      "${nucleusApps.nucleus}/bin/nucleus" utils symlinks provision \
         "${managedSymlinkManifestPath}" \
         '${managedSymlinkManifestJson}'
     '';
 
     home.activation.finalizeSymlinks = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-      "${nucleusApps.nucleus-utils}/bin/nucleus-utils" symlinks finalize \
+      "${nucleusApps.nucleus}/bin/nucleus" utils symlinks finalize \
         "${managedSymlinkManifestPath}" \
         '${builtins.toJSON (map (entry: entry.linkAbsolutePath) selectedSymlinksResolved)}' \
         '${managedSymlinkManifestJson}'

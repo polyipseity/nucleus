@@ -173,7 +173,7 @@ in
   home.file."Library/Application Support/nucleus/manual.md".source = ../../MANUAL.md;
 
   home.activation.macosDeployAutomatorWorkflows = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-    "${nucleusApps.nucleus-macos}/bin/nucleus-macos" deploy_automator_workflows \
+    "${nucleusApps.nucleus}/bin/nucleus" apply internal macos deploy_automator_workflows \
       '${
         builtins.toJSON (
           map (wf: {

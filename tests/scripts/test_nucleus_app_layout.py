@@ -1,16 +1,10 @@
-"""Layout and registration tests for the built nucleus applications.
+"""Layout and registration tests for the one built nucleus package.
 
-One built app proves the shared ``$out`` layout, the derivation graph pins
-every registered command to that builder and to its own Python package, the
-script tree's input set stays narrow, and bundled bash shebangs are pinned.
-
-WHY one build: writeNucleusShellApplication is the only builder that produces
-a nucleus executable and mkNucleusApps is the only registration, so the
-``$out/bin`` entry, the ``$out/src`` symlink, and the bundled tree belong to
-the builder rather than to an app. A second builder or an app-specific wrapper
-would make one sample insufficient; building every command instead asked the
-store for each app's runtimeInputs closure to check four paths per app.
-Registration tests read, per app, the same derivations a build would consume.
+One build proves the shared ``$out`` layout: a single ``nucleus`` executable
+under ``$out/bin``, the ``$out/src`` script tree symlink, every Python package
+that executable may import, and bundled bash shebangs. Registration tests
+prove the flake exposes that one package and one app for every host, and that
+no ``nucleus-<command>`` package remains.
 """
 
 import json
@@ -35,34 +29,45 @@ pytestmark = pytest.mark.skipif(
     reason="Nix is unavailable on Windows",
 )
 
-"""The only app this suite builds."""
-_SAMPLE_PACKAGE = "nucleus-gc"
+"""The only nucleus package this suite builds."""
+_SAMPLE_PACKAGE = "nucleus"
 
 """The script tree entries that must not appear in the shared tree."""
-_FORBIDDEN_TREE_ENTRIES = (
-    "hosts",
-    "modules",
-    "platforms",
-    "nucleus_apply",
-    "nucleus_bootstrap",
-    "nucleus_utils",
+_FORBIDDEN_TREE_ENTRIES = ("hosts", "modules", "platforms")
+
+"""Python packages outside the command apps that the one binary imports."""
+_HIDDEN_MODULES = (
+    "nucleus",
+    "nucleus_integrations",
+    "nucleus_macos",
+    "nucleus_windows",
 )
 
-"""The flake expression that maps each registered package to its drvPath."""
+"""The flake expression that returns every nucleus package's derivation path."""
 _PACKAGE_DERIVATIONS_APPLY = (
     "ps: builtins.mapAttrs (name: pkg: pkg.drvPath) "
     "(builtins.listToAttrs (map "
     "(name: { inherit name; value = ps.${name}; }) "
-    "(builtins.filter "
-    '(name: name != "nucleus-apps" && '
-    'builtins.match "nucleus-[a-z]+(-[a-z]+)*" name != null) '
+    '(builtins.filter (name: name == "nucleus") '
     "(builtins.attrNames ps))))"
+)
+
+"""The flake expression that returns every nucleus package name."""
+_PACKAGE_NAMES_APPLY = (
+    'ps: builtins.filter (name: builtins.match "nucleus(-[a-z]+)*" name != null) '
+    "(builtins.attrNames ps)"
+)
+
+"""The flake expression that returns every nucleus app name."""
+_APP_NAMES_APPLY = (
+    'apps: builtins.filter (name: builtins.match "nucleus(-[a-z]+)*" name != null) '
+    "(builtins.attrNames apps)"
 )
 
 
 @dataclass(frozen=True, slots=True)
 class _Sample:
-    """The built sample app's output path, derivation, and script tree."""
+    """The built sample package's output path, derivation, and script tree."""
 
     out: Path
     drv: str
@@ -110,8 +115,56 @@ def _current_system() -> str:
     return completed.stdout.strip()
 
 
+def _eval_names(attr: str, apply: str) -> tuple[str, ...]:
+    """Return nucleus names selected from one flake attribute."""
+    nix = require_tool("nix")
+    system = _current_system()
+    completed = capture(
+        (nix, "eval", "--json", f"./src#{attr}.{system}", "--apply", apply),
+        cwd=REPO_ROOT,
+    )
+    assert completed.returncode == 0, (
+        f"flake {attr} names are readable: nix eval ./src#{attr}.{system} failed"
+    )
+    parsed: object = json.loads(completed.stdout)
+    assert isinstance(parsed, list) and all(isinstance(name, str) for name in parsed), (
+        f"flake {attr} names are not a string list"
+    )
+    return tuple(cast("list[str]", parsed))
+
+
+def _nucleus_package_names() -> tuple[str, ...]:
+    """Return every nucleus-named package the flake exports."""
+    return _eval_names("packages", _PACKAGE_NAMES_APPLY)
+
+
+def _nucleus_app_names() -> tuple[str, ...]:
+    """Return every nucleus-named app the flake exports."""
+    return _eval_names("apps", _APP_NAMES_APPLY)
+
+
+def _command_modules() -> tuple[str, ...]:
+    """Return the Python package names for every command in the CLI spec."""
+    spec = json.loads(
+        (REPO_ROOT / "src/modules/completions/nucleus-cli-spec.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    apps = cast("Mapping[str, object]", spec).get("apps")
+    assert isinstance(apps, list) and apps, "the CLI spec lists its command apps"
+    names: list[str] = []
+    for entry in cast("list[object]", apps):
+        app = cast("Mapping[str, object]", entry)
+        name = app.get("name")
+        assert isinstance(name, str) and name, (
+            f"CLI spec app name is not text: {name!r}"
+        )
+        names.append("nucleus_" + name.replace("-", "_"))
+    return tuple(sorted(set(names)))
+
+
 def _package_derivations() -> dict[str, str]:
-    """Return every registered nucleus-* package's derivation path."""
+    """Return the nucleus package's derivation path."""
     nix = require_tool("nix")
     system = _current_system()
     completed = capture(
@@ -142,7 +195,7 @@ def _package_derivations() -> dict[str, str]:
 
 @pytest.fixture(scope="module")
 def sample() -> _Sample:
-    """Build the sample app once and return its store paths."""
+    """Build the nucleus package once and return its store paths."""
     nix = require_tool("nix")
     completed = capture(
         (nix, "build", "--no-link", "--json", f"./src#{_SAMPLE_PACKAGE}"),
@@ -171,31 +224,34 @@ def sample() -> _Sample:
 
 @pytest.fixture(scope="module")
 def app_derivations() -> dict[str, str]:
-    """Return every registered nucleus-* package's derivation path."""
+    """Return the nucleus package's derivation path."""
     return _package_derivations()
 
 
 def test_sample_out_src_is_symlink(sample: _Sample) -> None:
-    """The built app's $out/src is a symlink to the shared tree."""
+    """The built package's $out/src is a symlink to the shared tree."""
     out_src = sample.out / "src"
     assert out_src.is_symlink() and out_src.exists(), (
         f"{_SAMPLE_PACKAGE}: $out/src is a symlink: missing or not a symlink"
     )
 
 
-def test_sample_entry_command_exists(sample: _Sample) -> None:
-    """The built app exposes its entry command under $out/bin."""
-    assert (sample.out / "bin" / _SAMPLE_PACKAGE).is_file(), (
-        f"{_SAMPLE_PACKAGE}: entry command at $out/bin/{_SAMPLE_PACKAGE}: missing"
-    )
+def test_sample_bin_holds_only_the_nucleus_executable(sample: _Sample) -> None:
+    """The built package exposes one binary and no nucleus-<command> sibling."""
+    entries = sorted(path.name for path in (sample.out / "bin").iterdir())
+    assert entries == ["nucleus"], f"$out/bin must hold only nucleus, found {entries}"
 
 
-def test_sample_python_package_importable(sample: _Sample) -> None:
-    """The built app's bundled tree carries its Python package."""
-    short = _SAMPLE_PACKAGE.removeprefix("nucleus-")
-    module = "nucleus_" + short.replace("-", "_")
-    assert (sample.out / "src" / module / "__init__.py").is_file(), (
-        f"{_SAMPLE_PACKAGE}: $out/src/{module} is importable: missing"
+def test_sample_python_packages_importable(sample: _Sample) -> None:
+    """The bundled tree carries the command and hidden-route packages."""
+    modules = sorted({*_command_modules(), *_HIDDEN_MODULES})
+    missing = [
+        f"src/{module}"
+        for module in modules
+        if not (sample.tree / module / "__init__.py").is_file()
+    ]
+    assert not missing, "the script tree lacks importable packages: " + ", ".join(
+        missing
     )
 
 
@@ -208,12 +264,7 @@ def test_sample_bash_guard_present(sample: _Sample) -> None:
 
 def test_script_tree_has_no_whole_src_input(sample: _Sample) -> None:
     """The script tree derivation does not reference a whole-src input."""
-    try:
-        refs = _nix_store_references(sample.drv)
-    except AssertionError as error:
-        raise AssertionError(
-            f"script tree derivation references are readable: {error}"
-        ) from error
+    refs = _nix_store_references(sample.drv)
     whole = tuple(
         ref for ref in refs if re.search(r"/[0-9a-z]{32}-src$", ref) is not None
     )
@@ -221,22 +272,14 @@ def test_script_tree_has_no_whole_src_input(sample: _Sample) -> None:
 
 
 def test_script_tree_bundles_scripts_and_named_packages_only(sample: _Sample) -> None:
-    """The script tree carries no hosts, modules, platforms, or unlisted packages."""
+    """The script tree carries no hosts, modules, or platforms."""
     bundled = "".join(
         f" src/{extra}"
         for extra in _FORBIDDEN_TREE_ENTRIES
         if (sample.tree / extra).exists()
     )
     assert not bundled, (
-        f"script tree bundles scripts/ and the named packages only: present:{bundled}"
-    )
-
-
-@pytest.mark.parametrize("package", ("nucleus", "nucleus_gc"))
-def test_sample_tree_carries_python_package(sample: _Sample, package: str) -> None:
-    """The sample tree carries its own package and the shared nucleus package."""
-    assert (sample.tree / package).exists(), (
-        f"{_SAMPLE_PACKAGE} tree carries src/{package}: missing"
+        f"script tree bundles scripts and named packages only: present:{bundled}"
     )
 
 
@@ -258,43 +301,53 @@ def test_no_bundled_shell_script_keeps_env_bash_shebang(sample: _Sample) -> None
     )
 
 
-def test_sample_wrapper_uses_store_bash(sample: _Sample) -> None:
-    """The built sample wrapper starts with the pinned store bash shebang."""
-    wrapper = sample.out / "bin" / _SAMPLE_PACKAGE
-    assert wrapper.is_file(), f"sample {wrapper} uses store bash: missing"
+def test_sample_wrapper_uses_store_bash_and_dispatches_store(sample: _Sample) -> None:
+    """The binary starts with store bash and calls nucleus.store."""
+    wrapper = sample.out / "bin" / "nucleus"
+    assert wrapper.is_file(), f"sample {wrapper} exists as nucleus: missing"
     first = _first_line(wrapper)
     assert re.fullmatch(r"#!/nix/store/.*-bash-.*/bin/bash", first), (
         f"sample {wrapper} uses store bash: got: {first}"
     )
-
-
-def test_registered_apps_were_read_from_flake(app_derivations: dict[str, str]) -> None:
-    """The flake package listing yields at least one registered app."""
-    assert app_derivations, (
-        "registered apps were read from the flake: no nucleus-* package matched"
+    body = wrapper.read_text(encoding="utf-8")
+    assert "from nucleus.store import main" in body, (
+        "the nucleus wrapper dispatches through nucleus.store"
     )
 
 
-def test_sample_and_utility_app_are_registered(app_derivations: dict[str, str]) -> None:
-    """The sample app and the utility app are both registered."""
-    assert "nucleus-gc" in app_derivations and "nucleus-utils" in app_derivations, (
-        "the sample and the utility app are registered: "
-        "nucleus-gc or nucleus-utils missing from the flake"
+def test_flake_exports_one_nucleus_package_and_no_command_package() -> None:
+    """Only the nucleus package and its manifest package remain."""
+    names = _nucleus_package_names()
+    assert names == ("nucleus", "nucleus-apps"), (
+        "flake packages expose nucleus and the manifest only, found: "
+        + ", ".join(names)
     )
 
 
-def test_registered_apps_use_the_one_app_builder(
+def test_flake_apps_expose_only_the_one_nucleus_app() -> None:
+    """The flake apps have one nucleus entry, not per-command apps."""
+    names = _nucleus_app_names()
+    assert names == ("nucleus",), "flake apps expose only nucleus, found: " + ", ".join(
+        names
+    )
+
+
+def test_registered_package_is_registered(app_derivations: dict[str, str]) -> None:
+    """The flake package listing yields the one nucleus package."""
+    assert app_derivations, "the nucleus package is registered in the flake"
+
+
+def test_registered_package_uses_the_one_app_builder(
     app_derivations: dict[str, str],
 ) -> None:
-    """Every registered app's derivation name matches writeNucleusShellApplication."""
+    """The registered package's derivation name matches the shared builder."""
     failures: list[str] = []
     for name, drv in app_derivations.items():
-        short = name.removeprefix("nucleus-")
-        expected = f"{short}-nucleus-app"
+        expected = "nucleus-nucleus-app"
         basename = drv.rsplit("/", maxsplit=1)[-1]
         drv_name = basename.split("-", maxsplit=1)[1] if "-" in basename else basename
         drv_name = drv_name.removesuffix(".drv")
-        if drv_name != expected:
+        if name != _SAMPLE_PACKAGE or drv_name != expected:
             failures.append(
                 f"{name}: built by writeNucleusShellApplication: "
                 f"derivation is {drv_name}, not {expected}"
@@ -302,51 +355,31 @@ def test_registered_apps_use_the_one_app_builder(
     assert not failures, "\n".join(failures)
 
 
-def test_registered_apps_link_one_shared_script_tree(
+def test_registered_package_links_one_shared_script_tree(
     app_derivations: dict[str, str],
 ) -> None:
-    """Each registered app links exactly one shared script tree."""
-    failures: list[str] = []
-    for name, drv in app_derivations.items():
-        try:
-            trees = _script_trees(drv)
-        except AssertionError as error:
-            failures.append(f"{name}: links one shared script tree: {error}")
-            continue
-        if len(trees) != 1:
-            found = "\n".join(trees) if trees else "none"
-            failures.append(f"{name}: links one shared script tree: found: {found}")
-    assert not failures, "\n".join(failures)
+    """The nucleus package links exactly one shared script tree."""
+    [drv] = tuple(app_derivations.values())
+    trees = _script_trees(drv)
+    assert len(trees) == 1, "one nucleus package links exactly one script tree"
 
 
-def test_registered_app_trees_carry_their_python_packages(
+def test_registered_package_tree_carries_every_python_package(
     app_derivations: dict[str, str],
 ) -> None:
-    """Every registered app's script tree carries src/nucleus and its own module."""
-    failures: list[str] = []
-    for name, drv in app_derivations.items():
-        try:
-            trees = _script_trees(drv)
-        except AssertionError as error:
-            failures.append(f"{name}: links one shared script tree: {error}")
-            continue
-        if len(trees) != 1:
-            continue
-        tree = trees[0]
-        try:
-            refs = _nix_store_references(tree)
-        except AssertionError as error:
-            failures.append(f"{name}: tree references are readable: {error}")
-            continue
-        short = name.removeprefix("nucleus-")
-        module = "nucleus_" + short.replace("-", "_")
-        missing = ""
-        for package in ("nucleus", module):
-            pattern = re.compile(rf"/[0-9a-z]{{32}}-{re.escape(package)}$")
-            if not any(pattern.search(ref) for ref in refs):
-                missing += f" src/{package}"
-        if missing:
-            failures.append(
-                f"{name}: tree carries src/nucleus and src/{module}: missing:{missing}"
-            )
-    assert not failures, "\n".join(failures)
+    """The linked script tree carries every command and hidden-route package."""
+    [drv] = tuple(app_derivations.values())
+    trees = _script_trees(drv)
+    assert len(trees) == 1, "one nucleus package links exactly one script tree"
+    refs = _nix_store_references(trees[0])
+    modules = sorted({*_command_modules(), *_HIDDEN_MODULES})
+    missing = [
+        module
+        for module in modules
+        if not any(
+            re.search(rf"/[0-9a-z]{{32}}-{re.escape(module)}$", ref) for ref in refs
+        )
+    ]
+    assert not missing, (
+        "the script tree carries every command package: missing " + ", ".join(missing)
+    )

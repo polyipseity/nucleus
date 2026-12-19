@@ -133,17 +133,17 @@ in
 
   # WHY extraActivation keeps its name and a single trampoline: nix-darwin only
   # assembles its fixed activation-script list, and D100 moves the hook body to
-  # nucleus-apply's internal dispatch without changing the hook name or order.
+  # the nucleus apply internal dispatch without changing the hook name or order.
   # WHY the pre-homebrew steps stay in extraActivation: brew bundle validates the
   # selected developer dir and aborts activation on failure, so xcode-select and
   # the toolchain links must converge before nix-darwin's homebrew phase.
   system.activationScripts.extraActivation.text = ''
-    "${nucleusApps.nucleus-apply}/bin/nucleus-apply" internal extraActivation "${pathsJsonFile}"
+    "${nucleusApps.nucleus}/bin/nucleus" apply internal extraActivation "${pathsJsonFile}"
   '';
 
   # WHY lib.mkBefore: it puts these fragments ahead of the home-manager call
   # that nix-darwin appends to postActivation.text at priority 1000.
   system.activationScripts.postActivation.text = lib.mkBefore ''
-    "${nucleusApps.nucleus-apply}/bin/nucleus-apply" internal postActivation "${pathsJsonFile}"
+    "${nucleusApps.nucleus}/bin/nucleus" apply internal postActivation "${pathsJsonFile}"
   '';
 }

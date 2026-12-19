@@ -272,7 +272,7 @@ in
     # stores. Merge writes the managed defaults into each store while
     # preserving any user-configured settings outside managed keys.
     home.activation.mergeQtpassIni = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-      "${nucleusApps.nucleus-utils}/bin/nucleus-utils" configs merge-qtpass \
+      "${nucleusApps.nucleus}/bin/nucleus" utils configs merge-qtpass \
         ${lib.escapeShellArg qtpassModule.qtPassManagedSettingsJson}
     '';
 
@@ -286,9 +286,9 @@ in
       if "${
         if pkgs.stdenv.hostPlatform.isDarwin then "/usr/bin/pgrep" else "${pkgs.procps}/bin/pgrep"
       }" -x soffice >/dev/null; then
-        printf '%s\n' "merge-libreoffice: warning: LibreOffice is running; managed XCU entries may be overwritten when it exits. Quit LibreOffice, then re-run nucleus-apply." >&2 # check-suppress:suppression_doc: best-effort warning; merge still runs because a running LibreOffice may overwrite the profile on exit
+        printf '%s\n' "merge-libreoffice: warning: LibreOffice is running; managed XCU entries may be overwritten when it exits. Quit LibreOffice, then re-run nucleus apply." >&2 # check-suppress:suppression_doc: best-effort warning; merge still runs because a running LibreOffice may overwrite the profile on exit
       fi
-      "${nucleusApps.nucleus-utils}/bin/nucleus-utils" configs merge-libreoffice \
+      "${nucleusApps.nucleus}/bin/nucleus" utils configs merge-libreoffice \
         "${
           if pkgs.stdenv.hostPlatform.isDarwin then
             libreOfficeModule.libreOfficeDarwinXcuPath
@@ -304,7 +304,7 @@ in
     # writes reach the repo file. Merge applies managed defaults while
     # preserving all app-owned keys and sections.
     home.activation.mergePicardIni = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-      "${nucleusApps.nucleus-utils}/bin/nucleus-utils" configs merge-picard \
+      "${nucleusApps.nucleus}/bin/nucleus" utils configs merge-picard \
         ${lib.escapeShellArg picardDefaultsIniText}
     '';
 
@@ -314,7 +314,7 @@ in
     # mixing managed settings with runtime state that does not belong in the
     # repo. Merge preserves both managed and app-owned keys.
     home.activation.mergeObsidianJson = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-      "${nucleusApps.nucleus-utils}/bin/nucleus-utils" configs merge-obsidian \
+      "${nucleusApps.nucleus}/bin/nucleus" utils configs merge-obsidian \
         ${lib.escapeShellArg obsidianManagedSettingsJson}
     '';
 
@@ -324,13 +324,13 @@ in
     # mixing managed settings with runtime state that does not belong
     # in the repo.  Merge preserves both managed and app-owned keys.
     home.activation.mergeRimsortJson = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-      "${nucleusApps.nucleus-utils}/bin/nucleus-utils" configs merge-rimsort \
+      "${nucleusApps.nucleus}/bin/nucleus" utils configs merge-rimsort \
         ${lib.escapeShellArg rimsortManagedSettingsJson}
     '';
 
     # macOS links the store binary, NixOS the steam-run wrapper.
     home.activation.provisionSteamcmd = lib.hm.dag.entryAfter [ "mergeRimsortJson" ] ''
-      "${nucleusApps.nucleus-utils}/bin/nucleus-utils" configs provision-steamcmd \
+      "${nucleusApps.nucleus}/bin/nucleus" utils configs provision-steamcmd \
         "${pkgs.steamcmd}" \
         ${lib.escapeShellArg rimsortManagedSettingsJson}
     '';
@@ -338,18 +338,18 @@ in
     # Protect out-of-store symlinks (mkOutOfStoreSymlink) against accidental
     # deletion between rebuilds.
     home.activation.unprotectOutOfStoreSymlinks = lib.hm.dag.entryBefore [ "linkGeneration" ] ''
-      "${nucleusApps.nucleus-utils}/bin/nucleus-utils" symlinks manage unprotect "home.nix" '${managedSymlinkPathsJson}'
+      "${nucleusApps.nucleus}/bin/nucleus" utils symlinks manage unprotect "home.nix" '${managedSymlinkPathsJson}'
     '';
 
     home.activation.protectOutOfStoreSymlinks = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-      "${nucleusApps.nucleus-utils}/bin/nucleus-utils" symlinks manage protect "home.nix" '${managedSymlinkPathsJson}'
+      "${nucleusApps.nucleus}/bin/nucleus" utils symlinks manage protect "home.nix" '${managedSymlinkPathsJson}'
     '';
 
     # Runs before protectOutOfStoreSymlinks so a writable link is hardened
     # if the entry is not marked writable.
     # check-suppress:config-method: method 1 (writable symlink) -- repo changes take effect without rebuild.
     home.activation.seedCamilladspConfigs = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-      "${nucleusApps.nucleus-utils}/bin/nucleus-utils" symlinks seed-writable \
+      "${nucleusApps.nucleus}/bin/nucleus" utils symlinks seed-writable \
         "${config.home.homeDirectory}/.config/camilladsp/configs" \
         "src/modules/configs/camilladsp/configs/${hostName}" \
         "${hostName}"
@@ -357,7 +357,7 @@ in
 
     # check-suppress:config-method: method 1 (writable symlink) -- repo changes take effect without rebuild.
     home.activation.seedCamillaguiConfig = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-      "${nucleusApps.nucleus-utils}/bin/nucleus-utils" symlinks seed-writable \
+      "${nucleusApps.nucleus}/bin/nucleus" utils symlinks seed-writable \
         "${config.home.homeDirectory}/.config/camillagui-backend/config.yml" \
         "src/modules/configs/camillagui-backend/config-${hostName}.yml" \
         "${hostName}"
@@ -365,39 +365,39 @@ in
 
     # check-suppress:config-method: method 1 (writable symlink) -- srt settings are user-overridable via the standard overlay pattern.
     home.activation.seedSrtSettings = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-      "${nucleusApps.nucleus-utils}/bin/nucleus-utils" symlinks seed-writable \
+      "${nucleusApps.nucleus}/bin/nucleus" utils symlinks seed-writable \
         "${config.home.homeDirectory}/.srt-settings.json" \
         "${overlay.toRepoRelPath (overlay.selectFile "srt" "settings.json")}"
     '';
 
     # check-suppress:config-method: method 1 (writable symlink) -- rumdl config is user-overridable via the standard overlay pattern.
     home.activation.seedRumdlConfig = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-      "${nucleusApps.nucleus-utils}/bin/nucleus-utils" symlinks seed-writable \
+      "${nucleusApps.nucleus}/bin/nucleus" utils symlinks seed-writable \
         "${config.home.homeDirectory}/.config/rumdl/rumdl.toml" \
         "${overlay.toRepoRelPath (overlay.selectFile "rumdl" "rumdl.toml")}"
     '';
 
     # check-suppress:config-method: method 1 (writable symlink) -- safe-rm config is user-overridable via the standard overlay pattern.
     home.activation.seedSafeRmConfig = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-      "${nucleusApps.nucleus-utils}/bin/nucleus-utils" symlinks seed-writable \
+      "${nucleusApps.nucleus}/bin/nucleus" utils symlinks seed-writable \
         "${config.home.homeDirectory}/.safe-rm/config" \
         "${overlay.toRepoRelPath (overlay.selectFile "safe-rm" "config")}"
     '';
 
     # check-suppress:config-method: method 1 (writable symlink) -- repo changes take effect without rebuild.
     home.activation.seedLitellmConfig = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-      "${nucleusApps.nucleus-utils}/bin/nucleus-utils" symlinks seed-writable \
+      "${nucleusApps.nucleus}/bin/nucleus" utils symlinks seed-writable \
         "${nucleusUserRoot}/litellm-config.yml" \
         "src/modules/configs/litellm/config.yml"
-      "${nucleusApps.nucleus-utils}/bin/nucleus-utils" symlinks seed-writable \
+      "${nucleusApps.nucleus}/bin/nucleus" utils symlinks seed-writable \
         "${nucleusUserRoot}/cline_handler.py" \
         "src/modules/configs/litellm/cline_handler.py"
       # check-suppress:config-method: method 1 (writable symlink) -- litellm logging config; part of seedLitellmConfig activation block.
-      "${nucleusApps.nucleus-utils}/bin/nucleus-utils" symlinks seed-writable \
+      "${nucleusApps.nucleus}/bin/nucleus" utils symlinks seed-writable \
         "${nucleusUserRoot}/logging_config.json" \
         "src/modules/configs/litellm/logging_config.json"
       # check-suppress:config-method: method 1 (writable symlink) -- litellm logging formatter; part of seedLitellmConfig activation block.
-      "${nucleusApps.nucleus-utils}/bin/nucleus-utils" symlinks seed-writable \
+      "${nucleusApps.nucleus}/bin/nucleus" utils symlinks seed-writable \
         "${nucleusUserRoot}/logging_formatter.py" \
         "src/modules/configs/litellm/logging_formatter.py"
     '';
@@ -418,26 +418,26 @@ in
           "seedSrtSettings"
         ]
         ''
-          "${nucleusApps.nucleus-utils}/bin/nucleus-utils" symlinks manage verify "home.nix" '${managedSymlinkPathsJson}'
+          "${nucleusApps.nucleus}/bin/nucleus" utils symlinks manage verify "home.nix" '${managedSymlinkPathsJson}'
         '';
 
     # An activation artifact rather than a home.file entry, so the audited nucleus
     # root holds a plain file instead of a store symlink.
     home.activation.writeMethod1SymlinkManifest = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-      "${nucleusApps.nucleus-utils}/bin/nucleus-utils" symlinks write-method1-manifest \
+      "${nucleusApps.nucleus}/bin/nucleus" utils symlinks write-method1-manifest \
         "${nucleusUserRoot}/method1-symlink-manifest.txt" \
         '${builtins.toJSON method1ManifestPaths}'
     '';
 
     # Runs after linkGeneration so symlinks.json entries are not clobbered.
     home.activation.provisionDataDirectory = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-      "${nucleusApps.nucleus-utils}/bin/nucleus-utils" configs provision-data-directory \
+      "${nucleusApps.nucleus}/bin/nucleus" utils configs provision-data-directory \
         "${config.home.homeDirectory}" \
         ${lib.escapeShellArg (builtins.toJSON config.nucleus.dataDirectory.manifest)}
     '';
 
     home.activation.ensureRipGraveyard = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-      "${nucleusApps.nucleus-utils}/bin/nucleus-utils" configs ensure-rip-graveyard
+      "${nucleusApps.nucleus}/bin/nucleus" utils configs ensure-rip-graveyard
     '';
 
     # The launchd path option types require an absolute path and do not expand ~.

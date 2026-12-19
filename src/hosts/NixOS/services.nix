@@ -51,10 +51,10 @@ let
     preset:
     pkgs.writeNucleusShellApplication {
       name = "optimize-pdf-nautilus-${preset}";
-      # WHY no runtimeInputs: nucleus-utils carries file, whose MIME probe does
+      # WHY no runtimeInputs: the nucleus package carries file, whose MIME probe does
       # the filtering Nautilus cannot declare.
       text = ''
-        exec ${nucleusApps.nucleus-utils}/bin/nucleus-utils optimize-pdf --preset '${preset}' --pdf-only "$@"
+        exec ${nucleusApps.nucleus}/bin/nucleus utils optimize-pdf --preset '${preset}' --pdf-only "$@"
       '';
     };
 
@@ -73,7 +73,7 @@ let
   stripMetadataNautilusScript = pkgs.writeNucleusShellApplication {
     name = "strip-metadata-nautilus";
     text = ''
-      exec ${nucleusApps.nucleus-utils}/bin/nucleus-utils strip-metadata --dialog "$@"
+      exec ${nucleusApps.nucleus}/bin/nucleus utils strip-metadata --dialog "$@"
     '';
   };
 in
@@ -119,14 +119,14 @@ lib.mkIf pkgs.stdenv.hostPlatform.isLinux {
     # The Dolphin action opens the live manual, so the symlink points at the
     # file itself rather than at a script that would only locate it.
     seedNucleusManual = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-      "${nucleusApps.nucleus-utils}/bin/nucleus-utils" symlinks seed-writable \
+      "${nucleusApps.nucleus}/bin/nucleus" utils symlinks seed-writable \
         "${config.home.homeDirectory}/.local/lib/nucleus/manual.md" \
         "src/hosts/NixOS/MANUAL.md" \
     '';
 
     # check-suppress:config-method: method 1 (writable symlink) -- repo edits take effect without rebuild.
     seedNucleusManualDesktop = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-      "${nucleusApps.nucleus-utils}/bin/nucleus-utils" symlinks seed-writable \
+      "${nucleusApps.nucleus}/bin/nucleus" utils symlinks seed-writable \
         "${config.home.homeDirectory}/.local/share/kio/servicemenus/nucleus-manual.desktop" \
         "${overlay.toRepoRelPath (overlay.selectFile "plasma" "desktop/nucleus-manual.desktop")}" \
     '';
@@ -134,7 +134,7 @@ lib.mkIf pkgs.stdenv.hostPlatform.isLinux {
     # Dolphin: right-click → optimize PDF (5 presets as sub-actions).
     # check-suppress:config-method: method 1 (writable symlink) -- the GS PDF Opt preset file can be updated in-place; no rebuild needed after adding/changing presets.
     seedNucleusOptimizePdfDesktop = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-      "${nucleusApps.nucleus-utils}/bin/nucleus-utils" symlinks seed-writable \
+      "${nucleusApps.nucleus}/bin/nucleus" utils symlinks seed-writable \
         "${config.home.homeDirectory}/.local/share/kio/servicemenus/nucleus-optimize-pdf.desktop" \
         "${overlay.toRepoRelPath (overlay.selectFile "plasma" "desktop/nucleus-optimize-pdf.desktop")}" \
     '';
@@ -142,7 +142,7 @@ lib.mkIf pkgs.stdenv.hostPlatform.isLinux {
     # Dolphin: right-click → strip metadata (all metadata-supportable formats).
     # check-suppress:config-method: method 1 (writable symlink) -- the desktop file can be updated in-place; no rebuild needed.
     seedNucleusStripMetadataDesktop = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-      "${nucleusApps.nucleus-utils}/bin/nucleus-utils" symlinks seed-writable \
+      "${nucleusApps.nucleus}/bin/nucleus" utils symlinks seed-writable \
         "${config.home.homeDirectory}/.local/share/kio/servicemenus/nucleus-strip-metadata.desktop" \
         "${overlay.toRepoRelPath (overlay.selectFile "plasma" "desktop/nucleus-strip-metadata.desktop")}" \
     '';

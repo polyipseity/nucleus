@@ -105,11 +105,11 @@ let
   # and a group: owner spec) and darwinPkgs yields the macOS shape (no group, a
   # user: owner spec). Verified by fault injection: pointing the darwin eval at
   # linuxPkgs fails the group assertion, so the two evals really do differ.
-  # The derivation asks the nucleus-utils app for the verb, so the module takes
+  # The derivation asks the one nucleus app for the verb, so the module takes
   # the app set as an argument. A stand-in path is enough: only the evaluated
   # command text is asserted, and nothing here builds the app.
   stubNucleusApps = {
-    nucleus-utils = "/nix/store/nucleus-utils";
+    nucleus = "/nix/store/nucleus";
   };
 
   evalSops =

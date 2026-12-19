@@ -35,7 +35,7 @@ let
 in
 {
   # Derived from /etc/ssh/ssh_host_ed25519_key by
-  # nucleus-utils secrets derive-host-age-key under the nucleus SYSTEM root.
+  # nucleus utils secrets derive-host-age-key under the nucleus SYSTEM root.
   # gnupgHome is absent because sops-nix rejects setting both it and keyFile;
   # sshKeyPaths is empty because the host private key is root-only and HM reads
   # the derived identity from keyFile.
@@ -72,7 +72,7 @@ in
   # writes the per-user payloads where sops-nix secret paths cannot.
   home.activation.materializeUserSecrets = lib.mkIf hasUserSecretFile (
     lib.hm.dag.entryAfter [ "sops-nix" ] ''
-      "${nucleusApps.nucleus-utils}/bin/nucleus-utils" secrets materialize \
+      "${nucleusApps.nucleus}/bin/nucleus" utils secrets materialize \
         --repo-root "${repoRoot}" \
         --username "${currentUsername}" \
         --gpg "${pkgs.gnupg}/bin/gpg" \
@@ -120,7 +120,7 @@ in
     in
     lib.mkIf hasUserSecretFile (
       lib.hm.dag.entryAfter [ "materializeUserSecrets" ] ''
-        "${nucleusApps.nucleus-utils}/bin/nucleus-utils" secrets verify \
+        "${nucleusApps.nucleus}/bin/nucleus" utils secrets verify \
           --gpg "${pkgs.gnupg}/bin/gpg" \
           --ssh-to-age "${pkgs.ssh-to-age}/bin/ssh-to-age" \
           --ssh-keygen "${pkgs.openssh}/bin/ssh-keygen" \

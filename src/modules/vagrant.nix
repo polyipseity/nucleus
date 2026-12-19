@@ -32,7 +32,7 @@ in
   # WHY after linkGeneration: the wrapper is linked by then, so the check runs
   # the same `vagrant` the user gets.
   home.activation.installVagrantPlugins = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-    "${nucleusApps.nucleus-packages}/bin/nucleus-packages install-vagrant-plugins" \
+    "${nucleusApps.nucleus}/bin/nucleus" packages install-vagrant-plugins \
       "${plugins.package}/bin/vagrant" \
       "${pkgs.jq}/bin/jq" \
       "${pkgs.gawk}/bin/awk" \

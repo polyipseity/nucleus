@@ -133,11 +133,11 @@ def _prepare_case(tmp_path: Path) -> _LinkingCase:
     stub_seed.write_text(
         "#!/bin/sh\n"
         "set -eu\n"
-        'if [ "$1" != symlinks ] || [ "$2" != seed-writable ]; then\n'
-        "  printf '%s\\n' \"hermes-agent: unexpected seed verbs: $1 $2\" >&2\n"
+        'if [ "$1" != utils ] || [ "$2" != symlinks ] || [ "$3" != seed-writable ]; then\n'
+        "  printf '%s\\n' \"hermes-agent: unexpected seed verbs: $1 $2 $3\" >&2\n"
         "  exit 1\n"
         "fi\n"
-        "shift 2\n"
+        "shift 3\n"
         "target=$1\n"
         "source=$2\n"
         'mkdir -p "$(dirname "$target")"\n'

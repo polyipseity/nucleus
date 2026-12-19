@@ -99,7 +99,7 @@ let
 in
 {
   system.activationScripts.postActivation.text = lib.mkBefore ''
-    "${nucleusApps.nucleus-macos}/bin/nucleus-macos" build_ntfs3g \
+    "${nucleusApps.nucleus}/bin/nucleus" apply internal macos build_ntfs3g \
       '${
         builtins.toJSON {
           inherit

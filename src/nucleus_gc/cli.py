@@ -2,7 +2,7 @@
 
 The shell entry point owned all of this. Each step lives in its own module now,
 and this one keeps the ordering, the failure summary, and the exit status that
-``nucleus-gc`` callers and the two scheduled GC runs observe.
+``nucleus gc`` callers and the two scheduled GC runs observe.
 """
 
 import os
@@ -35,7 +35,7 @@ __all__ = ("main",)
 """The usage text, byte-identical to the text the shell entry point printed."""
 _USAGE = """usage: nucleus gc [options] | --list-logs [--scope <user|system>]
   -h|--help                           Show usage.
-  --list-logs                         Print known nucleus-logs names, one per line.
+  --list-logs                         Print known log names, one per line.
   --tool-cache-gc|--no-tool-cache-gc  Control bun/cargo/rustc/uv cache gc (default: --tool-cache-gc).
   --git-cache-gc|--no-git-cache-gc  Control stale .git cache/state cleanup and git gc --auto (default: --git-cache-gc).
   --hm-gc|--no-hm-gc                        Control home-manager generation expiration (default: --hm-gc).
@@ -53,7 +53,7 @@ _USAGE = """usage: nucleus gc [options] | --list-logs [--scope <user|system>]
   ds-store                            Remove every .DS_Store file under ~/dev.
   nix-store                           Prune system generations, then collect the Nix store.
   graveyard                           Report the rip2 graveyard path, entry count, total bytes, and oldest entry; deletes nothing.
-  logs [<subcommand>] [options]       Rotate and expire managed logs via nucleus-logs; defaults to 'gc'.
+  logs [<subcommand>] [options]       Rotate and expire managed logs via nucleus logs; defaults to 'gc'.
   --compress <true|false>             logs: compress rotated archives (forwarded).
   --harness <name>                    logs: filter show by harness (forwarded).
   --json                              logs: emit JSON where supported (forwarded).

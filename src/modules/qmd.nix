@@ -50,7 +50,7 @@ in
       "${pkgs.coreutils}/bin/mkdir" -p \
         "${nucleusUserRoot}/config/qmd" \
         "${nucleusUserRoot}/state/qmd"
-      "${nucleusApps.nucleus-utils}/bin/nucleus-utils" artifacts deploy-models \
+      "${nucleusApps.nucleus}/bin/nucleus" utils artifacts deploy-models \
         "${nucleusUserRoot}/models/qmd" \
         '${builtins.toJSON models}'
     '';

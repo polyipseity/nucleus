@@ -184,11 +184,11 @@ lib.mkIf pkgs.stdenv.hostPlatform.isDarwin {
   home.activation.macosUnprotectIcloudDownloadsSymlink =
     lib.hm.dag.entryBefore [ "linkGeneration" ]
       ''
-        "${nucleusApps.nucleus-utils}/bin/nucleus-utils" symlinks unprotect "macos.nix" "$HOME/Downloads/iCloud"
+        "${nucleusApps.nucleus}/bin/nucleus" utils symlinks unprotect "macos.nix" "$HOME/Downloads/iCloud"
       '';
 
   home.activation.macosProtectIcloudDownloadsSymlink = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-    "${nucleusApps.nucleus-utils}/bin/nucleus-utils" symlinks protect "macos.nix" "$HOME/Downloads/iCloud"
+    "${nucleusApps.nucleus}/bin/nucleus" utils symlinks protect "macos.nix" "$HOME/Downloads/iCloud"
   '';
 
   home.activation = {
@@ -333,7 +333,7 @@ lib.mkIf pkgs.stdenv.hostPlatform.isDarwin {
     macosVerifyArchivingStack =
       lib.hm.dag.entryAfter [ "macosConfigureLaunchServices" "installPackages" ]
         ''
-          "${nucleusApps.nucleus-packages}/bin/nucleus-packages verify-archiving-stack" "${pkgs.p7zip}/bin/7z"
+          "${nucleusApps.nucleus}/bin/nucleus" packages verify-archiving-stack "${pkgs.p7zip}/bin/7z"
         '';
 
     macosConfigureHeadlessDisplay = lib.hm.dag.entryAfter [ "macosInstallNightlight" ] ''

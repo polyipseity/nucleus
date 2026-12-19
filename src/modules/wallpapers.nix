@@ -105,7 +105,7 @@ in
   sops.secrets = wallpaperSecrets;
 
   home.activation.provisionWallpapers = lib.hm.dag.entryAfter [ "sops-nix" ] ''
-    "${nucleusApps.nucleus-utils}/bin/nucleus-utils" wallpaper provision \
+    "${nucleusApps.nucleus}/bin/nucleus" utils wallpaper provision \
       --pictures "${currentUserHome}/Pictures/wallpapers" \
       --sops-dir "${config.sops.defaultSymlinkPath}" \
       --desktoppr "${desktopprBinPath}" \

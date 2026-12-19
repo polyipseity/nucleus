@@ -1011,7 +1011,10 @@ def test_the_manifest_writer_is_reachable_from_the_activation() -> None:
     """The deployed manifest has one writer, and the activation reaches it."""
     home = (_REPO / "src/modules/home.nix").read_text(encoding="utf-8")
 
-    assert 'nucleus-utils" symlinks write-method1-manifest' in home
+    assert (
+        '"${nucleusApps.nucleus}/bin/nucleus" utils symlinks write-method1-manifest'
+        in home
+    )
     assert symlinks_cli._SUBCOMMANDS["symlinks"] is symlinks.run
 
 

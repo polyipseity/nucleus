@@ -22,7 +22,7 @@
   # launchctl load -w reports "Service already loaded" and may exit non-zero in
   # that steady state; launchctl list afterwards confirms the daemon is
   # registered.
-  system.activationScripts.postActivation.text = lib.mkBefore ''"${nucleusApps.nucleus-macos}/bin/nucleus-macos setup_networking"'';
+  system.activationScripts.postActivation.text = lib.mkBefore ''"${nucleusApps.nucleus}/bin/nucleus" apply internal macos setup_networking'';
 
   # Titlecase hostname matches the machine identity and keeps local discovery
   # working on macOS.

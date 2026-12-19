@@ -29,7 +29,7 @@ in
   home.activation.macosDeployAppBundles =
     lib.hm.dag.entryAfter [ "linkGeneration" "macosDeployAutomatorWorkflows" ]
       ''
-        "${nucleusApps.nucleus-macos}/bin/nucleus-macos" deploy_app_bundles \
+        "${nucleusApps.nucleus}/bin/nucleus" apply internal macos deploy_app_bundles \
           '${
             builtins.toJSON (
               map (svc: {

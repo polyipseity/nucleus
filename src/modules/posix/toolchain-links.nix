@@ -21,7 +21,7 @@ let
     builtins.mapAttrs (_name: target: "${target}") (toolchainLinks.linkTargetsFor hostName)
   );
   convergeToolchainLinks = ''
-    "${nucleusApps.nucleus-utils}/bin/nucleus-utils" configs converge-toolchain-links \
+    "${nucleusApps.nucleus}/bin/nucleus" utils configs converge-toolchain-links \
       "${toolchainLinks.linkDirFor hostName}" \
       '${targetsJson}'
   '';

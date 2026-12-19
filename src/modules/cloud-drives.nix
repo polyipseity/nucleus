@@ -246,7 +246,7 @@ let
   # One scheduled replica-sync command per replica id. The id reaches the
   # daemon verb through the unit environment.
   mkReplicaScheduledSyncCommand =
-    _replica: "${nucleusApps.nucleus-svc}/bin/nucleus-svc daemon replica-sync";
+    _replica: "${nucleusApps.nucleus}/bin/nucleus svc daemon replica-sync";
 
   # Repository policy mandates 12:00 slots.
   mkScheduledSyncLaunchdCalendar =
@@ -331,7 +331,7 @@ in
 
       {
         home.activation.cloudDrivesSetup = lib.hm.dag.entryAfter [ "writeBoundary" "setupLaunchAgents" ] ''
-          "${nucleusApps.nucleus-cloud}/bin/nucleus-cloud" provision-directories \
+          "${nucleusApps.nucleus}/bin/nucleus" cloud provision-directories \
             '${
               builtins.toJSON (
                 map (m: {
@@ -353,11 +353,12 @@ in
                 }) enabledReplicas
               )
             }' \
-            "${nucleusApps.nucleus-svc}/bin/nucleus-svc"
+            "${nucleusApps.nucleus}/bin/nucleus" \
+            "svc"
         '';
       }
 
-      # WHY: nucleus-apply provisions the system.  A blocked marker from a
+      # WHY: nucleus apply provisions the system.  A blocked marker from a
       #   previous failed mount attempt is stale after apply re-registers the
       #   extension and restarts agents.  Clearing it is normal provisioning.
       #   entryBetween lists the runs-before names first: the wipe runs before
@@ -369,7 +370,7 @@ in
         home.activation.resetServiceHealth =
           lib.hm.dag.entryBetween [ "setupLaunchAgents" ] [ "linkGeneration" ]
             ''
-              "${nucleusApps.nucleus-svc}/bin/nucleus-svc" reset-health
+              "${nucleusApps.nucleus}/bin/nucleus" svc reset-health
             '';
       }
 
@@ -470,7 +471,10 @@ in
               config = {
                 Label = "local.cloud-replica-scheduled-sync.${replica.id}";
                 ProgramArguments = [
-                  "${mkReplicaScheduledSyncCommand replica}"
+                  "${nucleusApps.nucleus}/bin/nucleus"
+                  "svc"
+                  "daemon"
+                  "replica-sync"
                 ];
                 EnvironmentVariables = {
                   NUCLEUS_REPLICA_ID = replica.id;

@@ -100,7 +100,7 @@ in
       home.activation.seedDiscordMusicRpcConfig = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
         # WHY: the deployed name stays config.yaml because the app reads that
         # upstream filename; only the repo source is config.yml.
-        "${nucleusApps.nucleus-utils}/bin/nucleus-utils" symlinks seed-writable \
+        "${nucleusApps.nucleus}/bin/nucleus" utils symlinks seed-writable \
           "${config.home.homeDirectory}/.config/discord-music-rpc/config.yaml" \
           "${overlay.toRepoRelPath discordMusicRpcConfigFile}" \
       '';

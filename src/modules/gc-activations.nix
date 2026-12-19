@@ -5,11 +5,11 @@
 # Both platform layers import this module instead of naming a script.
 { nucleusApps }:
 {
-  logGcSystem = "${nucleusApps.nucleus-logs}/bin/nucleus-logs gc --scope system";
+  logGcSystem = "${nucleusApps.nucleus}/bin/nucleus logs gc --scope system";
 
-  logGcUser = "${nucleusApps.nucleus-logs}/bin/nucleus-logs gc --scope user";
+  logGcUser = "${nucleusApps.nucleus}/bin/nucleus logs gc --scope user";
 
-  nixStoreGc = "${nucleusApps.nucleus-gc}/bin/nucleus-gc nix-store";
+  nixStoreGc = "${nucleusApps.nucleus}/bin/nucleus gc nix-store";
 
-  gcWeekly = "${nucleusApps.nucleus-gc}/bin/nucleus-gc";
+  gcWeekly = "${nucleusApps.nucleus}/bin/nucleus gc";
 }

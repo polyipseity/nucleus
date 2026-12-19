@@ -32,7 +32,7 @@ let
   # twice.
   machineAgeKeyPath = "${nucleusRoots.nucleusSystemRoot}/sops/age/machine.txt";
   deriveHostAgeKey = ''
-    "${nucleusApps.nucleus-utils}/bin/nucleus-utils" secrets derive-host-age-key \
+    "${nucleusApps.nucleus}/bin/nucleus" utils secrets derive-host-age-key \
       --ssh-to-age "${pkgs.ssh-to-age}/bin/ssh-to-age" \
       --owner "${machineAgeOwnerSpec}" \
       --destination "${machineAgeKeyPath}"

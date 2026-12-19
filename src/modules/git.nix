@@ -27,7 +27,7 @@ in
   # renames a pre-existing regular file to ~/.gitconfig.bak on first activation.
   # check-suppress:config-method: method 1 (writable symlink) -- repo changes take effect without rebuild.
   home.activation.seedGitGitconfig = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-    "${nucleusApps.nucleus-utils}/bin/nucleus-utils" symlinks seed-writable \
+    "${nucleusApps.nucleus}/bin/nucleus" utils symlinks seed-writable \
       "${config.home.homeDirectory}/.gitconfig" \
       "${overlay.toRepoRelPath (selectUserGitFile "gitconfig")}" \
       "${hostName}"
@@ -38,7 +38,7 @@ in
   # scoped ignore file, so ignore content lives at user scope.
   # check-suppress:config-method: method 1 (writable symlink) -- repo changes take effect without rebuild.
   home.activation.seedGitGitignore = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-    "${nucleusApps.nucleus-utils}/bin/nucleus-utils" symlinks seed-writable \
+    "${nucleusApps.nucleus}/bin/nucleus" utils symlinks seed-writable \
       "${config.home.homeDirectory}/.config/git/ignore" \
       "${overlay.toRepoRelPath (selectUserGitFile "gitignore")}" \
       "${hostName}"

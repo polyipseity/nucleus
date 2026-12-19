@@ -86,7 +86,6 @@ in
       let
         # Shared GC entry points, so every host names the same three commands.
         inherit (import ../gc-activations.nix { inherit nucleusApps; })
-          gcWeekly
           logGcSystem
           nixStoreGc
           ;
@@ -157,7 +156,10 @@ in
         launchd.daemons.gc-weekly = {
           serviceConfig = {
             Label = "local.gc-weekly";
-            ProgramArguments = [ "${gcWeekly}" ];
+            ProgramArguments = [
+              "${nucleusApps.nucleus}/bin/nucleus"
+              "gc"
+            ];
             EnvironmentVariables = {
               NUCLEUS_GC_EXPIRY = config.modules.gc.expiry;
               NUCLEUS_LOG_EXPIRY = config.nucleus.logging.rotation.expiry;

@@ -152,7 +152,7 @@ lib.mkIf pkgs.stdenv.hostPlatform.isLinux {
     # buildNixIndex: refresh the pinned prebuilt nix-index database on first
     # provision so the database is ready before the daily timer fires.
     buildNixIndex = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-      "${nucleusApps.nucleus-packages}/bin/nucleus-packages update-nix-index" \
+      "${nucleusApps.nucleus}/bin/nucleus" packages update-nix-index \
         "$HOME/.cache/nix-index" \
         "${pkgs.coreutils}/bin/sha256sum" \
         "${pkgs.jq}/bin/jq" \
@@ -177,7 +177,7 @@ lib.mkIf pkgs.stdenv.hostPlatform.isLinux {
     };
     Service = {
       Type = "oneshot";
-      ExecStart = "${nucleusApps.nucleus-packages}/bin/nucleus-packages update-nix-index ${config.home.homeDirectory}/.cache/nix-index ${pkgs.coreutils}/bin/sha256sum ${pkgs.jq}/bin/jq ${config.home.homeDirectory}/.config/nucleus/src/lockfiles/lockfile.json";
+      ExecStart = "${nucleusApps.nucleus}/bin/nucleus packages update-nix-index ${config.home.homeDirectory}/.cache/nix-index ${pkgs.coreutils}/bin/sha256sum ${pkgs.jq}/bin/jq ${config.home.homeDirectory}/.config/nucleus/src/lockfiles/lockfile.json";
     };
   };
 
@@ -205,7 +205,7 @@ lib.mkIf pkgs.stdenv.hostPlatform.isLinux {
     };
     Service = {
       Type = "oneshot";
-      ExecStart = "${nucleusApps.nucleus-gc}/bin/nucleus-gc sccache";
+      ExecStart = "${nucleusApps.nucleus}/bin/nucleus gc sccache";
     };
   };
 

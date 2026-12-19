@@ -116,13 +116,13 @@ let
   hermesSkillsShell = ''
     # hermes-skills-shell-begin
     # shellcheck shell=sh
-    # Args: <registry> <cli-skills> <gateway-skills> <allow-builtin> <utils> <rip> <jq> <host>
+    # Args: <registry> <cli-skills> <gateway-skills> <allow-builtin> <nucleus> <rip> <jq> <host>
     set -eu
     registry_path=$1
     cli_skills=$2
     gateway_skills=$3
     allow_builtin=$4
-    utils_command=$5
+    nucleus_command=$5
     rip_tool=$6
     jq_tool=$7
     host_name=$8
@@ -243,10 +243,10 @@ let
         record_suppressed "$gateway_skills" "$link_name"
         continue
       fi
-      # WHY nucleus-utils: the shared verb resolves the live checkout itself, so
-      # this loop names no repo path and owns no second linker.
-      "$utils_command" symlinks seed-writable "$cli_skills/$link_name" "$link_source" "$host_name"
-      "$utils_command" symlinks seed-writable "$gateway_skills/$link_name" "$link_source" "$host_name"
+      # WHY utils: the shared verb resolves the live checkout itself, so this
+      # loop names no repo path and owns no second linker.
+      "$nucleus_command" utils symlinks seed-writable "$cli_skills/$link_name" "$link_source" "$host_name"
+      "$nucleus_command" utils symlinks seed-writable "$gateway_skills/$link_name" "$link_source" "$host_name"
     done
 
     prune_profile "$cli_skills"
@@ -259,10 +259,10 @@ let
   hermesRestoreShell = ''
     # hermes-restore-shell-begin
     # shellcheck shell=sh
-    # Args: <hermes-home> <nucleus-utils>
+    # Args: <hermes-home> <nucleus>
     set -eu
     hermes_home=$1
-    utils_command=$2
+    nucleus_command=$2
     if [ ! -f "$hermes_home/state.db" ]; then
       # A first-provision host may have no archive and no CLI yet. Notice that
       # case and let the rest of activation seed; the helper keeps its own hard
@@ -276,7 +276,7 @@ let
         fi
       done
       if [ "$has_archive" = true ] && command -v hermes >/dev/null; then
-        "$utils_command" hermes-restore
+        "$nucleus_command" utils hermes-restore
       else
         printf '%s\n' 'hermes-agent: no full archive or hermes CLI; skipping restore and continuing to seed'
       fi
@@ -337,7 +337,7 @@ in
   # setupLaunchAgents is absent on Linux, where sops-nix runs synchronously.
   home.activation.waitForHermesSecrets = lib.mkIf (hermesSecrets != [ ]) (
     lib.hm.dag.entryBetween [ "hermesAgentSetup" ] [ "setupLaunchAgents" "sops-nix" ] ''
-      "${nucleusApps.nucleus-utils}/bin/nucleus-utils" secrets wait-for-sops \
+      "${nucleusApps.nucleus}/bin/nucleus" utils secrets wait-for-sops \
         ${lib.escapeShellArg hermesCliEnvPath} \
         ${lib.escapeShellArg hermesGatewayEnvPath}
     ''
@@ -418,18 +418,18 @@ in
   home.activation.seedHermesUserConfig = lib.mkIf config.programs.hermes-agent.enable (
     lib.hm.dag.entryBetween [ "hermesAgentSetup" ] [ "prepareHermesProfileDirs" "linkGeneration" ] ''
       printf '%s\n' ${lib.escapeShellArg hermesRestoreShell} |
-        sh -s -- "$HOME/.hermes" "${nucleusApps.nucleus-utils}/bin/nucleus-utils"
+        sh -s -- "$HOME/.hermes" "${nucleusApps.nucleus}/bin/nucleus"
 
-      "${nucleusApps.nucleus-utils}/bin/nucleus-utils" symlinks seed-writable \
+      "${nucleusApps.nucleus}/bin/nucleus" utils symlinks seed-writable \
         "$HOME/.hermes/config.yaml" \
         "${overlay.toRepoRelPath (overlay.selectFile "hermes" "config.yml")}" "${hostName}"
-      "${nucleusApps.nucleus-utils}/bin/nucleus-utils" symlinks seed-writable \
+      "${nucleusApps.nucleus}/bin/nucleus" utils symlinks seed-writable \
         "$HOME/.hermes/profiles/gateway/config.yaml" \
         "${overlay.toRepoRelPath (overlay.selectFile "hermes" "profiles/gateway/config.yml")}" "${hostName}"
 
       # WHY the store path: this activation body has no script of its own, so the
       # resolver is called on its own path and sees no SCRIPT_DIR to walk.
-      _hermes_live_root="$("${nucleusApps.nucleus-utils}/bin/nucleus-utils" shell repo-root)" || exit 1
+      _hermes_live_root="$("${nucleusApps.nucleus}/bin/nucleus" utils shell repo-root)" || exit 1
       export NUCLEUS_REPO_ROOT="$_hermes_live_root"
 
       # check-suppress:config-method: method 4 (runtime direct read) -- the registry is read from the live checkout at activation so both profiles see edits without a rebuild
@@ -439,7 +439,7 @@ in
           "$HOME/.hermes/skills" \
           "$HOME/.hermes/profiles/gateway/skills" \
           ${if config.hermesSkills.allowBuiltinSkills then "true" else "false"} \
-          "${nucleusApps.nucleus-utils}/bin/nucleus-utils" \
+          "${nucleusApps.nucleus}/bin/nucleus" \
           "${pkgs.rip2}/bin/rip" \
           "${pkgs.jq}/bin/jq" \
           "${hostName}"
@@ -452,7 +452,7 @@ in
   # The plugin link points at the live checkout so edits need no rebuild.
   home.activation.seedHermesHarnessBridgePlugin = lib.mkIf config.programs.hermes-agent.enable (
     lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-      _live_root="$("${nucleusApps.nucleus-utils}/bin/nucleus-utils" shell repo-root)" || exit 1
+      _live_root="$("${nucleusApps.nucleus}/bin/nucleus" utils shell repo-root)" || exit 1
       _bridge_source="$_live_root/${overlay.toRepoRelPath (overlay.selectFile "hermes" "plugins/harness-bridge")}"
       _bridge_link="$HOME/.hermes/plugins/harness-bridge"
       if [ -e "$_bridge_link" ] && [ ! -L "$_bridge_link" ]; then
@@ -465,7 +465,7 @@ in
   );
 
   # WHY: the upstream plist hardcodes the log paths and offers no override, so
-  # symlinks from the nucleus log directory make `nucleus-svc logs` find them.
+  # symlinks from the nucleus log directory make `nucleus svc logs` find them.
   home.activation.symlinkHermesLogs = lib.mkIf pkgs.stdenv.hostPlatform.isDarwin (
     lib.hm.dag.entryAfter [ "linkGeneration" ] ''
       _hermes_log_dir="${config.home.homeDirectory}/Library/Application Support/nucleus/logs/hermes-agent"

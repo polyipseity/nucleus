@@ -6,30 +6,35 @@
 { nucleusApps }:
 {
   camilladspHeartbeat = [
-    "${nucleusApps.nucleus-svc}/bin/nucleus-svc"
+    "${nucleusApps.nucleus}/bin/nucleus"
+    "svc"
     "daemon"
     "camilladsp-heartbeat"
   ];
 
   camilladspRun = [
-    "${nucleusApps.nucleus-svc}/bin/nucleus-svc"
+    "${nucleusApps.nucleus}/bin/nucleus"
+    "svc"
     "daemon"
     "camilladsp-run"
   ];
 
   hermesBackup = [
-    "${nucleusApps.nucleus-utils}/bin/nucleus-utils"
+    "${nucleusApps.nucleus}/bin/nucleus"
+    "utils"
     "hermes-backup"
   ];
 
   litellmDaemon = [
-    "${nucleusApps.nucleus-svc}/bin/nucleus-svc"
+    "${nucleusApps.nucleus}/bin/nucleus"
+    "svc"
     "daemon"
     "litellm-daemon"
   ];
 
   rcloneMount = [
-    "${nucleusApps.nucleus-svc}/bin/nucleus-svc"
+    "${nucleusApps.nucleus}/bin/nucleus"
+    "svc"
     "daemon"
     "rclone-mount"
   ];

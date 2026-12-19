@@ -10,5 +10,5 @@
   # ---------------------------------------------------------------------------
   # configure-rosetta: `--agree-to-license` keeps activation non-interactive.
   # ---------------------------------------------------------------------------
-  system.activationScripts.postActivation.text = lib.mkBefore ''"${nucleusApps.nucleus-macos}/bin/nucleus-macos install_rosetta"'';
+  system.activationScripts.postActivation.text = lib.mkBefore ''"${nucleusApps.nucleus}/bin/nucleus" apply internal macos install_rosetta'';
 }

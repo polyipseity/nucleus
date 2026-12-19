@@ -619,16 +619,17 @@
       vsCodeMarketplaceMac = nix-vscode-extensions.extensions.${systems.mac}.vscode-marketplace;
       vsCodeMarketplaceLinux = nix-vscode-extensions.extensions.${systems.linux}.vscode-marketplace;
 
-      # App launcher builder: `$out/bin/nucleus-${name}` runs one command line
-      # with the Python packages it names at `$out/src`. It is the only builder
-      # that produces a nucleus executable, so a call site cannot build an app
-      # that then runs nothing, and it never composes a program of its own: the
-      # body is one `exec` line, the form a Nautilus or Automator payload needs
-      # because those launch a file rather than an argv.
+      # App launcher builder: `$out/bin/${binary}` runs one command line with
+      # the Python packages it names at `$out/src`. The single nucleus package
+      # passes binary = "nucleus"; launcher call sites (Nautilus scripts) keep
+      # the default `nucleus-${name}` filename. The body is one `exec` line, the
+      # form a Nautilus or Automator payload needs because those launch a file
+      # rather than an argv.
       writeNucleusShellApplication =
         pkgs:
         {
           name,
+          binary ? "nucleus-${name}",
           runtimeInputs ? [ ],
           extraEnv ? { },
           text,
@@ -650,7 +651,7 @@
             ln -s ${thisScriptTree}/src "$out/src"
 
             # Inlined body, so it inherits the strict mode set above (no exec boundary).
-            cat > "$out/bin/nucleus-${name}" << 'WRAPPER'
+            cat > "$out/bin/${binary}" << 'WRAPPER'
             #!${pkgs.runtimeShell}
             set -euo pipefail
             ${
@@ -665,23 +666,17 @@
               if envExports == [ ] then "" else lib.concatStringsSep "\n" envExports + "\n"
             }${text}
             WRAPPER
-            chmod +x "$out/bin/nucleus-${name}"
+            chmod +x "$out/bin/${binary}"
           '';
 
-      # WHY: apps derives from the single mkNucleusApps registration, so PATH,
-      # `nix run`, and `packages` cannot drift apart. Key is the short name.
-      mkNucleusAppsAsFlakeApps =
-        apps:
-        nixpkgs.lib.mapAttrs' (
-          name: pkg:
-          let
-            short = nixpkgs.lib.removePrefix "nucleus-" name;
-          in
-          nixpkgs.lib.nameValuePair short {
-            type = "app";
-            program = "${pkg}/bin/${name}";
-          }
-        ) apps;
+      # WHY: apps derives from the same package as PATH and `packages`, so
+      # `nix run .#nucleus` cannot drift from the installed binary.
+      mkNucleusFlakeApps = pkg: {
+        nucleus = {
+          type = "app";
+          program = "${pkg}/bin/nucleus";
+        };
+      };
 
       mkTreefmtWrapper = _system: pkgs: treefmt-nix.lib.mkWrapper pkgs ./treefmt.nix;
 
@@ -797,390 +792,116 @@
         system: pkgs: tool:
         if tool == "treefmt" then mkTreefmtWrapper system pkgs else pkgs.${bootstrapNixpkgsAttr tool};
 
-      # Single registration surface for every nucleus-* command.
-      mkNucleusApps =
+      # Single registration surface: the one nucleus package carries every
+      # command as a subcommand, its Python packages in one script tree, and
+      # the union of the per-command runtime binaries on PATH.
+      mkNucleusPackage =
         pkgs: treefmtWrapper:
         let
-          nucleusApp = args: writeNucleusShellApplication pkgs args;
           # WHY: one managed Python env for the check, test, and utility runtimes
           # (step 10/camilladsp heartbeat, harness merge-models, heartbeat suite
           # fixtures, and writing-lint) so no step guesses a package subset.
           pythonEnv = import ./modules/lib/python-env.nix { inherit pkgs; };
-          # WHY: nucleus-gc needs the domain list without importing preference-gc.nix.
+          # WHY: the gc command needs the domain list without importing
+          # preference-gc.nix.
           managedPrefDomains = import ./platforms/macOS/modules/preference-gc.nix { };
-          # WHY a named binding: the apply preflight and the script test suites
-          # run shell scripts that print through this command, an app exposes
-          # only the runtimeInputs it names, and a `nix run` host has no profile
-          # command to fall back to.
-          nucleusUtils = nucleusApp {
-            name = "utils";
-            # WHY: one binary, one command tree. The wrapper puts src/ on sys.path
-            # and calls the command module directly: the store carries no
-            # installed-distribution metadata for the entry-point lookup.
-            # WHY the extras: `nucleus_utils` imports its harness helpers,
-            # those import `nucleus_svc` on every `nucleus-utils` call, and each
-            # package's `__init__` imports its command module, so a store tree
-            # without them cannot even import the entry point.
-            pythonModules = [
-              "nucleus"
-              "nucleus_cloud"
-              "nucleus_logs"
-              # WHY nucleus_macos: shell startup runs the macOS iCloud hooks
-              # from nucleus_macos.icloud_hooks.
-              "nucleus_macos"
-              "nucleus_svc"
-              "nucleus_utils"
-              "nucleus_windows"
-            ];
-            text = ''
-              exec ${pythonEnv}/bin/python -c 'import sys; sys.path.insert(0, sys.argv[1]); from nucleus import Invocation; from nucleus_utils import main; raise SystemExit(main(Invocation("utils", tuple(sys.argv[2:]), frozenset(), {})))' ${placeholder "out"}/src "$@"
-            '';
-            runtimeInputs = [
-              # WHY file: optimize-pdf --pdf-only probes the MIME type, which is
-              # the only filter a Nautilus selection can get.
-              pkgs.file
-              pkgs.ghostscript
-              pkgs.perlPackages.ImageExifTool
-              pythonEnv
-            ];
-          };
         in
-        {
-          nucleus-apply = nucleusApp {
-            name = "apply";
-            # Windows entry point: src/nucleus_windows/entry.py, whose status
-            # hands over to this app.
-            # WHY the direct module call: a store tree carries no installed
-            # distribution metadata for the entry-point lookup.
-            pythonModules = [
-              "nucleus"
-              "nucleus_apply"
-              # WHY nucleus_cloud: nucleus_svc.daemons imports nucleus_cloud.main
-              # when nucleus_svc.cli loads.
-              "nucleus_cloud"
-              # WHY nucleus_integrations: activation.postActivation reaches it
-              # through nucleus_macos.menu_bar and nucleus_macos.app_autostart,
-              # which import nucleus_integrations.menu_bar and
-              # nucleus_integrations.autostart.
-              "nucleus_integrations"
-              # WHY nucleus_logs: the log health check rotates through the one
-              # rotation owner, so apply and nucleus-logs cannot disagree about
-              # an archive name.
-              "nucleus_logs"
-              # WHY nucleus_macos: activation.postActivation imports the macOS
-              # activation step modules in process, so the store tree must carry
-              # nucleus_macos.
-              "nucleus_macos"
-              # WHY nucleus_svc: the apply gates and CA trust import nucleus_svc,
-              # and nucleus_utils.harness imports its console and context modules.
-              "nucleus_svc"
-              # WHY nucleus_utils: extraActivation converges the toolchain links
-              # through nucleus_utils.configs, and importing the package runs its
-              # cli imports too.
-              "nucleus_utils"
-              # WHY nucleus_windows: post-apply converges Jellyfin through the
-              # shared jellyfin_accounts and jellyfin_libraries modules.
-              "nucleus_windows"
-            ];
-            text = ''
-              exec ${pythonEnv}/bin/python -c 'import sys; sys.path.insert(0, sys.argv[1]); from nucleus import Invocation; from nucleus_apply import main; raise SystemExit(main(Invocation("apply", tuple(sys.argv[2:]), frozenset(), {})))' ${placeholder "out"}/src "$@"
-            '';
-            runtimeInputs = [
-              pkgs.curl
-              pkgs.gawk
-              pkgs.git
-              pkgs.jq
-              # WHY: the prek hook install runs in process, and the child it
-              # starts is the only tool the apply needs from here.
-              pkgs.openssh
-              pkgs.prek
-              pkgs.sops
-              pkgs.ssh-to-age
-            ];
-          };
-          nucleus-ai = nucleusApp {
-            name = "ai";
-            # WHY the direct module call: a store tree carries no installed
-            # distribution metadata for the entry-point lookup.
-            pythonModules = [
-              "nucleus"
-              "nucleus_ai"
-            ];
-            text = ''
-              exec ${pythonEnv}/bin/python -c 'import sys; sys.path.insert(0, sys.argv[1]); from nucleus import Invocation; from nucleus_ai import main; raise SystemExit(main(Invocation("ai", tuple(sys.argv[2:]), frozenset(), {})))' ${placeholder "out"}/src "$@"
-            '';
-          };
-          nucleus-bootstrap = nucleusApp {
-            name = "bootstrap";
-            # Windows twin: scripts/bootstrap.ps1.
-            # WHY the direct module call: a store tree carries no installed
-            # distribution metadata for the entry-point lookup.
-            pythonModules = [
-              "nucleus"
-              # WHY nucleus_apply: the apply handoff's driver imports
-              # nucleus_windows.entry, which imports nucleus_apply.main and
-              # nucleus_windows.apply imports nucleus_apply.history.
-              "nucleus_apply"
-              "nucleus_bootstrap"
-              # WHY nucleus_cloud: nucleus_svc.daemons imports nucleus_cloud.main
-              # when nucleus_svc.cli loads through the apply closure.
-              "nucleus_cloud"
-              # WHY nucleus_integrations: nucleus_windows.service_entries imports
-              # nucleus_integrations.menu_bar and autostart.
-              "nucleus_integrations"
-              # WHY nucleus_logs: nucleus_apply.activation imports nucleus_logs
-              # to rotate log state during the apply.
-              "nucleus_logs"
-              # WHY nucleus_macos: nucleus_apply.activation imports the macOS
-              # activation step modules when the apply package loads.
-              "nucleus_macos"
-              # WHY nucleus_packages: nucleus_bootstrap.posix imports
-              # nucleus_packages.pwsh_module for the PowerShell-module step.
-              "nucleus_packages"
-              # WHY nucleus_svc: nucleus_apply.cli imports nucleus_svc.caddy_trust,
-              # and nucleus_windows.service_entries imports nucleus_svc.health_records.
-              "nucleus_svc"
-              # WHY nucleus_utils: nucleus_apply.activation imports
-              # nucleus_utils.configs and editors.
-              "nucleus_utils"
-              # WHY nucleus_windows: nucleus_bootstrap.windows imports
-              # nucleus_windows.pwsh_module_removal and setup_harness_python, and
-              # its apply driver spawns nucleus_windows.entry.
-              "nucleus_windows"
-            ];
-            text = ''
-              exec ${pythonEnv}/bin/python -c 'import sys; sys.path.insert(0, sys.argv[1]); from nucleus import Invocation; from nucleus_bootstrap import main; raise SystemExit(main(Invocation("bootstrap", tuple(sys.argv[2:]), frozenset(), {})))' ${placeholder "out"}/src "$@"
-            '';
-            runtimeInputs = [ pkgs.curl ];
-          };
-          # WHY: every workload daemon now lives in nucleus-svc, so the
-          # heartbeat is a `daemon` verb rather than an app of its own. The two
-          # retired PowerShell payloads were the last host-specific twin.
-          nucleus-check = nucleusApp {
-            name = "check";
-            # WHY: same dispatch as the utils entry, for the same reason: a store
-            # tree carries no installed-distribution metadata for the entry-point
-            # lookup, so the wrapper calls the module directly.
-            pythonModules = [
-              "nucleus"
-              "nucleus_check"
-            ];
-            text = ''
-              exec ${pythonEnv}/bin/python -c 'import sys; sys.path.insert(0, sys.argv[1]); from nucleus import Invocation; from nucleus_check import main; raise SystemExit(main(Invocation("check", tuple(sys.argv[2:]), frozenset(), {})))' ${placeholder "out"}/src "$@"
-            '';
-            runtimeInputs = [
-              pkgs.actionlint
-              pkgs.bash
-              pkgs.bun
-              pkgs.git
-              pkgs.jq
-              pkgs.nixf
-              pkgs.packer
-              pkgs.pinact
-              pkgs.powershell
-              pkgs.check-jsonschema
-              pythonEnv
-              pkgs.shfmt
-              pkgs.taplo
-              treefmtWrapper
-              # WHY: the Python lint and type check steps run through uv.
-              pkgs.uv
-              pkgs.yamllint
-              pkgs.yq-go
-              pkgs.zizmor
-            ];
-          };
-          nucleus-cloud = nucleusApp {
-            name = "cloud";
-            # WHY the direct module call: a store tree carries no installed-
-            # distribution metadata for the entry-point lookup.
-            pythonModules = [
-              "nucleus"
-              "nucleus_cloud"
-            ];
-            text = ''
-              exec ${pythonEnv}/bin/python -c 'import sys; sys.path.insert(0, sys.argv[1]); from nucleus import Invocation; from nucleus_cloud import main; raise SystemExit(main(Invocation("cloud", tuple(sys.argv[2:]), frozenset(), {})))' ${placeholder "out"}/src "$@"
-            '';
-            runtimeInputs = [
-              pkgs.git
-              pkgs.jq
-              pkgs.rclone
-            ];
-          };
-          nucleus-config = nucleusApp {
-            name = "config";
-            # WHY the direct module call: a store tree carries no installed
-            # distribution metadata for the entry-point lookup.
-            pythonModules = [
-              "nucleus"
-              "nucleus_config"
-            ];
-            text = ''
-              exec ${pythonEnv}/bin/python -c 'import sys; sys.path.insert(0, sys.argv[1]); from nucleus import Invocation; from nucleus_config import main; raise SystemExit(main(Invocation("config", tuple(sys.argv[2:]), frozenset(), {})))' ${placeholder "out"}/src "$@"
-            '';
-          };
-          nucleus-utils = nucleusUtils;
-          nucleus-gc = nucleusApp {
-            name = "gc";
-            # WHY the direct module call: a store tree carries no installed
-            # distribution metadata for the entry-point lookup.
-            pythonModules = [
-              "nucleus"
-              "nucleus_gc"
-              # WHY nucleus_macos: the gc cli runs purge_preferences and
-              # services_menu through the macOS package.
-              "nucleus_macos"
-            ];
-            text = ''
-              exec ${pythonEnv}/bin/python -c 'import sys; sys.path.insert(0, sys.argv[1]); from nucleus import Invocation; from nucleus_gc import main; raise SystemExit(main(Invocation("gc", tuple(sys.argv[2:]), frozenset(), {})))' ${placeholder "out"}/src "$@"
-            '';
-            # coreutils supplies du for the graveyard report; git drives the
-            # cache sweep; jq and gnugrep serve the delegated vm/logs/ai scripts.
-            runtimeInputs = [
-              pkgs.coreutils
-              pkgs.git
-              pkgs.gnugrep
-              pkgs.home-manager
-              pkgs.jq
-            ];
-            extraEnv = {
-              MANAGED_PREF_DOMAINS = builtins.concatStringsSep " " managedPrefDomains.resetUserPreferenceDomains;
-            };
-          };
-          nucleus-packages = nucleusApp {
-            name = "packages";
-            # WHY the direct module call: a store tree carries no installed
-            # distribution metadata for the entry-point lookup.
-            pythonModules = [
-              "nucleus"
-              "nucleus_packages"
-            ];
-            text = ''
-              exec ${pythonEnv}/bin/python -c 'import sys; sys.path.insert(0, sys.argv[1]); from nucleus import Invocation; from nucleus_packages import main; raise SystemExit(main(Invocation("packages", tuple(sys.argv[2:]), frozenset(), {})))' ${placeholder "out"}/src "$@"
-            '';
-            # The verbs install toolchains, so they need the managers and the
-            # binaries they verify against on PATH.
-            runtimeInputs = [
-              pkgs.coreutils
-              pkgs.curl
-              pkgs.gawk
-              pkgs.gnugrep
-              pkgs.jq
-              pkgs.uv
-            ];
-          };
-          nucleus-logs = nucleusApp {
-            name = "logs";
-            # WHY the direct module call: a store tree carries no installed
-            # distribution metadata for the entry-point lookup.
-            pythonModules = [
-              "nucleus"
-              "nucleus_logs"
-            ];
-            text = ''
-              exec ${pythonEnv}/bin/python -c 'import sys; sys.path.insert(0, sys.argv[1]); from nucleus import Invocation; from nucleus_logs import main; raise SystemExit(main(Invocation("logs", tuple(sys.argv[2:]), frozenset(), {})))' ${placeholder "out"}/src "$@"
-            '';
-            # gzip writes and reads the rotated archives.
-            runtimeInputs = [ pkgs.gzip ];
-          };
-          nucleus-svc = nucleusApp {
-            name = "svc";
-            # WHY the direct module call: a store tree carries no installed-
-            # distribution metadata for the entry-point lookup.
-            pythonModules = [
-              "nucleus"
-              "nucleus_cloud"
-              "nucleus_svc"
-              # WHY nucleus_windows: `nucleus_svc.cli` imports the Windows host
-              # services, so a store tree that omits it cannot import the package.
-              "nucleus_windows"
-            ];
-            text = ''
-              exec ${pythonEnv}/bin/python -c 'import sys; sys.path.insert(0, sys.argv[1]); from nucleus import Invocation; from nucleus_svc import main; raise SystemExit(main(Invocation("svc", tuple(sys.argv[2:]), frozenset(), {})))' ${placeholder "out"}/src "$@"
-            '';
-            # The daemon verbs name their vendor binary from this PATH.
-            # WHY alsa-utils and the Linux guard: `aplay -l` is the heartbeat's
-            # only device source, and alsa-utils does not exist on darwin.
-            runtimeInputs = [
-              pkgs.camilladsp
-              pkgs.jq
-              pkgs.litellm
-              pkgs.rclone
-            ]
-            ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux [ pkgs.alsa-utils ];
-          };
-          nucleus-test = nucleusApp {
-            name = "test";
-            # WHY: same dispatch as the check entry, for the same reason: a store
-            # tree carries no installed-distribution metadata for the entry-point
-            # lookup, so the wrapper calls the module directly.
-            pythonModules = [
-              "nucleus"
-              "nucleus_test"
-            ];
-            text = ''
-              exec ${pythonEnv}/bin/python -c 'import sys; sys.path.insert(0, sys.argv[1]); from nucleus import Invocation; from nucleus_test import main; raise SystemExit(main(Invocation("test", tuple(sys.argv[2:]), frozenset(), {})))' ${placeholder "out"}/src "$@"
-            '';
-            runtimeInputs = [
-              pkgs.bash
-              # WHY: the Pi extension pytest wrappers run bun test over the extension source.
-              pkgs.bun
-              pkgs.check-jsonschema
-              pkgs.findutils
-              pkgs.git
-              pkgs.jq
-              # WHY: the pytest step and the script test helpers run through uv.
-              pkgs.uv
-              # WHY: the suites run scripts that print through this command.
-              nucleusUtils
-              pkgs.powershell
-              # WHY: the system-config-eval step generates a throwaway age key
-              # for CI and decrypts host sops secrets through this runner.
-              pkgs.age
-              pkgs.sops
-              # WHY: the test_gen_completions pytest runs zsh to generate and
-              # syntax-check completions.
-              pkgs.zsh
-              (import ./modules/lib/python-env.nix { inherit pkgs; })
-              treefmtWrapper
-            ];
-          };
-          nucleus-update = nucleusApp {
-            name = "update";
-            # WHY the direct module call: a store tree carries no installed
-            # distribution metadata for the entry-point lookup.
-            pythonModules = [
-              "nucleus"
-              "nucleus_update"
-            ];
-            text = ''
-              exec ${pythonEnv}/bin/python -c 'import sys; sys.path.insert(0, sys.argv[1]); from nucleus import Invocation; from nucleus_update import main; raise SystemExit(main(Invocation("update", tuple(sys.argv[2:]), frozenset(), {})))' ${placeholder "out"}/src "$@"
-            '';
-            runtimeInputs = [
-              pkgs.gnupg
-              pkgs.sops
-            ];
-          };
-          nucleus-vm = nucleusApp {
-            name = "vm";
-            # WHY the direct module call: a store tree carries no installed-
-            # distribution metadata for the entry-point lookup.
-            pythonModules = [
-              "nucleus"
-              "nucleus_vm"
-            ];
-            text = ''
-              exec ${pythonEnv}/bin/python -c 'import sys; sys.path.insert(0, sys.argv[1]); from nucleus import Invocation; from nucleus_vm import main; raise SystemExit(main(Invocation("vm", tuple(sys.argv[2:]), frozenset(), {})))' ${placeholder "out"}/src "$@"
-            '';
-            runtimeInputs = [
-              pkgs.android-tools
-              pkgs.jq
-            ];
+        writeNucleusShellApplication pkgs {
+          name = "nucleus";
+          binary = "nucleus";
+          # WHY the union: a store tree carries no installed-distribution
+          # metadata for the entry-point lookup, so every command and the hidden
+          # apply internal macos and svc daemon watchdog routes need their
+          # import packages beside them in the shared tree.
+          pythonModules = [
+            "nucleus"
+            "nucleus_ai"
+            "nucleus_apply"
+            "nucleus_bootstrap"
+            "nucleus_check"
+            "nucleus_cloud"
+            "nucleus_config"
+            "nucleus_gc"
+            "nucleus_integrations"
+            "nucleus_logs"
+            "nucleus_macos"
+            "nucleus_packages"
+            "nucleus_svc"
+            "nucleus_test"
+            "nucleus_update"
+            "nucleus_utils"
+            "nucleus_vm"
+            "nucleus_windows"
+          ];
+          text = ''
+            exec ${pythonEnv}/bin/python -c 'import sys; sys.path.insert(0, sys.argv[1]); from nucleus import Invocation; from nucleus.store import main; raise SystemExit(main(Invocation("nucleus", tuple(sys.argv[2:]), frozenset(), {})))' ${placeholder "out"}/src "$@"
+          '';
+          runtimeInputs = [
+            pkgs.actionlint
+            # WHY age and sops: the test suite generates a throwaway age key and
+            # decrypts host secrets, and apply and update decrypt through sops.
+            pkgs.age
+            pkgs.android-tools
+            pkgs.bash
+            pkgs.bun
+            # WHY camilladsp, litellm, rclone: the svc daemon verbs name their
+            # vendor binaries from this PATH.
+            pkgs.camilladsp
+            pkgs.check-jsonschema
+            pkgs.coreutils
+            pkgs.curl
+            # WHY file: optimize-pdf --pdf-only probes the MIME type, which is
+            # the only filter a Nautilus selection can get.
+            pkgs.file
+            pkgs.findutils
+            pkgs.gawk
+            pkgs.ghostscript
+            pkgs.git
+            pkgs.gnugrep
+            pkgs.gnupg
+            pkgs.gzip
+            pkgs.home-manager
+            pkgs.jq
+            pkgs.litellm
+            pkgs.nixf
+            pkgs.openssh
+            pkgs.packer
+            pkgs.perlPackages.ImageExifTool
+            pkgs.pinact
+            pkgs.powershell
+            pkgs.prek
+            pythonEnv
+            pkgs.rclone
+            pkgs.shfmt
+            pkgs.sops
+            pkgs.ssh-to-age
+            pkgs.taplo
+            treefmtWrapper
+            pkgs.uv
+            pkgs.yamllint
+            pkgs.yq-go
+            pkgs.zizmor
+            pkgs.zsh
+          ]
+          # WHY alsa-utils and the Linux guard: `aplay -l` is the heartbeat's
+          # only device source, and alsa-utils does not exist on darwin.
+          ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux [ pkgs.alsa-utils ];
+          extraEnv = {
+            MANAGED_PREF_DOMAINS = builtins.concatStringsSep " " managedPrefDomains.resetUserPreferenceDomains;
           };
         };
 
-      nucleusAppsMac = mkNucleusApps pkgsMac (mkTreefmtWrapper systems.mac pkgsMac);
-      nucleusAppsLinux = mkNucleusApps pkgsLinux (mkTreefmtWrapper systems.linux pkgsLinux);
+      nucleusAppsMac = {
+        nucleus = mkNucleusPackage pkgsMac (mkTreefmtWrapper systems.mac pkgsMac);
+      };
+      nucleusAppsLinux = {
+        nucleus = mkNucleusPackage pkgsLinux (mkTreefmtWrapper systems.linux pkgsLinux);
+      };
+
+      nucleusCommandNames = builtins.sort builtins.lessThan (
+        map (app: app.name)
+          (builtins.fromJSON (builtins.readFile ./modules/completions/nucleus-cli-spec.json)).apps
+      );
 
       # WHY: nucleus apply adds this to the flake-inputs profile after a successful
       # rebuild, so GC cannot prune the *-source paths the next evaluation needs.
@@ -1219,90 +940,18 @@
       };
       flakeInputsLinux = flakeInputsMac;
 
-      # WHY per-host: a shared derivation would force a cross-system build no
-      # configured builder can satisfy. Not a nucleus app, so never on PATH.
-      # WHY the python entry: the watchdog rule table and both POSIX supervisor
-      # backends are nucleus_windows.watchdog and nucleus_svc.supervisors, so the
-      # shell file that used to hold them is gone.
-      serviceWatchdogPkgMac = writeNucleusShellApplication pkgsMac {
-        name = "service-watchdog";
-        pythonModules = [
-          "nucleus"
-          "nucleus_svc"
-          "nucleus_windows"
-        ];
-        text = ''
-          exec ${
-            import ./modules/lib/python-env.nix { pkgs = pkgsMac; }
-          }/bin/python -c 'import sys; sys.path.insert(0, sys.argv[1]); from nucleus_windows.service_entries import watchdog_main; raise SystemExit(watchdog_main(tuple(sys.argv[2:])))' ${placeholder "out"}/src "$@"
-        '';
-        runtimeInputs = [ pkgsMac.jq ];
-      };
-      serviceWatchdogPkgLinux = writeNucleusShellApplication pkgsLinux {
-        name = "service-watchdog";
-        pythonModules = [
-          "nucleus"
-          "nucleus_svc"
-          "nucleus_windows"
-        ];
-        text = ''
-          exec ${
-            import ./modules/lib/python-env.nix { pkgs = pkgsLinux; }
-          }/bin/python -c 'import sys; sys.path.insert(0, sys.argv[1]); from nucleus_windows.service_entries import watchdog_main; raise SystemExit(watchdog_main(tuple(sys.argv[2:])))' ${placeholder "out"}/src "$@"
-        '';
-        runtimeInputs = [ pkgsLinux.jq ];
-      };
-
-      # WHY not a mkNucleusApps entry: this runs the MacBook activation steps, it
-      # is not a nucleus command. It is injected into nucleusApps for the Darwin
-      # hosts only, so it never lands on a Linux PATH and carries no completion
-      # or --help surface. Each verb is a module of src/nucleus_macos.
-      macosStepPkg = writeNucleusShellApplication pkgsMac {
-        name = "macos";
-        pythonModules = [
-          "nucleus"
-          "nucleus_apply"
-          # WHY nucleus_cloud: nucleus_svc.cli imports nucleus_svc.daemons,
-          # which imports nucleus_cloud.main, and heartbeat_betterdisplay
-          # reaches nucleus_svc.cli through its package __init__.
-          "nucleus_cloud"
-          "nucleus_integrations"
-          # WHY nucleus_logs: nucleus_macos.menu_bar and app_autostart import
-          # nucleus_integrations, whose modules import nucleus_apply.console
-          # through nucleus_apply.__init__ -> cli -> activation, which imports
-          # nucleus_logs.
-          "nucleus_logs"
-          "nucleus_macos"
-          "nucleus_svc"
-          # WHY nucleus_utils: the same nucleus_apply activation import reaches
-          # nucleus_utils.configs and nucleus_utils.editors.
-          "nucleus_utils"
-          # WHY nucleus_windows: nucleus_svc.cli imports
-          # nucleus_windows.host_services when nucleus_svc loads.
-          "nucleus_windows"
-        ];
-        text = ''
-          # WHY -m and an exported PYTHONPATH: the package dispatches a verb by
-          # module name, and a store tree carries no installed-distribution
-          # metadata for the entry-point lookup.
-          export PYTHONPATH=${placeholder "out"}/src
-          exec ${import ./modules/lib/python-env.nix { pkgs = pkgsMac; }}/bin/python -m nucleus_macos "$@"
-        '';
-        runtimeInputs = [ pkgsMac.coreutils ];
-      };
-
     in
     {
       # WHY pin the engines here: the apply script must not find rebuild binaries on PATH.
       apps = {
-        "${systems.mac}" = mkNucleusAppsAsFlakeApps nucleusAppsMac // {
+        "${systems.mac}" = mkNucleusFlakeApps nucleusAppsMac.nucleus // {
           darwin-rebuild = {
             type = "app";
             program = "${darwin.packages.${systems.mac}.darwin-rebuild}/bin/darwin-rebuild";
           };
           nixos-generators = nixos-generators.apps.${systems.mac}.default;
         };
-        "${systems.linux}" = mkNucleusAppsAsFlakeApps nucleusAppsLinux // {
+        "${systems.linux}" = mkNucleusFlakeApps nucleusAppsLinux.nucleus // {
           home-manager = {
             type = "app";
             program = "${home-manager.packages.${systems.linux}.home-manager}/bin/home-manager";
@@ -1329,12 +978,7 @@
             openai-tools
             smudge-smudge
             ;
-          # WHY the two extra entries: both are Darwin-only payloads, so they are
-          # injected here rather than registered for every system.
-          nucleusApps = nucleusAppsMac // {
-            nucleus-macos = macosStepPkg;
-            nucleus-service-watchdog = serviceWatchdogPkgMac;
-          };
+          nucleusApps = nucleusAppsMac;
           treefmtPackage = mkTreefmtWrapper systems.mac pkgsMac;
         };
         system = systems.mac;
@@ -1357,10 +1001,7 @@
               users = usersMacBook;
               hermes-agent = hermes-agent;
               mac-app-util = mac-app-util;
-              nucleusApps = nucleusAppsMac // {
-                nucleus-macos = macosStepPkg;
-                nucleus-service-watchdog = serviceWatchdogPkgMac;
-              };
+              nucleusApps = nucleusAppsMac;
               vsCodeMarketplace = vsCodeMarketplaceMac;
               treefmtPackage = mkTreefmtWrapper systems.mac pkgsMac;
             };
@@ -1376,9 +1017,7 @@
           hostName = "NixOS";
           inherit username repoRoot;
           users = usersNixOS;
-          nucleusApps = nucleusAppsLinux // {
-            nucleus-service-watchdog = serviceWatchdogPkgLinux;
-          };
+          nucleusApps = nucleusAppsLinux;
           treefmtPackage = mkTreefmtWrapper systems.linux pkgsLinux;
         };
         system = systems.linux;
@@ -1397,9 +1036,7 @@
               inherit nixpkgs username repoRoot;
               users = usersNixOS;
               hermes-agent = hermes-agent;
-              nucleusApps = nucleusAppsLinux // {
-                nucleus-service-watchdog = serviceWatchdogPkgLinux;
-              };
+              nucleusApps = nucleusAppsLinux;
               vsCodeMarketplace = vsCodeMarketplaceLinux;
               treefmtPackage = mkTreefmtWrapper systems.linux pkgsLinux;
             };
@@ -1419,13 +1056,7 @@
             nucleusAppsJson = pkgsMac.writeText "nucleus-apps.json" (
               (import ./modules/lib/json.nix { lib = nixpkgs.lib; }).toSortedJSON {
                 "$schema" = "./nucleus-apps.schema.json";
-                commands =
-                  let
-                    names = builtins.attrNames nucleusAppsMac;
-                    nucleus = builtins.filter (n: builtins.substring 0 8 n == "nucleus-") names;
-                    short = builtins.map (n: builtins.substring 8 ((builtins.stringLength n) - 8) n) nucleus;
-                  in
-                  builtins.sort builtins.lessThan short;
+                commands = nucleusCommandNames;
               }
             );
           in
@@ -1454,13 +1085,7 @@
             nucleusAppsJson = pkgsLinux.writeText "nucleus-apps.json" (
               (import ./modules/lib/json.nix { lib = nixpkgs.lib; }).toSortedJSON {
                 "$schema" = "./nucleus-apps.schema.json";
-                commands =
-                  let
-                    names = builtins.attrNames nucleusAppsLinux;
-                    nucleus = builtins.filter (n: builtins.substring 0 8 n == "nucleus-") names;
-                    short = builtins.map (n: builtins.substring 8 ((builtins.stringLength n) - 8) n) nucleus;
-                  in
-                  builtins.sort builtins.lessThan short;
+                commands = nucleusCommandNames;
               }
             );
           in
@@ -1618,9 +1243,7 @@
             hermes-agent
             ;
           users = usersNixOS;
-          nucleusApps = nucleusAppsLinux // {
-            nucleus-service-watchdog = serviceWatchdogPkgLinux;
-          };
+          nucleusApps = nucleusAppsLinux;
           vsCodeMarketplace = vsCodeMarketplaceLinux;
           treefmtPackage = mkTreefmtWrapper systems.linux pkgsLinux;
         };

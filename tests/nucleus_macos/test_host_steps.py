@@ -258,7 +258,7 @@ def test_caps_lock_is_wired_to_its_declared_default(
         encoding="utf-8"
     )
     assert re.search(
-        r'^[ \t]*"\$\{nucleusApps\.nucleus-apply\}/bin/nucleus-apply" '
+        r'^[ \t]*"\$\{nucleusApps\.nucleus\}/bin/nucleus" apply '
         r'internal postActivation "\$\{pathsJsonFile\}"$',
         activation,
         re.MULTILINE,

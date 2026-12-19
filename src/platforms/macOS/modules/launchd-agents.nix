@@ -93,10 +93,10 @@ let
       sanitizeICloudManagedRoots [ ]
   );
 
-  # WHY nucleus-macos: the exclusion convergence is
+  # WHY apply internal macos: the exclusion convergence is
   # nucleus_macos.icloud_exclusions.run, which takes the same four positional
-  # arguments this agent passes, and the app's launcher already resolves the
-  # interpreter and PYTHONPATH that launchd does not inherit.
+  # arguments this agent passes, and the single nucleus launcher already resolves
+  # the interpreter and PYTHONPATH that launchd does not inherit.
 
   # In the Nix store so the ProgramArguments path is stable across
   # home-manager generations. The refresh compares against the pinned lockfile
@@ -150,7 +150,7 @@ in
       ProgramArguments = [
         "/bin/sh"
         "-c"
-        "exec ${nucleusApps.nucleus-gc}/bin/nucleus-gc sccache"
+        "exec ${nucleusApps.nucleus}/bin/nucleus gc sccache"
       ];
       RunAtLoad = false;
       StartCalendarInterval = [
@@ -245,7 +245,7 @@ in
       ProgramArguments = [
         "/bin/sh"
         "-c"
-        "exec ${nucleusApps.nucleus-macos}/bin/nucleus-macos heartbeat_betterdisplay"
+        "exec ${nucleusApps.nucleus}/bin/nucleus apply internal macos heartbeat_betterdisplay"
       ];
       # Start at login and stay alive; the internal loop handles the interval.
       RunAtLoad = true;
@@ -269,7 +269,7 @@ in
       ProgramArguments = [
         "/bin/sh"
         "-c"
-        "exec ${nucleusApps.nucleus-gc}/bin/nucleus-gc ds-store"
+        "exec ${nucleusApps.nucleus}/bin/nucleus gc ds-store"
       ];
       RunAtLoad = false;
       StartCalendarInterval = [
@@ -287,7 +287,10 @@ in
     config = {
       Label = "local.spotlight-exclusions";
       ProgramArguments = [
-        "${nucleusApps.nucleus-macos}/bin/nucleus-macos"
+        "${nucleusApps.nucleus}/bin/nucleus"
+        "apply"
+        "internal"
+        "macos"
         "spotlight"
         (builtins.concatStringsSep " " devSpotlightExcludedDirectoryNames)
       ];
@@ -310,7 +313,8 @@ in
     config = {
       Label = "local.nix-index-update";
       ProgramArguments = [
-        "${nucleusApps.nucleus-packages}/bin/nucleus-packages"
+        "${nucleusApps.nucleus}/bin/nucleus"
+        "packages"
         "update-nix-index"
         "${config.home.homeDirectory}/.cache/nix-index"
         "${pkgs.coreutils}/bin/sha256sum"
@@ -338,7 +342,10 @@ in
     config = {
       Label = "local.icloud-exclusions";
       ProgramArguments = [
-        "${nucleusApps.nucleus-macos}/bin/nucleus-macos"
+        "${nucleusApps.nucleus}/bin/nucleus"
+        "apply"
+        "internal"
+        "macos"
         "icloud_exclusions"
         "${pkgs.jq}/bin/jq"
         "${pkgs.findutils}/bin/find"
@@ -361,7 +368,10 @@ in
     config = {
       Label = "local.service-watchdog-user";
       ProgramArguments = [
-        "${nucleusApps.nucleus-service-watchdog}/bin/nucleus-service-watchdog"
+        "${nucleusApps.nucleus}/bin/nucleus"
+        "svc"
+        "daemon"
+        "watchdog"
         "--scope"
         "user"
       ];
@@ -385,7 +395,10 @@ in
     config = {
       Label = "local.gui-env";
       ProgramArguments = [
-        "${nucleusApps.nucleus-macos}/bin/nucleus-macos"
+        "${nucleusApps.nucleus}/bin/nucleus"
+        "apply"
+        "internal"
+        "macos"
         "gui_env"
         (managedPaths.toAbsolutePrependPath config.home.homeDirectory)
         (managedPaths.toAbsoluteAppendPath config.home.homeDirectory)
