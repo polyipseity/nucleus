@@ -36,8 +36,12 @@ def run(context: RunContext, paths: tuple[str, ...]) -> int:
     # WHY: a prek Python hook exports its own VIRTUAL_ENV, which breaks uv run.
     if "VIRTUAL_ENV" in environment:
         del environment["VIRTUAL_ENV"]
+    # WHY --no-sync: the caller already synced the environment, and a nested sync
+    # can replace the running entry point on Windows.
     completed = call(
-        context, ("uv", "run", "--locked", "pytest"), environment=environment
+        context,
+        ("uv", "run", "--locked", "--no-sync", "pytest"),
+        environment=environment,
     )
     output = completed.stdout + completed.stderr
     if not completed.ok:

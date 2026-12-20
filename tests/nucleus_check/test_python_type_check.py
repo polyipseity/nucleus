@@ -86,7 +86,19 @@ def test_step_06_passes_scoped_python_files_in_order(
 
     captured = capsys.readouterr()
     assert code == 0
-    assert calls == [("uv", "run", "--locked", "ty", "check", "z.py", "a.pyi", "m.py")]
+    assert calls == [
+        (
+            "uv",
+            "run",
+            "--locked",
+            "--no-sync",
+            "ty",
+            "check",
+            "z.py",
+            "a.pyi",
+            "m.py",
+        )
+    ]
     assert options[0]["cwd"] == tmp_path
     assert options[0]["timeout"] is None
     assert options[0]["check"] is False
@@ -116,7 +128,7 @@ def test_step_06_runs_ty_over_the_whole_tree_without_paths(
 
     captured = capsys.readouterr()
     assert code == 0
-    assert calls == [("uv", "run", "--locked", "ty", "check")]
+    assert calls == [("uv", "run", "--locked", "--no-sync", "ty", "check")]
     assert captured.out == "[step 06] check: ty check passed.\n"
 
 
@@ -137,7 +149,7 @@ def test_step_06_replays_a_failing_run_and_returns_its_code(
 
     captured = capsys.readouterr()
     assert code == 1
-    assert calls == [("uv", "run", "--locked", "ty", "check")]
+    assert calls == [("uv", "run", "--locked", "--no-sync", "ty", "check")]
     assert captured.out == "[step 06] error[invalid-assignment]\n"
     assert captured.err == (
         "[step 06] ty: failed\n"

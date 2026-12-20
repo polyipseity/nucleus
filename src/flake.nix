@@ -1158,18 +1158,23 @@
             pkgsDevMac.mkShell {
               packages = [
                 pkgsDevMac.actionlint
+                pkgsDevMac.age
                 pkgsDevMac.bun
                 (mkTreefmtWrapper systems.mac pkgsDevMac)
+                pkgsDevMac.jq
                 pkgsDevMac.packer
                 pkgsDevMac.pinact
                 pkgsDevMac.powershell
                 pkgsDevMac.prek
                 rustToolchain
                 pkgsDevMac.shfmt
+                pkgsDevMac.sops
                 pkgsDevMac.taplo
                 pkgsDevMac.uv
                 pkgsDevMac.yamllint
+                pkgsDevMac.yq-go
                 pkgsDevMac.zizmor
+                pkgsDevMac.zsh
               ];
               # WHY: the macOS linker needs -liconv; glibc ships it on Linux.
               buildInputs = [ pkgsDevMac.libiconv ];
@@ -1201,18 +1206,23 @@
             pkgsDevLinux.mkShell {
               packages = [
                 pkgsDevLinux.actionlint
+                pkgsDevLinux.age
                 pkgsDevLinux.bun
                 (mkTreefmtWrapper systems.linux pkgsDevLinux)
+                pkgsDevLinux.jq
                 pkgsDevLinux.packer
                 pkgsDevLinux.pinact
                 pkgsDevLinux.powershell
                 pkgsDevLinux.prek
                 rustToolchain
                 pkgsDevLinux.shfmt
+                pkgsDevLinux.sops
                 pkgsDevLinux.taplo
                 pkgsDevLinux.uv
                 pkgsDevLinux.yamllint
+                pkgsDevLinux.yq-go
                 pkgsDevLinux.zizmor
+                pkgsDevLinux.zsh
               ];
               # WHY: CMake projects use CMAKE_C_COMPILER_LAUNCHER from env-secrets.
               CC = "${pkgsDevLinux.sccache}/bin/sccache ${pkgsDevLinux.llvmPackages.clang}/bin/clang";

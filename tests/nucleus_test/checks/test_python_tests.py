@@ -89,7 +89,7 @@ def test_step_03_runs_pytest_through_uv_without_virtual_env(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """The child is uv run --locked pytest and loses only VIRTUAL_ENV."""
+    """The child is uv run --locked --no-sync pytest and loses only VIRTUAL_ENV."""
     _found_uv(monkeypatch)
     calls, options = _stub_run(monkeypatch, _completed())
     monkeypatch.setenv("VIRTUAL_ENV", "/stale/venv")
@@ -100,7 +100,7 @@ def test_step_03_runs_pytest_through_uv_without_virtual_env(
 
     captured = capsys.readouterr()
     assert code == 0
-    assert calls == [("uv", "run", "--locked", "pytest")]
+    assert calls == [("uv", "run", "--locked", "--no-sync", "pytest")]
     assert options[0]["cwd"] == tmp_path
     assert options[0]["timeout"] is None
     assert options[0]["check"] is False

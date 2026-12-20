@@ -38,8 +38,10 @@ def run(context: StepContext, paths: tuple[str, ...]) -> int:
     # WHY: a prek Python hook exports its own VIRTUAL_ENV, which breaks uv run.
     if "VIRTUAL_ENV" in environment:
         del environment["VIRTUAL_ENV"]
+    # WHY --no-sync: the caller already synced the environment, and a nested sync
+    # can replace the running entry point on Windows.
     completed = process.run(
-        ("uv", "run", "--locked", "ty", "check", *scoped),
+        ("uv", "run", "--locked", "--no-sync", "ty", "check", *scoped),
         cwd=context.repo_root,
         env=environment,
         timeout=context.remaining(),

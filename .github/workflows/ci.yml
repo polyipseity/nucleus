@@ -128,14 +128,12 @@ jobs:
         env:
           PACKER_GITHUB_API_TOKEN: ${{ github.token }}
           NUCLEUS_STEP_OUTPUT_DIR: ${{ runner.temp }}/nucleus-step-output
-          # WHY: the wrapper runs from the Nix store, where the checkout cannot
-          # be found by walking up from the package, so the run has to be told
-          # which tree it is checking.
-          NUCLEUS_REPO_ROOT: ${{ github.workspace }}
+        # WHY the dev shell: it carries the check toolchain (uv, ruff, ty, and
+        # the helper binaries) without building the full nucleus runtime package.
         # WHY the explicit flag: the default accumulates every failure, and
         # naming it keeps a later default change from silently truncating the
         # report. --verbose is the same selection the test run uses below.
-        run: nix run ${{ env.NUCLEUS_VERBOSE == 'false' && '--quiet' || '' }} ./src#nucleus -- check --no-fail-fast ${{ env.NUCLEUS_VERBOSE == 'true' && '--verbose' || (env.NUCLEUS_VERBOSE != 'false' && format('--verbose={0}', env.NUCLEUS_VERBOSE) || '') }}
+        run: nix develop ./src --command uv run --locked nucleus check --no-fail-fast ${{ env.NUCLEUS_VERBOSE == 'true' && '--verbose' || (env.NUCLEUS_VERBOSE != 'false' && format('--verbose={0}', env.NUCLEUS_VERBOSE) || '') }}
 
       - name: Run repository checks (Windows)
         if: runner.os == 'Windows'
@@ -150,9 +148,9 @@ jobs:
         if: runner.os != 'Windows'
         env:
           NUCLEUS_STEP_OUTPUT_DIR: ${{ runner.temp }}/nucleus-step-output
-          # WHY: same store-wrapper reason as the check step above.
-          NUCLEUS_REPO_ROOT: ${{ github.workspace }}
-        run: nix run ${{ env.NUCLEUS_VERBOSE == 'false' && '--quiet' || '' }} ./src#nucleus -- test --no-fail-fast ${{ env.NUCLEUS_VERBOSE == 'true' && '--verbose' || (env.NUCLEUS_VERBOSE != 'false' && format('--verbose={0}', env.NUCLEUS_VERBOSE) || '') }}
+        # WHY the dev shell: it carries the test toolchain (pytest and the helper
+        # binaries) without building the full nucleus runtime package.
+        run: nix develop ./src --command uv run --locked nucleus test --no-fail-fast ${{ env.NUCLEUS_VERBOSE == 'true' && '--verbose' || (env.NUCLEUS_VERBOSE != 'false' && format('--verbose={0}', env.NUCLEUS_VERBOSE) || '') }}
 
       - name: Run repository tests (Windows)
         if: runner.os == 'Windows'

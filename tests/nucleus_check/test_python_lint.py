@@ -87,7 +87,18 @@ def test_step_04_passes_scoped_python_files_in_order(
     captured = capsys.readouterr()
     assert code == 0
     assert calls == [
-        ("uv", "run", "--locked", "ruff", "check", "--fix", "z.py", "a.pyi", "m.py")
+        (
+            "uv",
+            "run",
+            "--locked",
+            "--no-sync",
+            "ruff",
+            "check",
+            "--fix",
+            "z.py",
+            "a.pyi",
+            "m.py",
+        )
     ]
     assert options[0]["cwd"] == tmp_path
     assert options[0]["timeout"] is None
@@ -118,7 +129,7 @@ def test_step_04_runs_ruff_over_the_whole_tree_without_paths(
 
     captured = capsys.readouterr()
     assert code == 0
-    assert calls == [("uv", "run", "--locked", "ruff", "check", "--fix")]
+    assert calls == [("uv", "run", "--locked", "--no-sync", "ruff", "check", "--fix")]
     assert captured.out == "[step 04] check: ruff check passed.\n"
 
 
@@ -139,7 +150,7 @@ def test_step_04_replays_a_failing_run_and_returns_its_code(
 
     captured = capsys.readouterr()
     assert code == 2
-    assert calls == [("uv", "run", "--locked", "ruff", "check", "--fix")]
+    assert calls == [("uv", "run", "--locked", "--no-sync", "ruff", "check", "--fix")]
     assert captured.out == "[step 04] one.py:1:1: E501\n"
     assert captured.err == (
         "[step 04] ruff: failed\n"

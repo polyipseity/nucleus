@@ -277,7 +277,9 @@ if (Get-Command direnv -ErrorAction SilentlyContinue) {
   . ([ScriptBlock]::Create((& direnv hook pwsh | Out-String)))
 }
 
-if (Get-Module -ListAvailable -Name PSReadLine) {
+# WHY the output-redirect guard: PSReadLine warns about console size when stdout
+# is redirected, which pollutes profile output captured by tests and scripts.
+if ((Get-Module -ListAvailable -Name PSReadLine) -and (-not [Console]::IsOutputRedirected)) {
   Import-Module PSReadLine
   Set-PSReadLineOption -PredictionSource History
   Set-PSReadLineOption -PredictionViewStyle ListView
