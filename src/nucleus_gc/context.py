@@ -1,10 +1,7 @@
 """Where ``nucleus gc`` reads its host, roots, and the checkout it operates on.
 
-Every resolver here answers a question the shell entry points also asked.
-``nucleus_apply.env`` holds the same registry resolvers for
-the apply flow; hoisting them into :mod:`nucleus.core` is a later slice, so this
-module reads ``src/modules/services.json`` directly rather than depending on
-another command package.
+The log-root templates and registry errors come from
+:mod:`nucleus.core.services`.
 """
 
 import os
@@ -13,7 +10,7 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import jsonio, nixconf, platform_, process, repo, roots
+from nucleus.core import jsonio, nixconf, platform_, process, repo, roots, services
 from nucleus.core.platform_ import Host, current_host
 from nucleus_gc import console
 
@@ -107,7 +104,7 @@ def merge_nix_config() -> str:
 
 
 def export_environment() -> None:
-    """Export ``NIX_CONFIG`` before any child runs, as the shell entry point did."""
+    """Export ``NIX_CONFIG`` before any child runs."""
     os.environ["NIX_CONFIG"] = merge_nix_config()
 
 
@@ -119,13 +116,10 @@ def require_command(name: str) -> None:
 
 def services_document(root: Path) -> Mapping[str, jsonio.JSON]:
     """Return the parsed service registry that carries the logging roots."""
-    path = root / "src" / "modules" / "services.json"
-    document = jsonio.read(path)
-    if not isinstance(document, Mapping):
-        raise console.GcError(f"{path}: the service registry is not a JSON object")
-    # WHY the cast: narrowing the recursive `JSON` alias's `Mapping` member drops
-    # its type arguments, so name the shape the `isinstance` above just proved.
-    return cast("Mapping[str, jsonio.JSON]", document)
+    try:
+        return services.read_registry(services.registry_path(root))
+    except services.ServicesError as error:
+        raise console.GcError(str(error)) from error
 
 
 def log_dir(root: Path) -> Path:
@@ -133,7 +127,7 @@ def log_dir(root: Path) -> Path:
     override = os.environ.get(_LOG_DIR_ENV)
     if bool(override):
         return Path(override)
-    return _registry_log_root(root, "logDir")
+    return _host_log_root(root, "logDir")
 
 
 def system_log_dir(root: Path) -> Path:
@@ -141,39 +135,18 @@ def system_log_dir(root: Path) -> Path:
     override = os.environ.get(_SYSTEM_LOG_DIR_ENV)
     if bool(override):
         return Path(override)
-    return _registry_log_root(root, "systemLogDir")
+    return _host_log_root(root, "systemLogDir")
 
 
-def _registry_log_root(root: Path, field: str) -> Path:
-    """Return the registry's ``field`` for this host.
-
-    WHY only ``logDir`` expands ``~``: the shell reader this replaced expanded
-    only the USER template and printed the SYSTEM template verbatim, because
-    every SYSTEM template is already absolute.
-    """
-    entry = _object(services_document(root).get("$logging"))
-    if entry is None:
-        raise console.GcError(
-            f"{root / 'src' / 'modules' / 'services.json'}: no $logging"
-        )
-    host = _object(entry.get(host_name()))
-    if host is None:
-        raise console.GcError(f"no $logging entry for host '{host_name()}'")
-    template = host.get(field)
-    if not isinstance(template, str) or not template:
-        raise console.GcError(f"$logging entry for host '{host_name()}' has no {field}")
-    if field != "logDir":
-        return Path(template)
-    return _expand_home(template)
-
-
-def _expand_home(template: str) -> Path:
-    """Return ``template`` with a leading ``~/`` replaced by this home directory."""
-    if template == "~":
-        return Path.home()
-    if template.startswith("~/"):
-        return Path.home() / template.removeprefix("~/")
-    return Path(template)
+def _host_log_root(root: Path, field: str) -> Path:
+    """Return this host's ``field`` log root from ``root`` with its forms expanded."""
+    document = services_document(root)
+    path = services.registry_path(root)
+    try:
+        template = services.log_template(document, path, host_name(), field)
+    except services.ServicesError as error:
+        raise console.GcError(str(error)) from error
+    return services.expand_template(template)
 
 
 def run_as_user(username: str, argv: Sequence[str]) -> list[str]:
@@ -187,11 +160,3 @@ def run_as_user(username: str, argv: Sequence[str]) -> list[str]:
         f"NIX_CONFIG={os.environ.get('NIX_CONFIG', '')}",
         *argv,
     ]
-
-
-def _object(value: jsonio.JSON) -> Mapping[str, jsonio.JSON] | None:
-    """Return ``value`` as a string-keyed object, or ``None`` when it is not one."""
-    if not isinstance(value, Mapping):
-        return None
-    # WHY the cast: the same narrowing `services_document` documents.
-    return cast("Mapping[str, jsonio.JSON]", value)

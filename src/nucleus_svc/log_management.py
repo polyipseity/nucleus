@@ -1,13 +1,13 @@
 """Log directory helpers, sanitization, and time-based expiry for Windows services.
 
 Paths come from ``services.json`` ``$logging``, with the host key and platform
-read through :mod:`nucleus.core.platform_registry` rather than re-read here.
-Rotation belongs to ``nucleus logs``, so this module holds none of it.
+read through :mod:`nucleus.core.platform_registry` and the template and its
+expansion owned by :mod:`nucleus.core.services`. Rotation belongs to
+``nucleus logs``, so this module holds none of it.
 
-Quirks kept on purpose: an override that is merely blank still wins, because the
-original tested the variable's truthiness; only the USER template expands a
-leading ``~``, while the SYSTEM template expands ``%NAME%`` alone; and a duration
-the grammar does not accept expires seven days.
+An override that is merely blank still wins, because an override counts by
+truthiness; both log templates expand a leading ``~`` and their ``%NAME%`` forms;
+and a duration the grammar does not accept expires seven days.
 """
 
 import os
@@ -16,10 +16,8 @@ import sys
 import time
 from collections.abc import Mapping
 from pathlib import Path
-from typing import cast
 
-from nucleus.core import jsonio, platform_registry, process
-from nucleus.core.jsonio import JSON
+from nucleus.core import platform_registry, process, services
 
 """Public API of this module."""
 __all__ = (
@@ -45,12 +43,6 @@ _REPO_ROOT_ENV = "NUCLEUS_REPO_ROOT"
 
 """The marker file that makes a directory a nucleus checkout."""
 _CHECKOUT_MARKER = Path("src") / "flake.nix"
-
-"""The service registry holding the ``$logging`` templates, below the checkout."""
-_SERVICES_JSON = Path("src") / "modules" / "services.json"
-
-"""The section of ``services.json`` the log templates live under."""
-_LOGGING_KEY = "$logging"
 
 """The registry field naming a host's USER log directory template."""
 _LOG_DIR_FIELD = "logDir"
@@ -88,9 +80,6 @@ WHY this pattern: ``nucleus logs`` rotation writes ``name.N.log`` and
 ``name.N.log.gz``, plus a bare compressed ``name.log.gz``.
 """
 _EXPIRY = re.compile(r"(\.\d+\.log(\.gz)?$|\.log\.gz$)")
-
-"""The Windows form of a template variable, ``%NAME%``."""
-_PERCENT = re.compile(r"%([^%]+)%")
 
 """The PowerShell that reports whether this user holds an allow-write ACE on a path."""
 _ACL_SCRIPT = """
@@ -136,8 +125,8 @@ def repo_root() -> Path:
 
 
 def services_json_path(root: Path) -> Path:
-    """Return the service registry that sits above ``root``."""
-    return root / _SERVICES_JSON
+    """Return the service registry path under ``root``."""
+    return services.registry_path(root)
 
 
 def log_dir(
@@ -153,8 +142,7 @@ def log_dir(
     if override:
         path = Path(override)
     else:
-        template = _log_template(root, effective, _LOG_DIR_FIELD)
-        path = Path(_expand_home(_expand_percent(template, effective)))
+        path = _rendered_log_dir(root, effective, _LOG_DIR_FIELD)
     if create:
         _make_directory(path)
     return path
@@ -165,15 +153,15 @@ def system_log_dir(
 ) -> Path:
     """Return the SYSTEM log directory, reading ``NUCLEUS_SYSTEM_LOG_DIR`` first.
 
-    Only ``%NAME%`` expands here; a ``~`` in the SYSTEM template stays literal.
+    A non-empty override wins. The template's leading ``~`` and ``%NAME%`` forms
+    expand like the USER template's.
     """
     effective = os.environ if environ is None else environ
     override = effective.get(_SYSTEM_LOG_DIR_ENV, "")
     if override:
         path = Path(override)
     else:
-        template = _log_template(root, effective, _SYSTEM_LOG_DIR_FIELD)
-        path = Path(_expand_percent(template, effective))
+        path = _rendered_log_dir(root, effective, _SYSTEM_LOG_DIR_FIELD)
     if create:
         _make_directory(path)
     return path
@@ -253,55 +241,16 @@ def remove_expired(
     return tuple(removed)
 
 
-def _log_template(root: Path, environ: Mapping[str, str], field: str) -> str:
-    """Return ``field`` for this host from the registry above ``root``."""
+def _rendered_log_dir(root: Path, environ: Mapping[str, str], field: str) -> Path:
+    """Return ``field`` for this host from ``root`` with its template forms expanded."""
     path = services_json_path(root)
-    section = _object(_object(jsonio.read(path)).get(_LOGGING_KEY))
-    if not section:
-        raise LogManagementError(f"{path}: no {_LOGGING_KEY}")
     host = platform_registry.host_key(environ)
-    template = _object(section.get(host))
-    if not template:
-        raise LogManagementError(f"no {_LOGGING_KEY} entry for host '{host}'")
-    value = template.get(field)
-    if not isinstance(value, str) or not value:
-        raise LogManagementError(
-            f"{_LOGGING_KEY} entry for host '{host}' has no {field}"
-        )
-    return value
-
-
-def _object(value: JSON | None) -> dict[str, JSON]:
-    """Return ``value`` as a string-keyed object, or an empty one when it is not."""
-    if not isinstance(value, dict):
-        return {}
-    # WHY the cast: narrowing the recursive `JSON` alias drops its type arguments.
-    return cast("dict[str, JSON]", value)
-
-
-def _expand_percent(template: str, environ: Mapping[str, str]) -> str:
-    """Return ``template`` with each set ``%NAME%`` replaced by its value.
-
-    WHY not ``os.path.expandvars``: it reads only the ``$NAME`` form on POSIX, so
-    the Windows form needs its own substitution. The lookup is case-insensitive
-    because ``ExpandEnvironmentVariables`` is, and an unset name stays literal.
-    """
-    folded = {name.casefold(): value for name, value in environ.items()}
-
-    def replace(matched: re.Match[str]) -> str:
-        """Return the variable's value, or the whole match when it is unset."""
-        return folded.get(matched.group(1).casefold(), matched.group(0))
-
-    return _PERCENT.sub(replace, template)
-
-
-def _expand_home(template: str) -> str:
-    """Return ``template`` with a leading ``~`` replaced by this user's profile."""
-    if template.startswith("~/"):
-        return str(Path.home() / template.removeprefix("~/"))
-    if template.startswith("~"):
-        return template.replace("~", str(Path.home()))
-    return template
+    try:
+        document = services.read_registry(path)
+        template = services.log_template(document, path, host, field)
+    except services.ServicesError as error:
+        raise LogManagementError(str(error)) from error
+    return services.expand_template(template, environ=environ)
 
 
 def _make_directory(path: Path) -> None:

@@ -1,5 +1,6 @@
 """The host identity ``nucleus cloud`` resolves before it reads any document."""
 
+import json
 import sys
 from pathlib import Path
 
@@ -58,3 +59,31 @@ def test_the_user_root_override_wins_on_every_host(
     monkeypatch.setattr(sys, "platform", "win32")
     monkeypatch.setenv("NUCLEUS_USER_ROOT", str(override))
     assert context.user_root() == override
+
+
+def test_the_windows_log_dir_expands_percent_variables(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The USER log root expands ``%LOCALAPPDATA%`` from the environment."""
+    local = tmp_path / "local"
+    monkeypatch.setenv("LOCALAPPDATA", str(local))
+    monkeypatch.setenv("NUCLEUS_HOST", "Windows")
+    root = tmp_path / "repo"
+    modules = root / "src" / "modules"
+    modules.mkdir(parents=True)
+    (modules / "services.json").write_text(
+        json.dumps(
+            {
+                "$logging": {
+                    "Windows": {
+                        "logDir": "%LOCALAPPDATA%\\nucleus\\log",
+                        "systemLogDir": "%ProgramData%\\nucleus\\log",
+                    }
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(context, "repository_root", lambda: root)
+
+    assert str(context.log_dir()) == f"{local}\\nucleus\\log"

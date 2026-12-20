@@ -50,7 +50,7 @@ def cleared_roots(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_user_root_expands_the_local_app_data_form(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """The USER root expands ``%LOCALAPPDATA%``, as ``ExpandEnvironmentVariables`` does."""
+    """The USER root expands ``%LOCALAPPDATA%`` from the environment."""
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "appdata"))
     resolved = str(context.user_log_dir())
     # WHY the suffix stays backslash-joined: a POSIX host keeps ``\`` literal,
@@ -62,7 +62,7 @@ def test_user_root_expands_the_local_app_data_form(
 def test_system_root_expands_the_program_data_form(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """The SYSTEM root expands ``%ProgramData%``, which the POSIX twin never did."""
+    """The SYSTEM root expands ``%ProgramData%`` from the environment."""
     monkeypatch.setenv("ProgramData", str(tmp_path / "programdata"))
     resolved = str(context.system_log_dir())
     assert resolved == f"{tmp_path / 'programdata'}\\nucleus\\log"
@@ -78,8 +78,8 @@ def test_an_unset_variable_stays_literal(monkeypatch: pytest.MonkeyPatch) -> Non
 
 
 @pytest.mark.usefixtures("repo", "cleared_roots")
-def test_the_home_form_still_expands(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The POSIX ``~/`` form keeps resolving against this home directory."""
+def test_the_home_form_expands(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The POSIX ``~/`` form resolves against this home directory."""
     monkeypatch.setenv("NUCLEUS_HOST", "MacBook")
     assert context.user_log_dir() == Path.home() / "logs"
 

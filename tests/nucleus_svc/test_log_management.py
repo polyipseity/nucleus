@@ -74,19 +74,42 @@ def test_a_blank_override_still_wins(tmp_path: Path) -> None:
     assert log_management.log_dir(root, environ={"NUCLEUS_LOG_DIR": " "}) == Path(" ")
 
 
-def test_the_user_template_expands_both_forms(tmp_path: Path) -> None:
-    """The USER template carries ``%NAME%``, and a leading ``~`` would expand too."""
+def test_the_user_template_expands_percent_forms(tmp_path: Path) -> None:
+    """The USER template expands its ``%NAME%`` form from the passed environment."""
     root = _checkout(tmp_path)
     assert log_management.log_dir(root, environ=_ENVIRON) == Path(
         "C:\\Users\\me\\AppData\\Local\\nucleus\\log"
     )
 
 
-def test_the_system_template_expands_percent_only(tmp_path: Path) -> None:
-    """The SYSTEM path never ran through the ``~`` branch, so ``~`` stays literal."""
+def test_the_system_template_expands_percent_forms(tmp_path: Path) -> None:
+    """The SYSTEM template expands its ``%NAME%`` form from the passed environment."""
     root = _checkout(tmp_path)
     assert log_management.system_log_dir(root, environ=_ENVIRON) == Path(
         "C:\\ProgramData\\nucleus\\log"
+    )
+
+
+def test_the_system_template_expands_the_home_form(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A leading ``~`` in the SYSTEM template expands like the USER template's."""
+    home = tmp_path / "home"
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    root = _checkout(
+        tmp_path,
+        logging={
+            "$logging": {
+                "MacBook": {
+                    "logDir": "~/Library/Logs",
+                    "systemLogDir": "~/System/Logs",
+                }
+            }
+        },
+    )
+    assert log_management.system_log_dir(root, environ={"NUCLEUS_HOST": "MacBook"}) == (
+        home / "System" / "Logs"
     )
 
 
@@ -101,7 +124,7 @@ def test_the_system_override_wins(tmp_path: Path) -> None:
 def test_a_creation_request_creates_the_directory(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """``New-Item -Force`` created the directory and its parents, and still answered it."""
+    """A creation request creates the directory and its parents and answers it."""
     monkeypatch.chdir(tmp_path)
     root = _checkout(tmp_path)
     environ = {
@@ -138,7 +161,7 @@ def test_a_host_without_the_field_is_an_error(tmp_path: Path) -> None:
 
 
 def test_a_directory_that_is_absent_is_not_writable(tmp_path: Path) -> None:
-    """The ``Test-Path`` guard answered before any security descriptor was read."""
+    """A path that is not a directory answers ``False`` before any descriptor is read."""
     assert log_management.writable(tmp_path / "absent") is False
 
 
@@ -155,7 +178,7 @@ def test_sanitizing_strips_escapes_and_controls() -> None:
 
 
 def test_sanitizing_nothing_answers_nothing() -> None:
-    """Both empty forms emitted no line at all."""
+    """Both empty forms answer the empty string."""
     assert log_management.convert_to_sanitized_text(None) == ""
     assert log_management.convert_to_sanitized_text("") == ""
 
@@ -184,7 +207,7 @@ def test_expiry_removes_only_stale_archives(tmp_path: Path) -> None:
 
 
 def test_expiry_of_an_absent_directory_removes_nothing(tmp_path: Path) -> None:
-    """The ``Test-Path`` guard returned before the walk, and so does this."""
+    """A path that is not a directory removes nothing."""
     assert log_management.remove_expired(tmp_path / "absent", now=_NOW) == ()
 
 
@@ -227,7 +250,7 @@ def test_a_checkout_that_cannot_be_found_is_an_error(
         log_management.repo_root()
 
 
-def test_the_services_path_sits_above_the_root(tmp_path: Path) -> None:
+def test_the_services_path_sits_below_the_root(tmp_path: Path) -> None:
     """The registry path is ``src\\modules\\services.json`` below the root."""
     assert log_management.services_json_path(tmp_path) == (
         tmp_path / "src" / "modules" / "services.json"

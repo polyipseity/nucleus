@@ -1,16 +1,14 @@
 """Where ``nucleus apply`` reads its host, roots, and Nix configuration from.
 
-Every value here resolves an input the shell entry points export to their
-children, so a child started from this command sees the same environment.
+Every value here resolves an input the command exports to its children, so a
+child started from this command sees the same environment.
 """
 
 import os
 import shutil
-from collections.abc import Mapping
 from pathlib import Path
-from typing import cast
 
-from nucleus.core import jsonio, nixconf, platform_, process, repo, roots
+from nucleus.core import jsonio, nixconf, platform_, process, repo, roots, services
 from nucleus.core.platform_ import current_host
 from nucleus_apply.console import ApplyError
 
@@ -73,27 +71,26 @@ def repository_root() -> Path:
 
 def services_document(root: Path) -> dict[str, jsonio.JSON]:
     """Return the parsed service registry that carries the logging roots."""
-    path = root / "src" / "modules" / "services.json"
-    document = _object(jsonio.read(path))
-    if document is None:
-        raise ApplyError(f"{path}: the service registry is not a JSON object")
-    return dict(document)
+    try:
+        return dict(services.read_registry(services.registry_path(root)))
+    except services.ServicesError as error:
+        raise ApplyError(str(error)) from error
 
 
 def log_dir(root: Path) -> Path:
-    """Return the USER log root from the registry, with a leading ``~`` expanded."""
+    """Return the USER log root, with its ``~`` and ``%NAME%`` forms expanded."""
     override = os.environ.get(_LOG_DIR_ENV)
     if bool(override):
         return Path(override)
-    return _expanded_log_root(root, "logDir")
+    return _host_log_root(root, "logDir")
 
 
 def system_log_dir(root: Path) -> Path:
-    """Return the SYSTEM log root from the registry."""
+    """Return the SYSTEM log root, with its ``~`` and ``%NAME%`` forms expanded."""
     override = os.environ.get(_SYSTEM_LOG_DIR_ENV)
     if bool(override):
         return Path(override)
-    return _expanded_log_root(root, "systemLogDir")
+    return _host_log_root(root, "systemLogDir")
 
 
 def machine_age_key_path(root: Path) -> Path:
@@ -132,7 +129,7 @@ def require_command(name: str) -> None:
 
 
 def ensure_environment(root: Path) -> None:
-    """Export the values a shell entry point would, so every child inherits them.
+    """Export the environment every child inherits.
 
     ``NUCLEUS_USER_ROOT`` and ``NIX_CONFIG`` are read by sibling scripts this
     command runs, and ``NUCLEUS_REPO_ROOT`` is how those scripts find the live
@@ -147,19 +144,15 @@ def ensure_environment(root: Path) -> None:
         os.environ["PATH"] = os.pathsep.join([*entries, str(profile_bin)])
 
 
-def _expanded_log_root(root: Path, field: str) -> Path:
-    """Return the registry's ``field`` for this host, with a leading ``~`` expanded."""
+def _host_log_root(root: Path, field: str) -> Path:
+    """Return the registry's ``field`` for this host, with its forms expanded."""
     document = services_document(root)
-    logging = _object(document.get("$logging"))
-    if logging is None:
-        raise ApplyError(f"{root / 'src' / 'modules' / 'services.json'}: no $logging")
-    entry = _object(logging.get(host_name()))
-    if entry is None:
-        raise ApplyError(f"no $logging entry for host '{host_name()}'")
-    template = entry.get(field)
-    if not isinstance(template, str) or not template:
-        raise ApplyError(f"$logging entry for host '{host_name()}' has no {field}")
-    return _expand_home(template)
+    path = services.registry_path(root)
+    try:
+        template = services.log_template(document, path, host_name(), field)
+    except services.ServicesError as error:
+        raise ApplyError(str(error)) from error
+    return services.expand_template(template)
 
 
 def is_root() -> bool:
@@ -170,21 +163,3 @@ def is_root() -> bool:
 def login_name() -> str:
     """Return the invoking user's login name, as ``id -un`` reports it."""
     return process.run(("id", "-un"), check=True).stdout.strip()
-
-
-def _expand_home(template: str) -> Path:
-    """Return ``template`` with a leading ``~/`` replaced by this home directory."""
-    if template == "~":
-        return Path.home()
-    if template.startswith("~/"):
-        return Path.home() / template.removeprefix("~/")
-    return Path(template)
-
-
-def _object(value: jsonio.JSON) -> Mapping[str, jsonio.JSON] | None:
-    """Return ``value`` as a string-keyed object, or ``None`` when it is not one."""
-    if not isinstance(value, Mapping):
-        return None
-    # WHY the cast: narrowing the recursive `JSON` alias's `Mapping` member drops
-    # its type arguments, so name the shape the `isinstance` above just proved.
-    return cast("Mapping[str, jsonio.JSON]", value)

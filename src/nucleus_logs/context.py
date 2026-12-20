@@ -1,18 +1,16 @@
 """Where ``nucleus logs`` finds its host, its log roots, and its rotation knobs.
 
-Every resolver here covers the host name, the log roots, and the rotation defaults
-the services schema supplies. ``nucleus_gc.context`` holds the same registry
-resolvers for the GC pipeline; hoisting them into :mod:`nucleus.core` is a later
-slice, so this module reads ``src/modules/services.json`` directly.
+Every resolver here covers the host name, the log roots, and the rotation
+defaults the services schema supplies. The log-root templates and their errors
+come from :mod:`nucleus.core.services`.
 """
 
 import os
-import re
 from collections.abc import Mapping
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import jsonio, platform_, repo
+from nucleus.core import jsonio, platform_, repo, services
 from nucleus_logs import console
 
 """Public API of this module."""
@@ -35,7 +33,7 @@ _USER_LOG_ENV = "NUCLEUS_LOG_DIR"
 """The environment variable that overrides the SYSTEM log root."""
 _SYSTEM_LOG_ENV = "NUCLEUS_SYSTEM_LOG_DIR"
 
-"""The schema location of the logging defaults the shell read with jq."""
+"""The schema location of the logging defaults."""
 _LOGGING_PATH = ("definitions", "loggingEntry", "properties")
 
 
@@ -62,7 +60,7 @@ def user_log_dir() -> Path:
     override = os.environ.get(_USER_LOG_ENV)
     if bool(override):
         return Path(override)
-    return _registry_log_root("logDir")
+    return _default_log_root("logDir")
 
 
 def system_log_dir() -> Path:
@@ -70,7 +68,7 @@ def system_log_dir() -> Path:
     override = os.environ.get(_SYSTEM_LOG_ENV)
     if bool(override):
         return Path(override)
-    return _registry_log_root("systemLogDir")
+    return _default_log_root("systemLogDir")
 
 
 def repository_root() -> Path:
@@ -84,8 +82,7 @@ def repository_root() -> Path:
 def rotation_default(field: str, fallback: str) -> str:
     """Return the services schema default for ``field``, or ``fallback`` with a warning.
 
-    The shell read the value with jq's ``// empty``, so a missing, null, or
-    false default is the same case as an absent one.
+    A missing, null, or false default is the same case as an absent one.
     """
     try:
         root = repository_root()
@@ -122,69 +119,19 @@ def _schema_value(schema: Path, field: str) -> jsonio.JSON:
     return node
 
 
-def _registry_log_root(field: str) -> Path:
-    """Return the registry's ``field`` for this host.
-
-    WHY every field expands: every POSIX SYSTEM template is already absolute, so
-    only the Windows templates need expansion, and those carry ``%ENV%`` in both
-    fields (``Expand-NucleusLogPathTemplate`` in ``Invoke-LogManagement.ps1`` does
-    the same).
-    """
-    root = repository_root()
-    document = jsonio.read(root / "src" / "modules" / "services.json")
-    entry = _object(document)
-    logging = _object(entry.get("$logging")) if entry is not None else None
-    if logging is None:
-        raise console.LogsError(
-            f"{root / 'src' / 'modules' / 'services.json'}: no $logging"
-        )
-    host = _object(logging.get(host_name()))
-    if host is None:
-        raise console.LogsError(f"no $logging entry for host '{host_name()}'")
-    template = host.get(field)
-    if not isinstance(template, str) or not template:
-        raise console.LogsError(
-            f"$logging entry for host '{host_name()}' has no {field}"
-        )
-    return _expand_template(template)
-
-
-def _expand_template(template: str) -> Path:
-    """Return ``template`` with its ``~`` and ``%NAME%`` forms expanded.
-
-    WHY environment variables expand on every host: the template belongs to the
-    registry, not to the running host, and the Windows roots are written with
-    ``%LOCALAPPDATA%`` and ``%ProgramData%``. An unset variable stays literal, as
-    ``[Environment]::ExpandEnvironmentVariables`` leaves it.
-    """
-    return Path(_expand_percent(_expand_home(template)))
-
-
-def _expand_percent(template: str) -> str:
-    """Return ``template`` with each set ``%NAME%`` replaced by its value.
-
-    WHY not ``os.path.expandvars``: it reads only the ``$NAME`` form on POSIX,
-    so the Windows form needs its own substitution. An unset name stays literal.
-    """
-
-    def _replace(match: re.Match[str]) -> str:
-        """Return the variable's value, or the whole match when it is unset."""
-        return os.environ.get(match.group(1), match.group(0))
-
-    return re.sub(r"%([^%]+)%", _replace, template)
-
-
-def _expand_home(template: str) -> str:
-    """Return ``template`` with a leading ``~/`` replaced by this home directory."""
-    if template == "~":
-        return str(Path.home())
-    if template.startswith("~/"):
-        return str(Path.home() / template.removeprefix("~/"))
-    return template
+def _default_log_root(field: str) -> Path:
+    """Return this host's ``field`` log root from the registry, its forms expanded."""
+    path = services.registry_path(repository_root())
+    try:
+        document = services.read_registry(path)
+        template = services.log_template(document, path, host_name(), field)
+    except services.ServicesError as error:
+        raise console.LogsError(str(error)) from error
+    return services.expand_template(template)
 
 
 def _scalar_text(value: jsonio.JSON) -> str:
-    """Return ``value`` as ``jq -r`` prints a scalar default."""
+    """Return ``value`` as scalar text."""
     if isinstance(value, bool):
         return "true" if value else "false"
     if isinstance(value, (int, float, str)):
