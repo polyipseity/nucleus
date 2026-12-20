@@ -1,4 +1,4 @@
-"""Pin the rustup toolchain convergence port."""
+"""Pin the rustup toolchain convergence."""
 
 import json
 import os
@@ -20,7 +20,7 @@ _MISSING_RUSTUP = (
     "Rustlang.Rustup was installed by WinGet DSC before calling this function\n"
 )
 
-"""The converged host's line, which the original ended with an em dash and a suffix."""
+"""The converged host's line."""
 _CONVERGED = "rustup: all managed toolchains already converged — skipping\n"
 
 """The sole expected line of ``rustup toolchain list`` on a converged host."""
@@ -322,7 +322,7 @@ def test_a_failing_default_reports_and_stops(
 def test_the_cargo_bin_directory_joins_the_session_path(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A cargo directory absent from PATH is appended, as the original did."""
+    """A cargo directory absent from PATH is appended."""
     home = _home(tmp_path, monkeypatch)
     _fake_rustup(monkeypatch, listed="stable-x86_64-pc-windows-msvc\n")
     setup_rustup.setup_rustup(repo_root=_repo(tmp_path))
@@ -333,7 +333,7 @@ def test_the_cargo_bin_directory_joins_the_session_path(
 def test_a_present_cargo_bin_directory_is_not_duplicated(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The presence test is a case-insensitive substring, as ``-notlike`` was."""
+    """The presence test is a case-insensitive substring."""
     home = _home(tmp_path, monkeypatch)
     cargo_bin = f"{home}\\.cargo\\bin".upper()
     monkeypatch.setenv("PATH", f"/usr/bin{os.pathsep}{cargo_bin}")
@@ -345,7 +345,7 @@ def test_a_present_cargo_bin_directory_is_not_duplicated(
 def test_a_case_variant_toolchain_covers_the_declared_channel(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Membership is case-insensitive, as the original's ``-contains`` was."""
+    """Membership is case-insensitive."""
     _home(tmp_path, monkeypatch)
     calls = _fake_rustup(monkeypatch, listed="Stable-x86_64-pc-windows-msvc\n")
     setup_rustup.setup_rustup(repo_root=_repo(tmp_path))
@@ -414,7 +414,7 @@ def test_a_non_string_pin_is_not_a_pin(
 def test_a_malformed_lockfile_raises(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Malformed JSON is the original ``ConvertFrom-Json`` failure, propagated."""
+    """Malformed JSON raises a ``ValueError``."""
     _home(tmp_path, monkeypatch)
     repo = _repo(tmp_path)
     (repo / "src" / "lockfiles" / "lockfile.json").write_text("{", encoding="utf-8")
@@ -428,7 +428,7 @@ def test_a_malformed_lockfile_raises(
 def test_a_missing_overlay_file_is_a_resolution_error(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A missing cargo overlay is the resolver's failure, as the original's throw was."""
+    """A missing cargo overlay is a resolution error."""
     _home(tmp_path, monkeypatch)
     repo = _repo(tmp_path, config_user="default")
     (repo / "src" / "users" / "default" / "cargo" / "config.toml").unlink()
@@ -438,7 +438,7 @@ def test_a_missing_overlay_file_is_a_resolution_error(
 
 
 def test_a_blank_repository_root_resolves_the_packaged_checkout() -> None:
-    """A blank root is the original's ``$PSScriptRoot`` walk, two directories up."""
+    """A blank root resolves the packaged checkout two directories up."""
     assert setup_rustup._repository_root(None) == (Path(__file__).resolve().parents[2])
 
 

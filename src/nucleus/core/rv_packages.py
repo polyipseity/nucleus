@@ -1,11 +1,10 @@
 """Sync rv packages from a committed lockfile, on either host.
 
-``Provision-RvPackages.ps1`` and ``provision-rv-packages.sh`` answered the same
-question, so the logic lives here and each host keeps only its front door. An
-absent manifest is a no-op, a present manifest without rv is a hard error, and an
-absent lockfile is generated and reported as needing a commit. A present lockfile
-is synced with ``--locked``, so drift fails the apply instead of quietly
-rewriting the pin.
+The logic lives here and each host keeps only its front door. An absent manifest
+is a no-op, a present manifest without rv is a hard error, and an absent
+lockfile is generated and reported as needing a commit. A present lockfile is
+synced with ``--locked``, so drift fails the apply instead of quietly rewriting
+the pin.
 
 WHY rv at all: it is the Windows-first gap fallback. When the POSIX gap manifest
 has no dependencies the provisioner no-ops, and when it does, the committed
@@ -83,7 +82,7 @@ def rv_packages(
     _library_dir()
     call = _run if run is None else run
     # WHY the temporary directory: rv resolves the project from the working
-    # directory, exactly as the original's Push-Location made it do.
+    # directory, so the child must run inside the project directory.
     with chdir(project_dir):
         if lockfile.is_file():
             _sync(call, (binary, "sync", "--locked"), verb="rv sync --locked")
@@ -100,9 +99,8 @@ def rv_packages(
 def _library_dir() -> Path:
     """Return rv's package library, defaulting it below the USER root.
 
-    A blank ``RV_LIBRARY_DIR`` takes the USER-root default and publishes it, so
-    the child inherits the same library the original exported into its own
-    environment.
+    A blank ``RV_LIBRARY_DIR`` takes the USER-root default and publishes it in
+    the environment, so the child inherits the library the module resolved.
     """
     declared = os.environ.get(_LIBRARY_ENV, "")
     if declared.strip():
@@ -131,8 +129,8 @@ def _run(argv: Sequence[str]) -> int:
 def _fail(message: str) -> None:
     """Report ``message`` on stderr and raise it.
 
-    The original reported under the command name and then threw the bare
-    message, so the raised text carries no prefix.
+    The console line reports under the command name and the raised text
+    carries the bare message.
     """
     _emit(message, Level.ERROR)
     raise RvPackagesError(message)

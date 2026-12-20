@@ -50,7 +50,7 @@ let
   # WHY: text reads, not behavior. The hook budget has no runtime surface to test
   # against; the ceiling is declared here and compared against every filter entry.
   hookCeiling = 3600;
-  # WHY no flattened PowerShell twin: nucleus config is one Python module on
+  # WHY no flattened PowerShell copy: nucleus config is one Python module on
   # every host, so no second copy of its defaults exists to compare.
   flatConfigPy = flatten (read "/src/nucleus_config/defaults.py");
   flatContractPy = flatten (read "/src/nucleus_utils/harness/contract.py");

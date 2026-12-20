@@ -355,8 +355,8 @@ def _wait_for_keyfile(path: str, ticks: int) -> str | None:
 def _read_file(path: str) -> str | None:
     """Return the file's text without trailing newlines, or ``None``.
 
-    WHY the strip: bash's ``$(cat file)`` removes every trailing newline, and the
-    exported value must stay identical to what the shell exported.
+    WHY the strip: the exported value carries no trailing newline, so a file
+    ending in one exports the same text as a file without it.
     """
     try:
         return Path(path).read_text(encoding="utf-8").rstrip("\n")
@@ -506,9 +506,8 @@ def _clean_mount_point(mount_point: str) -> None:
 def _exec_with_log(argv: tuple[str, ...], log_file: Path) -> int:
     """Append ``argv``'s output to ``log_file``, then replace this process.
 
-    WHY the dup2: the shell opened the log with ``>>`` at exec time, so the
-    client inherits the file as stdout and stderr and the log stays the whole
-    failure surface.
+    WHY the dup2: the client inherits the opened log as stdout and stderr, so
+    the log stays the whole failure surface across exec.
     """
     descriptor = os.open(log_file, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o644)
     os.dup2(descriptor, 1)

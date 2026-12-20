@@ -83,7 +83,7 @@ def test_the_table_aligns_the_verdicts_and_the_durations(
 def test_a_run_without_a_failure_closes_with_the_success_line(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """A table with no red row ends with the shell runner's success line."""
+    """A table with no red row ends with the success line."""
     outcomes = (
         Outcome(step=_step(1, "One"), status=Status.PASS, detail="", seconds=0.5),
         Outcome(

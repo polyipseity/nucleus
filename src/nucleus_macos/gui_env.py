@@ -39,7 +39,7 @@ def join_path(prepend: str, append: str, managed: str, current: str) -> str:
 
 
 def run_all_vars(block: str) -> None:
-    """Evaluate the generated ``launchctl setenv`` block exactly as the shell did."""
+    """Evaluate the generated ``launchctl setenv`` block through ``/bin/bash``."""
     if not block:
         return
     completed = subprocess.run(

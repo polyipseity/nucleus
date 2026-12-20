@@ -17,7 +17,7 @@ from nucleus_vm import context, manifest, utm
 
 from .conftest import posix_double
 
-"""The keys ``vm_validate_utm_plist_template`` requires, as the shell listed them."""
+"""The keys a usable UTM plist template must carry, in validation order."""
 _UTM_KEYS = (
     "IconCustom",
     "Sound",
@@ -257,10 +257,10 @@ def test_an_absent_bundle_is_a_notice_and_not_an_error(
     assert captured.err == ""
 
 
-def test_a_stale_template_key_is_rejected_with_the_shell_message(
+def test_a_stale_template_marker_is_rejected_with_a_warning(
     machine: _Machine, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A template from before the device rename keeps its bundle untouched."""
+    """A template carrying a stale device entry keeps its bundle untouched."""
     vm = _vm()
     template = _template(machine, vm)
     template.write_text(

@@ -126,8 +126,7 @@ def sync_cursor_extension_manifest(*, repo_root: Path, enabled: bool) -> None:
     """Install the managed extensions on Cursor, or remove them.
 
     ``repo_root`` locates ``src/lockfiles/lockfile.json``; an absent lockfile, or
-    one without ``suggestions.cursor``, leaves every extension unpinned, which is
-    what the original's fallback to an empty object did.
+    one without ``suggestions.cursor``, leaves every extension unpinned.
     """
     _converge(_version_pins(repo_root), enabled=enabled)
 
@@ -193,10 +192,10 @@ def _report_refusal(completed: process.Completed, label: str) -> None:
 
 
 def _reported_output(completed: process.Completed) -> str:
-    """Return both captured streams as one line, as the original's ``2>&1`` did.
+    """Return both captured streams as one line.
 
-    WHY: the original interpolated the merged stream array, which PowerShell joins
-    with single spaces, so a multi-line CLI failure stays on one report line.
+    WHY: the merged stream text is split on whitespace and joined with single
+    spaces, so a multi-line CLI failure stays on one report line.
     """
     return " ".join(f"{completed.stdout}{completed.stderr}".split())
 
@@ -231,7 +230,7 @@ def _prune(extensions_dir: Path, pins: Mapping[str, str]) -> None:
 def _managed_id(folder_name: str) -> str | None:
     """Return the managed id ``folder_name`` belongs to, or ``None`` when unmanaged.
 
-    The original compared with ``-like`` and ``-eq``, both case-insensitive.
+    The comparison is case-insensitive.
     """
     for extension_id in _MANAGED:
         if _same(folder_name, extension_id):
@@ -251,7 +250,7 @@ def _discard(path: Path) -> None:
 
     WHY: Cursor writes both files on startup, so neither exists before the first
     launch, and a stale one only hides a newly added extension until the next
-    rescan; the original suppressed the same failures with ``-ErrorAction Ignore``.
+    rescan; a failed delete is ignored.
     """
     try:
         path.unlink(missing_ok=True)
@@ -283,9 +282,9 @@ def _version_pins(repo_root: Path) -> dict[str, str]:
 def _home() -> Path:
     """Return the invoking user's profile directory.
 
-    WHY: it is what the original read, and ``Path.home()`` ignores it on
-    Windows, where ``ntpath`` resolves ``~`` from ``USERPROFILE``; a process that
-    leaves ``HOME`` unset reaches the same profile there.
+    WHY: read ``HOME`` first; ``Path.home()`` ignores it on Windows, where
+    ``ntpath`` resolves ``~`` from ``USERPROFILE``; a process that leaves
+    ``HOME`` unset reaches the same profile there.
     """
     home = os.environ.get("HOME")
     return Path(home) if bool(home) else Path.home()

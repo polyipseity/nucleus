@@ -1,9 +1,7 @@
-"""The usage text ``nucleus update`` prints, byte-identical to the shell's.
+"""The usage text ``nucleus update`` prints.
 
-The first line comes from :func:`nucleus.core.output.format_usage` and the
-command blocks follow it; the provisioned command reached ``scripts/update.sh``,
-so that is the name the port prints. ``--help`` writes the text on stdout, and a
-caller mistake repeats it on stderr.
+The usage text is a literal; ``--help`` writes it on stdout, and a caller mistake
+repeats it on stderr.
 """
 
 import sys
@@ -11,7 +9,7 @@ import sys
 """Public API of this module."""
 __all__ = ("LOCKFILE_TEXT", "TEXT", "write_lockfile", "write_update")
 
-"""The usage text, exactly as ``scripts/update.sh --help`` printed it."""
+"""The ``update`` command usage text."""
 TEXT = """usage: nucleus update update|lockfile [options]
   -h|--help                 Show usage.
   update    Update flake inputs and rewrap SOPS-managed files (default).
@@ -31,7 +29,7 @@ TEXT = """usage: nucleus update update|lockfile [options]
     --list-sections       Print valid section names, one per line.
 """
 
-"""The usage text, exactly as ``scripts/update.sh lockfile --help`` printed it."""
+"""The ``lockfile`` subcommand usage text."""
 LOCKFILE_TEXT = """usage: nucleus update lockfile [--sections <comma-separated>] [--verify] [--verify-installed] [--list-sections]
   Query each available tool for the current version of each pinned item (the WinGet section derives versions from microsoft/winget-pkgs and adds missing keys) and write an updated lockfile atomically.
 

@@ -21,7 +21,7 @@ from nucleus_logs import console, deletion, store
 """Public API of this module."""
 __all__ = ("expire", "expiry_days", "rotate", "rotate_file")
 
-"""The seconds one day holds, as the shell's ``find -mtime`` counts them."""
+"""The seconds one day holds."""
 _DAY_SECONDS = 86400
 
 """The retention used when ``expiry`` carries no ``d`` or ``h`` suffix."""
@@ -63,8 +63,8 @@ def expire(directory: Path, *, expiry: str, dry_run: bool) -> None:
         return
     if days <= 0:
         return
-    # WHY one extra day: `find -mtime +N` compares the whole days the file has
-    # aged against N, so it matches only once the age reaches N+1 days.
+    # WHY one extra day: whole days aged counts only complete days, so a file
+    # reaches the threshold at N+1 days.
     cutoff = time.time() - (days + 1) * _DAY_SECONDS
     for path in _expiry_candidates(directory):
         if _inspect(path).st_mtime >= cutoff:
@@ -167,7 +167,7 @@ def _compress(archive: Path, *, warn: Callable[[str], None]) -> None:
 
 
 def _rotation_candidates(directory: Path) -> Iterator[Path]:
-    """Yield the live logs ``find`` handed the rotator, in a stable order."""
+    """Yield the live logs, in a stable order."""
     for path in sorted(_walk(directory)):
         if not path.name.endswith(".log"):
             continue
@@ -178,7 +178,7 @@ def _rotation_candidates(directory: Path) -> Iterator[Path]:
 
 
 def _expiry_candidates(directory: Path) -> Iterator[Path]:
-    """Yield the archives ``find`` handed the expiry, in a stable order."""
+    """Yield the archives, in a stable order."""
     for path in sorted(_walk(directory)):
         if not _is_expired_name(path.name):
             continue
@@ -211,7 +211,7 @@ def _inspect(path: Path) -> os.stat_result:
 
 
 def _is_regular(path: Path) -> bool:
-    """Return whether ``path`` is a regular file, as ``find -type f`` asks."""
+    """Return whether ``path`` is a regular file."""
     try:
         return stat.S_ISREG(path.lstat().st_mode)
     except OSError:
@@ -227,7 +227,7 @@ def _integer(value: str, flag: str) -> int:
 
 
 def _integer_or_zero(value: str) -> int:
-    """Return ``value`` as an integer, or zero when the shell could not read it."""
+    """Return ``value`` as an integer, or zero when it is not one."""
     try:
         return int(value)
     except ValueError:

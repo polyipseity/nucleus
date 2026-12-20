@@ -372,8 +372,8 @@ def test_launchd_instances_match_the_literal_prefix_only(
 ) -> None:
     """A label the prefix does not start with is not one of its instances.
 
-    WHY literal: registry prefixes carry the dots the shell's ``index()==1``
-    compared byte for byte, so a regex would match unrelated labels.
+    WHY literal: registry prefixes carry literal dots, so a regex would treat
+    them as wildcards and match unrelated labels.
 
     WHY the host: the enumeration asks ``launchctl`` for the invoking user's
     domain when the process has no uid, so the fixture pins a real one.

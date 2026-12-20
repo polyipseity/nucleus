@@ -1,8 +1,8 @@
-"""Pin the registry command ``Load-UserRegistry.ps1`` runs.
+"""Pin the registry command ``nucleus_windows.user_registry`` runs.
 
 The assembly itself is `nucleus.core.users` and its own tests cover it. These
 tests cover what this module adds: the printed document's shape, the
-``--repo-root`` argument, and the three failures that keep the original's text.
+``--repo-root`` argument, and its three failure messages.
 """
 
 import json
@@ -58,7 +58,7 @@ def _user(document: Mapping[str, JSON]) -> Mapping[str, JSON]:
 def test_the_document_carries_users_and_the_primary_user(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The printed document is the two keys the PowerShell callers index into."""
+    """The printed document carries the two keys callers index into."""
     root = _checkout(
         tmp_path,
         defaults={},
@@ -161,7 +161,7 @@ def test_a_missing_repo_root_value_is_refused(
     assert "--repo-root requires a value" in capsys.readouterr().err
 
 
-def test_a_missing_users_root_keeps_the_original_text(
+def test_a_missing_users_root_reports_the_root(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """A checkout with no ``src/users`` reports the root it looked in."""
@@ -170,7 +170,7 @@ def test_a_missing_users_root_keeps_the_original_text(
     assert f"User registry root not found: {tmp_path / 'src' / 'users'}" in message
 
 
-def test_a_user_without_a_home_directory_keeps_the_original_text(
+def test_a_user_without_a_home_directory_is_refused_by_name(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """A user whose ``homeDirectory`` does not resolve is refused by name."""
@@ -180,7 +180,7 @@ def test_a_user_without_a_home_directory_keeps_the_original_text(
     assert "User 'tester' missing required 'homeDirectory'" in message
 
 
-def test_an_empty_registry_keeps_the_original_text(
+def test_an_empty_registry_is_refused(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """A registry with no user directory at all is refused."""

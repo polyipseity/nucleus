@@ -67,7 +67,7 @@ def test_disable_removes_the_section_and_collapses_the_blank_run():
 
 
 def test_disable_without_the_section_changes_nothing():
-    """A config this step never touched is left byte-identical."""
+    """A config this step never touched is left unchanged."""
     lines = ["Host other", "  HostName o"]
     assert git_ssh_config.converge_ssh_block(lines, "u", enabled=False) == tuple(lines)
 

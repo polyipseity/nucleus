@@ -149,7 +149,7 @@ def test_step_07_rejects_an_empty_schema_value(
 def test_step_07_names_a_whole_tree_file_relative_to_the_checkout(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A whole-tree run reports the path the shell reported, not an absolute one."""
+    """A whole-tree run reports the checkout-relative path, not an absolute one."""
     _github(tmp_path)
     _write(tmp_path, "src/modules/broken.json", {"a": 1})
     stub_run(monkeypatch, completed(), completed())

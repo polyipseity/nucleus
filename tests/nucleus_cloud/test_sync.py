@@ -183,7 +183,7 @@ def test_sync_dry_run_reports_the_transfer_without_running_it(
     runner: Runner,
     posix_platform: None,
 ) -> None:
-    """A dry run still creates the tree, as the shell's ``mkdir -p`` did."""
+    """A dry run still creates the replica tree."""
     runner.rule(("rclone", "sync"), out="")
     assert _run("sync", "--replica-id", "GoogleDrive", "--dry-run") == 0
     tree = home / "clouds" / "GoogleDrive"
@@ -334,7 +334,7 @@ def test_sync_omits_provider_excludes_for_a_non_root_onedrive(
     home: Path,
     runner: Runner,
 ) -> None:
-    """The shell's OneDrive branch only ever added filter files, never excludes."""
+    """A non-root OneDrive replica adds no provider excludes."""
     runner.rule(("rclone", "sync"), out="")
     set_registry(
         repo,

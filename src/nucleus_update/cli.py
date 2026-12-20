@@ -1,8 +1,8 @@
 """The ``nucleus update`` entry point: dispatch, the two subcommands, and the exit code.
 
-The shell captured the first word as the subcommand, tolerated its absence, and
-treated a leading flag as ``update`` so ``nucleus update --flake`` kept working.
-All three survive here, and so does the order of the two usage errors.
+The first word names the subcommand; absence defaults to ``update``, and a
+leading flag belongs to ``update`` so ``nucleus update --flake`` works. Usage
+errors keep the order below.
 """
 
 from collections.abc import Sequence

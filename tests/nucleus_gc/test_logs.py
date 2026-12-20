@@ -173,7 +173,7 @@ def test_unwritable_system_scope_without_sudo_warns(
 def test_last_failure_is_returned(
     checkout: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The step reports the last failing child, as the shell's accumulator did."""
+    """The step reports the last failing child's status."""
     monkeypatch.setenv("NUCLEUS_LOG_DIR", str(checkout / "logs"))
     monkeypatch.setenv("NUCLEUS_SYSTEM_LOG_DIR", str(checkout / "logs"))
     statuses = iter((2, 3))

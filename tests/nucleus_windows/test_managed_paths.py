@@ -33,13 +33,13 @@ def test_managed_bin_dir_falls_back_to_userprofile_when_home_is_unset() -> None:
 
 
 def test_managed_bin_dir_rejects_an_unknown_component() -> None:
-    """The original's ``ValidateSet`` rejected any other name."""
+    """An unknown component name is rejected."""
     with pytest.raises(managed_paths.ManagedPathError, match="'deno' is not one of"):
         managed_paths.managed_bin_dir("deno", _PROFILE)
 
 
 def test_managed_bin_dir_errors_when_no_profile_variable_is_set() -> None:
-    """A null ``-Path`` threw instead of returning a relative path."""
+    """A profile-less environment is an error, not a relative path."""
     with pytest.raises(managed_paths.ManagedPathError, match="because it is null"):
         managed_paths.managed_bin_dir("bun", {})
 
@@ -50,7 +50,7 @@ def test_scoop_shims_dir_joins_shims_below_userprofile() -> None:
 
 
 def test_scoop_shims_dir_errors_when_userprofile_is_unset() -> None:
-    """An unset ``USERPROFILE`` was a null ``-Path``, not a relative path."""
+    """An unset ``USERPROFILE`` is an error, not a relative path."""
     with pytest.raises(managed_paths.ManagedPathError, match="because it is null"):
         managed_paths.scoop_shims_dir({})
 
@@ -68,7 +68,7 @@ def test_user_root_joins_nucleus_below_localappdata() -> None:
 
 
 def test_user_root_errors_when_localappdata_is_unset() -> None:
-    """The original threw its own message because the root is undefined."""
+    """An unset ``LOCALAPPDATA`` raises the undefined-root error."""
     with pytest.raises(
         managed_paths.ManagedPathError,
         match=r"%LOCALAPPDATA% is unset; the nucleus USER root is undefined",
@@ -77,7 +77,7 @@ def test_user_root_errors_when_localappdata_is_unset() -> None:
 
 
 def test_user_root_errors_when_localappdata_is_blank() -> None:
-    """A whitespace value was unset to the original's whitespace test."""
+    """A whitespace ``LOCALAPPDATA`` is treated as unset."""
     with pytest.raises(managed_paths.ManagedPathError, match="is unset"):
         managed_paths.user_root({"LOCALAPPDATA": "  "})
 
@@ -91,7 +91,7 @@ def test_harness_python_exe_joins_the_venv_below_the_user_root() -> None:
 
 
 def test_harness_python_exe_honours_the_root_override() -> None:
-    """An explicit root is the caller's decision, as ``-UserRoot`` was."""
+    """An explicit root overrides the environment."""
     assert managed_paths.harness_python_exe({}, "D:\\root") == (
         "D:\\root\\envs\\harness-python\\Scripts\\python.exe"
     )
@@ -104,7 +104,7 @@ def test_harness_python_exe_errors_when_localappdata_is_unset() -> None:
 
 
 def test_harness_python_exe_errors_on_an_empty_root() -> None:
-    """An empty root was an empty ``-Path``, not a relative path."""
+    """An empty root is an error, not a relative path."""
     with pytest.raises(managed_paths.ManagedPathError, match="an empty string"):
         managed_paths.harness_python_exe({}, "")
 

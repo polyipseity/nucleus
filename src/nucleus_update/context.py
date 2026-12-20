@@ -128,9 +128,8 @@ def environment(**overrides: str) -> dict[str, str]:
 def release_age(root: Path, *chain: str, default: int = _DEFAULT_RELEASE_AGE) -> int:
     """Return ``minimumReleaseAge`` at ``chain``, or ``default`` when it is absent.
 
-    The shell read the registry with ``jq`` and fell back with ``//``, which
-    treats ``null`` and ``false`` as absent too; a missing or malformed file
-    falls back to the same default.
+    ``None``, booleans, and non-integer values are treated as absent, and a
+    missing or malformed file falls back to the same default.
     """
     value = _release_value(root, chain)
     return default if value is None else value
@@ -144,8 +143,8 @@ def release_age_any(
 ) -> int:
     """Return the first present release age among ``chains``, else ``default``.
 
-    ``jq``'s ``//`` chain read one section before another, which is what lets
-    the ``pi`` pins fall back to the ``bun`` threshold when ``pi`` declares none.
+    The chains are read in order, so the ``pi`` pins fall back to the ``bun``
+    threshold when ``pi`` declares none.
     """
     for chain in chains:
         value = _release_value(root, chain)
@@ -174,7 +173,7 @@ def now() -> int:
 
 
 def updated_stamp() -> str:
-    """Return the UTC timestamp ``date -u +%Y-%m-%dT%H:%M:%SZ`` produced."""
+    """Return the current UTC timestamp in ``%Y-%m-%dT%H:%M:%SZ`` format."""
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now()))
 
 
@@ -184,11 +183,10 @@ def cutoff_stamp(threshold: int) -> str:
 
 
 def nixpkgs_pin() -> str:
-    """Return the flake-locked nixpkgs path, or the placeholder the shell used.
+    """Return the flake-locked nixpkgs path, or the placeholder.
 
-    WHY the fallback: the shell wrapped this eval in ``$(... || echo
-    /nix/store/placeholder-nixpkgs)``, and a flake-ref build never reads
-    ``<nixpkgs>``; the eval is a hint, so its failure is not an update failure.
+    WHY the fallback: a flake-ref build never reads ``<nixpkgs>``; the eval is a
+    hint, so a failed eval returns the placeholder instead of failing the update.
     """
     pinned = os.environ.get(_PIN_ENV)
     if bool(pinned):
@@ -204,11 +202,11 @@ def nixpkgs_pin() -> str:
 
 
 def ollama_host(root: Path) -> str:
-    """Return the Ollama endpoint the registry declares, or the shell's default.
+    """Return the Ollama endpoint the registry declares, or the default.
 
-    ``jq`` interpolated ``.ollama.network.default`` and printed ``null`` for a
-    missing component, so an absent path yields ``null:null`` exactly as it did
-    there; only an unreadable registry takes the hard-coded default.
+    A missing component in ``.ollama.network.default`` renders as ``null``, so an
+    absent host or port yields ``null:null``; only an unreadable registry takes
+    the hard-coded default.
     """
     override = os.environ.get(_OLLAMA_HOST_ENV)
     if bool(override):
@@ -227,7 +225,7 @@ def ollama_host(root: Path) -> str:
 
 
 def sha256_of_file(path: Path) -> str:
-    """Return the SHA-256 of ``path`` as lowercase hex, as ``sha256_of_file`` did."""
+    """Return the SHA-256 of ``path`` as lowercase hex."""
     digest = hashlib.sha256()
     with path.open("rb") as handle:
         for chunk in iter(lambda: handle.read(65536), b""):
@@ -236,7 +234,7 @@ def sha256_of_file(path: Path) -> str:
 
 
 def _jq_text(value: JSON) -> str:
-    """Render ``value`` the way ``jq`` interpolation does, including ``null``."""
+    """Render ``value`` for endpoint interpolation, including ``null``."""
     match value:
         case None:
             return "null"

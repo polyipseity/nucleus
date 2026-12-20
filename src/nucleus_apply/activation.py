@@ -1,10 +1,9 @@
 """The activation hooks ``nucleus apply internal <hook>`` dispatches.
 
 The macOS ``extraActivation`` and ``postActivation`` entries and the NixOS
-``system.activationScripts`` entries keep their names and positions as shell
-trampolines that each pass one JSON document of paths and values (D77, D100);
-the ordered steps they run live here so their bodies are Python rather than
-Nix-embedded shell.
+``system.activationScripts`` entries are shell trampolines that each pass one
+JSON document of paths and values; the ordered steps they run live here in
+Python.
 """
 
 import os
@@ -442,8 +441,8 @@ def configure_menu_bar(_paths: ActivationPaths) -> int:
 def configure_ssh_access(_paths: ActivationPaths) -> int:
     """Delete the SSH access group so sshd allows every user.
 
-    WHY no propagation of the child's stderr: the Nix `if` redirected it to
-    ``/dev/null``, so only the success or already-absent line reaches the log.
+    WHY no propagation of the child's stderr: only the success or
+    already-absent line reaches the log.
     """
     completed = process.run(
         (_DSEDITGROUP, "-o", "delete", "-q", _SSH_ACCESS_GROUP), check=False
@@ -515,7 +514,7 @@ def launch_editors(_paths: ActivationPaths) -> int:
     """Point the shared nvim link at the console user's nvim.
 
     WHY the empty string: it triggers runtime resolution of the console user's
-    profile inside the editors verb, as the Nix activation comment explains.
+    profile inside the editors verb.
     """
     return editors.run(("launch-nvim", ""))
 

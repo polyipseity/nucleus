@@ -347,7 +347,7 @@ def test_litellm_links_the_configuration_and_writes_the_wrapper(
     assert (
         program_data / "nucleus" / "secrets" / "env_openai_api_key"
     ).read_text() == "sk-1"
-    # The original wrote every `env_` property in the bundle; the catalogue only
+    # Every `env_` property in the bundle is written; the catalogue only
     # decides which of them the wrapper passes to LiteLLM.
     assert (program_data / "nucleus" / "secrets" / "env_other").read_text() == "nope"
 

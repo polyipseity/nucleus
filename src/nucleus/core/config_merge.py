@@ -54,8 +54,7 @@ _INI_HEADER = re.compile(r"^\[([^\]]+)\][ \t]*$")
 def update_object(path: Path, managed: Mapping[str, JSON]) -> dict[str, JSON]:
     """Replace the managed keys at the top level of ``path`` and keep the rest.
 
-    The file is left as compact JSON with no trailing newline, which is what the
-    script wrote before the port.
+    The file is left as compact JSON with no trailing newline.
 
     Raises:
         ConfigMergeError: When the file holds something other than a JSON object.
@@ -130,9 +129,8 @@ def write_ini_pairs(path: Path, pairs: Sequence[tuple[str, str, str]]) -> None:
 
     The file is created when absent, and it is replaced through a sibling
     temporary file so a crash cannot leave it half written. Its mode is
-    normalised to ``0o644``: the script left a rewritten file at the ``0o600``
-    its temporary file was created with, which was an accident of ``mktemp``
-    rather than a decision about a config the app itself reads.
+    normalised to ``0o644``, because the temporary file is created with
+    ``0o600`` and a config the app itself reads must not keep that mode.
     """
     text = fs.read_text(path) if path.exists() else ""
     lines = list(_split_lines(text))
@@ -152,10 +150,8 @@ def upsert_ini_value(
     the key collapse to the single one the write produces, and every other line
     survives unchanged.
 
-    The key is matched literally. The awk program this replaces matched it as a
-    regular expression, so a key carrying a metacharacter could have replaced an
-    unrelated line; no managed key does, and the literal match is the behaviour
-    the upsert meant.
+    The key is matched literally rather than as a regular expression, so a key
+    carrying a metacharacter cannot replace an unrelated line.
     """
     header = f"[{section}]"
     opening = f"{key}="
@@ -189,8 +185,8 @@ def escape_qsettings_value(value: str) -> str:
     """Return ``value`` escaped the way QSettings reads it back from an INI file.
 
     A backslash is doubled and a newline becomes a literal ``\\n``, in that
-    order, matching the ``sed`` program the script ran. QtPass's ``passTemplate``
-    is the value that needs it: it is three lines of template text.
+    order. QtPass's ``passTemplate`` is the value that needs it: it is three
+    lines of template text.
     """
     return value.replace("\\", "\\\\").replace("\n", "\\n")
 

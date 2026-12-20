@@ -31,8 +31,8 @@ _VERBS = (
     "send-notification",
 )
 
-"""The retired top-level aliases the dispatch must reject."""
-_LEGACY_ALIASES = (
+"""Top-level names that are not harness verbs and must be rejected."""
+_UNKNOWN_TOP_LEVEL_NAMES = (
     "harness-approval",
     "harness-drive",
     "harness-filter",
@@ -116,7 +116,7 @@ def _verdict() -> object:
 def test_send_notification_runs_in_process(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The ported verb answers from Python, so no shipped script is consulted."""
+    """The verb runs in-process, so no script under the script root is consulted."""
     monkeypatch.setattr(harness, "_SCRIPT_ROOT", tmp_path)
     point_home(monkeypatch, tmp_path)
 
@@ -199,8 +199,8 @@ def test_a_non_numeric_approval_timeout_is_a_typed_resolver_error(
 ) -> None:
     """The resolver answers an invalid wait with a deny, never a parse failure.
 
-    A non-integer used to be rewritten before dispatch so the PowerShell twin could
-    report it; the resolver now reads it directly and types the outcome itself.
+    The resolver reads the wait value directly and types the outcome itself, so a
+    non-integer becomes a deny with a reason rather than a parse error.
     """
     point_home(monkeypatch, tmp_path)
 
@@ -233,11 +233,11 @@ def test_request_approval_answers_ask_when_no_terminal_is_present(
     assert document["source"] == "none"
 
 
-def test_legacy_top_level_aliases_are_rejected_as_unknown_subcommands(
+def test_unknown_top_level_names_are_rejected_as_unknown_subcommands(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Every retired alias exits non-zero and names itself as an unknown subcommand."""
-    for alias in _LEGACY_ALIASES:
+    """Every unknown top-level name exits non-zero and names itself as an unknown subcommand."""
+    for alias in _UNKNOWN_TOP_LEVEL_NAMES:
         capsys.readouterr()
         assert _invoke(alias) == 1
         assert "unknown subcommand" in capsys.readouterr().err

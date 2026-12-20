@@ -1,8 +1,8 @@
-# WHY pythonModules is a parameter: a ported Python command imports its
+# WHY pythonModules is a parameter: a Python command imports its
 # packages from $out/src, so only the app whose wrapper runs Python passes
 # them. Keeping them out of the default tree leaves it keyed on the script
-# directory alone, so a change under src/nucleus* rebuilds one app instead of
-# every activation bundle.
+# directory alone, so a change under src/nucleus* rebuilds the nucleus binary
+# instead of every activation bundle.
 #
 # WHY no platforms/ or hosts/*/scripts copy: the only readers of this tree are
 # a launcher importing its Python package and an activation fragment running

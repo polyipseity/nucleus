@@ -30,8 +30,7 @@ def guest_ssh_public_key(
 
     Static candidates are tried before the username-scoped templates, which are
     skipped entirely when no username is known. A candidate that exists but
-    cannot be read is passed over, exactly as the original's catch passed over
-    it.
+    cannot be read is passed over.
     """
     manifest = (
         repo_root / "src" / "modules" / "vms" / ("vm-guest-ssh-public-key-paths.json")

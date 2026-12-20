@@ -89,8 +89,8 @@ def run(argv: Sequence[str]) -> int:
 def _parse(text: str) -> list[tuple[str, str]]:
     """Split the argument into ``(target, name)`` pairs.
 
-    WHY a malformed pair fails: the shell form silently produced a link whose name
-    was the whole word, which converges a nonsense path instead of reporting the
+    WHY a malformed pair fails: without the separator check the whole word would
+    become the link name, converging a nonsense path instead of reporting the
     mapping bug.
     """
     entries: list[tuple[str, str]] = []

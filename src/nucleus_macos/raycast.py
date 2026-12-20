@@ -77,6 +77,6 @@ def unprotect(link: Path) -> None:
 
 
 def _fail_flag(link: Path, verb: str, flag: str, output: str) -> None:
-    """Report a failed flag change in the shape the shell helper used."""
+    """Report a failed flag change as one step error."""
     detail = f": {output.strip()}" if output.strip() else ""
     _support.fail(NAME, f"could not {verb} symlink {link} with {flag}{detail}")

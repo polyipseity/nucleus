@@ -1,4 +1,4 @@
-"""Sync rv packages from a committed lockfile, as the PowerShell twin did.
+"""Sync rv packages from a committed lockfile.
 
 An absent manifest is a no-op, a present manifest without rv is a hard error,
 and an absent lockfile is generated and reported as needing a commit. A present
@@ -69,7 +69,7 @@ def rv_packages(
     _library_dir(user_root(os.environ))
     call = _run if run is None else run
     # WHY the temporary directory: rv resolves the project from the working
-    # directory, exactly as the original's Push-Location made it do.
+    # directory.
     with chdir(project_dir):
         if lockfile.is_file():
             _sync(call, (binary, "sync", "--locked"), verb="rv sync --locked")
@@ -87,8 +87,7 @@ def _library_dir(user_root: str) -> Path:
     """Return rv's package library, defaulting it below the USER root.
 
     A blank ``RV_LIBRARY_DIR`` takes the USER-root default and publishes it, so
-    the child inherits the same library the original exported into its own
-    environment.
+    the child inherits that library.
     """
     declared = os.environ.get(_LIBRARY_ENV, "")
     if declared.strip():
@@ -120,8 +119,8 @@ def _run(argv: Sequence[str]) -> int:
 def _fail(message: str) -> None:
     """Report ``message`` on stderr and raise it.
 
-    The original reported under the command name and then threw the bare
-    message, so the raised text carries no prefix.
+    The reported line carries the command label, and the raised text carries
+    the bare message with no prefix.
     """
     _emit(message, Level.ERROR)
     raise RuntimeError(message)

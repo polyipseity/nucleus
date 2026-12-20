@@ -689,7 +689,7 @@ def test_an_absent_machine_age_key_is_skipped(
 def test_the_machine_age_key_path_must_be_a_file(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A directory at the age key path is not a key, as ``-PathType Leaf`` required."""
+    """A directory at the age key path is not a key, so it is not used."""
     paths = _chain(tmp_path, monkeypatch, users=())
     paths["machine_age_key"].unlink()
     paths["machine_age_key"].mkdir()
@@ -715,10 +715,10 @@ def test_without_gpg_secret_keys_the_keyring_is_not_tried(
     assert "No GPG secret keys detected." in capsys.readouterr().out
 
 
-def test_an_exhausted_chain_raises_the_original_message(
+def test_an_exhausted_chain_reports_every_identity(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Exhaustion reports every identity the original named, in its wording."""
+    """Exhaustion reports every identity and its wording."""
     paths = _chain(tmp_path, monkeypatch, users=("alpha",))
     run, attempts = _runner("unreachable")
     with pytest.raises(decrypt.DecryptError) as raised:
@@ -758,7 +758,7 @@ def test_the_blob_decryptor_writes_through_sops_output(
 def test_an_exhausted_blob_chain_raises_the_blob_message(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The blob failure names itself a blob, as the original's message did."""
+    """The blob failure names itself a blob."""
     paths = _chain(tmp_path, monkeypatch, users=())
     paths["machine_age_key"].unlink()
     run, _attempts = _runner("unreachable", gpg_record="")
@@ -1168,7 +1168,7 @@ def test_a_failed_fingerprint_update_is_an_error(
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """An undecodable key reports the failure and stops, as ``catch`` did."""
+    """An undecodable key reports the failure and stops."""
     paths = _sync_paths(
         tmp_path, monkeypatch, payload={"ssh_broken.pub": "ssh-ed25519 A"}
     )
@@ -1214,7 +1214,7 @@ def test_gpg_material_is_imported_trusted_and_recorded(
 def test_a_failed_gpg_import_names_the_payload_and_status(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A non-zero import reports the exit code the original printed."""
+    """A non-zero import reports its exit code."""
     paths = _sync_paths(tmp_path, monkeypatch, payload={"gpg_backup": "MATERIAL"})
     run, _calls = _gpg(
         {"show-only": _completed(0, stdout=_GPG_LISTING), "--import": _completed(2)}
@@ -2011,7 +2011,7 @@ def test_an_absent_per_user_secret_file_is_skipped(
 def test_a_directory_at_the_per_user_secret_path_is_skipped(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Only a file is materialized, as ``-PathType Leaf`` required."""
+    """Only a file is materialized; a directory at the path is skipped."""
     paths = _management_paths(tmp_path, monkeypatch)
     paths["user_secret_file"].mkdir()
     seen = _record_sync(monkeypatch)

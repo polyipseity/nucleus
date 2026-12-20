@@ -194,7 +194,7 @@ def test_a_matching_download_is_installed(
 def test_a_matching_download_is_readable_by_all(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """The verified database lands at the mode the shell's install gave it."""
+    """The verified database lands at mode 0o644, readable by all."""
     _platform(monkeypatch)
     model = tmp_path / "model"
     lockfile = _lockfile(tmp_path, {"url": "https://example/db", "hash": _SRI})

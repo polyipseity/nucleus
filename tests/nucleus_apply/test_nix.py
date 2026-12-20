@@ -153,7 +153,7 @@ def test_the_pin_environment_wins_over_the_eval(
 def test_a_missing_pin_falls_back_to_the_placeholder(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """An eval that cannot answer keeps the shell's placeholder, which no build reads."""
+    """An eval that cannot answer keeps a placeholder path, which no build reads."""
     monkeypatch.delenv(env.PIN_ENV, raising=False)
     monkeypatch.setattr(nix.process, "run", lambda argv, **options: _completed(1))
     assert nix._nixpkgs(as_root=True) == "/nix/store/placeholder-nixpkgs"

@@ -127,8 +127,8 @@ def test_original_refs_are_dropped(
     (checkout / ".git" / "refs" / "original" / "refs" / "heads").mkdir(parents=True)
     gitcache.sweep(home, dry_run=False)
     assert ("git", "update-ref", "-d", "refs/original/refs/heads/main") in calls
-    # WHY no directory assertion: the shell's rmdir also failed while empty
-    # subdirectories remained, so only the refs themselves are guaranteed to go.
+    # WHY no directory assertion: the empty refs/heads/ subdirectory remains
+    # under refs/original, so only the refs themselves are removed.
     assert "update-ref" in " ".join(calls[1])
 
 

@@ -28,10 +28,10 @@ def _script(root: Path, name: str) -> Path:
     return script
 
 
-def test_missing_shell_forwarders_do_not_skip_a_step(
+def test_absent_scripts_do_not_skip_a_step(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """An absent forwarder no longer skips; every enabled step still delegates."""
+    """Without scripts on disk, every enabled step still delegates."""
     monkeypatch.setattr(post_apply.shutil, "which", lambda name: "/usr/bin/tool")
     recorded: list[tuple[str, ...]] = []
 
@@ -69,10 +69,8 @@ def test_a_failed_step_warns_and_names_its_phase(
     assert "gc: warning: nucleus gc exited with an error" in err
 
 
-def test_steps_run_in_the_shell_order(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Each step runs once, in the order the shell ran them."""
+def test_steps_run_in_order(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Each step runs once, in the declared order."""
     monkeypatch.setattr(post_apply.shutil, "which", lambda name: "/usr/bin/tool")
     recorded: list[tuple[str, ...]] = []
 
@@ -110,7 +108,7 @@ def test_vm_setup_replaces_the_sync_step(
 def test_disabled_syncs_report_their_flags(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The disabling flags print the shell's skip lines."""
+    """The disabling flags print their skip lines."""
     _script(tmp_path, "vm.sh")
     post_apply.run(tmp_path, ai_sync=False, vm_sync=False)
     out = capsys.readouterr().out

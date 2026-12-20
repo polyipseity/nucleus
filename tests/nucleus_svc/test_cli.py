@@ -42,7 +42,7 @@ def _running_agent(runner: Runner) -> None:
     )
 
 
-def test_help_prints_the_shell_text_and_exits_zero(
+def test_help_prints_the_usage_contract_and_exits_zero(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """``--help`` prints the 43-line contract with no registry read."""
@@ -121,7 +121,7 @@ def test_svc_domain_filter_is_validated(
 def test_list_prints_the_fixed_column_table(
     macos: None, repo: Path, runner: Runner, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The text table keeps the shell's seven columns and footer."""
+    """The text table keeps its seven columns and footer."""
     _running_agent(runner)
     assert _run("list") == 0
     lines = capsys.readouterr().out.splitlines()
@@ -143,7 +143,7 @@ def test_list_prints_the_fixed_column_table(
 def test_list_json_is_one_compact_document(
     macos: None, repo: Path, runner: Runner, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The JSON document carries the typed fields the shell emitted."""
+    """The JSON document carries the typed service fields."""
     _running_agent(runner)
     assert _run("list", "--json") == 0
     out = capsys.readouterr().out
@@ -501,7 +501,7 @@ def test_start_unblock_clears_the_record_first(
     runner: Runner,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """``--unblock`` clears blocked state before the action, as the shell did."""
+    """``--unblock`` clears blocked state before the action."""
     record = home / "nucleus" / "state" / "service-stats" / "demo-agent.json"
     record.parent.mkdir(parents=True)
     record.write_text(

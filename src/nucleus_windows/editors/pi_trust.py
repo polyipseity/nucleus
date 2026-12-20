@@ -89,9 +89,9 @@ def set_pi_project_trust(*, repo_root: Path, enabled: bool = True) -> None:
 def _home() -> Path:
     """Return the invoking user's profile directory.
 
-    WHY: it is what the original read, and ``Path.home()`` ignores it on
-    Windows, where ``ntpath`` resolves ``~`` from ``USERPROFILE``; a process that
-    leaves ``HOME`` unset reaches the same profile there.
+    WHY: read ``HOME`` first; ``Path.home()`` ignores it on Windows, where
+    ``ntpath`` resolves ``~`` from ``USERPROFILE``; a process that leaves
+    ``HOME`` unset reaches the same profile there.
     """
     home = os.environ.get("HOME")
     return Path(home) if bool(home) else Path.home()
@@ -139,9 +139,9 @@ def _bool_members(value: JSON) -> dict[str, bool]:
 def _canonical(raw: str) -> Path:
     """Return ``raw`` with ``~`` expanded and normalized to an absolute path.
 
-    WHY: the original called ``Path.GetFullPath``, which normalizes without
-    resolving symlinks, so the stored key keeps the spelling pi was handed rather
-    than the link target ``realpath`` would produce.
+    WHY: normalizing without resolving symlinks keeps the stored key with the
+    spelling pi was handed rather than the link target ``realpath`` would
+    produce.
     """
     expanded = raw.replace("~", str(_home()), 1) if raw.startswith("~") else raw
     try:

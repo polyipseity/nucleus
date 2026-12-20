@@ -34,7 +34,7 @@ def _vm(**overrides: JSON) -> manifest.Vm:
 
 
 def test_marker_sits_beside_the_disk(tmp_path: Path) -> None:
-    """The marker is the disk path plus the shell's suffix."""
+    """The marker is the disk path plus the provision suffix."""
     marker = provision_marker.marker_for(tmp_path / "Guest.qcow2")
 
     assert marker == tmp_path / "Guest.qcow2.vm-provision-sha256"

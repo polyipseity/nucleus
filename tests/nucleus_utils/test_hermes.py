@@ -56,7 +56,7 @@ def test_a_quick_backup_leaves_retention_to_upstream(
 
 
 def test_another_mode_is_a_usage_error(capsys: pytest.CaptureFixture[str]) -> None:
-    """The shell printed the usage to stderr and exited 2."""
+    """An unknown mode prints the usage to stderr and exits 2."""
     assert hermes.run(("partial",)) == 2
     assert "usage: hermes-backup {full|quick}" in capsys.readouterr().err
 
@@ -168,6 +168,6 @@ def test_restore_reports_a_missing_cli(
 
 
 def test_restore_rejects_another_argument(capsys: pytest.CaptureFixture[str]) -> None:
-    """The shell printed the usage to stderr and exited 2."""
+    """An unknown argument prints the usage to stderr and exits 2."""
     assert hermes.run_restore(("--hard",)) == 2
     assert "usage: nucleus utils hermes-restore [--force]" in capsys.readouterr().err

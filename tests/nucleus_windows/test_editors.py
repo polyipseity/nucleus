@@ -675,7 +675,7 @@ def test_extension_sync_installs_every_managed_extension(
 def test_extension_sync_installs_unpinned_without_a_lockfile(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """An absent lockfile leaves every extension unpinned, as the fallback did."""
+    """An absent lockfile leaves every extension unpinned."""
     _extensions_home(monkeypatch, tmp_path)
     cli = _cli(monkeypatch)
     calls = _record(monkeypatch)
@@ -1298,7 +1298,7 @@ def test_vscode_settings_non_object_file_gets_the_managed_keys(
 def test_vscode_settings_unparseable_file_reports_and_raises(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Malformed JSON raises the original's message naming the settings file."""
+    """Malformed JSON raises an error naming the settings file."""
     _windows(monkeypatch)
     app_data = _appdata(monkeypatch, tmp_path)
     settings = _settings(app_data)
@@ -1450,7 +1450,7 @@ def test_cursor_sync_installs_every_managed_extension(
 def test_cursor_sync_installs_unpinned_without_a_lockfile(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """An absent lockfile leaves every extension unpinned, as the fallback did."""
+    """An absent lockfile leaves every extension unpinned."""
     _cursor_home(monkeypatch, tmp_path)
     cli = _cursor_cli(monkeypatch)
     calls = _cursor_record(monkeypatch)

@@ -1,9 +1,9 @@
 """The declarative bun global package set, converged on Windows.
 
-``Invoke-BunSetup`` becomes ``setup_bun`` here: remove every installed global
-package the declared set does not name, install the declared packages that are
+``setup_bun`` removes every installed global
+package the declared set does not name, installs the declared packages that are
 missing, whose binary is absent from ``~\\.bun\\bin``, or that sit at a version
-other than their lockfile pin, and confirm each installed binary.
+other than their lockfile pin, and confirms each installed binary.
 
 Only packages absent from WinGet, Scoop, and cargo-binstall are declared here,
 following the repository preference hierarchy. ``bun`` must be on ``PATH``:
@@ -14,7 +14,7 @@ install is pending, so a converged host never depends on one.
 
 A failed step reports on stderr and returns, leaving the steps behind it unrun.
 
-Three of the original's quirks are kept because the declared data relies on them:
+The declared data relies on three behaviors:
 a package the lockfile does not pin is never installed, a package pinned to an
 empty version is installed unnamed, and a package that is installed and pinned to
 a source and revision is left alone.
@@ -39,7 +39,7 @@ __all__ = ("setup_bun",)
 """The command label every convergence line carries."""
 _COMMAND = "bun-setup"
 
-"""The command label the guard lines carry, as the original spelled it."""
+"""The command label the guard lines carry."""
 _PROBE_COMMAND = "Invoke-BunSetup"
 
 """The consolidated lockfile, relative to the repository root."""
@@ -169,10 +169,8 @@ def setup_bun(*, repo_root: Path | None = None) -> None:
 def _repository_root(repo_root: Path | None) -> Path:
     """Return the absolute repository root ``repo_root`` names, or the checkout's own.
 
-    The original resolved ``$PSScriptRoot\\..\\..\\..\\..\\..``, five directories
-    above ``src/platforms/Windows/modules/setup``; the same directory is two above
-    ``src/nucleus_windows`` here. ``Resolve-Path`` normalized the result without
-    following a symlink, which ``abspath`` reproduces.
+    The checkout root sits two directories above ``src/nucleus_windows``.
+    ``abspath`` normalizes ``repo_root`` without following a symlink.
     """
     if repo_root is not None:
         return Path(os.path.abspath(repo_root))
@@ -182,9 +180,8 @@ def _repository_root(repo_root: Path | None) -> Path:
 def _bun_pins(repo_root: Path) -> Mapping[str, JSON]:
     """Return the package pins under ``bun`` in the repository lockfile.
 
-    An absent lockfile answers no pins, as the original's ``Test-Path`` guard
-    did, and so does a lockfile without the section. A malformed lockfile raises,
-    which is what ``ConvertFrom-Json`` did under the caller's error preference.
+    An absent lockfile answers no pins, and so does a lockfile without the
+    section. A malformed lockfile raises.
     """
     lockfile_path = repo_root / _LOCKFILE
     if not lockfile_path.is_file():
@@ -200,8 +197,7 @@ def _host_desired(document: JSON, host: str) -> JSON:
     """Return the declared package entries for ``host``, or ``None`` when there are none.
 
     A registry that is not an object, one without the ``bun`` section, and one
-    whose section omits ``host`` all answer ``None``: the original chained two
-    member lookups whose ``$null`` result it then tested.
+    whose section omits ``host`` all answer ``None``.
     """
     registry = _object(document)
     if registry is None:
@@ -241,9 +237,9 @@ def _binary_name(package: str) -> str:
 def _installed_packages() -> tuple[tuple[str, JSON], ...]:
     """Return every package bun's global registry reports, with its recorded version.
 
-    An absent registry answers nothing, as the original's ``Test-Path`` guard
-    did. A registry that cannot be parsed is reported as a warning and answers
-    nothing too, which is safe: every declared package is then reinstalled.
+    An absent registry answers nothing. A registry that cannot be parsed is
+    reported as a warning and answers nothing too, which is safe: every declared
+    package is then reinstalled.
     """
     registry_path = Path(_profile(os.environ)) / _BUN_GLOBAL_REGISTRY
     if not registry_path.is_file():
@@ -266,12 +262,12 @@ def _installed_packages() -> tuple[tuple[str, JSON], ...]:
 
 
 def _profile(environ: Mapping[str, str]) -> str:
-    """Return the invoking user's profile directory, which ``$HOME`` named.
+    """Return the invoking user's profile directory.
 
-    ``USERPROFILE`` names the same profile when a non-PowerShell process leaves
-    ``HOME`` unset, as ``managed_bin_dir`` also reads it. The managed bun bin
-    directory is resolved before this, so a profile the environment does not
-    define has already failed by the time this is read.
+    ``USERPROFILE`` names the same profile when a process leaves ``HOME`` unset,
+    as ``managed_bin_dir`` also reads it. The managed bun bin directory is
+    resolved before this, so a profile the environment does not define has
+    already failed by the time this is read.
     """
     return environ.get("HOME") or environ.get("USERPROFILE") or ""
 
@@ -295,8 +291,8 @@ def _packages_to_install(
     """Return the declared packages that are missing, off their pin, or without a binary.
 
     A package already installed at its pin is left alone, and so is one pinned to
-    a source and revision or to nothing at all: the original's ``$entry -is
-    [string]`` test answered the same, so an unpinned package is never installed.
+    a source and revision or to nothing at all; an unpinned package is never
+    installed.
     """
     installs: list[_Package] = []
     for package in packages:
@@ -307,8 +303,8 @@ def _packages_to_install(
         pin = _lookup(pins, package.name)
         if not isinstance(pin, str) or not pin:
             continue
-        # WHY casefolded: the version comparison was PowerShell's ``-ne``, which
-        # ignores case, so a differently cased spelling is the same version.
+        # WHY casefolded: the version comparison ignores case, so a differently
+        # cased spelling is the same version.
         if not isinstance(version, str) or version.casefold() != pin.casefold():
             installs.append(package)
     return tuple(installs)
@@ -317,9 +313,8 @@ def _packages_to_install(
 def _installed_version(installed: Sequence[tuple[str, JSON]], package: str) -> JSON:
     """Return the version last recorded for ``package``, matched case-insensitively.
 
-    ``None`` answers both "absent" and "recorded as null", as the original's
-    hashtable index did. WHY the last match: a hashtable's keys ignore case, so a
-    repeated name overwrote the version seen before it.
+    ``None`` answers both "absent" and "recorded as null". WHY the last match: a
+    repeated name overwrites the version seen before it.
     """
     folded = package.casefold()
     versions = [version for name, version in installed if name.casefold() == folded]
@@ -339,8 +334,8 @@ def _prime_session(bun_bin_dir: str, *, installing: bool) -> bool:
 
     The managed bun bin directory joins ``PATH`` once, unless it is already
     there, so binaries installed during this apply run resolve in later steps
-    without a new terminal; the presence test is the case-insensitive substring
-    the original's ``-notlike`` was. With an install pending, node-gyp is pointed
+    without a new terminal; the presence test is a case-insensitive substring
+    match. With an install pending, node-gyp is pointed
     at the Python interpreter on ``PATH``, which the elevated apply session may
     not see even though DSC installed it, and a missing interpreter is reported
     instead, since a native dependency could not then be rebuilt.
@@ -392,9 +387,8 @@ def _install(
         spec = f"{package.name}@{pin}" if pin else package.name
         _emit(_COMMAND, f"installing {spec}", None)
     else:
-        # WHY the empty defaults: the original read ``.source`` and ``.rev`` off
-        # whatever the entry held, and an entry of another shape read two
-        # ``$null``s, which interpolate as empty parts of this spec.
+        # WHY the empty defaults: an entry of another shape interpolates two
+        # empty parts of this spec.
         source = _field(pin, "source")
         rev = _field(pin, "rev")
         spec = f"git+{source}#{rev}"
@@ -423,9 +417,9 @@ def _install(
 def _lookup[T](mapping: Mapping[str, T], key: str) -> T | None:
     """Return the value ``mapping`` holds under ``key``, matched case-insensitively.
 
-    WHY: the original read the lockfile and its own tables with PowerShell's
-    member lookup and hashtable index, both of which ignore case, so a
-    differently cased spelling finds the same entry.
+    WHY case-insensitive: the lockfile and the tables keyed by tool and package
+    name match case-insensitively, so a differently cased spelling finds the same
+    entry.
     """
     if key in mapping:
         return mapping[key]

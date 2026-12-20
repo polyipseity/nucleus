@@ -11,7 +11,7 @@ from nucleus_apply import history
 """Public API of this test module (empty)."""
 __all__ = ()
 
-"""The field order the shell's human rendering used."""
+"""The field order of the human rendering."""
 _FIELDS = (
     "result",
     "phase",
@@ -48,7 +48,7 @@ def fixture_roots(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return user_root
 
 
-"""The record key order the shell's JSON lines used."""
+"""The record key order of the JSON lines."""
 _RECORD_ORDER = (
     "version",
     "appliedAt",
@@ -86,7 +86,7 @@ def test_history_path_is_under_the_user_root(roots: Path) -> None:
 
 
 def test_record_appends_one_line_with_the_documented_fields(roots: Path) -> None:
-    """A record carries every field, in the order the shell wrote them."""
+    """A record carries every field, in the recorded order."""
     _record("failure", "rebuild")
     lines = history.history_path().read_text(encoding="utf-8").splitlines()
     assert len(lines) == 1
@@ -99,7 +99,7 @@ def test_record_appends_one_line_with_the_documented_fields(roots: Path) -> None
 
 
 def test_success_records_an_empty_phase(roots: Path) -> None:
-    """A success carries the empty phase the shell passed it."""
+    """A success carries an empty phase."""
     _record("success", "")
     entry = history.read_entries()[-1]
     assert entry["phase"] == ""
@@ -121,7 +121,7 @@ def test_records_older_than_the_limit_are_dropped(
 
 
 def test_zero_disables_writes(roots: Path, tmp_path: Path) -> None:
-    """``applyHistoryLimit`` 0 leaves the file untouched, as the shell did."""
+    """``applyHistoryLimit`` 0 leaves the file untouched."""
     config = Path.home() / ".local" / "state" / "nucleus"
     config.mkdir(parents=True)
     (config / "config.json").write_text('{"applyHistoryLimit":0}', encoding="utf-8")
@@ -129,7 +129,7 @@ def test_zero_disables_writes(roots: Path, tmp_path: Path) -> None:
     assert not history.history_path().exists()
 
 
-def test_empty_history_prints_the_shell_line(roots: Path) -> None:
+def test_empty_history_prints_the_no_history_line(roots: Path) -> None:
     """No file and an empty file both render the same human line."""
     assert history.latest_human() == "No apply history yet.\n"
     history.history_path().parent.mkdir(parents=True)
@@ -188,7 +188,7 @@ def test_a_zero_or_negative_count_prints_the_no_history_line(roots: Path) -> Non
 
 
 def test_a_zero_count_still_reports_a_corrupt_line(roots: Path) -> None:
-    """The file is read before the count short-circuits, as the shell does."""
+    """The file is read before the count short-circuits."""
     path = history.history_path()
     path.parent.mkdir(parents=True)
     path.write_text("not json\n", encoding="utf-8")

@@ -24,7 +24,7 @@ _RULE = 40
 
 @dataclass(frozen=True, slots=True)
 class Options:
-    """The ``config`` flags, with the shell's defaults."""
+    """The ``config`` flags, with the defaults."""
 
     as_json: bool = False
 
@@ -46,7 +46,7 @@ def run(
 
 
 def _parse(arguments: Sequence[str]) -> Options:
-    """Return the options ``arguments`` name, refusing what the shell refused."""
+    """Return the options ``arguments`` name, refusing unsupported arguments."""
     options = Options()
     for token in arguments:
         if token == "--json":

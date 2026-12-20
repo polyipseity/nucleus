@@ -181,7 +181,7 @@ def test_step_08_accepts_an_autostart_with_its_carrier_name(
 def test_step_08_rejects_the_retired_platforms_key(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A host list on the service entry is what ``platforms`` used to be."""
+    """A host list belongs under ``hosts``, and ``platforms`` is rejected."""
     _registry(
         tmp_path,
         {

@@ -3,7 +3,7 @@
 # ============================================================================
 #
 # This file controls which PSScriptAnalyzer rules are excluded during
-# repository check runs (check.sh / check.ps1, step 2).
+# repository test runs (nucleus test, step 2).
 #
 # Adding, removing, or changing ExcludeRules in this file without
 # explicit user approval is FORBIDDEN. If you believe a rule should
@@ -21,8 +21,8 @@
   PSScriptAnalyzer settings for full-coverage repository test runs.
 
 .DESCRIPTION
-# This settings file is used by src/scripts/checks/check-pwsh.ps1 during repository test
-  runs (test.sh / test.ps1). It provides full rule coverage — only
+  This settings file is used by nucleus test (step 2) during repository test
+  runs. It provides full rule coverage: only
   PSUseBOMForUnicodeEncodedFile is excluded (that rule is auto-fixable by pwsh
   and rarely relevant for lint-only runs).
 
@@ -36,7 +36,7 @@
     CHECK (all three excluded):                              0.6s, 501 diagnostics
 
   Benchmark data:
-    pwsh .agents/skills/pssa-rule-benchmark/pssa-rule-benchmark.ps1
+    uv run --locked python .agents/skills/pssa-rule-benchmark/main.py
     data: .agents/skills/pssa-rule-benchmark/pssa-rule-benchmark-results.json
 
   Related settings files (all intentionally separate — no deduplication):

@@ -1,9 +1,9 @@
 """The declarative uv tool set, converged on Windows.
 
-``Invoke-UvSetup`` becomes ``setup_uv`` here: install the Python versions the
-declared tools require, then reconcile ``uv tool list`` against the declared set,
-uninstalling what the registry no longer names and installing what is missing,
-off its lockfile pin, or off the ``flake.lock`` revision its entry pins.
+``setup_uv`` installs the Python versions the declared tools require, then
+reconciles ``uv tool list`` against the declared set, uninstalling what the
+registry no longer names and installing what is missing, off its lockfile pin,
+or off the ``flake.lock`` revision its entry pins.
 
 The desired set and the per-tool rationale live in the shared registry
 ``src/modules/packages/desired.json`` under ``uv -> <host>``. An entry may pin its
@@ -39,7 +39,7 @@ __all__ = ("setup_uv",)
 """The command label every convergence line carries."""
 _COMMAND = "uv"
 
-"""The command label the guard lines carry, as the original spelled it."""
+"""The command label the guard lines carry."""
 _PROBE_COMMAND = "Invoke-UvSetup"
 
 """The program name ``uv``, from which the spawnable file is derived."""
@@ -69,7 +69,7 @@ _PATH = "PATH"
 """A ``uv tool list`` line: a tool name, then its ``v``-prefixed version."""
 _LISTED_TOOL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*\s+v\d")
 
-"""A pin naming a ``flake.lock`` node, which the original matched case-insensitively."""
+"""A pin naming a ``flake.lock`` node, matched case-insensitively."""
 _FLAKE_PIN = re.compile(r"^flake:(.+)$", re.IGNORECASE)
 
 """A tool name safe to hand ``uv tool uninstall``."""
@@ -103,8 +103,7 @@ def setup_uv(*, repo_root: Path | None = None) -> None:
 
     The declared Python versions install first, then the uninstalls, then the
     installs, and a converged host is reported last. A missing registry, a
-    missing uv, and a failed child each report on stderr and return, as the
-    original's non-terminating error did.
+    missing uv, and a failed child each report on stderr and return.
     """
     root = _repository_root(repo_root)
     versions = _uv_versions(root / _LOCKFILE)
@@ -177,10 +176,8 @@ def setup_uv(*, repo_root: Path | None = None) -> None:
 def _repository_root(repo_root: Path | None) -> Path:
     """Return the absolute repository root ``repo_root`` names, or the checkout's own.
 
-    The original resolved ``$PSScriptRoot\\..\\..\\..\\..\\..``, five directories
-    above ``src/platforms/Windows/modules/setup``; the same directory is two above
-    ``src/nucleus_windows`` here. ``Resolve-Path`` normalized the result without
-    following a symlink, which ``abspath`` reproduces.
+    The checkout root sits two directories above ``src/nucleus_windows``.
+    ``abspath`` normalizes ``repo_root`` without following a symlink.
     """
     if repo_root is not None:
         return Path(os.path.abspath(repo_root))
@@ -190,9 +187,8 @@ def _repository_root(repo_root: Path | None) -> Path:
 def _uv_versions(lockfile_path: Path) -> Mapping[str, JSON]:
     """Return the tool pins under ``uv`` in the repository lockfile.
 
-    An absent lockfile answers no pins, as the original's ``Test-Path`` guard
-    did, and so does a lockfile without the section. A malformed lockfile raises,
-    which is what ``ConvertFrom-Json`` did under the caller's error preference.
+    An absent lockfile yields no pins, and so does a lockfile without the
+    section. A malformed lockfile raises.
     """
     if not lockfile_path.is_file():
         return dict[str, JSON]()
@@ -207,8 +203,7 @@ def _host_desired(document: JSON, host: str) -> JSON:
     """Return the declared tool entries for ``host``, or ``None`` when there are none.
 
     A registry that is not an object, one without the ``uv`` section, and one
-    whose section omits ``host`` all answer ``None``: the original chained two
-    member lookups whose ``$null`` result it then tested.
+    whose section omits ``host`` all answer ``None``.
     """
     registry = _object(document)
     if registry is None:
@@ -274,8 +269,8 @@ def _pin_failure(
 ) -> str:
     """Return the report for a ``flake:`` pin the flake lock cannot resolve.
 
-    The three reasons keep the original's three texts, each naming the node and
-    the tool so the registry entry at fault is obvious.
+    The three reasons return distinct texts, each naming the node and the tool
+    so the registry entry at fault is obvious.
     """
     node = failure.node
     if failure.reason == "missing-lockfile":
@@ -299,9 +294,8 @@ def _prime_session(uv_bin_dir: str) -> None:
     WHY: the session ``PATH`` is this module's only Windows-only side effect -- no
     file is written here -- so it stays in one function. Tool binaries installed
     during this apply run then resolve in later steps without a new terminal, and
-    the presence test is the case-insensitive substring the original's ``-notlike``
-    was. WHY appended: the original's comment says prepend, but its branch
-    appends, and the position it chose is kept.
+    the presence test is a case-insensitive substring match. WHY appended: the
+    directory is appended rather than prepended, so an earlier entry stays first.
     """
     current = os.environ.get(_PATH, "")
     if uv_bin_dir.casefold() in current.casefold():
@@ -312,10 +306,9 @@ def _prime_session(uv_bin_dir: str) -> None:
 def _installed_tools(uv: str) -> tuple[tuple[str, str], ...]:
     """Return every tool ``uv tool list`` reports, with its version.
 
-    Both streams contribute and the exit status is ignored, as the original's
-    ``2>&1`` merge did. Only ``name vX.Y.Z`` lines are parsed, so a header and a
-    separator cannot become an uninstall candidate, and the ``v`` the version
-    carries is stripped.
+    Both streams contribute and the exit status is ignored. Only ``name vX.Y.Z``
+    lines are parsed, so a header and a separator cannot become an uninstall
+    candidate, and the ``v`` the version carries is stripped.
     """
     completed = process.run((uv, "tool", "list"), check=False)
     installed: list[tuple[str, str]] = []
@@ -345,9 +338,9 @@ def _tools_to_install(
     """Return the declared tools that are missing or off their version pin.
 
     A tool pinned to a version string is reinstalled only when the reported
-    version differs, compared case-insensitively as PowerShell's ``-ne`` did. A
-    tool pinned to an empty string, to a source and revision, or to nothing at
-    all is left alone once installed, so the original's quirks survive.
+    version differs, compared case-insensitively. A tool pinned to an empty
+    string, to a source and revision, or to nothing at all is left alone once
+    installed.
     """
     reported = {name.casefold() for name, _version in installed}
     installs: list[str] = []
@@ -368,8 +361,8 @@ def _installed_version(
 ) -> str | None:
     """Return the version last reported for ``package``, matched case-insensitively.
 
-    WHY: the original kept installed versions in a hashtable, whose keys ignore
-    case, so a differently cased repeat of a name overwrote the version before it.
+    WHY case-insensitive: Windows tool names compare case-insensitively, so a
+    differently cased repeat of a name overwrites the version before it.
     """
     folded = package.casefold()
     versions = [version for name, version in installed if name.casefold() == folded]
@@ -386,9 +379,8 @@ def _install(
     """Install ``package`` the way its pin asks, returning whether the child succeeded.
 
     A version pin names the version and, when the entry declares one, the extras
-    suffix. A flake pin installs from ``git+<source>@<rev>``, where the extras
-    suffix is not applied, exactly as the original's second branch omitted it.
-    ``--reinstall`` is added for a tool that is already installed.
+    suffix. A flake pin installs from ``git+<source>@<rev>`` with no extras
+    suffix. ``--reinstall`` is added for a tool that is already installed.
     """
     python = _lookup(declaration.pythons, package)
     if isinstance(entry, str):
@@ -396,9 +388,8 @@ def _install(
         extras = _lookup(declaration.extras, package)
         spec = f"{named}{extras}" if bool(extras) else named
     else:
-        # WHY the empty default: the original read ``.source`` and ``.rev`` off
-        # whatever the entry held, and a tool with no pin of either kind read
-        # two ``$null``s, which interpolate as empty halves of this spec.
+        # WHY the empty default: a tool with no pin of either kind interpolates
+        # two empty halves of this spec.
         pin = entry if isinstance(entry, flake_pin.Pin) else flake_pin.Pin("", "")
         spec = f"{package} @ git+{pin.source}@{pin.rev}"
     argv = [uv, "tool", "install"]
@@ -429,7 +420,7 @@ def _pin(
     """Return the pin ``package`` carries, preferring its flake revision.
 
     A tool with no pin of either kind answers ``None``, which the install test
-    reads as "already handled", exactly as the original's ``$null`` entry did.
+    reads as "already handled".
     """
     entry = _lookup(pins, package)
     if entry is not None:
@@ -440,9 +431,9 @@ def _pin(
 def _lookup[T](mapping: Mapping[str, T], key: str) -> T | None:
     """Return the value ``mapping`` holds under ``key``, matched case-insensitively.
 
-    WHY: the original read the lockfile and its own tables with PowerShell's
-    member lookup and hashtable index, both of which ignore case, so a
-    differently cased spelling finds the same entry.
+    WHY case-insensitive: the lockfile and the tables keyed by tool and node
+    name match case-insensitively, so a differently cased spelling finds the same
+    entry.
     """
     if key in mapping:
         return mapping[key]

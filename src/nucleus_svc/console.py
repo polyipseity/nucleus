@@ -1,8 +1,7 @@
-"""The F1 lines ``nucleus svc`` writes, with the label the shell wrote.
+"""The F1 lines ``nucleus svc`` writes under the ``svc`` command label.
 
-``nucleus utils output`` printed one line per verb the shell called; the grammar
-and the colour rules live in :mod:`nucleus.core.output`, and this module only
-fixes the command label the shell derived from ``svc.sh``.
+The grammar and the colour rules live in :mod:`nucleus.core.output`, and this
+module fixes the command label every line carries.
 """
 
 import sys
@@ -21,17 +20,16 @@ __all__ = (
     "warn",
 )
 
-"""The label every line carries; the shell derived it from ``svc.sh``."""
+"""The label every line carries."""
 _PROGRAM = "svc"
 
 
 class SvcError(Exception):
     """A condition the command reports as one F1 error and then abandons.
 
-    The shell ran under ``set -e``, so an ``error`` call in a plain statement
-    ended the run with status 1 while one inside a function whose result was
-    tested only reported and returned. ``code`` carries the status, and
-    ``reported`` marks a line that is already written.
+    An uncaught one ends the run with status ``code``. ``error`` writes the line
+    and marks it ``reported`` before raising, so the exit-code boundary does not
+    print it again; ``error_line`` lets the caller keep going.
     """
 
     def __init__(self, message: str, code: int = 1, *, reported: bool = False) -> None:

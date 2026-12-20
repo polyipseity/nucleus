@@ -3,8 +3,7 @@
 The DSC v3 document a Windows apply hands to the engine carries no version
 pins, so this injects them from ``lockfile.json`` and drops the ``Microsoft.WinGet/Package``
 resources the host has disabled. A missing or unreadable lockfile copies the
-config as-is, which is the original's deliberate degradation: an apply without
-pins still converges, it just floats.
+config as-is: an apply without pins still converges, it just floats.
 """
 
 import re

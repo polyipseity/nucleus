@@ -1,8 +1,5 @@
-"""The F1 lines ``nucleus gc`` writes, with the label the shell wrote.
-
-``nucleus utils output`` printed one line per verb the shell called; the grammar
-and the colour rules live in :mod:`nucleus.core.output`, and this module only
-fixes the command label the shell derived from the script name.
+"""The F1 lines ``nucleus gc`` writes. The grammar and the colour rules live in
+:mod:`nucleus.core.output`, and this module fixes the command label.
 """
 
 import sys
@@ -24,17 +21,15 @@ __all__ = (
     "warn",
 )
 
-"""The label every line carries; the shell derived it from ``gc.sh``."""
+"""The label every line carries."""
 _PROGRAM = "gc"
 
 
 class GcError(Exception):
     """A condition the command reports as one F1 error and then abandons.
 
-    The shell has no exception type for this: with ``set -e`` in force an
-    ``error`` call ended the run with status 1, so every such call reaches this
-    exception instead. ``code`` carries the status a helper that reported and
-    then returned a specific value used to produce.
+    An ``error`` call raises this exception so the run abandons with status
+    ``code``. ``code`` carries a helper's specific status when it reported one.
     """
 
     def __init__(self, message: str, code: int = 1, *, reported: bool = False) -> None:
@@ -67,10 +62,9 @@ def warn(message: str, *, label: str | None = None) -> None:
 def error_line(message: str, *, label: str | None = None) -> None:
     """Write one ``error`` line to stderr without abandoning the run.
 
-    WHY this exists: ``set -e`` is suspended inside a function invoked in a
-    ``||`` context, so a shell ``error`` call there printed its line and the run
-    continued to the closing ``failed steps`` report. The line stays an error and
-    the step still fails; only the unwinding differs.
+    WHY this exists: a step may record an error line and still continue to the
+    closing ``failed steps`` report. The line stays an error and the step still
+    fails; only the unwinding differs.
     """
     _emit(message, level=Level.ERROR, label=label)
 
@@ -91,7 +85,7 @@ def done(*, label: str | None = None) -> None:
 
 
 def die(message: str, *, label: str | None = None) -> NoReturn:
-    """Write one ``error`` line and abandon the run, as ``die`` does."""
+    """Write one ``error`` line and abandon the run with status 1."""
     error(message, label=label, code=1)
 
 

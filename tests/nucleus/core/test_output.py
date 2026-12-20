@@ -140,9 +140,7 @@ def test_format_message_dims_the_timestamp() -> None:
         (Level.DRY_RUN, "apply: [dry-run] built"),
     ],
 )
-def test_format_message_matches_the_shell_line_shapes(
-    level: Level | None, expected: str
-) -> None:
+def test_format_message_line_shapes(level: Level | None, expected: str) -> None:
     """Every shape carries the bytes `say`/`error`/`warn`/`notice`/`dry_run` print."""
     line = format_message(
         "apply",
@@ -258,7 +256,7 @@ def test_format_message_colours_quotes_then_urls(message: str, expected: str) ->
 
 
 def test_format_message_leaves_the_message_plain_when_colour_is_off() -> None:
-    """A disabled stream passes the message through byte-identically."""
+    """A disabled stream passes the message through unchanged."""
     line = format_message(
         "apply",
         "see 'x' and https://x.test",
@@ -308,19 +306,19 @@ def test_command_label_strips_the_directory_the_suffix_and_the_prefix(
 
 
 def test_format_usage_writes_the_command_line() -> None:
-    """`usage_std` wrote one `usage:` line from the name and its option string."""
+    """`format_usage` writes one `usage:` line from the name and its option string."""
     assert format_usage("install-prek-hooks.sh", "[--repo-root <path>]") == (
         "usage: install-prek-hooks.sh [--repo-root <path>]\n"
     )
 
 
-def test_format_usage_keeps_the_shells_space_when_no_option_is_given() -> None:
-    """One format string wrote the pair, so an empty option leaves a trailing space."""
+def test_format_usage_keeps_the_trailing_space_when_no_option_is_given() -> None:
+    """An empty option string leaves a trailing space after the name."""
     assert format_usage("example.sh", "") == "usage: example.sh \n"
 
 
 def test_format_usage_indents_the_detail_line() -> None:
-    """Only the first extra argument became a detail line, two spaces in."""
+    """Only the first extra argument becomes a detail line, two spaces in."""
     assert format_usage("test.sh", "[-q]", "Run the suite.") == (
         "usage: test.sh [-q]\n  Run the suite.\n"
     )
@@ -334,7 +332,7 @@ def test_printer_says_one_line_under_the_command_label() -> None:
     assert err.getvalue() == ""
 
 
-def test_printer_reads_the_shells_label_pair() -> None:
+def test_printer_reads_a_leading_label_pair() -> None:
     """A leading `-l <label>` pair overrides the command label for that line."""
     out, err = io.StringIO(), io.StringIO()
     _printer(out, err).say("-l", "gimp", "built")
@@ -357,14 +355,14 @@ def test_printer_refuses_a_label_named_both_ways() -> None:
 
 
 def test_printer_joins_every_word_with_one_space() -> None:
-    """The shell joined its arguments with `$*`, so three words print one line."""
+    """The printer joins every word with one space on one line."""
     out, err = io.StringIO(), io.StringIO()
     _printer(out, err).say("one", "two", "three")
     assert out.getvalue() == "gc: one two three\n"
 
 
 def test_printer_prints_one_space_after_the_label_when_no_word_is_given() -> None:
-    """An empty message still prints the separator, exactly as `printf` did."""
+    """An empty message still prints the separator."""
     out, err = io.StringIO(), io.StringIO()
     _printer(out, err).say("-l", "gimp")
     assert out.getvalue() == "gimp: \n"

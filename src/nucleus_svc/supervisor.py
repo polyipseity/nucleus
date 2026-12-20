@@ -243,7 +243,7 @@ def live_instances(entry: Mapping[str, jsonio.JSON]) -> tuple[str, ...]:
 
 
 def status(name: str, entry: Mapping[str, jsonio.JSON]) -> dict[str, jsonio.JSON]:
-    """Return the supervisor state of ``name`` with the shell's key order."""
+    """Return the supervisor state of ``name`` in a stable key order."""
     svc_type = entries.text(entry, "type")
     svc_id = entries.text(entry, "service") or entries.text(entry, "taskPath")
     platform: dict[str, jsonio.JSON]
@@ -565,7 +565,7 @@ def _pid_of(output: str) -> str:
 
 
 def _state_of(output: str) -> str:
-    """Return the first ``state = `` value, as the shell's ``head -1`` did."""
+    """Return the first ``state = `` value in ``output``."""
     for line in output.splitlines():
         if "state = " in line:
             return line.rsplit("state = ", 1)[1]

@@ -14,8 +14,7 @@ __all__: tuple[str, ...] = ()
 def _rimsort_repo(tmp_path: pathlib.Path, overlay: str | None = None) -> pathlib.Path:
     """Return a repository root holding one user's RimSort settings.
 
-    The overlay is written under the name the repository ships, so a resolver
-    asking for the original's name finds nothing.
+    The overlay is written under the name the repository ships.
     """
     users = tmp_path / "src" / "users" / "poly" / "rimsort"
     users.mkdir(parents=True)
@@ -30,7 +29,7 @@ def _rimsort_repo(tmp_path: pathlib.Path, overlay: str | None = None) -> pathlib
 
 
 def test_the_shipped_overlay_name_is_accepted(tmp_path: pathlib.Path) -> None:
-    """The repository ships `<Host>.rimsort.json`, which the original never read."""
+    """The repository-shipped `<Host>.rimsort.json` overlay is read."""
     repo = _rimsort_repo(
         tmp_path,
         overlay='{"instances": {"Default": {"steamcmd_install_path": "~/overridden"}}}',

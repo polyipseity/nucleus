@@ -1,7 +1,7 @@
 """Tests for the QEMU argument list a Windows guest starts with.
 
-The list used to be a template rendered by ``nucleus vm setup``, so these tests
-are the only place the argument list is pinned: nothing generates a copy of it.
+The argument list is built directly in code, so these tests pin it: nothing
+generates a separate copy of it.
 """
 
 import json

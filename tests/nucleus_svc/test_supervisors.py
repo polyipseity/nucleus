@@ -148,7 +148,7 @@ def test_systemd_reads_the_restart_counter(monkeypatch: pytest.MonkeyPatch) -> N
 
 
 def test_systemd_treats_masked_as_disabled(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A masked unit reads as switched off, matching the shell backend."""
+    """A masked unit reads as switched off."""
     answers: dict[tuple[str, ...], str] = {
         ("systemctl", "--user", "is-enabled", "redis.service"): "masked\n",
     }

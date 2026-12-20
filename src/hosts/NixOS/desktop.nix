@@ -7,8 +7,8 @@
 
 let
   # Bundle scripts into the nix store so activation reads them without
-  # NUCLEUS_REPO_ROOT, like activation.nix. WHY pythonModules: the ported steps
-  # live in src/nucleus_nixos and import it from the bundle's own src/ tree.
+  # NUCLEUS_REPO_ROOT, like activation.nix. WHY pythonModules: the activation
+  # steps live in src/nucleus_nixos and import it from the bundle's own src/ tree.
   activationBundle = pkgs.callPackage ../../modules/lib/script-tree.nix {
     pythonModules = [ "nucleus_nixos" ];
   };

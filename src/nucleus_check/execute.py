@@ -142,7 +142,7 @@ def execute(
     """Run ``step`` in this process and return its verdict.
 
     A zero exit from the body is a pass and any other exit is a failure. The
-    body is bounded through its context; an overrun is reported with the shell
+    body is bounded through its context; an overrun is reported with the step
     runner's message. ``arguments`` are the caller's positional paths, which a
     step receives after its own inputs. ``scoped`` is the run's final scope: true
     for ``--scoped`` or a named path, false for a whole-tree run, including
@@ -239,9 +239,9 @@ def dispatch(
     A step whose mode does not fit this run's scope, or whose declared
     prerequisite this host cannot satisfy, is skipped with the reason in its
     header and a dash row, which is what the runner reports. An
-    explicitly selected step runs whatever its mode: the shell checked
-    ``--only-steps`` before the mode, so a caller who names a whole-repository
-    step asks for it even in a scoped run. ``fail_fast`` stops at the first
+    explicitly selected step runs whatever its mode: ``--only-steps`` takes
+    precedence over the mode, so a caller who names a whole-repository step asks
+    for it even in a scoped run. ``fail_fast`` stops at the first
     failure; ``verbose_ids`` names the step numbers whose output streams live.
     """
 
@@ -290,7 +290,7 @@ def _context(
     """Return the context ``step`` receives from the run's prepared state.
 
     The caller's paths split by extension, and the prepared whole-tree lists
-    arrive as ``STEP_CTX`` held them. ``has_args`` is the run's final scope: true
+    pass through unchanged. ``has_args`` is the run's final scope: true
     for ``--scoped`` even when it named no paths, because an empty scope is
     still a scope and a step reports it instead of scanning the whole tree.
     """

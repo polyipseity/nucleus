@@ -1,4 +1,4 @@
-"""Run one ported macOS activation step by module name."""
+"""Run one macOS activation step by module name."""
 
 import sys
 

@@ -235,7 +235,7 @@ def test_an_object_with_a_non_host_key_is_not_resolved(tmp_path: Path) -> None:
 
 
 def test_home_directory_resolves_whenever_it_is_an_object(tmp_path: Path) -> None:
-    """The shell resolved this field without the all-host-keys test."""
+    """This field resolves without the all-host-keys test."""
     root = _checkout(
         tmp_path,
         defaults={},
@@ -359,7 +359,7 @@ def test_an_object_of_mounts_is_iterated_as_its_values(tmp_path: Path) -> None:
 
 
 def test_a_replica_gc_that_is_not_an_object_is_passed_through(tmp_path: Path) -> None:
-    """The shell never rewrote ``replicaGc``, so a value there stays as written."""
+    """``replicaGc`` keeps a written value."""
     root = _checkout(
         tmp_path,
         defaults={},
@@ -372,7 +372,7 @@ def test_a_replica_gc_that_is_not_an_object_is_passed_through(tmp_path: Path) ->
 
 
 def test_a_string_where_a_list_belongs_is_reported(tmp_path: Path) -> None:
-    """``map`` over a string failed the shell's run, so the assembly fails here."""
+    """``map`` over a string fails the assembly."""
     root = _checkout(
         tmp_path,
         defaults={},

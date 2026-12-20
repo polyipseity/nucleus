@@ -1,7 +1,7 @@
 """Stale Git cache and state cleanup across the development checkouts.
 
-The shell walked ``~/dev`` for ``.git`` directories and dropped the files Git
-only needs while an operation is in flight. Every removal is recoverable, and an
+The sweep walks ``~/dev`` for ``.git`` directories and drops the files Git only
+needs while an operation is in flight. Every removal is recoverable, and an
 in-flight merge, rebase, bisect, cherry-pick, or revert is never touched.
 """
 
@@ -54,7 +54,7 @@ def sweep(home: Path, *, dry_run: bool) -> None:
 
 
 def _clean_repository(repo: Path, *, dry_run: bool) -> None:
-    """Clean one checkout, as the shell's per-repository subshell did."""
+    """Clean one checkout."""
     for relative in _CACHE_FILES:
         path = repo / relative
         if not path.is_file():

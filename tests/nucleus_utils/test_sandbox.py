@@ -177,7 +177,7 @@ def test_a_transition_back_to_the_sandbox_names_the_fence(
 def test_an_unchanged_state_emits_nothing_and_does_not_rewrite(
     home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """An unchanged observation leaves stdout empty and the record byte-identical."""
+    """An unchanged observation leaves stdout empty and the record unchanged."""
     assert (
         _run(monkeypatch, "pi", "--format", "text", "--session-id", "s1", runtime="1")
         == 0

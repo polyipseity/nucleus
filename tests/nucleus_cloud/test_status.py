@@ -176,7 +176,7 @@ def test_status_prints_the_last_twenty_log_lines(
     assert captured.out.endswith("line24\n")
 
 
-def test_status_json_carries_the_shell_field_order(
+def test_status_json_carries_the_documented_field_order(
     capsys: pytest.CaptureFixture[str],
     repo: Path,
     host: None,
@@ -184,7 +184,7 @@ def test_status_json_carries_the_shell_field_order(
     runner: Runner,
     posix_platform: None,
 ) -> None:
-    """``status --json`` is one compact array whose keys keep ``jq``'s order."""
+    """``status --json`` is one compact array whose keys keep the documented order."""
     set_registry(repo, _mounts({"id": "iCloud", "localPath": "clouds/iCloud"}))
     runner.rule(("mount",), out=f"iCloud: on {home}/clouds/iCloud (fuse)\n")
     log = home / "logs" / "cloud-drive-mount-iCloud" / "mount.log"
@@ -426,7 +426,7 @@ def test_restart_ignores_extra_arguments(
     host: None,
     runner: Runner,
 ) -> None:
-    """The shell's ``do_restart`` read no arguments, so a stray token is inert."""
+    """``restart`` takes no arguments, so a stray token is inert."""
     set_registry(repo, _mounts())
     assert _run("restart", "--nope") == 0
     assert "cloud: no enabled cloud mounts" in capsys.readouterr().out

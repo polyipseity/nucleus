@@ -3,7 +3,7 @@
 Replicas are pull-only by policy, a push would overwrite cloud state. A replica
 tree is read-only between runs, so the run unlocks it, syncs, and locks it
 again; a filters file that cannot be found is a hard failure for a read-only
-replica. Those are the shell's rules, kept here.
+replica. Those are the replica rules.
 """
 
 import os
@@ -95,12 +95,11 @@ def run(arguments: Sequence[str]) -> int:
 def _replica_rows(
     document: Mapping[str, jsonio.JSON], name: str
 ) -> tuple[tuple[str, str, str, str, str, str, str, bool, str], ...]:
-    """Return one tuple per enabled replica, in the shell's field order.
+    """Return one tuple per enabled replica, in a fixed field order.
 
     The fields are ``id``, ``direction``, ``localPath``, ``remotePath``,
     ``provider``, ``iCloudService``, ``filtersFile``, ``readWrite``, and the
-    display name. Every default is the one the shell's ``jq`` program applied,
-    so ``//`` substitutes on a false flag exactly as it did there.
+    display name. Every default applies to a missing or false flag alike.
     """
     rows: list[tuple[str, str, str, str, str, str, str, bool, str]] = []
     for item in registry.replicas(document, name):
@@ -150,11 +149,11 @@ def _sync_replicas(
     ) in rows:
         if replica_filter and mount_id != replica_filter:
             continue
-        # WHY the deviation: the shell joined the two blindly, so an empty
-        # localPath named $HOME itself and an absolute one escaped it, and the
-        # tree was then locked read-only. Refusing is the only safe reading,
-        # because a home directory stripped of write permission is not a failure
-        # the operator should discover after the run.
+        # WHY refuse empty and absolute paths: an empty localPath would name
+        # $HOME itself and an absolute one would escape it, and the tree would
+        # then be locked read-only. Refusing is the only safe reading, because
+        # a home directory stripped of write permission is not a failure the
+        # operator should discover after the run.
         if not local_path:
             console.error_line(
                 f"[{display}] replica declares no localPath; sync is refused"
@@ -395,8 +394,8 @@ def _gc_local_artifacts(
         console.dry_run(f"local metadata gc in {local_dir}")
         return
     for pattern in registry.words(file_globs):
-        # WHY find: the same argv as the shell, so the deletion set is identical,
-        # and the pattern is a glob no Python path walk reproduces exactly.
+        # WHY find: the pattern is a glob no Python path walk reproduces
+        # exactly.
         process.run(
             ("find", str(local_dir), "-type", "f", "-name", pattern, "-delete"),
             check=False,
@@ -437,19 +436,19 @@ def _set_tree_writable(local_dir: Path, dry_run: bool) -> bool:
                 f"unlock replica tree {local_dir} (owner write for sync run)"
             )
         return True
-    # WHY the deny ACL: Windows has no mode bits, so the replica sync that ran
-    # there before this port locked a tree with an icacls deny plus the
-    # read-only attribute. Undoing exactly those two is what unlocks it, and a
-    # tree left locked by an older run must stay reachable from this one.
+    # WHY the deny ACL: Windows has no mode bits, so a locked replica tree
+    # carries an icacls deny plus the read-only attribute. Undoing exactly
+    # those two is what unlocks it, and a tree left locked by an earlier run
+    # must stay reachable from this one.
     if sys.platform == "win32":
         return _windows_remove_deny(local_dir) and _windows_attrib("-R", local_dir)
     owner = process.run(("chmod", "u+w", str(local_dir)), check=False).ok
     dirs = _chmod_tree(local_dir, "d", "u+rwx")
     files = _chmod_tree(local_dir, "f", "u+rw")
-    # WHY every step: the shell's `if ! set_replica_tree_writable` read only the
-    # last `find`, so a failing `chmod` on the tree root passed silently. A tree
-    # left partly read-only fails the sync anyway, and naming the failure here
-    # is the difference between a warning and an unexplained permission error.
+    # WHY every step: checking only the last ``find`` would let a failing
+    # ``chmod`` on the tree root pass silently. A tree left partly read-only
+    # fails the sync anyway, and naming the failure here is the difference
+    # between a warning and an unexplained permission error.
     return owner and dirs and files
 
 
@@ -569,7 +568,7 @@ def _ensure_icloud_symlink(relative_path: str, dry_run: bool) -> bool:
 
 
 def _resolve_filter_path(candidate: str) -> Path | None:
-    """Expand a ``filtersFile`` entry the way the shell resolved it."""
+    """Expand a ``filtersFile`` entry."""
     if not candidate:
         return None
     if candidate == "~":
@@ -582,10 +581,9 @@ def _resolve_filter_path(candidate: str) -> Path | None:
 
 
 def _local_entries(local_dir: Path) -> tuple[Path, ...]:
-    """Return the root entries a shell glob would have described.
-
-    The shell expanded ``dir/*``, ``dir/.[!.]*`` and ``dir/..?*``, in that
-    order, so plain names come first, then single-dot names, then ``..`` names.
+    """Return the root entries, ordered as the globs ``dir/*``, ``dir/.[!.]*``
+    and ``dir/..?*`` would: plain names come first, then single-dot names,
+    then ``..`` names.
     """
     try:
         entries = list(local_dir.iterdir())
@@ -630,10 +628,10 @@ def _temporary_file() -> Path:
 
 
 def _default(value: jsonio.JSON | None, fallback: jsonio.JSON) -> jsonio.JSON:
-    """Return ``value`` unless ``jq``'s ``//`` would have substituted ``fallback``."""
+    """Return ``value`` unless it is ``None`` or ``False``, then ``fallback``."""
     return fallback if value is None or value is False else value
 
 
 def _text(value: jsonio.JSON | None) -> str:
-    """Return a registry field as the ``jq -r`` interpolation printed it."""
+    """Return a registry field as a string, or the empty string when it is absent."""
     return "" if value is None else str(value)

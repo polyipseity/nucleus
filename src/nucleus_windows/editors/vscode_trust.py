@@ -7,8 +7,8 @@ channel's ``state.vscdb``, which lives in ``globalStorage`` below the channel's
 ``trust-vscode-workspace.py`` and pi's project trust read, so all three editors
 trust the same directories.
 
-The original shelled out to bun with a ``.mjs`` helper for the SQLite work; this
-module opens the databases itself and keeps the reported lines and the merge.
+This module opens the databases itself and keeps the reported lines and the
+merge.
 
 A no-op when disabled, when the path list is absent or names no existing path,
 when a channel's database is absent (never installed or never launched), or when
@@ -122,9 +122,9 @@ def _path_list(trust_paths_file: Path) -> tuple[str, ...]:
 def _home() -> Path:
     """Return the invoking user's profile directory.
 
-    WHY: it is what the original read, and ``Path.home()`` ignores it on
-    Windows, where ``ntpath`` resolves ``~`` from ``USERPROFILE``; a process that
-    leaves ``HOME`` unset reaches the same profile there.
+    WHY: read ``HOME`` first; ``Path.home()`` ignores it on Windows, where
+    ``ntpath`` resolves ``~`` from ``USERPROFILE``; a process that leaves
+    ``HOME`` unset reaches the same profile there.
     """
     home = os.environ.get("HOME")
     return Path(home) if bool(home) else Path.home()

@@ -67,10 +67,8 @@ def _write(config_file: Path, document: str) -> None:
 
 
 @pytest.mark.parametrize("token", ("-h", "--help"))
-def test_help_prints_the_shell_usage(
-    capsys: pytest.CaptureFixture[str], token: str
-) -> None:
-    """Both help spellings print the captured shell usage and exit 0."""
+def test_help_prints_the_usage(capsys: pytest.CaptureFixture[str], token: str) -> None:
+    """Both help spellings print the usage and exit 0."""
     assert _invoke([token]) == 0
     assert capsys.readouterr().out == cli._USAGE
 
@@ -88,7 +86,7 @@ def test_unknown_command_prints_one_error(
 def test_missing_command_names_the_empty_word(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """A bare invocation keeps the shell's ``unknown command ''`` message."""
+    """A bare invocation prints ``unknown command ''``."""
     assert _invoke([]) == 1
     assert capsys.readouterr().err == "config: error: unknown command ''\n"
 
@@ -128,7 +126,7 @@ def test_get_prints_a_present_null(
 def test_get_unknown_key_exits_one_with_no_output(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """An absent path keeps the shell's silent status-1 contract."""
+    """An absent path exits 1 with no output."""
     assert _invoke(["get", "no-such-section.no-such-key"]) == 1
     captured = capsys.readouterr()
     assert captured.out == ""
@@ -242,7 +240,7 @@ def test_set_with_an_empty_key_replaces_the_document(
 
 
 def test_set_joins_the_remaining_words(config_file: Path) -> None:
-    """The shell joined every word after the key with one space."""
+    """Words after the key join with one space."""
     assert _invoke(["set", "harness-notify.max-chars", "hello", "world"]) == 0
     assert json.loads(config_file.read_text(encoding="utf-8")) == {
         "harness-notify": {"max-chars": "hello world"}
@@ -448,7 +446,7 @@ def test_malformed_defaults_surface_as_one_error_line(
 def test_list_prints_flat_key_value_pairs(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """The no-file list keeps the shell's line order and compact values."""
+    """The no-file list prints compact values in the documented line order."""
     assert _invoke(["list"]) == 0
     assert capsys.readouterr().out == LIST_TEXT
 
@@ -456,7 +454,7 @@ def test_list_prints_flat_key_value_pairs(
 def test_list_json_prints_the_dotted_key_object(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """``--json`` prints one compact object and the shell's extra blank line."""
+    """``--json`` prints one compact object followed by an extra blank line."""
     assert _invoke(["list", "--json"]) == 0
     assert capsys.readouterr().out == LIST_JSON
 
@@ -483,7 +481,7 @@ def test_list_rejects_an_unsupported_argument(
 def test_list_help_prints_the_usage(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """``list -h`` prints the usage and exits 0, as the shell's loop did."""
+    """``list -h`` prints the usage and exits 0."""
     assert _invoke(["list", "-h"]) == 0
     assert capsys.readouterr().out == cli._USAGE
 

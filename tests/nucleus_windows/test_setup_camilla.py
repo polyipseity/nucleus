@@ -1,4 +1,4 @@
-"""Pin the CamillaDSP and camillagui-backend provisioning port."""
+"""Pin the CamillaDSP and camillagui-backend provisioning."""
 
 import zipfile
 from pathlib import Path
@@ -172,7 +172,7 @@ def test_the_lockfile_pin_wins_and_loses_its_v(
 def test_a_lockfile_whose_pin_is_not_a_string_falls_back(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A non-string entry is not a pin, as the original's type test decided."""
+    """A non-string entry is not a pin."""
     _home(tmp_path, monkeypatch)
     repo = _repo(tmp_path)
     (repo / "src" / "lockfiles" / "lockfile.json").write_text(
@@ -201,7 +201,7 @@ def test_a_broken_binary_is_reinstalled(
 def test_an_unspawnable_binary_is_reinstalled(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A probe that cannot start the binary is the original's caught failure."""
+    """A probe that cannot start the binary marks it for reinstall."""
     home = _home(tmp_path, monkeypatch)
     binary = home / ".local" / "bin" / "camilladsp.exe"
     binary.parent.mkdir(parents=True)
@@ -299,7 +299,7 @@ def test_a_download_writes_the_release_archive(
 def test_a_download_failure_leaves_no_archive(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """An unreachable release is silent, as the original's error action was."""
+    """An unreachable release writes no archive."""
     archive = tmp_path / "release.zip"
 
     def urlopen(_url: str) -> None:

@@ -1,7 +1,7 @@
 """The ``harness`` verb router: notification, approval, filter, and model verbs.
 
 Every hook verb and ``report-sandbox`` runs in process. The filter and model verbs
-hand off to the shipped ``bun`` and Python programs they always did.
+hand off to the shipped ``bun`` and Python programs.
 """
 
 import shutil
@@ -24,10 +24,11 @@ __all__ = ("run",)
 
 """The source root beneath the checkout and the Nix application tree.
 
-``nucleus_utils`` sits beside ``scripts``, so the notify and agent scripts keep
-resolving from a source checkout and from the store alike.
+``nucleus_utils`` sits beside ``scripts``, so the notify and agent scripts
+resolve from a source checkout and from the store alike.
 """
-# WHY parents[2]: this module moved into the ``harness`` package, one level deeper.
+# WHY parents[2]: the path is measured from the ``harness`` package, one level
+# below ``nucleus_utils``.
 _SCRIPT_ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -79,10 +80,10 @@ def run(args: tuple[str, ...]) -> int:
 def _provision_models(args: tuple[str, ...]) -> int:
     """Create each harness's config directory, then merge its model slots.
 
-    The positional contract keeps the shell's argument order: ``<repo-root>
-    <host> <home> <python> [master-key-file]``. ``<python>`` is the interpreter the
-    merge runs on, which the POSIX activation passes as the pinned environment's
-    binary and the Windows apply resolves from the USER root.
+    The positional contract is ``<repo-root> <host> <home> <python>
+    [master-key-file]``. ``<python>`` is the interpreter the merge runs on, which
+    the POSIX activation passes as the pinned environment's binary and the
+    Windows apply resolves from the USER root.
     """
     if len(args) not in (4, 5):
         error(
@@ -148,7 +149,7 @@ def _execute(argv: tuple[str, ...]) -> int:
     stream.forward_text(sys.stdout, completed.stdout)
     stream.forward_text(sys.stderr, completed.stderr)
     if completed.returncode < 0:
-        # WHY: a child killed by a signal reports -N; the shell convention for
+        # WHY: a child killed by a signal reports -N; the POSIX convention for
         # that status is 128+N.
         return 128 - completed.returncode
     return completed.returncode

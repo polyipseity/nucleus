@@ -25,7 +25,7 @@ def _pass(_context: StepContext, _paths: tuple[str, ...]) -> int:
 
 
 def _boom(_context: StepContext, _paths: tuple[str, ...]) -> int:
-    """Write ``boom`` and fail with status 3, as the shell step fixture did."""
+    """Write ``boom`` and fail with status 3."""
     sys.stdout.write("boom\n")
     return 3
 
@@ -482,8 +482,8 @@ def test_the_registry_steps_run_only_when_the_whole_tree_is_in_scope(
     )
     assert scoped_output.err == ""
     assert whole == 1
-    # A replayed capture goes to one stream, as the shell's FIFO did, so the
-    # step's diagnostics arrive on stdout while the verdict stays on stderr.
+    # A replayed capture goes to one stream, so the step's diagnostics arrive on
+    # stdout while the verdict stays on stderr.
     assert (
         f"services.json not found at {Path('src/modules/services.json')}"
         in whole_output.out
@@ -631,7 +631,7 @@ def test_a_malformed_timeout_exits_two(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """``NUCLEUS_STEP_TIMEOUT`` must be whole seconds, as the shell requires."""
+    """``NUCLEUS_STEP_TIMEOUT`` must be whole seconds."""
     monkeypatch.setenv("NUCLEUS_STEP_TIMEOUT", "soon")
 
     code = cli.main(_invocation())
@@ -808,7 +808,7 @@ def test_a_bare_verbose_streams_every_step(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """``--verbose`` without a value is the wildcard the shell runner used."""
+    """``--verbose`` without a value selects every step."""
     _prepare_tree(
         monkeypatch,
         tmp_path,

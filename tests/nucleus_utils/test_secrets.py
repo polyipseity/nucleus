@@ -199,7 +199,7 @@ def _run(root: Path) -> int:
 def test_materialize_routes_every_payload_and_restricts_every_path(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Each prefix lands at its managed path with the shell's final mode."""
+    """Each prefix lands at its managed path with its required permissions."""
     root, home, decryptor, _companions = _setup(tmp_path, monkeypatch)
     assert _run(root) == 0
     ssh = home / ".ssh"

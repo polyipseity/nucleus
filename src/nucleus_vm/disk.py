@@ -1,9 +1,8 @@
 """Reading, creating, and resizing the QCOW2 images the VM tree holds.
 
 ``qemu-img`` is the only writer of image metadata, so every probe and every
-resize goes through it, exactly as ``validate_qcow2_image`` and
-``resize_and_mark_image`` did. A probe that cannot read an image is reported,
-never read as an empty image.
+resize goes through it. A probe that cannot read an image is reported, never
+read as an empty image.
 """
 
 import json
@@ -54,8 +53,8 @@ def virtual_size(path: Path) -> int:
 def validate(path: Path, label: str, min_size: int) -> bool:
     """Return whether ``path`` is a non-empty QCOW2 at least ``min_size`` bytes.
 
-    Every failure writes one error line and returns ``False``, because the shell
-    called this inside ``if`` and continued with the invalid disk.
+    Every failure writes one error line and returns ``False`` so callers can
+    decide whether to continue with the invalid disk.
     """
     if not path.is_file():
         console.error_line(f"{label} not found: {path}")
@@ -131,7 +130,7 @@ def tools_present() -> bool:
 
 
 def _display(value: jsonio.JSON | None) -> str:
-    """Return ``value`` as jq's ``// empty`` would have shown it."""
+    """Return ``value`` as display text; null and unsupported types render empty."""
     if value is None:
         return ""
     if isinstance(value, bool):

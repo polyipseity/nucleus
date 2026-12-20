@@ -47,7 +47,7 @@ def test_the_override_line_appears_only_when_set(
 def test_the_json_document_carries_the_same_values(
     invoke: Callable[[list[str]], int], capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """``--json`` is the versioned document, pretty-printed like the shell's."""
+    """``--json`` is the versioned document, pretty-printed with a trailing newline."""
     assert invoke(["config", "--json"]) == 0
     output = capsys.readouterr().out
     assert output.startswith('{\n  "version": 1,\n')

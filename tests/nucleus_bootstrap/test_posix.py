@@ -269,7 +269,7 @@ def test_verify_deps_refuses_an_unsupported_platform(
 def test_verify_deps_reports_success(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A complete PATH prints the shell's verification line."""
+    """A complete PATH prints the verification line."""
     # WHY the platform: see ``test_verify_deps_names_the_first_missing_binary``.
     monkeypatch.setattr(posix.sys, "platform", "linux")
     monkeypatch.setattr(posix, "_add_profile_to_path", lambda: None)

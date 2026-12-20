@@ -1,10 +1,9 @@
 """POSIX SOPS decryption through the machine and per-user identity chain.
 
-``decrypt-sops.sh`` was the one place activation reached SOPS decryption. It tried
-the machine SSH host key, the derived machine age key, every user's materialized
-SSH private keys, then the GPG keyring, stopping at the first identity that
-decrypted. :func:`decrypt` keeps that order and fallback, so a key rotation needs
-no second implementation.
+This module is the one place activation reaches SOPS decryption. :func:`decrypt`
+tries the machine SSH host key, the derived machine age key, every user's
+materialized SSH private keys, then the GPG keyring, stopping at the first
+identity that decrypts, so a key rotation needs no second implementation.
 
 The plaintext is returned and never written here: the caller that materializes a
 secret owns its path, ownership, mode, and lifetime.
@@ -83,10 +82,10 @@ class RecipientError(Exception):
 
 
 def secret_users(repo_root: Path) -> tuple[str, ...]:
-    """Return every user with a secret file, in the shell's ``LC_ALL=C`` order.
+    """Return every user with a secret file, in byte order.
 
-    A directory whose name ends in ``.yml`` is not a secret file, exactly as the
-    shell's ``-f`` test skipped it.
+    Only a regular file counts: a directory whose name ends in ``.yml`` is not
+    a secret file.
     """
     directory = repo_root.joinpath(*_USER_SECRETS)
     if not directory.is_dir():
@@ -110,11 +109,12 @@ def decrypt(
 ) -> str:
     """Return the plaintext ``secret_file`` decrypts to, or raise :class:`SopsError`.
 
-    The identities are tried in the shell's order: the machine SSH host key when
-    it is readable, the machine age key when it is a file, every secret user's
-    managed SSH private keys, then the GPG keyring when it holds a secret key.
-    ``machine_age_key_path`` and ``gnupg_home`` default to the same paths the
-    shell resolved, and ``run`` lets a caller supply the child runner.
+    The identities are tried in order: the machine SSH host key when it is
+    readable, the machine age key when it is a file, every secret user's managed
+    SSH private keys, then the GPG keyring when it holds a secret key.
+    ``machine_age_key_path`` defaults to :func:`default_machine_age_key_path`,
+    ``gnupg_home`` to :func:`default_gnupg_home`, and ``run`` lets a caller
+    supply the child runner.
     """
     runner = _run if run is None else run
     argv = (sops, "--decrypt", "--output-type", "json", str(secret_file))
@@ -158,8 +158,8 @@ def _attempt(argv: Sequence[str], env: Mapping[str, str], run: Runner) -> str | 
     try:
         completed = run(argv, env)
     except OSError:
-        # WHY: a missing or unexecutable tool fails this identity exactly as the
-        # shell's non-zero child did; the exhaustion error below is the report.
+        # WHY: a missing or unexecutable tool fails this identity as a non-zero
+        # child does; the exhaustion error below is the report.
         return None
     return completed.stdout if completed.ok else None
 
@@ -303,7 +303,7 @@ def _rewrap(runner: Runner, sops: str, secret: Path) -> None:
 
 
 def _sops_line(message: str, level: output.Level | None = None) -> None:
-    """Write one ``sops``-labelled F1 line, as the script this replaced wrote it."""
+    """Write one ``sops``-labelled F1 line."""
     output.emit(
         "sops",
         message,
@@ -329,9 +329,9 @@ def _has_gpg_secret_key(gpg: str, gnupg_home: Path, run: Runner) -> bool:
 def _user_ssh_key_paths(repo_root: Path) -> tuple[Path, ...]:
     """Return every manifest entry of every secret user, users in sorted name order.
 
-    ``NUCLEUS_USER_ROOT`` is absolute, and the shell joined it under each user's
-    home with a plain ``/``. The join is kept verbatim, so the fallback identity
-    list is the one activation used; resolving it inside each user's own home
+    ``NUCLEUS_USER_ROOT`` is absolute, and the path is joined under each user's
+    home with a plain ``/``. The join stays verbatim, so the fallback identity
+    list is the one activation uses; resolving it inside each user's own home
     instead is a separate decision.
     """
     root = default_user_root()
@@ -361,7 +361,7 @@ def _user_home(username: str) -> Path | None:
 
     ``getent`` answers on Linux, ``dscl`` on macOS, and the conventional profile
     directories cover a host without either. The invoking user falls back to
-    ``HOME``, exactly as the shell resolver did.
+    ``HOME``.
     """
     if not username:
         _warn("username must be non-empty")

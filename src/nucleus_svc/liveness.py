@@ -81,7 +81,7 @@ def _is_endpoint(endpoint: Mapping[str, jsonio.JSON]) -> bool:
 
 
 def _timeout(endpoint: Mapping[str, jsonio.JSON]) -> int:
-    """Return the declared timeout, or the shell's fallback for anything unusable."""
+    """Return the declared timeout, or the default for anything unusable."""
     health = context.object_of(endpoint.get("health"))
     if health is None:
         return _DEFAULT_TIMEOUT

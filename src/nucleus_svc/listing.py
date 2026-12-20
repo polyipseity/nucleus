@@ -1,9 +1,8 @@
 """The read-only tables ``list``, ``status`` and ``verify`` print.
 
-The columns, widths, JSON shapes and exit codes mirror ``do_list``,
-``do_status`` and ``do_verify`` in ``scripts/svc.sh``. ``status --json`` reuses
-the list renderer, so the JSON shape lives in one place, exactly as the shell
-made ``do_status`` call ``do_list``.
+The columns, widths, JSON shapes and exit codes for ``list``, ``status`` and
+``verify`` live here. ``status --json`` reuses the list renderer, so the JSON
+shape lives in one place.
 """
 
 import json
@@ -33,7 +32,7 @@ __all__ = (
 """The dashes under the list header, wide enough for the seven fixed columns."""
 _RULE_WIDTH = 102
 
-"""The placeholder rows, in the shell's key order."""
+"""The placeholder rows, with keys in the order they serialize."""
 _PLACEHOLDERS: Mapping[str, tuple[tuple[str, jsonio.JSON], ...]] = {
     "pseudo": (
         ("status", "n/a"),
@@ -227,7 +226,7 @@ def _render_json(
     elevated: bool,
     sudo_available: bool,
 ) -> int:
-    """Print the one-line ``{version, services}`` document the shell emitted."""
+    """Print the one-line ``{version, services}`` document."""
     has_error = False
     services: dict[str, jsonio.JSON] = {}
     for row in rows:

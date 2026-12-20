@@ -227,7 +227,7 @@ def test_unencrypted_wallpapers_are_listed_sorted(tmp_path: Path) -> None:
 
 
 def test_a_wallpaper_list_without_its_entry_is_an_error(tmp_path: Path) -> None:
-    """The wallpaper list needs its entry, as the original's resolve call did."""
+    """The wallpaper list requires its entry and errors without one."""
     root = _overlay(tmp_path, "test-user/wallpapers/encrypted/a.sops")
     with pytest.raises(ConfigResolveError) as raised:
         wallpaper_unencrypted_file_list("test-user", root)

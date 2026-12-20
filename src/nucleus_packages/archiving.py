@@ -19,7 +19,7 @@ _KEKA = "/Applications/Keka.app"
 def run(argv: Sequence[str]) -> int:
     """Warn about each part of the archiving stack that is missing.
 
-    Positional contract, unchanged from the shell: ``<7z>``.
+    Positional contract: ``<7z>``.
 
     WHY the store path rather than a ``PATH`` lookup: Home Manager activation runs
     in a minimal shell that may not have nix-darwin's system package paths yet, so
@@ -50,7 +50,7 @@ def run(argv: Sequence[str]) -> int:
 
 
 def _functional(seven_zip: str) -> bool:
-    """Return whether ``7z --help`` runs, which is how the shell probed it."""
+    """Return whether ``7z --help`` exits successfully."""
     try:
         completed = process.run((seven_zip, "--help"), check=False)
     except OSError:

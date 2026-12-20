@@ -1,8 +1,5 @@
-"""The F1 lines ``nucleus bootstrap`` writes, with the label the shell wrote.
-
-``nucleus utils output`` printed one line per verb the shell called; the grammar
-and the colour rules live in :mod:`nucleus.core.output`, and this module only
-fixes the command label the shell derived from the script name.
+"""The F1 lines ``nucleus bootstrap`` writes. The grammar and the colour rules live
+in :mod:`nucleus.core.output`, and this module fixes the command label.
 """
 
 import sys
@@ -29,10 +26,9 @@ _PROGRAM = "bootstrap"
 class BootstrapError(Exception):
     """A condition the command reports as one F1 error and then abandons.
 
-    The shell has no exception type for this: with ``set -e`` in force, an
-    ``error`` call ends the run with status 1, so every such call reaches this
-    exception instead. ``code`` carries a child's exit status when no line of
-    our own explains it, and ``reported`` says the line is already written.
+    An ``error`` call raises this exception so the run abandons with status
+    ``code``. ``code`` carries a child's exit status when no line of our own
+    explains it, and ``reported`` says the line is already written.
     """
 
     def __init__(self, message: str, code: int = 1, *, reported: bool = False) -> None:

@@ -58,7 +58,7 @@ def test_health_check_forwards_the_default_invocation(
 def test_health_check_appends_the_requested_options(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The audit and the free-space floor are forwarded in the shell's order."""
+    """The audit and the free-space floor are forwarded in the declared order."""
     calls = _Calls()
     monkeypatch.setattr(rebuild.nix, "run", calls)
     rebuild.run_health_check(
@@ -117,7 +117,7 @@ def test_pre_build_uses_the_target_user_for_home_manager(
     assert "for guest" in capsys.readouterr().out
 
 
-def test_pre_build_failure_reports_the_shell_line(
+def test_pre_build_failure_reports_the_error_line(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """A failed pre-build aborts with the hard error and status 1."""
@@ -157,7 +157,7 @@ def test_flake_inputs_failure_warns_and_keeps_going(
 def test_devshell_pin_refuses_an_unknown_platform(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """An unsupported host skips the pin with the shell's warning."""
+    """An unsupported host skips the pin with a warning."""
     monkeypatch.setattr(rebuild.platform, "system", lambda: "FreeBSD")
     monkeypatch.setattr(rebuild.platform, "machine", lambda: "mips")
     calls = _Calls()
@@ -170,7 +170,7 @@ def test_devshell_pin_refuses_an_unknown_platform(
 def test_rebuild_passes_the_store_lock_bound(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The switch runs through the bounded runner with the shell's marker and bound."""
+    """The switch runs through the bounded runner with a marker and bound."""
     calls = _Calls()
     monkeypatch.setattr(rebuild.nix, "run", calls)
     monkeypatch.setenv("NUCLEUS_STORE_LOCK_DEADLINE", "900")
@@ -193,7 +193,7 @@ def test_rebuild_passes_the_store_lock_bound(
 def test_rebuild_refuses_a_non_numeric_deadline(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A malformed deadline ends the run with status 2, as the shell's helper did."""
+    """A malformed deadline ends the run with status 2."""
     monkeypatch.setenv("NUCLEUS_STORE_LOCK_DEADLINE", "soon")
     with pytest.raises(ApplyError) as raised:
         rebuild.rebuild(tmp_path, as_root=True, app="darwin-rebuild", flake="MacBook")

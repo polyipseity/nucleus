@@ -1,9 +1,9 @@
 """``cloud reset``: remove local replica data and rclone cache, local only.
 
-Nothing here touches a remote. The shell cleared each enabled replica's local
-tree and rclone's sync state so the next ``sync`` starts clean, and kept a
-macOS iCloud Drive replica's symlink instead of recursing into the native
-CloudDocs tree behind it. Those two exceptions are the whole of the logic.
+Nothing here touches a remote. It clears each enabled replica's local tree and
+rclone's sync state so the next ``sync`` starts clean, and keeps a macOS iCloud
+Drive replica's symlink instead of recursing into the native CloudDocs tree
+behind it. Those two exceptions are the whole of the logic.
 """
 
 from collections.abc import Mapping, Sequence
@@ -155,12 +155,11 @@ def _run(arguments: Sequence[str], dry_run: bool, *, quiet: bool = False) -> boo
         return True
     completed = process.run(arguments, check=False)
     if not completed.ok and not quiet and completed.stderr.strip():
-        # WHY forward stderr: `rm`'s own line names the path it refused, exactly
-        # as it reached the terminal before.
+        # WHY forward stderr: `rm`'s own line names the path it refused.
         console.error_line(completed.stderr.rstrip("\n"))
     return completed.ok
 
 
 def _text(value: jsonio.JSON | None) -> str:
-    """Return a registry field as the ``jq -r`` interpolation printed it."""
+    """Return a registry field as text, or an empty string when absent."""
     return "" if value is None else str(value)

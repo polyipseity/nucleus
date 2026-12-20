@@ -25,7 +25,7 @@ reaches package registries from another source, so none of them dispatches.
 _NOT_SECTIONS = frozenset({"suggestions", "updated", "version"})
 
 
-def test_listed_sections_keep_the_shell_order() -> None:
+def test_listed_sections_keep_the_declared_order() -> None:
     """``--list-sections`` prints the registry literal in its declared order."""
     assert sections.VALID_SECTIONS[0] == "bun"
     assert sections.VALID_SECTIONS[-1] == "suggestions.vm-setup.windows"
@@ -33,7 +33,7 @@ def test_listed_sections_keep_the_shell_order() -> None:
 
 
 def test_aliases_normalize_to_canonical_names() -> None:
-    """The legacy bare names map to their dotted or hyphenated form."""
+    """Bare names map to their dotted or hyphenated form."""
     assert sections.normalize("cargo") == ("cargo-binstall",)
     assert sections.normalize(" nixos-iso , tart-images ") == (
         "vm-setup.nixos-iso",
@@ -48,7 +48,7 @@ def test_empty_tokens_are_dropped() -> None:
 
 
 def test_unknown_token_names_the_registry() -> None:
-    """A misspelled token fails with the shell's message."""
+    """A misspelled token fails with a message naming the registry."""
     with pytest.raises(sections.UnknownSectionError) as raised:
         sections.normalize("nope")
     assert "unknown section 'nope'" in str(raised.value)
@@ -69,7 +69,7 @@ def test_parent_selects_children_and_child_selects_parent() -> None:
 
 
 def test_child_does_not_select_its_sibling() -> None:
-    """The shell enabled siblings only through a token that names the parent."""
+    """Only a token naming the parent enables a sibling."""
     assert not sections.section_enabled(("vm-setup.nixos-iso",), "vm-setup.tart-images")
 
 

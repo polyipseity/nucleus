@@ -31,7 +31,7 @@ def test_tool_caches_clear_every_present_directory(
     removal: Recorder,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The four caches the shell cleared are cleared, and nothing else."""
+    """The four tool caches are cleared, and nothing else."""
     monkeypatch.setattr(context, "is_darwin", lambda: True)
     seeded = (
         _touch(home / ".bun" / "install" / "cache" / "bun-entry"),
@@ -123,7 +123,7 @@ def test_sccache_clears_visible_entries_only(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """The shell's ``*`` glob left dot-prefixed entries in place."""
+    """Only visible sccache entries are cleared; dot-prefixed entries stay in place."""
     monkeypatch.setattr(context, "is_darwin", lambda: True)
     cache = home / "Library" / "Caches" / "Mozilla.sccache"
     visible = _touch(cache / "entry")

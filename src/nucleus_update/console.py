@@ -1,8 +1,7 @@
-"""The F1 lines ``nucleus update`` writes, with the label the shell wrote.
+"""The F1 lines ``nucleus update`` writes, under the ``update`` label.
 
-``nucleus utils output`` printed one line per verb the shell called; the grammar
-and the colour rules live in :mod:`nucleus.core.output`, and this module only
-fixes the command label the shell derived from ``update.sh``.
+The grammar and colour rules live in :mod:`nucleus.core.output`, and this module
+only fixes the command label to ``update``.
 """
 
 import sys
@@ -22,17 +21,16 @@ __all__ = (
     "warn",
 )
 
-"""The label every line carries; the shell derived it from ``update.sh``."""
+"""The label every line carries."""
 _PROGRAM = "update"
 
 
 class UpdateError(Exception):
     """A condition the command reports as one F1 error and then abandons.
 
-    The shell ran under ``set -e``, so an ``error`` call in a plain statement
-    ended the run with status 1 while one inside ``if ! command`` only reported
-    and returned a status. ``code`` carries the status a helper produced, and
-    ``reported`` marks a line that is already written.
+    An ``error`` call abandons the run with status 1, while ``error_line`` only
+    reports a line and lets the caller continue. ``code`` carries the status a
+    helper produced, and ``reported`` marks a line that is already written.
     """
 
     def __init__(self, message: str, code: int = 1, *, reported: bool = False) -> None:

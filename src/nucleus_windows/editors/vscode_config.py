@@ -8,15 +8,14 @@ host-keyed to ``Windows``, so the repo tree stays shared across hosts.
 
 ``chatLanguageModels.json`` is the one exception: it is a regular file whose
 model entries are merged by name from the repo source, so model entries VS Code
-adds survive the next sync. Every other item carries the three conflict
-outcomes of the original — a correct symlink is a no-op, a symlink elsewhere is
-replaced, and a real file or directory aborts the run, because merging it by
-hand is the only way to keep its content.
+adds survive the next sync. Every other item has three conflict outcomes: a
+correct symlink is a no-op, a symlink elsewhere is replaced, and a real file or
+directory aborts the run, because merging it by hand is the only way to keep its
+content.
 
-The original wrote the merge through ``ConvertTo-Json``; this module writes it
-through :mod:`nucleus.core.jsonio`, which adds the trailing newline the original
-suppressed with ``-NoNewline``. Symlink creation needs Developer Mode or an
-elevated session, which the original probed once up front.
+The merge is written through :mod:`nucleus.core.jsonio`, which adds a trailing
+newline. Symlink creation needs Developer Mode or an elevated session, which
+the run checks once up front.
 """
 
 import ctypes
@@ -215,8 +214,7 @@ def _named(entries: Sequence[JSON], item: JSON) -> int | None:
 def _name(entry: JSON) -> str | None:
     """Return the case-folded ``name`` of the object ``entry``, if it carries one.
 
-    WHY the fold: the original compared with PowerShell's ``-eq``, which matches
-    strings case-insensitively.
+    WHY the fold: ``name`` matching is case-insensitive.
     """
     if not isinstance(entry, Mapping):
         return None
@@ -234,10 +232,10 @@ def _array(value: JSON) -> list[JSON]:
 def _user_dirs() -> tuple[Path, ...]:
     """Return the ``User`` data directory of every VS Code channel.
 
-    WHY ``%APPDATA%``: the original built the same directory from the invoking
-    profile plus ``AppData\\Roaming``; reading the variable it stands for means a
-    host without an application-data directory converges nothing instead of
-    inventing a path below a profile.
+    WHY ``%APPDATA%``: the invoking profile plus ``AppData\\Roaming`` names the
+    same directory; reading the variable it stands for means a host without an
+    application-data directory converges nothing instead of inventing a path
+    below a profile.
     """
     app_data = os.environ.get("APPDATA")
     if not bool(app_data):
@@ -278,7 +276,7 @@ def _resolve_file(repo_root: Path, user: str, relative: str) -> Path:
     """Return the overlay file ``relative`` names, per-user entry first then default.
 
     Only the first path segment is overlay-merged; the rest resolves inside the
-    entry that segment selected, as ``Resolve-UserConfigFile`` did.
+    entry that segment selected.
     """
     segment, _, rest = relative.partition("/")
     per_user = repo_root / "src" / "users" / user / _CONFIG / segment
@@ -338,10 +336,10 @@ def _developer_mode() -> bool:
 def _set_delete_protection(path: Path, *, remove: bool) -> None:
     """Deny the invoking user the delete permission on the symlink ``path``, or clear it.
 
-    WHY: the original ran ``icacls`` with ``/L`` and a deny ACE, which is an
-    operation on a link's own security descriptor. Only Windows has that security
-    model, so a run on another host performs nothing here rather than inventing
-    a privilege it does not have.
+    WHY: ``icacls`` with ``/L`` and a deny ACE is an operation on a link's own
+    security descriptor. Only Windows has that security model, so a run on
+    another host performs nothing here rather than inventing a privilege it does
+    not have.
     """
     if sys.platform != "win32":
         return
@@ -367,7 +365,7 @@ def _set_delete_protection(path: Path, *, remove: bool) -> None:
     completed = process.run(argv, check=False)
     if completed.ok:
         return
-    # WHY both streams: the original captured `icacls` with `2>&1`.
+    # WHY both streams: combine stdout and stderr so the failure names all `icacls` output.
     message = f"{failure} : {completed.stdout}{completed.stderr}"
     _emit(message, Level.ERROR)
     raise VSCodeConfigError(message)
@@ -381,7 +379,7 @@ def _principal() -> str:
 
 
 def _username() -> str:
-    """Return the invoking user, as the original read ``[Environment]::UserName``."""
+    """Return the invoking user from ``USERNAME``."""
     return os.environ.get("USERNAME", "")
 
 

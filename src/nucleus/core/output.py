@@ -119,7 +119,7 @@ _SCRIPT_SUFFIX = ".sh"
 """The command prefix ``command_label`` strips."""
 _COMMAND_PREFIX = "nucleus-"
 
-"""The word that let one shell call override the label for its own line."""
+"""The word that lets one printer call override the label for its own line."""
 _LABEL_FLAG = "-l"
 
 """The marker the closing ``done`` line paints after the label."""
@@ -261,10 +261,10 @@ def format_usage(name: str, options: str = "", detail: str | None = None) -> str
 def command_label(path: str) -> str:
     """Return the F1 label a script path implies: the basename, minus its prefixes.
 
-    The default label comes from ``$0`` by dropping the directory, a ``.sh``
-    suffix, and the ``nucleus-`` command prefix. A caller can also pass the label
-    in, so a wrapper or a test can name the command without renaming its file, and
-    no environment variable is consulted.
+    The default label comes from the script path by dropping the directory, a
+    ``.sh`` suffix, and the ``nucleus-`` command prefix. A caller can also pass
+    the label in, so a wrapper or a test can name the command without renaming
+    its file, and no environment variable is consulted.
     """
     name = os.path.basename(path).removesuffix(_SCRIPT_SUFFIX)
     return name.removeprefix(_COMMAND_PREFIX)
@@ -277,8 +277,8 @@ class Printer:
     ``command`` is the label every line carries unless a call overrides it,
     ``palette`` decides which stream may carry escapes, and the two streams are
     where the lines go. ``error`` and ``warn`` write to ``stderr`` and the rest to
-    ``stdout``; ``error`` returns the status the shell's ``return 1`` gave, and
-    ``die`` reports and then exits with it.
+    ``stdout``; ``error`` returns status 1, and ``die`` reports and then exits
+    with it.
     """
 
     command: str
@@ -320,7 +320,7 @@ class Printer:
         """Write one ``error`` line to stderr and exit with status 1.
 
         Raises:
-            SystemExit: Always, as the shell's ``exit 1`` ended the script.
+            SystemExit: Always, with status 1.
         """
         self.error(*words, label=label)
         raise SystemExit(1)
@@ -347,9 +347,9 @@ class Printer:
 def _parse_call(words: Sequence[str], label: str | None) -> tuple[str | None, str]:
     """Return the label and the message one printer call names.
 
-    Every shell printer read an optional leading ``-l <label>`` pair and then
-    joined its remaining arguments with a single space, so ``say -l ai a b``
-    printed one line reading ``ai: a b``. ``label`` is the Python spelling of
+    A printer call may name its label as an optional leading ``-l <label>`` pair
+    and the remaining arguments are joined with a single space, so ``say -l ai a b``
+    prints one line reading ``ai: a b``. ``label`` is the keyword spelling of
     that pair; naming the label both ways is a caller mistake, not a precedence
     question, so it raises instead of picking one.
 
@@ -386,7 +386,7 @@ def _highlight(enabled: bool, text: str) -> str:
     """Colour a message's quoted spans blue and its URLs underline-cyan.
 
     The quote pass runs first, so a URL inside quotes still reads as a URL, and
-    a disabled stream returns the text byte-identically.
+    a disabled stream returns the text unchanged.
     """
     if not enabled:
         return text

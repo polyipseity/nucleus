@@ -92,7 +92,7 @@ def test_logs_delegation_ignores_the_retired_bin_variable(
 
 
 def test_cleanup_nix_help_prints_usage(capsys: pytest.CaptureFixture[str]) -> None:
-    """The subcommand the shell could not reach prints the usage and exits 0."""
+    """The cleanup-nix subcommand prints the usage and exits 0."""
     assert cli.main(_invocation("cleanup-nix", "--help")) == 0
     assert capsys.readouterr().out == cli._USAGE
 

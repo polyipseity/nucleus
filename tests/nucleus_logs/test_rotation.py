@@ -261,7 +261,7 @@ def test_expire_honours_the_scope_flag(system_logs: Path, removal: Recorder) -> 
 def test_gc_rotates_then_expires(
     logs_dir: Path, removal: Recorder, gzip_calls: list[tuple[str, ...]]
 ) -> None:
-    """``gc`` runs both halves in the shell's order."""
+    """``gc`` rotates first and then expires."""
     live = _write(logs_dir, "app.log", 2048)
     old = logs_dir / "app.9.log"
     old.write_text("{}\n", encoding="utf-8")
@@ -300,13 +300,13 @@ def test_gc_rotates_then_expires(
         ("-3d", -3),
     ),
 )
-def test_expiry_days_matches_the_shell_resolver(expiry: str, days: int) -> None:
+def test_expiry_days_resolves_to_whole_days(expiry: str, days: int) -> None:
     """Day and hour durations resolve to whole days."""
     assert rotation.expiry_days(expiry) == days
 
 
 def test_expire_skips_a_nonpositive_window(logs_dir: Path, removal: Recorder) -> None:
-    """A zero-day window deletes nothing, as the shell's guard did."""
+    """A zero-day window deletes nothing."""
     old = logs_dir / "app.1.log.gz"
     old.write_text("{}\n", encoding="utf-8")
     os.utime(old, (_OLD, _OLD))

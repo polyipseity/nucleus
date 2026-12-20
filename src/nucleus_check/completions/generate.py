@@ -96,9 +96,8 @@ _GENERATED = re.compile(r"^_nucleus.*$")
 class _Refs:
     """The dynamic provider states and actions one command body collects.
 
-    The shell threaded two accumulator variable names through every emitter; a
-    single mutable object replaces them so a call cannot record into the wrong
-    pair.
+    A single mutable object carries both accumulator lists so a call cannot
+    record into the wrong pair.
     """
 
     states: list[str] = field(default_factory=list)

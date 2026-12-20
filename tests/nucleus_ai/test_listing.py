@@ -69,7 +69,7 @@ def test_the_json_document_of_one_profile(
 def test_an_unknown_profile_is_null_in_json(
     invoke: Callable[[list[str]], int], capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The shell's JSON branch printed the missing profile as null."""
+    """``--json`` prints the missing profile as null."""
     assert invoke(["list", "--profile", "Bogus", "--json"]) == 0
     assert capsys.readouterr().out == '{"profile":"Bogus","models":null}\n'
 
@@ -77,7 +77,7 @@ def test_an_unknown_profile_is_null_in_json(
 def test_an_unknown_profile_is_an_error_in_text(
     invoke: Callable[[list[str]], int], capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The shell's text branch failed on the same selection."""
+    """Text output fails on the same selection."""
     assert invoke(["list", "--profile", "Bogus"]) == 1
     captured = capsys.readouterr()
     assert captured.out == ""

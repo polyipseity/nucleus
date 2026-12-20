@@ -6,9 +6,8 @@ the user or VS Code wrote is kept. When disabled, only the managed keys are
 removed, and a file left holding nothing is deleted; a directory the channel
 never created is not created just to clean it.
 
-The original wrote the file through ``ConvertTo-Json``; this module writes it
-through :mod:`nucleus.core.jsonio`, which sorts keys deterministically and ends
-the file with one newline instead of the original's CRLF.
+The file is written through :mod:`nucleus.core.jsonio`, which sorts keys
+deterministically and ends the file with one newline.
 """
 
 import os
@@ -29,7 +28,7 @@ _CHANNELS = ("Code", "Code - Insiders")
 """The settings file inside a channel's directory."""
 _SETTINGS_FILE = Path("User") / "settings.json"
 
-"""The managed settings, as key and value, in the order the original wrote them."""
+"""The managed settings, as key and value, in write order."""
 _MANAGED = (
     ("editor.fontSize", 14),
     ("nix.enableLanguageServer", True),
@@ -93,7 +92,7 @@ def _settings_object(settings_path: Path) -> dict[str, JSON]:
     """Return the settings ``settings_path`` holds, empty when it holds none.
 
     Blank content is an empty object, and so is a document that is not an
-    object, which the original could not index by a settings key either.
+    object, which cannot be indexed by a settings key.
     """
     if not settings_path.exists():
         return {}

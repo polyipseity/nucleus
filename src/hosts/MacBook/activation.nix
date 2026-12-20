@@ -105,8 +105,8 @@ let
     target
   ]) appleSdkTools.symlinkFarmTools;
 
-  # The paths and values the activation hooks read as one JSON document
-  # (D77); the Nix text stays a trampoline and the steps live in Python.
+  # The paths and values the activation hooks read as one JSON document;
+  # the Nix text stays a trampoline and the steps live in Python.
   pathsJson = builtins.toJSON {
     systemLogDir = config.nucleus.logging.systemLogDir;
     systemLogDirs = systemLogDirs;
@@ -132,7 +132,7 @@ in
   # power.restartAfterPowerFailure = true;  # Keep the comment and keep it disabled.
 
   # WHY extraActivation keeps its name and a single trampoline: nix-darwin only
-  # assembles its fixed activation-script list, and D100 moves the hook body to
+  # assembles its fixed activation-script list, and the hook body runs through
   # the nucleus apply internal dispatch without changing the hook name or order.
   # WHY the pre-homebrew steps stay in extraActivation: brew bundle validates the
   # selected developer dir and aborts activation on failure, so xcode-select and

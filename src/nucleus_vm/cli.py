@@ -1,10 +1,9 @@
 """The ``nucleus vm`` entry point: the two-pass option parse and the dispatch.
 
-The shell parsed the line twice: every leading global flag was consumed until an
-action appeared, and the flags after that action were folded into the same
-option set so flag order did not matter. An unknown flag after the action only
-warned, because the subcommand's own flags pass through this loop. Both passes
-survive here, and so does the order of the validation before dispatch.
+The parser consumes leading global flags until an action appears, then folds the
+flags after that action into the same option set so flag order does not matter.
+An unknown flag after the action only warns, because the subcommand's own flags
+pass through this loop. Validation runs before dispatch.
 """
 
 from collections.abc import Mapping
@@ -30,7 +29,7 @@ from nucleus_vm.options import ACTION, Options
 """Public API of this module."""
 __all__ = ("main", "parse", "run")
 
-"""The actions the shell dispatched on, in its dispatch order."""
+"""The actions the command dispatches on, in dispatch order."""
 _ACTIONS = (
     "setup",
     "sync",
@@ -208,7 +207,7 @@ def _apply_invocation(fields: dict[str, bool | str], invocation: Invocation) -> 
     """Fold the flags the dispatcher read before the command name into the set.
 
     ``nucleus --json vm list`` reaches this command with ``json`` already parsed,
-    so the port honours it exactly as if the flag had followed the action.
+    so this command honours it as if the flag had followed the action.
     """
     for key in invocation.flags:
         if key == "help":

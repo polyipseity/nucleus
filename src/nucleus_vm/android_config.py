@@ -22,7 +22,7 @@ from nucleus_vm.options import Options
 """Public API of this module."""
 __all__ = ("run",)
 
-"""The manual printed when no flag is given, verbatim from the shell."""
+"""The post-provision manual printed when no flag is given."""
 MANUAL = """Android post-provision (jqssun LineageOS 23 user build)
 
 Flags: --gapps --adb-keys --magisk --root --fake-wifi --fake-wifi-revert
@@ -47,7 +47,7 @@ Booted system:
  12. nucleus vm android-config Android --fake-wifi
 """
 
-"""The flag block the shell's ``usage`` printed after its first line."""
+"""The flag block printed after the usage line."""
 USAGE = """  --gapps               Sideload MindTheGapps in recovery (requires userdebug recovery).
   --adb-keys            Install host ~/.android/adbkey.pub (recovery or booted system).
   --magisk              Install Magisk on booted Lineage (user build).
@@ -57,7 +57,7 @@ USAGE = """  --gapps               Sideload MindTheGapps in recovery (requires u
   -h|--help             Show usage.
 """
 
-"""Every accepted flag with the step it runs, in the order the shell ran them."""
+"""Every accepted flag with the step it runs, in execution order."""
 STEPS: tuple[tuple[str, str], ...] = (
     ("--gapps", "gapps"),
     ("--adb-keys", "adb-keys"),
@@ -67,10 +67,10 @@ STEPS: tuple[tuple[str, str], ...] = (
     ("--fake-wifi-revert", "fake-wifi-revert"),
 )
 
-"""The host tools every flag needs, in the order the shell required them."""
+"""The host tools every flag needs, in check order."""
 _REQUIRED = ("adb", "curl", "fastboot", "unzip")
 
-"""The cached artifact names the shell kept beside the Android system image."""
+"""The cached artifact names kept beside the Android system image."""
 _GAPPS_ZIP = "GApps.zip"
 """Magisk apk."""
 _MAGISK_APK = "Magisk.apk"
@@ -183,7 +183,7 @@ fi
 """The root-access value a rooted user build keeps."""
 _ROOT_ACCESS = "3"
 
-"""The deadlines, in seconds, that the shell passed to its waits."""
+"""The deadlines, in seconds, passed to guest waits."""
 _AUTHORIZED_TIMEOUT = 600.0
 """Recovery timeout."""
 _RECOVERY_TIMEOUT = 300.0
@@ -204,11 +204,11 @@ _VIRT_WIFI_TIMEOUT = 60.0
 """Su timeout."""
 _SU_TIMEOUT = 120.0
 
-"""The short deadlines the shell's guest probes and async kickoffs used."""
+"""The short deadlines used by guest probes and async kickoffs."""
 _PROBE_TIMEOUT = 3.0
 """Kickoff timeout."""
 _KICKOFF_TIMEOUT = 5.0
-"""How long the shell waited for a guest link change and for a settings write."""
+"""How long to wait for a guest link change and for a settings write."""
 _GRACE_SECONDS = 3.0
 """Settle seconds."""
 _SETTLE_SECONDS = 2.0
@@ -261,7 +261,7 @@ def _steps(arguments: Sequence[str]) -> list[str] | None:
     """Return the steps the flags request, or ``None`` once help was printed.
 
     An empty list means no flag was given, so printing the manual is the whole
-    action. ``--help`` returns immediately, exactly as the shell's parse loop did.
+    action. ``--help`` returns immediately without running a step.
     """
     requested: set[str] = set()
     for flag in arguments:
@@ -278,7 +278,7 @@ def _steps(arguments: Sequence[str]) -> list[str] | None:
 
 
 def _usage(stream: TextIO) -> None:
-    """Write the shell's ``usage`` text, which a caller mistake repeated on stderr."""
+    """Write the usage text to ``stream``; a caller mistake repeats it on stderr."""
     stream.write(
         f"usage: nucleus vm android-config <vm-name> <vm-index> [options]\n{USAGE}"
     )
@@ -316,8 +316,8 @@ def _execute(argv: Sequence[str], *, timeout: float | None = None) -> Completed:
 def _state(guest: android.Android) -> str:
     """Return the ADB state of the guest, refreshing the connection first.
 
-    ``vm_android_adb_poll_state`` dropped the stale entry and reconnected before
-    listing, because a network ADB entry keeps answering after the guest moves on.
+    The stale entry is dropped and the transport reconnected before listing,
+    because a network ADB entry keeps answering after the guest moves on.
     """
     serial = android.adb_serial(guest.vm)
     _execute(("adb", "disconnect", serial), timeout=_PROBE_TIMEOUT)
@@ -340,7 +340,7 @@ def _reconnect(guest: android.Android) -> None:
 
 
 def _su(guest: android.Android, command: str) -> tuple[int, str]:
-    """Run one guest command as root, quoting it as the shell's ``printf '%q'`` did."""
+    """Run one guest command as root, quoting it for the guest shell."""
     return android.shell(guest.vm, f"su -c {shlex.quote(command)}")
 
 
@@ -391,8 +391,8 @@ def _su_getprop(guest: android.Android, name: str) -> str:
 def _run_root(guest: android.Android, command: str) -> bool:
     """Run a root command, reconnecting across a dropped guest link.
 
-    The command is quoted for the guest shell as the shell's ``printf '%q'`` was,
-    so a compound command stays one ``su`` argument.
+    The command is quoted for the guest shell, so a compound command stays one
+    ``su`` argument.
     """
     for _ in range(_ROOT_ATTEMPTS):
         if _su(guest, command)[0] == 0:

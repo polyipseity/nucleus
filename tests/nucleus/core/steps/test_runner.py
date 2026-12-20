@@ -145,7 +145,7 @@ def test_a_skip_reason_closes_the_run_as_a_pass(
 def test_an_explicitly_selected_step_runs_whatever_its_mode(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """``--only-steps`` wins over the mode, as the shell runner's order did."""
+    """``--only-steps`` wins over the mode."""
     visited: list[int] = []
     steps = (_step(1, "One", visited=visited, mode=Mode.FULL),)
     code = _dispatch(steps, steps, explicit=True, scoped=True)

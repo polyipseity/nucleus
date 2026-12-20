@@ -1,6 +1,6 @@
 # General-purpose loopback Redis service for all hosts.
 #
-# Redis server for macOS and NixOS; Windows provisions the SCM twin in
+# Redis server for macOS and NixOS; Windows provisions the SCM implementation in
 # src/nucleus_windows/system_services.py.
 #
 # The ACL file is generated at service start from decrypted SOPS secrets, so it

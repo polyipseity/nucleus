@@ -1,10 +1,10 @@
 """The per-user symlink manifest, and the stale links it remembers.
 
-``Sync-SymlinkManifest.ps1`` converged each user's declared ``symlinks`` entries,
-then wrote the set of link paths it had made into ``symlinks.json`` beside the
-USER root. The manifest is what makes the next apply able to clean up a link the
-registry has since dropped: without it, a stale link is indistinguishable from a
-path the user made.
+The step converges each user's declared ``symlinks`` entries, then writes the
+set of link paths it made into ``symlinks.json`` beside the USER root. The
+manifest is what makes the next apply able to clean up a link the registry has
+since dropped: without it, a stale link is indistinguishable from a path the user
+made.
 
 Removal is driven by the manifest rather than by scanning, so only a link this
 step recorded is ever taken away.
@@ -85,8 +85,8 @@ def converge(
 ) -> None:
     """Converge ``declared`` for one user and record the links in ``user_root``.
 
-    ``user_root`` is where the manifest lives, which the original spelled as
-    ``AppData\\Local\\nucleus`` below the profile.
+    ``user_root`` is where the manifest lives, ``AppData\\Local\\nucleus`` below
+    the profile.
 
     ``enabled`` false removes every link the manifest records and the manifest
     itself, leaving an unmanaged path alone.
@@ -154,8 +154,8 @@ def _converge_entry(entry: Entry, effects: _Effects) -> None:
 def _read_manifest(path: Path) -> tuple[Path, ...]:
     """Return the link paths the manifest records, or none when it is unreadable.
 
-    An unreadable manifest is reported and treated as empty, which is how the
-    original rebuilt it rather than failing the apply.
+    An unreadable manifest is reported and treated as empty, so apply rebuilds
+    it rather than failing.
     """
     if not path.is_file():
         return ()
@@ -209,8 +209,7 @@ def entries(records: Sequence[Mapping[str, JSON]], home: Path) -> tuple[Entry, .
 def _resolve(home: Path, value: str) -> Path:
     """Return ``value`` as an absolute path, relative to ``home`` when it is not.
 
-    ``~`` alone names the profile, and ``~/`` names a path below it, matching the
-    original's resolver.
+    ``~`` alone names the profile, and ``~/`` names a path below it.
     """
     if value == "~":
         return home

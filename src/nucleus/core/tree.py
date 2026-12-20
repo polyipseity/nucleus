@@ -1,12 +1,11 @@
 """Discovering the files a step reads, and asking git what it ignores.
 
 Two kinds of list reach a step. A tracked list is ``git ls-files``, already
-free of ignored paths, so the shell's gitignore filter on it was a no-op
-and this module does not repeat the query. A walked list comes from ``find``,
-which does see untracked files, so it goes through the gitignore filter exactly
-as the shell library did.
+free of ignored paths, so no gitignore filter runs on it and this module does
+not repeat the query. A walked list scans the working tree, which does see
+untracked files, so it goes through the gitignore filter.
 
-Traversal order is part of the contract: ``find`` visits entries in directory
+Traversal order is part of the contract: the walk visits entries in directory
 order and recurses as it meets a directory, and a rule that prints findings in
 that order needs the same walk rather than a sort.
 """
@@ -33,7 +32,7 @@ class TreeError(Exception):
 
 
 def split_lines(text: str) -> tuple[str, ...]:
-    """Split ``text`` the way awk splits records.
+    """Split ``text`` into physical records.
 
     A record ends at a newline, and a last line with no newline is still a
     record. ``str.splitlines`` is not this splitter: it also breaks on form
@@ -68,9 +67,9 @@ class Tree:
     def tracked(self, *pathspecs: str) -> tuple[str, ...]:
         """Return the paths ``git ls-files`` reports, in its order.
 
-        A pathspec narrows the list the way the shell's ``git ls-files`` argument
-        did. Ignored paths never appear: ``ls-files`` reads the index, so the
-        shell's extra gitignore filter had nothing left to remove.
+        A pathspec narrows the list through ``git ls-files``'s own pathspec
+        arguments. Ignored paths never appear: ``ls-files`` reads the index, so
+        no extra gitignore filter is needed.
         """
         argv = ["git", "-C", str(self.root), "ls-files"]
         if pathspecs:
@@ -87,10 +86,9 @@ class Tree:
         """Return ``paths`` without the ones git ignores, in the order given.
 
         Outside a work tree there is no ignore state to query, so every path
-        passes through, which was the shell filter's own contract. The
-        shell's retry for a pathspec beyond a symbolic link is not needed here
-        because every list this method filters comes from :meth:`files`, and a
-        walk without ``-L`` never yields a path inside a link.
+        passes through. No retry is needed for a pathspec beyond a symbolic link
+        because every list this method filters comes from :meth:`files`, and the
+        walk never yields a path inside a symbolic link.
         """
         if not paths:
             return ()
@@ -122,19 +120,18 @@ class Tree:
         prune_paths: Sequence[str] = (),
         entries: bool = False,
     ) -> tuple[str, ...]:
-        """Return the files under ``directories``, in ``find`` order.
+        """Return the files under ``directories``, in directory traversal order.
 
         ``names`` are basename patterns, empty meaning every file; ``exclude``
         are patterns matched against the whole relative path; ``prune`` are
         directory names that are never entered at any depth; ``prune_paths``
-        are relative paths whose subtree is never entered. The two are
-        ``find``'s own split: ``-name vendor -prune`` stops at every directory
-        named ``vendor``, ``-path ./vendor -prune`` only at the one the walk
-        spells ``./vendor``. A directory that does not exist contributes
-        nothing, which is a fixture tree's normal state for the scans whose
-        directory is optional. ``entries`` matches a name whatever the entry's
-        type, as ``find -name`` does, so a symbolic link to a file is listed;
-        the default keeps regular files only.
+        are relative paths whose subtree is never entered. ``prune`` stops at
+        every directory with that name at any depth, while ``prune_paths``
+        matches only a directory the walk spells with that full relative path.
+        A directory that does not exist contributes nothing, which is a fixture
+        tree's normal state for the scans whose directory is optional.
+        ``entries`` matches a name whatever the entry's type, so a symbolic
+        link to a file is listed; the default keeps regular files only.
         """
         found: list[str] = []
         for directory in directories:
@@ -158,7 +155,8 @@ class Tree:
         """Return the text of ``path``, which is relative to the tree's root.
 
         Decoding replaces a byte that is not UTF-8 rather than stopping the scan:
-        the shell readers matched bytes, and every pattern here is ASCII.
+        every pattern here is ASCII, so a replacement character cannot create a
+        match.
         """
         try:
             return (self.root / path).read_text(encoding="utf-8", errors="replace")
@@ -196,7 +194,7 @@ def _walk(
     prune_paths: frozenset[str],
     entries: bool,
 ) -> Iterator[str]:
-    """Yield the files under ``directory`` in ``find`` order, as ``relative`` paths."""
+    """Yield the files under ``directory`` in traversal order, as ``relative`` paths."""
     try:
         scanned = tuple(os.scandir(directory))
     except OSError as error:

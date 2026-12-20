@@ -21,7 +21,7 @@ from tests.nucleus_check._steps import completed, make_context
 """Public API of this test module (empty)."""
 __all__ = ()
 
-"""The sub-checks in the shell step's declared order, with their pass lines."""
+"""The sub-checks in the step's declared order, with their pass lines."""
 _EXPECTED = (
     (
         "activation tool resolution",
@@ -158,16 +158,16 @@ def test_a_finding_fails_the_whole_step(
     )
 
 
-def test_step_11_registers_under_the_shell_step_number_and_mode() -> None:
-    """Step 11 keeps the number, display name, and ``any`` mode it declared."""
+def test_step_11_registers_under_its_step_number_and_mode() -> None:
+    """Step 11 is registered with its number, display name, and ``any`` mode."""
     step = next(step for step in registered() if step.number == 11)
 
     assert step.name == "Repository policy (grep-heavy)"
     assert step.mode is Mode.ANY
 
 
-def test_the_rule_table_is_the_shell_declaration_order() -> None:
-    """The sub-checks report in the order the shell's spec array declared them."""
+def test_the_rule_table_is_the_declared_order() -> None:
+    """The sub-checks report in the order the rule table declares them."""
     assert tuple(rule.title for rule in repo_policy_grep._RULES) == tuple(
         title for title, _ in _EXPECTED
     )
@@ -307,11 +307,9 @@ def test_activation_resolution_stops_at_an_unclosed_case(
 ) -> None:
     """A multi-line case keeps the rest of its file out of the scan.
 
-    This is the shell program's own behaviour, not an accident of the port: its
-    ``esac\\b`` terminator is ``esac`` followed by a backspace in both awk
-    dialects the step ran under, so the region never closed and the bare command
-    after it was never read. Widening the scan belongs to a policy change, and
-    this test is what makes that change visible.
+    Once a line opens a multi-line ``case``, the scan enters a region it never
+    leaves, so the bare command after ``esac`` is never read. Widening the scan
+    belongs to a policy change, and this test is what makes that change visible.
     """
     _write(
         tmp_path,
@@ -399,7 +397,7 @@ def test_activation_resolution_reports_nothing_with_an_empty_scope(
 def test_suppression_audit_reports_an_undocumented_powershell_suppression(
     tmp_path: Path,
 ) -> None:
-    """The PowerShell half names the pattern instead of echoing the line."""
+    """A PowerShell file names the pattern instead of echoing the line."""
     _write(
         tmp_path, "src/probe.ps1", "$a = Get-Item 'p' -ErrorAction SilentlyContinue\n"
     )
@@ -518,8 +516,8 @@ def test_suppression_audit_does_not_carry_an_annotation_between_files(
     )
 
 
-def test_suppression_audit_reports_the_shell_shape(tmp_path: Path) -> None:
-    """The shell half prints the label and then the line as written."""
+def test_suppression_audit_reports_a_shell_file_line(tmp_path: Path) -> None:
+    """A shell file prints the label and then the line as written."""
     _write(tmp_path, "src/probe.sh", "#!/usr/bin/env bash\n  probe_cmd || true\n")
     context, paths = _scoped(tmp_path, "src/probe.sh")
 

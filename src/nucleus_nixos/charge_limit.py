@@ -41,8 +41,8 @@ def _write_threshold(path: Path, value: int) -> None:
             NAME, f"failed to read back {path} after writing '{value}' ({cause})."
         )
     current, separator, _rest = raw.partition("\n")
-    # WHY no separator: the shell's `read -r` reports EOF for an unterminated
-    # line, which is how /dev/null and a truncated attribute both surface.
+    # WHY no separator: an unterminated line is an incomplete readback, which is
+    # how /dev/null and a truncated attribute both surface.
     if not separator:
         _support.fail(NAME, f"failed to read back {path} after writing '{value}'.")
     if current != str(value):

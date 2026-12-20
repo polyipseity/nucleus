@@ -1,9 +1,8 @@
 # src/vms/NixOS/packer.pkr.hcl — Packer template for building a NixOS QCOW2 image.
 #
 # Used by src/nucleus_vm/build.py on Windows hosts
-# to build the NixOS guest image via QEMU. On macOS/NixOS hosts,
-# scripts/vm-setup.sh uses nixos-generators directly (faster, no Packer
-# needed).
+# to build the NixOS guest image via QEMU. macOS and NixOS hosts use
+# nixos-generators directly (faster, no Packer needed).
 #
 # Usage (from repo root):
 #   cd src/vms/NixOS && packer init . && packer build \

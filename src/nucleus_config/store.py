@@ -1,10 +1,9 @@
 """The runtime configuration file: its path, merge, reads, and the one write.
 
-``scripts/config.sh`` owned all of this through ``jq``: the defaults fallback,
-the deep merge, the dotted-path walk, and the rewrite that stored JSON-typed
-values. This module keeps the same document shapes and rendering, so ``get``,
-``set``, and ``list`` print byte-identical text, and it fixes the write so a
-deployed or read-only file is never replaced.
+This module owns the defaults fallback, the deep merge, the dotted-path walk,
+and the rewrite that stores JSON-typed values. ``get``, ``set``, and ``list``
+print stable text, and the write refuses to replace a deployed or read-only
+file.
 """
 
 import json
@@ -36,9 +35,7 @@ __all__ = (
 WHY the conventional path and not ``<root>/config``: ``nucleus_config``,
 ``nucleus_apply.history``, the harness bridge scripts, and
 ``camilladsp-heartbeat`` all read this one path, and no managed symlink deploys
-it. Moving the file under the USER root needs a migration (an existing file
-would silently stop being read) and a matching Windows change, so the move
-belongs to its own change and this one keeps the documented path.
+it.
 """
 CONFIG_RELATIVE = Path(".local") / "state" / "nucleus" / "config.json"
 
@@ -63,9 +60,8 @@ def merged() -> JSON:
 def merged_text() -> str:
     """Return the whole-document dump ``get`` prints.
 
-    The fallback is the declared text itself, not its re-serialization: ``jq``
-    only reformatted a document that came from a file, so a host with no config
-    file keeps the inline arrays.
+    The fallback is the declared text itself, not its re-serialization, so a
+    host with no config file keeps the inline arrays.
 
     Raises:
         ConfigError: When the file cannot be examined, read, or parsed.
@@ -81,8 +77,8 @@ def value_at(document: JSON, key: str) -> JSON:
 
     Raises:
         KeyError: When a segment is absent or does not name an object member.
-            The shell printed nothing and exited 1 for an unknown key, so the
-            caller maps this to that status instead of an error line.
+            The caller maps this to exit status 1 with no output instead of an
+            error line.
     """
     current = document
     for segment in _segments(key):
@@ -96,10 +92,10 @@ def value_at(document: JSON, key: str) -> JSON:
 
 
 def leaves(document: JSON, *, prefix: str = "") -> Iterator[tuple[str, JSON]]:
-    """Yield every value with its dotted path, as the shell's ``flat`` walked them.
+    """Yield every value with its dotted path.
 
     An object recurses; an array is a leaf, and an empty object contributes
-    nothing, exactly as ``to_entries[]`` over it does in ``jq``.
+    nothing.
     """
     if isinstance(document, Mapping):
         mapping = cast("Mapping[str, JSON]", document)
@@ -114,14 +110,14 @@ def listed(*, as_json: bool) -> str:
     """Return the ``list`` output: ``key=value`` lines, or one dotted-key object."""
     entries = tuple(leaves(merged()))
     if as_json:
-        # WHY the blank line: the shell printed the object through `jq -c` and
-        # then an explicit `printf '\n'`, so callers see one empty line after it.
+        # WHY the blank line: callers see one empty line after the compact
+        # object.
         return compact({key: value for key, value in entries}) + "\n\n"
     return "".join(f"{key}={compact(value)}\n" for key, value in entries)
 
 
 def render(value: JSON) -> str:
-    """Return a string as ``jq -r`` prints it, a container as indented JSON."""
+    """Return a string verbatim, a container as indented JSON."""
     if isinstance(value, str):
         return value
     if isinstance(value, (Mapping, list)):
@@ -135,12 +131,12 @@ def pretty(value: JSON) -> str:
 
 
 def compact(value: JSON) -> str:
-    """Return ``value`` on one line, as ``jq -c`` prints it."""
+    """Return ``value`` as compact JSON on one line."""
     return json.dumps(value, allow_nan=False, ensure_ascii=False, separators=(",", ":"))
 
 
 def merge(base: JSON, override: JSON) -> JSON:
-    """Deep-merge ``override`` over ``base`` with ``jq``'s ordering and null rule.
+    """Deep-merge ``override`` over ``base`` with sorted keys and the null rule.
 
     Two objects merge into the sorted union of their keys, so a document read
     from a file prints in sorted order. A ``null`` override means "unset" and
@@ -174,8 +170,8 @@ def set_value(key: str, raw: str) -> None:
         existing = _load(path)
     segments = _segments(key)
     if not segments:
-        # WHY: `jq` splits "" into no segments, so `set "" value` replaced the
-        # whole document instead of creating a key named "".
+        # WHY: an empty key splits into no segments, so ``set "" value``
+        # replaces the whole document instead of creating a key named "".
         _write(path, _typed(raw))
         return
     container = _object(existing, str(path))
@@ -226,7 +222,10 @@ def _load(path: Path) -> JSON:
 
 
 def _segments(key: str) -> Sequence[str]:
-    """Return the path ``key`` names, as ``jq``'s ``split(".")`` returns it."""
+    """Return the path segments ``key`` names, splitting on dots.
+
+    An empty key names the root.
+    """
     return () if key == "" else tuple(key.split("."))
 
 
@@ -251,7 +250,8 @@ def _set_at(
 
     Raises:
         ConfigError: When an intermediate segment holds an array or a scalar.
-            ``jq``'s ``setpath`` refused those too instead of replacing them.
+            Refusing them keeps the existing value intact rather than replacing
+            it.
     """
     head = segments[0]
     if len(segments) == 1:
@@ -260,8 +260,8 @@ def _set_at(
     child = container.get(head)
     nested: dict[str, JSON]
     if child is None:
-        # WHY: an absent key and an explicit null both read as an empty object to
-        # `setpath`, so a nested set below either one creates the container.
+        # WHY: an absent key and an explicit null both read as an empty object,
+        # so a nested set below either one creates the container.
         nested = {}
     elif isinstance(child, Mapping):
         nested = dict(cast("Mapping[str, JSON]", child))
@@ -282,7 +282,7 @@ def _typed(raw: str) -> JSON:
 
 
 def _reject_constant(name: str) -> JSON:
-    """Refuse the non-finite numbers ``json`` accepts and ``jq`` does not.
+    """Refuse the non-finite numbers ``json`` accepts.
 
     Raises:
         ValueError: Always, naming the constant.

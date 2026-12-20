@@ -2,7 +2,7 @@
 
 Each function owns one lockfile section, takes the single in-memory document,
 and records a change only when a query returns a pin different from the one in
-the document. The queries keep the shell's order and its per-section warnings;
+the document. The queries keep their fixed order and per-section warnings;
 nothing here writes the file, so a failed query cannot leave a partial update.
 """
 
@@ -65,7 +65,7 @@ _ISO_LATEST = (
 """The ISO manifest checksum file, beside the resolved image URL."""
 _ISO_CHECKSUM = "{url}.sha256"
 
-"""The Accept headers the GHCR manifest probe offers, in the shell's order."""
+"""The Accept headers the GHCR manifest probe offers, in order."""
 _GHCR_ACCEPTS = (
     "Accept: application/vnd.oci.image.index.v1+json",
     "Accept: application/vnd.oci.image.manifest.v1+json",
@@ -81,7 +81,7 @@ class State:
     changed: bool = False
 
     def record(self, section: str, key: str, old: str, new: str) -> None:
-        """Print the shell's change line and mark the document dirty."""
+        """Print the change line and mark the document dirty."""
         console.say(f"updating {section}.{key} from {old} to {new}")
         self.changed = True
 
@@ -200,7 +200,7 @@ def _winget_manifest_path(package_dir: str, package: str) -> str | None:
 
 
 def _newest(names: Sequence[str]) -> str | None:
-    """Return the version-sorted last name, as ``sort -V | tail -1`` did."""
+    """Return the version-sorted last name."""
     if not names:
         return None
     return max(names, key=_version_key)
@@ -216,7 +216,7 @@ def _version_key(name: str) -> tuple[tuple[int, int | str], ...]:
 
 
 def _package_version(raw: str) -> str:
-    """Return the manifest's ``PackageVersion`` value, with shell whitespace trimming."""
+    """Return the manifest's ``PackageVersion`` value with whitespace and quotes stripped."""
     for line in raw.splitlines():
         if not line.startswith("PackageVersion:"):
             continue
@@ -678,8 +678,8 @@ def _crate_version(name: str, cutoff: int) -> str:
             continue
         stamp = _iso_stamp(created)
         if stamp is None:
-            # WHY: jq's fromdateiso8601 rejects the fractional stamps crates.io
-            # returns, which aborts the whole program and falls back to search.
+            # WHY: an unparsable fractional stamp aborts the whole query so the
+            # caller falls back to ``cargo search``.
             return ""
         if stamp >= cutoff:
             continue
@@ -717,8 +717,8 @@ def _npm_version(name: str, cutoff: int) -> str:
             continue
         stamp = _iso_stamp(_strip_fractional(published))
         if stamp is None:
-            # WHY: one unparsable stamp aborts the shell's jq program, so the
-            # whole query yields nothing rather than a partial answer.
+            # WHY: one unparsable stamp aborts the whole query, so it yields
+            # nothing rather than a partial answer.
             return ""
         if stamp >= cutoff:
             continue
@@ -728,7 +728,7 @@ def _npm_version(name: str, cutoff: int) -> str:
 
 
 def _strip_fractional(stamp: str) -> str:
-    """Drop fractional seconds, as the shell's jq ``sub`` did."""
+    """Drop fractional seconds before parsing."""
     return re.sub(r"\.\d+Z$", "Z", stamp)
 
 

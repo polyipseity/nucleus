@@ -30,9 +30,6 @@ _GLOB_SPEC = """
 src/**/*.py
 tests/**/*.py
 scripts/**/*.py
-!**/.venv/**
-!**/__pycache__/**
-!**/node_modules/**
 """
 
 

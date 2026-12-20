@@ -74,8 +74,7 @@ def run(arguments: Sequence[str]) -> int:
 def restart(args: Sequence[str]) -> int:
     """Run ``cloud restart`` and return its exit code.
 
-    The shell's ``do_restart`` read no arguments, so neither does this: a stray
-    token is not a caller mistake there and must not become one here.
+    ``restart`` reads no arguments, so a stray token is not a caller mistake.
     """
     del args
     entry, root = _cloud_entry()
@@ -158,9 +157,8 @@ def _write_json(targets: Sequence[mounts.Target]) -> None:
             "up": up,
             "log_tail": list(tail),
         }
-        # WHY compact separators and no ASCII escaping: `jq -nc` wrote one
-        # compact, UTF-8 object per mount, and status --json was a stable
-        # machine surface.
+        # WHY compact separators and no ASCII escaping: status --json writes
+        # one compact, UTF-8 object per mount, a stable machine surface.
         items.append(json.dumps(entry, ensure_ascii=False, separators=(",", ":")))
     sys.stdout.write(f"[{','.join(items)}]\n")
 

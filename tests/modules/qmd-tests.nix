@@ -9,8 +9,8 @@
 #     and state roots; the Windows apply wires the module with an enable toggle
 #   - qmd model, config, and index environment variables reach all hosts
 #   - the schema requires a 40-character resolve revision in every qmd URL
-#   - the step 12 curl-provisioning pattern is present in the POSIX port and the
-#     PowerShell twin
+#   - the step 12 curl-provisioning pattern is present in the POSIX activation
+#     and the Windows apply
 #
 # Run with:
 #   NIX_PATH="nixpkgs=/nix/store/pnb7zm1bb7a7i5005i7h5r1gh45p554i-source" \
@@ -136,7 +136,7 @@ let
     (assert' applyWiresSync "the Windows apply must call the artifacts step for qmd behind an enable/disable toggle")
     (assert' schemaPinsResolveRevision "the qmd URL schema must require a /resolve/40-hex-revision/ path")
     (assert' srtWired "srt must allow the HuggingFace CDN domains")
-    (assert' curlPatternWired "step 12 must reject new curl-based artifact provisioning in both twins")
+    (assert' curlPatternWired "step 12 must reject new curl-based artifact provisioning in both host paths")
   ]
   ++ lib.map (
     name:

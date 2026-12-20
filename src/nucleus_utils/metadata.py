@@ -73,9 +73,8 @@ def run(args: tuple[str, ...]) -> int:
             continue
 
         # WHY: fold the suffix's case: Windows resolves a context-menu target
-        # as REPORT.DOCX, and the PowerShell twin this module replaced matched
-        # suffixes case-insensitively, so an upper-case OOXML name still takes
-        # the mat2 branch there.
+        # as REPORT.DOCX, so suffix matching is case-insensitive and an
+        # upper-case OOXML name takes the mat2 branch.
         suffix = Path(raw).suffix.lower()
         if suffix in _OOXML:
             if mat2 is None:

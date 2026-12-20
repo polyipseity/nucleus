@@ -1,4 +1,4 @@
-"""Pin the sccache cache port and the pre-flight tool check."""
+"""Pin the sccache cache and the pre-flight tool check."""
 
 from collections.abc import Sequence
 from pathlib import Path
@@ -14,7 +14,7 @@ __all__ = ()
 """The cache directory the defaults resolve to."""
 _CACHE = "C:\\Users\\admin\\AppData\\Local\\Mozilla\\sccache"
 
-"""The missing-tool line the original wrote before exiting with status 1."""
+"""The missing-tool line printed before exiting with status 1."""
 _MISSING = (
     "check: error: {name} is required but was not found. "
     "Run bootstrap or nucleus apply to install it.\n"
@@ -61,15 +61,15 @@ def test_a_blank_cache_dir_falls_through_to_the_default() -> None:
 
 
 def test_the_default_cache_dir_joins_below_local_app_data() -> None:
-    """``Join-Path`` put ``Mozilla\\sccache`` below ``%LOCALAPPDATA%``."""
+    """The default cache directory joins ``Mozilla\\sccache`` below ``%LOCALAPPDATA%``."""
     assert (
         tooling.sccache_cache_dir({"LOCALAPPDATA": "C:\\Users\\admin\\AppData\\Local"})
         == _CACHE
     )
 
 
-def test_an_unset_local_app_data_raises_the_join_path_text() -> None:
-    """A null ``-Path`` threw, so the null is named."""
+def test_an_unset_local_app_data_raises_the_null_path_text() -> None:
+    """An unset ``LOCALAPPDATA`` raises an error naming the null path."""
     with pytest.raises(tooling.ToolingError) as raised:
         tooling.sccache_cache_dir({})
     assert str(raised.value) == (
@@ -77,8 +77,8 @@ def test_an_unset_local_app_data_raises_the_join_path_text() -> None:
     )
 
 
-def test_a_blank_local_app_data_raises_the_join_path_text() -> None:
-    """A blank value is the same failure, named as an empty string."""
+def test_a_blank_local_app_data_raises_the_empty_path_text() -> None:
+    """A blank value raises the same error, naming an empty string."""
     with pytest.raises(tooling.ToolingError) as raised:
         tooling.sccache_cache_dir({"LOCALAPPDATA": ""})
     assert str(raised.value) == (
@@ -121,7 +121,7 @@ def test_clearing_stops_the_server_then_deletes_the_cache_contents(
 def test_a_stop_that_fails_still_deletes_the_cache(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The original never read ``$LASTEXITCODE``, so a refused stop changes nothing."""
+    """A refused stop changes nothing, so the cache is still cleared."""
 
     def run(argv: Sequence[str], **_options: object) -> process.Completed:
         """Refuse the stop the way a host with no running server does."""
@@ -140,7 +140,7 @@ def test_a_stop_that_fails_still_deletes_the_cache(
 def test_an_absent_cache_dir_is_not_created(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """``Test-Path -PathType Container`` gated the delete, so nothing appears."""
+    """An absent cache directory is not created."""
     _children(monkeypatch, sccache="/bin/sccache")
     cache = tmp_path / "absent"
     tooling.clear_sccache_cache({"SCCACHE_DIR": str(cache)})
@@ -200,7 +200,7 @@ def test_a_missing_module_prints_the_hint_and_exits_one(
 
 
 def test_the_type_is_matched_without_case(monkeypatch: pytest.MonkeyPatch) -> None:
-    """``ValidateSet`` ignored case, so ``module`` selects the module probe."""
+    """The type is matched without case, so ``module`` selects the module probe."""
     calls = _children(monkeypatch, stdout="found")
     tooling.assert_tool_available("powershell-yaml", "module")
     assert [call[0] for call in calls] == [process.executable("pwsh")]

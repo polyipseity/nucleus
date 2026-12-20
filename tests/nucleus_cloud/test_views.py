@@ -11,7 +11,7 @@ __all__ = ()
 
 
 def test_instance_suffix_strips_the_service_prefix_and_unit_suffix() -> None:
-    """The suffix is what the mount manifest keys on, so the shell's strip is exact."""
+    """The suffix is what the mount manifest keys on, so the strip is exact."""
     entry = {"service": "local.cloud-mount."}
     assert mounts.instance_suffix(entry, "local.cloud-mount.iCloud") == "iCloud"
     assert mounts.instance_suffix(entry, "cloud-mount-iCloud.service") == (
@@ -27,7 +27,7 @@ def test_instance_suffix_keeps_a_label_without_the_prefix() -> None:
 
 
 def test_instance_suffix_reads_a_windows_path_separator() -> None:
-    """The shell stripped through the last ``/`` or ``\\``."""
+    """The suffix is stripped through the last ``/`` or ``\\``."""
     entry = {"service": "cloud-mount."}
     assert mounts.instance_suffix(entry, "\\Tasks\\cloud-mount.iCloud") == "iCloud"
 
@@ -151,7 +151,7 @@ def test_replica_gc_returns_nothing_for_an_unknown_provider(host: None) -> None:
 
 
 def test_replica_gc_returns_the_declared_words(host: None) -> None:
-    """A declared field comes back as the lines the shell's loop read."""
+    """A declared field comes back as its declared words."""
     document = {
         "tester": {
             "cloudDrives": {
@@ -165,8 +165,8 @@ def test_replica_gc_returns_the_declared_words(host: None) -> None:
     )
 
 
-def test_words_splits_like_a_shell_for_loop(host: None) -> None:
-    """The shell iterated the query output unquoted, so whitespace separates."""
+def test_words_splits_on_whitespace(host: None) -> None:
+    """Whitespace separates the query output's words."""
     assert registry.words([".DS_Store", "two words"]) == (".DS_Store", "two", "words")
     assert registry.words([]) == ()
 

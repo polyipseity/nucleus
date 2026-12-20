@@ -1,4 +1,4 @@
-"""Pin the uv tool-set convergence port."""
+"""Pin the uv tool-set convergence."""
 
 import json
 import os
@@ -19,7 +19,7 @@ _MISSING_UV = (
     "installed by WinGet DSC before calling this function\n"
 )
 
-"""The converged host's line, which the original ended with an em dash and a suffix."""
+"""The converged host's line."""
 _CONVERGED = "uv: all managed tools already converged — skipping\n"
 
 
@@ -158,7 +158,7 @@ def test_a_registry_without_a_uv_list_for_the_host_reports_and_returns(
 def test_a_non_flake_pin_reports_and_returns(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A pin the original cannot parse is a hard error naming the tool."""
+    """A pin outside ``flake:`` is a hard error naming the tool."""
     _home(tmp_path, monkeypatch)
     root = _repo(tmp_path, entries=[{"name": "yamllint", "pin": "pypi:1.0"}])
     setup_uv.setup_uv(repo_root=root)
@@ -397,7 +397,7 @@ def test_a_tool_at_another_version_reinstalls(
 def test_a_tool_pinned_to_an_empty_version_is_skipped(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """An empty pin keeps the original's quirk: an installed tool stays as it is."""
+    """An empty pin leaves an installed tool as it is."""
     _home(tmp_path, monkeypatch)
     calls = _fake_uv(monkeypatch, listed="yamllint v1.0.0\n")
     setup_uv.setup_uv(repo_root=_repo(tmp_path, uv_pins={"yamllint": ""}))
@@ -417,7 +417,7 @@ def test_an_unpinned_installed_tool_is_left_alone(
 def test_the_version_comparison_ignores_case(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A differently cased version is the same version, as PowerShell's ``-ne`` read it."""
+    """A differently cased version is the same version."""
     _home(tmp_path, monkeypatch)
     calls = _fake_uv(monkeypatch, listed="Yamllint v1.35.1\n")
     setup_uv.setup_uv(repo_root=_repo(tmp_path, uv_pins={"yamllint": "1.35.1"}))
@@ -442,7 +442,7 @@ def test_a_failing_install_reports_and_stops(
 def test_the_uv_bin_directory_joins_the_session_path(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The managed bin directory is appended, as the original's branch did."""
+    """The managed bin directory is appended to PATH."""
     home = _home(tmp_path, monkeypatch)
     _fake_uv(monkeypatch, listed="yamllint v1.35.1\n")
     setup_uv.setup_uv(repo_root=_repo(tmp_path, uv_pins={"yamllint": "1.35.1"}))
@@ -452,7 +452,7 @@ def test_the_uv_bin_directory_joins_the_session_path(
 def test_a_present_uv_bin_directory_is_not_duplicated(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The presence test is a case-insensitive substring, as ``-notlike`` was."""
+    """The presence test is a case-insensitive substring."""
     home = _home(tmp_path, monkeypatch)
     bin_dir = f"{home}\\.local\\bin".upper()
     monkeypatch.setenv("PATH", f"/usr/bin{os.pathsep}{bin_dir}")
@@ -464,7 +464,7 @@ def test_a_present_uv_bin_directory_is_not_duplicated(
 def test_an_absent_lockfile_declares_no_version_pins(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """No lockfile means no pins, so the original's empty git source quirk survives."""
+    """No lockfile means no pins, so the tool installs with an empty git source."""
     _home(tmp_path, monkeypatch)
     calls = _fake_uv(monkeypatch)
     setup_uv.setup_uv(repo_root=_repo(tmp_path, lockfile=False))
@@ -495,7 +495,7 @@ def test_a_non_string_version_pin_is_not_a_version(
 def test_a_malformed_lockfile_raises(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Malformed JSON is the original ``ConvertFrom-Json`` failure, propagated."""
+    """Malformed JSON raises a ``ValueError``."""
     _home(tmp_path, monkeypatch)
     root = _repo(tmp_path)
     (root / "src" / "lockfiles" / "lockfile.json").write_text("{", encoding="utf-8")
@@ -507,7 +507,7 @@ def test_a_malformed_lockfile_raises(
 
 
 def test_a_blank_repository_root_resolves_the_packaged_checkout() -> None:
-    """A blank root is the original's ``$PSScriptRoot`` walk, two directories up."""
+    """A blank root resolves the packaged checkout two directories up."""
     assert setup_uv._repository_root(None) == (Path(__file__).resolve().parents[2])
 
 

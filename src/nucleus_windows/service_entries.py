@@ -644,7 +644,7 @@ def post_apply_main(argv: Sequence[str]) -> int:
 
 
 def _run_step(step: str, repo_root: Path) -> bool:
-    """Perform one named post-apply step through the ported command.
+    """Perform one named post-apply step through the nucleus command it maps to.
 
     Raises:
         RuntimeError: When the step's interpreter or module is unavailable.
@@ -657,7 +657,7 @@ def _run_step(step: str, repo_root: Path) -> bool:
 
 
 def _invoke(module: str, command: str, extra: Sequence[str], repo_root: Path) -> bool:
-    """Run a ported nucleus command in this interpreter and answer success.
+    """Run a nucleus command in this interpreter and answer success.
 
     The interpreter is this process's own, so the import root is the checkout
     this module already loaded from rather than a second resolution.
@@ -681,7 +681,7 @@ def _on_path(program: str) -> bool:
 
 
 def _collect(repo_root: Path) -> int:
-    """Run the garbage collector through the ported command."""
+    """Run the garbage collector through its nucleus command."""
     return 0 if _invoke("nucleus_gc", "gc", (), repo_root) else 1
 
 
@@ -709,7 +709,7 @@ def winget_dsc_main(argv: Sequence[str]) -> int:
 """The flags ``post-apply`` accepts after ``--repo-root``."""
 _POST_APPLY_FLAGS = ("--no-ai-sync", "--no-vm-sync", "--replica-sync", "--vm-setup")
 
-"""The ported command each named post-apply step runs."""
+"""The nucleus command each named post-apply step runs."""
 _POST_APPLY_STEPS = {
     "ai": ("ai", "nucleus_ai"),
     "cloud": ("cloud", "nucleus_cloud"),

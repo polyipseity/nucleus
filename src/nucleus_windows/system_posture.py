@@ -5,8 +5,8 @@
 ``wifi_mac_randomization`` sets one registry value per adapter, and
 ``power_policy`` converges the active scheme and Wake-on-LAN.
 
-Each keeps its original's tolerance: a missing binary warns, a lock timeout is a
-warning rather than a rollback, and a disabled feature reverses what it applied.
+Each is tolerant: a missing binary warns, a lock timeout is a warning rather than
+a rollback, and a disabled feature reverses what it applied.
 """
 
 import re
@@ -38,7 +38,7 @@ _SSHD_KEYS = (
     "PasswordAuthentication",
 )
 
-"""The managed sshd_config lines, in the order the original appends them."""
+"""The managed sshd_config lines, in the order they are appended."""
 _SSHD_MANAGED = (
     "AuthorizedKeysFile .ssh/authorized_keys .ssh/ssh_personal_%u.pub",
     "KbdInteractiveAuthentication no",
@@ -92,8 +92,8 @@ def trust_caddy_local_ca(repo_root: Path, *, enabled: bool, attempts: int = 20) 
 def managed_sshd_keys(lines: Sequence[str], *, enabled: bool) -> tuple[str, ...]:
     """Return ``lines`` without the managed keys, plus them when enabled.
 
-    A commented ``# AuthorizedKeysFile`` is managed too, because the original's
-    pattern admits one, so a user's leftover comment does not survive an apply.
+    A commented ``# AuthorizedKeysFile`` is managed too, so a user's leftover
+    comment does not survive an apply.
     """
     kept = tuple(line for line in lines if not _manages(line))
     return kept + (_SSHD_MANAGED if enabled else ())

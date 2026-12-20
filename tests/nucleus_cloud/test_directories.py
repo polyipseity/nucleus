@@ -1,7 +1,6 @@
 """Behaviour of the cloud-mount directory step: paths, links, and the blocked report.
 
-Ported from ``tests/scripts/cloud-drives-setup-tests.sh``, which ran the shell
-script as a child. Every mount point is a real directory, macOS included, because
+Every mount point is a real directory, macOS included, because
 rclone stats the mount point before mounting and only creates one while mounting a
 volume. The regressions these guard: treating the mount path as a symlink again,
 and a re-apply that fails or destroys state it must leave alone (a mounted drive

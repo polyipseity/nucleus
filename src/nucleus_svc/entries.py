@@ -47,10 +47,9 @@ def configured_instance_ids(
 ) -> tuple[str, ...]:
     """Return the instance ids the mount manifest configures for ``entry``.
 
-    WHY ``enable is not False``: jq's ``//`` substitutes on null or false, so
-    the shell tested ``.enable != false`` explicitly to keep an enabled-by-default
-    mount configured. A mount without a ``remoteName`` is declared but never
-    instantiated.
+    WHY ``is not False``: only an explicit ``false`` disables a mount; an absent
+    or null value keeps it enabled by default. A mount without a ``remoteName``
+    is declared but never instantiated.
     """
     ids: list[str] = []
     for mount in mounts:

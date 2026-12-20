@@ -153,7 +153,7 @@ def end_tree(
 def _stop(child: subprocess.Popen[bytes], *, group: bool) -> None:
     """End a timed-out child, and with ``group`` every process it started.
 
-    WHY the graceful step: the shell runner sends TERM and then KILL after the
+    WHY the graceful step: the step runner sends TERM and then KILL after the
     same short grace (``nucleus.core.steps``), so a step that traps
     TERM gets the same chance to clean up.
     """

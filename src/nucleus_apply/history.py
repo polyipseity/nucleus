@@ -28,7 +28,7 @@ __all__ = (
     "render_json",
 )
 
-"""The field order the human renderings print, as the shell's jq templates list it."""
+"""The field order the human renderings print."""
 _FIELDS = (
     "result",
     "phase",
@@ -47,7 +47,7 @@ _FIELDS = (
     "isDirty",
 )
 
-"""The record keys in the order the shell's jq program builds them."""
+"""The record keys in the order the record writes them."""
 _RECORD_KEYS = (
     "version",
     "appliedAt",
@@ -102,8 +102,8 @@ def limit() -> int:
     try:
         return int(text)
     except ValueError:
-        # WHY: the shell accepted any string of digits and dashes here, then a
-        # non-numeric comparison failed and left the list untrimmed.
+        # WHY: a string of digits and dashes can still fail ``int``, so return
+        # the unlimited value instead.
         return -1
 
 
@@ -162,13 +162,13 @@ def read_entries() -> tuple[dict[str, jsonio.JSON], ...]:
 
 
 def render_json(entries: Sequence[Mapping[str, jsonio.JSON]]) -> str:
-    """Return the ``{"version":1,"entries":[...]}`` line the shell's jq program prints."""
+    """Return the ``{"version":1,"entries":[...]}`` JSON line."""
     document = {"version": 1, "entries": list(entries)}
     return json.dumps(document, ensure_ascii=False, separators=(",", ":")) + "\n"
 
 
 def latest_human() -> str:
-    """Return the newest record as the shell's field-per-line listing prints it."""
+    """Return the newest record as field-per-line text."""
     entries = read_entries()
     if not entries:
         return f"{NO_HISTORY}\n"
@@ -178,8 +178,8 @@ def latest_human() -> str:
 def entries_human(count: int) -> str:
     """Return the newest ``count`` records, most recent first, one block each."""
     entries = read_entries()
-    # WHY the no-history line: the shell takes `reverse | .[0:$n]`, so a count
-    # below one selects nothing and prints the same line an empty file prints.
+    # WHY the no-history line: a count below one selects nothing and prints the
+    # same line an empty file prints.
     if count < 1 or not entries:
         return f"{NO_HISTORY}\n"
     newest = list(reversed(entries))[:count]
@@ -194,7 +194,7 @@ def _human(entry: Mapping[str, jsonio.JSON]) -> str:
 def _entry(
     result: str, phase: str | None, root: Path, host: str, user: str
 ) -> dict[str, jsonio.JSON]:
-    """Return one record with the shell's key order and value shapes."""
+    """Return one record with the documented key order and value shapes."""
     git = _git_fields(root)
     values: dict[str, jsonio.JSON] = {
         "version": 1,
@@ -218,7 +218,7 @@ def _entry(
 
 
 def _now() -> str:
-    """Return the current time as RFC3339 UTC with milliseconds, as the shell writes it."""
+    """Return the current time as RFC3339 UTC with milliseconds."""
     moment = datetime.now(UTC)
     return moment.strftime("%Y-%m-%dT%H:%M:%S.") + f"{moment.microsecond // 1000:03d}Z"
 
@@ -297,7 +297,7 @@ def _porcelain(output: str) -> tuple[bool, bool, bool]:
 
 
 def _text(value: jsonio.JSON) -> str:
-    """Render ``value`` the way ``jq -r`` interpolates it into a string."""
+    """Render ``value`` as a scalar string, with containers as compact JSON."""
     if value is None:
         return "null"
     if isinstance(value, bool):
@@ -310,7 +310,7 @@ def _text(value: jsonio.JSON) -> str:
 
 
 def _tostring(value: jsonio.JSON) -> str:
-    """Render ``value`` the way jq's ``tostring`` does for the retention setting."""
+    """Render ``value`` as a string for the retention setting."""
     if isinstance(value, str):
         return value
     if isinstance(value, bool):

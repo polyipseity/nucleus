@@ -318,7 +318,7 @@ let
   # a pin; enabled ids without a resource are pinned and never installed. WHY
   # one exception: the WinGet SteamCMD package installs outside the
   # steamcmd_install_path RimSort reads, so src/nucleus_windows/steamcmd.py provisions
-  # the binary from Valve's CDN instead of a DSC resource (POSIX twin:
+  # the binary from Valve's CDN instead of a DSC resource (POSIX counterpart:
   # nucleus_utils.configs provision-steamcmd).
   # ref: allow-and-deny-lists.instructions.md#D8 -- tier 2, so the staleness
   #   guard below fails an exception that no longer holds.

@@ -1,8 +1,7 @@
 """Install the repository-local Git hooks a checkout opts into with ``prek.toml``.
 
-The shell installer asked ``nucleus utils`` for the repo root and printed
-through it; the apply already holds the root, so the whole step is a manifest
-probe, a ``prek`` lookup, and one child.
+The apply already holds the repo root, so the whole step is a manifest probe, a
+``prek`` lookup, and one child.
 """
 
 import shutil

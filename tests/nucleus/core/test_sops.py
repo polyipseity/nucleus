@@ -105,8 +105,9 @@ def _chain(
         home = tmp_path / "homes" / user
         home.mkdir(parents=True)
         homes[user] = home
-        # WHY the literal join: the shell concatenated the absolute USER root
-        # under the home, so the manifest path is that composition, not home/root.
+        # WHY the literal join: the manifest path joins the absolute USER root
+        # verbatim under the home, reproducing that composition instead of
+        # Path's absolute-root replacement.
         manifest = Path(f"{home}/{tmp_path / 'nucleus'}/managed-ssh-key-paths")
         manifest.parent.mkdir(parents=True)
         manifest.write_text(f"{tmp_path}/{user}.key\n", encoding="utf-8")
@@ -137,7 +138,7 @@ def _decrypt(
 
 
 def test_secret_users_are_sorted_and_ignore_directories(tmp_path: Path) -> None:
-    """The shell sorted the ``*.yml`` stems and skipped a directory of that name."""
+    """``secret_users`` returns sorted ``*.yml`` stems and skips a directory of that name."""
     repo = _repo(tmp_path, ("zeta", "alpha", "mu"))
     users = repo / "src" / "secrets" / "users"
     (users / "directory.yml").mkdir()
@@ -262,10 +263,10 @@ def test_without_gpg_secret_keys_the_keyring_is_not_tried(
     assert all(argv[0] == "gpg" for argv, _env in run.attempts[-1:])
 
 
-def test_an_exhausted_chain_raises_the_shell_message(
+def test_an_exhausted_chain_names_every_identity(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Exhaustion names every identity the shell named, in its wording."""
+    """Exhaustion names the machine key, user SSH keys, and GPG keyring."""
     repo, host_key, age_key = _chain(tmp_path, monkeypatch)
     run = _Chain("unreachable")
     secret_file = repo / "src" / "secrets" / "users" / "alpha.yml"

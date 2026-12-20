@@ -48,7 +48,7 @@ reaches this size. It is never truncated, because a truncated event is
 unparseable history."""
 MAX_EVENT_BYTES = 4096
 
-"""The eleven keys every canonical line carries, in the order the shell listed them."""
+"""The eleven keys every canonical line carries, in fixed order."""
 _CANONICAL_KEYS = (
     "ts",
     "id",
@@ -152,8 +152,8 @@ def label(
 def normalize(raw: str) -> str:
     """Return ``raw`` as the canonical one-line event, stamping ``ts`` when absent."""
     parsed = _parse_event(raw)
-    # WHY the stamp before the merge: the shell added the caller's object to a
-    # defaults object, so the caller's own `ts` -- even a null -- wins.
+    # WHY the stamp before the merge: the caller's object merges over the
+    # defaults object, so the caller's own ``ts`` -- even a null -- wins.
     event: dict[str, JSON] = {key: None for key in _CANONICAL_KEYS}
     event["ts"] = _now()
     event.update(parsed)
@@ -308,7 +308,7 @@ def _event_bytes(line: str) -> int:
 
 
 def _now() -> str:
-    """Return the UTC timestamp the shell stamped with ``date -u``."""
+    """Return the current UTC timestamp."""
     return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
@@ -391,7 +391,11 @@ def _lines(text: str) -> list[str]:
 
 
 def _window(lines: Iterable[str], limit: int) -> Iterable[str]:
-    """Return the tail window ``tail -n`` would print for ``limit``."""
+    """Return the tail window of ``lines``.
+
+    Zero selects none, a negative limit drops from the end, and a positive limit
+    keeps the last entries.
+    """
     items = list(lines)
     if limit == 0:
         return ()
@@ -422,7 +426,7 @@ def _row(directory: Path, path: Path) -> Row:
 
 
 def _live_logs(directory: Path, name: str) -> Iterator[Path]:
-    """Yield the live logs ``stats`` counts, in the glob order the shell used."""
+    """Yield the live logs ``stats`` counts, in name order."""
     if not directory.is_dir():
         return
     for path in sorted(directory.iterdir(), key=lambda entry: entry.name):
@@ -439,7 +443,7 @@ def _live_logs(directory: Path, name: str) -> Iterator[Path]:
 
 
 def _last_line(data: bytes) -> str:
-    """Return the file's last line, as ``tail -n 1`` prints it."""
+    """Return the file's last line, or empty when it has none."""
     if not data:
         return ""
     lines = data.split(b"\n")
@@ -449,7 +453,7 @@ def _last_line(data: bytes) -> str:
 
 
 def _last_ts(line: str) -> str:
-    """Return ``line``'s ``ts`` as ``jq 'fromjson? | .ts // empty'`` prints it."""
+    """Return ``line``'s ``ts`` as text, or an empty string when it is absent or false."""
     if not line:
         return ""
     event = _parse_line(line, Path("<log>"))
@@ -473,7 +477,7 @@ def _keeps(event: Mapping[str, JSON], *, since: str, kind: str, harness: str) ->
 
 
 def _matches(value: JSON, wanted: str) -> bool:
-    """Return whether ``value`` equals ``wanted`` under jq's null-to-empty fallback."""
+    """Return whether ``value`` equals ``wanted``, treating null and false as empty."""
     if not wanted:
         return True
     if value is None or value is False:
@@ -494,21 +498,21 @@ def _render(event: Mapping[str, JSON]) -> str:
 
 
 def _display(value: JSON, default: str) -> str:
-    """Return ``value`` as text, or ``default`` when jq's ``//`` would replace it."""
+    """Return ``value`` as text, or ``default`` when it is null or false."""
     if value is None or value is False:
         return default
     return _text(value)
 
 
 def _text(value: JSON) -> str:
-    """Return ``value`` as jq prints it inside a tab-separated field."""
+    """Return ``value`` as field text: strings verbatim, other values as compact JSON."""
     if isinstance(value, str):
         return value
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
 
 
 def _tsv(text: str) -> str:
-    """Escape one field as ``@tsv`` does."""
+    """Escape one field for a tab-separated line."""
     return (
         text.replace("\\", "\\\\")
         .replace("\t", "\\t")

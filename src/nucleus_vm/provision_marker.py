@@ -1,9 +1,9 @@
 """The provision marker: what a guest disk was last built from.
 
-``vm_provision_fingerprint`` in the shell hashed three things together: every file
-under the guest's config directory, the manifest fields that shape the guest, and
-the credentials fingerprint. A marker records that hash beside the disk so a later
-run can tell whether the disk still matches its inputs.
+The fingerprint hashes three things together: every file under the guest's
+config directory, the manifest fields that shape the guest, and the credentials
+fingerprint. A marker records that hash beside the disk so a later run can tell
+whether the disk still matches its inputs.
 """
 
 import hashlib
@@ -53,8 +53,8 @@ def marker_for(disk: Path) -> Path:
 def fingerprint(vm: Vm, vms_dir: Path, credentials: Credentials) -> str:
     """Hash everything that decides what a guest disk contains.
 
-    The manifest fields are the ones the shell selected, in the shell's order, so
-    a marker written by either side compares equal.
+    The selected manifest fields are serialized in a fixed compact order, so
+    markers compare equal across runs.
     """
     digest = hashlib.sha256()
     guest_dir = vms_dir / "guests" / vm.id

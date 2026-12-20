@@ -99,7 +99,7 @@ def test_set_stores_a_non_finite_constant_as_a_string(config_file: Path) -> None
 
 
 def test_set_writes_one_trailing_newline(config_file: Path) -> None:
-    """The file stays newline-terminated, as the shell's jq output was."""
+    """The file stays newline-terminated."""
     store.set_value("k", "1")
     assert config_file.read_text(encoding="utf-8") == '{\n  "k": 1\n}\n'
 

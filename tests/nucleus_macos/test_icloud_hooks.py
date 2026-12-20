@@ -559,6 +559,6 @@ def test_zsh_mkdir_verb_runs_system_mkdir_and_scan(
 
 
 def test_zsh_mkdir_verb_requires_cwd(capsys: pytest.CaptureFixture[str]) -> None:
-    """A missing cwd prints the shell verb usage and fails."""
+    """A missing cwd prints the `shell` usage and fails."""
     assert shell.run(("zsh-mkdir",)) == 1
     assert capsys.readouterr().err == usage.SHELL

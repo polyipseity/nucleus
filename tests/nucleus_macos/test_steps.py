@@ -1,4 +1,4 @@
-"""One behavioural test per ported macOS activation step."""
+"""One behavioural test per macOS activation step."""
 
 import json
 import re
@@ -46,37 +46,6 @@ pytestmark = pytest.mark.skipif(
     sys.platform != "darwin",
     reason="the step drives defaults, plutil, xattr, mdfind, and /usr/local/bin",
 )
-
-"""The ported shell entry points and the module that replaced each."""
-_PORTED = {
-    "macos-charge-limit.sh": "charge_limit",
-    "macos-configure-finder-sidebar.sh": "finder_sidebar",
-    "macos-configure-headless-display.sh": "configure_headless_display",
-    "macos-configure-icloud-exclusions.sh": "icloud_exclusions",
-    "macos-configure-input-config.sh": "input_config",
-    "macos-configure-launch-services.sh": "launch_services",
-    "macos-configure-linearmouse.sh": "linearmouse",
-    "macos-configure-passwords-defaults.sh": "passwords_defaults",
-    "macos-configure-preflight-privacy.sh": "preflight_privacy",
-    "macos-configure-safari-defaults.sh": "safari_defaults",
-    "macos-configure-spotlight-exclusions.sh": "spotlight",
-    "macos-configure-universal-access.sh": "universal_access",
-    "macos-display-resolutions.sh": "display_resolutions",
-    "macos-generate-sf-symbols.sh": "sf_symbols",
-    "macos-heartbeat-betterdisplay.sh": "heartbeat_betterdisplay",
-    "macos-install-icloud-hooks.zsh": "icloud_hooks",
-    "macos-install-nightlight.sh": "install_nightlight",
-    "macos-install-raycast-aliases.sh": "raycast",
-    "macos-purge-preferences.sh": "purge_preferences",
-    "macos-relaunch-desktop-services.sh": "relaunch_desktop_services",
-    "macos-reload-dock-preference-state.sh": "reload_dock",
-    "macos-reload-user-preference-state.sh": "reload_user_preferences",
-    "macos-set-gui-env-path.sh": "gui_env",
-    "macos-set-gui-env.sh": "gui_env",
-}
-
-"""The repository root, from this file's location."""
-_REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
 def _fake_mysides(tmp_path: Path) -> Path:
@@ -570,15 +539,6 @@ def test_reload_dock_restarts_dock(monkeypatch: pytest.MonkeyPatch) -> None:
     recorded = record(monkeypatch)
     assert reload_dock.run(()) == 0
     assert recorded.calls == [(_support.KILLALL, "Dock")]
-
-
-def test_ported_scripts_replaced_by_modules() -> None:
-    """Every ported shell entry point is gone and its module remains."""
-    scripts = _REPO_ROOT / "src/platforms/macOS/scripts"
-    modules = _REPO_ROOT / "src/nucleus_macos"
-    for name, module in _PORTED.items():
-        assert not (scripts / name).exists(), name
-        assert (modules / f"{module}.py").is_file(), module
 
 
 """A symbolic-hotkey plist with one existing value binding."""

@@ -2,8 +2,7 @@
 
 Each case drives one behaviour of one entry point: the child it starts, the
 files it appends to, the values it publishes, and the status a task scheduler
-records. The PowerShell originals stay in the tree until their callers move, so
-these cases are the Python side's own contract rather than a diff against them.
+records.
 """
 
 import subprocess
@@ -160,7 +159,7 @@ def test_autoconfig_answers_zero_when_the_processor_fails(
 
 
 def test_autoconfig_binds_positional_values(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A bare value fills the first parameter still empty, as ``param()`` did."""
+    """A bare value fills the first parameter still empty."""
     children: list[_Child] = []
     monkeypatch.setattr(script_entries.subprocess, "Popen", _popen(children))
     status = script_entries.camilladsp_autoconfig_main(
@@ -487,7 +486,7 @@ def test_replica_sync_prefers_the_installed_command(
 
 
 def test_replica_sync_falls_back_to_the_module(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Without the command the ported module runs under this interpreter."""
+    """Without the command the module runs under this interpreter."""
     launched: list[tuple[str, ...]] = []
 
     def run(argv: Sequence[str], **options: object) -> process.Completed:
@@ -552,7 +551,7 @@ def test_the_job_enrolment_performs_nothing_off_windows(
 def test_autoconfig_reports_a_port_that_is_not_a_number(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """``[int] $Port`` refused a value it could not parse, and started nothing."""
+    """A port that is not a number is refused, and nothing is started."""
     children: list[_Child] = []
     monkeypatch.setattr(script_entries.subprocess, "Popen", _popen(children))
     status = script_entries.camilladsp_autoconfig_main(

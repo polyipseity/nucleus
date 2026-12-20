@@ -138,7 +138,7 @@ def test_scoop_absent_warns_and_skips(
 def test_cargo_falls_back_to_search_when_crates_timestamps_are_fractional(
     repo: Path, runner: Runner, commands: set[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """crates.io returns fractional stamps, which the shell's jq could not parse."""
+    """crates.io returns fractional timestamps, so cargo falls back to search."""
     monkeypatch.setenv("MINIMUM_RELEASE_AGE", "0")
     runner.answer(
         "curl",

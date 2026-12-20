@@ -1,12 +1,11 @@
-"""Managed Windows PATH directories, the Python form of ``ManagedPaths.ps1``.
+"""Managed Windows PATH directories.
 
 Each getter joins one directory below the invoking user's profile. The
 environment arrives as a ``Mapping[str, str]`` instead of being read from
 ``os.environ``, so an unset-variable case is testable on any host without
-pretending to own a profile. The original passed a possibly null or empty
-``-Path`` to ``Join-Path``, which threw rather than returning a relative path;
-the same failure and text are kept here, because a relative path would silently
-name the working directory instead of the managed one.
+pretending to own a profile. A null or empty profile path raises rather than
+returning a relative path, because a relative path would silently name the
+working directory instead of the managed one.
 """
 
 from collections.abc import Mapping
@@ -24,7 +23,7 @@ __all__ = (
     "user_root",
 )
 
-"""The component names ``managed_bin_dir`` accepts, as the original's set did."""
+"""The component names ``managed_bin_dir`` accepts."""
 MANAGED_BIN_COMPONENTS = ("bun", "cargo", "local")
 
 """The LLVM bin directory, which no environment variable reaches."""
@@ -42,7 +41,7 @@ class ManagedPathError(RuntimeError):
 
 
 def _join(parent: str | None, *segments: str) -> str:
-    """Join ``segments`` below ``parent``, failing where ``Join-Path`` failed."""
+    """Join ``segments`` below ``parent``, refusing a null or empty parent."""
     if not bool(parent):
         reason = "null" if parent is None else "an empty string"
         raise ManagedPathError(
@@ -78,8 +77,8 @@ def llvm_bin_dir() -> str:
 def user_root(environ: Mapping[str, str]) -> str:
     """Return the nucleus USER root, ``%LOCALAPPDATA%\\nucleus``.
 
-    A blank ``LOCALAPPDATA`` is the original's hard error: without it the USER
-    root is undefined on this host, and guessing one would write elsewhere.
+    A blank ``LOCALAPPDATA`` is a hard error: without it the USER root is
+    undefined on this host, and guessing one would write elsewhere.
     """
     local = environ.get("LOCALAPPDATA", "")
     if not local.strip():
@@ -108,8 +107,8 @@ def host_path(value: str) -> Path:
 def harness_python_exe(environ: Mapping[str, str], root: str | None = None) -> str:
     """Return the managed harness interpreter below the USER root.
 
-    ``root`` overrides the USER root, as the original's ``-UserRoot`` did, for
-    tests that must not depend on the host's own root.
+    ``root`` overrides the USER root for tests that must not depend on the
+    host's own root.
     """
     user_root_dir = user_root(environ) if root is None else root
     return _join(user_root_dir, *_HARNESS_PYTHON)

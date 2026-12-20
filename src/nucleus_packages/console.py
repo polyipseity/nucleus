@@ -1,8 +1,7 @@
-"""The F1 lines ``nucleus_packages`` writes, with the label each step named.
+"""The F1 lines ``nucleus_packages`` writes, with the label each step names.
 
-``nucleus utils output`` printed one line per verb the shell called; the grammar
-and the colour rules live in :mod:`nucleus.core.output`, and this module only
-fixes the command label the shell derived from the script name.
+The grammar and the colour rules live in :mod:`nucleus.core.output`, and this
+module fixes the command label each step carries.
 """
 
 import sys
@@ -28,9 +27,9 @@ _PROGRAM = "packages"
 class PackagesError(Exception):
     """A condition a step reports as one F1 error and then abandons.
 
-    The shell ran under ``set -e``, so a ``die`` call ended the run with status
-    1. ``code`` carries a child's exit status when the step reports one, and
-    ``reported`` marks a line that is already written.
+    An error ends the run with status 1. ``code`` carries a child's exit status
+    when the step reports one, and ``reported`` marks a line that is already
+    written.
     """
 
     def __init__(self, message: str, code: int = 1, *, reported: bool = False) -> None:

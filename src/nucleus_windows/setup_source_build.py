@@ -1,24 +1,20 @@
 """Declarative source-built Windows packages, converged from their VCS pins.
 
-``Invoke-SourceBuild`` becomes ``setup_source_build`` here: prune the install
-root of every package the registry no longer names, then for each registry
-package fetch its pinned revision into the cache, run its build system, and copy
-the built binary into ``%USERPROFILE%\\source-builds\\<installDir>``.
+``setup_source_build`` prunes the install root of every package the registry no
+longer names, then for each registry package fetches its pinned revision into
+the cache, runs its build system, and copies the built binary into
+``%USERPROFILE%\\source-builds\\<installDir>``.
 
-Every line carries the original's ``Invoke-SourceBuild`` label, because the
-PowerShell passed ``-CommandName`` on all of them. Three of its quirks are kept:
-the registry resolves beside the PowerShell module directory rather than where
-the registry file lives, the revision marker is compared case-insensitively as
-``-eq`` compared it, and the version pattern is .NET's, whose named group
-``(?<name>...)`` Python spells ``(?P<name>...)``.
+Every line carries the ``Invoke-SourceBuild`` label. Two behaviors are
+intentional: the revision marker is compared case-insensitively, and the version
+pattern is .NET's, whose named group ``(?<name>...)`` Python spells
+``(?P<name>...)``.
 
 A failed step reports on stderr and moves to the next package. A registry that
 is missing stops before anything is pruned.
 
 The registry is read from ``src/hosts/Windows/source-builds.json``, beside the
-host configuration it describes. The PowerShell original resolved it beside the
-module directory instead, where no registry has ever existed, so it always
-reported the file missing and returned.
+host configuration it describes.
 """
 
 import os
@@ -37,7 +33,7 @@ from nucleus.core.output import Level
 """Public API of this module."""
 __all__ = ("setup_source_build",)
 
-"""The command label every line carries, as the original spelled it."""
+"""The command label every line carries."""
 _COMMAND = "Invoke-SourceBuild"
 
 """The package registry, which lives with the host it describes."""
@@ -64,16 +60,16 @@ _MARKER = ".sourcebuild-rev"
 """The session variable the install directories join."""
 _PATH = "PATH"
 
-"""The path separator the original joined ``PATH`` entries with."""
+"""The separator between ``PATH`` entries."""
 _SEPARATOR = ";"
 
 """The one build system the registry declares."""
 _ZIG_BUILD = "zig"
 
-"""The interpreter of that build system, spawned from ``PATH`` as ``& zig`` was."""
+"""The interpreter of that build system, spawned from ``PATH``."""
 _ZIG = "zig"
 
-"""The revision control program, spawned from ``PATH`` as ``& git`` was."""
+"""The revision control program, spawned from ``PATH``."""
 _GIT = "git"
 
 """The user profile variable the install root hangs off."""
@@ -138,10 +134,8 @@ def setup_source_build(*, repo_root: Path | None = None) -> None:
 def _repository_root(repo_root: Path | None) -> Path:
     """Return the absolute repository root ``repo_root`` names, or the checkout's own.
 
-    The original resolved ``$PSScriptRoot\\..\\..\\..\\..\\..``, five directories
-    above ``src/platforms/Windows/modules/setup``; the same directory is two above
-    ``src/nucleus_windows`` here. ``Resolve-Path`` normalized the result without
-    following a symlink, which ``abspath`` reproduces.
+    The checkout root sits two directories above ``src/nucleus_windows``.
+    ``abspath`` normalizes ``repo_root`` without following a symlink.
     """
     if repo_root is not None:
         return Path(os.path.abspath(repo_root))
@@ -152,8 +146,8 @@ def _packages(document: JSON) -> tuple[_Package, ...]:
     """Return the registry's package entries, in their declared order.
 
     A registry that is not an object and one without a package array answer no
-    packages, as the original's iteration over ``$registry.packages`` did. An
-    entry that is not an object reads as a package with every field blank.
+    packages. An entry that is not an object reads as a package with every field
+    blank.
     """
     registry = _object(document)
     if registry is None:
@@ -181,10 +175,8 @@ def _package(entry: JSON) -> _Package:
 def _source_build_pins(lockfile_path: Path) -> dict[str, JSON]:
     """Return the VCS pins under ``source-builds`` in the repository lockfile.
 
-    An absent lockfile answers no pins, as the original's ``Test-Path`` guard
-    did, and so does a lockfile whose section is absent or empty. A malformed
-    lockfile raises, which is what ``ConvertFrom-Json`` did under the caller's
-    error preference.
+    An absent lockfile answers no pins, and so does a lockfile whose section is
+    absent or empty. A malformed lockfile raises.
     """
     if not lockfile_path.is_file():
         return {}
@@ -199,7 +191,7 @@ def _prune(install_root: Path, packages: Sequence[_Package]) -> None:
     """Remove every install directory the registry does not name.
 
     The cache directory stays, and so does a directory matching a package name
-    in any case, since the original's hashtable lookup ignored case.
+    in any case.
     """
     if not install_root.exists():
         return
@@ -310,9 +302,8 @@ def _already_installed(
 ) -> bool:
     """Return whether ``install_dir`` holds ``rev`` and a binary that reports it.
 
-    The marker is compared without case, as ``-eq`` compared it. A binary that
-    cannot be spawned, or whose output does not match the registry pattern, is
-    rebuilt, which is the original's caught failure and ``-match`` test.
+    The marker is compared without case. A binary that cannot be spawned, or
+    whose output does not match the registry pattern, is rebuilt.
     """
     marker = install_dir / _MARKER
     if not marker.exists():
@@ -336,18 +327,18 @@ def _already_installed(
 
 
 def _pattern(source: str) -> re.Pattern[str]:
-    """Return ``source`` as a case-insensitive pattern, as ``-match`` read it.
+    """Return ``source`` as a case-insensitive pattern.
 
     WHY the rewrite: the registry's patterns are .NET's, so its named group
     ``(?<name>...)`` becomes Python's ``(?P<name>...)``; a lookbehind ``(?<=`` or
     ``(?<!`` reads the same in both and is left alone. A pattern neither dialect
-    accepts raises, as the original's terminating parse error did.
+    accepts raises.
     """
     return re.compile(_DOTNET_GROUP.sub("(?P<", source), re.IGNORECASE)
 
 
 def _on_path(name: str) -> bool:
-    """Return whether ``name`` resolves as a command, as ``Get-Command`` asked."""
+    """Return whether ``name`` resolves as a command."""
     return shutil.which(process.executable(name)) is not None
 
 
@@ -355,7 +346,7 @@ def _extend_session_path(install_root: Path) -> None:
     """Append every installed package directory to this session's ``PATH``.
 
     The cache directory stays out, and a directory already named anywhere in
-    ``PATH`` is not added again, as the original's ``-notlike`` test decided.
+    ``PATH`` is not added again.
     """
     # WHY one function: mutating the apply session's PATH is the only Windows-only
     # side effect of this module -- the rest is files below %USERPROFILE% -- so it
@@ -374,10 +365,8 @@ def _extend_session_path(install_root: Path) -> None:
 
 
 def _falsy(value: JSON) -> bool:
-    """Return whether PowerShell's condition test read ``value`` as false.
-
-    ``$null``, ``$false``, an empty string, and an empty collection are the shapes
-    the original's ``-not`` rejected.
+    """Return whether ``value`` is false: ``None``, ``False``, zero, and an empty
+    string, collection, or mapping.
     """
     if isinstance(value, bool):
         return not value
@@ -410,9 +399,8 @@ def _strings(value: JSON) -> tuple[str, ...]:
 def _lookup[T](mapping: Mapping[str, T], key: str) -> T | None:
     """Return the value ``mapping`` holds under ``key``, matched case-insensitively.
 
-    WHY: the original read both the lockfile and the registry with PowerShell's
-    member lookup, which ignores case, so a differently cased spelling finds the
-    same entry.
+    WHY case-insensitive: the lockfile and the registry keys match
+    case-insensitively, so a differently cased spelling finds the same entry.
     """
     if key in mapping:
         return mapping[key]

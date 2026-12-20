@@ -1,7 +1,7 @@
 """The ``status`` subcommand: report the client, the server, and the sync gap.
 
-The shell separated "binary missing" from "server not responding" so a failed
-sync is diagnosable at a glance, and versioned the JSON document for consumers.
+The status separates "binary missing" from "server not responding" so a failed
+sync is diagnosable at a glance, and versions the JSON document for consumers.
 """
 
 import sys
@@ -21,7 +21,7 @@ _VERSION = 1
 
 @dataclass(frozen=True, slots=True)
 class Options:
-    """The ``status`` flags, with the shell's defaults."""
+    """The ``status`` flags, with the defaults."""
 
     as_json: bool = False
 
@@ -52,7 +52,7 @@ def run(
 
 
 def _parse(arguments: Sequence[str]) -> Options:
-    """Return the options ``arguments`` name, refusing what the shell refused."""
+    """Return the options ``arguments`` name, refusing unsupported arguments."""
     options = Options()
     for token in arguments:
         if token == "--json":

@@ -959,7 +959,7 @@ def test_a_platform_scoped_spec_flag_counts_for_its_own_platform() -> None:
 def test_a_help_source_that_fails_is_reported(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A failing help run reports its own text when no PowerShell twin exists."""
+    """A failing help run reports its own text when there is no PowerShell script."""
     root = _tree(tmp_path)
     _write(root / "scripts/demo.sh", "#!/usr/bin/env bash\necho 'boom' >&2\nexit 1\n")
 
@@ -972,7 +972,7 @@ def test_a_help_source_that_fails_is_reported(
 def test_a_missing_help_source_is_reported(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """No POSIX help and no PowerShell twin means there is nothing to compare."""
+    """With no POSIX script and no PowerShell script, there is no help source."""
     root = _tree(tmp_path)
     (root / "scripts/demo.sh").unlink()
 
@@ -986,7 +986,7 @@ def test_a_missing_help_source_is_reported(
 
 
 def test_the_resolver_returns_a_script_that_exists(tmp_path: Path) -> None:
-    """A script in the surviving tree is the help source; no twin means no path."""
+    """A script under ``scripts/`` is the help source; no PowerShell script means no path."""
     root = _tree(tmp_path)
 
     assert completions_fresh._resolve_script(root, "demo", "sh") == (
@@ -995,7 +995,7 @@ def test_the_resolver_returns_a_script_that_exists(tmp_path: Path) -> None:
     assert completions_fresh._resolve_script(root, "demo", "ps1") is None
 
 
-def test_the_resolver_ignores_a_script_in_a_retired_tree(tmp_path: Path) -> None:
+def test_the_resolver_ignores_a_script_outside_scripts(tmp_path: Path) -> None:
     """Nothing is a help source outside ``scripts/``, so a stray copy is no path."""
     root = _tree(tmp_path)
     (root / "scripts/demo.sh").unlink()
@@ -1004,7 +1004,7 @@ def test_the_resolver_ignores_a_script_in_a_retired_tree(tmp_path: Path) -> None
     assert completions_fresh._resolve_script(root, "demo", "sh") is None
 
 
-def test_a_spec_flag_must_be_bindable_in_the_pwsh_twin(
+def test_a_spec_flag_must_be_bindable_in_the_pwsh_script(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """Reflection, not source text, decides whether a flag reaches the binder."""
@@ -1037,7 +1037,7 @@ def test_a_spec_flag_must_be_bindable_in_the_pwsh_twin(
 def test_a_failed_reflection_is_reported(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A reflection that cannot run names the twin and its own error text."""
+    """A reflection that cannot run names the command and its own error text."""
     root = _tree(tmp_path)
     ps1 = _write(root / "scripts/demo.ps1", "param()\n")
     monkeypatch.setattr(

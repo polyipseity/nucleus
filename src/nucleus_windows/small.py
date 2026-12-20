@@ -1,14 +1,13 @@
 """The symlink delete-protection ACL pair every Windows symlink sync rests on.
 
-The PowerShell module supplied two functions: one that denies the invoking user
-the delete permission on the symlink itself, and one that clears that denial
-before the link is replaced. Both are one ``icacls`` call with ``/L`` and both
-report and raise on a refusal, so the pair is a module of its own rather than a
-step of the editors or wallpaper sync that calls it.
+One function denies the invoking user the delete permission on the symlink
+itself, and one clears that denial before the link is replaced. Both are one
+``icacls`` call with ``/L`` and both report and raise on a refusal, so the pair
+is a module of its own rather than a step of the editors or wallpaper sync that
+calls it.
 
-``Context`` became the command label each reported line carries, and the
-original's ``SupportsShouldProcess`` gate is ``dry_run``, which reports the
-operation instead of performing it as ``-WhatIf`` did.
+``context`` is the command label each reported line carries, and ``dry_run``
+reports the operation instead of performing it.
 """
 
 import os
@@ -26,10 +25,10 @@ __all__ = (
     "set_delete_protection",
 )
 
-"""The action the apply gate names, as the original's ``ShouldProcess`` call did."""
+"""The action the apply gate names."""
 _APPLY_ACTION = "Apply symlink delete-protection ACL"
 
-"""The action the clear gate names, as the original's ``ShouldProcess`` call did."""
+"""The action the clear gate names."""
 _CLEAR_ACTION = "Remove symlink delete-protection ACL"
 
 
@@ -40,7 +39,7 @@ class SymlinkDeleteProtectionError(Exception):
 def set_delete_protection(context: str, path: Path, *, dry_run: bool = False) -> None:
     """Deny the invoking user the delete permission on the symlink ``path``.
 
-    ``context`` labels the reported line, as the original's ``-Context`` did.
+    ``context`` labels the reported line.
     ``dry_run`` reports the operation and changes no ACL.
 
     A refusal is reported and raised: the link would otherwise be created
@@ -87,10 +86,10 @@ def _change_acl(
 ) -> None:
     """Apply one ``icacls`` change to the link ``path``, or report it when gated.
 
-    WHY: the original ran ``icacls`` with ``/L`` and a deny or a remove entry,
-    which is an operation on a link's own security descriptor. Only Windows has
-    that security model, so a host without it performs nothing here rather than
-    inventing a privilege it does not have.
+    WHY: ``icacls`` with ``/L`` and a deny or a remove entry is an operation on a
+    link's own security descriptor. Only Windows has that security model, so a
+    host without it performs nothing here rather than inventing a privilege it
+    does not have.
     """
     if dry_run:
         _report(path, action)
@@ -103,7 +102,8 @@ def _change_acl(
     )
     if completed.ok:
         return
-    # WHY both streams: the original captured `icacls` with `2>&1`.
+    # WHY both streams: the message reports the full failure text, so stdout
+    # and stderr are collected together.
     message = f"{failure} : {completed.stdout}{completed.stderr}"
     _emit(context, message, Level.ERROR)
     raise SymlinkDeleteProtectionError(message)
@@ -112,19 +112,19 @@ def _change_acl(
 def _principal() -> str:
     """Return the invoking user as ``icacls`` names it, ``DOMAIN\\user``.
 
-    The original interpolated both variables unconditionally, so an unset
-    variable leaves the leading backslash rather than dropping it.
+    Both variables are interpolated unconditionally, so an unset variable
+    leaves the leading backslash rather than dropping it.
     """
     return f"{os.environ.get('USERDOMAIN', '')}\\{os.environ.get('USERNAME', '')}"
 
 
 def _report(path: Path, action: str) -> None:
-    """Write the ``-WhatIf`` line ``ShouldProcess`` wrote and skip the change."""
+    """Report the planned operation line and skip the change."""
     print(f'What if: Performing the operation "{action}" on target "{path}".')
 
 
 def _emit(command: str, message: str, level: Level | None) -> None:
-    """Write one console line for ``command``, which the original's caller named."""
+    """Write one console line for ``command``."""
     output.emit(
         command,
         message,

@@ -149,8 +149,8 @@ def clawhub_skills(
 ) -> None:
     """Install the slugs ``manifest`` lists and remove the fetched ones it dropped.
 
-    ``enabled`` false reports and returns before anything is fetched, as the
-    original did: the fetched skills outlive a disabled apply.
+    ``enabled`` false reports and returns before anything is fetched, because
+    the fetched skills outlive a disabled apply.
 
     Raises:
         ClawHubError: When ``clawhub`` is unavailable or installs a slug with a

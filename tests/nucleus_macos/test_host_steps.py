@@ -1,4 +1,4 @@
-"""One behavioural test per ported MacBook host activation step.
+"""One behavioural test per MacBook host activation step.
 
 Each test drives the module directly and asserts the argv it would run, so the
 suite needs no preference domain, no GUI session, and no privileged tool.
@@ -75,33 +75,6 @@ def headless(monkeypatch: pytest.MonkeyPatch) -> None:
 def exit_status(step: Callable[[], int]) -> int:
     """Return the status activation sees, which turns a reported failure into 1."""
     return _support.entry(lambda _argv: step(), ())
-
-
-def test_the_ported_host_scripts_are_gone() -> None:
-    """Every ported shell entry point is deleted and its module remains."""
-    scripts = _REPO_ROOT / "src/hosts/MacBook/scripts"
-    modules = _REPO_ROOT / "src/nucleus_macos"
-    ported = {
-        "macos-build-ntfs3g.sh": "build_ntfs3g",
-        "macos-charge-limit.sh": "charge_limit",
-        "macos-clear-finder-cache.sh": "clear_finder_cache",
-        "macos-configure-battery-policy.sh": "configure_battery_policy",
-        "macos-configure-caps-lock.sh": "configure_caps_lock",
-        "macos-configure-menu-bar.sh": "configure_menu_bar",
-        "macos-configure-mission-control.sh": "configure_mission_control",
-        "macos-daemonize-linux-builder.sh": "daemonize_linux_builder",
-        "macos-deploy-app-bundles.sh": "deploy_app_bundles",
-        "macos-deploy-automator-workflows.sh": "deploy_automator_workflows",
-        "macos-disable-spotlight.sh": "disable_spotlight",
-        "macos-install-rosetta.sh": "install_rosetta",
-        "macos-remove-command-line-tools.sh": "remove_command_line_tools",
-        "macos-setup-networking.sh": "setup_networking",
-        "macos-set-linearmouse-prefs.sh": "set_linearmouse_prefs",
-        "macos-set-utm-prefs.sh": "set_utm_prefs",
-    }
-    for name, module in ported.items():
-        assert not (scripts / name).exists(), name
-        assert (modules / f"{module}.py").is_file(), module
 
 
 def test_battery_policy_writes_every_supported_key(
@@ -675,7 +648,7 @@ def test_networking_reports_nothing_without_a_wi_fi_port(
 
 
 def test_charge_limit_carries_no_abandoned_gate() -> None:
-    """The replaced firmware gates must not come back beside the battery CLI."""
+    """The battery CLI owns charge limiting, with no firmware gate paths beside it."""
     module = _REPO_ROOT / "src/nucleus_macos/charge_limit.py"
     assert "bclm" not in module.read_text(encoding="utf-8")
     for path in (

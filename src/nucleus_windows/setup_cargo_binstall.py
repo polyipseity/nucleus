@@ -1,8 +1,8 @@
 """The declarative cargo-binstall package set, converged on Windows.
 
-``Invoke-CargoBinstallSetup`` becomes ``setup_cargo_binstall`` here: uninstall
-every installed crate the declared set does not name, install the declared
-crates that are missing or sit at a version other than their pin, and confirm
+``setup_cargo_binstall`` uninstalls
+every installed crate the declared set does not name, installs the declared
+crates that are missing or sit at a version other than their pin, and confirms
 each installed binary.
 
 Only packages absent from both WinGet and Scoop are declared here, following the
@@ -10,9 +10,9 @@ repository preference hierarchy. ``cargo-binstall`` and ``cargo`` must be on
 ``PATH``: Scoop's main bucket and rustup provide them. A failed step reports on
 stderr and returns, leaving the steps behind it unrun.
 
-Two of the original's quirks are kept because the declared data relies on them:
-a crate the lockfile does not pin is never installed, and a crate pinned to an
-empty version is skipped however it is installed.
+The declared data relies on two behaviors: an installed crate the lockfile does
+not pin is left alone, and a crate pinned to an empty version is skipped however
+it is installed.
 """
 
 import os
@@ -35,7 +35,7 @@ __all__ = ("setup_cargo_binstall",)
 """The command label every convergence line carries."""
 _COMMAND = "cargo-binstall-setup"
 
-"""The command label the guard lines carry, as the original spelled it."""
+"""The command label the guard lines carry."""
 _PROBE_COMMAND = "Invoke-CargoBinstallSetup"
 
 """The consolidated lockfile, relative to the repository root."""
@@ -130,8 +130,8 @@ def setup_cargo_binstall(*, repo_root: Path | None = None) -> None:
     saved_wrapper = _prime_session(cargo_bin_dir)
     # WHY try/finally: the four failure paths below return early, and a run
     # that fails must not leave the caller's RUSTC_WRAPPER pointed at a wrapper
-    # this process chose. The original saved and restored inline, so every early
-    # return leaked the mutation into the session.
+    # this process chose, since every early return would otherwise skip the
+    # restore and leak the mutation into the session.
     try:
         if not bool(shutil.which(process.executable(_CARGO_BINSTALL))):
             _emit(
@@ -185,10 +185,8 @@ def setup_cargo_binstall(*, repo_root: Path | None = None) -> None:
 def _repository_root(repo_root: Path | None) -> Path:
     """Return the absolute repository root ``repo_root`` names, or the checkout's own.
 
-    The original resolved ``$PSScriptRoot\\..\\..\\..\\..\\..``, five directories
-    above ``src/platforms/Windows/modules/setup``; the same directory is two above
-    ``src/nucleus_windows`` here. ``Resolve-Path`` normalized the result without
-    following a symlink, which ``abspath`` reproduces.
+    The checkout root sits two directories above ``src/nucleus_windows``.
+    ``abspath`` normalizes ``repo_root`` without following a symlink.
     """
     if repo_root is not None:
         return Path(os.path.abspath(repo_root))
@@ -198,9 +196,8 @@ def _repository_root(repo_root: Path | None) -> Path:
 def _cargo_binstall_pins(repo_root: Path) -> dict[str, JSON]:
     """Return the crate pins under ``cargo-binstall`` in the repository lockfile.
 
-    An absent lockfile answers no pins, as the original's ``Test-Path`` guard
-    did, and so does a lockfile without the section. A malformed lockfile raises,
-    which is what ``ConvertFrom-Json`` did under the caller's error preference.
+    An absent lockfile answers no pins, and so does a lockfile without the
+    section. A malformed lockfile raises.
     """
     lockfile_path = repo_root / _LOCKFILE
     if not lockfile_path.is_file():
@@ -216,8 +213,7 @@ def _host_desired(document: JSON, host: str) -> JSON:
     """Return the declared crate entries for ``host``, or ``None`` when there are none.
 
     A registry that is not an object, one without the ``cargo-binstall`` section,
-    and one whose section omits ``host`` all answer ``None``: the original
-    chained two member lookups whose ``$null`` result it then tested.
+    and one whose section omits ``host`` all answer ``None``.
     """
     registry = _object(document)
     if registry is None:
@@ -249,9 +245,9 @@ def _desired_packages(entries: Sequence[JSON]) -> tuple[_Package, ...]:
 def _installed_crates() -> tuple[tuple[str, str], ...]:
     """Return every crate ``cargo install --list`` reports, with its version.
 
-    Both streams contribute and the exit status is ignored, as the original's
-    ``2>&1`` merge did. A ``cargo install --list`` line reads ``name vX.Y.Z:``,
-    so the trailing colon is stripped from the version.
+    Both streams contribute and the exit status is ignored. A
+    ``cargo install --list`` line reads ``name vX.Y.Z:``, so the trailing colon is
+    stripped from the version.
     """
     completed = process.run((_CARGO, "install", "--list"), check=False)
     installed: list[tuple[str, str]] = []
@@ -283,9 +279,7 @@ def _packages_to_install(
 
     A package that is installed and pinned to a version string is reinstalled
     only when the reported version differs. A package that is installed and
-    pinned to a source and revision, or pinned to nothing at all, is left alone;
-    the original's ``$entry -is [string]`` test answered the same, so an unpinned
-    crate is never installed.
+    pinned to a source and revision, or pinned to nothing at all, is left alone.
     """
     reported = {crate.casefold() for crate, _version in installed}
     installs: list[_Package] = []
@@ -296,8 +290,8 @@ def _packages_to_install(
         pin = _pin(pins, package.crate)
         if not isinstance(pin, str) or not pin:
             continue
-        # WHY casefolded: the version comparison was PowerShell's ``-ne``, which
-        # ignores case, so a differently cased spelling is the same version.
+        # WHY casefolded: the version comparison ignores case, so a differently
+        # cased spelling is the same version.
         if _installed_version(installed, package.crate) != pin.casefold():
             installs.append(package)
     return tuple(installs)
@@ -306,8 +300,8 @@ def _packages_to_install(
 def _installed_version(installed: Sequence[tuple[str, str]], crate: str) -> str | None:
     """Return the version last reported for ``crate``, matched case-insensitively.
 
-    WHY: the original kept installed versions in a hashtable, whose keys ignore
-    case, so a repeated entry overwrote the version seen before it.
+    WHY case-insensitive: Windows crate names compare case-insensitively, so a
+    repeated entry overwrites the version seen before it.
     """
     folded = crate.casefold()
     versions = [version for name, version in installed if name.casefold() == folded]
@@ -378,7 +372,7 @@ def _pin(pins: Mapping[str, JSON], crate: str) -> JSON:
     """Return the pin ``pins`` holds for ``crate``, or ``None`` when it holds none.
 
     A crate the lockfile does not name answers ``None``, which the install test
-    reads as "already handled", exactly as the original's ``$null`` entry did.
+    reads as "already handled".
     """
     return _lookup(pins, crate)
 
@@ -386,9 +380,9 @@ def _pin(pins: Mapping[str, JSON], crate: str) -> JSON:
 def _lookup(mapping: Mapping[str, JSON], key: str) -> JSON:
     """Return the value ``mapping`` holds under ``key``, matched case-insensitively.
 
-    WHY: the original read each of these with PowerShell's member lookup and
-    hashtable index, both of which ignore case, so ``Nickel-Lang-LSP`` finds the
-    ``nickel-lang-lsp`` entry.
+    WHY case-insensitive: the lockfile and desired registry keys match
+    case-insensitively, so ``Nickel-Lang-LSP`` finds the ``nickel-lang-lsp``
+    entry.
     """
     if key in mapping:
         return mapping[key]

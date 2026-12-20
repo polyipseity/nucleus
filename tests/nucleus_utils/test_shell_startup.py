@@ -198,7 +198,7 @@ def _render_init_zsh() -> str:
     return text
 
 
-def test_scrub_removes_dead_scalar_with_old_report_and_devshell_remedy() -> None:
+def test_scrub_removes_dead_scalar_with_report_and_devshell_remedy() -> None:
     """A dead NIX_CC scalar is unset and reports the devShell remedy."""
     result = shell_startup.scrub_environment(
         {"NIX_CC": f"{_DEAD_STORE}/bin/cc"}, lambda _path: False
@@ -441,7 +441,7 @@ def test_zsh_scrub_env_prints_nothing_when_clean(
 def test_zsh_scrub_env_refuses_arguments(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Unexpected arguments print the shell verb usage."""
+    """Unexpected arguments print the `shell` verb usage."""
     assert shell.run(("zsh-scrub-env", "extra")) == 1
     assert capsys.readouterr().err == usage.SHELL
 
@@ -523,7 +523,7 @@ def test_agent_session_detects_devin_marker_file(
 def test_agent_session_refuses_wrong_argument_count(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Missing arguments print the shell verb usage."""
+    """Missing arguments print the `shell` verb usage."""
     assert shell.run(("zsh-agent-session", "ONLY_ONE")) == 1
     assert capsys.readouterr().err == usage.SHELL
 
@@ -851,7 +851,7 @@ def test_spawn_file_not_found_reports_127(
     ("name", "expected"),
     [(name, _BANNED_EXPECTED[name]) for name in _BANNED_EXPECTED],
 )
-def test_banned_wrappers_print_old_message_and_return_1(
+def test_banned_wrappers_print_their_message_and_return_1(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     name: str,
@@ -883,7 +883,7 @@ def test_unknown_wrapper_reports_error_and_returns_1(
 def test_zsh_run_command_refuses_missing_arguments(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Missing name or default path prints the shell verb usage."""
+    """Missing name or default path prints the `shell` verb usage."""
     assert shell.run(("zsh-run-command",)) == 1
     assert capsys.readouterr().err == usage.SHELL
     assert shell.run(("zsh-run-command", "python")) == 1
@@ -1098,17 +1098,17 @@ def test_zsh_hook_precmd_does_not_run_prek(
 def test_zsh_hook_refuses_bad_event_and_arguments(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Unknown events and missing arguments print the shell verb usage."""
+    """Unknown events and missing arguments print the `shell` verb usage."""
     assert shell.run(("zsh-hook", "bogus", "/tmp")) == 1
     assert capsys.readouterr().err == usage.SHELL
     assert shell.run(("zsh-hook", "chpwd")) == 1
     assert capsys.readouterr().err == usage.SHELL
 
 
-def test_shell_dispatch_routes_new_verbs(
+def test_shell_dispatch_routes_each_verb(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """shell.run forwards each new verb's arguments to its handler."""
+    """shell.run forwards each verb's arguments to its handler."""
     seen: list[tuple[str, tuple[str, ...]]] = []
 
     def record(name: str, code: int) -> object:
@@ -1146,7 +1146,7 @@ def test_shell_dispatch_routes_new_verbs(
 
 
 def test_usage_lists_all_startup_verbs() -> None:
-    """The shell usage text documents every wrapper and startup verb."""
+    """The `shell` usage text documents every wrapper and startup verb."""
     for verb in (
         "zsh-agent-session",
         "zsh-hook",
@@ -1223,7 +1223,7 @@ def test_init_zsh_renders_tokens_and_keeps_minimal_trampolines() -> None:
 
 
 def test_shell_module_exports_icloud_config_and_darwin_only_hooks() -> None:
-    """The shell module passes JSON config and keeps iCloud hooks Darwin-only."""
+    """`src/modules/shell/default.nix` exports the iCloud config as JSON and gates its hooks to Darwin."""
     text = (_REPO_ROOT / "src/modules/shell/default.nix").read_text(encoding="utf-8")
     assert "macos-install-icloud-hooks.zsh" not in text
     assert "__ICLOUD_EXCLUDED_NAMES__" not in text

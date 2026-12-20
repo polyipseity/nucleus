@@ -1,8 +1,8 @@
 """SSH Ed25519 public key to age recipient conversion for SOPS age recipients.
 
-Pure-Python equivalent of ``ssh-to-age -i``, used where the PowerShell module
-``ConvertFrom-SshEd25519PublicKeyToAgePubKey`` used to be dot-sourced. The
-accepted input, the result, and both failure messages are the original's.
+Convert an OpenSSH Ed25519 public key line to a bech32 ``age1...`` recipient.
+The input must name the ``ssh-ed25519`` key type, and a malformed line or key
+raises :class:`SshAgeError`.
 """
 
 import base64
@@ -25,7 +25,7 @@ _FIELD = 2**255 - 19
 """Ed25519 keys are 32 bytes, as is the X25519 key derived from one."""
 _KEY_LENGTH = 32
 
-"""Prefix every failure carries, naming the PowerShell command being replaced."""
+"""Prefix every failure carries, naming the command that reports it."""
 _PREFIX = "ConvertFrom-SshEd25519PublicKeyToAgePubKey"
 
 

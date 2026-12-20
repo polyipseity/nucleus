@@ -1,9 +1,8 @@
 """The ``nucleus svc`` entry point: dispatch, the usage text, and the exit code.
 
-This mirrors the parse and dispatch tail of ``scripts/svc.sh``. The two-pass
-parse is kept: global flags may precede or follow the action, and the flags a
-later parser owns (``logs``' ``-n``/``--since``/``--raw``) are left in place for
-it to read.
+The parse is two-pass: global flags may precede or follow the action, and the
+flags a later parser owns (``logs``' ``-n``/``--since``/``--raw``) are left in
+place for it to read.
 """
 
 import os
@@ -37,7 +36,7 @@ from nucleus_svc import (
 """Public API of this module."""
 __all__ = ("main",)
 
-"""The usage text, byte-identical to the text the shell entry point printed."""
+"""The usage text the command prints."""
 _USAGE = """usage: nucleus svc list|status|start|stop|restart|enable|disable|unblock|verify|endpoint|logs|log-paths|log-config|reset-health [service...] [options]
   list [service...]                 List services with status (instance ids included).
   status [service...]               Show status of specified services (all if omitted).

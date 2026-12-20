@@ -14,10 +14,10 @@ from nucleus_gc.options import Options
 """Public API of this module."""
 __all__ = ("rotate_and_expire",)
 
-"""The schema location of the logging defaults the shell read with jq."""
+"""The schema location of the logging defaults."""
 _LOGGING = ("definitions", "loggingEntry", "properties")
 
-"""The fallback each logging default carried after jq's ``//`` operator."""
+"""The fallback each logging default uses when absent or false."""
 _FALLBACKS: Mapping[str, str] = {
     "compress": "true",
     "maxFiles": "4",
@@ -135,7 +135,7 @@ def _escalate(
 
 
 def _default(schema: Path, field: str) -> str:
-    """Return the logging default for ``field``, as jq's ``//`` expression read it."""
+    """Return the logging default for ``field``, falling back when absent or false."""
     document = jsonio.read(schema)
     node: jsonio.JSON = document
     for key in (*_LOGGING, field, "default"):

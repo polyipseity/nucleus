@@ -1,19 +1,17 @@
 """The four entry points a scheduled task or service runs.
 
-Each one was a PowerShell script under ``src/platforms/Windows/modules/scripts``
-and is an entry point rather than a library: ``camilladsp_autoconfig_main``
+Each is an entry point rather than a library: ``camilladsp_autoconfig_main``
 supervises the audio processor, ``camilladsp_heartbeat_run_main`` sends the
 heartbeat's two streams to two files, ``litellm_run_main`` publishes the AI key
 set and starts the gateway, and ``replica_sync_task_action_main`` runs the daily
-sync. The files are gone, so the task action and the service image path name
-these functions through :func:`handover_arguments`.
+sync. The task action and the service image path name these functions through
+:func:`handover_arguments`.
 
-Every function keeps the original's contract: the same arguments, the same child
-processes, and the same exit status. The status matters, because these are what
-a task scheduler records, and three of the four originals ended without
-``exit $LASTEXITCODE``: the CamillaDSP supervisor answers 0 even when camilladsp
-failed, and so do both wrappers, while the replica-sync action does forward the
-sync's status.
+Each function takes its declared arguments, runs its child processes, and
+answers a documented exit status. The status matters, because these are what a
+task scheduler records: the CamillaDSP supervisor answers 0 even when
+camilladsp failed, and so do both wrappers, while the replica-sync action does
+forward the sync's status.
 
 The Windows-only side effects stay behind :func:`_enrol_in_job` and
 :func:`_publish_environment`: the job object that kills camilladsp with this
@@ -157,11 +155,9 @@ def camilladsp_heartbeat_run_main(argv: Sequence[str]) -> int:
     two files, because the house default is the ``stdout.log``/``stderr.log``
     shape and the capture setting never chooses a destination shape.
 
-    The heartbeat itself stays the ``nucleus svc`` daemon behind the handover,
-    which is the command the original wrapper dot-sourced and invoked.
+    The heartbeat itself stays the ``nucleus svc`` daemon behind the handover.
 
-    The answer is 0 whatever the heartbeat exited with, since the original's
-    last statement was the child invocation itself.
+    The answer is 0 whatever the heartbeat exited with.
     """
     if len(argv) != len(_HEARTBEAT_VALUES):
         return _wrong_argument_count(_HEARTBEAT_PROGRAM, _HEARTBEAT_VALUES)
@@ -202,8 +198,8 @@ def litellm_run_main(argv: Sequence[str]) -> int:
     an absolute child as absolute, so a full path here would match nothing.
 
     The gateway inherits this process's environment with the published values
-    folded in, which is what the original's process-scope variables reached. A
-    key file that is absent publishes nothing rather than failing. The answer is
+    folded in. A key file that is absent publishes nothing rather than failing.
+    The answer is
     0 whatever the gateway exited with.
     """
     if len(argv) != len(_LITELLM_VALUES):
@@ -235,11 +231,10 @@ def litellm_run_main(argv: Sequence[str]) -> int:
 def replica_sync_task_action_main(argv: Sequence[str]) -> int:
     """Run the daily replica sync and answer the status the sync exited with.
 
-    The action takes no arguments, so ``argv`` is ignored, as the original's
-    script block ignored the ones it was handed. ``nucleus cloud`` wins when it
-    resolves; otherwise the ported module runs directly, which is the same
+    The action takes no arguments, so ``argv`` is ignored. ``nucleus cloud`` wins
+    when it resolves; otherwise the module runs directly, which is the same
     command the wrapper resolves to. This is the one entry point that forwards
-    its child's status, because the original ended with ``exit $LASTEXITCODE``.
+    its child's status.
     """
     del argv
     arguments = (
@@ -389,8 +384,7 @@ def main(invocation: Invocation) -> int:
     """Run the entry point ``invocation.command`` names and answer its status.
 
     The handover imports this function and calls it with the command word the
-    task action passed, which is how one ``-Module`` covers every wrapper the
-    four PowerShell files used to be.
+    task action passed, so one ``-Module`` covers every entry point.
     """
     target = _ENTRY_POINTS.get(invocation.command)
     if target is None:
@@ -477,8 +471,8 @@ def _parameters(argv: Sequence[str], names: tuple[str, ...]) -> tuple[str, ...] 
 def _accepts(token: str, name: str) -> bool:
     """Return whether ``token`` binds to parameter ``name``, reporting the type it did not.
 
-    ``[int]`` was the supervisor's only typed parameter, so a value it cannot
-    parse fails the binding the way the host's type conversion did.
+    ``[int]`` is the supervisor's only typed parameter, so a value it cannot
+    parse fails the binding.
     """
     if name != _AUTOCONFIG_INTEGER_PARAMETER:
         return True
@@ -546,8 +540,8 @@ def _publish_environment(
     """Publish each present key file and the gateway settings into ``environment``.
 
     The gateway log level and the two Redis values are published first, so a key
-    file that names one of them and comes later still wins, as the original's
-    ordering produced. The Redis endpoint is the one the apply resolved, never
+    file that names one of them and comes later still wins. The Redis endpoint is
+    the one the apply resolved, never
     whatever this process happens to inherit.
     """
     # WHY: this is the secrets direct read the service needs before it starts the

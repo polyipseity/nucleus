@@ -110,7 +110,7 @@ def test_scope_is_read_when_declared(tmp_path: Path) -> None:
 
 
 def test_missing_file_is_reported(tmp_path: Path) -> None:
-    """An absent env file is the shell's hard error naming the path."""
+    """An absent env file is a hard error naming the path."""
     path = tmp_path / "absent.env"
     with pytest.raises(BootstrapError) as raised:
         versions.load(path)

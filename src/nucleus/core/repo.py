@@ -55,7 +55,11 @@ def is_checkout(path: Path) -> bool:
 
 
 def repo_root_file() -> Path:
-    """Return the system repo-root file, honouring the shell runner's override."""
+    """Return the system repo-root file.
+
+    The ``NUCLEUS_REPO_ROOT_SYSTEM_FILE`` override picks a different file when
+    it is set and non-empty.
+    """
     override = os.environ.get(REPO_ROOT_FILE_ENV)
     if bool(override):
         return Path(override)
@@ -107,9 +111,9 @@ def script_repository_root(
 ) -> Path:
     """Return the live checkout the POSIX script at ``script_dir`` belongs to.
 
-    The order is the one the shell's ``derive_repo_root`` used: the caller's
-    ``NUCLEUS_REPO_ROOT``, the system file activation records, up to three
-    parents of ``script_dir``, then ``git rev-parse`` for the working directory.
+    The order is: the caller's ``NUCLEUS_REPO_ROOT``, the system file activation
+    records, up to three parents of ``script_dir``, then ``git rev-parse`` for the
+    working directory.
     ``script_dir`` is optional because an activation body has no script of its
     own to hand in.
 
@@ -162,8 +166,8 @@ def _script_recorded_root(path: Path, *, warn: Callable[[str], None]) -> Path | 
     WHY the system file at all: sudo and su reset the environment, and activation
     materializes ``<SYSTEM root>/repo-root``, so this is the one record every
     process on the host can read. A file that cannot be read, and a value that is
-    neither absolute nor a checkout, count as absent, which is what the shell did
-    before the walk took over.
+    neither absolute nor a checkout, count as absent, leaving the ancestor walk
+    and git to resolve the checkout.
     """
     if not path.is_file():
         return None

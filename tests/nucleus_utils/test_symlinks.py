@@ -254,7 +254,7 @@ def test_seed_writable_reads_the_host_argument(
 def test_seed_writable_falls_back_to_the_environment(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """An omitted host argument reads NUCLEUS_HOST, as the shell seed did."""
+    """An omitted host argument reads NUCLEUS_HOST."""
     seen: list[tuple[Path, str, str]] = []
     monkeypatch.setenv("NUCLEUS_HOST", "NixOS")
     monkeypatch.setattr(

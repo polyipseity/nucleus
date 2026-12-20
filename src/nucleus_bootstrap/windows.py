@@ -1,9 +1,8 @@
 """The Windows bootstrap flow: winget pins, GnuPG, uv, and the apply handoff.
 
-This is the port of ``scripts/bootstrap.ps1``. The PowerShell script supplied
-the Windows install mappings, the direct GnuPG installer workaround, the uv
-tool route, the module and harness-venv setup, and the ``GITHUB_PATH``
-propagation; the order and the messages stay the script's.
+The flow covers the Windows install mappings, the direct GnuPG installer
+workaround, the uv tool route, the module and harness-venv setup, and the
+``GITHUB_PATH`` propagation.
 """
 
 import base64
@@ -80,10 +79,9 @@ _WINGET_TIMEOUT_SECONDS = 300
 
 """The elevated step that lands the payload and extends the machine ``Path``.
 
-WHY elevated: ``%ProgramFiles%`` and the machine ``Path`` are machine state, and
-this is the step the NSIS installer used to perform for itself. The script reads
-its arguments from the environment so no path has to survive a second quoting
-layer.
+WHY elevated: ``%ProgramFiles%`` and the machine ``Path`` are machine state
+that a non-elevated child cannot write. The script reads its arguments from the
+environment so no path has to survive a second quoting layer.
 """
 _GNUPG_ELEVATED_STEP = (
     "$ErrorActionPreference = 'Stop'\n"
@@ -337,7 +335,7 @@ def _provision_modules(root: Path) -> None:
     try:
         pwsh_module_removal.invoke_powershell_module_setup(repo_root=root)
     except pwsh_module_removal.PwshModuleRemovalError as error:
-        # the ported step reported each failure before raising this summary
+        # the step reported each failure before raising this summary
         raise BootstrapError(str(error), reported=True) from error
 
 
@@ -346,12 +344,10 @@ def _refresh_path() -> None:
 
     WinGet writes PATH in the registry, invisible to this and child processes
     until the terminal restarts (winget-cli#549), so bootstrap still reads the
-    registry directly. It used to *replace* the process ``PATH`` with those two
-    values, which held only for the terminal the script was written for: a
-    caller that contributes a directory outside the registry, such as GitHub
-    Actions' tool cache, lost it. The values are therefore merged in instead:
+    registry directly. The values are merged into the process ``PATH``:
     inherited entries keep their positions, and a registry entry that is not
-    already present is appended.
+    already present is appended, so a caller that contributes a directory
+    outside the registry, such as GitHub Actions' tool cache, keeps it.
     """
     completed = process.run(
         (
@@ -400,7 +396,7 @@ def _harness_python_venv(root: Path) -> Path:
             lockfile_path=root / "src" / "lockfiles" / "lockfile.json"
         )
     except HarnessPythonSetupError as error:
-        # the ported step reported the line it failed on before raising
+        # the step reported the line it failed on before raising
         raise BootstrapError(str(error), reported=True) from error
     return Path(venv.venv_scripts_dir)
 
@@ -424,7 +420,7 @@ def _export_github_path(venv: Path) -> None:
 
 
 def _hand_off(root: Path, options: Options) -> None:
-    """Run the Windows apply flow with the script's defaulted arguments."""
+    """Run the Windows apply flow with defaulted arguments."""
     arguments = list(options.passthrough)
     if "--user" not in arguments:
         arguments += ["--user", _required_environment("USERNAME")]
@@ -478,8 +474,8 @@ def _unpack_installer(installer: Path, stage: Path) -> None:
 def _install_payload(stage: Path, install_dir: Path) -> None:
     """Copy the unpacked payload into ``install_dir`` and extend the machine ``Path``.
 
-    WHY elevated: both are machine state, and the NSIS installer performed the
-    same two writes for itself through its own elevation.
+    WHY elevated: both are machine state that a non-elevated child cannot
+    write.
     """
     encoded = base64.b64encode(_GNUPG_ELEVATED_STEP.encode("utf-16-le")).decode("ascii")
     values: Mapping[str, str] = {
@@ -541,7 +537,7 @@ def _require_command(name: str, message: str) -> str:
 
 
 def _forward(completed: process.Completed) -> None:
-    """Write a child's captured streams through, as an inherited child did."""
+    """Write a child's captured streams through."""
     stream.forward_text(sys.stdout, completed.stdout)
     stream.forward_text(sys.stderr, completed.stderr)
 

@@ -66,8 +66,8 @@ in
       description = "Whether to strip control characters (ANSI escapes, \\r) from log output (runtime source: services.schema.json definitions.loggingEntry.properties).";
     };
 
-    # logging.capture is read by scripts/svc.sh, scripts/gc.sh/ps1, and the
-    # nucleus apply health check. It is not wired to unit output paths: those are
+    # logging.capture is read by nucleus svc, nucleus gc, and the nucleus apply
+    # health check. It is not wired to unit output paths: those are
     # hardcoded per module as StandardOutPath/StandardErrorPath (macOS) or
     # journald (NixOS).
     captureDefault = mkOption {

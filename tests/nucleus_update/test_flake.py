@@ -55,7 +55,7 @@ def test_help_prints_the_usage(repo: Path, capsys: pytest.CaptureFixture[str]) -
 def test_unknown_argument_reports_and_repeats_usage(
     repo: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """An unknown flag fails with the usage on stderr, as the shell did."""
+    """An unknown flag fails with the usage on stderr."""
     assert flake.run(repo, ["--nope"]) == 1
     captured = capsys.readouterr()
     assert "unsupported argument '--nope'" in captured.err

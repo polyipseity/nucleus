@@ -90,14 +90,12 @@ def vm_home(home: Path) -> Path:
 
 @pytest.fixture
 def vm_repo(tmp_path: Path) -> Path:
-    """Create a checkout carrying the VM manifest and the VM command."""
+    """Create a checkout carrying the VM manifest."""
     root = tmp_path / "manifest-repo"
     (root / "src" / "modules" / "vms").mkdir(parents=True)
     (root / "src" / "modules" / "vms" / "VMs.json").write_text(
         '{"VMs": [{"name": "one"}]}'
     )
-    root.joinpath("scripts").mkdir()
-    root.joinpath("scripts", "vm.sh").write_text("")
     return root
 
 
@@ -120,7 +118,7 @@ def test_vm_step_reports_a_missing_manifest(
 def test_vm_step_refuses_an_empty_keep_set(
     vm_home: Path, vm_repo: Path, removal: Recorder, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """An empty ``VMs`` array deletes nothing, matching the shell's guard."""
+    """An empty ``VMs`` array deletes nothing."""
     (vm_repo / "src" / "modules" / "vms" / "VMs.json").write_text('{"VMs": []}')
     assert artifacts.vm_artifacts(vm_repo, dry_run=False, data=False) == 0
     assert removal.calls == []
@@ -171,15 +169,13 @@ def test_vm_step_dry_run_passes_the_flag(
     assert recorded == [command_argv(vm_repo / "src", "vm", "gc", "--dry-run")]
 
 
-def test_vm_step_runs_the_local_removals_without_a_forwarder(
+def test_vm_step_runs_the_local_removals_and_vm_gc(
     vm_home: Path,
     vm_repo: Path,
     removal: Recorder,
     monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """An absent shell forwarder no longer skips the step after the local removals."""
-    (vm_repo / "scripts" / "vm.sh").unlink()
+    """The local removals and VM GC run with no script tree in the checkout."""
     recorded: list[tuple[str, ...]] = []
     monkeypatch.setattr(
         artifacts.runner, "forward", lambda argv: recorded.append(tuple(argv)) or 0
@@ -188,4 +184,3 @@ def test_vm_step_runs_the_local_removals_without_a_forwarder(
     names = {path.name for path in removal.paths}
     assert names == {"Packer", ".tmpbuild"}
     assert recorded == [command_argv(vm_repo / "src", "vm", "gc")]
-    assert "vm.sh not found" not in capsys.readouterr().err

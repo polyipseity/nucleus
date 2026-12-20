@@ -44,7 +44,7 @@ _PACKER_USAGE = """usage: nucleus check packer [-h|--help] [--validate-only] [<p
 
 """The usage line and description printed for ``nucleus check sh --help``."""
 _SHELL_USAGE = """usage: nucleus check sh [-h|--help] [--scoped] [<path>...]
-  Validate shell script syntax and lint quality through treefmt. With no paths, check every tracked *.sh file; with paths, check only those. --scoped with no paths checks nothing instead of the whole tree.
+  Validate shell script syntax and lint quality through treefmt on POSIX and shfmt on Windows. With no paths, check every tracked *.sh file; with paths, check only those. --scoped with no paths checks nothing instead of the whole tree.
 """
 
 """The usage line and description printed for ``nucleus check pwsh --help``."""
@@ -68,7 +68,7 @@ _USAGE_EXIT = 2
 """The exit code for a failed step."""
 _FAILURE_EXIT = 1
 
-"""The per-step deadline the shell runner uses when the environment sets none."""
+"""The per-step deadline used when the environment sets none."""
 _DEFAULT_TIMEOUT = 600
 
 
@@ -78,7 +78,7 @@ class _Options:
 
     ``scoped`` is the run's final scope: true for ``--scoped`` or a named path,
     false for ``--full`` even when paths were given. ``fail_fast`` defaults to
-    false, which is the shell runner's accumulate-every-failure policy.
+    false, which accumulates every failure rather than stopping at the first.
     ``verbose_ids`` names the step numbers whose output streams live, with
     ``("*",)`` for every step and ``()`` for none.
     """
@@ -191,8 +191,8 @@ def _parse(invocation: Invocation) -> _Options:
             raise UsageError(f"unsupported argument '{token}'")
         else:
             # WHY a path rather than a usage error: the pre-commit hook appends
-            # the changed files, and the shell runner passed its positional
-            # arguments to every step in order. A step that ignores them is
+            # the changed files, and dispatch passes its positional arguments to
+            # every step in order. A step that ignores them is
             # unaffected; step 01 narrows its formatting to the files given.
             paths.append(token)
         index += 1
@@ -213,10 +213,9 @@ def _parse(invocation: Invocation) -> _Options:
 def _parse_subcommand(invocation: Invocation) -> _Options:
     """Return the options a subcommand's own arguments name.
 
-    The subcommand word is the first token, as the shell entry point read it, so
-    a flag written before the word belongs to the pipeline's own surface. Each
-    loop stops at the first non-flag token, exactly as ``check.sh``'s subcommand
-    parsers did, and the rest are paths.
+    The subcommand word is the first token, so a flag written before the word
+    belongs to the pipeline's own surface. Each loop stops at the first non-flag
+    token, and the rest are paths.
     """
     name = invocation.args[0]
     rest = invocation.args[1:]
@@ -374,11 +373,11 @@ def _checks_directory(repo_root: Path) -> Path:
     """Return the check-step package, where a leftover numbered shell step would sit.
 
     Discovery returns the registered Python steps; this directory is what it
-    lists to refuse a ``NN-*.sh`` file nothing would run any more, so the guard
-    reads the home check-step code has now. WHY the repository root, not
-    ``__file__``: an installed command ships a frozen store snapshot of ``src``,
-    so the snapshot would be scanned while the live checkout is the tree a
-    leftover step file would land in.
+    lists to refuse a ``NN-*.sh`` file that nothing would run, so the guard
+    reads the home check-step code. WHY the repository root, not ``__file__``:
+    an installed command ships a frozen store snapshot of ``src``, so the
+    snapshot would be scanned while the live checkout is the tree a leftover
+    step file would land in.
     """
     live = repo_root / "src" / "nucleus_check" / "checks"
     if live.is_dir():

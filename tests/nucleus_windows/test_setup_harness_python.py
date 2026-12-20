@@ -1,4 +1,4 @@
-"""Pin the harness Python venv port."""
+"""Pin the harness Python venv provisioning."""
 
 import json
 import os
@@ -153,7 +153,7 @@ def test_the_venv_scripts_directory_is_prepended_to_the_session_path(
 def test_a_present_scripts_directory_is_not_added_twice(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The presence test is the case-insensitive substring ``-notlike`` performed."""
+    """The presence test is a case-insensitive substring."""
     _calls, uv = _fake_uv(monkeypatch, tmp_path)
     present = _venv_scripts(tmp_path).upper()
     monkeypatch.setenv("PATH", f"/usr/bin{os.pathsep}{present}")
@@ -207,7 +207,7 @@ def test_a_missing_pyyaml_pin_reports_and_raises(
 def test_a_blank_pyyaml_pin_reports_the_same_error(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A whitespace pin failed the original's whitespace test, so it is that error."""
+    """A whitespace pin is treated as missing."""
     path = _lockfile(tmp_path, pins="  ")
     with pytest.raises(
         setup_harness_python.HarnessPythonSetupError,
@@ -333,7 +333,7 @@ def test_a_failed_pip_install_reports_and_raises(
 
 
 def test_a_malformed_lockfile_raises(tmp_path: Path) -> None:
-    """Malformed JSON is the original ``ConvertFrom-Json`` failure, propagated."""
+    """Malformed JSON raises a ``ValueError``."""
     path = tmp_path / "lockfile.json"
     path.write_text("{", encoding="utf-8")
     with pytest.raises(ValueError):
@@ -362,7 +362,7 @@ def test_the_pin_is_the_only_distribution_requested(
 def test_a_blank_user_root_reports_the_managed_path_error(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """An empty ``-UserRoot`` was an empty ``Join-Path -Path``, which threw."""
+    """An empty user root raises the managed path error."""
     _calls, uv = _fake_uv(monkeypatch, tmp_path)
     with pytest.raises(Exception, match="because it is an empty string"):
         setup_harness_python.setup_harness_python(
@@ -373,7 +373,7 @@ def test_a_blank_user_root_reports_the_managed_path_error(
 def test_an_absent_lockfile_override_resolves_the_repository_lockfile(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """No override is the original's ``$PSScriptRoot`` walk, two directories up."""
+    """No override resolves the repository lockfile two directories up."""
     monkeypatch.delenv("NUCLEUS_REPO_ROOT", raising=False)
     expected = (
         Path(__file__).resolve().parents[2] / "src" / "lockfiles" / "lockfile.json"
@@ -384,7 +384,7 @@ def test_an_absent_lockfile_override_resolves_the_repository_lockfile(
 def test_the_repository_root_environment_variable_wins_over_the_walk(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """``NUCLEUS_REPO_ROOT`` named the checkout before the walk did."""
+    """``NUCLEUS_REPO_ROOT`` takes precedence over the packaged checkout walk."""
     monkeypatch.setenv("NUCLEUS_REPO_ROOT", str(tmp_path))
     assert setup_harness_python._lockfile(None) == (
         tmp_path / "src" / "lockfiles" / "lockfile.json"

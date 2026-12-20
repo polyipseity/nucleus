@@ -757,10 +757,10 @@ def test_the_flags_override_the_port_and_config() -> None:
     assert options.config == Path("/tmp/custom.yml")
 
 
-def test_the_retired_probe_flag_is_rejected(
+def test_an_unknown_probe_flag_is_rejected(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """The flag is gone, so an operator who runs it gets argparse's error."""
+    """An operator who passes --probe gets argparse's unrecognized-arguments error."""
     assert not hasattr(heartbeat, "probe")
     with pytest.raises(SystemExit) as raised:
         heartbeat._parse(("--probe",))
@@ -773,7 +773,7 @@ def test_the_selection_record_carries_the_decision_at_startup(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """The facts the retired flag printed live in the daemon's log instead."""
+    """The selection record is written to the daemon's log at startup."""
     config = _config(tmp_path / "config.yml")
     monkeypatch.setattr(heartbeat, "probe_default_output", lambda: "Speakers")
     monkeypatch.setattr(

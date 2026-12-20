@@ -132,7 +132,7 @@ class Reporter:
                 _write(stream, self._marked(number, line, active) + "\n")
 
     def raw(self, text: str, *, stream: TextIO | None = None) -> None:
-        """Write a child's own text unchanged, as the shell let a tool write it."""
+        """Write a child's own text unchanged, the way a tool writes it."""
         _write(sys.stdout if stream is None else stream, text)
 
     def blank(self) -> None:
@@ -279,5 +279,5 @@ def _section(line: str, paint: Palette) -> str:
 
 
 def _duration(seconds: float) -> str:
-    """Return a duration in the shell runner's ``S.mmm s`` shape."""
+    """Return a duration in the runner's ``S.mmm s`` shape."""
     return f"{seconds:.3f} s"

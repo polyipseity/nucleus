@@ -213,7 +213,7 @@ def test_camilladsp_flags_override_the_port_state_and_log(
 def test_camilladsp_rejects_an_unknown_argument(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path
 ) -> None:
-    """The shell reported an unknown flag and exited 1."""
+    """An unknown flag is reported on stderr and exits 1."""
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("USERPROFILE", str(tmp_path))
     monkeypatch.setattr(daemons.shutil, "which", lambda _name: "/bin/camilladsp")

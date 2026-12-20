@@ -1,4 +1,4 @@
-"""Pin the Windows library helpers ported from PowerShell."""
+"""Pin the Windows library helpers."""
 
 import json
 import urllib.request

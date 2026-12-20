@@ -32,8 +32,8 @@ def test_discovery_returns_the_registered_steps_in_number_order(
     assert tuple(step.name for step in steps) == ("One", "Three")
 
 
-def test_discovery_ignores_twins_and_non_step_files(tmp_path: Path) -> None:
-    """A PowerShell twin, a helper, and an unnumbered step are not step files."""
+def test_discovery_ignores_non_step_files(tmp_path: Path) -> None:
+    """A PowerShell file, a helper, and an unnumbered shell file are not step files."""
     (tmp_path / "01-step.ps1").write_text("", encoding="utf-8")
     (tmp_path / "helper-program.awk").write_text("", encoding="utf-8")
     (tmp_path / "helper.sh").write_text("", encoding="utf-8")
@@ -42,7 +42,7 @@ def test_discovery_ignores_twins_and_non_step_files(tmp_path: Path) -> None:
 
 
 def test_discovery_refuses_a_numbered_shell_step(tmp_path: Path) -> None:
-    """Nothing sources a step file any more, so one left behind is a hard error."""
+    """A numbered ``.sh`` file left behind is a hard error."""
     (tmp_path / "04-orphan.sh").write_text('register_step "x"\n', encoding="utf-8")
 
     with pytest.raises(DiscoveryError, match="04-orphan.sh") as raised:

@@ -179,7 +179,7 @@ def test_a_python_version_is_installed_before_any_tool(
 def test_an_unmanaged_tool_is_uninstalled(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """Only the declared set survives, as the shell's zap did."""
+    """Only the declared set survives; every other installed tool is uninstalled."""
     _checkout(monkeypatch, tmp_path, lockfile={"uv": {}})
     listed = ("/nix/uv", "tool", "list")
     calls = _capture(

@@ -1,12 +1,11 @@
 """Verifying that this host can decrypt every registered SOPS file.
 
-``verify-secret-decryption.sh`` ran after the materialization pass and checked
-five things in order: every managed artefact exists, every managed SSH private
-key is a key OpenSSH can parse, every managed GPG key is in the keyring, every
-SOPS file names that keyring's recipient, and every SOPS file names this host's
-personal SSH age recipient. The machine age key is a warning because bootstrap
-registers it on a later run. This module keeps that order, every message, and the
-probe that reads a private key through a sibling-free symlink.
+``verify`` runs after the materialization pass and checks five things in order:
+every managed artefact exists, every managed SSH private key is a key OpenSSH can
+parse, every managed GPG key is in the keyring, every SOPS file names that
+keyring's recipient, and every SOPS file names this host's personal SSH age
+recipient. The machine age key is a warning because bootstrap registers it on a
+later run. The probe reads a private key through a sibling-free symlink.
 
 No secret is read for its content: a probe proves the file parses, and no
 decrypted value is printed or written.
@@ -165,7 +164,7 @@ def _sops_files(document: str) -> tuple[_SopsFile, ...] | None:
 
 
 def _verify(request: _Request) -> None:
-    """Run every check in the order the shell ran them, raising on the first failure."""
+    """Run every check in order, raising on the first failure."""
     for path in (
         request.git_identity,
         request.ssh_private_key,

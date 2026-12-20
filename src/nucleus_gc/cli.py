@@ -1,8 +1,8 @@
 """The ``nucleus gc`` entry point: dispatch, the step pipeline, and the exit code.
 
-The shell entry point owned all of this. Each step lives in its own module now,
-and this one keeps the ordering, the failure summary, and the exit status that
-``nucleus gc`` callers and the two scheduled GC runs observe.
+Each step lives in its own module; this entry point keeps the ordering, the
+failure summary, and the exit status that ``nucleus gc`` callers and the two
+scheduled GC runs observe.
 """
 
 import os
@@ -32,7 +32,7 @@ from nucleus_macos import purge_preferences, services_menu
 """Public API of this module."""
 __all__ = ("main",)
 
-"""The usage text, byte-identical to the text the shell entry point printed."""
+"""The usage text this command prints."""
 _USAGE = """usage: nucleus gc [options] | --list-logs [--scope <user|system>]
   -h|--help                           Show usage.
   --list-logs                         Print known log names, one per line.
@@ -80,13 +80,13 @@ _USAGE = """usage: nucleus gc [options] | --list-logs [--scope <user|system>]
   --dry-run|--no-dry-run                    Print actions without executing (default: --no-dry-run).
 """
 
-"""The system profile a NixOS host exposes, in the order the shell checked them."""
+"""The system profile a NixOS host exposes, in checked order."""
 _SYSTEM_PROFILES = (
     Path("/nix/var/nix/profiles/system"),
     Path("/run/current-system"),
 )
 
-"""The subcommand words the shell dispatched before parsing any flag."""
+"""The subcommand words dispatched before parsing any flag."""
 _SUBCOMMANDS = frozenset(
     {
         "cleanup-nix",
@@ -368,8 +368,7 @@ def _expire_home_manager(
     if profile is None:
         console.say("no Home Manager profile found; skipping HM generation expiry")
         return 0
-    # WHY this status ends the run: the shell called the expiry body unguarded
-    # under ``set -e``, so a failing nix-env stopped it there too.
+    # WHY this status ends the run: a failing nix-env stops the pipeline.
     return nixgc.expire_generations(
         profile,
         schedule.hm_generations_keep,

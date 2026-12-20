@@ -609,8 +609,8 @@ let
     assert' (builtins.length uuids == builtins.length uniqueUuids) "All VMs must have distinct UUIDs";
 
   # Known SHA-256 identity vectors (see src/modules/vms/vm-identity.nix). The
-  # vectors pin the derivation so neither the Nix lib nor its shell twin can
-  # drift silently; a guest id change is a breaking identity change.
+  # vectors pin the derivation so neither the Nix library nor its Python
+  # counterpart can drift silently; a guest id change is a breaking identity change.
 
   # UUID derivation must match the pinned SHA-256 vectors.
 

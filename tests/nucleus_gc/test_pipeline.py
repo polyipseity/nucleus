@@ -158,7 +158,7 @@ def test_scoop_flag_reports_that_it_did_nothing(
 def test_dry_run_names_every_step_in_order(
     repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A dry run prints one line per step, in the shell's order."""
+    """A dry run prints one line per step, in execution order."""
     seen: list[bool] = []
 
     def vm_step(_root: object, *, dry_run: bool, data: bool) -> int:
@@ -353,7 +353,7 @@ def test_dispatched_pass_keeps_a_spaced_argument_whole(
 def test_home_manager_expiry_aborts_on_a_nix_env_failure(
     repo: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """A failing HM generation expiry ends the run, as it did under ``set -e``."""
+    """A failing HM generation expiry ends the run."""
     home = tmp_path / "home"
     profile = home / ".local" / "state" / "nix" / "profiles" / "home-manager"
     profile.parent.mkdir(parents=True)

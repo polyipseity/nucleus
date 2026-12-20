@@ -88,8 +88,9 @@ $args | Select-Object -Skip 1 | ForEach-Object {
 '@
   # WHY the first entry of PSModulePath: the CurrentUser install directory on
   #   non-Windows is $HOME/.local/share/powershell/Modules, and pwsh puts the PS7
-  #   user path first on the hosts this script runs on. The Windows twin resolves
-  #   the same value from the Documents folder rather than from this variable.
+  #   user path first on the hosts this script runs on. The Windows implementation
+  #   resolves the same value from the Documents folder rather than from this
+  #   variable.
   $currentUserModulePath = @($env:PSModulePath -split [IO.Path]::PathSeparator | Where-Object { $_ })[0]
   $available = @(Get-Module -ListAvailable -Name $moduleName)
   # WHY the converged copy is the pin under that path: Get-Module -ListAvailable
@@ -166,18 +167,18 @@ $args | Select-Object -Skip 1 | ForEach-Object {
 def run(argv: Sequence[str]) -> int:
     """Install ``<module>`` at ``<version>`` for the current user.
 
-    Positional contract, unchanged from the shell: ``<pwsh> <module> <version>
-    [<privilege-command>]``, where the fourth is a resolved ``sudo`` path or empty
-    and is needed only when a copy has to be removed.
+    Positional contract: ``<pwsh> <module> <version> [<privilege-command>]``,
+    where the fourth is a resolved ``sudo`` path or empty and is needed only when
+    a copy has to be removed.
 
     WHY the two skips are not failures: a host with no pwsh yet, or a lockfile
     with no pin for this module, has nothing to converge to. Each skip names
     itself, because a silent exit leaves no way to tell a skip from an entry that
     never ran.
 
-    WHY the child's status becomes the step's status: the invocation was the
-    shell's last statement, so the ``pwsh`` exit status was the script's, and
-    every caller treats a non-zero status as a failed step.
+    WHY the child's status becomes the step's status: the ``pwsh`` exit status is
+    the step's status, and every caller treats a non-zero status as a failed
+    step.
     """
     if len(argv) < 3 or not argv[0] or not argv[1]:
         console.error(_USAGE, label=_LABEL)

@@ -1,9 +1,9 @@
 """The declarative pi extension set, converged on Windows.
 
-``Invoke-PiSetup`` becomes ``setup_pi`` here: derive the installed extension set
+``setup_pi`` derives the installed extension set
 from pi's own records -- the ``packages`` array of ``~\\.pi\\agent\\settings.json``
-unioned with the dependencies of ``~\\.pi\\agent\\npm\\package.json`` -- then remove
-every extension the declared set does not name and install the declared ones
+unioned with the dependencies of ``~\\.pi\\agent\\npm\\package.json`` -- then removes
+every extension the declared set does not name and installs the declared ones
 that are missing or off their lockfile pin.
 
 Versions come from the ``pi`` section of ``src/lockfiles/lockfile.json`` and the
@@ -39,13 +39,13 @@ if sys.platform == "win32":
 """Public API of this module."""
 __all__ = ("PiSetupError", "installed_bun_executable", "setup_pi")
 
-"""The command label every convergence line carries, as the original spelled it."""
+"""The command label every convergence line carries."""
 _COMMAND = "pi"
 
 """The command label the guard lines carry."""
 _SETUP_COMMAND = "pi-setup"
 
-"""The prefix every raised message carries, as the original's terminating error did."""
+"""The prefix every raised message carries."""
 _ERROR_PREFIX = "Invoke-PiSetup"
 
 """The consolidated lockfile, relative to the repository root."""
@@ -69,7 +69,7 @@ _BUN = "bun"
 """The managed bin directory component the bun installs land in."""
 _BUN_BIN_COMPONENT = "bun"
 
-"""The files a resolved bun directory may hold, in the original's probe order."""
+"""The files a resolved bun directory may hold, in probe order."""
 _BUN_FILES = ("bun.exe", "bun.cmd", "bun")
 
 """The per-agent state directory below the user profile."""
@@ -206,11 +206,8 @@ def _repository_root(repo_root: Path | None) -> Path:
     """Return the absolute repository root ``repo_root`` names, or the checkout's own.
 
     ``NUCLEUS_REPO_ROOT`` wins over ``repo_root`` and over this module's own
-    location, as the original's environment root did. The original resolved
-    ``$PSScriptRoot\\..\\..\\..\\..\\..``, five directories above
-    ``src/platforms/Windows/modules/setup``; the same directory is two above
-    ``src/nucleus_windows`` here. ``Resolve-Path`` normalized the result without
-    following a symlink, which ``abspath`` reproduces.
+    location. The checkout root sits two directories above ``src/nucleus_windows``,
+    and ``abspath`` normalizes each path without following a symlink.
     """
     from_environment = os.environ.get("NUCLEUS_REPO_ROOT", "")
     if from_environment.strip():
@@ -233,8 +230,7 @@ def _host_desired(document: JSON, host: str) -> JSON:
     """Return the declared extension entries for ``host``, or ``None`` when there are none.
 
     A registry that is not an object, one without the ``pi`` section, and one
-    whose section omits ``host`` all answer ``None``: the original chained two
-    member lookups whose ``$null`` result it then tested.
+    whose section omits ``host`` all answer ``None``.
     """
     registry = _object(document)
     if registry is None:
@@ -264,10 +260,9 @@ def _installed_state(
 ) -> tuple[tuple[str, ...], Mapping[str, JSON]]:
     """Return the installed extension names and the versions npm recorded for them.
 
-    A record that is absent contributes nothing, as the original's ``Test-Path``
-    guards did, and a record that cannot be parsed is a hard error. Duplicates
-    are collapsed so a package is neither installed nor removed twice, and a
-    blank spec names no package at all.
+    A record that is absent contributes nothing, and a record that cannot be
+    parsed is a hard error. Duplicates are collapsed so a package is neither
+    installed nor removed twice, and a blank spec names no package at all.
     """
     names: list[str] = []
     versions: dict[str, JSON] = {}
@@ -315,16 +310,16 @@ def _strip_version(spec: str) -> str:
     strips an ``@`` not preceded by a path separator, so a scoped name keeps its
     leading ``@`` while ``@scope/name@1.2.3`` becomes ``@scope/name``. A blank
     spec never reaches this, and a spec that is only a version marker answers
-    empty, as the original's two substitutions did.
+    empty.
     """
     return _VERSION_SUFFIX.sub("", _NPM_PREFIX.sub("", spec))
 
 
 def _unique(names: Iterable[str]) -> tuple[str, ...]:
-    """Return ``names`` deduplicated and sorted the way ``Sort-Object -Unique`` did.
+    """Return ``names`` deduplicated and sorted case-insensitively.
 
-    WHY casefolded: PowerShell's sort and its duplicate collapse both ignore
-    case, so two spellings of one name collapse into the first seen.
+    WHY casefolded: sorting and duplicate collapse ignore case, so two spellings
+    of one name collapse into the first seen.
     """
     seen: dict[str, str] = {}
     for name in names:
@@ -348,9 +343,8 @@ def _packages_to_install(
 ) -> tuple[str, ...]:
     """Return the declared extensions that are missing or off their pin.
 
-    A declared extension that is installed but unpinned is left alone, since the
-    original tested its pin's truthiness before comparing versions, so a package
-    the lockfile does not pin is never reinstalled.
+    A declared extension that is installed but unpinned is left alone, so a
+    package the lockfile does not pin is never reinstalled.
     """
     present = {name.casefold() for name in installed}
     installs: list[str] = []
@@ -362,8 +356,8 @@ def _packages_to_install(
         if not isinstance(pin, str) or not pin:
             continue
         version = _lookup(versions, package)
-        # WHY casefolded: the version comparison was PowerShell's ``-ne``, which
-        # ignores case, so a differently cased spelling is the same version.
+        # WHY casefolded: the version comparison ignores case, so a differently
+        # cased spelling is the same version.
         if not isinstance(version, str) or version.casefold() != pin.casefold():
             installs.append(package)
     return tuple(installs)
@@ -406,8 +400,7 @@ def _require_bun() -> None:
 def _extend_path(directory: str) -> None:
     """Append ``directory`` to this session's ``PATH``, unless it is already there.
 
-    The presence test is the case-insensitive substring test the original's
-    ``-notlike`` performed.
+    The presence test is a case-insensitive substring test.
     """
     current = os.environ.get(_PATH, "")
     if directory.casefold() not in current.casefold():
@@ -462,7 +455,7 @@ def _expand_environment_variables(entry: str) -> str:
 
     A persisted ``PATH`` entry may carry such a reference, which a literal path
     probe would read as a directory name. A variable the environment does not
-    define stays as written, as ``ExpandEnvironmentVariables`` left it.
+    define stays as written.
     """
 
     def replace(matched: re.Match[str]) -> str:
@@ -473,10 +466,10 @@ def _expand_environment_variables(entry: str) -> str:
 
 
 def _profile() -> Path:
-    """Return the invoking user's profile directory, which ``$HOME`` named.
+    """Return the invoking user's profile directory.
 
-    WHY: the original read ``$HOME``, which a non-PowerShell Windows process
-    leaves unset, so ``USERPROFILE`` names the same profile there.
+    WHY: a Windows process can leave ``HOME`` unset, so ``USERPROFILE`` names the
+    same profile there.
     """
     if sys.platform == "win32" and not bool(os.environ.get("HOME")):
         return Path(os.environ.get("USERPROFILE", ""))
@@ -486,9 +479,8 @@ def _profile() -> Path:
 def _lookup[T](mapping: Mapping[str, T], key: str) -> T | None:
     """Return the value ``mapping`` holds under ``key``, matched case-insensitively.
 
-    WHY: the original read the lockfile, its settings, and its own hashtables with
-    PowerShell's member lookup and index, both of which ignore case, so a
-    differently cased spelling finds the same entry.
+    WHY case-insensitive: the lockfile, settings, and tables keyed by name match
+    case-insensitively, so a differently cased spelling finds the same entry.
     """
     if key in mapping:
         return mapping[key]
@@ -511,7 +503,7 @@ def _object(value: JSON) -> dict[str, JSON] | None:
 
 
 def _fail(command: str, message: str) -> NoReturn:
-    """Report ``message`` on stderr under ``command`` and raise the original's error."""
+    """Report ``message`` on stderr under ``command`` and raise it, prefixed."""
     _emit(command, message, Level.ERROR)
     raise PiSetupError(f"{_ERROR_PREFIX}: {message}")
 

@@ -1,9 +1,8 @@
 """The POSIX bootstrap flow: Nix first, then the pinned dependencies.
 
-This is the port of ``scripts/bootstrap.sh``. The order is the script's order:
-the macOS synthetic mount, the official Nix installer when Nix is absent, the
-two profile additions, the PATH verification, the PowerShell modules, and the
-optional ``--apply`` handoff. Every child runs through
+The flow order: the macOS synthetic mount, the official Nix installer when Nix
+is absent, the two profile additions, the PATH verification, the PowerShell
+modules, and the optional ``--apply`` handoff. Every child runs through
 :func:`nucleus.core.process.run`, never a shell string.
 """
 
@@ -88,7 +87,7 @@ def run(
 
 
 def load_environment(pinned: versions.Versions) -> None:
-    """Export every pin, as the shell's ``set -a`` did, and name the installer pins.
+    """Export every pin and name the installer pins.
 
     The pins reach the installer child through the environment, so a missing
     checksum or URL is a hard error before anything downloads.
@@ -108,9 +107,8 @@ def run_nix(
 ) -> process.Completed:
     """Run ``nix`` with the quiet flags and the merged configuration.
 
-    ``forward`` writes the child's streams through, as the shell did when it
-    left them inherited; a probe such as ``profile list`` turns it off so its
-    output stays captured.
+    ``forward`` writes the child's streams through; a probe such as ``profile
+    list`` turns it off so its output stays captured.
     """
     argv: list[str] = ["nix"]
     if os.environ.get("NUCLEUS_VERBOSE", "false") == "false":
@@ -162,7 +160,7 @@ def install_nix_if_missing(pinned: versions.Versions) -> None:
 
     The digest is verified unless the file still carries its development
     placeholder. ``curl`` is the only downloader a stock machine is expected
-    to have, matching the shell.
+    to have.
     """
     if shutil.which("nix") is not None:
         return
@@ -258,9 +256,8 @@ def provision_pwsh_modules(root: Path) -> None:
         # nothing to install never needs a privilege command.
         if not privilege:
             privilege = _privilege_command("install the pinned PowerShell modules")
-        # WHY in process: the shell helper this step named is gone, and the verb
-        # it became sits in this checkout beside the bootstrap, so a second
-        # interpreter would add a spawn and a PATH probe for nothing.
+        # WHY in process: the verb sits in this checkout beside the bootstrap,
+        # so a second interpreter would add a spawn and a PATH probe for nothing.
         status = pwsh_module.run((pwsh, name, version, privilege))
         if status != 0:
             raise BootstrapError("", status, reported=True)
@@ -279,9 +276,9 @@ def _install_profile(root: Path, attribute: str, installing: str, present: str) 
 def _profile_has_attribute(listed: str, attribute: str) -> bool:
     """Return whether a ``nix profile list`` entry names ``attribute`` exactly.
 
-    WHY the entry and not the text: the shell grepped the whole listing, so an
-    installed ``bootstrap-deps-extra`` read as ``bootstrap-deps`` present and
-    the add it needed was skipped.
+    WHY the entry and not the text: matching the text would read an installed
+    ``bootstrap-deps-extra`` as ``bootstrap-deps`` present and skip the add it
+    needed.
     """
     for line in listed.splitlines():
         for field in line.partition(":")[2].split():
@@ -332,7 +329,7 @@ def _privilege_command(purpose: str) -> str:
 
 
 def _hand_off(root: Path, options: Options) -> None:
-    """Build the apply argv the script built and run the apply flow."""
+    """Build the apply argv and run the apply flow."""
     console.say("Running apply flow via src#nucleus -- apply...")
     arguments: list[str] = []
     if not options.ai_sync:
@@ -346,7 +343,7 @@ def _hand_off(root: Path, options: Options) -> None:
 
 
 def _activate_nix_profile() -> None:
-    """Prepend the installed profile's bin, as sourcing its profile script did."""
+    """Prepend the installed profile's bin when its profile script exists."""
     home = Path.home()
     profile = home / ".nix-profile"
     if (profile / "etc" / "profile.d" / "nix.sh").is_file():
@@ -358,7 +355,7 @@ def _activate_nix_profile() -> None:
 
 
 def _add_profile_to_path() -> None:
-    """Add ``$HOME/.nix-profile/bin`` when it is absent, as ``verify_bootstrap_deps`` did."""
+    """Add ``$HOME/.nix-profile/bin`` when it is absent."""
     profile = Path.home() / ".nix-profile" / "bin"
     entry = str(profile)
     entries = os.environ.get("PATH", "").split(os.pathsep)

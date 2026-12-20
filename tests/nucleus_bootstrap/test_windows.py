@@ -671,10 +671,10 @@ def test_forward_replaces_output_a_cp1252_console_cannot_carry(
     assert buffer.getvalue() == b"Pester 5.7.1 ?\n?\n"
 
 
-def test_harness_venv_returns_the_ported_setup_scripts_directory(
+def test_harness_venv_returns_the_setup_scripts_directory(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The venv comes back from the ported setup, run against the checkout's lockfile."""
+    """The venv comes back from the setup, run against the checkout's lockfile."""
     calls: list[dict[str, object]] = []
     venv = HarnessPythonVenv(
         venv_python="C:/root/envs/harness-python/Scripts/python.exe",
@@ -696,7 +696,7 @@ def test_harness_venv_turns_a_failed_setup_into_a_bootstrap_error(
     """A setup that reports and raises ends the run instead of returning a path."""
 
     def fail(**options: object) -> HarnessPythonVenv:
-        """Raise the error the ported setup raises after it reports."""
+        """Raise the error the setup raises after it reports."""
         raise HarnessPythonSetupError("lockfile not found")
 
     monkeypatch.setattr(windows, "setup_harness_python", fail)

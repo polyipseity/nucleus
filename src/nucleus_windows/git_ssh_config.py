@@ -1,9 +1,9 @@
 """Per-user Git and SSH config: links, identity keys, and the managed SSH block.
 
-``Sync-GitAndSshConfig.ps1`` symlinked each managed profile's ``.gitconfig`` and
-``.git/config/ignore`` into the repo, wrote the identity keys to the file that
-``[include]`` names (never to the symlinked config, which is read-only source), and
-spliced one managed ``Host github.com`` block into ``~/.ssh/config``.
+The step symlinks each managed profile's ``.gitconfig`` and ``.git/config/ignore``
+into the repo, writes the identity keys to the file that ``[include]`` names (never
+to the symlinked config, which is read-only source), and splices one managed
+``Host github.com`` block into ``~/.ssh/config``.
 
 That splice is the part with real reasoning, so it is pure here: a section runs
 from its ``Host`` line to the next ``Host`` directive, and blank lines belong to

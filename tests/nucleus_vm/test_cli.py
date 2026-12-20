@@ -17,7 +17,7 @@ def _run(*arguments: str) -> int:
     return cli.main(Invocation("vm", arguments, frozenset(), {}))
 
 
-def test_help_prints_the_shell_text_and_exits_zero(
+def test_help_prints_the_usage_text_and_exits_zero(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """``--help`` prints the 66-line contract, on stdout alone."""
@@ -33,7 +33,7 @@ def test_help_prints_the_shell_text_and_exits_zero(
 def test_unsupported_argument_reports_it_and_repeats_the_usage(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """The shell paired its error line with ``usage >&2``."""
+    """An unsupported argument writes an error line followed by the usage."""
     assert _run("--nope") == 1
     captured = capsys.readouterr()
     assert captured.err == ("vm: error: unsupported argument '--nope'\n" + usage.TEXT)
@@ -53,7 +53,7 @@ def test_missing_action_names_every_action(
 def test_invalid_windows_iso_source_is_refused_before_any_dispatch(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """The source is validated once, with the shell's message and no usage."""
+    """The source is validated once, naming the invalid value without the usage."""
     assert _run("--windows-iso-source", "floppy", "list") == 1
     assert capsys.readouterr().err == (
         "vm: error: invalid --windows-iso-source value: floppy; "
@@ -83,7 +83,7 @@ def test_flag_after_the_action_is_folded_in_and_an_unknown_one_warns(
     assert captured.out.startswith("NAME")
 
 
-def test_repo_root_after_the_action_is_a_positional_like_the_shell(
+def test_repo_root_after_the_action_is_a_positional(
     capsys: pytest.CaptureFixture[str], tree: Tree, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Only leading flags take values; after the action the value is positional."""

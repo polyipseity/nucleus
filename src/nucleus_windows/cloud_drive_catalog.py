@@ -1,16 +1,15 @@
 """The cloud mounts and replicas: mount directories plus one generated task.
 
-``Sync-CloudDriveCatalog.ps1`` created each enabled mount's local directory and
-wrote a per-mount wrapper script that a scheduled task runs at logon. The wrapper
-is generated because the task runs as the logged-in user, so the rclone config
-password must arrive through a user-readable environment variable rather than a
-secret file.
+Each enabled mount gets its local directory and a per-mount wrapper script that
+a scheduled task runs at logon. The wrapper is generated because the task runs
+as the logged-in user, so the rclone config password must arrive through a
+user-readable environment variable rather than a secret file.
 
-What ports here is the wrapper and its argument literal, which encode real
-reasoning: the rclone directory is prepended at run time because the task runs
-``pwsh -NoProfile`` and cannot rely on the registry PATH, every value is escaped
-because each lands inside a single-quoted literal, and the extras travel as an
-array literal so a value with spaces stays one element.
+The wrapper and its argument literal encode real reasoning: the rclone directory
+is prepended at run time because the task runs ``pwsh -NoProfile`` and cannot
+rely on the registry PATH, every value is escaped because each lands inside a
+single-quoted literal, and the extras travel as an array literal so a value with
+spaces stays one element.
 """
 
 import sys
@@ -29,7 +28,7 @@ __all__ = ("Mount", "Replica", "catalog", "converge", "wrapper")
 """The command every reported line carries."""
 _LABEL = "cloud-drives"
 
-"""The base rclone flags every mount receives, verbatim from the pre-rewrite pair."""
+"""The base rclone flags every mount receives."""
 _BASE_ARGUMENTS: tuple[str, ...] = (
     "--vfs-cache-mode",
     "full",
@@ -239,8 +238,8 @@ def wrapper(
     ``runner`` is the checkout's Python handover helper, and ``repo_root`` its
     checkout: the mount loop itself is ``nucleus_svc``, so the wrapper only
     binds the environment and the positional contract. ``password_file`` is
-    emitted only when it exists, which is how the original avoided exporting an
-    empty password into the task's environment.
+    emitted only when the caller supplies one, which keeps an empty password out
+    of the task's environment.
     """
     package = (
         "daemon",
@@ -418,9 +417,9 @@ def _register(
 def _task_script(task_name: str, wrapper_path: Path) -> str:
     """Return the program that registers one mount's logon task.
 
-    The settings are the original's: restart on failure is defence in depth for a
-    dead wrapper process, bounded so a broken install cannot restart forever, and
-    an unlimited execution time so the supervisor loop is never killed.
+    The settings keep restart on failure as defence in depth for a dead wrapper
+    process, bounded so a broken install cannot restart forever, and an unlimited
+    execution time so the supervisor loop is never killed.
     """
     user = 'if ($env:USERDOMAIN) { "$env:USERDOMAIN\\$env:USERNAME" } else { $env:USERNAME }'
     action = (

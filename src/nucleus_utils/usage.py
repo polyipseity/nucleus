@@ -135,8 +135,7 @@ Verbs:
 """Agent tree help: the four convergence steps and the tree each one owns."""
 AGENTS = """usage: nucleus utils agents <verb> [args...]
 
-Converge the shared ~/.agents tree and the pinned superpowers plugin, as the four
-scripts under src/scripts/agents/ did.
+Converge the shared ~/.agents tree and the pinned superpowers plugin.
 
 Verbs:
   sync-config <repo-root> <user>
@@ -162,19 +161,19 @@ Harness bridge and guard verbs.
 Verbs:
   send-notification <harness> <event> [text]
               Normalize a harness lifecycle event into a Hermes notification.
-              Dispatches to src/scripts/notify/harness/send-notification.sh.
+              Runs in process.
 
   decide-call <harness>
               Read a harness hook payload on stdin and print a decision document.
-              Dispatches to src/scripts/notify/harness/decide-call.sh.
+              Runs in process.
 
   request-approval <harness> <tool> <summary> [timeout-seconds]
               Request an approval decision and print one typed JSON document.
-              Dispatches to src/scripts/notify/harness/request-approval.sh.
+              Runs in process.
 
   continue-turn <harness>
               End a harness turn: notify and inject one queued remote prompt.
-              Dispatches to src/scripts/notify/harness/continue-turn.sh.
+              Runs in process.
 
   report-sandbox <harness> [--format <text|claude|cursor|check>] [--session-id <id>]
               Detect the current sandbox state, compare it with the recorded
@@ -241,13 +240,12 @@ Arguments:
               Name the line's command, overriding the label the script sets in
               NUCLEUS_OUTPUT_LABEL. Every unlabelled call uses that variable, and
               a call with neither is refused rather than printed under a guess.
-              Only a leading pair is an option, as the shell read its -l pair;
-              a later --label is a word of the message.
+              Only a leading pair is an option; a later --label is a word of the
+              message.
 
   <message>...
               The words of one line, joined with single spaces. Each extra
-              argument is another word of the same line, never an extra line,
-              because the shell joined \"$*\" into one message.
+              argument is another word of the same line, never an extra line.
 
   -h|--help  Show usage.
 """
@@ -322,9 +320,7 @@ Arguments:
 """App config and data-directory help: every verb and its arguments."""
 CONFIGS = """usage: nucleus utils configs <verb> [args...]
 
-Activation-side app config merges and data-directory provisioning. Each verb
-replaces one script under src/scripts/configs/ and keeps that script's name, so
-an activation log line still names the step that ran.
+Activation-side app config merges and data-directory provisioning.
 
 Verbs:
   converge-toolchain-links <link-dir> <targets-json>
@@ -372,7 +368,7 @@ Verbs:
 
 Arguments:
   Managed settings arrive as JSON or INI text, and paths are resolved here, so
-  no caller passes a jq, awk, or python3 binary any more.
+  no caller passes a jq, awk, or python3 binary.
 
   -h|--help  Show usage.
 """

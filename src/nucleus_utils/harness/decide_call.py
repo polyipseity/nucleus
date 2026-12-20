@@ -515,8 +515,7 @@ def _repository_root() -> Path | None:
 def _report_sandbox(harness: str, payload: str) -> None:
     """Record the sandbox state this turn saw, best effort.
 
-    Recording must never change the filter decision, so the outcome is ignored and
-    the payload is delivered on stdin the way the shell piped it.
+    Recording must never change the filter decision, so the outcome is ignored.
     """
     if not harness:
         return

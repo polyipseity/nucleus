@@ -159,7 +159,7 @@ def test_restore_refuses_newer_live_state_and_force_overrides(
 
 
 def test_windows_manual_names_the_one_restore_implementation() -> None:
-    """Windows documents the Python restore verb and carries no PowerShell twin."""
+    """Windows documents the Python restore verb and has no PowerShell restore script."""
     manual = (REPO_ROOT / "src/hosts/Windows/MANUAL.md").read_text(encoding="utf-8")
     owner = _OWNER.read_text(encoding="utf-8")
     assert "nucleus utils hermes-restore" in manual, (
@@ -167,7 +167,7 @@ def test_windows_manual_names_the_one_restore_implementation() -> None:
     )
     assert "def run_restore" in owner, "the restore verb has no implementation"
     assert not (REPO_ROOT / "src/scripts/agents/hermes-restore.ps1").exists(), (
-        "a PowerShell restore twin survived the port"
+        "a PowerShell restore script duplicates the restore verb"
     )
 
 

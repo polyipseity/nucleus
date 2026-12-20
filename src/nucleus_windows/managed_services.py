@@ -1,7 +1,7 @@
 """Clearing and repairing enable gates for registry-managed Windows services.
 
-This is the Python form of ``Enable-ManagedServiceSet.ps1``. The enable pass runs
-before DSC and sets the registry's enable state without starting anything. The
+The enable pass runs before DSC and sets the registry's enable state without
+starting anything. The
 repair pass runs after DSC and the service ``Sync-*`` steps and acts only on
 targets the enable pass cleared that are still not loaded. Both passes resolve
 instances through :mod:`nucleus_svc.service_instance`, so a prefix-match
@@ -182,8 +182,8 @@ def _rows(registry_path: Path, host_key: str, caller: str) -> tuple[_Row, ...]:
 
 def _document(registry_path: Path) -> Mapping[str, JSON]:
     """Read the registry document; a document that is not an object filters to nothing."""
-    # WHY: the original enumerated `$RegistryRaw.Keys`, and PowerShell enumerates
-    # `$null` zero times, so a non-object registry produced no entries at all.
+    # WHY: only an object carries entries, so any other document produces no
+    # entries at all.
     document = _object(jsonio.read(registry_path))
     return document if document is not None else dict[str, JSON]()
 
@@ -214,7 +214,7 @@ def _host_service_entries(
             continue
 
         # WHY: an absent display name falls back to the registry key, while one
-        # present but null keeps the empty string `[string]$null` produced.
+        # present but null keeps the empty string.
         entries[key] = _Entry(
             display_name=(
                 _text(entry.get("displayName")) if "displayName" in entry else key
@@ -425,9 +425,8 @@ def _not_loaded(message: str) -> bool:
     """Report whether a supervisor probe error says the target does not exist.
 
     Only a clear not-found error means not loaded; access denied or a transient
-    probe failure must reach the caller as an error. The original also accepted
-    the ``ObjectNotFound`` error category, which a child process cannot report
-    separately from its message, so the message pattern carries both cases.
+    probe failure must reach the caller as an error. A child process reports
+    not-found only in its message, so the message pattern carries both cases.
     """
     return _NOT_LOADED.search(message) is not None
 
@@ -450,7 +449,7 @@ def _quote(value: str) -> str:
 
 
 def _text(value: JSON) -> str:
-    """Return ``value`` as the string PowerShell's ``[string]`` cast produced."""
+    """Return ``value`` as a string, empty for ``None``."""
     if value is None:
         return ""
     return value if isinstance(value, str) else str(value)

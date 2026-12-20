@@ -55,8 +55,7 @@ def discover() -> Paths:
     """Return the checkout files the installers read.
 
     WHY an unreachable checkout is not an error: activation on a host with no
-    recorded checkout still installs what the caller asked for, unpinned, which
-    is what ``derive_repo_root`` failing under ``|| true`` left the shell to do.
+    recorded checkout still installs what the caller asked for, unpinned.
     """
     try:
         root = repo.repository_root()
@@ -78,9 +77,8 @@ def _existing(path: Path) -> Path | None:
 def read(path: Path | None) -> JSON | None:
     """Return the JSON document at ``path``, or ``None`` when it carries no pin.
 
-    WHY a malformed lockfile reads as absent: ``jq`` failing against it left the
-    shell's pin empty and the package installed unpinned, which still converges
-    the package, so the same fallback is kept here on purpose.
+    WHY a malformed lockfile reads as absent: an unparsed lockfile carries no
+    pin, and installing the package unpinned still converges it.
     """
     if path is None:
         return None

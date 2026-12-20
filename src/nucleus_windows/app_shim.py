@@ -13,8 +13,8 @@ files in the directory stay untouched.
 
 Every filesystem effect and the interpreter lookup are parameters, so the tests
 converge a temporary tree on any host. The shim text is written and compared
-with newline translation off, because the original compared the exact CRLF text
-``Set-Content`` wrote and would otherwise rewrite the shim on every apply.
+with newline translation off, because the shim carries exact CRLF text and would
+otherwise be rewritten on every apply.
 """
 
 import os
@@ -32,7 +32,7 @@ from nucleus_windows import managed_paths
 """Public API of this module."""
 __all__ = ("converge",)
 
-"""The command name every reported line carries, as the original's label did."""
+"""The command name every reported line carries."""
 _COMMAND = "nucleus-apps"
 
 """The manifest that lists the app binaries, below the checkout."""
@@ -59,7 +59,7 @@ _PACKAGE_ENTRY = Path("src", "nucleus", "__init__.py")
 """The first line every shim carries."""
 _SHIM_HEADER = "@echo off"
 
-"""The line terminator the original wrote, CRLF on every host."""
+"""The line terminator the shim uses, CRLF on every host."""
 _NEWLINE = "\r\n"
 
 
@@ -118,9 +118,8 @@ def _list_shims(shim_dir: Path) -> tuple[Path, ...]:
 
     WHY a case-folded match instead of a glob: PowerShell's ``-Filter`` ignores
     case, and a POSIX test host's glob does not.
-    WHY a directory that cannot be listed answers nothing: the original swept
-    with ``-ErrorAction SilentlyContinue``, so a listing failure removed no shim
-    instead of ending the sweep.
+    WHY a directory that cannot be listed answers nothing: a listing failure
+    removes no shim instead of ending the sweep.
     """
     prefix, suffix = _SWEEP_FOLDED
     try:
@@ -155,9 +154,8 @@ def converge(
     ``environ`` supplies the profile the harness interpreter resolves below and
     defaults to this process's environment.
 
-    A failure is reported at warning level rather than raised: the original
-    wrapped its whole body in one ``catch`` that warned, so a refused
-    convergence left the apply that called it running, and the paths already
+    A failure is reported at warning level rather than raised, so a refused
+    convergence leaves the apply that called it running, and the paths already
     changed are still answered.
     """
     effects = _Effects(
@@ -274,9 +272,8 @@ def _removed(owned: bool, shim_dir: Path, effects: _Effects) -> list[Path]:
 def _sweep(shim_dir: Path, effects: _Effects) -> list[Path]:
     """Remove every other owned-looking shim, leaving the kept ``nucleus.cmd``.
 
-    WHY the case folding: the original matched owned shim names with
-    ``-match``, which ignores case, so a shim differing only in case is still
-    swept.
+    WHY the case folding: owned shim names match case-insensitively, so a shim
+    differing only in case is still swept.
     """
     kept = f"{_APP}{_SUFFIX}".casefold()
     removed: list[Path] = []
@@ -292,9 +289,8 @@ def _sweep(shim_dir: Path, effects: _Effects) -> list[Path]:
 def _report(level: Level | None, message: str) -> None:
     """Write one console line for ``message`` under this module's label.
 
-    The original wrapped each message in ``[$label]`` on top of the prefix its
-    output helper added; every ported twin here reports its label once, as the
-    command name, so this does the same.
+    Each message reports its label once, as the command name, with no
+    additional ``[$label]`` prefix.
     """
     output.emit(
         _COMMAND,

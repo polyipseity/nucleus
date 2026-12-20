@@ -1,10 +1,9 @@
 """``setup``: making this host's disks, bundles, and domains exist.
 
-The shell split this by hypervisor (``vm_setup_tart``, ``vm_setup_utm``,
-``vm_setup_libvirt``, ``vm_setup_windows_qemu``) and ran the fitting one per VM.
-Each branch asks the same three questions -- is the type image usable, does the
-data disk exist and match its marker, does the bundle or domain reference it --
-so the answers live here once and only the hypervisor-specific tail differs.
+Each hypervisor has its own setup branch, and the fitting one runs per VM. Each
+branch asks the same three questions -- is the type image usable, does the data
+disk exist and match its marker, does the bundle or domain reference it -- so
+the answers live here once and only the hypervisor-specific tail differs.
 """
 
 import platform

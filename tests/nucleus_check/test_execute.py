@@ -73,7 +73,7 @@ def _fixture(root: Path) -> None:
     _write(root, "vendor/run.sh")
 
 
-def test_prepare_builds_the_four_lists_the_shell_lists_held(
+def test_prepare_builds_the_four_lists(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """Each list keeps its name match, its vendor rule, and its sort."""
@@ -95,7 +95,7 @@ def test_prepare_builds_the_four_lists_the_shell_lists_held(
 def test_prepare_drops_the_paths_git_ignores(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """The gitignore filter removes a matching path, as the shell filter did."""
+    """The gitignore filter removes a matching path."""
     _fixture(tmp_path)
     _git(monkeypatch, ignored=("./src/modules/one.nix", "src/data/one.json"))
 
@@ -261,7 +261,7 @@ def test_a_python_step_that_fails_replays_nothing(
     assert captured.err == ""
 
 
-def test_a_python_step_that_overruns_its_deadline_fails_with_the_shell_message(
+def test_a_python_step_that_overruns_its_deadline_fails(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """An in-process body cannot be killed, so the deadline is checked on return."""

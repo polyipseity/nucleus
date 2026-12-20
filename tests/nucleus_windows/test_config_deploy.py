@@ -1,4 +1,4 @@
-"""Pin the four deployment helpers ported from ``ConfigHelpers.ps1``."""
+"""Pin the four deployment helpers in :mod:`nucleus_windows.config_deploy`."""
 
 import json
 import stat
@@ -57,7 +57,7 @@ def test_a_writable_symlink_replaces_an_existing_directory(tmp_path: Path) -> No
 def test_a_writable_symlink_without_a_source_is_an_error_naming_it(
     tmp_path: Path,
 ) -> None:
-    """A missing source is a hard error, as it was in PowerShell."""
+    """A missing source is a hard error."""
     repo = _repo(tmp_path)
     with pytest.raises(ConfigDeployError) as raised:
         deploy_writable_symlink(
@@ -80,7 +80,7 @@ def test_a_directory_is_not_a_source(tmp_path: Path) -> None:
 
 
 def test_a_read_only_deployment_copies_and_locks_the_target(tmp_path: Path) -> None:
-    """The copy carries the read-only mode the attribute expressed."""
+    """A read-only deployment copies the file and clears its write bit."""
     repo = _repo(tmp_path)
     target = tmp_path / "target" / "app.toml"
     result = deploy_read_only("app", repo, "configs/app/app.toml", target)
@@ -131,7 +131,7 @@ def test_a_read_only_deployment_rewrites_a_locked_target(tmp_path: Path) -> None
 def test_a_read_only_deployment_without_a_source_is_an_error_naming_it(
     tmp_path: Path,
 ) -> None:
-    """A missing source is a hard error, as it was in PowerShell."""
+    """A missing source is a hard error."""
     repo = _repo(tmp_path)
     with pytest.raises(ConfigDeployError) as raised:
         deploy_read_only("app", repo, "configs/app/missing.toml", tmp_path / "target")
@@ -227,7 +227,7 @@ def test_a_json_merge_of_a_non_object_target_is_an_error(tmp_path: Path) -> None
 
 
 def test_a_json_merge_of_a_malformed_target_raises(tmp_path: Path) -> None:
-    """``ConvertFrom-Json`` failing is a raise, so ``json.loads`` failing is too."""
+    """Malformed JSON raises ``json.JSONDecodeError``."""
     target = tmp_path / "app.json"
     target.write_text("{not json", encoding="utf-8")
     with pytest.raises(json.JSONDecodeError):
@@ -259,7 +259,7 @@ def test_an_ini_merge_appends_the_section_when_it_is_absent(tmp_path: Path) -> N
     )
 
 
-def test_an_ini_merge_renders_booleans_and_nulls_as_the_original_did(
+def test_an_ini_merge_renders_booleans_and_nulls(
     tmp_path: Path,
 ) -> None:
     """``true``/``false`` and an empty value, not Python's ``True``/``None``."""

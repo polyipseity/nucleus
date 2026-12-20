@@ -1,4 +1,4 @@
-"""Shared helpers for the ported macOS activation steps.
+"""Shared helpers for the macOS activation steps.
 
 Every step lives in its own module and exposes ``run(argv) -> int``. Nix calls
 the package with ``python -m nucleus_macos <module>``, so this file owns the
@@ -123,8 +123,7 @@ def asuser(
 
     ``switch_user`` adds the ``sudo -H -u`` hop, for a command that must read the
     user's home and defaults rather than root's. A caller that only needs the
-    session's window-server connection leaves it off, exactly as the shell steps
-    did.
+    session's window-server connection leaves it off.
     """
     prefix = (LAUNCHCTL, "asuser", user.uid)
     if not switch_user:

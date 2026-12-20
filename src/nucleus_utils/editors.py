@@ -1,16 +1,15 @@
 """``editors``: converging an editor's managed config onto the live checkout.
 
-``symlink-vscode-config.sh`` ran after ``linkGeneration`` for the stable and the
-insiders channel. It resolved each overlay source with the shared user-config
-resolver, linked the files and directories, and merge-copied
-``chatLanguageModels.json`` so per-machine entries survive activation. This
-module keeps that order, the Copilot memories alias, and the merge rule.
+``sync-vscode`` runs for the stable and insiders channel, resolving each overlay
+source with the shared user-config resolver, linking the files and directories,
+keeping the Copilot memories alias, and merge-copying ``chatLanguageModels.json``
+so per-machine entries survive activation.
 
-``symlink-cursor-config.sh`` bridged ``~/.cursor/`` onto the shared ``~/.agents/``
-tree and onto the per-user ``cursor`` overlay, then linked the IDE
-``settings.json`` into the Cursor User directory. Three link classes run in that
-order: the shared bridges, the overlay entries the bridges do not own, and the
-IDE settings file that the overlay owns but ``~/.cursor`` must not receive.
+``sync-cursor`` bridges ``~/.cursor/`` onto the shared ``~/.agents/`` tree and
+onto the per-user ``cursor`` overlay, then links the IDE ``settings.json`` into
+the Cursor User directory. Three link classes run in that order: the shared
+bridges, the overlay entries the bridges do not own, and the IDE settings file
+that the overlay owns but ``~/.cursor`` must not receive.
 
 WHY the chatLanguageModels copy: VS Code adds per-machine Ollama entries to that
 file, so a symlink would hide them. The merge refreshes every repo entry by name
@@ -285,7 +284,7 @@ def _values(args: Sequence[str], options: Sequence[str]) -> dict[str, str] | Non
 
 
 def _sync(request: _Request) -> None:
-    """Resolve every source once, then converge both channels in the shell's order."""
+    """Resolve every source once, then converge both channels in order."""
     root = repo.live_root(request.repo_root)
     settings = _file(request.user, _VSCODE, "settings.json", root)
     mcp = _file(request.user, _VSCODE, "mcp.json", root)
@@ -532,8 +531,8 @@ def _merged(existing: JSON, incoming: JSON) -> list[JSON]:
     """Return ``existing`` with every ``incoming`` entry set by name.
 
     An entry the file already has is replaced in place, so its position is kept;
-    an entry it lacks is appended. This is the ``jq`` reduce the shell ran,
-    including its treatment of a row that carries no name.
+    an entry it lacks is appended. Entries match by name, and a row without a
+    string name matches as ``None``.
 
     Raises:
         _MergeError: When either document is not a JSON array.
@@ -552,7 +551,7 @@ def _merged(existing: JSON, incoming: JSON) -> list[JSON]:
 
 
 def _name(item: JSON) -> str | None:
-    """Return the ``name`` an entry carries, or ``None`` as ``jq`` reads it."""
+    """Return the ``name`` an entry carries, or ``None`` when it has no string name."""
     if not isinstance(item, Mapping):
         return None
     value = cast("Mapping[str, JSON]", item).get("name")
@@ -637,8 +636,7 @@ def _converge_extension_dir(label: str, source: Path, directory: Path) -> None:
 def _source_extensions(source: Path) -> tuple[Path, ...]:
     """Return the store's extension directories, skipping dotfile entries.
 
-    WHY the filter: the shell globbed ``*/`` and ``*``, whose leading word never
-    matches a dotfile, so a dot entry in the store was never linked or pruned.
+    WHY the filter: a dotfile entry in the store is never linked or pruned.
     """
     if not source.is_dir():
         return ()
@@ -654,8 +652,8 @@ def _source_extensions(source: Path) -> tuple[Path, ...]:
 def _unmanaged_entries(directory: Path, source: Path) -> tuple[Path, ...]:
     """Return the directory's entries the store does not declare.
 
-    A broken store symlink is absent to ``exists``, which is how the shell's
-    ``-e`` test read it, so its target is pruned here too.
+    A broken store symlink is absent to ``exists``, so its target is pruned here
+    too.
     """
     return tuple(
         sorted(

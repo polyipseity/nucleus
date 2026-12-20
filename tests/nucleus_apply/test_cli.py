@@ -76,10 +76,10 @@ def test_help_text_is_the_module_constant(capsys: pytest.CaptureFixture[str]) ->
     assert capsys.readouterr().out == cli._USAGE
 
 
-def test_unknown_flag_reports_the_shell_message(
+def test_unknown_flag_reports_an_error(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """An unsupported argument reports the same line and status the shell did."""
+    """An unsupported argument reports one error line and exit status 1."""
     assert cli.main(_invocation("--nope")) == 1
     assert capsys.readouterr().err == "apply: error: unsupported argument '--nope'\n"
 
@@ -114,7 +114,7 @@ def fixture_empty_history(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Pa
 def test_status_prints_the_no_history_line(
     empty_history: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """An empty history prints exactly the shell's line."""
+    """An empty history prints the no-history line."""
     assert cli.main(_invocation("status")) == 0
     assert capsys.readouterr().out == "No apply history yet.\n"
 
@@ -145,7 +145,7 @@ def test_status_history_selects_the_newest_records(
 def test_status_history_zero_prints_the_no_history_line(
     empty_history: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """``--history 0`` selects no records and prints the shell's no-history line."""
+    """``--history 0`` selects no records and prints the no-history line."""
     history.record("failure", "rebuild", Path("/nonexistent"), "MacBook", "admin")
     assert cli.main(_invocation("status", "--history", "0")) == 0
     assert capsys.readouterr().out == "No apply history yet.\n"
@@ -351,7 +351,7 @@ def test_an_escaping_error_is_recorded_as_a_failure(empty_history: Path) -> None
         ),
     ),
 )
-def test_subcommand_refusals_report_the_shell_message(
+def test_subcommand_refusals_report_an_error(
     args: tuple[str, ...],
     message: str,
     empty_history: Path,

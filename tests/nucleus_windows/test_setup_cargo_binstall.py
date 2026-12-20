@@ -1,4 +1,4 @@
-"""Pin the cargo-binstall crate set convergence port."""
+"""Pin the cargo-binstall crate set convergence."""
 
 import json
 import os
@@ -14,7 +14,7 @@ from nucleus_windows.managed_paths import managed_bin_dir
 """Public API of this test module (empty)."""
 __all__ = ()
 
-"""The converged host's line, which the original ended with an em dash and a suffix."""
+"""The converged host's line."""
 _CONVERGED = "cargo-binstall-setup: all managed packages already converged — skipping\n"
 
 """The host key every test's desired registry declares its list under."""
@@ -312,7 +312,7 @@ def test_an_off_pin_crate_is_reinstalled(
 def test_a_version_differing_only_in_case_is_the_same_pin(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The original compared with ``-ne``, which ignores case."""
+    """A version that differs only in case is the same version."""
     _home(tmp_path, monkeypatch)
     calls = _fake_children(
         monkeypatch, listed=_CONVERGED_LIST.replace("v1.18.0", "v1.18.0-RC.1")
@@ -327,7 +327,7 @@ def test_a_version_differing_only_in_case_is_the_same_pin(
 def test_an_empty_pin_installs_the_bare_crate(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """An empty version pin installs the crate unnamed, as the original's test did."""
+    """An empty version pin installs the crate unnamed."""
     _home(tmp_path, monkeypatch)
     _bin_dir().joinpath("cargo-cache.exe").touch()
     calls = _fake_children(
@@ -346,7 +346,7 @@ def test_an_empty_pin_installs_the_bare_crate(
 def test_an_installed_unpinned_crate_is_left_alone(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The quirk is kept: an installed crate the lockfile does not pin is skipped."""
+    """An installed crate the lockfile does not pin is skipped."""
     _home(tmp_path, monkeypatch)
     calls = _fake_children(monkeypatch)
     setup_cargo_binstall.setup_cargo_binstall(
@@ -547,7 +547,7 @@ def test_a_session_without_sccache_keeps_no_wrapper(
 def test_an_already_present_cargo_bin_dir_is_not_appended_again(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The original only appended when the directory was not already on PATH."""
+    """A directory already on PATH is not appended again."""
     _home(tmp_path, monkeypatch)
     cargo_bin_dir = managed_bin_dir("cargo", os.environ)
     monkeypatch.setenv("PATH", f"/usr/bin{os.pathsep}{cargo_bin_dir}")

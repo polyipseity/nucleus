@@ -1,12 +1,12 @@
 # NixOS/vms.nix - KVM/libvirt virtual machine infrastructure for the NixOS host.
 # Guests are declared in src/modules/vms/VMs.json and provisioned by
-# scripts/vm.sh (`nucleus vm setup`).  Disk images live under
+# `nucleus vm setup`.  Disk images live under
 # ~/virtual machines/{data,src}/ in QCOW2, which copies to UTM (macOS) and QEMU
 # (Windows) without conversion; the tree is local-only and excluded from cloud
 # sync.  VirtioFS (virtiofsd) shares ~/dev with Linux guests, mounted at
 # /home/<user>/dev inside the VM.  Domain XML is generated at Nix evaluation
 # time and installed to /var/lib/nucleus/vms/<name>-domain.xml (the nucleus
-# SYSTEM root) so vm.sh can call virsh define without inlining the XML.
+# SYSTEM root) so provisioning can call `virsh define` without inlining the XML.
 {
   lib,
   pkgs,
@@ -214,7 +214,7 @@ in
     virtiofsd
   ];
 
-  # Install the domain XML so vm.sh can call `virsh define` on it.
+  # Install the domain XML so provisioning can call `virsh define` on it.
   # environment.etc always nests under /etc, so a system activation script writes
   # to the SYSTEM root (mode 0444, readable by all).
   # Source: https://mynixos.com/nixpkgs/option/system.activationScripts

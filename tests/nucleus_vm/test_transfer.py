@@ -296,7 +296,7 @@ def test_an_absent_data_disk_is_recreated(
     created: list[tuple[str, ...]] = []
 
     def fake_create(path: pathlib.Path, backing: pathlib.Path) -> None:
-        """Record the overlay creation and leave the file the shell created."""
+        """Record the overlay creation and write the overlay file."""
         created.append((str(path), str(backing)))
         path.write_text("overlay", encoding="utf-8")
 

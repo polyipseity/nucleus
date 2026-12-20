@@ -1,7 +1,7 @@
 """The waits ``nucleus svc`` needs while a supervisor settles.
 
 One module owns the call so a suite can replace it and no test spends the
-polling budget the shell spent.
+polling budget.
 """
 
 import time

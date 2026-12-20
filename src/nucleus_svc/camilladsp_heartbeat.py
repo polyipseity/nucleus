@@ -1,17 +1,17 @@
 """camilladsp heartbeat: resident playback-device binding loop for CamillaDSP.
 
-This is the only component that pushes the config. It replaces the former bash
-loop, its device-selection library, and the Windows PowerShell twin. One process
-holds the websocket connection and reads the default output device in-process,
-so a tick spawns nothing: the bash loop forked about sixteen times per tick, and
-every `SwitchAudioSource` spawn cost a TCC attribution through coreaudiod.
+This is the only component that pushes the config, and it serves every host,
+including the Windows counterpart. One process holds the websocket connection
+and reads the default output device in-process, so a tick spawns nothing: a
+fork-per-probe loop would spawn about sixteen processes per tick, and every
+`SwitchAudioSource` spawn would cost a TCC attribution through coreaudiod.
 
 Per host behaviour:
 
-- macOS reads CoreAudio through ctypes, so `SwitchAudioSource` and
-  `system_profiler` leave the closure entirely.
+- macOS reads CoreAudio through ctypes, so this host never spawns
+  `SwitchAudioSource` or `system_profiler`.
 - Windows reads WASAPI through ctypes, so the endpoint list and the friendly
-  name come from the same in-process call the retired managed interop made.
+  name come from the same in-process call.
 - Linux reads `aplay -l`, because there is no in-process equivalent without a
   new dependency, and those hosts have no TCC cost. The NixOS config is
   `type: Alsa`, so an ALSA identifier is the only candidate CamillaDSP can
@@ -412,7 +412,7 @@ def _macos_list_available(capture_device: str) -> list[str] | None:
         name = _read_cfstring(device_id, _SEL_NAME)
         if bool(name) and name != capture_device:
             names.append(name)
-    # Locale-independent ordering, matching the previous bash implementation.
+    # Locale-independent ordering.
     return sorted(names, key=lambda value: value.encode("utf-8"))
 
 
@@ -421,8 +421,7 @@ def _macos_list_available(capture_device: str) -> list[str] | None:
 # WASAPI is a COM surface, and its endpoint objects are IUnknown-only
 # interfaces, so the vtable has to be declared in order: reflection cannot see
 # IMMDevice's members, and a wrong slip in the order reads nothing without
-# failing. These declarations are the retired managed interop's reviewed
-# spelling of the same interfaces.
+# failing. These declarations spell the same interfaces.
 #
 # WHY the backend is unexercised off Windows: a render endpoint needs a live
 # audio service and a real device. Only the heartbeat reads it, on every tick it
@@ -729,8 +728,7 @@ def _windows_list_available(capture_device: str) -> list[str] | None:
 
 def _run(command: list[str]) -> str | None:
     """Run one backend probe, or None when the tool is absent."""
-    # The shell version guarded on `command -v`, so a missing tool is an absent
-    # backend rather than a per-tick warning.
+    # A missing tool is an absent backend rather than a per-tick warning.
     if shutil.which(command[0]) is None:
         return None
     try:
@@ -813,7 +811,7 @@ def _linux_list_available(capture_device: str) -> list[str] | None:
         for card_id, device in devices
         if _alsa_name(card_id, device) != capture_device
     ]
-    # Locale-independent ordering, matching the previous bash implementation.
+    # Locale-independent ordering.
     return sorted(candidates, key=lambda value: value.encode("utf-8"))
 
 
@@ -1112,7 +1110,7 @@ def target_playback_device(config_file: Path) -> str:
 def needs_push(
     state: str, live_device: str, target_device: str, config_changed: bool
 ) -> bool:
-    """Pure skip decision, mirroring the previous bash implementation.
+    """Pure skip decision.
 
     A null target is skipped while Running, because the resolver falls back to
     the first available device and a null device is never actually pushed.

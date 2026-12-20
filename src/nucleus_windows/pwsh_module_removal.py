@@ -1,7 +1,6 @@
 """Converging the PowerShell modules a lockfile pins, and removing what shadows them.
 
-These are all five functions of
-``src/platforms/Windows/modules/setup/Invoke-PowerShellModuleSetup.ps1``:
+The module provides five functions:
 :func:`invoke_powershell_module_setup` reads the ``psgallery`` section of
 ``lockfile.json`` and converges each module, and the four removal helpers resolve
 the per-user module directory PowerShellGet writes a pin to, make an image-owned
@@ -53,7 +52,7 @@ __all__ = (
     "invoke_powershell_module_setup",
 )
 
-"""The command label every reported line carries, as the original's command name did."""
+"""The command label every reported line carries."""
 _COMMAND = "Invoke-PowerShellModuleSetup"
 
 """The lockfile holding the ``psgallery`` pins, relative to the repository root."""
@@ -86,7 +85,7 @@ $ErrorActionPreference = 'Stop'
 if (Get-Module -Name __NAME__) { Remove-Module -Name __NAME__ -Force }
 """
 
-"""The newline the original joined and separated its failure report with, CRLF on Windows."""
+"""The newline that joins and separates the failure report, CRLF on Windows."""
 _NEWLINE = "\r\n"
 
 """The leaf directory Windows PowerShell 5.1 uses below the Documents folder."""
@@ -189,8 +188,8 @@ def enable_module_tree_removal(path: Path) -> None:
     if sys.platform != "win32":
         return
 
-    # WHY this principal: it is the account doing the delete. The original built
-    # it by interpolation, so an unset variable leaves the leading backslash.
+    # WHY this principal: it is the account doing the delete, and interpolation
+    # leaves the leading backslash when a variable is unset.
     principal = f"{os.environ.get('USERDOMAIN', '')}\\{os.environ.get('USERNAME', '')}"
 
     # WHY /A: hand ownership to the Administrators group, which an elevated
@@ -306,8 +305,8 @@ def get_module_removal_diagnosis(path: Path, failure: str) -> str:
             with Path(blocking_file).open("r+b"):
                 pass
         # WHY this order: the sharing-violation catch is the ``OSError`` base, and
-        # Python, unlike the original, makes the missing-file, missing-directory,
-        # and refused-write errors subclasses of it, so each is named first.
+        # Python makes the missing-file, missing-directory, and refused-write
+        # errors subclasses of it, so each is named first.
         except FileNotFoundError:
             handle_finding = (
                 "the file the error named is no longer there, so the delete "
@@ -356,9 +355,8 @@ def invoke_powershell_module_setup(
     install is additive, since PowerShell modules are shared with non-nucleus
     workflows.
 
-    ``module_path`` overrides the resolved per-user module directory, as the
-    original's ``-CurrentUserModulePath`` did, so a test never reads or writes
-    the host's own modules. ``repo_root`` locates ``src/lockfiles/lockfile.json``,
+    ``module_path`` overrides the resolved per-user module directory, so a test
+    never reads or writes the host's own modules. ``repo_root`` locates ``src/lockfiles/lockfile.json``,
     which otherwise resolves from the checkout this module ships in.
 
     After the install the pin is verified under the per-user module path, so an
@@ -419,9 +417,9 @@ def invoke_powershell_module_setup(
                 base = Path(copy.base)
                 if not base.exists():
                     continue
-                # WHY the try: one copy the host refuses used to end the module at
-                # the first stubborn tree, so the copies behind it stayed and the
-                # pin was never installed. Recording and moving on keeps the rest
+                # WHY the try: one copy the host refuses must not end the module at
+                # the first stubborn tree, so the copies behind it still run and
+                # the pin is still installed. Recording and moving on keeps the rest
                 # of the sweep and the install reachable.
                 try:
                     # WHY both steps only outside the per-user path: a copy there
@@ -470,9 +468,8 @@ def invoke_powershell_module_setup(
                 "__VERSION__", _quote(required_version)
             )
         )
-        # WHY raised rather than recorded: the original passed -ErrorAction Stop,
-        # so a failed install ended the function instead of joining the sweep's
-        # collected failures.
+        # WHY raised rather than recorded: a failed install ends the function
+        # instead of joining the sweep's collected failures.
         if not installed_child.ok:
             raise process.CommandFailed(installed_child)
 
@@ -519,10 +516,8 @@ def invoke_powershell_module_setup(
 def _repository_root(repo_root: Path | None) -> Path:
     """Return the absolute repository root ``repo_root`` names, or the checkout's own.
 
-    The original resolved ``$PSScriptRoot\\..\\..\\..\\..\\..``, five directories
-    above ``src/platforms/Windows/modules/setup``; the same directory is two above
-    ``src/nucleus_windows`` here. ``Resolve-Path`` normalized the result without
-    following a symlink, which ``abspath`` reproduces.
+    The checkout root sits two directories above ``src/nucleus_windows``, and
+    ``abspath`` normalizes the result without following a symlink.
     """
     if repo_root is not None:
         return Path(os.path.abspath(repo_root))
@@ -585,11 +580,10 @@ def _powershell(script: str) -> process.Completed:
 
 
 def _version(text: str) -> tuple[int, ...]:
-    """Return ``text`` as the numeric parts a ``[Version]`` comparison reads.
+    """Return ``text`` as the numeric parts for a version comparison.
 
-    A part that is not a run of digits ends the parse, as ``[Version]`` has at
-    most four numeric fields, and a comparison of the resulting tuple orders the
-    parts exactly as it did: a missing build is lower than an explicit zero.
+    A part that is not a run of digits ends the parse, and the comparison of the
+    resulting tuple orders a missing build lower than an explicit zero.
     """
     parts: list[int] = []
     for part in text.strip().split("."):
@@ -600,12 +594,12 @@ def _version(text: str) -> tuple[int, ...]:
 
 
 def _under(base: str, module_path: str) -> bool:
-    """Return whether ``base`` begins with ``module_path``, as ``-like "$path*"`` asked.
+    """Return whether ``base`` begins with ``module_path``.
 
-    WHY a prefix rather than a parent test: the original appended ``*`` to the
-    module path with no trailing separator, so a sibling directory whose name
-    merely starts with that path matched too, and a comparison that resolved
-    parents would call the same copy a target on one host and not another.
+    WHY a prefix rather than a parent test: a module path with no trailing
+    separator can match a sibling directory whose name merely starts with it,
+    and a comparison that resolved parents would call the same copy a target on
+    one host and not another.
     """
     return base.casefold().startswith(module_path.casefold())
 
@@ -632,10 +626,10 @@ def _attributes_text(mode: int) -> str:
 def _documents_folder() -> str:
     """Return the running account's Documents folder, or ``""`` when it has none.
 
-    WHY: the shell resolves the folder, so a redirected or OneDrive-backed
+    WHY: the Windows shell resolves the folder, so a redirected or OneDrive-backed
     profile is answered the way PowerShellGet answers it, and a locked-down or
-    headless profile answers an empty string the way the original's ``catch``
-    did. The call is a shell API only Windows has, so this path is unexercised
+    headless profile answers an empty string. The call is a shell API only
+    Windows has, so this path is unexercised
     off Windows.
     """
     if sys.platform != "win32":
@@ -653,17 +647,16 @@ def _power_shell_edition() -> str:
     """Return the running PowerShell session's ``PSEdition``, or ``""``.
 
     WHY: the edition is a property of the PowerShell session that ran
-    ``$PSVersionTable``, and this process has no session to ask. The original
-    tolerated an empty value the way it tolerates an empty Documents folder, so
-    an unresolved edition selects the PowerShell 7 leaf, which is the session the
-    Windows apply runs under; a caller that knows the edition -- a 5.1 run, say
-    -- passes it in instead.
+    ``$PSVersionTable``, and this process has no session to ask. An empty value
+    selects the PowerShell 7 leaf, which is the session the Windows apply runs
+    under; a caller that knows the edition -- a 5.1 run, say -- passes it in
+    instead.
     """
     return ""
 
 
 def _emit(message: str, level: Level | None) -> None:
-    """Write one console line for the command the original reported under."""
+    """Write one console line under the command label."""
     output.emit(
         _COMMAND,
         message,

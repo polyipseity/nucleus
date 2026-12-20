@@ -7,12 +7,10 @@ the suppression audit reads its pattern table from this module, and the first
 scans activation script lines rule by rule.
 
 The section titles, the findings, and the pass lines are the check's public
-output. Two patterns read as something other than their author meant:
-``esac\\b`` is ``esac`` plus a backspace, and the delimiter group ends in a
-``^`` that is not an anchor. The scanner keeps that behavior, because widening
-either blind spot would surface bare commands the step has never reported.
-Those blind spots are pinned by the tests, so widening the scan is a deliberate
-change with a visible cost rather than an accident.
+output. The scanner matches an unquoted heredoc delimiter only when whitespace
+follows it, and a multi-line ``case`` opens a region the scan never leaves. The
+tests pin those blind spots, so widening either one is a deliberate change with
+a visible cost rather than an accident.
 """
 
 import re
@@ -106,11 +104,11 @@ _POSIX_DEFINITION = re.compile(r"\s*([A-Za-z_][A-Za-z0-9_]*)\s*\(\)")
 """A ``function`` keyword definition."""
 _KEYWORD_DEFINITION = re.compile(r"\s*function\s+([A-Za-z_][A-Za-z0-9_]*)")
 
-"""A heredoc opener whose delimiter is followed by more text on its line.
+"""A heredoc opener whose unquoted delimiter is followed by whitespace.
 
-The delimiter group ends in ``^``, which awk reads as an ordinary character, so
-``cat <<EOF`` and ``cat <<'EOF'`` open no heredoc and their bodies are scanned
-as shell. The scan keeps that behavior.
+The delimiter must be an identifier followed by whitespace, so ``cat <<EOF`` and
+``cat <<'EOF'`` open no heredoc and their bodies are scanned as shell. The scan
+keeps that behavior.
 """
 _HEREDOC_START = re.compile(r"(?:^|[^<])<<-?\s*([A-Za-z_][A-Za-z0-9_]*)(?=\s)")
 
@@ -528,10 +526,9 @@ def _shell_violations(
         if opener and _EMBEDDED_MARKER.search(line):
             embedded_close = opener
             continue
-        # WHY: a multi-line `case` opens a region the scan never leaves,
-        #   because its terminator is `esac\b` and awk reads `\b` as a
-        #   backspace. Closing the region would report bare commands the step
-        #   has never reported.
+        # WHY: a multi-line `case` opens a region the scan never leaves.
+        #   Closing the region would report bare commands the tests pin as
+        #   absent.
         if _CASE_OPEN.match(line):
             if _CASE_INLINE_END.search(line) is None:
                 case_region = True

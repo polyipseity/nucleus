@@ -1,11 +1,10 @@
 """The evidence bundle an operator collects after a failed apply.
 
-``collect-apply-failure.sh`` existed because the standing rule is that a failed
-``nucleus apply`` is read, never rerun: its output is never filtered or truncated,
-and the last activation step in it is the place to look. This step therefore
-preserves evidence rather than formatting it, and it lands in one file, the
-``<output-file>`` the operator names, because that file is what gets attached to a
-report. Nothing is deleted, moved, or repaired.
+The standing rule is that a failed ``nucleus apply`` is read, never rerun: its
+output is never filtered or truncated, and the last activation step in it is the
+place to look. This step therefore preserves evidence rather than formatting it,
+and it lands in one file, the ``<output-file>`` the operator names, because that
+file is what gets attached to a report. Nothing is deleted, moved, or repaired.
 
 What it collects, in the order the sections appear:
 
@@ -68,13 +67,12 @@ _CACHE = Path(".cache", "nix")
 
 """The query that names a cached evaluation's derivation.
 
-The shell ran this through the ``sqlite3`` binary. Python carries SQLite in its
-standard library, so the binary and the "sqlite3 unavailable" branch are both gone,
-and the same query reads the same file read-only.
+SQLite is read through Python's standard library, and this query reads the
+database read-only.
 """
 _DERIVER_QUERY = "SELECT drvPath FROM Attributes LIMIT 1;"
 
-"""The process listing the shell captured."""
+"""The process listing the report captures."""
 _PROCESS_LISTING = ("ps", "-axo", "pid=,etime=,time=,command=")
 
 """The usage line a caller mistake repeats on stderr."""
@@ -111,8 +109,8 @@ def run(arguments: Sequence[str]) -> int:
     """Collect the evidence bundle ``arguments`` names and return its exit code.
 
     ``-h``/``--help`` prints the usage and exits 0. A missing report path is a
-    caller mistake and exits 2, which is the status the shell's own usage line
-    reported, so a caller's retry wrapper can tell it apart from a failed collect.
+    caller mistake and exits 2, so a caller's retry wrapper can tell it apart
+    from a failed collect.
     """
     if arguments and arguments[0] in ("-h", "--help"):
         sys.stdout.write(_USAGE)

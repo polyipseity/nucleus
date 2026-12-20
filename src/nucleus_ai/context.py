@@ -39,10 +39,10 @@ SERVICES = "src/modules/services.json"
 """The endpoint the registry's default binding documents."""
 DEFAULT_OLLAMA_HOST = "127.0.0.1:11434"
 
-"""The readiness wait the shell defaulted to, in seconds."""
+"""The default readiness wait, in seconds."""
 DEFAULT_SYNC_TIMEOUT = "60"
 
-"""The readiness poll interval the shell defaulted to, in seconds."""
+"""The default readiness poll interval, in seconds."""
 DEFAULT_SYNC_POLL = "2"
 
 
@@ -85,7 +85,7 @@ def paths() -> Paths:
 
 
 def environment(settings: Paths) -> Environment:
-    """Return the environment knobs the shell read once at the top of the script."""
+    """Return the environment knobs one run reads."""
     timeout_text = os.environ.get("NUCLEUS_AI_SYNC_TIMEOUT", DEFAULT_SYNC_TIMEOUT)
     poll_text = os.environ.get("NUCLEUS_AI_SYNC_POLL", DEFAULT_SYNC_POLL)
     return Environment(

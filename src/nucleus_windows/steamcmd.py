@@ -100,11 +100,10 @@ def _rimsort_settings(
     base = _object(jsonio.read(base_path))
     # WHY `<Host>.<config>.<ext>`: the Nix side resolves the host overlay by that
     # shape (``mkUserOverlay.selectSource``), and it is the shape the repository
-    # ships; the original asked for ``rimsort.<Host>.json``, which never existed.
+    # ships.
     #
-    # WHY the tolerance: the original probed with ``Test-Path`` and kept the base
-    # settings when the overlay was absent, so a host with no overlay still
-    # converges instead of stopping the apply.
+    # WHY the tolerance: keeping the base settings when the overlay is absent
+    # means a host with no overlay still converges instead of stopping the apply.
     try:
         overlay_path = user_overlay.resolve_user_config_first_level_entry(
             username, "rimsort", f"{host_key}.rimsort.json", repo_root

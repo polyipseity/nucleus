@@ -4,9 +4,8 @@
 # reproduces the same identity and pack/unpack keeps it. Changing a guest id is a
 # breaking identity change.
 #
-# The same derivation exists in shell (vm_mk_uuid/vm_mk_mac_address in
-# src/nucleus_vm/identity.py); tests pin both
-# twins against the vectors here.
+# The derivation also lives in src/nucleus_vm/identity.py; tests pin both
+# copies against the vectors here.
 let
   # 8-4-4-4-12 UUID from a SHA-256 hex digest.
   uuidFromDigest =

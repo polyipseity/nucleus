@@ -122,7 +122,7 @@ def test_unknown_subcommand_prints_the_usage(
 def test_argument_errors_exit_one(
     capsys: pytest.CaptureFixture[str], args: list[str], message: str
 ) -> None:
-    """Each refusal keeps the shell's wording and exit status."""
+    """Each refusal prints its message and exits 1."""
     assert _invoke(args) == 1
     captured = capsys.readouterr()
     assert captured.out == ""

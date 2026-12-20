@@ -1,4 +1,4 @@
-"""Pin the pi extension convergence port."""
+"""Pin the pi extension convergence."""
 
 import json
 import os
@@ -389,7 +389,7 @@ def test_a_bare_spec_and_a_blank_entry_are_read_the_same_way(
 def test_a_single_package_string_is_one_spec(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A ``packages`` value that is one string names one package, as ``@()`` read it."""
+    """A ``packages`` value that is one string names one package."""
     home = _home(tmp_path, monkeypatch)
     _settings(home, "npm:pi-extmgr@0.4.2")
     calls = _fake_children(monkeypatch)
@@ -400,7 +400,7 @@ def test_a_single_package_string_is_one_spec(
 def test_a_duplicated_extension_is_converged_once(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The union of both records collapses duplicates, as ``Sort-Object -Unique`` did."""
+    """The union of both records collapses duplicate entries."""
     home = _home(tmp_path, monkeypatch)
     _settings(home, ["npm:pi-goal-x@0.35.4", "npm:pi-goal-x@0.35.4"])
     _install_record(home, {**_CONVERGED, "pi-goal-x": "0.35.4"})
@@ -476,7 +476,7 @@ def test_an_off_pin_extension_is_reinstalled(
 def test_a_version_differing_only_in_case_is_the_same_pin(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The original compared with ``-ne``, which ignores case."""
+    """A version that differs only in case is the same pin."""
     home = _home(tmp_path, monkeypatch)
     _settings(home, [])
     _install_record(home, {"@scope/pi-plan-mode": "0.63.3", "pi-memory": "0.4.2-RC.1"})
@@ -490,7 +490,7 @@ def test_a_version_differing_only_in_case_is_the_same_pin(
 def test_an_installed_unpinned_extension_is_left_alone(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The quirk is kept: an installed extension the lockfile does not pin is skipped."""
+    """An installed extension the lockfile does not pin is skipped."""
     home = _home(tmp_path, monkeypatch)
     _settings(home, [])
     _install_record(home, _CONVERGED)
@@ -549,7 +549,7 @@ def test_the_session_path_gains_bun_and_the_managed_bin_dir(
 def test_an_already_present_directory_is_not_appended_again(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The original only appended when the directory was not already on PATH."""
+    """A directory already on PATH is not appended again."""
     home = _home(tmp_path, monkeypatch)
     managed = managed_bin_dir("bun", os.environ)
     bun_dir = str(Path("/bun/bin"))
@@ -565,7 +565,7 @@ def test_an_already_present_directory_is_not_appended_again(
 def test_the_environment_repository_root_wins(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A staged copy still reads the live checkout's registry, as the original did."""
+    """A staged copy still reads the live checkout's registry."""
     home = _home(tmp_path, monkeypatch)
     _settings(home, [])
     _install_record(home, _CONVERGED)
@@ -592,7 +592,7 @@ def test_an_absent_record_installs_the_declared_set(
 def test_the_hook_actions_are_ordered_removals_then_installs(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Every removal runs before every install, as the original's two loops did."""
+    """Every removal runs before every install."""
     home = _home(tmp_path, monkeypatch)
     _settings(home, ["npm:pi-goal-x@0.35.4"])
     calls = _fake_children(monkeypatch)

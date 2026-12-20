@@ -28,9 +28,6 @@ _GLOB_SPEC = """
 src/**/*.py
 tests/**/*.py
 scripts/**/*.py
-!**/.venv/**
-!**/__pycache__/**
-!**/node_modules/**
 """
 
 
@@ -285,8 +282,8 @@ def test_def_immediately_after_module_docstring_is_flagged() -> None:
 def test_shebang_and_assignment_are_ignored() -> None:
     """A shebang line before the module docstring should not affect detection.
 
-    There used to be a bug where the shebang counted as a statement and the
-    docstring was mis‑attributed to subsequent variables.
+    A shebang line before the module docstring does not count as a statement, so
+    the docstring stays attributed to the module rather than to variables.
     """
     src = '#!/usr/bin/env python\n"""module doc"""\nFOO = 1\n'
     node = ast.parse(src)

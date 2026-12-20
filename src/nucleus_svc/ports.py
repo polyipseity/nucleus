@@ -14,7 +14,7 @@ from nucleus_svc import console, context, timing
 """Public API of this module."""
 __all__ = ("cleanup", "extract", "wait_for_port")
 
-"""The read timeout and poll count the shell used while a port clears."""
+"""The read timeout and poll count used while a port clears."""
 _TERM_POLLS = 4
 
 """The poll cadence, in seconds, shared by the port polls."""

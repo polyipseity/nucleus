@@ -2,10 +2,9 @@
 
 :mod:`nucleus.core.skills` owns both provenances: the committed skills linked
 from the agents overlay, and the fetched skills a ClawHub manifest lists.
-``committed`` is the POSIX activation step that used to be
-``install-agent-skills.sh``, and ``clawhub`` replaces ``sync-clawhub-skills.sh``.
-The Windows apply converges the same directory in process through the core
-module, and binds that host's ``icacls`` delete protection there.
+``committed`` converges the committed links, and ``clawhub`` syncs the fetched
+skills. The Windows apply converges the same directory in process through the
+core module, and binds that host's ``icacls`` delete protection there.
 
 The checkout root is the one the activation already resolved, so the manifest and
 the overlay entries are read from the live checkout rather than a store snapshot.

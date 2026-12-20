@@ -237,7 +237,7 @@ def test_render_inventory_reproduces_the_profile_region() -> None:
 def test_check_reports_a_stale_flag_value(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """One flag the spec no longer implies fails check mode and names the profile."""
+    """A flag the spec does not imply fails check mode and names the profile."""
     root = _copy_tree(tmp_path)
     profile = root / "src/scripts/shell/profile.ps1.in"
     text = profile.read_text(encoding="utf-8")
@@ -301,7 +301,7 @@ def test_check_reports_a_stale_file(
 def test_check_reports_a_file_the_generator_does_not_produce(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """An extra old per-command file in the managed directory is named as unproduced."""
+    """An extra per-command file in the managed directory is named as unproduced."""
     root = _copy_tree(tmp_path)
     (root / "src/modules/completions/zsh/_nucleus-orphan").write_text(
         "# stale\n", encoding="utf-8"

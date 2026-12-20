@@ -1,8 +1,8 @@
 """The ``rip`` shims that route every deletion command on Windows.
 
-``Sync-SafeDelete.ps1`` copied ``rip.exe`` to every deletion-command name in two
-directories, recorded the copies and the SHA256 of the binary they came from in a
-manifest, and wired cmd.exe and Git Bash to call them.
+The deploy copies ``rip.exe`` to every deletion-command name in two directories,
+records the copies and the SHA256 of the binary they came from in a manifest,
+and wires cmd.exe and Git Bash to call them.
 
 The manifest is the part that matters: the copies are identical files, so the
 deletion filter cannot tell a deployed shim from any other binary on PATH by its

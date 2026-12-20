@@ -215,7 +215,7 @@ def test_tree_tracked_reads_the_index_and_reports_a_git_failure(
 def test_tree_gitignored_passes_every_path_outside_a_work_tree(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """With no ignore state to query, the filter is the identity, as in the shell."""
+    """With no ignore state to query, the filter returns every path unchanged."""
     paths = ("one.sh", "two.sh")
 
     def outside(
@@ -240,9 +240,9 @@ def test_tree_gitignored_subtracts_what_check_ignore_names(
 ) -> None:
     """Inside a work tree the ignored paths leave and the rest keep their order.
 
-    ``Tree.gitignored`` is the replacement for the shell's gitignore filter: a
-    batch is subtracted on exit 0 and passes through on exit 1, which is what git
-    answers when nothing in the batch is ignored.
+    ``Tree.gitignored`` filters a batch: the ignored paths are subtracted on exit 0
+    and the batch passes through on exit 1, which is what git answers when
+    nothing in the batch is ignored.
     """
 
     def ignore(result: int) -> object:

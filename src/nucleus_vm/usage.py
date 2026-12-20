@@ -1,9 +1,7 @@
-"""The usage text ``nucleus vm`` prints, byte-identical to the shell's.
+"""The usage text ``nucleus vm`` prints.
 
-The first line comes from :func:`nucleus.core.output.format_usage` and the
-subcommand blocks follow it; the provisioned command reached ``scripts/vm.sh``,
-so that is the name the port prints. ``--help`` writes the text on stdout, and a
-caller mistake repeats it on stderr.
+The subcommand blocks follow the ``usage: nucleus vm ...`` line. ``--help``
+writes the text on stdout, and a caller mistake repeats it on stderr.
 """
 
 import sys
@@ -12,7 +10,7 @@ from typing import TextIO
 """Public API of this module."""
 __all__ = ("TEXT", "write")
 
-"""The usage text, exactly as ``scripts/vm.sh`` printed it."""
+"""The usage text printed by ``--help`` and on caller mistakes."""
 TEXT = """usage: nucleus vm setup|sync|build-system|list|status|start|stop|upgrade|reset|android-config|inject|gc|resize|pack|unpack [vm...] [options]
   sync [vm...]             Refresh VM config (scripts, UTM plists, virsh define).
                           Non-destructive; runs automatically after nucleus apply.

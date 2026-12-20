@@ -1,10 +1,10 @@
 """The mount and replica directories the cloud-mount step converges first.
 
-``cloud-drives-setup.sh`` ran between the write boundary and the launch-agent
-refresh: it created each enabled mount's directory, refused anything already
-occupying one, linked the macOS iCloud replica to Apple's own CloudDocs area, and
-reported a mount whose last attempt was blocked with the remedy that attempt
-recorded. Every message it wrote is kept here.
+The cloud-mount step runs between the write boundary and the launch-agent
+refresh: it creates each enabled mount's directory, refuses anything already
+occupying one, links the macOS iCloud replica to Apple's own CloudDocs area, and
+reports a mount whose last attempt was blocked with the remedy that attempt
+recorded.
 
 WHY a real directory on macOS too: rclone stats the mount point before mounting,
 so the mount never creates one for us; the point lives in the user's home
@@ -37,7 +37,7 @@ from nucleus_cloud import console
 """Public API of this module."""
 __all__ = ("parse", "provision")
 
-"""The command every reported line carries, as the shell wrote it."""
+"""The command every reported line carries."""
 _LABEL = "cloud-drives"
 
 """The directory every mount point and replica lives below."""
@@ -179,8 +179,8 @@ def _probe(argv: Sequence[str]) -> str:
     """Return the command's trimmed stdout, or ``""`` when it failed.
 
     WHY a failing probe is not an error: the record is advisory, and the mount
-    reports its own state again once it attaches. The empty answer is the one the
-    shell's ``|| printf`` fallbacks gave.
+    reports its own state again once it attaches. A failed probe therefore
+    yields the empty string.
     """
     completed = process.run(argv, check=False)
     if not completed.ok:

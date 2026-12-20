@@ -1,4 +1,4 @@
-"""textstat-backed readability scores and the ported word helpers."""
+"""textstat-backed readability scores and the word helpers."""
 
 import re
 from pathlib import Path

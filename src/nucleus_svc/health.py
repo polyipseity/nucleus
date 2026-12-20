@@ -32,7 +32,7 @@ _WINDOW_SECONDS = 3600
 
 
 def field(instance: str, name: str) -> str:
-    """Return ``name`` from the record as ``jq -r '.<name> // empty'`` reads it."""
+    """Return the scalar field ``name`` as a string, or ``""`` when it is absent or unusable."""
     record = _read(instance)
     if record is None:
         return ""
@@ -66,8 +66,7 @@ def restart_count(instance: str, *, quiet: bool = False) -> int:
 def status(instance: str, *, quiet: bool = False) -> str:
     """Return ``OK``, ``<n>/hr`` or ``LOOP``, decided as the watchdog decides it.
 
-    ``quiet`` drops the corrupt-record warning, which the shell discarded with
-    ``2>/dev/null`` on its listing paths.
+    ``quiet`` drops the corrupt-record warning, as the listing paths request.
     """
     count = restart_count(instance, quiet=quiet)
     if _is_looping(instance, count):
@@ -161,5 +160,5 @@ def _read(instance: str) -> Mapping[str, jsonio.JSON] | None:
 
 
 def _dump(record: Mapping[str, jsonio.JSON]) -> str:
-    """Serialize ``record`` as the one-line JSON object the shell wrote."""
+    """Serialize ``record`` as a compact one-line JSON object."""
     return json.dumps(dict(record), ensure_ascii=False, separators=(",", ":")) + "\n"

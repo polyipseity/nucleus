@@ -38,8 +38,8 @@ def test_boolean_flags_set_their_field(
     assert getattr(_parse(token), attribute) is expected
 
 
-def test_defaults_match_the_shell() -> None:
-    """A bare apply keeps the shell's defaults."""
+def test_defaults_are_the_documented_values() -> None:
+    """A bare apply adopts the documented defaults."""
     options = _parse()
     assert options.ai_sync is True
     assert options.replica_sync is False
@@ -78,7 +78,7 @@ def test_value_flags_accept_both_spellings(token: str) -> None:
         (("--username", ""), "--username requires a non-empty value\n"),
     ),
 )
-def test_bad_values_report_the_shell_message(
+def test_bad_values_report_an_error(
     args: tuple[str, ...], message: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """Each refusal reports one F1 error line and ends with status 1."""
@@ -89,7 +89,7 @@ def test_bad_values_report_the_shell_message(
 def test_store_audit_environment_turns_the_audit_on(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """``NUCLEUS_HEALTH_CHECK_STORE_AUDIT=1`` turns the audit on, as the shell did."""
+    """``NUCLEUS_HEALTH_CHECK_STORE_AUDIT=1`` turns the audit on."""
     monkeypatch.setenv("NUCLEUS_HEALTH_CHECK_STORE_AUDIT", "1")
     assert _parse().store_audit is True
     monkeypatch.setenv("NUCLEUS_HEALTH_CHECK_STORE_AUDIT", "0")

@@ -1,4 +1,4 @@
-"""Pin the managed-service enable and repair passes ported from ``Enable-ManagedServiceSet.ps1``."""
+"""Pin the managed-service enable and repair passes."""
 
 import json
 from collections.abc import Mapping, Sequence

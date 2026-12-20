@@ -34,7 +34,7 @@ def test_record_is_byte_identical_to_a_console_line() -> None:
 
 
 def test_level_marker_matches_the_coloured_console_line() -> None:
-    """A warning carries the same bold yellow marker the shell helper writes."""
+    """A warning carries a bold yellow marker."""
     out = io.StringIO()
     nucleus_logging.configure(
         command="apply",

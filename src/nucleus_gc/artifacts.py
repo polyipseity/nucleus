@@ -12,7 +12,7 @@ from nucleus_gc import console, deletion, runner
 """Public API of this module."""
 __all__ = ("nix_build_symlinks", "vm_artifacts")
 
-"""The repo-root directories the result scan prunes, as the shell's find did."""
+"""The repo-root directories the result scan prunes."""
 _PRUNED = frozenset({".git", ".direnv", "vendor"})
 
 """The exact name a Nix build result symlink carries."""
@@ -32,7 +32,7 @@ def nix_build_symlinks(root: Path, *, dry_run: bool) -> None:
     """Remove every ``result``/``result-*`` symlink under ``root``.
 
     Real files and directories keep their names: they cannot be build artifacts,
-    so each one is reported and left alone, exactly as the shell warned.
+    so each one is reported and left alone.
     """
     found = False
     for candidate in _result_candidates(root):
@@ -117,8 +117,8 @@ def _result_candidates(root: Path) -> Iterator[Path]:
     each host. Sorting the entries, and the directories it descends into, keeps one
     report per tree.
 
-    WHY the prune is top-level only: the shell's ``find`` matched the three
-    literal repo-root paths, so a nested ``.git`` or ``vendor`` stayed in scope.
+    WHY the prune is top-level only: only the three literal repo-root paths are
+    pruned, so a nested ``.git`` or ``vendor`` stays in scope.
     """
     for directory, children, files in os.walk(root):
         if Path(directory) == root:
@@ -146,5 +146,5 @@ def _vm_count(manifest: Path) -> int:
 
 
 def _packer_temp_name(name: str) -> bool:
-    """Return whether ``name`` matches the shell's ``.??*`` Packer temp glob."""
+    """Return whether ``name`` matches the ``.??*`` Packer temp glob."""
     return name.startswith(".") and len(name) >= 3

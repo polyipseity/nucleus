@@ -11,10 +11,10 @@ from nucleus_gc import console, context, deletion, runner
 """Public API of this module."""
 __all__ = ("journald", "ollama", "sccache", "scoop", "tool_caches")
 
-"""The directory the shell placed under the platform cache root, per tool."""
+"""The uv directory under the platform cache root."""
 _UV = "uv"
 
-"""The directory the shell placed under the platform cache root, per tool."""
+"""The cargo-binstall directory under the platform cache root."""
 _CARGO_BINSTALL = "cargo-binstall"
 
 """The sccache cache directory name under the macOS cache root."""
@@ -105,7 +105,7 @@ def journald(expiry: str) -> None:
         console.say("journalctl unavailable; skipping journald vacuum")
         return
     # WHY best effort: a container or a non-systemd host has no journal to vacuum,
-    # and the shell treated that as a skip rather than a GC failure.
+    # and that is a skip rather than a GC failure.
     process.run(("journalctl", f"--vacuum-time={expiry}"), check=False)
 
 
@@ -122,13 +122,13 @@ def _clear(directory: Path, label: str) -> None:
 
 
 def _xdg_cache() -> Path:
-    """Return the XDG cache root, defaulting to ``~/.cache`` as the shell did."""
+    """Return the XDG cache root, defaulting to ``~/.cache``."""
     override = os.environ.get("XDG_CACHE_HOME")
     return Path(override) if bool(override) else Path.home() / ".cache"
 
 
 def _sccache_dir() -> Path:
-    """Return the compiler cache directory, matching ``sccache_cache_dir``."""
+    """Return the compiler cache directory."""
     override = os.environ.get("SCCACHE_DIR")
     if bool(override):
         return Path(override)

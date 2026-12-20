@@ -20,7 +20,7 @@ def _repo(tmp_path):
 
 
 def test_a_boolean_becomes_a_dword(repo):
-    """A JSON boolean is written as an integer, as the original did."""
+    """A JSON boolean is written as an integer."""
     values = {
         value.name: value
         for value in qtpass.settings("someuser", repo, gpg_executable=r"C:\gpg.exe")

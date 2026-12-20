@@ -97,7 +97,8 @@ _ENGINE_SCRIPT = """<#
   Paths to analyze. The driver resolves and checks them before calling.
 
 .EXAMPLE
-  pwsh -File pssa.ps1 -Settings scripts/check-PSScriptAnalyzerSettings.psd1 scripts/bootstrap.ps1
+  # The driver writes this engine to a temporary directory and runs:
+  pwsh -NoLogo -NoProfile -NonInteractive -File <temp>/pssa.ps1 -Settings <settings.psd1> <file.ps1...>
 
 .NOTES
   stdout is the JSON protocol: one array of

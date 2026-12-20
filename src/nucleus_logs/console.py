@@ -1,8 +1,5 @@
-"""The F1 lines ``nucleus logs`` writes, with the label the shell wrote.
-
-``nucleus utils output`` printed one line per verb the shell called; the grammar
-and the colour rules live in :mod:`nucleus.core.output`, and this module only
-fixes the command label the shell derived from ``logs.sh``.
+"""The F1 lines ``nucleus logs`` writes. The grammar and the colour rules live in
+:mod:`nucleus.core.output`, and this module fixes the command label.
 """
 
 import sys
@@ -21,17 +18,16 @@ __all__ = (
     "warn",
 )
 
-"""The label every line carries; the shell derived it from ``logs.sh``."""
+"""The label every line carries."""
 _PROGRAM = "logs"
 
 
 class LogsError(Exception):
     """A condition the command reports as one F1 error and then abandons.
 
-    The shell has no exception type for this: ``set -e`` in force meant an
-    ``error`` call ended the run with status 1, so every such call reaches this
-    exception instead. ``code`` carries the status a caller asked for, and
-    ``reported`` marks a line that is already written.
+    An ``error`` call raises this exception so the run abandons with status ``code``.
+    ``code`` carries the status a caller asked for, and ``reported`` marks a line
+    that is already written.
     """
 
     def __init__(self, message: str, code: int = 1, *, reported: bool = False) -> None:
@@ -69,8 +65,8 @@ def error(message: str) -> NoReturn:
 def error_line(message: str) -> None:
     """Write one ``error`` line to stderr without abandoning the run.
 
-    WHY this exists: the shell printed a usage error's line, then the usage
-    text, then exited; a raising call would write the line after the usage.
+    WHY this exists: a usage error writes its line before the usage text; a
+    raising call would write the line after the usage.
     """
     _emit(message, level=Level.ERROR)
 

@@ -65,7 +65,7 @@ def test_current_user_module_path_uses_the_desktop_leaf() -> None:
 def test_current_user_module_path_falls_back_to_the_profile(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A blank Documents folder joins the profile root, as PowerShellGet does."""
+    """A blank Documents folder joins the profile root."""
     monkeypatch.setattr(pwsh_module_removal, "_documents_folder", lambda: "")
     monkeypatch.setenv("HOME", "C:\\Users\\admin")
     assert (
@@ -337,7 +337,7 @@ def test_get_module_removal_diagnosis_reports_an_unprobeable_file(
     held.write_text("", encoding="utf-8")
 
     def open_held(*_args: object, **_options: object) -> object:
-        """Fail the probe with an error the original did not catch separately."""
+        """Fail the probe with an error the read does not catch separately."""
         raise IsADirectoryError("Is a directory")
 
     monkeypatch.setattr(Path, "open", open_held)
@@ -762,7 +762,7 @@ def test_invoke_powershell_module_setup_installs_the_pin_after_a_failed_removal(
 def test_invoke_powershell_module_setup_raises_when_the_install_fails(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A failed install ends the run, as ``-ErrorAction Stop`` did."""
+    """A failed install ends the run."""
     per_user = str(tmp_path / "CurrentUserModules")
     _children(monkeypatch, per_user, install_ok=False)
     with pytest.raises(process.CommandFailed) as raised:

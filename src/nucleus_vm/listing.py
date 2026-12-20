@@ -1,9 +1,9 @@
 """``list`` and ``status``: the manifest projection plus the live running set.
 
-The shell filtered the manifest with ``jq`` twice, once per host and once per
-named id, then annotated each entry with the state the hypervisor reported. The
-port keeps the same columns, the same order, and the same compact JSON shape,
-including ``state`` last so a consumer that appends a field still reads it.
+The manifest is filtered once per host and once per named id, then each entry
+is annotated with the state the hypervisor reported. The tables keep fixed
+columns and manifest order, and the JSON document is compact, with ``state``
+last so a consumer that appends a field still reads it.
 """
 
 import json
@@ -18,10 +18,10 @@ from nucleus_vm.sizes import parse_size
 """Public API of this module."""
 __all__ = ("list_vms", "status")
 
-"""The ``list`` table, in the order the shell printed it."""
+"""The ``list`` table columns, in display order."""
 _LIST_COLUMNS = ("NAME", "TYPE", "ENABLED", "STATE", "HOSTS")
 
-"""The ``status`` table, in the order the shell printed it."""
+"""The ``status`` table columns, in display order."""
 _STATUS_COLUMNS = ("NAME", "TYPE", "ENABLED", "STATE", "HOSTS", "CPUS", "RAM")
 
 
@@ -87,9 +87,8 @@ class _State:
 def _state(options: Options) -> _State:
     """Resolve the context, then ask the hypervisor which ids are running.
 
-    A failed probe is reported and read as an empty set: the shell wrote an
-    error line and continued through ``|| true``, so ``stopped`` is what the
-    table showed for a probe it could not complete.
+    A failed probe is read as an empty set, so ``stopped`` is shown for a probe
+    it could not complete.
     """
     resolved = context.build(options)
     try:
@@ -105,15 +104,15 @@ def _vm_state(vm_id: str, running: Sequence[str]) -> str:
 
 
 def _whole_gigabytes(ram_bytes: int) -> int:
-    """Round bytes to whole decimal gigabytes, as the shell's integer arithmetic did."""
+    """Round bytes to whole decimal gigabytes, half up."""
     return (ram_bytes + 500_000_000) // 1_000_000_000
 
 
 def _row(values: Sequence[str]) -> None:
-    """Print one table row with the column widths the shell's formats used.
+    """Print one table row with the fixed column widths.
 
     ``list`` ends with an unpadded column, while ``status`` pads its last column
-    too, because that is how each ``printf`` spelled its format.
+    too.
     """
     widths = (20, 12, 10, 8, 8, 8, 10)
     cells = [f"{value:<{widths[index]}}" for index, value in enumerate(values)]
@@ -133,8 +132,7 @@ def _write_json(entries: Sequence[Vm], running: Sequence[str]) -> None:
 def _with_state(vm: Vm, running: Sequence[str]) -> Mapping[str, object]:
     """Return the raw manifest entry with its runtime state appended.
 
-    The members keep manifest order and ``state`` lands last, exactly as jq's
-    ``.state =`` appended it.
+    The members keep manifest order and ``state`` lands last.
     """
     document: dict[str, object] = dict(vm.document)
     document["state"] = _vm_state(vm.id, running)

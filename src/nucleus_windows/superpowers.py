@@ -1,8 +1,8 @@
 """The pinned superpowers plugin checkout and the two links onto it.
 
-The original ``Sync-SuperpowersPlugin.ps1`` read ``cursor.superpowers`` from the
-lockfile, converged a detached checkout at the pinned revision, and linked the
-plugin into Pi and opencode so an edit in the checkout reaches both tools.
+This module reads ``cursor.superpowers`` from the lockfile, converges a detached
+checkout at the pinned revision, and links the plugin into Pi and opencode so
+an edit in the checkout reaches both tools.
 
 The revision is never guessed: a checkout that does not land on the pinned
 revision is a hard error, because the lockfile is what makes the plugin's

@@ -205,8 +205,7 @@ def finalize_managed_links(manifest: Path, links: Sequence[str], document: str) 
     ``links`` are the managed paths Nix resolved for this host. A listed path
     that is not a symlink means linkGeneration did not converge, so it is an
     error rather than a skipped protect. ``document`` is the JSON text the
-    check reads back, written verbatim with the trailing newline the shell's
-    ``printf`` produced.
+    check reads back, written verbatim with a trailing newline.
 
     Raises:
         ManagedSymlinkError: When a declared link is not a symlink.

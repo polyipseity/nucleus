@@ -193,8 +193,8 @@ def _report_fail_fast[ContextT](
 ) -> None:
     """Write the one-row abort report a fail-fast run ends with.
 
-    ``_report_fail_fast`` printed no totals: the run never reached the summary,
-    so there was no honest sum of steps or wall clock to print.
+    The run never reaches the summary, so this report prints no totals: there is
+    no honest sum of steps or wall clock to print.
     """
     reporter.blank()
     reporter.row(outcome, paint)
@@ -217,5 +217,5 @@ def _is_verbose[ContextT](
 
 
 def _duration(seconds: float) -> str:
-    """Return a duration in the shell runner's ``S.mmm s`` shape."""
+    """Return a duration in the runner's ``S.mmm s`` shape."""
     return f"{seconds:.3f} s"

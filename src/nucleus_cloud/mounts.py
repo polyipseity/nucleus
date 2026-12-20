@@ -1,8 +1,7 @@
 """Mount points, mount-table states, and log tails for ``status`` and ``restart``.
 
-The shell shared this plumbing between ``do_status`` and ``do_restart`` through
-``_cloud_mount_targets``: one row per enabled mount with its id, resolved mount
-point, and retained mount log. The log path mirrors what
+One row per enabled mount carries its id, resolved mount point, and retained
+mount log; status and restart share this plumbing. The log path mirrors what
 ``src/modules/cloud-drives.nix`` passes the wrapper as its ``-LogFile`` value.
 """
 
@@ -58,7 +57,7 @@ def mount_point(
 ) -> str:
     """Return ``<home>/<localPath>`` for the mount ``label`` names, or ``""``.
 
-    The shell spelling is ``<home>/<localPath>``, the same one
+    The spelling is ``<home>/<localPath>``, the same one
     ``src/modules/cloud-drives.nix`` feeds the mount wrapper, so the runtime
     side never invents a second one. The loader already resolved host-keyed
     ``localPath`` variants, so only a string is a mount point.
@@ -168,9 +167,5 @@ def tail_text(path: Path, count: int = _TAIL_LINES) -> str:
 
 
 def tail_lines(path: Path, count: int = _TAIL_LINES) -> tuple[str, ...]:
-    """Return the last ``count`` lines of ``path`` as the shell's ``jq -Rsc`` did.
-
-    ``split("\\n")[:-1]`` is the shell's own expression, so a final line with no
-    terminator is dropped exactly as it was there.
-    """
+    """Return the last ``count`` lines of ``path``, keeping only newline-terminated lines."""
     return tuple(tail_text(path, count).split("\n")[:-1])

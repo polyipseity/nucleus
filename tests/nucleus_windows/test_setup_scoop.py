@@ -1,4 +1,4 @@
-"""Pin the Scoop package set convergence port."""
+"""Pin the Scoop package set convergence."""
 
 import json
 import os
@@ -13,7 +13,7 @@ from nucleus_windows import managed_paths, setup_scoop
 """Public API of this test module (empty)."""
 __all__ = ()
 
-"""The converged host's line, which the original ended with an em dash and a suffix."""
+"""The converged host's line."""
 _CONVERGED = "scoop: all managed packages already converged — skipping\n"
 
 """The host key every test's desired registry declares its list under."""
@@ -452,7 +452,7 @@ def test_an_off_pin_app_is_reinstalled(
 def test_an_unlisted_version_counts_as_off_pin(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The quirk is kept: an installed app ``scoop list`` does not report differs from any pin."""
+    """An installed app ``scoop list`` does not report differs from any pin."""
     _home(
         tmp_path,
         monkeypatch,
@@ -470,7 +470,7 @@ def test_an_unlisted_version_counts_as_off_pin(
 def test_a_version_differing_only_in_case_is_the_same_pin(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The original compared with ``-ne``, which ignores case."""
+    """A version that differs only in case is the same version."""
     _home(tmp_path, monkeypatch, apps=["deep-filter", "inter", "qemu"])
     _fake_children(
         monkeypatch,
@@ -485,7 +485,7 @@ def test_a_version_differing_only_in_case_is_the_same_pin(
 def test_an_installed_unpinned_app_is_left_alone(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The quirk is kept: an installed app the lockfile does not pin is skipped."""
+    """An installed app the lockfile does not pin is skipped."""
     _home(tmp_path, monkeypatch, apps=["deep-filter", "inter", "qemu"])
     _fake_children(
         monkeypatch,
@@ -523,7 +523,7 @@ def test_the_shims_directory_joins_path_once(
 def test_an_already_present_shims_directory_is_not_appended_again(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The original only added the directory when ``PATH`` did not carry it."""
+    """A directory already on PATH is not appended again."""
     home = _home(tmp_path, monkeypatch, apps=["deep-filter", "inter", "qemu"])
     path = f"/usr/bin{os.pathsep}{_shims(home)}"
     monkeypatch.setenv("PATH", path)

@@ -52,9 +52,8 @@ def now_ms() -> int:
 def digest(payload: str) -> str:
     """Return the first 16 hex digits of the SHA-256 of ``payload``.
 
-    The shell looped over ``sha256sum``, ``shasum``, and ``openssl`` because it
-    could not assume any one was installed. The standard library is always there,
-    and all three printed the same hex.
+    The standard library computes the digest, so no external hashing binary is
+    required.
     """
     return hashlib.sha256(payload.encode()).hexdigest()[:DIGEST_CHARS]
 

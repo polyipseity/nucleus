@@ -1,4 +1,4 @@
-"""Tests for the ported step bodies: what they run and what they report."""
+"""Tests for the step bodies: what they run and what they report."""
 
 import json
 import os
@@ -866,7 +866,7 @@ def test_step_01_on_windows_hands_yamllint_a_repository_relative_target(
 ) -> None:
     """An absolute path reaches yamllint relative, so ``.yamllint.yml`` ignores apply.
 
-    A secrets file is dropped on the way, as the deleted step dropped it.
+    A secrets file is dropped on the way.
     """
     root = tmp_path / "repo"
     _write_file(root, "src/bad.yml", "---\nroot:\n  child: 1\n")

@@ -1,4 +1,4 @@
-"""Pin the four residual Windows helpers ported into :mod:`nucleus_windows.misc`."""
+"""Pin the four Windows helpers in :mod:`nucleus_windows.misc`."""
 
 import errno
 import json
@@ -15,7 +15,7 @@ from nucleus_windows import misc
 """Public API of this test module (empty)."""
 __all__ = ()
 
-"""The line a host with no 7-Zip CLI reports, spelling the original's warning."""
+"""The line a host with no 7-Zip CLI reports."""
 _NO_SEVEN_ZIP = (
     "archiving-stack: error: warning — 7z.exe not found in PATH; "
     "archive extraction may fail.\n"
@@ -123,10 +123,10 @@ def test_a_cli_that_cannot_be_spawned_reports_its_own_text(
     )
 
 
-def test_an_unset_program_files_raises_the_join_path_text(
+def test_an_unset_program_files_raises_the_null_path_text(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A blank variable is the null ``-Path`` that threw, not a relative directory."""
+    """An unset ``ProgramFiles`` is an error, not a relative directory."""
     _archiving_host(monkeypatch, tmp_path, seven_zip="/bin/7z.exe", application=True)
     monkeypatch.delenv("ProgramFiles", raising=False)
     _children(monkeypatch)
@@ -183,7 +183,7 @@ def test_an_absent_service_is_created_with_its_description(
 def test_creation_without_a_description_skips_that_call(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """An empty description creates no description call, as the original's falsy test did."""
+    """An empty description creates no description call."""
     calls = _children(monkeypatch)
     misc.set_nucleus_service("nucleus-redis", "redis-server.exe", "nucleus Redis")
     assert [call[:2] for call in calls[1:]] == [
@@ -353,10 +353,10 @@ def test_a_real_directory_at_a_hub_entry_is_refused(
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="junctions are unexercised here")
-def test_a_missing_hub_root_raises_the_join_path_text(
+def test_a_missing_hub_root_raises_the_null_path_text(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """``Join-Path`` threw on a null parent, so an unset root raises that message."""
+    """An unset root raises the null path error."""
     monkeypatch.setattr(misc.sys, "platform", "win32")
     monkeypatch.delenv("LOCALAPPDATA", raising=False)
     home = tmp_path / "home"
@@ -405,7 +405,7 @@ def test_only_the_litellm_entries_are_selected(tmp_path: Path) -> None:
 
 
 def test_a_scalar_consumers_value_is_one_member(tmp_path: Path) -> None:
-    """The original wrapped a scalar in an array, so ``-contains`` still matched it."""
+    """A scalar ``consumers`` value counts as a one-member list."""
     catalog = _catalog(
         tmp_path / "env-secrets.json",
         [{"consumers": "litellm", "envVar": "KEY_A", "name": "env_key_a"}],
@@ -437,7 +437,7 @@ def test_a_catalog_without_a_secrets_array_raises_its_own_text(
 
 
 def test_a_malformed_catalog_raises_the_parse_text(tmp_path: Path) -> None:
-    """Unparseable input stops the apply, as ``ConvertFrom-Json`` was terminating."""
+    """Malformed JSON stops the apply with a ``ValueError``."""
     path = tmp_path / "env-secrets.json"
     path.write_text("{", encoding="utf-8")
     with pytest.raises(ValueError) as raised:
@@ -448,7 +448,7 @@ def test_a_malformed_catalog_raises_the_parse_text(tmp_path: Path) -> None:
 def test_a_lone_secret_object_without_consumers_selects_nothing(
     tmp_path: Path,
 ) -> None:
-    """``ConvertFrom-Json`` emits a bare object for one entry, which the array wrap kept."""
+    """A lone object is read as a one-member list, so one with no consumers selects nothing."""
     path = tmp_path / "env-secrets.json"
     path.write_text(
         json.dumps({"secrets": {"envVar": "KEY_A", "name": "env_key_a"}}),
@@ -458,7 +458,7 @@ def test_a_lone_secret_object_without_consumers_selects_nothing(
 
 
 def test_an_entry_missing_its_fields_yields_empty_strings(tmp_path: Path) -> None:
-    """The original copied each field through, so an absent one reads as empty."""
+    """An absent field reads as an empty string."""
     catalog = _catalog(
         tmp_path / "env-secrets.json", [{"consumers": ["litellm"]}, "not an object"]
     )
@@ -468,7 +468,7 @@ def test_an_entry_missing_its_fields_yields_empty_strings(tmp_path: Path) -> Non
 def test_the_catalog_is_read_from_the_absolute_path_it_is_given(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The read never resolves through the working directory, as ``-LiteralPath`` did."""
+    """The read takes the path as given, never resolving through the working directory."""
     catalog = _catalog(tmp_path / "env-secrets.json", [])
     monkeypatch.chdir(tmp_path.parent)
     assert misc.litellm_key_specs(catalog) == ()
@@ -478,10 +478,9 @@ def test_the_catalog_is_read_from_the_absolute_path_it_is_given(
 def test_the_shipped_catalog_selects_bare_names_not_paths() -> None:
     """The Windows wrapper joins each name onto its own secrets directory.
 
-    ``Join-Path`` does not treat an absolute child as absolute, so a path in the
-    catalog would match no key file and the gateway would start with no
-    credentials. Every shipped entry is currently a litellm consumer, so this is
-    also the only assertion that reads the real catalog's names.
+    A path in the catalog would escape that directory, so every shipped entry
+    must be a bare name; every shipped entry is currently a litellm consumer, so
+    this is also the only assertion that reads the real catalog's names.
     """
     specs = misc.litellm_key_specs(_SHIPPED_CATALOG)
 

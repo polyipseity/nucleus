@@ -1,10 +1,9 @@
 """Behaviour of the apply-failure evidence collector.
 
-Ported from ``tests/scripts/apply-failure-diagnostics-tests.sh``, which ran the
-shell collector as a child with stub binaries on ``PATH``. What the suite pins is
-the contract that matters after a failed apply: the derivation is discovered from
-the failure the operator actually hit rather than a literal, every section is
-written even when a probe fails, and the collector changes nothing.
+What the suite pins is the contract after a failed apply: the derivation is
+discovered from the failure the operator actually hit rather than a literal,
+every section is written even when a probe fails, and the collector changes
+nothing.
 """
 
 import sqlite3
@@ -278,7 +277,7 @@ def test_the_collector_writes_nothing_to_stdout_and_deletes_nothing(
 
 
 def test_run_requires_an_output_path(capsys: pytest.CaptureFixture[str]) -> None:
-    """A missing report path is a caller mistake with the shell's status 2."""
+    """A missing report path is a caller mistake that exits with status 2."""
     assert diagnostics.run(()) == 2
     assert capsys.readouterr().err.startswith("usage: nucleus apply diagnostics ")
 

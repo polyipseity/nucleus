@@ -24,7 +24,7 @@ def _repo(tree: Tree) -> tuple[str, ...]:
 
 
 @running_probe
-def test_list_prints_the_shell_table_with_the_running_state(
+def test_list_prints_the_table_with_the_running_state(
     tree: Tree, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """One row per enabled VM this host manages, newest state first."""
@@ -91,7 +91,7 @@ def test_status_filters_by_id_and_an_unknown_id_is_silent(
 def test_a_failed_tart_probe_is_reported_and_reads_as_stopped(
     tree: Tree, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The shell wrote an error line and kept going through ``|| true``."""
+    """A failed probe writes an error line and the listing continues."""
     monkeypatch.setenv("TART_LIST_FAIL", "1")
     assert _run(*_repo(tree), "list") == 0
     captured = capsys.readouterr()

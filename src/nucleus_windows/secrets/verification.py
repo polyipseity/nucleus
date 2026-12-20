@@ -1,12 +1,9 @@
 """Post-apply secret health check for SOPS file recipient verification.
 
-Python form of ``Invoke-SecretVerification`` and its ``Test-ManagedSshPrivateKey``
-probe: the five checks, their order, and every console line and failure message
-are the original's. The accepted input is the same too, so a Windows apply run
-can call this where it used to dot-source the module.
-
-SOPS recipient checks read unencrypted metadata, but a managed private SSH key is
-probed directly, so an unparsable key fails here as it does on POSIX.
+The five checks run in order, reporting every console line and failure message
+under :data:`_COMMAND`. SOPS recipient checks read unencrypted metadata, but a
+managed private SSH key is probed directly, so an unparsable key fails here as it
+does on POSIX.
 """
 
 import contextlib
@@ -326,8 +323,7 @@ def _staged_probe_link(private_key_path: Path) -> Generator[Path]:
     puts key material in a second place. The directory is removed afterwards.
     """
     # WHY one function for this side effect: the staged link is the probe's only
-    # filesystem write, and on Windows creating it needs the same privilege the
-    # original's ``New-Item -ItemType SymbolicLink`` did.
+    # filesystem write, and on Windows creating it needs symlink privilege.
     probe_dir = Path(tempfile.mkdtemp(prefix="nucleus-key-probe-"))
     probe_link = probe_dir / _PROBE_LINK
     try:
@@ -419,7 +415,7 @@ def _secret_key_listing(gpg_exe: Path) -> str:
 
 
 def _mentions(text: str, needle: str) -> bool:
-    """Return whether ``text`` carries ``needle``, ignoring case as the probes did."""
+    """Return whether ``text`` carries ``needle``, ignoring case."""
     return needle.casefold() in text.casefold()
 
 
@@ -430,7 +426,7 @@ def _first_line(path: Path) -> str:
 
 
 def _lines(path: Path) -> list[str]:
-    """Return the lines of ``path``, as ``Get-Content`` enumerated them."""
+    """Return the lines of ``path``."""
     return _read(path).splitlines()
 
 

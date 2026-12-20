@@ -1,9 +1,8 @@
-"""Managed developer-toolchain convergence, ported from ``src/scripts/packages``.
+"""Managed developer-toolchain convergence.
 
-Each verb keeps the positional-argument contract of the shell file it replaced,
-because Nix activation passes those arguments positionally and a reordered argv
-would converge the wrong tools. A verb returns the step's exit status and reports
-its own failures through :mod:`nucleus_packages.console`.
+Each verb takes the positional arguments Nix activation passes it, because a
+reordered argv would converge the wrong tools. A verb returns the step's exit
+status and reports its own failures through :mod:`nucleus_packages.console`.
 """
 
 import sys

@@ -123,7 +123,7 @@ let
     && agentProfiles.linux.path == "${documentedSystemRoots.linux}/bin/nucleus-agent-host-shell"
   ) "both POSIX agentHostProfile paths must be the documented SYSTEM root bin";
 
-  # The Windows twin is served by the PowerShell module, out of scope here; this
+  # The Windows profile is served by the PowerShell module, out of scope here; this
   # asserts the parity entry points at the renamed wrapper.
   test_windows_profile_is_present = assert' (
     agentProfiles.windows.path == "C:\\ProgramData\\nucleus\\bin\\nucleus-agent-host-shell.ps1"

@@ -1,8 +1,5 @@
-"""The F1 lines ``nucleus apply`` writes, with the labels the shell wrote.
-
-``nucleus utils output`` printed one line per verb the shell called; the grammar
-and the colour rules live in :mod:`nucleus.core.output`, and this module only
-fixes the command label the shell derived from the script name.
+"""The F1 lines ``nucleus apply`` writes. The grammar and the colour rules live in
+:mod:`nucleus.core.output`, and this module fixes the command label.
 """
 
 import sys
@@ -29,10 +26,8 @@ _PROGRAM = "apply"
 class ApplyError(Exception):
     """A condition the command reports as one F1 error and then abandons.
 
-    The shell has no exception type for this: with ``set -e`` in force, an
-    ``error`` call inside an ``if`` body ends the run with status 1, so every
-    such call reaches this exception instead. ``code`` carries the status a
-    helper that returned a specific value after reporting used to produce.
+    An ``error`` call raises this exception so the run abandons with status
+    ``code``. ``code`` carries a child process's status when one reported it.
     """
 
     def __init__(self, message: str, code: int = 1, *, reported: bool = False) -> None:
@@ -73,7 +68,7 @@ def done(*, label: str | None = None) -> None:
 
 
 def die(message: str, *, label: str | None = None) -> NoReturn:
-    """Write one ``error`` line and abandon the run, as ``die`` does."""
+    """Write one ``error`` line and abandon the run with status 1."""
     error(message, label=label, code=1)
 
 

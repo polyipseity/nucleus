@@ -155,7 +155,7 @@ def test_entries_reads_only_the_windows_target(tmp_path):
 
 
 def test_a_tilde_path_resolves_to_the_profile(tmp_path):
-    """``~`` and ``~/x`` name the profile, matching the original's resolver."""
+    """``~`` and ``~/x`` resolve to the profile."""
     home = tmp_path / "home"
     declared = symlink_manifest.entries(
         (

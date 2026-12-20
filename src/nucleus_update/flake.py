@@ -1,12 +1,12 @@
 """The default ``update`` action: nixpkgs-gated flake bump, then SOPS rewrap.
 
-The shell guarded nixpkgs to one move per release-age window, queried GitHub for
-the newest eligible ``nixos-unstable`` commit, and pinned the flake input to it
-so no other input moved. The child writes the whole lock to a temporary path
+The nixpkgs bump allows one move per release-age window: it queries GitHub for
+the newest eligible ``nixos-unstable`` commit and pins the flake input to it so
+no other input moved. The child writes the whole lock to a temporary path
 because ``--override-input`` implies ``--no-write-lock-file``; the pin is
 checked, reported, and only then installed atomically. Both stages stay
 independently skippable, and each child runs from an argv sequence with
-``NIX_CONFIG`` and ``NIX_PATH`` set the way ``run_nix`` set them.
+``NIX_CONFIG`` and ``NIX_PATH`` set by :func:`_run_nix`.
 """
 
 import re
@@ -41,13 +41,13 @@ _INPUT = "nixpkgs"
 """The flake-input URL the update pins."""
 _NIXPKGS_INPUT = "github:NixOS/nixpkgs/{revision}"
 
-"""The fetch failures the shell reported as transient rather than generic."""
+"""The fetch failures treated as transient rather than generic."""
 _TRANSIENT = re.compile(r"API rate limit exceeded|unable to download|HTTP error 403")
 
 """The encrypted user secrets the rewrap covers, relative to the checkout."""
 _USER_SECRETS = Path("src") / "secrets" / "users"
 
-"""The wallpapers the rewrap covers, by the path fragment the shell's find used."""
+"""The wallpapers the rewrap covers, by path fragment."""
 _WALLPAPER_FRAGMENT = "/wallpapers/encrypted/"
 
 
@@ -247,7 +247,7 @@ def _first_revision(text: str) -> str | None:
 
 
 def _run_nix(arguments: Sequence[str]) -> process.Completed:
-    """Run ``nix`` with the configuration and ``<nixpkgs>`` the shell supplied."""
+    """Run ``nix`` with ``NIX_CONFIG`` and the pinned ``<nixpkgs>``."""
     environment = context.environment(
         NIX_CONFIG=context.merge_nix_config(),
         NIX_PATH=f"nixpkgs={context.nixpkgs_pin()}",
@@ -302,6 +302,6 @@ def _sops(sops: str, config: Path, path: Path) -> None:
 
 
 def _usage_error(message: str) -> None:
-    """Write one error line and repeat the usage on stderr, as the shell did."""
+    """Write one error line and repeat the usage on stderr."""
     console.error_line(message)
     usage.write_update(stderr=True)

@@ -1,4 +1,4 @@
-"""Pin the bun global package set convergence port."""
+"""Pin the bun global package set convergence."""
 
 import json
 import os
@@ -316,7 +316,7 @@ def test_an_off_pin_package_is_reinstalled(
 def test_a_version_differing_only_in_case_is_the_same_pin(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The original compared with ``-ne``, which ignores case."""
+    """A version that differs only in case is the same version."""
     _home(tmp_path, monkeypatch)
     _global_registry(
         {
@@ -337,7 +337,7 @@ def test_a_version_differing_only_in_case_is_the_same_pin(
 def test_an_empty_pin_installs_the_bare_package(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """An empty version pin installs the package unnamed, as the original's test did."""
+    """An empty version pin installs the package unnamed."""
     _home(tmp_path, monkeypatch)
     _global_registry({"dependencies": {"@anthropic-ai/sandbox-runtime": "0.0.81"}})
     _install_binaries(["srt", "clawhub"])
@@ -352,7 +352,7 @@ def test_an_empty_pin_installs_the_bare_package(
 def test_an_installed_unpinned_package_is_left_alone(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The quirk is kept: an installed package the lockfile does not pin is skipped."""
+    """An installed package the lockfile does not pin is skipped."""
     _home(tmp_path, monkeypatch)
     _global_registry({"dependencies": _CONVERGED_DEPENDENCIES})
     _install_binaries(["srt", "clawhub"])
@@ -530,7 +530,7 @@ def test_a_missing_interpreter_reports_and_returns(
 def test_a_converged_host_never_probes_the_interpreter(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """No install pending means no interpreter dependency, as the original guarded."""
+    """No install pending means no interpreter dependency."""
     _home(tmp_path, monkeypatch)
     _global_registry({"dependencies": _CONVERGED_DEPENDENCIES})
     _install_binaries(["srt", "clawhub"])
@@ -580,7 +580,7 @@ def test_the_session_path_is_extended_once(
 def test_an_already_present_bun_bin_dir_is_not_appended_again(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The original only appended when the directory was not already on PATH."""
+    """A directory already on PATH is not appended again."""
     _home(tmp_path, monkeypatch)
     bun_bin_dir = managed_bin_dir("bun", os.environ)
     monkeypatch.setenv("PATH", f"/usr/bin{os.pathsep}{bun_bin_dir}")

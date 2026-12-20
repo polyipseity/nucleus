@@ -41,10 +41,9 @@ _PRIMARY_USER = "primaryUser"
 def sync(root: Path, *, wait: Callable[[float], None] = time.sleep) -> None:
     """Converge the accounts and libraries ``root``'s registry declares.
 
-    A checkout without ``src/users`` declares nothing and is a no-op, which is
-    what the shell's registry loader made it. A server that cannot be reached is
-    skipped with a warning, because a host that never enabled Jellyfin must not
-    fail an apply.
+    A checkout without ``src/users`` declares nothing and is a no-op. A server
+    that cannot be reached is skipped with a warning, because a host that never
+    enabled Jellyfin must not fail an apply.
 
     Raises:
         ApplyError: When the registry cannot be read, no declared account can

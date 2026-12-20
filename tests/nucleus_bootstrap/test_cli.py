@@ -17,8 +17,8 @@ def _invocation(*args: str) -> Invocation:
     return Invocation("bootstrap", args, frozenset(), {})
 
 
-def test_help_prints_the_shell_usage(capsys: pytest.CaptureFixture[str]) -> None:
-    """``--help`` prints the shell's two lines byte for byte and exits 0."""
+def test_help_prints_the_usage(capsys: pytest.CaptureFixture[str]) -> None:
+    """``--help`` prints the usage text byte for byte and exits 0."""
     assert cli.main(_invocation("--help")) == 0
     assert capsys.readouterr().out == cli._USAGE
 
@@ -51,8 +51,8 @@ def test_powershell_spellings_are_accepted() -> None:
     assert options.ai_sync is False
 
 
-def test_defaults_match_the_shell() -> None:
-    """A bare bootstrap keeps the shell's defaults."""
+def test_defaults_are_the_documented_values() -> None:
+    """A bare bootstrap adopts the documented defaults."""
     options = cli._parse(())
     assert options == Options()
 
@@ -60,7 +60,7 @@ def test_defaults_match_the_shell() -> None:
 def test_environment_defaults_are_read(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The four environment defaults reach the parse, as the shell's ``:-`` did."""
+    """The four environment defaults reach the parse."""
     monkeypatch.setenv("NUCLEUS_APPLY", "true")
     monkeypatch.setenv("NUCLEUS_AI_SYNC", "false")
     monkeypatch.setenv("NUCLEUS_REPLICA_SYNC", "true")
@@ -88,7 +88,7 @@ def test_target_user_accepts_both_spellings(token: str) -> None:
 def test_target_user_refuses_an_empty_value(
     args: tuple[str, ...], capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """An absent or empty target user is the shell's hard error."""
+    """An absent or empty target user is a hard error."""
     with pytest.raises(BootstrapError) as raised:
         cli._parse(args)
     assert raised.value.code == 1
@@ -120,7 +120,7 @@ def test_unknown_argument_reports_then_prints_usage(
 def test_elevated_posix_caller_is_refused(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Running as root writes the shell's line and ends with status 1."""
+    """Running as root writes one error line and ends with status 1."""
     monkeypatch.setattr(cli, "current_host", lambda: Host.LINUX)
     # WHY raising=False: ``os.geteuid`` exists only on POSIX, and the guard the
     # test drives is the one a POSIX host runs.

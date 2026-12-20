@@ -1,9 +1,5 @@
-"""The usage text ``nucleus cloud`` prints, byte-identical to the shell's.
-
-The first line comes from :func:`nucleus.core.output.format_usage` and the
-subcommand blocks follow it; the shell entry point was ``cloud.sh``, so that is
-the name the port prints. Every subcommand parser shows the same text, on stdout
-for ``--help`` and nowhere else.
+"""The usage text ``nucleus cloud`` prints. Every subcommand parser shows the same
+text, on stdout for ``--help`` and nowhere else.
 """
 
 import sys
@@ -12,7 +8,7 @@ from typing import TextIO
 """Public API of this module."""
 __all__ = ("TEXT", "write")
 
-"""The usage text, exactly as ``scripts/cloud.sh`` printed it."""
+"""The usage text."""
 TEXT = """usage: nucleus cloud setup|reset|sync|status|restart|provision-directories [options] | --list-replicas
   setup    Verify/create rclone remotes, validate credentials, sync display
            names, and optionally run nucleus apply.

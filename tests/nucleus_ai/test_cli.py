@@ -17,7 +17,7 @@ def test_usage_goes_to_stdout_and_succeeds(
     capsys: pytest.CaptureFixture[str],
     arguments: list[str],
 ) -> None:
-    """A bare invocation and every help spelling print the shell usage."""
+    """A bare invocation and every help spelling print the usage."""
     assert invoke(arguments) == 0
     captured = capsys.readouterr()
     assert captured.out == cli._USAGE
@@ -37,7 +37,7 @@ def test_unknown_subcommand_prints_one_error_and_the_usage(
 def test_help_after_a_subcommand_is_that_subcommand_argument(
     invoke: Callable[[list[str]], int], capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """``list -h`` is refused by the subcommand, as the shell refused it."""
+    """The subcommand refuses ``list -h`` as an unsupported argument."""
     assert invoke(["list", "-h"]) == 1
     captured = capsys.readouterr()
     assert captured.err == (f"ai: error: list: unsupported argument '-h'\n{cli._USAGE}")

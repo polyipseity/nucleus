@@ -1,4 +1,4 @@
-"""Pin the wallpaper inventory port: what it deploys, drops, and refuses."""
+"""Pin the wallpaper inventory: what it deploys, drops, and refuses."""
 
 import shutil
 import sys
@@ -111,7 +111,7 @@ def test_theme_metadata_is_never_removed(tmp_path: Path) -> None:
 
 
 def test_a_read_only_stale_file_is_still_removed(tmp_path: Path) -> None:
-    """``-Force`` cleared the read-only attribute a deployed wallpaper carries."""
+    """A stale read-only file has its read-only attribute cleared before deletion."""
     repo = _repo(tmp_path, "tester", blobs=("a.png.sops",))
     deployed = _deployed(tmp_path)
     deployed.mkdir(parents=True)
@@ -122,8 +122,8 @@ def test_a_read_only_stale_file_is_still_removed(tmp_path: Path) -> None:
     assert not stale.exists()
 
 
-def test_membership_ignores_case_as_the_original_set_did(tmp_path: Path) -> None:
-    """The PowerShell used an ordinal-ignore-case set, so case never decides."""
+def test_membership_ignores_case(tmp_path: Path) -> None:
+    """Membership is case-insensitive, so case never decides."""
     repo = _repo(tmp_path, "tester", images=("Bird.PNG",))
     deployed = _deployed(tmp_path)
     deployed.mkdir(parents=True)
@@ -282,7 +282,7 @@ def test_only_image_names_are_linked(
 def test_encrypted_blobs_precede_plain_links_so_the_first_deployed_file_wins(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The active wallpaper is the first materialized one, in the original order."""
+    """The active wallpaper is the first materialized one, with encrypted blobs before plain images."""
     user = _home(monkeypatch, tmp_path)
     repo = _repo(tmp_path, user, blobs=("a.png.sops",), images=("b.png",))
     active = wallpapers.sync_inventory(
@@ -298,7 +298,7 @@ def test_encrypted_blobs_precede_plain_links_so_the_first_deployed_file_wins(
 def test_users_are_served_in_sorted_order(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The first deployed file depends on the user order the original sorted."""
+    """The first deployed file follows the sorted user order."""
     user = _home(monkeypatch, tmp_path)
     profiles = tmp_path / "profiles"
     monkeypatch.setattr(wallpapers, "_PROFILES", profiles)
@@ -316,7 +316,7 @@ def test_users_are_served_in_sorted_order(
 def test_a_symlink_is_protected_by_icacls_on_windows(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The deny entry is the Windows delete protection, spelled as the original did."""
+    """The deny entry is the Windows delete protection."""
     user = _home(monkeypatch, tmp_path)
     repo = _repo(tmp_path, user, images=("sea.webp",))
     monkeypatch.setattr(sys, "platform", "win32")
@@ -451,7 +451,7 @@ def test_the_first_level_entry_error_names_the_relative_path(tmp_path: Path) -> 
 def test_the_deploy_directory_is_created_for_a_user_who_has_sources(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The inventory owns its deploy directory, as ``New-Item -Force`` did."""
+    """The inventory creates its deploy directory when absent."""
     user = _home(monkeypatch, tmp_path)
     repo = _repo(tmp_path, user, blobs=("a.png.sops",))
     assert not _deployed(tmp_path).exists()

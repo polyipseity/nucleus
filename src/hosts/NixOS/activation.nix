@@ -50,8 +50,8 @@ let
   userGroup = config.users.users.${username}.group;
   nvimProfileDir = config.home-manager.users.${username}.home.profileDirectory;
 
-  # The paths and values the NixOS activation hooks read as one JSON document
-  # (D77); each Nix script stays a trampoline and the steps live in Python.
+  # The paths and values the NixOS activation hooks read as one JSON document;
+  # each Nix script stays a trampoline and the steps live in Python.
   pathsJson = builtins.toJSON {
     systemLogDir = config.nucleus.logging.systemLogDir;
     systemLogDirs = linuxSystemLogDirs;

@@ -4,7 +4,7 @@
 # keys): per-VM identity lives in src/vms/guests/<id>/guest.nix, which imports
 # this file and overrides the generic placeholder user via _module.args, and
 # applies to the per-VM data disk at setup time (see vm_inject_guest).
-# scripts/vm.sh builds the image on macOS and NixOS hosts:
+# The NixOS guest image builds on macOS and NixOS hosts:
 #
 #   nix run github:nix-community/nixos-generators -- \
 #     --format-path ./src/vms/NixOS/formats/qcow-btrfs.nix \

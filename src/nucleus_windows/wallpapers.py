@@ -1,14 +1,11 @@
 """Deploying the overlay wallpapers and dropping the deployed ones that left it.
 
-Two PowerShell functions become one module: ``Sync-WallpaperInventory``
-materializes every user's overlay wallpapers and reports the first deployed
-file, and ``Remove-StaleWallpaper`` deletes deployed files no overlay names any
-more.
+``sync_inventory`` materializes every user's overlay wallpapers and reports the
+first deployed file, and ``remove_stale`` deletes deployed files no overlay names
+any more.
 
 The decryptor is supplied by the caller because the identity chain lives in the
-secrets port: the original reached ``Get-DecryptedBlob`` and its machine-SSH,
-machine-age, user-SSH, primary-SSH, and GPG fallbacks, and a second copy of that
-chain here would drift from the first.
+secrets port; a second copy of that chain here would drift from the first.
 """
 
 import os
@@ -33,7 +30,7 @@ _ENCRYPTED = "encrypted"
 """The overlay entry holding plain images, which are linked rather than copied."""
 _PLAIN = "wallpapers"
 
-"""The image names the plain overlay accepts, matched as the original regex did."""
+"""The image names the plain overlay accepts, matched case-insensitively."""
 _IMAGE_NAME = re.compile(r"\.(gif|jpe?g|png|webp)$", re.IGNORECASE)
 
 """The extension that is never a wallpaper: Windows writes theme metadata beside one."""
@@ -57,7 +54,7 @@ _WALLPAPER_COMMAND = "wallpapers"
 """The command label the inventory lines carry."""
 _SYNC_COMMAND = "wallpaper-inventory"
 
-"""The label the delete-protection error carries, as the original's ``-Context`` did."""
+"""The label the delete-protection error carries."""
 _SYNC_CONTEXT = "Sync-WallpaperInventory"
 
 
@@ -86,8 +83,8 @@ def remove_stale(output_dir: Path, *, repo_root: Path, user: str) -> None:
         if deployed.name.casefold() in managed:
             continue
         try:
-            # WHY: the original deleted with ``-Force``, and a wall frozen
-            # read-only by :func:`sync_inventory` is exactly what it met here.
+            # WHY: a wallpaper frozen read-only by :func:`sync_inventory` is
+            # exactly what a stale removal meets, so it is made writable first.
             if not deployed.is_symlink():
                 _make_writable(deployed)
             deployed.unlink()
@@ -219,7 +216,7 @@ def _resolve_file(repo_root: Path, user: str, relative: str) -> Path:
     """Return the overlay file ``relative`` names, per-user entry first then default.
 
     Only the first path segment is overlay-merged; the rest resolves inside the
-    entry that segment selected, as ``Resolve-UserConfigFile`` did.
+    entry that segment selected.
     """
     segment, _, rest = relative.partition("/")
     per_user = repo_root / "src" / "users" / user / _CONFIG / segment
@@ -246,12 +243,10 @@ def _resolve_file(repo_root: Path, user: str, relative: str) -> Path:
 def _pictures_dir(user: str) -> Path:
     """Return ``user``'s deployed-wallpaper directory.
 
-    WHY: the original asked ``[Environment]::GetFolderPath`` for that user's
-    ``Pictures`` folder, and that call is the only place the profile of a user
-    other than the invoking one is known to Windows; every other host reaches
-    the invoking user's folder through the environment's own home. ``HOME`` names
-    that home, and ``Path.home()`` ignores it on Windows, where ``ntpath``
-    resolves ``~`` from ``USERPROFILE``.
+    WHY: a user other than the invoking one resolves to ``C:/Users/<user>``,
+    while every other host reaches the invoking user's folder through the
+    environment's own home. ``HOME`` names that home, and ``Path.home()`` ignores
+    it on Windows, where ``ntpath`` resolves ``~`` from ``USERPROFILE``.
     """
     configured = os.environ.get("HOME")
     home = Path(configured) if bool(configured) else Path.home()
@@ -274,15 +269,15 @@ def _make_writable(path: Path) -> None:
 
 
 def _make_read_only(path: Path) -> None:
-    """Mark ``path`` read-only, as the original set the read-only attribute."""
+    """Mark ``path`` read-only."""
     path.chmod(_READ_ONLY)
 
 
 def _protect_symlink(path: Path) -> None:
     """Deny the invoking user the delete permission on the symlink ``path``.
 
-    WHY: the original ran ``icacls`` with ``/L /deny``, an ACL operation on a
-    link's own security descriptor. Windows alone has that security model, so a
+    WHY: ``icacls`` with ``/L /deny`` is an ACL operation on a link's own
+    security descriptor. Windows alone has that security model, so a
     non-Windows run performs nothing and the ACL failure stays unreachable there.
     """
     if sys.platform != "win32":
@@ -298,7 +293,8 @@ def _protect_symlink(path: Path) -> None:
         check=False,
     )
     if not completed.ok:
-        # WHY both streams: the original captured `icacls` with `2>&1`.
+        # WHY both streams: the message reports the full failure text, so
+        # stdout and stderr are collected together.
         message = (
             f"could not apply delete-protection ACL to {path} : "
             f"{completed.stdout}{completed.stderr}"

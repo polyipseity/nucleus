@@ -1,4 +1,4 @@
-"""Pin the source-built Windows package convergence port."""
+"""Pin the source-built Windows package convergence."""
 
 import json
 import os
@@ -222,7 +222,7 @@ def test_a_package_already_at_its_pin_is_skipped(
 def test_an_uppercased_marker_still_matches_its_pin(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The marker compares without case, as the original's ``-eq`` compared it."""
+    """The marker compares without case."""
     home = _home(tmp_path, monkeypatch)
     install_dir = home / "source-builds" / "ncdu"
     install_dir.mkdir(parents=True)
@@ -366,7 +366,7 @@ def test_a_missing_built_binary_reports_its_path(
 def test_a_dotnet_named_group_is_read_as_a_version_pattern(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The registry's ``(?<version>...)`` group is the original's, not a parse error."""
+    """The registry's ``(?<version>...)`` group is read as a version pattern, not a parse error."""
     home = _home(tmp_path, monkeypatch)
     install_dir = home / "source-builds" / "ncdu"
     install_dir.mkdir(parents=True)
@@ -394,7 +394,7 @@ def test_a_version_line_that_does_not_match_rebuilds_the_package(
 def test_an_unspawnable_binary_rebuilds_the_package(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A probe that cannot start the binary is the original's caught failure."""
+    """A probe that cannot start the binary marks the package for rebuild."""
     home = _home(tmp_path, monkeypatch)
     install_dir = home / "source-builds" / "ncdu"
     install_dir.mkdir(parents=True)

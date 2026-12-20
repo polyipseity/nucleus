@@ -39,8 +39,8 @@ _ALIASES = _EXTENSION / "src" / "runs" / "background" / "runner-aliases.ts"
 """The header the first patch replaces.
 
 WHY the dots are regex wildcards: the upstream sentence marks its possessive with
-an apostrophe, and the shell matched it through sed, where ``.`` already stood for
-any character. Kept as a pattern so the same sentence matches either spelling.
+an apostrophe, and ``.`` matches any character, so the pattern matches either
+apostrophe form.
 """
 _ALIASES_HEADER = re.compile(
     r"Only Pi 0.85.0.s missing server exports may come from this extension."
@@ -107,9 +107,9 @@ _PRELOAD_HEADER_NEW = (
 def run(argv: Sequence[str]) -> int:
     """Install the desired packages, remove the rest, and patch pi-subagents.
 
-    Positional contract, unchanged from the shell: ``<jq> <pi> <awk> <sed>
-    <desired-json> <bun-bin-dir>``. ``jq`` and ``awk`` stay in the list so Nix
-    keeps passing the same argv; the JSON documents are read here instead.
+    Positional contract: ``<jq> <pi> <awk> <sed> <desired-json> <bun-bin-dir>``.
+    ``jq`` and ``awk`` stay in the list so Nix keeps passing the same argv; the
+    JSON documents are read here.
     """
     if len(argv) != 6:
         console.error(_USAGE, label=_LABEL)
@@ -141,9 +141,8 @@ def _environment(pi_binary: str, bun_dir: str, sed: str) -> dict[str, str]:
     for every ``npm:`` install (``npmCommand`` in ``src/users/default/pi/
     settings.json``), so bun has to be resolvable through ``PATH``.
 
-    WHY sed's directory: the shell's patch step called bare ``sed``, and the
-    activation PATH does not provide one; the argument stays in the contract for
-    the callers that pass it.
+    WHY sed's directory: the activation PATH does not provide a bare ``sed``; the
+    argument stays in the contract for the callers that pass it.
     """
     path = os.pathsep.join(
         (
@@ -341,10 +340,10 @@ def _patch_aliases() -> None:
     if _ALIASES_MARKER not in text:
         return
     lines = text.splitlines(keepends=True)
-    # WHY the length guard: the shell replaced a fixed line range, which exists
-    # only in the 0.85.0 layout the marker above identifies. A file that has the
-    # marker but not the range must be left alone rather than rewritten around
-    # whatever now sits at those lines.
+    # WHY the length guard: the replacement targets a fixed line range, which
+    # exists only in the 0.85.0 layout the marker above identifies. A file that
+    # has the marker but not the range must be left alone rather than rewritten
+    # around whatever now sits at those lines.
     if len(lines) < _ALIASES_LAST_DELETED:
         return
     patched = (

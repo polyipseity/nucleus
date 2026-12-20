@@ -142,11 +142,10 @@ class SudoKeepalive:
 
 
 def _nixpkgs(as_root: bool) -> str:
-    """Return the flake-locked nixpkgs path, or the placeholder the shell used.
+    """Return the flake-locked nixpkgs path, or the placeholder.
 
-    WHY the fallback: the shell wrapped this eval in ``$(... || echo
-    /nix/store/placeholder-nixpkgs)``, and a flake-ref build never reads
-    ``<nixpkgs>``; the eval is a hint, so its failure is not a build failure.
+    WHY the fallback: a flake-ref build never reads ``<nixpkgs>``; the eval is a
+    hint, so its failure is not a build failure.
     """
     pinned = os.environ.get(env.PIN_ENV)
     if bool(pinned):
@@ -199,7 +198,7 @@ def _config() -> str:
 
 
 def _expired(deadline: int) -> NoReturn:
-    """Report the store-lock deadline and end the run with the shell's 124."""
+    """Report the store-lock deadline and end the run with status 124."""
     error(
         f"store lock wait exceeded {deadline}s; aborting the command "
         "(NUCLEUS_STORE_LOCK_DEADLINE)",

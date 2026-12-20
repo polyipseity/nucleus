@@ -1,4 +1,4 @@
-"""Behavioural tests for `nucleus_utils.output`, the shell-callable F1 printers.
+"""Behavioural tests for `nucleus_utils.output`, the F1 printers a shell script calls.
 
 The verbs are the contract: `say`, `notice`, `dry-run`, and `done` write to
 stdout, `error` and `warn` to stderr, an optional `--label` pair names the label,

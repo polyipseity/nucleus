@@ -1,10 +1,8 @@
 """Four residual Windows apply helpers that belong to no larger module.
 
-These are ``Test-ArchivingStack.ps1``, ``Set-NucleusService.ps1``,
-``New-NucleusHub.ps1``, and ``Get-LiteLLMKeySpec.ps1``. The archiving check is a
-post-DSC health check: it reports on stderr and repairs nothing. The SCM pair
-creates or updates a managed service and removes it, behind the same
-``SupportsShouldProcess`` gate the originals had. The hub is the per-user
+The archiving check is a post-DSC health check: it reports on stderr and repairs
+nothing. The SCM pair creates or updates a managed service and removes it,
+behind a ``SupportsShouldProcess`` gate. The hub is the per-user
 ``~/.nucleus`` directory whose ``user`` and ``system`` entries link to the two
 nucleus roots. The key spec is the Windows half of
 ``envLib.mkSecretArgsForConsumer``: the catalog entries whose consumers include
@@ -48,7 +46,7 @@ _SEVEN_ZIP = "7z.exe"
 """The 7-Zip application directory below ``%ProgramFiles%``."""
 _SEVEN_ZIP_APP = "7-Zip"
 
-"""The command label the hub line carries, as the original named it."""
+"""The command label the hub line carries."""
 _HUB_COMMAND = "New-NucleusHub"
 
 """The USER and SYSTEM root directory name below ``%LOCALAPPDATA%`` and ``%ProgramData%``."""
@@ -84,12 +82,12 @@ if ($null -eq $service) { '' } else { [string]$service.Status }
 """The PowerShell that starts one service."""
 _START_SCRIPT = "Start-Service -Name __NAME__"
 
-"""The PowerShell that stops one service, ending its dependents too, as ``-Force`` did."""
+"""The PowerShell that stops one service, ending its dependents too."""
 _STOP_SCRIPT = "Stop-Service -Name __NAME__ -Force"
 
 
 class MiscError(RuntimeError):
-    """A ported helper that cannot complete what its caller asked for."""
+    """A Windows helper that cannot complete what its caller asked for."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -108,8 +106,8 @@ def check_archiving_stack() -> bool:
 
     Every miss reports on stderr and clears the result, so the apply ends with
     the warnings visible instead of failing. The CLI counts when it is in PATH
-    and only a failure to spawn it reports, because the original discarded
-    ``--help``'s exit status and caught the execution error alone. The
+    and only a failure to spawn it reports: ``--help``'s exit status is
+    discarded and only the execution error is caught. The
     application check is the ``7-Zip`` directory's existence alone, never the
     executable inside it.
     """
@@ -167,10 +165,9 @@ def _seven_zip_help(seven_zip: str) -> str | None:
 
 
 def _program_files() -> Path:
-    """Return ``%ProgramFiles%``, raising the text ``Join-Path`` raised when it is unset.
+    """Return ``%ProgramFiles%``, raising when it is unset.
 
-    The probe bound the variable as ``-Path``, which threw on a null one; a blank
-    one is the same failure, since a relative path would name the working
+    A null or blank value raises, since a relative path would name the working
     directory's ``7-Zip`` instead of the installed application.
     """
     value = os.environ.get("ProgramFiles", "")
@@ -193,10 +190,10 @@ def set_nucleus_service(
     An absent service is created with ``display_name`` and, when ``description``
     is given, with it; a present one is stopped unless it is already stopped,
     then reconfigured. A reconfiguration never rewrites the display name or the
-    description, exactly as the original's ``sc.exe config`` call did not: the
-    two are creation-time values here, so renaming a service means removing it.
+    description: the two are creation-time values here, so renaming a service
+    means removing it.
 
-    ``dry_run`` reports each gated step as ``-WhatIf`` did and performs none.
+    ``dry_run`` reports each gated step instead of performing it.
     """
     status = _service_status(name)
     if status is None:
@@ -231,8 +228,8 @@ def set_nucleus_service(
 def remove_nucleus_service(name: str, *, dry_run: bool = False) -> None:
     """Stop and delete the managed service ``name`` when it exists.
 
-    An absent service is left alone silently, as the original's ``$null`` test
-    did. ``dry_run`` reports the removal and neither stops nor deletes.
+    An absent service is left alone silently. ``dry_run`` reports the removal and
+    neither stops nor deletes.
     """
     status = _service_status(name)
     if status is None:
@@ -279,9 +276,8 @@ def _change_service_state(name: str, *, starting: bool) -> None:
 def _sc(*arguments: str) -> None:
     """Run one ``sc.exe`` invocation, discarding both its streams.
 
-    The original piped every ``sc.exe`` call to ``$null`` and never read
-    ``$LASTEXITCODE``, so a refusal is left to the ``Get-Service`` read that
-    follows rather than reported here.
+    Both streams are discarded and the exit status is never read, so a refusal
+    is left to the ``Get-Service`` read that follows rather than reported here.
     """
     # WHY one function: ``sc.exe`` is the service control manager's own client,
     # so every service mutation this module performs reaches the host through
@@ -348,9 +344,9 @@ def create_hub(
 def _root(override: Path | None, variable: str) -> Path:
     """Return ``override``, or the root below the directory ``variable`` names.
 
-    ``Join-Path`` bound the variable as its ``-Path`` argument and threw on a
-    null one, so an unset variable raises here with that same message instead of
-    resolving a relative path below the working directory.
+    ``override`` wins; otherwise the variable's value is read, and an absent or
+    blank value raises instead of resolving a relative path below the working
+    directory.
     """
     if override is not None:
         return override
@@ -367,9 +363,7 @@ def _link_junction(link: Path, target: Path) -> None:
     that machinery performs nothing instead of creating a symbolic link, which
     needs a privilege the provisioned account may not hold.
 
-    A missing target and a real directory in the entry's place both raise, as
-    ``New-Item`` failed on the first and ``Remove-Item -Force`` refused the
-    second.
+    A missing target and a real directory in the entry's place both raise.
     """
     if sys.platform != "win32":
         return
@@ -390,8 +384,7 @@ def litellm_key_specs(catalog_path: Path) -> tuple[KeySpec, ...]:
     The filter has exactly one meaning, which is that the secret is consumed by
     litellm; the POSIX half, ``envLib.mkSecretArgsForConsumer``, applies the same
     predicate to the same data, so both hosts select the identical set. A scalar
-    ``consumers`` value counts as a one-member list, matching the original's
-    array wrap.
+    ``consumers`` value counts as a one-member list.
 
     A missing catalog, one without a ``secrets`` array, and one that does not
     parse are all raised: a silently empty key set is indistinguishable from a
@@ -404,9 +397,8 @@ def litellm_key_specs(catalog_path: Path) -> tuple[KeySpec, ...]:
     secrets = None if document is None else document.get(_SECRETS_KEY)
     if secrets is None:
         raise MiscError(f"env-secrets catalog has no 'secrets' array: {catalog_path}")
-    # WHY the wrap: the original tested only for ``$null`` and then wrapped the
-    # value in ``@()``, so a lone object with no consumers selected nothing
-    # instead of stopping the apply.
+    # WHY the wrap: a lone object is read as a one-member list, so one with no
+    # consumers selects nothing instead of stopping the apply.
     # WHY the sequence cast: the recursive `JSON` alias loses its type arguments
     # when `isinstance` narrows it to a list.
     entries = (
@@ -431,11 +423,10 @@ def litellm_key_specs(catalog_path: Path) -> tuple[KeySpec, ...]:
 
 
 def _consumed_by_litellm(consumers: JSON) -> bool:
-    """Return whether ``consumers`` names litellm, as ``-contains`` compared.
+    """Return whether ``consumers`` names litellm, case-insensitively.
 
-    WHY casefolded here: the original's ``-contains`` compares without regard to
-    case, and the catalog's consumer names are lowercase today, so an explicit
-    fold keeps a recased entry selected instead of silently dropped.
+    WHY casefolded here: the catalog's consumer names are lowercase today, so an
+    explicit fold keeps a recased entry selected instead of silently dropped.
     """
     if isinstance(consumers, str):
         return consumers.casefold() == _LITELLM
@@ -453,12 +444,12 @@ def _object(value: JSON) -> dict[str, JSON] | None:
 
 
 def _report(target: Path | str, action: str) -> None:
-    """Write the ``-WhatIf`` line ``ShouldProcess`` wrote and skip the change."""
+    """Write the dry-run line for ``action`` on ``target`` and skip the change."""
     print(f'What if: Performing the operation "{action}" on target "{target}".')
 
 
 def _emit(message: str, level: Level | None, *, command: str) -> None:
-    """Write one console line for ``command``, which the original's caller named."""
+    """Write one console line for ``command``."""
     output.emit(
         command,
         message,

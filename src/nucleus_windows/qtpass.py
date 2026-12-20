@@ -1,14 +1,14 @@
 """QtPass's settings, written into each managed user's own registry hive.
 
-``Sync-QtPassConfig.ps1`` read ``qtpass.json`` from the user's overlay, pinned
-``gpgExecutable`` to the managed GnuPG install, then wrote every key into
-``Software\\IJHack\\QtPass`` below that user's hive. It resolved the hive by SID,
-loading ``NTUSER.DAT`` only when the profile was not already loaded, and unloaded
-it again in a ``finally``.
+The settings are read from ``qtpass.json`` in the user's overlay, with
+``gpgExecutable`` pinned to the managed GnuPG install, then written into
+``Software\\IJHack\\QtPass`` below that user's hive. The hive is resolved by
+SID, loading ``NTUSER.DAT`` only when the profile is not already loaded, and
+unloaded again in a ``finally``.
 
-The shape of the settings is the part worth porting: a boolean or integer becomes
-a DWORD and a string becomes a string, and anything else is an error rather than a
-coerced value. The registry itself is the boundary.
+A boolean or integer becomes a DWORD and a string becomes a string, and anything
+else is an error rather than a coerced value. The registry itself is the
+boundary.
 """
 
 import shutil
@@ -91,7 +91,7 @@ def _value(name: str, raw: JSON) -> RegistryValue:
 
     Raises:
         QtPassError: When ``raw`` is a type the registry cannot carry. A boolean
-            becomes a DWORD, as the original wrote it.
+            becomes a DWORD.
     """
     if isinstance(raw, bool):
         return RegistryValue(name=name, value=int(raw), kind="dword")
@@ -156,8 +156,8 @@ def _required(record: Mapping[str, JSON], key: str) -> str:
 def _gpg_executable() -> str:
     """Return the managed GnuPG executable, or the conventional install path.
 
-    The fallback is the original's: a host without GnuPG on PATH still gets the
-    path QtPass expects, and QtPass reports a genuinely missing binary itself.
+    A host without GnuPG on PATH still gets the path QtPass expects, and QtPass
+    reports a genuinely missing binary itself.
     """
     for name in ("gpg.exe", "gpg"):
         found = _which(name)
@@ -220,7 +220,7 @@ def _hive_program(user: str, body: Sequence[str]) -> str:
 
     A hive this step loaded is unloaded in a ``finally``, so a failed write never
     leaves ``NTUSER.DAT`` locked. A hive the profile already had loaded is left
-    loaded, which is what the original did.
+    loaded.
     """
     return "; ".join(
         [

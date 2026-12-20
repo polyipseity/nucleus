@@ -1,9 +1,9 @@
 """The ``nucleus cloud`` entry point: dispatch, the list surface, and the exit code.
 
-The shell dispatched on its first argument and honoured ``--list-replicas``
-anywhere on the line, because completions probe that flag next to a subcommand.
-Both survive here: the flag wins over the action, and ``help``, ``-h`` and
-``--help`` all print the usage and exit 0.
+Dispatch is on the first argument, and ``--list-replicas`` is honoured anywhere
+on the line, because completions probe that flag next to a subcommand. The flag
+wins over the action, and ``help``, ``-h`` and ``--help`` all print the usage
+and exit 0.
 """
 
 from collections.abc import Sequence

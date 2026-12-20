@@ -1,9 +1,9 @@
 """The user registry ``cloud`` reads, and the projections each subcommand needs.
 
 :func:`nucleus.core.users.assemble` builds one username-keyed object from
-``src/users/``; every query the shell wrote as a ``jq`` program lives here as a
-projection over that object. The projections keep the shell's exact filters,
-including the places where ``//`` would substitute on ``false``.
+``src/users/``; every query lives here as a projection over that object. The
+projections keep each field's filter semantics, including the cases where ``//``
+substitutes on ``false``.
 """
 
 from collections.abc import Mapping, Sequence
@@ -67,9 +67,8 @@ def replica_gc(
 ) -> tuple[str, ...]:
     """Return one replica-gc field of ``provider`` for user ``name``.
 
-    The shell fed the result to a ``for`` loop, so the value is a list of
-    whitespace-separated words rather than one string per entry; callers split
-    it the same way through :func:`words`.
+    The value is a list of whitespace-separated words rather than one string per
+    entry; callers split it through :func:`words`.
     """
     drives = cloud_drives(document, name)
     if drives is None:
@@ -87,7 +86,7 @@ def icloud_service(document: Mapping[str, jsonio.JSON], remote_name: str) -> str
     """Return the iCloud service ``remote_name`` names, or ``drive``.
 
     Two different services for the same remote are ambiguous for a fresh
-    ``rclone config create``, so the shell warned and kept ``drive`` while
+    ``rclone config create``, so the command warns and keeps ``drive`` while
     letting each mount command override it per entry.
     """
     name = context.username()
@@ -159,7 +158,7 @@ def enabled_mount_rows(
 
 
 def words(values: Sequence[str]) -> tuple[str, ...]:
-    """Return ``values`` split into the words a shell ``for`` loop would take."""
+    """Return ``values`` split on whitespace."""
     return tuple(" ".join(values).split())
 
 

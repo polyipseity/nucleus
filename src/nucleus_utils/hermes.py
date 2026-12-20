@@ -114,9 +114,8 @@ def run_restore(argv: Sequence[str]) -> int:
 def _hermes_home() -> Path:
     """Return ``HERMES_HOME``, or ``~/.hermes`` when it is unset or empty.
 
-    WHY an empty value counts as unset: the shell form this replaces was
-    ``${HERMES_HOME:-$HOME/.hermes}``, and a profile export must not turn the
-    home into the working directory.
+    WHY an empty value counts as unset: a profile export must not turn the home
+    into the working directory.
     """
     configured = os.environ.get("HERMES_HOME")
     return Path(configured) if bool(configured) else Path.home() / ".hermes"

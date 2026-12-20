@@ -1,6 +1,6 @@
 """The ``sync`` subcommand: converge installed Ollama models with the manifest.
 
-The shell diffed the manifest against ``ollama list`` and removed every model
+The command diffs the manifest against ``ollama list`` and removes every model
 the manifest no longer names. A re-run after a partial failure completes only the
 remaining work, and a missing client or an unreachable server is a skip with
 status zero so a later apply converges instead of failing the run.
@@ -20,7 +20,7 @@ __all__ = ("Options", "run")
 
 @dataclass(frozen=True, slots=True)
 class Options:
-    """The ``sync`` flags, with the shell's defaults."""
+    """The ``sync`` flags, with the defaults."""
 
     dry_run: bool = False
     gc_only: bool = False
@@ -106,7 +106,7 @@ def run(
 
 
 def _parse(arguments: Sequence[str]) -> Options:
-    """Return the options ``arguments`` name, refusing what the shell refused."""
+    """Return the options ``arguments`` name, refusing unsupported arguments."""
     options = Options()
     index = 0
     while index < len(arguments):
@@ -139,13 +139,13 @@ def _desired(manifest: Path, profile: str) -> tuple[str, ...]:
 
 
 def _ready(environment: context.Environment) -> bool:
-    """Wait up to the configured timeout for the server to answer, as the shell did."""
+    """Wait up to the configured timeout for the server to answer."""
     if ollama.responding(environment):
         return True
     if environment.timeout == 0:
         return False
-    # WHY: a zero or negative poll never advances the shell's counter, so the
-    # readiness loop there never ends; refuse the value instead of hanging.
+    # WHY: a zero or negative poll never advances the counter, so the
+    # readiness loop never ends; refuse the value instead of hanging.
     if environment.poll <= 0:
         raise console.AiError("NUCLEUS_AI_SYNC_POLL must be a positive integer")
     console.say(

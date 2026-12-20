@@ -1,7 +1,6 @@
 """Guards that run before any phase: the root refusal and the secrets setup.
 
-The shell checked these at the top of ``main``; the live-checkout re-exec keeps
-one property the shell had for free, because a store snapshot would otherwise
+The live-checkout re-exec keeps one property: a store snapshot would otherwise
 run the phase code frozen at build time rather than the checkout being applied.
 """
 
@@ -34,7 +33,7 @@ from nucleus_apply import main
 raise SystemExit(main(Invocation("apply", tuple(sys.argv[2:]), frozenset(), {})))
 """
 
-"""The package file that proves the checkout carries the ported command."""
+"""The package file that proves the checkout carries the live command."""
 _LIVE_MARKER = Path("src") / "nucleus_apply" / "__init__.py"
 
 """The host key an apply pre-flight creates before it can derive the age identity."""

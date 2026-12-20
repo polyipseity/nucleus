@@ -84,8 +84,8 @@ def test_help_flag(token: str) -> None:
     assert options.parse((token,)).help is True
 
 
-def test_defaults_match_the_shell() -> None:
-    """An empty argument list keeps every default the shell declared."""
+def test_parse_defaults() -> None:
+    """An empty argument list returns every default."""
     parsed = options.parse(())
     assert parsed.dry_run is False
     assert parsed.vm_data_gc is False
@@ -123,7 +123,7 @@ def test_value_flag_without_a_value_is_an_error() -> None:
 
 
 def test_schedule_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Without a flag the shell's ``7d`` and ``7`` apply to every scope."""
+    """Without a flag or environment override, ``7d`` and ``7`` apply to every scope."""
     monkeypatch.delenv("NUCLEUS_GC_EXPIRY", raising=False)
     monkeypatch.delenv("NUCLEUS_GC_GENERATIONS_KEEP", raising=False)
     monkeypatch.delenv("NUCLEUS_GC_HM_EXPIRY", raising=False)

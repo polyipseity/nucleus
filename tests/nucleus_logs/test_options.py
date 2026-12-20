@@ -37,7 +37,7 @@ def test_named_boolean_flags(flag: str, field: str) -> None:
 
 
 def test_named_defaults() -> None:
-    """The named group keeps the shell's defaults for everything unset."""
+    """The named group keeps its defaults for everything unset."""
     parsed = options.named("tail", ["app"], scope="user")
     assert parsed.lines == "10"
     assert parsed.since == ""
@@ -121,6 +121,6 @@ def test_scope_only_accepts_json_and_overrides_the_scope() -> None:
     ),
 )
 def test_refusals(call: Callable[[], object], message: str) -> None:
-    """A group refuses what it does not act on, with the shell's wording."""
+    """A group refuses what it does not act on."""
     with pytest.raises(console.LogsError, match=message):
         call()

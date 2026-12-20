@@ -1,4 +1,4 @@
-"""Pin the symlink delete-protection ACL pair ported into :mod:`nucleus_windows.small`."""
+"""Pin the symlink delete-protection ACL pair in :mod:`nucleus_windows.small`."""
 
 import sys
 from collections.abc import Sequence
@@ -62,7 +62,7 @@ def test_remove_clears_the_deny_on_the_link_itself(
 def test_an_unset_domain_leaves_the_leading_backslash(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The original interpolated both variables, so an absent domain is not dropped."""
+    """Both the domain and user are interpolated, so an absent domain keeps the leading backslash."""
     calls = _icacls(monkeypatch)
     monkeypatch.delenv("USERDOMAIN")
     small.set_delete_protection("vscode-config", _LINK)
@@ -108,7 +108,7 @@ def test_a_dry_run_reports_and_touches_no_acl(
     apply_acl,
     action: str,
 ) -> None:
-    """The gate reports the operation and spawns nothing, as ``-WhatIf`` did."""
+    """The gate reports the operation and spawns nothing."""
     calls = _icacls(monkeypatch)
     apply_acl("vscode-config", _LINK, dry_run=True)
     assert calls == []

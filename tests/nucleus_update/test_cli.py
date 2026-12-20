@@ -22,7 +22,7 @@ def _invoke(monkeypatch: pytest.MonkeyPatch, *arguments: str) -> int:
 def test_help_prints_the_usage(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """``--help`` prints the shell's usage text and succeeds."""
+    """``--help`` prints the usage text and succeeds."""
     assert _invoke(monkeypatch, "--help") == 0
     captured = capsys.readouterr()
     assert "update|lockfile [options]" in captured.out

@@ -1,8 +1,8 @@
 """The ``nucleus apply`` entry point: subcommands, flags, phases, and history.
 
-The shell entry point owned all of this. Each phase lives in its own module now,
-and this one keeps the ordering, the history record, and the exit status, which
-are the three things an operator and `nucleus apply status` observe.
+Each phase lives in its own module; this entry point keeps the ordering, the
+history record, and the exit status, which are the three things an operator and
+`nucleus apply status` observe.
 """
 
 import getpass
@@ -96,19 +96,19 @@ _SUBCOMMANDS = ("health-check", "audit-store", "record", "status")
 """The exit code for a caller mistake, which retrying correctly can fix."""
 _USAGE_EXIT = 2
 
-"""The status a SIGINT reports, matching the shell's trap."""
+"""The status a SIGINT reports."""
 _SIGINT_STATUS = 130
 
-"""The status a SIGTERM reports, matching the shell's trap."""
+"""The status a SIGTERM reports."""
 _SIGTERM_STATUS = 143
 
-"""The shape of a value the shell accepted as a positive byte count."""
+"""The shape of a valid positive byte count."""
 _POSITIVE = re.compile(r"[1-9][0-9]*")
 
 
 @dataclass(slots=True)
 class _Options:
-    """The apply flags, with the shell's defaults."""
+    """The apply flags, with the defaults."""
 
     ai_sync: bool = True
     replica_sync: bool = False
@@ -144,8 +144,7 @@ class _HistoryState:
         """Record one failed apply at the phase in flight, best effort.
 
         WHY nothing is reported: the run is already ending with the failure that
-        matters, and a record that cannot be written must not replace it. The
-        shell suppressed the same write.
+        matters, and a record that cannot be written must not replace it.
         """
         try:
             history.record("failure", self.phase, self.root, self.host, self.user)
@@ -155,7 +154,7 @@ class _HistoryState:
 
 
 class _Interrupted(Exception):
-    """A signal that ends the run with the status the shell's trap used."""
+    """A signal that ends the run with a conventional signal status."""
 
     def __init__(self, status: int) -> None:
         """Hold the status this interruption reports."""
@@ -335,9 +334,8 @@ def _status(arguments: Sequence[str]) -> int:
             case _:
                 console.error(f"status: unsupported argument '{token}'")
         index += 1
-    # WHY emptiness means absent: the shell tests `[ -n "$_ds_history_n" ]`, so
-    # `--history=` and `--history ''` fall back to the newest record instead of
-    # failing the integer check.
+    # WHY emptiness means absent: `--history=` and `--history ''` fall back to
+    # the newest record instead of failing the integer check.
     explicit = requested != ""
     if explicit and not requested.isdigit():
         console.error("status: --history requires a non-negative integer")
@@ -360,7 +358,7 @@ def _newest(count: int) -> tuple[Mapping[str, jsonio.JSON], ...]:
 
 @dataclass(slots=True)
 class _HealthOptions:
-    """The health-check flags, with the shell's defaults."""
+    """The health-check flags, with the defaults."""
 
     min_free_bytes: str = ""
     secret_health: bool = True
@@ -392,11 +390,11 @@ def _apply(arguments: Sequence[str]) -> int:
 
 
 def _with_signals(run: _HistoryState, phases: Callable[[], None]) -> int:
-    """Run ``phases`` with the shell's failure record and signal statuses.
+    """Run ``phases`` with the failure record and signal statuses.
 
-    The record is the shell's exit trap: any run that ends without a success
-    record leaves a failure behind, so an exception neither branch below names
-    is recorded too instead of exiting untracked.
+    The record is an exit trap: any run that ends without a success record
+    leaves a failure behind, so an exception neither branch below names is
+    recorded too instead of exiting untracked.
     """
     previous = {
         number: signal.signal(number, _raise_for(number))
@@ -420,7 +418,7 @@ def _with_signals(run: _HistoryState, phases: Callable[[], None]) -> int:
 
 
 def _finish(run: _HistoryState) -> None:
-    """Record the failure the shell's exit trap recorded, once."""
+    """Record the run's failure once when no success was recorded."""
     if not run.recorded:
         run.record_failure()
 
@@ -497,7 +495,7 @@ def _linux(run: _HistoryState, options: _Options) -> None:
 
 
 def _pre_rebuild(run: _HistoryState, options: _Options) -> None:
-    """Run the phases that precede the rebuild, in the shell's order."""
+    """Run the phases that precede the rebuild, in order."""
     rebuild.run_health_check(
         run.root,
         enabled=options.health_check,
@@ -562,7 +560,7 @@ def _login() -> str:
 
 
 def _positive(value: str) -> bool:
-    """Return whether ``value`` matches the shell's positive-integer pattern."""
+    """Return whether ``value`` is a positive integer."""
     return _POSITIVE.fullmatch(value) is not None
 
 
@@ -645,14 +643,14 @@ def _parse_apply(arguments: Sequence[str]) -> _Options:
 def _next(arguments: Sequence[str], index: int, token: str) -> str:
     """Return the value after ``token``, or the empty string when it is the last token."""
     if index + 1 >= len(arguments):
-        # WHY a reported value rather than an index error: the shell read an
-        # unset positional here, and a caller mistake must stay a usage message.
+        # WHY a reported value rather than an index error: a caller mistake
+        # must stay a usage message.
         console.error(f"{token} requires a non-empty value")
     return arguments[index + 1]
 
 
 def _usage() -> None:
-    """Print the usage text, as ``usage`` did."""
+    """Print the usage text."""
     sys.stdout.write(_USAGE)
 
 

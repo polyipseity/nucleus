@@ -1,4 +1,4 @@
-// The measured deletion-policy corpus: every command from the port's verdict
+// The measured deletion-policy corpus: every command from the policy's verdict
 // table, the settings rows, and the regressions the one implementation has to
 // change. Each row carries the decision and rule name the policy must print.
 //

@@ -1,9 +1,9 @@
 """Shared fixtures: a checkout-shaped tree, a VM directory, and stub tools.
 
 No test reaches a hypervisor, a disk image, or a network. Every external tool the
-port calls is a script in a temporary ``PATH`` directory that records its argv
-and prints a fixture answer, so a test proves the argv the port built rather than
-the state of the machine.
+command calls is a script in a temporary ``PATH`` directory that records its
+argv and prints a fixture answer, so a test proves the argv the command built
+rather than the state of the machine.
 """
 
 import json
@@ -24,7 +24,7 @@ __all__ = ("Child", "Tree", "child", "posix_double", "running_probe")
 
 WHY: every double this suite puts on ``PATH`` is a ``#!/bin/sh`` script, which is
 how the MacBook and NixOS hosts run their tools. Windows cannot execute one, so
-the port reports the tool as missing and the assertion fails on the absence
+the command reports the tool as missing and the assertion fails on the absence
 rather than on the argv it was written to prove. The doubles need a Windows form
 before these tests can run on that host.
 """
@@ -127,7 +127,7 @@ class Tree:
         self.log = root / "tools.log"
 
     def environment(self) -> dict[str, str]:
-        """Return the child environment the stubs and the port both read."""
+        """Return the child environment the stubs and the command both read."""
         environment = dict(os.environ)
         environment["HOME"] = str(self.home)
         # WHY both names: ``Path.home`` and ``expanduser`` read HOME on POSIX and
@@ -153,7 +153,7 @@ class Tree:
 
 
 class Child:
-    """Running the port in a child process, so ``exec`` can replace it safely."""
+    """Running the command in a child process, so ``exec`` can replace it safely."""
 
     def __init__(self, tree: Tree) -> None:
         """Hold the fixture whose paths and environment the child reads."""
