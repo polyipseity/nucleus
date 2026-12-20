@@ -7,7 +7,6 @@ roots, and the boot identity. The log-root readers follow the same rules as
 
 import os
 import re
-import sys
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import cast
@@ -31,9 +30,6 @@ __all__ = (
     "user_root",
 )
 
-"""The environment variable that overrides the recorded host name."""
-_HOST_ENV = "NUCLEUS_HOST"
-
 """The environment variable that overrides the services registry path."""
 _SERVICES_JSON_ENV = "NUCLEUS_SERVICES_JSON"
 
@@ -46,20 +42,10 @@ _SYSTEM_LOG_ENV = "NUCLEUS_SYSTEM_LOG_DIR"
 """The sentinel for a boot time the OS could not report."""
 _BOOT_UNKNOWN = "unknown"
 
-"""The host keys the service registry carries for the hosts this command serves."""
-_HOST_KEYS: Mapping[str, str] = {
-    "darwin": "MacBook",
-    "linux": "NixOS",
-    "win32": "Windows",
-}
-
 
 def host_name() -> str:
-    """Return ``NUCLEUS_HOST`` when set, else this platform's registry host key."""
-    override = os.environ.get(_HOST_ENV)
-    if bool(override):
-        return override
-    return _HOST_KEYS.get(sys.platform, "Unknown")
+    """Return the canonical host name, preferring ``NUCLEUS_HOST``."""
+    return platform_.host_name()
 
 
 def repository_root() -> Path:

@@ -14,6 +14,7 @@ from nucleus_svc import (
     console,
     context,
     entries,
+    host_services,
     mounts,
     ports,
     supervisor,
@@ -22,7 +23,6 @@ from nucleus_svc import (
 from nucleus_svc import (
     registry as registry_module,
 )
-from nucleus_windows import host_services
 
 """Public API of this module."""
 __all__ = (

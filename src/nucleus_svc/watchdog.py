@@ -31,12 +31,14 @@ from nucleus.core import jsonio, platform_, process
 from nucleus_svc import (
     entries,
     health_records,
+    log_management,
     registry,
     service_instance,
     supervisor,
+    supervisor_schtask,
+    supervisor_scm,
     supervisors,
 )
-from nucleus_windows import log_management, supervisor_schtask, supervisor_scm
 
 """Public API of this module."""
 __all__ = (

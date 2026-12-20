@@ -12,8 +12,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import jsonio, repo
-from nucleus.core.platform_ import Host, current_host
+from nucleus.core import jsonio, platform_, repo
 from nucleus_logs import console
 
 """Public API of this module."""
@@ -30,32 +29,19 @@ __all__ = (
 """The scopes ``--scope`` accepts, as the usage line spells them."""
 SCOPES = ("user", "system")
 
-"""The environment variable that overrides the recorded host name."""
-_HOST_ENV = "NUCLEUS_HOST"
-
 """The environment variable that overrides the USER log root."""
 _USER_LOG_ENV = "NUCLEUS_LOG_DIR"
 
 """The environment variable that overrides the SYSTEM log root."""
 _SYSTEM_LOG_ENV = "NUCLEUS_SYSTEM_LOG_DIR"
 
-"""The host keys the service registry's ``$logging`` block carries."""
-_HOST_KEYS: Mapping[Host, str] = {
-    Host.MACOS: "MacBook",
-    Host.LINUX: "NixOS",
-    Host.WINDOWS: "Windows",
-}
-
 """The schema location of the logging defaults the shell read with jq."""
 _LOGGING_PATH = ("definitions", "loggingEntry", "properties")
 
 
 def host_name() -> str:
-    """Return ``NUCLEUS_HOST`` when set, else this platform's registry host key."""
-    override = os.environ.get(_HOST_ENV)
-    if bool(override):
-        return override
-    return _HOST_KEYS[current_host()]
+    """Return the canonical host name, preferring ``NUCLEUS_HOST``."""
+    return platform_.host_name()
 
 
 def scope_dir(scope: str) -> Path:

@@ -1,15 +1,15 @@
 """The Windows service carriers' state, warnings, and verbs.
 
-Every probe is stubbed, so these assert the parsing and classification that the
-PowerShell this replaces performed: which failure counts as absence, how each
-carrier's output is read, and which verbs each carrier may honour.
+Every probe is stubbed, so these assert the parsing and classification: which
+failure counts as absence, how each carrier's output is read, and which verbs
+each carrier may honour.
 """
 
 from collections.abc import Sequence
 
 import pytest
 
-from nucleus_windows import host_services
+from nucleus_svc import host_services
 
 """Public API of this test module."""
 __all__: tuple[str, ...] = ()

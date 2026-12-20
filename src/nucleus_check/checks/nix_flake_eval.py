@@ -14,8 +14,6 @@ shape remain true: the calls write a shared evaluation cache, and a failure has
 to name the target it failed on.
 """
 
-import os
-import platform
 import re
 import sys
 import time
@@ -23,7 +21,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import fs, jsonio, process, stream
+from nucleus.core import fs, jsonio, platform_, process, stream
 from nucleus.core.jsonio import JSON
 from nucleus.core.process import Completed
 from nucleus_check import report
@@ -590,11 +588,13 @@ def _flag_for_host(context: StepContext, host: str, flag: str) -> bool:
 
 
 def _host() -> str:
-    """Return the caller's host, or the name the platform maps to."""
-    declared = os.environ.get("NUCLEUS_HOST")
-    if bool(declared):
-        return declared
-    return {"Darwin": "MacBook", "Linux": "NixOS"}.get(platform.system(), "Unknown")
+    """Return the canonical host name, or ``Unknown`` on an unsupported platform."""
+    try:
+        return platform_.host_name()
+    except ValueError:
+        # WHY: only the macOS and NixOS hosts carry a managed nix config, so
+        # another platform leaves this check unjudged rather than failing.
+        return "Unknown"
 
 
 def _declared_keys(config: Path) -> tuple[str, ...]:

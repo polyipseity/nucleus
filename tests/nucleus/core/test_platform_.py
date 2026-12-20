@@ -4,7 +4,7 @@ import sys
 
 import pytest
 
-from nucleus.core.platform_ import Host, current_host
+from nucleus.core.platform_ import Host, current_host, host_name
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -45,3 +45,13 @@ def test_current_host_rejects_an_unknown_platform(
     monkeypatch.setattr(sys, "platform", "freebsd13")
     with pytest.raises(ValueError, match="freebsd13"):
         current_host()
+
+
+def test_host_name_rejects_an_unknown_platform(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The canonical host name refuses an unsupported platform without a fallback."""
+    monkeypatch.delenv("NUCLEUS_HOST", raising=False)
+    monkeypatch.setattr(sys, "platform", "freebsd13")
+    with pytest.raises(ValueError, match="freebsd13"):
+        host_name()

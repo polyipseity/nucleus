@@ -132,7 +132,7 @@ def generation(target: str) -> int:
 
     The token is the task's last run time in unix seconds, which advances on
     every start. A task with no run yet, or one the scheduler does not know,
-    answers zero, as the original's ``MinValue`` guard did.
+    answers zero.
     """
     info = _read_info(target)
     return 0 if info is None else info.generation
@@ -153,8 +153,8 @@ def start(target: str) -> None:
 def stop(target: str) -> None:
     """Stop ``target``, ignoring a refusal.
 
-    A stop racing an already-stopped task is not a convergence failure, so the
-    answer is discarded as the original's ``-ErrorAction SilentlyContinue``.
+    A stop racing an already-stopped task is not a convergence failure, so a
+    refused stop is ignored.
     """
     path, name = _split_target(target)
     _stop(path, name)

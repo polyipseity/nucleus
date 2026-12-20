@@ -25,6 +25,7 @@ from nucleus_svc import (
     health,
     health_cli,
     health_records,
+    host_services,
     listing,
     logview,
     supervisor,
@@ -32,7 +33,6 @@ from nucleus_svc import (
 from nucleus_svc import (
     registry as registry_module,
 )
-from nucleus_windows import host_services
 
 """Public API of this module."""
 __all__ = ("main",)

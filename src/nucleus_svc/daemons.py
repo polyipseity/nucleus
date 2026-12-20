@@ -21,12 +21,7 @@ from nucleus.core import output, process, stream
 from nucleus.core.output import Level
 from nucleus_cloud import main as cloud_main
 from nucleus_svc import camilladsp_heartbeat as heartbeat
-from nucleus_svc import console, context
-
-# WHY: import the module rather than the function -- importing
-# nucleus_windows.service_entries loads nucleus_integrations and nucleus_svc,
-# which reaches this module before service_entries defines watchdog_main.
-from nucleus_windows import service_entries
+from nucleus_svc import console, context, watchdog_cli
 
 """Public API of this module."""
 __all__ = (
@@ -79,7 +74,7 @@ def run(argv: Sequence[str]) -> int:
         "litellm-daemon": litellm_daemon,
         "rclone-mount": rclone_mount,
         "replica-sync": replica_sync,
-        "watchdog": service_entries.watchdog_main,
+        "watchdog": watchdog_cli.main,
     }
     if not argv or argv[0] not in verbs:
         console.error_line(f"usage: nucleus svc daemon {{{'|'.join(verbs)}}}")

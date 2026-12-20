@@ -4,8 +4,7 @@ from collections.abc import Sequence
 
 import pytest
 
-from nucleus_svc import daemons
-from nucleus_windows import service_entries
+from nucleus_svc import daemons, watchdog_cli
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -115,7 +114,7 @@ def test_watchdog_forwards_its_arguments_and_returns_the_status(
         seen.append(tuple(argv))
         return 4
 
-    monkeypatch.setattr(service_entries, "watchdog_main", watchdog_main)
+    monkeypatch.setattr(watchdog_cli, "main", watchdog_main)
     assert daemons.run(("watchdog", "--scope", "system")) == 4
     assert seen == [("--scope", "system")]
 

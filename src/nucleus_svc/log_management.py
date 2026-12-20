@@ -58,7 +58,7 @@ _LOG_DIR_FIELD = "logDir"
 """The registry field naming a host's SYSTEM log directory template."""
 _SYSTEM_LOG_DIR_FIELD = "systemLogDir"
 
-"""The retention an unreadable duration answers, as the original default did."""
+"""The retention an unreadable duration answers."""
 _DEFAULT_DAYS = 7
 
 """The seconds one day holds."""
@@ -79,12 +79,12 @@ _CONTROL = re.compile(r"[^\x09\x0A\x20-\x7E\x80-\xFF]")
 """A whole-day duration, read as days verbatim."""
 _DAYS = re.compile(r"^(\d+)d$")
 
-"""A whole-hour duration, which the original rounded up to whole days."""
+"""A whole-hour duration, rounded up to whole days."""
 _HOURS = re.compile(r"^(\d+)h$")
 
 """The names rotation writes an archive as.
 
-WHY the original's pattern: ``nucleus logs`` rotation writes ``name.N.log`` and
+WHY this pattern: ``nucleus logs`` rotation writes ``name.N.log`` and
 ``name.N.log.gz``, plus a bare compressed ``name.log.gz``.
 """
 _EXPIRY = re.compile(r"(\.\d+\.log(\.gz)?$|\.log\.gz$)")
@@ -145,9 +145,8 @@ def log_dir(
 ) -> Path:
     """Return the USER log directory, reading ``NUCLEUS_LOG_DIR`` first.
 
-    A blank override still wins, matching the original's truthiness test. The
-    template's leading ``~`` expands to this user's profile, and its ``%NAME%``
-    forms expand from ``environ``.
+    A non-empty override wins. The template's leading ``~`` expands to this
+    user's profile, and its ``%NAME%`` forms expand from ``environ``.
     """
     effective = os.environ if environ is None else environ
     override = effective.get(_LOG_DIR_ENV, "")
@@ -166,8 +165,7 @@ def system_log_dir(
 ) -> Path:
     """Return the SYSTEM log directory, reading ``NUCLEUS_SYSTEM_LOG_DIR`` first.
 
-    Only ``%NAME%`` expands here: the original never ran the SYSTEM template
-    through its ``~`` branch, so a ``~`` in it would stay literal.
+    Only ``%NAME%`` expands here; a ``~`` in the SYSTEM template stays literal.
     """
     effective = os.environ if environ is None else environ
     override = effective.get(_SYSTEM_LOG_DIR_ENV, "")
@@ -196,8 +194,8 @@ def writable(path: Path) -> bool:
 def convert_to_sanitized_text(text: str | None) -> str:
     """Return ``text`` with ANSI escapes and control characters stripped.
 
-    ``None`` and an empty string answer ``''``, as the original emitted nothing
-    for either. Tabs, newlines, printable ASCII, and the Latin-1 range survive.
+    ``None`` and an empty string answer ``''``; tabs, newlines, printable ASCII,
+    and the Latin-1 range survive.
     """
     if not bool(text):
         return ""
@@ -211,8 +209,7 @@ def convert_to_sanitized_text(text: str | None) -> str:
 def expiry_days(expiry: str = "7d") -> int:
     """Return ``expiry`` in whole days, rounding hours up and defaulting to seven.
 
-    A duration in neither form expires seven days, which is the original's
-    fallback rather than an error.
+    A duration in neither form expires seven days instead of raising.
     """
     matched = _DAYS.match(expiry)
     if matched is not None:
@@ -246,8 +243,8 @@ def remove_expired(
         try:
             stale = candidate.stat().st_mtime < cutoff
         except OSError:
-            # WHY: the original walked with -ErrorAction SilentlyContinue, so a
-            # file that vanished between the walk and the check expired nothing.
+            # WHY: a file that vanished between the walk and the check expired
+            # nothing.
             continue
         if not stale:
             continue
@@ -310,9 +307,9 @@ def _expand_home(template: str) -> str:
 def _make_directory(path: Path) -> None:
     """Create the log directory, tolerating one that already exists.
 
-    WHY a side effect of its own: the original ran ``New-Item -Force``, which
-    creates the parents and leaves an existing directory alone, so a caller that
-    asked for creation gets it once and only here.
+    WHY a side effect of its own: it creates missing parents and leaves an
+    existing directory alone, so a caller that asked for creation gets it once
+    and only here.
     """
     path.mkdir(parents=True, exist_ok=True)
 

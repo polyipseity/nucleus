@@ -5,7 +5,7 @@ from collections.abc import Sequence
 import pytest
 
 from nucleus.core import process
-from nucleus_windows import supervisor_schtask
+from nucleus_svc import supervisor_schtask
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -245,7 +245,7 @@ def test_repair_waits_one_second(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_a_root_task_splits_into_the_root_path(scripts: list[str]) -> None:
-    """An id without a separator names a root-folder task, as the original did."""
+    """An id without a separator names a root-folder task."""
     supervisor_schtask.stop("NucleusCamillaDSP")
 
     assert "TaskPath '\\' -TaskName 'NucleusCamillaDSP'" in scripts[0]

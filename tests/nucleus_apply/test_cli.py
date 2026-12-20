@@ -9,6 +9,7 @@ import pytest
 from nucleus import Invocation
 from nucleus.core.flags import COMMAND_FLAGS, FLAGS
 from nucleus_apply import cli, history
+from nucleus_integrations.console import IntegrationError
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -283,6 +284,36 @@ def test_darwin_delivers_every_sync_flag_to_the_post_apply_steps(
             "manual_host": "MacBook",
         }
     ]
+
+
+def test_an_integration_error_returns_status_one(
+    empty_history: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An integration error already emitted its line and ends apply cleanly."""
+
+    def fail(_invocation: Invocation) -> int:
+        """Raise the error the integration boundary emits before escaping."""
+        raise IntegrationError("bad registry")
+
+    monkeypatch.setattr(cli, "_dispatch", fail)
+
+    assert cli.main(_invocation("status")) == 1
+
+
+def test_an_integration_error_during_phases_returns_status_one(
+    empty_history: Path,
+) -> None:
+    """A phase integration failure returns 1 after the history finalizer runs."""
+    run = cli._HistoryState(root=Path("/nonexistent"), host="MacBook", user="admin")
+
+    def phases() -> None:
+        """Raise one integration error inside the phase boundary."""
+        raise IntegrationError("bad registry")
+
+    assert cli._with_signals(run, phases) == 1
+    entry = history.read_entries()[-1]
+    assert entry["result"] == "failure"
+    assert entry["phase"] == "preflight"
 
 
 def test_an_escaping_error_is_recorded_as_a_failure(empty_history: Path) -> None:

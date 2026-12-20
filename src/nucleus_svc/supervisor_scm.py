@@ -105,7 +105,7 @@ def generation(target: str) -> int:
 
     SCM exposes no restart counter, so the token is the service process id. The
     watchdog only needs it to change, not to increase. A blank name answers zero
-    without asking SCM, as the original's whitespace guard did.
+    without asking SCM.
     """
     if not target.strip():
         return 0
@@ -131,8 +131,8 @@ def start(target: str) -> None:
 def stop(target: str) -> None:
     """Stop ``target`` and its dependents, ignoring a refusal.
 
-    A stop racing an already-stopped service is not a convergence failure, so
-    the answer is discarded as the original's ``-ErrorAction SilentlyContinue``.
+    A stop racing an already-stopped service is not a convergence failure, so a
+    refused stop is ignored.
     """
     _stop(target)
 

@@ -6,13 +6,12 @@ defaults. The values live in one frozen record so a subcommand never reads a
 half-initialized global.
 """
 
-import os
 import platform
 import sys
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from nucleus.core import repo
+from nucleus.core import platform_, repo
 from nucleus_vm import console, credentials, manifest
 from nucleus_vm.credentials import Credentials
 from nucleus_vm.manifest import Vm
@@ -20,12 +19,6 @@ from nucleus_vm.options import Options
 
 """Public API of this module."""
 __all__ = ("Context", "build", "prepare", "prepare_strict")
-
-"""The environment variable that overrides the recorded host name."""
-_HOST_ENV = "NUCLEUS_HOST"
-
-"""The registry host key each platform reports."""
-_HOSTS = {"darwin": "MacBook", "linux": "NixOS"}
 
 """The MAC address prefix and port range the identity helpers reserve."""
 _README = "README.md"
@@ -182,11 +175,8 @@ def _repo_root(override: str) -> Path:
 
 
 def _host() -> str:
-    """Return the provisioning host, honouring ``NUCLEUS_HOST``."""
-    override = os.environ.get(_HOST_ENV)
-    if bool(override):
-        return override
-    return _HOSTS.get(sys.platform, "Unknown")
+    """Return the provisioning host, preferring ``NUCLEUS_HOST``."""
+    return platform_.host_name()
 
 
 def _default_accelerator() -> str:

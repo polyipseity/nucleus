@@ -10,8 +10,8 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import jsonio, nixconf, process, repo, roots
-from nucleus.core.platform_ import Host, current_host
+from nucleus.core import jsonio, nixconf, platform_, process, repo, roots
+from nucleus.core.platform_ import current_host
 from nucleus_apply.console import ApplyError
 
 """Public API of this module."""
@@ -40,9 +40,6 @@ DEFAULT_HEALTH_MIN_FREE_BYTES = 16000000000
 """The environment variable that carries the pinned nixpkgs profile to Nix children."""
 PIN_ENV = "NUCLEUS_FLAKE_INPUTS_NIXPKGS"
 
-"""The environment variable that overrides the recorded host name."""
-_HOST_ENV = "NUCLEUS_HOST"
-
 """The environment variables that override the log roots."""
 _LOG_DIR_ENV = "NUCLEUS_LOG_DIR"
 
@@ -57,20 +54,8 @@ _CONFIG_RELATIVE = Path(".local") / "state" / "nucleus" / "config.json"
 
 
 def host_name() -> str:
-    """Return ``NUCLEUS_HOST`` when set, else the registry host name.
-
-    Windows reports ``Unknown``.
-    """
-    override = os.environ.get(_HOST_ENV)
-    if bool(override):
-        return override
-    match current_host():
-        case Host.MACOS:
-            return "MacBook"
-        case Host.LINUX:
-            return "NixOS"
-        case Host.WINDOWS:
-            return "Unknown"
+    """Return the canonical host name, preferring ``NUCLEUS_HOST``."""
+    return platform_.host_name()
 
 
 def user_root() -> Path:

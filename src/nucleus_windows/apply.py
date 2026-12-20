@@ -27,9 +27,9 @@ from nucleus.core import jsonio, output, process
 from nucleus.core.jsonio import JSON
 from nucleus.core.output import Level
 from nucleus_apply import history
+from nucleus_svc import log_management
 from nucleus_windows import (
     executable,
-    log_management,
     managed_paths,
     managed_services,
     service_entries,

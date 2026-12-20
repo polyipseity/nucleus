@@ -18,7 +18,8 @@ from typing import cast
 
 from nucleus.core import jsonio, output, process
 from nucleus.core.output import Level
-from nucleus_windows import log_management, misc, script_entries, small
+from nucleus_svc import log_management
+from nucleus_windows import misc, script_entries, small
 
 """Public API of this module."""
 __all__ = ("sync_litellm_service", "sync_postgres_service", "sync_redis_service")
@@ -408,8 +409,7 @@ def _postgres_programs(program_files: Path) -> dict[str, str] | None:
 def _binary(name: str, program_files: Path) -> str | None:
     """Return the absolute path of ``name``, or ``None`` when it is absent.
 
-    A version directory is sorted descending, so the newest install wins, which
-    matches the original's sort.
+    A version directory is sorted descending, so the newest install wins.
     """
     on_path = shutil.which(name)
     if on_path is not None:

@@ -27,8 +27,8 @@ from nucleus.core import jsonio, output
 from nucleus.core.jsonio import JSON
 from nucleus.core.output import Level
 from nucleus_apply import main as nucleus_apply_main
+from nucleus_svc import log_management
 from nucleus_windows import apply as windows_apply
-from nucleus_windows import log_management
 
 """Public API of this module."""
 __all__ = ("main",)

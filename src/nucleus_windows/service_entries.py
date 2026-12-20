@@ -1,8 +1,7 @@
-"""Service convergence entry points for the Windows host apply.
+"""Convergence entry points the Windows host apply invokes.
 
-Each function answers the question its PowerShell predecessor answered and takes
-the same arguments, so the apply can call one or the other without changing the
-surrounding step. The bodies live in :mod:`nucleus_windows.system_services`.
+Each function receives the arguments the DSC handover passes for that step and
+delegates the work to the module named in its body.
 """
 
 import importlib
@@ -31,7 +30,7 @@ from nucleus.dsc import apply as dsc_apply
 from nucleus.dsc import convert as dsc_convert
 from nucleus_apply import jellyfin_accounts, jellyfin_libraries, setup_misc
 from nucleus_integrations import autostart, menu_bar
-from nucleus_svc import health_records, watchdog
+from nucleus_svc import health_records, log_management, watchdog_cli
 from nucleus_windows import (
     app_configs,
     app_shim,
@@ -45,7 +44,6 @@ from nucleus_windows import (
     language_list,
     libreoffice,
     link_declarations,
-    log_management,
     managed_links,
     managed_paths,
     managed_services,
@@ -1180,16 +1178,16 @@ def app_configs_main(argv: Sequence[str]) -> int:
 def app_shim_main(argv: Sequence[str]) -> int:
     """Write or remove the ``nucleus-*`` command shims on the managed PATH.
 
-    The managed bin directory comes from the same lookup the PowerShell original
-    used, so the shim location and the PATH projection cannot drift apart.
+    The managed bin directory uses the same lookup as the PATH projection, so
+    the shim location and the PATH cannot drift apart.
     """
     repo_root, enabled = _common(argv, "nucleus-app-shim")
     if repo_root is None:
         return 2
     environ = dict(os.environ)
-    # WHY outside the convergence's own tolerance: the original resolved the
-    # managed bin directory before its ``try``, so an undefined profile was a
-    # hard failure rather than the warning a refused shim write was.
+    # WHY outside the convergence's own tolerance: the managed bin directory is
+    # resolved before the guarded convergence, so an undefined profile is a hard
+    # failure rather than a warning.
     shim_dir = Path(managed_paths.managed_bin_dir("local", environ))
     app_shim.converge(shim_dir, repo_root, enabled=enabled, environ=environ)
     return 0
@@ -1696,18 +1694,8 @@ def managed_services_main(argv: Sequence[str]) -> int:
 
 
 def watchdog_main(argv: Sequence[str]) -> int:
-    """Run the service watchdog once, or forever, on whichever host calls it."""
-    parsed = _parse(argv, (), optional=("--oneshot", "--scope"))
-    if parsed is None:
-        return 2
-    try:
-        return watchdog.run(
-            oneshot=_flag(parsed.get("--oneshot", "false")),
-            scope=parsed.get("--scope"),
-        )
-    except watchdog.WatchdogError as cause:
-        _error(str(cause))
-        return 1
+    """Run the service watchdog through the shared command entry point."""
+    return watchdog_cli.main(argv)
 
 
 def setup_misc_main(argv: Sequence[str]) -> int:

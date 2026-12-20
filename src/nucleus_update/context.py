@@ -9,12 +9,11 @@ pin, and the Ollama endpoint. ``export_environment`` exports
 import hashlib
 import os
 import shutil
-import sys
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from pathlib import Path
 
-from nucleus.core import jsonio, nixconf, process, repo, roots
+from nucleus.core import jsonio, nixconf, platform_, process, repo, roots
 from nucleus.core.jsonio import JSON
 from nucleus.core.platform_ import current_host
 from nucleus_update import console, document
@@ -38,9 +37,6 @@ __all__ = (
     "updated_stamp",
     "user_root",
 )
-
-"""The environment variable that overrides the recorded host name."""
-_HOST_ENV = "NUCLEUS_HOST"
 
 """The environment variable that overrides the Ollama endpoint."""
 _OLLAMA_HOST_ENV = "NUCLEUS_OLLAMA_HOST"
@@ -71,9 +67,6 @@ _DEFAULT_RELEASE_AGE = 432000
 """The default Ollama endpoint when the service registry names none."""
 _DEFAULT_OLLAMA_HOST = "127.0.0.1:11434"
 
-"""The host keys the service registry uses, keyed by ``sys.platform``."""
-_HOST_KEYS: Mapping[str, str] = {"darwin": "MacBook", "linux": "NixOS"}
-
 
 def repository_root() -> Path:
     """Return the live checkout ``derive_repo_root`` resolved."""
@@ -84,11 +77,8 @@ def repository_root() -> Path:
 
 
 def host_name() -> str:
-    """Return ``NUCLEUS_HOST`` when set, else this platform's registry host key."""
-    override = os.environ.get(_HOST_ENV)
-    if bool(override):
-        return override
-    return _HOST_KEYS.get(sys.platform, "Unknown")
+    """Return the canonical host name, preferring ``NUCLEUS_HOST``."""
+    return platform_.host_name()
 
 
 def user_root() -> Path:

@@ -18,7 +18,7 @@ import stat
 from pathlib import Path
 
 from nucleus.core import process, users
-from nucleus.core.platform_ import Host, current_host
+from nucleus.core.platform_ import Host, current_host, host_name_for
 from nucleus.core.steps import call
 from nucleus_test import report
 from nucleus_test.registration import RunContext, machine_key_path, register_step
@@ -58,9 +58,6 @@ _AGE_KEYGEN = "age-keygen"
 
 """The template the CI provisioning deploys beside the generated key."""
 _CI_SOPS_TEMPLATE = Path(__file__).resolve().parents[1] / "scripts" / "ci-sops.nix"
-
-"""The host names the target table and the ``sops.nix`` paths use."""
-_HOST_NAMES = {Host.MACOS: "MacBook", Host.LINUX: "NixOS"}
 
 
 def run(context: RunContext, paths: tuple[str, ...]) -> int:
@@ -312,10 +309,9 @@ def _eval_and_dry_run(context: RunContext, attribute: str, label: str) -> bool:
 def _host_name() -> str:
     """Return the host name the target table and ``sops.nix`` paths use."""
     host = current_host()
-    try:
-        return _HOST_NAMES[host]
-    except KeyError as error:
-        raise RunnerError(f"no system config eval target for host {host}") from error
+    if host == Host.WINDOWS:
+        raise RunnerError(f"no system config eval target for host {host}")
+    return host_name_for(host)
 
 
 register_step(

@@ -5,7 +5,7 @@ from collections.abc import Sequence
 import pytest
 
 from nucleus.core import process
-from nucleus_windows import supervisor_scm
+from nucleus_svc import supervisor_scm
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -117,7 +117,7 @@ def test_generation_reports_the_service_process_id(
 def test_generation_is_zero_when_the_service_has_no_process(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A service with no running process answers zero, as the original's ``$null`` test did."""
+    """A service with no running process answers zero."""
 
     def _run(argv: Sequence[str], **kwargs: object) -> process.Completed:
         """Answer one PowerShell program without spawning it."""
@@ -187,7 +187,7 @@ def test_start_raises_when_scm_refuses(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_stop_stops_the_named_service(scripts: list[str]) -> None:
-    """``target`` becomes the ``Stop-Service`` name, with ``-Force`` as the original had it."""
+    """``target`` becomes the ``Stop-Service`` name run with ``-Force``."""
     supervisor_scm.stop("nucleus-caddy")
 
     assert scripts == [

@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from nucleus.core import platform_
 from nucleus_svc import context
 
 """Public API of this test module (empty)."""
@@ -25,7 +26,7 @@ def test_the_windows_platform_names_the_registry_host(
 ) -> None:
     """The registry carries a Windows host, so its key is the one to read."""
     monkeypatch.delenv("NUCLEUS_HOST", raising=False)
-    monkeypatch.setattr(context.sys, "platform", "win32")
+    monkeypatch.setattr(platform_.sys, "platform", "win32")
 
     assert context.host_name() == "Windows"
 

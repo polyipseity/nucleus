@@ -17,7 +17,7 @@ from pathlib import Path
 from types import FrameType
 
 from nucleus import Invocation
-from nucleus.core import jsonio, output
+from nucleus.core import jsonio, output, platform_
 from nucleus.core.output import Level
 from nucleus_apply import (
     activation,
@@ -36,6 +36,7 @@ from nucleus_apply import (
     terminal,
 )
 from nucleus_apply.console import ApplyError
+from nucleus_integrations.console import IntegrationError
 from nucleus_macos import cli as macos_cli
 from nucleus_svc import caddy_trust
 
@@ -182,6 +183,8 @@ def main(invocation: Invocation) -> int:
     except ApplyError as error:
         _report_unwritten(error)
         return error.code
+    except IntegrationError:
+        return 1
     except _Interrupted as interruption:
         return interruption.status
 
@@ -306,12 +309,7 @@ def _record(arguments: Sequence[str]) -> int:
 
 def _host_name() -> str:
     """Return the host name the history records for this machine."""
-    override = os.environ.get("NUCLEUS_HOST")
-    if bool(override):
-        return override
-    return {"darwin": "MacBook", "linux": "NixOS", "win32": "Windows"}.get(
-        sys.platform, ""
-    )
+    return platform_.host_name()
 
 
 def _status(arguments: Sequence[str]) -> int:
@@ -410,6 +408,8 @@ def _with_signals(run: _HistoryState, phases: Callable[[], None]) -> int:
         if not error.reported and str(error):
             _write_error(str(error))
         return error.code
+    except IntegrationError:
+        return 1
     except _Interrupted as interruption:
         return interruption.status
     finally:

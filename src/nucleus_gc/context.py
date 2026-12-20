@@ -13,7 +13,7 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import jsonio, nixconf, process, repo, roots
+from nucleus.core import jsonio, nixconf, platform_, process, repo, roots
 from nucleus.core.platform_ import Host, current_host
 from nucleus_gc import console
 
@@ -34,29 +34,16 @@ __all__ = (
     "user_root",
 )
 
-"""The environment variable that overrides the recorded host name."""
-_HOST_ENV = "NUCLEUS_HOST"
-
 """The environment variables that override the log roots."""
 _LOG_DIR_ENV = "NUCLEUS_LOG_DIR"
 
 """The environment variable that overrides the SYSTEM log root."""
 _SYSTEM_LOG_DIR_ENV = "NUCLEUS_SYSTEM_LOG_DIR"
 
-"""The host keys the service registry's ``$logging`` block carries."""
-_HOST_KEYS: Mapping[Host, str] = {
-    Host.MACOS: "MacBook",
-    Host.LINUX: "NixOS",
-    Host.WINDOWS: "Windows",
-}
-
 
 def host_name() -> str:
-    """Return ``NUCLEUS_HOST`` when set, else this platform's registry host key."""
-    override = os.environ.get(_HOST_ENV)
-    if bool(override):
-        return override
-    return _HOST_KEYS[current_host()]
+    """Return the canonical host name, preferring ``NUCLEUS_HOST``."""
+    return platform_.host_name()
 
 
 def is_darwin() -> bool:

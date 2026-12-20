@@ -21,8 +21,8 @@ from pathlib import Path
 from typing import cast
 from xml.etree import ElementTree
 
-from nucleus.core import jsonio
-from nucleus_apply import console
+from nucleus.core import jsonio, platform_
+from nucleus_integrations import console
 from nucleus_svc import context
 
 """Public API of this module."""
@@ -96,13 +96,8 @@ class State:
 
 
 def _host() -> str:
-    """Return the host name the registry is keyed by."""
-    override = os.environ.get("NUCLEUS_HOST")
-    if bool(override):
-        return override
-    return {"darwin": "MacBook", "linux": "NixOS", "win32": "Windows"}.get(
-        sys.platform, ""
-    )
+    """Return the canonical host name, preferring ``NUCLEUS_HOST``."""
+    return platform_.host_name()
 
 
 def _home() -> Path:

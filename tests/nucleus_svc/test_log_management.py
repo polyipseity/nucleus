@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from nucleus_windows import log_management
+from nucleus_svc import log_management
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -69,7 +69,7 @@ def test_the_override_wins_when_it_names_a_directory(
 
 
 def test_a_blank_override_still_wins(tmp_path: Path) -> None:
-    """The original tested truthiness only, so whitespace is a path here."""
+    """Whitespace is a non-empty override, so it becomes a relative path here."""
     root = _checkout(tmp_path)
     assert log_management.log_dir(root, environ={"NUCLEUS_LOG_DIR": " "}) == Path(" ")
 
@@ -189,7 +189,7 @@ def test_expiry_of_an_absent_directory_removes_nothing(tmp_path: Path) -> None:
 
 
 def test_expiry_of_zero_days_removes_nothing(tmp_path: Path) -> None:
-    """A retention of zero days expired nothing in the original either."""
+    """A retention of zero days expires nothing."""
     doomed = tmp_path / "app.1.log"
     doomed.write_text("", encoding="utf-8")
     _age(doomed, days=8)
@@ -212,7 +212,7 @@ def test_the_repo_root_walks_to_the_checkout(
     monkeypatch.delenv("NUCLEUS_REPO_ROOT", raising=False)
     root = _checkout(tmp_path)
     monkeypatch.setattr(
-        log_management, "__file__", str(root / "src" / "nucleus_windows" / "x.py")
+        log_management, "__file__", str(root / "src" / "nucleus_svc" / "x.py")
     )
     assert log_management.repo_root() == root
 
@@ -228,7 +228,7 @@ def test_a_checkout_that_cannot_be_found_is_an_error(
 
 
 def test_the_services_path_sits_above_the_root(tmp_path: Path) -> None:
-    """The registry path is the original's ``src\\modules\\services.json``."""
+    """The registry path is ``src\\modules\\services.json`` below the root."""
     assert log_management.services_json_path(tmp_path) == (
         tmp_path / "src" / "modules" / "services.json"
     )

@@ -1,14 +1,12 @@
 """Service state and control for the three Windows service carriers.
 
-``nucleus_svc`` dispatches macOS to launchd and NixOS to systemd. Windows had no
-Python path at all: ``svc.ps1`` and the sixteen modules it dot-sourced were the
-only way to read or move a Windows service, a scheduled task, or a logon
-carrier. This module is that path, answering through the same supervisor
-surface ``nucleus_svc.supervisor`` does on the other two hosts.
+``nucleus_svc`` dispatches macOS to launchd and NixOS to systemd, and uses this
+module for Windows services, scheduled tasks, and logon carriers through the
+same supervisor surface as the other hosts.
 
-Nothing here has run on a Windows machine. The probe commands, their argument
-shapes, and the classification of their failures come from the PowerShell this
-replaces; a Windows CI run is what turns that into proof.
+Nothing here has run on a Windows machine. The unit tests cover the probe
+commands, their argument shapes, and their failure classification; a Windows CI
+run is what turns that into proof.
 """
 
 import re

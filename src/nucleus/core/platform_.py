@@ -6,7 +6,13 @@ from collections.abc import Mapping
 from enum import StrEnum
 
 """Public API of this module."""
-__all__ = ("Host", "current_host", "host_for_platform", "host_name")
+__all__ = (
+    "Host",
+    "current_host",
+    "host_for_platform",
+    "host_name",
+    "host_name_for",
+)
 
 """The environment variable that overrides the recorded host name."""
 _HOST_ENV = "NUCLEUS_HOST"
@@ -58,3 +64,8 @@ def host_name(environ: Mapping[str, str] | None = None) -> str:
     if override:
         return override
     return _HOST_NAMES[host_for_platform()]
+
+
+def host_name_for(host: Host) -> str:
+    """Return the registry host name for ``host``."""
+    return _HOST_NAMES[host]

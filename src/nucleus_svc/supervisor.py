@@ -11,8 +11,7 @@ from collections.abc import Mapping, Sequence
 from typing import cast
 
 from nucleus.core import jsonio, process
-from nucleus_svc import console, context, entries, health, timing
-from nucleus_windows import host_services
+from nucleus_svc import console, context, entries, health, host_services, timing
 
 """Public API of this module."""
 __all__ = (
@@ -333,7 +332,7 @@ def systemd_show(scope_flag: Sequence[str], unit: str, prop: str) -> str:
 
 
 def systemd_run(scope_flag: Sequence[str], verb: str, unit: str) -> process.Completed:
-    """Run one ``systemctl`` verb with stderr dropped, as the shell did."""
+    """Run one ``systemctl`` verb without raising on a non-zero status."""
     return process.run(("systemctl", *scope_flag, verb, unit), check=False)
 
 
