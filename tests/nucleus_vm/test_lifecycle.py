@@ -112,7 +112,7 @@ def test_stop_never_runs_the_generated_stub(tree: Tree) -> None:
 
 @posix_double
 def test_start_through_the_backend_starts_the_guest(tree: Tree) -> None:
-    """Setup not having run is no longer a precondition for starting a guest."""
+    """Starting a guest requires no prior setup."""
     completed = child(tree).run(*_repo(tree), "start", "NixOS")
     expected = "utmctl" if sys.platform == "darwin" else "virsh"
     assert completed.returncode == 0
@@ -315,7 +315,7 @@ def test_a_failed_utm_start_opens_the_bundle_instead(
 def test_a_libvirt_start_opens_a_console_when_virt_viewer_exists(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """``virt-viewer`` owns the terminal when it is installed, as the script did."""
+    """``virt-viewer`` owns the terminal when it is installed."""
     vm = _manifest_entry(tmp_path, vm_id="nv", name="NixOS VM")
     ran: list[tuple[str, ...]] = []
     monkeypatch.setattr(lifecycle.tools, "require", lambda name: None)

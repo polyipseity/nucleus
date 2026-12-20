@@ -81,16 +81,16 @@ _REPLICA_COMMAND = "nucleus"
 """The command the checkout fallback runs when ``nucleus`` does not resolve."""
 _REPLICA_FALLBACK = ("-m", "nucleus_cloud", "sync")
 
-"""The supervisor's parameters, in the order ``param()`` declared them."""
+"""The supervisor's parameters, in the order the entry point accepts them."""
 _AUTOCONFIG_PARAMETERS = ("CamillaDSPBin", "Port", "LogFile", "StateFile")
 
-"""The one parameter the supervisor declared as ``[int]``, whose value must parse."""
+"""The one parameter the supervisor accepts as an integer, whose value must parse."""
 _AUTOCONFIG_INTEGER_PARAMETER = "Port"
 
-"""The heartbeat wrapper's values, in the order the generator wrote them."""
+"""The heartbeat wrapper's values, in the order it takes them."""
 _HEARTBEAT_VALUES = ("repo root", "port", "config file", "stdout log", "stderr log")
 
-"""The gateway wrapper's values, in the order the generator wrote them."""
+"""The gateway wrapper's values, in the order it takes them."""
 _LITELLM_VALUES = (
     "binary",
     "config link",
@@ -111,12 +111,11 @@ def camilladsp_autoconfig_main(argv: Sequence[str]) -> int:
     ``-StateFile``, all mandatory, bindable positionally as well as by name. The
     child runs with the websocket server and no config, because pushing the
     config is the heartbeat's job: a second writer would tear the audio graph
-    down at boot, which is what happened while this wrapper pushed one too.
+    down at boot.
 
     The answer is 0 even when camilladsp fails, and 1 when the supervisor itself
-    failed to start it, which is what the scheduled task observed. The job
-    object around the child is what keeps camilladsp from outliving this
-    wrapper.
+    failed to start it. The job object around the child is what keeps
+    camilladsp from outliving this wrapper.
     """
     bound = _parameters(argv, _AUTOCONFIG_PARAMETERS)
     if bound is None:
@@ -148,10 +147,10 @@ def camilladsp_heartbeat_run_main(argv: Sequence[str]) -> int:
     """Run the heartbeat with its two streams appended to their own files.
 
     The five values are the checkout root, the port, the config file, the
-    stdout log, and the stderr log, which are the tokens the service sync
-    replaced before writing the wrapper to disk. Splitting the streams is the
-    wrapper's whole purpose: a task action cannot redirect a process's streams,
-    so without it heartbeat failures left no trace on Windows. The pair stays
+    stdout log, and the stderr log, which are the tokens the task action passes.
+    Splitting the streams is the wrapper's whole purpose: a task action cannot
+    redirect a process's streams, so without it heartbeat failures leave no
+    trace on Windows. The pair stays
     two files, because the house default is the ``stdout.log``/``stderr.log``
     shape and the capture setting never chooses a destination shape.
 
@@ -192,8 +191,8 @@ def litellm_run_main(argv: Sequence[str]) -> int:
 
     The seven values are the binary, the config link, the port, the host, the
     stdout log, the stderr log, and the key specs as one JSON array of
-    ``{"file": ..., "env": ...}`` objects, which are the tokens the service sync
-    replaced before writing the wrapper to disk. The files are joined as bare
+    ``{"file": ..., "env": ...}`` objects, which are the tokens the task action
+    passes. The files are joined as bare
     names below ``%ProgramData%\\nucleus\\secrets``: ``Join-Path`` does not treat
     an absolute child as absolute, so a full path here would match nothing.
 
@@ -421,8 +420,8 @@ def _parameters(argv: Sequence[str], names: tuple[str, ...]) -> tuple[str, ...] 
             continue
         if _is_parameter(token):
             if pending is not None:
-                # WHY: ``param()`` refuses a token that starts another parameter as
-                # the value of the previous one, and names that previous one.
+                # WHY: a token that starts another parameter cannot be the value
+                # of the previous one, and the report names that previous one.
                 sys.stderr.write(
                     f"{_AUTOCONFIG_PROGRAM}: Missing an argument for parameter "
                     f"'{pending}'.\n"
@@ -504,7 +503,7 @@ def _wrong_argument_count(program: str, names: tuple[str, ...]) -> int:
 
 @contextmanager
 def _appending(stdout_log: str, stderr_log: str) -> Generator[tuple[TextIO, TextIO]]:
-    """Open the two log files for appending, which is what ``1>>`` and ``2>>`` did."""
+    """Open the two log files for appending."""
     # WHY: appending rather than truncating is the wrapper's whole contract, so
     # a restart of the task keeps the history the previous run wrote.
     with (

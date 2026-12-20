@@ -21,8 +21,7 @@ def remove(path: Path) -> bool:
     """Move ``path`` to the recoverable graveyard, returning whether it left.
 
     A non-zero transport writes the transport's own stderr through, so the
-    caller's warning keeps the reason, exactly as ``rm``'s line reached the
-    terminal before.
+    caller's warning keeps the reason.
     """
     executable, name = _transport()
     completed = process.run((executable, *_flags(name), "--", str(path)), check=False)

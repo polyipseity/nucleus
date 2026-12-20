@@ -1,9 +1,10 @@
 """Four residual Windows apply helpers that belong to no larger module.
 
 The archiving check is a post-DSC health check: it reports on stderr and repairs
-nothing. The SCM pair creates or updates a managed service and removes it,
-behind a ``SupportsShouldProcess`` gate. The hub is the per-user
-``~/.nucleus`` directory whose ``user`` and ``system`` entries link to the two
+nothing. The SCM pair creates or updates a managed service and removes it, gated
+by ``dry_run``, which reports each step instead of performing it. The hub is the
+per-user ``~/.nucleus`` directory whose ``user`` and ``system`` entries link to
+the two
 nucleus roots. The key spec is the Windows half of
 ``envLib.mkSecretArgsForConsumer``: the catalog entries whose consumers include
 litellm, selected from the same ``env-secrets.json`` the Nix side derives from.

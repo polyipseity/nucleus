@@ -5,8 +5,8 @@ anything links into them, and ``write-method1-manifest`` publishes the plain fil
 check step 13 reads back. ``finalize`` and ``provision`` are the two passes
 around ``linkGeneration`` for the deployed manifest, ``manage`` applies the
 out-of-store rows, ``ensure`` points one link at an absolute source, and
-``seed-writable`` points a method-1 link at the live checkout. The JSON every
-verb takes is parsed here, so no call site passes ``jq`` any more.
+``seed-writable`` points a method-1 link at the live checkout. Every verb parses
+its JSON argument here with :mod:`nucleus.core.jsonio`.
 """
 
 import os
@@ -40,7 +40,7 @@ from nucleus_utils.console import error
 """Public API of this module."""
 __all__ = ("run",)
 
-"""The label the manifest refusal keeps from the script this verb replaced."""
+"""The label the manifest refusal emits so an operator keeps matching the artifact."""
 _MANIFEST_LABEL = "method1-manifest"
 
 
@@ -215,8 +215,8 @@ def _write_method1_manifest(args: tuple[str, ...]) -> int:
         write_method1_manifest(Path(args[0]), entries)
     except Method1ManifestError as cause:
         # WHY the label differs from this command's: an operator greps the line
-        # the deployed writer wrote before it moved here, so the refusal keeps
-        # naming the artifact rather than the command that now owns it.
+        # the deployed writer emits, so the refusal keeps naming the artifact
+        # rather than the command that owns it.
         output.emit(
             _MANIFEST_LABEL,
             str(cause),

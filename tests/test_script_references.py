@@ -12,11 +12,10 @@ home-relative module constant is not, however its later segments read.
 
 Two more references are written as text rather than built, so no constructor can
 carry them and the scan above never saw them: a workflow command line and a
-``prek.toml`` hook entry. Both resolve from the checkout root, and both name a
-script that only the host running it reaches, which is how
-``scripts/test.ps1`` outlived its own deletion in the Windows CI step and in the
-pre-push hook. The tokens below are read from those two files, and existence at
-the checkout root is the whole rule.
+``prek.toml`` hook entry. Both resolve from the checkout root and name a script
+that only the host running it reaches, so a stale name breaks a runner rather
+than the checkout build. The tokens below are read from those two files, and
+existence at the checkout root is the whole rule.
 """
 
 import ast

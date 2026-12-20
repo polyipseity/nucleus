@@ -2,9 +2,7 @@
 
 A Windows guest starts by ``nucleus vm start``, which replaces itself with QEMU
 exactly as it does for the Android guest, so the argument list has one owner
-here. Setup once rendered it into ``start-<id>.ps1`` from
-``src/vms/templates/start-windows.ps1``, which made a generated copy the only
-implementation and let a stale checkout run the old one.
+here.
 """
 
 import shutil
@@ -23,7 +21,7 @@ _ARCHES = {
     "x86_64": "x86_64",
 }
 
-"""The machine type QEMU is given for each arch; ``vm.sh`` chose the same pair."""
+"""The machine type QEMU is given for each arch."""
 _MACHINES = {"aarch64": "virt", "x86_64": "q35"}
 
 
@@ -69,10 +67,8 @@ def arguments(vm: manifest.Vm, *, vm_dir: Path, machine: str) -> tuple[str, ...]
         str(vm.cpus),
         "-m",
         f"{sizes.parse_size(vm.ram)}B",
-        # WHY the disk path is derived here: the rendered script kept it
-        # relative to a tree root it could not know, so it had to change
-        # directory first. The runner knows the tree, so the guest directory
-        # still relocates and no working directory is involved.
+        # WHY the disk path is derived here: the runner knows the tree, so the
+        # guest directory relocates and no working directory is involved.
         "-drive",
         f"file={vm_dir / 'data' / f'{vm.id}.qcow2'},format=qcow2,if=virtio",
         "-netdev",

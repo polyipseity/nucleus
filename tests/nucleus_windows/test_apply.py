@@ -229,7 +229,7 @@ def test_the_failures_are_reported_not_swallowed(tmp_path, capsys):
 
 @pytest.mark.parametrize("value,expected", [(True, "true"), (False, "false")])
 def test_parity_switches_reach_a_step_as_lowercase_booleans(value, expected):
-    """Every step reads the same lowercase spelling the PowerShell apply passed."""
+    """Every step reads parity switches as lowercase boolean strings."""
     assert apply_module._enabled(value) == expected
 
 

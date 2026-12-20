@@ -1,18 +1,16 @@
 """``configs``: the activation-side config and directory steps on POSIX hosts.
 
-Every verb here replaces one script under ``src/scripts/configs/``. The step
-names are unchanged, so a log line still names the thing that ran, and the merge
-itself lives in :mod:`nucleus.core.config_merge` because both POSIX hosts run
-these.
+Every verb here runs one configuration or directory step, and the merge itself
+lives in :mod:`nucleus.core.config_merge` because both POSIX hosts run these.
+The verb names are the step names an operator sees in the log.
 
-Only two verbs print on success, because only two scripts did: the toolchain
-convergence names each link it repoints, and the data-directory provisioner names
-each entry it creates.
+Only two verbs print on success: the toolchain convergence names each link it
+repoints, and the data-directory provisioner names each entry it creates.
 
-WHY the scripts took ``jq``, ``awk``, and ``python3`` store paths: activation
-runs with an isolated ``PATH``, so each tool was passed in. This command is
-already a Python program and :mod:`nucleus.core.jsonio` parses the JSON, so those
-arguments and their Nix runtime dependencies are gone.
+WHY :mod:`nucleus.core.jsonio` rather than an external JSON tool: activation
+runs with an isolated ``PATH``, so a shell step would need each tool passed in as
+a store path. This command is already a Python program, so it parses the JSON
+itself and needs no extra runtime dependency.
 """
 
 import os
@@ -72,8 +70,7 @@ def run(args: tuple[str, ...]) -> int:
 
     A bare invocation and ``-h``/``--help`` print the verb usage and exit 0, and
     an unknown verb is refused with status 1. A step that cannot finish reports
-    why through the F1 grammar and exits 1, which is what the script's ``set -e``
-    and its explicit ``die`` calls did.
+    why through the F1 grammar and exits 1.
     """
     if not args or args[0] in ("-h", "--help"):
         sys.stdout.write(usage.CONFIGS)
@@ -330,8 +327,7 @@ def _obsidian_path() -> Path | None:
 def _qtpass_defaults(settings: Mapping[str, JSON]) -> None:
     """Write every managed setting into the macOS defaults domain.
 
-    A boolean becomes ``-bool``, an integer ``-int``, and a string ``-string``,
-    which is how the generated ``defaults`` commands typed them.
+    A boolean becomes ``-bool``, an integer ``-int``, and a string ``-string``.
 
     Raises:
         ConfigStepError: When ``defaults`` refuses a write.
@@ -453,7 +449,7 @@ def _text(entry: Mapping[str, JSON], key: str) -> str:
     Raises:
         ConfigStepError: When the key is absent or holds something else, because
             a manifest that omitted it would otherwise create a path named after
-            the text ``jq`` printed for a missing key.
+            missing text.
     """
     value = entry.get(key)
     if not isinstance(value, str):
@@ -517,7 +513,7 @@ def _parse(text: str) -> JSON:
 
 
 def _scalar(value: JSON) -> str:
-    """Return ``value`` as ``jq -r`` printed it: a bare string, else JSON."""
+    """Return ``value`` as text: a bare string, else JSON."""
     if isinstance(value, str):
         return value
     return jsonio.dumps(value).rstrip("\n")

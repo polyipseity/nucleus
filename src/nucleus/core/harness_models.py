@@ -1,18 +1,15 @@
 """The harness model slots, merged by the tool that already owns the merge.
 
-``Sync-HarnessModels.ps1`` and ``provision-harness-models.sh`` were the Windows
-and POSIX front doors to ``src/scripts/agents/merge-harness-models.py``: each read
-the registry, resolved every harness's config path for its host, created the
-containing directory, and invoked the merge with one ``--harness`` per installed
-target. The two doors asked the same questions, so this module answers them for
-both hosts; the Windows apply and the POSIX activation step differ only in the
-interpreter they supply.
+This module is the front door to ``src/scripts/agents/merge-harness-models.py``
+for both hosts: it reads the registry, resolves every harness's config path for
+its host, creates the containing directory, and invokes the merge with one
+``--harness`` per installed target. The Windows apply and the POSIX activation
+step differ only in the interpreter they supply.
 
-The merge itself is unchanged and still called, so the payload shape has one
-owner. What lives here is the path resolution and the decision to create a
-missing install directory: the registry row is the declaration of intent, so a
-missing directory must not silently downgrade a managed harness to an unmanaged
-one.
+The merge itself is invoked here, so the payload shape has one owner. What lives
+here is the path resolution and the decision to create a missing install
+directory: the registry row is the declaration of intent, so a missing directory
+must not silently downgrade a managed harness to an unmanaged one.
 """
 
 import sys

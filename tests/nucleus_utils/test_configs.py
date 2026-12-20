@@ -191,7 +191,7 @@ def test_qtpass_writes_the_typed_defaults_on_macos(
 def test_a_refused_defaults_write_fails_the_step(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """macOS aborting the activation is what a failed ``defaults`` write did."""
+    """A failed ``defaults`` write fails the QtPass step."""
     _platform(monkeypatch, "darwin")
     monkeypatch.setattr(
         configs.process, "run", _recorder([], ok=False, stderr="no such domain")
@@ -367,7 +367,7 @@ def test_an_unknown_operation_warns_and_the_rest_still_runs(
 def test_a_manifest_entry_without_a_path_is_refused(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A missing path must not become a directory named after jq's ``null``."""
+    """A manifest entry without a path is refused rather than naming a null directory."""
     _home(monkeypatch, tmp_path)
 
     outcome = configs.run(

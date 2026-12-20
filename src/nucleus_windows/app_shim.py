@@ -7,7 +7,7 @@ runs the same Python store dispatch as the Nix wrapper in ``src/flake.nix``.
 
 The shim is owned when the manifest declares ``nucleus`` and the checkout
 carries ``src/nucleus/__init__.py``. When disabled, only the owned
-``nucleus.cmd`` is removed, without a sweep. When enabled, every old
+``nucleus.cmd`` is removed, without a sweep. When enabled, every stale
 ``nucleus-*.cmd`` shim is swept so only the one binary remains, while unrelated
 files in the directory stay untouched.
 
@@ -47,7 +47,7 @@ _APP = "nucleus"
 """The suffix every shim carries."""
 _SUFFIX = ".cmd"
 
-"""The prefix that marks an old per-command shim for the sweep."""
+"""The prefix that marks a stale per-command shim for the sweep."""
 _STALE_PREFIX = "nucleus-"
 
 """The prefix and suffix the stale-shim sweep matches, case-folded."""
@@ -72,7 +72,7 @@ class _Effects:
     """The effects one convergence makes, so a test owns every one of them."""
 
     exists: Callable[[Path], bool]
-    """Answer whether a path exists, as ``Test-Path`` did."""
+    """Answer whether a path exists."""
 
     ensure_dir: Callable[[Path], None]
     """Create a directory and any missing parent."""
@@ -94,7 +94,7 @@ class _Effects:
 
 
 def _exists(path: Path) -> bool:
-    """Answer whether ``path`` exists, as ``Test-Path -LiteralPath`` did."""
+    """Answer whether ``path`` exists."""
     return path.exists()
 
 
@@ -116,8 +116,8 @@ def _unlink(path: Path) -> None:
 def _list_shims(shim_dir: Path) -> tuple[Path, ...]:
     """Return every candidate per-command shim directly below ``shim_dir``, sorted.
 
-    WHY a case-folded match instead of a glob: PowerShell's ``-Filter`` ignores
-    case, and a POSIX test host's glob does not.
+    WHY a case-folded match instead of a glob: Windows filenames match
+    case-insensitively, while a POSIX test host's glob is case-sensitive.
     WHY a directory that cannot be listed answers nothing: a listing failure
     removes no shim instead of ending the sweep.
     """
@@ -196,7 +196,7 @@ def _owned(repo_root: Path, effects: _Effects) -> bool:
 
     The manifest must declare ``nucleus`` and the checkout must carry
     ``src/nucleus/__init__.py``. An absent manifest is a warning, and the false
-    result then makes the enabled sweep treat every old per-command shim as
+    result then makes the enabled sweep treat every stale per-command shim as
     stale.
 
     Raises:

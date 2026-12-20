@@ -1,4 +1,4 @@
-"""The ``links`` entry point, which retires six PowerShell symlink twins."""
+"""The ``links`` entry point converges the declared Windows symlinks."""
 
 import json
 

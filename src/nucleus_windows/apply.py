@@ -1,10 +1,8 @@
 """The Windows apply: the ordered convergence one elevated session runs.
 
-The PowerShell apply owned this order and started a fresh interpreter for every
-step. The sequence and each step's arguments are the same here; the difference
-is that one interpreter runs the whole apply, so a step's session mutation
-reaches the steps after it without a second process, and about thirty fewer
-interpreters start per run.
+One interpreter runs the whole apply, so a step's session mutation reaches the
+steps after it without starting a second process. The order below is the
+convergence sequence, and each step's arguments are fixed by that order.
 
 The privilege contract is the entry's, in :mod:`nucleus_windows.entry`. Every
 step reaches the module that owns it through
@@ -612,9 +610,9 @@ def _pinned_name(config_file: str) -> str:
 def _enabled_packages(paths: _Paths) -> tuple[str, ...]:
     """Return the WinGet package ids the declared set enables.
 
-    An absent or unreadable declaration keeps every package, which is the
-    degradation the PowerShell apply reported and continued from: a conversion
-    without the declaration still converges, it just does not narrow.
+    An absent or unreadable declaration keeps every package, reporting a warning
+    and continuing: a conversion without the declaration still converges, it
+    just does not narrow.
     """
     declaration = paths.repo_root / _WINGET_PACKAGES
     if not declaration.is_file():

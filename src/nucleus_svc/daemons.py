@@ -539,7 +539,7 @@ def _stream(argv: tuple[str, ...], log_file: Path) -> int:
 
     WHY merged and live: this is the design's single failure surface per
     instance, and a manual run still shows rclone's output while the file keeps
-    it, the way ``Tee-Object`` did.
+    it.
 
     Raises:
         RuntimeError: When the child's output pipe could not be opened.

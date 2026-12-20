@@ -1,14 +1,12 @@
 """``agents``: the POSIX activation steps that converge the shared agent tree.
 
-Four scripts under ``src/scripts/agents/`` did this work. ``symlink-agent-config.sh``
-linked every first-level entry of the ``agents`` overlay into ``~/.agents`` and
-then bridged ``opencode.jsonc``; ``symlink-pi-agent-config.sh`` seeded Pi's
-config, its settings, its bunfig, and its web-search file, then linked the
-superpowers extension; ``symlink-superpowers-plugin.sh`` pointed
-``<USER root>/plugins/superpowers`` at the pinned checkout Nix fetched; and
-``symlink-superpowers-for-opencode.sh`` bridged opencode's plugin onto that same
-directory. All four ran only from Home Manager activation, so they converge here
-in one command and each keeps its own verb.
+The four verbs converge the tree from Home Manager activation: ``sync-config`` links
+every first-level entry of the ``agents`` overlay into ``~/.agents`` and bridges
+``opencode.jsonc``; ``sync-pi`` seeds Pi's config, its settings, its bunfig, and
+its web-search file, then links the superpowers extension;
+``link-superpowers`` points ``<USER root>/plugins/superpowers`` at the pinned
+checkout Nix fetched; and ``link-superpowers-opencode`` bridges opencode's plugin
+onto that same directory.
 
 The committed skills are not here: :mod:`nucleus.core.skills` owns ``~/.agents/skills``
 because the Windows apply converges the same directory, and the fetched ClawHub
@@ -103,8 +101,7 @@ def run(args: tuple[str, ...]) -> int:
 
     A bare invocation and ``-h``/``--help`` print the verb usage and exit 0, and
     an unknown verb is refused with status 1. A step that cannot finish reports
-    why through the F1 grammar and exits 1, which is what the script's ``set -e``
-    and its explicit ``die`` calls did.
+    why through the F1 grammar and exits 1.
     """
     if not args or args[0] in ("-h", "--help"):
         sys.stdout.write(usage.AGENTS)

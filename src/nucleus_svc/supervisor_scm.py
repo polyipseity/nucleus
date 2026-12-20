@@ -1,4 +1,4 @@
-"""The SCM supervisor adapter, the Python form of ``Supervisor-Scm.ps1``.
+"""The SCM supervisor adapter for native Windows services.
 
 The service watchdog chooses one adapter per service kind and then probes and
 repairs every service of that kind through the same eight functions, so no rule
@@ -44,7 +44,7 @@ _DISABLED_START_TYPE = "disabled"
 """The status a registered service reports while it runs, compared case-insensitively."""
 _RUNNING_STATUS = "running"
 
-"""How long ``repair`` waits between its stop and its start, as ``Start-Sleep`` did."""
+"""How long ``repair`` waits between its stop and its start, in seconds."""
 _REPAIR_DELAY_SECONDS = 1
 
 """The read that answers a service's status and start type, and nothing when unregistered."""
@@ -66,7 +66,7 @@ if ($null -eq $service) { '' } else { [string]$service.ProcessId }
 """The PowerShell that starts one service."""
 _START_SCRIPT = "Start-Service -Name __NAME__"
 
-"""The PowerShell that stops one service, ending its dependents too, as ``-Force`` did."""
+"""The PowerShell that stops one service, ending its dependents too."""
 _STOP_SCRIPT = "Stop-Service -Name __NAME__ -Force -ErrorAction SilentlyContinue"
 
 
@@ -195,7 +195,7 @@ def _powershell(script: str, *, check: bool = True) -> str:
     """Run one PowerShell program and return its captured stdout.
 
     ``check`` raises :class:`nucleus.core.process.CommandFailed` on a non-zero
-    exit, which is what ``-ErrorAction Stop`` did for a start SCM refused.
+    exit, so a start SCM refuses fails the repair.
     """
     completed = process.run(
         (process.executable("powershell"), "-NoProfile", "-Command", script),

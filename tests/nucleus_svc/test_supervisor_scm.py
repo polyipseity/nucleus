@@ -131,7 +131,7 @@ def test_generation_is_zero_when_the_service_has_no_process(
 
 @pytest.mark.parametrize("target", ["", " ", "\t"])
 def test_generation_skips_a_blank_target(target: str, scripts: list[str]) -> None:
-    """A blank name answers zero without asking SCM, as the whitespace guard did."""
+    """A blank name answers zero without asking SCM."""
     assert supervisor_scm.generation(target) == 0
     assert scripts == []
 
@@ -172,10 +172,10 @@ def test_start_starts_the_named_service(scripts: list[str]) -> None:
 
 
 def test_start_raises_when_scm_refuses(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A refused start raises, as ``-ErrorAction Stop`` did."""
+    """A refused start raises ``CommandFailed``."""
 
     def _run(argv: Sequence[str], **kwargs: object) -> process.Completed:
-        """Raise when checked, as a refused cmdlet child does."""
+        """Raise when checked."""
         if kwargs.get("check"):
             raise _COMMAND_FAILED(_completed(returncode=1, argv=("powershell",)))
         return _completed()
@@ -234,7 +234,7 @@ def test_repair_stops_then_starts(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_repair_waits_one_second(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The wait between the stop and the start is one second, as ``Start-Sleep`` had it."""
+    """The wait between the stop and the start is one second."""
     waits: list[float] = []
     monkeypatch.setattr(supervisor_scm.process, "run", lambda *_a, **_k: _completed())
     monkeypatch.setattr(supervisor_scm.time, "sleep", waits.append)

@@ -300,7 +300,7 @@ def test_verify_deps_skips_a_tool_scoped_to_another_platform(
 def test_handoff_forwards_every_selected_flag(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The apply argv is the script's order: sync flags, target user, passthrough."""
+    """The apply argv follows the flag order: sync flags, target user, passthrough."""
     calls: list[tuple[str, ...]] = []
     monkeypatch.setattr(posix, "run_nix", lambda arguments: calls.append(arguments))
     options = Options(

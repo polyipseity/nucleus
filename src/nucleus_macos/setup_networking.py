@@ -90,7 +90,7 @@ def _wi_fi_interface() -> str:
 
 
 def _hardware_address(interface: str) -> str:
-    """Return the third field of ``networksetup -getmacaddress``, as awk did."""
+    """Return the third field of ``networksetup -getmacaddress``."""
     completed = _support.run(("/usr/sbin/networksetup", "-getmacaddress", interface))
     fields = completed.stdout.split()
     return fields[2] if len(fields) > 2 else ""

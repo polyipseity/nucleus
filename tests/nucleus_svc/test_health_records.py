@@ -151,7 +151,7 @@ def test_set_blocked_keeps_the_capture_tail(root: Path, boot: list[str]) -> None
 def test_set_blocked_dry_run_reports_the_would_be_write(
     root: Path, boot: list[str], capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A dry pass names the target and the operation, as ``ShouldProcess`` did."""
+    """A dry pass names the target and the operation."""
     health_records.set_blocked("dry-block", "crash-loop", "blocked", dry_run=True)
 
     assert not (root / "dry-block.json").exists()

@@ -200,7 +200,7 @@ def test_an_unresolvable_log_root_still_delivers_and_exits_0(
     from nucleus_svc import console  # noqa: PLC0415 # WHY: the port is optional.
 
     def log_dir() -> Path:
-        """Report the unresolvable host the Windows runner used to hit."""
+        """Report an unresolvable host."""
         raise console.SvcError("no $logging entry for host 'Unknown'")
 
     monkeypatch.setattr(send_notification.shutil, "which", lambda _name: None)

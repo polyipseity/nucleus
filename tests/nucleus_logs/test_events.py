@@ -345,7 +345,7 @@ def test_show_renders_text_fields(
 def test_show_renders_absent_fields_as_placeholders(
     capsys: pytest.CaptureFixture[str], logs_dir: Path
 ) -> None:
-    """A field jq's ``//`` would replace prints its placeholder."""
+    """A field absent from the event prints its placeholder."""
     _seed(logs_dir, "app", {"id": "one"})
     assert _invoke(["show", "app"]) == 0
     assert capsys.readouterr().out == "-\t-\tone\t-\t\n"

@@ -142,7 +142,7 @@ def test_list_replicas_skips_an_id_that_is_not_a_string(
     host: None,
     runner: Runner,
 ) -> None:
-    """``jq``'s ``.id // empty`` dropped a null or false id, so this command does too."""
+    """A replica id that is null or false is dropped, so only string ids are listed."""
     set_registry(
         repo,
         {

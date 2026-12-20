@@ -1,11 +1,9 @@
 """Converging the ``~/dev`` checkouts a user's registry declares.
 
-``Sync-DevRepoCatalog.ps1`` on Windows and ``provision-dev-repos.sh`` with the
-``dev-repos-provision.sh`` library on macOS and NixOS each read one repository
-entry and, ``symlink`` winning over ``url``, either linked the target at an
-existing checkout or cloned the remote and initialised its direct submodules.
-This module is both of them, plus the ``submoduleDirectories`` pass the POSIX
-side ran afterwards.
+This module reads one repository entry and, ``symlink`` winning over ``url``,
+either links the target at an existing checkout or clones the remote and
+initialises its direct submodules. The ``submoduleDirectories`` pass runs after
+the repositories.
 
 Every failure soft-fails with a reported line rather than stopping the run: a dev
 checkout is a convenience, and one unreachable remote must not abort the rest of

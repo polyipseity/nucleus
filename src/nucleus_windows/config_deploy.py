@@ -1,11 +1,9 @@
 """Deploying managed configs on Windows, in config-policy priority order.
 
-These are the four ``Deploy-*`` functions of
-``src/platforms/Windows/modules/ConfigHelpers.ps1``. The three methods differ in
-how the target carries the source: a writable symlink (method 1, the default),
-a read-only copy (method 2, the fallback), or a merge into the app-owned file.
-Every deployment returns :class:`Deployment` carrying ``changed`` and
-``message``, so callers log uniformly.
+The three methods differ in how the target carries the source: a writable
+symlink (method 1, the default), a read-only copy (method 2, the fallback), or a
+merge into the app-owned file. Every deployment returns :class:`Deployment`
+carrying ``changed`` and ``message``, so callers log uniformly.
 
 Symlinks need Developer Mode, enabled through
 ``Microsoft.Windows.Settings/DeveloperMode`` in
@@ -317,7 +315,7 @@ def _remove_existing(target_path: Path) -> None:
 
 
 def _make_writable(path: Path) -> None:
-    """Clear ``path``'s write mode, as removing with ``-Force`` did."""
+    """Make ``path`` writable so an unlink can remove it."""
     if not path.exists():
         return
     path.chmod(path.stat().st_mode | stat.S_IWUSR)

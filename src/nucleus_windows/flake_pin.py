@@ -7,9 +7,8 @@ into the repository URL and revision both callers need, so the parsing lives in
 exactly one place.
 
 Failures are returned rather than raised, so each caller reports them in its own
-voice: install-time hard error, or a drift report. The PowerShell predecessor
-returned a hashtable ``@{Ok; Reason; Node}`` or ``@{Ok; Source; Rev}``; that
-shape becomes a :data:`nucleus.core.result.Result` over two frozen dataclasses.
+voice: install-time hard error, or a drift report. Both outcomes travel as a
+:data:`nucleus.core.result.Result` over two frozen dataclasses.
 """
 
 import json
@@ -23,7 +22,7 @@ from nucleus.core.result import Err, Ok, Result
 """Public API of this module."""
 __all__ = ("Pin", "PinFailure", "PinReason", "resolve")
 
-"""Why a node could not be resolved, spelled as the PowerShell module spelled it."""
+"""Why a node could not be resolved."""
 type PinReason = Literal["missing-lockfile", "missing-node", "not-github"]
 
 """The JSON object type ``flake.lock`` parses into."""
@@ -90,7 +89,7 @@ def resolve(node: str, flake_lock_path: Path) -> Result[Pin, PinFailure]:
     A path that does not exist is ``missing-lockfile``; a lock without the node
     is ``missing-node``; a node whose ``locked`` record is absent, not ``github``,
     or lacking any of ``rev``/``owner``/``repo`` is ``not-github``. Malformed JSON
-    raises, matching the PowerShell ``ConvertFrom-Json`` failure.
+    raises.
     """
     if not flake_lock_path.exists():
         return Err(PinFailure(reason="missing-lockfile", node=node))

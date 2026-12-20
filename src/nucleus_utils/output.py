@@ -56,8 +56,8 @@ class _Verb:
 
 The tokens are kebab-case because every command-surface verb is. ``error`` and
 ``die`` both report at the error level and both exit 1; they stay separate tokens
-because a script's ``|| exit 1``, not the token, is what keeps a ``die`` site
-from continuing.
+because a command cannot end its caller, so a shell call site that must stop
+writes ``|| exit 1`` after ``die`` itself.
 """
 _VERBS: Mapping[str, _Verb] = MappingProxyType(
     {

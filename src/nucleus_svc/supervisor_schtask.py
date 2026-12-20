@@ -1,4 +1,4 @@
-"""The Task Scheduler supervisor adapter, the Python form of ``Supervisor-Schtask.ps1``.
+"""The Task Scheduler supervisor adapter for Windows scheduled tasks.
 
 The service watchdog chooses one adapter per service kind and then probes and
 repairs every service of that kind through the same eight functions, so no rule
@@ -48,7 +48,7 @@ _RUNNING_STATE = "running"
 """The root folder, which a task id without a separator is split into."""
 _ROOT_PATH = "\\"
 
-"""How long ``repair`` waits between its stop and its start, as ``Start-Sleep`` did."""
+"""How long ``repair`` waits between its stop and its start, in seconds."""
 _REPAIR_DELAY_SECONDS = 1
 
 """The read that answers a task's enabled flag and state, and nothing when unregistered."""
@@ -77,7 +77,7 @@ if ($null -eq $info) {
 }
 """
 
-"""The PowerShell that starts one task, failing as ``-ErrorAction Stop`` did."""
+"""The PowerShell that starts one task and fails when the scheduler refuses."""
 _START_SCRIPT = (
     "Start-ScheduledTask -TaskPath __PATH__ -TaskName __NAME__ -ErrorAction Stop"
 )
@@ -246,8 +246,7 @@ def _powershell(script: str, *, check: bool = True) -> str:
     """Run one PowerShell program and return its captured stdout.
 
     ``check`` raises :class:`nucleus.core.process.CommandFailed` on a non-zero
-    exit, which is what ``-ErrorAction Stop`` did for a start the scheduler
-    refused.
+    exit, so a start the scheduler refuses fails the repair.
     """
     completed = process.run(
         (process.executable("powershell"), "-NoProfile", "-Command", script),

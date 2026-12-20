@@ -466,7 +466,7 @@ def test_packer_check_reports_a_format_failure_and_stops(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """A formatting failure returns before validation, as the deleted verb did."""
+    """A formatting failure returns before validation."""
     calls = stub_run(monkeypatch, completed(5, stderr="needs formatting\n"))
     root = _packer_context(tmp_path, monkeypatch)
 
