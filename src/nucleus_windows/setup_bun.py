@@ -95,9 +95,9 @@ def setup_bun(*, repo_root: Path | None = None) -> None:
     a list for this host stops before anything is installed.
 
     The removals run first, then the session is primed, then the installs. A
-    missing registry, a missing bun, a missing interpreter with an install
-    pending, and a failed child each report on stderr and return, as the
-    original's non-terminating error did.
+    missing registry, a malformed host list, a missing bun, a missing
+    interpreter with an install pending, and a failed child each report on
+    stderr and return.
     """
     root = _repository_root(repo_root)
     pins = _bun_pins(root)
@@ -119,7 +119,15 @@ def setup_bun(*, repo_root: Path | None = None) -> None:
             Level.ERROR,
         )
         return
-    packages = _desired_packages(host_desired)
+    if not isinstance(host_desired, list):
+        _emit(
+            _PROBE_COMMAND,
+            f"malformed desired package registry: bun list for host '{host}' "
+            "is not a list",
+            Level.ERROR,
+        )
+        return
+    packages = _desired_packages(cast("list[JSON]", host_desired))
 
     bun_bin_dir = managed_bin_dir(_BUN, os.environ)
     bun = shutil.which(process.executable(_BUN))
@@ -204,18 +212,17 @@ def _host_desired(document: JSON, host: str) -> JSON:
     return _lookup(section, host)
 
 
-def _desired_packages(host_desired: JSON) -> tuple[_Package, ...]:
+def _desired_packages(entries: Sequence[JSON]) -> tuple[_Package, ...]:
     """Return the declared packages, each with the binary its entry names.
 
+    The caller has already validated that ``entries`` is the host's JSON array.
     A ``binary`` field is what a scoped package installing its binary under
     another name needs: ``@anthropic-ai/sandbox-runtime`` installs ``srt``.
     Without one the binary is the last path component of the package name, so
     ``@scope/name`` becomes ``name``.
     """
-    if not isinstance(host_desired, Sequence):
-        return ()
     packages: list[_Package] = []
-    for raw in cast("Sequence[JSON]", host_desired):
+    for raw in entries:
         entry = _object(raw)
         if entry is None:
             continue

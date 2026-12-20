@@ -119,6 +119,7 @@ module-name = [
   "nucleus_cloud",
   "nucleus_config",
   "nucleus_gc",
+  "nucleus_integrations",
   "nucleus_logs",
   "nucleus_macos",
   "nucleus_nixos",
@@ -128,4 +129,5 @@ module-name = [
   "nucleus_update",
   "nucleus_utils",
   "nucleus_vm",
+  "nucleus_windows",
 ]

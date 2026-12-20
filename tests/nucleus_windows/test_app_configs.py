@@ -39,6 +39,15 @@ def _home(tmp_path: pathlib.Path) -> pathlib.Path:
     return tmp_path / "home"
 
 
+def _user_record(repo: pathlib.Path, home: pathlib.Path, user: str = "u") -> None:
+    """Write the user registry record ``app_configs_main`` reads."""
+    path = repo / "src" / "users" / user / "user.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        json.dumps({"name": user, "homeDirectory": str(home)}), encoding="utf-8"
+    )
+
+
 def test_every_declared_app_is_merged(tmp_path: pathlib.Path) -> None:
     """Each row writes its keys into the file its destination names."""
     home = _home(tmp_path)
@@ -147,6 +156,108 @@ def test_an_app_without_keys_is_an_error(tmp_path: pathlib.Path) -> None:
             home=_home(tmp_path),
             repo_root=_repo(tmp_path),
         )
+
+
+def test_app_configs_main_merges_only_the_selected_app(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Selecting one app writes its target and leaves the other apps untouched."""
+    repo = _repo(tmp_path)
+    home = _home(tmp_path)
+    _user_record(repo, home)
+    assert (
+        service_entries.app_configs_main(
+            ["--repo-root", str(repo), "--enabled", "true", "--app", "obsidian"]
+        )
+        == 0
+    )
+    target = home / "AppData/Roaming/obsidian/obsidian.json"
+    assert json.loads(target.read_text()) == {"advanced": {"show": True}}
+    assert not (home / "AppData/Roaming/MusicBrainz/Picard.ini").exists()
+    assert not (home / "AppData/Local/RimSort/settings.json").exists()
+    assert capsys.readouterr().err == ""
+
+
+def test_app_configs_main_reports_a_missing_overlay(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An app whose overlay is absent fails as exit 1 with the app named."""
+    repo = _repo(tmp_path)
+    home = _home(tmp_path)
+    _user_record(repo, home)
+    (repo / "src" / "users" / "default" / "obsidian" / "obsidian.json").unlink()
+    assert (
+        service_entries.app_configs_main(
+            ["--repo-root", str(repo), "--enabled", "true", "--app", "obsidian"]
+        )
+        == 1
+    )
+    err = capsys.readouterr().err
+    assert "obsidian" in err
+    assert "cannot read overlay" in err
+    assert not (home / "AppData/Roaming/obsidian/obsidian.json").exists()
+
+
+def test_app_configs_main_reports_a_malformed_overlay(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An overlay that is not valid JSON fails as exit 1 instead of escaping."""
+    repo = _repo(tmp_path)
+    home = _home(tmp_path)
+    _user_record(repo, home)
+    overlay = repo / "src" / "users" / "default" / "obsidian" / "obsidian.json"
+    overlay.write_text("{not json", encoding="utf-8")
+    assert (
+        service_entries.app_configs_main(
+            ["--repo-root", str(repo), "--enabled", "true", "--app", "obsidian"]
+        )
+        == 1
+    )
+    err = capsys.readouterr().err
+    assert "obsidian" in err
+    assert "cannot read overlay" in err
+    assert not (home / "AppData/Roaming/obsidian/obsidian.json").exists()
+
+
+def test_a_partial_declaration_touches_only_the_selected_app(
+    tmp_path: pathlib.Path,
+) -> None:
+    """A merge name absent from the declaration is skipped entirely."""
+    home = _home(tmp_path)
+    changed = app_configs.converge(
+        {"picard": {"check_updates": "0"}},
+        enabled=True,
+        user="u",
+        home=home,
+        repo_root=_repo(tmp_path),
+    )
+    assert changed == (home / "AppData/Roaming/MusicBrainz/Picard.ini",)
+    assert not (home / "AppData/Roaming/obsidian/obsidian.json").exists()
+    assert not (home / "AppData/Local/RimSort/settings.json").exists()
+
+
+def test_disabling_none_removes_every_overlay_key(
+    tmp_path: pathlib.Path,
+) -> None:
+    """A ``None`` declaration removes all overlay keys and keeps unmanaged ones."""
+    home = _home(tmp_path)
+    target = home / "AppData/Roaming/obsidian/obsidian.json"
+    target.parent.mkdir(parents=True)
+    target.write_text(
+        json.dumps({"vaults": {"one": "a"}, "advanced": {"show": True}}),
+        encoding="utf-8",
+    )
+    changed = app_configs.converge(
+        {"obsidian": None},
+        enabled=False,
+        user="u",
+        home=home,
+        repo_root=_repo(tmp_path),
+    )
+    assert changed == (target,)
+    assert json.loads(target.read_text()) == {"vaults": {"one": "a"}}
+    assert not (home / "AppData/Roaming/MusicBrainz/Picard.ini").exists()
+    assert not (home / "AppData/Local/RimSort/settings.json").exists()
 
 
 def test_a_name_list_becomes_an_empty_mapping() -> None:

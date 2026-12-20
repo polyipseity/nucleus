@@ -1161,25 +1161,20 @@ def app_configs_main(argv: Sequence[str]) -> int:
         return 2
     repo_root = Path(parsed["--repo-root"])
     module = _APP_MODULES[parsed["--app"]]
-    records = _user_records(repo_root)
     try:
-        for record in records:
+        for record in _user_records(repo_root):
             app_configs.converge(
-                {module: _MANAGE_ALL},
+                {module: None},
                 enabled=_flag(parsed["--enabled"]),
                 user=_text(record, "name"),
                 home=Path(_text(record, "homeDirectory")),
                 repo_root=repo_root,
                 host=parsed.get("--host") or "",
             )
-    except (TypeError, app_configs.MergeError) as error:
+    except (TypeError, ValueError, app_configs.MergeError) as error:
         _error(str(error))
         return 1
     return 0
-
-
-"""The declaration that makes every overlay key managed."""
-_MANAGE_ALL: Mapping[str, object] = {}
 
 
 def app_shim_main(argv: Sequence[str]) -> int:

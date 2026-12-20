@@ -217,6 +217,35 @@ def test_a_registry_without_this_host_is_reported(
     )
 
 
+@pytest.mark.parametrize("malformed", ["oops", {}])
+def test_a_malformed_desired_package_list_is_reported(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    malformed: object,
+) -> None:
+    """A string or object host value is a hard error, not an iterated or empty set."""
+    home = _home(tmp_path, monkeypatch)
+    monkeypatch.setattr(
+        process, "run", lambda *_a, **_o: pytest.fail("nothing may run")
+    )
+    monkeypatch.setattr(
+        setup_pi.shutil, "which", lambda *_a, **_o: pytest.fail("nothing may probe")
+    )
+    root = _repo(tmp_path, registry_text=json.dumps({"pi": {_HOST: malformed}}))
+    with pytest.raises(setup_pi.PiSetupError) as raised:
+        setup_pi.setup_pi(repo_root=root)
+    assert str(raised.value).startswith(
+        "Invoke-PiSetup: malformed desired package registry: pi list for host "
+    )
+    assert capsys.readouterr().err == (
+        "pi-setup: error: malformed desired package registry: pi list for host "
+        f"'{_HOST}' is not a list\n"
+    )
+    assert os.environ["PATH"] == "/usr/bin"
+    assert not (home / ".pi").exists()
+
+
 def test_a_missing_bun_is_reported(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

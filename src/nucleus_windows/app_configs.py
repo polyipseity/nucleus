@@ -96,7 +96,7 @@ MERGES: tuple[Merge, ...] = (
 
 
 def converge(
-    managed: Mapping[str, Mapping[str, object] | Sequence[str]],
+    managed: Mapping[str, Mapping[str, object] | Sequence[str] | None],
     *,
     enabled: bool,
     user: str,
@@ -104,35 +104,47 @@ def converge(
     repo_root: Path,
     host: str = "",
 ) -> tuple[Path, ...]:
-    """Merge or clear the managed keys of every declared app for one user.
+    """Merge or clear the managed keys of every selected app for one user.
 
-    ``managed`` maps a merge name to the keys it owns, so the declaration stays
-    data and a caller can supply a per-host value without a second table. Each
-    app's keys are read from that user's overlay file, under ``repo_root``.
+    ``managed`` maps a merge name to the keys it owns, or to ``None`` to manage
+    every key the selected app's overlay declares; a merge name it omits is
+    skipped, so a caller can select one app. Each app's keys are read from that
+    user's overlay file, under ``repo_root``.
 
     Raises:
-        MergeError: When a declared app has no managed keys, needs an
-            environment variable that is unset, or cannot be merged.
+        MergeError: When a declared app has no managed keys, its declaration is
+            invalid, its overlay cannot be read, or its merge fails.
     """
     changed: list[Path] = []
     for merge in MERGES:
-        settings = _settings_for(merge, user, repo_root, host)
-        declared = managed.get(merge.name)
-        if declared is not None:
-            named = _keys_or_error(merge, declared)
-            # WHY the overlay wins: the declaration names which keys are managed,
-            # while the overlay file carries their values. A name-only
-            # declaration therefore selects keys without erasing the overlay.
-            settings = {
-                **named,
-                **{key: settings[key] for key in named if key in settings},
-            }
+        if merge.name not in managed:
+            continue
+        declared = managed[merge.name]
         target = _destination(merge, home)
+        try:
+            settings = _settings_for(merge, user, repo_root, host)
+        except (
+            OSError,
+            ValueError,
+            user_overlay.ConfigResolveError,
+        ) as error:
+            raise MergeError(
+                f"{merge.name}: cannot read overlay for {target}: {error}"
+            ) from error
+        if declared is None:
+            selected = settings
+        else:
+            try:
+                selected = _declared_settings(merge, declared, settings)
+            except (TypeError, ValueError) as error:
+                raise MergeError(
+                    f"{merge.name}: invalid managed declaration: {error}"
+                ) from error
         try:
             config_deploy.deploy_merge(
                 merge.name,
                 target,
-                settings if enabled else {key: None for key in settings},
+                selected if enabled else {key: None for key in selected},
                 merge.mode,
                 path=merge.path,
                 section=merge.section,
@@ -149,6 +161,21 @@ def converge(
         _report(merge.name, f"merged {merge.relative} for {user}")
         changed.append(target)
     return tuple(changed)
+
+
+def _declared_settings(
+    merge: Merge,
+    declaration: Sequence[str] | Mapping[str, object],
+    settings: Mapping[str, object],
+) -> dict[str, object]:
+    """Return the declared keys with the overlay's values where it carries them.
+
+    WHY the overlay wins: the declaration names which keys are managed, while
+    the overlay file carries their values, so a name-only declaration selects
+    keys without erasing the overlay.
+    """
+    named = _keys_or_error(merge, declaration)
+    return {**named, **{key: settings[key] for key in named if key in settings}}
 
 
 def _keys_or_error(
@@ -208,9 +235,11 @@ def _destination(merge: Merge, home: Path) -> Path:
     Raises:
         MergeError: When the app's declared environment names no directory.
     """
-    relative = {"APPDATA": "AppData/Roaming", "LOCALAPPDATA": "AppData/Local"}[
+    relative = {"APPDATA": "AppData/Roaming", "LOCALAPPDATA": "AppData/Local"}.get(
         merge.environment
-    ]
+    )
+    if relative is None:
+        raise MergeError(f"{merge.name}: unsupported environment {merge.environment!r}")
     return home / relative / merge.relative
 
 

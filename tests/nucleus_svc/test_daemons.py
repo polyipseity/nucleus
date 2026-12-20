@@ -466,6 +466,38 @@ def test_rclone_windows_mount_retries_after_each_exit(
     assert log.is_file()
 
 
+def test_stream_rejects_a_child_without_an_output_pipe(
+    monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    """A child launched without its stdout pipe fails loudly and is cleaned up."""
+    events: list[str] = []
+
+    class _Handle:
+        """A fake child whose stdout pipe is missing."""
+
+        stdout: None = None
+
+        def terminate(self) -> None:
+            """Record the termination request."""
+            events.append("terminate")
+
+        def wait(self) -> int:
+            """Record the reap and report success."""
+            events.append("wait")
+            return 0
+
+    def popen(argv: Sequence[str], **_options: object) -> object:
+        """Record the launch and answer the pipeless child."""
+        events.append("popen")
+        return _Handle()
+
+    monkeypatch.setattr(daemons.subprocess, "Popen", popen)
+    log = tmp_path / "mount.log"
+    with pytest.raises(RuntimeError, match="output pipe could not be opened"):
+        daemons._stream(("rclone", "mount", "remote:", "/mnt"), log)
+    assert events == ["popen", "terminate", "wait"]
+
+
 def test_a_keyfile_path_with_a_colon_still_names_its_variable(
     monkeypatch: pytest.MonkeyPatch, tmp_path
 ) -> None:

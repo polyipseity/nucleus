@@ -24,7 +24,7 @@ import os
 import re
 import shutil
 import sys
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import NoReturn, cast
 
@@ -118,8 +118,8 @@ def setup_pi(*, repo_root: Path | None = None) -> None:
     for this host stops before anything is installed.
 
     The removals run first, then the installs, and a converged host is reported
-    last. An unreadable record, an unresolvable bun or pi, and a failed child
-    each report on stderr and raise, as the original's terminating error did.
+    last. An unreadable record, an unresolvable bun or pi, a malformed host
+    list, and a failed child each report on stderr and raise.
     """
     root = _repository_root(repo_root)
     lockfile_path = root / _LOCKFILE
@@ -152,7 +152,13 @@ def setup_pi(*, repo_root: Path | None = None) -> None:
             _SETUP_COMMAND,
             f"desired package registry has no pi list for host '{host}'",
         )
-    packages = _desired_packages(host_desired)
+    if not isinstance(host_desired, list):
+        _fail(
+            _SETUP_COMMAND,
+            f"malformed desired package registry: pi list for host '{host}' "
+            "is not a list",
+        )
+    packages = _desired_packages(cast("list[JSON]", host_desired))
 
     agent_dir = _profile() / _AGENT_DIR
     installed, versions = _installed_state(
@@ -239,12 +245,13 @@ def _host_desired(document: JSON, host: str) -> JSON:
     return _lookup(section, host)
 
 
-def _desired_packages(host_desired: JSON) -> tuple[str, ...]:
-    """Return the declared extension names, in registry order."""
-    if not isinstance(host_desired, (list, tuple)):
-        return ()
+def _desired_packages(entries: Sequence[JSON]) -> tuple[str, ...]:
+    """Return the declared extension names, in registry order.
+
+    The caller has already validated that ``entries`` is the host's JSON array.
+    """
     packages: list[str] = []
-    for entry in host_desired:
+    for entry in entries:
         registered = _object(entry)
         if registered is None:
             continue

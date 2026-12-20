@@ -93,8 +93,8 @@ def setup_cargo_binstall(*, repo_root: Path | None = None) -> None:
     module ships in. The host key selects the desired list, so a registry without
     a list for this host stops before anything is installed.
 
-    A missing registry, a missing ``cargo-binstall``, and a failed child each
-    report on stderr and return, as the original's non-terminating error did.
+    A missing registry, a malformed host list, a missing ``cargo-binstall``,
+    and a failed child each report on stderr and return.
     """
     root = _repository_root(repo_root)
     pins = _cargo_binstall_pins(root)
@@ -116,7 +116,15 @@ def setup_cargo_binstall(*, repo_root: Path | None = None) -> None:
             Level.ERROR,
         )
         return
-    packages = _desired_packages(host_desired)
+    if not isinstance(host_desired, list):
+        _emit(
+            _PROBE_COMMAND,
+            f"malformed desired package registry: cargo-binstall list for host "
+            f"'{host}' is not a list",
+            Level.ERROR,
+        )
+        return
+    packages = _desired_packages(cast("list[JSON]", host_desired))
 
     cargo_bin_dir = managed_bin_dir(_CARGO, os.environ)
     saved_wrapper = _prime_session(cargo_bin_dir)
@@ -220,17 +228,16 @@ def _host_desired(document: JSON, host: str) -> JSON:
     return _lookup(section, host)
 
 
-def _desired_packages(host_desired: JSON) -> tuple[_Package, ...]:
+def _desired_packages(entries: Sequence[JSON]) -> tuple[_Package, ...]:
     """Return the declared packages, each with the binary its entry names.
 
+    The caller has already validated that ``entries`` is the host's JSON array.
     A ``binary`` field is what a crate installing its binary under another name
     needs: ``nickel-lang-lsp`` installs ``nls.exe``. Without one the binary is
     named after the crate.
     """
-    if not isinstance(host_desired, Sequence):
-        return ()
     packages: list[_Package] = []
-    for raw in cast("Sequence[JSON]", host_desired):
+    for raw in entries:
         entry = _object(raw)
         if entry is None:
             continue

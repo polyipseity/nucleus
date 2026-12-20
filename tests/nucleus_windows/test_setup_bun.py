@@ -84,14 +84,18 @@ def _repo(
     desired: Sequence[object] | None = None,
     lockfile: bool = True,
     host_list: bool = True,
+    host_value: object | None = None,
 ) -> Path:
     """Write a repository root holding the lockfile and the desired registry."""
     root = tmp_path / "repo"
     registry = root / "src" / "modules" / "packages" / "desired.json"
     registry.parent.mkdir(parents=True)
-    section: dict[str, object] = (
-        {} if not host_list else {_HOST: list(desired or _DESIRED)}
-    )
+    if not host_list:
+        section: dict[str, object] = {}
+    elif host_value is not None:
+        section = {_HOST: host_value}
+    else:
+        section = {_HOST: list(desired or _DESIRED)}
     registry.write_text(json.dumps({"bun": section}), encoding="utf-8")
     if lockfile:
         path = root / "src" / "lockfiles" / "lockfile.json"
@@ -183,6 +187,30 @@ def test_a_registry_without_this_host_reports_and_returns(
         "Invoke-BunSetup: error: desired package registry has no bun list for host "
         f"'{_HOST}'\n"
     )
+
+
+@pytest.mark.parametrize("malformed", ["oops", {}])
+def test_a_malformed_desired_package_list_reports_and_returns(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    malformed: object,
+) -> None:
+    """A string or object host value is a hard error, not an iterated or empty set."""
+    _home(tmp_path, monkeypatch)
+    monkeypatch.setattr(
+        process, "run", lambda *_a, **_o: pytest.fail("nothing may run")
+    )
+    monkeypatch.setattr(
+        setup_bun.shutil, "which", lambda *_a, **_o: pytest.fail("nothing may probe")
+    )
+    setup_bun.setup_bun(repo_root=_repo(tmp_path, host_value=malformed))
+    assert capsys.readouterr().err == (
+        "Invoke-BunSetup: error: malformed desired package registry: bun list for "
+        f"host '{_HOST}' is not a list\n"
+    )
+    assert os.environ["PATH"] == "/usr/bin"
+    assert list(Path(os.environ["HOME"]).iterdir()) == []
 
 
 def test_a_missing_bun_reports_and_returns(

@@ -546,6 +546,9 @@ def _stream(argv: tuple[str, ...], log_file: Path) -> int:
     WHY merged and live: this is the design's single failure surface per
     instance, and a manual run still shows rclone's output while the file keeps
     it, the way ``Tee-Object`` did.
+
+    Raises:
+        RuntimeError: When the child's output pipe could not be opened.
     """
     with log_file.open("a", encoding="utf-8", errors="replace") as log:
         handle = subprocess.Popen(
@@ -554,7 +557,12 @@ def _stream(argv: tuple[str, ...], log_file: Path) -> int:
             stderr=subprocess.STDOUT,
             text=True,
         )
-        assert handle.stdout is not None
+        if handle.stdout is None:
+            handle.terminate()
+            handle.wait()
+            raise RuntimeError(
+                f"{_RCLONE}: process output pipe could not be opened for '{argv[0]}'"
+            )
         for line in handle.stdout:
             log.write(line)
             log.flush()
