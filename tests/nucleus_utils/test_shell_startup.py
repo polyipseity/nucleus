@@ -27,6 +27,9 @@ _DEAD_OTHER = "/nix/store/" + "2" * 32 + "-other"
 """A live Nix store path with a valid 32-character hash."""
 _LIVE_STORE = "/nix/store/" + "1" * 32 + "-live"
 
+"""A Nix placeholder store path that never names a real store path."""
+_PLACEHOLDER_STORE = "/nix/store/" + "e" * 32 + "-placeholder"
+
 """Exact wrapper trampolines the minimal zsh shim must keep."""
 _EXPECTED_WRAPPERS = (
     "python",
@@ -269,6 +272,46 @@ def test_scrub_ignores_non_hash_and_bare_store_values() -> None:
     )
 
     assert result == ScrubResult(actions=(), messages=())
+
+
+def test_scrub_keeps_nix_placeholder_colon_component() -> None:
+    """A placeholder store path in PATH produces no action or message."""
+    result = shell_startup.scrub_environment(
+        {"PATH": f"/usr/bin:{_PLACEHOLDER_STORE}/bin"},
+        lambda _path: False,
+    )
+
+    assert result == ScrubResult(actions=(), messages=())
+
+
+def test_scrub_keeps_nix_placeholder_scalar_value() -> None:
+    """A placeholder store path in a scalar variable produces no action or message."""
+    result = shell_startup.scrub_environment(
+        {"NIX_CFLAGS_COMPILE": f"-fmacro-prefix-map=/real={_PLACEHOLDER_STORE}"},
+        lambda _path: False,
+    )
+
+    assert result == ScrubResult(actions=(), messages=())
+
+
+def test_scrub_scans_past_nix_placeholder_to_later_dead_scalar() -> None:
+    """A placeholder candidate does not hide a later dead store path in a scalar."""
+    result = shell_startup.scrub_environment(
+        {"NIX_CFLAGS_COMPILE": f"{_PLACEHOLDER_STORE}/a {_DEAD_STORE}/b"},
+        lambda _path: False,
+    )
+
+    assert result.actions == (Unset("NIX_CFLAGS_COMPILE"),)
+    assert result.messages == (
+        (
+            "this shell inherited nix store paths that no longer exist; dropped: "
+            f"NIX_CFLAGS_COMPILE={_DEAD_STORE}/b"
+        ),
+        (
+            "those devShell tools are gone; re-enter the devShell "
+            "(direnv reload, or exit and re-enter) to restore them."
+        ),
+    )
 
 
 def test_scrub_leaves_special_and_internal_params_untouched() -> None:
@@ -1254,7 +1297,7 @@ def test_scrub_env_writes_surrogate_paths_as_bytes(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Unencodable path bytes survive the action protocol and report."""
-    monkeypatch.setenv("PATH", f"{_DEAD_STORE}:\udcff")
+    monkeypatch.setattr(shell_startup.os, "environ", {"PATH": f"{_DEAD_STORE}:\udcff"})
     stdout = types.SimpleNamespace(buffer=io.BytesIO())
     stderr = types.SimpleNamespace(buffer=io.BytesIO())
     monkeypatch.setattr(shell_startup.sys, "stdout", stdout)

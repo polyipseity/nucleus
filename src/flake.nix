@@ -805,10 +805,6 @@
           # WHY: the gc command needs the domain list without importing
           # preference-gc.nix.
           managedPrefDomains = import ./platforms/macOS/modules/preference-gc.nix { };
-        in
-        writeNucleusShellApplication pkgs {
-          name = "nucleus";
-          binary = "nucleus";
           # WHY the union: a store tree carries no installed-distribution
           # metadata for the entry-point lookup, so every command and the hidden
           # apply internal macos and svc daemon watchdog routes need their
@@ -833,61 +829,83 @@
             "nucleus_vm"
             "nucleus_windows"
           ];
-          text = ''
-            exec ${pythonEnv}/bin/python -c 'import sys; sys.path.insert(0, sys.argv[1]); from nucleus import Invocation; from nucleus.store import main; raise SystemExit(main(Invocation("nucleus", tuple(sys.argv[2:]), frozenset(), {})))' ${placeholder "out"}/src "$@"
+          wrapperText = interpreter: ''
+            exec ${interpreter}/bin/python -c 'import sys; sys.path.insert(0, sys.argv[1]); from nucleus import Invocation; from nucleus.store import main; raise SystemExit(main(Invocation("nucleus", tuple(sys.argv[2:]), frozenset(), {})))' ${placeholder "out"}/src "$@"
           '';
-          runtimeInputs = [
-            pkgs.actionlint
-            # WHY age and sops: the test suite generates a throwaway age key and
-            # decrypts host secrets, and apply and update decrypt through sops.
-            pkgs.age
-            pkgs.android-tools
-            pkgs.bash
-            pkgs.bun
-            # WHY camilladsp, litellm, rclone: the svc daemon verbs name their
-            # vendor binaries from this PATH.
-            pkgs.camilladsp
-            pkgs.check-jsonschema
-            pkgs.coreutils
-            pkgs.curl
-            # WHY file: optimize-pdf --pdf-only probes the MIME type, which is
-            # the only filter a Nautilus selection can get.
-            pkgs.file
-            pkgs.findutils
-            pkgs.gawk
-            pkgs.ghostscript
-            pkgs.git
-            pkgs.gnugrep
-            pkgs.gnupg
-            pkgs.gzip
-            pkgs.home-manager
-            pkgs.jq
-            pkgs.litellm
-            pkgs.nixf
-            pkgs.openssh
-            pkgs.packer
-            pkgs.perlPackages.ImageExifTool
-            pkgs.pinact
-            pkgs.powershell
-            pkgs.prek
-            pythonEnv
-            pkgs.rclone
-            pkgs.shfmt
-            pkgs.sops
-            pkgs.ssh-to-age
-            pkgs.taplo
-            treefmtWrapper
-            pkgs.uv
-            pkgs.yamllint
-            pkgs.yq-go
-            pkgs.zizmor
-            pkgs.zsh
-          ]
-          # WHY alsa-utils and the Linux guard: `aplay -l` is the heartbeat's
-          # only device source, and alsa-utils does not exist on darwin.
-          ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux [ pkgs.alsa-utils ];
           extraEnv = {
             MANAGED_PREF_DOMAINS = builtins.concatStringsSep " " managedPrefDomains.resetUserPreferenceDomains;
+          };
+        in
+        let
+          nucleusPackage = writeNucleusShellApplication pkgs {
+            name = "nucleus";
+            binary = "nucleus";
+            inherit pythonModules extraEnv;
+            text = wrapperText pythonEnv;
+            runtimeInputs = [
+              pkgs.actionlint
+              # WHY age and sops: the test suite generates a throwaway age key and
+              # decrypts host secrets, and apply and update decrypt through sops.
+              pkgs.age
+              pkgs.android-tools
+              pkgs.bash
+              pkgs.bun
+              # WHY camilladsp, litellm, rclone: the svc daemon verbs name their
+              # vendor binaries from this PATH.
+              pkgs.camilladsp
+              pkgs.check-jsonschema
+              pkgs.coreutils
+              pkgs.curl
+              # WHY file: optimize-pdf --pdf-only probes the MIME type, which is
+              # the only filter a Nautilus selection can get.
+              pkgs.file
+              pkgs.findutils
+              pkgs.gawk
+              pkgs.ghostscript
+              pkgs.git
+              pkgs.gnugrep
+              pkgs.gnupg
+              pkgs.gzip
+              pkgs.home-manager
+              pkgs.jq
+              pkgs.litellm
+              pkgs.nixf
+              pkgs.openssh
+              pkgs.packer
+              pkgs.perlPackages.ImageExifTool
+              pkgs.pinact
+              pkgs.powershell
+              pkgs.prek
+              pythonEnv
+              pkgs.rclone
+              pkgs.shfmt
+              pkgs.sops
+              pkgs.ssh-to-age
+              pkgs.taplo
+              treefmtWrapper
+              pkgs.uv
+              pkgs.yamllint
+              pkgs.yq-go
+              pkgs.zizmor
+              pkgs.zsh
+            ]
+            # WHY alsa-utils and the Linux guard: `aplay -l` is the heartbeat's
+            # only device source, and alsa-utils does not exist on darwin.
+            ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux [ pkgs.alsa-utils ];
+          };
+        in
+        nucleusPackage
+        // {
+          passthru = (nucleusPackage.passthru or { }) // {
+            # WHY: the layout test checks the script tree and wrapper without
+            # building the runtime closure.
+            layout = writeNucleusShellApplication pkgs {
+              name = "nucleus";
+              binary = "nucleus";
+              inherit pythonModules extraEnv;
+              text = wrapperText "/nonexistent-python";
+              runtimeInputs = [ ];
+            };
           };
         };
 

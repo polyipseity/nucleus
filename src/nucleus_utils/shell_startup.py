@@ -47,6 +47,9 @@ _STORE_DIRECTORY = "/nix/store"
 """A Nix store path's first segment carries a 32-character hash."""
 _STORE_HASH = re.compile(r"[0-9a-z]{32}(?:[-.].*)?")
 
+"""Nix base32 excludes e, so this 32-character hash never names a real store path."""
+_PLACEHOLDER_STORE_HASH = "e" * 32
+
 """Characters that end the store path candidate inside a scalar value."""
 _SCALAR_DELIMITER = re.compile(r'[\s:"()]')
 
@@ -371,6 +374,8 @@ def _component_is_dead(component: str, path_exists: Callable[[Path], bool]) -> b
     head = component[len(_STORE_ROOT) :].split("/", 1)[0]
     if _STORE_HASH.fullmatch(head) is None:
         return False
+    if head[:32] == _PLACEHOLDER_STORE_HASH:
+        return False
     return not path_exists(Path(component))
 
 
@@ -384,6 +389,8 @@ def _scalar_drop(value: str, path_exists: Callable[[Path], bool]) -> str | None:
         candidate = _STORE_ROOT + tail
         head = tail.split("/", 1)[0]
         if _STORE_HASH.fullmatch(head) is None:
+            continue
+        if head[:32] == _PLACEHOLDER_STORE_HASH:
             continue
         bare = Path(f"{_STORE_DIRECTORY}/{head}")
         if path_exists(bare):

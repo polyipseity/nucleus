@@ -32,6 +32,9 @@ pytestmark = pytest.mark.skipif(
 """The only nucleus package this suite builds."""
 _SAMPLE_PACKAGE = "nucleus"
 
+"""The runtime-free layout variant this suite builds."""
+_SAMPLE_ATTR = "nucleus.passthru.layout"
+
 """The script tree entries that must not appear in the shared tree."""
 _FORBIDDEN_TREE_ENTRIES = ("hosts", "modules", "platforms")
 
@@ -195,18 +198,18 @@ def _package_derivations() -> dict[str, str]:
 
 @pytest.fixture(scope="module")
 def sample() -> _Sample:
-    """Build the nucleus package once and return its store paths."""
+    """Build the runtime-free layout variant once and return its store paths."""
     nix = require_tool("nix")
     completed = capture(
-        (nix, "build", "--no-link", "--json", f"./src#{_SAMPLE_PACKAGE}"),
+        (nix, "build", "--no-link", "--json", f"./src#{_SAMPLE_ATTR}"),
         cwd=REPO_ROOT,
     )
     assert completed.returncode == 0, (
-        f"nix build ./src#{_SAMPLE_PACKAGE} failed: {completed.stderr.strip()}"
+        f"nix build ./src#{_SAMPLE_ATTR} failed: {completed.stderr.strip()}"
     )
     parsed: object = json.loads(completed.stdout)
     assert isinstance(parsed, list) and parsed, (
-        f"nix build ./src#{_SAMPLE_PACKAGE} returned no build result"
+        f"nix build ./src#{_SAMPLE_ATTR} returned no build result"
     )
     first = parsed[0]
     assert isinstance(first, Mapping), "nix build result is not an object"
