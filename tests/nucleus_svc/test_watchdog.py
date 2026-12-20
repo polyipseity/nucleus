@@ -6,10 +6,12 @@ a not-loaded record must not be started.
 """
 
 import sys
+from collections.abc import Mapping
 from pathlib import Path
 
 import pytest
 
+from nucleus.core import jsonio
 from nucleus_svc import health_records, watchdog
 
 """Public API of this test module."""
@@ -385,3 +387,251 @@ def test_the_services_path_falls_back_to_the_checkout(
     monkeypatch.setattr(watchdog.log_management, "repo_root", lambda: tmp_path)
 
     assert watchdog._services_path() == tmp_path / "src" / "modules" / "services.json"
+
+
+def test_a_posix_entry_skips_the_windows_instance_helpers(
+    store: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A POSIX runtime entry reaches the rule table without a Windows probe."""
+    monkeypatch.setenv("NUCLEUS_HOST", "NixOS")
+    monkeypatch.setitem(watchdog._ADAPTERS, "nixos-systemctl", _Adapter())
+    host_entry = {
+        "type": "nixos-systemctl",
+        "service": "demo-agent.service",
+        "scope": "user",
+    }
+    document = {"demo-agent": {"hosts": {"NixOS": host_entry}}}
+    windows_calls: list[str] = []
+
+    def fail_configured(entry: Mapping[str, jsonio.JSON]) -> tuple[str, ...]:
+        """Fail if a POSIX entry reaches the Windows configured helper."""
+        windows_calls.append(f"configured:{entry.get('type')}")
+        raise AssertionError("POSIX entry reached configured_instance_list")
+
+    def fail_prefix(entry: Mapping[str, jsonio.JSON]) -> tuple[str, ...]:
+        """Fail if a POSIX entry reaches the Windows live helper."""
+        windows_calls.append(f"prefix:{entry.get('type')}")
+        raise AssertionError("POSIX entry reached prefix_instance_list")
+
+    monkeypatch.setattr(
+        watchdog.service_instance, "configured_instance_list", fail_configured
+    )
+    monkeypatch.setattr(watchdog.service_instance, "prefix_instance_list", fail_prefix)
+    seen: list[tuple[str, str, Mapping[str, jsonio.JSON], bool]] = []
+
+    def spy(
+        instance: str,
+        target: str,
+        *,
+        is_configured: bool,
+        host_entry: Mapping[str, jsonio.JSON],
+        endpoint: Mapping[str, jsonio.JSON] | None = None,
+        probe: object = None,
+    ) -> str:
+        """Record the call and report a live decision."""
+        seen.append((instance, target, host_entry, is_configured))
+        return "live"
+
+    monkeypatch.setattr(watchdog, "test_instance", spy)
+
+    decisions = watchdog.iteration(document)
+
+    assert decisions == ("demo-agent:live",)
+    assert seen == [("demo-agent", "demo-agent.service", host_entry, False)]
+    assert windows_calls == []
+
+
+def test_a_posix_prefix_entry_uses_posix_instance_resolution(
+    store: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A POSIX prefix entry expands mounts and live units and binds each one."""
+    monkeypatch.setenv("NUCLEUS_HOST", "MacBook")
+    monkeypatch.setitem(watchdog._ADAPTERS, "macos-launchctl", _Adapter())
+    host_entry = {
+        "type": "macos-launchctl",
+        "service": "local.cloud-mount.",
+        "scope": "user",
+        "launchdDomain": "gui",
+        "prefixMatch": True,
+        "logging": {"instanceDirs": {"user": ["cloud-drive-mount-<instance>"]}},
+    }
+    document = {"cloud-drive": {"hosts": {"MacBook": host_entry}}}
+    mounts = ({"id": "iCloud", "enable": True, "remoteName": "iCloud"},)
+    hosts_asked: list[str] = []
+
+    def configured_mounts(host: str) -> tuple[jsonio.JSON, ...]:
+        """Record the host the mounts are resolved for."""
+        hosts_asked.append(host)
+        return mounts
+
+    live_entries: list[Mapping[str, jsonio.JSON]] = []
+
+    def live_instances(entry: Mapping[str, jsonio.JSON]) -> tuple[str, ...]:
+        """Record the entry queried for live instances and answer one unit."""
+        live_entries.append(entry)
+        return ("local.cloud-mount.live",)
+
+    windows_calls: list[str] = []
+
+    def fail_configured(entry: Mapping[str, jsonio.JSON]) -> tuple[str, ...]:
+        """Fail if a POSIX prefix entry reaches the Windows configured helper."""
+        windows_calls.append(f"configured:{entry.get('type')}")
+        raise AssertionError("POSIX entry reached configured_instance_list")
+
+    def fail_prefix(entry: Mapping[str, jsonio.JSON]) -> tuple[str, ...]:
+        """Fail if a POSIX prefix entry reaches the Windows live helper."""
+        windows_calls.append(f"prefix:{entry.get('type')}")
+        raise AssertionError("POSIX entry reached prefix_instance_list")
+
+    monkeypatch.setattr(watchdog.registry, "configured_mounts", configured_mounts)
+    monkeypatch.setattr(watchdog.supervisor, "live_instances", live_instances)
+    monkeypatch.setattr(
+        watchdog.service_instance, "configured_instance_list", fail_configured
+    )
+    monkeypatch.setattr(watchdog.service_instance, "prefix_instance_list", fail_prefix)
+    seen: list[tuple[str, str, Mapping[str, jsonio.JSON], bool]] = []
+
+    def spy(
+        instance: str,
+        target: str,
+        *,
+        is_configured: bool,
+        host_entry: Mapping[str, jsonio.JSON],
+        endpoint: Mapping[str, jsonio.JSON] | None = None,
+        probe: object = None,
+    ) -> str:
+        """Record the call and report a live decision."""
+        seen.append((instance, target, host_entry, is_configured))
+        return "live"
+
+    monkeypatch.setattr(watchdog, "test_instance", spy)
+
+    decisions = watchdog.iteration(document)
+
+    assert decisions == (
+        "local.cloud-mount.iCloud:live",
+        "local.cloud-mount.live:live",
+    )
+    assert hosts_asked == ["MacBook"]
+    assert live_entries == [host_entry]
+    assert windows_calls == []
+    assert [(target, is_configured) for _, target, _, is_configured in seen] == [
+        ("local.cloud-mount.iCloud", True),
+        ("local.cloud-mount.live", False),
+    ]
+    for instance, _, entry, _ in seen:
+        assert entry["service"] == instance
+        assert "prefixMatch" not in entry
+        assert entry["type"] == "macos-launchctl"
+        assert entry["logging"] == host_entry["logging"]
+
+
+def test_a_windows_prefix_entry_still_uses_the_windows_helpers(
+    store: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A Windows scheduled-task prefix keeps the Windows helpers and concrete entries."""
+    monkeypatch.setenv("NUCLEUS_HOST", "Windows")
+    monkeypatch.setitem(watchdog._ADAPTERS, "windows-schtask", _Adapter())
+    host_entry = {
+        "type": "windows-schtask",
+        "taskPath": "\\NucleusCloudMount",
+        "service": "NucleusCloudMount-",
+        "prefixMatch": True,
+    }
+    document = {"cloud-drive": {"hosts": {"Windows": host_entry}}}
+    windows_calls: list[str] = []
+
+    def configured_list(entry: Mapping[str, jsonio.JSON]) -> tuple[str, ...]:
+        """Record the Windows configured lookup and answer one instance."""
+        windows_calls.append("configured")
+        return ("\\NucleusCloudMount\\NucleusCloudMount-One",)
+
+    def prefix_list(entry: Mapping[str, jsonio.JSON]) -> tuple[str, ...]:
+        """Record the Windows live lookup and answer one instance."""
+        windows_calls.append("live")
+        return ("\\NucleusCloudMount\\NucleusCloudMount-Live",)
+
+    posix_calls: list[str] = []
+
+    def configured_ids(
+        entry: Mapping[str, jsonio.JSON], mounts: object
+    ) -> tuple[str, ...]:
+        """Record an unexpected POSIX configured lookup."""
+        posix_calls.append("configured")
+        return ()
+
+    def live_instances(entry: Mapping[str, jsonio.JSON]) -> tuple[str, ...]:
+        """Record an unexpected POSIX live lookup."""
+        posix_calls.append("live")
+        return ()
+
+    monkeypatch.setattr(
+        watchdog.service_instance, "configured_instance_list", configured_list
+    )
+    monkeypatch.setattr(watchdog.service_instance, "prefix_instance_list", prefix_list)
+    monkeypatch.setattr(watchdog.entries, "configured_instance_ids", configured_ids)
+    monkeypatch.setattr(watchdog.supervisor, "live_instances", live_instances)
+    seen: list[tuple[str, str, Mapping[str, jsonio.JSON], bool]] = []
+
+    def spy(
+        instance: str,
+        target: str,
+        *,
+        is_configured: bool,
+        host_entry: Mapping[str, jsonio.JSON],
+        endpoint: Mapping[str, jsonio.JSON] | None = None,
+        probe: object = None,
+    ) -> str:
+        """Record the call and report a live decision."""
+        seen.append((instance, target, host_entry, is_configured))
+        return "live"
+
+    monkeypatch.setattr(watchdog, "test_instance", spy)
+
+    decisions = watchdog.iteration(document)
+
+    assert decisions == (
+        "\\NucleusCloudMount\\NucleusCloudMount-Live:live",
+        "\\NucleusCloudMount\\NucleusCloudMount-One:live",
+    )
+    assert windows_calls == ["configured", "live"]
+    assert posix_calls == []
+    assert [(target, is_configured) for _, target, _, is_configured in seen] == [
+        ("\\NucleusCloudMount\\NucleusCloudMount-Live", False),
+        ("\\NucleusCloudMount\\NucleusCloudMount-One", True),
+    ]
+    for instance, _, entry, _ in seen:
+        assert entry["taskPath"] == instance
+        assert "prefixMatch" not in entry
+        assert entry["service"] == "NucleusCloudMount-"
+        assert entry["type"] == "windows-schtask"
+
+
+def test_a_live_observation_records_generation_once(
+    store: Path, adapters: dict[str, _Adapter], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One live observation writes the supervisor generation token exactly once."""
+    adapter = adapters["adapter"]
+    adapter.live_answer = True
+    original = health_records.set_field
+    generation_writes: list[jsonio.JSON] = []
+
+    def recording_set_field(
+        instance: str,
+        name: str,
+        value: jsonio.JSON,
+        *,
+        dry_run: bool = False,
+    ) -> None:
+        """Record generation writes and delegate to the real setter."""
+        if name == "generation":
+            generation_writes.append(value)
+        original(instance, name, value, dry_run=dry_run)
+
+    monkeypatch.setattr(health_records, "set_field", recording_set_field)
+
+    watchdog.test_instance(
+        "redis", "nucleus-redis", is_configured=False, host_entry=_NATIVE
+    )
+
+    assert generation_writes == [1]

@@ -192,7 +192,7 @@ def repo(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     modules.mkdir(parents=True)
     (modules / "services.json").write_text(json.dumps(_SERVICES), encoding="utf-8")
     monkeypatch.setattr(context, "repository_root", lambda: root)
-    monkeypatch.setattr(registry, "_configured_mounts", lambda _host: tuple(_MOUNTS))
+    monkeypatch.setattr(registry, "configured_mounts", lambda _host: tuple(_MOUNTS))
     return root
 
 

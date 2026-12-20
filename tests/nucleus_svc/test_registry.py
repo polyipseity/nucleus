@@ -45,7 +45,7 @@ def test_the_configured_mounts_come_from_the_assembled_registry(
     )
     monkeypatch.setattr(registry.context, "repository_root", lambda: tmp_path)
 
-    found = registry._configured_mounts("MacBook")
+    found = registry.configured_mounts("MacBook")
 
     assert found == ({"id": "One", "localPath": "clouds/One", "enable": True},)
 
@@ -66,7 +66,7 @@ def test_a_different_host_resolves_the_same_mount_differently(
     )
     monkeypatch.setattr(registry.context, "repository_root", lambda: tmp_path)
 
-    found = registry._configured_mounts("Windows")
+    found = registry.configured_mounts("Windows")
 
     assert found == ({"id": "One", "localPath": "clouds\\One", "enable": False},)
 
@@ -79,7 +79,7 @@ def test_an_unknown_invoking_user_contributes_no_mounts(
     monkeypatch.setattr(registry.context, "repository_root", lambda: tmp_path)
     monkeypatch.setattr(registry.getpass, "getuser", lambda: "absent")
 
-    assert registry._configured_mounts("MacBook") == ()
+    assert registry.configured_mounts("MacBook") == ()
 
 
 def test_a_checkout_without_users_is_a_registry_error(
@@ -91,7 +91,7 @@ def test_a_checkout_without_users_is_a_registry_error(
     with pytest.raises(
         registry.console.SvcError, match="cannot read the user registry"
     ):
-        registry._configured_mounts("MacBook")
+        registry.configured_mounts("MacBook")
 
 
 def _services(root: Path, document: Mapping[str, object]) -> Path:

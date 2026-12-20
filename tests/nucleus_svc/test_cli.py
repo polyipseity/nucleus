@@ -275,7 +275,7 @@ def test_prefix_key_without_instances_is_a_pseudo_row(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """A prefix key with nothing live and nothing configured reports n/a."""
-    monkeypatch.setattr("nucleus_svc.registry._configured_mounts", lambda _host: ())
+    monkeypatch.setattr("nucleus_svc.registry.configured_mounts", lambda _host: ())
     assert _run("list", "--json") == 0
     document = json.loads(capsys.readouterr().out)
     assert document["services"]["cloud-drive"] == {
@@ -446,7 +446,7 @@ def test_verify_treats_an_unconfigured_prefix_as_not_a_service(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """A pseudo row is noticed, never counted as an instance."""
-    monkeypatch.setattr("nucleus_svc.registry._configured_mounts", lambda _host: ())
+    monkeypatch.setattr("nucleus_svc.registry.configured_mounts", lambda _host: ())
     assert _run("verify") == 1
     captured = capsys.readouterr()
     assert (

@@ -19,6 +19,7 @@ from nucleus_svc import console, context, entries, supervisor
 __all__ = (
     "Registry",
     "Row",
+    "configured_mounts",
     "gate_targets",
     "live_targets",
     "scope_of",
@@ -75,7 +76,7 @@ class Registry:
             if _host_entry(value).get("prefixMatch") is True:
                 expands = True
                 break
-        mounts = _configured_mounts(host) if expands else ()
+        mounts = configured_mounts(host) if expands else ()
         return cls(document=document, host=host, mounts=mounts)
 
     def resolve(self, names: Sequence[str]) -> tuple[Row, ...]:
@@ -253,7 +254,7 @@ def _document_at(path: Path, host: str) -> Mapping[str, jsonio.JSON]:
     return _for_host(object_document, host, path)
 
 
-def _configured_mounts(host: str) -> tuple[jsonio.JSON, ...]:
+def configured_mounts(host: str) -> tuple[jsonio.JSON, ...]:
     """Return the invoking user's configured cloud mounts for ``host``.
 
     The registry is ``nucleus.core.users``, which reads the domain files under

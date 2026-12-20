@@ -28,7 +28,14 @@ from pathlib import Path
 from typing import cast
 
 from nucleus.core import jsonio, platform_, process
-from nucleus_svc import health_records, service_instance, supervisors
+from nucleus_svc import (
+    entries,
+    health_records,
+    registry,
+    service_instance,
+    supervisor,
+    supervisors,
+)
 from nucleus_windows import log_management, supervisor_schtask, supervisor_scm
 
 """Public API of this module."""
@@ -255,21 +262,52 @@ def iteration(
             continue
         network = _object(service.get("network"))
         endpoint = None if network is None else _object(network.get("default"))
-        configured = service_instance.configured_instance_list(host_entry)
-        live = service_instance.prefix_instance_list(host_entry)
+        configured, live = _prefix_instances(host_entry)
+        prefix = host_entry.get("prefixMatch") is True
         for instance, target, is_configured in instance_targets(
             key, host_entry, configured=configured, live=live
         ):
+            entry = (
+                entries.instance_entry(host_entry, instance) if prefix else host_entry
+            )
             decision = test_instance(
                 instance,
                 target,
                 is_configured=is_configured,
-                host_entry=host_entry,
+                host_entry=entry,
                 endpoint=endpoint,
                 probe=probe,
             )
             decisions.append(f"{instance}:{decision}")
     return tuple(decisions)
+
+
+def _prefix_instances(
+    host_entry: Mapping[str, jsonio.JSON],
+) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """Return the configured and live ids a prefix-match entry expands to.
+
+    Windows scheduled-task entries resolve through the Windows-only helpers.
+    POSIX entries read configured ids from the user registry and live ids from
+    the host manager, so a missing mount or unit never reaches a Windows probe.
+    """
+    if host_entry.get("prefixMatch") is not True:
+        return (), ()
+    kind = _text(host_entry, "type")
+    if kind == "windows-schtask":
+        return (
+            service_instance.configured_instance_list(host_entry),
+            service_instance.prefix_instance_list(host_entry),
+        )
+    if kind in supervisor.SUPPORTED_TYPES:
+        host = _host()
+        return (
+            entries.configured_instance_ids(
+                host_entry, registry.configured_mounts(host)
+            ),
+            supervisor.live_instances(host_entry),
+        )
+    return (), ()
 
 
 def run(
