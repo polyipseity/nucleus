@@ -3,14 +3,13 @@
 The generated zsh file comes from ``nucleus_check.completions.generate``,
 which owns the spec rendering, so the step runs it in check mode instead of
 growing a second generator that would have to match the first byte for byte. The
-help/spec comparison is Python: it runs each app's ``--help`` and reflects a
-PowerShell twin's declared parameters, so a flag that source text merely
+help/spec comparison is Python: it runs each app's ``--help`` and reflects each
+PowerShell script's declared parameters, so a flag that source text merely
 mentions is not counted as bindable.
 
 The ``nucleus-apps.json`` freshness build is shared with step 03 through
-``nucleus-apps-manifest.result`` in the run's wave directory. The shell needed a
-lock beside it because its steps ran as parallel children; the Python runner
-starts one step at a time, so only the result file remains.
+``nucleus-apps-manifest.result`` in the run's wave directory. The Python runner
+starts one step at a time, so only the result file is needed.
 """
 
 import re
@@ -190,9 +189,8 @@ def _manifest_status(context: StepContext) -> tuple[str, str]:
     if shutil.which("nix") is None:
         return "not_applicable", "skipped"
     manifest = context.repo_root / _MANIFEST
-    # WHY a bare nix call: `run_nix` wrapped the shell step's build for parallel
-    # step children and for its eval-cache repair; this runner starts one step
-    # at a time, and a build that still hits that nix defect fails here loudly.
+    # WHY a bare nix call: this runner starts one step at a time, and a build
+    # that hits the known eval-cache defect fails here loudly.
     completed = process.run(
         (
             "nix",
@@ -221,7 +219,7 @@ def _manifest_status(context: StepContext) -> tuple[str, str]:
 def _same_bytes(built: Path, manifest: Path) -> bool:
     """Return whether two files hold the same bytes.
 
-    A path that cannot be read is a mismatch, which is what ``cmp -s`` reported.
+    A path that cannot be read is a mismatch.
     """
     try:
         return built.read_bytes() == manifest.read_bytes()
@@ -423,10 +421,10 @@ def _introspection(context: StepContext, commands: tuple[str, ...]) -> bool:
             return False
         if "_call_program" not in body:
             continue
-        # WHY the entry point decides the help source: a command still reached
+        # WHY the entry point decides the help source: a command reached
         # through scripts/<command>.sh answers from that shim on a host that can
-        # run it, and a command whose shim was retired answers from the Python
-        # entry point, which is the only implementation left.
+        # run it, and a command with no shim answers from the Python entry point,
+        # its only implementation.
         # WHY command_argv rather than ``-m nucleus``: a store bundle carries its
         # packages in ``$out/src`` and puts that path on ``sys.path`` inside its
         # own body, so a bare ``-m nucleus`` child cannot import the command
@@ -614,8 +612,8 @@ def _skip_provider(context: StepContext, command: str, provider: str, why: str) 
 def _repo_provider(context: StepContext, argv: tuple[str, ...]) -> tuple[str, ...]:
     """Return ``argv`` with a leading ``nucleus <command>`` run from the checkout.
 
-    The dev checkout is ahead of any installed binary, and no shell forwarder
-    remains, so the provider runs the checkout's own entry point. The argv is the
+    The dev checkout is ahead of any installed binary, so the provider runs the
+    checkout's own entry point. The argv is the
     shared command driver, which names the checkout's ``src``, because a store
     bundle conveys its packages inside its own body and a ``-m nucleus`` child
     cannot import them there.
@@ -631,9 +629,8 @@ def _repo_provider(context: StepContext, argv: tuple[str, ...]) -> tuple[str, ..
 def _first_service_with_endpoints(context: StepContext) -> str | None:
     """Return a service that answers ``--list-endpoints``, or ``None``.
 
-    A listing that fails yields no candidates, which is what the shell's
-    ``|| true`` did; the probe's failure is the selection signal. Both run
-    ``nucleus svc`` from this checkout, since ``scripts/svc.sh`` is gone and the
+    A listing that fails yields no candidates; the probe's failure is the
+    selection signal. Both run ``nucleus svc`` from this checkout, and the
     completion provider names the same command.
     """
     source = context.repo_root / "src"
@@ -713,8 +710,8 @@ def _drift_errors(context: StepContext, spec: JSON) -> tuple[str, ...]:
 def _app_drift(context: StepContext, name: str, app: Mapping[str, JSON]) -> list[str]:
     """Return the mismatches for one app against its own help source.
 
-    A PowerShell twin is reflected even when the POSIX help exists, because the
-    spec's Windows flags must be bindable parameters there too.
+    PowerShell is reflected even when the POSIX help exists, because the spec's
+    Windows flags must be bindable parameters there too.
     """
     posix = _spec_flags(app, "posix")
     windows = _spec_flags(app, "windows")
@@ -752,10 +749,10 @@ def _app_drift(context: StepContext, name: str, app: Mapping[str, JSON]) -> list
         return _reflection_errors(context, name, ps1, windows, windows_globals)
     if bash_error is not None:
         return [f"{name}: --help failed (exit non-zero): {bash_error}"]
-    # WHY the python entry point is the last source: a command whose shim was
-    # retired has no script to read, and its help is the only implementation
-    # left, so there is no path to report. A name with no package either really
-    # has no help source, which is its own error.
+    # WHY the python entry point is the last source: a command with no shim has
+    # no script to read, and its help is the only implementation, so there is
+    # no path to report. A name with no package either really has no help
+    # source, which is its own error.
     package = f"src/nucleus_{name.replace('-', '_')}"
     if not (context.repo_root / package).is_dir():
         return [
@@ -782,7 +779,7 @@ def _posix_shim(context: StepContext, name: str) -> Path | None:
 
 
 def _resolve_script(root: Path, name: str, extension: str) -> Path | None:
-    """Return ``name``'s script under ``scripts/``, or ``None`` when it is gone.
+    """Return ``name``'s script under ``scripts/``, or ``None`` when it is absent.
 
     Only a file the tree holds is a help source, so absence is ``None`` rather
     than a path the caller would report as if it were there.
@@ -848,7 +845,7 @@ def _reflection_errors(
     flags: set[str],
     globals_only: set[str] | None = None,
 ) -> list[str]:
-    """Return the spec flags a PowerShell twin does not bind as parameters."""
+    """Return the spec flags a PowerShell script does not bind as parameters."""
     try:
         tokens, count = _declared_tokens(context, ps1)
     except _ReflectionError as error:
@@ -972,7 +969,7 @@ def _say_phase(context: StepContext, label: str, started: float) -> None:
 
 
 def _duration(started: float) -> str:
-    """Return the elapsed seconds in the shell's ``S.mmm s`` shape."""
+    """Return the elapsed seconds in ``S.mmm s`` shape."""
     return f"{time.monotonic() - started:.3f} s"
 
 

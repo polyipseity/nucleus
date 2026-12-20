@@ -1,9 +1,9 @@
 """Starting, stopping, restarting, enabling and disabling one resolved instance.
 
-The arms mirror ``svc_action``, ``svc_action_warning``, ``poll_service_*``,
-``wait_cloud_mount_*`` and ``recover_launchctl_service`` in ``scripts/svc.sh``.
-Every ``error`` here reports and returns: the shell called this function from a
-tested condition, so ``set -e`` never ended the run from inside it.
+Each action selects its platform arm, reports the outcome through the console,
+and returns whether it succeeded. Every error path reports and returns a false
+verdict rather than raising, so one failed action never ends a multi-service
+run.
 """
 
 import os

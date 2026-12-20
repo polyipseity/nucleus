@@ -1,17 +1,15 @@
 """Step 03: the flake evaluates, its generated artifacts match, and config keys are known.
 
-The shell step did four things: evaluate the flake and its dev shell, compare
-two committed generated artifacts with their derivations, prove the Nix layer
+The step does four things: evaluate the flake and its dev shell, compare two
+committed generated artifacts with their derivations, prove the Nix layer
 evaluates without forwarded environment variables, and judge the managed
 ``nix.conf`` keys against the nix that consumes them. The artifact result is
-still shared with step 10 through ``nucleus-apps-manifest.result``; the Python
-runner starts one step at a time, so the shell's lock beside it is gone.
+shared with step 10 through ``nucleus-apps-manifest.result``.
 
 Every ``nix`` call goes through :func:`nucleus.core.process.run` in its own
 process group with the run's deadline, because a stalled evaluator otherwise
-outlives the step that started it. The two reasons the shell recorded for that
-shape remain true: the calls write a shared evaluation cache, and a failure has
-to name the target it failed on.
+outlives the step that started it. The calls write a shared evaluation cache,
+and a failure must name the target it failed on.
 """
 
 import re
@@ -51,7 +49,7 @@ _PROBE_SETTING = "lazy-trees"
 """The setting the managed config is parsed through."""
 _PARSE_SETTING = "max-jobs"
 
-"""The upstream defect the shell retried once with the eval cache disabled."""
+"""The upstream defect that triggers the one eval-cache retry."""
 _EVAL_CACHE_SIGNATURE = "don't know how to recreate store derivation"
 
 """The two host toplevels a hermetic evaluation must reach."""
@@ -94,10 +92,10 @@ class _Session:
 def run(context: StepContext, paths: tuple[str, ...]) -> int:
     """Run every phase, returning 1 when any of them failed.
 
-    ``paths`` is unused: the step reads the runner's split ``nix_paths`` list,
-    exactly as the shell step read ``ctx[NIX_FILES]``. A scoped run with no
-    ``.nix`` path evaluates nothing and says so; the config-key phase runs in
-    every mode because it reads a file rather than the flake.
+    ``paths`` is unused: the step reads the runner's split ``nix_paths`` list. A
+    scoped run with no ``.nix`` path evaluates nothing and says so; the
+    config-key phase runs in every mode because it reads a file rather than the
+    flake.
     """
     session = _Session(context)
     failed = False
@@ -141,7 +139,7 @@ def run(context: StepContext, paths: tuple[str, ...]) -> int:
 
 
 def _evaluation_applies(context: StepContext) -> bool:
-    """Return whether this run has flake work, matching the shell's two modes."""
+    """Return whether this run has flake work: a scoped run needs a ``.nix`` path."""
     if context.has_args:
         return bool(context.nix_paths)
     return True
@@ -151,7 +149,7 @@ def _pin(session: _Session) -> bool:
     """Point ``<nixpkgs>`` at the flake-locked input, or report why it cannot.
 
     The state word is ``reused`` when the caller pre-pinned the input and
-    ``computed`` when this run built it, which is the word the shell printed.
+    ``computed`` when this run built it.
     """
     started = time.monotonic()
     pinned = session.environment.get("NUCLEUS_PINNED_NIXPKGS", "")
@@ -458,7 +456,7 @@ def _nixf_tidy(session: _Session) -> bool:
 
 
 def _nixf_issue(issue: JSON) -> str:
-    """Return one nixf-tidy finding in the shell's ``sname: message`` shape."""
+    """Return one nixf-tidy finding in ``sname: message`` shape."""
     body = _object(issue)
     if body is None:
         return "null: null"
@@ -702,17 +700,17 @@ def _same_bytes(built: Path, committed: Path) -> bool:
 
 
 def _raw(text: str) -> None:
-    """Write a child's own text to stderr unchanged, as the shell step did.
+    """Write a child's own text to stderr unchanged.
 
-    WHY no F2 marker: this is nix's output, not a line the step composed, and
-    the shell runner passed a step's captured output through verbatim.
+    WHY no F2 marker: this is nix's output, not a line the step composed, so it
+    passes through verbatim.
     """
     if text:
         stream.forward_text(sys.stderr, text if text.endswith("\n") else text + "\n")
 
 
 def _duration(started: float) -> str:
-    """Return the elapsed seconds in the shell's ``S.mmm s`` shape."""
+    """Return the elapsed seconds in ``S.mmm s`` shape."""
     return f"{time.monotonic() - started:.3f} s"
 
 

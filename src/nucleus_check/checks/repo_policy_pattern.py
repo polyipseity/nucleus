@@ -1,6 +1,6 @@
 """Step 12: the pattern-based repository policy rules.
 
-The shell step ran thirteen sub-checks and printed one F2 line per finding, a
+Thirteen sub-checks run in ``_RULES`` order and print one F2 line per finding, a
 per-rule count, and a final verdict. Each rule keeps its own file selection and
 its own reading of the tree, because those differ: the config-method rule scans
 the whole repository in both modes, three rules walk the working tree, and the
@@ -8,10 +8,10 @@ rest read ``git ls-files``. What the rules share is the policy engine,
 :mod:`nucleus_check.policy`, which supplies the located finding, the annotation
 reader, and the file lists.
 
-The printed text is the shell step's, byte for byte: the awk engine's report
-lines, the Python helper messages, and the per-rule summaries. A rule whose
-matches all carry an accepting annotation reports nothing but still counts them,
-which is what keeps "nothing to report" and "nothing matched" apart.
+The printed text is the check's public output: the report lines, the helper
+messages, and the per-rule summaries. A rule whose matches all carry an
+accepting annotation reports nothing but still counts them, which is what keeps
+"nothing to report" and "nothing matched" apart.
 """
 
 import re
@@ -63,12 +63,11 @@ class _Rule:
 
 
 def run(context: StepContext, paths: tuple[str, ...]) -> int:
-    """Run every pattern rule in the shell step's order and return the verdict.
+    """Run every pattern rule in ``_RULES`` order and return the verdict.
 
     Each rule prints its title first, then its findings, then either its failure
-    summary or its pass line, exactly as ``run_policy_checks`` did. The step
-    fails when any rule reported a finding, and the whole-run check fails when
-    any rule did, so a single finding keeps the step red.
+    summary or its pass line. The step fails when any rule reported a finding,
+    so a single finding keeps the step red.
     """
     tree = Tree.of(context)
     scans: list[RuleReport] = []
@@ -243,8 +242,8 @@ def _activation_region_records(path: str, lines: Sequence[str]) -> list[str]:
 
     The region opens on a namespace attrset line and closes when the brace depth
     returns to zero, so a nested attrset stays inside it. Depth counts braces in
-    strings too, matching the PowerShell twin, and comment lines are skipped
-    before either the region or the entry rule sees them.
+    strings too, and comment lines are skipped before either the region or the
+    entry rule sees them.
     """
     records: list[str] = []
     block = False
@@ -379,10 +378,10 @@ def _config_method(tree: Tree, _has_args: bool, _paths: tuple[str, ...]) -> _Sca
             f"{rel} : referenced but no '{_CONFIG_ANNOTATION}' comment "
             "found on or before reference lines"
         )
-        # WHY: the shell reported one finding per config, while the annotation
-        #   is read per reference line and accepts the config as soon as one
-        #   reference carries it. The collector counts the references an
-        #   annotation covers, so the config is reported only when none is.
+        # WHY: the finding is per config, while the annotation is read per
+        #   reference line and accepts the config as soon as one reference
+        #   carries it. The collector counts the references an annotation
+        #   covers, so the config is reported only when none is.
         uncovered = collect(
             title,
             (
@@ -422,8 +421,7 @@ def _config_is_checked(path: str) -> bool:
 def _template(base: str) -> str:
     """Return the ``${hostName}`` template form of ``base``, or an empty string.
 
-    A dot-prefixed or extensionless basename has no stem to template, matching
-    the PowerShell twin's dot-index guard.
+    A dot-prefixed or extensionless basename has no stem to template.
     """
     stem, dot, extension = base.partition(".")
     if not stem or not dot:
@@ -486,7 +484,7 @@ def _logging_format(tree: Tree, has_args: bool, paths: tuple[str, ...]) -> _Scan
 
 
 def _logging_messages(path: str, line: str) -> list[str]:
-    """Return the logging findings one line carries, in the shell's order."""
+    """Return the logging findings one line carries, in check order."""
     messages: list[str] = []
     if _LOGGING_ANSI.search(line):
         messages.append("raw ANSI escape literal (use shared color helpers)")
@@ -537,7 +535,7 @@ _SKIP_PATHSPECS = ("src/scripts", "scripts", "tests")
 """The files that document the declared-applicability contract or carry the list."""
 _SKIP_EXCLUDED = re.compile(r"(^|/)1[123]-repo-policy-(grep|pattern|data)\.(sh|ps1)$")
 
-"""Each removed construct and the pattern that finds it, in the shell's order."""
+"""Each removed construct and the pattern that finds it, in check order."""
 _SKIP_CONSTRUCTS = (
     ("skip_step", re.compile(r"(^|[^A-Za-z0-9_])skip_step([^A-Za-z0-9_]|$)")),
     ("Skip-Step", re.compile(r"Skip-Step")),
@@ -679,7 +677,7 @@ def _log_capture_pair(tree: Tree, has_args: bool, paths: tuple[str, ...]) -> _Sc
 
 
 def _capture_file(tree: Tree, path: str, title: str) -> list[Finding]:
-    """Return one service definition file's findings, in the shell's order.
+    """Return one service definition file's findings, in check order.
 
     A file may define several services, so the lone-stream check only fires for
     a family entirely absent from the other stream; a file declaring neither
@@ -1128,7 +1126,7 @@ _CURL_DIR = "src/scripts/agents"
 """A comment line, which only describes a fetch command."""
 _CURL_COMMENT = re.compile(r"^\s*#")
 
-"""The separators an awk field split uses on a fetch command line."""
+"""The separators a fetch command line splits on."""
 _CURL_SEPARATORS = re.compile(r'[\s;|&()"${}]+')
 
 
@@ -1254,9 +1252,9 @@ def _fixture_shape(tree: Tree, has_args: bool, paths: tuple[str, ...]) -> _Scann
     return _Scanned(collect(title, findings), "fixture shape policy passed.")
 
 
-# --- the shell step's rule table ---------------------------------------------
+# --- the rule table -----------------------------------------------------------
 
-"""Every sub-check, in the order ``_POLICY_PATTERN_CHECKS`` declared them."""
+"""Every sub-check, in the order it runs."""
 _RULES = (
     _Rule(
         "activation naming policy",
@@ -1330,9 +1328,8 @@ def _readable(tree: Tree, path: str) -> bool:
     """Return whether ``path`` is a regular file a line scan may read.
 
     ``git ls-files`` also lists symbolic links, and one may point at a
-    directory; ``awk`` skipped such an operand instead of failing, so the
-    tracked scans skip it too. A symlink to a file still reads through, which
-    is what ``grep`` and ``awk`` did.
+    directory, so the tracked scans skip it instead of failing. A symlink to a
+    file still reads through.
     """
     return (tree.root / path).is_file()
 

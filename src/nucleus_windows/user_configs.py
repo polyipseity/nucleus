@@ -51,7 +51,7 @@ class Config:
     """
 
 
-"""The files this step deploys, in the order the scripts ran."""
+"""The files this step deploys, in deployment order."""
 CONFIGS: tuple[Config, ...] = (
     Config(
         name="bun",
@@ -75,8 +75,8 @@ CONFIGS: tuple[Config, ...] = (
     Config(
         name="direnv",
         config="direnv",
-        source="direnv.toml",
-        target=".config/direnv/direnv.toml",
+        source="direnvrc",
+        target=".config/direnv/direnvrc",
     ),
     Config(
         name="nextest",

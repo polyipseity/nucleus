@@ -2,8 +2,8 @@
 
 Every guest interaction goes through ``android.shell``, ``android.getprop`` or the
 module's own ``_execute``, so each test patches those three seams and proves the
-argv the port built and the messages it wrote. No test runs adb, fastboot, curl,
-or unzip.
+argv it builds and the messages it writes. No test runs adb, fastboot, curl, or
+unzip.
 """
 
 import shlex
@@ -170,14 +170,14 @@ def test_no_flag_prints_the_manual(
 
 
 def test_help_prints_the_usage() -> None:
-    """``--help`` writes the shell's usage text and ends the run."""
+    """``--help`` writes the usage text and ends the run."""
     assert android_config.USAGE.endswith("Show usage.\n")
     assert android_config._steps(["--help"]) is None
     assert android_config._steps(["-h"]) is None
 
 
 def test_adb_debug_names_the_flag_it_meant() -> None:
-    """The old ``--adb-debug`` reports the near miss instead of a bare refusal."""
+    """``--adb-debug`` reports the near miss instead of a bare refusal."""
     with pytest.raises(
         console.VmError, match=r"--adb-debug \(did you mean --adb-keys\?\)"
     ):
@@ -190,8 +190,8 @@ def test_an_unknown_flag_is_refused() -> None:
         android_config._steps(["--bogus"])
 
 
-def test_the_steps_run_in_the_shells_order() -> None:
-    """Flags are reordered into the order the shell ran its steps."""
+def test_the_steps_run_in_declared_order() -> None:
+    """Flags are reordered into the order ``STEPS`` declares."""
     assert android_config._steps(
         ["--fake-wifi", "--root", "--magisk", "--adb-keys", "--gapps"]
     ) == ["gapps", "adb-keys", "magisk", "root", "fake-wifi"]
@@ -223,7 +223,7 @@ def test_a_non_android_guest_is_an_error(tmp_path: Path, seams: Seams) -> None:
 def test_the_required_tools_are_all_asked_for(
     tmp_path: Path, seams: Seams, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Every flag needs adb, curl, fastboot, and unzip, in the shell's order."""
+    """Every flag needs adb, curl, fastboot, and unzip, in declared order."""
     asked: list[str] = []
     ran: list[str] = []
     monkeypatch.setattr(android_config.tools, "require", asked.append)
@@ -407,7 +407,7 @@ def test_magisk_refuses_a_gsi_guest(
 
 
 def test_magisk_stages_the_patch_kit(tmp_path: Path, seams: Seams) -> None:
-    """The APK's patch kit sounds like the shell's staged kit names."""
+    """The APK's patch kit pins the staged kit member names."""
     members = android_config._PATCH_MEMBERS
     assert members[0] == "assets/boot_patch.sh"
     assert "libinit-ld.so" in members
@@ -432,6 +432,7 @@ def test_fake_wifi_setup_command_keeps_every_guest_branch() -> None:
         "virt_wifi: module not loaded (checked /vendor/lib/modules, /odm/lib/modules, /vendor_dlkm/lib/modules)",
         "for iface in eth0 eth1; do",
         "ip -o link show 2>/dev/null | awk -F': ' '/: eth/",
+        "awk -F': ' '/: eth/{sub(/[:@].*/, \"\", $2); print $2; exit}'",
         'if [ -z "$eth" ]; then',
         "virt_wifi: no ethernet interface found",
         'ip link set "$eth" down',
@@ -441,6 +442,7 @@ def test_fake_wifi_setup_command_keeps_every_guest_branch() -> None:
         "ip link set wlan0 up || exit 1",
     ):
         assert snippet in setup
+    assert setup.count('sub(/[:@].*/, "", $2)') == 1
     assert setup.count("  exit 1\n") == 2
     assert setup.index("ip link set wlan0 up || exit 1") < setup.rindex(
         "cmd wifi connect-network VirtWifi open"

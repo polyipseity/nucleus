@@ -40,8 +40,32 @@ def test_every_declared_config_is_deployed(tmp_path: pathlib.Path) -> None:
     )
     assert len(changed) == len(user_configs.CONFIGS)
     assert (profile / ".bunfig.toml").is_symlink()
+    assert (profile / ".config" / "direnv" / "direnvrc").is_symlink()
     assert (profile / ".config" / "starship.toml").is_symlink()
     assert (appdata / "uv" / "uv.toml").is_symlink()
+
+
+def test_direnv_deploys_direnvrc_to_its_config_path(tmp_path: pathlib.Path) -> None:
+    """The direnv row links the shared direnvrc, not a nonexistent direnv.toml."""
+    profile = tmp_path / "profile"
+    profile.mkdir()
+    repo = _repo(tmp_path, "direnv")
+    config = next(c for c in user_configs.CONFIGS if c.name == "direnv")
+    assert (config.source, config.target) == (
+        "direnvrc",
+        ".config/direnv/direnvrc",
+    )
+    target = user_configs.sync_one(
+        config,
+        "poly",
+        repo,
+        enabled=True,
+        environ={"USERPROFILE": str(profile)},
+    )
+    assert target == profile / ".config" / "direnv" / "direnvrc"
+    assert target.is_symlink()
+    assert target.resolve() == (repo / "src" / "users" / "poly" / "direnv" / "direnvrc")
+    assert not (profile / ".config" / "direnv" / "direnv.toml").exists()
 
 
 def test_the_per_user_file_wins_over_the_default(tmp_path: pathlib.Path) -> None:

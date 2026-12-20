@@ -1,12 +1,11 @@
 """Step 07: every data file declares a schema and validates against it.
 
-The shell step paired each file with its ``$schema`` through ``jq`` and ``yq``,
-wrote the pairs into a temporary manifest, and ran ``check-jsonschema`` once per
-schema. The pairing, the presence rule, and the exemption list live here now,
-read through :mod:`nucleus.core.jsonio` and :mod:`nucleus.core.yamlio`. The
-validator stays ``check-jsonschema``: the packaged vocabularies and the two
-GitHub builtin schemas are what ``validates`` means here, so a second schema
-engine would be a second answer to one question.
+Each file is paired with its ``$schema`` and the pairs are validated with
+``check-jsonschema`` once per schema. The pairing, the presence rule, and the
+exemption list live here, read through :mod:`nucleus.core.jsonio` and
+:mod:`nucleus.core.yamlio`. The validator stays ``check-jsonschema``: the
+packaged vocabularies and the two GitHub builtin schemas are what ``validates``
+means here, so a second schema engine would be a second answer to one question.
 
 A ``$schema`` that is an ``http(s)`` URL is never fetched. This step runs
 offline, and a check that needs the network is what ``--online`` gates; the file
@@ -100,8 +99,7 @@ def run(context: StepContext, paths: tuple[str, ...]) -> int:
     A whole-tree run reads the prepared JSON and YAML lists; a scoped run reads
     the data files among ``paths`` and drops the ones the exemption list covers,
     because those owe no nucleus-owned ``$schema`` at all. Either way the GitHub
-    workflows and the dependabot configuration are validated, as the shell
-    validated them on every run.
+    workflows and the dependabot configuration are validated on every run.
     """
     files, errors = _documents(context, _scope(context, paths))
     errors += _presence_errors(context, files)
@@ -204,8 +202,7 @@ def _presence_errors(context: StepContext, files: tuple[_File, ...]) -> int:
 def _relative(context: StepContext, path: Path) -> str:
     """Return ``path`` relative to the repository root, without a ``./`` prefix.
 
-    Every list the shell read was relative to the checkout, while this step
-    resolves what it reads against the checkout itself. ``relpath`` also covers a
+    Paths are resolved against the checkout itself. ``relpath`` also covers a
     caller's path outside the checkout, which ``relative_to`` would refuse.
     """
     return relpath(path, start=context.repo_root)
@@ -295,9 +292,9 @@ def _resolve(path: Path, declared: str) -> str:
     """Return the schema path ``declared`` names, relative to the file that names it.
 
     A relative ``$schema`` is written beside the data file, so it resolves
-    against that file's directory; anything else is passed through as written,
-    exactly as the shell passed it. The path is left unnormalized so ``..``
-    segments reach the validator the way the file wrote them.
+    against that file's directory; anything else is passed through as written.
+    The path is left unnormalized so ``..`` segments reach the validator the way
+    the file wrote them.
     """
     if declared.startswith(("./", "../")):
         return str(path.parent / declared)

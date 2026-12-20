@@ -309,13 +309,13 @@ in
     }
     {
       assertion = lib.elem "voice" upstreamFullDependencyGroups;
-      message = "hermes-agent: could not read upstream's `full` dependency-group list — nix/packages.nix layout changed";
+      message = "hermes-agent: could not read upstream's `full` dependency-group list; nix/packages.nix layout changed";
     }
     {
       # The registry tolerates an absent domain file, so without this assertion a
       # moved or renamed default catalog would silently wire no secrets.
       assertion = userSecrets ? secrets;
-      message = "hermes-agent: no merged env-secrets domain for '${config.home.username}' — src/users/default/env-secrets.json is missing or has no 'secrets' key";
+      message = "hermes-agent: no merged env-secrets domain for '${config.home.username}'; src/users/default/env-secrets.json is missing or has no 'secrets' key";
     }
   ];
 

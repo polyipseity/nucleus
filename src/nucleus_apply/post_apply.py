@@ -1,8 +1,8 @@
 """The post-apply steps: model, replica, VM, and GC refreshes after a rebuild.
 
 Each step is best-effort by design. The system apply already succeeded, so one
-failed refresh warns and is named in the recorded phase instead of failing the
-whole apply, which is what the shell's post-apply step did.
+failed refresh warns and is named in the recorded failure list instead of
+failing the whole apply.
 """
 
 import os
@@ -21,7 +21,7 @@ __all__ = ("PostApply", "run")
 
 @dataclass(frozen=True)
 class PostApply:
-    """What the steps did: whether any failed, and which ones by shell phase name."""
+    """What the steps did: whether any failed, and which ones by step name."""
 
     ok: bool
     failed: tuple[str, ...]
@@ -173,7 +173,7 @@ def run(
     vm_setup: bool = False,
     manual_host: str = "",
 ) -> PostApply:
-    """Run every post-apply step in the shell's order and record the failures."""
+    """Run every post-apply step in its fixed order and record the failures."""
     steps = _Steps(root)
     steps.jellyfin()
     steps.models(enabled=ai_sync)

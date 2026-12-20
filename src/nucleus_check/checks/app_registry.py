@@ -1,15 +1,13 @@
 """Step 15: each app's auto-start mechanism fits the host that declares it.
 
-The shell step read ``apps.json`` and its schema through ``jq`` and compared
-them field by field. The comparisons are plain Python now, read through
-:mod:`nucleus.core.jsonio`, and they answer the questions ``apps.schema.json``
-cannot: whether a platform-prefixed kind sits on its own platform, whether a
-mechanism that no script can converge still carries its approval text, and
-whether a host that is not launched sets no toggle to lie about it.
+The comparisons read ``apps.json`` and its schema through
+:mod:`nucleus.core.jsonio` and answer the questions ``apps.schema.json`` cannot:
+whether a platform-prefixed kind sits on its own platform, whether a mechanism
+that no script can converge still carries its approval text, and whether a host
+that is not launched sets no toggle to lie about it.
 
-Both kind lists come from the schema. A second hardcoded list is what once let
-this step reject a kind the schema already accepted, so the enums are read, not
-restated.
+Both kind lists come from the schema. A second hardcoded list would reject a
+kind the schema already accepts, so the enums are read, not restated.
 """
 
 from collections.abc import Mapping
@@ -316,7 +314,7 @@ def _carries(host: Mapping[str, JSON], name: str) -> bool:
 
 
 def _value_or(host: Mapping[str, JSON], name: str, fallback: str) -> str:
-    """Return ``host[name]`` as text, or ``fallback`` where jq's ``//`` falls through."""
+    """Return ``host[name]`` as text, or ``fallback`` when it is missing or false."""
     value = host.get(name)
     if value is None or value is False:
         return fallback
@@ -324,7 +322,7 @@ def _value_or(host: Mapping[str, JSON], name: str, fallback: str) -> str:
 
 
 def _text(value: JSON) -> str:
-    """Return ``value`` as jq's ``tostring`` renders it, which the messages quote."""
+    """Return ``value`` as text: strings unchanged, booleans lower-case, null as ``null``."""
     if isinstance(value, str):
         return value
     if value is None:

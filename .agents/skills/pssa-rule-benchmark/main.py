@@ -8,7 +8,7 @@ from pathlib import Path
 # instead of depending on the caller's working directory.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from pssa_rule_benchmark.cli import main  # noqa: E402
+from pssa_rule_benchmark.cli import main
 
 """Public API of this module (empty: the script is the entry point)."""
 __all__ = ()

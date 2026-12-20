@@ -124,6 +124,8 @@ cmd wifi connect-network VirtWifi open 2>/dev/null || cmd -w wifi connect-networ
 sleep 2
 """
 
+# WHY: the eth fallback strips the kernel peer suffix (eth0@ifN or eth0:...)
+#   from ip -o link show so awk's $2 stays a usable interface name.
 """The fixed guest shell command that creates wlan0 and joins VirtWifi."""
 _FAKE_WIFI_SETUP = f"""if ip link show wlan0 2>/dev/null | grep -q wlan0; then
   ip link set wlan0 up 2>/dev/null || true
@@ -206,9 +208,6 @@ _SU_TIMEOUT = 120.0
 _PROBE_TIMEOUT = 3.0
 """Kickoff timeout."""
 _KICKOFF_TIMEOUT = 5.0
-"""Root command timeout."""
-_ROOT_COMMAND_TIMEOUT = 30.0
-
 """How long the shell waited for a guest link change and for a settings write."""
 _GRACE_SECONDS = 3.0
 """Settle seconds."""
@@ -389,7 +388,7 @@ def _su_getprop(guest: android.Android, name: str) -> str:
     return output.replace("\r", "").replace("\n", "") if status == 0 else ""
 
 
-def _run_root(guest: android.Android, command: str, *, timeout: float) -> bool:
+def _run_root(guest: android.Android, command: str) -> bool:
     """Run a root command, reconnecting across a dropped guest link.
 
     The command is quoted for the guest shell as the shell's ``printf '%q'`` was,
@@ -443,7 +442,7 @@ def _diagnostics(guest: android.Android) -> None:
         "/vendor_dlkm -name 'virt_wifi*.ko' 2>/dev/null; zcat /proc/config.gz "
         "2>/dev/null | grep -E 'CONFIG_VIRT_WIFI|CONFIG_CFG80211' || :; ip link show"
     )
-    if not _run_root(guest, command, timeout=_ROOT_COMMAND_TIMEOUT):
+    if not _run_root(guest, command):
         console.warn(
             "could not collect fake Wi-Fi diagnostics (is Magisk su available?)"
         )
@@ -651,7 +650,7 @@ def _install_adb_key_su(guest: android.Android, serial: str, pubkey: Path) -> No
         "chcon u:object_r:adb_keys_file:s0 /data/misc/adb/adb_keys && "
         f"rm -f {_ADB_KEY_REMOTE} && setprop ctl.restart adbd"
     )
-    if not _run_root(guest, command, timeout=_ROOT_COMMAND_TIMEOUT):
+    if not _run_root(guest, command):
         raise console.VmError("failed to install the host ADB key through Magisk su")
 
 
@@ -869,16 +868,12 @@ def _root(guest: android.Android) -> None:
         "settings put global development_settings_enabled 1 && "
         "settings put global adb_enabled 1"
     )
-    if not _run_root(guest, settings, timeout=_ROOT_COMMAND_TIMEOUT):
+    if not _run_root(guest, settings):
         raise console.VmError(
             "failed to enable Developer options and USB debugging via settings"
         )
     guest.poll(_SETTLE_SECONDS)
-    if not _run_root(
-        guest,
-        f"resetprop persist.sys.root_access {_ROOT_ACCESS}",
-        timeout=_ROOT_COMMAND_TIMEOUT,
-    ):
+    if not _run_root(guest, f"resetprop persist.sys.root_access {_ROOT_ACCESS}"):
         raise console.VmError("failed to apply persist.sys.root_access on guest")
     _persist_root_props(guest)
     _verify_root_props(guest)
@@ -896,7 +891,7 @@ def _restore_debuggable(guest: android.Android) -> None:
     if _su_getprop(guest, "ro.debuggable") != "1":
         return
     console.say("repairing ro.debuggable (was 1; restoring 0 for user build)...")
-    if not _run_root(guest, "resetprop ro.debuggable 0", timeout=_ROOT_COMMAND_TIMEOUT):
+    if not _run_root(guest, "resetprop ro.debuggable 0"):
         raise console.VmError("failed to restore ro.debuggable to 0")
 
 
@@ -907,7 +902,7 @@ def _persist_root_props(guest: android.Android) -> None:
         f"printf '%s' {shlex.quote(script)} > {_ROOT_PROPS_SERVICE} && "
         f"chmod 755 {_ROOT_PROPS_SERVICE}"
     )
-    if not _run_root(guest, command, timeout=_ROOT_COMMAND_TIMEOUT):
+    if not _run_root(guest, command):
         raise console.VmError(
             f"failed to persist root props boot script at {_ROOT_PROPS_SERVICE}"
         )
@@ -961,9 +956,7 @@ def _fake_wifi(guest: android.Android) -> None:
         console.say(
             f"loading virt_wifi and creating wlan0 on {serial} (ADB will reconnect)..."
         )
-        if not _run_root(
-            guest, _async_guest_command(_FAKE_WIFI_SETUP), timeout=_KICKOFF_TIMEOUT
-        ):
+        if not _run_root(guest, _async_guest_command(_FAKE_WIFI_SETUP)):
             _diagnostics(guest)
             raise console.VmError("failed to start fake Wi-Fi setup on guest")
         if not _wait_virt_wifi(guest, timeout=_VIRT_WIFI_TIMEOUT):
@@ -976,7 +969,7 @@ def _fake_wifi(guest: android.Android) -> None:
         f"printf '%s' {shlex.quote(_FAKE_WIFI_BOOT_SCRIPT)} > {_FAKE_WIFI_SERVICE} && "
         f"chmod 755 {_FAKE_WIFI_SERVICE}"
     )
-    if _run_root(guest, persist, timeout=_ROOT_COMMAND_TIMEOUT):
+    if _run_root(guest, persist):
         console.say(f"persisted fake Wi-Fi startup at {_FAKE_WIFI_SERVICE}")
     else:
         console.warn(
@@ -993,11 +986,9 @@ def _fake_wifi_revert(guest: android.Android) -> None:
     _require_su(guest)
     console.say(f"reverting fake Wi-Fi on {serial}...")
     had_wlan0 = _su_link(guest, "wlan0")
-    _run_root(guest, f"rm -f {_FAKE_WIFI_SERVICE}", timeout=_KICKOFF_TIMEOUT)
+    _run_root(guest, f"rm -f {_FAKE_WIFI_SERVICE}")
     if had_wlan0:
-        _run_root(
-            guest, _async_guest_command(_FAKE_WIFI_REVERT), timeout=_KICKOFF_TIMEOUT
-        )
+        _run_root(guest, _async_guest_command(_FAKE_WIFI_REVERT))
         if not _wait_root(guest, timeout=_ADB_RECOVER_TIMEOUT):
             console.warn(
                 f"ADB did not recover within {_ADB_RECOVER_TIMEOUT:g}s after revert; if "

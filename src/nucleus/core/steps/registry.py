@@ -1,7 +1,7 @@
 """The step and outcome records, the registry, and the tokens a run shares.
 
 A command owns one registry, so two commands whose step numbers overlap never
-see each other's steps: ``nucleus check`` registers its eleven and
+see each other's steps: ``nucleus check`` registers its thirteen and
 ``nucleus test`` its four, and each reads only its own table. The record carries
 every field a command may declare, and a command reads only the fields it
 declares, which is why ``check`` leaves ``id`` empty while ``test`` names every

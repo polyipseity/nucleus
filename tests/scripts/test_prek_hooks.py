@@ -1,12 +1,12 @@
-"""The pre-push hook runs the ported command and keeps the caller's Nix settings.
+"""The pre-push hook runs the check and test commands and keeps the caller's Nix settings.
 
 ``scripts/prek-hooks.py`` is the entry point ``prek.toml`` fires for the
-repository's own check and test hooks, so both halves run on every push of a
-green tree. The Windows half used to hand the suite to ``scripts/test.ps1``,
-which no longer exists, and the POSIX half replaced ``NIX_CONFIG`` outright,
-dropping whatever the caller set. A host whose store sits below its own
-``min-free`` threshold lost the ``min-free = 0`` that lets work through, and the
-hook's ``nix run`` then waited on a collector loop that cannot terminate.
+repository's own check and test hooks. It runs ``nucleus check`` through the app
+shim's dispatch body and runs the test suite through ``nix run ./src#nucleus --
+test`` on POSIX or ``nucleus_test`` directly on Windows. Its Nix configuration
+merges the caller's ``NIX_CONFIG`` with the features the hook's ``nix run``
+needs and ``min-free = 0``, so a store below its own threshold never leaves the
+hook's ``nix run`` waiting on a collector loop.
 """
 
 import importlib.util
@@ -28,7 +28,7 @@ __all__ = ()
 """The hook script under test, whose path cannot be imported by module name."""
 _HOOK_PATH = Path(__file__).resolve().parents[2] / "scripts" / "prek-hooks.py"
 
-"""The hook configuration the ported commands now own."""
+"""The prek configuration declaring the repository hook ids."""
 _PREK_CONFIG = Path(__file__).resolve().parents[2] / "prek.toml"
 
 """The features the hook's own ``nix run`` needs, as it has to write them."""
@@ -68,8 +68,8 @@ def _hook_ids() -> tuple[str, ...]:
     return tuple(ids)
 
 
-def test_the_removed_python_hooks_are_absent_from_prek() -> None:
-    """ruff-check, ty-check, and test-pytest moved into the ported commands."""
+def test_the_python_check_hooks_are_absent_from_prek() -> None:
+    """The check and test commands own ruff, ty, and pytest, not prek hooks."""
     ids = _hook_ids()
 
     assert "ruff-check" not in ids
@@ -79,7 +79,7 @@ def test_the_removed_python_hooks_are_absent_from_prek() -> None:
 
 
 def test_the_check_registry_owns_the_ruff_and_ty_steps() -> None:
-    """Steps 04 and 06 replace the removed ruff-check and ty-check hooks."""
+    """Steps 04 and 06 register the ruff and ty checks."""
     names = {step.number: step.name for step in registered_check_steps()}
 
     assert names[4] == "Python lint (ruff)"
@@ -87,7 +87,7 @@ def test_the_check_registry_owns_the_ruff_and_ty_steps() -> None:
 
 
 def test_the_test_registry_owns_the_pytest_step() -> None:
-    """Step 03 registers the pytest id the removed test-pytest hook ran."""
+    """Step 03 registers the pytest id."""
     steps = {step.id: step for step in registered_test_steps()}
 
     assert "pytest" in steps
@@ -112,8 +112,7 @@ def captured(
     """Record every command the hook runs and the environment it hands over.
 
     The run itself is faked, so no test here needs Nix or Windows: the property
-    under test is the command and the environment the hook builds, which is the
-    half that broke.
+    under test is the command and the environment the hook builds.
     """
     runs: list[tuple[Sequence[str], Mapping[str, str] | None]] = []
 
@@ -181,7 +180,7 @@ def test_posix_test_hook_hands_nix_the_merged_config(
     assert env["NIX_CONFIG"] == f"min-free = 0\nmax-free = 0\n{_REQUIRED_CONFIG}"
 
 
-def test_windows_test_hook_dispatches_the_ported_command(
+def test_windows_test_hook_dispatches_through_python(
     hook: ModuleType,
     captured: list[tuple[Sequence[str], Mapping[str, str] | None]],
     monkeypatch: pytest.MonkeyPatch,

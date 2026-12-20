@@ -34,7 +34,7 @@ let
       ;
   };
 
-  # AI agent session detection names, shared with pwsh.nix and Sync-ShellProfile.ps1.
+  # AI agent session detection names, shared with pwsh.nix and profile.ps1.in.
   agentEnv = import ./agent-env-vars.nix;
 
   mergedSessionVariables = envVarsHelpers.allVars;
