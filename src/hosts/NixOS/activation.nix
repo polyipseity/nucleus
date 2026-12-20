@@ -198,7 +198,7 @@ in
     wantedBy = [ "timers.target" ];
   };
 
-  # Weekly full gc.sh as root, with the user steps via sudo -u.
+  # Weekly full nucleus gc service as root, with the user steps rerun via sudo -u.
   systemd.services."nucleus-gc-weekly" = {
     description = "Weekly garbage collection (VM, build, cache artifacts)";
     serviceConfig = {

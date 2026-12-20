@@ -1,5 +1,6 @@
-# MacBook/vms.nix - UTM config.plist templates for each VM in VMs.json. vm.sh
-# copies them into the UTM bundle, so no PlistBuddy at provisioning time.
+# MacBook/vms.nix - UTM config.plist templates for each VM in VMs.json.
+# nucleus vm copies them into the UTM bundle at setup and sync, so no
+# PlistBuddy at provisioning time.
 # UUIDs derive from the VM id via SHA-256 (vm-identity.nix), so a rebuild
 # reproduces the same UTM identity.
 # Source: https://github.com/utmapp/UTM/blob/main/Configuration/UTMQemuConfiguration.swift
@@ -45,9 +46,9 @@ let
   # (BIOS) on x86_64.
   qemuUefiBoot = vm: vm.type != "Windows" && vmArch vm == "aarch64";
 
-  # ImageNames are guest-agnostic disk names; vm.sh resolves the payloads they
-  # hard-link to from the manifest Android group (userdata overlay under data/,
-  # read-only GSI under src/Android/).
+  # ImageNames are guest-agnostic disk names; nucleus vm resolves the payloads
+  # they hard-link to from the manifest Android group (userdata overlay under
+  # data/, read-only GSI under src/Android/).
   androidDrives =
     vm:
     if vm.type != "Android" then

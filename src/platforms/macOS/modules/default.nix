@@ -210,7 +210,7 @@ lib.mkIf pkgs.stdenv.hostPlatform.isDarwin {
     # pointing into the repository tree. Resolves the repo root at activation
     # time so the link survives repo relocations and rebuilds without stale
     # store paths.
-    # check-suppress:config-method: method 1 (writable symlink) -- linearmouse/linearmouse.json deployed via linearmouse-config.sh
+    # check-suppress:config-method: method 1 (writable symlink) -- linearmouse/linearmouse.json is symlinked by the macosConfigureLinearmouse step (nucleus_macos.linearmouse)
     macosConfigureLinearmouse = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
       ${macosStep "linearmouse" [ (lib.escapeShellArg linearmouseConfigFile) ]}
     '';

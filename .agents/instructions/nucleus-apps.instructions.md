@@ -14,7 +14,7 @@ Windows: `src/nucleus_windows/app_shim.py` converges the one managed `nucleus.cm
 
 Completions: `src/nucleus_check/completions/generate.py` reads `src/modules/completions/nucleus-cli-spec.json` and writes the zsh completion files and the PowerShell flag inventory in `src/scripts/shell/profile.ps1.in`. Regenerate every committed completion artifact after a command-surface change and never hand-edit generated files; step 10 and the flake checks fail on drift.
 
-Approved runtime shell/PowerShell exceptions: `scripts/bootstrap.sh`, `scripts/bootstrap.ps1`, `src/scripts/lib/python-handover.ps1`, `src/scripts/lib/bash-guard.sh`, `src/scripts/lib/pwsh-guard.ps1`, `src/scripts/safe-delete-shim.sh`, and the four PSSA `.psd1` data files. These files stay outside the Python packages; every command runs through `nucleus`.
+Approved shell/PowerShell exceptions: `scripts/bootstrap.sh`, `scripts/bootstrap.ps1`, `src/scripts/lib/python-handover.ps1`, `src/scripts/lib/bash-guard.sh`, `src/scripts/lib/pwsh-guard.ps1`, `src/scripts/safe-delete-shim.sh`, the four PSSA `.psd1` data files, the minimal startup shims (`src/scripts/shell/init.zsh`, `src/scripts/shell/profile.ps1.in`), and the minimal direnv hook (`src/users/default/direnv/direnvrc`). These files stay outside the Python packages; every command runs through `nucleus`.
 
 ## Agent host shell
 

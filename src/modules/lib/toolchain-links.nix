@@ -1,15 +1,15 @@
 # modules/lib/toolchain-links.nix: Stable SYSTEM-root symlinks for every
 # toolchain path the env catalog exports.
 #
-# WHY this exists: the env catalog used to export raw /nix/store paths (CC,
-# DEVELOPER_DIR, SDKROOT, and friends). A rebuild re-keys those derivations and
-# `nix-collect-garbage` frees the old ones, so every long-lived shell, tmux pane,
-# and GUI process that inherited the old value points at a path that no longer
-# exists. The exported value instead names a stable symlink under the host
-# SYSTEM root (`<root>/toolchains/<name>`) that activation repoints each apply,
-# so GC can never invalidate an exported value. The derivations are interpolated
-# by the activation module, which keeps them in the system closure for as long
-# as the links point at them.
+# WHY stable symlinks: raw /nix/store paths (CC, DEVELOPER_DIR, SDKROOT, and
+# friends) are re-keyed by a rebuild, and `nix-collect-garbage` frees the old
+# derivations, so every long-lived shell, tmux pane, and GUI process that
+# inherited an old value points at a path that no longer exists. The exported
+# value names a stable symlink under the host SYSTEM root
+# (`<root>/toolchains/<name>`) that activation repoints each apply, so GC can
+# never invalidate an exported value. The derivations are interpolated by the
+# activation module, which keeps them in the system closure for as long as the
+# links point at them.
 #
 # Pure function, not a module: call with `lib` + `pkgs`.
 { lib, pkgs }:

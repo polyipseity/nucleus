@@ -1,7 +1,7 @@
 ---
 description: "Use when adding, updating, or reviewing package installations across hosts (nixpkgs, WinGet, Scoop, cargo-binstall, bun). Enforces user-level-only for all tools and libraries, blocking system-wide installations, and documents shell-level enforcement for system-install-only build tools."
 name: "Package Installation Scope"
-applyTo: "src/**/*.nix, src/**/*.ps1, src/hosts/Windows/**/*.yml, scripts/**, src/scripts/**"
+applyTo: "src/**/*.nix, src/**/*.ps1, src/**/*.py, src/hosts/Windows/**/*.yml, scripts/**, src/scripts/**"
 ---
 
 # Package installation scope
@@ -65,5 +65,5 @@ Dropping a tap-qualified Homebrew formula leaves its tap to outlive it: nix-home
 | `pip install --system` | `uv tool install` or devShell |
 | `npm install -g` / `npx` (unmanaged) | `bun install -g` / `bun x` |
 | Installing to `/usr/local/bin` | User-level tool dirs |
-| `cargo install` in setup.sh | devShell or `cargo-binstall` |
+| `cargo install` in provisioning code | devShell or `cargo-binstall` |
 | `Install-Module -Scope Machine` | `-Scope CurrentUser` |

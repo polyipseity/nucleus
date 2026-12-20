@@ -90,7 +90,7 @@
         <array/>
         <!-- QEMU GA was removed: UTM's app sandbox denies QEMU from binding unix
              sockets in /tmp (EPERM on boot), and UTM's own bundles omit it. On
-             macOS, vm.sh reaches guests via SSH (manifest portForwards) instead. -->
+             macOS, guests are reached over SSH through the manifest portForwards instead. -->
         <key>BalloonDevice</key>
         <false/>
         <key>DebugLog</key>

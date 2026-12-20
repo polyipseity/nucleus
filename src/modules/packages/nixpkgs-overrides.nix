@@ -17,18 +17,20 @@
   overlay = _final: prev: {
     # TEMPORARY: pull claude-code from nixpkgs-next while the main pin is behind.
     # REMOVE WHEN: the pinned nixpkgs provides a usable claude-code for all hosts.
-    # WHY: Claude Code must be provisioned on macOS, NixOS, and Windows in this slice.
+    # WHY: Claude Code must be provisioned on macOS, NixOS, and Windows, and the
+    # pinned nixpkgs claude-code is behind.
     claude-code = nixpkgsNext.legacyPackages.${prev.stdenv.hostPlatform.system}.claude-code;
 
     # TEMPORARY: pull opencode from nixpkgs-next while the main pin resolves v1.
     # REMOVE WHEN: the pinned nixpkgs provides opencode >= 2.
-    # WHY: OpenCode v2 is required for the harness and plugin contract migration.
+    # WHY: OpenCode v2 (plugin contract 2.3.0) is required by the harness notify
+    # and prompt-tools plugins.
     opencode = nixpkgsNext.legacyPackages.${prev.stdenv.hostPlatform.system}.opencode;
 
     # TEMPORARY: pull pi-coding-agent from nixpkgs-next for the 1.5.2 bump.
     # REMOVE WHEN: the pinned nixpkgs provides pi-coding-agent >= 1.5.2.
-    # WHY: the slice requires pi 1.5.2 before plugin bumps; the pinned nixpkgs
-    # lags behind and nixpkgs-next (nixos-unstable, d5cc6833999746cffdfe0598f7bc801a57b887a9)
+    # WHY: POSIX and Windows both provision pi 1.5.2; the pinned nixpkgs lags
+    # behind and nixpkgs-next (nixos-unstable, d5cc6833999746cffdfe0598f7bc801a57b887a9)
     # carries 1.5.2.
     pi-coding-agent = nixpkgsNext.legacyPackages.${prev.stdenv.hostPlatform.system}.pi-coding-agent;
 

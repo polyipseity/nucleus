@@ -2,11 +2,8 @@
 
 ``nucleus_svc`` dispatches macOS to launchd and NixOS to systemd, and uses this
 module for Windows services, scheduled tasks, and logon carriers through the
-same supervisor surface as the other hosts.
-
-Nothing here has run on a Windows machine. The unit tests cover the probe
-commands, their argument shapes, and their failure classification; a Windows CI
-run is what turns that into proof.
+same supervisor surface as the other hosts. The unit tests cover the probe
+commands, their argument shapes, and their failure classification.
 """
 
 import re
@@ -37,9 +34,9 @@ _RUN_KEY = "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run"
 
 """The error text that means the carrier or service is genuinely absent.
 
-WHY anchored: ``svc.ps1`` matched these against the whole message because a read
-failure (access denied, a transient SCM error) must not be reported as a
-confident not-found. Only a clear absence is definitive.
+WHY whole-output search: a read failure (access denied, a transient SCM error)
+must not be reported as a confident not-found, so ``_failure`` searches
+``_NOT_FOUND`` across the whole output and only a clear absence is definitive.
 """
 _NOT_FOUND = re.compile(
     r"(?i)cannot find|not found|does not exist|NoServiceFoundForGivenName|No MSFT_ScheduledTask"

@@ -43,7 +43,7 @@ Nautilus launchers use `pkgs.writeNucleusShellApplication` with a default `nucle
 
 ## Script conventions
 
-The remaining shell payload is limited to the approved runtime exceptions (`scripts/bootstrap.sh`, `src/scripts/lib/bash-guard.sh`, `src/scripts/safe-delete-shim.sh`). Start with `set -euo pipefail` except where failure is the point. Hard-error on required-op failure (`die`/`error` then `exit 1`, PowerShell `Write-Error` then `throw`); `warn` and continue is banned for required work (`output-handling.instructions.md`). Always define `SCRIPT_DIR`; never reference `$REPO_ROOT`, `${repoRoot}`, or a hardcoded path at runtime. Prefix variables per script. No `main()`; scripts run top to bottom.
+The approved shell payload inventory is in `.agents/instructions/nucleus-apps.instructions.md`. Start with `set -euo pipefail` except where failure is the point. Hard-error on required-op failure (`die`/`error` then `exit 1`, PowerShell `Write-Error` then `throw`); `warn` and continue is banned for required work (`output-handling.instructions.md`). Always define `SCRIPT_DIR`; never reference `$REPO_ROOT`, `${repoRoot}`, or a hardcoded path at runtime. Prefix variables per script. No `main()`; scripts run top to bottom.
 
 ## Prohibited patterns
 

@@ -16,8 +16,8 @@ let
   currentNucleusAppBundles = [ ];
 in
 {
-  # home.file for manual.md is now in automator-workflows.nix (where the
-  # consuming workflow lives).
+  # manual.md is deployed via home.file in automator-workflows/default.nix, where
+  # the consuming workflow lives.
 
   # WHY: after macosDeployAutomatorWorkflows, not just linkGeneration.
   #   That step rewrites the whole NSServicesStatus dictionary, because

@@ -1205,7 +1205,7 @@ function Get-NucleusAiProfileCompletionItemList {
 }
 
 $nucleusVmCommands = @('setup', 'sync', 'build-system', 'list', 'status', 'start', 'stop', 'upgrade', 'reset', 'android-config', 'inject', 'resize', 'gc', 'pack', 'unpack')
-# Setup accepts the vm.sh global flag set minus android-config-only flags.
+# nucleus vm setup accepts the vm global flag set minus android-config-only flags.
 # WHY: derived from the generated inventory so it can never go stale.
 $nucleusVmSetupFlags = $nucleusVmFlags | Where-Object {
   $_ -notin @('--gapps', '--adb-keys', '--magisk', '--root', '--fake-wifi', '--fake-wifi-revert')

@@ -8,7 +8,8 @@ that are missing or off their lockfile pin.
 
 Versions come from the ``pi`` section of ``src/lockfiles/lockfile.json`` and the
 desired list from ``src/modules/packages/desired.json`` under ``pi -> <host>``,
-the same file ``install-pi-packages.sh`` consumes. An install spec is spelled
+the same desired list the POSIX ``nucleus packages install-pi-packages`` step
+installs. An install spec is spelled
 ``npm:<name>@<version>`` because pi's source parser rejects a bare
 ``name@version``.
 
