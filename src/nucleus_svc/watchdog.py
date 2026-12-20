@@ -1,8 +1,8 @@
-"""The Windows service watchdog: one rule table, applied every tick.
+"""The service watchdog: one rule table, applied every tick.
 
-``src/scripts/services/service-watchdog.sh`` runs this on NixOS, and the
-PowerShell twin ran it on Windows. The rules, their order, and the health-record
-fields are shared policy, so this module states them once for Windows.
+The rules, their order, and the health-record fields are shared policy, so
+this module states them once for every host. Host-specific supervisor adapters
+supply the enabled, liveness, generation, start, stop, and repair operations.
 
 The rule order is load-bearing, not illustrative. Rule 2 must precede Rule 4,
 because a block is never auto-cleared and only a reboot or an explicit
@@ -15,9 +15,6 @@ because a block is never auto-cleared and only a reboot or an explicit
 5. live and broken (exit 78, EX_CONFIG): repair in place
 6. live but failing its liveness probe: repair in place
 4. not live and not blocked: start, the only revival path
-
-Nothing here has run on a Windows machine. The supervisor adapters it calls were
-ported from the same PowerShell and carry the same caveat.
 """
 
 import os
@@ -30,14 +27,9 @@ from functools import partial
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import jsonio, process
-from nucleus_svc import health_records, supervisors
-from nucleus_windows import (
-    log_management,
-    service_instance,
-    supervisor_schtask,
-    supervisor_scm,
-)
+from nucleus.core import jsonio, platform_, process
+from nucleus_svc import health_records, service_instance, supervisors
+from nucleus_windows import log_management, supervisor_schtask, supervisor_scm
 
 """Public API of this module."""
 __all__ = (
@@ -51,7 +43,7 @@ __all__ = (
     "test_instance",
 )
 
-"""The seconds between iterations, matching the POSIX twin."""
+"""The seconds between watchdog iterations."""
 TICK_SECONDS = 300
 
 """The wall-clock bound a repair may take before it is abandoned."""
@@ -63,24 +55,23 @@ EX_CONFIG = 78
 """The command name every line carries."""
 _COMMAND = "service-watchdog"
 
-"""The host whose entries this module reads."""
+"""The environment variable that overrides the services registry path."""
+_SERVICES_JSON_ENV = "NUCLEUS_SERVICES_JSON"
 
 
 def _host() -> str:
     """Return the ``services.json`` host section this process should read.
 
-    ``NUCLEUS_HOST`` wins so a NixOS guest, a macOS checkout, and a Windows host
-    all resolve their own section from the same registry; otherwise the platform
-    picks. A platform with no mapping raises rather than reading Windows entries
-    on a host that cannot run them.
+    ``NUCLEUS_HOST`` wins so any host resolves its own section from the same
+    registry; otherwise the platform picks. An unsupported platform raises
+    rather than reading entries for a host that cannot run them.
     """
-    override = os.environ.get("NUCLEUS_HOST", "").strip()
-    if override:
-        return override
-    mapped = _HOST_BY_PLATFORM.get(sys.platform)
-    if mapped is None:
-        raise WatchdogError(f"no registry host for platform {sys.platform!r}")
-    return mapped
+    try:
+        return platform_.host_name()
+    except ValueError as error:
+        raise WatchdogError(
+            f"no registry host for platform {sys.platform!r}"
+        ) from error
 
 
 """The status that means the bound elapsed before the repair finished."""
@@ -114,9 +105,6 @@ class _Supervisor:
     repair: Callable[[str], None]
 
 
-"""The registry section the watchdog reads on each host."""
-_HOST_BY_PLATFORM = {"darwin": "MacBook", "linux": "NixOS", "win32": "Windows"}
-
 """The adapter per ``services.json`` host type."""
 _ADAPTERS = {
     "windows-native": _Supervisor(
@@ -149,9 +137,10 @@ def managed_services(
 ) -> tuple[tuple[str, Mapping[str, jsonio.JSON], Mapping[str, jsonio.JSON]], ...]:
     """Return ``(key, service, host entry)`` for every watchdog-managed entry.
 
-    Registry-level blocks (``$schema``, ``$logging``), entries with no Windows
-    host, omitted entries, and socket-activated ones are excluded. A
-    prefix-match entry is kept, and expanded per instance during the iteration.
+    Registry-level blocks (``$schema``, ``$logging``), entries with no host
+    section for the resolved host, omitted entries, and socket-activated ones
+    are excluded. A prefix-match entry is kept, and expanded per instance during
+    the iteration.
     """
     kept: list[tuple[str, Mapping[str, jsonio.JSON], Mapping[str, jsonio.JSON]]] = []
     for key, value in document.items():
@@ -364,8 +353,7 @@ def _bounded_repair(adapter: _Supervisor, target: str) -> int:
 
     WHY a thread and not a signal: the repair shells out to the SCM and task
     scheduler cmdlets, which take no timeout of their own, so the bound has to be
-    enforced around the call. The worker is abandoned rather than killed, which
-    matches the PowerShell job this replaces.
+    enforced around the call. The worker is abandoned rather than killed.
     """
     outcome: list[int] = []
 
@@ -457,7 +445,10 @@ def _require(verb: Callable[[str], bool], name: str, target: str) -> None:
 
 
 def _services_path() -> Path:
-    """Return the services registry path under the repository root."""
+    """Return the services registry path, preferring ``NUCLEUS_SERVICES_JSON``."""
+    override = os.environ.get(_SERVICES_JSON_ENV)
+    if bool(override):
+        return Path(override)
     return log_management.repo_root() / "src" / "modules" / "services.json"
 
 

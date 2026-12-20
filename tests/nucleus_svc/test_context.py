@@ -44,3 +44,23 @@ def test_the_windows_log_root_expands_its_percent_variables(
     # WHY the separator stays literal: the template is the Windows one, and a
     # POSIX host keeps each backslash as one component name.
     assert str(context.log_dir()) == f"{local}\\nucleus\\log"
+
+
+def test_services_json_honors_the_override(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """NUCLEUS_SERVICES_JSON replaces the checkout registry path."""
+    registry = tmp_path / "services.json"
+    monkeypatch.setenv("NUCLEUS_SERVICES_JSON", str(registry))
+
+    assert context.services_json() == registry
+
+
+def test_services_json_falls_back_to_the_checkout(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Without an override the registry sits under the repository root."""
+    monkeypatch.delenv("NUCLEUS_SERVICES_JSON", raising=False)
+    monkeypatch.setattr(context, "repository_root", lambda: tmp_path)
+
+    assert context.services_json() == tmp_path / "src" / "modules" / "services.json"

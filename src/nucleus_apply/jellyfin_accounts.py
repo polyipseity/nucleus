@@ -40,7 +40,7 @@ __all__ = (
 """The command name every line reports under."""
 _COMMAND = "jellyfin"
 
-"""The client identity the Windows host reports unless a caller names another."""
+"""The default client identity unless a caller names another."""
 _AUTHORIZATION = (
     'MediaBrowser Client="nucleus apply", DeviceId="windows-apply", '
     'Device="Windows", Version="1.0.0"'

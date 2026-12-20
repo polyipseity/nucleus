@@ -81,7 +81,7 @@ def run(argv: Sequence[str]) -> int:
 
 def admin_address() -> str:
     """Return the admin ``host:port`` the Caddy service declares."""
-    services = context.repository_root() / "src" / "modules" / "services.json"
+    services = context.services_json()
     try:
         parsed = jsonio.read(services)
     except OSError, ValueError:

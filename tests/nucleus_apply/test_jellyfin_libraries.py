@@ -11,7 +11,7 @@ from typing import Self, cast
 import pytest
 
 from nucleus.core.jsonio import JSON
-from nucleus_windows import jellyfin_accounts, jellyfin_libraries
+from nucleus_apply import jellyfin_accounts, jellyfin_libraries
 
 """Public API of this module."""
 __all__: tuple[str, ...] = ()

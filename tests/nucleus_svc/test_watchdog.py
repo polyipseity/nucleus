@@ -1,16 +1,16 @@
-"""The Windows watchdog's rule table, applied to scripted health records.
+"""The watchdog's rule table, applied to scripted health records.
 
-The rules and their order are shared policy with the POSIX watchdog, so these
-assert the order rather than each rule in isolation: a block must win over a
-revival, and a not-loaded record must not be started.
+The rules and their order are shared policy across hosts, so these assert the
+order rather than each rule in isolation: a block must win over a revival, and
+a not-loaded record must not be started.
 """
 
+import sys
 from pathlib import Path
 
 import pytest
 
-from nucleus_svc import health_records
-from nucleus_windows import watchdog
+from nucleus_svc import health_records, watchdog
 
 """Public API of this test module."""
 __all__: tuple[str, ...] = ()
@@ -317,3 +317,71 @@ def test_prefix_entry_expands_every_instance(store: Path) -> None:
         ("drive-b", "drive-b", True),
         ("drive-c", "drive-c", False),
     )
+
+
+def test_the_host_override_selects_the_registry_section(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The explicit host chooses which services section is managed."""
+    monkeypatch.setenv("NUCLEUS_HOST", "NixOS")
+    document = {
+        "kept": {
+            "hosts": {
+                "NixOS": {"type": "nixos-systemctl", "service": "x"},
+                "Windows": {"type": "windows-native", "service": "x"},
+            }
+        }
+    }
+
+    kept = watchdog.managed_services(document)
+
+    assert [key for key, _, _ in kept] == ["kept"]
+    assert kept[0][2]["type"] == "nixos-systemctl"
+
+
+def test_a_padded_host_override_selects_the_registry_section(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Surrounding whitespace around the explicit host is ignored."""
+    monkeypatch.setenv("NUCLEUS_HOST", " NixOS ")
+    document = {
+        "kept": {
+            "hosts": {
+                "NixOS": {"type": "nixos-systemctl", "service": "x"},
+            }
+        }
+    }
+
+    kept = watchdog.managed_services(document)
+
+    assert [key for key, _, _ in kept] == ["kept"]
+
+
+def test_an_unsupported_platform_without_an_override_is_an_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A platform with no registry host raises instead of reading another host."""
+    monkeypatch.delenv("NUCLEUS_HOST", raising=False)
+    monkeypatch.setattr(sys, "platform", "plan9")
+    with pytest.raises(watchdog.WatchdogError, match="no registry host for platform"):
+        watchdog._host()
+
+
+def test_the_services_path_override_wins(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """NUCLEUS_SERVICES_JSON replaces the checkout registry path."""
+    registry = tmp_path / "services.json"
+    monkeypatch.setenv("NUCLEUS_SERVICES_JSON", str(registry))
+
+    assert watchdog._services_path() == registry
+
+
+def test_the_services_path_falls_back_to_the_checkout(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Without an override the registry sits under the repository root."""
+    monkeypatch.delenv("NUCLEUS_SERVICES_JSON", raising=False)
+    monkeypatch.setattr(watchdog.log_management, "repo_root", lambda: tmp_path)
+
+    assert watchdog._services_path() == tmp_path / "src" / "modules" / "services.json"

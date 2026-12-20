@@ -1,6 +1,6 @@
 """The POSIX supervisor backends, one per host manager.
 
-Each backend answers the questions :class:`nucleus_windows.watchdog._Supervisor`
+Each backend answers the questions :class:`nucleus_svc.watchdog._Supervisor`
 already declares, so one rule table drives macOS, NixOS, and Windows. launchd and
 systemd differ in how they address a job, so each backend binds its target in a
 small frozen record and the seven callables take only the unit id, which is what
@@ -89,7 +89,7 @@ class Supervisor:
 def adapter(entry: Mapping[str, jsonio.JSON]) -> Supervisor:
     """Return the backend that owns ``entry``, chosen by its service type.
 
-    The Windows service types have no backend here; :mod:`nucleus_windows.watchdog`
+    The Windows service types have no backend here; :mod:`nucleus_svc.watchdog`
     answers those. Raising rather than guessing keeps a mistyped host entry from
     silently resolving to the wrong manager.
     """

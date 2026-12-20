@@ -38,7 +38,7 @@ def _home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     home.mkdir()
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("USERPROFILE", str(home))
-    monkeypatch.delenv("NUCLEUS_HOST", raising=False)
+    monkeypatch.setenv("NUCLEUS_HOST", "Windows")
     monkeypatch.setenv("PATH", "/usr/bin")
     return home
 

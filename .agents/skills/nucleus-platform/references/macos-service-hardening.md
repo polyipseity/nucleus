@@ -1,7 +1,7 @@
 ---
 description: "Use when editing MacBook launchd daemons, Spotlight disable, SIP workarounds, or macOS service recovery."
 name: "macOS Service Hardening"
-applyTo: "src/hosts/MacBook/*.nix, src/hosts/MacBook/MANUAL.md, src/hosts/MacBook/services/**, src/platforms/macOS/modules/**/*.nix, src/nucleus_macos/**, src/nucleus_svc/**, src/nucleus_windows/watchdog.py"
+applyTo: "src/hosts/MacBook/*.nix, src/hosts/MacBook/MANUAL.md, src/hosts/MacBook/services/**, src/platforms/macOS/modules/**/*.nix, src/nucleus_macos/**, src/nucleus_svc/**"
 ---
 
 # macOS service hardening

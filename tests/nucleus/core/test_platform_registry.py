@@ -1,11 +1,12 @@
 """Pin how the shared registry answers host, platform, and flag questions."""
 
 import json
+import sys
 from pathlib import Path
 
 import pytest
 
-from nucleus_windows import platform_registry
+from nucleus.core import platform_registry
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -38,15 +39,45 @@ def test_the_override_wins_when_it_names_something() -> None:
     assert platform_registry.host_key({"NUCLEUS_HOST": "NixOS"}) == "NixOS"
 
 
+def test_a_padded_override_is_trimmed() -> None:
+    """Surrounding whitespace must not become part of the host name."""
+    assert platform_registry.host_key({"NUCLEUS_HOST": " NixOS "}) == "NixOS"
+
+
 @pytest.mark.parametrize("override", ["", "   "])
-def test_a_blank_override_falls_back(override: str) -> None:
+def test_a_blank_override_falls_back(
+    monkeypatch: pytest.MonkeyPatch, override: str
+) -> None:
     """A half-set variable must not rename the host."""
+    monkeypatch.setattr(sys, "platform", "win32")
     assert platform_registry.host_key({"NUCLEUS_HOST": override}) == "Windows"
 
 
-def test_an_absent_override_falls_back() -> None:
-    """With nothing set the host is Windows, as the PowerShell module answered."""
+def test_an_absent_override_falls_back(monkeypatch: pytest.MonkeyPatch) -> None:
+    """With nothing set the platform decides the registry host name."""
+    monkeypatch.setattr(sys, "platform", "win32")
     assert platform_registry.host_key({}) == "Windows"
+
+
+@pytest.mark.parametrize(
+    ("platform_value", "expected"),
+    [("darwin", "MacBook"), ("linux", "NixOS"), ("win32", "Windows")],
+)
+def test_the_platform_selects_the_registry_host(
+    monkeypatch: pytest.MonkeyPatch, platform_value: str, expected: str
+) -> None:
+    """Each supported platform falls back to its registry host name."""
+    monkeypatch.setattr(sys, "platform", platform_value)
+    assert platform_registry.host_key({}) == expected
+
+
+def test_an_unknown_platform_without_an_override_is_an_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A platform the registry does not name must not be guessed."""
+    monkeypatch.setattr(sys, "platform", "plan9")
+    with pytest.raises(ValueError, match="plan9"):
+        platform_registry.host_key({})
 
 
 def test_a_host_maps_to_its_platform(tmp_path: Path) -> None:

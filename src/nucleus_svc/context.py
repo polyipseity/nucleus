@@ -1,10 +1,8 @@
 """Where ``nucleus svc`` finds its host, its registry, its roots, and its boot.
 
 The resolvers here cover the host name, the recorded repository root, the log
-roots, and the boot identity. The log-root readers duplicate
-:mod:`nucleus_logs.context` for the same reason that module duplicates
-:mod:`nucleus_gc.context`: hoisting them into :mod:`nucleus.core` is a later
-slice.
+roots, and the boot identity. The log-root readers follow the same rules as
+:mod:`nucleus_logs.context`.
 """
 
 import os
@@ -35,6 +33,9 @@ __all__ = (
 
 """The environment variable that overrides the recorded host name."""
 _HOST_ENV = "NUCLEUS_HOST"
+
+"""The environment variable that overrides the services registry path."""
+_SERVICES_JSON_ENV = "NUCLEUS_SERVICES_JSON"
 
 """The environment variable that overrides the USER log root."""
 _LOG_ENV = "NUCLEUS_LOG_DIR"
@@ -70,7 +71,10 @@ def repository_root() -> Path:
 
 
 def services_json() -> Path:
-    """Return the canonical service registry path."""
+    """Return the services registry path, preferring ``NUCLEUS_SERVICES_JSON``."""
+    override = os.environ.get(_SERVICES_JSON_ENV)
+    if bool(override):
+        return Path(override)
     return repository_root() / "src" / "modules" / "services.json"
 
 

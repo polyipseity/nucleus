@@ -29,8 +29,9 @@ from nucleus.core import (
 from nucleus.core.jsonio import JSON
 from nucleus.dsc import apply as dsc_apply
 from nucleus.dsc import convert as dsc_convert
+from nucleus_apply import jellyfin_accounts, jellyfin_libraries, setup_misc
 from nucleus_integrations import autostart, menu_bar
-from nucleus_svc import health_records
+from nucleus_svc import health_records, watchdog
 from nucleus_windows import (
     app_configs,
     app_shim,
@@ -41,8 +42,6 @@ from nucleus_windows import (
     executable,
     git_ssh_config,
     hermes_config,
-    jellyfin_accounts,
-    jellyfin_libraries,
     language_list,
     libreoffice,
     link_declarations,
@@ -59,7 +58,6 @@ from nucleus_windows import (
     setup_camilla,
     setup_cargo_binstall,
     setup_harness_python,
-    setup_misc,
     setup_pi,
     setup_rustup,
     setup_scoop,
@@ -79,7 +77,6 @@ from nucleus_windows import (
     user_services,
     user_state,
     wallpapers,
-    watchdog,
 )
 from nucleus_windows.editors import (
     cursor_manifest,

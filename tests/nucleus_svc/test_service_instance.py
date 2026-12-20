@@ -1,4 +1,4 @@
-"""Pin prefix-match instance resolution ported from ``Get-NucleusServiceInstance.ps1``."""
+"""Pin prefix-match service instance resolution."""
 
 import json
 from collections.abc import Mapping, Sequence
@@ -8,7 +8,7 @@ import pytest
 
 from nucleus.core import process, users
 from nucleus.core.jsonio import JSON
-from nucleus_windows.service_instance import (
+from nucleus_svc.service_instance import (
     ServiceInstanceError,
     configured_instance_list,
     instance_host_entry,
@@ -143,7 +143,7 @@ def test_the_suffix_keeps_a_base_name_that_lacks_the_prefix() -> None:
 
 
 def test_the_suffix_of_a_path_separated_id_keeps_only_the_last_segment() -> None:
-    """Both separators split a segment, as the POSIX twin does."""
+    """Both separators split a segment."""
     assert (
         instance_suffix({}, "/run/user/1000/cloud-mount-iCloud") == "cloud-mount-iCloud"
     )
@@ -258,7 +258,7 @@ def test_an_omitted_host_entry_cannot_be_expanded() -> None:
 
 
 def test_an_empty_host_entry_has_no_prefix_and_no_type() -> None:
-    """An absent host entry keeps both answers the original gave for it."""
+    """An absent host entry reports the missing prefix and missing type."""
     with pytest.raises(ServiceInstanceError) as prefix_error:
         instance_id_prefix({})
     assert str(prefix_error.value) == (
@@ -372,7 +372,7 @@ def test_a_single_user_record_can_be_selected() -> None:
 
 
 def test_a_user_name_is_matched_case_insensitively() -> None:
-    """PowerShell's ``-eq`` ignored case, and a user name is not case-sensitive."""
+    """User names are matched without regard to case."""
     assert (
         configured_instance_list(
             _MOUNT_ENTRY, username="Test-User", repo_root=_FIXTURE_REPO
@@ -392,7 +392,7 @@ def test_an_unknown_user_declares_no_instance() -> None:
 
 
 def test_a_blank_user_name_reads_every_user() -> None:
-    """The original tested whitespace, so a blank name is no filter."""
+    """A whitespace-only name selects every user."""
     assert (
         configured_instance_list(_MOUNT_ENTRY, username="  ", repo_root=_FIXTURE_REPO)
         == _FIXTURE_MOUNTS

@@ -34,9 +34,12 @@ def _repo(tree: Tree) -> tuple[str, ...]:
         ("8GB", 8_000_000_000),
         ("8 GB", 8_000_000_000),
         ("1kB", 1_000),
-        ("1kiB", 1_024),
-        ("2MiB", 2_097_152),
+        ("1MB", 1_000_000),
+        ("1GB", 1_000_000_000),
         ("1TB", 1_000_000_000_000),
+        ("1kiB", 1_024),
+        ("1MiB", 1_048_576),
+        ("1GiB", 1_073_741_824),
         ("1TiB", 1_099_511_627_776),
     ],
 )
@@ -48,11 +51,29 @@ def test_size_grammar_accepts_every_suffix(
     assert capsys.readouterr().err == ""
 
 
-@pytest.mark.parametrize("text", ["8KB", "8", "8gb", "8  GB", "GB", "-1GB", "1KiB"])
+@pytest.mark.parametrize(
+    "text",
+    [
+        "",
+        "8KB",
+        "8",
+        "8gb",
+        "8  GB",
+        "8GB ",
+        " 8GB",
+        "GB",
+        "-1GB",
+        "1.5GB",
+        "1KiB",
+        "8Kb",
+        "8KIB",
+        "8XB",
+    ],
+)
 def test_size_grammar_rejects_every_malformed_spelling(
     text: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A malformed size abandons the run with the shell's message."""
+    """A malformed size abandons the run with the canonical message."""
     with pytest.raises(Exception, match="invalid size string"):
         sizes.parse_size(text)
     assert f"invalid size string '{text}'" in capsys.readouterr().err

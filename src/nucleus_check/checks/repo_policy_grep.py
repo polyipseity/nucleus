@@ -918,7 +918,7 @@ def _cloud_mount_invariants(context: StepContext, _paths: tuple[str, ...]) -> _S
 _HEALTH_LIBRARY = "src/nucleus_svc/health.py"
 
 """The watchdog rule table, the only consumer of the loop predicate."""
-_WATCHDOG = "src/nucleus_windows/watchdog.py"
+_WATCHDOG = "src/nucleus_svc/watchdog.py"
 
 """The POSIX supervisor backends, which must never grow a PowerShell probe."""
 _POSIX_SUPERVISORS = "src/nucleus_svc/supervisors.py"

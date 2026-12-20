@@ -16,7 +16,7 @@ from typing import cast
 from nucleus.core import output
 from nucleus.core.jsonio import JSON
 from nucleus.core.output import Level
-from nucleus_windows import jellyfin_accounts
+from nucleus_apply import jellyfin_accounts
 
 """Public API of this module."""
 __all__ = ("Library", "provision_libraries")

@@ -1,20 +1,20 @@
 """Host and platform keys read from the shared registry.
 
 ``host-platform-registry.json`` is the single source of truth for which host
-maps to which platform and which platform flags are set. The PowerShell module
-read it three different ways; this reads it once and answers both questions
-from the same parsed document.
+maps to which platform and which platform flags are set. This reads it once and
+answers both questions from the same parsed document.
 
 A host or platform the registry does not name is an error, because guessing one
 would silently apply another host's policy. A flags entry that is absent is
-``False``, matching the PowerShell comment that explains why: a missing flag is
-an answer, not a fault.
+``False``: a missing flag is an answer, not a fault.
 """
 
 import json
 from collections.abc import Mapping
 from pathlib import Path
 from typing import cast
+
+from nucleus.core import platform_
 
 """Public API of this module."""
 __all__ = ("RegistryError", "host_key", "platform_flag", "platform_for_host")
@@ -30,13 +30,10 @@ class RegistryError(LookupError):
 def host_key(environ: Mapping[str, str]) -> str:
     """Return the canonical host name, preferring the override.
 
-    An override that is present but blank is ignored, matching the PowerShell
-    whitespace test: a half-set environment variable must not rename the host.
+    An override that is present but blank is ignored: a half-set environment
+    variable must not rename the host.
     """
-    override = environ.get("NUCLEUS_HOST", "")
-    if override.strip():
-        return override
-    return "Windows"
+    return platform_.host_name(environ)
 
 
 def _object_of(value: object, source: str) -> JSONObject:

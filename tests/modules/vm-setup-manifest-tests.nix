@@ -71,8 +71,8 @@ let
   # Phase 2: VM sizes are suffixed strings (kB/MB/GB/TB and kiB/MiB/GiB/TiB)
   # ---------------------------------------------------------------------------
   # The Nix parser (src/modules/lib/size.nix) is the reference implementation;
-  # src/nucleus_windows/size.py and src/nucleus_vm/sizes.py must accept and
-  # reject exactly the same inputs.  Grammar parity is enforced textually by
+  # src/nucleus_vm/sizes.py must accept and reject exactly the same inputs.
+  # Grammar parity is enforced textually by
   # test_size_grammar_parity_across_implementations; functional
   # acceptance/rejection is pinned on the reference parser below.
   size = import ../../src/modules/lib/size.nix;
@@ -146,7 +146,6 @@ let
     " GB"
     "8MBK"
   ];
-  size_py_text = builtins.readFile ../../src/nucleus_windows/size.py;
   sizes_py_text = builtins.readFile ../../src/nucleus_vm/sizes.py;
   vms_schema_text = builtins.readFile ../../src/modules/vms/VMs.schema.json;
 
@@ -175,11 +174,10 @@ let
     assert'
       (
         builtins.all (p: lib.hasInfix p (builtins.readFile ../../src/modules/lib/size.nix)) sizePrefixes
-        && builtins.all (p: lib.hasInfix p size_py_text) sizePrefixes
         && builtins.all (p: lib.hasInfix p sizes_py_text) sizePrefixes
         && builtins.all (p: lib.hasInfix p vms_schema_text) sizePrefixes
       )
-      "size.nix, size.py, sizes.py and VMs.schema.json must all support the same canonical prefix set (kB MB GB TB kiB MiB GiB TiB)";
+      "size.nix, sizes.py and VMs.schema.json must all support the same canonical prefix set (kB MB GB TB kiB MiB GiB TiB)";
 
   # The schema must declare the identical suffixed-size pattern for ram,
   # diskSize and minImageSize (3 occurrences -> 4 splitString parts).

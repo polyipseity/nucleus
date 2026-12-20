@@ -89,7 +89,7 @@ def _home(
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("USERPROFILE", str(home))
     monkeypatch.setenv("PATH", "/usr/bin")
-    monkeypatch.delenv("NUCLEUS_HOST", raising=False)
+    monkeypatch.setenv("NUCLEUS_HOST", "Windows")
     return home
 
 

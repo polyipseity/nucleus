@@ -107,7 +107,7 @@ def test_an_unknown_verb_is_a_usage_error(capsys: pytest.CaptureFixture[str]) ->
 def test_watchdog_forwards_its_arguments_and_returns_the_status(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The hidden watchdog route hands its argv to the Windows entry unchanged."""
+    """The hidden watchdog route hands its argv to the watchdog entry unchanged."""
     seen: list[tuple[str, ...]] = []
 
     def watchdog_main(argv: Sequence[str]) -> int:

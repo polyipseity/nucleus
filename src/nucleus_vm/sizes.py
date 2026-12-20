@@ -1,10 +1,9 @@
 """The suffixed size grammar every VM size field uses.
 
-``src/modules/lib/size.nix`` and ``src/nucleus_windows/size.py`` share one
-grammar: ``^[0-9]+ ?(kB|MB|GB|TB|kiB|MiB|GiB|TiB)$``. Decimal suffixes are
-powers of ten, binary ones powers of two, one space before the suffix is
-allowed, and the grammar is case-sensitive. The internal unit is integer
-bytes.
+``src/modules/lib/size.nix`` and ``src/nucleus_vm/sizes.py`` share one grammar:
+``^[0-9]+ ?(kB|MB|GB|TB|kiB|MiB|GiB|TiB)$``. Decimal suffixes are powers of ten,
+binary ones powers of two, one space before the suffix is allowed, and the
+grammar is case-sensitive. The internal unit is integer bytes.
 """
 
 import re

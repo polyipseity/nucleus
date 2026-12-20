@@ -28,10 +28,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import jsonio, output, process
+from nucleus.core import jsonio, output, platform_registry, process
 from nucleus.core.jsonio import JSON
 from nucleus.core.output import Level
-from nucleus_windows import platform_registry
 from nucleus_windows.managed_paths import managed_bin_dir
 
 """Public API of this module."""

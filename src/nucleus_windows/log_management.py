@@ -1,7 +1,7 @@
 """Log directory helpers, sanitization, and time-based expiry for Windows services.
 
 Paths come from ``services.json`` ``$logging``, with the host key and platform
-read through :mod:`nucleus_windows.platform_registry` rather than re-read here.
+read through :mod:`nucleus.core.platform_registry` rather than re-read here.
 Rotation belongs to ``nucleus logs``, so this module holds none of it.
 
 Quirks kept on purpose: an override that is merely blank still wins, because the
@@ -18,9 +18,8 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import jsonio, process
+from nucleus.core import jsonio, platform_registry, process
 from nucleus.core.jsonio import JSON
-from nucleus_windows import platform_registry
 
 """Public API of this module."""
 __all__ = (

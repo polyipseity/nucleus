@@ -4,7 +4,7 @@ This is the Python form of ``Enable-ManagedServiceSet.ps1``. The enable pass run
 before DSC and sets the registry's enable state without starting anything. The
 repair pass runs after DSC and the service ``Sync-*`` steps and acts only on
 targets the enable pass cleared that are still not loaded. Both passes resolve
-instances through :mod:`nucleus_windows.service_instance`, so a prefix-match
+instances through :mod:`nucleus_svc.service_instance`, so a prefix-match
 entry expands into live instances exactly once, here.
 
 Each Windows-only side effect -- the two gate clears, the two loaded-state
@@ -21,7 +21,7 @@ from typing import cast
 
 from nucleus.core import jsonio, process
 from nucleus.core.jsonio import JSON
-from nucleus_windows import service_instance
+from nucleus_svc import service_instance
 
 """Public API of this module."""
 __all__ = (

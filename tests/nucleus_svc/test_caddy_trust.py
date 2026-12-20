@@ -37,6 +37,25 @@ def test_the_address_comes_from_the_service_registry(
     assert caddy_trust.admin_address() == "10.0.0.2:9999"
 
 
+def test_the_admin_address_reads_the_registry_override(
+    monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    """The step follows NUCLEUS_SERVICES_JSON instead of the checkout path."""
+    services = tmp_path / "custom" / "services.json"
+    services.parent.mkdir()
+    services.write_text(
+        '{"caddy": {"network": {"admin": {"host": "10.0.0.9", "port": 1234}}}}'
+    )
+    monkeypatch.setenv("NUCLEUS_SERVICES_JSON", str(services))
+    monkeypatch.setattr(
+        caddy_trust.context,
+        "repository_root",
+        lambda: pytest.fail("the override must not read the checkout"),
+    )
+
+    assert caddy_trust.admin_address() == "10.0.0.9:1234"
+
+
 def test_an_unreadable_registry_falls_back_to_the_loopback_endpoint(
     monkeypatch: pytest.MonkeyPatch, tmp_path
 ) -> None:

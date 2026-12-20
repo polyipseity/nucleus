@@ -60,7 +60,7 @@ def _home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("USERPROFILE", str(home))
     monkeypatch.setenv("PATH", "/usr/bin")
     monkeypatch.delenv("RUSTC_WRAPPER", raising=False)
-    monkeypatch.delenv("NUCLEUS_HOST", raising=False)
+    monkeypatch.setenv("NUCLEUS_HOST", "Windows")
 
 
 def _bin_dir() -> Path:

@@ -1,14 +1,12 @@
-"""Prefix-match service instance resolution, the Python form of ``Get-NucleusServiceInstance.ps1``.
+"""Prefix-match service instance resolution.
 
 A registry entry flagged ``prefixMatch`` stands in for one runtime service per
-configured instance, so its concrete ids exist only at runtime. The PowerShell
-module is the Windows implementation of that mapping;
+configured instance, so its concrete ids exist only at runtime.
 :mod:`nucleus_svc.entries` carries the registry-only half of the same rules for
-the POSIX hosts. Every function here
-takes a host entry already resolved from ``src/modules/services.json``
-(``hosts.Windows``) or a mount already resolved from the user registry, so the
-registry lookup and its "service not found" answer stay with the modules that
-own them.
+the POSIX hosts. Every function here takes a host entry already resolved from
+``src/modules/services.json`` (``hosts.Windows``) or a mount already resolved
+from the user registry, so the registry lookup and its "service not found"
+answer stay with the modules that own them.
 
 Scheduled-task ids are folder-qualified: ``NucleusCloudMount-iCloud`` in the
 ``\\NucleusCloudMount`` folder has the id
@@ -39,7 +37,7 @@ __all__ = (
     "scheduled_tasks",
 )
 
-"""The host whose entries this module resolves, as ``Load-UserRegistry.ps1`` fixed it."""
+"""The host whose entries this module resolves."""
 _HOST = "Windows"
 
 """The host-entry type whose ids are folder-qualified scheduled tasks."""
@@ -158,9 +156,9 @@ def mount_enabled(mount: Mapping[str, JSON]) -> bool:
 
     ``enable`` is optional in ``src/users/<user>/cloud-drives.json`` and
     defaults to true, so an omitted key means enabled and only an explicit
-    false disables the mount. This is the single Windows definition of that
-    rule, so the declared-instance filter and the catalog generator cannot
-    disagree about which mounts are instantiated.
+    false disables the mount. This is the single definition of that rule, so
+    the declared-instance filter and the catalog generator cannot disagree
+    about which mounts are instantiated.
     """
     if "enable" in mount:
         return bool(mount["enable"])
@@ -190,8 +188,8 @@ def configured_instance_list(
         )
     effective = repo_root
     if effective is None or not str(effective).strip():
-        # WHY: the original read the root as a string and treated a blank one as
-        # unset, so a half-written variable must not resolve to the workdir.
+        # WHY: a blank root counts as unset, so a half-written variable must not
+        # resolve to the working directory.
         from_environment = os.environ.get("NUCLEUS_REPO_ROOT", "")
         effective = Path(from_environment) if from_environment.strip() else None
     if effective is None:
@@ -200,9 +198,8 @@ def configured_instance_list(
             "(pass -RepoRoot or set NUCLEUS_REPO_ROOT)"
         )
 
-    # WHY: users.assemble replaces the original's Load-UserRegistry.ps1 child, so
-    # the loader-existence check has no counterpart; a missing tree raises
-    # RegistryError naming the root it looked in.
+    # WHY: no separate loader check is needed; a missing user tree raises
+    # RegistryError naming the root users.assemble looked in.
     registry = users.assemble(effective, _HOST)
     folder = _text(host_entry.get("taskPath"))
     prefix = _text(host_entry.get("service"))
@@ -219,8 +216,8 @@ def configured_instance_list(
 def scheduled_tasks() -> tuple[tuple[str, str], ...]:
     """Return every registered scheduled task as its folder path and task name."""
     # WHY a PowerShell child: Get-ScheduledTask is the only live enumeration of
-    # the task scheduler, and keeping it behind this one function leaves every
-    # rule above testable off Windows.
+    # the task scheduler, and keeping it behind this function leaves the rules
+    # testable off Windows.
     completed = process.run(
         (
             process.executable("powershell"),
@@ -274,12 +271,12 @@ def _declared_ids(record: JSON, folder: str, prefix: str) -> tuple[str, ...]:
 
 
 def _same_name(left: str, right: str) -> bool:
-    """Compare two user names the way the original's ``-eq`` did, case-insensitively."""
+    """Compare two user names case-insensitively."""
     return left.casefold() == right.casefold()
 
 
 def _text(value: JSON) -> str:
-    """Return ``value`` as the string PowerShell's ``[string]`` cast produced."""
+    """Return ``value`` as text, mapping ``None`` to the empty string."""
     if value is None:
         return ""
     return value if isinstance(value, str) else str(value)

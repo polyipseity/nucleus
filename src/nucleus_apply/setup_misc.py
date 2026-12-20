@@ -1,8 +1,7 @@
 """Two small provisioning steps: the dev root and the prek hooks.
 
-``Initialize-DevDirectory.ps1`` created ``~/dev`` unconditionally, mirroring the
-macOS and NixOS activations. ``Install-PrekHook.ps1`` ran ``prek install`` in a
-repository that declares ``prek.toml``.
+The dev-root step creates ``~/dev``, mirroring the macOS and NixOS activations.
+The prek step runs ``prek install`` in a repository that declares ``prek.toml``.
 
 The prek step keeps its hard error: a repository that opted into prek must not
 silently lose its hooks, so a missing executable fails rather than skipping.
@@ -72,8 +71,8 @@ def prek_hook(
     """Install the prek hooks for ``repository``, answering whether it opted in.
 
     ``exists`` answers whether a path is a directory or file, and ``run`` takes a
-    program, its arguments, and the working directory. Both are injected so no
-    test needs Windows.
+    program, its arguments, and the working directory. Both are injected so tests
+    do not spawn a child.
 
     Raises:
         SetupError: When the repository is absent, when prek cannot be resolved,
@@ -87,7 +86,8 @@ def prek_hook(
     resolved = _resolve(executable, exists)
     if resolved is None:
         raise SetupError(
-            f"prek executable not found; cannot install the Git hooks declared by {config}"
+            "prek executable not found; cannot install the Git hooks declared by "
+            f"{config}"
         )
     result = run(resolved, ("install", "--quiet"), repository)
     if not result.ok:
@@ -99,9 +99,9 @@ def prek_hook(
 def _resolve(
     executable: str | Path | None, exists: Callable[[str | Path], bool]
 ) -> str | None:
-    """Return the prek program, probing the two names in the original's order."""
-    if executable is not None:
-        return str(executable)
+    """Return the prek program, probing the two names in order."""
+    if executable is not None and str(executable).strip():
+        return str(executable).strip()
     for name in ("prek.exe", "prek"):
         found = _which(name)
         if found is not None and exists(found):

@@ -35,6 +35,7 @@ _LOGGING = {
 """The environment those templates expand against."""
 _ENVIRON = {
     "LOCALAPPDATA": "C:\\Users\\me\\AppData\\Local",
+    "NUCLEUS_HOST": "Windows",
     "PROGRAMDATA": "C:\\ProgramData",
 }
 
@@ -105,6 +106,7 @@ def test_a_creation_request_creates_the_directory(
     root = _checkout(tmp_path)
     environ = {
         "LOCALAPPDATA": str(tmp_path / "local"),
+        "NUCLEUS_HOST": "Windows",
         "PROGRAMDATA": str(tmp_path / "programdata"),
     }
     path = log_management.log_dir(root, environ=environ, create=True)

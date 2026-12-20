@@ -26,10 +26,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import jsonio, output, process
+from nucleus.core import jsonio, output, platform_registry, process
 from nucleus.core.jsonio import JSON
 from nucleus.core.output import Level
-from nucleus_windows import managed_paths, platform_registry, scoop_shim
+from nucleus_windows import managed_paths, scoop_shim
 
 """Public API of this module."""
 __all__ = ("setup_scoop",)
