@@ -231,13 +231,20 @@ def _run_main(
     home: Path | None = None,
     nltk_data: Path | None = None,
     input_text: str | None = None,
+    env_overrides: Mapping[str, str] | None = None,
 ) -> subprocess.CompletedProcess[str]:
-    """Run the skill script through uv with its PEP 723 dependencies."""
+    """Run the skill script through uv with its PEP 723 dependencies.
+
+    ``env_overrides`` replaces variables in the isolated child environment.
+    """
     uv = require_tool("uv")
+    env = _isolated_environment(lint_env, home=home, nltk_data=nltk_data)
+    if env_overrides is not None:
+        env.update(env_overrides)
     return capture(
         (uv, "run", "--script", str(_MAIN_PY), *arguments),
         cwd=REPO_ROOT,
-        env=_isolated_environment(lint_env, home=home, nltk_data=nltk_data),
+        env=env,
         input_text=input_text,
     )
 
@@ -1762,6 +1769,26 @@ def test_punctuation_rules_flag_dash_and_rule_of_three(
     document = _result_object(completed, "punctuation rules")
     kinds = _finding_kinds(document, "punctuation rules")
     assert "em-dash" in kinds and "rule-of-three" in kinds, (
+        f"rc={completed.returncode} kinds=[{','.join(kinds)}] "
+        f"stderr=[{completed.stderr}]"
+    )
+
+
+def test_stdin_reads_utf8_with_non_utf8_stdio_encoding(
+    lint_env: _LintEnvironment,
+) -> None:
+    """Stdin decodes as UTF-8 even when the stdio encoding is not UTF-8."""
+    completed = _run_main(
+        lint_env,
+        ("--mode", "stdin", "--as", ".md"),
+        input_text=(
+            f"The tool is fast, secure, and reliable{_EM_DASH}adoption grew.\n"
+        ),
+        env_overrides={"PYTHONIOENCODING": "cp1252"},
+    )
+    document = _result_object(completed, "utf-8 stdin")
+    kinds = _finding_kinds(document, "utf-8 stdin")
+    assert "em-dash" in kinds, (
         f"rc={completed.returncode} kinds=[{','.join(kinds)}] "
         f"stderr=[{completed.stderr}]"
     )

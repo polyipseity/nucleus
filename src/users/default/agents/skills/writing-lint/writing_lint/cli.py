@@ -4,7 +4,7 @@ import argparse
 import json
 import sys
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from . import autofix, bands, config, extract, metrics, rules
 from .config import WritingLintError
@@ -28,6 +28,13 @@ __all__ = (
 MODES = ("files", "stdin", "sweep", "diff", "autofix", "migrate-config")
 """File extension scopes accepted by sweep and autofix."""
 SCOPES = ("md", "md+code", "all")
+
+
+def _read_stdin() -> str:
+    """Read standard input as UTF-8 regardless of the host locale encoding."""
+    # WHY: sys.stdin.buffer.read() is typed Any here, while bytes.decode returns
+    # str on success.
+    return cast("str", sys.stdin.buffer.read().decode("utf-8"))
 
 
 def write_result(value: Any, output: Path | None) -> None:
@@ -310,7 +317,7 @@ def main(argv: list[str] | None = None) -> int:
             write_result(config.load_config(args.config), None)
             return 0
         if args.extract:
-            text = sys.stdin.read()
+            text = _read_stdin()
             extension = extract.normalized_extension(args.as_extension)
             write_result(
                 {
@@ -321,7 +328,7 @@ def main(argv: list[str] | None = None) -> int:
             )
             return 0
         if args.sentences:
-            text = sys.stdin.read()
+            text = _read_stdin()
             extension = extract.normalized_extension(args.as_extension)
             write_result(
                 metrics.split_sentences(extract.extract_prose(text, extension)), None
@@ -329,7 +336,7 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.analyze:
             write_result(
-                metrics.analyze_text(sys.stdin.read(), args.profile, args.bands), None
+                metrics.analyze_text(_read_stdin(), args.profile, args.bands), None
             )
             return 0
         if args.mode is None:
@@ -345,7 +352,7 @@ def main(argv: list[str] | None = None) -> int:
             effective = config.load_config(args.config)
             write_result(
                 run_stdin(
-                    sys.stdin.read(),
+                    _read_stdin(),
                     extract.normalized_extension(args.as_extension),
                     args.profile,
                     effective,
@@ -359,7 +366,7 @@ def main(argv: list[str] | None = None) -> int:
         elif args.mode == "diff":
             effective = config.load_config(args.config)
             write_result(
-                run_diff(sys.stdin.read(), args.profile, effective, args.bands),
+                run_diff(_read_stdin(), args.profile, effective, args.bands),
                 args.output,
             )
         elif args.mode == "autofix":

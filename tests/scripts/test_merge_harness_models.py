@@ -868,7 +868,7 @@ def test_symlink_write_refusal_and_check_drift(tmp_path: Path) -> None:
     assert (
         refused.returncode != 0
         and "refusing to write through managed symlink" in refused.stderr
-        and ".config/harness/config.json" in refused.stderr
+        and str(fixture.target) in refused.stderr
         and "update the tracked source" in refused.stderr
         and source.read_bytes() == drift_before
     ), f"rc={refused.returncode} err={refused.stderr}"

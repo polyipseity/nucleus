@@ -1162,6 +1162,7 @@
                 pkgsDevMac.bun
                 (mkTreefmtWrapper systems.mac pkgsDevMac)
                 pkgsDevMac.jq
+                pkgsDevMac.nixf
                 pkgsDevMac.packer
                 pkgsDevMac.pinact
                 pkgsDevMac.powershell
@@ -1210,6 +1211,7 @@
                 pkgsDevLinux.bun
                 (mkTreefmtWrapper systems.linux pkgsDevLinux)
                 pkgsDevLinux.jq
+                pkgsDevLinux.nixf
                 pkgsDevLinux.packer
                 pkgsDevLinux.pinact
                 pkgsDevLinux.powershell
