@@ -326,3 +326,18 @@ def test_a_missing_argument_is_a_usage_error(
 
     assert _invoke(("install-pi-packages", "/nix/jq", _binary(tmp_path, "pi"))) == 1
     assert "usage: install-pi-packages" in capsys.readouterr().err
+
+
+def test_a_malformed_desired_list_is_reported(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A non-object desired entry fails cleanly instead of escaping as TypeError."""
+    _home(monkeypatch, tmp_path)
+    _lockfile(monkeypatch, tmp_path, {"pi": {}})
+    runner = _runner(monkeypatch)
+
+    assert _invoke(_argv(tmp_path, ["not-an-object"])) == 1
+    assert runner.calls == [
+        (str(tmp_path / "store" / "bun"), "--version"),
+    ]
+    assert "could not parse the desired pi package list" in capsys.readouterr().err

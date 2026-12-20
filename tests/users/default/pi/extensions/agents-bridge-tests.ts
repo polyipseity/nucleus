@@ -186,13 +186,13 @@ describe("agents bridge instruction discovery", () => {
   test("parseInstructionFrontmatter reads only alwaysApply and applyTo", () => {
     const parsed = parseInstructionFrontmatter(
       instruction(
-        'alwaysApply: true\napplyTo: "src/**/*.nix, scripts/**/*.{sh,ps1}"',
+        'alwaysApply: true\napplyTo: "src/**/*.nix, src/**/*.{py,ts}"',
         "body",
       ),
     );
 
     expect(parsed.alwaysApply).toBe(true);
-    expect(parsed.applyTo).toEqual(["src/**/*.nix", "scripts/**/*.{sh,ps1}"]);
+    expect(parsed.applyTo).toEqual(["src/**/*.nix", "src/**/*.{py,ts}"]);
   });
 });
 
@@ -202,9 +202,9 @@ describe("agents bridge applyTo glob matching", () => {
     expect(matchesApplyTo(["src/**/*.nix"], "src/foo.nix")).toBe(true);
     expect(matchesApplyTo(["src/**/*.nix"], "src/nested/foo.nix")).toBe(true);
     expect(matchesApplyTo(["src/**/*.nix"], "README.md")).toBe(false);
-    expect(matchesApplyTo(["scripts/**/*.{sh,ps1}"], "scripts/check.sh")).toBe(true);
-    expect(matchesApplyTo(["scripts/**/*.{sh,ps1}"], "scripts/check.ps1")).toBe(true);
-    expect(matchesApplyTo(["scripts/**/*.{sh,ps1}"], "scripts/check.py")).toBe(false);
+    expect(matchesApplyTo(["src/**/*.{py,ts}"], "src/check.py")).toBe(true);
+    expect(matchesApplyTo(["src/**/*.{py,ts}"], "src/check.ts")).toBe(true);
+    expect(matchesApplyTo(["src/**/*.{py,ts}"], "src/check.sh")).toBe(false);
   });
 });
 

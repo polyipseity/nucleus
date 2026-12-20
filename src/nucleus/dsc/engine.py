@@ -5,26 +5,6 @@ The wrapper locates the ``dsc`` binary on PATH, builds the exact argv for the
 :mod:`nucleus.core.process`, reports each invocation through the shared
 console helper, and raises :class:`DscEngineError` carrying the captured output
 when the engine exits non-zero.
-
-Four Windows-host proofs stay owed rather than assumptions encoded in this
-module's typing:
-
-1. which resource type names ``dsc resource list`` publishes for the WinGet
-   package resource (the documented candidate is ``Microsoft.WinGet/Package``);
-2. what exit codes ``dsc config set`` and ``dsc config test`` return for
-   success, partial failure, and a schema error, so every non-zero exit is one
-   failure here and its status stays uninterpreted;
-3. whether ``winget install Microsoft.DSC`` installs the engine and puts
-   ``dsc`` on PATH, so the missing-binary error names the engine without
-   claiming an unverified install command;
-4. whether ``dsc resource list`` on a fresh host (or the first apply) resolves
-   the resources the shipped documents use: ``Microsoft.WinGet/Package``,
-   ``Microsoft.Windows/Registry``, ``Microsoft.Windows/Environment/Variable``,
-   ``Microsoft.Windows.Settings/*``, ``OpenDsc.Windows/OptionalFeature``, and
-   ``PSDscResources/Script`` under ``Microsoft.Windows/WindowsPowerShell``
-   adapters. PowerShell-adapter modules have no documented auto-install and
-   DSC v3 bootstraps none, so fresh-host resolution remains an owed
-   Windows-host proof.
 """
 
 import shutil

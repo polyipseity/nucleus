@@ -276,3 +276,16 @@ def test_a_missing_argument_is_a_usage_error(
 
     assert _invoke(("install-bun-packages", "/nix/jq", _binary(tmp_path, "bun"))) == 1
     assert "usage: install-bun-packages" in capsys.readouterr().err
+
+
+def test_a_malformed_desired_list_is_reported(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A non-object desired entry fails cleanly instead of escaping as TypeError."""
+    _home(monkeypatch, tmp_path)
+    _lockfile(monkeypatch, tmp_path, {"bun": {}})
+    runner = _runner(monkeypatch)
+
+    assert _invoke(_argv(tmp_path, ["not-an-object"])) == 1
+    assert runner.calls == []
+    assert "could not parse the desired bun package list" in capsys.readouterr().err

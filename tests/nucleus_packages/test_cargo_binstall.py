@@ -224,3 +224,18 @@ def test_a_failed_install_returns_the_child_status(
 
     assert _invoke(_argv(tmp_path, [{"name": "tool"}])) == 2
     assert "failed" in capsys.readouterr().err
+
+
+def test_a_malformed_desired_list_is_reported(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A non-object desired entry fails cleanly instead of escaping as TypeError."""
+    _lockfile(monkeypatch, tmp_path, {"cargo-binstall": {}})
+    runner = _runner(monkeypatch)
+
+    assert _invoke(_argv(tmp_path, ["not-an-object"])) == 1
+    assert runner.calls == []
+    assert (
+        "could not parse the desired cargo-binstall crate list"
+        in capsys.readouterr().err
+    )
