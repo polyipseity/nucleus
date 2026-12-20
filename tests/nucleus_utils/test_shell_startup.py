@@ -221,7 +221,7 @@ def test_scrub_keeps_scalar_when_bare_store_entry_exists() -> None:
     """The bare store entry re-check leaves an existing directory untouched."""
     result = shell_startup.scrub_environment(
         {"NIX_CC": f"{_DEAD_STORE}/bin/cc"},
-        lambda path: str(path) == _DEAD_STORE,
+        lambda path: path.as_posix() == _DEAD_STORE,
     )
 
     assert result == ScrubResult(actions=(), messages=())
@@ -231,7 +231,7 @@ def test_scrub_scans_past_live_bare_entry_to_later_dead_path() -> None:
     """A live first candidate does not hide a later dead store path in the value."""
     result = shell_startup.scrub_environment(
         {"NIX_FLAGS": f"{_LIVE_STORE}/bin/cc:{_DEAD_STORE}/bin/ld"},
-        lambda path: str(path) == _LIVE_STORE,
+        lambda path: path.as_posix() == _LIVE_STORE,
     )
 
     assert result.actions == (Unset("NIX_FLAGS"),)

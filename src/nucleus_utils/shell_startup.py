@@ -540,7 +540,9 @@ def _resolved_command(name: str) -> tuple[str | None, bool]:
     if executable is None:
         return None, False
     resolved = Path(executable).resolve(strict=False).as_posix()
-    return executable, resolved.startswith(_STORE_ROOT)
+    return executable, executable.startswith(_STORE_ROOT) or resolved.startswith(
+        _STORE_ROOT
+    )
 
 
 def _spawn_if_found(name: str, executable: str | None, args: Sequence[str]) -> int:

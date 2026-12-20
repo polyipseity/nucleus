@@ -87,7 +87,7 @@ def load_config(environment: Mapping[str, str] | None = None) -> Config | None:
 def normalize_path(cwd: Path, candidate: str | Path) -> Path:
     """Return ``candidate`` normalized lexically, relative to ``cwd`` when needed."""
     raw = Path(candidate)
-    joined = raw if raw.is_absolute() else cwd / raw
+    joined = raw if raw.is_absolute() or raw.as_posix().startswith("/") else cwd / raw
     return Path(os.path.normpath(joined))
 
 
@@ -95,7 +95,7 @@ def _root_paths(config: Config, home: Path) -> tuple[Path, ...]:
     """Return the absolute managed root paths relative to ``home``."""
     roots: list[Path] = []
     for root in config.managed_roots:
-        if not root or Path(root).is_absolute():
+        if not root or root.startswith("/") or Path(root).is_absolute():
             continue
         roots.append(normalize_path(home, root))
     return tuple(roots)

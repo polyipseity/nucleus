@@ -504,7 +504,7 @@ def test_zsh_hook_verb_runs_icloud_scan_for_each_event(
     root = home / _MANAGED_ROOT
     target = root / "node_modules"
     target.mkdir(parents=True)
-    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setattr(_support, "home", lambda: home)
     for name, value in _environment().items():
         monkeypatch.setenv(name, value)
     monkeypatch.setattr(shell_startup.shutil, "which", lambda _name: None)
@@ -530,7 +530,7 @@ def test_zsh_mkdir_verb_runs_system_mkdir_and_scan(
     cwd = home / _MANAGED_ROOT / "project"
     target = cwd / "node_modules"
     target.mkdir(parents=True)
-    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setattr(_support, "home", lambda: home)
     for name, value in _environment().items():
         monkeypatch.setenv(name, value)
     spawns: list[tuple[str, ...]] = []

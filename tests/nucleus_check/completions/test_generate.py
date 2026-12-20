@@ -2,7 +2,7 @@
 
 import json
 import re
-import sys
+import shutil
 from pathlib import Path
 
 import pytest
@@ -28,10 +28,10 @@ _SPEC = _REPO_ROOT / "src/modules/completions/nucleus-cli-spec.json"
 """A subcommand description carrying quotes, a dollar sign, and an apostrophe."""
 _METACHAR_DESCRIPTION = """Strip a file's "$HOME" metadata"""
 
-"""Tests that need zsh skip Windows, whose runners do not provide it."""
-_NO_ZSH_WINDOWS = pytest.mark.skipif(
-    sys.platform == "win32",
-    reason="zsh is not available on Windows runners",
+"""Tests that need zsh skip when the zsh tool is absent from PATH."""
+_NO_ZSH = pytest.mark.skipif(
+    shutil.which("zsh") is None,
+    reason="zsh is not installed on this host",
 )
 
 
@@ -542,7 +542,7 @@ def test_metacharacter_description_is_escaped_in_generated_text(
     assert _METACHAR_DESCRIPTION not in text
 
 
-@_NO_ZSH_WINDOWS
+@_NO_ZSH
 def test_metacharacter_description_file_passes_zsh_syntax(tmp_path: Path) -> None:
     """The generated file with a metacharacter description parses under ``zsh -n``."""
     zsh = require_tool("zsh")
