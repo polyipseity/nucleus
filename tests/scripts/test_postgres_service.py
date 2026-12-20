@@ -37,13 +37,11 @@ _PASSWORD_LITERAL = re.compile(r"""(?i)\b(password|passwd)\s*=\s*["'][^"']+["']"
 """An inline POSTGRES_PASSWORD literal in Nix code."""
 _POSTGRES_PASSWORD_LITERAL = re.compile(r"(?i)\bPOSTGRES_PASSWORD\s*=\s*[^\s$]")
 
-"""A secret-catalog reference to the Postgres password in Nix code."""
-_MODULE_POSTGRES_SECRET = re.compile(
-    r"env_postgres_password|POSTGRES_PASSWORD|sops\.secrets\..*postgres"
-)
+"""The secret-path reference both POSIX arms read the Postgres password from."""
+_POSTGRES_SECRET_PATH = "config.sops.secrets.env_postgres_password.path"
 
-"""The deferred password-sync note in the Postgres module."""
-_DEFERRED_NOTE = "Password sync is deferred until env_postgres_password exists"
+"""The psql-variable role password statement both POSIX arms run."""
+_ALTER_ROLE_PASSWORD = "ALTER ROLE litellm WITH LOGIN PASSWORD :'litellm_password';"
 
 
 def _mapping(value: object) -> Mapping[str, object]:
@@ -74,6 +72,23 @@ def _postgres_host(name: str) -> Mapping[str, object]:
 def _postgres_text() -> str:
     """Return the postgres module source text."""
     return _POSTGRES_NIX.read_text(encoding="utf-8")
+
+
+def _code_lines(text: str) -> str:
+    """Return the lines of a Nix fragment that are not full-line comments."""
+    return "\n".join(
+        line for line in text.splitlines() if not line.lstrip().startswith("#")
+    )
+
+
+def _posix_arms(text: str) -> tuple[str, str]:
+    """Return the launchd and NixOS arm source slices of the module."""
+    launchd_start = text.find('launchd.daemons."postgres"')
+    nixos_start = text.find("services.postgresql = {")
+    assert launchd_start != -1, "postgres module has no launchd daemon"
+    assert nixos_start != -1, "postgres module has no services.postgresql branch"
+    assert launchd_start < nixos_start, "launchd arm must precede the NixOS arm"
+    return text[launchd_start:nixos_start], text[nixos_start:]
 
 
 def _inline_password_hits(text: str) -> list[str]:
@@ -217,15 +232,65 @@ def test_postgres_module_contains_no_inline_password_literal() -> None:
     assert not hits, "\n".join(hits)
 
 
-def test_postgres_password_wiring_matches_catalog_state() -> None:
-    """The password is catalog-referenced or explicitly deferred in the module."""
+def test_postgres_password_is_catalogued_and_wired_in_both_posix_arms() -> None:
+    """The catalog declares the password and each POSIX arm reads its path."""
+    assert "env_postgres_password" in _secret_names(), (
+        "env-secrets.json does not declare env_postgres_password"
+    )
     text = _postgres_text()
-    catalog = "yes" if "env_postgres_password" in _secret_names() else "no"
-    refs = "yes" if _MODULE_POSTGRES_SECRET.search(text) else "no"
-    wired = catalog == "yes" and refs == "yes"
-    deferred = catalog == "no" and _DEFERRED_NOTE in text
-    assert wired or deferred, (
-        f"catalog_has_pg_password={catalog} module_refs_pg_secret={refs}"
+    launchd_arm, nixos_arm = _posix_arms(text)
+    for name, arm in (("launchd", launchd_arm), ("nixos", nixos_arm)):
+        code = _code_lines(arm)
+        count = code.count(_POSTGRES_SECRET_PATH)
+        assert count == 1, (
+            f"{name} arm references {_POSTGRES_SECRET_PATH} {count} times in code"
+        )
+    total = _code_lines(text).count(_POSTGRES_SECRET_PATH)
+    assert total == 2, f"expected two Postgres secret path reads, got {total}"
+
+
+def test_postgres_posix_arms_quote_the_role_password_with_a_psql_variable() -> None:
+    """Both POSIX arms run the psql-variable role password statement."""
+    launchd_arm, nixos_arm = _posix_arms(_postgres_text())
+    for name, arm in (("launchd", launchd_arm), ("nixos", nixos_arm)):
+        code = _code_lines(arm)
+        assert _ALTER_ROLE_PASSWORD in code, (
+            f"{name} arm lacks the psql-variable ALTER ROLE statement"
+        )
+        assert re.search(r'-v litellm_password="\$_[A-Za-z0-9_]+"', code), (
+            f"{name} arm does not pass the secret through -v litellm_password"
+        )
+        assert re.search(
+            r"_litellm_pw=\$\(cat \$\{config\.sops\.secrets\.env_postgres_password\.path\}\) \|\| exit 1",
+            code,
+        ), f"{name} arm does not fail when the secret cannot be read"
+        assert 'if [ -z "$_litellm_pw" ]; then' in code, (
+            f"{name} arm does not reject an empty secret"
+        )
+
+
+def test_postgres_nixos_secret_grants_postgres_group_read() -> None:
+    """The NixOS arm makes the Postgres secret readable by group postgres."""
+    _, nixos_arm = _posix_arms(_postgres_text())
+    code = _code_lines(nixos_arm)
+    assert "sops.secrets.env_postgres_password" in code, (
+        "NixOS arm does not override the Postgres secret entry"
+    )
+    assert 'owner = lib.mkForce "litellm";' in code, (
+        "NixOS arm does not keep litellm as the secret owner"
+    )
+    assert 'group = lib.mkForce "postgres";' in code, (
+        "NixOS arm does not grant group postgres on the secret"
+    )
+    assert 'mode = lib.mkForce "0440";' in code, (
+        "NixOS arm does not set the secret mode to 0440"
+    )
+
+
+def test_postgres_module_does_not_describe_password_sync_as_deferred() -> None:
+    """The Postgres module does not claim password sync is deferred."""
+    assert "Password sync is deferred" not in _postgres_text(), (
+        "Postgres module still claims password sync is deferred"
     )
 
 

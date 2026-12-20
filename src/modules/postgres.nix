@@ -22,10 +22,10 @@ let
   hasLaunchdDaemonsOption = options ? launchd && options.launchd ? daemons;
   # WHY platform-gate: nix-darwin exposes a services.postgresql option, so an
   # option-presence check alone would fire both the launchd daemon and the
-  # nix-darwin module on macOS. The services.postgresql branch is gated with
-  # lib.mkIf pkgs.stdenv.isLinux so the launchd wrapper stays the sole macOS
-  # path.
+  # nix-darwin module on macOS. The services.postgresql branch is also gated on
+  # the NixOS systemd option so the launchd wrapper stays the sole macOS path.
   hasPostgresqlOption = options ? services && options.services ? postgresql;
+  hasSystemdOption = options ? systemd;
 in
 {
   config = lib.mkMerge [
@@ -43,6 +43,11 @@ in
             ''
               _data_dir="/Library/Application Support/nucleus/postgres"
               _socket_dir="$_data_dir"
+              _litellm_pw=$(cat ${config.sops.secrets.env_postgres_password.path}) || exit 1
+              if [ -z "$_litellm_pw" ]; then
+                echo "env_postgres_password is empty" >&2
+                exit 1
+              fi
               mkdir -p "$_data_dir"
               chmod 0700 "$_data_dir"
 
@@ -74,8 +79,10 @@ in
                   -p ${toString postgresCfg.port} \
                   -U ${username} \
                   -d postgres \
-                  -v ON_ERROR_STOP=1 <<'SQL'
+                  -v ON_ERROR_STOP=1 \
+                  -v litellm_password="$_litellm_pw" <<'SQL'
               SELECT 'CREATE ROLE litellm LOGIN' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'litellm')\gexec
+              ALTER ROLE litellm WITH LOGIN PASSWORD :'litellm_password';
               SELECT 'CREATE DATABASE litellm OWNER litellm' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'litellm')\gexec
               ALTER DATABASE litellm OWNER TO litellm;
               SQL
@@ -98,29 +105,52 @@ in
     })
 
     # NixOS: native postgresql module (Linux only; nix-darwin uses launchd).
-    (lib.optionalAttrs hasPostgresqlOption (
-      lib.mkIf pkgs.stdenv.isLinux {
-        services.postgresql = {
-          enable = true;
-          package = pkgs.postgresql_18;
-          enableTCPIP = true;
-          settings = {
-            listen_addresses = lib.mkForce postgresCfg.host;
-            port = postgresCfg.port;
-          };
-          ensureDatabases = [ "litellm" ];
-          ensureUsers = [
-            {
-              name = "litellm";
-              ensureDBOwnership = true;
-            }
-          ];
+    (lib.optionalAttrs (hasPostgresqlOption && hasSystemdOption) {
+      services.postgresql = {
+        enable = true;
+        package = pkgs.postgresql_18;
+        enableTCPIP = true;
+        settings = {
+          listen_addresses = lib.mkForce postgresCfg.host;
+          port = postgresCfg.port;
         };
+        ensureDatabases = [ "litellm" ];
+        ensureUsers = [
+          {
+            name = "litellm";
+            ensureDBOwnership = true;
+          }
+        ];
+      };
 
-        # Password sync is deferred until env_postgres_password exists in the SOPS
-        # catalog and src/secrets/system.yml. The role is created passwordless for
-        # local peer/trust bootstrap; a follow-up task wires the secret.
-      }
-    ))
+      # WHY: the NixOS PostgreSQL service runs as the postgres user, while
+      # env-secrets-sops.nix creates its default Linux secrets owned by litellm
+      # mode 0400. This secret keeps litellm ownership and adds group postgres
+      # read access (0440) so both consumers can read it.
+      sops.secrets.env_postgres_password = {
+        owner = lib.mkForce "litellm";
+        group = lib.mkForce "postgres";
+        mode = lib.mkForce "0440";
+      };
+
+      # WHY postStart: the server must be listening before the role password can
+      # be set; psql variable quoting owns the SQL literal, keeping the decrypted
+      # secret out of the Nix store and the SQL text.
+      systemd.services.postgresql.postStart = lib.mkAfter ''
+        _litellm_pw=$(cat ${config.sops.secrets.env_postgres_password.path}) || exit 1
+        if [ -z "$_litellm_pw" ]; then
+          echo "env_postgres_password is empty" >&2
+          exit 1
+        fi
+        ${pkgs.postgresql_18}/bin/psql \
+          -h /run/postgresql \
+          -U postgres \
+          -d postgres \
+          -v ON_ERROR_STOP=1 \
+          -v litellm_password="$_litellm_pw" <<'SQL'
+        ALTER ROLE litellm WITH LOGIN PASSWORD :'litellm_password';
+        SQL
+      '';
+    })
   ];
 }

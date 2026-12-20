@@ -7,7 +7,7 @@
   nucleusApps,
   ...
 }:
-{
+rec {
   # Out-of-store symlink to the LIVE repo source, so repo edits take effect
   # without a rebuild. The writable-vs-immutable decision is owned by
   # managedSymlinkPaths in home.nix; this helper never calls protect/unprotect.

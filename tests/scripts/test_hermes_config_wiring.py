@@ -28,6 +28,9 @@ _SOUL = REPO_ROOT / "src/users/default/hermes/SOUL.md"
 """The Nix module that provisions Hermes profiles and skills."""
 _MODULE = REPO_ROOT / "src/modules/hermes-agent.nix"
 
+"""The macOS launchd agents module carrying the Hermes backup PATH."""
+_LAUNCHD_AGENTS = REPO_ROOT / "src/platforms/macOS/modules/launchd-agents.nix"
+
 """The harness model registry."""
 _REGISTRY = REPO_ROOT / "src/modules/configs/harness-models.json"
 
@@ -56,6 +59,16 @@ _EXPECTED_LINKS = {
 def _module_text() -> str:
     """Return the Hermes Nix module text."""
     return _MODULE.read_text(encoding="utf-8")
+
+
+def _services_hermes_agent_block(text: str) -> str:
+    """Return the body of the ``services.hermes-agent = { ... };`` block."""
+    marker = "services.hermes-agent = {"
+    start = text.find(marker)
+    assert start != -1, f"missing {marker}"
+    end = text.find("\n  };", start)
+    assert end != -1, "services.hermes-agent block has no closing };"
+    return text[start + len(marker) : end]
 
 
 def _activation_blocks(text: str) -> dict[str, str]:
@@ -279,6 +292,31 @@ def test_registry_declares_six_links_both_blacklists_and_default_true_option() -
     assert "src/modules/configs/hermes-skills.json" in module_text, (
         "activation does not pin the skill registry path"
     )
+
+
+def test_launchd_hermes_agent_path_prepends_the_nucleus_bin_directory() -> None:
+    """The launchd Hermes backup agents find nucleus on their explicit PATH."""
+    text = _LAUNCHD_AGENTS.read_text(encoding="utf-8")
+    match = re.search(r'hermesAgentPath\s*=\s*"([^"]+)"', text)
+    assert match is not None, "no hermesAgentPath assignment in launchd-agents.nix"
+    value = match.group(1)
+    assert value.startswith("${nucleusApps.nucleus}/bin:"), (
+        f"hermesAgentPath does not begin with nucleus bin: {value}"
+    )
+    for entry in (
+        "${config.home.profileDirectory}/bin",
+        "${pkgs.coreutils}/bin",
+        "${pkgs.bash}/bin",
+    ):
+        assert entry in value, f"hermesAgentPath lacks {entry}: {value}"
+
+
+def test_hermes_gateway_service_packages_nucleus_on_its_path() -> None:
+    """The Hermes gateway service unit receives the nucleus package."""
+    block = _services_hermes_agent_block(_module_text())
+    assert re.search(
+        r"extraPackages\s*=\s*\[\s*nucleusApps\.nucleus\s*\]\s*;", block
+    ), "services.hermes-agent block does not declare extraPackages with nucleus"
 
 
 def test_shipped_registry_validates_against_its_schema() -> None:

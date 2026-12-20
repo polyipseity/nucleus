@@ -154,8 +154,8 @@ let
       sanitizeICloudManagedRoots [ ]
   );
 
-  # WHY pythonModules: the ported activation steps live in src/nucleus_macos and
-  # the direct Python calls import them from the bundle's own src/ tree, so the
+  # WHY pythonModules: the activation steps live in src/nucleus_macos and the
+  # direct Python calls import them from the bundle's own src/ tree, so the
   # package must be copied beside the scripts.
   activationBundle = pkgs.callPackage ../../../modules/lib/script-tree.nix {
     pythonModules = [ "nucleus_macos" ];

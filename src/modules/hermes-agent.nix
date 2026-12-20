@@ -365,6 +365,7 @@ in
 
   services.hermes-agent = {
     enable = lib.mkDefault true;
+    extraPackages = [ nucleusApps.nucleus ];
 
     # Hermes gates user plugins on `plugins.enabled`, and `settings` is written to
     # config.yaml, independent of whether the gateway runs here.

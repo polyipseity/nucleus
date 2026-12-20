@@ -127,9 +127,10 @@ let
   # stale .DS_Store files takes noticeable time on a large checkout.
   commands = import ../../../modules/service-commands.nix { inherit nucleusApps; };
 
-  # WHY: launchd does not inherit the user's shell PATH, so the CLI installed
-  # in the Home Manager profile has to be named explicitly for the wrappers.
-  hermesAgentPath = "${config.home.profileDirectory}/bin:${pkgs.coreutils}/bin:${pkgs.bash}/bin";
+  # WHY: launchd does not inherit the user's shell PATH, so the Home Manager
+  # profile, the nucleus binary, coreutils, and bash have to be named explicitly
+  # for the wrappers.
+  hermesAgentPath = "${nucleusApps.nucleus}/bin:${config.home.profileDirectory}/bin:${pkgs.coreutils}/bin:${pkgs.bash}/bin";
 
   # WHY: the log entry points are centralized for cross-host reuse.
   inherit (import ../../../modules/gc-activations.nix { inherit nucleusApps; })
