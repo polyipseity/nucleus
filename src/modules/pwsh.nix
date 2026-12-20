@@ -54,7 +54,6 @@ let
     if builtins.isString pin then pin else pin.version;
 
   pwshAnalyzerVersion = psgalleryVersion "PSScriptAnalyzer";
-  pwshPesterVersion = psgalleryVersion "Pester";
   pwshYamlVersion = psgalleryVersion "powershell-yaml";
 
   profileContent =
@@ -120,16 +119,6 @@ in
     "${nucleusApps.nucleus}/bin/nucleus" utils symlinks seed-writable \
       "${config.home.homeDirectory}/.config/powershell/PSScriptAnalyzerSettings.psd1" \
       "${overlay.toRepoRelPath (overlay.selectFile "pwsh" "PSScriptAnalyzerSettings.psd1")}" \
-  '';
-
-  # Stays imperative: the suite resets module state between runs for isolation
-  # and a store path is read-only.
-  home.activation.installPwshPester = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-    "${nucleusApps.nucleus}/bin/nucleus" packages install-pwsh-module \
-      "${pkgs.powershell}/bin/pwsh" \
-      "Pester" \
-      "${pwshPesterVersion}" \
-      "${sudoCommand}"
   '';
 
   # Needed by Invoke-ScriptAnalyzer in src/nucleus/core/pssa.py.
