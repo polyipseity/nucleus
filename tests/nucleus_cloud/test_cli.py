@@ -18,7 +18,7 @@ def _run(*arguments: str) -> int:
     return cli.main(Invocation("cloud", arguments, frozenset(), {}))
 
 
-def test_help_prints_the_shell_text_and_exits_zero(
+def test_help_prints_the_usage_text_and_exits_zero(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """``--help`` prints the 34-line contract with no registry read."""
@@ -47,7 +47,7 @@ def test_no_arguments_and_the_help_word_print_the_usage(
 def test_unsupported_subcommand_reports_it_and_repeats_the_usage(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """The shell paired its error line with ``usage >&2``."""
+    """An unsupported subcommand writes one error line and the usage to stderr."""
     assert _run("nope") == 1
     captured = capsys.readouterr()
     assert captured.err == (
@@ -67,7 +67,7 @@ def test_list_replicas_prints_the_configured_ids_sorted_and_unique(
 def test_list_replicas_wins_over_the_action_and_its_arguments(
     capsys: pytest.CaptureFixture[str], repo: Path, host: None
 ) -> None:
-    """The shell scanned every token before it dispatched, so the flag wins."""
+    """The replicas flag wins over the action and its arguments."""
     assert _run("status", "--list-replicas") == 0
     assert capsys.readouterr().out == "GoogleDrive\nPush\niCloud\n"
 
@@ -142,7 +142,7 @@ def test_list_replicas_skips_an_id_that_is_not_a_string(
     host: None,
     runner: Runner,
 ) -> None:
-    """``jq``'s ``.id // empty`` dropped a null or false id, so the port does too."""
+    """``jq``'s ``.id // empty`` dropped a null or false id, so this command does too."""
     set_registry(
         repo,
         {

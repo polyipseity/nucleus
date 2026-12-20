@@ -1,11 +1,11 @@
 """Tests for ``build``: which type images are built and with what argv.
 
 Every external tool is the conftest stub, which records its argv and answers from
-the environment, so the tests prove the arguments the port builds rather than the
-state of this machine. Builders that would download or run a real build are
-replaced through the module's own seams, ``platform`` is patched wherever the
-port branches on the host, and ``PATH`` is filled with executable stubs so no
-test depends on the machine it happens to run on.
+the environment, so the tests prove the arguments the implementation builds
+rather than the state of this machine. Builders that would download or run a real
+build are replaced through the module's own seams, ``platform`` is patched
+wherever the implementation branches on the host, and ``PATH`` is filled with
+executable stubs so no test depends on the machine it happens to run on.
 """
 
 from dataclasses import replace

@@ -1,4 +1,4 @@
-"""Pin the service health record port: its files, its verdicts, and its messages."""
+"""Pin the service health record contract: its files, its verdicts, and its messages."""
 
 import time
 from pathlib import Path

@@ -1,7 +1,7 @@
 """Tests for the user-scope registry convergence.
 
-Every registry write is injected, so a test proves the declaration the port
-builds without owning a registry hive.
+Every registry write is injected, so a test proves the declaration the
+implementation builds without owning a registry hive.
 """
 
 import sys
@@ -43,7 +43,7 @@ _REGISTRY = {
 
 
 class _Recorder:
-    """Record every call the port makes instead of touching a registry."""
+    """Record every call the implementation makes instead of touching a registry."""
 
     def __init__(self) -> None:
         """Start with no recorded call."""

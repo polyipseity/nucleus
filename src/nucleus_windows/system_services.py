@@ -289,7 +289,7 @@ def _materialise(
 
     ``decrypt`` is injected because the identity chain belongs to
     :mod:`nucleus_windows.secrets.decrypt`; a second copy would be the
-    duplication this port removes, and injecting it makes this testable.
+    duplication this module removes, and injecting it makes this testable.
     """
     if not bundle.is_file():
         return ()

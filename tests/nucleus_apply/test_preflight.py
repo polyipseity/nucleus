@@ -19,10 +19,10 @@ def _completed(status: int = 0) -> process.Completed:
     return process.Completed(argv=(), returncode=status, stdout="", stderr="")
 
 
-def test_root_refusal_reports_the_shell_line(
+def test_root_refusal_reports_the_unprefixed_line(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Running as root writes the shell's unprefixed line and ends with status 1."""
+    """Running as root writes an unprefixed error line and ends with status 1."""
     monkeypatch.setattr(preflight.env, "is_root", lambda: True)
     with pytest.raises(ApplyError) as raised:
         preflight.ensure_not_root()
@@ -221,19 +221,18 @@ def test_a_generation_that_leaves_no_key_ends_the_run(
     assert "SSH: error: ssh-keygen -A completed but" in capsys.readouterr().err
 
 
-def _svc(tmp_path: Path, status: int) -> Path:
-    """Create a stub ``scripts/svc.sh`` that records its arguments and exits ``status``."""
-    script = tmp_path / "scripts" / "svc.sh"
-    script.parent.mkdir(parents=True, exist_ok=True)
-    script.write_text(f"#!/bin/sh\nexit {status}\n", encoding="utf-8")
-    script.chmod(0o755)
-    return script
-
-
-def test_linux_builder_is_started_only_when_idle(tmp_path: Path) -> None:
+def test_linux_builder_is_started_only_when_idle(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """A loaded builder is left alone and reported as not started here."""
-    _svc(tmp_path, 0)
+    seen: list[tuple[str, ...]] = []
+    monkeypatch.setattr(
+        preflight.process,
+        "run",
+        lambda argv, **options: seen.append(argv) or _completed(),
+    )
     assert preflight.linux_builder(tmp_path) is False
+    assert seen == [command_argv(tmp_path / "src", "svc", "status", "linux-builder")]
 
 
 def test_linux_builder_start_is_reported(
@@ -295,6 +294,6 @@ def test_an_absent_manifest_is_ignored(tmp_path: Path) -> None:
     assert sorted(path.name for path in tmp_path.iterdir()) == []
 
 
-def test_login_name_matches_the_shell_helper() -> None:
+def test_login_name_matches_id_un() -> None:
     """The recorded user is what ``id -un`` reports."""
     assert env.login_name() == process.run(("id", "-un"), check=True).stdout.strip()

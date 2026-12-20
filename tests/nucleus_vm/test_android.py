@@ -1,7 +1,7 @@
 """Tests for the Android guest access layer.
 
-The external tools are stubs on ``PATH``, so each test proves the argv the port
-built and the state it read, not the state of a hypervisor.
+The external tools are stubs on ``PATH``, so each test proves the argv the
+implementation built and the state it read, not the state of a hypervisor.
 """
 
 import os

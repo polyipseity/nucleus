@@ -229,7 +229,7 @@ def test_disable_reports_and_fetches_nothing(tmp_path: Path) -> None:
 
 
 def test_the_skills_dir_hangs_below_the_profile(tmp_path: Path) -> None:
-    """The directory the entry points converge is the one the twins used."""
+    """The directory the entry points converge is the one the entry points use."""
     assert skills.skills_dir({"HOME": str(tmp_path)}) == tmp_path / ".agents" / "skills"
 
 

@@ -155,7 +155,7 @@ def test_only_steps_is_split_on_commas() -> None:
 
 
 def test_unsupported_flag_is_named(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A flag the drift table allows for the command but the port ignores fails."""
+    """A flag the drift table allows for the command but the command ignores fails."""
     with pytest.raises(UsageError, match=r"--scoped is not supported by nucleus test"):
         cli._parse(_invocation(flags=frozenset({"scoped"})))
 

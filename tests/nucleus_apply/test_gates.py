@@ -105,7 +105,7 @@ def test_clear_reports_a_failed_listing(
 def test_clear_reports_a_failed_enable_pass(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A failing enable pass reports the shell's hard error."""
+    """A failing enable pass reports its hard error."""
     _write_registry(tmp_path)
     monkeypatch.setattr(
         gates.registry_module.supervisor, "live_instances", lambda entry: ()
@@ -270,3 +270,12 @@ def test_registry_reads_the_service_document(tmp_path: Path) -> None:
     target.parent.mkdir(parents=True)
     target.write_text(json.dumps(_registry()), encoding="utf-8")
     assert "caddy" in gates._registry(tmp_path)
+
+
+def test_registry_refuses_a_document_that_is_not_an_object(tmp_path: Path) -> None:
+    """A registry that is not a JSON object is a hard error."""
+    target = tmp_path / "src" / "modules" / "services.json"
+    target.parent.mkdir(parents=True)
+    target.write_text("[]", encoding="utf-8")
+    with pytest.raises(ApplyError):
+        gates._registry(tmp_path)

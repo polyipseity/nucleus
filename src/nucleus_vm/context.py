@@ -1,9 +1,8 @@
 """Where ``nucleus vm`` finds its checkout, its host, its VM tree, and its guests.
 
-The resolvers cover ``derive_repo_root``, the host name,
-``vm_prepare_vm_command``'s accelerator default, and ``vm_init``'s directory
-defaults. The values live in one frozen record so a subcommand never reads a
-half-initialized global.
+The resolvers cover the checkout root, the host name, the accelerator default,
+and the VM directory defaults. The values live in one frozen record so a
+subcommand never reads a half-initialized global.
 """
 
 import platform
@@ -20,7 +19,7 @@ from nucleus_vm.options import Options
 """Public API of this module."""
 __all__ = ("Context", "build", "prepare", "prepare_strict")
 
-"""The MAC address prefix and port range the identity helpers reserve."""
+"""The VM directory guide file name."""
 _README = "README.md"
 
 
@@ -95,7 +94,7 @@ def build(options: Options) -> Context:
 
 
 def prepare(options: Options, *, dry_run: bool) -> Context:
-    """Return the provisioning context the shell's ``vm_prepare_vm_command`` built.
+    """Return the provisioning context, with credentials and the VM tree ensured.
 
     Credentials degrade to none with a notice, because a missing secret file
     must not block provisioning of VMs that need no guest access. The VM tree,
@@ -180,7 +179,7 @@ def _host() -> str:
 
 
 def _default_accelerator() -> str:
-    """Return the accelerator the shell picked when the flag was absent."""
+    """Return the default accelerator when the flag is absent."""
     if sys.platform == "darwin":
         return "tcg" if platform.machine() == "arm64" else "hvf"
     if sys.platform == "linux":
@@ -189,7 +188,7 @@ def _default_accelerator() -> str:
 
 
 def _expand_home(value: str) -> Path:
-    """Return ``value`` with a leading ``~/`` expanded, as the shell's users expect."""
+    """Return ``value`` with a leading ``~/`` expanded."""
     if value == "~":
         return Path.home()
     if value.startswith("~/"):

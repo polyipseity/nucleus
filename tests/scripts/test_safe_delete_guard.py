@@ -2,7 +2,7 @@
 
 The guard is the shared policy ``src/scripts/notify/filters/safe-delete.ts``
 running in its ``--hook`` mode. The suite pins the verdict table, the family
-reach twins, and the case-fold behavior, through the hook JSON payload on stdin.
+reach pairs, and the case-fold behavior, through the hook JSON payload on stdin.
 """
 
 import json

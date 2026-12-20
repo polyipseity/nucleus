@@ -1,6 +1,6 @@
 # General-purpose loopback PostgreSQL service for all hosts.
 #
-# PostgreSQL server for macOS and NixOS; Windows provisions the native twin in
+# PostgreSQL server for macOS and NixOS; Windows provisions the native service in
 # src/nucleus_windows/system_services.py.
 #
 # The endpoint (host/port) comes from the centralized service registry

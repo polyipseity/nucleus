@@ -27,9 +27,9 @@ _USAGE = (
 def run(argv: Sequence[str]) -> int:
     """Install the desired global packages and remove everything else.
 
-    Positional contract, unchanged from the shell: ``<jq> <bun> <awk> <node-gyp>
-    <python3> <make> <desired-json>``. ``jq`` and ``awk`` stay in the list so Nix
-    keeps passing the same argv; the JSON documents are read here instead.
+    Positional contract: ``<jq> <bun> <awk> <node-gyp> <python3> <make>
+    <desired-json>``. ``jq`` and ``awk`` stay in the list so Nix keeps passing the
+    same argv; the JSON documents are read here.
 
     WHY the node-gyp toolchain arguments: allowlisted packages run lifecycle
     scripts, and bun synthesises a ``node-gyp rebuild`` for a native dependency
@@ -157,7 +157,7 @@ def _bin_dir() -> Path:
 def _binary_present(binary: str) -> bool:
     """Return whether ``binary`` is linked into bun's global binary directory.
 
-    WHY the ``.cmd`` twin: a Windows install links the command shim beside the
+    WHY the ``.cmd`` shim: a Windows install links the command shim beside the
     bare name, and only one of the two exists there.
     """
     return (_bin_dir() / binary).is_file() or (_bin_dir() / f"{binary}.cmd").is_file()
@@ -222,8 +222,8 @@ def _install(
 def _allows(allowlist: JSON | None, name: str) -> bool:
     """Return whether ``name`` may run its install lifecycle scripts.
 
-    WHY a malformed allowlist allows nothing: the shell's ``jq`` probe failed
-    closed, and an unparsed allowlist must not turn on script execution.
+    WHY a malformed allowlist allows nothing: an unparsed allowlist must not turn
+    on script execution.
     """
     return isinstance(allowlist, Mapping) and name in allowlist
 

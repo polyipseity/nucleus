@@ -1,10 +1,10 @@
 """The ``lockfile`` subcommand: query each tool and rewrite the pins atomically.
 
-The shell kept every pin in one jq document in memory, ran the section queries in
-a fixed order, and wrote the file once at the end through a sibling temporary
-file. That shape survives here: no updater touches disk, ``--verify`` compares
-the in-memory document against the file and never writes, and a write failure
-reports one error instead of a partial file.
+Every pin lives in one in-memory JSON document, the section queries run in a
+fixed order, and the file is written once at the end through a sibling temporary
+file. No updater touches disk, ``--verify`` compares the in-memory document
+against the file and never writes, and a write failure reports one error instead
+of a partial file.
 """
 
 import sys
@@ -25,7 +25,7 @@ _LOCKFILE = Path("src") / "lockfiles" / "lockfile.json"
 
 @dataclass(frozen=True, slots=True)
 class Options:
-    """The ``lockfile`` flags after the shell parsed them."""
+    """The parsed ``lockfile`` flags."""
 
     selection: str = ""
     verify: bool = False
@@ -35,7 +35,6 @@ class Options:
 def run(root: Path, arguments: Sequence[str]) -> int:
     """Run ``update lockfile`` and return its exit code."""
     lockfile = root / _LOCKFILE
-    context.require_command("jq")
     if not lockfile.is_file():
         console.error(f"lockfile not found at {lockfile}")
     options = _parse(arguments)
@@ -148,7 +147,7 @@ def _differences(lockfile: Path, body: document.Object) -> str:
         return completed.stdout
 
 
-"""The sections in the order the shell ran them."""
+"""The sections in the order the lockfile pipeline runs them."""
 _PIPELINE: tuple[str, ...] = (
     "winget",
     "scoop",

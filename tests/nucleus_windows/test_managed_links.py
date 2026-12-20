@@ -1,7 +1,7 @@
 """Tests for the managed link convergence.
 
 The delete-protection pair is real on POSIX only when the platform supports an
-ACL, so the tests stub it and prove the decision the port makes.
+ACL, so the tests stub it and prove the decision the implementation makes.
 """
 
 import pathlib
@@ -135,7 +135,7 @@ def test_a_missing_source_is_an_error(
 def test_disabling_removes_only_managed_links(
     tmp_path: pathlib.Path, guard: list[tuple[str, str]]
 ) -> None:
-    """Cleanup drops the links this port made and leaves anything else."""
+    """Cleanup drops the links this implementation made and leaves anything else."""
     repo = _repo(tmp_path, "pi", "settings.json")
     destination = tmp_path / "home" / "settings.json"
     mine = tmp_path / "home" / "mine.json"

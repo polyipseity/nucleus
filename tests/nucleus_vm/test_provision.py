@@ -1,9 +1,10 @@
 """Tests for ``setup``: which guests are provisioned and what each host writes.
 
 Every external tool is the conftest stub, which records its argv and answers from
-the environment, so the tests prove the arguments the port built rather than the
-state of this machine. ``_SYSTEM`` is patched wherever the port branches on it,
-so a run is never tied to the host the suite happens to execute on.
+the environment, so the tests prove the arguments the implementation built rather
+than the state of this machine. ``_SYSTEM`` is patched wherever the implementation
+branches on it, so a run is never tied to the host the suite happens to execute
+on.
 """
 
 from dataclasses import replace
