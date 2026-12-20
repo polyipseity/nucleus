@@ -1,4 +1,4 @@
-"""Run one ported NixOS activation step by module name."""
+"""Run one NixOS activation step by module name."""
 
 import importlib
 import sys

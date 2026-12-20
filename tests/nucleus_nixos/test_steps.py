@@ -1,4 +1,4 @@
-"""One behavioural test per ported NixOS activation step."""
+"""One behavioural test per NixOS activation step."""
 
 import subprocess
 import sys
@@ -23,13 +23,6 @@ _nixos_artifact = pytest.mark.skipif(
     sys.platform == "win32",
     reason="/sys/class/power_supply and /nix/var/nix profiles are NixOS paths",
 )
-
-"""The ported shell entry points and the module that replaced each."""
-_PORTED = {
-    "src/hosts/NixOS/scripts/nixos-configure-app-autostart.sh": "app_autostart",
-    "src/hosts/NixOS/scripts/nixos-configure-menu-bar.sh": "menu_bar",
-    "src/platforms/NixOS/scripts/nixos-configure-charge-limit.sh": "charge_limit",
-}
 
 """The repository root, from this file's location."""
 _REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -84,10 +77,10 @@ def checkout(tmp_path: Path) -> Path:
     return root
 
 
-def test_app_autostart_converges_from_python(
+def test_app_autostart_converges_through_apply(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The step calls the python owner, not a shell CLI through an interpreter."""
+    """The step calls the autostart convergence owner with ``apply``."""
     isolate(monkeypatch, tmp_path)
     root = checkout(tmp_path)
     monkeypatch.setenv("NUCLEUS_REPO_ROOT", str(root))
@@ -312,11 +305,3 @@ def test_repo_root_falls_back_to_git(
 def test_repo_root_walks_up_from_the_package() -> None:
     """The walk-up arm finds this checkout from ``src/nucleus_nixos``."""
     assert _support._walk_up() == _REPO_ROOT
-
-
-def test_ported_scripts_replaced_by_modules() -> None:
-    """Every ported shell entry point is gone and its module remains."""
-    modules = _REPO_ROOT / "src/nucleus_nixos"
-    for name, module in _PORTED.items():
-        assert not (_REPO_ROOT / name).exists(), name
-        assert (modules / f"{module}.py").is_file(), module

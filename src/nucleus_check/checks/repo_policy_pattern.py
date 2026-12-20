@@ -282,7 +282,7 @@ def _walked_nix(tree: Tree, directories: Sequence[str]) -> tuple[str, ...]:
     """Return the working-tree Nix files under ``directories``, in ``find`` order.
 
     The walk reads the working tree, so it also sees untracked files, and it
-    therefore filters the gitignore rules the way ``filter_gitignored`` did.
+    therefore filters those paths through the gitignore rules.
     """
     return tree.gitignored(
         tree.files(directories, names=("*.nix",), exclude=("*/vendor/*",))
@@ -529,11 +529,8 @@ def _logging_self_checks(tree: Tree, title: str) -> list[Finding]:
 
 # --- removed skip mechanism ---------------------------------------------------
 
-"""The file extensions whose skip constructs are removed."""
+"""The directories whose files the skip scan reads."""
 _SKIP_PATHSPECS = ("src/scripts", "scripts", "tests")
-
-"""The files that document the declared-applicability contract or carry the list."""
-_SKIP_EXCLUDED = re.compile(r"(^|/)1[123]-repo-policy-(grep|pattern|data)\.(sh|ps1)$")
 
 """Each removed construct and the pattern that finds it, in check order."""
 _SKIP_CONSTRUCTS = (
@@ -562,7 +559,7 @@ _SKIP_SCOPED_PREFIXES = ("src/scripts/", "scripts/", "tests/")
 def _removed_skip_mechanism(
     tree: Tree, has_args: bool, paths: tuple[str, ...]
 ) -> _Scanned:
-    """Report the skip constructs this repository removed from its runners."""
+    """Report skip constructs in the scanned files."""
     title = "removed skip mechanism"
     if has_args:
         files = tuple(path for path in paths if path.startswith(_SKIP_SCOPED_PREFIXES))
@@ -570,7 +567,7 @@ def _removed_skip_mechanism(
         files = tree.tracked(*_SKIP_PATHSPECS)
     findings: list[Finding] = []
     for path in files:
-        if not _readable(tree, path) or _SKIP_EXCLUDED.search(path):
+        if not _readable(tree, path):
             continue
         for number, line in enumerate(tree.lines(path), start=1):
             for construct, pattern in _SKIP_CONSTRUCTS:

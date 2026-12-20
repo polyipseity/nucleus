@@ -2,7 +2,7 @@
 
 Each test builds a ``tmp_path`` tree and calls the rule or the scan it exercises,
 so the repository's own files never decide a result. The end-to-end cases pin the
-step's whole output on a clean fixture, in the shell step's rule order.
+step's whole output on a clean fixture, in the step's rule order.
 
 The dummy-key fixture is composed at run time: the live step scans this file too,
 so a literal key here would be a finding against the policy's own test.
@@ -53,7 +53,7 @@ _FRONTMATTER = (
     '---\ndescription: "Use when testing."\nname: fixture-policy\napplyTo: "**"\n---\n'
 )
 
-"""The step's rule titles, in the shell's ``_POLICY_DATA_CHECKS`` order."""
+"""The step's rule titles, in the order the rule table declares them."""
 _RULE_ORDER = (
     "dummy key uniformity",
     "agents policy",
@@ -153,7 +153,7 @@ def _release_fixture(
     """Write a release-age declaration that agrees with its consumers.
 
     The two pin lists agree by default, because the pi parity rule compares them
-    both ways now; a case that wants a finding passes ``settings`` without
+    in both directions; a case that wants a finding passes ``settings`` without
     ``lock``, or a lock pin with no settings entry.
     """
     _write(
@@ -264,7 +264,7 @@ def test_a_missing_registry_fails_naming_it(
 def test_every_match_on_one_line_is_its_own_finding(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """``grep -o`` reported each match, so two literals on a line are two findings."""
+    """Each match on one line is its own finding, so two literals are two findings."""
     _write(tmp_path, "notes.md", f"{_UNREGISTERED} {_UNREGISTERED}\n")
     _registry(tmp_path)
     _stub_children(monkeypatch, tracked=("notes.md",))
@@ -310,7 +310,7 @@ def test_the_dummy_scan_skips_secrets_fixtures_and_schemas(
 
 
 def test_a_listed_file_the_tree_lacks_is_a_finding(tmp_path: Path) -> None:
-    """``grep`` reported a name it could not open, so the port reports it too."""
+    """A listed file the tree does not hold is reported as missing."""
     findings = repo_policy_data._dummy_findings(
         _tree(tmp_path), frozenset(), ("gone.md",)
     )
@@ -584,7 +584,7 @@ def test_a_here_string_at_the_cap_passes(tmp_path: Path) -> None:
 
 
 def test_a_here_string_one_line_past_the_cap_fails(tmp_path: Path) -> None:
-    """The 11th content line is the first finding, worded for the twin."""
+    """The 11th content line is the first finding."""
     collected = _here_report(tmp_path, _written(11))
 
     assert [finding.message for finding in collected.findings] == [
@@ -615,7 +615,7 @@ def test_an_interop_block_one_line_past_the_cap_fails(tmp_path: Path) -> None:
 
 
 def test_an_interop_marker_on_the_line_above_raises_the_cap(tmp_path: Path) -> None:
-    """The twin read the marker from the continuation line, so this scan does too."""
+    """The interop marker may sit on the continuation line above the opener."""
     text = "Add-Type -TypeDefinition `\n" + _here_string('@"', 26, '"@')
 
     collected = _here_report(tmp_path, text)
@@ -717,7 +717,7 @@ def test_a_citation_covers_a_later_site_inside_its_window(tmp_path: Path) -> Non
 
 
 def test_a_citation_ten_lines_above_exempts_the_site(tmp_path: Path) -> None:
-    """The twin's window includes the tenth line above the opener."""
+    """The citation window includes the tenth line above the opener."""
     assert _here_report(tmp_path, _cited(10)).findings == ()
 
 
@@ -733,7 +733,7 @@ def test_a_citation_eleven_lines_above_does_not_exempt_the_site(
 def test_the_whole_tree_heredoc_list_keeps_the_walkers_absolute_paths(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """``discover_files`` walked from the repo root, so its operands were absolute."""
+    """The whole-tree walk resolves from the checkout root, so its paths are absolute."""
     _write(tmp_path, "src/scripts/probe.sh", _heredoc("<<EOF", 31, "EOF"))
     _stub_children(monkeypatch)
     context = make_context(tmp_path, number=13)
@@ -741,6 +741,29 @@ def test_the_whole_tree_heredoc_list_keeps_the_walkers_absolute_paths(
     files = repo_policy_data._shell_scripts(context, _tree(tmp_path), ())
 
     assert files == (f"{tmp_path}/src/scripts/probe.sh",)
+
+
+def test_the_shell_script_list_scans_every_script_under_src_scripts(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Both runs read every shell script under ``src/scripts``, whatever its name."""
+    leaf = "src/scripts/11-repo-policy-grep.sh"
+    _write(tmp_path, leaf, ":\n")
+    _write(tmp_path, "src/scripts/probe.sh", ":\n")
+    _stub_children(monkeypatch)
+    tree = _tree(tmp_path)
+
+    scoped = repo_policy_data._shell_scripts(
+        make_context(tmp_path, number=13, has_args=True), tree, (leaf,)
+    )
+    walked = repo_policy_data._shell_scripts(
+        make_context(tmp_path, number=13), tree, ()
+    )
+
+    assert scoped == (leaf,)
+    assert sorted(walked) == sorted(
+        (f"{tmp_path}/{leaf}", f"{tmp_path}/src/scripts/probe.sh")
+    )
 
 
 def test_the_here_string_rule_advises_extraction(
@@ -934,9 +957,8 @@ def test_a_non_absolute_manifest_entry_fails(
 ) -> None:
     """A relative entry is reported, and the rule still reads as a pass.
 
-    The shell step counted the violation but left its checked-link count at zero,
-    and the zero-count branch returns success, so the message and the verdict
-    disagree there exactly as they do here.
+    The violation is counted but the checked-link count stays at zero, and the
+    zero-count branch returns success, so the message and the verdict differ.
     """
     tree = _manifest(monkeypatch, tmp_path, "relative/link")
     context = make_context(tree, number=13)
@@ -1103,10 +1125,8 @@ def test_an_aligned_settings_pin_passes(
 ) -> None:
     """Both sides are read, so a pin the lockfile also carries is agreement.
 
-    The shell built the lock side with a ``jq`` program whose ``\\.`` escape jq
-    rejects, so jq exited 3 and printed nothing, and every pin looked unpaired.
-    That program is gone with the PowerShell twin, so the comparison is now the
-    one the two files describe.
+    The rule compares the sorted ``npm:`` pins in ``settings.json`` against the
+    lockfile's pi pins.
     """
     _release_fixture(tmp_path, settings="npm:probe@1.0.0")
 
@@ -1263,13 +1283,13 @@ def test_the_live_upstream_registry_still_resolves(
 # --- the step -----------------------------------------------------------------
 
 
-def test_the_rule_table_is_the_shell_declaration_order() -> None:
-    """The rules report in the order the shell's spec array declared them."""
+def test_the_rule_table_reports_rules_in_declared_order() -> None:
+    """The rule table reports rules in the order the step declares them."""
     assert tuple(title for title, _ in repo_policy_data._RULES) == _RULE_ORDER
 
 
-def test_step_13_registers_under_the_shell_step_number_and_mode() -> None:
-    """Step 13 keeps the number, display name, and ``any`` mode it declared."""
+def test_step_13_registers_under_its_step_number_and_mode() -> None:
+    """Step 13 keeps the number, display name, and ``any`` mode it declares."""
     step = next(step for step in registered() if step.number == 13)
 
     assert step.name == "Repository policy (data-driven)"
@@ -1294,7 +1314,7 @@ def test_the_step_passes_a_clean_tree_in_the_declared_order(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """A clean tree runs all eight rules and prints the shell step's full output."""
+    """A clean tree runs all eight rules and prints the step's full output."""
     _clean_tree(tmp_path)
     _stub_children(
         monkeypatch,

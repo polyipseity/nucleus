@@ -154,8 +154,8 @@ def _registered_dummy_values(tree: Tree) -> frozenset[str]:
 def _dummy_files(context: StepContext, tree: Tree, paths: tuple[str, ...]) -> list[str]:
     """Return the files whose key literals the registry must declare.
 
-    A scoped run reads the caller's paths, and a whole-tree run reads the index
-    the way ``git ls-files`` and the gitignore filter did.
+    A scoped run reads the caller's paths, and a whole-tree run reads the
+    tracked index.
     """
     if context.has_args:
         candidates = paths
@@ -334,12 +334,6 @@ def _instruction_byte_cap(
 """The directory whose shell scripts owe no oversized heredoc."""
 _EMBEDDED_DIR = "src/scripts"
 
-"""The repo-policy leaf exempted from the heredoc scan.
-
-ref: allow-and-deny-lists.instructions.md#C5 -- self-references are dynamic
-"""
-_EMBEDDED_LEAVES = frozenset({"11-repo-policy-grep.sh"})
-
 """The heredoc content-line cap."""
 _HEREDOC_LIMIT = 30
 
@@ -392,28 +386,23 @@ def _embedded_content(context: StepContext, tree: Tree, paths: tuple[str, ...]) 
 def _shell_scripts(
     context: StepContext, tree: Tree, paths: tuple[str, ...]
 ) -> tuple[str, ...]:
-    """Return the shell scripts the heredoc scan reads.
+    """Return the shell scripts under ``src/scripts`` the heredoc scan reads.
 
-    A scoped run keeps the caller's paths under ``src/scripts``; a whole-tree run
-    walks that directory and applies the gitignore filter. The policy step that
-    carries the pattern text is never a target.
+    A scoped run keeps the caller's paths under ``src/scripts``; a whole-tree
+    run walks that directory and applies the gitignore filter.
     """
     if context.has_args:
         return tuple(
             path
             for path in paths
-            if path.startswith(f"{_EMBEDDED_DIR}/")
-            and path.endswith(".sh")
-            and _leaf(path) not in _EMBEDDED_LEAVES
+            if path.startswith(f"{_EMBEDDED_DIR}/") and path.endswith(".sh")
         )
     walked = tree.gitignored(
         tree.files((_EMBEDDED_DIR,), names=("*.sh",), exclude=("*/vendor/*",))
     )
     # WHY: a whole-tree walk resolves from the checkout root, so its operands
     #   are absolute paths. The scoped list keeps the caller's relative paths.
-    return tuple(
-        f"{tree.root}/{path}" for path in walked if _leaf(path) not in _EMBEDDED_LEAVES
-    )
+    return tuple(f"{tree.root}/{path}" for path in walked)
 
 
 def _heredoc_findings(tree: Tree, files: Sequence[str]) -> tuple[Finding, ...]:
@@ -930,7 +919,7 @@ _UPSTREAM_PATH = re.compile(r"(src|scripts|\.agents)/[A-Za-z0-9_./-]+")
 def _upstream_workarounds(
     context: StepContext, tree: Tree, _paths: tuple[str, ...]
 ) -> bool:
-    """Report a registry row whose location no longer exists."""
+    """Report a registry row whose location does not exist in the tree."""
     if not (tree.root / _UPSTREAM).is_file():
         report.print_step_error(
             context, f"upstream workarounds registry not found: {_UPSTREAM}"

@@ -1,4 +1,4 @@
-"""Ported NixOS activation steps.
+"""NixOS activation steps.
 
 Each module exposes ``run(argv) -> int`` and Nix calls the package as
 ``python -m nucleus_nixos <module> <args>``. The modules use only the standard

@@ -5,10 +5,10 @@
 # ///
 """Cross-platform Python wrapper for prek hooks.
 
-Runs the ``check`` command from ``src/nucleus_check`` through the same dispatch
-body the app shim uses, and the test suite through the same body for
-``nucleus_test`` on Windows, where no Nix is available, and through
-``nix run ./src#nucleus -- test`` everywhere else, where the store carries the tools.
+Runs the ``check`` command from ``src/nucleus_check`` through a ``python -c``
+dispatch, and the test suite through the same dispatch for ``nucleus_test`` on
+Windows, where no Nix is available, and through ``nix run ./src#nucleus -- test``
+everywhere else, where the store carries the tools.
 """
 
 import argparse
@@ -23,14 +23,14 @@ from typing import cast
 """Public API of this module (empty)."""
 __all__ = ()
 
-"""The dispatch body of ``Sync-NucleusAppShim.ps1`` with ``check`` substituted."""
+"""The ``python -c`` program that runs ``check`` from the checkout's ``src``."""
 _CHECK_DISPATCH = (
     "import sys; sys.path.insert(0, sys.argv[1]); "
     "from nucleus import Invocation; from nucleus_check import main; "
     "raise SystemExit(main(Invocation('check', tuple(sys.argv[2:]), frozenset(), {})))"
 )
 
-"""The same body with ``test`` substituted, for the Windows half of that hook."""
+"""The ``python -c`` program that runs ``test`` from the checkout's ``src``."""
 _TEST_DISPATCH = (
     "import sys; sys.path.insert(0, sys.argv[1]); "
     "from nucleus import Invocation; from nucleus_test import main; "
@@ -77,9 +77,8 @@ def get_repo_root() -> Path:
 def run_check(files: list[str], repo_root: Path, scoped: bool = False) -> int:
     """Run the check hook.
 
-    The command is Python on every host, so the hook calls the package from the
-    checkout's ``src`` with the shim's dispatch body; a ported command has no
-    PowerShell or shell twin left to run. The runtime tools the steps start
+    The hook calls ``nucleus_check`` from the checkout's ``src`` through a
+    ``python -c`` dispatch. The runtime tools the steps start
     (treefmt, pwsh, packer, nix) come from PATH via bootstrap-deps, core.nix
     sharedPackages, and the dev shell.
 
@@ -120,10 +119,10 @@ def run_check(files: list[str], repo_root: Path, scoped: bool = False) -> int:
 def run_test(files: list[str], repo_root: Path) -> int:
     """Run the test suite.
 
-    On POSIX, delegates to ``nix run ./src#nucleus -- test``.  On Windows, runs the ported
-    ``nucleus_test`` command through the same dispatch body the app shim and the
-    Nix wrapper use, so the hook needs nothing beyond the interpreter it already
-    runs under: a clean checkout can push before any dependency is installed.
+    On POSIX, delegates to ``nix run ./src#nucleus -- test``.  On Windows, runs
+    ``nucleus_test`` through a ``python -c`` dispatch, so the hook needs nothing
+    beyond the interpreter it already runs under: a clean checkout can push
+    before any dependency is installed.
 
     The test suite runs the full suite and does not accept file arguments —
     the ``files`` parameter is accepted for API consistency but ignored.

@@ -1,11 +1,10 @@
 """The Windows apply entry: the privilege contract, then the ordered convergence.
 
-The PowerShell apply owned this contract. The duties
-that only PowerShell could do on this host are now Windows API calls: the
-elevation probe, the UAC re-launch of this same entry, and the Machine-scope
-environment write with the broadcast that tells running processes about it. The
-ordered convergence stays in :mod:`nucleus_windows.apply`, so this module
-decides only who runs it.
+This module enforces the privilege contract with Windows API calls: the
+elevation probe and the UAC re-launch of this same entry. After that contract
+passes, the elevated convergence writes the Machine-scope environment value and
+broadcasts the change to running processes before it runs the ordered
+convergence in :mod:`nucleus_windows.apply`.
 
 The privilege probe and the re-launch run before any state change, so an
 unelevated apply cannot write anything first.

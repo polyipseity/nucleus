@@ -1,12 +1,13 @@
 """The pre-push hook runs the check and test commands and keeps the caller's Nix settings.
 
 ``scripts/prek-hooks.py`` is the entry point ``prek.toml`` fires for the
-repository's own check and test hooks. It runs ``nucleus check`` through the app
-shim's dispatch body and runs the test suite through ``nix run ./src#nucleus --
-test`` on POSIX or ``nucleus_test`` directly on Windows. Its Nix configuration
-merges the caller's ``NIX_CONFIG`` with the features the hook's ``nix run``
-needs and ``min-free = 0``, so a store below its own threshold never leaves the
-hook's ``nix run`` waiting on a collector loop.
+repository's own check and test hooks. It runs ``nucleus check`` through a
+``python -c`` dispatch and runs the test suite through
+``nix run ./src#nucleus -- test`` on POSIX or ``nucleus_test`` through a
+``python -c`` dispatch on Windows. Its Nix configuration merges the caller's
+``NIX_CONFIG`` with the features the hook's ``nix run`` needs and
+``min-free = 0``, so a store below its own threshold never leaves the hook's
+``nix run`` waiting on a collector loop.
 """
 
 import importlib.util

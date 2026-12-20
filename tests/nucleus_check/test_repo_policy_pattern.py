@@ -1,9 +1,8 @@
 """Tests for step 12: the pattern-based repository policy rules.
 
 Each test builds a ``tmp_path`` tree and calls the rule it exercises, so the
-repository's own files never decide a result. The one end-to-end case pins the
-current tree's failure as a fixture: a config referenced without its
-``config-method`` annotation is the finding the shell step reported.
+repository's own files never decide a result. The one end-to-end case pins a
+config referenced without its ``config-method`` annotation as the finding.
 """
 
 from collections.abc import Mapping
@@ -21,11 +20,10 @@ from tests.nucleus_check._steps import completed, make_context
 """Public API of this test module (empty)."""
 __all__ = ()
 
-"""Every rule in the shell step's declared order, with its pass line.
+"""Every rule in the step's declared order, with its pass line.
 
-The order and the wording are the shell step's ``_POLICY_PATTERN_CHECKS`` and
-its pass messages; a rule's entry here is its contract even when this test file
-does not fire it.
+The order and wording match the step's rules and their pass messages; a rule's
+entry here is its contract even when this test file does not fire it.
 """
 _EXPECTED = (
     ("activation naming policy", "activation naming policy passed."),
@@ -137,7 +135,7 @@ def test_step_12_pins_the_release_ages_reference_as_a_fixture(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """The tree's own failure survives the port with the same finding and wording."""
+    """The reference is reported with the finding and wording the rule publishes."""
     _config_fixture(tmp_path)
     _stub_git(monkeypatch)
     context = make_context(tmp_path, number=12)
@@ -200,16 +198,16 @@ def test_step_12_passes_an_annotated_reference(
     assert captured.err == ""
 
 
-def test_step_12_registers_under_the_shell_step_number_and_mode() -> None:
-    """Step 12 keeps the number, display name, and ``any`` mode it declared."""
+def test_step_12_registers_under_its_step_number_and_mode() -> None:
+    """Step 12 keeps the number, display name, and ``any`` mode it declares."""
     step = next(step for step in registered() if step.number == 12)
 
     assert step.name == "Repository policy (pattern-based)"
     assert step.mode is Mode.ANY
 
 
-def test_the_rule_table_is_the_shell_declaration_order() -> None:
-    """The rules report in the order the shell's spec array declared them."""
+def test_the_rule_table_reports_rules_in_declared_order() -> None:
+    """The rule table reports rules in the order the step declares them."""
     assert tuple(rule.title for rule in repo_policy_pattern._RULES) == tuple(
         title for title, _ in _EXPECTED
     )
@@ -238,7 +236,7 @@ def test_config_method_keeps_a_suppressed_reference_in_its_count(
 def test_config_method_accepts_a_config_annotated_at_one_reference(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """One annotated reference accepts the config, as the shell's reference loop did."""
+    """One annotated reference accepts the config even when another is unannotated."""
     _write(tmp_path, "src/modules/configs/probe/settings.json", "{}\n")
     _write(
         tmp_path,
@@ -377,26 +375,21 @@ def test_logging_format_a_mention_in_prose_is_not_the_guard(tmp_path: Path) -> N
     ]
 
 
-def test_removed_skip_mechanism_reports_a_construct_and_skips_the_runner(
-    tmp_path: Path,
-) -> None:
-    """A removed construct fails, while the policy file that documents it is exempt."""
+def test_removed_skip_mechanism_reports_any_scoped_file(tmp_path: Path) -> None:
+    """Every readable scoped file is scanned, whatever its name."""
     _write(tmp_path, "tests/probe.py", f"value = '{_SKIP_TOKEN}'\n")
-    _write(
-        tmp_path,
-        "src/scripts/checks/check-steps/12-repo-policy-pattern.sh",
-        f"{_SKIP_TOKEN}\n",
-    )
+    runner = "src/scripts/checks/check-steps/12-repo-policy-pattern.sh"
+    _write(tmp_path, runner, f"{_SKIP_TOKEN}\n")
 
     scanned = repo_policy_pattern._removed_skip_mechanism(
-        _tree(tmp_path),
-        True,
-        ("tests/probe.py", "src/scripts/checks/check-steps/12-repo-policy-pattern.sh"),
+        _tree(tmp_path), True, ("tests/probe.py", runner)
     )
 
     assert [finding.message for finding in scanned.report.findings] == [
         "tests/probe.py:1: removed skip mechanism '" + _SKIP_TOKEN + "'; declare "
-        "applicability at registration (-Platform/-Mode/-Requires)"
+        "applicability at registration (-Platform/-Mode/-Requires)",
+        f"{runner}:1: removed skip mechanism '" + _SKIP_TOKEN + "'; declare "
+        "applicability at registration (-Platform/-Mode/-Requires)",
     ]
 
 
@@ -428,7 +421,7 @@ def test_removed_skip_mechanism_reports_the_harness_skip_tokens(
 def test_removed_skip_mechanism_skips_a_tracked_symlink_to_a_directory(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """A symlinked directory is not a file to read, which the shell's awk skipped."""
+    """A symlinked directory is not a file to read, so the scan skips it."""
     (tmp_path / "tests" / "default").mkdir(parents=True)
     (tmp_path / "tests" / "link").symlink_to("default")
     _stub_git(monkeypatch, ("tests/link",))
@@ -464,7 +457,7 @@ def test_nix_file_structure_reports_both_layout_violations(tmp_path: Path) -> No
 def test_log_capture_pair_reports_discard_then_merge_then_a_lone_stream(
     tmp_path: Path,
 ) -> None:
-    """A file's findings keep the shell's order: discards, merges, alone streams."""
+    """A file's findings keep the rule's order: discards, merges, alone streams."""
     _write(
         tmp_path,
         "src/service.nix",

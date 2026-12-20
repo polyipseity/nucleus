@@ -1,4 +1,4 @@
-"""Shared helpers for the ported NixOS activation steps.
+"""Shared helpers for the NixOS activation steps.
 
 Every step lives in its own module and exposes ``run(argv) -> int``. Nix calls
 the package with ``python -m nucleus_nixos <module>``, so this file owns the
