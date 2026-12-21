@@ -65,9 +65,9 @@ jobs:
       # signal, and they need no Nix store to run. Running them first reports a
       # red gate in about a minute instead of at the end of a multi-minute Nix
       # setup, and a Nix regression never hides a Python one in the same job.
-      # Script test suites under tests/scripts run external tools from the
-      # provisioned toolchain (nix, bun, zsh, pwsh), so they run later through
-      # nucleus test's pytest step and the early gate covers the unit suites.
+      # Suites that run external tools from the provisioned toolchain (nix,
+      # bun, zsh, pwsh) are ignored by the early gate, and nucleus test runs
+      # them after bootstrap provisions that toolchain.
 
       # WHY caching is off: zizmor's cache-poisoning audit flags uv's download
       # cache as a vector for substituting wheels at runtime, and these gates
@@ -85,7 +85,7 @@ jobs:
 
       - name: Run tests
         run: |
-          uv run --locked pytest --ignore=tests/scripts
+          uv run --locked pytest --ignore=tests/scripts --ignore=tests/nucleus/core/test_merge_harness_models.py --ignore=tests/nucleus_ai/test_litellm_aliases.py --ignore=tests/nucleus_check/completions/test_gen_completions.py --ignore=tests/nucleus_check/test_instruction_byte_cap.py --ignore=tests/nucleus_macos/test_wallpaper_store.py --ignore=tests/nucleus_utils/test_bash_guard.py --ignore=tests/nucleus_utils/test_prek_prompt.py --ignore=tests/nucleus_utils/test_pwsh_guard.py --ignore=tests/nucleus_utils/test_pwsh_ssh_agent_profile.py --ignore=tests/nucleus_utils/test_python_handover.py --ignore=tests/nucleus_utils/test_safe_delete_guard.py --ignore=tests/nucleus_utils/test_safe_delete_profile.py
 
       - name: Build project
         run: |

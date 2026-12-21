@@ -14,7 +14,7 @@ Pure logic tests under `tests/modules/`, `tests/integration/`, and `tests/hosts/
 
 ## Pytest suites
 
-Pytest suites mirror `src/` under `tests/<area>/test_*.py` and run on all three CI hosts with `uv run --locked pytest`; early CI excludes `tests/scripts` because those suites launch provisioned external tools, and the full `nucleus test` run runs them after provisioning. Shared subprocess and tool helpers live in `tests/scripts_support.py`; missing tools fail the test.
+Pytest suites mirror `src/` under `tests/<area>/test_*.py` and run on all three CI hosts with `uv run --locked pytest`. Early CI excludes suites that launch the provisioned external-tool toolchain, including `tests/scripts` and the co-located script test suites, and `nucleus test` runs them after bootstrap. Shared subprocess and tool helpers live in `tests/scripts_support.py`; missing tools fail the test.
 
 ## Users and fixtures
 
@@ -26,4 +26,4 @@ A text-only check needs all four conditions: no behavioral enforcement point exi
 
 ## Validation
 
-`uv run --locked pytest` (CI early gate adds `--ignore=tests/scripts`); `env -u VIRTUAL_ENV uv run --locked pytest` when a stale `VIRTUAL_ENV` is exported; `nix run ./src#nucleus -- check`; `nix run ./src#nucleus -- test --no-fail-fast`; `uv run --locked nucleus check --no-fail-fast`; `uv run --locked nucleus test --no-fail-fast`; `uv run --locked nucleus test --only-steps=nix-tests`; `uv run --locked nucleus check --only-steps=02 --scoped <edited.ps1>`; `uv run --locked nucleus test --only-steps=powershell-lint-test`; `nix-instantiate --eval --strict tests/modules/<file>.nix`.
+`uv run --locked pytest` (CI early gate excludes the external-tool suites); `env -u VIRTUAL_ENV uv run --locked pytest` when a stale `VIRTUAL_ENV` is exported; `nix run ./src#nucleus -- check`; `nix run ./src#nucleus -- test --no-fail-fast`; `uv run --locked nucleus check --no-fail-fast`; `uv run --locked nucleus test --no-fail-fast`; `uv run --locked nucleus test --only-steps=nix-tests`; `uv run --locked nucleus check --only-steps=02 --scoped <edited.ps1>`; `uv run --locked nucleus test --only-steps=powershell-lint-test`; `nix-instantiate --eval --strict tests/modules/<file>.nix`.
