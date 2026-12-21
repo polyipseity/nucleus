@@ -42,15 +42,19 @@ _EXCEPTION_DIRECTORIES = frozenset(
     }
 )
 
-"""Allowed README exceptions that must exist outside the main walk."""
+"""Allowed README exceptions that are always required outside the main walk."""
 _REQUIRED_EXCEPTIONS = frozenset(
     {
         "src/nucleus_vm/templates/README.md",
         "src/users/default/agents/skills/humanizer/README.md",
-        "vendor/Fido/README.md",
-        "vendor/qvm-create-windows-qube/README.md",
     }
 )
+
+"""Vendor submodules and the README each contributes when initialized."""
+_VENDOR_SUBMODULE_READMES = {
+    "vendor/Fido": "vendor/Fido/README.md",
+    "vendor/qvm-create-windows-qube": "vendor/qvm-create-windows-qube/README.md",
+}
 
 """The deleted README locations composed so this test does not name them literally."""
 _DELETED_README_PATHS = tuple(
@@ -111,6 +115,17 @@ def _exception_readmes() -> tuple[str, ...]:
     return tuple(sorted(found))
 
 
+def _required_exceptions() -> frozenset[str]:
+    """Return the README exceptions required in this checkout."""
+    # WHY: CI does not fetch submodules, so vendor READMEs are required only
+    # when their submodule is initialized (marked by `.git`).
+    required = set(_REQUIRED_EXCEPTIONS)
+    for submodule, readme in _VENDOR_SUBMODULE_READMES.items():
+        if (REPO_ROOT / submodule / ".git").exists():
+            required.add(readme)
+    return frozenset(required)
+
+
 def test_only_root_readme_outside_exception_directories() -> None:
     """The main walk finds the root README and no other README files."""
     found = _walk_readmes()
@@ -122,9 +137,9 @@ def test_only_root_readme_outside_exception_directories() -> None:
 
 
 def test_allowed_readme_exceptions_exist_and_follow_path_rules() -> None:
-    """Every required README exception exists and every path matches a rule."""
+    """Required README exceptions exist for this checkout and follow path rules."""
     present = set(_exception_readmes())
-    missing = sorted(_REQUIRED_EXCEPTIONS - present)
+    missing = sorted(_required_exceptions() - present)
     disallowed = sorted(path for path in present if not _is_allowed_readme(path))
     assert not missing and not disallowed, (
         f"missing README exceptions: {missing}; "

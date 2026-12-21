@@ -86,7 +86,7 @@ Per-user settings for home directories and the user registry live in `src/users/
 
 An effective user payload is `src/users/default/<domain>.json` deep-merged with `src/users/<username>/<domain>.json` through `lib.recursiveUpdate`. The user file wins, and arrays replace wholesale by design.
 
-`jellyfin.json` follows the same per-user deep merge. The default file is empty (`accounts: []`, `libraries: []`) but still takes part in the merge. Jellyfin sync on the host works differently: `src/nucleus_apply/jellyfin.py` on POSIX and `src/nucleus_windows/apply.py` on Windows union every user's merged `accounts` and `libraries` into one shared Jellyfin server. Both hosts deduplicate by account id and library name at sync time, and both use the same API client in `src/nucleus_apply/jellyfin_accounts.py` and `src/nucleus_apply/jellyfin_libraries.py`.
+`jellyfin.json` follows the same per-user deep merge. The default file is empty (`accounts: []`, `libraries: []`) but still takes part in the merge. Jellyfin sync on the host works differently: `src/nucleus_apply/jellyfin.py` on POSIX and `src/nucleus_windows/apply.py` on Windows union every user's merged `accounts` and `libraries` into one shared Jellyfin server. Accounts match existing server users by exact username, and libraries collapse case-insensitive duplicate names to the first declaration. Both hosts use the same API client in `src/nucleus_apply/jellyfin_accounts.py` and `src/nucleus_apply/jellyfin_libraries.py`.
 
 ## Directory roots
 
