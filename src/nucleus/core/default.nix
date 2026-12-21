@@ -681,7 +681,7 @@ let
       winget = "Hashicorp.Packer";
     };
     parsec = {
-      # macOS cask is in MacBook/homebrew.nix; no nixpkgs attr, so it is not on nixpkgs.
+      # macOS cask is in src/nucleus_macos/host/homebrew.nix; no nixpkgs attr, so it is not on nixpkgs.
       category = "gui";
       homebrew = {
         kind = "cask";

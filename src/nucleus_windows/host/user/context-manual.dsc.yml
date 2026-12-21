@@ -20,7 +20,7 @@ resources:
       valueData:
         String: >-
           powershell.exe -NoProfile -WindowStyle Hidden -Command
-          "Start-Process (Join-Path $HOME 'dev\nucleus\src\hosts\Windows\MANUAL.md')"
+          "Start-Process (Join-Path $HOME 'dev\nucleus\src\nucleus_windows\host\MANUAL.md')"
 
   - name: servicesDirVerb
     type: Microsoft.Windows/Registry
@@ -40,4 +40,4 @@ resources:
       valueData:
         String: >-
           powershell.exe -NoProfile -WindowStyle Hidden -Command
-          "Start-Process (Join-Path $HOME 'dev\nucleus\src\hosts\Windows\MANUAL.md')"
+          "Start-Process (Join-Path $HOME 'dev\nucleus\src\nucleus_windows\host\MANUAL.md')"

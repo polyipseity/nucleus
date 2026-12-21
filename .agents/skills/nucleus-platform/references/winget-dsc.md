@@ -24,6 +24,6 @@ Scoop installs user-space CLI tools with no WinGet id into `%USERPROFILE%\scoop\
 
 Windows imperative recovery rules are in `cross-host-feature-parity.md#windows-imperative-recovery`.
 
-Dry run with `dsc config test --file .\src\hosts\Windows\system\<name>.dsc.yml` and the same for `user\`; full apply runs elevated through `nucleus apply`.
+Dry run with `dsc config test --file .\src\nucleus_windows\host\system\<name>.dsc.yml` and the same for `user\`; full apply runs elevated through `nucleus apply`.
 
 Avoid duplicate entries (`system/packages.dsc.yml` is the WinGet baseline), hard-coded versions unless pinning, and commented-out resources. Inline PowerShell functions, if any, are verb-noun and descriptive, with no `nucleus*` prefix unless disambiguation requires it.

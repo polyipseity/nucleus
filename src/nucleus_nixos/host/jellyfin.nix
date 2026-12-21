@@ -3,7 +3,7 @@
 # Jellyfin must run once per host (shared across all users). Running it as a
 # system service avoids one-instance-per-Home-Manager-user fanout.
 #
-# HTTPS provided by nucleus.httpsProxy via the NixOS/https-proxy.nix mapping.
+# HTTPS provided by nucleus.httpsProxy via the src/nucleus_nixos/host/https-proxy.nix mapping.
 #
 # Sources:
 # - https://jellyfin.org/docs/general/post-install/networking/reverse-proxy/

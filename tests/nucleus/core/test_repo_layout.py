@@ -8,7 +8,7 @@ __all__ = ()
 """The repository root these tests resolve layout paths under."""
 _REPO = Path(__file__).resolve().parents[3]
 
-"""Shared Nix files that live under ``src/nucleus`` after the move."""
+"""Shared Nix files that live under ``src/nucleus``."""
 _SHARED_PATHS = (
     "src/nucleus/home.nix",
     "src/nucleus/core/default.nix",
@@ -21,7 +21,7 @@ _SHARED_PATHS = (
     "src/nucleus/users/overlay.nix",
 )
 
-"""Old shared paths that the move removes."""
+"""Old shared paths."""
 _OLD_SHARED_PATHS = (
     "src/modules/home.nix",
     "src/modules/core.nix",
@@ -48,7 +48,7 @@ _HOST_PLATFORM_PATHS = (
     "src/nucleus_windows/platform/scripts/camilladsp-wasapi.cs",
 )
 
-"""Old host and platform roots removed by the move."""
+"""Old host and platform roots."""
 _OLD_HOST_PLATFORM_PATHS = (
     "src/hosts",
     "src/platforms",
