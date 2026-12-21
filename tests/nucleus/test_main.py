@@ -437,6 +437,21 @@ def test_utils_cli_import_failure_exits_one(
     assert "Traceback" not in captured.err
 
 
+def test_svc_cli_import_failure_exits_one(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A broken ``nucleus_svc.cli`` import reports one line, not a traceback."""
+    monkeypatch.setitem(sys.modules, "nucleus_svc.cli", None)
+    assert main(["svc", "--help"]) == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert len(captured.err.splitlines()) == 1
+    assert captured.err.startswith(
+        "nucleus: error: command 'svc' failed to provide 'main': "
+    )
+    assert "Traceback" not in captured.err
+
+
 def test_command_modules_dispatch_to_the_mapped_module(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

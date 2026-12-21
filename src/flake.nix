@@ -683,9 +683,10 @@
       # The flat env files are the single declaration of bootstrap membership.
       # Provision keys come from the platform file and check-only keys from the
       # shared check file; neither family carries a hand-maintained tool list.
-      # WHY strict lines and duplicate rejection: nucleus_bootstrap.versions
-      #   rejects the same shapes, so a malformed pin or a repeated key fails the
-      #   evaluation instead of silently dropping or overriding a pin.
+      # WHY strict lines, duplicate keys, and cross-file overlap:
+      #   nucleus_bootstrap.versions rejects the same shapes, so a malformed pin,
+      #   a repeated key, or a key declared in both a platform file and the shared
+      #   check file fails evaluation.
       readBootstrapEnv =
         file:
         let
@@ -719,9 +720,25 @@
           ) [ ] entries;
         in
         builtins.deepSeq uniqueNames (builtins.listToAttrs entries);
-      bootstrapPosixValues = readBootstrapEnv ../scripts/bootstrap.posix.env;
-      bootstrapWindowsValues = readBootstrapEnv ../scripts/bootstrap.windows.env;
       bootstrapCheckValues = readBootstrapEnv ../scripts/bootstrap.check.env;
+      bootstrapRejectOverlap =
+        platformFile: platformValues:
+        let
+          checkFile = ../scripts/bootstrap.check.env;
+          overlap = builtins.filter (key: builtins.hasAttr key bootstrapCheckValues) (
+            builtins.attrNames platformValues
+          );
+        in
+        if overlap != [ ] then
+          throw "bootstrap env ${toString platformFile}: bootstrap pin key ${builtins.head overlap} is also declared in ${toString checkFile}"
+        else
+          platformValues;
+      bootstrapPosixValues = bootstrapRejectOverlap ../scripts/bootstrap.posix.env (
+        readBootstrapEnv ../scripts/bootstrap.posix.env
+      );
+      bootstrapWindowsValues = bootstrapRejectOverlap ../scripts/bootstrap.windows.env (
+        readBootstrapEnv ../scripts/bootstrap.windows.env
+      );
       bootstrapToolFromKey =
         key:
         nixpkgs.lib.strings.toLower (
@@ -743,8 +760,13 @@
         acc: tool: if builtins.elem tool acc then acc else acc ++ [ tool ]
       ) [ ];
       bootstrapToolScope =
-        values: tool:
+        platform: tool:
         let
+          values =
+            if platform == "windows" then
+              bootstrapWindowsValues // bootstrapCheckValues
+            else
+              bootstrapPosixValues // bootstrapCheckValues;
           key = "NUCLEUS_${builtins.replaceStrings [ "-" ] [ "_" ] (nixpkgs.lib.strings.toUpper tool)}_SCOPE";
         in
         if builtins.hasAttr key values then builtins.getAttr key values else null;
@@ -753,14 +775,13 @@
         let
           platformValues = if platform == "windows" then bootstrapWindowsValues else bootstrapPosixValues;
           selectedValues = if section == "check" then bootstrapCheckValues else platformValues;
-          allValues = platformValues // bootstrapCheckValues;
         in
         builtins.filter (
           tool:
           tool != "nix"
           && (
             let
-              scope = bootstrapToolScope allValues tool;
+              scope = bootstrapToolScope platform tool;
             in
             scope == null || scope == platform
           )

@@ -468,6 +468,18 @@ def test_flake_bootstrap_parser_rejects_malformed_and_duplicate_lines() -> None:
     assert "duplicate bootstrap pin key" in block
 
 
+def test_flake_bootstrap_rejects_cross_file_overlap() -> None:
+    """The flake rejects a key declared in a platform file and the check file."""
+    text = _FLAKE.read_text(encoding="utf-8")
+    start = text.index("bootstrapRejectOverlap =")
+    block = text[start : text.index("bootstrapToolFromKey", start)]
+    assert "builtins.hasAttr key bootstrapCheckValues" in block
+    assert "bootstrap pin key ${builtins.head overlap} is also declared in" in block
+    assert "bootstrapPosixValues = bootstrapRejectOverlap" in block
+    assert "bootstrapWindowsValues = bootstrapRejectOverlap" in block
+    assert "bootstrapToolScope platform tool" in text
+
+
 def test_flake_carries_no_env_version_literal() -> None:
     """No version pinned by scripts/bootstrap.*.env is repeated in the flake."""
     text = _FLAKE.read_text(encoding="utf-8")
