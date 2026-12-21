@@ -4,9 +4,9 @@ Inspect the tree before assuming files, tests, or commands. Keep this file short
 
 ## Repository shape
 
-- `src/`: `flake.nix` beside `flake.lock`, `modules/`, `users/`, and the one `nucleus` command's Python packages (`src/nucleus/` shared core and entry points, `src/nucleus_<name>/` per command and platform implementation).
+- `src/`: `flake.nix` beside `flake.lock`, `users/`, `lockfiles/`, `secrets/`, and the one `nucleus` command's packages (`src/nucleus/` shared core and entry points, `src/nucleus_<name>/` per command and platform implementation).
 - `src/nucleus_macos/`, `src/nucleus_nixos/`, `src/nucleus_windows/`: per-platform packages; each carries `host/` (host deployment: MacBook and NixOS flake configs, Windows DSC YAML, host scripts and manuals) and `platform/` (shared Home Manager modules, activation scripts, and platform payloads). Hosts: `MacBook`, `NixOS`, `Windows`. Platform keys: `macOS`, `NixOS`, `Windows` (`host-platform-registry.json`).
-- `src/modules/` and `src/nucleus/`: cross-host Nix; shared plumbing (`home.nix`, `core/default.nix`, `environment/`, `posix/`, `config/`, `users/`) lives in `src/nucleus/`. Exceptions: `src/modules/configs/` and `src/nucleus/config/` (machine-wide singletons with host variants), `src/users/` (per-user overlays). See `user-config-placement.instructions.md`, `app-config-policy.instructions.md`.
+- `src/nucleus/`: shared cross-host Nix plumbing (`home.nix`, `core/default.nix`, `environment/`, `posix/`, `config/`, `users/`). Each `src/nucleus_*/` package owns its Nix modules and configs; machine-wide singletons with host variants live in `src/nucleus/config/` and `src/nucleus_*/configs/`, and per-user overlays live in `src/users/`. See `user-config-placement.instructions.md`, `app-config-policy.instructions.md`.
 - `src/users/`: registry JSON (`<username>/<domain>.json` with `default/` and co-located schemas), per-user app trees, assembly via `src/nucleus/users/registry.nix` and `nucleus/core/users.py`. Deep merge with `lib.recursiveUpdate`; arrays replace wholesale.
 - `scripts/`: the bootstrap pair, `apply.py`, the PSScriptAnalyzer settings, and `prek-hooks.py`. Approved payload that runs as a file lives inside its owning package under `src/nucleus_utils/`: `shell/` (guards, shims, profile templates), `configs/` (shared data and templates), and `harness/` (filter and decision schema). See `script-authoring.instructions.md`, `nucleus-apps.instructions.md`.
 - `tests/` mirrors `src/`, uses `tests/fixtures/`, never couples to real users (`testing.instructions.md`).
@@ -19,12 +19,12 @@ Inspect the tree before assuming files, tests, or commands. Keep this file short
 - A missing tool hard-fails and never skips (`tooling-and-validation.instructions.md`).
 - Every JSON and YAML data file needs inline `$schema` pointing at its co-located schema. JSONC with an embedded one is exempt.
 - `cargo-nextest` is the managed Rust runner; limits in `src/users/default/nextest/config.toml`.
-- One `nucleus` package (`mkNucleusPackage` in `src/flake.nix`) carries every command, and `src/modules/completions/nucleus-apps.json` holds `["nucleus"]`; checks compare it byte-for-byte. There is no per-command package or flake app.
+- One `nucleus` package (`mkNucleusPackage` in `src/flake.nix`) carries every command, and `src/nucleus_check/completions/nucleus-apps.json` holds `["nucleus"]`; checks compare it byte-for-byte. There is no per-command package or flake app.
 - `nucleus <command>` dispatches through `nucleus.commands` entry points (`pyproject.toml`, `src/nucleus/__init__.py`), with flag metadata in `src/nucleus/core/flags.py`. Global flags come before the command, every token after it belongs to the command, and an undeclared flag is a usage error (exit 2). Add a subcommand inside an existing package or register a new `src/nucleus_<name>/` package and regenerate completions.
 - `nucleus bootstrap` installs Nix and base deps only and never depends on apply; it may call apply via `--apply` after deps exist.
 - Never filter or truncate `nucleus apply` output: capture stdout and stderr, ignore the direnv dump at the end, and on non-zero exit read the last activation step instead of rerunning.
 - Nix is unavailable on Windows: keep Nix changes small and isolated, lean on CI.
-- Temporary nixpkgs overrides use `nixpkgs-next` or a local recipe in `src/modules/packages/nixpkgs-overrides.nix`; see `nixpkgs-overrides.instructions.md`.
+- Temporary nixpkgs overrides use `nixpkgs-next` or a local recipe in `src/nucleus_packages/nixpkgs-overrides.nix`; see `nixpkgs-overrides.instructions.md`.
 
 ## Core conventions
 

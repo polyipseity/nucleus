@@ -23,10 +23,10 @@ from nucleus_check.registration import StepContext
 __all__ = ("run",)
 
 """The app registry that declares one auto-start mechanism per host."""
-_APPS = Path("src/modules/apps.json")
+_APPS = Path("src/nucleus_integrations/apps.json")
 
 """The schema that owns both kind enums."""
-_SCHEMA = Path("src/modules/apps.schema.json")
+_SCHEMA = Path("src/nucleus_integrations/apps.schema.json")
 
 """The kinds that need ``approvalInstructions``, because no script can converge them."""
 _APPROVAL_KINDS = ("macos-system-extension", "manual")

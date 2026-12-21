@@ -128,7 +128,7 @@ def _fixture(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Write the repository and stub ``nix`` both steps of the fixture share."""
     root = tmp_path / "repo"
     _write(
-        root / "src/modules/completions/nucleus-apps.json",
+        root / "src/nucleus_check/completions/nucleus-apps.json",
         "nucleus app manifest\n",
     )
     _write(

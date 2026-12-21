@@ -17,13 +17,13 @@ __all__ = ()
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 
 """The managed completion directory."""
-_ZSH_DIR = _REPO_ROOT / "src/modules/completions/zsh"
+_ZSH_DIR = _REPO_ROOT / "src/nucleus_check/completions/zsh"
 
 """The single generated zsh completion file's name."""
 _ZSH_FILE = "_nucleus"
 
 """The committed CLI specification."""
-_SPEC = _REPO_ROOT / "src/modules/completions/nucleus-cli-spec.json"
+_SPEC = _REPO_ROOT / "src/nucleus_check/completions/nucleus-cli-spec.json"
 
 """A subcommand description carrying quotes, a dollar sign, and an apostrophe."""
 _METACHAR_DESCRIPTION = """Strip a file's "$HOME" metadata"""
@@ -44,7 +44,7 @@ def _completion_text(root: Path) -> str:
 
 def _write_spec(root: Path, document: object) -> Path:
     """Write a CLI spec under ``root`` and return its path."""
-    path = root / "src/modules/completions/nucleus-cli-spec.json"
+    path = root / "src/nucleus_check/completions/nucleus-cli-spec.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     text = document if isinstance(document, str) else json.dumps(document)
     path.write_text(text, encoding="utf-8")
@@ -208,14 +208,14 @@ def test_check_passes_and_names_nothing(
 def _copy_tree(tmp_path: Path) -> Path:
     """Copy the committed spec, profile, and completions into a scratch root."""
     for relative in (
-        "src/modules/completions/nucleus-cli-spec.json",
+        "src/nucleus_check/completions/nucleus-cli-spec.json",
         "src/nucleus_utils/shell/profile.ps1.in",
     ):
         source = _REPO_ROOT / relative
         destination = tmp_path / relative
         destination.parent.mkdir(parents=True, exist_ok=True)
         destination.write_text(source.read_text(encoding="utf-8"), encoding="utf-8")
-    zsh = tmp_path / "src/modules/completions/zsh"
+    zsh = tmp_path / "src/nucleus_check/completions/zsh"
     zsh.mkdir(parents=True)
     for path in _ZSH_DIR.iterdir():
         if path.is_file():
@@ -276,12 +276,12 @@ def test_generate_refuses_a_profile_without_markers(
     (root / "src/nucleus_utils/shell/profile.ps1.in").write_text(
         "# no region\n", encoding="utf-8"
     )
-    (root / "src/modules/completions/zsh").rename(root / "zsh-arrived")
+    (root / "src/nucleus_check/completions/zsh").rename(root / "zsh-arrived")
     monkeypatch.setattr(generate, "_root", lambda: root)
 
     with pytest.raises(ValueError, match="inventory markers not found"):
         generate.main(("generate",))
-    assert not (root / "src/modules/completions/zsh").exists()
+    assert not (root / "src/nucleus_check/completions/zsh").exists()
 
 
 def test_check_reports_a_stale_file(
@@ -289,7 +289,7 @@ def test_check_reports_a_stale_file(
 ) -> None:
     """A file whose bytes drifted is named and fails the check."""
     root = _copy_tree(tmp_path)
-    (root / "src/modules/completions/zsh" / _ZSH_FILE).write_text(
+    (root / "src/nucleus_check/completions/zsh" / _ZSH_FILE).write_text(
         "drift\n", encoding="utf-8"
     )
     monkeypatch.setattr(generate, "_root", lambda: root)
@@ -303,7 +303,7 @@ def test_check_reports_a_file_the_generator_does_not_produce(
 ) -> None:
     """An extra per-command file in the managed directory is named as unproduced."""
     root = _copy_tree(tmp_path)
-    (root / "src/modules/completions/zsh/_nucleus-orphan").write_text(
+    (root / "src/nucleus_check/completions/zsh/_nucleus-orphan").write_text(
         "# stale\n", encoding="utf-8"
     )
     monkeypatch.setattr(generate, "_root", lambda: root)
@@ -400,7 +400,7 @@ def test_a_malformed_spec_raises_rather_than_writing(
 ) -> None:
     """A spec whose shapes are wrong is an error, never a silent default."""
     root = _copy_tree(tmp_path)
-    existing = (root / "src/modules/completions/zsh" / _ZSH_FILE).read_bytes()
+    existing = (root / "src/nucleus_check/completions/zsh" / _ZSH_FILE).read_bytes()
     profile = root / "src/nucleus_utils/shell/profile.ps1.in"
     profile_before = profile.read_bytes()
     _write_spec(root, {"apps": "not-a-list"})
@@ -408,7 +408,9 @@ def test_a_malformed_spec_raises_rather_than_writing(
 
     with pytest.raises(TypeError, match="'apps' must be a list"):
         generate.main(("generate",))
-    assert (root / "src/modules/completions/zsh" / _ZSH_FILE).read_bytes() == existing
+    assert (
+        root / "src/nucleus_check/completions/zsh" / _ZSH_FILE
+    ).read_bytes() == existing
     assert profile.read_bytes() == profile_before
 
 

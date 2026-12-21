@@ -1,14 +1,14 @@
 ---
 description: "Use when adding or changing capabilities across hosts, GC timing, or provisioned symlinks."
 name: "Cross-Host Feature Parity"
-applyTo: "src/nucleus/**/*.nix, src/nucleus/**/*.json, src/modules/**/*.json, src/modules/**/*.nix, src/nucleus_*/**/*.nix, src/nucleus_windows/host/**/*.yml, scripts/**/*.{sh,ps1}, src/nucleus_utils/shell/**/*.{sh,ps1}, src/nucleus_gc/**/*.py"
+applyTo: "src/nucleus/**/*.nix, src/nucleus/**/*.json, src/nucleus_*/**/*.nix, src/nucleus_windows/host/**/*.yml, scripts/**/*.{sh,ps1}, src/nucleus_utils/shell/**/*.{sh,ps1}, src/nucleus_gc/**/*.py"
 ---
 
 # Cross-host feature parity
 
 ## Upstream workarounds registry: .agents/instructions/upstream-workarounds.instructions.md
 
-Same capability on every host. One Python codebase (`src/nucleus/` plus one `src/nucleus_*/` package per command) runs on all three, so a host difference is a narrow dispatch on `Host` (`src/nucleus/core/platform_.py`), never a second implementation. Shared Nix lives in `src/nucleus/` and `src/modules/`; a per-platform module lives in `src/nucleus_macos/platform/` or `src/nucleus_nixos/platform/`, and a value that genuinely differs splits on `pkgs.stdenv.hostPlatform.isDarwin` or a `match` on `Host`. Windows uses DSC YAML under `src/nucleus_windows/host/`, Python under `src/nucleus_windows/`, static payload under `src/nucleus_windows/platform/`, and the shell profile. Never a `.sh` path on Windows. A difference needs `# WHY:`. Evaluate MacBook, NixOS, and Windows before writing and implement all applicable hosts together; state implemented, already in parity, or not practical yet. Sweep packages, tooling, security, desktop, remote access, secrets, editor, git, power, network, and automation.
+Same capability on every host. One Python codebase (`src/nucleus/` plus one `src/nucleus_*/` package per command) runs on all three, so a host difference is a narrow dispatch on `Host` (`src/nucleus/core/platform_.py`), never a second implementation. Shared Nix lives in `src/nucleus/` and each owning `src/nucleus_*/` package; a per-platform module lives in `src/nucleus_macos/platform/` or `src/nucleus_nixos/platform/`, and a value that genuinely differs splits on `pkgs.stdenv.hostPlatform.isDarwin` or a `match` on `Host`. Windows uses DSC YAML under `src/nucleus_windows/host/`, Python under `src/nucleus_windows/`, static payload under `src/nucleus_windows/platform/`, and the shell profile. Never a `.sh` path on Windows. A difference needs `# WHY:`. Evaluate MacBook, NixOS, and Windows before writing and implement all applicable hosts together; state implemented, already in parity, or not practical yet. Sweep packages, tooling, security, desktop, remote access, secrets, editor, git, power, network, and automation.
 
 Windows imperative parity needs config, cleanup, idempotence, managed-state-only changes, and an enable/disable toggle wired in `src/nucleus_windows/apply.py`; failed starts warn without aborting.
 

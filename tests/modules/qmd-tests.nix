@@ -66,7 +66,7 @@ let
     lib.hasPrefix "^https://" schemaUrlPattern
     && lib.hasInfix "/resolve/[0-9a-f]{40}/" schemaUrlPattern;
 
-  modulePath = "src/modules/qmd.nix";
+  modulePath = "src/nucleus_ai/qmd.nix";
   moduleText = if hasPath modulePath then readRepo modulePath else "";
   homeNixText = readRepo "src/nucleus/home.nix";
   scriptPath = "src/nucleus_utils/artifacts.py";
@@ -114,8 +114,8 @@ let
     ) "the qmd lockfile section must pin exactly the three expected GGUF files")
     (assert' schemaHasProperty "lockfile schema must declare a qmd property")
     (assert' schemaRequiresSection "lockfile schema must require the qmd section")
-    (assert' (hasPath modulePath) "src/modules/qmd.nix must exist")
-    (assert' (lib.hasInfix "../modules/qmd.nix" homeNixText) "src/nucleus/home.nix must import ../modules/qmd.nix")
+    (assert' (hasPath modulePath) "src/nucleus_ai/qmd.nix must exist")
+    (assert' (lib.hasInfix "../nucleus_ai/qmd.nix" homeNixText) "src/nucleus/home.nix must import ../nucleus_ai/qmd.nix")
     (assert' (hasPath scriptPath) "src/nucleus_utils/artifacts.py must own the model deploy verb")
     (assert' (lib.hasInfix "artifacts deploy-models" moduleText) "the activation must deploy the models through the artifacts verb")
     (assert' (lib.hasInfix "programs.qmd.provisionModels" moduleText) "the module must declare programs.qmd.provisionModels")

@@ -53,7 +53,7 @@ _RELEASE_AGES_ENV = "NUCLEUS_RELEASE_AGES_FILE"
 """The release-age registry, relative to the checkout."""
 # check-suppress:config-method: read at runtime to bound how new an input may
 # be; the file is never deployed to a host path, so no deployment method applies.
-_RELEASE_AGES_FILE = Path("src") / "modules" / "configs" / "release-ages.json"
+_RELEASE_AGES_FILE = Path("src") / "nucleus_check" / "release-ages.json"
 
 """The ``<nixpkgs>`` path used when the flake-input eval yields nothing."""
 _PLACEHOLDER_NIXPKGS = "/nix/store/placeholder-nixpkgs"
@@ -211,7 +211,7 @@ def ollama_host(root: Path) -> str:
     override = os.environ.get(_OLLAMA_HOST_ENV)
     if bool(override):
         return override
-    path = root / "src" / "modules" / "services.json"
+    path = root / "src" / "nucleus_svc" / "services.json"
     try:
         services = jsonio.read(path)
     except OSError, ValueError:

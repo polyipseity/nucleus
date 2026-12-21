@@ -1,7 +1,7 @@
 ---
 description: "Use when editing cloud-drive mounts, replicas, Finder favorites, or related setup scripts and tests."
 name: "Cloud Drives and Finder Favorites"
-applyTo: "src/modules/cloud-drives.nix, src/nucleus_macos/platform/default.nix, src/nucleus_windows/cloud_drive_catalog.py, src/nucleus_windows/script_entries.py, src/nucleus_windows/apply.py, src/nucleus_cloud/**, src/nucleus_macos/host/MANUAL.md, src/nucleus_nixos/host/MANUAL.md, src/nucleus_windows/host/MANUAL.md"
+applyTo: "src/nucleus_cloud/cloud-drives.nix, src/nucleus_macos/platform/default.nix, src/nucleus_windows/cloud_drive_catalog.py, src/nucleus_windows/script_entries.py, src/nucleus_windows/apply.py, src/nucleus_cloud/**, src/nucleus_macos/host/MANUAL.md, src/nucleus_nixos/host/MANUAL.md, src/nucleus_windows/host/MANUAL.md"
 ---
 
 # Cloud drives and Finder favorites

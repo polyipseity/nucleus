@@ -6,8 +6,8 @@ exists and nothing else reaches them.
 The corpus is every module under ``src/`` and ``scripts/``, and a tail resolves
 from the repository root or from an ancestor of the module that builds it, which
 is where ``Path(__file__).resolve().parents[N]`` lands. A path a constructor
-builds from a literal, whether ``Path("src/modules") / "apps.json"`` or
-``Path("src/modules/apps.json")``, is a repository path too. One that begins at a
+builds from a literal, whether ``Path("src/nucleus_integrations") / "apps.json"`` or
+``Path("src/nucleus_integrations/apps.json")``, is a repository path too. One that begins at a
 home-relative module constant is not, however its later segments read.
 
 Two more references are written as text rather than built, so no constructor can

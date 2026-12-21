@@ -188,7 +188,7 @@ def home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
 def repo(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     """Point the registry at a temporary checkout."""
     root = tmp_path / "repo"
-    modules = root / "src" / "modules"
+    modules = root / "src" / "nucleus_svc"
     modules.mkdir(parents=True)
     (modules / "services.json").write_text(json.dumps(_SERVICES), encoding="utf-8")
     monkeypatch.setattr(context, "repository_root", lambda: root)

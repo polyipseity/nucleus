@@ -1,6 +1,6 @@
 # Managed by nucleus; manual edits are overwritten on the next apply.
 # Shared template for POSIX and Windows. POSIX embeds it through
-# src/modules/pwsh.nix with the Windows __NUCLEUS_*__ tokens left empty;
+# src/nucleus_utils/pwsh.nix with the Windows __NUCLEUS_*__ tokens left empty;
 # Windows deploys it through src/nucleus_windows/shell_profile.py with the
 # POSIX-only tokens cleared.
 # pi runs inside srt for filesystem and network isolation; pi-unrestricted skips it.
@@ -47,7 +47,7 @@ if (-not $IsWindows) {
   Remove-Variable -Name _nucleusSshAuthSock, _nucleusTty
 }
 
-# AI agent session detection. Env var names from src/modules/shell/agent-env-vars.nix.
+# AI agent session detection. Env var names from src/nucleus_utils/shell/agent-env-vars.nix.
 function Test-NucleusAgentSession {
   if ($IsWindows) {
     if (Test-Path env:AGENT) { return $true }

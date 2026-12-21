@@ -9,9 +9,9 @@
     # aggregator cannot carry it; the host imports the module directly.
     ../../nucleus/posix/security.nix
     ../../nucleus/config/https-proxy.nix
-    ../../modules/redis.nix
-    ../../modules/postgres.nix
-    ../../modules/camillagui-backend.nix
+    ../../nucleus_svc/redis.nix
+    ../../nucleus_svc/postgres.nix
+    ../../nucleus_svc/camillagui-backend.nix
     ./ai.nix
     ./base.nix
     ./camilladsp.nix
@@ -47,7 +47,7 @@
   # would be repoRoot-derived, which lands as a store copy that cannot be
   # re-pointed, and every ALSA client on the system has to read this path, which a
   # per-user link cannot guarantee.
-  environment.etc."asound.conf".source = ../../modules/configs/asound/asound.conf;
+  environment.etc."asound.conf".source = ../../nucleus_svc/configs/asound/asound.conf;
 
   # WHY: the gateway's Docker terminal backend needs a local daemon. The CLI is
   # supplied by the managed docker package; this option owns the daemon.

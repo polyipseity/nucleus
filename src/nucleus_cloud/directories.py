@@ -18,7 +18,7 @@ which, so the line names the target and a paste-ready remedy.
 WHY the blocked-mount line is a warning: failing the apply there would block
 convergence of everything else for a state this step cannot fix.
 
-The drive list is not declared here. ``src/modules/cloud-drives.nix`` builds the
+The drive list is not declared here. ``src/nucleus_cloud/cloud-drives.nix`` builds the
 two documents from the user registry and passes them in, and
 :mod:`nucleus_windows.cloud_drive_catalog` reads the same registry for Windows,
 so each host keeps exactly one owner of the list.

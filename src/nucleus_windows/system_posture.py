@@ -75,7 +75,7 @@ def trust_caddy_local_ca(repo_root: Path, *, enabled: bool, attempts: int = 20) 
             Level.WARNING,
         )
         return False
-    address = _admin_address(repo_root / "src" / "modules" / "services.json")
+    address = _admin_address(repo_root / "src" / "nucleus_svc" / "services.json")
     for attempt in range(1, attempts + 1):
         if process.run((binary, "trust", "--address", address), check=False).ok:
             _emit("local CA trusted successfully.")

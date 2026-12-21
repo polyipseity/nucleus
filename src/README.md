@@ -8,7 +8,7 @@
 |------|------|
 | `flake.nix` / `flake.lock` | Flake entry, packages, the `nucleus` app, host configurations |
 | `nucleus_macos/`, `nucleus_nixos/`, `nucleus_windows/` | Per-host modules, host payloads, manuals, and platform modules |
-| `modules/` | Shared Nix logic imported by hosts |
+| `nucleus/` | Shared core, Nix plumbing, and environment catalog |
 | `users/` | Per-user overlays, see [users/README.md](users/README.md) |
 | `nucleus_utils/` | Shared utilities and approved file payload, see below |
 | `secrets/` | Repo-level SOPS YAML |
@@ -21,11 +21,11 @@
 - **MacBook** and **NixOS**: `.nix` modules and `MANUAL.md` for steps that cannot be automated; NixOS also carries `activation.nix`.
 - **Windows**: DSC YAML under `host/system/` and `host/user/`, platform payloads under `src/nucleus_windows/platform/`, and Python implementation in `src/nucleus_windows/`.
 
-## `modules/`
+## Nix packages
 
-Flat `*.nix` files (`home.nix`, `core/default.nix`, `cloud-drives.nix`, …) plus the directories `configs/` (machine-wide singletons), `lib/` (shared helpers), `packages/`, `posix/`, `shell/`, `env/`, `completions/`, `scoop-manifests/`, and `nucleus_vm/`. macOS-only modules live in `src/nucleus_macos/platform/`.
+Shared Nix plumbing (`home.nix`, `core/default.nix`, `environment/`, `posix/`, `config/`, `users/`) lives in `src/nucleus/`. Domain packages own their Nix modules and configs: `src/nucleus_ai/`, `src/nucleus_cloud/`, `src/nucleus_gc/`, `src/nucleus_integrations/`, `src/nucleus_packages/`, `src/nucleus_svc/`, `src/nucleus_utils/`, and `src/nucleus_vm/`. macOS-only modules live in `src/nucleus_macos/platform/`.
 
-Machine-wide app config belongs in `modules/configs/`. Per-user homedir config belongs under `users/`.
+Machine-wide app config belongs in `src/nucleus_*/configs/` and `src/nucleus/config/`. Per-user homedir config belongs under `users/`.
 
 ## `scripts/` and the Python packages
 
@@ -33,7 +33,7 @@ Command logic is Python: one `nucleus` executable dispatches to the command pack
 
 Approved payload that runs as a file lives inside its owning package under `src/nucleus_utils/`: `shell/` holds the shell shims, guards, handover, and profile templates; `configs/` holds shared data and templates; `harness/` holds the harness bridge filter and decision schema. Naming rules are in `script-authoring.instructions.md`.
 
-`src/modules/completions/nucleus-apps.json` carries the single command manifest `["nucleus"]`; `packages.nucleus-apps` builds it and checks compare it byte-for-byte. Commands register through `pyproject.toml` `nucleus.commands` entry points and `COMMAND_FLAGS` in `src/nucleus/core/flags.py`. See [scripts/README.md](../scripts/README.md).
+`src/nucleus_check/completions/nucleus-apps.json` carries the single command manifest `["nucleus"]`; `packages.nucleus-apps` builds it and checks compare it byte-for-byte. Commands register through `pyproject.toml` `nucleus.commands` entry points and `COMMAND_FLAGS` in `src/nucleus/core/flags.py`. See [scripts/README.md](../scripts/README.md).
 
 ## Apply
 

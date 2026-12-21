@@ -20,13 +20,13 @@ from tests.scripts_support import REPO_ROOT, capture, require_tool
 __all__ = ()
 
 """The centralized service registry."""
-_SERVICES_JSON = REPO_ROOT / "src/modules/services.json"
+_SERVICES_JSON = REPO_ROOT / "src/nucleus_svc/services.json"
 
 """The shared Postgres module."""
-_POSTGRES_NIX = REPO_ROOT / "src/modules/postgres.nix"
+_POSTGRES_NIX = REPO_ROOT / "src/nucleus_svc/postgres.nix"
 
 """The shared LiteLLM configuration."""
-_LITELLM_CONFIG = REPO_ROOT / "src/modules/configs/litellm/config.yml"
+_LITELLM_CONFIG = REPO_ROOT / "src/nucleus_ai/configs/litellm/config.yml"
 
 """The env secret catalog."""
 _ENV_SECRETS_JSON = REPO_ROOT / "src/nucleus/environment/env-secrets.json"

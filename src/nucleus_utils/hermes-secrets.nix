@@ -1,4 +1,4 @@
-# src/modules/lib/hermes-secrets.nix: Pure selection and coverage checks for the
+# src/nucleus_utils/hermes-secrets.nix: Pure selection and coverage checks for the
 # hermes-agent SOPS secrets.
 #
 # No `pkgs`, `lib` or file access on purpose: the two rules that decide whether
@@ -12,7 +12,7 @@
 # An entry that does not match the catalog schema fails the evaluation instead
 # of being skipped, so check step 7 reports the file and the offending field.
 let
-  sopsUtils = import ../../nucleus/config/sops-utils.nix;
+  sopsUtils = import ../nucleus/config/sops-utils.nix;
   inherit (sopsUtils) missingSopsKeys;
 in
 {

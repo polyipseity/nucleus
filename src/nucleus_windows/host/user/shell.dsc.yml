@@ -10,7 +10,7 @@ resources:
     metadata:
       description: >-
         Suppress cmd.exe echo and simplify prompt in AI agent sessions.
-        Agent env var names sourced from src/modules/agent-env-vars.nix.
+        Agent env var names sourced from src/nucleus_utils/shell/agent-env-vars.nix.
         Uses chained batch if-not-defined conditionals — when any agent
         indicator is present, the command block is skipped (no echo off,
         no prompt change), preserving default cmd.exe behavior.

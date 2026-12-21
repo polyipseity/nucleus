@@ -35,7 +35,7 @@ _FLAKE_PREFIX = "flake:"
 
 @dataclass(frozen=True, slots=True)
 class Row:
-    """One desired tool, as ``src/modules/packages/desired.json`` declares it."""
+    """One desired tool, as ``src/nucleus_packages/desired.json`` declares it."""
 
     python: str
     """The Python version the tool installs with, or ``""``."""

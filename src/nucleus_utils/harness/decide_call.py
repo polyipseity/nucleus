@@ -1,6 +1,6 @@
 """The ``decide-call`` hook: turn a hook payload into the harness's own decision.
 
-The filters declared in ``src/modules/configs/harness-filters.json`` each run as
+The filters declared in ``src/nucleus_utils/configs/harness-filters.json`` each run as
 one ``bun`` process and print exactly one line: ``decision<TAB>rule<TAB>reason``.
 A missing runtime, a missing script, a non-zero exit, or anything that is not
 exactly one non-empty line with three tab-separated fields is recorded as ``ask``
@@ -39,7 +39,7 @@ __all__ = ("decide", "render", "run")
 # check-suppress:config-method: method 4 (runtime direct read) -- the registry is data
 # the runner reads from the live checkout, so a writable symlink into the store or the
 # home directory would freeze the filter list until the next apply
-_REGISTRY = Path("src") / "modules" / "configs" / "harness-filters.json"
+_REGISTRY = Path("src") / "nucleus_utils" / "configs" / "harness-filters.json"
 
 """The filter directory, relative to the notify tree."""
 _FILTERS = Path("filters")
@@ -501,7 +501,7 @@ def _repository_root() -> Path | None:
     the store, so a new filter takes effect without an apply.
     """
     for candidate in Path(__file__).resolve().parents:
-        if (candidate / "src" / "modules" / "configs").is_dir():
+        if (candidate / "src" / "nucleus_utils" / "configs").is_dir():
             return candidate
     return None
 

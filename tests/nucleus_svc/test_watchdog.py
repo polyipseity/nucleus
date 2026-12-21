@@ -386,7 +386,9 @@ def test_the_services_path_falls_back_to_the_checkout(
     monkeypatch.delenv("NUCLEUS_SERVICES_JSON", raising=False)
     monkeypatch.setattr(watchdog.log_management, "repo_root", lambda: tmp_path)
 
-    assert watchdog._services_path() == tmp_path / "src" / "modules" / "services.json"
+    assert (
+        watchdog._services_path() == tmp_path / "src" / "nucleus_svc" / "services.json"
+    )
 
 
 def test_a_posix_entry_skips_the_windows_instance_helpers(

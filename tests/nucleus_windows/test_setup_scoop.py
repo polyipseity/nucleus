@@ -104,7 +104,7 @@ def _repo(
 ) -> Path:
     """Write a repository root holding the lockfile, the registry, and any manifests."""
     root = tmp_path / "repo"
-    registry = root / "src" / "modules" / "packages" / "desired.json"
+    registry = root / "src" / "nucleus_packages" / "desired.json"
     registry.parent.mkdir(parents=True)
     section: dict[str, object] = (
         {} if not host_list else {_HOST: list(desired or _DESIRED)}
@@ -118,7 +118,7 @@ def _repo(
             encoding="utf-8",
         )
     if manifests:
-        source = root / "src" / "modules" / "scoop-manifests"
+        source = root / "src" / "nucleus_packages" / "scoop-manifests"
         source.mkdir(parents=True)
         for name in manifests:
             (source / name).write_text(json.dumps({"version": "1"}), encoding="utf-8")
@@ -186,7 +186,7 @@ def test_a_missing_desired_registry_reports_and_returns(
     monkeypatch.setattr(
         process, "run", lambda *_a, **_o: pytest.fail("nothing may run")
     )
-    missing = tmp_path / "repo" / "src" / "modules" / "packages" / "desired.json"
+    missing = tmp_path / "repo" / "src" / "nucleus_packages" / "desired.json"
     setup_scoop.setup_scoop(repo_root=tmp_path / "repo")
     assert capsys.readouterr().err == (
         f"Invoke-ScoopSetup: error: desired package registry not found at '{missing}'\n"

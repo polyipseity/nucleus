@@ -46,13 +46,13 @@ def test_step_07_validates_one_batch_per_distinct_schema(
     """Two files sharing a schema travel in one batch, and each schema runs once."""
     _github(tmp_path)
     beta = _write(
-        tmp_path, "src/modules/beta.json", {"$schema": "./beta.schema.json", "a": "x"}
+        tmp_path, "src/nucleus/beta.json", {"$schema": "./beta.schema.json", "a": "x"}
     )
     alpha = _write(
-        tmp_path, "src/modules/alpha.json", {"$schema": "./beta.schema.json", "a": "y"}
+        tmp_path, "src/nucleus/alpha.json", {"$schema": "./beta.schema.json", "a": "y"}
     )
     gamma = _write(
-        tmp_path, "src/modules/gamma.json", {"$schema": "./gamma.schema.json"}
+        tmp_path, "src/nucleus/gamma.json", {"$schema": "./gamma.schema.json"}
     )
     options: list[_Options] = []
     calls = stub_run(
@@ -64,15 +64,15 @@ def test_step_07_validates_one_batch_per_distinct_schema(
         tmp_path,
         number=7,
         cached_json_paths=(
-            "src/modules/alpha.json",
-            "src/modules/beta.json",
-            "src/modules/gamma.json",
+            "src/nucleus/alpha.json",
+            "src/nucleus/beta.json",
+            "src/nucleus/gamma.json",
         ),
     )
 
     code = schema_validation.run(context, ())
 
-    modules = tmp_path / "src" / "modules"
+    modules = tmp_path / "src" / "nucleus"
     captured = capsys.readouterr()
     assert code == 0
     assert calls[0] == (
@@ -111,17 +111,17 @@ def test_step_07_names_the_file_without_a_schema(
 ) -> None:
     """A data file that declares no schema is an error naming that file."""
     _github(tmp_path)
-    _write(tmp_path, "src/modules/broken.json", {"a": 1})
+    _write(tmp_path, "src/nucleus/broken.json", {"a": 1})
     stub_run(monkeypatch, completed(), completed())
     context = make_context(tmp_path, number=7, has_args=True)
 
-    code = schema_validation.run(context, ("src/modules/broken.json",))
+    code = schema_validation.run(context, ("src/nucleus/broken.json",))
 
     captured = capsys.readouterr()
     assert code == 1
     assert captured.err == (
         f"[step 07] check: error: Missing $schema in "
-        f"{Path('src/modules/broken.json')}\n"
+        f"{Path('src/nucleus/broken.json')}\n"
         "[step 07] check: error: schema validation failed with 1 error(s)\n"
     )
 
@@ -131,17 +131,17 @@ def test_step_07_rejects_an_empty_schema_value(
 ) -> None:
     """A present but empty ``$schema`` is invalid rather than satisfied."""
     _github(tmp_path)
-    _write(tmp_path, "src/modules/empty.json", {"$schema": ""})
+    _write(tmp_path, "src/nucleus/empty.json", {"$schema": ""})
     stub_run(monkeypatch, completed(), completed())
     context = make_context(tmp_path, number=7, has_args=True)
 
-    code = schema_validation.run(context, ("src/modules/empty.json",))
+    code = schema_validation.run(context, ("src/nucleus/empty.json",))
 
     captured = capsys.readouterr()
     assert code == 1
     assert captured.err == (
         f"[step 07] check: error: Invalid $schema in "
-        f"{Path('src/modules/empty.json')}: must be a non-empty string\n"
+        f"{Path('src/nucleus/empty.json')}: must be a non-empty string\n"
         "[step 07] check: error: schema validation failed with 1 error(s)\n"
     )
 
@@ -151,17 +151,17 @@ def test_step_07_names_a_whole_tree_file_relative_to_the_checkout(
 ) -> None:
     """A whole-tree run reports the checkout-relative path, not an absolute one."""
     _github(tmp_path)
-    _write(tmp_path, "src/modules/broken.json", {"a": 1})
+    _write(tmp_path, "src/nucleus/broken.json", {"a": 1})
     stub_run(monkeypatch, completed(), completed())
     context = make_context(
-        tmp_path, number=7, cached_json_paths=("src/modules/broken.json",)
+        tmp_path, number=7, cached_json_paths=("src/nucleus/broken.json",)
     )
 
     code = schema_validation.run(context, ())
 
     captured = capsys.readouterr()
     assert code == 1
-    assert f"Missing $schema in {Path('src/modules/broken.json')}\n" in captured.err
+    assert f"Missing $schema in {Path('src/nucleus/broken.json')}\n" in captured.err
     assert str(tmp_path) not in captured.err
 
 
@@ -206,13 +206,13 @@ def test_step_07_never_fetches_a_remote_schema(
     _github(tmp_path)
     _write(
         tmp_path,
-        "src/modules/remote.json",
+        "src/nucleus/remote.json",
         {"$schema": "https://example.invalid/schema.json"},
     )
     calls = stub_run(monkeypatch, completed(), completed())
     context = make_context(tmp_path, number=7, has_args=True)
 
-    code = schema_validation.run(context, ("src/modules/remote.json",))
+    code = schema_validation.run(context, ("src/nucleus/remote.json",))
 
     captured = capsys.readouterr()
     assert code == 0

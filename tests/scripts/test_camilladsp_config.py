@@ -1,4 +1,4 @@
-"""Contract tests for the CamillaDSP configs under ``src/modules/configs/camilladsp/configs``.
+"""Contract tests for the CamillaDSP configs under ``src/nucleus_svc/configs/camilladsp``.
 
 A config whose ``devices.*.type`` is Alsa may name that device only as null or
 as an ALSA identifier, because an ALSA backend cannot open a CoreAudio or
@@ -23,10 +23,10 @@ from tests.scripts_support import REPO_ROOT
 __all__ = ()
 
 """The CamillaDSP configuration tree under test."""
-_CONFIG_DIR = REPO_ROOT / "src/modules/configs/camilladsp/configs"
+_CONFIG_DIR = REPO_ROOT / "src/nucleus_svc/configs/camilladsp"
 
 """The ALSA default device definition feeding the loopback card."""
-_ASOUND_CONF = REPO_ROOT / "src/modules/configs/asound/asound.conf"
+_ASOUND_CONF = REPO_ROOT / "src/nucleus_svc/configs/asound/asound.conf"
 
 """The ALSA prefixes this repository uses for a PCM name."""
 _ALSA_PREFIXES = ("hw:", "plughw:", "sysdefault:", "default", "dsnoop:")

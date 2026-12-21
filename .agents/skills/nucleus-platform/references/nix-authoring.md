@@ -1,7 +1,7 @@
 ---
 description: "Use when authoring or editing Nix files in src/."
 name: "Nix Authoring"
-applyTo: "src/**/*.nix, src/modules/**/*.nix, src/nucleus_*/**/*.nix"
+applyTo: "src/**/*.nix, src/nucleus_*/**/*.nix"
 ---
 
 # Nix authoring

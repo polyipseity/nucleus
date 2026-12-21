@@ -57,8 +57,8 @@ def removal(monkeypatch: pytest.MonkeyPatch) -> Recorder:
 def repo(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     """Point the command at a temporary checkout that needs no git."""
     root = tmp_path / "repo"
-    (root / "src" / "modules").mkdir(parents=True)
-    (root / "src" / "modules" / "services.json").write_text(
+    (root / "src" / "nucleus_svc").mkdir(parents=True)
+    (root / "src" / "nucleus_svc" / "services.json").write_text(
         '{"$logging": {'
         '"MacBook": {"logDir": "~/logs", "systemLogDir": "/system/logs"}, '
         '"NixOS": {"logDir": "~/.local/share/nucleus/logs", '

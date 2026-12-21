@@ -4,7 +4,7 @@ A registry entry flagged ``prefixMatch`` stands in for one runtime service per
 configured instance, so its concrete ids exist only at runtime.
 :mod:`nucleus_svc.entries` carries the registry-only half of the same rules for
 the POSIX hosts. Every function here takes a host entry already resolved from
-``src/modules/services.json`` (``hosts.Windows``) or a mount already resolved
+``src/nucleus_svc/services.json`` (``hosts.Windows``) or a mount already resolved
 from the user registry, so the registry lookup and its "service not found"
 answer stay with the modules that own them.
 

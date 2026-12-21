@@ -17,7 +17,7 @@ __all__ = ()
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 
 """The registry every service in the tree is declared in."""
-_REGISTRY = _REPO_ROOT / "src" / "modules" / "services.json"
+_REGISTRY = _REPO_ROOT / "src" / "nucleus_svc" / "services.json"
 
 """The reference that classifies each registry service."""
 _POLICY = (

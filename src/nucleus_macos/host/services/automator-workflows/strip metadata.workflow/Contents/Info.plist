@@ -27,7 +27,7 @@
 			</dict>
 			<!--
 				Input types offered by Finder. Mirrors macosSendFileTypes in
-				src/modules/lib/strip-metadata-types.nix (parity-tested).
+				src/nucleus_utils/strip-metadata-types.nix (parity-tested).
 				com.adobe.pdf is absent by design: strip-metadata cannot rewrite
 				PDF metadata, so the action is not offered for PDFs.
 			-->

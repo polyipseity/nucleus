@@ -22,13 +22,13 @@ from tests.scripts_support import REPO_ROOT, capture, environment, require_tool
 __all__ = ()
 
 """The skill registry."""
-_REGISTRY = REPO_ROOT / "src/modules/configs/hermes-skills.json"
+_REGISTRY = REPO_ROOT / "src/nucleus_utils/configs/hermes-skills.json"
 
 """The skill registry schema."""
-_SCHEMA = REPO_ROOT / "src/modules/configs/hermes-skills.schema.json"
+_SCHEMA = REPO_ROOT / "src/nucleus_utils/configs/hermes-skills.schema.json"
 
 """The Hermes Nix module."""
-_MODULE = REPO_ROOT / "src/modules/hermes-agent.nix"
+_MODULE = REPO_ROOT / "src/nucleus_utils/hermes-agent.nix"
 
 """The six project-scope bundles the registry links."""
 _PROJECT_SKILLS = (
@@ -228,7 +228,7 @@ def test_module_declares_allow_builtin_skills() -> None:
 
 def test_activation_pins_the_skill_registry() -> None:
     """The module's activation references the shared skill registry."""
-    assert "src/modules/configs/hermes-skills.json" in _MODULE.read_text(
+    assert "src/nucleus_utils/configs/hermes-skills.json" in _MODULE.read_text(
         encoding="utf-8"
     ), f"no registry path in {_MODULE}"
 

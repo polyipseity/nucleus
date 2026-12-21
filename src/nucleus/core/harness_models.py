@@ -28,7 +28,7 @@ __all__ = ("HarnessModelsError", "config_paths", "converge")
 _LABEL = "harness-models"
 
 """The registry naming every harness and its config path."""
-_REGISTRY = Path("src", "modules", "configs", "harness-models.json")
+_REGISTRY = Path("src", "nucleus_utils", "configs", "harness-models.json")
 
 
 class HarnessModelsError(RuntimeError):

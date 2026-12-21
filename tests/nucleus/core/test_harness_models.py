@@ -58,8 +58,8 @@ def test_a_relative_path_is_refused(tmp_path):
 def _repo(tmp_path):
     """Return a repo root carrying the registry."""
     repo = tmp_path / "repo"
-    (repo / "src" / "modules" / "configs").mkdir(parents=True)
-    (repo / "src" / "modules" / "configs" / "harness-models.json").write_text(
+    (repo / "src" / "nucleus_utils" / "configs").mkdir(parents=True)
+    (repo / "src" / "nucleus_utils" / "configs" / "harness-models.json").write_text(
         '{"harnesses": [{"harness": "pi", "path": "~/.pi/models.json"}]}'
     )
     return repo

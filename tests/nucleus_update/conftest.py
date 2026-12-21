@@ -165,7 +165,7 @@ def repo(tmp_path: Path) -> Path:
     """Create a minimal checkout holding one lockfile."""
     root = tmp_path / "repo"
     (root / "src" / "lockfiles").mkdir(parents=True)
-    (root / "src" / "modules" / "packages").mkdir(parents=True)
+    (root / "src" / "nucleus_packages").mkdir(parents=True)
     (root / "src" / "lockfiles" / "lockfile.json").write_text(
         json.dumps({"updated": "2026-01-01T00:00:00Z", "bun": {"pi": "1.0.0"}})
     )

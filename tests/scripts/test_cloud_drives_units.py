@@ -16,7 +16,7 @@ from tests.scripts_support import REPO_ROOT
 __all__ = ()
 
 """The cloud-drives module under test."""
-_NIX_FILE = REPO_ROOT / "src/modules/cloud-drives.nix"
+_NIX_FILE = REPO_ROOT / "src/nucleus_cloud/cloud-drives.nix"
 
 """The full module text."""
 _TEXT = _NIX_FILE.read_text(encoding="utf-8")

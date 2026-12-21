@@ -12,7 +12,7 @@ let
     any
     ;
 
-  appsJsonText = builtins.readFile ../../src/modules/apps.json;
+  appsJsonText = builtins.readFile ../../src/nucleus_integrations/apps.json;
 
   parsedApps = builtins.fromJSON appsJsonText;
   appNames = builtins.filter (n: parsedApps.${n} ? hosts) (builtins.attrNames parsedApps);

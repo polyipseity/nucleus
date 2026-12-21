@@ -188,7 +188,7 @@ let
   # which Windows does not use, and the Windows root is a %ProgramData%
   # template that is not a POSIX path at all.
   loggingConfig =
-    (builtins.fromJSON (builtins.readFile ./../../src/modules/services.json))."$logging";
+    (builtins.fromJSON (builtins.readFile ./../../src/nucleus_svc/services.json))."$logging";
 
   nixosMachineKeyPath = "${builtins.dirOf loggingConfig.NixOS.systemLogDir}/sops/age/machine.txt";
   darwinMachineKeyPath = "${builtins.dirOf loggingConfig.MacBook.systemLogDir}/sops/age/machine.txt";

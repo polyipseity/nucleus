@@ -242,7 +242,7 @@ describe("sandbox status tone", () => {
 describe("readSafeDeleteUnproven", () => {
 	test("reads from NUCLEUS_REPO_ROOT candidate first", () => {
 		const root = mkdtempSync(join(tmpdir(), "sandbox-indicator-"));
-		const path = join(root, "src", "modules", "configs");
+		const path = join(root, "src", "nucleus_utils", "configs");
 		mkdirSync(path, { recursive: true });
 		const registryPath = join(path, "harness-filters.json");
 		writeFileSync(registryPath, JSON.stringify({ filters: [{ id: "safe-delete", settings: { unproven: "ask" } }] }));
@@ -252,7 +252,7 @@ describe("readSafeDeleteUnproven", () => {
 
 	test("falls back to cwd candidate", () => {
 		const cwd = mkdtempSync(join(tmpdir(), "sandbox-indicator-cwd-"));
-		const path = join(cwd, "src", "modules", "configs");
+		const path = join(cwd, "src", "nucleus_utils", "configs");
 		mkdirSync(path, { recursive: true });
 		writeFileSync(join(path, "harness-filters.json"), JSON.stringify({ filters: [{ id: "safe-delete", settings: { unproven: "deny" } }] }));
 
@@ -497,7 +497,7 @@ describe("buildSandboxStatusReport and /sandbox-status", () => {
 describe("readSafeDeleteUnproven real registry", () => {
 	test("reads the repo harness-filters.json safe-delete unproven value", () => {
 		const repoRoot = process.env.NUCLEUS_REPO_ROOT ?? process.cwd();
-		const registryPath = join(repoRoot, "src/modules/configs/harness-filters.json");
+		const registryPath = join(repoRoot, "src/nucleus_utils/configs/harness-filters.json");
 		const parsed = JSON.parse(readFileSync(registryPath, "utf8")) as {
 			filters?: Array<{ id?: string; settings?: { unproven?: string } }>;
 		};

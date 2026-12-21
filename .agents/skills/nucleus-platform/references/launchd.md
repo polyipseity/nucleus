@@ -50,4 +50,4 @@ launchd.agents."<name>" = {
 };
 ```
 
-In the darwin config, write the same keys through `lib.generators.toPlist { escape = true; }` as the `text` value. Primary-user persistent agents currently live in `src/nucleus_macos/host/camilladsp.nix` (as `home-manager.users.<user>.launchd.agents`), `src/nucleus_macos/platform/launchd-agents.nix`, `src/modules/ext-discord-music-rpc.nix`, and `src/modules/cloud-drives.nix`.
+In the darwin config, write the same keys through `lib.generators.toPlist { escape = true; }` as the `text` value. Primary-user persistent agents currently live in `src/nucleus_macos/host/camilladsp.nix` (as `home-manager.users.<user>.launchd.agents`), `src/nucleus_macos/platform/launchd-agents.nix`, `src/nucleus_utils/ext-discord-music-rpc.nix`, and `src/nucleus_cloud/cloud-drives.nix`.

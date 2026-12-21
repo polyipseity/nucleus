@@ -20,7 +20,7 @@
     // Prompt tools: v2 TUI plugin (/continue, /copy-user-prompt, /repeat-user-prompt).
     "./plugins/prompt-tools",
     // Superpowers is provisioned by symlinkSuperpowersPlugin and
-    // symlinkSuperpowersForOpencode in src/modules/agents.nix.
+    // symlinkSuperpowersForOpencode in src/nucleus_utils/agents.nix.
   ],
   "provider": {
     "litellm": {

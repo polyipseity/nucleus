@@ -14,7 +14,7 @@ __all__ = ()
 def _checkout(tmp_path: Path, templates: dict[str, str]) -> Path:
     """Write a checkout whose ``Windows`` entry carries ``templates`` and return its root."""
     root = tmp_path / "repo"
-    modules = root / "src" / "modules"
+    modules = root / "src" / "nucleus_svc"
     modules.mkdir(parents=True)
     (modules / "services.json").write_text(
         json.dumps({"$logging": {"Windows": templates}}),

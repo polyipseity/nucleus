@@ -14,7 +14,7 @@ let
   inherit (import ../lib.nix) assert';
 
   repoRoot = ../..;
-  manifestDir = repoRoot + "/src/modules/scoop-manifests";
+  manifestDir = repoRoot + "/src/nucleus_packages/scoop-manifests";
 
   # Mirrors definitions.hashPattern in the Scoop schema.
   # ref: https://raw.githubusercontent.com/ScoopInstaller/Scoop/master/schema.json

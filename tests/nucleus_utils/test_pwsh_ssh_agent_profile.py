@@ -1,7 +1,7 @@
 """The POSIX PowerShell profile exports the SSH agent environment.
 
 The profile is a Nix-substituted template, so its behaviour exists only after
-substitution: this suite performs the same replacement ``src/modules/pwsh.nix``
+substitution: this suite performs the same replacement ``src/nucleus_utils/pwsh.nix``
 does and loads the result in pwsh, which is the only way to observe the exported
 variables.
 """

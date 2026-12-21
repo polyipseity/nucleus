@@ -1,6 +1,6 @@
 """Deploy the single ``nucleus`` command shim into the managed bin directory.
 
-The manifest ``src/modules/completions/nucleus-apps.json`` lists the one
+The manifest ``src/nucleus_check/completions/nucleus-apps.json`` lists the one
 ``nucleus`` app binary. The shim re-resolves the checkout from
 ``%NUCLEUS_REPO_ROOT%`` at run time, so it survives the checkout moving, and
 runs the same Python store dispatch as the Nix wrapper in ``src/flake.nix``.
@@ -36,7 +36,7 @@ __all__ = ("converge",)
 _COMMAND = "nucleus-apps"
 
 """The manifest that lists the app binaries, below the checkout."""
-_MANIFEST = Path("src", "modules", "completions", "nucleus-apps.json")
+_MANIFEST = Path("src", "nucleus_check", "completions", "nucleus-apps.json")
 
 """The manifest key that holds the app binary names."""
 _COMMANDS = "commands"

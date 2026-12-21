@@ -2,7 +2,7 @@
 let
   inherit (import ../lib.nix) assert';
   coreText = builtins.readFile ../../src/nucleus/core/default.nix;
-  desired = builtins.fromJSON (builtins.readFile ../../src/modules/packages/desired.json);
+  desired = builtins.fromJSON (builtins.readFile ../../src/nucleus_packages/desired.json);
   hasRip2 = builtins.match ".*rip2 = \\{.*" coreText != null;
   hasSafeRm = builtins.any (e: e.name == "safe-rm") (desired.bun.MacBook or [ ]);
 in

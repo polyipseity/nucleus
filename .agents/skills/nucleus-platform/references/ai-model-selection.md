@@ -1,14 +1,14 @@
 ---
 description: "Use when adding or reviewing AI model selections in Ollama, VS Code chatLanguageModels, or Windows post-apply model sync."
 name: "AI Model Selection"
-applyTo: "src/modules/ai.nix, src/modules/configs/ollama/**, src/modules/configs/litellm/**, src/users/*/vscode/chatLanguageModels.*.json, src/nucleus_*/host/ai.nix, src/nucleus_ai/**, src/nucleus_windows/post_apply.py"
+applyTo: "src/nucleus_ai/ai.nix, src/nucleus_ai/configs/ollama/**, src/nucleus_ai/configs/litellm/**, src/users/*/vscode/chatLanguageModels.*.json, src/nucleus_*/host/ai.nix, src/nucleus_ai/**, src/nucleus_windows/post_apply.py"
 ---
 
 # AI model selection
 
 ## Profile keys
 
-`src/modules/configs/ollama/models.json` keys by PascalCase host name matching `networking.hostName` and `ComputerName`: `MacBook`, `NixOS`, `Windows`. No lowercase or generic names; a new host also needs detection in `src/nucleus_ai/context.py`.
+`src/nucleus_ai/configs/ollama/models.json` keys by PascalCase host name matching `networking.hostName` and `ComputerName`: `MacBook`, `NixOS`, `Windows`. No lowercase or generic names; a new host also needs detection in `src/nucleus_ai/context.py`.
 
 ## Budgets
 
@@ -20,7 +20,7 @@ applyTo: "src/modules/ai.nix, src/modules/configs/ollama/**, src/modules/configs
 
 ## Cross-file sync
 
-One change updates `src/modules/configs/ollama/models.json` and `src/users/default/vscode/chatLanguageModels.{MacBook,NixOS,Windows}.json`. Each host's IDs must be a subset of that host's `models.json` key, with no stale entries.
+One change updates `src/nucleus_ai/configs/ollama/models.json` and `src/users/default/vscode/chatLanguageModels.{MacBook,NixOS,Windows}.json`. Each host's IDs must be a subset of that host's `models.json` key, with no stale entries.
 
 ## Quantization
 

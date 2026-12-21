@@ -5,7 +5,7 @@ name: "Service Firing Policy Reference"
 
 # Service firing policy reference
 
-Per-host mechanism, scope, and unit path live in `src/modules/services.json`. Read them there; this file only classifies services by how they fire and records the rules the JSON cannot express.
+Per-host mechanism, scope, and unit path live in `src/nucleus_svc/services.json`. Read them there; this file only classifies services by how they fire and records the rules the JSON cannot express.
 
 ## Default templates per platform
 

@@ -5,7 +5,7 @@
 
 let
   inherit (import ../lib.nix) all assert';
-  moduleText = builtins.readFile ../../src/modules/hermes-agent.nix;
+  moduleText = builtins.readFile ../../src/nucleus_utils/hermes-agent.nix;
 
   # A small substring check keeps this suite pure: no nixpkgs import and no
   # regex escaping of the Nix expressions the module must declare. Builtins do

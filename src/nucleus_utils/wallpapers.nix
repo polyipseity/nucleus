@@ -14,7 +14,7 @@
 let
   repoRoot = ../../.;
   overlayLib = import ../nucleus/users/overlay.nix { inherit lib; };
-  wallpaperPaths = import ./lib/wallpaper-paths.nix {
+  wallpaperPaths = import ./wallpaper-paths.nix {
     inherit lib repoRoot;
     overlayLib = overlayLib;
   };

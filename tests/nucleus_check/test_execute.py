@@ -62,7 +62,7 @@ def _git(
 
 def _fixture(root: Path) -> None:
     """Create one file of each prepared list, plus the entries each list drops."""
-    _write(root, "src/modules/one.nix")
+    _write(root, "src/nucleus/one.nix")
     _write(root, "vendor/two.nix")
     _write(root, "src/data/one.json")
     _write(root, "src/data/one.schema.json")
@@ -82,7 +82,7 @@ def test_prepare_builds_the_four_lists(
 
     files = prepare(tmp_path, tmp_path)
 
-    assert files.cached_nix_paths == ("./src/modules/one.nix",)
+    assert files.cached_nix_paths == ("./src/nucleus/one.nix",)
     assert files.cached_yaml_paths == (
         "./.github/workflows/ci.yml",
         "./src/data/notes.yml",
@@ -97,7 +97,7 @@ def test_prepare_drops_the_paths_git_ignores(
 ) -> None:
     """The gitignore filter removes a matching path."""
     _fixture(tmp_path)
-    _git(monkeypatch, ignored=("./src/modules/one.nix", "src/data/one.json"))
+    _git(monkeypatch, ignored=("./src/nucleus/one.nix", "src/data/one.json"))
 
     files = prepare(tmp_path, tmp_path)
 

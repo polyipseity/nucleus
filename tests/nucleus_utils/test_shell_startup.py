@@ -1266,8 +1266,10 @@ def test_init_zsh_renders_tokens_and_keeps_minimal_trampolines() -> None:
 
 
 def test_shell_module_exports_icloud_config_and_darwin_only_hooks() -> None:
-    """`src/modules/shell/default.nix` exports the iCloud config as JSON and gates its hooks to Darwin."""
-    text = (_REPO_ROOT / "src/modules/shell/default.nix").read_text(encoding="utf-8")
+    """`src/nucleus_utils/shell/default.nix` exports the iCloud config as JSON and gates its hooks to Darwin."""
+    text = (_REPO_ROOT / "src/nucleus_utils/shell/default.nix").read_text(
+        encoding="utf-8"
+    )
     assert "macos-install-icloud-hooks.zsh" not in text
     assert "__ICLOUD_EXCLUDED_NAMES__" not in text
     assert "__ICLOUD_MANAGED_ROOTS__" not in text

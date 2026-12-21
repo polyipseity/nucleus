@@ -8,8 +8,8 @@ let
   read = path: builtins.readFile (repoRoot + "/${path}");
 
   sopsUtils = read "src/nucleus/config/sops-utils.nix";
-  agents = read "src/modules/agents.nix";
-  shell = read "src/modules/shell/default.nix";
+  agents = read "src/nucleus_utils/agents.nix";
+  shell = read "src/nucleus_utils/shell/default.nix";
   profile = read "src/nucleus_utils/shell/profile.ps1.in";
   claude = read "src/users/default/claude/settings.json";
 

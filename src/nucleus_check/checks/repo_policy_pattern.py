@@ -291,8 +291,15 @@ def _walked_nix(tree: Tree, directories: Sequence[str]) -> tuple[str, ...]:
 
 # --- config method compliance -------------------------------------------------
 
-"""The config directory whose files must be annotated where they are consumed."""
-_CONFIG_DIR = "src/modules/configs"
+"""The config directories whose files must be annotated where they are consumed."""
+_CONFIG_DIRS = (
+    "src/nucleus_ai/configs",
+    "src/nucleus_svc/configs",
+    "src/nucleus_utils/configs",
+)
+
+"""The lone config file outside the package config directories."""
+_CONFIG_FILES = ("src/nucleus_check/release-ages.json",)
 
 """The id the config-method annotation carries."""
 _CONFIG_RULE = "config-method"
@@ -305,8 +312,16 @@ _CONFIG_WINDOW = 10
 
 """The config basenames that are infrastructure rather than deployment config."""
 _CONFIG_INFRASTRUCTURE = frozenset(
-    {"harness-capabilities.json", "harness-models.json", "ollama/models.json"}
+    {
+        "harness-capabilities.json",
+        "harness-models.json",
+        "ollama/models.json",
+        "trust-paths.json",
+    }
 )
+
+"""Config subtrees that hold template payloads rather than deployed configs."""
+_CONFIG_TEMPLATE_PREFIXES = ("neovim/",)
 
 
 @dataclass(frozen=True, slots=True)
@@ -329,8 +344,6 @@ def _config_method(tree: Tree, _has_args: bool, _paths: tuple[str, ...]) -> _Sca
     """
     title = "config method compliance"
     pass_line = "config method compliance passed."
-    if not (tree.root / _CONFIG_DIR).is_dir():
-        return _Scanned(collect(title, ()), pass_line)
     sources = tree.gitignored(
         tree.files(
             ("src",),
@@ -338,15 +351,23 @@ def _config_method(tree: Tree, _has_args: bool, _paths: tuple[str, ...]) -> _Sca
             exclude=("*/vendor/*", "*/configs/*"),
         )
     )
-    configs = tuple(
-        path for path in tree.files((_CONFIG_DIR,)) if _config_is_checked(path)
-    )
-    if not configs:
+    located: list[tuple[str, str]] = []
+    for root in _CONFIG_DIRS:
+        located.extend(
+            (root, path)
+            for path in tree.files((root,))
+            if _config_is_checked(root, path)
+        )
+    for root in _CONFIG_FILES:
+        if (tree.root / root).is_file():
+            directory = root.rsplit("/", 1)[0]
+            located.append((directory, root))
+    if not located:
         return _Scanned(
             collect(title, ()), "config method compliance passed (0 configs)."
         )
-    relative = tuple(path.removeprefix(f"{_CONFIG_DIR}/") for path in configs)
-    bases = tuple(path.rsplit("/", 1)[-1] for path in configs)
+    relative = tuple(path.removeprefix(f"{root}/") for root, path in located)
+    bases = tuple(relative_entry.rsplit("/", 1)[-1] for relative_entry in relative)
     templates = tuple(_template(base) for base in bases)
     base_needles = tuple(base.lower() for base in bases)
     template_needles = tuple(template.lower() for template in templates if template)
@@ -407,15 +428,17 @@ def _config_method(tree: Tree, _has_args: bool, _paths: tuple[str, ...]) -> _Sca
     )
 
 
-def _config_is_checked(path: str) -> bool:
-    """Return whether ``path`` under the config directory is deployment config."""
+def _config_is_checked(root: str, path: str) -> bool:
+    """Return whether ``path`` under a config root is deployment config."""
     name = path.rsplit("/", 1)[-1]
     if name in {".gitkeep", ".gitignore"}:
         return False
     if fnmatchcase(name, "*.schema.json") or fnmatchcase(name, "*.nix"):
         return False
-    rel = path.removeprefix(f"{_CONFIG_DIR}/")
-    return not (fnmatchcase(rel, "agents/*") or rel in _CONFIG_INFRASTRUCTURE)
+    rel = path.removeprefix(f"{root}/")
+    if rel in _CONFIG_INFRASTRUCTURE or rel.startswith(_CONFIG_TEMPLATE_PREFIXES):
+        return False
+    return not fnmatchcase(rel, "agents/*")
 
 
 def _template(base: str) -> str:

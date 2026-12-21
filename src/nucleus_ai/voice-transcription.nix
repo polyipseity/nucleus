@@ -1,7 +1,7 @@
-# src/modules/voice-transcription.nix - local speech-to-text via whisper-cpp.
+# src/nucleus_ai/voice-transcription.nix - local speech-to-text via whisper-cpp.
 #
 # The package is declared in core/default.nix managedPackages and, on Windows, in the
-# Scoop list of src/modules/packages/desired.json. This module owns the ggml
+# Scoop list of src/nucleus_packages/desired.json. This module owns the ggml
 # weights, which no package manager ships.
 #
 # WHY whisper.cpp: hermes-agent.nix already drops the hermes `voice` group

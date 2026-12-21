@@ -14,10 +14,10 @@
 }:
 
 let
-  servicesJSON = builtins.fromJSON (builtins.readFile ../../modules/services.json);
+  servicesJSON = builtins.fromJSON (builtins.readFile ../../nucleus_svc/services.json);
   wsPort = toString servicesJSON.camilladsp.network.websocket.port;
 
-  commands = import ../../modules/service-commands.nix { inherit nucleusApps; };
+  commands = import ../../nucleus_svc/service-commands.nix { inherit nucleusApps; };
 
   envVars = import ../../nucleus/config/env-secrets.nix {
     inherit

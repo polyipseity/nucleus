@@ -1,12 +1,12 @@
 ---
 description: "Use when adding, renaming, or reviewing nucleus command-surface entries (subcommand dispatch, wrappers, completions, or the agent-host-shell wrapper). Covers the single-binary command surface, internal-invocation policy, Windows parity, completion generation, and the agent-host-shell wrapper location."
 name: "Nucleus Command Surface"
-applyTo: "src/flake.nix, scripts/**/*.sh, scripts/**/*.ps1, src/nucleus_utils/shell/**/*.sh, src/nucleus_utils/shell/**/*.ps1, src/nucleus_utils/shell/**/*.in, src/nucleus_utils/configs/**, src/nucleus_check/completions/**, src/modules/shell/default.nix"
+applyTo: "src/flake.nix, scripts/**/*.sh, scripts/**/*.ps1, src/nucleus_utils/shell/**/*.sh, src/nucleus_utils/shell/**/*.ps1, src/nucleus_utils/shell/**/*.in, src/nucleus_utils/configs/**, src/nucleus_check/completions/**, src/nucleus_utils/shell/default.nix"
 ---
 
 # Nucleus command surface
 
-The repository ships one `nucleus` executable (`nucleus <command>`). `src/flake.nix` defines its one package through `writeNucleusShellApplication` / `mkNucleusPackage`; `nucleusAppsMac` and `nucleusAppsLinux` hold the single `nucleus` attr, and `nucleusCommandNames` derives from the attr names. There is no per-command app registration. `src/modules/completions/nucleus-apps.json` is the manifest carrying `["nucleus"]`; `packages.nucleus-apps` builds it and checks compare it byte-for-byte.
+The repository ships one `nucleus` executable (`nucleus <command>`). `src/flake.nix` defines its one package through `writeNucleusShellApplication` / `mkNucleusPackage`; `nucleusAppsMac` and `nucleusAppsLinux` hold the single `nucleus` attr, and `nucleusCommandNames` derives from the attr names. There is no per-command app registration. `src/nucleus_check/completions/nucleus-apps.json` is the manifest carrying `["nucleus"]`; `packages.nucleus-apps` builds it and checks compare it byte-for-byte.
 
 A service is never a public command. `camilladsp-heartbeat` is reached through the internal `nucleus svc daemon camilladsp-heartbeat` route its supervisor runs, and the store-path watchdog stays off PATH. A host manual names a hidden route only when an operator needs the direct form.
 
@@ -28,7 +28,7 @@ Internal code never calls a bare `nucleus-*` PATH command (there is none): use `
 
 ## Completions
 
-`nucleus_check.completions.generate` reads `src/modules/completions/nucleus-cli-spec.json` against the command list in `src/modules/completions/nucleus-apps.json` and writes both generated regions: the zsh completion files and the PowerShell flag inventory in `src/nucleus_utils/shell/profile.ps1.in`. Regenerate every committed completion artifact after a command-surface change; step `10-completions-fresh` and the flake checks fail on drift. Never hand-edit generated files.
+`nucleus_check.completions.generate` reads `src/nucleus_check/completions/nucleus-cli-spec.json` against the command list in `src/nucleus_check/completions/nucleus-apps.json` and writes both generated regions: the zsh completion files and the PowerShell flag inventory in `src/nucleus_utils/shell/profile.ps1.in`. Regenerate every committed completion artifact after a command-surface change; step `10-completions-fresh` and the flake checks fail on drift. Never hand-edit generated files.
 
 ## Agent host wrapper
 

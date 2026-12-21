@@ -137,7 +137,7 @@ let
   srt = if pathExists srtPath then builtins.fromJSON (readRepo srtPath) else { };
   allowWrite = srt.filesystem.allowWrite or [ ];
 
-  agentsNix = readIfExists "src/modules/agents.nix";
+  agentsNix = readIfExists "src/nucleus_utils/agents.nix";
   posixScriptPath = "src/nucleus_utils/artifacts.py";
   windowsModulePath = "src/nucleus_windows/artifacts.py";
   windowsModule = readIfExists windowsModulePath;
@@ -160,9 +160,9 @@ let
       "cmudict pin hash must match the nltk_data index entry in SRI form, found: ${cmudictPin.hash or "<missing>"}";
 
   test_old_pin_removed = assert' (
-    !pathExists "src/modules/configs/nltk-corpus.json"
-    && !pathExists "src/modules/configs/nltk-corpus.schema.json"
-  ) "the cmudict pin must live only in the lockfile, not in src/modules/configs/";
+    !pathExists "src/nucleus_ai/configs/nltk-corpus.json"
+    && !pathExists "src/nucleus_ai/configs/nltk-corpus.schema.json"
+  ) "the cmudict pin must live only in the lockfile, not in src/nucleus_ai/configs/";
 
   test_schema_declares_nltk = assert' (
     builtins.hasAttr "nltk" (schema.properties or { })

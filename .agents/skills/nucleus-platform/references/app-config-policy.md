@@ -1,12 +1,12 @@
 ---
-description: "Use when adding or editing configs in src/modules/configs/, src/nucleus/config/, or application settings."
+description: "Use when adding or editing configs in src/nucleus_*/configs/, src/nucleus/config/, or application settings."
 name: "Application Config Policy"
-applyTo: "src/nucleus/config/**, src/nucleus/**/*.nix, src/modules/configs/**, src/modules/**/*.nix, src/nucleus_*/**/*.nix, src/nucleus_windows/**/*.py, src/flake.nix, src/users/**/*.json, tests/modules/*-tests.nix, tests/integration/*-tests.nix"
+applyTo: "src/nucleus/config/**, src/nucleus/**/*.nix, src/nucleus_*/configs/**, src/nucleus_*/**/*.nix, src/nucleus_windows/**/*.py, src/flake.nix, src/users/**/*.json, tests/modules/*-tests.nix, tests/integration/*-tests.nix"
 ---
 
 # Application config policy
 
-Method priority for `src/modules/configs/` and `src/nucleus/config/`. Method 1 is the default; deviations need `# check-suppress:config-method: method N (name) -- <technical reason>`. Preference is not a technical reason.
+Method priority for `src/nucleus_*/configs/` and `src/nucleus/config/`. Method 1 is the default; deviations need `# check-suppress:config-method: method N (name) -- <technical reason>`. Preference is not a technical reason.
 
 ## Method 1: writable symlink
 
@@ -30,7 +30,7 @@ Nucleus-owned scripts only, reading config through `$NUCLEUS_REPO_ROOT`.
 
 ## Host-specific lib/
 
-`src/modules/configs/<name>/lib/` holds overrides an app auto-loads. The base config stays valid on all hosts; an override deploys only where it applies, documented in the lib header and deployment module. When the override is host-neutral, keep it in the base config: `src/users/default/direnv/direnvrc` defines the `_nix()` hook that pipes `nix print-dev-env` through `nucleus utils shell filter-nix-dev-env`.
+`src/nucleus_*/configs/<name>/lib/` holds overrides an app auto-loads. The base config stays valid on all hosts; an override deploys only where it applies, documented in the lib header and deployment module. When the override is host-neutral, keep it in the base config: `src/users/default/direnv/direnvrc` defines the `_nix()` hook that pipes `nix print-dev-env` through `nucleus utils shell filter-nix-dev-env`.
 
 ## Per-user overrides
 

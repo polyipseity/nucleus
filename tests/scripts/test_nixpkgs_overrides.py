@@ -11,7 +11,7 @@ from tests.scripts_support import REPO_ROOT
 __all__ = ()
 
 """The temporary nixpkgs overrides module."""
-_OVERRIDES = REPO_ROOT / "src/modules/packages/nixpkgs-overrides.nix"
+_OVERRIDES = REPO_ROOT / "src/nucleus_packages/nixpkgs-overrides.nix"
 
 """The instructions that document the override mechanism."""
 _INSTRUCTION = REPO_ROOT / ".agents/instructions/nixpkgs-overrides.instructions.md"

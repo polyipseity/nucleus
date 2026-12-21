@@ -27,11 +27,11 @@ _FALLBACKS: Mapping[str, str] = {
 
 def rotate_and_expire(root: Path, options: Options) -> int:
     """Rotate and expire the USER and SYSTEM logs, returning the last failure."""
-    services = root / "src" / "modules" / "services.json"
+    services = root / "src" / "nucleus_svc" / "services.json"
     if not services.is_file():
         console.say("services.json not found; skipping log rotation")
         return 0
-    schema = root / "src" / "modules" / "services.schema.json"
+    schema = root / "src" / "nucleus_svc" / "services.schema.json"
     max_size = options.log_max_size or _default(schema, "maxSize")
     max_files = options.log_max_files or _default(schema, "maxFiles")
     compress = options.log_compress or _default(schema, "compress")

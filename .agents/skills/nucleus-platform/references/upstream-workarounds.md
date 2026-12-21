@@ -35,9 +35,9 @@ A workaround compensates for an upstream limitation. Two categories:
 | W15 | src/flake.nix:340-360 | steamcmd custom derivation | Valve CDN / nixpkgs | nixpkgs adds steamcmd Darwin |
 | W16 | src/flake.nix:378-390 | camilladsp custom derivation | WinGet/Scoop | upstream adds to WinGet/Scoop |
 | W17 | src/flake.nix:139-140 | dotnet-runtime-6.0.36 permittedInsecurePackages | .NET EOL | EIDE uses newer .NET |
-| W18 | src/modules/ext-discord-music-rpc.nix:85 | substituteInPlace pyproject.toml (drops git dep on pypresence) | upstream packaging | upstream drops git dep |
+| W18 | src/nucleus_utils/ext-discord-music-rpc.nix:85 | substituteInPlace pyproject.toml (drops git dep on pypresence) | upstream packaging | upstream drops git dep |
 | W19 | src/flake.nix:443-452 | litellm stripExclude *.ico/*.cur on Darwin | nixpkgs PR #539458 | PR merges |
-| W20 | src/modules/configs/ (psgallery) | psgallery pin+hash (no upstream age feature) | PSGallery API | PSGallery adds age feature |
+| W20 | src/nucleus_check/release-ages.json (psgallery) | psgallery pin+hash (no upstream age feature) | PSGallery API | PSGallery adds age feature |
 | W21 | src/nucleus_vm/vagrant-plugins.nix | vagrant-utm-gemspec.patch | vagrant-utm | upstream fixes gemspec |
 | W22 | src/nucleus_vm/NixOS/disk-image/make-btrfs-disk-image.nix | make-disk-image-btrfs.patch | nixos-generators | upstream adds btrfs |
 
@@ -47,7 +47,7 @@ A workaround compensates for an upstream limitation. Two categories:
 |----|----------|------------|--------|
 | W23 | src/nucleus_vm/android_config.py | fake-wifi guest commands | guest has no Nix store; structural |
 | W24 | src/flake.nix:489 | SIP launchd daemon /bin/sh wrapper | SIP policy; permanent |
-| W25 | src/modules/packages/nixpkgs-overrides.nix | R doCheck = false on Darwin | R 4.6.1 is uncached for aarch64-darwin and its own check fails in the Nix sandbox |
+| W25 | src/nucleus_packages/nixpkgs-overrides.nix | R doCheck = false on Darwin | R 4.6.1 is uncached for aarch64-darwin and its own check fails in the Nix sandbox |
 
 ## How to check
 

@@ -27,7 +27,7 @@ def test_the_address_comes_from_the_service_registry(
     monkeypatch: pytest.MonkeyPatch, tmp_path
 ) -> None:
     """The admin endpoint is declared, so it must not be hard-coded in the step."""
-    services = tmp_path / "src" / "modules" / "services.json"
+    services = tmp_path / "src" / "nucleus_svc" / "services.json"
     services.parent.mkdir(parents=True)
     services.write_text(
         '{"caddy": {"network": {"admin": {"host": "10.0.0.2", "port": 9999}}}}'

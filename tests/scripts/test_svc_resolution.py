@@ -230,7 +230,7 @@ def _workspace(tmp_path: Path) -> _Workspace:
     home = root / "home"
     log_dir = root / "log"
     for directory in (
-        repo / "src/modules",
+        repo / "src/nucleus_svc",
         bin_dir,
         home,
         log_dir,
@@ -278,7 +278,7 @@ def _workspace(tmp_path: Path) -> _Workspace:
             },
         },
     }
-    (repo / "src/modules/services.json").write_text(
+    (repo / "src/nucleus_svc/services.json").write_text(
         json.dumps(services, indent=2) + "\n", encoding="utf-8"
     )
     _write_stub(bin_dir / "launchctl", _LAUNCHCTL_STUB)

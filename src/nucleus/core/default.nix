@@ -37,7 +37,7 @@ let
       nixpkgs = "R";
       # WHY: single wrapped R keeps the T16-confirmed package set explicit and
       # avoids ad-hoc per-user installs.
-      nixpkgsPackage = (import ../../modules/r.nix { inherit pkgs; }).R;
+      nixpkgsPackage = (import ../../nucleus_packages/r.nix { inherit pkgs; }).R;
       winget = "RProject.R";
     };
     actionlint = {
@@ -810,7 +810,7 @@ let
     radian = {
       category = "cli";
       nixpkgs = "radian";
-      nixpkgsPackage = (import ../../modules/r.nix { inherit pkgs; }).radian;
+      nixpkgsPackage = (import ../../nucleus_packages/r.nix { inherit pkgs; }).radian;
     };
     rclone = {
       category = "cli";
@@ -1151,7 +1151,7 @@ let
       winget = "9NBDXK71NK08";
     };
     # WHY: no `winget` id exists, so Windows takes the Scoop entry in
-    # src/modules/packages/desired.json. Weights are pinned under `whisper`.
+    # src/nucleus_packages/desired.json. Weights are pinned under `whisper`.
     whisper-cpp = {
       category = "cli";
       nixpkgs = "whisper-cpp";

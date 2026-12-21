@@ -29,7 +29,7 @@ from nucleus_check.registration import StepContext
 __all__ = ("run",)
 
 """The committed command manifest checked against its derivation."""
-_MANIFEST = Path("src/modules/completions/nucleus-apps.json")
+_MANIFEST = Path("src/nucleus_check/completions/nucleus-apps.json")
 
 """The committed Windows allow-list checked against its derivation."""
 _WINGET = Path("src/nucleus_windows/host/system/winget-packages.json")
@@ -276,7 +276,7 @@ def _nucleus_apps(session: _Session) -> bool:
     elif status == "stale":
         report.print_step_error(
             session.context,
-            "src/modules/completions/nucleus-apps.json is stale — regenerate it "
+            "src/nucleus_check/completions/nucleus-apps.json is stale — regenerate it "
             "from its derivation (see .agents/instructions/nucleus-apps.instructions.md)",
         )
         ok = False

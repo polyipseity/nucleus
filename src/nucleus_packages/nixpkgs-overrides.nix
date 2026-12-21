@@ -1,7 +1,7 @@
 # TEMPORARY nixpkgs overrides
 # Mechanism: this file defines the single overlay for any package that must
 # differ from the pinned `nixpkgs`, either through pinned `nixpkgs-next` or a
-# local recipe under `src/modules/packages/`. Discovery: see
+# local recipe under `src/nucleus_packages/`. Discovery: see
 # `.agents/instructions/nixpkgs-overrides.instructions.md` and the
 # "Build and validation" bullet in `AGENTS.md`. Removal: delete an entry in the
 # same commit that bumps the `nixpkgs` pin far enough to satisfy its removal

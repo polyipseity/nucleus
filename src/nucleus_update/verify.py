@@ -1,7 +1,7 @@
 """The installed-version probes behind ``update lockfile --verify-installed``.
 
 Each probe compares one pinned section against what this host actually has
-installed, scoped to the packages ``src/modules/packages/desired.json`` says the
+installed, scoped to the packages ``src/nucleus_packages/desired.json`` says the
 host manages, so a Windows-only pin never reports drift on macOS. Hard pins
 fail the run; suggestion sections, VCS pins, and editor extensions only warn.
 Nothing here writes.
@@ -20,7 +20,7 @@ from nucleus_update import console, context, document
 __all__ = ("run",)
 
 """The package registry that scopes every probe to this host."""
-_DESIRED = Path("src") / "modules" / "packages" / "desired.json"
+_DESIRED = Path("src") / "nucleus_packages" / "desired.json"
 
 """The lockfile the probes read, relative to the checkout."""
 _LOCKFILE = Path("src") / "lockfiles" / "lockfile.json"

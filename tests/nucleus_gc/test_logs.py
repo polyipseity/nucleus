@@ -28,7 +28,7 @@ SCHEMA = """{
 @pytest.fixture
 def checkout(repo: Path) -> Path:
     """Add the logging schema beside the service registry."""
-    (repo / "src" / "modules" / "services.schema.json").write_text(SCHEMA)
+    (repo / "src" / "nucleus_svc" / "services.schema.json").write_text(SCHEMA)
     return repo
 
 
@@ -190,7 +190,7 @@ def test_missing_schema_default_is_an_error(
     checkout: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A registry without a readable default is a hard error, not an empty value."""
-    (checkout / "src" / "modules" / "services.schema.json").write_text("{}")
+    (checkout / "src" / "nucleus_svc" / "services.schema.json").write_text("{}")
     monkeypatch.setenv("NUCLEUS_LOG_DIR", str(checkout / "logs"))
     with pytest.raises(console.GcError):
         logs.rotate_and_expire(checkout, options.Options())

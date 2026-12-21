@@ -1,4 +1,4 @@
-# src/modules/hermes-agent.nix: Nucleus wrapper for upstream hermes-agent Home Manager module.
+# src/nucleus_utils/hermes-agent.nix: Nucleus wrapper for upstream hermes-agent Home Manager module.
 #
 # Wraps upstream's `programs.hermes-agent` and `services.hermes-agent`. API keys
 # go in the per-user env-secrets.json with consumers: ["hermes-agent"] plus the
@@ -19,7 +19,7 @@ let
 
   # Secret selection and coverage auditing live in a pure library so both rules
   # are fixture-testable without a NixOS evaluation.
-  hermesSecretUtils = import ./lib/hermes-secrets.nix;
+  hermesSecretUtils = import ./hermes-secrets.nix;
 
   # Resolves the bridge plugin through the shared per-user overlay contract.
   overlay = (import ../nucleus/users/overlay.nix { inherit lib; }).mkUserOverlay {
@@ -436,7 +436,7 @@ in
       # check-suppress:config-method: method 4 (runtime direct read) -- the registry is read from the live checkout at activation so both profiles see edits without a rebuild
       printf '%s\n' ${lib.escapeShellArg hermesSkillsShell} |
         sh -s -- \
-          "${repoRoot}/src/modules/configs/hermes-skills.json" \
+          "${repoRoot}/src/nucleus_utils/configs/hermes-skills.json" \
           "$HOME/.hermes/skills" \
           "$HOME/.hermes/profiles/gateway/skills" \
           ${if config.hermesSkills.allowBuiltinSkills then "true" else "false"} \

@@ -7,7 +7,7 @@
   ...
 }:
 let
-  commands = import ../../modules/service-commands.nix { inherit nucleusApps; };
+  commands = import ../../nucleus_svc/service-commands.nix { inherit nucleusApps; };
 in
 lib.mkIf pkgs.stdenv.hostPlatform.isLinux {
   # Home Manager exposes GNOME settings via `dconf.*` (not `programs.dconf`), which

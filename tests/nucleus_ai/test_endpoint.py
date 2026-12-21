@@ -56,7 +56,7 @@ def test_a_service_without_a_network_is_skipped(
     checkout: Path,
 ) -> None:
     """A registry that omits ``litellm`` prints only the row it has and null in JSON."""
-    registry = checkout / "src/modules/services.json"
+    registry = checkout / "src/nucleus_svc/services.json"
     registry.write_text(
         json.dumps(
             {
@@ -89,10 +89,10 @@ def test_a_missing_registry_is_an_error(
     checkout: Path,
 ) -> None:
     """A checkout without the registry names the path it looked for."""
-    (checkout / "src/modules/services.json").unlink()
+    (checkout / "src/nucleus_svc/services.json").unlink()
     assert invoke(["endpoint"]) == 1
     expected = (
         f"ai: error: services registry not found at "
-        f"{checkout / 'src/modules/services.json'}\n"
+        f"{checkout / 'src/nucleus_svc/services.json'}\n"
     )
     assert capsys.readouterr().err == expected

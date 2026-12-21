@@ -18,7 +18,7 @@ _MODULE = "nucleus_ai.litellm_aliases"
 _MODULE_FILE = REPO_ROOT / "src" / "nucleus_ai" / "litellm_aliases.py"
 
 """The live LiteLLM configuration."""
-_LIVE_CONFIG = REPO_ROOT / "src/modules/configs/litellm/config.yml"
+_LIVE_CONFIG = REPO_ROOT / "src/nucleus_ai/configs/litellm/config.yml"
 
 
 def _run_aliases(tmp_path: Path, yaml_text: str) -> tuple[int, dict[str, object], str]:

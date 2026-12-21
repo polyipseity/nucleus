@@ -32,7 +32,7 @@ __all__ = ()
 _OWNER = REPO_ROOT / "src/nucleus_utils/hermes.py"
 
 """The module that carries the restore gate and config provisioning."""
-_MODULE = REPO_ROOT / "src/modules/hermes-agent.nix"
+_MODULE = REPO_ROOT / "src/nucleus_utils/hermes-agent.nix"
 
 """The files that state the upstream keep-20 retention contract."""
 _KEEP20_FILES = (
@@ -220,7 +220,7 @@ def test_hermes_home_is_created_as_a_real_directory() -> None:
 def test_both_backup_oneshots_are_registered_on_all_three_hosts() -> None:
     """Both backup jobs are user-scoped timers on every host."""
     loaded: object = json.loads(
-        (REPO_ROOT / "src/modules/services.json").read_text(encoding="utf-8")
+        (REPO_ROOT / "src/nucleus_svc/services.json").read_text(encoding="utf-8")
     )
     assert isinstance(loaded, Mapping), "services.json is not an object"
     services = cast("Mapping[str, object]", loaded)

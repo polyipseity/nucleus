@@ -9,7 +9,7 @@
 # @admin, env_redis_user_litellm_password).
 #
 # The endpoint (host/port) comes from the centralized service registry
-# (src/modules/services.json). Passwords are exposed to consumers as
+# (src/nucleus_svc/services.json). Passwords are exposed to consumers as
 # REDIS_PASSWORD and REDIS_USER_LITELLM_PASSWORD by the shared env catalog
 # (src/nucleus/environment/env-secrets.json).
 {
@@ -21,7 +21,7 @@
   ...
 }:
 let
-  # The endpoint comes from src/modules/services.json.
+  # The endpoint comes from src/nucleus_svc/services.json.
   servicesJSON = builtins.fromJSON (builtins.readFile ./services.json);
   redisCfg = servicesJSON.redis.network.default;
 

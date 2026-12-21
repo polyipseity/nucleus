@@ -269,7 +269,7 @@ def repo(
 ) -> Path:
     """Point the checkout at a temporary tree that carries a registry and users."""
     root = tmp_path / "repo"
-    modules = root / "src" / "modules"
+    modules = root / "src" / "nucleus_svc"
     modules.mkdir(parents=True)
     (modules / "services.json").write_text(json.dumps(_SERVICES), encoding="utf-8")
     (root / "src" / "users").mkdir()

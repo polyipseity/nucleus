@@ -84,11 +84,11 @@ def system_logs(tmp_path: Path) -> Path:
 def repo(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     """Point the rotation defaults at a temporary checkout with the real schema shape."""
     root = tmp_path / "repo"
-    (root / "src" / "modules").mkdir(parents=True)
-    (root / "src" / "modules" / "services.json").write_text(
+    (root / "src" / "nucleus_svc").mkdir(parents=True)
+    (root / "src" / "nucleus_svc" / "services.json").write_text(
         json.dumps(SERVICES), encoding="utf-8"
     )
-    (root / "src" / "modules" / "services.schema.json").write_text(
+    (root / "src" / "nucleus_svc" / "services.schema.json").write_text(
         json.dumps(SCHEMA), encoding="utf-8"
     )
     monkeypatch.setattr(context, "repository_root", lambda: root)

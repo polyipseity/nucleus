@@ -1,7 +1,7 @@
 """Behavioral tests for the completions generator and its committed outputs.
 
 The generator owns the single zsh completion file under
-``src/modules/completions/zsh`` and the flag inventory inside
+``src/nucleus_check/completions/zsh`` and the flag inventory inside
 ``src/nucleus_utils/shell/profile.ps1.in``. These tests pin check-mode idempotency,
 command coverage, dynamic provider wiring, the spec-driven flags and
 subcommands, shell-metacharacter escaping, flag parity, subcommand lists against
@@ -24,16 +24,16 @@ from tests.scripts_support import REPO_ROOT, capture, require_tool
 __all__ = ()
 
 """The managed zsh completion directory."""
-_COMPLETIONS_DIR = REPO_ROOT / "src/modules/completions/zsh"
+_COMPLETIONS_DIR = REPO_ROOT / "src/nucleus_check/completions/zsh"
 
 """The single generated zsh completion file."""
 _NUCLEUS_ZSH = _COMPLETIONS_DIR / "_nucleus"
 
 """The committed nucleus command manifest."""
-_MANIFEST = REPO_ROOT / "src/modules/completions/nucleus-apps.json"
+_MANIFEST = REPO_ROOT / "src/nucleus_check/completions/nucleus-apps.json"
 
 """The committed CLI specification."""
-_SPEC = REPO_ROOT / "src/modules/completions/nucleus-cli-spec.json"
+_SPEC = REPO_ROOT / "src/nucleus_check/completions/nucleus-cli-spec.json"
 
 """The PowerShell profile template carrying the generated inventory."""
 _PROFILE = REPO_ROOT / "src/nucleus_utils/shell/profile.ps1.in"
@@ -78,7 +78,7 @@ def _manifest_commands() -> tuple[str, ...]:
     """Return the commands the committed manifest lists, failing when empty."""
     detail = (
         "gen-completions: read nucleus command manifest: could not read nucleus "
-        "command list from src/modules/completions/nucleus-apps.json"
+        "command list from src/nucleus_check/completions/nucleus-apps.json"
     )
     try:
         document = _json_document(_MANIFEST)
@@ -240,7 +240,7 @@ def test_every_spec_command_has_an_embedded_completion_function() -> None:
         if text.count(f"_nucleus_{command}() {{") != 1:
             failures.append(
                 "gen-completions: coverage: missing "
-                f"src/modules/completions/zsh/_nucleus function _nucleus_{command}()"
+                f"src/nucleus_check/completions/zsh/_nucleus function _nucleus_{command}()"
             )
     assert not failures, "\n".join(failures)
 
@@ -482,7 +482,7 @@ def _write_metacharacter_fixture(root: Path) -> None:
         ],
     }
     _write(
-        root / "src/modules/completions/nucleus-cli-spec.json",
+        root / "src/nucleus_check/completions/nucleus-cli-spec.json",
         json.dumps(spec) + "\n",
     )
 
@@ -497,7 +497,7 @@ def _generate_metacharacter_fixture(
         "gen-completions: metacharacters in a subcommand description: "
         f"generator exited {code} against the stub repo root"
     )
-    return root / "src/modules/completions/zsh/_nucleus"
+    return root / "src/nucleus_check/completions/zsh/_nucleus"
 
 
 def test_metacharacter_description_generates_a_file(
@@ -690,7 +690,7 @@ def _tree_snapshot(root: Path) -> dict[str, tuple[int, int, int, int]]:
 @pytest.fixture(scope="module", autouse=True)
 def _tracked_tree_untouched() -> Iterator[None]:
     """Assert the module run leaves the tracked completions tree untouched."""
-    tree = REPO_ROOT / "src/modules/completions"
+    tree = REPO_ROOT / "src/nucleus_check/completions"
     before = _tree_snapshot(tree)
     yield
     after = _tree_snapshot(tree)
@@ -710,7 +710,7 @@ def test_check_leaves_the_tracked_completions_tree_untouched(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Check mode rewrites no tracked file and deletes none, even identically."""
-    tree = REPO_ROOT / "src/modules/completions"
+    tree = REPO_ROOT / "src/nucleus_check/completions"
     before = _tree_snapshot(tree)
     _run_generator(monkeypatch, REPO_ROOT, ("--check",))
     after = _tree_snapshot(tree)
@@ -823,7 +823,7 @@ def _write_provider_fixture(root: Path) -> Path:
     """Write the schema valueSource fixture and return its expected output path."""
     _write(root / "src/nucleus_utils/shell/profile.ps1.in", _PROFILE_MARKERS)
     _write(
-        root / "src/modules/completions/nucleus-cli-spec.json",
+        root / "src/nucleus_check/completions/nucleus-cli-spec.json",
         """{
   "$schema": "./nucleus-cli-spec.schema.json",
   "apps": [{
@@ -854,7 +854,7 @@ def _write_provider_fixture(root: Path) -> Path:
 }
 """,
     )
-    return root / "src/modules/completions/zsh/_nucleus"
+    return root / "src/nucleus_check/completions/zsh/_nucleus"
 
 
 def test_schema_value_source_tokens_have_generator_arms(
@@ -942,7 +942,7 @@ def test_extra_spec_command_fails_check_naming_the_single_file(
 ) -> None:
     """A temporary extra spec app makes check fail naming the generated single file."""
     root = tmp_path / "repo"
-    target = root / "src/modules/completions/zsh"
+    target = root / "src/nucleus_check/completions/zsh"
     target.parent.mkdir(parents=True, exist_ok=True)
     shutil.copytree(_COMPLETIONS_DIR, target)
     spec = _json_document(_SPEC)
@@ -951,7 +951,7 @@ def test_extra_spec_command_fails_check_naming_the_single_file(
         raise TypeError(f"{_SPEC}: 'apps' must be a list")
     spec["apps"] = [*apps, {"name": "zzz-extra-command"}]
     _write(
-        root / "src/modules/completions/nucleus-cli-spec.json",
+        root / "src/nucleus_check/completions/nucleus-cli-spec.json",
         json.dumps(spec, indent=2) + "\n",
     )
     profile = root / "src/nucleus_utils/shell/profile.ps1.in"
@@ -961,7 +961,7 @@ def test_extra_spec_command_fails_check_naming_the_single_file(
     captured = capsys.readouterr()
     output = captured.out + captured.err
     detail = f"rc={code} output={' | '.join(output.splitlines())}"
-    assert code != 0 and "src/modules/completions/zsh/_nucleus" in output.replace(
+    assert code != 0 and "src/nucleus_check/completions/zsh/_nucleus" in output.replace(
         "\\", "/"
     ), f"gen-completions: extra spec command detection: {detail}"
     assert "_nucleus-zzz-extra-command" not in output, detail
@@ -979,7 +979,7 @@ def test_platform_scoped_flags_split_between_zsh_and_pwsh(
     root = tmp_path / "repo"
     _write(root / "src/nucleus_utils/shell/profile.ps1.in", _PROFILE_MARKERS)
     _write(
-        root / "src/modules/completions/nucleus-cli-spec.json",
+        root / "src/nucleus_check/completions/nucleus-cli-spec.json",
         """{
   "$schema": "./nucleus-cli-spec.schema.json",
   "apps": [
@@ -999,7 +999,7 @@ def test_platform_scoped_flags_split_between_zsh_and_pwsh(
 """,
     )
     code = _run_generator(monkeypatch, root, ())
-    zsh_path = root / "src/modules/completions/zsh/_nucleus"
+    zsh_path = root / "src/nucleus_check/completions/zsh/_nucleus"
     zsh_text = zsh_path.read_text(encoding="utf-8") if zsh_path.is_file() else ""
     zsh_ok = (
         code == 0

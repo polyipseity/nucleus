@@ -60,7 +60,7 @@ let
     in
     builtins.replaceStrings [ "/" ] [ "\\" ] withProfile;
 
-  servicesJSON = builtins.fromJSON (builtins.readFile ../../modules/services.json);
+  servicesJSON = builtins.fromJSON (builtins.readFile ../../nucleus_svc/services.json);
   litellmEndpoint = servicesJSON.litellm.network.default;
   ollamaHost = "${litellmEndpoint.host}:${toString litellmEndpoint.port}";
 

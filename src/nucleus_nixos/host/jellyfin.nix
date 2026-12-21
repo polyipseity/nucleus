@@ -10,7 +10,7 @@
 { ... }:
 let
   # Centralized service registry: single source of truth for network config.
-  servicesJSON = builtins.fromJSON (builtins.readFile ../../modules/services.json);
+  servicesJSON = builtins.fromJSON (builtins.readFile ../../nucleus_svc/services.json);
   jellyfinHttpPort = servicesJSON.jellyfin.network.http.port;
   jellyfinHttpsPort = servicesJSON.jellyfin.network.https.port;
 in

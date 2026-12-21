@@ -14,7 +14,7 @@ __all__ = ()
 
 def _services(root: Path, log_dir: str) -> Path:
     """Write a ``services.json`` carrying ``log_dir`` for the Windows host."""
-    modules = root / "src" / "modules"
+    modules = root / "src" / "nucleus_svc"
     modules.mkdir(parents=True)
     document = {"$logging": {"Windows": {"logDir": log_dir, "systemLogDir": log_dir}}}
     (modules / "services.json").write_text(json.dumps(document), encoding="utf-8")
@@ -64,4 +64,4 @@ def test_services_json_falls_back_to_the_checkout(
     monkeypatch.delenv("NUCLEUS_SERVICES_JSON", raising=False)
     monkeypatch.setattr(context, "repository_root", lambda: tmp_path)
 
-    assert context.services_json() == tmp_path / "src" / "modules" / "services.json"
+    assert context.services_json() == tmp_path / "src" / "nucleus_svc" / "services.json"

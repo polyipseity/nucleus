@@ -3,7 +3,7 @@
 WHY the registry CLI owns the mechanism: it converges every app to one
 LaunchAgent after disabling the app-native startup, so no app-owned startup path
 stays active. The registry is read from the live checkout, not from this
-command's store snapshot, because a store tree carries no ``src/modules``.
+command's store snapshot, because a store tree carries no live checkout ``src/nucleus_integrations/apps.json``.
 """
 
 from collections.abc import Sequence

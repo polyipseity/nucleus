@@ -12,7 +12,7 @@
 }:
 
 let
-  servicesJSON = builtins.fromJSON (builtins.readFile ../../modules/services.json);
+  servicesJSON = builtins.fromJSON (builtins.readFile ../../nucleus_svc/services.json);
   caddyAdminAddr = "${servicesJSON.caddy.network.admin.host}:${toString servicesJSON.caddy.network.admin.port}";
   cfg = config.nucleus.httpsProxy;
 

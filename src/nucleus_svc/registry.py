@@ -180,7 +180,7 @@ def gate_targets(root: Path, host: str) -> tuple[str, ...]:
         SvcError: When the registry is missing, unreadable, or names a service
             type no host filter accepts.
     """
-    document = _document_at(root / "src" / "modules" / "services.json", host)
+    document = _document_at(root / "src" / "nucleus_svc" / "services.json", host)
     targets: list[str] = []
     for key, value in document.items():
         entry = _host_entry(value)

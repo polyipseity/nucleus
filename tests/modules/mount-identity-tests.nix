@@ -10,9 +10,9 @@
 let
   inherit (import ../lib.nix) assert';
 
-  identity = import ../../src/modules/lib/mount-identity.nix;
+  identity = import ../../src/nucleus_cloud/mount-identity.nix;
 
-  services = builtins.fromJSON (builtins.readFile ../../src/modules/services.json);
+  services = builtins.fromJSON (builtins.readFile ../../src/nucleus_svc/services.json);
   macEntry = services.cloud-drive.hosts.MacBook;
   linuxEntry = services.cloud-drive.hosts.NixOS;
 

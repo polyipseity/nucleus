@@ -45,7 +45,7 @@ _LOCKFILE = Path("src") / "lockfiles" / "lockfile.json"
 _LOCKFILE_KEY = "cargo-binstall"
 
 """The desired package registry, relative to the repository root."""
-_DESIRED_REGISTRY = Path("src") / "modules" / "packages" / "desired.json"
+_DESIRED_REGISTRY = Path("src") / "nucleus_packages" / "desired.json"
 
 """The desired registry key holding the crate entries."""
 _DESIRED_KEY = "cargo-binstall"
@@ -89,7 +89,7 @@ def setup_cargo_binstall(*, repo_root: Path | None = None) -> None:
     """Converge the declared cargo-binstall package set declaratively.
 
     ``repo_root`` locates ``src/lockfiles/lockfile.json`` and
-    ``src/modules/packages/desired.json``; a blank one resolves the checkout this
+    ``src/nucleus_packages/desired.json``; a blank one resolves the checkout this
     module ships in. The host key selects the desired list, so a registry without
     a list for this host stops before anything is installed.
 

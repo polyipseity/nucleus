@@ -1,6 +1,6 @@
 """The service registry path, its JSON-object read, and its log-template expansion.
 
-``src/modules/services.json`` carries one ``$logging`` entry per host, whose
+``src/nucleus_svc/services.json`` carries one ``$logging`` entry per host, whose
 ``logDir`` and ``systemLogDir`` templates are the source of every command's log
 roots. This module owns the path below a checkout, the object read and its
 errors, host-template extraction, and template expansion.
@@ -24,7 +24,7 @@ __all__ = (
 )
 
 """The service registry path relative to a checkout root."""
-_REGISTRY_RELATIVE = Path("src") / "modules" / "services.json"
+_REGISTRY_RELATIVE = Path("src") / "nucleus_svc" / "services.json"
 
 """The section of the registry that carries each host's log templates."""
 _LOGGING_KEY = "$logging"

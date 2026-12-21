@@ -35,13 +35,13 @@ from nucleus_check.registration import StepContext
 __all__ = ("run",)
 
 """The canonical nucleus app binary manifest."""
-_MANIFEST = Path("src/modules/completions/nucleus-apps.json")
+_MANIFEST = Path("src/nucleus_check/completions/nucleus-apps.json")
 
 """The CLI spec that owns every flag the completions render."""
-_SPEC = Path("src/modules/completions/nucleus-cli-spec.json")
+_SPEC = Path("src/nucleus_check/completions/nucleus-cli-spec.json")
 
 """The directory holding the generated zsh completion file."""
-_ZSH_DIR = Path("src/modules/completions/zsh")
+_ZSH_DIR = Path("src/nucleus_check/completions/zsh")
 
 """The single generated zsh completion file's name."""
 _ZSH_FILE = "_nucleus"
@@ -150,7 +150,7 @@ def _manifest_matches(context: StepContext) -> bool:
     elif status == "stale":
         report.print_step_error(
             context,
-            "src/modules/completions/nucleus-apps.json is stale — regenerate it "
+            "src/nucleus_check/completions/nucleus-apps.json is stale — regenerate it "
             "from ./src#nucleus-apps",
         )
         return False
@@ -267,7 +267,7 @@ def _generated_matches(context: StepContext) -> bool:
     if not zsh_file.is_file():
         report.print_step_error(
             context,
-            f"missing zsh completion file src/modules/completions/zsh/{_ZSH_FILE}",
+            f"missing zsh completion file src/nucleus_check/completions/zsh/{_ZSH_FILE}",
         )
         return False
     started = time.monotonic()

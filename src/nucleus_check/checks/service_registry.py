@@ -24,7 +24,7 @@ from nucleus_check.registration import StepContext
 __all__ = ("run",)
 
 """The service registry every other file in this step is compared against."""
-_SERVICES = Path("src/modules/services.json")
+_SERVICES = Path("src/nucleus_svc/services.json")
 
 """The registry that decides which platform each host runs."""
 _HOST_PLATFORMS = Path("src/nucleus/config/host-platform-registry.json")

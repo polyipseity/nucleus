@@ -1,7 +1,7 @@
 """Resolve a ``flake.lock`` node into an install source and revision.
 
 A tool declared with ``"pin": "flake:<node>"`` in
-``src/modules/packages/desired.json`` must match the revision the declarative
+``src/nucleus_packages/desired.json`` must match the revision the declarative
 POSIX provisioning uses, which no published release tracks. This turns the node
 into the repository URL and revision both callers need, so the parsing lives in
 exactly one place.

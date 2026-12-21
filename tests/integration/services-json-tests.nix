@@ -13,7 +13,7 @@ let
     any
     ;
 
-  servicesJsonText = builtins.readFile ../../src/modules/services.json;
+  servicesJsonText = builtins.readFile ../../src/nucleus_svc/services.json;
   parsedServices = builtins.fromJSON servicesJsonText;
   serviceNames = builtins.filter (n: parsedServices.${n} ? hosts) (builtins.attrNames parsedServices);
 

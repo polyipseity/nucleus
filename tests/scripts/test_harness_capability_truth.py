@@ -18,7 +18,7 @@ from tests.scripts_support import REPO_ROOT, project_python
 __all__ = ()
 
 """The machine-checked capability matrix."""
-_MATRIX_PATH = REPO_ROOT / "src/modules/configs/harness-capabilities.json"
+_MATRIX_PATH = REPO_ROOT / "src/nucleus_utils/configs/harness-capabilities.json"
 
 """The helper that checks argument hints against the matrix sources."""
 _HINTCHECK = REPO_ROOT / "tests/scripts/harness-capability-truth-hintcheck"

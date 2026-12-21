@@ -1,12 +1,12 @@
 ---
 description: "Use when any package must differ from the pinned nixpkgs, whether from nixpkgs-next or a local recipe."
 name: "Temporary nixpkgs Overrides"
-applyTo: "src/flake.nix, src/modules/packages/nixpkgs-overrides.nix, src/modules/packages/*.nix"
+applyTo: "src/flake.nix, src/nucleus_packages/nixpkgs-overrides.nix, src/nucleus_packages/*.nix"
 ---
 
 # Temporary nixpkgs overrides
 
-`src/modules/packages/nixpkgs-overrides.nix` is the sole source for any package that must differ from the pinned `nixpkgs`. The source can be pinned `nixpkgs-next` or a local recipe under `src/modules/packages/`. The mechanism remains even when the file has no entries.
+`src/nucleus_packages/nixpkgs-overrides.nix` is the sole source for any package that must differ from the pinned `nixpkgs`. The source can be pinned `nixpkgs-next` or a local recipe under `src/nucleus_packages/`. The mechanism remains even when the file has no entries.
 
 ## Add an entry
 

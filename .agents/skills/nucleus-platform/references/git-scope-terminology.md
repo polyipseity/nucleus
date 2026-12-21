@@ -1,7 +1,7 @@
 ---
 description: "Use when authoring or editing git configuration or gitignore files."
 name: "Git Scope Terminology"
-applyTo: "src/nucleus/**/*.nix, src/modules/**/*.nix, src/nucleus_*/**/*.nix, src/nucleus_windows/git_ssh_config.py, src/nucleus_windows/user_configs.py, src/nucleus_windows/config_deploy.py, src/users/**, src/nucleus/config/git/**"
+applyTo: "src/nucleus/**/*.nix, src/nucleus_*/**/*.nix, src/nucleus_windows/git_ssh_config.py, src/nucleus_windows/user_configs.py, src/nucleus_windows/config_deploy.py, src/users/**, src/nucleus/config/git/**"
 ---
 
 # Git scope terminology

@@ -245,7 +245,7 @@ def test_caddy_trusts_the_declared_admin_endpoint(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The endpoint comes from services.json, not a guess."""
-    services = tmp_path / "src" / "modules" / "services.json"
+    services = tmp_path / "src" / "nucleus_svc" / "services.json"
     services.parent.mkdir(parents=True)
     services.write_text(
         '{"caddy": {"network": {"admin": {"host": "10.0.0.1", "port": 2020}}}}'

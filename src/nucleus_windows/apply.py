@@ -100,7 +100,7 @@ _PREK_PACKAGE = "j178.Prek_*"
 _LOCKFILE = Path("src") / "lockfiles" / "lockfile.json"
 
 """The service registry, which declares the camilladsp port and the log roots."""
-_SERVICES_JSON = Path("src") / "modules" / "services.json"
+_SERVICES_JSON = Path("src") / "nucleus_svc" / "services.json"
 
 """The declared WinGet package set that the packages DSC file narrows to."""
 _WINGET_PACKAGES = Path("system") / "winget-packages.json"
@@ -1047,7 +1047,7 @@ def _services(
     # WHY terminal-activations (last resort): this stage runs in the user's
     # terminal context (outside the Nix rebuild) for macOS TCC-sensitive
     # commands. The Windows manifest is absent by default, but the mechanism is
-    # shared cross-platform. See src/modules/terminal-activations.nix.
+    # shared cross-platform. See src/nucleus_utils/terminal-activations.nix.
     _service("agent-host-shell", "--program-data", _environment("PROGRAMDATA"))
 
 

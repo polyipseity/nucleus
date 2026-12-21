@@ -485,7 +485,7 @@ def test_the_registry_steps_run_only_when_the_whole_tree_is_in_scope(
     # A replayed capture goes to one stream, so the step's diagnostics arrive on
     # stdout while the verdict stays on stderr.
     assert (
-        f"services.json not found at {Path('src/modules/services.json')}"
+        f"services.json not found at {Path('src/nucleus_svc/services.json')}"
         in whole_output.out
     )
     assert "apps.schema.json" in whole_output.out

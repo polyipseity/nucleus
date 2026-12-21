@@ -539,7 +539,7 @@ def _jellyfin_base(repo_root: Path, parsed: Mapping[str, str]) -> str:
     declared = parsed.get("--base-url", "")
     if declared:
         return declared
-    services = jsonio.read(repo_root / "src" / "modules" / "services.json")
+    services = jsonio.read(repo_root / "src" / "nucleus_svc" / "services.json")
     jellyfin = _member(services, "jellyfin")
     network = _member(jellyfin, "network")
     http = _member(network, "http")
@@ -767,7 +767,12 @@ def user_state_main(argv: Sequence[str]) -> int:
     apps = user_state.read_apps(
         cast(
             "Mapping[str, object]",
-            jsonio.read(Path(parsed["--repo-root"]) / "src" / "modules" / "apps.json"),
+            jsonio.read(
+                Path(parsed["--repo-root"])
+                / "src"
+                / "nucleus_integrations"
+                / "apps.json"
+            ),
         )
     )
     enabled = _flag(parsed.get("--enabled", "true"))

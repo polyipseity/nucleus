@@ -46,12 +46,10 @@ def _home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 def _repo(tmp_path: Path, *, pins: dict[str, str] | None = None) -> Path:
     """Write a repository root with a lockfile and both config sources."""
     root = tmp_path / "repo"
-    dsp_config = (
-        root / "src" / "modules" / "configs" / "camilladsp" / "configs" / "Windows"
-    )
+    dsp_config = root / "src" / "nucleus_svc" / "configs" / "camilladsp" / "Windows"
     dsp_config.mkdir(parents=True)
     (dsp_config / "config.yml").write_text("devices: {}\n", encoding="utf-8")
-    gui_config = root / "src" / "modules" / "configs" / "camillagui-backend"
+    gui_config = root / "src" / "nucleus_svc" / "configs" / "camillagui-backend"
     gui_config.mkdir(parents=True)
     (gui_config / "config-Windows.yml").write_text("devices: {}\n", encoding="utf-8")
     lockfile = root / "src" / "lockfiles" / "lockfile.json"
@@ -137,10 +135,9 @@ def test_a_binary_reporting_another_version_is_reinstalled(
         == (
             repo
             / "src"
-            / "modules"
+            / "nucleus_svc"
             / "configs"
             / "camilladsp"
-            / "configs"
             / "Windows"
             / "config.yml"
         ).resolve()
@@ -367,7 +364,7 @@ def test_the_bundle_is_unpacked_and_the_old_install_replaced(
         == (
             repo
             / "src"
-            / "modules"
+            / "nucleus_svc"
             / "configs"
             / "camillagui-backend"
             / "config-Windows.yml"

@@ -6,7 +6,7 @@ registry no longer names and installing what is missing, off its lockfile pin,
 or off the ``flake.lock`` revision its entry pins.
 
 The desired set and the per-tool rationale live in the shared registry
-``src/modules/packages/desired.json`` under ``uv -> <host>``. An entry may pin its
+``src/nucleus_packages/desired.json`` under ``uv -> <host>``. An entry may pin its
 version to a ``flake.lock`` node (``"pin": "flake:<node>"``) when the declarative
 POSIX provisioning, not a PyPI release, is the authoritative version.
 
@@ -58,7 +58,7 @@ _LOCKFILE_KEY = "uv"
 _FLAKE_LOCK = Path("src") / "flake.lock"
 
 """The desired package registry, relative to the repository root."""
-_DESIRED_REGISTRY = Path("src") / "modules" / "packages" / "desired.json"
+_DESIRED_REGISTRY = Path("src") / "nucleus_packages" / "desired.json"
 
 """The desired registry key holding the tool entries."""
 _DESIRED_KEY = "uv"
@@ -96,7 +96,7 @@ class _Declaration:
 def setup_uv(*, repo_root: Path | None = None) -> None:
     """Converge the declared uv tool set declaratively, installing and pruning.
 
-    ``repo_root`` locates ``src/modules/packages/desired.json``,
+    ``repo_root`` locates ``src/nucleus_packages/desired.json``,
     ``src/lockfiles/lockfile.json``, and ``src/flake.lock``; a blank one resolves
     the checkout this module ships in. The host key selects the desired list, so
     a registry without a list for this host stops before anything is installed.

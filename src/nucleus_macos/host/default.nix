@@ -14,9 +14,9 @@
     ../../nucleus/core/default.nix
     ../../nucleus/posix
     ../../nucleus/config/https-proxy.nix
-    ../../modules/redis.nix
-    ../../modules/postgres.nix
-    ../../modules/camillagui-backend.nix
+    ../../nucleus_svc/redis.nix
+    ../../nucleus_svc/postgres.nix
+    ../../nucleus_svc/camillagui-backend.nix
     ./activation.nix
     ./ai.nix
     ./base.nix

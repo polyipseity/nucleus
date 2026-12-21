@@ -53,8 +53,8 @@ def _write(root: Path, name: str, document: JSON) -> None:
 
 def _registry(root: Path, apps: Mapping[str, JSON]) -> None:
     """Write the schema and the app registry a test exercises."""
-    _write(root, "src/modules/apps.schema.json", _SCHEMA)
-    _write(root, "src/modules/apps.json", apps)
+    _write(root, "src/nucleus_integrations/apps.schema.json", _SCHEMA)
+    _write(root, "src/nucleus_integrations/apps.json", apps)
 
 
 def _apps(hosts: Mapping[str, JSON]) -> dict[str, JSON]:

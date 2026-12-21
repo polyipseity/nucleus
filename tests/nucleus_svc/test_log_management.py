@@ -46,8 +46,8 @@ def _checkout(tmp_path: Path, *, logging: Mapping[str, object] = _LOGGING) -> Pa
     marker = root / "src" / "flake.nix"
     marker.parent.mkdir(parents=True)
     marker.write_text("", encoding="utf-8")
-    (root / "src" / "modules").mkdir()
-    (root / "src" / "modules" / "services.json").write_text(
+    (root / "src" / "nucleus_svc").mkdir()
+    (root / "src" / "nucleus_svc" / "services.json").write_text(
         json.dumps(logging), encoding="utf-8"
     )
     return root
@@ -251,9 +251,9 @@ def test_a_checkout_that_cannot_be_found_is_an_error(
 
 
 def test_the_services_path_sits_below_the_root(tmp_path: Path) -> None:
-    """The registry path is ``src\\modules\\services.json`` below the root."""
+    """The registry path is ``src\\nucleus_svc\\services.json`` below the root."""
     assert log_management.services_json_path(tmp_path) == (
-        tmp_path / "src" / "modules" / "services.json"
+        tmp_path / "src" / "nucleus_svc" / "services.json"
     )
 
 

@@ -5,7 +5,7 @@
 .DESCRIPTION
   This file is the interactive-profile copy, symlinked to
   ~/.config/powershell/PSScriptAnalyzerSettings.psd1 by Home Manager
-  (see src/modules/pwsh.nix).
+  (see src/nucleus_utils/pwsh.nix).
 
   It provides full rule coverage for interactive use, matching the
   test/CI configuration (scripts/test-PSScriptAnalyzerSettings.psd1).

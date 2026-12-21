@@ -7,7 +7,7 @@ every extension the declared set does not name and installs the declared ones
 that are missing or off their lockfile pin.
 
 Versions come from the ``pi`` section of ``src/lockfiles/lockfile.json`` and the
-desired list from ``src/modules/packages/desired.json`` under ``pi -> <host>``,
+desired list from ``src/nucleus_packages/desired.json`` under ``pi -> <host>``,
 the same desired list the POSIX ``nucleus packages install-pi-packages`` step
 installs. An install spec is spelled
 ``npm:<name>@<version>`` because pi's source parser rejects a bare
@@ -56,7 +56,7 @@ _LOCKFILE = Path("src") / "lockfiles" / "lockfile.json"
 _LOCKFILE_KEY = "pi"
 
 """The desired package registry, relative to the repository root."""
-_DESIRED_REGISTRY = Path("src") / "modules" / "packages" / "desired.json"
+_DESIRED_REGISTRY = Path("src") / "nucleus_packages" / "desired.json"
 
 """The desired registry key holding the extension entries."""
 _DESIRED_KEY = "pi"
@@ -112,7 +112,7 @@ def setup_pi(*, repo_root: Path | None = None) -> None:
     """Converge the declared pi extension set declaratively.
 
     ``repo_root`` locates ``src/lockfiles/lockfile.json`` and
-    ``src/modules/packages/desired.json``; a blank one resolves the checkout this
+    ``src/nucleus_packages/desired.json``; a blank one resolves the checkout this
     module ships in, and ``NUCLEUS_REPO_ROOT`` wins over it, because an elevated
     apply stages a copy of this module while the registry stays in the live
     checkout. The host key selects the desired list, so a registry without a list

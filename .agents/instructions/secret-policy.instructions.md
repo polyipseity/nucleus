@@ -1,7 +1,7 @@
 ---
 description: "Use when adding, changing, or generating any secret stored in SOPS-encrypted files or referenced by environment-variable catalogs; covers password generation, prefix conventions, entropy requirements, and SOPS key declaration."
 name: "Secret Policy"
-applyTo: "src/secrets/**, src/nucleus/environment/env-secrets.json, src/nucleus/environment/env-secrets-sops.nix, src/nucleus/config/env-secrets.nix, src/modules/configs/litellm/config.yml, src/nucleus_svc/daemons.py"
+applyTo: "src/secrets/**, src/nucleus/environment/env-secrets.json, src/nucleus/environment/env-secrets-sops.nix, src/nucleus/config/env-secrets.nix, src/nucleus_ai/configs/litellm/config.yml, src/nucleus_svc/daemons.py"
 ---
 
 # Secret policy
@@ -50,6 +50,6 @@ printf 'sk-nuc-%s\n' "$(openssl rand -base64 48 | tr -d '\n' | head -c 64)"
 
 ## Litellm database wiring
 
-- `store_model_in_db` is NOT set; models remain declarative in `src/modules/configs/litellm/config.yml`.
+- `store_model_in_db` is NOT set; models remain declarative in `src/nucleus_ai/configs/litellm/config.yml`.
 - `DATABASE_URL` is wired by `src/nucleus_svc/daemons.py` from `LITELLM_POSTGRES_*` env vars + `POSTGRES_PASSWORD` (SOPS secret `env_postgres_password`). It exists for DB-backed features (virtual keys, spend tracking), not model storage.
 - Owner must replace the `env_postgres_password` placeholder in `src/secrets/system.yml` with a real `nuc-<64 chars>` value before `DATABASE_URL` can resolve at runtime.

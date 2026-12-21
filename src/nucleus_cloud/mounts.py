@@ -2,7 +2,7 @@
 
 One row per enabled mount carries its id, resolved mount point, and retained
 mount log; status and restart share this plumbing. The log path mirrors what
-``src/modules/cloud-drives.nix`` passes the wrapper as its ``-LogFile`` value.
+``src/nucleus_cloud/cloud-drives.nix`` passes the wrapper as its ``-LogFile`` value.
 """
 
 import sys
@@ -58,7 +58,7 @@ def mount_point(
     """Return ``<home>/<localPath>`` for the mount ``label`` names, or ``""``.
 
     The spelling is ``<home>/<localPath>``, the same one
-    ``src/modules/cloud-drives.nix`` feeds the mount wrapper, so the runtime
+    ``src/nucleus_cloud/cloud-drives.nix`` feeds the mount wrapper, so the runtime
     side never invents a second one. The loader already resolved host-keyed
     ``localPath`` variants, so only a string is a mount point.
     """

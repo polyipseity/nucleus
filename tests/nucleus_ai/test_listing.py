@@ -92,11 +92,11 @@ def test_a_missing_manifest_is_an_error(
     checkout: Path,
 ) -> None:
     """A checkout without the catalog names the path it looked for."""
-    (checkout / "src/modules/configs/ollama/models.json").unlink()
+    (checkout / "src/nucleus_ai/configs/ollama/models.json").unlink()
     assert invoke(["list"]) == 1
     expected = (
         f"ai: error: models manifest not found at "
-        f"{checkout / 'src/modules/configs/ollama/models.json'}\n"
+        f"{checkout / 'src/nucleus_ai/configs/ollama/models.json'}\n"
     )
     assert capsys.readouterr().err == expected
 
@@ -107,7 +107,7 @@ def test_a_missing_registry_does_not_block_the_listing(
     checkout: Path,
 ) -> None:
     """The listing reads only the catalog, so a checkout without the registry still lists."""
-    (checkout / "src/modules/services.json").unlink()
+    (checkout / "src/nucleus_svc/services.json").unlink()
     assert invoke(["list", "--profile", "NixOS"]) == 0
     assert capsys.readouterr().out == (
         "Profile: NixOS\n"

@@ -91,10 +91,9 @@ _GUI_MEMBER = "camillagui_backend"
 """The repository config the CamillaDSP symlink points at, below the repository root."""
 _DSP_CONFIG_SOURCE = (
     "src",
-    "modules",
+    "nucleus_svc",
     "configs",
     "camilladsp",
-    "configs",
     "Windows",
     "config.yml",
 )
@@ -103,7 +102,7 @@ _DSP_CONFIG_SOURCE = (
 # check-suppress:config-method: method 1 (writable symlink)
 _GUI_CONFIG_SOURCE = (
     "src",
-    "modules",
+    "nucleus_svc",
     "configs",
     "camillagui-backend",
     "config-Windows.yml",

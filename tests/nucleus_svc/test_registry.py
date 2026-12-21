@@ -96,7 +96,7 @@ def test_a_checkout_without_users_is_a_registry_error(
 
 def _services(root: Path, document: Mapping[str, object]) -> Path:
     """Write a checkout's service registry under ``root``."""
-    target = root / "src" / "modules" / "services.json"
+    target = root / "src" / "nucleus_svc" / "services.json"
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(
         json.dumps({"$schema": "./services.schema.json", **document}), "utf-8"

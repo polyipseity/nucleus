@@ -69,7 +69,7 @@ def test_the_windows_log_dir_expands_percent_variables(
     monkeypatch.setenv("LOCALAPPDATA", str(local))
     monkeypatch.setenv("NUCLEUS_HOST", "Windows")
     root = tmp_path / "repo"
-    modules = root / "src" / "modules"
+    modules = root / "src" / "nucleus_svc"
     modules.mkdir(parents=True)
     (modules / "services.json").write_text(
         json.dumps(

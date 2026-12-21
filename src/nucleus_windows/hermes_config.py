@@ -42,7 +42,7 @@ __all__ = (
 _LABEL = "hermes-config"
 
 """The registry the skill links and the blacklist come from."""
-_REGISTRY = Path("src", "modules", "configs", "hermes-skills.json")
+_REGISTRY = Path("src", "nucleus_utils", "configs", "hermes-skills.json")
 
 """The overlay file holding the CLI config, which Hermes reads as ``config.yaml``."""
 _CLI_CONFIG = Path("config.yml")

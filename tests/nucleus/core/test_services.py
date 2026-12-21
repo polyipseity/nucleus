@@ -32,9 +32,9 @@ def _logging_document() -> dict[str, object]:
 
 
 def test_the_registry_path_sits_below_the_root(tmp_path: Path) -> None:
-    """A checkout holds its service registry at ``src/modules/services.json``."""
+    """A checkout holds its service registry at ``src/nucleus_svc/services.json``."""
     assert services.registry_path(tmp_path) == (
-        tmp_path / "src" / "modules" / "services.json"
+        tmp_path / "src" / "nucleus_svc" / "services.json"
     )
 
 

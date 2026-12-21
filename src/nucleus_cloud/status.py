@@ -111,7 +111,7 @@ def restart(args: Sequence[str]) -> int:
 def _cloud_entry() -> tuple[Mapping[str, jsonio.JSON], Path]:
     """Return the cloud-drive host entry and the checkout it came from."""
     root = context.repository_root()
-    path = root / "src" / "modules" / "services.json"
+    path = root / "src" / "nucleus_svc" / "services.json"
     if not path.is_file():
         console.error(f"services registry not found at {path}")
     document = context.services_document()

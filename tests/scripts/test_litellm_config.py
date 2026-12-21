@@ -16,10 +16,10 @@ from tests.scripts_support import REPO_ROOT
 __all__ = ()
 
 """The LiteLLM configuration under test."""
-_CONFIG_YML = REPO_ROOT / "src/modules/configs/litellm/config.yml"
+_CONFIG_YML = REPO_ROOT / "src/nucleus_ai/configs/litellm/config.yml"
 
 """The nixpkgs override beside the configuration."""
-_OVERRIDES = REPO_ROOT / "src/modules/packages/nixpkgs-overrides.nix"
+_OVERRIDES = REPO_ROOT / "src/nucleus_packages/nixpkgs-overrides.nix"
 
 """The Cline deployment's expected routed model id."""
 _EXPECTED_CLINE_MODEL = "cline/cline-pass/deepseek-v4.1-flash-1017"
@@ -85,7 +85,7 @@ def test_commandcode_policy_lives_in_top_level_model_info() -> None:
 
 def test_cooldown_handler_module_is_gone() -> None:
     """The deleted cooldown callback module is absent from the config directory."""
-    handler = REPO_ROOT / "src/modules/configs/litellm/cooldown_handler.py"
+    handler = REPO_ROOT / "src/nucleus_ai/configs/litellm/cooldown_handler.py"
     assert not handler.exists(), f"{handler} file still present"
 
 

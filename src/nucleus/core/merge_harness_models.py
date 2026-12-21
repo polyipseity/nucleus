@@ -1,6 +1,6 @@
 """Merge LiteLLM model slots into harness config files.
 
-The tool is registry-driven: src/modules/configs/harness-models.json describes
+The tool is registry-driven: src/nucleus_utils/configs/harness-models.json describes
 each harness, the target config path, the owned slot, and the repo-relative
 payload file that holds the desired slot value.
 
@@ -74,7 +74,7 @@ def _repo_root() -> Path:
 def _default_registry() -> Path:
     # check-suppress:config-method: method 4 (runtime direct read) -- registry is data read by nucleus.core.merge_harness_models at runtime.
     """Return the default harness model registry path."""
-    return _repo_root() / "src/modules/configs/harness-models.json"
+    return _repo_root() / "src/nucleus_utils/configs/harness-models.json"
 
 
 """Placeholder token replaced with the LiteLLM master key in payloads."""
@@ -1442,7 +1442,7 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
         "--registry",
         type=Path,
         default=None,
-        help="Registry JSON path (default: src/modules/configs/harness-models.json).",
+        help="Registry JSON path (default: src/nucleus_utils/configs/harness-models.json).",
     )
     parser.add_argument(
         "--home",

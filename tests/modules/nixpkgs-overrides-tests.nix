@@ -23,9 +23,9 @@ let
   readRepo = path: builtins.readFile (repoRoot + "/${path}");
   hasRepoPath = path: builtins.pathExists (repoRoot + "/${path}");
 
-  overrides = readRepo "src/modules/packages/nixpkgs-overrides.nix";
-  recipe = readRepo "src/modules/packages/litellm-1.109.nix";
-  config = readRepo "src/modules/configs/litellm/config.yml";
+  overrides = readRepo "src/nucleus_packages/nixpkgs-overrides.nix";
+  recipe = readRepo "src/nucleus_packages/litellm-1.109.nix";
+  config = readRepo "src/nucleus_ai/configs/litellm/config.yml";
   lockfile = builtins.fromJSON (readRepo "src/lockfiles/lockfile.json");
   windowsUvSetup = readRepo "src/nucleus_windows/setup_uv.py";
   instruction = readRepo ".agents/instructions/nixpkgs-overrides.instructions.md";
@@ -52,7 +52,7 @@ let
     (assert' (lib.hasInfix "sha256-3po3iTOyfsVazsETy6DM5J028Eai1BGk6wuPUzgtP10=" recipe) "recipe must carry the computed source hash")
     (assert' (lib.hasInfix "sha256-PhndTjoAiErqUhcEFiCTYfdA9s1agX9geRC7jGleQkU=" recipe) "recipe must carry the computed cargo vendor hash")
     (assert' (!lib.hasInfix "hash = \"\";" recipe) "recipe must not keep an empty hash")
-    (assert' (hasRepoPath "src/modules/packages/model-cost-map-retry-wait-for-import.patch") "patch must sit beside the recipe")
+    (assert' (hasRepoPath "src/nucleus_packages/model-cost-map-retry-wait-for-import.patch") "patch must sit beside the recipe")
     (assert' (lib.hasInfix "./model-cost-map-retry-wait-for-import.patch" recipe) "recipe must reference its local patch")
     (assert' (lib.hasInfix "maturin>=1.0,<2.0" recipe) "recipe must keep the maturin relaxation")
     (assert' (

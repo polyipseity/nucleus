@@ -29,7 +29,7 @@ _SERVICES = """\
 @pytest.fixture(name="services")
 def fixture_services(tmp_path: pathlib.Path) -> pathlib.Path:
     """Return a repository root holding the two-service declaration."""
-    path = tmp_path / "src" / "modules" / "services.json"
+    path = tmp_path / "src" / "nucleus_svc" / "services.json"
     path.parent.mkdir(parents=True)
     path.write_text(_SERVICES)
     return tmp_path
@@ -93,7 +93,7 @@ def test_no_virtual_hosts_warns(
 ) -> None:
     """An ingress with no sites is worth saying out loud."""
     root = tmp_path / "repo"
-    declaration = root / "src" / "modules" / "services.json"
+    declaration = root / "src" / "nucleus_svc" / "services.json"
     declaration.parent.mkdir(parents=True)
     declaration.write_text('{"plain": {"network": {}}}')
     warned: list[str] = []
@@ -151,7 +151,7 @@ def test_an_unreadable_declaration_warns(
 ) -> None:
     """A declaration that will not parse is a warning, not a crash."""
     root = tmp_path / "repo"
-    declaration = root / "src" / "modules" / "services.json"
+    declaration = root / "src" / "nucleus_svc" / "services.json"
     declaration.parent.mkdir(parents=True)
     declaration.write_text("{ not json")
     warned: list[str] = []

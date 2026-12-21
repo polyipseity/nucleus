@@ -25,8 +25,8 @@ let
   ];
 
   guardPolicy = "/src/nucleus_utils/harness/filters/safe-delete.ts";
-  flatAgentsNix = flatten (read "/src/modules/agents.nix");
-  flatShellDefaultNix = flatten (read "/src/modules/shell/default.nix");
+  flatAgentsNix = flatten (read "/src/nucleus_utils/agents.nix");
+  flatShellDefaultNix = flatten (read "/src/nucleus_utils/shell/default.nix");
   flatAppShim = flatten (read "/src/nucleus_windows/app_shim.py");
 
   copilotHooks =

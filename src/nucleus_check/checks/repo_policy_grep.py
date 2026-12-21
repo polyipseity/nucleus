@@ -913,7 +913,7 @@ _POSIX_SUPERVISORS = "src/nucleus_svc/supervisors.py"
 _POLICY_CHECK = "src/nucleus_check/checks/repo_policy_grep.py"
 
 """The service registry, which must not grow a per-service loop policy."""
-_SERVICES = "src/modules/services.json"
+_SERVICES = "src/nucleus_svc/services.json"
 
 """The cloud-mount directory provisioner, which must not retry on its own."""
 _CLOUD_DRIVES_SETUP = "src/nucleus_cloud/directories.py"

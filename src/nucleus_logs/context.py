@@ -91,7 +91,7 @@ def rotation_default(field: str, fallback: str) -> str:
             f"repo root unresolvable; using the built-in {field} default {fallback}"
         )
         return fallback
-    schema = root / "src" / "modules" / "services.schema.json"
+    schema = root / "src" / "nucleus_svc" / "services.schema.json"
     if not schema.is_file():
         console.warn(
             f"services.schema.json not found; using the built-in {field} default {fallback}"

@@ -51,7 +51,7 @@ For a harness whose config stores an argv array, copy this array and let the har
 notify = ["nucleus", "utils", "harness", "send-notification", "<harness>", "needs-input"]
 ```
 
-Managed adapters are recorded in `src/modules/configs/harness-capabilities.json` under `notifications`, with the event, surface, and tracked adapter path. An unmanaged harness needs no merge slot because its owner keeps the command in that harness's own config. Never record a notification row for a harness that does not exec the contract.
+Managed adapters are recorded in `src/nucleus_utils/configs/harness-capabilities.json` under `notifications`, with the event, surface, and tracked adapter path. An unmanaged harness needs no merge slot because its owner keeps the command in that harness's own config. Never record a notification row for a harness that does not exec the contract.
 
 ## Approval decisions and native rendering
 

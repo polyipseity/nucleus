@@ -41,7 +41,7 @@ _UNREGISTERED = _KEY_PREFIX + "nuc-" + "a" * 64
 _REPO = Path(__file__).resolve().parents[2]
 
 """The registry the release-age fixtures use."""
-_RELEASE_AGES = "src/modules/configs/release-ages.json"
+_RELEASE_AGES = "src/nucleus_check/release-ages.json"
 
 """The registry the upstream-workaround fixtures use."""
 _UPSTREAM = ".agents/skills/nucleus-platform/references/upstream-workarounds.md"
@@ -119,7 +119,9 @@ def _registry(root: Path, *values: str) -> None:
     declared = ", ".join(
         f'"key{number}": {{"value": "{value}"}}' for number, value in enumerate(values)
     )
-    _write(root, "src/modules/dummy-keys.json", f'{{"dummyKeys": {{{declared}}}}}\n')
+    _write(
+        root, "src/nucleus_check/dummy-keys.json", f'{{"dummyKeys": {{{declared}}}}}\n'
+    )
 
 
 def _heredoc(opener: str, count: int, closer: str) -> str:
@@ -194,7 +196,7 @@ def test_a_dummy_literal_must_be_registered(
     assert captured.err == (
         "[step 13] check: error: unregistered dummy API key literal "
         f"'{_UNREGISTERED}' at notes.md:1 (register it in "
-        "src/modules/dummy-keys.json or use a registered value)\n"
+        "src/nucleus_check/dummy-keys.json or use a registered value)\n"
         "[step 13] check: error: dummy key uniformity check failed with 1 error(s)\n"
     )
 
@@ -255,7 +257,7 @@ def test_a_missing_registry_fails_naming_it(
     assert failed
     assert captured.err == (
         "[step 13] check: error: dummy-key registry not found at "
-        "src/modules/dummy-keys.json\n"
+        "src/nucleus_check/dummy-keys.json\n"
     )
 
 
@@ -282,7 +284,7 @@ def test_the_dummy_scan_skips_secrets_fixtures_and_schemas(
         "src/secrets/one.md",
         "vendor/two.md",
         "tests/fixtures/three.md",
-        "src/modules/dummy-keys.schema.json",
+        "src/nucleus_check/dummy-keys.schema.json",
     ):
         _write(tmp_path, name, f"{_UNREGISTERED}\n")
     _registry(tmp_path)
@@ -292,7 +294,7 @@ def test_the_dummy_scan_skips_secrets_fixtures_and_schemas(
             "src/secrets/one.md",
             "vendor/two.md",
             "tests/fixtures/three.md",
-            "src/modules/dummy-keys.schema.json",
+            "src/nucleus_check/dummy-keys.schema.json",
         ),
     )
 
@@ -1211,8 +1213,8 @@ def test_listed_registry_paths_that_exist_pass(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """A registry whose paths all exist prints nothing and passes."""
-    _write(tmp_path, "src/modules/present.nix", "")
-    _write(tmp_path, _UPSTREAM, "| W01 | src/modules/present.nix | probe |\n")
+    _write(tmp_path, "src/nucleus/present.nix", "")
+    _write(tmp_path, _UPSTREAM, "| W01 | src/nucleus/present.nix | probe |\n")
     context = make_context(tmp_path, number=13)
 
     failed = repo_policy_data._upstream_workarounds(context, _tree(tmp_path), ())
@@ -1227,7 +1229,7 @@ def test_a_missing_registry_path_fails_and_names_it(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """A row pointing at a path the tree lacks is reported with the path."""
-    _write(tmp_path, _UPSTREAM, "| W01 | src/modules/present.nix | probe |\n")
+    _write(tmp_path, _UPSTREAM, "| W01 | src/nucleus/present.nix | probe |\n")
     context = make_context(tmp_path, number=13)
 
     failed = repo_policy_data._upstream_workarounds(context, _tree(tmp_path), ())
@@ -1236,7 +1238,7 @@ def test_a_missing_registry_path_fails_and_names_it(
     assert failed
     assert captured.err == (
         "[step 13] check: error: upstream workarounds registry references "
-        "missing path: src/modules/present.nix\n"
+        "missing path: src/nucleus/present.nix\n"
     )
 
 
@@ -1244,8 +1246,8 @@ def test_a_trailing_period_is_stripped_before_the_probe(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """A sentence-ending period in the location column is not part of the path."""
-    _write(tmp_path, "src/modules/present.nix", "")
-    _write(tmp_path, _UPSTREAM, "| W01 | src/modules/present.nix. | probe |\n")
+    _write(tmp_path, "src/nucleus/present.nix", "")
+    _write(tmp_path, _UPSTREAM, "| W01 | src/nucleus/present.nix. | probe |\n")
     context = make_context(tmp_path, number=13)
 
     failed = repo_policy_data._upstream_workarounds(context, _tree(tmp_path), ())
@@ -1307,9 +1309,9 @@ def _clean_tree(tmp_path: Path) -> None:
     _write(
         tmp_path,
         _UPSTREAM,
-        "| W01 | src/modules/present.nix | probe |\n",
+        "| W01 | src/nucleus/present.nix | probe |\n",
     )
-    _write(tmp_path, "src/modules/present.nix", "")
+    _write(tmp_path, "src/nucleus/present.nix", "")
     _release_fixture(tmp_path)
 
 
@@ -1424,7 +1426,7 @@ def test_the_step_keeps_checking_after_a_rule_cannot_read_a_file(
     captured = capsys.readouterr()
     assert code == 1
     assert (
-        "[step 13] check: error: src/modules/configs/release-ages.json: cannot be "
+        "[step 13] check: error: src/nucleus_check/release-ages.json: cannot be "
         "read: permission denied\n" in captured.err
     )
     assert "--- upstream workaround staleness ---" in captured.out

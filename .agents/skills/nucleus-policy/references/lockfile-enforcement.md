@@ -26,7 +26,7 @@ Whisper weights ship in no package manager, so entries are always `{revision, ha
 
 ## Probes and superpowers
 
-Probe logic lives in `src/nucleus_update/verify.py` (`_bun`, `_uv`, `_model`, `_psgallery`, and the rest behind `run`, called by `nucleus update lockfile --verify-installed`). Check and test steps never call it; step 05 checks structure separately and step 07 validates the file against its schema. Probes cover packages declared for the current host in `src/modules/packages/desired.json`. A `pin: "flake:<node>"` has no lockfile version and is resolved against `src/flake.lock` and checked against uv's `direct_url.json`; `{source, rev}` pins use the same path on both hosts.
+Probe logic lives in `src/nucleus_update/verify.py` (`_bun`, `_uv`, `_model`, `_psgallery`, and the rest behind `run`, called by `nucleus update lockfile --verify-installed`). Check and test steps never call it; step 05 checks structure separately and step 07 validates the file against its schema. Probes cover packages declared for the current host in `src/nucleus_packages/desired.json`. A `pin: "flake:<node>"` has no lockfile version and is resolved against `src/flake.lock` and checked against uv's `direct_url.json`; `{source, rev}` pins use the same path on both hosts.
 
 `cursor.superpowers` is the single source-plus-rev pin. POSIX `builtins.fetchGit` in `agents.nix` checks it out at build time and activation symlinks `<nucleusUserRoot>/plugins/superpowers` to the store path; the `_superpowers` probe verifies the `/nix/store/` target. Windows `src/nucleus_windows/superpowers.py` clones it to `%LOCALAPPDATA%\nucleus\plugins\superpowers`, checks out detached, and links the pi extension and opencode plugin; the same probe verifies HEAD.
 

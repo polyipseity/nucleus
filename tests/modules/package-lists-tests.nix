@@ -1,7 +1,7 @@
 # tests/modules/package-lists-tests.nix: Guard the centralized desired-package registry.
 #
 # Verifies:
-#   • src/modules/packages/desired.json parses and declares every manager x host key
+#   • src/nucleus_packages/desired.json parses and declares every manager x host key
 #   • every entry carries a well-formed name and named option fields (python/extras/pin)
 #   • every "flake:<node>" pin resolves to a node in src/flake.lock
 #   • every "flake:<node>" node is a github input with a revision
@@ -22,7 +22,7 @@ let
   repoRoot = ../..;
   readRepo = path: builtins.readFile (repoRoot + "/${path}");
 
-  desired = builtins.fromJSON (readRepo "src/modules/packages/desired.json");
+  desired = builtins.fromJSON (readRepo "src/nucleus_packages/desired.json");
   lockfile = builtins.fromJSON (readRepo "src/lockfiles/lockfile.json");
   flakeLock = builtins.fromJSON (readRepo "src/flake.lock");
 
@@ -243,7 +243,7 @@ let
   wingetPinsResolve = wingetMissingPins == [ ];
 
   # WHY: a desired package with `bucket: "nucleus"` installs from
-  # src/modules/scoop-manifests/<name>.json, so an entry without that manifest
+  # src/nucleus_packages/scoop-manifests/<name>.json, so an entry without that manifest
   # fails the Windows apply with a manifest-not-found error instead of
   # converging. The check is existence only; scoop-manifest-hashes-tests owns
   # the content of the manifests that do exist.
@@ -251,7 +251,7 @@ let
     builtins.filter (entry: (entry.bucket or null) == "nucleus") (entriesFor "scoop" "Windows")
   );
   hasNucleusScoopManifest =
-    name: builtins.pathExists (repoRoot + "/src/modules/scoop-manifests/${name}.json");
+    name: builtins.pathExists (repoRoot + "/src/nucleus_packages/scoop-manifests/${name}.json");
   missingNucleusScoopManifests = builtins.filter (
     name: !(hasNucleusScoopManifest name)
   ) nucleusScoopNames;
@@ -272,7 +272,7 @@ let
           inherit name;
           pinned = lockfile.scoop.${name} or null;
           manifestVersion =
-            (builtins.fromJSON (readRepo "src/modules/scoop-manifests/${name}.json")).version or null;
+            (builtins.fromJSON (readRepo "src/nucleus_packages/scoop-manifests/${name}.json")).version or null;
         }
       )
       (
@@ -417,7 +417,7 @@ in
   test_flake_pins_not_duplicated = assert' noFlakePinDuplication "a 'flake:<node>'-pinned package must not also carry a lockfile version pin";
   test_lockfile_pins_resolve = assert' allLockfilePinsResolve "every desired package must have a lockfile version pin (or declare a flake pin)";
   test_winget_lockfile_pins_resolve = assert' wingetPinsResolve "enabled WinGet ids missing a lockfile pin: ${builtins.concatStringsSep ", " wingetMissingPins}";
-  test_nucleus_scoop_manifests_present = assert' nucleusScoopManifestsPresent "bucket 'nucleus' entries missing a src/modules/scoop-manifests manifest: ${builtins.concatStringsSep ", " missingNucleusScoopManifests}";
+  test_nucleus_scoop_manifests_present = assert' nucleusScoopManifestsPresent "bucket 'nucleus' entries missing a src/nucleus_packages/scoop-manifests manifest: ${builtins.concatStringsSep ", " missingNucleusScoopManifests}";
   test_nucleus_scoop_version_pins_match = assert' nucleusScoopVersionPinsMatch "nucleus Scoop lockfile pins must match their manifest versions: ${builtins.concatStringsSep ", " nucleusScoopVersionMismatches}";
   test_deep_filter_scoop_desired = assert' deepFilterDesiredPresent "deep-filter must be a nucleus-bucket Scoop entry in desired.json scoop.Windows";
   test_pass_otp_resolved = assert' passOtpResolved "sharedPackages must contribute the pass-otp wrapper and not the plain pass attr";

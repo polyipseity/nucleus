@@ -14,7 +14,7 @@ __all__ = ()
 
 def _registry(path: Path, entries: dict[str, jsonio.JSON]) -> Path:
     """Write a registry document and return its root."""
-    source = path / "src/modules/apps.json"
+    source = path / "src/nucleus_integrations/apps.json"
     source.parent.mkdir(parents=True, exist_ok=True)
     source.write_text(jsonio.dumps(entries), encoding="utf-8")
     return path

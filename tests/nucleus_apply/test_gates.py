@@ -47,7 +47,7 @@ def _registry() -> dict[str, jsonio.JSON]:
 
 def _write_registry(root: Path) -> None:
     """Write the fixture registry where the gate pass reads it."""
-    target = root / "src" / "modules" / "services.json"
+    target = root / "src" / "nucleus_svc" / "services.json"
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(json.dumps(_registry()), encoding="utf-8")
 
@@ -265,8 +265,8 @@ def test_repair_reports_a_failed_start(
 
 
 def test_registry_reads_the_service_document(tmp_path: Path) -> None:
-    """The registry comes from ``src/modules/services.json`` and is an object."""
-    target = tmp_path / "src" / "modules" / "services.json"
+    """The registry comes from ``src/nucleus_svc/services.json`` and is an object."""
+    target = tmp_path / "src" / "nucleus_svc" / "services.json"
     target.parent.mkdir(parents=True)
     target.write_text(json.dumps(_registry()), encoding="utf-8")
     assert "caddy" in gates._registry(tmp_path)
@@ -274,7 +274,7 @@ def test_registry_reads_the_service_document(tmp_path: Path) -> None:
 
 def test_registry_refuses_a_document_that_is_not_an_object(tmp_path: Path) -> None:
     """A registry that is not a JSON object is a hard error."""
-    target = tmp_path / "src" / "modules" / "services.json"
+    target = tmp_path / "src" / "nucleus_svc" / "services.json"
     target.parent.mkdir(parents=True)
     target.write_text("[]", encoding="utf-8")
     with pytest.raises(ApplyError):

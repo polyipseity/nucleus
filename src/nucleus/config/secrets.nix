@@ -93,7 +93,7 @@ in
   home.activation.verifySecretDecryption =
     let
       overlayLib = import ../users/overlay.nix { inherit lib; };
-      wallpaperPaths = import ../../modules/lib/wallpaper-paths.nix {
+      wallpaperPaths = import ../../nucleus_utils/wallpaper-paths.nix {
         inherit lib;
         repoRoot = ../../../.;
         overlayLib = overlayLib;

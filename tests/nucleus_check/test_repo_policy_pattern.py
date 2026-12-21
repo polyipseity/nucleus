@@ -126,11 +126,11 @@ def _config_fixture(root: Path) -> None:
     step, and the prompts keep the prompt-template rule quiet so the config
     finding is the only failure the end-to-end tests report.
     """
-    _write(root, "src/modules/configs/release-ages.json", "{}\n")
+    _write(root, "src/nucleus_check/release-ages.json", "{}\n")
     _write(
         root,
         "src/nucleus_utils/shell/update-probe.ps1",
-        '_ra="src/modules/configs/release-ages.json"\n',
+        '_ra="src/nucleus_check/release-ages.json"\n',
     )
     _write(root, ".agents/prompts/one.prompt.md", "Do the thing with $1.\n")
     _write(
@@ -194,7 +194,7 @@ def test_step_12_passes_an_annotated_reference(
     _write(
         tmp_path,
         "src/nucleus_utils/shell/update-probe.ps1",
-        '_ra="src/modules/configs/release-ages.json"'
+        '_ra="src/nucleus_check/release-ages.json"'
         " # check-suppress:config-method: method 1\n",
     )
     _stub_git(monkeypatch)
@@ -227,11 +227,11 @@ def test_config_method_keeps_a_suppressed_reference_in_its_count(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """A referenced config with an accepting annotation matched but did not report."""
-    _write(tmp_path, "src/modules/configs/probe/settings.json", "{}\n")
+    _write(tmp_path, "src/nucleus_svc/configs/probe/settings.json", "{}\n")
     _write(
         tmp_path,
         "src/deploy.sh",
-        'deploy "src/modules/configs/probe/settings.json"'
+        'deploy "src/nucleus_svc/configs/probe/settings.json"'
         " # check-suppress:config-method: method 1\n",
     )
     _stub_git(monkeypatch)
@@ -247,16 +247,16 @@ def test_config_method_accepts_a_config_annotated_at_one_reference(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """One annotated reference accepts the config even when another is unannotated."""
-    _write(tmp_path, "src/modules/configs/probe/settings.json", "{}\n")
+    _write(tmp_path, "src/nucleus_svc/configs/probe/settings.json", "{}\n")
     _write(
         tmp_path,
         "src/plain.sh",
-        'deploy "src/modules/configs/probe/settings.json"\n',
+        'deploy "src/nucleus_svc/configs/probe/settings.json"\n',
     )
     _write(
         tmp_path,
         "src/annotated.sh",
-        'deploy "src/modules/configs/probe/settings.json"'
+        'deploy "src/nucleus_svc/configs/probe/settings.json"'
         " # check-suppress:config-method: method 1\n",
     )
     _stub_git(monkeypatch)
@@ -274,18 +274,18 @@ def test_activation_naming_reports_a_kebab_case_name_and_stays_quiet_on_camel(
     """A dotted definition is read by its last segment, and camelCase passes."""
     _write(
         tmp_path,
-        "src/modules/bad.nix",
+        "src/nucleus/bad.nix",
         'home.activation.bad-name = lib.mkAfter "";\n'
         'home.activation.goodName = lib.mkAfter "";\n',
     )
 
     scanned = repo_policy_pattern._activation_naming(
-        _tree(tmp_path), True, ("src/modules/bad.nix",)
+        _tree(tmp_path), True, ("src/nucleus/bad.nix",)
     )
 
     assert [finding.message for finding in scanned.report.findings] == [
         (
-            "activation name 'bad-name' at src/modules/bad.nix:1 is not "
+            "activation name 'bad-name' at src/nucleus/bad.nix:1 is not "
             "lowerCamelCase; kebab-case names are reserved for external and upstream "
             "entries (see .agents/instructions/activation-scripts.instructions.md)"
         )

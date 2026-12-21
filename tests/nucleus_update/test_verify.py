@@ -54,7 +54,7 @@ def _lockfile(repo: Path, body: dict[str, Any]) -> None:
 
 def _desired(repo: Path, body: dict[str, Any]) -> None:
     """Replace the temporary checkout's package registry."""
-    _write(repo / "src" / "modules" / "packages" / "desired.json", body)
+    _write(repo / "src" / "nucleus_packages" / "desired.json", body)
 
 
 def _sri(content: bytes) -> str:

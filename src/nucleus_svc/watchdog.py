@@ -489,7 +489,7 @@ def _services_path() -> Path:
     override = os.environ.get(_SERVICES_JSON_ENV)
     if bool(override):
         return Path(override)
-    return log_management.repo_root() / "src" / "modules" / "services.json"
+    return log_management.repo_root() / "src" / "nucleus_svc" / "services.json"
 
 
 def _object(value: jsonio.JSON | None) -> Mapping[str, jsonio.JSON] | None:

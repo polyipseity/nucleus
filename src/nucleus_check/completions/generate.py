@@ -1,7 +1,7 @@
 """Generate the zsh completion file and inventory region from the command spec.
 
 The spec, not the wrappers, is the sole source of truth: the ``_nucleus`` file
-under ``src/modules/completions/zsh`` and the inventory region inside
+under ``src/nucleus_check/completions/zsh`` and the inventory region inside
 ``src/nucleus_utils/shell/profile.ps1.in`` are produced here and must never be edited by
 hand. ``--check`` regenerates into memory and reports each file or region that
 differs, and each file that the tree carries without a producer.
@@ -68,10 +68,10 @@ _SVC_GLUE = """_nucleus_svc_services() {
 _SPEC_ESCAPE = re.compile(r"""([\\"$`])""")
 
 """The managed completion directory, relative to the repository root."""
-_COMPLETIONS_DIR = "src/modules/completions/zsh"
+_COMPLETIONS_DIR = "src/nucleus_check/completions/zsh"
 
 """The committed spec, relative to the repository root."""
-_SPEC_FILE = "src/modules/completions/nucleus-cli-spec.json"
+_SPEC_FILE = "src/nucleus_check/completions/nucleus-cli-spec.json"
 
 """The PowerShell profile carrying the generated flag inventory region."""
 _PROFILE = "src/nucleus_utils/shell/profile.ps1.in"

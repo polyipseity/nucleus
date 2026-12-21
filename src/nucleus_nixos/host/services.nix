@@ -68,7 +68,7 @@ let
   # Nautilus Scripts cannot declare a MIME filter, so this entry is offered for
   # every selection; strip-metadata reports whatever it could not process in a
   # modal dialog (--dialog). Declared input formats:
-  # src/modules/lib/strip-metadata-types.nix. WHY a launcher file: same reason as
+  # src/nucleus_utils/strip-metadata-types.nix. WHY a launcher file: same reason as
   # open-manual, the --dialog flag is a baked argument.
   stripMetadataNautilusScript = pkgs.writeNucleusShellApplication {
     name = "strip-metadata-nautilus";

@@ -47,13 +47,13 @@ _LOCKFILE = Path("src") / "lockfiles" / "lockfile.json"
 _LOCKFILE_KEY = "scoop"
 
 """The desired package registry, relative to the repository root."""
-_DESIRED_REGISTRY = Path("src") / "modules" / "packages" / "desired.json"
+_DESIRED_REGISTRY = Path("src") / "nucleus_packages" / "desired.json"
 
 """The desired registry key holding the package entries."""
 _DESIRED_KEY = "scoop"
 
 """The repository's custom bucket manifests, relative to the repository root."""
-_MANIFESTS = Path("src") / "modules" / "scoop-manifests"
+_MANIFESTS = Path("src") / "nucleus_packages" / "scoop-manifests"
 
 """The program name ``scoop``, whose shim the guard probes."""
 _SCOOP = "scoop"
@@ -102,7 +102,7 @@ def setup_scoop(*, repo_root: Path | None = None) -> None:
     """Converge the declared Scoop package set declaratively.
 
     ``repo_root`` locates ``src/lockfiles/lockfile.json``,
-    ``src/modules/packages/desired.json``, and ``src/modules/scoop-manifests``; a
+    ``src/nucleus_packages/desired.json``, and ``src/nucleus_packages/scoop-manifests``; a
     blank one resolves the checkout this module ships in. The host key selects
     the desired list, so a registry without a list for this host stops before
     anything is installed.

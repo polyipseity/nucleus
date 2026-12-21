@@ -1,14 +1,14 @@
 ---
-description: "Use when deciding whether a config belongs in src/modules/configs/, src/nucleus/config/, or src/users/, or wiring per-user overlay selectors."
+description: "Use when deciding whether a config belongs in src/nucleus_*/configs/, src/nucleus/config/, or src/users/, or wiring per-user overlay selectors."
 name: "User Config Placement"
-applyTo: "src/nucleus/config/**, src/nucleus/**/*.nix, src/modules/configs/**, src/users/**, src/modules/**/*.nix, src/nucleus_*/**/*.nix, src/nucleus_windows/**/*.py, AGENTS.md"
+applyTo: "src/nucleus/config/**, src/nucleus/**/*.nix, src/nucleus_*/configs/**, src/users/**, src/nucleus_*/**/*.nix, src/nucleus_windows/**/*.py, AGENTS.md"
 ---
 
 # User config placement
 
-Machine-wide singletons live in `src/modules/configs/` and `src/nucleus/config/`, one per host (system gitconfig, camilladsp, ssh/sshd, VM templates). Per-user homedir config lives in `src/users/default/` as the template plus `src/users/<username>/`, usually a writable symlink, with only first-level entries in the overlay. Registry domains are `src/users/default/*.json` with a co-located schema; per-user files point at `"$schema": "../default/<domain>.schema.json"`.
+Machine-wide singletons live in `src/nucleus_*/configs/` and `src/nucleus/config/`, one per host (system gitconfig, camilladsp, ssh/sshd, VM templates). Per-user homedir config lives in `src/users/default/` as the template plus `src/users/<username>/`, usually a writable symlink, with only first-level entries in the overlay. Registry domains are `src/users/default/*.json` with a co-located schema; per-user files point at `"$schema": "../default/<domain>.schema.json"`.
 
-An app supporting both scopes splits: system in `src/modules/configs/` or `src/nucleus/config/`, user in `src/users/default/`. Git does this.
+An app supporting both scopes splits: system in `src/nucleus_*/configs/` or `src/nucleus/config/`, user in `src/users/default/`. Git does this.
 
 ## Merge semantics
 
@@ -36,4 +36,4 @@ Testing uses fixture trees or temp dirs, never a production `src/users/<username
 
 ## Anti-patterns
 
-Per-user config in `src/modules/configs/` or `src/nucleus/config/`, hardcoded `src/users/default/...` in deployment or activation code, the same config in both trees, mixed machine and user scope in one tree, and second-level overlay overrides.
+Per-user config in `src/nucleus_*/configs/` or `src/nucleus/config/`, hardcoded `src/users/default/...` in deployment or activation code, the same config in both trees, mixed machine and user scope in one tree, and second-level overlay overrides.

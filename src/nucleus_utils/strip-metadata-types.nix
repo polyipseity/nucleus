@@ -1,4 +1,4 @@
-# src/modules/lib/strip-metadata-types.nix: input formats `nucleus utils strip-metadata` accepts.
+# src/nucleus_utils/strip-metadata-types.nix: input formats `nucleus utils strip-metadata` accepts.
 #
 # WHY: one declared set instead of one copy per surface. Three surfaces decide
 # whether the action is offered, each in its own vocabulary: macOS Quick Action

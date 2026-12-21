@@ -153,7 +153,7 @@ let
   };
 
   isDarwin = pkgs.stdenv.hostPlatform.isDarwin;
-  mountIdentity = import ./lib/mount-identity.nix;
+  mountIdentity = import ./mount-identity.nix;
   mountUnitName = mount: mountIdentity.unitName isDarwin mount.id;
   mountServiceId = mount: mountIdentity.serviceId isDarwin mount.id;
 
@@ -241,7 +241,7 @@ let
   # Every per-mount value arrives as a positional argument from
   # ProgramArguments (macOS) or ExecStart (NixOS), so the command carries no
   # environment contract of its own.
-  commands = import ./service-commands.nix { inherit nucleusApps; };
+  commands = import ../nucleus_svc/service-commands.nix { inherit nucleusApps; };
 
   # One scheduled replica-sync command per replica id. The id reaches the
   # daemon verb through the unit environment.

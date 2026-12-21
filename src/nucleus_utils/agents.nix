@@ -33,11 +33,11 @@ let
 
   # A missing manager or host key is a hard error: an empty set would make
   # zap-style convergence prune installed packages.
-  packagesDesired = builtins.fromJSON (builtins.readFile ./packages/desired.json);
+  packagesDesired = builtins.fromJSON (builtins.readFile ../nucleus_packages/desired.json);
   desiredFor =
     manager:
     packagesDesired.${manager}.${hostName}
-      or (throw "src/modules/packages/desired.json has no '${manager}' entry for host '${hostName}'");
+      or (throw "src/nucleus_packages/desired.json has no '${manager}' entry for host '${hostName}'");
 
   superpowersLockfile = lockfile.cursor.superpowers;
   # WHY pkgs.fetchgit, not builtins.fetchGit: builtins.fetchGit evaluates during

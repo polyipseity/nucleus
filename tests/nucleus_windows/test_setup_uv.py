@@ -55,7 +55,7 @@ def _repo(
     """Write a repository root holding the desired registry, lockfile, and flake lock."""
     root = tmp_path / "repo"
     if registry:
-        path = root / "src" / "modules" / "packages" / "desired.json"
+        path = root / "src" / "nucleus_packages" / "desired.json"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(
             json.dumps(
@@ -136,7 +136,7 @@ def test_a_missing_desired_registry_reports_and_returns(
     setup_uv.setup_uv(repo_root=root)
     assert capsys.readouterr().err == (
         "Invoke-UvSetup: error: desired package registry not found at "
-        f"'{root / 'src' / 'modules' / 'packages' / 'desired.json'}'\n"
+        f"'{root / 'src' / 'nucleus_packages' / 'desired.json'}'\n"
     )
 
 
@@ -146,7 +146,7 @@ def test_a_registry_without_a_uv_list_for_the_host_reports_and_returns(
     """A host the registry does not name stops before uv is even probed."""
     _home(tmp_path, monkeypatch)
     root = _repo(tmp_path)
-    path = root / "src" / "modules" / "packages" / "desired.json"
+    path = root / "src" / "nucleus_packages" / "desired.json"
     path.write_text(json.dumps({"uv": {"Linux": []}}), encoding="utf-8")
     setup_uv.setup_uv(repo_root=root)
     assert capsys.readouterr().err == (

@@ -103,9 +103,9 @@ export function readSafeDeleteUnproven(env: NodeJS.ProcessEnv = process.env, cwd
 	const candidates: string[] = [];
 	const repoRoot = env.NUCLEUS_REPO_ROOT;
 	if (typeof repoRoot === "string" && repoRoot.length > 0) {
-		candidates.push(join(repoRoot, "src/modules/configs/harness-filters.json"));
+		candidates.push(join(repoRoot, "src/nucleus_utils/configs/harness-filters.json"));
 	}
-	candidates.push(join(cwd, "src/modules/configs/harness-filters.json"));
+	candidates.push(join(cwd, "src/nucleus_utils/configs/harness-filters.json"));
 
 	for (const candidate of candidates) {
 		try {

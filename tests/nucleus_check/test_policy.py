@@ -152,14 +152,14 @@ def test_scan_target_excludes_vendored_secret_fixture_and_policy_files() -> None
     assert not scan_target("src/secrets/one.sh", extension)
     assert not scan_target("tests/fixtures/one.sh", extension)
     assert not scan_target("src/nucleus_check/checks/repo_policy_pattern.py", extension)
-    assert not scan_target("src/modules/one.nix", extension)
+    assert not scan_target("src/nucleus/one.nix", extension)
 
 
 def test_tree_files_prunes_named_directories_and_filters_paths(tmp_path: Path) -> None:
     """The walk skips pruned names, non-matching names, and excluded paths."""
-    _write(tmp_path, "src/modules/one.nix", "")
-    _write(tmp_path, "src/modules/two.txt", "")
-    _write(tmp_path, "src/modules/vendor/three.nix", "")
+    _write(tmp_path, "src/nucleus/one.nix", "")
+    _write(tmp_path, "src/nucleus/two.txt", "")
+    _write(tmp_path, "src/nucleus/vendor/three.nix", "")
     _write(tmp_path, "src/.git/four.nix", "")
     tree = _tree(tmp_path)
 
@@ -170,7 +170,7 @@ def test_tree_files_prunes_named_directories_and_filters_paths(tmp_path: Path) -
         prune=(".git",),
     )
 
-    assert found == ("src/modules/one.nix",)
+    assert found == ("src/nucleus/one.nix",)
 
 
 def test_tree_files_prunes_a_named_path_only_where_the_walk_spells_it(

@@ -14,7 +14,7 @@
   ...
 }:
 let
-  servicesJSON = builtins.fromJSON (builtins.readFile ../../modules/services.json);
+  servicesJSON = builtins.fromJSON (builtins.readFile ../../nucleus_svc/services.json);
 
   macosServices = lib.filterAttrs (
     _: svc: svc ? hosts.MacBook && svc.hosts.MacBook ? type && svc.hosts.MacBook.type != "omitted"

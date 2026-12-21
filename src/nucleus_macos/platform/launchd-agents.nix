@@ -125,7 +125,7 @@ let
 
   # Not an activation hook, same reason as the Spotlight markers: deleting
   # stale .DS_Store files takes noticeable time on a large checkout.
-  commands = import ../../modules/service-commands.nix { inherit nucleusApps; };
+  commands = import ../../nucleus_svc/service-commands.nix { inherit nucleusApps; };
 
   # WHY: launchd does not inherit the user's shell PATH, so the Home Manager
   # profile, the nucleus binary, coreutils, and bash have to be named explicitly
@@ -133,7 +133,7 @@ let
   hermesAgentPath = "${nucleusApps.nucleus}/bin:${config.home.profileDirectory}/bin:${pkgs.coreutils}/bin:${pkgs.bash}/bin";
 
   # WHY: the log entry points are centralized for cross-host reuse.
-  inherit (import ../../modules/gc-activations.nix { inherit nucleusApps; })
+  inherit (import ../../nucleus_gc/gc-activations.nix { inherit nucleusApps; })
     logGcUser
     ;
 
@@ -381,7 +381,7 @@ in
       StandardOutPath = "${config.nucleus.logging.logDir}/service-watchdog/stdout.log";
       StandardErrorPath = "${config.nucleus.logging.logDir}/service-watchdog/stderr.log";
       EnvironmentVariables = {
-        NUCLEUS_SERVICES_JSON = import ../../modules/lib/services-json-path.nix { };
+        NUCLEUS_SERVICES_JSON = import ../../nucleus_svc/services-json-path.nix { };
       };
     };
   };

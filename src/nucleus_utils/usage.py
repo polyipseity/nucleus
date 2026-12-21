@@ -191,7 +191,7 @@ Verbs:
 
   merge-models [--check] [--registry <path>] [--home <dir>] [--repo-root <dir>] [--harness <id>] [--host <host>]
               Merge LiteLLM gateway model aliases into harness config files.
-              Registry: src/modules/configs/harness-models.json.
+              Registry: src/nucleus_utils/configs/harness-models.json.
     --check            Verify merged state without writing; exit non-zero on drift.
     --registry <path>  Registry JSON path.
     --home <dir>       Home directory for resolving target paths.

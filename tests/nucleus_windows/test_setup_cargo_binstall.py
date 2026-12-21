@@ -81,7 +81,7 @@ def _repo(
 ) -> Path:
     """Write a repository root holding the lockfile and the desired registry."""
     root = tmp_path / "repo"
-    registry = root / "src" / "modules" / "packages" / "desired.json"
+    registry = root / "src" / "nucleus_packages" / "desired.json"
     registry.parent.mkdir(parents=True)
     if not host_list:
         section: dict[str, object] = {}
@@ -161,7 +161,7 @@ def test_a_missing_desired_registry_reports_and_returns(
     monkeypatch.setattr(
         process, "run", lambda *_a, **_o: pytest.fail("nothing may run")
     )
-    missing = tmp_path / "repo" / "src" / "modules" / "packages" / "desired.json"
+    missing = tmp_path / "repo" / "src" / "nucleus_packages" / "desired.json"
     setup_cargo_binstall.setup_cargo_binstall(repo_root=tmp_path / "repo")
     assert capsys.readouterr().err == (
         "Invoke-CargoBinstallSetup: error: desired package registry not found at "

@@ -22,9 +22,9 @@ __all__ = ()
 
 """The documents keyed by their path under the checkout root."""
 _DOCUMENTS: dict[str, JSON] = {
-    "src/modules/configs/ollama/models.json": MODELS,
+    "src/nucleus_ai/configs/ollama/models.json": MODELS,
     "src/lockfiles/lockfile.json": {"version": 1},
-    "src/modules/services.json": SERVICES,
+    "src/nucleus_svc/services.json": SERVICES,
 }
 
 

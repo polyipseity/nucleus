@@ -1,7 +1,7 @@
 ---
 description: "Use when configuring environment variables across hosts. Default scope is all-process; narrower scope requires documented justification."
 name: "Environment Variable Scope"
-applyTo: "src/nucleus/**/*.nix, src/modules/**/*.nix, src/nucleus_*/**/*.nix, src/nucleus_windows/**/*.py, src/nucleus_windows/host/**/*.yml"
+applyTo: "src/nucleus/**/*.nix, src/nucleus_*/**/*.nix, src/nucleus_windows/**/*.py, src/nucleus_windows/host/**/*.yml"
 ---
 
 # Environment variable scope
@@ -18,7 +18,7 @@ An entry keyed to a single host resolves to null elsewhere, and consumers guard 
 
 ## Delivery
 
-The catalog is the single source of truth for anything that must reach more than one surface: POSIX shells read `allVars` through Home Manager session variables, macOS GUI processes read `macBookAllVars` through the `gui-env` agent (`launchctl setenv`), and PowerShell reads the value substituted into its shared `src/nucleus_utils/shell/profile.ps1.in` template by `src/modules/pwsh.nix` on POSIX or `src/nucleus_windows/shell_profile.py` on Windows.
+The catalog is the single source of truth for anything that must reach more than one surface: POSIX shells read `allVars` through Home Manager session variables, macOS GUI processes read `macBookAllVars` through the `gui-env` agent (`launchctl setenv`), and PowerShell reads the value substituted into its shared `src/nucleus_utils/shell/profile.ps1.in` template by `src/nucleus_utils/pwsh.nix` on POSIX or `src/nucleus_windows/shell_profile.py` on Windows.
 
 A framework export that reaches one shell family is not enough. nix-darwin, for example, exports the GPG agent environment for zsh, bash, and fish from the snippet it sources in `/etc/zshenv`, so a PowerShell started outside a zsh parent has no `SSH_AUTH_SOCK` and falls back to an `IdentityFile` it cannot read. A value a provisioned shell or GUI process needs belongs in the catalog, or the uncovered surface carries a `# WHY:`.
 

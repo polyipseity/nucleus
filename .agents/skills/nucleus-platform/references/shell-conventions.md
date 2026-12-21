@@ -1,7 +1,7 @@
 ---
 description: "Use when editing shell module configuration, zsh alias and function interaction, srt sandbox wrappers, or shell history rules."
 name: "Shell Conventions"
-applyTo: "src/modules/shell/**, src/nucleus_utils/shell/**"
+applyTo: "src/nucleus_utils/shell/**, src/nucleus_utils/shell/**"
 ---
 
 # Shell conventions

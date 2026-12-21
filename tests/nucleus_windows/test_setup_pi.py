@@ -79,7 +79,7 @@ def _repo(
 ) -> Path:
     """Write a repository root holding the lockfile and the desired registry."""
     root = tmp_path / "repo"
-    registry = root / "src" / "modules" / "packages" / "desired.json"
+    registry = root / "src" / "nucleus_packages" / "desired.json"
     registry.parent.mkdir(parents=True, exist_ok=True)
     entries = list(_DESIRED if desired is None else desired)
     section: dict[str, object] = {} if not host_list else {_HOST: entries}
@@ -180,7 +180,7 @@ def test_a_missing_desired_registry_is_reported(
     (root / "src" / "lockfiles" / "lockfile.json").write_text("{}", encoding="utf-8")
     with pytest.raises(setup_pi.PiSetupError):
         setup_pi.setup_pi(repo_root=root)
-    missing = root / "src" / "modules" / "packages" / "desired.json"
+    missing = root / "src" / "nucleus_packages" / "desired.json"
     assert capsys.readouterr().err == (
         f"pi-setup: error: desired package registry not found at '{missing}'\n"
     )
@@ -195,7 +195,7 @@ def test_an_unparseable_registry_is_reported(
     root = _repo(tmp_path, registry_text="{not json")
     with pytest.raises(setup_pi.PiSetupError):
         setup_pi.setup_pi(repo_root=root)
-    registry = root / "src" / "modules" / "packages" / "desired.json"
+    registry = root / "src" / "nucleus_packages" / "desired.json"
     reported = capsys.readouterr().err
     assert reported.startswith(
         "pi-setup: error: could not parse the lockfile or the "

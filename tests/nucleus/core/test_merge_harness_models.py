@@ -161,7 +161,7 @@ def _json_fixture(
             "}",
         ),
         target_text=target_text,
-        schema="../../src/modules/configs/harness-models.schema.json",
+        schema="../../src/nucleus_utils/configs/harness-models.schema.json",
     )
 
 
@@ -802,7 +802,7 @@ def _array_fixture(tmp_path: Path) -> _Fixture:
             "  }",
             "]",
         ),
-        schema="../../src/modules/configs/harness-models.schema.json",
+        schema="../../src/nucleus_utils/configs/harness-models.schema.json",
         version=1,
     )
 

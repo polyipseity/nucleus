@@ -1,4 +1,4 @@
-# src/modules/qmd.nix - pinned GGUF weights for the qmd semantic index.
+# src/nucleus_ai/qmd.nix - pinned GGUF weights for the qmd semantic index.
 #
 # The qmd package is declared in the host package registries. This module owns
 # the three GGUF files that qmd otherwise downloads on first use. The lockfile

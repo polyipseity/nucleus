@@ -1,7 +1,7 @@
 ---
 description: "Use when changing Nix store policy, GC thresholds, script bundling, or store-space audits in nucleus. Documents rejected approaches, host filesystem limits, the app `$out` layout, and GC semantics."
 name: "Nix Store Space"
-applyTo: "src/nucleus/posix/base.nix, src/nucleus/config/nix/**, src/flake.nix, src/nucleus/config/script-tree.nix, src/modules/lib/gc-options.nix, src/nucleus_gc/**"
+applyTo: "src/nucleus/posix/base.nix, src/nucleus/config/nix/**, src/flake.nix, src/nucleus/config/script-tree.nix, src/nucleus_gc/gc-options.nix, src/nucleus_gc/**"
 ---
 
 # Nix store space policy
@@ -12,7 +12,7 @@ Settings live in [`posix/base.nix`](../../../../src/nucleus/posix/base.nix) (Nix
 
 Two invariants are invisible in those files. `keep-derivations`/`keep-outputs` stay `true` because `nix-shell` and rollback need them. GC is age-based (`nix-collect-garbage --delete-older-than` in `posix/base.nix`, [`nixgc.py`](../../../../src/nucleus_gc/nixgc.py), [`cli.py`](../../../../src/nucleus_gc/cli.py)), never `-d`.
 
-Generation retention keeps the newest `generationsKeep` (default 7) and anything newer than `expiry` (default 7d), configured in [`gc-options.nix`](../../../../src/modules/lib/gc-options.nix) and overridable through `NUCLEUS_GC_GENERATIONS_KEEP` / `NUCLEUS_GC_EXPIRY` or the `nucleus gc` flags.
+Generation retention keeps the newest `generationsKeep` (default 7) and anything newer than `expiry` (default 7d), configured in [`gc-options.nix`](../../../../src/nucleus_gc/gc-options.nix) and overridable through `NUCLEUS_GC_GENERATIONS_KEEP` / `NUCLEUS_GC_EXPIRY` or the `nucleus gc` flags.
 
 Scheduling: daily `nixStoreGc` runs `nucleus gc nix-store`; weekly `gc-weekly` runs `nucleus gc` as root plus the user homedir via `sudo -u`.
 

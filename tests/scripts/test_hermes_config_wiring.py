@@ -26,19 +26,19 @@ _GATEWAY_CONFIG = REPO_ROOT / "src/users/default/hermes/profiles/gateway/config.
 _SOUL = REPO_ROOT / "src/users/default/hermes/SOUL.md"
 
 """The Nix module that provisions Hermes profiles and skills."""
-_MODULE = REPO_ROOT / "src/modules/hermes-agent.nix"
+_MODULE = REPO_ROOT / "src/nucleus_utils/hermes-agent.nix"
 
 """The macOS launchd agents module carrying the Hermes backup PATH."""
 _LAUNCHD_AGENTS = REPO_ROOT / "src/nucleus_macos/platform/launchd-agents.nix"
 
 """The harness model registry."""
-_REGISTRY = REPO_ROOT / "src/modules/configs/harness-models.json"
+_REGISTRY = REPO_ROOT / "src/nucleus_utils/configs/harness-models.json"
 
 """The Hermes skill registry."""
-_SKILLS_REGISTRY = REPO_ROOT / "src/modules/configs/hermes-skills.json"
+_SKILLS_REGISTRY = REPO_ROOT / "src/nucleus_utils/configs/hermes-skills.json"
 
 """The Hermes skill registry schema."""
-_SKILLS_SCHEMA = REPO_ROOT / "src/modules/configs/hermes-skills.schema.json"
+_SKILLS_SCHEMA = REPO_ROOT / "src/nucleus_utils/configs/hermes-skills.schema.json"
 
 """The Nix activation entries in the Hermes module."""
 _ACTIVATION_START = re.compile(
@@ -214,7 +214,7 @@ def test_hermes_rows_are_gone_and_profile_owns_its_provider_block() -> None:
 def test_skill_bundles_resolve_through_agents_skills() -> None:
     """The module pins the registry and every registered bundle exists."""
     text = _module_text()
-    assert "src/modules/configs/hermes-skills.json" in text, (
+    assert "src/nucleus_utils/configs/hermes-skills.json" in text, (
         "activation does not pin the Hermes skill registry"
     )
     assert 'overlay.selectFirstLevelEntry "hermes" "skills"' not in text, (
@@ -289,7 +289,7 @@ def test_registry_declares_six_links_both_blacklists_and_default_true_option() -
     assert "default = true;" in option.group(1), (
         "allowBuiltinSkills does not default to true"
     )
-    assert "src/modules/configs/hermes-skills.json" in module_text, (
+    assert "src/nucleus_utils/configs/hermes-skills.json" in module_text, (
         "activation does not pin the skill registry path"
     )
 

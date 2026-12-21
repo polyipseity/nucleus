@@ -149,7 +149,7 @@ def _nucleus_app_names() -> tuple[str, ...]:
 def _command_modules() -> tuple[str, ...]:
     """Return the Python package names for every command in the CLI spec."""
     spec = json.loads(
-        (REPO_ROOT / "src/modules/completions/nucleus-cli-spec.json").read_text(
+        (REPO_ROOT / "src/nucleus_check/completions/nucleus-cli-spec.json").read_text(
             encoding="utf-8"
         )
     )

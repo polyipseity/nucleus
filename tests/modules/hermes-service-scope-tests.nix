@@ -5,7 +5,7 @@
 
 let
   inherit (import ../lib.nix) assert';
-  serviceEntry = builtins.fromJSON (builtins.readFile ../../src/modules/services.json);
+  serviceEntry = builtins.fromJSON (builtins.readFile ../../src/nucleus_svc/services.json);
 
   tests = [
     (assert' (

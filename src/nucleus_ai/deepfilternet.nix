@@ -1,4 +1,4 @@
-# src/modules/deepfilternet.nix - DeepFilterNet3 ONNX model weights for deep-filter.
+# src/nucleus_ai/deepfilternet.nix - DeepFilterNet3 ONNX model weights for deep-filter.
 #
 # The package/CLI is declared separately in the host package registries. This
 # module owns the ONNX model tarball, which no package manager ships.

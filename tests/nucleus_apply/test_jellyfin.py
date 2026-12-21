@@ -177,7 +177,7 @@ def _checkout(tmp_path: Path, *, accounts: bool = True, libraries: bool = True) 
     secrets = root / "src" / "secrets" / "users"
     secrets.mkdir(parents=True)
     (secrets / "poly.yml").write_text("{}\n", encoding="utf-8")
-    services = root / "src" / "modules"
+    services = root / "src" / "nucleus_svc"
     services.mkdir(parents=True)
     (services / "services.json").write_text(
         json.dumps(

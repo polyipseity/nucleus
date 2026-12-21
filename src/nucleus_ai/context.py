@@ -28,13 +28,13 @@ __all__ = (
 )
 
 """The model catalog, relative to the checkout root."""
-MODELS_MANIFEST = "src/modules/configs/ollama/models.json"
+MODELS_MANIFEST = "src/nucleus_ai/configs/ollama/models.json"
 
 """The lockfile, relative to the checkout root; its ``ollama`` rows pin digests."""
 LOCKFILE = "src/lockfiles/lockfile.json"
 
 """The services registry, relative to the checkout root."""
-SERVICES = "src/modules/services.json"
+SERVICES = "src/nucleus_svc/services.json"
 
 """The endpoint the registry's default binding documents."""
 DEFAULT_OLLAMA_HOST = "127.0.0.1:11434"

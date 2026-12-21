@@ -1,6 +1,6 @@
 """Tests that the flag table agrees with the completion spec.
 
-``src/modules/completions/nucleus-cli-spec.json`` is the data shells complete
+``src/nucleus_check/completions/nucleus-cli-spec.json`` is the data shells complete
 from and is not packaged with the wheel, so ``nucleus.core.flags`` carries its
 own copy. These tests are the proof that the copy has not drifted.
 """
@@ -22,7 +22,7 @@ __all__ = ()
 _SPEC_PATH = (
     Path(__file__).parents[3]
     / "src"
-    / "modules"
+    / "nucleus_check"
     / "completions"
     / "nucleus-cli-spec.json"
 )

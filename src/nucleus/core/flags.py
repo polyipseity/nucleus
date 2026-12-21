@@ -1,6 +1,6 @@
 """The global flag table and the command that honours each flag.
 
-The data mirrors ``src/modules/completions/nucleus-cli-spec.json``, the single
+The data mirrors ``src/nucleus_check/completions/nucleus-cli-spec.json``, the single
 source of truth for shell completion. That file ships for shells and is not
 packaged with the wheel, so the table lives here in code and
 ``tests/nucleus/core/test_flags.py`` proves the two agree.

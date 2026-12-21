@@ -9,7 +9,7 @@
   ...
 }:
 let
-  servicesJSON = builtins.fromJSON (builtins.readFile ../../modules/services.json);
+  servicesJSON = builtins.fromJSON (builtins.readFile ../../nucleus_svc/services.json);
   linuxServices = lib.filterAttrs (
     _: svc: svc ? hosts.NixOS && svc.hosts.NixOS ? type && svc.hosts.NixOS.type != "omitted"
   ) servicesJSON;
@@ -44,7 +44,7 @@ let
   );
   # Bundle services.json into the nix store so the systemd watchdog reads it
   # without NUCLEUS_REPO_ROOT, like the macOS launchd watchdog.
-  servicesJson = import ../../modules/lib/services-json-path.nix { };
+  servicesJson = import ../../nucleus_svc/services-json-path.nix { };
 
   userHome = config.users.users.${username}.home;
   userGroup = config.users.users.${username}.group;
@@ -65,7 +65,7 @@ let
   };
   pathsJsonFile = pkgs.writeText "nixos-activation-paths.json" pathsJson;
 
-  inherit (import ../../modules/gc-activations.nix { inherit nucleusApps; })
+  inherit (import ../../nucleus_gc/gc-activations.nix { inherit nucleusApps; })
     gcWeekly
     logGcSystem
     logGcUser

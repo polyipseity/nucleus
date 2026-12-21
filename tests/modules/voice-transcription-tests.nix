@@ -22,7 +22,7 @@ let
 
   coreModuleText = readRepo "src/nucleus/core/default.nix";
   lockfile = builtins.fromJSON (readRepo "src/lockfiles/lockfile.json");
-  desired = builtins.fromJSON (readRepo "src/modules/packages/desired.json");
+  desired = builtins.fromJSON (readRepo "src/nucleus_packages/desired.json");
 
   # WHY both systems are pinned: an unpinned `import <nixpkgs> { }` resolves to
   # the HOST, so the "darwin" assertions would silently evaluate the linux set
@@ -131,7 +131,7 @@ let
     ] linuxPkgs) "whisper-cpp must resolve in the x86_64-linux package set")
     (assert' (lib.hasPrefix "1." darwinVersion) "the darwin whisper-cpp must be a 1.x release; found ${darwinVersion}")
     (assert' (lib.hasPrefix "1." linuxVersion) "the linux whisper-cpp must be a 1.x release; found ${linuxVersion}")
-    (assert' scoopListed "whisper-cpp must be listed in the Windows scoop entries of src/modules/packages/desired.json")
+    (assert' scoopListed "whisper-cpp must be listed in the Windows scoop entries of src/nucleus_packages/desired.json")
     (assert' sectionNotEmpty "the lockfile must carry a non-empty whisper section; an empty one makes every pin assertion below vacuous")
   ]
   ++ lib.map (

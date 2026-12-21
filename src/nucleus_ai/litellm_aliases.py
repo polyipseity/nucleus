@@ -1,6 +1,6 @@
 """Emit the LiteLLM alias limit table consumed by harness model provisioning.
 
-Reads src/modules/configs/litellm/config.yml and writes one JSON object to
+Reads src/nucleus_ai/configs/litellm/config.yml and writes one JSON object to
 stdout mapping each distinct model_list[].model_name to its token limits:
 
     {
@@ -57,7 +57,7 @@ def _repo_root() -> Path:
 
 def _default_config() -> Path:
     """Return the default LiteLLM configuration path."""
-    return _repo_root() / "src/modules/configs/litellm/config.yml"
+    return _repo_root() / "src/nucleus_ai/configs/litellm/config.yml"
 
 
 def _load_yaml(path: Path) -> dict[str, Any]:
@@ -201,7 +201,7 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
         "--config",
         type=Path,
         default=None,
-        help="Path to litellm config.yml (default: repo src/modules/configs/litellm/config.yml)",
+        help="Path to litellm config.yml (default: repo src/nucleus_ai/configs/litellm/config.yml)",
     )
     return parser.parse_args(argv)
 

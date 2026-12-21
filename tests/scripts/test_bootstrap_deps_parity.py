@@ -48,7 +48,7 @@ _PS_INSTALLER = REPO_ROOT / "scripts/bootstrap.ps1"
 _CORE = REPO_ROOT / "src/nucleus/core/default.nix"
 
 """The CLI spec that declares the opt-in check-deps flag."""
-_SPEC = REPO_ROOT / "src/modules/completions/nucleus-cli-spec.json"
+_SPEC = REPO_ROOT / "src/nucleus_check/completions/nucleus-cli-spec.json"
 
 """The CI workflow that opts in to check-only dependencies."""
 _CI = REPO_ROOT / ".github/workflows/ci.yml"

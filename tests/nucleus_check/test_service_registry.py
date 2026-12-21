@@ -39,7 +39,7 @@ def _write(root: Path, name: str, document: JSON) -> Path:
 
 def _registry(root: Path, services: Mapping[str, JSON]) -> None:
     """Write the service registry and the platform registry it is compared against."""
-    _write(root, "src/modules/services.json", services)
+    _write(root, "src/nucleus_svc/services.json", services)
     _write(root, "src/nucleus/config/host-platform-registry.json", _PLATFORMS)
 
 

@@ -89,7 +89,7 @@ def run(context: StepContext, paths: tuple[str, ...]) -> int:
 # --- dummy key uniformity -----------------------------------------------------
 
 """The registry every hard-coded ``sk-`` literal must be declared in."""
-_DUMMY_REGISTRY = "src/modules/dummy-keys.json"
+_DUMMY_REGISTRY = "src/nucleus_check/dummy-keys.json"
 
 """A hard-coded API key literal, which may only be a registered dummy value.
 
@@ -707,7 +707,7 @@ def _user_root() -> Path:
 # declared ages against the package managers' own settings; nothing is deployed
 # to a host path, so there is no symlink, merge or writable-copy decision here.
 """The declarative release ages both package managers are checked against."""
-_RELEASE_AGES = "src/modules/configs/release-ages.json"
+_RELEASE_AGES = "src/nucleus_check/release-ages.json"
 
 """The bun configurations that enforce ``minimumReleaseAge``."""
 _BUN_FILES = (

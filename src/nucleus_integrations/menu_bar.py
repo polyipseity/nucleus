@@ -127,7 +127,7 @@ def _entries(
 
 def load(root: Path) -> list[dict[str, jsonio.JSON]]:
     """Read the registry and return the icon entries declared for this host."""
-    source = root / "src/modules/apps.json"
+    source = root / "src/nucleus_integrations/apps.json"
     document = _object(jsonio.read(source))
     if document is None:
         raise RegistryError(f"{source}: expected a JSON object")

@@ -353,6 +353,6 @@ def test_an_undeclared_profile_is_an_error(
     assert fake.pulls == []
     expected = (
         f"ai: error: profile 'Bogus' is not declared in "
-        f"{checkout / 'src/modules/configs/ollama/models.json'}\n"
+        f"{checkout / 'src/nucleus_ai/configs/ollama/models.json'}\n"
     )
     assert capsys.readouterr().err == expected

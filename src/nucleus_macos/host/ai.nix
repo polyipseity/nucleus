@@ -56,14 +56,14 @@ let
       OLLAMA_KV_CACHE_TYPE = resolveValue "OLLAMA_KV_CACHE_TYPE";
     };
 
-  commands = import ../../modules/service-commands.nix { inherit nucleusApps; };
+  commands = import ../../nucleus_svc/service-commands.nix { inherit nucleusApps; };
 
-  servicesJSON = builtins.fromJSON (builtins.readFile ../../modules/services.json);
+  servicesJSON = builtins.fromJSON (builtins.readFile ../../nucleus_svc/services.json);
   redisCfg = servicesJSON.redis.network.default;
   postgresCfg = servicesJSON.postgres.network.default;
 in
 {
-  # The Redis server is declared by src/modules/redis.nix, not here.
+  # The Redis server is declared by src/nucleus_svc/redis.nix, not here.
 
   # A dotted key becomes `org.nixos.<key>` in the generated label, so keep the
   # keys dot-free to match what `services.json` expects.

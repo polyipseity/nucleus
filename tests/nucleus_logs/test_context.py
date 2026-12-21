@@ -22,7 +22,7 @@ def windows_repo(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """Point the resolver at a Windows registry entry instead of the overridden roots."""
     monkeypatch.setenv("NUCLEUS_HOST", "Windows")
     root = tmp_path / "repo"
-    (root / "src" / "modules").mkdir(parents=True)
+    (root / "src" / "nucleus_svc").mkdir(parents=True)
     services = {
         "$logging": {
             "Windows": {
@@ -31,7 +31,7 @@ def windows_repo(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
             }
         }
     }
-    (root / "src" / "modules" / "services.json").write_text(
+    (root / "src" / "nucleus_svc" / "services.json").write_text(
         json.dumps(services), encoding="utf-8"
     )
     monkeypatch.setattr(context, "repository_root", lambda: root)
@@ -87,13 +87,13 @@ def test_the_home_form_expands(monkeypatch: pytest.MonkeyPatch) -> None:
 def _checkout_with_user_template(tmp_path: Path, template: str) -> Path:
     """Return a temporary checkout whose USER log template is ``template``."""
     root = tmp_path / "repo"
-    (root / "src" / "modules").mkdir(parents=True)
+    (root / "src" / "nucleus_svc").mkdir(parents=True)
     services = {
         "$logging": {
             "MacBook": {"logDir": template, "systemLogDir": "/system/logs"},
         }
     }
-    (root / "src" / "modules" / "services.json").write_text(
+    (root / "src" / "nucleus_svc" / "services.json").write_text(
         json.dumps(services), encoding="utf-8"
     )
     return root

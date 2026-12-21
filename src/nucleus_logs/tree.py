@@ -4,7 +4,7 @@ Provisioning creates the SYSTEM and USER log subdirectories so every capture
 target exists on disk before the service that writes it runs, and chowns the
 user tree to the service owner. The paths and the ownership rules are here; the
 directory list itself is declared by the host activation, which reads it from
-``src/modules/services.json``.
+``src/nucleus_svc/services.json``.
 
 WHY the console user supplies the home and owner on macOS: activation can run
 before anyone logs in, where ``$HOME`` is root's, and a tree under root's home is

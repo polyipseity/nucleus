@@ -7,7 +7,7 @@
 }:
 let
   inherit (lib) mkOption types;
-  loggingPaths = import ../../modules/lib/logging-paths.nix { inherit lib pkgs hostName; };
+  loggingPaths = import ../../nucleus_svc/logging-paths.nix { inherit lib pkgs hostName; };
 in
 {
   options.nucleus.logging = {

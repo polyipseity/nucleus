@@ -282,7 +282,7 @@ in
         "${pkgs.rustup}/bin/rustup" \
         "${pkgs.typst}/bin/typst" \
         "${pkgs.uv}/bin/uv" \
-        "${../completions/zsh}"
+        "${../../nucleus_check/completions/zsh}"
     '';
   };
 }

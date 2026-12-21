@@ -10,7 +10,7 @@
       url = "github:NousResearch/hermes-agent/v2026.9.24";
       inputs.nixpkgs.follows = "nixpkgs";
       # WHY: v2026.8.31 is the first release exposing homeManagerModules.default
-      # (PR #84178). The `voice` dependency group is excluded in src/modules/hermes-agent.nix.
+      # (PR #84178). The `voice` dependency group is excluded in src/nucleus_utils/hermes-agent.nix.
     };
     home-manager = {
       url = "github:nix-community/home-manager";
@@ -132,7 +132,7 @@
         mac = "aarch64-darwin";
       };
 
-      nixpkgsOverrides = import ./modules/packages/nixpkgs-overrides.nix {
+      nixpkgsOverrides = import ./nucleus_packages/nixpkgs-overrides.nix {
         inherit (nixpkgs) lib;
         nixpkgsNext = nixpkgs-next;
       };

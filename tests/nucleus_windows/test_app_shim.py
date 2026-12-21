@@ -35,7 +35,7 @@ def _repo(
     The Python package ``src/nucleus/__init__.py`` exists unless ``package`` is
     false, so a test can exercise a checkout without the single implementation.
     """
-    manifest = root / "src" / "modules" / "completions" / "nucleus-apps.json"
+    manifest = root / "src" / "nucleus_check" / "completions" / "nucleus-apps.json"
     manifest.parent.mkdir(parents=True, exist_ok=True)
     manifest.write_text(
         json.dumps(
@@ -223,7 +223,12 @@ def test_a_missing_manifest_is_reported_as_a_warning(
         python_exe=_interpreter,
     )
     manifest = (
-        tmp_path / "absent" / "src" / "modules" / "completions" / "nucleus-apps.json"
+        tmp_path
+        / "absent"
+        / "src"
+        / "nucleus_check"
+        / "completions"
+        / "nucleus-apps.json"
     )
     assert capsys.readouterr().err == (
         f"nucleus-apps: warning: manifest not found: {manifest}\n"
@@ -235,7 +240,7 @@ def test_a_malformed_manifest_is_reported_as_a_warning(
 ) -> None:
     """A manifest without a command list is a warning, not an empty table."""
     repo = tmp_path / "repo"
-    manifest = repo / "src" / "modules" / "completions" / "nucleus-apps.json"
+    manifest = repo / "src" / "nucleus_check" / "completions" / "nucleus-apps.json"
     manifest.parent.mkdir(parents=True)
     manifest.write_text(json.dumps({"commands": "nucleus"}), encoding="utf-8")
     app_shim.converge(

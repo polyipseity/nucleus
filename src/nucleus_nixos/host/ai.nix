@@ -1,7 +1,7 @@
 # src/nucleus_nixos/host/ai.nix - NixOS system-level AI inference stack.
 #
 # LiteLLM routes client requests to remote providers with order-based failover.
-# modules/ai.nix provides the CLI and the OLLAMA_HOST session variable.
+# src/nucleus_ai/ai.nix provides the CLI and the OLLAMA_HOST session variable.
 {
   config,
   lib,
@@ -15,8 +15,8 @@ let
   litellmLogConfig = "${
     config.users.users.${username}.home
   }/.local/share/nucleus/logging_config.json";
-  commands = import ../../modules/service-commands.nix { inherit nucleusApps; };
-  servicesJSON = builtins.fromJSON (builtins.readFile ../../modules/services.json);
+  commands = import ../../nucleus_svc/service-commands.nix { inherit nucleusApps; };
+  servicesJSON = builtins.fromJSON (builtins.readFile ../../nucleus_svc/services.json);
   ollamaCfg = servicesJSON.ollama.network.default;
   secrets = builtins.fromJSON (builtins.readFile ../../nucleus/environment/env-secrets.json);
   envLib = import ../../nucleus/config/env-secrets.nix {
@@ -109,7 +109,7 @@ in
   };
 
   # Redis coordination and response caching for LiteLLM lives in the shared
-  # src/modules/redis.nix as services.redis.servers.nucleus.
+  # src/nucleus_svc/redis.nix as services.redis.servers.nucleus.
 
   # Cap Ollama at 16 GB RSS so an oversized model pull or runaway session cannot
   # OOM-kill unrelated services. macOS has no launchd equivalent; the loopback

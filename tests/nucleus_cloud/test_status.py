@@ -260,7 +260,7 @@ def test_status_reports_a_missing_services_registry(
     capsys: pytest.CaptureFixture[str], repo: Path, host: None
 ) -> None:
     """A checkout without ``services.json`` cannot name the cloud-drive entry."""
-    path = repo / "src" / "modules" / "services.json"
+    path = repo / "src" / "nucleus_svc" / "services.json"
     path.unlink()
     assert _run("status") == 1
     assert (
@@ -273,7 +273,7 @@ def test_status_reports_a_missing_host_entry(
     capsys: pytest.CaptureFixture[str], repo: Path, host: None
 ) -> None:
     """The cloud-drive service must carry the host this command runs on."""
-    path = repo / "src" / "modules" / "services.json"
+    path = repo / "src" / "nucleus_svc" / "services.json"
     path.write_text(
         json.dumps({"cloud-drive": {"hosts": {"NixOS": {}}}}), encoding="utf-8"
     )

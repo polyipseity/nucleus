@@ -237,12 +237,12 @@ def sync_litellm_service(
     logs.mkdir(parents=True, exist_ok=True)
     configuration = _link(
         root / "litellm-config.yml",
-        repo_root / "src" / "modules" / "configs" / "litellm" / "config.yml",
+        repo_root / "src" / "nucleus_ai" / "configs" / "litellm" / "config.yml",
         "nucleus service sync",
     )
     _link(
         root / "cline_handler.py",
-        repo_root / "src" / "modules" / "configs" / "litellm" / "cline_handler.py",
+        repo_root / "src" / "nucleus_ai" / "configs" / "litellm" / "cline_handler.py",
         "nucleus service sync",
     )
     host, port = _endpoint(repo_root, "litellm", "127.0.0.1", 4000)
@@ -458,7 +458,7 @@ def _endpoint(
     repo_root: Path, service: str, default_host: str, default_port: int
 ) -> tuple[str, int]:
     """Return the service's default endpoint, falling back to the documented one."""
-    path = repo_root / "src" / "modules" / "services.json"
+    path = repo_root / "src" / "nucleus_svc" / "services.json"
     if not path.is_file():
         return default_host, default_port
     try:

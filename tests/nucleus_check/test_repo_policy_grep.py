@@ -673,7 +673,7 @@ def test_supervision_reports_a_per_service_loop_field(tmp_path: Path) -> None:
     """Loop protection is a property of the health record, never a service field."""
     _write(
         tmp_path,
-        "src/modules/services.json",
+        "src/nucleus_svc/services.json",
         '{\n  "$schema": "services.schema.json",\n'
         '  "probe": { "kind": "daemon", "loopLimit": 2 }\n}\n',
     )
@@ -683,7 +683,7 @@ def test_supervision_reports_a_per_service_loop_field(tmp_path: Path) -> None:
 
     assert _messages(scanned) == (
         (
-            "src/modules/services.json declares a per-service loop/throttle/exempt "
+            "src/nucleus_svc/services.json declares a per-service loop/throttle/exempt "
             "field: probe: loopLimit"
         ),
         (
@@ -695,14 +695,14 @@ def test_supervision_reports_a_per_service_loop_field(tmp_path: Path) -> None:
 
 def test_supervision_reports_invalid_registry_json(tmp_path: Path) -> None:
     """An unreadable registry cannot prove the loop-policy invariants."""
-    _write(tmp_path, "src/modules/services.json", "{ not json\n")
+    _write(tmp_path, "src/nucleus_svc/services.json", "{ not json\n")
     context, paths = _full(tmp_path)
 
     scanned = repo_policy_grep._service_supervision_invariants(context, paths)
 
     assert _messages(scanned) == (
         (
-            "src/modules/services.json is not valid JSON; cannot verify the "
+            "src/nucleus_svc/services.json is not valid JSON; cannot verify the "
             "loop-policy invariants"
         ),
     )
@@ -733,7 +733,7 @@ def test_supervision_accepts_a_single_owner(tmp_path: Path) -> None:
     _clean_tree(tmp_path)
     _write(
         tmp_path,
-        "src/modules/services.json",
+        "src/nucleus_svc/services.json",
         '{\n  "$schema": "services.schema.json",\n  "probe": { "kind": "daemon" }\n}\n',
     )
     context, paths = _full(tmp_path)

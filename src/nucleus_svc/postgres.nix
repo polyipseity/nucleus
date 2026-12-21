@@ -4,7 +4,7 @@
 # src/nucleus_windows/system_services.py.
 #
 # The endpoint (host/port) comes from the centralized service registry
-# (src/modules/services.json). Passwords are exposed to consumers as
+# (src/nucleus_svc/services.json). Passwords are exposed to consumers as
 # POSTGRES_PASSWORD by the shared env catalog
 # (src/nucleus/environment/env-secrets.json).
 {

@@ -27,7 +27,7 @@ _SERVICES = """\
 @pytest.fixture(name="repo")
 def fixture_repo(tmp_path: pathlib.Path) -> pathlib.Path:
     """Return a repository root holding the service declaration."""
-    declaration = tmp_path / "repo" / "src" / "modules" / "services.json"
+    declaration = tmp_path / "repo" / "src" / "nucleus_svc" / "services.json"
     declaration.parent.mkdir(parents=True)
     declaration.write_text(_SERVICES)
     return tmp_path / "repo"
@@ -307,7 +307,7 @@ def test_litellm_links_the_configuration_and_writes_the_wrapper(
 ) -> None:
     """The config is a link to the source and the image path runs the entry point."""
     program_data = _program_data(tmp_path)
-    configs = repo / "src" / "modules" / "configs" / "litellm"
+    configs = repo / "src" / "nucleus_ai" / "configs" / "litellm"
     configs.mkdir(parents=True)
     (configs / "config.yml").write_text("model_list: []\n")
     (configs / "cline_handler.py").write_text("# handler\n")

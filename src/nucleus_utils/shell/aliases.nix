@@ -1,4 +1,4 @@
-# modules/shell/aliases.nix - Shared interactive shell aliases for all hosts.
+# src/nucleus_utils/shell/aliases.nix - Shared interactive shell aliases for all hosts.
 #
 # Keys stay alphabetical so diffs stay deterministic.
 { }:

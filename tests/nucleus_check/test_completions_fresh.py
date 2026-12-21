@@ -120,14 +120,14 @@ def _tree(
 ) -> Path:
     """Write a whole fixture repository and return its root."""
     _write(
-        tmp_path / "src/modules/completions/nucleus-apps.json",
+        tmp_path / "src/nucleus_check/completions/nucleus-apps.json",
         json.dumps({"$schema": "./nucleus-apps.schema.json", "commands": ["demo"]}),
     )
     _write(
-        tmp_path / "src/modules/completions/nucleus-cli-spec.json",
+        tmp_path / "src/nucleus_check/completions/nucleus-cli-spec.json",
         json.dumps(_spec(flags, windows)),
     )
-    _write(tmp_path / "src/modules/completions/zsh/_nucleus", _zsh_file())
+    _write(tmp_path / "src/nucleus_check/completions/zsh/_nucleus", _zsh_file())
     _write(tmp_path / "src/nucleus_utils/shell/profile.ps1.in", _PROFILE)
     _write(tmp_path / "scripts/demo.sh", _HELP)
     _write(tmp_path / "wave/nucleus-apps-manifest.result", "status=ok\nout=\n")
@@ -186,7 +186,7 @@ def test_a_stale_generated_file_fails(
 ) -> None:
     """A checked-in zsh file that differs from its generated body fails the step."""
     root = _tree(tmp_path)
-    _write(root / "src/modules/completions/zsh/_nucleus", "#compdef stale\n")
+    _write(root / "src/nucleus_check/completions/zsh/_nucleus", "#compdef stale\n")
     stub_run(
         monkeypatch,
         completed(
@@ -208,14 +208,14 @@ def test_a_missing_generated_file_fails(
 ) -> None:
     """A tree without the checked-in zsh file fails before any comparison."""
     root = _tree(tmp_path)
-    (root / "src/modules/completions/zsh/_nucleus").unlink()
+    (root / "src/nucleus_check/completions/zsh/_nucleus").unlink()
 
     assert completions_fresh.run(_context(root), ()) == 1
 
     _, err = _lines(capsys)
     assert (
         "[step 10] check: error: missing zsh completion file "
-        "src/modules/completions/zsh/_nucleus"
+        "src/nucleus_check/completions/zsh/_nucleus"
     ) in err
     assert not any("generated completions are stale" in line for line in err)
 
@@ -282,7 +282,8 @@ def test_a_cached_stale_result_fails(
 
     _, err = _lines(capsys)
     assert any(
-        "src/modules/completions/nucleus-apps.json is stale" in line for line in err
+        "src/nucleus_check/completions/nucleus-apps.json is stale" in line
+        for line in err
     )
 
 
@@ -376,7 +377,7 @@ def test_a_missing_spec_names_the_path(
     assert err == [
         (
             "[step 10] check: error: nucleus CLI spec not found: "
-            f"{tmp_path / 'src' / 'modules' / 'completions' / 'nucleus-cli-spec.json'}"
+            f"{tmp_path / 'src' / 'nucleus_check' / 'completions' / 'nucleus-cli-spec.json'}"
         )
     ]
 
@@ -387,7 +388,7 @@ def test_a_spec_without_commands_fails(
     """An empty spec command list cannot be checked and is reported."""
     root = _tree(tmp_path)
     _write(
-        root / "src/modules/completions/nucleus-cli-spec.json",
+        root / "src/nucleus_check/completions/nucleus-cli-spec.json",
         json.dumps({"apps": []}),
     )
 
@@ -404,7 +405,7 @@ def test_spec_commands_are_independent_of_the_manifest(
     """The inventory check derives commands from the CLI spec, not the manifest."""
     root = _tree(tmp_path)
     _write(
-        root / "src/modules/completions/nucleus-apps.json",
+        root / "src/nucleus_check/completions/nucleus-apps.json",
         json.dumps({"$schema": "./nucleus-apps.schema.json", "commands": ["nucleus"]}),
     )
 
@@ -417,14 +418,14 @@ def test_a_missing_zsh_file_is_reported(
 ) -> None:
     """A missing generated completion file is reported before the check runs."""
     root = _tree(tmp_path)
-    (root / "src/modules/completions/zsh/_nucleus").unlink()
+    (root / "src/nucleus_check/completions/zsh/_nucleus").unlink()
 
     assert completions_fresh._generated_matches(_context(root)) is False
 
     _, err = _lines(capsys)
     assert (
         "[step 10] check: error: missing zsh completion file "
-        "src/modules/completions/zsh/_nucleus" in err
+        "src/nucleus_check/completions/zsh/_nucleus" in err
     )
 
 
@@ -546,7 +547,7 @@ def test_a_list_flag_missing_from_help_is_reported(
     """A ``--list-*`` the completion wires must exist in the live CLI's help."""
     root = _tree(tmp_path)
     _write(
-        root / "src/modules/completions/zsh/_nucleus",
+        root / "src/nucleus_check/completions/zsh/_nucleus",
         _zsh_file("demo", "_call_program 'things' nucleus demo --list-things"),
     )
 
@@ -566,7 +567,7 @@ def test_help_that_exits_non_zero_is_reported(
     """An introspection help run that fails names the app and its own error text."""
     root = _tree(tmp_path)
     _write(
-        root / "src/modules/completions/zsh/_nucleus",
+        root / "src/nucleus_check/completions/zsh/_nucleus",
         _zsh_file("demo", "_call_program 'things' nucleus demo --list-things"),
     )
     _write(root / "scripts/demo.sh", "#!/usr/bin/env bash\necho boom >&2\nexit 1\n")
@@ -604,7 +605,7 @@ def test_a_retired_shim_introspects_through_the_checkout_packages(
     root = _tree(tmp_path)
     (root / "scripts/demo.sh").unlink()
     _write(
-        root / "src/modules/completions/zsh/_nucleus",
+        root / "src/nucleus_check/completions/zsh/_nucleus",
         _zsh_file("demo", "_call_program 'things' nucleus demo --list-things"),
     )
     calls = stub_run(monkeypatch, completed(stdout="usage: demo [--list-things]\n"))
@@ -627,7 +628,7 @@ def test_a_windows_host_introspects_through_the_python_entry_point(
     root = _tree(tmp_path)
     monkeypatch.setattr(completions_fresh, "current_host", lambda: Host.WINDOWS)
     _write(
-        root / "src/modules/completions/zsh/_nucleus",
+        root / "src/nucleus_check/completions/zsh/_nucleus",
         _zsh_file("demo", "_call_program 'things' nucleus demo --list-things"),
     )
     calls = stub_run(monkeypatch, completed(stdout="usage: demo [--list-things]\n"))
@@ -643,7 +644,7 @@ def test_a_posix_host_introspects_through_the_shim(
     root = _tree(tmp_path)
     monkeypatch.setattr(completions_fresh, "current_host", lambda: Host.MACOS)
     _write(
-        root / "src/modules/completions/zsh/_nucleus",
+        root / "src/nucleus_check/completions/zsh/_nucleus",
         _zsh_file("demo", "_call_program 'things' nucleus demo --list-things"),
     )
     calls = stub_run(monkeypatch, completed(stdout="usage: demo [--list-things]\n"))
@@ -697,7 +698,7 @@ def test_a_failing_provider_command_is_reported(
     """
     root = _tree(tmp_path)
     _write(
-        root / "src/modules/completions/zsh/_nucleus",
+        root / "src/nucleus_check/completions/zsh/_nucleus",
         _zsh_file("demo", "_call_program 'probe' nucleus demo --probe"),
     )
     stub_run(
@@ -727,7 +728,7 @@ def test_a_nucleus_provider_runs_the_checkout_entry_point(
     """
     root = _tree(tmp_path)
     _write(
-        root / "src/modules/completions/zsh/_nucleus",
+        root / "src/nucleus_check/completions/zsh/_nucleus",
         _zsh_file("demo", "_call_program 'probe' nucleus demo --probe"),
     )
     calls = stub_run(monkeypatch, completed())
@@ -780,7 +781,7 @@ def test_a_context_dependent_provider_without_a_service_is_skipped(
     """No service with endpoints means no concrete value to substitute."""
     root = _tree(tmp_path)
     _write(
-        root / "src/modules/completions/zsh/_nucleus",
+        root / "src/nucleus_check/completions/zsh/_nucleus",
         _zsh_file(
             "demo",
             "_call_program 'endpoints' nucleus demo endpoint --list-endpoints \"$words[2]\"",
@@ -804,7 +805,7 @@ def test_a_provider_with_no_concrete_words_value_is_named(
     """A provider the step cannot substitute a word for is skipped in the open."""
     root = _tree(tmp_path)
     _write(
-        root / "src/modules/completions/zsh/_nucleus",
+        root / "src/nucleus_check/completions/zsh/_nucleus",
         _zsh_file("demo", "_call_program 'logs' nucleus demo logs \"$words[2]\""),
     )
 
@@ -824,7 +825,7 @@ def test_the_endpoint_provider_gets_a_concrete_service(
     """The first service that answers ``--list-endpoints`` replaces ``$words[2]``."""
     root = _tree(tmp_path)
     _write(
-        root / "src/modules/completions/zsh/_nucleus",
+        root / "src/nucleus_check/completions/zsh/_nucleus",
         _zsh_file(
             "demo",
             "_call_program 'endpoints' nucleus demo endpoint --list-endpoints \"$words[2]\"",
@@ -855,7 +856,7 @@ def test_a_piped_provider_runs_each_stage_as_argv(
     """
     root = _tree(tmp_path)
     _write(
-        root / "src/modules/completions/zsh/_nucleus",
+        root / "src/nucleus_check/completions/zsh/_nucleus",
         _zsh_file(
             "demo", "_call_program 'keys' nucleus demo list --json | jq -r 'keys[]'"
         ),
@@ -884,7 +885,7 @@ def test_a_provider_with_shell_redirection_is_reported(
     """
     root = _tree(tmp_path)
     _write(
-        root / "src/modules/completions/zsh/_nucleus",
+        root / "src/nucleus_check/completions/zsh/_nucleus",
         _zsh_file("demo", "_call_program 'probe' nucleus demo --probe 2>/dev/null"),
     )
 
@@ -1127,7 +1128,7 @@ def test_a_missing_command_function_is_reported(
     """Each phase rejects a generated file that lacks the command's function."""
     root = _tree(tmp_path)
     _write(
-        root / "src/modules/completions/zsh/_nucleus",
+        root / "src/nucleus_check/completions/zsh/_nucleus",
         _zsh_file("other", "_call_program 'probe' nucleus demo --probe"),
     )
 
@@ -1137,7 +1138,7 @@ def test_a_missing_command_function_is_reported(
     _, err = _lines(capsys)
     assert (
         "[step 10] check: error: completion file lacks a function for nucleus demo: "
-        f"{root / 'src' / 'modules' / 'completions' / 'zsh' / '_nucleus'}" in err
+        f"{root / 'src' / 'nucleus_check' / 'completions' / 'zsh' / '_nucleus'}" in err
     )
 
 
@@ -1150,7 +1151,7 @@ def test_a_truncated_command_function_is_reported(
     """Each phase rejects a command function with no closing brace."""
     root = _tree(tmp_path)
     _write(
-        root / "src/modules/completions/zsh/_nucleus",
+        root / "src/nucleus_check/completions/zsh/_nucleus",
         _ZSH_HEADER
         + "_nucleus_demo() {\n  _call_program 'probe' nucleus demo --probe\n",
     )
@@ -1161,5 +1162,5 @@ def test_a_truncated_command_function_is_reported(
     _, err = _lines(capsys)
     assert (
         "[step 10] check: error: completion file lacks a function for nucleus demo: "
-        f"{root / 'src' / 'modules' / 'completions' / 'zsh' / '_nucleus'}" in err
+        f"{root / 'src' / 'nucleus_check' / 'completions' / 'zsh' / '_nucleus'}" in err
     )

@@ -74,7 +74,7 @@ _USAGE = """usage: nucleus svc list|status|start|stop|restart|enable|disable|unb
   enabled. Pass --disable or --enable to apply the remedy in the same run. Pass
   --unblock with start or restart to clear blocked health state first.
 
-  Services are registry keys from src/modules/services.json. Entries flagged
+  Services are registry keys from src/nucleus_svc/services.json. Entries flagged
   prefixMatch stand in for one runtime service per instance: list and status
   print each instance id, and any action accepts either the registry key (acts
   on every live instance) or an exact instance id printed by list/status.

@@ -1,4 +1,4 @@
-"""Repository layout checks for shared Nix plumbing, host/platform trees, VM trees, script payloads, and flake glue."""
+"""Repository layout checks for shared Nix plumbing, host/platform trees, VM trees, script payloads, owning-package modules, and flake glue."""
 
 import os
 from pathlib import Path
@@ -108,8 +108,112 @@ _SCRIPT_PAYLOAD_PATHS = (
     "src/nucleus_utils/harness/decision-contract.schema.json",
 )
 
+"""Every module, config, package, completion, and registry path moved into its owning package."""
+_MODULE_DESTINATION_PATHS = (
+    "src/nucleus/config/https-proxy.nix",
+    "src/nucleus/config/secrets.nix",
+    "src/nucleus/config/symlinks.nix",
+    "src/nucleus/config/git/MacBook.gitconfig",
+    "src/nucleus/config/git/NixOS.gitconfig",
+    "src/nucleus/config/git/Windows.gitconfig",
+    "src/nucleus/config/nix/nix.custom.MacBook.conf",
+    "src/nucleus/config/ssh/linux-builder-known_hosts",
+    "src/nucleus/config/ssh/ssh_config.d/100-linux-builder.conf",
+    "src/nucleus/config/ssh/sshd_config.d/50-nucleus.conf",
+    "src/nucleus_ai/ai.nix",
+    "src/nucleus_ai/deepfilternet.nix",
+    "src/nucleus_ai/qmd.nix",
+    "src/nucleus_ai/voice-transcription.nix",
+    "src/nucleus_ai/configs/litellm/cline_handler.py",
+    "src/nucleus_ai/configs/litellm/config.yml",
+    "src/nucleus_ai/configs/litellm/logging_config.json",
+    "src/nucleus_ai/configs/litellm/logging_formatter.py",
+    "src/nucleus_ai/configs/ollama/models.json",
+    "src/nucleus_ai/configs/ollama/models.schema.json",
+    "src/nucleus_cloud/cloud-drives.nix",
+    "src/nucleus_cloud/mount-identity.nix",
+    "src/nucleus_gc/gc-activations.nix",
+    "src/nucleus_gc/gc-options.nix",
+    "src/nucleus_integrations/apps.json",
+    "src/nucleus_integrations/apps.schema.json",
+    "src/nucleus_packages/desired.json",
+    "src/nucleus_packages/desired.schema.json",
+    "src/nucleus_packages/litellm-1.109.nix",
+    "src/nucleus_packages/model-cost-map-retry-wait-for-import.patch",
+    "src/nucleus_packages/nixpkgs-overrides.nix",
+    "src/nucleus_packages/r.nix",
+    "src/nucleus_packages/scoop-manifests/deep-filter.json",
+    "src/nucleus_packages/scoop-manifests/glaxnimate.json",
+    "src/nucleus_packages/scoop-manifests/inter.json",
+    "src/nucleus_packages/scoop-manifests/rip2.json",
+    "src/nucleus_packages/scoop-manifests/sigrok-cli.json",
+    "src/nucleus_packages/scoop-manifests/source-serif.json",
+    "src/nucleus_check/completions/nucleus-apps.json",
+    "src/nucleus_check/completions/nucleus-apps.schema.json",
+    "src/nucleus_check/completions/nucleus-cli-spec.json",
+    "src/nucleus_check/completions/nucleus-cli-spec.schema.json",
+    "src/nucleus_check/completions/zsh/_nucleus",
+    "src/nucleus_check/release-ages.json",
+    "src/nucleus_check/release-ages.schema.json",
+    "src/nucleus_check/dummy-keys.json",
+    "src/nucleus_check/dummy-keys.schema.json",
+    "src/nucleus_svc/camillagui-backend.nix",
+    "src/nucleus_svc/postgres.nix",
+    "src/nucleus_svc/redis.nix",
+    "src/nucleus_svc/service-commands.nix",
+    "src/nucleus_svc/services.json",
+    "src/nucleus_svc/services.schema.json",
+    "src/nucleus_svc/logging-paths.nix",
+    "src/nucleus_svc/services-json-path.nix",
+    "src/nucleus_svc/configs/asound/asound.conf",
+    "src/nucleus_svc/configs/camilladsp/MacBook/2-band automatic gain control (-14 LUFS).yml",
+    "src/nucleus_svc/configs/camilladsp/MacBook/default.yml",
+    "src/nucleus_svc/configs/camilladsp/NixOS/2-band automatic gain control (-14 LUFS).yml",
+    "src/nucleus_svc/configs/camilladsp/NixOS/default.yml",
+    "src/nucleus_svc/configs/camilladsp/Windows/2-band automatic gain control (-14 LUFS).yml",
+    "src/nucleus_svc/configs/camilladsp/Windows/default.yml",
+    "src/nucleus_svc/configs/camillagui-backend/config-MacBook.yml",
+    "src/nucleus_svc/configs/camillagui-backend/config-NixOS.yml",
+    "src/nucleus_svc/configs/camillagui-backend/config-Windows.yml",
+    "src/nucleus_utils/agents.nix",
+    "src/nucleus_utils/cursor.nix",
+    "src/nucleus_utils/dev-repos.nix",
+    "src/nucleus_utils/editors.nix",
+    "src/nucleus_utils/ext-discord-music-rpc.nix",
+    "src/nucleus_utils/fonts.nix",
+    "src/nucleus_utils/git.nix",
+    "src/nucleus_utils/hermes-agent.nix",
+    "src/nucleus_utils/pwsh.nix",
+    "src/nucleus_utils/terminal-activations.nix",
+    "src/nucleus_utils/wallpapers.nix",
+    "src/nucleus_utils/shell/agent-env-vars.nix",
+    "src/nucleus_utils/shell/aliases.nix",
+    "src/nucleus_utils/shell/default.nix",
+    "src/nucleus_utils/shell/starship.nix",
+    "src/nucleus_utils/hermes-secrets.nix",
+    "src/nucleus_utils/strip-metadata-types.nix",
+    "src/nucleus_utils/wallpaper-paths.nix",
+    "src/nucleus_utils/configs/harness-capabilities.json",
+    "src/nucleus_utils/configs/harness-capabilities.schema.json",
+    "src/nucleus_utils/configs/harness-filters.json",
+    "src/nucleus_utils/configs/harness-filters.schema.json",
+    "src/nucleus_utils/configs/harness-models.json",
+    "src/nucleus_utils/configs/harness-models.schema.json",
+    "src/nucleus_utils/configs/hermes-skills.json",
+    "src/nucleus_utils/configs/hermes-skills.schema.json",
+    "src/nucleus_utils/configs/libreoffice/default.nix",
+    "src/nucleus_utils/configs/libreoffice/libreoffice.schema.json",
+    "src/nucleus_utils/configs/qtpass/default.nix",
+    "src/nucleus_vm/vagrant.nix",
+    "src/nucleus_vm/vagrant-plugins.nix",
+    "src/nucleus_vm/patches/vagrant-utm-gemspec.patch",
+)
+
 """The deleted script tree, composed so this test does not name it literally."""
 _DELETED_SCRIPTS = "src/" + "scripts"
+
+"""The deleted modules tree, composed so this test does not name it literally."""
+_DELETED_MODULES = "src/" + "modules"
 
 """Historical files that may still name the deleted tree.
 
@@ -159,6 +263,18 @@ def test_vm_paths_live_under_nucleus_vm() -> None:
 
     assert not missing, f"missing VM paths: {missing}"
     assert not stale, f"old VM paths still exist: {stale}"
+
+
+def test_remaining_modules_live_under_owning_packages() -> None:
+    """Every moved module, config, package, and registry exists and the old tree is gone."""
+    missing = [
+        path for path in _MODULE_DESTINATION_PATHS if not (_REPO / path).is_file()
+    ]
+
+    assert not missing, f"missing module destination paths: {missing}"
+    assert not (_REPO / _DELETED_MODULES).exists(), (
+        "the deleted modules tree still exists"
+    )
 
 
 def test_script_payload_lives_under_owning_packages() -> None:

@@ -188,7 +188,9 @@ def _services(root: Path) -> Mapping[str, jsonio.JSON]:
 
 def _schema(root: Path) -> Mapping[str, jsonio.JSON]:
     """Return the service registry schema object."""
-    document = _object(jsonio.read(root / "src" / "modules" / "services.schema.json"))
+    document = _object(
+        jsonio.read(root / "src" / "nucleus_svc" / "services.schema.json")
+    )
     if document is None:
         raise console.ApplyError("the service schema is not a JSON object")
     return document

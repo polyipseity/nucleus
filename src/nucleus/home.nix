@@ -46,7 +46,7 @@ let
     else
       "${resolvedHomeDirectory}/.password-store";
 
-  loggingPaths = import ../modules/lib/logging-paths.nix { inherit pkgs hostName; };
+  loggingPaths = import ../nucleus_svc/logging-paths.nix { inherit pkgs hostName; };
 
   overlay = (import ./users/overlay.nix { inherit lib; }).mkUserOverlay {
     inherit effectiveUsername repoRoot hostName;
@@ -55,7 +55,7 @@ let
   selectUserAppConfigFile = configName: relativePath: overlay.selectFile configName relativePath;
 
   # check-suppress:config-method: method 3 (merge) -- qtpass.nix returns declarative merged settings applied via platform-native stores (macOS defaults, Linux INI); imported module, not a deployed file
-  qtpassModule = import ../modules/configs/qtpass {
+  qtpassModule = import ../nucleus_utils/configs/qtpass {
     inherit
       config
       lib
@@ -70,7 +70,7 @@ let
   # check-suppress:config-method: method 3 (merge) -- LibreOffice owns registrymodifications.xcu and
   # overwrites it on exit. A symlink would be replaced. Merge injects managed
   # entries while preserving user-configured settings outside managed keys.
-  libreOfficeModule = import ../modules/configs/libreoffice {
+  libreOfficeModule = import ../nucleus_utils/configs/libreoffice {
     inherit lib;
     libreOfficeDefaultSettings = builtins.fromJSON (
       builtins.readFile (selectUserAppConfigFile "libreoffice" "libreoffice.json")
@@ -206,33 +206,33 @@ in
   };
 
   imports = [
-    ../modules/lib/gc-options.nix
+    ../nucleus_gc/gc-options.nix
     ./config/data-directory.nix
-    ../modules/agents.nix
-    ../modules/ai.nix
-    ../modules/cloud-drives.nix
+    ../nucleus_utils/agents.nix
+    ../nucleus_ai/ai.nix
+    ../nucleus_cloud/cloud-drives.nix
     ./core/default.nix
-    ../modules/cursor.nix
+    ../nucleus_utils/cursor.nix
     ./config/symlinks.nix
-    ../modules/dev-repos.nix
-    ../modules/editors.nix
-    ../modules/ext-discord-music-rpc.nix
-    ../modules/fonts.nix
-    ../modules/git.nix
-    ../modules/hermes-agent.nix
+    ../nucleus_utils/dev-repos.nix
+    ../nucleus_utils/editors.nix
+    ../nucleus_utils/ext-discord-music-rpc.nix
+    ../nucleus_utils/fonts.nix
+    ../nucleus_utils/git.nix
+    ../nucleus_utils/hermes-agent.nix
     ../nucleus_nixos/platform
     ./posix/logging.nix
     ../nucleus_macos/platform
-    ../modules/pwsh.nix
-    ../modules/qmd.nix
+    ../nucleus_utils/pwsh.nix
+    ../nucleus_ai/qmd.nix
     ./config/secrets.nix
-    ../modules/shell
-    ../modules/shell
-    ../modules/terminal-activations.nix
+    ../nucleus_utils/shell
+    ../nucleus_utils/shell
+    ../nucleus_utils/terminal-activations.nix
     ../nucleus_vm/vagrant.nix
-    ../modules/deepfilternet.nix
-    ../modules/voice-transcription.nix
-    ../modules/wallpapers.nix
+    ../nucleus_ai/deepfilternet.nix
+    ../nucleus_ai/voice-transcription.nix
+    ../nucleus_utils/wallpapers.nix
   ];
 
   config = {
@@ -351,7 +351,7 @@ in
     home.activation.seedCamilladspConfigs = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
       "${nucleusApps.nucleus}/bin/nucleus" utils symlinks seed-writable \
         "${config.home.homeDirectory}/.config/camilladsp/configs" \
-        "src/modules/configs/camilladsp/configs/${hostName}" \
+        "src/nucleus_svc/configs/camilladsp/${hostName}" \
         "${hostName}"
     '';
 
@@ -359,7 +359,7 @@ in
     home.activation.seedCamillaguiConfig = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
       "${nucleusApps.nucleus}/bin/nucleus" utils symlinks seed-writable \
         "${config.home.homeDirectory}/.config/camillagui-backend/config.yml" \
-        "src/modules/configs/camillagui-backend/config-${hostName}.yml" \
+        "src/nucleus_svc/configs/camillagui-backend/config-${hostName}.yml" \
         "${hostName}"
     '';
 
@@ -388,18 +388,18 @@ in
     home.activation.seedLitellmConfig = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
       "${nucleusApps.nucleus}/bin/nucleus" utils symlinks seed-writable \
         "${nucleusUserRoot}/litellm-config.yml" \
-        "src/modules/configs/litellm/config.yml"
+        "src/nucleus_ai/configs/litellm/config.yml"
       "${nucleusApps.nucleus}/bin/nucleus" utils symlinks seed-writable \
         "${nucleusUserRoot}/cline_handler.py" \
-        "src/modules/configs/litellm/cline_handler.py"
+        "src/nucleus_ai/configs/litellm/cline_handler.py"
       # check-suppress:config-method: method 1 (writable symlink) -- litellm logging config; part of seedLitellmConfig activation block.
       "${nucleusApps.nucleus}/bin/nucleus" utils symlinks seed-writable \
         "${nucleusUserRoot}/logging_config.json" \
-        "src/modules/configs/litellm/logging_config.json"
+        "src/nucleus_ai/configs/litellm/logging_config.json"
       # check-suppress:config-method: method 1 (writable symlink) -- litellm logging formatter; part of seedLitellmConfig activation block.
       "${nucleusApps.nucleus}/bin/nucleus" utils symlinks seed-writable \
         "${nucleusUserRoot}/logging_formatter.py" \
-        "src/modules/configs/litellm/logging_formatter.py"
+        "src/nucleus_ai/configs/litellm/logging_formatter.py"
     '';
 
     # Runs after every seeder: a missing path means the owning seeder did not

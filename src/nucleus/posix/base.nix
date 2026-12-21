@@ -40,7 +40,7 @@ let
   '';
 in
 {
-  imports = [ ../../modules/lib/gc-options.nix ];
+  imports = [ ../../nucleus_gc/gc-options.nix ];
 
   config = lib.mkMerge [
     {
@@ -85,7 +85,7 @@ in
     (lib.optionalAttrs hasLaunchdDaemonsOption (
       let
         # Shared GC entry points, so every host names the same three commands.
-        inherit (import ../../modules/gc-activations.nix { inherit nucleusApps; })
+        inherit (import ../../nucleus_gc/gc-activations.nix { inherit nucleusApps; })
           logGcSystem
           nixStoreGc
           ;
