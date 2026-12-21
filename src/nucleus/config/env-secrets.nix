@@ -1,4 +1,4 @@
-# modules/lib/env-secrets.nix: Centralized environment variable secrets catalog.
+# src/nucleus/config/env-secrets.nix: Centralized environment variable secrets catalog.
 #
 # Callers MUST pass `username`. Do NOT add a fallback chain (no default null,
 # no config.home.username fallback, no getEnv "USER" fallback). Every caller
@@ -10,12 +10,12 @@
 {
   pkgs,
   lib,
-  # WHY: default to the repo root relative to this file (src/modules/lib →
+  # WHY: default to the repo root relative to this file (src/nucleus/config →
   # ../../..).  env-secrets.nix is imported as a plain function (not a module),
   # so it does not receive specialArgs.  Callers that have repoRoot available
   # (modules threaded via specialArgs) pass it explicitly; the default keeps
   # standalone/test callers hermetic without threading the arg everywhere.
-  # Matches the internal repoRoot = ../../..; used for users-registry.nix below.
+  # Matches the internal repoRoot = ../../..; used for ../users/registry.nix below.
   username,
   hostName,
   ...
@@ -28,7 +28,7 @@ let
   macLinkDir = toolchainLinks.linkDirFor "MacBook";
   nixosLinkDir = toolchainLinks.linkDirFor "NixOS";
 
-  allUsers = import ./users-registry.nix {
+  allUsers = import ../users/registry.nix {
     lib = pkgs.lib;
     repoRoot = ../../..;
     inherit hostName;
@@ -60,7 +60,7 @@ let
     in
     builtins.replaceStrings [ "/" ] [ "\\" ] withProfile;
 
-  servicesJSON = builtins.fromJSON (builtins.readFile ../services.json);
+  servicesJSON = builtins.fromJSON (builtins.readFile ../../modules/services.json);
   litellmEndpoint = servicesJSON.litellm.network.default;
   ollamaHost = "${litellmEndpoint.host}:${toString litellmEndpoint.port}";
 
@@ -323,7 +323,7 @@ let
         MacBook = "${resolvedHomeDirectory}/.gnupg/S.gpg-agent.ssh";
       };
       userSpecific = true;
-      why = "gpg-agent SSH socket (macOS). Default gpgconf location, serving the SSH protocol because src/modules/posix/gnupg.nix sets enableSSHSupport.";
+      why = "gpg-agent SSH socket (macOS). Default gpgconf location, serving the SSH protocol because src/nucleus/posix/gnupg.nix sets enableSSHSupport.";
     };
 
     RIP_GRAVEYARD = {
@@ -537,7 +537,7 @@ let
   # mkSecretArgs: build KEYFILE:ENVVAR pairs from the secrets catalog and sops config.
   # Usage: mkSecretArgs { inherit config secrets; }
   #   where config is the NixOS/darwin module config and secrets is from
-  #   import ../../modules/env/env-secrets.json (via builtins.fromJSON).
+  #   import ../../nucleus/environment/env-secrets.json (via builtins.fromJSON).
   mkSecretArgs =
     { config, secrets }:
     map (entry: "${config.sops.secrets.${entry.name}.path}:${entry.envVar}") secrets.secrets;

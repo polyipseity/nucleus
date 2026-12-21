@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "properties": {
     "$schema": {
-      "$ref": "registry-common.schema.json#/definitions/schemaProperty"
+      "$ref": "../nucleus/config/registry-common.schema.json#/definitions/schemaProperty"
     },
     "$logging": {
       "$ref": "#/definitions/hostLoggingRoots",
@@ -41,7 +41,7 @@
       "hosts": {
         "allOf": [
           {
-            "$ref": "registry-common.schema.json#/definitions/hostsParity"
+            "$ref": "../nucleus/config/registry-common.schema.json#/definitions/hostsParity"
           },
           {
             "additionalProperties": false,
@@ -481,14 +481,14 @@
           "$ref": "#/definitions/windowsSchtaskEntry"
         },
         {
-          "$ref": "registry-common.schema.json#/definitions/omittedEntry"
+          "$ref": "../nucleus/config/registry-common.schema.json#/definitions/omittedEntry"
         }
       ]
     },
     "hostEntry": {
       "allOf": [
         {
-          "$ref": "registry-common.schema.json#/definitions/hostEntryBase"
+          "$ref": "../nucleus/config/registry-common.schema.json#/definitions/hostEntryBase"
         },
         {
           "$ref": "#/definitions/serviceRuntimeEntry"

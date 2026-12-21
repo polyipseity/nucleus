@@ -1,4 +1,4 @@
-# modules/lib/managed-paths.nix - Canonical declaration of managed PATH
+# src/nucleus/config/managed-paths.nix - Canonical declaration of managed PATH
 # components and helpers.
 #
 # Mirrors ManagedPaths.ps1 (Windows); keep the two in sync.

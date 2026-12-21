@@ -9,7 +9,7 @@ let
   # Bundle scripts into the nix store so activation reads them without
   # NUCLEUS_REPO_ROOT, like activation.nix. WHY pythonModules: the activation
   # steps live in src/nucleus_nixos and import it from the bundle's own src/ tree.
-  activationBundle = pkgs.callPackage ../../modules/lib/script-tree.nix {
+  activationBundle = pkgs.callPackage ../../nucleus/config/script-tree.nix {
     pythonModules = [ "nucleus_nixos" ];
   };
 
@@ -30,7 +30,7 @@ in
   # driver, adding a display alongside any real GPU rather than replacing it.
   boot.kernelModules = [ "vkms" ];
 
-  # OBS comes from the cross-host registry (core.nix "obs-studio"), so only the
+  # OBS comes from the cross-host registry (core/default.nix "obs-studio"), so only the
   # virtual-camera backend is pulled in here.  package = null avoids a second
   # wrapped install; enableVirtualCamera wires v4l2loopback and polkit on its own.
   programs.obs-studio.enable = true;

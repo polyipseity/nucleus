@@ -102,7 +102,7 @@ sys.exit(int(os.environ.get("STUB_NIXF_RC", "0")))
 """
 
 """The managed config path the fixture host deploys."""
-_CONF = "src/modules/configs/nix/nix.custom.MacBook.conf"
+_CONF = "src/nucleus/config/nix/nix.custom.MacBook.conf"
 
 
 @pytest.fixture(autouse=True)
@@ -137,7 +137,7 @@ def _fixture(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     )
     _write(root / _CONF, "max-jobs = 2\n")
     _write(
-        root / "src/modules/host-platform-registry.json",
+        root / "src/nucleus/config/host-platform-registry.json",
         json.dumps(
             {
                 "hosts": {"MacBook": {"platform": "macOS"}},

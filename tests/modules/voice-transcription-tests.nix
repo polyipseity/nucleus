@@ -1,12 +1,12 @@
 # tests/modules/voice-transcription-tests.nix: local speech-to-text capability.
 #
 # Verifies:
-#   • whisper-cpp is registered in managedPackages in src/modules/core.nix, and
+#   • whisper-cpp is registered in managedPackages in src/nucleus/core/default.nix, and
 #     carries no `platforms` restriction, so one entry covers MacBook and NixOS
 #   • the nixpkgs attribute resolves on BOTH pinned package sets
 #   • each resolved derivation ships BOTH whisper-cli and whisper-stream, which
 #     nixpkgs' own installCheckPhase never checks
-#   • the Scoop desired entry on Windows matches the core.nix entry name
+#   • the Scoop desired entry on Windows matches the core/default.nix entry name
 #   • the lockfile `whisper` section is non-empty and every entry is a
 #     {url, revision, hash} object whose url embeds its own revision
 #
@@ -20,7 +20,7 @@ let
   repoRoot = ../..;
   readRepo = path: builtins.readFile (repoRoot + "/${path}");
 
-  coreModuleText = readRepo "src/modules/core.nix";
+  coreModuleText = readRepo "src/nucleus/core/default.nix";
   lockfile = builtins.fromJSON (readRepo "src/lockfiles/lockfile.json");
   desired = builtins.fromJSON (readRepo "src/modules/packages/desired.json");
 
@@ -120,7 +120,7 @@ let
     && (builtins.stringLength revision) == 40;
 
   allTests = [
-    (assert' registered "whisper-cpp must be registered in managedPackages in src/modules/core.nix")
+    (assert' registered "whisper-cpp must be registered in managedPackages in src/nucleus/core/default.nix")
     (assert' noPlatformRestriction "whisper-cpp must carry no platforms restriction; one entry has to cover MacBook and NixOS")
     (assert' declaresNixpkgsAttr "the whisper-cpp managedPackages entry must declare nixpkgs = \"whisper-cpp\"")
     (assert' (lib.hasAttrByPath [

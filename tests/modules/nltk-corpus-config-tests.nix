@@ -105,7 +105,7 @@ let
 
   mkEnvVars =
     hostName:
-    import ../../src/modules/lib/env-secrets.nix {
+    import ../../src/nucleus/config/env-secrets.nix {
       pkgs = pkgsStub;
       lib = libStub;
       config = { };
@@ -118,7 +118,7 @@ let
 
   rootsFor =
     isDarwin:
-    import ../../src/modules/lib/nucleus-roots.nix {
+    import ../../src/nucleus/config/nucleus-roots.nix {
       pkgs = {
         stdenv.hostPlatform.isDarwin = isDarwin;
       };

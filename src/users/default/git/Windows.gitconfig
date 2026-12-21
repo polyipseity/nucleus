@@ -1,6 +1,6 @@
 # User-scope git config (git --global, ~/.gitconfig).
 # Signing, newline and symlink defaults are user-scoped; system-scope
-# (git --system) settings live in src/modules/configs/git/<host>.gitconfig.
+# (git --system) settings live in src/nucleus/config/git/<host>.gitconfig.
 [commit]
     # WHY: signing is required by default so unsigned commits are rejected;
     # the signing key comes from the identity include below.

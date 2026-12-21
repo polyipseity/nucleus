@@ -1,8 +1,8 @@
-# src/modules/lib/activation-dag.nix - activation entry names shared by every
+# src/nucleus/config/activation-dag.nix - activation entry names shared by every
 # POSIX Home Manager host. Host modules append their own entries after importing
 # this list instead of duplicating it, so a new shared entry lands here once.
 #
-#   sharedActivationDeps = (import ../lib/activation-dag.nix) ++ [ "entry" ];
+#   sharedActivationDeps = (import ../../nucleus/config/activation-dag.nix) ++ [ "entry" ];
 [
   "installAgentSkills"
   "symlinkAgentConfig"

@@ -23,7 +23,11 @@ _NO_SEVEN_ZIP = (
 
 """The catalog the Windows gateway and the POSIX secret args both read."""
 _SHIPPED_CATALOG = (
-    Path(__file__).resolve().parents[2] / "src" / "modules" / "env" / "env-secrets.json"
+    Path(__file__).resolve().parents[2]
+    / "src"
+    / "nucleus"
+    / "environment"
+    / "env-secrets.json"
 )
 
 """The line that closes a check which found anything missing."""

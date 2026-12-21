@@ -1,6 +1,6 @@
 # tests/modules/package-parity-tests.nix: Cross-platform package presence.
 #
-# Verifies managedPackages in core.nix:
+# Verifies managedPackages in core/default.nix:
 #   • every entry's nixpkgs attr resolves in nixpkgs
 #   • dotted nixpkgs attribute paths resolve via lib.hasAttrByPath
 #   • darwin-only packages have platforms = ["darwin"]
@@ -15,9 +15,9 @@ let
   lib = import <nixpkgs/lib>;
   inherit (import ../lib.nix) assert';
 
-  coreModuleText = builtins.readFile ../../src/modules/core.nix;
+  coreModuleText = builtins.readFile ../../src/nucleus/core/default.nix;
 
-  # --- Extract managedPackages entry names from core.nix text ---
+  # --- Extract managedPackages entry names from core/default.nix text ---
   # Scope extraction to the managedPackages = { ... }; block.
   marker = "managedPackages = {";
   afterStart = lib.lists.drop 1 (lib.strings.splitString marker coreModuleText);
@@ -66,7 +66,7 @@ let
 
   # --- Homebrew kind contract ---
   # The registry comment documents `homebrew = { kind = "formula"|"cask"; name }`
-  # and the brew/cask filters in core.nix key off that kind, so a third value
+  # and the brew/cask filters in core/default.nix key off that kind, so a third value
   # drops the package from both lists without an error.  Each assertion below
   # works inside one entry's `homebrew = { ... }` text rather than over the file.
   homebrewBlockOf =
@@ -103,7 +103,7 @@ let
   homebrewKindCarriesName =
     name: declaredHomebrewKind name == "formula" || declaredHomebrewKind name == "cask";
 
-  # --- Extract nixpkgs attrs from core.nix text ---
+  # --- Extract nixpkgs attrs from core/default.nix text ---
   matches = builtins.split "nixpkgs = \"([^\"]+)\";" coreModuleText;
   isStr = x: builtins.isString x;
   nixpkgsStrings = builtins.filter isStr matches;
@@ -180,7 +180,7 @@ let
 
   # macOS keeps an app that nixpkgs packages only for Linux when the registry
   # routes it to Homebrew on darwin: `resolvePackageBackend` sends the gui
-  # category to Homebrew under the policy default, and core.nix's
+  # category to Homebrew under the policy default, and core/default.nix's
   # `darwinUnavailableNixPackages` filters on that same backend, so its
   # assertion never examines such an entry. A CLI entry stays on nixpkgs
   # whatever Homebrew metadata it carries, which is why a Homebrew block alone
@@ -309,7 +309,7 @@ let
       && !lib.strings.hasInfix "winget =" block
     ) "managedPackages must register libnotify as a Linux-only CLI backend";
 
-  # All nixpkgs attrs extracted from core.nix must resolve, or be provided by
+  # All nixpkgs attrs extracted from core/default.nix must resolve, or be provided by
   # the flake overlay when absent from upstream nixpkgs.
   test_managed_nixpkgs_attrs_resolve =
     let
@@ -329,7 +329,7 @@ let
     in
     assert' (builtins.all resolves dottedNixpkgsPaths) "Dotted nixpkgs attribute paths must resolve via lib.hasAttrByPath";
 
-  # Darwin-only packages must have platforms = ["darwin"] in core.nix.
+  # Darwin-only packages must have platforms = ["darwin"] in core/default.nix.
   test_darwin_only_packages_platform_marked =
     let
       hasDarwinPlatform =
@@ -341,12 +341,12 @@ let
       unmarked = builtins.filter (name: !hasDarwinPlatform name) darwinOnlyPackageNames;
     in
     assert' (unmarked == [ ])
-      "Darwin-only packages must set platforms = [ \"darwin\" ] in core.nix; unmarked: ${lib.strings.concatStringsSep ", " unmarked}";
+      "Darwin-only packages must set platforms = [ \"darwin\" ] in core/default.nix; unmarked: ${lib.strings.concatStringsSep ", " unmarked}";
 
   # Entries nixpkgs cannot provide on darwin need a darwin carrier:
   # `platforms = [ "linux" ]` for a package that is genuinely Linux-only, a
   # Homebrew block on an entry the registry routes to Homebrew on darwin, or a
-  # flake overlay build for one macOS installs another way. core.nix carries
+  # flake overlay build for one macOS installs another way. core/default.nix carries
   # every platform-compatible entry in the darwin nixpkgs list without probing
   # availability, so without one of the three the entry drops out of it
   # silently. The marker also gates the Homebrew lists, so it is only correct
@@ -391,7 +391,7 @@ let
       invalid = builtins.filter (name: !validKind (declaredHomebrewKind name)) homebrewEntryNames;
     in
     assert' (builtins.length homebrewEntryNames > 0 && invalid == [ ])
-      "homebrew.kind must be \"formula\" or \"cask\" in core.nix; invalid: ${lib.strings.concatStringsSep ", " invalid}";
+      "homebrew.kind must be \"formula\" or \"cask\" in core/default.nix; invalid: ${lib.strings.concatStringsSep ", " invalid}";
 
   # A declared kind ships the name Homebrew installs.
   test_homebrew_kind_has_name =
@@ -400,12 +400,12 @@ let
       missing = builtins.filter (name: !homebrewDeclaresName name) named;
     in
     assert' (builtins.length named > 0 && missing == [ ])
-      "homebrew entries declaring kind = formula|cask must set homebrew.name in core.nix; missing: ${lib.strings.concatStringsSep ", " missing}";
+      "homebrew entries declaring kind = formula|cask must set homebrew.name in core/default.nix; missing: ${lib.strings.concatStringsSep ", " missing}";
 
   # No entry reintroduces a kind the registry comment does not document.
   test_no_undocumented_homebrew_kind = assert' (
     !(lib.hasInfix "kind = \"brew\"" coreModuleText)
-  ) "core.nix must not declare homebrew kind \"brew\" (documented values: formula, cask)";
+  ) "core/default.nix must not declare homebrew kind \"brew\" (documented values: formula, cask)";
 
   # src/hosts/NixOS/desktop.nix must not reinstall a managedPackages entry.
   # An entry is matched by its `nixpkgs` attribute (through `nixpkgsAttrOf`

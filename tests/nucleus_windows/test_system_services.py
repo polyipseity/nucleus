@@ -311,7 +311,7 @@ def test_litellm_links_the_configuration_and_writes_the_wrapper(
     configs.mkdir(parents=True)
     (configs / "config.yml").write_text("model_list: []\n")
     (configs / "cline_handler.py").write_text("# handler\n")
-    catalog = repo / "src" / "modules" / "env" / "env-secrets.json"
+    catalog = repo / "src" / "nucleus" / "environment" / "env-secrets.json"
     catalog.parent.mkdir(parents=True)
     catalog.write_text(
         '{"secrets": [{"name": "env_openai_api_key", "envVar": "OPENAI_API_KEY",'

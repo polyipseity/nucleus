@@ -12,7 +12,7 @@
   ...
 }:
 let
-  overlay = (import ../../../modules/lib/users-overlay.nix { inherit lib; }).mkUserOverlay {
+  overlay = (import ../../../nucleus/users/overlay.nix { inherit lib; }).mkUserOverlay {
     effectiveUsername = config.home.username;
     inherit repoRoot;
   };
@@ -38,8 +38,8 @@ let
       ;
   };
 
-  managedPaths = import ../../../modules/lib/managed-paths.nix { inherit pkgs; };
-  envVars = import ../../../modules/lib/env-secrets.nix {
+  managedPaths = import ../../../nucleus/config/managed-paths.nix { inherit pkgs; };
+  envVars = import ../../../nucleus/config/env-secrets.nix {
     inherit
       config
       pkgs
@@ -157,7 +157,7 @@ let
   # WHY pythonModules: the activation steps live in src/nucleus_macos and the
   # direct Python calls import them from the bundle's own src/ tree, so the
   # package must be copied beside the scripts.
-  activationBundle = pkgs.callPackage ../../../modules/lib/script-tree.nix {
+  activationBundle = pkgs.callPackage ../../../nucleus/config/script-tree.nix {
     pythonModules = [ "nucleus_macos" ];
   };
 

@@ -16,7 +16,7 @@ let
   # ~/dev/nucleus symlink, so services.json is bundled into the store.
   servicesJson = import ../../modules/lib/services-json-path.nix { };
 
-  envVars = import ../../modules/lib/env-secrets.nix {
+  envVars = import ../../nucleus/config/env-secrets.nix {
     inherit
       config
       pkgs

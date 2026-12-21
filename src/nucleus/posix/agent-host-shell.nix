@@ -55,13 +55,13 @@ in
   # resolution through `_module.args` and recurses.
   config = lib.mkMerge [
     (mkIf pkgs.stdenv.hostPlatform.isDarwin {
-      # Fragment from src/modules/posix/agent-host-shell.nix
+      # Fragment from src/nucleus/posix/agent-host-shell.nix
       system.activationScripts.postActivation.text = mkAfter ''
         '${pkgs.coreutils}/bin/install' -D -m 0755 '${wrapper}' '${wrapperPath}'
       '';
     })
     (mkIf (!pkgs.stdenv.hostPlatform.isDarwin) {
-      # Fragment from src/modules/posix/agent-host-shell.nix
+      # Fragment from src/nucleus/posix/agent-host-shell.nix
       system.activationScripts.agentHostShell.text = mkAfter ''
         '${pkgs.coreutils}/bin/install' -D -m 0755 '${wrapper}' '${wrapperPath}'
       '';

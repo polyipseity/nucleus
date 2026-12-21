@@ -35,7 +35,7 @@ _SETTINGS_REL = "src/users/default/srt/settings.json"
 _CONFIG_REL = "src/users/default/safe-rm/config"
 
 """The Home Manager module relative to the repository root."""
-_HOME_NIX_REL = "src/modules/home.nix"
+_HOME_NIX_REL = "src/nucleus/home.nix"
 
 """The Trash path srt matches."""
 _TRASH_ENTRY = "~/.Trash"
@@ -140,7 +140,7 @@ def _copy_fixture(dest: Path) -> None:
     for directory in (
         dest / "src/users/default/srt",
         dest / "src/users/default/safe-rm",
-        dest / "src/modules",
+        dest / "src/nucleus",
     ):
         directory.mkdir(parents=True, exist_ok=True)
     for relative in (_SETTINGS_REL, _CONFIG_REL, _HOME_NIX_REL):

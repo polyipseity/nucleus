@@ -8,7 +8,7 @@ applyTo: "tests/**, src/hosts/Windows/**/*.yml, src/nucleus_windows/**/*.py, src
 
 Every feature or breaking change needs tests; layout mirrors `src/`. Nix tests and the system config evaluation need Nix, so Windows skips both, and the config evaluation also needs the materialized machine age key. `nucleus check` accumulates every failure and accepts `--fail-fast`; `nucleus test` fails fast by default and accepts `--no-fail-fast`; CI passes `--no-fail-fast` to both the check and test runs.
 
-Nix tests must force evaluation with `builtins.seq (builtins.deepSeq <tests> null)` or `builtins.all`; counting-only tests are green with zero tests run. No test references a real production user; use `tests/fixtures/user-registry/` with `test-user`, `src/users/default/` only for baseline reads, or a selector's `repo_root` argument. `posix-module-imports-tests.nix` catches dropped modules from `src/modules/posix/`.
+Nix tests must force evaluation with `builtins.seq (builtins.deepSeq <tests> null)` or `builtins.all`; counting-only tests are green with zero tests run. No test references a real production user; use `tests/fixtures/user-registry/` with `test-user`, `src/users/default/` only for baseline reads, or a selector's `repo_root` argument. `posix-module-imports-tests.nix` catches dropped modules from `src/nucleus/posix/`.
 
 Pytest suites run through `uv run --locked pytest`, the `pytest` test step. `tests/scripts_support.py` holds the shared subprocess and tool helpers (`capture`, `require_tool`, `project_python`, `nucleus_command`); a missing tool fails the test rather than skipping, `pytest.mark.skipif` is for inherently host-specific behavior only with a stated reason, and subprocess assertions inspect exit status and output explicitly.
 

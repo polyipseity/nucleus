@@ -47,7 +47,7 @@ let
   userSshDir = "/Users/${username}/.ssh";
   userBuilderKeyPath = "${userSshDir}/linux-builder_ed25519";
 
-  envVars = import ../../modules/lib/env-secrets.nix {
+  envVars = import ../../nucleus/config/env-secrets.nix {
     inherit
       config
       pkgs
@@ -98,7 +98,7 @@ in
 
   # check-suppress:config-method: method 2 (read-only) -- Derived from SOPS secrets and machine identity -- not user-editable content.
   environment.etc."nix/linux-builder-known_hosts".text = # check-suppress:config-method: method 2 (read-only)
-    builtins.readFile ../../modules/configs/ssh/linux-builder-known_hosts;
+    builtins.readFile ../../nucleus/config/ssh/linux-builder-known_hosts;
 
   # WHY: upstream installs /etc/nix/builder_ed25519 as root:nixbld 0600, which
   # the daemon reads but user-space ssh-ng clients cannot. Root is routed to the
@@ -109,7 +109,7 @@ in
     builtins.replaceStrings
       [ "__USERNAME__" "__USER_BUILDER_KEY_PATH__" ]
       [ username userBuilderKeyPath ]
-      (builtins.readFile ../../modules/configs/ssh/ssh_config.d/100-linux-builder.conf);
+      (builtins.readFile ../../nucleus/config/ssh/ssh_config.d/100-linux-builder.conf);
 
   # Mirror the builder key into the primary user's SSH directory without
   # weakening the daemon key permissions.

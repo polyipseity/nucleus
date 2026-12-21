@@ -32,7 +32,7 @@ Paths: runtime `~/virtual machines/src/<type>/`, build templates `src/vms/<type>
 
 ## Size suffix grammar
 
-All size fields take suffixed strings, and the two parsers (`src/modules/lib/size.nix` and `src/nucleus_vm/sizes.py`) share this grammar. Malformed strings abort.
+All size fields take suffixed strings, and the two parsers (`src/nucleus/config/size.nix` and `src/nucleus_vm/sizes.py`) share this grammar. Malformed strings abort.
 
 ```text
 ^[0-9]+ ?(kB|MB|GB|TB|kiB|MiB|GiB|TiB)$
@@ -62,7 +62,7 @@ Non-Android guests forward `22` only; Android forwards `5555` and `5554` and no 
 | Tart (macOS) | `--net-softnet-expose hostPort:guestPort` | `tart ip <name>` plus SSH on guest port `22`, since softnet-expose does not bind loopback |
 | Android | Same as QEMU host backend | `adb connect localhost:<hostPort for guest 5555>` |
 
-`adb` and `fastboot` come from `pkgs.android-tools` in `core.nix` on POSIX and `Google.PlatformTools` via WinGet on Windows.
+`adb` and `fastboot` come from `pkgs.android-tools` in `core/default.nix` on POSIX and `Google.PlatformTools` via WinGet on Windows.
 
 ## Disk format
 

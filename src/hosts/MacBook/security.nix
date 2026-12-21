@@ -16,5 +16,5 @@
   # keys can be added later.
   # check-suppress:config-method: method 2 (read-only) -- Security-sensitive SSH server config -- changes go through Nix evaluation and are traceable in git.
   environment.etc."ssh/sshd_config.d/50-nucleus.conf".text =
-    builtins.readFile ../../modules/configs/ssh/sshd_config.d/50-nucleus.conf;
+    builtins.readFile ../../nucleus/config/ssh/sshd_config.d/50-nucleus.conf;
 }

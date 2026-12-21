@@ -3,12 +3,12 @@
   home-manager.sharedModules = [ ./services.nix ];
 
   imports = [
-    ../../modules/core.nix
-    ../../modules/posix
+    ../../nucleus/core/default.nix
+    ../../nucleus/posix
     # WHY: security.sudo is a NixOS-only option, so the macOS-shared posix/
     # aggregator cannot carry it; the host imports the module directly.
-    ../../modules/posix/security.nix
-    ../../modules/https-proxy.nix
+    ../../nucleus/posix/security.nix
+    ../../nucleus/config/https-proxy.nix
     ../../modules/redis.nix
     ../../modules/postgres.nix
     ../../modules/camillagui-backend.nix

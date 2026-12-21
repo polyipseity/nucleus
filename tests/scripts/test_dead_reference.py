@@ -20,7 +20,7 @@ _DEAD_FILENAME = "env-catalog.nix"
 _DEAD_PATH_PATTERN = r"env-catalog\.[A-Za-z0-9]+"
 
 """The current source of truth cited by the live scan probe."""
-_SSOT = "src/modules/lib/env-secrets.nix"
+_SSOT = "src/nucleus/config/env-secrets.nix"
 
 """The live filename probe used to prove the path scan machinery works."""
 _LIVE_PATH_PROBE = r"env-secrets\.json"

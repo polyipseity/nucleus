@@ -1,7 +1,7 @@
 # tests/modules/posix-module-imports-tests.nix: POSIX module import wiring and age-key path drift.
 #
 # Commit f90f0943 consolidated the per-host Nix imports into
-# src/modules/posix/default.nix and silently dropped two modules on the floor:
+# src/nucleus/posix/default.nix and silently dropped two modules on the floor:
 # sops.nix (the machine age-key derivation) and agent-host-shell.nix (the
 # VS Code wrapper). Both were dead for weeks with nothing failing.
 #
@@ -38,7 +38,7 @@ let
   # 1. The orphan guard: directory contents vs aggregator imports.
   # ---------------------------------------------------------------------------
 
-  posixDir = ../../src/modules/posix;
+  posixDir = ../../src/nucleus/posix;
 
   # readDir sees every .nix file in the directory. default.nix is the aggregator
   # itself, not a member of the list it collects, so it is excluded explicitly
@@ -47,7 +47,7 @@ let
     builtins.attrNames (builtins.readDir posixDir)
   );
 
-  aggregatorText = builtins.readFile ./../../src/modules/posix/default.nix;
+  aggregatorText = builtins.readFile ./../../src/nucleus/posix/default.nix;
 
   # Only a real list entry counts as an import. The match is anchored to the
   # whole line so a COMMENTED-OUT import is not mistaken for a live one -- if
@@ -116,7 +116,7 @@ let
     pkgs:
     lib.evalModules {
       modules = [
-        (import ../../src/modules/posix/sops.nix {
+        (import ../../src/nucleus/posix/sops.nix {
           inherit lib pkgs;
           nucleusApps = stubNucleusApps;
           username = "testuser";
@@ -175,7 +175,7 @@ let
   deriveOwnerText = builtins.readFile ./../../src/nucleus_utils/secrets.py;
 
   # secrets.nix: the two literals in the machineAgeKeyPath binding.
-  secretsNixText = builtins.readFile ./../../src/modules/secrets.nix;
+  secretsNixText = builtins.readFile ./../../src/nucleus/config/secrets.nix;
   secretsNixLines = lib.strings.splitString "\n" secretsNixText;
   machineKeyStart = indexWhere (l: lib.hasInfix "machineAgeKeyPath =" l) secretsNixLines;
   machineKeyAfter = lib.lists.drop (machineKeyStart + 1) secretsNixLines;
@@ -211,18 +211,18 @@ let
       );
     in
     assert' (orphans == [ ])
-      "every src/modules/posix/*.nix must be imported by posix/default.nix, or listed in hostScopedModules with a justification; unimported: ${lib.strings.concatStringsSep ", " orphans}";
+      "every src/nucleus/posix/*.nix must be imported by posix/default.nix, or listed in hostScopedModules with a justification; unimported: ${lib.strings.concatStringsSep ", " orphans}";
 
   # The aggregator must not import something that does not exist, or the guard
   # above would pass while the config is broken.
   test_aggregator_imports_all_exist =
     assert' (lib.all (n: lib.elem n posixNixFiles) aggregatorImports)
-      "posix/default.nix imports a module that does not exist in src/modules/posix/; check for a rename or a deleted file";
+      "posix/default.nix imports a module that does not exist in src/nucleus/posix/; check for a rename or a deleted file";
 
   # T2 self-prune: an allowlist entry whose file is gone is stale and errors.
   test_allowlist_is_not_stale =
     assert' (lib.all (n: lib.elem n posixNixFiles) hostScopedModules)
-      "hostScopedModules lists a module that no longer exists in src/modules/posix/; a stale allowlist entry is an error, not a warning (T2)";
+      "hostScopedModules lists a module that no longer exists in src/nucleus/posix/; a stale allowlist entry is an error, not a warning (T2)";
 
   # An allowlist entry that IS imported by the aggregator has stopped being
   # host-scoped, so listing it would mask a real orphan forever. This is what
@@ -237,7 +237,7 @@ let
   test_security_nix_is_host_scoped =
     assert'
       (
-        lib.hasInfix "../../modules/posix/security.nix" nixosHostText
+        lib.hasInfix "../../nucleus/posix/security.nix" nixosHostText
         && !(lib.elem "security.nix" aggregatorImports)
         && !(lib.hasInfix "posix/security.nix" macbookHostText)
       )

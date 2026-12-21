@@ -1,4 +1,4 @@
-# src/modules/lib/users-registry.nix: Assemble per-user registry records from
+# src/nucleus/users/registry.nix: Assemble per-user registry records from
 # src/users/<username>/ domain JSON files with src/users/default/ fallback.
 #
 # Host-keyed fields (homeDirectory, localPath, target, enable) resolve to scalars
@@ -12,7 +12,7 @@
   hostName,
 }:
 let
-  hp = import ./host-platform.nix { };
+  hp = import ../config/host-platform.nix { };
 
   hostKeys = hp.hostKeys;
 
@@ -47,7 +47,7 @@ let
       if builtins.hasAttr hostName value then
         value.${hostName}
       else
-        builtins.throw "users-registry.nix: host map missing key '${hostName}'"
+        builtins.throw "src/nucleus/users/registry.nix: host map missing key '${hostName}'"
     else
       value;
 
@@ -118,7 +118,7 @@ let
       devRepos = resolveDevRepos (loadMergedDomain username "dev-repos.json");
       envVars = loadMergedDomain username "env-vars.json";
       # Users declare their own consumer-scoped secrets here, separate from the
-      # system catalog in src/modules/env/env-secrets.json, and override the
+      # system catalog in src/nucleus/environment/env-secrets.json, and override the
       # default list wholesale like every other domain.
       envSecrets = loadMergedDomain username "env-secrets.json";
       iCloudExclusions = loadMergedDomain username "icloud-exclusions.json";

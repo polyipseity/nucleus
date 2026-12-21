@@ -47,9 +47,9 @@ To change the blocked set: edit `src/nucleus_utils/shell_startup.py`, the zsh tr
 
 ## Managed package classification
 
-Declared once in `managedPackages` in `src/modules/core.nix`, alphabetically by name. `category: "cli"` installs from nixpkgs; `"gui"` means a Homebrew cask on macOS and nixpkgs on NixOS, so an app shipping a GUI component is `"gui"`.
+Declared once in `managedPackages` in `src/nucleus/core/default.nix`, alphabetically by name. `category: "cli"` installs from nixpkgs; `"gui"` means a Homebrew cask on macOS and nixpkgs on NixOS, so an app shipping a GUI component is `"gui"`.
 
-`platforms` gates the `nixpkgs` and `homebrew` carriers and never filters a WinGet id: it applies only to entries that carry one of those blocks, so a Windows-only package carries `category` plus `winget`, with no carrier block, no `platforms` field, and a one-line `# WinGet-only:` comment. `core.nix` derives `missingNixPackageAttrs` from the `nixpkgs` attribute of the entries that carry one, so an attribute missing for the current platform fails the registry assertion instead of disappearing from the build.
+`platforms` gates the `nixpkgs` and `homebrew` carriers and never filters a WinGet id: it applies only to entries that carry one of those blocks, so a Windows-only package carries `category` plus `winget`, with no carrier block, no `platforms` field, and a one-line `# WinGet-only:` comment. `core/default.nix` derives `missingNixPackageAttrs` from the `nixpkgs` attribute of the entries that carry one, so an attribute missing for the current platform fails the registry assertion instead of disappearing from the build.
 
 No entry may repeat a package that `managedPackages` already provides: `test_nixos_desktop_has_no_registry_duplicates` in `tests/modules/package-parity-tests.nix` fails when `src/hosts/NixOS/desktop.nix` installs a registry package.
 

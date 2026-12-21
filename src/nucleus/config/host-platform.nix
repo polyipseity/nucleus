@@ -7,7 +7,7 @@
   pkgs ? null,
 }:
 let
-  registry = builtins.fromJSON (builtins.readFile ../host-platform-registry.json);
+  registry = builtins.fromJSON (builtins.readFile ./host-platform-registry.json);
 
   hosts = registry.hosts;
 

@@ -14,7 +14,7 @@ let
   jellyfinHttpPort = 8096;
   jellyfinStateRoot = "/Users/Shared/Jellyfin";
 
-  envVars = import ../../modules/lib/env-secrets.nix {
+  envVars = import ../../nucleus/config/env-secrets.nix {
     inherit
       config
       pkgs

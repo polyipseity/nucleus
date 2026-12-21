@@ -11,9 +11,9 @@
   ];
 
   imports = [
-    ../../modules/core.nix
-    ../../modules/posix
-    ../../modules/https-proxy.nix
+    ../../nucleus/core/default.nix
+    ../../nucleus/posix
+    ../../nucleus/config/https-proxy.nix
     ../../modules/redis.nix
     ../../modules/postgres.nix
     ../../modules/camillagui-backend.nix
@@ -26,7 +26,7 @@
     ./filesystem-scope.nix
     ./homebrew.nix
     ./https-proxy.nix
-    ../../modules/https-proxy.nix
+    ../../nucleus/config/https-proxy.nix
     ./jellyfin.nix
     ./linux-builder.nix
     ./manual-installations.nix

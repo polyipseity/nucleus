@@ -1,6 +1,6 @@
 # hosts/NixOS/camilladsp.nix - CamillaDSP daemon and config heartbeat. Both run
 # as the primary user to reach ~/.config/camilladsp/, which Home Manager deploys
-# via modules/home.nix. The daemon is a system service, the heartbeat a systemd
+# via src/nucleus/home.nix. The daemon is a system service, the heartbeat a systemd
 # USER service. Both log to journald like every other NixOS service.
 {
   lib,
@@ -55,7 +55,7 @@ in
   # daemon is absent, and it is deliberately NOT set to linger, so it starts with
   # the session rather than at boot. Do not enable linger.
   # WHY no StandardOutput/StandardError: NixOS services log to journald
-  # (src/modules/posix/logging.nix); file pairs are the macOS and Windows rule.
+  # (src/nucleus/posix/logging.nix); file pairs are the macOS and Windows rule.
   systemd.user.services.camilladsp-heartbeat = {
     description = "CamillaDSP config heartbeat";
     serviceConfig = {

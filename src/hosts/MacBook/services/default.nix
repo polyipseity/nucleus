@@ -9,7 +9,7 @@
 # correctly. Same convention on NixOS and Windows.
 { lib, pkgs, ... }:
 let
-  activationBundle = pkgs.callPackage ../../../modules/lib/script-tree.nix {
+  activationBundle = pkgs.callPackage ../../../nucleus/config/script-tree.nix {
     pythonModules = [ "nucleus_macos" ];
   };
   # Generate a plist <dict> from an attribute set of booleans.

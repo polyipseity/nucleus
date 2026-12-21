@@ -17,7 +17,7 @@ let
     else
       config.home.username;
 
-  overlay = (import ../lib/users-overlay.nix { inherit lib; }).mkUserOverlay {
+  overlay = (import ../../nucleus/users/overlay.nix { inherit lib; }).mkUserOverlay {
     inherit effectiveUsername repoRoot;
   };
 
@@ -36,5 +36,5 @@ in
   '';
 
   # STARSHIP_CACHE and STARSHIP_CONFIG come from the env var catalog
-  # (src/modules/lib/env-secrets.nix) via shell.nix's home.sessionVariables.
+  # (src/nucleus/config/env-secrets.nix) via shell.nix's home.sessionVariables.
 }

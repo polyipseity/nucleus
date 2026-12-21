@@ -18,6 +18,6 @@ Approved shell/PowerShell exceptions: `scripts/bootstrap.sh`, `scripts/bootstrap
 
 ## Agent host shell
 
-The VS Code agent host wrapper is system-level, never per-user and never symlinked from `src/users/`. POSIX installs `nucleus-agent-host-shell` into the SYSTEM root bin (`/Library/Application Support/nucleus/bin/nucleus-agent-host-shell` on macOS, `/var/lib/nucleus/bin/nucleus-agent-host-shell` on NixOS) from `src/modules/posix/agent-host-shell.nix`; Windows installs `%ProgramData%\nucleus\bin\nucleus-agent-host-shell.ps1` from `src/nucleus_windows/system_misc.py`. It remains a wrapper file (documented exception, not a nucleus app) because the VS Code setting consumes a path and cannot pass command arguments.
+The VS Code agent host wrapper is system-level, never per-user and never symlinked from `src/users/`. POSIX installs `nucleus-agent-host-shell` into the SYSTEM root bin (`/Library/Application Support/nucleus/bin/nucleus-agent-host-shell` on macOS, `/var/lib/nucleus/bin/nucleus-agent-host-shell` on NixOS) from `src/nucleus/posix/agent-host-shell.nix`; Windows installs `%ProgramData%\nucleus\bin\nucleus-agent-host-shell.ps1` from `src/nucleus_windows/system_misc.py`. It remains a wrapper file (documented exception, not a nucleus app) because the VS Code setting consumes a path and cannot pass command arguments.
 
 Details: `.agents/skills/nucleus-platform/references/nucleus-apps.md`.

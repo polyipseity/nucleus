@@ -1,6 +1,6 @@
 # tests/modules/agent-host-shell-tests.nix: VS Code agent-host wrapper wiring.
 #
-# src/modules/posix/agent-host-shell.nix lost its importer in f90f0943, so no
+# src/nucleus/posix/agent-host-shell.nix lost its importer in f90f0943, so no
 # activation has owned the wrapper since. Nothing failed loudly: a fresh NixOS
 # host simply got no wrapper at all, and macOS kept serving an ~3-week-old copy
 # that VS Code still points at. These tests bind the module's REAL evaluated
@@ -52,7 +52,7 @@ let
     pkgs:
     lib.evalModules {
       modules = [
-        (import ../../src/modules/posix/agent-host-shell.nix { inherit lib pkgs; })
+        (import ../../src/nucleus/posix/agent-host-shell.nix { inherit lib pkgs; })
         {
           options.system.activationScripts = lib.mkOption {
             type = lib.types.attrsOf (lib.types.attrsOf lib.types.lines);

@@ -1,7 +1,7 @@
 ---
 description: "Use when authoring or editing git configuration or gitignore files."
 name: "Git Scope Terminology"
-applyTo: "src/modules/**/*.nix, src/hosts/**/*.nix, src/nucleus_windows/git_ssh_config.py, src/nucleus_windows/user_configs.py, src/nucleus_windows/config_deploy.py, src/users/**, src/modules/configs/git/**"
+applyTo: "src/nucleus/**/*.nix, src/modules/**/*.nix, src/hosts/**/*.nix, src/nucleus_windows/git_ssh_config.py, src/nucleus_windows/user_configs.py, src/nucleus_windows/config_deploy.py, src/users/**, src/nucleus/config/git/**"
 ---
 
 # Git scope terminology
@@ -15,9 +15,9 @@ Never use "global" for `--global`. Configure only `--system` and `--global`, nev
 
 ## File layout
 
-Machine-wide: `src/modules/configs/git/<Host>.gitconfig`, one per host, deployed as a method-1 writable symlink to `/etc/gitconfig` or `<Git install>\etc\gitconfig`. Per-user: `src/users/<username>/git/<Host>.gitconfig` and `<Host>.gitignore`, deployed to `~/.gitconfig` and `~/.config/git/ignore` (`%USERPROFILE%\.config\git\ignore` on Windows), falling back to `src/users/default/git/`. Per-user wins; both platforms fail fast when neither exists.
+Machine-wide: `src/nucleus/config/git/<Host>.gitconfig`, one per host, deployed as a method-1 writable symlink to `/etc/gitconfig` or `<Git install>\etc\gitconfig`. Per-user: `src/users/<username>/git/<Host>.gitconfig` and `<Host>.gitignore`, deployed to `~/.gitconfig` and `~/.config/git/ignore` (`%USERPROFILE%\.config\git\ignore` on Windows), falling back to `src/users/default/git/`. Per-user wins; both platforms fail fast when neither exists.
 
-POSIX picks the host through `specialArgs.hostName` and the user file through `selectSource` (`src/modules/lib/users-overlay.nix`). Windows resolves the file in `src/nucleus_windows/git_ssh_config.py` and reads `$env:NUCLEUS_HOST`.
+POSIX picks the host through `specialArgs.hostName` and the user file through `selectSource` (`src/nucleus/users/overlay.nix`). Windows resolves the file in `src/nucleus_windows/git_ssh_config.py` and reads `$env:NUCLEUS_HOST`.
 
 `nucleus apply` runs elevated, so the Windows machine-wide symlink is writable (admins hold `SeCreateSymbolicLinkPrivilege`). A Git for Windows upgrade breaks it; the next apply recreates it.
 

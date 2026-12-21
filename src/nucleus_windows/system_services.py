@@ -160,7 +160,7 @@ def sync_postgres_service(
     password = _secret(
         password_file,
         f"PostgreSQL password secret not found at {password_file}; Task 9 must add "
-        "env_postgres_password to src/modules/env/env-secrets.json and "
+        "env_postgres_password to src/nucleus/environment/env-secrets.json and "
         "src/secrets/system.yml, and apply must materialise it before this service "
         "can converge.",
     )

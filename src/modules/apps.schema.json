@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "properties": {
     "$schema": {
-      "$ref": "registry-common.schema.json#/definitions/schemaProperty"
+      "$ref": "../nucleus/config/registry-common.schema.json#/definitions/schemaProperty"
     }
   },
   "additionalProperties": {
@@ -16,7 +16,7 @@
       "hosts": {
         "allOf": [
           {
-            "$ref": "registry-common.schema.json#/definitions/hostsParity"
+            "$ref": "../nucleus/config/registry-common.schema.json#/definitions/hostsParity"
           },
           {
             "additionalProperties": false,
@@ -57,7 +57,7 @@
     "hostAutostartEntry": {
       "allOf": [
         {
-          "$ref": "registry-common.schema.json#/definitions/hostEntryBase"
+          "$ref": "../nucleus/config/registry-common.schema.json#/definitions/hostEntryBase"
         },
         {
           "oneOf": [
@@ -65,7 +65,7 @@
               "$ref": "#/definitions/autostartRuntimeEntry"
             },
             {
-              "$ref": "registry-common.schema.json#/definitions/omittedEntry"
+              "$ref": "../nucleus/config/registry-common.schema.json#/definitions/omittedEntry"
             }
           ]
         }

@@ -50,8 +50,8 @@ let
   schemaRequires = schema.required or [ ];
   schemaRequiresSection = lib.elem "deepfilternet" schemaRequires;
 
-  homeNixText = readRepo "src/modules/home.nix";
-  homeImportsDeepfilternet = lib.hasInfix "./deepfilternet.nix" homeNixText;
+  homeNixText = readRepo "src/nucleus/home.nix";
+  homeImportsDeepfilternet = lib.hasInfix "../modules/deepfilternet.nix" homeNixText;
 
   deepfilternetModuleExists = hasPath "src/modules/deepfilternet.nix";
   deepfilternetModuleText = readRepo "src/modules/deepfilternet.nix";
@@ -67,7 +67,7 @@ let
     (assert' schemaHasProperty "lockfile schema must declare a deepfilternet property")
     (assert' schemaRequiresSection "lockfile schema must require the deepfilternet section")
     (assert' deepfilternetModuleExists "src/modules/deepfilternet.nix must exist")
-    (assert' homeImportsDeepfilternet "src/modules/home.nix must import ./deepfilternet.nix")
+    (assert' homeImportsDeepfilternet "src/nucleus/home.nix must import ../modules/deepfilternet.nix")
     (assert' deepfilternetDeploysViaUtils "src/modules/deepfilternet.nix must deploy the weights through nucleus utils artifacts deploy-models")
     (assert' syncPs1Exists "src/nucleus_windows/artifacts.py must exist")
     (assert' applyDotSourcesSync "the Windows apply must call the artifacts step for the deepfilternet section")

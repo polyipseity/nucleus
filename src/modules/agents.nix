@@ -21,11 +21,11 @@
 }:
 let
   effectiveUsername = config.home.username;
-  overlay = (import ./lib/users-overlay.nix { inherit lib; }).mkUserOverlay {
+  overlay = (import ../nucleus/users/overlay.nix { inherit lib; }).mkUserOverlay {
     inherit effectiveUsername repoRoot;
   };
-  managedPaths = import ./lib/managed-paths.nix { inherit pkgs; };
-  sopsUtils = import ./lib/sops-utils.nix;
+  managedPaths = import ../nucleus/config/managed-paths.nix { inherit pkgs; };
+  sopsUtils = import ../nucleus/config/sops-utils.nix;
   litellmMasterKeyPath = sopsUtils.systemSecretPath "env_litellm_master_key";
 
   # Mirrors pwsh.nix.
@@ -75,7 +75,7 @@ let
 
   # WHY: merge-harness-models.py imports PyYAML, which the bare python3 attr
   # does not carry. The check pipeline already depends on the same package set.
-  harnessModelsPython = import ./lib/python-env.nix { inherit pkgs; };
+  harnessModelsPython = import ../nucleus/config/python-env.nix { inherit pkgs; };
 
 in
 {

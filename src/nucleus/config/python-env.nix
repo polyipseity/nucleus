@@ -1,4 +1,4 @@
-# modules/lib/python-env.nix - one Python environment for every managed tool
+# src/nucleus/config/python-env.nix - one Python environment for every managed tool
 # that parses YAML, validates JSON Schema, scores prose, or drives CamillaDSP.
 #
 # WHY: declared once instead of six withPackages calls, each of which guessed a

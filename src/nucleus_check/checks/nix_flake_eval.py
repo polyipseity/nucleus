@@ -38,10 +38,10 @@ _WINGET = Path("src/hosts/Windows/system/winget-packages.json")
 _MANIFEST_RESULT = "nucleus-apps-manifest.result"
 
 """The host-to-platform registry the config-key guard reads."""
-_HOST_REGISTRY = Path("src/modules/host-platform-registry.json")
+_HOST_REGISTRY = Path("src/nucleus/config/host-platform-registry.json")
 
 """The directory holding one managed config per host that deploys it."""
-_CONFIG_DIR = Path("src/modules/configs/nix")
+_CONFIG_DIR = Path("src/nucleus/config/nix")
 
 """The setting whose presence tells the Determinate flavor from upstream Nix."""
 _PROBE_SETTING = "lazy-trees"

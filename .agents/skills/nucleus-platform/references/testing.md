@@ -10,7 +10,7 @@ applyTo: "tests/**, src/hosts/Windows/**/*.yml, src/nucleus_windows/**/*.py, src
 
 ## Nix tests
 
-Pure logic tests under `tests/modules/`, `tests/integration/`, and `tests/hosts/` use `assert'` from `tests/lib.nix` and must be forced with `builtins.seq (builtins.deepSeq <tests> null)` or `builtins.all`. Lazy evaluation makes a counting-only test green with zero tests run: no test may rely on `success = true` with only `builtins.length`, and one-argument `builtins.deepSeq` is a partial application that forces nothing. `tests/modules/posix-module-imports-tests.nix` compares `src/modules/posix/` against its aggregator, catching dropped modules that flake check and rebuild miss, and pins the module allowlist and age-key paths.
+Pure logic tests under `tests/modules/`, `tests/integration/`, and `tests/hosts/` use `assert'` from `tests/lib.nix` and must be forced with `builtins.seq (builtins.deepSeq <tests> null)` or `builtins.all`. Lazy evaluation makes a counting-only test green with zero tests run: no test may rely on `success = true` with only `builtins.length`, and one-argument `builtins.deepSeq` is a partial application that forces nothing. `tests/modules/posix-module-imports-tests.nix` compares `src/nucleus/posix/` against its aggregator, catching dropped modules that flake check and rebuild miss, and pins the module allowlist and age-key paths.
 
 ## Pytest suites
 

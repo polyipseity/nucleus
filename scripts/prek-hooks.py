@@ -79,7 +79,7 @@ def run_check(files: list[str], repo_root: Path, scoped: bool = False) -> int:
 
     The hook calls ``nucleus_check`` from the checkout's ``src`` through a
     ``python -c`` dispatch. The runtime tools the steps start
-    (treefmt, pwsh, packer, nix) come from PATH via bootstrap-deps, core.nix
+    (treefmt, pwsh, packer, nix) come from PATH via bootstrap-deps, core/default.nix
     sharedPackages, and the dev shell.
 
     Args:

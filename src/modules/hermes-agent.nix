@@ -14,7 +14,7 @@
   ...
 }:
 let
-  sopsUtils = import ./lib/sops-utils.nix;
+  sopsUtils = import ../nucleus/config/sops-utils.nix;
   inherit (sopsUtils) parseSopsKeys;
 
   # Secret selection and coverage auditing live in a pure library so both rules
@@ -22,7 +22,7 @@ let
   hermesSecretUtils = import ./lib/hermes-secrets.nix;
 
   # Resolves the bridge plugin through the shared per-user overlay contract.
-  overlay = (import ./lib/users-overlay.nix { inherit lib; }).mkUserOverlay {
+  overlay = (import ../nucleus/users/overlay.nix { inherit lib; }).mkUserOverlay {
     effectiveUsername = config.home.username;
     inherit repoRoot hostName;
   };
@@ -55,7 +55,7 @@ let
 
   # Resolved through the user registry, so a per-user env-secrets.json overrides
   # the default domain by the shared contract. System secrets are separate.
-  allUsers = import ./lib/users-registry.nix {
+  allUsers = import ../nucleus/users/registry.nix {
     lib = pkgs.lib;
     repoRoot = ../..;
     inherit hostName;
@@ -481,6 +481,6 @@ in
     ''
   );
 
-  # Playwright browsers come from pkgs.playwright-driver.browsers in core.nix.
+  # Playwright browsers come from pkgs.playwright-driver.browsers in core/default.nix.
   # Windows has no store, so the hermes-config service uses the bun.playwright pin.
 }

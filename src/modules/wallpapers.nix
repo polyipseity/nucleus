@@ -13,7 +13,7 @@
 }:
 let
   repoRoot = ../../.;
-  overlayLib = import ./lib/users-overlay.nix { inherit lib; };
+  overlayLib = import ../nucleus/users/overlay.nix { inherit lib; };
   wallpaperPaths = import ./lib/wallpaper-paths.nix {
     inherit lib repoRoot;
     overlayLib = overlayLib;
@@ -92,7 +92,7 @@ let
     );
   }) (wallpaperPaths.listUnencryptedWallpaperFiles currentUsername);
 
-  activationBundle = pkgs.callPackage ./lib/script-tree.nix { };
+  activationBundle = pkgs.callPackage ../nucleus/config/script-tree.nix { };
 in
 {
   assertions = [

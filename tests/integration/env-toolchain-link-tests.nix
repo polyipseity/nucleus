@@ -20,7 +20,7 @@ let
   pkgs = import <nixpkgs> { };
   config = { };
 
-  toolchainLinks = import ../../src/modules/lib/toolchain-links.nix { inherit lib pkgs; };
+  toolchainLinks = import ../../src/nucleus/config/toolchain-links.nix { inherit lib pkgs; };
 
   posixHosts = [
     "MacBook"
@@ -31,7 +31,7 @@ let
 
   mkEnv =
     hostName:
-    import ../../src/modules/lib/env-secrets.nix {
+    import ../../src/nucleus/config/env-secrets.nix {
       inherit
         config
         pkgs

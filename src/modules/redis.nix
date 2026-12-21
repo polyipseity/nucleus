@@ -11,7 +11,7 @@
 # The endpoint (host/port) comes from the centralized service registry
 # (src/modules/services.json). Passwords are exposed to consumers as
 # REDIS_PASSWORD and REDIS_USER_LITELLM_PASSWORD by the shared env catalog
-# (src/modules/env/env-secrets.json).
+# (src/nucleus/environment/env-secrets.json).
 {
   config,
   lib,

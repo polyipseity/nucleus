@@ -1,7 +1,7 @@
 ---
 description: "Use when configuring environment variables across hosts. Default scope is all-process; narrower scope requires documented justification."
 name: "Environment Variable Scope"
-applyTo: "src/modules/**/*.nix, src/hosts/**/*.nix, src/nucleus_windows/**/*.py, src/hosts/Windows/**/*.yml"
+applyTo: "src/nucleus/**/*.nix, src/modules/**/*.nix, src/hosts/**/*.nix, src/nucleus_windows/**/*.py, src/hosts/Windows/**/*.yml"
 ---
 
 # Environment variable scope
@@ -10,7 +10,7 @@ Every env var is all-process by default. Narrower scope needs an inline `# WHY:`
 
 ## Registry
 
-The `catalog` in `src/modules/lib/env-secrets.nix` holds per-host `values`, a `why`, and an optional `userSpecific` flag. Helpers: `allVars`, `systemVars`, `macBookAllVars`, `toJsonManifest`. PATH lives separately in `src/modules/lib/managed-paths.nix`, where `pathComponents.prepend` and `pathComponents.append` are separate lists and both need handling.
+The `catalog` in `src/nucleus/config/env-secrets.nix` holds per-host `values`, a `why`, and an optional `userSpecific` flag. Helpers: `allVars`, `systemVars`, `macBookAllVars`, `toJsonManifest`. PATH lives separately in `src/nucleus/config/managed-paths.nix`, where `pathComponents.prepend` and `pathComponents.append` are separate lists and both need handling.
 
 On Windows, `nucleus apply` self-elevates and the DSC mirror keeps the same split: non-user-specific entries go to `system/env.dsc.yml` at Machine scope, user-specific ones to `user/env.dsc.yml` at User scope. Elevation failure is a hard error.
 
@@ -22,7 +22,7 @@ The catalog is the single source of truth for anything that must reach more than
 
 A framework export that reaches one shell family is not enough. nix-darwin, for example, exports the GPG agent environment for zsh, bash, and fish from the snippet it sources in `/etc/zshenv`, so a PowerShell started outside a zsh parent has no `SSH_AUTH_SOCK` and falls back to an `IdentityFile` it cannot read. A value a provisioned shell or GUI process needs belongs in the catalog, or the uncovered surface carries a `# WHY:`.
 
-POSIX toolchain values (`CC`, `DEVELOPER_DIR`, and friends) never name a raw `/nix/store` path: they route through stable symlinks under the host SYSTEM root (`<root>/toolchains/<name>`) that activation repoints each apply (`src/modules/lib/toolchain-links.nix`), so `nix-collect-garbage` cannot leave an inherited value dangling.
+POSIX toolchain values (`CC`, `DEVELOPER_DIR`, and friends) never name a raw `/nix/store` path: they route through stable symlinks under the host SYSTEM root (`<root>/toolchains/<name>`) that activation repoints each apply (`src/nucleus/config/toolchain-links.nix`), so `nix-collect-garbage` cannot leave an inherited value dangling.
 
 `RIP_GRAVEYARD` is `userSpecific = true`, so Windows writes it at User scope from `user/env.dsc.yml` and each value names that user's own nucleus root. The directory is created by POSIX activation (`ensureRipGraveyard`) and by `src/nucleus_windows/safe_delete_shims.py` on Windows rather than by the variable alone, because an activation, cron, or elevated session does not necessarily carry user scope; `nucleus gc graveyard` falls back to `<USER root>/state/rip/graveyard` for the same reason.
 

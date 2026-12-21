@@ -1,4 +1,4 @@
-# src/modules/posix/sops.nix: Machine age-key derivation for POSIX hosts.
+# src/nucleus/posix/sops.nix: Machine age-key derivation for POSIX hosts.
 #
 # Derives the age identity from /etc/ssh/ssh_host_ed25519_key under the SYSTEM
 # root, where the Home Manager sops-nix instance can read it without root.
@@ -21,7 +21,7 @@
 }:
 let
   isDarwin = pkgs.stdenv.hostPlatform.isDarwin;
-  nucleusRoots = import ../lib/nucleus-roots.nix { inherit pkgs; };
+  nucleusRoots = import ../config/nucleus-roots.nix { inherit pkgs; };
   sopsGroup = "nucleus-sops";
   # darwin: the key belongs to the primary user, so HM reads it directly.
   # NixOS: a root-owned key needs a group so every managed user can read it.

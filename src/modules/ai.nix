@@ -1,5 +1,5 @@
 # Local AI inference baseline (Ollama, oterm, LiteLLM proxy).
-# Ollama is installed globally via the managedPackages registry in core.nix;
+# Ollama is installed globally via the managedPackages registry in core/default.nix;
 # this module provides the per-user oterm client. Gated at the host level by
 # which user's Home Manager config imports this module.
 { nixpkgs, pkgs, ... }:
@@ -26,5 +26,5 @@ in
   ];
 
   # OLLAMA_HOST is defined in the centralized env var catalog
-  # (src/modules/lib/env-secrets.nix) and injected via home.sessionVariables.
+  # (src/nucleus/config/env-secrets.nix) and injected via home.sessionVariables.
 }

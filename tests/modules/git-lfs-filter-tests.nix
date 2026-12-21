@@ -31,7 +31,7 @@ let
     host:
     map lib.strings.trim (
       lib.strings.splitString "\n" (
-        builtins.readFile (repoRoot + "/src/modules/configs/git/${host}.gitconfig")
+        builtins.readFile (repoRoot + "/src/nucleus/config/git/${host}.gitconfig")
       )
     );
 
@@ -81,7 +81,7 @@ let
     in
     assert' (
       problems == [ ]
-    ) "src/modules/configs/git/${host}.gitconfig: ${lib.strings.concatStringsSep "; " problems}";
+    ) "src/nucleus/config/git/${host}.gitconfig: ${lib.strings.concatStringsSep "; " problems}";
 
   tests = map checkHost hosts;
 in

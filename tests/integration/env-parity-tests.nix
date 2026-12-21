@@ -9,7 +9,7 @@ let
   pkgs = import <nixpkgs> { };
   config = { };
 
-  envVars = import ../../src/modules/lib/env-secrets.nix {
+  envVars = import ../../src/nucleus/config/env-secrets.nix {
     inherit config pkgs lib;
     username = "test";
     hostName = "NixOS";

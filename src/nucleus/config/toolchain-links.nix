@@ -1,4 +1,4 @@
-# modules/lib/toolchain-links.nix: Stable SYSTEM-root symlinks for every
+# src/nucleus/config/toolchain-links.nix: Stable SYSTEM-root symlinks for every
 # toolchain path the env catalog exports.
 #
 # WHY stable symlinks: raw /nix/store paths (CC, DEVELOPER_DIR, SDKROOT, and
@@ -14,7 +14,7 @@
 # Pure function, not a module: call with `lib` + `pkgs`.
 { lib, pkgs }:
 let
-  appleSdkEnhanced = import ./apple-sdk-enhanced.nix { inherit pkgs lib; };
+  appleSdkEnhanced = import ../../modules/lib/apple-sdk-enhanced.nix { inherit pkgs lib; };
 
   # WHY a host-NAME map instead of `nucleus-roots.nix`'s pkgs-derived
   # `nucleusSystemRoot`: the catalog resolves all three hosts' values inside a

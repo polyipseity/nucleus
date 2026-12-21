@@ -6,7 +6,7 @@
 # The endpoint (host/port) comes from the centralized service registry
 # (src/modules/services.json). Passwords are exposed to consumers as
 # POSTGRES_PASSWORD by the shared env catalog
-# (src/modules/env/env-secrets.json).
+# (src/nucleus/environment/env-secrets.json).
 {
   config,
   lib,

@@ -1,4 +1,4 @@
-# modules/posix/toolchain-links.nix: Converge the SYSTEM-root toolchain symlink
+# src/nucleus/posix/toolchain-links.nix: Converge the SYSTEM-root toolchain symlink
 # farm each apply.
 #
 # The env catalog exports stable paths under `<SYSTEM root>/toolchains/<name>` on
@@ -14,7 +14,7 @@
   ...
 }:
 let
-  toolchainLinks = import ../lib/toolchain-links.nix { inherit lib pkgs; };
+  toolchainLinks = import ../config/toolchain-links.nix { inherit lib pkgs; };
   # The targets are derivations; coerce each to its store-path string before
   # toJSON, which would otherwise try to serialize the derivation attrset.
   targetsJson = builtins.toJSON (

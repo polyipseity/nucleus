@@ -25,7 +25,7 @@ lib.mkIf
     # pinned revision (a1fa429) does not expose programs.gnupg.agent.settings.
     # Without this file, pinentry-program defaults to the first on PATH and
     # allow-loopback-pinentry is unset, breaking non-interactive signing.
-    # Fragment from src/modules/posix/gnupg.nix
+    # Fragment from src/nucleus/posix/gnupg.nix
     system.activationScripts.postActivation.text = lib.mkAfter ''
       "${nucleusApps.nucleus}/bin/nucleus" utils secrets configure-gpg-agent \
         --pinentry "${pkgs.pinentry_mac}/bin/pinentry-mac"

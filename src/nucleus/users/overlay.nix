@@ -1,8 +1,8 @@
-# src/modules/lib/users-overlay.nix: Per-user homedir overlay path selection.
+# src/nucleus/users/overlay.nix: Per-user homedir overlay path selection.
 #
 # Overlay resolution is first-level only: each first-level file or directory is
 # resolved independently, and deeper paths inherit that entry in whole. Registry
-# JSON domains go through users-registry.nix instead.
+# JSON domains go through registry.nix instead.
 #
 # Case-insensitive deduplication is the weakest constraint that works on NTFS,
 # POSIX, and Nix alike. Symlink detection follows symlinks

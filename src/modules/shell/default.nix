@@ -16,15 +16,15 @@
 }:
 let
   effectiveUsername = if managedUsername != null then managedUsername else config.home.username;
-  overlay = (import ../lib/users-overlay.nix { inherit lib; }).mkUserOverlay {
+  overlay = (import ../../nucleus/users/overlay.nix { inherit lib; }).mkUserOverlay {
     inherit effectiveUsername repoRoot hostName;
   };
 
   # Alias/env fragments stay isolated so sort order can be audited on its own.
   shellAliases = import ./aliases.nix { };
-  managedPaths = import ../lib/managed-paths.nix { inherit pkgs; };
-  sopsUtils = import ../lib/sops-utils.nix;
-  envVarsHelpers = import ../lib/env-secrets.nix {
+  managedPaths = import ../../nucleus/config/managed-paths.nix { inherit pkgs; };
+  sopsUtils = import ../../nucleus/config/sops-utils.nix;
+  envVarsHelpers = import ../../nucleus/config/env-secrets.nix {
     inherit
       config
       pkgs
@@ -76,7 +76,7 @@ let
   iCloudExcludedDirNames = _iCloudCfg.excludedDirNames;
   iCloudManagedRoots = _iCloudCfg.managedRoots;
 
-  activationBundle = pkgs.callPackage ../lib/script-tree.nix { };
+  activationBundle = pkgs.callPackage ../../nucleus/config/script-tree.nix { };
 
 in
 {
@@ -133,7 +133,7 @@ in
   # WHY ~/.zshenv: direnv saves and restores the PATH it sees at shell start, so
   # PATH must be complete before ~/.zshrc. Sole declaration site for
   # home.sessionPath; every env var flows through the catalog in
-  # src/modules/lib/env-secrets.nix. pathComponents live in managed-paths.nix.
+  # src/nucleus/config/env-secrets.nix. pathComponents live in managed-paths.nix.
   home.sessionPath =
     (builtins.map (p: "${config.home.homeDirectory}/${p}") managedPaths.pathComponents.prepend)
     ++ (builtins.map (p: "${config.home.homeDirectory}/${p}") managedPaths.pathComponents.append);

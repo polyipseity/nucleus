@@ -1,14 +1,14 @@
 ---
 description: "Use when changing Nix store policy, GC thresholds, script bundling, or store-space audits in nucleus. Documents rejected approaches, host filesystem limits, the app `$out` layout, and GC semantics."
 name: "Nix Store Space"
-applyTo: "src/modules/posix/base.nix, src/modules/configs/nix/**, src/flake.nix, src/modules/lib/script-tree.nix, src/modules/lib/gc-options.nix, src/nucleus_gc/**"
+applyTo: "src/nucleus/posix/base.nix, src/nucleus/config/nix/**, src/flake.nix, src/nucleus/config/script-tree.nix, src/modules/lib/gc-options.nix, src/nucleus_gc/**"
 ---
 
 # Nix store space policy
 
 ## Store settings
 
-Settings live in [`posix/base.nix`](../../../../src/modules/posix/base.nix) (NixOS `nix.settings`) and [`nix.custom.MacBook.conf`](../../../../src/modules/configs/nix/nix.custom.MacBook.conf) on MacBook (`nix.enable = false` under Determinate Nix, deployed as `/etc/nix/nix.custom.conf`). Read them there instead of trusting a copy. Under Determinate the macOS daemon's CPU and I/O priority are not configurable at all, so `max-jobs`/`cores` are the lever there, which is why the scheduling options exist only in the NixOS branch. `min-free`/`max-free` are GC pressure thresholds; the `nucleus apply health-check` `--min-free-bytes` (16 GB) is a separate system-wide check and not the same number.
+Settings live in [`posix/base.nix`](../../../../src/nucleus/posix/base.nix) (NixOS `nix.settings`) and [`nix.custom.MacBook.conf`](../../../../src/nucleus/config/nix/nix.custom.MacBook.conf) on MacBook (`nix.enable = false` under Determinate Nix, deployed as `/etc/nix/nix.custom.conf`). Read them there instead of trusting a copy. Under Determinate the macOS daemon's CPU and I/O priority are not configurable at all, so `max-jobs`/`cores` are the lever there, which is why the scheduling options exist only in the NixOS branch. `min-free`/`max-free` are GC pressure thresholds; the `nucleus apply health-check` `--min-free-bytes` (16 GB) is a separate system-wide check and not the same number.
 
 Two invariants are invisible in those files. `keep-derivations`/`keep-outputs` stay `true` because `nix-shell` and rollback need them. GC is age-based (`nix-collect-garbage --delete-older-than` in `posix/base.nix`, [`nixgc.py`](../../../../src/nucleus_gc/nixgc.py), [`cli.py`](../../../../src/nucleus_gc/cli.py)), never `-d`.
 
@@ -28,7 +28,7 @@ NixOS runs `duperemove` weekly over `/nix/store` from `gc-weekly` into `nixgc.du
 
 ## `$out` layout and runtime copies
 
-`writeNucleusShellApplication` ([`flake.nix`](../../../../src/flake.nix)) builds the single `nucleus` package at `$out/bin/nucleus` with every command Python package in one script tree, and separately builds the declared Nautilus launcher helper binaries (`nucleus-<launcher>`). Each call symlinks `$out/src` to that call's compiled script tree ([`script-tree.nix`](../../../../src/modules/lib/script-tree.nix)). Call-site rules are in [`nix-authoring.md`](nix-authoring.md).
+`writeNucleusShellApplication` ([`flake.nix`](../../../../src/flake.nix)) builds the single `nucleus` package at `$out/bin/nucleus` with every command Python package in one script tree, and separately builds the declared Nautilus launcher helper binaries (`nucleus-<launcher>`). Each call symlinks `$out/src` to that call's compiled script tree ([`script-tree.nix`](../../../../src/nucleus/config/script-tree.nix)). Call-site rules are in [`nix-authoring.md`](nix-authoring.md).
 
 | Host | Store FS |
 | ---- | -------- |
@@ -36,7 +36,7 @@ NixOS runs `duperemove` weekly over `/nix/store` from `gc-weekly` into `nixgc.du
 | NixOS | Btrfs `@nix` |
 | Windows | No Nix store |
 
-Copies out of the store are plain `shutil` copies: `nucleus_macos.deploy_app_bundles` copies each Service bundle into `~/Applications` because LaunchServices does not follow symlinks. `core.nix` registers the same `pkgs.<attr>` in `environment.systemPackages` and `home.packages` to get one store path with dual PATH entries.
+Copies out of the store are plain `shutil` copies: `nucleus_macos.deploy_app_bundles` copies each Service bundle into `~/Applications` because LaunchServices does not follow symlinks. `core/default.nix` registers the same `pkgs.<attr>` in `environment.systemPackages` and `home.packages` to get one store path with dual PATH entries.
 
 ## Rejected
 

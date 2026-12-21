@@ -36,11 +36,11 @@ let
     if [ -f /etc/gitconfig ] && [ ! -L /etc/gitconfig ] && [ ! -e /etc/gitconfig.bak ]; then
       mv /etc/gitconfig /etc/gitconfig.bak
     fi
-    ln -sf "${repoRoot}/src/modules/configs/git/${hostName}.gitconfig" /etc/gitconfig
+    ln -sf "${repoRoot}/src/nucleus/config/git/${hostName}.gitconfig" /etc/gitconfig
   '';
 in
 {
-  imports = [ ../lib/gc-options.nix ];
+  imports = [ ../../modules/lib/gc-options.nix ];
 
   config = lib.mkMerge [
     {
@@ -85,7 +85,7 @@ in
     (lib.optionalAttrs hasLaunchdDaemonsOption (
       let
         # Shared GC entry points, so every host names the same three commands.
-        inherit (import ../gc-activations.nix { inherit nucleusApps; })
+        inherit (import ../../modules/gc-activations.nix { inherit nucleusApps; })
           logGcSystem
           nixStoreGc
           ;

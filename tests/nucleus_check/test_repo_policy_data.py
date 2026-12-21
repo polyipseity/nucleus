@@ -1016,7 +1016,7 @@ def test_a_comment_only_manifest_reports_nothing_to_verify(
 
 def test_home_nix_publishes_the_manifest_roots() -> None:
     """The manifest the rule reads is the one the home module writes."""
-    text = (_REPO / "src/modules/home.nix").read_text(encoding="utf-8")
+    text = (_REPO / "src/nucleus/home.nix").read_text(encoding="utf-8")
 
     for marker in (
         "method1ManifestPaths",
@@ -1031,7 +1031,7 @@ def test_home_nix_publishes_the_manifest_roots() -> None:
 
 def test_the_manifest_writer_is_reachable_from_the_activation() -> None:
     """The deployed manifest has one writer, and the activation reaches it."""
-    home = (_REPO / "src/modules/home.nix").read_text(encoding="utf-8")
+    home = (_REPO / "src/nucleus/home.nix").read_text(encoding="utf-8")
 
     assert (
         '"${nucleusApps.nucleus}/bin/nucleus" utils symlinks write-method1-manifest'

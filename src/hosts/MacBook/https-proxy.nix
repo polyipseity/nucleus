@@ -1,7 +1,7 @@
 # hosts/MacBook/https-proxy.nix: HTTPS proxy launchd service.
 #
 # Service-manager-specific fragment imported alongside the shared module.
-# The shared option definitions are in src/modules/https-proxy.nix.
+# The shared option definitions are in src/nucleus/config/https-proxy.nix.
 {
   config,
   lib,
@@ -42,7 +42,7 @@ let
 
   systemLogDir = config.nucleus.logging.systemLogDir;
 
-  envVars = import ../../modules/lib/env-secrets.nix {
+  envVars = import ../../nucleus/config/env-secrets.nix {
     inherit
       config
       pkgs

@@ -1,4 +1,4 @@
-# src/modules/lib/data-directory.nix - Centralized ~/data provisioning manifest.
+# src/nucleus/config/data-directory.nix - Centralized ~/data provisioning manifest.
 #
 # Modules add their ~/data entries here and home.nix's activation entry passes
 # the merged manifest to `nucleus utils configs provision-data-directory`.

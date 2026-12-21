@@ -95,7 +95,7 @@
 
       loadUserRegistry =
         hostName:
-        import ./modules/lib/users-registry.nix {
+        import ./nucleus/users/registry.nix {
           lib = nixpkgs.lib;
           inherit repoRoot hostName;
         };
@@ -637,7 +637,7 @@
         }:
         let
           inherit (pkgs) lib;
-          thisScriptTree = pkgs.callPackage ./modules/lib/script-tree.nix { inherit pythonModules; };
+          thisScriptTree = pkgs.callPackage ./nucleus/config/script-tree.nix { inherit pythonModules; };
         in
         pkgs.runCommand "${name}-nucleus-app"
           {
@@ -764,7 +764,7 @@
           # WHY: one managed Python env for the check, test, and utility runtimes
           # (step 10/camilladsp heartbeat, harness merge-models, heartbeat suite
           # fixtures, and writing-lint) so no step guesses a package subset.
-          pythonEnv = import ./modules/lib/python-env.nix { inherit pkgs; };
+          pythonEnv = import ./nucleus/config/python-env.nix { inherit pkgs; };
           # WHY: the gc command needs the domain list without importing
           # preference-gc.nix.
           managedPrefDomains = import ./platforms/macOS/modules/preference-gc.nix { };
@@ -963,7 +963,7 @@
         modules = [
           ./hosts/MacBook/default.nix
           sops-nix.darwinModules.sops
-          ./modules/env/env-secrets-sops.nix
+          ./nucleus/environment/env-secrets-sops.nix
           nix-homebrew.darwinModules.nix-homebrew
           home-manager.darwinModules.home-manager
           {
@@ -983,7 +983,7 @@
               vsCodeMarketplace = vsCodeMarketplaceMac;
               treefmtPackage = mkTreefmtWrapper systems.mac pkgsMac;
             };
-            home-manager.users = mkHomeManagerUsers "MacBook" ./modules/home.nix usersMacBook;
+            home-manager.users = mkHomeManagerUsers "MacBook" ./nucleus/home.nix usersMacBook;
           }
         ];
       };
@@ -1002,7 +1002,7 @@
         modules = [
           ./hosts/NixOS/default.nix
           sops-nix.nixosModules.sops
-          ./modules/env/env-secrets-sops.nix
+          ./nucleus/environment/env-secrets-sops.nix
           home-manager.nixosModules.home-manager
           {
             home-manager.backupFileExtension = "bak";
@@ -1018,7 +1018,7 @@
               vsCodeMarketplace = vsCodeMarketplaceLinux;
               treefmtPackage = mkTreefmtWrapper systems.linux pkgsLinux;
             };
-            home-manager.users = mkHomeManagerUsers "NixOS" ./modules/home.nix usersNixOS;
+            home-manager.users = mkHomeManagerUsers "NixOS" ./nucleus/home.nix usersNixOS;
           }
         ];
       };
@@ -1032,7 +1032,7 @@
         "${systems.mac}" =
           let
             nucleusAppsJson = pkgsMac.writeText "nucleus-apps.json" (
-              (import ./modules/lib/json.nix { lib = nixpkgs.lib; }).toSortedJSON {
+              (import ./nucleus/config/json.nix { lib = nixpkgs.lib; }).toSortedJSON {
                 "$schema" = "./nucleus-apps.schema.json";
                 commands = nucleusCommandNames;
               }
@@ -1061,7 +1061,7 @@
         "${systems.linux}" =
           let
             nucleusAppsJson = pkgsLinux.writeText "nucleus-apps.json" (
-              (import ./modules/lib/json.nix { lib = nixpkgs.lib; }).toSortedJSON {
+              (import ./nucleus/config/json.nix { lib = nixpkgs.lib; }).toSortedJSON {
                 "$schema" = "./nucleus-apps.schema.json";
                 commands = nucleusCommandNames;
               }
@@ -1096,12 +1096,12 @@
           evaluated = nixpkgs.lib.evalModules {
             prefix = [ ];
             modules = [
-              ./modules/core.nix
+              ./nucleus/core/default.nix
               {
-                # core.nix reads this for macOS backend selection; unused in this eval.
+                # core/default.nix reads this for macOS backend selection; unused in this eval.
                 nucleus.packages.selection.backend = "policy";
               }
-              # core.nix sets `assertions`, normally provided by NixOS/nix-darwin.
+              # core/default.nix sets `assertions`, normally provided by NixOS/nix-darwin.
               {
                 options.assertions = nixpkgs.lib.mkOption {
                   type = nixpkgs.lib.types.listOf nixpkgs.lib.types.attrs;
@@ -1114,12 +1114,12 @@
               lib = nixpkgs.lib;
               pkgs = pkgsMac;
               options = { };
-              # core.nix resolves the host from the `hostName` module arg.
+              # core/default.nix resolves the host from the `hostName` module arg.
               hostName = "Windows";
             };
           };
         in
-        (import ./modules/lib/json.nix { lib = nixpkgs.lib; }).toSortedJSON {
+        (import ./nucleus/config/json.nix { lib = nixpkgs.lib; }).toSortedJSON {
           "$schema" = "./winget-packages.schema.json";
           packages = evaluated.config.nucleus.windows.wingetPackages.packages;
         }
@@ -1246,7 +1246,7 @@
             };
           }
           sops-nix.homeManagerModules.sops
-          ./modules/home.nix
+          ./nucleus/home.nix
         ];
         pkgs = pkgsLinux;
       };

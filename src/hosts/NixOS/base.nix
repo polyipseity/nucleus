@@ -7,8 +7,8 @@
   ...
 }:
 let
-  managedPaths = import ../../modules/lib/managed-paths.nix { inherit pkgs; };
-  envVars = import ../../modules/lib/env-secrets.nix {
+  managedPaths = import ../../nucleus/config/managed-paths.nix { inherit pkgs; };
+  envVars = import ../../nucleus/config/env-secrets.nix {
     inherit
       config
       pkgs

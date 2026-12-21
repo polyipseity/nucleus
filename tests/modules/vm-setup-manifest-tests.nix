@@ -70,12 +70,12 @@ let
   # ---------------------------------------------------------------------------
   # Phase 2: VM sizes are suffixed strings (kB/MB/GB/TB and kiB/MiB/GiB/TiB)
   # ---------------------------------------------------------------------------
-  # The Nix parser (src/modules/lib/size.nix) is the reference implementation;
+  # The Nix parser (src/nucleus/config/size.nix) is the reference implementation;
   # src/nucleus_vm/sizes.py must accept and reject exactly the same inputs.
   # Grammar parity is enforced textually by
   # test_size_grammar_parity_across_implementations; functional
   # acceptance/rejection is pinned on the reference parser below.
-  size = import ../../src/modules/lib/size.nix;
+  size = import ../../src/nucleus/config/size.nix;
   sizePrefixes = [
     "kB"
     "MB"
@@ -173,7 +173,7 @@ let
   test_size_grammar_parity_across_implementations =
     assert'
       (
-        builtins.all (p: lib.hasInfix p (builtins.readFile ../../src/modules/lib/size.nix)) sizePrefixes
+        builtins.all (p: lib.hasInfix p (builtins.readFile ../../src/nucleus/config/size.nix)) sizePrefixes
         && builtins.all (p: lib.hasInfix p sizes_py_text) sizePrefixes
         && builtins.all (p: lib.hasInfix p vms_schema_text) sizePrefixes
       )

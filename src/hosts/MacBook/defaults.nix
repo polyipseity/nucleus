@@ -7,7 +7,7 @@
 }:
 let
   effectiveUsername = username;
-  overlay = (import ../../modules/lib/users-overlay.nix { inherit lib; }).mkUserOverlay {
+  overlay = (import ../../nucleus/users/overlay.nix { inherit lib; }).mkUserOverlay {
     inherit effectiveUsername repoRoot;
   };
 

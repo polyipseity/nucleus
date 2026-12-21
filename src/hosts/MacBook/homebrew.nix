@@ -10,7 +10,7 @@
   ...
 }:
 let
-  # Package overlap decisions are centralized in modules/core.nix.
+  # Package overlap decisions are centralized in src/nucleus/core/default.nix.
   coreManagedBrews = config.nucleus.macos.homebrew.brews;
   coreManagedCasks = config.nucleus.macos.homebrew.casks;
   staticManagedBrews = [
@@ -26,7 +26,7 @@ let
 
   managedBrews = builtins.sort (a: b: a < b) (lib.unique (staticManagedBrews ++ coreManagedBrews));
 
-  # Dual-source casks (Google Chrome, VS Code, VLC) come from core.nix and are
+  # Dual-source casks (Google Chrome, VS Code, VLC) come from core/default.nix and are
   # merged below so backend switches stay centralized.
   # Google Gemini is not managed here: its global launcher competes with
   # Raycast and exposes no declarative preference key to reserve Option+Space.
@@ -56,7 +56,7 @@ let
   ];
 
   # QtPass goes to nixpkgs on macOS through
-  # nucleus.packages.selection.backendOverrides in core.nix, because the cask
+  # nucleus.packages.selection.backendOverrides in core/default.nix, because the cask
   # is not notarized. Windows uses WinGet IJHack.QtPass.
   managedCasks = builtins.sort (a: b: a < b) (lib.unique (staticManagedCasks ++ coreManagedCasks));
 in

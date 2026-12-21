@@ -29,7 +29,7 @@ _POSTGRES_NIX = REPO_ROOT / "src/modules/postgres.nix"
 _LITELLM_CONFIG = REPO_ROOT / "src/modules/configs/litellm/config.yml"
 
 """The env secret catalog."""
-_ENV_SECRETS_JSON = REPO_ROOT / "src/modules/env/env-secrets.json"
+_ENV_SECRETS_JSON = REPO_ROOT / "src/nucleus/environment/env-secrets.json"
 
 """An inline password or passwd literal in Nix code."""
 _PASSWORD_LITERAL = re.compile(r"""(?i)\b(password|passwd)\s*=\s*["'][^"']+["']""")

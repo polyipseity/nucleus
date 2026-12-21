@@ -349,7 +349,7 @@ def system_link(
         GitSshError: When the managed source is missing, since a silent skip would
             leave the system scope unmanaged.
     """
-    source = repo_root / "src" / "modules" / "configs" / "git" / f"{host}.gitconfig"
+    source = repo_root / "src" / "nucleus" / "config" / "git" / f"{host}.gitconfig"
     if not source.is_file():
         raise GitSshError(f"{host}.gitconfig source not found at {source}")
     target = git_executable.parent.parent / "etc" / "gitconfig"

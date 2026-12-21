@@ -17,7 +17,7 @@ let
         stdenv.hostPlatform.isDarwin = isDarwin;
       };
     in
-    import ../../src/modules/lib/nucleus-roots.nix {
+    import ../../src/nucleus/config/nucleus-roots.nix {
       pkgs = pkgs;
     };
 

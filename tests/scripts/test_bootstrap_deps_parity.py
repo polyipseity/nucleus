@@ -45,7 +45,7 @@ _POSIX_INSTALLER = REPO_ROOT / "scripts/bootstrap.sh"
 _PS_INSTALLER = REPO_ROOT / "scripts/bootstrap.ps1"
 
 """The nix module declaring every managed package entry."""
-_CORE = REPO_ROOT / "src/modules/core.nix"
+_CORE = REPO_ROOT / "src/nucleus/core/default.nix"
 
 """The CLI spec that declares the opt-in check-deps flag."""
 _SPEC = REPO_ROOT / "src/modules/completions/nucleus-cli-spec.json"
@@ -400,7 +400,7 @@ def test_no_key_carries_a_host_token() -> None:
 
 @pytest.mark.parametrize("tool", _derived_tools())
 def test_core_nix_declares_derived_tool(tool: str) -> None:
-    """Each derived tool has a managedPackages entry in core.nix."""
+    """Each derived tool has a managedPackages entry in core/default.nix."""
     core_tool = "yq-go" if tool == "yq" else tool
     text = _CORE.read_text(encoding="utf-8")
     pattern = rf'^    ("{re.escape(core_tool)}"|{re.escape(core_tool)}) = \{{'

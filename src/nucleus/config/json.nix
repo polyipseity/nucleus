@@ -1,4 +1,4 @@
-# src/modules/lib/json.nix - deterministic JSON serialization. Committed
+# src/nucleus/config/json.nix - deterministic JSON serialization. Committed
 # artifacts (e.g. winget-packages.json) must be byte-stable across runs so diffs
 # show only real changes, and builtins.toJSON preserves insertion order without
 # sorting keys, so these helpers do the sorting.

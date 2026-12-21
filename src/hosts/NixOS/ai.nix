@@ -18,8 +18,8 @@ let
   commands = import ../../modules/service-commands.nix { inherit nucleusApps; };
   servicesJSON = builtins.fromJSON (builtins.readFile ../../modules/services.json);
   ollamaCfg = servicesJSON.ollama.network.default;
-  secrets = builtins.fromJSON (builtins.readFile ../../modules/env/env-secrets.json);
-  envLib = import ../../modules/lib/env-secrets.nix {
+  secrets = builtins.fromJSON (builtins.readFile ../../nucleus/environment/env-secrets.json);
+  envLib = import ../../nucleus/config/env-secrets.nix {
     inherit
       config
       pkgs
@@ -90,7 +90,7 @@ in
     # https://github.com/ollama/ollama/blob/main/envconfig/config.go
     environmentVariables =
       let
-        envVars' = import ../../modules/lib/env-secrets.nix {
+        envVars' = import ../../nucleus/config/env-secrets.nix {
           inherit
             config
             pkgs
@@ -137,7 +137,7 @@ in
           == builtins.length (builtins.filter (s: builtins.elem "litellm" s.consumers) secrets.secrets)
         );
       message =
-        "litellm: env-secrets catalog declares ${toString (builtins.length secrets.secrets)} secret(s) but only ${toString (builtins.length secretArgs)} KEYFILE:ENVVAR pair(s) resolved.  Check src/modules/env/env-secrets.json and sops.secrets. Missing: "
+        "litellm: env-secrets catalog declares ${toString (builtins.length secrets.secrets)} secret(s) but only ${toString (builtins.length secretArgs)} KEYFILE:ENVVAR pair(s) resolved.  Check src/nucleus/environment/env-secrets.json and sops.secrets. Missing: "
         + lib.concatStringsSep ", " (
           map (e: e.name) (builtins.filter (e: !(config.sops.secrets ? ${e.name})) secrets.secrets)
         );

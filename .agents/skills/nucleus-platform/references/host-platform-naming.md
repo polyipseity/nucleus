@@ -26,7 +26,7 @@ Flags live only in `host-platform-registry.json` under `platforms.<PlatformKey>.
 
 POSIX scripts have no host resolver of their own: a Nix caller passes the resolved value in, as `posix/sops.nix` does for the machine age key path.
 
-SSOT: `src/modules/host-platform-registry.json` for host to platform and platform to flags, `src/modules/services.json` for per-service `hosts.*` with its required `platform` field, `src/modules/lib/env-secrets.nix` for `values.MacBook|NixOS|Windows`.
+SSOT: `src/nucleus/config/host-platform-registry.json` for host to platform and platform to flags, `src/modules/services.json` for per-service `hosts.*` with its required `platform` field, `src/nucleus/config/env-secrets.nix` for `values.MacBook|NixOS|Windows`.
 
 ## Cross-surface identifier mapping
 

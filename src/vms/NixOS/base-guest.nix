@@ -23,7 +23,7 @@
 # Excluded: src/hosts/NixOS/ai.nix (no AI models inside VMs), vms.nix (no nested
 # VM support needed), hardware/* (qemu-guest.nix covers virtualized hardware),
 # jellyfin.nix (a singleton media server is not guest-appropriate), and
-# src/modules/env/env-secrets-sops.nix (its sops.secrets need the sops-nix module,
+# src/nucleus/environment/env-secrets-sops.nix (its sops.secrets need the sops-nix module,
 # which nixos-generators does not load; the guest takes credentials from
 # NUCLEUS_VM_GUEST_* environment variables instead).
 #
@@ -39,12 +39,12 @@
   imports = [
     "${modulesPath}/profiles/qemu-guest.nix"
     # WHY: relative to src/vms/NixOS/, repo files are three levels up (../../../src).
-    # Shared POSIX modules from src/modules/posix/
-    ../../../src/modules/core.nix
-    ../../../src/modules/posix/gnupg.nix
-    ../../../src/modules/posix/base.nix
-    ../../../src/modules/posix/security.nix
-    ../../../src/modules/posix/user-shell.nix
+    # Shared POSIX modules from src/nucleus/posix/
+    ../../../src/nucleus/core/default.nix
+    ../../../src/nucleus/posix/gnupg.nix
+    ../../../src/nucleus/posix/base.nix
+    ../../../src/nucleus/posix/security.nix
+    ../../../src/nucleus/posix/user-shell.nix
     # NixOS host modules (excluding vms, hardware, ai, jellyfin infrastructure)
     ../../../src/hosts/NixOS/base.nix
     ../../../src/hosts/NixOS/desktop.nix

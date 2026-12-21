@@ -17,7 +17,7 @@ let
   plugins = import ./lib/vagrant-plugins.nix { inherit lib pkgs; };
 
   vagrantHome =
-    (import ./lib/env-secrets.nix {
+    (import ../nucleus/config/env-secrets.nix {
       inherit
         lib
         pkgs

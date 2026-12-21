@@ -197,7 +197,7 @@ let
       ]
       (builtins.readFile ../scripts/editors/neovim-init.lua);
 
-  activationBundle = pkgs.callPackage ./lib/script-tree.nix { };
+  activationBundle = pkgs.callPackage ../nucleus/config/script-tree.nix { };
 in
 {
   programs.neovim = {
@@ -210,7 +210,7 @@ in
 
   xdg.configFile."nvim/init.lua".text = neovimInitLua;
 
-  # The Darwin backend is selected in core.nix, so it must not be duplicated here.
+  # The Darwin backend is selected in core/default.nix, so it must not be duplicated here.
   home.packages =
     lib.optionals (!isDarwin) [ pkgs.vscode ]
     ++ lib.optionals (!isDarwin && pkgs ? vscode-insiders) [ pkgs.vscode-insiders ];

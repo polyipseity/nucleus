@@ -2,7 +2,7 @@
 #
 # Runs as the primary user via UserName so the daemon can access user-level
 # config at $HOME/.config/camillagui-backend/. Config is deployed by Home
-# Manager in modules/home.nix.
+# Manager in src/nucleus/home.nix.
 {
   config,
   lib,
@@ -13,7 +13,7 @@
 
 let
   userHome = config.users.users.${username}.home;
-  envVars = import ../../modules/lib/env-secrets.nix {
+  envVars = import ../../nucleus/config/env-secrets.nix {
     inherit
       config
       pkgs

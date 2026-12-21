@@ -1,7 +1,7 @@
 ---
 description: "Use when changing Nix store policy, GC thresholds, script bundling, or store-space audits in nucleus. Documents rejected approaches, host filesystem limits, the app `$out` layout, and GC semantics."
 name: "Nix Store Space"
-applyTo: "src/modules/posix/base.nix, src/modules/configs/nix/**, src/flake.nix, src/modules/lib/script-tree.nix, src/modules/lib/gc-options.nix, src/nucleus_gc/**"
+applyTo: "src/nucleus/posix/base.nix, src/nucleus/config/nix/**, src/flake.nix, src/nucleus/config/script-tree.nix, src/modules/lib/gc-options.nix, src/nucleus_gc/**"
 ---
 
 # Nix store space policy

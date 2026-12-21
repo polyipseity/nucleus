@@ -9,7 +9,7 @@ The merge is one level deep, so a nested object in a user file replaces the
 default's whole. A fallback substitutes on ``false`` as well as on ``null``,
 and a missing domain file contributes nothing at all.
 
-``src/modules/lib/users-registry.nix`` mirrors the same rules for the Nix
+``src/nucleus/users/registry.nix`` mirrors the same rules for the Nix
 evaluation, and ``src/platforms/Windows/modules/Load-UserRegistry.ps1`` runs this
 module rather than a fourth copy of them.
 """

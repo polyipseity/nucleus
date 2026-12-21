@@ -37,7 +37,7 @@ let
       nixpkgs = "R";
       # WHY: single wrapped R keeps the T16-confirmed package set explicit and
       # avoids ad-hoc per-user installs.
-      nixpkgsPackage = (import ./r.nix { inherit pkgs; }).R;
+      nixpkgsPackage = (import ../../modules/r.nix { inherit pkgs; }).R;
       winget = "RProject.R";
     };
     actionlint = {
@@ -785,7 +785,7 @@ let
       # WHY: the managed python3 is what `nucleus test` runs its suites through,
       # and it carries the YAML and lint packages because the test preflight and
       # writing-lint both need them.
-      nixpkgsPackage = import ./lib/python-env.nix { inherit pkgs; };
+      nixpkgsPackage = import ../config/python-env.nix { inherit pkgs; };
       winget = "Python.Python.3.13";
     };
     qemu = {
@@ -810,7 +810,7 @@ let
     radian = {
       category = "cli";
       nixpkgs = "radian";
-      nixpkgsPackage = (import ./r.nix { inherit pkgs; }).radian;
+      nixpkgsPackage = (import ../../modules/r.nix { inherit pkgs; }).radian;
     };
     rclone = {
       category = "cli";
@@ -1233,7 +1233,7 @@ let
   managedPackageNames = builtins.attrNames managedPackages;
 
   # Provider plugins for Vagrant, pinned by hash and resolved per platform.
-  vagrantPlugins = import ./lib/vagrant-plugins.nix { inherit lib pkgs; };
+  vagrantPlugins = import ../../modules/lib/vagrant-plugins.nix { inherit lib pkgs; };
 
   # WHY: `enable` takes hostName explicitly, so the Windows set resolves anywhere Nix runs.
   managedPackageEnabledForHost =
@@ -1490,7 +1490,7 @@ in
         "google-chrome" = "nixpkgs";
       };
       description = ''
-        Per-package override map for entries in core.nix version of this module.
+        Per-package override map for entries in core/default.nix version of this module.
         Keys are Homebrew package names (for example "visual-studio-code").
       '';
     };
@@ -1553,14 +1553,14 @@ in
       assertions =
         map (packageName: {
           assertion = missingNixPackageAttrs == [ ];
-          message = "core.nix: package '${packageName}' routes to nixpkgs but pkgs.${
+          message = "core/default.nix: package '${packageName}' routes to nixpkgs but pkgs.${
             managedPackages.${packageName}.nixpkgs
           } is unavailable on this platform.";
         }) missingNixPackageAttrs
         ++ [
           {
             assertion = darwinUnavailableNixPackages == [ ];
-            message = "core.nix: packages nixpkgs cannot provide on darwin need a darwin carrier: set platforms = [ \"linux\" ] if the package is genuinely Linux-only, otherwise give the entry a Homebrew block or a flake overlay build; unresolved: ${lib.strings.concatStringsSep ", " darwinUnavailableNixPackages}";
+            message = "core/default.nix: packages nixpkgs cannot provide on darwin need a darwin carrier: set platforms = [ \"linux\" ] if the package is genuinely Linux-only, otherwise give the entry a Homebrew block or a flake overlay build; unresolved: ${lib.strings.concatStringsSep ", " darwinUnavailableNixPackages}";
           }
         ];
     }

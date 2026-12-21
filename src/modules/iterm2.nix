@@ -32,7 +32,7 @@ let
   };
   # Root of the nucleus repository, set by nucleus apply at activation time.
 
-  overlay = (import ./lib/users-overlay.nix { inherit lib; }).mkUserOverlay {
+  overlay = (import ../nucleus/users/overlay.nix { inherit lib; }).mkUserOverlay {
     inherit effectiveUsername repoRoot;
   };
 

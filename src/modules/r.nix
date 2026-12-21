@@ -1,6 +1,6 @@
 # Managed R environment for POSIX hosts.
 #
-# WHY: a single wrapped R keeps the package set explicit and lets core.nix
+# WHY: a single wrapped R keeps the package set explicit and lets core/default.nix
 # expose it as one managed package. The list is the T16 owner-confirmed
 # baseline (2026-12-03); changes go through the same size/confirmation gate.
 #

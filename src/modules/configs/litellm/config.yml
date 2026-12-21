@@ -20,7 +20,7 @@
 # uppercases the name (env_key_ai_foo → KEY_AI_FOO).
 #
 # To add a provider: add the SOPS key to system.yml (env_key_<name>), add a
-# model_list entry here, and map it in src/modules/lib/env-secrets.nix. The env var
+# model_list entry here, and map it in src/nucleus/config/env-secrets.nix. The env var
 # name is the full key name uppercased.
 
 litellm_settings:

@@ -8,7 +8,7 @@ applyTo: "src/**/*.nix, src/modules/**/*.nix, src/hosts/**/*.nix"
 
 ## Upstream workarounds registry: .agents/instructions/upstream-workarounds.instructions.md
 
-Every flake input follows nixpkgs; keep `username` and system strings in the top `let`; `allowUnfree` only in `mkPkgs`; run `nix flake lock` from `src/` after input changes; no `builtins.fetchTarball` for pinned inputs. Every host imports `../../modules/core.nix`; POSIX hosts import `../../modules/posix` but not `posix/security.nix`, which NixOS imports directly. Keep drivers and kernel args in host files, `system.stateVersion` at bootstrap value, and real `hardware-configuration.nix` after first install.
+Every flake input follows nixpkgs; keep `username` and system strings in the top `let`; `allowUnfree` only in `mkPkgs`; run `nix flake lock` from `src/` after input changes; no `builtins.fetchTarball` for pinned inputs. Every host imports `../../nucleus/core/default.nix`; POSIX hosts import `../../nucleus/posix` but not `posix/security.nix`, which NixOS imports directly. Keep drivers and kernel args in host files, `system.stateVersion` at bootstrap value, and real `hardware-configuration.nix` after first install.
 
 Guard NixOS and `home.*` options with `lib.mkIf`; no module-level `with pkgs;`; `home.file` uses `lib.optionalAttrs` plus `builtins.pathExists`; defaults only when obvious. Every `.nix` file in a directory is `default.nix`, with no file beside a same-named directory (step 12).
 

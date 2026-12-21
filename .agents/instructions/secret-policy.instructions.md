@@ -1,7 +1,7 @@
 ---
 description: "Use when adding, changing, or generating any secret stored in SOPS-encrypted files or referenced by environment-variable catalogs; covers password generation, prefix conventions, entropy requirements, and SOPS key declaration."
 name: "Secret Policy"
-applyTo: "src/secrets/**, src/modules/env/env-secrets.json, src/modules/env/env-secrets-sops.nix, src/modules/lib/env-secrets.nix, src/modules/configs/litellm/config.yml, src/nucleus_svc/daemons.py"
+applyTo: "src/secrets/**, src/nucleus/environment/env-secrets.json, src/nucleus/environment/env-secrets-sops.nix, src/nucleus/config/env-secrets.nix, src/modules/configs/litellm/config.yml, src/nucleus_svc/daemons.py"
 ---
 
 # Secret policy
@@ -45,7 +45,7 @@ printf 'sk-nuc-%s\n' "$(openssl rand -base64 48 | tr -d '\n' | head -c 64)"
 ## Storage
 
 - Secrets are never plaintext in git. Store encrypted values in `src/secrets/system.yml` via `sops --set '["<key>"] "<value>"' src/secrets/system.yml`.
-- Every secret key declared in `src/modules/env/env-secrets.json` must exist as a plaintext key in `src/secrets/system.yml` (asserted by `env-secrets-sops.nix` via `missingSopsKeys`).
+- Every secret key declared in `src/nucleus/environment/env-secrets.json` must exist as a plaintext key in `src/secrets/system.yml` (asserted by `env-secrets-sops.nix` via `missingSopsKeys`).
 - `env-secrets.json` fields: `name`, `envVar`, `sopsSource` (`system`|`user`), `consumers[]`.
 
 ## Litellm database wiring

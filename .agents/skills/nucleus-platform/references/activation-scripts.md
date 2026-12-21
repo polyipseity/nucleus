@@ -1,7 +1,7 @@
 ---
 description: "Use when adding, renaming, or reviewing activation entries or scripts."
 name: "Activation Script Conventions"
-applyTo: "src/modules/**/*.nix, src/hosts/**/*.nix, src/hosts/**/services/*.nix, src/scripts/**/*.sh, src/modules/terminal-activations.nix, src/nucleus_windows/entry.py, src/nucleus_windows/system_misc.py"
+applyTo: "src/nucleus/**/*.nix, src/modules/**/*.nix, src/hosts/**/*.nix, src/hosts/**/services/*.nix, src/scripts/**/*.sh, src/modules/terminal-activations.nix, src/nucleus_windows/entry.py, src/nucleus_windows/system_misc.py"
 ---
 
 # Activation scripts and naming
@@ -12,12 +12,12 @@ applyTo: "src/modules/**/*.nix, src/hosts/**/*.nix, src/hosts/**/services/*.nix,
 
 Exempt names only: generated `config-utils.nix` names (`unprotectSymlink_*`, `protectSymlink_*`, `mergeConfig_*`), Home Manager built-ins (`linkGeneration`, `writeBoundary`, `checkLinkTargets`, `setupLaunchAgents`, `installPackages`, `preActivation`, `extraActivation`, `postActivation`, `checkFilesChanged`, `onFilesChange`), upstream `hermesAgentSetup`, and sops-nix `sops-nix`. Do not exempt a nucleus-owned key.
 
-`entryAfter [...]` and `entryBefore [...]` take exact keys or framework-provided names; shared dependency names live in `src/modules/lib/activation-dag.nix`. The PowerShell/stage mapping is in `cross-host-feature-parity.instructions.md`. Rename references everywhere: docs, comments, echo messages, script headers.
+`entryAfter [...]` and `entryBefore [...]` take exact keys or framework-provided names; shared dependency names live in `src/nucleus/config/activation-dag.nix`. The PowerShell/stage mapping is in `cross-host-feature-parity.instructions.md`. Rename references everywhere: docs, comments, echo messages, script headers.
 
 nix-darwin honors only `preActivation`, `extraActivation`, and `postActivation`; custom `system.activationScripts` names are evaluated but never called. Each fragment carries a header naming its owning module:
 
 ```nix
-# Fragment from src/modules/posix/gnupg.nix
+# Fragment from src/nucleus/posix/gnupg.nix
 system.activationScripts.postActivation.text = lib.mkAfter ''
   ...fragment body...
 '';
@@ -25,9 +25,9 @@ system.activationScripts.postActivation.text = lib.mkAfter ''
 
 ## Bundle architecture
 
-`src/modules/lib/script-tree.nix` builds `nucleus-script-tree`, copying `src/scripts/` into `$out/src/scripts/` and each package named in `pythonModules` into `$out/src/<package>`. Only the caller's listed packages are copied; host and platform trees are compiled from the live checkout and are never bundled. `$out/src` is the `PYTHONPATH` root for a bundled Python module.
+`src/nucleus/config/script-tree.nix` builds `nucleus-script-tree`, copying `src/scripts/` into `$out/src/scripts/` and each package named in `pythonModules` into `$out/src/<package>`. Only the caller's listed packages are copied; host and platform trees are compiled from the live checkout and are never bundled. `$out/src` is the `PYTHONPATH` root for a bundled Python module.
 
-Callers bind the tree with `pkgs.callPackage ./lib/script-tree.nix { pythonModules = [ "nucleus_macos" ]; }` (or `{ }` when only `src/scripts/` is needed), never a hardcoded store path. Activation calls the built command:
+Callers bind the tree with `pkgs.callPackage ../nucleus/config/script-tree.nix { pythonModules = [ "nucleus_macos" ]; }` (or `{ }` when only `src/scripts/` is needed), never a hardcoded store path. Activation calls the built command:
 
 ```nix
 home.activation.someStep = lib.hm.dag.entryAfter [ "writeBoundary" ] ''

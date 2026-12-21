@@ -93,7 +93,7 @@ let
   # Stable SYSTEM-root toolchain links (DEVELOPER_DIR/SDKROOT point here). WHY computed
   # here too: extraActivation converges before homebrew so a brew-bundle abort cannot
   # leave xcode-select and the apple-sdk link diverged; postActivation still converges.
-  toolchainLinks = import ../../modules/lib/toolchain-links.nix { inherit lib pkgs; };
+  toolchainLinks = import ../../nucleus/config/toolchain-links.nix { inherit lib pkgs; };
   toolchainTargetsJson = builtins.toJSON (
     builtins.mapAttrs (_name: target: "${target}") (toolchainLinks.linkTargetsFor "MacBook")
   );

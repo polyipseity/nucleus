@@ -12,7 +12,7 @@
 # An entry that does not match the catalog schema fails the evaluation instead
 # of being skipped, so check step 7 reports the file and the offending field.
 let
-  sopsUtils = import ./sops-utils.nix;
+  sopsUtils = import ../../nucleus/config/sops-utils.nix;
   inherit (sopsUtils) missingSopsKeys;
 in
 {

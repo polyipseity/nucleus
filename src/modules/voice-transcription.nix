@@ -1,6 +1,6 @@
 # src/modules/voice-transcription.nix - local speech-to-text via whisper-cpp.
 #
-# The package is declared in core.nix managedPackages and, on Windows, in the
+# The package is declared in core/default.nix managedPackages and, on Windows, in the
 # Scoop list of src/modules/packages/desired.json. This module owns the ggml
 # weights, which no package manager ships.
 #

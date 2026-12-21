@@ -7,7 +7,7 @@
 { pkgs, lib, ... }:
 let
   vmsData = builtins.fromJSON (builtins.readFile ../../modules/vms/VMs.json);
-  size = import ../../modules/lib/size.nix;
+  size = import ../../nucleus/config/size.nix;
   vmIdentity = import ../../modules/vms/vm-identity.nix;
   nucleusHost = "MacBook";
   enabledVms = builtins.filter (vm: vm.enabled && builtins.elem nucleusHost vm.hosts) vmsData.VMs;

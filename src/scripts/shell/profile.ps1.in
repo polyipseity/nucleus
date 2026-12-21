@@ -19,7 +19,7 @@ if (-not $IsWindows) {
   __MANAGED_APPEND_PATH__
 
   # LLVM/Clang toolchain defaults from the centralized env var catalog.
-  # Source: src/modules/lib/env-secrets.nix (CC, CXX, LD entries).
+  # Source: src/nucleus/config/env-secrets.nix (CC, CXX, LD entries).
   $env:CC = "__ENV_CC__"
   $env:CXX = "__ENV_CXX__"
   $env:LD = "__ENV_LD__"
@@ -264,7 +264,7 @@ if ($IsWindows) {
     Remove-Variable -Name _rclonePassFile -ErrorAction SilentlyContinue
   }
   # Session PATH only. CC/CXX/LD are set at Machine scope in system/env.dsc.yml;
-  # source: src/modules/lib/env-secrets.nix.
+  # source: src/nucleus/config/env-secrets.nix.
   $llvmBinDir = "__NUCLEUS_LLVM_BIN_DIR__"
   if ((Test-Path $llvmBinDir) -and ($env:PATH -notlike "*$llvmBinDir*")) {
     $env:PATH = "$env:PATH;$llvmBinDir"

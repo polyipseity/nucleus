@@ -46,16 +46,16 @@ let
     else
       "${resolvedHomeDirectory}/.password-store";
 
-  loggingPaths = import ./lib/logging-paths.nix { inherit pkgs hostName; };
+  loggingPaths = import ../modules/lib/logging-paths.nix { inherit pkgs hostName; };
 
-  overlay = (import ./lib/users-overlay.nix { inherit lib; }).mkUserOverlay {
+  overlay = (import ./users/overlay.nix { inherit lib; }).mkUserOverlay {
     inherit effectiveUsername repoRoot hostName;
   };
 
   selectUserAppConfigFile = configName: relativePath: overlay.selectFile configName relativePath;
 
   # check-suppress:config-method: method 3 (merge) -- qtpass.nix returns declarative merged settings applied via platform-native stores (macOS defaults, Linux INI); imported module, not a deployed file
-  qtpassModule = import ./configs/qtpass {
+  qtpassModule = import ../modules/configs/qtpass {
     inherit
       config
       lib
@@ -70,7 +70,7 @@ let
   # check-suppress:config-method: method 3 (merge) -- LibreOffice owns registrymodifications.xcu and
   # overwrites it on exit. A symlink would be replaced. Merge injects managed
   # entries while preserving user-configured settings outside managed keys.
-  libreOfficeModule = import ./configs/libreoffice {
+  libreOfficeModule = import ../modules/configs/libreoffice {
     inherit lib;
     libreOfficeDefaultSettings = builtins.fromJSON (
       builtins.readFile (selectUserAppConfigFile "libreoffice" "libreoffice.json")
@@ -206,33 +206,33 @@ in
   };
 
   imports = [
-    ./lib/gc-options.nix
-    ./lib/data-directory.nix
-    ./agents.nix
-    ./ai.nix
-    ./cloud-drives.nix
-    ./core.nix
-    ./cursor.nix
-    ./symlinks.nix
-    ./dev-repos.nix
-    ./editors.nix
-    ./ext-discord-music-rpc.nix
-    ./fonts.nix
-    ./git.nix
-    ./hermes-agent.nix
+    ../modules/lib/gc-options.nix
+    ./config/data-directory.nix
+    ../modules/agents.nix
+    ../modules/ai.nix
+    ../modules/cloud-drives.nix
+    ./core/default.nix
+    ../modules/cursor.nix
+    ./config/symlinks.nix
+    ../modules/dev-repos.nix
+    ../modules/editors.nix
+    ../modules/ext-discord-music-rpc.nix
+    ../modules/fonts.nix
+    ../modules/git.nix
+    ../modules/hermes-agent.nix
     ../platforms/NixOS/modules
     ./posix/logging.nix
     ../platforms/macOS/modules
-    ./pwsh.nix
-    ./qmd.nix
-    ./secrets.nix
-    ./shell
-    ./shell
-    ./terminal-activations.nix
-    ./vagrant.nix
-    ./deepfilternet.nix
-    ./voice-transcription.nix
-    ./wallpapers.nix
+    ../modules/pwsh.nix
+    ../modules/qmd.nix
+    ./config/secrets.nix
+    ../modules/shell
+    ../modules/shell
+    ../modules/terminal-activations.nix
+    ../modules/vagrant.nix
+    ../modules/deepfilternet.nix
+    ../modules/voice-transcription.nix
+    ../modules/wallpapers.nix
   ];
 
   config = {

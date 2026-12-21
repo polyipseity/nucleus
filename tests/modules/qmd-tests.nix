@@ -68,7 +68,7 @@ let
 
   modulePath = "src/modules/qmd.nix";
   moduleText = if hasPath modulePath then readRepo modulePath else "";
-  homeNixText = readRepo "src/modules/home.nix";
+  homeNixText = readRepo "src/nucleus/home.nix";
   scriptPath = "src/nucleus_utils/artifacts.py";
 
   optionDefaultsTrue = lib.hasInfix "default = true;" moduleText;
@@ -95,7 +95,7 @@ let
     && lib.hasInfix "\"qmd\"" applyText
     && lib.hasInfix "options.user_state" applyText;
 
-  envText = readRepo "src/modules/lib/env-secrets.nix";
+  envText = readRepo "src/nucleus/config/env-secrets.nix";
   dscText = readRepo "src/hosts/Windows/user/env.dsc.yml";
   envVarWired = name: lib.hasInfix "${name} = {" envText && lib.hasInfix "name: ${name}" dscText;
 
@@ -115,7 +115,7 @@ let
     (assert' schemaHasProperty "lockfile schema must declare a qmd property")
     (assert' schemaRequiresSection "lockfile schema must require the qmd section")
     (assert' (hasPath modulePath) "src/modules/qmd.nix must exist")
-    (assert' (lib.hasInfix "./qmd.nix" homeNixText) "src/modules/home.nix must import ./qmd.nix")
+    (assert' (lib.hasInfix "../modules/qmd.nix" homeNixText) "src/nucleus/home.nix must import ../modules/qmd.nix")
     (assert' (hasPath scriptPath) "src/nucleus_utils/artifacts.py must own the model deploy verb")
     (assert' (lib.hasInfix "artifacts deploy-models" moduleText) "the activation must deploy the models through the artifacts verb")
     (assert' (lib.hasInfix "programs.qmd.provisionModels" moduleText) "the module must declare programs.qmd.provisionModels")

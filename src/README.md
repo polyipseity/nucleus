@@ -23,7 +23,7 @@
 
 ## `modules/`
 
-Flat `*.nix` files (`home.nix`, `core.nix`, `cloud-drives.nix`, …) plus the directories `configs/` (machine-wide singletons), `lib/` (shared helpers), `packages/`, `posix/`, `shell/`, `env/`, `completions/`, `scoop-manifests/`, and `vms/`. macOS-only modules live in `platforms/macOS/modules/`.
+Flat `*.nix` files (`home.nix`, `core/default.nix`, `cloud-drives.nix`, …) plus the directories `configs/` (machine-wide singletons), `lib/` (shared helpers), `packages/`, `posix/`, `shell/`, `env/`, `completions/`, `scoop-manifests/`, and `vms/`. macOS-only modules live in `platforms/macOS/modules/`.
 
 Machine-wide app config belongs in `modules/configs/`. Per-user homedir config belongs under `users/`.
 

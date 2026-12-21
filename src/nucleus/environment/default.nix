@@ -1,4 +1,4 @@
-# modules/env/default.nix: Home Manager module for env var catalog.
+# src/nucleus/environment/default.nix: Home Manager module for env var catalog.
 #
 # Registers the _nucleus.envVars option so the catalog is introspectable
 # via config._nucleus.envVars in other modules.
@@ -11,8 +11,8 @@
   ...
 }:
 let
-  managedPaths = import ../lib/managed-paths.nix { inherit pkgs; };
-  envLib = import ../lib/env-secrets.nix {
+  managedPaths = import ../config/managed-paths.nix { inherit pkgs; };
+  envLib = import ../config/env-secrets.nix {
     inherit
       config
       pkgs

@@ -1,4 +1,4 @@
-# tests/modules/users-registry-tests.nix: users-registry.nix loader and platform resolution.
+# tests/modules/users-registry-tests.nix: src/nucleus/users/registry.nix loader and platform resolution.
 
 let
   fixtures = import ../fixtures { };
@@ -19,7 +19,7 @@ let
   icloudReplica =
     replica: builtins.head (builtins.filter (entry: (entry.id or "") == "iCloud") replica);
 
-  test_discovers_fixture_user = assert' (builtins.elem fixtureUsername userNames) "users-registry.nix must discover test-user from fixture src/users/";
+  test_discovers_fixture_user = assert' (builtins.elem fixtureUsername userNames) "src/nucleus/users/registry.nix must discover test-user from fixture src/users/";
 
   test_assembles_env_secrets_domain =
     let
@@ -35,15 +35,15 @@ let
     in
     assert'
       (mergedNames == fixtureNames && builtins.all (n: !(builtins.elem n defaultNames)) mergedNames)
-      "users-registry.nix must expose the per-user env-secrets domain with the user list replacing the default wholesale";
+      "src/nucleus/users/registry.nix must expose the per-user env-secrets domain with the user list replacing the default wholesale";
 
   test_excludes_default_dir = assert' (
     !(builtins.elem "default" userNames)
-  ) "users-registry.nix must not treat default/ as a user";
+  ) "src/nucleus/users/registry.nix must not treat default/ as a user";
 
   test_merges_default_and_user_profile = assert' (
     fixtureUser.isPrimary == true && fixtureUser.homeDirectory == "/Users/test-user"
-  ) "users-registry.nix must merge profile.json default + test-user overrides";
+  ) "src/nucleus/users/registry.nix must merge profile.json default + test-user overrides";
 
   test_resolves_cloud_drive_local_path_per_platform = assert' (
     let
@@ -54,49 +54,55 @@ let
     &&
       (googleDriveReplica usersWindows.${fixtureUsername}.cloudDrives.replicas).localPath
       == "clouds\\GoogleDriveReplica"
-  ) "users-registry.nix must resolve host-keyed cloud drive localPath values";
+  ) "src/nucleus/users/registry.nix must resolve host-keyed cloud drive localPath values";
 
-  test_resolves_replica_enable_per_platform = assert' (
-    (googleDriveReplica usersMacBook.${fixtureUsername}.cloudDrives.replicas).enable == false
-    && (googleDriveReplica usersWindows.${fixtureUsername}.cloudDrives.replicas).enable == false
-  ) "users-registry.nix must resolve replica enable flags from default cloud-drives policy";
+  test_resolves_replica_enable_per_platform =
+    assert'
+      (
+        (googleDriveReplica usersMacBook.${fixtureUsername}.cloudDrives.replicas).enable == false
+        && (googleDriveReplica usersWindows.${fixtureUsername}.cloudDrives.replicas).enable == false
+      )
+      "src/nucleus/users/registry.nix must resolve replica enable flags from default cloud-drives policy";
 
   test_resolves_replica_readwrite_per_platform = assert' (
     (icloudReplica usersMacBook.${fixtureUsername}.cloudDrives.replicas).readWrite == true
     && (icloudReplica usersWindows.${fixtureUsername}.cloudDrives.replicas).readWrite == false
-  ) "users-registry.nix must resolve host-keyed replica readWrite flags";
+  ) "src/nucleus/users/registry.nix must resolve host-keyed replica readWrite flags";
 
   test_assembles_vm_guest_domain = assert' (
     fixtureUser.vmGuest.usernameSecretKey == "vm_guest_username"
     && fixtureUser.vmGuest.passwordSecretKey == "vm_guest_password"
-  ) "users-registry.nix must assemble vmGuest from src/users/<username>/vm-guest.json";
+  ) "src/nucleus/users/registry.nix must assemble vmGuest from src/users/<username>/vm-guest.json";
 
   test_assembles_windows_dsc_config_files = assert' (
     builtins.elem "env.dsc.yml" usersWindows.${fixtureUsername}.dscConfigFiles
     && builtins.elem "wallpaper.dsc.yml" usersWindows.${fixtureUsername}.dscConfigFiles
-  ) "users-registry.nix must expose dscConfigFiles from windows.json on Windows";
+  ) "src/nucleus/users/registry.nix must expose dscConfigFiles from windows.json on Windows";
 
   test_password_store_path_available = assert' (
     usersNixOS.${fixtureUsername}.passwordStore.path == "~/fixture/passwords"
-  ) "users-registry.nix must merge password-store.json for env-secrets consumers";
+  ) "src/nucleus/users/registry.nix must merge password-store.json for env-secrets consumers";
 
   # Wholesale-array replacement: a user override of an array field must REPLACE
   # the default list entirely (lib.recursiveUpdate semantics), not union with it.
-  test_user_array_override_replaces_wholesale = assert' (
-    let
-      exclusions = fixtureUser.iCloudExclusions.excludedDirNames;
-    in
-    # The fixture overrides with 8 entries (a realistic subset).
-    # Default-only entries must be absent; proves no element-wise union occurred.
-    builtins.length exclusions == 8
-    && builtins.elem "node_modules" exclusions
-    && builtins.elem "target" exclusions
-    && builtins.elem ".venv" exclusions
-    && builtins.elem ".hypothesis" exclusions
-    && builtins.elem "__pycache__" exclusions
-    # dist is in the default but NOT in the fixture: proves wholesale replacement.
-    && !(builtins.elem "dist" exclusions)
-  ) "users-registry.nix must replace default array wholesale (not union) on user override";
+  test_user_array_override_replaces_wholesale =
+    assert'
+      (
+        let
+          exclusions = fixtureUser.iCloudExclusions.excludedDirNames;
+        in
+        # The fixture overrides with 8 entries (a realistic subset).
+        # Default-only entries must be absent; proves no element-wise union occurred.
+        builtins.length exclusions == 8
+        && builtins.elem "node_modules" exclusions
+        && builtins.elem "target" exclusions
+        && builtins.elem ".venv" exclusions
+        && builtins.elem ".hypothesis" exclusions
+        && builtins.elem "__pycache__" exclusions
+        # dist is in the default but NOT in the fixture: proves wholesale replacement.
+        && !(builtins.elem "dist" exclusions)
+      )
+      "src/nucleus/users/registry.nix must replace default array wholesale (not union) on user override";
 
   allTests = [
     test_discovers_fixture_user

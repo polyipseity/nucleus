@@ -22,7 +22,7 @@ let
   managedGpgKeysManifest = "${nucleusUserRoot}/managed-gpg-keys";
   managedSshKeyPathsManifest = "${nucleusUserRoot}/managed-ssh-key-paths";
   managedSshKeysManifest = "${nucleusUserRoot}/managed-ssh-keys";
-  userSecretFilePath = ../secrets/users + "/${currentUsername}.yml";
+  userSecretFilePath = ../../secrets/users + "/${currentUsername}.yml";
   hasUserSecretFile = builtins.pathExists userSecretFilePath;
 
   # Spelled once for sops.age.keyFile and the activation call; the shell readers
@@ -92,13 +92,13 @@ in
   # then the machine host key (warning-only).
   home.activation.verifySecretDecryption =
     let
-      overlayLib = import ./lib/users-overlay.nix { inherit lib; };
-      wallpaperPaths = import ./lib/wallpaper-paths.nix {
+      overlayLib = import ../users/overlay.nix { inherit lib; };
+      wallpaperPaths = import ../../modules/lib/wallpaper-paths.nix {
         inherit lib;
-        repoRoot = ../../.;
+        repoRoot = ../../../.;
         overlayLib = overlayLib;
       };
-      usersRoot = ../../. + "/src/users";
+      usersRoot = ../../../. + "/src/users";
       managedUserNames = lib.filter (name: name != "default") (
         builtins.attrNames (lib.filterAttrs (_: type: type == "directory") (builtins.readDir usersRoot))
       );

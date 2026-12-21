@@ -7,7 +7,7 @@
 # so we can parse them at eval time.
 { pkgs, username, ... }:
 let
-  sopsUtils = import ../lib/sops-utils.nix;
+  sopsUtils = import ../config/sops-utils.nix;
   inherit (sopsUtils) parseSopsKeys missingSopsKeys;
 
   secrets = builtins.fromJSON (builtins.readFile ./env-secrets.json);

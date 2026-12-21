@@ -15,7 +15,7 @@
 }:
 let
   vmsData = builtins.fromJSON (builtins.readFile ../../modules/vms/VMs.json);
-  size = import ../../modules/lib/size.nix;
+  size = import ../../nucleus/config/size.nix;
   nucleusHost = "NixOS";
   enabledVms = builtins.filter (vm: vm.enabled && builtins.elem nucleusHost vm.hosts) vmsData.VMs;
 

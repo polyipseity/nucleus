@@ -7,7 +7,7 @@ let
   repoRoot = ../..;
   read = path: builtins.readFile (repoRoot + "/${path}");
 
-  sopsUtils = read "src/modules/lib/sops-utils.nix";
+  sopsUtils = read "src/nucleus/config/sops-utils.nix";
   agents = read "src/modules/agents.nix";
   shell = read "src/modules/shell/default.nix";
   profile = read "src/scripts/shell/profile.ps1.in";

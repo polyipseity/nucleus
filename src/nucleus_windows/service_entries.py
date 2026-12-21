@@ -200,7 +200,7 @@ def litellm_main(argv: Sequence[str]) -> int:
         _PROGRAM_DATA,
         enabled=_flag(parsed["--enabled"]),
         secrets_dir=Path(parsed["--secrets-dir"]),
-        secrets_file=repo_root / "src" / "modules" / "env" / "env-secrets.json",
+        secrets_file=repo_root / "src" / "nucleus" / "environment" / "env-secrets.json",
         decrypt=_chain(parsed, repo_root),
     )
     return 0

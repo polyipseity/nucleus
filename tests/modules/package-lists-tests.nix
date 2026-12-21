@@ -125,11 +125,11 @@ let
   spIsValid = hasCursor && hasSuperpowers && spSourceIsUri && spRevIsHex && spHashIsSri;
 
   # --- Windows DSC overlap parity (from winget-overlap-parity-tests.nix) ---
-  # Evaluate core.nix for one host to get the resolved package set.
+  # Evaluate core/default.nix for one host to get the resolved package set.
   # `environment.systemPackages` is stubbed so the shared set (sharedPackages in
-  # core.nix) is observable without a full host configuration.
+  # core/default.nix) is observable without a full host configuration.
   # WHY no `options` entry in specialArgs: specialArgs win over the module
-  # system's own module arguments, so passing `options = { }` replaces core.nix's
+  # system's own module arguments, so passing `options = { }` replaces core/default.nix's
   # options tree and silently makes its `options ? environment` guard false,
   # environment.systemPackages then stays at this stub's empty default and the
   # shared package set is unobservable.
@@ -140,7 +140,7 @@ let
     lib.evalModules {
       prefix = [ ];
       modules = [
-        ../../src/modules/core.nix
+        ../../src/nucleus/core/default.nix
         { nucleus.packages.selection.backend = "policy"; }
         {
           options.assertions = lib.mkOption {

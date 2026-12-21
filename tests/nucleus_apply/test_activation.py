@@ -938,7 +938,7 @@ def test_nixos_activation_nix_trampolines() -> None:
 
 def test_nucleus_roots_generator_helpers_are_gone() -> None:
     """The Nix snippet generators deleted with their last caller stay gone."""
-    text = (_REPO_ROOT / "src" / "modules" / "lib" / "nucleus-roots.nix").read_text(
+    text = (_REPO_ROOT / "src" / "nucleus" / "config" / "nucleus-roots.nix").read_text(
         encoding="utf-8"
     )
     assert "mkNucleusRootSymlinks" not in text

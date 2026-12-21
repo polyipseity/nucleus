@@ -12,12 +12,12 @@
 }:
 let
   effectiveUsername = if managedUsername != null then managedUsername else config.home.username;
-  overlay = (import ./lib/users-overlay.nix { inherit lib; }).mkUserOverlay {
+  overlay = (import ../nucleus/users/overlay.nix { inherit lib; }).mkUserOverlay {
     inherit effectiveUsername repoRoot;
   };
 
-  managedPaths = import ./lib/managed-paths.nix { inherit pkgs; };
-  envVars = import ./lib/env-secrets.nix {
+  managedPaths = import ../nucleus/config/managed-paths.nix { inherit pkgs; };
+  envVars = import ../nucleus/config/env-secrets.nix {
     inherit
       config
       pkgs

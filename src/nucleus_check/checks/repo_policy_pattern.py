@@ -157,7 +157,7 @@ _MACOS_PREFIXES = ("src/platforms/macOS/", "src/hosts/MacBook/")
 _MACOS_PREFIXED = re.compile(r":macos[A-Z]")
 
 """The canonical registry that makes a macOS-only name cross-platform."""
-_ACTIVATION_DAG = "src/modules/lib/activation-dag.nix"
+_ACTIVATION_DAG = "src/nucleus/config/activation-dag.nix"
 
 """The activation names declared in the DAG registry."""
 _ACTIVATION_DAG_NAME = re.compile(r'"([a-zA-Z0-9_-]+)"')

@@ -21,8 +21,8 @@
 let
   # Cached imports for all env-var-related callsites below.
   # managed-paths.nix for PATH components; env/env-secrets.json for catalog/resolution.
-  managedPaths = import ../../../modules/lib/managed-paths.nix { inherit pkgs; };
-  envVars = import ../../../modules/lib/env-secrets.nix {
+  managedPaths = import ../../../nucleus/config/managed-paths.nix { inherit pkgs; };
+  envVars = import ../../../nucleus/config/env-secrets.nix {
     inherit
       config
       pkgs
@@ -388,7 +388,7 @@ in
 
   # Shell sessionVariables never cross into the GUI launchd domain, so
   # launchctl setenv runs here at login for the GUI apps that need it. The var
-  # list comes from macBookAllVars in src/modules/lib/env-secrets.nix; all
+  # list comes from macBookAllVars in src/nucleus/config/env-secrets.nix; all
   # MacBook values are safe because the GUI domain is per-user.
   launchd.agents."gui-env" = {
     enable = true;

@@ -1,4 +1,4 @@
-# tests/modules/env-secrets-tests.nix: env/env-secrets.json invariants.
+# tests/modules/env-secrets-tests.nix: environment/env-secrets.json invariants.
 #
 # Validates the secrets structure, consumer scoping, sopsSource split,
 # name patterns, env var derivation, uniqueness, and schema compliance.
@@ -8,7 +8,7 @@
 # consumed by env-secrets-sops.nix (NixOS/darwin) and ai.nix (secretArgs).
 
 let
-  secretsPath = ../../src/modules/env/env-secrets.json;
+  secretsPath = ../../src/nucleus/environment/env-secrets.json;
   secrets = builtins.fromJSON (builtins.readFile secretsPath);
   inherit (import ../lib.nix) assert';
 
