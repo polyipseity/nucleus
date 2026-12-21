@@ -6,8 +6,8 @@
 # bootstrap.sh can source it on stock macOS bash.
 #
 # Usage:
-#   # shellcheck source=../src/scripts/lib/bash-guard.sh
-#   . "$SCRIPT_DIR/../src/scripts/lib/bash-guard.sh"
+#   # shellcheck source=../src/nucleus_utils/shell/bash-guard.sh
+#   . "$SCRIPT_DIR/../src/nucleus_utils/shell/bash-guard.sh"
 #   bash_guard_require 5 1 check
 
 bash_guard_require() {

@@ -117,7 +117,6 @@ def test_send_notification_runs_in_process(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """The verb runs in-process, so no script under the script root is consulted."""
-    monkeypatch.setattr(harness, "_SCRIPT_ROOT", tmp_path)
     point_home(monkeypatch, tmp_path)
 
     assert _invoke("harness", "send-notification", "pi", "done", "--json") == 0
@@ -130,22 +129,23 @@ def test_send_notification_runs_in_process(
     assert document["status"] == "dropped"
 
 
-def test_merge_models_routes_to_the_agent_script(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+def test_merge_models_runs_in_process(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """``merge-models`` runs the shipped agent script and forwards its status."""
-    monkeypatch.setattr(harness, "_SCRIPT_ROOT", tmp_path)
-    script = tmp_path / "scripts" / "agents" / "merge-harness-models.py"
-    script.parent.mkdir(parents=True)
-    script.write_text(
-        "import sys\nprint('merged:' + ' '.join(sys.argv[1:]))\nraise SystemExit(4)\n",
-        encoding="utf-8",
-    )
+    """``merge-models`` calls the merge module directly and forwards its status."""
+    seen: list[tuple[str, ...]] = []
+
+    def fake_main(argv: tuple[str, ...]) -> int:
+        """Record the forwarded argv and answer a failure status."""
+        seen.append(argv)
+        return 4
+
+    monkeypatch.setattr(harness.merge_harness_models, "main", fake_main)
 
     assert _invoke("harness", "merge-models", "--check") == 4
 
-    # WHY splitlines: the child's text-mode output ends with this host's newline.
-    assert capsys.readouterr().out.splitlines() == ["merged:--check"]
+    assert seen == [("--check",)]
+    assert capsys.readouterr() == ("", "")
 
 
 def test_check_deletion_forwards_the_shipped_filter_and_its_status(
@@ -171,7 +171,7 @@ def test_check_deletion_forwards_the_shipped_filter_and_its_status(
     assert _invoke("harness", "check-deletion", "--hook") == 5
 
     filter_script = (
-        _REPO_ROOT / "src" / "scripts" / "notify" / "filters" / "safe-delete.ts"
+        _REPO_ROOT / "src" / "nucleus_utils" / "harness" / "filters" / "safe-delete.ts"
     )
     assert argv_log.read_text(encoding="utf-8").splitlines() == [
         str(filter_script),
@@ -180,18 +180,17 @@ def test_check_deletion_forwards_the_shipped_filter_and_its_status(
     assert capsys.readouterr().out == "filter-output\n"
 
 
-def test_the_shipped_filter_is_reachable_from_the_script_root() -> None:
-    """The bundled tree keeps ``scripts/`` beside the Python package it serves.
+def test_the_shipped_filter_is_reachable_from_the_package() -> None:
+    """The filter lives inside the bundled ``nucleus_utils`` package.
 
-    The store app links ``$out/src`` to the script tree, which copies both
-    ``scripts/`` and the Python packages into it, so climbing two parents from
-    this module must land on the root the filter resolves through. A source path
-    that climbed one level further would find no ``scripts/`` in the bundle.
+    The store app links ``$out/src`` to the script tree, which copies the Python
+    packages into it, so the filter module resolves from its own package in the
+    checkout and the bundle alike.
     """
-    assert harness._SCRIPT_ROOT == _REPO_ROOT / "src"
-    assert (
-        harness._SCRIPT_ROOT / "scripts" / "notify" / "filters" / "safe-delete.ts"
-    ).is_file()
+    assert harness._FILTER == (
+        _REPO_ROOT / "src" / "nucleus_utils" / "harness" / "filters" / "safe-delete.ts"
+    )
+    assert harness._FILTER.is_file()
 
 
 def test_a_non_numeric_approval_timeout_is_a_typed_resolver_error(

@@ -1,4 +1,4 @@
-"""Behavior of ``merge-harness-models.py`` across JSON, JSONC, YAML, and TOML.
+"""Behavior of ``nucleus.core.merge_harness_models`` across JSON, JSONC, YAML, and TOML.
 
 Each format preserves unrelated content, replaces or inserts only the declared
 slot, is idempotent, reports drift in ``--check`` mode, refuses to overwrite a
@@ -16,13 +16,14 @@ from typing import cast
 
 import yaml
 
+from nucleus.core import merge_harness_models
 from tests.scripts_support import REPO_ROOT, project_python
 
 """Public API of this test module (empty)."""
 __all__ = ()
 
-"""The merge script under test."""
-_MERGE_PY = REPO_ROOT / "src/scripts/agents/merge-harness-models.py"
+"""The merge module under test, as ``python -m`` spells it."""
+_MODULE = "nucleus.core.merge_harness_models"
 
 """The loopback LiteLLM endpoint used in payload fixtures."""
 _URL = "http://127.0.0.1:4000/v1"
@@ -47,10 +48,11 @@ def _lines(*lines: str) -> str:
 def _run_merge(
     registry: Path, home: Path, *args: str
 ) -> subprocess.CompletedProcess[str]:
-    """Run the merge script for one registry and home."""
+    """Run the merge module for one registry and home."""
     return project_python(
         (
-            str(_MERGE_PY),
+            "-m",
+            _MODULE,
             "--registry",
             str(registry),
             "--home",
@@ -60,6 +62,18 @@ def _run_merge(
             *args,
         )
     )
+
+
+def test_the_merge_module_is_importable_and_exposes_the_callable_api() -> None:
+    """The module lives in nucleus.core and exports the public merge surface."""
+    assert Path(merge_harness_models.__file__).resolve() == (
+        REPO_ROOT / "src" / "nucleus" / "core" / "merge_harness_models.py"
+    )
+    assert isinstance(merge_harness_models.__all__, tuple)
+    assert issubclass(merge_harness_models.MergeError, ValueError)
+    assert merge_harness_models.HarnessEntry.__name__ == "HarnessEntry"
+    assert callable(merge_harness_models.main)
+    assert callable(merge_harness_models.merge)
 
 
 def _fixture(

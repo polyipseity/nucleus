@@ -6,14 +6,19 @@ from pathlib import Path
 
 import pytest
 
+from nucleus_check import instruction_byte_cap
+
 """Public API of this test module (empty)."""
 __all__ = ()
 
 """The repository root, from this test's location."""
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 
-"""The shared validator the check step runs."""
-_VALIDATOR = _REPO_ROOT / "src" / "scripts" / "lib" / "instruction-byte-cap.py"
+"""The shared validator module the check step runs, as ``python -m`` spells it."""
+_MODULE = "nucleus_check.instruction_byte_cap"
+
+"""The expected module file for the importability guard."""
+_MODULE_FILE = _REPO_ROOT / "src" / "nucleus_check" / "instruction_byte_cap.py"
 
 """The hard limit the validator enforces."""
 _LIMIT = 100_000
@@ -31,11 +36,22 @@ def _write(path: Path, data: bytes) -> None:
 def _validate(root: Path) -> subprocess.CompletedProcess[str]:
     """Run the validator against ``root`` and capture its output."""
     return subprocess.run(
-        (sys.executable, str(_VALIDATOR), str(root)),
+        (sys.executable, "-m", _MODULE, str(root)),
+        cwd=_REPO_ROOT,
         capture_output=True,
         text=True,
         check=False,
     )
+
+
+def test_the_validator_module_is_importable_and_exposes_check() -> None:
+    """The module lives in nucleus_check and exports the callable check API."""
+    assert Path(instruction_byte_cap.__file__).resolve() == _MODULE_FILE
+    assert isinstance(instruction_byte_cap.__all__, tuple)
+    assert instruction_byte_cap.LIMIT == _LIMIT
+    assert instruction_byte_cap.SOFT_TARGET == _SOFT_TARGET
+    assert callable(instruction_byte_cap.check)
+    assert callable(instruction_byte_cap.main)
 
 
 def test_exactly_the_hard_limit_passes(tmp_path: Path) -> None:

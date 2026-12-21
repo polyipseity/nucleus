@@ -1,4 +1,4 @@
--- Managed by Home Manager (nucleus): generated from src/scripts/configs/neovim-init.lua
+-- Managed by Home Manager (nucleus): generated from src/nucleus_utils/configs/neovim/init.lua
 -- Neovim supports native Lua config in init.lua (or Vimscript init.vim).
 -- Keep init.lua as the canonical managed format here.
 

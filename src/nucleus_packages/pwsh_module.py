@@ -116,7 +116,7 @@ $args | Select-Object -Skip 1 | ForEach-Object {
   if ($shadowing.Count -gt 0) {
     # WHY the guard and its throw share a line: the activation tool check reads
     #   these files line by line, and a line-leading throw reads to it as a bare
-    #   external command. No other script under src/scripts carries one.
+    #   external command. No other guarded script carries one.
     if (-not $privilegeCommand) { $failure = 'install-pwsh-module: ' + $moduleName + ' ' + $requiredVersion + ' cannot be converged: ' + ((@($shadowing | ForEach-Object { '' + $_.Version + ' at ' + $_.ModuleBase })) -join '; ') + ' is stale or can shadow the pin and no privilege command was supplied to remove it'; throw $failure }
     Write-Host ('install-pwsh-module: removing ' + $shadowing.Count + ' stale or shadowing ' + $moduleName + ' version(s) as ' + $privilegeCommand + '...') -ForegroundColor Yellow
     $shadowTargets = @($shadowing | ForEach-Object { '' + $_.Version + '|' + $_.ModuleBase } | Select-Object -Unique)

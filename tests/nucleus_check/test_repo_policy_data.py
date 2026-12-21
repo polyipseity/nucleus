@@ -17,6 +17,7 @@ import pytest
 from nucleus.core import process
 from nucleus.core.process import Completed
 from nucleus.core.steps import Mode
+from nucleus_check import instruction_byte_cap
 from nucleus_check.checks import registered, repo_policy_data
 from nucleus_check.policy import Tree, TreeError
 from nucleus_utils import cli as symlinks_cli
@@ -88,9 +89,8 @@ def _stub_children(
     monkeypatch: pytest.MonkeyPatch,
     *,
     tracked: tuple[str, ...] = (),
-    cap: Completed | None = None,
 ) -> list[tuple[str, ...]]:
-    """Answer git and the byte-cap child from the fixture, recording every argv.
+    """Answer git from the fixture, recording every argv.
 
     ``rev-parse`` reports the root as outside a work tree, which is the deny
     list's contract for a plain directory, so a walked list is not filtered.
@@ -108,8 +108,6 @@ def _stub_children(
             return completed(stdout="".join(f"{path}\n" for path in tracked))
         if "rev-parse" in recorded:
             return completed(stdout="false\n")
-        if any(str(part).endswith("instruction-byte-cap.py") for part in recorded):
-            return cap if cap is not None else completed()
         raise AssertionError(f"unexpected child: {recorded}")
 
     monkeypatch.setattr(process, "run", fake_run)
@@ -456,8 +454,13 @@ def test_the_byte_cap_echoes_the_validator_line(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """A passing validator's own line is the step's message."""
-    _stub_children(
-        monkeypatch, cap=completed(stdout="instruction byte cap: 81523/100000 bytes\n")
+    _stub_children(monkeypatch)
+    monkeypatch.setattr(
+        instruction_byte_cap,
+        "check",
+        lambda _root: instruction_byte_cap.CapResult(
+            True, "instruction byte cap: 81523/100000 bytes"
+        ),
     )
     context = make_context(tmp_path, number=13)
 
@@ -474,12 +477,13 @@ def test_the_byte_cap_reports_each_validator_line_then_its_summary(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """A failing validator's lines become errors, followed by the step's summary."""
-    _stub_children(
-        monkeypatch,
-        cap=completed(
-            returncode=1,
-            stdout="instruction byte cap: 100001 bytes exceeds 100000 bytes\n",
+    """A failing validator's line becomes an error, followed by the step's summary."""
+    _stub_children(monkeypatch)
+    monkeypatch.setattr(
+        instruction_byte_cap,
+        "check",
+        lambda _root: instruction_byte_cap.CapResult(
+            False, "instruction byte cap: 100001 bytes exceeds 100000 bytes"
         ),
     )
     context = make_context(tmp_path, number=13)
@@ -734,22 +738,22 @@ def test_the_whole_tree_heredoc_list_keeps_the_walkers_absolute_paths(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """The whole-tree walk resolves from the checkout root, so its paths are absolute."""
-    _write(tmp_path, "src/scripts/probe.sh", _heredoc("<<EOF", 31, "EOF"))
+    _write(tmp_path, "src/nucleus_utils/shell/probe.sh", _heredoc("<<EOF", 31, "EOF"))
     _stub_children(monkeypatch)
     context = make_context(tmp_path, number=13)
 
     files = repo_policy_data._shell_scripts(context, _tree(tmp_path), ())
 
-    assert files == (f"{tmp_path}/src/scripts/probe.sh",)
+    assert files == (f"{tmp_path}/src/nucleus_utils/shell/probe.sh",)
 
 
-def test_the_shell_script_list_scans_every_script_under_src_scripts(
+def test_the_shell_script_list_scans_every_script_under_the_shell_package(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """Both runs read every shell script under ``src/scripts``, whatever its name."""
-    leaf = "src/scripts/11-repo-policy-grep.sh"
+    """Both runs read every shell script under ``src/nucleus_utils/shell``, whatever its name."""
+    leaf = "src/nucleus_utils/shell/11-repo-policy-grep.sh"
     _write(tmp_path, leaf, ":\n")
-    _write(tmp_path, "src/scripts/probe.sh", ":\n")
+    _write(tmp_path, "src/nucleus_utils/shell/probe.sh", ":\n")
     _stub_children(monkeypatch)
     tree = _tree(tmp_path)
 
@@ -762,7 +766,7 @@ def test_the_shell_script_list_scans_every_script_under_src_scripts(
 
     assert scoped == (leaf,)
     assert sorted(walked) == sorted(
-        (f"{tmp_path}/{leaf}", f"{tmp_path}/src/scripts/probe.sh")
+        (f"{tmp_path}/{leaf}", f"{tmp_path}/src/nucleus_utils/shell/probe.sh")
     )
 
 
@@ -1316,9 +1320,13 @@ def test_the_step_passes_a_clean_tree_in_the_declared_order(
 ) -> None:
     """A clean tree runs all eight rules and prints the step's full output."""
     _clean_tree(tmp_path)
-    _stub_children(
-        monkeypatch,
-        cap=completed(stdout="instruction byte cap: 81523/100000 bytes\n"),
+    _stub_children(monkeypatch)
+    monkeypatch.setattr(
+        instruction_byte_cap,
+        "check",
+        lambda _root: instruction_byte_cap.CapResult(
+            True, "instruction byte cap: 81523/100000 bytes"
+        ),
     )
     monkeypatch.setattr(repo_policy_data, "_user_root", lambda: tmp_path / "user-root")
     context = make_context(tmp_path, number=13)

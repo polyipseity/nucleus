@@ -50,7 +50,7 @@ _ZSH_FILE = "_nucleus"
 _GENERATOR = "nucleus_check.completions.generate"
 
 """The PowerShell profile carrying the generated flag inventory and completers."""
-_PROFILE = Path("src/scripts/shell/profile.ps1.in")
+_PROFILE = Path("src/nucleus_utils/shell/profile.ps1.in")
 
 """The shared build-and-compare result step 03 also writes."""
 _MANIFEST_RESULT = "nucleus-apps-manifest.result"
@@ -343,7 +343,7 @@ def _inventories(context: StepContext, commands: tuple[str, ...]) -> bool:
         report.print_step_error(
             context,
             "expected exactly one pwsh completer entry for nucleus in "
-            f"src/scripts/shell/profile.ps1.in, found {count}",
+            f"src/nucleus_utils/shell/profile.ps1.in, found {count}",
         )
         return False
     for command in commands:
@@ -356,7 +356,7 @@ def _inventories(context: StepContext, commands: tuple[str, ...]) -> bool:
             report.print_step_error(
                 context,
                 f"missing pwsh flag inventory $nucleus{pascal}Flags for "
-                f"nucleus {command} in src/scripts/shell/profile.ps1.in",
+                f"nucleus {command} in src/nucleus_utils/shell/profile.ps1.in",
             )
             return False
     # Every referenced flag inventory must be defined: the generated region is

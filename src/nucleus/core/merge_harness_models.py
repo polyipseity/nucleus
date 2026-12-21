@@ -1,11 +1,10 @@
-#!/usr/bin/env python
 """Merge LiteLLM model slots into harness config files.
 
 The tool is registry-driven: src/modules/configs/harness-models.json describes
 each harness, the target config path, the owned slot, and the repo-relative
 payload file that holds the desired slot value.
 
-Contract (plan B2):
+Contract:
 - Only the owned slot's value is replaced. Everything outside it is
   byte-identical, including comments, key order, and trailing newlines.
 - JSON/JSONC: replace the key's value span; JSONC comments outside the value
@@ -33,17 +32,13 @@ import argparse
 import json
 import re
 import sys
+import tomllib
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
 
-try:
-    import yaml
-except Exception as exc:  # pragma: no cover - runtime env dependency
-    print(f"merge-harness-models: cannot import yaml: {exc}", file=sys.stderr)
-    raise SystemExit(2) from exc
-
-import tomllib
+import yaml
 
 """Public API of this module."""
 __all__ = (
@@ -51,6 +46,7 @@ __all__ = (
     "HarnessEntry",
     "MergeError",
     "main",
+    "merge",
     "parse_args",
 )
 
@@ -71,12 +67,12 @@ class HarnessEntry:
 
 
 def _repo_root() -> Path:
-    """Return the repository root from this script's location."""
+    """Return the repository root from this module's location."""
     return Path(__file__).resolve().parents[3]
 
 
 def _default_registry() -> Path:
-    # check-suppress:config-method: method 4 (runtime direct read) -- registry is data read by merge-harness-models.py at runtime.
+    # check-suppress:config-method: method 4 (runtime direct read) -- registry is data read by nucleus.core.merge_harness_models at runtime.
     """Return the default harness model registry path."""
     return _repo_root() / "src/modules/configs/harness-models.json"
 
@@ -1303,7 +1299,7 @@ def _target_paths(
     # Host map. Without --host, --check seeds every host into one temporary
     # home so each host-split slot is verified.
     selected = [host] if host is not None else sorted(entry.path.keys())
-    items = []
+    items: list[tuple[str, Path]] = []
     for host_key in selected:
         if host_key not in entry.path:
             raise MergeError(f"{entry.harness}: no config path for host {host_key}")
@@ -1336,7 +1332,7 @@ def _payload_for_target(entry: HarnessEntry, repo_root: Path, target_label: str)
             ):
                 payload = payload[host]
         # For VS Code host-split files the expected value is the LiteLLM entry
-        # inside the host chatLanguageModels file (plan B3).
+        # inside the host chatLanguageModels file.
         if entry.harness == "vscode" and _slot_kind(entry.slot) == "named-array-item":
             if isinstance(payload, list):
                 mk = entry.slot.get("matchKey")
@@ -1432,7 +1428,7 @@ def _process_entry(
     return changed, errors
 
 
-def parse_args(argv: list[str]) -> argparse.Namespace:
+def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     """Parse command-line arguments for the harness model merger."""
     parser = argparse.ArgumentParser(
         description="Merge LiteLLM model slots into harness config files."
@@ -1480,8 +1476,8 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
-def main(argv: list[str]) -> int:
-    """Run the harness model merge or check and return the exit code."""
+def merge(argv: Sequence[str]) -> int:
+    """Run the harness model merge or check for ``argv`` and return the exit code."""
     args = parse_args(argv)
     repo_root = args.repo_root.resolve() if args.repo_root else _repo_root()
     registry_path = args.registry.resolve() if args.registry else _default_registry()
@@ -1535,5 +1531,10 @@ def main(argv: list[str]) -> int:
     return 0
 
 
+def main(argv: Sequence[str] | None = None) -> int:
+    """Run the harness model merge or check command and return the exit code."""
+    return merge(tuple(sys.argv[1:] if argv is None else argv))
+
+
 if __name__ == "__main__":
-    raise SystemExit(main(sys.argv[1:]))
+    raise SystemExit(main())

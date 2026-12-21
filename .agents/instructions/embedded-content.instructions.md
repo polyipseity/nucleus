@@ -1,7 +1,7 @@
 ---
 description: "Use when embedding or extracting file content in Nix, shell, or PowerShell scripts."
 name: "Embedded Content Policy"
-applyTo: "src/**/*.nix, src/**/*.ps1, src/**/*.sh, src/nucleus_windows/host/**/*.yml, src/scripts/**, src/nucleus_vm/**, scripts/**"
+applyTo: "src/**/*.nix, src/**/*.ps1, src/**/*.sh, src/nucleus_windows/host/**/*.yml, src/nucleus_utils/**, src/nucleus_vm/**, scripts/**"
 ---
 
 # Embedded content policy

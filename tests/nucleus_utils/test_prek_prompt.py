@@ -18,7 +18,7 @@ from tests.scripts_support import REPO_ROOT, capture, require_tool
 __all__ = ()
 
 """The managed profile template containing the function under test."""
-_PROFILE = REPO_ROOT / "src/scripts/shell/profile.ps1.in"
+_PROFILE = REPO_ROOT / "src/nucleus_utils/shell/profile.ps1.in"
 
 
 def _ps_quote(value: str) -> str:

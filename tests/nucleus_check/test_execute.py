@@ -69,7 +69,7 @@ def _fixture(root: Path) -> None:
     _write(root, "vendor/three.json")
     _write(root, "src/data/notes.yml")
     _write(root, ".github/workflows/ci.yml")
-    _write(root, "src/scripts/one.sh")
+    _write(root, "src/nucleus_utils/shell/one.sh")
     _write(root, "vendor/run.sh")
 
 
@@ -88,7 +88,7 @@ def test_prepare_builds_the_four_lists(
         "./src/data/notes.yml",
     )
     assert files.cached_json_paths == ("src/data/one.json",)
-    assert files.cached_shell_paths == ("./src/scripts/one.sh",)
+    assert files.cached_shell_paths == ("./src/nucleus_utils/shell/one.sh",)
     assert files.wave.is_dir()
 
 
@@ -149,7 +149,7 @@ def test_prepare_lists_the_paths_git_would_not_ignore_and_drops_the_rest(
     _write(tmp_path, "src/tracked.nix")
     _write(tmp_path, "src/disk_only.nix")
     _write(tmp_path, "src/ignored.nix")
-    _write(tmp_path, "src/scripts/kept.sh")
+    _write(tmp_path, "src/nucleus_utils/shell/kept.sh")
     _git(
         monkeypatch,
         ignored=("./src/ignored.nix",),
@@ -159,7 +159,7 @@ def test_prepare_lists_the_paths_git_would_not_ignore_and_drops_the_rest(
     files = prepare(tmp_path, tmp_path)
 
     assert files.cached_nix_paths == ("./src/disk_only.nix", "./src/tracked.nix")
-    assert files.cached_shell_paths == ("./src/scripts/kept.sh",)
+    assert files.cached_shell_paths == ("./src/nucleus_utils/shell/kept.sh",)
 
 
 def test_prepare_prunes_only_the_top_level_vendor_directory(

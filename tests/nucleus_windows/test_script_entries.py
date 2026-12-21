@@ -274,7 +274,7 @@ def test_heartbeat_passes_the_port_and_config_through_the_handover(
     argv = children[0].argv
     assert argv[1:5] == ("-NoLogo", "-ExecutionPolicy", "Bypass", "-Command")
     command = argv[5]
-    handover = tmp_path / "src" / "scripts" / "lib" / "python-handover.ps1"
+    handover = tmp_path / "src" / "nucleus_utils" / "shell" / "python-handover.ps1"
     assert f". '{handover}'" in command
     assert (
         "Invoke-NucleusPythonHandover -Command 'svc' -Module 'nucleus_svc'" in command

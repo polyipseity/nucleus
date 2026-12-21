@@ -1,4 +1,4 @@
-"""Unit tests for Invoke-SafeDelete in ``src/scripts/shell/profile.ps1.in``.
+"""Unit tests for Invoke-SafeDelete in ``src/nucleus_utils/shell/profile.ps1.in``.
 
 Focus: argument shaping. On POSIX the function delegates to safe-rm; on Windows
 it falls back to ``$script:OriginalRemoveItem`` for non-filesystem targets.
@@ -15,7 +15,7 @@ from tests.scripts_support import REPO_ROOT, capture, require_tool
 __all__ = ()
 
 """The shared PowerShell profile template holding Invoke-SafeDelete."""
-_PROFILE = REPO_ROOT / "src/scripts/shell/profile.ps1.in"
+_PROFILE = REPO_ROOT / "src/nucleus_utils/shell/profile.ps1.in"
 
 """The PowerShell probe harness with placeholders for the template and missing paths."""
 _HARNESS = r"""

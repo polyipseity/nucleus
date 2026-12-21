@@ -23,7 +23,7 @@ def test_the_task_argument_hands_over_to_the_svc_daemon(tmp_path: pathlib.Path) 
     # WHY: the task stores one command string, so its paths carry the host's own
     # separator and the expectation joins them the same way instead of spelling
     # a POSIX path the Windows action would never hold.
-    handover = tmp_path / "src" / "scripts" / "lib" / "python-handover.ps1"
+    handover = tmp_path / "src" / "nucleus_utils" / "shell" / "python-handover.ps1"
     assert f". '{handover}'" in argument
     assert "Invoke-NucleusPythonHandover -Command 'camilladsp-heartbeat'" in argument
     assert f"-RepoRoot '{tmp_path}'" in argument

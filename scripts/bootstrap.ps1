@@ -4,7 +4,7 @@
 
 # WHY: bootstrap.sh refuses a bash below its floor before installing anything,
 # so this PowerShell entry point checks the shell floor the same way.
-. (Join-Path $PSScriptRoot '..\src\scripts\lib\pwsh-guard.ps1')
+. (Join-Path $PSScriptRoot '..\src\nucleus_utils\shell\pwsh-guard.ps1')
 Assert-NucleusPowerShell -Minimum '7.0'
 
 $ErrorActionPreference = "Stop"

@@ -92,7 +92,6 @@ let
     );
   }) (wallpaperPaths.listUnencryptedWallpaperFiles currentUsername);
 
-  activationBundle = pkgs.callPackage ../nucleus/config/script-tree.nix { };
 in
 {
   assertions = [
@@ -118,6 +117,6 @@ in
         )
       }' \
       --plain '${builtins.toJSON plainWallpaperItems}' \
-      --converge "${activationBundle}/src/scripts/configs/converge-macos-wallpaper-store.py"
+      --converge nucleus_macos.wallpaper_store
   '';
 }

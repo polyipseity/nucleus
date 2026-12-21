@@ -52,7 +52,7 @@ _CONFIG_PASS = Path("AppData", "Local", "nucleus", "secrets", "rclone-config-pas
 _TASK_PATH = "\\NucleusCloudMount\\"
 
 """The handover helper each generated wrapper dot-sources."""
-_RUNNER = Path("src", "scripts", "lib", "python-handover.ps1")
+_RUNNER = Path("src", "nucleus_utils", "shell", "python-handover.ps1")
 
 """The command the wrapper hands the mount to."""
 _COMMAND = "svc"

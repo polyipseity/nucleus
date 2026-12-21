@@ -1,7 +1,7 @@
 ---
 description: "Use when editing shell module configuration, zsh alias and function interaction, srt sandbox wrappers, or shell history rules."
 name: "Shell Conventions"
-applyTo: "src/modules/shell/**, src/scripts/shell/**"
+applyTo: "src/modules/shell/**, src/nucleus_utils/shell/**"
 ---
 
 # Shell conventions
@@ -23,4 +23,4 @@ srt parses its options anywhere on the line, including after the wrapped command
 | Space-prefixed commands | `setopt HIST_IGNORE_SPACE` | `-AddToHistoryHandler { ... }` | none |
 | Consecutive duplicates | `setopt HIST_IGNORE_DUPS` | `-HistoryNoDuplicates` | none |
 
-The zsh bring-up shim lives in `src/scripts/shell/init.zsh` and delegates policy to `src/nucleus_utils/shell_startup.py`; PowerShell lives in `src/scripts/shell/profile.ps1.in`. A new managed shell enables the equivalent.
+The zsh bring-up shim lives in `src/nucleus_utils/shell/init.zsh` and delegates policy to `src/nucleus_utils/shell_startup.py`; PowerShell lives in `src/nucleus_utils/shell/profile.ps1.in`. A new managed shell enables the equivalent.

@@ -76,7 +76,9 @@ let
   iCloudExcludedDirNames = _iCloudCfg.excludedDirNames;
   iCloudManagedRoots = _iCloudCfg.managedRoots;
 
-  activationBundle = pkgs.callPackage ../../nucleus/config/script-tree.nix { };
+  activationBundle = pkgs.callPackage ../../nucleus/config/script-tree.nix {
+    pythonModules = [ "nucleus_utils" ];
+  };
 
 in
 {
@@ -127,7 +129,7 @@ in
             mkdir() { command nucleus utils shell zsh-mkdir "$PWD" "$@"; }
           '')
         ]
-        (builtins.readFile ../../scripts/shell/init.zsh);
+        (builtins.readFile ../../nucleus_utils/shell/init.zsh);
   };
 
   # WHY ~/.zshenv: direnv saves and restores the PATH it sees at shell start, so
@@ -200,38 +202,38 @@ in
   # every deletion command name, delegates to safe-rm (kaelzhang) which moves to
   # the OS Trash. Interactive shells override with a blocking function in init.zsh.
   home.file.".local/bin/rm" = {
-    source = "${activationBundle}/src/scripts/safe-delete-shim.sh";
+    source = "${activationBundle}/src/nucleus_utils/shell/safe-delete-shim.sh";
     executable = true;
   };
   # The full union of deletion commands across all hosts (Windows-origin commands
   # included), so they are safe on POSIX too. The wrapper names no command itself,
   # so one file serves every name.
   home.file.".local/bin/del" = {
-    source = "${activationBundle}/src/scripts/safe-delete-shim.sh";
+    source = "${activationBundle}/src/nucleus_utils/shell/safe-delete-shim.sh";
     executable = true;
   };
   home.file.".local/bin/rd" = {
-    source = "${activationBundle}/src/scripts/safe-delete-shim.sh";
+    source = "${activationBundle}/src/nucleus_utils/shell/safe-delete-shim.sh";
     executable = true;
   };
   home.file.".local/bin/erase" = {
-    source = "${activationBundle}/src/scripts/safe-delete-shim.sh";
+    source = "${activationBundle}/src/nucleus_utils/shell/safe-delete-shim.sh";
     executable = true;
   };
   home.file.".local/bin/ri" = {
-    source = "${activationBundle}/src/scripts/safe-delete-shim.sh";
+    source = "${activationBundle}/src/nucleus_utils/shell/safe-delete-shim.sh";
     executable = true;
   };
   home.file.".local/bin/rmdir" = {
-    source = "${activationBundle}/src/scripts/safe-delete-shim.sh";
+    source = "${activationBundle}/src/nucleus_utils/shell/safe-delete-shim.sh";
     executable = true;
   };
   home.file.".local/bin/unlink" = {
-    source = "${activationBundle}/src/scripts/safe-delete-shim.sh";
+    source = "${activationBundle}/src/nucleus_utils/shell/safe-delete-shim.sh";
     executable = true;
   };
   home.file.".local/bin/shred" = {
-    source = "${activationBundle}/src/scripts/safe-delete-shim.sh";
+    source = "${activationBundle}/src/nucleus_utils/shell/safe-delete-shim.sh";
     executable = true;
   };
 

@@ -73,10 +73,6 @@ let
     else
       "${config.home.homeDirectory}/.local/share/nucleus/corpora/nltk";
 
-  # WHY: merge-harness-models.py imports PyYAML, which the bare python3 attr
-  # does not carry. The check pipeline already depends on the same package set.
-  harnessModelsPython = import ../nucleus/config/python-env.nix { inherit pkgs; };
-
 in
 {
   # WHY: OpenCode discovers global agents under ~/.config/opencode/agents and
@@ -281,7 +277,6 @@ in
             "${repoRoot}" \
             "${hostName}" \
             "${config.home.homeDirectory}" \
-            "${harnessModelsPython}/bin/python" \
             "${litellmMasterKeyPath}"
         '';
 

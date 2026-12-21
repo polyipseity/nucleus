@@ -1,7 +1,7 @@
 ---
 description: "Use when adding, renaming, or reviewing activation entries or scripts."
 name: "Activation Script Conventions"
-applyTo: "src/nucleus/**/*.nix, src/modules/**/*.nix, src/nucleus_*/**/*.nix, src/nucleus_*/host/**/services/*.nix, src/scripts/**/*.sh, src/modules/terminal-activations.nix, src/nucleus_windows/entry.py, src/nucleus_windows/system_misc.py"
+applyTo: "src/nucleus/**/*.nix, src/modules/**/*.nix, src/nucleus_*/**/*.nix, src/nucleus_*/host/**/services/*.nix, src/nucleus_utils/shell/**/*.sh, src/modules/terminal-activations.nix, src/nucleus_windows/entry.py, src/nucleus_windows/system_misc.py"
 ---
 
 # Activation scripts and naming
@@ -25,9 +25,9 @@ system.activationScripts.postActivation.text = lib.mkAfter ''
 
 ## Bundle architecture
 
-`src/nucleus/config/script-tree.nix` builds `nucleus-script-tree`, copying `src/scripts/` into `$out/src/scripts/` and each package named in `pythonModules` into `$out/src/<package>`. Only the caller's listed packages are copied; host and platform trees are compiled from the live checkout and are never bundled. `$out/src` is the `PYTHONPATH` root for a bundled Python module.
+`src/nucleus/config/script-tree.nix` builds `nucleus-script-tree`, copying each package named in `pythonModules` into `$out/src/<package>`. Only the caller's listed packages are copied; host and platform trees are compiled from the live checkout and are never bundled. `$out/src` is the `PYTHONPATH` root for a bundled Python module, and each package owns its shell, config, and harness payloads.
 
-Callers bind the tree with `pkgs.callPackage ../nucleus/config/script-tree.nix { pythonModules = [ "nucleus_macos" ]; }` (or `{ }` when only `src/scripts/` is needed), never a hardcoded store path. Activation calls the built command:
+Callers bind the tree with `pkgs.callPackage ../nucleus/config/script-tree.nix { pythonModules = [ "nucleus_macos" ]; }` (or `{ }` when the tree needs no package), never a hardcoded store path. Activation calls the built command:
 
 ```nix
 home.activation.someStep = lib.hm.dag.entryAfter [ "writeBoundary" ] ''

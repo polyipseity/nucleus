@@ -1,7 +1,7 @@
 ---
 description: "Use when adding, updating, or reviewing package installations across hosts (nixpkgs, WinGet, Scoop, cargo-binstall, bun). Enforces user-level-only for all tools and libraries, blocking system-wide installations, and documents shell-level enforcement for system-install-only build tools."
 name: "Package Installation Scope"
-applyTo: "src/**/*.nix, src/**/*.ps1, src/**/*.py, src/nucleus_windows/host/**/*.yml, scripts/**, src/scripts/**"
+applyTo: "src/**/*.nix, src/**/*.ps1, src/**/*.py, src/nucleus_windows/host/**/*.yml, scripts/**, src/nucleus_utils/shell/**"
 ---
 
 # Package installation scope

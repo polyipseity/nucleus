@@ -184,7 +184,7 @@ Verbs:
 
   check-deletion [--settings <json>] [--command <text>] [--hook]
               Evaluate deletion commands against the safe-delete policy.
-              Dispatches to src/scripts/notify/filters/safe-delete.ts.
+              Dispatches to src/nucleus_utils/harness/filters/safe-delete.ts.
     --settings <json>  Filter settings JSON.
     --command <text>   Command text to evaluate.
     --hook             Read hook payload on stdin and emit hook protocol output.
@@ -199,11 +199,11 @@ Verbs:
     --harness <id>     Only process this harness id (repeatable).
     --host <host>      Limit host-split config paths to this host key.
 
-  provision-models <repo-root> <host> <home> <python> [master-key-file]
+  provision-models <repo-root> <host> <home> [master-key-file]
               Create each harness's config directory, then merge the LiteLLM
               gateway model aliases into its config. Activation runs it once.
-              <python> is the interpreter the merge runs on; <master-key-file>
-              carries the LiteLLM master key the merged config refers to.
+              <master-key-file> carries the LiteLLM master key the merged config
+              refers to.
 """
 
 """F1 printer help: the shell-callable line verbs and their arguments."""
@@ -440,13 +440,13 @@ Verbs:
 """
 
 """Wallpaper gallery help: the one activation verb and its arguments."""
-WALLPAPER = """usage: nucleus utils wallpaper provision --pictures <dir> --sops-dir <dir> --desktoppr <binary> --items <json> --plain <json> --converge <path>
+WALLPAPER = """usage: nucleus utils wallpaper provision --pictures <dir> --sops-dir <dir> --desktoppr <binary> --items <json> --plain <json> --converge <module>
 
 Provision the managed wallpaper gallery for the current user.
 
 Verbs:
   provision --pictures <dir> --sops-dir <dir> --desktoppr <binary>
-            --items <json> --plain <json> --converge <path>
+            --items <json> --plain <json> --converge <module>
               Copy every decrypted secret named by <json> from <sops-dir> into
               <dir>, link the plain overlay images beside them, and remove the
               entries the overlay no longer names. Each item pairs a secretName
@@ -454,9 +454,9 @@ Verbs:
               fileName with the overlay sourcePath it links to.
 
               macOS then points desktoppr folder mode at <dir> and converges the
-              lock-screen store through <converge>; GNOME (when gsettings is on
-              PATH) writes wallpaper-gallery.xml and points both picture keys at
-              it. <desktoppr> is empty off macOS. The gallery is locked between
+              lock-screen store through the Python module named by <converge>;
+              GNOME (when gsettings is on PATH) writes wallpaper-gallery.xml and
+              points both picture keys at it. <desktoppr> is empty off macOS. The gallery is locked between
               runs, so anything that writes there outside activation is undone.
 
   -h|--help  Show usage.

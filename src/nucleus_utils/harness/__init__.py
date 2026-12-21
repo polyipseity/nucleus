@@ -1,7 +1,7 @@
 """The ``harness`` verb router: notification, approval, filter, and model verbs.
 
-Every hook verb and ``report-sandbox`` runs in process. The filter and model verbs
-hand off to the shipped ``bun`` and Python programs.
+Every hook verb, ``report-sandbox``, and ``merge-models`` run in process. The
+filter verb hands off to the shipped ``bun`` program.
 """
 
 import shutil
@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import harness_models, process, stream
+from nucleus.core import harness_models, merge_harness_models, process, stream
 from nucleus_utils import sandbox, usage
 from nucleus_utils.console import error
 from nucleus_utils.harness import (
@@ -22,14 +22,8 @@ from nucleus_utils.harness import (
 """Public API of this module."""
 __all__ = ("run",)
 
-"""The source root beneath the checkout and the Nix application tree.
-
-``nucleus_utils`` sits beside ``scripts``, so the notify and agent scripts
-resolve from a source checkout and from the store alike.
-"""
-# WHY parents[2]: the path is measured from the ``harness`` package, one level
-# below ``nucleus_utils``.
-_SCRIPT_ROOT = Path(__file__).resolve().parents[2]
+"""The shipped deletion filter beside this package."""
+_FILTER = Path(__file__).resolve().parent / "filters" / "safe-delete.ts"
 
 
 def run(args: tuple[str, ...]) -> int:
@@ -44,25 +38,13 @@ def run(args: tuple[str, ...]) -> int:
     if verb == "provision-models":
         return _provision_models(rest)
     if verb == "merge-models":
-        return _execute(
-            (
-                sys.executable,
-                str(_SCRIPT_ROOT / "scripts" / "agents" / "merge-harness-models.py"),
-                *rest,
-            )
-        )
+        return merge_harness_models.main(rest)
     if verb == "check-deletion":
         bun = shutil.which("bun")
         if bun is None:
             error("bun not found in PATH")
             return 1
-        return _execute(
-            (
-                bun,
-                str(_SCRIPT_ROOT / "scripts" / "notify" / "filters" / "safe-delete.ts"),
-                *rest,
-            )
-        )
+        return _execute((bun, str(_FILTER), *rest))
     if verb == "continue-turn":
         _wire()
         return continue_turn.run(rest, _read_payload())
@@ -80,15 +62,12 @@ def run(args: tuple[str, ...]) -> int:
 def _provision_models(args: tuple[str, ...]) -> int:
     """Create each harness's config directory, then merge its model slots.
 
-    The positional contract is ``<repo-root> <host> <home> <python>
-    [master-key-file]``. ``<python>`` is the interpreter the merge runs on, which
-    the POSIX activation passes as the pinned environment's binary and the
-    Windows apply resolves from the USER root.
+    The positional contract is ``<repo-root> <host> <home> [master-key-file]``.
     """
-    if len(args) not in (4, 5):
+    if len(args) not in (3, 4):
         error(
             "usage: nucleus utils harness provision-models <repo-root> <host> "
-            "<home> <python> [master-key-file]"
+            "<home> [master-key-file]"
         )
         return 1
     try:
@@ -97,8 +76,7 @@ def _provision_models(args: tuple[str, ...]) -> int:
             args[1],
             Path(args[2]),
             enabled=True,
-            python=Path(args[3]),
-            master_key_file=Path(args[4]) if len(args) == 5 else None,
+            master_key_file=Path(args[3]) if len(args) == 4 else None,
         )
     except harness_models.HarnessModelsError as cause:
         error(str(cause))

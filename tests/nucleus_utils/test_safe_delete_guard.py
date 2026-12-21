@@ -1,6 +1,6 @@
 """Corpus suite for the deployed deletion guard.
 
-The guard is the shared policy ``src/scripts/notify/filters/safe-delete.ts``
+The guard is the shared policy ``src/nucleus_utils/harness/filters/safe-delete.ts``
 running in its ``--hook`` mode. The suite pins the verdict table, the family
 reach pairs, and the case-fold behavior, through the hook JSON payload on stdin.
 """
@@ -23,7 +23,7 @@ from tests.scripts_support import (
 __all__ = ()
 
 """The shared deletion policy script under test."""
-_GUARD = REPO_ROOT / "src/scripts/notify/filters/safe-delete.ts"
+_GUARD = REPO_ROOT / "src/nucleus_utils/harness/filters/safe-delete.ts"
 
 """Command names assembled from halves so this module need not spell them literally."""
 _N_RM = "r" + "m"

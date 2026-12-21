@@ -119,7 +119,7 @@ def _config_fixture(root: Path) -> None:
     _write(root, "src/modules/configs/release-ages.json", "{}\n")
     _write(
         root,
-        "src/scripts/update-probe.ps1",
+        "src/nucleus_utils/shell/update-probe.ps1",
         '_ra="src/modules/configs/release-ages.json"\n',
     )
     _write(root, ".agents/prompts/one.prompt.md", "Do the thing with $1.\n")
@@ -183,7 +183,7 @@ def test_step_12_passes_an_annotated_reference(
     _config_fixture(tmp_path)
     _write(
         tmp_path,
-        "src/scripts/update-probe.ps1",
+        "src/nucleus_utils/shell/update-probe.ps1",
         '_ra="src/modules/configs/release-ages.json"'
         " # check-suppress:config-method: method 1\n",
     )
@@ -378,7 +378,7 @@ def test_logging_format_a_mention_in_prose_is_not_the_guard(tmp_path: Path) -> N
 def test_removed_skip_mechanism_reports_any_scoped_file(tmp_path: Path) -> None:
     """Every readable scoped file is scanned, whatever its name."""
     _write(tmp_path, "tests/probe.py", f"value = '{_SKIP_TOKEN}'\n")
-    runner = "src/scripts/checks/check-steps/12-repo-policy-pattern.sh"
+    runner = "src/nucleus_utils/shell/12-repo-policy-pattern.sh"
     _write(tmp_path, runner, f"{_SKIP_TOKEN}\n")
 
     scanned = repo_policy_pattern._removed_skip_mechanism(
@@ -688,7 +688,7 @@ def test_python_interpreter_policy_reports_a_python3_invocation(
     """A shipped script that runs python3 fails; probes and comments pass."""
     _write(
         tmp_path,
-        "src/scripts/probe.sh",
+        "src/nucleus_utils/shell/probe.sh",
         "#!/usr/bin/env bash\n"
         "# python3 is mentioned here\n"
         "candidate=python3\n"
@@ -704,16 +704,18 @@ def test_python_interpreter_policy_reports_a_python3_invocation(
     )
 
     scanned = repo_policy_pattern._python_interpreter_policy(
-        _tree(tmp_path), True, ("src/scripts/probe.sh", "scripts/bootstrap.sh")
+        _tree(tmp_path),
+        True,
+        ("src/nucleus_utils/shell/probe.sh", "scripts/bootstrap.sh"),
     )
 
     assert [finding.message for finding in scanned.report.findings] == [
         (
-            "python interpreter policy: 'src/scripts/probe.sh:6' uses a python3 "
+            "python interpreter policy: 'src/nucleus_utils/shell/probe.sh:6' uses a python3 "
             "invocation; use 'python'"
         ),
         (
-            "python interpreter policy: 'src/scripts/probe.sh:7' uses a python3 "
+            "python interpreter policy: 'src/nucleus_utils/shell/probe.sh:7' uses a python3 "
             "invocation; use 'python'"
         ),
     ]
@@ -722,16 +724,16 @@ def test_python_interpreter_policy_reports_a_python3_invocation(
 @pytest.mark.parametrize(
     ("path", "line"),
     [
-        ("src/scripts/probe.sh", "   python3 script.py"),
-        ("src/scripts/probe.sh", "xargs -0 python3 script.py"),
-        ("src/scripts/probe.sh", "find . -exec python3 {} +"),
-        ("src/scripts/probe.sh", "env -S 'python3 -c print(1)'"),
-        ("src/scripts/probe.sh", "sudo -u root python3 script.py"),
-        ("src/scripts/probe.sh", "command -p python3 script.py"),
-        ("src/scripts/probe.sh", "exec python3 script.py"),
-        ("src/scripts/probe.ps1", '& "python3.exe" script.py'),
+        ("src/nucleus_utils/shell/probe.sh", "   python3 script.py"),
+        ("src/nucleus_utils/shell/probe.sh", "xargs -0 python3 script.py"),
+        ("src/nucleus_utils/shell/probe.sh", "find . -exec python3 {} +"),
+        ("src/nucleus_utils/shell/probe.sh", "env -S 'python3 -c print(1)'"),
+        ("src/nucleus_utils/shell/probe.sh", "sudo -u root python3 script.py"),
+        ("src/nucleus_utils/shell/probe.sh", "command -p python3 script.py"),
+        ("src/nucleus_utils/shell/probe.sh", "exec python3 script.py"),
+        ("src/nucleus_utils/shell/probe.ps1", '& "python3.exe" script.py'),
         ("src/nucleus_windows/platform/Probe.psm1", "python3 script.py"),
-        ("src/scripts/shell/probe.ps1.in", "python3 script.py"),
+        ("src/nucleus_utils/shell/probe.ps1.in", "python3 script.py"),
     ],
     ids=(
         "leading-whitespace",
@@ -766,12 +768,12 @@ def test_python_interpreter_policy_keeps_fixtures_and_shell_wrappers_unscanned(
 ) -> None:
     """Fixture scripts and the deliberate PowerShell wrapper stay outside policy."""
     _write(tmp_path, "tests/fixtures/probe.sh", "python3 script.py\n")
-    _write(tmp_path, "src/scripts/shell/profile.ps1.in", "python3 script.py\n")
+    _write(tmp_path, "src/nucleus_utils/shell/profile.ps1.in", "python3 script.py\n")
 
     scanned = repo_policy_pattern._python_interpreter_policy(
         _tree(tmp_path),
         True,
-        ("tests/fixtures/probe.sh", "src/scripts/shell/profile.ps1.in"),
+        ("tests/fixtures/probe.sh", "src/nucleus_utils/shell/profile.ps1.in"),
     )
 
     assert not scanned.report.findings
@@ -826,18 +828,18 @@ def test_curl_provisioning_reports_a_fetch_command_but_not_a_comment(
     """A token carrying ``curl`` is a fetch command; a comment only describes it."""
     _write(
         tmp_path,
-        "src/scripts/agents/fetch.sh",
+        "src/nucleus_utils/shell/fetch.sh",
         "# curl is banned here\ncurl -fsSL https://example.com\n",
     )
 
     scanned = repo_policy_pattern._curl_artifact_provisioning(
-        _tree(tmp_path), True, ("src/scripts/agents/fetch.sh",)
+        _tree(tmp_path), True, ("src/nucleus_utils/shell/fetch.sh",)
     )
 
     assert [finding.message for finding in scanned.report.findings] == [
         (
-            "curl provisioning: 'src/scripts/agents/fetch.sh:2' invokes curl in "
-            "src/scripts/agents/; use pkgs.fetchurl with a pinned SRI hash in "
+            "curl provisioning: 'src/nucleus_utils/shell/fetch.sh:2' invokes curl in "
+            "src/nucleus_utils/shell/; use pkgs.fetchurl with a pinned SRI hash in "
             "src/lockfiles/lockfile.json (nix-authoring.instructions.md)"
         )
     ]

@@ -11,6 +11,7 @@ from typing import cast
 import pytest
 
 from nucleus.core import jsonio, process
+from nucleus_utils import trust_vscode
 from nucleus_windows.editors import (
     cursor_manifest,
     pi_trust,
@@ -27,7 +28,7 @@ __all__ = ()
 def _repo(tmp_path: Path, paths: list[str] | None) -> Path:
     """Write ``trust-paths.json`` with ``paths`` and return the repository root."""
     root = tmp_path / "repo"
-    directory = root / "src" / "scripts" / "editors"
+    directory = root / "src" / "nucleus_utils" / "configs"
     directory.mkdir(parents=True, exist_ok=True)
     config: dict[str, object] = {} if paths is None else {"paths": paths}
     (directory / "trust-paths.json").write_text(json.dumps(config), encoding="utf-8")
@@ -73,7 +74,7 @@ def test_missing_path_list_warns(
     """An absent shared list is reported and the database stays absent."""
     home = _home(monkeypatch, tmp_path)
     repo = tmp_path / "repo"
-    missing = repo / "src" / "scripts" / "editors" / "trust-paths.json"
+    missing = repo / "src" / "nucleus_utils" / "configs" / "trust-paths.json"
     pi_trust.set_pi_project_trust(repo_root=repo)
     assert not _trust_file(home).exists()
     assert capsys.readouterr().err == (
@@ -90,6 +91,22 @@ def test_empty_path_list_is_silent(
     pi_trust.set_pi_project_trust(repo_root=_repo(tmp_path, []))
     assert not _trust_file(home).exists()
     assert capsys.readouterr() == ("", "")
+
+
+def test_unreadable_path_list_warns(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A malformed shared list is reported and the database is untouched."""
+    home = _home(monkeypatch, tmp_path)
+    repo = _repo(tmp_path, None)
+    trust_paths_file = repo / "src" / "nucleus_utils" / "configs" / "trust-paths.json"
+    trust_paths_file.write_text("{not json", encoding="utf-8")
+    pi_trust.set_pi_project_trust(repo_root=repo)
+    assert not _trust_file(home).exists()
+    assert capsys.readouterr().err.startswith(
+        f"pi-project-trust: warning: Set-PiProjectTrust: could not read "
+        f"{trust_paths_file} - {trust_paths_file}: invalid JSON: "
+    )
 
 
 def test_trusts_every_directory(
@@ -240,7 +257,7 @@ def _raw_stored(db: Path) -> str | None:
     try:
         row = connection.execute(
             "SELECT value FROM ItemTable WHERE key = ?",
-            (vscode_trust._TRUST_KEY,),
+            (trust_vscode.TRUST_KEY,),
         ).fetchone()
     finally:
         connection.close()
@@ -253,7 +270,7 @@ def _store(db: Path, model: jsonio.JSON) -> None:
     try:
         connection.execute(
             "INSERT OR REPLACE INTO ItemTable (key, value) VALUES (?, ?)",
-            (vscode_trust._TRUST_KEY, json.dumps(model)),
+            (trust_vscode.TRUST_KEY, json.dumps(model)),
         )
         connection.commit()
     finally:
@@ -288,7 +305,7 @@ def test_vscode_missing_path_list_warns(
     app_data = _appdata(monkeypatch, tmp_path)
     database = _vscode_db(app_data)
     repo = tmp_path / "repo"
-    missing = repo / "src" / "scripts" / "editors" / "trust-paths.json"
+    missing = repo / "src" / "nucleus_utils" / "configs" / "trust-paths.json"
     vscode_trust.set_vscode_workspace_trust(repo_root=repo)
     assert _stored(database) is None
     assert capsys.readouterr().err == (
@@ -304,7 +321,7 @@ def test_vscode_unreadable_path_list_warns(
     app_data = _appdata(monkeypatch, tmp_path)
     database = _vscode_db(app_data)
     repo = _repo(tmp_path, None)
-    trust_paths_file = repo / "src" / "scripts" / "editors" / "trust-paths.json"
+    trust_paths_file = repo / "src" / "nucleus_utils" / "configs" / "trust-paths.json"
     trust_paths_file.write_text("{not json", encoding="utf-8")
     vscode_trust.set_vscode_workspace_trust(repo_root=repo)
     assert _stored(database) is None
@@ -338,14 +355,14 @@ def test_vscode_trusts_every_directory(
     vscode_trust.set_vscode_workspace_trust(
         repo_root=_repo(tmp_path, [str(first), str(second)])
     )
-    # WHY _uri_path: VS Code stores a file URI's path, and
+    # WHY uri_path: VS Code stores a file URI's path, and
     # test_vscode_uri_path_lowercases_the_drive_letter pins that spelling.
     expected = {
         "uriTrustInfo": [
             {
                 "uri": {
                     "$mid": 1,
-                    "path": vscode_trust._uri_path(first),
+                    "path": trust_vscode.uri_path(first),
                     "scheme": "file",
                 },
                 "trusted": True,
@@ -353,7 +370,7 @@ def test_vscode_trusts_every_directory(
             {
                 "uri": {
                     "$mid": 1,
-                    "path": vscode_trust._uri_path(second),
+                    "path": trust_vscode.uri_path(second),
                     "scheme": "file",
                 },
                 "trusted": True,
@@ -381,7 +398,7 @@ def test_vscode_expands_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
             {
                 "uri": {
                     "$mid": 1,
-                    "path": vscode_trust._uri_path(project),
+                    "path": trust_vscode.uri_path(project),
                     "scheme": "file",
                 },
                 "trusted": True,
@@ -438,7 +455,7 @@ def test_vscode_already_trusted_writes_nothing(
             {
                 "uri": {
                     "$mid": 1,
-                    "path": vscode_trust._uri_path(project),
+                    "path": trust_vscode.uri_path(project),
                     "scheme": "file",
                 },
                 "trusted": True,
@@ -465,7 +482,7 @@ def test_vscode_keeps_the_rest_of_the_model(
                 {
                     "uri": {
                         "$mid": 1,
-                        "path": vscode_trust._uri_path(project),
+                        "path": trust_vscode.uri_path(project),
                         "scheme": "vscode-vfs",
                     }
                 }
@@ -479,14 +496,14 @@ def test_vscode_keeps_the_rest_of_the_model(
             {
                 "uri": {
                     "$mid": 1,
-                    "path": vscode_trust._uri_path(project),
+                    "path": trust_vscode.uri_path(project),
                     "scheme": "vscode-vfs",
                 }
             },
             {
                 "uri": {
                     "$mid": 1,
-                    "path": vscode_trust._uri_path(project),
+                    "path": trust_vscode.uri_path(project),
                     "scheme": "file",
                 },
                 "trusted": True,
@@ -507,7 +524,7 @@ def test_vscode_unreadable_model_warns(
     try:
         connection.execute(
             "INSERT INTO ItemTable (key, value) VALUES (?, ?)",
-            (vscode_trust._TRUST_KEY, "{not json"),
+            (trust_vscode.TRUST_KEY, "{not json"),
         )
         connection.commit()
     finally:
@@ -551,7 +568,7 @@ def test_vscode_uri_path_lowercases_the_drive_letter(
     tmp_path: Path,
 ) -> None:
     """VS Code spells a Windows path as a lowercase drive letter and forward slashes."""
-    assert vscode_trust._uri_path(Path("C:/Users/me/dev")) == "/c:/Users/me/dev"
+    assert trust_vscode.uri_path(Path("C:/Users/me/dev")) == "/c:/Users/me/dev"
 
 
 def _extensions_home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:

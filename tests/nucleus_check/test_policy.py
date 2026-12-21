@@ -147,7 +147,7 @@ def test_scan_target_excludes_vendored_secret_fixture_and_policy_files() -> None
     """The shared exclusions hold before the extension rule is consulted."""
     extension = re.compile(r"\.(sh|ps1|py)$")
 
-    assert scan_target("src/scripts/one.sh", extension)
+    assert scan_target("src/nucleus_utils/shell/one.sh", extension)
     assert not scan_target("vendor/one.sh", extension)
     assert not scan_target("src/secrets/one.sh", extension)
     assert not scan_target("tests/fixtures/one.sh", extension)

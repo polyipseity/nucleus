@@ -10,7 +10,7 @@ let
   sopsUtils = read "src/nucleus/config/sops-utils.nix";
   agents = read "src/modules/agents.nix";
   shell = read "src/modules/shell/default.nix";
-  profile = read "src/scripts/shell/profile.ps1.in";
+  profile = read "src/nucleus_utils/shell/profile.ps1.in";
   claude = read "src/users/default/claude/settings.json";
 
   contains = needle: haystack: builtins.match ".*${needle}.*" haystack != null;

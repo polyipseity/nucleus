@@ -2,7 +2,7 @@
 
 The spec, not the wrappers, is the sole source of truth: the ``_nucleus`` file
 under ``src/modules/completions/zsh`` and the inventory region inside
-``src/scripts/shell/profile.ps1.in`` are produced here and must never be edited by
+``src/nucleus_utils/shell/profile.ps1.in`` are produced here and must never be edited by
 hand. ``--check`` regenerates into memory and reports each file or region that
 differs, and each file that the tree carries without a producer.
 
@@ -74,7 +74,7 @@ _COMPLETIONS_DIR = "src/modules/completions/zsh"
 _SPEC_FILE = "src/modules/completions/nucleus-cli-spec.json"
 
 """The PowerShell profile carrying the generated flag inventory region."""
-_PROFILE = "src/scripts/shell/profile.ps1.in"
+_PROFILE = "src/nucleus_utils/shell/profile.ps1.in"
 
 """The marker line opening the profile's generated flag inventory."""
 _INVENTORY_BEGIN = "# --- BEGIN GENERATED completer flag inventory ---"

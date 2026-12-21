@@ -36,7 +36,7 @@ _SAMPLE_PACKAGE = "nucleus"
 _SAMPLE_ATTR = "nucleus.passthru.layout"
 
 """The script tree entries that must not appear in the shared tree."""
-_FORBIDDEN_TREE_ENTRIES = ("modules",)
+_FORBIDDEN_TREE_ENTRIES = ("modules", "scripts")
 
 """Python packages outside the command apps that the one binary imports."""
 _HIDDEN_MODULES = (
@@ -260,8 +260,8 @@ def test_sample_python_packages_importable(sample: _Sample) -> None:
 
 def test_sample_bash_guard_present(sample: _Sample) -> None:
     """The bundled tree carries the shared bash guard."""
-    assert (sample.out / "src/scripts/lib/bash-guard.sh").exists(), (
-        f"{_SAMPLE_PACKAGE}: $out/src/scripts/lib/bash-guard.sh present: missing"
+    assert (sample.out / "src/nucleus_utils/shell/bash-guard.sh").exists(), (
+        f"{_SAMPLE_PACKAGE}: $out/src/nucleus_utils/shell/bash-guard.sh present: missing"
     )
 
 
@@ -274,16 +274,14 @@ def test_script_tree_has_no_whole_src_input(sample: _Sample) -> None:
     assert not whole, "script tree has no whole-src/ input: " + "\n".join(whole)
 
 
-def test_script_tree_bundles_scripts_and_named_packages_only(sample: _Sample) -> None:
-    """The script tree carries no modules."""
+def test_script_tree_bundles_only_named_packages(sample: _Sample) -> None:
+    """The script tree carries no legacy shared trees."""
     bundled = "".join(
         f" src/{extra}"
         for extra in _FORBIDDEN_TREE_ENTRIES
         if (sample.tree / extra).exists()
     )
-    assert not bundled, (
-        f"script tree bundles scripts and named packages only: present:{bundled}"
-    )
+    assert not bundled, f"script tree bundles named packages only: present:{bundled}"
 
 
 def test_no_bundled_shell_script_keeps_env_bash_shebang(sample: _Sample) -> None:

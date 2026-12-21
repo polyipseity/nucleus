@@ -58,7 +58,7 @@ _LITELLM_PROGRAM = "litellm"
 _MODULE = "nucleus_windows.script_entries"
 
 """The handover a task action and a service image path dot-source, inside the checkout."""
-_HANDOVER = Path("src") / "scripts" / "lib" / "python-handover.ps1"
+_HANDOVER = Path("src") / "nucleus_utils" / "shell" / "python-handover.ps1"
 
 """The log level the gateway wrapper pins for its child."""
 _LITELLM_LOG = "WARNING"

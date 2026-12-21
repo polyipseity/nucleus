@@ -295,7 +295,7 @@ def test_format_done_prints_the_label_then_the_green_marker(
         ("nucleus-gc.sh", "gc"),
         ("nucleus-foo", "foo"),
         ("install-prek-hooks.sh", "install-prek-hooks"),
-        ("src/scripts/nucleus-logging-test", "logging-test"),
+        ("src/nucleus_utils/shell/nucleus-logging-test", "logging-test"),
     ],
 )
 def test_command_label_strips_the_directory_the_suffix_and_the_prefix(

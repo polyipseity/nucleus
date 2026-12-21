@@ -3,7 +3,7 @@
 #
 # WHY: declared once instead of six withPackages calls, each of which guessed a
 # different subset (five said pyyaml only, one added websockets). The YAML
-# consumers (litellm-aliases.py, merge-harness-models.py,
+# consumers (nucleus_ai.litellm_aliases, nucleus.core.merge_harness_models,
 # nucleus_svc/camilladsp_heartbeat.py, the test preflight) and the lint consumers
 # (jsonschema, nltk, textstat in writing_lint) now share one closure, so a
 # missing package cannot fail at runtime inside a step.

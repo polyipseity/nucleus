@@ -2,7 +2,7 @@
 
 The generator owns the single zsh completion file under
 ``src/modules/completions/zsh`` and the flag inventory inside
-``src/scripts/shell/profile.ps1.in``. These tests pin check-mode idempotency,
+``src/nucleus_utils/shell/profile.ps1.in``. These tests pin check-mode idempotency,
 command coverage, dynamic provider wiring, the spec-driven flags and
 subcommands, shell-metacharacter escaping, flag parity, subcommand lists against
 the CLI spec, and the fixture-driven failure modes.
@@ -36,7 +36,7 @@ _MANIFEST = REPO_ROOT / "src/modules/completions/nucleus-apps.json"
 _SPEC = REPO_ROOT / "src/modules/completions/nucleus-cli-spec.json"
 
 """The PowerShell profile template carrying the generated inventory."""
-_PROFILE = REPO_ROOT / "src/scripts/shell/profile.ps1.in"
+_PROFILE = REPO_ROOT / "src/nucleus_utils/shell/profile.ps1.in"
 
 """The minimal profile markers the fixture generator rewrites."""
 _PROFILE_MARKERS = (
@@ -455,7 +455,7 @@ def test_nucleus_dispatcher_lists_commands() -> None:
 
 def _write_metacharacter_fixture(root: Path) -> None:
     """Write a fixture repository whose subcommand description has metacharacters."""
-    _write(root / "src/scripts/shell/profile.ps1.in", _PROFILE_MARKERS)
+    _write(root / "src/nucleus_utils/shell/profile.ps1.in", _PROFILE_MARKERS)
     spec = {
         "$schema": "./nucleus-cli-spec.schema.json",
         "apps": [
@@ -821,7 +821,7 @@ def test_ported_command_subcommand_lists_match(command: str) -> None:
 
 def _write_provider_fixture(root: Path) -> Path:
     """Write the schema valueSource fixture and return its expected output path."""
-    _write(root / "src/scripts/shell/profile.ps1.in", _PROFILE_MARKERS)
+    _write(root / "src/nucleus_utils/shell/profile.ps1.in", _PROFILE_MARKERS)
     _write(
         root / "src/modules/completions/nucleus-cli-spec.json",
         """{
@@ -954,7 +954,7 @@ def test_extra_spec_command_fails_check_naming_the_single_file(
         root / "src/modules/completions/nucleus-cli-spec.json",
         json.dumps(spec, indent=2) + "\n",
     )
-    profile = root / "src/scripts/shell/profile.ps1.in"
+    profile = root / "src/nucleus_utils/shell/profile.ps1.in"
     profile.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(_PROFILE, profile)
     code = _run_generator(monkeypatch, root, ("--check",))
@@ -977,7 +977,7 @@ def test_platform_scoped_flags_split_between_zsh_and_pwsh(
 ) -> None:
     """A posix-only flag stays in zsh and a windows-only flag in the inventory."""
     root = tmp_path / "repo"
-    _write(root / "src/scripts/shell/profile.ps1.in", _PROFILE_MARKERS)
+    _write(root / "src/nucleus_utils/shell/profile.ps1.in", _PROFILE_MARKERS)
     _write(
         root / "src/modules/completions/nucleus-cli-spec.json",
         """{
@@ -1017,7 +1017,7 @@ def test_platform_scoped_flags_split_between_zsh_and_pwsh(
         + zsh_detail
     )
 
-    profile_path = root / "src/scripts/shell/profile.ps1.in"
+    profile_path = root / "src/nucleus_utils/shell/profile.ps1.in"
     profile_text = (
         profile_path.read_text(encoding="utf-8") if profile_path.is_file() else ""
     )

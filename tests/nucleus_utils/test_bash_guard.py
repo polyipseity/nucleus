@@ -18,7 +18,7 @@ from tests.scripts_support import REPO_ROOT, capture
 __all__ = ()
 
 """The shared bash guard library under test."""
-_GUARD_LIB = REPO_ROOT / "src/scripts/lib/bash-guard.sh"
+_GUARD_LIB = REPO_ROOT / "src/nucleus_utils/shell/bash-guard.sh"
 
 """The bash 3.2 interpreter the compatibility checks target."""
 _SYSTEM_BASH = Path("/bin/bash")
@@ -36,7 +36,7 @@ _GUARD_FLOOR = re.compile(r"bash_guard_require\s+([0-9]+)\s+([0-9]+)")
 def _shell_files() -> tuple[Path, ...]:
     """Return every regular ``.sh`` file under the guarded script roots, sorted."""
     files: list[Path] = []
-    for root in (REPO_ROOT / "scripts", REPO_ROOT / "src/scripts"):
+    for root in (REPO_ROOT / "scripts", REPO_ROOT / "src"):
         for path in root.rglob("*.sh"):
             if path.is_file():
                 files.append(path)
@@ -196,11 +196,10 @@ def test_every_standalone_script_has_a_bash_guard() -> None:
     unguarded: list[str] = []
     for path in _shell_files():
         rel = path.relative_to(REPO_ROOT).as_posix()
-        if (
-            rel.startswith("src/scripts/lib/")
-            or (rel.startswith("src/scripts/checks/") and rel.endswith("-lib.sh"))
-            or rel == "src/scripts/safe-delete-shim.sh"
-        ):
+        if rel in {
+            "src/nucleus_utils/shell/bash-guard.sh",
+            "src/nucleus_utils/shell/safe-delete-shim.sh",
+        }:
             continue
         if "bash_guard_require" not in path.read_text(encoding="utf-8"):
             unguarded.append(rel)

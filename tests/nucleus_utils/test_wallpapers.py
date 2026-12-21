@@ -38,6 +38,10 @@ def _completed(returncode: int = 0, stderr: str = "") -> process.Completed:
     return process.Completed(argv=(), returncode=returncode, stdout="", stderr=stderr)
 
 
+"""The converge module invocation the activation passes."""
+_CONVERGE_MODULE = "nucleus_macos.wallpaper_store"
+
+
 def _args(
     pictures: Path,
     sops_dir: Path,
@@ -45,7 +49,7 @@ def _args(
     items: tuple[tuple[str, str], ...] = (),
     plain: tuple[tuple[str, str], ...] = (),
     desktoppr: Path | None = None,
-    converge: Path | None = None,
+    converge: str | None = None,
 ) -> tuple[str, ...]:
     """Return one ``provision`` command line for the given inputs."""
     return (
@@ -65,7 +69,7 @@ def _args(
             [{"fileName": name, "sourcePath": source} for name, source in plain]
         ),
         "--converge",
-        str(converge if converge is not None else pictures / "converge.py"),
+        converge if converge is not None else _CONVERGE_MODULE,
     )
 
 
@@ -348,8 +352,7 @@ def test_macos_sets_desktoppr_and_the_immutable_lock(
     desktoppr = tmp_path / "desktoppr"
     desktoppr.write_text("#!/bin/sh\n", encoding="utf-8")
     desktoppr.chmod(0o755)
-    converge = tmp_path / "converge.py"
-    converge.write_text("", encoding="utf-8")
+    converge = _CONVERGE_MODULE
     seen: list[tuple[str, ...]] = []
 
     monkeypatch.setattr(sys, "platform", "darwin")
@@ -379,8 +382,8 @@ def test_macos_sets_desktoppr_and_the_immutable_lock(
     assert [argv for argv in seen if argv[0] == str(desktoppr)] == [
         (str(desktoppr), "all", f"{resolved}/.")
     ]
-    assert [argv for argv in seen if str(converge) in argv] == [
-        (sys.executable, str(converge), str(store), str(resolved))
+    assert [argv for argv in seen if converge in argv] == [
+        (sys.executable, "-m", converge, str(store), str(resolved))
     ]
     assert seen[-1] == ("/usr/bin/chflags", "uchg", str(resolved))
     assert pictures.stat().st_mode & 0o777 == 0o555
@@ -420,12 +423,11 @@ def test_macos_store_refusal_is_a_warning(
     desktoppr = tmp_path / "desktoppr"
     desktoppr.write_text("#!/bin/sh\n", encoding="utf-8")
     desktoppr.chmod(0o755)
-    converge = tmp_path / "converge.py"
-    converge.write_text("", encoding="utf-8")
+    converge = _CONVERGE_MODULE
 
     def fake(argv: tuple[str, ...], **options: object) -> process.Completed:
         """Refuse only the store converge."""
-        return _completed(3) if str(converge) in argv else _completed()
+        return _completed(3) if converge in argv else _completed()
 
     monkeypatch.setattr(sys, "platform", "darwin")
     monkeypatch.setattr(wallpapers.process, "run", fake)
@@ -457,12 +459,11 @@ def test_macos_store_failure_is_an_error(
     desktoppr = tmp_path / "desktoppr"
     desktoppr.write_text("#!/bin/sh\n", encoding="utf-8")
     desktoppr.chmod(0o755)
-    converge = tmp_path / "converge.py"
-    converge.write_text("", encoding="utf-8")
+    converge = _CONVERGE_MODULE
 
     def fake(argv: tuple[str, ...], **options: object) -> process.Completed:
         """Fail only the store converge."""
-        return _completed(1) if str(converge) in argv else _completed()
+        return _completed(1) if converge in argv else _completed()
 
     monkeypatch.setattr(sys, "platform", "darwin")
     monkeypatch.setattr(wallpapers.process, "run", fake)

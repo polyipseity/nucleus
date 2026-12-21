@@ -15,13 +15,17 @@ from pathlib import Path
 
 import pytest
 
+from nucleus_macos import wallpaper_store
 from tests.scripts_support import REPO_ROOT, project_python
 
 """Public API of this test module (empty)."""
 __all__ = ()
 
-"""The wallpaper-store convergence script under test."""
-_CONVERGE = REPO_ROOT / "src/scripts/configs/converge-macos-wallpaper-store.py"
+"""The wallpaper-store convergence module under test, as ``python -m`` spells it."""
+_MODULE = "nucleus_macos.wallpaper_store"
+
+"""The expected module file for the importability guard."""
+_MODULE_FILE = REPO_ROOT / "src" / "nucleus_macos" / "wallpaper_store.py"
 
 """The timestamp baked into every fixture surface."""
 _NOW = datetime.datetime(2026, 5, 4, 8, 14, 23)
@@ -161,7 +165,7 @@ def _store_urls(path: Path) -> list[str]:
 
 def _converge(store: Path, folder: Path) -> subprocess.CompletedProcess[str]:
     """Run the convergence script with a store path and folder."""
-    return project_python((str(_CONVERGE), str(store), str(folder)))
+    return project_python(("-m", _MODULE, str(store), str(folder)))
 
 
 def _sha256(path: Path) -> str:
@@ -176,6 +180,15 @@ def _folder_fixture(tmp_path: Path) -> tuple[Path, str, str]:
     folder_uri = folder.as_uri()
     stale_uri = f"{folder_uri}/(2026-04-07)%20sweet%20mushroom.png"
     return folder, folder_uri, stale_uri
+
+
+def test_the_wallpaper_module_is_importable_and_exposes_main() -> None:
+    """The module lives in nucleus_macos and exports the callable API."""
+    assert Path(wallpaper_store.__file__).resolve() == _MODULE_FILE
+    assert isinstance(wallpaper_store.__all__, tuple)
+    assert issubclass(wallpaper_store.StoreNotWritable, Exception)
+    assert callable(wallpaper_store.converge)
+    assert callable(wallpaper_store.main)
 
 
 def test_converges_every_surface(tmp_path: Path) -> None:
@@ -289,7 +302,7 @@ def test_fails_when_store_missing(tmp_path: Path) -> None:
 
 def test_usage_requires_two_arguments(tmp_path: Path) -> None:
     """A bad argument list fails loudly with a usage line."""
-    result = project_python((str(_CONVERGE), str(tmp_path / "whatever.plist")))
+    result = project_python(("-m", _MODULE, str(tmp_path / "whatever.plist")))
     output = result.stdout + result.stderr
     assert result.returncode != 0 and "usage:" in output, (
         f"rc={result.returncode} out={output}"

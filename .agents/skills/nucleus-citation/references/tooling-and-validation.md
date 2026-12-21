@@ -14,7 +14,7 @@ GitHub CLI runs noninteractive: `GH_PROMPT_DISABLED=1`, `GH_PAGER=cat`, prefer `
 
 ## Tool availability
 
-No skip-guards. A missing tool fails loudly: provisioning installs it, preflight verifies it and hard-fails. Banned: `command -v <tool> || return 0`, `Get-Command -ErrorAction SilentlyContinue` gating, `Test-Path` skip-guards. Allowed: picking between equivalent tools, `exit 1` in preflight, config-driven optional features. Scope: `scripts/`, `tests/`, `src/scripts/`, and `src/nucleus_windows/`.
+No skip-guards. A missing tool fails loudly: provisioning installs it, preflight verifies it and hard-fails. Banned: `command -v <tool> || return 0`, `Get-Command -ErrorAction SilentlyContinue` gating, `Test-Path` skip-guards. Allowed: picking between equivalent tools, `exit 1` in preflight, config-driven optional features. Scope: `scripts/`, `tests/`, `src/nucleus_utils/`, and `src/nucleus_windows/`.
 
 ## Check script structure
 
@@ -26,7 +26,7 @@ Scoped checks key off `context.has_args` and read the caller's paths from the `p
 
 ## Bash baseline guard
 
-Guarded POSIX scripts enforce their bash baseline through `src/scripts/lib/bash-guard.sh` instead of inline version checks. `scripts/bootstrap.sh` stays bash 3.2 compatible, and every other direct POSIX entry point declares its own floor. A preflight failure names the required version, the running bash, and copy-pastable remediation.
+Guarded POSIX scripts enforce their bash baseline through `src/nucleus_utils/shell/bash-guard.sh` instead of inline version checks. `scripts/bootstrap.sh` stays bash 3.2 compatible, and every other direct POSIX entry point declares its own floor. A preflight failure names the required version, the running bash, and copy-pastable remediation.
 
 ## Stack specifics
 

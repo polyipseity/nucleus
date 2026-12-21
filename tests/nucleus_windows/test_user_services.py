@@ -15,7 +15,7 @@ def _autoconfig_argument(
     repo_root: Path, binary: Path, log_file: Path, state_file: Path
 ) -> str:
     """Return the task argument the supervisor registers, spelled out in full."""
-    handover = repo_root / "src" / "scripts" / "lib" / "python-handover.ps1"
+    handover = repo_root / "src" / "nucleus_utils" / "shell" / "python-handover.ps1"
     return (
         '-NoLogo -ExecutionPolicy Bypass -Command ". '
         f"'{handover}'; "
@@ -211,7 +211,7 @@ def test_the_heartbeat_registers_the_stream_splitting_entry_point(
         stdout_log=tmp_path / "stdout.log",
         stderr_log=tmp_path / "stderr.log",
     )
-    handover = tmp_path / "src" / "scripts" / "lib" / "python-handover.ps1"
+    handover = tmp_path / "src" / "nucleus_utils" / "shell" / "python-handover.ps1"
     # WHY str(): the paths reach PowerShell as the host spells them, so a
     # Windows run of this suite must expect backslashes.
     arguments = ",".join(

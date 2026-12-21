@@ -10,7 +10,7 @@
 | `nucleus_macos/`, `nucleus_nixos/`, `nucleus_windows/` | Per-host modules, host payloads, manuals, and platform modules |
 | `modules/` | Shared Nix logic imported by hosts |
 | `users/` | Per-user overlays, see [users/README.md](users/README.md) |
-| `scripts/` | Payload that runs as a file rather than an import, see below |
+| `nucleus_utils/` | Shared utilities and approved file payload, see below |
 | `secrets/` | Repo-level SOPS YAML |
 | `nucleus_vm/` | VM templates and per-platform artifact dirs |
 | `lockfiles/` | Non-flake lockfiles; `flake.lock` must stay beside `flake.nix` |
@@ -31,7 +31,7 @@ Machine-wide app config belongs in `modules/configs/`. Per-user homedir config b
 
 Command logic is Python: one `nucleus` executable dispatches to the command packages under `src/nucleus_<name>/`, with shared code in `src/nucleus/`. `src/flake.nix` builds that one package and exposes one `nucleus` flake app, so every command runs the same Python on macOS, NixOS, and Windows.
 
-`src/scripts/` holds only payload that runs as a file rather than an import, such as the shell shims and the shell profile templates. The harness bridge's filter and its decision schema live there too, as do single-file Python helpers. Naming rules are in `script-authoring.instructions.md`.
+Approved payload that runs as a file lives inside its owning package under `src/nucleus_utils/`: `shell/` holds the shell shims, guards, handover, and profile templates; `configs/` holds shared data and templates; `harness/` holds the harness bridge filter and decision schema. Naming rules are in `script-authoring.instructions.md`.
 
 `src/modules/completions/nucleus-apps.json` carries the single command manifest `["nucleus"]`; `packages.nucleus-apps` builds it and checks compare it byte-for-byte. Commands register through `pyproject.toml` `nucleus.commands` entry points and `COMMAND_FLAGS` in `src/nucleus/core/flags.py`. See [scripts/README.md](../scripts/README.md).
 

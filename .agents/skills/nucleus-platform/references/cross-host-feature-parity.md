@@ -1,7 +1,7 @@
 ---
 description: "Use when adding or changing capabilities across hosts, GC timing, or provisioned symlinks."
 name: "Cross-Host Feature Parity"
-applyTo: "src/modules/**/*.json, src/modules/**/*.nix, src/nucleus_*/**/*.nix, src/nucleus_windows/host/**/*.yml, scripts/**, src/scripts/**, src/nucleus/**, src/nucleus_*/**"
+applyTo: "src/modules/**/*.json, src/modules/**/*.nix, src/nucleus_*/**/*.nix, src/nucleus_windows/host/**/*.yml, scripts/**, src/nucleus_utils/**, src/nucleus/**, src/nucleus_*/**"
 ---
 
 # Cross-host feature parity

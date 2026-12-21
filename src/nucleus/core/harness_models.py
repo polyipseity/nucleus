@@ -1,10 +1,9 @@
-"""The harness model slots, merged by the tool that already owns the merge.
+"""The harness model slots, merged by the module that already owns the merge.
 
-This module is the front door to ``src/scripts/agents/merge-harness-models.py``
+This module is the front door to :mod:`nucleus.core.merge_harness_models`
 for both hosts: it reads the registry, resolves every harness's config path for
-its host, creates the containing directory, and invokes the merge with one
-``--harness`` per installed target. The Windows apply and the POSIX activation
-step differ only in the interpreter they supply.
+its host, creates the containing directory, and calls the merge in process with
+one ``--harness`` per installed target.
 
 The merge itself is invoked here, so the payload shape has one owner. What lives
 here is the path resolution and the decision to create a missing install
@@ -18,7 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import jsonio, output, process
+from nucleus.core import jsonio, merge_harness_models, output
 from nucleus.core.jsonio import JSON
 from nucleus.core.output import Level
 
@@ -30,9 +29,6 @@ _LABEL = "harness-models"
 
 """The registry naming every harness and its config path."""
 _REGISTRY = Path("src", "modules", "configs", "harness-models.json")
-
-"""The merge tool the ports calls, repo-relative."""
-_MERGE = Path("src", "scripts", "agents", "merge-harness-models.py")
 
 
 class HarnessModelsError(RuntimeError):
@@ -133,33 +129,25 @@ def converge(
     home: Path,
     *,
     enabled: bool,
-    python: Path,
     master_key_file: Path | None = None,
-    run: Callable[[Sequence[str]], process.Completed] | None = None,
+    run: Callable[[Sequence[str]], int] | None = None,
 ) -> None:
     """Create each harness's config directory, then merge its model slots.
 
-    ``python`` is the interpreter the merge runs on. The caller supplies it
-    because the two hosts resolve it differently: the POSIX activation passes the
-    pinned environment's binary, and the Windows apply passes the managed harness
-    interpreter below the USER root. ``run`` is injected so the merge's argv is
-    testable without spawning it.
+    ``run`` is injected so the merge's argv is testable without touching the
+    configured harness configs; it receives the merge CLI arguments and returns
+    the exit status.
 
     Raises:
-        HarnessModelsError: When the interpreter, the registry, or the merge tool
-            is missing, or the merge exits non-zero. A missing harness config is
-            never silently skipped.
+        HarnessModelsError: When the registry is missing, or the merge exits
+            non-zero. A missing harness config is never silently skipped.
     """
     if not enabled:
         _report(Level.NOTICE, "disabled - skipping harness model provisioning")
         return
-    interpreter = _interpreter(python)
     registry_path = repo_root / _REGISTRY
     if not registry_path.is_file():
         raise HarnessModelsError(f"registry not found: {registry_path}")
-    tool = repo_root / _MERGE
-    if not tool.is_file():
-        raise HarnessModelsError(f"merge tool not found: {tool}")
     registry = jsonio.read(registry_path)
     if not isinstance(registry, Mapping):
         raise HarnessModelsError(f"registry is not an object: {registry_path}")
@@ -173,8 +161,6 @@ def converge(
         )
         return
     argv = [
-        str(interpreter),
-        str(tool),
         "--registry",
         str(registry_path),
         "--repo-root",
@@ -188,22 +174,11 @@ def converge(
         argv.extend(["--litellm-master-key-file", str(master_key_file)])
     for harness in harnesses:
         argv.extend(["--harness", harness.name])
-    completed = process.run(argv, check=False) if run is None else run(argv)
-    if not completed.ok:
-        raise HarnessModelsError(f"merge-harness-models exited {completed.returncode}")
+    merge = merge_harness_models.merge if run is None else run
+    code = merge(argv)
+    if code != 0:
+        raise HarnessModelsError(f"merge-harness-models exited {code}")
     _report(Level.NOTICE, f"merged model slots for {len(harnesses)} harness(es)")
-
-
-def _interpreter(python: Path) -> Path:
-    """Return ``python`` after proving it exists.
-
-    Raises:
-        HarnessModelsError: When the interpreter is absent, because the merge
-            cannot run without one.
-    """
-    if not python.is_file():
-        raise HarnessModelsError(f"python interpreter not found: {python}")
-    return python
 
 
 def _report(level: Level | None, message: str) -> None:

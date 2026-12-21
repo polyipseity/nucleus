@@ -18,10 +18,10 @@ import {
   type RedirectProbe,
   type RedirectResolver,
   type Verdict,
-} from "../../../src/scripts/notify/filters/safe-delete.ts";
+} from "../../../src/nucleus_utils/harness/filters/safe-delete.ts";
 import { CORPUS_ROWS } from "../../fixtures/safe-delete-corpus.ts";
 
-const FILTER = join(import.meta.dir, "../../../src/scripts/notify/filters/safe-delete.ts");
+const FILTER = join(import.meta.dir, "../../../src/nucleus_utils/harness/filters/safe-delete.ts");
 
 // The corpus and POSIX syntax cases exercise backslash escapes and cmd.exe
 // spellings under POSIX shell rules; Windows cases pass platform "win32".

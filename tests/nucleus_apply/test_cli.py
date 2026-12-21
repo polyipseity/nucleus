@@ -182,7 +182,7 @@ def _stub_darwin(
     """Stub every macOS phase, returning the order and the post-apply keywords."""
     order: list[str] = []
     delivered: list[dict[str, object]] = []
-    (root / "src" / "scripts" / "services").mkdir(parents=True)
+    (root / "src" / "nucleus_utils" / "shell").mkdir(parents=True)
     monkeypatch.setattr(cli, "_keepalive", lambda: None)
     monkeypatch.setattr(
         cli.preflight, "install_host_keys", lambda r: order.append("keys")

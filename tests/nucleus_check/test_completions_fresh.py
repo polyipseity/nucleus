@@ -128,7 +128,7 @@ def _tree(
         json.dumps(_spec(flags, windows)),
     )
     _write(tmp_path / "src/modules/completions/zsh/_nucleus", _zsh_file())
-    _write(tmp_path / "src/scripts/shell/profile.ps1.in", _PROFILE)
+    _write(tmp_path / "src/nucleus_utils/shell/profile.ps1.in", _PROFILE)
     _write(tmp_path / "scripts/demo.sh", _HELP)
     _write(tmp_path / "wave/nucleus-apps-manifest.result", "status=ok\nout=\n")
     return tmp_path
@@ -434,7 +434,7 @@ def test_a_missing_completer_is_reported(
     """The profile must carry the single nucleus completer entry."""
     root = _tree(tmp_path)
     _write(
-        root / "src/scripts/shell/profile.ps1.in",
+        root / "src/nucleus_utils/shell/profile.ps1.in",
         "$nucleusDemoFlags = @('--help')\n",
     )
 
@@ -443,7 +443,7 @@ def test_a_missing_completer_is_reported(
     _, err = _lines(capsys)
     assert (
         "[step 10] check: error: expected exactly one pwsh completer entry for nucleus "
-        "in src/scripts/shell/profile.ps1.in, found 0" in err
+        "in src/nucleus_utils/shell/profile.ps1.in, found 0" in err
     )
 
 
@@ -453,7 +453,7 @@ def test_a_duplicate_completer_is_reported(
     """Two nucleus completer entries fail the exactly-one requirement."""
     root = _tree(tmp_path)
     _write(
-        root / "src/scripts/shell/profile.ps1.in",
+        root / "src/nucleus_utils/shell/profile.ps1.in",
         _PROFILE + "\nRegister-ArgumentCompleter -CommandName nucleus -ScriptBlock {\n"
         "  $nucleusDemoFlags\n"
         "}\n",
@@ -464,7 +464,7 @@ def test_a_duplicate_completer_is_reported(
     _, err = _lines(capsys)
     assert (
         "[step 10] check: error: expected exactly one pwsh completer entry for nucleus "
-        "in src/scripts/shell/profile.ps1.in, found 2" in err
+        "in src/nucleus_utils/shell/profile.ps1.in, found 2" in err
     )
 
 
@@ -474,7 +474,7 @@ def test_a_missing_flag_inventory_is_reported(
     """The completer's inventory must be defined, not only mentioned."""
     root = _tree(tmp_path)
     _write(
-        root / "src/scripts/shell/profile.ps1.in",
+        root / "src/nucleus_utils/shell/profile.ps1.in",
         "Register-ArgumentCompleter -CommandName nucleus -ScriptBlock {\n"
         "  $nucleusDemoFlags\n"
         "}\n",
@@ -485,7 +485,7 @@ def test_a_missing_flag_inventory_is_reported(
     _, err = _lines(capsys)
     assert (
         "[step 10] check: error: missing pwsh flag inventory $nucleusDemoFlags for "
-        "nucleus demo in src/scripts/shell/profile.ps1.in" in err
+        "nucleus demo in src/nucleus_utils/shell/profile.ps1.in" in err
     )
 
 
@@ -502,7 +502,7 @@ def test_a_missing_flag_inventory_for_a_later_command_is_reported(
     _, err = _lines(capsys)
     assert (
         "[step 10] check: error: missing pwsh flag inventory $nucleusDemoToolFlags "
-        "for nucleus demo-tool in src/scripts/shell/profile.ps1.in" in err
+        "for nucleus demo-tool in src/nucleus_utils/shell/profile.ps1.in" in err
     )
 
 
@@ -512,7 +512,7 @@ def test_a_referenced_inventory_nothing_defines_is_reported(
     """A completer naming an unemitted variable completes nothing."""
     root = _tree(tmp_path)
     _write(
-        root / "src/scripts/shell/profile.ps1.in",
+        root / "src/nucleus_utils/shell/profile.ps1.in",
         _PROFILE + "\n$nucleusGhostFlags\n",
     )
 
@@ -531,7 +531,7 @@ def test_the_pascal_spelling_covers_hyphens(
     """A hyphenated command maps to the CamelCase variable the generator emits."""
     root = _tree(tmp_path)
     _write(
-        root / "src/scripts/shell/profile.ps1.in",
+        root / "src/nucleus_utils/shell/profile.ps1.in",
         _PROFILE + "\n$nucleusDemoToolFlags = @('--help')\n",
     )
 
@@ -999,7 +999,7 @@ def test_the_resolver_ignores_a_script_outside_scripts(tmp_path: Path) -> None:
     """Nothing is a help source outside ``scripts/``, so a stray copy is no path."""
     root = _tree(tmp_path)
     (root / "scripts/demo.sh").unlink()
-    _write(root / "src/scripts/services/demo.sh", _HELP)
+    _write(root / "src/nucleus_utils/shell/demo.sh", _HELP)
 
     assert completions_fresh._resolve_script(root, "demo", "sh") is None
 

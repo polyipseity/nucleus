@@ -38,7 +38,7 @@ _ROOT_ENV = "NUCLEUS_REPO_ROOT"
 """The file, under the SYSTEM root, that records the live checkout."""
 _REPO_ROOT_FILE = "repo-root"
 
-"""How far above a script the checkout may sit: ``src/scripts/<domain>/<file>``."""
+"""How far above a script the checkout may sit: ``src/nucleus_utils/shell/<file>``."""
 _SCRIPT_DEPTHS = (1, 2, 3)
 
 """The root prefix a caller must never deploy or link into."""

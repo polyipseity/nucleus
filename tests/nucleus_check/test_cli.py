@@ -99,7 +99,7 @@ def test_a_registered_python_step_runs_and_reports_its_own_lines(
     """Discovery merges the table, and the body runs in the runner's process."""
     monkeypatch.setenv("NO_COLOR", "1")
     repo_root = tmp_path / "repo"
-    checks = repo_root / "src" / "scripts" / "checks"
+    checks = repo_root / "src" / "nucleus_check" / "checks"
     checks.mkdir(parents=True)
     (repo_root / "src" / "flake.nix").write_text("", encoding="utf-8")
     monkeypatch.setattr(cli, "_repository_root", lambda: repo_root)
@@ -325,7 +325,7 @@ def test_scoped_with_no_paths_is_an_empty_scope(
     """``--scoped`` alone says the scope is empty, so a step must not scan the tree."""
     monkeypatch.setenv("NO_COLOR", "1")
     repo_root = tmp_path / "repo"
-    checks = repo_root / "src" / "scripts" / "checks"
+    checks = repo_root / "src" / "nucleus_check" / "checks"
     checks.mkdir(parents=True)
     (repo_root / "src" / "flake.nix").write_text("", encoding="utf-8")
     monkeypatch.setattr(cli, "_repository_root", lambda: repo_root)
@@ -457,7 +457,7 @@ def test_the_registry_steps_run_only_when_the_whole_tree_is_in_scope(
     """
     monkeypatch.setenv("NO_COLOR", "1")
     repo_root = tmp_path / "repo"
-    checks = repo_root / "src" / "scripts" / "checks"
+    checks = repo_root / "src" / "nucleus_check" / "checks"
     checks.mkdir(parents=True)
     (repo_root / "src" / "flake.nix").write_text("", encoding="utf-8")
     monkeypatch.setattr(cli, "_repository_root", lambda: repo_root)

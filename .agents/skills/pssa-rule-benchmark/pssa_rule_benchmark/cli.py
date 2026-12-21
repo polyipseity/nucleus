@@ -47,7 +47,7 @@ _SETTINGS_NAME = "PSScriptAnalyzerSettings.psd1"
 _RESULTS_NAME = "pssa-rule-benchmark-results.json"
 
 """The shared PowerShell version guard, relative to the checkout."""
-_GUARD = Path("src") / "scripts" / "lib" / "pwsh-guard.ps1"
+_GUARD = Path("src") / "nucleus_utils" / "shell" / "pwsh-guard.ps1"
 
 """How many runs per rule one task matrix holds when the caller names none."""
 _DEFAULT_RUNS = 3

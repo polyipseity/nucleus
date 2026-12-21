@@ -24,7 +24,7 @@ resources:
                 Write-Output "gc: NUCLEUS_REPO_ROOT not set; run via nucleus apply"
                 exit 1
               }
-              . (Join-Path $RepoRoot 'src\scripts\lib\python-handover.ps1')
+              . (Join-Path $RepoRoot 'src\nucleus_utils\shell\python-handover.ps1')
               Invoke-NucleusPythonHandover -Command 'gc' -Module 'nucleus_gc' -RepoRoot $RepoRoot -Arguments @()
             Trigger: Weekly
             DaysOfWeek: Sunday
@@ -57,7 +57,7 @@ resources:
                 Write-Output "watchdog: NUCLEUS_REPO_ROOT not set; run via nucleus apply"
                 exit 1
               }
-              . (Join-Path $RepoRoot "src\scripts\lib\python-handover.ps1")
+              . (Join-Path $RepoRoot "src\nucleus_utils\shell\python-handover.ps1")
               Invoke-NucleusPythonHandover -Command 'system/services' -Module 'nucleus_windows.service_entries' -RepoRoot $RepoRoot -Arguments @('watchdog')
             Trigger: AtStartup
             Enabled: true
@@ -85,7 +85,7 @@ resources:
                 Write-Output "sccache-gc: NUCLEUS_REPO_ROOT not set; run via nucleus apply"
                 exit 1
               }
-              $Handover = Join-Path $RepoRoot "src\scripts\lib\python-handover.ps1"
+              $Handover = Join-Path $RepoRoot "src\nucleus_utils\shell\python-handover.ps1"
               . $Handover
               Invoke-NucleusPythonHandover -Command 'gc' -Module 'nucleus_gc' -RepoRoot $RepoRoot -Arguments @('--sccache-gc', '--no-tool-cache-gc', '--no-git-cache-gc', '--no-hm-gc', '--no-system-gc', '--no-nix-artifacts-gc', '--no-nix-gc', '--no-duperemove-gc', '--no-ollama-gc', '--no-wallpaper-gc', '--no-vm-gc', '--no-log-gc')
             Trigger: Daily
@@ -116,7 +116,7 @@ resources:
                 Write-Output "hermes-backup-full: NUCLEUS_REPO_ROOT not set; run via nucleus apply"
                 exit 1
               }
-              . (Join-Path $RepoRoot "src\scripts\lib\python-handover.ps1")
+              . (Join-Path $RepoRoot "src\nucleus_utils\shell\python-handover.ps1")
               Invoke-NucleusPythonHandover -Command 'utils' -Module 'nucleus_utils' -RepoRoot $RepoRoot -Arguments @('hermes-backup', 'full')
             Trigger: Daily
             AtTime: 12:00
@@ -145,7 +145,7 @@ resources:
                 Write-Output "hermes-backup-quick: NUCLEUS_REPO_ROOT not set; run via nucleus apply"
                 exit 1
               }
-              . (Join-Path $RepoRoot "src\scripts\lib\python-handover.ps1")
+              . (Join-Path $RepoRoot "src\nucleus_utils\shell\python-handover.ps1")
               Invoke-NucleusPythonHandover -Command 'utils' -Module 'nucleus_utils' -RepoRoot $RepoRoot -Arguments @('hermes-backup', 'quick')
             Trigger: Daily
             AtTime: 12:00
@@ -174,7 +174,7 @@ resources:
                 Write-Output "log-gc-system: NUCLEUS_REPO_ROOT not set; run via nucleus apply"
                 exit 1
               }
-              . (Join-Path $RepoRoot 'src\scripts\lib\python-handover.ps1')
+              . (Join-Path $RepoRoot 'src\nucleus_utils\shell\python-handover.ps1')
               Invoke-NucleusPythonHandover -Command 'logs' -Module 'nucleus_logs' -RepoRoot $RepoRoot -Arguments @('gc', '--scope', 'system')
             Trigger: Daily
             AtTime: 12:00
@@ -203,7 +203,7 @@ resources:
                 Write-Output "log-gc-user: NUCLEUS_REPO_ROOT not set; run via nucleus apply"
                 exit 1
               }
-              . (Join-Path $RepoRoot 'src\scripts\lib\python-handover.ps1')
+              . (Join-Path $RepoRoot 'src\nucleus_utils\shell\python-handover.ps1')
               Invoke-NucleusPythonHandover -Command 'logs' -Module 'nucleus_logs' -RepoRoot $RepoRoot -Arguments @('gc', '--scope', 'user')
             Trigger: Daily
             AtTime: 12:00

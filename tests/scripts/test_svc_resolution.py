@@ -237,7 +237,7 @@ def _workspace(tmp_path: Path) -> _Workspace:
     ):
         directory.mkdir(parents=True)
     (repo / "src/flake.nix").write_text("", encoding="utf-8")
-    (repo / "src/scripts").symlink_to(REPO_ROOT / "src/scripts")
+    (repo / "src/nucleus_utils").symlink_to(REPO_ROOT / "src/nucleus_utils")
     (repo / "src/users").symlink_to(
         REPO_ROOT / "tests/fixtures/user-registry/src/users"
     )

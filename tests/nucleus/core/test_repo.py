@@ -67,13 +67,15 @@ def test_a_store_override_falls_through_to_the_walk(
 ) -> None:
     """With no record, the walk above the script finds the checkout a store path hid."""
     live = _checkout(tmp_path / "live")
-    scripts = live / "src" / "scripts" / "lib"
-    scripts.mkdir(parents=True)
+    script_dir = live / "src" / "nucleus_utils" / "shell"
+    script_dir.mkdir(parents=True)
     monkeypatch.setenv("NUCLEUS_REPO_ROOT", _STORE)
     monkeypatch.setenv(repo.REPO_ROOT_FILE_ENV, str(_no_record(tmp_path)))
     recorded: list[str] = []
 
-    assert repo.script_repository_root(scripts, warn=recorded.append) == live.resolve()
+    assert (
+        repo.script_repository_root(script_dir, warn=recorded.append) == live.resolve()
+    )
 
 
 def test_an_ordinary_override_is_accepted_and_resolved(
@@ -97,13 +99,15 @@ def test_a_recorded_store_path_is_refused_and_the_walk_takes_over(
 ) -> None:
     """A system file that records a snapshot is reported, then the walk decides."""
     live = _checkout(tmp_path / "live")
-    scripts = live / "src" / "scripts" / "lib"
-    scripts.mkdir(parents=True)
+    script_dir = live / "src" / "nucleus_utils" / "shell"
+    script_dir.mkdir(parents=True)
     record = _record(tmp_path / "system-repo-root", f"{_STORE}-fake")
     monkeypatch.delenv("NUCLEUS_REPO_ROOT", raising=False)
     monkeypatch.setenv(repo.REPO_ROOT_FILE_ENV, str(record))
     recorded: list[str] = []
 
-    assert repo.script_repository_root(scripts, warn=recorded.append) == live.resolve()
+    assert (
+        repo.script_repository_root(script_dir, warn=recorded.append) == live.resolve()
+    )
     assert len(recorded) == 1
     assert "Nix store path" in recorded[0]

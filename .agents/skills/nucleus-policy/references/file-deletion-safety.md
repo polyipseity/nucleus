@@ -9,13 +9,13 @@ alwaysApply: false
 
 ## POSIX
 
-Packages: `rip2` via managedPackages (nixpkgs and Homebrew), `safe-rm` via bun (kaelzhang package). Interactive zsh wrappers in `src/scripts/shell/init.zsh` delegate to `src/nucleus_utils/shell_startup.py`, which blocks `rm`, `del`, `rd`, `rmdir`, `erase`, `ri`, `unlink`, `shred` with an error and returns 1.
+Packages: `rip2` via managedPackages (nixpkgs and Homebrew), `safe-rm` via bun (kaelzhang package). Interactive zsh wrappers in `src/nucleus_utils/shell/init.zsh` delegate to `src/nucleus_utils/shell_startup.py`, which blocks `rm`, `del`, `rd`, `rmdir`, `erase`, `ri`, `unlink`, `shred` with an error and returns 1.
 
 Non-interactive shells have two defenses: a `rm()` function in `.zshenv` via `programs.zsh.envExtra` delegating to `safe-rm`, and a `~/.local/bin/rm` wrapper via `home.file` doing the same. The PATH wrapper is the reliable path for `sh -c "rm ..."` and agent subshells because managed append PATH puts `~/.local/bin` before system paths. Non-managed shells (bash, sh, fish) get only the PATH binary, no alias.
 
 ## Windows
 
-`rip2` comes from Scoop (`src/modules/scoop-manifests/rip2.json`), `clink` from WinGet DSC (`chrisant996.Clink`). `Invoke-SafeDelete` in `src/scripts/shell/profile.ps1.in` overrides `rm`, `del`, `rd`, `erase`, `ri`, `rmdir`, `unlink`, `shred`, `Remove-Item` on every host. Windows recycles through `[Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile`/`DeleteDirectory` with `SendToRecycleBin`, falling back to original `Remove-Item` for non-filesystem targets; POSIX delegates to `safe-rm` and falls back when absent. Interactive Windows sessions print a tip.
+`rip2` comes from Scoop (`src/modules/scoop-manifests/rip2.json`), `clink` from WinGet DSC (`chrisant996.Clink`). `Invoke-SafeDelete` in `src/nucleus_utils/shell/profile.ps1.in` overrides `rm`, `del`, `rd`, `erase`, `ri`, `rmdir`, `unlink`, `shred`, `Remove-Item` on every host. Windows recycles through `[Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile`/`DeleteDirectory` with `SendToRecycleBin`, falling back to original `Remove-Item` for non-filesystem targets; POSIX delegates to `safe-rm` and falls back when absent. Interactive Windows sessions print a tip.
 
 `src/nucleus_windows/safe_delete_shims.py` writes the clink Lua filter (`src/nucleus_windows/platform/user/clink/safedel.lua`) to `%LOCALAPPDATA%\clink\safedel.lua`, rewriting `del`, `erase`, `rd`, `rmdir`, `rm` to `rip.exe`. The clink AutoRun loads it when clink resolves on PATH; the doskey AutoRun is always registered, so a cmd.exe without clink still routes those words to rip. It also copies `rip.exe` as `rm.exe`, `del.exe`, `rd.exe`, `rmdir.exe`, `erase.exe`, `ri.exe` into `%USERPROFILE%\.local\bin` and `<USER root>\bin`.
 
@@ -29,7 +29,7 @@ Non-interactive shells have two defenses: a `rm()` function in `.zshenv` via `pr
 
 `src/users/default/agents/instructions/file-deletion-safety.instructions.md` tells agents never to use rm or equivalents, to use safe alternatives, and never to invoke `/bin/rm` or `cmd.exe`.
 
-The guard is `src/scripts/notify/filters/safe-delete.ts` in `--hook` mode, exposed as `nucleus utils harness check-deletion`: PATH command on POSIX, `nucleus.cmd` written by `src/nucleus_windows/app_shim.py` on Windows. It denies native paths, `cmd`/`cmd.exe` in command position, and `find -delete`. A bare word is proven or unproven by `settings.unproven` (`ask` default, `deny`, `allow`); `rip` is a no-match allow. `-NoProfile` or an unambiguous prefix such as `-nop` on Windows is unproven. A heredoc body is data; `find -exec rm {} \;` is analyzed as a command; a backslash-escaped word resolves through PATH. `tests/scripts/test_safe_delete_guard.py` pins the split.
+The guard is `src/nucleus_utils/harness/filters/safe-delete.ts` in `--hook` mode, exposed as `nucleus utils harness check-deletion`: PATH command on POSIX, `nucleus.cmd` written by `src/nucleus_windows/app_shim.py` on Windows. It denies native paths, `cmd`/`cmd.exe` in command position, and `find -delete`. A bare word is proven or unproven by `settings.unproven` (`ask` default, `deny`, `allow`); `rip` is a no-match allow. `-NoProfile` or an unambiguous prefix such as `-nop` on Windows is unproven. A heredoc body is data; `find -exec rm {} \;` is analyzed as a command; a backslash-escaped word resolves through PATH. `tests/nucleus_utils/test_safe_delete_guard.py` pins the split.
 
 The guard registers no hook of its own: it is a `check-deletion` subcommand and the shared policy used by `harness decide-call`. Hook-bearing harnesses (Claude Code, Copilot, Cursor) register `harness decide-call` as a decision hook, so they run the same filter and apply `settings.unproven`; Pi and opencode use instructions and extensions only.
 

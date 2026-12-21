@@ -122,7 +122,7 @@ def replica_sync_scheduled_task(repo_root: Path, *, enabled: bool) -> bool:
             _unregister(_REPLICA_TASK)
             _emit(_COMMAND, f"removed scheduled task '{_REPLICA_TASK}' (disabled)")
         return False
-    handover = repo_root / "src" / "scripts" / "lib" / "python-handover.ps1"
+    handover = repo_root / "src" / "nucleus_utils" / "shell" / "python-handover.ps1"
     if not handover.is_file():
         _emit(
             _COMMAND, f"cloud sync handover not found at '{handover}'.", Level.WARNING

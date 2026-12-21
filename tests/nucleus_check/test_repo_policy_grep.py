@@ -57,7 +57,7 @@ def _write(root: Path, name: str, text: str) -> None:
 def _clean_tree(root: Path) -> None:
     """Create the smallest tree every sub-check reports nothing on."""
     _write(root, "src/nucleus_svc/daemons.py", '"""The mount daemons."""\n')
-    _write(root, "src/scripts/services/daemon.sh", "#!/usr/bin/env bash\n:\n")
+    _write(root, "src/nucleus_utils/shell/daemon.sh", "#!/usr/bin/env bash\n:\n")
     _write(root, "src/nucleus_macos/host/homebrew.nix", 'casks = [ "fuse-t" ];\n')
     _write(root, "src/nucleus_svc/health.py", _CLEAN_HEALTH_LIBRARY)
 
@@ -180,7 +180,9 @@ def test_activation_resolution_reports_a_two_character_command(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """A bare two-character command is reported; nothing is too short to check."""
-    _write(tmp_path, "src/scripts/configs/probe.sh", "#!/usr/bin/env bash\n  ip link\n")
+    _write(
+        tmp_path, "src/nucleus_utils/shell/probe.sh", "#!/usr/bin/env bash\n  ip link\n"
+    )
     _stub_git(monkeypatch)
     context, paths = _full(tmp_path)
 
@@ -188,7 +190,7 @@ def test_activation_resolution_reports_a_two_character_command(
 
     assert _messages(scanned) == (
         (
-            "src/scripts/configs/probe.sh:2: bare external command 'ip' not resolved "
+            "src/nucleus_utils/shell/probe.sh:2: bare external command 'ip' not resolved "
             "via store-path arg or PATH prepend"
         ),
     )
@@ -200,7 +202,7 @@ def test_activation_resolution_accepts_the_managed_nucleus_command(
     """The single nucleus binary sits beside the system tools, so it resolves."""
     _write(
         tmp_path,
-        "src/scripts/configs/probe.sh",
+        "src/nucleus_utils/shell/probe.sh",
         "#!/usr/bin/env bash\nnucleus apply\n",
     )
     _stub_git(monkeypatch)
@@ -218,7 +220,7 @@ def test_activation_resolution_rejects_a_bare_nucleus_utils_call(
     """A bare nucleus-utils call is not a managed command, so it is rejected."""
     _write(
         tmp_path,
-        "src/scripts/configs/probe.sh",
+        "src/nucleus_utils/shell/probe.sh",
         "#!/usr/bin/env bash\nnucleus-utils output say hi\n",
     )
     _stub_git(monkeypatch)
@@ -228,7 +230,7 @@ def test_activation_resolution_rejects_a_bare_nucleus_utils_call(
 
     assert _messages(scanned) == (
         (
-            "src/scripts/configs/probe.sh:2: bare external command 'nucleus-utils' "
+            "src/nucleus_utils/shell/probe.sh:2: bare external command 'nucleus-utils' "
             "not resolved via store-path arg or PATH prepend"
         ),
     )
@@ -240,7 +242,7 @@ def test_activation_resolution_accepts_a_path_provided_tool(
     """A tool the script resolves by prepending its helper needs no store path."""
     _write(
         tmp_path,
-        "src/scripts/configs/probe.sh",
+        "src/nucleus_utils/shell/probe.sh",
         '#!/usr/bin/env bash\nPATH="${_ip_bin}:$PATH"\nip link\n',
     )
     _stub_git(monkeypatch)
@@ -263,10 +265,12 @@ def test_activation_resolution_resets_the_case_state_between_files(
     """
     _write(
         tmp_path,
-        "src/scripts/agents/aaa-leak.sh",
+        "src/nucleus_utils/shell/aaa-leak.sh",
         '#!/usr/bin/env bash\ncase "$_y" in\n  a) : ;;\n',
     )
-    _write(tmp_path, "src/scripts/configs/probe.sh", "#!/usr/bin/env bash\n  ip link\n")
+    _write(
+        tmp_path, "src/nucleus_utils/shell/probe.sh", "#!/usr/bin/env bash\n  ip link\n"
+    )
     _stub_git(monkeypatch)
     context, paths = _full(tmp_path)
 
@@ -274,7 +278,7 @@ def test_activation_resolution_resets_the_case_state_between_files(
 
     assert _messages(scanned) == (
         (
-            "src/scripts/configs/probe.sh:2: bare external command 'ip' not resolved "
+            "src/nucleus_utils/shell/probe.sh:2: bare external command 'ip' not resolved "
             "via store-path arg or PATH prepend"
         ),
     )
@@ -286,7 +290,7 @@ def test_activation_resolution_survives_a_one_line_case(
     """A ``case ... esac`` on one line closes itself, so the next line is read."""
     _write(
         tmp_path,
-        "src/scripts/configs/probe.sh",
+        "src/nucleus_utils/shell/probe.sh",
         '#!/usr/bin/env bash\n  case "$_x" in a) _x=0 ;; esac\n  ip link\n',
     )
     _stub_git(monkeypatch)
@@ -296,7 +300,7 @@ def test_activation_resolution_survives_a_one_line_case(
 
     assert _messages(scanned) == (
         (
-            "src/scripts/configs/probe.sh:3: bare external command 'ip' not resolved "
+            "src/nucleus_utils/shell/probe.sh:3: bare external command 'ip' not resolved "
             "via store-path arg or PATH prepend"
         ),
     )
@@ -313,7 +317,7 @@ def test_activation_resolution_stops_at_an_unclosed_case(
     """
     _write(
         tmp_path,
-        "src/scripts/configs/probe.sh",
+        "src/nucleus_utils/shell/probe.sh",
         '#!/usr/bin/env bash\ncase "$_x" in\n  a) : ;;\nesac\nip link\n',
     )
     _stub_git(monkeypatch)
@@ -335,7 +339,7 @@ def test_activation_resolution_ignores_an_embedded_awk_body(
     """
     _write(
         tmp_path,
-        "src/scripts/configs/probe.sh",
+        "src/nucleus_utils/shell/probe.sh",
         "#!/usr/bin/env bash\nsome_bare_tool /dev/null\n"
         '"$_t_awk_bin" \'\n'
         '  BEGIN { section = "" }\n'
@@ -363,7 +367,7 @@ def test_activation_resolution_ignores_a_continuation_line(
     """A continued line is one command; its redirect is not a bare binary."""
     _write(
         tmp_path,
-        "src/scripts/configs/probe.sh",
+        "src/nucleus_utils/shell/probe.sh",
         "#!/usr/bin/env bash\n  some_tool arg1 \\\n"
         '    2>/dev/null || warn "no output"\n',
     )
@@ -597,7 +601,7 @@ def test_cloud_mount_reports_an_install_site(tmp_path: Path) -> None:
     _clean_tree(tmp_path)
     _write(
         tmp_path,
-        "src/scripts/services/mount.sh",
+        "src/nucleus_utils/shell/mount.sh",
         "#!/usr/bin/env bash\nbrew install --cask macfuse\n",
     )
     context, paths = _full(tmp_path)
@@ -650,7 +654,7 @@ def test_supervision_reports_an_outside_threshold_reference(tmp_path: Path) -> N
     _write(tmp_path, "src/nucleus_svc/health.py", _CLEAN_HEALTH_LIBRARY)
     _write(
         tmp_path,
-        "src/scripts/services/other.sh",
+        "src/nucleus_utils/shell/other.sh",
         "#!/usr/bin/env bash\necho $_LOOP_RESTARTS\n",
     )
     context, paths = _full(tmp_path)

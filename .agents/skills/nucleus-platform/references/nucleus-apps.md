@@ -1,7 +1,7 @@
 ---
 description: "Use when adding, renaming, or reviewing nucleus command-surface entries (subcommand dispatch, wrappers, completions, or the agent-host-shell wrapper). Covers the single-binary command surface, internal-invocation policy, Windows parity, completion generation, and the agent-host-shell wrapper location."
 name: "Nucleus Command Surface"
-applyTo: "src/flake.nix, scripts/**/*.sh, scripts/**/*.ps1, src/scripts/**/*.sh, src/scripts/**/*.ps1, src/scripts/**/*.py, src/nucleus_check/completions/**, src/modules/shell/default.nix"
+applyTo: "src/flake.nix, scripts/**/*.sh, scripts/**/*.ps1, src/nucleus_utils/shell/**/*.sh, src/nucleus_utils/shell/**/*.ps1, src/nucleus_utils/shell/**/*.in, src/nucleus_utils/configs/**, src/nucleus_check/completions/**, src/modules/shell/default.nix"
 ---
 
 # Nucleus command surface
@@ -14,7 +14,7 @@ A service is never a public command. `camilladsp-heartbeat` is reached through t
 
 Stop at the first fit:
 
-1. Not user-facing (library, daemon helper, activation step, or `src/scripts/` payload): keep it a plain module or script, with no PATH command.
+1. Not user-facing (library, daemon helper, activation step, or package-owned payload under `src/nucleus_utils/`): keep it a plain module or script, with no PATH command.
 2. A variant of an existing command: add a subcommand to an existing package's dispatch under `src/nucleus/` (`pyproject.toml` `nucleus.commands` entry points, flag metadata in `src/nucleus/core/flags.py`).
 3. A new top-level concern: register a `src/nucleus_<name>/` package with its `nucleus.commands` entry point and `COMMAND_FLAGS` entry. An entry that must never be invoked by hand stays internal and is wired from its store path.
 
@@ -24,11 +24,11 @@ Internal code never calls a bare `nucleus-*` PATH command (there is none): use `
 
 ## Windows
 
-`src/nucleus_windows/app_shim.py` converges the one managed `nucleus.cmd` shim in `%USERPROFILE%\.local\bin` from `nucleus-apps.json` and sweeps legacy `nucleus-*.cmd` shims when enabled. `src/nucleus_windows/entry.py` handles `nucleus apply`, refusing an already-elevated session and re-launching itself elevated through `ShellExecuteExW`; provisioning writes SYSTEM paths under `%ProgramData%\nucleus` in that elevated session. `src/scripts/lib/python-handover.ps1` is the checkout handover for a profile wrapper. `scripts/bootstrap.sh` and `scripts/bootstrap.ps1` are the one paired entry point.
+`src/nucleus_windows/app_shim.py` converges the one managed `nucleus.cmd` shim in `%USERPROFILE%\.local\bin` from `nucleus-apps.json` and sweeps legacy `nucleus-*.cmd` shims when enabled. `src/nucleus_windows/entry.py` handles `nucleus apply`, refusing an already-elevated session and re-launching itself elevated through `ShellExecuteExW`; provisioning writes SYSTEM paths under `%ProgramData%\nucleus` in that elevated session. `src/nucleus_utils/shell/python-handover.ps1` is the checkout handover for a profile wrapper. `scripts/bootstrap.sh` and `scripts/bootstrap.ps1` are the one paired entry point.
 
 ## Completions
 
-`nucleus_check.completions.generate` reads `src/modules/completions/nucleus-cli-spec.json` against the command list in `src/modules/completions/nucleus-apps.json` and writes both generated regions: the zsh completion files and the PowerShell flag inventory in `src/scripts/shell/profile.ps1.in`. Regenerate every committed completion artifact after a command-surface change; step `10-completions-fresh` and the flake checks fail on drift. Never hand-edit generated files.
+`nucleus_check.completions.generate` reads `src/modules/completions/nucleus-cli-spec.json` against the command list in `src/modules/completions/nucleus-apps.json` and writes both generated regions: the zsh completion files and the PowerShell flag inventory in `src/nucleus_utils/shell/profile.ps1.in`. Regenerate every committed completion artifact after a command-surface change; step `10-completions-fresh` and the flake checks fail on drift. Never hand-edit generated files.
 
 ## Agent host wrapper
 

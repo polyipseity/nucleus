@@ -7,7 +7,7 @@
 // host's home directory or PATH: "managed" is a host where the wrapper is
 // deployed, "plain" is a host where the word reaches a real deletion binary.
 
-import type { Decision, Rule } from "../../src/scripts/notify/filters/safe-delete.ts";
+import type { Decision, Rule } from "../../src/nucleus_utils/harness/filters/safe-delete.ts";
 
 export type UnprovenSetting = "ask" | "deny" | "allow";
 export type RedirectEnvironment = "managed" | "plain";

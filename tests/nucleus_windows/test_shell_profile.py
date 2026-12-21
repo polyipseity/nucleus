@@ -16,7 +16,7 @@ _SHARED = (
 
 """The real shared profile template in the repository."""
 _REAL_SHARED_PROFILE = (
-    Path(__file__).resolve().parents[2] / "src/scripts/shell/profile.ps1.in"
+    Path(__file__).resolve().parents[2] / "src/nucleus_utils/shell/profile.ps1.in"
 )
 
 """The POSIX-only tokens the shared template carries."""

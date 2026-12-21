@@ -1,7 +1,7 @@
 """The decision document the harness hooks speak.
 
 One shape, defined once: the approval resolver prints it, the call filter renders
-it, and ``src/scripts/notify/harness/decision-contract.schema.json`` is its
+it, and ``src/nucleus_utils/harness/decision-contract.schema.json`` is its
 authority. Keeping it out of either module lets each import the other's entry
 point without a cycle.
 """

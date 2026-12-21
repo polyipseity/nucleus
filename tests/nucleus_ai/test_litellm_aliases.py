@@ -5,13 +5,17 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import cast
 
+from nucleus_ai import litellm_aliases
 from tests.scripts_support import REPO_ROOT, project_python
 
 """Public API of this test module (empty)."""
 __all__ = ()
 
-"""The alias extractor script under test."""
-_ALIASES_PY = REPO_ROOT / "src/scripts/lib/litellm-aliases.py"
+"""The alias extractor module under test, as ``python -m`` spells it."""
+_MODULE = "nucleus_ai.litellm_aliases"
+
+"""The expected module file for the importability guard."""
+_MODULE_FILE = REPO_ROOT / "src" / "nucleus_ai" / "litellm_aliases.py"
 
 """The live LiteLLM configuration."""
 _LIVE_CONFIG = REPO_ROOT / "src/modules/configs/litellm/config.yml"
@@ -21,7 +25,7 @@ def _run_aliases(tmp_path: Path, yaml_text: str) -> tuple[int, dict[str, object]
     """Run the extractor on one YAML fixture and return status, JSON, and stderr."""
     config = tmp_path / "config.yml"
     config.write_text(yaml_text, encoding="utf-8")
-    completed = project_python((str(_ALIASES_PY), "--config", str(config)))
+    completed = project_python(("-m", _MODULE, "--config", str(config)))
     if completed.returncode != 0:
         return completed.returncode, {}, completed.stderr
     parsed: object = json.loads(completed.stdout)
@@ -37,9 +41,18 @@ def _limits(output: Mapping[str, object], alias: str) -> tuple[object, object]:
     return typed["maxInputTokens"], typed["maxOutputTokens"]
 
 
+def test_the_aliases_module_is_importable_and_exposes_main() -> None:
+    """The module lives in nucleus_ai and exports the callable API."""
+    assert Path(litellm_aliases.__file__).resolve() == _MODULE_FILE
+    assert isinstance(litellm_aliases.__all__, tuple)
+    assert issubclass(litellm_aliases.AliasError, ValueError)
+    assert callable(litellm_aliases.main)
+    assert callable(litellm_aliases.parse_args)
+
+
 def test_live_config_exposes_the_two_current_aliases() -> None:
     """The live configuration exits zero and reports both alias limits."""
-    completed = project_python((str(_ALIASES_PY), "--config", str(_LIVE_CONFIG)))
+    completed = project_python(("-m", _MODULE, "--config", str(_LIVE_CONFIG)))
     assert completed.returncode == 0, (
         f"rc={completed.returncode} stderr={completed.stderr}"
     )
@@ -135,7 +148,7 @@ def test_in_deployment_conflicting_limits_fail_and_name_deployment(
         "      max_input_tokens: 128000\n",
         encoding="utf-8",
     )
-    completed = project_python((str(_ALIASES_PY), "--config", str(config)))
+    completed = project_python(("-m", _MODULE, "--config", str(config)))
     assert completed.returncode != 0, f"rc=0 out={completed.stdout}"
     assert "conflicting max_input_tokens values" in completed.stderr, completed.stderr
     assert "default (openai/a)" in completed.stderr, completed.stderr
@@ -143,7 +156,7 @@ def test_in_deployment_conflicting_limits_fail_and_name_deployment(
 
 def test_default_config_path_resolves_from_repo_root() -> None:
     """Omitting ``--config`` reads the tracked configuration relative to the repo."""
-    completed = project_python((str(_ALIASES_PY),), cwd=REPO_ROOT)
+    completed = project_python(("-m", _MODULE), cwd=REPO_ROOT)
     assert completed.returncode == 0, (
         f"rc={completed.returncode} err={completed.stderr}"
     )

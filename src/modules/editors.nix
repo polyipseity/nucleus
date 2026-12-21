@@ -195,9 +195,11 @@ let
         neovimTerminalProgramsLua
         shiftNumberLuaTable
       ]
-      (builtins.readFile ../scripts/editors/neovim-init.lua);
+      (builtins.readFile ../nucleus_utils/configs/neovim/init.lua);
 
-  activationBundle = pkgs.callPackage ../nucleus/config/script-tree.nix { };
+  activationBundle = pkgs.callPackage ../nucleus/config/script-tree.nix {
+    pythonModules = [ "nucleus_utils" ];
+  };
 in
 {
   programs.neovim = {
@@ -266,13 +268,15 @@ in
     # only control the trust UI and cannot pre-trust a folder. A missing or
     # locked DB warns instead of failing, so a first run does not break.
     trustVscodeWorkspace = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-      "${pkgs.python3}/bin/python" "${activationBundle}/src/scripts/editors/trust-vscode-workspace.py"
+      PYTHONPATH="${activationBundle}/src" \
+        "${pkgs.python3}/bin/python" -m nucleus_utils.trust_vscode
     '';
 
     # Shares trust-paths.json with trustVscodeWorkspace so both trust the
     # same directories.
     trustPiProject = lib.hm.dag.entryAfter [ "trustVscodeWorkspace" ] ''
-      "${pkgs.python3}/bin/python" "${activationBundle}/src/scripts/editors/trust-pi-project.py"
+      PYTHONPATH="${activationBundle}/src" \
+        "${pkgs.python3}/bin/python" -m nucleus_utils.trust_pi
     '';
   };
 }

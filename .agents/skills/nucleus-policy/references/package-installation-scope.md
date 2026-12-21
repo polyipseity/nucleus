@@ -1,7 +1,7 @@
 ---
 description: "Use when adding, updating, or reviewing package installations across hosts (nixpkgs, WinGet, Scoop, cargo-binstall, bun). Enforces user-level-only for all tools and libraries, blocking system-wide installations, and documents shell-level enforcement for system-install-only build tools."
 name: "Package Installation Scope"
-applyTo: "src/**/*.nix, src/**/*.ps1, src/**/*.py, src/nucleus_windows/host/**/*.yml, scripts/**, src/scripts/**"
+applyTo: "src/**/*.nix, src/**/*.ps1, src/**/*.py, src/nucleus_windows/host/**/*.yml, scripts/**, src/nucleus_utils/shell/**"
 ---
 
 # Package installation scope
@@ -36,14 +36,14 @@ Not for interactive dev use:
 
 Blocked tools are overridden as shell functions that intercept toward devShell: `$DIRENV_DIR` → devShell → alternative bundle → error. Educational blocks (`npm`/`npx`/`node`/`corepack`, `pip`/`pip3`, `python`/`python3`) ban outright.
 
-- POSIX zsh: one-line wrappers in `src/scripts/shell/init.zsh` delegate to `nucleus utils shell zsh-run-command` in `src/nucleus_utils/shell_startup.py`.
-- PowerShell: `src/scripts/shell/profile.ps1.in` (shared, consumed by `pwsh.nix` on POSIX and `src/nucleus_windows/shell_profile.py` on Windows).
+- POSIX zsh: one-line wrappers in `src/nucleus_utils/shell/init.zsh` delegate to `nucleus utils shell zsh-run-command` in `src/nucleus_utils/shell_startup.py`.
+- PowerShell: `src/nucleus_utils/shell/profile.ps1.in` (shared, consumed by `pwsh.nix` on POSIX and `src/nucleus_windows/shell_profile.py` on Windows).
 
 `DIRENV_DIR` pass-through is required in every blocking function. Not blocked: `cargo-binstall`, `cargo-cache`, `rustup`, `ruff`, `ty`.
 
 PATH goes through `home.sessionPath` (→ `~/.zshenv`), not `initContent`, so it survives direnv deactivation.
 
-To change the blocked set: edit `src/nucleus_utils/shell_startup.py`, the zsh trampoline list in `src/scripts/shell/init.zsh`, and the matching block in `src/scripts/shell/profile.ps1.in`, update this file, and add devShell tools to `devShells.default` in `src/flake.nix`.
+To change the blocked set: edit `src/nucleus_utils/shell_startup.py`, the zsh trampoline list in `src/nucleus_utils/shell/init.zsh`, and the matching block in `src/nucleus_utils/shell/profile.ps1.in`, update this file, and add devShell tools to `devShells.default` in `src/flake.nix`.
 
 ## Managed package classification
 

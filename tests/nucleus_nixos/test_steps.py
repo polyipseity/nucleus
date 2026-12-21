@@ -72,7 +72,7 @@ def isolate(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
 def checkout(tmp_path: Path) -> Path:
     """Create the minimum checkout the two registry steps resolve."""
     root = tmp_path / "nucleus"
-    (root / "src/scripts").mkdir(parents=True)
+    (root / "src/nucleus_utils/shell").mkdir(parents=True)
     (root / "src/flake.nix").write_text("", encoding="utf-8")
     return root
 

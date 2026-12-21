@@ -1,7 +1,7 @@
 ---
 description: "Use when editing infrastructure code, data files, or MANUAL.md."
 name: "Documentation Standards"
-applyTo: "src/**/*.nix, src/**/*.py, src/**/*.ps1, src/**/*.json, src/**/*.jsonc, src/**/*.yml, src/nucleus_windows/host/**/*.yml, src/nucleus_*/host/MANUAL.md, scripts/**, src/scripts/**"
+applyTo: "src/**/*.nix, src/**/*.py, src/**/*.ps1, src/**/*.json, src/**/*.jsonc, src/**/*.yml, src/nucleus_windows/host/**/*.yml, src/nucleus_*/host/MANUAL.md, scripts/**, src/nucleus_utils/**"
 alwaysApply: true
 ---
 

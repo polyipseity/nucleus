@@ -24,7 +24,7 @@ let
     "send_notification.py"
   ];
 
-  guardPolicy = "/src/scripts/notify/filters/safe-delete.ts";
+  guardPolicy = "/src/nucleus_utils/harness/filters/safe-delete.ts";
   flatAgentsNix = flatten (read "/src/modules/agents.nix");
   flatShellDefaultNix = flatten (read "/src/modules/shell/default.nix");
   flatAppShim = flatten (read "/src/nucleus_windows/app_shim.py");

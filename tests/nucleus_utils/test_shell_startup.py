@@ -189,7 +189,7 @@ def _patch_which(
 
 def _render_init_zsh() -> str:
     """Render init.zsh with sample token values matching default.nix."""
-    text = (_REPO_ROOT / "src/scripts/shell/init.zsh").read_text(encoding="utf-8")
+    text = (_REPO_ROOT / "src/nucleus_utils/shell/init.zsh").read_text(encoding="utf-8")
     replacements = {
         "__AGENT_ENV_VAR_NAMES__": "AGENT CLAUDE_CODE",
         "__AGENT_DEVIN_POSIX_PATH__": "/nonexistent-nucleus-devin",
@@ -1202,7 +1202,7 @@ def test_usage_lists_all_startup_verbs() -> None:
 
 def test_init_zsh_renders_tokens_and_keeps_minimal_trampolines() -> None:
     """The template renders cleanly and wrapper lines forward to Python."""
-    raw = (_REPO_ROOT / "src/scripts/shell/init.zsh").read_text(encoding="utf-8")
+    raw = (_REPO_ROOT / "src/nucleus_utils/shell/init.zsh").read_text(encoding="utf-8")
     assert "__MACOS_ICLOUD_HOOKS__" in raw
     assert raw.index("__MACOS_ICLOUD_HOOKS__") < raw.index(
         'command nucleus utils shell zsh-hook startup "$PWD"'

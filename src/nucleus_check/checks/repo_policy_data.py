@@ -10,9 +10,8 @@ here-string citation window.
 
 Two rules read the tree through git: the dummy-key scan reads ``git ls-files``,
 and every pattern scan filters a working-tree walk through the gitignore rules.
-The instruction byte cap stays a child, because
-``src/scripts/lib/instruction-byte-cap.py`` is the validator's single source of
-truth.
+The instruction byte cap calls :mod:`nucleus_check.instruction_byte_cap`
+directly, because that module is the validator's single source of truth.
 
 The 30-line heredoc cap and the 10-line here-string cap (25 for a C# interop
 block) live in this module.
@@ -20,17 +19,16 @@ block) live in this module.
 
 import os
 import re
-import sys
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import jsonio, process, roots
+from nucleus.core import jsonio, roots
 from nucleus.core.jsonio import JSON
 from nucleus.core.platform_ import current_host
 from nucleus.core.pssa import POWERSHELL_PATHSPECS
 from nucleus.core.tree import split_lines
-from nucleus_check import report
+from nucleus_check import instruction_byte_cap, report
 from nucleus_check.policy import (
     Finding,
     RuleReport,
@@ -297,42 +295,24 @@ def _missing_instruction_links(tree: Tree) -> tuple[str, ...]:
 
 # --- instruction byte cap -----------------------------------------------------
 
-"""The validator that owns the 100000-byte cap."""
-_CAP_VALIDATOR = "src/scripts/lib/instruction-byte-cap.py"
-
 
 def _instruction_byte_cap(
     context: StepContext, _tree: Tree, _paths: tuple[str, ...]
 ) -> bool:
     """Report the shared validator's verdict, which owns the 100000-byte cap."""
-    completed = process.run(
-        (
-            sys.executable,
-            str(context.repo_root / _CAP_VALIDATOR),
-            str(context.repo_root),
-        ),
-        cwd=context.repo_root,
-        env=context.environment(),
-        timeout=context.remaining(),
-        check=False,
-        new_session=True,
-    )
-    if not completed.ok:
-        for line in (*completed.stdout.splitlines(), *completed.stderr.splitlines()):
-            if line:
-                report.print_step_error(context, line)
+    result = instruction_byte_cap.check(context.repo_root)
+    if not result.ok:
+        report.print_step_error(context, result.message)
         report.print_step_error(context, "instruction byte cap failed.")
         return True
-    for line in completed.stdout.splitlines():
-        if line:
-            report.print_step_message(context, line)
+    report.print_step_message(context, result.message)
     return False
 
 
 # --- embedded content enforcement ---------------------------------------------
 
 """The directory whose shell scripts owe no oversized heredoc."""
-_EMBEDDED_DIR = "src/scripts"
+_EMBEDDED_DIR = "src/nucleus_utils/shell"
 
 """The heredoc content-line cap."""
 _HEREDOC_LIMIT = 30
@@ -386,9 +366,9 @@ def _embedded_content(context: StepContext, tree: Tree, paths: tuple[str, ...]) 
 def _shell_scripts(
     context: StepContext, tree: Tree, paths: tuple[str, ...]
 ) -> tuple[str, ...]:
-    """Return the shell scripts under ``src/scripts`` the heredoc scan reads.
+    """Return the shell scripts under ``src/nucleus_utils/shell`` the heredoc scan reads.
 
-    A scoped run keeps the caller's paths under ``src/scripts``; a whole-tree
+    A scoped run keeps the caller's paths under ``src/nucleus_utils/shell``; a whole-tree
     run walks that directory and applies the gitignore filter.
     """
     if context.has_args:

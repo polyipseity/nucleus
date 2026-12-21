@@ -1,4 +1,3 @@
-#!/usr/bin/env python
 """Emit the LiteLLM alias limit table consumed by harness model provisioning.
 
 Reads src/modules/configs/litellm/config.yml and writes one JSON object to
@@ -20,14 +19,11 @@ Rules:
 import argparse
 import json
 import sys
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, cast
 
-try:
-    import yaml
-except Exception as exc:  # pragma: no cover - exercised by runtime env
-    print(f"litellm-aliases: cannot import yaml: {exc}", file=sys.stderr)
-    raise SystemExit(2) from exc
+import yaml
 
 """Public API of this module."""
 __all__ = (
@@ -55,8 +51,8 @@ class AliasError(ValueError):
 
 
 def _repo_root() -> Path:
-    """Return the repository root from this script's location."""
-    return Path(__file__).resolve().parents[3]
+    """Return the repository root from this module's location."""
+    return Path(__file__).resolve().parents[2]
 
 
 def _default_config() -> Path:
@@ -196,7 +192,7 @@ def render_json(table: dict[str, dict[str, int | None]]) -> str:
     return json.dumps(table, indent=2, sort_keys=False) + "\n"
 
 
-def parse_args(argv: list[str]) -> argparse.Namespace:
+def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     """Parse command-line arguments for the alias exporter."""
     parser = argparse.ArgumentParser(
         description="Emit LiteLLM alias token limits as JSON."
@@ -210,9 +206,9 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
-def main(argv: list[str]) -> int:
+def main(argv: Sequence[str] | None = None) -> int:
     """Run the alias exporter and return a process exit code."""
-    args = parse_args(argv)
+    args = parse_args(tuple(sys.argv[1:] if argv is None else argv))
     config_path = args.config if args.config is not None else _default_config()
     try:
         table = build_alias_table(_load_yaml(config_path))
@@ -224,4 +220,4 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main(sys.argv[1:]))
+    raise SystemExit(main())

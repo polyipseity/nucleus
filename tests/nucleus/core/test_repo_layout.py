@@ -1,5 +1,6 @@
-"""Repository layout checks for the shared Nix plumbing, host/platform trees, VM trees, and flake glue."""
+"""Repository layout checks for shared Nix plumbing, host/platform trees, VM trees, script payloads, and flake glue."""
 
+import os
 from pathlib import Path
 
 """Public API of this test module (empty)."""
@@ -86,6 +87,53 @@ _OLD_VM_PATHS = (
 )
 
 
+"""Moved script payload files that live inside their owning packages."""
+_SCRIPT_PAYLOAD_PATHS = (
+    "src/nucleus/core/merge_harness_models.py",
+    "src/nucleus_check/instruction_byte_cap.py",
+    "src/nucleus_ai/litellm_aliases.py",
+    "src/nucleus_macos/wallpaper_store.py",
+    "src/nucleus_utils/trust_pi.py",
+    "src/nucleus_utils/trust_vscode.py",
+    "src/nucleus_utils/configs/neovim/init.lua",
+    "src/nucleus_utils/configs/trust-paths.json",
+    "src/nucleus_utils/configs/trust-paths.schema.json",
+    "src/nucleus_utils/shell/bash-guard.sh",
+    "src/nucleus_utils/shell/pwsh-guard.ps1",
+    "src/nucleus_utils/shell/python-handover.ps1",
+    "src/nucleus_utils/shell/safe-delete-shim.sh",
+    "src/nucleus_utils/shell/init.zsh",
+    "src/nucleus_utils/shell/profile.ps1.in",
+    "src/nucleus_utils/harness/filters/safe-delete.ts",
+    "src/nucleus_utils/harness/decision-contract.schema.json",
+)
+
+"""The deleted script tree, composed so this test does not name it literally."""
+_DELETED_SCRIPTS = "src/" + "scripts"
+
+"""Historical files that may still name the deleted tree.
+
+The root ``.gitignore`` carries an unremovable exception line for a deleted
+ignored directory and is never edited.
+"""
+_HISTORICAL_SCRIPTS_REFERENCES = frozenset({".gitignore"})
+
+"""Directories the deleted-tree text scan never enters."""
+_SCAN_SKIPPED_DIRS = frozenset(
+    {
+        ".git",
+        ".mypy_cache",
+        ".pi",
+        ".pytest_cache",
+        ".ruff_cache",
+        ".rumdl_cache",
+        ".superpowers",
+        ".venv",
+        "__pycache__",
+    }
+)
+
+
 def test_shared_nix_paths_live_under_nucleus() -> None:
     """Every shared Nix file exists at its nucleus path and not at its old path."""
     missing = [path for path in _SHARED_PATHS if not (_REPO / path).is_file()]
@@ -111,3 +159,36 @@ def test_vm_paths_live_under_nucleus_vm() -> None:
 
     assert not missing, f"missing VM paths: {missing}"
     assert not stale, f"old VM paths still exist: {stale}"
+
+
+def test_script_payload_lives_under_owning_packages() -> None:
+    """Every converted or moved script payload exists at its package path."""
+    missing = [path for path in _SCRIPT_PAYLOAD_PATHS if not (_REPO / path).is_file()]
+    stale = (_REPO / _DELETED_SCRIPTS).exists()
+
+    assert not missing, f"missing script payload paths: {missing}"
+    assert not stale, "the deleted script tree still exists"
+
+
+def test_no_repository_file_names_the_deleted_script_tree() -> None:
+    """No repository file references the deleted script tree except the .gitignore line."""
+    token = _DELETED_SCRIPTS.encode()
+    windows_token = _DELETED_SCRIPTS.replace("/", "\\").encode()
+    offenders: list[str] = []
+    for current, directories, files in os.walk(_REPO):
+        directories[:] = sorted(
+            name for name in directories if name not in _SCAN_SKIPPED_DIRS
+        )
+        for name in sorted(files):
+            path = Path(current) / name
+            if path.is_symlink() or not path.is_file():
+                continue
+            relative = path.relative_to(_REPO).as_posix()
+            if relative in _HISTORICAL_SCRIPTS_REFERENCES:
+                continue
+            data = path.read_bytes()
+            if token in data or windows_token in data:
+                offenders.append(relative)
+    assert offenders == [], "files still name the deleted script tree: " + ", ".join(
+        sorted(offenders)
+    )

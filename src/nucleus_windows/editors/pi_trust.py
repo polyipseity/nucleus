@@ -2,16 +2,15 @@
 
 Pi records project trust decisions in ``~/.pi/agent/trust.json`` (Windows:
 ``%USERPROFILE%\\.pi\\agent\\trust.json``). The shared path list lives in
-``src/scripts/editors/trust-paths.json`` and is the same list the POSIX
-``trust-pi-project.py`` and VSCode workspace trust read, so all three editors
-trust the same directories.
+``src/nucleus_utils/configs/trust-paths.json`` and is the same list the POSIX
+:mod:`nucleus_utils.trust_pi` and VSCode workspace trust read, so all three
+editors trust the same directories.
 
 A no-op when disabled, when the path list is absent or holds no directory, or
 when every entry is already trusted. IO errors are reported and the apply run
 continues.
 """
 
-import os
 import sys
 from collections.abc import Mapping
 from pathlib import Path
@@ -20,15 +19,13 @@ from typing import cast
 from nucleus.core import jsonio, output
 from nucleus.core.jsonio import JSON
 from nucleus.core.output import Level
+from nucleus_utils import trust_pi
 
 """Public API of this module."""
 __all__ = ("set_pi_project_trust",)
 
 """The command label every line of this module carries."""
 _COMMAND = "pi-project-trust"
-
-"""The shared trust path list, relative to the repository root."""
-_TRUST_PATHS = Path("src") / "scripts" / "editors" / "trust-paths.json"
 
 """The directory below the user home that holds pi's per-agent state."""
 _AGENT_DIR = Path(".pi") / "agent"
@@ -40,7 +37,7 @@ _TRUST_FILE = "trust.json"
 def set_pi_project_trust(*, repo_root: Path, enabled: bool = True) -> None:
     """Write a trusted entry for every shared directory in pi's trust database.
 
-    ``repo_root`` locates ``src/scripts/editors/trust-paths.json``. Each listed
+    ``repo_root`` locates ``src/nucleus_utils/configs/trust-paths.json``. Each listed
     path has a leading ``~`` expanded to the user home and is then made absolute,
     which is the key pi itself stores. A path that is not an existing directory
     is reported and skipped.
@@ -51,7 +48,7 @@ def set_pi_project_trust(*, repo_root: Path, enabled: bool = True) -> None:
     if not enabled:
         _emit("Set-PiProjectTrust: disabled; skipping", None)
         return
-    trust_paths_file = repo_root / _TRUST_PATHS
+    trust_paths_file = repo_root / trust_pi.TRUST_PATHS
     if not trust_paths_file.exists():
         _emit(
             f"Set-PiProjectTrust: trust-paths.json not found at {trust_paths_file}; "
@@ -59,14 +56,16 @@ def set_pi_project_trust(*, repo_root: Path, enabled: bool = True) -> None:
             Level.WARNING,
         )
         return
-    raw_paths = _path_list(trust_paths_file)
+    raw_paths = _load_paths(trust_paths_file)
+    if raw_paths is None:
+        return
     if not raw_paths:
         return
-    trust_path = _home() / _AGENT_DIR / _TRUST_FILE
+    trust_path = trust_pi.home_dir() / _AGENT_DIR / _TRUST_FILE
     trust_data = _existing_trust(trust_path)
     added = False
     for raw in raw_paths:
-        canonical = _canonical(raw)
+        canonical = trust_pi.canonical_path(raw, resolve_symlinks=False)
         if not canonical.is_dir():
             _emit(f"Set-PiProjectTrust: skipping {canonical} (not a directory)", None)
             continue
@@ -86,27 +85,20 @@ def set_pi_project_trust(*, repo_root: Path, enabled: bool = True) -> None:
     )
 
 
-def _home() -> Path:
-    """Return the invoking user's profile directory.
+def _load_paths(trust_paths_file: Path) -> tuple[str, ...] | None:
+    """Return the shared trust paths, reporting a read failure and skipping.
 
-    WHY: read ``HOME`` first; ``Path.home()`` ignores it on Windows, where
-    ``ntpath`` resolves ``~`` from ``USERPROFILE``; a process that leaves
-    ``HOME`` unset reaches the same profile there.
+    Returns:
+        The path list, or ``None`` when the file cannot be read or parsed.
     """
-    home = os.environ.get("HOME")
-    return Path(home) if bool(home) else Path.home()
-
-
-def _path_list(trust_paths_file: Path) -> tuple[str, ...]:
-    """Return the ``paths`` entries of ``trust_paths_file`` as strings."""
-    config = jsonio.read(trust_paths_file)
-    if not isinstance(config, Mapping):
-        return ()
-    mapping = cast("Mapping[str, JSON]", config)
-    paths = mapping.get("paths")
-    if not isinstance(paths, (list, tuple)):
-        return ()
-    return tuple(item for item in paths if isinstance(item, str))
+    try:
+        return trust_pi.load_trust_paths(trust_paths_file)
+    except (OSError, ValueError) as error:
+        _emit(
+            f"Set-PiProjectTrust: could not read {trust_paths_file} - {error}",
+            Level.WARNING,
+        )
+        return None
 
 
 def _existing_trust(trust_path: Path) -> dict[str, bool]:
@@ -134,20 +126,6 @@ def _bool_members(value: JSON) -> dict[str, bool]:
         return {}
     mapping = cast("Mapping[str, JSON]", value)
     return {key: item for key, item in mapping.items() if isinstance(item, bool)}
-
-
-def _canonical(raw: str) -> Path:
-    """Return ``raw`` with ``~`` expanded and normalized to an absolute path.
-
-    WHY: normalizing without resolving symlinks keeps the stored key with the
-    spelling pi was handed rather than the link target ``realpath`` would
-    produce.
-    """
-    expanded = raw.replace("~", str(_home()), 1) if raw.startswith("~") else raw
-    try:
-        return Path(os.path.abspath(expanded))
-    except OSError:
-        return Path(expanded)
 
 
 def _emit(message: str, level: Level | None) -> None:

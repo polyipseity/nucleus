@@ -47,17 +47,18 @@ with the checkout's `src` on `sys.path`. The child keeps the parent's streams an
 reports its own exit status, so a delegation still streams and still fails loudly.
 Do not reach for a shell wrapper to do this.
 
-## vs `src/scripts/`
+## vs package payload
 
-| | `scripts/` (here) | `src/scripts/` |
-|--|-------------------|----------------|
+| | `scripts/` (here) | package-owned payload |
+|--|-------------------|-----------------------|
 | Who runs it | A machine being bootstrapped, and the live checkout launcher | Nix activation, launchd/systemd units, the harness bridge |
-| Layout | Flat at repo root | Grouped by the consumer that runs it |
+| Layout | Flat at repo root | Grouped by the owning package under `src/nucleus_utils/` |
 
-Payload that runs as a file lives under `src/scripts/`: the shims, the shell profile
-templates, single-file helpers, and the harness-bridge data. Everything a command can
-import is a Python package in `src/nucleus_*/`, for example the completion generator at
-`src/nucleus_check/completions/generate.py`.
+Payload that runs as a file lives inside its owning package under `src/nucleus_utils/`:
+`shell/` holds the shims, shell profile templates, and guards; `configs/` holds shared
+data and templates; `harness/` holds the harness-bridge filter and decision schema.
+Everything a command can import is a Python package in `src/nucleus_*/`, for example
+the completion generator at `src/nucleus_check/completions/generate.py`.
 
 ## Cross-links
 

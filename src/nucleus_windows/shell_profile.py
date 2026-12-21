@@ -60,7 +60,7 @@ _POSIX_TOKENS = (
 )
 
 """The shared profile holding the managed block, repo-relative."""
-_SHARED_PROFILE = Path("src", "scripts", "shell", "profile.ps1.in")
+_SHARED_PROFILE = Path("src", "nucleus_utils", "shell", "profile.ps1.in")
 
 """The analyser settings file deployed beside the current-host profile."""
 _SETTINGS = "PSScriptAnalyzerSettings.psd1"

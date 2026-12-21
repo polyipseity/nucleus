@@ -193,13 +193,7 @@ def _one_filter(
     payload: str,
 ) -> _Verdict:
     """Run one filter and return its verdict, mapping every failure to ``ask``."""
-    script = (
-        Path(__file__).resolve().parent.parent.parent
-        / "scripts"
-        / "notify"
-        / _FILTERS
-        / f"{identifier}.ts"
-    )
+    script = Path(__file__).resolve().parent / _FILTERS / f"{identifier}.ts"
     if not script.is_file():
         return _Verdict(
             "ask",

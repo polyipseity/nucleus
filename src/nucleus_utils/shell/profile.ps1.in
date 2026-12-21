@@ -1083,7 +1083,7 @@ if ($IsWindows) {
     $repoRoot = Resolve-NucleusRepoRoot
     # WHY dot-source from the repo root: this profile is read as a string at eval
     # time, so there is no file of its own to resolve a sibling helper against.
-    . (Join-Path $repoRoot 'src\scripts\lib\python-handover.ps1')
+    . (Join-Path $repoRoot 'src\nucleus_utils\shell\python-handover.ps1')
     Invoke-NucleusPythonHandover -Command $Command -Module $Module -RepoRoot $repoRoot -Arguments $Arguments -NoExit
   }
   function nucleus {

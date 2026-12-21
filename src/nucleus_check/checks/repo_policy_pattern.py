@@ -530,7 +530,7 @@ def _logging_self_checks(tree: Tree, title: str) -> list[Finding]:
 # --- removed skip mechanism ---------------------------------------------------
 
 """The directories whose files the skip scan reads."""
-_SKIP_PATHSPECS = ("src/scripts", "scripts", "tests")
+_SKIP_PATHSPECS = ("src/nucleus_utils/shell", "scripts", "tests")
 
 """Each removed construct and the pattern that finds it, in check order."""
 _SKIP_CONSTRUCTS = (
@@ -553,7 +553,7 @@ _SKIP_CONSTRUCTS = (
 )
 
 """The directories a scoped skip scan may name."""
-_SKIP_SCOPED_PREFIXES = ("src/scripts/", "scripts/", "tests/")
+_SKIP_SCOPED_PREFIXES = ("src/nucleus_utils/shell/", "scripts/", "tests/")
 
 
 def _removed_skip_mechanism(
@@ -882,8 +882,8 @@ _PYTHON_INVOCATION_EXTENSIONS = (
 """The shell wrappers that deliberately intercept the ``python3`` name."""
 _PYTHON_INVOCATION_EXEMPT = frozenset(
     {
-        "src/scripts/shell/init.zsh",
-        "src/scripts/shell/profile.ps1.in",
+        "src/nucleus_utils/shell/init.zsh",
+        "src/nucleus_utils/shell/profile.ps1.in",
     }
 )
 
@@ -1118,7 +1118,7 @@ def _instruction_skill_scope(
 # --- curl provisioning policy -------------------------------------------------
 
 """The directory whose artifact provisioning must use ``pkgs.fetchurl``."""
-_CURL_DIR = "src/scripts/agents"
+_CURL_DIR = "src/nucleus_utils/shell"
 
 """A comment line, which only describes a fetch command."""
 _CURL_COMMENT = re.compile(r"^\s*#")

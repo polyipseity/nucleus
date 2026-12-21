@@ -85,18 +85,10 @@ def run(context: StepContext, paths: tuple[str, ...]) -> int:
 # --- activation tool resolution -----------------------------------------------
 
 """The directories whose shell scripts must reach their tools by a stored path."""
-_ACTIVATION_DIRS = (
-    "src/scripts/agents",
-    "src/scripts/ai",
-    "src/scripts/configs",
-    "src/scripts/editors",
-    "src/scripts/secrets",
-    "src/scripts/services",
-    "src/scripts/shell",
-)
+_ACTIVATION_DIRS = ("src/nucleus_utils/shell",)
 
 """The library whose function names a candidate file may call by bare name."""
-_LIBRARY_DIR = "src/scripts/lib"
+_LIBRARY_DIR = "src/nucleus_utils/shell"
 
 """A POSIX function definition."""
 _POSIX_DEFINITION = re.compile(r"\s*([A-Za-z_][A-Za-z0-9_]*)\s*\(\)")
@@ -841,8 +833,7 @@ _CLOUD_MOUNT_INSTALL = re.compile(
 """The directories whose scripts must not install a FUSE library themselves."""
 _CLOUD_MOUNT_INSTALL_DIRS = (
     "src/nucleus_svc",
-    "src/scripts/lib",
-    "src/scripts/services",
+    "src/nucleus_utils/shell",
 )
 
 
@@ -1128,7 +1119,9 @@ def _loop_caller_findings(tree: Tree, title: str) -> list[Finding]:
                 "loop-policy consumer"
             ),
         )
-        for path in sorted(tree.files(("src/scripts", "scripts"), names=("*.sh",)))
+        for path in sorted(
+            tree.files(("src/nucleus_utils/shell", "scripts"), names=("*.sh",))
+        )
         if any(
             _LOOP_CALL.search(line) is not None and _COMMENT_LINE.match(line) is None
             for line in tree.lines(path)

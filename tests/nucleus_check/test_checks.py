@@ -573,7 +573,7 @@ def test_step_02_points_the_parser_at_the_checkout_that_holds_its_guard(
 ) -> None:
     """The parser resolves its guard from the checkout, not from a wheel's parent."""
     repo_root = tmp_path / "repo"
-    guard = repo_root / "src" / "scripts" / "lib" / "pwsh-guard.ps1"
+    guard = repo_root / "src" / "nucleus_utils" / "shell" / "pwsh-guard.ps1"
     guard.parent.mkdir(parents=True)
     guard.write_text("", encoding="utf-8")
     (repo_root / "one.ps1").write_text("", encoding="utf-8")
@@ -598,8 +598,8 @@ def test_step_02_points_the_parser_at_the_checkout_that_holds_its_guard(
     resolved = (
         Path(environment["NUCLEUS_REPO_ROOT"])
         / "src"
-        / "scripts"
-        / "lib"
+        / "nucleus_utils"
+        / "shell"
         / "pwsh-guard.ps1"
     )
     assert resolved == guard
@@ -611,7 +611,8 @@ def test_the_embedding_parser_keeps_the_guard_and_json_contract() -> None:
     script = powershell_lint._PARSER_SCRIPT
 
     assert (
-        "(Join-Path $env:NUCLEUS_REPO_ROOT 'src/scripts/lib/pwsh-guard.ps1')" in script
+        "(Join-Path $env:NUCLEUS_REPO_ROOT 'src/nucleus_utils/shell/pwsh-guard.ps1')"
+        in script
     )
     assert "Assert-NucleusPowerShell -Minimum '7.0'" in script
     assert "[System.Management.Automation.Language.Parser]::ParseFile" in script

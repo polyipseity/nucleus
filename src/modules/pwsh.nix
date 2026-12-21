@@ -95,7 +95,7 @@ let
         ""
         ""
       ]
-      (builtins.readFile ../scripts/shell/profile.ps1.in)
+      (builtins.readFile ../nucleus_utils/shell/profile.ps1.in)
   # A reference copy for Invoke-ScriptAnalyzer -Settings. PSSA does not
   # auto-discover this path, only a settings file beside the analyzed file.
   ;

@@ -9,13 +9,13 @@ from tests.scripts_support import REPO_ROOT, capture, require_tool
 __all__ = ()
 
 """The PowerShell floor guard library under test."""
-_GUARD = REPO_ROOT / "src/scripts/lib/pwsh-guard.ps1"
+_GUARD = REPO_ROOT / "src/nucleus_utils/shell/pwsh-guard.ps1"
 
 """Libraries and loaders explicitly exempt from carrying a standalone guard."""
 _EXEMPT = frozenset(
     {
-        "src/scripts/lib/pwsh-guard.ps1",
-        "src/scripts/lib/python-handover.ps1",
+        "src/nucleus_utils/shell/pwsh-guard.ps1",
+        "src/nucleus_utils/shell/python-handover.ps1",
     }
 )
 
@@ -57,9 +57,7 @@ def test_every_directly_invocable_script_is_guarded_or_exempt() -> None:
     files: list[Path] = [
         path for path in (REPO_ROOT / "scripts").glob("*.ps1") if path.is_file()
     ]
-    files.extend(
-        path for path in (REPO_ROOT / "src/scripts").rglob("*.ps1") if path.is_file()
-    )
+    files.extend(path for path in (REPO_ROOT / "src").rglob("*.ps1") if path.is_file())
     unguarded: list[str] = []
     for path in files:
         rel = path.relative_to(REPO_ROOT).as_posix()

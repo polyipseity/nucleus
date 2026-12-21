@@ -1,7 +1,7 @@
 ---
 description: "Use when adding, renaming, or reviewing activation entries or scripts."
 name: "Activation Script Conventions"
-applyTo: "src/nucleus/**/*.nix, src/modules/**/*.nix, src/nucleus_*/**/*.nix, src/nucleus_*/host/**/services/*.nix, src/scripts/**/*.sh, src/modules/terminal-activations.nix, src/nucleus_windows/entry.py, src/nucleus_windows/system_misc.py"
+applyTo: "src/nucleus/**/*.nix, src/modules/**/*.nix, src/nucleus_*/**/*.nix, src/nucleus_*/host/**/services/*.nix, src/nucleus_utils/shell/**/*.sh, src/modules/terminal-activations.nix, src/nucleus_windows/entry.py, src/nucleus_windows/system_misc.py"
 ---
 
 # Activation scripts and naming

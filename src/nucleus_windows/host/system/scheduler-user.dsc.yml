@@ -87,7 +87,7 @@ resources:
                 Write-Output "replica-sync: NUCLEUS_REPO_ROOT not set; run via nucleus apply"
                 exit 1
               }
-              $Handover = Join-Path $RepoRoot "src\scripts\lib\python-handover.ps1"
+              $Handover = Join-Path $RepoRoot "src\nucleus_utils\shell\python-handover.ps1"
               if (-not (Test-Path $Handover)) {
                 Write-Output "replica-sync: python handover not found at '$Handover'"
                 exit 1

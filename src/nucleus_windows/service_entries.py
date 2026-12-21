@@ -1300,12 +1300,11 @@ def harness_models_main(argv: Sequence[str]) -> int:
     parsed = _parse(
         argv,
         ("--repo-root", "--host", "--enabled"),
-        optional=("--home", "--python", "--master-key-file"),
+        optional=("--home", "--master-key-file"),
     )
     if parsed is None:
         return 2
     home = parsed.get("--home")
-    python = parsed.get("--python")
     master = parsed.get("--master-key-file")
     try:
         harness_models.converge(
@@ -1313,11 +1312,6 @@ def harness_models_main(argv: Sequence[str]) -> int:
             parsed["--host"],
             Path(home) if bool(home) else _profile(os.environ),
             enabled=_flag(parsed["--enabled"]),
-            # WHY the pin: the Windows apply runs before any POSIX activation step
-            # exists, so the harness interpreter is resolved here, not passed in.
-            python=Path(python)
-            if bool(python)
-            else Path(managed_paths.harness_python_exe(os.environ)),
             master_key_file=Path(master) if bool(master) else None,
         )
     except (

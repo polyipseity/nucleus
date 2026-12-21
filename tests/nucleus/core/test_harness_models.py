@@ -2,7 +2,7 @@
 
 import pytest
 
-from nucleus.core import harness_models, process
+from nucleus.core import harness_models
 
 """Public API of this module."""
 __all__: tuple[str, ...] = ()
@@ -56,37 +56,30 @@ def test_a_relative_path_is_refused(tmp_path):
 
 
 def _repo(tmp_path):
-    """Return a repo root carrying the registry and the merge tool."""
+    """Return a repo root carrying the registry."""
     repo = tmp_path / "repo"
     (repo / "src" / "modules" / "configs").mkdir(parents=True)
     (repo / "src" / "modules" / "configs" / "harness-models.json").write_text(
         '{"harnesses": [{"harness": "pi", "path": "~/.pi/models.json"}]}'
     )
-    (repo / "src" / "scripts" / "agents").mkdir(parents=True)
-    (repo / "src" / "scripts" / "agents" / "merge-harness-models.py").write_text(
-        "# tool\n"
-    )
-    interpreter = tmp_path / "python.exe"
-    interpreter.write_text("")
-    return repo, interpreter
+    return repo
 
 
 def test_the_merge_runs_once_with_every_harness(tmp_path):
     """The merge gets one ``--harness`` per resolved row."""
-    repo, interpreter = _repo(tmp_path)
+    repo = _repo(tmp_path)
     seen: list[list[str]] = []
 
     def run(argv):
         """Record the merge argv and succeed."""
         seen.append(list(argv))
-        return process.Completed(argv=tuple(argv), returncode=0, stdout="", stderr="")
+        return 0
 
     harness_models.converge(
         repo,
         "Windows",
         tmp_path / "home",
         enabled=True,
-        python=interpreter,
         run=run,
     )
     assert seen[0][-2:] == ["--harness", "pi"]
@@ -95,63 +88,39 @@ def test_the_merge_runs_once_with_every_harness(tmp_path):
 
 def test_a_missing_config_directory_is_created(tmp_path):
     """The registry row is intent, so a missing directory never downgrades it."""
-    repo, interpreter = _repo(tmp_path)
+    repo = _repo(tmp_path)
     home = tmp_path / "home"
     harness_models.converge(
         repo,
         "Windows",
         home,
         enabled=True,
-        python=interpreter,
-        run=lambda argv: process.Completed(
-            argv=tuple(argv), returncode=0, stdout="", stderr=""
-        ),
+        run=lambda argv: 0,
     )
     assert (home / ".pi").is_dir()
 
 
 def test_a_failed_merge_is_an_error(tmp_path):
     """A non-zero merge stops the apply."""
-    repo, interpreter = _repo(tmp_path)
+    repo = _repo(tmp_path)
     with pytest.raises(harness_models.HarnessModelsError, match="exited 3"):
         harness_models.converge(
             repo,
             "Windows",
             tmp_path / "home",
             enabled=True,
-            python=interpreter,
-            run=lambda argv: process.Completed(
-                argv=tuple(argv), returncode=3, stdout="", stderr=""
-            ),
+            run=lambda argv: 3,
         )
 
 
 def test_a_missing_registry_is_an_error(tmp_path):
     """A registry that is not there is reported, never silently skipped."""
-    interpreter = tmp_path / "python.exe"
-    interpreter.write_text("")
     with pytest.raises(harness_models.HarnessModelsError, match="registry not found"):
         harness_models.converge(
             tmp_path / "repo",
             "Windows",
             tmp_path / "home",
             enabled=True,
-            python=interpreter,
-        )
-
-
-def test_a_missing_interpreter_is_an_error(tmp_path):
-    """The merge cannot run without an interpreter."""
-    repo, _ = _repo(tmp_path)
-    with pytest.raises(
-        harness_models.HarnessModelsError, match="interpreter not found"
-    ):
-        harness_models.converge(
-            repo,
-            "Windows",
-            tmp_path / "home",
-            enabled=True,
-            python=tmp_path / "absent.exe",
         )
 
 
@@ -162,6 +131,5 @@ def test_disable_reports_and_runs_nothing(tmp_path):
         "Windows",
         tmp_path / "home",
         enabled=False,
-        python=tmp_path / "unused",
         run=lambda argv: pytest.fail("must not merge"),
     )

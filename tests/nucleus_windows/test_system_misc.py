@@ -168,7 +168,7 @@ def test_enabled_with_the_handover_agrees(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """With the handover present the sync defers to DSC."""
-    handover = tmp_path / "src" / "scripts" / "lib" / "python-handover.ps1"
+    handover = tmp_path / "src" / "nucleus_utils" / "shell" / "python-handover.ps1"
     handover.parent.mkdir(parents=True)
     handover.write_text("")
     messages: list[str] = []

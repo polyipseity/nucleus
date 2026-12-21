@@ -71,10 +71,10 @@ param(
 # by the run's environment is the one place the guard still lives. An unset
 # variable is an error rather than a guessed path.
 if (-not $env:NUCLEUS_REPO_ROOT) {
-  [Console]::Error.WriteLine('powershell-syntax: error: NUCLEUS_REPO_ROOT is required to find src/scripts/lib/pwsh-guard.ps1')
+  [Console]::Error.WriteLine('powershell-syntax: error: NUCLEUS_REPO_ROOT is required to find src/nucleus_utils/shell/pwsh-guard.ps1')
   exit 1
 }
-. (Join-Path $env:NUCLEUS_REPO_ROOT 'src/scripts/lib/pwsh-guard.ps1')
+. (Join-Path $env:NUCLEUS_REPO_ROOT 'src/nucleus_utils/shell/pwsh-guard.ps1')
 Assert-NucleusPowerShell -Minimum '7.0'
 
 Set-StrictMode -Version Latest

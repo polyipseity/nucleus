@@ -18,7 +18,7 @@ from tests.scripts_support import REPO_ROOT, capture, environment, require_tool
 __all__ = ()
 
 """The shared PowerShell profile template."""
-_PROFILE_TEMPLATE = REPO_ROOT / "src/scripts/shell/profile.ps1.in"
+_PROFILE_TEMPLATE = REPO_ROOT / "src/nucleus_utils/shell/profile.ps1.in"
 
 """The fake SSH socket path the POSIX profile test exports."""
 _FAKE_SOCKET = "/tmp/nucleus-test-gpg-agent.ssh"

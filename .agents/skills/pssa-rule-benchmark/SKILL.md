@@ -16,7 +16,7 @@ argument-hint: "[--runs N] [--seed N] [--rules A,B] [--skip-existing]"
 ## Prerequisites
 
 - `pwsh` 7+, `PSScriptAnalyzer`, and `git` on `PATH`
-- Run from the repository root: the tool lists files with `git ls-files` and resolves the shared PowerShell guard at `src/scripts/lib/pwsh-guard.ps1` from there
+- Run from the repository root: the tool lists files with `git ls-files` and resolves the shared PowerShell guard at `src/nucleus_utils/shell/pwsh-guard.ps1` from there
 - Run through the repository environment, which carries the `nucleus` package the tool imports: `uv run --locked python ...`
 - Settings file `PSScriptAnalyzerSettings.psd1` is bundled in the skill folder; tweak `Severity` / `ExcludeRules` there
 
