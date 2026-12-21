@@ -12,7 +12,7 @@ An app supporting both scopes splits: system in `src/nucleus_*/configs/` or `src
 
 ## Merge semantics
 
-`src/nucleus/users/registry.nix` deep-merges with `lib.recursiveUpdate`: the user file wins and arrays replace wholesale by design. Host-varying fields use `MacBook`/`NixOS`/`Windows` maps that loaders resolve to scalars. `cloud-drives.json` carries `replicaGc` beside `mounts`/`replicas`; Jellyfin sync unions accounts across users (`src/users/README.md`).
+`src/nucleus/users/registry.nix` deep-merges with `lib.recursiveUpdate`: the user file wins and arrays replace wholesale by design. Host-varying fields use `MacBook`/`NixOS`/`Windows` maps that loaders resolve to scalars. `cloud-drives.json` carries `replicaGc` beside `mounts`/`replicas`; Jellyfin sync unions accounts across users (`src/nucleus_apply/jellyfin.py`, `src/nucleus_windows/apply.py`).
 
 ## Overlay selectors
 
