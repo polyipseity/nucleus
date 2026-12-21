@@ -7,8 +7,10 @@ This directory is nearly empty by design. One `nucleus` executable runs every co
 | File | Why it is here |
 |------|----------------|
 | `bootstrap.sh` | Bootstraps a machine that has no Nix and no managed interpreter yet. |
-| `bootstrap.ps1` | The Windows bootstrap entry point; shares `bootstrap.env` with `bootstrap.sh`. |
-| `bootstrap.env` | Tool version pins read by `src/nucleus_bootstrap/`. A data file, not an entry point. |
+| `bootstrap.ps1` | The Windows bootstrap entry point. |
+| `bootstrap.posix.env` | POSIX tool version pins read by `src/nucleus_bootstrap/` and `src/flake.nix`. A data file, not an entry point. |
+| `bootstrap.windows.env` | Windows tool version pins read by `src/nucleus_bootstrap/` and `src/flake.nix`. A data file, not an entry point. |
+| `bootstrap.check.env` | Shared check-only tool version pins read by `src/nucleus_bootstrap/` and `src/flake.nix`. A data file, not an entry point. |
 | `apply.py` | The Python launcher for the live checkout that runs `nucleus apply` through locked uv. |
 | `check-PSScriptAnalyzerSettings.psd1` | Settings consumed by `nucleus check pwsh`. |
 | `test-PSScriptAnalyzerSettings.psd1` | Settings consumed by the test runner's lint step. |

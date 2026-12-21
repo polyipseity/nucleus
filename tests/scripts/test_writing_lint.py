@@ -114,10 +114,14 @@ _PEP723_VERSION_SCRIPT = (
 """The names that mark dependency artifacts inside the skill tree."""
 _DEPENDENCY_ARTIFACT_NAMES = frozenset({".venv", "uv.lock", "__pycache__"})
 
-"""The exact POSIX provisioning section marker in the bootstrap env file."""
-_POSIX_PROVISION_MARKER = (
-    "# --- PROVISION: POSIX -----------------------------------------------------"
-)
+"""The flat POSIX bootstrap pin file."""
+_BOOTSTRAP_POSIX_ENV = REPO_ROOT / "scripts/bootstrap.posix.env"
+
+"""The flat Windows bootstrap pin file."""
+_BOOTSTRAP_WINDOWS_ENV = REPO_ROOT / "scripts/bootstrap.windows.env"
+
+"""The flat shared check-only bootstrap pin file."""
+_BOOTSTRAP_CHECK_ENV = REPO_ROOT / "scripts/bootstrap.check.env"
 
 """The seven readability metric names in the report key order."""
 _METRIC_KEYS = ("ari", "cli", "dale_chall", "flesch", "fk", "fog", "smog")
@@ -512,20 +516,16 @@ def _flake_bootstrap_block(text: str, marker: str) -> tuple[str, ...]:
     return tuple(lines)
 
 
-def _provision_lines(text: str) -> tuple[str, ...]:
-    """Return the lines inside the POSIX PROVISION section."""
-    inside = False
-    lines: list[str] = []
-    for line in text.splitlines():
-        if line == _POSIX_PROVISION_MARKER:
-            inside = True
+def _bootstrap_pin_keys(path: Path) -> tuple[str, ...]:
+    """Return a flat bootstrap pin file's keys in file order."""
+    keys: list[str] = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if not line.strip() or line.lstrip().startswith("#"):
             continue
-        if line.startswith("# ---"):
-            inside = False
-            continue
-        if inside:
-            lines.append(line)
-    return tuple(lines)
+        key, separator, _ = line.partition("=")
+        assert separator, f"{path}: bootstrap pin line has no value: {line}"
+        keys.append(key)
+    return tuple(keys)
 
 
 def test_help_lists_every_mode_and_the_suppression_marker(
@@ -721,11 +721,14 @@ def test_pep723_pins_are_exact_and_uv_installs_them(
 
 
 def test_bootstrap_provisions_uv() -> None:
-    """Bootstrap provisions uv on both POSIX runners."""
+    """Bootstrap pins uv in both provision files and both runners derive it."""
     flake_text = (REPO_ROOT / "src/flake.nix").read_text(encoding="utf-8")
-    env_text = (REPO_ROOT / "scripts/bootstrap.env").read_text(encoding="utf-8")
-    provision = _provision_lines(env_text)
-    uv_key = any(line.startswith("NUCLEUS_UV_VERSION=") for line in provision)
+    posix_keys = _bootstrap_pin_keys(_BOOTSTRAP_POSIX_ENV)
+    windows_keys = _bootstrap_pin_keys(_BOOTSTRAP_WINDOWS_ENV)
+    check_keys = _bootstrap_pin_keys(_BOOTSTRAP_CHECK_ENV)
+    posix_uv_key = "NUCLEUS_UV_VERSION" in posix_keys
+    windows_uv_key = "NUCLEUS_UV_VERSION" in windows_keys
+    check_without_uv = "NUCLEUS_UV_VERSION" not in check_keys
     mac_block = _flake_bootstrap_block(
         flake_text, "bootstrap-deps = pkgsMac.symlinkJoin"
     )
@@ -738,8 +741,15 @@ def test_bootstrap_provisions_uv() -> None:
     linux_derived = any(
         'bootstrapToolsForPlatform "provision" "linux"' in line for line in linux_block
     )
-    assert uv_key and mac_derived and linux_derived, (
-        f"env={uv_key} mac={mac_derived} linux={linux_derived}"
+    assert (
+        posix_uv_key
+        and windows_uv_key
+        and check_without_uv
+        and mac_derived
+        and linux_derived
+    ), (
+        f"posix={posix_uv_key} windows={windows_uv_key} check_absent={check_without_uv} "
+        f"mac={mac_derived} linux={linux_derived}"
     )
 
 

@@ -50,7 +50,10 @@ def main(invocation: Invocation) -> int:
             return 0
         _refuse_elevated(invocation.args)
         root = _repository_root()
-        pinned = versions.load(root / "scripts" / "bootstrap.env")
+        pinned = versions.load(
+            root / "scripts",
+            "windows" if current_host() == Host.WINDOWS else "posix",
+        )
         if current_host() == Host.WINDOWS:
             return windows.run(root, options, pinned)
         return posix.run(root, options, pinned)

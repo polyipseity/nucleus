@@ -192,7 +192,7 @@ def install_gnupg(pinned: versions.Versions) -> None:
 def _provision(root: Path, pinned: versions.Versions) -> None:
     """Install every PROVISION tool in the section's declared order."""
     seen: set[str] = set()
-    for key in pinned.keys("windowsProvision"):
+    for key in pinned.keys("provision"):
         tool = versions.tool_for_key(key)
         if tool in seen:
             continue
@@ -214,7 +214,7 @@ def _provision(root: Path, pinned: versions.Versions) -> None:
 
 def _provision_check_tools(pinned: versions.Versions) -> None:
     """Install every CHECK-ONLY tool in the section's declared order."""
-    for key in pinned.keys("windowsCheck"):
+    for key in pinned.keys("check"):
         tool = versions.tool_for_key(key)
         if tool in CHECK_WINGET_IDS:
             install_winget_tool(CHECK_WINGET_IDS[tool], pinned.tool_version(tool))

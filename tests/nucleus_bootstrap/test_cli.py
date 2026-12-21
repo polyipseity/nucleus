@@ -167,7 +167,7 @@ def test_dispatch_reaches_the_platform_flow(
     calls: list[str] = []
     monkeypatch.setattr(cli, "_refuse_elevated", lambda arguments: None)
     monkeypatch.setattr(cli, "_repository_root", lambda: tmp_path)
-    monkeypatch.setattr(cli.versions, "load", lambda path: object())
+    monkeypatch.setattr(cli.versions, "load", lambda directory, platform: object())
     monkeypatch.setattr(cli, "current_host", lambda: host)
     monkeypatch.setattr(
         cli.posix, "run", lambda root, options, pinned: calls.append("posix") or 0

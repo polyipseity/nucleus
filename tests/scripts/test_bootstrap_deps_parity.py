@@ -1,8 +1,9 @@
-"""Bootstrap dependency parity between ``scripts/bootstrap.env`` and the flake.
+"""Bootstrap dependency parity between the flat env files and the flake.
 
-The env file is the bidirectional bootstrap set split into two platform
-families. The flake derives its package lists from it, and the two installers
-hand over to ``nucleus_bootstrap`` without declaring a list of their own.
+The three flat env files are the single bootstrap set: the platform provision
+files and the shared check-only file. The flake derives its package lists from
+them, and the two installers hand over to ``nucleus_bootstrap`` without
+declaring a list of their own.
 """
 
 import functools
@@ -15,7 +16,6 @@ from pathlib import Path
 import pytest
 
 from nucleus_bootstrap import versions
-from nucleus_bootstrap.console import BootstrapError
 from tests.scripts_support import (
     REPO_ROOT,
     capture,
@@ -26,8 +26,17 @@ from tests.scripts_support import (
 """Public API of this test module (empty)."""
 __all__ = ()
 
-"""The bootstrap dependency pin file."""
-_ENV_FILE = REPO_ROOT / "scripts/bootstrap.env"
+"""The flat POSIX provision pin file."""
+_POSIX_ENV = REPO_ROOT / "scripts/bootstrap.posix.env"
+
+"""The flat Windows provision pin file."""
+_WINDOWS_ENV = REPO_ROOT / "scripts/bootstrap.windows.env"
+
+"""The flat shared check-only pin file."""
+_CHECK_ENV = REPO_ROOT / "scripts/bootstrap.check.env"
+
+"""Every flat bootstrap pin file."""
+_ENV_FILES = (_POSIX_ENV, _WINDOWS_ENV, _CHECK_ENV)
 
 """The POSIX bootstrap installer."""
 _POSIX_INSTALLER = REPO_ROOT / "scripts/bootstrap.sh"
@@ -44,92 +53,62 @@ _SPEC = REPO_ROOT / "src/modules/completions/nucleus-cli-spec.json"
 """The CI workflow that opts in to check-only dependencies."""
 _CI = REPO_ROOT / ".github/workflows/ci.yml"
 
-"""The four exact section marker lines."""
-_MARKERS: dict[str, str] = {
-    "posixProvision": "# --- PROVISION: POSIX -----------------------------------------------------",
-    "posixCheck": "# --- CHECK-ONLY: POSIX ----------------------------------------------------",
-    "windowsProvision": "# --- PROVISION: WINDOWS ---------------------------------------------------",
-    "windowsCheck": "# --- CHECK-ONLY: WINDOWS --------------------------------------------------",
-}
+"""The tool names the POSIX provision file must declare."""
+_POSIX_PROVISION_TOOLS: tuple[str, ...] = (
+    "bun",
+    "gnupg",
+    "libnotify",
+    "packer",
+    "sops",
+    "ssh-to-age",
+    "treefmt",
+    "uv",
+)
 
-"""The tool names each env section must declare."""
-_SECTION_TOOLS: dict[str, tuple[str, ...]] = {
-    "posixProvision": (
-        "bun",
-        "gnupg",
-        "libnotify",
-        "packer",
-        "sops",
-        "ssh-to-age",
-        "treefmt",
-        "uv",
-    ),
-    "posixCheck": (
-        "actionlint",
-        "check-jsonschema",
-        "pinact",
-        "shfmt",
-        "taplo",
-        "yamllint",
-        "yq",
-        "zizmor",
-    ),
-    "windowsProvision": (
-        "7zip",
-        "bun",
-        "dsc",
-        "gnupg",
-        "packer",
-        "sops",
-        "ssh-to-age",
-        "treefmt",
-        "uv",
-    ),
-    "windowsCheck": (
-        "actionlint",
-        "check-jsonschema",
-        "pinact",
-        "shfmt",
-        "taplo",
-        "yamllint",
-        "yq",
-        "zizmor",
-    ),
-}
+"""The tool names the Windows provision file must declare."""
+_WINDOWS_PROVISION_TOOLS: tuple[str, ...] = (
+    "7zip",
+    "bun",
+    "dsc",
+    "gnupg",
+    "packer",
+    "sops",
+    "ssh-to-age",
+    "treefmt",
+    "uv",
+)
 
-"""Every (section, tool) pair the env sections must declare."""
-_REQUIRED_SECTION_TOOLS: tuple[tuple[str, str], ...] = tuple(
-    (section, tool) for section, tools in _SECTION_TOOLS.items() for tool in tools
+"""The tool names the shared check-only file must declare."""
+_CHECK_TOOLS: tuple[str, ...] = (
+    "actionlint",
+    "check-jsonschema",
+    "pinact",
+    "shfmt",
+    "taplo",
+    "yamllint",
+    "yq",
+    "zizmor",
 )
 
 
-def _extract_section(text: str, marker: str) -> tuple[str, ...]:
-    """Return the keys between ``marker`` and the next section marker."""
-    inside = False
-    keys: list[str] = []
-    for line in text.splitlines():
-        if line == marker:
-            inside = True
+def _values(path: Path) -> dict[str, str]:
+    """Return a flat env file's pins in order, refusing a malformed or duplicate line."""
+    values: dict[str, str] = {}
+    for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        if not line.strip() or line.lstrip().startswith("#"):
             continue
-        if line.startswith("# ---"):
-            inside = False
-            continue
-        if inside and re.match(r"^[A-Z][A-Z0-9_]*=", line):
-            keys.append(line.split("=", maxsplit=1)[0])
-    return tuple(keys)
+        assert re.fullmatch(r"NUCLEUS_[A-Z0-9_]+=.*", line), (
+            f"{path}:{number}: invalid bootstrap pin line: {line}"
+        )
+        key, _, value = line.partition("=")
+        assert key not in values, f"{path}:{number}: duplicate bootstrap pin key {key}"
+        values[key] = value
+    return values
 
 
-def _outside_keys(text: str) -> tuple[str, ...]:
-    """Return keys that appear before the first section marker line."""
-    in_section = False
-    keys: list[str] = []
-    for line in text.splitlines():
-        if line.startswith("# ---"):
-            in_section = True
-            continue
-        if re.match(r"^[A-Z][A-Z0-9_]*=", line) and not in_section:
-            keys.append(line.split("=", maxsplit=1)[0])
-    return tuple(keys)
+def _keys(path: Path) -> tuple[str, ...]:
+    """Return the pin keys of a flat env file in file order."""
+    return tuple(_values(path))
 
 
 def _key_tool(key: str) -> str:
@@ -150,25 +129,24 @@ def _key_tool(key: str) -> str:
     return key.lower().replace("_", "-")
 
 
-def _section_keys_to_tools(keys: tuple[str, ...]) -> tuple[str, ...]:
-    """Return the sorted unique tool slugs for a section's keys, skipping Nix."""
+def _keys_to_tools(keys: tuple[str, ...]) -> tuple[str, ...]:
+    """Return the sorted unique tool slugs for a file's keys, skipping Nix."""
     tools = {
         _key_tool(key) for key in keys if not key.startswith("NUCLEUS_NIX_INSTALLER_")
     }
     return tuple(sorted(tools))
 
 
-def _section_keys(text: str, section: str) -> tuple[str, ...]:
-    """Return the keys of one named env section."""
-    return _extract_section(text, _MARKERS[section])
+def _tools(path: Path) -> tuple[str, ...]:
+    """Return the sorted unique tool slugs one flat env file declares."""
+    return _keys_to_tools(_keys(path))
 
 
 def _derived_tools() -> tuple[str, ...]:
-    """Return every tool slug declared across the four env sections."""
-    text = _ENV_FILE.read_text(encoding="utf-8")
+    """Return every tool slug declared across the three flat env files."""
     tools: set[str] = set()
-    for section in _MARKERS:
-        tools.update(_section_keys_to_tools(_section_keys(text, section)))
+    for path in _ENV_FILES:
+        tools.update(_tools(path))
     return tuple(sorted(tools))
 
 
@@ -238,67 +216,72 @@ def _compare_tool_sets(label: str, expected: tuple[str, ...], actual: str) -> No
     )
 
 
-@pytest.mark.parametrize("section", tuple(_MARKERS))
-def test_env_file_declares_section_marker(section: str) -> None:
-    """Each exact section marker is present in the env file."""
-    text = _ENV_FILE.read_text(encoding="utf-8")
-    marker = _MARKERS[section]
-    assert marker in text.splitlines(), f"missing exact marker in {_ENV_FILE}"
+@pytest.mark.parametrize("path", _ENV_FILES, ids=lambda path: path.name)
+def test_flat_env_file_declares_pin_keys(path: Path) -> None:
+    """Each flat env file declares well-formed, unique pin keys."""
+    assert _values(path), f"no pin keys found in {path}"
 
 
-@pytest.mark.parametrize("section", tuple(_MARKERS))
-def test_section_contains_keys(section: str) -> None:
-    """Each section declares at least one key."""
-    text = _ENV_FILE.read_text(encoding="utf-8")
-    assert _section_keys(text, section), f"no keys found in {section} section"
-
-
-def test_no_env_key_sits_outside_a_section_marker() -> None:
-    """Every env key appears inside a section."""
-    keys = _outside_keys(_ENV_FILE.read_text(encoding="utf-8"))
-    assert not keys, " ".join(keys)
-
-
-def test_duplicated_keys_across_families_have_identical_values() -> None:
-    """A key present in both families carries one value."""
-    text = _ENV_FILE.read_text(encoding="utf-8")
-    lines = text.splitlines()
-    posix = set(_section_keys(text, "posixProvision")) | set(
-        _section_keys(text, "posixCheck")
+@pytest.mark.parametrize(
+    ("platform", "section", "path"),
+    (
+        ("posix", "provision", _POSIX_ENV),
+        ("windows", "provision", _WINDOWS_ENV),
+        ("posix", "check", _CHECK_ENV),
+        ("windows", "check", _CHECK_ENV),
+    ),
+    ids=("posix-provision", "windows-provision", "posix-check", "windows-check"),
+)
+def test_versions_load_matches_flat_file_keys(
+    platform: str, section: str, path: Path
+) -> None:
+    """The Python parser reads exactly the keys the flat file declares."""
+    parsed = versions.load(path.parent, platform).keys(section)
+    expected = _keys(path)
+    assert parsed == expected, (
+        f"python=[{' '.join(parsed)}] file=[{' '.join(expected)}]"
     )
-    windows = set(_section_keys(text, "windowsProvision")) | set(
-        _section_keys(text, "windowsCheck")
-    )
-    conflicts: list[str] = []
-    for key in sorted(posix & windows):
-        values = sorted(
-            {
-                line.split("=", maxsplit=1)[1]
-                for line in lines
-                if line.startswith(f"{key}=")
-            }
-        )
-        if len(values) > 1:
-            conflicts.append(key)
+
+
+@pytest.mark.parametrize("path", _ENV_FILES, ids=lambda path: path.name)
+def test_flat_env_file_carries_no_section_marker(path: Path) -> None:
+    """No flat env file carries a ``# ---`` section marker comment."""
+    hits = [
+        f"{number}:{line}"
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
+        if line.startswith("# ---")
+    ]
+    assert not hits, " ".join(hits)
+
+
+def test_posix_provision_declares_tools() -> None:
+    """The POSIX provision file declares exactly the expected tool set."""
+    assert _tools(_POSIX_ENV) == _POSIX_PROVISION_TOOLS
+
+
+def test_windows_provision_declares_tools() -> None:
+    """The Windows provision file declares exactly the expected tool set."""
+    assert _tools(_WINDOWS_ENV) == _WINDOWS_PROVISION_TOOLS
+
+
+def test_check_file_declares_shared_tools() -> None:
+    """The shared check file declares exactly the expected check tool set."""
+    assert _tools(_CHECK_ENV) == _CHECK_TOOLS
+
+
+def test_duplicated_keys_across_platforms_have_identical_values() -> None:
+    """A key present in both provision files carries one value."""
+    posix = _values(_POSIX_ENV)
+    windows = _values(_WINDOWS_ENV)
+    conflicts = [
+        key for key in sorted(set(posix) & set(windows)) if posix[key] != windows[key]
+    ]
     assert not conflicts, "conflicting:" + "".join(f" {key}" for key in conflicts)
-
-
-@pytest.mark.parametrize(("section", "tool"), _REQUIRED_SECTION_TOOLS)
-def test_section_declares_tool(section: str, tool: str) -> None:
-    """Each section declares a key naming its required tool."""
-    text = _ENV_FILE.read_text(encoding="utf-8")
-    keys = _section_keys(text, section)
-    token = tool.upper().replace("-", "_")
-    family = section.removesuffix("Provision").removesuffix("Check")
-    kind = "check" if section.endswith("Check") else "provision"
-    assert any(re.match(rf"^NUCLEUS_.*{re.escape(token)}", key) for key in keys), (
-        f"no {family} {kind} key names {tool}"
-    )
 
 
 def test_posix_provision_declares_nix_installer_keys() -> None:
     """POSIX provisioning pins the Nix installer digest and URL."""
-    keys = _section_keys(_ENV_FILE.read_text(encoding="utf-8"), "posixProvision")
+    keys = _keys(_POSIX_ENV)
     assert "NUCLEUS_NIX_INSTALLER_SHA256" in keys and (
         "NUCLEUS_NIX_INSTALLER_URL" in keys
     ), "missing NUCLEUS_NIX_INSTALLER_SHA256 or NUCLEUS_NIX_INSTALLER_URL"
@@ -306,22 +289,21 @@ def test_posix_provision_declares_nix_installer_keys() -> None:
 
 def test_windows_provision_has_no_nix_installer_keys() -> None:
     """Windows provisioning declares no Nix installer keys."""
-    keys = _section_keys(_ENV_FILE.read_text(encoding="utf-8"), "windowsProvision")
+    keys = _keys(_WINDOWS_ENV)
     hits = [key for key in keys if key.startswith("NUCLEUS_NIX_INSTALLER_")]
     assert not hits, " ".join(hits)
 
 
 def test_windows_tool_list_shows_no_nix() -> None:
     """Deriving Windows provision tools never yields nix."""
-    keys = _section_keys(_ENV_FILE.read_text(encoding="utf-8"), "windowsProvision")
-    assert "nix" not in _section_keys_to_tools(keys), (
+    assert "nix" not in _tools(_WINDOWS_ENV), (
         "derived Windows provision tools contain nix"
     )
 
 
 def test_windows_provision_has_no_libnotify_keys() -> None:
     """Windows provisioning declares no libnotify keys."""
-    keys = _section_keys(_ENV_FILE.read_text(encoding="utf-8"), "windowsProvision")
+    keys = _keys(_WINDOWS_ENV)
     hits = [key for key in keys if key.startswith("NUCLEUS_LIBNOTIFY_")]
     assert not hits, " ".join(hits)
 
@@ -329,19 +311,18 @@ def test_windows_provision_has_no_libnotify_keys() -> None:
 @pytest.mark.skipif(sys.platform == "win32", reason="Nix is unavailable on Windows")
 @pytest.mark.parametrize("system", ("x86_64-linux", "aarch64-darwin"))
 @pytest.mark.parametrize(
-    ("attr", "section"),
-    (("bootstrap-deps", "posixProvision"), ("bootstrap-check-deps", "posixCheck")),
+    ("attr", "env_file"),
+    (("bootstrap-deps", _POSIX_ENV), ("bootstrap-check-deps", _CHECK_ENV)),
 )
-def test_flake_tool_list_matches_env_section(
-    system: str, attr: str, section: str
+def test_flake_tool_list_matches_env_file(
+    system: str, attr: str, env_file: Path
 ) -> None:
-    """The flake's toolNames list equals the env keys in both directions."""
-    text = _ENV_FILE.read_text(encoding="utf-8")
-    expected = _section_keys_to_tools(_section_keys(text, section))
-    if system == "aarch64-darwin" and section == "posixProvision":
+    """The flake's toolNames list equals the flat env file's tool set both ways."""
+    expected = _tools(env_file)
+    if system == "aarch64-darwin" and attr == "bootstrap-deps":
         expected = tuple(tool for tool in expected if tool != "libnotify")
     ok, value = _nix_tools(attr, system)
-    label = f"{attr} {system} matches env {section} keys"
+    label = f"{attr} {system} matches {env_file.name} keys"
     if not ok:
         pytest.fail(f"nix evaluates {attr} {system} tool list: {value[:200]}")
     _compare_tool_sets(label, expected, value)
@@ -349,9 +330,9 @@ def test_flake_tool_list_matches_env_section(
 
 def test_libnotify_scope_key_declares_linux() -> None:
     """The libnotify scope pin is exactly linux."""
-    lines = _ENV_FILE.read_text(encoding="utf-8").splitlines()
+    lines = _POSIX_ENV.read_text(encoding="utf-8").splitlines()
     assert "NUCLEUS_LIBNOTIFY_SCOPE=linux" in lines, (
-        "missing NUCLEUS_LIBNOTIFY_SCOPE=linux in POSIX provision section"
+        "missing NUCLEUS_LIBNOTIFY_SCOPE=linux in POSIX provision file"
     )
 
 
@@ -406,24 +387,9 @@ def test_bootstrap_ps1_hands_its_argument_vector_to_nucleus_bootstrap() -> None:
     )
 
 
-@pytest.mark.parametrize("section", tuple(_MARKERS))
-def test_nucleus_bootstrap_parses_section_keys(section: str) -> None:
-    """The Python parser reads exactly the keys the section extraction names."""
-    text = _ENV_FILE.read_text(encoding="utf-8")
-    expected = _section_keys(text, section)
-    try:
-        parsed = versions.load(_ENV_FILE).keys(section)
-    except BootstrapError as error:
-        pytest.fail(f"the load raised on {_ENV_FILE.name}: {error}")
-    assert tuple(parsed) == expected, (
-        f"python=[{' '.join(parsed)}] awk=[{' '.join(expected)}]"
-    )
-
-
 def test_no_key_carries_a_host_token() -> None:
-    """Section key names carry no host-specific token."""
-    text = _ENV_FILE.read_text(encoding="utf-8")
-    keys = [key for section in _MARKERS for key in _section_keys(text, section)]
+    """Env-file key names carry no host-specific token."""
+    keys = [key for path in _ENV_FILES for key in _keys(path)]
     hits = [
         key
         for key in keys

@@ -16,16 +16,18 @@ from nucleus_packages import pwsh_module
 """Public API of this test module (empty)."""
 __all__ = ()
 
-"""A representative dependency env file, mirroring the real sections."""
-_VERSION_FILE = """# --- PROVISION: POSIX -----------------------------------------------------
+"""A representative POSIX provision env file."""
+_PROVISION_FILE = """# POSIX provisioning pins.
 
 NUCLEUS_BUN_VERSION=1.4.4
 NUCLEUS_GNUPG_VERSION=2.5.21
 NUCLEUS_LIBNOTIFY_SCOPE=linux
 NUCLEUS_NIX_INSTALLER_SHA256=SHA
 NUCLEUS_NIX_INSTALLER_URL=https://example.invalid/install
+"""
 
-# --- CHECK-ONLY: POSIX ----------------------------------------------------
+"""A representative shared check-only env file."""
+_CHECK_FILE = """# Shared check-only pins.
 
 NUCLEUS_YQ_VERSION=4.53.3
 """
@@ -39,13 +41,13 @@ def _completed(
 
 
 def _pinned(tmp_path: Path, sha: str = "SHA") -> versions.Versions:
-    """Write the sample env file and return its parsed pins."""
-    text = _VERSION_FILE.replace(
+    """Write the sample POSIX env files and return their parsed pins."""
+    text = _PROVISION_FILE.replace(
         "NUCLEUS_NIX_INSTALLER_SHA256=SHA", f"NUCLEUS_NIX_INSTALLER_SHA256={sha}"
     )
-    path = tmp_path / "bootstrap.env"
-    path.write_text(text, encoding="utf-8")
-    return versions.load(path)
+    (tmp_path / "bootstrap.posix.env").write_text(text, encoding="utf-8")
+    (tmp_path / "bootstrap.check.env").write_text(_CHECK_FILE, encoding="utf-8")
+    return versions.load(tmp_path, "posix")
 
 
 def test_macos_mount_is_skipped_when_nix_exists(

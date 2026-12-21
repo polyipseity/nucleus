@@ -680,61 +680,31 @@
 
       mkTreefmtWrapper = _system: pkgs: treefmt-nix.lib.mkWrapper pkgs ./treefmt.nix;
 
-      # The env file is the single declaration of bootstrap membership. Both
-      # families below are derived from its ordered keys, split at the section
-      # markers; neither family carries a hand-maintained tool list.
-      bootstrapEnvLines = builtins.split "\n" (builtins.readFile ../scripts/bootstrap.env);
-      bootstrapPosixProvisionMarker = "# --- PROVISION: POSIX -----------------------------------------------------";
-      bootstrapPosixCheckMarker = "# --- CHECK-ONLY: POSIX ----------------------------------------------------";
-      bootstrapWindowsProvisionMarker = "# --- PROVISION: WINDOWS ---------------------------------------------------";
-      bootstrapWindowsCheckMarker = "# --- CHECK-ONLY: WINDOWS --------------------------------------------------";
-      bootstrapKeyLine =
-        line:
-        builtins.isString line
-        && nixpkgs.lib.strings.hasPrefix "NUCLEUS_" line
-        && builtins.match "NUCLEUS_[A-Z0-9_]+=.*" line != null;
-      bootstrapKeyName = line: builtins.head (nixpkgs.lib.strings.splitString "=" line);
-      bootstrapEnvValues = builtins.listToAttrs (
-        builtins.filter (entry: entry != null) (
+      # The flat env files are the single declaration of bootstrap membership.
+      # Provision keys come from the platform file and check-only keys from the
+      # shared check file; neither family carries a hand-maintained tool list.
+      readBootstrapEnv =
+        file:
+        let
+          lines = builtins.filter (
+            line: builtins.isString line && line != "" && !(nixpkgs.lib.strings.hasPrefix "#" line)
+          ) (builtins.split "\n" (builtins.readFile file));
+        in
+        builtins.listToAttrs (
           map (
             line:
-            if bootstrapKeyLine line then
-              {
-                name = bootstrapKeyName line;
-                value = nixpkgs.lib.strings.concatStringsSep "=" (
-                  builtins.tail (nixpkgs.lib.strings.splitString "=" line)
-                );
-              }
-            else
-              null
-          ) bootstrapEnvLines
-        )
-      );
-      bootstrapSections =
-        builtins.foldl'
-          (
-            state: line:
-            if line == bootstrapPosixProvisionMarker then
-              state // { section = "posixProvision"; }
-            else if line == bootstrapPosixCheckMarker then
-              state // { section = "posixCheck"; }
-            else if line == bootstrapWindowsProvisionMarker then
-              state // { section = "windowsProvision"; }
-            else if line == bootstrapWindowsCheckMarker then
-              state // { section = "windowsCheck"; }
-            else if state.section == null || !(bootstrapKeyLine line) then
-              state
-            else
-              state // { ${state.section} = state.${state.section} ++ [ (bootstrapKeyName line) ]; }
-          )
-          {
-            section = null;
-            posixProvision = [ ];
-            posixCheck = [ ];
-            windowsProvision = [ ];
-            windowsCheck = [ ];
-          }
-          bootstrapEnvLines;
+            let
+              parts = nixpkgs.lib.strings.splitString "=" line;
+            in
+            {
+              name = builtins.head parts;
+              value = nixpkgs.lib.strings.concatStringsSep "=" (builtins.tail parts);
+            }
+          ) lines
+        );
+      bootstrapPosixValues = readBootstrapEnv ../scripts/bootstrap.posix.env;
+      bootstrapWindowsValues = readBootstrapEnv ../scripts/bootstrap.windows.env;
+      bootstrapCheckValues = readBootstrapEnv ../scripts/bootstrap.check.env;
       bootstrapToolFromKey =
         key:
         nixpkgs.lib.strings.toLower (
@@ -755,36 +725,29 @@
       bootstrapUnique = builtins.foldl' (
         acc: tool: if builtins.elem tool acc then acc else acc ++ [ tool ]
       ) [ ];
-      bootstrapSectionTools =
-        section: bootstrapUnique (map bootstrapToolFromKey bootstrapSections.${section});
       bootstrapToolScope =
-        tool:
+        values: tool:
         let
           key = "NUCLEUS_${builtins.replaceStrings [ "-" ] [ "_" ] (nixpkgs.lib.strings.toUpper tool)}_SCOPE";
         in
-        if builtins.hasAttr key bootstrapEnvValues then builtins.getAttr key bootstrapEnvValues else null;
-      bootstrapFamilySection =
-        family: section:
-        let
-          familyPrefix = if family == "windows" then "windows" else "posix";
-          sectionSuffix = if section == "check" then "Check" else "Provision";
-        in
-        "${familyPrefix}${sectionSuffix}";
+        if builtins.hasAttr key values then builtins.getAttr key values else null;
       bootstrapToolsForPlatform =
         section: platform:
         let
-          family = if platform == "windows" then "windows" else "posix";
+          platformValues = if platform == "windows" then bootstrapWindowsValues else bootstrapPosixValues;
+          selectedValues = if section == "check" then bootstrapCheckValues else platformValues;
+          allValues = platformValues // bootstrapCheckValues;
         in
         builtins.filter (
           tool:
           tool != "nix"
           && (
             let
-              scope = bootstrapToolScope tool;
+              scope = bootstrapToolScope allValues tool;
             in
             scope == null || scope == platform
           )
-        ) (bootstrapSectionTools (bootstrapFamilySection family section));
+        ) (bootstrapUnique (map bootstrapToolFromKey (builtins.attrNames selectedValues)));
       # WHY yq is the go implementation in nixpkgs; other tools keep their
       # env-file name as the attr name.
       bootstrapNixpkgsAttr = tool: if tool == "yq" then "yq-go" else tool;

@@ -198,13 +198,11 @@ def install_nix_if_missing(pinned: versions.Versions) -> None:
 def verify_deps(root: Path, pinned: versions.Versions, with_check_deps: bool) -> None:
     """Prove every declared binary for the selected sections resolves on ``PATH``."""
     platform = _platform_scope()
-    section = "posixCheck" if with_check_deps else None
+    sections = ("provision", "check") if with_check_deps else ("provision",)
     _add_profile_to_path()
     missing: list[str] = []
-    for name in ("posixProvision", section):
-        if name is None:
-            continue
-        for key in pinned.keys(name):
+    for section in sections:
+        for key in pinned.keys(section):
             if key.startswith("NUCLEUS_NIX_INSTALLER_"):
                 continue
             tool = versions.tool_for_key(key)

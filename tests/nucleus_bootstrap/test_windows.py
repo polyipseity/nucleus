@@ -25,7 +25,7 @@ from nucleus_windows.setup_harness_python import (
 """Public API of this test module (empty)."""
 __all__ = ()
 
-"""The checkout whose ``scripts/bootstrap.env`` pins the real Windows set."""
+"""The checkout whose ``scripts/bootstrap.windows.env`` pins the real Windows set."""
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 
 """The GnuPG installer gnupg.org publishes, and the sha256 it publishes for it.
@@ -40,8 +40,8 @@ _PUBLISHED_GNUPG_INSTALLER = (
     "ea6f9dee2cccd83287432625b8b399173805add81d27067fcaf019c0c4da1ad8",
 )
 
-"""A representative dependency env file, mirroring the real sections."""
-_VERSION_FILE = """# --- PROVISION: WINDOWS ---------------------------------------------------
+"""A representative Windows provision env file."""
+_PROVISION_FILE = """# Windows provisioning pins.
 
 NUCLEUS_7ZIP_VERSION=latest
 NUCLEUS_BUN_VERSION=1.4.4
@@ -54,8 +54,10 @@ NUCLEUS_SOPS_VERSION=3.11.0
 NUCLEUS_SSH_TO_AGE_VERSION=1.3.0
 NUCLEUS_TREEFMT_VERSION=2.6.0
 NUCLEUS_UV_VERSION=0.12.17
+"""
 
-# --- CHECK-ONLY: WINDOWS --------------------------------------------------
+"""A representative shared check-only env file."""
+_CHECK_FILE = """# Shared check-only pins.
 
 NUCLEUS_ACTIONLINT_VERSION=1.7.12
 NUCLEUS_CHECK_JSONSCHEMA_VERSION=0.38.0
@@ -71,14 +73,14 @@ def _completed(
 
 
 def _pinned(tmp_path: Path, installer_sha256: str = "ABC") -> versions.Versions:
-    """Write the sample Windows env file and return its parsed pins."""
-    text = _VERSION_FILE.replace(
+    """Write the sample Windows env files and return their parsed pins."""
+    text = _PROVISION_FILE.replace(
         "NUCLEUS_GNUPG_INSTALLER_SHA256=ABC",
         f"NUCLEUS_GNUPG_INSTALLER_SHA256={installer_sha256}",
     )
-    path = tmp_path / "bootstrap.env"
-    path.write_text(text, encoding="utf-8")
-    return versions.load(path)
+    (tmp_path / "bootstrap.windows.env").write_text(text, encoding="utf-8")
+    (tmp_path / "bootstrap.check.env").write_text(_CHECK_FILE, encoding="utf-8")
+    return versions.load(tmp_path, "windows")
 
 
 def test_provision_maps_every_tool(
@@ -107,8 +109,8 @@ def test_provision_maps_every_tool(
 
 def test_real_env_pins_the_dsc_engine_at_the_lockfile_version() -> None:
     """Bootstrap provisions the same DSC engine version the apply pins."""
-    pinned = versions.load(_REPO_ROOT / "scripts" / "bootstrap.env")
-    assert "NUCLEUS_DSC_VERSION" in pinned.keys("windowsProvision")
+    pinned = versions.load(_REPO_ROOT / "scripts", "windows")
+    assert "NUCLEUS_DSC_VERSION" in pinned.keys("provision")
     assert windows.PROVISION_WINGET_IDS["dsc"] == "Microsoft.DSC"
     lockfile = cast(
         "Mapping[str, JSON]",
@@ -302,7 +304,7 @@ def test_gnupg_upper_case_pin_matches_the_digest_it_names(
 ) -> None:
     """A pin written in upper case accepts the download it hashes to.
 
-    ``scripts/bootstrap.env`` writes this pin in upper case while
+    ``scripts/bootstrap.windows.env`` writes this pin in upper case while
     ``hashlib.sha256(...).hexdigest()`` yields lower case by definition, so a
     comparison that reads the spelling refuses the published installer itself.
     """
@@ -435,11 +437,11 @@ def test_gnupg_pin_names_the_published_installer(
 ) -> None:
     """The pinned installer is the build gnupg.org publishes a digest for.
 
-    The download is stubbed, so this compares the real ``scripts/bootstrap.env``
+    The download is stubbed, so this compares the real ``scripts/bootstrap.windows.env``
     pins against the publisher's record without a network call: a stale build,
     or a digest taken from anywhere but that record, fails here.
     """
-    pinned = versions.load(_REPO_ROOT / "scripts" / "bootstrap.env")
+    pinned = versions.load(_REPO_ROOT / "scripts", "windows")
     monkeypatch.setenv("ProgramFiles", str(tmp_path / "ProgramFiles"))
     monkeypatch.setattr(
         windows.process, "run", lambda argv, **options: _completed(stdout="")
