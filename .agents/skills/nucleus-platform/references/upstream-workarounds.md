@@ -21,7 +21,7 @@ A workaround compensates for an upstream limitation. Two categories:
 | W01 | (removed) | frei0r: gate gavl, REMOVED (nixpkgs already gates gavl; PR #549406 merged) | nixpkgs PR #549747 (open) | removed 2026-10-31 |
 | W02 | src/flake.nix:485-494 | sandbox-runtime: substituteInPlace Seatbelt profile to allow System V semaphores | anthropic/sandbox-runtime; codex #28921 | Profile carries ipc-sysv-sem |
 | W03 | src/flake.nix:36-59 | brew-src pinned to 7.0.11 + cirruslabs/cli tap | nix-homebrew#192 | brew-src bump |
-| W04 | src/nucleus_macos/platform/default.nix:353 | launchctl config unreliable | nix-darwin#1080 | issue resolves |
+| W04 | src/nucleus_macos/platform/default.nix:389 | launchctl config unreliable | nix-darwin#1080 | issue resolves |
 | W05 | src/nucleus_macos/host/camilladsp.nix:66, jellyfin.nix:44, https-proxy.nix:72, service-watchdog.nix:42 | TCC/launchd ownership | nix-darwin#1219 | issue resolves |
 | W06 | src/nucleus_macos/host/linux-builder.nix:105 | /etc/nix/builder_ed25519 ownership | nix-darwin builder | upstream changes ownership |
 | W07 | src/nucleus_windows/hermes_config.py | HERMES_HOME env var | hermes-agent installer | installer sets HERMES_HOME |

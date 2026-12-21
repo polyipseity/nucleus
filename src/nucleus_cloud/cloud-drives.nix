@@ -201,9 +201,10 @@ let
       #   fuse-t's own FSKit mode shares that toggle bug and fails under
       #   launchd TCC attribution, so NFS stays the mode. macOS only: NixOS
       #   mounts through its native FUSE support and Windows through WinFsp.
-      # WHY the base five flags on every host: the pre-rewrite POSIX backends
-      #   and the Windows catalog all inject them; dropping them here was a
-      #   regression the Task 5 worker caught (VFS cache off, INFO logs).
+      # WHY the base five flags on every host: the POSIX backends and the
+      #   Windows catalog all inject the same VFS cache, directory cache, poll,
+      #   and log-level settings, so every host mounts with identical caching and
+      #   log verbosity.
       baseMountArgs = [
         "--vfs-cache-mode"
         "full"
@@ -221,8 +222,8 @@ let
       # WHY the mode word first: the wrapper CLI is mode-ordered
       #   (mount <instance> <log-file> <mount-point> <remote-spec> [flags]),
       #   and both consumers (launchd ProgramArguments, systemd ExecStart)
-      #   build from this list, so one prepend covers both hosts. Omitting it
-      #   made every launch hit the usage guard and exit 2 (found in Task 8).
+      #   build from this list, so the mode word has to lead the list or every
+      #   launch exits 2 from the usage guard.
     in
     [
       "mount"

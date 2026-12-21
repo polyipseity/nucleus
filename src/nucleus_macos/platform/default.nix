@@ -154,11 +154,14 @@ let
       sanitizeICloudManagedRoots [ ]
   );
 
-  # WHY pythonModules: the activation steps live in src/nucleus_macos and the
-  # direct Python calls import them from the bundle's own src/ tree, so the
-  # package must be copied beside the scripts.
+  # WHY pythonModules: the activation steps live in src/nucleus_macos and
+  # import nucleus_macos and nucleus.core from the bundle's own src/ tree, so
+  # both packages are copied beside the scripts.
   activationBundle = pkgs.callPackage ../../nucleus/config/script-tree.nix {
-    pythonModules = [ "nucleus_macos" ];
+    pythonModules = [
+      "nucleus"
+      "nucleus_macos"
+    ];
   };
 
   # WHY the store interpreter, not a PATH lookup: Home Manager activation keeps

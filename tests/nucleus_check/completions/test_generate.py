@@ -3,6 +3,7 @@
 import json
 import re
 import shutil
+import sys
 from pathlib import Path
 
 import pytest
@@ -28,11 +29,22 @@ _SPEC = _REPO_ROOT / "src/nucleus_check/completions/nucleus-cli-spec.json"
 """A subcommand description carrying quotes, a dollar sign, and an apostrophe."""
 _METACHAR_DESCRIPTION = """Strip a file's "$HOME" metadata"""
 
-"""Tests that need zsh skip when the zsh tool is absent from PATH."""
+"""Tests that need zsh skip when no zsh is on PATH."""
 _NO_ZSH = pytest.mark.skipif(
     shutil.which("zsh") is None,
-    reason="zsh is not installed on this host",
+    reason="zsh is not on PATH",
 )
+
+
+def test_module_entry_point_checks_the_tracked_tree() -> None:
+    """``python -m nucleus_check.completions.generate --check`` runs the check."""
+    completed = capture(
+        (sys.executable, "-m", "nucleus_check.completions.generate", "--check"),
+        cwd=_REPO_ROOT,
+    )
+    output = completed.stdout + completed.stderr
+    assert completed.returncode == 0, output
+    assert "all generated completion files match the tree" in output
 
 
 def _completion_text(root: Path) -> str:

@@ -161,7 +161,7 @@ buildPythonPackage (finalAttrs: {
       gunicorn
       httpx2
       inquirerpy
-      # FIXME package litellm-enterprise
+      # WHY litellm-enterprise is absent: nixpkgs has no litellm-enterprise package, so the proxy extra keeps only its packaged dependencies.
       litellm-proxy-extras
       mcp
       orjson
@@ -196,14 +196,14 @@ buildPythonPackage (finalAttrs: {
       anthropic
       azure-ai-contentsafety
       azure-storage-file-datalake
-      # FIXME package ddtrace
+      # WHY ddtrace is absent: nixpkgs has no ddtrace package, so proxy-runtime keeps only its packaged dependencies.
       detect-secrets
-      # FIXME package google-cloud-aiplatform
+      # WHY google-cloud-aiplatform is absent: nixpkgs has no google-cloud-aiplatform package, so proxy-runtime keeps only its packaged dependencies.
       google-cloud-speech
       google-genai
       grpcio
       langfuse
-      # FIXME package mangum
+      # WHY mangum is absent: nixpkgs has no mangum package, so proxy-runtime keeps only its packaged dependencies.
       opentelemetry-api
       opentelemetry-exporter-otlp
       opentelemetry-sdk

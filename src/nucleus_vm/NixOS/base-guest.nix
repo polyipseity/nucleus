@@ -63,7 +63,7 @@
     # module arg (threaded via specialArgs on the real hosts). nixos-generators
     # passes no specialArgs, so inject the repo root here. The guest image is
     # built from the repo tree, so the repo root is the parent of src/.
-    repoRoot = ../..;
+    repoRoot = ../../..;
     hostName = lib.mkDefault "nixos";
     username = lib.mkDefault "nixos";
   };

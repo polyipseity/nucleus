@@ -219,7 +219,10 @@ def verify_deps(root: Path, pinned: versions.Versions, with_check_deps: bool) ->
             "bootstrap dependencies missing from PATH after profile add:"
             + "".join(f" {name}" for name in missing)
         )
-    console.say(f"Bootstrap dependency binaries verified from {pinned.path}.")
+    console.say(
+        f"Bootstrap dependency binaries verified from {pinned.path} and "
+        f"{pinned.check_path}."
+    )
 
 
 def provision_pwsh_modules(root: Path) -> None:

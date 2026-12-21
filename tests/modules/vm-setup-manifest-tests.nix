@@ -1,4 +1,4 @@
-# tests/modules/vm-setup-tests.nix: VM provisioning manifest and NixOS module options.
+# tests/modules/vm-setup-manifest-tests.nix: VM provisioning manifest and NixOS module options.
 
 let
   lib = import <nixpkgs/lib>;

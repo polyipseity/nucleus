@@ -16,10 +16,10 @@ from typing import cast
 
 from nucleus.core import jsonio, process
 from nucleus_vm import (
-    android,
     console,
     context,
     disk,
+    identity,
     manifest,
     provision_marker,
     sizes,
@@ -400,7 +400,7 @@ def _lineage_url(vm: manifest.Vm) -> str:
     Raises:
         VmError: When either lookup returns nothing usable.
     """
-    suffix = "arm64only" if android.derive_arch(vm.type) == "aarch64" else "x86_64"
+    suffix = identity.arch_suffix(vm)
     asset = f"boot_{suffix}.img"
     tag = _release_tag(asset)
     page = process.run(

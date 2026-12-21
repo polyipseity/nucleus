@@ -21,7 +21,7 @@ from typing import cast
 
 from nucleus.core import jsonio, process
 from nucleus.core.jsonio import JSON
-from nucleus_svc import service_instance
+from nucleus_svc import entries, service_instance
 
 """Public API of this module."""
 __all__ = (
@@ -32,9 +32,6 @@ __all__ = (
 
 """The host-entry type SCM owns the enable gate for."""
 _NATIVE_TYPE = "windows-native"
-
-"""The host-entry type the task scheduler owns the enable gate for."""
-_SCHEDULED_TASK_TYPE = "windows-schtask"
 
 """The host-entry type whose carrier has no enable gate and no loaded state."""
 _USER_AUTOSTART_TYPE = "windows-user-autostart"
@@ -265,7 +262,7 @@ def _clear_gate(row: _Row) -> None:
     if svc_type == _NATIVE_TYPE:
         _set_startup_automatic(_text(row.host_entry.get("service")))
         return
-    if svc_type == _SCHEDULED_TASK_TYPE:
+    if svc_type == entries.SCHEDULED_TASK_TYPE:
         path, name = _split_target(_text(row.host_entry.get("taskPath")))
         _enable_scheduled_task(path, name)
         return
@@ -298,7 +295,7 @@ def _repair_row(row: _Row, target: str) -> None:
             )
         _set_service(name, binary_path, row.display_name)
         return
-    if svc_type == _SCHEDULED_TASK_TYPE:
+    if svc_type == entries.SCHEDULED_TASK_TYPE:
         path, name = _split_target(_text(host_entry.get("taskPath")))
         enabled = _task_enabled(path, name)
         if bool(enabled):

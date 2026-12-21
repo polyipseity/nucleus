@@ -167,10 +167,13 @@ _MODULE_DESTINATION_PATHS = (
     "src/nucleus_svc/services-json-path.nix",
     "src/nucleus_svc/configs/asound/asound.conf",
     "src/nucleus_svc/configs/camilladsp/MacBook/2-band automatic gain control (-14 LUFS).yml",
+    "src/nucleus_svc/configs/camilladsp/MacBook/config.yml",
     "src/nucleus_svc/configs/camilladsp/MacBook/default.yml",
     "src/nucleus_svc/configs/camilladsp/NixOS/2-band automatic gain control (-14 LUFS).yml",
+    "src/nucleus_svc/configs/camilladsp/NixOS/config.yml",
     "src/nucleus_svc/configs/camilladsp/NixOS/default.yml",
     "src/nucleus_svc/configs/camilladsp/Windows/2-band automatic gain control (-14 LUFS).yml",
+    "src/nucleus_svc/configs/camilladsp/Windows/config.yml",
     "src/nucleus_svc/configs/camilladsp/Windows/default.yml",
     "src/nucleus_svc/configs/camillagui-backend/config-MacBook.yml",
     "src/nucleus_svc/configs/camillagui-backend/config-NixOS.yml",
@@ -215,12 +218,29 @@ _DELETED_SCRIPTS = "src/" + "scripts"
 """The deleted modules tree, composed so this test does not name it literally."""
 _DELETED_MODULES = "src/" + "modules"
 
+"""The other deleted source roots, composed so this test does not name them literally."""
+_DELETED_TREES = (
+    _DELETED_MODULES,
+    "src/" + "hosts",
+    "src/" + "platforms",
+    "src/" + "vms",
+)
+
 """Historical files that may still name the deleted tree.
 
 The root ``.gitignore`` carries an unremovable exception line for a deleted
 ignored directory and is never edited.
 """
 _HISTORICAL_SCRIPTS_REFERENCES = frozenset({".gitignore"})
+
+"""Historical files that may name a deleted source tree.
+
+The root ``.gitignore`` carries unremovable exception lines for deleted ignored
+directories, and this test names the old paths as expected-negative constants.
+"""
+_HISTORICAL_TREE_REFERENCES = frozenset(
+    {".gitignore", "tests/nucleus/core/test_repo_layout.py"}
+)
 
 """Directories the deleted-tree text scan never enters."""
 _SCAN_SKIPPED_DIRS = frozenset(
@@ -286,10 +306,10 @@ def test_script_payload_lives_under_owning_packages() -> None:
     assert not stale, "the deleted script tree still exists"
 
 
-def test_no_repository_file_names_the_deleted_script_tree() -> None:
-    """No repository file references the deleted script tree except the .gitignore line."""
-    token = _DELETED_SCRIPTS.encode()
-    windows_token = _DELETED_SCRIPTS.replace("/", "\\").encode()
+def _tree_offenders(tree: str, allowlist: frozenset[str]) -> tuple[str, ...]:
+    """Return repository files that name ``tree``, in path order."""
+    token = tree.encode()
+    windows_token = tree.replace("/", "\\").encode()
     offenders: list[str] = []
     for current, directories, files in os.walk(_REPO):
         directories[:] = sorted(
@@ -300,11 +320,46 @@ def test_no_repository_file_names_the_deleted_script_tree() -> None:
             if path.is_symlink() or not path.is_file():
                 continue
             relative = path.relative_to(_REPO).as_posix()
-            if relative in _HISTORICAL_SCRIPTS_REFERENCES:
+            if relative in allowlist:
                 continue
             data = path.read_bytes()
             if token in data or windows_token in data:
                 offenders.append(relative)
-    assert offenders == [], "files still name the deleted script tree: " + ", ".join(
-        sorted(offenders)
+    return tuple(sorted(offenders))
+
+
+def test_no_repository_file_names_the_deleted_script_tree() -> None:
+    """No repository file references the deleted script tree except the .gitignore line."""
+    offenders = _tree_offenders(_DELETED_SCRIPTS, _HISTORICAL_SCRIPTS_REFERENCES)
+    assert offenders == (), "files still name the deleted script tree: " + ", ".join(
+        offenders
+    )
+
+
+def test_no_repository_file_names_an_old_source_tree() -> None:
+    """No repository file references a deleted source tree except the allowlist."""
+    offenders = {
+        tree: _tree_offenders(tree, _HISTORICAL_TREE_REFERENCES)
+        for tree in _DELETED_TREES
+    }
+    named = {tree: paths for tree, paths in offenders.items() if paths}
+    assert not named, "files still name deleted source trees: " + "; ".join(
+        f"{tree}: {', '.join(paths)}" for tree, paths in sorted(named.items())
+    )
+
+
+def test_every_camilladsp_config_is_listed() -> None:
+    """Every file under the camilladsp config tree is in the destination list."""
+    root = _REPO / "src/nucleus_svc/configs/camilladsp"
+    actual = {
+        path.relative_to(_REPO).as_posix() for path in root.rglob("*") if path.is_file()
+    }
+    listed = {
+        path
+        for path in _MODULE_DESTINATION_PATHS
+        if path.startswith("src/nucleus_svc/configs/camilladsp/")
+    }
+    assert actual == listed, (
+        f"camilladsp config coverage differs: unlisted={sorted(actual - listed)} "
+        f"absent={sorted(listed - actual)}"
     )

@@ -1,4 +1,4 @@
-# src/nucleus_vm/macOS/packer.pkr.hcl — Packer template for building a macOS guest using
+# src/nucleus_vm/macOS/packer.pkr.hcl - Packer template for building a macOS guest using
 # the Packer Tart plugin.  Only runs on Apple Silicon macOS hosts; Tart uses
 # Apple's Virtualization.framework which is not available on other platforms.
 #

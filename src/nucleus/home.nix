@@ -188,8 +188,6 @@ let
 
   # check-suppress:config-method: method 3 (merge) -- Picard INI defaults are merged with user overrides.
   picardDefaultsIniText = builtins.readFile (selectUserAppConfigFile "picard" "Picard.ini");
-
-  dotfilesRoot = ../dotfiles;
 in
 {
   options.nucleus.rclone = {
@@ -226,7 +224,6 @@ in
     ../nucleus_utils/pwsh.nix
     ../nucleus_ai/qmd.nix
     ./config/secrets.nix
-    ../nucleus_utils/shell
     ../nucleus_utils/shell
     ../nucleus_utils/terminal-activations.nix
     ../nucleus_vm/vagrant.nix
@@ -448,15 +445,8 @@ in
     # Allow Home Manager to manage its own activation and generation GC.
     programs.home-manager.enable = true;
 
-    # Each entry is guarded by pathExists so a fresh checkout without the
-    # dotfiles subtree still evaluates.
+    # iCloud stays a symlink into the synced Mobile Documents directory on macOS.
     home.file = lib.mkMerge [
-      (lib.optionalAttrs (builtins.pathExists (dotfilesRoot + "/.config")) {
-        ".config".source = dotfilesRoot + "/.config";
-      })
-      (lib.optionalAttrs (builtins.pathExists (dotfilesRoot + "/.gitconfig")) {
-        ".gitconfig".source = dotfilesRoot + "/.gitconfig";
-      })
       (lib.optionalAttrs pkgs.stdenv.hostPlatform.isDarwin {
         "iCloud".source =
           config.lib.file.mkOutOfStoreSymlink "${resolvedHomeDirectory}/Library/Mobile Documents/com~apple~CloudDocs";

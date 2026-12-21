@@ -24,7 +24,7 @@ from nucleus_windows import config_deploy
 __all__ = ("block", "converge", "profile_paths")
 
 """The command the profile lines carry."""
-_LABEL = "Sync-ShellProfile"
+_LABEL = "shell-profile"
 
 """The command the settings-link lines carry."""
 _PSSA_LABEL = "pwsh-pssa"

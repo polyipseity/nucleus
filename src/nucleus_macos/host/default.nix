@@ -26,7 +26,6 @@
     ./filesystem-scope.nix
     ./homebrew.nix
     ./https-proxy.nix
-    ../../nucleus/config/https-proxy.nix
     ./jellyfin.nix
     ./linux-builder.nix
     ./manual-installations.nix

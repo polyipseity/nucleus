@@ -312,7 +312,7 @@ resources:
     metadata:
       description: >-
         Ensure HashiCorp Packer is installed for automated VM image building
-        (scripts\VM-build.ps1; cross-host parity with pkgs.packer on macOS/NixOS).
+        (nucleus vm build-system; cross-host parity with pkgs.packer on macOS/NixOS).
     properties:
       id: Hashicorp.Packer
       source: winget

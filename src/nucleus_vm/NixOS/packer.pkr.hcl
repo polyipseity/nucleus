@@ -1,4 +1,4 @@
-# src/nucleus_vm/NixOS/packer.pkr.hcl — Packer template for building a NixOS QCOW2 image.
+# src/nucleus_vm/NixOS/packer.pkr.hcl - Packer template for building a NixOS QCOW2 image.
 #
 # Used by src/nucleus_vm/build.py on Windows hosts
 # to build the NixOS guest image via QEMU. macOS and NixOS hosts use
@@ -12,9 +12,9 @@
 #     .
 #
 # Accelerator options:
-#   whpx  — Windows HyperVisor Platform (fast; requires enabling in Windows
+#   whpx  - Windows HyperVisor Platform (fast; requires enabling in Windows
 #            Features: "Windows Hypervisor Platform")
-#   tcg   — Software emulation (slow; works everywhere)
+#   tcg   - Software emulation (slow; works everywhere)
 #
 # Output: <output_directory>/nixos.qcow2
 #

@@ -128,6 +128,48 @@ def test_unknown_line_is_reported(
     assert str(raised.value) == f"{path}:{number}: invalid bootstrap pin line: {line}"
 
 
+def test_duplicate_key_is_reported(tmp_path: Path) -> None:
+    """A repeated key in one file is rejected with its path and line."""
+    _write(tmp_path)
+    path = tmp_path / "bootstrap.posix.env"
+    path.write_text(
+        "# pins\nNUCLEUS_BUN_VERSION=1.4.4\nNUCLEUS_BUN_VERSION=1.4.5\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(BootstrapError) as raised:
+        versions.load(tmp_path, "posix")
+    assert str(raised.value) == (
+        f"{path}:3: duplicate bootstrap pin key NUCLEUS_BUN_VERSION"
+    )
+
+
+def test_a_key_in_both_files_is_reported(tmp_path: Path) -> None:
+    """A key declared in the platform and check files is a namespace conflict."""
+    _write(tmp_path)
+    path = tmp_path / "bootstrap.posix.env"
+    check_path = tmp_path / "bootstrap.check.env"
+    path.write_text(f"{_POSIX_ENV}NUCLEUS_YQ_VERSION=4.53.3\n", encoding="utf-8")
+    with pytest.raises(BootstrapError) as raised:
+        versions.load(tmp_path, "posix")
+    assert str(raised.value) == (
+        f"{path}: bootstrap pin key NUCLEUS_YQ_VERSION is also declared in {check_path}"
+    )
+
+
+def test_a_value_containing_equals_is_kept_intact(tmp_path: Path) -> None:
+    """Only the first ``=`` splits a key from its value."""
+    _write(tmp_path)
+    (tmp_path / "bootstrap.posix.env").write_text(
+        "NUCLEUS_NIX_INSTALLER_URL=https://example.invalid/install?x=1&y=2\n",
+        encoding="utf-8",
+    )
+    pinned = versions.load(tmp_path, "posix")
+    assert (
+        pinned.required("NUCLEUS_NIX_INSTALLER_URL")
+        == "https://example.invalid/install?x=1&y=2"
+    )
+
+
 def test_values_and_versions_are_available(tmp_path: Path) -> None:
     """The parsed pins feed both the installer and the package versions."""
     _write(tmp_path)

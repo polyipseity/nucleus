@@ -466,7 +466,7 @@ def test_gnupg_pin_names_the_published_installer(
 def test_check_tools_use_winget_and_uv(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The CHECK-ONLY section splits between WinGet ids and ``uv tool install``."""
+    """The shared check file splits between WinGet ids and ``uv tool install``."""
     seen: list[str] = []
     monkeypatch.setattr(
         windows,

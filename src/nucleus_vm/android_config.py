@@ -16,7 +16,7 @@ from typing import NoReturn, TextIO, cast
 
 from nucleus.core import jsonio, process
 from nucleus.core.process import Completed
-from nucleus_vm import android, console, context, tools
+from nucleus_vm import android, console, context, identity, tools
 from nucleus_vm.options import Options
 
 """Public API of this module."""
@@ -124,9 +124,9 @@ cmd wifi connect-network VirtWifi open 2>/dev/null || cmd -w wifi connect-networ
 sleep 2
 """
 
+"""The fixed guest shell command that creates wlan0 and joins VirtWifi."""
 # WHY: the eth fallback strips the kernel peer suffix (eth0@ifN or eth0:...)
 #   from ip -o link show so awk's $2 stays a usable interface name.
-"""The fixed guest shell command that creates wlan0 and joins VirtWifi."""
 _FAKE_WIFI_SETUP = f"""if ip link show wlan0 2>/dev/null | grep -q wlan0; then
   ip link set wlan0 up 2>/dev/null || true
   {_FAKE_WIFI_JOIN}  exit 0
@@ -656,7 +656,7 @@ def _install_adb_key_su(guest: android.Android, serial: str, pubkey: Path) -> No
 
 def _boot_image(resolved: context.Context, guest: android.Android) -> Path:
     """Return the cached stock boot image for the guest's architecture."""
-    asset = f"boot_{android.arch_suffix(guest.vm)}.img"
+    asset = f"boot_{identity.arch_suffix(guest.vm)}.img"
     return _fetch(
         f"{_JQSSUN}/{asset}", _src(resolved, _BOOT_IMAGE), described="boot image"
     )
@@ -671,7 +671,7 @@ def _magisk_apk(resolved: context.Context, guest: android.Android) -> Path:
 
 def _magisk_lib(guest: android.Android) -> str:
     """Return the APK library directory the boot patch needs for this guest."""
-    arch = android.derive_arch(guest.vm.type)
+    arch = identity.derive_arch(guest.vm.type)
     library = _MAGISK_LIB.get(arch)
     if library is None:
         raise console.VmError(f"unsupported guest architecture for Magisk: {arch}")

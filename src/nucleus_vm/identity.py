@@ -16,6 +16,7 @@ from nucleus_vm import console, manifest
 
 """Public API of this module."""
 __all__ = (
+    "arch_suffix",
     "derive_arch",
     "derive_machine",
     "derive_uefi",
@@ -58,15 +59,24 @@ def mac_address(vm_id: str, prefix: str) -> str:
 def derive_arch(vm_type: str, machine: str | None = None) -> str:
     """Return the architecture ``vm_type`` runs on.
 
+    A type that names its architecture (``arm64`` or ``aarch64``) runs that;
     Android is always aarch64 and Windows always x86_64; every other type
     follows the host, which ``machine`` names so a test needs no real host.
     """
+    lowered = vm_type.lower()
+    if "arm64" in lowered or "aarch64" in lowered:
+        return "aarch64"
     if vm_type == "Android":
         return "aarch64"
     if vm_type == "Windows":
         return "x86_64"
     host = platform.machine() if machine is None else machine
     return "aarch64" if host in {"arm64", "aarch64"} else "x86_64"
+
+
+def arch_suffix(vm: manifest.Vm) -> str:
+    """Return the recovery asset suffix this guest's architecture needs."""
+    return "arm64only" if derive_arch(vm.type) == "aarch64" else "x86_64"
 
 
 def derive_machine(arch: str) -> str:

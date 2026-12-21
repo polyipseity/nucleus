@@ -264,8 +264,14 @@ def test_postgres_without_its_secret_is_an_error(
     binaries: list[str],
     tmp_path: pathlib.Path,
 ) -> None:
-    """The message names the catalogue entry that is missing."""
-    with pytest.raises(ValueError, match="must add env_postgres_password"):
+    """The message names the catalogue entry and the files that declare it."""
+    with pytest.raises(
+        ValueError,
+        match=(
+            "add env_postgres_password to src/nucleus/environment/env-secrets.json "
+            "and src/secrets/system.yml"
+        ),
+    ):
         system_services.sync_postgres_service(
             repo, _program_data(tmp_path), enabled=True
         )

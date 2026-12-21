@@ -190,7 +190,7 @@ def instance_targets(
     if host_entry.get("prefixMatch") is not True:
         target = (
             _text(host_entry, "taskPath")
-            if host_entry.get("type") == "windows-schtask"
+            if host_entry.get("type") == entries.SCHEDULED_TASK_TYPE
             else _text(host_entry, "service")
         )
         return ((key, target, False),)
@@ -296,7 +296,7 @@ def _prefix_instances(
     if host_entry.get("prefixMatch") is not True:
         return (), ()
     kind = _text(host_entry, "type")
-    if kind == "windows-schtask":
+    if kind == entries.SCHEDULED_TASK_TYPE:
         return (
             service_instance.configured_instance_list(host_entry),
             service_instance.prefix_instance_list(host_entry),

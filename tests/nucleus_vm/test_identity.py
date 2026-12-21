@@ -59,6 +59,11 @@ def test_every_other_type_follows_the_host() -> None:
     assert identity.derive_arch("NixOS", "x86_64") == "x86_64"
 
 
+def test_a_type_that_names_arm64_runs_aarch64() -> None:
+    """A type naming its architecture runs that architecture."""
+    assert identity.derive_arch("AndroidArm64") == "aarch64"
+
+
 def test_the_machine_follows_the_architecture() -> None:
     """x86_64 needs q35; everything else takes virt."""
     assert identity.derive_machine("x86_64") == "q35"

@@ -8,9 +8,15 @@
 let
   # Bundle scripts into the nix store so activation reads them without
   # NUCLEUS_REPO_ROOT, like activation.nix. WHY pythonModules: the activation
-  # steps live in src/nucleus_nixos and import it from the bundle's own src/ tree.
+  # steps import nucleus_nixos, nucleus_integrations, nucleus_svc, and
+  # nucleus.core from the bundle's own src/ tree.
   activationBundle = pkgs.callPackage ../../nucleus/config/script-tree.nix {
-    pythonModules = [ "nucleus_nixos" ];
+    pythonModules = [
+      "nucleus"
+      "nucleus_integrations"
+      "nucleus_nixos"
+      "nucleus_svc"
+    ];
   };
 
   # WHY the store interpreter and bundle tree: activation keeps no checkout on

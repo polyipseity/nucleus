@@ -1,4 +1,4 @@
-"""Focused tests for Task 10 deferred decisions and the YAML extension addendum."""
+"""Focused tests for the deferred decisions and the YAML extension addendum."""
 
 import os
 from pathlib import Path

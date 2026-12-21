@@ -103,7 +103,9 @@ _LOCKFILE = Path("src") / "lockfiles" / "lockfile.json"
 _SERVICES_JSON = Path("src") / "nucleus_svc" / "services.json"
 
 """The declared WinGet package set that the packages DSC file narrows to."""
-_WINGET_PACKAGES = Path("system") / "winget-packages.json"
+_WINGET_PACKAGES = (
+    Path("src") / "nucleus_windows" / "host" / "system" / "winget-packages.json"
+)
 
 """The SOPS configuration the host-age-key registration rewrites."""
 _SOPS_YAML = ".sops.yaml"

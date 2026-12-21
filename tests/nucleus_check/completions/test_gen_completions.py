@@ -46,10 +46,10 @@ _PROFILE_MARKERS = (
 """A subcommand description carrying quotes, a dollar sign, and an apostrophe."""
 _METACHAR_DESCRIPTION = """Strip a file's "$HOME" metadata"""
 
-"""Tests that need zsh skip Windows, whose runners do not provide it."""
-_NO_ZSH_WINDOWS = pytest.mark.skipif(
-    sys.platform == "win32",
-    reason="zsh is not available on Windows runners",
+"""Tests that need zsh skip when no zsh is on PATH."""
+_NO_ZSH = pytest.mark.skipif(
+    shutil.which("zsh") is None,
+    reason="zsh is not on PATH",
 )
 
 """Tests that need Nix skip Windows, where Nix is unavailable."""
@@ -270,7 +270,7 @@ def test_generated_files_have_headers() -> None:
     assert not failures, "\n".join(failures)
 
 
-@_NO_ZSH_WINDOWS
+@_NO_ZSH
 def test_generated_files_pass_zsh_syntax() -> None:
     """The generated zsh file parses under ``zsh -n``."""
     zsh = require_tool("zsh")
@@ -566,7 +566,7 @@ def _decode_generated_description(zsh: str, path: Path) -> str | None:
     return completed.stdout.rstrip("\n")
 
 
-@_NO_ZSH_WINDOWS
+@_NO_ZSH
 def test_metacharacter_description_survives_quoting_layers(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -914,7 +914,7 @@ def test_schema_value_source_tokens_have_generator_arms(
     )
 
 
-@_NO_ZSH_WINDOWS
+@_NO_ZSH
 def test_schema_value_source_fixture_passes_zsh_syntax(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

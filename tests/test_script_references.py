@@ -33,7 +33,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[1]
 _CORPUS = (_REPO_ROOT / "src", _REPO_ROOT / "scripts")
 
 """The repository directories a built path has to resolve under."""
-_REPOSITORY_ROOTS = ("scripts", "src")
+_REPOSITORY_ROOTS = ("scripts", "src", "tests")
 
 """The prefixes one of those directories gives a built path's tail."""
 _REPOSITORY_PREFIXES = tuple(f"{root}/" for root in _REPOSITORY_ROOTS)
@@ -68,9 +68,10 @@ _DOT_SLASH_PATH = re.compile(r"(?:^|\s)(?P<path>\./[^\s'\"]+)")
 def _joined_constants(node: ast.AST) -> tuple[list[str], ast.AST]:
     """Return one ``/`` join's constants and the expression they extend.
 
-    A path constructor's first literal is one of those constants, because
-    ``Path("src") / "lockfiles"`` and ``Path("src/lockfiles")`` name the same
-    tree as ``root / "src" / "lockfiles"``, and the earlier guard skipped both.
+    Every literal a path constructor takes is one of those constants, because
+    ``Path("src") / "lockfiles"``, ``Path("src", "lockfiles")``, and
+    ``Path("src/lockfiles")`` name the same tree as ``root / "src" / "lockfiles"``,
+    and the earlier guard skipped the first two.
     """
     parts: list[str] = []
     current = node
@@ -81,20 +82,24 @@ def _joined_constants(node: ast.AST) -> tuple[list[str], ast.AST]:
         parts.append(right.value)
         current = current.left
     parts.reverse()
-    leading = _leading_component(current)
-    return ([leading, *parts] if leading is not None else parts), current
+    leading = _constructor_parts(current)
+    return ([*leading, *parts] if leading is not None else parts), current
 
 
-def _leading_component(node: ast.AST) -> str | None:
-    """Return the literal first component a path constructor builds from."""
-    match node:
-        case ast.Call(
-            func=ast.Name(id=constructor),
-            args=[ast.Constant(value=str(first)), *_],
-        ) if constructor in _PATH_CONSTRUCTORS:
-            return first
-        case _:
+def _constructor_parts(node: ast.AST) -> list[str] | None:
+    """Return every literal component a path constructor builds from."""
+    if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Name):
+        return None
+    if node.func.id not in _PATH_CONSTRUCTORS or not node.args:
+        return None
+    parts: list[str] = []
+    for argument in node.args:
+        if not isinstance(argument, ast.Constant) or not isinstance(
+            argument.value, str
+        ):
             return None
+        parts.append(argument.value)
+    return parts
 
 
 def _module_constants(tree: ast.Module) -> dict[str, ast.expr]:
@@ -130,11 +135,13 @@ def _repository_relative(root: ast.AST, constants: Mapping[str, ast.expr]) -> bo
             return True if value is None else _repository_relative(value, constants)
         case ast.BinOp(op=ast.Div(), left=left):
             return _repository_relative(left, constants)
-        case ast.Call(
-            func=ast.Name(id=constructor),
-            args=[ast.Constant(value=str(first)), *_],
-        ) if constructor in _PATH_CONSTRUCTORS:
-            return first.split("/", maxsplit=1)[0] in _REPOSITORY_ROOTS
+        case ast.Call():
+            parts = _constructor_parts(root)
+            return (
+                True
+                if parts is None
+                else parts[0].split("/", maxsplit=1)[0] in _REPOSITORY_ROOTS
+            )
         case _:
             return True
 
@@ -191,7 +198,9 @@ def test_every_repository_path_a_command_builds_exists() -> None:
         for node in ast.walk(tree):
             parts, root = _joined_constants(node)
             relative = "/".join(parts)
-            if not relative.startswith(_REPOSITORY_PREFIXES):
+            if relative not in _REPOSITORY_ROOTS and not relative.startswith(
+                _REPOSITORY_PREFIXES
+            ):
                 continue
             if not _repository_relative(root, constants):
                 continue
@@ -201,6 +210,54 @@ def test_every_repository_path_a_command_builds_exists() -> None:
         "the source tree builds paths that do not exist, which only the host "
         "running the step reaches:\n" + "\n".join(sorted(missing))
     )
+
+
+def test_a_multi_segment_join_from_an_unknown_root_is_repository_relative() -> None:
+    """A join like ``live / "src" / "x"`` names a repository path."""
+    tree = ast.parse('def f(live):\n    return live / "src" / "missing-thing"\n')
+    constants = _module_constants(tree)
+    outer = max(
+        (
+            node
+            for node in ast.walk(tree)
+            if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div)
+        ),
+        key=lambda node: len(_joined_constants(node)[0]),
+    )
+    parts, root = _joined_constants(outer)
+    assert "/".join(parts) == "src/missing-thing"
+    assert _repository_relative(root, constants)
+
+
+def test_a_multi_argument_constructor_names_every_component() -> None:
+    """``Path("src", "nucleus", "x")`` names the same path as the joined form."""
+    tree = ast.parse('def f():\n    return Path("src", "nucleus", "missing-thing")\n')
+    constants = _module_constants(tree)
+    call = next(
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+    )
+    parts, root = _joined_constants(call)
+    assert "/".join(parts) == "src/nucleus/missing-thing"
+    assert _repository_relative(root, constants)
+
+
+def test_a_join_from_an_unknown_root_names_a_tests_path() -> None:
+    """A ``tests`` row under an unknown root is a repository path too."""
+    tree = ast.parse('def f(live):\n    return live / "tests" / "fixtures" / "x"\n')
+    constants = _module_constants(tree)
+    outer = max(
+        (
+            node
+            for node in ast.walk(tree)
+            if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div)
+        ),
+        key=lambda node: len(_joined_constants(node)[0]),
+    )
+    parts, root = _joined_constants(outer)
+    assert "/".join(parts) == "tests/fixtures/x"
+    assert _repository_relative(root, constants)
 
 
 def test_every_repository_path_a_workflow_names_exists() -> None:

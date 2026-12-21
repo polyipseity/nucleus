@@ -186,3 +186,16 @@ def test_parsed_defaults_convert_to_the_options_shape() -> None:
     assert cli.parse(Invocation("vm", ("list",), frozenset(), {})) == Options(
         action="list"
     )
+
+
+def test_android_config_dispatches_to_the_android_config_module(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The post-provision pass runs from its own module, not through android."""
+    seen: list[Options] = []
+    monkeypatch.setattr(
+        cli.android_config, "run", lambda options: seen.append(options) or 0
+    )
+    options = Options(action="android-config")
+    assert cli.run(options) == 0
+    assert seen == [options]

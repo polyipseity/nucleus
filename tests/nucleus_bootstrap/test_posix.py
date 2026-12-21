@@ -277,7 +277,11 @@ def test_verify_deps_reports_success(
     monkeypatch.setattr(posix, "_add_profile_to_path", lambda: None)
     monkeypatch.setattr(posix.shutil, "which", lambda name: f"/bin/{name}")
     posix.verify_deps(tmp_path, _pinned(tmp_path), with_check_deps=True)
-    assert "Bootstrap dependency binaries verified" in capsys.readouterr().out
+    assert capsys.readouterr().out == (
+        "bootstrap: Bootstrap dependency binaries verified from "
+        f"{tmp_path / 'bootstrap.posix.env'} and "
+        f"{tmp_path / 'bootstrap.check.env'}.\n"
+    )
 
 
 def test_verify_deps_skips_a_tool_scoped_to_another_platform(

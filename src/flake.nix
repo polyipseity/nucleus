@@ -683,25 +683,42 @@
       # The flat env files are the single declaration of bootstrap membership.
       # Provision keys come from the platform file and check-only keys from the
       # shared check file; neither family carries a hand-maintained tool list.
+      # WHY strict lines and duplicate rejection: nucleus_bootstrap.versions
+      #   rejects the same shapes, so a malformed pin or a repeated key fails the
+      #   evaluation instead of silently dropping or overriding a pin.
       readBootstrapEnv =
         file:
         let
-          lines = builtins.filter (
-            line: builtins.isString line && line != "" && !(nixpkgs.lib.strings.hasPrefix "#" line)
-          ) (builtins.split "\n" (builtins.readFile file));
-        in
-        builtins.listToAttrs (
-          map (
+          rawLines = builtins.filter builtins.isString (builtins.split "\n" (builtins.readFile file));
+          isPinLine =
             line:
             let
-              parts = nixpkgs.lib.strings.splitString "=" line;
+              trimmed = nixpkgs.lib.strings.trim line;
             in
-            {
-              name = builtins.head parts;
-              value = nixpkgs.lib.strings.concatStringsSep "=" (builtins.tail parts);
-            }
-          ) lines
-        );
+            trimmed != "" && !(nixpkgs.lib.strings.hasPrefix "#" trimmed);
+          parseLine =
+            line:
+            if builtins.match "NUCLEUS_[A-Z0-9_]+=.*" line == null then
+              throw "bootstrap env ${toString file}: invalid bootstrap pin line: ${line}"
+            else
+              let
+                parts = nixpkgs.lib.strings.splitString "=" line;
+                name = builtins.head parts;
+              in
+              {
+                inherit name;
+                value = nixpkgs.lib.strings.concatStringsSep "=" (builtins.tail parts);
+              };
+          entries = map parseLine (builtins.filter isPinLine rawLines);
+          uniqueNames = builtins.foldl' (
+            acc: entry:
+            if builtins.elem entry.name acc then
+              throw "bootstrap env ${toString file}: duplicate bootstrap pin key ${entry.name}"
+            else
+              acc ++ [ entry.name ]
+          ) [ ] entries;
+        in
+        builtins.deepSeq uniqueNames (builtins.listToAttrs entries);
       bootstrapPosixValues = readBootstrapEnv ../scripts/bootstrap.posix.env;
       bootstrapWindowsValues = readBootstrapEnv ../scripts/bootstrap.windows.env;
       bootstrapCheckValues = readBootstrapEnv ../scripts/bootstrap.check.env;
@@ -1125,6 +1142,10 @@
         }
       );
 
+      # WHY the devShell tools are nixpkgs attributes: scripts/bootstrap.posix.env,
+      #   scripts/bootstrap.windows.env, and scripts/bootstrap.check.env name the
+      #   authoritative bootstrap versions, while the devShell packages resolve
+      #   from the pinned nixpkgs input so no version literal lives here.
       devShells = {
         "${systems.mac}" = {
           default =

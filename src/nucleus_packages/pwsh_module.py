@@ -101,10 +101,9 @@ $args | Select-Object -Skip 1 | ForEach-Object {
   #   copy in it is nucleus state, whether it is the pin or a leftover.
   $owned = @($available | Where-Object { $_.ModuleBase -like ($currentUserModulePath + '*') })
   # WHY the sweep reaches below the pin inside the owned tree and nowhere else:
-  #   a stale copy there is what leaves PSScriptAnalyzer 1.20.0 sitting beside a
-  #   1.25.0 pin. Outside it PowerShell never loads a version below the pin, and
-  #   the Windows runner image ships Pester 3.4.0 whose deletion turned that
-  #   runner red.
+  #   a stale copy there sits beside the pin and can shadow it, and every copy in
+  #   the owned tree is nucleus state. Outside it PowerShell never loads a version
+  #   below the pin, so a system copy stays untouched.
   $shadowing = @($available | Where-Object { $converged -notcontains $_ -and ($_.Version -ge $requiredVersion -or $owned -contains $_) })
   # WHY the early exit needs the two facts separately: nothing shadowing the pin
   #   is also true on a host holding only a lower copy and no pin, and reading

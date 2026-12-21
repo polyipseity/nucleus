@@ -165,9 +165,14 @@ def test_dispatch_reaches_the_platform_flow(
 ) -> None:
     """Each host dispatches to its flow and returns that flow's status."""
     calls: list[str] = []
+    loads: list[tuple[object, str]] = []
     monkeypatch.setattr(cli, "_refuse_elevated", lambda arguments: None)
     monkeypatch.setattr(cli, "_repository_root", lambda: tmp_path)
-    monkeypatch.setattr(cli.versions, "load", lambda directory, platform: object())
+    monkeypatch.setattr(
+        cli.versions,
+        "load",
+        lambda directory, platform: loads.append((directory, platform)) or object(),
+    )
     monkeypatch.setattr(cli, "current_host", lambda: host)
     monkeypatch.setattr(
         cli.posix, "run", lambda root, options, pinned: calls.append("posix") or 0
@@ -177,3 +182,4 @@ def test_dispatch_reaches_the_platform_flow(
     )
     assert cli.main(_invocation()) == 0
     assert calls == [target]
+    assert loads == [(tmp_path / "scripts", target)]

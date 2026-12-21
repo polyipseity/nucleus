@@ -12,7 +12,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 
 from nucleus.core import process
-from nucleus_vm import android_config, build, console, context, manifest, tools
+from nucleus_vm import build, console, context, manifest, tools
 from nucleus_vm.options import Options
 
 """Public API of this module."""
@@ -341,28 +341,6 @@ def is_root(vm: manifest.Vm) -> bool:
     """Return whether the guest shell runs as root."""
     status, output = shell(vm, "id -u")
     return status == 0 and output.replace("\r", "").strip() == "0"
-
-
-def arch_suffix(vm: manifest.Vm) -> str:
-    """Return the recovery asset suffix this guest's architecture needs."""
-    return "arm64only" if derive_arch(vm.type) == "aarch64" else "x86_64"
-
-
-def derive_arch(vm_type: str) -> str:
-    """Return the CPU architecture a VM type runs.
-
-    The Android types are the only ones needing this, and they name their
-    architecture in the type itself.
-    """
-    lowered = vm_type.lower()
-    if "arm64" in lowered or "aarch64" in lowered:
-        return "aarch64"
-    return "x86_64"
-
-
-def configure(options: Options) -> int:
-    """Apply Android post-provision settings through :mod:`nucleus_vm.android_config`."""
-    return android_config.run(options)
 
 
 def upgrade(options: Options) -> int:

@@ -8,6 +8,7 @@ import pytest
 
 from nucleus.core import process, users
 from nucleus.core.jsonio import JSON
+from nucleus_svc import entries
 from nucleus_svc.service_instance import (
     ServiceInstanceError,
     configured_instance_list,
@@ -165,6 +166,31 @@ def test_the_instance_entry_drops_prefix_match() -> None:
         _MOUNT_ENTRY, "\\NucleusCloudMount\\NucleusCloudMount-work"
     )
     assert "prefixMatch" not in entry
+
+
+def test_the_instance_entry_does_not_require_prefix_match() -> None:
+    """A host entry without the flag resolves like a prefix-match one."""
+    host_entry: Mapping[str, JSON] = {
+        "type": "windows-schtask",
+        "service": "NucleusCloudMount-",
+        "taskPath": "\\NucleusCloudMount",
+    }
+    entry = instance_host_entry(
+        host_entry, "\\NucleusCloudMount\\NucleusCloudMount-work"
+    )
+    assert entry["taskPath"] == "\\NucleusCloudMount\\NucleusCloudMount-work"
+    assert "prefixMatch" not in entry
+
+
+def test_the_instance_helpers_share_the_entries_implementation() -> None:
+    """The pure helpers have one implementation, in ``entries``."""
+    instance = "\\NucleusCloudMount\\NucleusCloudMount-iCloud"
+    assert instance_suffix(_MOUNT_ENTRY, instance) == entries.instance_suffix(
+        _MOUNT_ENTRY, instance
+    )
+    assert instance_host_entry(_MOUNT_ENTRY, instance) == entries.instance_entry(
+        _MOUNT_ENTRY, instance
+    )
 
 
 def test_the_instance_entry_of_a_non_scheduled_task_carries_the_service_name() -> None:

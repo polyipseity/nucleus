@@ -844,10 +844,11 @@ def _root() -> Path:
     return Path(__file__).resolve().parents[3]
 
 
-def main(argv: Sequence[str]) -> int:
+def main(argv: Sequence[str] | None = None) -> int:
     """Generate the completions, or verify them with ``--check``."""
     root = _root()
-    match list(argv[:1]):
+    arguments = tuple(sys.argv[1:] if argv is None else argv)
+    match list(arguments[:1]):
         case [] | ["generate"]:
             rendered = render_all(root)
             _write_all(root, rendered)
@@ -861,7 +862,11 @@ def main(argv: Sequence[str]) -> int:
             return _check(root, render_all(root))
         case _:
             print(
-                f"gen-completions: error: unknown argument {argv[0]!r}",
+                f"gen-completions: error: unknown argument {arguments[0]!r}",
                 file=sys.stderr,
             )
             return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

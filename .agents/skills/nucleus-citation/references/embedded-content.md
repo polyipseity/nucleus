@@ -10,8 +10,8 @@ File content (config templates, profiles, start scripts, wrappers, Caddyfiles, R
 
 | Platform | Content location | Read mechanism | Token |
 | --- | --- | --- | --- |
-| POSIX, Nix eval | `src/nucleus_utils/`, `src/nucleus_*/configs/` | `builtins.readFile` | `__TOKEN__` via `builtins.replaceStrings` |
-| Python runtime | `src/nucleus_utils/`, `src/nucleus_vm/templates/` | `Path.read_text` or `nucleus_vm.files.render` | `__TOKEN__` via `str.replace` or `render` |
+| POSIX, Nix eval | `src/nucleus/**`, `src/nucleus_utils/`, `src/nucleus_*/configs/` | `builtins.readFile` | `__TOKEN__` via `builtins.replaceStrings` |
+| Python runtime | `src/nucleus/**`, `src/nucleus_utils/`, `src/nucleus_vm/templates/` | `Path.read_text` or `nucleus_vm.files.render` | `__TOKEN__` via `str.replace` or `render` |
 | VM templates | `src/nucleus_vm/templates/` | `nucleus_vm.files.render` over the file's text | `__TOKEN__` |
 | App configs | `src/nucleus_*/configs/` | `src/nucleus_windows/config_deploy.py`, Nix `home.file` | none |
 
@@ -33,9 +33,9 @@ Each needs `# check-suppress:embedded-content:` at the call site, naming the id:
 
 1. Data-driven or generated: loops, JSON-derived text (vhost blocks, rclone wrapper, PATH snippets, `$virtiofsArgs`, host-kind heredocs).
 2. Trivial static, under 10 lines: `.cmd` wrapper, README placeholder, ssh or ignore template.
-3. C# interop: `Add-Type` inline up to 25 lines, then `src/nucleus_windows/platform/scripts/*.cs`; quarterly review (D5).
+3. C# interop: `Add-Type` inline up to 25 lines, then `src/nucleus_windows/platform/scripts/*.cs`. Review quarterly that inline blocks stay within 25 lines and move into a script file when they grow.
 4. Split pattern: static body extracted, dynamic wrapper inline.
-5. DSC `Script` Get/Test/Set inline, 1-3 lines; grows into `src/nucleus_windows/platform/scripts/`. Quarterly review (D6).
+5. DSC `Script` Get/Test/Set inline, 1-3 lines; grows into `src/nucleus_windows/platform/scripts/`. Review quarterly that inline bodies stay within 1-3 lines.
 
 Structured data (git config, sshd_config, wallpaper registry, JSON or INI merge) is not file content: pass it as parameters.
 

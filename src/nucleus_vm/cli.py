@@ -12,6 +12,7 @@ from types import MappingProxyType
 from nucleus import Invocation
 from nucleus_vm import (
     android,
+    android_config,
     build,
     collect,
     console,
@@ -166,7 +167,7 @@ def run(options: Options) -> int:
         case "reset":
             return android.reset(options)
         case "android-config":
-            return android.configure(options)
+            return android_config.run(options)
         case other:
             # WHY: `_ACTIONS` and this match must stay one set; reaching the
             # default means the parse accepted an action the dispatch cannot run.

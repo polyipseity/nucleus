@@ -47,6 +47,9 @@ _PS_INSTALLER = REPO_ROOT / "scripts/bootstrap.ps1"
 """The nix module declaring every managed package entry."""
 _CORE = REPO_ROOT / "src/nucleus/core/default.nix"
 
+"""The flake that derives bootstrap tools and the devShells."""
+_FLAKE = REPO_ROOT / "src/flake.nix"
+
 """The CLI spec that declares the opt-in check-deps flag."""
 _SPEC = REPO_ROOT / "src/nucleus_check/completions/nucleus-cli-spec.json"
 
@@ -279,6 +282,15 @@ def test_duplicated_keys_across_platforms_have_identical_values() -> None:
     assert not conflicts, "conflicting:" + "".join(f" {key}" for key in conflicts)
 
 
+def test_provision_and_check_files_are_disjoint() -> None:
+    """No key is declared in both a provision file and the shared check file."""
+    posix = set(_values(_POSIX_ENV))
+    windows = set(_values(_WINDOWS_ENV))
+    check = set(_values(_CHECK_ENV))
+    conflicts = sorted((posix & check) | (windows & check))
+    assert not conflicts, "shared namespace conflict: " + " ".join(conflicts)
+
+
 def test_posix_provision_declares_nix_installer_keys() -> None:
     """POSIX provisioning pins the Nix installer digest and URL."""
     keys = _keys(_POSIX_ENV)
@@ -407,6 +419,68 @@ def test_core_nix_declares_derived_tool(tool: str) -> None:
     assert re.search(pattern, text, re.MULTILINE), (
         f"no managedPackages entry for {core_tool}"
     )
+
+
+def test_devshell_packages_come_from_pinned_nixpkgs_inputs() -> None:
+    """The devShell packages resolve from the pinned nixpkgs input, not a second source."""
+    text = _FLAKE.read_text(encoding="utf-8")
+    start = text.index("mkDevPkgs =")
+    block = text[start : text.index("pkgsDevMac", start)]
+    assert "import nixpkgs {" in block, "mkDevPkgs does not import the pinned nixpkgs"
+    assert "nixpkgs-next" not in block, (
+        "mkDevPkgs reads nixpkgs-next instead of nixpkgs"
+    )
+    assert "pkgsDevMac = mkDevPkgs systems.mac;" in text
+    assert "pkgsDevLinux = mkDevPkgs systems.linux;" in text
+    assert "pkgsDevMac.mkShell" in text and "pkgsDevLinux.mkShell" in text
+
+
+def test_devshell_comment_names_the_authoritative_env_files() -> None:
+    """The devShell comment names the flat env files as the authoritative pins."""
+    text = _FLAKE.read_text(encoding="utf-8")
+    index = text.index("devShells = {")
+    comment = text[max(0, index - 600) : index]
+    missing = [
+        name
+        for name in (
+            "scripts/bootstrap.posix.env",
+            "scripts/bootstrap.windows.env",
+            "scripts/bootstrap.check.env",
+        )
+        if name not in comment
+    ]
+    assert not missing, "devShell comment omits: " + " ".join(missing)
+
+
+@pytest.mark.parametrize("version", ("1.4.2", "1.15.4"))
+def test_flake_carries_no_retired_bootstrap_version_literal(version: str) -> None:
+    """Bootstrap versions live in the env files, never as flake literals."""
+    assert version not in _FLAKE.read_text(encoding="utf-8")
+
+
+def test_flake_bootstrap_parser_rejects_malformed_and_duplicate_lines() -> None:
+    """The flake parser enforces the same line shape and duplicate rule as Python."""
+    text = _FLAKE.read_text(encoding="utf-8")
+    start = text.index("readBootstrapEnv =")
+    block = text[start : text.index("bootstrapPosixValues", start)]
+    assert 'builtins.match "NUCLEUS_[A-Z0-9_]+=.*"' in block
+    assert "invalid bootstrap pin line" in block
+    assert "duplicate bootstrap pin key" in block
+
+
+def test_flake_carries_no_env_version_literal() -> None:
+    """No version pinned by scripts/bootstrap.*.env is repeated in the flake."""
+    text = _FLAKE.read_text(encoding="utf-8")
+    literals = sorted(
+        {
+            value
+            for path in _ENV_FILES
+            for key, value in _values(path).items()
+            if key.endswith("_VERSION") and value != "latest"
+        }
+    )
+    present = [value for value in literals if value in text]
+    assert not present, "version literals in src/flake.nix: " + " ".join(present)
 
 
 def test_cli_spec_declares_with_check_deps() -> None:

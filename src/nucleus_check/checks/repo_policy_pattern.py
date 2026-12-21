@@ -293,6 +293,9 @@ def _walked_nix(tree: Tree, directories: Sequence[str]) -> tuple[str, ...]:
 
 """The config directories whose files must be annotated where they are consumed."""
 _CONFIG_DIRS = (
+    "src/nucleus/config/git",
+    "src/nucleus/config/nix",
+    "src/nucleus/config/ssh",
     "src/nucleus_ai/configs",
     "src/nucleus_svc/configs",
     "src/nucleus_utils/configs",

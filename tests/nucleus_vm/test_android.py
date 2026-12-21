@@ -11,8 +11,7 @@ from collections.abc import Iterator
 
 import pytest
 
-from nucleus_vm import android, console, manifest
-from nucleus_vm.options import Options
+from nucleus_vm import android, console, identity, manifest
 
 from .conftest import posix_double
 
@@ -36,7 +35,7 @@ def _manifest(path: pathlib.Path, *, forwards: str | None = None) -> manifest.Vm
         ' {"guestPort": 5554, "hostPort": 22041}]'
     )
     path.write_text(
-        '{"VMs": [{"id": "Android", "type": "AndroidAndroid", "enabled": true,'
+        '{"VMs": [{"id": "Android", "type": "Android", "enabled": true,'
         f' "portForwards": {forwards}}}]}}'
     )
     return manifest.read(path)[0]
@@ -220,14 +219,8 @@ def test_an_authorized_guest_still_booting_times_out(
 
 def test_minimum_width_is_not_invented(tmp_path: pathlib.Path) -> None:
     """The asset suffix follows the architecture the type names."""
-    assert android.arch_suffix(_manifest(tmp_path / "a.json")) == "x86_64"
-    arm = _manifest(tmp_path / "b.json")
-    assert android.derive_arch("AndroidArm64") == "aarch64"
-    assert android.derive_arch("Android") == "x86_64"
-    assert android.adb_host_port(arm) == 22040
-
-
-def test_configure_needs_a_vm_name() -> None:
-    """The configuration pass names the guest it works on before anything runs."""
-    with pytest.raises(console.VmError, match="android-config requires a VM name"):
-        android.configure(Options())
+    vm = _manifest(tmp_path / "a.json")
+    assert identity.arch_suffix(vm) == "arm64only"
+    assert identity.derive_arch("AndroidArm64") == "aarch64"
+    assert identity.derive_arch("Android") == "aarch64"
+    assert android.adb_host_port(vm) == 22040

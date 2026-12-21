@@ -68,11 +68,21 @@ class Versions:
 
 
 def load(directory: Path, platform: str) -> Versions:
-    """Parse ``directory/bootstrap.<platform>.env`` and the shared check file."""
+    """Parse ``directory/bootstrap.<platform>.env`` and the shared check file.
+
+    Raises:
+        BootstrapError: When a file is missing or malformed, or when a key is
+            declared in both the platform file and the shared check file.
+    """
     path = directory / f"bootstrap.{platform}.env"
     check_path = directory / "bootstrap.check.env"
     provision, provision_keys = _read(path)
     check, check_keys = _read(check_path)
+    overlap = sorted(set(provision) & set(check))
+    if overlap:
+        raise BootstrapError(
+            f"{path}: bootstrap pin key {overlap[0]} is also declared in {check_path}"
+        )
     return Versions(
         path=path,
         check_path=check_path,
@@ -93,6 +103,8 @@ def _read(path: Path) -> tuple[dict[str, str], tuple[str, ...]]:
         if _KEY.fullmatch(line) is None:
             raise BootstrapError(f"{path}:{number}: invalid bootstrap pin line: {line}")
         key, _, value = line.partition("=")
+        if key in values:
+            raise BootstrapError(f"{path}:{number}: duplicate bootstrap pin key {key}")
         values[key] = value
         keys.append(key)
     return values, tuple(keys)

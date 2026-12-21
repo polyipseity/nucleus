@@ -1,4 +1,4 @@
-# src/nucleus_vm/Windows/packer.pkr.hcl — Packer template for building a Windows 11 QCOW2 image.
+# src/nucleus_vm/Windows/packer.pkr.hcl - Packer template for building a Windows 11 QCOW2 image.
 #
 # Builds an unattended Windows 11 installation using QEMU.  The resulting
 # QCOW2 disk image is pre-configured with VirtIO drivers, OpenSSH, and qemu-ga,
@@ -11,11 +11,11 @@
 #     .
 #
 # Accelerator options:
-#   hvf   — Hypervisor.framework (macOS; enabled by default on Apple Silicon)
-#   kvm   — Kernel-based VM (Linux)
-#   whpx  — Windows HyperVisor Platform (Windows; requires enabling the
+#   hvf   - Hypervisor.framework (macOS; enabled by default on Apple Silicon)
+#   kvm   - Kernel-based VM (Linux)
+#   whpx  - Windows HyperVisor Platform (Windows; requires enabling the
 #            "Windows Hypervisor Platform" optional feature)
-#   tcg   — Software emulation (slow; works everywhere without privileges)
+#   tcg   - Software emulation (slow; works everywhere without privileges)
 #
 # Windows 11 ISO:
 #   Download from: https://www.microsoft.com/software-download/windows11
@@ -39,7 +39,7 @@ variable "windows_iso" {
 variable "windows_iso_checksum" {
   type        = string
   default     = "none"
-  description = "SHA-256 checksum for the Windows 11 ISO.  Microsoft does not publish stable, verifiable checksums for Windows 11 ISOs — the download site redirects to different ISO files depending on region, architecture, and time of download, and Microsoft provides no signed checksum manifest.  Set to \"none\" (the default) to skip verification."
+  description = "SHA-256 checksum for the Windows 11 ISO.  Microsoft does not publish stable, verifiable checksums for Windows 11 ISOs - the download site redirects to different ISO files depending on region, architecture, and time of download, and Microsoft provides no signed checksum manifest.  Set to \"none\" (the default) to skip verification."
 }
 
 variable "accelerator" {
@@ -157,10 +157,10 @@ locals {
   # can choose the strategy per attempt instead of hard-coding one fragile path.
   #
   # Strategy summary:
-  #   none     — do not send any keypresses (works when firmware auto-boots ISO)
-  #   spacebar — safe explicit "any key" cadence (~4m)
-  #   alpha    — alphanumeric fallback (~4m)
-  #   legacy   — extended dense+slow coverage for worst-case tcg timing
+  #   none     - do not send any keypresses (works when firmware auto-boots ISO)
+  #   spacebar - safe explicit "any key" cadence (~4m)
+  #   alpha    - alphanumeric fallback (~4m)
+  #   legacy   - extended dense+slow coverage for worst-case tcg timing
   #
   # Packer HCL range() is capped at 1024 values per expression.
   bootPromptSpacebarPhase    = [for _ in range(0, 240) : "<spacebar><wait>"]
@@ -237,7 +237,7 @@ source "qemu" "windows11" {
   iso_url      = var.windows_iso
   iso_checksum = var.windows_iso_checksum # check-suppress:packer_validate: Windows ISO checksums cannot be predetermined -- Microsoft does not publish stable, queryable checksums for Windows 11 ISOs. Set the variable to "none" to skip verification.
 
-  # Autounattend.xml on floppy (A:\) — Windows Setup reads it automatically.
+  # Autounattend.xml on floppy (A:\) - Windows Setup reads it automatically.
   floppy_files = [
     var.autounattend_path,
   ]
@@ -279,7 +279,7 @@ source "qemu" "windows11" {
   pause_before_connecting = "120s"
 
   # WHY: Default "qemu64" CPU lacks SSE4.2, POPCNT, x2APIC, MOVBE and other
-  # features Windows 11 PE requires — causing an illegal instruction fault
+  # features Windows 11 PE requires - causing an illegal instruction fault
   # and immediate boot-loop. "max" enables all features the accelerator
   # (TCG, hvf, kvm, whpx) can provide.
   qemuargs = [

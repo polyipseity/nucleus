@@ -1,9 +1,10 @@
 """Prefix-match service instance resolution.
 
 A registry entry flagged ``prefixMatch`` stands in for one runtime service per
-configured instance, so its concrete ids exist only at runtime.
-:mod:`nucleus_svc.entries` carries the registry-only half of the same rules for
-the POSIX hosts. Every function here takes a host entry already resolved from
+configured instance, so its concrete ids exist only at runtime. The pure
+prefix-match helpers live in :mod:`nucleus_svc.entries`; this module adds the
+Windows scheduled-task enumeration and the user-registry expansion. Every
+function here takes a host entry already resolved from
 ``src/nucleus_svc/services.json`` (``hosts.Windows``) or a mount already resolved
 from the user registry, so the registry lookup and its "service not found"
 answer stay with the modules that own them.
@@ -16,13 +17,13 @@ its bare name. The registry splits that id in two: ``taskPath`` is the folder an
 """
 
 import os
-import re
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import cast
 
 from nucleus.core import jsonio, process, users
 from nucleus.core.jsonio import JSON
+from nucleus_svc import entries
 
 """Public API of this module."""
 __all__ = (
@@ -39,15 +40,6 @@ __all__ = (
 
 """The host whose entries this module resolves."""
 _HOST = "Windows"
-
-"""The host-entry type whose ids are folder-qualified scheduled tasks."""
-_SCHEDULED_TASK_TYPE = "windows-schtask"
-
-"""The scheduler's folder separators; a task id carries exactly one of them."""
-_ID_SEPARATORS = re.compile(r"[\\/]")
-
-"""The systemd unit suffix an instance id may carry and that no suffix keeps."""
-_UNIT_SUFFIX = ".service"
 
 """The key ``nucleus.core.users.assemble`` appends after the users themselves."""
 _PRIMARY_USER = "primaryUser"
@@ -87,34 +79,15 @@ def instance_id_prefix(host_entry: Mapping[str, JSON]) -> str:
 
 
 def instance_suffix(host_entry: Mapping[str, JSON], instance: str) -> str:
-    """Return the per-instance suffix ``instance`` carries, which is its mount id.
-
-    The suffix names the instance-specific runtime state, so it derives from the
-    registry prefix rather than being stored separately. The unit-type suffix is
-    dropped when present.
-    """
-    segment = cast("list[str]", _ID_SEPARATORS.split(instance))[-1]
-    service = _text(host_entry.get("service"))
-    if service and segment.startswith(service):
-        segment = segment[len(service) :]
-    return segment.removesuffix(_UNIT_SUFFIX)
+    """Return the per-instance suffix ``instance`` carries, which is its mount id."""
+    return entries.instance_suffix(host_entry, instance)
 
 
 def instance_host_entry(
     host_entry: Mapping[str, JSON], instance: str
 ) -> dict[str, JSON]:
-    """Return the concrete host entry ``host_entry`` stands for at ``instance``.
-
-    The result carries the instance id as its runtime identity and drops
-    ``prefixMatch``, so status and action helpers treat it as an ordinary
-    service instead of expanding it again.
-    """
-    entry = {key: value for key, value in host_entry.items() if key != "prefixMatch"}
-    if entry.get("type") == _SCHEDULED_TASK_TYPE:
-        entry["taskPath"] = instance
-    else:
-        entry["service"] = instance
-    return entry
+    """Return the concrete host entry ``host_entry`` stands for at ``instance``."""
+    return dict(entries.instance_entry(host_entry, instance))
 
 
 def prefix_instance_list(
@@ -133,7 +106,7 @@ def prefix_instance_list(
             "Get-NucleusPrefixInstanceList: host entry has no type"
         )
     svc_type = _text(host_entry.get("type"))
-    if svc_type != _SCHEDULED_TASK_TYPE:
+    if svc_type != entries.SCHEDULED_TASK_TYPE:
         raise ServiceInstanceError(
             f"Get-NucleusPrefixInstanceList: unsupported type '{svc_type}' "
             "for a prefix-match entry"
@@ -181,7 +154,7 @@ def configured_instance_list(
     registers a task.
     """
     svc_type = _text(host_entry.get("type"))
-    if svc_type != _SCHEDULED_TASK_TYPE:
+    if svc_type != entries.SCHEDULED_TASK_TYPE:
         raise ServiceInstanceError(
             f"Get-NucleusConfiguredInstanceList: unsupported type '{svc_type}' "
             "for a prefix-match entry"
