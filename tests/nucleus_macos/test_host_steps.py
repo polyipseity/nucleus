@@ -227,7 +227,7 @@ def test_caps_lock_is_wired_to_its_declared_default(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The declarative default, the activation call, and the manual agree."""
-    activation = (_REPO_ROOT / "src/hosts/MacBook/activation.nix").read_text(
+    activation = (_REPO_ROOT / "src/nucleus_macos/host/activation.nix").read_text(
         encoding="utf-8"
     )
     assert re.search(
@@ -260,9 +260,9 @@ def test_caps_lock_is_wired_to_its_declared_default(
     )
     assert apply_activation.configure_caps_lock(paths) == 0
     assert calls == [("0",)]
-    defaults = (_REPO_ROOT / "src/hosts/MacBook/defaults.nix").read_text()
+    defaults = (_REPO_ROOT / "src/nucleus_macos/host/defaults.nix").read_text()
     assert "TISRomanSwitchState = 0;" in defaults
-    manual = (_REPO_ROOT / "src/hosts/MacBook/MANUAL.md").read_text()
+    manual = (_REPO_ROOT / "src/nucleus_macos/host/MANUAL.md").read_text()
     assert "nucleus apply internal macos configure_caps_lock" in manual
     assert "TISSetRomanSwitchState" in manual
 
@@ -652,15 +652,17 @@ def test_charge_limit_carries_no_abandoned_gate() -> None:
     module = _REPO_ROOT / "src/nucleus_macos/charge_limit.py"
     assert "bclm" not in module.read_text(encoding="utf-8")
     for path in (
-        "src/hosts/MacBook/homebrew.nix",
+        "src/nucleus_macos/host/homebrew.nix",
         "src/flake.nix",
-        "src/hosts/MacBook/activation.nix",
+        "src/nucleus_macos/host/activation.nix",
     ):
         assert "bclm" not in (_REPO_ROOT / path).read_text(encoding="utf-8"), path
     source = module.read_text(encoding="utf-8")
     for pattern in ("/usr/bin/shortcuts", "/bin/launchctl", "native_charge_limit"):
         assert pattern not in source, pattern
-    manual = (_REPO_ROOT / "src/hosts/MacBook/MANUAL.md").read_text(encoding="utf-8")
+    manual = (_REPO_ROOT / "src/nucleus_macos/host/MANUAL.md").read_text(
+        encoding="utf-8"
+    )
     for pattern in (
         "shortcuts list",
         "Set Battery Charge Limit",

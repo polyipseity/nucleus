@@ -96,7 +96,7 @@ let
     && lib.hasInfix "options.user_state" applyText;
 
   envText = readRepo "src/nucleus/config/env-secrets.nix";
-  dscText = readRepo "src/hosts/Windows/user/env.dsc.yml";
+  dscText = readRepo "src/nucleus_windows/host/user/env.dsc.yml";
   envVarWired = name: lib.hasInfix "${name} = {" envText && lib.hasInfix "name: ${name}" dscText;
 
   allowedDomains = srt.network.allowedDomains or [ ];

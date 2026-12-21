@@ -1,7 +1,7 @@
 ---
 description: "Use when changes need test coverage, or authoring a check or test that reads source text."
 name: "Testing Guidelines"
-applyTo: "tests/**, src/hosts/Windows/**/*.yml, src/nucleus_windows/**/*.py, src/nucleus_check/**, src/nucleus_test/**, .github/workflows/**"
+applyTo: "tests/**, src/nucleus_windows/host/**/*.yml, src/nucleus_windows/**/*.py, src/nucleus_check/**, src/nucleus_test/**, .github/workflows/**"
 ---
 
 # Testing guidelines

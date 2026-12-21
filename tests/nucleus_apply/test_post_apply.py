@@ -181,7 +181,7 @@ def test_the_manual_block_prints_for_the_named_host(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """The cross-host apply ends with the target host's manual instructions."""
-    manual = tmp_path / "src" / "hosts" / "Windows" / "MANUAL.md"
+    manual = tmp_path / "src" / "nucleus_windows" / "host" / "MANUAL.md"
     manual.parent.mkdir(parents=True)
     manual.write_text("manual body\n", encoding="utf-8")
     post_apply.run(tmp_path, ai_sync=False, vm_sync=False, manual_host="Windows")

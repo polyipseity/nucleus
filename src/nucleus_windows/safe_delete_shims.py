@@ -60,9 +60,7 @@ _BASHRC = (
 )
 
 """The Clink filter deployed beside the shims."""
-_CLINK_LUA = Path(
-    "src", "platforms", "Windows", "modules", "user", "clink", "safedel.lua"
-)
+_CLINK_LUA = Path("src", "nucleus_windows", "platform", "user", "clink", "safedel.lua")
 
 
 class SafeDeleteError(RuntimeError):

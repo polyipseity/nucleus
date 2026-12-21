@@ -151,7 +151,7 @@ def ensure_macos_nix_mount() -> None:
             raise BootstrapError("", completed.returncode, reported=True)
     console.error(
         "Reboot once to materialize /nix, then re-run bootstrap.sh. "
-        "See src/hosts/MacBook/MANUAL.md."
+        "See src/nucleus_macos/host/MANUAL.md."
     )
 
 

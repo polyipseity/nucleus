@@ -1,7 +1,7 @@
 ---
 description: "Use when adding or modifying package manager installations, configuration, or setup scripts. Covers supply chain delay defaults enforced across all managed package managers."
 name: "Supply Chain Hardening"
-applyTo: "src/modules/shell/**, src/modules/agents.nix, src/modules/pwsh.nix, src/hosts/Windows/user/env.dsc.yml, src/nucleus_windows/shell_profile.py, src/nucleus_check/**, src/lockfiles/lifecycle-allowlist.json"
+applyTo: "src/modules/shell/**, src/modules/agents.nix, src/modules/pwsh.nix, src/nucleus_windows/host/user/env.dsc.yml, src/nucleus_windows/shell_profile.py, src/nucleus_check/**, src/lockfiles/lifecycle-allowlist.json"
 ---
 
 # Supply chain hardening

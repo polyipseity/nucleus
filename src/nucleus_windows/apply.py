@@ -1118,7 +1118,7 @@ def _paths(root: Path, document: Mapping[str, JSON]) -> _Paths:
     """Resolve every location, executable, and identity key the steps need."""
     return _Paths(
         repo_root=root,
-        config_dir=root / "src" / "hosts" / _HOST,
+        config_dir=root / "src" / "nucleus_windows" / "host",
         secrets_dir=root / "src" / "secrets",
         machine_ssh_key=_program_data() / "ssh" / "ssh_host_ed25519_key",
         primary_ssh_key=_primary_ssh_key(document),

@@ -1,7 +1,7 @@
 ---
 description: "Use when editing infrastructure code, data files, or MANUAL.md."
 name: "Documentation Standards"
-applyTo: "src/**/*.nix, src/**/*.py, src/**/*.ps1, src/**/*.json, src/**/*.jsonc, src/**/*.yml, src/hosts/Windows/**/*.yml, src/hosts/**/MANUAL.md, scripts/**, src/scripts/**"
+applyTo: "src/**/*.nix, src/**/*.py, src/**/*.ps1, src/**/*.json, src/**/*.jsonc, src/**/*.yml, src/nucleus_windows/host/**/*.yml, src/nucleus_*/host/MANUAL.md, scripts/**, src/scripts/**"
 alwaysApply: true
 ---
 
@@ -33,7 +33,7 @@ WinGet DSC YAML: `metadata.description:` on every resource, stating reason and p
 
 Shell: header after the shebang covering purpose, args, env vars, and exit conditions. Per function: what, args, outputs, preconditions (`scripts/bootstrap.sh`). `#` for non-obvious branches, conditionals, env reads, and tool or flag choices.
 
-`src/hosts/**/MANUAL.md`: ongoing operations only, never migration runbooks. Title, bullets, backticked names, `command shortcuts` and `nucleus commands` sections, permissions grouped by category. Delete a step once automatable.
+`src/nucleus_*/host/MANUAL.md`: ongoing operations only, never migration runbooks. Title, bullets, backticked names, `command shortcuts` and `nucleus commands` sections, permissions grouped by category. Delete a step once automatable.
 
 ## UI labels and citations
 

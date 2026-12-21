@@ -171,7 +171,7 @@ def test_every_pinned_copy_lands_under_the_generated_directory():
     """The pinned names and the remapped names agree, so WinGet finds each file."""
     paths = apply_module._Paths(
         repo_root=Path("/repo"),
-        config_dir=Path("/repo/src/hosts/Windows"),
+        config_dir=Path("/repo/src/nucleus_windows/host"),
         secrets_dir=Path("/repo/src/secrets"),
         machine_ssh_key=Path("/ProgramData/ssh/ssh_host_ed25519_key"),
         primary_ssh_key=Path(),

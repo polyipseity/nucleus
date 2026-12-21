@@ -18,6 +18,13 @@ from nucleus_apply import console, env, jellyfin
 """Public API of this module."""
 __all__ = ("PostApply", "run")
 
+"""The host manual path below the checkout root, keyed by host name."""
+_MANUAL_PATHS = {
+    "MacBook": Path("src/nucleus_macos/host/MANUAL.md"),
+    "NixOS": Path("src/nucleus_nixos/host/MANUAL.md"),
+    "Windows": Path("src/nucleus_windows/host/MANUAL.md"),
+}
+
 
 @dataclass(frozen=True)
 class PostApply:
@@ -133,9 +140,10 @@ class _Steps:
 
     def manual(self, manual_host: str) -> None:
         """Print the target host's manual instructions block after a cross-host apply."""
-        if not manual_host:
+        relative = _MANUAL_PATHS.get(manual_host)
+        if relative is None:
             return
-        manual = self.root / "src" / "hosts" / manual_host / "MANUAL.md"
+        manual = self.root / relative
         if not manual.is_file():
             return
         print()

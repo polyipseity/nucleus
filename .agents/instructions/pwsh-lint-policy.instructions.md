@@ -8,7 +8,7 @@ applyTo: "**/*.ps1, **/*.psd1"
 
 ## Conventions
 
-Functions use approved PascalCase `Verb-Noun` names; collection functions take a collection-indicating singular noun. PowerShell files are limited to the approved bootstrap and guard/handover exceptions; do not add PowerShell modules or paired CLI scripts under `src/platforms/Windows/modules/`. Get/Test/Set bodies stay inline in DSC `PSDscResources/Script` resources; reusable logic belongs in `src/nucleus_windows/`.
+Functions use approved PascalCase `Verb-Noun` names; collection functions take a collection-indicating singular noun. PowerShell files are limited to the approved bootstrap and guard/handover exceptions; do not add PowerShell modules or paired CLI scripts under `src/nucleus_windows/platform/`. Get/Test/Set bodies stay inline in DSC `PSDscResources/Script` resources; reusable logic belongs in `src/nucleus_windows/`.
 
 Behavioral parameters are `[Parameter(Mandatory)]`. Never auto-derive paths from `$PSScriptRoot`; callers pass explicit roots such as `-RepoRoot`. Remove deprecated parameters rather than keeping them working. Document every mandatory parameter in `.SYNOPSIS` and `.EXAMPLE`.
 

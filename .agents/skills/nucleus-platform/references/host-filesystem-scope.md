@@ -1,7 +1,7 @@
 ---
 description: "Use when editing host disk layout, root filesystem declarations, removable-drive mount policy, or bootstrap-only filesystem steps."
 name: "Host Filesystem Scope"
-applyTo: "src/hosts/**, scripts/bootstrap.*, src/vms/NixOS/**"
+applyTo: "src/nucleus_*/host/**, scripts/bootstrap.*, src/vms/NixOS/**"
 ---
 
 # Host filesystem scope
@@ -25,4 +25,4 @@ Disk encryption (FileVault, BitLocker, LUKS) is an installer or manual decision;
 
 ## First install, NixOS
 
-After bare-metal install, merge `nixos-generate-config` output into `src/hosts/NixOS/hardware/`. Root must be Btrfs with the options in `src/hosts/NixOS/hardware/disks.nix`. See `src/hosts/NixOS/MANUAL.md`.
+After bare-metal install, merge `nixos-generate-config` output into `src/nucleus_nixos/host/hardware/`. Root must be Btrfs with the options in `src/nucleus_nixos/host/hardware/disks.nix`. See `src/nucleus_nixos/host/MANUAL.md`.

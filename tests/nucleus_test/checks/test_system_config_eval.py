@@ -48,7 +48,7 @@ def _no_override(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def _host_tree(root: Path, declared: str) -> Path:
     """Write a host ``sops.nix`` naming ``declared`` and return the host directory."""
-    host = root / "src" / "hosts" / "MacBook"
+    host = root / "src" / "nucleus_macos" / "host"
     host.mkdir(parents=True, exist_ok=True)
     (host / "sops.nix").write_text(
         _SOPS_NIX.replace("alpha.sops.yaml", declared), "utf-8"
@@ -71,7 +71,7 @@ def test_a_present_secret_passes_the_check(
 ) -> None:
     """The encrypted file is decrypted and must hold the declared name."""
     _host_tree(tmp_path, "alpha.sops.yaml")
-    (tmp_path / "src/hosts/MacBook/alpha.sops.yaml").write_text("ENC\n", "utf-8")
+    (tmp_path / "src/nucleus_macos/host/alpha.sops.yaml").write_text("ENC\n", "utf-8")
     seen: list[tuple[str, ...]] = []
 
     def fake_call(
@@ -85,7 +85,7 @@ def test_a_present_secret_passes_the_check(
 
     assert system_config_eval._sops_secrets_available(_context(tmp_path), "MacBook")
     assert seen == [
-        ("sops", "--decrypt", str(tmp_path / "src/hosts/MacBook/alpha.sops.yaml"))
+        ("sops", "--decrypt", str(tmp_path / "src/nucleus_macos/host/alpha.sops.yaml"))
     ]
 
 
@@ -96,7 +96,7 @@ def test_a_secret_absent_from_the_file_is_reported(
 ) -> None:
     """A name the encrypted file does not hold is a repository inconsistency."""
     _host_tree(tmp_path, "alpha.sops.yaml")
-    (tmp_path / "src/hosts/MacBook/alpha.sops.yaml").write_text("ENC\n", "utf-8")
+    (tmp_path / "src/nucleus_macos/host/alpha.sops.yaml").write_text("ENC\n", "utf-8")
     monkeypatch.setattr(
         system_config_eval,
         "call",

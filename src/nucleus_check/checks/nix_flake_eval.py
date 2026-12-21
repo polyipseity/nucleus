@@ -32,7 +32,7 @@ __all__ = ("run",)
 _MANIFEST = Path("src/modules/completions/nucleus-apps.json")
 
 """The committed Windows allow-list checked against its derivation."""
-_WINGET = Path("src/hosts/Windows/system/winget-packages.json")
+_WINGET = Path("src/nucleus_windows/host/system/winget-packages.json")
 
 """The block-shared artifact result step 03 writes and step 10 reads."""
 _MANIFEST_RESULT = "nucleus-apps-manifest.result"
@@ -344,7 +344,7 @@ def _winget(session: _Session, system: str) -> bool:
     ):
         report.print_step_error(
             session.context,
-            "src/hosts/Windows/system/winget-packages.json is stale — regenerate "
+            "src/nucleus_windows/host/system/winget-packages.json is stale — regenerate "
             "it from its derivation (see "
             ".agents/instructions/winget-dsc.instructions.md)",
         )

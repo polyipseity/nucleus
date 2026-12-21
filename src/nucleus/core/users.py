@@ -10,7 +10,7 @@ default's whole. A fallback substitutes on ``false`` as well as on ``null``,
 and a missing domain file contributes nothing at all.
 
 ``src/nucleus/users/registry.nix`` mirrors the same rules for the Nix
-evaluation, and ``src/platforms/Windows/modules/Load-UserRegistry.ps1`` runs this
+evaluation, and ``src/nucleus_windows/user_registry.py`` runs this
 module rather than a fourth copy of them.
 """
 

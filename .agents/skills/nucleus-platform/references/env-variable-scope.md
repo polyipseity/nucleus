@@ -1,7 +1,7 @@
 ---
 description: "Use when configuring environment variables across hosts. Default scope is all-process; narrower scope requires documented justification."
 name: "Environment Variable Scope"
-applyTo: "src/nucleus/**/*.nix, src/modules/**/*.nix, src/hosts/**/*.nix, src/nucleus_windows/**/*.py, src/hosts/Windows/**/*.yml"
+applyTo: "src/nucleus/**/*.nix, src/modules/**/*.nix, src/nucleus_*/**/*.nix, src/nucleus_windows/**/*.py, src/nucleus_windows/host/**/*.yml"
 ---
 
 # Environment variable scope

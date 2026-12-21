@@ -2,7 +2,7 @@
 #
 # Canonical list of the variables coding agents set to mark a non-human
 # session. shell/default.nix and pwsh.nix consume it; the Windows cmd AutoRun in
-# src/hosts/Windows/user/shell.dsc.yml mirrors the names.
+# src/nucleus_windows/host/user/shell.dsc.yml mirrors the names.
 # https://docs.anthropic.com/en/docs/claude-code/overview
 {
   # Keep alphabetical.

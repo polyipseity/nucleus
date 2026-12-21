@@ -18,7 +18,7 @@ in
     ../../NixOS/base-guest.nix
   ];
 
-  # WHY mkForce: hosts/NixOS/networking.nix, reached through the type base, sets
+  # WHY mkForce: src/nucleus_nixos/host/networking.nix, reached through the type base, sets
   # hostName at the same priority, and the mergeEqualOption merge would reject a
   # different per-VM value.
   networking.hostName = lib.mkForce guestIdentity.hostname;

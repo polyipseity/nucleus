@@ -178,12 +178,12 @@ def test_tree_files_prunes_a_named_path_only_where_the_walk_spells_it(
 ) -> None:
     """``prune_paths`` stops one subtree; a same-named directory deeper down stays."""
     _write(tmp_path, "vendor/one.nix", "")
-    _write(tmp_path, "src/platforms/macOS/vendor/two.nix", "")
+    _write(tmp_path, "src/nucleus_macos/platform/vendor/two.nix", "")
     tree = _tree(tmp_path)
 
     found = tree.files((".",), names=("*.nix",), prune_paths=("./vendor",))
 
-    assert found == ("./src/platforms/macOS/vendor/two.nix",)
+    assert found == ("./src/nucleus_macos/platform/vendor/two.nix",)
 
 
 def test_tree_tracked_reads_the_index_and_reports_a_git_failure(

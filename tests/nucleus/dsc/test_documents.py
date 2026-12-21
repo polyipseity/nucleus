@@ -15,7 +15,7 @@ __all__ = ()
 _ROOT = pathlib.Path(__file__).resolve().parents[3]
 
 """The directory holding the Windows host's DSC documents."""
-_WINDOWS = _ROOT / "src" / "hosts" / "Windows"
+_WINDOWS = _ROOT / "src" / "nucleus_windows" / "host"
 
 """The schema URI every DSC v3 document declares."""
 _V3_SCHEMA = "https://aka.ms/dsc/schemas/v3/bundled/config/document.json"

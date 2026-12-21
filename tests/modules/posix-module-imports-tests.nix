@@ -79,8 +79,8 @@ let
   # 2. Make the allowlist self-verifying.
   # ---------------------------------------------------------------------------
 
-  nixosHostText = builtins.readFile ./../../src/hosts/NixOS/default.nix;
-  macbookHostText = builtins.readFile ./../../src/hosts/MacBook/default.nix;
+  nixosHostText = builtins.readFile ./../../src/nucleus_nixos/host/default.nix;
+  macbookHostText = builtins.readFile ./../../src/nucleus_macos/host/default.nix;
 
   # ---------------------------------------------------------------------------
   # 3. Evaluate sops.nix on both platforms to prove the derivation is wired.
@@ -241,7 +241,7 @@ let
         && !(lib.elem "security.nix" aggregatorImports)
         && !(lib.hasInfix "posix/security.nix" macbookHostText)
       )
-      "posix/security.nix must be imported directly by src/hosts/NixOS/default.nix and by neither the aggregator nor the MacBook host";
+      "posix/security.nix must be imported directly by src/nucleus_nixos/host/default.nix and by neither the aggregator nor the MacBook host";
 
   # T1 verification, folded in here per review: the NixOS group must exist and
   # the derivation must be in the system activation.

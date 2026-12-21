@@ -6,7 +6,7 @@ let
 
   manifest = builtins.fromJSON (builtins.readFile ../../src/modules/vms/VMs.json);
 
-  # Deterministic identity derivation, shared with src/hosts/MacBook/vms.nix.
+  # Deterministic identity derivation, shared with src/nucleus_macos/host/vms.nix.
   vmIdentity = import ../../src/modules/vms/vm-identity.nix;
 
   # Required fields for every VM entry.
@@ -585,7 +585,7 @@ let
 
   # Deterministic identity derivation, imported from the shared library.
   # UUIDs/MACs are pure SHA-256 functions of the VM id (runtime truth in
-  # src/hosts/MacBook/vms.nix).
+  # src/nucleus_macos/host/vms.nix).
   mkUuid = vmIdentity.mkUuid;
 
   # UUID must be 36 characters long (8-4-4-4-12 hex with dashes).

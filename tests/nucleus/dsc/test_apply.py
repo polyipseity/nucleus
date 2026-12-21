@@ -25,7 +25,7 @@ resources:
 
 """A synthetic DSC v3 document carrying the token twice to count substitutions.
 
-The real shipped ``src/hosts/Windows/user/wallpaper.dsc.yml`` is read directly
+The real shipped ``src/nucleus_windows/host/user/wallpaper.dsc.yml`` is read directly
 by its own test.
 """
 _DSC = """\
@@ -108,8 +108,8 @@ def test_the_shipped_wallpaper_token_resolves_to_a_plain_scalar(
     config = (
         pathlib.Path(__file__).resolve().parents[3]
         / "src"
-        / "hosts"
-        / "Windows"
+        / "nucleus_windows"
+        / "host"
         / "user"
         / "wallpaper.dsc.yml"
     )

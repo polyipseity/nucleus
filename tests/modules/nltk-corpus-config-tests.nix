@@ -142,8 +142,8 @@ let
   windowsModulePath = "src/nucleus_windows/artifacts.py";
   windowsModule = readIfExists windowsModulePath;
   applyPy = readIfExists "src/nucleus_windows/apply.py";
-  userDsc = readIfExists "src/hosts/Windows/user/env.dsc.yml";
-  systemDsc = readIfExists "src/hosts/Windows/system/env.dsc.yml";
+  userDsc = readIfExists "src/nucleus_windows/host/user/env.dsc.yml";
+  systemDsc = readIfExists "src/nucleus_windows/host/system/env.dsc.yml";
 
   expectedUrl = "https://raw.githubusercontent.com/nltk/nltk_data/gh-pages/packages/corpora/cmudict.zip";
   expectedHash = "sha256-0HzKR/1yrTLqnYrRIZ+FMB7q9FaPi2tzdHUGpx+1r9Y=";

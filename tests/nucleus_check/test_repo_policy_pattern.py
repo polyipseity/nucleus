@@ -288,18 +288,18 @@ def test_activation_naming_reports_a_macos_only_name_without_the_prefix(
     """A macOS-only key needs the lowerCamelCase macos prefix unless shared."""
     _write(
         tmp_path,
-        "src/platforms/macOS/default.nix",
+        "src/nucleus_macos/platform/default.nix",
         'system.activationScripts.controlThing.text = lib.mkAfter "";\n',
     )
 
     scanned = repo_policy_pattern._activation_naming(
-        _tree(tmp_path), True, ("src/platforms/macOS/default.nix",)
+        _tree(tmp_path), True, ("src/nucleus_macos/platform/default.nix",)
     )
 
     assert [finding.message for finding in scanned.report.findings] == [
         (
             "macOS-only activation name 'controlThing' at "
-            "src/platforms/macOS/default.nix:1 lacks the lowerCamelCase macos prefix "
+            "src/nucleus_macos/platform/default.nix:1 lacks the lowerCamelCase macos prefix "
             "(see .agents/instructions/activation-scripts.instructions.md)"
         )
     ]
@@ -730,7 +730,7 @@ def test_python_interpreter_policy_reports_a_python3_invocation(
         ("src/scripts/probe.sh", "command -p python3 script.py"),
         ("src/scripts/probe.sh", "exec python3 script.py"),
         ("src/scripts/probe.ps1", '& "python3.exe" script.py'),
-        ("src/platforms/Windows/modules/Probe.psm1", "python3 script.py"),
+        ("src/nucleus_windows/platform/Probe.psm1", "python3 script.py"),
         ("src/scripts/shell/probe.ps1.in", "python3 script.py"),
     ],
     ids=(

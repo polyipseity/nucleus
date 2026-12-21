@@ -19,7 +19,7 @@ _SKILL = _REPO_ROOT / ".agents/skills/sf-symbols/SKILL.md"
 _STATIC_LIST = _REPO_ROOT / ".agents/skills/sf-symbols/symbols.txt"
 
 """The macOS module that runs the activation step."""
-_MACOS_MODULE = _REPO_ROOT / "src/platforms/macOS/modules/default.nix"
+_MACOS_MODULE = _REPO_ROOT / "src/nucleus_macos/platform/default.nix"
 
 
 def test_the_skill_looks_up_the_generated_list() -> None:

@@ -1,7 +1,7 @@
 ---
 description: "Use when adding or modifying package manager installations, configuration, or setup scripts. Covers supply chain delay defaults enforced across all managed package managers."
 name: "Supply Chain Hardening"
-applyTo: "src/modules/shell/**, src/modules/agents.nix, src/modules/pwsh.nix, src/hosts/Windows/user/env.dsc.yml, src/nucleus_windows/shell_profile.py, src/nucleus_check/**, src/lockfiles/lifecycle-allowlist.json"
+applyTo: "src/modules/shell/**, src/modules/agents.nix, src/modules/pwsh.nix, src/nucleus_windows/host/user/env.dsc.yml, src/nucleus_windows/shell_profile.py, src/nucleus_check/**, src/lockfiles/lifecycle-allowlist.json"
 ---
 
 # Supply chain hardening
@@ -16,7 +16,7 @@ Every managed package manager gets a minimum release age delay, limiting exposur
 
 Authoritative values: `src/modules/configs/release-ages.json` (with `release-ages.schema.json`). All consumers must match it; see `run_release_age_uniformity` check. <!-- check-suppress:config-method: release-ages.json registry reference; not deployment config consumption -->
 
-WinGet, Scoop, cargo-binstall, and rustup have no delay feature, so they rely on the version pins in `src/lockfiles/lockfile.json`; Homebrew has none either, and `src/hosts/MacBook/homebrew.nix` sets `homebrew.onActivation.autoUpdate = false` and `onActivation.upgrade = false`, with the pinning reason in `lockfile-enforcement.instructions.md`. PSGallery cannot be proxied through a delayed source at all: it has no release-age feature and nixpkgs packages none of the modules pinned under `psgallery`, which is why that section carries the pin plus the nupkg SHA256.
+WinGet, Scoop, cargo-binstall, and rustup have no delay feature, so they rely on the version pins in `src/lockfiles/lockfile.json`; Homebrew has none either, and `src/nucleus_macos/host/homebrew.nix` sets `homebrew.onActivation.autoUpdate = false` and `onActivation.upgrade = false`, with the pinning reason in `lockfile-enforcement.instructions.md`. PSGallery cannot be proxied through a delayed source at all: it has no release-age feature and nixpkgs packages none of the modules pinned under `psgallery`, which is why that section carries the pin plus the nupkg SHA256.
 
 ## Lifecycle scripts
 

@@ -20,7 +20,7 @@
 # Do NOT declare fileSystems, boot.loader, or hardware-configuration here: the
 # nixos-generators format modules inject the right disk and bootloader setup for
 # qcow-btrfs (BIOS/hybrid) and qcow-efi-btrfs (UEFI with a Btrfs root).
-# Excluded: src/hosts/NixOS/ai.nix (no AI models inside VMs), vms.nix (no nested
+# Excluded: src/nucleus_nixos/host/ai.nix (no AI models inside VMs), vms.nix (no nested
 # VM support needed), hardware/* (qemu-guest.nix covers virtualized hardware),
 # jellyfin.nix (a singleton media server is not guest-appropriate), and
 # src/nucleus/environment/env-secrets-sops.nix (its sops.secrets need the sops-nix module,
@@ -46,11 +46,11 @@
     ../../../src/nucleus/posix/security.nix
     ../../../src/nucleus/posix/user-shell.nix
     # NixOS host modules (excluding vms, hardware, ai, jellyfin infrastructure)
-    ../../../src/hosts/NixOS/base.nix
-    ../../../src/hosts/NixOS/desktop.nix
-    ../../../src/hosts/NixOS/networking.nix
-    ../../../src/hosts/NixOS/security.nix
-    ../../../src/hosts/NixOS/users.nix
+    ../../../src/nucleus_nixos/host/base.nix
+    ../../../src/nucleus_nixos/host/desktop.nix
+    ../../../src/nucleus_nixos/host/networking.nix
+    ../../../src/nucleus_nixos/host/security.nix
+    ../../../src/nucleus_nixos/host/users.nix
   ];
 
   # WHY: nixos-generators passes no specialArgs, so thread generic placeholders
@@ -76,7 +76,7 @@
   services.qemuGuest.enable = true;
   services.openssh.enable = true;
 
-  # WHY: hosts/NixOS/security.nix enables the standalone programs.ssh agent and
+  # WHY: src/nucleus_nixos/host/security.nix enables the standalone programs.ssh agent and
   # GNOME's default-on gcr-ssh-agent asserts against it, so drop gcr's.
   services.gnome.gcr-ssh-agent.enable = lib.mkForce false;
 
@@ -118,7 +118,7 @@
       '';
     };
 
-  # WHY: hosts/NixOS/base.nix pins system.stateVersion to the real host's "24.11".
+  # WHY: src/nucleus_nixos/host/base.nix pins system.stateVersion to the real host's "24.11".
   # This image builds fresh against the pinned nixpkgs, so force the newer guest
   # stateVersion rather than letting the two plain definitions collide.
   system.stateVersion = lib.mkForce "25.05";

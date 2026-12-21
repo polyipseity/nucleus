@@ -8,7 +8,7 @@ an ``__init__.py``, so a package missing from that list fails here on every
 host without a Nix build.
 
 The flake's ``pythonModules`` list is a separate contract: ``nucleus_nixos`` is
-also bundled by ``src/hosts/NixOS/desktop.nix`` through ``script-tree.nix``.
+also bundled by ``src/nucleus_nixos/host/desktop.nix`` through ``script-tree.nix``.
 """
 
 import tomllib

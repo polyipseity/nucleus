@@ -67,8 +67,8 @@ let
   requiredUserVarNames = builtins.filter isUserSpecific dscRequiredVarNames;
   requiredMachineVarNames = builtins.filter (name: !isUserSpecific name) dscRequiredVarNames;
 
-  userDsc = readDscVarNames "src/hosts/Windows/user/env.dsc.yml";
-  systemDsc = readDscVarNames "src/hosts/Windows/system/env.dsc.yml";
+  userDsc = readDscVarNames "src/nucleus_windows/host/user/env.dsc.yml";
+  systemDsc = readDscVarNames "src/nucleus_windows/host/system/env.dsc.yml";
 
   missingFrom = required: actual: builtins.filter (name: !builtins.elem name actual) required;
   absentFromCatalog = actual: required: builtins.filter (name: !builtins.elem name required) actual;
@@ -81,9 +81,9 @@ let
   joinNames = names: builtins.concatStringsSep ", " names;
 in
 assert lib.assertMsg userDsc.shapeOk
-  "src/hosts/Windows/user/env.dsc.yml: resource count does not match its properties.name count — the parity parser must be updated";
+  "src/nucleus_windows/host/user/env.dsc.yml: resource count does not match its properties.name count — the parity parser must be updated";
 assert lib.assertMsg systemDsc.shapeOk
-  "src/hosts/Windows/system/env.dsc.yml: resource count does not match its properties.name count — the parity parser must be updated";
+  "src/nucleus_windows/host/system/env.dsc.yml: resource count does not match its properties.name count — the parity parser must be updated";
 assert lib.assertMsg
   (builtins.length requiredUserVarNames > 0 && builtins.length requiredMachineVarNames > 0)
   "the catalog resolved no Windows-applicable env vars — the exclusion list or the catalog import is broken";

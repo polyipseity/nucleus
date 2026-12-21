@@ -59,6 +59,12 @@ _AGE_KEYGEN = "age-keygen"
 """The template the CI provisioning deploys beside the generated key."""
 _CI_SOPS_TEMPLATE = Path(__file__).resolve().parents[1] / "scripts" / "ci-sops.nix"
 
+"""The domain package each supported host's configuration lives under."""
+_HOST_PACKAGES = {
+    "MacBook": "nucleus_macos",
+    "NixOS": "nucleus_nixos",
+}
+
 
 def run(context: RunContext, paths: tuple[str, ...]) -> int:
     """Verify the secret material, then evaluate and dry-run each host target.
@@ -167,11 +173,13 @@ def _sops_secrets_available(context: RunContext, host: str) -> bool:
     with no ``sops.nix`` has no overrides to verify, so the check passes.
     """
     configured = os.environ.get(_SOPS_NIX_ENV)
-    sops_nix = (
-        Path(configured)
-        if bool(configured)
-        else context.repo_root / "src" / "hosts" / host / "sops.nix"
-    )
+    package = _HOST_PACKAGES.get(host)
+    if bool(configured):
+        sops_nix = Path(configured)
+    elif package is None:
+        return True
+    else:
+        sops_nix = context.repo_root / "src" / package / "host" / "sops.nix"
     if not sops_nix.is_file():
         return True
     try:

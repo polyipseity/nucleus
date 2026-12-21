@@ -911,7 +911,7 @@ def _nixos_activation_block(hook: str) -> re.Pattern[str]:
 
 def test_nixos_activation_nix_trampolines() -> None:
     """Each NixOS entry runs internal with its hook name and ordering marker."""
-    text = (_REPO_ROOT / "src" / "hosts" / "NixOS" / "activation.nix").read_text(
+    text = (_REPO_ROOT / "src" / "nucleus_nixos" / "host" / "activation.nix").read_text(
         encoding="utf-8"
     )
     for hook, priority in _NIXOS_TRAMPOLINES:
@@ -948,7 +948,7 @@ def test_nucleus_roots_generator_helpers_are_gone() -> None:
 
 def test_macbook_extra_activation_nix_trampoline() -> None:
     """The Nix hooks call internal dispatch with the shared paths JSON file."""
-    text = (_REPO_ROOT / "src" / "hosts" / "MacBook" / "activation.nix").read_text(
+    text = (_REPO_ROOT / "src" / "nucleus_macos" / "host" / "activation.nix").read_text(
         encoding="utf-8"
     )
     _assert_trampoline_returns(text, "extraActivation")
@@ -973,7 +973,7 @@ def test_macbook_extra_activation_nix_trampoline() -> None:
 
 def test_macbook_post_activation_nix_trampoline() -> None:
     """postActivation keeps lib.mkBefore and runs internal postActivation."""
-    text = (_REPO_ROOT / "src" / "hosts" / "MacBook" / "activation.nix").read_text(
+    text = (_REPO_ROOT / "src" / "nucleus_macos" / "host" / "activation.nix").read_text(
         encoding="utf-8"
     )
     match = _POST_ACTIVATION_BLOCK.search(text)

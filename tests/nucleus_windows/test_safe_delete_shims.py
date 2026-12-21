@@ -56,7 +56,7 @@ class _Fakes:
 def _ready(tmp_path):
     """Return a repo root carrying the Clink filter and a scoop shim carrying rip."""
     repo = tmp_path / "repo"
-    filter_dir = repo / "src" / "platforms" / "Windows" / "modules" / "user" / "clink"
+    filter_dir = repo / "src" / "nucleus_windows" / "platform" / "user" / "clink"
     filter_dir.mkdir(parents=True)
     (filter_dir / "safedel.lua").write_text("-- filter\n")
     shims = tmp_path / "scoop" / "shims"

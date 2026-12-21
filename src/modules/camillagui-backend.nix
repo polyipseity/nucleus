@@ -1,6 +1,6 @@
 # CamillaDSP web GUI config. Defines the HTTPS proxy virtual host here;
 # user-level config deployment happens via Home Manager in src/nucleus/home.nix.
-# Service-manager-specific definitions live in src/hosts/{MacBook,NixOS}/.
+# Service-manager-specific definitions live in src/nucleus_macos/host/ and src/nucleus_nixos/host/.
 {
   config =
     let

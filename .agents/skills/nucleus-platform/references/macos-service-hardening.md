@@ -1,14 +1,14 @@
 ---
 description: "Use when editing MacBook launchd daemons, Spotlight disable, SIP workarounds, or macOS service recovery."
 name: "macOS Service Hardening"
-applyTo: "src/hosts/MacBook/*.nix, src/hosts/MacBook/MANUAL.md, src/hosts/MacBook/services/**, src/platforms/macOS/modules/**/*.nix, src/nucleus_macos/**, src/nucleus_svc/**"
+applyTo: "src/nucleus_macos/host/*.nix, src/nucleus_macos/host/MANUAL.md, src/nucleus_macos/host/services/**, src/nucleus_macos/platform/**/*.nix, src/nucleus_macos/**, src/nucleus_svc/**"
 ---
 
 # macOS service hardening
 
 ## Spotlight
 
-Cmd+Space needs six interdependent steps in `src/hosts/MacBook/activation.nix` `system.activationScripts.postActivation.text`; bindings live in hotkey slots 61, 64, 65 and vary by version and migration.
+Cmd+Space needs six interdependent steps in `src/nucleus_macos/host/activation.nix` `system.activationScripts.postActivation.text`; bindings live in hotkey slots 61, 64, 65 and vary by version and migration.
 
 1. `defaults write enabled=false` on all three IDs; migrations preserve old entries.
 2. `activateSettings -u` as console user immediately after, or the change waits for login.
@@ -27,7 +27,7 @@ Wrap every `launchd.daemons` entry with non-root `UserName` as `ProgramArguments
 
 ## Defaults and activation
 
-A new defaults domain in `defaults.nix` or `src/platforms/macOS/modules/default.nix` needs an alphabetically sorted `resetUserPreferenceDomains` entry in `src/platforms/macOS/modules/preference-gc.nix` in the same change, with `.GlobalPreferences` counted for `NSGlobalDomain`. That list drives `nucleus gc preferences`, a domain wipe gated on `nix --verify`, never a `home.activation.*` or Darwin apply step. `.policy`-suffixed and daemon-owned domains such as `com.apple.PassKit.policy` revert during `darwin-rebuild switch`; provision them from user-terminal activation scripts, not `CustomUserPreferences` (`src/nucleus_macos/passwords_defaults.py`).
+A new defaults domain in `defaults.nix` or `src/nucleus_macos/platform/default.nix` needs an alphabetically sorted `resetUserPreferenceDomains` entry in `src/nucleus_macos/platform/preference-gc.nix` in the same change, with `.GlobalPreferences` counted for `NSGlobalDomain`. That list drives `nucleus gc preferences`, a domain wipe gated on `nix --verify`, never a `home.activation.*` or Darwin apply step. `.policy`-suffixed and daemon-owned domains such as `com.apple.PassKit.policy` revert during `darwin-rebuild switch`; provision them from user-terminal activation scripts, not `CustomUserPreferences` (`src/nucleus_macos/passwords_defaults.py`).
 
 nix-darwin calls only `preActivation`, `extraActivation`, and `postActivation`; custom names are evaluated but not called. Extension points: `extraActivation` after `createRun` before `openssh`, `postActivation` after `homebrew`, Home Manager launchd `entryAfter [ "setupLaunchAgents" ]`. NixOS supports custom names. Forked daemons detach stdio (`</dev/null >/dev/null 2>&1`) or apply hangs.
 
@@ -41,6 +41,6 @@ The disabled flag is a load-time gate: `launchctl disable` records an override w
 
 `~/Library/Services` is read by per-user `pbs`, not LaunchServices. `home.activation.macosFlushServicesCache` (`nucleus_macos.services_menu`, run as `python -m nucleus_macos services_menu`) runs as console user (`launchctl asuser <uid> sudo -H -u <user>`), never root. Killing pbs re-reads caches only; rescan needs `pbs -update` (bare `pbs` exits 1), `pbs -flush` is escalation, `pbs -read_bundle <bundle>` proves parsing. `FinderOrdering` is advisory and label-keyed; stranded entries are inert, so clean them one-off.
 
-`src/hosts/MacBook/activation.nix` is SSOT for `pmset`. Preserve `womp` on `-c` and `-b`, `disksleep` equal to `sleep`, per-source `lowpowermode` before timer values, global `lidwake` (`-a`). Do not write `Sleep On Power Button` or `SleepServices` on Apple Silicon or macOS 15+. The 80% limit uses `src/nucleus_macos/charge_limit.py` and `battery maintain 80` through firmware SMC; macOS Charge Limit has no `pmset` key, profile, or setter, so it stays manual in `MANUAL.md`. Do not reintroduce Shortcuts; `tests/nucleus_macos/test_host_steps.py` `test_charge_limit_carries_no_abandoned_gate` asserts that.
+`src/nucleus_macos/host/activation.nix` is SSOT for `pmset`. Preserve `womp` on `-c` and `-b`, `disksleep` equal to `sleep`, per-source `lowpowermode` before timer values, global `lidwake` (`-a`). Do not write `Sleep On Power Button` or `SleepServices` on Apple Silicon or macOS 15+. The 80% limit uses `src/nucleus_macos/charge_limit.py` and `battery maintain 80` through firmware SMC; macOS Charge Limit has no `pmset` key, profile, or setter, so it stays manual in `MANUAL.md`. Do not reintroduce Shortcuts; `tests/nucleus_macos/test_host_steps.py` `test_charge_limit_carries_no_abandoned_gate` asserts that.
 
 sops-nix installs secrets via a LaunchAgent, so `entryAfter = [ "sops-nix" ]` does not wait for files. Wire `git-identity`, `gpg-import`, `ssh-key-adopt`, and other readers to `waitForSopsSecrets`.

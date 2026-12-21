@@ -767,7 +767,7 @@
           pythonEnv = import ./nucleus/config/python-env.nix { inherit pkgs; };
           # WHY: the gc command needs the domain list without importing
           # preference-gc.nix.
-          managedPrefDomains = import ./platforms/macOS/modules/preference-gc.nix { };
+          managedPrefDomains = import ./nucleus_macos/platform/preference-gc.nix { };
           # WHY the union: a store tree carries no installed-distribution
           # metadata for the entry-point lookup, so every command and the hidden
           # apply internal macos and svc daemon watchdog routes need their
@@ -961,7 +961,7 @@
         };
         system = systems.mac;
         modules = [
-          ./hosts/MacBook/default.nix
+          ./nucleus_macos/host/default.nix
           sops-nix.darwinModules.sops
           ./nucleus/environment/env-secrets-sops.nix
           nix-homebrew.darwinModules.nix-homebrew
@@ -1000,7 +1000,7 @@
         };
         system = systems.linux;
         modules = [
-          ./hosts/NixOS/default.nix
+          ./nucleus_nixos/host/default.nix
           sops-nix.nixosModules.sops
           ./nucleus/environment/env-secrets-sops.nix
           home-manager.nixosModules.home-manager
@@ -1089,7 +1089,7 @@
           };
       };
 
-      # Committed as src/hosts/Windows/system/winget-packages.json and read by
+      # Committed as src/nucleus_windows/host/system/winget-packages.json and read by
       # the Windows apply, since Windows does not evaluate Nix.
       winget-packages = pkgsMac.writeText "winget-packages.json" (
         let

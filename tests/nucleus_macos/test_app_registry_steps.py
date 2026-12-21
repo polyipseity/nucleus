@@ -38,7 +38,7 @@ def test_the_macbook_activation_calls_the_app_autostart_step(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A step no activation names never runs, however well it converges."""
-    activation = (_REPO_ROOT / "src/hosts/MacBook/activation.nix").read_text(
+    activation = (_REPO_ROOT / "src/nucleus_macos/host/activation.nix").read_text(
         encoding="utf-8"
     )
     assert re.search(

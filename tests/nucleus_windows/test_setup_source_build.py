@@ -15,7 +15,7 @@ __all__ = ()
 
 """The registry path the module resolves, below the repository root."""
 """The package registry, which lives with the host it describes."""
-_REGISTRY = Path("src") / "hosts" / "Windows" / "source-builds.json"
+_REGISTRY = Path("src") / "nucleus_windows" / "host" / "source-builds.json"
 
 """The revision the tests pin, which the marker file holds."""
 _REV = "1b3d0a670e730b338de6b716e2a60cf86351e44b"

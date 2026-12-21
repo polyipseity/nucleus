@@ -6,7 +6,7 @@
 #   • darwin-only packages have platforms = ["darwin"]
 #   • darwin-only packages are not buildable on Linux
 #   • packages nixpkgs cannot provide on darwin have platforms = ["linux"] or a Homebrew-on-darwin/overlay carrier
-#   • src/hosts/NixOS/desktop.nix installs nothing managedPackages provides
+#   • src/nucleus_nixos/host/desktop.nix installs nothing managedPackages provides
 #   • homebrew.kind is the documented formula|cask and carries a name
 #
 # Run with: nix-instantiate --eval tests/modules/package-parity-tests.nix
@@ -203,7 +203,7 @@ let
   # because that is the name a host file writes for a managed package (`p7zip`
   # for the "7zip" entry).  Only the `environment.systemPackages` block is read,
   # so option paths and service settings elsewhere in the file cannot match.
-  nixosDesktopText = builtins.readFile ../../src/hosts/NixOS/desktop.nix;
+  nixosDesktopText = builtins.readFile ../../src/nucleus_nixos/host/desktop.nix;
   # The split is the parse, so each half checks that it found its delimiter
   # before taking a head: one occurrence of the opener and one `\n    ];` close.
   # Without the guard a reformat would hand back an empty interior and the
@@ -212,12 +212,12 @@ let
   nixosDesktopPackageList =
     assert lib.assertMsg (
       builtins.length nixosDesktopBlocks > 1
-    ) "src/hosts/NixOS/desktop.nix must declare an environment.systemPackages = block";
+    ) "src/nucleus_nixos/host/desktop.nix must declare an environment.systemPackages = block";
     let
       listParts = lib.strings.splitString "\n    ];" (builtins.head (builtins.tail nixosDesktopBlocks));
     in
     assert lib.assertMsg (builtins.length listParts > 1)
-      "src/hosts/NixOS/desktop.nix environment.systemPackages block must close with `];` on a line indented four spaces";
+      "src/nucleus_nixos/host/desktop.nix environment.systemPackages block must close with `];` on a line indented four spaces";
     builtins.head listParts;
   desktopPackageTokenOf =
     line:
@@ -407,7 +407,7 @@ let
     !(lib.hasInfix "kind = \"brew\"" coreModuleText)
   ) "core/default.nix must not declare homebrew kind \"brew\" (documented values: formula, cask)";
 
-  # src/hosts/NixOS/desktop.nix must not reinstall a managedPackages entry.
+  # src/nucleus_nixos/host/desktop.nix must not reinstall a managedPackages entry.
   # An entry is matched by its `nixpkgs` attribute (through `nixpkgsAttrOf`
   # rather than the flat `nixpkgsAttrs`, which is empty because it filters the
   # between-match strings instead of the capture groups), and the message names
@@ -418,7 +418,7 @@ let
       duplicates = lib.unique (builtins.filter providedByRegistry nixosDesktopPackageNames);
     in
     assert' (builtins.length nixosDesktopPackageNames > 0 && duplicates == [ ])
-      "src/hosts/NixOS/desktop.nix must not install what managedPackages already provides; drop the line for: ${lib.strings.concatStringsSep ", " duplicates}";
+      "src/nucleus_nixos/host/desktop.nix must not install what managedPackages already provides; drop the line for: ${lib.strings.concatStringsSep ", " duplicates}";
 
   # The darwin and linux package filters must agree on availability, or a
   # package drops out of one list with no declaration explaining it.

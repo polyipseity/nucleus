@@ -32,7 +32,7 @@ def _sha256(text: str) -> str:
 def uuid(vm_id: str) -> str:
     """Return the deterministic 8-4-4-4-12 UUID for ``vm_id``.
 
-    This mirrors ``mkUuid`` in ``src/hosts/MacBook/vms.nix``, so the Nix and
+    This mirrors ``mkUuid`` in ``src/nucleus_macos/host/vms.nix``, so the Nix and
     Python sides name the same machine.
     """
     digest = _sha256(vm_id)

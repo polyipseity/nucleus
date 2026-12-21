@@ -7,7 +7,7 @@
   ...
 }:
 let
-  btrfsOptions = import ../../../hosts/NixOS/btrfs-options.nix { };
+  btrfsOptions = import ../../../nucleus_nixos/host/btrfs-options.nix { };
   rootDevice = "/dev/disk/by-label/nixos";
 in
 {

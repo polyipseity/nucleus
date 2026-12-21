@@ -58,7 +58,7 @@ def _clean_tree(root: Path) -> None:
     """Create the smallest tree every sub-check reports nothing on."""
     _write(root, "src/nucleus_svc/daemons.py", '"""The mount daemons."""\n')
     _write(root, "src/scripts/services/daemon.sh", "#!/usr/bin/env bash\n:\n")
-    _write(root, "src/hosts/MacBook/homebrew.nix", 'casks = [ "fuse-t" ];\n')
+    _write(root, "src/nucleus_macos/host/homebrew.nix", 'casks = [ "fuse-t" ];\n')
     _write(root, "src/nucleus_svc/health.py", _CLEAN_HEALTH_LIBRARY)
 
 
@@ -586,7 +586,7 @@ def test_cloud_mount_reports_a_backend_name_and_a_missing_declaration(
             "names (invariant violation: macfuse|fskit|WinFsp|fuse3|fuse-t)"
         ),
         (
-            "no fuse-t declaration in src/hosts/MacBook/homebrew.nix; macOS cloud "
+            "no fuse-t declaration in src/nucleus_macos/host/homebrew.nix; macOS cloud "
             "mounts need the cask"
         ),
     )

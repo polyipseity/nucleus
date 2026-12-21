@@ -7,7 +7,7 @@ carrying ``changed`` and ``message``, so callers log uniformly.
 
 Symlinks need Developer Mode, enabled through
 ``Microsoft.Windows.Settings/DeveloperMode`` in
-``src/hosts/Windows/system/developer-mode.dsc.yml``.
+``src/nucleus_windows/host/system/developer-mode.dsc.yml``.
 """
 
 import json

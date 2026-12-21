@@ -798,7 +798,7 @@
         "unitPath": "~/Library/LaunchAgents/local.nix-index-update.plist"
       },
       "NixOS": {
-        "justification": "User systemd service and timer, deployed by src/platforms/NixOS/modules/default.nix. User scope because the nix-index database is per-user cache state under ~/.cache/nix-index.",
+        "justification": "User systemd service and timer, deployed by src/nucleus_nixos/platform/default.nix. User scope because the nix-index database is per-user cache state under ~/.cache/nix-index.",
         "scope": "user",
         "service": "nix-index-update.service",
         "type": "nixos-systemctl",

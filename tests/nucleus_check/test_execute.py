@@ -173,14 +173,14 @@ def test_prepare_prunes_only_the_top_level_vendor_directory(
     """
     _write(tmp_path, "vendor/root.nix")
     _write(tmp_path, "vendor/deep/root.sh")
-    _write(tmp_path, "src/platforms/macOS/vendor/tool.nix")
-    _write(tmp_path, "src/platforms/macOS/vendor/tool.sh")
+    _write(tmp_path, "src/nucleus_macos/platform/vendor/tool.nix")
+    _write(tmp_path, "src/nucleus_macos/platform/vendor/tool.sh")
     _git(monkeypatch)
 
     files = prepare(tmp_path, tmp_path)
 
-    assert files.cached_nix_paths == ("./src/platforms/macOS/vendor/tool.nix",)
-    assert files.cached_shell_paths == ("./src/platforms/macOS/vendor/tool.sh",)
+    assert files.cached_nix_paths == ("./src/nucleus_macos/platform/vendor/tool.nix",)
+    assert files.cached_shell_paths == ("./src/nucleus_macos/platform/vendor/tool.sh",)
 
 
 def test_prepare_reports_a_git_failure_as_a_runner_error(

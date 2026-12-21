@@ -10,7 +10,7 @@ let
   stubLib = {
     toLower = s: s;
   };
-  module = import ../../../src/hosts/MacBook/defaults.nix {
+  module = import ../../../src/nucleus_macos/host/defaults.nix {
     lib = stubLib;
     repoRoot = builtins.toString ../../..;
     username = "test-user";

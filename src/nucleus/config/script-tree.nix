@@ -4,13 +4,14 @@
 # directory alone, so a change under src/nucleus* rebuilds the nucleus binary
 # instead of every activation bundle.
 #
-# WHY no platforms/ or hosts/*/scripts copy: the readers of this tree are the
-# nucleus binary wrapper, which imports its Python packages from $out/src and
-# walks to src/scripts/notify, activation blocks that run a bundled Python
+# WHY no separate platform or host tree copy: the readers of this tree are
+# the nucleus binary wrapper, which imports its Python packages from $out/src
+# and walks to src/scripts/notify, activation blocks that run a bundled Python
 # package (nucleus_macos, nucleus_nixos) or a src/scripts/ payload file, and
 # home.file entries that symlink src/scripts/ shims into ~/.local/bin. Platform
-# and host trees are read from the live checkout by the module that needs them,
-# so a store copy of either has no reader.
+# and host modules ship inside their nucleus_* packages and are read from the
+# live checkout by the module that needs them, so a separate store copy has no
+# reader.
 {
   pkgs,
   pythonModules ? [ ],

@@ -223,7 +223,7 @@ let
   codexEnabledHosts = builtins.filter (e: (e.enabled ? "codex") && e.enabled.codex) codexEvaluations;
   codexWinGetAbsent = !(builtins.elem "OpenAI.Codex" resolvedWindowsPackages);
 
-  committedDoc = builtins.fromJSON (readRepo "src/hosts/Windows/system/winget-packages.json");
+  committedDoc = builtins.fromJSON (readRepo "src/nucleus_windows/host/system/winget-packages.json");
   committedPackages = committedDoc.packages or [ ];
 
   wpResolvedMatchesCommitted = resolvedWindowsPackages == committedPackages;
@@ -291,7 +291,7 @@ let
   ) (entriesFor "scoop" "Windows");
 
   # Every DSC WinGet id must be in the generated allow-list.
-  dscText = readRepo "src/hosts/Windows/system/packages.dsc.yml";
+  dscText = readRepo "src/nucleus_windows/host/system/packages.dsc.yml";
   dscLines = lib.splitString "\n" dscText;
   dscIdsRaw = builtins.filter (l: builtins.match "^      id: .*" l != null) dscLines;
   dscIds = builtins.map (l: builtins.substring 10 (builtins.stringLength l - 10) l) dscIdsRaw;
@@ -353,7 +353,7 @@ let
   );
 
   # Committed JSON must be multi-line with sorted keys and single trailing newline.
-  committedRaw = readRepo "src/hosts/Windows/system/winget-packages.json";
+  committedRaw = readRepo "src/nucleus_windows/host/system/winget-packages.json";
   committedBody = lib.removeSuffix "\n" committedRaw;
   wpJsonTerminated =
     builtins.match ".*\n" committedRaw != null && builtins.match ".*\n\n" committedRaw == null;

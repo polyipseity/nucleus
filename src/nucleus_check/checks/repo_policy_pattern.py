@@ -151,7 +151,7 @@ _ACTIVATION_EXEMPT_PREFIXES = (
 _LOWER_CAMEL = re.compile(r"[a-z][a-zA-Z0-9]*")
 
 """The macOS-only paths whose names need the ``macos`` prefix unless shared."""
-_MACOS_PREFIXES = ("src/platforms/macOS/", "src/hosts/MacBook/")
+_MACOS_PREFIXES = ("src/nucleus_macos/platform/", "src/nucleus_macos/host/")
 
 """The records under macOS paths that already carry a lowerCamelCase macos prefix."""
 _MACOS_PREFIXED = re.compile(r":macos[A-Z]")

@@ -831,7 +831,7 @@ _CLOUD_MOUNT_CORE = ("src/nucleus_svc/daemons.py",)
 _CLOUD_MOUNT_BACKENDS = re.compile(r"macfuse|fskit|WinFsp|fuse3|fuse-t", re.IGNORECASE)
 
 """The machine package surface that must declare the macOS FUSE dependency."""
-_CLOUD_MOUNT_DECLARATION = "src/hosts/MacBook/homebrew.nix"
+_CLOUD_MOUNT_DECLARATION = "src/nucleus_macos/host/homebrew.nix"
 
 """A FUSE library install call site, which the mount path must never add."""
 _CLOUD_MOUNT_INSTALL = re.compile(

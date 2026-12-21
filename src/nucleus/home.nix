@@ -220,9 +220,9 @@ in
     ../modules/fonts.nix
     ../modules/git.nix
     ../modules/hermes-agent.nix
-    ../platforms/NixOS/modules
+    ../nucleus_nixos/platform
     ./posix/logging.nix
-    ../platforms/macOS/modules
+    ../nucleus_macos/platform
     ../modules/pwsh.nix
     ../modules/qmd.nix
     ./config/secrets.nix

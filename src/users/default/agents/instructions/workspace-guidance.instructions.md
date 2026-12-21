@@ -29,8 +29,8 @@ Every `.instructions.md` opens with valid YAML frontmatter holding `description`
 
 ```yaml
 ---
-description: "Use when authoring YAML files in the src/hosts/Windows/ directory."
+description: "Use when authoring YAML files in the src/nucleus_windows/host/ directory."
 name: "Windows DSC Configuration"
-applyTo: "src/hosts/Windows/**/*.yml"
+applyTo: "src/nucleus_windows/host/**/*.yml"
 ---
 ```

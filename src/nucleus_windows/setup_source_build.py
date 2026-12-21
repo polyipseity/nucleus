@@ -13,7 +13,7 @@ pattern is .NET's, whose named group ``(?<name>...)`` Python spells
 A failed step reports on stderr and moves to the next package. A registry that
 is missing stops before anything is pruned.
 
-The registry is read from ``src/hosts/Windows/source-builds.json``, beside the
+The registry is read from ``src/nucleus_windows/host/source-builds.json``, beside the
 host configuration it describes.
 """
 
@@ -37,7 +37,7 @@ __all__ = ("setup_source_build",)
 _COMMAND = "Invoke-SourceBuild"
 
 """The package registry, which lives with the host it describes."""
-_REGISTRY = Path("src") / "hosts" / "Windows" / "source-builds.json"
+_REGISTRY = Path("src") / "nucleus_windows" / "host" / "source-builds.json"
 
 """The consolidated lockfile, relative to the repository root."""
 _LOCKFILE = Path("src") / "lockfiles" / "lockfile.json"

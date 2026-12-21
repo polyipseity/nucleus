@@ -1,7 +1,7 @@
 ---
 description: "Use when embedding or extracting file content in Nix, shell, or PowerShell scripts."
 name: "Embedded Content Policy"
-applyTo: "src/**/*.nix, src/**/*.ps1, src/**/*.sh, src/hosts/Windows/**/*.yml, src/scripts/**, src/vms/**, scripts/**"
+applyTo: "src/**/*.nix, src/**/*.ps1, src/**/*.sh, src/nucleus_windows/host/**/*.yml, src/scripts/**, src/vms/**, scripts/**"
 ---
 
 # Embedded content policy
@@ -33,9 +33,9 @@ Each needs `# check-suppress:embedded-content:` at the call site, naming the id:
 
 1. Data-driven or generated: loops, JSON-derived text (vhost blocks, rclone wrapper, PATH snippets, `$virtiofsArgs`, host-kind heredocs).
 2. Trivial static, under 10 lines: `.cmd` wrapper, README placeholder, ssh or ignore template.
-3. C# interop: `Add-Type` inline up to 25 lines, then `modules/scripts/*.cs`; quarterly review (D5).
+3. C# interop: `Add-Type` inline up to 25 lines, then `src/nucleus_windows/platform/scripts/*.cs`; quarterly review (D5).
 4. Split pattern: static body extracted, dynamic wrapper inline.
-5. DSC `Script` Get/Test/Set inline, 1-3 lines; grows into `modules/scripts/`. Quarterly review (D6).
+5. DSC `Script` Get/Test/Set inline, 1-3 lines; grows into `src/nucleus_windows/platform/scripts/`. Quarterly review (D6).
 
 Structured data (git config, sshd_config, wallpaper registry, JSON or INI merge) is not file content: pass it as parameters.
 

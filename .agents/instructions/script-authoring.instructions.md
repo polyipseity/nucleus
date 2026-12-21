@@ -1,12 +1,12 @@
 ---
 description: "Use when authoring or editing scripts under scripts/ or src/scripts/, or PowerShell modules."
 name: "Script Authoring"
-applyTo: "scripts/**, src/scripts/**, src/**/*.ps1, src/platforms/Windows/modules/**"
+applyTo: "scripts/**, src/scripts/**, src/**/*.ps1, src/nucleus_windows/platform/**"
 ---
 
 # Script authoring
 
-Name scripts for their task with the runtime extension. Application code lives in the `src/nucleus_*/` Python packages. `scripts/apply.py` stays outside `src/` because it must run the checkout's own package, so a `git pull` takes effect before the store-bundled command is rebuilt. It launches `nucleus apply` through locked uv. `src/scripts/` holds only payload that runs as a file rather than an import: the shell and PowerShell guards and shims (`safe-delete-shim.sh`, `lib/bash-guard.sh`, `lib/pwsh-guard.ps1`), the checkout handover (`lib/python-handover.ps1`), the minimal startup shims (`shell/init.zsh`, `shell/profile.ps1.in`), single-file helpers and data (`lib/`, `agents/`, `configs/`, `editors/`), and the harness bridge's filter and decision schema (`notify/`). `src/hosts/<Host>/scripts/` is host-specific and `src/platforms/<Platform>/scripts/` platform-shared; host scripts take a platform prefix. Shared names are verb-first `<verb>-<target>.<ext>`, except `lib/` (`<domain>.<ext>`).
+Name scripts for their task with the runtime extension. Application code lives in the `src/nucleus_*/` Python packages. `scripts/apply.py` stays outside `src/` because it must run the checkout's own package, so a `git pull` takes effect before the store-bundled command is rebuilt. It launches `nucleus apply` through locked uv. `src/scripts/` holds only payload that runs as a file rather than an import: the shell and PowerShell guards and shims (`safe-delete-shim.sh`, `lib/bash-guard.sh`, `lib/pwsh-guard.ps1`), the checkout handover (`lib/python-handover.ps1`), the minimal startup shims (`shell/init.zsh`, `shell/profile.ps1.in`), single-file helpers and data (`lib/`, `agents/`, `configs/`, `editors/`), and the harness bridge's filter and decision schema (`notify/`). Host-specific scripts live under `src/nucleus_*/host/scripts/` and platform-shared scripts under `src/nucleus_*/platform/scripts/`; host scripts take a platform prefix. Shared names are verb-first `<verb>-<target>.<ext>`, except `lib/` (`<domain>.<ext>`).
 
 `scripts/bootstrap.sh` and `bootstrap.ps1` keep capability parity; pins live in `scripts/bootstrap.posix.env`, `scripts/bootstrap.windows.env`, and `scripts/bootstrap.check.env`. Keep scripts non-interactive, idempotent, and predictable. No Bash-only features in `.sh` unless documented; full cmdlet names over aliases. Re-check `.github/workflows/ci.yml` and instruction files when a location or behavior changes.
 

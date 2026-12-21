@@ -29,7 +29,7 @@ _SOUL = REPO_ROOT / "src/users/default/hermes/SOUL.md"
 _MODULE = REPO_ROOT / "src/modules/hermes-agent.nix"
 
 """The macOS launchd agents module carrying the Hermes backup PATH."""
-_LAUNCHD_AGENTS = REPO_ROOT / "src/platforms/macOS/modules/launchd-agents.nix"
+_LAUNCHD_AGENTS = REPO_ROOT / "src/nucleus_macos/platform/launchd-agents.nix"
 
 """The harness model registry."""
 _REGISTRY = REPO_ROOT / "src/modules/configs/harness-models.json"

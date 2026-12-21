@@ -1,7 +1,7 @@
 ---
 description: "Use when deciding whether a config belongs in src/modules/configs/, src/nucleus/config/, or src/users/, or wiring per-user overlay selectors."
 name: "User Config Placement"
-applyTo: "src/nucleus/config/**, src/nucleus/**/*.nix, src/modules/configs/**, src/users/**, src/modules/**/*.nix, src/hosts/**/*.nix, src/nucleus_windows/**/*.py, AGENTS.md"
+applyTo: "src/nucleus/config/**, src/nucleus/**/*.nix, src/modules/configs/**, src/users/**, src/modules/**/*.nix, src/nucleus_*/**/*.nix, src/nucleus_windows/**/*.py, AGENTS.md"
 ---
 
 # User config placement

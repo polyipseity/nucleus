@@ -1,7 +1,7 @@
 ---
 description: "Use when adding, editing, or reviewing launchd daemons/agents on macOS (nix-darwin), or porting equivalent systemd user services on NixOS/Windows. Covers the three mechanisms, multi-user-by-default rule, and user-launch-agent preference."
 name: "launchd mechanism policy"
-applyTo: "src/**/*.nix, src/platforms/macOS/**, src/hosts/MacBook/**, tests/**/*.nix"
+applyTo: "src/**/*.nix, src/nucleus_macos/platform/**, src/nucleus_macos/host/**, tests/**/*.nix"
 ---
 
 # launchd mechanism policy (macOS / nix-darwin)
@@ -36,7 +36,7 @@ A global agent means a shared definition under `/Library/LaunchAgents` plus the 
 
 `environment.userLaunchAgents` only `launchctl load`s an agent that is not already loaded, so a `KeepAlive` job runs its stale binary across every `nucleus apply` until logout. HM's `setupLaunchAgents` does `cmp -s` and bootout+bootstrap on a plist change, so anything persistent (KeepAlive, `Restart = always`, a long-lived loop) belongs in HM `launchd.agents.<name>` with `domain = "gui"`: same install path, same `gui/<uid>` bootstrap target, same TCC scope, and per-user configurability.
 
-`environment.userLaunchAgents` is nix-darwin top-level and invalid inside HM modules (`home.nix`, `home-manager.sharedModules`); a build fails with `home-manager.users.<user>.environment does not exist`. In the nix-darwin config context (`hosts/MacBook/*.nix` via `MacBook/default.nix`) it takes raw `text` instead of `serviceConfig`, and in HM modules the same attrset shape goes under `config`. No persistent entry uses it; reserve it for short-lived jobs.
+`environment.userLaunchAgents` is nix-darwin top-level and invalid inside HM modules (`home.nix`, `home-manager.sharedModules`); a build fails with `home-manager.users.<user>.environment does not exist`. In the nix-darwin config context (`src/nucleus_macos/host/*.nix` via `src/nucleus_macos/host/default.nix`) it takes raw `text` instead of `serviceConfig`, and in HM modules the same attrset shape goes under `config`. No persistent entry uses it; reserve it for short-lived jobs.
 
 ```nix
 launchd.agents."<name>" = {
@@ -50,4 +50,4 @@ launchd.agents."<name>" = {
 };
 ```
 
-In the darwin config, write the same keys through `lib.generators.toPlist { escape = true; }` as the `text` value. Primary-user persistent agents currently live in `src/hosts/MacBook/camilladsp.nix` (as `home-manager.users.<user>.launchd.agents`), `src/platforms/macOS/modules/launchd-agents.nix`, `src/modules/ext-discord-music-rpc.nix`, and `src/modules/cloud-drives.nix`.
+In the darwin config, write the same keys through `lib.generators.toPlist { escape = true; }` as the `text` value. Primary-user persistent agents currently live in `src/nucleus_macos/host/camilladsp.nix` (as `home-manager.users.<user>.launchd.agents`), `src/nucleus_macos/platform/launchd-agents.nix`, `src/modules/ext-discord-music-rpc.nix`, and `src/modules/cloud-drives.nix`.

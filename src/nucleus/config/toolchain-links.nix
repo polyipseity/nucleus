@@ -14,7 +14,7 @@
 # Pure function, not a module: call with `lib` + `pkgs`.
 { lib, pkgs }:
 let
-  appleSdkEnhanced = import ../../modules/lib/apple-sdk-enhanced.nix { inherit pkgs lib; };
+  appleSdkEnhanced = import ../../nucleus_macos/apple-sdk-enhanced.nix { inherit pkgs lib; };
 
   # WHY a host-NAME map instead of `nucleus-roots.nix`'s pkgs-derived
   # `nucleusSystemRoot`: the catalog resolves all three hosts' values inside a

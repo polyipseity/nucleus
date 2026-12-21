@@ -36,7 +36,7 @@ _SAMPLE_PACKAGE = "nucleus"
 _SAMPLE_ATTR = "nucleus.passthru.layout"
 
 """The script tree entries that must not appear in the shared tree."""
-_FORBIDDEN_TREE_ENTRIES = ("hosts", "modules", "platforms")
+_FORBIDDEN_TREE_ENTRIES = ("modules",)
 
 """Python packages outside the command apps that the one binary imports."""
 _HIDDEN_MODULES = (
@@ -275,7 +275,7 @@ def test_script_tree_has_no_whole_src_input(sample: _Sample) -> None:
 
 
 def test_script_tree_bundles_scripts_and_named_packages_only(sample: _Sample) -> None:
-    """The script tree carries no hosts, modules, or platforms."""
+    """The script tree carries no modules."""
     bundled = "".join(
         f" src/{extra}"
         for extra in _FORBIDDEN_TREE_ENTRIES

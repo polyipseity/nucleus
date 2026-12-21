@@ -37,12 +37,12 @@ _MODULE = REPO_ROOT / "src/modules/hermes-agent.nix"
 """The files that state the upstream keep-20 retention contract."""
 _KEEP20_FILES = (
     "src/nucleus_utils/hermes.py",
-    "src/platforms/macOS/modules/launchd-agents.nix",
-    "src/platforms/NixOS/modules/default.nix",
-    "src/hosts/Windows/system/scheduler.dsc.yml",
-    "src/hosts/MacBook/MANUAL.md",
-    "src/hosts/NixOS/MANUAL.md",
-    "src/hosts/Windows/MANUAL.md",
+    "src/nucleus_macos/platform/launchd-agents.nix",
+    "src/nucleus_nixos/platform/default.nix",
+    "src/nucleus_windows/host/system/scheduler.dsc.yml",
+    "src/nucleus_macos/host/MANUAL.md",
+    "src/nucleus_nixos/host/MANUAL.md",
+    "src/nucleus_windows/host/MANUAL.md",
 )
 
 """Stale wording the keep-20 check rejects."""
@@ -160,7 +160,9 @@ def test_restore_refuses_newer_live_state_and_force_overrides(
 
 def test_windows_manual_names_the_one_restore_implementation() -> None:
     """Windows documents the one restore verb, and the package implements it."""
-    manual = (REPO_ROOT / "src/hosts/Windows/MANUAL.md").read_text(encoding="utf-8")
+    manual = (REPO_ROOT / "src/nucleus_windows/host/MANUAL.md").read_text(
+        encoding="utf-8"
+    )
     owner = _OWNER.read_text(encoding="utf-8")
     assert "nucleus utils hermes-restore" in manual, (
         "Windows MANUAL does not name the restore command"
@@ -254,15 +256,15 @@ def test_both_backup_oneshots_are_registered_on_all_three_hosts() -> None:
             assert host_entry.get("scope") == "user", (
                 f"{name}/{host}: scope is {host_entry.get('scope')}"
             )
-    mac = (REPO_ROOT / "src/platforms/macOS/modules/launchd-agents.nix").read_text(
+    mac = (REPO_ROOT / "src/nucleus_macos/platform/launchd-agents.nix").read_text(
         encoding="utf-8"
     )
-    nixos = (REPO_ROOT / "src/platforms/NixOS/modules/default.nix").read_text(
+    nixos = (REPO_ROOT / "src/nucleus_nixos/platform/default.nix").read_text(
         encoding="utf-8"
     )
-    windows = (REPO_ROOT / "src/hosts/Windows/system/scheduler.dsc.yml").read_text(
-        encoding="utf-8"
-    )
+    windows = (
+        REPO_ROOT / "src/nucleus_windows/host/system/scheduler.dsc.yml"
+    ).read_text(encoding="utf-8")
     for name in ("hermes-backup-full", "hermes-backup-quick"):
         assert name in mac and name in nixos and name in windows, (
             f"{name} is missing a platform unit"

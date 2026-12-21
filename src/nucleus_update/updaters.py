@@ -49,7 +49,9 @@ _NPM_PACKAGE = "https://registry.npmjs.org/{name}"
 _CRATES_PACKAGE = "https://crates.io/api/v1/crates/{name}"
 
 """The WinGet enable list that names the packages this host manages."""
-_WINGET_ENABLE = Path("src") / "hosts" / "Windows" / "system" / "winget-packages.json"
+_WINGET_ENABLE = (
+    Path("src") / "nucleus_windows" / "host" / "system" / "winget-packages.json"
+)
 
 """The GHCR manifest URL one image repository resolves a digest through."""
 _GHCR_MANIFEST = "https://ghcr.io/v2/{repo}/manifests/latest"

@@ -7,7 +7,7 @@
 | Path | Role |
 |------|------|
 | `flake.nix` / `flake.lock` | Flake entry, packages, the `nucleus` app, host configurations |
-| `hosts/` | Per-host modules, host payloads, and manuals |
+| `nucleus_macos/`, `nucleus_nixos/`, `nucleus_windows/` | Per-host modules, host payloads, manuals, and platform modules |
 | `modules/` | Shared Nix logic imported by hosts |
 | `users/` | Per-user overlays, see [users/README.md](users/README.md) |
 | `scripts/` | Payload that runs as a file rather than an import, see below |
@@ -16,14 +16,14 @@
 | `lockfiles/` | Non-flake lockfiles; `flake.lock` must stay beside `flake.nix` |
 | `nucleus_*/` | `nucleus/` shared core plus one package per `nucleus <command>` and platform implementation |
 
-## `hosts/`
+## Host packages
 
 - **MacBook** and **NixOS**: `.nix` modules and `MANUAL.md` for steps that cannot be automated; NixOS also carries `activation.nix`.
-- **Windows**: DSC YAML under `system/` and `user/`, platform payloads under `platforms/Windows/modules/`, and Python implementation in `nucleus_windows/`.
+- **Windows**: DSC YAML under `host/system/` and `host/user/`, platform payloads under `src/nucleus_windows/platform/`, and Python implementation in `src/nucleus_windows/`.
 
 ## `modules/`
 
-Flat `*.nix` files (`home.nix`, `core/default.nix`, `cloud-drives.nix`, …) plus the directories `configs/` (machine-wide singletons), `lib/` (shared helpers), `packages/`, `posix/`, `shell/`, `env/`, `completions/`, `scoop-manifests/`, and `vms/`. macOS-only modules live in `platforms/macOS/modules/`.
+Flat `*.nix` files (`home.nix`, `core/default.nix`, `cloud-drives.nix`, …) plus the directories `configs/` (machine-wide singletons), `lib/` (shared helpers), `packages/`, `posix/`, `shell/`, `env/`, `completions/`, `scoop-manifests/`, and `vms/`. macOS-only modules live in `src/nucleus_macos/platform/`.
 
 Machine-wide app config belongs in `modules/configs/`. Per-user homedir config belongs under `users/`.
 

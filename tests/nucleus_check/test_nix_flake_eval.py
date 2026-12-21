@@ -132,7 +132,7 @@ def _fixture(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         "nucleus app manifest\n",
     )
     _write(
-        root / "src/hosts/Windows/system/winget-packages.json",
+        root / "src/nucleus_windows/host/system/winget-packages.json",
         "winget allow-list\n",
     )
     _write(root / _CONF, "max-jobs = 2\n")

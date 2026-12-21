@@ -1,7 +1,7 @@
 ---
 description: "Use when adding or editing VM provisioning, manifests, or VM tests."
 name: "VM Management"
-applyTo: "src/hosts/*/vms.nix, src/modules/vms/**, src/secrets/users/*.yml, tests/modules/vm-setup-manifest-tests.nix, src/vms/**, src/nucleus_vm/**"
+applyTo: "src/nucleus_*/host/vms.nix, src/modules/vms/**, src/secrets/users/*.yml, tests/modules/vm-setup-manifest-tests.nix, src/vms/**, src/nucleus_vm/**"
 ---
 
 # VM management
@@ -30,7 +30,7 @@ Config sync is on by default (`--no-vm-sync` / `-NoVMSync`). Full provision is o
 
 `sync` follows manifest changes on provisioned VMs and refreshes descriptors, scripts, UTM plists, and `virsh define`, never builds or GCs. `setup` handles first VM, missing images, drift, or new guest. `android-config` takes the flags above or the manual sequence: fastboot, `--gapps`, Enable ADB, sideload, reboot, Allow debugging, `--magisk`, `--root`, `--fake-wifi`. `gc` clears stale artifacts (`--gc-data` for orphaned disks, `--gc-disabled` for enabled guests only). `pack`/`unpack` copies a tree to another host. `start`/`stop` handles runtime; restart after sync when ports changed.
 
-Adding a VM: add the full `VMs.json` entry, run `nucleus vm setup` on each host platform, add a `tests/modules/vm-setup-manifest-tests.nix` case for platform constraints, and update `src/hosts/<platform>/MANUAL.md` when manual steps remain. Removing one: delete the `VMs.json` entry, then the disk and registration (`.utm` bundle on macOS, `virsh undefine` plus `.qcow2` on NixOS, `.qcow2` and start script on Windows).
+Adding a VM: add the full `VMs.json` entry, run `nucleus vm setup` on each host platform, add a `tests/modules/vm-setup-manifest-tests.nix` case for platform constraints, and update `src/nucleus_*/host/MANUAL.md` when manual steps remain. Removing one: delete the `VMs.json` entry, then the disk and registration (`.utm` bundle on macOS, `virsh undefine` plus `.qcow2` on NixOS, `.qcow2` and start script on Windows).
 
 ## Image building
 

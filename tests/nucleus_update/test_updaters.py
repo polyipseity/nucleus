@@ -32,7 +32,9 @@ def test_winget_adds_missing_and_updates_existing(
     repo: Path, runner: Runner, commands: set[str], capsys: pytest.CaptureFixture[str]
 ) -> None:
     """A known id bumps, an absent id is added, and a miss only warns."""
-    enable = repo / "src" / "hosts" / "Windows" / "system" / "winget-packages.json"
+    enable = (
+        repo / "src" / "nucleus_windows" / "host" / "system" / "winget-packages.json"
+    )
     enable.parent.mkdir(parents=True)
     enable.write_text(json.dumps({"packages": ["7zip.7zip", "Acme.Tool", "Gone.Id"]}))
     runner.answer(
@@ -106,7 +108,9 @@ def test_winget_canary_failure_aborts(
     repo: Path, runner: Runner, commands: set[str]
 ) -> None:
     """A canary miss means gh or the network is broken, not that the id is absent."""
-    enable = repo / "src" / "hosts" / "Windows" / "system" / "winget-packages.json"
+    enable = (
+        repo / "src" / "nucleus_windows" / "host" / "system" / "winget-packages.json"
+    )
     enable.parent.mkdir(parents=True)
     enable.write_text(json.dumps({"packages": []}))
     with pytest.raises(updaters.console.UpdateError):
