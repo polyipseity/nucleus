@@ -987,11 +987,11 @@ def test_packer_hands_its_paths_and_validate_only_to_the_step(
     _prepare_tree(monkeypatch, tmp_path, ())
     monkeypatch.setattr(cli.subcommands, "packer", fake_packer)
 
-    code = cli.main(_invocation("packer", "--validate-only", "src/vms/"))
+    code = cli.main(_invocation("packer", "--validate-only", "src/nucleus_vm/"))
 
     captured = capsys.readouterr()
     assert code == 0
-    assert seen == [(("src/vms/",), True)]
+    assert seen == [(("src/nucleus_vm/",), True)]
     assert captured.out == ""
 
 

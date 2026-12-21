@@ -12,7 +12,7 @@
 | `users/` | Per-user overlays, see [users/README.md](users/README.md) |
 | `scripts/` | Payload that runs as a file rather than an import, see below |
 | `secrets/` | Repo-level SOPS YAML |
-| `vms/` | VM templates and per-platform artifact dirs |
+| `nucleus_vm/` | VM templates and per-platform artifact dirs |
 | `lockfiles/` | Non-flake lockfiles; `flake.lock` must stay beside `flake.nix` |
 | `nucleus_*/` | `nucleus/` shared core plus one package per `nucleus <command>` and platform implementation |
 
@@ -23,7 +23,7 @@
 
 ## `modules/`
 
-Flat `*.nix` files (`home.nix`, `core/default.nix`, `cloud-drives.nix`, …) plus the directories `configs/` (machine-wide singletons), `lib/` (shared helpers), `packages/`, `posix/`, `shell/`, `env/`, `completions/`, `scoop-manifests/`, and `vms/`. macOS-only modules live in `src/nucleus_macos/platform/`.
+Flat `*.nix` files (`home.nix`, `core/default.nix`, `cloud-drives.nix`, …) plus the directories `configs/` (machine-wide singletons), `lib/` (shared helpers), `packages/`, `posix/`, `shell/`, `env/`, `completions/`, `scoop-manifests/`, and `nucleus_vm/`. macOS-only modules live in `src/nucleus_macos/platform/`.
 
 Machine-wide app config belongs in `modules/configs/`. Per-user homedir config belongs under `users/`.
 

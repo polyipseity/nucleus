@@ -71,7 +71,7 @@ class _Machine:
             vm_dir=self.vm_dir,
             src_dir=self.src_dir,
             manifest=self.vm_dir.parent / "VMs.json",
-            vms_dir=self.vm_dir.parent / "repo" / "src" / "vms",
+            vms_dir=self.vm_dir.parent / "repo" / "src" / "nucleus_vm",
             templates_dir=self.template_dir,
             accelerator="hvf",
             vms=tuple(vms),

@@ -64,7 +64,7 @@ def vm_artifacts(root: Path, *, dry_run: bool, data: bool) -> int:
     """
     vm_dir = Path.home() / "virtual machines"
     src_dir = vm_dir / "src"
-    manifest = root / "src" / "modules" / "vms" / "VMs.json"
+    manifest = root / "src" / "nucleus_vm" / "manifests" / "VMs.json"
     if not vm_dir.is_dir():
         return 0
     if not src_dir.is_dir():

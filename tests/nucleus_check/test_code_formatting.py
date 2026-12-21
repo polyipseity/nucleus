@@ -67,7 +67,7 @@ source "qemu" "windows" {
 """
 
 """The Windows template path the fixture checkout carries."""
-_WINDOWS = Path("src") / "vms" / "Windows" / "packer.pkr.hcl"
+_WINDOWS = Path("src") / "nucleus_vm" / "Windows" / "packer.pkr.hcl"
 
 """The reason the stub children cannot run here, named by the tool that is absent."""
 _NO_SH = pytest.mark.skipif(
@@ -76,10 +76,10 @@ _NO_SH = pytest.mark.skipif(
 )
 
 """The NixOS template path the fixture checkout carries."""
-_NIXOS = Path("src") / "vms" / "NixOS" / "packer.pkr.hcl"
+_NIXOS = Path("src") / "nucleus_vm" / "NixOS" / "packer.pkr.hcl"
 
 """The macOS template path the fixture checkout carries."""
-_MACOS = Path("src") / "vms" / "macOS" / "packer.pkr.hcl"
+_MACOS = Path("src") / "nucleus_vm" / "macOS" / "packer.pkr.hcl"
 
 
 @pytest.fixture(autouse=True)
@@ -146,8 +146,12 @@ def _calls(tmp_path: Path) -> tuple[str, ...]:
 def _validated() -> tuple[str, ...]:
     """Return the template directories this platform validates."""
     if sys.platform == "darwin":
-        return ("src/vms/NixOS", "src/vms/Windows", "src/vms/macOS")
-    return ("src/vms/NixOS", "src/vms/Windows")
+        return (
+            "src/nucleus_vm/NixOS",
+            "src/nucleus_vm/Windows",
+            "src/nucleus_vm/macOS",
+        )
+    return ("src/nucleus_vm/NixOS", "src/nucleus_vm/Windows")
 
 
 def _one_shfmt_phase() -> tuple[code_formatting._Phase, ...]:
@@ -419,7 +423,7 @@ def test_packer_check_formats_the_whole_vm_tree_by_default(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """With no paths the format phase is recursive over ``src/vms/``."""
+    """With no paths the format phase is recursive over ``src/nucleus_vm/``."""
     calls = stub_run(monkeypatch, completed())
     root = _packer_context(tmp_path, monkeypatch)
 
@@ -429,7 +433,7 @@ def test_packer_check_formats_the_whole_vm_tree_by_default(
 
     captured = capsys.readouterr()
     assert code == 0
-    assert calls == [("/stub/packer", "fmt", "-check", "-recursive", "src/vms/")]
+    assert calls == [("/stub/packer", "fmt", "-check", "-recursive", "src/nucleus_vm/")]
     assert captured.err == ""
 
 
@@ -444,7 +448,7 @@ def test_packer_check_formats_only_the_named_paths(
 
     code = code_formatting.run_packer(
         make_context(tmp_path, repo_root=root),
-        ("src/vms/Windows/packer.pkr.hcl",),
+        ("src/nucleus_vm/Windows/packer.pkr.hcl",),
         validate_only=False,
     )
 
@@ -455,7 +459,7 @@ def test_packer_check_formats_only_the_named_paths(
             "/stub/packer",
             "fmt",
             "-check",
-            "src/vms/Windows/packer.pkr.hcl",
+            "src/nucleus_vm/Windows/packer.pkr.hcl",
         )
     ]
     assert captured.err == ""

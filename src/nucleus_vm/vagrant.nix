@@ -1,7 +1,7 @@
 # Vagrant plugin registration under the managed VAGRANT_HOME.
 #
 # The provider gems come from the store through the wrapper built in
-# lib/vagrant-plugins.nix. Vagrant still needs a registry entry per plugin in
+# src/nucleus_vm/vagrant-plugins.nix. Vagrant still needs a registry entry per plugin in
 # $VAGRANT_HOME/plugins.json, which this module writes and then verifies, so a
 # plugin that fails to load surfaces as a failed activation instead of a
 # missing provider much later.
@@ -14,7 +14,7 @@
   ...
 }:
 let
-  plugins = import ./lib/vagrant-plugins.nix { inherit lib pkgs; };
+  plugins = import ./vagrant-plugins.nix { inherit lib pkgs; };
 
   vagrantHome =
     (import ../nucleus/config/env-secrets.nix {

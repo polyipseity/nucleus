@@ -32,7 +32,7 @@ A new exclusion needs a category id, tier, and `# ref:`.
 | ID | Files | Pattern | Tier | Reason | Verify |
 | --- | --- | --- | --- | --- | --- |
 | C3 | `src/nucleus_utils/shell.py` | env vars in nix output | T3 | Debug suppression | Quarterly |
-| C4 | `code_formatting.py` (packer phase) | `Warning: A checksum of 'none'...` block | T3 | No stable Win11 checksums; `iso_checksum = "none"` is intentional in `src/vms/Windows/packer.pkr.hcl` | Quarterly |
+| C4 | `code_formatting.py` (packer phase) | `Warning: A checksum of 'none'...` block | T3 | No stable Win11 checksums; `iso_checksum = "none"` is intentional in `src/nucleus_vm/Windows/packer.pkr.hcl` | Quarterly |
 | C5 | `repo_policy_pattern.py`, `repo_policy_data.py` | self-file | T3 | Self-ref contains literal patterns | Quarterly |
 
 ### Category D: allowlists

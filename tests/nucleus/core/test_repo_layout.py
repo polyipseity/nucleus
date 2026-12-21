@@ -1,4 +1,4 @@
-"""Repository layout checks for the shared Nix plumbing, host/platform trees, and flake glue."""
+"""Repository layout checks for the shared Nix plumbing, host/platform trees, VM trees, and flake glue."""
 
 from pathlib import Path
 
@@ -57,6 +57,34 @@ _OLD_HOST_PLATFORM_PATHS = (
     "src/modules/lib/apple-sdk-tools.nix",
 )
 
+"""VM files that live under ``src/nucleus_vm``."""
+_VM_PATHS = (
+    "src/nucleus_vm/manifests/VMs.json",
+    "src/nucleus_vm/manifests/VMs.schema.json",
+    "src/nucleus_vm/manifests/vm-identity.nix",
+    "src/nucleus_vm/manifests/vm-descriptor.schema.json",
+    "src/nucleus_vm/manifests/vm-guest-ssh-public-key-paths.json",
+    "src/nucleus_vm/manifests/nixos-domain.xml",
+    "src/nucleus_vm/manifests/utm-config.plist.xml",
+    "src/nucleus_vm/templates/README.md",
+    "src/nucleus_vm/NixOS/base-guest.nix",
+    "src/nucleus_vm/Windows/packer.pkr.hcl",
+    "src/nucleus_vm/macOS/packer.pkr.hcl",
+    "src/nucleus_vm/guests/NixOS/guest.nix",
+    "src/nucleus_vm/vagrant.nix",
+    "src/nucleus_vm/vagrant-plugins.nix",
+    "src/nucleus_vm/patches/vagrant-utm-gemspec.patch",
+)
+
+"""Old VM roots and moved module files."""
+_OLD_VM_PATHS = (
+    "src/vms",
+    "src/modules/vms",
+    "src/modules/vagrant.nix",
+    "src/modules/lib/vagrant-plugins.nix",
+    "src/modules/lib/vagrant-utm-gemspec.patch",
+)
+
 
 def test_shared_nix_paths_live_under_nucleus() -> None:
     """Every shared Nix file exists at its nucleus path and not at its old path."""
@@ -74,3 +102,12 @@ def test_host_and_platform_paths_live_under_domain_packages() -> None:
 
     assert not missing, f"missing host/platform paths: {missing}"
     assert not stale, f"old host/platform paths still exist: {stale}"
+
+
+def test_vm_paths_live_under_nucleus_vm() -> None:
+    """VM files exist under ``src/nucleus_vm`` without the old source roots."""
+    missing = [path for path in _VM_PATHS if not (_REPO / path).is_file()]
+    stale = [path for path in _OLD_VM_PATHS if (_REPO / path).exists()]
+
+    assert not missing, f"missing VM paths: {missing}"
+    assert not stale, f"old VM paths still exist: {stale}"

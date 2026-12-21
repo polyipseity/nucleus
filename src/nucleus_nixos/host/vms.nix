@@ -1,5 +1,5 @@
 # src/nucleus_nixos/host/vms.nix - KVM/libvirt virtual machine infrastructure for the NixOS host.
-# Guests are declared in src/modules/vms/VMs.json and provisioned by
+# Guests are declared in src/nucleus_vm/manifests/VMs.json and provisioned by
 # `nucleus vm setup`.  Disk images live under
 # ~/virtual machines/{data,src}/ in QCOW2, which copies to UTM (macOS) and QEMU
 # (Windows) without conversion; the tree is local-only and excluded from cloud
@@ -14,7 +14,7 @@
   ...
 }:
 let
-  vmsData = builtins.fromJSON (builtins.readFile ../../modules/vms/VMs.json);
+  vmsData = builtins.fromJSON (builtins.readFile ../../nucleus_vm/manifests/VMs.json);
   size = import ../../nucleus/config/size.nix;
   nucleusHost = "NixOS";
   enabledVms = builtins.filter (vm: vm.enabled && builtins.elem nucleusHost vm.hosts) vmsData.VMs;
@@ -162,7 +162,7 @@ let
         (networkInterface vm)
       ]
       # check-suppress:config-method: method 4 (runtime direct read) -- builtins.readFile embeds at eval time
-      (builtins.readFile ../../modules/vms/nixos-domain.xml);
+      (builtins.readFile ../../nucleus_vm/manifests/nixos-domain.xml);
 
   # Each VM's domain XML, generated into the nix store for activation to install
   # to the SYSTEM root.  Keyed by VM id.

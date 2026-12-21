@@ -1,18 +1,18 @@
 ---
 description: "Use when adding or editing VM provisioning, manifests, or VM tests."
 name: "VM Management"
-applyTo: "src/nucleus_*/host/vms.nix, src/modules/vms/**, src/secrets/users/*.yml, tests/modules/vm-setup-manifest-tests.nix, src/vms/**, src/nucleus_vm/**"
+applyTo: "src/nucleus_*/host/vms.nix, src/secrets/users/*.yml, tests/modules/vm-setup-manifest-tests.nix, src/nucleus_vm/**"
 ---
 
 # VM management
 
-Manifest: `src/modules/vms/VMs.json`. Field contracts, tokens, paths, host/guest matrices, ports, and backend detail live in `.agents/skills/nucleus-vm/references/vm-reference.md`.
+Manifest: `src/nucleus_vm/manifests/VMs.json`. Field contracts, tokens, paths, host/guest matrices, ports, and backend detail live in `.agents/skills/nucleus-vm/references/vm-reference.md`.
 
 Locals and parameters holding an id are `vm_id`, `$vmId`, `-VmId`, never `vm_name`. Functions returning id lists are `vm_get_manifest_vm_ids`, `vm_get_running_ids`, `Get-VMRunningIdList`, never `*names*`.
 
 Guest hostnames match host names and come from `hostname` in `VMs.json` (equal to `name`). Never edit literals: NixOS reads `NUCLEUS_VM_GUEST_HOSTNAME`, Packer `guest_hostname`, macOS `vm_hostname`, Windows Autounattend `__GUEST_HOSTNAME__`.
 
-Guest credentials come from per-user SOPS secrets, never the host login: `vm_guest_username` and `vm_guest_password` via `vmGuest` in the user registry, SSH keys in `src/modules/vms/vm-guest-ssh-public-key-paths.json`. Setup decrypts and injects; drift invalidates stale artifacts. Update `tests/modules/vm-setup-manifest-tests.nix` on any change.
+Guest credentials come from per-user SOPS secrets, never the host login: `vm_guest_username` and `vm_guest_password` via `vmGuest` in the user registry, SSH keys in `src/nucleus_vm/manifests/vm-guest-ssh-public-key-paths.json`. Setup decrypts and injects; drift invalidates stale artifacts. Update `tests/modules/vm-setup-manifest-tests.nix` on any change.
 
 ## android-config
 

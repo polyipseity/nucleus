@@ -1,12 +1,12 @@
-# src/vms/macOS/packer.pkr.hcl — Packer template for building a macOS guest using
+# src/nucleus_vm/macOS/packer.pkr.hcl — Packer template for building a macOS guest using
 # the Packer Tart plugin.  Only runs on Apple Silicon macOS hosts; Tart uses
 # Apple's Virtualization.framework which is not available on other platforms.
 #
 # Pulls a base macOS image from the Cirrus CI OCI registry and provisions it
-# for use as the nucleus macOS guest declared in src/modules/vms/VMs.json.
+# for use as the nucleus macOS guest declared in src/nucleus_vm/manifests/VMs.json.
 #
 # Usage (from repo root):
-#   cd src/vms/macOS && packer init . && packer build \
+#   cd src/nucleus_vm/macOS && packer init . && packer build \
 #     [-var macos_version=tahoe]                 \
 #     [-var vm_id=MacBook]                       \
 #     .

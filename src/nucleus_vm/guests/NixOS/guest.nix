@@ -1,6 +1,6 @@
-# src/vms/guests/NixOS/guest.nix - Per-VM NixOS guest configuration delta.
+# src/nucleus_vm/guests/NixOS/guest.nix - Per-VM NixOS guest configuration delta.
 #
-# Adds per-VM identity on top of src/vms/NixOS/base-guest.nix. vm_inject_guest
+# Adds per-VM identity on top of src/nucleus_vm/NixOS/base-guest.nix. vm_inject_guest
 # writes guest-identity.nix next to this file before evaluating it, so the
 # shared system image stays identity-free and serves every VM of this type.
 {
@@ -14,7 +14,7 @@ let
 in
 {
   imports = [
-    # WHY: the type base is two levels up from src/vms/guests/NixOS/.
+    # WHY: the type base is two levels up from src/nucleus_vm/guests/NixOS/.
     ../../NixOS/base-guest.nix
   ];
 

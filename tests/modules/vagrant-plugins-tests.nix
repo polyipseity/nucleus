@@ -22,7 +22,7 @@ let
     config.allowUnfree = true;
   };
 
-  plugins = import ../../src/modules/lib/vagrant-plugins.nix { inherit lib pkgs; };
+  plugins = import ../../src/nucleus_vm/vagrant-plugins.nix { inherit lib pkgs; };
 
   registry = plugins.registry.installed;
   pluginNames = map (p: p.passthru.pluginName) plugins.plugins;

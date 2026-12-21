@@ -1,7 +1,7 @@
 ---
 description: "Use when editing host disk layout, root filesystem declarations, removable-drive mount policy, or bootstrap-only filesystem steps."
 name: "Host Filesystem Scope"
-applyTo: "src/nucleus_*/host/**, scripts/bootstrap.*, src/vms/NixOS/**"
+applyTo: "src/nucleus_*/host/**, scripts/bootstrap.*, src/nucleus_vm/NixOS/**"
 ---
 
 # Host filesystem scope

@@ -4,10 +4,10 @@ let
   lib = import <nixpkgs/lib>;
   inherit (import ../lib.nix) assert';
 
-  manifest = builtins.fromJSON (builtins.readFile ../../src/modules/vms/VMs.json);
+  manifest = builtins.fromJSON (builtins.readFile ../../src/nucleus_vm/manifests/VMs.json);
 
   # Deterministic identity derivation, shared with src/nucleus_macos/host/vms.nix.
-  vmIdentity = import ../../src/modules/vms/vm-identity.nix;
+  vmIdentity = import ../../src/nucleus_vm/manifests/vm-identity.nix;
 
   # Required fields for every VM entry.
   requiredFields = [
@@ -147,7 +147,7 @@ let
     "8MBK"
   ];
   sizes_py_text = builtins.readFile ../../src/nucleus_vm/sizes.py;
-  vms_schema_text = builtins.readFile ../../src/modules/vms/VMs.schema.json;
+  vms_schema_text = builtins.readFile ../../src/nucleus_vm/manifests/VMs.schema.json;
 
   test_size_parser_accepts = assert' (builtins.all (f: size.parse f.input == f.bytes)
     size_accept_fixtures
@@ -608,7 +608,7 @@ let
     in
     assert' (builtins.length uuids == builtins.length uniqueUuids) "All VMs must have distinct UUIDs";
 
-  # Known SHA-256 identity vectors (see src/modules/vms/vm-identity.nix). The
+  # Known SHA-256 identity vectors (see src/nucleus_vm/manifests/vm-identity.nix). The
   # vectors pin the derivation so neither the Nix library nor its Python
   # counterpart can drift silently; a guest id change is a breaking identity change.
 
@@ -697,40 +697,40 @@ let
     let
       checks = [
         {
-          cond = builtins.pathExists ../../src/vms/NixOS/base-guest.nix;
-          msg = "src/vms/NixOS/base-guest.nix must exist";
+          cond = builtins.pathExists ../../src/nucleus_vm/NixOS/base-guest.nix;
+          msg = "src/nucleus_vm/NixOS/base-guest.nix must exist";
         }
         {
-          cond = builtins.pathExists ../../src/vms/guests/NixOS/guest.nix;
-          msg = "src/vms/guests/NixOS/guest.nix must exist";
+          cond = builtins.pathExists ../../src/nucleus_vm/guests/NixOS/guest.nix;
+          msg = "src/nucleus_vm/guests/NixOS/guest.nix must exist";
         }
         {
-          cond = builtins.pathExists ../../src/vms/NixOS/packer.pkr.hcl;
-          msg = "src/vms/NixOS/packer.pkr.hcl must exist";
+          cond = builtins.pathExists ../../src/nucleus_vm/NixOS/packer.pkr.hcl;
+          msg = "src/nucleus_vm/NixOS/packer.pkr.hcl must exist";
         }
         {
-          cond = builtins.pathExists ../../src/vms/Windows/packer.pkr.hcl;
-          msg = "src/vms/Windows/packer.pkr.hcl must exist";
+          cond = builtins.pathExists ../../src/nucleus_vm/Windows/packer.pkr.hcl;
+          msg = "src/nucleus_vm/Windows/packer.pkr.hcl must exist";
         }
         {
-          cond = builtins.pathExists ../../src/vms/Windows/Autounattend.xml;
-          msg = "src/vms/Windows/Autounattend.xml must exist";
+          cond = builtins.pathExists ../../src/nucleus_vm/Windows/Autounattend.xml;
+          msg = "src/nucleus_vm/Windows/Autounattend.xml must exist";
         }
         {
-          cond = builtins.pathExists ../../src/vms/macOS/packer.pkr.hcl;
-          msg = "src/vms/macOS/packer.pkr.hcl must exist";
+          cond = builtins.pathExists ../../src/nucleus_vm/macOS/packer.pkr.hcl;
+          msg = "src/nucleus_vm/macOS/packer.pkr.hcl must exist";
         }
         {
-          cond = builtins.pathExists ../../src/vms/NixOS/formats/qcow-btrfs.nix;
-          msg = "src/vms/NixOS/formats/qcow-btrfs.nix must exist";
+          cond = builtins.pathExists ../../src/nucleus_vm/NixOS/formats/qcow-btrfs.nix;
+          msg = "src/nucleus_vm/NixOS/formats/qcow-btrfs.nix must exist";
         }
         {
-          cond = builtins.pathExists ../../src/vms/NixOS/formats/qcow-efi-btrfs.nix;
-          msg = "src/vms/NixOS/formats/qcow-efi-btrfs.nix must exist";
+          cond = builtins.pathExists ../../src/nucleus_vm/NixOS/formats/qcow-efi-btrfs.nix;
+          msg = "src/nucleus_vm/NixOS/formats/qcow-efi-btrfs.nix must exist";
         }
         {
-          cond = builtins.pathExists ../../src/vms/NixOS/disk-image/make-btrfs-disk-image.nix;
-          msg = "src/vms/NixOS/disk-image/make-btrfs-disk-image.nix must exist";
+          cond = builtins.pathExists ../../src/nucleus_vm/NixOS/disk-image/make-btrfs-disk-image.nix;
+          msg = "src/nucleus_vm/NixOS/disk-image/make-btrfs-disk-image.nix must exist";
         }
       ];
       results = builtins.map (c: assert' c.cond c.msg) checks;
@@ -744,8 +744,8 @@ let
     let
       checks = [
         {
-          cond = builtins.pathExists ../../src/vms/templates/README.md;
-          msg = "src/vms/templates/README.md must exist";
+          cond = builtins.pathExists ../../src/nucleus_vm/templates/README.md;
+          msg = "src/nucleus_vm/templates/README.md must exist";
         }
       ];
       results = builtins.map (c: assert' c.cond c.msg) checks;
@@ -755,12 +755,12 @@ let
   # base-guest.nix and guests/<id>/guest.nix must be non-empty.
   test_guest_nix_nonempty =
     let
-      baseContent = builtins.readFile ../../src/vms/NixOS/base-guest.nix;
-      guestContent = builtins.readFile ../../src/vms/guests/NixOS/guest.nix;
+      baseContent = builtins.readFile ../../src/nucleus_vm/NixOS/base-guest.nix;
+      guestContent = builtins.readFile ../../src/nucleus_vm/guests/NixOS/guest.nix;
     in
     assert' (
       builtins.stringLength baseContent > 0 && builtins.stringLength guestContent > 0
-    ) "src/vms/NixOS/base-guest.nix and src/vms/guests/NixOS/guest.nix must not be empty";
+    ) "src/nucleus_vm/NixOS/base-guest.nix and src/nucleus_vm/guests/NixOS/guest.nix must not be empty";
 
   all_tests = [
     test_required_fields

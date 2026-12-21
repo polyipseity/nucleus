@@ -21,7 +21,9 @@ from nucleus_vm.options import Options
 __all__: tuple[str, ...] = ()
 
 """The real templates every render reads, so a render is not a fixture."""
-_TEMPLATES = pathlib.Path(__file__).resolve().parents[2] / "src" / "vms" / "templates"
+_TEMPLATES = (
+    pathlib.Path(__file__).resolve().parents[2] / "src" / "nucleus_vm" / "templates"
+)
 
 """The manifest the resolved context reads; ``unpack`` never consults its guests."""
 _MANIFEST = '{"VMs": []}\n'
@@ -59,12 +61,12 @@ class _Tree:
 def _tree(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> _Tree:
     """Build the checkout, the VM directory, and the redirected side paths."""
     repo = tmp_path / "repo"
-    (repo / "src" / "modules" / "vms").mkdir(parents=True)
+    (repo / "src" / "nucleus_vm" / "manifests").mkdir(parents=True)
     (repo / "src" / "flake.nix").write_text("{}\n", encoding="utf-8")
-    (repo / "src" / "modules" / "vms" / "VMs.json").write_text(
+    (repo / "src" / "nucleus_vm" / "manifests" / "VMs.json").write_text(
         _MANIFEST, encoding="utf-8"
     )
-    templates = repo / "src" / "vms" / "templates"
+    templates = repo / "src" / "nucleus_vm" / "templates"
     templates.mkdir(parents=True)
     for template in _TEMPLATES.iterdir():
         shutil.copyfile(template, templates / template.name)

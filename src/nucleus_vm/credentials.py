@@ -100,7 +100,11 @@ def ssh_public_key(username: str, repo_root: Path) -> str | None:
         FingerprintError: When the key manifest itself is missing or malformed.
     """
     manifest = (
-        repo_root / "src" / "modules" / "vms" / "vm-guest-ssh-public-key-paths.json"
+        repo_root
+        / "src"
+        / "nucleus_vm"
+        / "manifests"
+        / "vm-guest-ssh-public-key-paths.json"
     )
     if not manifest.is_file():
         raise FingerprintError(f"guest SSH public key manifest not found: {manifest}")

@@ -29,10 +29,10 @@ from nucleus_check.registration import StepContext
 __all__ = ("run", "run_packer", "run_shell")
 
 """The templates a run validates, relative to the checkout."""
-_VM_DIRECTORIES = ("src/vms/NixOS", "src/vms/Windows")
+_VM_DIRECTORIES = ("src/nucleus_vm/NixOS", "src/nucleus_vm/Windows")
 
 """The template the annotation gate reads."""
-_WINDOWS_TEMPLATE = Path("src") / "vms" / "Windows" / "packer.pkr.hcl"
+_WINDOWS_TEMPLATE = Path("src") / "nucleus_vm" / "Windows" / "packer.pkr.hcl"
 
 """The NixOS ISO digest source."""
 _LOCKFILE = Path("src") / "lockfiles" / "lockfile.json"
@@ -123,7 +123,7 @@ def run_packer(
 ) -> int:
     """Format-check the templates, then validate them.
 
-    With no paths the format check is recursive over ``src/vms/``; with paths it
+    With no paths the format check is recursive over ``src/nucleus_vm/``; with paths it
     covers only those. ``validate_only`` skips the format phase, and validation
     always covers every template. A sandboxed run cannot validate at all,
     because Packer needs Unix sockets, so it reports the skip before it looks
@@ -153,7 +153,7 @@ def _fmt_check(context: StepContext, packer: str, paths: tuple[str, ...]) -> int
     argv = (
         (packer, "fmt", "-check", *paths)
         if paths
-        else (packer, "fmt", "-check", "-recursive", "src/vms/")
+        else (packer, "fmt", "-check", "-recursive", "src/nucleus_vm/")
     )
     completed = process.run(
         argv,
@@ -245,7 +245,7 @@ def _directories(context: StepContext) -> tuple[str, ...]:
     The macOS template needs the Tart plugin, which exists on macOS only.
     """
     if sys.platform == "darwin":
-        return (*_VM_DIRECTORIES, "src/vms/macOS")
+        return (*_VM_DIRECTORIES, "src/nucleus_vm/macOS")
     report.print_step_message(
         context,
         "skipping macOS Packer template validation (requires Tart plugin on macOS)",

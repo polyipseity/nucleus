@@ -272,13 +272,15 @@ def _write_guest_tree(
     """Copy the checkout sources into the guest and write its identity files."""
     nucleus_src = mount_dir / "etc" / "nucleus-src"
     shutil.copytree(resolved.repo_root / "src", nucleus_src / "src")
-    identity = nucleus_src / "src" / "vms" / "guests" / vm.id / "guest-identity.nix"
+    identity = (
+        nucleus_src / "src" / "nucleus_vm" / "guests" / vm.id / "guest-identity.nix"
+    )
     identity.parent.mkdir(parents=True, exist_ok=True)
     identity.write_text(_identity_nix(vm, credentials), encoding="utf-8")
     configuration = mount_dir / "etc" / "nixos" / "configuration.nix"
     configuration.parent.mkdir(parents=True, exist_ok=True)
     configuration.write_text(
-        f"{{ imports = [ /etc/nucleus-src/src/vms/guests/{vm.id}/guest.nix ]; }}\n",
+        f"{{ imports = [ /etc/nucleus-src/src/nucleus_vm/guests/{vm.id}/guest.nix ]; }}\n",
         encoding="utf-8",
     )
 

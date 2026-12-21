@@ -29,7 +29,11 @@ def test_a_missing_manifest_is_an_error(tmp_path: pathlib.Path) -> None:
 def test_no_ssh_directory_answers_none(tmp_path: pathlib.Path) -> None:
     """An account with no `.ssh` has no key to offer."""
     manifest = (
-        tmp_path / "src" / "modules" / "vms" / "vm-guest-ssh-public-key-paths.json"
+        tmp_path
+        / "src"
+        / "nucleus_vm"
+        / "manifests"
+        / "vm-guest-ssh-public-key-paths.json"
     )
     manifest.parent.mkdir(parents=True)
     manifest.write_text('{"staticRelativePaths": ["id_ed25519.pub"]}')
@@ -39,7 +43,11 @@ def test_no_ssh_directory_answers_none(tmp_path: pathlib.Path) -> None:
 def test_the_static_candidate_wins(tmp_path: pathlib.Path) -> None:
     """A static path is tried before any username template."""
     manifest = (
-        tmp_path / "src" / "modules" / "vms" / "vm-guest-ssh-public-key-paths.json"
+        tmp_path
+        / "src"
+        / "nucleus_vm"
+        / "manifests"
+        / "vm-guest-ssh-public-key-paths.json"
     )
     manifest.parent.mkdir(parents=True)
     manifest.write_text(
@@ -61,7 +69,11 @@ def test_the_username_template_is_used_without_a_static_key(
 ) -> None:
     """With no static candidate the template resolves for the named user."""
     manifest = (
-        tmp_path / "src" / "modules" / "vms" / "vm-guest-ssh-public-key-paths.json"
+        tmp_path
+        / "src"
+        / "nucleus_vm"
+        / "manifests"
+        / "vm-guest-ssh-public-key-paths.json"
     )
     manifest.parent.mkdir(parents=True)
     manifest.write_text(
@@ -80,7 +92,11 @@ def test_the_username_template_is_used_without_a_static_key(
 def test_an_empty_username_skips_the_templates(tmp_path: pathlib.Path) -> None:
     """Without a username the templates cannot resolve, so they are skipped."""
     manifest = (
-        tmp_path / "src" / "modules" / "vms" / "vm-guest-ssh-public-key-paths.json"
+        tmp_path
+        / "src"
+        / "nucleus_vm"
+        / "manifests"
+        / "vm-guest-ssh-public-key-paths.json"
     )
     manifest.parent.mkdir(parents=True)
     manifest.write_text(

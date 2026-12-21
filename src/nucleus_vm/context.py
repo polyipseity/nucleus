@@ -22,6 +22,15 @@ __all__ = ("Context", "build", "prepare", "prepare_strict")
 """The VM directory guide file name."""
 _README = "README.md"
 
+"""The package directory holding the VM code, manifest, templates, and sources."""
+_PACKAGE = Path("src") / "nucleus_vm"
+
+"""The canonical VM manifest path inside the package."""
+_MANIFEST = _PACKAGE / "manifests" / "VMs.json"
+
+"""The VM template directory inside the package."""
+_TEMPLATES = _PACKAGE / "templates"
+
 
 @dataclass(frozen=True, slots=True)
 class Context:
@@ -77,7 +86,7 @@ def build(options: Options) -> Context:
         if options.vm_dir_override
         else home / "virtual machines"
     )
-    manifest_path = repo_root / "src" / "modules" / "vms" / "VMs.json"
+    manifest_path = repo_root / _MANIFEST
     vms = manifest.read(manifest_path)
     return Context(
         repo_root=repo_root,
@@ -86,8 +95,8 @@ def build(options: Options) -> Context:
         vm_dir=vm_dir,
         src_dir=vm_dir / "src",
         manifest=manifest_path,
-        vms_dir=repo_root / "src" / "vms",
-        templates_dir=repo_root / "src" / "vms" / "templates",
+        vms_dir=repo_root / _PACKAGE,
+        templates_dir=repo_root / _TEMPLATES,
         accelerator=options.accelerator or _default_accelerator(),
         vms=vms,
     )

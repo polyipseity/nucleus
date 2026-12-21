@@ -92,8 +92,8 @@ def vm_home(home: Path) -> Path:
 def vm_repo(tmp_path: Path) -> Path:
     """Create a checkout carrying the VM manifest."""
     root = tmp_path / "manifest-repo"
-    (root / "src" / "modules" / "vms").mkdir(parents=True)
-    (root / "src" / "modules" / "vms" / "VMs.json").write_text(
+    (root / "src" / "nucleus_vm" / "manifests").mkdir(parents=True)
+    (root / "src" / "nucleus_vm" / "manifests" / "VMs.json").write_text(
         '{"VMs": [{"name": "one"}]}'
     )
     return root
@@ -119,7 +119,9 @@ def test_vm_step_refuses_an_empty_keep_set(
     vm_home: Path, vm_repo: Path, removal: Recorder, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """An empty ``VMs`` array deletes nothing."""
-    (vm_repo / "src" / "modules" / "vms" / "VMs.json").write_text('{"VMs": []}')
+    (vm_repo / "src" / "nucleus_vm" / "manifests" / "VMs.json").write_text(
+        '{"VMs": []}'
+    )
     assert artifacts.vm_artifacts(vm_repo, dry_run=False, data=False) == 0
     assert removal.calls == []
     assert capsys.readouterr().out == ""
@@ -129,7 +131,7 @@ def test_vm_step_refuses_a_manifest_without_vms(
     vm_home: Path, vm_repo: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """A manifest with no ``VMs`` array is a hard error, never an empty keep-set."""
-    (vm_repo / "src" / "modules" / "vms" / "VMs.json").write_text("{}")
+    (vm_repo / "src" / "nucleus_vm" / "manifests" / "VMs.json").write_text("{}")
     with pytest.raises(console.GcError):
         artifacts.vm_artifacts(vm_repo, dry_run=False, data=False)
     assert "no 'VMs' array" in capsys.readouterr().err

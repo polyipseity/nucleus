@@ -6,9 +6,9 @@
 # Source: https://github.com/utmapp/UTM/blob/main/Configuration/UTMQemuConfiguration.swift
 { pkgs, lib, ... }:
 let
-  vmsData = builtins.fromJSON (builtins.readFile ../../modules/vms/VMs.json);
+  vmsData = builtins.fromJSON (builtins.readFile ../../nucleus_vm/manifests/VMs.json);
   size = import ../../nucleus/config/size.nix;
-  vmIdentity = import ../../modules/vms/vm-identity.nix;
+  vmIdentity = import ../../nucleus_vm/manifests/vm-identity.nix;
   nucleusHost = "MacBook";
   enabledVms = builtins.filter (vm: vm.enabled && builtins.elem nucleusHost vm.hosts) vmsData.VMs;
 
@@ -164,7 +164,7 @@ let
         "<false/>"
       ]
       # check-suppress:config-method: method 4 (runtime direct read) -- builtins.readFile embeds at eval time
-      (builtins.readFile ../../modules/vms/utm-config.plist.xml);
+      (builtins.readFile ../../nucleus_vm/manifests/utm-config.plist.xml);
 in
 {
 

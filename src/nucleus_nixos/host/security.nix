@@ -4,7 +4,7 @@
   # WHY: desktop.nix enables GNOME, whose gcr-ssh-agent (default-on via
   # gnome-keyring) asserts against the standalone programs.ssh agent above.
   # Keep the standalone agent and drop gcr's duplicate to satisfy the assertion.
-  # Precedent: src/vms/NixOS/base-guest.nix forces the same override for guests.
+  # Precedent: src/nucleus_vm/NixOS/base-guest.nix forces the same override for guests.
   services.gnome.gcr-ssh-agent.enable = lib.mkForce false;
 
   # SSH for remote access, public keys only.

@@ -182,9 +182,9 @@ def tree(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Tree]:
     """Build the checkout, the VM directory, and the stub ``PATH``."""
     built = Tree(tmp_path)
     built.repo.mkdir(parents=True)
-    (built.repo / "src" / "modules" / "vms").mkdir(parents=True)
+    (built.repo / "src" / "nucleus_vm" / "manifests").mkdir(parents=True)
     (built.repo / "src" / "flake.nix").write_text("", encoding="utf-8")
-    (built.repo / "src" / "modules" / "vms" / "VMs.json").write_text(
+    (built.repo / "src" / "nucleus_vm" / "manifests" / "VMs.json").write_text(
         json.dumps(_MANIFEST, indent=2) + "\n", encoding="utf-8"
     )
     built.home.mkdir()

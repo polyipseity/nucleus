@@ -128,10 +128,10 @@ def _guest(resolved: context.Context, index: int = 0) -> android.Android:
 def _vm(tmp_path: Path) -> Generator[context.Context]:
     """Yield a checkout whose manifest holds one Android guest and one other."""
     repo = tmp_path / "repo"
-    (repo / "src" / "modules" / "vms").mkdir(parents=True)
+    (repo / "src" / "nucleus_vm" / "manifests").mkdir(parents=True)
     (repo / "src" / "flake.nix").write_text("", encoding="utf-8")
-    (repo / "src" / "vms" / "guests").mkdir(parents=True)
-    (repo / "src" / "modules" / "vms" / "VMs.json").write_text(
+    (repo / "src" / "nucleus_vm" / "guests").mkdir(parents=True)
+    (repo / "src" / "nucleus_vm" / "manifests" / "VMs.json").write_text(
         '{"VMs": ['
         '{"id": "Android", "type": "Android", "enabled": true, "hostname": "Android",'
         ' "shareDevDir": false, "portForwards": ['

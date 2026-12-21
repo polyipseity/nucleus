@@ -1,7 +1,7 @@
 ---
 description: "Use when reviewing, adding, or removing workarounds for upstream limitations. Covers the categorized registry (temporary vs permanent), re-check cadence, and grep markers."
 name: "Upstream Workarounds Registry"
-applyTo: "src/**/*.nix, src/**/*.ps1, src/**/*.sh, src/vms/**, .agents/instructions/**"
+applyTo: "src/**/*.nix, src/**/*.ps1, src/**/*.sh, src/nucleus_vm/**, .agents/instructions/**"
 alwaysApply: false
 ---
 
@@ -26,7 +26,7 @@ A workaround compensates for an upstream limitation. Two categories:
 | W06 | src/nucleus_macos/host/linux-builder.nix:105 | /etc/nix/builder_ed25519 ownership | nix-darwin builder | upstream changes ownership |
 | W07 | src/nucleus_windows/hermes_config.py | HERMES_HOME env var | hermes-agent installer | installer sets HERMES_HOME |
 | W08 | src/scripts/editors/neovim-init.lua:6,10,33 | enable_shift_number_symbols_workaround | neovim/terminal | regression fixed |
-| W09 | src/modules/vms/VMs.json (Android) | sound=none | UTM #2221/#2364/#4781 | UTM fixes deadlock |
+| W09 | src/nucleus_vm/manifests/VMs.json (Android) | sound=none | UTM #2221/#2364/#4781 | UTM fixes deadlock |
 | W10 | src/nucleus_macos/host/activation.nix (Spotlight) | six-step Spotlight disable | macOS SIP/launchd | SIP allows declarative disable |
 | W11 | src/flake.nix:467 | gnupg pinned to 2.5.19, patches=[], postPatch="" | nixpkgs gnupg patch stack (2.4-only) | patch stack targets 2.5 |
 | W12 | src/flake.nix:145-180 | davs2/kvazaar/etc doCheck=false on Darwin | nixpkgs test incompatibility | nixpkgs fixes Darwin tests |
@@ -38,8 +38,8 @@ A workaround compensates for an upstream limitation. Two categories:
 | W18 | src/modules/ext-discord-music-rpc.nix:85 | substituteInPlace pyproject.toml (drops git dep on pypresence) | upstream packaging | upstream drops git dep |
 | W19 | src/flake.nix:443-452 | litellm stripExclude *.ico/*.cur on Darwin | nixpkgs PR #539458 | PR merges |
 | W20 | src/modules/configs/ (psgallery) | psgallery pin+hash (no upstream age feature) | PSGallery API | PSGallery adds age feature |
-| W21 | src/modules/lib/vagrant-plugins.nix | vagrant-utm-gemspec.patch | vagrant-utm | upstream fixes gemspec |
-| W22 | src/vms/NixOS/disk-image/make-btrfs-disk-image.nix | make-disk-image-btrfs.patch | nixos-generators | upstream adds btrfs |
+| W21 | src/nucleus_vm/vagrant-plugins.nix | vagrant-utm-gemspec.patch | vagrant-utm | upstream fixes gemspec |
+| W22 | src/nucleus_vm/NixOS/disk-image/make-btrfs-disk-image.nix | make-disk-image-btrfs.patch | nixos-generators | upstream adds btrfs |
 
 ### B. Permanent
 

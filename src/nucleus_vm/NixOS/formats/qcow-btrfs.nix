@@ -1,4 +1,4 @@
-# vms/NixOS/formats/qcow-btrfs.nix: qcow2 BIOS/hybrid guest image with Btrfs root.
+# src/nucleus_vm/NixOS/formats/qcow-btrfs.nix: qcow2 BIOS/hybrid guest image with Btrfs root.
 {
   config,
   lib,

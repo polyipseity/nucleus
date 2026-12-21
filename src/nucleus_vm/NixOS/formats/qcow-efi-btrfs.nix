@@ -1,4 +1,4 @@
-# vms/NixOS/formats/qcow-efi-btrfs.nix: qcow2 UEFI guest image with Btrfs root.
+# src/nucleus_vm/NixOS/formats/qcow-efi-btrfs.nix: qcow2 UEFI guest image with Btrfs root.
 {
   config,
   lib,

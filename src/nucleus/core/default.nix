@@ -1099,7 +1099,7 @@ let
       category = "cli";
       nixpkgs = "vagrant";
       # The provider plugins are store gems, so the deployed binary is the
-      # wrapper from lib/vagrant-plugins.nix instead of pkgs.vagrant itself.
+      # wrapper from src/nucleus_vm/vagrant-plugins.nix instead of pkgs.vagrant itself.
       nixpkgsPackage = vagrantPlugins.package;
       winget = "Hashicorp.Vagrant";
     };
@@ -1233,7 +1233,7 @@ let
   managedPackageNames = builtins.attrNames managedPackages;
 
   # Provider plugins for Vagrant, pinned by hash and resolved per platform.
-  vagrantPlugins = import ../../modules/lib/vagrant-plugins.nix { inherit lib pkgs; };
+  vagrantPlugins = import ../../nucleus_vm/vagrant-plugins.nix { inherit lib pkgs; };
 
   # WHY: `enable` takes hostName explicitly, so the Windows set resolves anywhere Nix runs.
   managedPackageEnabledForHost =

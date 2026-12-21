@@ -54,7 +54,7 @@ def _packer_repository(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         encoding="utf-8",
     )
     for name in ("NixOS", "Windows", "macOS"):
-        (root / "src" / "vms" / name).mkdir(parents=True)
+        (root / "src" / "nucleus_vm" / name).mkdir(parents=True)
     binary = tmp_path / "bin"
     binary.mkdir()
     packer = binary / "packer"
@@ -78,7 +78,7 @@ def test_step_01_formats_the_caller_paths_then_validates_the_templates(
 ) -> None:
     """A scoped run formats the paths it was given and validates the VM templates."""
     _on_posix(monkeypatch)
-    template = "src/vms/macOS/packer.pkr.hcl"
+    template = "src/nucleus_vm/macOS/packer.pkr.hcl"
     root = _packer_repository(tmp_path, monkeypatch)
     calls = stub_run(monkeypatch, *_packer_results(_validated_directories()))
     context = make_context(
@@ -718,7 +718,7 @@ def _windows_repository(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path
     _write_file(root, "src/a.sh", ":\n")
     _write_file(root, "src/b.yml", "---\nroot:\n  child: 1\n")
     _write_file(root, "src/c.toml", "[a]\nb = 1\n")
-    _write_file(root, "src/vms/NixOS/one.pkr.hcl", "packer {}\n")
+    _write_file(root, "src/nucleus_vm/NixOS/one.pkr.hcl", "packer {}\n")
     _write_file(root, ".github/workflows/ci.yml", "name: ci\n")
     return root
 
@@ -793,7 +793,7 @@ def test_step_01_on_windows_formats_each_tool_then_validates_the_templates(
         ("shfmt", "-w", "./src/a.sh"),
         ("yamllint", "./src/b.yml"),
         ("taplo", "fmt", "./src/c.toml"),
-        ("packer", "fmt", "./src/vms/NixOS/one.pkr.hcl"),
+        ("packer", "fmt", "./src/nucleus_vm/NixOS/one.pkr.hcl"),
         ("actionlint", ".github/workflows/ci.yml"),
         ("pinact", "run", "--fix=false", "--no-api", ".github/workflows/ci.yml"),
         ("zizmor", ".github/workflows/ci.yml"),

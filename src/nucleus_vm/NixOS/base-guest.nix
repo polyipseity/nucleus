@@ -1,20 +1,20 @@
-# src/vms/NixOS/base-guest.nix - Shared NixOS guest configuration for
+# src/nucleus_vm/NixOS/base-guest.nix - Shared NixOS guest configuration for
 # nixos-generators type builds, built once per NixOS VM type into the read-only
 # system image.  Carries NO per-VM identity (no hostname, credentials, or SSH
-# keys): per-VM identity lives in src/vms/guests/<id>/guest.nix, which imports
+# keys): per-VM identity lives in src/nucleus_vm/guests/<id>/guest.nix, which imports
 # this file and overrides the generic placeholder user via _module.args, and
 # applies to the per-VM data disk at setup time (see vm_inject_guest).
 # The NixOS guest image builds on macOS and NixOS hosts:
 #
 #   nix run github:nix-community/nixos-generators -- \
-#     --format-path ./src/vms/NixOS/formats/qcow-btrfs.nix \
+#     --format-path ./src/nucleus_vm/NixOS/formats/qcow-btrfs.nix \
 #     --system x86_64-linux \
-#     --configuration ./src/vms/NixOS/base-guest.nix \
+#     --configuration ./src/nucleus_vm/NixOS/base-guest.nix \
 #     -o <output-dir>
 #
 # qcow-efi-btrfs on aarch64 hosts, aarch64-linux on Apple Silicon.  On Windows,
 # src/nucleus_vm/provision.py uses
-# src/vms/NixOS/packer.pkr.hcl, which generates a similar configuration inline
+# src/nucleus_vm/NixOS/packer.pkr.hcl, which generates a similar configuration inline
 # during a Packer QEMU build.
 #
 # Do NOT declare fileSystems, boot.loader, or hardware-configuration here: the
@@ -38,7 +38,7 @@
 {
   imports = [
     "${modulesPath}/profiles/qemu-guest.nix"
-    # WHY: relative to src/vms/NixOS/, repo files are three levels up (../../../src).
+    # WHY: relative to src/nucleus_vm/NixOS/, repo files are three levels up (../../../src).
     # Shared POSIX modules from src/nucleus/posix/
     ../../../src/nucleus/core/default.nix
     ../../../src/nucleus/posix/gnupg.nix
@@ -56,7 +56,7 @@
   # WHY: nixos-generators passes no specialArgs, so thread generic placeholders
   # for the two module args the real hosts supply: posix/base.nix picks its
   # per-host gitconfig by hostName, and the shared user modules key off username.
-  # This is the TYPE build, so the per-VM delta src/vms/guests/<id>/guest.nix
+  # This is the TYPE build, so the per-VM delta src/nucleus_vm/guests/<id>/guest.nix
   # overrides both with the real values from NUCLEUS_VM_GUEST_*.
   _module.args = {
     # WHY: posix/base.nix and other shared modules now take `repoRoot` as a

@@ -38,12 +38,14 @@ _MANIFEST = (
 @pytest.fixture(name="repo")
 def _repo(tmp_path: pathlib.Path) -> pathlib.Path:
     """Return a checkout with a manifest and the real templates."""
-    manifest_path = tmp_path / "src" / "modules" / "vms" / "VMs.json"
+    manifest_path = tmp_path / "src" / "nucleus_vm" / "manifests" / "VMs.json"
     manifest_path.parent.mkdir(parents=True)
     manifest_path.write_text(_MANIFEST)
     (tmp_path / "src" / "flake.nix").write_text("{}\n")
-    source = pathlib.Path(__file__).resolve().parents[2] / "src" / "vms" / "templates"
-    target = tmp_path / "src" / "vms" / "templates"
+    source = (
+        pathlib.Path(__file__).resolve().parents[2] / "src" / "nucleus_vm" / "templates"
+    )
+    target = tmp_path / "src" / "nucleus_vm" / "templates"
     target.mkdir(parents=True)
     for template in source.iterdir():
         (target / template.name).write_text(template.read_text())

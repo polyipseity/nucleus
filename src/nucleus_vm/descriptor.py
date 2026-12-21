@@ -19,7 +19,7 @@ from nucleus_vm import console, files, identity, manifest
 __all__ = ("build", "path_for", "write_all")
 
 """The schema a descriptor points at, relative to the repository root."""
-_SCHEMA = "src/modules/vms/vm-descriptor.schema.json"
+_SCHEMA = "src/nucleus_vm/manifests/vm-descriptor.schema.json"
 
 """The value ``createdBy`` carries, which identifies the writer."""
 _CREATED_BY = "nucleus vm"

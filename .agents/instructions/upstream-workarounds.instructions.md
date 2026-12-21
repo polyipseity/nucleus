@@ -1,7 +1,7 @@
 ---
 description: "Use when reviewing, adding, or removing workarounds for upstream limitations. Covers the categorized registry (temporary vs permanent), re-check cadence, and grep markers."
 name: "Upstream Workarounds Registry"
-applyTo: "src/**/*.nix, src/**/*.ps1, src/**/*.sh, src/vms/**, .agents/instructions/**"
+applyTo: "src/**/*.nix, src/**/*.ps1, src/**/*.sh, src/nucleus_vm/**, .agents/instructions/**"
 alwaysApply: false
 ---
 

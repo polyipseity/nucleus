@@ -253,7 +253,7 @@ def test_nixos_writes_the_identity_and_cleans_up(
     guest_dir = resolved.vms_dir / "guests" / "NixOS"
     guest_dir.mkdir(parents=True)
     (guest_dir / "guest.nix").write_text("{}\n")
-    (resolved.repo_root / "src" / "vms").mkdir(parents=True)
+    (resolved.repo_root / "src" / "nucleus_vm").mkdir(parents=True)
     mount_dir = tmp_path / "mnt"
     mount_dir.mkdir()
     monkeypatch.setattr(inject.context, "build", lambda options: resolved)
@@ -269,7 +269,7 @@ def test_nixos_writes_the_identity_and_cleans_up(
         """Record ``argv`` and answer as a child that exits zero."""
         ran.append(list(argv))
         if argv[0] == "nixos-enter":
-            identity = mount_dir / "etc" / "nucleus-src" / "src" / "vms"
+            identity = mount_dir / "etc" / "nucleus-src" / "src" / "nucleus_vm"
             identity = identity / "guests" / "NixOS" / "guest-identity.nix"
             written["identity"] = identity.read_text()
             configuration = mount_dir / "etc" / "nixos" / "configuration.nix"
@@ -287,7 +287,7 @@ def test_nixos_writes_the_identity_and_cleans_up(
     assert '  hostname = "guest-host";' in text
     assert '  sshPublicKey = "ssh-ed25519 AAAA user";' in text
     assert written["configuration"] == (
-        "{ imports = [ /etc/nucleus-src/src/vms/guests/NixOS/guest.nix ]; }\n"
+        "{ imports = [ /etc/nucleus-src/src/nucleus_vm/guests/NixOS/guest.nix ]; }\n"
     )
     assert [
         "nixos-enter",

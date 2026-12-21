@@ -33,7 +33,11 @@ def guest_ssh_public_key(
     cannot be read is passed over.
     """
     manifest = (
-        repo_root / "src" / "modules" / "vms" / ("vm-guest-ssh-public-key-paths.json")
+        repo_root
+        / "src"
+        / "nucleus_vm"
+        / "manifests"
+        / "vm-guest-ssh-public-key-paths.json"
     )
     if not manifest.is_file():
         raise FileNotFoundError(

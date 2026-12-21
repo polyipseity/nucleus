@@ -1,12 +1,12 @@
 ---
 description: "Use when adding or editing VM provisioning, manifests, or VM tests."
 name: "VM Management"
-applyTo: "src/nucleus_*/host/vms.nix, src/modules/vms/**, src/secrets/users/*.yml, tests/modules/vm-setup-manifest-tests.nix, src/vms/**, src/nucleus_vm/**"
+applyTo: "src/nucleus_*/host/vms.nix, src/secrets/users/*.yml, tests/modules/vm-setup-manifest-tests.nix, src/nucleus_vm/**"
 ---
 
 # VM management
 
-Manifest: `src/modules/vms/VMs.json`. Field contracts, host-guest matrix, ports, paths, size grammar, and backend detail live in `.agents/skills/nucleus-vm/references/vm-reference.md`; workflow detail lives in `vm-management.md` in that same references directory.
+Manifest: `src/nucleus_vm/manifests/VMs.json`. Field contracts, host-guest matrix, ports, paths, size grammar, and backend detail live in `.agents/skills/nucleus-vm/references/vm-reference.md`; workflow detail lives in `vm-management.md` in that same references directory.
 
 Ids use `vm_id`, `$vmId`, `-VmId`, never `vm_name`; id-list functions are `vm_get_manifest_vm_ids`, `vm_get_running_ids`, `Get-VMRunningIdList`. Guest hostname comes from `hostname` (equal to `name`), never a literal: NixOS `NUCLEUS_VM_GUEST_HOSTNAME`, Packer `guest_hostname`, macOS `vm_hostname`, Windows `__GUEST_HOSTNAME__`. Credentials come from per-user SOPS and `vmGuest`, SSH keys from `vm-guest-ssh-public-key-paths.json`; update `vm-setup-manifest-tests.nix` on change.
 

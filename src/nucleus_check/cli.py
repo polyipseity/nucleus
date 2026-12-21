@@ -39,7 +39,7 @@ _USAGE = """usage: nucleus check [-h|--help] [packer|sh|pwsh] [--fail-fast|--no-
 
 """The usage line and description printed for ``nucleus check packer --help``."""
 _PACKER_USAGE = """usage: nucleus check packer [-h|--help] [--validate-only] [<path>...]
-  Validate Packer template formatting and configuration. With no paths, check every template under src/vms/; with paths, check only those. --validate-only skips the packer fmt -check phase.
+  Validate Packer template formatting and configuration. With no paths, check every template under src/nucleus_vm/; with paths, check only those. --validate-only skips the packer fmt -check phase.
 """
 
 """The usage line and description printed for ``nucleus check sh --help``."""

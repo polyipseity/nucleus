@@ -1,6 +1,6 @@
 """Reading the VM manifest and the live hypervisor's running set.
 
-``src/modules/vms/VMs.json`` is the canonical manifest. The projections stay
+``src/nucleus_vm/manifests/VMs.json`` is the canonical manifest. The projections stay
 lazy: identity is validated when the manifest is read, and a display field is
 validated where it is used.
 """

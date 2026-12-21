@@ -229,7 +229,7 @@ in
     ../modules/shell
     ../modules/shell
     ../modules/terminal-activations.nix
-    ../modules/vagrant.nix
+    ../nucleus_vm/vagrant.nix
     ../modules/deepfilternet.nix
     ../modules/voice-transcription.nix
     ../modules/wallpapers.nix

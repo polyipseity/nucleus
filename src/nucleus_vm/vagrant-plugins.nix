@@ -1,4 +1,4 @@
-# src/modules/lib/vagrant-plugins.nix: hash-pinned Vagrant provider plugins.
+# src/nucleus_vm/vagrant-plugins.nix: hash-pinned Vagrant provider plugins.
 #
 # nixpkgs bundles the libvirt provider into Vagrant on Linux and no provider on
 # Darwin, so QEMU and UTM are built here from hash-pinned GitHub release tags and
@@ -108,7 +108,7 @@ let
     rev = "v0.1.6";
     hash = "sha256-G7RaVRGQ2z1grAwl3ar/g2eJ44Cvq6erhs87X4OMk0o=";
     version = "0.1.6";
-    patches = [ ./vagrant-utm-gemspec.patch ];
+    patches = [ ./patches/vagrant-utm-gemspec.patch ];
   };
 
   # UTM is a macOS application, so its provider has no meaning on NixOS, where

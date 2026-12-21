@@ -24,11 +24,11 @@ A macOS guest runs under Tart only (Apple Virtualization.framework), with no aut
 | `type` | `~/…/src/<type>/`, build templates, per-type GC | Disk filenames, CLI selection, UUID |
 | `hostname` | In-guest `hostName`/`ComputerName`; must equal `name` | Artifact paths, domain names |
 
-`src/modules/vms/VMs.schema.json` is the field list, including which fields are required, which are nullable (`Windows.isoUrl`, `Android.gsiUrl`), and the per-type blocks that are required for one `type` and forbidden for the others. Read it instead of a copy of the table.
+`src/nucleus_vm/manifests/VMs.schema.json` is the field list, including which fields are required, which are nullable (`Windows.isoUrl`, `Android.gsiUrl`), and the per-type blocks that are required for one `type` and forbidden for the others. Read it instead of a copy of the table.
 
 Template tokens: `__VM_ID__` for domain, bundle, and paths; `__VM_DISPLAY__` for the UTM label or libvirt title; `__GUEST_HOSTNAME__` for the Autounattend and Packer install.
 
-Paths: runtime `~/virtual machines/src/<type>/`, build templates `src/vms/<type>/`, disks `~/virtual machines/data/<id>.qcow2`. `src/vms/templates/` is shared scaffolding, not a type directory.
+Paths: runtime `~/virtual machines/src/<type>/`, build templates `src/nucleus_vm/<type>/`, disks `~/virtual machines/data/<id>.qcow2`. `src/nucleus_vm/templates/` is shared scaffolding, not a type directory.
 
 ## Size suffix grammar
 
@@ -70,7 +70,7 @@ QCOW2 throughout. Runtime disks live in `data/` and system images in `src/<type>
 
 UEFI vars are `data/<id> (nvram).fd` on macOS and Windows, with libvirt NVRAM on NixOS. A system image at `~/virtual machines/src/<type>/system image.qcow2` is built once, then backed by a writable overlay.
 
-`src/vms/templates/README.md` is token-replaced, so preserve `__VM_DIR_DISPLAY__`; a change requires `test_vm_readme_template_content` reconciliation.
+`src/nucleus_vm/templates/README.md` is token-replaced, so preserve `__VM_DIR_DISPLAY__`; a change requires `test_vm_readme_template_content` reconciliation.
 
 ## macOS: Tart and UTM
 
