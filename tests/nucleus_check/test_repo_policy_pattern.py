@@ -50,6 +50,16 @@ _SKIP_ASSERTION_TOKEN = "assert" + "_skip"
 """The test harness's skip tally, split so this file is not its own finding."""
 _SKIP_TALLY_TOKEN = "TESTS_" + "SKIP" + "PED"
 
+"""The converted script helpers the skip scan must keep covering."""
+_CONVERTED_SKIP_MODULES = (
+    "src/nucleus/core/merge_harness_models.py",
+    "src/nucleus_ai/litellm_aliases.py",
+    "src/nucleus_check/instruction_byte_cap.py",
+    "src/nucleus_macos/wallpaper_store.py",
+    "src/nucleus_utils/trust_pi.py",
+    "src/nucleus_utils/trust_vscode.py",
+)
+
 
 @pytest.fixture(autouse=True)
 def _plain_output(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -416,6 +426,21 @@ def test_removed_skip_mechanism_reports_the_harness_skip_tokens(
         "tests/probe.sh:2: removed skip mechanism '" + _SKIP_TALLY_TOKEN + "'; "
         "declare applicability at registration (-Platform/-Mode/-Requires)",
     ]
+
+
+@pytest.mark.parametrize("path", _CONVERTED_SKIP_MODULES)
+def test_removed_skip_mechanism_covers_converted_script_modules(
+    tmp_path: Path, path: str
+) -> None:
+    """Both scan modes keep the skip check on every converted script helper."""
+    assert path in repo_policy_pattern._SKIP_PATHSPECS
+    _write(tmp_path, path, f"value = '{_SKIP_TOKEN}'\n")
+
+    scanned = repo_policy_pattern._removed_skip_mechanism(
+        _tree(tmp_path), True, (path,)
+    )
+
+    assert [finding.path for finding in scanned.report.findings] == [path]
 
 
 def test_removed_skip_mechanism_skips_a_tracked_symlink_to_a_directory(

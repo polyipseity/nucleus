@@ -238,7 +238,7 @@ def converge(store_path: Path, folder: str) -> int:
 
     template_url = choice_url(first_choice(template_surface))
     if template_url is None:
-        template_url = ""
+        _fail("wallpaper folder choice template is missing url.relative")
     suffix = "/." if template_url.endswith("/.") else ""
     target_url = f"{Path(folder).as_uri()}{suffix}"
     uris = folder_uris(folder)

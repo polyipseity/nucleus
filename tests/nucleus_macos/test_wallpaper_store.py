@@ -290,6 +290,34 @@ def test_fails_without_folder_choice(tmp_path: Path) -> None:
     )
 
 
+def test_fails_on_malformed_folder_choice_template(tmp_path: Path) -> None:
+    """A folder choice template without url.relative fails loudly instead of guessing."""
+    folder, _, _ = _folder_fixture(tmp_path)
+    store = tmp_path / "malformed.plist"
+    surface = _surface(
+        [
+            {
+                "Configuration": plistlib.dumps(
+                    {"type": "imageFolder", "url": {}}, fmt=plistlib.FMT_BINARY
+                ),
+                "Files": [],
+                "Provider": "com.apple.wallpaper.choice.image",
+            }
+        ]
+    )
+    with store.open("wb") as handle:
+        plistlib.dump(
+            {"SystemDefault": {"Desktop": surface}},
+            handle,
+            fmt=plistlib.FMT_BINARY,
+        )
+    result = _converge(store, folder)
+    output = result.stdout + result.stderr
+    assert result.returncode != 0 and "missing url.relative" in output, (
+        f"rc={result.returncode} out={output}"
+    )
+
+
 def test_fails_when_store_missing(tmp_path: Path) -> None:
     """A missing store fails loudly and names the missing store."""
     folder, _, _ = _folder_fixture(tmp_path)

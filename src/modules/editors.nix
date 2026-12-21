@@ -198,7 +198,10 @@ let
       (builtins.readFile ../nucleus_utils/configs/neovim/init.lua);
 
   activationBundle = pkgs.callPackage ../nucleus/config/script-tree.nix {
-    pythonModules = [ "nucleus_utils" ];
+    pythonModules = [
+      "nucleus"
+      "nucleus_utils"
+    ];
   };
 in
 {

@@ -529,8 +529,18 @@ def _logging_self_checks(tree: Tree, title: str) -> list[Finding]:
 
 # --- removed skip mechanism ---------------------------------------------------
 
-"""The directories whose files the skip scan reads."""
-_SKIP_PATHSPECS = ("src/nucleus_utils/shell", "scripts", "tests")
+"""The paths whose files the skip scan reads."""
+_SKIP_PATHSPECS = (
+    "scripts",
+    "src/nucleus/core/merge_harness_models.py",
+    "src/nucleus_ai/litellm_aliases.py",
+    "src/nucleus_check/instruction_byte_cap.py",
+    "src/nucleus_macos/wallpaper_store.py",
+    "src/nucleus_utils/shell",
+    "src/nucleus_utils/trust_pi.py",
+    "src/nucleus_utils/trust_vscode.py",
+    "tests",
+)
 
 """Each removed construct and the pattern that finds it, in check order."""
 _SKIP_CONSTRUCTS = (
@@ -552,8 +562,18 @@ _SKIP_CONSTRUCTS = (
     ),
 )
 
-"""The directories a scoped skip scan may name."""
-_SKIP_SCOPED_PREFIXES = ("src/nucleus_utils/shell/", "scripts/", "tests/")
+"""The paths a scoped skip scan may name."""
+_SKIP_SCOPED_PREFIXES = (
+    "scripts/",
+    "src/nucleus/core/merge_harness_models.py",
+    "src/nucleus_ai/litellm_aliases.py",
+    "src/nucleus_check/instruction_byte_cap.py",
+    "src/nucleus_macos/wallpaper_store.py",
+    "src/nucleus_utils/shell/",
+    "src/nucleus_utils/trust_pi.py",
+    "src/nucleus_utils/trust_vscode.py",
+    "tests/",
+)
 
 
 def _removed_skip_mechanism(
