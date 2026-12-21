@@ -4,13 +4,17 @@ import importlib
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from nucleus import Invocation
+    from nucleus_utils.cli import main as main
 
 """Public API of this module."""
 __all__ = ("main",)
 
 
-def main(invocation: Invocation) -> int:
-    """Dispatch one ``nucleus utils`` invocation and return its exit code."""
-    cli = importlib.import_module("nucleus_utils.cli")
-    return cli.main(invocation)
+def __getattr__(name: str) -> object:
+    """Resolve ``main`` lazily to the ``nucleus_utils.cli`` entry point."""
+    # WHY: the activation bundle imports ``nucleus_utils.trust_*`` under a bare
+    # Python without PyYAML, so ``nucleus_utils.cli`` must not import eagerly;
+    # PEP 562 resolves ``main`` only when dispatch asks for it.
+    if name == "main":
+        return importlib.import_module("nucleus_utils.cli").main
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
