@@ -49,7 +49,7 @@ A command that calls another nucleus command uses `command_argv` in `src/nucleus
 | `src/users/` | Per-user overlays and the user registry |
 | `src/lockfiles/` | Non-flake lockfiles; `flake.lock` stays beside `flake.nix` |
 | `src/secrets/` | Repo-level SOPS YAML |
-| `scripts/` | Bootstrap pair, tool pins, `apply.py`, PSScriptAnalyzer settings and `prek-hooks.py` |
+| `scripts/` | Bootstrap pair, tool pins, `apply.py`, PSScriptAnalyzer settings and `prek_hooks.py` |
 | `tests/` | `tests/src/` mirrors `src/` literally for Python, Nix and TypeScript tests; the root holds shared helpers, `tests/fixtures/` and cross-repo meta-tests |
 
 Hosts are `MacBook`, `NixOS` and `Windows`. Platform keys are `macOS`, `NixOS` and `Windows`, recorded in `src/nucleus/config/host-platform-registry.json`.
@@ -74,7 +74,7 @@ Command logic is Python. `src/flake.nix` builds one package and exposes one `nuc
 | `apply.py` | The Python launcher for the live checkout that runs `nucleus apply` through locked uv. |
 | `check-PSScriptAnalyzerSettings.psd1` | Settings consumed by `nucleus check pwsh`. |
 | `test-PSScriptAnalyzerSettings.psd1` | Settings consumed by the test runner's lint step. |
-| `prek-hooks.py` | Pre-commit hook helper. |
+| `prek_hooks.py` | Pre-commit hook helper. |
 
 ### Package payload
 
@@ -154,4 +154,4 @@ env -u NIX_CONFIG -u VIRTUAL_ENV uv run --locked nucleus check --no-fail-fast
 env -u NIX_CONFIG -u VIRTUAL_ENV uv run --locked nucleus test --no-fail-fast
 ```
 
-Pre-commit hooks are declared in `prek.toml` and run through `prek`. Run `prek install` to install the hooks. The repository hook helper is `scripts/prek-hooks.py`.
+Pre-commit hooks are declared in `prek.toml` and run through `prek`. Run `prek install` to install the hooks. The repository hook helper is `scripts/prek_hooks.py`.

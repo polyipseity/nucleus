@@ -1,6 +1,6 @@
 """The pre-push hook runs the check and test commands and keeps the caller's Nix settings.
 
-``scripts/prek-hooks.py`` is the entry point ``prek.toml`` fires for the
+``scripts/prek_hooks.py`` is the entry point ``prek.toml`` fires for the
 repository's own check and test hooks. It runs ``nucleus check`` through a
 ``python -c`` dispatch and runs the test suite through
 ``nix run ./src#nucleus -- test`` on POSIX or ``nucleus_test`` through a
@@ -27,7 +27,7 @@ from nucleus_test.checks import registered as registered_test_steps
 __all__ = ()
 
 """The hook script under test, whose path cannot be imported by module name."""
-_HOOK_PATH = Path(__file__).resolve().parents[1] / "scripts" / "prek-hooks.py"
+_HOOK_PATH = Path(__file__).resolve().parents[1] / "scripts" / "prek_hooks.py"
 
 """The prek configuration declaring the repository hook ids."""
 _PREK_CONFIG = Path(__file__).resolve().parents[1] / "prek.toml"

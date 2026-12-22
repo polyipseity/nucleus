@@ -52,8 +52,8 @@ _CASES: tuple[tuple[str | None, str], ...] = (
 
 
 def _load_hook() -> ModuleType:
-    """Load ``scripts/prek-hooks.py`` by path, as the hook itself loads nixconf."""
-    path = Path(__file__).resolve().parents[4] / "scripts" / "prek-hooks.py"
+    """Load ``scripts/prek_hooks.py`` by path, as the hook itself loads nixconf."""
+    path = Path(__file__).resolve().parents[4] / "scripts" / "prek_hooks.py"
     spec = importlib.util.spec_from_file_location("prek_hooks_nixconf", path)
     if spec is None or spec.loader is None:
         raise ImportError(f"the hook script cannot be loaded: {path}")
