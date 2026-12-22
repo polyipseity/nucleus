@@ -5,6 +5,8 @@ the module built and the cleanup it owes, without a hypervisor, an NBD device,
 or a disk image.
 """
 
+import json
+import subprocess
 import sys
 from collections.abc import Callable
 from pathlib import Path
@@ -15,6 +17,7 @@ from nucleus.core import process
 from nucleus_vm import context, inject, manifest
 from nucleus_vm.credentials import Credentials
 from nucleus_vm.options import Options
+from tests.scripts_support import REPO_ROOT, capture, require_tool
 
 """Public API of this test module."""
 __all__ = ()
@@ -28,6 +31,15 @@ exist only on Linux.
 nixos_device = pytest.mark.skipif(
     sys.platform == "win32",
     reason="the NixOS path mounts /dev/nbd and reads /sys/class/block",
+)
+
+"""A test that evaluates a Nix expression, which Windows cannot run.
+
+WHY win32: Nix is unavailable on Windows.
+"""
+requires_nix = pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="Nix is unavailable on Windows",
 )
 
 """The manifest fields every fixture document carries."""
@@ -116,6 +128,63 @@ def _record_create(created: list[tuple[Path, Path]]) -> Callable[[Path, Path], N
 def _allow_tools(monkeypatch: pytest.MonkeyPatch) -> None:
     """Pretend every external tool the injection needs is installed."""
     monkeypatch.setattr(inject.tools, "require", lambda name: None)
+
+
+"""The guest-module fields the evaluation projects from the staged tree."""
+_GUEST_PROJECTION = """
+let
+  module = import ./src/nucleus_vm/guests/NixOS/guest.nix {
+    lib = {
+      mkForce = value: value;
+      optionalAttrs = condition: attrs: if condition then attrs else { };
+    };
+  };
+  user = builtins.getAttr module._module.args.username module.users.users;
+in {
+  hostname = module.networking.hostName;
+  hostNameArg = module._module.args.hostName;
+  usernameArg = module._module.args.username;
+  userNames = builtins.attrNames module.users.users;
+  initialPassword = user.initialPassword;
+  extraGroups = user.extraGroups;
+  hasAuthorizedKeys = user ? openssh;
+  authorizedKeys = user.openssh.authorizedKeys.keys or [ ];
+}
+"""
+
+
+def _guest_tree(tmp_path: Path, identity: str | None) -> Path:
+    """Stage guest.nix with its relative base stub and optional identity file."""
+    guest_dir = tmp_path / "src" / "nucleus_vm" / "guests" / "NixOS"
+    guest_dir.mkdir(parents=True)
+    source = REPO_ROOT / "src" / "nucleus_vm" / "guests" / "NixOS" / "guest.nix"
+    (guest_dir / "guest.nix").write_text(
+        source.read_text(encoding="utf-8"), encoding="utf-8"
+    )
+    base = tmp_path / "src" / "nucleus_vm" / "NixOS" / "base-guest.nix"
+    base.parent.mkdir(parents=True)
+    base.write_text("{ }\n", encoding="utf-8")
+    if identity is not None:
+        (guest_dir / "guest-identity.nix").write_text(identity, encoding="utf-8")
+    return tmp_path
+
+
+def _evaluate_guest(
+    tmp_path: Path, identity: str | None
+) -> subprocess.CompletedProcess[str]:
+    """Evaluate the staged guest module with nix-instantiate."""
+    tree = _guest_tree(tmp_path, identity)
+    return capture(
+        (
+            require_tool("nix-instantiate"),
+            "--eval",
+            "--strict",
+            "--json",
+            "--expr",
+            _GUEST_PROJECTION,
+        ),
+        cwd=tree,
+    )
 
 
 def test_an_unknown_id_errors(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -327,6 +396,59 @@ def test_nixos_cleans_up_when_the_mount_fails(
     assert ["umount", str(mount_dir)] in ran
     assert ["qemu-nbd", "--disconnect", "/dev/nbd7"] in ran
     assert not mount_dir.exists()
+
+
+@requires_nix
+def test_the_nixos_guest_evaluates_with_an_ssh_key(tmp_path: Path) -> None:
+    """The generated identity reaches the guest user and its authorized key."""
+    vm = _vm("NixOS", "NixOS", hostname="guest-host")
+    identity = inject._identity_nix(
+        vm, _credentials(ssh_public_key="ssh-ed25519 AAAA user")
+    )
+
+    completed = _evaluate_guest(tmp_path, identity)
+
+    assert completed.returncode == 0, completed.stderr
+    assert json.loads(completed.stdout) == {
+        "hostname": "guest-host",
+        "hostNameArg": "guest-host",
+        "usernameArg": "user",
+        "userNames": ["user"],
+        "initialPassword": "secret",
+        "extraGroups": ["wheel"],
+        "hasAuthorizedKeys": True,
+        "authorizedKeys": ["ssh-ed25519 AAAA user"],
+    }
+
+
+@requires_nix
+def test_the_nixos_guest_evaluates_without_an_ssh_key(tmp_path: Path) -> None:
+    """An empty ssh key leaves the guest user without authorized keys."""
+    vm = _vm("NixOS", "NixOS", hostname="guest-host")
+    identity = inject._identity_nix(vm, _credentials(ssh_public_key=None))
+
+    completed = _evaluate_guest(tmp_path, identity)
+
+    assert completed.returncode == 0, completed.stderr
+    assert json.loads(completed.stdout) == {
+        "hostname": "guest-host",
+        "hostNameArg": "guest-host",
+        "usernameArg": "user",
+        "userNames": ["user"],
+        "initialPassword": "secret",
+        "extraGroups": ["wheel"],
+        "hasAuthorizedKeys": False,
+        "authorizedKeys": [],
+    }
+
+
+@requires_nix
+def test_the_nixos_guest_requires_the_identity_file(tmp_path: Path) -> None:
+    """Without guest-identity.nix the module fails naming the missing import."""
+    completed = _evaluate_guest(tmp_path, None)
+
+    assert completed.returncode != 0
+    assert "guest-identity.nix" in completed.stderr
 
 
 def test_windows_builds_the_argv_without_a_key(

@@ -25,8 +25,8 @@ def _manifest(tmp_path: pathlib.Path, body: str) -> pathlib.Path:
 def test_the_uuid_is_eight_four_four_four_twelve() -> None:
     """The shape is the one ``mkUuid`` produces, so both sides agree."""
     value = identity.uuid("Android")
+    assert value == "6d612a86-bee4-b0a6-59b8-b3affd6f1fbc"
     assert [len(part) for part in value.split("-")] == [8, 4, 4, 4, 12]
-    assert value == identity.uuid("Android")
 
 
 def test_the_uuid_matches_the_nix_derivation() -> None:
@@ -36,9 +36,7 @@ def test_the_uuid_matches_the_nix_derivation() -> None:
 
 def test_the_mac_matches_the_nix_derivation() -> None:
     """The MAC is the prefix plus five octets of ``mac:<id>``."""
-    assert identity.mac_address("Android", "52") == "52:cf:83:0c:71:f0".replace(
-        "52:cf:83:0c:71:f0", identity.mac_address("Android", "52")
-    )
+    assert identity.mac_address("Android", "52") == "52:dd:a9:e1:f8:66"
 
 
 def test_an_empty_mac_prefix_is_an_error() -> None:
@@ -89,8 +87,8 @@ def test_a_descriptor_carries_the_manifest_fields(tmp_path: pathlib.Path) -> Non
         )
     )
     document = descriptor.build(vms[0], schema="/s.json", machine="arm64")
-    assert document["uuid"] == identity.uuid("NixOS")
-    assert document["mac"] == identity.mac_address("NixOS", "52")
+    assert document["uuid"] == "cdf51633-aff8-ffbd-4feb-c43ff4de3f1c"
+    assert document["mac"] == "52:7a:3f:9e:b3:1c"
     assert document["arch"] == "aarch64"
     assert document["machine"] == "virt"
     assert document["uefi"] is True
