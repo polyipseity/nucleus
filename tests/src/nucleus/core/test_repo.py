@@ -1,8 +1,9 @@
-"""Behavioural tests for `nucleus.core.repo`: the checkout a POSIX script belongs to.
+"""Behavioural tests for `nucleus.core.repo`: checkout resolution for scripts and packages.
 
 `script_repository_root` answers what `nucleus utils shell repo-root` prints, and
-every case here pins one arm of its order: `NUCLEUS_REPO_ROOT`, the SYSTEM
-repo-root file, the walk above the script, and the refusal of a Nix store
+`repository_root` locates the checkout from the installed package. Every case
+here pins one arm of their order: `NUCLEUS_REPO_ROOT`, the SYSTEM repo-root
+file, the walk above the script or package, and the refusal of a Nix store
 snapshot in the first two.
 """
 

@@ -11,7 +11,7 @@ from nucleus.dsc import document
 """Public API of this test module (empty)."""
 __all__ = ()
 
-"""The checkout root, three levels above this test module."""
+"""The checkout root, four levels above this test module."""
 _ROOT = pathlib.Path(__file__).resolve().parents[4]
 
 """The directory holding the Windows host's DSC documents."""

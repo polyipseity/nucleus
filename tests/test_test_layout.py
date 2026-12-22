@@ -74,11 +74,11 @@ def _root_violations(tests_root: Path, repo_root: Path) -> list[str]:
         if entry.name in _IGNORED_NAMES or entry.name in _ROOT_ALLOWLIST:
             continue
         offending = _relative(entry, repo_root)
-        destination = f"tests/src/{entry.name}"
+        destination = f"tests/src/{entry.name}{'/' if entry.is_dir() else ''}"
         if entry.is_dir() and _is_forbidden_legacy(entry.name):
             violations.append(
                 f"{offending}: forbidden legacy tests directory; expected test "
-                f"files under {destination}/ mirroring src/"
+                f"files under {destination} mirroring src/"
             )
         else:
             violations.append(
@@ -155,6 +155,14 @@ def test_repository_tests_mirror_src_layout() -> None:
     )
 
 
+def test_every_root_allowlist_entry_exists() -> None:
+    """No allowlist entry is stale, so the guard cannot hide a missing helper."""
+    missing = sorted(
+        name for name in _ROOT_ALLOWLIST if not (_REPO_ROOT / "tests" / name).exists()
+    )
+    assert missing == []
+
+
 def test_layout_violations_accepts_mirrored_tests(tmp_path: Path) -> None:
     """A mirrored test under tests/src passes when its source directory exists."""
     _write_files(
@@ -216,6 +224,25 @@ def test_layout_violations_rejects_unmirrored_source_package(
         and "src/nucleus/missing/" in violation
         for violation in violations
     ), f"expected missing-mirror violation: {violations}"
+
+
+def test_layout_violations_rejects_forbidden_legacy_directory(tmp_path: Path) -> None:
+    """A legacy tests-root directory is named as forbidden, not merely unexpected."""
+    _write_files(
+        tmp_path,
+        (
+            "src/nucleus/core/__init__.py",
+            "tests/__init__.py",
+            "tests/integration/one-tests.nix",
+            "tests/src/__init__.py",
+        ),
+    )
+    violations = _layout_violations(tmp_path)
+    assert any(
+        "tests/integration: forbidden legacy tests directory" in violation
+        and "tests/src/integration/" in violation
+        for violation in violations
+    ), f"expected forbidden-legacy violation: {violations}"
 
 
 def test_layout_violations_rejects_unknown_root_test(tmp_path: Path) -> None:

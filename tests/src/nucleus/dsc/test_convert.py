@@ -63,7 +63,7 @@ resources:
       id: Anysphere.Cursor
 """
 
-"""The repository root, three directories above this test module."""
+"""The repository root, four directories above this test module."""
 _ROOT = pathlib.Path(__file__).resolve().parents[4]
 
 """The shipped v3 fixture the converter is exercised against."""

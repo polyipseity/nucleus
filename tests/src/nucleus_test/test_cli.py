@@ -64,8 +64,8 @@ def test_unknown_argument_exits_one_with_the_usage(
 
 def test_positional_argument_is_refused(capsys: pytest.CaptureFixture[str]) -> None:
     """The command runs the whole suite, so a path is a caller mistake."""
-    assert cli.main(_invocation("tests/modules")) == 1
-    assert "unexpected argument 'tests/modules'" in capsys.readouterr().err
+    assert cli.main(_invocation("tests/src/nucleus_test")) == 1
+    assert "unexpected argument 'tests/src/nucleus_test'" in capsys.readouterr().err
 
 
 def test_unknown_step_id_names_the_known_ones(

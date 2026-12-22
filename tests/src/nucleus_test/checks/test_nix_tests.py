@@ -83,7 +83,7 @@ def test_a_forcing_file_passes(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) 
         return _completed()
 
     monkeypatch.setattr(nix_tests, "call", fake_call)
-    name = _write(tmp_path, "tests/modules/one-tests.nix", _FORCING)
+    name = _write(tmp_path, "tests/src/nucleus_test/one-tests.nix", _FORCING)
 
     assert nix_tests.run(_context(tmp_path, (name,)), ()) == 0
     assert seen == [("nix-instantiate", "--eval", "--strict", name)]
@@ -96,7 +96,7 @@ def test_a_partial_deep_seq_is_refused(
     monkeypatch.setattr(
         nix_tests, "call", lambda *_args, **_options: pytest.fail("evaluated anyway")
     )
-    name = _write(tmp_path, "tests/modules/one-tests.nix", _DISCARDED)
+    name = _write(tmp_path, "tests/src/nucleus_test/one-tests.nix", _DISCARDED)
 
     assert nix_tests.run(_context(tmp_path, (name,)), ()) == 1
 
@@ -112,7 +112,7 @@ def test_a_counted_file_without_forcing_is_refused(
     monkeypatch.setattr(
         nix_tests, "call", lambda *_args, **_options: pytest.fail("evaluated anyway")
     )
-    name = _write(tmp_path, "tests/modules/one-tests.nix", _COUNTED)
+    name = _write(tmp_path, "tests/src/nucleus_test/one-tests.nix", _COUNTED)
 
     assert nix_tests.run(_context(tmp_path, (name,)), ()) == 1
     assert "only counted via builtins.length but never forced" in (
@@ -129,7 +129,7 @@ def test_a_failed_evaluation_is_named(
         "call",
         lambda *_args, **_options: _completed(returncode=1, stderr="boom\n"),
     )
-    name = _write(tmp_path, "tests/modules/one-tests.nix", _FORCING)
+    name = _write(tmp_path, "tests/src/nucleus_test/one-tests.nix", _FORCING)
 
     assert nix_tests.run(_context(tmp_path, (name,)), ()) == 1
 
@@ -145,7 +145,7 @@ def test_a_quiet_run_reports_only_the_failure(
 ) -> None:
     """``--quiet`` drops the per-file ``Testing`` and ``PASS`` lines."""
     monkeypatch.setattr(nix_tests, "call", lambda *_args, **_options: _completed())
-    name = _write(tmp_path, "tests/modules/one-tests.nix", _FORCING)
+    name = _write(tmp_path, "tests/src/nucleus_test/one-tests.nix", _FORCING)
     context = replace(_context(tmp_path, (name,)), quiet=True)
 
     assert nix_tests.run(context, ()) == 0
@@ -166,7 +166,7 @@ def test_an_unbuildable_pin_names_the_derivation(
         "call",
         lambda *_args, **_options: _completed(returncode=1, stderr="403\n"),
     )
-    name = _write(tmp_path, "tests/modules/one-tests.nix", _FORCING)
+    name = _write(tmp_path, "tests/src/nucleus_test/one-tests.nix", _FORCING)
 
     assert nix_tests.run(_context(tmp_path, (name,)), ()) == 1
 
@@ -196,7 +196,7 @@ def test_a_built_pin_rewrites_nix_path(
         return _completed()
 
     monkeypatch.setattr(nix_tests, "call", fake_call)
-    name = _write(tmp_path, "tests/modules/one-tests.nix", _FORCING)
+    name = _write(tmp_path, "tests/src/nucleus_test/one-tests.nix", _FORCING)
 
     assert nix_tests.run(_context(tmp_path, (name,)), ()) == 0
 

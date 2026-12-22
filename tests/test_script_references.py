@@ -56,9 +56,9 @@ _NAMED_PREFIXES = tuple(f"{root}/" for root in _NAMED_ROOTS)
 """A GitHub expression, whose contents are an expression and not a literal path."""
 _EXPRESSION = re.compile(r"\$\{\{.*?\}\}", re.DOTALL)
 
-"""A path named as one token, which is how a command line and a hook entry spell it."""
+"""A path named as one token or after ``=``, as a command line or hook entry spells it."""
 _NAMED_PATH = re.compile(
-    rf"(?:^|\s)(?P<path>(?:{'|'.join(map(re.escape, _NAMED_ROOTS))})/[^\s'\"]+)"
+    rf"(?:^|[\s=])(?P<path>(?:{'|'.join(map(re.escape, _NAMED_ROOTS))})/[^\s'\"]+)"
 )
 
 """A path named from the checkout root, so the leading ``./`` has to come off first."""
@@ -258,6 +258,29 @@ def test_a_join_from_an_unknown_root_names_a_tests_path() -> None:
     parts, root = _joined_constants(outer)
     assert "/".join(parts) == "tests/fixtures/x"
     assert _repository_relative(root, constants)
+
+
+def test_a_workflow_ignore_flag_names_its_path() -> None:
+    """A pytest ``--ignore=tests/...`` token is a path this scan existence-checks."""
+    assert _named_paths("pytest --ignore=tests/src/missing.py") == {
+        "tests/src/missing.py"
+    }
+
+
+def test_every_workflow_ignore_flag_is_collected() -> None:
+    """Every workflow ``--ignore=tests/...`` token reaches the existence scan."""
+    collected: set[str] = set()
+    for workflow in sorted(_WORKFLOWS.glob("*.yml")):
+        text = workflow.read_text(encoding="utf-8")
+        expected: set[str] = {
+            token.removeprefix("--ignore=")
+            for token in re.findall(r"--ignore=[^\s'\"]+", text)
+            if token.removeprefix("--ignore=").startswith(_NAMED_PREFIXES)
+        }
+        named = _named_paths(text)
+        assert expected <= named, f"{workflow.name} drops {sorted(expected - named)}"
+        collected |= expected
+    assert collected
 
 
 def test_every_repository_path_a_workflow_names_exists() -> None:

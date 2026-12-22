@@ -6,7 +6,7 @@ import re
 """Public API of this module."""
 __all__: tuple[str, ...] = ()
 
-"""The repository root, three directories above this test module."""
+"""The repository root, four directories above this test module."""
 _ROOT = pathlib.Path(__file__).resolve().parents[4]
 
 """The instruction that teaches DSC v3 authoring."""

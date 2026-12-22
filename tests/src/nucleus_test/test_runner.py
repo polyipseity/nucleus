@@ -211,7 +211,7 @@ def test_a_skipped_step_is_reported_and_does_not_fail_the_run(
 
 def test_prepare_refuses_a_stale_library_exclusion(tmp_path: Path) -> None:
     """The ``lib.nix`` exclusion is self-pruning, so a moved library fails loudly."""
-    _write(tmp_path, "tests/modules/one-tests.nix", "1")
+    _write(tmp_path, "tests/src/nucleus_test/one-tests.nix", "1")
     with pytest.raises(runner.RunnerError, match="stale exclusion"):
         runner.prepare(tmp_path, tmp_path)
 
@@ -221,15 +221,15 @@ def test_prepare_lists_the_nix_test_files_in_byte_order(
 ) -> None:
     """Every ``tests/**/*.nix`` file is listed, the helper library is not."""
     _write(tmp_path, "tests/lib.nix", "1")
-    _write(tmp_path, "tests/modules/b-tests.nix", "1")
-    _write(tmp_path, "tests/modules/a-tests.nix", "1")
+    _write(tmp_path, "tests/src/nucleus_test/b-tests.nix", "1")
+    _write(tmp_path, "tests/src/nucleus_test/a-tests.nix", "1")
     _git(monkeypatch)
 
     files = runner.prepare(tmp_path, tmp_path)
 
     assert files.nix_files == (
-        "tests/modules/a-tests.nix",
-        "tests/modules/b-tests.nix",
+        "tests/src/nucleus_test/a-tests.nix",
+        "tests/src/nucleus_test/b-tests.nix",
     )
     assert files.wave.is_dir()
     assert files.nix_config.endswith("min-free = 0")
@@ -240,12 +240,12 @@ def test_prepare_drops_the_ignored_test_file(
 ) -> None:
     """A test file git ignores is not evaluated."""
     _write(tmp_path, "tests/lib.nix", "1")
-    _write(tmp_path, "tests/modules/a-tests.nix", "1")
-    _write(tmp_path, "tests/modules/b-tests.nix", "1")
-    _git(monkeypatch, ignored=("tests/modules/b-tests.nix",))
+    _write(tmp_path, "tests/src/nucleus_test/a-tests.nix", "1")
+    _write(tmp_path, "tests/src/nucleus_test/b-tests.nix", "1")
+    _git(monkeypatch, ignored=("tests/src/nucleus_test/b-tests.nix",))
 
     assert runner.prepare(tmp_path, tmp_path).nix_files == (
-        "tests/modules/a-tests.nix",
+        "tests/src/nucleus_test/a-tests.nix",
     )
 
 
