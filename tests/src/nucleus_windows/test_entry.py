@@ -62,7 +62,10 @@ def test_an_unknown_action_is_refused(capsys):
 def test_help_answers_the_usage_text(capsys):
     """``-h`` prints the usage and exits zero without touching the host."""
     assert entry.main(_invocation("-h")) == 0
-    assert "Usage: nucleus apply" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "Usage: nucleus apply" in out
+    assert "health-check" not in out
+    assert "audit-store" not in out
 
 
 def test_a_value_flag_without_a_value_is_refused():
@@ -198,16 +201,14 @@ def test_an_already_elevated_session_is_refused(
     assert "must not be run as Administrator" in capsys.readouterr().err
 
 
-def test_health_check_reports_not_implemented(capsys):
-    """The Windows host has no health surface, so the stub says so and exits zero."""
-    assert entry.main(_invocation("--action", "health-check")) == 0
-    assert "health-check is not yet implemented" in capsys.readouterr().out
-
-
-def test_audit_store_reports_not_implemented(capsys):
-    """The store audit reports on a store this host does not have."""
-    assert entry.main(_invocation("--action", "audit-store")) == 0
-    assert "audit-store is not yet implemented" in capsys.readouterr().out
+@pytest.mark.parametrize("action", ["health-check", "audit-store"])
+def test_removed_actions_are_refused(action, capsys):
+    """The Windows entry has no health or store action, so it refuses both."""
+    assert entry.main(_invocation("--action", action)) == 2
+    assert (
+        f"Unknown action '{action}'. Valid actions: apply, status."
+        in capsys.readouterr().err
+    )
 
 
 def test_status_hands_over_to_the_apply_command(monkeypatch: pytest.MonkeyPatch):
