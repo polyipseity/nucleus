@@ -5,7 +5,7 @@ import {
 	isUserMessage,
 	lastMessageIsUser,
 	type SandboxContextExecResult,
-} from "../../../../../src/users/default/pi/extensions/sandbox-context.ts";
+} from "../../../../../../src/users/default/pi/extensions/sandbox-context.ts";
 
 type Handler = (event?: unknown, ctx?: unknown) => unknown | Promise<unknown>;
 

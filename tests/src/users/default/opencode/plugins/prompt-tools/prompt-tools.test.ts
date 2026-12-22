@@ -26,7 +26,7 @@ import {
   readQueuedPromptList,
   registerPromptToolsCommands,
   resolvePromptChoice,
-} from "../../../../../src/users/default/opencode/plugins/prompt-tools/tui.js";
+} from "../../../../../../../src/users/default/opencode/plugins/prompt-tools/tui.js";
 
 type Handler = (args?: string) => unknown | Promise<unknown>;
 

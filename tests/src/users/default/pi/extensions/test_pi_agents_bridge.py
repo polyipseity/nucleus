@@ -6,7 +6,7 @@ from tests.scripts_support import REPO_ROOT, bun_test_suites
 __all__ = ()
 
 """The bun test file for the Pi agents bridge extension."""
-_SUITE = REPO_ROOT / "tests/users/default/pi/extensions/agents-bridge-tests.ts"
+_SUITE = REPO_ROOT / "tests/src/users/default/pi/extensions/agents-bridge-tests.ts"
 
 
 def test_pi_agents_bridge_tests_pass_under_bun() -> None:

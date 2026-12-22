@@ -12,5 +12,8 @@ __all__ = ()
 
 def test_deletion_policy_suite_passes_under_bun() -> None:
     """The TypeScript policy suite exits zero and reports a non-zero pass count."""
-    suite = REPO_ROOT / "tests/scripts/notify/safe-delete-policy-tests.ts"
+    suite = (
+        REPO_ROOT
+        / "tests/src/nucleus_utils/harness/filters/safe-delete-policy-tests.ts"
+    )
     bun_test_suites(suite)

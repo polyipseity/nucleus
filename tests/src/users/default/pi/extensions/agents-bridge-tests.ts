@@ -6,7 +6,7 @@ import agentsBridge, {
   collectInstructionFiles,
   matchesApplyTo,
   parseInstructionFrontmatter,
-} from "../../../../../src/users/default/pi/extensions/agents-bridge.ts";
+} from "../../../../../../src/users/default/pi/extensions/agents-bridge.ts";
 
 type Handler = (event: unknown, ctx: unknown) => unknown | Promise<unknown>;
 

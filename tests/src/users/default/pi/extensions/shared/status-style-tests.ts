@@ -1,12 +1,12 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { statusText } from "../../../../../src/users/default/pi/extensions/shared/status-style.ts";
+import { statusText } from "../../../../../../../src/users/default/pi/extensions/shared/status-style.ts";
 
 const ESC = String.fromCharCode(27);
 const SOURCE_PATH = join(
 	import.meta.dir,
-	"../../../../../src/users/default/pi/extensions/shared/status-style.ts",
+	"../../../../../../../src/users/default/pi/extensions/shared/status-style.ts",
 );
 
 const originalNoColor = process.env.NO_COLOR;

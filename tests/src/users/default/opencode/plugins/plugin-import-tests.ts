@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "../../../../..");
+const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "../../../../../..");
 
 // The server plugin runs the shared resolver through execFile. A mock child
 // process keeps this test on the typed document contract without a live broker.

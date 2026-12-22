@@ -4,7 +4,7 @@ WHY shape, not types: type-aware checking needs pi's whole runtime dependency
 closure. Mapping only its published declarations leaves 40 or more errors from
 inside pi itself, and vendoring the closure costs more coupling than the
 findings it would catch. The bun suites under
-``tests/users/default/pi/extensions/`` are the gate for the behaviour these files
+``tests/src/users/default/pi/extensions/`` are the gate for the behaviour these files
 provide.
 """
 

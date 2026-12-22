@@ -53,7 +53,7 @@ import contextCap, {
   type RuntimeModel,
   type ServerWindow,
   type WatchdogSource,
-} from "../../../../../src/users/default/pi/extensions/context-cap.ts";
+} from "../../../../../../src/users/default/pi/extensions/context-cap.ts";
 
 const active: ActiveModel = { provider: "opencode-go", id: "glm-5.1" };
 // Link traversal and link-count semantics differ across Windows filesystems and privileges.

@@ -7,8 +7,8 @@ __all__ = ()
 
 """The bun test files for the Pi sandbox extension suites."""
 _SUITES = (
-    REPO_ROOT / "tests/users/default/pi/extensions/sandbox-indicator-tests.ts",
-    REPO_ROOT / "tests/users/default/pi/extensions/sandbox-context-tests.ts",
+    REPO_ROOT / "tests/src/users/default/pi/extensions/sandbox-indicator-tests.ts",
+    REPO_ROOT / "tests/src/users/default/pi/extensions/sandbox-context-tests.ts",
 )
 
 

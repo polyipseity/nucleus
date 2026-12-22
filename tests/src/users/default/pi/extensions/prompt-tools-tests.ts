@@ -133,7 +133,7 @@ import promptTools, {
 	resolvePromptChoice,
 	type PromptChoice,
 	type PromptToolsDeps,
-} from "../../../../../src/users/default/pi/extensions/prompt-tools.ts";
+} from "../../../../../../src/users/default/pi/extensions/prompt-tools.ts";
 
 type CommandHandler = (args: string, ctx: unknown) => Promise<void> | void;
 

@@ -6,7 +6,7 @@ from tests.scripts_support import REPO_ROOT, bun_test_suites
 __all__ = ()
 
 """The bun test file for the Pi context-cap precedence suite."""
-_SUITE = REPO_ROOT / "tests/users/default/pi/extensions/context-cap-tests.ts"
+_SUITE = REPO_ROOT / "tests/src/users/default/pi/extensions/context-cap-tests.ts"
 
 
 def test_pi_context_cap_tests_pass_under_bun() -> None:

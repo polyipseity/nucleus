@@ -27,7 +27,7 @@ import registerDefault, {
 	resolvePromptChoice,
 	resolvePromptSource,
 	selectPromptChoice,
-} from "../../../../../src/users/default/claude/plugins/nucleus-prompt-tools/hooks/register.js";
+} from "../../../../../../../../src/users/default/claude/plugins/nucleus-prompt-tools/hooks/register.js";
 
 type CommandRunHandler = (ctx: unknown, event: unknown) => unknown | Promise<unknown>;
 

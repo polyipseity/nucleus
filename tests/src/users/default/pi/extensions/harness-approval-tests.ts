@@ -13,7 +13,7 @@ writeFileSync(
 );
 mock.module("node:os", () => ({ homedir: () => fixtureHome, tmpdir: () => tmpdir() }));
 const { default: installHarnessApproval } = await import(
-  "../../../../../src/users/default/pi/extensions/harness-approval.ts"
+  "../../../../../../src/users/default/pi/extensions/harness-approval.ts"
 );
 
 const DENY_REASON = "all approval sources timed out (hermes 300s, prompt 600s)";

@@ -15,7 +15,7 @@ import sandboxIndicator, {
 	readSandboxContextInjectOnChange,
 	resetSandboxWarningForTests,
 	type SandboxStatusContext,
-} from "../../../../../src/users/default/pi/extensions/sandbox-indicator.ts";
+} from "../../../../../../src/users/default/pi/extensions/sandbox-indicator.ts";
 
 const ESC = String.fromCharCode(27);
 
