@@ -10,11 +10,11 @@ applyTo: "tests/**, src/nucleus_windows/host/**/*.yml, src/nucleus_windows/**/*.
 
 ## Nix tests
 
-Pure logic tests under `tests/src/` use `assert'` from `tests/lib.nix` and must be forced with `builtins.seq (builtins.deepSeq <tests> null)` or `builtins.all`. Lazy evaluation makes a counting-only test green with zero tests run: no test may rely on `success = true` with only `builtins.length`, and one-argument `builtins.deepSeq` is a partial application that forces nothing. `tests/src/nucleus/posix/posix-module-imports-tests.nix` compares `src/nucleus/posix/` against its aggregator, catching dropped modules that flake check and rebuild miss, and pins the module allowlist and age-key paths.
+Pure logic tests mirror `src/` literally under `tests/src/` and use `assert'` from `tests/lib.nix` and must be forced with `builtins.seq (builtins.deepSeq <tests> null)` or `builtins.all`. Lazy evaluation makes a counting-only test green with zero tests run: no test may rely on `success = true` with only `builtins.length`, and one-argument `builtins.deepSeq` is a partial application that forces nothing. `tests/src/nucleus/posix/posix-module-imports-tests.nix` compares `src/nucleus/posix/` against its aggregator, catching dropped modules that flake check and rebuild miss, and pins the module allowlist and age-key paths.
 
 ## Pytest suites
 
-Pytest suites mirror `src/` under `tests/src/<area>/test_*.py` and run on all three CI hosts with `uv run --locked pytest`. External-tool suites are listed explicitly in the early gate, and `nucleus test` runs them after bootstrap. Shared subprocess and tool helpers live in `tests/scripts_support.py`; missing tools fail the test.
+Pytest suites mirror `src/` literally under `tests/src/<area>/test_*.py` (`tests/src/nucleus/core/test_flags.py` mirrors `src/nucleus/core/flags.py`) and run on all three CI hosts with `uv run --locked pytest`. The `tests/` root holds only shared helpers, `tests/fixtures/` and allowlisted cross-repo meta-tests; `tests/test_test_layout.py` enforces the mirror and root allowlist. The early gate lists each external-tool suite by explicit file path via `--ignore=tests/src/...` (and root `--ignore=tests/test_*.py`), and `nucleus test` runs them after bootstrap; a new external-tool suite adds its explicit `tests/src/...` path there. Shared subprocess and tool helpers live in `tests/scripts_support.py`; missing tools fail the test.
 
 ## Users and fixtures
 
@@ -26,4 +26,4 @@ A text-only check needs all four conditions: no behavioral enforcement point exi
 
 ## Validation
 
-`uv run --locked pytest` (CI early gate excludes the external-tool suites); `env -u VIRTUAL_ENV uv run --locked pytest` when a stale `VIRTUAL_ENV` is exported; `nix run ./src#nucleus -- check`; `nix run ./src#nucleus -- test --no-fail-fast`; `uv run --locked nucleus check --no-fail-fast`; `uv run --locked nucleus test --no-fail-fast`; `uv run --locked nucleus test --only-steps=nix-tests`; `uv run --locked nucleus check --only-steps=02 --scoped <edited.ps1>`; `uv run --locked nucleus test --only-steps=powershell-lint-test`; `nix-instantiate --eval --strict tests/src/<package>/<file>.nix`.
+`uv run --locked pytest` (CI early gate excludes the external-tool suites); `uv run --locked pytest tests/src/nucleus/core/test_flags.py`; `uv run --locked pytest tests/test_test_layout.py`; `env -u VIRTUAL_ENV uv run --locked pytest` when a stale `VIRTUAL_ENV` is exported; `nix run ./src#nucleus -- check`; `nix run ./src#nucleus -- test --no-fail-fast`; `uv run --locked nucleus check --no-fail-fast`; `uv run --locked nucleus test --no-fail-fast`; `uv run --locked nucleus test --only-steps=nix-tests`; `uv run --locked nucleus check --only-steps=02 --scoped <edited.ps1>`; `uv run --locked nucleus test --only-steps=powershell-lint-test`; `nix-instantiate --eval --strict tests/src/<package>/<file>.nix`.

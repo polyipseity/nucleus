@@ -50,7 +50,7 @@ A command that needs another nucleus command runs it through `command_argv` in `
 | `src/lockfiles/` | Non-flake lockfiles; `flake.lock` stays beside `flake.nix` |
 | `src/secrets/` | Repo-level SOPS YAML |
 | `scripts/` | Bootstrap pair, tool pins, `apply.py`, PSScriptAnalyzer settings and `prek-hooks.py` |
-| `tests/` | Tests that mirror `src/` and use fixtures under `tests/fixtures/` |
+| `tests/` | `tests/src/` mirrors `src/` literally for Python and Nix tests; the root holds shared helpers, `tests/fixtures/` and cross-repo meta-tests |
 
 Hosts are `MacBook`, `NixOS` and `Windows`. Platform keys are `macOS`, `NixOS` and `Windows`, recorded in `src/nucleus/config/host-platform-registry.json`.
 
