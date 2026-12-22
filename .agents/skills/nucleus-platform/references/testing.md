@@ -6,7 +6,7 @@ applyTo: "tests/**, src/nucleus_windows/host/**/*.yml, src/nucleus_windows/**/*.
 
 # Testing guidelines
 
-`nucleus check` accumulates failures by default and accepts `--fail-fast`; `nucleus test` fails fast by default and accepts `--no-fail-fast`; CI passes `--no-fail-fast` to both the check and test runs. Nix tests and Nix-dependent test steps skip Windows, so a Windows-only Python behavior needs a platform-gated test or an in-seam fixture.
+`nucleus check` collects every failure by default and accepts `--fail-fast`. `nucleus test` fails fast by default and accepts `--no-fail-fast`. CI passes `--no-fail-fast` to both the check and test runs. Nix tests and Nix-dependent test steps skip Windows, so a Windows-only Python behavior needs a platform-gated test or an in-seam fixture.
 
 ## Nix tests
 
@@ -14,7 +14,7 @@ Pure logic tests mirror `src/` literally under `tests/src/` and use `assert'` fr
 
 ## Pytest suites
 
-Pytest suites mirror `src/` literally under `tests/src/<area>/test_*.py` (`tests/src/nucleus/core/test_flags.py` mirrors `src/nucleus/core/flags.py`) and run on all three CI hosts with `uv run --locked pytest`. The `tests/` root holds only shared helpers, `tests/fixtures/` and allowlisted cross-repo meta-tests; `tests/test_test_layout.py` enforces the mirror and root allowlist. The early gate lists each external-tool suite by explicit file path via `--ignore=tests/src/...` (and root `--ignore=tests/test_*.py`), and `nucleus test` runs them after bootstrap; a new external-tool suite adds its explicit `tests/src/...` path there. Shared subprocess and tool helpers live in `tests/scripts_support.py`; missing tools fail the test.
+Pytest suites mirror `src/` literally under `tests/src/<area>/test_*.py` (`tests/src/nucleus/core/test_flags.py` mirrors `src/nucleus/core/flags.py`) and run on all three CI hosts with `uv run --locked pytest`. The `tests/` root holds only shared helpers, `tests/fixtures/` and allowlisted cross-repo meta-tests; `tests/test_test_layout.py` enforces the mirror and root allowlist. The early gate lists each external-tool suite by explicit file path because it has not provisioned those tools: `--ignore=tests/src/...` entries and explicit root `--ignore=tests/test_<name>.py` files. The workflow names each file; no glob exists. `nucleus test` runs them after bootstrap; a new external-tool suite adds its explicit `tests/src/...` path there. Shared subprocess and tool helpers live in `tests/scripts_support.py`; missing tools fail the test.
 
 ## Users and fixtures
 

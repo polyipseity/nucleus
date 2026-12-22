@@ -2,11 +2,11 @@
 
 Declarative cross-host provisioning for macOS, NixOS and Windows. Host configs live in this repository.
 
-All operations run through one `nucleus` executable. It dispatches to a Python package per command and shares core code in `src/nucleus/`.
+Everything runs through one executable, `nucleus`. It sends each command to its own Python package and shares core code in `src/nucleus/`.
 
 ## Commands
 
-Each command is one subcommand of `nucleus` and runs on macOS, NixOS and Windows.
+Each `nucleus` subcommand runs on macOS, NixOS and Windows.
 
 | Command | Owner |
 | --- | --- |
@@ -25,19 +25,19 @@ Each command is one subcommand of `nucleus` and runs on macOS, NixOS and Windows
 | `nucleus utils` | `src/nucleus_utils/` |
 | `nucleus vm` | `src/nucleus_vm/` |
 
-Global flags come before the command. Every token after the command belongs to the command, and an undeclared flag is a usage error with exit code 2.
+Put global flags before the command. Every token after the command belongs to it. An undeclared flag is a usage error; the command exits with code 2.
 
-`nucleus apply` deploys the current host configuration. On macOS and NixOS run `nix run ./src#nucleus -- apply`; on Windows run `nucleus apply`. In a checkout, `scripts/apply.py` runs `nucleus apply` through locked uv.
+`nucleus apply` deploys the current host configuration. On macOS and NixOS, run `nix run ./src#nucleus -- apply`. On Windows, run `nucleus apply`. In a checkout, `scripts/apply.py` runs `nucleus apply` using locked `uv`.
 
-The `nucleus check` command runs repository checks and collects every failure unless `--fail-fast` is passed. `nucleus test` runs repository tests and stops at the first failure unless `--no-fail-fast` is passed. `nucleus svc` manages services, which are persistent daemons by default; the firing policy lives in `.agents/skills/nucleus-service/references/service-firing-policy.md`.
+`nucleus check` runs repository checks and collects every failure unless you pass `--fail-fast`. The `nucleus test` command runs repository tests and stops at the first failure unless you pass `--no-fail-fast`. `nucleus svc` manages services, which are persistent daemons by default. The service firing policy lives in `.agents/skills/nucleus-service/references/service-firing-policy.md`.
 
-`nucleus bootstrap` installs Nix and the base dependencies only and never depends on apply. After dependencies exist, `--apply` makes it run apply. The checkout entry points `scripts/bootstrap.sh` and `scripts/bootstrap.ps1` hand over to `src/nucleus_bootstrap/` as soon as an interpreter is available. Tool pins live in `scripts/bootstrap.posix.env`, `scripts/bootstrap.windows.env` and `scripts/bootstrap.check.env`.
+`nucleus bootstrap` installs Nix and the base dependencies only, and never depends on apply. Once they are installed, `--apply` makes it run apply. The checkout entry points `scripts/bootstrap.sh` and `scripts/bootstrap.ps1` hand over to `src/nucleus_bootstrap/` as soon as an interpreter is ready. Tool pins live in `scripts/bootstrap.posix.env`, `scripts/bootstrap.windows.env` and `scripts/bootstrap.check.env`.
 
-A command that needs another nucleus command runs it through `command_argv` in `src/nucleus/core/command.py`. That starts the same interpreter with the checkout's `src` on `sys.path`. The child keeps the parent's streams and reports its own exit status, so output still streams and failures stay loud. Do not use a shell wrapper for this.
+A command that calls another nucleus command uses `command_argv` in `src/nucleus/core/command.py`. That starts the same interpreter with the checkout's `src` on `sys.path`. The child process keeps the parent's streams and reports its own exit status, so output still streams and failures stay loud. Do not use a shell wrapper for this.
 
 ## Repository layout
 
-`src/` is the Nix flake root. It holds the host configs for MacBook (nix-darwin), NixOS and Windows (WinGet DSC).
+`src/` is the Nix flake root. It holds host configs for the MacBook (nix-darwin), NixOS and Windows (WinGet DSC).
 
 | Path | Role |
 | --- | --- |
@@ -54,15 +54,15 @@ A command that needs another nucleus command runs it through `command_argv` in `
 
 Hosts are `MacBook`, `NixOS` and `Windows`. Platform keys are `macOS`, `NixOS` and `Windows`, recorded in `src/nucleus/config/host-platform-registry.json`.
 
-Domain packages own their Nix modules and configs: `src/nucleus_ai/`, `src/nucleus_cloud/`, `src/nucleus_gc/`, `src/nucleus_integrations/`, `src/nucleus_packages/`, `src/nucleus_svc/`, `src/nucleus_utils/` and `src/nucleus_vm/`. macOS-only modules live in `src/nucleus_macos/platform/`. Machine-wide app config belongs in `src/nucleus_*/configs/` and `src/nucleus/config/`; per-user homedir config belongs under `src/users/`.
+Domain packages own their Nix modules and configs: `src/nucleus_ai/`, `src/nucleus_cloud/`, `src/nucleus_gc/`, `src/nucleus_integrations/`, `src/nucleus_packages/`, `src/nucleus_svc/`, `src/nucleus_utils/` and `src/nucleus_vm/`. macOS-only modules live in `src/nucleus_macos/platform/`. Machine-wide app config goes in `src/nucleus_*/configs/` and `src/nucleus/config/`; per-user homedir config goes under `src/users/`.
 
-MacBook and NixOS keep `.nix` modules, `activation.nix` and `MANUAL.md` under their `host/` directories; `MANUAL.md` covers steps that cannot be automated. Windows uses DSC YAML under `src/nucleus_windows/host/system/` and `src/nucleus_windows/host/user/`, platform payloads under `src/nucleus_windows/platform/`, and Python code in `src/nucleus_windows/`.
+MacBook and NixOS keep `.nix` modules, `activation.nix` and `MANUAL.md` in their `host/` directories. `MANUAL.md` covers steps that cannot be automated. Windows keeps DSC YAML in `src/nucleus_windows/host/system/` and `src/nucleus_windows/host/user/`, platform payloads in `src/nucleus_windows/platform/`, and Python code in `src/nucleus_windows/`.
 
-Command logic is Python. `src/flake.nix` builds one package and exposes one `nucleus` flake app, so every command runs the same Python on all hosts. Commands register through `pyproject.toml` `nucleus.commands` entry points and `COMMAND_FLAGS` in `src/nucleus/core/flags.py`. `src/nucleus_check/completions/nucleus-apps.json` holds the single command manifest `["nucleus"]`; `packages.nucleus-apps` builds it and checks compare it byte for byte.
+Command logic is Python. `src/flake.nix` builds one package and exposes one `nucleus` flake app, so every command runs the same Python on every host. Commands register through `nucleus.commands` entry points in `pyproject.toml` and `COMMAND_FLAGS` in `src/nucleus/core/flags.py`. `src/nucleus_check/completions/nucleus-apps.json` holds the single command manifest `["nucleus"]`. `packages.nucleus-apps` builds it, and checks compare it byte for byte.
 
 ### Scripts directory
 
-`scripts/` stays nearly empty by design. It holds the bootstrap pair, the payload bootstrap needs before a checkout can run Python, two analyzer settings files and the pre-commit hook helper. `apply.py` is the Python launcher for the live checkout, and it runs `nucleus apply` through locked uv.
+`scripts/` stays nearly empty by design. It holds the bootstrap pair, the payload that bootstrap needs before a checkout can run Python, two analyzer settings files, and the pre-commit hook helper. `apply.py` is the Python launcher for the live checkout. It runs `nucleus apply` using locked `uv`.
 
 | File | Why it is here |
 | --- | --- |
@@ -78,21 +78,21 @@ Command logic is Python. `src/flake.nix` builds one package and exposes one `nuc
 
 ### Package payload
 
-Package-owned payload that runs as a file lives under `src/nucleus_utils/`. Nix startup runs those files, as do launchd or systemd units and the harness bridge; the bootstrap and the live checkout launcher use the flat `scripts/` directory. `shell/` holds the shims, shell profile templates and guards; `configs/` holds shared data and templates; `harness/` holds the bridge filter and schema. Everything a command can import is a Python package in `src/nucleus_*/`, such as the generator for shell completions at `src/nucleus_check/completions/generate.py`. Naming rules are in `.agents/instructions/script-authoring.instructions.md`.
+Package-owned payload that runs as a file lives under `src/nucleus_utils/`. Nix startup runs those files, as do launchd or systemd units and the harness bridge. The bootstrap and the live checkout launcher use the flat `scripts/` directory. `shell/` holds shims, shell profile templates and guards. `configs/` holds shared data and templates. `harness/` holds the bridge filter and schema. Everything a command can import is a Python package in `src/nucleus_*/`, such as the shell completion generator at `src/nucleus_check/completions/generate.py`. Naming rules live in `.agents/instructions/script-authoring.instructions.md`.
 
 ## Users registry
 
-Per-user settings for home directories and the user registry live in `src/users/`. `src/users/default/` is the shared template, and each real user has a sibling directory with overrides. Registry domains live in `src/users/default/*.json` with a co-located schema; per-user files point at `"$schema": "../default/<domain>.schema.json"`. Registry assembly uses `src/nucleus/users/registry.nix` and `nucleus.core.users`. The rules for where config lives, overlay selectors and loader entry points are in [user config rules](.agents/instructions/user-config-placement.instructions.md) and [app config policy](.agents/instructions/app-config-policy.instructions.md).
+Per-user settings for home directories and the user registry live in `src/users/`. `src/users/default/` is the shared template, and each real user has a sibling directory with overrides. Registry domains live in `src/users/default/*.json` with a co-located schema. Per-user files point at `"$schema": "../default/<domain>.schema.json"`. Registry assembly uses `src/nucleus/users/registry.nix` and `nucleus.core.users`. See [user config rules](.agents/instructions/user-config-placement.instructions.md) and [app config policy](.agents/instructions/app-config-policy.instructions.md) for where config lives, overlay selectors and loader entry points.
 
 An effective user payload is `src/users/default/<domain>.json` deep-merged with `src/users/<username>/<domain>.json` through `lib.recursiveUpdate`. The user file wins, and arrays replace wholesale by design.
 
-`jellyfin.json` follows the same per-user deep merge. The default file is empty (`accounts: []`, `libraries: []`) but still takes part in the merge. Jellyfin sync on the host works differently: `src/nucleus_apply/jellyfin.py` on POSIX and `src/nucleus_windows/apply.py` on Windows union every user's merged `accounts` and `libraries` into one shared Jellyfin server. Accounts match existing server users by exact username, and libraries collapse case-insensitive duplicate names to the first declaration. Both hosts use the same API client in `src/nucleus_apply/jellyfin_accounts.py` and `src/nucleus_apply/jellyfin_libraries.py`.
+`jellyfin.json` follows the same per-user deep merge. Its default file is empty (`accounts: []`, `libraries: []`) but still takes part in the merge. Jellyfin sync on the host works differently: `src/nucleus_apply/jellyfin.py` on POSIX and `src/nucleus_windows/apply.py` on Windows union every user's merged `accounts` and `libraries` into one shared Jellyfin server. Accounts match existing server users by exact username. Library names that differ only by case collapse to the first one declared. Both hosts use the same API client in `src/nucleus_apply/jellyfin_accounts.py` and `src/nucleus_apply/jellyfin_libraries.py`.
 
 ## Directory roots
 
-Nucleus owns at most two native roots per host: one USER root and one SYSTEM root. Both are fully native for the OS. Every user also gets `~/.nucleus` (`%USERPROFILE%\.nucleus`) as a single hub. User-intended directories (`clouds`, `dev`, `virtual machines`, `Pictures/wallpapers`, `Downloads`) are excluded and stay as they are.
+Nucleus owns at most two native roots per host: one USER root and one SYSTEM root. Both are fully native to the OS. Every user also gets `~/.nucleus` (`%USERPROFILE%\.nucleus`) as a single hub. User-intended directories (`clouds`, `dev`, `virtual machines`, `Pictures/wallpapers`, `Downloads`) are excluded and stay as they are.
 
-Hard rule: nucleus code references only root paths (`<root>/logs`, `<root>/state`, `<root>/config`, `<root>/run`, `<root>/caddy`). Conventional locations such as `/var/log/nucleus`, `~/Library/Logs/nucleus`, `/run/nucleus` and `~/.local/state/nucleus` are reached only through root to conventional symlinks created during host startup. Systemd `StateDirectory`, `LogsDirectory` and `RuntimeDirectory` are the other supported route. Conventional locations never appear in service runtime code. Symlinks point one way: `~/.nucleus` to roots, and roots to conventional targets, never reversed. `~/.nucleus` is never a data root, and services never write there.
+Hard rule: nucleus code references only root paths (`<root>/logs`, `<root>/state`, `<root>/config`, `<root>/run`, `<root>/caddy`). Conventional locations such as `/var/log/nucleus`, `~/Library/Logs/nucleus`, `/run/nucleus` and `~/.local/state/nucleus` are reached only through symlinks from roots to conventional paths created during host startup. Systemd's `StateDirectory`, `LogsDirectory` and `RuntimeDirectory` are the other supported route. Conventional locations never appear in service runtime code. Symlinks point one way: `~/.nucleus` to roots, and roots to conventional targets, never reversed. `~/.nucleus` is never a data root, and services never write there.
 
 ```text
 macOS
@@ -134,7 +134,7 @@ Accepted exceptions are not nucleus roots and stay unchanged:
 
 ## Skills and agents
 
-[AGENTS.md](AGENTS.md) holds project conventions. File rules live in `.agents/instructions/*.instructions.md`, workflows in `.agents/prompts/*.prompt.md`, project skills in `.agents/skills/<skill>/`, and user skills in `src/users/default/agents/skills/<skill>/`. The user agent tree overlays to writable `~/.agents/` with per-subdirectory symlinks.
+[AGENTS.md](AGENTS.md) holds project conventions. File rules live in `.agents/instructions/*.instructions.md`, workflows in `.agents/prompts/*.prompt.md`, project skills in `.agents/skills/<skill>/`, and user skills in `src/users/default/agents/skills/<skill>/`. The user agent tree overlays the writable `~/.agents/` directory, with one symlink per subdirectory.
 
 - [File rules](.agents/instructions/)
 - [Workflows](.agents/prompts/)
@@ -143,7 +143,7 @@ Accepted exceptions are not nucleus roots and stay unchanged:
 
 ## Working locally
 
-Run tools and tests from the repository root through locked uv. On a new machine, run `scripts/bootstrap.sh` on POSIX or `scripts/bootstrap.ps1` on Windows first. Never create or resync `.venv`; use `uv run --locked`.
+Run tools and tests from the repository root using locked `uv`. On a new machine, first run `scripts/bootstrap.sh` on POSIX or `scripts/bootstrap.ps1` on Windows. Never create or resync `.venv`; use `uv run --locked`.
 
 ```bash
 env -u VIRTUAL_ENV uv run --locked ruff check .
@@ -154,4 +154,4 @@ env -u NIX_CONFIG -u VIRTUAL_ENV uv run --locked nucleus check --no-fail-fast
 env -u NIX_CONFIG -u VIRTUAL_ENV uv run --locked nucleus test --no-fail-fast
 ```
 
-Pre-commit hooks are declared in `prek.toml` and run through `prek`. `prek install` installs the hooks, and the repository hook helper is `scripts/prek-hooks.py`.
+Pre-commit hooks are declared in `prek.toml` and run through `prek`. Run `prek install` to install the hooks. The repository hook helper is `scripts/prek-hooks.py`.

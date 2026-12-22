@@ -1,7 +1,7 @@
 ---
 description: "Use when editing the lockfile, its enforcement lib, or the update lockfile action."
 name: "Lockfile Enforcement"
-applyTo: "src/lockfiles/lockfile.json, src/lockfiles/lockfile.schema.json, src/nucleus_update/**, src/nucleus_windows/**"
+applyTo: "src/lockfiles/lockfile.json, src/lockfiles/lockfile.schema.json, src/lockfiles/rproject.toml, src/lockfiles/rv.lock, src/nucleus_update/**, src/nucleus_windows/**"
 ---
 
 # Lockfile enforcement
