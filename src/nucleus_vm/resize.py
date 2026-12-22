@@ -22,7 +22,7 @@ def run(options: Options) -> int:
     if len(options.arguments) != 2:
         console.error(
             "resize requires a VM name and a size "
-            "(e.g. 'nucleus-vm resize NixOS 64GB')",
+            "(e.g. 'nucleus vm resize NixOS 64GB')",
             show_usage=True,
         )
     vm = manifest.require(resolved.vms, options.arguments[0])
@@ -31,7 +31,7 @@ def run(options: Options) -> int:
     if not target.is_file():
         console.error(
             f"writable disk not found for '{vm.id}': {target} "
-            "(run 'nucleus-vm setup' first)"
+            "(run 'nucleus vm setup' first)"
         )
     old_size = disk.virtual_size(target)
     if size <= old_size and not options.allow_shrink:

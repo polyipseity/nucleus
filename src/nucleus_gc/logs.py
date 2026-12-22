@@ -7,16 +7,17 @@ from pathlib import Path
 from typing import cast
 
 from nucleus.core import jsonio
+from nucleus.core.command import command_argv
 from nucleus_gc import console, context, runner
 from nucleus_gc.options import Options
 
 """Public API of this module."""
 __all__ = ("rotate_and_expire",)
 
-"""The schema location of the logging defaults the shell read with jq."""
+"""The schema location of the logging defaults."""
 _LOGGING = ("definitions", "loggingEntry", "properties")
 
-"""The fallback each logging default carried after jq's ``//`` operator."""
+"""The fallback each logging default uses when absent or false."""
 _FALLBACKS: Mapping[str, str] = {
     "compress": "true",
     "maxFiles": "4",
@@ -26,43 +27,65 @@ _FALLBACKS: Mapping[str, str] = {
 
 def rotate_and_expire(root: Path, options: Options) -> int:
     """Rotate and expire the USER and SYSTEM logs, returning the last failure."""
-    services = root / "src" / "modules" / "services.json"
+    services = root / "src" / "nucleus_svc" / "services.json"
     if not services.is_file():
         console.say("services.json not found; skipping log rotation")
         return 0
-    schema = root / "src" / "modules" / "services.schema.json"
+    schema = root / "src" / "nucleus_svc" / "services.schema.json"
     max_size = options.log_max_size or _default(schema, "maxSize")
     max_files = options.log_max_files or _default(schema, "maxFiles")
     compress = options.log_compress or _default(schema, "compress")
     user_dir = context.log_dir(root)
     system_dir = context.system_log_dir(root)
     expiry = os.environ.get("NUCLEUS_LOG_EXPIRY") or "7d"
-    logs = os.environ.get("NUCLEUS_LOGS_BIN") or str(root / "scripts" / "logs.sh")
-    status = _rotate(logs, "user", max_size, max_files, compress)
-    status = _expire(logs, "user", expiry) or status
+    status = _rotate(
+        root, "user", max_size=max_size, max_files=max_files, compress=compress
+    )
+    status = _expire(root, "user", expiry=expiry) or status
     if not system_dir or system_dir == user_dir:
         return status
     if os.access(system_dir, os.W_OK):
-        status = _rotate(logs, "system", max_size, max_files, compress) or status
-        status = _expire(logs, "system", expiry) or status
+        status = (
+            _rotate(
+                root,
+                "system",
+                max_size=max_size,
+                max_files=max_files,
+                compress=compress,
+            )
+            or status
+        )
+        status = _expire(root, "system", expiry=expiry) or status
         return status
     if shutil.which("sudo") is not None and not context.is_root():
         console.say(
             f"system log dir '{system_dir}' not writable by current user; "
             "escalating to root"
         )
-        return _escalate(root, expiry) or status
+        return (
+            _escalate(
+                root,
+                max_size=max_size,
+                max_files=max_files,
+                compress=compress,
+                expiry=expiry,
+            )
+            or status
+        )
     console.warn(
         f"system log dir '{system_dir}' not writable and cannot escalate; skipping"
     )
     return status
 
 
-def _rotate(logs: str, scope: str, max_size: str, max_files: str, compress: str) -> int:
-    """Rotate one scope, returning the logs app's status."""
+def _rotate(
+    root: Path, scope: str, *, max_size: str, max_files: str, compress: str
+) -> int:
+    """Rotate one scope through the logs command, returning its status."""
     return runner.forward(
-        (
-            logs,
+        command_argv(
+            root / "src",
+            "logs",
             "rotate",
             "--scope",
             scope,
@@ -76,28 +99,43 @@ def _rotate(logs: str, scope: str, max_size: str, max_files: str, compress: str)
     )
 
 
-def _expire(logs: str, scope: str, expiry: str) -> int:
-    """Expire one scope, returning the logs app's status."""
-    return runner.forward((logs, "expire", "--scope", scope, "--expiry", expiry))
+def _expire(root: Path, scope: str, *, expiry: str) -> int:
+    """Expire one scope through the logs command, returning its status."""
+    return runner.forward(
+        command_argv(
+            root / "src", "logs", "expire", "--scope", scope, "--expiry", expiry
+        )
+    )
 
 
-def _escalate(root: Path, expiry: str) -> int:
-    """Run the system log rotation as root through the escalation helper."""
+def _escalate(
+    root: Path, *, max_size: str, max_files: str, compress: str, expiry: str
+) -> int:
+    """Rotate and expire the SYSTEM scope as root through the logs command."""
     return runner.forward(
         (
             "sudo",
-            "env",
-            f"NUCLEUS_REPO_ROOT={root}",
-            f"NUCLEUS_LOG_EXPIRY={expiry}",
-            f"NIX_CONFIG={os.environ.get('NIX_CONFIG', '')}",
-            str(root / "src" / "scripts" / "services" / "log-gc.sh"),
-            "system",
+            *command_argv(
+                root / "src",
+                "logs",
+                "gc",
+                "--scope",
+                "system",
+                "--max-size",
+                max_size,
+                "--max-files",
+                max_files,
+                "--compress",
+                compress,
+                "--expiry",
+                expiry,
+            ),
         )
     )
 
 
 def _default(schema: Path, field: str) -> str:
-    """Return the logging default for ``field``, as jq's ``//`` expression read it."""
+    """Return the logging default for ``field``, falling back when absent or false."""
     document = jsonio.read(schema)
     node: jsonio.JSON = document
     for key in (*_LOGGING, field, "default"):
@@ -111,7 +149,7 @@ def _default(schema: Path, field: str) -> str:
     if node is None or node is False:
         return _FALLBACKS[field]
     if isinstance(node, bool):
-        return "true" if node else "false"
+        return "true"
     if isinstance(node, (int, str)):
         return str(node)
     console.error(f"{schema}: logging default '{field}' is not a scalar")

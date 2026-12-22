@@ -20,6 +20,7 @@ from a removed overlay entry.
 """
 
 import filecmp
+import importlib.util
 import os
 import shutil
 import sys
@@ -70,6 +71,9 @@ _WALLPAPER_STORE = "Library/Application Support/com.apple.wallpaper/Store/Index.
 """The exit status the store converge uses when macOS refuses the write."""
 _STORE_REFUSED = 3
 
+"""The source root holding the bundled and checkout Python packages."""
+_SOURCE_ROOT = Path(__file__).resolve().parents[1]
+
 """The options :func:`_parse` accepts, each taking one value."""
 _OPTIONS = (
     "--converge",
@@ -108,7 +112,7 @@ class _Request:
     pictures: Path
     sops_dir: Path
     desktoppr: Path | None
-    converge: Path
+    converge: str
     items: tuple[_Item, ...]
     plain: tuple[_Plain, ...]
 
@@ -365,18 +369,26 @@ def _converge_lock_screen(request: _Request, folder: Path) -> None:
     nucleus never writes it.
 
     Raises:
-        WallpaperError: When the converge program is missing or reports a failure
+        WallpaperError: When the converge module is missing or reports a failure
             other than macOS refusing the store.
     """
-    if not request.converge.is_file():
+    if importlib.util.find_spec(request.converge) is None:
         _fail(
             request.pictures,
-            f"{_LABEL}: the wallpaper store converge program is missing at "
+            f"{_LABEL}: the wallpaper store converge module is missing: "
             f"{request.converge}.",
         )
     store = Path.home() / _WALLPAPER_STORE
+    environment = dict(os.environ)
+    source = str(_SOURCE_ROOT)
+    existing = environment.get("PYTHONPATH", "")
+    environment["PYTHONPATH"] = (
+        f"{source}{os.pathsep}{existing}" if existing != "" else source
+    )
     completed = process.run(
-        (sys.executable, str(request.converge), str(store), str(folder)), check=False
+        (sys.executable, "-m", request.converge, str(store), str(folder)),
+        env=environment,
+        check=False,
     )
     if completed.ok:
         return
@@ -598,7 +610,7 @@ def _parse(args: Sequence[str]) -> _Request | None:
         pictures=Path(values["--pictures"]),
         sops_dir=Path(values["--sops-dir"]),
         desktoppr=Path(desktoppr) if desktoppr else None,
-        converge=Path(values["--converge"]),
+        converge=values["--converge"],
         items=items,
         plain=plain,
     )

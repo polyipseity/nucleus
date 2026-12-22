@@ -1,0 +1,141 @@
+# PowerShell profile for POSIX hosts.
+{
+  config,
+  lib,
+  nucleusApps,
+  pkgs,
+  repoRoot,
+  username,
+  managedUsername ? null,
+  hostName,
+  ...
+}:
+let
+  effectiveUsername = if managedUsername != null then managedUsername else config.home.username;
+  overlay = (import ../nucleus/users/overlay.nix { inherit lib; }).mkUserOverlay {
+    inherit effectiveUsername repoRoot;
+  };
+
+  managedPaths = import ../nucleus/config/managed-paths.nix { inherit pkgs; };
+  envVars = import ../nucleus/config/env-secrets.nix {
+    inherit
+      config
+      pkgs
+      lib
+      username
+      hostName
+      ;
+  };
+
+  agentEnv = import ./shell/agent-env-vars.nix;
+
+  # WHY the split: nixpkgs marks sudo Linux-only, and macOS ships its own at
+  #   /usr/bin/sudo, which is already on a user session's PATH.
+  # WHY it is passed at all: the Home Manager activation runs as this user, so
+  #   the installer needs the command to escalate through for a copy it cannot
+  #   remove itself. nucleus apply keeps the sudo timestamp alive, so this never
+  #   prompts during an apply.
+  sudoCommand = if pkgs.stdenv.hostPlatform.isLinux then "${pkgs.sudo}/bin/sudo" else "/usr/bin/sudo";
+
+  # A single-host key resolves to null on other hosts, so the consumer guards on
+  # the empty string and stays inert there.
+  optionalEnv = value: if value == null then "" else value;
+
+  lockfile = builtins.fromJSON (builtins.readFile ../lockfiles/lockfile.json);
+
+  # A pin is a version string or a {version, hash} object, which is the schema's
+  # contract rather than a fallback. A missing pin throws, so a renamed module
+  # cannot install an empty spec.
+  psgalleryVersion =
+    module:
+    let
+      pin = lockfile.psgallery.${module} or (throw "lockfile.psgallery: no pin for ${module}");
+    in
+    if builtins.isString pin then pin else pin.version;
+
+  pwshAnalyzerVersion = psgalleryVersion "PSScriptAnalyzer";
+  pwshYamlVersion = psgalleryVersion "powershell-yaml";
+
+  profileContent =
+    # check-suppress:config-method: method 4 (runtime embedded) -- profile.ps1.in is read at eval time and embedded into the activation block as a literal string. No deployment step needed.
+    # WHY the .in extension: it is a template. Every __TOKEN__ is substituted before the text is written, so it is not a script pwsh ever runs, and a .ps1 name would put it in every PowerShell scan.
+    # The __MANAGED_*__, __ENV_*__, __DEFAULT_*, __SSH_*, __GPG_*, and __AGENT_* tokens are POSIX-only; Windows clears them to empty strings in src/nucleus_windows/shell_profile.py.
+    # The __NUCLEUS_*__ tokens are Windows-only; they become empty strings here.
+    builtins.replaceStrings
+      [
+        "__MANAGED_PREPEND_PATH__"
+        "__MANAGED_APPEND_PATH__"
+        "__ENV_CC__"
+        "__ENV_CXX__"
+        "__ENV_LD__"
+        "__ENV_SSH_AUTH_SOCK__"
+        "__DEFAULT_DEV_TOOLS_PATH__"
+        "__SSH_AGENT_TTY_BIN__"
+        "__GPG_CONNECT_AGENT_BIN__"
+        "__AGENT_ENV_VAR_NAMES__"
+        "__AGENT_DEVIN_POSIX_PATH__"
+        "__NUCLEUS_PREPEND_PATH__"
+        "__NUCLEUS_APPEND_PATH__"
+        "__NUCLEUS_LLVM_BIN_DIR__"
+      ]
+      [
+        managedPaths.toPowerShellPrependSnippet
+        managedPaths.toPowerShellAppendSnippet
+        (envVars.resolveValue "CC" envVars.currentHost)
+        (envVars.resolveValue "CXX" envVars.currentHost)
+        (envVars.resolveValue "LD" envVars.currentHost)
+        (optionalEnv (envVars.resolveValue "SSH_AUTH_SOCK" envVars.currentHost))
+        "${managedPaths.defaultDevTools}"
+        # macOS only: the SSH agent block needs the gpg-agent socket there.
+        "/usr/bin/tty"
+        "${pkgs.gnupg}/bin/gpg-connect-agent"
+        (lib.concatStringsSep " " agentEnv.agentEnvVarNames)
+        agentEnv.devinPosixPath
+        ""
+        ""
+        ""
+      ]
+      (builtins.readFile ../nucleus_utils/shell/profile.ps1.in)
+  # A reference copy for Invoke-ScriptAnalyzer -Settings. PSSA does not
+  # auto-discover this path, only a settings file beside the analyzed file.
+  ;
+in
+{
+  # CurrentUserCurrentHost, where pwsh looks for the profile.
+  home.file.".config/powershell/Microsoft.PowerShell_profile.ps1".text = profileContent;
+
+  # Provisioned PSScriptAnalyzer settings file: Severity filter and ExcludeRules.
+  # This is a reference copy that can be passed to Invoke-ScriptAnalyzer
+  # via -Settings. PSSA does not auto-discover this path; it only discovers
+  # PSScriptAnalyzerSettings.psd1 in the sibling directory of the analyzed file.
+  # The CI copies consumed by src/nucleus/core/pssa.py live at
+  # scripts/check-PSScriptAnalyzerSettings.psd1 and
+  # scripts/test-PSScriptAnalyzerSettings.psd1 (Method 3).
+  # Written against the live repo root so repo changes take effect without a
+  # rebuild. Must run before protectOutOfStoreSymlinks so the link gets
+  # hardened; the writable/immutable decision is owned by managedSymlinkPaths.
+  # check-suppress:config-method: method 1 (writable symlink) -- repo changes take effect without rebuild.
+  home.activation.seedPwshPsscriptanalyzerSettings = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
+    "${nucleusApps.nucleus}/bin/nucleus" utils symlinks seed-writable \
+      "${config.home.homeDirectory}/.config/powershell/PSScriptAnalyzerSettings.psd1" \
+      "${overlay.toRepoRelPath (overlay.selectFile "pwsh" "PSScriptAnalyzerSettings.psd1")}" \
+  '';
+
+  # Needed by Invoke-ScriptAnalyzer in src/nucleus/core/pssa.py.
+  home.activation.installPwshScriptAnalyzer = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+    "${nucleusApps.nucleus}/bin/nucleus" packages install-pwsh-module \
+      "${pkgs.powershell}/bin/pwsh" \
+      "PSScriptAnalyzer" \
+      "${pwshAnalyzerVersion}" \
+      "${sudoCommand}"
+  '';
+
+  # Needed by the DSC validation phase in src/nucleus_check/checks/schema_validation.py.
+  home.activation.installPwshYaml = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+    "${nucleusApps.nucleus}/bin/nucleus" packages install-pwsh-module \
+      "${pkgs.powershell}/bin/pwsh" \
+      "powershell-yaml" \
+      "${pwshYamlVersion}" \
+      "${sudoCommand}"
+  '';
+}

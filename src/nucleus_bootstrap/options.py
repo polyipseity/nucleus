@@ -1,9 +1,8 @@
-"""The flags ``nucleus bootstrap`` resolves, with the shell's defaults.
+"""The flags ``nucleus bootstrap`` resolves, with the defaults.
 
-Both scripts fed the same five values to their platform flows, so one immutable
-record carries them instead of a per-platform copy. ``passthrough`` holds the
-arguments after ``--`` exactly as they arrived, so an argument containing a
-space stays one argument.
+One immutable record carries the values both platform flows read. ``passthrough``
+holds the arguments after ``--`` exactly as they arrived, so an argument
+containing a space stays one argument.
 """
 
 from dataclasses import dataclass

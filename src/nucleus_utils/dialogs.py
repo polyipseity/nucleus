@@ -118,9 +118,9 @@ def _windows_argv(title: str, body: str) -> tuple[str, ...] | None:
 def _attempt(argv: tuple[str, ...], title: str, body: str) -> None:
     """Run a notifier, ignoring a failure or a non-zero status.
 
-    WHY: the shell command ran every notifier as best-effort and let the
-    completed work stand; a locked screen or a disabled notification service is
-    not an error the caller can act on.
+    WHY: every notifier is best-effort so the completed work stands; a locked
+    screen or a disabled notification service is not an error the caller can
+    act on.
     """
     env: dict[str, str] | None = None
     if sys.platform == "win32":

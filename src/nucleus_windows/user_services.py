@@ -3,8 +3,8 @@
 Every Windows scheduling primitive arrives as an injected :class:`Tasks`, so the
 decisions here stay testable off Windows; the caller supplies the live one.
 Disabling a service removes its task, because the DSC document has no
-disable-and-remove toggle. Enabling either registers the task or, where the
-original delegated registration to DSC, reports the binary it found.
+disable-and-remove toggle. Enabling either registers the task or, for a service
+whose registration is delegated to DSC, reports the binary it found.
 """
 
 import json
@@ -41,7 +41,7 @@ _DEFAULT_PORT = 1234
 class Tasks(Protocol):
     """The four scheduling operations, injected so no test needs Windows."""
 
-    def existing(self, name: str) -> "TaskState | None":
+    def existing(self, name: str) -> TaskState | None:
         """Return the live task's state, or ``None`` when it is not registered."""
         ...
 
@@ -221,8 +221,8 @@ def _say(command: str, message: str) -> None:
 def port_from_services(services_json: Path) -> int:
     """Return the declared CamillaDSP WebSocket port, or the default.
 
-    A missing document or an undeclared port is the original's fallback rather
-    than an error, because the task can run before the file is provisioned.
+    A missing document or an undeclared port falls back to the default rather
+    than raising, because the task can run before the file is provisioned.
     """
     if not services_json.is_file():
         return _DEFAULT_PORT

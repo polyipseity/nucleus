@@ -5,7 +5,7 @@ import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
-from nucleus.core import process
+from nucleus.core import process, stream
 
 """Public API of this module."""
 __all__ = ("executable", "streamed")
@@ -29,19 +29,16 @@ def streamed(
 ) -> process.Completed:
     """Run ``argv`` and write the requested streams through to this process's own.
 
-    WHY forwarding at all: the shell left every foreground child's streams
-    inherited, so an install's progress and a failed install's diagnostics reached
-    the activation log. A child captured and dropped would hide exactly the lines
-    an operator reads.
+    WHY forwarding at all: inherited streams carry an install's progress and a
+    failed install's diagnostics to the activation log. A child captured and
+    dropped would hide exactly the lines an operator reads.
 
-    ``stdout`` and ``stderr`` name a stream the original redirected away instead,
-    such as ``2>/dev/null`` on a cosmetic warning.
+    ``stdout`` and ``stderr`` name a stream the caller silenced instead, such as
+    ``2>/dev/null`` on a cosmetic warning.
     """
     completed = process.run(argv, env=env, check=False)
     if stdout:
-        sys.stdout.write(completed.stdout)
-        sys.stdout.flush()
+        stream.forward_text(sys.stdout, completed.stdout)
     if stderr:
-        sys.stderr.write(completed.stderr)
-        sys.stderr.flush()
+        stream.forward_text(sys.stderr, completed.stderr)
     return completed

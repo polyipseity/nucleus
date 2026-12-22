@@ -8,12 +8,16 @@ import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import override
 
 """Public API of this module."""
-__all__ = ("CommandFailed", "Completed", "executable", "run")
+__all__ = ("CommandFailed", "Completed", "end_tree", "executable", "run")
 
 """How long a timed-out child gets to exit after SIGTERM before SIGKILL."""
 _GRACE_SECONDS = 0.2
+
+"""The Windows tool that ends a process and every process it started."""
+_TASKKILL = "taskkill"
 
 
 @dataclass(frozen=True, slots=True)
@@ -45,10 +49,12 @@ class CommandFailed(Exception):
         """
         super().__init__(self.__str__())
 
+    @override
     def __reduce__(self) -> tuple[type[CommandFailed], tuple[Completed]]:
         """Reconstruct from ``completed``, since ``args`` holds only the message."""
         return (type(self), (self.completed,))
 
+    @override
     def __str__(self) -> str:
         """Name the executed program and its exit status."""
         argv0 = self.completed.argv[0]
@@ -81,16 +87,12 @@ def run(
     non-zero exit raises :class:`CommandFailed` when ``check`` is true, and a
     timeout raises :class:`TimeoutError` naming ``argv``. An empty ``argv``
     raises :class:`ValueError` before any child is spawned. ``new_session``
-    starts the child as the leader of its own process group, so a timeout ends
-    every process it started rather than the direct child alone. ``input``
-    reaches the child on stdin, which a pipe-feeding child such as ``tee`` needs.
+    keeps the child and everything it starts separable, so a timeout ends all
+    of them rather than the direct child alone. ``input`` reaches the child on
+    stdin, which a pipe-feeding child such as ``tee`` needs.
     """
     if not argv:
         raise ValueError("argv must not be empty")
-    if new_session and sys.platform == "win32":
-        # WHY: a Windows child cannot be a process-group leader, and the group
-        # kill below needs one. The check runner that sets this option is POSIX.
-        raise ValueError("new_session needs a POSIX process group")
     command = tuple(argv)
     process: subprocess.Popen[bytes] = subprocess.Popen(
         command,
@@ -120,28 +122,52 @@ def run(
     return completed
 
 
-def _stop(process: subprocess.Popen[bytes], *, group: bool) -> None:
-    """End a timed-out child, and with ``group`` every process it started.
+def end_tree(
+    child: subprocess.Popen[str] | subprocess.Popen[bytes], *, grace: float
+) -> None:
+    """End ``child`` and every process it started, waiting ``grace`` after TERM.
 
-    WHY the graceful step: the shell runner sends TERM and then KILL after the
-    same short grace (``nucleus.core.steps``), so a step that traps
-    TERM gets the same chance to clean up. WHY the group: a stalled ``nix`` or
-    ``pwsh`` grandchild holds the captured pipes open and outlives the direct
-    child, so killing only that child leaves the run waiting on it.
+    WHY the whole tree: a stalled ``nix`` or ``pwsh`` grandchild holds the
+    captured pipes open and outlives the direct child, so ending only that
+    child leaves the run waiting on it. WHY the Windows arm: ``subprocess``
+    ignores ``start_new_session`` there, so no process group exists to signal,
+    and ``taskkill /T`` walks the parent chain instead; it forces the end, so
+    there is no graceful step to wait for. WHY silent: the child has already
+    outlived its deadline, so a signal that cannot be delivered must not
+    replace the timeout verdict the caller reports.
     """
-    if not group:
-        process.kill()
-        process.communicate()
+    if sys.platform == "win32":
+        subprocess.run(
+            (_TASKKILL, "/T", "/F", "/PID", str(child.pid)),
+            capture_output=True,
+            check=False,
+        )
         return
-    _signal_group(process, signal.SIGTERM)
-    time.sleep(_GRACE_SECONDS)
+    _signal_group(child, signal.SIGTERM)
+    time.sleep(grace)
     # WHY the lookup: `signal` omits SIGKILL on Windows, where this path never
     # runs, so the member is resolved by name on POSIX only.
-    _signal_group(process, signal.Signals["SIGKILL"])
-    process.communicate()
+    _signal_group(child, signal.Signals["SIGKILL"])
 
 
-def _signal_group(process: subprocess.Popen[bytes], number: int) -> None:
+def _stop(child: subprocess.Popen[bytes], *, group: bool) -> None:
+    """End a timed-out child, and with ``group`` every process it started.
+
+    WHY the graceful step: the step runner sends TERM and then KILL after the
+    same short grace (``nucleus.core.steps``), so a step that traps
+    TERM gets the same chance to clean up.
+    """
+    if not group:
+        child.kill()
+        child.communicate()
+        return
+    end_tree(child, grace=_GRACE_SECONDS)
+    child.communicate()
+
+
+def _signal_group(
+    child: subprocess.Popen[str] | subprocess.Popen[bytes], number: int
+) -> None:
     """Signal the child's process group, reaping an exited leader first.
 
     WHY the poll: ``start_new_session`` makes the child the leader of its group,
@@ -153,10 +179,10 @@ def _signal_group(process: subprocess.Popen[bytes], number: int) -> None:
     the step runner suppresses the same failures downstream.
     """
     for _ in range(2):
-        process.poll()
+        child.poll()
         try:
             # WHY the negative pid: it is the portable spelling of `killpg`.
-            os.kill(-process.pid, number)
+            os.kill(-child.pid, number)
         except ProcessLookupError:
             return
         except PermissionError:

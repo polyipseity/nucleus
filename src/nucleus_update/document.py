@@ -1,9 +1,8 @@
 """Typed views over the mutable lockfile document the updaters rewrite.
 
-The shell kept the lockfile as jq's text and rewrote one key at a time. This
-module keeps the same single in-memory document and exposes the narrow views a
-pin lookup needs, so no updater writes the file and the whole update reaches
-disk in one atomic step.
+The whole update keeps one in-memory JSON object and exposes the narrow views a
+pin lookup needs, so no updater writes the file and the update reaches disk in
+one atomic step.
 """
 
 import json
@@ -63,7 +62,7 @@ def deep(document: Object, *names: str) -> Object | None:
 
 
 def as_text(value: JSON) -> str:
-    """Render ``value`` the way ``jq -r`` printed it, and ``""`` for null."""
+    """Render ``value`` as text: raw text for a string, ``""`` for null."""
     match value:
         case None:
             return ""

@@ -1,9 +1,7 @@
-"""The F1 lines ``nucleus config`` writes, with the label the shell derived.
+"""The F1 lines ``nucleus config`` writes under its command label.
 
-``nucleus utils output error`` produced one line, and ``set -e`` turned its
-status into the script's exit status, so every failing path abandoned the run at
-the first line. The grammar and the colour rules live in
-:mod:`nucleus.core.output`; this module only fixes the command label.
+The grammar and the colour rules live in :mod:`nucleus.core.output`; this module
+fixes the command label and the error type with the status the command exits.
 """
 
 import sys
@@ -14,15 +12,15 @@ from nucleus.core.output import Level
 """Public API of this module."""
 __all__ = ("ConfigError", "error_line")
 
-"""The label every line carries; the shell derived it from ``config.sh``."""
+"""The label every line carries; it is the command name."""
 _PROGRAM = "config"
 
 
 class ConfigError(Exception):
     """A condition the command reports as one F1 error and then abandons.
 
-    ``code`` carries the status the shell produced; ``reported`` marks a line
-    that is already written, so the exit-code boundary does not repeat it.
+    ``code`` carries the status the command exits with; ``reported`` marks a
+    line that is already written, so the exit-code boundary does not repeat it.
     """
 
     def __init__(self, message: str, code: int = 1, *, reported: bool = False) -> None:

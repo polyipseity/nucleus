@@ -103,16 +103,16 @@ def process_asciinema_to_timeline(input_path, output_path, debounce_sec=0.2):
     """Replay an asciicast through pyte and capture screen states."""
     events = []
     cols, rows = 80, 24
-    with open(input_path, 'r', encoding='utf-8', errors='replace') as f:
+    with open(input_path, "r", encoding="utf-8", errors="replace") as f:
         for line in f:
             line = line.strip()
             if not line:
                 continue
-            if line.startswith('{'):
+            if line.startswith("{"):
                 try:
                     header = json.loads(line)
-                    cols = header.get('width', 80)
-                    rows = header.get('height', 24)
+                    cols = header.get("width", 80)
+                    rows = header.get("height", 24)
                 except json.JSONDecodeError:
                     pass
                 continue
@@ -120,7 +120,7 @@ def process_asciinema_to_timeline(input_path, output_path, debounce_sec=0.2):
                 event = json.loads(line)
             except json.JSONDecodeError:
                 continue
-            if isinstance(event, list) and len(event) >= 3 and event[1] == 'o':
+            if isinstance(event, list) and len(event) >= 3 and event[1] == "o":
                 events.append((float(event[0]), event[2]))
 
     screen = pyte.Screen(cols, rows)
@@ -132,25 +132,26 @@ def process_asciinema_to_timeline(input_path, output_path, debounce_sec=0.2):
     for timestamp, data in events:
         stream.feed(data)
         if timestamp - last_time >= debounce_sec:
-            snapshot = '\n'.join(screen.display).rstrip()
+            snapshot = "\n".join(screen.display).rstrip()
             if snapshot and snapshot != last_saved:
                 timeline.append({"timestamp": f"{timestamp:.3f}", "content": snapshot})
                 last_saved = snapshot
             last_time = timestamp
 
-    with open(output_path, 'w', encoding='utf-8') as out:
+    with open(output_path, "w", encoding="utf-8") as out:
         out.write("# Reconstructed terminal timeline\n\n")
         for frame in timeline:
             out.write(f"### Timestamp {frame['timestamp']}s\n")
             out.write(f"```text\n{frame['content']}\n```\n\n")
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     import sys
+
     if len(sys.argv) < 2:
         print(f"Usage: python {sys.argv[0]} <input.cast> [output.md] [debounce_sec]")
         sys.exit(1)
-    output = sys.argv[2] if len(sys.argv) > 2 else 'ai_ready_timeline.md'
+    output = sys.argv[2] if len(sys.argv) > 2 else "ai_ready_timeline.md"
     debounce = float(sys.argv[3]) if len(sys.argv) > 3 else 0.2
     process_asciinema_to_timeline(sys.argv[1], output, debounce)
 ```

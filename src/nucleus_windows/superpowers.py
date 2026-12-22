@@ -1,8 +1,8 @@
 """The pinned superpowers plugin checkout and the two links onto it.
 
-The original ``Sync-SuperpowersPlugin.ps1`` read ``cursor.superpowers`` from the
-lockfile, converged a detached checkout at the pinned revision, and linked the
-plugin into Pi and opencode so an edit in the checkout reaches both tools.
+This module reads ``cursor.superpowers`` from the lockfile, converges a detached
+checkout at the pinned revision, and links the plugin into Pi and opencode so
+an edit in the checkout reaches both tools.
 
 The revision is never guessed: a checkout that does not land on the pinned
 revision is a hard error, because the lockfile is what makes the plugin's
@@ -118,9 +118,9 @@ def converge(
     """
     applied = _default_effects() if effects is None else effects
     pin = _pin(repo_root)
-    checkout = _windows_path(managed_paths.user_root(_environ(environ))).joinpath(
-        *_CHECKOUT
-    )
+    checkout = managed_paths.host_path(
+        managed_paths.user_root(_environ(environ))
+    ).joinpath(*_CHECKOUT)
     pi_link = _home(environ) / Path(*_LINKS[0][0])
     opencode_link = _home(environ) / Path(*_LINKS[1][0])
 
@@ -155,16 +155,6 @@ def _default_effects() -> _Effects:
     )
 
 
-def _windows_path(value: str) -> Path:
-    """Return ``value`` as a path, splitting the separators Windows left in it.
-
-    WHY: the USER root answers a Windows-style string, and ``Path`` on a POSIX
-    host keeps every backslash as part of one component name, so the split has
-    to happen here rather than in the caller.
-    """
-    return Path(*value.split("\\"))
-
-
 def _environ(environ: Mapping[str, str] | None) -> Mapping[str, str]:
     """Return ``environ``, defaulting to this process's environment."""
     return os.environ if environ is None else environ
@@ -173,7 +163,7 @@ def _environ(environ: Mapping[str, str] | None) -> Mapping[str, str]:
 def _home(environ: Mapping[str, str] | None) -> Path:
     """Return the profile directory the two link paths hang below."""
     profile = _environ(environ).get("HOME") or _environ(environ).get("USERPROFILE")
-    if not profile:
+    if not bool(profile):
         raise SuperpowersError(
             "neither HOME nor USERPROFILE names the profile directory"
         )

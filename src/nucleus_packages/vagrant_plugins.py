@@ -30,13 +30,13 @@ _VERSION_NOISE = str.maketrans("", "", "(),")
 def run(argv: Sequence[str]) -> int:
     """Write the managed provider registry and verify every provider loads.
 
-    Positional contract, unchanged from the shell: ``<vagrant> <jq> <gawk> <tr>
-    <VAGRANT_HOME> <registry-json>``, where the registry is Vagrant's own
-    ``plugins.json`` shape: ``{"version": "1", "installed": {"<plugin>": {...}}}``.
+    Positional contract: ``<vagrant> <jq> <gawk> <tr> <VAGRANT_HOME>
+    <registry-json>``, where the registry is Vagrant's own ``plugins.json``
+    shape: ``{"version": "1", "installed": {"<plugin>": {...}}}``.
 
     WHY ``gawk`` and ``tr`` stay in the argument list though the listing is parsed
-    here: activation runs with no awk or tr on PATH, so the shell took both as
-    store paths, and Nix still passes them positionally.
+    here: activation runs with no awk or tr on PATH, so Nix passes both as store
+    paths positionally.
 
     The gems themselves arrive from the Nix store through the wrapper's
     ``GEM_PATH``, so nothing is fetched. A provider Vagrant cannot resolve is

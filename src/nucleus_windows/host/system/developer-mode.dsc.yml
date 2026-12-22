@@ -1,0 +1,14 @@
+---
+# WinGet DSC v3 - developer mode toggle
+$schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
+resources:
+  - name: enableDeveloperModeSourceHttpsLearn
+    type: Microsoft.Windows/WindowsPowerShell
+    metadata:
+      description: Enable Developer Mode (source https://learn.microsoft.com/windows/apps/get-started/enable-your-device-for-development)
+    properties:
+      resources:
+        - name: enableDeveloperModeSourceHttpsLearnResource
+          type: Microsoft.Windows.Settings/DeveloperMode
+          properties:
+            Enabled: true

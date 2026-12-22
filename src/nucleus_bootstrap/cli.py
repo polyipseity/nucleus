@@ -1,8 +1,7 @@
 """The ``nucleus bootstrap`` entry point: flags, the elevation guard, and dispatch.
 
-The shell entry point owned all of this. The platform flows live beside it and
-this module keeps the ordering, the usage text, and the exit status, which are
-the three things an operator and CI observe.
+The platform flows live beside this entry point, which keeps the ordering, the
+usage text, and the exit status that an operator and CI observe.
 """
 
 import ctypes
@@ -21,8 +20,8 @@ from nucleus_bootstrap.options import Options
 """Public API of this module."""
 __all__ = ("main",)
 
-"""The usage text, byte-identical to the text the shell entry point printed."""
-_USAGE = """usage: bootstrap.sh [-h|--help] [--apply|--no-apply] [--ai-sync|--no-ai-sync] [--replica-sync|--no-replica-sync] [--with-check-deps] [--force-admin] [--target-user=<name>] [-- <apply-args>...]
+"""The usage text this command prints."""
+_USAGE = """usage: nucleus bootstrap [-h|--help] [--apply|--no-apply] [--ai-sync|--no-ai-sync] [--replica-sync|--no-replica-sync] [--with-check-deps] [--force-admin] [--target-user=<name>] [-- <apply-args>...]
   Installs Nix (if absent) and the Nix-managed bootstrap dependencies. By default installs dependencies only. Pass --with-check-deps to add the check-only dependencies, or --apply to also run the apply flow.
 """
 
@@ -43,13 +42,18 @@ _ALIASES = {
 def main(invocation: Invocation) -> int:
     """Run ``nucleus bootstrap`` and return its exit code, never raising for a caller mistake."""
     try:
-        _refuse_elevated(invocation.args)
         options = _parse(invocation.args)
+        # WHY help first: an operator reads the usage before deciding whether to
+        # run the flow, so an elevated shell must not make it unreachable.
         if options.help:
             sys.stdout.write(_USAGE)
             return 0
+        _refuse_elevated(invocation.args)
         root = _repository_root()
-        pinned = versions.load(root / "scripts" / "bootstrap.env")
+        pinned = versions.load(
+            root / "scripts",
+            "windows" if current_host() == Host.WINDOWS else "posix",
+        )
         if current_host() == Host.WINDOWS:
             return windows.run(root, options, pinned)
         return posix.run(root, options, pinned)
@@ -63,9 +67,8 @@ def _refuse_elevated(arguments: Sequence[str]) -> None:
     """Refuse an already-elevated caller unless ``--force-admin`` names otherwise.
 
     WHY: elevation is managed internally when a step needs it, so an elevated
-    caller hides whether that step actually needed it. The shell read only an
-    exported ``force_admin`` variable here, which made its own ``--force-admin``
-    flag unreachable; the flag now works as its help says.
+    caller hides whether that step actually needed it. ``--force-admin``
+    overrides the guard.
     """
     if _forced_admin(arguments):
         return
@@ -93,12 +96,12 @@ def _forced_admin(arguments: Sequence[str]) -> bool:
 
 def _windows_admin() -> bool:
     """Return whether the Windows token is elevated."""
-    windll = getattr(ctypes, "windll")
+    windll = ctypes.windll  # ty: ignore[possibly-missing-attribute] - Windows-only ctypes attribute
     return bool(windll.shell32.IsUserAnAdmin())
 
 
 def _repository_root() -> Path:
-    """Return the live checkout, reporting the shell's own failure line."""
+    """Return the live checkout, reporting a failure line."""
     try:
         return repo.repository_root()
     except repo.RepositoryError as error:

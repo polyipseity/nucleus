@@ -1,16 +1,15 @@
 """Step 10: generated completions, their inventories, and their help agree.
 
-The generated zsh files come from ``nucleus_check.completions.generate``,
+The generated zsh file comes from ``nucleus_check.completions.generate``,
 which owns the spec rendering, so the step runs it in check mode instead of
 growing a second generator that would have to match the first byte for byte. The
-help/spec comparison is Python: it runs each app's ``--help`` and reflects a
-PowerShell twin's declared parameters, so a flag that source text merely
+help/spec comparison is Python: it runs each app's ``--help`` and reflects each
+PowerShell script's declared parameters, so a flag that source text merely
 mentions is not counted as bindable.
 
 The ``nucleus-apps.json`` freshness build is shared with step 03 through
-``nucleus-apps-manifest.result`` in the run's wave directory. The shell needed a
-lock beside it because its steps ran as parallel children; the Python runner
-starts one step at a time, so only the result file remains.
+``nucleus-apps-manifest.result`` in the run's wave directory. The Python runner
+starts one step at a time, so only the result file is needed.
 """
 
 import re
@@ -24,7 +23,9 @@ from pathlib import Path
 from typing import cast
 
 from nucleus.core import fs, jsonio, process
+from nucleus.core.command import command_argv
 from nucleus.core.jsonio import JSON
+from nucleus.core.platform_ import Host, current_host
 from nucleus.core.process import Completed
 from nucleus_check import report
 from nucleus_check.completions import generate
@@ -33,23 +34,23 @@ from nucleus_check.registration import StepContext
 """Public API of this module."""
 __all__ = ("run",)
 
-"""The canonical nucleus-* command manifest."""
-_MANIFEST = Path("src/modules/completions/nucleus-apps.json")
+"""The canonical nucleus app binary manifest."""
+_MANIFEST = Path("src/nucleus_check/completions/nucleus-apps.json")
 
 """The CLI spec that owns every flag the completions render."""
-_SPEC = Path("src/modules/completions/nucleus-cli-spec.json")
+_SPEC = Path("src/nucleus_check/completions/nucleus-cli-spec.json")
 
-"""The directory holding the generated per-command zsh files."""
-_ZSH_DIR = Path("src/modules/completions/zsh")
+"""The directory holding the generated zsh completion file."""
+_ZSH_DIR = Path("src/nucleus_check/completions/zsh")
 
-"""The generator that writes, and with ``--check`` verifies, the zsh files."""
+"""The single generated zsh completion file's name."""
+_ZSH_FILE = "_nucleus"
+
+"""The generator that writes, and with ``--check`` verifies, the zsh file."""
 _GENERATOR = "nucleus_check.completions.generate"
 
 """The PowerShell profile carrying the generated flag inventory and completers."""
-_PROFILE = Path("src/scripts/shell/profile.ps1.in")
-
-"""The second directory ``scripts`` may live under."""
-_SERVICES_DIR = Path("src/scripts/services")
+_PROFILE = Path("src/nucleus_utils/shell/profile.ps1.in")
 
 """The shared build-and-compare result step 03 also writes."""
 _MANIFEST_RESULT = "nucleus-apps-manifest.result"
@@ -59,6 +60,9 @@ _BLANK = r"[^\S\n]*"
 
 """The longest prefix a provider command is extracted from."""
 _CALL_PROGRAM = re.compile(r"_call_program '[^']*' ")
+
+"""The shell syntax a provider line may not hide beyond a plain ``|`` pipeline."""
+_SHELL_SYNTAX = re.compile(r"[&;<>()`$]")
 
 """The generator's own line for a check run whose output differs."""
 # ref: nucleus_check.completions.generate --check prints this line, and
@@ -74,7 +78,7 @@ def run(context: StepContext, paths: tuple[str, ...]) -> int:
     """Check the generated completions and every inventory they feed.
 
     The step declares ``Mode.FULL``, so the runner never starts it in a scoped
-    run: the inventories span the whole command manifest, and ``paths`` is never
+    run: the inventories span the CLI spec command set, and ``paths`` is never
     consulted.
     """
     commands = _commands(context)
@@ -82,7 +86,7 @@ def run(context: StepContext, paths: tuple[str, ...]) -> int:
         return 1
     if not _manifest_matches(context):
         return 1
-    if not _generated_matches(context, commands):
+    if not _generated_matches(context):
         return 1
     if not _inventories(context, commands):
         return 1
@@ -97,28 +101,32 @@ def run(context: StepContext, paths: tuple[str, ...]) -> int:
 
 
 def _commands(context: StepContext) -> tuple[str, ...] | None:
-    """Return the manifest's command names, or ``None`` after reporting why not."""
-    manifest = context.repo_root / _MANIFEST
-    if not manifest.is_file():
-        report.print_step_error(
-            context, f"nucleus command manifest not found: {manifest}"
-        )
+    """Return the CLI spec's command names, or ``None`` after reporting why not."""
+    spec = context.repo_root / _SPEC
+    if not spec.is_file():
+        report.print_step_error(context, f"nucleus CLI spec not found: {spec}")
         return None
     try:
-        document = jsonio.read(manifest)
+        document = jsonio.read(spec)
     except (OSError, ValueError) as error:
         report.print_step_error(context, str(error))
         return None
     body = _object(document)
     if body is None:
-        report.print_step_error(context, f"{_MANIFEST}: not a JSON object")
+        report.print_step_error(context, f"{_SPEC}: not a JSON object")
         return None
-    commands = tuple(
-        item for item in _array(body.get("commands")) if isinstance(item, str) and item
-    )
+    names: list[str] = []
+    for entry in _array(body.get("apps")):
+        app = _object(entry)
+        if app is None:
+            continue
+        name = app.get("name")
+        if isinstance(name, str) and name:
+            names.append(name)
+    commands = tuple(names)
     if not commands:
         report.print_step_error(
-            context, f"nucleus command manifest contains no commands: {manifest}"
+            context, f"nucleus CLI spec contains no commands: {spec}"
         )
         return None
     return commands
@@ -142,7 +150,7 @@ def _manifest_matches(context: StepContext) -> bool:
     elif status == "stale":
         report.print_step_error(
             context,
-            "src/modules/completions/nucleus-apps.json is stale — regenerate it "
+            "src/nucleus_check/completions/nucleus-apps.json is stale — regenerate it "
             "from ./src#nucleus-apps",
         )
         return False
@@ -181,9 +189,8 @@ def _manifest_status(context: StepContext) -> tuple[str, str]:
     if shutil.which("nix") is None:
         return "not_applicable", "skipped"
     manifest = context.repo_root / _MANIFEST
-    # WHY a bare nix call: `run_nix` wrapped the shell step's build for parallel
-    # step children and for its eval-cache repair; this runner starts one step
-    # at a time, and a build that still hits that nix defect fails here loudly.
+    # WHY a bare nix call: this runner starts one step at a time, and a build
+    # that hits the known eval-cache defect fails here loudly.
     completed = process.run(
         (
             "nix",
@@ -212,7 +219,7 @@ def _manifest_status(context: StepContext) -> tuple[str, str]:
 def _same_bytes(built: Path, manifest: Path) -> bool:
     """Return whether two files hold the same bytes.
 
-    A path that cannot be read is a mismatch, which is what ``cmp -s`` reported.
+    A path that cannot be read is a mismatch.
     """
     try:
         return built.read_bytes() == manifest.read_bytes()
@@ -250,28 +257,28 @@ def _write_manifest_result(
         )
 
 
-def _generated_matches(context: StepContext, commands: tuple[str, ...]) -> bool:
+def _generated_matches(context: StepContext) -> bool:
     """Report a missing generated file, then run the generator in check mode.
 
     WHY presence first: the generator reports a file it did not find as one more
     diff, so a missing file would otherwise read as stale output.
     """
-    zsh_dir = context.repo_root / _ZSH_DIR
-    for command in commands:
-        if not (zsh_dir / f"_nucleus-{command}").is_file():
-            report.print_step_error(
-                context,
-                "missing zsh completion file "
-                f"src/modules/completions/zsh/_nucleus-{command}",
-            )
-            return False
+    zsh_file = context.repo_root / _ZSH_DIR / _ZSH_FILE
+    if not zsh_file.is_file():
+        report.print_step_error(
+            context,
+            f"missing zsh completion file src/nucleus_check/completions/zsh/{_ZSH_FILE}",
+        )
+        return False
     started = time.monotonic()
     completed = process.run(
         (
             sys.executable,
             "-c",
-            "import sys; sys.path.insert(0, sys.argv[1]); "
-            f"from {_GENERATOR} import main; raise SystemExit(main(sys.argv[2:]))",
+            (
+                "import sys; sys.path.insert(0, sys.argv[1]); "
+                f"from {_GENERATOR} import main; raise SystemExit(main(sys.argv[2:]))"
+            ),
             str(context.repo_root / "src"),
             "--check",
         ),
@@ -316,11 +323,11 @@ def _first_line(text: str) -> str:
     return ""
 
 
-def _inventories(context: StepContext, windows: tuple[str, ...]) -> bool:
-    """Check every PowerShell completer and the flag inventory it references.
+def _inventories(context: StepContext, commands: tuple[str, ...]) -> bool:
+    """Check the single PowerShell completer and every spec command's flag inventory.
 
-    The generated zsh files themselves are the generator's question; this phase
-    reads only the profile they feed.
+    The generated zsh file itself is the generator's question; this phase reads
+    only the profile it feeds.
     """
     started = time.monotonic()
     try:
@@ -328,20 +335,18 @@ def _inventories(context: StepContext, windows: tuple[str, ...]) -> bool:
     except OSError as error:
         report.print_step_error(context, str(error))
         return False
-    for command in windows:
-        # Anchored at the line start: the command name alone also matches a
-        # comment or a longer command (nucleus-svc inside nucleus-service-watchdog).
-        completer = (
-            rf"^Register-ArgumentCompleter -CommandName "
-            rf"nucleus-{re.escape(command)}(?=\s|$)"
+    # Anchored at the line start: a comment or a longer command name is not
+    # the single completer registration.
+    completer = r"^Register-ArgumentCompleter -CommandName nucleus(?=\s|$)"
+    count = len(re.findall(completer, profile, re.MULTILINE))
+    if count != 1:
+        report.print_step_error(
+            context,
+            "expected exactly one pwsh completer entry for nucleus in "
+            f"src/nucleus_utils/shell/profile.ps1.in, found {count}",
         )
-        if re.search(completer, profile, re.MULTILINE) is None:
-            report.print_step_error(
-                context,
-                f"missing pwsh completer entry for nucleus-{command} in "
-                "src/scripts/shell/profile.ps1.in",
-            )
-            return False
+        return False
+    for command in commands:
         pascal = generate.pascal_case(command)
         # WHY require the DEFINITION: the completer body names the same
         # variable, so a match anywhere in the file went green with nothing
@@ -351,7 +356,7 @@ def _inventories(context: StepContext, windows: tuple[str, ...]) -> bool:
             report.print_step_error(
                 context,
                 f"missing pwsh flag inventory $nucleus{pascal}Flags for "
-                f"nucleus-{command} in src/scripts/shell/profile.ps1.in",
+                f"nucleus {command} in src/nucleus_utils/shell/profile.ps1.in",
             )
             return False
     # Every referenced flag inventory must be defined: the generated region is
@@ -375,27 +380,61 @@ def _inventories(context: StepContext, windows: tuple[str, ...]) -> bool:
     return True
 
 
-def _introspection(context: StepContext, commands: tuple[str, ...]) -> bool:
-    """Check that every ``--list-*`` a zsh file wires exists in the app's ``--help``."""
-    started = time.monotonic()
-    zsh_dir = context.repo_root / _ZSH_DIR
-    for command in commands:
-        try:
-            text = fs.read_text(zsh_dir / f"_nucleus-{command}")
-        except OSError as error:
-            report.print_step_error(context, str(error))
-            return False
-        if "_call_program" not in text:
+def _command_body(text: str, command: str) -> str | None:
+    """Return one embedded command function's body, or ``None`` when it is absent.
+
+    The generator emits each command as ``_nucleus_<command>() { ... }`` at column
+    zero, so the body ends at the closing brace the generator places there.
+    """
+    header = f"_nucleus_{command}() {{"
+    body: list[str] = []
+    inside = False
+    closed = False
+    for line in text.splitlines():
+        if not inside:
+            if line == header:
+                inside = True
             continue
-        # WHY the entry point decides the help source: a command still reached
-        # through scripts/<command>.sh answers from that shim, and a command
-        # whose shim was retired answers from the Python entry point, which is
-        # the only implementation left.
-        shim = context.repo_root / "scripts" / f"{command}.sh"
+        if line == "}":
+            closed = True
+            break
+        body.append(line)
+    return "\n".join(body) if inside and closed else None
+
+
+def _introspection(context: StepContext, commands: tuple[str, ...]) -> bool:
+    """Check that every ``--list-*`` a zsh command body wires exists in ``--help``."""
+    started = time.monotonic()
+    zsh_path = context.repo_root / _ZSH_DIR / _ZSH_FILE
+    try:
+        text = fs.read_text(zsh_path)
+    except OSError as error:
+        report.print_step_error(context, str(error))
+        return False
+    for command in commands:
+        body = _command_body(text, command)
+        if body is None:
+            report.print_step_error(
+                context,
+                f"completion file lacks a function for nucleus {command}: {zsh_path}",
+            )
+            return False
+        if "_call_program" not in body:
+            continue
+        # WHY the entry point decides the help source: a command reached
+        # through scripts/<command>.sh answers from that shim on a host that can
+        # run it, and a command with no shim answers from the Python entry point,
+        # its only implementation.
+        # WHY command_argv rather than ``-m nucleus``: a store bundle carries its
+        # packages in ``$out/src`` and puts that path on ``sys.path`` inside its
+        # own body, so a bare ``-m nucleus`` child cannot import the command
+        # there. Only the checkout-installed environment resolves it, which is
+        # why this probe passed locally and failed in CI.
+        shim = _posix_shim(context, command)
         help_argv = (
             ("bash", str(shim), "--help")
-            if shim.is_file()
-            else (sys.executable, "-m", "nucleus", command, "--help")
+            if shim is not None
+            else command_argv(context.repo_root / "src", command, "--help")
         )
         completed = process.run(
             help_argv,
@@ -405,19 +444,22 @@ def _introspection(context: StepContext, commands: tuple[str, ...]) -> bool:
             check=False,
             new_session=True,
         )
-        # WHY stderr stays unread: help output is stdout-only per the
-        # output-format contract, and the exit status is the failure signal.
+        # WHY flags come from stdout alone: help output is stdout-only per the
+        # output-format contract, so stderr carries no flag. It does carry the
+        # reason a probe failed, which the exit status alone cannot name.
         if not completed.ok:
+            detail = _first_line(completed.stderr)
+            message = f"nucleus {command}: --help failed during introspection"
             report.print_step_error(
-                context, f"nucleus-{command}: --help failed during introspection"
+                context, f"{message}: {detail}" if detail else message
             )
             return False
-        flags = sorted(set(re.findall(r"--list-[a-z0-9-]+", text)))
+        flags = sorted(set(re.findall(r"--list-[a-z0-9-]+", body)))
         for flag in flags:
             if flag not in completed.stdout:
                 report.print_step_error(
                     context,
-                    f"nucleus-{command}: completion wires {flag} but --help output "
+                    f"nucleus {command}: completion wires {flag} but --help output "
                     "lacks it",
                 )
                 return False
@@ -426,89 +468,174 @@ def _introspection(context: StepContext, commands: tuple[str, ...]) -> bool:
 
 
 def _providers(context: StepContext, commands: tuple[str, ...]) -> bool:
-    """Check that every dynamic completion provider command exits zero."""
+    """Check that every dynamic completion provider command exits zero.
+
+    Each generated line runs as its own argv pipeline, so the probe asks the
+    same question on every host and reports the child's own reason when it fails.
+    """
     started = time.monotonic()
-    zsh_dir = context.repo_root / _ZSH_DIR
+    zsh_path = context.repo_root / _ZSH_DIR / _ZSH_FILE
+    try:
+        text = fs.read_text(zsh_path)
+    except OSError as error:
+        report.print_step_error(context, str(error))
+        return False
     for command in commands:
-        try:
-            text = fs.read_text(zsh_dir / f"_nucleus-{command}")
-        except OSError as error:
-            report.print_step_error(context, str(error))
+        body = _command_body(text, command)
+        if body is None:
+            report.print_step_error(
+                context,
+                f"completion file lacks a function for nucleus {command}: {zsh_path}",
+            )
             return False
-        for provider in _provider_commands(text):
-            test = _repo_provider(context, provider)
-            if "$words" in test:
-                if "endpoint --list-endpoints" not in test:
+        for provider in _provider_commands(body):
+            line = provider
+            if "$words" in line:
+                if "endpoint --list-endpoints" not in line:
                     # A context-dependent provider with no safe concrete value
                     # to substitute cannot be exercised here.
-                    _skip_provider(context, command, test, "no concrete $words value")
+                    _skip_provider(
+                        context, command, provider, "no concrete $words value"
+                    )
                     continue
                 service = _first_service_with_endpoints(context)
                 if service is None:
                     _skip_provider(
-                        context, command, test, "no service answers --list-endpoints"
+                        context,
+                        command,
+                        provider,
+                        "no service answers --list-endpoints",
                     )
                     continue
-                test = test.replace('"$words[2]"', service).replace(
+                line = line.replace('"$words[2]"', service).replace(
                     "$words[2]", service
                 )
-            # Pipelines must succeed as a whole, and their output is not
-            # user-facing here: the exit status is the signal.
-            completed = process.run(
-                ("bash", "-c", test),
-                cwd=context.repo_root,
-                env=context.environment(),
-                timeout=context.remaining(),
-                check=False,
-                new_session=True,
-            )
-            if not completed.ok:
+            stages = _provider_stages(context, line)
+            if stages is None:
                 report.print_step_error(
                     context,
-                    f"nucleus-{command}: completion provider command exited "
-                    f"non-zero: {test}",
+                    f"nucleus {command}: completion provider command cannot be run "
+                    f"without a shell: {provider}",
                 )
+                return False
+            completed = _run_stages(context, stages)
+            if completed is not None:
+                report.print_step_error(
+                    context,
+                    f"nucleus {command}: completion provider command exited with "
+                    f"status {completed.returncode}: {provider}",
+                )
+                # WHY only stderr: a provider's stdout is the candidate list the
+                # completion offers, so the reason a probe failed is its stderr.
+                report.print_step_output(context, replace(completed, stdout=""))
                 return False
     _say_phase(context, "provider commands", started)
     return True
 
 
-def _skip_provider(context: StepContext, command: str, test: str, why: str) -> None:
+def _provider_stages(
+    context: StepContext, line: str
+) -> tuple[tuple[str, ...], ...] | None:
+    """Return the argv stages ``line`` runs as a pipeline, or ``None``.
+
+    WHY argv rather than a shell: this repository forbids ``bash`` on Windows,
+    and an MSYS shell re-quotes a Windows interpreter path and a multi-line
+    ``-c`` program. A generated provider is a command with arguments, or such a
+    command piped into ``jq``, so each stage runs as its own argv and the probe
+    behaves the same on all three hosts. ``None`` means the line holds shell
+    syntax no argv can express, which the caller reports instead of skipping.
+    """
+    try:
+        tokens = shlex.split(line)
+    except ValueError:
+        # WHY report rather than raise: a line this step cannot read is a defect
+        # in the generated file, and the caller names it in the failure.
+        return None
+    stages: list[tuple[str, ...]] = []
+    stage: list[str] = []
+    for token in tokens:
+        if token == "|":
+            if not stage:
+                return None
+            stages.append(tuple(stage))
+            stage = []
+        elif _SHELL_SYNTAX.search(token):
+            return None
+        else:
+            stage.append(token)
+    if not stage:
+        return None
+    stages.append(tuple(stage))
+    # WHY the rewrite comes last: it inlines this module's child driver, whose
+    # parentheses and arguments belong to no shell, so the guard above reads the
+    # line the completion itself runs.
+    return (_repo_provider(context, stages[0]), *stages[1:])
+
+
+def _run_stages(
+    context: StepContext, stages: tuple[tuple[str, ...], ...]
+) -> Completed | None:
+    """Run each argv stage in order, feeding one stage's stdout to the next.
+
+    Returns the stage that exited non-zero, or ``None`` when every stage did.
+    Checking every stage is stricter than a shell pipeline's last-stage status,
+    and the returned stage's own stderr says why it failed.
+    """
+    pending: str | None = None
+    for stage in stages:
+        completed = process.run(
+            stage,
+            cwd=context.repo_root,
+            env=context.environment(),
+            input=pending,
+            timeout=context.remaining(),
+            check=False,
+            new_session=True,
+        )
+        if not completed.ok:
+            return completed
+        pending = completed.stdout
+    return None
+
+
+def _skip_provider(context: StepContext, command: str, provider: str, why: str) -> None:
     """Report a provider the step could not exercise, naming it and the reason.
 
     WHY not a silent skip: an endpoint listing that fails yields no candidate,
     and the phase would otherwise read as a clean check of that provider.
     """
     report.print_step_message(
-        context, f"nucleus-{command}: skipped provider ({why}): {test}"
+        context, f"nucleus {command}: skipped provider ({why}): {provider}"
     )
 
 
-def _repo_provider(context: StepContext, provider: str) -> str:
-    """Return ``provider`` with a leading ``nucleus-*`` run from the checkout.
+def _repo_provider(context: StepContext, argv: tuple[str, ...]) -> tuple[str, ...]:
+    """Return ``argv`` with a leading ``nucleus <command>`` run from the checkout.
 
-    The dev checkout is ahead of any installed binary, and no shell forwarder
-    remains, so the provider runs the checkout's own entry point.
+    The dev checkout is ahead of any installed binary, so the provider runs the
+    checkout's own entry point. The argv is the
+    shared command driver, which names the checkout's ``src``, because a store
+    bundle conveys its packages inside its own body and a ``-m nucleus`` child
+    cannot import them there.
     """
-    fields = provider.split(maxsplit=1)
-    if not fields:
-        return provider
-    binary = fields[0]
-    if not binary.startswith("nucleus-"):
-        return provider
-    invoked = " ".join((shlex.quote(sys.executable), "-m", "nucleus", binary[8:]))
-    return f"{invoked} {fields[1]}".strip() if len(fields) > 1 else invoked
+    if len(argv) < 2 or argv[0] != "nucleus":
+        return argv
+    return (
+        *command_argv(context.repo_root / "src", argv[1]),
+        *argv[2:],
+    )
 
 
 def _first_service_with_endpoints(context: StepContext) -> str | None:
     """Return a service that answers ``--list-endpoints``, or ``None``.
 
-    A listing that fails yields no candidates, which is what the shell's
-    ``|| true`` did; the probe's failure is the selection signal.
+    A listing that fails yields no candidates; the probe's failure is the
+    selection signal. Both run ``nucleus svc`` from this checkout, and the
+    completion provider names the same command.
     """
-    service_script = context.repo_root / "scripts" / "svc.sh"
+    source = context.repo_root / "src"
     listing = process.run(
-        ("bash", str(service_script), "--list-services"),
+        command_argv(source, "svc", "--list-services"),
         cwd=context.repo_root,
         env=context.environment(),
         timeout=context.remaining(),
@@ -521,7 +648,7 @@ def _first_service_with_endpoints(context: StepContext) -> str | None:
         if not name:
             continue
         probe = process.run(
-            ("bash", str(service_script), "endpoint", "--list-endpoints", name),
+            command_argv(source, "svc", "endpoint", "--list-endpoints", name),
             cwd=context.repo_root,
             env=context.environment(),
             timeout=context.remaining(),
@@ -534,7 +661,7 @@ def _first_service_with_endpoints(context: StepContext) -> str | None:
 
 
 def _provider_commands(text: str) -> tuple[str, ...]:
-    """Return the provider commands a generated zsh file wires, deduplicated."""
+    """Return the provider commands a completion body wires, deduplicated."""
     found: set[str] = set()
     for line in text.splitlines():
         matches = list(_CALL_PROGRAM.finditer(line))
@@ -583,17 +710,17 @@ def _drift_errors(context: StepContext, spec: JSON) -> tuple[str, ...]:
 def _app_drift(context: StepContext, name: str, app: Mapping[str, JSON]) -> list[str]:
     """Return the mismatches for one app against its own help source.
 
-    A PowerShell twin is reflected even when the POSIX help exists, because the
-    spec's Windows flags must be bindable parameters there too.
+    PowerShell is reflected even when the POSIX help exists, because the spec's
+    Windows flags must be bindable parameters there too.
     """
     posix = _spec_flags(app, "posix")
     windows = _spec_flags(app, "windows")
     windows_globals: set[str] = set()
     _flag_longs(app.get("globalFlags"), "windows", windows_globals)
-    help_path = _resolve_script(context.repo_root, name, "sh")
+    help_path = _posix_shim(context, name)
     ps1 = _resolve_script(context.repo_root, name, "ps1")
     bash_error: str | None = None
-    if help_path.exists():
+    if help_path is not None:
         completed = process.run(
             ("bash", str(help_path), "--help"),
             cwd=context.repo_root,
@@ -612,35 +739,53 @@ def _app_drift(context: StepContext, name: str, app: Mapping[str, JSON]) -> list
                 f"{name}: spec flag {flag} missing from help"
                 for flag in sorted(posix - found)
             ]
-            if ps1.exists():
+            if ps1 is not None:
                 errors.extend(
                     _reflection_errors(context, name, ps1, windows, windows_globals)
                 )
             return errors
         bash_error = (completed.stdout + "\n" + completed.stderr).strip()
-    if ps1.exists():
+    if ps1 is not None:
         return _reflection_errors(context, name, ps1, windows, windows_globals)
     if bash_error is not None:
         return [f"{name}: --help failed (exit non-zero): {bash_error}"]
-    # WHY the python entry point is the last source: a command whose shim was
-    # retired has no script to read, and its help is the only implementation
-    # left, so asking for the path would report a file nobody promised. A name
-    # with no package either really has no help source, which is its own error.
-    if not (context.repo_root / "src" / f"nucleus_{name.replace('-', '_')}").is_dir():
-        return [f"{name}: help source not found: {help_path}"]
+    # WHY the python entry point is the last source: a command with no shim has
+    # no script to read, and its help is the only implementation, so there is
+    # no path to report. A name with no package either really has no help
+    # source, which is its own error.
+    package = f"src/nucleus_{name.replace('-', '_')}"
+    if not (context.repo_root / package).is_dir():
+        return [
+            (
+                f"{name}: help source not found: no scripts/{name}.sh, "
+                f"scripts/{name}.ps1, or {package}"
+            )
+        ]
     return _python_flag_errors(context, name, posix | windows)
 
 
-def _resolve_script(root: Path, name: str, extension: str) -> Path:
-    """Return the help source for ``name``, preferring where the app lives."""
-    for relative in (
-        Path("scripts") / f"{name}.{extension}",
-        _SERVICES_DIR / f"{name}.{extension}",
-    ):
-        candidate = root / relative
-        if candidate.exists():
-            return candidate
-    return root / "scripts" / f"{name}.{extension}"
+def _posix_shim(context: StepContext, name: str) -> Path | None:
+    """Return ``name``'s POSIX shim when this host can run it, or ``None``.
+
+    WHY the host decides alone: ``scripts/<name>.sh`` is a POSIX entry point,
+    and this repository runs bash on the two POSIX hosts and never on Windows.
+    A ``bash`` found on Windows is the WSL launcher, whose answer to ``--help``
+    is its own "no installed distributions" error rather than the command's, so
+    the shim is no help source there and the Python entry point is.
+    """
+    if current_host() is Host.WINDOWS:
+        return None
+    return _resolve_script(context.repo_root, name, "sh")
+
+
+def _resolve_script(root: Path, name: str, extension: str) -> Path | None:
+    """Return ``name``'s script under ``scripts/``, or ``None`` when it is absent.
+
+    Only a file the tree holds is a help source, so absence is ``None`` rather
+    than a path the caller would report as if it were there.
+    """
+    script = root / "scripts" / f"{name}.{extension}"
+    return script if script.exists() else None
 
 
 def _extract_long_flags(text: str) -> set[str]:
@@ -700,7 +845,7 @@ def _reflection_errors(
     flags: set[str],
     globals_only: set[str] | None = None,
 ) -> list[str]:
-    """Return the spec flags a PowerShell twin does not bind as parameters."""
+    """Return the spec flags a PowerShell script does not bind as parameters."""
     try:
         tokens, count = _declared_tokens(context, ps1)
     except _ReflectionError as error:
@@ -727,7 +872,7 @@ def _reflection_errors(
 def _python_flag_errors(context: StepContext, name: str, flags: set[str]) -> list[str]:
     """Return the spec flags a handover shim's Python command does not accept."""
     completed = process.run(
-        (sys.executable, "-m", "nucleus", name, "--help"),
+        command_argv(context.repo_root / "src", name, "--help"),
         cwd=context.repo_root,
         env=context.environment(),
         timeout=context.remaining(),
@@ -824,7 +969,7 @@ def _say_phase(context: StepContext, label: str, started: float) -> None:
 
 
 def _duration(started: float) -> str:
-    """Return the elapsed seconds in the shell's ``S.mmm s`` shape."""
+    """Return the elapsed seconds in ``S.mmm s`` shape."""
     return f"{time.monotonic() - started:.3f} s"
 
 

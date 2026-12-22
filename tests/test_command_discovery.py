@@ -1,4 +1,4 @@
-"""Tests that all 13 command entry points resolve through importlib.metadata."""
+"""Tests that all 14 command entry points resolve through importlib.metadata."""
 
 from importlib.metadata import entry_points
 
@@ -17,6 +17,7 @@ _EXPECTED = (
     "config",
     "gc",
     "logs",
+    "packages",
     "svc",
     "test",
     "update",
@@ -27,7 +28,7 @@ _EXPECTED = (
 
 @pytest.mark.anyio
 async def test_all_command_entry_points_resolve() -> None:
-    """The installed distribution exposes exactly the 13 expected commands."""
+    """The installed distribution exposes exactly the 14 expected commands."""
     found = tuple(sorted(ep.name for ep in entry_points(group="nucleus.commands")))
     assert found == tuple(sorted(_EXPECTED)), f"discovered {found}"
 

@@ -62,7 +62,7 @@ def run(argv: Sequence[str]) -> int:
     if len(argv) != 4:
         _support.fail(
             _LABEL,
-            "usage: nucleus-macos deploy_automator_workflows "
+            "usage: nucleus apply internal macos deploy_automator_workflows "
             "'<workflows-json>' <set-icon> <defaults> <mdimport>",
         )
     document, set_icon, defaults, mdimport = argv

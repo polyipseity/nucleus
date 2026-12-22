@@ -85,8 +85,8 @@ _NVRAM_CANONICAL = "{id} (nvram).fd"
 def pack(options: Options) -> int:
     """Strip trivially regenerable artifacts so the tree can be copied.
 
-    The shell defaulted to a dry run and performed only with ``--force``, and it
-    refused while any VM was running.
+    A run is a dry run unless ``--force`` is passed, and it refuses while any VM
+    is running.
     """
     resolved = context.build(options)
     running = manifest.running_ids(resolved.host, platform=sys.platform)
@@ -120,7 +120,7 @@ def pack(options: Options) -> int:
     )
     console.say(
         "pack — next: copy the packed tree to the target host, then run "
-        "'nucleus-vm unpack' or 'nucleus-vm setup' there"
+        "'nucleus vm unpack' or 'nucleus vm setup' there"
     )
     if dry_run:
         console.say("pack — dry-run: nothing was removed; pass --force to perform")
@@ -142,7 +142,7 @@ def unpack(options: Options) -> int:
     if not descriptors:
         console.notice(
             f"unpack — no descriptors found in {resolved.vm_dir}; "
-            "run 'nucleus-vm setup' to write them"
+            "run 'nucleus vm setup' to write them"
         )
         return 0
     system = platform.system()
@@ -329,7 +329,7 @@ def _link_android_disks(resolved: context.Context, vm: manifest.Vm, data: Path) 
     if not overlay.is_file():
         console.warn(
             f"unpack — Android system overlay missing: {overlay}; "
-            "run 'nucleus-vm setup' then retry"
+            "run 'nucleus vm setup' then retry"
         )
         return False
     links = (
@@ -377,7 +377,7 @@ def _ensure_data_disk(
 
 
 def _hard_link(source: Path, target: Path) -> bool:
-    """Replace ``target`` with a hard link to ``source``, as ``ln -f`` did."""
+    """Replace ``target`` with a hard link to ``source``."""
     target.unlink(missing_ok=True)
     try:
         os.link(source, target)
@@ -452,7 +452,7 @@ def _open_bundle(bundle: Path) -> bool:
 
 
 def _wait_registered(name: str) -> bool:
-    """Poll until UTM lists ``name``, within the timeout the shell used."""
+    """Poll until UTM lists ``name``, up to the registration timeout."""
     deadline = _REGISTRATION_TIMEOUT
     while deadline > 0:
         if name in _registered_names():
@@ -472,7 +472,7 @@ def _virsh(*arguments: str) -> bool:
 
 
 def _text(document: Mapping[str, jsonio.JSON], key: str) -> str:
-    """Return ``document[key]`` when it is a string, as ``jq -r`` printed it."""
+    """Return ``document[key]`` when it is a string, else the empty string."""
     value = document.get(key)
     return value if isinstance(value, str) else ""
 
@@ -498,7 +498,7 @@ def _directories(root: Path) -> tuple[Path, ...]:
 
 
 def _dot_directories(root: Path) -> tuple[Path, ...]:
-    """Return the sorted dot-prefixed directories of ``root``, as ``.[!.]*`` did."""
+    """Return the sorted dot-prefixed directories of ``root``, skipping ``..`` names."""
     if not root.is_dir():
         return ()
     return tuple(

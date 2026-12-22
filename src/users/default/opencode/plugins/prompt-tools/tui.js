@@ -9,8 +9,8 @@
  *   order behind a text filter and always opens dialog.select (even for a
  *   single candidate); cancel is a silent no-op. Queued prompts are never
  *   consumed/deleted.
- * - copy prefers the shared harness-clipboard command (stdin) with platform
- *   fallback and a visible fallback when none works.
+ * - copy prefers the shared `nucleus utils copy-to-clipboard` command (stdin)
+ *   with platform fallback and a visible fallback when none works.
  * - repeat resubmits as a new user turn and confirms while running.
  * - empty state prints one line and does nothing else.
  */
@@ -523,7 +523,7 @@ function unavailableSourceMessage(mode, command, choice) {
 }
 
 function harnessClipboardCommands() {
-  return [{ command: "nucleus-utils", args: ["copy-to-clipboard"] }];
+  return [{ command: "nucleus", args: ["utils", "copy-to-clipboard"] }];
 }
 
 export function clipboardCommands(platform = process.platform) {

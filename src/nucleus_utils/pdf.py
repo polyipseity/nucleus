@@ -12,7 +12,7 @@ import shutil
 import sys
 from pathlib import Path
 
-from nucleus.core import fs, process
+from nucleus.core import fs, process, stream
 from nucleus_utils import usage
 from nucleus_utils.console import error, say, warn
 
@@ -97,8 +97,8 @@ def run(args: tuple[str, ...]) -> int:
             return 1
         # WHY: Ghostscript's own message is the diagnostic, so it is printed
         # before the restore branch and a failure still explains itself.
-        sys.stdout.write(completed.stdout)
-        sys.stderr.write(completed.stderr)
+        stream.forward_text(sys.stdout, completed.stdout)
+        stream.forward_text(sys.stderr, completed.stderr)
         if completed.returncode != 0:
             os.replace(backup, raw)
             error(f"optimization failed, restored original: {raw}")
@@ -120,7 +120,7 @@ def _mime(raw: str) -> str:
 def _prepare_scratch() -> None:
     """Point ``TMPDIR`` at a writable directory and create it."""
     tmpdir = os.environ.get("TMPDIR")
-    if not tmpdir:
+    if not bool(tmpdir):
         tmpdir = str(Path.home().joinpath(*_CACHE_DIR))
     os.environ["TMPDIR"] = tmpdir
     fs.ensure_dir(Path(tmpdir))

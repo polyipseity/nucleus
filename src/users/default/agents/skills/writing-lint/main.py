@@ -3,8 +3,8 @@
 # requires-python = ">=3.11"
 # dependencies = [
 #   "jsonschema==4.26.0",
-#   # WHY: exact pins only; tests/scripts/writing-lint-tests.sh fails on a
-#   # floating pin or an environment that installs something else.
+#   # WHY: exact pins only; test_writing_lint.py fails on a floating pin or an
+#   # environment that installs something else.
 #   "nltk==3.10.3",
 #   "textstat==0.7.13",
 # ]
@@ -18,7 +18,10 @@ from pathlib import Path
 # instead of depending on the caller's working directory.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from writing_lint.cli import main  # noqa: E402
+from writing_lint.cli import main
+
+"""Public API of this module."""
+__all__ = ()
 
 if __name__ == "__main__":
     raise SystemExit(main())

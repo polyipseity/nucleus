@@ -1,0 +1,214 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "properties": {
+    "$schema": {
+      "$ref": "../nucleus/config/registry-common.schema.json#/definitions/schemaProperty"
+    }
+  },
+  "additionalProperties": {
+    "properties": {
+      "description": {
+        "type": "string"
+      },
+      "displayName": {
+        "type": "string"
+      },
+      "hosts": {
+        "allOf": [
+          {
+            "$ref": "../nucleus/config/registry-common.schema.json#/definitions/hostsParity"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "MacBook": {
+                "$ref": "#/definitions/hostAutostartEntry"
+              },
+              "NixOS": {
+                "$ref": "#/definitions/hostAutostartEntry"
+              },
+              "Windows": {
+                "$ref": "#/definitions/hostAutostartEntry"
+              }
+            }
+          }
+        ]
+      }
+    },
+    "required": [
+      "displayName",
+      "hosts"
+    ],
+    "type": "object"
+  },
+  "definitions": {
+    "autostartKind": {
+      "description": "Our uniform auto-start mechanism per platform. Never the app's native enable path. 'manual' declares an app no script can start automatically; the gap is surfaced via list/verify.",
+      "enum": [
+        "macos-launchagent",
+        "macos-system-extension",
+        "manual",
+        "nixos-xdg-desktop",
+        "windows-run-key",
+        "windows-startup-folder"
+      ],
+      "type": "string"
+    },
+    "hostAutostartEntry": {
+      "allOf": [
+        {
+          "$ref": "../nucleus/config/registry-common.schema.json#/definitions/hostEntryBase"
+        },
+        {
+          "oneOf": [
+            {
+              "$ref": "#/definitions/autostartRuntimeEntry"
+            },
+            {
+              "$ref": "../nucleus/config/registry-common.schema.json#/definitions/omittedEntry"
+            }
+          ]
+        }
+      ],
+      "description": "Host-specific auto-start configuration with platform reference"
+    },
+    "autostartRuntimeEntry": {
+      "description": "Auto-start runtime configuration for one host",
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "macos-launchagent"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "required": [
+              "bundleId"
+            ]
+          }
+        }
+      ],
+      "properties": {
+        "bundleId": {
+          "description": "macOS bundle identifier (e.g. com.if.Amphetamine). Used to locate the app for macos-launchagent manipulation. Required for macos-launchagent because the generated LaunchAgent launches through open -b.",
+          "type": "string"
+        },
+        "autostartEnabled": {
+          "description": "Do we launch this app via our uniform auto-start mechanism. Required unless kind is 'manual', which nothing launches.",
+          "type": "boolean"
+        },
+        "approvalInstructions": {
+          "description": "Manual approval steps shown when a macos-system-extension is not yet approved. Overrides the generic Privacy & Security hint because extension types differ (FSKit file-system extension vs TCC grants). Required for kind 'macos-system-extension' and 'manual'.",
+          "type": "string"
+        },
+        "justification": {
+          "description": "Explanation of platform-specific configuration choices.",
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/definitions/autostartKind"
+        },
+        "statusIcon": {
+          "$ref": "#/definitions/statusIconEntry"
+        },
+        "path": {
+          "description": "Absolute path to the app or executable (e.g. /Applications/Amphetamine.app).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "type": "object"
+    },
+    "statusIconKind": {
+      "description": "How the menu-bar / tray icon visibility is controlled for one host. Platform-owned kinds carry a platform prefix, so a kind that does not belong to its host's platform is a validation error. 'json-file-key' sets one key in the app's own JSON settings file, which is how an app that exposes no preference domain keeps the setting; it is platform-neutral because the file and the key are the whole mechanism. 'manual' declares the desired state in config but the engine does not auto-provision it (no programmatic mechanism exists); the gap is surfaced via list/verify.",
+      "enum": [
+        "json-file-key",
+        "macos-defaults-key",
+        "macos-plist",
+        "manual"
+      ],
+      "type": "string"
+    },
+    "statusIconEntry": {
+      "description": "Menu-bar / tray icon visibility control for one host. Icon visibility is AND semantics: the icon shows only if the app-native show setting equals the desired state AND the OS allows it. We SET the native preference to the desired state; we never disable the native setting (unlike auto-start). Inverted keys (e.g. BetterDisplay hideMenuIcon) are expressed via iconVisibleValue/iconHiddenValue.",
+      "properties": {
+        "domain": {
+          "description": "defaults domain for kind 'macos-defaults-key' (e.g. com.raycast.macos).",
+          "type": "string"
+        },
+        "iconHiddenValue": {
+          "description": "Native value written when iconVisible is false. Typed per valueType.",
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "integer"
+            }
+          ]
+        },
+        "iconVisible": {
+          "description": "Desired menu-bar / tray icon visibility (true = shown).",
+          "type": "boolean"
+        },
+        "iconVisibleValue": {
+          "description": "Native value written when iconVisible is true. Typed per valueType.",
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "integer"
+            }
+          ]
+        },
+        "jsonPath": {
+          "description": "JSON settings file for kind 'json-file-key' (e.g. ~/.config/discord/settings.json). A leading ~ and environment variables such as %APPDATA% are expanded.",
+          "type": "string"
+        },
+        "justification": {
+          "description": "Explanation of platform-specific configuration choices.",
+          "type": "string"
+        },
+        "key": {
+          "description": "defaults key for kind 'macos-defaults-key' (e.g. ShowMenuBarIcon), or the JSON property for kind 'json-file-key'.",
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/definitions/statusIconKind"
+        },
+        "plistPath": {
+          "description": "Absolute plist path for kind 'macos-plist' (e.g. /Library/Objective-See/LuLu/preferences.plist).",
+          "type": "string"
+        },
+        "valueType": {
+          "description": "Native value type for iconVisibleValue/iconHiddenValue.",
+          "enum": [
+            "bool",
+            "string",
+            "int"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "iconVisible",
+        "kind"
+      ],
+      "type": "object"
+    }
+  }
+}

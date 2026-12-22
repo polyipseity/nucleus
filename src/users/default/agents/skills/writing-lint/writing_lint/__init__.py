@@ -8,6 +8,7 @@ from .config import WritingLintError, load_config
 from .metrics import require_corpus
 from .rules import analyze_source
 
+"""Public API of this module."""
 __all__ = (
     "WritingLintError",
     "check_corpus",
@@ -31,7 +32,9 @@ def lint_text(
     bands_path: Path | None = None,
 ) -> dict[str, Any]:
     """Check one string and return its result and findings."""
-    result, findings = analyze_source(text, extension, path, profile, config, bands_path)
+    result, findings = analyze_source(
+        text, extension, path, profile, config, bands_path
+    )
     return {
         "findings": findings,
         "results": [result],

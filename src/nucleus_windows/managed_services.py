@@ -1,10 +1,10 @@
 """Clearing and repairing enable gates for registry-managed Windows services.
 
-This is the Python form of ``Enable-ManagedServiceSet.ps1``. The enable pass runs
-before DSC and sets the registry's enable state without starting anything. The
+The enable pass runs before DSC and sets the registry's enable state without
+starting anything. The
 repair pass runs after DSC and the service ``Sync-*`` steps and acts only on
 targets the enable pass cleared that are still not loaded. Both passes resolve
-instances through :mod:`nucleus_windows.service_instance`, so a prefix-match
+instances through :mod:`nucleus_svc.service_instance`, so a prefix-match
 entry expands into live instances exactly once, here.
 
 Each Windows-only side effect -- the two gate clears, the two loaded-state
@@ -19,9 +19,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import jsonio, process
+from nucleus.core import jsonio, process, services
 from nucleus.core.jsonio import JSON
-from nucleus_windows import service_instance
+from nucleus_svc import entries, service_instance
 
 """Public API of this module."""
 __all__ = (
@@ -32,9 +32,6 @@ __all__ = (
 
 """The host-entry type SCM owns the enable gate for."""
 _NATIVE_TYPE = "windows-native"
-
-"""The host-entry type the task scheduler owns the enable gate for."""
-_SCHEDULED_TASK_TYPE = "windows-schtask"
 
 """The host-entry type whose carrier has no enable gate and no loaded state."""
 _USER_AUTOSTART_TYPE = "windows-user-autostart"
@@ -182,9 +179,10 @@ def _rows(registry_path: Path, host_key: str, caller: str) -> tuple[_Row, ...]:
 
 def _document(registry_path: Path) -> Mapping[str, JSON]:
     """Read the registry document; a document that is not an object filters to nothing."""
-    # WHY: the original enumerated `$RegistryRaw.Keys`, and PowerShell enumerates
-    # `$null` zero times, so a non-object registry produced no entries at all.
-    return _object(jsonio.read(registry_path)) or {}
+    # WHY: only an object carries entries, so any other document produces no
+    # entries at all.
+    document = _object(jsonio.read(registry_path))
+    return document if document is not None else dict[str, JSON]()
 
 
 def _host_service_entries(
@@ -213,7 +211,7 @@ def _host_service_entries(
             continue
 
         # WHY: an absent display name falls back to the registry key, while one
-        # present but null keeps the empty string `[string]$null` produced.
+        # present but null keeps the empty string.
         entries[key] = _Entry(
             display_name=(
                 _text(entry.get("displayName")) if "displayName" in entry else key
@@ -237,7 +235,7 @@ def _service_rows(registry: Mapping[str, _Entry]) -> tuple[_Row, ...]:
         host_entry = entry.host_entry
         if bool(host_entry.get("prefixMatch")):
             for instance in service_instance.prefix_instance_list(host_entry):
-                suffix = service_instance.instance_suffix(host_entry, instance)
+                suffix = services.instance_suffix(host_entry, instance)
                 rows.append(
                     _Row(
                         display_name=f"{entry.display_name} ({suffix})",
@@ -264,7 +262,7 @@ def _clear_gate(row: _Row) -> None:
     if svc_type == _NATIVE_TYPE:
         _set_startup_automatic(_text(row.host_entry.get("service")))
         return
-    if svc_type == _SCHEDULED_TASK_TYPE:
+    if svc_type == entries.SCHEDULED_TASK_TYPE:
         path, name = _split_target(_text(row.host_entry.get("taskPath")))
         _enable_scheduled_task(path, name)
         return
@@ -297,10 +295,10 @@ def _repair_row(row: _Row, target: str) -> None:
             )
         _set_service(name, binary_path, row.display_name)
         return
-    if svc_type == _SCHEDULED_TASK_TYPE:
+    if svc_type == entries.SCHEDULED_TASK_TYPE:
         path, name = _split_target(_text(host_entry.get("taskPath")))
         enabled = _task_enabled(path, name)
-        if enabled:
+        if bool(enabled):
             return
         _enable_scheduled_task(path, name)
         return
@@ -424,9 +422,8 @@ def _not_loaded(message: str) -> bool:
     """Report whether a supervisor probe error says the target does not exist.
 
     Only a clear not-found error means not loaded; access denied or a transient
-    probe failure must reach the caller as an error. The original also accepted
-    the ``ObjectNotFound`` error category, which a child process cannot report
-    separately from its message, so the message pattern carries both cases.
+    probe failure must reach the caller as an error. A child process reports
+    not-found only in its message, so the message pattern carries both cases.
     """
     return _NOT_LOADED.search(message) is not None
 
@@ -449,7 +446,7 @@ def _quote(value: str) -> str:
 
 
 def _text(value: JSON) -> str:
-    """Return ``value`` as the string PowerShell's ``[string]`` cast produced."""
+    """Return ``value`` as a string, empty for ``None``."""
     if value is None:
         return ""
     return value if isinstance(value, str) else str(value)

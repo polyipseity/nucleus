@@ -1,7 +1,7 @@
 ---
 description: "Use when editing infrastructure code, data files, or MANUAL.md."
 name: "Documentation Standards"
-applyTo: "src/**/*.nix, src/**/*.ps1, src/**/*.json, src/**/*.jsonc, src/**/*.yaml, src/**/*.yml, src/hosts/Windows/**/*.yml, src/hosts/**/MANUAL.md, scripts/**, src/scripts/**"
+applyTo: "src/**/*.nix, src/**/*.py, src/**/*.ps1, src/**/*.json, src/**/*.jsonc, src/**/*.yml, src/nucleus_windows/host/**/*.yml, src/nucleus_*/host/MANUAL.md, scripts/**, src/nucleus_utils/**"
 alwaysApply: true
 ---
 
@@ -29,11 +29,11 @@ Nix: `# <relative-path>: <purpose>` header, `let`-binding comments where the why
 
 PowerShell: comment-based help on every function and entry point. Script level `<# .SYNOPSIS … .DESCRIPTION … .PARAMETER … .EXAMPLE … #>` before `param(…)`; function level the same with one `.PARAMETER` per parameter and `.OUTPUTS` when returning a value. Document why behind security and error handling.
 
-WinGet DSC YAML: `directives.description:` on every resource, stating reason and practical effect, not resource type. Explain non-obvious values and `dependsOn:` ordering.
+WinGet DSC YAML: `metadata.description:` on every resource, stating reason and practical effect, not resource type. Explain non-obvious values and `dependsOn:` ordering.
 
 Shell: header after the shebang covering purpose, args, env vars, and exit conditions. Per function: what, args, outputs, preconditions (`scripts/bootstrap.sh`). `#` for non-obvious branches, conditionals, env reads, and tool or flag choices.
 
-`src/hosts/**/MANUAL.md`: ongoing operations only, never migration runbooks. Title, bullets, backticked names, `command shortcuts` and `nucleus commands` sections, permissions grouped by category. Delete a step once automatable.
+`src/nucleus_*/host/MANUAL.md`: ongoing operations only, never migration runbooks. Title, bullets, backticked names, `command shortcuts` and `nucleus commands` sections, permissions grouped by category. Delete a step once automatable.
 
 ## UI labels and citations
 
@@ -43,8 +43,8 @@ Developer docs over user help; Apple URLs include `en-us`; never cite a deprecat
 
 ## Deterministic JSON
 
-Byte-stable across runs. Sort keys case-sensitively by char code (`ConvertTo-Json` does not sort); sort arrays that are sets or allow-lists. One trailing newline, 2-space indent, compact empty objects and arrays. Use `toSortedJSON` (Nix) or `ConvertTo-SortedJson` (PowerShell). In-memory JSON never persisted is exempt.
+Byte-stable across runs. Sort keys case-sensitively by char code (`ConvertTo-Json` does not sort); sort arrays that are sets or allow-lists. One trailing newline, 2-space indent, compact empty objects and arrays. Use `toSortedJSON` (Nix) or `nucleus.core.jsonio` (Python). In-memory JSON never persisted is exempt.
 
 ## Markdown and agent files
 
-Keep docs short, scannable, repo-specific. `.markdownlint.jsonc` at root and `.agents/.markdownlint.jsonc` under `.agents/**`; `MD013`, `MD033`, `MD051` are off, `MD036` off under `.agents/**`. `.instructions.md` and `.prompt.md` need valid YAML frontmatter. `commit-staged.prompt.md` exists in both `.agents/prompts/` and `src/users/default/agents/prompts/`, and `tests/scripts/check-steps/agents-prompt-parity-tests.sh` compares bodies, so edit both. Never add `.github/copilot-instructions.md`.
+Keep docs short, scannable, repo-specific. `.markdownlint.jsonc` at root and `.agents/.markdownlint.jsonc` under `.agents/**`; `MD013`, `MD033`, `MD051` are off, `MD036` off under `.agents/**`. `.instructions.md` and `.prompt.md` need valid YAML frontmatter. `commit-staged.prompt.md` exists in both `.agents/prompts/` and `src/users/default/agents/prompts/`, and `tests/test_agents_prompt_parity.py` compares bodies, so edit both. Never add `.github/copilot-instructions.md`.

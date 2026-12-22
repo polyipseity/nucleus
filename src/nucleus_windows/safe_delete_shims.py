@@ -1,8 +1,8 @@
 """The ``rip`` shims that route every deletion command on Windows.
 
-``Sync-SafeDelete.ps1`` copied ``rip.exe`` to every deletion-command name in two
-directories, recorded the copies and the SHA256 of the binary they came from in a
-manifest, and wired cmd.exe and Git Bash to call them.
+The deploy copies ``rip.exe`` to every deletion-command name in two directories,
+records the copies and the SHA256 of the binary they came from in a manifest,
+and wires cmd.exe and Git Bash to call them.
 
 The manifest is the part that matters: the copies are identical files, so the
 deletion filter cannot tell a deployed shim from any other binary on PATH by its
@@ -24,7 +24,7 @@ from nucleus.core.output import Level
 from nucleus_windows import managed_paths
 
 """Public API of this module."""
-__all__ = ("SafeDeleteError", "converge", "manifest_path", "manifest")
+__all__ = ("SafeDeleteError", "converge", "manifest", "manifest_path")
 
 """The command every reported line carries."""
 _LABEL = "Sync-SafeDelete"
@@ -60,9 +60,7 @@ _BASHRC = (
 )
 
 """The Clink filter deployed beside the shims."""
-_CLINK_LUA = Path(
-    "src", "platforms", "Windows", "modules", "user", "clink", "safedel.lua"
-)
+_CLINK_LUA = Path("src", "nucleus_windows", "platform", "user", "clink", "safedel.lua")
 
 
 class SafeDeleteError(RuntimeError):
@@ -149,7 +147,9 @@ def converge(
         return
 
     resolved = os.environ if environ is None else environ
-    rip_exe = _windows_path(managed_paths.scoop_shims_dir(resolved)) / "rip.exe"
+    rip_exe = (
+        managed_paths.host_path(managed_paths.scoop_shims_dir(resolved)) / "rip.exe"
+    )
     if not rip_exe.is_file():
         applied.remove(record)
         _report(
@@ -201,10 +201,15 @@ class _Effects:
     """Remove the path when it is there, and do nothing when it is not."""
 
 
+def _copy(source: Path, target: Path) -> None:
+    """Copy ``source`` to ``target``, replacing it."""
+    shutil.copy2(source, target)
+
+
 def _default_effects() -> _Effects:
     """Return the effects bound to the real filesystem."""
     return _Effects(
-        copy=lambda source, target: shutil.copy2(source, target),
+        copy=_copy,
         digest=_sha256,
         note_autorun=_note_autorun,
         note_bashrc=_note_bashrc,
@@ -268,20 +273,11 @@ def _append_autorun(entry: str, marker: str) -> None:
         )
 
 
-def _windows_path(value: str) -> Path:
-    """Return a Windows-style path as segments, since ``Path`` keeps ``\\`` whole.
-
-    ``managed_paths`` answers Windows strings because that is what the host uses;
-    on a POSIX host ``Path`` would treat the whole string as one component.
-    """
-    return Path(*value.split("\\"))
-
-
 def _clink_dir(environ: Mapping[str, str] | None) -> Path:
     """Return Clink's config directory below ``LOCALAPPDATA``."""
     resolved = os.environ if environ is None else environ
     local = resolved.get("LOCALAPPDATA")
-    if not local:
+    if not bool(local):
         raise SafeDeleteError(
             "LOCALAPPDATA is not set, so Clink's directory is unknown"
         )

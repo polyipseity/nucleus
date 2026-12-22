@@ -65,7 +65,7 @@ def main(invocation: Invocation) -> int:
 
     A bare invocation and ``-h``/``--help`` print the top-level usage and exit
     0, so the first run is discoverable and harmless. An unknown subcommand is
-    an error and exits 1, as the shell command did.
+    an error and exits 1.
     """
     args = invocation.args
     if not args or args[0] in ("-h", "--help"):

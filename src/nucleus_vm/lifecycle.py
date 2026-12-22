@@ -1,10 +1,10 @@
 """``start`` and ``stop``: one dispatch per host backend, owned here.
 
 Setup writes ``scripts/start-<id>`` and ``scripts/stop-<id>`` as stubs that run
-``nucleus-vm start`` and ``nucleus-vm stop``, so this module is the only
+``nucleus vm start`` and ``nucleus vm stop``, so this module is the only
 implementation of every backend: Tart, UTM, libvirt, and QEMU. Every start path
-replaces this process with the backend, so it keeps the terminal, the signals,
-and the exit status exactly as the generated dispatcher did.
+replaces this process with the backend, so it keeps the terminal, signals, and
+exit status.
 """
 
 import os
@@ -148,8 +148,8 @@ def _stop_macos(vm: Vm) -> NoReturn:
 def _stop_linux(vm_id: str) -> None:
     """Ask libvirt for an ACPI shutdown, and destroy only a guest that refuses."""
     tools.require("virsh")
-    # WHY: the shell discarded the shutdown child's own stderr because the
-    # warning below is the report; a failure is never silent.
+    # WHY: the shutdown child's own stderr is discarded because the warning
+    # below is the report; a failure is never silent.
     completed = process.run(("virsh", "shutdown", vm_id), check=False)
     if completed.ok:
         console.say(f"ACPI shutdown signal sent to '{vm_id}'")

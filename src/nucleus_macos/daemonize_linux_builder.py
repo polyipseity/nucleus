@@ -9,7 +9,7 @@ linux-builder module, and this daemon form a cycle. The first
 ``*-create-builder`` in the store wins, and the previous output stays alive
 through its own GC roots. Note that create-builder is kept alive by the system
 closure (``nix.buildMachines`` references it). If GC ever removes it, this step
-fails fatally and the builder must be re-provisioned through ``nucleus-apply``.
+fails fatally and the builder must be re-provisioned through ``nucleus apply``.
 """
 
 import glob

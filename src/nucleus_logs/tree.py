@@ -1,10 +1,10 @@
 """The log tree an activation creates before any service starts.
 
-``log-dirs-init.sh`` created the SYSTEM and USER log subdirectories so every
-capture target exists on disk before the service that writes it runs, and chowned
-the user tree to the service owner. The paths and the ownership rules are here;
-the directory list itself is still declared by the host activation scripts, which
-read it from ``src/modules/services.json``.
+Provisioning creates the SYSTEM and USER log subdirectories so every capture
+target exists on disk before the service that writes it runs, and chowns the
+user tree to the service owner. The paths and the ownership rules are here; the
+directory list itself is declared by the host activation, which reads it from
+``src/nucleus_svc/services.json``.
 
 WHY the console user supplies the home and owner on macOS: activation can run
 before anyone logs in, where ``$HOME`` is root's, and a tree under root's home is
@@ -140,7 +140,7 @@ def _resolve(tree: Tree) -> Resolution | None:
 
 
 def _user_root(declared: str, home: str) -> Path:
-    """Return the user log root, expanded against ``home`` the way the shell did.
+    """Return the user log root, expanded against ``home``.
 
     An empty value takes ``<home>/nucleus/logs``, ``~/x`` and a relative ``x`` both
     become ``<home>/x``, and an absolute value is kept.

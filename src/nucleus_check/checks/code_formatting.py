@@ -29,12 +29,12 @@ from nucleus_check.registration import StepContext
 __all__ = ("run", "run_packer", "run_shell")
 
 """The templates a run validates, relative to the checkout."""
-_VM_DIRECTORIES = ("src/vms/NixOS", "src/vms/Windows")
+_VM_DIRECTORIES = ("src/nucleus_vm/NixOS", "src/nucleus_vm/Windows")
 
 """The template the annotation gate reads."""
-_WINDOWS_TEMPLATE = Path("src") / "vms" / "Windows" / "packer.pkr.hcl"
+_WINDOWS_TEMPLATE = Path("src") / "nucleus_vm" / "Windows" / "packer.pkr.hcl"
 
-"""The NixOS ISO digest source, as the shell read it with ``jq``."""
+"""The NixOS ISO digest source."""
 _LOCKFILE = Path("src") / "lockfiles" / "lockfile.json"
 
 """The annotation an ``iso_checksum`` resolving to ``none`` must carry on its line."""
@@ -49,7 +49,7 @@ _WARNING_START = re.compile(r"Warning: A checksum of .none. was specified")
 """The line that ends the hidden warning block."""
 _WARNING_END = re.compile(r"\(source code not available\)")
 
-"""An empty JSON object, returned where the shell's ``jq`` fell back to ``{}``."""
+"""An empty JSON object, returned when a value is not a JSON object."""
 _EMPTY_OBJECT: Mapping[str, JSON] = MappingProxyType({})
 
 """The vendored tree no walked list includes."""
@@ -121,13 +121,13 @@ def run(context: StepContext, paths: tuple[str, ...]) -> int:
 def run_packer(
     context: StepContext, paths: tuple[str, ...], *, validate_only: bool
 ) -> int:
-    """Format-check the templates, then validate them, as ``nucleus check packer`` did.
+    """Format-check the templates, then validate them.
 
-    With no paths the format check is recursive over ``src/vms/``; with paths it
+    With no paths the format check is recursive over ``src/nucleus_vm/``; with paths it
     covers only those. ``validate_only`` skips the format phase, and validation
-    always covers every template, exactly as the deleted verb behaved. A
-    sandboxed run cannot validate at all, because Packer needs Unix sockets, so
-    it reports the skip before it looks for the binary.
+    always covers every template. A sandboxed run cannot validate at all,
+    because Packer needs Unix sockets, so it reports the skip before it looks
+    for the binary.
     """
     if os.environ.get("SANDBOX_RUNTIME") == "1":
         report.print_step_notice(
@@ -153,7 +153,7 @@ def _fmt_check(context: StepContext, packer: str, paths: tuple[str, ...]) -> int
     argv = (
         (packer, "fmt", "-check", *paths)
         if paths
-        else (packer, "fmt", "-check", "-recursive", "src/vms/")
+        else (packer, "fmt", "-check", "-recursive", "src/nucleus_vm/")
     )
     completed = process.run(
         argv,
@@ -201,9 +201,8 @@ def _treefmt(context: StepContext, paths: tuple[str, ...]) -> int:
 def _validate_packer(context: StepContext) -> int:
     """Validate every Packer template and return the phase's exit code.
 
-    The scope paths only reached the deleted verb's ``packer fmt`` phase, which
-    ``--validate-only`` skipped, so validation covers the same templates a full
-    run covers.
+    The scope paths apply only to the ``packer fmt`` phase, so validation covers
+    every template a full run covers.
     """
     if os.environ.get("SANDBOX_RUNTIME") == "1":
         report.print_step_notice(
@@ -246,7 +245,7 @@ def _directories(context: StepContext) -> tuple[str, ...]:
     The macOS template needs the Tart plugin, which exists on macOS only.
     """
     if sys.platform == "darwin":
-        return (*_VM_DIRECTORIES, "src/vms/macOS")
+        return (*_VM_DIRECTORIES, "src/nucleus_vm/macOS")
     report.print_step_message(
         context,
         "skipping macOS Packer template validation (requires Tart plugin on macOS)",
@@ -257,9 +256,9 @@ def _directories(context: StepContext) -> tuple[str, ...]:
 def _nixos_digest(context: StepContext) -> str | None:
     """Return the NixOS ISO digest for this machine, or none after reporting why not.
 
-    The lookup is the shell's ``jq`` expression: the ``vm-setup.nixos-iso`` entry
-    for this machine's nixpkgs architecture, and ``none`` when the lockfile has
-    no digest for it, which makes the template skip checksum verification.
+    The lookup reads the ``vm-setup.nixos-iso`` entry for this machine's nixpkgs
+    architecture, and returns ``none`` when the lockfile has no digest for it,
+    which makes the template skip checksum verification.
     """
     arch = _nix_arch()
     if arch is None:
@@ -280,9 +279,14 @@ def _nixos_digest(context: StepContext) -> str | None:
 
 
 def _nix_arch() -> str | None:
-    """Return the nixpkgs architecture name for this machine, or none when unsupported."""
-    machine = platform.machine()
-    if machine == "x86_64":
+    """Return the nixpkgs architecture name for this machine, or none when unsupported.
+
+    WHY the casefolded table: ``platform.machine()`` spells the same host
+    ``AMD64`` on Windows and ``x86_64`` on POSIX, and ``ARM64`` against
+    ``arm64`` or ``aarch64``, so the spelling is matched rather than compared.
+    """
+    machine = platform.machine().casefold()
+    if machine in {"amd64", "x86_64"}:
         return "x86_64-linux"
     if machine in {"aarch64", "arm64"}:
         return "aarch64-linux"
@@ -344,8 +348,8 @@ def _resolves_to_none(line: str, lines: tuple[str, ...]) -> bool:
 def _variable_default(lines: tuple[str, ...], name: str) -> str | None:
     """Return variable ``name``'s whitespace-free default, or none when it declares none.
 
-    The scan is the shell's ``awk`` lookup: the first ``default`` line inside the
-    variable's declaration, stopping at the closing brace.
+    The scan returns the first ``default`` line inside the variable's
+    declaration, stopping at the closing brace.
     """
     declaration = f'variable "{name}"'
     inside = False
@@ -364,19 +368,18 @@ def _variable_default(lines: tuple[str, ...], name: str) -> str | None:
 
 
 def _without_whitespace(text: str) -> str:
-    """Return ``text`` with every whitespace character removed, as the shell's ``sed`` did."""
+    """Return ``text`` with every whitespace character removed."""
     return re.sub(r"\s+", "", text)
 
 
 def _environment(context: StepContext) -> dict[str, str]:
     """Return the environment every Packer child receives, sharing one plugin cache.
 
-    The cache pattern is the one Packer's plugin documentation recommends. The
-    shell read the variable as ``${PACKER_PLUGIN_CACHE_DIR:-...}``, where an
-    empty value counts as unset, so an empty value takes the shared default too.
+    The cache pattern is the one Packer's plugin documentation recommends. An
+    unset or empty ``PACKER_PLUGIN_CACHE_DIR`` takes the shared default.
     """
     environment = context.environment()
-    if not environment.get("PACKER_PLUGIN_CACHE_DIR"):
+    if not bool(environment.get("PACKER_PLUGIN_CACHE_DIR")):
         environment["PACKER_PLUGIN_CACHE_DIR"] = str(
             Path.home() / ".cache" / "packer" / "plugins"
         )
@@ -513,7 +516,7 @@ def _each_tool(context: StepContext, paths: tuple[str, ...]) -> int:
     A scoped run with nothing for a tool prints the reason and counts it; a
     whole-tree run with nothing for a tool says nothing, because no caller asked
     about that scope. A run where every tool was inapplicable says so once. The
-    first failing tool stops the rest, which is what the deleted step did.
+    first failing tool stops the rest.
     """
     inapplicable = 0
     try:
@@ -524,7 +527,17 @@ def _each_tool(context: StepContext, paths: tuple[str, ...]) -> int:
                     report.print_step_message(context, phase.inapplicable)
                     inapplicable += 1
                 continue
-            code = _run_phase(context, phase, files)
+            try:
+                code = _run_phase(context, phase, files)
+            except FileNotFoundError:
+                # WHY the phase's own argv: a Windows spawn raises an ``OSError``
+                # that carries no filename, so the exception cannot supply the
+                # program name the way it does on POSIX.
+                report.print_step_error(
+                    context,
+                    f"{phase.argv(files)[0]} is required but was not found in PATH",
+                )
+                return 1
             if code != 0:
                 return code
     except TreeError as error:
@@ -673,7 +686,7 @@ def _zizmor_argv(files: tuple[str, ...]) -> tuple[str, ...]:
     return ("zizmor", *files)
 
 
-"""The Windows phases, in the order the deleted step ran them."""
+"""The Windows phases, in the order they run."""
 _PHASES: tuple[_Phase, ...] = (
     _Phase(
         "shfmt",

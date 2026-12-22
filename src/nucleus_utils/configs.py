@@ -1,18 +1,16 @@
 """``configs``: the activation-side config and directory steps on POSIX hosts.
 
-Every verb here replaces one script under ``src/scripts/configs/``. The step
-names are unchanged, so a log line still names the thing that ran, and the merge
-itself lives in :mod:`nucleus.core.config_merge` because both POSIX hosts run
-these.
+Every verb here runs one configuration or directory step, and the merge itself
+lives in :mod:`nucleus.core.config_merge` because both POSIX hosts run these.
+The verb names are the step names an operator sees in the log.
 
-Only two verbs print on success, because only two scripts did: the toolchain
-convergence names each link it repoints, and the data-directory provisioner names
-each entry it creates.
+Only two verbs print on success: the toolchain convergence names each link it
+repoints, and the data-directory provisioner names each entry it creates.
 
-WHY the scripts took ``jq``, ``awk``, and ``python3`` store paths: activation
-runs with an isolated ``PATH``, so each tool was passed in. This command is
-already a Python program and :mod:`nucleus.core.jsonio` parses the JSON, so those
-arguments and their Nix runtime dependencies are gone.
+WHY :mod:`nucleus.core.jsonio` rather than an external JSON tool: activation
+runs with an isolated ``PATH``, so a shell step would need each tool passed in as
+a store path. This command is already a Python program, so it parses the JSON
+itself and needs no extra runtime dependency.
 """
 
 import os
@@ -72,8 +70,7 @@ def run(args: tuple[str, ...]) -> int:
 
     A bare invocation and ``-h``/``--help`` print the verb usage and exit 0, and
     an unknown verb is refused with status 1. A step that cannot finish reports
-    why through the F1 grammar and exits 1, which is what the script's ``set -e``
-    and its explicit ``die`` calls did.
+    why through the F1 grammar and exits 1.
     """
     if not args or args[0] in ("-h", "--help"):
         sys.stdout.write(usage.CONFIGS)
@@ -122,7 +119,11 @@ def _converge_toolchain_links(args: tuple[str, ...], printer: Printer) -> int:
         link = directory / name
         if not Path(target).exists():
             raise ConfigStepError(f"target for {name} does not exist: {target}")
-        if link.is_symlink() and os.readlink(link) == target:
+        # WHY the resolve: a link made by hand stores whatever text it was given,
+        # and Windows reports an absolute one in its extended-length form, so
+        # comparing the stored text relinked a link that already reached the
+        # target.
+        if link.is_symlink() and link.resolve() == Path(target).resolve():
             declared.append(name)
             continue
         if link.exists() and not link.is_symlink():
@@ -326,8 +327,7 @@ def _obsidian_path() -> Path | None:
 def _qtpass_defaults(settings: Mapping[str, JSON]) -> None:
     """Write every managed setting into the macOS defaults domain.
 
-    A boolean becomes ``-bool``, an integer ``-int``, and a string ``-string``,
-    which is how the generated ``defaults`` commands typed them.
+    A boolean becomes ``-bool``, an integer ``-int``, and a string ``-string``.
 
     Raises:
         ConfigStepError: When ``defaults`` refuses a write.
@@ -401,12 +401,12 @@ def _instance(document: JSON, source: str) -> Mapping[str, JSON]:
         raise ConfigStepError(f"{source}: expected a JSON object")
     instances = cast("Mapping[str, JSON]", document).get("instances")
     if instances is None:
-        return {}
+        return dict[str, JSON]()
     if not isinstance(instances, dict):
         raise ConfigStepError(f"{source}: 'instances' is not an object")
     instance = cast("Mapping[str, JSON]", instances).get("Default")
     if instance is None:
-        return {}
+        return dict[str, JSON]()
     if not isinstance(instance, dict):
         raise ConfigStepError(f"{source}: 'instances.Default' is not an object")
     return cast("Mapping[str, JSON]", instance)
@@ -449,7 +449,7 @@ def _text(entry: Mapping[str, JSON], key: str) -> str:
     Raises:
         ConfigStepError: When the key is absent or holds something else, because
             a manifest that omitted it would otherwise create a path named after
-            the text ``jq`` printed for a missing key.
+            missing text.
     """
     value = entry.get(key)
     if not isinstance(value, str):
@@ -513,7 +513,7 @@ def _parse(text: str) -> JSON:
 
 
 def _scalar(value: JSON) -> str:
-    """Return ``value`` as ``jq -r`` printed it: a bare string, else JSON."""
+    """Return ``value`` as text: a bare string, else JSON."""
     if isinstance(value, str):
         return value
     return jsonio.dumps(value).rstrip("\n")
@@ -522,7 +522,7 @@ def _scalar(value: JSON) -> str:
 def _xdg(variable: str, fallback: str) -> Path:
     """Return the directory ``variable`` names, or ``fallback`` below the home."""
     value = os.environ.get(variable)
-    return Path(value) if value else Path.home() / fallback
+    return Path(value) if bool(value) else Path.home() / fallback
 
 
 def _printer(verb: str) -> Printer:

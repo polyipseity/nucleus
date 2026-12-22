@@ -1,9 +1,9 @@
 """Talking to the Ollama client: readiness, the installed list, and one command.
 
 Every call passes the resolved endpoint as ``OLLAMA_HOST`` and keeps the rest of
-the environment, exactly as the shell prefixed each invocation. ``list`` and
-``show`` are captured because their output is parsed; ``pull`` and ``rm`` stream
-because their progress belongs on the terminal while the command runs.
+the environment. ``list`` and ``show`` are captured because their output is
+parsed; ``pull`` and ``rm`` stream because their progress belongs on the
+terminal while the command runs.
 """
 
 import os

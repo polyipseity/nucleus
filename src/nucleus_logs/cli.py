@@ -1,9 +1,8 @@
 """The ``nucleus logs`` entry point: dispatch, the usage text, and the exit code.
 
-The shell entry point owned all of this. The append half now lives in
-:mod:`nucleus_logs.events`, rotation and expiry in :mod:`nucleus_logs.rotation`,
-and this module keeps the subcommand surface, the flag groups, and the exit
-status that ``scripts/logs.sh``, ``log-gc.sh``, and ``nucleus-gc`` observe.
+The append half lives in :mod:`nucleus_logs.events`, rotation and expiry in
+:mod:`nucleus_logs.rotation`, and this entry point keeps the subcommand surface,
+the flag groups, and the exit status that callers and ``nucleus gc`` observe.
 """
 
 import os
@@ -17,7 +16,7 @@ from nucleus_logs.options import Options
 """Public API of this module."""
 __all__ = ("main",)
 
-"""The usage text, byte-identical to the text the shell entry point printed."""
+"""The usage text this command prints."""
 _USAGE = """usage: nucleus logs <subcommand> [options] | --list-logs [--scope <user|system>]
   Append, inspect, rotate, and expire nucleus JSONL event logs.
   append <log-name>                      Append one JSON event object read from stdin.
@@ -50,7 +49,7 @@ _USAGE = """usage: nucleus logs <subcommand> [options] | --list-logs [--scope <u
   -h|--help                Show usage.
 """
 
-"""The subcommand words the shell dispatched before parsing any flag."""
+"""The subcommand words dispatched before parsing any flag."""
 _SUBCOMMANDS = frozenset(
     {
         "append",
@@ -70,18 +69,18 @@ _SUBCOMMAND_LIST = (
     "append, expire, gc, label, provision-tree, rotate, show, stats, tail"
 )
 
-"""The retention ``nucleus logs`` and ``nucleus-gc`` fall back to.
+"""The retention ``nucleus logs`` and ``nucleus gc`` fall back to.
 
-WHY its own variable: retention used to read ``NUCLEUS_GC_EXPIRY``, a Nix GC
-knob, so raising GC retention silently raised log retention too. One concern,
-one variable.
+WHY its own variable: log retention must not follow ``NUCLEUS_GC_EXPIRY``, a
+Nix GC knob, or raising GC retention silently raises log retention too. One
+concern, one variable.
 """
 _DEFAULT_EXPIRY = "7d"
 
-"""The rotation defaults the shell's ``logs_schema_default`` fell back to."""
+"""The rotation size default when the schema names none."""
 _DEFAULT_MAX_SIZE = "10000000"
 
-"""The archive count the shell fell back to when the schema names none."""
+"""The archive count default when the schema names none."""
 _DEFAULT_MAX_FILES = "4"
 
 """Whether rotation compresses by default when the schema names no value."""
@@ -97,8 +96,8 @@ def main(invocation: Invocation) -> int:
             console.error_line(str(error))
         return error.code
     except KeyboardInterrupt:
-        # WHY: a reader interrupted at the terminal stops the command like the
-        # shell's own SIGINT would, and reports the conventional status.
+        # WHY: a reader interrupted at the terminal stops the command and
+        # reports the conventional SIGINT status.
         return 130
 
 
@@ -132,10 +131,9 @@ def _dispatch(invocation: Invocation) -> int:
 def _tree(arguments: tuple[str, ...]) -> tree.Tree:
     """Return the log tree the host activation declared on the line.
 
-    Four arguments are always present and the last three are optional, which is
-    the shape both host activation scripts write: macOS names no owner because
-    the console session supplies it, and NixOS names both because its activation
-    runs as root with no console user to infer from.
+    Four arguments are always present and the last three are optional: macOS
+    names no owner because the console session supplies it, and NixOS names both
+    because its activation runs as root with no console user to infer from.
 
     Raises:
         LogsError: When the line does not carry four to seven arguments.
@@ -160,7 +158,7 @@ def _tree(arguments: tuple[str, ...]) -> tree.Tree:
 
 
 def _parse(action: str, arguments: tuple[str, ...], scope: str) -> Options:
-    """Return the options ``action`` carries, printing the usage where the shell did."""
+    """Return the options ``action`` carries, printing the usage on a parse error."""
     match action:
         case "label":
             parsed = options.label(arguments)

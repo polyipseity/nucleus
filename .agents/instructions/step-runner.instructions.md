@@ -1,15 +1,19 @@
 ---
 description: "Use when implementing or modifying the check and test step-runner framework."
 name: "Step-Runner Framework"
-applyTo: "src/nucleus_check/**, src/nucleus_test/**, tests/scripts/**"
+applyTo: "src/nucleus/core/steps/**, src/nucleus_check/**, src/nucleus_test/**, tests/src/nucleus/core/steps/**, tests/src/nucleus_check/**, tests/src/nucleus_test/**"
 ---
 
 # Step-runner framework
 
-`step-runner.sh` and `step-runner.ps1` share one interface. `register_step(id,name,func)` defaults `any`/`any`/`none`; the 6-argument form declares applicability, the 4-argument form is for tests. Ids are unique, kebab-case, digit-free, numbered from `NN-`; tokens are platform `any|posix|windows`, mode `any|full|scoped`, requires `none|nix|network|sops-machine-key|deployed-host`. Bad tokens or numbers hard-error. Skips report `not-selected`, platform, mode, or requires reasons in that order and never affect exit code.
+`nucleus check` and `nucleus test` both drive `nucleus.core.steps.run` (`src/nucleus/core/steps/runner.py`), one step at a time, and each command fixes its own `Policy`. `nucleus check` dispatches in the caller's selection order, prints a step's header just before it starts, accumulates failures, and does not scale the deadline. `nucleus test` dispatches by number, prints every skip header up front, stops at the first failure, and scales each step's deadline by its multiplier.
 
-`--only-steps=id1,id2` requires `=`, trims and collapses ids, treats empty as no-op, last flag wins, and unknown ids hard-error. Work queue uses `PARALLEL_JOBS`, `NUCLEUS_STEP_PROGRESS_INTERVAL` (15 s default, 0 disables), and `NUCLEUS_STEP_TIMEOUT` (600 s default, 0 disables, expiry exit 124). POSIX polls on 0.25 s; PowerShell uses one runspace per step, not `RunspacePool` or `Start-Job`. `--fail-fast` drains in-flight steps then fails.
+A step is a frozen `Step` in a per-command `Registry`, registered at import so a bad declaration fails loudly. `Registry.register` refuses a number outside 1-99 or already taken, an empty name, an id that is empty when given, carries a digit, or repeats, a non-positive multiplier, and an unknown `requires` token. `nucleus check` fills its table from `src/nucleus_check/checks/__init__.py` and is selected by the step's two-digit position; `nucleus test` calls `register_step(number, step_id, name, run, ...)` from a module under `src/nucleus_test/checks/` and is selected by id.
 
-Step 7 requires inline co-located `$schema` for nucleus JSON/YAML, with A8 exceptions. Step numbers come from `NN-` filenames; renumber and sweep references in one commit. A step reads only its context parameter and locals; documented env inputs are the exception. Color lives in shared helpers; raw ANSI, `tput`, and `echo -e` are banned outside them.
+Declare what the run has to know: `mode` `any`/`full` (reads the whole tree, so a scoped run skips it)/`scoped` (needs the caller's paths), `requires` none|nix|network|sops-machine-key|deployed-host, `tools` the commands the body starts, `prepare` a hook that runs once per run first, and `multiplier` within `scope` on `platform`. A skip names `not-selected`, then the mode, then the unmet token, and never affects the exit code. `--only-steps=` runs an explicitly selected step whatever its mode or prerequisite, and an unknown key is a usage error.
+
+`NUCLEUS_STEP_TIMEOUT` sets the base deadline (600 s, 0 disables) and a body bounds its own children with `context.remaining()`; `nucleus test` also prints a start and a finish line per step.
+
+A check step is one module beside `checks/__init__.py`; a numbered `NN-*.sh` left in that directory is a hard error (`src/nucleus_check/discovery.py`). Renumber a step and sweep its references in one commit. A step reads only its context parameter and locals; documented env inputs are the exception. Color lives in shared helpers; raw ANSI, `tput`, and `echo -e` are banned outside them. Step 7 requires inline co-located `$schema` for nucleus JSON/YAML, with A8 exceptions.
 
 Details: `.agents/skills/nucleus-platform/references/step-runner.md`.

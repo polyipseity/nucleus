@@ -1,0 +1,249 @@
+"""Tests for the pre-rebuild phases: health check, pre-build, pins, and repo root."""
+
+import os
+from pathlib import Path
+
+import pytest
+
+from nucleus.core import process
+from nucleus_apply import rebuild
+from nucleus_apply.console import ApplyError
+
+"""Public API of this test module (empty)."""
+__all__ = ()
+
+
+def _completed(
+    status: int = 0, stdout: str = "", stderr: str = ""
+) -> process.Completed:
+    """Return a captured result with the given status and streams."""
+    return process.Completed(argv=(), returncode=status, stdout=stdout, stderr=stderr)
+
+
+class _Calls:
+    """Records the arguments each stubbed Nix invocation received."""
+
+    def __init__(self, statuses: list[int] | None = None) -> None:
+        """Hold the statuses to hand out, in call order."""
+        self.entries: list[tuple[tuple[str, ...], dict[str, object]]] = []
+        self.statuses = [0] if statuses is None else list(statuses)
+
+    def __call__(
+        self, root: Path, arguments: tuple[str, ...], **options: object
+    ) -> int:
+        """Record one call and return the next status."""
+        self.entries.append((arguments, {"root": root, **options}))
+        return self.statuses.pop(0) if self.statuses else 0
+
+
+def test_health_check_forwards_the_default_invocation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The default pre-flight is ``nix run <root>/src#nucleus -- apply health-check``."""
+    calls = _Calls()
+    monkeypatch.setattr(rebuild.nix, "run", calls)
+    rebuild.run_health_check(
+        tmp_path, enabled=True, store_audit=False, min_free_bytes=""
+    )
+    arguments, _ = calls.entries[0]
+    assert arguments == (
+        "run",
+        f"{tmp_path}/src#nucleus",
+        "--",
+        "apply",
+        "health-check",
+    )
+
+
+def test_health_check_appends_the_requested_options(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The audit and the free-space floor are forwarded in the declared order."""
+    calls = _Calls()
+    monkeypatch.setattr(rebuild.nix, "run", calls)
+    rebuild.run_health_check(
+        tmp_path, enabled=True, store_audit=True, min_free_bytes="1234"
+    )
+    arguments, _ = calls.entries[0]
+    assert arguments[-3:] == ("--store-audit", "--min-free-bytes", "1234")
+
+
+def test_health_check_can_be_skipped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``--no-health-check`` runs nothing at all."""
+    calls = _Calls()
+    monkeypatch.setattr(rebuild.nix, "run", calls)
+    rebuild.run_health_check(
+        tmp_path, enabled=False, store_audit=True, min_free_bytes="1"
+    )
+    assert calls.entries == []
+
+
+@pytest.mark.parametrize(
+    ("host", "as_root", "attribute"),
+    (
+        ("MacBook", False, "darwinConfigurations.MacBook.system"),
+        ("NixOS", True, "nixosConfigurations.NixOS.system"),
+    ),
+)
+def test_pre_build_uses_the_host_system_derivation(
+    host: str,
+    as_root: bool,
+    attribute: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Each system host pre-builds the closure activation will build."""
+    calls = _Calls()
+    monkeypatch.setattr(rebuild.nix, "run", calls)
+    rebuild.pre_build(tmp_path, host, "")
+    arguments, options = calls.entries[0]
+    assert arguments == ("build", "--no-link", f"{tmp_path}/src#{attribute}")
+    assert options["as_root"] is as_root
+    assert "pre-building system derivation closure" in capsys.readouterr().out
+
+
+def test_pre_build_uses_the_target_user_for_home_manager(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A non-system host pre-builds the target user's activation package."""
+    calls = _Calls()
+    monkeypatch.setattr(rebuild.nix, "run", calls)
+    rebuild.pre_build(tmp_path, "Unknown", "guest")
+    arguments, _ = calls.entries[0]
+    assert arguments[-1] == f"{tmp_path}/src#homeConfigurations.guest.activationPackage"
+    assert "for guest" in capsys.readouterr().out
+
+
+def test_pre_build_failure_reports_the_error_line(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A failed pre-build aborts with the hard error and status 1."""
+    monkeypatch.setattr(rebuild.nix, "run", _Calls([1]))
+    with pytest.raises(ApplyError) as raised:
+        rebuild.pre_build(tmp_path, "MacBook", "")
+    assert raised.value.code == 1
+    assert (
+        capsys.readouterr().err
+        == "pre-build: error: pre-build failed — aborting apply\n"
+    )
+
+
+def test_flake_inputs_pin_exports_the_lock_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A successful pin exports the locked nixpkgs for the phases that follow."""
+    profile = tmp_path / "flake-inputs"
+    (profile / "nixpkgs").mkdir(parents=True)
+    monkeypatch.setattr(rebuild, "_FLAKE_INPUTS_PROFILE", profile)
+    monkeypatch.setattr(rebuild.nix, "run", _Calls())
+    monkeypatch.delenv("NUCLEUS_FLAKE_INPUTS_NIXPKGS", raising=False)
+    rebuild.pin_flake_inputs(tmp_path)
+    assert os.environ["NUCLEUS_FLAKE_INPUTS_NIXPKGS"] == str(profile / "nixpkgs")
+
+
+def test_flake_inputs_failure_warns_and_keeps_going(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A failed pin is a warning, because the inputs re-fetch next time."""
+    monkeypatch.setattr(rebuild, "_FLAKE_INPUTS_PROFILE", tmp_path / "p")
+    monkeypatch.setattr(rebuild.nix, "run", _Calls([1]))
+    rebuild.pin_flake_inputs(tmp_path)
+    assert "flake-inputs: warning: flakeInputs build failed" in capsys.readouterr().err
+
+
+def test_devshell_pin_refuses_an_unknown_platform(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An unsupported host skips the pin with a warning."""
+    monkeypatch.setattr(rebuild.platform, "system", lambda: "FreeBSD")
+    monkeypatch.setattr(rebuild.platform, "machine", lambda: "mips")
+    calls = _Calls()
+    monkeypatch.setattr(rebuild.nix, "run", calls)
+    rebuild.pin_devshell(tmp_path)
+    assert calls.entries == []
+    assert "unsupported host 'FreeBSD-mips'" in capsys.readouterr().err
+
+
+def test_rebuild_passes_the_store_lock_bound(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The switch runs through the bounded runner with a marker and bound."""
+    calls = _Calls()
+    monkeypatch.setattr(rebuild.nix, "run", calls)
+    monkeypatch.setenv("NUCLEUS_STORE_LOCK_DEADLINE", "900")
+    monkeypatch.setenv("NUCLEUS_STORE_LOCK_PROGRESS_INTERVAL", "45")
+    rebuild.rebuild(tmp_path, as_root=True, app="darwin-rebuild", flake="MacBook")
+    arguments, options = calls.entries[0]
+    assert arguments == (
+        "run",
+        f"{tmp_path}/src#darwin-rebuild",
+        "--",
+        "switch",
+        "--flake",
+        f"{tmp_path}/src#MacBook",
+    )
+    assert options["deadline"] == 900
+    assert options["interval"] == 45
+    assert options["marker"] == "waiting for the big garbage collector lock"
+
+
+def test_rebuild_refuses_a_non_numeric_deadline(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A malformed deadline ends the run with status 2."""
+    monkeypatch.setenv("NUCLEUS_STORE_LOCK_DEADLINE", "soon")
+    with pytest.raises(ApplyError) as raised:
+        rebuild.rebuild(tmp_path, as_root=True, app="darwin-rebuild", flake="MacBook")
+    assert raised.value.code == 2
+    assert "store lock deadline must be whole seconds" in capsys.readouterr().err
+
+
+def test_switch_does_not_bound_the_standalone_rebuild(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The standalone Home Manager switch runs without a deadline."""
+    calls = _Calls()
+    monkeypatch.setattr(rebuild.nix, "run", calls)
+    rebuild.switch(tmp_path, as_root=False, app="home-manager", flake="admin")
+    _, options = calls.entries[0]
+    assert "deadline" not in options or options["deadline"] == 0
+
+
+@pytest.mark.parametrize(
+    ("host", "directory"),
+    (
+        ("MacBook", "/Library/Application Support/nucleus"),
+        ("NixOS", "/var/lib/nucleus"),
+    ),
+)
+def test_repo_root_is_recorded_at_the_system_root(
+    host: str, directory: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The live checkout is written where activation's ``derive_repo_root`` reads it.
+
+    WHY the ``Path`` form: the expected path is built the same way the module's
+    own root is, so the separator is the host's.
+    """
+    calls: list[tuple[str, ...]] = []
+    system_root = Path(directory)
+
+    def fake(argv: tuple[str, ...], **options: object) -> process.Completed:
+        """Record the argv the installation ran."""
+        calls.append(argv)
+        return _completed()
+
+    monkeypatch.setattr(rebuild.process, "run", fake)
+    rebuild.install_repo_root(tmp_path, host)
+    assert calls[0] == (
+        "sudo",
+        "-H",
+        "install",
+        "-d",
+        "-m",
+        "0755",
+        str(system_root),
+    )
+    assert calls[1] == ("sudo", "-H", "tee", str(system_root / "repo-root"))

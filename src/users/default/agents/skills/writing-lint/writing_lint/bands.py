@@ -8,14 +8,32 @@ import jsonschema
 
 from .config import WritingLintError
 
+"""Public API of this module."""
+__all__ = (
+    "BANDS_PATH",
+    "BAND_PROFILES",
+    "METRICS",
+    "PACKAGE_ROOT",
+    "SCHEMA_PATH",
+    "load_bands",
+    "load_directions",
+    "load_document",
+)
+
+"""Package root directory containing the shipped data files."""
 PACKAGE_ROOT = Path(__file__).resolve().parents[1]
+"""Path to the shipped readability bands document."""
 BANDS_PATH = PACKAGE_ROOT / "bands.json"
+"""Path to the bands JSON schema."""
 SCHEMA_PATH = PACKAGE_ROOT / "bands.schema.json"
+"""Names of the supported readability band profiles."""
 BAND_PROFILES = ("commit-message", "general", "technical-docs")
+"""Names of the readability metrics in report order."""
 METRICS = ("ari", "cli", "dale_chall", "flesch", "fk", "fog", "smog")
 
 
 def load_document(path: Path | None = None) -> dict[str, Any]:
+    """Load and schema-validate the bands document."""
     source = BANDS_PATH if path is None else Path(path)
     try:
         document = json.loads(source.read_text(encoding="utf-8"))

@@ -7,10 +7,8 @@ eval-cache-disabled retry, and a retry that fails leaves the first attempt's
 status, so a real failure is never reported as the retry's.
 
 ``nucleus apply`` and ``nucleus utils shell run-nix`` both run nix and both need
-this, so the ordering lives here once. The shell's version ran in a subshell so
-the retry's ``NIX_CONFIG`` stayed local and exited rather than returned so an
-EXIT trap removed its two temporary files; here the retry's environment is built
-per attempt and the child's stderr is a pipe, so neither mechanism is needed.
+this, so the ordering lives here once. Each attempt builds its own environment,
+so the retry's ``NIX_CONFIG`` stays local to that attempt.
 """
 
 from collections.abc import Callable

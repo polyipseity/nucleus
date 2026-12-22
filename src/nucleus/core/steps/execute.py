@@ -112,14 +112,14 @@ def _overrun[ContextT](
     reporter: Reporter,
     capture: bool,
 ) -> tuple[Outcome[ContextT], Capture]:
-    """Return the failure the shell runner reported for a step past its deadline."""
+    """Return the failure the runner reports for a step past its deadline."""
     seconds = time.monotonic() - started
     message = f"step {step.number:02d} exceeded its {timeout}s timeout"
     if capture:
         lines = (f"{reporter.command}: {message}",)
     else:
-        # WHY stdout: check's step writes its own lines there and the shell
-        # printed this message through the step's captured stream, not stderr.
+        # WHY stdout: check's step writes its own lines there, so the overrun
+        # message follows the step's output rather than stderr.
         sys.stdout.write(message + "\n")
         lines = ()
     return (

@@ -9,9 +9,12 @@ Two callers share this: ``nucleus apply`` for its rebuild and the log tee, and
 ``nucleus utils shell run-nix`` for the script-facing runner. The two lines the
 deadline path prints are supplied by the caller as ``notice`` and ``expired``,
 because only the command knows its own label and its own error type.
+
+The module also owns writing captured child output to this process's console,
+which cannot always carry it: :func:`forward_text` picks the one replacement
+policy every forwarder here uses.
 """
 
-import os
 import subprocess
 import sys
 import threading
@@ -23,19 +26,13 @@ from typing import NoReturn, TextIO
 from nucleus.core import process
 
 """Public API of this module."""
-__all__ = ("forward", "tee")
+__all__ = ("forward", "forward_text", "tee")
 
 """The heartbeat interval used when a caller passes none or a zero."""
 _DEFAULT_INTERVAL = 30
 
 """How long a stalled command gets between SIGTERM and SIGKILL, in seconds."""
 _TERM_GRACE = 1.0
-
-"""The graceful and forced signals, named without ``signal.Signals`` lookups."""
-_SIGTERM = 15
-
-"""The forced signal number, which ends everything the deadline caught."""
-_SIGKILL = 9
 
 """A reporter that writes one line and continues."""
 type Reporter = Callable[[str], None]
@@ -95,6 +92,26 @@ def forward(
     )
 
 
+def forward_text(stream: TextIO, text: str) -> None:
+    """Write captured child output to ``stream``, replacing what it cannot encode.
+
+    WHY not ``stream.write``: the capture decodes a child as UTF-8 with
+    replacement, so one undecodable byte arrives as U+FFFD, and the console may
+    encode as cp1252 on Windows or as ascii under ``LANG=C``. Neither that byte
+    nor a check mark can be encoded back, so the write raised and ended a run
+    that had already done its work. Replacement is the policy the capture already
+    applies, so the console loses only the glyph.
+    """
+    encoding = getattr(stream, "encoding", None)
+    if not isinstance(encoding, str):
+        # WHY a missing encoding is not a failure: an in-memory sink records text
+        # as text, so it carries nothing to narrow and nothing to lose.
+        stream.write(text)
+    else:
+        stream.write(text.encode(encoding, errors="replace").decode(encoding))
+    stream.flush()
+
+
 def tee(argv: Sequence[str], *, log: Path, env: Mapping[str, str] | None = None) -> int:
     """Run ``argv`` with stderr merged into stdout, copying both to ``log`` and here.
 
@@ -119,8 +136,7 @@ def tee(argv: Sequence[str], *, log: Path, env: Mapping[str, str] | None = None)
         for line in output:
             handle.write(line)
             handle.flush()
-            sys.stdout.write(line)
-            sys.stdout.flush()
+            forward_text(sys.stdout, line)
     return child.wait()
 
 
@@ -135,8 +151,7 @@ def _pump(
         return
     for line in stream:
         collected.append(line)
-        sys.stderr.write(line)
-        sys.stderr.flush()
+        forward_text(sys.stderr, line)
         if marker is not None and seen is not None and marker in line:
             seen.write_text("seen\n", encoding="utf-8")
 
@@ -155,13 +170,18 @@ def _await(
     next_report = step
     while child.poll() is None:
         elapsed = int(time.monotonic() - started)
-        if seen is not None and seen.is_file() and seen.stat().st_size > 0:
-            if elapsed >= next_report and notice is not None:
-                notice(
-                    "waiting for the Nix store garbage collector lock "
-                    f"(elapsed {elapsed}s, deadline {deadline}s)"
-                )
-                next_report += step
+        if (
+            seen is not None
+            and seen.is_file()
+            and seen.stat().st_size > 0
+            and elapsed >= next_report
+            and notice is not None
+        ):
+            notice(
+                "waiting for the Nix store garbage collector lock "
+                f"(elapsed {elapsed}s, deadline {deadline}s)"
+            )
+            next_report += step
         if deadline > 0 and elapsed >= deadline and expired is not None:
             _stop(child)
             expired(deadline)
@@ -170,19 +190,5 @@ def _await(
 
 
 def _stop(child: subprocess.Popen[str]) -> None:
-    """Send SIGTERM to the child's group, then SIGKILL after the grace period."""
-    _signal_group(child, _SIGTERM)
-    time.sleep(_TERM_GRACE)
-    _signal_group(child, _SIGKILL)
-
-
-def _signal_group(child: subprocess.Popen[str], number: int) -> None:
-    """Signal the child's process group, treating a vanished group as done.
-
-    WHY silent: the child has already outlived its deadline, so a signal that
-    cannot be delivered must not replace the 124 verdict the caller reports.
-    """
-    try:
-        os.kill(-child.pid, number)
-    except ProcessLookupError, PermissionError:
-        return
+    """End the child and everything it started, allowing the grace period."""
+    process.end_tree(child, grace=_TERM_GRACE)

@@ -5,7 +5,7 @@ WHY the shared owner holds the preference: macOS and NixOS read the same
 the app-native setting and the OS, so the native setting is set, never disabled.
 
 The registry is read from the live checkout, not from this command's store
-snapshot, because a store tree carries no ``src/modules``.
+snapshot, because a store tree carries no live checkout ``src/nucleus_integrations/apps.json``.
 """
 
 from collections.abc import Sequence

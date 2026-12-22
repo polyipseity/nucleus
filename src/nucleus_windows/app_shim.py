@@ -1,36 +1,28 @@
-"""Deploy the ``nucleus-*`` command shims into the managed bin directory.
+"""Deploy the single ``nucleus`` command shim into the managed bin directory.
 
-The PowerShell original, ``Sync-NucleusAppShim.ps1``, read
-``src/modules/completions/nucleus-apps.json`` and wrote
-``<managed bin>\\nucleus-<name>.cmd`` for every command the repository
-implements. Each shim re-resolves the checkout from ``%NUCLEUS_REPO_ROOT%`` at
-run time, so a shim survives the checkout moving.
+The manifest ``src/nucleus_check/completions/nucleus-apps.json`` lists the one
+``nucleus`` app binary. The shim re-resolves the checkout from
+``%NUCLEUS_REPO_ROOT%`` at run time, so it survives the checkout moving, and
+runs the same Python store dispatch as the Nix wrapper in ``src/flake.nix``.
 
-A command is owned when it has an implementation, and there are two kinds:
-
-- ``scripts\\<name>.ps1`` exists: the shim runs that twin with ``pwsh -File``.
-- ``src\\nucleus_<name>\\__init__.py`` exists: the shim runs the managed harness
-  interpreter with the same dispatch body as the Nix wrapper in
-  ``src/flake.nix``. A ported command deletes its PowerShell twin, so its
-  Python package is the only implementation left to detect.
-
-Commands with neither are skipped by file presence, not by a hand-kept list.
-When disabled, only the shims for commands the repository still implements are
-removed, exactly as the original returned before its stale sweep.
+The shim is owned when the manifest declares ``nucleus`` and the checkout
+carries ``src/nucleus/__init__.py``. When disabled, only the owned
+``nucleus.cmd`` is removed, without a sweep. When enabled, every stale
+``nucleus-*.cmd`` shim is swept so only the one binary remains, while unrelated
+files in the directory stay untouched.
 
 Every filesystem effect and the interpreter lookup are parameters, so the tests
 converge a temporary tree on any host. The shim text is written and compared
-with newline translation off, because the original compared the exact CRLF text
-``Set-Content`` wrote and would otherwise rewrite every shim on every apply.
+with newline translation off, because the shim carries exact CRLF text and would
+otherwise be rewritten on every apply.
 """
 
 import os
-import re
 import sys
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal, cast
+from typing import cast
 
 from nucleus.core import fs, jsonio, output
 from nucleus.core.jsonio import JSON
@@ -40,53 +32,39 @@ from nucleus_windows import managed_paths
 """Public API of this module."""
 __all__ = ("converge",)
 
-"""The command name every reported line carries, as the original's label did."""
+"""The command name every reported line carries."""
 _COMMAND = "nucleus-apps"
 
-"""The manifest that lists every command, below the checkout."""
-_MANIFEST = Path("src", "modules", "completions", "nucleus-apps.json")
+"""The manifest that lists the app binaries, below the checkout."""
+_MANIFEST = Path("src", "nucleus_check", "completions", "nucleus-apps.json")
 
-"""The manifest key that holds the command names."""
+"""The manifest key that holds the app binary names."""
 _COMMANDS = "commands"
 
-"""The prefix that makes a shim one this module owns."""
-_PREFIX = "nucleus-"
+"""The app binary this module owns."""
+_APP = "nucleus"
 
 """The suffix every shim carries."""
 _SUFFIX = ".cmd"
 
+"""The prefix that marks a stale per-command shim for the sweep."""
+_STALE_PREFIX = "nucleus-"
+
 """The prefix and suffix the stale-shim sweep matches, case-folded."""
-_SWEEP_FOLDED = (_PREFIX.casefold(), _SUFFIX.casefold())
+_SWEEP_FOLDED = (_STALE_PREFIX.casefold(), _SUFFIX.casefold())
 
-"""A shim file name, capturing the command name it is for.
-
-WHY ``IGNORECASE``: the original matched with ``-match``, which is
-case-insensitive, so a shim whose name differs only in case is still one it owns.
-"""
-_SHIM_NAME = re.compile(rf"^{_PREFIX}(.+){re.escape(_SUFFIX)}$", re.IGNORECASE)
-
-"""The directory below the checkout that holds the PowerShell twins."""
-_SCRIPT_DIR = Path("scripts")
-
-"""The directory below the checkout that holds the Python command packages."""
-_PACKAGE_DIR = Path("src")
-
-"""The file that makes a directory a command's Python package."""
-_PACKAGE_ENTRY = "__init__.py"
+"""The file that makes the checkout own the single shim."""
+_PACKAGE_ENTRY = Path("src", "nucleus", "__init__.py")
 
 """The first line every shim carries."""
 _SHIM_HEADER = "@echo off"
 
-"""The line terminator the original wrote, CRLF on every host."""
+"""The line terminator the shim uses, CRLF on every host."""
 _NEWLINE = "\r\n"
 
 
-"""How a declared command is implemented, which decides the shim body."""
-type _Kind = Literal["python", "script"]
-
-
 class _ShimError(Exception):
-    """A manifest whose shape leaves the owned commands unknowable."""
+    """A manifest whose shape leaves the owned shim unknowable."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -94,7 +72,7 @@ class _Effects:
     """The effects one convergence makes, so a test owns every one of them."""
 
     exists: Callable[[Path], bool]
-    """Answer whether a path exists, as ``Test-Path`` did."""
+    """Answer whether a path exists."""
 
     ensure_dir: Callable[[Path], None]
     """Create a directory and any missing parent."""
@@ -116,7 +94,7 @@ class _Effects:
 
 
 def _exists(path: Path) -> bool:
-    """Answer whether ``path`` exists, as ``Test-Path -LiteralPath`` did."""
+    """Answer whether ``path`` exists."""
     return path.exists()
 
 
@@ -136,13 +114,12 @@ def _unlink(path: Path) -> None:
 
 
 def _list_shims(shim_dir: Path) -> tuple[Path, ...]:
-    """Return every candidate shim directly below ``shim_dir``, sorted by name.
+    """Return every candidate per-command shim directly below ``shim_dir``, sorted.
 
-    WHY a case-folded match instead of a glob: the original filtered with
-    ``-Filter``, which ignores case, and a POSIX test host's glob does not.
-    WHY a directory that cannot be listed answers nothing: the original swept
-    with ``-ErrorAction SilentlyContinue``, so a listing failure removed no shim
-    instead of ending the sweep.
+    WHY a case-folded match instead of a glob: Windows filenames match
+    case-insensitively, while a POSIX test host's glob is case-sensitive.
+    WHY a directory that cannot be listed answers nothing: a listing failure
+    removes no shim instead of ending the sweep.
     """
     prefix, suffix = _SWEEP_FOLDED
     try:
@@ -171,17 +148,15 @@ def converge(
     unlink: Callable[[Path], None] = _unlink,
     write_text: Callable[[Path, str], None] = _write_text,
 ) -> tuple[Path, ...]:
-    """Converge every owned shim in ``shim_dir``, answering the paths changed.
+    """Converge the owned shim in ``shim_dir``, answering the paths changed.
 
-    ``enabled`` false removes the shim of each command the repository still
-    implements, and starts no stale sweep, as the original returned first.
+    ``enabled`` false removes the owned ``nucleus.cmd`` and starts no sweep.
     ``environ`` supplies the profile the harness interpreter resolves below and
     defaults to this process's environment.
 
-    A failure is reported at warning level rather than raised: the original
-    wrapped its whole body in one ``catch`` that warned, so a refusal here left
-    the apply that called it running, and the paths already changed are still
-    answered.
+    A failure is reported at warning level rather than raised, so a refused
+    convergence leaves the apply that called it running, and the paths already
+    changed are still answered.
     """
     effects = _Effects(
         exists=exists,
@@ -199,48 +174,46 @@ def converge(
         owned = _owned(repo_root, effects)
         if not enabled:
             return tuple(_removed(owned, shim_dir, effects))
-        # WHY resolved once before the loop: an undefined USER root is a failure
-        # of the step, so it must not depend on whether a shim needed rewriting.
-        interpreter = (
-            effects.python_exe(effective) if "python" in owned.values() else ""
-        )
-        for name, kind in owned.items():
-            shim = shim_dir / f"{_PREFIX}{name}{_SUFFIX}"
-            body = _body(kind, name, interpreter)
-            if effects.exists(shim) and effects.read_text(shim) == body:
-                continue
-            effects.write_text(shim, body)
-            _report(Level.NOTICE, f"wrote {shim}")
-            changed.append(shim)
-        changed.extend(_sweep(owned, shim_dir, effects))
+        if owned:
+            # WHY resolved before the write: an undefined USER root is a failure
+            # of the step, so it must not depend on whether the shim needed
+            # rewriting.
+            interpreter = effects.python_exe(effective)
+            shim = shim_dir / f"{_APP}{_SUFFIX}"
+            body = _body(interpreter)
+            if not (effects.exists(shim) and effects.read_text(shim) == body):
+                effects.write_text(shim, body)
+                _report(Level.NOTICE, f"wrote {shim}")
+                changed.append(shim)
+        changed.extend(_sweep(shim_dir, effects))
     except (OSError, ValueError, _ShimError, managed_paths.ManagedPathError) as error:
         _report(Level.WARNING, f"failed: {error}")
     return tuple(changed)
 
 
-def _owned(repo_root: Path, effects: _Effects) -> dict[str, _Kind]:
-    """Return the commands the checkout implements, keyed to their kind.
+def _owned(repo_root: Path, effects: _Effects) -> bool:
+    """Answer whether the checkout owns the single ``nucleus`` shim.
 
-    A declared command with neither implementation is skipped by file presence,
-    which is why no list of names is kept here. An absent manifest is a warning,
-    and the empty result then makes the enabled sweep treat every existing shim
-    as stale, exactly as the original's empty table did.
+    The manifest must declare ``nucleus`` and the checkout must carry
+    ``src/nucleus/__init__.py``. An absent manifest is a warning, and the false
+    result then makes the enabled sweep treat every stale per-command shim as
+    stale.
+
+    Raises:
+        _ShimError: When the manifest is malformed, so an unreadable document
+            never reads as an empty one.
     """
     manifest = repo_root / _MANIFEST
     if not effects.exists(manifest):
         _report(Level.WARNING, f"manifest not found: {manifest}")
-        return {}
-    owned: dict[str, _Kind] = {}
-    for name in _declared(manifest, effects):
-        if effects.exists(repo_root / _SCRIPT_DIR / f"{name}.ps1"):
-            owned[name] = "script"
-        elif effects.exists(repo_root / _PACKAGE_DIR / _package(name) / _PACKAGE_ENTRY):
-            owned[name] = "python"
-    return owned
+        return False
+    if _APP not in _declared(manifest, effects):
+        return False
+    return effects.exists(repo_root / _PACKAGE_ENTRY)
 
 
 def _declared(manifest: Path, effects: _Effects) -> tuple[str, ...]:
-    """Return the command names ``manifest`` declares, in the manifest's order.
+    """Return the app names ``manifest`` declares, in the manifest's order.
 
     Raises:
         _ShimError: When the document is no object, declares no command list, or
@@ -261,68 +234,51 @@ def _declared(manifest: Path, effects: _Effects) -> tuple[str, ...]:
     return tuple(names)
 
 
-def _package(name: str) -> str:
-    """Return the package directory a command name maps to.
-
-    WHY the underscore: a Python package name cannot carry a hyphen, so a
-    hyphenated command name maps to an underscored package directory.
-    """
-    return f"nucleus_{name.replace('-', '_')}"
-
-
-def _dispatch(name: str) -> str:
+def _dispatch() -> str:
     """Return the import-and-dispatch body the Nix wrapper also runs.
 
     WHY the import-root argument: the checkout carries no installed-distribution
     metadata for the entry-point lookup, so the shim hands its own ``src`` to
-    ``sys.path`` before importing the command module.
+    ``sys.path`` before importing the store dispatch module.
     """
     return (
         "import sys; "
         "sys.path.insert(0, sys.argv[1]); "
         "from nucleus import Invocation; "
-        f"from {_package(name)} import main; "
-        f"raise SystemExit(main(Invocation('{name}', tuple(sys.argv[2:]), "
+        "from nucleus.store import main; "
+        "raise SystemExit(main(Invocation('nucleus', tuple(sys.argv[2:]), "
         "frozenset(), {})))"
     )
 
 
-def _body(kind: _Kind, name: str, python_exe: str) -> str:
-    """Return one shim's text: the header line, then the command, both CRLF-ended."""
-    if kind == "python":
-        command = f'"{python_exe}" -c "{_dispatch(name)}" "%NUCLEUS_REPO_ROOT%\\src" %*'
-    else:
-        command = f'pwsh -NoProfile -File "%NUCLEUS_REPO_ROOT%\\scripts\\{name}.ps1" %*'
+def _body(python_exe: str) -> str:
+    """Return the shim's text: the header line, then the command, both CRLF-ended."""
+    command = f'"{python_exe}" -c "{_dispatch()}" "%NUCLEUS_REPO_ROOT%\\src" %*'
     return f"{_SHIM_HEADER}{_NEWLINE}{command}{_NEWLINE}"
 
 
-def _removed(
-    owned: Mapping[str, _Kind], shim_dir: Path, effects: _Effects
-) -> list[Path]:
-    """Remove the shim of every owned command, answering the paths removed."""
-    removed: list[Path] = []
-    for name in owned:
-        shim = shim_dir / f"{_PREFIX}{name}{_SUFFIX}"
-        if not effects.exists(shim):
-            continue
-        effects.unlink(shim)
-        _report(Level.NOTICE, f"removed {shim}")
-        removed.append(shim)
-    return removed
+def _removed(owned: bool, shim_dir: Path, effects: _Effects) -> list[Path]:
+    """Remove the owned ``nucleus.cmd``, answering the paths removed."""
+    if not owned:
+        return []
+    shim = shim_dir / f"{_APP}{_SUFFIX}"
+    if not effects.exists(shim):
+        return []
+    effects.unlink(shim)
+    _report(Level.NOTICE, f"removed {shim}")
+    return [shim]
 
 
-def _sweep(owned: Mapping[str, _Kind], shim_dir: Path, effects: _Effects) -> list[Path]:
-    """Remove the owned shims of commands the checkout no longer implements.
+def _sweep(shim_dir: Path, effects: _Effects) -> list[Path]:
+    """Remove every other owned-looking shim, leaving the kept ``nucleus.cmd``.
 
-    WHY the case folding: the original asked a PowerShell hashtable, which is
-    case-insensitive, so a shim differing from a declared name only in case was
-    kept rather than swept.
+    WHY the case folding: owned shim names match case-insensitively, so a shim
+    differing only in case is still swept.
     """
-    kept = {name.casefold() for name in owned}
+    kept = f"{_APP}{_SUFFIX}".casefold()
     removed: list[Path] = []
     for shim in effects.list_shims(shim_dir):
-        matched = _SHIM_NAME.match(shim.name)
-        if matched is None or matched.group(1).casefold() in kept:
+        if shim.name.casefold() == kept:
             continue
         effects.unlink(shim)
         _report(Level.NOTICE, f"removed stale {shim}")
@@ -333,9 +289,8 @@ def _sweep(owned: Mapping[str, _Kind], shim_dir: Path, effects: _Effects) -> lis
 def _report(level: Level | None, message: str) -> None:
     """Write one console line for ``message`` under this module's label.
 
-    The original wrapped each message in ``[$label]`` on top of the prefix its
-    output helper added; every ported twin here reports its label once, as the
-    command name, so this does the same.
+    Each message reports its label once, as the command name, with no
+    additional ``[$label]`` prefix.
     """
     output.emit(
         _COMMAND,

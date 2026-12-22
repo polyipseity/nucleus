@@ -1,4 +1,0 @@
-{
-# context line
-StandardOutPath = "/dev/null";
-}

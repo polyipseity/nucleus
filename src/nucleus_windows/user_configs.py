@@ -2,7 +2,7 @@
 
 Each entry is one file the repository owns and the user may edit in place, which
 is the same contract the POSIX side gives through
-``nucleus-utils symlinks seed-writable``.
+``nucleus utils symlinks seed-writable``.
 The declaration is data, so a new file is one table row rather than a new script.
 """
 
@@ -17,7 +17,7 @@ from nucleus.core.output import Level
 from nucleus_windows import config_deploy
 
 """Public API of this module."""
-__all__ = ("Config", "CONFIGS", "ConfigError", "sync_all", "sync_one")
+__all__ = ("CONFIGS", "Config", "ConfigError", "sync_all", "sync_one")
 
 
 class ConfigError(RuntimeError):
@@ -51,7 +51,7 @@ class Config:
     """
 
 
-"""The files this step deploys, in the order the scripts ran."""
+"""The files this step deploys, in deployment order."""
 CONFIGS: tuple[Config, ...] = (
     Config(
         name="bun",
@@ -75,8 +75,8 @@ CONFIGS: tuple[Config, ...] = (
     Config(
         name="direnv",
         config="direnv",
-        source="direnv.toml",
-        target=".config/direnv/direnv.toml",
+        source="direnvrc",
+        target=".config/direnv/direnvrc",
     ),
     Config(
         name="nextest",
@@ -187,7 +187,7 @@ def _root(config: Config, environ: Mapping[str, str]) -> Path:
             quietly replaced with the current one.
     """
     root = environ.get(config.environment)
-    if not root:
+    if not bool(root):
         raise ConfigError(
             f"{config.name}: {config.environment} is unset, so {config.target} "
             "has no destination"

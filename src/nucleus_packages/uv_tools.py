@@ -35,7 +35,7 @@ _FLAKE_PREFIX = "flake:"
 
 @dataclass(frozen=True, slots=True)
 class Row:
-    """One desired tool, as ``src/modules/packages/desired.json`` declares it."""
+    """One desired tool, as ``src/nucleus_packages/desired.json`` declares it."""
 
     python: str
     """The Python version the tool installs with, or ``""``."""
@@ -48,9 +48,9 @@ class Row:
 def run(argv: Sequence[str]) -> int:
     """Install the desired tools and uninstall the rest.
 
-    Positional contract, unchanged from the shell: ``<uv> <awk> <grep> <jq>
-    <desired-json>``. ``awk``, ``grep``, and ``jq`` stay in the list so Nix keeps
-    passing the same argv; the JSON documents are read here instead.
+    Positional contract: ``<uv> <awk> <grep> <jq> <desired-json>``. ``awk``,
+    ``grep``, and ``jq`` stay in the list so Nix keeps passing the same argv; the
+    JSON documents are read here.
     """
     if len(argv) != 5:
         console.error(_USAGE, label=_LABEL)
@@ -77,7 +77,7 @@ def _desired(document: str) -> dict[str, Row]:
     """
     try:
         entries = locks.desired_entries(document)
-    except ValueError as error:
+    except (TypeError, ValueError) as error:
         console.error(
             f"could not parse the desired uv tool list: {error}", label=_LABEL
         )
@@ -131,12 +131,12 @@ def _needs_install(
     """Return whether ``name`` is missing or drifted from its lockfile pin.
 
     WHY a repository pin compares its revision: a tool installed from a VCS
-    revision records no comparable version, so the shell converged it on the
-    presence of that revision alone.
+    revision records no comparable version, so convergence checks the presence
+    of that revision alone.
     """
     if name not in recorded:
         return True
-    version, source, rev = locks.pin_fields(locks.pin(document, _SECTION, name))
+    version, _source, rev = locks.pin_fields(locks.pin(document, _SECTION, name))
     pin = version or rev
     return bool(pin) and recorded[name] != pin
 
@@ -266,9 +266,9 @@ def _with_extras(name: str, spec: str, extras: str) -> str:
 
     WHY extras sit on the name: PEP 508 puts them directly after the
     distribution name, so ``toolkit==1.2.0`` becomes ``toolkit[cli]==1.2.0`` and
-    ``toolkit @ git+...`` becomes ``toolkit[cli] @ git+...``. The shell appended
-    them to the whole spec, which produced ``toolkit==1.2.0[cli]``: the shell was
-    wrong and every pinned tool with extras failed to install.
+    ``toolkit @ git+...`` becomes ``toolkit[cli] @ git+...``. Appending them to
+    the whole spec would produce ``toolkit==1.2.0[cli]`` and every pinned tool
+    with extras would fail to install.
     """
     if spec.startswith(name):
         return f"{name}[{extras}]{spec[len(name) :]}"

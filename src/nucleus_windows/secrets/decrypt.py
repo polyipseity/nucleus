@@ -1,11 +1,10 @@
 """SOPS decryption behind the Windows identity fallback chain.
 
-Python form of ``Get-Secret`` and ``Get-DecryptedBlob``: the blob decryptor is
-here because it calls the same ``Invoke-SopsDecrypt`` chain. The order — machine
-SSH key, machine age key, user SSH keys, primary SSH key, GPG keyring — and the
-fallback from each failed attempt to the next are the original's, as are the
-accepted input, the result, and both failure messages. Every decryption attempt
-is the caller's injected child runner, so the chain is testable without a key.
+:func:`secret` and :func:`decrypted_blob` share one decryption chain. The chain
+tries the machine SSH key, the machine age key, the user SSH keys, the primary
+SSH key, and the GPG keyring, falling back from each failed attempt to the next.
+Every decryption attempt is the caller's injected child runner, so the chain is
+testable without a key.
 """
 
 import os
@@ -71,7 +70,7 @@ def secret(
     recipient, ``repo_root`` holds the per-user manifests whose keys are tried
     next, and ``primary_ssh_key_path`` is the optional transition key tried after
     those and before the GPG keyring of ``gpg_exe``. The result is the decrypted
-    payload parsed from JSON, as ``ConvertFrom-Json`` returned it.
+    payload parsed from JSON.
     """
     decrypted = _decrypt(
         argv=(str(sops_exe), "--decrypt", "--output-type", "json", str(file_path)),
@@ -138,9 +137,9 @@ def _decrypt(
 ) -> str | None:
     """Return the stdout of the first identity that decrypts ``argv``, else ``None``.
 
-    A source that is absent is skipped silently, exactly as the original's
-    ``Test-Path`` guards did; a source that is present but fails falls through to
-    the next one. The GPG keyring is entered only when it holds a secret key.
+    A source that is absent is skipped silently; a source that is present but
+    fails falls through to the next one. The GPG keyring is entered only when it
+    holds a secret key.
     """
     if host_key_path.exists():
         _emit("Found machine SSH key. Trying machine-key decryption first...")
@@ -236,7 +235,7 @@ def _user_ssh_key_paths(repo_root: Path) -> tuple[Path, ...]:
         manifest = home.joinpath(*_MANIFEST)
         if not manifest.is_file():
             continue
-        # One path per line, blank lines skipped, as Get-Content and Trim did.
+        # One path per line, blank lines skipped.
         paths.extend(
             Path(line.strip())
             for line in manifest.read_text(encoding="utf-8").splitlines()
@@ -257,16 +256,18 @@ def _home(username: str) -> Path | None:
     candidate = Path(os.environ["SystemDrive"]).joinpath(_PROFILES, username)
     if candidate.is_dir():
         return candidate
-    # WHY unchecked: the original probed with -ErrorAction SilentlyContinue,
-    # because a username without a profile record is an expected answer here.
+    # WHY unchecked: a username without a profile record is an expected answer
+    # here, so the child failure is not raised.
     completed = process.run(
         (
             process.executable("powershell"),
             "-NoProfile",
             "-Command",
-            "Get-CimInstance -ClassName Win32_UserProfile | "
-            f"Where-Object {{ $_.LocalPath -match '\\\\{re.escape(username)}$' }} | "
-            "Select-Object -First 1 -ExpandProperty LocalPath",
+            (
+                "Get-CimInstance -ClassName Win32_UserProfile | "
+                f"Where-Object {{ $_.LocalPath -match '\\\\{re.escape(username)}$' }} | "
+                "Select-Object -First 1 -ExpandProperty LocalPath"
+            ),
         ),
         check=False,
     )

@@ -13,7 +13,7 @@ from pathlib import Path
 from nucleus_windows.managed_links import Link, direct
 
 """Public API of this module."""
-__all__ = ("Declaration", "DECLARATIONS", "build")
+__all__ = ("DECLARATIONS", "Declaration", "build")
 
 
 @dataclass(frozen=True, slots=True)

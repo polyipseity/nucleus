@@ -6,7 +6,7 @@ creates the log subdirectories every service declares, and
 ``replica_sync_scheduled_task`` checks the replica sync's handover exists and
 removes the task when the feature is off.
 
-Each keeps its original's tolerance: a missing manifest is a no-op rather than a
+Each step has its own tolerance: a missing manifest is a no-op rather than a
 failure, a failing activation is a warning the apply continues past, and a task
 that the DSC file owns is removed here only when it is being disabled.
 """
@@ -20,7 +20,7 @@ from typing import cast
 from nucleus.core import jsonio, output, process
 from nucleus.core.jsonio import JSON
 from nucleus.core.output import Level
-from nucleus_windows import log_management
+from nucleus_svc import log_management
 
 """Public API of this module."""
 __all__ = (
@@ -91,7 +91,7 @@ def terminal_activations(local_app_data: Path) -> tuple[str, ...]:
 def ensure_log_dir(services_json: Path, repo_root: Path) -> tuple[Path, ...]:
     """Create every log subdirectory ``services_json`` declares, in order.
 
-    Both roots come from :mod:`nucleus_windows.log_management`, so this step and
+    Both roots come from :mod:`nucleus_svc.log_management`, so this step and
     a service that writes its own log agree on where the directories are.
     """
     declaration = _services(jsonio.read(services_json))
@@ -122,7 +122,7 @@ def replica_sync_scheduled_task(repo_root: Path, *, enabled: bool) -> bool:
             _unregister(_REPLICA_TASK)
             _emit(_COMMAND, f"removed scheduled task '{_REPLICA_TASK}' (disabled)")
         return False
-    handover = repo_root / "src" / "scripts" / "lib" / "python-handover.ps1"
+    handover = repo_root / "src" / "nucleus_utils" / "shell" / "python-handover.ps1"
     if not handover.is_file():
         _emit(
             _COMMAND, f"cloud sync handover not found at '{handover}'.", Level.WARNING
@@ -170,7 +170,7 @@ def _names(value: JSON) -> tuple[str, ...]:
 def _object(value: JSON) -> Mapping[str, JSON]:
     """Return ``value`` as an object, or an empty one when it is not."""
     if not isinstance(value, Mapping):
-        return {}
+        return dict[str, JSON]()
     # WHY: narrowing a ``Mapping`` drops its key and value arguments, which
     # ``JSON`` itself declares.
     return cast("Mapping[str, JSON]", value)

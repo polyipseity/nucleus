@@ -1,7 +1,7 @@
 """The ``nucleus logs`` flag grammar, parsed per command group.
 
-Options are parsed per group, exactly as the shell parsed them, so an option a
-group does not act on is refused instead of being silently accepted.
+Options are parsed per group, so an option a group does not act on is refused
+instead of being silently accepted.
 """
 
 from collections.abc import Sequence
@@ -15,7 +15,7 @@ __all__ = ("Options", "control", "label", "named", "scope_only")
 
 @dataclass(frozen=True, slots=True)
 class Options:
-    """Every flag any group can set, with the shell's defaults."""
+    """Every flag any group can set, with the defaults."""
 
     name: str = ""
     scope: str = "user"
@@ -176,8 +176,8 @@ def scope_only(arguments: Sequence[str], *, scope: str) -> str:
         if token == "--scope":
             index, current = _consume(arguments, index)
         elif token == "--json":
-            # WHY accepted: the shell took it for forward compatibility and kept
-            # printing one name per line, so refusing it would change the parse.
+            # WHY accepted: ``--json`` is kept for forward compatibility while
+            # the command keeps printing one name per line.
             pass
         else:
             raise console.LogsError(f"unsupported option '{token}' for --list-logs")

@@ -1,9 +1,8 @@
 """Machine age key auto-registration for SOPS decryption on this host.
 
-Python form of ``Register-HostAgeKey``: it derives this machine's age public key
-from its SSH host public key, inserts it into ``.sops.yaml`` when missing, and
-rewraps every SOPS-encrypted file. Idempotent, because a registered key returns
-immediately.
+:func:`register_host_age_key` derives this machine's age public key from its SSH
+host public key, inserts it into ``.sops.yaml`` when missing, and rewraps every
+SOPS-encrypted file. Idempotent, because a registered key returns immediately.
 
 Insertion preserves the line-ending style found in ``.sops.yaml`` and lands above
 the machine-key marker; a missing marker fails fast. ``sops updatekeys`` needs
@@ -180,9 +179,8 @@ def _read(path: Path) -> str:
 def _write(path: Path, text: str) -> None:
     """Write ``text`` to ``path`` as UTF-8 with the line endings it already carries."""
     # WHY: Python's text mode translates every ``\n`` to the platform newline,
-    # which on Windows would rewrite the committed file as CRLF. The original
-    # wrote with ``WriteAllText``, which translated nothing, so the style found
-    # in the file is the style written back.
+    # which on Windows would rewrite the committed file as CRLF, so writing with
+    # ``newline=""`` keeps the style found in the file.
     path.write_text(text, encoding="utf-8", newline="")
 
 

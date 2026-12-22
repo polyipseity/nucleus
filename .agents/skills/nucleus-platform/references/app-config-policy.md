@@ -1,20 +1,20 @@
 ---
-description: "Use when adding or editing configs in src/modules/configs/ or application settings."
+description: "Use when adding or editing configs in src/nucleus_*/configs/, src/nucleus/config/, or application settings."
 name: "Application Config Policy"
-applyTo: "src/modules/configs/**, src/modules/**/*.nix, src/hosts/**/*.nix, src/platforms/Windows/modules/**/*.ps1, src/flake.nix, src/users/**/*.json, tests/modules/*-tests.nix, tests/integration/*-tests.nix"
+applyTo: "src/nucleus/config/**, src/nucleus/**/*.nix, src/nucleus_*/configs/**, src/nucleus_*/**/*.nix, src/nucleus_windows/**/*.py, src/flake.nix, src/users/**/*.json, tests/src/**/*-tests.nix"
 ---
 
 # Application config policy
 
-Method priority for `src/modules/configs/`. Method 1 is the default; deviations need `# check-suppress:config-method: method N (name) -- <technical reason>`. Preference is not a technical reason.
+Method priority for `src/nucleus_*/configs/` and `src/nucleus/config/`. Method 1 is the default; deviations need `# check-suppress:config-method: method N (name) -- <technical reason>`. Preference is not a technical reason.
 
 ## Method 1: writable symlink
 
-Symlink the app config path into the repo tree. POSIX uses `nucleus-utils symlinks seed-writable` (`entryAfter [ "linkGeneration" ]`, anchored to `NUCLEUS_REPO_ROOT` or the recorded repo-root file); Windows uses `New-Item -ItemType SymbolicLink` to `$env:NUCLEUS_REPO_ROOT` through `Deploy-WritableSymlink` in `ConfigHelpers.ps1`.
+Symlink the app config path into the repo tree. POSIX uses `nucleus utils symlinks seed-writable` (`entryAfter [ "linkGeneration" ]`, anchored to `NUCLEUS_REPO_ROOT` or the recorded repo-root file); Windows uses `deploy_writable_symlink` in `src/nucleus_windows/config_deploy.py`, anchored to `$env:NUCLEUS_REPO_ROOT`.
 
-Never use `mkOutOfStoreSymlink` with a `repoRoot`-derived path: `repoRoot = ../.` copies into read-only `/nix/store/*-source`, so writes fail `EACCES`. See `src/platforms/macOS/scripts/macos-configure-linearmouse.sh`.
+Never use `mkOutOfStoreSymlink` with a `repoRoot`-derived path: `repoRoot = ../.` copies into read-only `/nix/store/*-source`, so writes fail `EACCES`. See `src/nucleus_macos/linearmouse.py`.
 
-`managedSymlinkPaths` in `src/modules/home.nix` owns writability: `writable = true` stays unhardened, the rest is re-hardened by `protectOutOfStoreSymlinks`. The helper takes no writable flag and never calls protect or unprotect. Use this method when the app tolerates a symlink and does not overwrite it with generated state; otherwise disable auto-write or use Method 2 or 3.
+`managedSymlinkPaths` in `src/nucleus/home.nix` owns writability: `writable = true` stays unhardened, the rest is re-hardened by `protectOutOfStoreSymlinks`. The helper takes no writable flag and never calls protect or unprotect. Use this method when the app tolerates a symlink and does not overwrite it with generated state; otherwise disable auto-write or use Method 2 or 3.
 
 ## Method 2: read-only deployment
 
@@ -30,11 +30,11 @@ Nucleus-owned scripts only, reading config through `$NUCLEUS_REPO_ROOT`.
 
 ## Host-specific lib/
 
-`src/modules/configs/<name>/lib/` holds overrides an app auto-loads (direnv `lib/*.sh`). The base config stays valid on all hosts; an override deploys only where it applies, documented in the lib header and deployment module. Example: `src/users/default/direnv/lib/apple-sdk-override.sh`, a macOS `_nix()` override deployed by `shell/default.nix`; Windows gets only base `direnvrc`.
+`src/nucleus_*/configs/<name>/lib/` holds overrides an app auto-loads. The base config stays valid on all hosts; an override deploys only where it applies, documented in the lib header and deployment module. When the override is host-neutral, keep it in the base config: `src/users/default/direnv/direnvrc` defines the `_nix()` hook that pipes `nix print-dev-env` through `nucleus utils shell filter-nix-dev-env`.
 
 ## Per-user overrides
 
-`src/users/<username>/<config>/` over `src/users/default/<config>/`, per `user-config-placement.instructions.md`. Merge order `defaults // platform_overrides // user_overrides`; override fields declared in the user registry (`src/users/<username>/<domain>.json`) and merged in platform activation (`users-registry.nix`, `Load-UserRegistry.ps1`). Method 1 still applies under `src/users/`.
+`src/users/<username>/<config>/` over `src/users/default/<config>/`, per `user-config-placement.instructions.md`. Merge order `defaults // platform_overrides // user_overrides`; override fields declared in the user registry (`src/users/<username>/<domain>.json`) and merged in platform activation (`src/nucleus/users/registry.nix`, `src/nucleus_windows/user_registry.py`). Method 1 still applies under `src/users/`.
 
 ## Storage, parity, tests
 

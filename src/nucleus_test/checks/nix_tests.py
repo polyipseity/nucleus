@@ -8,9 +8,7 @@ assertions with ``builtins.length`` without forcing them. The evaluation then
 runs ``nix-instantiate --eval --strict`` over every test file, one at a time,
 so a failure is attributable to its own file.
 
-The Windows twin keeps the same two rules in
-``src/scripts/lib/nix-test-eval.ps1``; the rules here are pinned by the test
-beside this module.
+The rules here are pinned by the test beside this module.
 """
 
 import os
@@ -111,8 +109,8 @@ def _pin(context: RunContext) -> bool:
                 'rerun with NUCLEUS_PINNED_NIXPKGS="$NIX_PATH_PIN" nucleus test '
                 "(no NIX_PATH=, no nix_path prefix)",
             )
-            # WHY no body dump here: the shell let the build's own stderr through,
-            # so the reason the pin failed is already in this step's capture.
+            # WHY no body dump here: the reason the pin failed is already in the
+            # captured child streams.
             report.print_raw(completed.stdout + completed.stderr)
             return False
         if not (Path(out) / "nixpkgs").is_dir():
@@ -188,4 +186,6 @@ def _read(path: Path) -> str | None:
         return None
 
 
-register_step(_NUMBER, _ID, _NAME, run, tools=("nix", "nix-instantiate"))
+register_step(
+    _NUMBER, _ID, _NAME, run, requires=("nix",), tools=("nix", "nix-instantiate")
+)

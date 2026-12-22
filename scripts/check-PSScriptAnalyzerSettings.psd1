@@ -3,7 +3,7 @@
 # ============================================================================
 #
 # This file controls which PSScriptAnalyzer rules are excluded during
-# repository check runs (check.sh / check.ps1, step 2).
+# repository check runs (nucleus check, step 2).
 #
 # Adding, removing, or changing ExcludeRules in this file without
 # explicit user approval is FORBIDDEN. If you believe a rule should
@@ -21,8 +21,8 @@
   PSScriptAnalyzer settings for repository check (pre-commit/lint) runs.
 
 .DESCRIPTION
-  This settings file is used by scripts/check-pwsh.ps1 during repository check
-  runs (check.sh / check.ps1). It excludes rules that are prohibitively slow
+  This settings file is used by nucleus check (step 2, PowerShell syntax/lint)
+  during repository check runs. It excludes rules that are prohibitively slow
   for fast pre-commit validation.
 
   Wall-clock benchmark (isolated single-pass runs, each in a fresh pwsh process,
@@ -39,7 +39,7 @@
   reduces check time from ~56s to sub-second. Remaining 60 rules: all <1.2s each.
 
   To re-benchmark after updating PSScriptAnalyzer:
-    pwsh .agents/skills/pssa-rule-benchmark/pssa-rule-benchmark.ps1
+    uv run --locked python .agents/skills/pssa-rule-benchmark/main.py
 
   Related settings files (all intentionally separate — no deduplication):
     scripts/test-PSScriptAnalyzerSettings.psd1                   — full-coverage test runs

@@ -1,23 +1,20 @@
 """Recoverable deletion of VM artifacts through the repository's transports.
 
-The shell entry point deleted with ``rm``. This command keeps the repository's
-rule instead: every removal goes through ``safe-rm`` and, where it is absent,
-``rip``, so a mistaken deletion stays recoverable. A host with neither is a
-provisioning defect and refuses to delete rather than reaching for ``rm``.
+Every removal goes through ``safe-rm`` and, where it is absent, ``rip``, so a
+mistaken deletion stays recoverable. A host with neither is a provisioning
+defect and refuses to delete rather than reaching for ``rm``.
 """
 
 import shutil
 import sys
 from pathlib import Path
 
-from nucleus.core import process
+from nucleus.core import process, stream
+from nucleus.core.deletion import DELETION_TRANSPORTS
 from nucleus_vm import console
 
 """Public API of this module."""
 __all__ = ("remove",)
-
-"""The recoverable deletion transports, in the order ``lib.sh`` prefers them."""
-_TRANSPORTS = ("safe-rm", "rip")
 
 
 def remove(path: Path, *, recursive: bool = False) -> bool:
@@ -32,19 +29,19 @@ def remove(path: Path, *, recursive: bool = False) -> bool:
         (executable, *_flags(name, recursive), "--", str(path)), check=False
     )
     if not completed.ok:
-        sys.stderr.write(completed.stderr)
+        stream.forward_text(sys.stderr, completed.stderr)
         return False
     return True
 
 
 def _transport() -> tuple[str, str]:
     """Return the resolved deletion transport and its program name."""
-    for name in _TRANSPORTS:
+    for name in DELETION_TRANSPORTS:
         executable = shutil.which(name)
         if executable is not None:
             return (executable, name)
     console.error(
-        "no recoverable deletion tool is available; nucleus-apply provisions "
+        "no recoverable deletion tool is available; nucleus apply provisions "
         "safe-rm, and rip is its fallback"
     )
 

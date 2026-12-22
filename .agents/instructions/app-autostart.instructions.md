@@ -1,7 +1,7 @@
 ---
 description: "Use when adding, editing, or reviewing GUI/user app auto-start or menu-bar/tray-icon entries in apps.json or the convergence tooling (src/nucleus_integrations/autostart.py, src/nucleus_integrations/menu_bar.py, src/nucleus_windows/user_state.py). Enforces the never-app-owned-startup policy, platform-prefixed kinds, single uniform mechanism per platform, and the menu-bar icon registry."
 name: "App Auto-Start & Menu-Bar Registry"
-applyTo: "src/modules/apps.json, src/modules/apps.schema.json, src/nucleus_integrations/autostart.py, src/nucleus_integrations/menu_bar.py, src/nucleus_macos/app_autostart.py, src/nucleus_macos/menu_bar.py, src/nucleus_nixos/app_autostart.py, src/nucleus_nixos/menu_bar.py, src/nucleus_windows/user_state.py"
+applyTo: "src/nucleus_integrations/apps.json, src/nucleus_integrations/apps.schema.json, src/nucleus_integrations/autostart.py, src/nucleus_integrations/menu_bar.py, src/nucleus_macos/app_autostart.py, src/nucleus_macos/menu_bar.py, src/nucleus_nixos/app_autostart.py, src/nucleus_nixos/menu_bar.py, src/nucleus_windows/user_state.py"
 ---
 
 # App auto-start registry

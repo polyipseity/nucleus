@@ -1,9 +1,8 @@
 """Mount points, mount-table states, and log tails for ``status`` and ``restart``.
 
-The shell shared this plumbing between ``do_status`` and ``do_restart`` through
-``_cloud_mount_targets``: one row per enabled mount with its id, resolved mount
-point, and retained mount log. The log path mirrors what
-``src/modules/cloud-drives.nix`` passes the wrapper as its ``-LogFile`` value.
+One row per enabled mount carries its id, resolved mount point, and retained
+mount log; status and restart share this plumbing. The log path mirrors what
+``src/nucleus_cloud/cloud-drives.nix`` passes the wrapper as its ``-LogFile`` value.
 """
 
 import sys
@@ -11,13 +10,12 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from nucleus.core import jsonio, process
+from nucleus.core import jsonio, process, services
 from nucleus_cloud import console, context
 
 """Public API of this module."""
 __all__ = (
     "Target",
-    "instance_suffix",
     "mount_point",
     "state",
     "tail_lines",
@@ -41,15 +39,6 @@ class Target:
     log_file: Path
 
 
-def instance_suffix(entry: Mapping[str, jsonio.JSON], instance: str) -> str:
-    """Return the mount id ``instance`` carries under ``entry``'s service prefix."""
-    base = instance.replace("\\", "/").rsplit("/", 1)[-1]
-    prefix = entry.get("service")
-    if isinstance(prefix, str) and prefix and base.startswith(prefix):
-        base = base[len(prefix) :]
-    return base.removesuffix(".service")
-
-
 def mount_point(
     entry: Mapping[str, jsonio.JSON],
     mounts: Sequence[jsonio.JSON],
@@ -58,12 +47,12 @@ def mount_point(
 ) -> str:
     """Return ``<home>/<localPath>`` for the mount ``label`` names, or ``""``.
 
-    The shell spelling is ``<home>/<localPath>``, the same one
-    ``src/modules/cloud-drives.nix`` feeds the mount wrapper, so the runtime
+    The spelling is ``<home>/<localPath>``, the same one
+    ``src/nucleus_cloud/cloud-drives.nix`` feeds the mount wrapper, so the runtime
     side never invents a second one. The loader already resolved host-keyed
     ``localPath`` variants, so only a string is a mount point.
     """
-    suffix = instance_suffix(entry, label)
+    suffix = services.instance_suffix(entry, label)
     for item in mounts:
         candidate = context.object_of(item)
         if candidate is None or candidate.get("id") != suffix:
@@ -168,9 +157,5 @@ def tail_text(path: Path, count: int = _TAIL_LINES) -> str:
 
 
 def tail_lines(path: Path, count: int = _TAIL_LINES) -> tuple[str, ...]:
-    """Return the last ``count`` lines of ``path`` as the shell's ``jq -Rsc`` did.
-
-    ``split("\\n")[:-1]`` is the shell's own expression, so a final line with no
-    terminator is dropped exactly as it was there.
-    """
+    """Return the last ``count`` lines of ``path``, keeping only newline-terminated lines."""
     return tuple(tail_text(path, count).split("\n")[:-1])

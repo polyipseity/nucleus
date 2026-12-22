@@ -1,14 +1,8 @@
 """The ``nucleus test`` entry point: flags, discovery, execution, and status.
 
-The surface is the one the POSIX shell runner published, including its exit
-codes: a caller mistake or a failed step exits 1, and a malformed
-``NUCLEUS_STEP_TIMEOUT`` exits 2. The usage text is byte-identical to what that
-runner printed, because the command must not change what a caller reads.
-
-``NUCLEUS_STEP_PROGRESS_INTERVAL`` is still validated so a bad value fails where
-it always did. Its heartbeat line is not emitted: the shell polled a work queue
-every quarter second, and this runner starts one step at a time in this process,
-so there is no queue to report on.
+A caller mistake or a failed step exits 1, and a malformed
+``NUCLEUS_STEP_TIMEOUT`` exits 2. The usage text stays stable for callers that
+script against it, so its bytes do not change.
 """
 
 import os
@@ -29,7 +23,7 @@ from nucleus.core.steps import (
 )
 from nucleus_test import report, runner
 from nucleus_test.checks import registered as registered_steps
-from nucleus_test.registration import RunContext
+from nucleus_test.registration import RunContext, host_capability_unmet
 
 """Public API of this module."""
 __all__ = ("main",)
@@ -39,10 +33,8 @@ _COMMAND = "test"
 
 """The usage line and description printed for ``--help`` and a usage error.
 
-The description is the text the shell runner printed, unchanged, because a
-caller scripting against that output must keep reading the same bytes. The usage
-line names the command instead: the ``test.sh`` entry point it used to name is
-gone, so no caller can be reading that spelling.
+Callers script against this text, so the printed bytes stay fixed: the usage
+line names the command, and the description follows on the next line.
 """
 _USAGE = """usage: nucleus test [-h|--help] [-q|--quiet] [--fail-fast|--no-fail-fast] [--verbose[=<ids>]] [--no-verbose] [--only-steps=<ids>] [--list-steps]
   Run the repository test suite. With --quiet, suppress success/progress output across applicable steps (failures always shown). With --verbose, stream all step output (default: headers + summaries only). --verbose=<ids> streams only the specified comma-separated step IDs. --fail-fast exits immediately on first failure (default); --no-fail-fast accumulates all failures. --only-steps=<ids> runs only the steps with the given comma-separated IDs. --list-steps prints registered step IDs.
@@ -51,17 +43,14 @@ _USAGE = """usage: nucleus test [-h|--help] [-q|--quiet] [--fail-fast|--no-fail-
 """The exit code for a caller mistake and for a failed step."""
 _FAILURE_EXIT = 1
 
-"""The exit code for a malformed timeout, which the shell runner also used."""
+"""The exit code for a malformed timeout."""
 _TIMEOUT_EXIT = 2
 
-"""The per-step deadline the shell runner uses when the environment sets none."""
+"""The per-step deadline when the environment sets none."""
 _DEFAULT_TIMEOUT = 600
 
 """The environment variable that overrides the base per-step deadline."""
 _TIMEOUT_ENV = "NUCLEUS_STEP_TIMEOUT"
-
-"""The environment variable that sets the progress heartbeat interval."""
-_PROGRESS_ENV = "NUCLEUS_STEP_PROGRESS_INTERVAL"
 
 
 @dataclass(frozen=True, slots=True)
@@ -80,9 +69,9 @@ def main(invocation: Invocation) -> int:
     """Run ``nucleus test`` and return its exit code, never raising for a caller mistake.
 
     A bare invocation runs the suite; ``-h``/``--help`` prints the usage and
-    exits 0, and so does ``--list-steps``. An unknown argument, an unknown step
-    id, or a malformed timeout exits 1 or 2 as the shell script did, and a
-    missing tool or an undiscoverable checkout exits 1.
+    exits 0, and so does ``--list-steps``. An unknown argument or unknown step
+    id exits 1, a malformed timeout exits 2, and a missing tool or an
+    undiscoverable checkout exits 1.
     """
     paint = output.palette()
     try:
@@ -119,7 +108,7 @@ def _parse(invocation: Invocation) -> _Options:
     """
     unsupported = invocation.flags - COMMAND_FLAGS[_COMMAND]
     if unsupported:
-        name = sorted(unsupported)[0]
+        name = min(unsupported)
         raise UsageError(f"--{name} is not supported by nucleus test")
     only = (
         _ids(invocation.values["only-steps"])
@@ -157,7 +146,7 @@ def _parse(invocation: Invocation) -> _Options:
             raise UsageError(f"unsupported argument '{token}'")
         elif not token.startswith("-"):
             # WHY an error rather than a path: `nucleus test` runs the whole
-            # suite and takes no positional argument, exactly as the shell did.
+            # suite and takes no positional argument.
             raise UsageError(f"unexpected argument '{token}'")
         index += 1
     return _Options(
@@ -185,7 +174,7 @@ def _streaming(invocation: Invocation) -> tuple[str, ...]:
     A pre-command ``--verbose`` and ``--no-verbose`` arrive as a set, so their
     order is gone; the positive flag wins that conflict. A token after the
     command is later than anything dispatch consumed, so the caller's order
-    decides, exactly as the shell's token loop did.
+    decides.
     """
     ids: tuple[str, ...] = ()
     if "no-verbose" in invocation.flags:
@@ -203,7 +192,7 @@ def _streaming(invocation: Invocation) -> tuple[str, ...]:
 
 
 def _ids(raw: str) -> tuple[str, ...]:
-    """Split a comma-separated step list, trimming and collapsing as the shell did."""
+    """Split a comma-separated step list, trimming and dropping empty entries."""
     return tuple(part.strip() for part in raw.split(",") if part.strip())
 
 
@@ -238,11 +227,6 @@ def _timeout() -> int | None:
     return None if seconds == 0 else seconds
 
 
-def _progress_interval() -> int:
-    """Return the progress heartbeat interval, refusing a value the shell refused."""
-    return _whole_seconds(_PROGRESS_ENV, 15)
-
-
 def _run(
     steps: tuple[Step[RunContext], ...],
     chosen: tuple[Step[RunContext], ...],
@@ -250,13 +234,12 @@ def _run(
     paint: Palette,
 ) -> int:
     """Prepare the run, dispatch the selected steps, and report the verdict."""
-    _progress_interval()
     timeout = _timeout()
-    runner.preflight()
+    runner.preflight(steps, chosen, explicit=options.only is not None)
     repo_root = repo.repository_root()
     _announce_pin()
     for step in steps:
-        if step.prepare is None:
+        if step.prepare is None or not _host_capabilities_met(step):
             continue
         if step.prepare(repo_root) != 0:
             raise runner.RunnerError(
@@ -274,9 +257,23 @@ def _run(
         return runner.dispatch(steps, chosen, settings, repo_root, files)
 
 
+def _host_capabilities_met(step: Step[RunContext]) -> bool:
+    """Return whether every host-capability prerequisite of ``step`` holds here.
+
+    A prepare hook runs for every step before dispatch and before any
+    prerequisite is evaluated, because a preparable input is exactly what a
+    hook supplies: on CI the configuration eval's hook makes the machine key
+    that step's own prerequisite asks about. A host capability is the other
+    kind, and no hook installs Nix on Windows, so running that step's prepare
+    there would only turn a clean skip into a crash. The full unmet set is not
+    the question: filtering by it would skip every provisioning hook.
+    """
+    return not any(host_capability_unmet(token) for token in step.requires)
+
+
 def _announce_pin() -> None:
-    """Write the two ``nix pinning`` lines the shell printed before dispatch."""
-    if os.environ.get("NUCLEUS_PINNED_NIXPKGS"):
+    """Write the ``nix pinning`` lines that report the pin state before dispatch."""
+    if bool(os.environ.get("NUCLEUS_PINNED_NIXPKGS")):
         report.print_message("nix pinning: pinned (NUCLEUS_PINNED_NIXPKGS set)")
         return
     report.print_message(

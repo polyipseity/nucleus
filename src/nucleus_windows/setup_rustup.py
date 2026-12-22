@@ -1,13 +1,12 @@
 """The declarative rustup toolchain set, converged on Windows.
 
-``Invoke-RustupSetup`` becomes ``setup_rustup`` here: install the declared
-channels, remove every installed toolchain whose channel is not declared, pin
-the global default to ``none``, and symlink the cargo config into the repository
+``setup_rustup`` installs the declared
+channels, removes every installed toolchain whose channel is not declared, pins
+the global default to ``none``, and symlinks the cargo config into the repository
 overlay.
 
 Requires rustup on ``PATH``; WinGet DSC's ``Rustlang.Rustup`` installs it first.
-A failed step reports on stderr and returns, as the original's non-terminating
-``Write-NucleusError`` did, leaving the steps behind it unrun.
+A failed step reports on stderr and returns, leaving the steps behind it unrun.
 """
 
 import os
@@ -30,13 +29,13 @@ __all__ = ("setup_rustup",)
 """The command label every rustup line carries."""
 _COMMAND = "rustup"
 
-"""The command label the missing-rustup report carries, as the original spelled it."""
+"""The command label the missing-rustup report carries."""
 _PROBE_COMMAND = "Invoke-RustupSetup"
 
 """The declared toolchain channels: add a name to install it, remove it to zap it."""
 _DESIRED_CHANNELS = ("stable",)
 
-"""The declared channels casefolded, as the original's case-insensitive membership test compared them."""
+"""The declared channels casefolded for case-insensitive membership tests."""
 _DESIRED_CHANNELS_FOLDED = frozenset(
     channel.casefold() for channel in _DESIRED_CHANNELS
 )
@@ -68,22 +67,21 @@ def setup_rustup(*, user: str | None = None, repo_root: Path | None = None) -> N
 
     ``repo_root`` locates ``src/lockfiles/lockfile.json`` and the ``src/users/``
     overlay; a blank one resolves the checkout this module ships in. ``user``
-    selects the overlay, and a blank one means ``%USERNAME%``, as the original's
-    defaults did.
+    selects the overlay, and a blank one means ``%USERNAME%``.
 
     Only the declared channels survive: a toolchain whose channel is undeclared
     is removed, and so is one whose nightly pin carries an archive date the
     installed name does not. stable and beta pins are tracking metadata, never
     removal or install arguments.
     """
-    account = user.strip() if user else ""
+    account = user.strip() if bool(user) else ""
     if not account:
         account = os.environ.get("USERNAME", "")
     root = _repository_root(repo_root)
     pins = _rustup_pins(root)
 
     rustup = shutil.which(process.executable(_RUSTUP))
-    if not rustup:
+    if not bool(rustup):
         _emit(
             _PROBE_COMMAND,
             "rustup not found on PATH; ensure Rustlang.Rustup was installed by "
@@ -152,10 +150,8 @@ def setup_rustup(*, user: str | None = None, repo_root: Path | None = None) -> N
 def _repository_root(repo_root: Path | None) -> Path:
     """Return the absolute repository root ``repo_root`` names, or the checkout's own.
 
-    The original resolved ``$PSScriptRoot\\..\\..\\..\\..\\..``, five directories
-    above ``src/platforms/Windows/modules/setup``; the same directory is two
-    above ``src/nucleus_windows`` here. ``Resolve-Path`` normalized the result
-    without following a symlink, which ``abspath`` reproduces.
+    The checkout root sits two directories above ``src/nucleus_windows``.
+    ``abspath`` normalizes ``repo_root`` without following a symlink.
     """
     if repo_root is not None:
         return Path(os.path.abspath(repo_root))
@@ -165,10 +161,8 @@ def _repository_root(repo_root: Path | None) -> Path:
 def _rustup_pins(repo_root: Path) -> dict[str, str]:
     """Return the channel pins under ``rustup`` in the repository lockfile.
 
-    An absent lockfile answers no pins, as the original's ``Test-Path`` guard
-    did, and an entry that is not a string is not a pin. A malformed lockfile
-    raises, which is what ``ConvertFrom-Json`` did under the caller's error
-    preference.
+    An absent lockfile answers no pins, and an entry that is not a string is not
+    a pin. A malformed lockfile raises.
     """
     lockfile_path = repo_root / _LOCKFILE
     if not lockfile_path.is_file():
@@ -186,9 +180,9 @@ def _rustup_pins(repo_root: Path) -> dict[str, str]:
 def _installed_toolchains(rustup: str) -> tuple[str, ...]:
     """Return the toolchain names ``rustup toolchain list`` reports.
 
-    Both streams contribute and the exit status is ignored, as the original's
-    ``2>&1`` merge did. The active toolchain carries a ``(default)`` suffix, so
-    only the first token of each non-blank line is a name.
+    Both streams contribute and the exit status is ignored. The active toolchain
+    carries a ``(default)`` suffix, so only the first token of each non-blank line
+    is a name.
     """
     completed = process.run((rustup, "toolchain", "list"), check=False)
     names: list[str] = []
@@ -215,9 +209,12 @@ def _toolchains_to_remove(
             removals.append(toolchain)
             continue
         pin = _pin(pins, channel)
-        if pin is not None and _NIGHTLY_ARCHIVE_PIN.match(pin):
-            if re.search(re.escape(pin), toolchain, re.IGNORECASE) is None:
-                removals.append(toolchain)
+        if (
+            pin is not None
+            and _NIGHTLY_ARCHIVE_PIN.match(pin)
+            and re.search(re.escape(pin), toolchain, re.IGNORECASE) is None
+        ):
+            removals.append(toolchain)
     return tuple(removals)
 
 
@@ -253,9 +250,8 @@ def _channel_spec(channel: str, pins: Mapping[str, str]) -> str:
 def _pin(pins: Mapping[str, str], channel: str) -> str | None:
     """Return the pin ``pins`` holds for ``channel``, matched case-insensitively.
 
-    WHY: the original read the pin with ``$rustupVersions.$channel``, and a
-    PowerShell member lookup ignores case, so ``Stable`` finds the ``stable``
-    pin.
+    WHY case-insensitive: channel names compare case-insensitively, so
+    ``Stable`` finds the ``stable`` pin.
     """
     folded = channel.casefold()
     for name, pin in pins.items():
@@ -267,10 +263,9 @@ def _pin(pins: Mapping[str, str], channel: str) -> str | None:
 def _add_cargo_bin_to_path() -> None:
     """Add ``<user profile>\\.cargo\\bin`` to this session's ``PATH`` once.
 
-    WHY appended: the original's comment says prepend, but its branch appends,
-    and the position it chose is kept. Cargo binaries, including the
-    ``cargo uninstall`` that cargo-binstall provisioning needs, resolve in this
-    session once the directory is on ``PATH``.
+    WHY appended: the directory is appended rather than prepended. Cargo
+    binaries, including the ``cargo uninstall`` that cargo-binstall provisioning
+    needs, resolve in this session once the directory is on ``PATH``.
     """
     cargo_bin_dir = managed_bin_dir(_CARGO_COMMAND, os.environ)
     current = os.environ.get("PATH", "")

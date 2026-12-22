@@ -21,7 +21,10 @@ __all__ = ("ChildContext", "call")
 class ChildContext(Protocol):
     """What a step context must expose for a child to inherit the run's policy."""
 
-    repo_root: Path
+    @property
+    def repo_root(self) -> Path:
+        """Return the checkout the step operates on."""
+        ...
 
     def environment(self) -> Mapping[str, str]:
         """Return this process's environment with the run's root and Nix config set."""

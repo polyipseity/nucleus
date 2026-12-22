@@ -22,7 +22,7 @@ class Service:
 
     name: str
     run: Callable[[Context], int] | None
-    status: Callable[[Context], "ServiceStatus"]
+    status: Callable[[Context], ServiceStatus]
 
 
 """Every service registered so far, in registration order."""
@@ -39,7 +39,7 @@ def register(
     *,
     name: str,
     run: Callable[[Context], int] | None = None,
-    status: Callable[[Context], "ServiceStatus"],
+    status: Callable[[Context], ServiceStatus],
 ) -> Service:
     """Validate ``name``, record the service, and return the record.
 

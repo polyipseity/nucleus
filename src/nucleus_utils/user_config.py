@@ -2,13 +2,12 @@
 
 The activation steps link editor and agent config out of ``src/users/<user>/``
 with ``src/users/default/`` as the fallback. :mod:`nucleus.core.user_overlay`
-owns that lookup, and these verbs expose it to the shell steps that still carry a
-``nucleus-utils`` path.
+owns that lookup, and these verbs expose it on the ``nucleus utils`` command
+line.
 
 Every verb takes the checkout root the caller resolved with ``derive_repo_root``.
 A Nix store snapshot is refused: it is read-only, so a link into it would deploy
-a config that never changes. That is the same refusal the shell resolver made
-before ``derive_repo_root`` did it for the caller.
+a config that never changes.
 """
 
 import sys
@@ -109,5 +108,5 @@ def _root(value: str) -> Path | None:
 
 
 def _print_path(path: Path) -> None:
-    """Write one resolved path, without the shell's trailing-newline trimming."""
+    """Write one resolved path with a trailing newline."""
     sys.stdout.write(f"{path}\n")

@@ -1,6 +1,6 @@
 """Step 12: the pattern-based repository policy rules.
 
-The shell step ran thirteen sub-checks and printed one F2 line per finding, a
+Thirteen sub-checks run in ``_RULES`` order and print one F2 line per finding, a
 per-rule count, and a final verdict. Each rule keeps its own file selection and
 its own reading of the tree, because those differ: the config-method rule scans
 the whole repository in both modes, three rules walk the working tree, and the
@@ -8,10 +8,10 @@ rest read ``git ls-files``. What the rules share is the policy engine,
 :mod:`nucleus_check.policy`, which supplies the located finding, the annotation
 reader, and the file lists.
 
-The printed text is the shell step's, byte for byte: the awk engine's report
-lines, the Python helper messages, and the per-rule summaries. A rule whose
-matches all carry an accepting annotation reports nothing but still counts them,
-which is what keeps "nothing to report" and "nothing matched" apart.
+The printed text is the check's public output: the report lines, the helper
+messages, and the per-rule summaries. A rule whose matches all carry an
+accepting annotation reports nothing but still counts them, which is what keeps
+"nothing to report" and "nothing matched" apart.
 """
 
 import re
@@ -63,12 +63,11 @@ class _Rule:
 
 
 def run(context: StepContext, paths: tuple[str, ...]) -> int:
-    """Run every pattern rule in the shell step's order and return the verdict.
+    """Run every pattern rule in ``_RULES`` order and return the verdict.
 
     Each rule prints its title first, then its findings, then either its failure
-    summary or its pass line, exactly as ``run_policy_checks`` did. The step
-    fails when any rule reported a finding, and the whole-run check fails when
-    any rule did, so a single finding keeps the step red.
+    summary or its pass line. The step fails when any rule reported a finding,
+    so a single finding keeps the step red.
     """
     tree = Tree.of(context)
     scans: list[RuleReport] = []
@@ -152,13 +151,13 @@ _ACTIVATION_EXEMPT_PREFIXES = (
 _LOWER_CAMEL = re.compile(r"[a-z][a-zA-Z0-9]*")
 
 """The macOS-only paths whose names need the ``macos`` prefix unless shared."""
-_MACOS_PREFIXES = ("src/platforms/macOS/", "src/hosts/MacBook/")
+_MACOS_PREFIXES = ("src/nucleus_macos/platform/", "src/nucleus_macos/host/")
 
 """The records under macOS paths that already carry a lowerCamelCase macos prefix."""
 _MACOS_PREFIXED = re.compile(r":macos[A-Z]")
 
 """The canonical registry that makes a macOS-only name cross-platform."""
-_ACTIVATION_DAG = "src/modules/lib/activation-dag.nix"
+_ACTIVATION_DAG = "src/nucleus/config/activation-dag.nix"
 
 """The activation names declared in the DAG registry."""
 _ACTIVATION_DAG_NAME = re.compile(r'"([a-zA-Z0-9_-]+)"')
@@ -243,8 +242,8 @@ def _activation_region_records(path: str, lines: Sequence[str]) -> list[str]:
 
     The region opens on a namespace attrset line and closes when the brace depth
     returns to zero, so a nested attrset stays inside it. Depth counts braces in
-    strings too, matching the PowerShell twin, and comment lines are skipped
-    before either the region or the entry rule sees them.
+    strings too, and comment lines are skipped before either the region or the
+    entry rule sees them.
     """
     records: list[str] = []
     block = False
@@ -283,7 +282,7 @@ def _walked_nix(tree: Tree, directories: Sequence[str]) -> tuple[str, ...]:
     """Return the working-tree Nix files under ``directories``, in ``find`` order.
 
     The walk reads the working tree, so it also sees untracked files, and it
-    therefore filters the gitignore rules the way ``filter_gitignored`` did.
+    therefore filters those paths through the gitignore rules.
     """
     return tree.gitignored(
         tree.files(directories, names=("*.nix",), exclude=("*/vendor/*",))
@@ -292,8 +291,18 @@ def _walked_nix(tree: Tree, directories: Sequence[str]) -> tuple[str, ...]:
 
 # --- config method compliance -------------------------------------------------
 
-"""The config directory whose files must be annotated where they are consumed."""
-_CONFIG_DIR = "src/modules/configs"
+"""The config directories whose files must be annotated where they are consumed."""
+_CONFIG_DIRS = (
+    "src/nucleus/config/git",
+    "src/nucleus/config/nix",
+    "src/nucleus/config/ssh",
+    "src/nucleus_ai/configs",
+    "src/nucleus_svc/configs",
+    "src/nucleus_utils/configs",
+)
+
+"""The lone config file outside the package config directories."""
+_CONFIG_FILES = ("src/nucleus_check/release-ages.json",)
 
 """The id the config-method annotation carries."""
 _CONFIG_RULE = "config-method"
@@ -306,8 +315,16 @@ _CONFIG_WINDOW = 10
 
 """The config basenames that are infrastructure rather than deployment config."""
 _CONFIG_INFRASTRUCTURE = frozenset(
-    {"harness-capabilities.json", "harness-models.json", "ollama/models.json"}
+    {
+        "harness-capabilities.json",
+        "harness-models.json",
+        "ollama/models.json",
+        "trust-paths.json",
+    }
 )
+
+"""Config subtrees that hold template payloads rather than deployed configs."""
+_CONFIG_TEMPLATE_PREFIXES = ("neovim/",)
 
 
 @dataclass(frozen=True, slots=True)
@@ -330,8 +347,6 @@ def _config_method(tree: Tree, _has_args: bool, _paths: tuple[str, ...]) -> _Sca
     """
     title = "config method compliance"
     pass_line = "config method compliance passed."
-    if not (tree.root / _CONFIG_DIR).is_dir():
-        return _Scanned(collect(title, ()), pass_line)
     sources = tree.gitignored(
         tree.files(
             ("src",),
@@ -339,15 +354,23 @@ def _config_method(tree: Tree, _has_args: bool, _paths: tuple[str, ...]) -> _Sca
             exclude=("*/vendor/*", "*/configs/*"),
         )
     )
-    configs = tuple(
-        path for path in tree.files((_CONFIG_DIR,)) if _config_is_checked(path)
-    )
-    if not configs:
+    located: list[tuple[str, str]] = []
+    for root in _CONFIG_DIRS:
+        located.extend(
+            (root, path)
+            for path in tree.files((root,))
+            if _config_is_checked(root, path)
+        )
+    for root in _CONFIG_FILES:
+        if (tree.root / root).is_file():
+            directory = root.rsplit("/", 1)[0]
+            located.append((directory, root))
+    if not located:
         return _Scanned(
             collect(title, ()), "config method compliance passed (0 configs)."
         )
-    relative = tuple(path.removeprefix(f"{_CONFIG_DIR}/") for path in configs)
-    bases = tuple(path.rsplit("/", 1)[-1] for path in configs)
+    relative = tuple(path.removeprefix(f"{root}/") for root, path in located)
+    bases = tuple(relative_entry.rsplit("/", 1)[-1] for relative_entry in relative)
     templates = tuple(_template(base) for base in bases)
     base_needles = tuple(base.lower() for base in bases)
     template_needles = tuple(template.lower() for template in templates if template)
@@ -379,10 +402,10 @@ def _config_method(tree: Tree, _has_args: bool, _paths: tuple[str, ...]) -> _Sca
             f"{rel} : referenced but no '{_CONFIG_ANNOTATION}' comment "
             "found on or before reference lines"
         )
-        # WHY: the shell reported one finding per config, while the annotation
-        #   is read per reference line and accepts the config as soon as one
-        #   reference carries it. The collector counts the references an
-        #   annotation covers, so the config is reported only when none is.
+        # WHY: the finding is per config, while the annotation is read per
+        #   reference line and accepts the config as soon as one reference
+        #   carries it. The collector counts the references an annotation
+        #   covers, so the config is reported only when none is.
         uncovered = collect(
             title,
             (
@@ -408,22 +431,23 @@ def _config_method(tree: Tree, _has_args: bool, _paths: tuple[str, ...]) -> _Sca
     )
 
 
-def _config_is_checked(path: str) -> bool:
-    """Return whether ``path`` under the config directory is deployment config."""
+def _config_is_checked(root: str, path: str) -> bool:
+    """Return whether ``path`` under a config root is deployment config."""
     name = path.rsplit("/", 1)[-1]
     if name in {".gitkeep", ".gitignore"}:
         return False
     if fnmatchcase(name, "*.schema.json") or fnmatchcase(name, "*.nix"):
         return False
-    rel = path.removeprefix(f"{_CONFIG_DIR}/")
-    return not (fnmatchcase(rel, "agents/*") or rel in _CONFIG_INFRASTRUCTURE)
+    rel = path.removeprefix(f"{root}/")
+    if rel in _CONFIG_INFRASTRUCTURE or rel.startswith(_CONFIG_TEMPLATE_PREFIXES):
+        return False
+    return not fnmatchcase(rel, "agents/*")
 
 
 def _template(base: str) -> str:
     """Return the ``${hostName}`` template form of ``base``, or an empty string.
 
-    A dot-prefixed or extensionless basename has no stem to template, matching
-    the PowerShell twin's dot-index guard.
+    A dot-prefixed or extensionless basename has no stem to template.
     """
     stem, dot, extension = base.partition(".")
     if not stem or not dot:
@@ -454,21 +478,6 @@ _LOGGING_ECHO = re.compile(r"(^|[^A-Za-z0-9_])echo[ \t]+-e([^A-Za-z0-9_]|$)")
 """A backtick-e escape that ends its token."""
 _LOGGING_BACKTICK = re.compile(r"`e([^A-Za-z0-9_]|$)")
 
-"""The helpers, their tests, and the sanitizer that may emit raw escapes.
-
-The scan reads shell and PowerShell sources only, so the Python colour owner
-never reaches this list; ``_logging_self_checks`` guards it instead.
-"""
-_LOGGING_ALLOWED = re.compile(
-    r"(^|/)(lib|test-lib)\.(sh|ps1)$"
-    r"|(^|/)Format-NucleusOutput(\.psm1|\.Tests\.ps1)$"
-    r"|(^|/)Invoke-LogManagement\.ps1$"
-    r"|(^|/)log-management\.Tests\.ps1$"
-)
-
-"""The PowerShell helper that must reference ``NO_COLOR``."""
-_POWERSHELL_COLOR_HELPER = "src/platforms/Windows/modules/Format-NucleusOutput.psm1"
-
 """The Python helper that must reference ``NO_COLOR``."""
 _PYTHON_COLOR_HELPER = "src/nucleus/core/output.py"
 
@@ -484,7 +493,7 @@ def _logging_format(tree: Tree, has_args: bool, paths: tuple[str, ...]) -> _Scan
         )
     findings: list[Finding] = []
     for path in files:
-        if not _readable(tree, path) or _LOGGING_ALLOWED.search(path):
+        if not _readable(tree, path):
             continue
         for number, line in enumerate(tree.lines(path), start=1):
             for message in _logging_messages(path, line):
@@ -501,7 +510,7 @@ def _logging_format(tree: Tree, has_args: bool, paths: tuple[str, ...]) -> _Scan
 
 
 def _logging_messages(path: str, line: str) -> list[str]:
-    """Return the logging findings one line carries, in the shell's order."""
+    """Return the logging findings one line carries, in check order."""
     messages: list[str] = []
     if _LOGGING_ANSI.search(line):
         messages.append("raw ANSI escape literal (use shared color helpers)")
@@ -519,15 +528,11 @@ def _logging_messages(path: str, line: str) -> list[str]:
 
 """The colour helpers and the code form of the guard each one must keep.
 
-A bare ``NO_COLOR`` substring is not this check: the PowerShell helper names the
-variable three times in comments that explain the precedence, so prose alone
+A bare ``NO_COLOR`` substring is not this check: prose that names the variable
 would satisfy a substring test after the guard itself was deleted. Each entry
 pairs a path with the expression that actually reads the variable.
 """
-_COLOR_GUARDS = (
-    (_POWERSHELL_COLOR_HELPER, "$env:NO_COLOR"),
-    (_PYTHON_COLOR_HELPER, 'environ.get("NO_COLOR")'),
-)
+_COLOR_GUARDS = ((_PYTHON_COLOR_HELPER, 'environ.get("NO_COLOR")'),)
 
 
 def _logging_self_checks(tree: Tree, title: str) -> list[Finding]:
@@ -550,13 +555,20 @@ def _logging_self_checks(tree: Tree, title: str) -> list[Finding]:
 
 # --- removed skip mechanism ---------------------------------------------------
 
-"""The file extensions whose skip constructs are removed."""
-_SKIP_PATHSPECS = ("src/scripts", "scripts", "tests")
+"""The paths whose files the skip scan reads."""
+_SKIP_PATHSPECS = (
+    "scripts",
+    "src/nucleus/core/merge_harness_models.py",
+    "src/nucleus_ai/litellm_aliases.py",
+    "src/nucleus_check/instruction_byte_cap.py",
+    "src/nucleus_macos/wallpaper_store.py",
+    "src/nucleus_utils/shell",
+    "src/nucleus_utils/trust_pi.py",
+    "src/nucleus_utils/trust_vscode.py",
+    "tests",
+)
 
-"""The files that document the declared-applicability contract or carry the list."""
-_SKIP_EXCLUDED = re.compile(r"(^|/)1[123]-repo-policy-(grep|pattern|data)\.(sh|ps1)$")
-
-"""Each removed construct and the pattern that finds it, in the shell's order."""
+"""Each removed construct and the pattern that finds it, in check order."""
 _SKIP_CONSTRUCTS = (
     ("skip_step", re.compile(r"(^|[^A-Za-z0-9_])skip_step([^A-Za-z0-9_]|$)")),
     ("Skip-Step", re.compile(r"Skip-Step")),
@@ -576,14 +588,24 @@ _SKIP_CONSTRUCTS = (
     ),
 )
 
-"""The directories a scoped skip scan may name."""
-_SKIP_SCOPED_PREFIXES = ("src/scripts/", "scripts/", "tests/")
+"""The paths a scoped skip scan may name."""
+_SKIP_SCOPED_PREFIXES = (
+    "scripts/",
+    "src/nucleus/core/merge_harness_models.py",
+    "src/nucleus_ai/litellm_aliases.py",
+    "src/nucleus_check/instruction_byte_cap.py",
+    "src/nucleus_macos/wallpaper_store.py",
+    "src/nucleus_utils/shell/",
+    "src/nucleus_utils/trust_pi.py",
+    "src/nucleus_utils/trust_vscode.py",
+    "tests/",
+)
 
 
 def _removed_skip_mechanism(
     tree: Tree, has_args: bool, paths: tuple[str, ...]
 ) -> _Scanned:
-    """Report the skip constructs this repository removed from its runners."""
+    """Report skip constructs in the scanned files."""
     title = "removed skip mechanism"
     if has_args:
         files = tuple(path for path in paths if path.startswith(_SKIP_SCOPED_PREFIXES))
@@ -591,7 +613,7 @@ def _removed_skip_mechanism(
         files = tree.tracked(*_SKIP_PATHSPECS)
     findings: list[Finding] = []
     for path in files:
-        if not _readable(tree, path) or _SKIP_EXCLUDED.search(path):
+        if not _readable(tree, path):
             continue
         for number, line in enumerate(tree.lines(path), start=1):
             for construct, pattern in _SKIP_CONSTRUCTS:
@@ -698,7 +720,7 @@ def _log_capture_pair(tree: Tree, has_args: bool, paths: tuple[str, ...]) -> _Sc
 
 
 def _capture_file(tree: Tree, path: str, title: str) -> list[Finding]:
-    """Return one service definition file's findings, in the shell's order.
+    """Return one service definition file's findings, in check order.
 
     A file may define several services, so the lone-stream check only fires for
     a family entirely absent from the other stream; a file declaring neither
@@ -885,23 +907,126 @@ _PYTHON_IGNORED_EXTENSIONS = (".md",)
 _PYTHON_SHEBANG = re.compile(r"^#!.*python")
 
 """A shebang that runs the ``python3`` name rather than the ``python`` command."""
-_PYTHON3_SHEBANG = re.compile(r"^#!.*env\s+python3(\W|$)")
+_PYTHON3_SHEBANG = re.compile(r"^#!.*\bpython3(?:\.[0-9]+)?\b")
 
 """The future import that needs a reason on its own line."""
 _PYTHON_FUTURE = re.compile(r"^\s*from\s+__future__\s+import\s+annotations(\W|$)")
+
+"""The shipped tree roots whose script commands are scanned."""
+_SHIPPED_PREFIXES = ("src/", "scripts/")
+
+"""The script extensions whose command words are scanned for an invocation."""
+_PYTHON_INVOCATION_EXTENSIONS = (
+    ".sh",
+    ".ps1",
+    ".psm1",
+    ".ps1.in",
+    ".zsh",
+    ".bash",
+)
+
+"""The shell wrappers that deliberately intercept the ``python3`` name."""
+_PYTHON_INVOCATION_EXEMPT = frozenset(
+    {
+        "src/nucleus_utils/shell/init.zsh",
+        "src/nucleus_utils/shell/profile.ps1.in",
+    }
+)
+
+"""A Python 3 executable name, including a version and PowerShell's suffix."""
+_PYTHON3_EXECUTABLE = r"python3(?:\.[0-9]+)?(?i:\.exe)?"
+
+"""A command word for a Python 3 executable, optionally quoted or pathed."""
+_PYTHON3_WORD = r"['\"]?(?:/usr/bin/)?" + _PYTHON3_EXECUTABLE + r"['\"]?(?=[ \t]|$)"
+
+"""A command boundary that starts a shell or PowerShell command."""
+_PYTHON3_COMMAND_START = (
+    r"(?:^[ \t]*|[;&|(`][ \t]*|"
+    r"\b(?:then|do|else|elif|if|while|until|nohup|time)[ \t]+|![ \t]+)"
+)
+
+"""A find action that starts the command it executes."""
+_PYTHON3_FIND_EXEC = r"(?:^|[ \t])(?:-exec|-execdir|-ok|-okdir)[ \t]+"
+
+"""A sudo argument-taking option, which consumes the following command token."""
+_PYTHON3_SUDO_ARG_OPTION = (
+    r"(?:-[ughprtTUCDRac]|--(?:user|group|host|prompt|role|type|"
+    r"command-timeout|other-user|close-from|chdir|chroot|auth-type|"
+    r"login-class))"
+)
+
+"""The sudo command wrapper with its options and option arguments."""
+_PYTHON3_SUDO = (
+    r"sudo(?:[ \t]+(?:--|" + _PYTHON3_SUDO_ARG_OPTION + r"(?:=[^\s]+|[ \t]+\S+)|"
+    r"-{1,2}[A-Za-z0-9-]+(?:=[^\s]+)?))*[ \t]+"
+)
+
+"""The env command wrapper with its options and environment assignments."""
+_PYTHON3_ENV = (
+    r"env(?:[ \t]+(?:--|-[i0vS]+|"
+    r"(?:-u|-C|--unset|--chdir)(?:=[^\s]+|[ \t]+\S+)|"
+    r"--(?:ignore-environment|null|debug|split-string)|"
+    r"[A-Za-z_][A-Za-z0-9_]*=\S+))*[ \t]+"
+)
+
+"""The xargs command wrapper with its options and option arguments."""
+_PYTHON3_XARGS_NO_ARG = (
+    r"(?:--|-[0rtpx]+|--(?:null|no-run-if-empty|verbose|interactive|exit))"
+)
+
+"""An xargs option that consumes the following token as its argument."""
+_PYTHON3_XARGS_ARG = (
+    r"(?:-[adEILlnPs]|--(?:arg-file|delimiter|eof|replace|max-lines|"
+    r"max-args|max-procs|max-chars|process-slot-var))"
+)
+
+"""The xargs wrapper with its options and attached or separate arguments."""
+_PYTHON3_XARGS = (
+    r"xargs(?:[ \t]+(?:"
+    + _PYTHON3_XARGS_NO_ARG
+    + r"|"
+    + _PYTHON3_XARGS_ARG
+    + r"(?:=[^\s]+|[ \t]+\S+)|"
+    + _PYTHON3_XARGS_ARG
+    + r"[A-Za-z0-9{}=._-]+))*[ \t]+"
+)
+
+"""A command wrapper or assignment that precedes the executable word."""
+_PYTHON3_PREFIX = (
+    r"(?:[A-Za-z_][A-Za-z0-9_]*=\S*[ \t]+|"
+    + _PYTHON3_SUDO
+    + r"|"
+    + _PYTHON3_ENV
+    + r"|"
+    + _PYTHON3_XARGS
+    + r"|command(?:[ \t]+-p)?[ \t]+|"
+    r"exec(?:[ \t]+-a[ \t]+\S+)?[ \t]+)"
+)
+
+"""A command position that starts a ``python3`` executable."""
+_PYTHON3_INVOCATION = re.compile(
+    r"(?:"
+    + _PYTHON3_COMMAND_START
+    + r"|"
+    + _PYTHON3_FIND_EXEC
+    + r")(?:"
+    + _PYTHON3_PREFIX
+    + r")*"
+    + _PYTHON3_WORD
+)
 
 
 def _python_interpreter_policy(
     tree: Tree, has_args: bool, paths: tuple[str, ...]
 ) -> _Scanned:
-    """Report a ``python3`` shebang or an unreasoned future-annotations import."""
+    """Report a ``python3`` shebang or invocation or an unreasoned future import."""
     title = "python interpreter policy"
-    if has_args:
-        candidates = tuple(path for path in paths if _python_target(tree, path))
-    else:
-        candidates = tuple(
-            path for path in tree.tracked() if _python_target(tree, path)
-        )
+    scoped = paths if has_args else tree.tracked()
+    candidates = tuple(
+        path
+        for path in scoped
+        if _python_target(tree, path) or _python_invocation_target(path)
+    )
     findings: list[Finding] = []
     for path in candidates:
         if not _readable(tree, path):
@@ -916,6 +1041,23 @@ def _python_interpreter_policy(
                         message=(
                             f"python interpreter policy: '{path}:{number}' uses a "
                             "python3 shebang; use '#!/usr/bin/env python'"
+                        ),
+                    )
+                )
+                continue
+            if (
+                _python_invocation_target(path)
+                and not line.lstrip().startswith("#")
+                and _PYTHON3_INVOCATION.search(line)
+            ):
+                findings.append(
+                    Finding(
+                        rule=title,
+                        path=path,
+                        line=number,
+                        message=(
+                            f"python interpreter policy: '{path}:{number}' uses a "
+                            "python3 invocation; use 'python'"
                         ),
                     )
                 )
@@ -958,6 +1100,15 @@ def _python_target(tree: Tree, path: str) -> bool:
     if not (tree.root / path).is_file():
         return False
     return any(_PYTHON_SHEBANG.search(line) for line in tree.lines(path))
+
+
+def _python_invocation_target(path: str) -> bool:
+    """Return whether ``path`` is a shipped script whose commands are scanned."""
+    if path in _PYTHON_INVOCATION_EXEMPT:
+        return False
+    if not path.startswith(_SHIPPED_PREFIXES):
+        return False
+    return path.endswith(_PYTHON_INVOCATION_EXTENSIONS)
 
 
 # --- instruction skill scope --------------------------------------------------
@@ -1013,12 +1164,12 @@ def _instruction_skill_scope(
 # --- curl provisioning policy -------------------------------------------------
 
 """The directory whose artifact provisioning must use ``pkgs.fetchurl``."""
-_CURL_DIR = "src/scripts/agents"
+_CURL_DIR = "src/nucleus_utils/shell"
 
 """A comment line, which only describes a fetch command."""
 _CURL_COMMENT = re.compile(r"^\s*#")
 
-"""The separators an awk field split uses on a fetch command line."""
+"""The separators a fetch command line splits on."""
 _CURL_SEPARATORS = re.compile(r'[\s;|&()"${}]+')
 
 
@@ -1144,9 +1295,9 @@ def _fixture_shape(tree: Tree, has_args: bool, paths: tuple[str, ...]) -> _Scann
     return _Scanned(collect(title, findings), "fixture shape policy passed.")
 
 
-# --- the shell step's rule table ---------------------------------------------
+# --- the rule table -----------------------------------------------------------
 
-"""Every sub-check, in the order ``_POLICY_PATTERN_CHECKS`` declared them."""
+"""Every sub-check, in the order it runs."""
 _RULES = (
     _Rule(
         "activation naming policy",
@@ -1220,9 +1371,8 @@ def _readable(tree: Tree, path: str) -> bool:
     """Return whether ``path`` is a regular file a line scan may read.
 
     ``git ls-files`` also lists symbolic links, and one may point at a
-    directory; ``awk`` skipped such an operand instead of failing, so the
-    tracked scans skip it too. A symlink to a file still reads through, which
-    is what ``grep`` and ``awk`` did.
+    directory, so the tracked scans skip it instead of failing. A symlink to a
+    file still reads through.
     """
     return (tree.root / path).is_file()
 

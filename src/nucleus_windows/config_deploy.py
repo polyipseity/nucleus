@@ -1,14 +1,13 @@
 """Deploying managed configs on Windows, in config-policy priority order.
 
-These are the four ``Deploy-*`` functions of
-``src/platforms/Windows/modules/ConfigHelpers.ps1``. The three methods differ in
-how the target carries the source: a writable symlink (method 1, the default),
-a read-only copy (method 2, the fallback), or a merge into the app-owned file.
-Every deployment returns :class:`Deployment` carrying ``changed`` and
-``message``, so callers log uniformly.
+The three methods differ in how the target carries the source: a writable
+symlink (method 1, the default), a read-only copy (method 2, the fallback), or a
+merge into the app-owned file. Every deployment returns :class:`Deployment`
+carrying ``changed`` and ``message``, so callers log uniformly.
 
 Symlinks need Developer Mode, enabled through
-``Microsoft.Windows.Settings/DeveloperMode`` in ``system.dsc.yml``.
+``Microsoft.Windows.Settings/DeveloperMode`` in
+``src/nucleus_windows/host/system/developer-mode.dsc.yml``.
 """
 
 import json
@@ -33,7 +32,7 @@ __all__ = (
     "deploy_writable_symlink",
 )
 
-"""The mode a read-only deployment carries, as the ReadOnly attribute did."""
+"""The mode a read-only deployment carries."""
 _READ_ONLY = 0o444
 
 """Any other INI section header, which ends the merged section."""
@@ -46,7 +45,7 @@ class ConfigDeployError(Exception):
 
 @dataclass(frozen=True, slots=True)
 class Deployment:
-    """What one deployment did, returned instead of the original's hashtable."""
+    """The result of one deployment: whether it changed the target and its log line."""
 
     changed: bool
     """Whether the target was written."""
@@ -118,12 +117,15 @@ def deploy_read_only(
             f"Deploy-ReadOnly ({name}): source not found at {source_path}"
         )
     fs.ensure_dir(target_path.parent)
-    if skip_if_identical and target_path.is_file():
-        if fs.read_text(source_path) == fs.read_text(target_path):
-            return Deployment(
-                changed=False,
-                message=f"{name}: no change needed at {target_path}",
-            )
+    if (
+        skip_if_identical
+        and target_path.is_file()
+        and fs.read_text(source_path) == fs.read_text(target_path)
+    ):
+        return Deployment(
+            changed=False,
+            message=f"{name}: no change needed at {target_path}",
+        )
     _make_writable(target_path)
     shutil.copyfile(source_path, target_path)
     target_path.chmod(_READ_ONLY)
@@ -150,8 +152,7 @@ def deploy_merge(
     line.
 
     A value of ``None`` removes the key instead of writing it, and the removal
-    prunes a node or a whole file the deletion emptied, which is what the
-    original cleanup paths did.
+    prunes a node or a whole file the deletion emptied.
     """
     fs.ensure_dir(target_path.parent)
     if merge_mode == "json":
@@ -173,7 +174,7 @@ def _merge_json(
     """Write ``target_path`` with the managed keys replaced and the rest kept.
 
     A key mapped to ``None`` is removed, and the node or file that removal
-    emptied goes with it, matching the original cleanup paths.
+    emptied goes with it.
     """
     existing: dict[str, object] = {}
     if target_path.is_file():
@@ -209,14 +210,14 @@ def _descend(
     """Return the mapping at ``path``, creating it when absent.
 
     Raises:
-        ValueError: When a segment exists but does not hold a mapping, because
+        TypeError: When a segment exists but does not hold a mapping, because
             replacing it would discard sibling state the caller did not name.
     """
     node = existing
     for segment in path:
         current = node.setdefault(segment, {})
         if not isinstance(current, dict):
-            raise ValueError(
+            raise TypeError(
                 f"Deploy-Merge: {target_path} holds {segment!r} that is not an "
                 "object, so the managed keys cannot be merged beneath it"
             )
@@ -250,9 +251,9 @@ def _merge_ini(
 ) -> None:
     """Upsert the managed keys inside ``section``, appending the section if absent.
 
-    Unmanaged lines inside the section survive, which the original per-key
-    upsert did. A ``None`` value renders as an empty assignment, because an INI
-    key line carries meaning that removing it would lose.
+    Unmanaged lines inside the section survive, and managed keys keep their
+    existing order. A ``None`` value renders as an empty assignment, because an
+    INI key line carries meaning that removing it would lose.
     """
     lines = fs.read_text(target_path).splitlines() if target_path.is_file() else []
     header = f"[{section}]"
@@ -294,7 +295,7 @@ def _upsert_ini_key(body: list[str], key: str, value: object) -> list[str]:
 
 
 def _ini_value(value: object) -> str:
-    """Render ``value`` the way the original's per-type branch did."""
+    """Render ``value`` for an INI ``key=value`` assignment."""
     if isinstance(value, bool):
         return "true" if value else "false"
     if value is None:
@@ -314,7 +315,7 @@ def _remove_existing(target_path: Path) -> None:
 
 
 def _make_writable(path: Path) -> None:
-    """Clear ``path``'s write mode, as removing with ``-Force`` did."""
+    """Make ``path`` writable so an unlink can remove it."""
     if not path.exists():
         return
     path.chmod(path.stat().st_mode | stat.S_IWUSR)

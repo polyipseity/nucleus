@@ -1,10 +1,9 @@
 """``cloud setup``: rclone remotes, credentials, display names, and a re-apply.
 
-The shell's ``do_setup`` walked three remotes, recreated any whose root listing
-failed, kept the managed config passphrase in ``RCLONE_CONFIG_PASS`` while it
-touched the rclone config, and handed the mounts back to the platform manager.
-Every step and message is the shell's; only the ``jq`` queries moved into
-:mod:`nucleus_cloud.registry`.
+Setup walks three remotes, recreates any whose root listing failed, keeps the
+managed config passphrase in ``RCLONE_CONFIG_PASS`` while it touches the rclone
+config, and hands the mounts back to the platform manager. The registry queries
+live in :mod:`nucleus_cloud.registry`.
 """
 
 import shutil
@@ -13,7 +12,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from types import MappingProxyType
 
-from nucleus.core import jsonio, process
+from nucleus.core import jsonio, process, stream
 from nucleus_cloud import console, context, registry, usage
 
 """Public API of this module."""
@@ -106,18 +105,18 @@ def run(arguments: Sequence[str]) -> int:
             )
     console.say("all credentials valid.")
 
-    if "GoogleDrive:" in _listed_remotes(environment):
-        if (
-            _config_value("GoogleDrive", "acknowledge_abuse", environment, "false")
-            != "true"
-        ):
-            if _rclone(
-                ("config", "update", "GoogleDrive", "acknowledge_abuse", "true"),
-                environment,
-            ).ok:
-                console.say("enabled acknowledge_abuse on GoogleDrive")
-            else:
-                console.warn("failed to enable acknowledge_abuse on GoogleDrive")
+    if (
+        "GoogleDrive:" in _listed_remotes(environment)
+        and _config_value("GoogleDrive", "acknowledge_abuse", environment, "false")
+        != "true"
+    ):
+        if _rclone(
+            ("config", "update", "GoogleDrive", "acknowledge_abuse", "true"),
+            environment,
+        ).ok:
+            console.say("enabled acknowledge_abuse on GoogleDrive")
+        else:
+            console.warn("failed to enable acknowledge_abuse on GoogleDrive")
 
     if document:
         _sync_descriptions(document, environment)
@@ -132,7 +131,7 @@ def run(arguments: Sequence[str]) -> int:
 def _users_document(root: Path) -> Mapping[str, jsonio.JSON]:
     """Return the user registry, or an empty one when the checkout declares no users."""
     if not (root / "src" / "users").is_dir():
-        return {}
+        return dict[str, jsonio.JSON]()
     return registry.load(root)
 
 
@@ -173,13 +172,12 @@ def _create(
 ) -> None:
     """Create ``remote`` with the provider options the registry asks for.
 
-    A creation that fails aborts the run, as the shell's bare ``rclone config
-    create`` did under ``set -e``.
+    A creation that fails aborts the run.
     """
     options = _create_options(provider, remote, document)
     completed = _rclone(("config", "create", remote, provider, *options), environment)
     if not completed.ok:
-        sys.stderr.write(completed.stderr)
+        stream.forward_text(sys.stderr, completed.stderr)
         raise console.CloudError(
             f"rclone config create {remote} exited with status {completed.returncode}"
         )
@@ -234,11 +232,11 @@ def _config_value(
     environment: Mapping[str, str] | None,
     missing: str,
 ) -> str:
-    """Return one dumped config value, spelled as ``jq -r`` spelled it.
+    """Return one dumped config value.
 
-    ``jq``'s ``//`` substitutes on null and on false alike, so a missing entry
-    and a false one both read as ``missing``; the caller passes ``"false"``
-    where the shell wrote ``// "false"`` and ``""`` where it wrote ``// empty``.
+    Both a missing entry and a false one read as ``missing``, so the caller
+    passes ``"false"`` when a false flag should read false and ``""`` for an
+    empty default.
     """
     dump = _config_dump(environment)
     if dump is None:
@@ -350,7 +348,7 @@ def _restart_systemd(rows: Sequence[tuple[str, str]]) -> None:
 
 
 def _launchd_domain(label: str, uid: int) -> str:
-    """Return the launchd domain that carries ``label``, as the shell probed it."""
+    """Return the launchd domain that carries ``label``."""
     if process.run(("launchctl", "print", f"gui/{uid}/{label}"), check=False).ok:
         return "gui"
     if process.run(("launchctl", "print", f"user/{uid}/{label}"), check=False).ok:
@@ -361,7 +359,7 @@ def _launchd_domain(label: str, uid: int) -> str:
 
 
 def _launchctl_target(domain: str, uid: int, label: str) -> str:
-    """Return the launchctl service target, as ``launchctl_target`` spells it."""
+    """Return the launchctl service target in its target syntax."""
     match domain:
         case "system":
             return f"system/{label}"
@@ -382,16 +380,18 @@ def _apply(root: Path) -> int:
                 "warn-dirty",
                 "false",
                 "run",
-                f"{root}/src#apply",
+                f"{root}/src#nucleus",
+                "--",
+                "apply",
             ),
             check=False,
         )
     except OSError as error:
         raise console.CloudError(f"cannot run nix: {error}") from error
-    # WHY replay: process.run captures both streams, while the shell let apply
-    # write straight to the terminal, and apply output is never filtered.
-    sys.stdout.write(completed.stdout)
-    sys.stderr.write(completed.stderr)
+    # WHY replay: process.run captures both streams, and apply output is never
+    # filtered, so both streams are written straight through.
+    stream.forward_text(sys.stdout, completed.stdout)
+    stream.forward_text(sys.stderr, completed.stderr)
     if not completed.ok:
         return completed.returncode
     console.say("setup complete")

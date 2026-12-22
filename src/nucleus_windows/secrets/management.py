@@ -1,11 +1,11 @@
 """Per-user secret materialization, JIT materialization, and managed-secret cleanup.
 
-Three PowerShell functions become one module: ``Sync-UserSecret`` materializes
-one user's per-user SOPS file through :func:`nucleus_windows.secrets.sync.sync_secret_file`,
-``Invoke-JITSecretMaterialization`` does the same for named files and fails when
-one is missing, and ``Remove-ManagedSecret`` deletes only the repository-managed
-key material and manifests so a disable path stays idempotent and scoped. The
-accepted input, the console line, and the failure message are the original's.
+:func:`sync_user_secret` materializes one user's per-user SOPS file through
+:func:`nucleus_windows.secrets.sync.sync_secret_file`,
+:func:`materialize_jit_secrets` does the same for named files and fails when one
+is missing, and :func:`remove_managed_secret` deletes only the
+repository-managed key material and manifests so a disable path stays
+idempotent and scoped.
 """
 
 import os
@@ -40,7 +40,7 @@ _CONFIG_DIR = ("AppData", "Local", "nucleus")
 """The directory below the profile that receives the ``ssh_*`` payloads."""
 _SSH_DIR = ".ssh"
 
-"""The prefix the original gave every managed SSH key file name."""
+"""The prefix of every managed SSH key file name."""
 _SSH_SECRET = "ssh_personal_"
 
 """The suffix of the RSA variant of the managed SSH key file name."""
@@ -200,7 +200,7 @@ def _materialize(
 
 
 def _managed_paths(home: Path, username: str) -> tuple[Path, ...]:
-    """Return every file the original treated as managed for ``username``."""
+    """Return every path managed for ``username``."""
     ssh_dir = home / _SSH_DIR
     ssh_secret = f"{_SSH_SECRET}{username}"
     ssh_rsa_secret = f"{ssh_secret}{_SSH_RSA_SUFFIX}"
@@ -248,9 +248,11 @@ def _profile_record(username: str) -> str:
             process.executable("powershell"),
             "-NoProfile",
             "-Command",
-            "Get-CimInstance -ClassName Win32_UserProfile | "
-            f"Where-Object {{ $_.LocalPath -match '\\\\{re.escape(username)}$' }} | "
-            "Select-Object -First 1 -ExpandProperty LocalPath",
+            (
+                "Get-CimInstance -ClassName Win32_UserProfile | "
+                f"Where-Object {{ $_.LocalPath -match '\\\\{re.escape(username)}$' }} | "
+                "Select-Object -First 1 -ExpandProperty LocalPath"
+            ),
         ),
         check=False,
     )

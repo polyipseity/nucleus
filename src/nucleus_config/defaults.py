@@ -1,9 +1,7 @@
-"""The shipped runtime-configuration defaults and the text they were declared in.
+"""The shipped runtime-configuration defaults and the text they are declared in.
 
-``TEXT`` is byte-identical to the ``DEFAULTS`` heredoc ``scripts/config.sh``
-carried: a host with no config file prints it verbatim, and ``jq`` never
-reformatted it, so the fallback keeps its inline arrays. ``document`` parses the
-same text, so the shipped values have one declaration.
+A host with no config file prints ``TEXT`` verbatim, keeping its inline arrays.
+``document`` parses the same text, so the shipped values have one declaration.
 """
 
 from collections.abc import Mapping
@@ -16,7 +14,7 @@ from nucleus_config import console
 """Public API of this module."""
 __all__ = ("TEXT", "document")
 
-"""The fallback document, byte-identical to the shell's heredoc."""
+"""The fallback document text."""
 TEXT = """{
   "applyHistoryLimit": 256,
   "camilladsp": {

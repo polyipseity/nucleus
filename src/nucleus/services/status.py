@@ -45,7 +45,7 @@ def _status_of(service: Service, context: Context) -> ServiceStatus:
     # status callable is broken, so the failure becomes data, never an abort.
     try:
         return service.status(context)
-    except Exception as error:
+    except Exception as error:  # noqa: BLE001
         message = str(error)
         return ServiceStatus(
             name=service.name,

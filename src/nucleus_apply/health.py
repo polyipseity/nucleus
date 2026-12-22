@@ -1,7 +1,7 @@
 """The ``health-check`` subcommand: disk, connectivity, secrets, logs, and the store.
 
-Each check reports through the same F1 lines the shell printed, and a failure
-ends the run with status 1 because the shell ran under ``set -e``.
+Each check reports through the F1 lines under the apply label, and a failure
+ends the run with status 1.
 """
 
 import os
@@ -37,7 +37,7 @@ def run(
     log_health: bool = False,
     store_audit: bool = False,
 ) -> None:
-    """Run every requested pre-flight check in the shell's order."""
+    """Run every requested pre-flight check in order."""
     _check_disk_space(root, min_free_bytes)
     _check_connectivity()
     if secret_health:
@@ -153,10 +153,10 @@ def _scan(directory: Path, max_size: int, sanitize: bool) -> int:
 def _rotate(log: Path, max_size: int) -> None:
     """Rotate ``log`` through the shared rotator, which other commands also use.
 
-    WHY the shared rotator: ``nucleus-logs`` and the log-gc services rotate the
+    WHY the shared rotator: ``nucleus logs`` and the log-gc services rotate the
     same tree, and a second implementation would let the two disagree about
     archive names. It takes this command's ``warn``, so those lines keep the
-    apply label the child script printed them with.
+    apply label.
     """
     try:
         rotation.rotate_file(
@@ -188,14 +188,16 @@ def _services(root: Path) -> Mapping[str, jsonio.JSON]:
 
 def _schema(root: Path) -> Mapping[str, jsonio.JSON]:
     """Return the service registry schema object."""
-    document = _object(jsonio.read(root / "src" / "modules" / "services.schema.json"))
+    document = _object(
+        jsonio.read(root / "src" / "nucleus_svc" / "services.schema.json")
+    )
     if document is None:
         raise console.ApplyError("the service schema is not a JSON object")
     return document
 
 
 def _default_max_size(schema: Mapping[str, jsonio.JSON]) -> int:
-    """Return the schema's default ``maxSize``, as the shell's jq lookup read it."""
+    """Return the schema's default ``maxSize``."""
     definitions = _object(schema.get("definitions"))
     if definitions is not None:
         entry = _object(definitions.get("loggingEntry"))
@@ -211,7 +213,7 @@ def _default_max_size(schema: Mapping[str, jsonio.JSON]) -> int:
 
 
 def _max_size(settings: Mapping[str, jsonio.JSON], default: int) -> int:
-    """Return one service's rotation cap, defaulting as the shell's jq filter did."""
+    """Return one service's rotation cap, or ``default`` when unset."""
     value = settings.get("maxSize")
     if isinstance(value, int):
         return value

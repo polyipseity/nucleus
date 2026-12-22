@@ -1,7 +1,7 @@
 ---
 description: "Use when editing shell module configuration, zsh alias and function interaction, srt sandbox wrappers, or shell history rules."
 name: "Shell Conventions"
-applyTo: "src/modules/shell/**, src/scripts/shell/**"
+applyTo: "src/nucleus_utils/shell/**, src/nucleus_utils/shell/**"
 ---
 
 # Shell conventions
@@ -12,9 +12,9 @@ zsh expands an alias before looking up a function, so a `shellAliases` entry sil
 
 ## Sandbox wrappers
 
-srt parses its options anywhere on the line, including after the wrapped command. Every srt-wrapped command needs `--` before forwarded arguments: `srt command pi -- "$@"`. Without it `pi --help` shows srt help and `pi -c <arg>` drops the argument. `srt -c '<string>'` needs no separator.
+srt parses its options anywhere on the line, including after the wrapped command. Every srt-wrapped command needs `--` before forwarded arguments: `srt command pi -- "$@"`. Without it `pi --help` shows srt help and `pi -c <arg>` drops the argument. `srt -c '<string>'` needs no separator. The zsh wrapper delegates to `src/nucleus_utils/shell_startup.py`, which keeps the `--` separator.
 
-`pi-unrestricted` resolves the application from PATH explicitly. In zsh, `command pi "$@"` bypasses the function. In PowerShell, `& pi` calls the wrapper and stays sandboxed, so use `Get-Command <name> -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1` and throw when nothing resolves. Nix puts a copy in every PATH entry, hence the narrowing.
+`pi-unrestricted` resolves the application from PATH explicitly. The zsh dispatcher resolves `pi` from PATH and runs it directly, bypassing the shell function. In PowerShell, `& pi` calls the wrapper and stays sandboxed, so use `Get-Command <name> -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1` and throw when nothing resolves. Nix puts a copy in every PATH entry, hence the narrowing.
 
 ## History exclusion
 
@@ -23,4 +23,4 @@ srt parses its options anywhere on the line, including after the wrapped command
 | Space-prefixed commands | `setopt HIST_IGNORE_SPACE` | `-AddToHistoryHandler { ... }` | none |
 | Consecutive duplicates | `setopt HIST_IGNORE_DUPS` | `-HistoryNoDuplicates` | none |
 
-zsh lives in `src/scripts/shell/init.zsh`, PowerShell in `src/scripts/shell/profile.ps1.in`. A new managed shell enables the equivalent.
+The zsh bring-up shim lives in `src/nucleus_utils/shell/init.zsh` and delegates policy to `src/nucleus_utils/shell_startup.py`; PowerShell lives in `src/nucleus_utils/shell/profile.ps1.in`. A new managed shell enables the equivalent.

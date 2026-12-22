@@ -1,10 +1,9 @@
 """Per-file SOPS secret materialization for managed SSH and GPG payloads.
 
-Python form of ``Sync-SecretFile``: it decrypts one SOPS file, converges the
-prefix-driven payloads inside the configured user's profile, and maintains the
-managed-key manifests below ``%LOCALAPPDATA%\\nucleus`` so a later rotation is
-detected and the SSH agent is flushed. The prefixes, the write order, and every
-console line and failure message are the original's.
+:func:`sync_secret_file` decrypts one SOPS file, converges the prefix-driven
+payloads inside the configured user's profile, and maintains the managed-key
+manifests below ``%LOCALAPPDATA%\\nucleus`` so a later rotation is detected and
+the SSH agent is flushed.
 """
 
 import base64
@@ -112,9 +111,9 @@ def sync_secret_file(
     previous_gnupg_home = os.environ.get(_GNUPG_ENV)
     cross_user = username != os.environ.get("USERNAME")
     if cross_user:
-        # WHY the ambient variable: the original exported GNUPGHOME before
-        # decrypting, so the keyring fallback of sops and every gpg child below
-        # read the target user's keyring rather than the invoking user's.
+        # WHY the ambient variable: exporting GNUPGHOME before decrypting means
+        # the keyring fallback of sops and every gpg child below read the target
+        # user's keyring rather than the invoking user's.
         target_gnupg_home = home / _GNUPG
         target_gnupg_home.mkdir(parents=True, exist_ok=True)
         os.environ[_GNUPG_ENV] = str(target_gnupg_home)
@@ -187,11 +186,11 @@ def _sync_gpg_key(*, gpg_exe: Path, manifest: Path, name: str, value: str) -> No
     """Import the GPG material ``value`` and record its primary fingerprint.
 
     The fingerprint is read from a ``--dry-run`` show-only pass before the real
-    import, and the import lands even when no fingerprint was detected, because
-    the original reported that case only after importing.
+    import, and the import lands even when no fingerprint was detected, so the
+    missing-fingerprint report comes after importing.
     """
-    # WHY the newline: the original piped the value into gpg, and a pipeline
-    # hands the child whole lines, so the made-up line ends its record.
+    # WHY the newline: gpg reads whole lines from its input, so the trailing
+    # newline ends the record.
     shown = process.run(
         (
             str(gpg_exe),
@@ -279,8 +278,8 @@ def _sync_ssh_key(
             else ""
         )
         if previous != fingerprint:
-            # WHY unchecked and WHY silent: the original probed for ssh-add and
-            # skipped the flush when it is not installed.
+            # WHY unchecked and WHY silent: skip the flush when ssh-add is not
+            # installed; a failed flush is ignored.
             ssh_add = shutil.which("ssh-add")
             if ssh_add is not None:
                 process.run((ssh_add, "-D"), check=False)
@@ -341,9 +340,9 @@ def _write_ascii(path: Path, value: str) -> bool:
 def _restrict_acl(path: Path, *, readable_only: bool = False) -> None:
     """Restrict the ACL of ``path`` to the invoking user, read-only when asked.
 
-    WHY: the original ran ``icacls`` with ``/inheritance:r`` and one grant, which
-    is an operation on a security descriptor only Windows has, so a run on
-    another host performs nothing there instead of inventing that privilege.
+    WHY: ``icacls`` with ``/inheritance:r`` and one grant is an operation on a
+    security descriptor only Windows has, so a run on another host performs
+    nothing there instead of inventing that privilege.
     """
     if sys.platform != "win32":
         return
@@ -387,16 +386,18 @@ def _home(username: str) -> Path | None:
     candidate = Path(os.environ["SystemDrive"]).joinpath(_PROFILES, username)
     if candidate.is_dir():
         return candidate
-    # WHY unchecked: the original probed with -ErrorAction SilentlyContinue,
-    # because a username without a profile record is an expected answer here.
+    # WHY unchecked: a username without a profile record is an expected answer
+    # here, so the child failure is not raised.
     completed = process.run(
         (
             process.executable("powershell"),
             "-NoProfile",
             "-Command",
-            "Get-CimInstance -ClassName Win32_UserProfile | "
-            f"Where-Object {{ $_.LocalPath -match '\\\\{username}$' }} | "
-            "Select-Object -First 1 -ExpandProperty LocalPath",
+            (
+                "Get-CimInstance -ClassName Win32_UserProfile | "
+                f"Where-Object {{ $_.LocalPath -match '\\\\{username}$' }} | "
+                "Select-Object -First 1 -ExpandProperty LocalPath"
+            ),
         ),
         check=False,
     )
@@ -405,7 +406,7 @@ def _home(username: str) -> Path | None:
 
 
 def _text(value: JSON) -> str:
-    """Return the pipeline text of a decrypted value, ``[string]`` in the original."""
+    """Return the text form of a decrypted value."""
     return "" if value is None else str(value)
 
 

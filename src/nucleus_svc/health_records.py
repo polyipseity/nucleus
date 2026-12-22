@@ -16,10 +16,9 @@ classify and no torn-down state to report. :func:`set_success` stamps
 on Windows and a job that is alive and not working does not show up as that
 signature here.
 
-The mutators the original gated with ``SupportsShouldProcess`` take ``dry_run``,
-which reports the write instead of performing it as ``-WhatIf`` did. The
-initialize, add, and clear mutators write the same file ungated, so a dry pass
-reports the setter calls only.
+The mutators that accept ``dry_run`` report the write instead of performing it.
+The initialize, add, and clear mutators write the same file ungated, so a dry
+pass reports the setter calls only.
 """
 
 import re
@@ -114,8 +113,10 @@ def boot_id() -> str:
                 process.executable("powershell"),
                 "-NoProfile",
                 "-Command",
-                "(Get-CimInstance -ClassName Win32_OperatingSystem)"
-                ".LastBootUpTime.ToString('o')",
+                (
+                    "(Get-CimInstance -ClassName Win32_OperatingSystem)"
+                    ".LastBootUpTime.ToString('o')"
+                ),
             ),
         )
     except OSError, process.CommandFailed:
@@ -395,7 +396,7 @@ def set_last_exit_code(instance: str, exit_code: int, *, dry_run: bool = False) 
 
 
 def _report(target: str, action: str) -> None:
-    """Write the ``-WhatIf`` line ``ShouldProcess`` wrote and skip the write."""
+    """Write the dry-run line for ``action`` on ``target`` and skip the write."""
     print(f'What if: Performing the operation "{action}" on target "{target}".')
 
 

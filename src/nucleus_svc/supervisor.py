@@ -5,18 +5,19 @@ entry, because a read must fail fast rather than prompt inside a status table.
 """
 
 import os
+import platform
 import re
 from collections.abc import Mapping, Sequence
+from typing import cast
 
 from nucleus.core import jsonio, process
-from nucleus_svc import console, context, entries, health, timing
-from nucleus_windows import host_services
+from nucleus_svc import console, context, entries, health, host_services, timing
 
 """Public API of this module."""
 __all__ = (
+    "bootout_wait",
     "bootstrap_domain",
     "bootstrap_plist",
-    "bootout_wait",
     "diagnostic",
     "job_loaded",
     "live_instances",
@@ -141,9 +142,14 @@ def bootout_wait(service_target: str, prefix: Sequence[str]) -> bool:
     macOS 26+ unloads asynchronously, so a bootstrap issued right after a
     bootout can fail with "Bootstrap failed: 5" while the job is still loaded.
     ``--wait`` covers that; the poll covers older macOS, which lacks the flag.
+
+    The version comes from the standard library rather than from a ``sw_vers``
+    child: ``/usr/bin/sw_vers`` exists only on macOS, and spawning an absolute
+    path a host lacks raises instead of answering, which ended the action before
+    it could report anything. A host with no macOS version answers the empty
+    string and takes the polled branch.
     """
-    version = process.run(("/usr/bin/sw_vers", "-productVersion"), check=False)
-    major = version.stdout.strip().split(".", 1)[0]
+    major = platform.mac_ver()[0].split(".", 1)[0]
     if major.isdigit() and int(major) >= 26:
         process.run(
             (*prefix, "launchctl", "bootout", "--wait", service_target), check=False
@@ -237,7 +243,7 @@ def live_instances(entry: Mapping[str, jsonio.JSON]) -> tuple[str, ...]:
 
 
 def status(name: str, entry: Mapping[str, jsonio.JSON]) -> dict[str, jsonio.JSON]:
-    """Return the supervisor state of ``name`` with the shell's key order."""
+    """Return the supervisor state of ``name`` in a stable key order."""
     svc_type = entries.text(entry, "type")
     svc_id = entries.text(entry, "service") or entries.text(entry, "taskPath")
     platform: dict[str, jsonio.JSON]
@@ -326,7 +332,7 @@ def systemd_show(scope_flag: Sequence[str], unit: str, prop: str) -> str:
 
 
 def systemd_run(scope_flag: Sequence[str], verb: str, unit: str) -> process.Completed:
-    """Run one ``systemctl`` verb with stderr dropped, as the shell did."""
+    """Run one ``systemctl`` verb without raising on a non-zero status."""
     return process.run(("systemctl", *scope_flag, verb, unit), check=False)
 
 
@@ -404,9 +410,12 @@ def _macos_status(
     else:
         domain_target = bootstrap_domain(domain or "gui", session_uid())
     enabled_text = service_enabled(domain_target, svc_id, ())
-    if enabled_text == "unknown" and scope == "system":
-        enabled_text = service_enabled(domain_target, svc_id, domain_prefix)
-    elif enabled_text == "unknown" and domain_prefix:
+    if (
+        enabled_text == "unknown"
+        and scope == "system"
+        or enabled_text == "unknown"
+        and domain_prefix
+    ):
         enabled_text = service_enabled(domain_target, svc_id, domain_prefix)
     enabled: jsonio.JSON = None
     if enabled_text == "enabled":
@@ -551,12 +560,12 @@ def _pid_of(output: str) -> str:
     for line in output.splitlines():
         match = re.search(r".*pid = ([0-9]+)", line)
         if match is not None:
-            return match.group(1)
+            return cast("str", match.group(1))
     return ""
 
 
 def _state_of(output: str) -> str:
-    """Return the first ``state = `` value, as the shell's ``head -1`` did."""
+    """Return the first ``state = `` value in ``output``."""
     for line in output.splitlines():
         if "state = " in line:
             return line.rsplit("state = ", 1)[1]

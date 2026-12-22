@@ -145,7 +145,9 @@ def run(argv: Sequence[str]) -> int:
     ``argv`` carries one JSON document of build inputs.
     """
     if len(argv) != 1:
-        _support.fail(_LABEL, "usage: nucleus-macos build_ntfs3g '<build-json>'")
+        _support.fail(
+            _LABEL, "usage: nucleus apply internal macos build_ntfs3g '<build-json>'"
+        )
     build = _inputs(argv[0])
     # WHY the absence gate: fuse-t is the feature toggle for this fork, since it
     # is the only provider the fork links (homebrew.nix installs the cask). Absent

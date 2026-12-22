@@ -1,10 +1,9 @@
 """``setup``: making this host's disks, bundles, and domains exist.
 
-The shell split this by hypervisor (``vm_setup_tart``, ``vm_setup_utm``,
-``vm_setup_libvirt``, ``vm_setup_windows_qemu``) and ran the fitting one per VM.
-Each branch asks the same three questions -- is the type image usable, does the
-data disk exist and match its marker, does the bundle or domain reference it --
-so the answers live here once and only the hypervisor-specific tail differs.
+Each hypervisor has its own setup branch, and the fitting one runs per VM. Each
+branch asks the same three questions -- is the type image usable, does the data
+disk exist and match its marker, does the bundle or domain reference it -- so
+the answers live here once and only the hypervisor-specific tail differs.
 """
 
 import platform
@@ -122,7 +121,7 @@ def _report_drift(vm: manifest.Vm, resolved: context.Context) -> None:
         return
     console.say(
         f"guest provision drift detected for {vm.id!r}; run "
-        f"'nucleus-vm inject {vm.id}' to re-inject in place (data disk preserved)"
+        f"'nucleus vm inject {vm.id}' to re-inject in place (data disk preserved)"
     )
 
 
@@ -180,9 +179,12 @@ def _setup_utm(resolved: context.Context, options: Options, vm: manifest.Vm) -> 
 def _setup_linux(resolved: context.Context, options: Options, vm: manifest.Vm) -> None:
     """Provision one libvirt guest's disks, then leave the domain to ``sync``."""
     console.say(f"configuring libvirt VM {vm.name!r} (hosts: {', '.join(vm.hosts)})")
-    if vm.type != _ANDROID_TYPE and not options.dry_run:
-        if _usable_image(vm, resolved) is None:
-            return
+    if (
+        vm.type != _ANDROID_TYPE
+        and not options.dry_run
+        and _usable_image(vm, resolved) is None
+    ):
+        return
     if not options.dry_run and vm.type != _ANDROID_TYPE:
         _ensure_disk(vm, resolved, options)
 

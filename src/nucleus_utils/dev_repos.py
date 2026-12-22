@@ -1,10 +1,9 @@
 """``dev-repos``: the activation-side provisioning of ``~/dev`` checkouts.
 
-``provision-dev-repos.sh`` with its ``dev-repos-provision.sh`` library read the
-serialized ``config.nucleus.devRepos`` document, linked or cloned each declared
-repository, then initialised the submodules of each declared directory. This verb
-takes the same document, so the Nix side stays pure data and no longer passes
-``jq`` to parse it.
+The ``provision`` verb reads the serialized ``config.nucleus.devRepos`` document,
+links or clones each declared repository, then initialises the submodules of each
+declared directory. The Nix side stays pure data that passes this document, and
+the verb parses it with :mod:`nucleus.core.jsonio`.
 """
 
 import os

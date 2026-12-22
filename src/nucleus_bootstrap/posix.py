@@ -1,9 +1,8 @@
 """The POSIX bootstrap flow: Nix first, then the pinned dependencies.
 
-This is the port of ``scripts/bootstrap.sh``. The order is the script's order:
-the macOS synthetic mount, the official Nix installer when Nix is absent, the
-two profile additions, the PATH verification, the PowerShell modules, and the
-optional ``--apply`` handoff. Every child runs through
+The flow order: the macOS synthetic mount, the official Nix installer when Nix
+is absent, the two profile additions, the PATH verification, the PowerShell
+modules, and the optional ``--apply`` handoff. Every child runs through
 :func:`nucleus.core.process.run`, never a shell string.
 """
 
@@ -15,15 +14,16 @@ import tempfile
 from collections.abc import Sequence
 from pathlib import Path
 
-from nucleus.core import process
+from nucleus.core import nixconf, process, stream
 from nucleus_bootstrap import console, versions
 from nucleus_bootstrap.console import BootstrapError
 from nucleus_bootstrap.options import Options
+from nucleus_packages import pwsh_module
 
 """Public API of this module."""
 __all__ = (
-    "PROVISION_DEPS",
     "CHECK_DEPS",
+    "PROVISION_DEPS",
     "ensure_macos_nix_mount",
     "install_nix_if_missing",
     "load_environment",
@@ -42,12 +42,6 @@ CHECK_DEPS = "bootstrap-check-deps"
 
 """The Nix installer placeholder that skips checksum verification."""
 _PLACEHOLDER_SHA256 = "REPLACE_WITH_NIX_INSTALLER_SHA256"
-
-"""The base Nix configuration ``merge_nix_config`` appends ``min-free = 0`` to."""
-_NIX_CONFIG_BASE = "experimental-features = nix-command flakes"
-
-"""The line that disables Nix automatic GC; see ``merge_nix_config`` in ``lib.sh``."""
-_NIX_CONFIG_MIN_FREE = "min-free = 0"
 
 """The Nix path the installer expects the flake registry to resolve."""
 _NIX_PATH = "nixpkgs=flake:nixpkgs"
@@ -86,12 +80,14 @@ def run(
     if options.apply:
         _hand_off(root, options)
         return 0
-    console.say("Bootstrap complete. Run 'nix run ./src#apply' to configure this host.")
+    console.say(
+        "Bootstrap complete. Run 'nix run ./src#nucleus -- apply' to configure this host."
+    )
     return 0
 
 
 def load_environment(pinned: versions.Versions) -> None:
-    """Export every pin, as the shell's ``set -a`` did, and name the installer pins.
+    """Export every pin and name the installer pins.
 
     The pins reach the installer child through the environment, so a missing
     checksum or URL is a hard error before anything downloads.
@@ -101,12 +97,9 @@ def load_environment(pinned: versions.Versions) -> None:
     pinned.required("NUCLEUS_NIX_INSTALLER_URL")
 
 
-def merge_nix_config(base: str = _NIX_CONFIG_BASE) -> str:
-    """Return ``NIX_CONFIG`` with automatic GC disabled, as ``merge_nix_config`` does."""
-    current = os.environ.get("NIX_CONFIG")
-    if current:
-        return f"{current}\n{base}\n{_NIX_CONFIG_MIN_FREE}"
-    return f"{base}\n{_NIX_CONFIG_MIN_FREE}"
+def merge_nix_config() -> str:
+    """Return ``NIX_CONFIG`` with automatic GC disabled."""
+    return nixconf.nix_config(os.environ.get("NIX_CONFIG"))
 
 
 def run_nix(
@@ -114,9 +107,8 @@ def run_nix(
 ) -> process.Completed:
     """Run ``nix`` with the quiet flags and the merged configuration.
 
-    ``forward`` writes the child's streams through, as the shell did when it
-    left them inherited; a probe such as ``profile list`` turns it off so its
-    output stays captured.
+    ``forward`` writes the child's streams through; a probe such as ``profile
+    list`` turns it off so its output stays captured.
     """
     argv: list[str] = ["nix"]
     if os.environ.get("NUCLEUS_VERBOSE", "false") == "false":
@@ -130,8 +122,8 @@ def run_nix(
     }
     completed = process.run(argv, env=environment, check=False)
     if forward:
-        sys.stdout.write(completed.stdout)
-        sys.stderr.write(completed.stderr)
+        stream.forward_text(sys.stdout, completed.stdout)
+        stream.forward_text(sys.stderr, completed.stderr)
     if check and not completed.ok:
         raise BootstrapError("", completed.returncode, reported=True)
     return completed
@@ -159,7 +151,7 @@ def ensure_macos_nix_mount() -> None:
             raise BootstrapError("", completed.returncode, reported=True)
     console.error(
         "Reboot once to materialize /nix, then re-run bootstrap.sh. "
-        "See src/hosts/MacBook/MANUAL.md."
+        "See src/nucleus_macos/host/MANUAL.md."
     )
 
 
@@ -168,7 +160,7 @@ def install_nix_if_missing(pinned: versions.Versions) -> None:
 
     The digest is verified unless the file still carries its development
     placeholder. ``curl`` is the only downloader a stock machine is expected
-    to have, matching the shell.
+    to have.
     """
     if shutil.which("nix") is not None:
         return
@@ -189,7 +181,7 @@ def install_nix_if_missing(pinned: versions.Versions) -> None:
             )
         else:
             actual = hashlib.sha256(installer.read_bytes()).hexdigest()
-            if actual != expected:
+            if not versions.same_digest(expected, actual):
                 console.error(
                     f"Nix installer checksum mismatch (expected: {expected}, "
                     f"actual: {actual})"
@@ -206,13 +198,11 @@ def install_nix_if_missing(pinned: versions.Versions) -> None:
 def verify_deps(root: Path, pinned: versions.Versions, with_check_deps: bool) -> None:
     """Prove every declared binary for the selected sections resolves on ``PATH``."""
     platform = _platform_scope()
-    section = "posixCheck" if with_check_deps else None
+    sections = ("provision", "check") if with_check_deps else ("provision",)
     _add_profile_to_path()
     missing: list[str] = []
-    for name in ("posixProvision", section):
-        if name is None:
-            continue
-        for key in pinned.keys(name):
+    for section in sections:
+        for key in pinned.keys(section):
             if key.startswith("NUCLEUS_NIX_INSTALLER_"):
                 continue
             tool = versions.tool_for_key(key)
@@ -229,7 +219,10 @@ def verify_deps(root: Path, pinned: versions.Versions, with_check_deps: bool) ->
             "bootstrap dependencies missing from PATH after profile add:"
             + "".join(f" {name}" for name in missing)
         )
-    console.say(f"Bootstrap dependency binaries verified from {pinned.path}.")
+    console.say(
+        f"Bootstrap dependency binaries verified from {pinned.path} and "
+        f"{pinned.check_path}."
+    )
 
 
 def provision_pwsh_modules(root: Path) -> None:
@@ -238,7 +231,9 @@ def provision_pwsh_modules(root: Path) -> None:
     Reads the ``psgallery`` section and installs each module at its pinned
     version. A pin is either a version string or a ``{version, hash}`` object;
     only the version is passed on, since ``Install-Module`` cannot verify a
-    nupkg hash. ``install-pwsh-module.sh`` is shared with Nix activation.
+    nupkg hash. The install is the ``install-pwsh-module`` verb of
+    ``nucleus packages``, which Nix activation runs through the same module, so
+    the two cannot converge a module differently.
     """
     pwsh = shutil.which("pwsh")
     if pwsh is None:
@@ -253,7 +248,6 @@ def provision_pwsh_modules(root: Path) -> None:
             f"failed to list the PowerShell module pins from {lockfile}: "
             f"pwsh exited with status {listed.returncode}"
         )
-    helper = root / "src" / "scripts" / "packages" / "install-pwsh-module.sh"
     privilege = ""
     for line in listed.stdout.splitlines():
         name, separator, version = line.partition("|")
@@ -263,11 +257,11 @@ def provision_pwsh_modules(root: Path) -> None:
         # nothing to install never needs a privilege command.
         if not privilege:
             privilege = _privilege_command("install the pinned PowerShell modules")
-        completed = process.run(
-            (str(helper), pwsh, name, version, privilege), check=False
-        )
-        if not completed.ok:
-            raise BootstrapError("", completed.returncode, reported=True)
+        # WHY in process: the verb sits in this checkout beside the bootstrap,
+        # so a second interpreter would add a spawn and a PATH probe for nothing.
+        status = pwsh_module.run((pwsh, name, version, privilege))
+        if status != 0:
+            raise BootstrapError("", status, reported=True)
 
 
 def _install_profile(root: Path, attribute: str, installing: str, present: str) -> None:
@@ -283,9 +277,9 @@ def _install_profile(root: Path, attribute: str, installing: str, present: str) 
 def _profile_has_attribute(listed: str, attribute: str) -> bool:
     """Return whether a ``nix profile list`` entry names ``attribute`` exactly.
 
-    WHY the entry and not the text: the shell grepped the whole listing, so an
-    installed ``bootstrap-deps-extra`` read as ``bootstrap-deps`` present and
-    the add it needed was skipped.
+    WHY the entry and not the text: matching the text would read an installed
+    ``bootstrap-deps-extra`` as ``bootstrap-deps`` present and skip the add it
+    needed.
     """
     for line in listed.splitlines():
         for field in line.partition(":")[2].split():
@@ -327,7 +321,7 @@ def _privilege_command(purpose: str) -> str:
     and receives none is a hard error rather than an empty program name.
     """
     command = os.environ.get(_PRIVILEGE_ENVIRONMENT)
-    if not command:
+    if not bool(command):
         console.error(
             f"sudo is required to {purpose}, and no privilege command was supplied "
             f"in {_PRIVILEGE_ENVIRONMENT}; run scripts/bootstrap.sh, which resolves it"
@@ -336,8 +330,8 @@ def _privilege_command(purpose: str) -> str:
 
 
 def _hand_off(root: Path, options: Options) -> None:
-    """Build the apply argv the script built and run the apply flow."""
-    console.say("Running apply flow via src#apply...")
+    """Build the apply argv and run the apply flow."""
+    console.say("Running apply flow via src#nucleus -- apply...")
     arguments: list[str] = []
     if not options.ai_sync:
         arguments.append("--no-ai-sync")
@@ -346,11 +340,11 @@ def _hand_off(root: Path, options: Options) -> None:
     if options.target_user:
         arguments.extend(("--target-user", options.target_user))
     arguments.extend(options.passthrough)
-    run_nix(("run", f"{root}/src#apply", "--", *arguments))
+    run_nix(("run", f"{root}/src#nucleus", "--", "apply", *arguments))
 
 
 def _activate_nix_profile() -> None:
-    """Prepend the installed profile's bin, as sourcing its profile script did."""
+    """Prepend the installed profile's bin when its profile script exists."""
     home = Path.home()
     profile = home / ".nix-profile"
     if (profile / "etc" / "profile.d" / "nix.sh").is_file():
@@ -362,7 +356,7 @@ def _activate_nix_profile() -> None:
 
 
 def _add_profile_to_path() -> None:
-    """Add ``$HOME/.nix-profile/bin`` when it is absent, as ``verify_bootstrap_deps`` did."""
+    """Add ``$HOME/.nix-profile/bin`` when it is absent."""
     profile = Path.home() / ".nix-profile" / "bin"
     entry = str(profile)
     entries = os.environ.get("PATH", "").split(os.pathsep)

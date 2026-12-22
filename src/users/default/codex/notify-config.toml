@@ -2,7 +2,8 @@
 # shared contract receives as the notification body; needs-input is the signal
 # that the agent is waiting for the user.
 notify = [
-  "nucleus-utils",
+  "nucleus",
+  "utils",
   "harness",
   "send-notification",
   "codex",

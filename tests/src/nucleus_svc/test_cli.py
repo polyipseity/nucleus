@@ -1,0 +1,515 @@
+"""Parse, flag, listing, and action tests for the ``nucleus svc`` entry point."""
+
+import json
+from pathlib import Path
+
+import pytest
+
+from nucleus import Invocation
+from nucleus_svc import cli, liveness
+
+from .conftest import Runner
+
+"""Public API of this test module (empty)."""
+__all__ = ()
+
+"""The listing header and rule ``list`` prints."""
+_HEADER = (
+    "ID                   Name                     Status     Running  "
+    "PID        CrashLoop  Liveness\n"
+)
+
+
+def _run(*arguments: str) -> int:
+    """Run the command with ``arguments`` and return its status."""
+    return cli.main(Invocation("svc", arguments, frozenset(), {}))
+
+
+def _running_agent(runner: Runner) -> None:
+    """Make the demo user agent look loaded, running, and healthy."""
+    runner.rule(
+        ("launchctl", "list"),
+        out="PID\tStatus\tLabel\n4242\t0\tlocal.demo-agent\n",
+    )
+    runner.rule(
+        ("launchctl", "print", "gui/501/local.demo-agent"),
+        out="state = running\n\tpid = 4242\n",
+    )
+    runner.rule(("launchctl", "bootstrap", "gui/501"), out="")
+    runner.rule(
+        ("lsof", "-i", ":9000"),
+        out="COMMAND PID USER FD TYPE NAME\nnode 4242 me 3u LISTEN\n",
+    )
+
+
+def test_help_prints_the_usage_contract_and_exits_zero(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """``--help`` prints the 43-line contract with no registry read."""
+    assert _run("--help") == 0
+    captured = capsys.readouterr()
+    assert captured.out.startswith("usage: nucleus svc list|status|")
+    assert len(captured.out.splitlines()) == 43
+    assert "--list-services" in captured.out
+    assert "--list-endpoints" in captured.out
+    assert captured.err == ""
+    assert _run("-h") == 0
+    assert capsys.readouterr().out.startswith("usage: nucleus svc ")
+
+
+def test_unsupported_argument_reports_it_and_the_usage(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """An unknown leading token is a caller mistake, not a service name."""
+    assert _run("--nope") == 1
+    captured = capsys.readouterr()
+    assert captured.err.startswith("svc: error: unsupported argument '--nope'\n")
+    assert "usage: nucleus svc " in captured.err
+
+
+def test_missing_action_reports_it_and_the_usage(
+    macos: None, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A bare invocation names every action it could have taken.
+
+    WHY the host: the parse is the same on every host, but a host the command
+    does not serve is refused before the usage is chosen, so the fixture pins a
+    served host and the sudo binary the run looks for.
+    """
+    assert _run("--json") == 1
+    captured = capsys.readouterr()
+    assert "missing action (list, status, start, stop" in captured.err
+    assert "usage: nucleus svc " in captured.err
+
+
+@pytest.mark.parametrize(
+    ("flags", "action", "message"),
+    [
+        (("--disable",), "start", "--disable is only valid with stop"),
+        (("--enable",), "stop", "--enable is only valid with start"),
+        (("--unblock",), "stop", "--unblock is only valid with start and restart"),
+    ],
+)
+def test_a_remedy_flag_is_refused_on_the_wrong_action(
+    flags: tuple[str, ...],
+    action: str,
+    message: str,
+    macos: None,
+    repo: Path,
+    runner: Runner,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Each remedy flag names the action it belongs to."""
+    assert _run(action, "demo-agent", *flags) == 1
+    assert message in capsys.readouterr().err
+
+
+def test_svc_domain_filter_is_validated(
+    macos: None,
+    repo: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """An unknown ``SVC_DOMAIN_FILTER`` is a hard error before any probe."""
+    monkeypatch.setenv("SVC_DOMAIN_FILTER", "bogus")
+    assert _run("list") == 1
+    assert "SVC_DOMAIN_FILTER=bogus: must be user, system, or all" in (
+        capsys.readouterr().err
+    )
+
+
+def test_list_prints_the_fixed_column_table(
+    macos: None, repo: Path, runner: Runner, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The text table keeps its seven columns and footer."""
+    _running_agent(runner)
+    assert _run("list") == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0] + "\n" == _HEADER
+    assert lines[1] == "-" * 102
+    row = lines[2].split()
+    assert row == [
+        "demo-agent",
+        "Demo",
+        "Agent",
+        "active",
+        "true",
+        "4242",
+        "OK",
+        "unknown",
+    ]
+
+
+def test_list_json_is_one_compact_document(
+    macos: None, repo: Path, runner: Runner, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The JSON document carries the typed service fields."""
+    _running_agent(runner)
+    assert _run("list", "--json") == 0
+    out = capsys.readouterr().out
+    assert "\n" not in out.rstrip("\n")
+    document = json.loads(out)
+    assert document["version"] == 1
+    assert document["services"]["demo-agent"] == {
+        "status": "active",
+        "running": True,
+        "enabled": None,
+        "pid": 4242,
+        "state": None,
+        "exitCode": None,
+        "blocked": None,
+        "blockedRemedy": None,
+        "crashLoop": "OK",
+        "liveness": "unknown",
+    }
+    assert document["services"]["demo-daemon"]["status"] == "unknown"
+    assert document["services"]["local.cloud-mount.iCloud"] == {
+        "status": "not-loaded",
+        "running": False,
+        "enabled": False,
+        "pid": None,
+        "configured": True,
+        "crashLoop": "-",
+        "liveness": "n/a",
+    }
+
+
+def test_list_json_carries_a_dead_liveness_verdict(
+    macos: None,
+    repo: Path,
+    runner: Runner,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A probe that answered dead reaches the document as dead, not as unknown.
+
+    The probe itself is covered in ``test_probes.py``; this pins the projection,
+    so a refused endpoint can never be softened into a missing verdict.
+    """
+    _running_agent(runner)
+    monkeypatch.setattr(liveness, "probe", lambda _endpoint: False)
+
+    assert _run("list", "--json") == 0
+    document = json.loads(capsys.readouterr().out)
+    assert document["services"]["demo-agent"]["liveness"] == "dead"
+    assert document["services"]["local.cloud-mount.iCloud"]["liveness"] == "n/a"
+
+
+def test_status_json_reuses_the_list_document(
+    macos: None, repo: Path, runner: Runner, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``status --json`` and ``list --json`` print the same document."""
+    _running_agent(runner)
+    assert _run("status", "--json") == 0
+    status = capsys.readouterr().out
+    assert _run("list", "--json") == 0
+    assert status == capsys.readouterr().out
+
+
+def test_status_text_names_an_unknown_service_and_fails(
+    macos: None, repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An errored row is a warning with the exit code that marks it."""
+    assert _run("status", "nope") == 1
+    captured = capsys.readouterr()
+    assert captured.err == "svc: warning: nope — service not found in registry\n"
+
+
+def test_user_filter_keeps_user_rows_and_notes_the_narrowing(
+    macos: None, repo: Path, runner: Runner, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``--user`` hides the system daemon and says so in the footer."""
+    assert _run("list", "--user") == 0
+    captured = capsys.readouterr()
+    assert "demo-daemon" not in captured.out
+    assert "demo-agent" in captured.out
+    assert captured.err == "svc: warning: listing user-domain services only\n"
+
+
+def test_system_filter_keeps_system_rows(
+    macos: None, repo: Path, runner: Runner, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``--system`` shows only the system daemon."""
+    assert _run("status", "--system") == 0
+    captured = capsys.readouterr()
+    assert "demo-daemon" in captured.out
+    assert "demo-agent" not in captured.out
+    assert captured.err == ""
+
+
+def test_list_services_prints_live_targets_one_per_line(
+    macos: None, repo: Path, runner: Runner, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``--list-services`` prints each concrete id, expanding live prefix matches."""
+    runner.rule(
+        ("launchctl", "list"),
+        out=(
+            "PID\tStatus\tLabel\n"
+            "1\t0\tlocal.demo-agent\n"
+            "2\t0\tlocal.cloud-mount.iCloud\n"
+            "3\t0\tlocal.cloud-mount.OneDrive\n"
+        ),
+    )
+    assert _run("--list-services") == 0
+    assert capsys.readouterr().out.splitlines() == [
+        "demo-agent",
+        "demo-daemon",
+        "local.cloud-mount.OneDrive",
+        "local.cloud-mount.iCloud",
+    ]
+
+
+def test_list_services_honours_a_domain_filter(
+    macos: None, repo: Path, runner: Runner, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A narrowed ``--list-services`` keeps only the matching scope."""
+    assert _run("--list-services", "--system") == 0
+    assert capsys.readouterr().out.splitlines() == ["demo-daemon"]
+
+
+def test_prefix_key_without_instances_is_a_pseudo_row(
+    macos: None,
+    repo: Path,
+    runner: Runner,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A prefix key with nothing live and nothing configured reports n/a."""
+    monkeypatch.setattr("nucleus_svc.registry.configured_mounts", lambda _host: ())
+    assert _run("list", "--json") == 0
+    document = json.loads(capsys.readouterr().out)
+    assert document["services"]["cloud-drive"] == {
+        "status": "n/a",
+        "running": False,
+        "enabled": False,
+        "pid": None,
+        "crashLoop": "-",
+        "liveness": "n/a",
+    }
+
+
+def test_start_loads_a_stopped_job_and_polls_until_running(
+    macos: None, repo: Path, runner: Runner, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A loaded job takes ``launchctl start``, and the poll confirms it."""
+    _running_agent(runner)
+    runner.rule(("launchctl", "start", "local.demo-agent"), code=0)
+    assert _run("start", "demo-agent") == 0
+    assert ("launchctl", "start", "local.demo-agent") in runner.calls
+    assert not runner.ran("launchctl", "bootstrap")
+    assert capsys.readouterr().err == ""
+
+
+def test_start_reports_a_failed_launchctl_start(
+    macos: None, repo: Path, runner: Runner, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A start the supervisor refuses is an error and a failed action."""
+    _running_agent(runner)
+    assert _run("start", "demo-agent") == 1
+    captured = capsys.readouterr()
+    assert "demo-agent — launchctl start failed:" in captured.err
+    assert "demo-agent — action start failed" in captured.err
+
+
+def test_start_warns_when_the_job_is_not_enabled(
+    macos: None, repo: Path, runner: Runner, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A disabled job still starts, with the consequence spelled out."""
+    _running_agent(runner)
+    runner.rule(
+        ("launchctl", "print-disabled", "gui/501"),
+        out='disabled services = {\n\t"local.demo-agent" => disabled\n}\n',
+    )
+    runner.rule(("launchctl", "start", "local.demo-agent"), code=0)
+    assert _run("start", "demo-agent") == 0
+    assert (
+        "the service is not enabled, so it will not start on its own; use --enable"
+        in capsys.readouterr().err
+    )
+
+
+def test_start_enable_runs_the_enable_first(
+    macos: None, repo: Path, runner: Runner, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``--enable`` clears the gate before the start."""
+    _running_agent(runner)
+    runner.rule(("launchctl", "enable", "gui/501/local.demo-agent"), code=0)
+    runner.rule(("launchctl", "start", "local.demo-agent"), code=0)
+    assert _run("start", "demo-agent", "--enable") == 0
+    assert runner.calls.index(
+        ("launchctl", "enable", "gui/501/local.demo-agent")
+    ) < runner.calls.index(("launchctl", "start", "local.demo-agent"))
+    assert capsys.readouterr().err == ""
+
+
+def test_stop_warns_that_launchd_restarts_a_persistent_job(
+    macos: None, repo: Path, runner: Runner, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A plain stop of a persistent job names the remedy."""
+    assert _run("stop", "demo-agent") == 1
+    captured = capsys.readouterr()
+    assert (
+        "launchd restarts a persistent job after a stop; use --disable" in captured.err
+    )
+    assert runner.ran("launchctl", "kill", "SIGTERM", "gui/501/local.demo-agent")
+
+
+def test_stop_disable_disables_after_the_stop(
+    macos: None, repo: Path, runner: Runner, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``--disable`` runs after the stop and stays silent about the restart."""
+    runner.rule(("launchctl", "kill", "SIGTERM", "gui/501/local.demo-agent"), code=0)
+    runner.rule(("launchctl", "disable", "gui/501/local.demo-agent"), code=0)
+    assert _run("stop", "demo-agent", "--disable") == 0
+    assert runner.ran("launchctl", "disable", "gui/501/local.demo-agent")
+    assert "launchd restarts" not in capsys.readouterr().err
+
+
+def test_restart_reloads_through_bootout_and_bootstrap(
+    macos: None, repo: Path, runner: Runner, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A restart that cannot reuse the job boots it out and back in."""
+    _running_agent(runner)
+    runner.rule(("launchctl", "print", "gui/501/local.demo-agent"), code=1)
+    assert _run("restart", "demo-agent") == 0
+    assert ("launchctl", "kill", "SIGTERM", "gui/501/local.demo-agent") in runner.calls
+    assert runner.ran("launchctl", "bootout", "gui/501/local.demo-agent")
+    assert runner.ran("launchctl", "bootstrap", "gui/501")
+
+
+def test_enable_and_disable_report_their_result(
+    macos: None, repo: Path, runner: Runner, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The two gate verbs print one line each and reach launchctl."""
+    runner.rule(("launchctl", "enable", "gui/501/local.demo-agent"), code=0)
+    runner.rule(("launchctl", "disable", "gui/501/local.demo-agent"), code=0)
+    runner.rule(("launchctl", "bootout", "gui/501/local.demo-agent"), code=0)
+    assert _run("enable", "demo-agent") == 0
+    assert capsys.readouterr().out == "svc: demo-agent — enabled\n"
+    assert _run("disable", "demo-agent") == 0
+    assert capsys.readouterr().out == "svc: demo-agent — disabled and unloaded\n"
+
+
+def test_unblock_clears_health_and_says_so(
+    macos: None, repo: Path, home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``unblock`` clears the record without probing the supervisor."""
+    record = home / "nucleus" / "state" / "service-stats" / "demo-agent.json"
+    record.parent.mkdir(parents=True)
+    record.write_text(
+        json.dumps({"state": "blocked", "class": "crash-loop", "restarts": []}),
+        encoding="utf-8",
+    )
+    assert _run("unblock", "demo-agent") == 0
+    assert capsys.readouterr().out == "svc: unblocked demo-agent\n"
+    assert json.loads(record.read_text())["state"] == "stopped"
+
+
+def test_unblock_reports_an_unknown_name_and_fails(
+    macos: None, repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A name the registry does not hold is a warning that changes the exit code."""
+    assert _run("unblock", "nope") == 1
+    assert (
+        capsys.readouterr().err
+        == "svc: warning: nope — service not found in registry\n"
+    )
+
+
+def test_verify_counts_inactive_rows_and_exits_one(
+    macos: None, repo: Path, runner: Runner, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``verify`` is the health gate: an inactive row makes it non-zero."""
+    assert _run("verify") == 1
+    captured = capsys.readouterr()
+    assert "demo-agent — inactive" in captured.err
+    assert "verify summary: 3 changed, 0 unchanged" in captured.out
+    assert "all services active" not in captured.out
+
+
+def test_verify_reports_all_active(
+    macos: None, repo: Path, runner: Runner, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The zero exit is the promise a cron wrapper reads."""
+    _running_agent(runner)
+    assert _run("verify", "demo-agent") == 0
+    captured = capsys.readouterr()
+    assert "verify summary: 0 changed, 1 unchanged" in captured.out
+    assert "all services active" in captured.out
+
+
+def test_verify_treats_an_unconfigured_prefix_as_not_a_service(
+    macos: None,
+    repo: Path,
+    runner: Runner,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A pseudo row is noticed, never counted as an instance."""
+    monkeypatch.setattr("nucleus_svc.registry.configured_mounts", lambda _host: ())
+    assert _run("verify") == 1
+    captured = capsys.readouterr()
+    assert (
+        "cloud-drive — no instances found (prefix 'local.cloud-mount.')" in captured.out
+    )
+    assert "verify summary: 2 changed, 0 unchanged" in captured.out
+
+
+def test_endpoint_prints_one_or_every_endpoint(
+    macos: None, repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``endpoint`` pretty-prints the registry's network block."""
+    assert _run("endpoint", "demo-agent", "default") == 0
+    assert json.loads(capsys.readouterr().out) == {
+        "host": "127.0.0.1",
+        "port": 9000,
+        "protocol": "tcp",
+    }
+    assert _run("endpoint", "demo-agent", "--list-endpoints") == 0
+    assert capsys.readouterr().out == "default\n"
+    assert _run("endpoint", "--list-endpoints", "demo-agent") == 0
+    assert capsys.readouterr().out == "default\n"
+
+
+def test_endpoint_reports_an_unknown_service_and_missing_endpoint(
+    macos: None, repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Both mistakes name what was wrong."""
+    assert _run("endpoint", "nope") == 1
+    assert capsys.readouterr().err == "svc: error: unknown service: nope\n"
+    assert _run("endpoint", "demo-agent", "nope") == 1
+    assert (
+        capsys.readouterr().err
+        == 'svc: error: demo-agent — endpoint "nope" not found\n'
+    )
+
+
+def test_verbose_start_reports_the_active_pid(
+    macos: None, repo: Path, runner: Runner, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``--verbose`` adds the one-line result summary a start produced."""
+    _running_agent(runner)
+    runner.rule(("launchctl", "start", "local.demo-agent"), code=0)
+    assert _run("start", "demo-agent", "--verbose") == 0
+    assert "svc: start demo-agent → active (pid 4242)" in capsys.readouterr().out
+
+
+def test_start_unblock_clears_the_record_first(
+    macos: None,
+    repo: Path,
+    home: Path,
+    runner: Runner,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """``--unblock`` clears blocked state before the action."""
+    record = home / "nucleus" / "state" / "service-stats" / "demo-agent.json"
+    record.parent.mkdir(parents=True)
+    record.write_text(
+        json.dumps({"state": "blocked", "class": "crash-loop", "restarts": []}),
+        encoding="utf-8",
+    )
+    _running_agent(runner)
+    runner.rule(("launchctl", "start", "local.demo-agent"), code=0)
+    assert _run("start", "demo-agent", "--unblock") == 0
+    assert json.loads(record.read_text())["state"] == "stopped"
+    assert capsys.readouterr().err == ""

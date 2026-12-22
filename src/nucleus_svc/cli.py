@@ -1,9 +1,8 @@
 """The ``nucleus svc`` entry point: dispatch, the usage text, and the exit code.
 
-This mirrors the parse and dispatch tail of ``scripts/svc.sh``. The two-pass
-parse is kept: global flags may precede or follow the action, and the flags a
-later parser owns (``logs``' ``-n``/``--since``/``--raw``) are left in place for
-it to read.
+The parse is two-pass: global flags may precede or follow the action, and the
+flags a later parser owns (``logs``' ``-n``/``--since``/``--raw``) are left in
+place for it to read.
 """
 
 import os
@@ -25,6 +24,7 @@ from nucleus_svc import (
     health,
     health_cli,
     health_records,
+    host_services,
     listing,
     logview,
     supervisor,
@@ -32,12 +32,11 @@ from nucleus_svc import (
 from nucleus_svc import (
     registry as registry_module,
 )
-from nucleus_windows import host_services
 
 """Public API of this module."""
 __all__ = ("main",)
 
-"""The usage text, byte-identical to the text the shell entry point printed."""
+"""The usage text the command prints."""
 _USAGE = """usage: nucleus svc list|status|start|stop|restart|enable|disable|unblock|verify|endpoint|logs|log-paths|log-config|reset-health [service...] [options]
   list [service...]                 List services with status (instance ids included).
   status [service...]               Show status of specified services (all if omitted).
@@ -75,7 +74,7 @@ _USAGE = """usage: nucleus svc list|status|start|stop|restart|enable|disable|unb
   enabled. Pass --disable or --enable to apply the remedy in the same run. Pass
   --unblock with start or restart to clear blocked health state first.
 
-  Services are registry keys from src/modules/services.json. Entries flagged
+  Services are registry keys from src/nucleus_svc/services.json. Entries flagged
   prefixMatch stand in for one runtime service per instance: list and status
   print each instance id, and any action accepts either the registry key (acts
   on every live instance) or an exact instance id printed by list/status.
@@ -373,7 +372,7 @@ def _act(
             if row.instance in options.names:
                 console.error_line(
                     f"{row.instance} — configured but not loaded (run "
-                    "'nucleus-apply', or start it with the service manager)"
+                    "'nucleus apply', or start it with the service manager)"
                 )
                 overall = 1
             else:
@@ -382,13 +381,16 @@ def _act(
         if action in ("start", "restart") and options.action_unblock:
             health.clear(row.instance)
         enabled = True
-        if action == "start" and options.start_enable:
-            if not actions.perform(
+        if (
+            action == "start"
+            and options.start_enable
+            and not actions.perform(
                 registry, "enable", row.instance, row.entry, prefix_entry
-            ):
-                console.warn(f"{row.instance} — enable before start failed")
-                enabled = False
-                overall = 1
+            )
+        ):
+            console.warn(f"{row.instance} — enable before start failed")
+            enabled = False
+            overall = 1
         if enabled and not actions.perform(
             registry,
             action,
@@ -399,12 +401,15 @@ def _act(
         ):
             console.warn(f"{row.instance} — action {action} failed")
             overall = 1
-        if action == "stop" and options.stop_disable:
-            if not actions.perform(
+        if (
+            action == "stop"
+            and options.stop_disable
+            and not actions.perform(
                 registry, "disable", row.instance, row.entry, prefix_entry
-            ):
-                console.warn(f"{row.instance} — disable after stop failed")
-                overall = 1
+            )
+        ):
+            console.warn(f"{row.instance} — disable after stop failed")
+            overall = 1
         if options.verbose and action in ("start", "restart"):
             status = supervisor.status(row.instance, row.entry)
             if status.get("running") is True:

@@ -1,10 +1,9 @@
 """The ``nucleus vm`` entry point: the two-pass option parse and the dispatch.
 
-The shell parsed the line twice: every leading global flag was consumed until an
-action appeared, and the flags after that action were folded into the same
-option set so flag order did not matter. An unknown flag after the action only
-warned, because the subcommand's own flags pass through this loop. Both passes
-survive here, and so does the order of the validation before dispatch.
+The parser consumes leading global flags until an action appears, then folds the
+flags after that action into the same option set so flag order does not matter.
+An unknown flag after the action only warns, because the subcommand's own flags
+pass through this loop. Validation runs before dispatch.
 """
 
 from collections.abc import Mapping
@@ -13,6 +12,7 @@ from types import MappingProxyType
 from nucleus import Invocation
 from nucleus_vm import (
     android,
+    android_config,
     build,
     collect,
     console,
@@ -30,7 +30,7 @@ from nucleus_vm.options import ACTION, Options
 """Public API of this module."""
 __all__ = ("main", "parse", "run")
 
-"""The actions the shell dispatched on, in its dispatch order."""
+"""The actions the command dispatches on, in dispatch order."""
 _ACTIONS = (
     "setup",
     "sync",
@@ -167,7 +167,7 @@ def run(options: Options) -> int:
         case "reset":
             return android.reset(options)
         case "android-config":
-            return android.configure(options)
+            return android_config.run(options)
         case other:
             # WHY: `_ACTIONS` and this match must stay one set; reaching the
             # default means the parse accepted an action the dispatch cannot run.
@@ -175,26 +175,32 @@ def run(options: Options) -> int:
 
 
 def _defaults() -> dict[str, bool | str]:
-    """Return the shell's initial globals before any flag is read."""
+    """Return the parser's initial table from the ``Options`` defaults.
+
+    Two values keep their parser shape for ``_finish`` to convert: an empty
+    ``action`` is a missing action rather than ``ACTION``, and the retry count
+    stays text until ``_finish`` validates and converts it.
+    """
+    options = Options()
     return {
         "action": "",
-        "dry_run": False,
-        "accept_gsi_license": False,
-        "windows_iso": "",
-        "windows_iso_source": "auto",
-        "windows_iso_retries": "0",
-        "headless": True,
-        "accelerator": "",
-        "gc": False,
-        "gc_disabled": False,
-        "gc_data": False,
-        "force": False,
-        "allow_shrink": False,
-        "vm_dir_override": "",
-        "mido_patch_file": "",
-        "mido_script": "",
-        "json": False,
-        "repo_root": "",
+        "dry_run": options.dry_run,
+        "accept_gsi_license": options.accept_gsi_license,
+        "windows_iso": options.windows_iso,
+        "windows_iso_source": options.windows_iso_source,
+        "windows_iso_retries": str(options.windows_iso_retries),
+        "headless": options.headless,
+        "accelerator": options.accelerator,
+        "gc": options.gc,
+        "gc_disabled": options.gc_disabled,
+        "gc_data": options.gc_data,
+        "force": options.force,
+        "allow_shrink": options.allow_shrink,
+        "vm_dir_override": options.vm_dir_override,
+        "mido_patch_file": options.mido_patch_file,
+        "mido_script": options.mido_script,
+        "json": options.json,
+        "repo_root": options.repo_root,
     }
 
 
@@ -202,7 +208,7 @@ def _apply_invocation(fields: dict[str, bool | str], invocation: Invocation) -> 
     """Fold the flags the dispatcher read before the command name into the set.
 
     ``nucleus --json vm list`` reaches this command with ``json`` already parsed,
-    so the port honours it exactly as if the flag had followed the action.
+    so this command honours it as if the flag had followed the action.
     """
     for key in invocation.flags:
         if key == "help":

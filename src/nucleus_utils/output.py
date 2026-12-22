@@ -6,9 +6,9 @@ boundary between the two: one invocation prints one line through
 :func:`nucleus.core.output.emit`.
 
 WHY a process per printed line: the alternative is a second implementation of
-the grammar in shell, which is the duplication the port exists to remove. The
-subprocess cost is the accepted price of one implementation, so no shell shim
-prints through this verb and no second grammar was added beside it.
+the grammar in shell. The subprocess cost is the accepted price of one
+implementation, so no shell shim prints through this verb and no second grammar
+exists beside it.
 
 The label is the one piece of state a subprocess cannot inherit from the
 calling script. ``--label`` overrides it for one line, and with no override the
@@ -45,7 +45,7 @@ _LABEL_VARIABLE = "NUCLEUS_OUTPUT_LABEL"
 
 @dataclass(frozen=True, slots=True)
 class _Verb:
-    """One shell helper this verb reproduces."""
+    """One verb token's level, exit status, and whether it prints the done line."""
 
     level: Level | None
     status: int
@@ -56,8 +56,8 @@ class _Verb:
 
 The tokens are kebab-case because every command-surface verb is. ``error`` and
 ``die`` both report at the error level and both exit 1; they stay separate tokens
-because a script's ``|| exit 1``, not the token, is what keeps a ``die`` site
-from continuing.
+because a command cannot end its caller, so a shell call site that must stop
+writes ``|| exit 1`` after ``die`` itself.
 """
 _VERBS: Mapping[str, _Verb] = MappingProxyType(
     {
@@ -111,9 +111,8 @@ def _call(args: Sequence[str], token: str, verb: _Verb) -> tuple[str, str] | Non
 
     ``--label`` followed by a value is read only at the start of the arguments,
     because the label pair is read before the remaining arguments, so a later
-    ``--label`` is a word of the message. The words are
-    joined with single spaces for the same reason: ``"$*"`` made one line, never
-    one line per argument.
+    ``--label`` is a word of the message. The words are joined with single spaces
+    so one call prints one line, never one line per argument.
     """
     words = tuple(args)
     label: str | None = None

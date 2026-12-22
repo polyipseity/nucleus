@@ -1,4 +1,4 @@
-"""Shared helpers for the ported macOS activation steps.
+"""Shared helpers for the macOS activation steps.
 
 Every step lives in its own module and exposes ``run(argv) -> int``. Nix calls
 the package with ``python -m nucleus_macos <module>``, so this file owns the
@@ -14,6 +14,9 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import NoReturn
+
+from nucleus.core import roots
+from nucleus.core.platform_ import Host
 
 """Public API of this module."""
 __all__ = (
@@ -120,8 +123,7 @@ def asuser(
 
     ``switch_user`` adds the ``sudo -H -u`` hop, for a command that must read the
     user's home and defaults rather than root's. A caller that only needs the
-    session's window-server connection leaves it off, exactly as the shell steps
-    did.
+    session's window-server connection leaves it off.
     """
     prefix = (LAUNCHCTL, "asuser", user.uid)
     if not switch_user:
@@ -136,15 +138,12 @@ def home() -> Path:
 
 def user_root() -> Path:
     """Return the macOS USER root, honouring the environment override."""
-    override = os.environ.get("NUCLEUS_USER_ROOT")
-    if override:
-        return Path(override)
-    return home() / "Library/Application Support/nucleus"
+    return roots.user_root(Host.MACOS)
 
 
 def run(argv: Sequence[str]) -> subprocess.CompletedProcess[str]:
     """Run ``argv`` without a shell and return its captured result."""
-    return subprocess.run(list(argv), capture_output=True, text=True)
+    return subprocess.run(list(argv), capture_output=True, text=True, check=False)
 
 
 def entry(main: Callable[[Sequence[str]], int], argv: Sequence[str]) -> int:
@@ -156,22 +155,22 @@ def entry(main: Callable[[Sequence[str]], int], argv: Sequence[str]) -> int:
 
 
 def say(label: str, message: str) -> None:
-    """Write one stdout line in the prefix form ``lib.sh`` used."""
+    """Write one stdout line with its label."""
     print(f"{label}: {message}")
 
 
 def notice(label: str, message: str) -> None:
-    """Write one stdout notice line in the prefix form ``lib.sh`` used."""
+    """Write one stdout notice line with its label."""
     print(f"{label}: [notice] {message}")
 
 
 def warn(label: str, message: str) -> None:
-    """Write one stderr warning line in the prefix form ``lib.sh`` used."""
+    """Write one stderr warning line with its label."""
     print(f"{label}: warning: {message}", file=sys.stderr)
 
 
 def error(label: str, message: str) -> None:
-    """Write one stderr error line in the prefix form ``lib.sh`` used."""
+    """Write one stderr error line with its label."""
     print(f"{label}: error: {message}", file=sys.stderr)
 
 

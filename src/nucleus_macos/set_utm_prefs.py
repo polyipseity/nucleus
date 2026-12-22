@@ -6,8 +6,9 @@ written into the app's own domain.
 WHY the container plist: UTM is sandboxed, so its preferences live in the app
 container (``~/Library/Containers/com.utmapp.UTM/Data/Library/Preferences/``)
 rather than ``~/Library/Preferences``; cfprefsd resolves the domain there when
-the write runs as the console user. ``NoSaveScreenshot = true``, plus the vm.sh
-provisioning purge, keeps VM bundles free of stale screenshots.
+the write runs as the console user. ``NoSaveScreenshot = true``, plus the VM
+provisioning purge of ``screenshot.png``, keeps VM bundles free of stale
+screenshots.
 """
 
 from collections.abc import Sequence

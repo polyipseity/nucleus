@@ -68,7 +68,8 @@ def run(argv: Sequence[str]) -> int:
     """Converge the farm to ``argv[0]``, then sweep what it no longer names."""
     if not 1 <= len(argv) <= 2:
         _support.fail(
-            _LABEL, "usage: nucleus-macos symlink_farm '<target->name> ...' [log]"
+            _LABEL,
+            "usage: nucleus apply internal macos symlink_farm '<target->name> ...' [log]",
         )
     entries = _parse(argv[0])
     log_file = Path(argv[1]) if len(argv) > 1 else _default_log()
@@ -88,8 +89,8 @@ def run(argv: Sequence[str]) -> int:
 def _parse(text: str) -> list[tuple[str, str]]:
     """Split the argument into ``(target, name)`` pairs.
 
-    WHY a malformed pair fails: the shell form silently produced a link whose name
-    was the whole word, which converges a nonsense path instead of reporting the
+    WHY a malformed pair fails: without the separator check the whole word would
+    become the link name, converging a nonsense path instead of reporting the
     mapping bug.
     """
     entries: list[tuple[str, str]] = []
@@ -163,7 +164,7 @@ def _remove(link: Path) -> None:
 def _default_log() -> Path:
     """Return the log path used when the caller names none."""
     override = os.environ.get(LOG_DIR_ENV)
-    return (Path(override) if override else DEFAULT_LOG_DIR) / "symlink-farm.log"
+    return (Path(override) if bool(override) else DEFAULT_LOG_DIR) / "symlink-farm.log"
 
 
 def _log(log_file: Path, message: str) -> None:
@@ -171,5 +172,5 @@ def _log(log_file: Path, message: str) -> None:
     stamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     with log_file.open("a", encoding="utf-8") as handle:
         handle.write(f"[{stamp}] {_LABEL}: {message}\n")
-    if os.environ.get(VERBOSE_ENV):
+    if bool(os.environ.get(VERBOSE_ENV)):
         _support.say(_LABEL, message)

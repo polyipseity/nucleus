@@ -1,9 +1,9 @@
 """Resolving the guest credentials the manifest deliberately does not hold.
 
 Guest credentials come from the per-user SOPS secret file named by the user
-registry's ``vmGuest`` keys. The shell resolved them at runtime so the
-plaintext never reaches the manifest or the flake; the port keeps that boundary
-and only ever hands the values to a child's environment.
+registry's ``vmGuest`` keys. They are resolved at runtime so the plaintext never
+reaches the manifest or the flake, and the values are only ever handed to a
+child's environment.
 """
 
 import hashlib
@@ -39,7 +39,7 @@ class Credentials:
 
     @property
     def fingerprint(self) -> str:
-        """Return the drift fingerprint ``vm_guest_credentials_hash`` produced."""
+        """Return the drift fingerprint of the guest username and password."""
         material = f"{self.username}\n{self.password}".encode()
         return hashlib.sha256(material).hexdigest()
 
@@ -48,9 +48,9 @@ def resolve(repo_root: Path, host: str) -> Credentials:
     """Return the per-user guest credentials from the SOPS secret file.
 
     Raises:
-        VmError: On every failure the shell reported: no owner, no ``sops``, an
-            unreadable registry, a missing secret file, missing key references,
-            a failed decryption, or missing secret values.
+        VmError: When no owner can be determined, ``sops`` is missing, the
+            registry cannot be read, the secret file is missing, key references
+            are missing, decryption fails, or secret values are missing.
     """
     owner = _owner()
     if not owner:
@@ -100,7 +100,11 @@ def ssh_public_key(username: str, repo_root: Path) -> str | None:
         FingerprintError: When the key manifest itself is missing or malformed.
     """
     manifest = (
-        repo_root / "src" / "modules" / "vms" / "vm-guest-ssh-public-key-paths.json"
+        repo_root
+        / "src"
+        / "nucleus_vm"
+        / "manifests"
+        / "vm-guest-ssh-public-key-paths.json"
     )
     if not manifest.is_file():
         raise FingerprintError(f"guest SSH public key manifest not found: {manifest}")
@@ -121,10 +125,10 @@ def ssh_public_key(username: str, repo_root: Path) -> str | None:
 def _owner() -> str:
     """Return the explicit owner, then the session user, then ``id -un``."""
     override = os.environ.get(_OWNER_ENV)
-    if override:
+    if bool(override):
         return override
     user = os.environ.get("USER")
-    if user:
+    if bool(user):
         return user
     if shutil.which("id") is None:
         return ""
@@ -134,9 +138,9 @@ def _owner() -> str:
 def _registry(repo_root: Path, host: str) -> Mapping[str, jsonio.JSON]:
     """Return the assembled user registry.
 
-    :mod:`nucleus.core.users` is the assembly, so reading the registry needs no
-    shell and works on every host. A registry that cannot be assembled reports
-    the same failure the loader's non-zero exit did.
+    :mod:`nucleus.core.users` is the assembly, so reading the registry works on
+    every host. A registry that cannot be assembled reports an error and abandons
+    the run.
     """
     try:
         return users.assemble(repo_root, host)

@@ -18,24 +18,30 @@ NAME = "macos-configure-input-config"
 _HOTKEYS = (
     (
         "60",
-        "<dict><key>enabled</key><false/><key>value</key><dict>"
-        "<key>parameters</key><array><integer>32</integer><integer>49</integer>"
-        "<integer>262144</integer></array><key>type</key><string>standard</string>"
-        "</dict></dict>",
+        (
+            "<dict><key>enabled</key><false/><key>value</key><dict>"
+            "<key>parameters</key><array><integer>32</integer><integer>49</integer>"
+            "<integer>262144</integer></array><key>type</key><string>standard</string>"
+            "</dict></dict>"
+        ),
     ),
     (
         "61",
-        "<dict><key>enabled</key><false/><key>value</key><dict>"
-        "<key>parameters</key><array><integer>32</integer><integer>49</integer>"
-        "<integer>786432</integer></array><key>type</key><string>standard</string>"
-        "</dict></dict>",
+        (
+            "<dict><key>enabled</key><false/><key>value</key><dict>"
+            "<key>parameters</key><array><integer>32</integer><integer>49</integer>"
+            "<integer>786432</integer></array><key>type</key><string>standard</string>"
+            "</dict></dict>"
+        ),
     ),
     (
         "176",
-        "<dict><key>enabled</key><false/><key>value</key><dict>"
-        "<key>parameters</key><array><integer>32</integer><integer>55</integer>"
-        "<integer>1048600</integer></array><key>type</key><string>SAE1.0</string>"
-        "</dict></dict>",
+        (
+            "<dict><key>enabled</key><false/><key>value</key><dict>"
+            "<key>parameters</key><array><integer>32</integer><integer>55</integer>"
+            "<integer>1048600</integer></array><key>type</key><string>SAE1.0</string>"
+            "</dict></dict>"
+        ),
     ),
 )
 
@@ -96,7 +102,7 @@ def enable_symbolic_hotkey(hotkey: str, default_entry: str) -> None:
 def _plist(hotkey: str, work: Path) -> Path:
     """Return the plist to edit, exporting the live domain when none is given."""
     override = os.environ.get("NUCLEUS_HOTKEY_PLIST")
-    if override:
+    if bool(override):
         return Path(override)
     plist = work / "full.plist"
     completed = _support.run(

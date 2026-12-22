@@ -1,8 +1,5 @@
-"""The F1 lines ``nucleus cloud`` writes, with the label the shell wrote.
-
-``nucleus utils output`` printed one line per verb the shell called; the grammar
-and the colour rules live in :mod:`nucleus.core.output`, and this module only
-fixes the command label the shell derived from ``cloud.sh``.
+"""The F1 lines ``nucleus cloud`` writes. The grammar and the colour rules live in
+:mod:`nucleus.core.output`, and this module fixes the command label.
 """
 
 import sys
@@ -22,17 +19,16 @@ __all__ = (
     "warn",
 )
 
-"""The label every line carries; the shell derived it from ``cloud.sh``."""
+"""The label every line carries."""
 _PROGRAM = "cloud"
 
 
 class CloudError(Exception):
     """A condition the command reports as one F1 error and then abandons.
 
-    The shell ran under ``set -e``, so an ``error`` call in a plain statement
-    ended the run with status 1 while one inside ``if ! command`` only
-    reported and returned. ``code`` carries the status, and ``reported`` marks
-    a line that is already written.
+    An ``error`` call raises this exception so the run abandons with status
+    ``code``. ``code`` carries the status, and ``reported`` marks a line that is
+    already written.
     """
 
     def __init__(self, message: str, code: int = 1, *, reported: bool = False) -> None:
@@ -60,8 +56,8 @@ def dry_run(message: str) -> None:
 def error(message: str, *, show_usage: bool = False) -> NoReturn:
     """Write one ``error`` line to stderr and abandon the run with status 1.
 
-    ``show_usage`` repeats the shell's ``usage >&2``: a caller mistake printed
-    the whole contract on stderr after the error line.
+    ``show_usage`` writes the whole usage contract on stderr after the error
+    line, for a caller mistake.
 
     Raises:
         CloudError: Always, so the caller unwinds to the exit-code boundary.

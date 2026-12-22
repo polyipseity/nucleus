@@ -16,7 +16,7 @@ argument-hint: "[--runs N] [--seed N] [--rules A,B] [--skip-existing]"
 ## Prerequisites
 
 - `pwsh` 7+, `PSScriptAnalyzer`, and `git` on `PATH`
-- Run from the repository root: the tool lists files with `git ls-files` and resolves the shared PowerShell guard at `src/scripts/lib/pwsh-guard.ps1` from there
+- Run from the repository root: the tool lists files with `git ls-files` and resolves the shared PowerShell guard at `src/nucleus_utils/shell/pwsh-guard.ps1` from there
 - Run through the repository environment, which carries the `nucleus` package the tool imports: `uv run --locked python ...`
 - Settings file `PSScriptAnalyzerSettings.psd1` is bundled in the skill folder; tweak `Severity` / `ExcludeRules` there
 
@@ -57,7 +57,7 @@ The task execution order is **globally randomized** using a printed seed (for re
 
 A task that times out (`--timeout`, default 600 s), exits non-zero, or prints something outside the engine's JSON contract is an **unmeasured run**. It contributes no duration and it is never dropped: the rule still gets an entry, carrying `Runs: 0`, null timing fields, and one `Failures` element per failed run. Timed-out and failed rules are listed under an `unmeasured rules` heading on stderr. A rule that partly measured counts only its measured rows and lists the rest under `Failures`, so a slow rule can never hide behind a failed run.
 
-## Known performance (recorded run: macOS Apple Silicon, pwsh 7.6.3, PSScriptAnalyzer 1.25.0, 128 files × 63 rules × 3 runs; reproduction 2026-11-04 on pwsh 7.6.6 counted 240 files; 2026-11-06 settings enable 74 rules, 222 tasks at --runs 3). This table records the PowerShell implementation and predates the Python port; the ported tool times the same analyzer call, so the ranking still holds
+## Known performance (recorded run: macOS Apple Silicon, pwsh 7.6.3, PSScriptAnalyzer 1.25.0, 128 files × 63 rules × 3 runs; reproduction 2026-11-04 on pwsh 7.6.6 counted 240 files; 2026-11-06 settings enable 74 rules, 222 tasks at --runs 3). This table records one recorded run of the tool; the same analyzer call still sets the ranking
 
 | Metric | Mean | Max | StdDev | Notes |
 | ------------------------------ | ----- | ----- | ------ | -------------------------------------- |

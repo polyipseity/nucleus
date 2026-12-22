@@ -1,7 +1,7 @@
 ---
 description: "Use when adding, editing, or reviewing launchd daemons/agents on macOS (nix-darwin), or porting equivalent systemd user services on NixOS/Windows. Covers the three mechanisms, multi-user-by-default rule, and user-launch-agent preference."
 name: "launchd mechanism policy"
-applyTo: "src/**/*.nix, src/platforms/macOS/**, src/hosts/MacBook/**, tests/**/*.nix"
+applyTo: "src/**/*.nix, src/nucleus_macos/platform/**, src/nucleus_macos/host/**, tests/**/*.nix"
 ---
 
 # launchd mechanism policy

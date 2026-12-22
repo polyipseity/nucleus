@@ -1,9 +1,9 @@
 """The global flag table and the command that honours each flag.
 
-The data mirrors ``src/modules/completions/nucleus-cli-spec.json``, the single
+The data mirrors ``src/nucleus_check/completions/nucleus-cli-spec.json``, the single
 source of truth for shell completion. That file ships for shells and is not
 packaged with the wheel, so the table lives here in code and
-``tests/nucleus/core/test_flags.py`` proves the two agree.
+``tests/src/nucleus/core/test_flags.py`` proves the two agree.
 
 The spec describes ``--help``, ``--json``, ``--dry-run`` and ``--list-logs``
 with per-command wording, and spells ``--verbose`` with a value for ``check``
@@ -92,9 +92,7 @@ _FLAGS: tuple[Flag, ...] = (
     Flag("--hm-generations-keep", None, True, "Home Manager generations to keep", ()),
     Flag("--journald-gc", None, False, "Control journald log vacuum", ()),
     Flag("--json", None, False, "Machine-readable JSON output", ()),
-    Flag(
-        "--list-logs", None, False, "Print known nucleus-logs names, one per line", ()
-    ),
+    Flag("--list-logs", None, False, "Print known log names, one per line", ()),
     Flag(
         "--list-replicas", None, False, "Print configured replica ids, one per line", ()
     ),
@@ -380,6 +378,7 @@ COMMAND_FLAGS: Mapping[str, frozenset[str]] = MappingProxyType(
             }
         ),
         "logs": frozenset({"help", "list-logs", "scope"}),
+        "packages": frozenset({"help"}),
         "svc": frozenset(
             {
                 "disable",
@@ -448,6 +447,7 @@ COMMAND_SUMMARIES: Mapping[str, str] = MappingProxyType(
         "config": "Read and write nucleus runtime configuration.",
         "gc": "Clean caches, generations, logs, and stale artifacts.",
         "logs": "Append, rotate, query, and label nucleus logs.",
+        "packages": "Converge managed developer toolchains and package sets.",
         "svc": "List and control nucleus services.",
         "test": "Run the repository test suite.",
         "update": "Update flake inputs and managed lock state.",

@@ -2,16 +2,15 @@
 
 Each user's domain files are merged over ``src/users/default/`` with a shallow
 object merge, the host-keyed scalars are resolved, and one fixed per-user shape
-is projected. Every consumer reads this assembly, so no shell loader, ``jq``
-program, or per-host copy states the rules a second time.
+is projected. Every consumer reads this assembly, so no per-host copy states the
+rules a second time.
 
-The rules keep the places the earlier ``jq`` implementation surprised: the merge
-is one level deep, so a nested object in a user file replaces the default's
-whole, ``//`` substitutes on ``false`` as well as on ``null``, and a missing
-domain file contributes nothing at all.
+The merge is one level deep, so a nested object in a user file replaces the
+default's whole. A fallback substitutes on ``false`` as well as on ``null``,
+and a missing domain file contributes nothing at all.
 
-``src/modules/lib/users-registry.nix`` mirrors the same rules for the Nix
-evaluation, and ``src/platforms/Windows/modules/Load-UserRegistry.ps1`` runs this
+``src/nucleus/users/registry.nix`` mirrors the same rules for the Nix
+evaluation, and ``src/nucleus_windows/user_registry.py`` runs this
 module rather than a fourth copy of them.
 """
 
@@ -46,8 +45,8 @@ def assemble(root: Path, host: str) -> Mapping[str, JSON]:
         raise RegistryError(f"users root not found: {users_root}")
     default_root = users_root / "default"
     assembled: dict[str, JSON] = {}
-    # WHY sorted: the shell's glob expanded in the locale's collation order, and
-    # a registry's key order is its user order.
+    # WHY sorted: a registry's key order is its user order, whatever order the
+    # filesystem lists the user directories in.
     for path in sorted(users_root.iterdir()):
         if not path.is_dir() or path.name == "default":
             continue
@@ -61,8 +60,8 @@ def _primary(assembled: Mapping[str, JSON]) -> JSON:
     primaries = [
         name
         for name, entries in assembled.items()
-        # WHY the strict test: `jq` compared with `== true`, so a truthy string
-        # or a number never made a user primary.
+        # WHY the strict test: only the boolean true makes a user primary, so a
+        # truthy string or a number does not.
         if (entry := _object(entries)) is not None and entry.get("isPrimary") is True
     ]
     return primaries[0] if len(primaries) == 1 else None
@@ -104,10 +103,10 @@ def _merged(
 ) -> Mapping[str, JSON] | None:
     """Return ``domain``'s shallow merge of the default file and the user's file.
 
-    The merge is ``jq -s 'add'``: a key the user file carries is taken whole, so
-    a nested object there is not merged into the default's. ``$schema`` is
-    dropped because it describes the file, not the registry. ``None`` is the
-    merge of only-null files, which the shell emitted as a JSON null.
+    Keys from the user file are taken whole, so a nested object there replaces
+    the default's instead of merging into it. ``$schema`` is dropped because it
+    describes the file, not the registry. When every present file is null the
+    merge is ``None``.
     """
     documents = [
         _document(path)
@@ -118,7 +117,7 @@ def _merged(
         if path.is_file()
     ]
     if not documents:
-        return {}
+        return dict[str, JSON]()
     if all(document is None for document in documents):
         return None
     merged: dict[str, JSON] = {}
@@ -130,19 +129,19 @@ def _merged(
 
 
 def _fields(merged: Mapping[str, JSON] | None) -> Mapping[str, JSON]:
-    """Return ``merged`` as the object a ``jq`` filter saw.
+    """Return ``merged`` as an object, with a null merge yielding an empty one.
 
-    ``jq`` read a null merge as a value with no members, so ``has`` answered
-    false and ``.symlinks`` was null. This is that view of it.
+    A null merge has no members, so key lookups find nothing and the caller
+    applies its own fallback.
     """
-    return {} if merged is None else merged
+    return dict[str, JSON]() if merged is None else merged
 
 
 def _document(path: Path) -> Mapping[str, JSON] | None:
     """Return the JSON object ``path`` holds, or ``None`` when the file is null.
 
-    ``jq -s 'add'`` treats a null file as the identity of the merge; any other
-    non-object reached the shell as a hard ``jq`` error and does here.
+    A null file is the identity of the merge; any other non-object input is an
+    error.
     """
     value = jsonio.read(path)
     if value is None:
@@ -156,9 +155,9 @@ def _document(path: Path) -> Mapping[str, JSON] | None:
 def _profile(merged: Mapping[str, JSON] | None, host: str) -> Mapping[str, JSON]:
     """Return ``merged`` with a host-keyed ``homeDirectory`` resolved.
 
-    The shell resolved ``homeDirectory`` whenever it was an object, without the
+    ``homeDirectory`` is resolved whenever it is an object, without the
     all-host-keys test the other scalars get, so an object with a fourth key
-    still resolved to null.
+    still resolves to null when the host key is absent.
     """
     merged = _fields(merged)
     directory = _object(merged.get("homeDirectory"))
@@ -173,8 +172,8 @@ def _cloud_drives(merged: Mapping[str, JSON] | None, host: str) -> Mapping[str, 
     return {
         "mounts": [_mount(item, host) for item in _array(merged.get("mounts"))],
         "replicas": [_mount(item, host) for item in _array(merged.get("replicas"))],
-        # WHY unchanged: the shell wrote `.replicaGc // {}`, which never rewrote
-        # a value that was present, so this only substitutes on null and false.
+        # WHY only null and false: a present ``replicaGc`` value is kept as
+        # written, so only null and false get the empty object.
         "replicaGc": _fallback(merged.get("replicaGc"), {}),
     }
 
@@ -207,16 +206,16 @@ def _dev_repos(merged: Mapping[str, JSON] | None, host: str) -> Mapping[str, JSO
             repositories.append({**entry, "target": _resolved(entry["target"], host)})
         else:
             repositories.append(item)
-    # WHY always written: `jq` assigned `.repositories` unconditionally, so a
-    # domain without the key still carries an empty array.
+    # WHY always written: ``repositories`` is always projected, so a domain
+    # without the key still carries an empty array.
     return {**merged, "repositories": repositories}
 
 
 def _resolved(value: JSON, host: str) -> JSON:
     """Return ``value``'s ``host`` entry when every key it has is a host key.
 
-    A host-keyed object that lacks ``host`` resolves to null, as ``.[$host]``
-    did; anything that is not such an object is returned untouched.
+    A host-keyed object that lacks ``host`` resolves to null; anything that is
+    not such an object is returned untouched.
     """
     body = _object(value)
     if body is None or not all(key in _HOST_KEYS for key in body):
@@ -227,7 +226,7 @@ def _resolved(value: JSON, host: str) -> JSON:
 def _fallback(value: JSON | None, default: JSON) -> JSON:
     """Return ``value`` unless it is null or false, in which case ``default``.
 
-    This is ``jq``'s ``//``, which substitutes on ``false`` as well as on null.
+    Substitutes on ``false`` as well as on null.
     """
     return default if value is None or value is False else value
 
@@ -241,11 +240,10 @@ def _object(value: JSON | None) -> Mapping[str, JSON] | None:
 
 
 def _array(value: JSON | None) -> tuple[JSON, ...]:
-    """Return the items ``jq``'s ``map`` iterated, or nothing when there are none.
+    """Return the items of a list-shaped field, or nothing when there are none.
 
-    ``// []`` substituted on null and false. An object iterated as its values,
-    which is what ``.[]`` does to one, and a string or number is refused because
-    ``jq`` refused to iterate it and the assembly then failed.
+    Null and false yield no items. An object yields its values, a list yields
+    its items, and any other value raises because it cannot be iterated.
     """
     body = _object(value)
     if body is not None:

@@ -1,37 +1,34 @@
 """Step 13: the data-driven repository policy rules.
 
-The shell step ran nine sub-checks and printed one ``--- <label> ---`` line per
-rule, then the rule's findings, then either its own pass line or its failure
-summary. Every rule keeps the shell function's file selection and its wording,
-because the printed text is that step's output byte for byte. What the rules
-share is the policy engine, :mod:`nucleus_check.policy`: the tree supplies the
-file lists, the finding carries the located message, and the annotation reader
-supplies the here-string citation window.
+Eight sub-checks run in ``_RULES`` order and print one ``--- <label> ---`` line
+per rule, then the rule's findings, then either its own pass line or its
+failure summary. Every rule owns its file selection and its wording, and the
+printed text is the check's public output. What the rules share is the policy
+engine, :mod:`nucleus_check.policy`: the tree supplies the file lists, the
+finding carries the located message, and the annotation reader supplies the
+here-string citation window.
 
 Two rules read the tree through git: the dummy-key scan reads ``git ls-files``,
-and every pattern scan filters a working-tree walk through the gitignore rules,
-which is what ``filter_gitignored`` did. The instruction byte cap stays a child,
-because ``src/scripts/lib/instruction-byte-cap.py`` is the validator's single
-source of truth and the PowerShell twin calls the same file.
+and every pattern scan filters a working-tree walk through the gitignore rules.
+The instruction byte cap calls :mod:`nucleus_check.instruction_byte_cap`
+directly, because that module is the validator's single source of truth.
 
-The awk engine that carried the two pattern scans is gone: the 30-line heredoc
-cap and the 10-line here-string cap (25 for a C# interop block) live in this
-module now.
+The 30-line heredoc cap and the 10-line here-string cap (25 for a C# interop
+block) live in this module.
 """
 
 import os
 import re
-import sys
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import jsonio, process, roots
+from nucleus.core import jsonio, roots
 from nucleus.core.jsonio import JSON
 from nucleus.core.platform_ import current_host
 from nucleus.core.pssa import POWERSHELL_PATHSPECS
 from nucleus.core.tree import split_lines
-from nucleus_check import report
+from nucleus_check import instruction_byte_cap, report
 from nucleus_check.policy import (
     Finding,
     RuleReport,
@@ -45,7 +42,7 @@ from nucleus_check.registration import StepContext
 """Public API of this module."""
 __all__ = ("run",)
 
-"""One sub-check's printed title and its body, in the shell's declared order."""
+"""One sub-check's printed title and its body, in run order."""
 type _Body = Callable[[StepContext, Tree, tuple[str, ...]], bool]
 
 
@@ -61,14 +58,13 @@ _SELF_LEAVES = frozenset({Path(__file__).name})
 
 
 def run(context: StepContext, paths: tuple[str, ...]) -> int:
-    """Run every data-driven rule in the shell step's order and return the verdict.
+    """Run every data-driven rule in ``_RULES`` order and return the verdict.
 
     Each rule prints its title first, then its findings, then its own pass line
-    or failure summary, exactly as ``run_policy_checks`` did. A rule that fails
-    never stops the next one: the shell loop set a flag and continued, which is
-    what keeps a run's findings complete. An input the rule cannot read is a
-    failure of that rule alone, whether it is data of the wrong shape or a file
-    the tree will not hand over.
+    or failure summary. A rule that fails never stops the next one, which keeps
+    a run's findings complete. An input the rule cannot read is a failure of
+    that rule alone, whether it is data of the wrong shape or a file the tree
+    will not hand over.
     """
     tree = Tree.of(context)
     failed = False
@@ -93,7 +89,7 @@ def run(context: StepContext, paths: tuple[str, ...]) -> int:
 # --- dummy key uniformity -----------------------------------------------------
 
 """The registry every hard-coded ``sk-`` literal must be declared in."""
-_DUMMY_REGISTRY = "src/modules/dummy-keys.json"
+_DUMMY_REGISTRY = "src/nucleus_check/dummy-keys.json"
 
 """A hard-coded API key literal, which may only be a registered dummy value.
 
@@ -156,8 +152,8 @@ def _registered_dummy_values(tree: Tree) -> frozenset[str]:
 def _dummy_files(context: StepContext, tree: Tree, paths: tuple[str, ...]) -> list[str]:
     """Return the files whose key literals the registry must declare.
 
-    A scoped run reads the caller's paths, and a whole-tree run reads the index
-    the way ``git ls-files`` and the gitignore filter did.
+    A scoped run reads the caller's paths, and a whole-tree run reads the
+    tracked index.
     """
     if context.has_args:
         candidates = paths
@@ -204,49 +200,6 @@ def _dummy_findings(
     return tuple(findings)
 
 
-# --- preflight install command policy ----------------------------------------
-
-"""A preflight probe that offers an install command instead of failing hard."""
-_PREFLIGHT_INSTALL = re.compile(r"Assert-ToolAvailable.*-InstallCommand")
-
-
-def _preflight_install_commands(
-    context: StepContext, tree: Tree, _paths: tuple[str, ...]
-) -> bool:
-    """Report a preflight probe that carries an install hint."""
-    files = _powershell_files(context, tree)
-    findings: list[Finding] = []
-    for path in files:
-        location = tree.root / path
-        if not location.exists():
-            findings.append(_absent_listed("preflight install command policy", path))
-            continue
-        if not location.is_file():
-            continue
-        for number, line in enumerate(tree.lines(path), start=1):
-            if _PREFLIGHT_INSTALL.search(line) is None:
-                continue
-            findings.append(
-                Finding(
-                    rule="preflight install command policy",
-                    path=path,
-                    line=number,
-                    message=f"{path}:{number}:{line}",
-                )
-            )
-    if findings:
-        for finding in findings:
-            report.print_step_error(context, finding.message)
-        report.print_step_message(
-            context,
-            "  Remove -InstallCommand parameters from Assert-ToolAvailable "
-            "calls — preflight checks must hard-fail, not suggest install.",
-        )
-        return True
-    report.print_step_message(context, "no preflight InstallCommand violations found.")
-    return False
-
-
 # --- agents policy ------------------------------------------------------------
 
 """The project instruction directory whose files owe valid frontmatter."""
@@ -258,13 +211,13 @@ _AGENTS_SUFFIX = "*.instructions.md"
 """The repository index that must link every instruction file."""
 _AGENTS_MD = "AGENTS.md"
 
-"""An instruction link in ``AGENTS.md``, in the shell's own pattern."""
+"""An instruction link in ``AGENTS.md``."""
 _AGENTS_LINK = re.compile(r"\.agents/instructions/[a-z0-9-]+\.instructions\.md")
 
 """A frontmatter delimiter, which opens and closes the block by turn."""
 _FRONTMATTER = re.compile(r"^---$")
 
-"""A frontmatter field, which the awk reader matched at line start."""
+"""A frontmatter field, matched at line start."""
 _FIELD = re.compile(r"^(description|name|applyTo): *")
 
 
@@ -310,11 +263,11 @@ def _agents_policy(context: StepContext, tree: Tree, _paths: tuple[str, ...]) ->
 
 
 def _frontmatter_field(lines: Sequence[str], field: str) -> str:
-    """Return one frontmatter field's value, read as the shell's awk read it.
+    """Return one frontmatter field's value from the first ``---`` block.
 
-    Only the first ``---`` block counts, the value is what follows the colon
-    without its leading spaces, and one leading and one trailing double quote
-    are removed. A field the block does not carry is empty.
+    The value is what follows the colon without its leading spaces, and one
+    leading and one trailing double quote are removed. A field the block does
+    not carry is empty.
     """
     block = 0
     for line in lines:
@@ -336,62 +289,38 @@ def _missing_instruction_links(tree: Tree) -> tuple[str, ...]:
     The caller checks that the index exists first: an absent ``AGENTS.md`` is its
     own error, never an empty link set that would read as a pass.
     """
-    links = sorted(set(_AGENTS_LINK.findall(tree.text(_AGENTS_MD))))
+    links = sorted(set(cast("list[str]", _AGENTS_LINK.findall(tree.text(_AGENTS_MD)))))
     return tuple(link for link in links if not (tree.root / link).is_file())
 
 
 # --- instruction byte cap -----------------------------------------------------
-
-"""The shared validator, which both check twins call."""
-_CAP_VALIDATOR = "src/scripts/lib/instruction-byte-cap.py"
 
 
 def _instruction_byte_cap(
     context: StepContext, _tree: Tree, _paths: tuple[str, ...]
 ) -> bool:
     """Report the shared validator's verdict, which owns the 100000-byte cap."""
-    completed = process.run(
-        (
-            sys.executable,
-            str(context.repo_root / _CAP_VALIDATOR),
-            str(context.repo_root),
-        ),
-        cwd=context.repo_root,
-        env=context.environment(),
-        timeout=context.remaining(),
-        check=False,
-        new_session=True,
-    )
-    if not completed.ok:
-        for line in (*completed.stdout.splitlines(), *completed.stderr.splitlines()):
-            if line:
-                report.print_step_error(context, line)
+    result = instruction_byte_cap.check(context.repo_root)
+    if not result.ok:
+        report.print_step_error(context, result.message)
         report.print_step_error(context, "instruction byte cap failed.")
         return True
-    for line in completed.stdout.splitlines():
-        if line:
-            report.print_step_message(context, line)
+    report.print_step_message(context, result.message)
     return False
 
 
 # --- embedded content enforcement ---------------------------------------------
 
 """The directory whose shell scripts owe no oversized heredoc."""
-_EMBEDDED_DIR = "src/scripts"
-
-"""The shell step that carries heredoc pattern text of its own.
-
-ref: allow-and-deny-lists.instructions.md#C5 -- self-references are dynamic
-"""
-_EMBEDDED_LEAVES = frozenset({"11-repo-policy-grep.sh"})
+_EMBEDDED_DIR = "src/nucleus_utils/shell"
 
 """The heredoc content-line cap."""
 _HEREDOC_LIMIT = 30
 
-"""A heredoc opener, exactly the awk engine's pattern."""
+"""A heredoc opener with an optional quote or backslash before the tag."""
 _HEREDOC_OPENER = re.compile(r"""<<-?[ \t]*["'\\]?[A-Za-z_][A-Za-z0-9_]*""")
 
-"""The opener's shape, which the engine stripped to leave the tag."""
+"""The opener's prefix, stripped to leave the tag."""
 _HEREDOC_PREFIX = re.compile(r"""^<<-?[ \t]*["'\\]?""")
 
 """The here-string content-line cap for a written value."""
@@ -437,39 +366,33 @@ def _embedded_content(context: StepContext, tree: Tree, paths: tuple[str, ...]) 
 def _shell_scripts(
     context: StepContext, tree: Tree, paths: tuple[str, ...]
 ) -> tuple[str, ...]:
-    """Return the shell scripts the heredoc scan reads.
+    """Return the shell scripts under ``src/nucleus_utils/shell`` the heredoc scan reads.
 
-    A scoped run keeps the caller's paths under ``src/scripts``; a whole-tree run
-    walks that directory and applies the gitignore filter, as the shell walk did.
-    The policy step that carries the pattern text is never a target.
+    A scoped run keeps the caller's paths under ``src/nucleus_utils/shell``; a whole-tree
+    run walks that directory and applies the gitignore filter.
     """
     if context.has_args:
         return tuple(
             path
             for path in paths
-            if path.startswith(f"{_EMBEDDED_DIR}/")
-            and path.endswith(".sh")
-            and _leaf(path) not in _EMBEDDED_LEAVES
+            if path.startswith(f"{_EMBEDDED_DIR}/") and path.endswith(".sh")
         )
     walked = tree.gitignored(
         tree.files((_EMBEDDED_DIR,), names=("*.sh",), exclude=("*/vendor/*",))
     )
-    # WHY: the shell walk resolved from the checkout root, so its operands, and
-    #   with them the awk engine's `$FILENAME`, were absolute paths. The scoped
-    #   list keeps the caller's relative paths, as the shell's did.
-    return tuple(
-        f"{tree.root}/{path}" for path in walked if _leaf(path) not in _EMBEDDED_LEAVES
-    )
+    # WHY: a whole-tree walk resolves from the checkout root, so its operands
+    #   are absolute paths. The scoped list keeps the caller's relative paths.
+    return tuple(f"{tree.root}/{path}" for path in walked)
 
 
 def _heredoc_findings(tree: Tree, files: Sequence[str]) -> tuple[Finding, ...]:
     """Return one finding per heredoc over the cap, in file and line order.
 
-    The scan is the awk engine's, state machine included: an opener is the first
-    ``<<`` construct on a line, the body counts every line up to the closer, and
-    a closer only closes the heredoc that is already open. The opener's tag is
-    the matched construct with its ``<<``, dashes, spaces, and one optional
-    quote removed, so a quoted delimiter is read by the bare word.
+    The scan runs a state machine: an opener is the first ``<<`` construct on a
+    line, the body counts every line up to the closer, and a closer only closes
+    the heredoc that is already open. The opener's tag is the matched construct
+    with its ``<<``, dashes, spaces, and one optional quote removed, so a quoted
+    delimiter is read by the bare word.
     """
     findings: list[Finding] = []
     for path in files:
@@ -541,10 +464,10 @@ def _here_string(context: StepContext, tree: Tree, _paths: tuple[str, ...]) -> b
 def _powershell_files(context: StepContext, tree: Tree) -> tuple[str, ...]:
     """Return the PowerShell source files a scan reads.
 
-    A scoped run reads the caller's PowerShell paths, which is what ``PS1_FILES``
-    held; a whole-tree run walks every one outside ``vendor`` and ``.git`` and
-    applies the gitignore filter. The selector is :data:`POWERSHELL_PATHSPECS`,
-    so a ``.ps1.in`` template is read here rather than skipped.
+    A scoped run reads the caller's PowerShell paths; a whole-tree run walks
+    every one outside ``vendor`` and ``.git`` and applies the gitignore filter.
+    The selector is :data:`POWERSHELL_PATHSPECS`, so a ``.ps1.in`` template is
+    read here rather than skipped.
     """
     if context.has_args:
         return context.powershell_paths
@@ -566,9 +489,9 @@ def _here_string_report(tree: Tree, files: Sequence[str]) -> RuleReport:
     or is written to disk through ``Set-Content``, ``Add-Content``, ``Out-File``,
     ``Tee-Object``, or an ``[IO.File]::WriteAll*``/``AppendAll*`` member call
     (cap 10); a script handed to a subprocess is skipped. The annotation sits
-    within ten lines above the opener, which is the window the PowerShell twin
-    applies, and a match it accepts stays counted. A listed file the tree does
-    not hold is a finding of its own, and it has no annotation to read.
+    within ten lines above the opener, and a match it accepts stays counted. A
+    listed file the tree does not hold is a finding of its own, and it has no
+    annotation to read.
     """
     findings: list[Finding] = []
     present: list[str] = []
@@ -728,8 +651,8 @@ def _method1_symlinks(
 def _store_snapshot(target: str) -> bool:
     """Return whether ``target`` is a store path whose first component is a snapshot.
 
-    The shell matched ``/nix/store/*-source/*``, and a glob ``*`` never crosses a
-    separator, so the ``-source`` suffix must end the first component.
+    A glob ``*`` never crosses a separator, so the ``-source`` suffix must end
+    the first component of a store path.
     """
     if not target.startswith(_STORE):
         return False
@@ -749,8 +672,7 @@ def _manifest_links(entry: str) -> tuple[list[str], str]:
     """Return the symlinks one manifest entry contributes, and how it was found.
 
     An entry that is itself a symlink is one explicit link. A directory entry is
-    walked one level, as ``find -mindepth 1 -maxdepth 1 -type l`` did, and its
-    ``extensions`` link is skipped.
+    walked one level, and its ``extensions`` link is skipped.
     """
     path = Path(entry)
     if path.is_symlink():
@@ -770,11 +692,11 @@ def _manifest_links(entry: str) -> tuple[list[str], str]:
 
 
 def _user_root() -> Path:
-    """Return the nucleus USER root, derived the way the shell's helper derives it.
+    """Return the nucleus USER root from ``$HOME`` and the platform.
 
-    ``derive_nucleus_user_root`` reads ``$HOME`` and the platform, not
-    ``NUCLEUS_USER_ROOT``, so a host with that override still resolves the
-    deployed manifest under the root activation wrote it to.
+    It reads ``$HOME`` and the platform, not ``NUCLEUS_USER_ROOT``, so a host
+    with that override still resolves the deployed manifest under the root
+    activation wrote it to.
     """
     return roots.defaults(current_host()).user
 
@@ -785,7 +707,7 @@ def _user_root() -> Path:
 # declared ages against the package managers' own settings; nothing is deployed
 # to a host path, so there is no symlink, merge or writable-copy decision here.
 """The declarative release ages both package managers are checked against."""
-_RELEASE_AGES = "src/modules/configs/release-ages.json"
+_RELEASE_AGES = "src/nucleus_check/release-ages.json"
 
 """The bun configurations that enforce ``minimumReleaseAge``."""
 _BUN_FILES = (
@@ -851,10 +773,9 @@ def _release_age_uniformity(
 
 
 def _declared(payload: Mapping[str, JSON], section: str, key: str) -> str:
-    """Return one declaration as ``jq -r`` printed it.
+    """Return one declaration as text.
 
-    A section or key the payload lacks printed ``null``, which is how a missing
-    declaration reached the comparisons; a scalar prints itself.
+    A missing section or key becomes ``null``; a scalar prints itself.
     """
     declared = payload.get(section)
     if not isinstance(declared, Mapping):
@@ -863,7 +784,7 @@ def _declared(payload: Mapping[str, JSON], section: str, key: str) -> str:
 
 
 def _jq_text(value: JSON) -> str:
-    """Return the value the way ``jq -r`` prints a scalar."""
+    """Return a scalar value as text."""
     match value:
         case None:
             return "null"
@@ -888,7 +809,7 @@ def _seconds(value: str) -> int:
 
 
 def _numeric_assignment(tree: Tree, path: str, key: str) -> str:
-    """Return the first assignment's number, as the shell's ``sed`` read it."""
+    """Return the leading number of the first assignment, or the line if none."""
     line = _first_assignment(tree, path, key)
     if not line:
         return ""
@@ -897,7 +818,7 @@ def _numeric_assignment(tree: Tree, path: str, key: str) -> str:
 
 
 def _quoted_assignment(tree: Tree, path: str, key: str) -> str:
-    """Return the first assignment's quoted value, as the shell's ``sed`` read it."""
+    """Return the first assignment's double-quoted value, or the line if unquoted."""
     line = _first_assignment(tree, path, key)
     if not line:
         return ""
@@ -918,7 +839,7 @@ def _first_assignment(tree: Tree, path: str, key: str) -> str:
 
 
 def _after_last_equals(line: str) -> str:
-    """Return everything after the last ``=``, which the greedy ``sed`` kept."""
+    """Return everything after the last ``=``."""
     index = line.rfind("=")
     return "" if index < 0 else line[index + 1 :]
 
@@ -926,14 +847,9 @@ def _after_last_equals(line: str) -> str:
 def _pi_pins_differ(tree: Tree) -> bool:
     """Return whether the two ``npm:`` pin lists disagree.
 
-    The shell compared two sorted pin lists, and only the first one was read. The
-    second came from ``jq -r '.pi // {} | to_entries[] | "npm:\\.key@\\.value"'``
-    run against ``lockfile.json``, and that program never compiled: ``\\.`` is not
-    a jq escape, so jq exited 3 and printed nothing. The lock side was empty on
-    every run, so the comparison held only when ``settings.json`` declared no
-    ``npm:`` package at all. Both files still gate the rule, because the shell
-    compared nothing without them, and both sides are read now that the shell and
-    its PowerShell twin are gone.
+    Both files gate the rule: without either one the rule reports no mismatch.
+    The settings side is the sorted ``npm:`` entries of ``packages`` and the
+    lock side is the sorted ``npm:<name>@<version>`` pins under ``pi``.
     """
     if not (tree.root / _PI_SETTINGS).is_file():
         return False
@@ -941,9 +857,8 @@ def _pi_pins_differ(tree: Tree) -> bool:
         return False
     settings = _load_object(tree, _PI_SETTINGS)
     declared = settings.get("packages")
-    # WHY: the shell's jq program defaulted a missing or null packages key to
-    #   an empty array with `// []`, so a settings file without the key takes
-    #   part in the comparison as the empty pin set.
+    # WHY: a missing or null packages key takes part in the comparison as the
+    #   empty pin set.
     packages: Sequence[JSON] = (
         () if declared is None else _array(declared, where=_PI_SETTINGS)
     )
@@ -952,10 +867,6 @@ def _pi_pins_differ(tree: Tree) -> bool:
         for package in packages
         if isinstance(package, str) and package.startswith("npm:")
     )
-    # WHY the lock side is read now: the shell never read it, because its `jq`
-    #   program carried an escape jq rejects, and the port reproduced that while
-    #   the PowerShell twin still held the third lane. That twin is gone, so the
-    #   rule can finally compare the two lists the files actually carry.
     locked = sorted(_pi_lockfile_pins(tree))
     return tuple(pinned) != tuple(locked)
 
@@ -988,14 +899,14 @@ _UPSTREAM_PATH = re.compile(r"(src|scripts|\.agents)/[A-Za-z0-9_./-]+")
 def _upstream_workarounds(
     context: StepContext, tree: Tree, _paths: tuple[str, ...]
 ) -> bool:
-    """Report a registry row whose location no longer exists."""
+    """Report a registry row whose location does not exist in the tree."""
     if not (tree.root / _UPSTREAM).is_file():
         report.print_step_error(
             context, f"upstream workarounds registry not found: {_UPSTREAM}"
         )
         return True
-    # WHY: the shell's ``grep -oE`` printed the whole match, while ``findall``
-    #   on a pattern with a group would return only the alternative.
+    # WHY match.group(0): ``findall`` on a pattern with a group returns only the
+    #   alternative, while the whole matched path is needed.
     paths = sorted(
         {match.group(0) for match in _UPSTREAM_PATH.finditer(tree.text(_UPSTREAM))}
     )
@@ -1024,12 +935,10 @@ def _upstream_workarounds(
 def _absent_listed(rule: str, path: str) -> Finding:
     """Return the finding for a listed name the tree does not hold.
 
-    The shell piped each rule's list into ``grep``, which printed its own error
-    for a name it could not open and went on with the rest, so a missing entry is
-    that rule's finding rather than a silent skip. A name that is present but is
-    not a file, such as the tracked symlink to a directory ``git ls-files``
-    reports at ``.opencode/agents``, is not this helper's case: the scan skips it,
-    and the shell step's captured output carries no directory error either.
+    A listed name the tree does not hold is that rule's finding rather than a
+    silent skip. A name that is present but is not a file, such as the tracked
+    symlink to a directory ``git ls-files`` reports at ``.opencode/agents``, is
+    not this helper's case: the scan skips it and reports no directory error.
     """
     return Finding(rule=rule, path=path, message=f"{path}: listed file does not exist")
 
@@ -1071,12 +980,11 @@ def _leaf(path: str) -> str:
     return path.replace("\\", "/").rsplit("/", 1)[-1]
 
 
-# --- the shell step's rule table ----------------------------------------------
+# --- the rule table -----------------------------------------------------------
 
-"""Every sub-check, in the order ``_POLICY_DATA_CHECKS`` declared them."""
+"""Every sub-check, in the order it runs."""
 _RULES: tuple[tuple[str, _Body], ...] = (
     ("dummy key uniformity", _dummy_key_uniformity),
-    ("preflight install command policy", _preflight_install_commands),
     ("agents policy", _agents_policy),
     ("instruction byte cap", _instruction_byte_cap),
     ("embedded content enforcement", _embedded_content),

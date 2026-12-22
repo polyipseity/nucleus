@@ -10,8 +10,8 @@
  * - `pick` prints a numbered reverse-chronological list of every retained sent
  *   and queued prompt; `pick <index>` selects that 1-based candidate. No dialog
  *   picker API is assumed.
- * - copy goes through the shared harness-clipboard command (stdin) with a
- *   visible fallback when no clipboard command works.
+ * - copy goes through the shared `nucleus utils copy-to-clipboard` command
+ *   (stdin) with a visible fallback when no clipboard command works.
  * - repeat returns the selected prompt as `{ text }` so command.run injects it
  *   as a new user turn.
  * - continue returns `{ text: " " }` when a sent message exists. /continue injects
@@ -451,7 +451,7 @@ export function resolvePromptChoice(mode, $, deps = {}) {
 }
 
 function harnessClipboardCommands() {
-  return [{ command: "nucleus-utils", args: ["copy-to-clipboard"] }];
+  return [{ command: "nucleus", args: ["utils", "copy-to-clipboard"] }];
 }
 
 export function clipboardCommands(platform = process.platform) {

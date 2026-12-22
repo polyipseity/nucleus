@@ -1,8 +1,8 @@
 """The three ``nucleus check`` subcommands: Packer, shell, and PowerShell.
 
-Each one is the standalone verb the shell entry point published beside the
-pipeline: ``packer`` format-checks and validates the Packer templates, ``sh``
-lints shell scripts, and ``pwsh`` runs the PowerShell step. The first two are
+Each one is a standalone verb beside the pipeline: ``packer`` format-checks and
+validates the Packer templates, ``sh`` lints shell scripts, and ``pwsh`` runs the
+PowerShell step. The first two are
 not pipeline steps of their own, so they run their work through the same step
 bodies the pipeline uses and report it under the step that owns it.
 """
@@ -57,7 +57,7 @@ def shell(
 
     No paths and ``--scoped`` is an empty scope, which reports that it checked
     nothing rather than falling back to the whole tree. Otherwise the list is
-    ``git ls-files '*.sh'``, exactly as the shell entry point found it.
+    ``git ls-files '*.sh'``.
     """
     context = _context(_FORMAT_STEP, repo_root, run_dir, bool(paths) or scoped, timeout)
     if paths:

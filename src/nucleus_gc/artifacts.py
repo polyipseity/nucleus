@@ -12,7 +12,7 @@ from nucleus_gc import console, deletion, runner
 """Public API of this module."""
 __all__ = ("nix_build_symlinks", "vm_artifacts")
 
-"""The repo-root directories the result scan prunes, as the shell's find did."""
+"""The repo-root directories the result scan prunes."""
 _PRUNED = frozenset({".git", ".direnv", "vendor"})
 
 """The exact name a Nix build result symlink carries."""
@@ -24,7 +24,7 @@ _RESULT_PREFIX = "result-"
 """How the dry-run explains where a result symlink came from."""
 _ORIGIN = (
     "  how it was created: 'nix build' or 'nix build -o result' at the repo root. "
-    "Run 'nucleus-cleanup-nix' or 'rm {path}' to remove."
+    "Run 'nucleus gc cleanup-nix' or 'rm {path}' to remove."
 )
 
 
@@ -32,7 +32,7 @@ def nix_build_symlinks(root: Path, *, dry_run: bool) -> None:
     """Remove every ``result``/``result-*`` symlink under ``root``.
 
     Real files and directories keep their names: they cannot be build artifacts,
-    so each one is reported and left alone, exactly as the shell warned.
+    so each one is reported and left alone.
     """
     found = False
     for candidate in _result_candidates(root):
@@ -64,7 +64,7 @@ def vm_artifacts(root: Path, *, dry_run: bool, data: bool) -> int:
     """
     vm_dir = Path.home() / "virtual machines"
     src_dir = vm_dir / "src"
-    manifest = root / "src" / "modules" / "vms" / "VMs.json"
+    manifest = root / "src" / "nucleus_vm" / "manifests" / "VMs.json"
     if not vm_dir.is_dir():
         return 0
     if not src_dir.is_dir():
@@ -110,15 +110,21 @@ def vm_artifacts(root: Path, *, dry_run: bool, data: bool) -> int:
 
 
 def _result_candidates(root: Path) -> Iterator[Path]:
-    """Yield every ``result``-named entry under ``root``.
+    """Yield every ``result``-named entry under ``root``, in name order.
 
-    WHY the prune is top-level only: the shell's ``find`` matched the three
-    literal repo-root paths, so a nested ``.git`` or ``vendor`` stayed in scope.
+    WHY the sort: ``os.walk`` yields directory order, which differs between
+    filesystems, so an unsorted scan printed the same tree in a different order on
+    each host. Sorting the entries, and the directories it descends into, keeps one
+    report per tree.
+
+    WHY the prune is top-level only: only the three literal repo-root paths are
+    pruned, so a nested ``.git`` or ``vendor`` stays in scope.
     """
     for directory, children, files in os.walk(root):
         if Path(directory) == root:
             children[:] = [name for name in children if name not in _PRUNED]
-        for name in (*children, *files):
+        children.sort()
+        for name in (*children, *sorted(files)):
             if name == _RESULT or name.startswith(_RESULT_PREFIX):
                 yield Path(directory) / name
 
@@ -140,5 +146,5 @@ def _vm_count(manifest: Path) -> int:
 
 
 def _packer_temp_name(name: str) -> bool:
-    """Return whether ``name`` matches the shell's ``.??*`` Packer temp glob."""
+    """Return whether ``name`` matches the ``.??*`` Packer temp glob."""
     return name.startswith(".") and len(name) >= 3

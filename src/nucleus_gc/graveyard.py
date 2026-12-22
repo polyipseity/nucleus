@@ -1,6 +1,6 @@
 """Reporting the recoverable-deletion graveyard without touching it.
 
-``nucleus-gc graveyard`` answers "how much is sitting in the trash" and never
+``nucleus gc graveyard`` answers "how much is sitting in the trash" and never
 frees anything: the entries stay recoverable, and returning space is the
 operator's decision.
 """

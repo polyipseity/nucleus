@@ -2,7 +2,7 @@
 
 Each function owns one lockfile section, takes the single in-memory document,
 and records a change only when a query returns a pin different from the one in
-the document. The queries keep the shell's order and its per-section warnings;
+the document. The queries keep their fixed order and per-section warnings;
 nothing here writes the file, so a failed query cannot leave a partial update.
 """
 
@@ -10,7 +10,7 @@ import os
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
 
@@ -37,7 +37,7 @@ __all__ = (
 )
 
 """The User-Agent crates.io requires; without it the API answers 403."""
-_CRATES_AGENT = "nucleus-update-lockfile"
+_CRATES_AGENT = "nucleus update lockfile"
 
 """The nupkg URL the psgallery hash pin downloads."""
 _PSGALLERY_PACKAGE = "https://www.powershellgallery.com/api/v2/package/{name}/{version}"
@@ -49,7 +49,9 @@ _NPM_PACKAGE = "https://registry.npmjs.org/{name}"
 _CRATES_PACKAGE = "https://crates.io/api/v1/crates/{name}"
 
 """The WinGet enable list that names the packages this host manages."""
-_WINGET_ENABLE = Path("src") / "hosts" / "Windows" / "system" / "winget-packages.json"
+_WINGET_ENABLE = (
+    Path("src") / "nucleus_windows" / "host" / "system" / "winget-packages.json"
+)
 
 """The GHCR manifest URL one image repository resolves a digest through."""
 _GHCR_MANIFEST = "https://ghcr.io/v2/{repo}/manifests/latest"
@@ -65,7 +67,7 @@ _ISO_LATEST = (
 """The ISO manifest checksum file, beside the resolved image URL."""
 _ISO_CHECKSUM = "{url}.sha256"
 
-"""The Accept headers the GHCR manifest probe offers, in the shell's order."""
+"""The Accept headers the GHCR manifest probe offers, in order."""
 _GHCR_ACCEPTS = (
     "Accept: application/vnd.oci.image.index.v1+json",
     "Accept: application/vnd.oci.image.manifest.v1+json",
@@ -81,7 +83,7 @@ class State:
     changed: bool = False
 
     def record(self, section: str, key: str, old: str, new: str) -> None:
-        """Print the shell's change line and mark the document dirty."""
+        """Print the change line and mark the document dirty."""
         console.say(f"updating {section}.{key} from {old} to {new}")
         self.changed = True
 
@@ -200,7 +202,7 @@ def _winget_manifest_path(package_dir: str, package: str) -> str | None:
 
 
 def _newest(names: Sequence[str]) -> str | None:
-    """Return the version-sorted last name, as ``sort -V | tail -1`` did."""
+    """Return the version-sorted last name."""
     if not names:
         return None
     return max(names, key=_version_key)
@@ -208,14 +210,15 @@ def _newest(names: Sequence[str]) -> str | None:
 
 def _version_key(name: str) -> tuple[tuple[int, int | str], ...]:
     """Return a natural-sort key, so ``1.10`` sorts after ``1.9``."""
-    parts = re.split(r"(\d+)", name)
-    return tuple(
-        (1, int(part)) if part.isdigit() else (0, part) for part in parts if part
-    )
+    key: list[tuple[int, int | str]] = []
+    for part in re.split(r"(\d+)", name):
+        if part:
+            key.append((1, int(part)) if part.isdigit() else (0, part))
+    return tuple(key)
 
 
 def _package_version(raw: str) -> str:
-    """Return the manifest's ``PackageVersion`` value, with shell whitespace trimming."""
+    """Return the manifest's ``PackageVersion`` value with whitespace and quotes stripped."""
     for line in raw.splitlines():
         if not line.startswith("PackageVersion:"):
             continue
@@ -647,7 +650,7 @@ def tart_images(state: State) -> None:
 def _age_cutoff(root: Path, chains: Sequence[Sequence[str]]) -> int:
     """Return the epoch before which a release must have appeared to be eligible."""
     override = os.environ.get("MINIMUM_RELEASE_AGE")
-    if override:
+    if bool(override):
         try:
             seconds = int(override)
         except ValueError as error:
@@ -677,8 +680,8 @@ def _crate_version(name: str, cutoff: int) -> str:
             continue
         stamp = _iso_stamp(created)
         if stamp is None:
-            # WHY: jq's fromdateiso8601 rejects the fractional stamps crates.io
-            # returns, which aborts the whole program and falls back to search.
+            # WHY: an unparsable fractional stamp aborts the whole query so the
+            # caller falls back to ``cargo search``.
             return ""
         if stamp >= cutoff:
             continue
@@ -716,8 +719,8 @@ def _npm_version(name: str, cutoff: int) -> str:
             continue
         stamp = _iso_stamp(_strip_fractional(published))
         if stamp is None:
-            # WHY: one unparsable stamp aborts the shell's jq program, so the
-            # whole query yields nothing rather than a partial answer.
+            # WHY: one unparsable stamp aborts the whole query, so it yields
+            # nothing rather than a partial answer.
             return ""
         if stamp >= cutoff:
             continue
@@ -727,7 +730,7 @@ def _npm_version(name: str, cutoff: int) -> str:
 
 
 def _strip_fractional(stamp: str) -> str:
-    """Drop fractional seconds, as the shell's jq ``sub`` did."""
+    """Drop fractional seconds before parsing."""
     return re.sub(r"\.\d+Z$", "Z", stamp)
 
 
@@ -737,7 +740,7 @@ def _iso_stamp(stamp: str) -> int | None:
         parsed = datetime.strptime(stamp, "%Y-%m-%dT%H:%M:%SZ")
     except ValueError:
         return None
-    return int(parsed.replace(tzinfo=timezone.utc).timestamp())
+    return int(parsed.replace(tzinfo=UTC).timestamp())
 
 
 def _run(
@@ -806,7 +809,7 @@ def _checksum(text: str) -> str:
 def _ghcr_token(text: str) -> str:
     """Return the GHCR bearer token in ``text``, or ``""``."""
     found = re.search(r'"token":"([^"]*)"', text)
-    return found.group(1) if found else ""
+    return cast("str", found.group(1)) if found else ""
 
 
 def _content_digest(headers: str) -> str:

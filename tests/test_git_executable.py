@@ -99,7 +99,7 @@ async def git_mode(path: Path) -> str | None:
             stderr=subprocess.PIPE,
             check=False,
         )
-    except Exception:
+    except OSError:
         return None
     out = proc.stdout.decode().strip()
     if not out:
@@ -179,13 +179,8 @@ async def test_git_mode_untracked(tmp_path: PathLike[str]) -> None:
         mode = await git_mode(new_file)
         assert mode is None
     finally:
-        # clean up both the file and the directory; ignore errors since the
-        # filesystem may already have removed them.
-        try:
-            await new_file.unlink()
-        except Exception:
-            pass
-        try:
+        # clean up both the file and the directory; the filesystem may have
+        # already removed them.
+        await new_file.unlink(missing_ok=True)
+        if await unique_dir.exists():
             await unique_dir.rmdir()
-        except Exception:
-            pass

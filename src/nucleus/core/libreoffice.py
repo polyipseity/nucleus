@@ -231,7 +231,7 @@ def _set_value(prop: ET.Element, value: str) -> bool:
 
 
 def _write(profile: Path, items: ET.Element) -> None:
-    """Write the document with its declaration and doctype, as the original did.
+    """Write the document with its declaration and doctype.
 
     ``ElementTree`` cannot emit the doctype, so the prologue is written here and
     only the ``oor:items`` element comes from the tree.

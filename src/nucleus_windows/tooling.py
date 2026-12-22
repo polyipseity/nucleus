@@ -1,12 +1,10 @@
 """sccache cache collection and the pre-flight tool check, in one module.
 
-These are ``src/platforms/Windows/modules/Invoke-SccacheManagement.ps1`` and
-``src/platforms/Windows/modules/Ensure-Tool.psm1``. sccache has no ``--clear``
-flag, so its local disk cache is removed directly after the server is stopped,
-and the cache directory itself survives so the next build writes into the same
-path. The tool check ends the run with a provisioning hint when a tool is
-missing and never installs one from here, since bootstrap and activation
-provision tools.
+sccache has no ``--clear`` flag, so its local disk cache is removed directly
+after the server is stopped, and the cache directory itself survives so the next
+build writes into the same path. The tool check ends the run with a provisioning
+hint when a tool is missing and never installs one from here, since bootstrap
+and activation provision tools.
 
 The environment arrives as a ``Mapping[str, str]`` instead of being read from
 ``os.environ``, so the unset-variable cases are testable on any host. Each side
@@ -31,7 +29,7 @@ __all__ = (
     "sccache_cache_dir",
 )
 
-"""The two probes the original's ``[ValidateSet('Command', 'Module')]`` accepted."""
+"""The two probes a tool check accepts."""
 type ToolType = Literal["Command", "Module"]
 
 """The tool name, which is also the command label its reported lines carry."""
@@ -45,23 +43,23 @@ _MODULE_PROBE = "if (Get-Module -ListAvailable -Name __NAME__) { Write-Output 'f
 
 
 class ToolingError(Exception):
-    """A pre-flight probe or cache path the original refused to answer."""
+    """A pre-flight probe or cache path that cannot be answered."""
 
 
 def sccache_cache_dir(environ: Mapping[str, str]) -> str:
     """Return the local sccache disk cache directory ``environ`` names.
 
-    A non-empty ``SCCACHE_DIR`` wins, and a blank one falls through, as a falsy
-    ``$env:SCCACHE_DIR`` did. The default is ``%LOCALAPPDATA%\\Mozilla\\sccache``.
+    A non-empty ``SCCACHE_DIR`` wins, and a blank one falls through. The default
+    is ``%LOCALAPPDATA%\\Mozilla\\sccache``.
 
-    A null or blank ``LOCALAPPDATA`` raises the text ``Join-Path`` raised, because
+    A null or blank ``LOCALAPPDATA`` raises the parameter-binding text, because
     a relative path would name the working directory instead of the cache.
     """
     configured = environ.get("SCCACHE_DIR", "")
     if configured:
         return configured
     local_app_data = environ.get("LOCALAPPDATA")
-    if not local_app_data:
+    if not bool(local_app_data):
         reason = "null" if local_app_data is None else "an empty string"
         raise ToolingError(
             f"Cannot bind argument to parameter 'Path' because it is {reason}."
@@ -72,9 +70,9 @@ def sccache_cache_dir(environ: Mapping[str, str]) -> str:
 def clear_sccache_cache(environ: Mapping[str, str]) -> None:
     """Stop the sccache server and delete the local cache files.
 
-    A host without sccache warns and does nothing, as the original did: a tool
-    that is not installed has no cache to collect. The cache directory itself
-    stays, because the original deleted its children rather than the directory.
+    A host without sccache warns and does nothing: a tool that is not installed
+    has no cache to collect. The cache directory itself stays, because only its
+    children are deleted rather than the directory.
     """
     sccache = shutil.which(_SCCACHE)
     if sccache is None:
@@ -93,20 +91,19 @@ def assert_tool_available(name: str, tool_type: str = "Command") -> None:
     ``tool_type`` selects the probe: ``Command`` for a program on ``PATH`` and
     ``Module`` for a PowerShell module ``Get-Module -ListAvailable`` lists. A
     ``str`` rather than :data:`ToolType` because either spelling is accepted in
-    any case, as the original's ``ValidateSet`` accepted it, and any other value
-    raises the parameter-binding text.
+    any case, and any other value raises the parameter-binding text.
 
-    A missing tool writes the original's line and ends the run with status 1. The
+    A missing tool writes the error line and ends the run with status 1. The
     check never installs anything: provisioning and pre-flight are separate, and
     a check that provisioned would hide a broken apply.
     """
     if _tool_available(name, _validated_type(tool_type)):
         return
-    # WHY a bare print: the original's ``Write-Output`` wrote the line unprefixed,
-    # because the message already carries its own ``check: error:`` prefix.
+    # WHY a bare print: the line is written unprefixed, because the message
+    # already carries its own ``check: error:`` prefix.
     print(
         f"check: error: {name} is required but was not found. "
-        "Run bootstrap or nucleus-apply to install it."
+        "Run bootstrap or nucleus apply to install it."
     )
     raise SystemExit(1)
 
@@ -161,9 +158,8 @@ def _stop_server(sccache: str) -> None:
     WHY one function: the server is a per-user process holding the cache open, so
     it has to go before the delete, and every stop this module performs is here.
 
-    WHY both streams and the exit are dropped: the original sent stderr to
-    ``$null`` and never read ``$LASTEXITCODE``, because the server need not be
-    running and a refused stop leaves the same state as no server at all.
+    WHY both streams and the exit are dropped: the server need not be running and
+    a refused stop leaves the same state as no server at all.
     """
     process.run((sccache, "--stop-server"), check=False)
 
@@ -189,7 +185,7 @@ def _quote(value: str) -> str:
 
 
 def _emit(command: str, message: str, level: Level | None) -> None:
-    """Write one console line for ``command``, which the original named."""
+    """Write one console line for ``command``."""
     output.emit(
         command,
         message,

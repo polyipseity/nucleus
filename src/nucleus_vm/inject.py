@@ -76,7 +76,7 @@ def _inject(resolved: context.Context, options: Options, vm: manifest.Vm) -> Non
     if vm.id in _running_ids(resolved):
         console.say(
             f"VM {vm.id!r} is running; skipping in-place injection "
-            f"(stop it first, then re-run 'nucleus-vm inject {vm.id}')"
+            f"(stop it first, then re-run 'nucleus vm inject {vm.id}')"
         )
         return
     marker: Path | None = None
@@ -126,7 +126,7 @@ def _prepare_disk(
         if not options.force:
             console.error(
                 f"data disk not found for {vm.id!r}: {target} "
-                f"(run 'nucleus-vm setup {vm.id}' first, "
+                f"(run 'nucleus vm setup {vm.id}' first, "
                 "or pass --force to recreate it)"
             )
         if options.dry_run:
@@ -218,6 +218,14 @@ def _inject_nixos(
     nbd = _free_nbd()
     partition = Path(f"{nbd}p2")
     mount_dir = Path(tempfile.mkdtemp())
+
+    def cleanup(connected: bool) -> None:
+        """Unmount, disconnect the NBD device when attached, and remove the mount."""
+        _execute(["umount", str(mount_dir)])
+        if connected:
+            _execute(["qemu-nbd", "--disconnect", str(nbd)])
+        shutil.rmtree(mount_dir, ignore_errors=True)
+
     connected = False
     try:
         if not _execute(
@@ -247,11 +255,11 @@ def _inject_nixos(
         )
         if not rebuild.ok:
             console.error(f"nixos-rebuild switch failed inside {vm.id!r}")
-    finally:
-        _execute(["umount", str(mount_dir)])
-        if connected:
-            _execute(["qemu-nbd", "--disconnect", str(nbd)])
-        shutil.rmtree(mount_dir, ignore_errors=True)
+    except BaseException:
+        cleanup(connected)
+        raise
+    else:
+        cleanup(True)
     console.say(f"injected NixOS guest identity into {vm.id!r}")
 
 
@@ -264,13 +272,15 @@ def _write_guest_tree(
     """Copy the checkout sources into the guest and write its identity files."""
     nucleus_src = mount_dir / "etc" / "nucleus-src"
     shutil.copytree(resolved.repo_root / "src", nucleus_src / "src")
-    identity = nucleus_src / "src" / "vms" / "guests" / vm.id / "guest-identity.nix"
+    identity = (
+        nucleus_src / "src" / "nucleus_vm" / "guests" / vm.id / "guest-identity.nix"
+    )
     identity.parent.mkdir(parents=True, exist_ok=True)
     identity.write_text(_identity_nix(vm, credentials), encoding="utf-8")
     configuration = mount_dir / "etc" / "nixos" / "configuration.nix"
     configuration.parent.mkdir(parents=True, exist_ok=True)
     configuration.write_text(
-        f"{{ imports = [ /etc/nucleus-src/src/vms/guests/{vm.id}/guest.nix ]; }}\n",
+        f"{{ imports = [ /etc/nucleus-src/src/nucleus_vm/guests/{vm.id}/guest.nix ]; }}\n",
         encoding="utf-8",
     )
 
@@ -301,7 +311,7 @@ def _inject_windows(
     if not target.is_file():
         console.error(
             f"data disk not found for {vm.id!r}: {target} "
-            f"(run 'nucleus-vm setup {vm.id}' first, "
+            f"(run 'nucleus vm setup {vm.id}' first, "
             "or pass --force to recreate it)"
         )
     console.say(f"injecting Windows guest identity into {vm.id!r} (libguestfs offline)")
@@ -322,7 +332,7 @@ def _inject_windows(
         f"user:{credentials.username}:password:{credentials.password}",
     ]
     key_file = ""
-    if credentials.ssh_public_key:
+    if bool(credentials.ssh_public_key):
         handle, key_file = tempfile.mkstemp()
         os.close(handle)
         Path(key_file).write_text(credentials.ssh_public_key, encoding="utf-8")
@@ -359,7 +369,7 @@ def _inject_macos(resolved: context.Context, options: Options, vm: manifest.Vm) 
     if vm.type not in names:
         console.error(
             f"type base VM {vm.type!r} not found in Tart; "
-            f"run 'nucleus-vm build-system {vm.type}' first"
+            f"run 'nucleus vm build-system {vm.type}' first"
         )
     if options.dry_run:
         console.dry_run(f"tart clone {vm.type} {vm.id}")

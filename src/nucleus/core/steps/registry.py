@@ -1,7 +1,7 @@
 """The step and outcome records, the registry, and the tokens a run shares.
 
 A command owns one registry, so two commands whose step numbers overlap never
-see each other's steps: ``nucleus check`` registers its eleven and
+see each other's steps: ``nucleus check`` registers its thirteen and
 ``nucleus test`` its four, and each reads only its own table. The record carries
 every field a command may declare, and a command reads only the fields it
 declares, which is why ``check`` leaves ``id`` empty while ``test`` names every
@@ -52,10 +52,8 @@ class Status(StrEnum):
     SKIP = "skip"
 
 
-"""The prerequisite tokens the step runner declares."""
-_REQUIREMENTS = frozenset(
-    {"deployed-host", "network", "nix", "none", "sops-machine-key"}
-)
+"""The prerequisite tokens a step may declare; no token is the empty tuple."""
+_REQUIREMENTS = frozenset({"deployed-host", "network", "nix", "sops-machine-key"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,12 +62,13 @@ class Step[ContextT]:
 
     ``run`` receives the run's context and the caller's positional paths. ``id``
     is the stable name a command may select and stream by; ``nucleus check``
-    selects by number, so its steps leave it empty. ``requires`` names a
-    prerequisite token, ``multiplier`` scales the run's base deadline within
-    ``scope`` on ``platform``, and ``tools`` are the commands a run must find
-    before it starts the step. ``prepare`` runs once per run before dispatch,
-    which is how the configuration eval provisions its CI key before the
-    prerequisite that gates it is asked.
+    selects by number, so its steps leave it empty. ``requires`` names the
+    prerequisite tokens the run must satisfy, each of which skips the step when
+    the command's predicate reports it unmet, ``multiplier`` scales the run's
+    base deadline within ``scope`` on ``platform``, and ``tools`` are the
+    commands a run must find before it starts the step. ``prepare`` runs once
+    per run before dispatch, which is how the configuration eval provisions its
+    CI key before the prerequisite that gates it is asked.
     """
 
     number: int
@@ -77,7 +76,7 @@ class Step[ContextT]:
     run: Callable[[ContextT, tuple[str, ...]], int]
     id: str = ""
     mode: Mode = Mode.ANY
-    requires: str = "none"
+    requires: tuple[str, ...] = ()
     multiplier: float = 1.0
     scope: Scope = Scope.ANY
     platform: Host | None = None
@@ -111,8 +110,8 @@ class Registry[ContextT]:
 
         The number must fit the two-digit form every step uses, the name must
         not be empty, an id must be non-empty when given and carry no digit, the
-        multiplier must be positive, the prerequisite must be a known token, and
-        neither a number nor an id another step claims may be reused.
+        multiplier must be positive, every prerequisite must be a known token,
+        and neither a number nor an id another step claims may be reused.
         """
         _validate(step, self._steps)
         self._steps[step.number] = step
@@ -136,11 +135,10 @@ def _validate[ContextT](
         raise ValueError(
             f"timeout multiplier must be greater than 0 (got {step.multiplier!r})"
         )
-    if step.requires not in _REQUIREMENTS:
-        expected = "|".join(sorted(_REQUIREMENTS))
-        raise ValueError(
-            f"unknown requires token '{step.requires}' (expected {expected})"
-        )
+    expected = "|".join(sorted(_REQUIREMENTS))
+    for token in step.requires:
+        if token not in _REQUIREMENTS:
+            raise ValueError(f"unknown requires token '{token}' (expected {expected})")
     owner = existing.get(step.number)
     if owner is not None:
         raise ValueError(

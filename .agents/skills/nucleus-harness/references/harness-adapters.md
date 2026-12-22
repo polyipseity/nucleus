@@ -35,12 +35,12 @@ opencode, Cursor, Claude Code, Hermes, and CLI agents have no verified mapping f
 
 ## Notification adapters for unmanaged harnesses
 
-The one supported entry point is `nucleus-utils harness send-notification <harness> <event> [text]`. Events are `needs-input`, `approval`, and `done`. The command exits 0 on every path, so a failed delivery never fails the harness. Channel choice, formatting, and failure handling stay in that entry point.
+The one supported entry point is `nucleus utils harness send-notification <harness> <event> [text]`. Events are `needs-input`, `approval`, and `done`. The command exits 0 on every path, so a failed delivery never fails the harness. Channel choice, formatting, and failure handling stay in that entry point.
 
 For any harness that can exec one command on a lifecycle event, copy this command and replace `<harness>` with the harness id the bridge uses:
 
 ```text
-nucleus-utils harness send-notification <harness> needs-input
+nucleus utils harness send-notification <harness> needs-input
 ```
 
 Use `done` when the harness ends a turn and `needs-input` when it blocks on a user answer. When the harness passes its hook payload on stdin, omit `[text]`: the entry point reads `message`, `prompt`, `text`, or `tool_name` from the JSON and otherwise uses the raw text.
@@ -48,16 +48,16 @@ Use `done` when the harness ends a turn and `needs-input` when it blocks on a us
 For a harness whose config stores an argv array, copy this array and let the harness append its own JSON payload as the final argv:
 
 ```toml
-notify = ["nucleus-utils", "harness", "send-notification", "<harness>", "needs-input"]
+notify = ["nucleus", "utils", "harness", "send-notification", "<harness>", "needs-input"]
 ```
 
-Managed adapters are recorded in `src/modules/configs/harness-capabilities.json` under `notifications`, with the event, surface, and tracked adapter path. An unmanaged harness needs no merge slot because its owner keeps the command in that harness's own config. Never record a notification row for a harness that does not exec the contract.
+Managed adapters are recorded in `src/nucleus_utils/configs/harness-capabilities.json` under `notifications`, with the event, surface, and tracked adapter path. An unmanaged harness needs no merge slot because its owner keeps the command in that harness's own config. Never record a notification row for a harness that does not exec the contract.
 
 ## Approval decisions and native rendering
 
-`nucleus-utils harness request-approval` prints one typed decision document on stdout. The typed decision contract has six fields: `version`, `decision`, `reason`, `source`, `timeouts`, and `timedOutSources`. `decision` is `allow`, `deny`, or `ask`. `source` is `prompt`, `hermes`, `all-timeouts`, `resolver-error`, or `none`. Sources default to `["prompt","hermes"]`. Hermes waits 300 seconds and the terminal prompt waits 600 seconds as independent races, so the first answer wins. When both `hermes` and `prompt` time out, the document is a typed `deny` with source `all-timeouts` and reason `all approval sources timed out (hermes 300s, prompt 600s)`. A resolver error is a typed `deny` with source `resolver-error`. The decision is not encoded in stderr.
+`nucleus utils harness request-approval` prints one typed decision document on stdout. The typed decision contract has six fields: `version`, `decision`, `reason`, `source`, `timeouts`, and `timedOutSources`. `decision` is `allow`, `deny`, or `ask`. `source` is `prompt`, `hermes`, `all-timeouts`, `resolver-error`, or `none`. Sources default to `["prompt","hermes"]`. Hermes waits 300 seconds and the terminal prompt waits 600 seconds as independent races, so the first answer wins. When both `hermes` and `prompt` time out, the document is a typed `deny` with source `all-timeouts` and reason `all approval sources timed out (hermes 300s, prompt 600s)`. A resolver error is a typed `deny` with source `resolver-error`. The decision is not encoded in stderr.
 
-`nucleus-utils harness decide-call <harness>` renders the typed document in the harness's own vocabulary. Cursor receives `{"permission":"allow"|"ask"|"deny"}`. Claude Code and VS Code Copilot receive `hookSpecificOutput.permissionDecision` with `hookSpecificOutput.permissionDecisionReason` from the typed reason. Pi, OpenCode, Codex, and other harnesses consume the typed document itself. Hooks print one document and exit 0 on every path.
+`nucleus utils harness decide-call <harness>` renders the typed document in the harness's own vocabulary. Cursor receives `{"permission":"allow"|"ask"|"deny"}`. Claude Code and VS Code Copilot receive `hookSpecificOutput.permissionDecision` with `hookSpecificOutput.permissionDecisionReason` from the typed reason. Pi, OpenCode, Codex, and other harnesses consume the typed document itself. Hooks print one document and exit 0 on every path.
 
 ## Hermes profiles and nucleus skills
 

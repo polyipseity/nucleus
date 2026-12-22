@@ -9,11 +9,10 @@ the same in both, so they live here instead of in each command.
 import os
 from pathlib import Path
 
+from nucleus.core import nixconf
+
 """Public API of this module."""
 __all__ = ("environment", "nix_config", "wave")
-
-"""The Nix settings every step's nix child receives, before ``min-free``."""
-_NIX_FEATURES = "experimental-features = nix-command flakes"
 
 
 def wave(run_dir: Path) -> Path:
@@ -24,10 +23,8 @@ def wave(run_dir: Path) -> Path:
 
 
 def nix_config(inherited: str | None) -> str:
-    """Return ``merge_nix_config``'s output: the caller's config, the features, ``min-free``."""
-    if inherited:
-        return f"{inherited}\n{_NIX_FEATURES}\nmin-free = 0"
-    return f"{_NIX_FEATURES}\nmin-free = 0"
+    """Return the config that keeps inherited settings and adds the required ones."""
+    return nixconf.nix_config(inherited)
 
 
 def environment(repo_root: Path) -> dict[str, str]:

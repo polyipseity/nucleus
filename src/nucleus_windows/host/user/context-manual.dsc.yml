@@ -1,0 +1,43 @@
+---
+# WinGet DSC v3 - user-level "open nucleus manual" context menu entries
+$schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
+resources:
+  - name: servicesFileVerb
+    type: Microsoft.Windows/Registry
+    metadata:
+      description: Add "open nucleus manual" to the right-click context menu for all files
+    properties:
+      keyPath: HKCU\Software\Classes\*\shell\open nucleus manual
+      valueData:
+        String: "open nucleus manual"
+
+  - name: servicesFileCmd
+    type: Microsoft.Windows/Registry
+    metadata:
+      description: Command for the file context menu verb
+    properties:
+      keyPath: HKCU\Software\Classes\*\shell\open nucleus manual\command
+      valueData:
+        String: >-
+          powershell.exe -NoProfile -WindowStyle Hidden -Command
+          "Start-Process (Join-Path $HOME 'dev\nucleus\src\nucleus_windows\host\MANUAL.md')"
+
+  - name: servicesDirVerb
+    type: Microsoft.Windows/Registry
+    metadata:
+      description: Add "open nucleus manual" to the right-click context menu for folders
+    properties:
+      keyPath: HKCU\Software\Classes\Directory\shell\open nucleus manual
+      valueData:
+        String: "open nucleus manual"
+
+  - name: servicesDirCmd
+    type: Microsoft.Windows/Registry
+    metadata:
+      description: Command for the folder context menu verb
+    properties:
+      keyPath: HKCU\Software\Classes\Directory\shell\open nucleus manual\command
+      valueData:
+        String: >-
+          powershell.exe -NoProfile -WindowStyle Hidden -Command
+          "Start-Process (Join-Path $HOME 'dev\nucleus\src\nucleus_windows\host\MANUAL.md')"

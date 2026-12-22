@@ -1,6 +1,6 @@
 """The ``decide-call`` hook: turn a hook payload into the harness's own decision.
 
-The filters declared in ``src/modules/configs/harness-filters.json`` each run as
+The filters declared in ``src/nucleus_utils/configs/harness-filters.json`` each run as
 one ``bun`` process and print exactly one line: ``decision<TAB>rule<TAB>reason``.
 A missing runtime, a missing script, a non-zero exit, or anything that is not
 exactly one non-empty line with three tab-separated fields is recorded as ``ask``
@@ -25,8 +25,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
+from nucleus.core import stream
 from nucleus.core.jsonio import JSON, loads
-from nucleus_svc import context
+from nucleus_svc import console, context
 from nucleus_utils import harness_audit, sandbox
 from nucleus_utils.harness import request_approval
 from nucleus_utils.harness.contract import TIMEOUTS, Decision
@@ -38,7 +39,7 @@ __all__ = ("decide", "render", "run")
 # check-suppress:config-method: method 4 (runtime direct read) -- the registry is data
 # the runner reads from the live checkout, so a writable symlink into the store or the
 # home directory would freeze the filter list until the next apply
-_REGISTRY = Path("src") / "modules" / "configs" / "harness-filters.json"
+_REGISTRY = Path("src") / "nucleus_utils" / "configs" / "harness-filters.json"
 
 """The filter directory, relative to the notify tree."""
 _FILTERS = Path("filters")
@@ -192,13 +193,7 @@ def _one_filter(
     payload: str,
 ) -> _Verdict:
     """Run one filter and return its verdict, mapping every failure to ``ask``."""
-    script = (
-        Path(__file__).resolve().parent.parent.parent
-        / "scripts"
-        / "notify"
-        / _FILTERS
-        / f"{identifier}.ts"
-    )
+    script = Path(__file__).resolve().parent / _FILTERS / f"{identifier}.ts"
     if not script.is_file():
         return _Verdict(
             "ask",
@@ -216,7 +211,7 @@ def _one_filter(
         command,
     )
     try:
-        completed = subprocess.run(  # noqa: S603 # WHY: argv is fixed; only bun and the filter path are named.
+        completed = subprocess.run(  # WHY: argv is fixed; only bun and the filter path are named.
             argv,
             input=payload,
             text=True,
@@ -233,7 +228,7 @@ def _one_filter(
     # WHY the filter's stderr is forwarded rather than parsed: it is a diagnostic,
     # and merging it into the line would make it read as the verdict.
     if completed.stderr:
-        sys.stderr.write(completed.stderr)
+        stream.forward_text(sys.stderr, completed.stderr)
     if completed.returncode != 0:
         return _Verdict(
             "ask",
@@ -419,7 +414,7 @@ def _audit(
             text=harness_audit.summary(description),
             payload_digest=harness_audit.digest(payload),
         )
-    except (OSError, ValueError) as cause:
+    except (OSError, ValueError, console.SvcError) as cause:
         _warn(f"could not write the harness audit log ({cause})")
 
 
@@ -506,7 +501,7 @@ def _repository_root() -> Path | None:
     the store, so a new filter takes effect without an apply.
     """
     for candidate in Path(__file__).resolve().parents:
-        if (candidate / "src" / "modules" / "configs").is_dir():
+        if (candidate / "src" / "nucleus_utils" / "configs").is_dir():
             return candidate
     return None
 
@@ -514,8 +509,7 @@ def _repository_root() -> Path | None:
 def _report_sandbox(harness: str, payload: str) -> None:
     """Record the sandbox state this turn saw, best effort.
 
-    Recording must never change the filter decision, so the outcome is ignored and
-    the payload is delivered on stdin the way the shell piped it.
+    Recording must never change the filter decision, so the outcome is ignored.
     """
     if not harness:
         return
@@ -531,7 +525,7 @@ def _text(value: JSON) -> str:
 
 def _reason(token: str, detail: str) -> str:
     """Return the reason line a runner-level outcome carries."""
-    return f"nucleus-utils harness decide-call ({token}): {detail}"
+    return f"nucleus utils harness decide-call ({token}): {detail}"
 
 
 def _warn(message: str) -> None:

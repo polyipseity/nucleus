@@ -1,10 +1,10 @@
 """The lockfile section registry ``update lockfile`` accepts and dispatches on.
 
-The registry is one literal, as it was in the shell: ``--list-sections`` prints
-it, ``--sections`` validates against it, and the pipeline asks it which sections
-a selection enables. The legacy bare names and the ``cargo`` alias normalize to
-their canonical dotted form before validation, and a section with no updater
-stays manual with a warning instead of being skipped silently.
+The registry is one literal: ``--list-sections`` prints it, ``--sections``
+validates against it, and the pipeline asks it which sections a selection
+enables. The legacy bare names and the ``cargo`` alias normalize to their
+canonical dotted form before validation, and a section with no updater stays
+manual with a warning instead of being skipped silently.
 """
 
 from collections.abc import Mapping
@@ -62,7 +62,7 @@ def normalize(selection: str) -> tuple[str, ...]:
     """Return the canonical section tokens of ``selection``, raising on an unknown one.
 
     Tokens are trimmed, empty tokens are dropped, and the legacy aliases map to
-    their canonical name, exactly as the shell's normalization loop did.
+    their canonical name.
     """
     if not selection:
         return ()
@@ -82,7 +82,7 @@ class UnknownSectionError(ValueError):
     """A ``--sections`` token that names no registered section."""
 
     def __init__(self, token: str) -> None:
-        """Hold the rejected token and render the shell's message."""
+        """Hold the rejected token and render the message naming valid sections."""
         super().__init__(f"unknown section '{token}' (valid: {VALID_SECTIONS_CSV})")
         self.token = token
 
@@ -91,7 +91,7 @@ def section_enabled(selection: tuple[str, ...], name: str) -> bool:
     """Return whether ``selection`` enables ``name``, or every section when it is empty.
 
     A parent token enables its children, and a child token enables its parent,
-    so ``vm-setup`` and ``vm-setup.nixos-iso`` select each other, as in the shell.
+    so ``vm-setup`` and ``vm-setup.nixos-iso`` select each other.
     """
     if not selection:
         return True
@@ -105,7 +105,7 @@ def suggestions_enabled(selection: tuple[str, ...], name: str) -> bool:
     """Return whether ``selection`` enables the suggestion section ``name``.
 
     Only tokens inside the ``suggestions`` subtree take part; an empty
-    selection enables every suggestion, as the shell's helper did.
+    selection enables every suggestion.
     """
     if not selection:
         return True

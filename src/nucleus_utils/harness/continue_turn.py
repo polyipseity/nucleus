@@ -50,7 +50,7 @@ _sandbox_reporter: Callable[[str], object] | None = None
 
 def wire(*, notify: Callable[..., int], sandbox: Callable[[str], object]) -> None:
     """Connect the two sibling calls this hook makes."""
-    global _notifier, _sandbox_reporter  # noqa: PLW0603 # WHY: the router wires these after import.
+    global _notifier, _sandbox_reporter  # WHY: the router wires these after import.
     _notifier = notify
     _sandbox_reporter = sandbox
 
@@ -60,7 +60,7 @@ def run(argv: tuple[str, ...], payload: str) -> int:
     started = harness_audit.now_ms()
     harness = argv[0] if argv else ""
     if not harness:
-        sys.stderr.write("usage: nucleus-utils harness continue-turn <harness>\n")
+        sys.stderr.write("usage: nucleus utils harness continue-turn <harness>\n")
         return 0
 
     config = _config()
@@ -136,7 +136,7 @@ def _config() -> Mapping[str, JSON] | None:
     the empty document and exit 0.
     """
     path = _home() / ".local" / "state" / "nucleus" / "config.json"
-    user: Mapping[str, JSON] = {}
+    user: Mapping[str, JSON] = dict[str, JSON]()
     try:
         raw = path.read_text(encoding="utf-8")
     except FileNotFoundError:
@@ -251,7 +251,10 @@ def _discard(path: Path) -> bool:
 
 def _audit(kind: str, decision: str, text: str, started: int) -> None:
     """Record one drive-side event, warning rather than failing when it cannot."""
-    from nucleus_svc import context  # noqa: PLC0415 # WHY: optional at import time.
+    from nucleus_svc import (  # noqa: PLC0415 # WHY: optional at import time.
+        console,
+        context,
+    )
 
     try:
         harness_audit.record(
@@ -261,7 +264,7 @@ def _audit(kind: str, decision: str, text: str, started: int) -> None:
             latency_ms=harness_audit.now_ms() - started,
             text=harness_audit.summary(text),
         )
-    except (OSError, ValueError) as cause:
+    except (OSError, ValueError, console.SvcError) as cause:
         _warn(f"could not write the harness audit log ({cause})")
 
 

@@ -1,4 +1,30 @@
+# shellcheck shell=bash
 # Direnv base configuration (cross-platform).
-# Host-specific overrides go in ~/.config/direnv/lib/*.sh — they are auto-sourced
-# before this file by direnv's lib loading mechanism.
-# See: src/users/default/direnv/lib/apple-sdk-override.sh (POSIX only)
+#
+# apple-sdk's setup-hook exports DEVELOPER_DIR, SDKROOT, and
+# NIX_APPLE_SDK_VERSION into the set direnv manages and strips on leave,
+# breaking xcrun. Filtering them out of nix print-dev-env keeps them out of
+# that set.
+#
+# direnv loads lib/*.sh before direnvrc, so this _nix hook replaces the one
+# nix-direnv defines when it is present. Without nix-direnv there is no _nix to
+# wrap, and this file defines nothing.
+if declare -F _nix >/dev/null; then
+  _nix() {
+    local _arg _has_print_dev_env=0
+    for _arg in "$@"; do
+      if [[ "$_arg" == "print-dev-env" ]]; then
+        _has_print_dev_env=1
+        break
+      fi
+    done
+    if [[ $_has_print_dev_env -eq 1 ]]; then
+      # shellcheck disable=SC2154 # reason: _nix_direnv_nix is set at runtime by nix-direnv's _nix_direnv_preflight() in ~/.config/direnv/lib/hm-nix-direnv.sh: user-specific path unreachable by # shellcheck source=
+      "${_nix_direnv_nix}" --no-warn-dirty --extra-experimental-features "nix-command flakes" "$@" |
+        nucleus utils shell filter-nix-dev-env
+    else
+      # shellcheck disable=SC2154 # reason: _nix_direnv_nix is set at runtime by nix-direnv's _nix_direnv_preflight() in ~/.config/direnv/lib/hm-nix-direnv.sh: user-specific path unreachable by # shellcheck source=
+      "${_nix_direnv_nix}" --no-warn-dirty --extra-experimental-features "nix-command flakes" "$@"
+    fi
+  }
+fi

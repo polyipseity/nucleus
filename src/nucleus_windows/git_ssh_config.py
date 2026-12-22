@@ -1,9 +1,9 @@
 """Per-user Git and SSH config: links, identity keys, and the managed SSH block.
 
-``Sync-GitAndSshConfig.ps1`` symlinked each managed profile's ``.gitconfig`` and
-``.git/config/ignore`` into the repo, wrote the identity keys to the file that
-``[include]`` names (never to the symlinked config, which is read-only source), and
-spliced one managed ``Host github.com`` block into ``~/.ssh/config``.
+The step symlinks each managed profile's ``.gitconfig`` and ``.git/config/ignore``
+into the repo, writes the identity keys to the file that ``[include]`` names (never
+to the symlinked config, which is read-only source), and splices one managed
+``Host github.com`` block into ``~/.ssh/config``.
 
 That splice is the part with real reasoning, so it is pure here: a section runs
 from its ``Host`` line to the next ``Host`` directive, and blank lines belong to
@@ -135,7 +135,8 @@ def converge_ssh_block(
             head.append("")
         tail = _without_leading_blanks(lines[end:])
         # The tail keeps exactly one blank separator, matching the head.
-        return (*head, *block, *([""] if tail else []), *tail)
+        separator: tuple[str, ...] = ("",) if tail else ()
+        return (*head, *block, *separator, *tail)
     if start < 0:
         return tuple(lines)
     joined = (*lines[:start], *lines[end:])
@@ -348,7 +349,7 @@ def system_link(
         GitSshError: When the managed source is missing, since a silent skip would
             leave the system scope unmanaged.
     """
-    source = repo_root / "src" / "modules" / "configs" / "git" / f"{host}.gitconfig"
+    source = repo_root / "src" / "nucleus" / "config" / "git" / f"{host}.gitconfig"
     if not source.is_file():
         raise GitSshError(f"{host}.gitconfig source not found at {source}")
     target = git_executable.parent.parent / "etc" / "gitconfig"
@@ -449,9 +450,11 @@ def enable_agent() -> None:
             process.executable("powershell"),
             "-NoProfile",
             "-Command",
-            "$s = Get-Service -Name 'ssh-agent' -ErrorAction SilentlyContinue; "
-            "if ($s) { Set-Service -Name 'ssh-agent' -StartupType Automatic; "
-            "if ($s.Status -ne 'Running') { Start-Service -Name 'ssh-agent' } }",
+            (
+                "$s = Get-Service -Name 'ssh-agent' -ErrorAction SilentlyContinue; "
+                "if ($s) { Set-Service -Name 'ssh-agent' -StartupType Automatic; "
+                "if ($s.Status -ne 'Running') { Start-Service -Name 'ssh-agent' } }"
+            ),
         ),
         check=False,
     )

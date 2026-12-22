@@ -24,18 +24,18 @@ _SECTION = "nix-index-database"
 """The platforms a pinned database exists for, as ``<machine>-<system>``."""
 _PINNED = frozenset({"aarch64-darwin", "x86_64-linux"})
 
-"""The mode the database file carries, as ``install -m 644`` set it."""
+"""The mode the installed database file carries."""
 _FILE_MODE = 0o644
 
 
 def run(argv: Sequence[str]) -> int:
     """Download the pinned database when the local copy's hash differs.
 
-    Positional contract, unchanged from the shell: ``<model-dir> <sha256sum> <jq>
-    <lockfile>``, each of which the environment may supply instead as
-    ``NIX_INDEX_MODEL_DIR``, ``NIX_INDEX_SHA256SUM``, ``NIX_INDEX_JQ``, or
-    ``NIX_INDEX_LOCKFILE``. ``jq`` stays in the list because the systemd unit and
-    the activation pass it positionally; the lockfile is read here instead.
+    Positional contract: ``<model-dir> <sha256sum> <jq> <lockfile>``, each of
+    which the environment may supply instead as ``NIX_INDEX_MODEL_DIR``,
+    ``NIX_INDEX_SHA256SUM``, ``NIX_INDEX_JQ``, or ``NIX_INDEX_LOCKFILE``. ``jq``
+    stays in the list because the systemd unit and the activation pass it
+    positionally; the lockfile is read here.
 
     WHY the hash check before the install: a partial or substituted download must
     never land as the local database, so the file is verified while it is still a

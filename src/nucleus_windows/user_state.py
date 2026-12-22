@@ -143,7 +143,7 @@ def converge_menu_bar(
     changed: list[str] = []
     for app in apps.entries:
         wanted = app.visible if enabled else None
-        write = app.icon_show if wanted else app.icon_hide
+        write = app.icon_show if bool(wanted) else app.icon_hide
         if write is None:
             continue
         _write_registry(write, run)
@@ -264,7 +264,7 @@ def _remove_shortcut(
 ) -> None:
     """Remove an app-shipped Startup shortcut, so only this mechanism remains."""
     profile = environ.get("APPDATA")
-    if not profile:
+    if not bool(profile):
         raise RegistryError("APPDATA is unset, so the Startup folder is unknown")
     shortcut = Path(profile).joinpath(*_STARTUP) / f"{name}.lnk"
     if not shortcut.exists():

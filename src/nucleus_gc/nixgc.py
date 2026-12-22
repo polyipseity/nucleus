@@ -17,6 +17,7 @@ from typing import TextIO
 
 from nucleus.core import fs, process
 from nucleus.core.platform_ import Host, current_host
+from nucleus.core.stream import forward_text
 from nucleus_gc import console, context, runner
 
 """Public API of this module."""
@@ -46,7 +47,7 @@ _SIGTERM = 15
 """The forced signal number, which ends everything the deadline caught."""
 _SIGKILL = 9
 
-"""The command label the retired ``duperemove-store.sh`` derived from its filename."""
+"""The command label for the duperemove step."""
 _DUPEREMOVE_LABEL = "duperemove-store"
 
 """The hash database a repeated duperemove run extends instead of rebuilding."""
@@ -113,8 +114,8 @@ def expire_generations(
 ) -> int:
     """Delete generations older than ``age`` and beyond the newest ``keep``.
 
-    The intersection is two ``nix-env`` calls, as the shell made them. A missing
-    profile or a missing ``nix-env`` is a skip with a line, never an error.
+    The intersection is two ``nix-env`` calls. A missing profile or a missing
+    ``nix-env`` is a skip with a line, never an error.
     """
     if not profile.exists():
         console.say(f"profile '{profile}' not found; skipping generation expiry")
@@ -149,17 +150,16 @@ def duperemove(*, dry_run: bool) -> int:
     failure. A btrfs store without an executable duperemove is the one real
     error, because there the weekly pass is expected to deduplicate.
 
-    WHY the filesystem comes from ``findmnt``: the shell probe read the mount
-    table the running host provides, and this process inherits the scheduler's
-    PATH, so no second copy of the mountinfo grammar lives here. A probe that
-    cannot run reads as undeterminable and skips, exactly as the shell's
-    ``|| exit 0`` did.
+    WHY the filesystem comes from ``findmnt``: it reads the mount table the
+    running host provides, and this process inherits the scheduler's PATH, so no
+    second copy of the mountinfo grammar lives here. A probe that cannot run
+    reads as undeterminable and skips.
 
     WHY the hashfile: duperemove is incremental only through it, so a weekly run
     that reused nothing would rescan the whole store.
 
-    The shell derived its label from its own filename and honoured a caller's
-    ``NUCLEUS_OUTPUT_LABEL``; the label is named here, so neither exists.
+    The label is fixed here rather than derived from a filename or a caller's
+    ``NUCLEUS_OUTPUT_LABEL``.
 
     Returns the child's status, so a failed pass fails the GC step.
     """
@@ -214,8 +214,7 @@ def _pump(stream: TextIO | None, waiting: _Waiting) -> None:
     if stream is None:
         return
     for line in stream:
-        sys.stdout.write(line)
-        sys.stdout.flush()
+        forward_text(sys.stdout, line)
         if _LOCK_MARKER in line:
             waiting.lock = True
         elif _ROOTS_MARKER in line:

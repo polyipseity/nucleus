@@ -1,8 +1,7 @@
 """``endpoint``: the declared network endpoints of one registry service.
 
-This mirrors ``do_endpoint`` in ``scripts/svc.sh``. The subcommand reads the
-registry directly rather than the host-filtered view, because endpoint
-documentation is useful for a service this host omits.
+The subcommand reads the registry directly rather than the host-filtered view,
+because endpoint documentation is useful for a service this host omits.
 """
 
 import json
@@ -54,5 +53,5 @@ def run(document: Mapping[str, jsonio.JSON], names: Sequence[str]) -> int:
 
 
 def _pretty(value: jsonio.JSON) -> None:
-    """Print ``value`` with jq's two-space indentation."""
+    """Print ``value`` as two-space indented JSON."""
     print(json.dumps(value, indent=2, ensure_ascii=False))

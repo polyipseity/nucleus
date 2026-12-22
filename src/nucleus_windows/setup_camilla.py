@@ -1,13 +1,12 @@
 """CamillaDSP and camillagui-backend provisioning from their prebuilt releases.
 
-Two PowerShell functions become one module: ``Invoke-CamillaDSPSetup`` installs
-or updates ``camilladsp.exe`` and ``Invoke-CamillaGUISetup`` unpacks the
-``camillagui_backend`` bundle, both below ``%USERPROFILE%\\.local\\bin``.
+``install_dsp`` installs or updates ``camilladsp.exe`` and ``install_gui``
+unpacks the ``camillagui_backend`` bundle, both below
+``%USERPROFILE%\\.local\\bin``.
 
 A direct release download is the only source, because WinGet, Scoop, and
 cargo-binstall carry neither package. The version comes from
-``src/lockfiles/lockfile.json``. The accepted input, the console lines, and the
-failure texts are the originals': a failed download or extraction reports on
+``src/lockfiles/lockfile.json``. A failed download or extraction reports on
 stderr and returns, since the service sync that follows names the missing binary
 again.
 """
@@ -41,10 +40,10 @@ _DSP_PIN = "camilladsp"
 """The lockfile key naming the camillagui-backend pin."""
 _GUI_PIN = "camillagui-backend"
 
-"""The version used while the lockfile pins neither, as the original defaulted."""
+"""The version used while the lockfile pins neither."""
 _DSP_FALLBACK_VERSION = "4.1.3"
 
-"""The version used while the lockfile pins neither, as the original defaulted."""
+"""The version used while the lockfile pins neither."""
 _GUI_FALLBACK_VERSION = "4.1.0"
 
 """The consolidated lockfile, relative to the repository root."""
@@ -92,10 +91,9 @@ _GUI_MEMBER = "camillagui_backend"
 """The repository config the CamillaDSP symlink points at, below the repository root."""
 _DSP_CONFIG_SOURCE = (
     "src",
-    "modules",
+    "nucleus_svc",
     "configs",
     "camilladsp",
-    "configs",
     "Windows",
     "config.yml",
 )
@@ -104,7 +102,7 @@ _DSP_CONFIG_SOURCE = (
 # check-suppress:config-method: method 1 (writable symlink)
 _GUI_CONFIG_SOURCE = (
     "src",
-    "modules",
+    "nucleus_svc",
     "configs",
     "camillagui-backend",
     "config-Windows.yml",
@@ -124,8 +122,7 @@ def install_dsp(*, repo_root: Path) -> None:
     file.
 
     A failed download, a missing archive member, and a missing extraction each
-    report on stderr and return, as the original's non-terminating
-    ``Write-NucleusError`` did.
+    report on stderr and return.
     """
     profile = Path.home()
     install_dir = profile / ".local" / "bin"
@@ -182,13 +179,12 @@ def install_gui(*, repo_root: Path) -> None:
     """Install or update the camillagui-backend prebuilt bundle for Windows.
 
     An installed bundle is reported and left alone without consulting its
-    version, exactly as the original's existence check did. The bundle unpacks
+    version. The bundle unpacks
     into ``~/.local/bin/camillagui_backend`` and the config at
     ``~/.config/camillagui-backend/config.yml`` links back to the repository
     file.
 
-    A failed download and a missing extraction each report on stderr and return,
-    as the original's non-terminating ``Write-NucleusError`` did.
+    A failed download and a missing extraction each report on stderr and return.
     """
     profile = Path.home()
     install_dir = profile / ".local" / "bin" / _GUI_MEMBER
@@ -239,8 +235,7 @@ def _pinned_version(repo_root: Path, name: str, fallback: str) -> str:
     """Return the version ``lockfile.json`` pins for ``name``, without its ``v``.
 
     A lockfile that is absent, or whose entry is not a string, answers
-    ``fallback``, as the original's type test did. Malformed JSON raises, which is
-    what ``ConvertFrom-Json`` did under the caller's error preference.
+    ``fallback``. Malformed JSON raises.
     """
     lockfile_path = repo_root / _LOCKFILE
     pin: object = None
@@ -255,8 +250,7 @@ def _reported_version(binary_path: Path) -> str | None:
     """Return the version ``binary_path`` reports, or ``None`` when it reports none.
 
     A non-zero exit, unparseable output, and an ``OSError`` at spawn all mean the
-    binary is not usable at the pin, which is what the original's caught failure
-    and its ``$LASTEXITCODE`` test concluded: reinstall.
+    binary is not usable at the pin: reinstall.
     """
     if not binary_path.is_file():
         return None
@@ -267,20 +261,19 @@ def _reported_version(binary_path: Path) -> str | None:
     if not completed.ok:
         return None
     matched = _VERSION_PATTERN.search(completed.stdout)
-    return matched.group(1) if matched else None
+    return cast("str", matched.group(1)) if matched else None
 
 
 def _download(url: str, archive: Path) -> None:
     """Save the release archive at ``url`` to ``archive``, leaving a failure absent.
 
-    A failed request writes nothing and reports nothing, because the caller's
-    file check is the original's ``-ErrorAction SilentlyContinue`` plus
-    ``Test-Path`` guard.
+    A failed request writes nothing and reports nothing; the caller's file check
+    reports the missing download.
     """
     # WHY: fetching the release asset is the only network side effect of this
     # module, so it stays behind this one function.
     try:
-        with urllib.request.urlopen(url) as response:  # noqa: S310 - fixed https release URL
+        with urllib.request.urlopen(url) as response:
             payload = response.read()
     except OSError:
         return
@@ -293,8 +286,8 @@ def _extract_file(archive: Path, member_name: str, target: Path) -> bool:
     ``True`` means the archive carried it.
     """
     # WHY: this writes a Windows executable below %USERPROFILE%\.local\bin, a
-    # tree only a Windows host has; the caller keeps the original's separate
-    # report for an archive that does not carry the member.
+    # tree only a Windows host has; the caller reports separately when the
+    # archive does not carry the member.
     with zipfile.ZipFile(archive) as bundle:
         for entry in bundle.infolist():
             if entry.filename.endswith("/"):
@@ -340,14 +333,14 @@ def _link_config(source: Path, target: Path) -> None:
     # enables, so the link stays behind this one function.
     target.parent.mkdir(parents=True, exist_ok=True)
     if target.exists() or target.is_symlink():
-        # WHY no directory case: the original's bare ``Remove-Item -Force`` refused
-        # a non-empty directory, so a stray directory there stays a hard error.
+        # WHY no directory case: unlinking refuses a non-empty directory, so a
+        # stray directory there stays a hard error.
         target.unlink()
     target.symlink_to(source)
 
 
 def _temporary_directory() -> Path:
-    """Return the directory the scratch tree is created below, as ``$env:TEMP`` was."""
+    """Return the directory the scratch tree is created below."""
     return Path(tempfile.gettempdir())
 
 

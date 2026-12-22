@@ -61,7 +61,6 @@
     "pi-web-access": "0.48.0"
   },
   "psgallery": {
-    "Pester": "6.2.0",
     "powershell-yaml": "0.4.12",
     "PSScriptAnalyzer": "1.25.0"
   },
@@ -377,6 +376,7 @@
     "koalaman.shellcheck": "0.11.0",
     "LLVM.LLVM": "23.1.5",
     "Meltytech.Shotcut": "26.9.27",
+    "Microsoft.DSC": "3.3.0",
     "Microsoft.DotNet.Runtime.6": "6.0.36",
     "Microsoft.PowerShell": "7.6.9.0",
     "Microsoft.PowerToys": "0.102.3101",

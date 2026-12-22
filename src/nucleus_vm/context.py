@@ -1,18 +1,16 @@
 """Where ``nucleus vm`` finds its checkout, its host, its VM tree, and its guests.
 
-The resolvers cover ``derive_repo_root``, the host name,
-``vm_prepare_vm_command``'s accelerator default, and ``vm_init``'s directory
-defaults. The values live in one frozen record so a subcommand never reads a
-half-initialized global.
+The resolvers cover the checkout root, the host name, the accelerator default,
+and the VM directory defaults. The values live in one frozen record so a
+subcommand never reads a half-initialized global.
 """
 
-import os
 import platform
 import sys
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from nucleus.core import repo
+from nucleus.core import platform_, repo
 from nucleus_vm import console, credentials, manifest
 from nucleus_vm.credentials import Credentials
 from nucleus_vm.manifest import Vm
@@ -21,14 +19,17 @@ from nucleus_vm.options import Options
 """Public API of this module."""
 __all__ = ("Context", "build", "prepare", "prepare_strict")
 
-"""The environment variable that overrides the recorded host name."""
-_HOST_ENV = "NUCLEUS_HOST"
-
-"""The registry host key each platform reports."""
-_HOSTS = {"darwin": "MacBook", "linux": "NixOS"}
-
-"""The MAC address prefix and port range the identity helpers reserve."""
+"""The VM directory guide file name."""
 _README = "README.md"
+
+"""The package directory holding the VM code, manifest, templates, and sources."""
+_PACKAGE = Path("src") / "nucleus_vm"
+
+"""The canonical VM manifest path inside the package."""
+_MANIFEST = _PACKAGE / "manifests" / "VMs.json"
+
+"""The VM template directory inside the package."""
+_TEMPLATES = _PACKAGE / "templates"
 
 
 @dataclass(frozen=True, slots=True)
@@ -85,7 +86,7 @@ def build(options: Options) -> Context:
         if options.vm_dir_override
         else home / "virtual machines"
     )
-    manifest_path = repo_root / "src" / "modules" / "vms" / "VMs.json"
+    manifest_path = repo_root / _MANIFEST
     vms = manifest.read(manifest_path)
     return Context(
         repo_root=repo_root,
@@ -94,15 +95,15 @@ def build(options: Options) -> Context:
         vm_dir=vm_dir,
         src_dir=vm_dir / "src",
         manifest=manifest_path,
-        vms_dir=repo_root / "src" / "vms",
-        templates_dir=repo_root / "src" / "vms" / "templates",
+        vms_dir=repo_root / _PACKAGE,
+        templates_dir=repo_root / _TEMPLATES,
         accelerator=options.accelerator or _default_accelerator(),
         vms=vms,
     )
 
 
 def prepare(options: Options, *, dry_run: bool) -> Context:
-    """Return the provisioning context the shell's ``vm_prepare_vm_command`` built.
+    """Return the provisioning context, with credentials and the VM tree ensured.
 
     Credentials degrade to none with a notice, because a missing secret file
     must not block provisioning of VMs that need no guest access. The VM tree,
@@ -134,7 +135,7 @@ def _credentials(context: Context) -> Credentials | None:
             "guest credential resolution failed; proceeding without drift detection"
         )
         return None
-    if not resolved.ssh_public_key:
+    if not bool(resolved.ssh_public_key):
         console.warn("no SSH public key found; NixOS guest will use password auth only")
     return resolved
 
@@ -163,7 +164,7 @@ def _write_readme(context: Context, *, dry_run: bool) -> None:
     console.warn(f"README template not found at {template}; writing minimal guide")
     context.readme.write_text(
         "# virtual machines\n\n"
-        "This directory stores VM artifacts managed by `nucleus-vm`.\n",
+        "This directory stores VM artifacts managed by `nucleus vm`.\n",
         encoding="utf-8",
     )
 
@@ -182,15 +183,12 @@ def _repo_root(override: str) -> Path:
 
 
 def _host() -> str:
-    """Return the provisioning host, honouring ``NUCLEUS_HOST``."""
-    override = os.environ.get(_HOST_ENV)
-    if override:
-        return override
-    return _HOSTS.get(sys.platform, "Unknown")
+    """Return the provisioning host, preferring ``NUCLEUS_HOST``."""
+    return platform_.host_name()
 
 
 def _default_accelerator() -> str:
-    """Return the accelerator the shell picked when the flag was absent."""
+    """Return the default accelerator when the flag is absent."""
     if sys.platform == "darwin":
         return "tcg" if platform.machine() == "arm64" else "hvf"
     if sys.platform == "linux":
@@ -199,7 +197,7 @@ def _default_accelerator() -> str:
 
 
 def _expand_home(value: str) -> Path:
-    """Return ``value`` with a leading ``~/`` expanded, as the shell's users expect."""
+    """Return ``value`` with a leading ``~/`` expanded."""
     if value == "~":
         return Path.home()
     if value.startswith("~/"):

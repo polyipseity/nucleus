@@ -18,8 +18,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from nucleus.core import jsonio
-from nucleus_apply import console
+from nucleus.core import jsonio, platform_
+from nucleus_integrations import console
 from nucleus_svc import context
 
 """Public API of this module."""
@@ -70,13 +70,8 @@ class State:
 
 
 def _host() -> str:
-    """Return the host name the registry is keyed by."""
-    override = os.environ.get("NUCLEUS_HOST")
-    if override:
-        return override
-    return {"darwin": "MacBook", "linux": "NixOS", "win32": "Windows"}.get(
-        sys.platform, ""
-    )
+    """Return the canonical host name, preferring ``NUCLEUS_HOST``."""
+    return platform_.host_name()
 
 
 def _text(node: Mapping[str, jsonio.JSON], key: str, default: str = "") -> str:
@@ -132,7 +127,7 @@ def _entries(
 
 def load(root: Path) -> list[dict[str, jsonio.JSON]]:
     """Read the registry and return the icon entries declared for this host."""
-    source = root / "src/modules/apps.json"
+    source = root / "src/nucleus_integrations/apps.json"
     document = _object(jsonio.read(source))
     if document is None:
         raise RegistryError(f"{source}: expected a JSON object")
@@ -153,7 +148,10 @@ def _console_user() -> tuple[str, int] | None:
     except OSError:
         return None
     completed = subprocess.run(
-        ("/usr/bin/stat", "-f%Su", "/dev/console"), capture_output=True, text=True
+        ("/usr/bin/stat", "-f%Su", "/dev/console"),
+        capture_output=True,
+        text=True,
+        check=False,
     )
     name = completed.stdout.strip()
     if not name or name == "root":
@@ -176,7 +174,11 @@ def _asuser(argv: Sequence[str], *, root_user: bool = False) -> str | None:
     if root_user:
         prefix += ["/usr/bin/sudo", "-H", "-u", name]
     completed = subprocess.run(
-        (*prefix, *argv), capture_output=True, text=True, stdin=subprocess.DEVNULL
+        (*prefix, *argv),
+        capture_output=True,
+        text=True,
+        stdin=subprocess.DEVNULL,
+        check=False,
     )
     if completed.returncode != 0:
         return None
@@ -211,7 +213,7 @@ def _write_defaults(
     """Write one ``defaults`` value, failing when the write does not happen."""
     argv = ("/usr/bin/defaults", "write", domain, key, flag, value)
     if not root_user:
-        completed = subprocess.run(argv, capture_output=True, text=True)
+        completed = subprocess.run(argv, capture_output=True, text=True, check=False)
         if completed.returncode != 0:
             raise RegistryError(
                 f"could not write {domain} {key}: {completed.stderr.strip()}"
@@ -239,6 +241,7 @@ def _write_defaults(
         capture_output=True,
         text=True,
         stdin=subprocess.DEVNULL,
+        check=False,
     )
     if completed.returncode != 0:
         raise RegistryError(
@@ -254,7 +257,9 @@ def _restart_daemon(bundle_id: str) -> None:
     """
     if not bundle_id:
         return
-    found = subprocess.run(("/usr/bin/pgrep", "-f", bundle_id), capture_output=True)
+    found = subprocess.run(
+        ("/usr/bin/pgrep", "-f", bundle_id), capture_output=True, check=False
+    )
     if found.returncode != 0:
         return
     subprocess.run(

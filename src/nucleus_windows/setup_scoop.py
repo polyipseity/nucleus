@@ -1,8 +1,8 @@
 """The declarative Scoop package set, converged on Windows.
 
-``Invoke-ScoopSetup`` becomes ``setup_scoop`` here: register the ``extras``,
-``main``, and ``fonts`` buckets, stage the repository's custom manifests as the
-``nucleus`` bucket, then reconcile ``%USERPROFILE%\\scoop\\apps`` against the
+``setup_scoop`` registers the ``extras``,
+``main``, and ``fonts`` buckets, stages the repository's custom manifests as the
+``nucleus`` bucket, then reconciles ``%USERPROFILE%\\scoop\\apps`` against the
 declared list, removing what is not declared and installing what is missing or
 off its lockfile pin. Every managed package is held at its locked version last.
 
@@ -11,11 +11,10 @@ process and its ``PATH`` additions never reach this session; the shims directory
 is appended here so the ``scoop`` calls resolve. Only packages absent from
 WinGet are declared here, following the repository preference hierarchy.
 
-A failed step reports on stderr and returns, as the original's non-terminating
-``Write-NucleusError`` did, leaving the steps behind it unrun. Two quirks are
-kept because the declared data relies on them: a package the lockfile does not
-pin is never reinstalled, and an installed package whose version ``scoop list``
-does not report counts as off its pin.
+A failed step reports on stderr and returns, leaving the steps behind it unrun.
+The declared data relies on two behaviors: a package the
+lockfile does not pin is never reinstalled, and an installed package whose
+version ``scoop list`` does not report counts as off its pin.
 """
 
 import os
@@ -27,10 +26,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import jsonio, output, process
+from nucleus.core import jsonio, output, platform_registry, process
 from nucleus.core.jsonio import JSON
 from nucleus.core.output import Level
-from nucleus_windows import managed_paths, platform_registry, scoop_shim
+from nucleus_windows import managed_paths, scoop_shim
 
 """Public API of this module."""
 __all__ = ("setup_scoop",)
@@ -38,7 +37,7 @@ __all__ = ("setup_scoop",)
 """The command label every convergence line carries."""
 _COMMAND = "scoop"
 
-"""The command label the guard lines carry, as the original spelled it."""
+"""The command label the guard lines carry."""
 _PROBE_COMMAND = "Invoke-ScoopSetup"
 
 """The consolidated lockfile, relative to the repository root."""
@@ -48,13 +47,13 @@ _LOCKFILE = Path("src") / "lockfiles" / "lockfile.json"
 _LOCKFILE_KEY = "scoop"
 
 """The desired package registry, relative to the repository root."""
-_DESIRED_REGISTRY = Path("src") / "modules" / "packages" / "desired.json"
+_DESIRED_REGISTRY = Path("src") / "nucleus_packages" / "desired.json"
 
 """The desired registry key holding the package entries."""
 _DESIRED_KEY = "scoop"
 
 """The repository's custom bucket manifests, relative to the repository root."""
-_MANIFESTS = Path("src") / "modules" / "scoop-manifests"
+_MANIFESTS = Path("src") / "nucleus_packages" / "scoop-manifests"
 
 """The program name ``scoop``, whose shim the guard probes."""
 _SCOOP = "scoop"
@@ -71,7 +70,7 @@ _BUCKETS_DIR = "buckets"
 """The custom bucket name the repository manifests are staged as."""
 _NUCLEUS_BUCKET = "nucleus"
 
-"""The buckets registered without a URL, in the order the original added them."""
+"""The buckets registered without a URL, in registration order."""
 _BASE_BUCKETS = ("extras", "main")
 
 """The bucket hosting the declared fonts, outside Scoop's known bucket list."""
@@ -103,13 +102,13 @@ def setup_scoop(*, repo_root: Path | None = None) -> None:
     """Converge the declared Scoop package set declaratively.
 
     ``repo_root`` locates ``src/lockfiles/lockfile.json``,
-    ``src/modules/packages/desired.json``, and ``src/modules/scoop-manifests``; a
+    ``src/nucleus_packages/desired.json``, and ``src/nucleus_packages/scoop-manifests``; a
     blank one resolves the checkout this module ships in. The host key selects
     the desired list, so a registry without a list for this host stops before
     anything is installed.
 
     A missing registry, a missing ``scoop`` shim, and a failed child each report
-    on stderr and return, as the original's non-terminating error did.
+    on stderr and return.
     """
     root = _repository_root(repo_root)
     pins = _scoop_pins(root)
@@ -200,10 +199,8 @@ def setup_scoop(*, repo_root: Path | None = None) -> None:
 def _repository_root(repo_root: Path | None) -> Path:
     """Return the absolute repository root ``repo_root`` names, or the checkout's own.
 
-    The original resolved ``$PSScriptRoot\\..\\..\\..\\..\\..``, five directories
-    above ``src/platforms/Windows/modules/setup``; the same directory is two above
-    ``src/nucleus_windows`` here. ``Resolve-Path`` normalized the result without
-    following a symlink, which ``abspath`` reproduces.
+    The checkout root sits two directories above ``src/nucleus_windows``.
+    ``abspath`` normalizes ``repo_root`` without following a symlink.
     """
     if repo_root is not None:
         return Path(os.path.abspath(repo_root))
@@ -213,9 +210,8 @@ def _repository_root(repo_root: Path | None) -> Path:
 def _scoop_pins(repo_root: Path) -> dict[str, JSON]:
     """Return the package pins under ``scoop`` in the repository lockfile.
 
-    An absent lockfile answers no pins, as the original's ``Test-Path`` guard
-    did, and so does a lockfile without the section. A malformed lockfile raises,
-    which is what ``ConvertFrom-Json`` did under the caller's error preference.
+    An absent lockfile answers no pins, and so does a lockfile without the
+    section. A malformed lockfile raises.
     """
     lockfile_path = repo_root / _LOCKFILE
     if not lockfile_path.is_file():
@@ -231,8 +227,7 @@ def _host_desired(document: JSON, host: str) -> JSON:
     """Return the declared package entries for ``host``, or ``None`` when there are none.
 
     A registry that is not an object, one without the ``scoop`` section, and one
-    whose section omits ``host`` all answer ``None``: the original chained two
-    member lookups whose ``$null`` result it then tested.
+    whose section omits ``host`` all answer ``None``.
     """
     registry = _object(document)
     if registry is None:
@@ -267,7 +262,7 @@ def _provision_user_scoop(shims: Path, manifests_source: Path) -> str | None:
 
     Returns the convergence line for the staged manifests, or ``None`` when the
     repository carries none; the caller emits it after the buckets are
-    registered, where the original wrote it.
+    registered.
 
     WHY one function: these are this module's only Windows-only side effects.
     ``PATH`` gains the shims directory so every ``scoop`` child resolves, and the
@@ -293,8 +288,7 @@ def _provision_user_scoop(shims: Path, manifests_source: Path) -> str | None:
 def _manifest_files(source: Path) -> tuple[Path, ...]:
     """Return the repository bucket manifests in ``source``, sorted by name.
 
-    An absent manifest directory answers nothing, which is the original's
-    ``Test-Path`` guard around the whole copy step.
+    An absent manifest directory answers nothing.
     """
     if not source.is_dir():
         return ()
@@ -306,8 +300,7 @@ def _add_bucket(bucket: str, url: str | None = None) -> bool:
 
     ``scoop bucket list`` exits non-zero while nothing is registered, so its
     status is ignored and the listing itself is the check. WHY the positive
-    match: on an array, PowerShell's ``-notmatch`` returns the lines that do not
-    match, which is true for almost any output.
+    match: a negative test against a listing would pass on almost any output.
     """
     if re.search(rf"(?im)^{re.escape(bucket)}\b", _bucket_listing()):
         return True
@@ -349,8 +342,8 @@ def _installed_apps(shims: Path) -> tuple[str, ...]:
 def _installed_versions() -> dict[str, str]:
     """Return the version ``scoop list`` reports for each app, keyed casefolded.
 
-    WHY casefolded keys: the original kept them in a hashtable, whose keys ignore
-    case, so a differently cased repeat of a name overwrote the version before it.
+    WHY casefolded keys: Windows names compare case-insensitively, so a
+    differently cased repeat of a name overwrites the version before it.
     """
     completed = process.run((_SCOOP, "list"), check=False)
     versions: dict[str, str] = {}
@@ -380,10 +373,9 @@ def _packages_to_install(
     """Return the declared packages that are missing or off their pin.
 
     A package that is installed and pinned to a version string is reinstalled
-    only when the reported version differs, compared case-insensitively as
-    PowerShell's ``-ne`` did. A package that is installed and unpinned is left
-    alone, and one whose version ``scoop list`` does not report differs from any
-    pin, so both quirks of the original survive.
+    only when the reported version differs, compared case-insensitively. A
+    package that is installed and unpinned is left alone, and one whose version
+    ``scoop list`` does not report differs from any pin.
     """
     reported = {name.casefold() for name in installed}
     installs: list[_Package] = []
@@ -415,9 +407,8 @@ def _pin(pins: Mapping[str, JSON], name: str) -> JSON:
 def _lookup(mapping: Mapping[str, JSON], key: str) -> JSON:
     """Return the value ``mapping`` holds under ``key``, matched case-insensitively.
 
-    WHY: the original read each of these with PowerShell's member lookup and
-    hashtable index, both of which ignore case, so a differently cased spelling
-    finds the same entry.
+    WHY case-insensitive: the lockfile and desired registry keys match
+    case-insensitively, so a differently cased spelling finds the same entry.
     """
     if key in mapping:
         return mapping[key]

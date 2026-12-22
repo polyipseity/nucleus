@@ -1,8 +1,8 @@
 """The post-apply steps: model, replica, VM, and GC refreshes after a rebuild.
 
 Each step is best-effort by design. The system apply already succeeded, so one
-failed refresh warns and is named in the recorded phase instead of failing the
-whole apply, which is what the shell's post-apply step did.
+failed refresh warns and is named in the recorded failure list instead of
+failing the whole apply.
 """
 
 import os
@@ -18,10 +18,17 @@ from nucleus_apply import console, env, jellyfin
 """Public API of this module."""
 __all__ = ("PostApply", "run")
 
+"""The host manual path below the checkout root, keyed by host name."""
+_MANUAL_PATHS = {
+    "MacBook": Path("src/nucleus_macos/host/MANUAL.md"),
+    "NixOS": Path("src/nucleus_nixos/host/MANUAL.md"),
+    "Windows": Path("src/nucleus_windows/host/MANUAL.md"),
+}
+
 
 @dataclass(frozen=True)
 class PostApply:
-    """What the steps did: whether any failed, and which ones by shell phase name."""
+    """What the steps did: whether any failed, and which ones by step name."""
 
     ok: bool
     failed: tuple[str, ...]
@@ -93,30 +100,30 @@ class _Steps:
         """Provision the VMs, or refresh their shared config after a successful rebuild."""
         if setup:
             console.say(
-                "running post-apply VM provisioning (setup)...", label="nucleus-vm"
+                "running post-apply VM provisioning (setup)...", label="nucleus vm"
             )
             if not self._logged(self._command("vm", "setup", "--accept-gsi-license")):
                 console.warn(
                     "nucleus vm setup exited with an error; VM setup incomplete "
                     "(system apply succeeded)",
-                    label="nucleus-vm",
+                    label="nucleus vm",
                 )
                 self.failed.append("vm")
             return
         if not sync:
             console.say(
                 "--no-vm-sync set; skipping post-apply VM config refresh",
-                label="nucleus-vm",
+                label="nucleus vm",
             )
             return
         console.say(
-            "running post-apply VM config refresh (sync)...", label="nucleus-vm"
+            "running post-apply VM config refresh (sync)...", label="nucleus vm"
         )
         if not self._logged(self._command("vm", "sync")):
             console.warn(
                 "nucleus vm sync exited with an error; VM sync incomplete "
                 "(system apply succeeded)",
-                label="nucleus-vm",
+                label="nucleus vm",
             )
             self.failed.append("vm")
 
@@ -133,9 +140,10 @@ class _Steps:
 
     def manual(self, manual_host: str) -> None:
         """Print the target host's manual instructions block after a cross-host apply."""
-        if not manual_host:
+        relative = _MANUAL_PATHS.get(manual_host)
+        if relative is None:
             return
-        manual = self.root / "src" / "hosts" / manual_host / "MANUAL.md"
+        manual = self.root / relative
         if not manual.is_file():
             return
         print()
@@ -173,7 +181,7 @@ def run(
     vm_setup: bool = False,
     manual_host: str = "",
 ) -> PostApply:
-    """Run every post-apply step in the shell's order and record the failures."""
+    """Run every post-apply step in its fixed order and record the failures."""
     steps = _Steps(root)
     steps.jellyfin()
     steps.models(enabled=ai_sync)

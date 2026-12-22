@@ -1,9 +1,9 @@
 """Starting, stopping, restarting, enabling and disabling one resolved instance.
 
-The arms mirror ``svc_action``, ``svc_action_warning``, ``poll_service_*``,
-``wait_cloud_mount_*`` and ``recover_launchctl_service`` in ``scripts/svc.sh``.
-Every ``error`` here reports and returns: the shell called this function from a
-tested condition, so ``set -e`` never ended the run from inside it.
+Each action selects its platform arm, reports the outcome through the console,
+and returns whether it succeeded. Every error path reports and returns a false
+verdict rather than raising, so one failed action never ends a multi-service
+run.
 """
 
 import os
@@ -14,6 +14,7 @@ from nucleus_svc import (
     console,
     context,
     entries,
+    host_services,
     mounts,
     ports,
     supervisor,
@@ -22,7 +23,6 @@ from nucleus_svc import (
 from nucleus_svc import (
     registry as registry_module,
 )
-from nucleus_windows import host_services
 
 """Public API of this module."""
 __all__ = (
@@ -309,7 +309,7 @@ def _ready(name: str, entry: Mapping[str, jsonio.JSON], verb: str) -> bool:
         return True
     console.warn(
         f"{name} — {verb} but not running ({supervisor.diagnostic(entry)}); "
-        f"check 'nucleus-svc logs {name}'"
+        f"check 'nucleus svc logs {name}'"
     )
     return False
 
@@ -345,7 +345,7 @@ def _wait_attached(
         return True
     console.error_line(
         f"{name}: {mount} did not attach within {budget:g}s; "
-        f"check 'nucleus-cloud status' and 'nucleus-svc logs {name}'"
+        f"check 'nucleus cloud status' and 'nucleus svc logs {name}'"
     )
     return False
 

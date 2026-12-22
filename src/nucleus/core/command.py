@@ -1,12 +1,10 @@
 """Running another nucleus command from a checkout in a child interpreter.
 
 A command that delegates to a second nucleus command (``gc`` to ``logs``, the
-post-apply steps to their refreshers) used to exec a live-checkout shell
-forwarder. Those forwarders are gone, so the delegation names this driver
-instead: the same interpreter, the checkout's ``src`` on ``sys.path``, and the
-command module's ``main`` called with the caller's arguments. The child keeps
-the parent's streams, so a delegation still streams and still reports its own
-exit status.
+post-apply steps to their refreshers) names this driver: the same interpreter,
+the checkout's ``src`` on ``sys.path``, and the command module's ``main``
+called with the caller's arguments. The child keeps the parent's streams, so a
+delegation streams and reports its own exit status.
 """
 
 import sys

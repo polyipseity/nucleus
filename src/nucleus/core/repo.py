@@ -38,7 +38,7 @@ _ROOT_ENV = "NUCLEUS_REPO_ROOT"
 """The file, under the SYSTEM root, that records the live checkout."""
 _REPO_ROOT_FILE = "repo-root"
 
-"""How far above a script the checkout may sit: ``src/scripts/<domain>/<file>``."""
+"""How far above a script the checkout may sit: ``src/nucleus_utils/shell/<file>``."""
 _SCRIPT_DEPTHS = (1, 2, 3)
 
 """The root prefix a caller must never deploy or link into."""
@@ -55,9 +55,13 @@ def is_checkout(path: Path) -> bool:
 
 
 def repo_root_file() -> Path:
-    """Return the system repo-root file, honouring the shell runner's override."""
+    """Return the system repo-root file.
+
+    The ``NUCLEUS_REPO_ROOT_SYSTEM_FILE`` override picks a different file when
+    it is set and non-empty.
+    """
     override = os.environ.get(REPO_ROOT_FILE_ENV)
-    if override:
+    if bool(override):
         return Path(override)
     return roots.defaults(current_host()).system / _REPO_ROOT_FILE
 
@@ -70,7 +74,10 @@ def live_root(hint: Path) -> Path:
     make every later resolver reach the snapshot silently. The hint is only
     published when it can be a checkout; the walk then answers.
     """
-    if str(hint) and not str(hint).startswith(_STORE_PREFIX):
+    # WHY as_posix: the store prefix is spelled with forward slashes, and
+    # Windows turns a leading one into a backslash, which would publish a store
+    # snapshot as the repository root on the host that has no Nix store.
+    if str(hint) and not hint.as_posix().startswith(_STORE_PREFIX):
         os.environ[_ROOT_ENV] = str(hint)
     return repository_root()
 
@@ -83,12 +90,14 @@ def repository_root() -> Path:
     rather than replaced.
     """
     override = os.environ.get(_ROOT_ENV)
-    if override:
+    if bool(override):
         return _checkout(Path(override), f"NUCLEUS_REPO_ROOT '{override}'")
     recorded = _recorded_root(repo_root_file())
     if recorded is not None:
         return recorded
-    root = Path(__file__).resolve().parents[2]
+    # WHY parents[3]: this module sits at ``src/nucleus/core/``, so two parents stop
+    # at ``src`` and report a checkout that was never resolved.
+    root = Path(__file__).resolve().parents[3]
     if is_checkout(root):
         return root
     raise RepositoryError(
@@ -102,9 +111,9 @@ def script_repository_root(
 ) -> Path:
     """Return the live checkout the POSIX script at ``script_dir`` belongs to.
 
-    The order is the one the shell's ``derive_repo_root`` used: the caller's
-    ``NUCLEUS_REPO_ROOT``, the system file activation records, up to three
-    parents of ``script_dir``, then ``git rev-parse`` for the working directory.
+    The order is: the caller's ``NUCLEUS_REPO_ROOT``, the system file activation
+    records, up to three parents of ``script_dir``, then ``git rev-parse`` for the
+    working directory.
     ``script_dir`` is optional because an activation body has no script of its
     own to hand in.
 
@@ -113,7 +122,7 @@ def script_repository_root(
     symlinks into a read-only tree. ``warn`` receives the line that says so.
     """
     override = os.environ.get(_ROOT_ENV)
-    if override:
+    if bool(override):
         candidate = Path(override)
         if _in_store(candidate):
             warn(
@@ -157,8 +166,8 @@ def _script_recorded_root(path: Path, *, warn: Callable[[str], None]) -> Path | 
     WHY the system file at all: sudo and su reset the environment, and activation
     materializes ``<SYSTEM root>/repo-root``, so this is the one record every
     process on the host can read. A file that cannot be read, and a value that is
-    neither absolute nor a checkout, count as absent, which is what the shell did
-    before the walk took over.
+    neither absolute nor a checkout, count as absent, leaving the ancestor walk
+    and git to resolve the checkout.
     """
     if not path.is_file():
         return None
@@ -176,7 +185,7 @@ def _script_recorded_root(path: Path, *, warn: Callable[[str], None]) -> Path | 
     if _in_store(candidate):
         warn(
             f"system repo-root file points to Nix store path ({candidate}); "
-            "ignoring it; run nucleus-apply to re-materialize the live path"
+            "ignoring it; run nucleus apply to re-materialize the live path"
         )
         return None
     if not candidate.is_absolute():

@@ -18,7 +18,8 @@ from typing import cast
 
 from nucleus.core import jsonio, output, process
 from nucleus.core.output import Level
-from nucleus_windows import log_management, misc, script_entries, small
+from nucleus_svc import log_management
+from nucleus_windows import misc, script_entries, small
 
 """Public API of this module."""
 __all__ = ("sync_litellm_service", "sync_postgres_service", "sync_redis_service")
@@ -81,13 +82,13 @@ def sync_redis_service(repo_root: Path, program_data: Path, *, enabled: bool) ->
     admin = _secret(
         secrets_dir / "env_redis_password",
         "Redis default user password secret not found at "
-        f"{secrets_dir / 'env_redis_password'}; ensure nucleus-apply has materialised "
+        f"{secrets_dir / 'env_redis_password'}; ensure nucleus apply has materialised "
         "system.yml secrets.",
     )
     scoped = _secret(
         secrets_dir / "env_redis_user_litellm_password",
         "Redis LiteLLM ACL secret not found at "
-        f"{secrets_dir / 'env_redis_user_litellm_password'}; ensure nucleus-apply has "
+        f"{secrets_dir / 'env_redis_user_litellm_password'}; ensure nucleus apply has "
         "materialised system.yml secrets.",
     )
     acl = root / "users.acl"
@@ -158,8 +159,8 @@ def sync_postgres_service(
     password_file = program_data / "nucleus" / "secrets" / "env_postgres_password"
     password = _secret(
         password_file,
-        f"PostgreSQL password secret not found at {password_file}; Task 9 must add "
-        "env_postgres_password to src/modules/env/env-secrets.json and "
+        f"PostgreSQL password secret not found at {password_file}; add "
+        "env_postgres_password to src/nucleus/environment/env-secrets.json and "
         "src/secrets/system.yml, and apply must materialise it before this service "
         "can converge.",
     )
@@ -236,12 +237,12 @@ def sync_litellm_service(
     logs.mkdir(parents=True, exist_ok=True)
     configuration = _link(
         root / "litellm-config.yml",
-        repo_root / "src" / "modules" / "configs" / "litellm" / "config.yml",
+        repo_root / "src" / "nucleus_ai" / "configs" / "litellm" / "config.yml",
         "nucleus service sync",
     )
     _link(
         root / "cline_handler.py",
-        repo_root / "src" / "modules" / "configs" / "litellm" / "cline_handler.py",
+        repo_root / "src" / "nucleus_ai" / "configs" / "litellm" / "cline_handler.py",
         "nucleus service sync",
     )
     host, port = _endpoint(repo_root, "litellm", "127.0.0.1", 4000)
@@ -288,7 +289,7 @@ def _materialise(
 
     ``decrypt`` is injected because the identity chain belongs to
     :mod:`nucleus_windows.secrets.decrypt`; a second copy would be the
-    duplication this port removes, and injecting it makes this testable.
+    duplication this module removes, and injecting it makes this testable.
     """
     if not bundle.is_file():
         return ()
@@ -408,8 +409,7 @@ def _postgres_programs(program_files: Path) -> dict[str, str] | None:
 def _binary(name: str, program_files: Path) -> str | None:
     """Return the absolute path of ``name``, or ``None`` when it is absent.
 
-    A version directory is sorted descending, so the newest install wins, which
-    matches the original's sort.
+    A version directory is sorted descending, so the newest install wins.
     """
     on_path = shutil.which(name)
     if on_path is not None:
@@ -458,7 +458,7 @@ def _endpoint(
     repo_root: Path, service: str, default_host: str, default_port: int
 ) -> tuple[str, int]:
     """Return the service's default endpoint, falling back to the documented one."""
-    path = repo_root / "src" / "modules" / "services.json"
+    path = repo_root / "src" / "nucleus_svc" / "services.json"
     if not path.is_file():
         return default_host, default_port
     try:

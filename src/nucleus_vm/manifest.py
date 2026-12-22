@@ -1,8 +1,8 @@
 """Reading the VM manifest and the live hypervisor's running set.
 
-``src/modules/vms/VMs.json`` is the canonical manifest. The shell read every
-field with ``jq``, so the projections here stay lazy: identity is validated when
-the manifest is read, and a display field is validated where it is used.
+``src/nucleus_vm/manifests/VMs.json`` is the canonical manifest. The projections stay
+lazy: identity is validated when the manifest is read, and a display field is
+validated where it is used.
 """
 
 import json
@@ -55,7 +55,7 @@ class Vm:
 
     @property
     def name(self) -> str:
-        """Return the display name, which defaults to the id as jq's ``.name`` did."""
+        """Return the display name, or the id when ``name`` is not a string."""
         value = self.document.get("name")
         return value if isinstance(value, str) else self.id
 

@@ -1,24 +1,19 @@
 """Where ``nucleus svc`` finds its host, its registry, its roots, and its boot.
 
 The resolvers here cover the host name, the recorded repository root, the log
-roots, and the boot identity. The log-root readers duplicate
-:mod:`nucleus_logs.context` for the same reason that module duplicates
-:mod:`nucleus_gc.context`: hoisting them into :mod:`nucleus.core` is a later
-slice.
+roots from :mod:`nucleus.core.services`, and the boot identity.
 """
 
 import os
-import sys
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import jsonio, process, repo
+from nucleus.core import jsonio, platform_, process, repo, roots, services
 from nucleus_svc import console
 
 """Public API of this module."""
 __all__ = (
-    "ROOT_ENV",
     "boot_id",
     "elevated",
     "host_name",
@@ -33,11 +28,8 @@ __all__ = (
     "user_root",
 )
 
-"""The environment variable that overrides the recorded host name."""
-_HOST_ENV = "NUCLEUS_HOST"
-
-"""The environment variable that overrides the USER root."""
-ROOT_ENV = "NUCLEUS_USER_ROOT"
+"""The environment variable that overrides the services registry path."""
+_SERVICES_JSON_ENV = "NUCLEUS_SERVICES_JSON"
 
 """The environment variable that overrides the USER log root."""
 _LOG_ENV = "NUCLEUS_LOG_DIR"
@@ -48,19 +40,10 @@ _SYSTEM_LOG_ENV = "NUCLEUS_SYSTEM_LOG_DIR"
 """The sentinel for a boot time the OS could not report."""
 _BOOT_UNKNOWN = "unknown"
 
-"""The host keys the service registry carries for the hosts this command serves."""
-_HOST_KEYS: Mapping[str, str] = {
-    "darwin": "MacBook",
-    "linux": "NixOS",
-}
-
 
 def host_name() -> str:
-    """Return ``NUCLEUS_HOST`` when set, else this platform's registry host key."""
-    override = os.environ.get(_HOST_ENV)
-    if override:
-        return override
-    return _HOST_KEYS.get(sys.platform, "Unknown")
+    """Return the canonical host name, preferring ``NUCLEUS_HOST``."""
+    return platform_.host_name()
 
 
 def repository_root() -> Path:
@@ -72,20 +55,19 @@ def repository_root() -> Path:
 
 
 def services_json() -> Path:
-    """Return the canonical service registry path."""
-    return repository_root() / "src" / "modules" / "services.json"
+    """Return the services registry path, preferring ``NUCLEUS_SERVICES_JSON``."""
+    override = os.environ.get(_SERVICES_JSON_ENV)
+    if bool(override):
+        return Path(override)
+    return services.registry_path(repository_root())
 
 
 def services_document() -> Mapping[str, jsonio.JSON]:
     """Return the parsed service registry."""
     try:
-        document = jsonio.read(services_json())
-    except (OSError, ValueError) as error:
+        return services.read_registry(services_json())
+    except services.ServicesError as error:
         raise console.SvcError(str(error)) from error
-    object_document = object_of(document)
-    if object_document is None:
-        raise console.SvcError(f"{services_json()}: not a JSON object")
-    return object_document
 
 
 def real_uid() -> int:
@@ -100,24 +82,18 @@ def real_uid() -> int:
 def elevated() -> bool:
     """Return whether the process runs as root, on a platform that carries a uid."""
     geteuid = getattr(os, "geteuid", None)
-    return geteuid is not None and geteuid() == 0
+    return geteuid is not None and cast("Callable[[], int]", geteuid)() == 0
 
 
 def uid() -> int:
     """Return the process uid, or 0 where the platform has none."""
     getuid = getattr(os, "getuid", None)
-    return getuid() if getuid is not None else 0
+    return cast("Callable[[], int]", getuid)() if getuid is not None else 0
 
 
 def user_root() -> Path:
     """Return the USER native root, honouring ``NUCLEUS_USER_ROOT``."""
-    override = os.environ.get(ROOT_ENV)
-    if override:
-        return Path(override)
-    home = Path.home()
-    if sys.platform == "darwin":
-        return home / "Library" / "Application Support" / "nucleus"
-    return home / ".local" / "share" / "nucleus"
+    return roots.user_root(platform_.current_host())
 
 
 def state_dir() -> Path:
@@ -127,12 +103,12 @@ def state_dir() -> Path:
 
 def log_dir() -> Path:
     """Return the USER log root, honouring ``NUCLEUS_LOG_DIR``."""
-    return _log_root("logDir", _LOG_ENV)
+    return _managed_log_root("logDir", _LOG_ENV)
 
 
 def system_log_dir() -> Path:
     """Return the SYSTEM log root, honouring ``NUCLEUS_SYSTEM_LOG_DIR``."""
-    return _log_root("systemLogDir", _SYSTEM_LOG_ENV)
+    return _managed_log_root("systemLogDir", _SYSTEM_LOG_ENV)
 
 
 def boot_id() -> str:
@@ -163,35 +139,18 @@ def object_of(value: jsonio.JSON | None) -> Mapping[str, jsonio.JSON] | None:
     return cast("Mapping[str, jsonio.JSON]", value)
 
 
-def _log_root(field: str, environment: str) -> Path:
+def _managed_log_root(field: str, environment: str) -> Path:
     """Return one managed log root from its override or the registry's ``$logging``."""
     override = os.environ.get(environment)
-    if override:
+    if bool(override):
         return Path(override)
     document = services_document()
-    logging = object_of(document.get("$logging"))
-    if logging is None:
-        raise console.SvcError(f"{services_json()}: no $logging")
-    host = object_of(logging.get(host_name()))
-    if host is None:
-        raise console.SvcError(f"no $logging entry for host '{host_name()}'")
-    template = host.get(field)
-    if not isinstance(template, str) or not template:
-        raise console.SvcError(
-            f"$logging entry for host '{host_name()}' has no {field}"
-        )
-    if field != "logDir":
-        return Path(template)
-    return _expand_home(template)
-
-
-def _expand_home(template: str) -> Path:
-    """Return ``template`` with a leading ``~/`` expanded, as the shared helper does."""
-    if template == "~":
-        return Path.home()
-    if template.startswith("~/"):
-        return Path.home() / template.removeprefix("~/")
-    return Path(template)
+    path = services_json()
+    try:
+        template = services.log_template(document, path, host_name(), field)
+    except services.ServicesError as error:
+        raise console.SvcError(str(error)) from error
+    return services.expand_template(template)
 
 
 def _proc_boot_time() -> str:

@@ -1,11 +1,10 @@
 """The Windows apply entry: the privilege contract, then the ordered convergence.
 
-The PowerShell apply owned this contract. The duties
-that only PowerShell could do on this host are now Windows API calls: the
-elevation probe, the UAC re-launch of this same entry, and the Machine-scope
-environment write with the broadcast that tells running processes about it. The
-ordered convergence stays in :mod:`nucleus_windows.apply`, so this module
-decides only who runs it.
+This module enforces the privilege contract with Windows API calls: the
+elevation probe and the UAC re-launch of this same entry. After that contract
+passes, the elevated convergence writes the Machine-scope environment value and
+broadcasts the change to running processes before it runs the ordered
+convergence in :mod:`nucleus_windows.apply`.
 
 The privilege probe and the re-launch run before any state change, so an
 unelevated apply cannot write anything first.
@@ -27,8 +26,8 @@ from nucleus.core import jsonio, output
 from nucleus.core.jsonio import JSON
 from nucleus.core.output import Level
 from nucleus_apply import main as nucleus_apply_main
+from nucleus_svc import log_management
 from nucleus_windows import apply as windows_apply
-from nucleus_windows import log_management
 
 """Public API of this module."""
 __all__ = ("main",)
@@ -73,7 +72,7 @@ _SW_SHOWNORMAL = 1
 _INFINITE = 0xFFFFFFFF
 
 """The usage text ``-h`` and ``--help`` print."""
-_USAGE = """Usage: nucleus-apply [options]
+_USAGE = """Usage: nucleus apply [options]
 
 Options:
   --user <name>              configure this user; repeatable, defaults to the session user
@@ -123,7 +122,7 @@ _DRIVER = (
 
 """The message a cancelled or failed elevation prompt reports."""
 _CANCELLED = (
-    "User cancelled the elevation prompt (UAC). nucleus-apply requires elevation "
+    "User cancelled the elevation prompt (UAC). nucleus apply requires elevation "
     "for system configuration."
 )
 
@@ -348,7 +347,7 @@ def _read_params(path: Path) -> _Values:
     """Read the document the re-launched session was handed."""
     try:
         return _values(jsonio.read(path))
-    except (OSError, ValueError) as error:
+    except (OSError, TypeError, ValueError) as error:
         raise _EntryError(f"cannot read the apply parameters: {error}") from error
 
 
@@ -366,7 +365,7 @@ def _document(values: _Values) -> dict[str, JSON]:
 def _values(document: JSON) -> _Values:
     """Return the values a parameters document carries, refusing a malformed one."""
     if not isinstance(document, Mapping):
-        raise ValueError("the apply parameters are not a JSON object")
+        raise TypeError("the apply parameters are not a JSON object")
     body = cast("Mapping[str, JSON]", document)
     return _Values(
         users=_names(body.get("users"), "users"),
@@ -384,11 +383,11 @@ def _names(value: JSON, key: str) -> tuple[str, ...]:
     if value is None:
         return ()
     if not isinstance(value, list):
-        raise ValueError(f"the apply parameters carry no {key} list")
+        raise TypeError(f"the apply parameters carry no {key} list")
     names: list[str] = []
     for entry in cast("list[JSON]", value):
         if not isinstance(entry, str):
-            raise ValueError(
+            raise TypeError(
                 f"the apply parameters carry a {key} entry that is no string"
             )
         names.append(entry)
@@ -435,7 +434,8 @@ def _require_windows() -> None:
 def _is_administrator() -> bool:
     """Report whether this process already runs elevated."""
     _require_windows()
-    return bool(getattr(ctypes, "windll").shell32.IsUserAnAdmin())
+    windll = ctypes.windll  # ty: ignore[possibly-missing-attribute] - Windows-only ctypes attribute
+    return bool(windll.shell32.IsUserAnAdmin())
 
 
 def _elevate(parameters: str) -> int | None:
@@ -449,7 +449,7 @@ def _elevate(parameters: str) -> int | None:
     elevated session or read the status it exited with.
     """
     _require_windows()
-    windll = getattr(ctypes, "windll")
+    windll = ctypes.windll  # ty: ignore[possibly-missing-attribute] - Windows-only ctypes attribute
     shell32 = windll.shell32
     shell32.ShellExecuteExW.argtypes = (ctypes.POINTER(_ShellExecuteInfo),)
     shell32.ShellExecuteExW.restype = ctypes.c_int
@@ -556,7 +556,8 @@ def _broadcast_environment_change() -> None:
     the timeout, which is what a desktop with no shell looks like.
     """
     _require_windows()
-    getattr(ctypes, "windll").user32.SendMessageTimeoutW(
+    windll = ctypes.windll  # ty: ignore[possibly-missing-attribute] - Windows-only ctypes attribute
+    windll.user32.SendMessageTimeoutW(
         _HWND_BROADCAST,
         _WM_SETTINGCHANGE,
         0,

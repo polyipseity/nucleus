@@ -25,6 +25,7 @@ from nucleus.core.output import (
 )
 from nucleus.core.process import Completed
 from nucleus.core.steps.registry import Outcome, Status, Step
+from nucleus.core.stream import forward_text
 
 """Public API of this module."""
 __all__ = ("Capture", "Reporter", "section_title")
@@ -131,7 +132,7 @@ class Reporter:
                 _write(stream, self._marked(number, line, active) + "\n")
 
     def raw(self, text: str, *, stream: TextIO | None = None) -> None:
-        """Write a child's own text unchanged, as the shell let a tool write it."""
+        """Write a child's own text unchanged, the way a tool writes it."""
         _write(sys.stdout if stream is None else stream, text)
 
     def blank(self) -> None:
@@ -259,9 +260,14 @@ class Reporter:
 
 
 def _write(stream: TextIO, text: str) -> None:
-    """Write ``text`` and flush it, so a step's two streams keep their order."""
-    stream.write(text)
-    stream.flush()
+    """Write one reporter line through the console's one encoding policy.
+
+    Every row carries a check mark or a cross, and a Windows console encodes as
+    cp1252, which has neither: the raw write raised and ended a run that had
+    already done its work. :func:`forward_text` replaces what the console cannot
+    carry and flushes, so a step's two streams keep their order.
+    """
+    forward_text(stream, text)
 
 
 def _section(line: str, paint: Palette) -> str:
@@ -273,5 +279,5 @@ def _section(line: str, paint: Palette) -> str:
 
 
 def _duration(seconds: float) -> str:
-    """Return a duration in the shell runner's ``S.mmm s`` shape."""
+    """Return a duration in the runner's ``S.mmm s`` shape."""
     return f"{seconds:.3f} s"

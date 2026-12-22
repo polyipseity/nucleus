@@ -6,10 +6,31 @@ from typing import Any
 
 import jsonschema
 
+"""Public API of this module."""
+__all__ = (
+    "CONFIG_RELATIVE_PATH",
+    "CURRENT_CONFIG_VERSION",
+    "DEFAULT_CONFIG_PATH",
+    "PACKAGE_ROOT",
+    "SCHEMA_PATH",
+    "WritingLintError",
+    "load_config",
+    "load_defaults",
+    "merge_config",
+    "migrate_config",
+    "read_config",
+    "validate_config",
+)
+
+"""Current writing-lint configuration schema version."""
 CURRENT_CONFIG_VERSION = 1
+"""Repository-relative path to the per-repo configuration."""
 CONFIG_RELATIVE_PATH = Path(".agents/skills/writing-lint/config.json")
+"""Package root directory containing the shipped config files."""
 PACKAGE_ROOT = Path(__file__).resolve().parents[1]
+"""Path to the configuration JSON schema."""
 SCHEMA_PATH = PACKAGE_ROOT / "config.schema.json"
+"""Path to the shipped default configuration."""
 DEFAULT_CONFIG_PATH = PACKAGE_ROOT / "config.default.json"
 
 
@@ -18,6 +39,7 @@ class WritingLintError(Exception):
 
 
 def read_config(path: Path) -> dict[str, Any]:
+    """Read and parse one configuration file."""
     try:
         config = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
@@ -28,6 +50,7 @@ def read_config(path: Path) -> dict[str, Any]:
 
 
 def validate_config(config: dict[str, Any]) -> None:
+    """Validate a configuration object against the JSON schema."""
     schema = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
     validator = jsonschema.Draft202012Validator(schema)
     errors = sorted(validator.iter_errors(config), key=lambda error: list(error.path))
@@ -40,6 +63,7 @@ def validate_config(config: dict[str, Any]) -> None:
 
 
 def migrate_config(config: dict[str, Any]) -> dict[str, Any]:
+    """Migrate an unversioned or version 0 config to the current version."""
     version = config.get("version")
     # WHY the exact type check: bool compares equal to 0, but false is not version 0.
     if version is None or (type(version) is int and version == 0):

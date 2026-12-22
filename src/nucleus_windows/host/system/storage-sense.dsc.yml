@@ -1,0 +1,45 @@
+---
+# WinGet DSC v3 - HKLM Storage Sense policy values
+$schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
+resources:
+  - name: enableStorageSenseForAutomaticDisk
+    type: Microsoft.Windows/Registry
+    metadata:
+      description: >-
+        Enable Storage Sense for automatic disk cleanup (Microsoft Policy CSP
+        Storage/AllowStorageSenseGlobal). Storage Sense natively handles
+        Recycle Bin, temporary files, and Downloads cleanup at the configured
+        cadence, replacing the previous COM-based Recycle Bin scheduled task
+        with a first-party Windows mechanism.
+    properties:
+      keyPath: HKLM\Software\Policies\Microsoft\Windows\StorageSense
+      valueName: AllowStorageSenseGlobal
+      valueData:
+        DWord: 1
+
+  - name: runStorageSenseDailyAt12
+    type: Microsoft.Windows/Registry
+    metadata:
+      description: >-
+        Run Storage Sense daily at 12:00 local time (Microsoft Policy CSP
+        Storage/ConfigStorageSenseGlobalCadence). Daily execution provides
+        prompt cleanup while avoiding the overhead of continuous monitoring.
+    properties:
+      keyPath: HKLM\Software\Policies\Microsoft\Windows\StorageSense
+      valueName: ConfigStorageSenseGlobalCadence
+      valueData:
+        DWord: 1
+
+  - name: setRecycleBinCleanupThreshold
+    type: Microsoft.Windows/Registry
+    metadata:
+      description: >-
+        Set Recycle Bin cleanup threshold to 30 days (Microsoft Policy CSP
+        Storage/ConfigStorageSenseRecycleBinCleanupThreshold). Cross-host
+        parity with the macOS Finder 30-day Trash auto-prune
+        (FXRemoveOldTrashItems).
+    properties:
+      keyPath: HKLM\Software\Policies\Microsoft\Windows\StorageSense
+      valueName: ConfigStorageSenseRecycleBinCleanupThreshold
+      valueData:
+        DWord: 30

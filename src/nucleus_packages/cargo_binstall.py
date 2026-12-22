@@ -31,12 +31,12 @@ _HEADER = re.compile(r"^(?P<name>[A-Za-z0-9_-]+) v(?P<version>\S*)")
 def run(argv: Sequence[str]) -> int:
     """Install the desired crates and remove the rest.
 
-    Positional contract, unchanged from the shell: ``<jq> <awk> <desired-json>
-    <cargo> <cargo-binstall> [<sccache>]``. The fifth argument is required and the
-    sixth is optional, because a caller with no sccache store path omits it.
+    Positional contract: ``<jq> <awk> <desired-json> <cargo> <cargo-binstall>
+    [<sccache>]``. The fifth argument is required and the sixth is optional,
+    because a caller with no sccache store path omits it.
 
     ``jq`` and ``awk`` stay in the list so Nix keeps passing the same argv; the
-    crate list is read here instead.
+    crate list is read here.
     """
     if len(argv) < 5 or not argv[4]:
         console.error(
@@ -87,7 +87,7 @@ def _desired(document: str) -> list[str]:
     """
     try:
         entries = locks.desired_entries(document)
-    except ValueError as error:
+    except (TypeError, ValueError) as error:
         console.error(
             f"could not parse the desired cargo-binstall crate list: {error}",
             label=_LABEL,

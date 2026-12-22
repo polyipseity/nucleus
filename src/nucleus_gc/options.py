@@ -75,7 +75,7 @@ _VALUES: Mapping[str, str] = MappingProxyType(
 
 @dataclass(frozen=True, slots=True)
 class Options:
-    """The gc flags, with the shell's defaults."""
+    """The gc flags, with the defaults."""
 
     tool_cache_gc: bool = True
     git_cache_gc: bool = True
@@ -117,7 +117,7 @@ class Schedule:
 
 
 def parse(arguments: Sequence[str]) -> Options:
-    """Return the options ``arguments`` name, refusing what the shell refused."""
+    """Return the options ``arguments`` name, refusing unsupported arguments."""
     options = replace(
         Options(),
         git_cache_gc=os.environ.get("NUCLEUS_GC_GIT_CACHE_GC", "true") == "true",
@@ -142,10 +142,10 @@ def parse(arguments: Sequence[str]) -> Options:
 
 
 def schedule(options: Options) -> Schedule:
-    """Return the retention values the shell resolved after its flag parse.
+    """Return the retention values resolved after the flag parse.
 
-    The precedence is the shell's: the per-scope flag, then its per-scope
-    variable, then the master ``--expiry`` flag, then ``NUCLEUS_GC_EXPIRY``.
+    The precedence: the per-scope flag, then its per-scope variable, then the
+    master ``--expiry`` flag, then ``NUCLEUS_GC_EXPIRY``.
     """
     master_expiry = options.expiry or os.environ.get(
         "NUCLEUS_GC_EXPIRY", _DEFAULT_EXPIRY

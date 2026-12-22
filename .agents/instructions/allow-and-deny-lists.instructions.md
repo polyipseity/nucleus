@@ -18,7 +18,7 @@ A new exclusion needs a category id, tier, and `# ref:`. Tier 2 entries must err
 
 ## Dummy keys
 
-`src/modules/dummy-keys.json` is validated against `src/modules/dummy-keys.schema.json`. An `sk-` placeholder of 4 or more alphanumerics resolves to `dummyKeys.<name>.value`; consumers use that value verbatim, and every entry carries `value`, `consumers`, and `note`. Step 13 `run_dummy_key_uniformity` enforces it.
+`src/nucleus_check/dummy-keys.json` is validated against `src/nucleus_check/dummy-keys.schema.json`. An `sk-` placeholder of 4 or more alphanumerics resolves to `dummyKeys.<name>.value`; consumers use that value verbatim, and every entry carries `value`, `consumers`, and `note`. Step 13 `run_dummy_key_uniformity` enforces it.
 
 ## Review
 

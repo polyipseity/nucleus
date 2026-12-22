@@ -1,8 +1,8 @@
 """The ``audit-store`` subcommand: a read-only report of the Nix store baseline.
 
-The report is the one the shell's store audit printed: closures, the
-system generations and what GC could reclaim, the GC roots by category, stale
-result symlinks in the checkout, and the linux-builder store on macOS.
+The report covers closures, the system generations and what GC could reclaim,
+the GC roots by category, stale result symlinks in the checkout, and the
+linux-builder store on macOS.
 """
 
 import os
@@ -16,7 +16,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import jsonio, process
+from nucleus.core import jsonio, process, stream
 from nucleus.core.command import command_argv
 from nucleus_apply import console, env, nix
 from nucleus_apply.console import ApplyError
@@ -39,13 +39,13 @@ _GROUPS = (
     "home-manager",
 )
 
-"""The GC-root buckets, in the order the shell printed them."""
+"""The GC-root buckets, in printed order."""
 _BUCKETS = ("direnv", "home-manager", "nix-profile", "flake-registry", "other")
 
 """The launchd label the linux-builder job registers under."""
 _BUILDER_LABEL = "org.nixos.linux-builder"
 
-"""The regex the jq grouping used to name a store path, applied to its first match."""
+"""The regex that extracts a store path's name, applied to its first match."""
 _STORE_NAME = re.compile(r"/nix/store/[^-]+-(?P<name>[^/]+)")
 
 """The directories the stale-result scan ignores."""
@@ -75,8 +75,8 @@ def audit(root: Path) -> None:
             keepalive.stop()
 
 
-def _acquire_privileges() -> "nix.SudoKeepalive | None":
-    """Refresh sudo before the privileged sections, as the shell's helper did."""
+def _acquire_privileges() -> nix.SudoKeepalive | None:
+    """Refresh sudo before the privileged sections."""
     if platform.system() != "Darwin" or env.is_root():
         return None
     if process.run(("sudo", "-n", "true"), check=False).ok:
@@ -133,7 +133,7 @@ def _sizes(document: Mapping[str, jsonio.JSON]) -> dict[str, int]:
 
 
 def _top(sizes: dict[str, int], limit: int) -> list[tuple[str, int]]:
-    """Return the ``limit`` largest closures, ties in the shell's reversed order."""
+    """Return the ``limit`` largest closures, ties in reverse sorted order."""
     ordered = sorted(sizes.items(), key=lambda item: item[1])
     ordered.reverse()
     return ordered[:limit]
@@ -151,11 +151,11 @@ def _grouped(sizes: dict[str, int]) -> list[tuple[str, int]]:
 
 
 def _group_prefix(path: str) -> str:
-    """Return the bucket the jq grouping gave ``path``."""
+    """Return the prefix bucket for ``path``."""
     match = _STORE_NAME.search(path)
     if match is None:
         return "other"
-    name = match.group("name")
+    name = cast("str", match.group("name"))
     for prefix in _GROUPS:
         if name.startswith(prefix):
             return prefix
@@ -163,7 +163,7 @@ def _group_prefix(path: str) -> str:
 
 
 def _human_size(size: int) -> str:
-    """Render a byte count the way the shell's jq helper did."""
+    """Render a byte count as B, kB, MB, or GB."""
     if size < 1000:
         return f"{size} B"
     if size < 1000000:
@@ -230,7 +230,7 @@ def _reclaim_hint() -> None:
     console.say(f"policy: keep newest {keep} AND newer than {age} (intersection)")
     console.say(
         f"system generations: {len(parsed)} total, {kept} kept, {reclaimable} "
-        "reclaimable via nucleus-gc"
+        "reclaimable via nucleus gc"
     )
 
 
@@ -295,7 +295,7 @@ def _gc_roots() -> None:
 
 
 def _bucket(path: str) -> str:
-    """Return the bucket one GC root belongs to, in the shell's test order."""
+    """Return the bucket one GC root belongs to, in test order."""
     if "direnv" in path or "flake-inputs" in path:
         return "direnv"
     if "flake-registry" in path or "/flakes/" in path:
@@ -407,7 +407,7 @@ def _builder_ready(root: Path) -> bool:
 
 
 def _ssh_store() -> str:
-    """Return the builder's store listing, with the shell's three attempts."""
+    """Return the builder's store listing, making three attempts."""
     captured = ""
     for attempt in range(1, 4):
         listing = process.run(
@@ -442,11 +442,11 @@ def _privileged(argv: tuple[str, ...]) -> tuple[str, ...]:
 
 
 def _fail_with_output(message: str, output: str) -> None:
-    """Report ``output`` on stderr and abandon the run, as the shell's sections did."""
+    """Report ``output`` on stderr and abandon the run."""
     if output and not output.endswith("\n"):
         output = f"{output}\n"
     if output:
-        sys.stderr.write(output)
+        stream.forward_text(sys.stderr, output)
     if message:
         console.error(message)
     raise ApplyError("", 1)

@@ -1,26 +1,24 @@
 """Step 04: the host configuration evaluates, and its graph is dry-run.
 
 The dry run inspects the derivation graph without building any closure, so the
-step finishes in minutes rather than the hours a cold closure build took. Each
-host target is evaluated and dry-run on its own, because a single call carrying
-both could not name the target it stalled on.
+step finishes in minutes. Each host target is evaluated and dry-run on its own,
+because a single call carrying both could not name the target it stalled on.
 
-Two pieces of the shell step survive in shape rather than in code. The machine
-age key must exist before dispatch, so the CI provisioning runs as this step's
-prepare hook instead of at a sourced file's top level: a throwaway key and a
-placeholder secret under ``$TMPDIR`` are what let CI, which has no host key,
-evaluate the configuration at all. And the secret material is verified before
-the evaluation, because a secret wired into ``sops.nix`` but absent from the
-encrypted files is a repository inconsistency the evaluation cannot recover
-from.
+The machine age key must exist before dispatch, so the CI provisioning runs as
+this step's prepare hook: a throwaway key and a placeholder secret under
+``$TMPDIR`` let CI, which has no host key, evaluate the configuration at all.
+The secret material is verified before the evaluation, because a secret wired
+into ``sops.nix`` but absent from the encrypted files is a repository
+inconsistency the evaluation cannot recover from.
 """
 
 import os
+import shutil
 import stat
 from pathlib import Path
 
 from nucleus.core import process, users
-from nucleus.core.platform_ import Host, current_host
+from nucleus.core.platform_ import Host, current_host, host_name_for
 from nucleus.core.steps import call
 from nucleus_test import report
 from nucleus_test.registration import RunContext, machine_key_path, register_step
@@ -39,9 +37,8 @@ _NUMBER = 4
 _NAME = "System config eval and dry-run"
 
 """WHY 2.0: the dry run inspects the graph without building closures, and a cold
-eval-cache miss on this host already exceeded 120 s, so the 600 s base would be
-tight on CI. The multiplier leaves headroom without approaching the old
-3600 s build ceiling."""
+eval-cache miss on this host already exceeded 120 s, so the 600 s base is tight
+on CI. The multiplier leaves headroom for a cold eval-cache miss."""
 _MULTIPLIER = 2.0
 
 """The environment variable that moves the host ``sops.nix`` the check reads."""
@@ -56,11 +53,17 @@ _CI_SECRET = "ci-dummy.sops.yaml"
 """The plaintext the CI provisioning encrypts."""
 _CI_PLAINTEXT = "ci-dummy: dummy\n"
 
+"""The key generator the CI provisioning runs, which Nix supplies."""
+_AGE_KEYGEN = "age-keygen"
+
 """The template the CI provisioning deploys beside the generated key."""
 _CI_SOPS_TEMPLATE = Path(__file__).resolve().parents[1] / "scripts" / "ci-sops.nix"
 
-"""The host names the target table and the ``sops.nix`` paths use."""
-_HOST_NAMES = {Host.MACOS: "MacBook", Host.LINUX: "NixOS"}
+"""The domain package each supported host's configuration lives under."""
+_HOST_PACKAGES = {
+    "MacBook": "nucleus_macos",
+    "NixOS": "nucleus_nixos",
+}
 
 
 def run(context: RunContext, paths: tuple[str, ...]) -> int:
@@ -96,14 +99,18 @@ def provision_ci_sops(repo_root: Path) -> int:
     skip it and the evaluation would never run there. The generated material
     lives under ``$TMPDIR`` and is reached through the same two overrides the
     unit tests use, so production behaviour is untouched and nothing lands in
-    the checkout.
+    the checkout. A host without the key generator fails the run by naming it,
+    rather than reporting the spawn's ``FileNotFoundError``: a prepare that
+    cannot do its job must not silently skip the step it was written for.
     """
     del repo_root
-    if not os.environ.get("CI"):
+    if not bool(os.environ.get("CI")):
         return 0
     key = machine_key_path()
     if key.is_file():
         return 0
+    if shutil.which(_AGE_KEYGEN) is None:
+        raise RunnerError(f"{_AGE_KEYGEN} is required but was not found in PATH")
     directory = Path(os.environ.get("TMPDIR") or "/tmp") / _CI_DIRECTORY
     try:
         directory.mkdir(parents=True, exist_ok=True)
@@ -111,14 +118,14 @@ def provision_ci_sops(repo_root: Path) -> int:
         report.print_error(f"ci sops: cannot create {directory}")
         return 1
     machine = directory / "machine.txt"
-    generated = process.run(("age-keygen", "-o", str(machine)), check=False)
+    generated = process.run((_AGE_KEYGEN, "-o", str(machine)), check=False)
     if not generated.ok:
         report.print_error(
-            "ci sops: age-keygen failed; age must be a nucleus-test runtime input"
+            "ci sops: age-keygen failed; age must be a nucleus test runtime input"
         )
         return 1
     machine.chmod(stat.S_IRUSR)
-    public = process.run(("age-keygen", "-y", str(machine)), check=False)
+    public = process.run((_AGE_KEYGEN, "-y", str(machine)), check=False)
     if not public.ok:
         return 1
     sops_nix = directory / "sops.nix"
@@ -166,11 +173,13 @@ def _sops_secrets_available(context: RunContext, host: str) -> bool:
     with no ``sops.nix`` has no overrides to verify, so the check passes.
     """
     configured = os.environ.get(_SOPS_NIX_ENV)
-    sops_nix = (
-        Path(configured)
-        if configured
-        else context.repo_root / "src" / "hosts" / host / "sops.nix"
-    )
+    package = _HOST_PACKAGES.get(host)
+    if bool(configured):
+        sops_nix = Path(configured)
+    elif package is None:
+        return True
+    else:
+        sops_nix = context.repo_root / "src" / package / "host" / "sops.nix"
     if not sops_nix.is_file():
         return True
     try:
@@ -308,10 +317,9 @@ def _eval_and_dry_run(context: RunContext, attribute: str, label: str) -> bool:
 def _host_name() -> str:
     """Return the host name the target table and ``sops.nix`` paths use."""
     host = current_host()
-    try:
-        return _HOST_NAMES[host]
-    except KeyError as error:
-        raise RunnerError(f"no system config eval target for host {host}") from error
+    if host == Host.WINDOWS:
+        raise RunnerError(f"no system config eval target for host {host}")
+    return host_name_for(host)
 
 
 register_step(
@@ -319,7 +327,7 @@ register_step(
     _ID,
     _NAME,
     run,
-    requires="sops-machine-key",
+    requires=("nix", "sops-machine-key"),
     multiplier=_MULTIPLIER,
     tools=("nix", "sops"),
     prepare=provision_ci_sops,

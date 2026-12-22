@@ -17,7 +17,7 @@ from collections.abc import Sequence
 from datetime import datetime
 from pathlib import Path
 
-from nucleus.core import process
+from nucleus.core import process, stream
 
 """Public API of this module."""
 __all__ = ("run", "run_restore")
@@ -88,13 +88,16 @@ def run_restore(argv: Sequence[str]) -> int:
         return 1
     newest = archives[-1]
     state_db = _hermes_home() / "state.db"
-    if not force and state_db.is_file():
-        if state_db.stat().st_mtime_ns > newest.stat().st_mtime_ns:
-            sys.stderr.write(
-                f"{_RESTORE_LABEL}: refusing to import {newest} because live "
-                "state.db is newer than the archive; rerun with --force\n"
-            )
-            return 1
+    if (
+        not force
+        and state_db.is_file()
+        and state_db.stat().st_mtime_ns > newest.stat().st_mtime_ns
+    ):
+        sys.stderr.write(
+            f"{_RESTORE_LABEL}: refusing to import {newest} because live "
+            "state.db is newer than the archive; rerun with --force\n"
+        )
+        return 1
     hermes = shutil.which("hermes")
     if hermes is None:
         sys.stderr.write(f"{_RESTORE_LABEL}: hermes is not on PATH\n")
@@ -103,20 +106,19 @@ def run_restore(argv: Sequence[str]) -> int:
     # step must return so the rest of the activation continues. Forwarding both
     # streams keeps hermes's own output and its exit status.
     completed = process.run((hermes, "import", str(newest), "--force"), check=False)
-    sys.stdout.write(completed.stdout)
-    sys.stderr.write(completed.stderr)
+    stream.forward_text(sys.stdout, completed.stdout)
+    stream.forward_text(sys.stderr, completed.stderr)
     return completed.returncode
 
 
 def _hermes_home() -> Path:
     """Return ``HERMES_HOME``, or ``~/.hermes`` when it is unset or empty.
 
-    WHY an empty value counts as unset: the shell form this replaces was
-    ``${HERMES_HOME:-$HOME/.hermes}``, and a profile export must not turn the
-    home into the working directory.
+    WHY an empty value counts as unset: a profile export must not turn the home
+    into the working directory.
     """
     configured = os.environ.get("HERMES_HOME")
-    return Path(configured) if configured else Path.home() / ".hermes"
+    return Path(configured) if bool(configured) else Path.home() / ".hermes"
 
 
 def _now() -> datetime:

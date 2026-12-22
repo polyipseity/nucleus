@@ -1,10 +1,10 @@
 """The mount and replica directories the cloud-mount step converges first.
 
-``cloud-drives-setup.sh`` ran between the write boundary and the launch-agent
-refresh: it created each enabled mount's directory, refused anything already
-occupying one, linked the macOS iCloud replica to Apple's own CloudDocs area, and
-reported a mount whose last attempt was blocked with the remedy that attempt
-recorded. Every message it wrote is kept here.
+The cloud-mount step runs between the write boundary and the launch-agent
+refresh: it creates each enabled mount's directory, refuses anything already
+occupying one, links the macOS iCloud replica to Apple's own CloudDocs area, and
+reports a mount whose last attempt was blocked with the remedy that attempt
+recorded.
 
 WHY a real directory on macOS too: rclone stats the mount point before mounting,
 so the mount never creates one for us; the point lives in the user's home
@@ -18,7 +18,7 @@ which, so the line names the target and a paste-ready remedy.
 WHY the blocked-mount line is a warning: failing the apply there would block
 convergence of everything else for a state this step cannot fix.
 
-The drive list is not declared here. ``src/modules/cloud-drives.nix`` builds the
+The drive list is not declared here. ``src/nucleus_cloud/cloud-drives.nix`` builds the
 two documents from the user registry and passes them in, and
 :mod:`nucleus_windows.cloud_drive_catalog` reads the same registry for Windows,
 so each host keeps exactly one owner of the list.
@@ -37,7 +37,7 @@ from nucleus_cloud import console
 """Public API of this module."""
 __all__ = ("parse", "provision")
 
-"""The command every reported line carries, as the shell wrote it."""
+"""The command every reported line carries."""
 _LABEL = "cloud-drives"
 
 """The directory every mount point and replica lives below."""
@@ -57,7 +57,7 @@ def provision(
 
     ``mounts`` carries ``{localPath, serviceLabel}`` rows and ``replicas``
     carries ``{localPath, name, isSpecialICloud}`` rows, both built by the Nix
-    module. ``svc_command`` is the ``nucleus-svc`` argv the caller owns.
+    module. ``svc_command`` is the ``nucleus svc`` argv the caller owns.
 
     WHY ``svc_command`` arrives as an argument rather than a bare name on PATH:
     repository code must reach a nucleus command by the path its owner supplies,
@@ -69,7 +69,7 @@ def provision(
             reported, so the caller only returns the code.
     """
     if not svc_command:
-        console.error("missing the nucleus-svc command", show_usage=True)
+        console.error("missing the nucleus svc command", show_usage=True)
     fs.ensure_dir(home / _CLOUDS)
     for row in mounts:
         entry = _entry(row, "mount")
@@ -133,7 +133,10 @@ def _link_icloud(path: Path, native_target: Path, display: str) -> None:
     twice. ``isSpecialICloud`` is set at Nix eval time, on Darwin only.
     """
     if path.is_symlink():
-        if path.readlink() != native_target:
+        # WHY the resolve: Windows reports an absolute target in its
+        # extended-length form, so comparing the stored target with the native
+        # directory refuses a link that already reaches it.
+        if path.resolve() != native_target.resolve():
             _refuse(
                 f"{path} must symlink to {native_target}; fix manually and re-apply"
             )
@@ -176,8 +179,8 @@ def _probe(argv: Sequence[str]) -> str:
     """Return the command's trimmed stdout, or ``""`` when it failed.
 
     WHY a failing probe is not an error: the record is advisory, and the mount
-    reports its own state again once it attaches. The empty answer is the one the
-    shell's ``|| printf`` fallbacks gave.
+    reports its own state again once it attaches. A failed probe therefore
+    yields the empty string.
     """
     completed = process.run(argv, check=False)
     if not completed.ok:

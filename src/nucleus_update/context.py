@@ -1,20 +1,19 @@
 """Where ``nucleus update`` reads its host, roots, ages, and pinned paths.
 
-Every resolver here covers a value ``scripts/update.sh`` reads:
-``derive_repo_root``, the host name, ``merge_nix_config``, the release-age
-lookups, the flake-input pin, and the Ollama endpoint. ``export_environment``
-reproduces the one variable ``lib.sh`` exports and the verification probes read.
+Every resolver here covers a value ``nucleus update`` needs: ``derive_repo_root``,
+the host name, ``merge_nix_config``, the release-age lookups, the flake-input
+pin, and the Ollama endpoint. ``export_environment`` exports
+``NUCLEUS_USER_ROOT``, the one variable the verification probes read.
 """
 
 import hashlib
 import os
 import shutil
-import sys
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from pathlib import Path
 
-from nucleus.core import jsonio, process, repo, roots
+from nucleus.core import jsonio, nixconf, platform_, process, repo, roots
 from nucleus.core.jsonio import JSON
 from nucleus.core.platform_ import current_host
 from nucleus_update import console, document
@@ -39,12 +38,6 @@ __all__ = (
     "user_root",
 )
 
-"""The environment variable that overrides the recorded host name."""
-_HOST_ENV = "NUCLEUS_HOST"
-
-"""The environment variable that relocates the USER root."""
-_USER_ROOT_ENV = "NUCLEUS_USER_ROOT"
-
 """The environment variable that overrides the Ollama endpoint."""
 _OLLAMA_HOST_ENV = "NUCLEUS_OLLAMA_HOST"
 
@@ -60,18 +53,12 @@ _RELEASE_AGES_ENV = "NUCLEUS_RELEASE_AGES_FILE"
 """The release-age registry, relative to the checkout."""
 # check-suppress:config-method: read at runtime to bound how new an input may
 # be; the file is never deployed to a host path, so no deployment method applies.
-_RELEASE_AGES_FILE = Path("src") / "modules" / "configs" / "release-ages.json"
-
-"""The base Nix configuration ``merge_nix_config`` appends ``min-free = 0`` to."""
-_NIX_CONFIG_BASE = "experimental-features = nix-command flakes"
-
-"""The line that disables Nix automatic GC."""
-_NIX_CONFIG_MIN_FREE = "min-free = 0"
+_RELEASE_AGES_FILE = Path("src") / "nucleus_check" / "release-ages.json"
 
 """The ``<nixpkgs>`` path used when the flake-input eval yields nothing."""
 _PLACEHOLDER_NIXPKGS = "/nix/store/placeholder-nixpkgs"
 
-"""The eval installable the shell asked for; ``lib.sh``'s own spelling."""
+"""The installable this command evaluates for the flake-locked nixpkgs path."""
 _PIN_INSTALLABLE = "#{self.flakeInputs.nixpkgs.outPath}"
 
 """The threshold a missing or malformed release-age entry falls back to."""
@@ -79,9 +66,6 @@ _DEFAULT_RELEASE_AGE = 432000
 
 """The default Ollama endpoint when the service registry names none."""
 _DEFAULT_OLLAMA_HOST = "127.0.0.1:11434"
-
-"""The host keys the service registry uses, keyed by ``sys.platform``."""
-_HOST_KEYS: Mapping[str, str] = {"darwin": "MacBook", "linux": "NixOS"}
 
 
 def repository_root() -> Path:
@@ -93,38 +77,29 @@ def repository_root() -> Path:
 
 
 def host_name() -> str:
-    """Return ``NUCLEUS_HOST`` when set, else this platform's registry host key."""
-    override = os.environ.get(_HOST_ENV)
-    if override:
-        return override
-    return _HOST_KEYS.get(sys.platform, "Unknown")
+    """Return the canonical host name, preferring ``NUCLEUS_HOST``."""
+    return platform_.host_name()
 
 
 def user_root() -> Path:
-    """Return the USER data root ``lib.sh`` exports, honouring its override.
+    """Return the USER data root :func:`nucleus.core.roots.user_root` defines.
 
     WHY: every host's native root is already declared once in
     :mod:`nucleus.core.roots`; a second copy here would disagree with it the
     moment a host is added.
     """
-    override = os.environ.get(_USER_ROOT_ENV)
-    if override:
-        return Path(override)
-    return roots.defaults(current_host()).user
+    return roots.user_root(current_host())
 
 
 def export_environment() -> None:
-    """Export ``NUCLEUS_USER_ROOT`` when unset, as sourcing ``lib.sh`` does."""
-    if _USER_ROOT_ENV not in os.environ:
-        os.environ[_USER_ROOT_ENV] = str(user_root())
+    """Export ``NUCLEUS_USER_ROOT`` when unset, so every child resolves one root."""
+    if roots.USER_ROOT_ENV not in os.environ:
+        os.environ[roots.USER_ROOT_ENV] = str(user_root())
 
 
-def merge_nix_config(base: str = _NIX_CONFIG_BASE) -> str:
-    """Return ``NIX_CONFIG`` with automatic GC disabled, as ``merge_nix_config`` does."""
-    current = os.environ.get("NIX_CONFIG")
-    if current:
-        return f"{current}\n{base}\n{_NIX_CONFIG_MIN_FREE}"
-    return f"{base}\n{_NIX_CONFIG_MIN_FREE}"
+def merge_nix_config() -> str:
+    """Return ``NIX_CONFIG`` with automatic GC disabled."""
+    return nixconf.nix_config(os.environ.get("NIX_CONFIG"))
 
 
 def require_command(name: str) -> None:
@@ -153,9 +128,8 @@ def environment(**overrides: str) -> dict[str, str]:
 def release_age(root: Path, *chain: str, default: int = _DEFAULT_RELEASE_AGE) -> int:
     """Return ``minimumReleaseAge`` at ``chain``, or ``default`` when it is absent.
 
-    The shell read the registry with ``jq`` and fell back with ``//``, which
-    treats ``null`` and ``false`` as absent too; a missing or malformed file
-    falls back to the same default.
+    ``None``, booleans, and non-integer values are treated as absent, and a
+    missing or malformed file falls back to the same default.
     """
     value = _release_value(root, chain)
     return default if value is None else value
@@ -169,8 +143,8 @@ def release_age_any(
 ) -> int:
     """Return the first present release age among ``chains``, else ``default``.
 
-    ``jq``'s ``//`` chain read one section before another, which is what lets
-    the ``pi`` pins fall back to the ``bun`` threshold when ``pi`` declares none.
+    The chains are read in order, so the ``pi`` pins fall back to the ``bun``
+    threshold when ``pi`` declares none.
     """
     for chain in chains:
         value = _release_value(root, chain)
@@ -199,7 +173,7 @@ def now() -> int:
 
 
 def updated_stamp() -> str:
-    """Return the UTC timestamp ``date -u +%Y-%m-%dT%H:%M:%SZ`` produced."""
+    """Return the current UTC timestamp in ``%Y-%m-%dT%H:%M:%SZ`` format."""
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now()))
 
 
@@ -209,14 +183,13 @@ def cutoff_stamp(threshold: int) -> str:
 
 
 def nixpkgs_pin() -> str:
-    """Return the flake-locked nixpkgs path, or the placeholder the shell used.
+    """Return the flake-locked nixpkgs path, or the placeholder.
 
-    WHY the fallback: the shell wrapped this eval in ``$(... || echo
-    /nix/store/placeholder-nixpkgs)``, and a flake-ref build never reads
-    ``<nixpkgs>``; the eval is a hint, so its failure is not an update failure.
+    WHY the fallback: a flake-ref build never reads ``<nixpkgs>``; the eval is a
+    hint, so a failed eval returns the placeholder instead of failing the update.
     """
     pinned = os.environ.get(_PIN_ENV)
-    if pinned:
+    if bool(pinned):
         return pinned
     if not available("nix"):
         return _PLACEHOLDER_NIXPKGS
@@ -229,16 +202,16 @@ def nixpkgs_pin() -> str:
 
 
 def ollama_host(root: Path) -> str:
-    """Return the Ollama endpoint the registry declares, or the shell's default.
+    """Return the Ollama endpoint the registry declares, or the default.
 
-    ``jq`` interpolated ``.ollama.network.default`` and printed ``null`` for a
-    missing component, so an absent path yields ``null:null`` exactly as it did
-    there; only an unreadable registry takes the hard-coded default.
+    A missing component in ``.ollama.network.default`` renders as ``null``, so an
+    absent host or port yields ``null:null``; only an unreadable registry takes
+    the hard-coded default.
     """
     override = os.environ.get(_OLLAMA_HOST_ENV)
-    if override:
+    if bool(override):
         return override
-    path = root / "src" / "modules" / "services.json"
+    path = root / "src" / "nucleus_svc" / "services.json"
     try:
         services = jsonio.read(path)
     except OSError, ValueError:
@@ -252,7 +225,7 @@ def ollama_host(root: Path) -> str:
 
 
 def sha256_of_file(path: Path) -> str:
-    """Return the SHA-256 of ``path`` as lowercase hex, as ``sha256_of_file`` did."""
+    """Return the SHA-256 of ``path`` as lowercase hex."""
     digest = hashlib.sha256()
     with path.open("rb") as handle:
         for chunk in iter(lambda: handle.read(65536), b""):
@@ -261,7 +234,7 @@ def sha256_of_file(path: Path) -> str:
 
 
 def _jq_text(value: JSON) -> str:
-    """Render ``value`` the way ``jq`` interpolation does, including ``null``."""
+    """Render ``value`` for endpoint interpolation, including ``null``."""
     match value:
         case None:
             return "null"

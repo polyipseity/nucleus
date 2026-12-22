@@ -1,0 +1,13 @@
+---
+# WinGet DSC v3 - HKLM long path support
+$schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
+resources:
+  - name: enableLongPathSupportSoNix
+    type: Microsoft.Windows/Registry
+    metadata:
+      description: Enable long path support so Nix store paths and deep Git worktrees do not hit the default 260-character Windows path limit
+    properties:
+      keyPath: HKLM\System\CurrentControlSet\Control\FileSystem
+      valueName: LongPathsEnabled
+      valueData:
+        DWord: 1

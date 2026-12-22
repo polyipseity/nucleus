@@ -1,0 +1,6 @@
+{
+  "$schema": "./nucleus-apps.schema.json",
+  "commands": [
+    "nucleus"
+  ]
+}

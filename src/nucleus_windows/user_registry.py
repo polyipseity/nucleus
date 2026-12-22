@@ -1,13 +1,12 @@
-"""The assembled user registry, as ``Load-UserRegistry.ps1`` hands it to PowerShell.
+"""The assembled user registry, printed as a ``users``/``primaryUser`` JSON document.
 
-The assembly is `nucleus.core.users`, the same code the POSIX consumers read, so
-the hosts cannot drift apart. This module is the command the Windows module runs
-in place of its own merge: it resolves the checkout, assembles the Windows
-registry, and prints the ``users``/``primaryUser`` document the PowerShell
-callers index into.
+The assembly is :mod:`nucleus.core.users`, the same code the POSIX consumers
+read, so the hosts cannot drift apart. This module resolves the checkout,
+assembles the Windows registry, and prints the document Windows callers index
+into.
 
-The three failures the original reported survive here with the original text,
-so a caller matching on that text still matches.
+The three failures reported here keep their exact text, so a caller matching on
+that text still matches.
 """
 
 import os
@@ -23,7 +22,7 @@ from nucleus.core.output import Level
 """Public API of this module."""
 __all__ = ("assemble", "main")
 
-"""The label every error line carries, as the PowerShell module spelled it."""
+"""The label every error line carries."""
 _COMMAND = "Load-UserRegistry"
 
 """The host whose keyed fields the registry resolves, since only Windows reads it."""
@@ -71,11 +70,11 @@ def _repo_root(argv: Sequence[str]) -> Path:
 
 
 def assemble(root: Path) -> Mapping[str, JSON]:
-    """Return the registry under ``root`` projected to the PowerShell document.
+    """Return the registry under ``root`` projected to the Windows registry document.
 
     A user without a ``homeDirectory`` is refused by name rather than carried as
-    null, and an empty registry is refused at all: each was a refusal the
-    original made before any caller saw a record it could not place.
+    null, and an empty registry is refused at all, before any caller sees a
+    record it could not place.
     """
     users_root = root / "src" / "users"
     if not users_root.is_dir():
@@ -110,7 +109,7 @@ def assemble(root: Path) -> Mapping[str, JSON]:
 
 
 def _emit(message: str, level: Level | None) -> None:
-    """Write one console line for the command the original reported under."""
+    """Write one console line for ``_COMMAND`` at ``level``."""
     output.emit(
         _COMMAND,
         message,

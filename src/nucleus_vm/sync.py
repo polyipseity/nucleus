@@ -29,7 +29,7 @@ from nucleus_vm.options import Options
 """Public API of this module."""
 __all__ = ("run",)
 
-"""Where UTM installs itself, the guard ``vm_sync_utm_vms`` read."""
+"""Where UTM installs itself, the guard checked before syncing."""
 _UTM_APP = Path("/Applications/UTM.app")
 
 """Where UTM keeps its own command line client."""
@@ -38,7 +38,7 @@ _UTMCTL = _UTM_APP / "Contents" / "MacOS" / "utmctl"
 """Where the NixOS module writes one domain XML per guest."""
 _LIBVIRT_DIR = Path("/var/lib/nucleus/vms")
 
-"""How long ``wait_for_utm_registration`` polled before giving up, in seconds."""
+"""How long registration polling waits before giving up, in seconds."""
 _REGISTRATION_TIMEOUT = 120.0
 
 """Where the macOS config task writes one rendered plist per guest."""
@@ -121,7 +121,7 @@ def _start_default_network(options: Options) -> None:
     """Bring the libvirt default network up once, tolerating a failed step.
 
     A guest with no network is still worth defining, so each failure warns and
-    the run continues, which is what the shell's ``warn`` did.
+    the run continues.
     """
     if not _virsh("net-list", "--all"):
         return
@@ -233,7 +233,7 @@ def _deregister(name: str) -> bool:
 
 
 def _wait_registered(name: str) -> bool:
-    """Poll until UTM lists ``name``, within the timeout the shell used."""
+    """Poll until UTM lists ``name``, up to the registration timeout."""
     deadline = _REGISTRATION_TIMEOUT
     while deadline > 0:
         if name in _registered_names():

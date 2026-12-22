@@ -65,7 +65,7 @@ def sync_caddy_service(repo_root: Path, program_data: Path, *, enabled: bool) ->
     root = program_data / "nucleus" / "caddy"
     for subdirectory in (root / "log", root / "config", root / "data"):
         subdirectory.mkdir(parents=True, exist_ok=True)
-    declaration = _services(repo_root / "src" / "modules" / "services.json")
+    declaration = _services(repo_root / "src" / "nucleus_svc" / "services.json")
     if declaration is None:
         _report(
             "failed to read services.json; skipping Caddy service convergence.",

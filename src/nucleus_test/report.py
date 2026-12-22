@@ -34,7 +34,7 @@ def print_message(message: str, *, paint: Palette | None = None) -> None:
 
 
 def print_raw(text: str, *, stream: TextIO | None = None) -> None:
-    """Write a child's own text unchanged, as the shell let a tool write it."""
+    """Write a child's own text unchanged."""
     _REPORTER.raw(text, stream=stream)
 
 

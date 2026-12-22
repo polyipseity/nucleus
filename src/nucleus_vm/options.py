@@ -1,8 +1,7 @@
 """The parsed option set ``nucleus vm`` dispatches on.
 
-The shell kept these in two dozen globals filled by a two-pass parser. One
-frozen record replaces them, so a subcommand receives the whole option set and
-cannot observe a half-parsed line.
+The parser fills one frozen record, so a subcommand receives the whole option
+set and cannot observe a half-parsed line.
 """
 
 from dataclasses import dataclass
@@ -16,7 +15,7 @@ ACTION = "help"
 
 @dataclass(frozen=True, slots=True)
 class Options:
-    """Every option the command line can set, with the shell's defaults."""
+    """Every option the command line can set, with its default value."""
 
     action: str = ACTION
     arguments: tuple[str, ...] = ()

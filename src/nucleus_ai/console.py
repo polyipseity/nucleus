@@ -1,8 +1,7 @@
-"""The F1 lines ``nucleus ai`` writes, with the label the shell derived.
+"""The F1 lines ``nucleus ai`` writes under its command label.
 
-``nucleus utils output`` printed one line per verb the shell called; the grammar
-and the colour rules live in :mod:`nucleus.core.output`, and this module only
-fixes the command label the shell derived from the script name.
+The grammar and the colour rules live in :mod:`nucleus.core.output`; this module
+fixes the command label and emits one line per call.
 """
 
 import sys
@@ -22,18 +21,18 @@ __all__ = (
     "warn",
 )
 
-"""The label every line carries; the shell derived it from ``ai.sh``."""
+"""The label every line carries; it is the command name."""
 _PROGRAM = "ai"
 
 
 class AiError(Exception):
     """A condition the command reports as one F1 error and then abandons.
 
-    The shell has no exception type for this: with ``set -e`` in force an
-    ``error`` call ended the run with status 1, so every such call reaches this
-    exception instead. ``code`` carries the status a child process reported,
-    ``reported`` marks a line that is already written, and ``usage`` asks the
-    dispatcher to follow the line with the usage text on stderr.
+    ``error`` writes the line and raises this exception, which the exit-code
+    boundary turns into status 1, so every failing path abandons the run.
+    ``code`` carries the status a child process reported, ``reported`` marks a
+    line that is already written, and ``usage`` asks the dispatcher to follow
+    the line with the usage text on stderr.
     """
 
     def __init__(

@@ -1,8 +1,7 @@
 """The ``nucleus ai`` entry point: dispatch, the usage text, and the exit code.
 
-The shell entry point owned all of this. The subcommands now live in their own
-modules, and this one keeps the flag grammar, the output, and the exit statuses
-that ``scripts/ai.sh`` and every caller of it observe.
+The subcommands live in their own modules; this entry point keeps the flag
+grammar, the output, and the exit statuses that callers observe.
 """
 
 import sys
@@ -23,7 +22,7 @@ from nucleus_ai import (
 """Public API of this module."""
 __all__ = ("main",)
 
-"""The usage text, byte-identical to the text the shell entry point printed."""
+"""The usage text this command prints."""
 _USAGE = """usage: nucleus ai sync|list|status|endpoint|config [options]
   sync                              Pull models and remove orphans.
   list                              List AI models by profile.
@@ -66,8 +65,8 @@ def main(invocation: Invocation) -> int:
         console.error_line(str(error))
         return 1
     except KeyboardInterrupt:
-        # WHY: an interrupted run stops the command like the shell's own SIGINT
-        # would, and reports the conventional status.
+        # WHY: an interrupted run stops the command and reports the conventional
+        # SIGINT status.
         return 130
 
 

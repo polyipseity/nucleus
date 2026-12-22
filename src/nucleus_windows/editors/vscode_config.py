@@ -8,15 +8,14 @@ host-keyed to ``Windows``, so the repo tree stays shared across hosts.
 
 ``chatLanguageModels.json`` is the one exception: it is a regular file whose
 model entries are merged by name from the repo source, so model entries VS Code
-adds survive the next sync. Every other item carries the three conflict
-outcomes of the original — a correct symlink is a no-op, a symlink elsewhere is
-replaced, and a real file or directory aborts the run, because merging it by
-hand is the only way to keep its content.
+adds survive the next sync. Every other item has three conflict outcomes: a
+correct symlink is a no-op, a symlink elsewhere is replaced, and a real file or
+directory aborts the run, because merging it by hand is the only way to keep its
+content.
 
-The original wrote the merge through ``ConvertTo-Json``; this module writes it
-through :mod:`nucleus.core.jsonio`, which adds the trailing newline the original
-suppressed with ``-NoNewline``. Symlink creation needs Developer Mode or an
-elevated session, which the original probed once up front.
+The merge is written through :mod:`nucleus.core.jsonio`, which adds a trailing
+newline. Symlink creation needs Developer Mode or an elevated session, which
+the run checks once up front.
 """
 
 import ctypes
@@ -121,19 +120,18 @@ def _sync_link(source: Path, link: Path, *, noun: str, enabled: bool) -> bool:
             link.unlink()
             _emit(f"removed VS Code config {noun} symlink: {link}", None)
         return True
-    if link.is_symlink() or link.exists():
+    if link.is_symlink():
         if _same_target(link, source):
             return True
-        if link.is_symlink():
-            _set_delete_protection(link, remove=True)
-            link.unlink()
-        else:
-            _emit(
-                f"Sync-VSCodeConfig: {link} is not a managed symlink — merge any "
-                f"wanted content into {source} and remove it, then re-run apply.",
-                Level.ERROR,
-            )
-            return False
+        _set_delete_protection(link, remove=True)
+        link.unlink()
+    elif link.exists():
+        _emit(
+            f"Sync-VSCodeConfig: {link} is not a managed symlink — merge any "
+            f"wanted content into {source} and remove it, then re-run apply.",
+            Level.ERROR,
+        )
+        return False
     link.parent.mkdir(parents=True, exist_ok=True)
     link.symlink_to(source)
     _set_delete_protection(link, remove=False)
@@ -170,7 +168,12 @@ def _merge_chat_language_models(source: Path, destination: Path) -> None:
     appended when the destination has none, so VS Code-added entries survive.
     """
     repo_items = _array(jsonio.read(source))
-    merged = _merged(_destination_items(destination), repo_items)
+    existing = _destination_items(destination)
+    merged = _merged(existing, repo_items)
+    # WHY the early return: a converged destination must stay untouched, or every
+    # apply rewrites the file and reports a merge that changed nothing.
+    if destination.is_file() and merged == existing:
+        return
     jsonio.write_atomic(destination, merged)
     _emit(f"merged chatLanguageModels from {source} to {destination}", None)
 
@@ -211,8 +214,7 @@ def _named(entries: Sequence[JSON], item: JSON) -> int | None:
 def _name(entry: JSON) -> str | None:
     """Return the case-folded ``name`` of the object ``entry``, if it carries one.
 
-    WHY the fold: the original compared with PowerShell's ``-eq``, which matches
-    strings case-insensitively.
+    WHY the fold: ``name`` matching is case-insensitive.
     """
     if not isinstance(entry, Mapping):
         return None
@@ -230,26 +232,30 @@ def _array(value: JSON) -> list[JSON]:
 def _user_dirs() -> tuple[Path, ...]:
     """Return the ``User`` data directory of every VS Code channel.
 
-    WHY ``%APPDATA%``: the original built the same directory from the invoking
-    profile plus ``AppData\\Roaming``; reading the variable it stands for means a
-    host without an application-data directory converges nothing instead of
-    inventing a path below a profile.
+    WHY ``%APPDATA%``: the invoking profile plus ``AppData\\Roaming`` names the
+    same directory; reading the variable it stands for means a host without an
+    application-data directory converges nothing instead of inventing a path
+    below a profile.
     """
     app_data = os.environ.get("APPDATA")
-    if not app_data:
+    if not bool(app_data):
         return ()
     return tuple(Path(app_data) / channel / "User" for channel in _CHANNELS)
 
 
 def _same_target(link: Path, source: Path) -> bool:
-    """Return whether ``link`` is a symlink to ``source``, ignoring case."""
+    r"""Return whether ``link`` reaches ``source``.
+
+    WHY the resolve: the deny-delete ACE this module leaves on a Windows link sits
+    on the link, so a converged link is recognised from the path the filesystem
+    ends at rather than from the target text read off the link. The two sibling
+    convergers, ``symlinks._place_link`` and ``nucleus_windows.managed_links``,
+    resolve for the same reason, which also folds the ``\\?\`` form and the case
+    differences the filesystem itself ignores.
+    """
     if not link.is_symlink():
         return False
-    try:
-        target = link.readlink()
-    except OSError:
-        return False
-    return str(target).casefold() == str(source).casefold()
+    return link.resolve() == source.resolve()
 
 
 def _resolve_entry(repo_root: Path, user: str, entry_name: str) -> Path:
@@ -270,7 +276,7 @@ def _resolve_file(repo_root: Path, user: str, relative: str) -> Path:
     """Return the overlay file ``relative`` names, per-user entry first then default.
 
     Only the first path segment is overlay-merged; the rest resolves inside the
-    entry that segment selected, as ``Resolve-UserConfigFile`` did.
+    entry that segment selected.
     """
     segment, _, rest = relative.partition("/")
     per_user = repo_root / "src" / "users" / user / _CONFIG / segment
@@ -308,7 +314,7 @@ def _require_symlink_privilege() -> None:
 
 def _elevated() -> bool:
     """Return whether the invoking Windows token is elevated."""
-    windll = getattr(ctypes, "windll")
+    windll = ctypes.windll  # ty: ignore[possibly-missing-attribute] - Windows-only ctypes attribute
     return bool(windll.shell32.IsUserAnAdmin())
 
 
@@ -330,10 +336,10 @@ def _developer_mode() -> bool:
 def _set_delete_protection(path: Path, *, remove: bool) -> None:
     """Deny the invoking user the delete permission on the symlink ``path``, or clear it.
 
-    WHY: the original ran ``icacls`` with ``/L`` and a deny ACE, which is an
-    operation on a link's own security descriptor. Only Windows has that security
-    model, so a run on another host performs nothing here rather than inventing
-    a privilege it does not have.
+    WHY: ``icacls`` with ``/L`` and a deny ACE is an operation on a link's own
+    security descriptor. Only Windows has that security model, so a run on
+    another host performs nothing here rather than inventing a privilege it does
+    not have.
     """
     if sys.platform != "win32":
         return
@@ -359,7 +365,7 @@ def _set_delete_protection(path: Path, *, remove: bool) -> None:
     completed = process.run(argv, check=False)
     if completed.ok:
         return
-    # WHY both streams: the original captured `icacls` with `2>&1`.
+    # WHY both streams: combine stdout and stderr so the failure names all `icacls` output.
     message = f"{failure} : {completed.stdout}{completed.stderr}"
     _emit(message, Level.ERROR)
     raise VSCodeConfigError(message)
@@ -373,7 +379,7 @@ def _principal() -> str:
 
 
 def _username() -> str:
-    """Return the invoking user, as the original read ``[Environment]::UserName``."""
+    """Return the invoking user from ``USERNAME``."""
     return os.environ.get("USERNAME", "")
 
 

@@ -1,7 +1,7 @@
 """The pre-rebuild phases: health check, pre-build, pins, and the rebuild itself.
 
-Each function is one phase of the shell's ordering, and each reports through
-the same labels the shell used so an operator's log reads the same.
+Each function is one phase of the rebuild ordering, and each reports through
+the same labels so an operator's log reads the same.
 """
 
 import os
@@ -18,9 +18,9 @@ __all__ = (
     "pin_devshell",
     "pin_flake_inputs",
     "pre_build",
-    "switch",
-    "run_health_check",
     "rebuild",
+    "run_health_check",
+    "switch",
 )
 
 """The profile that keeps the flake-input sources alive across GC."""
@@ -57,7 +57,11 @@ def run_health_check(
     if min_free_bytes:
         arguments.extend(("--min-free-bytes", min_free_bytes))
     _require(
-        nix.run(root, ("run", f"{root}/src#apply", "--", *arguments), as_root=False)
+        nix.run(
+            root,
+            ("run", f"{root}/src#nucleus", "--", "apply", *arguments),
+            as_root=False,
+        )
     )
 
 
@@ -232,11 +236,10 @@ def rebuild(root: Path, *, as_root: bool, app: str, flake: str) -> None:
 
 
 def _whole_seconds(name: str, default: int) -> int:
-    """Return ``name`` as whole seconds, refusing what the shell refused."""
+    """Return ``name`` as whole seconds, refusing non-digit input."""
     raw = os.environ.get(name) or str(default)
     if not raw.isdigit():
-        # WHY status 2: the shell's bounded runner returned 2 for this input and
-        # the caller aborted with that status.
+        # WHY status 2: a configuration mistake aborts with status 2.
         console.error(
             f"store lock deadline must be whole seconds (got '{raw}')", code=2
         )

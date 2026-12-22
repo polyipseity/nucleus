@@ -1,10 +1,9 @@
 """Step 08: the service registry agrees with the hosts and with each user's overrides.
 
-The shell step asked ``jq`` six questions of ``services.json`` and one of
-``host-platform-registry.json``. They are plain comparisons, so they are plain
-Python now, read through :mod:`nucleus.core.jsonio`. Each rule still reports one
-line per offending entry, naming the service, the host, and the field, and the
-rules run in the order the shell ran them so the output keeps its shape.
+The rules read ``services.json``, ``host-platform-registry.json``, and per-user
+overrides through :mod:`nucleus.core.jsonio`. Each finding reports one line per
+offending entry naming the service, the host, and the field. The rules run in
+fixed order so the output keeps its shape.
 
 The registry's shape is ``services.schema.json``'s job in step 07. This step
 answers the questions a schema cannot: whether a host's platform ref matches the
@@ -25,13 +24,17 @@ from nucleus_check.registration import StepContext
 __all__ = ("run",)
 
 """The service registry every other file in this step is compared against."""
-_SERVICES = Path("src/modules/services.json")
+_SERVICES = Path("src/nucleus_svc/services.json")
 
 """The registry that decides which platform each host runs."""
-_HOST_PLATFORMS = Path("src/modules/host-platform-registry.json")
+_HOST_PLATFORMS = Path("src/nucleus/config/host-platform-registry.json")
 
-"""The tree that holds one override file per user."""
-_USERS = Path("src/users")
+"""The tree that holds one override file per user, spelled as the messages print it.
+
+WHY a string, not a ``Path``: every message joins this prefix with ``/``, and a
+Windows ``Path`` prints a mixed ``src\\users/me``.
+"""
+_USERS = "src/users"
 
 """The user whose overrides are the defaults rather than an override."""
 _DEFAULTS = "default"
@@ -91,16 +94,16 @@ def _registry(context: StepContext) -> tuple[Mapping[str, JSON], int]:
     path = context.repo_root / _SERVICES
     if not path.is_file():
         report.print_step_error(context, f"services.json not found at {_SERVICES}")
-        return {}, 1
+        return dict[str, JSON](), 1
     try:
         document = jsonio.read(path)
     except (OSError, ValueError) as error:
         report.print_step_error(context, str(error))
-        return {}, 1
+        return dict[str, JSON](), 1
     body = _object(document)
     if body is None:
         report.print_step_error(context, f"{_SERVICES}: not a JSON object")
-        return {}, 1
+        return dict[str, JSON](), 1
     return body, 0
 
 
@@ -133,7 +136,7 @@ def _entries(context: StepContext, registry: Mapping[str, JSON]) -> int:
         if hosts is None:
             report.print_step_error(context, f"services.json: '{name}' missing hosts")
             errors += 1
-        if not hosts:
+        if not bool(hosts):
             report.print_step_error(
                 context, f"services.json: '{name}' has no host entries"
             )
@@ -195,8 +198,8 @@ def _entries(context: StepContext, registry: Mapping[str, JSON]) -> int:
                 continue
             if _value_or(host, "scope", "") != "user":
                 continue
-            # WHY the two spellings: a missing justification renders as jq's
-            # "null", while an empty string renders as nothing, and both leave a
+            # WHY the two spellings: a missing justification renders as "null",
+            # while an empty string renders as nothing, and both leave a
             # user-scoped service unexplained.
             if _text(host.get("justification")) in ("", "null"):
                 report.print_step_error(
@@ -343,7 +346,7 @@ def _carries_required(host: Mapping[str, JSON]) -> bool:
 
 
 def _value_or(host: Mapping[str, JSON], name: str, fallback: str) -> str:
-    """Return ``host[name]`` as text, or ``fallback`` where jq's ``//`` falls through."""
+    """Return ``host[name]`` as text, or ``fallback`` when it is missing or false."""
     value = host.get(name)
     if value is None or value is False:
         return fallback
@@ -351,7 +354,7 @@ def _value_or(host: Mapping[str, JSON], name: str, fallback: str) -> str:
 
 
 def _text(value: JSON) -> str:
-    """Return ``value`` as jq's ``tostring`` renders it, which the messages quote."""
+    """Return ``value`` as text: strings unchanged, booleans lower-case, null as ``null``."""
     if isinstance(value, str):
         return value
     if value is None:

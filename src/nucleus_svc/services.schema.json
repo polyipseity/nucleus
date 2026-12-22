@@ -1,0 +1,574 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "properties": {
+    "$schema": {
+      "$ref": "../nucleus/config/registry-common.schema.json#/definitions/schemaProperty"
+    },
+    "$logging": {
+      "$ref": "#/definitions/hostLoggingRoots",
+      "description": "Per-host log root paths (canonical host keys: MacBook, NixOS, Windows)."
+    }
+  },
+  "additionalProperties": {
+    "properties": {
+      "description": {
+        "type": "string"
+      },
+      "displayName": {
+        "type": "string"
+      },
+      "lifecycle": {
+        "description": "Shared policy data for the service, consumed by the CLI tooling from a single definition. Contains no failure-classification tokens and no user-facing text: restart cadence and revival belong to the platform manager on every host.",
+        "properties": {
+          "mountAttachTimeoutSeconds": {
+            "description": "Seconds nucleus svc waits for a cloud mount volume to attach after an agent start or restart. A timeout, not an interval and not a retry count.",
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "additionalProperties": false
+      },
+      "logging": {
+        "$ref": "#/definitions/loggingEntry"
+      },
+      "network": {
+        "additionalProperties": {
+          "$ref": "#/definitions/endpoint"
+        },
+        "description": "Named network endpoints exposed by this service (omit for services with no network interface, e.g. Unix-socket-only).",
+        "type": "object"
+      },
+      "hosts": {
+        "allOf": [
+          {
+            "$ref": "../nucleus/config/registry-common.schema.json#/definitions/hostsParity"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "MacBook": {
+                "$ref": "#/definitions/hostEntry"
+              },
+              "NixOS": {
+                "$ref": "#/definitions/hostEntry"
+              },
+              "Windows": {
+                "$ref": "#/definitions/hostEntry"
+              }
+            }
+          }
+        ]
+      },
+      "firing": {
+        "description": "Service firing model. daemon services are long-running and may be revived by the watchdog; timer services run on a schedule and must not be restarted by the watchdog when idle.",
+        "type": "string",
+        "enum": [
+          "daemon",
+          "timer"
+        ],
+        "default": "daemon"
+      }
+    },
+    "required": [
+      "displayName",
+      "hosts",
+      "logging"
+    ],
+    "type": "object",
+    "allOf": [
+      {
+        "if": {
+          "properties": {
+            "logging": {
+              "properties": {
+                "capture": {
+                  "const": "none"
+                }
+              },
+              "required": [
+                "capture"
+              ]
+            }
+          }
+        },
+        "then": {},
+        "else": {
+          "properties": {
+            "logging": {
+              "required": [
+                "dirs"
+              ],
+              "properties": {
+                "dirs": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "system": {
+                          "minItems": 1
+                        }
+                      },
+                      "required": [
+                        "system"
+                      ]
+                    },
+                    {
+                      "properties": {
+                        "user": {
+                          "minItems": 1
+                        }
+                      },
+                      "required": [
+                        "user"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    ]
+  },
+  "definitions": {
+    "hostLogRoots": {
+      "description": "User and system log directory paths for one host. MacBook logDir uses ~/Library/Application Support/nucleus/logs (native USER root) for nucleus/logs consistency across hosts.",
+      "properties": {
+        "logDir": {
+          "description": "User-level log root. May use ~ (POSIX) or %ENV% (Windows) templates.",
+          "type": "string"
+        },
+        "systemLogDir": {
+          "description": "System-level log root. MacBook uses /Library/Application Support/nucleus/logs (native SYSTEM root).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "logDir",
+        "systemLogDir"
+      ],
+      "type": "object"
+    },
+    "hostLoggingRoots": {
+      "description": "Log roots keyed by canonical hostname (MacBook, NixOS, Windows).",
+      "properties": {
+        "MacBook": {
+          "$ref": "#/definitions/hostLogRoots"
+        },
+        "NixOS": {
+          "$ref": "#/definitions/hostLogRoots"
+        },
+        "Windows": {
+          "$ref": "#/definitions/hostLogRoots"
+        }
+      },
+      "required": [
+        "MacBook",
+        "NixOS",
+        "Windows"
+      ],
+      "type": "object"
+    },
+    "loggingEntry": {
+      "description": "Logging configuration for a service. Per-platform entry overrides the top-level logging block.",
+      "properties": {
+        "capture": {
+          "description": "Which streams to capture: all, stdout, stderr, or none.",
+          "type": "string",
+          "enum": [
+            "all",
+            "stdout",
+            "stderr",
+            "none"
+          ],
+          "default": "all"
+        },
+        "compress": {
+          "description": "Compress rotated archives with gzip.",
+          "type": "boolean",
+          "default": true
+        },
+        "dirs": {
+          "description": "Log subdirectories this service needs under each log root. Values are subdirectory names (may differ from the service key, e.g. 'caddy' uses 'https-proxy'). Multiple dirs are declared when a service has both launchd-captured stdout/stderr and application-level logs on separate paths (e.g. jellyfin uses 'jellyfin' for launchd capture and 'jellyfin-app' for its internal --logdir).",
+          "properties": {
+            "system": {
+              "description": "Subdirs needed under the system-wide log root.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "user": {
+              "description": "Subdirs needed under the per-user log root.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          "type": "object"
+        },
+        "instanceDirs": {
+          "description": "Log subdirectories that exist once per runtime instance of a prefixMatch entry, named from an <instance> token. The service itself creates these directories (apply-time dir provisioning cannot know the instance ids), while rotation and expiry walk the whole log root recursively. Declared per platform host entry, not top-level: instance ids differ per host, and a host without file capture (journald) declares none.",
+          "properties": {
+            "system": {
+              "description": "Per-instance subdirs needed under the system-wide log root.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "user": {
+              "description": "Per-instance subdirs needed under the per-user log root. The <instance> token expands to the instance id minus the host entry's 'service' prefix.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          "type": "object"
+        },
+        "eventLog": {
+          "description": "Windows Event Log query config for native services (ignored on other platforms).",
+          "properties": {
+            "logName": {
+              "description": "Event Log name to query via Get-WinEvent (default: Application).",
+              "type": "string",
+              "default": "Application"
+            },
+            "provider": {
+              "description": "Event Log provider name registered by the service.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "provider"
+          ],
+          "type": "object"
+        },
+        "level": {
+          "description": "App-level log severity hint (passed as env var to the service if supported).",
+          "type": "string",
+          "default": null
+        },
+        "maxFiles": {
+          "description": "Number of rotated archives to keep.",
+          "type": "integer",
+          "minimum": 0,
+          "default": 4
+        },
+        "maxSize": {
+          "description": "Maximum log file size in bytes before rotation.",
+          "type": "integer",
+          "minimum": 1024,
+          "default": 1000000
+        },
+        "sanitize": {
+          "description": "Strip control characters (ANSI escapes, \\r) from log output.",
+          "type": "boolean",
+          "default": true
+        }
+      },
+      "type": "object"
+    },
+    "macosLaunchctlEntry": {
+      "properties": {
+        "launchdDomain": {
+          "description": "Actual launchd domain for this service (gui/<uid> or user/<uid>). Determines the launchctl target. Required when scope=user.",
+          "enum": [
+            "gui",
+            "user"
+          ],
+          "type": "string"
+        },
+        "scope": {
+          "description": "Service scope (user agent or system daemon). Determines watchdog filtering and elevation requirements.",
+          "enum": [
+            "user",
+            "system"
+          ],
+          "type": "string"
+        },
+        "justification": {
+          "description": "Why this service is user-scoped when the policy default is system-wide. Required when scope=user.",
+          "type": "string"
+        },
+        "logging": {
+          "$ref": "#/definitions/loggingEntry"
+        },
+        "onDemand": {
+          "description": "Service is intentionally on-demand \u2014 the watchdog must not auto-restart it when it is not running. Use for services with KeepAlive=false that are started explicitly by apply/vm/svc.",
+          "type": "boolean",
+          "default": false
+        },
+        "prefixMatch": {
+          "description": "Match all services with this prefix",
+          "type": "boolean"
+        },
+        "runAsUser": {
+          "description": "Service runs as the console user via UserName (not root). Needed for chown logic on macOS.",
+          "type": "boolean",
+          "default": false
+        },
+        "service": {
+          "description": "launchd service label",
+          "type": "string"
+        },
+        "socketActivated": {
+          "description": "Service is socket-activated by launchd (e.g. sshd). Shows as \"listening\" in status instead of \"inactive\".",
+          "type": "boolean"
+        },
+        "unitPath": {
+          "description": "Canonical install path for the supervisor unit file. Backend resolves __INSTANCE__ token and leading ~ expansion. Required for file-backed supervisors (macos-launchctl, nixos-systemctl).",
+          "type": "string"
+        },
+        "type": {
+          "const": "macos-launchctl"
+        }
+      },
+      "required": [
+        "type",
+        "service",
+        "unitPath"
+      ],
+      "type": "object"
+    },
+    "windowsNativeEntry": {
+      "properties": {
+        "justification": {
+          "description": "Explanation of platform-specific configuration choices.",
+          "type": "string"
+        },
+        "logging": {
+          "$ref": "#/definitions/loggingEntry"
+        },
+        "onDemand": {
+          "description": "Service is intentionally on-demand \u2014 the watchdog must not auto-restart it when it is not running. Use for services with KeepAlive=false that are started explicitly by apply/vm/svc.",
+          "type": "boolean",
+          "default": false
+        },
+        "prefixMatch": {
+          "description": "Match all services with this prefix",
+          "type": "boolean"
+        },
+        "service": {
+          "description": "Windows service name",
+          "type": "string"
+        },
+        "type": {
+          "const": "windows-native"
+        }
+      },
+      "required": [
+        "type",
+        "service"
+      ],
+      "type": "object"
+    },
+    "windowsUserAutostartEntry": {
+      "properties": {
+        "justification": {
+          "description": "Why this service is user-scoped.",
+          "type": "string"
+        },
+        "logging": {
+          "$ref": "#/definitions/loggingEntry"
+        },
+        "service": {
+          "description": "HKCU Run value name for the per-user logon carrier.",
+          "type": "string"
+        },
+        "type": {
+          "const": "windows-user-autostart"
+        }
+      },
+      "required": [
+        "type",
+        "service"
+      ],
+      "type": "object"
+    },
+    "endpoint": {
+      "description": "A single network endpoint with host, port, and protocol.",
+      "properties": {
+        "host": {
+          "description": "IP address or hostname the service binds to or is reachable at.",
+          "type": "string"
+        },
+        "port": {
+          "description": "TCP port number.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "protocol": {
+          "description": "Application-layer protocol.",
+          "enum": [
+            "http",
+            "https",
+            "tcp"
+          ],
+          "type": "string"
+        },
+        "health": {
+          "description": "Optional liveness probe contract. When absent, a probe checks transport only. When present, a probe GETs path and requires the declared expect match.",
+          "properties": {
+            "path": {
+              "description": "HTTP path to GET for the liveness probe, for example \"/health\".",
+              "type": "string"
+            },
+            "expect": {
+              "description": "Expected response match. Body assertions must stay generic.",
+              "properties": {
+                "status": {
+                  "description": "Exact expected HTTP status code.",
+                  "type": "integer"
+                },
+                "statusClass": {
+                  "description": "Expected HTTP status class.",
+                  "type": "string",
+                  "enum": [
+                    "2xx",
+                    "3xx",
+                    "4xx",
+                    "5xx"
+                  ]
+                },
+                "bodyJsonSubset": {
+                  "description": "Generic JSON subset that the response body must contain.",
+                  "type": "object"
+                }
+              },
+              "additionalProperties": false,
+              "type": "object"
+            },
+            "timeoutSeconds": {
+              "description": "Probe timeout in seconds.",
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "additionalProperties": false,
+          "type": "object"
+        }
+      },
+      "required": [
+        "host",
+        "port",
+        "protocol"
+      ],
+      "type": "object"
+    },
+    "serviceRuntimeEntry": {
+      "description": "Service runtime configuration for one host",
+      "oneOf": [
+        {
+          "$ref": "#/definitions/macosLaunchctlEntry"
+        },
+        {
+          "$ref": "#/definitions/nixosSystemctlEntry"
+        },
+        {
+          "$ref": "#/definitions/windowsNativeEntry"
+        },
+        {
+          "$ref": "#/definitions/windowsUserAutostartEntry"
+        },
+        {
+          "$ref": "#/definitions/windowsSchtaskEntry"
+        },
+        {
+          "$ref": "../nucleus/config/registry-common.schema.json#/definitions/omittedEntry"
+        }
+      ]
+    },
+    "hostEntry": {
+      "allOf": [
+        {
+          "$ref": "../nucleus/config/registry-common.schema.json#/definitions/hostEntryBase"
+        },
+        {
+          "$ref": "#/definitions/serviceRuntimeEntry"
+        }
+      ],
+      "description": "Host-specific service configuration with platform reference"
+    },
+    "windowsSchtaskEntry": {
+      "properties": {
+        "justification": {
+          "description": "Explanation of platform-specific configuration choices.",
+          "type": "string"
+        },
+        "logging": {
+          "$ref": "#/definitions/loggingEntry"
+        },
+        "prefixMatch": {
+          "description": "Match all tasks with this prefix",
+          "type": "boolean"
+        },
+        "service": {
+          "description": "Scheduled-task name prefix for prefixMatch entries. Combined with taskPath it forms the full task id, so instance ids can be derived from the cloud-drive manifest rather than stored.",
+          "type": "string"
+        },
+        "taskPath": {
+          "description": "Scheduled task path (e.g. \\\\NucleusLiteLLM)",
+          "type": "string"
+        },
+        "type": {
+          "const": "windows-schtask"
+        }
+      },
+      "required": [
+        "type",
+        "taskPath"
+      ],
+      "type": "object"
+    },
+    "nixosSystemctlEntry": {
+      "properties": {
+        "justification": {
+          "description": "Why this service is user-scoped when the policy default is system-wide. Required when scope=user.",
+          "type": "string"
+        },
+        "logging": {
+          "$ref": "#/definitions/loggingEntry"
+        },
+        "prefixMatch": {
+          "description": "Match all units with this prefix",
+          "type": "boolean"
+        },
+        "scope": {
+          "description": "systemd scope",
+          "enum": [
+            "user",
+            "system"
+          ],
+          "type": "string"
+        },
+        "service": {
+          "description": "systemd unit name",
+          "type": "string"
+        },
+        "unitPath": {
+          "description": "Canonical install path for the systemd unit file. Backend resolves __INSTANCE__ token and leading ~ expansion. Required for file-backed supervisors (nixos-systemctl).",
+          "type": "string"
+        },
+        "type": {
+          "const": "nixos-systemctl"
+        }
+      },
+      "required": [
+        "type",
+        "service",
+        "unitPath"
+      ],
+      "type": "object"
+    }
+  },
+  "description": "Registry of manageable services for nucleus svc across macOS, NixOS, and Windows",
+  "title": "nucleus service registry",
+  "type": "object"
+}

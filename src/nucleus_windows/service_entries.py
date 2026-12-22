@@ -1,8 +1,7 @@
-"""Service convergence entry points for the Windows host apply.
+"""Convergence entry points the Windows host apply invokes.
 
-Each function answers the question its PowerShell predecessor answered and takes
-the same arguments, so the apply can call one or the other without changing the
-surrounding step. The bodies live in :mod:`nucleus_windows.system_services`.
+Each function receives the arguments the DSC handover passes for that step and
+delegates the work to the module named in its body.
 """
 
 import importlib
@@ -25,10 +24,14 @@ from nucleus.core import (
     rv_packages,
     skills,
     user_overlay,
+    users,
 )
 from nucleus.core.jsonio import JSON
+from nucleus.dsc import apply as dsc_apply
+from nucleus.dsc import convert as dsc_convert
+from nucleus_apply import jellyfin_accounts, jellyfin_libraries, setup_misc
 from nucleus_integrations import autostart, menu_bar
-from nucleus_svc import health_records
+from nucleus_svc import health_records, log_management, watchdog_cli
 from nucleus_windows import (
     app_configs,
     app_shim,
@@ -39,12 +42,9 @@ from nucleus_windows import (
     executable,
     git_ssh_config,
     hermes_config,
-    jellyfin_accounts,
-    jellyfin_libraries,
     language_list,
     libreoffice,
     link_declarations,
-    log_management,
     managed_links,
     managed_paths,
     managed_services,
@@ -57,7 +57,6 @@ from nucleus_windows import (
     setup_camilla,
     setup_cargo_binstall,
     setup_harness_python,
-    setup_misc,
     setup_pi,
     setup_rustup,
     setup_scoop,
@@ -65,6 +64,7 @@ from nucleus_windows import (
     setup_uv,
     shell_profile,
     small,
+    steamcmd,
     superpowers,
     symlink_manifest,
     system_keys,
@@ -76,9 +76,6 @@ from nucleus_windows import (
     user_services,
     user_state,
     wallpapers,
-    watchdog,
-    winget_configuration,
-    winget_dsc,
 )
 from nucleus_windows.editors import (
     cursor_manifest,
@@ -109,17 +106,17 @@ __all__ = (
     "artifacts_main",
     "caddy_ca_main",
     "caddy_main",
-    "cloud_drives_main",
-    "dev_repos_main",
     "camilladsp_gui_main",
     "camilladsp_heartbeat_main",
     "camilladsp_service_main",
+    "cloud_drives_main",
+    "dev_repos_main",
     "discord_music_rpc_main",
     "ensure_log_dir_main",
     "jellyfin_accounts_main",
     "jellyfin_libraries_main",
-    "libreoffice_main",
     "language_list_main",
+    "libreoffice_main",
     "links_main",
     "litellm_main",
     "openssh_main",
@@ -134,8 +131,8 @@ __all__ = (
     "ssh_host_key_main",
     "steamcmd_main",
     "terminal_activation_main",
-    "wifi_mac_main",
     "wallpapers_main",
+    "wifi_mac_main",
     "winget_configuration_main",
 )
 
@@ -157,6 +154,12 @@ _PROGRAM_DATA = Path("C:/ProgramData")
 
 """The Windows system directory, where the posture binaries live."""
 _SYSTEM_ROOT = Path("C:/Windows")
+
+"""The host whose keyed fields the user registry resolves."""
+_HOST = "Windows"
+
+"""The assembled registry's last key, which names a user instead of holding one."""
+_PRIMARY_USER = "primaryUser"
 
 
 def redis_main(argv: Sequence[str]) -> int:
@@ -204,7 +207,7 @@ def litellm_main(argv: Sequence[str]) -> int:
         _PROGRAM_DATA,
         enabled=_flag(parsed["--enabled"]),
         secrets_dir=Path(parsed["--secrets-dir"]),
-        secrets_file=repo_root / "src" / "modules" / "env" / "env-secrets.json",
+        secrets_file=repo_root / "src" / "nucleus" / "environment" / "env-secrets.json",
         decrypt=_chain(parsed, repo_root),
     )
     return 0
@@ -249,7 +252,7 @@ def decrypted(
         primary_ssh_key_path=primary_ssh_key_path,
     )
     if not isinstance(data, Mapping):
-        raise ValueError(f"decrypted {path} is not a mapping")
+        raise TypeError(f"decrypted {path} is not a mapping")
     return cast("Mapping[str, JSON]", data)
 
 
@@ -445,7 +448,7 @@ def steamcmd_main(argv: Sequence[str]) -> int:
     if parsed is None:
         return 2
     users = tuple(_steam_user(raw) for raw in _repeated(argv, "--user"))
-    winget_configuration.provision_steamcmd(
+    steamcmd.provision_steamcmd(
         users,
         Path(parsed["--repo-root"]),
         enabled=_flag(parsed["--enabled"]),
@@ -455,7 +458,7 @@ def steamcmd_main(argv: Sequence[str]) -> int:
     return 0
 
 
-def _steam_user(raw: str) -> winget_configuration.SteamCmdUser:
+def _steam_user(raw: str) -> steamcmd.SteamCmdUser:
     """Parse one ``name=home`` pair into the record the provisioner takes.
 
     Raises:
@@ -464,7 +467,7 @@ def _steam_user(raw: str) -> winget_configuration.SteamCmdUser:
     name, separator, home = raw.partition("=")
     if not separator:
         raise ValueError(f"--user expects name=home, got {raw!r}")
-    return winget_configuration.SteamCmdUser(username=name, home=Path(home))
+    return steamcmd.SteamCmdUser(username=name, home=Path(home))
 
 
 def _repeated(argv: Sequence[str], name: str) -> tuple[str, ...]:
@@ -494,7 +497,7 @@ def winget_configuration_main(argv: Sequence[str]) -> int:
     )
     if parsed is None:
         return 2
-    winget_configuration.winget_configuration(
+    dsc_apply.apply_configuration(
         Path(parsed["--config-path"]),
         wallpaper_path=parsed["--wallpaper-path"],
         existing_wallpaper=parsed["--existing-wallpaper"],
@@ -510,7 +513,11 @@ def jellyfin_accounts_main(argv: Sequence[str]) -> int:
     if parsed is None or repo_root is None:
         return 2
     server = jellyfin_accounts.Server(base_url=_jellyfin_base(repo_root, parsed))
-    records = _user_records(repo_root)
+    try:
+        records = _user_records(repo_root)
+    except (users.RegistryError, OSError, ValueError) as error:
+        _error(str(error))
+        return 1
     accounts = jellyfin_accounts.accounts(
         records,
         repo_root,
@@ -526,7 +533,11 @@ def jellyfin_libraries_main(argv: Sequence[str]) -> int:
     if parsed is None or repo_root is None:
         return 2
     server = jellyfin_accounts.Server(base_url=_jellyfin_base(repo_root, parsed))
-    records = _user_records(repo_root)
+    try:
+        records = _user_records(repo_root)
+    except (users.RegistryError, OSError, ValueError) as error:
+        _error(str(error))
+        return 1
     declared, credentials = jellyfin_libraries.libraries(
         records,
         repo_root,
@@ -543,7 +554,7 @@ def _jellyfin_base(repo_root: Path, parsed: Mapping[str, str]) -> str:
     declared = parsed.get("--base-url", "")
     if declared:
         return declared
-    services = jsonio.read(repo_root / "src" / "modules" / "services.json")
+    services = jsonio.read(repo_root / "src" / "nucleus_svc" / "services.json")
     jellyfin = _member(services, "jellyfin")
     network = _member(jellyfin, "network")
     http = _member(network, "http")
@@ -561,7 +572,12 @@ def _member(value: JSON, key: str) -> Mapping[str, JSON] | None:
 
 
 def _text(value: JSON, key: str) -> str:
-    """Return the string at ``key``, failing when the record does not carry one."""
+    """Return the string at ``key``, failing when the record does not carry one.
+
+    Raises:
+        TypeError: When the field is absent or is not a string.
+        ValueError: When the field is a nested object rather than a string.
+    """
     field = _member(value, key)
     if field is not None:
         raise ValueError(f"record field {key!r} must be a string, not an object")
@@ -571,7 +587,7 @@ def _text(value: JSON, key: str) -> str:
         else None
     )
     if not isinstance(inner, str):
-        raise ValueError(f"record is missing the string field {key!r}")
+        raise TypeError(f"record is missing the string field {key!r}")
     return inner
 
 
@@ -607,12 +623,15 @@ def _jellyfin(
 
 def _user_records(repo_root: Path) -> tuple[Mapping[str, JSON], ...]:
     """Read every user's registry record for the manifests to scan."""
-    registry = repo_root / "src" / "users"
+    registry = users.assemble(repo_root, _HOST)
     records: list[Mapping[str, JSON]] = []
-    for path in sorted(registry.glob("*/user.json")):
-        loaded = jsonio.read(path)
-        if isinstance(loaded, Mapping):
-            records.append(cast("Mapping[str, JSON]", loaded))
+    for name, entry in registry.items():
+        if name == _PRIMARY_USER:
+            continue
+        # WHY the cast: the assembly projects every user through one fixed
+        # object shape, so each entry is an object and the alias's loss of its
+        # type arguments is all that stands between it and the record.
+        records.append({"name": name, **cast("Mapping[str, JSON]", entry)})
     return tuple(records)
 
 
@@ -643,7 +662,7 @@ def post_apply_main(argv: Sequence[str]) -> int:
 
 
 def _run_step(step: str, repo_root: Path) -> bool:
-    """Perform one named post-apply step through the ported command.
+    """Perform one named post-apply step through the nucleus command it maps to.
 
     Raises:
         RuntimeError: When the step's interpreter or module is unavailable.
@@ -656,7 +675,7 @@ def _run_step(step: str, repo_root: Path) -> bool:
 
 
 def _invoke(module: str, command: str, extra: Sequence[str], repo_root: Path) -> bool:
-    """Run a ported nucleus command in this interpreter and answer success.
+    """Run a nucleus command in this interpreter and answer success.
 
     The interpreter is this process's own, so the import root is the checkout
     this module already loaded from rather than a second resolution.
@@ -667,7 +686,7 @@ def _invoke(module: str, command: str, extra: Sequence[str], repo_root: Path) ->
         invocation = nucleus.Invocation(
             command=command, args=tuple(extra), flags=frozenset(), values={}
         )
-        return imported.main(invocation) == 0
+        return cast("int", imported.main(invocation)) == 0
     finally:
         sys.path.pop(0)
 
@@ -680,7 +699,7 @@ def _on_path(program: str) -> bool:
 
 
 def _collect(repo_root: Path) -> int:
-    """Run the garbage collector through the ported command."""
+    """Run the garbage collector through its nucleus command."""
     return 0 if _invoke("nucleus_gc", "gc", (), repo_root) else 1
 
 
@@ -696,7 +715,7 @@ def winget_dsc_main(argv: Sequence[str]) -> int:
     # WHY the repeatable read: the apply passes one flag per enabled package, and
     # `_parse` keeps only the last value of a flag it sees twice.
     enabled = _repeated(argv, "--enabled-packages")
-    winget_dsc.convert(
+    dsc_convert.convert(
         Path(parsed["--config-path"]),
         Path(parsed["--lockfile-path"]),
         Path(parsed["--output-path"]),
@@ -708,7 +727,7 @@ def winget_dsc_main(argv: Sequence[str]) -> int:
 """The flags ``post-apply`` accepts after ``--repo-root``."""
 _POST_APPLY_FLAGS = ("--no-ai-sync", "--no-vm-sync", "--replica-sync", "--vm-setup")
 
-"""The ported command each named post-apply step runs."""
+"""The nucleus command each named post-apply step runs."""
 _POST_APPLY_STEPS = {
     "ai": ("ai", "nucleus_ai"),
     "cloud": ("cloud", "nucleus_cloud"),
@@ -766,7 +785,12 @@ def user_state_main(argv: Sequence[str]) -> int:
     apps = user_state.read_apps(
         cast(
             "Mapping[str, object]",
-            jsonio.read(Path(parsed["--repo-root"]) / "src" / "modules" / "apps.json"),
+            jsonio.read(
+                Path(parsed["--repo-root"])
+                / "src"
+                / "nucleus_integrations"
+                / "apps.json"
+            ),
         )
     )
     enabled = _flag(parsed.get("--enabled", "true"))
@@ -843,7 +867,7 @@ def _profile(environ: Mapping[str, str]) -> Path:
             in an invented directory.
     """
     home = environ.get("USERPROFILE") or environ.get("HOME")
-    if not home:
+    if not bool(home):
         raise KeyError("neither USERPROFILE nor HOME is set, so the profile is unknown")
     return Path(home)
 
@@ -851,7 +875,7 @@ def _profile(environ: Mapping[str, str]) -> Path:
 def _user_root(environ: Mapping[str, str]) -> Path:
     """Return the nucleus USER root the artifacts are deployed under."""
     local_app_data = environ.get("LOCALAPPDATA")
-    if not local_app_data:
+    if not bool(local_app_data):
         raise KeyError("LOCALAPPDATA is unset, so the nucleus USER root is unknown")
     return Path(local_app_data) / "nucleus"
 
@@ -953,7 +977,7 @@ class _LiveTasks:
 
     def unregister(self, name: str) -> None:
         """Remove the registered task ``name``."""
-        _task_shell("Unregister-ScheduledTask -TaskName '%s' -Confirm:$false" % name)
+        _task_shell(f"Unregister-ScheduledTask -TaskName '{name}' -Confirm:$false")
 
     def register(self, name: str, execute: str, argument: str) -> None:
         """Register ``name`` to run ``execute`` with ``argument`` at logon."""
@@ -961,7 +985,7 @@ class _LiveTasks:
 
     def restart(self, name: str) -> None:
         """Start the newly registered task ``name``."""
-        _task_shell("Start-ScheduledTask -TaskName '%s'" % name)
+        _task_shell(f"Start-ScheduledTask -TaskName '{name}'")
 
 
 def _task_state(name: str) -> user_services.TaskState | None:
@@ -971,8 +995,7 @@ def _task_state(name: str) -> user_services.TaskState | None:
             process.executable("powershell"),
             "-NoProfile",
             "-Command",
-            "if (Get-ScheduledTask -TaskName '%s' -ErrorAction SilentlyContinue) { 'present' }"
-            % name,
+            f"if (Get-ScheduledTask -TaskName '{name}' -ErrorAction SilentlyContinue) {{ 'present' }}",
         ),
         check=False,
     )
@@ -983,8 +1006,7 @@ def _task_state(name: str) -> user_services.TaskState | None:
             process.executable("powershell"),
             "-NoProfile",
             "-Command",
-            "(Get-ScheduledTask -TaskName '%s' -ErrorAction SilentlyContinue).State"
-            % name,
+            f"(Get-ScheduledTask -TaskName '{name}' -ErrorAction SilentlyContinue).State",
         ),
         check=False,
     )
@@ -993,12 +1015,13 @@ def _task_state(name: str) -> user_services.TaskState | None:
 
 def _task_register(name: str, execute: str, argument: str) -> None:
     """Register one logon task under ``name`` running ``execute``."""
+    escaped = argument.replace("'", "''")
     _task_shell(
-        "Register-ScheduledTask -TaskName '%s' -Action (New-ScheduledTaskAction "
-        "-Execute '%s' -Argument '%s') -Trigger (New-ScheduledTaskTrigger -AtLogOn) "
-        "-Settings (New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries "
-        "-DontStopIfGoingOnBatteries -StartWhenAvailable) -Force"
-        % (name, execute, argument.replace("'", "''"))
+        f"Register-ScheduledTask -TaskName '{name}' -Action (New-ScheduledTaskAction "
+        f"-Execute '{execute}' -Argument '{escaped}') "
+        f"-Trigger (New-ScheduledTaskTrigger -AtLogOn) "
+        f"-Settings (New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries "
+        f"-DontStopIfGoingOnBatteries -StartWhenAvailable) -Force"
     )
 
 
@@ -1049,7 +1072,7 @@ def links_main(argv: Sequence[str]) -> int:
     except KeyError:
         _error(f"no link declaration is labelled {label!r}")
         return 2
-    except ValueError as error:
+    except (TypeError, ValueError, users.RegistryError, OSError) as error:
         _error(str(error))
         return 1
     if not links and _flag(parsed["--enabled"]):
@@ -1073,8 +1096,10 @@ def _home(user: str, repo_root: str) -> Path:
     """Return ``user``'s home directory from the registry.
 
     Raises:
+        TypeError: When a user record lacks a string name or home directory.
         ValueError: When the registry carries no such user, so a mistyped name
             never converges another user's links.
+        users.RegistryError: When the user registry cannot be assembled.
     """
     for record in _user_records(Path(repo_root)):
         if _text(record, "name") == user:
@@ -1109,7 +1134,9 @@ def skills_main(argv: Sequence[str]) -> int:
         skills.committed_skills(
             skills.skills_dir(),
             skills.sources(
-                parsed["--user"], Path(parsed["--repo-root"]), (extra,) if extra else ()
+                parsed["--user"],
+                Path(parsed["--repo-root"]),
+                (extra,) if bool(extra) else (),
             ),
             enabled=_flag(parsed["--enabled"]),
             # WHY the ACL pair: a Windows symlink has no write bit to clear, so
@@ -1156,40 +1183,41 @@ def app_configs_main(argv: Sequence[str]) -> int:
         return 2
     repo_root = Path(parsed["--repo-root"])
     module = _APP_MODULES[parsed["--app"]]
-    records = _user_records(repo_root)
     try:
-        for record in records:
+        for record in _user_records(repo_root):
             app_configs.converge(
-                {module: _MANAGE_ALL},
+                {module: None},
                 enabled=_flag(parsed["--enabled"]),
                 user=_text(record, "name"),
                 home=Path(_text(record, "homeDirectory")),
                 repo_root=repo_root,
                 host=parsed.get("--host") or "",
             )
-    except app_configs.MergeError as error:
+    except (
+        TypeError,
+        ValueError,
+        app_configs.MergeError,
+        users.RegistryError,
+        OSError,
+    ) as error:
         _error(str(error))
         return 1
     return 0
 
 
-"""The declaration that makes every overlay key managed."""
-_MANAGE_ALL: Mapping[str, object] = {}
-
-
 def app_shim_main(argv: Sequence[str]) -> int:
     """Write or remove the ``nucleus-*`` command shims on the managed PATH.
 
-    The managed bin directory comes from the same lookup the PowerShell original
-    used, so the shim location and the PATH projection cannot drift apart.
+    The managed bin directory uses the same lookup as the PATH projection, so
+    the shim location and the PATH cannot drift apart.
     """
     repo_root, enabled = _common(argv, "nucleus-app-shim")
     if repo_root is None:
         return 2
     environ = dict(os.environ)
-    # WHY outside the convergence's own tolerance: the original resolved the
-    # managed bin directory before its ``try``, so an undefined profile was a
-    # hard failure rather than the warning a refused shim write was.
+    # WHY outside the convergence's own tolerance: the managed bin directory is
+    # resolved before the guarded convergence, so an undefined profile is a hard
+    # failure rather than a warning.
     shim_dir = Path(managed_paths.managed_bin_dir("local", environ))
     app_shim.converge(shim_dir, repo_root, enabled=enabled, environ=environ)
     return 0
@@ -1221,7 +1249,13 @@ def symlink_manifest_main(argv: Sequence[str]) -> int:
                 symlink_manifest.entries(manifest, Path(home)),
                 enabled=enabled,
             )
-    except symlink_manifest.SymlinkManifestError as error:
+    except (
+        symlink_manifest.SymlinkManifestError,
+        TypeError,
+        ValueError,
+        users.RegistryError,
+        OSError,
+    ) as error:
         _error(str(error))
         return 1
     return 0
@@ -1246,7 +1280,7 @@ def language_list_main(argv: Sequence[str]) -> int:
         return 2
     try:
         language_list.converge(enabled=_flag(parsed["--enabled"]))
-    except (RuntimeError, ValueError) as error:
+    except (RuntimeError, TypeError, ValueError) as error:
         _error(str(error))
         return 1
     return 0
@@ -1302,25 +1336,19 @@ def harness_models_main(argv: Sequence[str]) -> int:
     parsed = _parse(
         argv,
         ("--repo-root", "--host", "--enabled"),
-        optional=("--home", "--python", "--master-key-file"),
+        optional=("--home", "--master-key-file"),
     )
     if parsed is None:
         return 2
     home = parsed.get("--home")
-    python = parsed.get("--python")
     master = parsed.get("--master-key-file")
     try:
         harness_models.converge(
             Path(parsed["--repo-root"]),
             parsed["--host"],
-            Path(home) if home else _profile(os.environ),
+            Path(home) if bool(home) else _profile(os.environ),
             enabled=_flag(parsed["--enabled"]),
-            # WHY the pin: the Windows apply runs before any POSIX activation step
-            # exists, so the harness interpreter is resolved here, not passed in.
-            python=Path(python)
-            if python
-            else Path(managed_paths.harness_python_exe(os.environ)),
-            master_key_file=Path(master) if master else None,
+            master_key_file=Path(master) if bool(master) else None,
         )
     except (
         harness_models.HarnessModelsError,
@@ -1348,6 +1376,8 @@ def qtpass_main(argv: Sequence[str]) -> int:
         user_overlay.ConfigResolveError,
         qtpass.QtPassError,
         ValueError,
+        users.RegistryError,
+        OSError,
     ) as error:
         _error(str(error))
         return 1
@@ -1362,17 +1392,25 @@ def dev_repos_main(argv: Sequence[str]) -> int:
     repo_root = Path(parsed["--repo-root"])
     try:
         record = _record(repo_root, parsed["--user"])
+        declared = _dev_repos_declared(record)
         dev_repos.converge(
             Path(_text(record, "homeDirectory")),
-            _declared(record, "devRepositories"),
+            _declared_rows(declared, "repositories"),
             enabled=_flag(parsed["--enabled"]),
+            submodule_directories=_declared_rows(declared, "submoduleDirectories"),
             confine_to_home=True,
             protection=dev_repos.Protection(
                 set=small.set_delete_protection,
                 clear=small.remove_delete_protection,
             ),
         )
-    except (dev_repos.CatalogError, ValueError) as error:
+    except (
+        dev_repos.CatalogError,
+        TypeError,
+        ValueError,
+        users.RegistryError,
+        OSError,
+    ) as error:
         _error(str(error))
         return 1
     return 0
@@ -1401,7 +1439,10 @@ def cloud_drives_main(argv: Sequence[str]) -> int:
     except (
         cloud_drive_catalog.CloudDriveError,
         managed_paths.ManagedPathError,
+        TypeError,
         ValueError,
+        users.RegistryError,
+        OSError,
     ) as error:
         _error(str(error))
         return 1
@@ -1416,23 +1457,47 @@ def _rclone_dir() -> str:
     return str(Path(found).parent)
 
 
-def _declared(record: Mapping[str, JSON], key: str) -> tuple[Mapping[str, JSON], ...]:
-    """Return the object rows one user record declares under ``key``."""
-    value = record.get(key)
-    if not isinstance(value, list):
+def _dev_repos_declared(record: Mapping[str, JSON]) -> Mapping[str, JSON]:
+    """Return one user record's ``devRepos`` object.
+
+    Raises:
+        TypeError: When the record's ``devRepos`` field is not an object.
+    """
+    declared = record.get("devRepos")
+    if not isinstance(declared, Mapping):
+        raise TypeError("record field 'devRepos' must be an object")
+    # WHY the cast: the recursive `JSON` alias loses its type arguments.
+    return cast("Mapping[str, JSON]", declared)
+
+
+def _declared_rows(
+    declared: Mapping[str, JSON], key: str
+) -> tuple[Mapping[str, JSON], ...]:
+    """Return the object rows ``declared`` carries under ``key``.
+
+    Raises:
+        TypeError: When the field is not a JSON array of JSON objects.
+    """
+    value = declared.get(key)
+    if value is None:
         return ()
-    return tuple(
-        cast("Mapping[str, JSON]", row)
-        for row in cast("list[JSON]", value)
-        if isinstance(row, Mapping)
-    )
+    if not isinstance(value, list):
+        raise TypeError(f"devRepos field {key!r} must be a JSON array")
+    rows: list[Mapping[str, JSON]] = []
+    for item in cast("list[JSON]", value):
+        if not isinstance(item, Mapping):
+            raise TypeError(f"every devRepos field {key!r} entry must be a JSON object")
+        rows.append(cast("Mapping[str, JSON]", item))
+    return tuple(rows)
 
 
 def _record(repo_root: Path, user: str) -> Mapping[str, JSON]:
     """Return one user's registry record.
 
     Raises:
+        TypeError: When a user record lacks a string name.
         ValueError: When no record carries that name.
+        users.RegistryError: When the user registry cannot be assembled.
     """
     for record in _user_records(repo_root):
         if _text(record, "name") == user:
@@ -1455,6 +1520,8 @@ def libreoffice_main(argv: Sequence[str]) -> int:
         libreoffice.LibreOfficeError,
         user_overlay.ConfigResolveError,
         ValueError,
+        users.RegistryError,
+        OSError,
     ) as error:
         _error(str(error))
         return 1
@@ -1493,6 +1560,8 @@ def git_ssh_main(argv: Sequence[str]) -> int:
         git_ssh_config.GitSshError,
         user_overlay.ConfigResolveError,
         ValueError,
+        users.RegistryError,
+        OSError,
     ) as error:
         _error(str(error))
         return 1
@@ -1544,7 +1613,9 @@ def hermes_config_main(argv: Sequence[str]) -> int:
         config_deploy.ConfigDeployError,
         user_overlay.ConfigResolveError,
         secrets_decrypt.DecryptError,
+        TypeError,
         ValueError,
+        users.RegistryError,
         OSError,
     ) as error:
         _error(str(error))
@@ -1579,7 +1650,7 @@ def wallpapers_main(argv: Sequence[str]) -> int:
         )
         rendered = document.get("data")
         if not isinstance(rendered, str):
-            raise ValueError(f"decrypted {blob} carries no data")
+            raise TypeError(f"decrypted {blob} carries no data")
         return rendered.encode("latin-1")
 
     try:
@@ -1595,6 +1666,7 @@ def wallpapers_main(argv: Sequence[str]) -> int:
         wallpapers.WallpaperError,
         user_overlay.ConfigResolveError,
         secrets_decrypt.DecryptError,
+        TypeError,
         ValueError,
     ) as error:
         _error(str(error))
@@ -1693,18 +1765,8 @@ def managed_services_main(argv: Sequence[str]) -> int:
 
 
 def watchdog_main(argv: Sequence[str]) -> int:
-    """Run the service watchdog once, or forever, on whichever host calls it."""
-    parsed = _parse(argv, (), optional=("--oneshot", "--scope"))
-    if parsed is None:
-        return 2
-    try:
-        return watchdog.run(
-            oneshot=_flag(parsed.get("--oneshot", "false")),
-            scope=parsed.get("--scope"),
-        )
-    except watchdog.WatchdogError as cause:
-        _error(str(cause))
-        return 1
+    """Run the service watchdog through the shared command entry point."""
+    return watchdog_cli.main(argv)
 
 
 def setup_misc_main(argv: Sequence[str]) -> int:

@@ -1,9 +1,8 @@
 """Step 05: no package sits in two lockfile sections, and the allowlist justifies each entry.
 
-The shell step read both files through ``jq`` and compared their keys. Reading
-them here through :mod:`nucleus.core.jsonio` keeps every comparison in one
-language, and each finding still names the file, the package it rejected, and
-the sections that share it.
+Both files are read through :mod:`nucleus.core.jsonio`, so every comparison
+stays in one language, and each finding names the file, the package it
+rejected, and the sections that share it.
 
 Section shape (non-empty, no placeholders) is ``lockfile.schema.json``'s job in
 step 07, so this step owns only the cross-section overlap and the allowlist's
@@ -46,8 +45,8 @@ def run(context: StepContext, paths: tuple[str, ...]) -> int:
 
     A scoped run that named no lockfile path validates nothing and says so,
     because the rest of the tree is not this step's business. The two rules run
-    in the order the shell ran them, and each finding is reported as it is
-    found, so the output reads as one error per offending package.
+    in fixed order, and each finding is reported as it is found, so the output
+    reads as one error per offending package.
     """
     if context.has_args and not _in_scope(paths):
         report.print_step_message(
@@ -154,8 +153,8 @@ def _overlaps(document: Mapping[str, JSON]) -> tuple[tuple[str, str], ...]:
 
     A package in two editor sections is expected, so a group made only of those
     sections is not an overlap. The exceptions are shared on purpose, and the
-    pairs stay in the shell's order: sections in file order, packages sorted
-    within a section, then the three nested editor sections.
+    pairs stay in a fixed order: sections in file order, packages sorted within
+    a section, then the three nested editor sections.
     """
     sections: dict[str, list[str]] = {}
     for section, package in _pairs(document):
@@ -208,7 +207,7 @@ def _nested(document: Mapping[str, JSON], path: tuple[str, ...]) -> Mapping[str,
     for name in path:
         value = _object(current.get(name))
         if value is None:
-            return {}
+            return dict[str, JSON]()
         current = value
     return current
 

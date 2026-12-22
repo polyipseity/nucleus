@@ -42,7 +42,7 @@ __all__ = (
 _LABEL = "hermes-config"
 
 """The registry the skill links and the blacklist come from."""
-_REGISTRY = Path("src", "modules", "configs", "hermes-skills.json")
+_REGISTRY = Path("src", "nucleus_utils", "configs", "hermes-skills.json")
 
 """The overlay file holding the CLI config, which Hermes reads as ``config.yaml``."""
 _CLI_CONFIG = Path("config.yml")
@@ -696,13 +696,15 @@ def _symlinks_allowed() -> bool:
             process.executable("powershell"),
             "-NoProfile",
             "-Command",
-            "if (([Security.Principal.WindowsPrincipal]"
-            "[Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole("
-            "[Security.Principal.WindowsBuiltInRole]::Administrator)) { exit 0 }; "
-            "$p = Get-ItemProperty -Path "
-            "'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\AppModelUnlock' "
-            "-Name AllowDevelopmentWithoutDevLicense -ErrorAction SilentlyContinue; "
-            "if ($p -and $p.AllowDevelopmentWithoutDevLicense -eq 1) { exit 0 }; exit 1",
+            (
+                "if (([Security.Principal.WindowsPrincipal]"
+                "[Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole("
+                "[Security.Principal.WindowsBuiltInRole]::Administrator)) { exit 0 }; "
+                "$p = Get-ItemProperty -Path "
+                "'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\AppModelUnlock' "
+                "-Name AllowDevelopmentWithoutDevLicense -ErrorAction SilentlyContinue; "
+                "if ($p -and $p.AllowDevelopmentWithoutDevLicense -eq 1) { exit 0 }; exit 1"
+            ),
         )
     ).ok
 

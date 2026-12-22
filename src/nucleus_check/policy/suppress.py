@@ -8,9 +8,8 @@ accepted by an annotation anywhere in that file. A rule that also looks upward,
 such as the config-method rule's ten-line window, passes its own distance as the
 suppression window instead of the reader guessing it.
 
-Reading matches the shell scans: a line carries the annotation when it contains
-the literal ``# check-suppress:<id>``, case-insensitively, which is what
-``grep -HnFi`` matched.
+A line carries the annotation when it contains the literal
+``# check-suppress:<id>``, case-insensitively.
 """
 
 from collections.abc import Iterable

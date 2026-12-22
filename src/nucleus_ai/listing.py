@@ -1,7 +1,7 @@
 """The ``list`` subcommand: report the models the manifest declares.
 
-The shell read only the manifest, never live ``ollama`` state, so the command
-works offline and stays cheap enough for scripts to call often.
+The command reads only the manifest, never live ``ollama`` state, so it works
+offline and stays cheap enough for scripts to call often.
 """
 
 import sys
@@ -24,7 +24,7 @@ _NARROW_RULE = 50
 
 @dataclass(frozen=True, slots=True)
 class Options:
-    """The ``list`` flags, with the shell's defaults."""
+    """The ``list`` flags, with the defaults."""
 
     profile: str = ""
     as_json: bool = False
@@ -47,7 +47,7 @@ def run(arguments: Sequence[str], *, manifest: Path) -> int:
 
 
 def _parse(arguments: Sequence[str]) -> Options:
-    """Return the options ``arguments`` name, refusing what the shell refused."""
+    """Return the options ``arguments`` name, refusing unsupported arguments."""
     options = Options()
     index = 0
     while index < len(arguments):
@@ -66,7 +66,7 @@ def _parse(arguments: Sequence[str]) -> Options:
 
 
 def _document(models: document.Models, profile: str) -> JSON:
-    """Return the JSON document ``jq -c`` printed for this selection."""
+    """Return the compact JSON document for this selection."""
     if profile:
         declared = models.get(profile)
         return {

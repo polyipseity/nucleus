@@ -6,36 +6,30 @@ probe in :mod:`nucleus_svc.supervisor`, and everything derivable from the
 registry alone lives here.
 """
 
-from collections.abc import Mapping
-from typing import Sequence, cast
+from collections.abc import Mapping, Sequence
+from typing import cast
 
-from nucleus.core import jsonio
+from nucleus.core import jsonio, services
 
 """Public API of this module."""
 __all__ = (
+    "SCHEDULED_TASK_TYPE",
     "configured_instance_ids",
     "instance_entry",
     "instance_log_dirs",
-    "instance_suffix",
 )
 
-
-def instance_suffix(entry: Mapping[str, jsonio.JSON], instance: str) -> str:
-    """Return the mount id an instance id carries, which names its log directories."""
-    base = instance.replace("\\", "/").rsplit("/", 1)[-1]
-    prefix = text(entry, "service")
-    if prefix and base.startswith(prefix):
-        base = base[len(prefix) :]
-    return base.removesuffix(".service")
+"""The host-entry type whose ids are folder-qualified scheduled tasks."""
+SCHEDULED_TASK_TYPE = "windows-schtask"
 
 
 def instance_entry(
     entry: Mapping[str, jsonio.JSON], instance: str
-) -> Mapping[str, jsonio.JSON]:
+) -> dict[str, jsonio.JSON]:
     """Return ``entry`` pointed at ``instance`` with ``prefixMatch`` dropped."""
     resolved: dict[str, jsonio.JSON] = dict(entry)
-    del resolved["prefixMatch"]
-    if entry.get("type") == "windows-schtask":
+    resolved.pop("prefixMatch", None)
+    if entry.get("type") == SCHEDULED_TASK_TYPE:
         resolved["taskPath"] = instance
     else:
         resolved["service"] = instance
@@ -47,10 +41,9 @@ def configured_instance_ids(
 ) -> tuple[str, ...]:
     """Return the instance ids the mount manifest configures for ``entry``.
 
-    WHY ``enable is not False``: jq's ``//`` substitutes on null or false, so
-    the shell tested ``.enable != false`` explicitly to keep an enabled-by-default
-    mount configured. A mount without a ``remoteName`` is declared but never
-    instantiated.
+    WHY ``is not False``: only an explicit ``false`` disables a mount; an absent
+    or null value keeps it enabled by default. A mount without a ``remoteName``
+    is declared but never instantiated.
     """
     ids: list[str] = []
     for mount in mounts:
@@ -70,7 +63,7 @@ def configured_instance_ids(
         return tuple(f"{prefix}{identifier}" for identifier in ids)
     if svc_type == "nixos-systemctl":
         return tuple(f"{prefix}{identifier}.service" for identifier in ids)
-    if svc_type == "windows-schtask":
+    if svc_type == SCHEDULED_TASK_TYPE:
         task_path = text(entry, "taskPath").removesuffix("\\")
         return tuple(f"{task_path}\\{prefix}{identifier}" for identifier in ids)
     return ()
@@ -88,7 +81,7 @@ def instance_log_dirs(
     instance suffix, and the service creates the directories itself because
     apply-time provisioning cannot know the instance ids.
     """
-    suffix = instance_suffix(entry, instance)
+    suffix = services.instance_suffix(entry, instance)
     logging = _object(entry.get("logging"))
     if logging is None:
         return ()

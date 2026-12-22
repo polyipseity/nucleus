@@ -1,19 +1,16 @@
 """Step 11: the grep-heavy repository policy rules.
 
-Four sub-checks, in the order ``_POLICY_GREP_CHECKS`` declared them: the tool
-resolution of the activation scripts, the suppression audit, the cloud-mount
-invariants, and the service supervision invariants. The last two are greps with
-a message attached, and the second is the pattern table its awk program held;
-the first is that program ported rule by rule.
+Four sub-checks, in the order ``_RULES`` lists them: the tool resolution of the
+activation scripts, the suppression audit, the cloud-mount invariants, and the
+service supervision invariants. The last two are greps with a message attached,
+the suppression audit reads its pattern table from this module, and the first
+scans activation script lines rule by rule.
 
-The section titles, the findings, and the pass lines are the shell step's. Two
-awk dialects produced them and both read two of the program's patterns as
-something other than their author meant: ``esac\\b`` is ``esac`` plus a
-backspace, and the delimiter group ends in a ``^`` that is not an anchor. The
-port reproduces what ran rather than what was meant, because resuming either
-scan reports bare commands under ``src/scripts/vms/`` that the step has never
-reported. Those blind spots are pinned by the tests, so widening the scan is a
-deliberate change with a visible cost rather than an accident.
+The section titles, the findings, and the pass lines are the check's public
+output. The scanner matches an unquoted heredoc delimiter only when whitespace
+follows it, and a multi-line ``case`` opens a region the scan never leaves. The
+tests pin those blind spots, so widening either one is a deliberate change with
+a visible cost rather than an accident.
 """
 
 import re
@@ -55,11 +52,11 @@ class _Rule:
 
 
 def run(context: StepContext, paths: tuple[str, ...]) -> int:
-    """Run every sub-check in the shell step's order and return the verdict.
+    """Run every sub-check in ``_RULES`` order and return the verdict.
 
     Each sub-check prints its title first, then its findings, then either the
-    advice that belongs to it or its pass line, exactly as ``run_policy_checks``
-    did. The step fails when any sub-check reported a finding.
+    advice that belongs to it or its pass line. The step fails when any
+    sub-check reported a finding.
     """
     failed = False
     try:
@@ -88,18 +85,10 @@ def run(context: StepContext, paths: tuple[str, ...]) -> int:
 # --- activation tool resolution -----------------------------------------------
 
 """The directories whose shell scripts must reach their tools by a stored path."""
-_ACTIVATION_DIRS = (
-    "src/scripts/agents",
-    "src/scripts/ai",
-    "src/scripts/configs",
-    "src/scripts/editors",
-    "src/scripts/secrets",
-    "src/scripts/services",
-    "src/scripts/shell",
-)
+_ACTIVATION_DIRS = ("src/nucleus_utils/shell",)
 
 """The library whose function names a candidate file may call by bare name."""
-_LIBRARY_DIR = "src/scripts/lib"
+_LIBRARY_DIR = "src/nucleus_utils/shell"
 
 """A POSIX function definition."""
 _POSIX_DEFINITION = re.compile(r"\s*([A-Za-z_][A-Za-z0-9_]*)\s*\(\)")
@@ -107,11 +96,11 @@ _POSIX_DEFINITION = re.compile(r"\s*([A-Za-z_][A-Za-z0-9_]*)\s*\(\)")
 """A ``function`` keyword definition."""
 _KEYWORD_DEFINITION = re.compile(r"\s*function\s+([A-Za-z_][A-Za-z0-9_]*)")
 
-"""A heredoc opener whose delimiter is followed by more text on its line.
+"""A heredoc opener whose unquoted delimiter is followed by whitespace.
 
-The awk program's delimiter group ended in ``^``, which awk reads as an ordinary
-character, so ``cat <<EOF`` and ``cat <<'EOF'`` opened no heredoc and their
-bodies were scanned as shell. Reproducing that keeps the scan's findings.
+The delimiter must be an identifier followed by whitespace, so ``cat <<EOF`` and
+``cat <<'EOF'`` open no heredoc and their bodies are scanned as shell. The scan
+keeps that behavior.
 """
 _HEREDOC_START = re.compile(r"(?:^|[^<])<<-?\s*([A-Za-z_][A-Za-z0-9_]*)(?=\s)")
 
@@ -167,46 +156,244 @@ _STRUCTURAL_WORDS = frozenset(
 
 """The shell's own keywords and builtins."""
 _SHELL_KEYWORDS = frozenset(
-    "set export local readonly declare if then else elif fi for while do done "
-    "case esac function return exit trap shift source . eval exec cd pwd echo "
-    "printf read test [ [[ true false break continue wait kill shopt type hash "
-    "builtin command enable help let unset popd pushd dirs complete compgen "
-    "compopt mapfile readarray caller times suspend".split()
+    [
+        "set",
+        "export",
+        "local",
+        "readonly",
+        "declare",
+        "if",
+        "then",
+        "else",
+        "elif",
+        "fi",
+        "for",
+        "while",
+        "do",
+        "done",
+        "case",
+        "esac",
+        "function",
+        "return",
+        "exit",
+        "trap",
+        "shift",
+        "source",
+        ".",
+        "eval",
+        "exec",
+        "cd",
+        "pwd",
+        "echo",
+        "printf",
+        "read",
+        "test",
+        "[",
+        "[[",
+        "true",
+        "false",
+        "break",
+        "continue",
+        "wait",
+        "kill",
+        "shopt",
+        "type",
+        "hash",
+        "builtin",
+        "command",
+        "enable",
+        "help",
+        "let",
+        "unset",
+        "popd",
+        "pushd",
+        "dirs",
+        "complete",
+        "compgen",
+        "compopt",
+        "mapfile",
+        "readarray",
+        "caller",
+        "times",
+        "suspend",
+    ]
 )
 
 """The POSIX utilities a script may invoke by bare name."""
 _POSIX_TOOLS = frozenset(
-    "cat chmod chown cp date dd du env expand expr factor fmt fold head id "
-    "install join link ln logname ls md5sum mkdir mkfifo mknod mktemp mv nice nl "
-    "nohup nproc od paste pathchk pinky pr printenv ptx readlink realpath rm "
-    "rmdir sha1sum sha224sum sha256sum sha384sum sha512sum shred shuf sleep sort "
-    "stat stty sum sync tac tail tee touch tr truncate tsort tty uname unexpand "
-    "uniq unlink users vdir wc who whoami yes seq stdbuf".split()
+    [
+        "cat",
+        "chmod",
+        "chown",
+        "cp",
+        "date",
+        "dd",
+        "du",
+        "env",
+        "expand",
+        "expr",
+        "factor",
+        "fmt",
+        "fold",
+        "head",
+        "id",
+        "install",
+        "join",
+        "link",
+        "ln",
+        "logname",
+        "ls",
+        "md5sum",
+        "mkdir",
+        "mkfifo",
+        "mknod",
+        "mktemp",
+        "mv",
+        "nice",
+        "nl",
+        "nohup",
+        "nproc",
+        "od",
+        "paste",
+        "pathchk",
+        "pinky",
+        "pr",
+        "printenv",
+        "ptx",
+        "readlink",
+        "realpath",
+        "rm",
+        "rmdir",
+        "sha1sum",
+        "sha224sum",
+        "sha256sum",
+        "sha384sum",
+        "sha512sum",
+        "shred",
+        "shuf",
+        "sleep",
+        "sort",
+        "stat",
+        "stty",
+        "sum",
+        "sync",
+        "tac",
+        "tail",
+        "tee",
+        "touch",
+        "tr",
+        "truncate",
+        "tsort",
+        "tty",
+        "uname",
+        "unexpand",
+        "uniq",
+        "unlink",
+        "users",
+        "vdir",
+        "wc",
+        "who",
+        "whoami",
+        "yes",
+        "seq",
+        "stdbuf",
+    ]
 )
 
 """The common tools the provisioning scripts may invoke by bare name."""
 _COMMON_TOOLS = frozenset(
-    "grep sed awk find xargs cut diff file which man basename dirname timeout "
-    "sudo curl tar gzip gunzip chmod kill rm ln cp mv mkdir touch chmod killall "
-    "lsof fuser env time mktemp".split()
+    [
+        "grep",
+        "sed",
+        "awk",
+        "find",
+        "xargs",
+        "cut",
+        "diff",
+        "file",
+        "which",
+        "man",
+        "basename",
+        "dirname",
+        "timeout",
+        "sudo",
+        "curl",
+        "tar",
+        "gzip",
+        "gunzip",
+        "chmod",
+        "kill",
+        "rm",
+        "ln",
+        "cp",
+        "mv",
+        "mkdir",
+        "touch",
+        "chmod",
+        "killall",
+        "lsof",
+        "fuser",
+        "env",
+        "time",
+        "mktemp",
+    ]
 )
 
 """The build, package, and Nix tools the provisioning scripts may invoke."""
 _SYSTEM_TOOLS = frozenset(
-    "nix nix-env nix-build nix-channel nix-shell nix-store nix-collect-garbage "
-    "nix-instantiate nix-prefetch-url nix-store nix-hash nixos-rebuild "
-    "darwin-rebuild systemctl launchctl sw_vers xcode-select brew nix-shell "
-    "nix-build git ssh scp rsync tar unzip zip make cmake cargo rustup rustc bun "
-    "node npm npx python3 pip3 jq yq xmlstarlet xsltproc gawk getopt".split()
+    [
+        "nix",
+        "nix-env",
+        "nix-build",
+        "nix-channel",
+        "nix-shell",
+        "nix-store",
+        "nix-collect-garbage",
+        "nix-instantiate",
+        "nix-prefetch-url",
+        "nix-store",
+        "nix-hash",
+        "nixos-rebuild",
+        "darwin-rebuild",
+        "systemctl",
+        "launchctl",
+        "sw_vers",
+        "xcode-select",
+        "brew",
+        "nix-shell",
+        "nix-build",
+        "git",
+        "ssh",
+        "scp",
+        "rsync",
+        "tar",
+        "unzip",
+        "zip",
+        "make",
+        "cmake",
+        "cargo",
+        "rustup",
+        "rustc",
+        "bun",
+        "node",
+        "npm",
+        "npx",
+        "jq",
+        "yq",
+        "xmlstarlet",
+        "xsltproc",
+        "gawk",
+        "getopt",
+    ]
 )
 
 """The nucleus commands an activation script reaches by name.
 
 Each is installed with the profile beside the system tools above, and
-``nucleus-utils`` is what every script prints through, so a call to one is a
+``nucleus`` is the command every script prints through, so a call to it is a
 resolved command rather than an unresolved bare binary.
 """
-_MANAGED_COMMANDS = frozenset({"nucleus-utils"})
+_MANAGED_COMMANDS = frozenset({"nucleus"})
 
 
 def _activation_tool_resolution(
@@ -250,9 +437,8 @@ def _activation_candidates(
 
     A scoped run keeps the caller's own paths under an activation directory; a
     whole-tree run walks those directories, so it also sees untracked files and
-    therefore filters the gitignore rules. ``find`` reported the walked list in
-    filesystem order, so both modes are sorted here: the report must not depend
-    on a directory's sibling order.
+    therefore filters the gitignore rules. Both modes are sorted here, so the
+    report never depends on a directory's sibling order.
     """
     if has_args:
         return tuple(
@@ -269,8 +455,8 @@ def _allowed_commands(tree: Tree, candidates: Sequence[str]) -> frozenset[str]:
     """Return every word the scan accepts as resolved, defined, or built in.
 
     The library's functions and the candidates' own functions are read before
-    the scan, as the shell's ``LIB_FUNCS_FILE`` was, so a function defined in a
-    later file is already known when an earlier one calls it.
+    the scan, so a function defined in a later file is already known when an
+    earlier one calls it.
     """
     names: set[str] = set(_SHELL_KEYWORDS)
     names.update(_POSIX_TOOLS)
@@ -291,7 +477,7 @@ def _defined_names(lines: Sequence[str]) -> Iterator[str]:
         for definition in (_POSIX_DEFINITION, _KEYWORD_DEFINITION):
             match = definition.match(line)
             if match is not None:
-                yield match.group(1)
+                yield cast("str", match.group(1))
                 break
 
 
@@ -301,8 +487,8 @@ def _shell_violations(
     """Return one file's bare commands, with the line each sits on.
 
     ``provided`` is the run's own set of tools a script resolved by prepending a
-    ``_<tool>_bin`` helper to ``PATH``; the shell's scan carried it between
-    files, so a file may rely on a resolution an earlier one made.
+    ``_<tool>_bin`` helper to ``PATH``; the scan carries it between files, so a
+    file may rely on a resolution an earlier one made.
     """
     violations: list[tuple[int, str]] = []
     in_heredoc = False
@@ -332,10 +518,9 @@ def _shell_violations(
         if opener and _EMBEDDED_MARKER.search(line):
             embedded_close = opener
             continue
-        # WHY: a multi-line `case` opens a region the shell's scan never left,
-        #   because its terminator was `esac\b` and awk reads `\b` as a
-        #   backspace. Closing the region would report `adb` calls under
-        #   src/scripts/vms/ that the step has never reported.
+        # WHY: a multi-line `case` opens a region the scan never leaves.
+        #   Closing the region would report bare commands the tests pin as
+        #   absent.
         if _CASE_OPEN.match(line):
             if _CASE_INLINE_END.search(line) is None:
                 case_region = True
@@ -354,8 +539,8 @@ def _shell_violations(
         if command is None:
             continue
         if command in _GUARD_WORDS:
-            # The guarded command is not the line's own command, so the shell
-            # ended the record here rather than resolving it.
+            # The guarded command is not the line's own command, so the scan
+            # ends the record here rather than resolving it.
             continue
         if command in {"command", "enable"}:
             command = _builtin_target(rest)
@@ -384,7 +569,7 @@ def _embedded_opener(line: str) -> str:
         match = _QUOTE_START.search(rest)
         if match is None:
             return ""
-        quote = match.group(2)
+        quote = cast("str", match.group(2))
         after = rest[match.end() :]
         close = after.find(quote)
         if close < 0:
@@ -467,7 +652,7 @@ class _Suppression:
     ``check`` is the registered id an annotation must name, empty when no
     annotation can document the pattern; ``tests_exempt`` says the tests
     directory may suppress it freely, and ``powershell`` says the pattern
-    belongs to the PowerShell half, which reads ``.ps1`` files only.
+    applies to PowerShell source only, which reads ``.ps1`` files.
     """
 
     pattern: Pattern[str]
@@ -477,7 +662,7 @@ class _Suppression:
     powershell: bool
 
 
-"""The pattern table, in the order the awk program declared it."""
+"""The pattern table, in declared order."""
 _SUPPRESSIONS = (
     _Suppression(re.compile(r"\|\| true"), "|| true", "suppression_doc", True, False),
     _Suppression(re.compile(r"2>\$null"), "2>$null", "suppression_doc", True, True),
@@ -507,11 +692,11 @@ _SUPPRESSIONS = (
 def _suppression_audit(context: StepContext, paths: tuple[str, ...]) -> _Scanned:
     """Report an error suppression no annotation or reason documents.
 
-    The shell half reads shell and Nix files and prints the offending line after
-    a pattern label, so a reader can fix it from the log; the PowerShell half
-    reads every PowerShell source and names the pattern instead. One pass covers
-    every file and the whole violation set is sorted and deduplicated, so the
-    two halves may interleave differently without changing the report.
+    Shell and Nix files print the offending line after a pattern label, so a
+    reader can fix it from the log; PowerShell sources name the pattern instead.
+    One pass covers every file and the whole violation set is sorted and
+    deduplicated, so the two source kinds may interleave without changing the
+    report.
 
     ``.ps1.in`` templates count as PowerShell source: they carry documented
     suppressions, and an extension the audit skips is one its annotations stop
@@ -564,7 +749,7 @@ def _walked_powershell(tree: Tree) -> tuple[str, ...]:
 
 
 def _suppression_messages(tree: Tree, path: str) -> Iterator[str]:
-    """Yield one file's findings, in the shell program's own message shapes."""
+    """Yield one file's findings in the established message shapes."""
     under_tests = _under_tests(path, tree.root)
     is_powershell = _is_powershell(path)
     previous = ""
@@ -638,7 +823,7 @@ _CLOUD_MOUNT_CORE = ("src/nucleus_svc/daemons.py",)
 _CLOUD_MOUNT_BACKENDS = re.compile(r"macfuse|fskit|WinFsp|fuse3|fuse-t", re.IGNORECASE)
 
 """The machine package surface that must declare the macOS FUSE dependency."""
-_CLOUD_MOUNT_DECLARATION = "src/hosts/MacBook/homebrew.nix"
+_CLOUD_MOUNT_DECLARATION = "src/nucleus_macos/host/homebrew.nix"
 
 """A FUSE library install call site, which the mount path must never add."""
 _CLOUD_MOUNT_INSTALL = re.compile(
@@ -648,8 +833,7 @@ _CLOUD_MOUNT_INSTALL = re.compile(
 """The directories whose scripts must not install a FUSE library themselves."""
 _CLOUD_MOUNT_INSTALL_DIRS = (
     "src/nucleus_svc",
-    "src/scripts/lib",
-    "src/scripts/services",
+    "src/nucleus_utils/shell",
 )
 
 
@@ -720,7 +904,7 @@ def _cloud_mount_invariants(context: StepContext, _paths: tuple[str, ...]) -> _S
 _HEALTH_LIBRARY = "src/nucleus_svc/health.py"
 
 """The watchdog rule table, the only consumer of the loop predicate."""
-_WATCHDOG = "src/nucleus_windows/watchdog.py"
+_WATCHDOG = "src/nucleus_svc/watchdog.py"
 
 """The POSIX supervisor backends, which must never grow a PowerShell probe."""
 _POSIX_SUPERVISORS = "src/nucleus_svc/supervisors.py"
@@ -729,7 +913,7 @@ _POSIX_SUPERVISORS = "src/nucleus_svc/supervisors.py"
 _POLICY_CHECK = "src/nucleus_check/checks/repo_policy_grep.py"
 
 """The service registry, which must not grow a per-service loop policy."""
-_SERVICES = "src/modules/services.json"
+_SERVICES = "src/nucleus_svc/services.json"
 
 """The cloud-mount directory provisioner, which must not retry on its own."""
 _CLOUD_DRIVES_SETUP = "src/nucleus_cloud/directories.py"
@@ -900,8 +1084,7 @@ def _per_service_fields(document: jsonio.JSON) -> list[str]:
 
     Only a service entry's own keys count: the registry's ``$schema`` key and
     any block whose value is not an object, such as the cloud drive's lifecycle
-    settings, are outside the policy. The keys are read in sorted order, the
-    order ``jq``'s ``keys`` reports them in.
+    settings, are outside the policy. The keys are read in sorted order.
     """
     if not isinstance(document, Mapping):
         return []
@@ -923,9 +1106,9 @@ def _per_service_fields(document: jsonio.JSON) -> list[str]:
 def _loop_caller_findings(tree: Tree, title: str) -> list[Finding]:
     """Report a shell script that calls the loop predicate itself.
 
-    Shell is scanned because the predicate has no shell owner: the watchdog
-    decides every loop verdict, so a script that reads a record and decides for
-    itself splits the policy in two.
+    Shell scripts are scanned because the predicate has no shell-side owner:
+    the watchdog decides every loop verdict, so a script that reads a record
+    and decides for itself splits the policy in two.
     """
     return [
         Finding(
@@ -936,7 +1119,9 @@ def _loop_caller_findings(tree: Tree, title: str) -> list[Finding]:
                 "loop-policy consumer"
             ),
         )
-        for path in sorted(tree.files(("src/scripts", "scripts"), names=("*.sh",)))
+        for path in sorted(
+            tree.files(("src/nucleus_utils/shell", "scripts"), names=("*.sh",))
+        )
         if any(
             _LOOP_CALL.search(line) is not None and _COMMENT_LINE.match(line) is None
             for line in tree.lines(path)
@@ -944,9 +1129,9 @@ def _loop_caller_findings(tree: Tree, title: str) -> list[Finding]:
     ]
 
 
-# --- the shell step's sub-check table -----------------------------------------
+# --- the sub-check table ------------------------------------------------------
 
-"""Every sub-check, in the order ``_POLICY_GREP_CHECKS`` declared them."""
+"""Every sub-check, in the order it runs."""
 _RULES = (
     _Rule("activation tool resolution", _activation_tool_resolution),
     _Rule("suppression audit", _suppression_audit, _SUPPRESSION_HINT),
@@ -958,9 +1143,8 @@ _RULES = (
 def _readable(tree: Tree, path: str) -> bool:
     """Return whether ``path`` is a regular file a line scan may read.
 
-    ``find`` also reports a symbolic link, and one may point at a directory;
-    ``grep`` skipped such an operand instead of failing, so the scans skip it
-    too. A symlink to a file still reads through, which is what ``grep`` did.
+    A symbolic link may point at a directory, so the scans skip it instead of
+    failing. A symlink to a file still reads through.
     """
     return (tree.root / path).is_file()
 

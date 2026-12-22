@@ -1,7 +1,7 @@
 ---
 description: "Use when reviewing, adding, or removing workarounds for upstream limitations. Covers the categorized registry (temporary vs permanent), re-check cadence, and grep markers."
 name: "Upstream Workarounds Registry"
-applyTo: "src/**/*.nix, src/**/*.ps1, src/**/*.sh, src/vms/**, .agents/instructions/**"
+applyTo: "src/**/*.nix, src/**/*.ps1, src/**/*.sh, src/nucleus_vm/**, .agents/instructions/**"
 alwaysApply: false
 ---
 
@@ -21,13 +21,13 @@ A workaround compensates for an upstream limitation. Two categories:
 | W01 | (removed) | frei0r: gate gavl, REMOVED (nixpkgs already gates gavl; PR #549406 merged) | nixpkgs PR #549747 (open) | removed 2026-10-31 |
 | W02 | src/flake.nix:485-494 | sandbox-runtime: substituteInPlace Seatbelt profile to allow System V semaphores | anthropic/sandbox-runtime; codex #28921 | Profile carries ipc-sysv-sem |
 | W03 | src/flake.nix:36-59 | brew-src pinned to 7.0.11 + cirruslabs/cli tap | nix-homebrew#192 | brew-src bump |
-| W04 | src/platforms/macOS/modules/default.nix:353 | launchctl config unreliable | nix-darwin#1080 | issue resolves |
-| W05 | src/hosts/MacBook/camilladsp.nix:66, jellyfin.nix:44, https-proxy.nix:72, service-watchdog.nix:42 | TCC/launchd ownership | nix-darwin#1219 | issue resolves |
-| W06 | src/hosts/MacBook/linux-builder.nix:105 | /etc/nix/builder_ed25519 ownership | nix-darwin builder | upstream changes ownership |
+| W04 | src/nucleus_macos/platform/default.nix:389 | launchctl config unreliable | nix-darwin#1080 | issue resolves |
+| W05 | src/nucleus_macos/host/camilladsp.nix:66, jellyfin.nix:44, https-proxy.nix:72, service-watchdog.nix:42 | TCC/launchd ownership | nix-darwin#1219 | issue resolves |
+| W06 | src/nucleus_macos/host/linux-builder.nix:105 | /etc/nix/builder_ed25519 ownership | nix-darwin builder | upstream changes ownership |
 | W07 | src/nucleus_windows/hermes_config.py | HERMES_HOME env var | hermes-agent installer | installer sets HERMES_HOME |
-| W08 | src/scripts/editors/neovim-init.lua:6,10,33 | enable_shift_number_symbols_workaround | neovim/terminal | regression fixed |
-| W09 | src/modules/vms/VMs.json (Android) | sound=none | UTM #2221/#2364/#4781 | UTM fixes deadlock |
-| W10 | src/hosts/MacBook/activation.nix (Spotlight) | six-step Spotlight disable | macOS SIP/launchd | SIP allows declarative disable |
+| W08 | src/nucleus_utils/configs/neovim/init.lua:6,10,33 | enable_shift_number_symbols_workaround | neovim/terminal | regression fixed |
+| W09 | src/nucleus_vm/manifests/VMs.json (Android) | sound=none | UTM #2221/#2364/#4781 | UTM fixes deadlock |
+| W10 | src/nucleus_macos/host/activation.nix (Spotlight) | six-step Spotlight disable | macOS SIP/launchd | SIP allows declarative disable |
 | W11 | src/flake.nix:467 | gnupg pinned to 2.5.19, patches=[], postPatch="" | nixpkgs gnupg patch stack (2.4-only) | patch stack targets 2.5 |
 | W12 | src/flake.nix:145-180 | davs2/kvazaar/etc doCheck=false on Darwin | nixpkgs test incompatibility | nixpkgs fixes Darwin tests |
 | W13 | src/flake.nix:154 | mat2 dontUsePytestCheck | nixpkgs pytest-check-hook | hook registers checkPhase |
@@ -35,19 +35,19 @@ A workaround compensates for an upstream limitation. Two categories:
 | W15 | src/flake.nix:340-360 | steamcmd custom derivation | Valve CDN / nixpkgs | nixpkgs adds steamcmd Darwin |
 | W16 | src/flake.nix:378-390 | camilladsp custom derivation | WinGet/Scoop | upstream adds to WinGet/Scoop |
 | W17 | src/flake.nix:139-140 | dotnet-runtime-6.0.36 permittedInsecurePackages | .NET EOL | EIDE uses newer .NET |
-| W18 | src/modules/ext-discord-music-rpc.nix:85 | substituteInPlace pyproject.toml (drops git dep on pypresence) | upstream packaging | upstream drops git dep |
+| W18 | src/nucleus_utils/ext-discord-music-rpc.nix:85 | substituteInPlace pyproject.toml (drops git dep on pypresence) | upstream packaging | upstream drops git dep |
 | W19 | src/flake.nix:443-452 | litellm stripExclude *.ico/*.cur on Darwin | nixpkgs PR #539458 | PR merges |
-| W20 | src/modules/configs/ (psgallery) | psgallery pin+hash (no upstream age feature) | PSGallery API | PSGallery adds age feature |
-| W21 | src/modules/lib/vagrant-plugins.nix | vagrant-utm-gemspec.patch | vagrant-utm | upstream fixes gemspec |
-| W22 | src/vms/NixOS/disk-image/make-btrfs-disk-image.nix | make-disk-image-btrfs.patch | nixos-generators | upstream adds btrfs |
+| W20 | src/nucleus_check/release-ages.json (psgallery) | psgallery pin+hash (no upstream age feature) | PSGallery API | PSGallery adds age feature |
+| W21 | src/nucleus_vm/vagrant-plugins.nix | vagrant-utm-gemspec.patch | vagrant-utm | upstream fixes gemspec |
+| W22 | src/nucleus_vm/NixOS/disk-image/make-btrfs-disk-image.nix | make-disk-image-btrfs.patch | nixos-generators | upstream adds btrfs |
 
 ### B. Permanent
 
 | ID | Location | Workaround | Reason |
 |----|----------|------------|--------|
-| W23 | src/vms (android) | fake-wifi guest scripts | guest has no Nix store; structural |
+| W23 | src/nucleus_vm/android_config.py | fake-wifi guest commands | guest has no Nix store; structural |
 | W24 | src/flake.nix:489 | SIP launchd daemon /bin/sh wrapper | SIP policy; permanent |
-| W25 | src/modules/packages/nixpkgs-overrides.nix | R doCheck = false on Darwin | R 4.6.1 is uncached for aarch64-darwin and its own check fails in the Nix sandbox |
+| W25 | src/nucleus_packages/nixpkgs-overrides.nix | R doCheck = false on Darwin | R 4.6.1 is uncached for aarch64-darwin and its own check fails in the Nix sandbox |
 
 ## How to check
 

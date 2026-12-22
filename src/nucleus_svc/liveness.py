@@ -81,7 +81,7 @@ def _is_endpoint(endpoint: Mapping[str, jsonio.JSON]) -> bool:
 
 
 def _timeout(endpoint: Mapping[str, jsonio.JSON]) -> int:
-    """Return the declared timeout, or the shell's fallback for anything unusable."""
+    """Return the declared timeout, or the default for anything unusable."""
     health = context.object_of(endpoint.get("health"))
     if health is None:
         return _DEFAULT_TIMEOUT
@@ -114,11 +114,10 @@ def _http(url: str, timeout: int, health: Mapping[str, jsonio.JSON]) -> bool | N
     body: Path | None = None
     try:
         if wants_subset:
-            handle = tempfile.NamedTemporaryFile(
+            with tempfile.NamedTemporaryFile(
                 prefix="svc-liveness-body.", delete=False
-            )
-            handle.close()
-            body = Path(handle.name)
+            ) as handle:
+                body = Path(handle.name)
         target = str(body) if body is not None else "/dev/null"
         completed = process.run(
             (

@@ -1,12 +1,26 @@
 """Rule registry and evaluation of vocabulary, punctuation, and structure rules."""
 
 import re
+from collections.abc import Callable
+from itertools import pairwise
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, cast
 
 from . import config as config_module
 from . import extract, metrics, suppressions
 
+"""Public API of this module."""
+__all__ = (
+    "FILLER_WORDS",
+    "HEDGE_WORDS",
+    "NOMINAL_SUFFIXES",
+    "RULE_DEFINITIONS",
+    "RULE_IDS",
+    "analyze_source",
+    "evaluate",
+)
+
+"""Filler vocabulary flagged by the ai-filler rule."""
 FILLER_WORDS = (
     "additionally",
     "align with",
@@ -29,6 +43,7 @@ FILLER_WORDS = (
     "utilize",
     "vibrant",
 )
+"""Hedge words counted by the hedge rule."""
 HEDGE_WORDS = (
     "arguably",
     "maybe",
@@ -40,7 +55,9 @@ HEDGE_WORDS = (
     "seems",
     "somewhat",
 )
+"""Word endings counted as nominalizations."""
 NOMINAL_SUFFIXES = ("tion", "sion", "ment", "ness", "ity", "ance", "ence")
+"""Pattern matching forced groups of three items."""
 _THREE_RE = re.compile(
     r"\b[\w'-]+(?:\s+[\w'-]+){0,2},\s+[\w'-]+(?:\s+[\w'-]+){0,2},"
     r"\s+(?:and|or)\s+[\w'-]+(?:\s+[\w'-]+){0,2}\b",
@@ -49,6 +66,7 @@ _THREE_RE = re.compile(
 
 
 def _count_words(text: str, words: tuple[str, ...]) -> int:
+    """Count case-insensitive whole-word matches for a tuple of words."""
     return sum(
         len(re.findall(r"\b" + re.escape(word) + r"\b", text, re.IGNORECASE))
         for word in words
@@ -56,29 +74,38 @@ def _count_words(text: str, words: tuple[str, ...]) -> int:
 
 
 def _count_filler(text: str) -> int:
+    """Count filler vocabulary occurrences."""
     return _count_words(text, FILLER_WORDS)
 
 
 def _count_hedges(text: str) -> int:
+    """Count hedge word occurrences."""
     return _count_words(text, HEDGE_WORDS)
 
 
 def _count_em_dashes(text: str) -> int:
+    """Count em dash characters."""
     return text.count("\u2014")
 
 
 def _count_groups_of_three(text: str) -> int:
+    """Count forced groups of three."""
     return len(_THREE_RE.findall(text))
 
 
 def _longest_sentence(text: str) -> int:
+    """Return the word count of the longest sentence."""
     return max(
-        (len(metrics.word_tokens(sentence)) for sentence in metrics.split_sentences(text)),
+        (
+            len(metrics.word_tokens(sentence))
+            for sentence in metrics.split_sentences(text)
+        ),
         default=0,
     )
 
 
 def _longest_paragraph(text: str) -> int:
+    """Return the word count of the longest paragraph."""
     return max(
         (
             len(metrics.word_tokens(paragraph))
@@ -89,18 +116,20 @@ def _longest_paragraph(text: str) -> int:
 
 
 def _repeated_openings(text: str) -> int:
+    """Count consecutive sentences with the same first two words."""
     openings = [
         tuple(word.lower() for word in metrics.word_tokens(sentence)[:2])
         for sentence in metrics.split_sentences(text)
     ]
     return sum(
         1
-        for previous, current in zip(openings, openings[1:])
+        for previous, current in pairwise(openings)
         if len(previous) == 2 and previous == current
     )
 
 
 def _nominalizations(text: str) -> int:
+    """Count words ending with a nominalization suffix."""
     return sum(
         1
         for word in metrics.word_tokens(text)
@@ -108,6 +137,7 @@ def _nominalizations(text: str) -> int:
     )
 
 
+"""Rule metadata and measurement callables keyed by rule id."""
 RULE_DEFINITIONS: dict[str, dict[str, Any]] = {
     "ai-filler": {
         "advice": "Name the action in plain words.",
@@ -158,6 +188,7 @@ RULE_DEFINITIONS: dict[str, dict[str, Any]] = {
         "measure": _count_groups_of_three,
     },
 }
+"""Rule identifiers in sorted order."""
 RULE_IDS = tuple(sorted(RULE_DEFINITIONS))
 
 
@@ -174,7 +205,7 @@ def evaluate(text: str, config: dict[str, Any]) -> list[dict[str, Any]]:
             continue
         threshold = options.get("threshold", 0)
         definition = RULE_DEFINITIONS[rule_id]
-        measure: Callable[[str], int] = definition["measure"]
+        measure = cast("Callable[[str], int]", definition["measure"])
         value = measure(text)
         if value <= threshold:
             continue

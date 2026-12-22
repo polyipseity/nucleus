@@ -1,0 +1,213 @@
+---
+# WinGet DSC v3 - scheduled task for weekly garbage collection
+$schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
+resources:
+  - name: scheduleWeeklyGarbageCollectionOnSunday
+    type: Microsoft.Windows/WindowsPowerShell
+    metadata:
+      description: >-
+        Schedule weekly garbage collection on Sunday at 12:00 local time to reclaim stale
+        VM artifacts, build outputs, and tool caches (mirrors macOS launchd and NixOS
+        systemd timers for cross-host gc parity). The task uses $env:NUCLEUS_REPO_ROOT
+        (set by nucleus apply) to locate the checkout whose Python command it runs.
+    properties:
+      resources:
+        - name: scheduleWeeklyGarbageCollectionOnSundayResource
+          type: Microsoft.Windows.Settings/TaskScheduler
+          properties:
+            TaskPath: \nucleus\
+            TaskName: gc-weekly
+            TaskDescriptionLiteral: Scheduled weekly garbage collection cleanup
+            Action: |
+              $RepoRoot = $env:NUCLEUS_REPO_ROOT
+              if (-not $RepoRoot) {
+                Write-Output "gc: NUCLEUS_REPO_ROOT not set; run via nucleus apply"
+                exit 1
+              }
+              . (Join-Path $RepoRoot 'src\nucleus_utils\shell\python-handover.ps1')
+              Invoke-NucleusPythonHandover -Command 'gc' -Module 'nucleus_gc' -RepoRoot $RepoRoot -Arguments @()
+            Trigger: Weekly
+            DaysOfWeek: Sunday
+            AtTime: 12:00
+            Enabled: true
+            RunWithHighestPrivileges: false
+            RunOnlyWhenNetworkAvailable: false
+            RunOnlyIfLoggedOn: true
+
+  - name: persistentServiceWatchdogDetectsAndRestarts
+    type: Microsoft.Windows/WindowsPowerShell
+    metadata:
+      description: >-
+        Persistent service watchdog — detects and restarts nucleus-managed
+        services stuck in non-running states.  Internal 300s sleep loop.
+        Mirrors macOS launchd daemon (KeepAlive=true, internal 300s loop)
+        and NixOS systemd service (Restart=always, internal 300s loop).
+    properties:
+      resources:
+        - name: persistentServiceWatchdogDetectsAndRestartsResource
+          type: Microsoft.Windows.Settings/TaskScheduler
+          properties:
+            TaskPath: \nucleus\
+            TaskName: service-watchdog
+            TaskDescriptionLiteral: >-
+              Service watchdog — restart stuck nucleus services.
+            Action: |
+              $RepoRoot = $env:NUCLEUS_REPO_ROOT
+              if (-not $RepoRoot) {
+                Write-Output "watchdog: NUCLEUS_REPO_ROOT not set; run via nucleus apply"
+                exit 1
+              }
+              . (Join-Path $RepoRoot "src\nucleus_utils\shell\python-handover.ps1")
+              Invoke-NucleusPythonHandover -Command 'system/services' -Module 'nucleus_windows.service_entries' -RepoRoot $RepoRoot -Arguments @('watchdog')
+            Trigger: AtStartup
+            Enabled: true
+            RunWithHighestPrivileges: true
+            RunOnlyWhenNetworkAvailable: false
+            RunOnlyIfLoggedOn: false
+
+  - name: dailySccacheCacheClearingAt12
+    type: Microsoft.Windows/WindowsPowerShell
+    metadata:
+      description: >-
+        Daily sccache cache clearing at 12:00 local time. Mirrors macOS
+        launchd agent and NixOS systemd timer for cross-host gc parity.
+    properties:
+      resources:
+        - name: dailySccacheCacheClearingAt12Resource
+          type: Microsoft.Windows.Settings/TaskScheduler
+          properties:
+            TaskPath: \nucleus\
+            TaskName: sccache-gc
+            TaskDescriptionLiteral: Daily sccache compilation cache clearing
+            Action: |
+              $RepoRoot = $env:NUCLEUS_REPO_ROOT
+              if (-not $RepoRoot) {
+                Write-Output "sccache-gc: NUCLEUS_REPO_ROOT not set; run via nucleus apply"
+                exit 1
+              }
+              $Handover = Join-Path $RepoRoot "src\nucleus_utils\shell\python-handover.ps1"
+              . $Handover
+              Invoke-NucleusPythonHandover -Command 'gc' -Module 'nucleus_gc' -RepoRoot $RepoRoot -Arguments @('--sccache-gc', '--no-tool-cache-gc', '--no-git-cache-gc', '--no-hm-gc', '--no-system-gc', '--no-nix-artifacts-gc', '--no-nix-gc', '--no-duperemove-gc', '--no-ollama-gc', '--no-wallpaper-gc', '--no-vm-gc', '--no-log-gc')
+            Trigger: Daily
+            AtTime: 12:00
+            DaysInterval: 1
+            Enabled: true
+            RunWithHighestPrivileges: false
+            RunOnlyIfLoggedOn: true
+
+  - name: dailyFullHermesBackupAt12
+    type: Microsoft.Windows/WindowsPowerShell
+    metadata:
+      description: >-
+        Daily full Hermes backup at 12:00 local time. The command writes
+        hermes-backup-full-<ts>.zip under data/hermes-agent/backups and keeps
+        three full archives.
+    properties:
+      resources:
+        - name: dailyFullHermesBackupAt12Resource
+          type: Microsoft.Windows.Settings/TaskScheduler
+          properties:
+            TaskPath: \nucleus\
+            TaskName: hermes-backup-full
+            TaskDescriptionLiteral: Daily full Hermes backup
+            Action: |
+              $RepoRoot = $env:NUCLEUS_REPO_ROOT
+              if (-not $RepoRoot) {
+                Write-Output "hermes-backup-full: NUCLEUS_REPO_ROOT not set; run via nucleus apply"
+                exit 1
+              }
+              . (Join-Path $RepoRoot "src\nucleus_utils\shell\python-handover.ps1")
+              Invoke-NucleusPythonHandover -Command 'utils' -Module 'nucleus_utils' -RepoRoot $RepoRoot -Arguments @('hermes-backup', 'full')
+            Trigger: Daily
+            AtTime: 12:00
+            DaysInterval: 1
+            Enabled: true
+            RunWithHighestPrivileges: false
+            RunOnlyIfLoggedOn: true
+
+  - name: dailyQuickHermesBackupAt12
+    type: Microsoft.Windows/WindowsPowerShell
+    metadata:
+      description: >-
+        Daily quick Hermes backup at 12:00 local time. Native snapshots in
+        HERMES_HOME/state-snapshots use upstream keep 20.
+    properties:
+      resources:
+        - name: dailyQuickHermesBackupAt12Resource
+          type: Microsoft.Windows.Settings/TaskScheduler
+          properties:
+            TaskPath: \nucleus\
+            TaskName: hermes-backup-quick
+            TaskDescriptionLiteral: Daily quick Hermes backup
+            Action: |
+              $RepoRoot = $env:NUCLEUS_REPO_ROOT
+              if (-not $RepoRoot) {
+                Write-Output "hermes-backup-quick: NUCLEUS_REPO_ROOT not set; run via nucleus apply"
+                exit 1
+              }
+              . (Join-Path $RepoRoot "src\nucleus_utils\shell\python-handover.ps1")
+              Invoke-NucleusPythonHandover -Command 'utils' -Module 'nucleus_utils' -RepoRoot $RepoRoot -Arguments @('hermes-backup', 'quick')
+            Trigger: Daily
+            AtTime: 12:00
+            DaysInterval: 1
+            Enabled: true
+            RunWithHighestPrivileges: false
+            RunOnlyIfLoggedOn: true
+
+  - name: dailySystemLogRotationAt12
+    type: Microsoft.Windows/WindowsPowerShell
+    metadata:
+      description: >-
+        Daily system log rotation at 12:00 local time. Mirrors macOS launchd
+        daemon and NixOS systemd timer for root-owned nucleus service logs.
+    properties:
+      resources:
+        - name: dailySystemLogRotationAt12Resource
+          type: Microsoft.Windows.Settings/TaskScheduler
+          properties:
+            TaskPath: \nucleus\
+            TaskName: log-gc-system
+            TaskDescriptionLiteral: Daily system log rotation for nucleus services
+            Action: |
+              $RepoRoot = $env:NUCLEUS_REPO_ROOT
+              if (-not $RepoRoot) {
+                Write-Output "log-gc-system: NUCLEUS_REPO_ROOT not set; run via nucleus apply"
+                exit 1
+              }
+              . (Join-Path $RepoRoot 'src\nucleus_utils\shell\python-handover.ps1')
+              Invoke-NucleusPythonHandover -Command 'logs' -Module 'nucleus_logs' -RepoRoot $RepoRoot -Arguments @('gc', '--scope', 'system')
+            Trigger: Daily
+            AtTime: 12:00
+            DaysInterval: 1
+            Enabled: true
+            RunWithHighestPrivileges: true
+            RunOnlyIfLoggedOn: false
+
+  - name: dailyUserLogRotationAt12
+    type: Microsoft.Windows/WindowsPowerShell
+    metadata:
+      description: >-
+        Daily user log rotation at 12:00 local time. Mirrors macOS launchd
+        agent and NixOS systemd user timer for user-scope nucleus logs.
+    properties:
+      resources:
+        - name: dailyUserLogRotationAt12Resource
+          type: Microsoft.Windows.Settings/TaskScheduler
+          properties:
+            TaskPath: \nucleus\
+            TaskName: log-gc-user
+            TaskDescriptionLiteral: Daily user log rotation for nucleus services
+            Action: |
+              $RepoRoot = $env:NUCLEUS_REPO_ROOT
+              if (-not $RepoRoot) {
+                Write-Output "log-gc-user: NUCLEUS_REPO_ROOT not set; run via nucleus apply"
+                exit 1
+              }
+              . (Join-Path $RepoRoot 'src\nucleus_utils\shell\python-handover.ps1')
+              Invoke-NucleusPythonHandover -Command 'logs' -Module 'nucleus_logs' -RepoRoot $RepoRoot -Arguments @('gc', '--scope', 'user')
+            Trigger: Daily
+            AtTime: 12:00
+            DaysInterval: 1
+            Enabled: true
+            RunWithHighestPrivileges: false
+            RunOnlyIfLoggedOn: true

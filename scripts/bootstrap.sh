@@ -5,8 +5,8 @@
 set -euo pipefail
 
 SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
-# shellcheck source=../src/scripts/lib/bash-guard.sh
-. "$SCRIPT_DIR/../src/scripts/lib/bash-guard.sh"
+# shellcheck source=../src/nucleus_utils/shell/bash-guard.sh
+. "$SCRIPT_DIR/../src/nucleus_utils/shell/bash-guard.sh"
 bash_guard_require 3 2 bootstrap
 
 # WHY: escalation belongs to this user-facing script layer, not to the Python

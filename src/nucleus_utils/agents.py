@@ -1,18 +1,16 @@
 """``agents``: the POSIX activation steps that converge the shared agent tree.
 
-Four scripts under ``src/scripts/agents/`` did this work. ``symlink-agent-config.sh``
-linked every first-level entry of the ``agents`` overlay into ``~/.agents`` and
-then bridged ``opencode.jsonc``; ``symlink-pi-agent-config.sh`` seeded Pi's
-config, its settings, its bunfig, and its web-search file, then linked the
-superpowers extension; ``symlink-superpowers-plugin.sh`` pointed
-``<USER root>/plugins/superpowers`` at the pinned checkout Nix fetched; and
-``symlink-superpowers-for-opencode.sh`` bridged opencode's plugin onto that same
-directory. All four ran only from Home Manager activation, so they converge here
-in one command and each keeps its own verb.
+The four verbs converge the tree from Home Manager activation: ``sync-config`` links
+every first-level entry of the ``agents`` overlay into ``~/.agents`` and bridges
+``opencode.jsonc``; ``sync-pi`` seeds Pi's config, its settings, its bunfig, and
+its web-search file, then links the superpowers extension;
+``link-superpowers`` points ``<USER root>/plugins/superpowers`` at the pinned
+checkout Nix fetched; and ``link-superpowers-opencode`` bridges opencode's plugin
+onto that same directory.
 
 The committed skills are not here: :mod:`nucleus.core.skills` owns ``~/.agents/skills``
 because the Windows apply converges the same directory, and the fetched ClawHub
-half already lives behind ``nucleus-utils skills``.
+half already lives behind ``nucleus utils skills``.
 
 WHY ``~/.agents/skills`` and ``~/.agents/pi-extensions`` are skipped: skills are
 a real directory so ClawHub downloads land outside the tracked tree, and Pi
@@ -20,7 +18,7 @@ discovers skills natively, so neither is a first-level link this step owns.
 
 WHY the live checkout rather than the store snapshot Nix passed: the links have
 to survive a rebuild, so they point at the resolved checkout, exactly as
-``nucleus-utils symlinks seed-writable`` does.
+``nucleus utils symlinks seed-writable`` does.
 """
 
 import os
@@ -103,8 +101,7 @@ def run(args: tuple[str, ...]) -> int:
 
     A bare invocation and ``-h``/``--help`` print the verb usage and exit 0, and
     an unknown verb is refused with status 1. A step that cannot finish reports
-    why through the F1 grammar and exits 1, which is what the script's ``set -e``
-    and its explicit ``die`` calls did.
+    why through the F1 grammar and exits 1.
     """
     if not args or args[0] in ("-h", "--help"):
         sys.stdout.write(usage.AGENTS)
@@ -212,7 +209,9 @@ def _link_superpowers(args: tuple[str, ...], printer: Printer) -> int:
     (source_text,) = _arguments(args, 1)
     source = Path(source_text)
     target = roots.user_root(current_host()).joinpath(*_SUPERPOWERS)
-    if target.is_symlink() and str(target.readlink()) == str(source):
+    # WHY the resolve: Windows reports a link's absolute target in its
+    # extended-length form, so the stored text never equals the source there.
+    if target.is_symlink() and target.resolve() == source.resolve():
         printer.say("superpowers symlink already converged; skipping")
         return 0
     if target.exists() and not target.is_symlink():
@@ -247,7 +246,8 @@ def _link_superpowers_opencode(args: tuple[str, ...], printer: Printer) -> int:
         fs.ensure_dir(directory)
         printer.say(f"created {directory}")
     if link.is_symlink():
-        if str(link.readlink()) != str(plugin):
+        # WHY the resolve: see ``_link_superpowers``.
+        if link.resolve() != plugin.resolve():
             unprotect_symlink(printer.command, link)
             link.unlink()
     elif link.exists():
@@ -320,7 +320,8 @@ def _link_superpowers_extension(printer: Printer, link: Path) -> None:
     """
     source = roots.user_root(current_host()).joinpath(*_SUPERPOWERS, *_SUPERPOWERS_PI)
     if link.is_symlink():
-        if str(link.readlink()) != str(source):
+        # WHY the resolve: see ``_link_superpowers``.
+        if link.resolve() != source.resolve():
             unprotect_symlink(printer.command, link)
             link.unlink()
     elif link.exists():

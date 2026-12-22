@@ -24,9 +24,8 @@ _DEFAULT_CHANNEL = "stable"
 def run(argv: Sequence[str]) -> int:
     """Set the default toolchain to none, then install the locked channels.
 
-    Positional contract, unchanged from the shell: ``<rustup> [<jq>]``. ``jq``
-    stays in the list so Nix keeps passing the same argv; the lockfile is read
-    here instead of through a child.
+    Positional contract: ``<rustup> [<jq>]``. ``jq`` stays in the list so Nix
+    keeps passing the same argv; the lockfile is read here.
 
     WHY no default toolchain: ``rust-toolchain.toml`` stays authoritative, so a
     project that declares none must not silently build with a global stable. The
@@ -61,8 +60,8 @@ def run(argv: Sequence[str]) -> int:
 def _channels(document: JSON | None) -> tuple[str, ...]:
     """Return the channels the ``rustup`` section names, or the bare default.
 
-    WHY the fallback: a lockfile that pins no toolchain yet names none, and the
-    shell installed the bare stable channel in that case.
+    WHY the fallback: a lockfile that pins no toolchain yet names none, so the
+    bare stable channel installs then.
     """
     return tuple(locks.section(document, _SECTION)) or (_DEFAULT_CHANNEL,)
 

@@ -10,7 +10,7 @@ import shutil
 import sys
 from pathlib import Path
 
-from nucleus.core import process
+from nucleus.core import process, stream
 from nucleus_utils import usage
 from nucleus_utils.console import error, say, warn
 from nucleus_utils.dialogs import notify, popup
@@ -73,9 +73,8 @@ def run(args: tuple[str, ...]) -> int:
             continue
 
         # WHY: fold the suffix's case: Windows resolves a context-menu target
-        # as REPORT.DOCX, and the PowerShell twin this module replaced matched
-        # suffixes case-insensitively, so an upper-case OOXML name still takes
-        # the mat2 branch there.
+        # as REPORT.DOCX, so suffix matching is case-insensitive and an
+        # upper-case OOXML name takes the mat2 branch.
         suffix = Path(raw).suffix.lower()
         if suffix in _OOXML:
             if mat2 is None:
@@ -147,8 +146,8 @@ def _strip(
     # WHY: the tool's own message is the diagnostic, so it is printed before
     # the restore branch and a failure still explains itself.
     if completed is not None:
-        sys.stdout.write(completed.stdout)
-        sys.stderr.write(completed.stderr)
+        stream.forward_text(sys.stdout, completed.stdout)
+        stream.forward_text(sys.stderr, completed.stderr)
     if completed is None or completed.returncode != 0:
         Path(backup).replace(raw)
         error(f"metadata stripping failed, restored original: {raw}")

@@ -1,13 +1,12 @@
 """The Windows-only input language list, converged from an argv pin.
 
-``Sync-WinUserLanguageList.ps1`` built the desired list with
-``New-WinUserLanguageList`` so the objects carried the type
-``Set-WinUserLanguageList`` accepts, then rewrote the list only when the current
-one differed. The list itself is two languages: ``en-US`` and ``zh-Hant-HK``
-narrowed to the ChangJie IME tip, whose evidence lives in the original module.
+The desired list is built with ``New-WinUserLanguageList`` so the objects carry
+the type ``Set-WinUserLanguageList`` accepts, and the list is rewritten only
+when the current one differs. The list itself is two languages: ``en-US`` and
+``zh-Hant-HK`` narrowed to the ChangJie IME tip.
 
-The comparison is the part worth porting as code: it decides whether a rewrite
-happens at all, so it is pure and tested. The two Windows calls are the boundary.
+The comparison decides whether a rewrite happens at all, so it is pure and
+tested. The two Windows calls are the boundary.
 """
 
 import sys
@@ -31,10 +30,9 @@ _EN_US = "en-US"
 """The locale the list narrows to the ChangJie tip."""
 _ZH_HANT_HK = "zh-Hant-HK"
 
-"""The ChangJie IME tip for ``zh-Hant-HK``, as the original recorded it.
+"""The ChangJie IME tip for ``zh-Hant-HK``.
 
-The alternate Quick tip (``{6024B45F-...}``) is not selected; the module's own
-description holds the evidence for that choice.
+The alternate Quick tip (``{6024B45F-...}``) is not selected.
 """
 _CANGJIE_TIP = (
     "0C04:{531FDEBF-9B4C-4A43-A2AA-960E8FCDC732}{4BDF9F03-C7D3-11D4-B2AB-0080C882687E}"
@@ -122,6 +120,7 @@ def parse(document: JSON) -> tuple[Language, ...]:
     object for a single entry and a list for several, so both shapes are read.
 
     Raises:
+        TypeError: When an entry is not an object.
         ValueError: When an entry carries no language tag, so a malformed answer
             never reads as an empty list.
     """
@@ -131,7 +130,7 @@ def parse(document: JSON) -> tuple[Language, ...]:
     languages: list[Language] = []
     for entry in entries:
         if not isinstance(entry, Mapping):
-            raise ValueError(f"language entry is not an object: {entry!r}")
+            raise TypeError(f"language entry is not an object: {entry!r}")
         record = dict(entry)
         tag = record.get("LanguageTag")
         if not isinstance(tag, str) or not tag:

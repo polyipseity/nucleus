@@ -1,0 +1,34 @@
+---
+# WinGet DSC v3 - user-level wallpaper (folder, path, refresh)
+$schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
+resources:
+  # ref: https://learn.microsoft.com/windows/win32/api/winuser/nf-winuser-systemparametersinfoa -- SystemParametersInfo API docs for wallpaper settings
+  - name: wallpaperPath
+    type: Microsoft.Windows/Registry
+    metadata:
+      description: Ensure desktop wallpaper points at declaratively materialized asset
+    properties:
+      keyPath: HKCU\Control Panel\Desktop
+      valueName: Wallpaper
+      valueData:
+        String: __NUCLEUS_ACTIVE_WALLPAPER__
+
+  - name: wallpaperRefresh
+    type: Microsoft.Windows/WindowsPowerShell
+    # check-suppress:embedded-content: exception 5 (DSC Script resource) -- Get/Test/Set must stay inline per API requirement
+    dependsOn:
+      - "[resourceId('Microsoft.Windows/Registry', 'wallpaperPath')]"
+    metadata:
+      description: Refresh desktop parameters after wallpaper state updates (source https://learn.microsoft.com/windows/win32/api/winuser/nf-winuser-systemparametersinfoa)
+    properties:
+      resources:
+        - name: wallpaperRefreshResource
+          # check-suppress:embedded-content: exception 5 (DSC Script resource) -- Get/Test/Set must stay inline per API requirement
+          type: PSDscResources/Script
+          properties:
+            GetScript: |
+              return @{ Result = "WallpaperRefresh" }
+            TestScript: |
+              return $false
+            SetScript: |
+              & "$env:SystemRoot\System32\rundll32.exe" "user32.dll,UpdatePerUserSystemParameters"

@@ -4,33 +4,34 @@ Inspect the tree before assuming files, tests, or commands. Keep this file short
 
 ## Repository shape
 
-- `src/`: `flake.nix` beside `flake.lock`, `hosts/<Host>/`, `platforms/<Platform>/`, `modules/`, `users/`, and one Python package per command (`src/nucleus_*/` for the commands, `src/nucleus/` for the shared core).
-- `src/hosts/<Host>/`: host deployment (MacBook and NixOS flake configs, Windows DSC YAML, `<Host>/scripts/`). Hosts: `MacBook`, `NixOS`, `Windows`. Platform keys: `macOS`, `NixOS`, `Windows` (`host-platform-registry.json`).
-- `src/platforms/<Platform>/`: shared Home Manager modules, activation scripts, Windows PowerShell modules.
-- `src/modules/`: cross-host Nix, single-file modules preferred; `src/modules/env/` is the one directory module. Exceptions: `src/modules/configs/` (machine-wide singletons with host variants), `src/users/` (per-user overlays). See `user-config-placement.instructions.md`, `app-config-policy.instructions.md`.
-- `src/users/`: registry JSON (`<username>/<domain>.json` with `default/` and co-located schemas), per-user app trees, assembly via `users-registry.nix` and `nucleus/core/users.py`. Deep merge with `lib.recursiveUpdate`; arrays replace wholesale.
-- `scripts/`: the bootstrap pair, `apply.sh`, the PSScriptAnalyzer settings, and `prek-hooks.py`. `src/scripts/`: payload that runs as a file rather than an import (shell and PowerShell shims, the shell profile templates, single-file helpers, harness-bridge data). See `script-authoring.instructions.md`, `nucleus-apps.instructions.md`.
-- `tests/` mirrors `src/`, uses `tests/fixtures/`, never couples to real users (`testing.instructions.md`).
+- `src/`: `flake.nix` beside `flake.lock`, `users/`, `lockfiles/`, `secrets/`, and the one `nucleus` command's packages (`src/nucleus/` shared core and entry points, `src/nucleus_<name>/` per command and platform implementation).
+- `src/nucleus_macos/`, `src/nucleus_nixos/`, `src/nucleus_windows/`: per-platform packages; each carries `host/` (host deployment: MacBook and NixOS flake configs, Windows DSC YAML, host scripts and manuals) and `platform/` (shared Home Manager modules, activation scripts, and platform payloads). Hosts: `MacBook`, `NixOS`, `Windows`. Platform keys: `macOS`, `NixOS`, `Windows` (`host-platform-registry.json`).
+- `src/nucleus/`: shared cross-host Nix plumbing (`home.nix`, `core/default.nix`, `environment/`, `posix/`, `config/`, `users/`). Each `src/nucleus_*/` package owns its Nix modules and configs; machine-wide singletons with host variants live in `src/nucleus/config/` and `src/nucleus_*/configs/`, and per-user overlays live in `src/users/`. See `user-config-placement.instructions.md`, `app-config-policy.instructions.md`.
+- `src/users/`: registry JSON (`<username>/<domain>.json` with `default/` and co-located schemas), per-user app trees, assembly via `src/nucleus/users/registry.nix` and `nucleus/core/users.py`. Deep merge with `lib.recursiveUpdate`; arrays replace wholesale.
+- `scripts/`: the bootstrap pair, `apply.py`, the PSScriptAnalyzer settings, and `prek-hooks.py`. Approved payload that runs as a file lives inside its owning package under `src/nucleus_utils/`: `shell/` (guards, shims, profile templates), `configs/` (shared data and templates), and `harness/` (filter and decision schema). See `script-authoring.instructions.md`, `nucleus-apps.instructions.md`.
+- `tests/src/` mirrors `src/` literally for Python, Nix and TypeScript tests; the `tests/` root holds shared helpers (`conftest.py`, `lib.nix`, `scripts_support.py`), `tests/fixtures/` and cross-repo meta-tests, and never couples to real users (`testing.instructions.md`).
 - `opencode.jsonc` registers `.agents/instructions/**/*.instructions.md`, `.agents/skills/`, and `src/users/default/agents/skills`; `.opencode/commands/` mirrors `.agents/prompts/`. Automation in `.github/`; formatting in `.editorconfig`, `.gitattributes`, `.markdownlint.jsonc`, `.agents/.markdownlint.jsonc`.
 
 ## Build and validation
 
 - Discover commands in the repo. See `tooling-and-validation.instructions.md`.
+- Instruction byte cap: a hard check limits `AGENTS.md` plus direct regular files under `.agents/instructions/` to 100,000 bytes; the 95 kB soft target is guidance with no check.
 - A missing tool hard-fails and never skips (`tooling-and-validation.instructions.md`).
 - Every JSON and YAML data file needs inline `$schema` pointing at its co-located schema. JSONC with an embedded one is exempt.
 - `cargo-nextest` is the managed Rust runner; limits in `src/users/default/nextest/config.toml`.
-- Declare each `nucleus-*` command once in `mkNucleusApps` (`src/flake.nix`); PATH, `nix run`, and `packages` derive from it. No second registration.
-- `nucleus-bootstrap` installs Nix and base deps only and never depends on apply; it may call apply via `--apply`/`-Apply` after deps exist.
-- Never filter or truncate `nucleus-apply` output: capture stdout and stderr, ignore the direnv dump at the end, and on non-zero exit read the last activation step instead of rerunning.
+- One `nucleus` package (`mkNucleusPackage` in `src/flake.nix`) carries every command, and `src/nucleus_check/completions/nucleus-apps.json` holds `["nucleus"]`; checks compare it byte-for-byte. There is no per-command package or flake app.
+- `nucleus <command>` dispatches through `nucleus.commands` entry points (`pyproject.toml`, `src/nucleus/__init__.py`), with flag metadata in `src/nucleus/core/flags.py`. Global flags come before the command, every token after it belongs to the command, and an undeclared flag is a usage error (exit 2). Add a subcommand inside an existing package or register a new `src/nucleus_<name>/` package and regenerate completions.
+- `nucleus bootstrap` installs Nix and base deps only and never depends on apply; it may call apply via `--apply` after deps exist.
+- Never filter or truncate `nucleus apply` output: capture stdout and stderr, ignore the direnv dump at the end, and on non-zero exit read the last activation step instead of rerunning.
 - Nix is unavailable on Windows: keep Nix changes small and isolated, lean on CI.
-- Temporary nixpkgs overrides use `nixpkgs-next` or a local recipe in `src/modules/packages/nixpkgs-overrides.nix`; see `nixpkgs-overrides.instructions.md`.
+- Temporary nixpkgs overrides use `nixpkgs-next` or a local recipe in `src/nucleus_packages/nixpkgs-overrides.nix`; see `nixpkgs-overrides.instructions.md`.
 
 ## Core conventions
 
 - Prefer declarative state.
 - Config deployment priority: writable symlink > read-only > merge > runtime direct read (`app-config-policy.instructions.md`). Deviations need a code comment.
 - Git scope: "global" is `git --system`, "user" is `git --global`; never use "global" for `--global` (`git-scope-terminology.instructions.md`).
-- Share POSIX behavior in shared modules. Windows uses PowerShell, POSIX uses bash, never bash on Windows; parity across all three hosts comes first (`cross-host-feature-parity.instructions.md`).
+- Same capability on every host. Command logic is Python in `src/nucleus/` and `src/nucleus_<name>/`; shell stays for approved shims and host-specific payloads, never bash on Windows. Parity across all three hosts comes first (`cross-host-feature-parity.instructions.md`).
 - Centralize daemon and service restarts per OS; restart each daemon at most once per activation.
 - Services are persistent daemons by default; firing policy is in `.agents/skills/nucleus-service/references/service-firing-policy.md`.
 - `lockfile.json` must not duplicate `flake.lock`; `suggestions.vscode` is the sole exception. See `lockfile-enforcement.instructions.md`.
@@ -62,5 +63,5 @@ Inspect the tree before assuming files, tests, or commands. Keep this file short
 - Wallpapers come from managed decrypted assets, never ad-hoc local files.
 - SOPS recipients stay real and shared; rewrap with `sops updatekeys` after recipient changes. A missing Jellyfin admin token is a hard error, not a gating case.
 - Verify target paths and list files before edits; check imports, `readFile`, and dot-sourcing when adding fragments. Map all cross-references before editing.
-- Keep reusable Windows PowerShell in `src/platforms/Windows/modules/` and `src/nucleus_windows/apply.py` orchestration-focused.
+- Keep reusable Windows logic in `src/nucleus_windows/` and `src/nucleus_windows/apply.py` orchestration-focused.
 - Root `.gitignore` is a hard invariant: never edit, stage, or remove it; escalate. User-scope ignore files symlink to `~/.config/git/ignore`; other `.gitignore` files need explicit request. Remove build pollution immediately.

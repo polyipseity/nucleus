@@ -1,11 +1,10 @@
 """The pattern-policy engine the repository-policy steps share.
 
-Steps 12 and 13 are the two bodies ported onto it. Their rules read code
-annotations, match patterns line by line, and print a report grouped by rule.
-Step 11 keeps its own rules and joins later, so the pieces it will need live
-here: :mod:`findings` for a located message and the per-rule tally,
-:mod:`suppress` for a ``# check-suppress:<id>`` annotation, and :mod:`tree` for
-the file lists a rule scans.
+Steps 11, 12, and 13 share it. Their rules read code annotations, match
+patterns line by line, and print a report grouped by rule. :mod:`findings`
+supplies a located message and the per-rule tally, :mod:`suppress` reads a
+``# check-suppress:<id>`` annotation, and :mod:`tree` supplies the file lists a
+rule scans.
 """
 
 from nucleus.core.tree import Tree, TreeError

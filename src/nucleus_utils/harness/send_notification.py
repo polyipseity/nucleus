@@ -23,6 +23,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import cast
 
+from nucleus.core import stream
 from nucleus.core.jsonio import JSON, loads
 from nucleus_utils import harness_audit
 
@@ -68,7 +69,7 @@ def run(argv: Sequence[str], payload: str) -> int:
 
     state = _State(harness=harness, event=event, as_json=as_json)
     if not harness or not event:
-        _warn("usage: nucleus-utils harness send-notification <harness> <event> [text]")
+        _warn("usage: nucleus utils harness send-notification <harness> <event> [text]")
         state.emit("invalid")
         return 0
     if event not in EVENTS:
@@ -150,7 +151,7 @@ def _config() -> Mapping[str, JSON] | None:
     activation context.
     """
     path = Path.home() / ".local" / "state" / "nucleus" / "config.json"
-    user: Mapping[str, JSON] = {}
+    user: Mapping[str, JSON] = dict[str, JSON]()
     try:
         raw = path.read_text(encoding="utf-8")
     except FileNotFoundError:
@@ -303,7 +304,7 @@ def _deliver_hermes(hermes: str, target: str, subject: str, body: str) -> bool:
 def _command_ok(argv: tuple[str, ...], *, stdin: str | None = None) -> bool:
     """Run ``argv`` with its output on stderr, and return whether it exited 0."""
     try:
-        completed = subprocess.run(  # noqa: S603 # WHY: argv is fixed; only hermes and the notifier are named.
+        completed = subprocess.run(  # WHY: argv is fixed; only hermes and the notifier are named.
             argv,
             input=stdin,
             text=True,
@@ -314,15 +315,18 @@ def _command_ok(argv: tuple[str, ...], *, stdin: str | None = None) -> bool:
         _warn(f"could not run {argv[0]} ({cause})")
         return False
     if completed.stdout:
-        sys.stderr.write(completed.stdout)
+        stream.forward_text(sys.stderr, completed.stdout)
     if completed.stderr:
-        sys.stderr.write(completed.stderr)
+        stream.forward_text(sys.stderr, completed.stderr)
     return completed.returncode == 0
 
 
 def _audit(state: _State, *, label: str, started: int) -> None:
     """Record the attempt, warning rather than failing when the append fails."""
-    from nucleus_svc import context  # noqa: PLC0415 # WHY: optional at import time.
+    from nucleus_svc import (  # noqa: PLC0415 # WHY: optional at import time.
+        console,
+        context,
+    )
 
     text = (
         f"{label}: {state.message}"
@@ -339,7 +343,7 @@ def _audit(state: _State, *, label: str, started: int) -> None:
             text=harness_audit.summary(text),
             payload_digest=harness_audit.digest(state.message),
         )
-    except (OSError, ValueError) as cause:
+    except (OSError, ValueError, console.SvcError) as cause:
         _warn(f"could not write the harness audit log ({cause})")
 
 

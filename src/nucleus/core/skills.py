@@ -149,8 +149,8 @@ def clawhub_skills(
 ) -> None:
     """Install the slugs ``manifest`` lists and remove the fetched ones it dropped.
 
-    ``enabled`` false reports and returns before anything is fetched, as the
-    original did: the fetched skills outlive a disabled apply.
+    ``enabled`` false reports and returns before anything is fetched, because
+    the fetched skills outlive a disabled apply.
 
     Raises:
         ClawHubError: When ``clawhub`` is unavailable or installs a slug with a
@@ -401,7 +401,7 @@ def _profile(environ: Mapping[str, str] | None) -> Path:
     """Return the profile directory the ``.agents`` tree hangs below."""
     resolved = os.environ if environ is None else environ
     home = resolved.get("HOME") or resolved.get("USERPROFILE")
-    if not home:
+    if not bool(home):
         raise SkillsError("neither HOME nor USERPROFILE names the profile directory")
     return Path(home)
 

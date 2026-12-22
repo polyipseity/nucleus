@@ -1,9 +1,7 @@
 """Reading the registry documents ``nucleus ai`` reports on.
 
-The shell entry point asked ``jq`` for every value, so a missing or malformed
-document surfaced as a ``jq`` error. This module narrows the same documents in
-process and reports the shape it expected, which is the only thing that changes:
-the accepted JSON is the same JSON the ``jq`` programs accepted.
+The commands narrow the registry documents here in process and report the shape
+they expected when a document is missing or malformed.
 """
 
 import json
@@ -150,12 +148,12 @@ def digest_for(digests: Sequence[Digest], model: str) -> str | None:
 
 
 def pretty(value: JSON) -> str:
-    """Serialize ``value`` the way ``jq`` pretty-prints it, keys in written order."""
+    """Serialize ``value`` as pretty-printed JSON, keys in written order."""
     return json.dumps(value, ensure_ascii=False, indent=2) + "\n"
 
 
 def compact(value: JSON) -> str:
-    """Serialize ``value`` the way ``jq -c`` prints it, keys in written order."""
+    """Serialize ``value`` as compact JSON, keys in written order."""
     return json.dumps(value, ensure_ascii=False, separators=(",", ":")) + "\n"
 
 

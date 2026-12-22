@@ -1,10 +1,9 @@
 """The check steps' table and the context their bodies receive.
 
 ``nucleus check`` names a step by its two-digit number, so its registry is keyed
-by number and its steps carry no id. The context carries the data the shell's
-``STEP_CTX`` array carried, so a ported body reads exactly what its shell form
-read; the deadline is the one addition, because an in-process body cannot be
-killed from outside and must bound its own children instead.
+by number and its steps carry no id. The context carries the step's identity,
+its paths, prepared file lists, and a deadline, because an in-process body
+cannot be killed from outside and must bound its own children instead.
 """
 
 import os
@@ -31,7 +30,7 @@ class StepContext:
     what tells a whole-tree run from a scoped one; a scoped run that named no
     paths is a scope that is empty. The four ``*_paths`` lists are the caller's
     paths split by extension, and the four ``cached_*_paths`` lists are the
-    prepared whole-tree discoveries, both exactly as ``STEP_CTX`` held them.
+    prepared whole-tree discoveries.
     ``deadline`` is the ``time.monotonic()`` instant the step must finish by, or
     ``None`` when the run set no limit. ``online`` says the caller asked for the
     network-gated checks, so a step that would need the network reads it and
@@ -58,8 +57,8 @@ class StepContext:
         """Return this process's environment with the run's root and Nix config set.
 
         A child the step starts reads the checkout from ``NUCLEUS_REPO_ROOT``,
-        exactly as the shell step's child did, because the step file it runs may
-        live in a store snapshot while the tree to check lives elsewhere.
+        because a tool it runs may live in a store snapshot while the tree to
+        check lives elsewhere.
         """
         environment = dict(os.environ)
         environment["NUCLEUS_REPO_ROOT"] = str(self.repo_root)
@@ -69,9 +68,9 @@ class StepContext:
     def remaining(self) -> float | None:
         """Return the seconds left before the step's deadline, or ``None`` when unlimited.
 
-        Every child the step starts is given this, so a stalled tool ends the
-        step instead of outliving it, which is what the shell runner's deadline
-        did for the whole child process group.
+        Every child the step starts is given this, so the deadline bounds the
+        step's children as well as its return and a stalled tool ends the step
+        instead of outliving it.
         """
         if self.deadline is None:
             return None

@@ -24,7 +24,7 @@ _RULE = 70
 
 @dataclass(frozen=True, slots=True)
 class Options:
-    """The ``endpoint`` flags, with the shell's defaults."""
+    """The ``endpoint`` flags, with the defaults."""
 
     as_json: bool = False
 
@@ -43,7 +43,7 @@ def run(arguments: Sequence[str], *, registry: Path) -> int:
 
 
 def _parse(arguments: Sequence[str]) -> Options:
-    """Return the options ``arguments`` name, refusing what the shell refused."""
+    """Return the options ``arguments`` name, refusing unsupported arguments."""
     options = Options()
     for token in arguments:
         if token == "--json":

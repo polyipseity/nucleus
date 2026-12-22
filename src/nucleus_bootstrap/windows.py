@@ -1,23 +1,29 @@
 """The Windows bootstrap flow: winget pins, GnuPG, uv, and the apply handoff.
 
-This is the port of ``scripts/bootstrap.ps1``. The PowerShell script supplied
-the Windows install mappings, the direct GnuPG installer workaround, the uv
-tool route, the module and harness-venv setup, and the ``GITHUB_PATH``
-propagation; the order and the messages stay the script's.
+The flow covers the Windows install mappings, the direct GnuPG installer
+workaround, the uv tool route, the module and harness-venv setup, and the
+``GITHUB_PATH`` propagation.
 """
 
+import base64
 import hashlib
 import os
 import shutil
 import sys
 import tempfile
 import urllib.request
+from collections.abc import Mapping
 from pathlib import Path
 
-from nucleus.core import process
+from nucleus.core import process, stream
 from nucleus_bootstrap import console, versions
 from nucleus_bootstrap.console import BootstrapError
 from nucleus_bootstrap.options import Options
+from nucleus_windows import pwsh_module_removal
+from nucleus_windows.setup_harness_python import (
+    HarnessPythonSetupError,
+    setup_harness_python,
+)
 
 """Public API of this module."""
 __all__ = (
@@ -30,7 +36,9 @@ __all__ = (
 
 """The WinGet id of every PROVISION tool that has one."""
 PROVISION_WINGET_IDS: dict[str, str] = {
+    "7zip": "7zip.7zip",
     "bun": "Oven-sh.Bun",
+    "dsc": "Microsoft.DSC",
     "packer": "Hashicorp.Packer",
     "sops": "SecretsOPerationS.SOPS",
 }
@@ -54,25 +62,45 @@ _POSIX_ONLY = {
     "treefmt": "treefmt is POSIX-only; Windows checks do not use it.",
 }
 
-"""The WinGet exit code meaning the package is already present and current."""
-_WINGET_NO_APPLICABLE_UPGRADE = -1978335189
+"""The WinGet exit code meaning the package is already present and current.
+
+WHY unsigned: Windows reports a child's exit status as a 32-bit ``DWORD``, and
+``subprocess`` converts it with ``PyLong_FromUnsignedLong``, so this code is
+observed as 2316632107. The same 32 bits written as a signed integer are
+-1978335189.
+"""
+_WINGET_NO_APPLICABLE_UPGRADE = 0x8A15002B
+
+"""The mask that keeps an exit status inside the 32 bits Windows reports."""
+_EXIT_STATUS_BITS = 0xFFFFFFFF
 
 """The safety net for an install that hangs on a resident child process."""
 _WINGET_TIMEOUT_SECONDS = 300
 
-"""The GnuPG NSIS installer's timeout, matching the PowerShell script."""
-_GNUPG_TIMEOUT_SECONDS = 420
+"""The elevated step that lands the payload and extends the machine ``Path``.
 
-"""The GnuPG daemon processes a headless installer can leave behind."""
-_GNUPG_DAEMONS: tuple[str, ...] = (
-    "dirmngr",
-    "gpa",
-    "gpg-agent",
-    "gpg-connect-agent",
-    "gpgme-w32spawn",
-    "keyboxd",
-    "launch-gpa",
-    "scdaemon",
+WHY elevated: ``%ProgramFiles%`` and the machine ``Path`` are machine state
+that a non-elevated child cannot write. The script reads its arguments from the
+environment so no path has to survive a second quoting layer.
+"""
+_GNUPG_ELEVATED_STEP = (
+    "$ErrorActionPreference = 'Stop'\n"
+    "New-Item -ItemType Directory -Force -Path $env:NUCLEUS_GPG_DIR | Out-Null\n"
+    "Copy-Item -Path (Join-Path $env:NUCLEUS_GPG_STAGE '*') "
+    "-Destination $env:NUCLEUS_GPG_DIR -Recurse -Force\n"
+    "$path = [Environment]::GetEnvironmentVariable('Path', 'Machine')\n"
+    "if (($path -split ';') -notcontains $env:NUCLEUS_GPG_BIN) {\n"
+    "    [Environment]::SetEnvironmentVariable("
+    "'Path', ($path.TrimEnd(';') + ';' + $env:NUCLEUS_GPG_BIN), 'Machine')\n"
+    "}\n"
+)
+
+"""The launcher that runs :data:`_GNUPG_ELEVATED_STEP` and forwards its status."""
+_GNUPG_ELEVATED_LAUNCH = (
+    "$p = Start-Process -FilePath $env:NUCLEUS_ELEVATED_PWSH -Verb RunAs "
+    "-Wait -PassThru -ArgumentList "
+    "@('-NoProfile','-EncodedCommand',$env:NUCLEUS_ELEVATED_ENCODED); "
+    "exit $p.ExitCode"
 )
 
 """The driver that runs the Windows apply entry from the checkout's own package.
@@ -87,16 +115,6 @@ _APPLY_DRIVER = (
     "from nucleus_windows.entry import main; "
     'raise SystemExit(main(Invocation("apply", tuple(sys.argv[2:]), '
     "frozenset(), {})))"
-)
-
-"""The probe that reports whether GnuPG registered in Add/Remove Programs."""
-_GNUPG_REGISTERED_COMMAND = (
-    "$keys = @('HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*', "
-    "'HKLM:\\SOFTWARE\\Wow6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*', "
-    "'HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*'); "
-    "if (Get-ChildItem -Path $keys -ErrorAction SilentlyContinue | "
-    "ForEach-Object { Get-ItemProperty $_.PSPath -ErrorAction SilentlyContinue } | "
-    "Where-Object { $_.DisplayName -like 'GNU Privacy Guard*' }) { 'registered' }"
 )
 
 
@@ -132,49 +150,49 @@ def install_winget_tool(identifier: str, version: str) -> None:
 
 
 def install_gnupg(pinned: versions.Versions) -> None:
-    """Install GnuPG from its NSIS installer, bypassing winget.
+    """Install GnuPG from its pinned installer's payload, verified by the tool.
 
-    ``winget --silent`` does not suppress the GpgEX ``regsvr32`` dialog on
-    headless CI, and the NSIS installer blocks on a modal MessageBox. Success is
-    therefore verified through the Add/Remove Programs entry, which ``inst.nsi``
-    writes in its last hidden section, so the exit code alone is unreliable.
+    WHY the payload and not the installer: the silent path has no way to skip a
+    section, because NSIS itself parses only ``/S``, ``/NCRC``, and ``/D=``
+    (``Source/exehead/Main.c``) and ``inst.nsi`` never reads ``$CMDLINE``. Its
+    ``gpgex`` section registers the Explorer extension, raising a MessageBox
+    that silent mode does not suppress, and the Add/Remove Programs entry is
+    written only in a later section, so a silent run blocks after the files are
+    laid down. 7-Zip reads the same payload out, and the layout below is the one
+    ScoopInstaller/Main's ``gpg`` package uses for this same file and digest.
     """
     version = pinned.required("NUCLEUS_GNUPG_VERSION")
     date = pinned.required("NUCLEUS_GNUPG_INSTALLER_DATE")
     expected = pinned.required("NUCLEUS_GNUPG_INSTALLER_SHA256")
     install_dir = _program_files() / "GnuPG"
-    gpg = install_dir / "gpg.exe"
-    if gpg.is_file():
-        completed = process.run((str(gpg), "--version"), check=False)
-        first = completed.stdout.splitlines()[0] if completed.stdout else ""
-        if version in first:
-            console.info(f"GnuPG {version} is already installed at {install_dir}.")
-            return
+    gpg = install_dir / "bin" / "gpg.exe"
+    if _reports_version(gpg, version):
+        console.info(f"GnuPG {version} is already installed at {install_dir}.")
+        return
     name = f"gnupg-w32-{version}_{date}.exe"
     url = f"https://gnupg.org/ftp/gcrypt/binary/{name}"
     with tempfile.TemporaryDirectory(prefix="gnupg-install-") as directory:
         installer = Path(directory) / name
+        stage = Path(directory) / "payload"
         console.info(f"Downloading GnuPG {version} from {url}")
         _download(url, installer)
         actual = hashlib.sha256(installer.read_bytes()).hexdigest()
-        if actual != expected:
+        if not versions.same_digest(expected, actual):
             console.error(
                 f"GnuPG installer hash mismatch: expected {expected}, got {actual}"
             )
-        console.info(f"Installing GnuPG {version} to {install_dir}")
-        _run_installer(installer, install_dir)
-    _stop_gnupg_daemons()
-    if not _gnupg_registered():
-        console.error(
-            "GnuPG did not register in Add/Remove Programs after installation"
-        )
+        console.info(f"Unpacking GnuPG {version} to {install_dir}")
+        _unpack_installer(installer, stage)
+        _install_payload(stage, install_dir)
+    if not _reports_version(gpg, version):
+        console.error(f"GnuPG {gpg} does not report version {version}")
     console.info(f"GnuPG {version} installed successfully at {install_dir}")
 
 
 def _provision(root: Path, pinned: versions.Versions) -> None:
     """Install every PROVISION tool in the section's declared order."""
     seen: set[str] = set()
-    for key in pinned.keys("windowsProvision"):
+    for key in pinned.keys("provision"):
         tool = versions.tool_for_key(key)
         if tool in seen:
             continue
@@ -196,7 +214,7 @@ def _provision(root: Path, pinned: versions.Versions) -> None:
 
 def _provision_check_tools(pinned: versions.Versions) -> None:
     """Install every CHECK-ONLY tool in the section's declared order."""
-    for key in pinned.keys("windowsCheck"):
+    for key in pinned.keys("check"):
         tool = versions.tool_for_key(key)
         if tool in CHECK_WINGET_IDS:
             install_winget_tool(CHECK_WINGET_IDS[tool], pinned.tool_version(tool))
@@ -207,6 +225,17 @@ def _provision_check_tools(pinned: versions.Versions) -> None:
                 f"CHECK-ONLY tool '{tool}' has no Windows install mapping in "
                 "nucleus bootstrap"
             )
+
+
+def _is_winget_no_applicable_upgrade(status: int) -> bool:
+    """Return whether ``status`` is WinGet's no-applicable-upgrade code.
+
+    WHY the mask: Windows reports the status as an unsigned 32-bit value and
+    POSIX reports ``-N`` for signal ``N``, so one mask compares the bits both
+    ways. The signed spelling of this code masks to the same value, and no
+    signal number can produce it.
+    """
+    return (status & _EXIT_STATUS_BITS) == _WINGET_NO_APPLICABLE_UPGRADE
 
 
 def _winget_install(identifier: str, version: str | None = None) -> bool:
@@ -239,7 +268,7 @@ def _winget_install(identifier: str, version: str | None = None) -> bool:
     _forward(completed)
     if completed.returncode == 0:
         return True
-    if completed.returncode == _WINGET_NO_APPLICABLE_UPGRADE:
+    if _is_winget_no_applicable_upgrade(completed.returncode):
         console.info(
             f"Package '{identifier}' is already installed at the requested "
             "version (or newer available version is not applicable)."
@@ -302,78 +331,80 @@ def _install_uv_tool(name: str, version: str) -> None:
 
 
 def _provision_modules(root: Path) -> None:
-    """Run the lockfile-pinned PowerShell module setup when it exists."""
-    script = root / "src" / "platforms" / "Windows" / "modules" / "setup"
-    setup = script / "Invoke-PowerShellModuleSetup.ps1"
-    if not setup.is_file():
-        return
-    completed = process.run(
-        (
-            _pwsh(),
-            "-NoProfile",
-            "-Command",
-            f". {_quote(str(setup))}; Invoke-PowerShellModuleSetup",
-        ),
-        check=False,
-    )
-    _forward(completed)
-    if not completed.ok:
-        raise BootstrapError("", completed.returncode, reported=True)
+    """Converge every PowerShell module the checkout's lockfile pins."""
+    try:
+        pwsh_module_removal.invoke_powershell_module_setup(repo_root=root)
+    except pwsh_module_removal.PwshModuleRemovalError as error:
+        # the step reported each failure before raising this summary
+        raise BootstrapError(str(error), reported=True) from error
 
 
 def _refresh_path() -> None:
-    """Rebuild ``PATH`` from the machine and user registry values.
+    """Add the machine and user registry ``Path`` values to this process's ``PATH``.
 
     WinGet writes PATH in the registry, invisible to this and child processes
-    until the terminal restarts (winget-cli#549), so the script rebuilt it
-    explicitly.
+    until the terminal restarts (winget-cli#549), so bootstrap still reads the
+    registry directly. The values are merged into the process ``PATH``:
+    inherited entries keep their positions, and a registry entry that is not
+    already present is appended, so a caller that contributes a directory
+    outside the registry, such as GitHub Actions' tool cache, keeps it.
     """
     completed = process.run(
         (
             _pwsh(),
             "-NoProfile",
             "-Command",
-            "[Environment]::GetEnvironmentVariable('Path','Machine') + ';' + "
-            "[Environment]::GetEnvironmentVariable('Path','User')",
+            (
+                "[Environment]::GetEnvironmentVariable('Path','Machine') + ';' + "
+                "[Environment]::GetEnvironmentVariable('Path','User')"
+            ),
         ),
         check=False,
     )
     if not completed.ok:
         raise BootstrapError("", completed.returncode, reported=True)
-    os.environ["PATH"] = completed.stdout.strip()
+    _merge_registry_path(completed.stdout.strip())
     _prepend_path(Path.home() / ".local" / "bin")
+
+
+def _merge_registry_path(value: str) -> None:
+    """Append every entry in ``value`` that ``PATH`` does not already carry.
+
+    The inherited entries are left exactly as they were. Entries compare
+    case-insensitively, because Windows paths do and WinGet writes values whose
+    case need not match the inherited spelling. Empty registry entries are
+    skipped, because a registry value can start or end with its list separator
+    and an empty entry means the current directory. WHY the ``;`` and not
+    ``os.pathsep``: a Windows registry ``Path`` is always ``;``-delimited, while
+    ``os.pathsep`` is the running host's, which is a colon where these tests run.
+    """
+    inherited = os.environ.get("PATH", "")
+    entries = inherited.split(os.pathsep) if inherited else []
+    seen = {entry.casefold() for entry in entries if entry}
+    for entry in value.split(";"):
+        if not entry or entry.casefold() in seen:
+            continue
+        seen.add(entry.casefold())
+        entries.append(entry)
+    os.environ["PATH"] = os.pathsep.join(entries)
 
 
 def _harness_python_venv(root: Path) -> Path:
     """Run the harness Python setup and return the venv's scripts directory."""
-    setup = (
-        root
-        / "src"
-        / "platforms"
-        / "Windows"
-        / "modules"
-        / "setup"
-        / "Invoke-HarnessPythonSetup.ps1"
-    )
-    completed = process.run(
-        (
-            _pwsh(),
-            "-NoProfile",
-            "-Command",
-            f". {_quote(str(setup))}; (Invoke-HarnessPythonSetup).VenvScriptsDir",
-        ),
-        check=False,
-    )
-    _forward(completed)
-    if not completed.ok:
-        raise BootstrapError("", completed.returncode, reported=True)
-    return Path(completed.stdout.strip())
+    try:
+        venv = setup_harness_python(
+            lockfile_path=root / "src" / "lockfiles" / "lockfile.json"
+        )
+    except HarnessPythonSetupError as error:
+        # the step reported the line it failed on before raising
+        raise BootstrapError(str(error), reported=True) from error
+    return Path(venv.venv_scripts_dir)
 
 
 def _export_github_path(venv: Path) -> None:
     """Append the directories CI needs in later steps to ``GITHUB_PATH``."""
     target = os.environ.get("GITHUB_PATH")
-    if not target:
+    if not bool(target):
         return
     local = Path(os.environ["LOCALAPPDATA"])
     candidates = (
@@ -389,7 +420,7 @@ def _export_github_path(venv: Path) -> None:
 
 
 def _hand_off(root: Path, options: Options) -> None:
-    """Run the Windows apply flow with the script's defaulted arguments."""
+    """Run the Windows apply flow with defaulted arguments."""
     arguments = list(options.passthrough)
     if "--user" not in arguments:
         arguments += ["--user", _required_environment("USERNAME")]
@@ -412,38 +443,76 @@ def _hand_off(root: Path, options: Options) -> None:
         console.error(f"Apply exited with code {completed.returncode}.")
 
 
-def _run_installer(installer: Path, install_dir: Path) -> None:
-    """Run the GnuPG installer, stopping it when it outlives its deadline."""
-    try:
-        completed = process.run(
-            (str(installer), "/S", f"/D={install_dir}"),
-            timeout=_GNUPG_TIMEOUT_SECONDS,
-            check=False,
-        )
-    except TimeoutError:
-        console.info(
-            f"Installer still running after {_GNUPG_TIMEOUT_SECONDS}s; stopping it."
-        )
-        return
-    console.info(f"Install exit code: {completed.returncode}")
+def _unpack_installer(installer: Path, stage: Path) -> None:
+    """Unpack the pinned installer's payload into ``stage``, ready to be landed.
 
-
-def _stop_gnupg_daemons() -> None:
-    """Stop the GnuPG daemons a headless install can leave resident."""
-    for daemon in _GNUPG_DAEMONS:
-        process.run(
-            ("taskkill", "/IM", f"{daemon}.exe", "/F"),
-            check=False,
-        )
-
-
-def _gnupg_registered() -> bool:
-    """Return whether Add/Remove Programs carries the GnuPG entry."""
+    The layout is the one the installer would have written and Scoop's ``gpg``
+    package reproduces: the archive root holds ``bin`` and ``share``,
+    ``$PLUGINSDIR`` is NSIS's own scratch directory, an empty ``bin/gpgconf.ctl``
+    marks the tree portable (``common/homedir.c`` ``check_portable_app``) so gpg
+    finds its siblings without the registry value the installer would have
+    written, and ``gpg2.exe`` stays for callers that ask for it by that name.
+    """
+    stage.mkdir(parents=True)
     completed = process.run(
-        (_pwsh(), "-NoProfile", "-Command", _GNUPG_REGISTERED_COMMAND),
+        (str(_seven_zip()), "x", "-y", f"-o{stage}", str(installer)),
         check=False,
     )
-    return completed.ok and completed.stdout.strip() == "registered"
+    _forward(completed)
+    if not completed.ok:
+        console.error(
+            f"7-Zip could not unpack {installer.name} (exit {completed.returncode})"
+        )
+    plugins = stage / "$PLUGINSDIR"
+    if plugins.is_dir():
+        shutil.rmtree(plugins)
+    binary = stage / "bin"
+    (binary / "gpgconf.ctl").touch()
+    shutil.copyfile(binary / "gpg.exe", binary / "gpg2.exe")
+
+
+def _install_payload(stage: Path, install_dir: Path) -> None:
+    """Copy the unpacked payload into ``install_dir`` and extend the machine ``Path``.
+
+    WHY elevated: both are machine state that a non-elevated child cannot
+    write.
+    """
+    encoded = base64.b64encode(_GNUPG_ELEVATED_STEP.encode("utf-16-le")).decode("ascii")
+    values: Mapping[str, str] = {
+        "NUCLEUS_ELEVATED_ENCODED": encoded,
+        "NUCLEUS_ELEVATED_PWSH": _pwsh(),
+        "NUCLEUS_GPG_BIN": str(install_dir / "bin"),
+        "NUCLEUS_GPG_DIR": str(install_dir),
+        "NUCLEUS_GPG_STAGE": str(stage),
+    }
+    completed = process.run(
+        (_pwsh(), "-NoProfile", "-Command", _GNUPG_ELEVATED_LAUNCH),
+        env={**os.environ, **values},
+        check=False,
+    )
+    _forward(completed)
+    if not completed.ok:
+        console.error(
+            f"could not install the unpacked GnuPG payload into {install_dir} "
+            f"(exit {completed.returncode})"
+        )
+
+
+def _seven_zip() -> Path:
+    """Return the 7-Zip console program WinGet installs, or name the missing one."""
+    seven_zip = _program_files() / "7-Zip" / "7z.exe"
+    if not seven_zip.is_file():
+        console.error(f"7-Zip is required to unpack GnuPG but {seven_zip} is missing")
+    return seven_zip
+
+
+def _reports_version(gpg: Path, version: str) -> bool:
+    """Return whether the file ``gpg`` reports ``version`` on its first line."""
+    if not gpg.is_file():
+        return False
+    completed = process.run((str(gpg), "--version"), check=False)
+    first = completed.stdout.splitlines()[0] if completed.stdout else ""
+    return version in first
 
 
 def _download(url: str, destination: Path) -> None:
@@ -468,9 +537,9 @@ def _require_command(name: str, message: str) -> str:
 
 
 def _forward(completed: process.Completed) -> None:
-    """Write a child's captured streams through, as an inherited child did."""
-    sys.stdout.write(completed.stdout)
-    sys.stderr.write(completed.stderr)
+    """Write a child's captured streams through."""
+    stream.forward_text(sys.stdout, completed.stdout)
+    stream.forward_text(sys.stderr, completed.stderr)
 
 
 def _prepend_path(directory: Path) -> None:
@@ -489,11 +558,6 @@ def _program_files() -> Path:
 def _required_environment(name: str) -> str:
     """Return the non-empty environment variable ``name``."""
     value = os.environ.get(name)
-    if not value:
+    if not bool(value):
         console.error(f"{name} is not set")
     return value
-
-
-def _quote(value: str) -> str:
-    """Quote ``value`` for a single-quoted PowerShell string."""
-    return "'" + value.replace("'", "''") + "'"

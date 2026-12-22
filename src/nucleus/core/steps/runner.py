@@ -20,7 +20,7 @@ from nucleus.core.output import Palette
 from nucleus.core.steps.execute import effective_timeout
 from nucleus.core.steps.registry import Outcome, Status, Step
 from nucleus.core.steps.report import Capture, Reporter
-from nucleus.core.steps.select import skip_state
+from nucleus.core.steps.select import skip_states
 
 """Public API of this module."""
 __all__ = ("Headers", "Order", "Policy", "run")
@@ -44,10 +44,11 @@ class Order(StrEnum):
 class Policy:
     """One command's dispatch policy, as the loop's knobs.
 
-    ``capture`` keeps each body's output for replay, ``progress`` writes the
-    heartbeat lines, ``fail_fast`` stops at the first failure, ``bound_return``
-    checks the wall clock after an in-process body returns, and ``scale_timeout``
-    applies the step's multiplier to the base deadline.
+    ``capture`` keeps each body's output for replay, ``progress`` writes a start
+    line and a finish line for each step, ``fail_fast`` stops at the first
+    failure, ``bound_return`` checks the wall clock after an in-process body
+    returns, and ``scale_timeout`` applies the step's multiplier to the base
+    deadline.
     """
 
     order: Order = Order.NUMBER
@@ -93,13 +94,7 @@ def run[ContextT](
         if policy.order is Order.NUMBER
         else tuple(steps)
     )
-    selection = {step.number for step in chosen}
-    states: dict[int, str | None] = {}
-    for step in ordered:
-        if explicit:
-            states[step.number] = None if step.number in selection else "not-selected"
-        else:
-            states[step.number] = skip_state(step, scoped=scoped, unmet=unmet)
+    states = skip_states(ordered, chosen, explicit=explicit, scoped=scoped, unmet=unmet)
     outcomes: dict[int, Outcome[ContextT]] = {}
     captures: dict[int, Capture] = {}
     if policy.headers is Headers.UPFRONT:
@@ -198,8 +193,8 @@ def _report_fail_fast[ContextT](
 ) -> None:
     """Write the one-row abort report a fail-fast run ends with.
 
-    ``_report_fail_fast`` printed no totals: the run never reached the summary,
-    so there was no honest sum of steps or wall clock to print.
+    The run never reaches the summary, so this report prints no totals: there is
+    no honest sum of steps or wall clock to print.
     """
     reporter.blank()
     reporter.row(outcome, paint)
@@ -222,5 +217,5 @@ def _is_verbose[ContextT](
 
 
 def _duration(seconds: float) -> str:
-    """Return a duration in the shell runner's ``S.mmm s`` shape."""
+    """Return a duration in the runner's ``S.mmm s`` shape."""
     return f"{seconds:.3f} s"

@@ -1,17 +1,17 @@
 """camilladsp heartbeat: resident playback-device binding loop for CamillaDSP.
 
-This is the only component that pushes the config. It replaces the former bash
-loop, its device-selection library, and the Windows PowerShell twin. One process
-holds the websocket connection and reads the default output device in-process,
-so a tick spawns nothing: the bash loop forked about sixteen times per tick, and
-every `SwitchAudioSource` spawn cost a TCC attribution through coreaudiod.
+This is the only component that pushes the config, and it serves every host,
+including the Windows counterpart. One process holds the websocket connection
+and reads the default output device in-process, so a tick spawns nothing: a
+fork-per-probe loop would spawn about sixteen processes per tick, and every
+`SwitchAudioSource` spawn would cost a TCC attribution through coreaudiod.
 
 Per host behaviour:
 
-- macOS reads CoreAudio through ctypes, so `SwitchAudioSource` and
-  `system_profiler` leave the closure entirely.
+- macOS reads CoreAudio through ctypes, so this host never spawns
+  `SwitchAudioSource` or `system_profiler`.
 - Windows reads WASAPI through ctypes, so the endpoint list and the friendly
-  name come from the same in-process call the retired managed interop made.
+  name come from the same in-process call.
 - Linux reads `aplay -l`, because there is no in-process equivalent without a
   new dependency, and those hosts have no TCC cost. The NixOS config is
   `type: Alsa`, so an ALSA identifier is the only candidate CamillaDSP can
@@ -56,6 +56,7 @@ import uuid
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any, cast
 
 import yaml
 
@@ -120,14 +121,17 @@ class _PropertyAddress(ctypes.Structure):
     ]
 
 
-def _warn(message: str) -> None:
-    """Write one timestamped warning line to stderr."""
+def _note(message: str) -> None:
+    """Write one timestamped record line to stderr."""
     # The heartbeat log is append-only and read long after the fact, so every
     # line carries its own local time.
     stamp = time.strftime("%Y-%m-%dT%H:%M:%S")
-    print(
-        f"{stamp} camilladsp-heartbeat: warning: {message}", file=sys.stderr, flush=True
-    )
+    print(f"{stamp} camilladsp-heartbeat: {message}", file=sys.stderr, flush=True)
+
+
+def _warn(message: str) -> None:
+    """Write one timestamped warning line to stderr."""
+    _note(f"warning: {message}")
 
 
 class _Once:
@@ -240,7 +244,7 @@ def state_dir() -> Path:
     """
     if sys.platform == "win32":
         local = os.environ.get("LOCALAPPDATA")
-        if not local:
+        if not bool(local):
             raise OSError("LOCALAPPDATA is unset, so the state directory is unknown")
         return Path(local) / "nucleus" / "camilladsp"
     base = os.environ.get("XDG_STATE_HOME") or str(Path.home() / ".local/state")
@@ -340,7 +344,7 @@ def _read_cfstring(
     buffer = ctypes.create_string_buffer(1024)
     if not cf.CFStringGetCString(ref, buffer, len(buffer), _CFSTRING_UTF8):
         return None
-    return buffer.value.decode("utf-8", "replace")
+    return cast("bytes", buffer.value).decode("utf-8", "replace")
 
 
 def _device_ids() -> list[int]:
@@ -383,7 +387,7 @@ def _has_output(device_id: int) -> bool:
     )
     if status != 0:
         return False
-    return ctypes.cast(buffer, ctypes.POINTER(ctypes.c_uint32))[0] > 0
+    return cast("int", ctypes.cast(buffer, ctypes.POINTER(ctypes.c_uint32))[0]) > 0
 
 
 def _macos_default_output() -> str | None:
@@ -406,9 +410,9 @@ def _macos_list_available(capture_device: str) -> list[str] | None:
         if not _has_output(device_id):
             continue
         name = _read_cfstring(device_id, _SEL_NAME)
-        if name and name != capture_device:
+        if bool(name) and name != capture_device:
             names.append(name)
-    # Locale-independent ordering, matching the previous bash implementation.
+    # Locale-independent ordering.
     return sorted(names, key=lambda value: value.encode("utf-8"))
 
 
@@ -417,13 +421,12 @@ def _macos_list_available(capture_device: str) -> list[str] | None:
 # WASAPI is a COM surface, and its endpoint objects are IUnknown-only
 # interfaces, so the vtable has to be declared in order: reflection cannot see
 # IMMDevice's members, and a wrong slip in the order reads nothing without
-# failing. These declarations are the retired managed interop's reviewed
-# spelling of the same interfaces.
+# failing. These declarations spell the same interfaces.
 #
 # WHY the backend is unexercised off Windows: a render endpoint needs a live
-# audio service and a real device. `nucleus-svc daemon camilladsp-heartbeat --probe` is the
-# argv entry that exercises it, and the Windows job in .github/workflows/ci.yml
-# is the proof. Nothing here is stubbed for a host that cannot run it.
+# audio service and a real device. Only the heartbeat reads it, on every tick it
+# resolves, and its `device_selection` record names the endpoint that came back.
+# Nothing here is stubbed for a host that cannot run it.
 
 """The MMDevice enumerator's class id."""
 _CLSID_MM_DEVICE_ENUMERATOR = "BCDE0395-E52F-467C-8E3D-C4579291692E"
@@ -455,7 +458,7 @@ _CALL_TYPE = getattr(ctypes, "WINFUNCTYPE", ctypes.CFUNCTYPE)
 _VOID = ctypes.c_void_p
 
 """The loaded ole32 library, once `_ole32_library` has run."""
-_ole32 = None
+_ole32: ctypes.CDLL | None = None
 
 
 class _Guid(ctypes.Structure):
@@ -570,7 +573,7 @@ def _ole32_library() -> ctypes.CDLL:
     if _ole32 is not None:
         return _ole32
     loader = getattr(ctypes, "WinDLL", ctypes.CDLL)
-    library = loader("ole32")
+    library = cast("ctypes.CDLL", loader("ole32"))
     library.CoCreateInstance.argtypes = (
         ctypes.POINTER(_Guid),
         _VOID,
@@ -710,7 +713,7 @@ def _windows_list_available(capture_device: str) -> list[str] | None:
                     name = _friendly_name(device)
                 finally:
                     _release(device)
-                if name and name != capture_device:
+                if bool(name and name != capture_device):
                     names.append(name)
         finally:
             _release(collection)
@@ -725,8 +728,7 @@ def _windows_list_available(capture_device: str) -> list[str] | None:
 
 def _run(command: list[str]) -> str | None:
     """Run one backend probe, or None when the tool is absent."""
-    # The shell version guarded on `command -v`, so a missing tool is an absent
-    # backend rather than a per-tick warning.
+    # A missing tool is an absent backend rather than a per-tick warning.
     if shutil.which(command[0]) is None:
         return None
     try:
@@ -781,7 +783,7 @@ def _linux_default_output() -> str | None:
     resolver leaves untouched.
     """
     output = _run(["aplay", "-l"])
-    if not output:
+    if not bool(output):
         return None
     devices = _alsa_devices(output)
     if not devices:
@@ -799,7 +801,7 @@ def _linux_list_available(capture_device: str) -> list[str] | None:
     broken audio service for the first, so the two must stay apart here.
     """
     output = _run(["aplay", "-l"])
-    if not output:
+    if not bool(output):
         return None
     devices = _alsa_devices(output)
     if not devices:
@@ -809,7 +811,7 @@ def _linux_list_available(capture_device: str) -> list[str] | None:
         for card_id, device in devices
         if _alsa_name(card_id, device) != capture_device
     ]
-    # Locale-independent ordering, matching the previous bash implementation.
+    # Locale-independent ordering.
     return sorted(candidates, key=lambda value: value.encode("utf-8"))
 
 
@@ -952,18 +954,18 @@ def clear_last_device() -> None:
 # --- Config resolution -------------------------------------------------------
 
 
-def _load_config(config_file: Path) -> dict:
+def _load_config(config_file: Path) -> dict[str, Any]:
     """Parse one CamillaDSP config file."""
     return yaml.safe_load(config_file.read_text()) or {}
 
 
-def _devices(config: dict) -> dict:
+def _devices(config: dict[str, Any]) -> dict[str, Any]:
     """The `devices` mapping of a config, or an empty one."""
     value = config.get("devices")
     return value if isinstance(value, dict) else {}
 
 
-def _device_of(config: dict, direction: str) -> str:
+def _device_of(config: dict[str, Any], direction: str) -> str:
     """The device string of one direction, or an empty string."""
     section = _devices(config).get(direction)
     if not isinstance(section, dict):
@@ -972,13 +974,13 @@ def _device_of(config: dict, direction: str) -> str:
     return value if isinstance(value, str) else ""
 
 
-def is_loopback(config: dict) -> bool:
+def is_loopback(config: dict[str, Any]) -> bool:
     """Whether the capture side reads a render endpoint, as WASAPI loopback does."""
     capture = _devices(config).get("capture")
     return isinstance(capture, dict) and capture.get("loopback") is True
 
 
-def _capture_endpoint_of(config: dict) -> tuple[str, str]:
+def _capture_endpoint_of(config: dict[str, Any]) -> tuple[str, str]:
     """(device playback must avoid, loopback endpoint to write back).
 
     A loopback capture reads a render endpoint, so a null capture device means
@@ -1003,12 +1005,12 @@ def capture_exclusion(config_file: Path) -> str:
     return _capture_endpoint_of(_load_config(config_file))[0]
 
 
-def _dump_config(config: dict) -> str:
+def _dump_config(config: dict[str, Any]) -> str:
     """Serialise a config with its key order preserved."""
     return yaml.safe_dump(config, sort_keys=False, allow_unicode=True)
 
 
-def _with_device(config: dict, device: str, capture_device: str = "") -> str:
+def _with_device(config: dict[str, Any], device: str, capture_device: str = "") -> str:
     """Config text with the playback device set, and a loopback capture's endpoint.
 
     WHY the capture endpoint is written too: a loopback capture with a null
@@ -1031,18 +1033,16 @@ def _with_device(config: dict, device: str, capture_device: str = "") -> str:
     return _dump_config(config)
 
 
-def _resolve_in(config: dict, capture_device: str) -> str:
+def _resolve_in(config: dict[str, Any], capture_device: str) -> str:
     """Device detection selects from one parsed config, or an empty string."""
     probe = probe_default_output() or ""
     detected = "" if probe == capture_device else probe
 
     if not detected:
         saved = load_last_device()
-        if saved and saved != capture_device:
+        if bool(saved) and saved != capture_device:
             devices = list_available_devices_cached(capture_device, saved)
-            if devices is None:
-                detected = saved
-            elif saved in devices:
+            if devices is None or saved in devices:
                 detected = saved
             else:
                 clear_last_device()
@@ -1107,54 +1107,22 @@ def target_playback_device(config_file: Path) -> str:
     return _device_of(config, "playback")
 
 
-def probe(config_file: Path) -> int:
-    """Print what device detection sees, and exit non-zero when it binds nothing.
-
-    Detection failures are silent in the loop: a successful tick logs nothing and
-    a failed one logs a traceback, so this is the only way to see the values the
-    resolver works from. `capture` prints the endpoint playback must avoid, which
-    for a loopback capture is the default render endpoint.
-    """
-    capture = ""
-    if config_file.is_file():
-        try:
-            capture = capture_exclusion(config_file)
-        except (OSError, yaml.YAMLError) as error:
-            _warn(f"cannot read {config_file}: {error}")
-            return 1
-    default = probe_default_output() or ""
-    available = list_available_devices(capture) or []
-    target = target_playback_device(config_file) if config_file.is_file() else ""
-    print(f"platform={sys.platform}")
-    print(f"config={config_file}")
-    print(f"capture={capture}")
-    print(f"default_output={default}")
-    print(f"available={','.join(available)}")
-    print(f"target={target}")
-    if not target:
-        _warn("probe found no playback device to bind")
-        return 1
-    return 0
-
-
 def needs_push(
     state: str, live_device: str, target_device: str, config_changed: bool
 ) -> bool:
-    """Pure skip decision, mirroring the previous bash implementation.
+    """Pure skip decision.
 
     A null target is skipped while Running, because the resolver falls back to
     the first available device and a null device is never actually pushed.
     """
     if state == "Running" and not target_device:
         return False
-    if (
+    return not (
         state == "Running"
         and live_device
         and live_device == target_device
         and not config_changed
-    ):
-        return False
-    return True
+    )
 
 
 def config_fingerprint(
@@ -1239,7 +1207,7 @@ class CamillaClient:
         connect = importlib.import_module("websockets.sync.client").connect
         return connect(self.url, open_timeout=3, close_timeout=1, max_size=None)
 
-    def request(self, payload: dict) -> dict:
+    def request(self, payload: dict[str, Any]) -> dict[str, Any]:
         """Send one protocol request and return its reply."""
         if self._socket is None:
             self._socket = self._connect()
@@ -1250,7 +1218,7 @@ class CamillaClient:
         return json.loads(raw)
 
 
-def _state_of(response: dict) -> str:
+def _state_of(response: dict[str, Any]) -> str:
     """The state string of a `GetState` reply, or empty."""
     section = response.get("GetState")
     if not isinstance(section, dict):
@@ -1274,7 +1242,7 @@ def _live_device(client: CamillaClient) -> str:
     return _device_of(config, "playback")
 
 
-def _set_config_result(response: dict) -> str:
+def _set_config_result(response: dict[str, Any]) -> str:
     """The result string of a `SetConfig` reply, or empty."""
     section = response.get("SetConfig")
     if not isinstance(section, dict):
@@ -1366,9 +1334,70 @@ def read_toggles() -> tuple[bool, bool]:
     )
 
 
+class _Changed:
+    """One record per distinct decision, so an unchanged tick repeats nothing.
+
+    WHY mutable: the resident loop resolves every tick, so an unchanged
+    selection would otherwise repeat the same line every five seconds.
+    """
+
+    __slots__ = ("selection",)
+
+    def __init__(self) -> None:
+        """Start with no recorded selection."""
+        self.selection: tuple[str, str, str, str] | None = None
+
+    def record(
+        self, selection: tuple[str, str, str, str], line: Callable[[], str]
+    ) -> None:
+        """Log ``line`` when ``selection`` differs from the last one."""
+        if self.selection == selection:
+            return
+        self.selection = selection
+        _note(line())
+
+
+def _selection_line(config_file: Path, capture: str, target: str, reason: str) -> str:
+    """The `device_selection` record for one resolved decision."""
+    default = probe_default_output()
+    fields = [
+        f"config={config_file}",
+        f"capture={capture}",
+        f"default_output={'unknown' if default is None else default}",
+        f"target_available={'yes' if target else 'no'}",
+        f"target={target}",
+    ]
+    if reason:
+        fields.append(f"reason={reason}")
+    return f"device_selection {' '.join(fields)}"
+
+
+def record_device_selection(
+    selection: _Changed, config_file: Path, present: bool, target: str, capture: str
+) -> None:
+    """Log the device decision on the first resolved tick and whenever it changes.
+
+    The record carries the decision, never the raw default-output string: that
+    string flips between ticks, and keying the record on it would turn every
+    flip into a line. `default_output` joins the record only when it is
+    emitted, so an unchanged tick costs no extra backend read.
+    """
+    if target:
+        reason = ""
+    elif present:
+        reason = "unresolved"
+    else:
+        reason = "no-config"
+    selection.record(
+        (str(config_file), capture, target, reason),
+        lambda: _selection_line(config_file, capture, target, reason),
+    )
+
+
 def run(port: int, config_file: Path) -> int:
     """Run the resident loop forever, answering only on interruption."""
     client = CamillaClient(port)
+    selection = _Changed()
     sleep_seconds = BASE_SLEEP
 
     while True:
@@ -1392,6 +1421,7 @@ def run(port: int, config_file: Path) -> int:
             present = config_file.is_file()
             target = target_playback_device(config_file) if present else ""
             capture = capture_exclusion(config_file) if present else ""
+            record_device_selection(selection, config_file, present, target, capture)
             changed = present and config_changed(config_file, target, capture)
             if needs_push(state, live, target, changed):
                 success = push_config(client, config_file, target, capture)
@@ -1422,7 +1452,6 @@ class _Options:
 
     port: int
     config: Path
-    probe: bool
 
 
 def _parse(arguments: Sequence[str]) -> _Options:
@@ -1430,27 +1459,16 @@ def _parse(arguments: Sequence[str]) -> _Options:
     # WHY prog is fixed: the Windows handover starts this module through `-c`, so
     # the derived argv[0] would spell the usage line `-c`.
     parser = argparse.ArgumentParser(
-        prog="nucleus-svc daemon camilladsp-heartbeat",
+        prog="nucleus svc daemon camilladsp-heartbeat",
         description="CamillaDSP device binding heartbeat",
     )
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
     parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
-    parser.add_argument(
-        "--probe",
-        action="store_true",
-        help="print what device detection sees and exit (0 bound, 1 nothing)",
-    )
     namespace = parser.parse_args(tuple(arguments))
-    return _Options(
-        port=int(namespace.port),
-        config=Path(namespace.config),
-        probe=bool(namespace.probe),
-    )
+    return _Options(port=int(namespace.port), config=Path(namespace.config))
 
 
 def main(argv: Sequence[str]) -> int:
-    """Run the loop, or one probe, and answer the caller's status."""
+    """Run the resident loop and answer the caller's status."""
     options = _parse(argv)
-    if options.probe:
-        return probe(options.config)
     return run(options.port, options.config)

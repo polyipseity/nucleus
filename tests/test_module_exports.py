@@ -30,13 +30,6 @@ _GLOB_SPEC = """
 src/**/*.py
 tests/**/*.py
 scripts/**/*.py
-!**/.venv/**
-!**/__pycache__/**
-!**/node_modules/**
-# WHY: trees a later slice deletes (plan S2-S18); drop each line in the commit that removes its owner.
-!src/modules/**
-!src/scripts/**
-!src/users/**
 """
 
 

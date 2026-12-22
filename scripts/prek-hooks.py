@@ -1,29 +1,65 @@
 #!/usr/bin/env python
 # /// script
 # dependencies = []
-# requires-python = ">=3.9.0"
+# requires-python = ">=3.10.0"
 # ///
 """Cross-platform Python wrapper for prek hooks.
 
-Runs the ``check`` command from ``src/nucleus_check`` through the same dispatch
-body the app shim uses, and ``nix run ./src#test`` for the test suite.
+Runs the ``check`` command from ``src/nucleus_check`` through a ``python -c``
+dispatch, and the test suite through the same dispatch for ``nucleus_test`` on
+Windows, where no Nix is available, and through ``nix run ./src#nucleus -- test``
+everywhere else, where the store carries the tools.
 """
 
 import argparse
+import importlib.util
 import os
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
+from typing import cast
 
 """Public API of this module (empty)."""
 __all__ = ()
 
-"""The dispatch body of ``Sync-NucleusAppShim.ps1`` with ``check`` substituted."""
+"""The ``python -c`` program that runs ``check`` from the checkout's ``src``."""
 _CHECK_DISPATCH = (
     "import sys; sys.path.insert(0, sys.argv[1]); "
     "from nucleus import Invocation; from nucleus_check import main; "
     "raise SystemExit(main(Invocation('check', tuple(sys.argv[2:]), frozenset(), {})))"
 )
+
+"""The ``python -c`` program that runs ``test`` from the checkout's ``src``."""
+_TEST_DISPATCH = (
+    "import sys; sys.path.insert(0, sys.argv[1]); "
+    "from nucleus import Invocation; from nucleus_test import main; "
+    "raise SystemExit(main(Invocation('test', tuple(sys.argv[2:]), frozenset(), {})))"
+)
+
+
+def _load_nix_config() -> Callable[[str | None], str]:
+    """Return the shared ``nix_config`` loaded from its module file."""
+    # WHY by path: the hook runs under `uv run` with no dependencies, so importing
+    # the `nucleus` package would pull the command tree's dependencies it cannot see.
+    path = (
+        Path(__file__).resolve().parent.parent
+        / "src"
+        / "nucleus"
+        / "core"
+        / "nixconf.py"
+    )
+    spec = importlib.util.spec_from_file_location("nucleus_core_nixconf", path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"cannot load the shared Nix config from {path}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    # WHY the cast: a module loaded by path carries no static attribute types.
+    return cast("Callable[[str | None], str]", vars(module)["nix_config"])
+
+
+"""The shared Nix configuration merger, loaded from the core file so no import is needed."""
+nix_config = _load_nix_config()
 
 
 def get_repo_root() -> Path:
@@ -41,10 +77,9 @@ def get_repo_root() -> Path:
 def run_check(files: list[str], repo_root: Path, scoped: bool = False) -> int:
     """Run the check hook.
 
-    The command is Python on every host, so the hook calls the package from the
-    checkout's ``src`` with the shim's dispatch body; a ported command has no
-    PowerShell or shell twin left to run. The runtime tools the steps start
-    (treefmt, pwsh, packer, nix) come from PATH via bootstrap-deps, core.nix
+    The hook calls ``nucleus_check`` from the checkout's ``src`` through a
+    ``python -c`` dispatch. The runtime tools the steps start
+    (treefmt, pwsh, packer, nix) come from PATH via bootstrap-deps, core/default.nix
     sharedPackages, and the dev shell.
 
     Args:
@@ -84,9 +119,10 @@ def run_check(files: list[str], repo_root: Path, scoped: bool = False) -> int:
 def run_test(files: list[str], repo_root: Path) -> int:
     """Run the test suite.
 
-    On POSIX, delegates to ``nix run ./src#test``.  On Windows, runs
-    ``scripts/test.ps1``, which hands the same suite over to the ported
-    ``nucleus_test`` command.
+    On POSIX, delegates to ``nix run ./src#nucleus -- test``.  On Windows, runs
+    ``nucleus_test`` through a ``python -c`` dispatch, so the hook needs nothing
+    beyond the interpreter it already runs under: a clean checkout can push
+    before any dependency is installed.
 
     The test suite runs the full suite and does not accept file arguments —
     the ``files`` parameter is accepted for API consistency but ignored.
@@ -101,10 +137,10 @@ def run_test(files: list[str], repo_root: Path) -> int:
     """
     if sys.platform != "win32":
         env = os.environ.copy()
-        env["NIX_CONFIG"] = "experimental-features = nix-command flakes"
+        env["NIX_CONFIG"] = nix_config(env.get("NIX_CONFIG"))
         # Intentionally NOT passing --no-fail-fast: test defaults to fail-fast.
         # CI explicitly passes --no-fail-fast to accumulate all failures.
-        cmd = ["nix", "run", "./src#test"]
+        cmd = ["nix", "run", "./src#nucleus", "--", "test"]
         result = subprocess.run(cmd, env=env, cwd=repo_root, shell=False, check=False)
         if result.returncode != 0:
             print(
@@ -114,16 +150,13 @@ def run_test(files: list[str], repo_root: Path) -> int:
             return result.returncode
         return 0
 
-    # Windows: the .ps1 is a handover shim to the ported nucleus_test command.
     cmd = [
-        "pwsh",
-        "-NoLogo",
-        "-NoProfile",
-        "-NonInteractive",
-        "-File",
-        str(repo_root / "scripts" / "test.ps1"),
+        sys.executable,
+        "-c",
+        _TEST_DISPATCH,
+        str(repo_root / "src"),
     ]
-    result = subprocess.run(cmd, shell=False, check=False)
+    result = subprocess.run(cmd, cwd=repo_root, shell=False, check=False)
     if result.returncode != 0:
         print(
             f"scripts/prek-hooks.py: error: test failed (exit {result.returncode})",

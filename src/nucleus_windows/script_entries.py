@@ -1,19 +1,17 @@
 """The four entry points a scheduled task or service runs.
 
-Each one was a PowerShell script under ``src/platforms/Windows/modules/scripts``
-and is an entry point rather than a library: ``camilladsp_autoconfig_main``
+Each is an entry point rather than a library: ``camilladsp_autoconfig_main``
 supervises the audio processor, ``camilladsp_heartbeat_run_main`` sends the
 heartbeat's two streams to two files, ``litellm_run_main`` publishes the AI key
 set and starts the gateway, and ``replica_sync_task_action_main`` runs the daily
-sync. The files are gone, so the task action and the service image path name
-these functions through :func:`handover_arguments`.
+sync. The task action and the service image path name these functions through
+:func:`handover_arguments`.
 
-Every function keeps the original's contract: the same arguments, the same child
-processes, and the same exit status. The status matters, because these are what
-a task scheduler records, and three of the four originals ended without
-``exit $LASTEXITCODE``: the CamillaDSP supervisor answers 0 even when camilladsp
-failed, and so do both wrappers, while the replica-sync action does forward the
-sync's status.
+Each function takes its declared arguments, runs its child processes, and
+answers a documented exit status. The status matters, because these are what a
+task scheduler records: the CamillaDSP supervisor answers 0 even when
+camilladsp failed, and so do both wrappers, while the replica-sync action does
+forward the sync's status.
 
 The Windows-only side effects stay behind :func:`_enrol_in_job` and
 :func:`_publish_environment`: the job object that kills camilladsp with this
@@ -25,7 +23,7 @@ import os
 import shutil
 import subprocess
 import sys
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 from typing import TextIO, cast
@@ -60,7 +58,7 @@ _LITELLM_PROGRAM = "litellm"
 _MODULE = "nucleus_windows.script_entries"
 
 """The handover a task action and a service image path dot-source, inside the checkout."""
-_HANDOVER = Path("src") / "scripts" / "lib" / "python-handover.ps1"
+_HANDOVER = Path("src") / "nucleus_utils" / "shell" / "python-handover.ps1"
 
 """The log level the gateway wrapper pins for its child."""
 _LITELLM_LOG = "WARNING"
@@ -77,23 +75,22 @@ _JOB_OBJECT_LIMITS_BYTES = 144
 """The offset of ``BasicLimitInformation.LimitFlags`` in that structure."""
 _JOB_OBJECT_LIMIT_FLAGS_OFFSET = 16
 
-"""The command the replica-sync action prefers when it is installed."""
-_REPLICA_COMMAND = "nucleus-cloud"
+"""The installed binary the replica-sync action prefers when it resolves."""
+_REPLICA_COMMAND = "nucleus"
 
-"""The checkout script the replica-sync action falls back to, below the repo root."""
-"""The command the fallback branch runs when ``nucleus-cloud`` does not resolve."""
+"""The command the checkout fallback runs when ``nucleus`` does not resolve."""
 _REPLICA_FALLBACK = ("-m", "nucleus_cloud", "sync")
 
-"""The supervisor's parameters, in the order ``param()`` declared them."""
+"""The supervisor's parameters, in the order the entry point accepts them."""
 _AUTOCONFIG_PARAMETERS = ("CamillaDSPBin", "Port", "LogFile", "StateFile")
 
-"""The one parameter the supervisor declared as ``[int]``, whose value must parse."""
+"""The one parameter the supervisor accepts as an integer, whose value must parse."""
 _AUTOCONFIG_INTEGER_PARAMETER = "Port"
 
-"""The heartbeat wrapper's values, in the order the generator wrote them."""
+"""The heartbeat wrapper's values, in the order it takes them."""
 _HEARTBEAT_VALUES = ("repo root", "port", "config file", "stdout log", "stderr log")
 
-"""The gateway wrapper's values, in the order the generator wrote them."""
+"""The gateway wrapper's values, in the order it takes them."""
 _LITELLM_VALUES = (
     "binary",
     "config link",
@@ -114,12 +111,11 @@ def camilladsp_autoconfig_main(argv: Sequence[str]) -> int:
     ``-StateFile``, all mandatory, bindable positionally as well as by name. The
     child runs with the websocket server and no config, because pushing the
     config is the heartbeat's job: a second writer would tear the audio graph
-    down at boot, which is what happened while this wrapper pushed one too.
+    down at boot.
 
     The answer is 0 even when camilladsp fails, and 1 when the supervisor itself
-    failed to start it, which is what the scheduled task observed. The job
-    object around the child is what keeps camilladsp from outliving this
-    wrapper.
+    failed to start it. The job object around the child is what keeps
+    camilladsp from outliving this wrapper.
     """
     bound = _parameters(argv, _AUTOCONFIG_PARAMETERS)
     if bound is None:
@@ -151,18 +147,16 @@ def camilladsp_heartbeat_run_main(argv: Sequence[str]) -> int:
     """Run the heartbeat with its two streams appended to their own files.
 
     The five values are the checkout root, the port, the config file, the
-    stdout log, and the stderr log, which are the tokens the service sync
-    replaced before writing the wrapper to disk. Splitting the streams is the
-    wrapper's whole purpose: a task action cannot redirect a process's streams,
-    so without it heartbeat failures left no trace on Windows. The pair stays
+    stdout log, and the stderr log, which are the tokens the task action passes.
+    Splitting the streams is the wrapper's whole purpose: a task action cannot
+    redirect a process's streams, so without it heartbeat failures leave no
+    trace on Windows. The pair stays
     two files, because the house default is the ``stdout.log``/``stderr.log``
     shape and the capture setting never chooses a destination shape.
 
-    The heartbeat itself stays the ``nucleus-svc`` daemon behind the handover,
-    which is the command the original wrapper dot-sourced and invoked.
+    The heartbeat itself stays the ``nucleus svc`` daemon behind the handover.
 
-    The answer is 0 whatever the heartbeat exited with, since the original's
-    last statement was the child invocation itself.
+    The answer is 0 whatever the heartbeat exited with.
     """
     if len(argv) != len(_HEARTBEAT_VALUES):
         return _wrong_argument_count(_HEARTBEAT_PROGRAM, _HEARTBEAT_VALUES)
@@ -197,14 +191,14 @@ def litellm_run_main(argv: Sequence[str]) -> int:
 
     The seven values are the binary, the config link, the port, the host, the
     stdout log, the stderr log, and the key specs as one JSON array of
-    ``{"file": ..., "env": ...}`` objects, which are the tokens the service sync
-    replaced before writing the wrapper to disk. The files are joined as bare
+    ``{"file": ..., "env": ...}`` objects, which are the tokens the task action
+    passes. The files are joined as bare
     names below ``%ProgramData%\\nucleus\\secrets``: ``Join-Path`` does not treat
     an absolute child as absolute, so a full path here would match nothing.
 
     The gateway inherits this process's environment with the published values
-    folded in, which is what the original's process-scope variables reached. A
-    key file that is absent publishes nothing rather than failing. The answer is
+    folded in. A key file that is absent publishes nothing rather than failing.
+    The answer is
     0 whatever the gateway exited with.
     """
     if len(argv) != len(_LITELLM_VALUES):
@@ -236,15 +230,14 @@ def litellm_run_main(argv: Sequence[str]) -> int:
 def replica_sync_task_action_main(argv: Sequence[str]) -> int:
     """Run the daily replica sync and answer the status the sync exited with.
 
-    The action takes no arguments, so ``argv`` is ignored, as the original's
-    script block ignored the ones it was handed. ``nucleus-cloud`` wins when it
-    resolves; otherwise the ported module runs directly, which is the same
+    The action takes no arguments, so ``argv`` is ignored. ``nucleus cloud`` wins
+    when it resolves; otherwise the module runs directly, which is the same
     command the wrapper resolves to. This is the one entry point that forwards
-    its child's status, because the original ended with ``exit $LASTEXITCODE``.
+    its child's status.
     """
     del argv
     arguments = (
-        (_REPLICA_COMMAND, "sync")
+        (_REPLICA_COMMAND, "cloud", "sync")
         if _replica_command_available()
         else (_sys_executable(), *_REPLICA_FALLBACK)
     )
@@ -390,8 +383,7 @@ def main(invocation: Invocation) -> int:
     """Run the entry point ``invocation.command`` names and answer its status.
 
     The handover imports this function and calls it with the command word the
-    task action passed, which is how one ``-Module`` covers every wrapper the
-    four PowerShell files used to be.
+    task action passed, so one ``-Module`` covers every entry point.
     """
     target = _ENTRY_POINTS.get(invocation.command)
     if target is None:
@@ -428,8 +420,8 @@ def _parameters(argv: Sequence[str], names: tuple[str, ...]) -> tuple[str, ...] 
             continue
         if _is_parameter(token):
             if pending is not None:
-                # WHY: ``param()`` refuses a token that starts another parameter as
-                # the value of the previous one, and names that previous one.
+                # WHY: a token that starts another parameter cannot be the value
+                # of the previous one, and the report names that previous one.
                 sys.stderr.write(
                     f"{_AUTOCONFIG_PROGRAM}: Missing an argument for parameter "
                     f"'{pending}'.\n"
@@ -478,8 +470,8 @@ def _parameters(argv: Sequence[str], names: tuple[str, ...]) -> tuple[str, ...] 
 def _accepts(token: str, name: str) -> bool:
     """Return whether ``token`` binds to parameter ``name``, reporting the type it did not.
 
-    ``[int]`` was the supervisor's only typed parameter, so a value it cannot
-    parse fails the binding the way the host's type conversion did.
+    ``[int]`` is the supervisor's only typed parameter, so a value it cannot
+    parse fails the binding.
     """
     if name != _AUTOCONFIG_INTEGER_PARAMETER:
         return True
@@ -510,8 +502,8 @@ def _wrong_argument_count(program: str, names: tuple[str, ...]) -> int:
 
 
 @contextmanager
-def _appending(stdout_log: str, stderr_log: str) -> Iterator[tuple[TextIO, TextIO]]:
-    """Open the two log files for appending, which is what ``1>>`` and ``2>>`` did."""
+def _appending(stdout_log: str, stderr_log: str) -> Generator[tuple[TextIO, TextIO]]:
+    """Open the two log files for appending."""
     # WHY: appending rather than truncating is the wrapper's whole contract, so
     # a restart of the task keeps the history the previous run wrote.
     with (
@@ -547,8 +539,8 @@ def _publish_environment(
     """Publish each present key file and the gateway settings into ``environment``.
 
     The gateway log level and the two Redis values are published first, so a key
-    file that names one of them and comes later still wins, as the original's
-    ordering produced. The Redis endpoint is the one the apply resolved, never
+    file that names one of them and comes later still wins. The Redis endpoint is
+    the one the apply resolved, never
     whatever this process happens to inherit.
     """
     # WHY: this is the secrets direct read the service needs before it starts the
@@ -571,7 +563,7 @@ def _publish_environment(
 def _secrets_directory() -> Path:
     """Return ``%ProgramData%\\nucleus\\secrets``, failing where ``Join-Path`` failed."""
     program_data = os.environ.get("ProgramData")
-    if not program_data:
+    if not bool(program_data):
         raise OSError("Cannot bind argument to parameter 'Path' because it is null.")
     return Path(program_data) / "nucleus" / "secrets"
 
@@ -583,7 +575,7 @@ def _enrol_in_job(child: subprocess.Popen[bytes]) -> None:
     # so a host without it performs nothing rather than emulating one.
     if sys.platform != "win32":
         return
-    kernel32 = getattr(ctypes, "windll").kernel32
+    kernel32 = ctypes.windll.kernel32  # ty: ignore[possibly-missing-attribute] - Windows-only ctypes attribute
     job = kernel32.CreateJobObjectW(None, None)
     if not job:
         return
@@ -596,13 +588,13 @@ def _enrol_in_job(child: subprocess.Popen[bytes]) -> None:
         limits,
         _JOB_OBJECT_LIMITS_BYTES,
     )
-    handle = getattr(child, "_handle")
+    handle = child._handle  # ty: ignore[missing-attribute] - Windows-only Popen handle attribute
     if not configured or not kernel32.AssignProcessToJobObject(job, handle):
         kernel32.CloseHandle(job)
 
 
 def _replica_command_available() -> bool:
-    """Return whether ``nucleus-cloud`` resolves, as ``Get-Command`` asked."""
+    """Return whether the installed ``nucleus`` binary resolves, as ``Get-Command`` asked."""
     return shutil.which(_REPLICA_COMMAND) is not None
 
 

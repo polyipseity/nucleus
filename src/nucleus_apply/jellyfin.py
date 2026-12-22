@@ -5,12 +5,11 @@ credentials come from that user's SOPS secret file, and the server is converged
 over its HTTP API. Accounts run before libraries, because the library pass
 authenticates as a declared account.
 
-The convergence itself, the API client, and the library option comparison are
-:mod:`nucleus_windows.jellyfin_accounts` and
-:mod:`nucleus_windows.jellyfin_libraries`, so the hosts share one implementation
-and this module only supplies what differs: the POSIX host name, the POSIX
-identity chain that decrypts a secret file, and the client identity the server
-records.
+The convergence itself, the API client, and the library option comparison live in
+:mod:`nucleus_apply.jellyfin_accounts` and :mod:`nucleus_apply.jellyfin_libraries`,
+so the hosts share one implementation and this module only supplies what differs:
+the POSIX host name, the POSIX identity chain that decrypts a secret file, and
+the client identity the server records.
 """
 
 import shutil
@@ -21,8 +20,7 @@ from typing import cast
 
 from nucleus.core import jsonio, sops, users
 from nucleus.core.jsonio import JSON
-from nucleus_apply import console, env
-from nucleus_windows import jellyfin_accounts, jellyfin_libraries
+from nucleus_apply import console, env, jellyfin_accounts, jellyfin_libraries
 
 """Public API of this module."""
 __all__ = ("sync",)
@@ -32,7 +30,7 @@ _COMMAND = "jellyfin"
 
 """The client identity Jellyfin records for this host."""
 _AUTHORIZATION = (
-    'MediaBrowser Client="nucleus-apply", DeviceId="posix-apply", '
+    'MediaBrowser Client="nucleus apply", DeviceId="posix-apply", '
     'Device="POSIX", Version="1.0.0"'
 )
 
@@ -43,10 +41,9 @@ _PRIMARY_USER = "primaryUser"
 def sync(root: Path, *, wait: Callable[[float], None] = time.sleep) -> None:
     """Converge the accounts and libraries ``root``'s registry declares.
 
-    A checkout without ``src/users`` declares nothing and is a no-op, which is
-    what the shell's registry loader made it. A server that cannot be reached is
-    skipped with a warning, because a host that never enabled Jellyfin must not
-    fail an apply.
+    A checkout without ``src/users`` declares nothing and is a no-op. A server
+    that cannot be reached is skipped with a warning, because a host that never
+    enabled Jellyfin must not fail an apply.
 
     Raises:
         ApplyError: When the registry cannot be read, no declared account can

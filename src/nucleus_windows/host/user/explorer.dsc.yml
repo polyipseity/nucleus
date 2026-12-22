@@ -1,0 +1,114 @@
+---
+# WinGet DSC v3 - user-level Explorer appearance and behavior
+$schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
+resources:
+  # ref: https://admx.help/?Category=Windows_10_2016&Policy=Microsoft.Policies.WindowsExplorer::HideFileExt -- ADMX policy reference for HideFileExt registry value
+  - name: explorerHideFileExt
+    type: Microsoft.Windows/Registry
+    metadata:
+      description: Keep file extensions visible so file types are never hidden in Explorer views
+    properties:
+      keyPath: HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced
+      valueName: HideFileExt
+      valueData:
+        DWord: 0
+
+  - name: explorerHidden
+    type: Microsoft.Windows/Registry
+    metadata:
+      description: Show hidden files and folders so Explorer surfaces full directory contents
+    properties:
+      keyPath: HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced
+      valueName: Hidden
+      valueData:
+        DWord: 1
+
+  - name: explorerNavPaneShowAllFolders
+    type: Microsoft.Windows/Registry
+    metadata:
+      description: Show all folders in the Explorer navigation pane so hierarchy context is always visible
+    properties:
+      keyPath: HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced
+      valueName: NavPaneShowAllFolders
+      valueData:
+        DWord: 1
+
+  - name: explorerSearchboxTaskbarMode
+    type: Microsoft.Windows/Registry
+    metadata:
+      description: Hide the taskbar search box to reduce persistent taskbar chrome while preserving keyboard-driven search workflows
+    properties:
+      keyPath: HKCU\Software\Microsoft\Windows\CurrentVersion\Search
+      valueName: SearchboxTaskbarMode
+      valueData:
+        DWord: 0
+
+  - name: explorerShowStatusBar
+    type: Microsoft.Windows/Registry
+    metadata:
+      description: Keep the Explorer status bar visible so item counts and selection details are not hidden
+    properties:
+      keyPath: HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced
+      valueName: ShowStatusBar
+      valueData:
+        DWord: 1
+
+  - name: explorerShowSuperHidden
+    type: Microsoft.Windows/Registry
+    metadata:
+      description: Show protected operating system files for maximum filesystem transparency during maintenance tasks
+    properties:
+      keyPath: HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced
+      valueName: ShowSuperHidden
+      valueData:
+        DWord: 1
+
+  - name: explorerShowSyncProviderNotifications
+    type: Microsoft.Windows/Registry
+    metadata:
+      description: Suppress sync provider (OneDrive) promotional banners inside Explorer windows; the sync icon in the system tray remains available for monitoring
+    properties:
+      keyPath: HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced
+      valueName: ShowSyncProviderNotifications
+      valueData:
+        DWord: 0
+
+  - name: explorerShowTaskViewButton
+    type: Microsoft.Windows/Registry
+    metadata:
+      description: Hide the Task View button to keep taskbar chrome minimal while retaining workspace switching via keyboard shortcuts
+    properties:
+      keyPath: HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced
+      valueName: ShowTaskViewButton
+      valueData:
+        DWord: 0
+
+  - name: explorerTaskbarDa
+    type: Microsoft.Windows/Registry
+    metadata:
+      description: Hide the Widgets taskbar button to reduce persistent taskbar chrome while retaining access via Win+W; mirrors macOS StandardHideWidgets which hides Stage Manager widget strip for the same reason
+    properties:
+      keyPath: HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced
+      valueName: TaskbarDa
+      valueData:
+        DWord: 0
+
+  - name: explorerTaskbarMn
+    type: Microsoft.Windows/Registry
+    metadata:
+      description: Hide the Chat (Microsoft Teams Meet Now) taskbar button to reduce persistent chrome; Teams remains accessible via the Start menu and system tray
+    properties:
+      keyPath: HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced
+      valueName: TaskbarMn
+      valueData:
+        DWord: 0
+
+  - name: explorerFullPathInTitle
+    type: Microsoft.Windows/Registry
+    metadata:
+      description: Show the full folder path in Explorer title bars to mirror macOS Finder _FXShowPosixPathInTitle and GNOME Nautilus show-full-path-titles, keeping filesystem orientation consistent across hosts
+    properties:
+      keyPath: HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\CabinetState
+      valueName: FullPath
+      valueData:
+        DWord: 1

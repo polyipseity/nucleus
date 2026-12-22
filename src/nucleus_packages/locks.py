@@ -55,8 +55,7 @@ def discover() -> Paths:
     """Return the checkout files the installers read.
 
     WHY an unreachable checkout is not an error: activation on a host with no
-    recorded checkout still installs what the caller asked for, unpinned, which
-    is what ``derive_repo_root`` failing under ``|| true`` left the shell to do.
+    recorded checkout still installs what the caller asked for, unpinned.
     """
     try:
         root = repo.repository_root()
@@ -78,9 +77,8 @@ def _existing(path: Path) -> Path | None:
 def read(path: Path | None) -> JSON | None:
     """Return the JSON document at ``path``, or ``None`` when it carries no pin.
 
-    WHY a malformed lockfile reads as absent: ``jq`` failing against it left the
-    shell's pin empty and the package installed unpinned, which still converges
-    the package, so the same fallback is kept here on purpose.
+    WHY a malformed lockfile reads as absent: an unparsed lockfile carries no
+    pin, and installing the package unpinned still converges it.
     """
     if path is None:
         return None
@@ -103,10 +101,10 @@ def object_of(value: JSON | None) -> dict[str, JSON] | None:
 def section(document: JSON | None, name: str) -> Mapping[str, JSON]:
     """Return the lockfile section ``name``, or an empty mapping when it is absent."""
     if not isinstance(document, Mapping):
-        return {}
+        return dict[str, JSON]()
     found = cast("Mapping[str, JSON]", document).get(name)
     if not isinstance(found, Mapping):
-        return {}
+        return dict[str, JSON]()
     return cast("Mapping[str, JSON]", found)
 
 
@@ -148,14 +146,16 @@ def desired_entries(document: str) -> list[Mapping[str, JSON]]:
     """Decode the desired-package array activation passes as one JSON argument.
 
     Raises:
-        ValueError: when ``document`` is not a JSON array of objects.
+        TypeError: When ``document`` is not a JSON array or an entry is not an
+            object.
+        ValueError: When ``document`` is not valid JSON.
     """
     parsed = jsonio.loads(document, source="desired packages")
     if not isinstance(parsed, list):
-        raise ValueError("desired packages: not a JSON array")
+        raise TypeError("desired packages: not a JSON array")
     entries: list[Mapping[str, JSON]] = []
     for item in parsed:
         if not isinstance(item, dict):
-            raise ValueError("desired packages: an entry is not a JSON object")
+            raise TypeError("desired packages: an entry is not a JSON object")
         entries.append(cast("Mapping[str, JSON]", item))
     return entries

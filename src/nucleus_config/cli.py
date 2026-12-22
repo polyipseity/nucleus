@@ -1,8 +1,7 @@
 """The ``nucleus config`` entry point: dispatch, the usage text, and the exit code.
 
-The shell entry point owned all of this. The document model now lives in
-:mod:`nucleus_config.store` and this module keeps the subcommand surface, the
-flag grammar, and the statuses that ``scripts/config.sh`` and every caller of it
+The document model lives in :mod:`nucleus_config.store`; this entry point keeps
+the subcommand surface, the flag grammar, and the statuses that callers
 observe.
 """
 
@@ -15,7 +14,7 @@ from nucleus_config import console, store
 """Public API of this module."""
 __all__ = ("main",)
 
-"""The usage text, byte-identical to the text the shell entry point printed."""
+"""The usage text this command prints."""
 _USAGE = """usage: nucleus config [-h|--help] get [<section.key>]|set <section.key> <value>|list [--json]
   Manage runtime configuration for nucleus services.
   get [<section.key>]       Print config value(s). Omit key to dump all.
@@ -34,8 +33,8 @@ def main(invocation: Invocation) -> int:
             console.error_line(str(error))
         return error.code
     except KeyboardInterrupt:
-        # WHY: an interrupted run stops the command like the shell's own SIGINT
-        # would, and reports the conventional status.
+        # WHY: an interrupted run stops the command and reports the conventional
+        # SIGINT status.
         return 130
 
 
@@ -67,15 +66,15 @@ def _get(arguments: Sequence[str]) -> int:
     try:
         value = store.value_at(store.merged(), arguments[0])
     except KeyError:
-        # WHY silent: an unknown key keeps the shell's contract, one status and
-        # no output, which is distinct from a malformed document.
+        # WHY silent: an unknown key returns one non-zero status and no output,
+        # which is distinct from a malformed document.
         return 1
     sys.stdout.write(store.render(value) + "\n")
     return 0
 
 
 def _set(arguments: Sequence[str]) -> int:
-    """Store one JSON-typed value, joining every remaining word as the shell did."""
+    """Store one JSON-typed value, joining every remaining word."""
     if len(arguments) < 2:
         console.error_line("set requires a key and a value")
         return 1

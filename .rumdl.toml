@@ -12,14 +12,9 @@ include = [
   "**/*.rmd",
 ]
 respect-gitignore = true
-# WHY: the paths below cannot pass MD057/MD040 without content rewrites that a later
-# slice owns; drop each line when its content is rewritten.
-exclude = [
-  ".agents/skills/nucleus-platform/references/nix-store-space.md",
-  "src/users/default/agents/**",
-  ".superpowers/**",
-  "vendor/**",
-]
+# WHY: the paths below cannot pass MD057/MD040 without content rewrites, so they
+# stay excluded; drop each line when its content is rewritten.
+exclude = ["src/users/default/agents/**", ".superpowers/**", "vendor/**"]
 
 disable = ["MD013", "MD033"]
 

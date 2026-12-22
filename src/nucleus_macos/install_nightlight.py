@@ -51,9 +51,10 @@ def run(argv: Sequence[str]) -> int:
     # WHY a failed read is not an error: nightlight cannot reach the XPC service
     # in a headless activation, and the setting is still applied below.
     current = _support.run((NIGHTLIGHT, "temp"))
-    if current.returncode != 0 or current.stdout.strip() != TEMPERATURE:
-        if not _run((NIGHTLIGHT, "temp", TEMPERATURE)):
-            _support.warn(_LABEL, "failed to set Nightlight temperature.")
+    if (current.returncode != 0 or current.stdout.strip() != TEMPERATURE) and not _run(
+        (NIGHTLIGHT, "temp", TEMPERATURE)
+    ):
+        _support.warn(_LABEL, "failed to set Nightlight temperature.")
     if _night_time(_current_hour()):
         if not _run((NIGHTLIGHT, "on")):
             _support.warn(_LABEL, "failed to enable Nightlight.")

@@ -23,7 +23,7 @@ _TYPE_MARKER = "system image.vm-type-config-sha256"
 """The marker suffix a provisioned data disk's fingerprint carries."""
 _PROVISION_MARKER = ".vm-provision-sha256"
 
-"""Where UTM installs itself, the guard the shell used before scanning bundles."""
+"""Where UTM installs itself, the guard checked before scanning bundles."""
 _UTM_APP = Path("/Applications/UTM.app")
 
 
@@ -107,7 +107,7 @@ def _libvirt_vms(expected: Sequence[str], *, dry_run: bool) -> None:
         if dry_run:
             continue
         # WHY: a domain may have vanished between the listing and the undefine,
-        # and the shell treated that as nothing to do.
+        # which is then a no-op.
         process.run(("virsh", "undefine", name), check=False)
 
 

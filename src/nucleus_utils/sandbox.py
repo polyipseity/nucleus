@@ -151,8 +151,8 @@ def _inject_on_change() -> bool:
     config = Path.home() / ".local" / "state" / "nucleus" / "config.json"
     if not config.is_file():
         return True
-    # WHY: the shell gate treats an unreadable config as its documented default
-    # rather than failing a hook that only injects context.
+    # WHY: an unreadable config takes its documented default rather than failing
+    # a hook that only injects context.
     try:
         document = jsonio.read(config)
     except OSError, ValueError:
@@ -191,7 +191,7 @@ def _session_id(payload: str, explicit: str) -> str:
 
 def _record_path(harness: str) -> Path:
     """Return the record file for ``harness`` under the current host's USER root."""
-    user_root = roots.defaults(platform_.current_host()).user
+    user_root = roots.user_root(platform_.current_host())
     return user_root / "state" / "harness-bridge" / "sandbox" / f"{harness}.json"
 
 

@@ -1,9 +1,8 @@
 """Refresh the macOS UTM bundles, their hard links, and their registration.
 
-``vm_sync_utm`` and its helpers in ``src/scripts/lib/vm.sh`` copied the
-Nix-rendered ``config.plist`` into each ``.utm`` bundle, hard-linked the
-canonical disks into it, adopted the NVRAM file UTM generates, and
-re-registered a bundle whose runtime state had drifted from the template. Every
+This module copies the Nix-rendered ``config.plist`` into each ``.utm`` bundle,
+hard-links the canonical disks into it, adopts the NVRAM file UTM generates, and
+re-registers a bundle whose runtime state has drifted from the template. Every
 side effect that leaves this module -- opening a bundle, listing or deleting a
 UTM registration, waiting for one to appear -- arrives as a callable, so the
 whole flow runs in a test without UTM installed.
@@ -62,7 +61,7 @@ _STALE_MARKERS = (
     "<key>SharedDirectories</key>",
 )
 
-"""The keys ``vm_validate_utm_plist_template`` required, in the shell's order."""
+"""The keys a usable plist template must carry, in validation order."""
 _REQUIRED_KEYS = (
     "IconCustom",
     "Sound",
@@ -100,14 +99,14 @@ class _Link:
     linked: str
 
 
-"""The lines ``vm_link_android_userdata_to_utm_bundle`` wrote."""
+"""The output lines for linking Android userdata into a UTM bundle."""
 _USERDATA_LINK = _Link(
     planned="link Android userdata into UTM bundle",
     already="Android userdata disk already linked",
     linked="linked Android userdata disk into UTM bundle",
 )
 
-"""The lines ``vm_link_system_base_to_utm_bundle`` wrote."""
+"""The output lines for linking the system base into a UTM bundle."""
 _SYSTEM_BASE_LINK = _Link(
     planned="link system base into UTM bundle",
     already="system base already linked",
@@ -126,7 +125,7 @@ def sync_all(
     wait_registered: Callable[[str], bool],
     dry_run: bool,
 ) -> None:
-    """Sync every enabled VM this host runs, as ``vm_sync_utm_vms`` did.
+    """Sync every enabled VM this host runs.
 
     A host without ``utm_app`` says so and returns, because a UTM bundle can
     only be refreshed where UTM is installed.
@@ -163,7 +162,7 @@ def sync_one(
     wait_registered: Callable[[str], bool],
     dry_run: bool,
 ) -> None:
-    """Refresh one existing UTM bundle, as ``vm_sync_utm`` did.
+    """Refresh one existing UTM bundle.
 
     ``data_dir`` holds the canonical writable disks and ``system_image`` is the
     pristine base the overlay backs onto. A rejected template leaves the plist
@@ -177,15 +176,15 @@ def sync_one(
         return
     if not bundle.is_dir():
         console.notice(
-            f"UTM bundle not found for '{vm.name}'; run 'nucleus-vm setup' to create it"
+            f"UTM bundle not found for '{vm.name}'; run 'nucleus vm setup' to create it"
         )
         return
     _remove_screenshot(bundle, dry_run=dry_run)
     console.say(f"syncing UTM VM '{vm.name}'...")
     config = bundle / _CONFIG
     template = _validated_template(vm.id, template_dir)
-    # WHY: the shell returned only when the bundle held no plist to keep; a
-    # bundle that already holds one still gets its disk links refreshed.
+    # WHY: a bundle with neither a template nor a plist is skipped; one that
+    # already holds a plist still gets its disk links refreshed.
     if template is None and not config.is_file():
         return
     drifted = (
@@ -232,7 +231,7 @@ def sync_one(
 
 
 def _remove_screenshot(bundle: Path, *, dry_run: bool) -> None:
-    """Purge the screenshot UTM keeps until the next VM start, as provisioning did.
+    """Purge the screenshot UTM keeps until the next VM start.
 
     A removal the deletion transport refuses is reported and skipped, so the
     stale image survives instead of the run ending.
@@ -252,8 +251,8 @@ def _remove_screenshot(bundle: Path, *, dry_run: bool) -> None:
 def _validated_template(vm_id: str, template_dir: Path) -> Path | None:
     """Return the Nix-rendered plist, or ``None`` after naming why it is unusable.
 
-    The two rejection reasons keep the shell's wording: a template carrying a
-    pre-rename device or sharing key, and one missing any key the bundle needs.
+    A template is rejected when it carries a pre-rename device or sharing key,
+    or when it is missing a key the bundle needs.
     """
     template = template_dir / f"{vm_id}-config.plist"
     if not template.is_file():
@@ -392,7 +391,7 @@ def _re_register(
     deregister: Callable[[str], bool],
     wait_registered: Callable[[str], bool],
 ) -> bool:
-    """Re-import ``bundle`` through a staged copy, as ``re_register_utm_bundle`` did.
+    """Re-import ``bundle`` through a staged copy.
 
     The bundle is staged under ``.reimport`` first, so a failed delete or open
     leaves the managed tree intact. Every failure warns and returns ``False``,
@@ -466,7 +465,7 @@ def _relink(canonical: Path, link: Path) -> None:
 
 
 def _same_inode(left: Path, right: Path) -> bool:
-    """Return whether both paths name one inode, as the shell's ``-ef`` did."""
+    """Return whether both paths name one inode."""
     try:
         return os.path.samefile(left, right)
     except OSError:

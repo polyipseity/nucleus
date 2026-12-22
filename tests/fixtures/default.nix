@@ -7,7 +7,7 @@ let
   fixtureUsername = "test-user";
   loadFixtureRegistry =
     hostName:
-    import ../../src/modules/lib/users-registry.nix {
+    import ../../src/nucleus/users/registry.nix {
       inherit lib hostName;
       repoRoot = fixtureRepoRoot;
     };

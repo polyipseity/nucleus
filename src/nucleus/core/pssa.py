@@ -35,9 +35,9 @@ from nucleus.core.tree import Tree, TreeError
 
 """Public API of this module."""
 __all__ = (
-    "Diagnostic",
     "POWERSHELL_PATHSPECS",
     "POWERSHELL_SUFFIXES",
+    "Diagnostic",
     "PssaError",
     "analyse",
     "format_diagnostic",
@@ -97,7 +97,8 @@ _ENGINE_SCRIPT = """<#
   Paths to analyze. The driver resolves and checks them before calling.
 
 .EXAMPLE
-  pwsh -File pssa.ps1 -Settings scripts/check-PSScriptAnalyzerSettings.psd1 scripts/bootstrap.ps1
+  # The driver writes this engine to a temporary directory and runs:
+  pwsh -NoLogo -NoProfile -NonInteractive -File <temp>/pssa.ps1 -Settings <settings.psd1> <file.ps1...>
 
 .NOTES
   stdout is the JSON protocol: one array of
@@ -121,10 +122,10 @@ param(
 # by the run's environment is the one place the guard still lives. An unset
 # variable is an error rather than a guessed path.
 if (-not $env:NUCLEUS_REPO_ROOT) {
-  [Console]::Error.WriteLine('pssa: error: NUCLEUS_REPO_ROOT is required to find src/scripts/lib/pwsh-guard.ps1')
+  [Console]::Error.WriteLine('pssa: error: NUCLEUS_REPO_ROOT is required to find src/nucleus_utils/shell/pwsh-guard.ps1')
   exit 1
 }
-. (Join-Path $env:NUCLEUS_REPO_ROOT 'src/scripts/lib/pwsh-guard.ps1')
+. (Join-Path $env:NUCLEUS_REPO_ROOT 'src/nucleus_utils/shell/pwsh-guard.ps1')
 Assert-NucleusPowerShell -Minimum '7.0'
 
 Set-StrictMode -Version Latest

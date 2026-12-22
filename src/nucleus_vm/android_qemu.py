@@ -7,10 +7,9 @@ the UEFI variables are a per-guest writable file under ``data/``. They are
 per-guest because a shared firmware directory would corrupt them when two guests
 start together.
 
-``vm setup`` no longer renders this guest's start script from a template: the
-argument list was the only thing that script held, so it is a list here and
-``vm start`` replaces itself with QEMU, exactly as it does for every other host
-backend.
+``nucleus vm start`` replaces itself with QEMU using the argument list
+``arguments`` returns, exactly as it does for every other host backend; the
+generated start script is a stub that delegates to ``nucleus vm start``.
 """
 
 import shutil

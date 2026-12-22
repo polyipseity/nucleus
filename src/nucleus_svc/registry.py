@@ -12,13 +12,14 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from nucleus.core import jsonio, users
+from nucleus.core import jsonio, services, users
 from nucleus_svc import console, context, entries, supervisor
 
 """Public API of this module."""
 __all__ = (
     "Registry",
     "Row",
+    "configured_mounts",
     "gate_targets",
     "live_targets",
     "scope_of",
@@ -67,7 +68,7 @@ class Registry:
     mounts: tuple[jsonio.JSON, ...]
 
     @classmethod
-    def load(cls, host: str) -> "Registry":
+    def load(cls, host: str) -> Registry:
         """Read, host-filter, and validate the registry, expanding its mounts once."""
         document = _for_host(context.services_document(), host, context.services_json())
         expands = False
@@ -75,7 +76,7 @@ class Registry:
             if _host_entry(value).get("prefixMatch") is True:
                 expands = True
                 break
-        mounts = _configured_mounts(host) if expands else ()
+        mounts = configured_mounts(host) if expands else ()
         return cls(document=document, host=host, mounts=mounts)
 
     def resolve(self, names: Sequence[str]) -> tuple[Row, ...]:
@@ -100,7 +101,7 @@ class Registry:
         home = os.environ.get("HOME", "")
         if not home:
             return ""
-        suffix = entries.instance_suffix(prefix_entry, instance)
+        suffix = services.instance_suffix(prefix_entry, instance)
         for mount in self.mounts:
             declared = context.object_of(mount)
             if declared is None or declared.get("id") != suffix:
@@ -152,7 +153,7 @@ class Registry:
                 return _instance_row(key, _display(value), platform, name, "configured")
         prefix = entries.text(platform, "service")
         return _error_row(
-            name, f"no such instance (prefix '{prefix}'); run 'nucleus-svc list'"
+            name, f"no such instance (prefix '{prefix}'); run 'nucleus svc list'"
         )
 
 
@@ -179,7 +180,7 @@ def gate_targets(root: Path, host: str) -> tuple[str, ...]:
         SvcError: When the registry is missing, unreadable, or names a service
             type no host filter accepts.
     """
-    document = _document_at(root / "src" / "modules" / "services.json", host)
+    document = _document_at(root / "src" / "nucleus_svc" / "services.json", host)
     targets: list[str] = []
     for key, value in document.items():
         entry = _host_entry(value)
@@ -253,7 +254,7 @@ def _document_at(path: Path, host: str) -> Mapping[str, jsonio.JSON]:
     return _for_host(object_document, host, path)
 
 
-def _configured_mounts(host: str) -> tuple[jsonio.JSON, ...]:
+def configured_mounts(host: str) -> tuple[jsonio.JSON, ...]:
     """Return the invoking user's configured cloud mounts for ``host``.
 
     The registry is ``nucleus.core.users``, which reads the domain files under
@@ -282,7 +283,7 @@ def _instance_row(
     row_class: str,
 ) -> Row:
     """Return one expanded prefix-match row."""
-    suffix = entries.instance_suffix(platform, instance)
+    suffix = services.instance_suffix(platform, instance)
     return Row(
         key=key,
         display=f"{display} ({suffix})",
@@ -316,6 +317,6 @@ def _host_entry(value: jsonio.JSON) -> Mapping[str, jsonio.JSON]:
     """Return one host-filtered registry row's host entry."""
     service = context.object_of(value)
     if service is None:
-        return {}
+        return dict[str, jsonio.JSON]()
     platform = context.object_of(service.get("hostEntry"))
-    return platform if platform is not None else {}
+    return platform if platform is not None else dict[str, jsonio.JSON]()

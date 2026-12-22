@@ -20,7 +20,7 @@ __all__ = (
     "validate_name",
 )
 
-"""The characters a log name may carry, exactly as the shell's case pattern does."""
+"""The characters a log name may carry."""
 _ALLOWED = re.compile(r"[A-Za-z0-9._-]+")
 
 """The archive marker in a live name: a dot followed by a digit, anywhere."""
@@ -100,8 +100,8 @@ def _is_live(entry: Path) -> bool:
 def _sequence_of(filename: str, name: str) -> int | None:
     """Return the archive number ``filename`` carries for ``name``, or ``None``.
 
-    The shell matched ``<name>.[0-9]*.log`` and ``<name>.[0-9]*.log.gz``, so the
-    segment after the dot must start with a digit and may carry anything else.
+    The archive segment after the dot must start with a digit and may carry
+    anything else.
     """
     for suffix in (".log.gz", ".log"):
         if not filename.endswith(suffix):

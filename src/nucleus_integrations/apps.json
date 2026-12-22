@@ -1,0 +1,725 @@
+{
+  "$schema": "./apps.schema.json",
+  "Raycast": {
+    "displayName": "Raycast",
+    "description": "Spotlight replacement and launcher",
+    "hosts": {
+      "MacBook": {
+        "platform": "macOS",
+        "autostartEnabled": true,
+        "kind": "macos-launchagent",
+        "path": "/Applications/Raycast.app",
+        "bundleId": "com.raycast.macos",
+        "statusIcon": {
+          "kind": "macos-defaults-key",
+          "domain": "com.raycast.macos",
+          "key": "ShowMenuBarIcon",
+          "valueType": "bool",
+          "iconVisible": false,
+          "iconVisibleValue": true,
+          "iconHiddenValue": false
+        }
+      },
+      "NixOS": {
+        "platform": "NixOS",
+        "type": "omitted",
+        "justification": "macOS-only launcher; no Linux build exists."
+      },
+      "Windows": {
+        "platform": "Windows",
+        "type": "omitted",
+        "justification": "macOS-only launcher; no Windows build exists."
+      }
+    }
+  },
+  "Amphetamine": {
+    "displayName": "Amphetamine",
+    "description": "Keep-awake menu-bar utility (Mac App Store)",
+    "hosts": {
+      "MacBook": {
+        "platform": "macOS",
+        "autostartEnabled": true,
+        "kind": "macos-launchagent",
+        "path": "/Applications/Amphetamine.app",
+        "bundleId": "com.if.Amphetamine",
+        "statusIcon": {
+          "kind": "macos-defaults-key",
+          "domain": "com.apple.controlcenter",
+          "key": "NSStatusItem Visible com.if.Amphetamine",
+          "valueType": "bool",
+          "iconVisible": true,
+          "iconVisibleValue": true,
+          "iconHiddenValue": false
+        }
+      },
+      "NixOS": {
+        "platform": "NixOS",
+        "type": "omitted",
+        "justification": "macOS-only menu-bar app; no Linux build."
+      },
+      "Windows": {
+        "platform": "Windows",
+        "type": "omitted",
+        "justification": "macOS-only menu-bar app; no Windows build."
+      }
+    }
+  },
+  "Stats": {
+    "displayName": "Stats",
+    "description": "System stats menu-bar utility",
+    "hosts": {
+      "MacBook": {
+        "platform": "macOS",
+        "autostartEnabled": true,
+        "kind": "macos-launchagent",
+        "path": "/Applications/Stats.app",
+        "bundleId": "eu.exelban.Stats",
+        "justification": "Stats also ships eu.exelban.Stats.LaunchAtLogin, an embedded Service-Management helper that registers through SMAppService. macOS 13+ lets only the owning app unregister it, so it is turned off once in Stats' own settings (Start at login) and this LaunchAgent stays the sole launch mechanism. Without that step Stats runs twice at login.",
+        "statusIcon": {
+          "kind": "macos-defaults-key",
+          "domain": "com.apple.controlcenter",
+          "key": "NSStatusItem Visible eu.exelban.Stats",
+          "valueType": "bool",
+          "iconVisible": true,
+          "iconVisibleValue": true,
+          "iconHiddenValue": false
+        }
+      },
+      "NixOS": {
+        "platform": "NixOS",
+        "type": "omitted",
+        "justification": "macOS-only menu-bar app; no Linux build."
+      },
+      "Windows": {
+        "platform": "Windows",
+        "type": "omitted",
+        "justification": "macOS-only menu-bar app; no Windows build."
+      }
+    }
+  },
+  "BetterDisplay": {
+    "displayName": "BetterDisplay",
+    "description": "Advanced display management and virtual screens",
+    "hosts": {
+      "MacBook": {
+        "platform": "macOS",
+        "autostartEnabled": true,
+        "kind": "macos-launchagent",
+        "path": "/Applications/BetterDisplay.app",
+        "bundleId": "pro.betterdisplay.BetterDisplay",
+        "statusIcon": {
+          "kind": "macos-defaults-key",
+          "domain": "pro.betterdisplay.BetterDisplay",
+          "key": "hideMenuIcon",
+          "valueType": "bool",
+          "iconVisible": false,
+          "iconVisibleValue": false,
+          "iconHiddenValue": true
+        }
+      },
+      "NixOS": {
+        "platform": "NixOS",
+        "type": "omitted",
+        "justification": "macOS-only display utility; no Linux build."
+      },
+      "Windows": {
+        "platform": "Windows",
+        "type": "omitted",
+        "justification": "macOS-only display utility; no Windows build."
+      }
+    }
+  },
+  "MiddleClick": {
+    "displayName": "MiddleClick",
+    "description": "Three/four-finger middle-click gesture helper",
+    "hosts": {
+      "MacBook": {
+        "platform": "macOS",
+        "autostartEnabled": true,
+        "kind": "macos-launchagent",
+        "path": "/Applications/MiddleClick.app",
+        "bundleId": "com.rouge41.middleclick",
+        "statusIcon": {
+          "kind": "manual",
+          "iconVisible": false
+        }
+      },
+      "NixOS": {
+        "platform": "NixOS",
+        "type": "omitted",
+        "justification": "macOS-only gesture helper; no Linux build."
+      },
+      "Windows": {
+        "platform": "Windows",
+        "type": "omitted",
+        "justification": "macOS-only gesture helper; no Windows build."
+      }
+    }
+  },
+  "Mounty": {
+    "displayName": "Mounty",
+    "description": "NTFS auto-mounter for ntfs-3g drives",
+    "hosts": {
+      "MacBook": {
+        "platform": "macOS",
+        "autostartEnabled": true,
+        "kind": "macos-launchagent",
+        "path": "/Applications/Mounty.app",
+        "bundleId": "com.mounty.app",
+        "statusIcon": {
+          "kind": "macos-defaults-key",
+          "domain": "com.apple.controlcenter",
+          "key": "NSStatusItem Visible com.mounty.app",
+          "valueType": "bool",
+          "iconVisible": true,
+          "iconVisibleValue": true,
+          "iconHiddenValue": false
+        }
+      },
+      "NixOS": {
+        "platform": "NixOS",
+        "type": "omitted",
+        "justification": "macOS-only NTFS mounter; no Linux build."
+      },
+      "Windows": {
+        "platform": "Windows",
+        "type": "omitted",
+        "justification": "macOS-only NTFS mounter; no Windows build."
+      }
+    }
+  },
+  "LinearMouse": {
+    "displayName": "LinearMouse",
+    "description": "Per-device mouse/trackpad scrolling behavior and sensitivity",
+    "hosts": {
+      "MacBook": {
+        "platform": "macOS",
+        "autostartEnabled": true,
+        "kind": "macos-launchagent",
+        "path": "/Applications/LinearMouse.app",
+        "bundleId": "com.lujjjh.LinearMouse",
+        "statusIcon": {
+          "kind": "macos-defaults-key",
+          "domain": "com.lujjjh.LinearMouse",
+          "key": "menuBarVisibilityMode",
+          "valueType": "string",
+          "iconVisible": false,
+          "iconVisibleValue": "always",
+          "iconHiddenValue": "never"
+        }
+      },
+      "NixOS": {
+        "platform": "NixOS",
+        "type": "omitted",
+        "justification": "macOS-only input utility; no Linux build."
+      },
+      "Windows": {
+        "platform": "Windows",
+        "type": "omitted",
+        "justification": "macOS-only input utility; no Windows build."
+      }
+    }
+  },
+  "LuLu": {
+    "displayName": "LuLu",
+    "description": "Outbound network firewall",
+    "hosts": {
+      "MacBook": {
+        "platform": "macOS",
+        "autostartEnabled": false,
+        "kind": "macos-launchagent",
+        "path": "/Applications/LuLu.app",
+        "bundleId": "com.objective-see.LuLu",
+        "statusIcon": {
+          "kind": "macos-plist",
+          "plistPath": "/Library/Objective-See/LuLu/preferences.plist",
+          "key": "noIconMode",
+          "valueType": "bool",
+          "iconVisible": false,
+          "iconVisibleValue": false,
+          "iconHiddenValue": true
+        }
+      },
+      "NixOS": {
+        "platform": "NixOS",
+        "type": "omitted",
+        "justification": "macOS-only firewall; no Linux build."
+      },
+      "Windows": {
+        "platform": "Windows",
+        "type": "omitted",
+        "justification": "macOS-only firewall; no Windows build."
+      }
+    }
+  },
+  "OrbStack": {
+    "displayName": "OrbStack",
+    "description": "Docker/Linux VM runtime",
+    "hosts": {
+      "MacBook": {
+        "platform": "macOS",
+        "autostartEnabled": false,
+        "kind": "macos-launchagent",
+        "path": "/Applications/OrbStack.app",
+        "bundleId": "com.orbstack.orbstack",
+        "statusIcon": {
+          "kind": "macos-defaults-key",
+          "domain": "com.apple.controlcenter",
+          "key": "NSStatusItem Visible com.orbstack.orbstack",
+          "valueType": "bool",
+          "iconVisible": true,
+          "iconVisibleValue": true,
+          "iconHiddenValue": false
+        }
+      },
+      "NixOS": {
+        "platform": "NixOS",
+        "type": "omitted",
+        "justification": "macOS-only VM runtime; no Linux build exists."
+      },
+      "Windows": {
+        "platform": "Windows",
+        "type": "omitted",
+        "justification": "macOS-only VM runtime; no Windows build exists."
+      }
+    }
+  },
+  "Parsec": {
+    "displayName": "Parsec",
+    "description": "Low-latency remote desktop streaming",
+    "hosts": {
+      "MacBook": {
+        "platform": "macOS",
+        "autostartEnabled": true,
+        "kind": "macos-launchagent",
+        "path": "/Applications/Parsec.app",
+        "bundleId": "tv.parsec.www",
+        "statusIcon": {
+          "kind": "manual",
+          "iconVisible": false
+        }
+      },
+      "NixOS": {
+        "platform": "NixOS",
+        "autostartEnabled": true,
+        "kind": "nixos-xdg-desktop",
+        "path": "/run/current-system/sw/bin/parsec",
+        "statusIcon": {
+          "kind": "manual",
+          "iconVisible": false
+        }
+      },
+      "Windows": {
+        "platform": "Windows",
+        "autostartEnabled": true,
+        "kind": "windows-run-key",
+        "path": "C:\\Program Files\\Parsec\\parsec.exe",
+        "statusIcon": {
+          "kind": "manual",
+          "iconVisible": false
+        }
+      }
+    }
+  },
+  "RimSort": {
+    "displayName": "RimSort",
+    "description": "RimWorld mod manager for sorting, filtering, and managing mod load order",
+    "hosts": {
+      "MacBook": {
+        "platform": "macOS",
+        "autostartEnabled": false,
+        "kind": "macos-launchagent",
+        "bundleId": "RimSort",
+        "path": "/Applications/RimSort.app",
+        "statusIcon": {
+          "kind": "manual",
+          "iconVisible": false
+        }
+      },
+      "NixOS": {
+        "platform": "NixOS",
+        "autostartEnabled": false,
+        "kind": "nixos-xdg-desktop",
+        "path": "/run/current-system/sw/bin/rimsort",
+        "statusIcon": {
+          "kind": "manual",
+          "iconVisible": false
+        }
+      },
+      "Windows": {
+        "platform": "Windows",
+        "autostartEnabled": false,
+        "kind": "windows-run-key",
+        "path": "C:\\Program Files\\RimSort\\RimSort.exe",
+        "statusIcon": {
+          "kind": "manual",
+          "iconVisible": false
+        }
+      }
+    }
+  },
+  "Telegram": {
+    "displayName": "Telegram",
+    "description": "Messaging client (beta channel)",
+    "hosts": {
+      "MacBook": {
+        "platform": "macOS",
+        "autostartEnabled": false,
+        "kind": "macos-launchagent",
+        "path": "/Applications/Telegram.app",
+        "bundleId": "ru.keepcoder.Telegram",
+        "statusIcon": {
+          "kind": "manual",
+          "iconVisible": false
+        }
+      },
+      "NixOS": {
+        "platform": "NixOS",
+        "autostartEnabled": false,
+        "kind": "nixos-xdg-desktop",
+        "path": "/run/current-system/sw/bin/telegram-desktop",
+        "statusIcon": {
+          "kind": "manual",
+          "iconVisible": false
+        }
+      },
+      "Windows": {
+        "platform": "Windows",
+        "autostartEnabled": false,
+        "kind": "windows-run-key",
+        "path": "%LOCALAPPDATA%\\Telegram Desktop\\Telegram.exe",
+        "statusIcon": {
+          "kind": "manual",
+          "iconVisible": false
+        }
+      }
+    }
+  },
+  "WhatsApp": {
+    "displayName": "WhatsApp",
+    "description": "Messaging client (beta channel)",
+    "hosts": {
+      "MacBook": {
+        "platform": "macOS",
+        "autostartEnabled": false,
+        "kind": "macos-launchagent",
+        "path": "/Applications/WhatsApp.app",
+        "bundleId": "net.whatsapp.WhatsApp",
+        "statusIcon": {
+          "kind": "manual",
+          "iconVisible": false
+        }
+      },
+      "NixOS": {
+        "platform": "NixOS",
+        "type": "omitted",
+        "justification": "No Linux client exists; WhatsApp is macOS/Windows only."
+      },
+      "Windows": {
+        "platform": "Windows",
+        "autostartEnabled": false,
+        "kind": "windows-run-key",
+        "path": "%LOCALAPPDATA%\\WhatsApp\\WhatsApp.exe",
+        "statusIcon": {
+          "kind": "manual",
+          "iconVisible": false
+        }
+      }
+    }
+  },
+  "WeChat": {
+    "displayName": "WeChat",
+    "description": "Messaging client",
+    "hosts": {
+      "MacBook": {
+        "platform": "macOS",
+        "autostartEnabled": false,
+        "kind": "macos-launchagent",
+        "path": "/Applications/WeChat.app",
+        "bundleId": "com.tencent.xinWeChat",
+        "statusIcon": {
+          "kind": "manual",
+          "iconVisible": false
+        }
+      },
+      "NixOS": {
+        "platform": "NixOS",
+        "autostartEnabled": false,
+        "kind": "nixos-xdg-desktop",
+        "path": "/run/current-system/sw/bin/wechat-uos",
+        "statusIcon": {
+          "kind": "manual",
+          "iconVisible": false
+        }
+      },
+      "Windows": {
+        "platform": "Windows",
+        "autostartEnabled": false,
+        "kind": "windows-run-key",
+        "path": "%ProgramFiles%\\Tencent\\Weixin\\Weixin.exe",
+        "statusIcon": {
+          "kind": "manual",
+          "iconVisible": false
+        }
+      }
+    }
+  },
+  "Steam": {
+    "displayName": "Steam",
+    "description": "Game distribution and launcher platform",
+    "hosts": {
+      "MacBook": {
+        "platform": "macOS",
+        "autostartEnabled": false,
+        "kind": "macos-launchagent",
+        "path": "/Applications/Steam.app",
+        "bundleId": "com.valvesoftware.steam",
+        "statusIcon": {
+          "kind": "manual",
+          "iconVisible": false
+        }
+      },
+      "NixOS": {
+        "platform": "NixOS",
+        "autostartEnabled": false,
+        "kind": "nixos-xdg-desktop",
+        "path": "/run/current-system/sw/bin/steam",
+        "statusIcon": {
+          "kind": "manual",
+          "iconVisible": false
+        }
+      },
+      "Windows": {
+        "platform": "Windows",
+        "autostartEnabled": false,
+        "kind": "windows-run-key",
+        "path": "C:\\Program Files (x86)\\Steam\\steam.exe",
+        "statusIcon": {
+          "kind": "manual",
+          "iconVisible": false
+        }
+      }
+    }
+  },
+  "AltTab": {
+    "displayName": "AltTab",
+    "description": "Windows-style alt-tab switcher",
+    "hosts": {
+      "MacBook": {
+        "platform": "macOS",
+        "autostartEnabled": true,
+        "kind": "macos-launchagent",
+        "path": "/Applications/AltTab.app",
+        "bundleId": "com.lwouis.alt-tab-macos",
+        "statusIcon": {
+          "kind": "macos-defaults-key",
+          "domain": "com.lwouis.alt-tab-macos",
+          "key": "menubarIconShown",
+          "valueType": "string",
+          "iconVisible": false,
+          "iconVisibleValue": "true",
+          "iconHiddenValue": "false"
+        }
+      },
+      "NixOS": {
+        "platform": "NixOS",
+        "type": "omitted",
+        "justification": "macOS-only window switcher; no Linux build."
+      },
+      "Windows": {
+        "platform": "Windows",
+        "type": "omitted",
+        "justification": "macOS-only window switcher; no Windows build exists."
+      }
+    }
+  },
+  "battery": {
+    "displayName": "battery",
+    "description": "Apple Silicon charge-limit manager (menu-bar GUI)",
+    "hosts": {
+      "MacBook": {
+        "platform": "macOS",
+        "autostartEnabled": true,
+        "kind": "macos-launchagent",
+        "path": "/Applications/battery.app",
+        "bundleId": "com.fiplab.battery",
+        "statusIcon": {
+          "kind": "macos-defaults-key",
+          "domain": "com.fiplab.battery",
+          "key": "menuBarBatteryDisplayMode",
+          "valueType": "string",
+          "iconVisible": false,
+          "iconVisibleValue": "on",
+          "iconHiddenValue": "off"
+        }
+      },
+      "NixOS": {
+        "platform": "NixOS",
+        "type": "omitted",
+        "justification": "macOS-only charge-limit utility; no Linux build."
+      },
+      "Windows": {
+        "platform": "Windows",
+        "type": "omitted",
+        "justification": "macOS-only charge-limit utility; no Windows build."
+      }
+    }
+  },
+  "Rectangle": {
+    "displayName": "Rectangle",
+    "description": "Keyboard-driven window tiling",
+    "hosts": {
+      "MacBook": {
+        "platform": "macOS",
+        "autostartEnabled": true,
+        "kind": "macos-launchagent",
+        "path": "/Applications/Rectangle.app",
+        "bundleId": "com.knollsoft.Rectangle",
+        "statusIcon": {
+          "kind": "macos-defaults-key",
+          "domain": "com.knollsoft.Rectangle",
+          "key": "hideMenubarIcon",
+          "valueType": "bool",
+          "iconVisible": false,
+          "iconVisibleValue": false,
+          "iconHiddenValue": true
+        }
+      },
+      "NixOS": {
+        "platform": "NixOS",
+        "type": "omitted",
+        "justification": "macOS-only window tiler; no Linux build."
+      },
+      "Windows": {
+        "platform": "Windows",
+        "type": "omitted",
+        "justification": "macOS-only window tiler; no Windows build exists."
+      }
+    }
+  },
+  "Chrome Remote Desktop Host": {
+    "displayName": "Chrome Remote Desktop Host",
+    "description": "Headless remote-desktop receiver",
+    "hosts": {
+      "MacBook": {
+        "platform": "macOS",
+        "autostartEnabled": true,
+        "kind": "macos-system-extension",
+        "bundleId": "com.google.chromeremotedesktop.me2me-host",
+        "approvalInstructions": "Not a system extension. Grant Accessibility and Screen Recording in System Settings → Privacy & Security (see MANUAL.md).",
+        "justification": "PrivilegedHelperTool; grant Accessibility + Screen Recording (not a system extension)."
+      },
+      "NixOS": {
+        "platform": "NixOS",
+        "kind": "manual",
+        "approvalInstructions": "Not a system extension. Install Google's Debian package, add your user to the chrome-remote-desktop group, write ~/.chrome-remote-desktop-session, then authorize the host at remotedesktop.google.com/access (see MANUAL.md).",
+        "justification": "No nixpkgs package exists (nixpkgs#34084 closed as not planned); the host runs its own X11 virtual session, so a Wayland login connects to a black screen."
+      },
+      "Windows": {
+        "platform": "Windows",
+        "kind": "manual",
+        "approvalInstructions": "Not a system extension. Authorize the host at remotedesktop.google.com/access in Chrome (name the host, set a PIN); its installer owns the service (see MANUAL.md).",
+        "justification": "Installed by WinGet as Google.ChromeRemoteDesktopHost; its installer registers the service, so there is nothing for activation to converge."
+      }
+    }
+  },
+  "Discord": {
+    "displayName": "Discord",
+    "description": "Voice/text chat client (stable)",
+    "hosts": {
+      "MacBook": {
+        "platform": "macOS",
+        "autostartEnabled": false,
+        "kind": "macos-launchagent",
+        "path": "/Applications/Discord.app",
+        "bundleId": "com.hnc.Discord",
+        "statusIcon": {
+          "kind": "json-file-key",
+          "jsonPath": "~/.config/discord/settings.json",
+          "key": "systemTray",
+          "iconVisible": false,
+          "iconVisibleValue": true,
+          "iconHiddenValue": false
+        }
+      },
+      "NixOS": {
+        "platform": "NixOS",
+        "autostartEnabled": false,
+        "kind": "nixos-xdg-desktop",
+        "path": "/run/current-system/sw/bin/discord",
+        "statusIcon": {
+          "kind": "json-file-key",
+          "jsonPath": "~/.config/discord/settings.json",
+          "key": "systemTray",
+          "iconVisible": false,
+          "iconVisibleValue": true,
+          "iconHiddenValue": false
+        },
+        "justification": "Stable Discord not provisioned in core/default.nix (only discord-canary); binary absent until user installs. Entry neutralizes native startup when present."
+      },
+      "Windows": {
+        "platform": "Windows",
+        "autostartEnabled": false,
+        "kind": "windows-run-key",
+        "path": "%LOCALAPPDATA%\\Discord\\Discord.exe",
+        "statusIcon": {
+          "kind": "json-file-key",
+          "jsonPath": "%APPDATA%\\discord\\settings.json",
+          "key": "systemTray",
+          "iconVisible": false,
+          "iconVisibleValue": true,
+          "iconHiddenValue": false
+        }
+      }
+    }
+  },
+  "Discord Canary": {
+    "displayName": "Discord Canary",
+    "description": "Voice/text chat client (canary channel)",
+    "hosts": {
+      "MacBook": {
+        "platform": "macOS",
+        "autostartEnabled": false,
+        "kind": "macos-launchagent",
+        "path": "/Applications/Discord Canary.app",
+        "bundleId": "com.hnc.DiscordCanary",
+        "statusIcon": {
+          "kind": "json-file-key",
+          "jsonPath": "~/.config/discordcanary/settings.json",
+          "key": "systemTray",
+          "iconVisible": false,
+          "iconVisibleValue": true,
+          "iconHiddenValue": false
+        }
+      },
+      "NixOS": {
+        "platform": "NixOS",
+        "autostartEnabled": false,
+        "kind": "nixos-xdg-desktop",
+        "path": "/run/current-system/sw/bin/discord-canary",
+        "statusIcon": {
+          "kind": "json-file-key",
+          "jsonPath": "~/.config/discordcanary/settings.json",
+          "key": "systemTray",
+          "iconVisible": false,
+          "iconVisibleValue": true,
+          "iconHiddenValue": false
+        }
+      },
+      "Windows": {
+        "platform": "Windows",
+        "autostartEnabled": false,
+        "kind": "windows-run-key",
+        "path": "%LOCALAPPDATA%\\DiscordCanary\\DiscordCanary.exe",
+        "statusIcon": {
+          "kind": "json-file-key",
+          "jsonPath": "%APPDATA%\\discordcanary\\settings.json",
+          "key": "systemTray",
+          "iconVisible": false,
+          "iconVisibleValue": true,
+          "iconHiddenValue": false
+        }
+      }
+    }
+  }
+}

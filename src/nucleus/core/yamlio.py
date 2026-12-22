@@ -26,23 +26,24 @@ class _JSONSafeLoader(yaml.SafeLoader):
     class body rather than delegated to so the parent loader keeps its own.
     """
 
-    yaml_implicit_resolvers = {
-        character: [
-            (tag, pattern)
-            for tag, pattern in resolvers
-            if tag != "tag:yaml.org,2002:timestamp"
-        ]
-        for character, resolvers in yaml.SafeLoader.yaml_implicit_resolvers.items()
-    }
+
+_JSONSafeLoader.yaml_implicit_resolvers = {
+    character: [
+        (tag, pattern)
+        for tag, pattern in resolvers
+        if tag != "tag:yaml.org,2002:timestamp"
+    ]
+    for character, resolvers in yaml.SafeLoader.yaml_implicit_resolvers.items()
+}
 
 
 def loads(text: str) -> JSON:
     """Parse one YAML document into JSON-shaped data, ``None`` when the document is empty.
 
     A node outside the JSON vocabulary, such as a set or bytes, and a mapping key
-    that is not text both raise ``ValueError`` naming the path of the first one.
+    that is not text both raise ``TypeError`` naming the path of the first one.
     """
-    parsed: JSON = yaml.load(text, Loader=_JSONSafeLoader)
+    parsed = cast("JSON", yaml.load(text, Loader=_JSONSafeLoader))
     _require_json_shaped(parsed, "")
     return parsed
 
@@ -68,7 +69,7 @@ def write_atomic(path: Path, value: JSON) -> None:
 
 
 def _require_json_shaped(value: JSON, path: str) -> None:
-    """Raise ``ValueError`` naming the first node outside the JSON vocabulary."""
+    """Raise ``TypeError`` naming the first node outside the JSON vocabulary."""
     name = type(value).__name__
     if value is None or isinstance(value, (bool, int, float, str)):
         return
@@ -79,7 +80,7 @@ def _require_json_shaped(value: JSON, path: str) -> None:
         mapping = cast("Mapping[str, JSON]", value)
         for key, item in mapping.items():
             if not isinstance(key, str):
-                raise ValueError(
+                raise TypeError(
                     f"{_child(path, str(key))}: mapping key is not a string"
                 )
             _require_json_shaped(item, _child(path, key))
@@ -87,7 +88,7 @@ def _require_json_shaped(value: JSON, path: str) -> None:
         for index, item in enumerate(value):
             _require_json_shaped(item, _child(path, str(index)))
     else:
-        raise ValueError(f"{_child(path, name)}: not a JSON-shaped node")
+        raise TypeError(f"{_child(path, name)}: not a JSON-shaped node")
 
 
 def _child(path: str, segment: str) -> str:

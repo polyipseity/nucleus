@@ -17,11 +17,11 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from nucleus import Invocation
-from nucleus.core import output, process
+from nucleus.core import output, process, stream
 from nucleus.core.output import Level
 from nucleus_cloud import main as cloud_main
 from nucleus_svc import camilladsp_heartbeat as heartbeat
-from nucleus_svc import console, context
+from nucleus_svc import console, context, watchdog_cli
 
 """Public API of this module."""
 __all__ = (
@@ -74,9 +74,10 @@ def run(argv: Sequence[str]) -> int:
         "litellm-daemon": litellm_daemon,
         "rclone-mount": rclone_mount,
         "replica-sync": replica_sync,
+        "watchdog": watchdog_cli.main,
     }
     if not argv or argv[0] not in verbs:
-        console.error_line(f"usage: nucleus-svc daemon {{{'|'.join(verbs)}}}")
+        console.error_line(f"usage: nucleus svc daemon {{{'|'.join(verbs)}}}")
         return 2
     return verbs[argv[0]](argv[1:])
 
@@ -177,7 +178,10 @@ def litellm_daemon(argv: Sequence[str]) -> int:
     if ticks is None:
         return 1
     for spec in argv[2:]:
-        keyfile, separator, variable = spec.partition(":")
+        # WHY the last colon: a Windows keyfile path starts with a drive letter,
+        # so the first colon there names no variable; a variable name never
+        # carries one.
+        keyfile, separator, variable = spec.rpartition(":")
         if not separator or not variable:
             _error(_LITELLM, f"invalid KEYFILE:ENVVAR pair {spec!r}")
             return 2
@@ -306,7 +310,7 @@ def replica_sync(argv: Sequence[str]) -> int:
     replica, which is not what a per-replica unit means.
     """
     replica_id = os.environ.get("NUCLEUS_REPLICA_ID")
-    if not replica_id:
+    if not bool(replica_id):
         console.error_line("NUCLEUS_REPLICA_ID is required for a replica sync")
         return 2
     os.environ["NUCLEUS_REPO_ROOT"] = str(context.repository_root())
@@ -351,8 +355,8 @@ def _wait_for_keyfile(path: str, ticks: int) -> str | None:
 def _read_file(path: str) -> str | None:
     """Return the file's text without trailing newlines, or ``None``.
 
-    WHY the strip: bash's ``$(cat file)`` removes every trailing newline, and the
-    exported value must stay identical to what the shell exported.
+    WHY the strip: the exported value carries no trailing newline, so a file
+    ending in one exports the same text as a file without it.
     """
     try:
         return Path(path).read_text(encoding="utf-8").rstrip("\n")
@@ -502,9 +506,8 @@ def _clean_mount_point(mount_point: str) -> None:
 def _exec_with_log(argv: tuple[str, ...], log_file: Path) -> int:
     """Append ``argv``'s output to ``log_file``, then replace this process.
 
-    WHY the dup2: the shell opened the log with ``>>`` at exec time, so the
-    client inherits the file as stdout and stderr and the log stays the whole
-    failure surface.
+    WHY the dup2: the client inherits the opened log as stdout and stderr, so
+    the log stays the whole failure surface across exec.
     """
     descriptor = os.open(log_file, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o644)
     os.dup2(descriptor, 1)
@@ -536,7 +539,10 @@ def _stream(argv: tuple[str, ...], log_file: Path) -> int:
 
     WHY merged and live: this is the design's single failure surface per
     instance, and a manual run still shows rclone's output while the file keeps
-    it, the way ``Tee-Object`` did.
+    it.
+
+    Raises:
+        RuntimeError: When the child's output pipe could not be opened.
     """
     with log_file.open("a", encoding="utf-8", errors="replace") as log:
         handle = subprocess.Popen(
@@ -545,22 +551,26 @@ def _stream(argv: tuple[str, ...], log_file: Path) -> int:
             stderr=subprocess.STDOUT,
             text=True,
         )
-        assert handle.stdout is not None
+        if handle.stdout is None:
+            handle.terminate()
+            handle.wait()
+            raise RuntimeError(
+                f"{_RCLONE}: process output pipe could not be opened for '{argv[0]}'"
+            )
         for line in handle.stdout:
             log.write(line)
             log.flush()
-            sys.stdout.write(line)
-            sys.stdout.flush()
+            stream.forward_text(sys.stdout, line)
         return handle.wait()
 
 
 def _rclone_usage() -> None:
     """Write the two accepted forms to stderr."""
     sys.stderr.write(
-        "usage: nucleus-svc daemon rclone-mount "
+        "usage: nucleus svc daemon rclone-mount "
         "mount <instance> <log-file> <mount-point> <remote-spec> [rclone-flags...]\n"
     )
-    sys.stderr.write("usage: nucleus-svc daemon rclone-mount clean <mount-point>\n")
+    sys.stderr.write("usage: nucleus svc daemon rclone-mount clean <mount-point>\n")
 
 
 def _error(label: str, message: str) -> None:

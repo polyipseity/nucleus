@@ -1,12 +1,12 @@
 """``artifacts``: deploy a Nix-realised pinned artifact into the USER root.
 
-Two POSIX activation steps did this: ``provision-qmd-models.sh`` copied the
-GGUF files the lockfile's ``qmd`` section pins into ``<USER root>/models/qmd``,
-and ``provision-nltk-corpus.sh`` unpacked the cmudict archive under
-``NLTK_DATA/corpora``. Both files arrive as ``pkgs.fetchurl`` derivations, so Nix
-verified every SRI hash while the activation was built; these verbs only deploy
-the bytes and assert both ends are present. A missing or empty artifact is a
-hard error, never a warning and never a fallback to a runtime download.
+The ``deploy-models`` verb copies the GGUF files the lockfile's ``qmd`` section
+pins into ``<USER root>/models/qmd``, and the ``unpack-corpus`` verb unpacks the
+cmudict archive under ``NLTK_DATA/corpora``. Both files arrive as
+``pkgs.fetchurl`` derivations, so Nix verified every SRI hash while the
+activation was built; these verbs only deploy the bytes and assert both ends
+are present. A missing or empty artifact is a hard error, never a warning and
+never a fallback to a runtime download.
 
 Windows converges the same lockfile sections by fetching the URLs itself, in
 :mod:`nucleus_windows.artifacts`, because that host has no Nix activation to
@@ -33,7 +33,7 @@ from nucleus_utils.console import error
 """Public API of this module."""
 __all__ = ("run",)
 
-"""The mode ``install -m 644`` gave every deployed model file."""
+"""The mode every deployed model file is given."""
 _MODEL_MODE = 0o644
 
 """The corpus directory, below the NLTK data root, the archive unpacks into."""
@@ -58,8 +58,7 @@ def run(args: tuple[str, ...]) -> int:
 
     A bare invocation and ``-h``/``--help`` print the verb usage and exit 0, and
     an unknown verb is refused with status 1. A deploy that cannot finish reports
-    why through the F1 grammar and exits 1, which is what the script's ``die``
-    call did.
+    why through the F1 grammar and exits 1.
     """
     if not args or args[0] in ("-h", "--help"):
         sys.stdout.write(usage.ARTIFACTS)
@@ -206,7 +205,7 @@ def _is_present(path: Path) -> bool:
 
 
 def _digest(path: Path) -> str:
-    """Return the SHA-256 of ``path`` in hexadecimal, as ``sha256sum`` printed it.
+    """Return the SHA-256 of ``path`` in lowercase hexadecimal.
 
     Raises:
         ArtifactError: When the file cannot be read, because a digest of nothing

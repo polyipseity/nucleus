@@ -14,19 +14,19 @@ GitHub CLI runs noninteractive: `GH_PROMPT_DISABLED=1`, `GH_PAGER=cat`, prefer `
 
 ## Tool availability
 
-No skip-guards. A missing tool fails loudly: provisioning installs it, preflight verifies it and hard-fails. Banned: `command -v <tool> || return 0`, `Get-Command -ErrorAction SilentlyContinue` gating, `Test-Path` skip-guards. Allowed: picking between equivalent tools, `exit 1` in preflight, config-driven optional features. Scope: `scripts/`, `tests/`, `src/scripts/`, `src/platforms/Windows/modules/`.
+No skip-guards. A missing tool fails loudly: provisioning installs it, preflight verifies it and hard-fails. Banned: `command -v <tool> || return 0`, `Get-Command -ErrorAction SilentlyContinue` gating, `Test-Path` skip-guards. Allowed: picking between equivalent tools, `exit 1` in preflight, config-driven optional features. Scope: `scripts/`, `tests/`, `src/nucleus_utils/`, and `src/nucleus_windows/`.
 
 ## Check script structure
 
-Check steps are numbered in `src/nucleus_check/checks/__init__.py`, so opening a group means renumbering; test steps keep their `NN-` filename prefixes. A new tool goes into both preflight and provisioning. The step filenames and header docstrings are the source of truth: a step's platform, mode, and prerequisites are declared at its `register_step` call, and transcribing them into prose only produces a copy that drifts.
+Check steps are numbered in `src/nucleus_check/checks/__init__.py`, so opening a group means renumbering; test steps are registered by `register_step` under `src/nucleus_test/checks/` and selected by id. A new tool goes into both preflight and provisioning. The check table and each `register_step` call are the source of truth for the fields they declare, and transcribing them into prose only produces a copy that drifts.
 
-A step that resolves `<nixpkgs>` pins it with `nucleus_pin_nixpkgs <repo_root>` (`src/scripts/lib/step-runner.sh`) before the first nix invocation; the machine's `<nixpkgs>` is never used.
+A step that resolves `<nixpkgs>` pins it with `NUCLEUS_PINNED_NIXPKGS` prepared from `./src#flakeInputs` before the first nix invocation; the machine's `<nixpkgs>` is never used.
 
-Scoped mode keys off `_has_args`: POSIX steps read `ctx[HAS_ARGS]`/`ctx[REPO_ROOT]` plus the trailing file args, PowerShell steps read `$Context.HasArgs`/`$Context.RepoRoot`/`$Context.PositionalArgs`. A path-scopable step filters what it is given and treats an empty match set as nothing to check. A whole-repo-only step declares `mode full` at registration and the runner reports it `not applicable (mode: full)`. Wrap an empty PowerShell pipeline in `@(...)` before `.Count`, with a `# WHY:`.
+Scoped checks key off `context.has_args` and read the caller's paths from the `paths` parameter or the split `context.shell_paths`, `context.powershell_paths`, `context.packer_paths`, and `context.nix_paths` lists; whole-tree runs read `context.cached_nix_paths`, `context.cached_yaml_paths`, `context.cached_json_paths`, and `context.cached_shell_paths`. A path-scopable step filters what it is given and treats an empty match set as nothing to check. A whole-repo-only step declares `mode full` at registration and the runner reports it `not applicable (mode: full)`.
 
 ## Bash baseline guard
 
-Guarded `nucleus-*` entrypoints enforce their bash baseline through `src/scripts/lib/bash-guard.sh` instead of inline version checks. `scripts/check.sh`, `scripts/test.sh`, and `scripts/update.sh` require bash 5.1 for the step runner, while `scripts/bootstrap.sh` remains the 3.2-compatible exception. A preflight failure names the required version, the running bash, and copy-pastable remediation.
+Guarded POSIX scripts enforce their bash baseline through `src/nucleus_utils/shell/bash-guard.sh` instead of inline version checks. `scripts/bootstrap.sh` stays bash 3.2 compatible, and every other direct POSIX entry point declares its own floor. A preflight failure names the required version, the running bash, and copy-pastable remediation.
 
 ## Stack specifics
 

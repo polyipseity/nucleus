@@ -1,18 +1,17 @@
 """``logs``, ``log-paths`` and ``log-config``: where a service's output lands.
 
-This mirrors the ``do_logs``, ``do_log_paths``, ``do_log_config``, and log
-directory helpers in ``scripts/svc.sh``. The log roots come from the registry's
-``$logging`` block, and a prefix-match instance keeps its own per-instance
-directories.
+The log roots come from the registry's ``$logging`` block, and a prefix-match
+instance keeps its own per-instance directories.
 """
 
 import json
 import re
 import shutil
+import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
-from nucleus.core import jsonio, process
+from nucleus.core import jsonio, process, stream
 from nucleus_svc import console, context, entries
 from nucleus_svc import registry as registry_module
 
@@ -219,7 +218,9 @@ def _show_files(
         return False
     completed = process.run(("tail", "-n", lines, *files), check=False)
     text = completed.stdout if raw else sanitize(completed.stdout)
-    print(text, end="" if text.endswith("\n") or not text else "\n")
+    stream.forward_text(
+        sys.stdout, text if text.endswith("\n") or not text else f"{text}\n"
+    )
     return True
 
 
@@ -241,7 +242,9 @@ def _show_journald(unit: str, lines: str, raw: bool, since: str) -> bool:
     if not completed.ok:
         return False
     text = completed.stdout if raw else sanitize(completed.stdout)
-    print(text, end="" if text.endswith("\n") or not text else "\n")
+    stream.forward_text(
+        sys.stdout, text if text.endswith("\n") or not text else f"{text}\n"
+    )
     return True
 
 
@@ -341,7 +344,7 @@ def _unit(document: Mapping[str, jsonio.JSON], key: str, qualifier: str) -> str:
 
 
 def _effective(document: Mapping[str, jsonio.JSON], key: str) -> dict[str, jsonio.JSON]:
-    """Return the merged logging block, in the shell's field order."""
+    """Return the merged logging block, in a stable field order."""
     service = context.object_of(document.get(key)) or {}
     host = _host_logging(service) or {}
     logging = context.object_of(service.get("logging")) or {}
@@ -370,7 +373,7 @@ def _host_logging(
 
 
 def _first(*values: jsonio.JSON) -> jsonio.JSON:
-    """Return the first non-null value, as jq's ``//`` does."""
+    """Return the first non-null value."""
     for value in values:
         if value is not None:
             return value
@@ -392,7 +395,7 @@ def sanitize(text: str) -> str:
 
 
 def _scalar(value: jsonio.JSON) -> str:
-    """Return ``value`` as ``jq -r`` prints a scalar."""
+    """Return ``value`` as a scalar string, raising when it is not a scalar."""
     if value is True:
         return "true"
     if value is False:

@@ -4,8 +4,8 @@
  * Semantics are shared: `sent`/`queued` shortcuts return the newest prompt of
  * that kind, and `pick` lists every retained sent and queued prompt in reverse
  * chronological order behind a text filter. Queued prompts are read without
- * consumption. Copy prefers the shared harness-clipboard command with a
- * selectable-text fallback, repeat resubmits as a new user turn and confirms
+ * consumption. Copy prefers the shared `nucleus utils copy-to-clipboard`
+ * command with a selectable-text fallback, repeat resubmits as a new user turn and confirms
  * while streaming, and continue retries or continues the turn.
  */
 
@@ -72,8 +72,7 @@ async function loadPiHost(): Promise<PiHostModule> {
 import { spawn } from "node:child_process";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 
 export const EMPTY_SESSION_MESSAGE = "Nothing to repeat yet \u2014 this session has no user message.";
 export const NOTHING_TO_COPY_QUEUED_MESSAGE = "Nothing to copy yet \u2014 no queued prompt.";
@@ -819,13 +818,7 @@ export function clipboardCommands(platform: NodeJS.Platform): Array<{ command: s
 }
 
 function harnessClipboardCommands(): Array<{ command: string; args: string[] }> {
-	const here = dirname(fileURLToPath(import.meta.url));
-	const scriptDir = join(here, "..", "..", "..", "..", "..", "src", "scripts", "notify");
-	return [
-		{ command: "harness-clipboard", args: [] },
-		{ command: "bash", args: [join(scriptDir, "harness-clipboard.sh")] },
-		{ command: "pwsh", args: ["-NoProfile", "-File", join(scriptDir, "harness-clipboard.ps1")] },
-	];
+	return [{ command: "nucleus", args: ["utils", "copy-to-clipboard"] }];
 }
 
 export async function copyTextToClipboard(

@@ -52,7 +52,7 @@ def copy(text: str, *, environ: dict[str, str]) -> None:
     """Copy ``text``, raising ``ClipboardError`` when no backend can take it."""
     argv = backend(environ)
     try:
-        completed = subprocess.run(  # noqa: S603 # WHY: argv comes from the fixed backend table.
+        completed = subprocess.run(  # WHY: argv comes from the fixed backend table.
             argv,
             input=text,
             text=True,
@@ -77,6 +77,6 @@ def run(args: tuple[str, ...]) -> int:
     try:
         copy(text, environ=dict(os.environ))
     except ClipboardError as cause:
-        sys.stderr.write(f"harness-clipboard: error: {cause}\n")
+        sys.stderr.write(f"nucleus utils copy-to-clipboard: error: {cause}\n")
         return 1
     return 0

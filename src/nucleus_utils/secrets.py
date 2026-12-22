@@ -1,13 +1,12 @@
 """Materializing the current user's SOPS secret payloads during activation.
 
-``materialize-user-secrets.sh`` decrypted ``src/secrets/users/<username>.yml``
-through the shared identity chain, then routed each payload by key prefix: GPG
-material into the keyring, ``ssh_*`` keys below ``~/.ssh``, the Git identity
-through its include file, and the rclone passphrase below the USER root. This
-module keeps that routing, the write order, every mode, and the companion steps
-that own GPG import, Git identity, and SSH fingerprint adoption. Those three run
-in process, so a routed payload is never handed to a second program as a file
-argument.
+``materialize`` decrypts ``src/secrets/users/<username>.yml`` through the shared
+identity chain, then routes each payload by key prefix: GPG material into the
+keyring, ``ssh_*`` keys below ``~/.ssh``, the Git identity through its include
+file, and the rclone passphrase below the USER root. The verb keeps that routing,
+the write order, every mode, and the companion steps that own GPG import, Git
+identity, and SSH fingerprint adoption. Those three run in process, so a routed
+payload is never handed to a second program as a file argument.
 
 The activation-time verbs live here too: ``derive-host-age-key`` writes the
 machine age identity from the SSH host key, ``wait-for-sops`` gates a consumer
@@ -29,7 +28,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import fs, jsonio, process, sops
+from nucleus.core import fs, jsonio, process, sops, stream
 from nucleus.core.jsonio import JSON
 from nucleus_utils import secret_verify, usage
 from nucleus_utils.console import error, say, warn
@@ -37,7 +36,7 @@ from nucleus_utils.console import error, say, warn
 """Public API of this module."""
 __all__ = ("run",)
 
-"""The directories the shell created and restricted to the owner."""
+"""The directories the materialize verb creates and restricts to the owner."""
 _DIRECTORY_MODE = 0o700
 
 """The mode a managed SSH public key carries."""
@@ -88,11 +87,8 @@ _DERIVE_OPTIONS = ("--destination", "--owner", "--ssh-to-age")
 """The options ``configure-gpg-agent`` accepts, each taking one value."""
 _AGENT_OPTIONS = ("--pinentry",)
 
-"""The GPG home the shell resolved when ``GNUPGHOME`` was unset."""
+"""The environment variable naming the GPG home."""
 _GNUPG_HOME_ENV = "GNUPGHOME"
-
-"""The variable that relocates the USER data root."""
-_USER_ROOT_ENV = "NUCLEUS_USER_ROOT"
 
 """The options :func:`_parse` accepts, each taking one value."""
 _OPTIONS = (
@@ -234,8 +230,8 @@ def _materialize(request: _Request) -> int:
 def _payloads(document: Mapping[str, JSON], request: _Request, keyring: Path) -> None:
     """Route every payload to its managed path and run the companions that own it.
 
-    The keys are visited in sorted order, as the shell's ``jq 'keys[]'`` visited
-    them, so the GPG import order and the private-key manifest are unchanged.
+    The keys are visited in sorted order, so the GPG import order and the
+    private-key manifest are stable.
     """
     ssh_dir = Path.home() / ".ssh"
     config_dir = sops.default_user_root()
@@ -297,7 +293,7 @@ def _rclone_payload(value: str, secrets_dir: Path) -> None:
     """Write the rclone passphrase, replacing a read-only file from a prior run.
 
     WHY the removal: the 0400 mode would otherwise make opening the path for
-    writing fail with permission denied, exactly as the shell's redirect did.
+    writing fail with permission denied.
     """
     target = secrets_dir / "rclone-config-pass"
     target.unlink(missing_ok=True)
@@ -306,11 +302,11 @@ def _rclone_payload(value: str, secrets_dir: Path) -> None:
 
 def _jit_only(key: str) -> bool:
     """Return whether ``key`` feeds a runtime consumer instead of a file."""
-    return key == "sops" or key.startswith("jellyfin_") or key.startswith("vm_guest_")
+    return key == "sops" or key.startswith(("jellyfin_", "vm_guest_"))
 
 
 def _raw(value: JSON) -> str:
-    """Render ``value`` as ``jq -r`` rendered it: raw text for a string."""
+    """Render ``value`` as text: raw text for a string, JSON otherwise."""
     if isinstance(value, str):
         return value
     return json.dumps(value, ensure_ascii=False, indent=2)
@@ -413,7 +409,7 @@ def _gpg_fingerprint(gpg: str, path: Path) -> str | None:
         ),
         check=False,
     )
-    sys.stderr.write(completed.stderr)
+    stream.forward_text(sys.stderr, completed.stderr)
     for line in completed.stdout.splitlines():
         fields = line.split(":")
         if fields[0] == "fpr":
@@ -476,8 +472,8 @@ def _configure_git_identity(payload: str, git: str) -> None:
 def _identity_values(payload: str) -> tuple[tuple[str, str], ...]:
     """Return the name, email, and signing key the payload names, in git's order.
 
-    Each key takes its first ``key=`` line, matching one ``grep -m1`` per key.
-    A missing key is a hard failure rather than an empty git setting.
+    Each key takes its first ``key=`` line. A missing key is a hard failure
+    rather than an empty git setting.
     """
     found: dict[str, str] = {}
     for line in payload.splitlines():
@@ -546,8 +542,8 @@ def _ssh_fingerprint(public_key: Path, ssh_keygen: str) -> str | None:
 
 def _forward(completed: process.Completed) -> None:
     """Write a child's captured streams through, keeping them separate."""
-    sys.stdout.write(completed.stdout)
-    sys.stderr.write(completed.stderr)
+    stream.forward_text(sys.stdout, completed.stdout)
+    stream.forward_text(sys.stderr, completed.stderr)
 
 
 def _derive_host_age_key(args: Sequence[str]) -> int:
@@ -572,9 +568,9 @@ def _derive_identity(ssh_to_age: str, owner_spec: str, destination: Path) -> Non
     and writes an age public key, which is the wrong value for an identity file.
     Activation runs as root, so it reads the 0600 root-owned host key directly.
 
-    The owner spec is validated before anything is written. The shell wrote the
-    key first and then rejected a bad spec, which left secret material at the
-    umask; here the file is created at its final mode and then chowned.
+    The owner spec is validated before anything is written; the file is created
+    at its final mode and then chowned, so a bad spec cannot leave secret material
+    at the umask.
     """
     if not _HOST_KEY.is_file():
         warn(

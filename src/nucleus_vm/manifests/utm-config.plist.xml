@@ -1,0 +1,142 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Backend</key>
+    <string>QEMU</string>
+    <key>ConfigurationVersion</key>
+    <integer>4</integer>
+    <key>Drive</key>
+    <array>
+        <dict>
+            <key>Identifier</key>
+            <string>__VM_ID__-disk-main</string>
+            <key>ImageName</key>
+            <string>__VM_MAIN_DRIVE_IMAGE__</string>
+            <key>ImageType</key>
+            <string>Disk</string>
+            <key>Interface</key>
+            <string>VirtIO</string>
+            <key>InterfaceVersion</key>
+            <integer>1</integer>
+            <key>ReadOnly</key>
+            __VM_MAIN_DRIVE_READONLY__
+        </dict>
+        __VM_ANDROID_DRIVES__
+    </array>
+    <key>Display</key>
+    <array>
+        <dict>
+            <key>DownscalingFilter</key>
+            <string>Linear</string>
+            <key>Hardware</key>
+            <string>__VM_DISPLAY_CARD__</string>
+            <key>NativeResolution</key>
+            <false/>
+            <key>UpscalingFilter</key>
+            <string>Nearest</string>
+            <key>DynamicResolution</key>
+            <false/>
+        </dict>
+    </array>
+    <key>Sound</key>
+    __VM_SOUND__
+    <key>Information</key>
+    <dict>
+        <key>IconCustom</key>
+        <false/>
+        <key>Name</key>
+        <string>__VM_DISPLAY__</string>
+        <key>UUID</key>
+        <string>__VM_UUID__</string>
+    </dict>
+    <key>Network</key>
+    <array>
+        <dict>
+            <key>Hardware</key>
+            <string>virtio-net-pci</string>
+            <key>IsolateFromHost</key>
+            <false/>
+            <key>MacAddress</key>
+            <string>__VM_MAC_ADDRESS__</string>
+            <!-- Mode must be "Emulated" (QEMU user/slirp networking): UTM's
+                 QEMU backend only emits hostfwd= for emulated VLANs, and
+                 silently ignores the PortForward array for vmnet-shared
+                 (Mode=Shared), which is why manifest port forwards (host
+                 ports 22000-22099) were unreachable despite the PortForward
+                 entries. -->
+            <key>Mode</key>
+            <string>Emulated</string>
+            <key>PortForward</key>
+            <array>
+                __VM_PORT_FORWARDS__
+            </array>
+        </dict>
+    </array>
+    <key>Serial</key>
+    <array/>
+    <key>Sharing</key>
+    <dict>
+        <key>ClipboardSharing</key>
+        <true/>
+        <key>DirectoryShareMode</key>
+        __VM_DIR_SHARE_MODE__
+        <key>DirectoryShareReadOnly</key>
+        <false/>
+    </dict>
+    <key>QEMU</key>
+    <dict>
+        <key>AdditionalArguments</key>
+        <array/>
+        <!-- QEMU GA was removed: UTM's app sandbox denies QEMU from binding unix
+             sockets in /tmp (EPERM on boot), and UTM's own bundles omit it. On
+             macOS, guests are reached over SSH through the manifest portForwards instead. -->
+        <key>BalloonDevice</key>
+        <false/>
+        <key>DebugLog</key>
+        <false/>
+        <key>Hypervisor</key>
+        __VM_HYPERVISOR__
+        <key>PS2Controller</key>
+        <false/>
+        <key>RNGDevice</key>
+        <true/>
+        <key>RTCLocalTime</key>
+        <false/>
+        <key>TPMDevice</key>
+        <false/>
+        <key>UEFIBoot</key>
+        __VM_UEFI_BOOT__
+    </dict>
+    <key>Input</key>
+    <dict>
+        <key>MaximumUsbShare</key>
+        <integer>3</integer>
+        <key>UsbBusSupport</key>
+        <string>3.0</string>
+        <key>UsbSharing</key>
+        <false/>
+    </dict>
+    <key>System</key>
+    <dict>
+        <key>Architecture</key>
+        <string>__VM_ARCH__</string>
+        <key>CPU</key>
+        <string>default</string>
+        <key>CPUCount</key>
+        <integer>__VM_CPUS__</integer>
+        <key>CPUFlagsAdd</key>
+        <array/>
+        <key>CPUFlagsRemove</key>
+        <array/>
+        <key>ForceMulticore</key>
+        <false/>
+        <key>JITCacheSize</key>
+        <integer>0</integer>
+        <key>MemorySize</key>
+        <integer>__VM_RAM_BYTES__</integer>
+        <key>Target</key>
+        <string>__VM_MACHINE__</string>
+    </dict>
+</dict>
+</plist>

@@ -19,6 +19,8 @@ from nucleus_check.checks import (
     lockfile_validation,
     nix_flake_eval,
     powershell_lint,
+    python_lint,
+    python_type_check,
     repo_policy_data,
     repo_policy_grep,
     repo_policy_pattern,
@@ -30,43 +32,45 @@ from nucleus_check.registration import REGISTRY, StepFn, registered
 """Public API of this module: the populated registry, read by the runner."""
 __all__ = ("registered",)
 
-"""The steps this package implements: number, display name, mode, body, prerequisite."""
-_STEPS: tuple[tuple[int, str, Mode, StepFn, str], ...] = (
-    (1, "Code formatting and linting", Mode.ANY, code_formatting.run, "none"),
-    (2, "PowerShell syntax", Mode.ANY, powershell_lint.run, "none"),
+"""The steps this package implements: number, display name, mode, body, prerequisite tokens."""
+_STEPS: tuple[tuple[int, str, Mode, StepFn, tuple[str, ...]], ...] = (
+    (1, "Code formatting and linting", Mode.ANY, code_formatting.run, ()),
+    (2, "PowerShell syntax", Mode.ANY, powershell_lint.run, ()),
     (
         3,
         "Nix flake evaluation and managed config keys",
         Mode.ANY,
         nix_flake_eval.run,
-        "nix",
+        ("nix",),
     ),
-    (5, "Lockfile validation", Mode.ANY, lockfile_validation.run, "none"),
-    (7, "Schema validation (JSON/YAML)", Mode.ANY, schema_validation.run, "none"),
-    (8, "Service registry validation", Mode.FULL, service_registry.run, "none"),
+    (4, "Python lint (ruff)", Mode.ANY, python_lint.run, ()),
+    (5, "Lockfile validation", Mode.ANY, lockfile_validation.run, ()),
+    (6, "Python type check (ty)", Mode.ANY, python_type_check.run, ()),
+    (7, "Schema validation (JSON/YAML)", Mode.ANY, schema_validation.run, ()),
+    (8, "Service registry validation", Mode.FULL, service_registry.run, ()),
     (
         10,
         "Completions freshness (generated files match)",
         Mode.FULL,
         completions_fresh.run,
-        "none",
+        (),
     ),
-    (11, "Repository policy (grep-heavy)", Mode.ANY, repo_policy_grep.run, "none"),
+    (11, "Repository policy (grep-heavy)", Mode.ANY, repo_policy_grep.run, ()),
     (
         12,
         "Repository policy (pattern-based)",
         Mode.ANY,
         repo_policy_pattern.run,
-        "none",
+        (),
     ),
     (
         13,
         "Repository policy (data-driven)",
         Mode.ANY,
         repo_policy_data.run,
-        "none",
+        (),
     ),
-    (15, "App auto-start registry validation", Mode.FULL, app_registry.run, "none"),
+    (15, "App auto-start registry validation", Mode.FULL, app_registry.run, ()),
 )
 
 

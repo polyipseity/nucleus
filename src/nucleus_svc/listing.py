@@ -1,9 +1,8 @@
 """The read-only tables ``list``, ``status`` and ``verify`` print.
 
-The columns, widths, JSON shapes and exit codes mirror ``do_list``,
-``do_status`` and ``do_verify`` in ``scripts/svc.sh``. ``status --json`` reuses
-the list renderer, so the JSON shape lives in one place, exactly as the shell
-made ``do_status`` call ``do_list``.
+The columns, widths, JSON shapes and exit codes for ``list``, ``status`` and
+``verify`` live here. ``status --json`` reuses the list renderer, so the JSON
+shape lives in one place.
 """
 
 import json
@@ -33,7 +32,7 @@ __all__ = (
 """The dashes under the list header, wide enough for the seven fixed columns."""
 _RULE_WIDTH = 102
 
-"""The placeholder rows, in the shell's key order."""
+"""The placeholder rows, with keys in the order they serialize."""
 _PLACEHOLDERS: Mapping[str, tuple[tuple[str, jsonio.JSON], ...]] = {
     "pseudo": (
         ("status", "n/a"),
@@ -189,7 +188,7 @@ def render_verify(
             any_inactive = True
             changed += 1
             console.warn(
-                f"{row.instance} — configured but not loaded (run 'nucleus-apply', "
+                f"{row.instance} — configured but not loaded (run 'nucleus apply', "
                 "or start it with the service manager)"
             )
             continue
@@ -209,7 +208,7 @@ def render_verify(
             changed += 1
             console.warn(
                 f"{row.instance} — inactive ({supervisor.diagnostic(row.entry)}); "
-                f"check 'nucleus-svc logs {row.instance}'"
+                f"check 'nucleus svc logs {row.instance}'"
             )
         else:
             unchanged += 1
@@ -227,7 +226,7 @@ def _render_json(
     elevated: bool,
     sudo_available: bool,
 ) -> int:
-    """Print the one-line ``{version, services}`` document the shell emitted."""
+    """Print the one-line ``{version, services}`` document."""
     has_error = False
     services: dict[str, jsonio.JSON] = {}
     for row in rows:
@@ -251,10 +250,10 @@ def _render_json(
 def _include(row: registry_module.Row, domain_filter: str) -> bool:
     """Return whether the domain filter shows ``row``."""
     domain = _text(row.entry, "scope", "system")
-    if domain_filter == "user" and domain != "user":
-        return False
-    if domain_filter == "system" and domain != "system":
-        return False
+    if domain_filter == "user":
+        return domain == "user"
+    if domain_filter == "system":
+        return domain == "system"
     return True
 
 
@@ -321,7 +320,7 @@ def _pid_cell(status: Mapping[str, jsonio.JSON]) -> str:
 def _print_blocked_note(status: Mapping[str, jsonio.JSON]) -> None:
     """Print the blocked class and remedy under its row, where the columns do not fit."""
     blocked = status.get("blocked")
-    if not blocked:
+    if not bool(blocked):
         return
     remedy = status.get("blockedRemedy")
     print(f"{'':<20} blocked ({blocked}): {'' if remedy is None else remedy}")

@@ -1,10 +1,8 @@
 """The Windows apply: the ordered convergence one elevated session runs.
 
-The PowerShell apply owned this order and started a fresh interpreter for every
-step. The sequence and each step's arguments are the same here; the difference
-is that one interpreter runs the whole apply, so a step's session mutation
-reaches the steps after it without a second process, and about thirty fewer
-interpreters start per run.
+One interpreter runs the whole apply, so a step's session mutation reaches the
+steps after it without starting a second process. The order below is the
+convergence sequence, and each step's arguments are fixed by that order.
 
 The privilege contract is the entry's, in :mod:`nucleus_windows.entry`. Every
 step reaches the module that owns it through
@@ -27,9 +25,9 @@ from nucleus.core import jsonio, output, process
 from nucleus.core.jsonio import JSON
 from nucleus.core.output import Level
 from nucleus_apply import history
+from nucleus_svc import log_management
 from nucleus_windows import (
     executable,
-    log_management,
     managed_paths,
     managed_services,
     service_entries,
@@ -102,10 +100,12 @@ _PREK_PACKAGE = "j178.Prek_*"
 _LOCKFILE = Path("src") / "lockfiles" / "lockfile.json"
 
 """The service registry, which declares the camilladsp port and the log roots."""
-_SERVICES_JSON = Path("src") / "modules" / "services.json"
+_SERVICES_JSON = Path("src") / "nucleus_svc" / "services.json"
 
 """The declared WinGet package set that the packages DSC file narrows to."""
-_WINGET_PACKAGES = Path("system") / "winget-packages.json"
+_WINGET_PACKAGES = (
+    Path("src") / "nucleus_windows" / "host" / "system" / "winget-packages.json"
+)
 
 """The SOPS configuration the host-age-key registration rewrites."""
 _SOPS_YAML = ".sops.yaml"
@@ -347,7 +347,7 @@ def _preflight(
                 f"user '{name}' not found in registry. Registered users: "
                 f"{', '.join(sorted(known))}"
             )
-    if not document.get("primaryUser"):
+    if not bool(document.get("primaryUser")):
         raise _ApplyError("no primary user marked (isPrimary=true) in user registry")
     session = getpass.getuser()
     wanted = options.users or (session,)
@@ -505,6 +505,7 @@ def _wallpapers(paths: _Paths, users: tuple[_User, ...]) -> str:
     except (
         wallpapers.WallpaperError,
         secrets_decrypt.DecryptError,
+        TypeError,
         ValueError,
     ) as error:
         raise _ApplyError(str(error)) from error
@@ -523,14 +524,14 @@ def _plaintext(paths: _Paths, blob: Path) -> bytes:
     )
     rendered = document.get("data")
     if not isinstance(rendered, str):
-        raise ValueError(f"decrypted {blob} carries no data")
+        raise TypeError(f"decrypted {blob} carries no data")
     return rendered.encode("latin-1")
 
 
 def _dsc(
     paths: _Paths, config_files: tuple[str, ...], wallpaper: str
 ) -> tuple[str, ...]:
-    """Pin the DSC files from the lockfile, then apply them through WinGet.
+    """Pin the DSC files from the lockfile, then apply them through DSC v3.
 
     Returns the services whose enable gates the pinning pass cleared, which the
     repair after the services converge restores.
@@ -560,7 +561,7 @@ def _dsc(
 
 
 def _locked_documents(paths: _Paths) -> None:
-    """Write every lockfile-pinned copy of a DSC file WinGet will apply."""
+    """Write every lockfile-pinned copy of a DSC file the engine will apply."""
     lockfile = str(paths.repo_root / _LOCKFILE)
     for name in _LOCKED_CONFIG_FILES:
         target = _locked_path(paths, name)
@@ -611,9 +612,9 @@ def _pinned_name(config_file: str) -> str:
 def _enabled_packages(paths: _Paths) -> tuple[str, ...]:
     """Return the WinGet package ids the declared set enables.
 
-    An absent or unreadable declaration keeps every package, which is the
-    degradation the PowerShell apply reported and continued from: a conversion
-    without the declaration still converges, it just does not narrow.
+    An absent or unreadable declaration keeps every package, reporting a warning
+    and continuing: a conversion without the declaration still converges, it
+    just does not narrow.
     """
     declaration = paths.repo_root / _WINGET_PACKAGES
     if not declaration.is_file():
@@ -936,7 +937,7 @@ def _steamcmd(paths: _Paths, user_state: bool, users: tuple[_User, ...]) -> None
 def _dev_repos_enabled(users: tuple[_User, ...], session: str) -> bool:
     """Return whether the session user declares the clone step enabled."""
     record = next((user for user in users if user.name == session), None)
-    if record is None or not record.dev_repos.get("repositories"):
+    if record is None or not bool(record.dev_repos.get("repositories")):
         return False
     return bool(record.dev_repos.get("enable"))
 
@@ -1048,7 +1049,7 @@ def _services(
     # WHY terminal-activations (last resort): this stage runs in the user's
     # terminal context (outside the Nix rebuild) for macOS TCC-sensitive
     # commands. The Windows manifest is absent by default, but the mechanism is
-    # shared cross-platform. See src/modules/terminal-activations.nix.
+    # shared cross-platform. See src/nucleus_utils/terminal-activations.nix.
     _service("agent-host-shell", "--program-data", _environment("PROGRAMDATA"))
 
 
@@ -1119,7 +1120,7 @@ def _paths(root: Path, document: Mapping[str, JSON]) -> _Paths:
     """Resolve every location, executable, and identity key the steps need."""
     return _Paths(
         repo_root=root,
-        config_dir=root / "src" / "hosts" / _HOST,
+        config_dir=root / "src" / "nucleus_windows" / "host",
         secrets_dir=root / "src" / "secrets",
         machine_ssh_key=_program_data() / "ssh" / "ssh_host_ed25519_key",
         primary_ssh_key=_primary_ssh_key(document),
@@ -1203,12 +1204,12 @@ def _ssh_keygen_candidates() -> tuple[str, ...]:
         Path(_environment("ProgramFiles")) / "Git" / "usr" / "bin" / "ssh-keygen.exe",
         shutil.which("ssh-keygen.exe"),
     )
-    return tuple(str(location) for location in locations if location)
+    return tuple(str(location) for location in locations if bool(location))
 
 
 def _existing(*candidates: str | None) -> tuple[str, ...]:
     """Return the candidates that resolved to a non-empty path."""
-    return tuple(candidate for candidate in candidates if candidate)
+    return tuple(candidate for candidate in candidates if bool(candidate))
 
 
 def _gpg_candidates() -> tuple[str, ...]:
@@ -1223,7 +1224,7 @@ def _gpg_candidates() -> tuple[str, ...]:
         _under(("ProgramFiles(x86)",), "GnuPG", "bin", "gpg.exe"),
         shutil.which("gpg.exe"),
     )
-    return tuple(str(location) for location in locations if location)
+    return tuple(str(location) for location in locations if bool(location))
 
 
 def _under(variables: tuple[str, ...], *parts: str) -> Path | None:
@@ -1244,7 +1245,7 @@ def _prek() -> str:
         shutil.which("prek.exe"),
         shutil.which("prek"),
     ):
-        if candidate:
+        if bool(candidate):
             return candidate
     return ""
 

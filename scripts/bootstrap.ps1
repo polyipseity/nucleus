@@ -1,6 +1,12 @@
 #!/usr/bin/env pwsh
 # Hands nucleus bootstrap to Python. Kept because the machine this runs on has
 # no Nix and may have no packaged nucleus command yet.
+
+# WHY: bootstrap.sh refuses a bash below its floor before installing anything,
+# so this PowerShell entry point checks the shell floor the same way.
+. (Join-Path $PSScriptRoot '..\src\nucleus_utils\shell\pwsh-guard.ps1')
+Assert-NucleusPowerShell -Minimum '7.0'
+
 $ErrorActionPreference = "Stop"
 
 $root = Split-Path -Parent $PSScriptRoot

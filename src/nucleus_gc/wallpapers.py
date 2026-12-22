@@ -32,11 +32,10 @@ def stale(root: Path) -> None:
         if candidate.name.startswith(".") or candidate.suffix == ".xml":
             continue
         if candidate.is_symlink():
-            if not _resolves(root, user, _DECRYPTED, candidate.name):
-                if not deletion.remove(candidate):
-                    console.warn(
-                        f"failed to remove stale wallpaper symlink '{candidate}'"
-                    )
+            if not _resolves(root, user, _DECRYPTED, candidate.name) and not (
+                deletion.remove(candidate)
+            ):
+                console.warn(f"failed to remove stale wallpaper symlink '{candidate}'")
             continue
         if not candidate.is_file():
             continue
@@ -49,8 +48,8 @@ def stale(root: Path) -> None:
 def _resolves(root: Path, user: str, directory: str, name: str) -> bool:
     """Return whether the user overlay or the default overlay names ``name``.
 
-    WHY the resolution is silent: the shell redirected the shared resolver's own
-    warning to ``/dev/null`` because a missing source is the expected case here.
+    WHY the resolution is silent: a missing source is the expected case here, so
+    no warning is reported.
     """
     for owner in (user, "default"):
         base = root / "src" / "users" / owner / _CONFIG / directory

@@ -1,18 +1,15 @@
 """Resolving per-user overlay config sources on every host.
 
-The Windows ``Resolve-*`` and ``Get-*`` helpers and the POSIX shell resolver
-``src/scripts/lib/resolve-user-config.sh`` both answered which file in
-``src/users/`` a config deploys from; this module is that answer for both hosts,
-so the deployment helpers stay about deployment. The shell resolver passed a
-live checkout root because a Nix store snapshot would deploy links into a
-read-only tree; a caller here passes the same validated root.
+This module answers which file in ``src/users/`` a config deploys from for both
+hosts, so the deployment helpers stay about deployment. Every function that
+resolves an overlay path takes a live checkout root because a Nix store snapshot
+would deploy links into a read-only tree.
 
-Two contracts from that module's header hold here. Deployment priority is the
-order of ``.agents/instructions/app-config-policy.instructions.md``, and a
-resolver only names the source that the highest-priority method deploys.
-Deduplication of entry names is case-insensitive, the weakest constraint that
-works on NTFS, POSIX, and Nix, so two entries differing only in case are one
-entry.
+Two contracts hold here. Deployment priority is the order of
+``.agents/instructions/app-config-policy.instructions.md``, and a resolver only
+names the source that the highest-priority method deploys. Deduplication of
+entry names is case-insensitive, the weakest constraint that works on NTFS,
+POSIX, and Nix, so two entries differing only in case are one entry.
 """
 
 import re
@@ -98,7 +95,9 @@ def resolve_user_config_file(
     """
     per_user_root = repo_root / _USERS / user / config_name
     default_root = repo_root / _USERS / _DEFAULT_USER / config_name
-    segments = [segment for segment in re.split(r"[/\\]", relative_path) if segment]
+    segments = [
+        segment for segment in relative_path.replace("\\", "/").split("/") if segment
+    ]
     first_segment = segments[0] if segments else relative_path
     rest_path = "/".join(segments[1:])
     per_user_entry = per_user_root / first_segment

@@ -5,8 +5,8 @@
 ``wifi_mac_randomization`` sets one registry value per adapter, and
 ``power_policy`` converges the active scheme and Wake-on-LAN.
 
-Each keeps its original's tolerance: a missing binary warns, a lock timeout is a
-warning rather than a rollback, and a disabled feature reverses what it applied.
+Each is tolerant: a missing binary warns, a lock timeout is a warning rather than
+a rollback, and a disabled feature reverses what it applied.
 """
 
 import re
@@ -38,7 +38,7 @@ _SSHD_KEYS = (
     "PasswordAuthentication",
 )
 
-"""The managed sshd_config lines, in the order the original appends them."""
+"""The managed sshd_config lines, in the order they are appended."""
 _SSHD_MANAGED = (
     "AuthorizedKeysFile .ssh/authorized_keys .ssh/ssh_personal_%u.pub",
     "KbdInteractiveAuthentication no",
@@ -75,7 +75,7 @@ def trust_caddy_local_ca(repo_root: Path, *, enabled: bool, attempts: int = 20) 
             Level.WARNING,
         )
         return False
-    address = _admin_address(repo_root / "src" / "modules" / "services.json")
+    address = _admin_address(repo_root / "src" / "nucleus_svc" / "services.json")
     for attempt in range(1, attempts + 1):
         if process.run((binary, "trust", "--address", address), check=False).ok:
             _emit("local CA trusted successfully.")
@@ -92,8 +92,8 @@ def trust_caddy_local_ca(repo_root: Path, *, enabled: bool, attempts: int = 20) 
 def managed_sshd_keys(lines: Sequence[str], *, enabled: bool) -> tuple[str, ...]:
     """Return ``lines`` without the managed keys, plus them when enabled.
 
-    A commented ``# AuthorizedKeysFile`` is managed too, because the original's
-    pattern admits one, so a user's leftover comment does not survive an apply.
+    A commented ``# AuthorizedKeysFile`` is managed too, so a user's leftover
+    comment does not survive an apply.
     """
     kept = tuple(line for line in lines if not _manages(line))
     return kept + (_SSHD_MANAGED if enabled else ())
@@ -160,14 +160,14 @@ def wifi_mac_randomization(*, enabled: bool) -> tuple[str, ...]:
             continue
         parameters = f"{path}\\Parameters"
         _registry_make(parameters)
-        if _registry_value(parameters, _RANDOMIZATION) != target:
-            if not _registry_set(parameters, _RANDOMIZATION, target):
-                _emit(
-                    f"failed to set RandomizationEnabled on interface {guid} "
-                    f"({labelled})",
-                    Level.WARNING,
-                )
-                continue
+        if _registry_value(parameters, _RANDOMIZATION) != target and not _registry_set(
+            parameters, _RANDOMIZATION, target
+        ):
+            _emit(
+                f"failed to set RandomizationEnabled on interface {guid} ({labelled})",
+                Level.WARNING,
+            )
+            continue
         _emit(f"randomization on '{labelled}' ({guid}) {action}d.")
         touched.append(labelled)
     if not touched:
@@ -219,7 +219,7 @@ def _admin_address(services_json: Path) -> str:
 def _object(value: JSON) -> Mapping[str, JSON]:
     """Return ``value`` as an object, or an empty one when it is not."""
     if not isinstance(value, dict):
-        return {}
+        return dict[str, JSON]()
     # WHY: narrowing a ``Mapping`` drops its key and value arguments, which
     # ``JSON`` itself declares.
     return cast("Mapping[str, JSON]", value)
@@ -334,7 +334,7 @@ def _scheme_of(stdout: str) -> str:
         raise RuntimeError(
             f"Failed to parse active power scheme GUID from output: {stdout.strip()}"
         )
-    return match.group(1)
+    return cast("str", match.group(1))
 
 
 def _is_wireless(name: str | int | None, description: str | int | None) -> bool:

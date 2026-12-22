@@ -10,7 +10,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import jsonio, process
+from nucleus.core import jsonio, process, services
 from nucleus.core.command import command_argv
 from nucleus_apply import console
 from nucleus_apply.console import ApplyError
@@ -76,10 +76,10 @@ def repair(root: Path, host: str, targets: Sequence[str]) -> None:
 
 def _registry(root: Path) -> Mapping[str, jsonio.JSON]:
     """Return the parsed service registry."""
-    document = _object(jsonio.read(root / "src" / "modules" / "services.json"))
-    if document is None:
-        raise ApplyError("the service registry is not a JSON object")
-    return document
+    try:
+        return services.read_registry(services.registry_path(root))
+    except services.ServicesError as error:
+        raise ApplyError(str(error)) from error
 
 
 def _entry(

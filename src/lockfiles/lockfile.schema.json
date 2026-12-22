@@ -453,7 +453,7 @@
         "minLength": 1,
         "type": "string"
       },
-      "description": "WinGet package identifiers and versions. Package ID \u2192 version string. Lockfile is the sole version authority \u2014 only `nucleus-update lockfile` may change WinGet versions.",
+      "description": "WinGet package identifiers and versions. Package ID \u2192 version string. Lockfile is the sole version authority \u2014 only `nucleus update lockfile` may change WinGet versions.",
       "type": "object"
     },
     "nix-index-database": {

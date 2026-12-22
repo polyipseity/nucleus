@@ -90,7 +90,10 @@ def _generate_if_stale(binary: Path, target: Path, generation: Generation) -> bo
         return True
     say(f"generating {completion.name}")
     completed = subprocess.run(
-        [str(binary), *generation.arguments], capture_output=True, text=True
+        [str(binary), *generation.arguments],
+        capture_output=True,
+        text=True,
+        check=False,
     )
     if completed.returncode != 0:
         warn(f"generating {completion.name}: failed, skipping ({_failure(completed)})")

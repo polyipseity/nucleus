@@ -1,21 +1,17 @@
 """Step 03: the flake evaluates, its generated artifacts match, and config keys are known.
 
-The shell step did four things: evaluate the flake and its dev shell, compare
-two committed generated artifacts with their derivations, prove the Nix layer
+The step does four things: evaluate the flake and its dev shell, compare two
+committed generated artifacts with their derivations, prove the Nix layer
 evaluates without forwarded environment variables, and judge the managed
 ``nix.conf`` keys against the nix that consumes them. The artifact result is
-still shared with step 10 through ``nucleus-apps-manifest.result``; the Python
-runner starts one step at a time, so the shell's lock beside it is gone.
+shared with step 10 through ``nucleus-apps-manifest.result``.
 
 Every ``nix`` call goes through :func:`nucleus.core.process.run` in its own
 process group with the run's deadline, because a stalled evaluator otherwise
-outlives the step that started it. The two reasons the shell recorded for that
-shape remain true: the calls write a shared evaluation cache, and a failure has
-to name the target it failed on.
+outlives the step that started it. The calls write a shared evaluation cache,
+and a failure must name the target it failed on.
 """
 
-import os
-import platform
 import re
 import sys
 import time
@@ -23,7 +19,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import fs, jsonio, process
+from nucleus.core import fs, jsonio, platform_, process, stream
 from nucleus.core.jsonio import JSON
 from nucleus.core.process import Completed
 from nucleus_check import report
@@ -33,19 +29,19 @@ from nucleus_check.registration import StepContext
 __all__ = ("run",)
 
 """The committed command manifest checked against its derivation."""
-_MANIFEST = Path("src/modules/completions/nucleus-apps.json")
+_MANIFEST = Path("src/nucleus_check/completions/nucleus-apps.json")
 
 """The committed Windows allow-list checked against its derivation."""
-_WINGET = Path("src/hosts/Windows/system/winget-packages.json")
+_WINGET = Path("src/nucleus_windows/host/system/winget-packages.json")
 
 """The block-shared artifact result step 03 writes and step 10 reads."""
 _MANIFEST_RESULT = "nucleus-apps-manifest.result"
 
 """The host-to-platform registry the config-key guard reads."""
-_HOST_REGISTRY = Path("src/modules/host-platform-registry.json")
+_HOST_REGISTRY = Path("src/nucleus/config/host-platform-registry.json")
 
 """The directory holding one managed config per host that deploys it."""
-_CONFIG_DIR = Path("src/modules/configs/nix")
+_CONFIG_DIR = Path("src/nucleus/config/nix")
 
 """The setting whose presence tells the Determinate flavor from upstream Nix."""
 _PROBE_SETTING = "lazy-trees"
@@ -53,7 +49,7 @@ _PROBE_SETTING = "lazy-trees"
 """The setting the managed config is parsed through."""
 _PARSE_SETTING = "max-jobs"
 
-"""The upstream defect the shell retried once with the eval cache disabled."""
+"""The upstream defect that triggers the one eval-cache retry."""
 _EVAL_CACHE_SIGNATURE = "don't know how to recreate store derivation"
 
 """The two host toplevels a hermetic evaluation must reach."""
@@ -96,10 +92,10 @@ class _Session:
 def run(context: StepContext, paths: tuple[str, ...]) -> int:
     """Run every phase, returning 1 when any of them failed.
 
-    ``paths`` is unused: the step reads the runner's split ``nix_paths`` list,
-    exactly as the shell step read ``ctx[NIX_FILES]``. A scoped run with no
-    ``.nix`` path evaluates nothing and says so; the config-key phase runs in
-    every mode because it reads a file rather than the flake.
+    ``paths`` is unused: the step reads the runner's split ``nix_paths`` list. A
+    scoped run with no ``.nix`` path evaluates nothing and says so; the
+    config-key phase runs in every mode because it reads a file rather than the
+    flake.
     """
     session = _Session(context)
     failed = False
@@ -143,7 +139,7 @@ def run(context: StepContext, paths: tuple[str, ...]) -> int:
 
 
 def _evaluation_applies(context: StepContext) -> bool:
-    """Return whether this run has flake work, matching the shell's two modes."""
+    """Return whether this run has flake work: a scoped run needs a ``.nix`` path."""
     if context.has_args:
         return bool(context.nix_paths)
     return True
@@ -153,7 +149,7 @@ def _pin(session: _Session) -> bool:
     """Point ``<nixpkgs>`` at the flake-locked input, or report why it cannot.
 
     The state word is ``reused`` when the caller pre-pinned the input and
-    ``computed`` when this run built it, which is the word the shell printed.
+    ``computed`` when this run built it.
     """
     started = time.monotonic()
     pinned = session.environment.get("NUCLEUS_PINNED_NIXPKGS", "")
@@ -280,7 +276,7 @@ def _nucleus_apps(session: _Session) -> bool:
     elif status == "stale":
         report.print_step_error(
             session.context,
-            "src/modules/completions/nucleus-apps.json is stale — regenerate it "
+            "src/nucleus_check/completions/nucleus-apps.json is stale — regenerate it "
             "from its derivation (see .agents/instructions/nucleus-apps.instructions.md)",
         )
         ok = False
@@ -348,7 +344,7 @@ def _winget(session: _Session, system: str) -> bool:
     ):
         report.print_step_error(
             session.context,
-            "src/hosts/Windows/system/winget-packages.json is stale — regenerate "
+            "src/nucleus_windows/host/system/winget-packages.json is stale — regenerate "
             "it from its derivation (see "
             ".agents/instructions/winget-dsc.instructions.md)",
         )
@@ -460,7 +456,7 @@ def _nixf_tidy(session: _Session) -> bool:
 
 
 def _nixf_issue(issue: JSON) -> str:
-    """Return one nixf-tidy finding in the shell's ``sname: message`` shape."""
+    """Return one nixf-tidy finding in ``sname: message`` shape."""
     body = _object(issue)
     if body is None:
         return "null: null"
@@ -590,11 +586,13 @@ def _flag_for_host(context: StepContext, host: str, flag: str) -> bool:
 
 
 def _host() -> str:
-    """Return the caller's host, or the name the platform maps to."""
-    declared = os.environ.get("NUCLEUS_HOST")
-    if declared:
-        return declared
-    return {"Darwin": "MacBook", "Linux": "NixOS"}.get(platform.system(), "Unknown")
+    """Return the canonical host name, or ``Unknown`` on an unsupported platform."""
+    try:
+        return platform_.host_name()
+    except ValueError:
+        # WHY: only the macOS and NixOS hosts carry a managed nix config, so
+        # another platform leaves this check unjudged rather than failing.
+        return "Unknown"
 
 
 def _declared_keys(config: Path) -> tuple[str, ...]:
@@ -702,18 +700,17 @@ def _same_bytes(built: Path, committed: Path) -> bool:
 
 
 def _raw(text: str) -> None:
-    """Write a child's own text to stderr unchanged, as the shell step did.
+    """Write a child's own text to stderr unchanged.
 
-    WHY no F2 marker: this is nix's output, not a line the step composed, and
-    the shell runner passed a step's captured output through verbatim.
+    WHY no F2 marker: this is nix's output, not a line the step composed, so it
+    passes through verbatim.
     """
     if text:
-        sys.stderr.write(text if text.endswith("\n") else text + "\n")
-        sys.stderr.flush()
+        stream.forward_text(sys.stderr, text if text.endswith("\n") else text + "\n")
 
 
 def _duration(started: float) -> str:
-    """Return the elapsed seconds in the shell's ``S.mmm s`` shape."""
+    """Return the elapsed seconds in ``S.mmm s`` shape."""
     return f"{time.monotonic() - started:.3f} s"
 
 

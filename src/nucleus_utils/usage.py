@@ -83,7 +83,7 @@ Subcommands:
               Materialize and verify the current user's SOPS secret payloads. Run `nucleus utils secrets --help` for verbs.
 
   shell <verb> [args...]
-              The answers a POSIX script cannot compute itself. Run `nucleus utils shell --help` for verbs.
+              Facts and filters a POSIX script takes from this command. Run `nucleus utils shell --help` for verbs.
 
   skills <verb> [args...]
               Converge the fetched skills the ClawHub manifest lists. Run `nucleus utils skills --help` for verbs.
@@ -135,8 +135,7 @@ Verbs:
 """Agent tree help: the four convergence steps and the tree each one owns."""
 AGENTS = """usage: nucleus utils agents <verb> [args...]
 
-Converge the shared ~/.agents tree and the pinned superpowers plugin, as the four
-scripts under src/scripts/agents/ did.
+Converge the shared ~/.agents tree and the pinned superpowers plugin.
 
 Verbs:
   sync-config <repo-root> <user>
@@ -162,19 +161,19 @@ Harness bridge and guard verbs.
 Verbs:
   send-notification <harness> <event> [text]
               Normalize a harness lifecycle event into a Hermes notification.
-              Dispatches to src/scripts/notify/harness/send-notification.sh.
+              Runs in process.
 
   decide-call <harness>
               Read a harness hook payload on stdin and print a decision document.
-              Dispatches to src/scripts/notify/harness/decide-call.sh.
+              Runs in process.
 
   request-approval <harness> <tool> <summary> [timeout-seconds]
               Request an approval decision and print one typed JSON document.
-              Dispatches to src/scripts/notify/harness/request-approval.sh.
+              Runs in process.
 
   continue-turn <harness>
               End a harness turn: notify and inject one queued remote prompt.
-              Dispatches to src/scripts/notify/harness/continue-turn.sh.
+              Runs in process.
 
   report-sandbox <harness> [--format <text|claude|cursor|check>] [--session-id <id>]
               Detect the current sandbox state, compare it with the recorded
@@ -185,14 +184,14 @@ Verbs:
 
   check-deletion [--settings <json>] [--command <text>] [--hook]
               Evaluate deletion commands against the safe-delete policy.
-              Dispatches to src/scripts/notify/filters/safe-delete.ts.
+              Dispatches to src/nucleus_utils/harness/filters/safe-delete.ts.
     --settings <json>  Filter settings JSON.
     --command <text>   Command text to evaluate.
     --hook             Read hook payload on stdin and emit hook protocol output.
 
   merge-models [--check] [--registry <path>] [--home <dir>] [--repo-root <dir>] [--harness <id>] [--host <host>]
               Merge LiteLLM gateway model aliases into harness config files.
-              Registry: src/modules/configs/harness-models.json.
+              Registry: src/nucleus_utils/configs/harness-models.json.
     --check            Verify merged state without writing; exit non-zero on drift.
     --registry <path>  Registry JSON path.
     --home <dir>       Home directory for resolving target paths.
@@ -200,11 +199,11 @@ Verbs:
     --harness <id>     Only process this harness id (repeatable).
     --host <host>      Limit host-split config paths to this host key.
 
-  provision-models <repo-root> <host> <home> <python> [master-key-file]
+  provision-models <repo-root> <host> <home> [master-key-file]
               Create each harness's config directory, then merge the LiteLLM
               gateway model aliases into its config. Activation runs it once.
-              <python> is the interpreter the merge runs on; <master-key-file>
-              carries the LiteLLM master key the merged config refers to.
+              <master-key-file> carries the LiteLLM master key the merged config
+              refers to.
 """
 
 """F1 printer help: the shell-callable line verbs and their arguments."""
@@ -241,13 +240,12 @@ Arguments:
               Name the line's command, overriding the label the script sets in
               NUCLEUS_OUTPUT_LABEL. Every unlabelled call uses that variable, and
               a call with neither is refused rather than printed under a guess.
-              Only a leading pair is an option, as the shell read its -l pair;
-              a later --label is a word of the message.
+              Only a leading pair is an option; a later --label is a word of the
+              message.
 
   <message>...
               The words of one line, joined with single spaces. Each extra
-              argument is another word of the same line, never an extra line,
-              because the shell joined \"$*\" into one message.
+              argument is another word of the same line, never an extra line.
 
   -h|--help  Show usage.
 """
@@ -322,9 +320,7 @@ Arguments:
 """App config and data-directory help: every verb and its arguments."""
 CONFIGS = """usage: nucleus utils configs <verb> [args...]
 
-Activation-side app config merges and data-directory provisioning. Each verb
-replaces one script under src/scripts/configs/ and keeps that script's name, so
-an activation log line still names the step that ran.
+Activation-side app config merges and data-directory provisioning.
 
 Verbs:
   converge-toolchain-links <link-dir> <targets-json>
@@ -372,7 +368,7 @@ Verbs:
 
 Arguments:
   Managed settings arrive as JSON or INI text, and paths are resolved here, so
-  no caller passes a jq, awk, or python3 binary any more.
+  no caller passes a jq, awk, or python3 binary.
 
   -h|--help  Show usage.
 """
@@ -444,13 +440,13 @@ Verbs:
 """
 
 """Wallpaper gallery help: the one activation verb and its arguments."""
-WALLPAPER = """usage: nucleus utils wallpaper provision --pictures <dir> --sops-dir <dir> --desktoppr <binary> --items <json> --plain <json> --converge <path>
+WALLPAPER = """usage: nucleus utils wallpaper provision --pictures <dir> --sops-dir <dir> --desktoppr <binary> --items <json> --plain <json> --converge <module>
 
 Provision the managed wallpaper gallery for the current user.
 
 Verbs:
   provision --pictures <dir> --sops-dir <dir> --desktoppr <binary>
-            --items <json> --plain <json> --converge <path>
+            --items <json> --plain <json> --converge <module>
               Copy every decrypted secret named by <json> from <sops-dir> into
               <dir>, link the plain overlay images beside them, and remove the
               entries the overlay no longer names. Each item pairs a secretName
@@ -458,9 +454,9 @@ Verbs:
               fileName with the overlay sourcePath it links to.
 
               macOS then points desktoppr folder mode at <dir> and converges the
-              lock-screen store through <converge>; GNOME (when gsettings is on
-              PATH) writes wallpaper-gallery.xml and points both picture keys at
-              it. <desktoppr> is empty off macOS. The gallery is locked between
+              lock-screen store through the Python module named by <converge>;
+              GNOME (when gsettings is on PATH) writes wallpaper-gallery.xml and
+              points both picture keys at it. <desktoppr> is empty off macOS. The gallery is locked between
               runs, so anything that writes there outside activation is undone.
 
   -h|--help  Show usage.
@@ -565,15 +561,19 @@ Verbs:
 """The POSIX-script verbs: the facts a script asks this command for."""
 SHELL = """usage: nucleus utils shell <verb> [args...]
 
-The answers a POSIX shell script cannot compute from inside itself, so no script
-carries a second copy of them. Every line is written under the label the calling
-script exported as NUCLEUS_OUTPUT_LABEL, or under this command's own name when a
-person runs it by hand.
+Facts and filters a POSIX shell script takes from this command instead of
+carrying a second copy. F1 lines are written under the label the calling script
+exported as NUCLEUS_OUTPUT_LABEL, or under this command's own name when a person
+runs it by hand.
 
 Verbs:
   command-label <script-path>
               Print the F1 label a script path implies: its basename without the
               .sh suffix and without the nucleus- command prefix.
+
+  filter-nix-dev-env
+              Read nix print-dev-env output from stdin and write it out without
+              the DEVELOPER_DIR, SDKROOT, or NIX_APPLE_SDK_VERSION lines.
 
   print-usage <name> [<options>] [<detail>]
               Print "usage: <name> <options>" and, when <detail> is given, that
@@ -597,6 +597,29 @@ Verbs:
               eval-cache = false and report the first status if the retry fails.
 
   user-root   Print the USER data root, honouring NUCLEUS_USER_ROOT.
+
+  zsh-agent-session <env-var-names> <devin-path>
+              Exit 0 when any space-separated name in <env-var-names> is set to
+              a non-empty value or <devin-path> exists, else exit 1.
+
+  zsh-hook <event> <pwd>
+              Run the zsh hook for <event> (startup, chpwd, or precmd) in <pwd>.
+              The prek hook installs repository hooks once per shell session, and
+              the iCloud hook marks matching directories in managed roots.
+
+  zsh-mkdir <cwd> [args...]
+              Run /bin/mkdir with [args...], then mark matching iCloud
+              exclusions for the directories created below <cwd>.
+
+  zsh-run-command <name> <default-dev-tools> [args...]
+              Run wrapper <name> with [args...], applying the Python/pip scope,
+              dev-tool fallbacks, srt pi wrapping, blocked-command messages, and
+              <default-dev-tools> as the fallback toolchain root.
+
+  zsh-scrub-env
+              Read the inherited environment and write NUL-delimited unset and
+              export actions for nix store paths that no longer exist, with the
+              report on stderr.
 
   -h|--help  Show usage.
 """

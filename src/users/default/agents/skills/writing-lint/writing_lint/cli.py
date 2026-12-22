@@ -4,17 +4,41 @@ import argparse
 import json
 import sys
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from . import autofix, bands, config, extract, metrics, rules
 from .config import WritingLintError
 from .suppressions import SUPPRESSION_MARKER
 
+"""Public API of this module."""
+__all__ = (
+    "MODES",
+    "SCOPES",
+    "build_parser",
+    "main",
+    "run_autofix",
+    "run_diff",
+    "run_files",
+    "run_stdin",
+    "run_sweep",
+    "write_result",
+)
+
+"""Supported writing-lint operation modes."""
 MODES = ("files", "stdin", "sweep", "diff", "autofix", "migrate-config")
+"""File extension scopes accepted by sweep and autofix."""
 SCOPES = ("md", "md+code", "all")
 
 
+def _read_stdin() -> str:
+    """Read standard input as UTF-8 regardless of the host locale encoding."""
+    # WHY: sys.stdin.buffer.read() is typed Any here, while bytes.decode returns
+    # str on success.
+    return cast("str", sys.stdin.buffer.read().decode("utf-8"))
+
+
 def write_result(value: Any, output: Path | None) -> None:
+    """Write a JSON result to stdout or the requested output path."""
     text = json.dumps(value, sort_keys=True, indent=2, ensure_ascii=False) + "\n"
     try:
         if output is None:
@@ -31,6 +55,7 @@ def run_files(
     effective: dict[str, Any],
     bands_path: Path | None = None,
 ) -> dict[str, Any]:
+    """Analyze the named files and return the files-mode result."""
     metrics.require_corpus()
     findings: list[dict[str, Any]] = []
     results: list[dict[str, Any]] = []
@@ -70,6 +95,7 @@ def run_stdin(
     effective: dict[str, Any],
     bands_path: Path | None = None,
 ) -> dict[str, Any]:
+    """Analyze stdin text with a virtual extension and return the result."""
     result, findings = rules.analyze_source(
         text, extension, "<stdin>", profile, effective, bands_path
     )
@@ -87,6 +113,7 @@ def run_sweep(
     args: argparse.Namespace,
     effective: dict[str, Any],
 ) -> dict[str, Any]:
+    """Walk the given roots and analyze files in the selected scope."""
     metrics.require_corpus()
     selected = extract.selected_extensions(args.scope, args.ext)
     extra = {extract.normalized_extension(item) for item in args.ext}
@@ -129,6 +156,7 @@ def run_diff(
     effective: dict[str, Any],
     bands_path: Path | None = None,
 ) -> dict[str, Any]:
+    """Analyze added lines from a unified diff and return the result."""
     metrics.require_corpus()
     sections, warnings = extract.parse_diff(text)
     findings: list[dict[str, Any]] = []
@@ -136,10 +164,14 @@ def run_diff(
     known = extract.MD_EXTENSIONS | extract.CODE_EXTENSIONS | extract.DATA_EXTENSIONS
     for path, added in sections:
         extension = (
-            ".md" if path == "<diff>" else extract.normalized_extension(Path(path).suffix)
+            ".md"
+            if path == "<diff>"
+            else extract.normalized_extension(Path(path).suffix)
         )
         if extension not in known:
-            warnings.append(extract.make_warning("unknown-format", path, "treated as prose"))
+            warnings.append(
+                extract.make_warning("unknown-format", path, "treated as prose")
+            )
         result, file_findings = rules.analyze_source(
             added, extension, path, profile, effective, bands_path
         )
@@ -155,6 +187,7 @@ def run_diff(
 
 
 def run_autofix(paths: list[str], args: argparse.Namespace) -> dict[str, Any]:
+    """Apply available autofixes to the selected files and report changes."""
     metrics.require_corpus()
     selected = extract.selected_extensions(args.scope, args.ext)
     extra = {extract.normalized_extension(item) for item in args.ext}
@@ -195,6 +228,7 @@ def run_autofix(paths: list[str], args: argparse.Namespace) -> dict[str, Any]:
 
 
 def build_parser() -> argparse.ArgumentParser:
+    """Build the command-line argument parser for writing-lint."""
     parser = argparse.ArgumentParser(
         prog="writing-lint",
         description="Deterministic readability checks for human-facing text.",
@@ -273,6 +307,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Run the selected writing-lint mode and return the exit code."""
     args = build_parser().parse_args(argv)
     try:
         if args.check_corpus:
@@ -282,7 +317,7 @@ def main(argv: list[str] | None = None) -> int:
             write_result(config.load_config(args.config), None)
             return 0
         if args.extract:
-            text = sys.stdin.read()
+            text = _read_stdin()
             extension = extract.normalized_extension(args.as_extension)
             write_result(
                 {
@@ -293,12 +328,16 @@ def main(argv: list[str] | None = None) -> int:
             )
             return 0
         if args.sentences:
-            text = sys.stdin.read()
+            text = _read_stdin()
             extension = extract.normalized_extension(args.as_extension)
-            write_result(metrics.split_sentences(extract.extract_prose(text, extension)), None)
+            write_result(
+                metrics.split_sentences(extract.extract_prose(text, extension)), None
+            )
             return 0
         if args.analyze:
-            write_result(metrics.analyze_text(sys.stdin.read(), args.profile, args.bands), None)
+            write_result(
+                metrics.analyze_text(_read_stdin(), args.profile, args.bands), None
+            )
             return 0
         if args.mode is None:
             raise WritingLintError("no mode selected; run --help")
@@ -306,12 +345,14 @@ def main(argv: list[str] | None = None) -> int:
             if not args.paths:
                 raise WritingLintError("files mode needs at least one path")
             effective = config.load_config(args.config)
-            write_result(run_files(args.paths, args.profile, effective, args.bands), args.output)
+            write_result(
+                run_files(args.paths, args.profile, effective, args.bands), args.output
+            )
         elif args.mode == "stdin":
             effective = config.load_config(args.config)
             write_result(
                 run_stdin(
-                    sys.stdin.read(),
+                    _read_stdin(),
                     extract.normalized_extension(args.as_extension),
                     args.profile,
                     effective,
@@ -324,13 +365,18 @@ def main(argv: list[str] | None = None) -> int:
             write_result(run_sweep(args.paths or ["."], args, effective), args.output)
         elif args.mode == "diff":
             effective = config.load_config(args.config)
-            write_result(run_diff(sys.stdin.read(), args.profile, effective, args.bands), args.output)
+            write_result(
+                run_diff(_read_stdin(), args.profile, effective, args.bands),
+                args.output,
+            )
         elif args.mode == "autofix":
             if not args.paths:
                 raise WritingLintError("autofix mode needs at least one path")
             write_result(run_autofix(args.paths, args), args.output)
         elif args.mode == "migrate-config":
-            write_result(config.migrate_config(config.read_config(args.config)), args.output)
+            write_result(
+                config.migrate_config(config.read_config(args.config)), args.output
+            )
         else:
             raise WritingLintError(f"mode '{args.mode}' is not available; run --help")
         return 0

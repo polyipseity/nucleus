@@ -1,0 +1,187 @@
+"""Tests for the stale Git cache and operation-state sweep."""
+
+from pathlib import Path
+
+import pytest
+
+from nucleus.core import process
+from nucleus_gc import gitcache
+from tests.src.nucleus_gc.stub import Recorder
+
+"""Public API of this test module (empty)."""
+__all__ = ()
+
+
+def _completed(
+    argv: tuple[str, ...], status: int = 0, stdout: str = ""
+) -> process.Completed:
+    """Return a finished child with the given argv, status, and stdout."""
+    return process.Completed(argv=argv, returncode=status, stdout=stdout, stderr="")
+
+
+@pytest.fixture
+def checkout(home: Path) -> Path:
+    """Create one development checkout with the files the sweep targets."""
+    repo = home / "dev" / "project"
+    git = repo / ".git"
+    git.mkdir(parents=True)
+    (git / "index.lock").write_text("")
+    (git / "other.lock").write_text("")
+    (git / "gitk.cache").write_text("")
+    (git / "gc.log").write_text("")
+    (git / "ORIG_HEAD").write_text("")
+    (git / "branches").mkdir()
+    return repo
+
+
+@pytest.fixture
+def git_children(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, ...]]:
+    """Record every git child and answer with an empty ref listing."""
+    calls: list[tuple[str, ...]] = []
+
+    def run(argv: tuple[str, ...], **_options: object) -> process.Completed:
+        """Stand in for the real child and record the call."""
+        calls.append(tuple(argv))
+        return _completed(tuple(argv))
+
+    monkeypatch.setattr(gitcache.process, "run", run)
+    return calls
+
+
+def test_sweep_removes_stale_files_and_keeps_index_lock(
+    home: Path, checkout: Path, removal: Recorder, git_children: list[tuple[str, ...]]
+) -> None:
+    """Only the files Git needs while an operation is in flight survive."""
+    gitcache.sweep(home, dry_run=False)
+    removed = {path.name for path in removal.paths}
+    assert removed == {"gitk.cache", "gc.log", "other.lock", "ORIG_HEAD", "branches"}
+    assert (checkout / ".git" / "index.lock").exists()
+    assert git_children == [
+        ("git", "for-each-ref", "--format=%(refname)", "refs/original/"),
+        ("git", "gc", "--auto"),
+    ]
+
+
+def test_active_operation_keeps_its_state_files(
+    home: Path, checkout: Path, removal: Recorder, git_children: list[tuple[str, ...]]
+) -> None:
+    """A merge in progress protects every state file in the checkout."""
+    (checkout / ".git" / "MERGE_HEAD").write_text("")
+    gitcache.sweep(home, dry_run=False)
+    assert "ORIG_HEAD" not in {path.name for path in removal.paths}
+    assert "MERGE_HEAD" not in {path.name for path in removal.paths}
+
+
+def test_dry_run_removes_nothing(
+    home: Path,
+    checkout: Path,
+    removal: Recorder,
+    git_children: list[tuple[str, ...]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A dry run names each action and moves no file."""
+    gitcache.sweep(home, dry_run=True)
+    out = capsys.readouterr().out
+    assert removal.calls == []
+    assert f"gc: [dry-run] would remove '.git/gitk.cache' in '{checkout}'" in out
+    assert (
+        f"gc: [dry-run] would remove lock file '.git/other.lock' in '{checkout}'" in out
+    )
+    assert (
+        f"gc: [dry-run] would remove stale state file '.git/ORIG_HEAD' in '{checkout}'"
+        in out
+    )
+    assert (
+        f"gc: [dry-run] would remove empty deprecated directory '.git/branches' in '{checkout}'"
+        in out
+    )
+    assert f"gc: [dry-run] would run 'git gc --auto' in '{checkout}'" in out
+    assert git_children == [
+        ("git", "for-each-ref", "--format=%(refname)", "refs/original/")
+    ]
+
+
+def test_non_empty_deprecated_directory_is_kept(
+    home: Path, checkout: Path, removal: Recorder, git_children: list[tuple[str, ...]]
+) -> None:
+    """A populated ``branches`` directory is not a stale empty one."""
+    (checkout / ".git" / "branches" / "kept").write_text("")
+    gitcache.sweep(home, dry_run=False)
+    assert "branches" not in {path.name for path in removal.paths}
+
+
+def test_original_refs_are_dropped(
+    home: Path, checkout: Path, removal: Recorder, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A filter-branch remnant is deleted ref by ref, then the directory."""
+    calls: list[tuple[str, ...]] = []
+
+    def run(argv: tuple[str, ...], **_options: object) -> process.Completed:
+        """Stand in for the real child and record the call."""
+        calls.append(tuple(argv))
+        if argv[1] == "for-each-ref":
+            return _completed(tuple(argv), stdout="refs/original/refs/heads/main\n")
+        return _completed(tuple(argv))
+
+    monkeypatch.setattr(gitcache.process, "run", run)
+    (checkout / ".git" / "refs" / "original" / "refs" / "heads").mkdir(parents=True)
+    gitcache.sweep(home, dry_run=False)
+    assert ("git", "update-ref", "-d", "refs/original/refs/heads/main") in calls
+    # WHY no directory assertion: the empty refs/heads/ subdirectory remains
+    # under refs/original, so only the refs themselves are removed.
+    assert "update-ref" in " ".join(calls[1])
+
+
+def test_original_refs_dry_run(
+    home: Path,
+    checkout: Path,
+    removal: Recorder,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A dry run names the ref namespace instead of deleting it."""
+    monkeypatch.setattr(
+        gitcache.process,
+        "run",
+        lambda argv, **_options: _completed(
+            tuple(argv), stdout="refs/original/refs/heads/main\n"
+        ),
+    )
+    (checkout / ".git" / "refs" / "original").mkdir(parents=True)
+    gitcache.sweep(home, dry_run=True)
+    assert (
+        f"gc: [dry-run] would remove refs/original/ in '{checkout}'"
+        in capsys.readouterr().out
+    )
+    assert removal.calls == []
+
+
+def test_missing_development_root_is_a_no_op(
+    home: Path, removal: Recorder, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A host without ``~/dev`` has nothing to sweep."""
+    calls: list[tuple[str, ...]] = []
+    monkeypatch.setattr(
+        gitcache.process,
+        "run",
+        lambda argv, **_options: calls.append(tuple(argv)) or _completed(tuple(argv)),
+    )
+    gitcache.sweep(home, dry_run=False)
+    assert removal.calls == []
+    assert calls == []
+
+
+def test_failed_removals_warn(
+    home: Path,
+    checkout: Path,
+    removal: Recorder,
+    git_children: list[tuple[str, ...]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A file that survives names itself in one warning."""
+    removal.result = False
+    gitcache.sweep(home, dry_run=False)
+    assert (
+        f"gc: warning: failed to remove '.git/gitk.cache' in '{checkout}'"
+        in capsys.readouterr().err
+    )
