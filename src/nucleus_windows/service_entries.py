@@ -1392,10 +1392,12 @@ def dev_repos_main(argv: Sequence[str]) -> int:
     repo_root = Path(parsed["--repo-root"])
     try:
         record = _record(repo_root, parsed["--user"])
+        declared = _dev_repos_declared(record)
         dev_repos.converge(
             Path(_text(record, "homeDirectory")),
-            _declared(record, "devRepositories"),
+            _declared_rows(declared, "repositories"),
             enabled=_flag(parsed["--enabled"]),
+            submodule_directories=_declared_rows(declared, "submoduleDirectories"),
             confine_to_home=True,
             protection=dev_repos.Protection(
                 set=small.set_delete_protection,
@@ -1455,16 +1457,38 @@ def _rclone_dir() -> str:
     return str(Path(found).parent)
 
 
-def _declared(record: Mapping[str, JSON], key: str) -> tuple[Mapping[str, JSON], ...]:
-    """Return the object rows one user record declares under ``key``."""
-    value = record.get(key)
-    if not isinstance(value, list):
+def _dev_repos_declared(record: Mapping[str, JSON]) -> Mapping[str, JSON]:
+    """Return one user record's ``devRepos`` object.
+
+    Raises:
+        TypeError: When the record's ``devRepos`` field is not an object.
+    """
+    declared = record.get("devRepos")
+    if not isinstance(declared, Mapping):
+        raise TypeError("record field 'devRepos' must be an object")
+    # WHY the cast: the recursive `JSON` alias loses its type arguments.
+    return cast("Mapping[str, JSON]", declared)
+
+
+def _declared_rows(
+    declared: Mapping[str, JSON], key: str
+) -> tuple[Mapping[str, JSON], ...]:
+    """Return the object rows ``declared`` carries under ``key``.
+
+    Raises:
+        TypeError: When the field is not a JSON array of JSON objects.
+    """
+    value = declared.get(key)
+    if value is None:
         return ()
-    return tuple(
-        cast("Mapping[str, JSON]", row)
-        for row in cast("list[JSON]", value)
-        if isinstance(row, Mapping)
-    )
+    if not isinstance(value, list):
+        raise TypeError(f"devRepos field {key!r} must be a JSON array")
+    rows: list[Mapping[str, JSON]] = []
+    for item in cast("list[JSON]", value):
+        if not isinstance(item, Mapping):
+            raise TypeError(f"every devRepos field {key!r} entry must be a JSON object")
+        rows.append(cast("Mapping[str, JSON]", item))
+    return tuple(rows)
 
 
 def _record(repo_root: Path, user: str) -> Mapping[str, JSON]:
