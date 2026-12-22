@@ -24,7 +24,7 @@ __all__ = ("rv_packages",)
 _COMMAND = "rv-packages"
 
 """The rv project's directory, relative to the repository root."""
-_PROJECT_DIR = Path("src", "lockfiles", "rv")
+_PROJECT_DIR = Path("src", "lockfiles")
 
 """The manifest whose presence selects the project."""
 _MANIFEST = "rproject.toml"

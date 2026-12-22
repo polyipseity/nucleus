@@ -8,7 +8,7 @@ applyTo: "src/lockfiles/lockfile.json, src/lockfiles/lockfile.schema.json, src/n
 
 `lockfile.json` pins versions; its schema is authoritative and every section is required, possibly `{}`. Homebrew has no cask pins; taps follow `flake.lock`, and only `suggestions.homebrew.masApps` lives here. Update with `nucleus update`; Nix pins come from `nix flake lock` in `src/`. Object-shaped uv, bun, and pi pins are skipped; psgallery recomputes hashes for object entries.
 
-rv commits `src/lockfiles/rv/rv.lock` beside `src/lockfiles/rv/rproject.toml`; apply generates the lockfile when it is absent and runs `rv sync --locked` when it is present. uv tool locks are preview-gated and per-tool, so uv versions stay in `lockfile.json`. Homebrew, Scoop, and WinGet have no repo-committable lockfile; WinGet stays ID-based on purpose.
+rv commits `src/lockfiles/rv.lock` beside `src/lockfiles/rproject.toml`; apply skips an absent manifest, generates an absent lockfile, and runs `rv sync --locked` when the lockfile is present. uv tool locks are preview-gated and per-tool, so uv versions stay in `lockfile.json`. Homebrew, Scoop, and WinGet have no repo-committable lockfile; WinGet stays ID-based on purpose.
 
 Pinned root hard-fails on drift; `suggestions` is warn-only. Anything that can only warn, plus VCS/rev pins and cross-host data, belongs in `suggestions`. `suggestions.vscode` is the sole duplication exception because Windows cannot evaluate Nix. `psgallery` uses version plus nupkg SHA256 and cannot verify the hash against an installed module; whisper uses `{revision, hash, url}` with revision embedded in the URL and rehashes the deployed copy under `<USER root>/models`.
 

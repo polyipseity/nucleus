@@ -16,7 +16,7 @@ Pinned root is authoritative; enforcement compares installed versions and hard-f
 
 No cross-lockfile duplication: `flake.lock` owns nixpkgs and Homebrew tap revisions. Nix modules naming packages are not lockfiles. `suggestions.vscode` is the intentional exception because Windows cannot evaluate Nix and `code --install-extension` needs a version; its probe `_lfe_check_vscode` is warn-only.
 
-rv commits `src/lockfiles/rv/rv.lock` beside `src/lockfiles/rv/rproject.toml`; apply generates the lockfile when it is absent and runs `rv sync --locked` when it is present. uv tool locks are preview-gated and per-tool, so uv versions stay in `lockfile.json`. Homebrew, Scoop, and WinGet have no repo-committable lockfile; WinGet stays ID-based on purpose.
+rv commits `src/lockfiles/rv.lock` beside `src/lockfiles/rproject.toml`; apply skips an absent manifest, generates an absent lockfile, and runs `rv sync --locked` when the lockfile is present. uv tool locks are preview-gated and per-tool, so uv versions stay in `lockfile.json`. Homebrew, Scoop, and WinGet have no repo-committable lockfile; WinGet stays ID-based on purpose.
 
 ## PSGallery and whisper
 

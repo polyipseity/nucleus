@@ -36,12 +36,12 @@ def _project(tmp_path: Path, *, manifest: bool = True) -> Path:
     project = _rv_dir(tmp_path)
     if manifest:
         (project / "rproject.toml").write_text("[dependencies]\n")
-    return project.parent.parent.parent
+    return tmp_path / "repo"
 
 
 def _rv_dir(tmp_path: Path) -> Path:
     """Create and return the rv project directory below the repository root."""
-    project = tmp_path / "repo" / "src" / "lockfiles" / "rv"
+    project = tmp_path / "repo" / "src" / "lockfiles"
     project.mkdir(parents=True, exist_ok=True)
     return project
 
@@ -90,7 +90,28 @@ def test_a_missing_manifest_is_a_no_op(
     assert runner.calls == []
     assert capsys.readouterr().out == (
         f"rv-packages: no rv manifest at "
-        f"{repo / 'src' / 'lockfiles' / 'rv' / 'rproject.toml'}; skipping\n"
+        f"{repo / 'src' / 'lockfiles' / 'rproject.toml'}; skipping\n"
+    )
+
+
+def test_a_manifest_only_at_the_old_nested_path_is_a_no_op(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Only src/lockfiles/rproject.toml selects the project, never a nested copy."""
+    _library(monkeypatch, tmp_path)
+    runner = _Runner()
+    repo = _project(tmp_path, manifest=False)
+    old = repo / "src" / "lockfiles" / "rv"
+    old.mkdir(parents=True)
+    (old / "rproject.toml").write_text("[dependencies]\n")
+    (old / "rv.lock").write_text("version = 1\n")
+    rv_packages.rv_packages(repo, enabled=True, rv_exe=_rv(tmp_path), run=runner)
+    assert runner.calls == []
+    assert capsys.readouterr().out == (
+        f"rv-packages: no rv manifest at "
+        f"{repo / 'src' / 'lockfiles' / 'rproject.toml'}; skipping\n"
     )
 
 
@@ -154,10 +175,12 @@ def test_a_present_lockfile_is_synced_locked(
     _library(monkeypatch, tmp_path)
     binary = _rv(tmp_path)
     project = _rv_dir(tmp_path)
-    (project / "rv.lock").write_text("version = 1\n")
+    lockfile = project / "rv.lock"
+    lockfile.write_text("version = 1\n")
     runner = _Runner()
     rv_packages.rv_packages(_project(tmp_path), enabled=True, rv_exe=binary, run=runner)
     assert runner.calls == [(binary, "sync", "--locked")]
+    assert lockfile.read_text() == "version = 1\n"
     assert capsys.readouterr().out == (
         f"rv-packages: synced rv packages for {project}\n"
     )
@@ -198,7 +221,7 @@ def test_a_sync_that_writes_no_lockfile_is_an_error(
     """A zero exit with no lockfile leaves the project unpinned."""
     _library(monkeypatch, tmp_path)
     repo = _project(tmp_path)
-    lockfile = repo / "src" / "lockfiles" / "rv" / "rv.lock"
+    lockfile = repo / "src" / "lockfiles" / "rv.lock"
     with pytest.raises(
         rv_packages.RvPackagesError,
         match=re.escape(f"rv sync completed but rv.lock is still missing: {lockfile}"),
