@@ -4,7 +4,7 @@ The units delegate every per-mount value to the positional daemon CLI and
 delegate revival to systemd ``Restart=always``, mirroring launchd ``KeepAlive``
 on macOS. Every pin is static because rendering the units needs nixpkgs, which
 is unreachable offline here. The mount-loop argv guarantee is covered by
-``tests/nucleus_svc/test_daemons.py``.
+``tests/src/nucleus_svc/test_daemons.py``.
 """
 
 import re

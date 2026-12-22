@@ -3,7 +3,7 @@
 The data mirrors ``src/nucleus_check/completions/nucleus-cli-spec.json``, the single
 source of truth for shell completion. That file ships for shells and is not
 packaged with the wheel, so the table lives here in code and
-``tests/nucleus/core/test_flags.py`` proves the two agree.
+``tests/src/nucleus/core/test_flags.py`` proves the two agree.
 
 The spec describes ``--help``, ``--json``, ``--dry-run`` and ``--list-logs``
 with per-command wording, and spells ``--verbose`` with a value for ``check``

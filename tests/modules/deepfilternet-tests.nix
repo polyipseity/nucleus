@@ -10,7 +10,7 @@
 #     called from the Windows apply
 #
 # The installed-version probe that hashes the deployed model is
-# `nucleus_update.verify`, and tests/nucleus_update/test_verify.py covers it.
+# `nucleus_update.verify`, and tests/src/nucleus_update/test_verify.py covers it.
 #
 # Run with:
 #   NIX_PATH="nixpkgs=/nix/store/pnb7zm1bb7a7i5005i7h5r1gh45p554i-source" \

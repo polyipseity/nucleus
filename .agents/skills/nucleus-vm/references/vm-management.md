@@ -18,7 +18,7 @@ Guest credentials come from per-user SOPS secrets, never the host login: `vm_gue
 
 All hosts: `nucleus vm android-config`, implemented in `src/nucleus_vm/android_config.py`. Flags: `--gapps`, `--adb-keys`, `--magisk`, `--root`, `--fake-wifi`, `--fake-wifi-revert`; no flags means manual path. Privileged access uses Magisk `su`, never `adb root`. `--root` sets `persist.sys.root_access=3` and leaves `ro.debuggable` at `0`. Fake Wi-Fi is host-side orchestration over fixed guest shell commands: setup and revert run through Magisk `su`, and setup persists the boot script at `/data/adb/service.d/nucleus-fake-wifi.sh`.
 
-A change touches `VMs.json` + `VMs.schema.json`, `src/nucleus_vm/`, the Windows apply hooks in `src/nucleus_windows/`, `tests/nucleus_vm/`, `tests/modules/vm-setup-manifest-tests.nix`, and every `MANUAL.md`.
+A change touches `VMs.json` + `VMs.schema.json`, `src/nucleus_vm/`, the Windows apply hooks in `src/nucleus_windows/`, `tests/src/nucleus_vm/`, `tests/modules/vm-setup-manifest-tests.nix`, and every `MANUAL.md`.
 
 Android UTM freeze: CocoaSpice GStreamer teardown races CoreAudio, so `sound` is `none` in `VMs.json`. Recover by quitting UTM and running `nucleus vm start Android`. Diagnose with `sample <utm-pid> 5 -mayDie` and `adb devices` reporting `offline` (UTM #2221, #2364, #4781; CocoaSpice #5).
 

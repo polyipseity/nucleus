@@ -28,7 +28,7 @@ hooks = [
   # WHY shared test helpers stay outside test_* naming: they hold infrastructure, not cases.
   { id = "name-tests-test", args = [
     "--pytest-test-first",
-  ], exclude = "^tests/scripts_support\\.py$" },
+  ], exclude = "^(tests/scripts_support\\.py|tests/src/nucleus_ai/stub\\.py|tests/src/nucleus_check/checks/_steps\\.py|tests/src/nucleus_gc/stub\\.py|tests/src/nucleus_logs/stub\\.py|tests/src/nucleus_macos/_steps\\.py|tests/src/nucleus_utils/support\\.py)$" },
   # Preserve markdown hard line breaks (common in docs)
   { id = "trailing-whitespace", args = [
     "--markdown-linebreak-ext=md,mdoc,mdown,mdx,mkd,mkdn,markdown,rmd",

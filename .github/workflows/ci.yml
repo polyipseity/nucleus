@@ -85,7 +85,7 @@ jobs:
 
       - name: Run tests
         run: |
-          uv run --locked pytest --ignore=tests/scripts --ignore=tests/nucleus/core/test_merge_harness_models.py --ignore=tests/nucleus_ai/test_litellm_aliases.py --ignore=tests/nucleus_check/completions/test_gen_completions.py --ignore=tests/nucleus_check/test_instruction_byte_cap.py --ignore=tests/nucleus_macos/test_wallpaper_store.py --ignore=tests/nucleus_utils/test_bash_guard.py --ignore=tests/nucleus_utils/test_prek_prompt.py --ignore=tests/nucleus_utils/test_pwsh_guard.py --ignore=tests/nucleus_utils/test_pwsh_ssh_agent_profile.py --ignore=tests/nucleus_utils/test_python_handover.py --ignore=tests/nucleus_utils/test_safe_delete_guard.py --ignore=tests/nucleus_utils/test_safe_delete_profile.py
+          uv run --locked pytest --ignore=tests/scripts --ignore=tests/src/nucleus/core/test_merge_harness_models.py --ignore=tests/src/nucleus_ai/test_litellm_aliases.py --ignore=tests/src/nucleus_check/completions/test_gen_completions.py --ignore=tests/src/nucleus_check/test_instruction_byte_cap.py --ignore=tests/src/nucleus_macos/test_wallpaper_store.py --ignore=tests/src/nucleus_utils/shell/test_bash_guard.py --ignore=tests/src/nucleus_utils/shell/test_prek_prompt.py --ignore=tests/src/nucleus_utils/shell/test_pwsh_guard.py --ignore=tests/src/nucleus_utils/shell/test_pwsh_ssh_agent_profile.py --ignore=tests/src/nucleus_utils/shell/test_python_handover.py --ignore=tests/src/nucleus_utils/harness/filters/test_safe_delete_guard.py --ignore=tests/src/nucleus_utils/shell/test_safe_delete_profile.py
 
       - name: Build project
         run: |

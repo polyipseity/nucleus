@@ -1,6 +1,6 @@
 """Wiring tests for the eval-cache repair in ``nucleus utils shell run-nix``.
 
-The one-shot repair ordering lives in ``tests/nucleus/core/test_nix.py``. This
+The one-shot repair ordering lives in ``tests/src/nucleus/core/test_nix.py``. This
 suite proves ``nucleus utils shell run-nix`` reaches it with the caller's own
 ``NIX_CONFIG``, retries exactly once with ``eval-cache = false``, forwards the
 retry's stdout, and writes one warning.

@@ -738,7 +738,7 @@ let
     assert' (builtins.all (r: r == null) results) "Packer template file existence check failed";
 
   # Start and stop are Python: src/nucleus_vm/lifecycle.py, covered by
-  # tests/nucleus_vm/test_lifecycle.py. What this directory still holds is the
+  # tests/src/nucleus_vm/test_lifecycle.py. What this directory still holds is the
   # README template that src/nucleus_vm/context.py renders into the VM dir.
   test_vm_templates_exist =
     let
