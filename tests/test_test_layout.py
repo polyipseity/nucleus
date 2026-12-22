@@ -1,10 +1,12 @@
-"""Guard that tests mirror the source layout under ``tests/src`` and keep the tests root minimal.
+"""Guard that tests mirror the source layout under ``tests/src`` and ``tests/scripts``.
 
 Every test outside ``tests/fixtures/`` and the allowlisted root helpers must
-live under ``tests/src`` at the path mirroring its source directory, so
-``tests/src/nucleus/core/test_flags.py`` mirrors ``src/nucleus/core/``. The
-root holds only shared helpers, fixtures, and named cross-repo meta-tests;
-legacy top-level test directories are rejected if they return.
+live under ``tests/src`` or ``tests/scripts`` at the path mirroring its source
+directory, so ``tests/src/nucleus/core/test_flags.py`` mirrors
+``src/nucleus/core/`` and ``tests/scripts/test_apply.py`` mirrors
+``scripts/apply.py``. The root holds only shared helpers, fixtures, and named
+cross-repo meta-tests; legacy top-level test directories are rejected if they
+return.
 """
 
 from pathlib import Path
@@ -22,11 +24,11 @@ _ROOT_ALLOWLIST = frozenset(
         "conftest.py",
         "fixtures",
         "lib.nix",
+        "scripts",
         "scripts_support.py",
         "src",
         "test_agents_prompt_parity.py",
         "test_anyio_backend.py",
-        "test_apply_entry.py",
         "test_command_discovery.py",
         "test_dead_reference.py",
         "test_docstrings.py",
@@ -35,7 +37,6 @@ _ROOT_ALLOWLIST = frozenset(
         "test_module_exports.py",
         "test_nucleus_app_layout.py",
         "test_package_registration.py",
-        "test_prek_hooks.py",
         "test_readme_inventory.py",
         "test_repo_layout.py",
         "test_script_references.py",
@@ -50,7 +51,7 @@ _ROOT_ALLOWLIST = frozenset(
 
 """Legacy tests-root directory names that may not reappear."""
 _FORBIDDEN_ROOT_DIRECTORIES = frozenset(
-    {"hosts", "integration", "modules", "platforms", "scripts", "users"}
+    {"hosts", "integration", "modules", "platforms", "users"}
 )
 
 """Build and cache names the layout walk ignores."""
@@ -98,6 +99,34 @@ def _entry_violations(tests_root: Path, src_root: Path, repo_root: Path) -> list
         if relative.parts[0] == "fixtures" or len(relative.parts) == 1:
             continue
         offending = _relative(path, repo_root)
+        if relative.parts[0] == "scripts":
+            inside = Path(*relative.parts[1:])
+            if path.is_dir():
+                expected = repo_root / "scripts" / inside
+                if not expected.is_dir():
+                    violations.append(
+                        f"{offending}: no scripts/{inside.as_posix()} source directory"
+                    )
+                continue
+            if inside.name == "__init__.py" and inside.parent == Path("."):
+                continue
+            if inside.suffix != ".py" or not inside.name.startswith("test_"):
+                violations.append(
+                    f"{offending}: script tests must be test_<source>.py "
+                    "under tests/scripts/"
+                )
+                continue
+            source_name = inside.stem.removeprefix("test_")
+            source_parent = repo_root / "scripts" / inside.parent
+            if not source_parent.is_dir() or not any(
+                item.is_file() and item.name == f"{source_name}.py"
+                for item in source_parent.iterdir()
+            ):
+                source_relative = (inside.parent / f"{source_name}.py").as_posix()
+                violations.append(
+                    f"{offending}: no matching scripts/{source_relative} source"
+                )
+            continue
         if relative.parts[0] == "src":
             inside = Path(*relative.parts[1:])
             if inside == Path("__init__.py"):
@@ -197,6 +226,7 @@ def test_layout_violations_accepts_mirrored_tests(tmp_path: Path) -> None:
     _write_files(
         tmp_path,
         (
+            "scripts/apply.py",
             "src/nucleus/core/__init__.py",
             "tests/.DS_Store",
             "tests/.pytest_cache/ignored",
@@ -204,6 +234,8 @@ def test_layout_violations_accepts_mirrored_tests(tmp_path: Path) -> None:
             "tests/conftest.py",
             "tests/fixtures/data.txt",
             "tests/lib.nix",
+            "tests/scripts/__init__.py",
+            "tests/scripts/test_apply.py",
             "tests/scripts_support.py",
             "tests/src/__init__.py",
             "tests/src/nucleus/__init__.py",
@@ -290,3 +322,64 @@ def test_layout_violations_rejects_unknown_root_test(tmp_path: Path) -> None:
         and "tests/src/test_mystery.py" in violation
         for violation in violations
     ), f"expected root-allowlist violation naming destination: {violations}"
+
+
+def test_layout_violations_rejects_unmirrored_script_test(tmp_path: Path) -> None:
+    """A script test without its scripts source reports the missing source path."""
+    _write_files(
+        tmp_path,
+        (
+            "scripts/apply.py",
+            "tests/__init__.py",
+            "tests/scripts/__init__.py",
+            "tests/scripts/test_missing.py",
+        ),
+    )
+    violations = _layout_violations(tmp_path)
+    assert any(
+        "tests/scripts/test_missing.py" in violation
+        and "scripts/missing.py" in violation
+        for violation in violations
+    ), f"expected unmirrored script test violation: {violations}"
+
+
+def test_layout_violations_rejects_unmirrored_script_directory(
+    tmp_path: Path,
+) -> None:
+    """A script test directory with no scripts mirror names the missing source."""
+    _write_files(
+        tmp_path,
+        (
+            "scripts/apply.py",
+            "tests/__init__.py",
+            "tests/scripts/__init__.py",
+            "tests/scripts/missing/test_apply.py",
+        ),
+    )
+    violations = _layout_violations(tmp_path)
+    assert any(
+        "tests/scripts/missing/test_apply.py" in violation
+        and "scripts/missing/apply.py" in violation
+        for violation in violations
+    ), f"expected unmirrored script directory violation: {violations}"
+    assert "tests/scripts/missing: no scripts/missing source directory" in violations, (
+        f"expected missing script directory violation: {violations}"
+    )
+
+
+def test_layout_violations_rejects_script_directory_helper(tmp_path: Path) -> None:
+    """A bare helper under tests/scripts is rejected as a script test."""
+    _write_files(
+        tmp_path,
+        (
+            "tests/__init__.py",
+            "tests/scripts/__init__.py",
+            "tests/scripts/helper.py",
+        ),
+    )
+    violations = _layout_violations(tmp_path)
+    assert any(
+        "tests/scripts/helper.py" in violation
+        and "script tests must be test_<source>.py under tests/scripts/" in violation
+        for violation in violations
+    ), f"expected non-test script helper violation: {violations}"

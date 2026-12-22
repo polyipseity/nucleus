@@ -27,10 +27,10 @@ from nucleus_test.checks import registered as registered_test_steps
 __all__ = ()
 
 """The hook script under test, whose path cannot be imported by module name."""
-_HOOK_PATH = Path(__file__).resolve().parents[1] / "scripts" / "prek_hooks.py"
+_HOOK_PATH = Path(__file__).resolve().parents[2] / "scripts" / "prek_hooks.py"
 
 """The prek configuration declaring the repository hook ids."""
-_PREK_CONFIG = Path(__file__).resolve().parents[1] / "prek.toml"
+_PREK_CONFIG = Path(__file__).resolve().parents[2] / "prek.toml"
 
 """The features the hook's own ``nix run`` needs, as it has to write them."""
 _REQUIRED_CONFIG = "experimental-features = nix-command flakes"

@@ -50,7 +50,7 @@ A command that calls another nucleus command uses `command_argv` in `src/nucleus
 | `src/lockfiles/` | Non-flake lockfiles; `flake.lock` stays beside `flake.nix` |
 | `src/secrets/` | Repo-level SOPS YAML |
 | `scripts/` | Bootstrap pair, tool pins, `apply.py`, PSScriptAnalyzer settings and `prek_hooks.py` |
-| `tests/` | `tests/src/` mirrors `src/` literally for Python, Nix and TypeScript tests; the root holds shared helpers, `tests/fixtures/` and cross-repo meta-tests |
+| `tests/` | `tests/src/` mirrors `src/` literally for Python, Nix and TypeScript tests and `tests/scripts/` mirrors `scripts/`; the root holds shared helpers, `tests/fixtures/` and cross-repo meta-tests |
 
 Hosts are `MacBook`, `NixOS` and `Windows`. Platform keys are `macOS`, `NixOS` and `Windows`, recorded in `src/nucleus/config/host-platform-registry.json`.
 
