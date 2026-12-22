@@ -24,6 +24,7 @@ from nucleus.core import (
     rv_packages,
     skills,
     user_overlay,
+    users,
 )
 from nucleus.core.jsonio import JSON
 from nucleus.dsc import apply as dsc_apply
@@ -153,6 +154,12 @@ _PROGRAM_DATA = Path("C:/ProgramData")
 
 """The Windows system directory, where the posture binaries live."""
 _SYSTEM_ROOT = Path("C:/Windows")
+
+"""The host whose keyed fields the user registry resolves."""
+_HOST = "Windows"
+
+"""The assembled registry's last key, which names a user instead of holding one."""
+_PRIMARY_USER = "primaryUser"
 
 
 def redis_main(argv: Sequence[str]) -> int:
@@ -506,7 +513,11 @@ def jellyfin_accounts_main(argv: Sequence[str]) -> int:
     if parsed is None or repo_root is None:
         return 2
     server = jellyfin_accounts.Server(base_url=_jellyfin_base(repo_root, parsed))
-    records = _user_records(repo_root)
+    try:
+        records = _user_records(repo_root)
+    except (users.RegistryError, OSError, ValueError) as error:
+        _error(str(error))
+        return 1
     accounts = jellyfin_accounts.accounts(
         records,
         repo_root,
@@ -522,7 +533,11 @@ def jellyfin_libraries_main(argv: Sequence[str]) -> int:
     if parsed is None or repo_root is None:
         return 2
     server = jellyfin_accounts.Server(base_url=_jellyfin_base(repo_root, parsed))
-    records = _user_records(repo_root)
+    try:
+        records = _user_records(repo_root)
+    except (users.RegistryError, OSError, ValueError) as error:
+        _error(str(error))
+        return 1
     declared, credentials = jellyfin_libraries.libraries(
         records,
         repo_root,
@@ -608,12 +623,15 @@ def _jellyfin(
 
 def _user_records(repo_root: Path) -> tuple[Mapping[str, JSON], ...]:
     """Read every user's registry record for the manifests to scan."""
-    registry = repo_root / "src" / "users"
+    registry = users.assemble(repo_root, _HOST)
     records: list[Mapping[str, JSON]] = []
-    for path in sorted(registry.glob("*/user.json")):
-        loaded = jsonio.read(path)
-        if isinstance(loaded, Mapping):
-            records.append(cast("Mapping[str, JSON]", loaded))
+    for name, entry in registry.items():
+        if name == _PRIMARY_USER:
+            continue
+        # WHY the cast: the assembly projects every user through one fixed
+        # object shape, so each entry is an object and the alias's loss of its
+        # type arguments is all that stands between it and the record.
+        records.append({"name": name, **cast("Mapping[str, JSON]", entry)})
     return tuple(records)
 
 
@@ -1054,7 +1072,7 @@ def links_main(argv: Sequence[str]) -> int:
     except KeyError:
         _error(f"no link declaration is labelled {label!r}")
         return 2
-    except (TypeError, ValueError) as error:
+    except (TypeError, ValueError, users.RegistryError, OSError) as error:
         _error(str(error))
         return 1
     if not links and _flag(parsed["--enabled"]):
@@ -1081,6 +1099,7 @@ def _home(user: str, repo_root: str) -> Path:
         TypeError: When a user record lacks a string name or home directory.
         ValueError: When the registry carries no such user, so a mistyped name
             never converges another user's links.
+        users.RegistryError: When the user registry cannot be assembled.
     """
     for record in _user_records(Path(repo_root)):
         if _text(record, "name") == user:
@@ -1174,7 +1193,13 @@ def app_configs_main(argv: Sequence[str]) -> int:
                 repo_root=repo_root,
                 host=parsed.get("--host") or "",
             )
-    except (TypeError, ValueError, app_configs.MergeError) as error:
+    except (
+        TypeError,
+        ValueError,
+        app_configs.MergeError,
+        users.RegistryError,
+        OSError,
+    ) as error:
         _error(str(error))
         return 1
     return 0
@@ -1224,7 +1249,13 @@ def symlink_manifest_main(argv: Sequence[str]) -> int:
                 symlink_manifest.entries(manifest, Path(home)),
                 enabled=enabled,
             )
-    except symlink_manifest.SymlinkManifestError as error:
+    except (
+        symlink_manifest.SymlinkManifestError,
+        TypeError,
+        ValueError,
+        users.RegistryError,
+        OSError,
+    ) as error:
         _error(str(error))
         return 1
     return 0
@@ -1345,6 +1376,8 @@ def qtpass_main(argv: Sequence[str]) -> int:
         user_overlay.ConfigResolveError,
         qtpass.QtPassError,
         ValueError,
+        users.RegistryError,
+        OSError,
     ) as error:
         _error(str(error))
         return 1
@@ -1369,7 +1402,13 @@ def dev_repos_main(argv: Sequence[str]) -> int:
                 clear=small.remove_delete_protection,
             ),
         )
-    except (dev_repos.CatalogError, ValueError) as error:
+    except (
+        dev_repos.CatalogError,
+        TypeError,
+        ValueError,
+        users.RegistryError,
+        OSError,
+    ) as error:
         _error(str(error))
         return 1
     return 0
@@ -1398,7 +1437,10 @@ def cloud_drives_main(argv: Sequence[str]) -> int:
     except (
         cloud_drive_catalog.CloudDriveError,
         managed_paths.ManagedPathError,
+        TypeError,
         ValueError,
+        users.RegistryError,
+        OSError,
     ) as error:
         _error(str(error))
         return 1
@@ -1431,6 +1473,7 @@ def _record(repo_root: Path, user: str) -> Mapping[str, JSON]:
     Raises:
         TypeError: When a user record lacks a string name.
         ValueError: When no record carries that name.
+        users.RegistryError: When the user registry cannot be assembled.
     """
     for record in _user_records(repo_root):
         if _text(record, "name") == user:
@@ -1453,6 +1496,8 @@ def libreoffice_main(argv: Sequence[str]) -> int:
         libreoffice.LibreOfficeError,
         user_overlay.ConfigResolveError,
         ValueError,
+        users.RegistryError,
+        OSError,
     ) as error:
         _error(str(error))
         return 1
@@ -1491,6 +1536,8 @@ def git_ssh_main(argv: Sequence[str]) -> int:
         git_ssh_config.GitSshError,
         user_overlay.ConfigResolveError,
         ValueError,
+        users.RegistryError,
+        OSError,
     ) as error:
         _error(str(error))
         return 1
@@ -1544,6 +1591,7 @@ def hermes_config_main(argv: Sequence[str]) -> int:
         secrets_decrypt.DecryptError,
         TypeError,
         ValueError,
+        users.RegistryError,
         OSError,
     ) as error:
         _error(str(error))

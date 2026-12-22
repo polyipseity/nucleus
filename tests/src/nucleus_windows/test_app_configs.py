@@ -41,10 +41,34 @@ def _home(tmp_path: pathlib.Path) -> pathlib.Path:
 
 def _user_record(repo: pathlib.Path, home: pathlib.Path, user: str = "u") -> None:
     """Write the user registry record ``app_configs_main`` reads."""
-    path = repo / "src" / "users" / user / "user.json"
+    default = repo / "src" / "users" / "default"
+    default.mkdir(parents=True, exist_ok=True)
+    (default / "profile.json").write_text(
+        json.dumps(
+            {
+                "homeDirectory": {
+                    "MacBook": "/Users/shared",
+                    "NixOS": "/home/shared",
+                    "Windows": "C:\\Users\\shared",
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    path = repo / "src" / "users" / user / "profile.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(
-        json.dumps({"name": user, "homeDirectory": str(home)}), encoding="utf-8"
+        json.dumps(
+            {
+                "isPrimary": True,
+                "homeDirectory": {
+                    "MacBook": str(home),
+                    "NixOS": str(home),
+                    "Windows": str(home),
+                },
+            }
+        ),
+        encoding="utf-8",
     )
 
 
@@ -271,11 +295,7 @@ def test_a_nested_non_object_target_is_a_merge_error(
     """A nested target node that is not an object fails as a MergeError."""
     repo = _repo(tmp_path)
     home = _home(tmp_path)
-    target = repo / "src" / "users" / "u"
-    target.mkdir(parents=True)
-    (target / "user.json").write_text(
-        json.dumps({"name": "u", "homeDirectory": str(home)})
-    )
+    _user_record(repo, home)
     rim = home / "AppData" / "Local" / "RimSort" / "settings.json"
     rim.parent.mkdir(parents=True)
     rim.write_text(json.dumps({"instances": 1}))
@@ -290,9 +310,9 @@ def test_app_configs_main_reports_a_malformed_user_record(
 ) -> None:
     """A registry record missing its home directory fails as exit 1."""
     repo = _repo(tmp_path)
-    user_record = repo / "src" / "users" / "u" / "user.json"
+    user_record = repo / "src" / "users" / "u" / "profile.json"
     user_record.parent.mkdir(parents=True)
-    user_record.write_text(json.dumps({"name": "u"}))
+    user_record.write_text(json.dumps({"isPrimary": True}))
     assert (
         service_entries.app_configs_main(
             ["--repo-root", str(repo), "--enabled", "true", "--app", "rimsort"]

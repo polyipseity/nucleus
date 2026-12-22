@@ -221,7 +221,7 @@ def test_hermes_config_main_reports_a_malformed_user_record(tmp_path, capsys):
     repo = tmp_path / "repo"
     user = repo / "src" / "users" / "u"
     user.mkdir(parents=True)
-    (user / "user.json").write_text('{"name": "u"}')
+    (user / "profile.json").write_text('{"isPrimary": true}')
     assert (
         service_entries.hermes_config_main(
             [

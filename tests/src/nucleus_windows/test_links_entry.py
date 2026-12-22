@@ -10,10 +10,32 @@ __all__: tuple[str, ...] = ()
 
 def _registry(tmp_path, name: str, home) -> str:
     """Write a one-user registry tree and return the repo root."""
+    default = tmp_path / "src" / "users" / "default"
+    default.mkdir(parents=True, exist_ok=True)
+    (default / "profile.json").write_text(
+        json.dumps(
+            {
+                "homeDirectory": {
+                    "MacBook": "/Users/shared",
+                    "NixOS": "/home/shared",
+                    "Windows": "C:\\Users\\shared",
+                }
+            }
+        )
+    )
     user = tmp_path / "src" / "users" / name
-    user.mkdir(parents=True)
-    (user / "user.json").write_text(
-        json.dumps({"name": name, "homeDirectory": str(home)})
+    user.mkdir(parents=True, exist_ok=True)
+    (user / "profile.json").write_text(
+        json.dumps(
+            {
+                "homeDirectory": {
+                    "MacBook": str(home),
+                    "NixOS": str(home),
+                    "Windows": str(home),
+                },
+                "isPrimary": True,
+            }
+        )
     )
     return str(tmp_path)
 
@@ -123,7 +145,7 @@ def test_links_reports_a_malformed_user_record(tmp_path, capsys):
     """A record missing its home directory fails as exit 1, not a TypeError."""
     user = tmp_path / "src" / "users" / "u"
     user.mkdir(parents=True)
-    (user / "user.json").write_text(json.dumps({"name": "u"}))
+    (user / "profile.json").write_text(json.dumps({"isPrimary": True}))
     assert (
         service_entries.links_main(
             [
@@ -140,3 +162,45 @@ def test_links_reports_a_malformed_user_record(tmp_path, capsys):
         == 1
     )
     assert "homeDirectory" in capsys.readouterr().err
+
+
+def test_user_records_come_from_the_assembled_domain_registry(tmp_path):
+    """Default and user domain files project to records with name and homeDirectory."""
+    default = tmp_path / "src" / "users" / "default"
+    default.mkdir(parents=True)
+    (default / "profile.json").write_text(
+        json.dumps(
+            {
+                "homeDirectory": {
+                    "MacBook": "/Users/shared",
+                    "NixOS": "/home/shared",
+                    "Windows": "C:\\Users\\shared",
+                }
+            }
+        )
+    )
+    (default / "symlinks.json").write_text(
+        json.dumps({"symlinks": [{"path": "a", "target": "b"}]})
+    )
+    user = tmp_path / "src" / "users" / "tester"
+    user.mkdir()
+    (user / "profile.json").write_text(
+        json.dumps(
+            {
+                "isPrimary": True,
+                "homeDirectory": {
+                    "MacBook": "/Users/tester",
+                    "NixOS": "/home/tester",
+                    "Windows": "C:\\Users\\tester",
+                },
+            }
+        )
+    )
+
+    records = service_entries._user_records(tmp_path)
+
+    assert len(records) == 1
+    assert records[0]["name"] == "tester"
+    assert records[0]["homeDirectory"] == "C:\\Users\\tester"
+    assert records[0]["isPrimary"] is True
+    assert records[0]["symlinks"] == [{"path": "a", "target": "b"}]
