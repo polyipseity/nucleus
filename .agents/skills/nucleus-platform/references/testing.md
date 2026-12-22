@@ -14,7 +14,7 @@ Pure logic tests under `tests/modules/`, `tests/integration/`, and `tests/hosts/
 
 ## Pytest suites
 
-Pytest suites mirror `src/` under `tests/<area>/test_*.py` and run on all three CI hosts with `uv run --locked pytest`. Early CI excludes suites that launch the provisioned external-tool toolchain, including `tests/scripts` and the co-located script test suites, and `nucleus test` runs them after bootstrap. Shared subprocess and tool helpers live in `tests/scripts_support.py`; missing tools fail the test.
+Pytest suites mirror `src/` under `tests/<area>/test_*.py` and run on all three CI hosts with `uv run --locked pytest`. External-tool suites are listed explicitly in the early gate, and `nucleus test` runs them after bootstrap. Shared subprocess and tool helpers live in `tests/scripts_support.py`; missing tools fail the test.
 
 ## Users and fixtures
 

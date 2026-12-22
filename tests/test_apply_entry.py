@@ -17,7 +17,7 @@ import pytest
 __all__ = ()
 
 """The launcher under test, whose path cannot be imported by module name."""
-_APPLY_PATH = Path(__file__).resolve().parents[2] / "scripts" / "apply.py"
+_APPLY_PATH = Path(__file__).resolve().parents[1] / "scripts" / "apply.py"
 
 
 @pytest.fixture(scope="module", name="launcher")
@@ -65,7 +65,7 @@ def test_main_runs_the_checkout_apply_through_locked_uv(
     assert launcher.main(("status", "--json")) == 3
 
     command, environment, options = captured[-1]
-    root = Path(__file__).resolve().parents[2]
+    root = Path(__file__).resolve().parents[1]
     assert command == (
         "uv",
         "run",

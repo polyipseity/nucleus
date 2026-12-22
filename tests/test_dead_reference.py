@@ -26,7 +26,7 @@ _SSOT = "src/nucleus/config/env-secrets.nix"
 _LIVE_PATH_PROBE = r"env-secrets\.json"
 
 """This test module's path, the only file allowed to name the dead references."""
-_SELF = "tests/scripts/test_dead_reference.py"
+_SELF = "tests/test_dead_reference.py"
 
 
 def _git_grep(*arguments: str) -> str:

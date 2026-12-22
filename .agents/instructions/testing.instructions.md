@@ -12,7 +12,7 @@ Nix tests must force evaluation with `builtins.seq (builtins.deepSeq <tests> nul
 
 Pytest suites run through `uv run --locked pytest`, the `pytest` test step. `tests/scripts_support.py` holds the shared subprocess and tool helpers (`capture`, `require_tool`, `project_python`, `nucleus_command`); a missing tool fails the test rather than skipping, `pytest.mark.skipif` is for inherently host-specific behavior only with a stated reason, and subprocess assertions inspect exit status and output explicitly.
 
-CI runs `uv run --locked pytest` on all three hosts. The early CI gate excludes `tests/scripts` because those suites launch provisioned external tools, and the full `nucleus test` run runs them after provisioning. Nix tests and Nix-dependent test steps skip Windows. Windows-only Python behavior needs a platform-gated test under `tests/` or an in-seam fixture.
+CI runs `uv run --locked pytest` on all three hosts. External-tool suites are listed explicitly in the early gate because they launch provisioned external tools, and the full `nucleus test` run runs them after provisioning. Nix tests and Nix-dependent test steps skip Windows. Windows-only Python behavior needs a platform-gated test under `tests/` or an in-seam fixture.
 
 Assertions must discriminate and be confirmed by breaking the behavior. A text-only check needs all four: no behavioral point, structural match, actionable failure, no duplicate enforcement.
 

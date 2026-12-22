@@ -21,7 +21,7 @@ __all__ = ()
 _MATRIX_PATH = REPO_ROOT / "src/nucleus_utils/configs/harness-capabilities.json"
 
 """The helper that checks argument hints against the matrix sources."""
-_HINTCHECK = REPO_ROOT / "tests/scripts/harness-capability-truth-hintcheck"
+_HINTCHECK = REPO_ROOT / "tests/fixtures/harness-capability-truth-hintcheck"
 
 """The prompt tree that must not implement a prompt-tools command."""
 _PROMPTS = REPO_ROOT / "src/users/default/agents/prompts"

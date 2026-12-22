@@ -4,7 +4,7 @@ Loaded bridge policy: `.agents/instructions/agents-and-skills.instructions.md`. 
 
 ## Prompt tools capability (continue / copy user prompt / repeat user prompt)
 
-The machine-checked capability matrix is `src/nucleus_utils/configs/harness-capabilities.json` (schema `harness-capabilities.schema.json`); truthfulness rules are enforced by `tests/scripts/test_harness_capability_truth.py`.
+The machine-checked capability matrix is `src/nucleus_utils/configs/harness-capabilities.json` (schema `harness-capabilities.schema.json`); truthfulness rules are enforced by `tests/test_harness_capability_truth.py`.
 
 ## Notification capability rows
 
