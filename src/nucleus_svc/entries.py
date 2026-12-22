@@ -9,7 +9,7 @@ registry alone lives here.
 from collections.abc import Mapping, Sequence
 from typing import cast
 
-from nucleus.core import jsonio
+from nucleus.core import jsonio, services
 
 """Public API of this module."""
 __all__ = (
@@ -17,20 +17,10 @@ __all__ = (
     "configured_instance_ids",
     "instance_entry",
     "instance_log_dirs",
-    "instance_suffix",
 )
 
 """The host-entry type whose ids are folder-qualified scheduled tasks."""
 SCHEDULED_TASK_TYPE = "windows-schtask"
-
-
-def instance_suffix(entry: Mapping[str, jsonio.JSON], instance: str) -> str:
-    """Return the mount id an instance id carries, which names its log directories."""
-    base = instance.replace("\\", "/").rsplit("/", 1)[-1]
-    prefix = text(entry, "service")
-    if prefix and base.startswith(prefix):
-        base = base[len(prefix) :]
-    return base.removesuffix(".service")
 
 
 def instance_entry(
@@ -91,7 +81,7 @@ def instance_log_dirs(
     instance suffix, and the service creates the directories itself because
     apply-time provisioning cannot know the instance ids.
     """
-    suffix = instance_suffix(entry, instance)
+    suffix = services.instance_suffix(entry, instance)
     logging = _object(entry.get("logging"))
     if logging is None:
         return ()

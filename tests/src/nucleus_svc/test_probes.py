@@ -8,7 +8,7 @@ from typing import override
 
 import pytest
 
-from nucleus.core import jsonio, process
+from nucleus.core import jsonio, process, services
 from nucleus_svc import (
     context,
     entries,
@@ -303,7 +303,7 @@ def test_instance_suffix_and_log_dirs() -> None:
         "type": "macos-launchctl",
         "logging": {"instanceDirs": {"user": ["cloud-drive-mount-<instance>"]}},
     }
-    assert entries.instance_suffix(entry, "local.cloud-mount.iCloud") == "iCloud"
+    assert services.instance_suffix(entry, "local.cloud-mount.iCloud") == "iCloud"
     assert entries.instance_log_dirs(
         entry, "/logs", "/system/logs", "local.cloud-mount.iCloud"
     ) == ("/logs/cloud-drive-mount-iCloud",)

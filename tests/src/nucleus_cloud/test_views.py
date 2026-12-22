@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from nucleus.core import services
 from nucleus_cloud import console, mounts, registry
 
 """Public API of this test module (empty)."""
@@ -13,23 +14,43 @@ __all__ = ()
 def test_instance_suffix_strips_the_service_prefix_and_unit_suffix() -> None:
     """The suffix is what the mount manifest keys on, so the strip is exact."""
     entry = {"service": "local.cloud-mount."}
-    assert mounts.instance_suffix(entry, "local.cloud-mount.iCloud") == "iCloud"
-    assert mounts.instance_suffix(entry, "cloud-mount-iCloud.service") == (
+    assert services.instance_suffix(entry, "local.cloud-mount.iCloud") == "iCloud"
+    assert services.instance_suffix(entry, "cloud-mount-iCloud.service") == (
         "cloud-mount-iCloud"
     )
 
 
 def test_instance_suffix_keeps_a_label_without_the_prefix() -> None:
     """A label that does not carry the prefix is its own suffix."""
-    assert mounts.instance_suffix({"service": "local."}, "other.label") == (
+    assert services.instance_suffix({"service": "local."}, "other.label") == (
         "other.label"
+    )
+    assert services.instance_suffix({}, "cloud-mount-iCloud") == "cloud-mount-iCloud"
+    assert (
+        services.instance_suffix({"service": 3}, "cloud-mount-iCloud")
+        == "cloud-mount-iCloud"
     )
 
 
 def test_instance_suffix_reads_a_windows_path_separator() -> None:
     """The suffix is stripped through the last ``/`` or ``\\``."""
     entry = {"service": "cloud-mount."}
-    assert mounts.instance_suffix(entry, "\\Tasks\\cloud-mount.iCloud") == "iCloud"
+    assert services.instance_suffix(entry, "\\Tasks\\cloud-mount.iCloud") == "iCloud"
+
+
+def test_mount_point_resolves_through_the_shared_instance_suffix() -> None:
+    """The cloud caller maps an instance id to its mount through the shared rule."""
+    entry = {"service": "cloud-mount."}
+    declared = ({"id": "iCloud", "localPath": "clouds/iCloud"},)
+    home = Path("/h")
+    for label in (
+        "cloud-mount.iCloud",
+        "cloud-mount.iCloud.service",
+        "\\Tasks\\cloud-mount.iCloud",
+    ):
+        assert mounts.mount_point(entry, declared, label, home) == (
+            f"{home}/clouds/iCloud"
+        )
 
 
 def test_mount_point_joins_the_home_directory() -> None:

@@ -32,7 +32,6 @@ __all__ = (
     "instance_host_entry",
     "instance_id",
     "instance_id_prefix",
-    "instance_suffix",
     "mount_enabled",
     "prefix_instance_list",
     "scheduled_tasks",
@@ -76,11 +75,6 @@ def instance_id_prefix(host_entry: Mapping[str, JSON]) -> str:
             f"(type '{_text(host_entry.get('type'))}')"
         )
     return instance_id(_text(host_entry.get("taskPath")), service)
-
-
-def instance_suffix(host_entry: Mapping[str, JSON], instance: str) -> str:
-    """Return the per-instance suffix ``instance`` carries, which is its mount id."""
-    return entries.instance_suffix(host_entry, instance)
 
 
 def instance_host_entry(

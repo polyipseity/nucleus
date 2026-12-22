@@ -1,9 +1,10 @@
-"""The service registry path, its JSON-object read, and its log-template expansion.
+"""Service identity rules, the registry path, its JSON-object read, and log templates.
 
 ``src/nucleus_svc/services.json`` carries one ``$logging`` entry per host, whose
 ``logDir`` and ``systemLogDir`` templates are the source of every command's log
 roots. This module owns the path below a checkout, the object read and its
-errors, host-template extraction, and template expansion.
+errors, host-template extraction, template expansion, and the instance-suffix
+rule shared by cloud mounts and service instances.
 """
 
 import os
@@ -18,6 +19,7 @@ from nucleus.core import jsonio
 __all__ = (
     "ServicesError",
     "expand_template",
+    "instance_suffix",
     "log_template",
     "read_registry",
     "registry_path",
@@ -40,6 +42,20 @@ class ServicesError(Exception):
 def registry_path(root: Path) -> Path:
     """Return the service registry path below ``root``."""
     return root / _REGISTRY_RELATIVE
+
+
+def instance_suffix(entry: Mapping[str, jsonio.JSON], instance: str) -> str:
+    """Return the instance id ``instance`` carries under ``entry``'s service prefix.
+
+    The last path segment is taken with either separator, the declared service
+    prefix is stripped when it matches, and a systemd ``.service`` suffix is
+    removed so every caller sees the bare mount id.
+    """
+    base = instance.replace("\\", "/").rsplit("/", 1)[-1]
+    prefix = entry.get("service")
+    if isinstance(prefix, str) and prefix and base.startswith(prefix):
+        base = base[len(prefix) :]
+    return base.removesuffix(".service")
 
 
 def read_registry(path: Path) -> Mapping[str, jsonio.JSON]:

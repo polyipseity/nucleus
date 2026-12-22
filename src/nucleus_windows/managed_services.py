@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import jsonio, process
+from nucleus.core import jsonio, process, services
 from nucleus.core.jsonio import JSON
 from nucleus_svc import entries, service_instance
 
@@ -235,7 +235,7 @@ def _service_rows(registry: Mapping[str, _Entry]) -> tuple[_Row, ...]:
         host_entry = entry.host_entry
         if bool(host_entry.get("prefixMatch")):
             for instance in service_instance.prefix_instance_list(host_entry):
-                suffix = service_instance.instance_suffix(host_entry, instance)
+                suffix = services.instance_suffix(host_entry, instance)
                 rows.append(
                     _Row(
                         display_name=f"{entry.display_name} ({suffix})",

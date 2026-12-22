@@ -10,13 +10,12 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from nucleus.core import jsonio, process
+from nucleus.core import jsonio, process, services
 from nucleus_cloud import console, context
 
 """Public API of this module."""
 __all__ = (
     "Target",
-    "instance_suffix",
     "mount_point",
     "state",
     "tail_lines",
@@ -40,15 +39,6 @@ class Target:
     log_file: Path
 
 
-def instance_suffix(entry: Mapping[str, jsonio.JSON], instance: str) -> str:
-    """Return the mount id ``instance`` carries under ``entry``'s service prefix."""
-    base = instance.replace("\\", "/").rsplit("/", 1)[-1]
-    prefix = entry.get("service")
-    if isinstance(prefix, str) and prefix and base.startswith(prefix):
-        base = base[len(prefix) :]
-    return base.removesuffix(".service")
-
-
 def mount_point(
     entry: Mapping[str, jsonio.JSON],
     mounts: Sequence[jsonio.JSON],
@@ -62,7 +52,7 @@ def mount_point(
     side never invents a second one. The loader already resolved host-keyed
     ``localPath`` variants, so only a string is a mount point.
     """
-    suffix = instance_suffix(entry, label)
+    suffix = services.instance_suffix(entry, label)
     for item in mounts:
         candidate = context.object_of(item)
         if candidate is None or candidate.get("id") != suffix:

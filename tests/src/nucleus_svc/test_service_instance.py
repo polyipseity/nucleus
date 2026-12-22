@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from nucleus.core import process, users
+from nucleus.core import process, services, users
 from nucleus.core.jsonio import JSON
 from nucleus_svc import entries
 from nucleus_svc.service_instance import (
@@ -15,7 +15,6 @@ from nucleus_svc.service_instance import (
     instance_host_entry,
     instance_id,
     instance_id_prefix,
-    instance_suffix,
     mount_enabled,
     prefix_instance_list,
     scheduled_tasks,
@@ -115,14 +114,18 @@ def test_an_entry_without_a_service_prefix_is_an_error_naming_its_type() -> None
 def test_the_suffix_strips_the_folder_the_prefix_and_the_unit_suffix() -> None:
     """The suffix is the mount id that names the instance's runtime state."""
     assert (
-        instance_suffix(_MOUNT_ENTRY, "\\NucleusCloudMount\\NucleusCloudMount-iCloud")
+        services.instance_suffix(
+            _MOUNT_ENTRY, "\\NucleusCloudMount\\NucleusCloudMount-iCloud"
+        )
         == "iCloud"
     )
 
 
 def test_the_suffix_handles_a_root_folder_id() -> None:
     """A bare id still loses the declared prefix."""
-    assert instance_suffix(_MOUNT_ENTRY, "NucleusCloudMount-iCloud") == "iCloud"
+    assert (
+        services.instance_suffix(_MOUNT_ENTRY, "NucleusCloudMount-iCloud") == "iCloud"
+    )
 
 
 def test_the_suffix_drops_a_systemd_unit_suffix() -> None:
@@ -133,20 +136,22 @@ def test_the_suffix_drops_a_systemd_unit_suffix() -> None:
         "service": "cloud-mount-",
         "scope": "user",
     }
-    assert instance_suffix(entry, "cloud-mount-iCloud.service") == "iCloud"
+    assert services.instance_suffix(entry, "cloud-mount-iCloud.service") == "iCloud"
 
 
 def test_the_suffix_keeps_a_base_name_that_lacks_the_prefix() -> None:
     """An unrelated id is not truncated; only a matching prefix is removed."""
     assert (
-        instance_suffix(_MOUNT_ENTRY, "\\NucleusCloudMount\\OtherTask") == "OtherTask"
+        services.instance_suffix(_MOUNT_ENTRY, "\\NucleusCloudMount\\OtherTask")
+        == "OtherTask"
     )
 
 
 def test_the_suffix_of_a_path_separated_id_keeps_only_the_last_segment() -> None:
     """Both separators split a segment."""
     assert (
-        instance_suffix({}, "/run/user/1000/cloud-mount-iCloud") == "cloud-mount-iCloud"
+        services.instance_suffix({}, "/run/user/1000/cloud-mount-iCloud")
+        == "cloud-mount-iCloud"
     )
 
 
@@ -182,12 +187,9 @@ def test_the_instance_entry_does_not_require_prefix_match() -> None:
     assert "prefixMatch" not in entry
 
 
-def test_the_instance_helpers_share_the_entries_implementation() -> None:
-    """The pure helpers have one implementation, in ``entries``."""
+def test_the_instance_entry_helper_shares_the_entries_implementation() -> None:
+    """The pure entry helper lives in ``entries``, and the suffix rule in core services."""
     instance = "\\NucleusCloudMount\\NucleusCloudMount-iCloud"
-    assert instance_suffix(_MOUNT_ENTRY, instance) == entries.instance_suffix(
-        _MOUNT_ENTRY, instance
-    )
     assert instance_host_entry(_MOUNT_ENTRY, instance) == entries.instance_entry(
         _MOUNT_ENTRY, instance
     )

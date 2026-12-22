@@ -12,7 +12,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from nucleus.core import jsonio, users
+from nucleus.core import jsonio, services, users
 from nucleus_svc import console, context, entries, supervisor
 
 """Public API of this module."""
@@ -101,7 +101,7 @@ class Registry:
         home = os.environ.get("HOME", "")
         if not home:
             return ""
-        suffix = entries.instance_suffix(prefix_entry, instance)
+        suffix = services.instance_suffix(prefix_entry, instance)
         for mount in self.mounts:
             declared = context.object_of(mount)
             if declared is None or declared.get("id") != suffix:
@@ -283,7 +283,7 @@ def _instance_row(
     row_class: str,
 ) -> Row:
     """Return one expanded prefix-match row."""
-    suffix = entries.instance_suffix(platform, instance)
+    suffix = services.instance_suffix(platform, instance)
     return Row(
         key=key,
         display=f"{display} ({suffix})",
