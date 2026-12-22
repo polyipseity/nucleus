@@ -1,7 +1,7 @@
 ---
 description: "Use when adding or editing configs in src/nucleus_*/configs/, src/nucleus/config/, or application settings."
 name: "Application Config Policy"
-applyTo: "src/nucleus/config/**, src/nucleus/**/*.nix, src/nucleus_*/configs/**, src/nucleus_*/**/*.nix, src/nucleus_windows/**/*.py, src/flake.nix, src/users/**/*.json, tests/modules/*-tests.nix, tests/integration/*-tests.nix"
+applyTo: "src/nucleus/config/**, src/nucleus/**/*.nix, src/nucleus_*/configs/**, src/nucleus_*/**/*.nix, src/nucleus_windows/**/*.py, src/flake.nix, src/users/**/*.json, tests/src/**/*-tests.nix"
 ---
 
 # Application config policy

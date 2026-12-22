@@ -1,7 +1,7 @@
 # Size string parsing shared by VM provisioning. src/nucleus_vm/sizes.py
 # implements the IDENTICAL grammar; keep them in sync (see
 # test_size_grammar_parity_across_implementations in
-# tests/modules/vm-setup-manifest-tests.nix).
+# tests/src/nucleus_vm/manifests/vm-setup-manifest-tests.nix).
 #
 # Grammar: ^([0-9]+) ?(kB|MB|GB|TB|kiB|MiB|GiB|TiB)$
 #   - Decimal prefixes (kB/MB/GB/TB) multiply by powers of 10.

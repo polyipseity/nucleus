@@ -2,8 +2,7 @@
 # hermes-agent SOPS secrets.
 #
 # No `pkgs`, `lib` or file access on purpose: the two rules that decide whether
-# the gateway starts authenticated are fixture-tested on their own in
-# tests/modules/hermes-agent-tests.nix. Both name SOPS paths and recipient
+# the gateway starts authenticated stay pure. Both name SOPS paths and recipient
 # groups, so treat those literals as part of the contract.
 #   1. which catalog entries the gateway consumes, `consumers` containing
 #      "hermes-agent";

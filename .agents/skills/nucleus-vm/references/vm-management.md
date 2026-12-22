@@ -1,7 +1,7 @@
 ---
 description: "Use when adding or editing VM provisioning, manifests, or VM tests."
 name: "VM Management"
-applyTo: "src/nucleus_*/host/vms.nix, src/secrets/users/*.yml, tests/modules/vm-setup-manifest-tests.nix, src/nucleus_vm/**"
+applyTo: "src/nucleus_*/host/vms.nix, src/secrets/users/*.yml, tests/src/nucleus_vm/manifests/vm-setup-manifest-tests.nix, src/nucleus_vm/**"
 ---
 
 # VM management
@@ -12,13 +12,13 @@ Locals and parameters holding an id are `vm_id`, `$vmId`, `-VmId`, never `vm_nam
 
 Guest hostnames match host names and come from `hostname` in `VMs.json` (equal to `name`). Never edit literals: NixOS reads `NUCLEUS_VM_GUEST_HOSTNAME`, Packer `guest_hostname`, macOS `vm_hostname`, Windows Autounattend `__GUEST_HOSTNAME__`.
 
-Guest credentials come from per-user SOPS secrets, never the host login: `vm_guest_username` and `vm_guest_password` via `vmGuest` in the user registry, SSH keys in `src/nucleus_vm/manifests/vm-guest-ssh-public-key-paths.json`. Setup decrypts and injects; drift invalidates stale artifacts. Update `tests/modules/vm-setup-manifest-tests.nix` on any change.
+Guest credentials come from per-user SOPS secrets, never the host login: `vm_guest_username` and `vm_guest_password` via `vmGuest` in the user registry, SSH keys in `src/nucleus_vm/manifests/vm-guest-ssh-public-key-paths.json`. Setup decrypts and injects; drift invalidates stale artifacts. Update `tests/src/nucleus_vm/manifests/vm-setup-manifest-tests.nix` on any change.
 
 ## android-config
 
 All hosts: `nucleus vm android-config`, implemented in `src/nucleus_vm/android_config.py`. Flags: `--gapps`, `--adb-keys`, `--magisk`, `--root`, `--fake-wifi`, `--fake-wifi-revert`; no flags means manual path. Privileged access uses Magisk `su`, never `adb root`. `--root` sets `persist.sys.root_access=3` and leaves `ro.debuggable` at `0`. Fake Wi-Fi is host-side orchestration over fixed guest shell commands: setup and revert run through Magisk `su`, and setup persists the boot script at `/data/adb/service.d/nucleus-fake-wifi.sh`.
 
-A change touches `VMs.json` + `VMs.schema.json`, `src/nucleus_vm/`, the Windows apply hooks in `src/nucleus_windows/`, `tests/src/nucleus_vm/`, `tests/modules/vm-setup-manifest-tests.nix`, and every `MANUAL.md`.
+A change touches `VMs.json` + `VMs.schema.json`, `src/nucleus_vm/`, the Windows apply hooks in `src/nucleus_windows/`, `tests/src/nucleus_vm/`, `tests/src/nucleus_vm/manifests/vm-setup-manifest-tests.nix`, and every `MANUAL.md`.
 
 Android UTM freeze: CocoaSpice GStreamer teardown races CoreAudio, so `sound` is `none` in `VMs.json`. Recover by quitting UTM and running `nucleus vm start Android`. Diagnose with `sample <utm-pid> 5 -mayDie` and `adb devices` reporting `offline` (UTM #2221, #2364, #4781; CocoaSpice #5).
 
@@ -30,7 +30,7 @@ Config sync is on by default (`--no-vm-sync` / `-NoVMSync`). Full provision is o
 
 `sync` follows manifest changes on provisioned VMs and refreshes descriptors, scripts, UTM plists, and `virsh define`, never builds or GCs. `setup` handles first VM, missing images, drift, or new guest. `android-config` takes the flags above or the manual sequence: fastboot, `--gapps`, Enable ADB, sideload, reboot, Allow debugging, `--magisk`, `--root`, `--fake-wifi`. `gc` clears stale artifacts (`--gc-data` for orphaned disks, `--gc-disabled` for enabled guests only). `pack`/`unpack` copies a tree to another host. `start`/`stop` handles runtime; restart after sync when ports changed.
 
-Adding a VM: add the full `VMs.json` entry, run `nucleus vm setup` on each host platform, add a `tests/modules/vm-setup-manifest-tests.nix` case for platform constraints, and update `src/nucleus_*/host/MANUAL.md` when manual steps remain. Removing one: delete the `VMs.json` entry, then the disk and registration (`.utm` bundle on macOS, `virsh undefine` plus `.qcow2` on NixOS, `.qcow2` and start script on Windows).
+Adding a VM: add the full `VMs.json` entry, run `nucleus vm setup` on each host platform, add a `tests/src/nucleus_vm/manifests/vm-setup-manifest-tests.nix` case for platform constraints, and update `src/nucleus_*/host/MANUAL.md` when manual steps remain. Removing one: delete the `VMs.json` entry, then the disk and registration (`.utm` bundle on macOS, `virsh undefine` plus `.qcow2` on NixOS, `.qcow2` and start script on Windows).
 
 ## Image building
 

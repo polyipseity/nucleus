@@ -46,7 +46,7 @@ in
     mkEnableOption "deployment of the whisper ggml model weights"
     // {
       # A `true` default keeps this independent of the package registry;
-      # tests/modules/voice-transcription-tests.nix ties the two together.
+      # tests/src/nucleus_ai/voice-transcription-tests.nix ties the two together.
       default = true;
     };
 

@@ -21,7 +21,7 @@ let
   # installCargoBinstallPackages takes cargo as a store-path argument.
   # Entries are byte-ordered by name, so `@canary` suffixes sort after their
   # neighbours instead of grouping with them; test_registry_names_sorted in
-  # tests/modules/package-parity-tests.nix enforces it.
+  # tests/src/nucleus/core/package-parity-tests.nix enforces it.
   managedPackages = {
     "7zip" = {
       category = "cli";

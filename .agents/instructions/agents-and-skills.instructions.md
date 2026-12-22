@@ -1,7 +1,7 @@
 ---
 description: "Use when adding or editing agents configuration, skill management, or ClawHub provisioning."
 name: "Agents and Skills"
-applyTo: "src/nucleus_utils/agents.nix, src/nucleus_utils/cursor.nix, src/nucleus_utils/hermes-agent.nix, src/nucleus_windows/apply.py, src/nucleus_windows/app_shim.py, src/nucleus_windows/setup_bun.py, src/nucleus_windows/setup_pi.py, src/nucleus_windows/superpowers.py, src/nucleus_utils/agents.py, src/nucleus_utils/editors.py, src/nucleus_utils/harness/**, src/users/*/agents/**, src/users/*/cursor/**, src/users/*/hermes/plugins/**, src/users/*/opencode/**, src/users/*/pi/**, src/users/*/srt/**, tests/modules/harness-bridge-tests.nix"
+applyTo: "src/nucleus_utils/agents.nix, src/nucleus_utils/cursor.nix, src/nucleus_utils/hermes-agent.nix, src/nucleus_windows/apply.py, src/nucleus_windows/app_shim.py, src/nucleus_windows/setup_bun.py, src/nucleus_windows/setup_pi.py, src/nucleus_windows/superpowers.py, src/nucleus_utils/agents.py, src/nucleus_utils/editors.py, src/nucleus_utils/harness/**, src/users/*/agents/**, src/users/*/cursor/**, src/users/*/hermes/plugins/**, src/users/*/opencode/**, src/users/*/pi/**, src/users/*/srt/**, tests/src/nucleus_utils/harness/harness-bridge-tests.nix"
 ---
 
 # Agents and skills

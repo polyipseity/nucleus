@@ -10,6 +10,6 @@ Every env var is all-process by default; narrower scope needs inline `# WHY:`. T
 
 Host-keyed entries resolve to null elsewhere; consumers guard instead of substituting defaults. Delivery must cover POSIX shells, macOS GUI processes through `gui-env`, and PowerShell through `src/nucleus_utils/shell/profile.ps1.in` (`src/nucleus_utils/pwsh.nix` on POSIX, `src/nucleus_windows/shell_profile.py` on Windows). Toolchain values use stable SYSTEM root symlinks, never raw `/nix/store` paths. `RIP_GRAVEYARD` is userSpecific and its directory is created by activation, not by the variable alone.
 
-Valid narrow scopes are incorrect behavior for unintended consumers, platform-specific values, and build-time infeasibility. `"CLI-only"` is invalid on NixOS and Windows. Parity tests live in `tests/integration/env-parity-tests.nix`; a new variable needs coverage there.
+Valid narrow scopes are incorrect behavior for unintended consumers, platform-specific values, and build-time infeasibility. `"CLI-only"` is invalid on NixOS and Windows. Parity tests live in `tests/src/nucleus/config/env-parity-tests.nix`; a new variable needs coverage there.
 
 Exception table and path details: `.agents/skills/nucleus-platform/references/env-variable-scope.md`.

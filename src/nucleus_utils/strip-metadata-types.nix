@@ -5,7 +5,6 @@
 # NSSendFileTypes (UTIs), KDE Dolphin MimeType (MIME types) and Windows
 # context-menu verbs (extensions), and drift between them is silent: a format
 # missing from one list simply stops appearing in that file manager.
-# tests/integration/strip-metadata-tests.nix fails when a surface drifts.
 #
 # WHY: PDF (com.adobe.pdf) is in no list. No CLI tool rewrites PDF metadata in
 # place without invalidating signatures, so strip-metadata refuses PDFs;

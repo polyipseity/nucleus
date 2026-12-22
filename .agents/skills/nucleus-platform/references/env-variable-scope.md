@@ -43,4 +43,4 @@ Incorrect behavior for unintended consumers (`CC`/`CXX`/`LD` on macOS), platform
 
 ## Tests
 
-`tests/integration/env-parity-tests.nix` checks the catalog against the DSC scope split and reads both Windows env files. A new variable needs coverage there.
+`tests/src/nucleus/config/env-parity-tests.nix` checks the catalog against the DSC scope split and reads both Windows env files. A new variable needs coverage there.

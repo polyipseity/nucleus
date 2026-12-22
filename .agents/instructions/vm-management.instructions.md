@@ -1,7 +1,7 @@
 ---
 description: "Use when adding or editing VM provisioning, manifests, or VM tests."
 name: "VM Management"
-applyTo: "src/nucleus_*/host/vms.nix, src/secrets/users/*.yml, tests/modules/vm-setup-manifest-tests.nix, src/nucleus_vm/**"
+applyTo: "src/nucleus_*/host/vms.nix, src/secrets/users/*.yml, tests/src/nucleus_vm/manifests/vm-setup-manifest-tests.nix, src/nucleus_vm/**"
 ---
 
 # VM management
