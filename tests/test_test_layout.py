@@ -102,6 +102,12 @@ def _entry_violations(tests_root: Path, src_root: Path, repo_root: Path) -> list
             inside = Path(*relative.parts[1:])
             if inside == Path("__init__.py"):
                 continue
+            if not path.is_dir() and inside.parent == Path("."):
+                violations.append(
+                    f"{offending}: test file directly under tests/src; expected "
+                    f"tests under a directory mirroring src/"
+                )
+                continue
             mirrored = src_root / (inside if path.is_dir() else inside.parent)
             if not mirrored.is_dir():
                 violations.append(
@@ -161,6 +167,29 @@ def test_every_root_allowlist_entry_exists() -> None:
         name for name in _ROOT_ALLOWLIST if not (_REPO_ROOT / "tests" / name).exists()
     )
     assert missing == []
+
+
+def test_layout_violations_rejects_file_directly_under_tests_src(
+    tmp_path: Path,
+) -> None:
+    """A stray file directly under tests/src is rejected while __init__.py stays allowed."""
+    _write_files(
+        tmp_path,
+        (
+            "tests/__init__.py",
+            "tests/src/__init__.py",
+            "tests/src/test_stray.py",
+        ),
+    )
+    violations = _layout_violations(tmp_path)
+    assert any(
+        "tests/src/test_stray.py" in violation
+        and "directly under tests/src" in violation
+        for violation in violations
+    ), f"expected stray tests/src violation: {violations}"
+    assert not any("tests/src/__init__.py" in violation for violation in violations), (
+        f"expected tests/src/__init__.py to be accepted: {violations}"
+    )
 
 
 def test_layout_violations_accepts_mirrored_tests(tmp_path: Path) -> None:
