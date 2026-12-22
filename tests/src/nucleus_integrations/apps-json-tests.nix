@@ -3,7 +3,7 @@
 # Validates apps.json data integrity: host validity, autostart wiring,
 # statusIcon structure, and scope invariants.
 #
-# Run with: nix-instantiate --eval tests/src/nucleus_integrations/apps-json-tests.nix
+# Run with: nix-instantiate --eval --strict tests/src/nucleus_integrations/apps-json-tests.nix
 
 let
   inherit (import ../../lib.nix)

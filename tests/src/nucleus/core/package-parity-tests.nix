@@ -9,7 +9,7 @@
 #   • src/nucleus_nixos/host/desktop.nix installs nothing managedPackages provides
 #   • homebrew.kind is the documented formula|cask and carries a name
 #
-# Run with: nix-instantiate --eval tests/src/nucleus/core/package-parity-tests.nix
+# Run with: nix-instantiate --eval --strict tests/src/nucleus/core/package-parity-tests.nix
 
 let
   lib = import <nixpkgs/lib>;

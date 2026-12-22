@@ -26,7 +26,7 @@ let
     keep-outputs = true;
     lazy-trees = true;
     eval-cores = 0;
-    # min-free matches the health-check limit in scripts/health-check.{sh,ps1}
+    # min-free matches DEFAULT_HEALTH_MIN_FREE_BYTES in src/nucleus_apply/env.py
     # so the daemon starts reclaiming where pre-flight starts blocking.
     min-free = 16000000000; # 16 GB
   };

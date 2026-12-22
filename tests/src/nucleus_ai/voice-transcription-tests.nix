@@ -10,7 +10,7 @@
 #   • the lockfile `whisper` section is non-empty and every entry is a
 #     {url, revision, hash} object whose url embeds its own revision
 #
-# Run with: nix-instantiate --eval tests/src/nucleus_ai/voice-transcription-tests.nix
+# Run with: nix-instantiate --eval --strict tests/src/nucleus_ai/voice-transcription-tests.nix
 
 let
   inherit (import ../../lib.nix) assert';

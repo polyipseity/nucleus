@@ -4,8 +4,8 @@
  * answers tool-permission requests from a messaging channel, and delivers prompts
  * queued with `/harness send opencode <text>`.
  *
- * v2 contract (server side, evidence in
- * .superpowers/sdd/plan/reports/opencode-v2-contract.md and throwaway probes of
+ * v2 contract (server side, see
+ * tests/src/users/default/opencode/plugins/plugin-import-tests.ts and the
  * @opencode/plugin@2.3.0 / @opencode/client promise types):
  *   - events: `context.event.subscribe()` yields v2 bus events, including
  *     `session.idle` (data.sessionID), `permission.asked` (data.id, data.sessionID,
