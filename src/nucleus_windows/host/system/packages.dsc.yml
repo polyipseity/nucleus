@@ -24,7 +24,8 @@ resources:
     type: Microsoft.WinGet/Package
     metadata:
       description: >-
-        rv R project package manager for Windows; POSIX workflow is handled by T18.
+        rv R project package manager on all hosts; Windows pre-installs R
+        libraries through rv while POSIX uses Nix.
     properties:
       id: A2-Ai.rv
       source: winget

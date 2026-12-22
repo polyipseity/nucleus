@@ -16,6 +16,7 @@ let
   inherit (import ../../../lib.nix) assert';
 
   coreModuleText = builtins.readFile ../../../../src/nucleus/core/default.nix;
+  overridesText = builtins.readFile ../../../../src/nucleus_packages/nixpkgs-overrides.nix;
 
   # --- Extract managedPackages entry names from core/default.nix text ---
   # Scope extraction to the managedPackages = { ... }; block.
@@ -310,15 +311,42 @@ let
     ) "managedPackages must register libnotify as a Linux-only CLI backend";
 
   # All nixpkgs attrs extracted from core/default.nix must resolve, or be provided by
-  # the flake overlay when absent from upstream nixpkgs.
+  # the flake overlay or a local override when absent from upstream nixpkgs.
   test_managed_nixpkgs_attrs_resolve =
     let
       pkgs' = import <nixpkgs> { };
       pathOf = s: lib.strings.splitString "." s;
-      overlayProvides = s: lib.hasInfix "\n              ${s} = prev.stdenv.mkDerivation" flakeText;
+      overlayProvides =
+        s: lib.hasInfix "${s} = prev." flakeText || lib.hasInfix "${s} = prev." overridesText;
       resolves = s: lib.hasAttrByPath (pathOf s) pkgs' || overlayProvides s;
     in
     assert' (builtins.all resolves nixpkgsAttrs) "All managedPackages nixpkgs attrs must resolve in nixpkgs";
+
+  # rv is provisioned on every host: Nix on POSIX through the local override and
+  # WinGet on Windows, with no per-host enable gate. The override takes the
+  # newer Rust platform from nixpkgs-next because pinned Rust 1.98 lacks
+  # std::fs::set_times used by rv 0.24.
+  test_rv_registered_on_every_host =
+    let
+      block = entryBlocks.rv or "";
+      rvChunks = builtins.filter (chunk: lib.hasInfix "rv = prev.callPackage ./rv.nix {" chunk) (
+        lib.strings.splitString "# TEMPORARY:" overridesText
+      );
+      rvOverride = if builtins.length rvChunks == 1 then builtins.head rvChunks else "";
+    in
+    assert'
+      (
+        block != ""
+        && !lib.hasInfix "enable = {" block
+        && lib.hasInfix "nixpkgs = \"rv\";" block
+        && lib.hasInfix "winget = \"A2-Ai.rv\";" block
+        && rvOverride != ""
+        && lib.hasInfix "pinned nixpkgs has no rv package" rvOverride
+        && lib.hasInfix "# REMOVE WHEN: pinned nixpkgs provides rv" rvOverride
+        && lib.hasInfix "# WHY: rv is provisioned on macOS and NixOS" rvOverride
+        && lib.hasInfix "rustPlatform = nixpkgsNext.legacyPackages.\${prev.stdenv.hostPlatform.system}.rustPlatform;" rvOverride
+      )
+      "managedPackages must register rv on every host with nixpkgs rv, winget A2-Ai.rv, no enable map, and a marked local override supplying the nixpkgs-next rustPlatform";
 
   # Dotted nixpkgs attribute paths must resolve via path traversal.
   test_dotted_nixpkgs_paths_resolve =
@@ -453,6 +481,7 @@ let
     test_no_undocumented_homebrew_kind
     test_nixos_desktop_has_no_registry_duplicates
     test_availability_predicate_symmetry
+    test_rv_registered_on_every_host
   ];
 in
 builtins.seq (builtins.deepSeq allTests null) {

@@ -280,9 +280,8 @@ in
             "${litellmMasterKeyPath}"
         '';
 
-    # WHY: rv is a Windows-first gap fallback. When the POSIX gap manifest has
-    # no dependencies the provisioner no-ops; when it does, the committed
-    # rv.lock makes the sync deterministic.
+    # WHY: rv runs on every host; the committed rv.lock keeps the package sync
+    # deterministic, and a missing lockfile is generated for the next commit.
     provisionRvPackages = lib.hm.dag.entryAfter [ "provisionHarnessModels" ] ''
       "${nucleusApps.nucleus}/bin/nucleus" packages sync-rv \
         "${repoRoot}"
