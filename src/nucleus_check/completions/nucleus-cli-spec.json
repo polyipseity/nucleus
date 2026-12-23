@@ -1834,6 +1834,11 @@
               "long": "--rm-bak",
               "takesValue": false,
               "description": "Remove the .bak backup on success"
+            },
+            {
+              "long": "--pdf-only",
+              "takesValue": false,
+              "description": "Optimize only inputs whose MIME type is application/pdf"
             }
           ],
           "positionals": [

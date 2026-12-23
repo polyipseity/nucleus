@@ -1238,6 +1238,12 @@ _FIXTURE_PREFIX = "tests/fixtures/"
 """An absolute home path, which pins a fixture to one machine."""
 _HOME_PATHS = ("/Users/", "/home/")
 
+"""The fixture subtree whose host-keyed homeDirectory values model platform homes."""
+# WHY: the user-registry fixture intentionally models host-keyed homeDirectory
+# values for MacBook, NixOS, and Windows, so its synthetic /Users/test-user and
+# /home/test-user paths are fixture data rather than machine-specific repo paths.
+_FIXTURE_HOME_EXEMPT = "tests/fixtures/user-registry/"
+
 
 def _fixture_shape(tree: Tree, has_args: bool, paths: tuple[str, ...]) -> _Scanned:
     """Report fixture contents that cannot be used portably."""
@@ -1246,6 +1252,8 @@ def _fixture_shape(tree: Tree, has_args: bool, paths: tuple[str, ...]) -> _Scann
     findings: list[Finding] = []
     for path in files:
         if not path.startswith(_FIXTURE_PREFIX):
+            continue
+        if path.startswith(_FIXTURE_HOME_EXEMPT):
             continue
         if not (tree.root / path).is_file():
             continue

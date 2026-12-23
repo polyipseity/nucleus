@@ -999,6 +999,48 @@ def test_fixture_shape_reports_a_home_path_on_any_line(tmp_path: Path) -> None:
     ]
 
 
+def test_fixture_shape_exempts_the_user_registry_home_directory_fixture(
+    tmp_path: Path,
+) -> None:
+    """The user-registry fixture models host-keyed home directories as data."""
+    fixture = "tests/fixtures/user-registry/src/users/test-user/profile.json"
+    _write(
+        tmp_path,
+        fixture,
+        '{\n  "homeDirectory": {\n    "MacBook": "/Users/test-user",\n'
+        '    "NixOS": "/home/test-user"\n  }\n}\n',
+    )
+
+    scanned = repo_policy_pattern._fixture_shape(_tree(tmp_path), True, (fixture,))
+
+    assert scanned.report.findings == ()
+
+
+def test_fixture_shape_full_mode_scans_nested_fixtures_and_exempts_user_registry(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A whole-tree run scans every tracked nested fixture except the exempt subtree."""
+    exempt = "tests/fixtures/user-registry/src/users/test-user/profile.json"
+    nested = "tests/fixtures/nested/deep/profile.json"
+    _write(
+        tmp_path,
+        exempt,
+        '{"homeDirectory": {"MacBook": "/Users/test-user", "NixOS": "/home/test-user"}}\n',
+    )
+    _write(tmp_path, nested, '{\n  "home": "/home/probe/file"\n}\n')
+    calls = _stub_git(monkeypatch, tracked=(exempt, nested))
+
+    scanned = repo_policy_pattern._fixture_shape(_tree(tmp_path), False, ())
+
+    assert calls == [("git", "-C", str(tmp_path), "ls-files", "--", "tests/fixtures/*")]
+    assert [finding.message for finding in scanned.report.findings] == [
+        (
+            f"{nested}: fixture contains an absolute home path; store a "
+            "repo-relative form"
+        )
+    ]
+
+
 def test_fixture_shape_allows_an_equals_sign_in_a_fixture_name(
     tmp_path: Path,
 ) -> None:

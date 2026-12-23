@@ -1,6 +1,6 @@
 """The Python check steps, as one readable table from step number to body.
 
-Each module beside this one implements a step; this table is the only place the
+Each step module beside this one implements a step; this table is the only place the
 numbers and display names live, so the registry order, the
 ``--list-steps`` output, and the modules cannot drift apart.
 

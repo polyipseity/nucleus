@@ -837,6 +837,49 @@ def test_a_provider_with_shell_redirection_is_reported(
     )
 
 
+def test_help_flag_only_in_help_is_reported(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A flag the Python help advertises and the spec omits is drift."""
+    root = _tree(tmp_path)
+    _write_demo_command(root, stdout="usage: demo [--help] [--flag] [--extra]\n")
+
+    assert completions_fresh._drift(_context(root)) is False
+
+    _, err = _lines(capsys)
+    assert "[step 10] check: error: demo: help flag --extra missing from spec" in err
+    assert "[step 10] check: error: help/spec drift detected" in err
+
+
+def test_a_help_flag_named_help_is_still_checked_against_the_spec(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``--help`` is reported like any other help flag when the spec omits it."""
+    root = _tree(tmp_path, flags=("--flag",))
+    _write_demo_command(root, stdout="usage: demo [--help] [--flag]\n")
+
+    assert completions_fresh._drift(_context(root)) is False
+
+    _, err = _lines(capsys)
+    assert "[step 10] check: error: demo: help flag --help missing from spec" in err
+    assert "[step 10] check: error: help/spec drift detected" in err
+
+
+def test_the_help_extractor_reads_usage_groups_and_option_lines() -> None:
+    """Both ``usage:`` bracket groups and an indented option table count."""
+    text = (
+        "usage: demo [--help] [--config[=PATH]]\n"
+        "  -n, --dry-run\n"
+        "not a flag line with --ignored\n"
+    )
+
+    assert completions_fresh._extract_long_flags(text) == {
+        "--help",
+        "--config",
+        "--dry-run",
+    }
+
+
 def test_spec_flag_missing_from_help_is_reported(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

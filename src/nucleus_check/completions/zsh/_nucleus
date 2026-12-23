@@ -652,6 +652,7 @@ _nucleus_utils() {
           _arguments \
             '--preset[Optimization preset]:preset:(default ebook prepress printer screen)' \
             '--rm-bak[Remove the .bak backup on success]' \
+            '--pdf-only[Optimize only inputs whose MIME type is application/pdf]' \
             '*:file:'
           ;;
         strip-metadata)

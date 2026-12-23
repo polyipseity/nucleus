@@ -1012,6 +1012,7 @@ $nucleusUtilsFlags = @(
   '--home',
   '--hook',
   '--host',
+  '--pdf-only',
   '--preset',
   '--registry',
   '--repo-root',

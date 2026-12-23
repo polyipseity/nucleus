@@ -3,9 +3,9 @@
 The generated zsh file comes from ``nucleus_check.completions.generate``,
 which owns the spec rendering, so the step runs it in check mode instead of
 growing a second generator that would have to match the first byte for byte. The
-help/spec comparison is Python: it runs each command's ``--help`` through the
-checkout's Python entry point, so a flag source text merely mentions is not
-counted as bindable.
+help/spec comparison runs each command's ``--help`` through the checkout's
+Python entry point and compares the long flags the help text advertises with the
+spec's flags in both directions.
 
 The ``nucleus-apps.json`` freshness build is shared with step 03 through
 ``nucleus-apps-manifest.result`` in the run's wave directory. The Python runner
@@ -656,7 +656,7 @@ def _provider_commands(text: str) -> tuple[str, ...]:
 
 
 def _drift(context: StepContext) -> bool:
-    """Compare every app's help flags with its spec flags and its pwsh parameters."""
+    """Compare every app's Python help flags with its spec flags."""
     started = time.monotonic()
     spec_path = context.repo_root / _SPEC
     if not spec_path.is_file():
@@ -736,7 +736,7 @@ def _flag_longs(entries: JSON, platform: str, found: set[str]) -> None:
 
 
 def _help_flag_errors(context: StepContext, name: str, flags: set[str]) -> list[str]:
-    """Return the spec flags the command's Python help does not advertise."""
+    """Return the help/spec flag mismatches for one command's Python help."""
     completed = process.run(
         command_argv(context.repo_root / "src", name, "--help"),
         cwd=context.repo_root,
@@ -749,11 +749,34 @@ def _help_flag_errors(context: StepContext, name: str, flags: set[str]) -> list[
         detail = _first_line(completed.stderr)
         message = f"{name}: --help failed through the python entry point"
         return [f"{message}: {detail}" if detail else message]
-    return [
+    found = _extract_long_flags(completed.stdout)
+    errors = [
+        f"{name}: help flag {flag} missing from spec" for flag in sorted(found - flags)
+    ]
+    errors += [
         f"{name}: spec flag {flag} missing from help"
         for flag in sorted(flags)
         if flag not in completed.stdout
     ]
+    return errors
+
+
+def _extract_long_flags(text: str) -> set[str]:
+    """Return every ``--long`` flag a help text advertises in usage or option lines."""
+    found: set[str] = set()
+    for line in text.splitlines():
+        if re.match(r"^(usage|Usage):", line):
+            # Usage bracket groups, including nested [=<...>].
+            for group in re.findall(r"\[([^\]]*(?:\[[^\]]*\][^\]]*)*)\]", line):
+                found.update(re.findall(r"--[a-z0-9][a-z0-9-]*", group))
+        match = re.match(
+            r"^[ \t]*((?:-|--)[a-z0-9][a-z0-9-]*"
+            r"(?:\s*[|,]\s*(?:-|--)[a-z0-9][a-z0-9-]*)*)",
+            line,
+        )
+        if match:
+            found.update(re.findall(r"--[a-z0-9][a-z0-9-]*", match.group(1)))
+    return found
 
 
 def _say_phase(context: StepContext, label: str, started: float) -> None:
