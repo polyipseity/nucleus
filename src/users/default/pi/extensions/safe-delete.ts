@@ -74,16 +74,21 @@ function collectStream(stream: NodeJS.ReadableStream | null): Promise<string> {
 	}
 	return new Promise((resolve) => {
 		let text = "";
+		let settled = false;
+		const settle = (): void => {
+			if (settled) {
+				return;
+			}
+			settled = true;
+			resolve(text);
+		};
 		stream.setEncoding("utf8");
 		stream.on("data", (chunk: string) => {
 			text += chunk;
 		});
-		stream.on("end", () => {
-			resolve(text);
-		});
-		stream.on("error", () => {
-			resolve(text);
-		});
+		stream.on("end", settle);
+		stream.on("error", settle);
+		stream.on("close", settle);
 	});
 }
 
@@ -92,7 +97,15 @@ export const spawnHarnessFilter: SpawnFn = async (command, args, stdin, timeoutM
 		let settled = false;
 		let timedOut = false;
 		let timer: ReturnType<typeof setTimeout> | undefined;
-		const child = spawn(command, [...args], { stdio: ["pipe", "pipe", "pipe"] });
+		// WHY shell on Windows only: Windows exposes `nucleus` only as `nucleus.cmd`,
+		// which child_process cannot execute without a shell. The runner command and
+		// arguments are fixed constants and the hook payload travels on stdin, so no
+		// agent input reaches the shell.
+		const child = spawn(command, [...args], {
+			stdio: ["pipe", "pipe", "pipe"],
+			shell: process.platform === "win32",
+			windowsHide: true,
+		});
 		const stdoutPromise = collectStream(child.stdout);
 		const stderrPromise = collectStream(child.stderr);
 
