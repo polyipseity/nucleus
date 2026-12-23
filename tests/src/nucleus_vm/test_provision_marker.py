@@ -7,6 +7,7 @@ import pytest
 from nucleus.core.jsonio import JSON
 from nucleus_vm import manifest, provision_marker
 from nucleus_vm.credentials import Credentials
+from nucleus_vm.options import Options
 
 """Public API of this module."""
 __all__ = ()
@@ -99,3 +100,125 @@ def test_refresh_then_match(tmp_path: Path) -> None:
     provision_marker.refresh(marker, "expected")
 
     assert provision_marker.matches(marker, "expected") is True
+
+
+def _windows_vm(iso_url: str | None) -> manifest.Vm:
+    """Return a Windows manifest entry with ``iso_url``."""
+    document: dict[str, JSON] = {
+        **_DOCUMENT,
+        "type": "Windows",
+        "Windows": {"edition": "pro", "isoUrl": iso_url},
+    }
+    return manifest.Vm(id="Windows", type="Windows", document=document)
+
+
+def _windows_fingerprint(root: Path, vm: manifest.Vm, options: Options) -> str:
+    """Return the Windows type fingerprint for the checkout ``root``."""
+    return provision_marker.type_fingerprint(
+        root / "src" / "nucleus_vm",
+        "Windows",
+        credentials=_credentials(),
+        vm=vm,
+        options=options,
+    )
+
+
+def test_windows_type_fingerprint_is_stable(tmp_path: Path) -> None:
+    """Unchanged Windows resolution inputs hash to the same fingerprint."""
+    vm = _windows_vm("https://example.test/win11.iso")
+    options = Options(windows_iso_source="url", windows_iso_retries=1)
+
+    first = _windows_fingerprint(tmp_path, vm, options)
+    second = _windows_fingerprint(tmp_path, vm, options)
+
+    assert first == second
+    assert len(first) == 64
+
+
+def test_windows_type_fingerprint_changes_with_iso_url(tmp_path: Path) -> None:
+    """Changing the resolved URL changes the fingerprint."""
+    before = _windows_fingerprint(
+        tmp_path, _windows_vm("https://example.test/a.iso"), Options()
+    )
+    after = _windows_fingerprint(
+        tmp_path, _windows_vm("https://example.test/b.iso"), Options()
+    )
+
+    assert after != before
+
+
+def test_windows_type_fingerprint_changes_with_source(tmp_path: Path) -> None:
+    """Changing the ISO source changes the fingerprint."""
+    vm = _windows_vm(None)
+    before = _windows_fingerprint(tmp_path, vm, Options(windows_iso_source="auto"))
+    after = _windows_fingerprint(tmp_path, vm, Options(windows_iso_source="mido"))
+
+    assert after != before
+
+
+def test_windows_type_fingerprint_changes_with_retries(tmp_path: Path) -> None:
+    """Changing the retry count changes the fingerprint."""
+    vm = _windows_vm(None)
+    before = _windows_fingerprint(tmp_path, vm, Options(windows_iso_retries=0))
+    after = _windows_fingerprint(tmp_path, vm, Options(windows_iso_retries=2))
+
+    assert after != before
+
+
+def test_windows_type_fingerprint_changes_with_explicit_iso_path(
+    tmp_path: Path,
+) -> None:
+    """Changing the explicit ISO path changes the fingerprint."""
+    vm = _windows_vm(None)
+    before = _windows_fingerprint(tmp_path, vm, Options(windows_iso="one.iso"))
+    after = _windows_fingerprint(tmp_path, vm, Options(windows_iso="two.iso"))
+
+    assert after != before
+
+
+def test_windows_type_fingerprint_changes_with_mido_script_contents(
+    tmp_path: Path,
+) -> None:
+    """Changing the Mido script bytes changes the fingerprint."""
+    script = (
+        tmp_path / "vendor" / "qvm-create-windows-qube" / "windows" / "isos" / "mido.sh"
+    )
+    script.parent.mkdir(parents=True)
+    script.write_text("one\n", encoding="utf-8")
+    vm = _windows_vm(None)
+    options = Options(windows_iso_source="mido")
+    before = _windows_fingerprint(tmp_path, vm, options)
+
+    script.write_text("two\n", encoding="utf-8")
+
+    assert _windows_fingerprint(tmp_path, vm, options) != before
+
+
+def test_windows_type_fingerprint_changes_with_override_script_contents(
+    tmp_path: Path,
+) -> None:
+    """Changing an overridden Mido script changes the fingerprint."""
+    script = tmp_path / "custom-mido.sh"
+    script.write_text("one\n", encoding="utf-8")
+    vm = _windows_vm(None)
+    options = Options(windows_iso_source="mido", mido_script=str(script))
+    before = _windows_fingerprint(tmp_path, vm, options)
+
+    script.write_text("two\n", encoding="utf-8")
+
+    assert _windows_fingerprint(tmp_path, vm, options) != before
+
+
+def test_windows_type_fingerprint_changes_with_override_patch_contents(
+    tmp_path: Path,
+) -> None:
+    """Changing an overridden Mido patch changes the fingerprint."""
+    patch = tmp_path / "custom.patch"
+    patch.write_text("one\n", encoding="utf-8")
+    vm = _windows_vm(None)
+    options = Options(windows_iso_source="mido", mido_patch_file=str(patch))
+    before = _windows_fingerprint(tmp_path, vm, options)
+
+    patch.write_text("two\n", encoding="utf-8")
+
+    assert _windows_fingerprint(tmp_path, vm, options) != before

@@ -1,5 +1,7 @@
 """Parse and dispatch tests for the ``nucleus vm`` entry point."""
 
+from pathlib import Path
+
 import pytest
 
 from nucleus import Invocation
@@ -67,6 +69,42 @@ def test_invalid_windows_iso_retries_is_refused(
     """A retry count must be a non-negative integer."""
     assert _run("--windows-iso-retries", "-1", "list") == 1
     assert "invalid --windows-iso-retries value: -1" in capsys.readouterr().err
+
+
+def test_windows_iso_flags_parse_into_the_option_set(tmp_path: Path) -> None:
+    """Every advertised Windows installer option reaches the option set."""
+    iso = tmp_path / "Win11.iso"
+    patch = tmp_path / "mido-iso-link.patch"
+    script = tmp_path / "mido.sh"
+    options = cli.parse(
+        Invocation(
+            "vm",
+            (
+                "--windows-iso",
+                str(iso),
+                "--windows-iso-source",
+                "mido",
+                "--windows-iso-retries",
+                "2",
+                "--mido-patch-file",
+                str(patch),
+                "--mido-script",
+                str(script),
+                "build-system",
+                "Windows",
+            ),
+            frozenset(),
+            {},
+        )
+    )
+
+    assert options.action == "build-system"
+    assert options.arguments == ("Windows",)
+    assert options.windows_iso == str(iso)
+    assert options.windows_iso_source == "mido"
+    assert options.windows_iso_retries == 2
+    assert options.mido_patch_file == str(patch)
+    assert options.mido_script == str(script)
 
 
 def test_flag_after_the_action_is_folded_in_and_an_unknown_one_warns(
