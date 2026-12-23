@@ -954,9 +954,14 @@ def clear_last_device() -> None:
 # --- Config resolution -------------------------------------------------------
 
 
+def _parse_config(text: str) -> dict[str, Any]:
+    """Parse one CamillaDSP config text."""
+    return yaml.safe_load(text) or {}
+
+
 def _load_config(config_file: Path) -> dict[str, Any]:
-    """Parse one CamillaDSP config file."""
-    return yaml.safe_load(config_file.read_text()) or {}
+    """Read and parse one CamillaDSP config file."""
+    return _parse_config(config_file.read_text())
 
 
 def _devices(config: dict[str, Any]) -> dict[str, Any]:
@@ -1083,7 +1088,7 @@ def resolve_playback_device(config_file: Path) -> str:
     nothing is reserialized needlessly.
     """
     original = config_file.read_text()
-    config = _load_config(config_file)
+    config = _parse_config(original)
     if _device_of(config, "playback"):
         return original
     capture_device, loopback = _capture_endpoint_of(config)
@@ -1434,9 +1439,6 @@ def run(port: int, config_file: Path) -> int:
                 else ""
             )
             _warn(f"tick failed: {error}{detail}")
-            client.reset()
-        except (ValueError, json.JSONDecodeError) as error:
-            _warn(f"tick failed: {error}")
             client.reset()
         except Exception as error:  # noqa: BLE001 - websockets raises its own types
             _warn(f"tick failed: {error}")

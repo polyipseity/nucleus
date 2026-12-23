@@ -8,6 +8,7 @@ as waits rather than waited out.
 """
 
 import dataclasses
+import json
 import re
 from collections.abc import Callable
 from pathlib import Path
@@ -242,6 +243,53 @@ def test_a_set_playback_device_is_returned_verbatim(
     )
     assert heartbeat.resolve_playback_device(config) == original
     assert heartbeat.target_playback_device(config) == "USB DAC"
+
+
+def test_resolve_reads_the_config_once_and_keeps_the_parsed_config_in_sync(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A file changed between reads cannot desynchronize the text and parsed config."""
+    config = _config(tmp_path / "config.yml")
+    original = config.read_text()
+    mutated = _config(tmp_path / "mutated.yml", playback="Injected").read_text()
+    reads: list[Path] = []
+
+    def _read_text(path: Path) -> str:
+        """Return the original config first, then a mutated config for later reads."""
+        reads.append(path)
+        return original if len(reads) == 1 else mutated
+
+    monkeypatch.setattr(Path, "read_text", _read_text)
+    monkeypatch.setattr(heartbeat, "probe_default_output", lambda: "Speakers")
+    monkeypatch.setattr(
+        heartbeat, "list_available_devices", lambda _capture: ["Speakers", "Spare"]
+    )
+    resolved = heartbeat.resolve_playback_device(config)
+    assert reads == [config]
+    assert _playback_device(resolved) == "Speakers"
+
+
+def test_a_set_playback_device_is_unaffected_by_a_later_file_change(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The original text comes from the same read as the parsed config."""
+    config = _config(tmp_path / "config.yml", playback="USB DAC")
+    original = config.read_text()
+    mutated = _config(tmp_path / "mutated.yml").read_text()
+    reads: list[Path] = []
+
+    def _read_text(path: Path) -> str:
+        """Return the original config first, then a mutated config for later reads."""
+        reads.append(path)
+        return original if len(reads) == 1 else mutated
+
+    monkeypatch.setattr(Path, "read_text", _read_text)
+    monkeypatch.setattr(heartbeat, "probe_default_output", lambda: "Speakers")
+    monkeypatch.setattr(
+        heartbeat, "list_available_devices", lambda _capture: ["Speakers"]
+    )
+    assert heartbeat.resolve_playback_device(config) == original
+    assert reads == [config]
 
 
 def test_the_system_default_wins_over_the_saved_device(
@@ -741,6 +789,55 @@ def test_both_toggles_off_keep_the_loop_alive_without_binding(
     assert trace.probes == 0
     assert trace.calls == []
     assert trace.waits == [heartbeat.BASE_SLEEP, heartbeat.BASE_SLEEP]
+
+
+def test_a_config_read_error_warns_and_resets_the_tick(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A config read failure takes the single reset/warn path and keeps the loop alive."""
+    config = _config(tmp_path / "config.yml")
+    original_read_text = Path.read_text
+
+    def _read_text(path: Path) -> str:
+        """Refuse only the heartbeat config, leaving every other read intact."""
+        if path == config:
+            raise OSError("config unreadable")
+        return original_read_text(path)
+
+    monkeypatch.setattr(Path, "read_text", _read_text)
+    trace = _drive(monkeypatch, config, ticks=1, replies=_Replies(up=True))
+    err = capsys.readouterr().err
+    assert trace.calls == ["GetState", "reset"]
+    assert err.count("tick failed: config unreadable") == 1
+    assert trace.waits == [10]
+
+
+@pytest.mark.parametrize(
+    "error",
+    [ValueError("bad tick"), json.JSONDecodeError("bad json", "doc", 0)],
+    ids=["value-error", "json-decode-error"],
+)
+def test_a_json_or_value_error_warns_and_resets_the_tick(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    error: ValueError,
+) -> None:
+    """The remaining exception branch catches both and resets once."""
+    config = _config(tmp_path / "config.yml")
+
+    def _raise() -> str | None:
+        """Fail the default-output probe with the configured error."""
+        raise error
+
+    monkeypatch.setattr(heartbeat, "probe_default_output", _raise)
+    trace = _drive(monkeypatch, config, ticks=1, replies=_Replies(up=True))
+    err = capsys.readouterr().err
+    assert trace.calls == ["GetState", "reset"]
+    assert err.count(f"tick failed: {error}") == 1
+    assert trace.waits == [10]
 
 
 def test_the_flags_default_to_the_configured_port_and_config() -> None:
