@@ -1056,18 +1056,19 @@ $nucleusVmFlags = @(
 # --- END GENERATED ---
 
 function Resolve-NucleusRepoRoot {
-  if ($env:NUCLEUS_REPO_ROOT) {
-    return $env:NUCLEUS_REPO_ROOT
+  # check-suppress:suppression_doc: nucleus is absent before the first apply
+  $nucleusCommand = Get-Command -Name 'nucleus' -CommandType Application -ErrorAction SilentlyContinue |
+    Select-Object -First 1
+  if (-not $nucleusCommand) {
+    throw 'Resolve-NucleusRepoRoot: nucleus command not found; run via nucleus apply'
   }
-  # check-suppress:suppression_doc: repo-membership probe -- may run outside the nucleus repo
-  $gitRoot = git rev-parse --show-toplevel 2>$null
-  if ($gitRoot -and (Test-Path (Join-Path $gitRoot "src/flake.nix"))) {
-    return $gitRoot
+  $lines = & $nucleusCommand.Source utils shell repo-root
+  $status = $LASTEXITCODE
+  $root = ($lines | Out-String).Trim()
+  if ($status -ne 0 -or [string]::IsNullOrWhiteSpace($root)) {
+    throw "Resolve-NucleusRepoRoot: cannot determine the nucleus repository root; run via nucleus apply"
   }
-  if ($IsWindows) {
-    throw "Resolve-NucleusRepoRoot: NUCLEUS_REPO_ROOT not set; run via nucleus apply"
-  }
-  return $null
+  return $root
 }
 
 if ($IsWindows) {

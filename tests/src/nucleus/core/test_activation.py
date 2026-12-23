@@ -1,0 +1,132 @@
+"""The shared activation helpers and the host re-exports of one implementation."""
+
+import os
+import sys
+from collections.abc import Sequence
+
+import pytest
+
+from nucleus.core import activation
+from nucleus_macos import _support as macos_support
+from nucleus_nixos import _support as nixos_support
+
+"""Public API of this test module (empty)."""
+__all__ = ()
+
+"""Every helper the host packages share with the core module."""
+_SHARED_HELPERS = (
+    "ActivationError",
+    "entry",
+    "error",
+    "fail",
+    "notice",
+    "run",
+    "say",
+    "warn",
+)
+
+
+@pytest.mark.parametrize("name", _SHARED_HELPERS)
+def test_each_host_support_reexports_the_core_helper(name: str) -> None:
+    """Both host packages expose the one core implementation."""
+    core = getattr(activation, name)
+    assert getattr(macos_support, name) is core
+    assert getattr(nixos_support, name) is core
+
+
+def test_notice_uses_the_f1_level_shape(capsys: pytest.CaptureFixture[str]) -> None:
+    """A notice prints the label, the level, and the message on stdout."""
+    activation.notice("repo-root", "check this")
+    captured = capsys.readouterr()
+    assert captured.out == "repo-root: notice: check this\n"
+    assert captured.err == ""
+
+
+def test_both_host_notices_print_the_same_f1_line(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The host packages align notice output on the same F1 level line."""
+    macos_support.notice("label", "message")
+    nixos_support.notice("label", "message")
+    assert capsys.readouterr().out == "label: notice: message\nlabel: notice: message\n"
+
+
+def test_say_prints_an_unlevelled_stdout_line(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """An unlevelled line goes to stdout under the label."""
+    activation.say("step", "message")
+    captured = capsys.readouterr()
+    assert captured.out == "step: message\n"
+    assert captured.err == ""
+
+
+def test_warn_and_error_write_stderr_lines(capsys: pytest.CaptureFixture[str]) -> None:
+    """Warnings and errors go to stderr with their F1 level markers."""
+    activation.warn("step", "careful")
+    activation.error("step", "failed")
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == "step: warning: careful\nstep: error: failed\n"
+
+
+def test_fail_writes_the_error_line_and_raises(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A reported failure prints its error line before raising."""
+    with pytest.raises(activation.ActivationError, match="failed"):
+        activation.fail("step", "failed")
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == "step: error: failed\n"
+
+
+def test_entry_returns_zero_for_a_successful_step() -> None:
+    """A successful step's status passes through unchanged."""
+
+    def successful(_argv: Sequence[str]) -> int:
+        """Return the step's success status."""
+        return 0
+
+    assert activation.entry(successful, ()) == 0
+
+
+def test_entry_returns_one_for_an_activation_error(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """An activation failure becomes status 1 without a traceback."""
+
+    def failing(_argv: Sequence[str]) -> int:
+        """Raise the failure ``entry`` converts."""
+        raise activation.ActivationError("boom")
+
+    assert activation.entry(failing, ()) == 1
+    assert capsys.readouterr().err == ""
+
+
+def test_entry_lets_other_failures_propagate() -> None:
+    """A failure outside the activation contract is never swallowed."""
+
+    def broken(_argv: Sequence[str]) -> int:
+        """Raise a failure that is not an activation error."""
+        raise ValueError("broken")
+
+    with pytest.raises(ValueError, match="broken"):
+        activation.entry(broken, ())
+
+
+def test_run_captures_output_and_honors_the_environment() -> None:
+    """The shared runner captures both streams and passes the supplied env."""
+    environment = {**os.environ, "NUCLEUS_ACTIVATION_TEST": "value"}
+    completed = activation.run(
+        (
+            sys.executable,
+            "-c",
+            "import os, sys; print(os.environ['NUCLEUS_ACTIVATION_TEST'], sys.argv[1])",
+            "arg",
+        ),
+        environment,
+    )
+    assert completed.returncode == 0
+    assert completed.stdout == "value arg\n"
+    assert completed.stderr == ""

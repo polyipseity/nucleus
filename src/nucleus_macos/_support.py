@@ -1,21 +1,29 @@
 """Shared helpers for the macOS activation steps.
 
-Every step lives in its own module and exposes ``run(argv) -> int``. Nix calls
-the package with ``python -m nucleus_macos <module>``, so this file owns the
-process runner and the F1 output grammar the activation expects.
+Every step lives in its own module and exposes ``run(argv) -> int``. The host
+entry point calls the package with ``python -m nucleus_macos <module>``, so this
+file owns the macOS-specific helpers; the shared process runner and F1 output
+grammar come from ``nucleus.core.activation``.
 """
 
 import os
 import shutil
 import stat
-import subprocess
-import sys
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import NoReturn
 
 from nucleus.core import roots
+from nucleus.core.activation import (
+    ActivationError,
+    entry,
+    error,
+    fail,
+    notice,
+    run,
+    say,
+    warn,
+)
 from nucleus.core.platform_ import Host
 
 """Public API of this module."""
@@ -80,10 +88,6 @@ ACTIVATE_SETTINGS = (
 )
 
 
-class ActivationError(Exception):
-    """A step failure that ``entry`` turns into exit status 1."""
-
-
 @dataclass(frozen=True)
 class ConsoleUser:
     """The logged-in console session's user, and the uid that session runs as."""
@@ -139,45 +143,6 @@ def home() -> Path:
 def user_root() -> Path:
     """Return the macOS USER root, honouring the environment override."""
     return roots.user_root(Host.MACOS)
-
-
-def run(argv: Sequence[str]) -> subprocess.CompletedProcess[str]:
-    """Run ``argv`` without a shell and return its captured result."""
-    return subprocess.run(list(argv), capture_output=True, text=True, check=False)
-
-
-def entry(main: Callable[[Sequence[str]], int], argv: Sequence[str]) -> int:
-    """Run a step's ``main`` and turn its reported failure into status 1."""
-    try:
-        return main(argv)
-    except ActivationError:
-        return 1
-
-
-def say(label: str, message: str) -> None:
-    """Write one stdout line with its label."""
-    print(f"{label}: {message}")
-
-
-def notice(label: str, message: str) -> None:
-    """Write one stdout notice line with its label."""
-    print(f"{label}: [notice] {message}")
-
-
-def warn(label: str, message: str) -> None:
-    """Write one stderr warning line with its label."""
-    print(f"{label}: warning: {message}", file=sys.stderr)
-
-
-def error(label: str, message: str) -> None:
-    """Write one stderr error line with its label."""
-    print(f"{label}: error: {message}", file=sys.stderr)
-
-
-def fail(label: str, message: str) -> NoReturn:
-    """Report ``message`` and end the step with a failure."""
-    error(label, message)
-    raise ActivationError(message)
 
 
 def fda_warning(label: str, target: str, emitted: bool) -> bool:
