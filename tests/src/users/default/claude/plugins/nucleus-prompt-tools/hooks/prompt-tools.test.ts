@@ -118,7 +118,7 @@ describe("nucleusUserRoot", () => {
 			"/Users/test/Library/Application Support/nucleus",
 		);
 		expect(nucleusUserRoot("win32", { LOCALAPPDATA: "C:\\Users\\test\\AppData\\Local" }, () => "C:\\Users\\test")).toBe(
-			join("C:\\Users\\test\\AppData\\Local", "nucleus"),
+			"C:\\Users\\test\\AppData\\Local\\nucleus",
 		);
 		expect(nucleusUserRoot("linux", {}, () => "/home/test")).toBe("/home/test/.local/share/nucleus");
 	});
