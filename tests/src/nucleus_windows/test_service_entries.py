@@ -423,3 +423,491 @@ def test_litellm_main_uses_program_data_from_the_environment(
         == 0
     )
     assert captured == [program_data]
+
+
+def _f1_error(capsys: pytest.CaptureFixture[str]) -> str:
+    """Return the captured stderr after asserting one F1 error line."""
+    err = capsys.readouterr().err
+    assert err.startswith("system/services: error: ")
+    return err
+
+
+def test_safe_delete_main_reports_missing_local_app_data(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A missing LOCALAPPDATA is one F1 runtime error, never a traceback."""
+    monkeypatch.delenv("LOCALAPPDATA", raising=False)
+    monkeypatch.setenv("USERPROFILE", str(tmp_path / "profile"))
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    assert (
+        service_entries.safe_delete_main(
+            ["--repo-root", str(_repo(tmp_path)), "--enabled", "false"]
+        )
+        == 1
+    )
+    assert "LOCALAPPDATA" in _f1_error(capsys)
+
+
+def test_safe_delete_main_reports_missing_profile(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A missing profile variable is one F1 runtime error, never a traceback."""
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "lad"))
+    monkeypatch.delenv("USERPROFILE", raising=False)
+    monkeypatch.delenv("HOME", raising=False)
+    assert (
+        service_entries.safe_delete_main(
+            ["--repo-root", str(_repo(tmp_path)), "--enabled", "false"]
+        )
+        == 1
+    )
+    assert "neither USERPROFILE nor HOME" in _f1_error(capsys)
+
+
+def test_safe_delete_main_reports_a_failing_callback(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A failing convergence is one F1 runtime error, never a traceback."""
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "lad"))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path / "profile"))
+
+    def fail(*_args: object, **_kwargs: object) -> None:
+        """Raise the failure the entry point must report."""
+        raise OSError("shims failed")
+
+    monkeypatch.setattr(service_entries.safe_delete_shims, "converge", fail)
+    assert (
+        service_entries.safe_delete_main(
+            ["--repo-root", str(_repo(tmp_path)), "--enabled", "false"]
+        )
+        == 1
+    )
+    assert "shims failed" in _f1_error(capsys)
+
+
+def test_artifacts_main_reports_missing_local_app_data(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A missing LOCALAPPDATA is one F1 runtime error, never a traceback."""
+    monkeypatch.delenv("LOCALAPPDATA", raising=False)
+    monkeypatch.setattr(service_entries.artifacts, "read_lockfile", lambda _root: {})
+    assert (
+        service_entries.artifacts_main(
+            ["--repo-root", str(_repo(tmp_path)), "--enabled", "false"]
+        )
+        == 1
+    )
+    assert "LOCALAPPDATA" in _f1_error(capsys)
+
+
+def test_artifacts_main_reports_a_missing_lockfile(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A lockfile failure is one F1 runtime error, never a traceback."""
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "lad"))
+    assert (
+        service_entries.artifacts_main(
+            ["--repo-root", str(_repo(tmp_path)), "--enabled", "false"]
+        )
+        == 1
+    )
+    assert "lockfile not found" in _f1_error(capsys)
+
+
+def test_artifacts_main_reports_a_failing_callback(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A failing convergence is one F1 runtime error, never a traceback."""
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "lad"))
+    monkeypatch.setattr(service_entries.artifacts, "read_lockfile", lambda _root: {})
+
+    def fail(*_args: object, **_kwargs: object) -> tuple[Path, ...]:
+        """Raise the failure the entry point must report."""
+        raise service_entries.artifacts.ArtifactError("artifacts failed")
+
+    monkeypatch.setattr(service_entries.artifacts, "converge", fail)
+    assert (
+        service_entries.artifacts_main(
+            ["--repo-root", str(_repo(tmp_path)), "--enabled", "false"]
+        )
+        == 1
+    )
+    assert "artifacts failed" in _f1_error(capsys)
+
+
+def test_cloud_drives_main_reports_missing_local_app_data(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A missing LOCALAPPDATA is one F1 runtime error, never a traceback."""
+    monkeypatch.delenv("LOCALAPPDATA", raising=False)
+    assert (
+        service_entries.cloud_drives_main(
+            ["--repo-root", str(_repo(tmp_path)), "--enabled", "false"]
+        )
+        == 1
+    )
+    assert "LOCALAPPDATA" in _f1_error(capsys)
+
+
+def test_cloud_drives_main_reports_a_failing_callback(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A failing convergence is one F1 runtime error, never a traceback."""
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "lad"))
+    monkeypatch.setattr(
+        service_entries,
+        "_user_records",
+        lambda _root: ({"homeDirectory": str(tmp_path / "home"), "cloudDrives": {}},),
+    )
+    monkeypatch.setattr(service_entries, "_rclone_dir", lambda: "/rclone")
+
+    def fail(*_args: object, **_kwargs: object) -> None:
+        """Raise the failure the entry point must report."""
+        raise service_entries.cloud_drive_catalog.CloudDriveError("cloud failed")
+
+    monkeypatch.setattr(service_entries.cloud_drive_catalog, "converge", fail)
+    assert (
+        service_entries.cloud_drives_main(
+            ["--repo-root", str(_repo(tmp_path)), "--enabled", "true"]
+        )
+        == 1
+    )
+    assert "cloud failed" in _f1_error(capsys)
+
+
+def test_steamcmd_main_reports_a_malformed_user_pair(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A malformed --user pair is one F1 usage error, never a traceback."""
+    called: list[object] = []
+    monkeypatch.setattr(
+        service_entries.steamcmd,
+        "provision_steamcmd",
+        lambda *args, **kwargs: called.append((args, kwargs)),
+    )
+    assert (
+        service_entries.steamcmd_main(
+            [
+                "--enabled",
+                "true",
+                "--repo-root",
+                str(_repo(tmp_path)),
+                "--host-key",
+                "Windows",
+                "--download",
+                str(tmp_path / "steamcmd.zip"),
+                "--user",
+                "missing-equals",
+            ]
+        )
+        == 2
+    )
+    assert called == []
+    err = _f1_error(capsys)
+    assert "steamcmd" in err
+    assert "--user expects name=home" in err
+
+
+def test_steamcmd_main_reports_a_failing_callback(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A failing provisioner is one F1 runtime error, never a traceback."""
+
+    def fail(*_args: object, **_kwargs: object) -> tuple[Path, ...]:
+        """Raise the failure the entry point must report."""
+        raise OSError("download failed")
+
+    monkeypatch.setattr(service_entries.steamcmd, "provision_steamcmd", fail)
+    assert (
+        service_entries.steamcmd_main(
+            [
+                "--enabled",
+                "true",
+                "--repo-root",
+                str(_repo(tmp_path)),
+                "--host-key",
+                "Windows",
+                "--download",
+                str(tmp_path / "steamcmd.zip"),
+                "--user",
+                f"poly={tmp_path / 'home'}",
+            ]
+        )
+        == 1
+    )
+    assert "download failed" in _f1_error(capsys)
+
+
+def test_ssh_host_key_main_reports_a_malformed_timeout(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A non-numeric timeout is one F1 usage error, never a traceback."""
+    called: list[object] = []
+    monkeypatch.setattr(
+        service_entries.system_keys,
+        "initialize_ssh_host_key",
+        lambda *args, **kwargs: called.append((args, kwargs)),
+    )
+    assert (
+        service_entries.ssh_host_key_main(
+            ["--key-path", "key", "--timeout-seconds", "soon"]
+        )
+        == 2
+    )
+    assert called == []
+    err = _f1_error(capsys)
+    assert "ssh-host-key" in err
+    assert "--timeout-seconds" in err
+
+
+def test_ssh_host_key_main_reports_a_failing_callback(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A failing initializer is one F1 runtime error, never a traceback."""
+
+    def fail(*_args: object, **_kwargs: object) -> bool:
+        """Raise the failure the entry point must report."""
+        raise OSError("sshd failed")
+
+    monkeypatch.setattr(service_entries.system_keys, "initialize_ssh_host_key", fail)
+    assert (
+        service_entries.ssh_host_key_main(
+            ["--key-path", "key", "--timeout-seconds", "5"]
+        )
+        == 1
+    )
+    assert "sshd failed" in _f1_error(capsys)
+
+
+def test_camilladsp_service_main_reports_a_malformed_port(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A non-numeric port is one F1 usage error, never a traceback."""
+    called: list[object] = []
+    monkeypatch.setattr(service_entries.scheduled_tasks, "LiveTasks", object)
+    monkeypatch.setattr(
+        service_entries.user_services,
+        "camilladsp_service",
+        lambda **kwargs: called.append(kwargs),
+    )
+    monkeypatch.setattr(service_entries.log_management, "repo_root", lambda: tmp_path)
+    assert (
+        service_entries.camilladsp_service_main(
+            [
+                "--enabled",
+                "true",
+                "--home",
+                str(tmp_path / "home"),
+                "--port",
+                "not-a-port",
+                "--log-root",
+                str(tmp_path / "logs"),
+                "--state-dir",
+                str(tmp_path / "state"),
+            ]
+        )
+        == 2
+    )
+    assert called == []
+    err = _f1_error(capsys)
+    assert "camilladsp-service" in err
+    assert "--port" in err
+
+
+def test_camilladsp_service_main_reports_a_failing_callback(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A failing service registration is one F1 runtime error."""
+
+    def fail(**_kwargs: object) -> None:
+        """Raise the failure the entry point must report."""
+        raise service_entries.scheduled_tasks.ScheduledTaskError(7, "denied")
+
+    monkeypatch.setattr(service_entries.scheduled_tasks, "LiveTasks", object)
+    monkeypatch.setattr(service_entries.user_services, "camilladsp_service", fail)
+    monkeypatch.setattr(service_entries.log_management, "repo_root", lambda: tmp_path)
+    assert (
+        service_entries.camilladsp_service_main(
+            [
+                "--enabled",
+                "true",
+                "--home",
+                str(tmp_path / "home"),
+                "--port",
+                "1234",
+                "--log-root",
+                str(tmp_path / "logs"),
+                "--state-dir",
+                str(tmp_path / "state"),
+            ]
+        )
+        == 1
+    )
+    assert "denied" in _f1_error(capsys)
+
+
+def test_camilladsp_gui_main_reports_a_failing_callback(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A failing GUI registration is one F1 runtime error."""
+
+    def fail(**_kwargs: object) -> None:
+        """Raise the failure the entry point must report."""
+        raise OSError("gui task failed")
+
+    monkeypatch.setattr(service_entries.scheduled_tasks, "LiveTasks", object)
+    monkeypatch.setattr(service_entries.user_services, "camilladsp_gui_service", fail)
+    assert (
+        service_entries.camilladsp_gui_main(
+            ["--enabled", "true", "--home", str(tmp_path / "home")]
+        )
+        == 1
+    )
+    assert "gui task failed" in _f1_error(capsys)
+
+
+def test_camilladsp_heartbeat_main_reports_a_malformed_port(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A non-numeric port is one F1 usage error, never a traceback."""
+    called: list[object] = []
+    monkeypatch.setenv("USERPROFILE", str(tmp_path / "profile"))
+    monkeypatch.setattr(service_entries.scheduled_tasks, "LiveTasks", object)
+    monkeypatch.setattr(
+        service_entries.user_services,
+        "camilladsp_heartbeat_service",
+        lambda **kwargs: called.append(kwargs),
+    )
+    monkeypatch.setattr(service_entries.log_management, "repo_root", lambda: tmp_path)
+    monkeypatch.setattr(
+        service_entries,
+        "_log_root",
+        lambda _parsed, *, system=False: tmp_path / "logs",
+    )
+    assert (
+        service_entries.camilladsp_heartbeat_main(
+            ["--enabled", "true", "--port", "not-a-port"]
+        )
+        == 2
+    )
+    assert called == []
+    err = _f1_error(capsys)
+    assert "camilladsp-heartbeat" in err
+    assert "--port" in err
+
+
+def test_camilladsp_heartbeat_main_reports_missing_profile(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A missing profile variable is one F1 runtime error, never a traceback."""
+    called: list[object] = []
+    monkeypatch.delenv("USERPROFILE", raising=False)
+    monkeypatch.delenv("HOME", raising=False)
+    monkeypatch.setattr(service_entries.scheduled_tasks, "LiveTasks", object)
+    monkeypatch.setattr(
+        service_entries.user_services,
+        "camilladsp_heartbeat_service",
+        lambda **kwargs: called.append(kwargs),
+    )
+    monkeypatch.setattr(service_entries.log_management, "repo_root", lambda: tmp_path)
+    assert (
+        service_entries.camilladsp_heartbeat_main(
+            ["--enabled", "true", "--port", "1234"]
+        )
+        == 1
+    )
+    assert called == []
+    assert "neither USERPROFILE nor HOME" in _f1_error(capsys)
+
+
+def test_camilladsp_heartbeat_main_reports_a_failing_callback(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A failing heartbeat registration is one F1 runtime error."""
+
+    def fail(**_kwargs: object) -> None:
+        """Raise the failure the entry point must report."""
+        raise OSError("heartbeat task failed")
+
+    monkeypatch.setenv("USERPROFILE", str(tmp_path / "profile"))
+    monkeypatch.setattr(service_entries.scheduled_tasks, "LiveTasks", object)
+    monkeypatch.setattr(
+        service_entries.user_services, "camilladsp_heartbeat_service", fail
+    )
+    monkeypatch.setattr(service_entries.log_management, "repo_root", lambda: tmp_path)
+    monkeypatch.setattr(
+        service_entries,
+        "_log_root",
+        lambda _parsed, *, system=False: tmp_path / "logs",
+    )
+    assert (
+        service_entries.camilladsp_heartbeat_main(
+            ["--enabled", "true", "--port", "1234"]
+        )
+        == 1
+    )
+    assert "heartbeat task failed" in _f1_error(capsys)
+
+
+def test_discord_music_rpc_main_reports_missing_local_app_data(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A missing LOCALAPPDATA is one F1 runtime error, never a relative path."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("LOCALAPPDATA", raising=False)
+    monkeypatch.setattr(service_entries.log_management, "repo_root", lambda: tmp_path)
+    assert service_entries.discord_music_rpc_main(["--enabled", "true"]) == 1
+    assert "LOCALAPPDATA" in _f1_error(capsys)
+
+
+def test_discord_music_rpc_main_reports_a_failing_callback(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A failing config link is one F1 runtime error, never a traceback."""
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "lad"))
+
+    def fail() -> None:
+        """Raise the failure the entry point must report."""
+        raise service_entries.config_deploy.ConfigDeployError("link failed")
+
+    monkeypatch.setattr(service_entries, "_discord_config_link", fail)
+    assert service_entries.discord_music_rpc_main(["--enabled", "true"]) == 1
+    assert "link failed" in _f1_error(capsys)
