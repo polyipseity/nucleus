@@ -132,6 +132,12 @@ export const spawnHarnessFilter: SpawnFn = async (command, args, stdin, timeoutM
 			timer = setTimeout(() => {
 				timedOut = true;
 				child.kill("SIGKILL");
+				// WHY destroy streams: on Windows with shell:true, kill reaches only the
+				// direct cmd.exe child, and the Python grandchild can keep stdout/stderr
+				// open so close never fires and the promise would hang past timeoutMs.
+				child.stdout?.destroy();
+				child.stderr?.destroy();
+				void finish({ code: null, signal: null, timedOut: true });
 			}, timeoutMs);
 		}
 
@@ -189,7 +195,7 @@ export async function runHarnessFilter(
 	const result = await spawnFn(runnerCommand, runnerArgs, buildPayload(command), timeoutMs);
 
 	const parsed = parseVerdict(result.stdout);
-	if (parsed !== null) {
+	if (parsed !== null && !result.timedOut) {
 		return {
 			decision: parsed.decision,
 			raw: result.stdout.trim(),
