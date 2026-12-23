@@ -13,7 +13,7 @@ import pytest
 from nucleus.core import process
 from nucleus.core.process import Completed
 from nucleus.core.steps import Mode
-from nucleus_check.checks import registered, repo_policy_pattern
+from nucleus_check.checks import policy_paths, registered, repo_policy_pattern
 from nucleus_check.policy import Tree
 from tests.src.nucleus_check.checks._steps import completed, make_context
 
@@ -433,7 +433,7 @@ def test_removed_skip_mechanism_covers_converted_script_modules(
     tmp_path: Path, path: str
 ) -> None:
     """Both scan modes keep the skip check on every converted script helper."""
-    assert path in repo_policy_pattern._SKIP_PATHSPECS
+    assert path in policy_paths.REMOVED_SKIP_PATHS
     _write(tmp_path, path, f"value = '{_SKIP_TOKEN}'\n")
 
     scanned = repo_policy_pattern._removed_skip_mechanism(
@@ -441,6 +441,48 @@ def test_removed_skip_mechanism_covers_converted_script_modules(
     )
 
     assert [finding.path for finding in scanned.report.findings] == [path]
+
+
+def test_config_method_reads_the_shared_release_ages_path() -> None:
+    """The pattern rule checks the release-ages file at the shared policy path."""
+    assert repo_policy_pattern._CONFIG_FILES == (policy_paths.RELEASE_AGES,)
+
+
+def test_removed_skip_mechanism_uses_the_shared_inventory_in_both_modes(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The whole-tree pathspecs and scoped prefixes come from one shared inventory."""
+    scoped_paths = tuple(
+        f"{entry}probe" if entry.endswith("/") else entry
+        for entry in policy_paths.REMOVED_SKIP_PATHS
+    )
+    for path in scoped_paths:
+        _write(tmp_path, path, f"value = '{_SKIP_TOKEN}'\n")
+    outside = "src/outside.py"
+    _write(tmp_path, outside, f"value = '{_SKIP_TOKEN}'\n")
+    calls = _stub_git(monkeypatch, tracked=scoped_paths)
+
+    scoped = repo_policy_pattern._removed_skip_mechanism(
+        _tree(tmp_path), True, (*scoped_paths, outside)
+    )
+    full = repo_policy_pattern._removed_skip_mechanism(_tree(tmp_path), False, ())
+
+    assert calls == [
+        (
+            "git",
+            "-C",
+            str(tmp_path),
+            "ls-files",
+            "--",
+            *repo_policy_pattern._SKIP_PATHSPECS,
+        )
+    ]
+    assert repo_policy_pattern._SKIP_PATHSPECS == tuple(
+        entry.removesuffix("/") for entry in policy_paths.REMOVED_SKIP_PATHS
+    )
+    assert repo_policy_pattern._SKIP_SCOPED_PREFIXES == policy_paths.REMOVED_SKIP_PATHS
+    assert [finding.path for finding in scoped.report.findings] == list(scoped_paths)
+    assert [finding.path for finding in full.report.findings] == list(scoped_paths)
 
 
 def test_removed_skip_mechanism_skips_a_tracked_symlink_to_a_directory(
@@ -915,31 +957,56 @@ def test_yaml_extension_reports_only_the_yaml_files_git_tracks(
     ]
 
 
-def test_fixture_shape_reports_an_assignment_name_and_an_absolute_home(
-    tmp_path: Path,
-) -> None:
-    """A fixture name with ``=`` and a first line with a home path are both bad."""
-    _write(tmp_path, "tests/fixtures/probe=one.txt", "value\n")
-    _write(tmp_path, "tests/fixtures/home.txt", "path /Users/probe/file\n")
+def test_fixture_shape_reports_a_home_path_on_any_line(tmp_path: Path) -> None:
+    """A home path on a later line fails as much as one on the first line."""
+    _write(
+        tmp_path,
+        "tests/fixtures/home.txt",
+        "relative/path\npath /Users/probe/file\n",
+    )
+    _write(
+        tmp_path,
+        "tests/fixtures/other-home.txt",
+        "clean\nlast /home/probe/file\n",
+    )
+    _write(tmp_path, "tests/fixtures/first-line.txt", "path /Users/probe/file\n")
     _write(tmp_path, "tests/fixtures/clean.txt", "relative/path\n")
 
     scanned = repo_policy_pattern._fixture_shape(
         _tree(tmp_path),
         True,
         (
-            "tests/fixtures/probe=one.txt",
             "tests/fixtures/home.txt",
+            "tests/fixtures/other-home.txt",
+            "tests/fixtures/first-line.txt",
             "tests/fixtures/clean.txt",
         ),
     )
 
     assert [finding.message for finding in scanned.report.findings] == [
         (
-            "tests/fixtures/probe=one.txt: fixture name contains '=', which awk reads "
-            "as a variable assignment; generate it at runtime instead"
-        ),
-        (
             "tests/fixtures/home.txt: fixture contains an absolute home path; store a "
             "repo-relative form"
         ),
+        (
+            "tests/fixtures/other-home.txt: fixture contains an absolute home path; "
+            "store a repo-relative form"
+        ),
+        (
+            "tests/fixtures/first-line.txt: fixture contains an absolute home path; "
+            "store a repo-relative form"
+        ),
     ]
+
+
+def test_fixture_shape_allows_an_equals_sign_in_a_fixture_name(
+    tmp_path: Path,
+) -> None:
+    """A fixture basename with ``=`` is ordinary data when no consumer bans it."""
+    _write(tmp_path, "tests/fixtures/probe=one.txt", "value\n")
+
+    scanned = repo_policy_pattern._fixture_shape(
+        _tree(tmp_path), True, ("tests/fixtures/probe=one.txt",)
+    )
+
+    assert scanned.report.findings == ()

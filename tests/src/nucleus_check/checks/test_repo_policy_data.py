@@ -18,7 +18,7 @@ from nucleus.core import process
 from nucleus.core.process import Completed
 from nucleus.core.steps import Mode
 from nucleus_check import instruction_byte_cap
-from nucleus_check.checks import registered, repo_policy_data
+from nucleus_check.checks import policy_paths, registered, repo_policy_data
 from nucleus_check.policy import Tree, TreeError
 from nucleus_utils import cli as symlinks_cli
 from nucleus_utils import symlinks
@@ -1082,6 +1082,11 @@ def test_the_manifest_writer_is_reachable_from_the_activation() -> None:
 
 
 # --- release age uniformity ---------------------------------------------------
+
+
+def test_release_age_rule_reads_the_shared_release_ages_path() -> None:
+    """The data rule checks the release-ages file at the shared policy path."""
+    assert repo_policy_data._RELEASE_AGES == policy_paths.RELEASE_AGES
 
 
 def _release_report(tmp_path: Path, *, online: bool = False) -> bool:
