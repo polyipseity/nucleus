@@ -322,7 +322,7 @@ def _build_windows(
         "-var",
         f"vm_hostname={vm.type.lower()}",
         "-var",
-        f"windows_iso={iso}",
+        f"windows_iso={iso.absolute()}",
         ".",
     ]
     console.say(

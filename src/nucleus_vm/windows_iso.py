@@ -231,7 +231,7 @@ def _download_mido(
     cached: Path,
 ) -> Path:
     """Run a patched temporary copy of Mido and cache its verified installer."""
-    patch_path = mido_patch_path(resolved.vms_dir, options)
+    patch_path = mido_patch_path(resolved.vms_dir, options).absolute()
     if not patch_path.is_file():
         raise console.VmError(f"Mido patch file not found: {patch_path}")
     console.say(f"resolving Windows installer via Mido ({mido_path})...")

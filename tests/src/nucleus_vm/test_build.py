@@ -15,7 +15,15 @@ from types import SimpleNamespace
 import pytest
 
 from nucleus.core import jsonio
-from nucleus_vm import build, console, context, manifest, provision_marker, sizes
+from nucleus_vm import (
+    build,
+    console,
+    context,
+    manifest,
+    provision_marker,
+    sizes,
+    windows_iso,
+)
 from nucleus_vm.credentials import Credentials
 from nucleus_vm.options import Options
 
@@ -39,6 +47,9 @@ _LINUX = SimpleNamespace(system=lambda: "Linux", machine=lambda: "x86_64")
 
 """A Darwin host, the only one that can build the macOS guest."""
 _DARWIN = SimpleNamespace(system=lambda: "Darwin", machine=lambda: "aarch64")
+
+"""A Windows host, which resolves Windows installers through Fido only."""
+_WINDOWS = SimpleNamespace(system=lambda: "Windows", machine=lambda: "x86_64")
 
 
 def _credentials() -> Credentials:
@@ -452,14 +463,30 @@ def test_windows_build_url_source_requires_an_iso_url(
 
 
 def test_windows_build_auto_without_a_url_or_backend_is_a_clear_error(
-    tree: Tree,
+    tree: Tree, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Auto resolution with no URL and no Mido/Fido names the requirement."""
+    """Auto resolution on POSIX with no URL or backend names both options."""
     credentials = _credentials()
     resolved = _resolved(tree, credentials=credentials)
     vm = _vm(resolved, "Windows")
+    monkeypatch.setattr(windows_iso, "platform", _LINUX)
 
     with pytest.raises(console.VmError, match="Mido or Fido") as failure:
+        build._build_windows(resolved, Options(dry_run=True), vm)
+
+    assert "--windows-iso" in str(failure.value)
+
+
+def test_windows_build_auto_on_windows_without_fido_is_a_clear_error(
+    tree: Tree, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Auto resolution on Windows with no Fido names the requirement."""
+    credentials = _credentials()
+    resolved = _resolved(tree, credentials=credentials)
+    vm = _vm(resolved, "Windows")
+    monkeypatch.setattr(windows_iso, "platform", _WINDOWS)
+
+    with pytest.raises(console.VmError, match="Fido is unavailable") as failure:
         build._build_windows(resolved, Options(dry_run=True), vm)
 
     assert "--windows-iso" in str(failure.value)
@@ -486,6 +513,38 @@ def test_windows_build_passes_an_explicit_iso_to_packer_without_network(
     assert f"using Windows installer: {iso}" in out
     assert "packer build" in out
     assert f"windows_iso={iso}" in out
+    assert "guest_password=<redacted>" in out
+    assert tree.calls() == ()
+    assert not resolved.system_image(vm.type).exists()
+
+
+@posix_double
+def test_windows_build_passes_a_relative_iso_as_an_absolute_path(
+    tree: Tree,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A relative ISO is made absolute before Packer runs in the template cwd."""
+    credentials = _credentials()
+    resolved = _resolved(tree, credentials=credentials)
+    vm = _vm(resolved, "Windows")
+    caller = tmp_path / "caller"
+    caller.mkdir()
+    monkeypatch.chdir(caller)
+    iso = Path("Win11.iso")
+    iso.write_bytes(b"iso")
+    expected = iso.absolute()
+    _fake_tools(tmp_path, monkeypatch, "packer")
+
+    build._build_windows(resolved, Options(windows_iso=str(iso), dry_run=True), vm)
+
+    out = capsys.readouterr().out
+    packer_dir = resolved.vms_dir / "Windows"
+    assert packer_dir != caller
+    assert f"using Windows installer: {iso}" in out
+    assert f"cd {packer_dir} && packer build" in out
+    assert f"windows_iso={expected}" in out
     assert "guest_password=<redacted>" in out
     assert tree.calls() == ()
     assert not resolved.system_image(vm.type).exists()

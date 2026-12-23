@@ -169,6 +169,34 @@ def test_explicit_windows_iso_wins_and_is_returned_unchanged(
     assert f"using Windows installer: {explicit}" in capsys.readouterr().out
 
 
+def test_relative_explicit_windows_iso_is_returned_unchanged(
+    tree: Tree,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A relative explicit path is validated against the caller cwd and kept."""
+    resolved = _resolved(tree)
+    vm = _windows_vm(None)
+    type_src = resolved.src_dir / "Windows"
+    caller = tmp_path / "caller"
+    caller.mkdir()
+    monkeypatch.chdir(caller)
+    explicit = Path("Win11.iso")
+    explicit.write_bytes(b"explicit")
+    calls = _install_runner(monkeypatch, _unexpected)
+
+    result = windows_iso.resolve(
+        resolved, Options(windows_iso=str(explicit), dry_run=True), vm, type_src
+    )
+
+    assert result is not None
+    assert result == explicit
+    assert not result.is_absolute()
+    assert calls == []
+    assert f"using Windows installer: {explicit}" in capsys.readouterr().out
+
+
 @pytest.mark.parametrize("kind", ["missing", "directory"])
 def test_explicit_windows_iso_must_be_an_existing_regular_file(
     tree: Tree, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str
@@ -489,6 +517,57 @@ def test_mido_script_and_patch_overrides_are_used(
     assert len(seen) == 2
     assert custom_script.read_text(encoding="utf-8") == "CUSTOM Mido\n"
     assert mido_path.read_text(encoding="utf-8") == "#!/bin/sh\n"
+
+
+def test_relative_mido_patch_override_is_absolute_for_the_temp_cwd(
+    tree: Tree, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A relative ``--mido-patch-file`` still works when patch changes cwd."""
+    resolved = _resolved(tree)
+    vm = _windows_vm(None)
+    type_src = resolved.src_dir / "Windows"
+    _backends(tree, fido=None)
+    caller = tmp_path / "caller"
+    caller.mkdir()
+    monkeypatch.chdir(caller)
+    relative_patch = Path("overrides") / "mido.patch"
+    (caller / relative_patch).parent.mkdir(parents=True)
+    (caller / relative_patch).write_text("relative patch\n", encoding="utf-8")
+    expected_patch = relative_patch.absolute()
+    _platform(monkeypatch, "Linux")
+
+    def fake_run(argv: tuple[str, ...], cwd: Path | None) -> Completed:
+        """Check the patch path remains valid after the temporary cwd change."""
+        if argv[0] == "patch":
+            assert cwd is not None
+            assert cwd != caller
+            patch_argument = Path(argv[argv.index("-i") + 1])
+            assert patch_argument.is_absolute()
+            assert patch_argument == expected_patch
+            assert patch_argument.is_file()
+            assert patch_argument.read_text(encoding="utf-8") == "relative patch\n"
+            return _completed(argv)
+        if argv[0] == "sh":
+            assert cwd is not None
+            (cwd / "win11x64.iso").write_bytes(b"mido iso")
+            return _completed(argv)
+        raise AssertionError(f"unexpected command: {argv}")
+
+    _install_runner(monkeypatch, fake_run)
+
+    result = windows_iso.resolve(
+        resolved,
+        Options(
+            windows_iso_source="mido",
+            mido_patch_file=str(relative_patch),
+        ),
+        vm,
+        type_src,
+    )
+
+    cached = type_src / "installer.iso"
+    assert result == cached
+    assert cached.read_bytes() == b"mido iso"
 
 
 def test_forced_mido_source_ignores_a_configured_iso_url(
