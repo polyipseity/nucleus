@@ -53,6 +53,7 @@ from nucleus_windows import (
     pwsh_module_removal,
     qtpass,
     safe_delete_shims,
+    scheduled_tasks,
     setup_bun,
     setup_camilla,
     setup_cargo_binstall,
@@ -883,7 +884,7 @@ def camilladsp_service_main(argv: Sequence[str]) -> int:
     home = Path(parsed["--home"])
     user_services.camilladsp_service(
         enabled=_flag(parsed["--enabled"]),
-        tasks=_live_tasks(),
+        tasks=scheduled_tasks.LiveTasks(),
         home=home,
         port=int(parsed["--port"]),
         log_file=Path(parsed["--log-root"]) / _CAMILLADSP_LOG,
@@ -900,7 +901,7 @@ def camilladsp_gui_main(argv: Sequence[str]) -> int:
         return 2
     user_services.camilladsp_gui_service(
         enabled=_flag(parsed["--enabled"]),
-        tasks=_live_tasks(),
+        tasks=scheduled_tasks.LiveTasks(),
         home=Path(parsed["--home"]),
     )
     return 0
@@ -929,7 +930,7 @@ def camilladsp_heartbeat_main(argv: Sequence[str]) -> int:
     logs = _log_root(parsed) / _HEARTBEAT_LOG
     user_services.camilladsp_heartbeat_service(
         enabled=_flag(parsed["--enabled"]),
-        tasks=_live_tasks(),
+        tasks=scheduled_tasks.LiveTasks(),
         repo_root=log_management.repo_root(),
         port=int(parsed["--port"]),
         config_file=Path(config),
@@ -946,89 +947,11 @@ def discord_music_rpc_main(argv: Sequence[str]) -> int:
         return 2
     user_services.discord_music_rpc(
         enabled=_flag(parsed["--enabled"]),
-        tasks=_live_tasks(),
+        tasks=scheduled_tasks.LiveTasks(),
         deploy=lambda: _discord_config_link(),
         on_path=_on_path,
     )
     return 0
-
-
-def _live_tasks() -> user_services.Tasks:
-    """Return the scheduling operations, driving the Windows cmdlets by name."""
-    return _LiveTasks()
-
-
-class _LiveTasks:
-    """Drive the Windows scheduling cmdlets for :class:`user_services.Tasks`."""
-
-    def existing(self, name: str) -> user_services.TaskState | None:
-        """Return the live task's state, or ``None`` when it is not registered."""
-        return _task_state(name)
-
-    def unregister(self, name: str) -> None:
-        """Remove the registered task ``name``."""
-        _task_shell(f"Unregister-ScheduledTask -TaskName '{name}' -Confirm:$false")
-
-    def register(self, name: str, execute: str, argument: str) -> None:
-        """Register ``name`` to run ``execute`` with ``argument`` at logon."""
-        _task_register(name, execute, argument)
-
-    def restart(self, name: str) -> None:
-        """Start the newly registered task ``name``."""
-        _task_shell(f"Start-ScheduledTask -TaskName '{name}'")
-
-
-def _task_state(name: str) -> user_services.TaskState | None:
-    """Return the live task's state, or ``None`` when it is not registered."""
-    completed = process.run(
-        (
-            process.executable("powershell"),
-            "-NoProfile",
-            "-Command",
-            f"if (Get-ScheduledTask -TaskName '{name}' -ErrorAction SilentlyContinue) {{ 'present' }}",
-        ),
-        check=False,
-    )
-    if completed.returncode != 0 or "present" not in completed.stdout:
-        return None
-    running = process.run(
-        (
-            process.executable("powershell"),
-            "-NoProfile",
-            "-Command",
-            f"(Get-ScheduledTask -TaskName '{name}' -ErrorAction SilentlyContinue).State",
-        ),
-        check=False,
-    )
-    return user_services.TaskState(running="Running" in running.stdout)
-
-
-def _task_register(name: str, execute: str, argument: str) -> None:
-    """Register one logon task under ``name`` running ``execute``."""
-    escaped = argument.replace("'", "''")
-    _task_shell(
-        f"Register-ScheduledTask -TaskName '{name}' -Action (New-ScheduledTaskAction "
-        f"-Execute '{execute}' -Argument '{escaped}') "
-        f"-Trigger (New-ScheduledTaskTrigger -AtLogOn) "
-        f"-Settings (New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries "
-        f"-DontStopIfGoingOnBatteries -StartWhenAvailable) -Force"
-    )
-
-
-def _task_shell(script: str) -> None:
-    """Run one scheduled-task statement, failing when it exits non-zero.
-
-    Raises:
-        RuntimeError: When the statement exits non-zero.
-    """
-    completed = process.run(
-        (process.executable("powershell"), "-NoProfile", "-Command", script),
-        check=False,
-    )
-    if completed.returncode != 0:
-        raise RuntimeError(
-            f"task scheduler exited {completed.returncode}: {completed.stderr}"
-        )
 
 
 def _discord_config_link() -> None:

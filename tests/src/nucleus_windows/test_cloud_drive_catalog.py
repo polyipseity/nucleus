@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from nucleus_windows import cloud_drive_catalog
+from nucleus_windows import cloud_drive_catalog, scheduled_tasks
 
 """Public API of this module."""
 __all__: tuple[str, ...] = ()
@@ -213,5 +213,39 @@ def test_an_occupied_mount_path_is_an_error(tmp_path):
 
 def test_the_task_program_unregisters_before_registering(tmp_path):
     """A stale task is removed first, so the id stays stable."""
-    script = cloud_drive_catalog._task_script("NucleusCloudMount-m", tmp_path / "w.ps1")
+    script = scheduled_tasks.mount_task_script(
+        "NucleusCloudMount-m", tmp_path / "w.ps1", cloud_drive_catalog._TASK_PATH
+    )
     assert script.index("Unregister") < script.index("Register-ScheduledTask")
+
+
+def test_the_task_program_escapes_a_wrapper_path_apostrophe(tmp_path):
+    """A profile path with an apostrophe must not end the task argument literal."""
+    script = scheduled_tasks.mount_task_script(
+        "NucleusCloudMount-m",
+        tmp_path / "O'Brien" / "w.ps1",
+        cloud_drive_catalog._TASK_PATH,
+    )
+    assert "O''Brien" in script
+
+
+def test_a_failed_registration_is_a_cloud_drive_error(tmp_path, monkeypatch):
+    """A non-zero Task Scheduler exit surfaces as the mount step's own error."""
+
+    def fail(_script: str) -> None:
+        """Fail every task registration with a fixed scheduler status."""
+        raise scheduled_tasks.ScheduledTaskError(5, "denied")
+
+    monkeypatch.setattr(scheduled_tasks, "run", fail)
+    with pytest.raises(
+        cloud_drive_catalog.CloudDriveError,
+        match=r"failed to register the mount task \(exit 5\): denied",
+    ):
+        cloud_drive_catalog.converge(
+            tmp_path,
+            {"mounts": [{"id": "m", "localPath": "mnt", "remoteName": "r"}]},
+            tmp_path / "repo",
+            tmp_path / "rclone",
+            logs=tmp_path / "logs",
+            cloud_drive_dir=tmp_path / "cd",
+        )

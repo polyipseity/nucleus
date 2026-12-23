@@ -270,7 +270,8 @@ def test_camilladsp_heartbeat_defaults_config_under_the_managed_profile(
     """The default config hangs below USERPROFILE, not an implied empty path."""
     monkeypatch.setenv("USERPROFILE", str(tmp_path / "profile"))
     monkeypatch.setenv("HOME", str(tmp_path / "other"))
-    monkeypatch.setattr(service_entries, "_live_tasks", lambda: object())
+    sentinel = object()
+    monkeypatch.setattr(service_entries.scheduled_tasks, "LiveTasks", lambda: sentinel)
     monkeypatch.setattr(service_entries.log_management, "repo_root", lambda: tmp_path)
     monkeypatch.setattr(
         service_entries,
@@ -295,6 +296,7 @@ def test_camilladsp_heartbeat_defaults_config_under_the_managed_profile(
     assert captured[0]["config_file"] == (
         tmp_path / "profile" / ".config" / "camilladsp" / "configs" / "config.yml"
     )
+    assert captured[0]["tasks"] is sentinel
 
 
 @pytest.mark.parametrize(
