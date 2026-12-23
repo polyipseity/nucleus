@@ -611,7 +611,7 @@ function python {
   }
   if ($IsWindows) {
     # Pass through only to the WinGet-managed Python from this repo.
-    $nucleusPythonPath = Join-Path $env:LOCALAPPDATA "Programs\Python\Python313\python.exe"
+    $nucleusPythonPath = Join-Path $env:LOCALAPPDATA "Programs\Python\Python314\python.exe"
     if (Test-Path $nucleusPythonPath) {
       & $nucleusPythonPath @Args
       return

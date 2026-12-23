@@ -786,7 +786,7 @@ let
       # and it carries the YAML and lint packages because the test preflight and
       # writing-lint both need them.
       nixpkgsPackage = import ../config/python-env.nix { inherit pkgs; };
-      winget = "Python.Python.3.13";
+      winget = "Python.Python.3.14";
     };
     qemu = {
       category = "cli";

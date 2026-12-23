@@ -44,6 +44,12 @@ _POSIX_INSTALLER = REPO_ROOT / "scripts/bootstrap.sh"
 """The Windows bootstrap installer."""
 _PS_INSTALLER = REPO_ROOT / "scripts/bootstrap.ps1"
 
+"""The macOS Packer template that bootstraps a nucleus guest."""
+_MACOS_PACKER = REPO_ROOT / "src/nucleus_vm/macOS/packer.pkr.hcl"
+
+"""The macOS host document that records the synthetic mount bootstrap owner."""
+_MACOS_FILESYSTEM_SCOPE = REPO_ROOT / "src/nucleus_macos/host/filesystem-scope.nix"
+
 """The nix module declaring every managed package entry."""
 _CORE = REPO_ROOT / "src/nucleus/core/default.nix"
 
@@ -397,6 +403,31 @@ def test_bootstrap_ps1_hands_its_argument_vector_to_nucleus_bootstrap() -> None:
     assert "from nucleus_bootstrap import main" in text and "@args" in text, (
         "missing the nucleus_bootstrap entry import or @args"
     )
+
+
+def test_bootstrap_ps1_uses_the_shared_python_interpreter_finder() -> None:
+    """The Windows wrapper dot-sources the shared finder instead of its own probe."""
+    text = _PS_INSTALLER.read_text(encoding="utf-8")
+    assert "python-handover.ps1" in text
+    assert ". (Join-Path" in text
+    assert "Find-NucleusPythonInterpreter" in text
+    assert "python3.13" not in text
+    assert "python3.12" not in text
+
+
+def test_macos_packer_bootstraps_with_the_apply_flag() -> None:
+    """The macOS Packer provisioner passes ``--apply``, not a positional flag."""
+    text = _MACOS_PACKER.read_text(encoding="utf-8")
+    assert "./scripts/bootstrap.sh --apply" in text
+    assert "./scripts/bootstrap.sh apply" not in text
+
+
+def test_filesystem_scope_points_at_the_bootstrap_module() -> None:
+    """The macOS synthetic mount comment names the Python bootstrap module."""
+    text = _MACOS_FILESYSTEM_SCOPE.read_text(encoding="utf-8")
+    assert "ensure_macos_nix_mount" in text
+    assert "src/nucleus_bootstrap/posix.py" in text
+    assert "scripts/bootstrap.sh" not in text
 
 
 def test_no_key_carries_a_host_token() -> None:

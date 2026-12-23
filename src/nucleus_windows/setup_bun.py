@@ -356,7 +356,7 @@ def _prime_session(bun_bin_dir: str, *, installing: bool) -> bool:
         _emit(
             _COMMAND,
             "python.exe not found on PATH; node-gyp cannot rebuild native "
-            "dependencies of the managed bun packages (install Python.Python.3.13 "
+            "dependencies of the managed bun packages (install Python.Python.3.14 "
             "via DSC, then re-apply)",
             Level.ERROR,
         )

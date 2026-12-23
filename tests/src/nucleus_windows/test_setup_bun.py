@@ -523,7 +523,7 @@ def test_a_missing_interpreter_reports_and_returns(
     assert capsys.readouterr().err == (
         "bun-setup: error: python.exe not found on PATH; node-gyp cannot rebuild "
         "native dependencies of the managed bun packages (install "
-        "Python.Python.3.13 via DSC, then re-apply)\n"
+        "Python.Python.3.14 via DSC, then re-apply)\n"
     )
 
 

@@ -5,7 +5,7 @@
 # defaults: see .agents/instructions/host-filesystem-scope.instructions.md.
 #
 # /nix is materialised via /etc/synthetic.conf during nucleus bootstrap
-# (ensure_macos_nix_mount in scripts/bootstrap.sh), not during apply.
+# (ensure_macos_nix_mount in src/nucleus_bootstrap/posix.py), not during apply.
 #
 # Removable NTFS read-write is managed via ntfs-3g built against fuse-t, plus
 # Mounty for auto-mounting (homebrew.nix, ntfs-3g.nix).

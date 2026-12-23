@@ -546,6 +546,56 @@ def test_handoff_keeps_an_explicit_user(
     assert "--user" in calls[0] and "guest" in calls[0]
 
 
+def test_handoff_uses_the_target_user_when_given(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``--target-user`` reaches Windows apply as ``--user`` instead of ``USERNAME``."""
+    monkeypatch.setenv("USERNAME", "admin")
+    calls: list[tuple[str, ...]] = []
+    monkeypatch.setattr(
+        windows.process,
+        "run",
+        lambda argv, **options: calls.append(argv) or _completed(),
+    )
+    options = Options(apply=True, target_user="guest")
+    windows._hand_off(tmp_path, options)
+    argv = calls[0]
+    assert argv == (
+        sys.executable,
+        "-c",
+        windows._APPLY_DRIVER,
+        str(tmp_path / "src"),
+        "--user",
+        "guest",
+    )
+
+
+def test_handoff_keeps_an_explicit_user_over_the_target_user(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A passthrough ``--user`` wins over the bootstrap ``--target-user``."""
+    monkeypatch.setenv("USERNAME", "admin")
+    calls: list[tuple[str, ...]] = []
+    monkeypatch.setattr(
+        windows.process,
+        "run",
+        lambda argv, **options: calls.append(argv) or _completed(),
+    )
+    options = Options(
+        apply=True, target_user="guest", passthrough=("--user", "explicit")
+    )
+    windows._hand_off(tmp_path, options)
+    argv = calls[0]
+    assert argv == (
+        sys.executable,
+        "-c",
+        windows._APPLY_DRIVER,
+        str(tmp_path / "src"),
+        "--user",
+        "explicit",
+    )
+
+
 def test_github_path_gets_the_candidate_directories(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

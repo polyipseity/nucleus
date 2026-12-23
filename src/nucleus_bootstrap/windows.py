@@ -423,7 +423,10 @@ def _hand_off(root: Path, options: Options) -> None:
     """Run the Windows apply flow with defaulted arguments."""
     arguments = list(options.passthrough)
     if "--user" not in arguments:
-        arguments += ["--user", _required_environment("USERNAME")]
+        if options.target_user:
+            arguments += ["--user", options.target_user]
+        else:
+            arguments += ["--user", _required_environment("USERNAME")]
     if not options.ai_sync:
         arguments.append("--no-ai-sync")
     if options.replica_sync:
