@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import registerDefault, {
 	EMPTY_SESSION_MESSAGE,
 	NOTHING_TO_CONTINUE_MESSAGE,
@@ -28,8 +28,11 @@ import registerDefault, {
 	resolvePromptSource,
 	selectPromptChoice,
 } from "../../../../../../../../src/users/default/claude/plugins/nucleus-prompt-tools/hooks/register.js";
+import { commandOptions, execFileCommand } from "../../../../../../../../src/users/default/claude/plugins/nucleus-prompt-tools/hooks/process.js";
 
 type CommandRunHandler = (ctx: unknown, event: unknown) => unknown | Promise<unknown>;
+
+const win32HostTest = test.skipIf(process.platform !== "win32");
 
 interface FakeHarness {
 	on: (eventName: string, filter: Record<string, unknown> | ((...args: unknown[]) => unknown), handler?: (...args: unknown[]) => unknown) => void;
@@ -195,7 +198,7 @@ describe("message extraction and queue reading", () => {
 describe("command registration", () => {
 	test("registers all prompt tool commands on session.start", async () => {
 		const harness = makeHarness();
-		register(harness.on, { $: harness.$, deps: { readQueuedPromptFile: () => null } });
+		register(harness.on, { $: harness.$, deps: { readQueuedPromptList: () => [] } });
 		expect(harness.registeredCommands).toEqual([]);
 		await harness.emitStart(harness.$);
 		expect(harness.registeredCommands.map((c) => c.name)).toEqual([
@@ -216,7 +219,7 @@ describe("command registration", () => {
 		const harness = makeHarness({ messages: [{ role: "user", content: "hello" }] });
 		register(harness.on, {
 			$: harness.$,
-			deps: { readQueuedPromptFile: () => null, copyToClipboard: async () => true },
+			deps: { readQueuedPromptList: () => [], copyToClipboard: async () => true },
 		});
 		await expect(harness.run("copy-user-prompt", "sent", harness.$)).resolves.toEqual({
 			text: "Copied sent prompt to clipboard.",
@@ -229,7 +232,7 @@ describe("resolvePromptChoice and pick behavior", () => {
 		const root = makeQueueRoot({ "300-c.json": { text: "queued choice" } });
 		try {
 			const ctx = { messages: [{ role: "user", content: "sent choice" }] };
-			const deps = { homeDir: () => "/unused", env: {}, platform: "linux", readQueuedPromptFile: () => readQueuedPromptFile(claudeQueuedCommandsDir(root)) };
+			const deps = { homeDir: () => "/unused", env: {}, platform: "linux", readQueuedPromptList: () => readQueuedPromptList(claudeQueuedCommandsDir(root)) };
 			expect(resolvePromptChoice("sent", ctx, deps)).toEqual({ source: "sent", text: "sent choice" });
 			expect(resolvePromptChoice("queued", ctx, deps)).toEqual({ source: "queued", text: "queued choice" });
 		} finally {
@@ -292,7 +295,7 @@ describe("resolvePromptChoice and pick behavior", () => {
 describe("copy-user-prompt", () => {
 	test("copies last sent prompt by default", async () => {
 		const $ = { messages: [{ role: "user", content: "hello world" }] };
-		await expect(handleCopyUserPrompt("", $, { copyToClipboard: async () => true, readQueuedPromptFile: () => null })).resolves.toEqual({
+		await expect(handleCopyUserPrompt("", $, { copyToClipboard: async () => true, readQueuedPromptList: () => [] })).resolves.toEqual({
 			text: "Copied sent prompt to clipboard.",
 		});
 	});
@@ -302,7 +305,7 @@ describe("copy-user-prompt", () => {
 		await expect(
 			handleCopyUserPrompt("queued", $, {
 				copyToClipboard: async () => true,
-				readQueuedPromptFile: () => "queued text",
+				readQueuedPromptList: () => [{ text: "queued text", mtimeMs: 1 }],
 			}),
 		).resolves.toEqual({ text: "Copied queued prompt to clipboard." });
 	});
@@ -313,80 +316,106 @@ describe("copy-user-prompt", () => {
 			handleCopyUserPrompt("sent", $, {
 				copyToClipboard: async () => false,
 				writeToClipboardCommand: async () => false,
-				readQueuedPromptFile: () => null,
+				readQueuedPromptList: () => [],
 			}),
 		).resolves.toEqual({ text: "Clipboard unavailable. Prompt:\nfallback text" });
 	});
 
 	test("prints empty and queued-empty states as one line", async () => {
-		await expect(handleCopyUserPrompt("sent", { messages: [] }, { readQueuedPromptFile: () => null, copyToClipboard: async () => true })).resolves.toEqual({
+		await expect(handleCopyUserPrompt("sent", { messages: [] }, { readQueuedPromptList: () => [], copyToClipboard: async () => true })).resolves.toEqual({
 			text: EMPTY_SESSION_MESSAGE,
 		});
 		await expect(
-			handleCopyUserPrompt("queued", { messages: [{ role: "user", content: "sent" }] }, { readQueuedPromptFile: () => null, copyToClipboard: async () => true }),
+			handleCopyUserPrompt("queued", { messages: [{ role: "user", content: "sent" }] }, { readQueuedPromptList: () => [], copyToClipboard: async () => true }),
 		).resolves.toEqual({ text: NOTHING_TO_COPY_QUEUED_MESSAGE });
 	});
 
 	test("reports invalid source argument", async () => {
-		await expect(handleCopyUserPrompt("bogus", { messages: [] }, { readQueuedPromptFile: () => null })).resolves.toEqual({
+		await expect(handleCopyUserPrompt("bogus", { messages: [] }, { readQueuedPromptList: () => [] })).resolves.toEqual({
 			text: 'Unknown prompt source "bogus". Use sent, queued, or pick.',
 		});
 	});
 
 	test("pick prints a numbered list and pick with index copies selected prompt", async () => {
-		const deps = { copyToClipboard: async () => true, readQueuedPromptFile: () => "queued prompt" };
+		const deps = { copyToClipboard: async () => true, readQueuedPromptList: () => [{ text: "queued prompt", mtimeMs: 1 }] };
 		const ctx = { messages: [{ role: "user", content: "sent prompt" }] };
 		const list = await handleCopyUserPrompt("pick", ctx, deps);
 		expect(list.text).toContain("1.");
 		expect(list.text).toContain("2.");
 		await expect(handleCopyUserPrompt("pick 2", ctx, deps)).resolves.toEqual({ text: "Copied queued prompt to clipboard." });
 	});
+
+	test("the canonical list override is used and the removed single-read fallback is ignored", async () => {
+		await expect(
+			handleCopyUserPrompt("queued", { messages: [] }, {
+				readQueuedPromptFile: () => "legacy",
+				writeToClipboardCommand: async () => false,
+				homeDir: () => "/nonexistent",
+				env: {},
+				platform: "linux",
+			}),
+		).resolves.toEqual({ text: NOTHING_TO_COPY_QUEUED_MESSAGE });
+	});
 });
 
 describe("repeat-user-prompt", () => {
 	test("returns selected sent prompt as { text } by default", async () => {
-		await expect(handleRepeatUserPrompt("", { messages: [{ role: "user", content: "repeat me" }] }, { readQueuedPromptFile: () => null })).resolves.toEqual({
+		await expect(handleRepeatUserPrompt("", { messages: [{ role: "user", content: "repeat me" }] }, { readQueuedPromptList: () => [] })).resolves.toEqual({
 			text: "repeat me",
 		});
 	});
 
 	test("returns queued prompt when requested", async () => {
-		await expect(handleRepeatUserPrompt("queued", { messages: [] }, { readQueuedPromptFile: () => "queued repeat" })).resolves.toEqual({
+		await expect(handleRepeatUserPrompt("queued", { messages: [] }, { readQueuedPromptList: () => [{ text: "queued repeat", mtimeMs: 1 }] })).resolves.toEqual({
 			text: "queued repeat",
 		});
 	});
 
 	test("prints empty and queued-empty states", async () => {
-		await expect(handleRepeatUserPrompt("", { messages: [] }, { readQueuedPromptFile: () => null })).resolves.toEqual({ text: EMPTY_SESSION_MESSAGE });
-		await expect(handleRepeatUserPrompt("queued", { messages: [] }, { readQueuedPromptFile: () => null })).resolves.toEqual({ text: NOTHING_TO_REPEAT_QUEUED_MESSAGE });
+		await expect(handleRepeatUserPrompt("", { messages: [] }, { readQueuedPromptList: () => [] })).resolves.toEqual({ text: EMPTY_SESSION_MESSAGE });
+		await expect(handleRepeatUserPrompt("queued", { messages: [] }, { readQueuedPromptList: () => [] })).resolves.toEqual({ text: NOTHING_TO_REPEAT_QUEUED_MESSAGE });
 	});
 
 	test("pick prints a numbered list and pick with index returns selected prompt", async () => {
 		const ctx = { messages: [{ role: "user", content: "sent prompt" }] };
-		const depsQueued = { readQueuedPromptFile: () => "queued prompt" };
+		const depsQueued = { readQueuedPromptList: () => [{ text: "queued prompt", mtimeMs: 1 }] };
 		const list = await handleRepeatUserPrompt("pick", ctx, depsQueued);
 		expect(list.text).toContain("1.");
 		expect(list.text).toContain("2.");
 		await expect(handleRepeatUserPrompt("pick 2", ctx, depsQueued)).resolves.toEqual({ text: "queued prompt" });
-		await expect(handleRepeatUserPrompt("pick 1", ctx, { readQueuedPromptFile: () => null })).resolves.toEqual({ text: "sent prompt" });
+		await expect(handleRepeatUserPrompt("pick 1", ctx, { readQueuedPromptList: () => [] })).resolves.toEqual({ text: "sent prompt" });
 	});
 });
 
 describe("continue", () => {
 	test("returns a space when idle and session has a sent message", async () => {
-		await expect(handleContinue("", { messages: [{ role: "user", content: "hello" }], isIdle: () => true }, { readQueuedPromptFile: () => null })).resolves.toEqual({ text: " " });
+		await expect(handleContinue("", { messages: [{ role: "user", content: "hello" }], isIdle: () => true }, { readQueuedPromptList: () => [] })).resolves.toEqual({ text: " " });
 	});
 
 	test("prints empty-session message when no sent prompt exists", async () => {
-		await expect(handleContinue("", { messages: [], isIdle: () => true }, { readQueuedPromptFile: () => null })).resolves.toEqual({
+		await expect(handleContinue("", { messages: [], isIdle: () => true }, { readQueuedPromptList: () => [] })).resolves.toEqual({
 			text: NOTHING_TO_CONTINUE_MESSAGE,
 		});
 	});
 
 	test("returns a space when busy and session has a sent message", async () => {
-		await expect(handleContinue("", { messages: [{ role: "user", content: "hello" }], isIdle: () => false }, { readQueuedPromptFile: () => null })).resolves.toEqual({
+		await expect(handleContinue("", { messages: [{ role: "user", content: "hello" }], isIdle: () => false }, { readQueuedPromptList: () => [] })).resolves.toEqual({
 			text: " ",
 		});
+	});
+});
+
+describe("process helper", () => {
+	test("sets shell only on Windows and hides Windows consoles", () => {
+		expect(commandOptions("win32")).toEqual({ shell: true, windowsHide: true });
+		expect(commandOptions("darwin")).toEqual({ shell: false, windowsHide: true });
+		expect(commandOptions("linux")).toEqual({ shell: false, windowsHide: true });
+	});
+
+	test("execFileCommand rejects when the command fails", async () => {
+		await expect(
+			execFileCommand("nucleus-missing-command-for-test", [], { timeout: 5000 }),
+		).rejects.toBeInstanceOf(Error);
 	});
 });
 
@@ -409,6 +438,29 @@ describe("clipboard helpers", () => {
 		expect(calls.map((call) => call.command)).toEqual(["wl-copy", "xclip"]);
 		expect(calls[1]?.args).toEqual(["-selection", "clipboard"]);
 	});
+
+	win32HostTest("uses the nucleus.cmd shim on PATH when no custom writer is injected", async () => {
+		const root = mkdtempSync(join(tmpdir(), "claude-prompt-tools-clip-win-"));
+		try {
+			const bin = join(root, "bin");
+			mkdirSync(bin, { recursive: true });
+			writeFileSync(join(bin, "nucleus.cmd"), "@echo off\r\nexit /b 0\r\n", { encoding: "utf8" });
+			const previousPath = process.env.PATH;
+			process.env.PATH = previousPath === undefined ? bin : `${bin}${delimiter}${previousPath}`;
+			try {
+				const ok = await copyTextToClipboard("copy me", { platform: "win32" });
+				expect(ok).toBe(true);
+			} finally {
+				if (previousPath === undefined) {
+					delete process.env.PATH;
+				} else {
+					process.env.PATH = previousPath;
+				}
+			}
+		} finally {
+			cleanup(root);
+		}
+	});
 });
 
 describe("end-to-end command.run via fake harness", () => {
@@ -416,7 +468,7 @@ describe("end-to-end command.run via fake harness", () => {
 		const harness = makeHarness({ messages: [{ role: "user", content: "e2e prompt" }], idle: true });
 		register(harness.on, {
 			$: harness.$,
-			deps: { readQueuedPromptFile: () => "e2e queued", copyToClipboard: async () => true },
+			deps: { readQueuedPromptList: () => [{ text: "e2e queued", mtimeMs: 1 }], copyToClipboard: async () => true },
 		});
 		await expect(harness.run("copy-user-prompt", "sent", harness.$)).resolves.toEqual({ text: "Copied sent prompt to clipboard." });
 		await expect(harness.run("repeat-user-prompt", "queued", harness.$)).resolves.toEqual({ text: "e2e queued" });

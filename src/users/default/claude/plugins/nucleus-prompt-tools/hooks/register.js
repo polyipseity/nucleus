@@ -21,13 +21,10 @@
  * - empty state returns one line and does nothing else.
  */
 
-import { execFile } from "node:child_process";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
-import { promisify } from "node:util";
-
-const runFile = promisify(execFile);
+import { execFileCommand } from "./process.js";
 
 export const EMPTY_SESSION_MESSAGE = "Nothing to repeat yet \u2014 this session has no user message.";
 export const NOTHING_TO_COPY_QUEUED_MESSAGE = "Nothing to copy yet \u2014 no queued prompt.";
@@ -386,11 +383,6 @@ function readQueuedPromptsFromRoot(root, deps = {}) {
   if (typeof deps.readQueuedPromptList === "function") {
     return deps.readQueuedPromptList(claudeQueuedCommandsDir(root));
   }
-  if (typeof deps.readQueuedPromptFile === "function") {
-    // Back-compat: custom single-read override (tests) -> synthesize newest.
-    const text = deps.readQueuedPromptFile(claudeQueuedCommandsDir(root));
-    return text === null ? [] : [{ text, mtimeMs: Date.now() }];
-  }
   return readQueuedPromptList(claudeQueuedCommandsDir(root));
 }
 
@@ -465,7 +457,7 @@ export function clipboardCommands(platform = process.platform) {
 
 export async function defaultWriteToClipboardCommand(command, args, text) {
   try {
-    await runFile(command, args, { input: text, timeout: 5000 });
+    await execFileCommand(command, args, { input: text, timeout: 5000 });
     return true;
   } catch {
     return false;

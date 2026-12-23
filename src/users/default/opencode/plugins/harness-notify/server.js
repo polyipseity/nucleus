@@ -29,13 +29,10 @@
  * bridge is disabled, unreachable, or unanswered).
  */
 
-import { execFile, spawn } from "node:child_process";
 import { readdirSync, readFileSync, unlinkSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
-import { promisify } from "node:util";
-
-const runFile = promisify(execFile);
+import { execFileCommand, spawnCommand } from "./process.js";
 
 const NOTIFY_COMMAND = "nucleus";
 const APPROVAL_COMMAND = "nucleus";
@@ -123,7 +120,7 @@ function takeQueuedPrompt() {
  * @param {string} text  Notification body.
  */
 function notify(event, text) {
-  const child = spawn(NOTIFY_COMMAND, ["utils", "harness", "send-notification", "opencode", event, text], {
+  const child = spawnCommand(NOTIFY_COMMAND, ["utils", "harness", "send-notification", "opencode", event, text], {
     detached: true,
     stdio: "ignore",
   });
@@ -187,7 +184,7 @@ function asId(value) {
  */
 async function decideRemotely(tool, summary) {
   try {
-    const { stdout } = await runFile(APPROVAL_COMMAND, ["utils", "harness", "request-approval", "opencode", tool, summary], {
+    const { stdout } = await execFileCommand(APPROVAL_COMMAND, ["utils", "harness", "request-approval", "opencode", tool, summary], {
       timeout: APPROVAL_TIMEOUT_MS,
     });
     const parsed = parseDecisionDocument(stdout);
@@ -238,7 +235,7 @@ function recordSandboxContext(sessionID) {
     if (typeof sessionID === "string" && sessionID !== "") {
       args.push("--session-id", sessionID);
     }
-    const child = spawn(NOTIFY_COMMAND, args, {
+    const child = spawnCommand(NOTIFY_COMMAND, args, {
       stdio: "ignore",
       detached: false,
     });

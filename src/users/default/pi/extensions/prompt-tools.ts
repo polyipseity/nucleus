@@ -69,10 +69,10 @@ async function loadPiHost(): Promise<PiHostModule> {
 	}
 	return piHost;
 }
-import { spawn } from "node:child_process";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, posix, win32 } from "node:path";
+import { spawnCommand } from "./shared/process.ts";
 
 export const EMPTY_SESSION_MESSAGE = "Nothing to repeat yet \u2014 this session has no user message.";
 export const NOTHING_TO_COPY_QUEUED_MESSAGE = "Nothing to copy yet \u2014 no queued prompt.";
@@ -351,7 +351,7 @@ export function buildPromptChoices(sent: readonly SentPrompt[], queued: readonly
 
 	const anySentTimestamp = sentChoices.some((choice) => choice.ts !== null);
 	if (!anySentTimestamp) {
-		// Preserve legacy sent-first highlight for the simple 1 sent + 1 queued case.
+		// Keep sent first for the simple 1 sent + 1 queued case.
 		if (sentChoices.length === 1 && queuedChoices.length === 1) {
 			return [sentChoices[0], queuedChoices[0]].map(({ source, text, timestamp, mtimeMs }) => ({
 				source,
@@ -402,10 +402,6 @@ export function filterPromptChoices(
 	}
 	const needle = filter.toLowerCase();
 	return choices.filter((choice) => choice.text.toLowerCase().includes(needle));
-}
-
-function isPickerUi(value: unknown): value is ExtensionCommandContext["ui"] {
-	return isRecord(value) && typeof value.select === "function";
 }
 
 function isCustomPickerUi(
@@ -584,78 +580,12 @@ async function pickPromptWithCustom(
 }
 
 export async function pickPromptChoice(
-	first: PromptChoice | readonly PromptChoice[] | null,
-	second: PromptChoice | string | ExtensionCommandContext["ui"] | null,
-	third?: ExtensionCommandContext["ui"],
+	choices: readonly PromptChoice[],
+	filter: string,
+	ui: ExtensionCommandContext["ui"],
 ): Promise<PromptChoice | null | "cancelled"> {
-	// New signature: (choices, filter, ui)
-	if (third && isPickerUi(third) && typeof second === "string") {
-		const choices = (first ?? []) as readonly PromptChoice[];
-		const filter = second;
-		const ui = third;
-		if (isCustomPickerUi(ui)) {
-			return pickPromptWithCustom(choices, ui, filter);
-		}
-		const filtered = filterPromptChoices(choices, filter);
-		if (filtered.length === 0) {
-			return null;
-		}
-		const options = filtered.map(promptOptionLabel);
-		const selected = await ui.select("Select prompt", options);
-		if (selected === undefined) {
-			return "cancelled";
-		}
-		let index = options.indexOf(selected);
-		if (index < 0) {
-			if (selected.startsWith("Sent:")) {
-				index = filtered.findIndex((choice) => choice.source === "sent");
-			} else if (selected.startsWith("Queued:")) {
-				index = filtered.findIndex((choice) => choice.source === "queued");
-			}
-		}
-		return index < 0 ? "cancelled" : filtered[index] ?? "cancelled";
-	}
-
-	// Legacy signature: (sent, queued, ui) — preserves existing labels/behavior.
-	if (third || isPickerUi(second)) {
-		const sent = first as PromptChoice | null;
-		const queued = isPickerUi(second) ? null : (second as PromptChoice | null);
-		const ui = (isPickerUi(second) ? second : third) as ExtensionCommandContext["ui"];
-		const choices: PromptChoice[] = [];
-		if (sent) {
-			choices.push(sent);
-		}
-		if (queued) {
-			choices.push(queued);
-		}
-		if (choices.length === 0) {
-			return null;
-		}
-		if (isCustomPickerUi(ui)) {
-			return pickPromptWithCustom(choices, ui);
-		}
-		const options = choices.map(promptOptionLabel);
-		const selected = await ui.select("Select prompt", options);
-		if (selected === undefined) {
-			return "cancelled";
-		}
-		let index = options.indexOf(selected);
-		if (index < 0) {
-			if (selected.startsWith("Sent:")) {
-				index = choices.findIndex((choice) => choice.source === "sent");
-			} else if (selected.startsWith("Queued:")) {
-				index = choices.findIndex((choice) => choice.source === "queued");
-			}
-		}
-		return index < 0 ? "cancelled" : choices[index] ?? "cancelled";
-	}
-
-	// Back-compat: treat missing ui/filter as no choices when called oddly.
-	const choices = (first ?? []) as readonly PromptChoice[];
-	const filter = typeof second === "string" ? second : "";
-	const ui = third as ExtensionCommandContext["ui"] | undefined;
-	if (!ui || !isPickerUi(ui)) {
-		return null;
+	if (isCustomPickerUi(ui)) {
+		return pickPromptWithCustom(choices, ui, filter);
 	}
 	const filtered = filterPromptChoices(choices, filter);
 	if (filtered.length === 0) {
@@ -734,17 +664,6 @@ export async function resolvePromptChoice(
 	if (choices.length === 0) {
 		return null;
 	}
-	const sent = sentPrompts[sentPrompts.length - 1]
-		? { source: "sent" as const, text: sentPrompts[sentPrompts.length - 1].text, timestamp: sentPrompts[sentPrompts.length - 1].timestamp }
-		: null;
-	const queued = newestQueuedChoice(queuedPrompts);
-	const legacyTwo =
-		sentPrompts.length <= 1 &&
-		queuedPrompts.length <= 1 &&
-		!sentPrompts.some((prompt) => typeof prompt.timestamp === "string" && prompt.timestamp.trim() !== "");
-	if (legacyTwo) {
-		return pickPromptChoice(sent, queued, ctx.ui);
-	}
 
 	if (isCustomPickerUi(ctx.ui)) {
 		return pickPromptWithCustom(choices, ctx.ui, "");
@@ -781,22 +700,48 @@ export async function resolvePromptChoice(
 	return filtered[index] ?? "cancelled";
 }
 
-export function defaultWriteToCommandStdin(command: string, args: readonly string[], text: string): Promise<boolean> {
+export function defaultWriteToCommandStdin(
+	command: string,
+	args: readonly string[],
+	text: string,
+	timeoutMs: number = 5_000,
+): Promise<boolean> {
 	return new Promise((resolve) => {
-		const child = spawn(command, [...args], { stdio: ["pipe", "ignore", "ignore"] });
+		const child = spawnCommand(command, args, { stdio: ["pipe", "ignore", "ignore"] });
 		let settled = false;
+		let timer: ReturnType<typeof setTimeout> | undefined;
 		const finish = (ok: boolean): void => {
 			if (settled) {
 				return;
 			}
 			settled = true;
+			if (timer !== undefined) {
+				clearTimeout(timer);
+			}
 			resolve(ok);
 		};
+		timer = setTimeout(() => {
+			try {
+				child.kill();
+			} catch {
+				// process may have already exited
+			}
+			finish(false);
+		}, timeoutMs);
 		child.on("error", () => finish(false));
 		child.on("close", (code) => finish(code === 0));
 		if (child.stdin) {
 			child.stdin.on("error", () => finish(false));
-			child.stdin.end(text);
+			try {
+				child.stdin.end(text);
+			} catch {
+				try {
+					child.kill();
+				} catch {
+					// process may have already exited
+				}
+				finish(false);
+			}
 		} else {
 			finish(false);
 		}

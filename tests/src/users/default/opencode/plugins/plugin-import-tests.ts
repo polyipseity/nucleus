@@ -1,5 +1,5 @@
 import { describe, expect, mock, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -16,21 +16,25 @@ const ASK_DOCUMENT =
 let approvalStdout = DENY_DOCUMENT;
 let approvalFile = "";
 let approvalArgs: readonly string[] = [];
+let approvalOptions: unknown;
 type NotificationCall = { event: string; text: string };
 let notificationCalls: NotificationCall[] = [];
+let spawnOptions: unknown[] = [];
 
 mock.module("node:child_process", () => ({
   execFile: (
     file: string,
     args: readonly string[],
-    _options: unknown,
-    callback: (error: Error | null, result: { stdout: string; stderr: string }) => void,
+    options: unknown,
+    callback: (error: Error | null, stdout: string, stderr: string) => void,
   ) => {
     approvalFile = file;
     approvalArgs = args;
-    callback(null, { stdout: `${approvalStdout}\n`, stderr: "" });
+    approvalOptions = options;
+    callback(null, `${approvalStdout}\n`, "");
   },
-  spawn: (command: string, args: readonly string[]) => {
+  spawn: (command: string, args: readonly string[], options: unknown) => {
+    spawnOptions.push(options);
     if (
       command === "nucleus" &&
       args[0] === "utils" &&
@@ -189,8 +193,43 @@ describe("opencode v2 plugins", () => {
     ]);
   });
 
+  test("spawn and execFile launches apply Windows-aware options", async () => {
+    approvalStdout = DENY_DOCUMENT;
+    notificationCalls = [];
+    approvalOptions = undefined;
+    spawnOptions = [];
+    const { default: plugin } = await import(
+      join(repoRoot, "src/users/default/opencode/plugins/harness-notify/server.js")
+    );
+    async function* events() {
+      yield {
+        type: "permission.asked",
+        data: { id: "req-7", sessionID: "sess-7", action: "bash", message: "rm x" },
+      };
+    }
+    const teardown = await plugin.setup({
+      location: { directory: "/tmp/project" },
+      event: { subscribe: events },
+      permission: { reply: async () => {} },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    await teardown();
+
+    expect(approvalOptions).toMatchObject({
+      shell: process.platform === "win32",
+      windowsHide: true,
+    });
+    expect(spawnOptions.length).toBeGreaterThan(0);
+    for (const options of spawnOptions) {
+      expect(options).toMatchObject({
+        shell: process.platform === "win32",
+        windowsHide: true,
+      });
+    }
+  });
+
   for (const plugin of plugins) {
-    test(`${plugin.name} imports, exports a default plugin, and uses only node: specifiers`, async () => {
+    test(`${plugin.name} imports, exports a default plugin, and uses only node: or local plugin specifiers`, async () => {
       const mod = await import(plugin.path);
       expect(mod.default).toBeDefined();
       const isFunction = typeof mod.default === "function";
@@ -201,7 +240,11 @@ describe("opencode v2 plugins", () => {
       const specifiers = importSpecifiers(source);
       expect(specifiers.length).toBeGreaterThan(0);
       for (const specifier of specifiers) {
-        expect(specifier.startsWith("node:")).toBe(true);
+        if (specifier.startsWith("./")) {
+          expect(existsSync(join(dirname(plugin.path), specifier))).toBe(true);
+        } else {
+          expect(specifier.startsWith("node:")).toBe(true);
+        }
       }
     });
   }
