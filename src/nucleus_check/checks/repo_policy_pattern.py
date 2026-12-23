@@ -1242,6 +1242,7 @@ _HOME_PATHS = ("/Users/", "/home/")
 # WHY: the user-registry fixture intentionally models host-keyed homeDirectory
 # values for MacBook, NixOS, and Windows, so its synthetic /Users/test-user and
 # /home/test-user paths are fixture data rather than machine-specific repo paths.
+# ref: allow-and-deny-lists.instructions.md#B8 -- host-keyed user-registry fixture
 _FIXTURE_HOME_EXEMPT = "tests/fixtures/user-registry/"
 
 
