@@ -40,6 +40,81 @@ def _run(capsys: pytest.CaptureFixture[str], *argv: str) -> dict[str, JSON]:
     return dict(cast("dict[str, JSON]", json.loads(capsys.readouterr().out)))
 
 
+def test_stdin_payload_supplies_missing_tool_and_summary(
+    home: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A hook payload supplies tool and summary when positional values are absent."""
+    del home
+    seen: list[tuple[str, str, str, str]] = []
+    tool = "bash & calc"
+    summary = "project & rm 'x y' | echo %PATH%"
+    monkeypatch.setattr(
+        request_approval,
+        "_resolve",
+        lambda harness, tool_arg, summary_arg, timeout: (
+            seen.append((harness, tool_arg, summary_arg, timeout))
+            or contract.Decision("ask", "no answer")
+        ),
+    )
+
+    payload = json.dumps({"tool": tool, "summary": summary})
+    assert request_approval.run(("opencode",), payload) == 0
+    assert seen == [("opencode", tool, summary, "")]
+    captured = capsys.readouterr()
+    assert captured.err == ""
+    document = cast("dict[str, JSON]", json.loads(captured.out))
+    assert document["decision"] == "ask"
+
+
+def test_positional_tool_and_summary_win_over_stdin_payload(
+    home: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Existing positional callers keep their values even when stdin also carries JSON."""
+    del home
+    seen: list[tuple[str, str, str, str]] = []
+    monkeypatch.setattr(
+        request_approval,
+        "_resolve",
+        lambda harness, tool, summary, timeout: (
+            seen.append((harness, tool, summary, timeout))
+            or contract.Decision("ask", "no answer")
+        ),
+    )
+
+    payload = json.dumps({"tool": "python", "summary": "ignored"})
+    assert request_approval.run(("opencode", "bash", "rm x", "5"), payload) == 0
+    assert seen == [("opencode", "bash", "rm x", "5")]
+    capsys.readouterr()
+
+
+def test_stdin_payload_non_string_fields_are_ignored(
+    home: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Only valid string payload fields can replace missing positional values."""
+    del home
+    seen: list[tuple[str, str, str, str]] = []
+    monkeypatch.setattr(
+        request_approval,
+        "_resolve",
+        lambda harness, tool, summary, timeout: (
+            seen.append((harness, tool, summary, timeout))
+            or contract.Decision("ask", "no answer")
+        ),
+    )
+
+    payload = json.dumps({"tool": 7, "summary": ["x"]})
+    assert request_approval.run(("opencode",), payload) == 0
+    assert seen == [("opencode", "", "", "")]
+    captured = capsys.readouterr()
+    assert "usage:" in captured.err
+
+
 def test_no_sources_answers_ask(home: Path, capsys: pytest.CaptureFixture[str]) -> None:
     """The hooks stay wired while the gate decides nothing."""
     _config(home, {"sources": []})

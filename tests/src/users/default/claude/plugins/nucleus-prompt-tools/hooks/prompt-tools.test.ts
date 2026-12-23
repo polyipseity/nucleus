@@ -444,12 +444,18 @@ describe("clipboard helpers", () => {
 		try {
 			const bin = join(root, "bin");
 			mkdirSync(bin, { recursive: true });
-			writeFileSync(join(bin, "nucleus.cmd"), "@echo off\r\nexit /b 0\r\n", { encoding: "utf8" });
+			const marker = join(root, "marker.txt");
+			writeFileSync(
+				join(bin, "nucleus.cmd"),
+				`@echo off\r\necho ran > "${marker}"\r\nexit /b 0\r\n`,
+				{ encoding: "utf8" },
+			);
 			const previousPath = process.env.PATH;
 			process.env.PATH = previousPath === undefined ? bin : `${bin}${delimiter}${previousPath}`;
 			try {
 				const ok = await copyTextToClipboard("copy me", { platform: "win32" });
 				expect(ok).toBe(true);
+				expect(readFileSync(marker, "utf8").trim()).toBe("ran");
 			} finally {
 				if (previousPath === undefined) {
 					delete process.env.PATH;

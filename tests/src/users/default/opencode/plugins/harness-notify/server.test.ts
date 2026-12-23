@@ -29,30 +29,56 @@ describe("process helper", () => {
     try {
       const bin = join(root, "bin");
       mkdirSync(bin, { recursive: true });
-      const marker = join(root, "marker.txt");
+      const argsMarker = join(root, "args.txt");
+      const stdinMarker = join(root, "stdin.txt");
       writeFileSync(
         join(bin, "nucleus.cmd"),
-        `@echo off\r\necho %* > "${marker}"\r\nexit /b 0\r\n`,
+        `@echo off\r\necho %* > "${argsMarker}"\r\nmore > "${stdinMarker}"\r\nexit /b 0\r\n`,
         { encoding: "utf8" },
       );
       const previousPath = process.env.PATH;
       process.env.PATH = previousPath === undefined ? bin : `${bin}${delimiter}${previousPath}`;
       try {
-        const result = await execFileCommand("nucleus", ["utils", "copy-to-clipboard"], { timeout: 5000 });
-        expect(result.stdout).toBe("");
-        expect(readFileSync(marker, "utf8").trim()).toBe("utils copy-to-clipboard");
-
-        const child = spawnCommand("nucleus", ["utils", "harness", "send-notification", "opencode", "done", "ok"], {
-          detached: true,
-          stdio: "ignore",
+        const approvalPayload = JSON.stringify({
+          tool: "bash & calc",
+          summary: "project | rm x",
         });
+        const result = await execFileCommand(
+          "nucleus",
+          ["utils", "harness", "request-approval", "opencode"],
+          { input: approvalPayload, timeout: 5000 },
+        );
+        expect(result.stdout).toBe("");
+        expect(readFileSync(argsMarker, "utf8").trim()).toBe(
+          "utils harness request-approval opencode",
+        );
+        expect(JSON.parse(readFileSync(stdinMarker, "utf8").trim())).toEqual({
+          tool: "bash & calc",
+          summary: "project | rm x",
+        });
+
+        const notificationPayload = JSON.stringify({
+          message: "project & message | more",
+        });
+        const child = spawnCommand(
+          "nucleus",
+          ["utils", "harness", "send-notification", "opencode", "done"],
+          {
+            detached: true,
+            stdio: ["pipe", "ignore", "ignore"],
+            input: notificationPayload,
+          },
+        );
         await new Promise<void>((resolve, reject) => {
           child.on("error", reject);
           child.on("close", () => resolve());
         });
-        expect(readFileSync(marker, "utf8").trim()).toBe(
-          "utils harness send-notification opencode done ok",
+        expect(readFileSync(argsMarker, "utf8").trim()).toBe(
+          "utils harness send-notification opencode done",
         );
+        expect(JSON.parse(readFileSync(stdinMarker, "utf8").trim())).toEqual({
+          message: "project & message | more",
+        });
       } finally {
         if (previousPath === undefined) {
           delete process.env.PATH;

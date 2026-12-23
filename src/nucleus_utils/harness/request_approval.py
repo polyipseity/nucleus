@@ -19,6 +19,10 @@ The sources are:
 A timeout of 0 waits until an answer arrives, so the harness's own hook timeout is
 the ceiling. The printed document always reports the contract bounds, not a
 caller's override of the wait.
+
+Approval requests arrive either positionally or, for harness hooks, as a JSON
+object on stdin whose ``tool`` and ``summary`` strings fill omitted positional
+values.
 """
 
 import json
@@ -85,18 +89,23 @@ def resolve(
 
 
 def run(argv: Sequence[str], payload: str) -> int:
-    """Ask for one approval, print its document, and return 0."""
-    del payload
+    """Ask for one approval, print its document, and return 0.
+
+    Positional tool and summary values win; when either is absent, a JSON stdin
+    payload may supply valid string values for the missing fields.
+    """
     started = harness_audit.now_ms()
+    fields = _payload_fields(payload) if len(argv) < 3 else {}
     harness = argv[0] if len(argv) > 0 else ""
-    tool = argv[1] if len(argv) > 1 else ""
-    summary = argv[2] if len(argv) > 2 else ""
+    tool = argv[1] if len(argv) > 1 else _payload_string(fields, "tool")
+    summary = argv[2] if len(argv) > 2 else _payload_string(fields, "summary")
     timeout = argv[3] if len(argv) > 3 else ""
 
     if not harness or not tool:
         sys.stderr.write(
-            "usage: nucleus utils harness request-approval <harness> <tool> <summary> "
-            "[timeout-seconds]\n"
+            "usage: nucleus utils harness request-approval <harness> "
+            "[tool [summary [timeout-seconds]]]\n"
+            "       (tool and summary may come from stdin JSON)\n"
         )
     try:
         decision = _resolve(harness, tool, summary, timeout)
@@ -106,6 +115,25 @@ def run(argv: Sequence[str], payload: str) -> int:
     _audit(harness, tool, summary, decision, started)
     sys.stdout.write(json.dumps(decision.document(), ensure_ascii=False) + "\n")
     return 0
+
+
+def _payload_fields(payload: str) -> Mapping[str, JSON]:
+    """Return the stdin JSON object, or an empty mapping for any other payload."""
+    if not payload.lstrip().startswith("{"):
+        return dict[str, JSON]()
+    try:
+        parsed = loads(payload)
+    except ValueError:
+        return dict[str, JSON]()
+    if not isinstance(parsed, Mapping):
+        return dict[str, JSON]()
+    return cast("Mapping[str, JSON]", parsed)
+
+
+def _payload_string(fields: Mapping[str, JSON], key: str) -> str:
+    """Return the string field ``key`` from the stdin payload, else an empty string."""
+    found = fields.get(key)
+    return found if isinstance(found, str) else ""
 
 
 class _ResolverError(Exception):

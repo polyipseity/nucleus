@@ -512,15 +512,17 @@ describe("copyTextToClipboard", () => {
 		try {
 			const bin = join(root, "bin");
 			mkdirSync(bin, { recursive: true });
+			const marker = join(root, "marker.txt");
 			writeFileSync(
 				join(bin, "nucleus.cmd"),
-				"@echo off\r\nmore > NUL\r\nexit /b 0\r\n",
+				`@echo off\r\necho ran > "${marker}"\r\nmore > NUL\r\nexit /b 0\r\n`,
 				{ encoding: "utf8" },
 			);
 			const restorePath = prependPath(bin);
 			try {
 				const ok = await copyTextToClipboard("copy me", { platform: "win32" });
 				expect(ok).toBe(true);
+				expect(readFileSync(marker, "utf8").trim()).toBe("ran");
 			} finally {
 				restorePath();
 			}

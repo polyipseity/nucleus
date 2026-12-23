@@ -167,9 +167,10 @@ Verbs:
               Read a harness hook payload on stdin and print a decision document.
               Runs in process.
 
-  request-approval <harness> <tool> <summary> [timeout-seconds]
+  request-approval <harness> [tool [summary [timeout-seconds]]]
               Request an approval decision and print one typed JSON document.
-              Runs in process.
+              Reads JSON {"tool": "...", "summary": "..."} on stdin when tool or
+              summary is omitted. Runs in process.
 
   continue-turn <harness>
               End a harness turn: notify and inject one queued remote prompt.

@@ -1,7 +1,7 @@
 /**
  * Child-process launch helper shared by the pi extensions. Windows exposes
  * `nucleus` only as `nucleus.cmd`, which `child_process` cannot execute without
- * a shell; argv stays an array so every launch keeps its fixed arguments.
+ * a shell; argv stays an array of fixed command tokens.
  */
 
 import { spawn } from "node:child_process";
@@ -16,8 +16,8 @@ export function commandOptions(
 	platform: NodeJS.Platform = process.platform,
 ): CommandOptions {
 	// WHY shell on Windows only: Windows exposes `nucleus` only as `nucleus.cmd`,
-	// which child_process cannot execute without a shell. The command and argv are
-	// fixed constants at each call site.
+	// which child_process cannot execute without a shell. Callers pass only fixed
+	// command tokens in argv, so no free-form text reaches the shell command line.
 	return { shell: platform === "win32", windowsHide: true };
 }
 

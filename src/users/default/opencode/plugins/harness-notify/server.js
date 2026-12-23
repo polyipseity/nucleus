@@ -117,12 +117,13 @@ function takeQueuedPrompt() {
  * notification is best-effort and must not surface as an OpenCode error.
  *
  * @param {string} event Notification event name understood by harness send-notification.
- * @param {string} text  Notification body.
+ * @param {string} text  Notification body, sent on stdin as hook payload JSON.
  */
 function notify(event, text) {
-  const child = spawnCommand(NOTIFY_COMMAND, ["utils", "harness", "send-notification", "opencode", event, text], {
+  const child = spawnCommand(NOTIFY_COMMAND, ["utils", "harness", "send-notification", "opencode", event], {
     detached: true,
-    stdio: "ignore",
+    stdio: ["pipe", "ignore", "ignore"],
+    input: JSON.stringify({ message: text }),
   });
   // A missing command emits 'error' on the child; without a listener Node/Bun
   // would throw it into the session.
@@ -180,11 +181,13 @@ function asId(value) {
  * Ask the bridge for a decision on one permission request. Only allow and deny
  * are applied; `ask` means "nobody answered", which must leave OpenCode's own
  * local prompt in place. A deny carries the resolver's reason so the approval
- * notification can state why the call was rejected.
+ * notification can state why the call was rejected. Tool and summary travel on
+ * stdin so the Windows shell command line stays fixed.
  */
 async function decideRemotely(tool, summary) {
   try {
-    const { stdout } = await execFileCommand(APPROVAL_COMMAND, ["utils", "harness", "request-approval", "opencode", tool, summary], {
+    const { stdout } = await execFileCommand(APPROVAL_COMMAND, ["utils", "harness", "request-approval", "opencode"], {
+      input: JSON.stringify({ tool, summary }),
       timeout: APPROVAL_TIMEOUT_MS,
     });
     const parsed = parseDecisionDocument(stdout);
@@ -232,8 +235,14 @@ function projectLabel(directory) {
 function recordSandboxContext(sessionID) {
   try {
     const args = ["utils", "harness", "report-sandbox", "opencode", "--format", "check"];
-    if (typeof sessionID === "string" && sessionID !== "") {
-      args.push("--session-id", sessionID);
+    // WHY validate the session id: Windows invokes argv through cmd.exe, so only
+    // identifier characters may enter the command line.
+    const safeSessionID =
+      typeof sessionID === "string" && /^[A-Za-z0-9._:-]+$/.test(sessionID)
+        ? sessionID
+        : null;
+    if (safeSessionID !== null) {
+      args.push("--session-id", safeSessionID);
     }
     const child = spawnCommand(NOTIFY_COMMAND, args, {
       stdio: "ignore",
