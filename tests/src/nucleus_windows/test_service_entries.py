@@ -591,6 +591,30 @@ def test_cloud_drives_main_reports_a_failing_callback(
     assert "cloud failed" in _f1_error(capsys)
 
 
+def test_replica_task_main_reports_a_failing_callback(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A failing task removal is one F1 runtime error, never a traceback."""
+
+    def fail(_repo_root: Path, *, enabled: bool) -> bool:
+        """Raise the scheduler failure the entry point must report."""
+        del enabled
+        raise service_entries.scheduled_tasks.ScheduledTaskError(5, "denied")
+
+    monkeypatch.setattr(
+        service_entries.system_misc, "replica_sync_scheduled_task", fail
+    )
+    assert (
+        service_entries.replica_task_main(
+            ["--repo-root", str(_repo(tmp_path)), "--enabled", "false"]
+        )
+        == 1
+    )
+    assert "denied" in _f1_error(capsys)
+
+
 def test_steamcmd_main_reports_a_malformed_user_pair(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

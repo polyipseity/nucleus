@@ -468,7 +468,11 @@ def replica_task_main(argv: Sequence[str]) -> int:
     repo_root, enabled = _common(argv, "replica-task")
     if repo_root is None:
         return 2
-    system_misc.replica_sync_scheduled_task(repo_root, enabled=enabled)
+    try:
+        system_misc.replica_sync_scheduled_task(repo_root, enabled=enabled)
+    except scheduled_tasks.ScheduledTaskError as error:
+        _error(str(error))
+        return 1
     return 0
 
 

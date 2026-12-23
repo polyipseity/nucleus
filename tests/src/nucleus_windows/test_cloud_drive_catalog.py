@@ -177,6 +177,12 @@ def test_the_wrapper_hands_the_mount_to_the_python_owner() -> None:
     assert f"-RepoRoot '{Path('/repo')}'" in text
 
 
+def test_the_wrapper_prepends_the_rclone_directory_with_a_separator() -> None:
+    """The rclone directory is prepended as one quoted element carrying its separator."""
+    text = _wrapper(password_file=None)
+    assert f"$env:PATH = '{Path('/r')};' + $env:PATH" in text
+
+
 def test_enabled_creates_directories_and_registers_each_mount(tmp_path):
     """Every enabled mount gets a directory, a wrapper, and a task."""
     fakes = _Fakes()
