@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 
 """Public API of this module."""
-__all__ = ("command_argv",)
+__all__ = ("command_argv", "command_driver")
 
 """The child driver; ``argv[1]`` is the ``src`` root and ``argv[2]`` the command.
 
@@ -28,6 +28,15 @@ raise SystemExit(import_module(f"nucleus_{command}").main(Invocation(command, tu
 """
 
 
+def command_driver() -> str:
+    """Return the ``-c`` program that runs one nucleus command from a checkout.
+
+    The child takes the checkout's ``src`` root as ``argv[1]``, the command name
+    as ``argv[2]``, and the command's arguments after it.
+    """
+    return _DRIVER
+
+
 def command_argv(source: Path, command: str, *arguments: str) -> tuple[str, ...]:
     """Return the argv that runs ``command`` from ``source`` in a child interpreter."""
-    return (sys.executable, "-c", _DRIVER, str(source), command, *arguments)
+    return (sys.executable, "-c", command_driver(), str(source), command, *arguments)

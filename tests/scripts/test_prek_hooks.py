@@ -1,10 +1,10 @@
 """The pre-push hook runs the check and test commands and keeps the caller's Nix settings.
 
 ``scripts/prek_hooks.py`` is the entry point ``prek.toml`` fires for the
-repository's own check and test hooks. It runs ``nucleus check`` through a
-``python -c`` dispatch and runs the test suite through
-``nix run ./src#nucleus -- test`` on POSIX or ``nucleus_test`` through a
-``python -c`` dispatch on Windows. Its Nix configuration merges the caller's
+repository's own check and test hooks. It runs ``nucleus check`` through the
+shared checkout driver and runs the test suite through
+``nix run ./src#nucleus -- test`` on POSIX or the same checkout driver for
+``nucleus_test`` on Windows. Its Nix configuration merges the caller's
 ``NIX_CONFIG`` with the features the hook's ``nix run`` needs and
 ``min-free = 0``, so a store below its own threshold never leaves the hook's
 ``nix run`` waiting on a collector loop.
@@ -20,6 +20,7 @@ from types import ModuleType
 
 import pytest
 
+from nucleus.core.command import command_argv, command_driver
 from nucleus_check.checks import registered as registered_check_steps
 from nucleus_test.checks import registered as registered_test_steps
 
@@ -186,13 +187,23 @@ def test_windows_test_hook_dispatches_through_python(
     captured: list[tuple[Sequence[str], Mapping[str, str] | None]],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The Windows half runs ``nucleus_test`` in this interpreter, with no pwsh."""
+    """The Windows half runs ``nucleus_test`` through the shared checkout driver."""
     monkeypatch.setattr(sys, "platform", "win32")
     root = _HOOK_PATH.parent.parent
     assert hook.run_test([], root) == 0
     cmd, _ = captured[-1]
-    assert cmd[0] == sys.executable
-    assert cmd[1] == "-c"
-    assert "from nucleus_test import main" in cmd[2]
-    assert cmd[3] == str(root / "src")
+    assert tuple(cmd) == command_argv(root / "src", "test")
+    assert cmd[2] == command_driver()
     assert not any("test.ps1" in part or part == "pwsh" for part in cmd)
+
+
+def test_the_check_hook_runs_the_shared_checkout_driver(
+    hook: ModuleType,
+    captured: list[tuple[Sequence[str], Mapping[str, str] | None]],
+) -> None:
+    """The check hook builds the same child argv as the shared checkout driver."""
+    root = _HOOK_PATH.parent.parent
+    assert hook.run_check(["src/a.py"], root, scoped=True) == 0
+    cmd, _ = captured[-1]
+    assert tuple(cmd) == command_argv(root / "src", "check", "--scoped", "src/a.py")
+    assert cmd[2] == command_driver()

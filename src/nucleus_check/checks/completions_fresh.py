@@ -3,9 +3,9 @@
 The generated zsh file comes from ``nucleus_check.completions.generate``,
 which owns the spec rendering, so the step runs it in check mode instead of
 growing a second generator that would have to match the first byte for byte. The
-help/spec comparison is Python: it runs each app's ``--help`` and reflects each
-PowerShell script's declared parameters, so a flag that source text merely
-mentions is not counted as bindable.
+help/spec comparison is Python: it runs each command's ``--help`` through the
+checkout's Python entry point, so a flag source text merely mentions is not
+counted as bindable.
 
 The ``nucleus-apps.json`` freshness build is shared with step 03 through
 ``nucleus-apps-manifest.result`` in the run's wave directory. The Python runner
@@ -25,7 +25,6 @@ from typing import cast
 from nucleus.core import fs, jsonio, process
 from nucleus.core.command import command_argv
 from nucleus.core.jsonio import JSON
-from nucleus.core.platform_ import Host, current_host
 from nucleus.core.process import Completed
 from nucleus_check import report
 from nucleus_check.completions import generate
@@ -68,10 +67,6 @@ _SHELL_SYNTAX = re.compile(r"[&;<>()`$]")
 # ref: nucleus_check.completions.generate --check prints this line, and
 # exits 1, only in the branch that found differing checked-in files.
 _STALE_REPORT = "generated completions are stale"
-
-
-class _ReflectionError(Exception):
-    """A PowerShell reflection that could not answer what it declares."""
 
 
 def run(context: StepContext, paths: tuple[str, ...]) -> int:
@@ -421,23 +416,13 @@ def _introspection(context: StepContext, commands: tuple[str, ...]) -> bool:
             return False
         if "_call_program" not in body:
             continue
-        # WHY the entry point decides the help source: a command reached
-        # through scripts/<command>.sh answers from that shim on a host that can
-        # run it, and a command with no shim answers from the Python entry point,
-        # its only implementation.
         # WHY command_argv rather than ``-m nucleus``: a store bundle carries its
         # packages in ``$out/src`` and puts that path on ``sys.path`` inside its
         # own body, so a bare ``-m nucleus`` child cannot import the command
         # there. Only the checkout-installed environment resolves it, which is
         # why this probe passed locally and failed in CI.
-        shim = _posix_shim(context, command)
-        help_argv = (
-            ("bash", str(shim), "--help")
-            if shim is not None
-            else command_argv(context.repo_root / "src", command, "--help")
-        )
         completed = process.run(
-            help_argv,
+            command_argv(context.repo_root / "src", command, "--help"),
             cwd=context.repo_root,
             env=context.environment(),
             timeout=context.remaining(),
@@ -708,102 +693,14 @@ def _drift_errors(context: StepContext, spec: JSON) -> tuple[str, ...]:
 
 
 def _app_drift(context: StepContext, name: str, app: Mapping[str, JSON]) -> list[str]:
-    """Return the mismatches for one app against its own help source.
-
-    PowerShell is reflected even when the POSIX help exists, because the spec's
-    Windows flags must be bindable parameters there too.
-    """
-    posix = _spec_flags(app, "posix")
-    windows = _spec_flags(app, "windows")
-    windows_globals: set[str] = set()
-    _flag_longs(app.get("globalFlags"), "windows", windows_globals)
-    help_path = _posix_shim(context, name)
-    ps1 = _resolve_script(context.repo_root, name, "ps1")
-    bash_error: str | None = None
-    if help_path is not None:
-        completed = process.run(
-            ("bash", str(help_path), "--help"),
-            cwd=context.repo_root,
-            env=context.environment(),
-            timeout=context.remaining(),
-            check=False,
-            new_session=True,
-        )
-        if completed.ok:
-            found = _extract_long_flags(completed.stdout + "\n" + completed.stderr)
-            errors = [
-                f"{name}: help flag {flag} missing from spec"
-                for flag in sorted(found - posix)
-            ]
-            errors += [
-                f"{name}: spec flag {flag} missing from help"
-                for flag in sorted(posix - found)
-            ]
-            if ps1 is not None:
-                errors.extend(
-                    _reflection_errors(context, name, ps1, windows, windows_globals)
-                )
-            return errors
-        bash_error = (completed.stdout + "\n" + completed.stderr).strip()
-    if ps1 is not None:
-        return _reflection_errors(context, name, ps1, windows, windows_globals)
-    if bash_error is not None:
-        return [f"{name}: --help failed (exit non-zero): {bash_error}"]
-    # WHY the python entry point is the last source: a command with no shim has
-    # no script to read, and its help is the only implementation, so there is
-    # no path to report. A name with no package either really has no help
-    # source, which is its own error.
+    """Return the mismatches between one command's Python help and its spec flags."""
+    flags = _spec_flags(app, "posix") | _spec_flags(app, "windows")
+    # WHY no bootstrap special case: scripts/bootstrap.sh and bootstrap.ps1 stay
+    # approved shell entry points, but the command's help is its Python package's.
     package = f"src/nucleus_{name.replace('-', '_')}"
     if not (context.repo_root / package).is_dir():
-        return [
-            (
-                f"{name}: help source not found: no scripts/{name}.sh, "
-                f"scripts/{name}.ps1, or {package}"
-            )
-        ]
-    return _python_flag_errors(context, name, posix | windows)
-
-
-def _posix_shim(context: StepContext, name: str) -> Path | None:
-    """Return ``name``'s POSIX shim when this host can run it, or ``None``.
-
-    WHY the host decides alone: ``scripts/<name>.sh`` is a POSIX entry point,
-    and this repository runs bash on the two POSIX hosts and never on Windows.
-    A ``bash`` found on Windows is the WSL launcher, whose answer to ``--help``
-    is its own "no installed distributions" error rather than the command's, so
-    the shim is no help source there and the Python entry point is.
-    """
-    if current_host() is Host.WINDOWS:
-        return None
-    return _resolve_script(context.repo_root, name, "sh")
-
-
-def _resolve_script(root: Path, name: str, extension: str) -> Path | None:
-    """Return ``name``'s script under ``scripts/``, or ``None`` when it is absent.
-
-    Only a file the tree holds is a help source, so absence is ``None`` rather
-    than a path the caller would report as if it were there.
-    """
-    script = root / "scripts" / f"{name}.{extension}"
-    return script if script.exists() else None
-
-
-def _extract_long_flags(text: str) -> set[str]:
-    """Return every ``--long`` flag a help text advertises."""
-    found: set[str] = set()
-    for line in text.splitlines():
-        if re.match(r"^(usage|Usage):", line):
-            # Usage bracket groups, including nested [=<...>].
-            for group in re.findall(r"\[([^\]]*(?:\[[^\]]*\][^\]]*)*)\]", line):
-                found.update(re.findall(r"--[a-z0-9][a-z0-9-]*", group))
-        match = re.match(
-            r"^[ \t]*((?:-|--)[a-z0-9][a-z0-9-]*"
-            r"(?:\s*[|,]\s*(?:-|--)[a-z0-9][a-z0-9-]*)*)",
-            line,
-        )
-        if match:
-            found.update(re.findall(r"--[a-z0-9][a-z0-9-]*", match.group(1)))
-    return found
+        return [f"{name}: help source not found: no {package}"]
+    return _help_flag_errors(context, name, flags)
 
 
 def _spec_flag_applies(flag: Mapping[str, JSON], platform: str) -> bool:
@@ -838,39 +735,8 @@ def _flag_longs(entries: JSON, platform: str, found: set[str]) -> None:
             found.add(long)
 
 
-def _reflection_errors(
-    context: StepContext,
-    name: str,
-    ps1: Path,
-    flags: set[str],
-    globals_only: set[str] | None = None,
-) -> list[str]:
-    """Return the spec flags a PowerShell script does not bind as parameters."""
-    try:
-        tokens, count = _declared_tokens(context, ps1)
-    except _ReflectionError as error:
-        return [f"{name}: pwsh reflection failed: {error}"]
-    if count == 0:
-        # WHY Python answers instead: a .ps1 that declares no parameters is a
-        # handover shim, so the flags the spec promises are the Python command's
-        # to bind, and asking PowerShell about them would only ask about a file
-        # that decides nothing.
-        # WHY globals only: a subcommand flag belongs to a verb the shim hands
-        # over wholesale, and the Python command's own help is where that verb
-        # answers for it.
-        return _python_flag_errors(
-            context, name, flags if globals_only is None else globals_only
-        )
-    return [
-        f"{name}: spec flag {flag} not bindable in pwsh (missing declared "
-        "parameter/alias)"
-        for flag in sorted(flags)
-        if _norm(flag) not in tokens
-    ]
-
-
-def _python_flag_errors(context: StepContext, name: str, flags: set[str]) -> list[str]:
-    """Return the spec flags a handover shim's Python command does not accept."""
+def _help_flag_errors(context: StepContext, name: str, flags: set[str]) -> list[str]:
+    """Return the spec flags the command's Python help does not advertise."""
     completed = process.run(
         command_argv(context.repo_root / "src", name, "--help"),
         cwd=context.repo_root,
@@ -880,85 +746,14 @@ def _python_flag_errors(context: StepContext, name: str, flags: set[str]) -> lis
         new_session=True,
     )
     if not completed.ok:
-        return [f"{name}: --help failed through the python entry point"]
+        detail = _first_line(completed.stderr)
+        message = f"{name}: --help failed through the python entry point"
+        return [f"{message}: {detail}" if detail else message]
     return [
-        f"{name}: spec flag {flag} not accepted by the python command"
+        f"{name}: spec flag {flag} missing from help"
         for flag in sorted(flags)
         if flag not in completed.stdout
     ]
-
-
-def _declared_tokens(context: StepContext, ps1: Path) -> tuple[set[str], int]:
-    """Return the parameter names and aliases ``ps1`` binds, with the count.
-
-    WHY reflection: ``Get-Command`` is the bindability contract, so source text
-    is not evidence that a flag reaches the parameter binder.
-    """
-    if shutil.which("pwsh") is None:
-        raise _ReflectionError("pwsh is required for pwsh bindability reflection")
-    quoted = str(ps1).replace("'", "''")
-    command = (
-        "$c=Get-Command -Name '"
-        + quoted
-        + "' -ErrorAction Stop; "
-        + "@($c.Parameters.GetEnumerator() | ForEach-Object { "
-        + "[pscustomobject]@{name=$_.Key; aliases=@($_.Value.Aliases)} }) | "
-        + "ConvertTo-Json -Compress -Depth 4"
-    )
-    completed = process.run(
-        ("pwsh", "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", command),
-        cwd=context.repo_root,
-        env=context.environment(),
-        timeout=context.remaining(),
-        check=False,
-        new_session=True,
-    )
-    if not completed.ok:
-        raise _ReflectionError((completed.stdout + "\n" + completed.stderr).strip())
-    return _tokens(completed.stdout)
-
-
-def _tokens(raw_text: str) -> tuple[set[str], int]:
-    """Return the parameter tokens and their count from the reflection's JSON."""
-    raw = raw_text.strip()
-    if not raw or raw == "null":
-        document: JSON = None
-    else:
-        try:
-            document = jsonio.loads(raw, source="pwsh reflection")
-        except ValueError as error:
-            raise _ReflectionError(str(error)) from error
-    items = _reflected_items(document)
-    tokens: set[str] = set()
-    for item in items:
-        body = _object(item)
-        if body is None:
-            continue
-        name = body.get("name")
-        if isinstance(name, str) and name:
-            tokens.add(_norm(name))
-        aliases = body.get("aliases")
-        if isinstance(aliases, str) and aliases:
-            tokens.add(_norm(aliases))
-        elif isinstance(aliases, Sequence) and not isinstance(aliases, str):
-            for alias in aliases:
-                if isinstance(alias, str) and alias:
-                    tokens.add(_norm(alias))
-    return tokens, len(items)
-
-
-def _reflected_items(document: JSON) -> tuple[JSON, ...]:
-    """Return the reflection's parameter entries, one object or a list of them."""
-    if document is None:
-        return ()
-    if isinstance(document, Mapping):
-        return (document,)
-    return _array(document)
-
-
-def _norm(text: str) -> str:
-    """Return ``text`` as the reflection's parameter comparison spells it."""
-    return text.replace("-", "").lower()
 
 
 def _say_phase(context: StepContext, label: str, started: float) -> None:

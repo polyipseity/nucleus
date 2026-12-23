@@ -7,6 +7,8 @@ import subprocess
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
+from nucleus.core.command import command_driver
+
 """Public API of this helper module."""
 __all__ = (
     "REPO_ROOT",
@@ -31,17 +33,6 @@ _BUN_PASS_COUNT = re.compile(r"(^|[^0-9])[1-9][0-9]* pass", re.MULTILINE)
 
 """The safe-rm configuration fixture the script tests use."""
 _SAFE_RM_CONFIG_FIXTURE = REPO_ROOT / "tests/fixtures/safe-rm/config"
-
-"""The child driver that runs one nucleus command from this checkout."""
-_NUCLEUS_COMMAND_DRIVER = (
-    "import sys\n"
-    "sys.path.insert(0, sys.argv[1])\n"
-    "from importlib import import_module\n"
-    "from nucleus import Invocation\n"
-    "command = sys.argv[2]\n"
-    "raise SystemExit(import_module(f'nucleus_{command}').main("
-    "Invocation(command, tuple(sys.argv[3:]), frozenset(), {})))\n"
-)
 
 
 def require_tool(name: str) -> str:
@@ -168,7 +159,7 @@ def nucleus_command_argv(
         str(REPO_ROOT),
         "python",
         "-c",
-        _NUCLEUS_COMMAND_DRIVER,
+        command_driver(),
         str(REPO_ROOT / "src"),
         command,
         *arguments,

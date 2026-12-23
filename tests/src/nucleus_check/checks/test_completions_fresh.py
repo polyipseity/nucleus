@@ -1,24 +1,17 @@
 """Tests for step 10: generated completions and the inventories they feed."""
 
 import json
-import sys
+import shutil
 from collections.abc import Mapping
 from pathlib import Path
 
 import pytest
 
-from nucleus.core.command import command_argv
+from nucleus.core.command import command_argv, command_driver
 from nucleus.core.jsonio import JSON
-from nucleus.core.platform_ import Host
 from nucleus_check.checks import completions_fresh
 from nucleus_check.registration import StepContext
 from tests.src.nucleus_check.checks._steps import completed, make_context, stub_run
-
-"""The reason the help-stub tests cannot run here, named by the tool that is absent."""
-_NO_BASH = pytest.mark.skipif(
-    sys.platform == "win32",
-    reason="the stub commands are bash scripts and this host has no bash",
-)
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -39,22 +32,27 @@ Register-ArgumentCompleter -CommandName nucleus -ScriptBlock {
 }
 """
 
-"""A help source whose ``--help`` advertises the two spec flags."""
-_HELP = """#!/usr/bin/env bash
-case "${1-}" in
---help)
-  printf 'usage: demo [--help] [--flag]\\n'
-  exit 0
-  ;;
---probe)
-  exit 0
-  ;;
-endpoint)
-  [ -n "${3-}" ] && exit 0
-  ;;
-esac
-exit 1
-"""
+
+def _write_demo_command(
+    root: Path,
+    *,
+    stdout: str = "",
+    stderr: str = "",
+    code: int = 0,
+) -> Path:
+    """Write the fixture ``nucleus_demo`` Python entry point and return its module."""
+    text = (
+        '"""Fixture demo command for the completion checks."""\n'
+        "import sys\n"
+        "\n\n"
+        "def main(invocation: object) -> int:\n"
+        '    """Print the configured output and return the configured exit code."""\n'
+        "    del invocation\n"
+        f"    sys.stdout.write({stdout!r})\n"
+        f"    sys.stderr.write({stderr!r})\n"
+        f"    return {code}\n"
+    )
+    return _write(root / "src/nucleus_demo/__init__.py", text)
 
 
 @pytest.fixture(autouse=True)
@@ -129,7 +127,10 @@ def _tree(
     )
     _write(tmp_path / "src/nucleus_check/completions/zsh/_nucleus", _zsh_file())
     _write(tmp_path / "src/nucleus_utils/shell/profile.ps1.in", _PROFILE)
-    _write(tmp_path / "scripts/demo.sh", _HELP)
+    help_text = (
+        "usage: demo " + " ".join(f"[{flag}]" for flag in (*flags, *windows)) + "\n"
+    )
+    _write_demo_command(tmp_path, stdout=help_text)
     _write(tmp_path / "wave/nucleus-apps-manifest.result", "status=ok\nout=\n")
     return tmp_path
 
@@ -153,7 +154,6 @@ def _app(entries: tuple[JSON, ...], index: int) -> Mapping[str, JSON]:
     return body
 
 
-@_NO_BASH
 def test_a_fresh_tree_passes(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -398,7 +398,6 @@ def test_a_spec_without_commands_fails(
     assert any("contains no commands" in line for line in err)
 
 
-@_NO_BASH
 def test_spec_commands_are_independent_of_the_manifest(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -540,7 +539,6 @@ def test_the_pascal_spelling_covers_hyphens(
     assert _lines(capsys)[1] == []
 
 
-@_NO_BASH
 def test_a_list_flag_missing_from_help_is_reported(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -560,7 +558,6 @@ def test_a_list_flag_missing_from_help_is_reported(
     )
 
 
-@_NO_BASH
 def test_help_that_exits_non_zero_is_reported(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -570,7 +567,7 @@ def test_help_that_exits_non_zero_is_reported(
         root / "src/nucleus_check/completions/zsh/_nucleus",
         _zsh_file("demo", "_call_program 'things' nucleus demo --list-things"),
     )
-    _write(root / "scripts/demo.sh", "#!/usr/bin/env bash\necho boom >&2\nexit 1\n")
+    _write_demo_command(root, stderr="boom\n", code=1)
 
     assert completions_fresh._introspection(_context(root), ("demo",)) is False
 
@@ -586,13 +583,12 @@ def test_a_zsh_file_without_call_program_is_skipped(
 ) -> None:
     """A static completion has no provider to introspect."""
     root = _tree(tmp_path)
-    (root / "scripts/demo.sh").unlink()
 
     assert completions_fresh._introspection(_context(root), ("demo",)) is True
     assert _lines(capsys)[1] == []
 
 
-def test_a_retired_shim_introspects_through_the_checkout_packages(
+def test_help_introspection_runs_the_checkout_packages(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The help probe names the checkout's packages instead of an installed module.
@@ -603,30 +599,6 @@ def test_a_retired_shim_introspects_through_the_checkout_packages(
     checkout and failed only in the store bundle CI runs.
     """
     root = _tree(tmp_path)
-    (root / "scripts/demo.sh").unlink()
-    _write(
-        root / "src/nucleus_check/completions/zsh/_nucleus",
-        _zsh_file("demo", "_call_program 'things' nucleus demo --list-things"),
-    )
-    calls = stub_run(monkeypatch, completed(stdout="usage: demo [--list-things]\n"))
-
-    assert completions_fresh._introspection(_context(root), ("demo",)) is True
-    assert calls[0][1] == "-c"
-    assert calls[0][3:] == (str(root / "src"), "demo", "--help")
-    assert "-m" not in calls[0]
-
-
-def test_a_windows_host_introspects_through_the_python_entry_point(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Windows answers the help from the Python entry point, not from the shim.
-
-    WHY: ``scripts/<command>.sh`` is a POSIX entry point, and the ``bash`` this
-    host resolves is the WSL launcher, which answered step 10 with "Windows
-    Subsystem for Linux has no installed distributions" instead of the help.
-    """
-    root = _tree(tmp_path)
-    monkeypatch.setattr(completions_fresh, "current_host", lambda: Host.WINDOWS)
     _write(
         root / "src/nucleus_check/completions/zsh/_nucleus",
         _zsh_file("demo", "_call_program 'things' nucleus demo --list-things"),
@@ -635,55 +607,19 @@ def test_a_windows_host_introspects_through_the_python_entry_point(
 
     assert completions_fresh._introspection(_context(root), ("demo",)) is True
     assert calls == [command_argv(root / "src", "demo", "--help")]
+    assert calls[0][2] == command_driver()
 
 
-def test_a_posix_host_introspects_through_the_shim(
+def test_the_drift_help_runs_the_checkout_entry_point(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A shim the host can run stays the help source, so no Python child starts."""
+    """The drift help probe runs the checkout's Python entry point for the command."""
     root = _tree(tmp_path)
-    monkeypatch.setattr(completions_fresh, "current_host", lambda: Host.MACOS)
-    _write(
-        root / "src/nucleus_check/completions/zsh/_nucleus",
-        _zsh_file("demo", "_call_program 'things' nucleus demo --list-things"),
-    )
-    calls = stub_run(monkeypatch, completed(stdout="usage: demo [--list-things]\n"))
-
-    assert completions_fresh._introspection(_context(root), ("demo",)) is True
-    assert calls == [("bash", str(root / "scripts/demo.sh"), "--help")]
-
-
-def test_a_windows_host_reads_the_drift_help_from_the_python_entry_point(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """The CI failure itself: ``apply``'s POSIX shim is not a Windows help source.
-
-    WHY ``apply``: it is the one command in scope whose ``scripts/<command>.sh``
-    survives, so it is the one command this branch reached before the host gate.
-    """
-    root = _tree(tmp_path)
-    monkeypatch.setattr(completions_fresh, "current_host", lambda: Host.WINDOWS)
-    _write(root / "src/nucleus_demo/__init__.py", "")
     calls = stub_run(monkeypatch, completed(stdout="usage: demo [--help] [--flag]\n"))
 
     assert completions_fresh._drift(_context(root)) is True
     assert calls == [command_argv(root / "src", "demo", "--help")]
-    assert _lines(capsys)[1] == []
-
-
-def test_a_handover_shim_asks_the_checkout_packages_for_help(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A command with no script left answers its spec flags from the checkout."""
-    root = _tree(tmp_path)
-    (root / "scripts/demo.sh").unlink()
-    _write(root / "src/nucleus_demo/__init__.py", "")
-    calls = stub_run(monkeypatch, completed(stdout="usage: demo [--help] [--flag]\n"))
-
-    assert completions_fresh._drift(_context(root)) is True
-    assert calls[0][1] == "-c"
-    assert calls[0][3:] == (str(root / "src"), "demo", "--help")
-    assert "-m" not in calls[0]
+    assert calls[0][2] == command_driver()
 
 
 def test_a_failing_provider_command_is_reported(
@@ -745,7 +681,9 @@ def test_the_repo_provider_rewrites_to_the_checkout_driver(tmp_path: Path) -> No
         _context(root), ("nucleus", "demo", "--probe")
     )
 
+    assert rewritten == command_argv(root / "src", "demo", "--probe")
     assert rewritten[3:] == (str(root / "src"), "demo", "--probe")
+    assert rewritten[2] == command_driver()
     # WHY no ``-m``: a store bundle conveys its packages inside its own body, so a
     # child that asks the interpreter for an importable module fails there.
     assert "-m" not in rewritten
@@ -757,6 +695,7 @@ def test_the_repo_provider_keeps_a_command_without_arguments(tmp_path: Path) -> 
 
     rewritten = completions_fresh._repo_provider(_context(root), ("nucleus", "demo"))
 
+    assert rewritten == command_argv(root / "src", "demo")
     assert rewritten[3:] == (str(root / "src"), "demo")
 
 
@@ -898,34 +837,12 @@ def test_a_provider_with_shell_redirection_is_reported(
     )
 
 
-@_NO_BASH
-def test_help_flag_only_in_help_is_reported(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """A flag the help advertises and the spec omits is drift."""
-    root = _tree(tmp_path)
-    _write(
-        root / "scripts/demo.sh",
-        "#!/usr/bin/env bash\nprintf 'usage: demo [--help] [--flag] [--extra]\\n'\n",
-    )
-
-    assert completions_fresh._drift(_context(root)) is False
-
-    _, err = _lines(capsys)
-    assert "[step 10] check: error: demo: help flag --extra missing from spec" in err
-    assert "[step 10] check: error: help/spec drift detected" in err
-
-
-@_NO_BASH
 def test_spec_flag_missing_from_help_is_reported(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """A flag the spec declares and the help omits is drift."""
     root = _tree(tmp_path)
-    _write(
-        root / "scripts/demo.sh",
-        "#!/usr/bin/env bash\nprintf 'usage: demo [--help]\\n'\n",
-    )
+    _write_demo_command(root, stdout="usage: demo [--help]\n")
 
     assert completions_fresh._drift(_context(root)) is False
 
@@ -933,15 +850,20 @@ def test_spec_flag_missing_from_help_is_reported(
     assert "[step 10] check: error: demo: spec flag --flag missing from help" in err
 
 
-@_NO_BASH
-def test_a_windows_only_spec_flag_is_not_required_in_posix_help(
+def test_a_platform_scoped_spec_flag_is_required_in_the_python_help(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A flag scoped to another platform is not POSIX drift when help lacks it."""
+    """A Windows-only spec flag must still be advertised by the Python entry point."""
     root = _tree(tmp_path, windows=("--windows-only",))
+    _write_demo_command(root, stdout="usage: demo [--help] [--flag]\n")
 
-    assert completions_fresh._drift(_context(root)) is True
-    assert _lines(capsys)[1] == []
+    assert completions_fresh._drift(_context(root)) is False
+
+    _, err = _lines(capsys)
+    assert (
+        "[step 10] check: error: demo: spec flag --windows-only missing from help"
+        in err
+    )
 
 
 def test_a_platform_scoped_spec_flag_counts_for_its_own_platform() -> None:
@@ -956,146 +878,52 @@ def test_a_platform_scoped_spec_flag_counts_for_its_own_platform() -> None:
     }
 
 
-@_NO_BASH
 def test_a_help_source_that_fails_is_reported(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A failing help run reports its own text when there is no PowerShell script."""
+    """A failing help run reports its own text from the Python entry point."""
     root = _tree(tmp_path)
-    _write(root / "scripts/demo.sh", "#!/usr/bin/env bash\necho 'boom' >&2\nexit 1\n")
+    _write_demo_command(root, stderr="boom\n", code=1)
 
     assert completions_fresh._drift(_context(root)) is False
 
     _, err = _lines(capsys)
-    assert "[step 10] check: error: demo: --help failed (exit non-zero): boom" in err
+    assert (
+        "[step 10] check: error: demo: --help failed through the python entry "
+        "point: boom" in err
+    )
+
+
+def test_a_help_source_that_fails_without_stderr_names_the_entry_point(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A silent failing help run still reports which entry point failed."""
+    root = _tree(tmp_path)
+    _write_demo_command(root, code=1)
+
+    assert completions_fresh._drift(_context(root)) is False
+
+    _, err = _lines(capsys)
+    assert (
+        "[step 10] check: error: demo: --help failed through the python entry point"
+        in err
+    )
 
 
 def test_a_missing_help_source_is_reported(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """With no POSIX script and no PowerShell script, there is no help source."""
+    """With no Python package, there is no help source to ask."""
     root = _tree(tmp_path)
-    (root / "scripts/demo.sh").unlink()
+    shutil.rmtree(root / "src" / "nucleus_demo")
 
     assert completions_fresh._drift(_context(root)) is False
 
     _, err = _lines(capsys)
     assert (
-        "[step 10] check: error: demo: help source not found: no "
-        "scripts/demo.sh, scripts/demo.ps1, or src/nucleus_demo" in err
+        "[step 10] check: error: demo: help source not found: no src/nucleus_demo"
+        in err
     )
-
-
-def test_the_resolver_returns_a_script_that_exists(tmp_path: Path) -> None:
-    """A script under ``scripts/`` is the help source; no PowerShell script means no path."""
-    root = _tree(tmp_path)
-
-    assert completions_fresh._resolve_script(root, "demo", "sh") == (
-        root / "scripts/demo.sh"
-    )
-    assert completions_fresh._resolve_script(root, "demo", "ps1") is None
-
-
-def test_the_resolver_ignores_a_script_outside_scripts(tmp_path: Path) -> None:
-    """Nothing is a help source outside ``scripts/``, so a stray copy is no path."""
-    root = _tree(tmp_path)
-    (root / "scripts/demo.sh").unlink()
-    _write(root / "src/nucleus_utils/shell/demo.sh", _HELP)
-
-    assert completions_fresh._resolve_script(root, "demo", "sh") is None
-
-
-def test_a_spec_flag_must_be_bindable_in_the_pwsh_script(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """Reflection, not source text, decides whether a flag reaches the binder."""
-    root = _tree(tmp_path)
-    ps1 = _write(root / "scripts/demo.ps1", "param()\n")
-    monkeypatch.setattr(
-        completions_fresh.shutil, "which", lambda _name: "/usr/bin/pwsh"
-    )
-    stub_run(
-        monkeypatch,
-        completed(stdout='[{"name":"Ghost"}]'),
-        completed(stdout='[{"name":"Ghost"}]'),
-    )
-
-    assert (
-        completions_fresh._reflection_errors(_context(root), "demo", ps1, {"--ghost"})
-        == []
-    )
-    assert completions_fresh._reflection_errors(
-        _context(root), "demo", ps1, {"--missing"}
-    ) == [
-        (
-            "demo: spec flag --missing not bindable in pwsh (missing declared "
-            "parameter/alias)"
-        )
-    ]
-    assert _lines(capsys)[1] == []
-
-
-def test_a_failed_reflection_is_reported(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A reflection that cannot run names the command and its own error text."""
-    root = _tree(tmp_path)
-    ps1 = _write(root / "scripts/demo.ps1", "param()\n")
-    monkeypatch.setattr(
-        completions_fresh.shutil, "which", lambda _name: "/usr/bin/pwsh"
-    )
-    stub_run(monkeypatch, completed(1, stderr="boom\n"))
-
-    assert completions_fresh._reflection_errors(
-        _context(root), "demo", ps1, {"--ghost"}
-    ) == ["demo: pwsh reflection failed: boom"]
-
-
-def test_the_help_extractor_reads_usage_groups_and_option_lines() -> None:
-    """Both ``usage:`` bracket groups and an indented option table count."""
-    text = (
-        "usage: demo [--help] [--config[=PATH]]\n"
-        "  -n, --dry-run\n"
-        "not a flag line with --ignored\n"
-    )
-
-    assert completions_fresh._extract_long_flags(text) == {
-        "--help",
-        "--config",
-        "--dry-run",
-    }
-
-
-def test_real_pwsh_reflection_binds_a_parameter_and_an_alias(
-    tmp_path: Path,
-) -> None:
-    """``Get-Command`` binds a declared parameter and alias, not a source mention."""
-    root = _tree(tmp_path)
-    ps1 = _write(
-        root / "scripts/demo.ps1",
-        "[CmdletBinding()]\n"
-        "param(\n"
-        "  [switch]$RealFlag,\n"
-        "  [Alias('sneaky-flag')]\n"
-        "  [switch]$SneakyFlag\n"
-        ")\n"
-        "# --text-only is mentioned here but is not a parameter.\n",
-    )
-
-    assert (
-        completions_fresh._reflection_errors(
-            _context(root), "demo", ps1, {"--real-flag", "--sneaky-flag"}
-        )
-        == []
-    )
-    assert completions_fresh._reflection_errors(
-        _context(root), "demo", ps1, {"--text-only"}
-    ) == [
-        (
-            "demo: spec flag --text-only not bindable in pwsh (missing declared "
-            "parameter/alias)"
-        )
-    ]
 
 
 def test_a_host_without_nix_reports_the_manifest_check_as_skipped(
