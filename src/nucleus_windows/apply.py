@@ -915,7 +915,7 @@ def _services(
     _service("jellyfin-libraries", "--repo-root", root, *_identity_arguments(paths))
     _service("symlink-manifest", "--repo-root", root, "--enabled", parity)
     home = _environment("USERPROFILE")
-    _service("discord-music-rpc", "--enabled", parity)
+    _service("discord-music-rpc", "--enabled", parity, "--user", session)
     try:
         port = str(user_services.port_from_services(paths.repo_root / _SERVICES_JSON))
     except (TypeError, ValueError) as error:

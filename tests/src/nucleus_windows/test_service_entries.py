@@ -892,7 +892,12 @@ def test_discord_music_rpc_main_reports_missing_local_app_data(
     monkeypatch.chdir(tmp_path)
     monkeypatch.delenv("LOCALAPPDATA", raising=False)
     monkeypatch.setattr(service_entries.log_management, "repo_root", lambda: tmp_path)
-    assert service_entries.discord_music_rpc_main(["--enabled", "true"]) == 1
+    assert (
+        service_entries.discord_music_rpc_main(
+            ["--enabled", "true", "--user", "test-user"]
+        )
+        == 1
+    )
     assert "LOCALAPPDATA" in _f1_error(capsys)
 
 
@@ -904,10 +909,113 @@ def test_discord_music_rpc_main_reports_a_failing_callback(
     """A failing config link is one F1 runtime error, never a traceback."""
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "lad"))
 
-    def fail() -> None:
+    def fail(user: str) -> None:
         """Raise the failure the entry point must report."""
+        del user
         raise service_entries.config_deploy.ConfigDeployError("link failed")
 
     monkeypatch.setattr(service_entries, "_discord_config_link", fail)
-    assert service_entries.discord_music_rpc_main(["--enabled", "true"]) == 1
+    assert (
+        service_entries.discord_music_rpc_main(
+            ["--enabled", "true", "--user", "test-user"]
+        )
+        == 1
+    )
     assert "link failed" in _f1_error(capsys)
+
+
+def _discord_repo(tmp_path: Path, *users: str) -> Path:
+    """Write one discord-music-rpc config overlay for each named user."""
+    repo = tmp_path / "repo"
+    for user in users:
+        source = repo / "src" / "users" / user / "discord-music-rpc" / "config.yml"
+        source.parent.mkdir(parents=True, exist_ok=True)
+        source.write_text(f"user: {user}\n", encoding="utf-8")
+    return repo
+
+
+def test_discord_music_rpc_main_threads_the_converged_user(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The entry point hands the converged user to the config link."""
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "lad"))
+    seen: list[str] = []
+
+    def link(user: str) -> None:
+        """Record the user the config link received."""
+        seen.append(user)
+
+    monkeypatch.setattr(service_entries, "_discord_config_link", link)
+    monkeypatch.setattr(service_entries, "_on_path", lambda _program: True)
+    assert (
+        service_entries.discord_music_rpc_main(["--enabled", "true", "--user", "guest"])
+        == 0
+    )
+    assert seen == ["guest"]
+
+
+def test_discord_config_link_resolves_the_source_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The config link resolves the overlay source exactly once."""
+    repo = _discord_repo(tmp_path, "default")
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "local"))
+    monkeypatch.setattr(service_entries.log_management, "repo_root", lambda: repo)
+    overlay_original = service_entries.user_overlay.resolve_user_config_file
+    deploy_original = service_entries.config_deploy.resolve_user_config_file
+    calls: list[str] = []
+
+    def overlay_spy(
+        user: str, config_name: str, relative_path: str, repo_root: Path
+    ) -> Path:
+        """Count a resolution made through ``user_overlay``."""
+        calls.append("user_overlay")
+        return overlay_original(user, config_name, relative_path, repo_root)
+
+    def deploy_spy(
+        user: str, config_name: str, relative_path: str, repo_root: Path
+    ) -> Path:
+        """Count a resolution made through ``config_deploy``."""
+        calls.append("config_deploy")
+        return deploy_original(user, config_name, relative_path, repo_root)
+
+    monkeypatch.setattr(
+        service_entries.user_overlay, "resolve_user_config_file", overlay_spy
+    )
+    monkeypatch.setattr(
+        service_entries.config_deploy, "resolve_user_config_file", deploy_spy
+    )
+    service_entries._discord_config_link("test-user")
+    target = tmp_path / "local" / "discord-music-rpc" / "config.yaml"
+    source = repo / "src" / "users" / "default" / "discord-music-rpc" / "config.yml"
+    assert len(calls) == 1
+    assert target.is_symlink()
+    assert target.resolve() == source.resolve()
+
+
+def test_discord_config_link_prefers_the_per_user_overlay(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A per-user overlay wins over the default one, like the POSIX side."""
+    repo = _discord_repo(tmp_path, "default", "test-user")
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "local"))
+    monkeypatch.setattr(service_entries.log_management, "repo_root", lambda: repo)
+    service_entries._discord_config_link("test-user")
+    target = tmp_path / "local" / "discord-music-rpc" / "config.yaml"
+    source = repo / "src" / "users" / "test-user" / "discord-music-rpc" / "config.yml"
+    assert target.is_symlink()
+    assert target.resolve() == source.resolve()
+
+
+def test_discord_config_link_keeps_the_default_overlay_without_a_user_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A user with no overlay keeps linking the default config file."""
+    repo = _discord_repo(tmp_path, "default")
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "local"))
+    monkeypatch.setattr(service_entries.log_management, "repo_root", lambda: repo)
+    service_entries._discord_config_link("test-user")
+    target = tmp_path / "local" / "discord-music-rpc" / "config.yaml"
+    source = repo / "src" / "users" / "default" / "discord-music-rpc" / "config.yml"
+    assert target.is_symlink()
+    assert target.resolve() == source.resolve()

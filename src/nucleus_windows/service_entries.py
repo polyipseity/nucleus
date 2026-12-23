@@ -1026,14 +1026,14 @@ def camilladsp_heartbeat_main(argv: Sequence[str]) -> int:
 
 def discord_music_rpc_main(argv: Sequence[str]) -> int:
     """Link the app config file and converge its scheduled task."""
-    parsed = _parse(argv, ("--enabled",))
+    parsed = _parse(argv, ("--enabled", "--user"))
     if parsed is None:
         return 2
     try:
         user_services.discord_music_rpc(
             enabled=_flag(parsed["--enabled"]),
             tasks=scheduled_tasks.LiveTasks(),
-            deploy=lambda: _discord_config_link(),
+            deploy=lambda: _discord_config_link(parsed["--user"]),
             on_path=_on_path,
         )
     except (
@@ -1051,25 +1051,21 @@ def discord_music_rpc_main(argv: Sequence[str]) -> int:
     return 0
 
 
-def _discord_config_link() -> None:
+def _discord_config_link(user: str) -> None:
     """Link the app's upstream-named config file to the repository source."""
     # WHY: the app's config directory sits beside the nucleus USER root below
     # %LOCALAPPDATA%, so resolving the root keeps a missing variable an error.
     local = managed_paths.host_path(managed_paths.user_root(os.environ)).parent
     config_dir = local / "discord-music-rpc"
     config_dir.mkdir(parents=True, exist_ok=True)
-    source = user_overlay.resolve_user_config_file(
-        "default", "discord-music-rpc", "config.yml", log_management.repo_root()
-    )
     config_deploy.deploy_user_writable_symlink(
         "discord-music-rpc",
-        "default",
+        user,
         "discord-music-rpc",
         "config.yml",
         log_management.repo_root(),
         config_dir / "config.yaml",
     )
-    del source
 
 
 def links_main(argv: Sequence[str]) -> int:
