@@ -293,16 +293,25 @@ def _parse(
     names: tuple[str, ...],
     *,
     optional: tuple[str, ...] = (),
+    switches: tuple[str, ...] = (),
 ) -> dict[str, str] | None:
-    """Return ``name -> value`` for ``--name value`` pairs, or ``None`` on misuse."""
+    """Return ``name -> value`` for ``--name value`` pairs, or ``None`` on misuse.
+
+    Flags in ``switches`` are bare: they record an empty string and never
+    consume the token that follows them.
+    """
     found: dict[str, str] = {}
     index = 0
     while index < len(argv):
         token = argv[index]
+        if token in switches:
+            found[token] = ""
+            index += 1
+            continue
         if token not in names and token not in optional:
             _error(f"unknown argument: {token}")
             return None
-        if index + 1 >= len(argv):
+        if index + 1 >= len(argv) or argv[index + 1] in switches:
             _error(f"{token} requires a value")
             return None
         found[token] = argv[index + 1]
@@ -637,7 +646,7 @@ def _user_records(repo_root: Path) -> tuple[Mapping[str, JSON], ...]:
 
 def post_apply_main(argv: Sequence[str]) -> int:
     """Run the best-effort post-apply steps, reporting the ones that failed."""
-    parsed = _parse(argv, ("--repo-root",), optional=tuple(_POST_APPLY_FLAGS))
+    parsed = _parse(argv, ("--repo-root",), switches=_POST_APPLY_FLAGS)
     if parsed is None:
         return 2
     repo_root = Path(parsed["--repo-root"])
