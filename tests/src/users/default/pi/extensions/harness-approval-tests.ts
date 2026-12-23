@@ -22,17 +22,20 @@ const TYPED_ALLOW =
 const TYPED_ASK =
   '{"version":1,"decision":"ask","reason":"no approval sources enabled","source":"none","timeouts":{"hermes":300,"prompt":600},"timedOutSources":[]}';
 
+const NO_CONFIRM_UI_REASON =
+  "Blocked by harness approval (ask) and no confirmation UI is available.";
+
 type ExecResult = { code: number; stdout: string; stderr: string };
+type ApprovalContext = {
+  hasUI: boolean;
+  ui?: { confirm?: (title: string, message: string) => Promise<boolean> };
+};
 type ApprovalHandler = (
   event: { toolName: string; input: unknown },
-  ctx: { ui: { confirm: (title: string, message: string) => Promise<boolean> } },
+  ctx: ApprovalContext,
 ) => Promise<{ block?: boolean; reason?: string } | undefined>;
 
-function loadHandler(
-  result: ExecResult,
-  calls?: string[][],
-  confirmed = false,
-): ApprovalHandler {
+function loadRawHandler(result: ExecResult, calls?: string[][]): ApprovalHandler {
   let handler: ApprovalHandler | undefined;
   const pi = {
     on: (name: string, registered: unknown) => {
@@ -46,9 +49,20 @@ function loadHandler(
   };
   installHarnessApproval(pi as never);
   if (handler === undefined) throw new Error("no tool_call handler registered");
-  const captured = handler;
-  const ctx = { ui: { confirm: async () => confirmed } };
-  return (event) => captured(event, ctx);
+  return handler;
+}
+
+function loadHandler(
+  result: ExecResult,
+  calls?: string[][],
+  confirmed = false,
+): ApprovalHandler {
+  const handler = loadRawHandler(result, calls);
+  const ctx: ApprovalContext = {
+    hasUI: true,
+    ui: { confirm: async () => confirmed },
+  };
+  return (event) => handler(event, ctx);
 }
 
 const riskyEvent = { toolName: "bash", input: { command: "git push origin main" } };
@@ -93,7 +107,8 @@ describe("harness-approval typed decision consumer", () => {
       exec: async () => ({ code: 0, stdout: `${TYPED_ASK}\n`, stderr: "" }),
     };
     installHarnessApproval(pi as never);
-    await handler?.(riskyEvent, {
+    const result = await handler?.(riskyEvent, {
+      hasUI: true,
       ui: {
         confirm: async () => {
           confirmed = true;
@@ -103,6 +118,53 @@ describe("harness-approval typed decision consumer", () => {
     });
 
     expect(confirmed).toBe(true);
+    expect(result).toBeUndefined();
+  });
+
+  test("a typed ask declined by the local prompt blocks by user", async () => {
+    const handler = loadHandler({ code: 0, stdout: `${TYPED_ASK}\n`, stderr: "" });
+
+    await expect(handler(riskyEvent)).resolves.toEqual({
+      block: true,
+      reason: "Blocked by user",
+    });
+  });
+
+  test("a typed ask confirmed by the local prompt runs the call", async () => {
+    const handler = loadHandler(
+      { code: 0, stdout: `${TYPED_ASK}\n`, stderr: "" },
+      undefined,
+      true,
+    );
+
+    await expect(handler(riskyEvent)).resolves.toBeUndefined();
+  });
+
+  test("a typed ask without hasUI blocks without prompting", async () => {
+    let confirmCalls = 0;
+    const handler = loadRawHandler({ code: 0, stdout: `${TYPED_ASK}\n`, stderr: "" });
+
+    await expect(
+      handler(riskyEvent, {
+        hasUI: false,
+        ui: {
+          confirm: async () => {
+            confirmCalls += 1;
+            return true;
+          },
+        },
+      }),
+    ).resolves.toEqual({ block: true, reason: NO_CONFIRM_UI_REASON });
+    expect(confirmCalls).toBe(0);
+  });
+
+  test("a typed ask with no confirm function blocks without throwing", async () => {
+    const handler = loadRawHandler({ code: 0, stdout: `${TYPED_ASK}\n`, stderr: "" });
+
+    await expect(handler(riskyEvent, { hasUI: true, ui: {} })).resolves.toEqual({
+      block: true,
+      reason: NO_CONFIRM_UI_REASON,
+    });
   });
 
   test("a plain word with a stderr detail does not become a deny", async () => {
@@ -133,6 +195,39 @@ describe("harness-approval typed decision consumer", () => {
 
       await expect(handler(riskyEvent)).resolves.toBeUndefined();
       expect(calls).toHaveLength(0);
+    } finally {
+      writeFileSync(configPath, JSON.stringify({ "harness-notify": { enable: true } }));
+    }
+  });
+
+  test("the harness-notify master switch false leaves risky calls untouched", async () => {
+    writeFileSync(
+      configPath,
+      JSON.stringify({
+        "harness-notify": { enable: false },
+        "harness-approval": { enable: true },
+      }),
+    );
+    try {
+      const calls: string[][] = [];
+      let confirmCalls = 0;
+      const handler = loadRawHandler(
+        { code: 0, stdout: `${TYPED_ASK}\n`, stderr: "" },
+        calls,
+      );
+
+      const result = await handler(riskyEvent, {
+        hasUI: true,
+        ui: {
+          confirm: async () => {
+            confirmCalls += 1;
+            return true;
+          },
+        },
+      });
+      expect(result).toBeUndefined();
+      expect(calls).toHaveLength(0);
+      expect(confirmCalls).toBe(0);
     } finally {
       writeFileSync(configPath, JSON.stringify({ "harness-notify": { enable: true } }));
     }

@@ -46,20 +46,25 @@ const APPROVAL_COMMAND = "nucleus";
 const APPROVAL_TIMEOUT_MS = 3_600_000;
 
 /**
- * Nucleus USER root, mirroring `nucleus utils shell user-root`. OpenCode is
- * provisioned on every host, so the path cannot be platform-specific.
+ * Nucleus USER root, mirroring `nucleus utils shell user-root` and the other
+ * harness bridge extensions. OpenCode is provisioned on every host, so the path
+ * cannot be platform-specific.
  */
-function nucleusUserRoot() {
-  if (process.platform === "darwin") {
-    return path.join(homedir(), "Library", "Application Support", "nucleus");
+export function nucleusUserRoot(
+  platform = process.platform,
+  env = process.env,
+  home = homedir,
+) {
+  if (platform === "darwin") {
+    return path.posix.join(home(), "Library", "Application Support", "nucleus");
   }
-  if (process.platform === "win32") {
-    const localAppData = process.env.LOCALAPPDATA;
+  if (platform === "win32") {
+    const localAppData = env.LOCALAPPDATA;
     return localAppData
-      ? path.join(localAppData, "nucleus")
-      : path.join(homedir(), "AppData", "Local", "nucleus");
+      ? path.win32.join(localAppData, "nucleus")
+      : path.win32.join(home(), "AppData", "Local", "nucleus");
   }
-  return path.join(homedir(), ".local", "share", "nucleus");
+  return path.posix.join(home(), ".local", "share", "nucleus");
 }
 
 /**
