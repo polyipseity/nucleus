@@ -2,16 +2,12 @@
 
 The registry is one literal: ``--list-sections`` prints it, ``--sections``
 validates against it, and the pipeline asks it which sections a selection
-enables. The legacy bare names and the ``cargo`` alias normalize to their
-canonical dotted form before validation, and a section with no updater stays
-manual with a warning instead of being skipped silently.
+enables. A section with no updater stays manual with a warning instead of being
+skipped silently.
 """
-
-from collections.abc import Mapping
 
 """Public API of this module."""
 __all__ = (
-    "ALIASES",
     "MANUAL_SECTIONS",
     "VALID_SECTIONS",
     "VALID_SECTIONS_CSV",
@@ -22,7 +18,7 @@ __all__ = (
 
 """Every section name, in the order ``--list-sections`` prints it."""
 VALID_SECTIONS_CSV = (
-    "bun,cargo,cargo-binstall,cursor,deepfilternet,nix-index-database,nltk,pi,"
+    "bun,cargo-binstall,cursor,deepfilternet,nix-index-database,nltk,pi,"
     "psgallery,qmd,rustup,scoop,source-builds,uv,version,vm-setup,"
     "vm-setup.nixos-iso,vm-setup.tart-images,vscode,whisper,winget,"
     "suggestions.cursor,suggestions.homebrew,suggestions.homebrew.masApps,"
@@ -32,13 +28,6 @@ VALID_SECTIONS_CSV = (
 
 """Every section name, split from the registry literal."""
 VALID_SECTIONS: tuple[str, ...] = tuple(VALID_SECTIONS_CSV.split(","))
-
-"""The legacy spellings ``--sections`` still accepts, mapped to their canonical name."""
-ALIASES: Mapping[str, str] = {
-    "cargo": "cargo-binstall",
-    "nixos-iso": "vm-setup.nixos-iso",
-    "tart-images": "vm-setup.tart-images",
-}
 
 """The valid sections whose pins no query can refresh, so they stay manual."""
 MANUAL_SECTIONS: frozenset[str] = frozenset(
@@ -61,8 +50,7 @@ MANUAL_SECTIONS: frozenset[str] = frozenset(
 def normalize(selection: str) -> tuple[str, ...]:
     """Return the canonical section tokens of ``selection``, raising on an unknown one.
 
-    Tokens are trimmed, empty tokens are dropped, and the legacy aliases map to
-    their canonical name.
+    Tokens are trimmed and empty tokens are dropped.
     """
     if not selection:
         return ()
@@ -71,7 +59,6 @@ def normalize(selection: str) -> tuple[str, ...]:
         token = raw.strip()
         if not token:
             continue
-        token = ALIASES.get(token, token)
         if token not in VALID_SECTIONS:
             raise UnknownSectionError(token)
         tokens.append(token)

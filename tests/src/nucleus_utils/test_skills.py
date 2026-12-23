@@ -8,10 +8,16 @@ from pathlib import Path
 import pytest
 
 from nucleus_utils import skills
+from tests.scripts_support import REPO_ROOT
 from tests.src.nucleus_utils.support import point_home
 
 """Public API of this test module (empty)."""
 __all__: tuple[str, ...] = ()
+
+"""The harness reference recording project skill scope."""
+_SKILL_GUIDANCE = (
+    REPO_ROOT / ".agents/skills/nucleus-harness/references/agents-and-skills.md"
+)
 
 
 def _checkout(root: Path, slugs: list[str]) -> Path:
@@ -157,3 +163,11 @@ def test_committed_refuses_a_real_directory_in_the_way(
     assert skills.run(("committed", str(checkout), "test-user")) == 1
     assert "is a real directory" in capsys.readouterr().err
     assert not (install_dir / "humanizer").is_symlink()
+
+
+def test_workspace_skill_scope_guidance_is_recorded() -> None:
+    """The harness guide keeps workspace-scoped skills in project scope."""
+    text = _SKILL_GUIDANCE.read_text(encoding="utf-8")
+    assert "Workspace-scoped skills belong to project scope" in text, (
+        "missing workspace skill scope guidance"
+    )

@@ -42,7 +42,6 @@ _ROOT_ALLOWLIST = frozenset(
         "test_script_references.py",
         "test_script_support.py",
         "test_sops_config.py",
-        "test_task_10_decision_closure.py",
         "test_test_layout.py",
         "test_typescript_extensions.py",
         "test_user_coupling.py",

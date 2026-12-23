@@ -26,6 +26,8 @@ _USAGE = """usage: nucleus bootstrap [-h|--help] [--apply|--no-apply] [--ai-sync
 """
 
 """The PowerShell spellings the Windows shim forwards unchanged."""
+# WHY: the live Windows shim (scripts/bootstrap.ps1) and CI forward `-Flag`
+# spellings to `nucleus bootstrap` unchanged, so the parser accepts both.
 _ALIASES = {
     "-Help": "--help",
     "-Apply": "--apply",
