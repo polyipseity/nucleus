@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 
 from nucleus.core.process import Completed
-from nucleus_vm import android, android_config, console, context
+from nucleus_vm import android, android_config, console, context, identity
 from nucleus_vm.options import Options
 
 """Public API of this test module."""
@@ -31,6 +31,8 @@ class Seams:
         self.shells: list[tuple[str, str]] = []
         self.states: list[str] = ["recovery"]
         self.properties: dict[str, str] = {}
+        self.failures: list[str] = []
+        self.downloads: dict[str, str] = {}
         self.responder: Callable[[str], tuple[int, str] | None] | None = None
         self.shells_answer: dict[str, tuple[int, str]] = {
             "id -u": (0, "0\n"),
@@ -44,6 +46,8 @@ class Seams:
         """Record a host command and answer the fixture's state."""
         command = tuple(argv)
         self.commands.append(command)
+        if any(fragment in " ".join(command) for fragment in self.failures):
+            return Completed(command, returncode=1, stdout="", stderr="failed")
         if command[:2] == ("adb", "devices"):
             state = self.states[0]
             return _completed(command, f"localhost:22040\t{state}\n")
@@ -51,6 +55,13 @@ class Seams:
             return _completed(command)
         if command[:2] == ("adb", "disconnect"):
             return _completed(command)
+        if command[0] == "curl":
+            destination = Path(command[command.index("-o") + 1])
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            url = command[-1]
+            destination.write_text(
+                self.downloads.get(url, f"downloaded {url}\n"), encoding="utf-8"
+            )
         return _completed(command)
 
     def shell(self, vm: object, command: str) -> tuple[int, str]:
@@ -256,7 +267,13 @@ def test_gapps_sideloads_the_cached_zip(tmp_path: Path, seams: Seams) -> None:
     """Sideload pushes the archive the manifest's URL names."""
     seams.states[0] = "sideload"
     with _vm(tmp_path) as resolved:
-        archive = resolved.src_dir / "Android" / android_config._GAPPS_ZIP
+        archive = (
+            resolved.src_dir
+            / "Android"
+            / android_config._cache_name(
+                "GApps", "zip", "https://example.invalid/gapps.zip"
+            )
+        )
         archive.parent.mkdir(parents=True)
         archive.write_text("zip\n", encoding="utf-8")
         android_config._gapps(resolved, _guest(resolved))
@@ -342,6 +359,107 @@ def test_a_booted_adb_keys_install_needs_magisk_su(
             android_config._adb_keys(_guest(resolved))
 
 
+@pytest.mark.parametrize(
+    ("fragment", "operation"),
+    (
+        ("push", "failed to push host ADB key"),
+        (
+            "chmod 640 /data/misc/adb/adb_keys && chown",
+            "failed to set host ADB key ownership",
+        ),
+        ("restorecon /data/misc/adb/adb_keys", "failed to label host ADB key"),
+        ("setprop ctl.restart adbd", "failed to restart adbd"),
+    ),
+)
+def test_adb_key_recovery_install_checks_every_host_command(
+    tmp_path: Path,
+    seams: Seams,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    fragment: str,
+    operation: str,
+) -> None:
+    """Every recovery host command fails loudly and never reports the key installed."""
+    _home(tmp_path, monkeypatch, "home")
+    seams.failures.append(fragment)
+    with _vm(tmp_path) as resolved:
+        seams.states[0] = "recovery"
+        with pytest.raises(console.VmError, match=operation):
+            android_config._adb_keys(_guest(resolved))
+    assert "installed host ADB key" not in capsys.readouterr().out
+
+
+def test_adb_key_su_push_failure_is_reported(
+    tmp_path: Path,
+    seams: Seams,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A staging push failure on a booted guest fails loudly before the install."""
+    _home(tmp_path, monkeypatch, "home")
+    seams.failures.append("push")
+    with _vm(tmp_path) as resolved:
+        seams.states[0] = "device"
+        with pytest.raises(console.VmError, match="failed to push host ADB key"):
+            android_config._adb_keys(_guest(resolved))
+    assert "installed host ADB key" not in capsys.readouterr().out
+
+
+def test_adb_key_su_install_failure_is_reported(
+    tmp_path: Path,
+    seams: Seams,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A failed Magisk su install chain reports the failure and not an install."""
+    _home(tmp_path, monkeypatch, "home")
+
+    def responder(command: str) -> tuple[int, str] | None:
+        """Fail the root chain that installs the staged key."""
+        if "mkdir -p /data/misc/adb" in command:
+            return (1, "")
+        return None
+
+    seams.responder = responder
+    with _vm(tmp_path) as resolved:
+        seams.states[0] = "device"
+        with pytest.raises(
+            console.VmError,
+            match="failed to install the host ADB key through Magisk su",
+        ):
+            android_config._adb_keys(_guest(resolved))
+    assert "installed host ADB key" not in capsys.readouterr().out
+
+
+def test_adb_key_su_command_groups_the_selinux_fallback(
+    tmp_path: Path,
+    seams: Seams,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The fallback is one grouped step, and later steps depend on earlier success."""
+    recorded: list[str] = []
+    monkeypatch.setattr(
+        android_config,
+        "_run_root",
+        lambda guest, command: recorded.append(command) or True,
+    )
+    with _vm(tmp_path) as resolved:
+        android_config._install_adb_key_su(
+            _guest(resolved), "localhost:22040", tmp_path / "adbkey.pub"
+        )
+    assert recorded == [
+        (
+            "mkdir -p /data/misc/adb && "
+            "cp /sdcard/nucleus-adbkey.pub /data/misc/adb/adb_keys && "
+            "chmod 640 /data/misc/adb/adb_keys && "
+            "chown system:shell /data/misc/adb/adb_keys && "
+            "(restorecon /data/misc/adb/adb_keys 2>/dev/null || chcon "
+            "u:object_r:adb_keys_file:s0 /data/misc/adb/adb_keys) && "
+            "rm -f /sdcard/nucleus-adbkey.pub && setprop ctl.restart adbd"
+        )
+    ]
+
+
 def test_root_refuses_a_guest_without_magisk_su(
     tmp_path: Path, seams: Seams, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -366,6 +484,21 @@ def test_root_repairs_and_persists_the_properties(tmp_path: Path, seams: Seams) 
         "ro.debuggable": "0",
         "persist.sys.root_access": "3",
     }
+
+
+def test_root_props_payload_renders_the_root_access_token(
+    tmp_path: Path, seams: Seams
+) -> None:
+    """The root-props payload carries a token replaced with the root-access value."""
+    assert "__ROOT_ACCESS__" in android_config._guest_payload("root-props.sh")
+    with _vm(tmp_path) as resolved:
+        android_config._persist_root_props(_guest(resolved))
+    written = seams.guest(android_config._ROOT_PROPS_SERVICE)
+    assert len(written) == 1
+    assert (
+        f"resetprop persist.sys.root_access {android_config._ROOT_ACCESS}" in written[0]
+    )
+    assert "__ROOT_ACCESS__" not in written[0]
 
 
 def test_a_wrong_root_access_is_reported(
@@ -415,7 +548,8 @@ def test_magisk_stages_the_patch_kit(tmp_path: Path, seams: Seams) -> None:
 
 def test_fake_wifi_setup_command_keeps_every_guest_branch() -> None:
     """The fixed setup command preserves the join, module, interface, and link steps."""
-    setup = android_config._FAKE_WIFI_SETUP
+    boot = android_config._guest_payload("fake-wifi-boot.sh")
+    setup = android_config._guest_body(boot, payload="fake-wifi-boot.sh")
     for snippet in (
         "svc wifi enable 2>/dev/null || true",
         "cmd wifi set-wifi-enabled enabled 2>/dev/null || true",
@@ -447,7 +581,7 @@ def test_fake_wifi_setup_command_keeps_every_guest_branch() -> None:
     assert setup.index("ip link set wlan0 up || exit 1") < setup.rindex(
         "cmd wifi connect-network VirtWifi open"
     )
-    assert android_config._FAKE_WIFI_BOOT_SCRIPT == ("#!/system/bin/sh\n" + setup)
+    assert boot == ("#!/system/bin/sh\n" + setup)
 
 
 def test_fake_wifi_runs_fixed_setup_async_and_persists_boot_script(
@@ -474,13 +608,15 @@ def test_fake_wifi_runs_fixed_setup_async_and_persists_boot_script(
     kickoff = next(command for command in commands if command.startswith("(\n"))
     assert kickoff.startswith("(\n  sleep 1\n")
     assert kickoff.endswith(") >/dev/null 2>&1 &")
-    assert android_config._FAKE_WIFI_SETUP in kickoff
+    boot = android_config._guest_payload("fake-wifi-boot.sh")
+    setup = android_config._guest_body(boot, payload="fake-wifi-boot.sh")
+    assert setup in kickoff
     assert any(command[:2] == ("adb", "reconnect") for command in seams.commands)
     persist = next(
         command for command in commands if "mkdir -p /data/adb/service.d" in command
     )
     assert "printf '%s' " in persist
-    assert shlex.quote(android_config._FAKE_WIFI_BOOT_SCRIPT) in persist
+    assert shlex.quote(boot) in persist
     assert f"> {android_config._FAKE_WIFI_SERVICE}" in persist
     assert f"chmod 755 {android_config._FAKE_WIFI_SERVICE}" in persist
     output = capsys.readouterr().out
@@ -604,6 +740,10 @@ def test_fake_wifi_revert_cleans_links_asynchronously(
     revert = next(command for command in commands if command.startswith("(\n"))
     assert revert.startswith("(\n  sleep 1\n")
     assert revert.endswith(") >/dev/null 2>&1 &")
+    revert_payload = android_config._guest_body(
+        android_config._guest_payload("fake-wifi-revert.sh"),
+        payload="fake-wifi-revert.sh",
+    )
     for snippet in (
         "ip link set wlan0 down 2>/dev/null || true",
         "ip link delete wlan0 2>/dev/null || true",
@@ -613,6 +753,7 @@ def test_fake_wifi_revert_cleans_links_asynchronously(
         "[ -e /sys/module/virt_wifi ]",
         "rmmod virt_wifi 2>/dev/null || true",
     ):
+        assert snippet in revert_payload
         assert snippet in revert
     captured = capsys.readouterr()
     assert captured.err == ""
@@ -684,6 +825,101 @@ def test_a_missing_gapps_archive_is_downloaded(tmp_path: Path, seams: Seams) -> 
         android_config._gapps(resolved, _guest(resolved))
     curl = [command for command in seams.commands if command[0] == "curl"]
     assert curl[0][:2] == ("curl", "-fL")
+
+
+def test_magisk_boot_cache_is_architecture_specific(
+    tmp_path: Path, seams: Seams, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A second architecture gets its own cache file and source asset."""
+    with _vm(tmp_path) as resolved:
+        guest = _guest(resolved)
+        first = android_config._boot_image(resolved, guest)
+        monkeypatch.setattr(identity, "derive_arch", lambda vm_type: "x86_64")
+        second = android_config._boot_image(resolved, guest)
+    assert first.name == "boot-aarch64.img"
+    assert second.name == "boot-x86_64.img"
+    assert first != second
+    curls = [command for command in seams.commands if command[0] == "curl"]
+    assert [command[-1] for command in curls] == [
+        f"{android_config._JQSSUN}/boot_arm64only.img",
+        f"{android_config._JQSSUN}/boot_x86_64.img",
+    ]
+
+
+def test_gapps_cache_is_keyed_by_url(tmp_path: Path, seams: Seams) -> None:
+    """A changed GApps URL downloads to its own cache and does not reuse stale bytes."""
+    seams.states[0] = "sideload"
+    first_url = "https://example.invalid/gapps.zip"
+    second_url = "https://example.invalid/gapps-v2.zip"
+    seams.downloads = {first_url: "first zip\n", second_url: "second zip\n"}
+    with _vm(tmp_path) as resolved:
+        guest = _guest(resolved)
+        android_config._gapps(resolved, guest)
+        first = (
+            resolved.src_dir
+            / "Android"
+            / android_config._cache_name("GApps", "zip", first_url)
+        )
+        assert first.read_text(encoding="utf-8") == "first zip\n"
+        android_config._gapps(resolved, guest)
+        assert len([c for c in seams.commands if c[0] == "curl"]) == 1
+        block = resolved.vms[0].document.get("Android")
+        assert isinstance(block, dict)
+        document = {
+            **resolved.vms[0].document,
+            "Android": {**block, "gappsUrl": second_url},
+        }
+        changed = replace(resolved.vms[0], document=document)
+        second_guest = android.as_android(changed, poll=lambda _seconds: None)
+        android_config._gapps(resolved, second_guest)
+        second = (
+            resolved.src_dir
+            / "Android"
+            / android_config._cache_name("GApps", "zip", second_url)
+        )
+    assert first != second
+    assert second.read_text(encoding="utf-8") == "second zip\n"
+    assert len([c for c in seams.commands if c[0] == "curl"]) == 2
+
+
+def test_magisk_cache_is_keyed_by_url(tmp_path: Path, seams: Seams) -> None:
+    """A changed Magisk URL downloads to its own cache and does not reuse stale bytes."""
+    first_url = "https://example.invalid/Magisk.apk"
+    second_url = "https://example.invalid/Magisk-v2.apk"
+    seams.downloads = {first_url: "first apk\n", second_url: "second apk\n"}
+    with _vm(tmp_path) as resolved:
+        guest = _guest(resolved)
+        first = android_config._magisk_apk(resolved, guest)
+        assert first.read_text(encoding="utf-8") == "first apk\n"
+        android_config._magisk_apk(resolved, guest)
+        assert len([c for c in seams.commands if c[0] == "curl"]) == 1
+        block = resolved.vms[0].document.get("Android")
+        assert isinstance(block, dict)
+        document = {
+            **resolved.vms[0].document,
+            "Android": {**block, "magiskUrl": second_url},
+        }
+        changed = replace(resolved.vms[0], document=document)
+        second_guest = android.as_android(changed, poll=lambda _seconds: None)
+        second = android_config._magisk_apk(resolved, second_guest)
+    assert first != second
+    assert first.read_text(encoding="utf-8") == "first apk\n"
+    assert second.read_text(encoding="utf-8") == "second apk\n"
+    assert len([c for c in seams.commands if c[0] == "curl"]) == 2
+
+
+def test_guest_payloads_are_complete_and_loadable() -> None:
+    """The payload directory holds only the guest shell programs the module uses."""
+    names = sorted(
+        path.name for path in android_config._PAYLOADS.iterdir() if path.is_file()
+    )
+    assert names == [
+        "fake-wifi-boot.sh",
+        "fake-wifi-revert.sh",
+        "root-props.sh",
+    ]
+    for name in names:
+        assert android_config._guest_payload(name).endswith("\n")
 
 
 def _refuse_tool(name: str) -> None:

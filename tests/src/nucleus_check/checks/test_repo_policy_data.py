@@ -772,6 +772,41 @@ def test_the_shell_script_list_scans_every_script_under_the_shell_package(
     )
 
 
+def test_the_shell_script_list_scans_android_guest_payloads(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Guest shell payloads join the heredoc scan in both scoped and whole-tree runs."""
+    leaf = "src/nucleus_vm/Android/payloads/fake-wifi-boot.sh"
+    _write(tmp_path, leaf, ":\n")
+    _stub_children(monkeypatch)
+    tree = _tree(tmp_path)
+
+    scoped = repo_policy_data._shell_scripts(
+        make_context(tmp_path, number=13, has_args=True), tree, (leaf,)
+    )
+    walked = repo_policy_data._shell_scripts(
+        make_context(tmp_path, number=13), tree, ()
+    )
+
+    assert scoped == (leaf,)
+    assert walked == (f"{tmp_path}/{leaf}",)
+
+
+def test_a_long_heredoc_in_a_guest_payload_is_reported(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An oversized heredoc in a guest payload is an embedded-content finding."""
+    path = "src/nucleus_vm/Android/payloads/long.sh"
+    _write(tmp_path, path, _heredoc("<<EOF", 31, "EOF"))
+    context = make_context(tmp_path, number=13, has_args=True)
+
+    failed = repo_policy_data._embedded_content(context, _tree(tmp_path), (path,))
+
+    captured = capsys.readouterr()
+    assert failed
+    assert f"{path}:1: heredoc EOF has 31 content lines (limit 30)" in captured.err
+
+
 def test_the_here_string_rule_advises_extraction(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

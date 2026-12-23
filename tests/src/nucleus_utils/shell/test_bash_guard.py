@@ -26,6 +26,9 @@ _SYSTEM_BASH = Path("/bin/bash")
 """The bootstrap script with the narrow bash 3.2 exception."""
 _BOOTSTRAP = REPO_ROOT / "scripts/bootstrap.sh"
 
+"""Android guest payloads that run under the guest's system shell, never host bash."""
+_GUEST_SHELL_PREFIX = "src/nucleus_vm/Android/payloads/"
+
 """Bash 4+/5+ constructs the bootstrap path must avoid."""
 _MODERN_BASH_TOKENS = re.compile(r"declare -A|declare -g|mapfile|readarray|coproc|\|&")
 
@@ -200,6 +203,9 @@ def test_every_standalone_script_has_a_bash_guard() -> None:
             "src/nucleus_utils/shell/bash-guard.sh",
             "src/nucleus_utils/shell/safe-delete-shim.sh",
         }:
+            continue
+        if rel.startswith(_GUEST_SHELL_PREFIX):
+            # WHY: guest-system shell payloads are not host bash entry points.
             continue
         if "bash_guard_require" not in path.read_text(encoding="utf-8"):
             unguarded.append(rel)
