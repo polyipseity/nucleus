@@ -33,6 +33,7 @@ from nucleus_windows import (
     service_entries,
     setup_pi,
     user_registry,
+    user_services,
     wallpapers,
 )
 from nucleus_windows.secrets import decrypt as secrets_decrypt
@@ -495,7 +496,17 @@ def _wallpapers(paths: _Paths, users: tuple[_User, ...]) -> str:
         deployed = wallpapers.sync_inventory(
             repo_root=paths.repo_root,
             users=(session,),
-            decrypt=lambda blob: _plaintext(paths, blob),
+            decrypt=lambda blob: wallpapers.plaintext(
+                blob,
+                decrypt=lambda path: service_entries.decrypted(
+                    path,
+                    repo_root=paths.repo_root,
+                    gpg_exe=Path(paths.gpg),
+                    host_key_path=paths.machine_ssh_key,
+                    sops_exe=Path(paths.sops),
+                    primary_ssh_key_path=paths.primary_ssh_key or None,
+                ),
+            ),
         )
         wallpapers.remove_stale(
             record.home / "Pictures" / "wallpapers",
@@ -510,22 +521,6 @@ def _wallpapers(paths: _Paths, users: tuple[_User, ...]) -> str:
     ) as error:
         raise _ApplyError(str(error)) from error
     return "" if deployed is None else str(deployed)
-
-
-def _plaintext(paths: _Paths, blob: Path) -> bytes:
-    """Decrypt one wallpaper blob with the identity chain this apply resolved."""
-    document = service_entries.decrypted(
-        blob,
-        repo_root=paths.repo_root,
-        gpg_exe=Path(paths.gpg),
-        host_key_path=paths.machine_ssh_key,
-        sops_exe=Path(paths.sops),
-        primary_ssh_key_path=paths.primary_ssh_key or None,
-    )
-    rendered = document.get("data")
-    if not isinstance(rendered, str):
-        raise TypeError(f"decrypted {blob} carries no data")
-    return rendered.encode("latin-1")
 
 
 def _dsc(
@@ -1000,7 +995,10 @@ def _services(
     _service("symlink-manifest", "--repo-root", root, "--enabled", parity)
     home = _environment("USERPROFILE")
     _service("discord-music-rpc", "--enabled", parity)
-    port = _camilladsp_port(paths)
+    try:
+        port = str(user_services.port_from_services(paths.repo_root / _SERVICES_JSON))
+    except (TypeError, ValueError) as error:
+        raise _ApplyError(str(error)) from error
     _service("camilladsp-service", "--enabled", parity, "--home", home, "--port", port)
     _service("camilladsp-heartbeat", "--enabled", parity, "--port", port)
     _service("camilladsp-gui", "--enabled", parity, "--home", home)
@@ -1040,7 +1038,7 @@ def _services(
         "user-state",
         "path",
         "--directories",
-        _managed_path_directories(),
+        managed_paths.managed_path_directories(os.environ),
         "--enabled",
         parity,
     )
@@ -1079,34 +1077,6 @@ def _identity_arguments(paths: _Paths) -> tuple[str, ...]:
         "--primary-ssh-key-path",
         str(paths.primary_ssh_key),
     )
-
-
-def _managed_path_directories() -> str:
-    """Return the managed bin entries the session's ``PATH`` carries.
-
-    The value is a Windows ``PATH`` whatever host runs this, so it splits on
-    ``;`` rather than on the running platform's separator.
-    """
-    entries = (
-        entry
-        for entry in os.environ.get("PATH", "").split(";")
-        if "\\nucleus\\bin".casefold() in entry.casefold()
-    )
-    return ";".join(entries)
-
-
-def _camilladsp_port(paths: _Paths) -> str:
-    """Return the websocket port ``services.json`` declares for camilladsp."""
-    document = jsonio.read(paths.repo_root / _SERVICES_JSON)
-    port = _member(
-        _member(_member(_member(document, "camilladsp"), "network"), "websocket"),
-        "port",
-    )
-    if not isinstance(port, int):
-        raise _ApplyError(
-            f"{paths.repo_root / _SERVICES_JSON} declares no camilladsp websocket port"
-        )
-    return str(port)
 
 
 def _member(value: JSON, key: str) -> JSON:

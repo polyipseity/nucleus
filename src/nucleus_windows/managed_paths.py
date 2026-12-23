@@ -19,6 +19,9 @@ __all__ = (
     "host_path",
     "llvm_bin_dir",
     "managed_bin_dir",
+    "managed_path_directories",
+    "profile_dir",
+    "program_data",
     "scoop_shims_dir",
     "user_root",
 )
@@ -62,6 +65,49 @@ def managed_bin_dir(name: str, environ: Mapping[str, str]) -> str:
         )
     profile = environ.get("HOME") or environ.get("USERPROFILE")
     return _join(profile, f".{name}\\bin")
+
+
+def managed_path_directories(environ: Mapping[str, str]) -> str:
+    """Return the managed bin entries the session's ``PATH`` carries.
+
+    The value is a Windows ``PATH`` whatever host runs this, so it splits on
+    ``;`` rather than on the running platform's separator.
+    """
+    entries = (
+        entry
+        for entry in environ.get("PATH", "").split(";")
+        if "\\nucleus\\bin".casefold() in entry.casefold()
+    )
+    return ";".join(entries)
+
+
+def profile_dir(environ: Mapping[str, str]) -> str:
+    """Return the invoking user's profile directory as a Windows path string.
+
+    ``USERPROFILE`` answers first because a Windows process may leave ``HOME``
+    unset or point it elsewhere; ``HOME`` names the profile when it is absent.
+    A blank value is a hard error rather than an invented directory.
+    """
+    profile = environ.get("USERPROFILE") or environ.get("HOME")
+    if profile is None or not profile.strip():
+        raise ManagedPathError(
+            "neither USERPROFILE nor HOME names the profile directory"
+        )
+    return profile
+
+
+def program_data(environ: Mapping[str, str]) -> str:
+    """Return the machine-wide ProgramData directory, ``%PROGRAMDATA%``.
+
+    A blank ``PROGRAMDATA`` is a hard error: without it the machine directory is
+    undefined on this host, and guessing one would write elsewhere.
+    """
+    value = environ.get("PROGRAMDATA", "")
+    if not value.strip():
+        raise ManagedPathError(
+            "PROGRAMDATA is unset; the machine program data directory is undefined"
+        )
+    return value
 
 
 def scoop_shims_dir(environ: Mapping[str, str]) -> str:

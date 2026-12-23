@@ -149,9 +149,6 @@ _CAMILLADSP_STATE = "statefile.yml"
 """The user log directory the heartbeat streams are written under."""
 _HEARTBEAT_LOG = "camilladsp-heartbeat"
 
-"""Where Windows keeps machine-wide program data."""
-_PROGRAM_DATA = Path("C:/ProgramData")
-
 """The Windows system directory, where the posture binaries live."""
 _SYSTEM_ROOT = Path("C:/Windows")
 
@@ -162,12 +159,17 @@ _HOST = "Windows"
 _PRIMARY_USER = "primaryUser"
 
 
+def _program_data() -> Path:
+    """Return the machine-wide program data directory from ``PROGRAMDATA``."""
+    return managed_paths.host_path(managed_paths.program_data(os.environ))
+
+
 def redis_main(argv: Sequence[str]) -> int:
     """Converge the Redis service from ``--repo-root`` and ``--enabled``."""
     repo_root, enabled = _common(argv, "redis")
     if repo_root is None:
         return 2
-    system_services.sync_redis_service(repo_root, _PROGRAM_DATA, enabled=enabled)
+    system_services.sync_redis_service(repo_root, _program_data(), enabled=enabled)
     return 0
 
 
@@ -176,7 +178,7 @@ def postgres_main(argv: Sequence[str]) -> int:
     repo_root, enabled = _common(argv, "postgres")
     if repo_root is None:
         return 2
-    system_services.sync_postgres_service(repo_root, _PROGRAM_DATA, enabled=enabled)
+    system_services.sync_postgres_service(repo_root, _program_data(), enabled=enabled)
     return 0
 
 
@@ -204,7 +206,7 @@ def litellm_main(argv: Sequence[str]) -> int:
         return 1
     system_services.sync_litellm_service(
         repo_root,
-        _PROGRAM_DATA,
+        _program_data(),
         enabled=_flag(parsed["--enabled"]),
         secrets_dir=Path(parsed["--secrets-dir"]),
         secrets_file=repo_root / "src" / "nucleus" / "environment" / "env-secrets.json",
@@ -348,7 +350,7 @@ def caddy_main(argv: Sequence[str]) -> int:
     repo_root, enabled = _common(argv, "caddy")
     if repo_root is None:
         return 2
-    caddy_service.sync_caddy_service(repo_root, _PROGRAM_DATA, enabled=enabled)
+    caddy_service.sync_caddy_service(repo_root, _program_data(), enabled=enabled)
     return 0
 
 
@@ -366,7 +368,7 @@ def openssh_main(argv: Sequence[str]) -> int:
     parsed = _parse(argv, ("--enabled",))
     if parsed is None:
         return 2
-    system_posture.openssh_server(_PROGRAM_DATA, enabled=_flag(parsed["--enabled"]))
+    system_posture.openssh_server(_program_data(), enabled=_flag(parsed["--enabled"]))
     return 0
 
 
@@ -857,7 +859,7 @@ def artifacts_main(argv: Sequence[str]) -> int:
             _error(f"artifacts: unknown section: {wanted}")
             return 2
         lockfile = {wanted: lockfile[wanted]} if wanted in lockfile else {}
-    user_root = _user_root(os.environ)
+    user_root = managed_paths.host_path(managed_paths.user_root(os.environ))
     enabled = _flag(parsed.get("--enabled", "true"))
     if enabled and wanted in {None, "qmd"}:
         # WHY: qmd resolves QMD_CONFIG_DIR and INDEX_PATH before its first run,
@@ -866,27 +868,6 @@ def artifacts_main(argv: Sequence[str]) -> int:
             (user_root / name / "qmd").mkdir(parents=True, exist_ok=True)
     artifacts.converge(user_root, lockfile, enabled=enabled, fetch=artifacts.download)
     return 0
-
-
-def _profile(environ: Mapping[str, str]) -> Path:
-    """Return the profile the ``.local`` shim directory hangs below.
-
-    Raises:
-        KeyError: When neither variable names the profile, so the shims never land
-            in an invented directory.
-    """
-    home = environ.get("USERPROFILE") or environ.get("HOME")
-    if not bool(home):
-        raise KeyError("neither USERPROFILE nor HOME is set, so the profile is unknown")
-    return Path(home)
-
-
-def _user_root(environ: Mapping[str, str]) -> Path:
-    """Return the nucleus USER root the artifacts are deployed under."""
-    local_app_data = environ.get("LOCALAPPDATA")
-    if not bool(local_app_data):
-        raise KeyError("LOCALAPPDATA is unset, so the nucleus USER root is unknown")
-    return Path(local_app_data) / "nucleus"
 
 
 """The entry points this module exposes, keyed by the name an apply passes."""
@@ -941,7 +922,7 @@ def camilladsp_heartbeat_main(argv: Sequence[str]) -> int:
     )
     if parsed is None:
         return 2
-    home = Path(os.environ.get("USERPROFILE", ""))
+    home = managed_paths.host_path(managed_paths.profile_dir(os.environ))
     config = parsed.get("--config-file") or str(
         home / ".config" / "camilladsp" / "configs" / "config.yml"
     )
@@ -1303,8 +1284,8 @@ def safe_delete_main(argv: Sequence[str]) -> int:
     try:
         safe_delete_shims.converge(
             Path(parsed["--repo-root"]),
-            _user_root(os.environ),
-            _profile(os.environ),
+            managed_paths.host_path(managed_paths.user_root(os.environ)),
+            managed_paths.host_path(managed_paths.profile_dir(os.environ)),
             enabled=_flag(parsed["--enabled"]),
         )
     except (
@@ -1355,7 +1336,11 @@ def harness_models_main(argv: Sequence[str]) -> int:
         harness_models.converge(
             Path(parsed["--repo-root"]),
             parsed["--host"],
-            Path(home) if bool(home) else _profile(os.environ),
+            (
+                Path(home)
+                if bool(home)
+                else managed_paths.host_path(managed_paths.profile_dir(os.environ))
+            ),
             enabled=_flag(parsed["--enabled"]),
             master_key_file=Path(master) if bool(master) else None,
         )
@@ -1431,7 +1416,8 @@ def cloud_drives_main(argv: Sequence[str]) -> int:
     if parsed is None:
         return 2
     repo_root = Path(parsed["--repo-root"])
-    logs = _user_root(os.environ) / "logs"
+    user_root = managed_paths.host_path(managed_paths.user_root(os.environ))
+    logs = user_root / "logs"
     try:
         for record in _user_records(repo_root):
             declared = record.get("cloudDrives")
@@ -1443,7 +1429,7 @@ def cloud_drives_main(argv: Sequence[str]) -> int:
                 repo_root,
                 Path(_rclone_dir()),
                 logs=logs,
-                cloud_drive_dir=_user_root(os.environ) / "cloud-drive",
+                cloud_drive_dir=user_root / "cloud-drive",
             )
     except (
         cloud_drive_catalog.CloudDriveError,
@@ -1643,30 +1629,12 @@ def wallpapers_main(argv: Sequence[str]) -> int:
         _error("wallpapers: --output-dir and --user are required")
         return 2
 
-    def decrypt(blob: Path) -> bytes:
-        """Decrypt one wallpaper blob with the identity chain the apply resolved."""
-        document = decrypted(
-            blob,
-            repo_root=repo_root,
-            gpg_exe=Path(parsed["--gpg-exe"]),
-            host_key_path=Path(parsed["--host-key-path"]),
-            sops_exe=Path(parsed["--sops-exe"]),
-            primary_ssh_key_path=(
-                Path(parsed["--primary-ssh-key-path"])
-                if parsed["--primary-ssh-key-path"]
-                else None
-            ),
-        )
-        rendered = document.get("data")
-        if not isinstance(rendered, str):
-            raise TypeError(f"decrypted {blob} carries no data")
-        return rendered.encode("latin-1")
-
+    chain = _chain(parsed, repo_root)
     try:
         deployed = wallpapers.sync_inventory(
             repo_root=repo_root,
             users=(user,),
-            decrypt=decrypt,
+            decrypt=lambda blob: wallpapers.plaintext(blob, decrypt=chain),
         )
         wallpapers.remove_stale(Path(output), repo_root=repo_root, user=user)
         if deployed is not None:

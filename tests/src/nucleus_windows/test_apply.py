@@ -233,18 +233,6 @@ def test_parity_switches_reach_a_step_as_lowercase_booleans(value, expected):
     assert apply_module._enabled(value) == expected
 
 
-def test_the_managed_bin_entries_are_the_ones_on_path(monkeypatch):
-    """The session's managed bin directories are the ones handed to the step."""
-    monkeypatch.setenv(
-        "PATH",
-        r"C:\Users\me\.local\bin;C:\Users\me\AppData\Local\nucleus\bin;"
-        r"C:\ProgramData\nucleus\bin;C:\Windows\System32",
-    )
-    assert apply_module._managed_path_directories() == (
-        r"C:\Users\me\AppData\Local\nucleus\bin;C:\ProgramData\nucleus\bin"
-    )
-
-
 def test_an_unset_environment_variable_is_refused(monkeypatch):
     """A step that needs a variable may not be handed an invented value."""
     monkeypatch.delenv("PROGRAMDATA", raising=False)
@@ -309,3 +297,30 @@ def test_wallpapers_reports_a_malformed_decrypted_document(
     record = apply_module._User(name=user, home=tmp_path)
     with pytest.raises(apply_module._ApplyError, match="carries no data"):
         apply_module._wallpapers(_paths_at(repo), (record,))
+
+
+def test_wallpapers_decrypts_through_the_shared_plaintext_helper(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The apply hands each blob to the shared plaintext helper."""
+    user = tmp_path.name
+    repo = tmp_path / "repo"
+    overlay = repo / "src" / "users" / user / "wallpapers"
+    (overlay / "encrypted").mkdir(parents=True)
+    (overlay / "encrypted" / "a.png.sops").write_text("blob")
+    (overlay / "wallpapers").mkdir(parents=True)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setattr(apply_module.getpass, "getuser", lambda: user)
+    seen: list[Path] = []
+
+    def plaintext(blob: Path, *, decrypt: object) -> bytes:
+        """Record the blob and answer bytes without running the chain."""
+        del decrypt
+        seen.append(blob)
+        return b"pixels"
+
+    monkeypatch.setattr(apply_module.wallpapers, "plaintext", plaintext)
+    record = apply_module._User(name=user, home=tmp_path)
+    deployed = apply_module._wallpapers(_paths_at(repo), (record,))
+    assert deployed == str(tmp_path / "Pictures" / "wallpapers" / "a.png")
+    assert seen == [overlay / "encrypted" / "a.png.sops"]

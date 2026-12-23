@@ -12,14 +12,15 @@ import os
 import re
 import stat
 import sys
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from pathlib import Path
 
 from nucleus.core import output, process
+from nucleus.core.jsonio import JSON
 from nucleus.core.output import Level
 
 """Public API of this module."""
-__all__ = ("WallpaperError", "remove_stale", "sync_inventory")
+__all__ = ("WallpaperError", "plaintext", "remove_stale", "sync_inventory")
 
 """The overlay config directory the wallpapers live under."""
 _CONFIG = "wallpapers"
@@ -96,6 +97,26 @@ def remove_stale(output_dir: Path, *, repo_root: Path, user: str) -> None:
             )
             continue
         _emit(_WALLPAPER_COMMAND, f"Removed stale wallpaper: {deployed.name}", None)
+
+
+def plaintext(
+    blob: Path,
+    *,
+    decrypt: Callable[[Path], Mapping[str, JSON]],
+) -> bytes:
+    """Decrypt one wallpaper blob and return its plaintext bytes.
+
+    ``decrypt`` receives the encrypted blob path and returns its decrypted
+    document, whose ``data`` string carries the image bytes in latin-1.
+
+    Raises:
+        TypeError: When the decrypted document carries no string ``data``.
+    """
+    document = decrypt(blob)
+    rendered = document.get("data")
+    if not isinstance(rendered, str):
+        raise TypeError(f"decrypted {blob} carries no data")
+    return rendered.encode("latin-1")
 
 
 def sync_inventory(

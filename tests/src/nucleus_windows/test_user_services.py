@@ -279,3 +279,39 @@ def test_the_services_document_supplies_the_port(tmp_path: Path) -> None:
 def test_an_undefinable_port_takes_the_default(tmp_path: Path) -> None:
     """A missing document cannot name a port, so the default answers."""
     assert user_services.port_from_services(tmp_path / "absent.json") == 1234
+
+
+def test_a_document_without_a_port_takes_the_default(tmp_path: Path) -> None:
+    """An absent websocket port is not a failure; the default port answers."""
+    document = tmp_path / "services.json"
+    document.write_text('{"camilladsp": {"network": {"websocket": {}}}}')
+    assert user_services.port_from_services(document) == 1234
+
+
+def test_a_malformed_port_is_a_hard_error(tmp_path: Path) -> None:
+    """A declared port that is not a valid TCP port fails instead of defaulting."""
+    document = tmp_path / "services.json"
+    for port in ('"4321"', 0, 65536, "true"):
+        document.write_text(
+            f'{{"camilladsp": {{"network": {{"websocket": {{"port": {port}}}}}}}}}'
+        )
+        with pytest.raises(ValueError, match="malformed camilladsp websocket port"):
+            user_services.port_from_services(document)
+
+
+def test_a_non_object_services_document_is_a_hard_error(tmp_path: Path) -> None:
+    """A document that is not an object is malformed rather than absent."""
+    document = tmp_path / "services.json"
+    document.write_text("[]")
+    with pytest.raises(TypeError, match="is not an object"):
+        user_services.port_from_services(document)
+
+
+def test_a_non_object_path_in_the_services_document_is_a_hard_error(
+    tmp_path: Path,
+) -> None:
+    """A present object that is not an object is malformed rather than absent."""
+    document = tmp_path / "services.json"
+    document.write_text('{"camilladsp": []}')
+    with pytest.raises(TypeError, match="non-object"):
+        user_services.port_from_services(document)
