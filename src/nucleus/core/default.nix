@@ -885,14 +885,8 @@ let
       winget = "Rustlang.Rustup";
     };
     rv = {
-      # WHY: R project package manager; Windows provisions via WinGet, POSIX
-      # workflow is handled in T18.
-      enable = {
-        MacBook = false;
-        NixOS = false;
-        Windows = true;
-      };
       category = "cli";
+      nixpkgs = "rv";
       winget = "A2-Ai.rv";
     };
     "sandbox-runtime" = {

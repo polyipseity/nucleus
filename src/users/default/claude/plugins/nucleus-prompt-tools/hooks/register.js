@@ -40,15 +40,15 @@ export function nucleusUserRoot(
   home = homedir,
 ) {
   if (platform === "darwin") {
-    return path.join(home(), "Library", "Application Support", "nucleus");
+    return path.posix.join(home(), "Library", "Application Support", "nucleus");
   }
   if (platform === "win32") {
     const localAppData = env.LOCALAPPDATA;
     return localAppData
-      ? path.join(localAppData, "nucleus")
-      : path.join(home(), "AppData", "Local", "nucleus");
+      ? path.win32.join(localAppData, "nucleus")
+      : path.win32.join(home(), "AppData", "Local", "nucleus");
   }
-  return path.join(home(), ".local", "share", "nucleus");
+  return path.posix.join(home(), ".local", "share", "nucleus");
 }
 
 export function claudeQueuedCommandsDir(root) {

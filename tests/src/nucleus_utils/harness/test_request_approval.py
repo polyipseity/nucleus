@@ -61,6 +61,17 @@ def test_disabled_notifications_answer_ask(
     assert document["reason"] == "harness notifications are disabled"
 
 
+def test_disabled_approval_answers_ask(
+    home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The approval gate can be disabled independently of notifications."""
+    _config(home, {"enable": False, "sources": ["smoke-signal"]})
+    document = _run(capsys, "pi", "bash", "rm x")
+    assert document["decision"] == "ask"
+    assert document["source"] == "none"
+    assert document["reason"] == "harness approval is disabled"
+
+
 def test_an_unknown_source_is_a_typed_deny(
     home: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

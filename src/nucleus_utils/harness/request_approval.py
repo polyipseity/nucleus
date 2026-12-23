@@ -47,6 +47,7 @@ SOURCES = ("hermes", "prompt")
 _DEFAULTS: dict[str, JSON] = {
     "harness-notify": {"enable": True},
     "harness-approval": {
+        "enable": True,
         "sources": ["prompt", "hermes"],
         "timeout-seconds": dict(TIMEOUTS),
     },
@@ -121,6 +122,8 @@ def _resolve(harness: str, tool: str, summary: str, timeout: str) -> Decision:
     config = _config()
     if config["harness-notify"].get("enable") is not True:
         return Decision("ask", "harness notifications are disabled", "none")
+    if config["harness-approval"].get("enable") is not True:
+        return Decision("ask", "harness approval is disabled", "none")
 
     sources = _sources(config)
     if not sources:

@@ -72,7 +72,7 @@ async function loadPiHost(): Promise<PiHostModule> {
 import { spawn } from "node:child_process";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { join, posix, win32 } from "node:path";
 
 export const EMPTY_SESSION_MESSAGE = "Nothing to repeat yet \u2014 this session has no user message.";
 export const NOTHING_TO_COPY_QUEUED_MESSAGE = "Nothing to copy yet \u2014 no queued prompt.";
@@ -120,13 +120,13 @@ export function nucleusUserRoot(
 	home: () => string = homedir,
 ): string {
 	if (platform === "darwin") {
-		return join(home(), "Library", "Application Support", "nucleus");
+		return posix.join(home(), "Library", "Application Support", "nucleus");
 	}
 	if (platform === "win32") {
 		const localAppData = env.LOCALAPPDATA;
-		return localAppData ? join(localAppData, "nucleus") : join(home(), "AppData", "Local", "nucleus");
+		return localAppData ? win32.join(localAppData, "nucleus") : win32.join(home(), "AppData", "Local", "nucleus");
 	}
-	return join(home(), ".local", "share", "nucleus");
+	return posix.join(home(), ".local", "share", "nucleus");
 }
 
 export function piQueuedCommandsDir(root: string): string {

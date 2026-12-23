@@ -31,7 +31,7 @@ Non-interactive shells have two defenses: a `rm()` function in `.zshenv` via `pr
 
 The guard is `src/nucleus_utils/harness/filters/safe-delete.ts` in `--hook` mode, exposed as `nucleus utils harness check-deletion`: PATH command on POSIX, `nucleus.cmd` written by `src/nucleus_windows/app_shim.py` on Windows. It denies native paths, `cmd`/`cmd.exe` in command position, and `find -delete`. A bare word is proven or unproven by `settings.unproven` (`ask` default, `deny`, `allow`); `rip` is a no-match allow. `-NoProfile` or an unambiguous prefix such as `-nop` on Windows is unproven. A heredoc body is data; `find -exec rm {} \;` is analyzed as a command; a backslash-escaped word resolves through PATH. `tests/src/nucleus_utils/harness/filters/test_safe_delete_guard.py` pins the split.
 
-The guard registers no hook of its own: it is a `check-deletion` subcommand and the shared policy used by `harness decide-call`. Hook-bearing harnesses (Claude Code, Copilot, Cursor) register `harness decide-call` as a decision hook, so they run the same filter and apply `settings.unproven`; Pi and opencode use instructions and extensions only.
+The guard registers no hook of its own: it is a `check-deletion` subcommand and the shared policy used by `harness decide-call`. Hook-bearing harnesses (Claude Code, Copilot, Cursor) register `harness decide-call` as a decision hook, so they run the same filter and apply `settings.unproven`. Pi routes deletion-shaped bash calls through `src/users/default/pi/extensions/safe-delete.ts` to `harness decide-call pi`. The opencode harness uses instructions only.
 
 ## Parity
 

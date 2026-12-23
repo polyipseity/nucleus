@@ -226,7 +226,7 @@ describe("nucleusUserRoot", () => {
 			"/Users/test/Library/Application Support/nucleus",
 		);
 		expect(nucleusUserRoot("win32", { LOCALAPPDATA: "C:\\Users\\test\\AppData\\Local" }, () => "C:\\Users\\test")).toBe(
-			join("C:\\Users\\test\\AppData\\Local", "nucleus"),
+			"C:\\Users\\test\\AppData\\Local\\nucleus",
 		);
 		expect(nucleusUserRoot("linux", {}, () => "/home/test")).toBe("/home/test/.local/share/nucleus");
 	});
@@ -423,13 +423,16 @@ describe("prompt choice list and filter", () => {
 	});
 });
 
+// The fake nucleus on PATH is a POSIX shell script; Windows uses nucleus.cmd.
+const posixHostTest = test.skipIf(process.platform === "win32");
+
 describe("copyTextToClipboard", () => {
 	test("uses injected clipboard writer and falls back on failure", async () => {
 		expect(await copyTextToClipboard("hello", { copyToClipboard: async () => true })).toBe(true);
 		expect(await copyTextToClipboard("hello", { copyToClipboard: async () => false })).toBe(false);
 	});
 
-	test("uses nucleus utils copy-to-clipboard when no custom writer is injected", async () => {
+	posixHostTest("uses nucleus utils copy-to-clipboard when no custom writer is injected", async () => {
 		const root = mkdtempSync(join(tmpdir(), "prompt-tools-clipboard-"));
 		try {
 			const bin = join(root, "bin");

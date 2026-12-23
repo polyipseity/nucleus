@@ -65,7 +65,7 @@ nix_config = _load_nix_config()
 def get_repo_root() -> Path:
     """Return the repository root directory.
 
-    The script lives at ``<repo_root>/scripts/prek-hooks.py``, so the repo
+    The script lives at ``<repo_root>/scripts/prek_hooks.py``, so the repo
     root is two levels up from the script file.
 
     Returns:
@@ -109,7 +109,7 @@ def run_check(files: list[str], repo_root: Path, scoped: bool = False) -> int:
     result = subprocess.run(cmd, cwd=repo_root, shell=False, check=False)
     if result.returncode != 0:
         print(
-            f"scripts/prek-hooks.py: error: check failed (exit {result.returncode})",
+            f"scripts/prek_hooks.py: error: check failed (exit {result.returncode})",
             file=sys.stderr,
         )
         return result.returncode
@@ -144,7 +144,7 @@ def run_test(files: list[str], repo_root: Path) -> int:
         result = subprocess.run(cmd, env=env, cwd=repo_root, shell=False, check=False)
         if result.returncode != 0:
             print(
-                f"scripts/prek-hooks.py: error: test failed (exit {result.returncode})",
+                f"scripts/prek_hooks.py: error: test failed (exit {result.returncode})",
                 file=sys.stderr,
             )
             return result.returncode
@@ -159,7 +159,7 @@ def run_test(files: list[str], repo_root: Path) -> int:
     result = subprocess.run(cmd, cwd=repo_root, shell=False, check=False)
     if result.returncode != 0:
         print(
-            f"scripts/prek-hooks.py: error: test failed (exit {result.returncode})",
+            f"scripts/prek_hooks.py: error: test failed (exit {result.returncode})",
             file=sys.stderr,
         )
         return result.returncode
@@ -205,7 +205,7 @@ def main() -> int:
         return run_test(args.files, repo_root)
     else:
         print(
-            f"scripts/prek-hooks.py: error: unknown hook '{args.hook}'", file=sys.stderr
+            f"scripts/prek_hooks.py: error: unknown hook '{args.hook}'", file=sys.stderr
         )
         return 1
 

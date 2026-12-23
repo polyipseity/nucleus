@@ -1,4 +1,4 @@
-"""Sync rv packages from a committed lockfile, on either host.
+"""Sync rv packages from a committed lockfile on every host.
 
 The logic lives here and each host keeps only its front door. An absent manifest
 is a no-op, a present manifest without rv is a hard error, and an absent
@@ -6,9 +6,9 @@ lockfile is generated and reported as needing a commit. A present lockfile is
 synced with ``--locked``, so drift fails the apply instead of quietly rewriting
 the pin.
 
-WHY rv at all: it is the Windows-first gap fallback. When the POSIX gap manifest
-has no dependencies the provisioner no-ops, and when it does, the committed
-``rv.lock`` makes the sync deterministic.
+WHY rv at all: it is provisioned on every host. Windows pre-installs R libraries
+through rv while POSIX uses Nix, and the committed ``rv.lock`` keeps the sync
+deterministic wherever rv runs.
 """
 
 import os

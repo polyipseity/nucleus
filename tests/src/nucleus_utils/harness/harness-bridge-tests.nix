@@ -202,10 +202,10 @@ in
     # declarations; script fallback gates are asserted by harness suites.
     (assert'
       (
-        builtins.match ".*\"harness-approval\": [{][ ]*\"sources\": [[]\"prompt\", \"hermes\"],[ ]*\"timeout-seconds\": [{][ ]*\"hermes\": 300,[ ]*\"prompt\": 600.*" flatConfigPy
+        builtins.match ".*\"harness-approval\": [{][^}]*\"enable\": true,[ ]*\"sources\": [[]\"prompt\", \"hermes\"],[ ]*\"timeout-seconds\": [{][ ]*\"hermes\": 300,[ ]*\"prompt\": 600.*" flatConfigPy
         != null
       )
-      "nucleus config DEFAULTS must ship harness-approval.sources=[\"prompt\",\"hermes\"] with hermes=300 and prompt=600 timeouts"
+      "nucleus config DEFAULTS must ship harness-approval.enable=true, sources=[\"prompt\",\"hermes\"], with hermes=300 and prompt=600 timeouts"
     )
     (assert' (builtins.match ".*\"harness-drive\": [{][^}]*\"enable\": true.*" flatConfigPy != null)
       "nucleus config DEFAULTS must ship harness-drive.enable=true, so a finished turn is announced and remote driving keeps working"
@@ -219,10 +219,10 @@ in
     )
     (assert'
       (
-        builtins.match ".*\"harness-approval\": [{][ ]*\"sources\": [[]\"prompt\", \"hermes\"],[ ]*\"timeout-seconds\": dict[(]TIMEOUTS[)].*" flatApprovalPy
+        builtins.match ".*\"harness-approval\": [{][^}]*\"enable\": True,[ ]*\"sources\": [[]\"prompt\", \"hermes\"],[ ]*\"timeout-seconds\": dict[(]TIMEOUTS[)].*" flatApprovalPy
         != null
       )
-      "request-approval's fallback must ship nucleus config's source list and derive its timeouts from the contract, so a third copy of the numbers cannot appear"
+      "request-approval's fallback must ship nucleus config's enable default and source list and derive its timeouts from the contract, so a third copy of the numbers cannot appear"
     )
   ];
 

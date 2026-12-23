@@ -8,6 +8,7 @@
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { spawn } from "node:child_process";
+import { approvalEnabled } from "./harness-approval.ts";
 import { statusText } from "./shared/status-style.ts";
 
 // A cheap routing predicate: the command must mention a deletion word before the
@@ -42,6 +43,10 @@ export interface RunnerOptions {
 	readonly spawnFn?: SpawnFn;
 }
 
+export interface SafeDeleteOptions extends RunnerOptions {
+	readonly configPath?: string;
+}
+
 export interface Verdict {
 	readonly decision: "allow" | "ask" | "deny";
 	readonly raw: string;
@@ -74,16 +79,21 @@ function collectStream(stream: NodeJS.ReadableStream | null): Promise<string> {
 	}
 	return new Promise((resolve) => {
 		let text = "";
+		let settled = false;
+		const settle = (): void => {
+			if (settled) {
+				return;
+			}
+			settled = true;
+			resolve(text);
+		};
 		stream.setEncoding("utf8");
 		stream.on("data", (chunk: string) => {
 			text += chunk;
 		});
-		stream.on("end", () => {
-			resolve(text);
-		});
-		stream.on("error", () => {
-			resolve(text);
-		});
+		stream.on("end", settle);
+		stream.on("error", settle);
+		stream.on("close", settle);
 	});
 }
 
@@ -92,7 +102,15 @@ export const spawnHarnessFilter: SpawnFn = async (command, args, stdin, timeoutM
 		let settled = false;
 		let timedOut = false;
 		let timer: ReturnType<typeof setTimeout> | undefined;
-		const child = spawn(command, [...args], { stdio: ["pipe", "pipe", "pipe"] });
+		// WHY shell on Windows only: Windows exposes `nucleus` only as `nucleus.cmd`,
+		// which child_process cannot execute without a shell. The runner command and
+		// arguments are fixed constants and the hook payload travels on stdin, so no
+		// agent input reaches the shell.
+		const child = spawn(command, [...args], {
+			stdio: ["pipe", "pipe", "pipe"],
+			shell: process.platform === "win32",
+			windowsHide: true,
+		});
 		const stdoutPromise = collectStream(child.stdout);
 		const stderrPromise = collectStream(child.stderr);
 
@@ -119,6 +137,12 @@ export const spawnHarnessFilter: SpawnFn = async (command, args, stdin, timeoutM
 			timer = setTimeout(() => {
 				timedOut = true;
 				child.kill("SIGKILL");
+				// WHY destroy streams: on Windows with shell:true, kill reaches only the
+				// direct cmd.exe child, and the Python grandchild can keep stdout/stderr
+				// open so close never fires and the promise would hang past timeoutMs.
+				child.stdout?.destroy();
+				child.stderr?.destroy();
+				void finish({ code: null, signal: null, timedOut: true });
 			}, timeoutMs);
 		}
 
@@ -176,7 +200,7 @@ export async function runHarnessFilter(
 	const result = await spawnFn(runnerCommand, runnerArgs, buildPayload(command), timeoutMs);
 
 	const parsed = parseVerdict(result.stdout);
-	if (parsed !== null) {
+	if (parsed !== null && !result.timedOut) {
 		return {
 			decision: parsed.decision,
 			raw: result.stdout.trim(),
@@ -225,7 +249,7 @@ function block(reason: string): { block: true; reason: string } {
 	return { block: true, reason };
 }
 
-export function createSafeDeleteExtension(options: RunnerOptions = {}): (pi: ExtensionAPI) => void {
+export function createSafeDeleteExtension(options: SafeDeleteOptions = {}): (pi: ExtensionAPI) => void {
 	return function (pi: ExtensionAPI): void {
 		pi.on("tool_call", async (event, ctx) => {
 			if (event.toolName !== "bash") {
@@ -254,6 +278,13 @@ export function createSafeDeleteExtension(options: RunnerOptions = {}): (pi: Ext
 				} finally {
 					setStatus(ui, undefined);
 				}
+			}
+
+			// WHY: harness-approval.enable gates every pi approval prompt, so a
+			// disabled gate leaves an ask verdict unprompted instead of adding a
+			// confirm the user explicitly turned off; deny still stands above.
+			if (!approvalEnabled(options.configPath)) {
+				return undefined;
 			}
 
 			setStatus(ui, statusText("safe-delete: confirmation required", "warning"));

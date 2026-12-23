@@ -95,5 +95,17 @@
           }
         )
       );
+
+    # TEMPORARY: pinned nixpkgs has no rv package.
+    # REMOVE WHEN: pinned nixpkgs provides rv (remove this entry and rv.nix
+    # together) or pinned Rust supports std::fs::set_times (drop only the
+    # rustPlatform argument).
+    # WHY: rv is provisioned on macOS and NixOS so every apply can sync the R
+    # project; Windows uses WinGet A2-Ai.rv.
+    # WHY: pinned Rust 1.98 lacks std::fs::set_times used by rv 0.24, so the
+    # newer compiler from nixpkgs-next is used.
+    rv = prev.callPackage ./rv.nix {
+      rustPlatform = nixpkgsNext.legacyPackages.${prev.stdenv.hostPlatform.system}.rustPlatform;
+    };
   };
 }

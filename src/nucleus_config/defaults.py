@@ -22,6 +22,7 @@ TEXT = """{
     "heartbeat": true
   },
   "harness-approval": {
+    "enable": true,
     "sources": ["prompt", "hermes"],
     "timeout-seconds": {
       "hermes": 300,

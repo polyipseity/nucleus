@@ -86,8 +86,6 @@ Options:
   --no-vm-sync               skip the post-apply VM config refresh
   --vm-setup                 provision the VMs fully in the post-apply
   --action status            show the apply history instead of applying
-  --action health-check      report the health surface (not implemented on Windows)
-  --action audit-store       report the store surface (not implemented on Windows)
   -h, --help                 show this help
 """
 
@@ -104,7 +102,7 @@ _SWITCHES = (
 )
 
 """The actions the entry runs besides applying."""
-_ACTIONS = ("apply", "status", "health-check", "audit-store")
+_ACTIONS = ("apply", "status")
 
 """The driver that imports this module from the checkout and calls its ``main``.
 
@@ -223,17 +221,6 @@ def _run(options: _Options) -> int:
             return nucleus_apply_main(
                 Invocation("status", ("status", *options.remaining), frozenset(), {})
             )
-        case "health-check":
-            # WHY no command call: health-check reads df, curl, sops, and the Nix
-            # store, none of which this host provides, so claiming a result would
-            # be a lie.
-            _emit("health-check is not yet implemented for Windows; exiting 0", None)
-            return 0
-        case "audit-store":
-            # WHY no command call: the store audit reports on the Nix store, which
-            # this host does not have.
-            _emit("audit-store is not yet implemented for Windows; exiting 0", None)
-            return 0
         case _:
             return _apply(options)
 
@@ -269,7 +256,7 @@ def _parse(arguments: Sequence[str]) -> _Options | None:
                 if token == "--action" and action != "apply":
                     if action not in _ACTIONS:
                         _emit(
-                            f"Unknown action '{action}'. Valid actions: apply, status, health-check, audit-store.",
+                            f"Unknown action '{action}'. Valid actions: apply, status.",
                             Level.ERROR,
                         )
                         return None

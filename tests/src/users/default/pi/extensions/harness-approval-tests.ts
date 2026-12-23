@@ -7,10 +7,8 @@ import { join } from "node:path";
 // keeps the fixture config in a temp directory without touching the real home.
 const fixtureHome = mkdtempSync(join(tmpdir(), "nucleus-approval-ext-"));
 mkdirSync(join(fixtureHome, ".local", "state", "nucleus"), { recursive: true });
-writeFileSync(
-  join(fixtureHome, ".local", "state", "nucleus", "config.json"),
-  JSON.stringify({ "harness-notify": { enable: true } }),
-);
+const configPath = join(fixtureHome, ".local", "state", "nucleus", "config.json");
+writeFileSync(configPath, JSON.stringify({ "harness-notify": { enable: true } }));
 mock.module("node:os", () => ({ homedir: () => fixtureHome, tmpdir: () => tmpdir() }));
 const { default: installHarnessApproval } = await import(
   "../../../../../../src/users/default/pi/extensions/harness-approval.ts"
@@ -116,6 +114,28 @@ describe("harness-approval typed decision consumer", () => {
 
     const result = await handler(riskyEvent);
     expect(result).toBeUndefined();
+  });
+
+  test("the approval enable switch false leaves risky calls untouched", async () => {
+    writeFileSync(
+      configPath,
+      JSON.stringify({
+        "harness-notify": { enable: true },
+        "harness-approval": { enable: false },
+      }),
+    );
+    try {
+      const calls: string[][] = [];
+      const handler = loadHandler(
+        { code: 0, stdout: `${TYPED_ALLOW}\n`, stderr: "" },
+        calls,
+      );
+
+      await expect(handler(riskyEvent)).resolves.toBeUndefined();
+      expect(calls).toHaveLength(0);
+    } finally {
+      writeFileSync(configPath, JSON.stringify({ "harness-notify": { enable: true } }));
+    }
   });
 
   test("the resolver still receives harness, tool, and summary", async () => {

@@ -76,13 +76,13 @@ hooks = [{ id = "ruff-format" }]
 [[repos]]
 repo = "local"
 hooks = [
-  # Repository check and test entry points run through scripts/prek-hooks.py
-  { id = "repo-check", name = "repository checks", language = "python", always_run = true, require_serial = true, entry = "python scripts/prek-hooks.py check", args = [
+  # Repository check and test entry points run through scripts/prek_hooks.py
+  { id = "repo-check", name = "repository checks", language = "python", always_run = true, require_serial = true, entry = "python scripts/prek_hooks.py check", args = [
     "--scoped",
   ], additional_dependencies = [
     "pyyaml",
   ] },
   { id = "repo-test", name = "repository tests", language = "python", always_run = true, require_serial = true, stages = [
     "pre-push",
-  ], entry = "python scripts/prek-hooks.py test" },
+  ], entry = "python scripts/prek_hooks.py test" },
 ]
