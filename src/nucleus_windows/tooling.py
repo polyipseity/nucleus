@@ -1,10 +1,11 @@
-"""sccache cache collection and the pre-flight tool check, in one module.
+"""Tooling helpers: sccache cache collection, pre-flight tool check, and WinGet lookup.
 
 sccache has no ``--clear`` flag, so its local disk cache is removed directly
 after the server is stopped, and the cache directory itself survives so the next
 build writes into the same path. The tool check ends the run with a provisioning
 hint when a tool is missing and never installs one from here, since bootstrap
-and activation provision tools.
+and activation provision tools. The WinGet declaration and installed package
+directories are read here so callers do not repeat the lookup rules.
 
 The environment arrives as a ``Mapping[str, str]`` instead of being read from
 ``os.environ``, so the unset-variable cases are testable on any host. Each side
@@ -16,9 +17,10 @@ import shutil
 import sys
 from collections.abc import Mapping
 from pathlib import Path, PureWindowsPath
-from typing import Literal
+from typing import Literal, cast
 
-from nucleus.core import output, process
+from nucleus.core import jsonio, output, process
+from nucleus.core.jsonio import JSON
 from nucleus.core.output import Level
 
 """Public API of this module."""
@@ -26,7 +28,10 @@ __all__ = (
     "ToolingError",
     "assert_tool_available",
     "clear_sccache_cache",
+    "enabled_packages",
+    "newest_winget_package",
     "sccache_cache_dir",
+    "winget_package_file",
 )
 
 """The two probes a tool check accepts."""
@@ -40,6 +45,14 @@ _CACHE_LEAF = ("Mozilla", "sccache")
 
 """The PowerShell that writes a line when the module is installed and nothing when not."""
 _MODULE_PROBE = "if (Get-Module -ListAvailable -Name __NAME__) { Write-Output 'found' }"
+
+"""The declared WinGet package set that the packages DSC file narrows to."""
+_WINGET_PACKAGES = (
+    Path("src") / "nucleus_windows" / "host" / "system" / "winget-packages.json"
+)
+
+"""The warning a WinGet package declaration that cannot be read reports."""
+_WINGET_PARSE_WARNING = "winget-packages.json parse failed, emitting all packages"
 
 
 class ToolingError(Exception):
@@ -106,6 +119,62 @@ def assert_tool_available(name: str, tool_type: str = "Command") -> None:
         "Run bootstrap or nucleus apply to install it."
     )
     raise SystemExit(1)
+
+
+def enabled_packages(repo_root: Path, command: str) -> tuple[str, ...]:
+    """Return the WinGet package ids the declared set enables.
+
+    An absent or unreadable declaration keeps every package, reporting a warning
+    and continuing: a conversion without the declaration still converges, it
+    just does not narrow. ``command`` labels the lines this reports.
+    """
+    declaration = repo_root / _WINGET_PACKAGES
+    if not declaration.is_file():
+        _emit(
+            command,
+            f"winget-packages.json not found at {declaration}, emitting all packages",
+            Level.WARNING,
+        )
+        return ()
+    try:
+        document = jsonio.read(declaration)
+    except OSError, ValueError:
+        _emit(command, _WINGET_PARSE_WARNING, Level.WARNING)
+        return ()
+    packages = _member(document, "packages")
+    if not isinstance(packages, list):
+        _emit(command, _WINGET_PARSE_WARNING, Level.WARNING)
+        return ()
+    enabled = tuple(
+        dict.fromkeys(
+            name
+            for name in cast("list[JSON]", packages)
+            if isinstance(name, str) and name
+        )
+    )
+    _emit(
+        command,
+        f"loaded {len(enabled)} enabled WinGet packages from winget-packages.json",
+        None,
+    )
+    return enabled
+
+
+def newest_winget_package(pattern: str, environ: Mapping[str, str]) -> Path | None:
+    """Return the newest WinGet package directory matching ``pattern``, if any."""
+    local_app_data = _required_environment(environ, "LOCALAPPDATA")
+    packages = Path(local_app_data) / "Microsoft" / "WinGet" / "Packages"
+    matches = sorted(packages.glob(pattern), reverse=True)
+    return matches[0] if matches else None
+
+
+def winget_package_file(pattern: str, name: str, environ: Mapping[str, str]) -> str:
+    """Return ``name`` inside the newest WinGet package matching ``pattern``."""
+    package = newest_winget_package(pattern, environ)
+    if package is None:
+        return ""
+    candidate = package / name
+    return str(candidate) if candidate.is_file() else ""
 
 
 def _validated_type(tool_type: str) -> ToolType:
@@ -182,6 +251,21 @@ def _clear_cache_dir(cache_dir: Path) -> None:
 def _quote(value: str) -> str:
     """Quote ``value`` for a single-quoted PowerShell string."""
     return "'" + value.replace("'", "''") + "'"
+
+
+def _member(value: JSON, key: str) -> JSON:
+    """Return ``value[key]`` when ``value`` is an object, else ``None``."""
+    if not isinstance(value, Mapping):
+        return None
+    return cast("Mapping[str, JSON]", value).get(key)
+
+
+def _required_environment(environ: Mapping[str, str], name: str) -> str:
+    """Return ``environ[name]``, refusing to invent a value."""
+    value = environ.get(name, "")
+    if not value.strip():
+        raise ToolingError(f"{name} is unset; the Windows apply needs it")
+    return value
 
 
 def _emit(command: str, message: str, level: Level | None) -> None:

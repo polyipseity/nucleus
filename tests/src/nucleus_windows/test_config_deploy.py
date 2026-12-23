@@ -1,4 +1,4 @@
-"""Pin the four deployment helpers in :mod:`nucleus_windows.config_deploy`."""
+"""Pin config deployment and the per-user DSC file discovery."""
 
 import json
 import stat
@@ -9,11 +9,13 @@ import pytest
 from nucleus.core.user_overlay import ConfigResolveError
 from nucleus_windows.config_deploy import (
     ConfigDeployError,
+    config_files,
     deploy_merge,
     deploy_read_only,
     deploy_user_writable_symlink,
     deploy_writable_symlink,
 )
+from nucleus_windows.user_registry import UserRecord
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -77,6 +79,49 @@ def test_a_directory_is_not_a_source(tmp_path: Path) -> None:
     assert str(raised.value) == (
         f"Deploy-WritableSymlink (app): source not found at {repo / 'configs/app'}"
     )
+
+
+def _record(name: str, files: tuple[str, ...] = ()) -> UserRecord:
+    """Return one managed user record carrying ``files``."""
+    return UserRecord(name=name, home=Path("C:/Users") / name, dsc_config_files=files)
+
+
+def test_a_user_with_no_declared_file_adds_nothing() -> None:
+    """A user whose entry declares no DSC file leaves the host set alone."""
+    records = (_record("admin"),)
+    assert config_files(records, ("admin",), ("system/env.dsc.yml",)) == (
+        "system/env.dsc.yml",
+    )
+
+
+def test_a_per_user_file_is_named_under_the_user_directory_once() -> None:
+    """Two records naming the same file add it once, under ``user/``."""
+    records = (
+        _record("admin", ("env.dsc.yml",)),
+        _record("guest", ("env.dsc.yml",)),
+    )
+    files = config_files(records, ("admin", "guest"), ("system/env.dsc.yml",))
+    assert files == ("system/env.dsc.yml", "user/env.dsc.yml")
+
+
+def test_a_blank_user_file_is_skipped() -> None:
+    """A whitespace-only entry adds no file to the applied set."""
+    records = (_record("admin", ("   ",)),)
+    assert config_files(records, ("admin",), ()) == ()
+
+
+def test_a_separator_or_dotdot_in_a_user_file_is_refused() -> None:
+    """A registry entry may not name a file outside the user directory."""
+    for name in ("../escape.dsc.yml", "sub/env.dsc.yml", "sub\\env.dsc.yml"):
+        records = (_record("admin", (name,)),)
+        with pytest.raises(ConfigDeployError, match="path separators"):
+            config_files(records, ("admin",), ())
+
+
+def test_an_unselected_user_contributes_no_file() -> None:
+    """Only the users this run configures contribute their declared files."""
+    records = (_record("admin", ("env.dsc.yml",)),)
+    assert config_files(records, ("guest",), ()) == ()
 
 
 def test_a_read_only_deployment_copies_and_locks_the_target(tmp_path: Path) -> None:

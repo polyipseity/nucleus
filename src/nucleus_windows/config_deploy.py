@@ -3,7 +3,9 @@
 The three methods differ in how the target carries the source: a writable
 symlink (method 1, the default), a read-only copy (method 2, the fallback), or a
 merge into the app-owned file. Every deployment returns :class:`Deployment`
-carrying ``changed`` and ``message``, so callers log uniformly.
+carrying ``changed`` and ``message``, so callers log uniformly. The applied
+DSC file set is also assembled here from the host's files and each selected
+user's registry record.
 
 Symlinks need Developer Mode, enabled through
 ``Microsoft.Windows.Settings/DeveloperMode`` in
@@ -21,11 +23,13 @@ from typing import Literal, cast
 
 from nucleus.core import fs
 from nucleus.core.user_overlay import resolve_user_config_file
+from nucleus_windows.user_registry import UserRecord
 
 """Public API of this module."""
 __all__ = (
     "ConfigDeployError",
     "Deployment",
+    "config_files",
     "deploy_merge",
     "deploy_read_only",
     "deploy_user_writable_symlink",
@@ -51,6 +55,36 @@ class Deployment:
     """Whether the target was written."""
     message: str
     """The single line the caller logs."""
+
+
+def config_files(
+    records: Sequence[UserRecord],
+    users: Sequence[str],
+    requested: Sequence[str],
+) -> tuple[str, ...]:
+    """Return the DSC files to apply, with each selected user's files appended.
+
+    A per-user entry stays a plain file name under ``user/``: a separator or a
+    ``..`` would let a registry entry name a file outside the directory the host
+    owns, so it is refused rather than normalised.
+    """
+    effective = list(requested)
+    for record in records:
+        if record.name not in users:
+            continue
+        for name in record.dsc_config_files:
+            if not name.strip():
+                continue
+            if "\\" in name or "/" in name or ".." in name:
+                raise ConfigDeployError(
+                    f"user '{record.name}' dscConfigFiles entry '{name}' contains "
+                    "path separators or '..'; entries must be plain filenames "
+                    "relative to the user/ directory"
+                )
+            candidate = f"user/{name}"
+            if candidate not in effective:
+                effective.append(candidate)
+    return tuple(effective)
 
 
 def deploy_writable_symlink(
