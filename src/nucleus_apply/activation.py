@@ -123,6 +123,12 @@ _GCC16_NAME = "gcc-16"
 """The tool that removes the restrictive SSH group."""
 _DSEDITGROUP = "/usr/sbin/dseditgroup"
 
+"""The exit status dseditgroup returns when the target group is absent."""
+_DSEDITGROUP_ABSENT_STATUS = 64
+
+"""The exact stderr text dseditgroup prints when the target group is absent."""
+_DSEDITGROUP_ABSENT_DIAGNOSTIC = "Group not found."
+
 """The SSH access group whose absence lets every user connect."""
 _SSH_ACCESS_GROUP = "com.apple.access_ssh"
 
@@ -441,17 +447,26 @@ def configure_menu_bar(_paths: ActivationPaths) -> int:
 def configure_ssh_access(_paths: ActivationPaths) -> int:
     """Delete the SSH access group so sshd allows every user.
 
-    WHY no propagation of the child's stderr: only the success or
-    already-absent line reaches the log.
+    WHY the narrow absent check: only the verified absent-group result counts
+    as success; every other non-zero result forwards its stderr and propagates
+    its status so permission and node failures are not masked as absence.
     """
     completed = process.run(
         (_DSEDITGROUP, "-o", "delete", "-q", _SSH_ACCESS_GROUP), check=False
     )
     if completed.returncode == 0:
         sys.stdout.write(f"{_SSH_REMOVED}\n")
-    else:
+        return 0
+    if (
+        completed.returncode == _DSEDITGROUP_ABSENT_STATUS
+        and completed.stdout == ""
+        and completed.stderr.rstrip() == _DSEDITGROUP_ABSENT_DIAGNOSTIC
+    ):
         sys.stderr.write(f"{_SSH_ABSENT}\n")
-    return 0
+        return 0
+    if completed.stderr:
+        stream.forward_text(sys.stderr, completed.stderr)
+    return completed.returncode
 
 
 def configure_app_autostart(_paths: ActivationPaths) -> int:
