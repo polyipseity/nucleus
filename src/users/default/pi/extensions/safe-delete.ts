@@ -8,6 +8,7 @@
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { spawn } from "node:child_process";
+import { approvalEnabled } from "./harness-approval.ts";
 import { statusText } from "./shared/status-style.ts";
 
 // A cheap routing predicate: the command must mention a deletion word before the
@@ -40,6 +41,10 @@ export interface RunnerOptions {
 	readonly runnerArgs?: readonly string[];
 	readonly timeoutMs?: number;
 	readonly spawnFn?: SpawnFn;
+}
+
+export interface SafeDeleteOptions extends RunnerOptions {
+	readonly configPath?: string;
 }
 
 export interface Verdict {
@@ -244,7 +249,7 @@ function block(reason: string): { block: true; reason: string } {
 	return { block: true, reason };
 }
 
-export function createSafeDeleteExtension(options: RunnerOptions = {}): (pi: ExtensionAPI) => void {
+export function createSafeDeleteExtension(options: SafeDeleteOptions = {}): (pi: ExtensionAPI) => void {
 	return function (pi: ExtensionAPI): void {
 		pi.on("tool_call", async (event, ctx) => {
 			if (event.toolName !== "bash") {
@@ -273,6 +278,13 @@ export function createSafeDeleteExtension(options: RunnerOptions = {}): (pi: Ext
 				} finally {
 					setStatus(ui, undefined);
 				}
+			}
+
+			// WHY: harness-approval.enable gates every pi approval prompt, so a
+			// disabled gate leaves an ask verdict unprompted instead of adding a
+			// confirm the user explicitly turned off; deny still stands above.
+			if (!approvalEnabled(options.configPath)) {
+				return undefined;
 			}
 
 			setStatus(ui, statusText("safe-delete: confirmation required", "warning"));

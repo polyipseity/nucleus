@@ -92,9 +92,10 @@ const RISKY_PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
 
 /**
  * `harness-notify.enable` is the master kill switch and `harness-approval.enable`
- * (both true by default) gates this extension: with either false, this gate
- * must not add prompts pi would not otherwise show. The gate itself
- * (`harness-approval.sources`, `["prompt","hermes"]` by default) is read by the
+ * (both true by default) gates approval prompts in this extension and the
+ * safe-delete filter extension: with either false, neither adds prompts pi
+ * would not otherwise show. The gate itself (`harness-approval.sources`,
+ * `["prompt","hermes"]` by default) is read by the
  * `nucleus utils harness request-approval` command this extension calls, so
  * an empty list leaves pi's own confirm.
  */
@@ -105,9 +106,9 @@ function sectionEnabled(section: unknown): boolean {
   return true;
 }
 
-function approvalEnabled(): boolean {
+export function approvalEnabled(configPath: string = CONFIG_PATH): boolean {
   try {
-    const parsed = JSON.parse(readFileSync(CONFIG_PATH, "utf8")) as Record<
+    const parsed = JSON.parse(readFileSync(configPath, "utf8")) as Record<
       string,
       unknown
     >;
