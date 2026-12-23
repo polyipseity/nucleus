@@ -1,6 +1,6 @@
-// generate-automator-thumbnails.m — Render SF Symbol to 256×256 PNG via AppKit.
+// macos-generate-automator-thumbnails.m - Render SF Symbol to 256×256 PNG via AppKit.
 //
-// Usage: generate-automator-thumbnails <symbol-name> <output-path>
+// Usage: macos-generate-automator-thumbnails <symbol-name> <output-path>
 //
 // Compiles with: $CC -fobjc-arc -fmodules -framework AppKit -framework Foundation
 //

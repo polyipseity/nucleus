@@ -46,13 +46,13 @@ let
   # Quoted so a path with spaces never reaches the Nix path parser.
   workflowsDir = ./.;
 
-  thumbnailGenSrc = ../../scripts/generate-automator-thumbnails.m;
+  thumbnailGenSrc = ../../scripts/macos-generate-automator-thumbnails.m;
 
   # Compiled ObjC program that registers custom Finder icons via NSWorkspace.setIcon:.
   setWorkflowIcon = pkgs.runCommand "set-workflow-icon" { } ''
     ${pkgs.stdenv.cc}/bin/cc -fobjc-arc -fmodules -Wno-deprecated-declarations \
       -framework AppKit -framework Foundation \
-      -o "$out" "${../../scripts/set-workflow-icon.m}"
+      -o "$out" "${../../scripts/macos-set-workflow-icon.m}"
   '';
 
   # WHY: store-path names allow only [A-Za-z0-9+._?=-], and the "(N)" preset

@@ -21,7 +21,7 @@ Disk encryption (FileVault, BitLocker, LUKS) is an installer or manual decision;
 
 ## Bootstrap only, MacBook
 
-`/nix` needs an APFS synthetic mount: `ensure_macos_nix_mount` in `scripts/bootstrap.sh` appends `nix` to `/etc/synthetic.conf` when missing and exits until reboot. `nucleus apply` never touches that file.
+`/nix` needs an APFS synthetic mount: `ensure_macos_nix_mount` in `src/nucleus_bootstrap/posix.py` appends `nix` to `/etc/synthetic.conf` when missing and exits until reboot. `nucleus apply` never touches that file.
 
 ## First install, NixOS
 
