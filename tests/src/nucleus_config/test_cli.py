@@ -24,6 +24,7 @@ LIST_TEXT = (
     "applyHistoryLimit=256\n"
     "camilladsp.enable=true\n"
     "camilladsp.heartbeat=true\n"
+    "harness-approval.enable=true\n"
     'harness-approval.sources=["prompt","hermes"]\n'
     "harness-approval.timeout-seconds.hermes=300\n"
     "harness-approval.timeout-seconds.prompt=600\n"
@@ -38,6 +39,7 @@ LIST_TEXT = (
 LIST_JSON = (
     '{"applyHistoryLimit":256,"camilladsp.enable":true,'
     '"camilladsp.heartbeat":true,'
+    '"harness-approval.enable":true,'
     '"harness-approval.sources":["prompt","hermes"],'
     '"harness-approval.timeout-seconds.hermes":300,'
     '"harness-approval.timeout-seconds.prompt":600,'
@@ -148,6 +150,7 @@ def test_get_prints_a_section_as_indented_json(
     assert _invoke(["get", "harness-approval"]) == 0
     assert capsys.readouterr().out == (
         "{\n"
+        '  "enable": true,\n'
         '  "sources": [\n'
         '    "prompt",\n'
         '    "hermes"\n'
@@ -207,6 +210,20 @@ def test_set_stores_a_boolean_not_the_string(
     }
     assert capsys.readouterr().out == ""
     assert _invoke(["get", "harness-notify.enable"]) == 0
+    assert capsys.readouterr().out == "false\n"
+
+
+def test_set_stores_the_approval_enable_switch(
+    capsys: pytest.CaptureFixture[str], config_file: Path
+) -> None:
+    """The approval gate can be disabled independently of notifications."""
+    assert _invoke(["get", "harness-approval.enable"]) == 0
+    assert capsys.readouterr().out == "true\n"
+    assert _invoke(["set", "harness-approval.enable", "false"]) == 0
+    assert json.loads(config_file.read_text(encoding="utf-8")) == {
+        "harness-approval": {"enable": False}
+    }
+    assert _invoke(["get", "harness-approval.enable"]) == 0
     assert capsys.readouterr().out == "false\n"
 
 
