@@ -274,6 +274,24 @@ def test_the_entry_point_converges_the_managed_bin_directory(
     assert recorded == [(Path(f"{profile}\\.local\\bin"), tmp_path, False)]
 
 
+def test_the_entry_point_reports_an_undefined_profile(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A direct invocation with no profile variables is one error, not a traceback."""
+    for name in ("HOME", "USERPROFILE"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(
+        app_shim, "converge", lambda *a, **k: pytest.fail("converged without a profile")
+    )
+    status = service_entries.app_shim_main(
+        ("--repo-root", str(tmp_path), "--enabled", "true")
+    )
+    assert status == 1
+    err = capsys.readouterr().err
+    assert "system/services: error:" in err
+    assert "Traceback" not in err
+
+
 def test_the_entry_point_rejects_an_unknown_argument() -> None:
     """The shared parser refuses a token no apply passes."""
     assert service_entries.app_shim_main(("--repo-root", ".", "--bogus", "x")) == 2

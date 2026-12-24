@@ -818,6 +818,37 @@ def test_camilladsp_gui_main_reports_a_failing_callback(
     assert "gui task failed" in _f1_error(capsys)
 
 
+def test_camilladsp_heartbeat_uses_the_named_config_without_a_profile(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A named ``--config-file`` needs no profile variables at all."""
+    monkeypatch.delenv("USERPROFILE", raising=False)
+    monkeypatch.delenv("HOME", raising=False)
+    monkeypatch.setattr(service_entries.scheduled_tasks, "LiveTasks", object)
+    monkeypatch.setattr(service_entries.log_management, "repo_root", lambda: tmp_path)
+    monkeypatch.setattr(
+        service_entries,
+        "_log_root",
+        lambda _parsed, *, system=False: tmp_path / "logs",
+    )
+    captured: list[dict[str, object]] = []
+
+    def heartbeat(**kwargs: object) -> None:
+        """Record the heartbeat convergence arguments."""
+        captured.append(kwargs)
+
+    monkeypatch.setattr(
+        service_entries.user_services, "camilladsp_heartbeat_service", heartbeat
+    )
+    assert (
+        service_entries.camilladsp_heartbeat_main(
+            ["--enabled", "true", "--port", "1234", "--config-file", "/cfg.yml"]
+        )
+        == 0
+    )
+    assert captured[0]["config_file"] == Path("/cfg.yml")
+
+
 def test_camilladsp_heartbeat_main_reports_a_malformed_port(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
