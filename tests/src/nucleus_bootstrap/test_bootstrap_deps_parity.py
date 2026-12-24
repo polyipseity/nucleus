@@ -554,6 +554,51 @@ def test_flake_bootstrap_gnupg_satisfies_minimum(system: str) -> None:
     assert _version_at_least(value, minimum), value
 
 
+def _bootstrap_version_pins() -> dict[str, str]:
+    """Return tool -> minimum version from the POSIX and check env files."""
+    pins: dict[str, str] = {}
+    for path in (_POSIX_ENV, _CHECK_ENV):
+        for key, value in _values(path).items():
+            if key.endswith("_VERSION") and value != "latest":
+                pins[_key_tool(key)] = value
+    return pins
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Nix is unavailable on Windows")
+@pytest.mark.parametrize("system", ("x86_64-linux", "aarch64-darwin"))
+def test_flake_bootstrap_packages_satisfy_env_minimums(system: str) -> None:
+    """Every version-pinned bootstrap package meets its env-file minimum."""
+    pins = _bootstrap_version_pins()
+    tools = sorted(tool for tool in pins if tool not in {"treefmt", "uv"})
+    nix_tools = " ".join(json.dumps(tool) for tool in tools)
+    apply = (
+        "p: builtins.listToAttrs (map (t: { name = t; value = "
+        '(builtins.getAttr ("bootstrap-" + t) p).version; }) [' + nix_tools + "])"
+    )
+    ok, value = _nix_eval_json(f"packages.{system}", apply=apply)
+    if not ok:
+        pytest.fail(f"nix evaluates bootstrap versions for {system}: {value}")
+    assert isinstance(value, dict)
+    failures = [
+        f"{tool}: {value[tool]} < {pins[tool]}"
+        for tool in tools
+        if not _version_at_least(str(value[tool]), pins[tool])
+    ]
+    assert not failures, f"{system}: " + ", ".join(failures)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Nix is unavailable on Windows")
+@pytest.mark.parametrize("system", ("x86_64-linux", "aarch64-darwin"))
+def test_flake_treefmt_wrapper_uses_env_pinned_version(system: str) -> None:
+    """The treefmt wrapper has no version attribute, so check its wrapped binary."""
+    minimum = _bootstrap_version_pins()["treefmt"]
+    ok, value = _nix_eval_json(f"packages.{system}.bootstrap-treefmt.text")
+    if not ok:
+        pytest.fail(f"nix evaluates bootstrap-treefmt text for {system}: {value}")
+    assert isinstance(value, str)
+    assert f"treefmt-{minimum}" in value, value[:300]
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="Nix is unavailable on Windows")
 @pytest.mark.parametrize("system", ("x86_64-linux", "aarch64-darwin"))
 @pytest.mark.parametrize("tool", ("bun", "packer", "treefmt", "pwsh"))
