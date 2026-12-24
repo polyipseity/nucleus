@@ -34,6 +34,27 @@
     # carries 1.5.2.
     pi-coding-agent = nixpkgsNext.legacyPackages.${prev.stdenv.hostPlatform.system}.pi-coding-agent;
 
+    # TEMPORARY: pull bun from nixpkgs-next while the pinned nixpkgs is below
+    # the bootstrap check minimum.
+    # REMOVE WHEN: the pinned nixpkgs provides bun >= 1.4.4.
+    # WHY: the bootstrap check pin is 1.4.4 and the pinned nixpkgs provides 1.4.2.
+    bun = nixpkgsNext.legacyPackages.${prev.stdenv.hostPlatform.system}.bun;
+
+    # TEMPORARY: pull packer from nixpkgs-next while the pinned nixpkgs is below
+    # the bootstrap check minimum.
+    # REMOVE WHEN: the pinned nixpkgs provides packer >= 1.16.0.
+    # WHY: the bootstrap check pin is 1.16.0 and the pinned nixpkgs provides 1.15.4.
+    # WHY allowUnfree: packer is BSL-11, and the nixpkgs-next legacyPackages view
+    # carries no config policy, so the import must set allowUnfree for it.
+    packer =
+      let
+        nextPkgs = import nixpkgsNext {
+          system = prev.stdenv.hostPlatform.system;
+          config.allowUnfree = true;
+        };
+      in
+      nextPkgs.packer;
+
     # TEMPORARY: pull PowerShell from nixpkgs-next while the pinned nixpkgs is
     # below the bootstrap check minimum.
     # REMOVE WHEN: the pinned nixpkgs provides powershell >= 7.6.9.
