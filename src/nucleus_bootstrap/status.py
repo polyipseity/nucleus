@@ -431,33 +431,38 @@ def _probe_executable(dependency: Dependency, path: Path, run: Runner) -> ProbeR
 def probe(
     dependency: Dependency,
     *,
-    which: Which = shutil.which,
-    run: Runner = process.run,
+    which: Which | None = None,
+    run: Runner | None = None,
 ) -> ProbeResult:
-    """Resolve ``dependency`` and read its reported version without raising."""
-    path = _resolve(dependency, which)
+    """Resolve ``dependency`` and read its reported version without raising.
+
+    WHY the defaults resolve here: a default bound at import time captures the
+    real lookup and runner, so a caller that supplies its own (or a test that
+    replaces the module's) would be ignored.
+    """
+    path = _resolve(dependency, shutil.which if which is None else which)
     if path is None:
         return Missing(dependency)
-    return _probe_executable(dependency, path, run)
+    return _probe_executable(dependency, path, process.run if run is None else run)
 
 
 def probe_dependencies(
     dependencies: Sequence[Dependency],
     *,
-    which: Which = shutil.which,
-    run: Runner = process.run,
+    which: Which | None = None,
+    run: Runner | None = None,
 ) -> tuple[ProbeResult, ...]:
     """Probe every dependency in order, returning all results including failures."""
     return tuple(probe(dependency, which=which, run=run) for dependency in dependencies)
 
 
 def verify_installed(
-    dependency: Dependency, path: Path, *, run: Runner = process.run
+    dependency: Dependency, path: Path, *, run: Runner | None = None
 ) -> ProbeResult:
     """Verify the installed executable at ``path`` reports a version."""
     if not path.is_file():
         return Missing(dependency)
-    return _probe_executable(dependency, path, run)
+    return _probe_executable(dependency, path, process.run if run is None else run)
 
 
 def _say(message: str) -> None:

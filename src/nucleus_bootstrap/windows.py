@@ -117,7 +117,7 @@ def run(root: Path, options: Options, pinned: versions.Versions) -> int:
     if options.apply_arguments is not None:
         return handoff.run(root, options.apply_arguments)
     console.say(
-        "bootstrap: dependencies ready. Run 'uv run --locked scripts/apply.py' to configure this host."
+        "dependencies ready. Run 'uv run --locked scripts/apply.py' to configure this host."
     )
     return 0
 
