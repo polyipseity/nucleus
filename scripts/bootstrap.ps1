@@ -2,38 +2,239 @@
 # Hands nucleus bootstrap to Python. Kept because the machine this runs on has
 # no Nix and may have no packaged nucleus command yet.
 
-# WHY: bootstrap.sh refuses a bash below its floor before installing anything,
-# so this PowerShell entry point checks the shell floor the same way.
-. (Join-Path $PSScriptRoot '..\src\nucleus_utils\shell\pwsh-guard.ps1')
-Assert-NucleusPowerShell -Minimum '7.0'
-
 $ErrorActionPreference = "Stop"
 
 $root = Split-Path -Parent $PSScriptRoot
-$src = Join-Path $PSScriptRoot "..\src"
 
-. (Join-Path $PSScriptRoot '..\src\nucleus_utils\shell\python-handover.ps1')
-$python = Find-NucleusPythonInterpreter
-
-if (-not $python) {
-    # check-suppress:suppression_doc: probing for uv; an absent uv is expected and handled by the explicit error below
-    $uv = Get-Command uv -ErrorAction SilentlyContinue
-    if ($uv) {
-        & $uv.Source run --locked --project $root nucleus bootstrap @args
-        exit $LASTEXITCODE
-    }
-    Write-Error "bootstrap: error: nucleus bootstrap needs Python 3.14 or newer, and uv is not available either."
-    Write-Error "hint: install Python 3.14 or uv, then re-run this script."
-    exit 1
+function Write-BootstrapError {
+  param([string]$Message)
+  [Console]::Error.WriteLine("bootstrap: error: $Message")
 }
 
-$code = @'
-import sys
-sys.path.insert(0, sys.argv[1])
-from nucleus import Invocation
-from nucleus_bootstrap import main
-raise SystemExit(main(Invocation("bootstrap", tuple(sys.argv[2:]), frozenset(), {})))
-'@
+function Write-BootstrapInfo {
+  param([string]$Message)
+  Write-Output "bootstrap: $Message"
+}
 
-& $python -c $code $src @args
+function Test-VersionGe {
+  param(
+    [string]$Installed,
+    [string]$Required
+  )
+  $installedParts = $Installed.Split('.')
+  $requiredParts = $Required.Split('.')
+  $count = $installedParts.Length
+  if ($requiredParts.Length -gt $count) { $count = $requiredParts.Length }
+  for ($i = 0; $i -lt $count; $i++) {
+    $a = 0
+    $b = 0
+    if ($i -lt $installedParts.Length) {
+      # check-suppress:suppression_doc: TryParse returns a bool we do not need; the parsed value is in the ref
+      $null = [int]::TryParse($installedParts[$i], [ref]$a)
+    }
+    if ($i -lt $requiredParts.Length) {
+      # check-suppress:suppression_doc: TryParse returns a bool we do not need; the parsed value is in the ref
+      $null = [int]::TryParse($requiredParts[$i], [ref]$b)
+    }
+    if ($a -gt $b) { return $true }
+    if ($a -lt $b) { return $false }
+  }
+  return $true
+}
+
+function Test-VersionGt {
+  param(
+    [string]$Installed,
+    [string]$Required
+  )
+  $installedParts = $Installed.Split('.')
+  $requiredParts = $Required.Split('.')
+  $count = $installedParts.Length
+  if ($requiredParts.Length -gt $count) { $count = $requiredParts.Length }
+  for ($i = 0; $i -lt $count; $i++) {
+    $a = 0
+    $b = 0
+    if ($i -lt $installedParts.Length) {
+      # check-suppress:suppression_doc: TryParse returns a bool we do not need; the parsed value is in the ref
+      $null = [int]::TryParse($installedParts[$i], [ref]$a)
+    }
+    if ($i -lt $requiredParts.Length) {
+      # check-suppress:suppression_doc: TryParse returns a bool we do not need; the parsed value is in the ref
+      $null = [int]::TryParse($requiredParts[$i], [ref]$b)
+    }
+    if ($a -gt $b) { return $true }
+    if ($a -lt $b) { return $false }
+  }
+  return $false
+}
+
+$problems = @()
+
+$psVersion = $PSVersionTable.PSVersion
+if (($psVersion.Major -lt 5) -or (($psVersion.Major -eq 5) -and ($psVersion.Minor -lt 1))) {
+  $problems += "PowerShell 5.1 or newer is required, but this shell is $($psVersion.ToString())"
+}
+
+$winget = $null
+# check-suppress:suppression_doc: probing for winget; an absent winget is reported as a prerequisite problem
+$wingetCmd = Get-Command -Name winget -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+if (-not $wingetCmd) {
+  $problems += "winget is required but was not found on PATH"
+} else {
+  $winget = $wingetCmd.Source
+  $wingetVersionOk = $false
+  $prevWingetPref = $ErrorActionPreference
+  $ErrorActionPreference = "Continue"
+  try {
+    # check-suppress:suppression_doc: probing winget version output; only exit code matters
+    & $winget --version *> $null
+    if ($LASTEXITCODE -eq 0) { $wingetVersionOk = $true }
+  } catch {
+    $wingetVersionOk = $false
+  }
+  $ErrorActionPreference = $prevWingetPref
+  if (-not $wingetVersionOk) {
+    $problems += "winget was found at $winget but 'winget --version' failed"
+  }
+}
+
+$envFile = Join-Path $PSScriptRoot "bootstrap.windows.env"
+$uvVersion = ""
+if (-not (Test-Path -LiteralPath $envFile)) {
+  $problems += "missing bootstrap pin file: $envFile"
+} else {
+  foreach ($line in Get-Content -LiteralPath $envFile) {
+    if ($line.StartsWith("NUCLEUS_UV_VERSION=")) {
+      $uvVersion = $line.Substring("NUCLEUS_UV_VERSION=".Length)
+    }
+  }
+  if (-not $uvVersion) {
+    $problems += "NUCLEUS_UV_VERSION is missing in $envFile"
+  }
+}
+
+if ($problems.Count -gt 0) {
+  foreach ($problem in $problems) {
+    Write-BootstrapError $problem
+  }
+  Write-BootstrapError "bootstrap stopped after $($problems.Count) problems"
+  exit 1
+}
+
+$userHome = $env:USERPROFILE
+if (-not $userHome) { $userHome = $env:HOME }
+$uvBinDir = Join-Path $userHome ".local"
+$uvBinDir = Join-Path $uvBinDir "bin"
+
+function Get-UvCommand {
+  # check-suppress:suppression_doc: probing for uv; an absent uv triggers the pinned installer
+  $cmd = Get-Command -Name uv -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+  if ($cmd) { return $cmd.Source }
+  return $null
+}
+
+function Get-UvVersion {
+  param([string]$UvPath)
+  $prev = $ErrorActionPreference
+  $ErrorActionPreference = "Continue"
+  $output = ""
+  # check-suppress:suppression_doc: probing uv version; a broken uv is reported before install
+  try {
+    $output = (& $UvPath --version 2>&1 | Out-String).Trim()
+  } catch {
+    $output = $_.ToString()
+  }
+  $ErrorActionPreference = $prev
+  if (-not $output) {
+    return @{ Version = ""; Output = "uv --version produced no output" }
+  }
+  $firstLine = ($output -split "`n")[0].Trim()
+  $parts = $firstLine -split '\s+'
+  if ($parts.Length -ge 2 -and $parts[0] -eq "uv") {
+    return @{ Version = $parts[1].Trim(); Output = $firstLine }
+  }
+  return @{ Version = ""; Output = $firstLine }
+}
+
+$uv = Get-UvCommand
+$uvInstalled = ""
+if ($uv) {
+  $uvInfo = Get-UvVersion -UvPath $uv
+  $uvInstalled = $uvInfo.Version
+  if (-not $uvInstalled) {
+    Write-BootstrapError "uv was found at $uv but its version could not be read: $($uvInfo.Output)"
+    exit 1
+  }
+}
+
+$needsInstall = $false
+if (-not $uv) {
+  Write-BootstrapInfo "uv $uvVersion missing; installing"
+  $needsInstall = $true
+} elseif (-not (Test-VersionGe -Installed $uvInstalled -Required $uvVersion)) {
+  Write-BootstrapInfo "uv $uvInstalled at $uv; older than required $uvVersion, installing"
+  $needsInstall = $true
+}
+
+if ($needsInstall) {
+  [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+  $installerUrl = "https://astral.sh/uv/$uvVersion/install.ps1"
+  $installerPath = Join-Path ([System.IO.Path]::GetTempPath()) "nucleus-uv-install.ps1"
+  try {
+    Invoke-WebRequest -Uri $installerUrl -OutFile $installerPath -UseBasicParsing
+  } catch {
+    Write-BootstrapError "uv installer download failed for ${installerUrl}: $($_.ToString())"
+    exit 1
+  }
+  try {
+    $env:UV_INSTALL_DIR = $uvBinDir
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $installerPath
+    $installerExit = $LASTEXITCODE
+  } catch {
+    Write-BootstrapError "uv installer failed for ${installerUrl}: $($_.ToString())"
+    exit 1
+  }
+  if ($installerExit -ne 0) {
+    Write-BootstrapError "uv installer failed for $installerUrl"
+    exit 1
+  }
+  if (-not (($env:PATH -split ';') -contains $uvBinDir)) {
+    $env:PATH = "$uvBinDir;$env:PATH"
+  }
+
+  $uv = Get-UvCommand
+  if (-not $uv) {
+    $uvCandidate = Join-Path $uvBinDir "uv.exe"
+    if (Test-Path -LiteralPath $uvCandidate) {
+      $uv = $uvCandidate
+    }
+  }
+  if (-not $uv) {
+    Write-BootstrapError "uv was installed but was not found on PATH"
+    exit 1
+  }
+  $uvInfo = Get-UvVersion -UvPath $uv
+  $uvInstalled = $uvInfo.Version
+  if (-not $uvInstalled) {
+    Write-BootstrapError "uv was installed but its version could not be read: $($uvInfo.Output)"
+    exit 1
+  }
+  if (-not (Test-VersionGe -Installed $uvInstalled -Required $uvVersion)) {
+    Write-BootstrapError "uv $uvInstalled at $uv is older than required $uvVersion after install"
+    exit 1
+  }
+  $after = "uv $uvInstalled installed at $uv"
+  if (Test-VersionGt -Installed $uvInstalled -Required $uvVersion) {
+    $after = "$after; newer than required $uvVersion"
+  }
+  Write-BootstrapInfo $after
+} else {
+  $ready = "uv $uvInstalled ready at $uv"
+  if (Test-VersionGt -Installed $uvInstalled -Required $uvVersion) {
+    $ready = "$ready; newer than required $uvVersion"
+  }
+  Write-BootstrapInfo $ready
+}
+
+& $uv run --locked --project $root nucleus bootstrap @args
 exit $LASTEXITCODE

@@ -389,28 +389,27 @@ def test_installers_carry_no_section_marker(installer: Path) -> None:
 
 
 def test_bootstrap_sh_hands_its_argument_vector_to_nucleus_bootstrap() -> None:
-    """The POSIX wrapper imports the Python entry and forwards every argument."""
+    """The POSIX wrapper runs locked uv and forwards every argument."""
     text = _POSIX_INSTALLER.read_text(encoding="utf-8")
-    assert (
-        "from nucleus_bootstrap import main" in text
-        and 'nucleus bootstrap "$@"' in text
-    ), "missing the nucleus_bootstrap entry import or the forwarded vector"
+    assert "uv run --locked --project" in text
+    assert 'nucleus bootstrap "$@"' in text
+    assert "from nucleus_bootstrap import main" not in text
 
 
 def test_bootstrap_ps1_hands_its_argument_vector_to_nucleus_bootstrap() -> None:
-    """The Windows wrapper imports the Python entry and forwards every argument."""
+    """The Windows wrapper runs locked uv and forwards every argument."""
     text = _PS_INSTALLER.read_text(encoding="utf-8")
-    assert "from nucleus_bootstrap import main" in text and "@args" in text, (
-        "missing the nucleus_bootstrap entry import or @args"
-    )
+    assert "uv run --locked --project" in text
+    assert "nucleus bootstrap" in text
+    assert "@args" in text
+    assert "from nucleus_bootstrap import main" not in text
 
 
-def test_bootstrap_ps1_uses_the_shared_python_interpreter_finder() -> None:
-    """The Windows wrapper dot-sources the shared finder instead of its own probe."""
+def test_bootstrap_ps1_does_not_depend_on_python_handover() -> None:
+    """The Windows wrapper owns uv and does not depend on python-handover.ps1."""
     text = _PS_INSTALLER.read_text(encoding="utf-8")
-    assert "python-handover.ps1" in text
-    assert ". (Join-Path" in text
-    assert "Find-NucleusPythonInterpreter" in text
+    assert "python-handover.ps1" not in text
+    assert "Find-NucleusPythonInterpreter" not in text
     assert "python3.13" not in text
     assert "python3.12" not in text
 
@@ -552,6 +551,14 @@ def test_generated_completions_and_profile_match_the_cli_spec() -> None:
     assert completed.returncode == 0, output[:200]
 
 
+def _pinned_uv_version() -> str:
+    """Return the pinned uv version from the POSIX env file."""
+    for line in _POSIX_ENV.read_text(encoding="utf-8").splitlines():
+        if line.startswith("NUCLEUS_UV_VERSION="):
+            return line.partition("=")[2]
+    raise AssertionError("NUCLEUS_UV_VERSION missing")
+
+
 @pytest.mark.skipif(
     sys.platform == "win32", reason="bootstrap.sh is the POSIX installer"
 )
@@ -576,13 +583,31 @@ def test_bootstrap_sh_forwards_argument_vector_through_uv(
     bin_dir.mkdir()
     os.symlink(bash, bin_dir / "bash")
     os.symlink(dirname, bin_dir / "dirname")
+    uv_version = _pinned_uv_version()
     uv_stub = bin_dir / "uv"
     uv_stub.write_text(
         "#!/usr/bin/env bash\n"
+        "set -euo pipefail\n"
+        'if [ "${1:-}" = "--version" ]; then\n'
+        f"  printf '%s\\n' 'uv {uv_version} (fake)'\n"
+        "  exit 0\n"
+        "fi\n"
         'printf \'%s\\n\' "$*" >>"$NUCLEUS_TEST_BOOTSTRAP_TRACE"\n',
         encoding="utf-8",
     )
     uv_stub.chmod(0o755)
+    curl_stub = bin_dir / "curl"
+    curl_stub.write_text(
+        "#!/usr/bin/env bash\n"
+        "set -euo pipefail\n"
+        'if [ "${1:-}" = "--version" ]; then\n'
+        "  printf '%s\\n' 'curl 8.0.0 (fake)'\n"
+        "  exit 0\n"
+        "fi\n"
+        "exit 1\n",
+        encoding="utf-8",
+    )
+    curl_stub.chmod(0o755)
     trace = tmp_path / f"trace-{name}"
     empty_home = tmp_path / "empty-home"
     empty_home.mkdir()
@@ -593,7 +618,7 @@ def test_bootstrap_sh_forwards_argument_vector_through_uv(
             "HOME": str(empty_home),
             "NUCLEUS_REPO_ROOT": str(REPO_ROOT),
             "NUCLEUS_TEST_BOOTSTRAP_TRACE": str(trace),
-            "PATH": str(bin_dir),
+            "PATH": str(bin_dir) + os.pathsep + "/usr/bin:/bin",
         }
     )
     completed = capture(

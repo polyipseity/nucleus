@@ -1,0 +1,589 @@
+"""Bootstrap entry scripts: uv ownership, prerequisite checks, and handoff.
+
+The POSIX and Windows entry scripts own uv discovery, minimum-version checks,
+installation, and the locked handoff to Python. Python bootstrap owns dependency
+installation after that handoff.
+"""
+
+import os
+import stat
+import sys
+from pathlib import Path
+
+import pytest
+
+from tests.scripts_support import REPO_ROOT, capture, require_tool
+
+"""Public API of this test module (empty)."""
+__all__ = ()
+
+"""The POSIX bootstrap installer."""
+_POSIX_INSTALLER = REPO_ROOT / "scripts/bootstrap.sh"
+
+"""The Windows bootstrap installer."""
+_PS_INSTALLER = REPO_ROOT / "scripts/bootstrap.ps1"
+
+"""The POSIX bootstrap pin file."""
+_POSIX_ENV = REPO_ROOT / "scripts/bootstrap.posix.env"
+
+"""The Windows bootstrap pin file."""
+_WINDOWS_ENV = REPO_ROOT / "scripts/bootstrap.windows.env"
+
+
+def _uv_version(path: Path) -> str:
+    """Return the pinned uv version from one flat env file."""
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if line.startswith("NUCLEUS_UV_VERSION="):
+            return line.partition("=")[2]
+    raise AssertionError(f"NUCLEUS_UV_VERSION missing in {path}")
+
+
+_PINNED_UV = _uv_version(_POSIX_ENV)
+"""The minimum uv version both entry scripts must enforce."""
+
+
+def _write_executable(path: Path, content: str) -> Path:
+    """Write an executable file and return it."""
+    path.write_text(content, encoding="utf-8")
+    path.chmod(path.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+    return path
+
+
+def _fake_bash_dir(tmp_path: Path, name: str = "bin") -> Path:
+    """Return a bin dir containing bash and dirname symlinks for the POSIX script."""
+    bash = require_tool("bash")
+    dirname = require_tool("dirname")
+    bin_dir = tmp_path / name
+    bin_dir.mkdir(exist_ok=True)
+    os.symlink(bash, bin_dir / "bash")
+    os.symlink(dirname, bin_dir / "dirname")
+    return bin_dir
+
+
+def _fake_curl(
+    path: Path, *, version_ok: bool = True, installer_body: str = ""
+) -> Path:
+    """Write a fake curl shim.
+
+    With ``version_ok`` false, ``curl --version`` fails. Otherwise it records
+    installer URL invocations and prints ``installer_body`` for download calls.
+    """
+    body = f"""#!/usr/bin/env bash
+set -euo pipefail
+for arg in "$@"; do
+  if [ "$arg" = "--version" ]; then
+    if [ "{1 if version_ok else 0}" = "1" ]; then
+      printf '%s\\n' "curl 8.0.0 (fake)"
+      exit 0
+    fi
+    printf '%s\\n' "curl: broken" >&2
+    exit 2
+  fi
+done
+if [ -n "${{NUCLEUS_TEST_CURL_TRACE:-}}" ]; then
+  printf '%s\\n' "$*" >>"$NUCLEUS_TEST_CURL_TRACE"
+fi
+{installer_body}
+printf '%s\\n' "fake curl: unsupported invocation: $*" >&2
+exit 1
+"""
+    return _write_executable(path, body)
+
+
+def _fake_uv(
+    path: Path,
+    *,
+    version: str,
+    trace: Path | None = None,
+    version_exit: int = 0,
+    version_output: str | None = None,
+) -> Path:
+    """Write a fake uv shim that reports a version and records run invocations."""
+    trace_line = (
+        f'''for _arg in "$@"; do printf '%s\\n' "$_arg"; done >"{trace}"\n'''
+        if trace is not None
+        else ""
+    )
+    version_line = (
+        version_output if version_output is not None else f"uv {version} (fake)"
+    )
+    body = f"""#!/usr/bin/env bash
+set -euo pipefail
+if [ "${{1:-}}" = "--version" ]; then
+  if [ "{version_exit}" != "0" ]; then
+    printf '%s\\n' "{version_line}" >&2
+    exit {version_exit}
+  fi
+  printf '%s\\n' "{version_line}"
+  exit 0
+fi
+{trace_line}exit 0
+"""
+    return _write_executable(path, body)
+
+
+def _fake_uv_installer_script(version: str, *, too_old: bool = False) -> str:
+    """Return a fake uv installer body that installs a uv shim into $HOME/.local/bin."""
+    installed_version = "0.0.1" if too_old else version
+    return f"""mkdir -p "${{HOME}}/.local/bin"
+cat > "${{HOME}}/.local/bin/uv" <<'UV'
+#!/usr/bin/env bash
+set -euo pipefail
+if [ "${{1:-}}" = "--version" ]; then
+  printf '%s\\n' "uv {installed_version} (installed-fake)"
+  exit 0
+fi
+if [ -n "${{NUCLEUS_TEST_BOOTSTRAP_TRACE:-}}" ]; then
+  for _arg in "$@"; do printf '%s\\n' "$_arg"; done >"$NUCLEUS_TEST_BOOTSTRAP_TRACE"
+fi
+exit 0
+UV
+chmod +x "${{HOME}}/.local/bin/uv"
+exit 0
+"""
+
+
+def _posix_env(
+    *,
+    home: Path,
+    path_value: str,
+    trace: Path | None = None,
+    curl_trace: Path | None = None,
+) -> dict[str, str]:
+    """Return the environment for a POSIX bootstrap entry test."""
+    env = dict(os.environ)
+    env.pop("NUCLEUS_BOOTSTRAP_CHECK_DEPS", None)
+    env.update(
+        {
+            "HOME": str(home),
+            "PATH": path_value,
+            "NUCLEUS_REPO_ROOT": str(REPO_ROOT),
+        }
+    )
+    if trace is not None:
+        env["NUCLEUS_TEST_BOOTSTRAP_TRACE"] = str(trace)
+    if curl_trace is not None:
+        env["NUCLEUS_TEST_CURL_TRACE"] = str(curl_trace)
+    return env
+
+
+def _path_with_system(bin_dir: Path) -> str:
+    """Return a PATH that prefers fake shims but keeps standard POSIX tools."""
+    return str(bin_dir) + os.pathsep + "/usr/bin:/bin"
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="bootstrap.sh is the POSIX installer"
+)
+def test_bootstrap_sh_reports_missing_curl_and_missing_env_file(tmp_path: Path) -> None:
+    """Missing curl is reported with other discoverable prereq problems."""
+    bash = require_tool("bash")
+    bin_dir = _fake_bash_dir(tmp_path)
+    home = tmp_path / "home"
+    home.mkdir()
+    # Use a repo copy with a missing env file by pointing SCRIPT_DIR through a wrapper.
+    wrapper = tmp_path / "bootstrap.sh"
+    wrapper.write_text(
+        f'#!/usr/bin/env bash\nexec "{bash}" "{_POSIX_INSTALLER}" "$@"\n',
+        encoding="utf-8",
+    )
+    wrapper.chmod(0o755)
+    # The real script reads $SCRIPT_DIR/bootstrap.posix.env. To force a missing
+    # env file, run from a temp copy location that has no sibling env file.
+    broken = tmp_path / "scripts"
+    broken.mkdir()
+    broken_bootstrap = broken / "bootstrap.sh"
+    broken_bootstrap.write_text(
+        _POSIX_INSTALLER.read_text(encoding="utf-8"), encoding="utf-8"
+    )
+    broken_bootstrap.chmod(0o755)
+    # Also copy the bash guard reference target layout? The script sources
+    # "$SCRIPT_DIR/../src/nucleus_utils/shell/bash-guard.sh". We need that path.
+    guard_src = REPO_ROOT / "src/nucleus_utils/shell/bash-guard.sh"
+    guard_dir = tmp_path / "src/nucleus_utils/shell"
+    guard_dir.mkdir(parents=True)
+    (guard_dir / "bash-guard.sh").write_text(
+        guard_src.read_text(encoding="utf-8"), encoding="utf-8"
+    )
+
+    completed = capture(
+        (bash, str(broken_bootstrap)),
+        cwd=REPO_ROOT,
+        env=_posix_env(home=home, path_value=str(bin_dir)),
+    )
+    output = completed.stdout + completed.stderr
+    assert completed.returncode != 0, output
+    assert (
+        "bootstrap: error: curl is required but was not found on PATH"
+        in completed.stderr
+    )
+    assert "bootstrap: error: missing bootstrap pin file:" in completed.stderr
+    assert "bootstrap: error: bootstrap stopped after 2 problems" in completed.stderr
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="bootstrap.sh is the POSIX installer"
+)
+def test_bootstrap_sh_reports_broken_curl(tmp_path: Path) -> None:
+    """A curl version/behavior failure is reported as a prerequisite problem."""
+    bash = require_tool("bash")
+    bin_dir = _fake_bash_dir(tmp_path)
+    _fake_curl(bin_dir / "curl", version_ok=False)
+    home = tmp_path / "home"
+    home.mkdir()
+
+    completed = capture(
+        (bash, str(_POSIX_INSTALLER)),
+        cwd=REPO_ROOT,
+        env=_posix_env(home=home, path_value=_path_with_system(bin_dir)),
+    )
+    output = completed.stdout + completed.stderr
+    assert completed.returncode != 0, output
+    assert "bootstrap: error: curl was found at" in completed.stderr
+    assert "'curl --version' failed" in completed.stderr
+    assert "bootstrap: error: bootstrap stopped after 1 problems" in completed.stderr
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="bootstrap.sh is the POSIX installer"
+)
+def test_bootstrap_sh_installs_uv_when_missing_then_runs_handoff(
+    tmp_path: Path,
+) -> None:
+    """No uv on PATH still launches through pinned uv when curl exists."""
+    bash = require_tool("bash")
+    bin_dir = _fake_bash_dir(tmp_path)
+    trace = tmp_path / "trace"
+    curl_trace = tmp_path / "curl-trace"
+    installer = _fake_uv_installer_script(_PINNED_UV)
+    _fake_curl(
+        bin_dir / "curl",
+        version_ok=True,
+        installer_body=f"""
+if printf '%s' "$*" | grep -q 'astral.sh/uv/{_PINNED_UV}/install.sh'; then
+{installer}
+fi
+""",
+    )
+    home = tmp_path / "home"
+    home.mkdir()
+
+    completed = capture(
+        (bash, str(_POSIX_INSTALLER), "--with-check-deps"),
+        cwd=REPO_ROOT,
+        env=_posix_env(
+            home=home,
+            path_value=_path_with_system(bin_dir),
+            trace=trace,
+            curl_trace=curl_trace,
+        ),
+    )
+    output = completed.stdout + completed.stderr
+    assert completed.returncode == 0, f"rc={completed.returncode} output=[{output}]"
+    assert f"bootstrap: uv {_PINNED_UV} missing; installing" in completed.stdout
+    assert (
+        f"bootstrap: uv {_PINNED_UV} installed at {home}/.local/bin/uv"
+        in completed.stdout
+    )
+    trace_lines = trace.read_text(encoding="utf-8").splitlines()
+    assert trace_lines[:3] == ["run", "--locked", "--project"]
+    assert Path(trace_lines[3]).resolve() == REPO_ROOT.resolve()
+    assert trace_lines[4:] == ["nucleus", "bootstrap", "--with-check-deps"]
+    curl_lines = curl_trace.read_text(encoding="utf-8").splitlines()
+    assert any(
+        f"astral.sh/uv/{_PINNED_UV}/install.sh" in line for line in curl_lines
+    ), curl_lines
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="bootstrap.sh is the POSIX installer"
+)
+def test_bootstrap_sh_reuses_uv_at_pin(tmp_path: Path) -> None:
+    """An existing uv at the minimum pin is reused with one ready line."""
+    bash = require_tool("bash")
+    bin_dir = _fake_bash_dir(tmp_path)
+    _fake_curl(bin_dir / "curl")
+    trace = tmp_path / "trace"
+    _fake_uv(bin_dir / "uv", version=_PINNED_UV, trace=trace)
+    home = tmp_path / "home"
+    home.mkdir()
+
+    completed = capture(
+        (bash, str(_POSIX_INSTALLER), "--help"),
+        cwd=REPO_ROOT,
+        env=_posix_env(home=home, path_value=_path_with_system(bin_dir), trace=trace),
+    )
+    output = completed.stdout + completed.stderr
+    assert completed.returncode == 0, f"rc={completed.returncode} output=[{output}]"
+    assert f"bootstrap: uv {_PINNED_UV} ready at {bin_dir}/uv" in completed.stdout
+    assert "newer than required" not in completed.stdout
+    assert "missing; installing" not in completed.stdout
+    trace_lines = trace.read_text(encoding="utf-8").splitlines()
+    assert trace_lines[-3:] == ["nucleus", "bootstrap", "--help"]
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="bootstrap.sh is the POSIX installer"
+)
+def test_bootstrap_sh_reuses_newer_uv_with_annotation(tmp_path: Path) -> None:
+    """A strictly newer uv is reused and annotated on the same ready line."""
+    bash = require_tool("bash")
+    bin_dir = _fake_bash_dir(tmp_path)
+    _fake_curl(bin_dir / "curl")
+    trace = tmp_path / "trace"
+    _fake_uv(bin_dir / "uv", version="99.0.0", trace=trace)
+    home = tmp_path / "home"
+    home.mkdir()
+
+    completed = capture(
+        (bash, str(_POSIX_INSTALLER), "--help"),
+        cwd=REPO_ROOT,
+        env=_posix_env(home=home, path_value=_path_with_system(bin_dir), trace=trace),
+    )
+    output = completed.stdout + completed.stderr
+    assert completed.returncode == 0, f"rc={completed.returncode} output=[{output}]"
+    expected = (
+        f"bootstrap: uv 99.0.0 ready at {bin_dir}/uv; newer than required {_PINNED_UV}"
+    )
+    assert expected in completed.stdout
+    assert completed.stdout.count("bootstrap: uv") == 1
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="bootstrap.sh is the POSIX installer"
+)
+def test_bootstrap_sh_reinstalls_older_uv(tmp_path: Path) -> None:
+    """An older uv is reported, reinstalled at the pin, and reported again."""
+    bash = require_tool("bash")
+    bin_dir = _fake_bash_dir(tmp_path)
+    curl_trace = tmp_path / "curl-trace"
+    installer = _fake_uv_installer_script(_PINNED_UV)
+    _fake_curl(
+        bin_dir / "curl",
+        version_ok=True,
+        installer_body=f"""
+if printf '%s' "$*" | grep -q 'astral.sh/uv/{_PINNED_UV}/install.sh'; then
+{installer}
+fi
+""",
+    )
+    trace = tmp_path / "trace"
+    _fake_uv(bin_dir / "uv", version="0.0.1", trace=trace)
+    home = tmp_path / "home"
+    home.mkdir()
+
+    completed = capture(
+        (bash, str(_POSIX_INSTALLER)),
+        cwd=REPO_ROOT,
+        env=_posix_env(
+            home=home,
+            path_value=_path_with_system(bin_dir),
+            trace=trace,
+            curl_trace=curl_trace,
+        ),
+    )
+    output = completed.stdout + completed.stderr
+    assert completed.returncode == 0, f"rc={completed.returncode} output=[{output}]"
+    before = f"bootstrap: uv 0.0.1 at {bin_dir}/uv; older than required {_PINNED_UV}, installing"
+    after = f"bootstrap: uv {_PINNED_UV} installed at {home}/.local/bin/uv"
+    assert before in completed.stdout
+    assert after in completed.stdout
+    assert completed.stdout.index(before) < completed.stdout.index(after)
+    trace_lines = trace.read_text(encoding="utf-8").splitlines()
+    assert trace_lines[:2] == ["run", "--locked"]
+    assert Path(trace_lines[3]).resolve() == REPO_ROOT.resolve()
+    assert "bootstrap" in trace_lines
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="bootstrap.sh is the POSIX installer"
+)
+def test_bootstrap_sh_fails_when_installer_fails(tmp_path: Path) -> None:
+    """An installer failure exits non-zero with a clear error."""
+    bash = require_tool("bash")
+    bin_dir = _fake_bash_dir(tmp_path)
+    _fake_curl(
+        bin_dir / "curl",
+        version_ok=True,
+        installer_body="printf '%s\\n' 'installer boom' >&2\nexit 42\n",
+    )
+    home = tmp_path / "home"
+    home.mkdir()
+
+    completed = capture(
+        (bash, str(_POSIX_INSTALLER)),
+        cwd=REPO_ROOT,
+        env=_posix_env(home=home, path_value=_path_with_system(bin_dir)),
+    )
+    output = completed.stdout + completed.stderr
+    assert completed.returncode != 0, output
+    assert "bootstrap: uv" in completed.stdout
+    assert "bootstrap: error:" in completed.stderr
+    assert "installer" in completed.stderr.lower()
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="bootstrap.sh is the POSIX installer"
+)
+def test_bootstrap_sh_fails_when_post_install_version_too_old(tmp_path: Path) -> None:
+    """A post-install uv that is still below the pin is a hard error."""
+    bash = require_tool("bash")
+    bin_dir = _fake_bash_dir(tmp_path)
+    installer = _fake_uv_installer_script(_PINNED_UV, too_old=True)
+    _fake_curl(
+        bin_dir / "curl",
+        version_ok=True,
+        installer_body=f"""
+if printf '%s' "$*" | grep -q 'astral.sh/uv/{_PINNED_UV}/install.sh'; then
+{installer}
+fi
+""",
+    )
+    home = tmp_path / "home"
+    home.mkdir()
+
+    completed = capture(
+        (bash, str(_POSIX_INSTALLER)),
+        cwd=REPO_ROOT,
+        env=_posix_env(home=home, path_value=_path_with_system(bin_dir)),
+    )
+    output = completed.stdout + completed.stderr
+    assert completed.returncode != 0, output
+    assert "bootstrap: error:" in completed.stderr
+    assert (
+        "0.0.1" in completed.stderr
+        or "too old" in completed.stderr.lower()
+        or "older" in completed.stderr.lower()
+    )
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="bootstrap.sh is the POSIX installer"
+)
+def test_bootstrap_sh_forwards_help_and_space_args(tmp_path: Path) -> None:
+    """Help and apply arguments with spaces are forwarded unchanged."""
+    bash = require_tool("bash")
+    bin_dir = _fake_bash_dir(tmp_path)
+    _fake_curl(bin_dir / "curl")
+    trace = tmp_path / "trace"
+    _fake_uv(bin_dir / "uv", version=_PINNED_UV, trace=trace)
+    home = tmp_path / "home"
+    home.mkdir()
+
+    completed = capture(
+        (bash, str(_POSIX_INSTALLER), "apply", "--target-user", "my user", "--flag"),
+        cwd=REPO_ROOT,
+        env=_posix_env(home=home, path_value=_path_with_system(bin_dir), trace=trace),
+    )
+    output = completed.stdout + completed.stderr
+    assert completed.returncode == 0, f"rc={completed.returncode} output=[{output}]"
+    trace_lines = trace.read_text(encoding="utf-8").splitlines()
+    assert trace_lines[:3] == ["run", "--locked", "--project"]
+    assert Path(trace_lines[3]).resolve() == REPO_ROOT.resolve()
+    assert trace_lines[4:] == [
+        "nucleus",
+        "bootstrap",
+        "apply",
+        "--target-user",
+        "my user",
+        "--flag",
+    ]
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="bootstrap.sh is the POSIX installer"
+)
+def test_bootstrap_sh_guards_bash_before_path_changes() -> None:
+    """The bash 3.2 guard runs before the script changes PATH."""
+    text = _POSIX_INSTALLER.read_text(encoding="utf-8")
+    guard = text.index("bash_guard_require 3 2 bootstrap")
+    path_change = text.find("export PATH=")
+    if path_change < 0:
+        path_change = text.index('PATH="$HOME/.local/bin')
+    assert guard < path_change
+
+
+def test_bootstrap_ps1_has_no_ps7_guard_or_handover() -> None:
+    """The Windows entry uses no PS7 guard and no Python handover."""
+    text = _PS_INSTALLER.read_text(encoding="utf-8")
+    assert "#Requires -Version 7.0" not in text
+    assert "Assert-NucleusPowerShell" not in text
+    assert "python-handover.ps1" not in text
+    assert "Find-NucleusPythonInterpreter" not in text
+    assert "python3.13" not in text
+    assert "python3.12" not in text
+
+
+def test_bootstrap_ps1_uses_ps5_compatible_syntax() -> None:
+    """The Windows entry avoids PS7-only operators and classes."""
+    text = _PS_INSTALLER.read_text(encoding="utf-8")
+    for token in ("??", "?."):
+        assert token not in text, token
+    # No PowerShell class declarations (PS7-only in this codebase's policy).
+    assert not any(
+        line.lstrip().lower().startswith("class ")
+        for line in text.splitlines()
+        if not line.lstrip().startswith("#")
+    )
+    # Must enable TLS 1.2 for PS5 downloads.
+    assert "Tls12" in text
+    # Uses Get-Command / command discovery compatible with Windows PowerShell.
+    assert "Get-Command" in text
+
+
+def test_bootstrap_ps1_reads_windows_uv_pin_and_uses_locked_uv_run() -> None:
+    """The Windows entry reads the Windows pin and runs through locked uv."""
+    text = _PS_INSTALLER.read_text(encoding="utf-8")
+    assert "bootstrap.windows.env" in text
+    assert "NUCLEUS_UV_VERSION" in text
+    assert "uv run --locked --project" in text
+    assert "nucleus bootstrap" in text
+    assert "@args" in text
+
+
+def test_bootstrap_ps1_mentions_user_bin_install_location() -> None:
+    """The Windows entry installs uv into the user bin location."""
+    text = _PS_INSTALLER.read_text(encoding="utf-8")
+    assert ".local" in text and "bin" in text
+    assert "USERPROFILE" in text
+
+
+def test_bootstrap_ps1_checks_powershell_and_winget_prereqs() -> None:
+    """The Windows entry validates PowerShell 5.1 and WinGet prerequisites."""
+    text = _PS_INSTALLER.read_text(encoding="utf-8")
+    assert "5.1" in text
+    assert "winget" in text.lower()
+    # Collect-then-report pattern: problem counter / collection and final summary.
+    assert "problems" in text.lower()
+
+
+def test_bootstrap_ps1_reports_missing_prereqs_before_summary(tmp_path: Path) -> None:
+    """Missing Windows prerequisites are collected and reported with a summary."""
+    pwsh = require_tool("pwsh")
+    broken = tmp_path / "scripts"
+    broken.mkdir()
+    broken_bootstrap = broken / "bootstrap.ps1"
+    broken_bootstrap.write_text(
+        _PS_INSTALLER.read_text(encoding="utf-8"), encoding="utf-8"
+    )
+
+    env = dict(os.environ)
+    # No winget on PATH and no env file next to the copied script.
+    env["PATH"] = str(tmp_path / "empty-bin")
+    (tmp_path / "empty-bin").mkdir()
+    env["USERPROFILE"] = str(tmp_path / "home")
+    (tmp_path / "home").mkdir()
+
+    completed = capture(
+        (pwsh, "-NoProfile", "-File", str(broken_bootstrap)),
+        cwd=REPO_ROOT,
+        env=env,
+    )
+    output = completed.stdout + completed.stderr
+    assert completed.returncode != 0, output
+    assert (
+        "bootstrap: error: winget is required but was not found on PATH"
+        in completed.stderr
+    )
+    assert "bootstrap: error: missing bootstrap pin file:" in completed.stderr
+    assert "bootstrap: error: bootstrap stopped after 2 problems" in completed.stderr
