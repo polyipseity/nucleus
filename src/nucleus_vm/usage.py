@@ -48,9 +48,9 @@ TEXT = """usage: nucleus vm setup|sync|build-system|list|status|start|stop|upgra
   --dry-run                     Print planned actions without executing (default: off).
   --accept-gsi-license          Accept the GSI license for Android GSI downloads.
   --no-accept-gsi-license       Do not accept the GSI license (default).
-  --windows-iso PATH            Path to the Windows 11 ISO.
-  --windows-iso-source S        ISO auto-resolution: auto|url|mido (default: auto).
-  --windows-iso-retries N       Retry attempts for network downloads (default: 0).
+  --windows-iso PATH            Use this existing Windows 11 ISO; beats cache and auto-resolution.
+  --windows-iso-source S        ISO source: auto|url|mido (default: auto; null isoUrl uses Mido/Fido).
+  --windows-iso-retries N       Extra download attempts after the first (default: 0).
   --headful|--no-headful        Run guest builds with visible GUI (--headful) or
                                 headless (--no-headful, default).
   --accelerator A               QEMU accelerator override (hvf|kvm|tcg).
@@ -64,7 +64,7 @@ TEXT = """usage: nucleus vm setup|sync|build-system|list|status|start|stop|upgra
                                 are skipped with a pointer to 'nucleus vm reset <vm>').
   --allow-shrink                Allow shrinking during resize (default: off).
   --vm-dir-override PATH        Override the default ~/virtual machines path.
-  --mido-patch-file PATH        Override runtime Mido patch file path.
+  --mido-patch-file PATH        Override the Mido patch applied to the temporary script copy.
   --mido-script PATH            Override the Mido script path.
   --json                        Machine-readable JSON output (list, status).
   --repo-root PATH              Override the repository root path.

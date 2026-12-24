@@ -19,16 +19,17 @@ def _completed(status: int = 0) -> process.Completed:
     return process.Completed(argv=(), returncode=status, stdout="", stderr="")
 
 
-def test_root_refusal_reports_the_unprefixed_line(
+def test_root_refusal_reports_the_apply_error_line(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Running as root writes an unprefixed error line and ends with status 1."""
+    """Running as root writes the standard apply error line and ends with status 1."""
     monkeypatch.setattr(preflight.env, "is_root", lambda: True)
     with pytest.raises(ApplyError) as raised:
         preflight.ensure_not_root()
     assert raised.value.code == 1
+    assert raised.value.reported is True
     assert capsys.readouterr().err == (
-        "error: this script must not be run as root. Run as a regular user "
+        "apply: error: this command must not be run as root. Run as a regular user "
         "(sudo is used internally when needed).\n"
     )
 

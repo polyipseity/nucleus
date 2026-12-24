@@ -37,7 +37,7 @@ Categories 1 and 2 are machine-parsed and each registry row names its consumer. 
 
 Cat 3 covers dividers and DSC headers. Cat 4 covers `# ref: <target> -- <just>`, `# WHY: <reason>`, and `# TODO: <text>`. In DSC YAML, `# Source:`, `# See:`, and `# Cross-reference:` are wrong; use `# ref:`. `# WHY:` explains a non-obvious decision, never a suppression, tool marker, reference, or TODO. `# ref:` cites policy, a dependency, or a source of truth.
 
-A new tool-enforced marker needs its check id and machine consumer registered before first use. Registered ids: `suppression_doc` (step 11), `SuppressMessageAttribute` (step 11), `packer_validate` (`scripts/check.*`), `embedded-content` (step 13), `config-method` (step 12).
+A new tool-enforced marker needs its check id and machine consumer registered before first use. Registered ids: `suppression_doc` (step 11), `SuppressMessageAttribute` (step 11), `packer_validate` (`src/nucleus_check/checks/code_formatting.py`), `embedded-content` (step 13), `config-method` (step 12).
 
 ## Enforcement
 

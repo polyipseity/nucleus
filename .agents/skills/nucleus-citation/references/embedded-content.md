@@ -11,7 +11,7 @@ File content (config templates, profiles, start scripts, wrappers, Caddyfiles, R
 | Platform | Content location | Read mechanism | Token |
 | --- | --- | --- | --- |
 | POSIX, Nix eval | `src/nucleus/**`, `src/nucleus_utils/`, `src/nucleus_*/configs/` | `builtins.readFile` | `__TOKEN__` via `builtins.replaceStrings` |
-| Python runtime | `src/nucleus/**`, `src/nucleus_utils/`, `src/nucleus_vm/templates/` | `Path.read_text` or `nucleus_vm.files.render` | `__TOKEN__` via `str.replace` or `render` |
+| Python runtime | `src/nucleus/**`, `src/nucleus_utils/`, `src/nucleus_vm/templates/`, `src/nucleus_vm/Android/payloads/` | `Path.read_text` or `nucleus_vm.files.render` | `__TOKEN__` via `str.replace` or `render` |
 | VM templates | `src/nucleus_vm/templates/` | `nucleus_vm.files.render` over the file's text | `__TOKEN__` |
 | App configs | `src/nucleus_*/configs/` | `src/nucleus_windows/config_deploy.py`, Nix `home.file` | none |
 

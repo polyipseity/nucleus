@@ -5,8 +5,8 @@
 # ///
 """Cross-platform Python wrapper for prek hooks.
 
-Runs the ``check`` command from ``src/nucleus_check`` through a ``python -c``
-dispatch, and the test suite through the same dispatch for ``nucleus_test`` on
+Runs the ``check`` command from ``src/nucleus_check`` through the shared checkout
+child driver, and the test suite through the same driver for ``nucleus_test`` on
 Windows, where no Nix is available, and through ``nix run ./src#nucleus -- test``
 everywhere else, where the store carries the tools.
 """
@@ -18,48 +18,48 @@ import subprocess
 import sys
 from collections.abc import Callable
 from pathlib import Path
+from types import ModuleType
 from typing import cast
 
 """Public API of this module (empty)."""
 __all__ = ()
 
-"""The ``python -c`` program that runs ``check`` from the checkout's ``src``."""
-_CHECK_DISPATCH = (
-    "import sys; sys.path.insert(0, sys.argv[1]); "
-    "from nucleus import Invocation; from nucleus_check import main; "
-    "raise SystemExit(main(Invocation('check', tuple(sys.argv[2:]), frozenset(), {})))"
-)
+"""The core package directory beside the scripts directory."""
+_CORE = Path(__file__).resolve().parent.parent / "src" / "nucleus" / "core"
 
-"""The ``python -c`` program that runs ``test`` from the checkout's ``src``."""
-_TEST_DISPATCH = (
-    "import sys; sys.path.insert(0, sys.argv[1]); "
-    "from nucleus import Invocation; from nucleus_test import main; "
-    "raise SystemExit(main(Invocation('test', tuple(sys.argv[2:]), frozenset(), {})))"
-)
+
+def _load_module(name: str, filename: str) -> ModuleType:
+    """Load one core module from ``_CORE`` without importing the nucleus package."""
+    path = _CORE / filename
+    spec = importlib.util.spec_from_file_location(name, path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"cannot load the shared module from {path}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 def _load_nix_config() -> Callable[[str | None], str]:
     """Return the shared ``nix_config`` loaded from its module file."""
     # WHY by path: the hook runs under `uv run` with no dependencies, so importing
     # the `nucleus` package would pull the command tree's dependencies it cannot see.
-    path = (
-        Path(__file__).resolve().parent.parent
-        / "src"
-        / "nucleus"
-        / "core"
-        / "nixconf.py"
-    )
-    spec = importlib.util.spec_from_file_location("nucleus_core_nixconf", path)
-    if spec is None or spec.loader is None:
-        raise ImportError(f"cannot load the shared Nix config from {path}")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    module = _load_module("nucleus_core_nixconf", "nixconf.py")
     # WHY the cast: a module loaded by path carries no static attribute types.
     return cast("Callable[[str | None], str]", vars(module)["nix_config"])
 
 
+def _load_command_driver() -> Callable[[], str]:
+    """Return the shared checkout driver loaded from its module file."""
+    module = _load_module("nucleus_core_command", "command.py")
+    # WHY the cast: a module loaded by path carries no static attribute types.
+    return cast("Callable[[], str]", vars(module)["command_driver"])
+
+
 """The shared Nix configuration merger, loaded from the core file so no import is needed."""
 nix_config = _load_nix_config()
+
+"""The shared checkout driver program, loaded from the core file so no import is needed."""
+command_driver = _load_command_driver()
 
 
 def get_repo_root() -> Path:
@@ -77,8 +77,8 @@ def get_repo_root() -> Path:
 def run_check(files: list[str], repo_root: Path, scoped: bool = False) -> int:
     """Run the check hook.
 
-    The hook calls ``nucleus_check`` from the checkout's ``src`` through a
-    ``python -c`` dispatch. The runtime tools the steps start
+    The hook calls ``nucleus_check`` from the checkout's ``src`` through the
+    shared checkout driver. The runtime tools the steps start
     (treefmt, pwsh, packer, nix) come from PATH via bootstrap-deps, core/default.nix
     sharedPackages, and the dev shell.
 
@@ -96,16 +96,18 @@ def run_check(files: list[str], repo_root: Path, scoped: bool = False) -> int:
     """
     # Intentionally NOT passing --no-fail-fast: check accumulates by default
     # (no-fail-fast). Runs on every commit — should report all issues.
+    arguments: list[str] = []
+    if scoped:
+        arguments.append("--scoped")
+    arguments.extend(files)
     cmd = [
         sys.executable,
         "-c",
-        _CHECK_DISPATCH,
+        command_driver(),
         str(repo_root / "src"),
+        "check",
+        *arguments,
     ]
-    if scoped:
-        cmd.append("--scoped")
-    if files:
-        cmd.extend(files)
     result = subprocess.run(cmd, cwd=repo_root, shell=False, check=False)
     if result.returncode != 0:
         print(
@@ -120,7 +122,7 @@ def run_test(files: list[str], repo_root: Path) -> int:
     """Run the test suite.
 
     On POSIX, delegates to ``nix run ./src#nucleus -- test``.  On Windows, runs
-    ``nucleus_test`` through a ``python -c`` dispatch, so the hook needs nothing
+    ``nucleus_test`` through the shared checkout driver, so the hook needs nothing
     beyond the interpreter it already runs under: a clean checkout can push
     before any dependency is installed.
 
@@ -153,8 +155,9 @@ def run_test(files: list[str], repo_root: Path) -> int:
     cmd = [
         sys.executable,
         "-c",
-        _TEST_DISPATCH,
+        command_driver(),
         str(repo_root / "src"),
+        "test",
     ]
     result = subprocess.run(cmd, cwd=repo_root, shell=False, check=False)
     if result.returncode != 0:

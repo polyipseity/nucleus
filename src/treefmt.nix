@@ -37,7 +37,7 @@
     # against hard-wrap reflow; rumdl formats and lints with the rules in
     # src/users/default/rumdl/rumdl.toml.
     # WHY formatter, not a check step: bare treefmt in check step 01 writes changes in
-    # place, and `treefmt --fail-on-change` (check.sh sh) only detects them. Do not
+    # place, and `treefmt --fail-on-change` (`nucleus check sh`) only detects them. Do not
     # replace this with a hand-rolled `rumdl check` step in check step 01: treefmt
     # already owns the formatter contract, and a bespoke step would duplicate it.
     mdformat.enable = false;

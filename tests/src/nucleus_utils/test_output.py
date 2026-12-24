@@ -65,13 +65,13 @@ def test_an_unlabelled_call_uses_the_script_label(
     capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A script names itself once, so its call sites stay unchanged."""
-    monkeypatch.setenv("NUCLEUS_OUTPUT_LABEL", "install-prek-hooks")
+    monkeypatch.setenv("NUCLEUS_OUTPUT_LABEL", "prek")
 
     assert output.run(("warn", "prek binary not found")) == 0
 
     captured = capsys.readouterr()
     assert captured.out == ""
-    assert captured.err == "install-prek-hooks: warning: prek binary not found\n"
+    assert captured.err == "prek: warning: prek binary not found\n"
 
 
 def test_a_call_with_no_label_is_refused_defaulting_to_nothing(

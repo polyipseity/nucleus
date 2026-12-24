@@ -29,6 +29,7 @@ from nucleus.core.platform_ import current_host
 from nucleus.core.pssa import POWERSHELL_PATHSPECS
 from nucleus.core.tree import split_lines
 from nucleus_check import instruction_byte_cap, report
+from nucleus_check.checks.policy_paths import RELEASE_AGES
 from nucleus_check.policy import (
     Finding,
     RuleReport,
@@ -311,8 +312,11 @@ def _instruction_byte_cap(
 
 # --- embedded content enforcement ---------------------------------------------
 
-"""The directory whose shell scripts owe no oversized heredoc."""
-_EMBEDDED_DIR = "src/nucleus_utils/shell"
+"""The directories whose shell scripts owe no oversized heredoc."""
+_EMBEDDED_DIRS = (
+    "src/nucleus_utils/shell",
+    "src/nucleus_vm/Android/payloads",
+)
 
 """The heredoc content-line cap."""
 _HEREDOC_LIMIT = 30
@@ -366,19 +370,24 @@ def _embedded_content(context: StepContext, tree: Tree, paths: tuple[str, ...]) 
 def _shell_scripts(
     context: StepContext, tree: Tree, paths: tuple[str, ...]
 ) -> tuple[str, ...]:
-    """Return the shell scripts under ``src/nucleus_utils/shell`` the heredoc scan reads.
+    """Return the shell scripts under the embedded-content directories.
 
-    A scoped run keeps the caller's paths under ``src/nucleus_utils/shell``; a whole-tree
-    run walks that directory and applies the gitignore filter.
+    A scoped run keeps the caller's paths under those directories; a whole-tree run
+    walks each directory and applies the gitignore filter.
     """
     if context.has_args:
         return tuple(
             path
             for path in paths
-            if path.startswith(f"{_EMBEDDED_DIR}/") and path.endswith(".sh")
+            if path.startswith(tuple(f"{directory}/" for directory in _EMBEDDED_DIRS))
+            and path.endswith(".sh")
         )
-    walked = tree.gitignored(
-        tree.files((_EMBEDDED_DIR,), names=("*.sh",), exclude=("*/vendor/*",))
+    walked = tuple(
+        path
+        for directory in _EMBEDDED_DIRS
+        for path in tree.gitignored(
+            tree.files((directory,), names=("*.sh",), exclude=("*/vendor/*",))
+        )
     )
     # WHY: a whole-tree walk resolves from the checkout root, so its operands
     #   are absolute paths. The scoped list keeps the caller's relative paths.
@@ -703,11 +712,8 @@ def _user_root() -> Path:
 
 # --- release age uniformity ---------------------------------------------------
 
-# check-suppress:config-method: read at runtime by the check that compares the
-# declared ages against the package managers' own settings; nothing is deployed
-# to a host path, so there is no symlink, merge or writable-copy decision here.
 """The declarative release ages both package managers are checked against."""
-_RELEASE_AGES = "src/nucleus_check/release-ages.json"
+_RELEASE_AGES = RELEASE_AGES
 
 """The bun configurations that enforce ``minimumReleaseAge``."""
 _BUN_FILES = (

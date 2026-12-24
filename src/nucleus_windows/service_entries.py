@@ -9,6 +9,7 @@ import os
 import shutil
 import sys
 import time
+import zipfile
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
@@ -53,6 +54,7 @@ from nucleus_windows import (
     pwsh_module_removal,
     qtpass,
     safe_delete_shims,
+    scheduled_tasks,
     setup_bun,
     setup_camilla,
     setup_cargo_binstall,
@@ -149,9 +151,6 @@ _CAMILLADSP_STATE = "statefile.yml"
 """The user log directory the heartbeat streams are written under."""
 _HEARTBEAT_LOG = "camilladsp-heartbeat"
 
-"""Where Windows keeps machine-wide program data."""
-_PROGRAM_DATA = Path("C:/ProgramData")
-
 """The Windows system directory, where the posture binaries live."""
 _SYSTEM_ROOT = Path("C:/Windows")
 
@@ -162,12 +161,17 @@ _HOST = "Windows"
 _PRIMARY_USER = "primaryUser"
 
 
+def _program_data() -> Path:
+    """Return the machine-wide program data directory from ``PROGRAMDATA``."""
+    return managed_paths.host_path(managed_paths.program_data(os.environ))
+
+
 def redis_main(argv: Sequence[str]) -> int:
     """Converge the Redis service from ``--repo-root`` and ``--enabled``."""
     repo_root, enabled = _common(argv, "redis")
     if repo_root is None:
         return 2
-    system_services.sync_redis_service(repo_root, _PROGRAM_DATA, enabled=enabled)
+    system_services.sync_redis_service(repo_root, _program_data(), enabled=enabled)
     return 0
 
 
@@ -176,7 +180,7 @@ def postgres_main(argv: Sequence[str]) -> int:
     repo_root, enabled = _common(argv, "postgres")
     if repo_root is None:
         return 2
-    system_services.sync_postgres_service(repo_root, _PROGRAM_DATA, enabled=enabled)
+    system_services.sync_postgres_service(repo_root, _program_data(), enabled=enabled)
     return 0
 
 
@@ -204,7 +208,7 @@ def litellm_main(argv: Sequence[str]) -> int:
         return 1
     system_services.sync_litellm_service(
         repo_root,
-        _PROGRAM_DATA,
+        _program_data(),
         enabled=_flag(parsed["--enabled"]),
         secrets_dir=Path(parsed["--secrets-dir"]),
         secrets_file=repo_root / "src" / "nucleus" / "environment" / "env-secrets.json",
@@ -288,21 +292,39 @@ def _flag(value: str) -> bool:
     return value.strip().lower() in {"1", "true", "yes"}
 
 
+def _integer(raw: str, *, command: str, flag: str) -> int | None:
+    """Return ``raw`` as an integer, reporting one usage error otherwise."""
+    try:
+        return int(raw)
+    except ValueError:
+        _error(f"{command}: {flag} must be an integer: {raw!r}")
+        return None
+
+
 def _parse(
     argv: Sequence[str],
     names: tuple[str, ...],
     *,
     optional: tuple[str, ...] = (),
+    switches: tuple[str, ...] = (),
 ) -> dict[str, str] | None:
-    """Return ``name -> value`` for ``--name value`` pairs, or ``None`` on misuse."""
+    """Return ``name -> value`` for ``--name value`` pairs, or ``None`` on misuse.
+
+    Flags in ``switches`` are bare: they record an empty string and never
+    consume the token that follows them.
+    """
     found: dict[str, str] = {}
     index = 0
     while index < len(argv):
         token = argv[index]
+        if token in switches:
+            found[token] = ""
+            index += 1
+            continue
         if token not in names and token not in optional:
             _error(f"unknown argument: {token}")
             return None
-        if index + 1 >= len(argv):
+        if index + 1 >= len(argv) or argv[index + 1] in switches:
             _error(f"{token} requires a value")
             return None
         found[token] = argv[index + 1]
@@ -339,7 +361,7 @@ def caddy_main(argv: Sequence[str]) -> int:
     repo_root, enabled = _common(argv, "caddy")
     if repo_root is None:
         return 2
-    caddy_service.sync_caddy_service(repo_root, _PROGRAM_DATA, enabled=enabled)
+    caddy_service.sync_caddy_service(repo_root, _program_data(), enabled=enabled)
     return 0
 
 
@@ -357,7 +379,7 @@ def openssh_main(argv: Sequence[str]) -> int:
     parsed = _parse(argv, ("--enabled",))
     if parsed is None:
         return 2
-    system_posture.openssh_server(_PROGRAM_DATA, enabled=_flag(parsed["--enabled"]))
+    system_posture.openssh_server(_program_data(), enabled=_flag(parsed["--enabled"]))
     return 0
 
 
@@ -393,12 +415,22 @@ def ssh_host_key_main(argv: Sequence[str]) -> int:
     parsed = _parse(argv, ("--key-path", "--timeout-seconds"))
     if parsed is None:
         return 2
-    raw = parsed["--timeout-seconds"]
-    system_keys.initialize_ssh_host_key(
-        Path(parsed["--key-path"]),
-        timeout_seconds=int(raw),
-        present=None,
+    timeout = _integer(
+        parsed["--timeout-seconds"],
+        command="ssh-host-key",
+        flag="--timeout-seconds",
     )
+    if timeout is None:
+        return 2
+    try:
+        system_keys.initialize_ssh_host_key(
+            Path(parsed["--key-path"]),
+            timeout_seconds=timeout,
+            present=None,
+        )
+    except (OSError, TypeError, ValueError) as error:
+        _error(str(error))
+        return 1
     return 0
 
 
@@ -436,7 +468,11 @@ def replica_task_main(argv: Sequence[str]) -> int:
     repo_root, enabled = _common(argv, "replica-task")
     if repo_root is None:
         return 2
-    system_misc.replica_sync_scheduled_task(repo_root, enabled=enabled)
+    try:
+        system_misc.replica_sync_scheduled_task(repo_root, enabled=enabled)
+    except scheduled_tasks.ScheduledTaskError as error:
+        _error(str(error))
+        return 1
     return 0
 
 
@@ -447,14 +483,28 @@ def steamcmd_main(argv: Sequence[str]) -> int:
     )
     if parsed is None:
         return 2
-    users = tuple(_steam_user(raw) for raw in _repeated(argv, "--user"))
-    steamcmd.provision_steamcmd(
-        users,
-        Path(parsed["--repo-root"]),
-        enabled=_flag(parsed["--enabled"]),
-        host_key=parsed["--host-key"],
-        download=Path(parsed["--download"]),
-    )
+    try:
+        users = tuple(_steam_user(raw) for raw in _repeated(argv, "--user"))
+    except ValueError as error:
+        _error(f"steamcmd: {error}")
+        return 2
+    try:
+        steamcmd.provision_steamcmd(
+            users,
+            Path(parsed["--repo-root"]),
+            enabled=_flag(parsed["--enabled"]),
+            host_key=parsed["--host-key"],
+            download=Path(parsed["--download"]),
+        )
+    except (
+        user_overlay.ConfigResolveError,
+        zipfile.BadZipFile,
+        OSError,
+        TypeError,
+        ValueError,
+    ) as error:
+        _error(str(error))
+        return 1
     return 0
 
 
@@ -637,7 +687,7 @@ def _user_records(repo_root: Path) -> tuple[Mapping[str, JSON], ...]:
 
 def post_apply_main(argv: Sequence[str]) -> int:
     """Run the best-effort post-apply steps, reporting the ones that failed."""
-    parsed = _parse(argv, ("--repo-root",), optional=tuple(_POST_APPLY_FLAGS))
+    parsed = _parse(argv, ("--repo-root",), switches=_POST_APPLY_FLAGS)
     if parsed is None:
         return 2
     repo_root = Path(parsed["--repo-root"])
@@ -841,43 +891,36 @@ def artifacts_main(argv: Sequence[str]) -> int:
     if not repo_root.is_dir():
         _error(f"artifacts: RepoRoot does not exist: {repo_root}")
         return 2
-    lockfile = artifacts.read_lockfile(repo_root)
     wanted = parsed.get("--section")
-    if wanted is not None:
-        if wanted not in {artifact.section for artifact in artifacts.SECTIONS}:
-            _error(f"artifacts: unknown section: {wanted}")
-            return 2
-        lockfile = {wanted: lockfile[wanted]} if wanted in lockfile else {}
-    user_root = _user_root(os.environ)
-    enabled = _flag(parsed.get("--enabled", "true"))
-    if enabled and wanted in {None, "qmd"}:
-        # WHY: qmd resolves QMD_CONFIG_DIR and INDEX_PATH before its first run,
-        # so the roots must exist even when every model is already in place.
-        for name in ("config", "state"):
-            (user_root / name / "qmd").mkdir(parents=True, exist_ok=True)
-    artifacts.converge(user_root, lockfile, enabled=enabled, fetch=artifacts.download)
+    if wanted is not None and wanted not in {
+        artifact.section for artifact in artifacts.SECTIONS
+    }:
+        _error(f"artifacts: unknown section: {wanted}")
+        return 2
+    try:
+        lockfile = artifacts.read_lockfile(repo_root)
+        if wanted is not None:
+            lockfile = {wanted: lockfile[wanted]} if wanted in lockfile else {}
+        user_root = managed_paths.host_path(managed_paths.user_root(os.environ))
+        enabled = _flag(parsed.get("--enabled", "true"))
+        if enabled and wanted in {None, "qmd"}:
+            # WHY: qmd resolves QMD_CONFIG_DIR and INDEX_PATH before its first
+            # run, so the roots must exist even when every model is in place.
+            for name in ("config", "state"):
+                (user_root / name / "qmd").mkdir(parents=True, exist_ok=True)
+        artifacts.converge(
+            user_root, lockfile, enabled=enabled, fetch=artifacts.download
+        )
+    except (
+        artifacts.ArtifactError,
+        managed_paths.ManagedPathError,
+        OSError,
+        TypeError,
+        ValueError,
+    ) as error:
+        _error(str(error))
+        return 1
     return 0
-
-
-def _profile(environ: Mapping[str, str]) -> Path:
-    """Return the profile the ``.local`` shim directory hangs below.
-
-    Raises:
-        KeyError: When neither variable names the profile, so the shims never land
-            in an invented directory.
-    """
-    home = environ.get("USERPROFILE") or environ.get("HOME")
-    if not bool(home):
-        raise KeyError("neither USERPROFILE nor HOME is set, so the profile is unknown")
-    return Path(home)
-
-
-def _user_root(environ: Mapping[str, str]) -> Path:
-    """Return the nucleus USER root the artifacts are deployed under."""
-    local_app_data = environ.get("LOCALAPPDATA")
-    if not bool(local_app_data):
-        raise KeyError("LOCALAPPDATA is unset, so the nucleus USER root is unknown")
-    return Path(local_app_data) / "nucleus"
 
 
 """The entry points this module exposes, keyed by the name an apply passes."""
@@ -890,16 +933,29 @@ def camilladsp_service_main(argv: Sequence[str]) -> int:
     )
     if parsed is None:
         return 2
+    port = _integer(parsed["--port"], command="camilladsp-service", flag="--port")
+    if port is None:
+        return 2
     home = Path(parsed["--home"])
-    user_services.camilladsp_service(
-        enabled=_flag(parsed["--enabled"]),
-        tasks=_live_tasks(),
-        home=home,
-        port=int(parsed["--port"]),
-        log_file=Path(parsed["--log-root"]) / _CAMILLADSP_LOG,
-        state_file=Path(parsed["--state-dir"]) / _CAMILLADSP_STATE,
-        repo_root=log_management.repo_root(),
-    )
+    try:
+        user_services.camilladsp_service(
+            enabled=_flag(parsed["--enabled"]),
+            tasks=scheduled_tasks.LiveTasks(),
+            home=home,
+            port=port,
+            log_file=Path(parsed["--log-root"]) / _CAMILLADSP_LOG,
+            state_file=Path(parsed["--state-dir"]) / _CAMILLADSP_STATE,
+            repo_root=log_management.repo_root(),
+        )
+    except (
+        log_management.LogManagementError,
+        scheduled_tasks.ScheduledTaskError,
+        OSError,
+        TypeError,
+        ValueError,
+    ) as error:
+        _error(str(error))
+        return 1
     return 0
 
 
@@ -908,11 +964,20 @@ def camilladsp_gui_main(argv: Sequence[str]) -> int:
     parsed = _parse(argv, ("--enabled", "--home"))
     if parsed is None:
         return 2
-    user_services.camilladsp_gui_service(
-        enabled=_flag(parsed["--enabled"]),
-        tasks=_live_tasks(),
-        home=Path(parsed["--home"]),
-    )
+    try:
+        user_services.camilladsp_gui_service(
+            enabled=_flag(parsed["--enabled"]),
+            tasks=scheduled_tasks.LiveTasks(),
+            home=Path(parsed["--home"]),
+        )
+    except (
+        scheduled_tasks.ScheduledTaskError,
+        OSError,
+        TypeError,
+        ValueError,
+    ) as error:
+        _error(str(error))
+        return 1
     return 0
 
 
@@ -932,131 +997,79 @@ def camilladsp_heartbeat_main(argv: Sequence[str]) -> int:
     )
     if parsed is None:
         return 2
-    home = Path(os.environ.get("USERPROFILE", ""))
-    config = parsed.get("--config-file") or str(
-        home / ".config" / "camilladsp" / "configs" / "config.yml"
-    )
-    logs = _log_root(parsed) / _HEARTBEAT_LOG
-    user_services.camilladsp_heartbeat_service(
-        enabled=_flag(parsed["--enabled"]),
-        tasks=_live_tasks(),
-        repo_root=log_management.repo_root(),
-        port=int(parsed["--port"]),
-        config_file=Path(config),
-        stdout_log=logs / "stdout.log",
-        stderr_log=logs / "stderr.log",
-    )
+    port = _integer(parsed["--port"], command="camilladsp-heartbeat", flag="--port")
+    if port is None:
+        return 2
+    try:
+        home = managed_paths.host_path(managed_paths.profile_dir(os.environ))
+        config = parsed.get("--config-file") or str(
+            home / ".config" / "camilladsp" / "configs" / "config.yml"
+        )
+        logs = _log_root(parsed) / _HEARTBEAT_LOG
+        user_services.camilladsp_heartbeat_service(
+            enabled=_flag(parsed["--enabled"]),
+            tasks=scheduled_tasks.LiveTasks(),
+            repo_root=log_management.repo_root(),
+            port=port,
+            config_file=Path(config),
+            stdout_log=logs / "stdout.log",
+            stderr_log=logs / "stderr.log",
+        )
+    except (
+        log_management.LogManagementError,
+        managed_paths.ManagedPathError,
+        scheduled_tasks.ScheduledTaskError,
+        OSError,
+        TypeError,
+        ValueError,
+    ) as error:
+        _error(str(error))
+        return 1
     return 0
 
 
 def discord_music_rpc_main(argv: Sequence[str]) -> int:
     """Link the app config file and converge its scheduled task."""
-    parsed = _parse(argv, ("--enabled",))
+    parsed = _parse(argv, ("--enabled", "--user"))
     if parsed is None:
         return 2
-    user_services.discord_music_rpc(
-        enabled=_flag(parsed["--enabled"]),
-        tasks=_live_tasks(),
-        deploy=lambda: _discord_config_link(),
-        on_path=_on_path,
-    )
+    try:
+        user_services.discord_music_rpc(
+            enabled=_flag(parsed["--enabled"]),
+            tasks=scheduled_tasks.LiveTasks(),
+            deploy=lambda: _discord_config_link(parsed["--user"]),
+            on_path=_on_path,
+        )
+    except (
+        config_deploy.ConfigDeployError,
+        log_management.LogManagementError,
+        managed_paths.ManagedPathError,
+        scheduled_tasks.ScheduledTaskError,
+        user_overlay.ConfigResolveError,
+        OSError,
+        TypeError,
+        ValueError,
+    ) as error:
+        _error(str(error))
+        return 1
     return 0
 
 
-def _live_tasks() -> user_services.Tasks:
-    """Return the scheduling operations, driving the Windows cmdlets by name."""
-    return _LiveTasks()
-
-
-class _LiveTasks:
-    """Drive the Windows scheduling cmdlets for :class:`user_services.Tasks`."""
-
-    def existing(self, name: str) -> user_services.TaskState | None:
-        """Return the live task's state, or ``None`` when it is not registered."""
-        return _task_state(name)
-
-    def unregister(self, name: str) -> None:
-        """Remove the registered task ``name``."""
-        _task_shell(f"Unregister-ScheduledTask -TaskName '{name}' -Confirm:$false")
-
-    def register(self, name: str, execute: str, argument: str) -> None:
-        """Register ``name`` to run ``execute`` with ``argument`` at logon."""
-        _task_register(name, execute, argument)
-
-    def restart(self, name: str) -> None:
-        """Start the newly registered task ``name``."""
-        _task_shell(f"Start-ScheduledTask -TaskName '{name}'")
-
-
-def _task_state(name: str) -> user_services.TaskState | None:
-    """Return the live task's state, or ``None`` when it is not registered."""
-    completed = process.run(
-        (
-            process.executable("powershell"),
-            "-NoProfile",
-            "-Command",
-            f"if (Get-ScheduledTask -TaskName '{name}' -ErrorAction SilentlyContinue) {{ 'present' }}",
-        ),
-        check=False,
-    )
-    if completed.returncode != 0 or "present" not in completed.stdout:
-        return None
-    running = process.run(
-        (
-            process.executable("powershell"),
-            "-NoProfile",
-            "-Command",
-            f"(Get-ScheduledTask -TaskName '{name}' -ErrorAction SilentlyContinue).State",
-        ),
-        check=False,
-    )
-    return user_services.TaskState(running="Running" in running.stdout)
-
-
-def _task_register(name: str, execute: str, argument: str) -> None:
-    """Register one logon task under ``name`` running ``execute``."""
-    escaped = argument.replace("'", "''")
-    _task_shell(
-        f"Register-ScheduledTask -TaskName '{name}' -Action (New-ScheduledTaskAction "
-        f"-Execute '{execute}' -Argument '{escaped}') "
-        f"-Trigger (New-ScheduledTaskTrigger -AtLogOn) "
-        f"-Settings (New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries "
-        f"-DontStopIfGoingOnBatteries -StartWhenAvailable) -Force"
-    )
-
-
-def _task_shell(script: str) -> None:
-    """Run one scheduled-task statement, failing when it exits non-zero.
-
-    Raises:
-        RuntimeError: When the statement exits non-zero.
-    """
-    completed = process.run(
-        (process.executable("powershell"), "-NoProfile", "-Command", script),
-        check=False,
-    )
-    if completed.returncode != 0:
-        raise RuntimeError(
-            f"task scheduler exited {completed.returncode}: {completed.stderr}"
-        )
-
-
-def _discord_config_link() -> None:
+def _discord_config_link(user: str) -> None:
     """Link the app's upstream-named config file to the repository source."""
-    config_dir = Path(os.environ.get("LOCALAPPDATA", "")) / "discord-music-rpc"
+    # WHY: the app's config directory sits beside the nucleus USER root below
+    # %LOCALAPPDATA%, so resolving the root keeps a missing variable an error.
+    local = managed_paths.host_path(managed_paths.user_root(os.environ)).parent
+    config_dir = local / "discord-music-rpc"
     config_dir.mkdir(parents=True, exist_ok=True)
-    source = user_overlay.resolve_user_config_file(
-        "default", "discord-music-rpc", "config.yml", log_management.repo_root()
-    )
     config_deploy.deploy_user_writable_symlink(
         "discord-music-rpc",
-        "default",
+        user,
         "discord-music-rpc",
         "config.yml",
         log_management.repo_root(),
         config_dir / "config.yaml",
     )
-    del source
 
 
 def links_main(argv: Sequence[str]) -> int:
@@ -1294,13 +1307,14 @@ def safe_delete_main(argv: Sequence[str]) -> int:
     try:
         safe_delete_shims.converge(
             Path(parsed["--repo-root"]),
-            _user_root(os.environ),
-            _profile(os.environ),
+            managed_paths.host_path(managed_paths.user_root(os.environ)),
+            managed_paths.host_path(managed_paths.profile_dir(os.environ)),
             enabled=_flag(parsed["--enabled"]),
         )
     except (
         managed_paths.ManagedPathError,
         safe_delete_shims.SafeDeleteError,
+        OSError,
     ) as error:
         _error(str(error))
         return 1
@@ -1346,7 +1360,11 @@ def harness_models_main(argv: Sequence[str]) -> int:
         harness_models.converge(
             Path(parsed["--repo-root"]),
             parsed["--host"],
-            Path(home) if bool(home) else _profile(os.environ),
+            (
+                Path(home)
+                if bool(home)
+                else managed_paths.host_path(managed_paths.profile_dir(os.environ))
+            ),
             enabled=_flag(parsed["--enabled"]),
             master_key_file=Path(master) if bool(master) else None,
         )
@@ -1422,8 +1440,9 @@ def cloud_drives_main(argv: Sequence[str]) -> int:
     if parsed is None:
         return 2
     repo_root = Path(parsed["--repo-root"])
-    logs = _user_root(os.environ) / "logs"
     try:
+        user_root = managed_paths.host_path(managed_paths.user_root(os.environ))
+        logs = user_root / "logs"
         for record in _user_records(repo_root):
             declared = record.get("cloudDrives")
             if not isinstance(declared, Mapping):
@@ -1434,7 +1453,7 @@ def cloud_drives_main(argv: Sequence[str]) -> int:
                 repo_root,
                 Path(_rclone_dir()),
                 logs=logs,
-                cloud_drive_dir=_user_root(os.environ) / "cloud-drive",
+                cloud_drive_dir=user_root / "cloud-drive",
             )
     except (
         cloud_drive_catalog.CloudDriveError,
@@ -1634,30 +1653,12 @@ def wallpapers_main(argv: Sequence[str]) -> int:
         _error("wallpapers: --output-dir and --user are required")
         return 2
 
-    def decrypt(blob: Path) -> bytes:
-        """Decrypt one wallpaper blob with the identity chain the apply resolved."""
-        document = decrypted(
-            blob,
-            repo_root=repo_root,
-            gpg_exe=Path(parsed["--gpg-exe"]),
-            host_key_path=Path(parsed["--host-key-path"]),
-            sops_exe=Path(parsed["--sops-exe"]),
-            primary_ssh_key_path=(
-                Path(parsed["--primary-ssh-key-path"])
-                if parsed["--primary-ssh-key-path"]
-                else None
-            ),
-        )
-        rendered = document.get("data")
-        if not isinstance(rendered, str):
-            raise TypeError(f"decrypted {blob} carries no data")
-        return rendered.encode("latin-1")
-
+    chain = _chain(parsed, repo_root)
     try:
         deployed = wallpapers.sync_inventory(
             repo_root=repo_root,
             users=(user,),
-            decrypt=decrypt,
+            decrypt=lambda blob: wallpapers.plaintext(blob, decrypt=chain),
         )
         wallpapers.remove_stale(Path(output), repo_root=repo_root, user=user)
         if deployed is not None:

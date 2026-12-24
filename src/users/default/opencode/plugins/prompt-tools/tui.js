@@ -15,10 +15,10 @@
  * - empty state prints one line and does nothing else.
  */
 
-import { spawn } from "node:child_process";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
+import { spawnCommand } from "./process.js";
 
 export const EMPTY_SESSION_MESSAGE = "Nothing to repeat yet \u2014 this session has no user message.";
 export const NOTHING_TO_COPY_QUEUED_MESSAGE = "Nothing to copy yet \u2014 no queued prompt.";
@@ -352,12 +352,7 @@ export async function readQueuedPrompt(context, deps = {}) {
   if (typeof deps.readQueuedPrompt === "function") return deps.readQueuedPrompt(context);
   const all = await readAllQueuedPrompts(context, deps);
   const newest = newestQueuedChoice(all);
-  if (newest) return { source: "queued", text: newest.text };
-  // Back-compat: honor custom file reader returning text only.
-  const root = nucleusUserRoot(deps.platform ?? process.platform, deps.env ?? process.env, deps.homeDir ?? homedir);
-  const queuedText = (deps.readQueuedPromptFile ?? readQueuedPromptFile)(opencodeQueuedCommandsDir(root));
-  if (queuedText === null) return null;
-  return { source: "queued", text: queuedText };
+  return newest ? { source: "queued", text: newest.text } : null;
 }
 
 function pickOptionValue(choice, index) {
@@ -376,70 +371,13 @@ function parsePickOptionValue(value) {
   }
 }
 
-export async function pickPromptChoice(first, second, third) {
-  const isUi = third !== undefined && typeof first !== "function";
-  // New signature: (choices, filter, ui)
-  if (isUi && (Array.isArray(first) || first === null)) {
-    const choices = Array.isArray(first) ? first : [];
-    const filter = typeof second === "string" ? second : "";
-    const ui = third;
-    const filtered = filterPromptChoices(choices, filter);
-    if (filtered.length === 0) return null;
-    const dialogStack = ui?.dialog;
-    const DialogSelect = ui?.DialogSelect;
-    if (!dialogStack || typeof dialogStack.replace !== "function" || typeof DialogSelect !== "function") return "cancelled";
-    const options = filtered.map((choice, index) => ({
-      title: promptOptionLabel(choice),
-      value: pickOptionValue(choice, index),
-    }));
-    return await new Promise((resolve) => {
-      let settled = false;
-      const finish = (result) => {
-        if (settled) return;
-        settled = true;
-        try {
-          dialogStack.clear();
-        } catch {
-          // ignore clear failures
-        }
-        resolve(result);
-      };
-      dialogStack.replace(() => DialogSelect({
-        title: "Select prompt",
-        placeholder: "Filter prompts",
-        options,
-        skipFilter: false,
-        onSelect: (option) => {
-          if (!option || option.disabled) return;
-          const parsed = parsePickOptionValue(option.value);
-          if (!parsed) {
-            finish("cancelled");
-            return;
-          }
-          const choice = filtered.find((c) => c.source === parsed.source && c.text === parsed.text);
-          finish(choice ?? "cancelled");
-        },
-      }), () => {
-        finish("cancelled");
-      });
-    });
-  }
-
-  // Legacy signature: (sent, queued, ui)
-  const sent = first;
-  const queued = second;
-  const ui = third;
-  const choices = [];
-  if (sent) choices.push(sent);
-  if (queued) choices.push(queued);
-  if (choices.length === 0) return null;
-
+export async function pickPromptChoice(choices, filter, ui) {
+  const filtered = filterPromptChoices(choices, filter);
+  if (filtered.length === 0) return null;
   const dialogStack = ui?.dialog;
   const DialogSelect = ui?.DialogSelect;
-  if (!dialogStack || typeof dialogStack.replace !== "function" || typeof DialogSelect !== "function") {
-    return "cancelled";
-  }
-  const options = choices.map((choice, index) => ({
+  if (!dialogStack || typeof dialogStack.replace !== "function" || typeof DialogSelect !== "function") return "cancelled";
+  const options = filtered.map((choice, index) => ({
     title: promptOptionLabel(choice),
     value: pickOptionValue(choice, index),
   }));
@@ -467,7 +405,7 @@ export async function pickPromptChoice(first, second, third) {
           finish("cancelled");
           return;
         }
-        const choice = choices.find((c) => c.source === parsed.source && c.text === parsed.text);
+        const choice = filtered.find((c) => c.source === parsed.source && c.text === parsed.text);
         finish(choice ?? "cancelled");
       },
     }), () => {
@@ -556,7 +494,7 @@ export async function copyTextToClipboard(text, deps = {}) {
 export async function defaultWriteToClipboardCommand(command, args, text, timeoutMs = 5000) {
   return new Promise((resolve) => {
     let settled = false;
-    const child = spawn(command, args, { stdio: ["pipe", "ignore", "ignore"] });
+    const child = spawnCommand(command, args, { stdio: ["pipe", "ignore", "ignore"] });
     const finish = (ok) => {
       if (settled) return;
       settled = true;

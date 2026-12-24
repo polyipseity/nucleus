@@ -15,7 +15,15 @@ from types import SimpleNamespace
 import pytest
 
 from nucleus.core import jsonio
-from nucleus_vm import build, console, context, manifest, provision_marker, sizes
+from nucleus_vm import (
+    build,
+    console,
+    context,
+    manifest,
+    provision_marker,
+    sizes,
+    windows_iso,
+)
 from nucleus_vm.credentials import Credentials
 from nucleus_vm.options import Options
 
@@ -40,6 +48,9 @@ _LINUX = SimpleNamespace(system=lambda: "Linux", machine=lambda: "x86_64")
 """A Darwin host, the only one that can build the macOS guest."""
 _DARWIN = SimpleNamespace(system=lambda: "Darwin", machine=lambda: "aarch64")
 
+"""A Windows host, which resolves Windows installers through Fido only."""
+_WINDOWS = SimpleNamespace(system=lambda: "Windows", machine=lambda: "x86_64")
+
 
 def _credentials() -> Credentials:
     """Return a fixture credential set."""
@@ -62,14 +73,20 @@ def _vm(resolved: context.Context, vm_id: str) -> manifest.Vm:
 
 
 def _type_marker(
-    resolved: context.Context, vm_type: str, *, with_credentials: bool
+    resolved: context.Context,
+    vm: manifest.Vm,
+    options: Options,
+    *,
+    with_credentials: bool,
 ) -> tuple[Path, str]:
-    """Return ``vm_type``'s type marker and the fingerprint it must record."""
-    marker = provision_marker.type_marker_for(resolved.src_dir / vm_type, vm_type)
+    """Return ``vm.type``'s type marker and the fingerprint it must record."""
+    marker = provision_marker.type_marker_for(resolved.src_dir / vm.type, vm.type)
     expected = provision_marker.type_fingerprint(
         resolved.vms_dir,
-        vm_type,
+        vm.type,
         credentials=resolved.credentials if with_credentials else None,
+        vm=vm,
+        options=options,
     )
     return marker, expected
 
@@ -272,7 +289,7 @@ def test_nixos_image_is_a_no_op_when_the_marker_matches(
     image = resolved.system_image(vm.type)
     image.parent.mkdir(parents=True, exist_ok=True)
     image.write_bytes(b"qcow2")
-    marker, expected = _type_marker(resolved, vm.type, with_credentials=False)
+    marker, expected = _type_marker(resolved, vm, Options(), with_credentials=False)
     _write_marker(marker, expected)
 
     build._build_nixos(resolved, Options(), vm)
@@ -373,7 +390,7 @@ def test_macos_build_is_a_no_op_for_a_matching_marker(
     monkeypatch.setattr(build, "platform", _DARWIN)
     _fake_tools(tmp_path, monkeypatch, "tart", "packer")
     monkeypatch.setattr(build, "_tart_names", lambda: ("macOS",))
-    marker, expected = _type_marker(resolved, vm.type, with_credentials=True)
+    marker, expected = _type_marker(resolved, vm, Options(), with_credentials=True)
     _write_marker(marker, expected)
 
     build._build_macos(resolved, Options(), vm)
@@ -396,7 +413,9 @@ def test_macos_build_rebuilds_on_drift(
     monkeypatch.setattr(build, "platform", _DARWIN)
     _fake_tools(tmp_path, monkeypatch, "tart", "packer")
     monkeypatch.setattr(build, "_tart_names", lambda: ("macOS",))
-    marker, _expected = _type_marker(resolved, vm.type, with_credentials=True)
+    marker, _expected = _type_marker(
+        resolved, vm, Options(dry_run=True), with_credentials=True
+    )
     _write_marker(marker, "stale")
 
     build._build_macos(resolved, Options(dry_run=True), vm)
@@ -420,7 +439,7 @@ def test_windows_image_is_a_no_op_when_the_marker_matches(
     image = resolved.system_image(vm.type)
     image.parent.mkdir(parents=True, exist_ok=True)
     image.write_bytes(b"qcow2")
-    marker, expected = _type_marker(resolved, vm.type, with_credentials=True)
+    marker, expected = _type_marker(resolved, vm, Options(), with_credentials=True)
     _write_marker(marker, expected)
 
     build._build_windows(resolved, Options(), vm)
@@ -429,16 +448,106 @@ def test_windows_image_is_a_no_op_when_the_marker_matches(
     assert tree.calls() == ()
 
 
-def test_windows_build_requires_an_installer_without_an_iso_url(
-    tree: Tree, monkeypatch: pytest.MonkeyPatch
+def test_windows_build_url_source_requires_an_iso_url(
+    tree: Tree,
 ) -> None:
-    """No cached installer and no ``Windows.isoUrl`` is a hard error."""
+    """The ``url`` source with a null ``Windows.isoUrl`` is a source error."""
     credentials = _credentials()
     resolved = _resolved(tree, credentials=credentials)
-    vm = _tagged("Windows", "Windows")
+    vm = _vm(resolved, "Windows")
 
-    with pytest.raises(console.VmError, match="isoUrl"):
+    with pytest.raises(console.VmError, match="Windows.isoUrl"):
+        build._build_windows(
+            resolved, Options(windows_iso_source="url", dry_run=True), vm
+        )
+
+
+def test_windows_build_auto_without_a_url_or_backend_is_a_clear_error(
+    tree: Tree, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Auto resolution on POSIX with no URL or backend names both options."""
+    credentials = _credentials()
+    resolved = _resolved(tree, credentials=credentials)
+    vm = _vm(resolved, "Windows")
+    monkeypatch.setattr(windows_iso, "platform", _LINUX)
+
+    with pytest.raises(console.VmError, match="Mido or Fido") as failure:
         build._build_windows(resolved, Options(dry_run=True), vm)
+
+    assert "--windows-iso" in str(failure.value)
+
+
+def test_windows_build_auto_on_windows_without_fido_is_a_clear_error(
+    tree: Tree, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Auto resolution on Windows with no Fido names the requirement."""
+    credentials = _credentials()
+    resolved = _resolved(tree, credentials=credentials)
+    vm = _vm(resolved, "Windows")
+    monkeypatch.setattr(windows_iso, "platform", _WINDOWS)
+
+    with pytest.raises(console.VmError, match="Fido is unavailable") as failure:
+        build._build_windows(resolved, Options(dry_run=True), vm)
+
+    assert "--windows-iso" in str(failure.value)
+
+
+@posix_double
+def test_windows_build_passes_an_explicit_iso_to_packer_without_network(
+    tree: Tree,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A supplied ISO reaches Packer unchanged and no download runs."""
+    credentials = _credentials()
+    resolved = _resolved(tree, credentials=credentials)
+    vm = _vm(resolved, "Windows")
+    iso = tmp_path / "Win11.iso"
+    iso.write_bytes(b"iso")
+    _fake_tools(tmp_path, monkeypatch, "packer")
+
+    build._build_windows(resolved, Options(windows_iso=str(iso), dry_run=True), vm)
+
+    out = capsys.readouterr().out
+    assert f"using Windows installer: {iso}" in out
+    assert "packer build" in out
+    assert f"windows_iso={iso}" in out
+    assert "guest_password=<redacted>" in out
+    assert tree.calls() == ()
+    assert not resolved.system_image(vm.type).exists()
+
+
+@posix_double
+def test_windows_build_passes_a_relative_iso_as_an_absolute_path(
+    tree: Tree,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A relative ISO is made absolute before Packer runs in the template cwd."""
+    credentials = _credentials()
+    resolved = _resolved(tree, credentials=credentials)
+    vm = _vm(resolved, "Windows")
+    caller = tmp_path / "caller"
+    caller.mkdir()
+    monkeypatch.chdir(caller)
+    iso = Path("Win11.iso")
+    iso.write_bytes(b"iso")
+    expected = iso.absolute()
+    _fake_tools(tmp_path, monkeypatch, "packer")
+
+    build._build_windows(resolved, Options(windows_iso=str(iso), dry_run=True), vm)
+
+    out = capsys.readouterr().out
+    packer_dir = resolved.vms_dir / "Windows"
+    assert packer_dir != caller
+    assert f"using Windows installer: {iso}" in out
+    assert f"cd {packer_dir} && packer build" in out
+    assert f"windows_iso={expected}" in out
+    assert "guest_password=<redacted>" in out
+    assert tree.calls() == ()
+    assert not resolved.system_image(vm.type).exists()
 
 
 @posix_double

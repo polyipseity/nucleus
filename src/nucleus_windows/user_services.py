@@ -12,7 +12,7 @@ import sys
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Protocol
+from typing import Protocol, cast
 
 from nucleus.core import output
 from nucleus_windows import script_entries
@@ -24,6 +24,7 @@ __all__ = (
     "camilladsp_heartbeat_service",
     "camilladsp_service",
     "discord_music_rpc",
+    "port_from_services",
 )
 
 """The task name each converged service registers under."""
@@ -221,22 +222,51 @@ def _say(command: str, message: str) -> None:
 def port_from_services(services_json: Path) -> int:
     """Return the declared CamillaDSP WebSocket port, or the default.
 
-    A missing document or an undeclared port falls back to the default rather
-    than raising, because the task can run before the file is provisioned.
+    A missing document or an undeclared port falls back to the default, because
+    the task can run before the file is provisioned. A document or port that is
+    present but malformed is a hard error rather than a silent default.
+
+    Raises:
+        TypeError: When the document or one of its objects is not an object.
+        ValueError: When the declared port is not a valid TCP port.
     """
     if not services_json.is_file():
         return _DEFAULT_PORT
     document = json.loads(services_json.read_text())
     if not isinstance(document, Mapping):
+        raise TypeError(f"{services_json} is not an object")
+    camilladsp = _declared_object(document, "camilladsp", services_json)
+    if camilladsp is None:
         return _DEFAULT_PORT
-    camilladsp = document.get("camilladsp")
-    if not isinstance(camilladsp, Mapping):
+    network = _declared_object(camilladsp, "network", services_json)
+    if network is None:
         return _DEFAULT_PORT
-    network = camilladsp.get("network")
-    if not isinstance(network, Mapping):
+    websocket = _declared_object(network, "websocket", services_json)
+    if websocket is None:
         return _DEFAULT_PORT
-    websocket = network.get("websocket")
-    if not isinstance(websocket, Mapping):
+    if "port" not in websocket:
         return _DEFAULT_PORT
-    port = websocket.get("port")
-    return port if isinstance(port, int) else _DEFAULT_PORT
+    port = websocket["port"]
+    if isinstance(port, bool) or not isinstance(port, int) or not 0 < port <= 65535:
+        raise ValueError(
+            f"{services_json} declares a malformed camilladsp websocket port: {port!r}"
+        )
+    return port
+
+
+def _declared_object(
+    container: Mapping[str, object], key: str, services_json: Path
+) -> Mapping[str, object] | None:
+    """Return ``container[key]`` when it is an object, else ``None`` when absent.
+
+    Raises:
+        TypeError: When the key is present but its value is not an object.
+    """
+    value = container.get(key)
+    if value is None:
+        return None
+    if not isinstance(value, Mapping):
+        raise TypeError(
+            f"{services_json} declares {key!r} as a non-object; expected an object"
+        )
+    return cast("Mapping[str, object]", value)

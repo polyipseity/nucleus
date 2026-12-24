@@ -186,6 +186,13 @@ export default function (pi: ExtensionAPI) {
       return { block: true, reason: decisionReason };
     }
 
+    if (!ctx.hasUI || typeof ctx.ui?.confirm !== "function") {
+      return {
+        block: true,
+        reason: "Blocked by harness approval (ask) and no confirmation UI is available.",
+      };
+    }
+
     const approved = await ctx.ui.confirm(
       "Remote approval unavailable",
       `Run this command?\n\n${summary}`,

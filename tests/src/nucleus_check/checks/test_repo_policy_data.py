@@ -18,7 +18,7 @@ from nucleus.core import process
 from nucleus.core.process import Completed
 from nucleus.core.steps import Mode
 from nucleus_check import instruction_byte_cap
-from nucleus_check.checks import registered, repo_policy_data
+from nucleus_check.checks import policy_paths, registered, repo_policy_data
 from nucleus_check.policy import Tree, TreeError
 from nucleus_utils import cli as symlinks_cli
 from nucleus_utils import symlinks
@@ -772,6 +772,41 @@ def test_the_shell_script_list_scans_every_script_under_the_shell_package(
     )
 
 
+def test_the_shell_script_list_scans_android_guest_payloads(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Guest shell payloads join the heredoc scan in both scoped and whole-tree runs."""
+    leaf = "src/nucleus_vm/Android/payloads/fake-wifi-boot.sh"
+    _write(tmp_path, leaf, ":\n")
+    _stub_children(monkeypatch)
+    tree = _tree(tmp_path)
+
+    scoped = repo_policy_data._shell_scripts(
+        make_context(tmp_path, number=13, has_args=True), tree, (leaf,)
+    )
+    walked = repo_policy_data._shell_scripts(
+        make_context(tmp_path, number=13), tree, ()
+    )
+
+    assert scoped == (leaf,)
+    assert walked == (f"{tmp_path}/{leaf}",)
+
+
+def test_a_long_heredoc_in_a_guest_payload_is_reported(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An oversized heredoc in a guest payload is an embedded-content finding."""
+    path = "src/nucleus_vm/Android/payloads/long.sh"
+    _write(tmp_path, path, _heredoc("<<EOF", 31, "EOF"))
+    context = make_context(tmp_path, number=13, has_args=True)
+
+    failed = repo_policy_data._embedded_content(context, _tree(tmp_path), (path,))
+
+    captured = capsys.readouterr()
+    assert failed
+    assert f"{path}:1: heredoc EOF has 31 content lines (limit 30)" in captured.err
+
+
 def test_the_here_string_rule_advises_extraction(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -1047,6 +1082,11 @@ def test_the_manifest_writer_is_reachable_from_the_activation() -> None:
 
 
 # --- release age uniformity ---------------------------------------------------
+
+
+def test_release_age_rule_reads_the_shared_release_ages_path() -> None:
+    """The data rule checks the release-ages file at the shared policy path."""
+    assert repo_policy_data._RELEASE_AGES == policy_paths.RELEASE_AGES
 
 
 def _release_report(tmp_path: Path, *, online: bool = False) -> bool:

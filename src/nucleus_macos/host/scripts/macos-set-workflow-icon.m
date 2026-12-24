@@ -1,5 +1,5 @@
 /*
- * set-workflow-icon.m — Register a custom Finder icon for a .workflow bundle
+ * macos-set-workflow-icon.m - Register a custom Finder icon for a .workflow bundle
  *
  * Calls NSWorkspace.setIcon:forFile:options: which:
  *   1. Registers the image with IconServices (system-level cache keyed by file path)
@@ -9,7 +9,7 @@
  * because IconServices caches icons by exact file path.
  *
  * Compile: clang -fobjc-arc -fmodules -framework AppKit -framework Foundation \
- *          -Wno-deprecated-declarations -o set-workflow-icon set-workflow-icon.m
+ *          -Wno-deprecated-declarations -o set-workflow-icon macos-set-workflow-icon.m
  * Usage:   set-workflow-icon <image-path> <target-path>
  */
 #import <Foundation/Foundation.h>

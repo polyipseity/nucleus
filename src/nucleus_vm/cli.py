@@ -2,8 +2,9 @@
 
 The parser consumes leading global flags until an action appears, then folds the
 flags after that action into the same option set so flag order does not matter.
-An unknown flag after the action only warns, because the subcommand's own flags
-pass through this loop. Validation runs before dispatch.
+An ``android-config`` workflow flag passes through only after the VM name and is
+checked against that module's step registry; any other unknown flag after the
+action is refused. Validation runs before dispatch.
 """
 
 from collections.abc import Mapping
@@ -80,20 +81,6 @@ _VALUE_FLAGS: Mapping[str, str] = MappingProxyType(
         "windows-iso": "windows_iso",
         "windows-iso-retries": "windows_iso_retries",
         "windows-iso-source": "windows_iso_source",
-    }
-)
-
-"""The flags ``android-config`` accepts after the VM name."""
-_ANDROID_FLAGS = frozenset(
-    {
-        "--adb-keys",
-        "--fake-wifi",
-        "--fake-wifi-revert",
-        "--gapps",
-        "--help",
-        "--magisk",
-        "--root",
-        "-h",
     }
 )
 
@@ -256,7 +243,13 @@ def _filter_arguments(
         if argument == "--":
             break
         if argument.startswith("-") and argument != "-":
-            if fields["action"] == "android-config" and argument in _ANDROID_FLAGS:
+            if fields["action"] == "android-config":
+                if not filtered:
+                    console.error(
+                        f"android-config flags must follow the VM name: {argument}",
+                        show_usage=True,
+                    )
+                android_config.check_flag(argument)
                 filtered.append(argument)
             else:
                 console.warn(f"ignoring unknown flag after subcommand: {argument}")

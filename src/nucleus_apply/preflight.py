@@ -43,11 +43,10 @@ _HOST_KEY = Path("/etc/ssh/ssh_host_ed25519_key")
 def ensure_not_root() -> None:
     """Refuse to run as root, because the git ownership and sudo prompts assume a user."""
     if env.is_root():
-        sys.stderr.write(
-            "error: this script must not be run as root. Run as a regular user "
-            "(sudo is used internally when needed).\n"
+        console.error(
+            "this command must not be run as root. Run as a regular user "
+            "(sudo is used internally when needed)."
         )
-        raise console.ApplyError("", 1)
 
 
 def ensure_live_checkout(root: Path, arguments: Sequence[str]) -> None:

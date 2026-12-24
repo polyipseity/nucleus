@@ -1,10 +1,10 @@
 #Requires -Version 7.0
 # python-handover.ps1 - hand a nucleus command from a live checkout to Python.
 #
-# Dot-source from a scripts/<command>.ps1 entry point. The entry point stays
-# only so `pwsh -File scripts/<command>.ps1` works in a checkout, where the
-# packaged nucleus command may not exist yet; every argument reaches the Python
-# command unchanged, so there is one implementation on every host.
+# Dot-source from the managed PowerShell profile (profile.ps1.in),
+# scripts/bootstrap.ps1, and generated Windows task and service wrappers. Each
+# caller keeps only its host-specific entry details; every argument reaches the
+# Python command unchanged, so there is one implementation on every host.
 
 function Find-NucleusPythonInterpreter {
   <#

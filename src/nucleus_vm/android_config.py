@@ -7,20 +7,22 @@ debugging, and the fake Wi-Fi switches. Every guest interaction goes through
 setup and revert are host-side orchestration over fixed guest shell commands.
 """
 
+import hashlib
 import shlex
 import shutil
 import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
+from types import MappingProxyType
 from typing import NoReturn, TextIO, cast
 
 from nucleus.core import jsonio, process
 from nucleus.core.process import Completed
-from nucleus_vm import android, console, context, identity, tools
+from nucleus_vm import android, console, context, files, identity, tools
 from nucleus_vm.options import Options
 
 """Public API of this module."""
-__all__ = ("run",)
+__all__ = ("check_flag", "run")
 
 """The post-provision manual printed when no flag is given."""
 MANUAL = """Android post-provision (jqssun LineageOS 23 user build)
@@ -67,15 +69,19 @@ STEPS: tuple[tuple[str, str], ...] = (
     ("--fake-wifi-revert", "fake-wifi-revert"),
 )
 
+"""The flags that print help instead of running a step."""
+_HELP_FLAGS = ("-h", "--help")
+
+"""Near-miss flags with their registered replacement hint."""
+_FLAG_HINTS: Mapping[str, str] = MappingProxyType({"--adb-debug": "--adb-keys"})
+
 """The host tools every flag needs, in check order."""
 _REQUIRED = ("adb", "curl", "fastboot", "unzip")
 
-"""The cached artifact names kept beside the Android system image."""
-_GAPPS_ZIP = "GApps.zip"
-"""Magisk apk."""
-_MAGISK_APK = "Magisk.apk"
-"""Boot image."""
-_BOOT_IMAGE = "boot.img"
+"""The cached GApps archive stem and extension, keyed by its URL."""
+_GAPPS_CACHE = ("GApps", "zip")
+"""The cached Magisk APK stem and extension, keyed by its URL."""
+_MAGISK_CACHE = ("Magisk", "apk")
 """Patched boot."""
 _PATCHED_BOOT = "boot Magisk patched.img"
 """Patch kit."""
@@ -116,69 +122,11 @@ _ROOT_PROPS_SERVICE = "/data/adb/service.d/nucleus-root-props.sh"
 """The Magisk boot script that re-creates the fake Wi-Fi link after a reboot."""
 _FAKE_WIFI_SERVICE = "/data/adb/service.d/nucleus-fake-wifi.sh"
 
-"""The guest join sequence that enables Wi-Fi and connects to VirtWifi."""
-_FAKE_WIFI_JOIN = """svc wifi enable 2>/dev/null || true
-cmd wifi set-wifi-enabled enabled 2>/dev/null || true
-sleep 1
-cmd wifi connect-network VirtWifi open 2>/dev/null || cmd -w wifi connect-network VirtWifi open 2>/dev/null || true
-sleep 2
-"""
+"""The package directory holding fixed guest shell payloads."""
+_PAYLOADS = Path(__file__).resolve().parent / "Android" / "payloads"
 
-"""The fixed guest shell command that creates wlan0 and joins VirtWifi."""
-# WHY: the eth fallback strips the kernel peer suffix (eth0@ifN or eth0:...)
-#   from ip -o link show so awk's $2 stays a usable interface name.
-_FAKE_WIFI_SETUP = f"""if ip link show wlan0 2>/dev/null | grep -q wlan0; then
-  ip link set wlan0 up 2>/dev/null || true
-  {_FAKE_WIFI_JOIN}  exit 0
-fi
-loaded=0
-for dir in /vendor/lib/modules /odm/lib/modules /vendor_dlkm/lib/modules; do
-  if [ -d "$dir" ] && modprobe -d "$dir" virt_wifi 2>/dev/null; then
-    loaded=1
-    break
-  fi
-done
-if [ "$loaded" -eq 0 ]; then
-  modprobe virt_wifi 2>/dev/null || true
-fi
-if [ ! -e /sys/module/virt_wifi ]; then
-  echo "virt_wifi: module not loaded (checked /vendor/lib/modules, /odm/lib/modules, /vendor_dlkm/lib/modules)" >&2
-  exit 1
-fi
-eth=""
-for iface in eth0 eth1; do
-  if ip link show "$iface" 2>/dev/null | grep -q "$iface"; then
-    eth="$iface"
-    break
-  fi
-done
-if [ -z "$eth" ]; then
-  eth="$(ip -o link show 2>/dev/null | awk -F': ' '/: eth/{{sub(/[:@].*/, "", $2); print $2; exit}}')"
-fi
-if [ -z "$eth" ]; then
-  echo "virt_wifi: no ethernet interface found" >&2
-  exit 1
-fi
-ip link set "$eth" down &&
-ip link set "$eth" name wifi_eth &&
-ip link set wifi_eth up &&
-ip link add link wifi_eth name wlan0 type virt_wifi &&
-ip link set wlan0 up || exit 1
-{_FAKE_WIFI_JOIN}"""
-
-"""The Magisk boot script that runs the fixed fake Wi-Fi setup at boot."""
-_FAKE_WIFI_BOOT_SCRIPT = f"#!/system/bin/sh\n{_FAKE_WIFI_SETUP}"
-
-"""The fixed guest shell command that restores eth0 and unloads virt_wifi."""
-_FAKE_WIFI_REVERT = """ip link set wlan0 down 2>/dev/null || true
-ip link delete wlan0 2>/dev/null || true
-ip link set wifi_eth down 2>/dev/null || true
-ip link set wifi_eth name eth0 2>/dev/null || true
-ip link set eth0 up 2>/dev/null || true
-if [ -e /sys/module/virt_wifi ]; then
-  rmmod virt_wifi 2>/dev/null || true
-fi
-"""
+"""The system shell interpreter line every guest payload starts with."""
+_GUEST_SHEBANG = "#!/system/bin/sh\n"
 
 """The root-access value a rooted user build keeps."""
 _ROOT_ACCESS = "3"
@@ -228,6 +176,20 @@ _INSTALL_ATTEMPTS = 12
 _DEVICE = "device"
 
 
+def check_flag(flag: str) -> None:
+    """Accept one workflow flag or refuse it with usage and the reason.
+
+    Raises:
+        VmError: Always, when the flag is not accepted.
+    """
+    if flag in _HELP_FLAGS or any(known == flag for known, _ in STEPS):
+        return
+    hint = _FLAG_HINTS.get(flag)
+    if hint is not None:
+        _refuse(f"unknown flag: {flag} (did you mean {hint}?)")
+    _refuse(f"unsupported flag: {flag}")
+
+
 def run(options: Options) -> int:
     """Run every requested Android post-provision step for the one named guest."""
     vm = android._single_android(options, "android-config")
@@ -265,15 +227,11 @@ def _steps(arguments: Sequence[str]) -> list[str] | None:
     """
     requested: set[str] = set()
     for flag in arguments:
-        if flag == "--adb-debug":
-            _refuse("unknown flag: --adb-debug (did you mean --adb-keys?)")
-        if flag in ("-h", "--help"):
+        if flag in _HELP_FLAGS:
             _usage(sys.stdout)
             return None
-        matched = [step for known, step in STEPS if known == flag]
-        if not matched:
-            _refuse(f"unsupported flag: {flag}")
-        requested.update(matched)
+        check_flag(flag)
+        requested.update(step for known, step in STEPS if known == flag)
     return [step for _, step in STEPS if step in requested]
 
 
@@ -467,6 +425,50 @@ def _src(resolved: context.Context, name: str) -> Path:
     return resolved.src_dir / "Android" / name
 
 
+def _cache_name(stem: str, suffix: str, url: str) -> str:
+    """Return the cached artifact name for ``url`` with ``stem`` and ``suffix``."""
+    digest = hashlib.sha256(url.encode("utf-8")).hexdigest()[:16]
+    return f"{stem}-{digest}.{suffix}"
+
+
+def _require_ok(result: Completed, *, failure: str) -> None:
+    """Raise a VM error naming the failed operation when ``result`` failed.
+
+    Raises:
+        VmError: When the host command did not exit zero.
+    """
+    if not result.ok:
+        raise console.VmError(failure)
+
+
+def _guest_payload(name: str) -> str:
+    """Return the full text of fixed guest payload ``name``.
+
+    Raises:
+        VmError: When the payload file cannot be read.
+    """
+    path = _PAYLOADS / name
+    try:
+        return path.read_text(encoding="utf-8")
+    except OSError as error:
+        raise console.VmError(
+            f"failed to read guest payload {path}: {error}"
+        ) from error
+
+
+def _guest_body(script: str, *, payload: str) -> str:
+    """Return payload ``payload`` after its required system shell shebang.
+
+    Raises:
+        VmError: When the payload does not start with the shebang.
+    """
+    if not script.startswith(_GUEST_SHEBANG):
+        raise console.VmError(
+            f"guest payload {payload} must start with {_GUEST_SHEBANG!r}"
+        )
+    return script.removeprefix(_GUEST_SHEBANG)
+
+
 def _fetch(url: str, dest: Path, *, described: str) -> Path:
     """Download ``url`` to ``dest`` unless the artifact is already cached."""
     if dest.is_file():
@@ -546,7 +548,11 @@ def _gapps(resolved: context.Context, guest: android.Android) -> None:
                 "guest did not enter sideload mode; from recovery select Apply update "
                 "from ADB"
             )
-    archive = _fetch(url, _src(resolved, _GAPPS_ZIP), described="MindTheGapps")
+    archive = _fetch(
+        url,
+        _src(resolved, _cache_name(*_GAPPS_CACHE, url)),
+        described="MindTheGapps",
+    )
     console.say(
         "tap Install anyway on the VM if sideload asks about signature verification"
     )
@@ -610,44 +616,59 @@ def _wait_key_state(guest: android.Android) -> None:
 
 def _install_adb_key(serial: str, pubkey: Path) -> None:
     """Push the key over the recovery shell with its owner, mode, and label."""
-    _execute(("adb", "-s", serial, "push", str(pubkey), "/data/misc/adb/adb_keys"))
-    _execute(
-        (
-            "adb",
-            "-s",
-            serial,
-            "shell",
-            (
-                "chmod 640 /data/misc/adb/adb_keys && chown system:shell "
-                "/data/misc/adb/adb_keys"
-            ),
-        )
+    _require_ok(
+        _execute(("adb", "-s", serial, "push", str(pubkey), "/data/misc/adb/adb_keys")),
+        failure=f"failed to push host ADB key to {serial}",
     )
-    _execute(
-        (
-            "adb",
-            "-s",
-            serial,
-            "shell",
+    _require_ok(
+        _execute(
             (
-                "restorecon /data/misc/adb/adb_keys 2>/dev/null || chcon "
-                "u:object_r:adb_keys_file:s0 /data/misc/adb/adb_keys"
-            ),
-        )
+                "adb",
+                "-s",
+                serial,
+                "shell",
+                (
+                    "chmod 640 /data/misc/adb/adb_keys && chown system:shell "
+                    "/data/misc/adb/adb_keys"
+                ),
+            )
+        ),
+        failure=f"failed to set host ADB key ownership on {serial}",
     )
-    _execute(("adb", "-s", serial, "shell", "setprop ctl.restart adbd"))
+    _require_ok(
+        _execute(
+            (
+                "adb",
+                "-s",
+                serial,
+                "shell",
+                (
+                    "(restorecon /data/misc/adb/adb_keys 2>/dev/null || chcon "
+                    "u:object_r:adb_keys_file:s0 /data/misc/adb/adb_keys)"
+                ),
+            )
+        ),
+        failure=f"failed to label host ADB key on {serial}",
+    )
+    _require_ok(
+        _execute(("adb", "-s", serial, "shell", "setprop ctl.restart adbd")),
+        failure=f"failed to restart adbd on {serial}",
+    )
 
 
 def _install_adb_key_su(guest: android.Android, serial: str, pubkey: Path) -> None:
     """Install the key on a booted user build from a staging path."""
-    _execute(("adb", "-s", serial, "push", str(pubkey), _ADB_KEY_REMOTE))
+    _require_ok(
+        _execute(("adb", "-s", serial, "push", str(pubkey), _ADB_KEY_REMOTE)),
+        failure=f"failed to push host ADB key to {serial}",
+    )
     command = (
         "mkdir -p /data/misc/adb && "
         f"cp {_ADB_KEY_REMOTE} /data/misc/adb/adb_keys && "
         "chmod 640 /data/misc/adb/adb_keys && "
         "chown system:shell /data/misc/adb/adb_keys && "
-        "restorecon /data/misc/adb/adb_keys 2>/dev/null || "
-        "chcon u:object_r:adb_keys_file:s0 /data/misc/adb/adb_keys && "
+        "(restorecon /data/misc/adb/adb_keys 2>/dev/null || "
+        "chcon u:object_r:adb_keys_file:s0 /data/misc/adb/adb_keys) && "
         f"rm -f {_ADB_KEY_REMOTE} && setprop ctl.restart adbd"
     )
     if not _run_root(guest, command):
@@ -656,16 +677,22 @@ def _install_adb_key_su(guest: android.Android, serial: str, pubkey: Path) -> No
 
 def _boot_image(resolved: context.Context, guest: android.Android) -> Path:
     """Return the cached stock boot image for the guest's architecture."""
+    arch = identity.derive_arch(guest.vm.type)
     asset = f"boot_{identity.arch_suffix(guest.vm)}.img"
     return _fetch(
-        f"{_JQSSUN}/{asset}", _src(resolved, _BOOT_IMAGE), described="boot image"
+        f"{_JQSSUN}/{asset}",
+        _src(resolved, f"boot-{arch}.img"),
+        described="boot image",
     )
 
 
 def _magisk_apk(resolved: context.Context, guest: android.Android) -> Path:
     """Return the cached Magisk APK, downloading it from ``Android.magiskUrl``."""
+    url = _url(guest, "magiskUrl")
     return _fetch(
-        _url(guest, "magiskUrl"), _src(resolved, _MAGISK_APK), described="Magisk APK"
+        url,
+        _src(resolved, _cache_name(*_MAGISK_CACHE, url)),
+        described="Magisk APK",
     )
 
 
@@ -897,7 +924,9 @@ def _restore_debuggable(guest: android.Android) -> None:
 
 def _persist_root_props(guest: android.Android) -> None:
     """Install the Magisk boot script that re-applies the root property."""
-    script = "#!/system/bin/sh\nresetprop persist.sys.root_access 3\n"
+    script = files.render(
+        _guest_payload("root-props.sh"), {"__ROOT_ACCESS__": _ROOT_ACCESS}
+    )
     command = (
         f"printf '%s' {shlex.quote(script)} > {_ROOT_PROPS_SERVICE} && "
         f"chmod 755 {_ROOT_PROPS_SERVICE}"
@@ -950,13 +979,15 @@ def _fake_wifi(guest: android.Android) -> None:
         raise console.VmError("fake Wi-Fi requires Magisk su; run --magisk first")
     serial = android.adb_serial(guest.vm)
     _require_su(guest)
+    boot = _guest_payload("fake-wifi-boot.sh")
+    setup = _guest_body(boot, payload="fake-wifi-boot.sh")
     if _su_link(guest, "wlan0"):
         console.say(f"wlan0 already present on {serial} (VirtWifi already joined)")
     else:
         console.say(
             f"loading virt_wifi and creating wlan0 on {serial} (ADB will reconnect)..."
         )
-        if not _run_root(guest, _async_guest_command(_FAKE_WIFI_SETUP)):
+        if not _run_root(guest, _async_guest_command(setup)):
             _diagnostics(guest)
             raise console.VmError("failed to start fake Wi-Fi setup on guest")
         if not _wait_virt_wifi(guest, timeout=_VIRT_WIFI_TIMEOUT):
@@ -966,7 +997,7 @@ def _fake_wifi(guest: android.Android) -> None:
             )
     persist = (
         "mkdir -p /data/adb/service.d && "
-        f"printf '%s' {shlex.quote(_FAKE_WIFI_BOOT_SCRIPT)} > {_FAKE_WIFI_SERVICE} && "
+        f"printf '%s' {shlex.quote(boot)} > {_FAKE_WIFI_SERVICE} && "
         f"chmod 755 {_FAKE_WIFI_SERVICE}"
     )
     if _run_root(guest, persist):
@@ -988,7 +1019,10 @@ def _fake_wifi_revert(guest: android.Android) -> None:
     had_wlan0 = _su_link(guest, "wlan0")
     _run_root(guest, f"rm -f {_FAKE_WIFI_SERVICE}")
     if had_wlan0:
-        _run_root(guest, _async_guest_command(_FAKE_WIFI_REVERT))
+        revert = _guest_body(
+            _guest_payload("fake-wifi-revert.sh"), payload="fake-wifi-revert.sh"
+        )
+        _run_root(guest, _async_guest_command(revert))
         if not _wait_root(guest, timeout=_ADB_RECOVER_TIMEOUT):
             console.warn(
                 f"ADB did not recover within {_ADB_RECOVER_TIMEOUT:g}s after revert; if "

@@ -353,7 +353,7 @@ def _status(arguments: Sequence[str]) -> int:
 def _newest(count: int) -> tuple[Mapping[str, jsonio.JSON], ...]:
     """Return the ``count`` newest records, most recent first, for the JSON view."""
     entries = history.read_entries()
-    return tuple(reversed(entries[len(entries) - count :]))
+    return tuple(reversed(entries[max(0, len(entries) - count) :]))
 
 
 @dataclass(slots=True)

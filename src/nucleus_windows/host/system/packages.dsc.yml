@@ -599,12 +599,12 @@ resources:
       id: PostgreSQL.PostgreSQL.18
       source: winget
 
-  - name: ensurePython313IsInstalled
+  - name: ensurePython314IsInstalled
     type: Microsoft.WinGet/Package
     metadata:
-      description: Ensure Python 3.13 is installed for cross-host Python interpreter parity with macOS and NixOS (pkgs.python3)
+      description: Ensure Python 3.14 is installed for cross-host Python interpreter parity with macOS and NixOS (pkgs.python3)
     properties:
-      id: Python.Python.3.13
+      id: Python.Python.3.14
       source: winget
 
   - name: czkawkaCliDuplicateFileFinderCli

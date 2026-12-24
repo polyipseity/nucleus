@@ -106,6 +106,9 @@ _SCRIPT_PAYLOAD_PATHS = (
     "src/nucleus_utils/shell/profile.ps1.in",
     "src/nucleus_utils/harness/filters/safe-delete.ts",
     "src/nucleus_utils/harness/decision-contract.schema.json",
+    "src/nucleus_vm/Android/payloads/fake-wifi-boot.sh",
+    "src/nucleus_vm/Android/payloads/fake-wifi-revert.sh",
+    "src/nucleus_vm/Android/payloads/root-props.sh",
 )
 
 """Every module, config, package, completion, and registry path moved into its owning package."""

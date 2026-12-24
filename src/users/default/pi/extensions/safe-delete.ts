@@ -280,9 +280,10 @@ export function createSafeDeleteExtension(options: SafeDeleteOptions = {}): (pi:
 				}
 			}
 
-			// WHY: harness-approval.enable gates every pi approval prompt, so a
-			// disabled gate leaves an ask verdict unprompted instead of adding a
-			// confirm the user explicitly turned off; deny still stands above.
+			// WHY: harness-notify.enable (master) and harness-approval.enable both
+			// gate every pi approval prompt, so disabling either leaves an ask
+			// verdict unprompted instead of adding a confirm the user explicitly
+			// turned off; deny still stands above.
 			if (!approvalEnabled(options.configPath)) {
 				return undefined;
 			}

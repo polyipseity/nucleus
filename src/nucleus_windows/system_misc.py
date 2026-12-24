@@ -11,7 +11,6 @@ failure, a failing activation is a warning the apply continues past, and a task
 that the DSC file owns is removed here only when it is being disabled.
 """
 
-import shutil
 import sys
 from collections.abc import Mapping
 from pathlib import Path
@@ -21,6 +20,7 @@ from nucleus.core import jsonio, output, process
 from nucleus.core.jsonio import JSON
 from nucleus.core.output import Level
 from nucleus_svc import log_management
+from nucleus_windows import scheduled_tasks
 
 """Public API of this module."""
 __all__ = (
@@ -118,8 +118,8 @@ def replica_sync_scheduled_task(repo_root: Path, *, enabled: bool) -> bool:
     registers the task either way and the apply continues.
     """
     if not enabled:
-        if _task_exists(_REPLICA_TASK):
-            _unregister(_REPLICA_TASK)
+        if scheduled_tasks.exists(_REPLICA_TASK):
+            scheduled_tasks.unregister(_REPLICA_TASK)
             _emit(_COMMAND, f"removed scheduled task '{_REPLICA_TASK}' (disabled)")
         return False
     handover = repo_root / "src" / "nucleus_utils" / "shell" / "python-handover.ps1"
@@ -174,32 +174,3 @@ def _object(value: JSON) -> Mapping[str, JSON]:
     # WHY: narrowing a ``Mapping`` drops its key and value arguments, which
     # ``JSON`` itself declares.
     return cast("Mapping[str, JSON]", value)
-
-
-def _task_exists(name: str) -> bool:
-    """Return whether Task Scheduler knows ``name``.
-
-    Only Windows has Task Scheduler, so anywhere else the answer is that no such
-    task exists rather than a failure.
-    """
-    if shutil.which(_shell()[0]) is None:
-        return False
-    completed = process.run(
-        (*_shell(), "-NoProfile", "-Command", f"Get-ScheduledTask -TaskName '{name}'"),
-        check=False,
-    )
-    return completed.ok
-
-
-def _unregister(name: str) -> None:
-    """Remove the scheduled task ``name``."""
-    # WHY: task removal is a Task Scheduler call, and only Windows has one.
-    process.run(
-        (
-            *_shell(),
-            "-NoProfile",
-            "-Command",
-            f"Unregister-ScheduledTask -TaskName '{name}' -Confirm:$false",
-        ),
-        check=False,
-    )

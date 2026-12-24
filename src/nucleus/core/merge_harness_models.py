@@ -654,20 +654,23 @@ def _extract_dotted_json_value(
 
 def _yaml_item_range(
     text: str, list_key: str, item_key: str, item_name: str, path: Path
-) -> tuple[int, int]:
+) -> tuple[int, int] | None:
     """Find start/end span of a mapping item in a top-level-ish YAML sequence.
 
     The YAML merge contract is narrow: custom_providers is a list keyed by name.
     We scan textually for '- name: <item_name>' at either sequence indentation
     and replace that whole item block up to next item or end of list block.
+    Return None when the list key itself is absent so callers can append a new
+    slot without matching on error text. An existing inline empty list counts
+    as a present key and fails as a missing item instead of appending.
     """
     # Locate list key line.
     key_re = re.compile(
-        rf"^(?P<ind>[ \t]*){re.escape(list_key)}:\s*(?:#.*)?$", re.MULTILINE
+        rf"^(?P<ind>[ \t]*){re.escape(list_key)}:(?:[ \t][^\n]*)?$", re.MULTILINE
     )
     m = key_re.search(text)
     if not m:
-        raise MergeError(f"missing YAML key '{list_key}' in {path}")
+        return None
     list_indent = m.group("ind")
     item_indent = list_indent + "  "
     # Find items after list key.
@@ -746,16 +749,14 @@ def _replace_yaml_named_item(
     if not isinstance(data, dict):
         raise MergeError(f"top-level YAML must be mapping: {path}")
 
-    try:
-        start, end = _yaml_item_range(text, list_key, item_key, item_name, path)
-    except MergeError as exc:
-        if "missing YAML key" not in str(exc):
-            raise
+    span = _yaml_item_range(text, list_key, item_key, item_name, path)
+    if span is None:
         # An absent list key is a slot that does not exist yet, not a malformed
         # file. Append it so the next run can replace the item in place.
         if not text.endswith("\n"):
             text += "\n"
         return text + f"{list_key}:\n" + _render_yaml_item(value, "  ")
+    start, end = span
     # Determine item indentation from actual item.
     m = re.match(r"[ \t]*", text[start:])
     item_indent = m.group(0) if m else "  "
@@ -793,52 +794,177 @@ def _extract_yaml_named_item(text: str, slot: dict[str, Any], path: Path) -> Any
 _TOML_BARE_KEY = re.compile(r"[A-Za-z0-9_-]+")
 
 
-def _toml_key_match(line: str, key: str) -> bool:
-    # Match `key = ...` at line start, allowing quoted key or bare key.
-    """Whether a TOML line defines the given key."""
-    stripped = line.lstrip()
-    if stripped.startswith("#"):
-        return False
-    for candidate in (key, f'"{key}"', f"'{key}'"):
-        if stripped == candidate or stripped.startswith(candidate):
-            rest = stripped[len(candidate) :]
-            if rest.startswith((" ", "\t", "=")):
-                return True
-    return False
+def _toml_key_matches(raw: str, key: str) -> bool:
+    """Whether one raw TOML key segment names ``key``."""
+    return raw in (key, f'"{key}"', f"'{key}'")
+
+
+def _toml_skip_inline_ws(text: str, i: int) -> int:
+    """Skip TOML spaces and tabs and return the next offset."""
+    while i < len(text) and text[i] in " \t":
+        i += 1
+    return i
+
+
+def _toml_skip_ws_comments(text: str, i: int) -> int:
+    """Skip TOML whitespace and comments and return the next offset."""
+    while i < len(text):
+        ch = text[i]
+        if ch in " \t\r\n":
+            i += 1
+            continue
+        if ch == "#":
+            j = text.find("\n", i)
+            i = len(text) if j < 0 else j + 1
+            continue
+        break
+    return i
+
+
+def _toml_string_end(text: str, i: int, path: Path) -> int:
+    """Return the offset after one TOML string literal starting at ``i``."""
+    if text.startswith('"""', i):
+        i += 3
+        while i < len(text):
+            if text[i] == "\\":
+                i += 2
+                continue
+            if text.startswith('"""', i):
+                while i < len(text) and text[i] == '"':
+                    i += 1
+                return i
+            i += 1
+        raise MergeError(f"unterminated TOML multiline string in {path}: offset {i}")
+    if text.startswith("'''", i):
+        i += 3
+        while i < len(text):
+            if text.startswith("'''", i):
+                while i < len(text) and text[i] == "'":
+                    i += 1
+                return i
+            i += 1
+        raise MergeError(
+            f"unterminated TOML multiline literal string in {path}: offset {i}"
+        )
+    quote = text[i]
+    if quote == '"':
+        i += 1
+        while i < len(text):
+            if text[i] == "\\":
+                i += 2
+                continue
+            if text[i] == '"':
+                return i + 1
+            i += 1
+        raise MergeError(f"unterminated TOML string in {path}: offset {i}")
+    if quote == "'":
+        j = text.find("'", i + 1)
+        if j < 0:
+            raise MergeError(f"unterminated TOML literal string in {path}: offset {i}")
+        return j + 1
+    raise MergeError(f"expected TOML string in {path}: offset {i}")
+
+
+def _toml_collection_end(text: str, i: int, path: Path) -> int:
+    """Return the offset after one balanced TOML array or inline table."""
+    closer = "]" if text[i] == "[" else "}"
+    i += 1
+    while i < len(text):
+        ch = text[i]
+        if ch == "#":
+            j = text.find("\n", i)
+            i = len(text) if j < 0 else j + 1
+            continue
+        if ch in "\"'":
+            i = _toml_string_end(text, i, path)
+            continue
+        if ch in "[{":
+            i = _toml_collection_end(text, i, path)
+            continue
+        if ch == closer:
+            return i + 1
+        if ch in "]}":
+            raise MergeError(f"mismatched TOML bracket in {path}: offset {i}")
+        i += 1
+    raise MergeError(f"unterminated TOML collection in {path}: offset {i}")
+
+
+def _toml_value_end(text: str, i: int, path: Path) -> int:
+    """Return the offset just after the TOML value starting at ``i``."""
+    if i >= len(text):
+        raise MergeError(f"missing TOML value in {path}")
+    ch = text[i]
+    if ch in "\"'":
+        return _toml_string_end(text, i, path)
+    if ch in "[{":
+        return _toml_collection_end(text, i, path)
+    j = i
+    while j < len(text) and text[j] not in "\n#":
+        j += 1
+    while j > i and text[j - 1] in " \t\r":
+        j -= 1
+    if j == i:
+        raise MergeError(f"missing TOML value in {path}: offset {i}")
+    return j
+
+
+def _toml_key_segment_end(text: str, i: int, path: Path) -> tuple[int, str]:
+    """Return the end offset and raw text of one TOML key segment."""
+    if text[i] in "\"'":
+        end = _toml_string_end(text, i, path)
+        return end, text[i:end]
+    match = _TOML_BARE_KEY.match(text, i)
+    if not match:
+        raise MergeError(f"invalid TOML key in {path}: offset {i}")
+    return match.end(), match.group(0)
+
+
+def _toml_top_level_layout(
+    text: str, key: str, path: Path
+) -> tuple[tuple[int, int] | None, int | None]:
+    """Find a top-level key's value span and the first table header's line start."""
+    i = 0
+    while i < len(text):
+        i = _toml_skip_ws_comments(text, i)
+        if i >= len(text):
+            break
+        if text[i] == "[":
+            return None, text.rfind("\n", 0, i) + 1
+        seg_end, raw = _toml_key_segment_end(text, i, path)
+        segments = [raw]
+        j = _toml_skip_inline_ws(text, seg_end)
+        while j < len(text) and text[j] == ".":
+            j = _toml_skip_inline_ws(text, j + 1)
+            seg_end, raw = _toml_key_segment_end(text, j, path)
+            segments.append(raw)
+            j = _toml_skip_inline_ws(text, seg_end)
+        if j >= len(text) or text[j] != "=":
+            raise MergeError(f"expected '=' after TOML key in {path}: offset {j}")
+        value_start = _toml_skip_inline_ws(text, j + 1)
+        value_end = _toml_value_end(text, value_start, path)
+        if len(segments) == 1 and _toml_key_matches(segments[0], key):
+            return (value_start, value_end), None
+        i = value_end
+    return None, None
 
 
 def _replace_toml_top_level_key(text: str, key: str, value: Any, path: Path) -> str:
     # A scalar for the provider slot, an argv array for toml-notify; both go
-    # through the same renderer so the replaced line keeps its original ending.
+    # through the same renderer and keep surrounding bytes intact.
     """Replace or insert one top-level TOML key assignment."""
-    lines = text.splitlines(keepends=True)
-    out: list[str] = []
-    replaced = False
-    i = 0
-    while i < len(lines):
-        line = lines[i]
-        if _toml_key_match(line, key):
-            indent = line[: len(line) - len(line.lstrip(" \t"))]
-            rendered = f"{indent}{key} = {_toml_scalar(value, path)}"
-            # Preserve trailing newline style of original line.
-            ending = "\n" if line.endswith("\n") else ""
-            out.append(rendered + ending)
-            replaced = True
-            i += 1
-            continue
-        out.append(line)
-        i += 1
-    if not replaced:
-        # Insert before first table header if present, else at top.
-        insert_at = 0
-        for idx, line in enumerate(out):
-            if line.lstrip().startswith("["):
-                insert_at = idx
-                break
-        else:
-            insert_at = len(out)
-        out.insert(insert_at, f"{key} = {_toml_scalar(value, path)}\n")
-    return "".join(out)
+    rendered = _toml_scalar(value, path)
+    span, header_start = _toml_top_level_layout(text, key, path)
+    if span is None:
+        insert_at = len(text) if header_start is None else header_start
+        prefix = text[:insert_at]
+        if insert_at == len(text) and prefix and not prefix.endswith("\n"):
+            prefix += "\n"
+        result = prefix + f"{key} = {rendered}\n" + text[insert_at:]
+    else:
+        value_start, value_end = span
+        result = text[:value_start] + rendered + text[value_end:]
+    _validate_toml_text(result, path)
+    return result
 
 
 def _find_toml_table_range(text: str, table: str, path: Path) -> tuple[int, int] | None:
@@ -938,20 +1064,14 @@ def _extract_toml_slot(text: str, slot: dict[str, Any], path: Path) -> Any:
     # Validate whole file first: corrupt files must be hard errors.
     """Read the configured top-level key and table from TOML text."""
     _validate_toml_text(text, path)
+    data = tomllib.loads(text)
     top_key = slot.get("topLevelKey")
     table = slot.get("table")
     result: dict[str, Any] = {}
     if isinstance(top_key, str):
-        m = re.search(rf"(?m)^[ \t]*{re.escape(top_key)}\s*=\s*(.+?)\s*$", text)
-        if not m:
+        if top_key not in data:
             raise MergeError(f"missing TOML key '{top_key}' in {path}")
-        raw = m.group(1)
-        try:
-            result[top_key] = json.loads(raw)
-        except Exception as exc:
-            raise MergeError(
-                f"invalid TOML scalar for '{top_key}' in {path}: {raw}"
-            ) from exc
+        result[top_key] = data[top_key]
     if isinstance(table, str):
         rng = _find_toml_table_range(text, table, path)
         if rng is None:
@@ -1027,9 +1147,6 @@ def _create_minimal_file(entry: HarnessEntry, target: Path, value: Any) -> str:
             cur[k] = nxt
             cur = nxt
         cur[keys[-1]] = value
-        if entry.fmt == "jsonc":
-            # JSONC file created as JSON; no comments to preserve yet.
-            return _json_text(root)
         return _json_text(root)
     if kind == "named-array-item":
         arr_path = slot.get("arrayPath")
@@ -1125,8 +1242,10 @@ def _replace_named_array_item(
         if obj_start >= len(text) or text[obj_start] != "{":
             raise MergeError(f"top-level JSON must be object for {path}")
         keys = [k for k in str(arr_path).split(".") if k]
+        if not keys:
+            raise MergeError(f"missing array path '{arr_path}' in {path}")
         cur = obj_start
-        for i, key in enumerate(keys):
+        for key in keys[:-1]:
             try:
                 _, _, vs, _ve = _find_object_key_span(
                     text, cur, key, allow_comments, path
@@ -1134,17 +1253,19 @@ def _replace_named_array_item(
             except KeyError as exc:
                 raise MergeError(f"missing array path '{arr_path}' in {path}") from exc
             vs = _skip_ws_comments(text, vs, allow_comments)
-            if i == len(keys) - 1:
-                if text[vs] != "[":
-                    raise MergeError(f"'{arr_path}' is not an array in {path}")
-                arr_start = vs
-            else:
-                if text[vs] != "{":
-                    raise MergeError(
-                        f"'{arr_path}' does not traverse objects in {path}"
-                    )
-                cur = vs
-        arr_start = obj_start  # unreachable
+            if text[vs] != "{":
+                raise MergeError(f"'{arr_path}' does not traverse objects in {path}")
+            cur = vs
+        try:
+            _, _, vs, _ve = _find_object_key_span(
+                text, cur, keys[-1], allow_comments, path
+            )
+        except KeyError as exc:
+            raise MergeError(f"missing array path '{arr_path}' in {path}") from exc
+        vs = _skip_ws_comments(text, vs, allow_comments)
+        if text[vs] != "[":
+            raise MergeError(f"'{arr_path}' is not an array in {path}")
+        arr_start = vs
 
     # Walk array items to find matching object.
     i = _skip_ws_comments(text, arr_start + 1, allow_comments)
@@ -1412,9 +1533,7 @@ def _process_entry(
             continue
 
         if merged != text:
-            if check:
-                changed.append(f"{label}: would change {target}")
-            elif is_managed_symlink:
+            if is_managed_symlink:
                 errors.append(
                     f"{label}: refusing to write through managed symlink {target}; "
                     "update the tracked source and re-apply"
@@ -1516,10 +1635,7 @@ def merge(argv: Sequence[str]) -> int:
         all_errors.extend(errors)
 
     for line in all_changed:
-        if args.check:
-            print(line)
-        else:
-            print(line)
+        print(line)
 
     if all_errors:
         for err in all_errors:

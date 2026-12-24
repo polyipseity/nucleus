@@ -1,9 +1,9 @@
-"""The assembled user registry, printed as a ``users``/``primaryUser`` JSON document.
+"""The assembled user registry, projected into typed records or printed as JSON.
 
 The assembly is :mod:`nucleus.core.users`, the same code the POSIX consumers
 read, so the hosts cannot drift apart. This module resolves the checkout,
-assembles the Windows registry, and prints the document Windows callers index
-into.
+assembles the Windows registry, projects the document into the typed records
+the apply reads, and prints the document Windows callers index into.
 
 The three failures reported here keep their exact text, so a caller matching on
 that text still matches.
@@ -12,6 +12,7 @@ that text still matches.
 import os
 import sys
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import cast
 
@@ -20,7 +21,7 @@ from nucleus.core.jsonio import JSON
 from nucleus.core.output import Level
 
 """Public API of this module."""
-__all__ = ("assemble", "main")
+__all__ = ("UserRecord", "assemble", "main", "user_records")
 
 """The label every error line carries."""
 _COMMAND = "Load-UserRegistry"
@@ -33,6 +34,23 @@ _REPO_ROOT_ENV = "NUCLEUS_REPO_ROOT"
 
 """The assembled document's last key, which names a user instead of holding one."""
 _PRIMARY_USER = "primaryUser"
+
+
+@dataclass(frozen=True, slots=True)
+class UserRecord:
+    """One managed user's record, as the registry document projects it."""
+
+    name: str
+    """The username every step is keyed by."""
+
+    home: Path
+    """That user's profile directory."""
+
+    dsc_config_files: tuple[str, ...] = ()
+    """The per-user DSC files the user's registry entry appends."""
+
+    dev_repos: Mapping[str, JSON] = field(default_factory=dict)
+    """The user's ``devRepos`` declaration, which decides the clone step."""
 
 
 def main(argv: Sequence[str]) -> int:
@@ -106,6 +124,48 @@ def assemble(root: Path) -> Mapping[str, JSON]:
             None,
         ),
     }
+
+
+def user_records(document: Mapping[str, JSON]) -> tuple[UserRecord, ...]:
+    """Return the registry document's users, rejecting a record it cannot place."""
+    rows = document.get("users")
+    if not isinstance(rows, list):
+        raise users.RegistryError("the user registry carries no users list")
+    records: list[UserRecord] = []
+    for row in cast("list[JSON]", rows):
+        if not isinstance(row, Mapping):
+            raise users.RegistryError(
+                "the user registry carries a record that is not an object"
+            )
+        body = cast("Mapping[str, JSON]", row)
+        name = body.get("name")
+        home = body.get("homeDirectory")
+        if not isinstance(name, str) or not isinstance(home, str):
+            raise users.RegistryError(
+                "the user registry carries a record with no home directory"
+            )
+        declared = body.get("dscConfigFiles")
+        dev_repos = body.get("devRepos")
+        records.append(
+            UserRecord(
+                name=name,
+                home=Path(home),
+                dsc_config_files=tuple(
+                    entry for entry in _list(declared) if isinstance(entry, str)
+                ),
+                dev_repos=(
+                    cast("Mapping[str, JSON]", dev_repos)
+                    if isinstance(dev_repos, Mapping)
+                    else {}
+                ),
+            )
+        )
+    return tuple(records)
+
+
+def _list(value: JSON) -> list[JSON]:
+    """Return ``value`` as a list, or an empty list when it is not one."""
+    return cast("list[JSON]", value) if isinstance(value, list) else []
 
 
 def _emit(message: str, level: Level | None) -> None:

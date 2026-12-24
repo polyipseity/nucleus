@@ -26,6 +26,7 @@ A new exclusion needs a category id, tier, and `# ref:`.
 | B3 | `schema_validation.py` | `vendor/` | T3 | Speed; secrets by gitignore + `Tree.gitignored` | Quarterly |
 | B6 | `repo_policy_pattern.py`, `repo_policy_data.py` | `vendor/` | T3 | Supplemented by `Tree.gitignored` | Quarterly |
 | B7 | `src/nucleus/core/tree.py` | `vendor/` | T3 | Supplemented by `Tree.gitignored` | Quarterly |
+| B8 | `repo_policy_pattern.py` | `tests/fixtures/user-registry/` | T3 | The fixture intentionally models host-keyed `homeDirectory` values for MacBook, NixOS, and Windows; its synthetic `/Users/test-user` and `/home/test-user` paths are fixture data rather than machine paths | Quarterly; scoped and full-mode fixture-shape tests |
 
 ### Category C: content pattern (grep -v)
 
@@ -50,4 +51,4 @@ A new exclusion needs a category id, tier, and `# ref:`.
 
 | ID | Files | Entry | Tier | Reason | Verify |
 | --- | --- | --- | --- | --- | --- |
-| E1 | `.agents/skills/nucleus-platform/references/upstream-workarounds.md` | All entries (W01-W24) | T3 | Workarounds for upstream limitations; temporary entries re-checked quarterly, permanent entries listed only | Error if a referenced path is missing (`run_upstream_workaround_staleness`, step 13) |
+| E1 | `.agents/skills/nucleus-platform/references/upstream-workarounds.md` | All entries (W01-W24) | T3 | Workarounds for upstream limitations; temporary entries re-checked quarterly, permanent entries listed only | Error if a referenced path is missing (`repo_policy_data.py` `_upstream_workarounds`, rule `upstream workaround staleness`, step 13) |

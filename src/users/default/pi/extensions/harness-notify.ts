@@ -20,7 +20,7 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { readdirSync, readFileSync, unlinkSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, join, posix, win32 } from "node:path";
 
 const NOTIFY_COMMAND = "nucleus";
 // Bounds the wait at agent settle; any longer and a wedged network call would
@@ -29,21 +29,25 @@ const NOTIFY_TIMEOUT_MS = 15_000;
 const FAILED_NOTIFICATION_CAP = 3;
 
 /**
- * Nucleus USER root, mirroring `nucleus utils shell user-root`.  pi is
- * provisioned on macOS, NixOS and Windows, so the path cannot be
- * platform-specific.
+ * Nucleus USER root, mirroring `nucleus utils shell user-root` and the other
+ * harness bridge extensions.  pi is provisioned on macOS, NixOS and Windows, so
+ * the path cannot be platform-specific.
  */
-function nucleusUserRoot(): string {
-  if (process.platform === "darwin") {
-    return join(homedir(), "Library", "Application Support", "nucleus");
+export function nucleusUserRoot(
+  platform: NodeJS.Platform = process.platform,
+  env: NodeJS.ProcessEnv = process.env,
+  home: () => string = homedir,
+): string {
+  if (platform === "darwin") {
+    return posix.join(home(), "Library", "Application Support", "nucleus");
   }
-  if (process.platform === "win32") {
-    const localAppData = process.env.LOCALAPPDATA;
+  if (platform === "win32") {
+    const localAppData = env.LOCALAPPDATA;
     return localAppData
-      ? join(localAppData, "nucleus")
-      : join(homedir(), "AppData", "Local", "nucleus");
+      ? win32.join(localAppData, "nucleus")
+      : win32.join(home(), "AppData", "Local", "nucleus");
   }
-  return join(homedir(), ".local", "share", "nucleus");
+  return posix.join(home(), ".local", "share", "nucleus");
 }
 
 /**

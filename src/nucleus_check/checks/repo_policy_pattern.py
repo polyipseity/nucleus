@@ -20,8 +20,8 @@ from dataclasses import dataclass
 from fnmatch import fnmatchcase
 
 from nucleus.core.pssa import POWERSHELL_PATHSPECS, POWERSHELL_SUFFIXES
-from nucleus.core.tree import split_lines
 from nucleus_check import report
+from nucleus_check.checks.policy_paths import RELEASE_AGES, REMOVED_SKIP_PATHS
 from nucleus_check.policy import (
     RuleReport,
     Suppressions,
@@ -302,7 +302,7 @@ _CONFIG_DIRS = (
 )
 
 """The lone config file outside the package config directories."""
-_CONFIG_FILES = ("src/nucleus_check/release-ages.json",)
+_CONFIG_FILES = (RELEASE_AGES,)
 
 """The id the config-method annotation carries."""
 _CONFIG_RULE = "config-method"
@@ -555,18 +555,11 @@ def _logging_self_checks(tree: Tree, title: str) -> list[Finding]:
 
 # --- removed skip mechanism ---------------------------------------------------
 
-"""The paths whose files the skip scan reads."""
-_SKIP_PATHSPECS = (
-    "scripts",
-    "src/nucleus/core/merge_harness_models.py",
-    "src/nucleus_ai/litellm_aliases.py",
-    "src/nucleus_check/instruction_byte_cap.py",
-    "src/nucleus_macos/wallpaper_store.py",
-    "src/nucleus_utils/shell",
-    "src/nucleus_utils/trust_pi.py",
-    "src/nucleus_utils/trust_vscode.py",
-    "tests",
-)
+"""The paths whose files the skip scan reads, as git pathspecs."""
+_SKIP_PATHSPECS = tuple(path.removesuffix("/") for path in REMOVED_SKIP_PATHS)
+
+"""The paths a scoped skip scan may name."""
+_SKIP_SCOPED_PREFIXES = REMOVED_SKIP_PATHS
 
 """Each removed construct and the pattern that finds it, in check order."""
 _SKIP_CONSTRUCTS = (
@@ -586,19 +579,6 @@ _SKIP_CONSTRUCTS = (
         "TESTS_SKIPPED",
         re.compile(r"(^|[^A-Za-z0-9_])TESTS_SKIPPED([^A-Za-z0-9_]|$)"),
     ),
-)
-
-"""The paths a scoped skip scan may name."""
-_SKIP_SCOPED_PREFIXES = (
-    "scripts/",
-    "src/nucleus/core/merge_harness_models.py",
-    "src/nucleus_ai/litellm_aliases.py",
-    "src/nucleus_check/instruction_byte_cap.py",
-    "src/nucleus_macos/wallpaper_store.py",
-    "src/nucleus_utils/shell/",
-    "src/nucleus_utils/trust_pi.py",
-    "src/nucleus_utils/trust_vscode.py",
-    "tests/",
 )
 
 
@@ -1258,30 +1238,27 @@ _FIXTURE_PREFIX = "tests/fixtures/"
 """An absolute home path, which pins a fixture to one machine."""
 _HOME_PATHS = ("/Users/", "/home/")
 
+"""The fixture subtree whose host-keyed homeDirectory values model platform homes."""
+# WHY: the user-registry fixture intentionally models host-keyed homeDirectory
+# values for MacBook, NixOS, and Windows, so its synthetic /Users/test-user and
+# /home/test-user paths are fixture data rather than machine-specific repo paths.
+# ref: allow-and-deny-lists.instructions.md#B8 -- host-keyed user-registry fixture
+_FIXTURE_HOME_EXEMPT = "tests/fixtures/user-registry/"
+
 
 def _fixture_shape(tree: Tree, has_args: bool, paths: tuple[str, ...]) -> _Scanned:
-    """Report fixture names or contents that cannot be used portably."""
+    """Report fixture contents that cannot be used portably."""
     title = "fixture shape policy"
     files = paths if has_args else tree.tracked(f"{_FIXTURE_PREFIX}*")
     findings: list[Finding] = []
     for path in files:
         if not path.startswith(_FIXTURE_PREFIX):
             continue
-        if "=" in path.rsplit("/", 1)[-1]:
-            findings.append(
-                Finding(
-                    rule=title,
-                    path=path,
-                    message=(
-                        f"{path}: fixture name contains '=', which awk reads as "
-                        "a variable assignment; generate it at runtime instead"
-                    ),
-                )
-            )
+        if path.startswith(_FIXTURE_HOME_EXEMPT):
+            continue
         if not (tree.root / path).is_file():
             continue
-        lines = split_lines(tree.text(path))
-        if lines and any(marker in lines[0] for marker in _HOME_PATHS):
+        if any(marker in line for line in tree.lines(path) for marker in _HOME_PATHS):
             findings.append(
                 Finding(
                     rule=title,

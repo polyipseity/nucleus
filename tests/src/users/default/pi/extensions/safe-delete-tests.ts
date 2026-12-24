@@ -33,12 +33,12 @@ type ToolCallHandler = (
 	ctx: unknown,
 ) => Promise<{ block?: boolean; reason?: string } | undefined>;
 
-function approvalConfig(value: boolean): { root: string; configPath: string } {
+function approvalConfig(value: boolean, notify = true): { root: string; configPath: string } {
 	const root = mkdtempSync(join(tmpdir(), "nucleus-safe-delete-"));
 	const configPath = join(root, "config.json");
 	writeFileSync(
 		configPath,
-		JSON.stringify({ "harness-notify": { enable: true }, "harness-approval": { enable: value } }),
+		JSON.stringify({ "harness-notify": { enable: notify }, "harness-approval": { enable: value } }),
 	);
 	return { root, configPath };
 }
@@ -178,6 +178,33 @@ test("the approval enable switch false leaves ask confirmations unprompted", asy
 	}
 });
 
+test("the harness-notify master switch false leaves ask confirmations unprompted", async () => {
+	const { root, configPath } = approvalConfig(true, false);
+	try {
+		const handler = loadHandler(configPath, TYPED_ASK);
+		let confirmCalls = 0;
+		let selectCalls = 0;
+		const result = await handler(deletionEvent, {
+			hasUI: true,
+			ui: {
+				confirm: async () => {
+					confirmCalls += 1;
+					return true;
+				},
+				select: async () => {
+					selectCalls += 1;
+					return "Allow";
+				},
+			},
+		});
+		expect(result).toBeUndefined();
+		expect(confirmCalls).toBe(0);
+		expect(selectCalls).toBe(0);
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
 test("the approval enable switch true keeps ask confirmations", async () => {
 	const { root, configPath } = approvalConfig(true);
 	try {
@@ -194,6 +221,91 @@ test("the approval enable switch true keeps ask confirmations", async () => {
 		});
 		expect(result).toEqual({ block: true, reason: "Blocked by safe-delete extension" });
 		expect(confirmCalls).toBe(1);
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test("the select prompt allows an ask verdict when Allow is chosen", async () => {
+	const { root, configPath } = approvalConfig(true);
+	try {
+		const handler = loadHandler(configPath, TYPED_ASK);
+		const selectCalls: Array<{ message: string; options: string[] }> = [];
+		const result = await handler(deletionEvent, {
+			hasUI: true,
+			ui: {
+				select: async (message: string, options: string[]) => {
+					selectCalls.push({ message, options });
+					return "Allow";
+				},
+			},
+		});
+		expect(result).toBeUndefined();
+		expect(selectCalls).toHaveLength(1);
+		expect(selectCalls[0]?.options).toEqual(["Allow", "Block"]);
+		expect(selectCalls[0]?.message).toContain("Safe-delete filter requires confirmation");
+		expect(selectCalls[0]?.message).toContain("rm -rf build");
+		expect(selectCalls[0]?.message).toContain("no approval sources enabled");
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test("the select prompt blocks an ask verdict for a non-Allow choice", async () => {
+	const { root, configPath } = approvalConfig(true);
+	try {
+		const handler = loadHandler(configPath, TYPED_ASK);
+		const result = await handler(deletionEvent, {
+			hasUI: true,
+			ui: {
+				select: async () => "Block",
+			},
+		});
+		expect(result).toEqual({ block: true, reason: "Blocked by safe-delete extension" });
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test("an ask without hasUI blocks without prompting", async () => {
+	const { root, configPath } = approvalConfig(true);
+	try {
+		const handler = loadHandler(configPath, TYPED_ASK);
+		let promptCalls = 0;
+		const result = await handler(deletionEvent, {
+			hasUI: false,
+			ui: {
+				confirm: async () => {
+					promptCalls += 1;
+					return true;
+				},
+				select: async () => {
+					promptCalls += 1;
+					return "Allow";
+				},
+			},
+		});
+		expect(result).toEqual({
+			block: true,
+			reason:
+				"Blocked by the safe-delete filter (ask) and no confirmation UI is available. no approval sources enabled Use safe-rm or rip2 instead.",
+		});
+		expect(promptCalls).toBe(0);
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test("an ask with no confirm or select prompt blocks without throwing", async () => {
+	const { root, configPath } = approvalConfig(true);
+	try {
+		const handler = loadHandler(configPath, TYPED_ASK);
+		const result = await handler(deletionEvent, { hasUI: true, ui: {} });
+		expect(result).toEqual({
+			block: true,
+			reason:
+				"Blocked by the safe-delete filter (ask) and no confirmation UI is available. no approval sources enabled Use safe-rm or rip2 instead.",
+		});
 	} finally {
 		rmSync(root, { recursive: true, force: true });
 	}

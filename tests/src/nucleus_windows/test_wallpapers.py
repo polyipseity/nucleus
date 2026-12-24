@@ -2,11 +2,13 @@
 
 import shutil
 import sys
+from collections.abc import Callable, Mapping
 from pathlib import Path
 
 import pytest
 
 from nucleus.core import process
+from nucleus.core.jsonio import JSON
 from nucleus_windows import service_entries, wallpapers
 
 """Public API of this test module (empty)."""
@@ -64,6 +66,19 @@ def _decryptor(log: list[Path], payload: bytes = b"pixels"):
         """Record ``source`` and answer the plaintext."""
         log.append(source)
         return payload
+
+    return decrypt
+
+
+def _document_decryptor(
+    log: list[Path], document: Mapping[str, JSON]
+) -> Callable[[Path], Mapping[str, JSON]]:
+    """Return a document decryptor that records the source it was handed."""
+
+    def decrypt(source: Path) -> Mapping[str, JSON]:
+        """Record ``source`` and answer ``document``."""
+        log.append(source)
+        return document
 
     return decrypt
 
@@ -457,6 +472,72 @@ def test_the_deploy_directory_is_created_for_a_user_who_has_sources(
     assert not _deployed(tmp_path).exists()
     wallpapers.sync_inventory(repo_root=repo, users=[user], decrypt=_decryptor([]))
     assert _deployed(tmp_path).is_dir()
+
+
+def test_plaintext_encodes_the_decrypted_data_payload(tmp_path: Path) -> None:
+    """The shared helper returns the decrypted document's data as latin-1 bytes."""
+    blob = tmp_path / "a.png.sops"
+    log: list[Path] = []
+    assert (
+        wallpapers.plaintext(
+            blob, decrypt=_document_decryptor(log, {"data": "caf\u00e9"})
+        )
+        == b"caf\xe9"
+    )
+    assert log == [blob]
+
+
+def test_plaintext_rejects_a_document_with_no_string_data(tmp_path: Path) -> None:
+    """A decrypted document without a string ``data`` payload cannot deploy."""
+    blob = tmp_path / "a.png.sops"
+    for document in ({}, {"data": 1}, {"data": None}):
+        with pytest.raises(TypeError, match="carries no data"):
+            wallpapers.plaintext(blob, decrypt=_document_decryptor([], document))
+
+
+def test_wallpapers_main_decrypts_through_the_shared_plaintext_helper(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The entry point hands its blob to the shared plaintext helper."""
+    user = tmp_path.name
+    repo = _repo(tmp_path, user, blobs=("a.png.sops",))
+    monkeypatch.setenv("HOME", str(tmp_path))
+    seen: list[Path] = []
+
+    def plaintext(
+        blob: Path, *, decrypt: Callable[[Path], Mapping[str, JSON]]
+    ) -> bytes:
+        """Record the blob and answer bytes without running the chain."""
+        del decrypt
+        seen.append(blob)
+        return b"pixels"
+
+    monkeypatch.setattr(wallpapers, "plaintext", plaintext)
+    assert (
+        service_entries.wallpapers_main(
+            [
+                "--repo-root",
+                str(repo),
+                "--gpg-exe",
+                "gpg",
+                "--host-key-path",
+                str(tmp_path / "machine-key"),
+                "--sops-exe",
+                "sops",
+                "--primary-ssh-key-path",
+                "",
+                "--user",
+                user,
+                "--output-dir",
+                str(tmp_path / "out"),
+            ]
+        )
+        == 0
+    )
+    assert seen == [
+        repo / "src" / "users" / user / "wallpapers" / "encrypted" / "a.png.sops"
+    ]
+    assert (tmp_path / "Pictures" / "wallpapers" / "a.png").read_bytes() == b"pixels"
 
 
 def test_wallpapers_main_reports_a_malformed_decrypted_document(

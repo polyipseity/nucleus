@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from nucleus.core import repo
 from nucleus_nixos import _support, app_autostart, charge_limit, menu_bar
 
 """Public API of this test module (empty)."""
@@ -23,9 +24,6 @@ _nixos_artifact = pytest.mark.skipif(
     sys.platform == "win32",
     reason="/sys/class/power_supply and /nix/var/nix profiles are NixOS paths",
 )
-
-"""The repository root, from this file's location."""
-_REPO_ROOT = Path(__file__).resolve().parents[3]
 
 
 def interpreter(tmp_path: Path) -> str:
@@ -62,11 +60,15 @@ def record(monkeypatch: pytest.MonkeyPatch, status: int = 0) -> Recorded:
 
 
 def isolate(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    """Keep repo-root resolution off the real checkout and the real SYSTEM file."""
+    """Keep repo-root resolution off the real checkout, SYSTEM file, and git."""
     monkeypatch.setenv("NUCLEUS_REPO_ROOT_SYSTEM_FILE", str(tmp_path / "absent"))
     monkeypatch.delenv("NUCLEUS_REPO_ROOT", raising=False)
-    monkeypatch.setattr(_support, "_walk_up", lambda: None)
-    monkeypatch.setattr(_support, "_git_root", lambda: None)
+    monkeypatch.setattr(
+        _support,
+        "__file__",
+        str(tmp_path / "absent" / "src" / "nucleus_nixos" / "_support.py"),
+    )
+    monkeypatch.setattr(repo, "_git_root", lambda: None)
 
 
 def checkout(tmp_path: Path) -> Path:
@@ -238,70 +240,3 @@ def test_charge_limit_fails_when_the_power_supply_root_is_missing(
     """An absent sysfs class root fails the step."""
     with pytest.raises(_support.ActivationError):
         charge_limit.run((str(tmp_path / "absent"),))
-
-
-def test_repo_root_prefers_the_configured_checkout(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """``NUCLEUS_REPO_ROOT`` wins and is resolved to its physical path."""
-    isolate(monkeypatch, tmp_path)
-    root = checkout(tmp_path)
-    monkeypatch.setenv("NUCLEUS_REPO_ROOT", str(root))
-
-    assert _support.repo_root() == root.resolve()
-
-
-@_nixos_artifact
-def test_repo_root_reads_the_system_file(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The SYSTEM repo-root file names the checkout when the env is unset."""
-    isolate(monkeypatch, tmp_path)
-    root = checkout(tmp_path)
-    source = tmp_path / "repo-root"
-    source.write_text(f"{root}\n", encoding="utf-8")
-    monkeypatch.setenv("NUCLEUS_REPO_ROOT_SYSTEM_FILE", str(source))
-
-    assert _support.repo_root() == root.resolve()
-
-
-def test_repo_root_rejects_a_store_snapshot(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """A store snapshot in the SYSTEM file is warned about and never returned."""
-    isolate(monkeypatch, tmp_path)
-    source = tmp_path / "repo-root"
-    source.write_text("/nix/store/snapshot\n", encoding="utf-8")
-    monkeypatch.setenv("NUCLEUS_REPO_ROOT_SYSTEM_FILE", str(source))
-
-    assert _support.repo_root() is None
-
-    captured = capsys.readouterr()
-    assert "Nix store path" in captured.err
-    assert "cannot determine nucleus repository root" in captured.err
-
-
-@_nixos_artifact
-def test_repo_root_falls_back_to_git(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The git arm resolves the checkout last."""
-    monkeypatch.setenv("NUCLEUS_REPO_ROOT_SYSTEM_FILE", str(tmp_path / "absent"))
-    monkeypatch.delenv("NUCLEUS_REPO_ROOT", raising=False)
-    root = checkout(tmp_path)
-    monkeypatch.setattr(_support, "_walk_up", lambda: None)
-    monkeypatch.setattr(_support.shutil, "which", lambda _name: "/usr/bin/git")
-    monkeypatch.setattr(
-        _support,
-        "run",
-        lambda _argv, _env=None: subprocess.CompletedProcess(
-            ["git"], 0, f"{root}\n", ""
-        ),
-    )
-
-    assert _support.repo_root() == root.resolve()
-
-
-def test_repo_root_walks_up_from_the_package() -> None:
-    """The walk-up arm finds this checkout from ``src/nucleus_nixos``."""
-    assert _support._walk_up() == _REPO_ROOT

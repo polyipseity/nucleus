@@ -8,9 +8,15 @@ from pathlib import Path
 import pytest
 
 from nucleus_utils import artifacts
+from tests.scripts_support import REPO_ROOT
 
 """Public API of this test module (empty)."""
 __all__: tuple[str, ...] = ()
+
+"""The Nix authoring reference recording the refetch repair path."""
+_REPAIR_GUIDANCE = (
+    REPO_ROOT / ".agents/skills/nucleus-platform/references/nix-authoring.md"
+)
 
 """The three model files the qmd lockfile pins."""
 MODELS = (
@@ -214,3 +220,10 @@ def test_an_unknown_verb_exits_non_zero(capsys: pytest.CaptureFixture[str]) -> N
     """A mistyped verb reports itself instead of deploying nothing."""
     assert artifacts.run(("deploy-models-v2",)) == 1
     assert "unknown verb: deploy-models-v2" in capsys.readouterr().err
+
+
+def test_repair_guidance_records_the_rerun_path() -> None:
+    """The Nix guide says a corrupt provisioned artifact is repaired by a rerun."""
+    text = _REPAIR_GUIDANCE.read_text(encoding="utf-8")
+    assert "repair a corrupt provisioned artifact" in text
+    assert "rerun of the provision" in text

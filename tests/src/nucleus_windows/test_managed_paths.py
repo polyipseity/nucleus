@@ -120,3 +120,77 @@ def test_host_path_keeps_the_drive_root_separator() -> None:
 def test_host_path_splits_a_posix_path_unchanged() -> None:
     """A value with no backslash is the host's own parsing of the same path."""
     assert managed_paths.host_path("/local/nucleus") == Path("/local/nucleus")
+
+
+def test_managed_path_directories_keeps_the_managed_bin_entries() -> None:
+    """Only entries naming a ``nucleus\\bin`` directory survive, in PATH order."""
+    environ = {
+        "PATH": (
+            r"C:\Users\me\.local\bin;C:\Users\me\AppData\Local\nucleus\bin;"
+            r"C:\ProgramData\nucleus\bin;C:\Windows\System32"
+        )
+    }
+    assert managed_paths.managed_path_directories(environ) == (
+        r"C:\Users\me\AppData\Local\nucleus\bin;C:\ProgramData\nucleus\bin"
+    )
+
+
+def test_managed_path_directories_matches_case_insensitively() -> None:
+    """Windows PATH matching ignores case, as the managed filter always has."""
+    environ = {"PATH": r"D:\NUCLEUS\BIN;C:\nucleus\BIN;C:\nucleus\bin"}
+    assert managed_paths.managed_path_directories(environ) == (
+        r"D:\NUCLEUS\BIN;C:\nucleus\BIN;C:\nucleus\bin"
+    )
+
+
+def test_managed_path_directories_answers_empty_without_a_managed_entry() -> None:
+    """An unset or unmatched PATH keeps nothing."""
+    assert managed_paths.managed_path_directories({}) == ""
+    assert managed_paths.managed_path_directories({"PATH": r"C:\Windows"}) == ""
+
+
+def test_profile_dir_prefers_userprofile_then_home() -> None:
+    """USERPROFILE answers first and HOME names the profile when it is unset."""
+    assert (
+        managed_paths.profile_dir(
+            {"USERPROFILE": "C:\\Users\\win", "HOME": "/home/posix"}
+        )
+        == "C:\\Users\\win"
+    )
+    assert managed_paths.profile_dir({"HOME": "/home/posix"}) == "/home/posix"
+
+
+def test_profile_dir_errors_when_no_profile_variable_is_set() -> None:
+    """A profile-less environment is an error, not an invented directory."""
+    with pytest.raises(
+        managed_paths.ManagedPathError, match="neither USERPROFILE nor HOME"
+    ):
+        managed_paths.profile_dir({})
+    with pytest.raises(
+        managed_paths.ManagedPathError, match="neither USERPROFILE nor HOME"
+    ):
+        managed_paths.profile_dir({"USERPROFILE": "  ", "HOME": ""})
+
+
+def test_program_data_answers_the_environment_value() -> None:
+    """The machine ProgramData directory comes from PROGRAMDATA."""
+    assert (
+        managed_paths.program_data({"PROGRAMDATA": "C:\\ProgramData"})
+        == "C:\\ProgramData"
+    )
+
+
+def test_program_data_errors_when_unset_or_blank() -> None:
+    """Without PROGRAMDATA the machine directory is undefined."""
+    with pytest.raises(managed_paths.ManagedPathError, match="PROGRAMDATA is unset"):
+        managed_paths.program_data({})
+    with pytest.raises(managed_paths.ManagedPathError, match="PROGRAMDATA is unset"):
+        managed_paths.program_data({"PROGRAMDATA": "  "})
+
+
+def test_host_path_normalizes_a_user_root_below_a_posix_localappdata() -> None:
+    """The USER root composes with host_path for an environment's own separator."""
+    environ = {"LOCALAPPDATA": "/tmp/local"}
+    assert managed_paths.host_path(managed_paths.user_root(environ)) == (
+        Path("/tmp/local") / "nucleus"
+    )

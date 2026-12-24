@@ -12,7 +12,7 @@ from typing import cast
 
 import pytest
 
-from nucleus.core import jsonio
+from nucleus.core import jsonio, users
 from nucleus.core.jsonio import JSON
 from nucleus_windows import user_registry
 
@@ -188,3 +188,67 @@ def test_an_empty_registry_is_refused(
     (root / "src" / "users" / "default").mkdir(parents=True)
     assert user_registry.main(["--repo-root", str(root)]) == 1
     assert "User registry contains no users" in capsys.readouterr().err
+
+
+def _document(*bodies: Mapping[str, JSON]) -> dict[str, JSON]:
+    """Return a registry document carrying ``bodies`` as its users."""
+    return {
+        "users": [body for body in bodies],
+        "primaryUser": bodies[0] if bodies else None,
+    }
+
+
+def test_a_user_record_keeps_its_home_files_and_dev_repos() -> None:
+    """Every field the apply reads is projected from the registry document."""
+    records = user_registry.user_records(
+        _document(
+            {
+                "name": "admin",
+                "homeDirectory": "C:/Users/admin",
+                "dscConfigFiles": ["env.dsc.yml"],
+                "devRepos": {"enable": True, "repositories": [{"name": "x"}]},
+            }
+        )
+    )
+    assert records == (
+        user_registry.UserRecord(
+            name="admin",
+            home=Path("C:/Users/admin"),
+            dsc_config_files=("env.dsc.yml",),
+            dev_repos={"enable": True, "repositories": [{"name": "x"}]},
+        ),
+    )
+
+
+def test_a_user_record_without_a_home_is_refused() -> None:
+    """A record with no profile directory would converge the wrong place."""
+    with pytest.raises(users.RegistryError, match="no home directory"):
+        user_registry.user_records(_document({"name": "admin"}))
+
+
+def test_a_document_without_a_users_list_is_refused() -> None:
+    """An empty document is a broken registry, not an empty host."""
+    with pytest.raises(users.RegistryError, match="no users list"):
+        user_registry.user_records({})
+
+
+def test_a_record_that_is_not_an_object_is_refused() -> None:
+    """A malformed user row is refused instead of skipped."""
+    with pytest.raises(users.RegistryError, match="not an object"):
+        user_registry.user_records({"users": ["admin"], "primaryUser": None})
+
+
+def test_declared_user_files_keep_only_string_entries() -> None:
+    """A non-list field and non-string entries contribute no DSC file."""
+    records = user_registry.user_records(
+        _document(
+            {"name": "admin", "homeDirectory": "C:/Users/admin", "dscConfigFiles": "x"},
+            {
+                "name": "guest",
+                "homeDirectory": "C:/Users/guest",
+                "dscConfigFiles": [1, "env.dsc.yml"],
+            },
+        )
+    )
+    assert records[0].dsc_config_files == ()
+    assert records[1].dsc_config_files == ("env.dsc.yml",)

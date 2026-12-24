@@ -12,27 +12,29 @@ order.
 
 import getpass
 import os
-import shutil
 import sys
 import tempfile
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
 from nucleus import Invocation
-from nucleus.core import jsonio, output, process
+from nucleus.core import output, process, users
 from nucleus.core.jsonio import JSON
 from nucleus.core.output import Level
 from nucleus_apply import history
 from nucleus_svc import log_management
 from nucleus_windows import (
+    config_deploy,
     executable,
     managed_paths,
     managed_services,
     service_entries,
     setup_pi,
+    tooling,
     user_registry,
+    user_services,
     wallpapers,
 )
 from nucleus_windows.secrets import decrypt as secrets_decrypt
@@ -90,22 +92,11 @@ _DSC_SUFFIX = ".dsc.yml"
 """The suffix a pinned copy appends in place of the source suffix."""
 _LOCKED_SUFFIX = ".locked.dsc.yml"
 
-"""The WinGet package directory that carries SOPS."""
-_SOPS_PACKAGE = "SecretsOPerationS.SOPS_*"
-
-"""The WinGet package directory that carries prek."""
-_PREK_PACKAGE = "j178.Prek_*"
-
 """The lockfile that pins every converted WinGet package."""
 _LOCKFILE = Path("src") / "lockfiles" / "lockfile.json"
 
 """The service registry, which declares the camilladsp port and the log roots."""
 _SERVICES_JSON = Path("src") / "nucleus_svc" / "services.json"
-
-"""The declared WinGet package set that the packages DSC file narrows to."""
-_WINGET_PACKAGES = (
-    Path("src") / "nucleus_windows" / "host" / "system" / "winget-packages.json"
-)
 
 """The SOPS configuration the host-age-key registration rewrites."""
 _SOPS_YAML = ".sops.yaml"
@@ -180,23 +171,6 @@ class _Options:
     def system(self) -> bool:
         """Whether the machine-level remote-access and power steps run."""
         return not (self.no_system_parity or self.no_optional_parity)
-
-
-@dataclass(frozen=True, slots=True)
-class _User:
-    """One managed user's record, as the registry document projects it."""
-
-    name: str
-    """The username every step is keyed by."""
-
-    home: Path
-    """That user's profile directory."""
-
-    dsc_config_files: tuple[str, ...] = ()
-    """The per-user DSC files the user's registry entry appends."""
-
-    dev_repos: Mapping[str, JSON] = field(default_factory=dict)
-    """The user's ``devRepos`` declaration, which decides the clone step."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -337,9 +311,12 @@ def _apply(options: _Options) -> None:
 
 def _preflight(
     document: Mapping[str, JSON], options: _Options
-) -> tuple[tuple[_User, ...], tuple[str, ...]]:
+) -> tuple[tuple[user_registry.UserRecord, ...], tuple[str, ...]]:
     """Validate the requested users and return them with the DSC files to apply."""
-    records = _user_records(document)
+    try:
+        records = user_registry.user_records(document)
+    except users.RegistryError as error:
+        raise _ApplyError(str(error)) from error
     known = {record.name for record in records}
     for name in options.users:
         if name not in known:
@@ -356,40 +333,16 @@ def _preflight(
             f"current user '{session}' must be included in -Users ({', '.join(wanted)})"
         )
     selected = tuple(record for record in records if record.name in wanted)
-    return selected, _config_files(records, wanted, options.config_files)
+    try:
+        config_files = config_deploy.config_files(records, wanted, options.config_files)
+    except config_deploy.ConfigDeployError as error:
+        raise _ApplyError(str(error)) from error
+    return selected, config_files
 
 
-def _config_files(
-    records: tuple[_User, ...],
-    users: tuple[str, ...],
-    requested: tuple[str, ...],
-) -> tuple[str, ...]:
-    """Return the DSC files to apply, with each selected user's files appended.
-
-    A per-user entry stays a plain file name under ``user/``: a separator or a
-    ``..`` would let a registry entry name a file outside the directory the host
-    owns, so it is refused rather than normalised.
-    """
-    effective = list(requested)
-    for record in records:
-        if record.name not in users:
-            continue
-        for name in record.dsc_config_files:
-            if not name.strip():
-                continue
-            if "\\" in name or "/" in name or ".." in name:
-                raise _ApplyError(
-                    f"user '{record.name}' dscConfigFiles entry '{name}' contains "
-                    "path separators or '..'; entries must be plain filenames "
-                    "relative to the user/ directory"
-                )
-            candidate = f"user/{name}"
-            if candidate not in effective:
-                effective.append(candidate)
-    return tuple(effective)
-
-
-def _identity(paths: _Paths, options: _Options, users: tuple[_User, ...]) -> None:
+def _identity(
+    paths: _Paths, options: _Options, users: tuple[user_registry.UserRecord, ...]
+) -> None:
     """Prove the machine identity, create each hub, and materialize secrets."""
     if options.system:
         _service(
@@ -458,7 +411,7 @@ def _register_host_key(paths: _Paths) -> None:
     )
 
 
-def _sync_user_secret(paths: _Paths, user: _User) -> None:
+def _sync_user_secret(paths: _Paths, user: user_registry.UserRecord) -> None:
     """Materialize one user's secrets from their own SSH key, else the primary's."""
     own_key = user.home / ".ssh" / f"ssh_personal_{user.name}"
     fallback = own_key if own_key.is_file() else paths.primary_ssh_key
@@ -481,7 +434,7 @@ def _sync_user_secret(paths: _Paths, user: _User) -> None:
     _service("secrets", *arguments)
 
 
-def _wallpapers(paths: _Paths, users: tuple[_User, ...]) -> str:
+def _wallpapers(paths: _Paths, users: tuple[user_registry.UserRecord, ...]) -> str:
     """Deploy the decrypted wallpapers and return the one that is now active.
 
     The deployed path feeds the DSC wallpaper resource, so it is read from the
@@ -495,7 +448,17 @@ def _wallpapers(paths: _Paths, users: tuple[_User, ...]) -> str:
         deployed = wallpapers.sync_inventory(
             repo_root=paths.repo_root,
             users=(session,),
-            decrypt=lambda blob: _plaintext(paths, blob),
+            decrypt=lambda blob: wallpapers.plaintext(
+                blob,
+                decrypt=lambda path: service_entries.decrypted(
+                    path,
+                    repo_root=paths.repo_root,
+                    gpg_exe=Path(paths.gpg),
+                    host_key_path=paths.machine_ssh_key,
+                    sops_exe=Path(paths.sops),
+                    primary_ssh_key_path=paths.primary_ssh_key or None,
+                ),
+            ),
         )
         wallpapers.remove_stale(
             record.home / "Pictures" / "wallpapers",
@@ -510,22 +473,6 @@ def _wallpapers(paths: _Paths, users: tuple[_User, ...]) -> str:
     ) as error:
         raise _ApplyError(str(error)) from error
     return "" if deployed is None else str(deployed)
-
-
-def _plaintext(paths: _Paths, blob: Path) -> bytes:
-    """Decrypt one wallpaper blob with the identity chain this apply resolved."""
-    document = service_entries.decrypted(
-        blob,
-        repo_root=paths.repo_root,
-        gpg_exe=Path(paths.gpg),
-        host_key_path=paths.machine_ssh_key,
-        sops_exe=Path(paths.sops),
-        primary_ssh_key_path=paths.primary_ssh_key or None,
-    )
-    rendered = document.get("data")
-    if not isinstance(rendered, str):
-        raise TypeError(f"decrypted {blob} carries no data")
-    return rendered.encode("latin-1")
 
 
 def _dsc(
@@ -585,7 +532,7 @@ def _locked_documents(paths: _Paths) -> None:
         "--output-path",
         str(packages),
     ]
-    for name in _enabled_packages(paths):
+    for name in tooling.enabled_packages(paths.repo_root, _COMMAND):
         arguments += ["--enabled-packages", name]
     _service("winget-dsc", *arguments)
 
@@ -607,43 +554,6 @@ def _remapped(config_files: tuple[str, ...]) -> tuple[str, ...]:
 def _pinned_name(config_file: str) -> str:
     """Return the pinned copy's file name."""
     return config_file.replace(_DSC_SUFFIX, _LOCKED_SUFFIX)
-
-
-def _enabled_packages(paths: _Paths) -> tuple[str, ...]:
-    """Return the WinGet package ids the declared set enables.
-
-    An absent or unreadable declaration keeps every package, reporting a warning
-    and continuing: a conversion without the declaration still converges, it
-    just does not narrow.
-    """
-    declaration = paths.repo_root / _WINGET_PACKAGES
-    if not declaration.is_file():
-        _emit(
-            f"winget-packages.json not found at {declaration}, emitting all packages",
-            Level.WARNING,
-        )
-        return ()
-    try:
-        document = jsonio.read(declaration)
-    except OSError, ValueError:
-        _emit("winget-packages.json parse failed, emitting all packages", Level.WARNING)
-        return ()
-    packages = _member(document, "packages")
-    if not isinstance(packages, list):
-        _emit("winget-packages.json parse failed, emitting all packages", Level.WARNING)
-        return ()
-    enabled = tuple(
-        dict.fromkeys(
-            name
-            for name in cast("list[JSON]", packages)
-            if isinstance(name, str) and name
-        )
-    )
-    _emit(
-        f"loaded {len(enabled)} enabled WinGet packages from winget-packages.json",
-        None,
-    )
-    return enabled
 
 
 def _resize_application_log() -> None:
@@ -709,7 +619,9 @@ def _prek_hook(paths: _Paths) -> None:
     _service(*arguments)
 
 
-def _user_surfaces(paths: _Paths, options: _Options, users: tuple[_User, ...]) -> None:
+def _user_surfaces(
+    paths: _Paths, options: _Options, users: tuple[user_registry.UserRecord, ...]
+) -> None:
     """Converge every per-user surface: skills, editors, configs, and clones."""
     root = str(paths.repo_root)
     session = getpass.getuser()
@@ -916,7 +828,9 @@ def _user_surfaces(paths: _Paths, options: _Options, users: tuple[_User, ...]) -
     )
 
 
-def _steamcmd(paths: _Paths, user_state: bool, users: tuple[_User, ...]) -> None:
+def _steamcmd(
+    paths: _Paths, user_state: bool, users: tuple[user_registry.UserRecord, ...]
+) -> None:
     """Provision SteamCMD where each selected user's RimSort settings expect it."""
     arguments = [
         "--enabled",
@@ -934,7 +848,9 @@ def _steamcmd(paths: _Paths, user_state: bool, users: tuple[_User, ...]) -> None
     _service("steamcmd", *arguments)
 
 
-def _dev_repos_enabled(users: tuple[_User, ...], session: str) -> bool:
+def _dev_repos_enabled(
+    users: tuple[user_registry.UserRecord, ...], session: str
+) -> bool:
     """Return whether the session user declares the clone step enabled."""
     record = next((user for user in users if user.name == session), None)
     if record is None or not bool(record.dev_repos.get("repositories")):
@@ -945,7 +861,7 @@ def _dev_repos_enabled(users: tuple[_User, ...], session: str) -> bool:
 def _services(
     paths: _Paths,
     options: _Options,
-    users: tuple[_User, ...],
+    users: tuple[user_registry.UserRecord, ...],
     cleared: tuple[str, ...],
 ) -> None:
     """Converge the daemons, then restore the gates the DSC pass cleared."""
@@ -999,8 +915,11 @@ def _services(
     _service("jellyfin-libraries", "--repo-root", root, *_identity_arguments(paths))
     _service("symlink-manifest", "--repo-root", root, "--enabled", parity)
     home = _environment("USERPROFILE")
-    _service("discord-music-rpc", "--enabled", parity)
-    port = _camilladsp_port(paths)
+    _service("discord-music-rpc", "--enabled", parity, "--user", session)
+    try:
+        port = str(user_services.port_from_services(paths.repo_root / _SERVICES_JSON))
+    except (TypeError, ValueError) as error:
+        raise _ApplyError(str(error)) from error
     _service("camilladsp-service", "--enabled", parity, "--home", home, "--port", port)
     _service("camilladsp-heartbeat", "--enabled", parity, "--port", port)
     _service("camilladsp-gui", "--enabled", parity, "--home", home)
@@ -1040,7 +959,7 @@ def _services(
         "user-state",
         "path",
         "--directories",
-        _managed_path_directories(),
+        managed_paths.managed_path_directories(os.environ),
         "--enabled",
         parity,
     )
@@ -1081,54 +1000,26 @@ def _identity_arguments(paths: _Paths) -> tuple[str, ...]:
     )
 
 
-def _managed_path_directories() -> str:
-    """Return the managed bin entries the session's ``PATH`` carries.
-
-    The value is a Windows ``PATH`` whatever host runs this, so it splits on
-    ``;`` rather than on the running platform's separator.
-    """
-    entries = (
-        entry
-        for entry in os.environ.get("PATH", "").split(";")
-        if "\\nucleus\\bin".casefold() in entry.casefold()
-    )
-    return ";".join(entries)
-
-
-def _camilladsp_port(paths: _Paths) -> str:
-    """Return the websocket port ``services.json`` declares for camilladsp."""
-    document = jsonio.read(paths.repo_root / _SERVICES_JSON)
-    port = _member(
-        _member(_member(_member(document, "camilladsp"), "network"), "websocket"),
-        "port",
-    )
-    if not isinstance(port, int):
-        raise _ApplyError(
-            f"{paths.repo_root / _SERVICES_JSON} declares no camilladsp websocket port"
-        )
-    return str(port)
-
-
-def _member(value: JSON, key: str) -> JSON:
-    """Return ``value[key]`` when ``value`` is an object, else ``None``."""
-    if not isinstance(value, Mapping):
-        return None
-    return cast("Mapping[str, JSON]", value).get(key)
-
-
 def _paths(root: Path, document: Mapping[str, JSON]) -> _Paths:
-    """Resolve every location, executable, and identity key the steps need."""
-    return _Paths(
-        repo_root=root,
-        config_dir=root / "src" / "nucleus_windows" / "host",
-        secrets_dir=root / "src" / "secrets",
-        machine_ssh_key=_program_data() / "ssh" / "ssh_host_ed25519_key",
-        primary_ssh_key=_primary_ssh_key(document),
-        sops=executable.resolve("sops", _sops_candidates()),
-        gpg=executable.resolve("gpg", _gpg_candidates()),
-        ssh_keygen=executable.resolve("ssh-keygen", _ssh_keygen_candidates()),
-        prek=_prek(),
-    )
+    """Resolve every location, executable, and identity key the steps need.
+
+    Raises:
+        _ApplyError: When an executable cannot be resolved.
+    """
+    try:
+        return _Paths(
+            repo_root=root,
+            config_dir=root / "src" / "nucleus_windows" / "host",
+            secrets_dir=root / "src" / "secrets",
+            machine_ssh_key=_program_data() / "ssh" / "ssh_host_ed25519_key",
+            primary_ssh_key=_primary_ssh_key(document),
+            sops=executable.sops(os.environ),
+            gpg=executable.gpg(os.environ),
+            ssh_keygen=executable.ssh_keygen(os.environ),
+            prek=executable.prek(os.environ),
+        )
+    except (executable.ExecutableError, tooling.ToolingError) as error:
+        raise _ApplyError(str(error)) from error
 
 
 def _primary_ssh_key(document: Mapping[str, JSON]) -> Path:
@@ -1142,128 +1033,6 @@ def _primary_ssh_key(document: Mapping[str, JSON]) -> Path:
     if not isinstance(name, str) or not isinstance(home, str):
         return Path()
     return Path(home) / ".ssh" / f"ssh_personal_{name}"
-
-
-def _user_records(document: Mapping[str, JSON]) -> tuple[_User, ...]:
-    """Return the registry document's users, rejecting a record it cannot place."""
-    rows = document.get("users")
-    if not isinstance(rows, list):
-        raise _ApplyError("the user registry carries no users list")
-    records: list[_User] = []
-    for row in cast("list[JSON]", rows):
-        if not isinstance(row, Mapping):
-            raise _ApplyError(
-                "the user registry carries a record that is not an object"
-            )
-        body = cast("Mapping[str, JSON]", row)
-        name = body.get("name")
-        home = body.get("homeDirectory")
-        if not isinstance(name, str) or not isinstance(home, str):
-            raise _ApplyError(
-                "the user registry carries a record with no home directory"
-            )
-        declared = body.get("dscConfigFiles")
-        dev_repos = body.get("devRepos")
-        records.append(
-            _User(
-                name=name,
-                home=Path(home),
-                dsc_config_files=tuple(
-                    entry for entry in _list(declared) if isinstance(entry, str)
-                ),
-                dev_repos=(
-                    cast("Mapping[str, JSON]", dev_repos)
-                    if isinstance(dev_repos, Mapping)
-                    else {}
-                ),
-            )
-        )
-    return tuple(records)
-
-
-def _list(value: JSON) -> list[JSON]:
-    """Return ``value`` as a list, or an empty list when it is not one."""
-    return cast("list[JSON]", value) if isinstance(value, list) else []
-
-
-def _sops_candidates() -> tuple[str, ...]:
-    """Return the SOPS locations, the WinGet install first.
-
-    The package directory leads because DSC installs SOPS there, and the path
-    probe follows so a copy the user installed still resolves.
-    """
-    return _existing(
-        _winget_package_file(_SOPS_PACKAGE, "sops.exe"), shutil.which("sops.exe")
-    )
-
-
-def _ssh_keygen_candidates() -> tuple[str, ...]:
-    """Return the OpenSSH client locations, the inbox client first."""
-    locations = (
-        Path(_environment("SystemRoot")) / "System32" / "OpenSSH" / "ssh-keygen.exe",
-        Path(_environment("ProgramFiles")) / "Git" / "usr" / "bin" / "ssh-keygen.exe",
-        shutil.which("ssh-keygen.exe"),
-    )
-    return tuple(str(location) for location in locations if bool(location))
-
-
-def _existing(*candidates: str | None) -> tuple[str, ...]:
-    """Return the candidates that resolved to a non-empty path."""
-    return tuple(candidate for candidate in candidates if bool(candidate))
-
-
-def _gpg_candidates() -> tuple[str, ...]:
-    """Return the GnuPG locations, the 32-bit install directory included.
-
-    WHY a missing variable is skipped: each entry names a directory that may not
-    exist on this host, so an absent ``ProgramFiles(x86)`` removes a location
-    rather than a value the apply needs.
-    """
-    locations = (
-        _under(("ProgramFiles",), "GnuPG", "bin", "gpg.exe"),
-        _under(("ProgramFiles(x86)",), "GnuPG", "bin", "gpg.exe"),
-        shutil.which("gpg.exe"),
-    )
-    return tuple(str(location) for location in locations if bool(location))
-
-
-def _under(variables: tuple[str, ...], *parts: str) -> Path | None:
-    """Return the path ``parts`` name below the first set ``variables`` entry."""
-    for name in variables:
-        value = os.environ.get(name, "")
-        if value.strip():
-            return Path(value).joinpath(*parts)
-    return None
-
-
-def _prek() -> str:
-    """Return the prek executable, or an empty string when none is installed."""
-    package = _newest_package(_PREK_PACKAGE)
-    bundled = sorted(package.rglob("prek*.exe")) if package is not None else []
-    for candidate in (
-        str(bundled[0]) if bundled else "",
-        shutil.which("prek.exe"),
-        shutil.which("prek"),
-    ):
-        if bool(candidate):
-            return candidate
-    return ""
-
-
-def _winget_package_file(pattern: str, name: str) -> str:
-    """Return ``name`` inside the newest WinGet package matching ``pattern``."""
-    package = _newest_package(pattern)
-    if package is None:
-        return ""
-    candidate = package / name
-    return str(candidate) if candidate.is_file() else ""
-
-
-def _newest_package(pattern: str) -> Path | None:
-    """Return the newest WinGet package directory matching ``pattern``, if any."""
-    packages = Path(_environment("LOCALAPPDATA")) / "Microsoft" / "WinGet" / "Packages"
-    matches = sorted(packages.glob(pattern), reverse=True)
-    return matches[0] if matches else None
 
 
 def _service(service: str, *arguments: str) -> None:

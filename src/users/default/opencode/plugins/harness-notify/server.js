@@ -16,10 +16,10 @@
  *     with decision `once` | `always` | `reject`.
  *   - prompt injection: `context.session.prompt({ sessionID, text })`.
  *
- * Side split: all surviving behavior (detached external notification, permission
+ * Side split: all surviving behavior (best-effort external notification, permission
  * bridge reply, queued prompt injection) is reachable from the server plugin.
  * `attention.notify` is TUI-only in v2 typings, but in-app attention is not part
- * of the surviving contract; external notification remains the detached
+ * of the surviving contract; external notification remains the
  * `nucleus utils harness send-notification` child. This plugin is therefore server-only.
  *
  * Only *when* to speak is decided here; channel selection and message formatting
@@ -29,13 +29,10 @@
  * bridge is disabled, unreachable, or unanswered).
  */
 
-import { execFile, spawn } from "node:child_process";
 import { readdirSync, readFileSync, unlinkSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
-import { promisify } from "node:util";
-
-const runFile = promisify(execFile);
+import { execFileCommand, spawnCommand } from "./process.js";
 
 const NOTIFY_COMMAND = "nucleus";
 const APPROVAL_COMMAND = "nucleus";
@@ -46,20 +43,25 @@ const APPROVAL_COMMAND = "nucleus";
 const APPROVAL_TIMEOUT_MS = 3_600_000;
 
 /**
- * Nucleus USER root, mirroring `nucleus utils shell user-root`. OpenCode is
- * provisioned on every host, so the path cannot be platform-specific.
+ * Nucleus USER root, mirroring `nucleus utils shell user-root` and the other
+ * harness bridge extensions. OpenCode is provisioned on every host, so the path
+ * cannot be platform-specific.
  */
-function nucleusUserRoot() {
-  if (process.platform === "darwin") {
-    return path.join(homedir(), "Library", "Application Support", "nucleus");
+export function nucleusUserRoot(
+  platform = process.platform,
+  env = process.env,
+  home = homedir,
+) {
+  if (platform === "darwin") {
+    return path.posix.join(home(), "Library", "Application Support", "nucleus");
   }
-  if (process.platform === "win32") {
-    const localAppData = process.env.LOCALAPPDATA;
+  if (platform === "win32") {
+    const localAppData = env.LOCALAPPDATA;
     return localAppData
-      ? path.join(localAppData, "nucleus")
-      : path.join(homedir(), "AppData", "Local", "nucleus");
+      ? path.win32.join(localAppData, "nucleus")
+      : path.win32.join(home(), "AppData", "Local", "nucleus");
   }
-  return path.join(homedir(), ".local", "share", "nucleus");
+  return path.posix.join(home(), ".local", "share", "nucleus");
 }
 
 /**
@@ -115,12 +117,13 @@ function takeQueuedPrompt() {
  * notification is best-effort and must not surface as an OpenCode error.
  *
  * @param {string} event Notification event name understood by harness send-notification.
- * @param {string} text  Notification body.
+ * @param {string} text  Notification body, sent on stdin as hook payload JSON.
  */
 function notify(event, text) {
-  const child = spawn(NOTIFY_COMMAND, ["utils", "harness", "send-notification", "opencode", event, text], {
+  const child = spawnCommand(NOTIFY_COMMAND, ["utils", "harness", "send-notification", "opencode", event], {
     detached: true,
-    stdio: "ignore",
+    stdio: ["pipe", "ignore", "ignore"],
+    input: JSON.stringify({ message: text }),
   });
   // A missing command emits 'error' on the child; without a listener Node/Bun
   // would throw it into the session.
@@ -178,11 +181,13 @@ function asId(value) {
  * Ask the bridge for a decision on one permission request. Only allow and deny
  * are applied; `ask` means "nobody answered", which must leave OpenCode's own
  * local prompt in place. A deny carries the resolver's reason so the approval
- * notification can state why the call was rejected.
+ * notification can state why the call was rejected. Tool and summary travel on
+ * stdin so the Windows shell command line stays fixed.
  */
 async function decideRemotely(tool, summary) {
   try {
-    const { stdout } = await runFile(APPROVAL_COMMAND, ["utils", "harness", "request-approval", "opencode", tool, summary], {
+    const { stdout } = await execFileCommand(APPROVAL_COMMAND, ["utils", "harness", "request-approval", "opencode"], {
+      input: JSON.stringify({ tool, summary }),
       timeout: APPROVAL_TIMEOUT_MS,
     });
     const parsed = parseDecisionDocument(stdout);
@@ -230,10 +235,16 @@ function projectLabel(directory) {
 function recordSandboxContext(sessionID) {
   try {
     const args = ["utils", "harness", "report-sandbox", "opencode", "--format", "check"];
-    if (typeof sessionID === "string" && sessionID !== "") {
-      args.push("--session-id", sessionID);
+    // WHY validate the session id: Windows invokes argv through cmd.exe, so only
+    // identifier characters may enter the command line.
+    const safeSessionID =
+      typeof sessionID === "string" && /^[A-Za-z0-9._:-]+$/.test(sessionID)
+        ? sessionID
+        : null;
+    if (safeSessionID !== null) {
+      args.push("--session-id", safeSessionID);
     }
-    const child = spawn(NOTIFY_COMMAND, args, {
+    const child = spawnCommand(NOTIFY_COMMAND, args, {
       stdio: "ignore",
       detached: false,
     });

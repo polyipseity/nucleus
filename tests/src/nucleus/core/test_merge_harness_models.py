@@ -9,11 +9,13 @@ interpolation.
 import json
 import re
 import subprocess
+import tomllib
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
+import pytest
 import yaml
 
 from nucleus.core import merge_harness_models
@@ -581,6 +583,68 @@ def test_yaml_corrupt_file_errors_and_is_not_overwritten(tmp_path: Path) -> None
     )
 
 
+def test_yaml_inline_empty_list_is_present_and_not_overwritten(
+    tmp_path: Path,
+) -> None:
+    """An inline empty list is an existing key, not a missing key to append."""
+    fixture = _yaml_fixture(
+        tmp_path,
+        name="yaml-inline-empty",
+        target_text=_lines(
+            "# top-level comment",
+            "custom_providers: []  # keep inline empty list",
+            "other_key: keep-me",
+        ),
+    )
+    before = fixture.target.read_bytes()
+    result = _run_merge(fixture.registry, fixture.home)
+    assert result.returncode != 0, f"rc={result.returncode} err={result.stderr}"
+    assert "missing YAML item" in result.stderr, result.stderr
+    assert fixture.target.read_bytes() == before
+
+
+def test_yaml_missing_key_selection_and_unrelated_error_propagation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Only a missing list key appends; unrelated MergeErrors propagate unchanged."""
+    path = tmp_path / "config.yaml"
+    text = _lines("other_key: keep-me")
+    assert (
+        merge_harness_models._yaml_item_range(
+            text, "custom_providers", "name", "litellm", path
+        )
+        is None
+    )
+    slot = {
+        "kind": "yaml-named-item",
+        "listKey": "custom_providers",
+        "itemKey": "name",
+        "itemName": "litellm",
+    }
+    value = {"name": "litellm", "base_url": _URL}
+    appended = merge_harness_models._replace_yaml_named_item(text, slot, value, path)
+    assert "custom_providers:" in appended and f"base_url: {_URL}" in appended
+
+    def _raise_unrelated(
+        _text: str, _list_key: str, _item_key: str, _item_name: str, _path: Path
+    ) -> tuple[int, int] | None:
+        """Raise a MergeError whose message looks like a missing-key failure."""
+        raise merge_harness_models.MergeError("missing YAML key: unrelated failure")
+
+    monkeypatch.setattr(merge_harness_models, "_yaml_item_range", _raise_unrelated)
+    with pytest.raises(merge_harness_models.MergeError, match="unrelated failure"):
+        merge_harness_models._replace_yaml_named_item(
+            _lines(
+                "custom_providers:",
+                "  - name: litellm",
+                "    base_url: http://old",
+            ),
+            slot,
+            value,
+            path,
+        )
+
+
 def test_yaml_absent_list_key_appends_and_preserves_bytes(tmp_path: Path) -> None:
     """A missing YAML list key reports missing on --check, then appends."""
     fixture = _yaml_fixture(
@@ -752,6 +816,173 @@ def test_toml_corrupt_file_errors_and_is_not_overwritten(tmp_path: Path) -> None
     )
 
 
+def test_toml_check_reports_drift_for_multiline_top_level_values(
+    tmp_path: Path,
+) -> None:
+    """--check parses multiline top-level values and reports drift without writing."""
+    subcases: tuple[tuple[str, str], ...] = (
+        (
+            "array",
+            _lines(
+                "model_provider = [",
+                '  "old-provider",',
+                "]  # keep trailing comment",
+                "",
+                "[model_providers.litellm]",
+                'name = "litellm"',
+                f'base_url = "{_URL}"',
+                'wire_api = "responses"',
+            ),
+        ),
+        (
+            "multiline-string",
+            _lines(
+                'model_provider = """',
+                "old-provider",
+                '"""  # keep trailing comment',
+                "",
+                "[model_providers.litellm]",
+                'name = "litellm"',
+                f'base_url = "{_URL}"',
+                'wire_api = "responses"',
+            ),
+        ),
+    )
+    for name, target_text in subcases:
+        fixture = _toml_fixture(
+            tmp_path, name=f"toml-check-multiline-{name}", target_text=target_text
+        )
+        before = fixture.target.read_bytes()
+        check = _run_merge(fixture.registry, fixture.home, "--check")
+        assert check.returncode != 0, (
+            f"{name}: rc={check.returncode} out={check.stdout} err={check.stderr}"
+        )
+        assert "slot drift" in check.stdout, (
+            f"{name}: out={check.stdout} err={check.stderr}"
+        )
+        assert "invalid TOML scalar" not in check.stderr, (
+            f"{name}: out={check.stdout} err={check.stderr}"
+        )
+        assert fixture.target.read_bytes() == before
+
+
+def test_toml_top_level_key_replacement_spans_multiline_values(
+    tmp_path: Path,
+) -> None:
+    """A multiline old value is replaced whole while surrounding comments survive."""
+    subcases: tuple[tuple[str, str], ...] = (
+        (
+            "array",
+            _lines(
+                "# top comment",
+                'model_provider = "litellm"',
+                "notify = [",
+                '  "STALE-OLD-VALUE-one",',
+                "  # STALE-OLD-COMMENT inside old value",
+                '  "STALE-OLD-VALUE-two",',
+                "]  # keep trailing comment",
+                "",
+                "[profile.dev]",
+                'model = "keep-me"',
+            ),
+        ),
+        (
+            "inline-table",
+            _lines(
+                "# top comment",
+                'model_provider = "litellm"',
+                'notify = { command = "STALE-OLD-VALUE", args = ["x", "y"], nested = { n = 1 } }  # keep trailing comment',
+                "",
+                "[profile.dev]",
+                'model = "keep-me"',
+            ),
+        ),
+        (
+            "multiline-basic-string",
+            _lines(
+                "# top comment",
+                'model_provider = "litellm"',
+                '  notify = """',
+                "STALE-OLD-VALUE",
+                '"""  # keep trailing comment',
+                "",
+                "[profile.dev]",
+                'model = "keep-me"',
+            ),
+        ),
+        (
+            "multiline-literal-string",
+            _lines(
+                "# top comment",
+                'model_provider = "litellm"',
+                "notify = '''",
+                "STALE-OLD-VALUE",
+                "'''  # keep trailing comment",
+                "",
+                "[profile.dev]",
+                'model = "keep-me"',
+            ),
+        ),
+    )
+    expected_notify = [
+        "nucleus",
+        "utils",
+        "harness",
+        "send-notification",
+        "codex",
+        "needs-input",
+    ]
+    for name, target_text in subcases:
+        fixture = _notify_fixture(
+            tmp_path, name=f"toml-multiline-{name}", target_text=target_text
+        )
+        result = _run_merge(fixture.registry, fixture.home)
+        assert result.returncode == 0, (
+            f"{name}: rc={result.returncode} err={result.stderr}"
+        )
+        text = fixture.target.read_text(encoding="utf-8")
+        original = tomllib.loads(target_text)
+        merged = tomllib.loads(text)
+        assert merged == {**original, "notify": expected_notify}, (name, text)
+        assert [k for k in merged if k != "notify"] == [
+            k for k in original if k != "notify"
+        ], (name, text)
+        assert "STALE-OLD" not in text, (name, text)
+        assert "# top comment" in text, (name, text)
+        assert 'model = "keep-me"' in text, (name, text)
+        assert any(
+            "notify =" in line and "# keep trailing comment" in line
+            for line in text.splitlines()
+        ), (name, text)
+
+
+def test_toml_invalid_replacement_raises_and_leaves_target_unchanged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A splice producing invalid TOML raises MergeError and never writes the target."""
+    target_path = tmp_path / "config.toml"
+    with pytest.raises(merge_harness_models.MergeError, match="invalid TOML"):
+        merge_harness_models._replace_toml_top_level_key(
+            'notify = ["old"]\n', "notify", ["\ud800"], target_path
+        )
+    fixture = _notify_fixture(
+        tmp_path,
+        name="toml-invalid-splice",
+        target_text=_lines('notify = ["old"]', 'model_provider = "litellm"'),
+    )
+    before = fixture.target.read_bytes()
+    monkeypatch.setattr(
+        merge_harness_models, "_toml_scalar", lambda _value, _path: json.dumps("\ud800")
+    )
+    entry = merge_harness_models._load_registry(fixture.registry)[0]
+    changed, errors = merge_harness_models._process_entry(
+        entry, REPO_ROOT, fixture.home, False, None
+    )
+    assert changed == []
+    assert errors and "invalid TOML" in errors[0], errors
+    assert fixture.target.read_bytes() == before
+
+
 def test_toml_missing_target_is_created(tmp_path: Path) -> None:
     """A missing TOML target is created with the owned key."""
     fixture = _toml_fixture(tmp_path, name="toml-missing")
@@ -830,6 +1061,62 @@ def test_named_array_item_replaces_owned_item_and_detects_drift(
     drift = _run_merge(fixture.registry, fixture.home, "--check")
     assert drift.returncode != 0 and "drift" in drift.stdout, (
         f"rc={drift.returncode} out={drift.stdout} err={drift.stderr}"
+    )
+
+
+def test_named_array_item_replaces_nested_array_path(tmp_path: Path) -> None:
+    """Named-array-item replacement locates a nested arrayPath instead of root."""
+    fixture = _fixture(
+        tmp_path,
+        "arr-nested",
+        path_rel=".config/Code/User/chatLanguageModels.json",
+        fmt="json",
+        slot={
+            "kind": "named-array-item",
+            "arrayPath": "models.entries",
+            "matchKey": "name",
+            "matchValue": "LiteLLM",
+        },
+        payload_name="payload.json",
+        payload_text=_lines(
+            "{",
+            '  "name": "LiteLLM",',
+            '  "vendor": "litellm"',
+            "}",
+        ),
+        target_text=_lines(
+            "{",
+            '  "models": {',
+            '    "entries": [',
+            '      { "name": "Other", "vendor": "other" },',
+            "      {",
+            '        "name": "LiteLLM",',
+            '        "vendor": "old"',
+            "      }",
+            "    ]",
+            "  },",
+            '  "tail": "keep-me"',
+            "}",
+        ),
+        schema="../../src/nucleus_utils/configs/harness-models.schema.json",
+        version=1,
+    )
+    result = _run_merge(fixture.registry, fixture.home)
+    assert result.returncode == 0, f"rc={result.returncode} err={result.stderr}"
+    data = cast(
+        "Mapping[str, object]",
+        json.loads(fixture.target.read_text(encoding="utf-8")),
+    )
+    assert _dotted(data, "tail") == "keep-me"
+    entries = cast("list[Mapping[str, object]]", _dotted(data, "models.entries"))
+    assert [(entry["name"], entry["vendor"]) for entry in entries] == [
+        ("Other", "other"),
+        ("LiteLLM", "litellm"),
+    ]
+    before = fixture.target.read_bytes()
+    again = _run_merge(fixture.registry, fixture.home)
+    assert again.returncode == 0 and fixture.target.read_bytes() == before, (
+        f"rc={again.returncode} err={again.stderr}"
     )
 
 
@@ -966,6 +1253,26 @@ def test_toml_notify_replaces_key_preserves_context_and_detects_drift(
     assert drift.returncode != 0 and "drift" in drift.stdout, (
         f"rc={drift.returncode} out={drift.stdout} err={drift.stderr}"
     )
+
+
+def test_toml_notify_check_reports_drift_without_writing(tmp_path: Path) -> None:
+    """--check reports slot drift for an existing target and leaves it untouched."""
+    fixture = _notify_fixture(
+        tmp_path,
+        name="notify-check",
+        target_text=_lines(
+            "# top comment",
+            'notify = ["old-only"]  # keep',
+            'model_provider = "litellm"',
+        ),
+    )
+    before = fixture.target.read_bytes()
+    result = _run_merge(fixture.registry, fixture.home, "--check")
+    assert result.returncode != 0, f"rc={result.returncode} err={result.stderr}"
+    assert "slot drift" in result.stdout and str(fixture.target) in result.stdout, (
+        f"out={result.stdout} err={result.stderr}"
+    )
+    assert fixture.target.read_bytes() == before
 
 
 def test_toml_notify_missing_target_and_corrupt_file(tmp_path: Path) -> None:

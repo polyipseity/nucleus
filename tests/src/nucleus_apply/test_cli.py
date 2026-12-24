@@ -152,6 +152,43 @@ def test_status_history_zero_prints_the_no_history_line(
 
 
 @pytest.mark.parametrize(
+    ("count", "expected"),
+    (
+        pytest.param(0, (), id="zero"),
+        pytest.param(1, ("post-apply",), id="one"),
+        pytest.param(2, ("post-apply", "rebuild"), id="less-than-length"),
+        pytest.param(3, ("post-apply", "rebuild", "preflight"), id="equal-to-length"),
+        pytest.param(
+            5, ("post-apply", "rebuild", "preflight"), id="greater-than-length"
+        ),
+    ),
+)
+def test_status_history_bounds_output_to_the_available_records(
+    count: int,
+    expected: tuple[str, ...],
+    empty_history: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """``--history N`` returns ``min(N, len(entries))`` records in both views."""
+    for phase in ("preflight", "rebuild", "post-apply"):
+        history.record("failure", phase, Path("/nonexistent"), "MacBook", "admin")
+    assert cli.main(_invocation("status", "--history", str(count))) == 0
+    out = capsys.readouterr().out
+    if not expected:
+        assert out == "No apply history yet.\n"
+    else:
+        phases = tuple(
+            line.removeprefix("phase: ")
+            for line in out.splitlines()
+            if line.startswith("phase: ")
+        )
+        assert phases == expected
+    assert cli.main(_invocation("status", "--json", "--history", str(count))) == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert tuple(entry["phase"] for entry in payload["entries"]) == expected
+
+
+@pytest.mark.parametrize(
     "args", (("status", "--history="), ("status", "--history", ""))
 )
 def test_an_empty_history_value_falls_back_to_the_newest_record(

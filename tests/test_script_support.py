@@ -13,6 +13,7 @@ from pathlib import Path
 
 import pytest
 
+from nucleus.core.command import command_argv, command_driver
 from tests import scripts_support
 from tests.scripts_support import (
     REPO_ROOT,
@@ -262,3 +263,21 @@ def test_nucleus_command_strips_inherited_virtual_env_when_env_is_omitted(
     assert len(calls) == 1
     _argv, env, _input_text = calls[0]
     assert env is not None and "VIRTUAL_ENV" not in env
+
+
+def test_nucleus_command_argv_uses_the_shared_checkout_driver(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The helper wraps the shared driver program for the locked project python."""
+    monkeypatch.setattr(scripts_support, "require_tool", lambda _name: _FAKE_UV)
+    argv = scripts_support.nucleus_command_argv("gc", ("--dry-run",))
+    assert argv == (
+        "uv",
+        "run",
+        "--locked",
+        "--project",
+        str(REPO_ROOT),
+        "python",
+        *command_argv(REPO_ROOT / "src", "gc", "--dry-run")[1:],
+    )
+    assert argv[7] == command_driver()

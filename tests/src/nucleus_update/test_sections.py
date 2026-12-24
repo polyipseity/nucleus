@@ -1,4 +1,4 @@
-"""The section registry: printed order, aliases, and parent/child selection."""
+"""The section registry: printed order, canonical tokens, and parent/child selection."""
 
 import json
 from pathlib import Path
@@ -27,18 +27,16 @@ _NOT_SECTIONS = frozenset({"suggestions", "updated", "version"})
 
 def test_listed_sections_keep_the_declared_order() -> None:
     """``--list-sections`` prints the registry literal in its declared order."""
-    assert sections.VALID_SECTIONS[0] == "bun"
+    assert sections.VALID_SECTIONS[:3] == ("bun", "cargo-binstall", "cursor")
     assert sections.VALID_SECTIONS[-1] == "suggestions.vm-setup.windows"
     assert "vm-setup.nixos-iso" in sections.VALID_SECTIONS
 
 
-def test_aliases_normalize_to_canonical_names() -> None:
-    """Bare names map to their dotted or hyphenated form."""
-    assert sections.normalize("cargo") == ("cargo-binstall",)
-    assert sections.normalize(" nixos-iso , tart-images ") == (
-        "vm-setup.nixos-iso",
-        "vm-setup.tart-images",
-    )
+def test_canonical_tokens_normalize_in_place() -> None:
+    """A selection names registered sections and keeps their written order."""
+    assert sections.normalize(
+        " cargo-binstall , vm-setup.nixos-iso , vm-setup.tart-images "
+    ) == ("cargo-binstall", "vm-setup.nixos-iso", "vm-setup.tart-images")
 
 
 def test_empty_tokens_are_dropped() -> None:
@@ -52,7 +50,7 @@ def test_unknown_token_names_the_registry() -> None:
     with pytest.raises(sections.UnknownSectionError) as raised:
         sections.normalize("nope")
     assert "unknown section 'nope'" in str(raised.value)
-    assert "valid: bun,cargo" in str(raised.value)
+    assert "valid: bun,cargo-binstall,cursor" in str(raised.value)
 
 
 def test_empty_selection_enables_everything() -> None:

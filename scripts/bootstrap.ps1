@@ -12,15 +12,8 @@ $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 $src = Join-Path $PSScriptRoot "..\src"
 
-$python = $null
-foreach ($candidate in @("python3.14", "python3.13", "python3.12", "python3", "python")) {
-    # check-suppress:suppression_doc: probing candidate interpreters; a missing one is expected and the next candidate is tried
-    $resolved = Get-Command $candidate -ErrorAction SilentlyContinue
-    if (-not $resolved) { continue }
-    # check-suppress:suppression_doc: probing the candidate's version; an old interpreter is expected and the next candidate is tried
-    & $resolved.Source -c "import sys; raise SystemExit(0 if sys.version_info >= (3, 14) else 1)" 2>$null
-    if ($LASTEXITCODE -eq 0) { $python = $resolved.Source; break }
-}
+. (Join-Path $PSScriptRoot '..\src\nucleus_utils\shell\python-handover.ps1')
+$python = Find-NucleusPythonInterpreter
 
 if (-not $python) {
     # check-suppress:suppression_doc: probing for uv; an absent uv is expected and handled by the explicit error below

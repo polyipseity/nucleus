@@ -10,9 +10,10 @@ import hashlib
 import json
 from pathlib import Path
 
-from nucleus_vm import console
+from nucleus_vm import console, windows_iso
 from nucleus_vm.credentials import Credentials
 from nucleus_vm.manifest import Vm
+from nucleus_vm.options import Options
 
 """Public API of this module."""
 __all__ = (
@@ -92,12 +93,18 @@ def type_marker_for(type_src: Path, vm_type: str) -> Path:
 
 
 def type_fingerprint(
-    vms_dir: Path, vm_type: str, *, credentials: Credentials | None
+    vms_dir: Path,
+    vm_type: str,
+    *,
+    credentials: Credentials | None,
+    vm: Vm,
+    options: Options,
 ) -> str:
     """Hash the config inputs a type image bakes in.
 
     NixOS builds an identity-free image, so only its config counts. Windows and
-    macOS bake guest identity in, so the credential hash counts too.
+    macOS bake guest identity in, so the credential hash counts too. Windows
+    also hashes the ISO resolution inputs and the Mido script and patch bytes.
     """
     if vm_type not in _TYPE_INPUTS:
         raise console.VmError(
@@ -123,4 +130,24 @@ def type_fingerprint(
                 f"guest credentials not resolved; cannot fingerprint the {vm_type} image"
             )
         digest.update(f"{credentials.fingerprint}\n".encode())
+    if vm_type == "Windows":
+        selection = {
+            "isoUrl": windows_iso.windows_iso_url(vm),
+            "source": options.windows_iso_source,
+            "retries": options.windows_iso_retries,
+            "windowsIso": options.windows_iso,
+        }
+        digest.update(b"windows-iso\0")
+        digest.update(
+            json.dumps(selection, sort_keys=True, separators=(",", ":")).encode()
+        )
+        repo_root = vms_dir.parent.parent
+        script = windows_iso.mido_script_path(repo_root, options)
+        digest.update(b"\nmido-script\0")
+        if script.is_file():
+            digest.update(script.read_bytes())
+        patch = windows_iso.mido_patch_path(vms_dir, options)
+        digest.update(b"\nmido-patch\0")
+        if patch.is_file():
+            digest.update(patch.read_bytes())
     return digest.hexdigest()

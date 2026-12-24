@@ -1,8 +1,9 @@
 """Hermes profile payloads, activation wiring, and skill registry contracts.
 
-The CLI and gateway profiles keep their own terminal backends, the Nix module
-orders directory preparation before config seeding, Hermes owns its provider
-block, and the skill registry stays schema-validated with six links.
+The CLI and gateway profiles keep their own terminal backends and validate
+against the channel schema, the Nix module orders directory preparation before
+config seeding, Hermes owns its provider block, and the skill registry stays
+schema-validated with six links.
 """
 
 import json
@@ -21,6 +22,9 @@ _CLI_CONFIG = REPO_ROOT / "src/users/default/hermes/config.yml"
 
 """The gateway Hermes config."""
 _GATEWAY_CONFIG = REPO_ROOT / "src/users/default/hermes/profiles/gateway/config.yml"
+
+"""The schema the Hermes channel definitions validate against."""
+_CHANNEL_SCHEMA = REPO_ROOT / "src/users/default/hermes/config.schema.json"
 
 """The Hermes-owned identity file that must not be tracked."""
 _SOUL = REPO_ROOT / "src/users/default/hermes/SOUL.md"
@@ -348,3 +352,68 @@ def test_schema_rejects_registry_missing_blacklist_categories(
     assert completed.returncode != 0, (
         "check-jsonschema accepted the fixture missing blacklist.categories"
     )
+
+
+def test_shipped_gateway_profile_validates_against_the_channel_schema() -> None:
+    """The shipped gateway configuration matches the channel schema."""
+    checker = require_tool("check-jsonschema")
+    completed = capture(
+        (checker, "--schemafile", str(_CHANNEL_SCHEMA), str(_GATEWAY_CONFIG))
+    )
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+
+
+def test_channel_schemas_reject_misspelled_keys(tmp_path: Path) -> None:
+    """Misspelled channel keys fail validation while being named."""
+    checker = require_tool("check-jsonschema")
+    cases = (
+        (
+            "telegram-misspelled",
+            (
+                "  telegram:\n"
+                "    enabld: true\n"
+                "    allow_from: []\n"
+                "    group_allow_from: []\n"
+                "    group_allowed_chats: []\n"
+                "    extra:\n"
+                "      unauthorized_dm_behavior: pair"
+            ),
+        ),
+        (
+            "discord-misspelled",
+            (
+                "  discord:\n"
+                "    enabled: true\n"
+                "    extra:\n"
+                "      allow_from: []\n"
+                "      allowed_roles: []\n"
+                "      allowed_channel: []\n"
+                "      require_mention: true\n"
+                "      require_admin_for_exec_approval: true\n"
+                "      allow_admin_from: []"
+            ),
+        ),
+        (
+            "ntfy-misspelled",
+            (
+                "  ntfy:\n"
+                "    enable: true\n"
+                "    allow_from: []\n"
+                "    extra:\n"
+                "      markdown: true"
+            ),
+        ),
+        (
+            "channel-misspelled",
+            ("  telegra:\n    enabled: true"),
+        ),
+    )
+    for name, body in cases:
+        fixture = tmp_path / f"{name}.yml"
+        fixture.write_text(
+            f"$schema: {_CHANNEL_SCHEMA}\nplatforms:\n{body}\n", encoding="utf-8"
+        )
+        completed = capture(
+            (checker, "--schemafile", str(_CHANNEL_SCHEMA), str(fixture))
+        )
+        assert completed.returncode != 0, f"{name} validation passed"

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import {
   EMPTY_SESSION_MESSAGE,
   NOTHING_TO_CONTINUE_MESSAGE,
@@ -22,11 +22,13 @@ import {
   opencodeQueuedCommandsDir,
   parsePromptSourceArg,
   promptPreview,
+  readQueuedPrompt,
   readQueuedPromptFile,
   readQueuedPromptList,
   registerPromptToolsCommands,
   resolvePromptChoice,
 } from "../../../../../../../src/users/default/opencode/plugins/prompt-tools/tui.js";
+import { commandOptions } from "../../../../../../../src/users/default/opencode/plugins/prompt-tools/process.js";
 
 type Handler = (args?: string) => unknown | Promise<unknown>;
 
@@ -272,6 +274,20 @@ describe("readQueuedPromptFile", () => {
     } finally {
       cleanup(root);
     }
+  });
+});
+
+describe("readQueuedPrompt", () => {
+  test("uses the canonical list override and ignores the removed single-file fallback", async () => {
+    const { context } = makeContext();
+    const result = await readQueuedPrompt(context, {
+      homeDir: () => "/nonexistent",
+      env: {},
+      platform: "linux",
+      readQueuedPromptList: () => [],
+      readQueuedPromptFile: () => "legacy",
+    });
+    expect(result).toBeNull();
   });
 });
 
@@ -544,6 +560,27 @@ describe("continue", () => {
 
 // The fake nucleus on PATH is a POSIX shell script; Windows uses nucleus.cmd.
 const posixHostTest = test.skipIf(process.platform === "win32");
+const win32HostTest = test.skipIf(process.platform !== "win32");
+
+function prependPath(dir: string): () => void {
+  const previousPath = process.env.PATH;
+  process.env.PATH = previousPath === undefined ? dir : `${dir}${delimiter}${previousPath}`;
+  return () => {
+    if (previousPath === undefined) {
+      delete process.env.PATH;
+    } else {
+      process.env.PATH = previousPath;
+    }
+  };
+}
+
+describe("process helper", () => {
+  test("sets shell only on Windows and hides Windows consoles", () => {
+    expect(commandOptions("win32")).toEqual({ shell: true, windowsHide: true });
+    expect(commandOptions("darwin")).toEqual({ shell: false, windowsHide: true });
+    expect(commandOptions("linux")).toEqual({ shell: false, windowsHide: true });
+  });
+});
 
 describe("clipboard helpers", () => {
   test("copyTextToClipboard uses injected copier and falls back", async () => {
@@ -562,14 +599,37 @@ describe("clipboard helpers", () => {
         `#!/bin/sh\n[ "$#" -eq 2 ] && [ "$1" = utils ] && [ "$2" = copy-to-clipboard ] || exit 2\ncat > "${capture}"\n`,
         { encoding: "utf8", mode: 0o755 },
       );
-      const prevPath = process.env.PATH ?? "";
-      process.env.PATH = `${bin}:${prevPath}`;
+      const restorePath = prependPath(bin);
       try {
         const ok = await copyTextToClipboard("copy me", { platform: "linux" });
         expect(ok).toBe(true);
         expect(readFileSync(capture, "utf8")).toBe("copy me");
       } finally {
-        process.env.PATH = prevPath;
+        restorePath();
+      }
+    } finally {
+      cleanup(root);
+    }
+  });
+
+  win32HostTest("uses the nucleus.cmd shim on PATH when no custom writer is injected", async () => {
+    const root = mkdtempSync(join(tmpdir(), "opencode-harness-clip-win-"));
+    try {
+      const bin = join(root, "bin");
+      mkdirSync(bin, { recursive: true });
+      const marker = join(root, "marker.txt");
+      writeFileSync(
+        join(bin, "nucleus.cmd"),
+        `@echo off\r\necho ran > "${marker}"\r\nmore > NUL\r\nexit /b 0\r\n`,
+        { encoding: "utf8" },
+      );
+      const restorePath = prependPath(bin);
+      try {
+        const ok = await copyTextToClipboard("copy me", { platform: "win32" });
+        expect(ok).toBe(true);
+        expect(readFileSync(marker, "utf8").trim()).toBe("ran");
+      } finally {
+        restorePath();
       }
     } finally {
       cleanup(root);

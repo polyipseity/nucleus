@@ -24,6 +24,7 @@ from nucleus_vm import (
     provision_marker,
     sizes,
     tools,
+    windows_iso,
 )
 from nucleus_vm.options import Options
 
@@ -38,9 +39,6 @@ _PACKER_BUILD_DIR = "Packer"
 
 """The type image file name every builder writes."""
 _SYSTEM_IMAGE = "system image.qcow2"
-
-"""The Windows installer cache name."""
-_WINDOWS_ISO = "installer.iso"
 
 """The Android artifacts each live beside the type image."""
 _ANDROID_LINEAGE_ZIP = "Lineage download.zip"
@@ -130,7 +128,11 @@ def _build_type(resolved: context.Context, options: Options, vm_type: str) -> No
 
 
 def _type_marker(
-    resolved: context.Context, vm: manifest.Vm, *, with_credentials: bool
+    resolved: context.Context,
+    vm: manifest.Vm,
+    options: Options,
+    *,
+    with_credentials: bool,
 ) -> tuple[Path, str]:
     """Return the type marker and the fingerprint its image must record."""
     type_src = resolved.src_dir / vm.type
@@ -139,6 +141,8 @@ def _type_marker(
         resolved.vms_dir,
         vm.type,
         credentials=resolved.credentials if with_credentials else None,
+        vm=vm,
+        options=options,
     )
     return marker, expected
 
@@ -154,7 +158,7 @@ def _resize_to(image: Path, wanted: int, marker: Path, expected: str) -> None:
 def _build_nixos(resolved: context.Context, options: Options, vm: manifest.Vm) -> None:
     """Build the identity-free NixOS image with nixos-generators."""
     image = resolved.system_image(vm.type)
-    marker, expected = _type_marker(resolved, vm, with_credentials=False)
+    marker, expected = _type_marker(resolved, vm, options, with_credentials=False)
     if image.is_file() and provision_marker.matches(marker, expected):
         console.say(f"NixOS image already built for the current guest config: {image}")
         return
@@ -223,7 +227,7 @@ def _build_macos(resolved: context.Context, options: Options, vm: manifest.Vm) -
         return
     tools.require("tart")
     tools.require("packer")
-    marker, expected = _type_marker(resolved, vm, with_credentials=True)
+    marker, expected = _type_marker(resolved, vm, options, with_credentials=True)
     if vm.type in _tart_names():
         if provision_marker.matches(marker, expected):
             console.say(
@@ -284,7 +288,7 @@ def _build_windows(
     """Build the Windows type image with the Packer QEMU template."""
     type_src = resolved.src_dir / vm.type
     image = resolved.system_image(vm.type)
-    marker, expected = _type_marker(resolved, vm, with_credentials=True)
+    marker, expected = _type_marker(resolved, vm, options, with_credentials=True)
     if image.is_file():
         if provision_marker.matches(marker, expected):
             console.say(
@@ -300,7 +304,7 @@ def _build_windows(
             return
         image.unlink(missing_ok=True)
         marker.unlink(missing_ok=True)
-    iso = _windows_iso(resolved, options, vm, type_src)
+    iso = windows_iso.resolve(resolved, options, vm, type_src)
     if iso is None:
         return
     tools.require("packer")
@@ -318,7 +322,7 @@ def _build_windows(
         "-var",
         f"vm_hostname={vm.type.lower()}",
         "-var",
-        f"iso_path={iso}",
+        f"windows_iso={iso.absolute()}",
         ".",
     ]
     console.say(
@@ -332,37 +336,6 @@ def _build_windows(
     process.run(argv, cwd=packer_dir, check=True)
     _resize_to(image, sizes.parse_size(vm.disk_size), marker, expected)
     console.say(f"Windows image ready: {image}")
-
-
-def _windows_iso(
-    resolved: context.Context, options: Options, vm: manifest.Vm, type_src: Path
-) -> Path | None:
-    """Return a usable Windows installer, downloading only when a URL is set.
-
-    Raises:
-        VmError: When no installer can be resolved at all.
-    """
-    cached = type_src / _WINDOWS_ISO
-    if cached.is_file():
-        console.say(f"using cached Windows installer: {cached}")
-        return cached
-    url = _document_text(vm, "Windows", "isoUrl")
-    if not url:
-        raise console.VmError(
-            "--windows-iso PATH is required for Windows 11 builds; alternatively "
-            "add 'Windows.isoUrl' to the VMs.json Windows entry"
-        )
-    console.say("downloading Windows installer from Windows.isoUrl...")
-    if options.dry_run:
-        console.dry_run(f"curl -fL -o {cached} {url}")
-        return None
-    cached.parent.mkdir(parents=True, exist_ok=True)
-    if not process.run(["curl", "-fL", "-o", str(cached), url], check=False).ok:
-        cached.unlink(missing_ok=True)
-        raise console.VmError(
-            f"Windows.isoUrl download failed; remove {cached} and retry"
-        )
-    return cached
 
 
 def _build_android(

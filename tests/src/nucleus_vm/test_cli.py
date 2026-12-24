@@ -1,9 +1,11 @@
 """Parse and dispatch tests for the ``nucleus vm`` entry point."""
 
+from pathlib import Path
+
 import pytest
 
 from nucleus import Invocation
-from nucleus_vm import cli, usage
+from nucleus_vm import android_config, cli, usage
 from nucleus_vm.options import Options
 
 from .conftest import Tree
@@ -69,6 +71,42 @@ def test_invalid_windows_iso_retries_is_refused(
     assert "invalid --windows-iso-retries value: -1" in capsys.readouterr().err
 
 
+def test_windows_iso_flags_parse_into_the_option_set(tmp_path: Path) -> None:
+    """Every advertised Windows installer option reaches the option set."""
+    iso = tmp_path / "Win11.iso"
+    patch = tmp_path / "mido-iso-link.patch"
+    script = tmp_path / "mido.sh"
+    options = cli.parse(
+        Invocation(
+            "vm",
+            (
+                "--windows-iso",
+                str(iso),
+                "--windows-iso-source",
+                "mido",
+                "--windows-iso-retries",
+                "2",
+                "--mido-patch-file",
+                str(patch),
+                "--mido-script",
+                str(script),
+                "build-system",
+                "Windows",
+            ),
+            frozenset(),
+            {},
+        )
+    )
+
+    assert options.action == "build-system"
+    assert options.arguments == ("Windows",)
+    assert options.windows_iso == str(iso)
+    assert options.windows_iso_source == "mido"
+    assert options.windows_iso_retries == 2
+    assert options.mido_patch_file == str(patch)
+    assert options.mido_script == str(script)
+
+
 def test_flag_after_the_action_is_folded_in_and_an_unknown_one_warns(
     capsys: pytest.CaptureFixture[str], tree: Tree
 ) -> None:
@@ -97,23 +135,53 @@ def test_repo_root_after_the_action_is_a_positional(
 def test_android_config_keeps_its_own_flags_after_the_name(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """``android-config`` passes its workflow flags through and warns about others."""
+    """``android-config`` passes its registered workflow flags through after the name."""
     kept = cli.parse(
         Invocation("vm", ("android-config", "Android", "--adb-keys"), frozenset(), {})
     )
     assert kept.arguments == ("Android", "--adb-keys")
     assert capsys.readouterr().err == ""
 
-    before = cli.parse(
-        Invocation("vm", ("android-config", "--adb-keys", "Android"), frozenset(), {})
-    )
-    assert before.arguments == ("--adb-keys", "Android")
 
-    unknown = cli.parse(
-        Invocation("vm", ("android-config", "Android", "--bogus"), frozenset(), {})
+def test_android_config_flag_before_the_name_is_refused(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A workflow flag before the VM name is a malformed invocation."""
+    assert _run("android-config", "--adb-keys", "Android") == 1
+    err = capsys.readouterr().err
+    assert "vm: error: android-config flags must follow the VM name: --adb-keys" in err
+    assert err.endswith(usage.TEXT)
+
+
+def test_android_config_unknown_flags_are_refused_with_hints(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Near-miss and unsupported flags reach the refusal on the CLI path."""
+    assert _run("android-config", "Android", "--adb-debug") == 1
+    err = capsys.readouterr().err
+    assert "vm: error: unknown flag: --adb-debug (did you mean --adb-keys?)" in err
+
+    assert _run("android-config", "Android", "--bogus") == 1
+    err = capsys.readouterr().err
+    assert "vm: error: unsupported flag: --bogus" in err
+
+    assert _run("android-config", "Android", "--gapps=1") == 1
+    err = capsys.readouterr().err
+    assert "vm: error: unsupported flag: --gapps=1" in err
+
+
+def test_android_config_flags_derive_from_steps(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The CLI pass-through follows ``android_config.STEPS`` alone."""
+    monkeypatch.setattr(
+        android_config, "STEPS", (*android_config.STEPS, ("--probe", "probe"))
     )
-    assert unknown.arguments == ("Android",)
-    assert "ignoring unknown flag after subcommand: --bogus" in capsys.readouterr().err
+    parsed = cli.parse(
+        Invocation("vm", ("android-config", "Android", "--probe"), frozenset(), {})
+    )
+    assert parsed.arguments == ("Android", "--probe")
+    assert capsys.readouterr().err == ""
 
 
 def test_dispatcher_flags_before_the_command_are_honoured(

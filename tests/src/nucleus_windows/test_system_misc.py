@@ -6,7 +6,7 @@ import pytest
 
 from nucleus.core import process
 from nucleus.core.output import Level
-from nucleus_windows import system_misc
+from nucleus_windows import scheduled_tasks, system_misc
 
 """Public API of this module."""
 __all__: tuple[str, ...] = ()
@@ -136,8 +136,8 @@ def test_disabled_removes_the_task(
 ) -> None:
     """A disabled sync removes the task when it is present."""
     unregistered: list[str] = []
-    monkeypatch.setattr(system_misc, "_task_exists", lambda _name: True)
-    monkeypatch.setattr(system_misc, "_unregister", unregistered.append)
+    monkeypatch.setattr(scheduled_tasks, "exists", lambda _name: True)
+    monkeypatch.setattr(scheduled_tasks, "unregister", unregistered.append)
     assert system_misc.replica_sync_scheduled_task(tmp_path, enabled=False) is False
     assert unregistered == [system_misc._REPLICA_TASK]
 
@@ -147,8 +147,8 @@ def test_disabled_absent_task_removes_nothing(
 ) -> None:
     """A task that is already gone needs no removal."""
     unregistered: list[str] = []
-    monkeypatch.setattr(system_misc, "_task_exists", lambda _name: False)
-    monkeypatch.setattr(system_misc, "_unregister", unregistered.append)
+    monkeypatch.setattr(scheduled_tasks, "exists", lambda _name: False)
+    monkeypatch.setattr(scheduled_tasks, "unregister", unregistered.append)
     assert system_misc.replica_sync_scheduled_task(tmp_path, enabled=False) is False
     assert unregistered == []
 

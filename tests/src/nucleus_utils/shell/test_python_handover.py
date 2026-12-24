@@ -211,6 +211,14 @@ def test_handover_uv_fallback_direct_module_keeps_command_before_arguments(
     ], out
 
 
+def test_handover_header_names_live_callers_not_removed_scripts() -> None:
+    """The handover header names the bootstrap and profile callers, not old scripts."""
+    text = _HANDOVER.read_text(encoding="utf-8")
+    assert "scripts/<command>.ps1" not in text
+    assert "bootstrap" in text
+    assert "profile" in text
+
+
 def test_profile_every_handover_call_passes_no_exit() -> None:
     """Every managed-profile handover call takes the returning half."""
     lines = _PROFILE.read_text(encoding="utf-8").splitlines()

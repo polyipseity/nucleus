@@ -1,7 +1,7 @@
 import { describe, expect, mock, test } from "bun:test";
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 
 mock.module("@earendil-works/pi-tui", () => {
 	class Input {
@@ -116,6 +116,7 @@ import promptTools, {
 	copyTextToClipboard,
 	createPromptPickerComponent,
 	createPromptToolsExtension,
+	defaultWriteToCommandStdin,
 	extractUserMessageText,
 	filterPromptChoices,
 	findLastSentUserPrompt,
@@ -134,6 +135,7 @@ import promptTools, {
 	type PromptChoice,
 	type PromptToolsDeps,
 } from "../../../../../../src/users/default/pi/extensions/prompt-tools.ts";
+import { commandOptions } from "../../../../../../src/users/default/pi/extensions/shared/process.ts";
 
 type CommandHandler = (args: string, ctx: unknown) => Promise<void> | void;
 
@@ -339,11 +341,14 @@ describe("readQueuedPrompt", () => {
 });
 
 describe("pickPromptChoice", () => {
-	test("highlights last sent by placing it first when both sets exist", async () => {
+	test("selects the first option when one sent and one queued prompt exist", async () => {
 		const { ctx, selectCalls } = makeContext({ selectResult: "Sent: last sent" });
 		const result = await pickPromptChoice(
-			{ source: "sent", text: "last sent" },
-			{ source: "queued", text: "queued prompt" },
+			[
+				{ source: "sent", text: "last sent" },
+				{ source: "queued", text: "queued prompt" },
+			],
+			"",
 			(ctx as { ui: { select: (title: string, options: string[]) => Promise<string | undefined> } }).ui as never,
 		);
 		expect(selectCalls).toHaveLength(1);
@@ -357,8 +362,11 @@ describe("pickPromptChoice", () => {
 		const queuedOption = `Queued: ${promptPreview("queued prompt")}`;
 		const { ctx } = makeContext({ selectResult: queuedOption });
 		const result = await pickPromptChoice(
-			{ source: "sent", text: "last sent" },
-			{ source: "queued", text: "queued prompt" },
+			[
+				{ source: "sent", text: "last sent" },
+				{ source: "queued", text: "queued prompt" },
+			],
+			"",
 			(ctx as { ui: { select: (title: string, options: string[]) => Promise<string | undefined> } }).ui as never,
 		);
 		expect(result).toEqual({ source: "queued", text: "queued prompt" });
@@ -368,8 +376,8 @@ describe("pickPromptChoice", () => {
 		const sentOption = `Sent: ${promptPreview("only sent")}`;
 		const { ctx, selectCalls } = makeContext({ selectResult: sentOption });
 		const result = await pickPromptChoice(
-			{ source: "sent", text: "only sent" },
-			null,
+			[{ source: "sent", text: "only sent" }],
+			"",
 			(ctx as { ui: { select: (title: string, options: string[]) => Promise<string | undefined> } }).ui as never,
 		);
 		expect(selectCalls).toHaveLength(1);
@@ -380,8 +388,8 @@ describe("pickPromptChoice", () => {
 	test("returns cancelled when single-choice picker is cancelled", async () => {
 		const { ctx, selectCalls } = makeContext({ selectResult: undefined });
 		const result = await pickPromptChoice(
-			{ source: "sent", text: "only sent" },
-			null,
+			[{ source: "sent", text: "only sent" }],
+			"",
 			(ctx as { ui: { select: (title: string, options: string[]) => Promise<string | undefined> } }).ui as never,
 		);
 		expect(selectCalls).toHaveLength(1);
@@ -391,8 +399,11 @@ describe("pickPromptChoice", () => {
 	test("returns cancelled when picker selection is cancelled", async () => {
 		const { ctx } = makeContext({ selectResult: undefined });
 		const result = await pickPromptChoice(
-			{ source: "sent", text: "last sent" },
-			{ source: "queued", text: "queued prompt" },
+			[
+				{ source: "sent", text: "last sent" },
+				{ source: "queued", text: "queued prompt" },
+			],
+			"",
 			(ctx as { ui: { select: (title: string, options: string[]) => Promise<string | undefined> } }).ui as never,
 		);
 		expect(result).toBe("cancelled");
@@ -425,6 +436,46 @@ describe("prompt choice list and filter", () => {
 
 // The fake nucleus on PATH is a POSIX shell script; Windows uses nucleus.cmd.
 const posixHostTest = test.skipIf(process.platform === "win32");
+const win32HostTest = test.skipIf(process.platform !== "win32");
+
+function prependPath(dir: string): () => void {
+	const previousPath = process.env.PATH;
+	process.env.PATH = previousPath === undefined ? dir : `${dir}${delimiter}${previousPath}`;
+	return () => {
+		if (previousPath === undefined) {
+			delete process.env.PATH;
+		} else {
+			process.env.PATH = previousPath;
+		}
+	};
+}
+
+describe("process helper", () => {
+	test("sets shell only on Windows and hides Windows consoles", () => {
+		expect(commandOptions("win32")).toEqual({ shell: true, windowsHide: true });
+		expect(commandOptions("darwin")).toEqual({ shell: false, windowsHide: true });
+		expect(commandOptions("linux")).toEqual({ shell: false, windowsHide: true });
+	});
+});
+
+describe("defaultWriteToCommandStdin", () => {
+	test("kills a sleeping command at the injected timeout and resolves false", async () => {
+		const sleeper = process.platform === "win32"
+			? { command: "ping", args: ["-n", "4", "127.0.0.1"] }
+			: { command: "sleep", args: ["2"] };
+		const started = Date.now();
+		const ok = await defaultWriteToCommandStdin(sleeper.command, sleeper.args, "copy me", 100);
+		expect(ok).toBe(false);
+		expect(Date.now() - started).toBeLessThan(1500);
+	});
+
+	test("resolves false on spawn error and clears the timeout", async () => {
+		const started = Date.now();
+		const ok = await defaultWriteToCommandStdin("nucleus-missing-command-for-test", [], "copy me", 5_000);
+		expect(ok).toBe(false);
+		expect(Date.now() - started).toBeLessThan(1500);
+	});
+});
 
 describe("copyTextToClipboard", () => {
 	test("uses injected clipboard writer and falls back on failure", async () => {
@@ -443,18 +494,37 @@ describe("copyTextToClipboard", () => {
 				`#!/bin/sh\n[ "$#" -eq 2 ] && [ "$1" = utils ] && [ "$2" = copy-to-clipboard ] || exit 2\n/bin/cat > "${capture}"\n`,
 				{ encoding: "utf8", mode: 0o755 },
 			);
-			const previousPath = process.env.PATH;
-			process.env.PATH = bin;
+			const restorePath = prependPath(bin);
 			try {
 				const ok = await copyTextToClipboard("copy me", { platform: "linux" });
 				expect(ok).toBe(true);
 				expect(readFileSync(capture, "utf8")).toBe("copy me");
 			} finally {
-				if (previousPath === undefined) {
-					delete process.env.PATH;
-				} else {
-					process.env.PATH = previousPath;
-				}
+				restorePath();
+			}
+		} finally {
+			cleanup(root);
+		}
+	});
+
+	win32HostTest("uses the nucleus.cmd shim on PATH when no custom writer is injected", async () => {
+		const root = mkdtempSync(join(tmpdir(), "prompt-tools-clipboard-win-"));
+		try {
+			const bin = join(root, "bin");
+			mkdirSync(bin, { recursive: true });
+			const marker = join(root, "marker.txt");
+			writeFileSync(
+				join(bin, "nucleus.cmd"),
+				`@echo off\r\necho ran > "${marker}"\r\nmore > NUL\r\nexit /b 0\r\n`,
+				{ encoding: "utf8" },
+			);
+			const restorePath = prependPath(bin);
+			try {
+				const ok = await copyTextToClipboard("copy me", { platform: "win32" });
+				expect(ok).toBe(true);
+				expect(readFileSync(marker, "utf8").trim()).toBe("ran");
+			} finally {
+				restorePath();
 			}
 		} finally {
 			cleanup(root);
@@ -528,17 +598,18 @@ describe("copy-user-prompt", () => {
 	});
 
 	test("supports pick and copies selected queued prompt", async () => {
-		const queuedOption = `Queued: ${promptPreview("queued prompt")}`;
+		const queuedOption = `queued · 2s · ${promptPreview("queued prompt")}`;
 		const { commands } = registerExtension({
 			copyToClipboard: async () => true,
-			readQueuedPrompt: () => "queued prompt",
+			now: () => 3_000,
+			readQueuedPromptList: () => [{ text: "queued prompt", mtimeMs: 1_000 }],
 		});
 		const { ctx, notifications, selectCalls } = makeContext({
 			branch: [{ type: "message", message: { role: "user", content: "sent prompt" } }],
 			selectResult: queuedOption,
 		});
 		await commands.copyCommand?.handler("pick", ctx);
-		expect(selectCalls[0]?.[1][0]).toContain("Sent:");
+		expect(selectCalls[0]?.[1][0]).toContain("sent prompt");
 		expect(notifications).toEqual([["Copied queued prompt to clipboard.", "info"]]);
 	});
 
@@ -611,8 +682,11 @@ describe("repeat-user-prompt", () => {
 	});
 
 	test("supports pick and repeats selected queued prompt", async () => {
-		const queuedOption = `Queued: ${promptPreview("queued prompt")}`;
-		const { commands, sentMessages } = registerExtension({ readQueuedPrompt: () => "queued prompt" });
+		const queuedOption = `queued · 2s · ${promptPreview("queued prompt")}`;
+		const { commands, sentMessages } = registerExtension({
+			now: () => 3_000,
+			readQueuedPromptList: () => [{ text: "queued prompt", mtimeMs: 1_000 }],
+		});
 		const { ctx, selectCalls } = makeContext({
 			branch: [{ type: "message", message: { role: "user", content: "sent prompt" } }],
 			selectResult: queuedOption,
@@ -623,14 +697,14 @@ describe("repeat-user-prompt", () => {
 	});
 
 	test("supports pick and repeats selected sent prompt", async () => {
-		const sentOption = `Sent: ${promptPreview("sent prompt")}`;
+		const sentOption = `sent · now · ${promptPreview("sent prompt")}`;
 		const { commands, sentMessages } = registerExtension({ readQueuedPrompt: () => "queued prompt" });
 		const { ctx, selectCalls } = makeContext({
 			branch: [{ type: "message", message: { role: "user", content: "sent prompt" } }],
 			selectResult: sentOption,
 		});
 		await commands.repeatCommand?.handler("pick", ctx);
-		expect(selectCalls[0]?.[1][0]).toContain("Sent:");
+		expect(selectCalls[0]?.[1][0]).toContain("sent prompt");
 		expect(sentMessages).toEqual([{ content: "sent prompt", options: undefined }]);
 	});
 
@@ -1162,7 +1236,7 @@ describe("pick mode uses custom picker when available", () => {
 	test("ui.custom unavailable falls back to select", async () => {
 		const { ctx, selectCalls } = makeContext({
 			branch: [{ type: "message", message: { role: "user", content: "sent prompt" } }],
-			selectResult: `Sent: ${promptPreview("sent prompt")}`,
+			selectResult: `sent · now · ${promptPreview("sent prompt")}`,
 		});
 		const result = await resolvePromptChoice("pick", ctx as never, { readQueuedPrompt: () => "queued prompt" });
 		expect(selectCalls).toHaveLength(1);

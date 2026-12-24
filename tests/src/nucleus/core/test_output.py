@@ -294,7 +294,7 @@ def test_format_done_prints_the_label_then_the_green_marker(
     [
         ("nucleus-gc.sh", "gc"),
         ("nucleus-foo", "foo"),
-        ("install-prek-hooks.sh", "install-prek-hooks"),
+        ("src/nucleus_utils/shell/bash-guard.sh", "bash-guard"),
         ("src/nucleus_utils/shell/nucleus-logging-test", "logging-test"),
     ],
 )
@@ -307,8 +307,8 @@ def test_command_label_strips_the_directory_the_suffix_and_the_prefix(
 
 def test_format_usage_writes_the_command_line() -> None:
     """`format_usage` writes one `usage:` line from the name and its option string."""
-    assert format_usage("install-prek-hooks.sh", "[--repo-root <path>]") == (
-        "usage: install-prek-hooks.sh [--repo-root <path>]\n"
+    assert format_usage("nucleus apply", "[--no-health-check]") == (
+        "usage: nucleus apply [--no-health-check]\n"
     )
 
 

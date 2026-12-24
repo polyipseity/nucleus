@@ -13,11 +13,11 @@ __VM_DIR_DISPLAY__/
 │   │   ├── GSI.img                    : Android GSI image (when gsiUrl is set)
 │   │   ├── recovery userdebug.img     : cached Lineage recovery for android-config
 │   │   ├── recovery userdebug.tag.json: recovery cache tag
-│   │   ├── boot.img                   : cached boot image for Magisk workflows
+│   │   ├── boot-<arch>.img            : cached boot image for Magisk workflows
 │   │   ├── boot.tag.json              : boot image cache tag
-│   │   ├── Magisk.apk                 : cached Magisk APK
+│   │   ├── Magisk-<url-hash>.apk      : cached Magisk APK, keyed by Android.magiskUrl
 │   │   ├── boot Magisk patched.img    : Magisk-patched boot image
-│   │   ├── GApps.zip                  : cached MindTheGapps zip
+│   │   ├── GApps-<url-hash>.zip       : cached MindTheGapps zip, keyed by Android.gappsUrl
 │   │   ├── Magisk patch kit/          : Magisk patch working directory
 │   │   ├── Lineage download.zip       : cached LineageOS zip
 │   │   └── Lineage extract/           : extracted Lineage artifacts

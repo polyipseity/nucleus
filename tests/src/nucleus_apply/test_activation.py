@@ -340,6 +340,34 @@ def test_a_step_failure_stops_the_hook_with_that_code(
     assert calls == ["first"]
 
 
+def test_a_step_os_error_fails_the_hook(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A missing activation binary fails the hook with status 1 and its error."""
+
+    def run(argv: tuple[str, ...], **_options: object) -> process.Completed:
+        """Raise the spawn failure a missing binary produces."""
+        raise FileNotFoundError(argv[0])
+
+    monkeypatch.setattr(activation.process, "run", run)
+    monkeypatch.setattr(
+        activation,
+        "_STEPS",
+        MappingProxyType({"configure_ssh_access": activation.configure_ssh_access}),
+    )
+    monkeypatch.setattr(
+        activation,
+        "_HOOKS",
+        MappingProxyType({"postActivation": ("configure_ssh_access",)}),
+    )
+    assert activation.run("postActivation", _activate_paths_file(tmp_path)) == 1
+    err = capsys.readouterr().err
+    assert "activation step 'configure_ssh_access' failed" in err
+    assert "already allowing all users" not in err
+
+
 def test_ensure_local_install_dirs_creates_both_parent_dirs(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -650,16 +678,22 @@ def test_configure_ssh_access_reports_removal_on_success(
     assert captured.err == ""
 
 
-def test_configure_ssh_access_reports_absence_on_failure(
+@pytest.mark.parametrize(
+    "stderr",
+    ("Group not found.\n", "Group not found."),
+    ids=("newline", "no-newline"),
+)
+def test_configure_ssh_access_reports_absence_on_group_not_found(
+    stderr: str,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """A failed delete prints the Nix already-absent line on stderr."""
+    """The exact absent-group result prints the Nix already-absent line on stderr."""
 
     def run(argv: tuple[str, ...], **_options: object) -> process.Completed:
-        """Answer failure to the delete probe."""
-        return process.Completed(argv=argv, returncode=1, stdout="", stderr="hidden")
+        """Answer the absent-group result to the delete probe."""
+        return process.Completed(argv=argv, returncode=64, stdout="", stderr=stderr)
 
     monkeypatch.setattr(activation.process, "run", run)
     assert activation.configure_ssh_access(_paths(tmp_path)) == 0
@@ -668,6 +702,59 @@ def test_configure_ssh_access_reports_absence_on_failure(
     assert captured.err == (
         "ssh: com.apple.access_ssh group does not exist (already allowing all users).\n"
     )
+
+
+@pytest.mark.parametrize(
+    ("returncode", "stdout", "stderr"),
+    (
+        pytest.param(13, "", "dseditgroup: Permission denied.\n", id="permission"),
+        pytest.param(1, "", "dseditgroup: unexpected failure\n", id="other-failure"),
+        pytest.param(64, "", "Group was not found.\n", id="wrong-diagnostic"),
+        pytest.param(
+            64,
+            "",
+            "getNodeRef failed to obtain a node reference\n",
+            id="node-reference",
+        ),
+        pytest.param(64, "extra output\n", "Group not found.\n", id="stdout-noise"),
+    ),
+)
+def test_configure_ssh_access_propagates_other_dseditgroup_failures(
+    returncode: int,
+    stdout: str,
+    stderr: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Every non-zero result other than the exact absent one propagates its status."""
+
+    def run(argv: tuple[str, ...], **_options: object) -> process.Completed:
+        """Answer the scripted failed delete probe."""
+        return process.Completed(
+            argv=argv, returncode=returncode, stdout=stdout, stderr=stderr
+        )
+
+    monkeypatch.setattr(activation.process, "run", run)
+    assert activation.configure_ssh_access(_paths(tmp_path)) == returncode
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == stderr
+    assert "already allowing all users" not in captured.err
+
+
+def test_configure_ssh_access_propagates_a_missing_tool(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A missing dseditgroup raises instead of being reported as absent."""
+
+    def run(argv: tuple[str, ...], **_options: object) -> process.Completed:
+        """Raise the spawn failure a missing binary produces."""
+        raise FileNotFoundError(argv[0])
+
+    monkeypatch.setattr(activation.process, "run", run)
+    with pytest.raises(FileNotFoundError):
+        activation.configure_ssh_access(_paths(tmp_path))
 
 
 def test_configure_monitor_color_profile_skips_when_the_plist_is_absent(
