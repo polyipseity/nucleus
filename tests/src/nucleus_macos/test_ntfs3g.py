@@ -409,7 +409,7 @@ def test_an_absent_provider_skips_the_build(
     )
     assert build_ntfs3g.run((json.dumps(_document(tmp_path)),)) == 0
     assert (
-        "ntfs-3g: notice: build skipped: fuse-t absent "
+        "ntfs-3g: [notice] build skipped: fuse-t absent "
         "(install the Homebrew cask fuse-t)"
     ) in capsys.readouterr().out
 

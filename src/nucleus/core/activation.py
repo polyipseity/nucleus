@@ -50,8 +50,13 @@ def say(label: str, message: str) -> None:
 
 
 def notice(label: str, message: str) -> None:
-    """Write one stdout notice line in the F1 level form."""
-    print(f"{label}: notice: {message}")
+    """Write one stdout notice line in the F1 level form.
+
+    WHY ``[notice]`` and a space: that is the marker and separator
+    ``nucleus.core.output`` renders for every other command, so one notice reads
+    the same whichever host or command printed it.
+    """
+    print(f"{label}: [notice] {message}")
 
 
 def warn(label: str, message: str) -> None:
