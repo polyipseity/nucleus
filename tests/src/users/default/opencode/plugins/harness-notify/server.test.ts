@@ -62,8 +62,8 @@ describe("process helper", () => {
     "execFileCommand launches the nucleus.cmd shim through the Windows shell",
     async () => {
       await withWindowsShim(async ({ argsMarker, stdinMarker }) => {
-        // WHY trailing CRLF: findstr can hang on redirected stdin without a
-        // terminated last line.
+        // WHY trailing CRLF: findstr does not match an unterminated final line,
+        // so the payload ends in CRLF.
         const approvalPayload = `${JSON.stringify({
           tool: "bash & calc",
           summary: "project | rm x",
@@ -90,8 +90,8 @@ describe("process helper", () => {
     "spawnCommand launches the nucleus.cmd shim through the Windows shell",
     async () => {
       await withWindowsShim(async ({ argsMarker, stdinMarker }) => {
-        // WHY trailing CRLF: findstr can hang on redirected stdin without a
-        // terminated last line.
+        // WHY trailing CRLF: findstr does not match an unterminated final line,
+        // so the payload ends in CRLF.
         const notificationPayload = `${JSON.stringify({
           message: "project & message | more",
         })}\r\n`;
