@@ -709,6 +709,10 @@ def test_configure_ssh_access_reports_absence_on_group_not_found(
     (
         pytest.param(13, "", "dseditgroup: Permission denied.\n", id="permission"),
         pytest.param(1, "", "dseditgroup: unexpected failure\n", id="other-failure"),
+        # WHY the empty stderr: a failure that prints nothing is still a failure,
+        # and an absent-group check that reads silence as the absent diagnostic
+        # would report success over a real refusal.
+        pytest.param(1, "", "", id="empty-stderr"),
         pytest.param(64, "", "Group was not found.\n", id="wrong-diagnostic"),
         pytest.param(
             64,
