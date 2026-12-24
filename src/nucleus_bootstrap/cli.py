@@ -148,7 +148,11 @@ def _parse(arguments: Sequence[str]) -> Options:
 
 
 def _reject(argument: str) -> None:
-    """Report one unsupported argument and the usage text."""
+    """Report one unsupported argument and the usage text.
+
+    WHY status 2: an undeclared flag is a usage error, which every other nucleus
+    command reports with 2, so a caller can tell a bad invocation from a failure.
+    """
     console.write_error(f"unsupported argument '{argument}'")
     sys.stderr.write(_USAGE)
-    raise BootstrapError("", 1, reported=True)
+    raise BootstrapError("", 2, reported=True)

@@ -141,7 +141,7 @@ def test_removed_flags_are_rejected(
     """Removed bootstrap flags and spellings are hard errors."""
     with pytest.raises(BootstrapError) as raised:
         cli._parse(args)
-    assert raised.value.code == 1
+    assert raised.value.code == 2
     assert raised.value.reported is True
     captured = capsys.readouterr()
     assert captured.out == ""
