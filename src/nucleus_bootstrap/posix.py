@@ -2,7 +2,7 @@
 
 The flow order: the macOS synthetic mount, the official Nix installer when Nix
 is absent, the two profile additions, the PATH verification, the PowerShell
-modules, and the optional ``--apply`` handoff. Every child runs through
+modules, and the optional ``apply`` handoff. Every child runs through
 :func:`nucleus.core.process.run`, never a shell string.
 """
 
