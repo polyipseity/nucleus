@@ -268,9 +268,13 @@ def _installer(
 
     def install() -> Path:
         """Install one dependency, then resolve the binary the refresh made visible."""
+        installed: Path | None = None
         identifier = _WINGET_IDS.get(dependency.name)
         if dependency.name == "gnupg":
-            install_gnupg(pinned)
+            # WHY keep the returned path: the elevated step appends GnuPG to the
+            # machine Path, so Git's bundled gpg can come first on PATH and
+            # `which` would verify the wrong binary.
+            installed = install_gnupg(pinned)
         elif identifier is not None:
             install_winget_tool(identifier, dependency.minimum or "latest")
         elif dependency.name in _UV_TOOLS:
@@ -284,6 +288,8 @@ def _installer(
         # running child sees until the terminal restarts (winget-cli#549), so the
         # verification probe needs the refresh to find what was just installed.
         _refresh_path()
+        if installed is not None:
+            return installed
         return _resolve_binary(dependency)
 
     return install

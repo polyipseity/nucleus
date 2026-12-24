@@ -765,6 +765,50 @@ def test_run_reinstalls_a_tool_older_than_its_pin(
     assert installs == ["SecretsOPerationS.SOPS"]
 
 
+def test_run_verifies_gnupg_at_the_installed_path_despite_git_on_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Git's bundled gpg earlier on PATH cannot shadow the GnuPG just installed.
+
+    WHY: the elevated payload step appends GnuPG to the machine Path, behind any
+    Git entry, so a post-install lookup through ``which`` finds Git's older gpg
+    and rejects the install bootstrap just performed.
+    """
+    binaries = _binaries(tmp_path, ("7z", "dsc", "sops", "winget", "powershell"))
+    git_gpg = tmp_path / "Git" / "usr" / "bin" / "gpg.EXE"
+    git_gpg.parent.mkdir(parents=True)
+    git_gpg.write_bytes(b"")
+    installed = tmp_path / "ProgramFiles" / "GnuPG" / "bin" / "gpg.exe"
+    installed.parent.mkdir(parents=True)
+    installed.write_bytes(b"")
+
+    def fake_which(name: str) -> str | None:
+        """Resolve gpg to Git's bundled copy and other tools to fake binaries."""
+        if name == "gpg":
+            return str(git_gpg)
+        return str(binaries / name)
+
+    def fake_run(argv: tuple[str, ...], **_options: object) -> process.Completed:
+        """Report Git's old gpg and the installed GnuPG at their paths."""
+        if argv[0] == str(git_gpg):
+            return _completed(stdout="gpg (GnuPG) 2.4.9\n")
+        if argv[0] == str(installed):
+            return _completed(stdout="gpg (GnuPG) 2.5.24\n")
+        return _completed(stdout="tool 99.0.0\n")
+
+    monkeypatch.setattr(windows.shutil, "which", fake_which)
+    monkeypatch.setattr(windows.process, "run", fake_run)
+    monkeypatch.setattr(windows, "install_gnupg", lambda pinned: installed)
+    monkeypatch.setattr(windows, "_refresh_path", lambda: None)
+    assert windows.run(tmp_path, _options(), _pinned(tmp_path)) == 0
+    out = capsys.readouterr().out
+    assert (
+        f"bootstrap: gnupg 2.4.9 at {git_gpg}; older than required 2.5.24, installing"
+        in out
+    )
+    assert f"bootstrap: gnupg 2.5.24 installed at {installed}" in out
+
+
 def test_run_marks_the_posix_only_check_pin_without_installing_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
