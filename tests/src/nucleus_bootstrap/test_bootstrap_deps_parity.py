@@ -749,11 +749,11 @@ def _pinned_uv_version() -> str:
 @pytest.mark.parametrize(
     ("name", "arguments", "trailer"),
     (
-        ("default", ("--no-apply", "--no-ai-sync"), "--no-apply --no-ai-sync"),
+        ("default", ("apply", "--no-ai-sync"), "apply --no-ai-sync"),
         (
             "flagged",
-            ("--no-apply", "--with-check-deps"),
-            "--no-apply --with-check-deps",
+            ("--with-check-deps", "apply", "--message", "two words"),
+            "--with-check-deps apply --message two words",
         ),
     ),
 )
