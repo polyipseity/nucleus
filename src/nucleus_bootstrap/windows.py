@@ -445,7 +445,7 @@ def _export_github_path() -> None:
     target = os.environ.get("GITHUB_PATH")
     if not bool(target):
         return
-    local = Path(os.environ["LOCALAPPDATA"])
+    local = Path(_required_environment("LOCALAPPDATA"))
     candidates = (
         local / _WINGET_LINKS,
         local / "uv",
