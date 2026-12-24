@@ -11,9 +11,15 @@ __all__ = ()
 """The PowerShell floor guard library under test."""
 _GUARD = REPO_ROOT / "src/nucleus_utils/shell/pwsh-guard.ps1"
 
-"""Libraries and loaders explicitly exempt from carrying a standalone guard."""
+"""Libraries and loaders explicitly exempt from carrying a standalone guard.
+
+``scripts/bootstrap.ps1`` is exempt because it must run on a bare Windows host
+whose only shell is the stock PowerShell 5.1, so it refuses anything below 5.1
+itself instead of requiring 7 before it can install 7.
+"""
 _EXEMPT = frozenset(
     {
+        "scripts/bootstrap.ps1",
         "src/nucleus_utils/shell/pwsh-guard.ps1",
         "src/nucleus_utils/shell/python-handover.ps1",
     }
