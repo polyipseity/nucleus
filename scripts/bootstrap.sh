@@ -89,29 +89,39 @@ if [ "$_s6_problems" -gt 0 ]; then
   exit 1
 fi
 
+_s6_uv_bin_dir="$HOME/.local/bin"
+export UV_INSTALL_DIR="$_s6_uv_bin_dir"
+
 _s6_uv=''
 # check-suppress:suppression_doc: probing for uv; an absent uv triggers the pinned installer
 _s6_uv="$(command -v uv 2>/dev/null || true)"
 
-_s6_uv_installed=''
-if [ -n "$_s6_uv" ]; then
+_s6_read_uv_version() {
+  _s6_probe="$1"
+  _s6_uv_version_out=''
+  _s6_uv_probe_status=0
   # check-suppress:suppression_doc: probing uv version; a broken uv is reported before install
-  _s6_uv_version_out="$("$_s6_uv" --version 2>&1 || true)"
+  _s6_uv_version_out="$("$_s6_probe" --version 2>&1)" || _s6_uv_probe_status=$?
   _s6_uv_installed="$(printf '%s\n' "$_s6_uv_version_out" | awk 'NR==1 {print $2}')"
-  if [ -z "$_s6_uv_installed" ]; then
-    printf '%s\n' "bootstrap: error: uv was found at $_s6_uv but its version could not be read: $_s6_uv_version_out" >&2
+  if [ "$_s6_uv_probe_status" -ne 0 ] || [ -z "$_s6_uv_installed" ]; then
+    printf '%s\n' "bootstrap: error: uv was found at $_s6_probe but its version could not be read: $_s6_uv_version_out" >&2
     exit 1
   fi
+}
+
+_s6_uv_installed=''
+if [ -n "$_s6_uv" ]; then
+  _s6_read_uv_version "$_s6_uv"
 fi
 
 _s6_install_uv() {
   _s6_installer_url="https://astral.sh/uv/${_s6_uv_version}/install.sh"
   # check-suppress:suppression_doc: uv installer exit code is checked; its own output is the progress report
-  if ! curl -LsSf "$_s6_installer_url" | sh; then
+  if ! "$_s6_curl" -LsSf "$_s6_installer_url" | sh; then
     printf '%s\n' "bootstrap: error: uv installer failed for $_s6_installer_url" >&2
     exit 1
   fi
-  export PATH="$HOME/.local/bin:$PATH"
+  export PATH="$_s6_uv_bin_dir:$PATH"
 }
 
 _s6_needs_install=false
@@ -128,16 +138,14 @@ if [ "$_s6_needs_install" = true ]; then
   # check-suppress:suppression_doc: probing for the installed uv; a missing post-install uv is reported below
   _s6_uv="$(command -v uv 2>/dev/null || true)"
   if [ -z "$_s6_uv" ]; then
-    printf '%s\n' "bootstrap: error: uv was installed but was not found on PATH" >&2
-    exit 1
+    if [ -x "$_s6_uv_bin_dir/uv" ]; then
+      _s6_uv="$_s6_uv_bin_dir/uv"
+    else
+      printf '%s\n' "bootstrap: error: uv was installed but was not found at $_s6_uv_bin_dir" >&2
+      exit 1
+    fi
   fi
-  # check-suppress:suppression_doc: probing installed uv version; a broken post-install uv is reported below
-  _s6_uv_version_out="$("$_s6_uv" --version 2>&1 || true)"
-  _s6_uv_installed="$(printf '%s\n' "$_s6_uv_version_out" | awk 'NR==1 {print $2}')"
-  if [ -z "$_s6_uv_installed" ]; then
-    printf '%s\n' "bootstrap: error: uv was installed but its version could not be read: $_s6_uv_version_out" >&2
-    exit 1
-  fi
+  _s6_read_uv_version "$_s6_uv"
   if ! _s6_version_ge "$_s6_uv_installed" "$_s6_uv_version"; then
     printf '%s\n' "bootstrap: error: uv $_s6_uv_installed at $_s6_uv is older than required $_s6_uv_version after install" >&2
     exit 1
@@ -155,4 +163,4 @@ else
   printf '%s\n' "$_s6_ready"
 fi
 
-exec uv run --locked --project "$SCRIPT_DIR/.." nucleus bootstrap "$@"
+exec "$_s6_uv" run --locked --project "$SCRIPT_DIR/.." nucleus bootstrap "$@"

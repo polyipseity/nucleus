@@ -181,13 +181,6 @@ def test_bootstrap_sh_reports_missing_curl_and_missing_env_file(tmp_path: Path) 
     bin_dir = _fake_bash_dir(tmp_path)
     home = tmp_path / "home"
     home.mkdir()
-    # Use a repo copy with a missing env file by pointing SCRIPT_DIR through a wrapper.
-    wrapper = tmp_path / "bootstrap.sh"
-    wrapper.write_text(
-        f'#!/usr/bin/env bash\nexec "{bash}" "{_POSIX_INSTALLER}" "$@"\n',
-        encoding="utf-8",
-    )
-    wrapper.chmod(0o755)
     # The real script reads $SCRIPT_DIR/bootstrap.posix.env. To force a missing
     # env file, run from a temp copy location that has no sibling env file.
     broken = tmp_path / "scripts"
@@ -587,3 +580,101 @@ def test_bootstrap_ps1_reports_missing_prereqs_before_summary(tmp_path: Path) ->
     )
     assert "bootstrap: error: missing bootstrap pin file:" in completed.stderr
     assert "bootstrap: error: bootstrap stopped after 2 problems" in completed.stderr
+
+
+def test_bootstrap_ps1_ready_uv_forwards_args(tmp_path: Path) -> None:
+    """A ready uv is reported and the locked handoff forwards args unchanged."""
+    pwsh = require_tool("pwsh")
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    args_file = tmp_path / "args.txt"
+    uv = bin_dir / "uv"
+    uv.write_text(
+        "#!/usr/bin/env bash\n"
+        "set -eu\n"
+        'if [ "${1-}" = "--version" ]; then echo "uv 99.0.0"; exit 0; fi\n'
+        f"printf '%s\\n' \"$@\" > {args_file!s}\n"
+        "exit 0\n",
+        encoding="utf-8",
+    )
+    uv.chmod(0o755)
+    winget = bin_dir / "winget"
+    winget.write_text(
+        "#!/usr/bin/env bash\n"
+        'if [ "${1-}" = "--version" ]; then echo "v1.12.350"; exit 0; fi\n'
+        "exit 0\n",
+        encoding="utf-8",
+    )
+    winget.chmod(0o755)
+
+    env = dict(os.environ)
+    env["PATH"] = str(bin_dir) + os.pathsep + env.get("PATH", "")
+    env["PSModulePath"] = ""
+    completed = capture(
+        (
+            pwsh,
+            "-NoProfile",
+            "-File",
+            str(_PS_INSTALLER),
+            "--with-check-deps",
+            "apply",
+            "--no-ai-sync",
+            "--message",
+            "two words",
+        ),
+        cwd=REPO_ROOT,
+        env=env,
+    )
+    output = completed.stdout + completed.stderr
+    assert completed.returncode == 0, output
+    assert "bootstrap: uv 99.0.0 ready at " in output
+    assert "; newer than required " in output
+    assert args_file.exists(), output
+    recorded = args_file.read_text(encoding="utf-8").splitlines()
+    assert recorded[:4] == ["run", "--locked", "--project", str(REPO_ROOT)]
+    assert recorded[4:] == [
+        "nucleus",
+        "bootstrap",
+        "--with-check-deps",
+        "apply",
+        "--no-ai-sync",
+        "--message",
+        "two words",
+    ]
+
+
+def test_bootstrap_ps1_rejects_unreadable_uv_version(tmp_path: Path) -> None:
+    """A uv binary with an unreadable version is a hard error."""
+    pwsh = require_tool("pwsh")
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    uv = bin_dir / "uv"
+    uv.write_text(
+        "#!/usr/bin/env bash\n"
+        "set -eu\n"
+        'if [ "${1-}" = "--version" ]; then echo "broken"; exit 0; fi\n'
+        "exit 0\n",
+        encoding="utf-8",
+    )
+    uv.chmod(0o755)
+    winget = bin_dir / "winget"
+    winget.write_text(
+        "#!/usr/bin/env bash\n"
+        'if [ "${1-}" = "--version" ]; then echo "v1.12.350"; exit 0; fi\n'
+        "exit 0\n",
+        encoding="utf-8",
+    )
+    winget.chmod(0o755)
+
+    env = dict(os.environ)
+    env["PATH"] = str(bin_dir) + os.pathsep + env.get("PATH", "")
+    env["PSModulePath"] = ""
+    completed = capture(
+        (pwsh, "-NoProfile", "-File", str(_PS_INSTALLER)),
+        cwd=REPO_ROOT,
+        env=env,
+    )
+    output = completed.stdout + completed.stderr
+    assert completed.returncode != 0, output
+    assert "bootstrap: error: uv was found at " in output
+    assert "but its version could not be read:" in output
