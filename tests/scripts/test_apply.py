@@ -72,11 +72,17 @@ def test_main_runs_the_checkout_apply_through_locked_uv(
         "--locked",
         "--project",
         str(root),
-        "nucleus",
+        "python",
+        "-c",
+        launcher._DRIVER,
+        str(root / "src"),
         "apply",
         "status",
         "--json",
     )
+    assert "nix" not in command
+    assert "from nucleus.store import main" in launcher._DRIVER
+    assert "sys.path.insert(0, sys.argv[1])" in launcher._DRIVER
     assert "VIRTUAL_ENV" not in environment
     assert environment["NUCLEUS_KEEP_ME"] == "kept"
     assert options == {"check": False, "shell": False}

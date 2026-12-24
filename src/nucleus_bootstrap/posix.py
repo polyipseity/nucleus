@@ -15,7 +15,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from nucleus.core import nixconf, process, stream
-from nucleus_bootstrap import console, versions
+from nucleus_bootstrap import console, handoff, versions
 from nucleus_bootstrap.console import BootstrapError
 from nucleus_bootstrap.options import Options
 from nucleus_packages import pwsh_module
@@ -77,11 +77,10 @@ def run(
         )
     verify_deps(root, pinned, options.with_check_deps)
     provision_pwsh_modules(root)
-    if options.apply:
-        _hand_off(root, options)
-        return 0
+    if options.apply_arguments is not None:
+        return handoff.run(root, options.apply_arguments)
     console.say(
-        "Bootstrap complete. Run 'nix run ./src#nucleus -- apply' to configure this host."
+        "bootstrap: dependencies ready. Run 'uv run --locked scripts/apply.py' to configure this host."
     )
     return 0
 
@@ -327,20 +326,6 @@ def _privilege_command(purpose: str) -> str:
             f"in {_PRIVILEGE_ENVIRONMENT}; run scripts/bootstrap.sh, which resolves it"
         )
     return command
-
-
-def _hand_off(root: Path, options: Options) -> None:
-    """Build the apply argv and run the apply flow."""
-    console.say("Running apply flow via src#nucleus -- apply...")
-    arguments: list[str] = []
-    if not options.ai_sync:
-        arguments.append("--no-ai-sync")
-    if options.replica_sync:
-        arguments.append("--replica-sync")
-    if options.target_user:
-        arguments.extend(("--target-user", options.target_user))
-    arguments.extend(options.passthrough)
-    run_nix(("run", f"{root}/src#nucleus", "--", "apply", *arguments))
 
 
 def _activate_nix_profile() -> None:

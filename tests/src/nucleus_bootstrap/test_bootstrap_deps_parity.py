@@ -414,11 +414,11 @@ def test_bootstrap_ps1_does_not_depend_on_python_handover() -> None:
     assert "python3.12" not in text
 
 
-def test_macos_packer_bootstraps_with_the_apply_flag() -> None:
-    """The macOS Packer provisioner passes ``--apply``, not a positional flag."""
+def test_macos_packer_bootstraps_with_the_apply_subcommand() -> None:
+    """The macOS Packer provisioner uses the bootstrap apply subcommand."""
     text = _MACOS_PACKER.read_text(encoding="utf-8")
-    assert "./scripts/bootstrap.sh --apply" in text
-    assert "./scripts/bootstrap.sh apply" not in text
+    assert "./scripts/bootstrap.sh apply" in text
+    assert "./scripts/bootstrap.sh --apply" not in text
 
 
 def test_filesystem_scope_points_at_the_bootstrap_module() -> None:

@@ -302,15 +302,8 @@ COMMAND_FLAGS: Mapping[str, frozenset[str]] = MappingProxyType(
         ),
         "bootstrap": frozenset(
             {
-                "ai-sync",
-                "apply",
                 "force-admin",
                 "help",
-                "no-ai-sync",
-                "no-apply",
-                "no-replica-sync",
-                "replica-sync",
-                "target-user",
                 "with-check-deps",
             }
         ),

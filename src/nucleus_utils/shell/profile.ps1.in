@@ -860,14 +860,8 @@ $nucleusApplyFlags = @(
 )
 
 $nucleusBootstrapFlags = @(
-  '--ai-sync',
-  '--apply',
   '--force-admin',
   '--help',
-  '--no-ai-sync',
-  '--no-apply',
-  '--no-replica-sync',
-  '--replica-sync',
   '--with-check-deps'
 )
 
@@ -1302,7 +1296,12 @@ Register-ArgumentCompleter -CommandName nucleus -ScriptBlock {
       }
     }
     'bootstrap' {
-      $nucleusBootstrapFlags | Where-Object { $_ -like "$wordToComplete*" }
+      if ($tokens -contains 'apply') {
+        $nucleusApplyFlags | Where-Object { $_ -like "$wordToComplete*" }
+      } else {
+        @('apply') | Where-Object { $_ -like "$wordToComplete*" }
+        $nucleusBootstrapFlags | Where-Object { $_ -like "$wordToComplete*" }
+      }
     }
     'vm' {
       $nucleusVmCommands | Where-Object { $_ -like "$wordToComplete*" }

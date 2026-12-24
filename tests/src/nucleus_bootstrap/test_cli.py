@@ -1,10 +1,12 @@
 """Tests for the bootstrap flag parser, the elevation guard, and dispatch."""
 
+import sys
+
 import pytest
 
 from nucleus import Invocation
 from nucleus.core.platform_ import Host
-from nucleus_bootstrap import cli
+from nucleus_bootstrap import cli, handoff
 from nucleus_bootstrap.console import BootstrapError
 from nucleus_bootstrap.options import Options
 
@@ -17,38 +19,18 @@ def _invocation(*args: str) -> Invocation:
     return Invocation("bootstrap", args, frozenset(), {})
 
 
+def test_usage_text_matches_the_contract() -> None:
+    """The usage string names only the shared flags and the apply handoff."""
+    assert cli._USAGE == (
+        "usage: nucleus bootstrap [-h|--help] [--with-check-deps] [--force-admin] [apply [<apply-args>...]]\n"
+        "  Installs Nix (if absent) and the Nix-managed bootstrap dependencies. Pass --with-check-deps to add the check-only dependencies, or append 'apply' to also run the apply flow.\n"
+    )
+
+
 def test_help_prints_the_usage(capsys: pytest.CaptureFixture[str]) -> None:
     """``--help`` prints the usage text byte for byte and exits 0."""
     assert cli.main(_invocation("--help")) == 0
     assert capsys.readouterr().out == cli._USAGE
-
-
-@pytest.mark.parametrize(
-    ("token", "attribute", "expected"),
-    (
-        ("--apply", "apply", True),
-        ("--no-apply", "apply", False),
-        ("--ai-sync", "ai_sync", True),
-        ("--no-ai-sync", "ai_sync", False),
-        ("--replica-sync", "replica_sync", True),
-        ("--no-replica-sync", "replica_sync", False),
-        ("--with-check-deps", "with_check_deps", True),
-        ("--force-admin", "force_admin", True),
-    ),
-)
-def test_boolean_flags_set_their_field(
-    token: str, attribute: str, expected: bool
-) -> None:
-    """Each boolean flag writes its own field."""
-    assert getattr(cli._parse((token,)), attribute) is expected
-
-
-def test_powershell_spellings_are_accepted() -> None:
-    """The Windows shim forwards its own spellings unchanged."""
-    options = cli._parse(("-ForceAdmin", "-WithCheckDeps", "-NoAISync"))
-    assert options.force_admin is True
-    assert options.with_check_deps is True
-    assert options.ai_sync is False
 
 
 def test_defaults_are_the_documented_values() -> None:
@@ -57,51 +39,114 @@ def test_defaults_are_the_documented_values() -> None:
     assert options == Options()
 
 
-def test_environment_defaults_are_read(
+def test_shared_flags_are_parsed() -> None:
+    """The bootstrap-owned flags set their fields."""
+    options = cli._parse(("--with-check-deps", "--force-admin"))
+    assert options.with_check_deps is True
+    assert options.force_admin is True
+    assert options.apply_arguments is None
+
+
+def test_powershell_shared_aliases_are_accepted() -> None:
+    """The Windows shim forwards its shared spellings unchanged."""
+    options = cli._parse(("-ForceAdmin", "-WithCheckDeps", "-Help"))
+    assert options.force_admin is True
+    assert options.with_check_deps is True
+    assert options.help is True
+
+
+def test_apply_with_no_arguments_is_parsed() -> None:
+    """A bare ``apply`` token means apply with no forwarded arguments."""
+    options = cli._parse(("apply",))
+    assert options.apply_arguments == ()
+
+
+def test_apply_forwards_arguments_unchanged() -> None:
+    """Every token after ``apply`` is forwarded unchanged."""
+    options = cli._parse(("apply", "--no-ai-sync", "--target-user", "guest"))
+    assert options.apply_arguments == ("--no-ai-sync", "--target-user", "guest")
+
+
+def test_apply_preserves_spaces_and_option_looking_tokens() -> None:
+    """Arguments after ``apply`` keep spaces and option-looking values."""
+    options = cli._parse(
+        ("--with-check-deps", "apply", "--message", "two words", "--no-ai-sync", "--")
+    )
+    assert options.with_check_deps is True
+    assert options.apply_arguments == ("--message", "two words", "--no-ai-sync", "--")
+
+
+def test_apply_help_is_forwarded_to_the_child() -> None:
+    """``apply --help`` is captured for the child, not handled as bootstrap help."""
+    options = cli._parse(("apply", "--help"))
+    assert options.help is False
+    assert options.apply_arguments == ("--help",)
+
+
+def test_environment_defaults_are_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The surviving environment defaults reach the parse."""
+    monkeypatch.setenv("NUCLEUS_BOOTSTRAP_CHECK_DEPS", "true")
+    options = cli._parse(())
+    assert options.with_check_deps is True
+
+
+def test_force_admin_environment_stands_the_guard_down(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The four environment defaults reach the parse."""
+    """The lowercase ``force_admin`` environment variable still bypasses the guard."""
+    monkeypatch.setattr(cli, "current_host", lambda: Host.LINUX)
+    # WHY raising=False: ``os.geteuid`` exists only on POSIX, and the guard the
+    # test drives is the one a POSIX host runs.
+    monkeypatch.setattr(cli.os, "geteuid", lambda: 0, raising=False)
+    monkeypatch.setenv("force_admin", "true")
+    cli._refuse_elevated(())
+
+
+def test_removed_environment_variables_are_ignored(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Removed bootstrap environment variables no longer affect parsing."""
     monkeypatch.setenv("NUCLEUS_APPLY", "true")
     monkeypatch.setenv("NUCLEUS_AI_SYNC", "false")
     monkeypatch.setenv("NUCLEUS_REPLICA_SYNC", "true")
     monkeypatch.setenv("NUCLEUS_TARGET_USER", "guest")
-    monkeypatch.setenv("NUCLEUS_BOOTSTRAP_CHECK_DEPS", "true")
     options = cli._parse(())
-    assert options.apply is True
-    assert options.ai_sync is False
-    assert options.replica_sync is True
-    assert options.target_user == "guest"
-    assert options.with_check_deps is True
-
-
-@pytest.mark.parametrize("token", ("--target-user", "--target-user="))
-def test_target_user_accepts_both_spellings(token: str) -> None:
-    """The separated and ``=`` forms carry the same value."""
-    args = (token, "guest") if token == "--target-user" else (f"{token}guest",)
-    assert cli._parse(args).target_user == "guest"
+    assert options == Options()
 
 
 @pytest.mark.parametrize(
     "args",
-    (("--target-user",), ("--target-user", ""), ("--target-user=",)),
+    (
+        ("--apply",),
+        ("--no-apply",),
+        ("--ai-sync",),
+        ("--no-ai-sync",),
+        ("--replica-sync",),
+        ("--no-replica-sync",),
+        ("--target-user",),
+        ("--target-user=guest",),
+        ("--",),
+        ("-Apply",),
+        ("-NoApply",),
+        ("-AISync",),
+        ("-NoAISync",),
+        ("-ReplicaSync",),
+        ("-NoReplicaSync",),
+        ("-TargetUser",),
+    ),
 )
-def test_target_user_refuses_an_empty_value(
+def test_removed_flags_are_rejected(
     args: tuple[str, ...], capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """An absent or empty target user is a hard error."""
+    """Removed bootstrap flags and spellings are hard errors."""
     with pytest.raises(BootstrapError) as raised:
         cli._parse(args)
     assert raised.value.code == 1
     assert raised.value.reported is True
-    assert capsys.readouterr().err == (
-        "bootstrap: error: --target-user requires a non-empty value\n"
-    )
-
-
-def test_passthrough_keeps_each_argument_intact() -> None:
-    """An apply argument holding a space stays one argument."""
-    options = cli._parse(("--", "--no-health-check", "two words"))
-    assert options.passthrough == ("--no-health-check", "two words")
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert f"unsupported argument '{args[0]}'" in captured.err
+    assert "usage: nucleus bootstrap" in captured.err
 
 
 def test_unknown_argument_reports_then_prints_usage(
@@ -183,3 +228,67 @@ def test_dispatch_reaches_the_platform_flow(
     assert cli.main(_invocation()) == 0
     assert calls == [target]
     assert loads == [(tmp_path / "scripts", target)]
+
+
+def test_handoff_runs_the_checkout_apply_launcher(
+    tmp_path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The handoff forwards apply args through the checkout launcher."""
+    runs: list[dict[str, object]] = []
+
+    def fake_run(command, cwd=None, env=None, check=False, shell=False):
+        runs.append(
+            {
+                "command": tuple(command),
+                "cwd": cwd,
+                "env": env,
+                "check": check,
+                "shell": shell,
+            }
+        )
+        return type("Completed", (), {"returncode": 7})()
+
+    monkeypatch.setattr(handoff.subprocess, "run", fake_run)
+    monkeypatch.setenv("NUCLEUS_KEEP_ME", "kept")
+
+    status = handoff.run(tmp_path, ("--no-ai-sync", "--target-user", "guest"))
+
+    assert status == 7
+    env = runs[0]["env"]
+    assert isinstance(env, dict)
+    assert runs == [
+        {
+            "command": (
+                sys.executable,
+                str(tmp_path / "scripts" / "apply.py"),
+                "--no-ai-sync",
+                "--target-user",
+                "guest",
+            ),
+            "cwd": tmp_path,
+            "env": env,
+            "check": False,
+            "shell": False,
+        }
+    ]
+    assert env["NUCLEUS_KEEP_ME"] == "kept"
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == ""
+
+
+def test_handoff_preserves_empty_apply_arguments(
+    tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An empty apply argument tuple forwards no extra arguments."""
+    runs: list[tuple[str, ...]] = []
+
+    def fake_run(command, cwd=None, env=None, check=False, shell=False):
+        runs.append(tuple(command))
+        return type("Completed", (), {"returncode": 0})()
+
+    monkeypatch.setattr(handoff.subprocess, "run", fake_run)
+    assert handoff.run(tmp_path, ()) == 0
+    assert runs == [
+        (sys.executable, str(tmp_path / "scripts" / "apply.py")),
+    ]

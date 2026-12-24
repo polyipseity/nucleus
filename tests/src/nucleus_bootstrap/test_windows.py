@@ -5,7 +5,6 @@ import hashlib
 import io
 import os
 import shutil
-import sys
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import cast
@@ -16,7 +15,6 @@ from nucleus.core import jsonio, process
 from nucleus.core.jsonio import JSON
 from nucleus_bootstrap import versions, windows
 from nucleus_bootstrap.console import BootstrapError
-from nucleus_bootstrap.options import Options
 from nucleus_windows.setup_harness_python import (
     HarnessPythonSetupError,
     HarnessPythonVenv,
@@ -499,101 +497,6 @@ def test_uv_tool_spec_pins_a_version(monkeypatch: pytest.MonkeyPatch) -> None:
     windows._install_uv_tool("yamllint", "latest")
     assert calls[0][-1] == "yamllint==1.37.1"
     assert calls[1][-1] == "yamllint"
-
-
-def test_handoff_defaults_the_user_and_sync_flags(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Apply receives the session user plus the selected sync flags, through Python."""
-    monkeypatch.setenv("USERNAME", "admin")
-    calls: list[tuple[str, ...]] = []
-    monkeypatch.setattr(
-        windows.process,
-        "run",
-        lambda argv, **options: calls.append(argv) or _completed(),
-    )
-    options = Options(
-        apply=True, ai_sync=False, replica_sync=True, passthrough=("--vm-setup",)
-    )
-    windows._hand_off(tmp_path, options)
-    argv = calls[0]
-    assert argv == (
-        sys.executable,
-        "-c",
-        windows._APPLY_DRIVER,
-        str(tmp_path / "src"),
-        "--vm-setup",
-        "--user",
-        "admin",
-        "--no-ai-sync",
-        "--replica-sync",
-    )
-
-
-def test_handoff_keeps_an_explicit_user(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A user the caller already passed is not duplicated."""
-    calls: list[tuple[str, ...]] = []
-    monkeypatch.setattr(
-        windows.process,
-        "run",
-        lambda argv, **options: calls.append(argv) or _completed(),
-    )
-    options = Options(apply=True, passthrough=("--user", "guest"))
-    windows._hand_off(tmp_path, options)
-    assert calls[0].count("--user") == 1
-    assert "--user" in calls[0] and "guest" in calls[0]
-
-
-def test_handoff_uses_the_target_user_when_given(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """``--target-user`` reaches Windows apply as ``--user`` instead of ``USERNAME``."""
-    monkeypatch.setenv("USERNAME", "admin")
-    calls: list[tuple[str, ...]] = []
-    monkeypatch.setattr(
-        windows.process,
-        "run",
-        lambda argv, **options: calls.append(argv) or _completed(),
-    )
-    options = Options(apply=True, target_user="guest")
-    windows._hand_off(tmp_path, options)
-    argv = calls[0]
-    assert argv == (
-        sys.executable,
-        "-c",
-        windows._APPLY_DRIVER,
-        str(tmp_path / "src"),
-        "--user",
-        "guest",
-    )
-
-
-def test_handoff_keeps_an_explicit_user_over_the_target_user(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A passthrough ``--user`` wins over the bootstrap ``--target-user``."""
-    monkeypatch.setenv("USERNAME", "admin")
-    calls: list[tuple[str, ...]] = []
-    monkeypatch.setattr(
-        windows.process,
-        "run",
-        lambda argv, **options: calls.append(argv) or _completed(),
-    )
-    options = Options(
-        apply=True, target_user="guest", passthrough=("--user", "explicit")
-    )
-    windows._hand_off(tmp_path, options)
-    argv = calls[0]
-    assert argv == (
-        sys.executable,
-        "-c",
-        windows._APPLY_DRIVER,
-        str(tmp_path / "src"),
-        "--user",
-        "explicit",
-    )
 
 
 def test_github_path_gets_the_candidate_directories(

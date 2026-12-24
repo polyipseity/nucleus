@@ -14,6 +14,13 @@ __all__ = ("main",)
 """The checkout root, resolved from this launcher's location under ``scripts/``."""
 _CHECKOUT_ROOT = Path(__file__).resolve().parent.parent
 
+"""The static store driver that dispatches through the checkout's own package."""
+_DRIVER = (
+    "import sys; sys.path.insert(0, sys.argv[1]); "
+    "from nucleus import Invocation; from nucleus.store import main; "
+    'raise SystemExit(main(Invocation("nucleus", tuple(sys.argv[2:]), frozenset(), {})))'
+)
+
 
 def _command(argv: Sequence[str]) -> tuple[str, ...]:
     """Return the uv command that runs the checkout's ``nucleus apply`` with ``argv``."""
@@ -23,7 +30,10 @@ def _command(argv: Sequence[str]) -> tuple[str, ...]:
         "--locked",
         "--project",
         str(_CHECKOUT_ROOT),
-        "nucleus",
+        "python",
+        "-c",
+        _DRIVER,
+        str(_CHECKOUT_ROOT / "src"),
         "apply",
         *argv,
     )

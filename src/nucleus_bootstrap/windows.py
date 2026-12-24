@@ -16,7 +16,7 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from nucleus.core import process, stream
-from nucleus_bootstrap import console, versions
+from nucleus_bootstrap import console, handoff, versions
 from nucleus_bootstrap.console import BootstrapError
 from nucleus_bootstrap.options import Options
 from nucleus_windows import pwsh_module_removal
@@ -103,20 +103,6 @@ _GNUPG_ELEVATED_LAUNCH = (
     "exit $p.ExitCode"
 )
 
-"""The driver that runs the Windows apply entry from the checkout's own package.
-
-WHY the module call rather than ``nucleus apply``: the POSIX apply is a different
-command, and asking it to converge a Windows host would fail on the first root it
-resolves.
-"""
-_APPLY_DRIVER = (
-    "import sys; sys.path.insert(0, sys.argv[1]); "
-    "from nucleus import Invocation; "
-    "from nucleus_windows.entry import main; "
-    'raise SystemExit(main(Invocation("apply", tuple(sys.argv[2:]), '
-    "frozenset(), {})))"
-)
-
 
 def run(root: Path, options: Options, pinned: versions.Versions) -> int:
     """Run the Windows bootstrap flow and return its exit status."""
@@ -128,10 +114,11 @@ def run(root: Path, options: Options, pinned: versions.Versions) -> int:
     _export_github_path(venv)
     if options.with_check_deps:
         _provision_check_tools(pinned)
-    if options.apply:
-        _hand_off(root, options)
-        return 0
-    console.say("Bootstrap complete. Re-run with -Apply to configure this host.")
+    if options.apply_arguments is not None:
+        return handoff.run(root, options.apply_arguments)
+    console.say(
+        "bootstrap: dependencies ready. Run 'uv run --locked scripts/apply.py' to configure this host."
+    )
     return 0
 
 
@@ -417,33 +404,6 @@ def _export_github_path(venv: Path) -> None:
             if candidate.is_dir():
                 stream.write(f"{candidate}\n")
         stream.write(f"{venv}\n")
-
-
-def _hand_off(root: Path, options: Options) -> None:
-    """Run the Windows apply flow with defaulted arguments."""
-    arguments = list(options.passthrough)
-    if "--user" not in arguments:
-        if options.target_user:
-            arguments += ["--user", options.target_user]
-        else:
-            arguments += ["--user", _required_environment("USERNAME")]
-    if not options.ai_sync:
-        arguments.append("--no-ai-sync")
-    if options.replica_sync:
-        arguments.append("--replica-sync")
-    console.info("Running apply flow")
-    # WHY this interpreter: the bootstrap already runs the checkout's pinned
-    # Python, so the apply needs no probe of its own. The driver runs this entry
-    # rather than `nucleus apply`, because the POSIX apply is a different command
-    # and asking it to converge a Windows host would fail on the first root it
-    # resolves.
-    completed = process.run(
-        (sys.executable, "-c", _APPLY_DRIVER, str(root / "src"), *arguments),
-        check=False,
-    )
-    _forward(completed)
-    if not completed.ok:
-        console.error(f"Apply exited with code {completed.returncode}.")
 
 
 def _unpack_installer(installer: Path, stage: Path) -> None:

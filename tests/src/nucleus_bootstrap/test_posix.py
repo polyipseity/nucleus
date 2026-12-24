@@ -10,7 +10,6 @@ import pytest
 from nucleus.core import process
 from nucleus_bootstrap import posix, versions
 from nucleus_bootstrap.console import BootstrapError
-from nucleus_bootstrap.options import Options
 from nucleus_packages import pwsh_module
 
 """Public API of this test module (empty)."""
@@ -301,34 +300,6 @@ def test_verify_deps_skips_a_tool_scoped_to_another_platform(
     with pytest.raises(BootstrapError):
         posix.verify_deps(tmp_path, _pinned(tmp_path), with_check_deps=False)
     assert "notify-send" in capsys.readouterr().err
-
-
-def test_handoff_forwards_every_selected_flag(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The apply argv follows the flag order: sync flags, target user, passthrough."""
-    calls: list[tuple[str, ...]] = []
-    monkeypatch.setattr(posix, "run_nix", lambda arguments: calls.append(arguments))
-    options = Options(
-        apply=True,
-        ai_sync=False,
-        replica_sync=True,
-        target_user="guest",
-        passthrough=("--store-audit", "two words"),
-    )
-    posix._hand_off(tmp_path, options)
-    assert calls[0] == (
-        "run",
-        f"{tmp_path}/src#nucleus",
-        "--",
-        "apply",
-        "--no-ai-sync",
-        "--replica-sync",
-        "--target-user",
-        "guest",
-        "--store-audit",
-        "two words",
-    )
 
 
 def test_pwsh_modules_install_each_lockfile_pin(
