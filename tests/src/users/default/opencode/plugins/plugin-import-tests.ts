@@ -344,6 +344,7 @@ describe("opencode v2 plugins", () => {
   test("spawn and execFile launches apply Windows-aware options", async () => {
     approvalStdout = DENY_DOCUMENT;
     notificationCalls = [];
+    spawnCalls = [];
     approvalOptions = undefined;
     spawnOptions = [];
     const { default: plugin } = await import(
@@ -376,6 +377,16 @@ describe("opencode v2 plugins", () => {
         windowsHide: true,
       });
       expect(options).not.toHaveProperty("input");
+    }
+    const notificationLaunches = spawnCalls.filter(
+      (call) =>
+        call.args[0] === "utils" &&
+        call.args[1] === "harness" &&
+        call.args[2] === "send-notification",
+    );
+    expect(notificationLaunches.length).toBeGreaterThan(0);
+    for (const call of notificationLaunches) {
+      expect(call.options).toMatchObject({ detached: process.platform !== "win32" });
     }
   });
 
