@@ -58,6 +58,17 @@ NUCLEUS_YAMLLINT_VERSION=1.37.1
 """
 
 
+@pytest.fixture(autouse=True)
+def _hide_the_ci_path_export(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Hide ``GITHUB_PATH`` so a run never inherits the CI's export request.
+
+    WHY: GitHub Actions exports ``GITHUB_PATH`` on every runner, and a run that
+    finds it names Windows-only tool directories. The export has its own test, so
+    a run test that read the variable would test the runner instead.
+    """
+    monkeypatch.delenv("GITHUB_PATH", raising=False)
+
+
 def _completed(
     status: int = 0, stdout: str = "", stderr: str = ""
 ) -> process.Completed:
@@ -597,6 +608,9 @@ def test_refresh_path_runs_stock_powershell_not_pwsh(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The registry read uses PowerShell 5.1, which is the only shell a fresh host has."""
+    # WHY the explicit PATH: the refresh prepends ``_LOCAL_BIN``, and naming the
+    # inherited value is what lets monkeypatch put it back afterwards.
+    monkeypatch.setenv("PATH", os.pathsep.join((_LOCAL_BIN, "/Windows")))
     calls: list[tuple[str, ...]] = []
     monkeypatch.setattr(
         windows.process,
@@ -849,7 +863,7 @@ def test_pwsh_modules_install_a_missing_pin_with_no_privilege(
     out = capsys.readouterr().out
     assert installed == [("/PowerShell/pwsh", "Pester", "5.7.1", "")]
     assert "bootstrap: Pester 5.7.1 missing; installing" in out
-    assert "bootstrap: Pester 5.7.1 installed at /Modules/Pester" in out
+    assert f"bootstrap: Pester 5.7.1 installed at {Path('/Modules/Pester')}" in out
 
 
 def test_pwsh_module_listing_failure_fails_the_run(

@@ -13,6 +13,15 @@ from nucleus_bootstrap.console import BootstrapError
 """Public API of this test module (empty)."""
 __all__ = ()
 
+"""The probed locations the status lines print, in this host's spelling."""
+_SOPS = Path("/usr/bin/sops")
+
+"""The 7-Zip location a ``latest`` pin reports."""
+_SEVEN_ZIP = Path("/usr/bin/7zz")
+
+"""The PowerShell module location both convergence paths report."""
+_ANALYZER = Path("/opt/modules/PSScriptAnalyzer")
+
 
 def _runner(
     calls: list[tuple[str, ...]],
@@ -46,7 +55,7 @@ def _whicher(paths: Mapping[str, str]) -> Callable[[str], str | None]:
 def _found(
     dependency: status.Dependency,
     version: str,
-    path: Path = Path("/usr/bin/sops"),
+    path: Path = _SOPS,
 ) -> status.Found:
     """Return a found probe result for ``dependency`` at ``path``."""
     return status.Found(dependency=dependency, path=path, version=version)
@@ -175,10 +184,8 @@ def test_probe_reads_stdout_version() -> None:
         which=_whicher({"sops": "/usr/bin/sops"}),
         run=_runner(calls, stdout="sops 3.12.2\n"),
     )
-    assert result == status.Found(
-        dependency=dependency, path=Path("/usr/bin/sops"), version="3.12.2"
-    )
-    assert calls == [("/usr/bin/sops", "--version")]
+    assert result == status.Found(dependency=dependency, path=_SOPS, version="3.12.2")
+    assert calls == [(str(_SOPS), "--version")]
 
 
 def test_probe_reads_stderr_only_banner() -> None:
@@ -206,8 +213,9 @@ def test_probe_uses_tool_specific_version_argv() -> None:
         which=_whicher({"packer": "/usr/bin/packer"}),
         run=_runner(calls, stdout="Packer v1.16.0\n"),
     )
-    assert result == _found(packer, "1.16.0", Path("/usr/bin/packer"))
-    assert calls == [("/usr/bin/packer", "version")]
+    packer_path = Path("/usr/bin/packer")
+    assert result == _found(packer, "1.16.0", packer_path)
+    assert calls == [(str(packer_path), "version")]
     seven_zip = status.dependency("7zip", "latest", platform="posix")
     calls.clear()
     result = status.probe(
@@ -215,8 +223,8 @@ def test_probe_uses_tool_specific_version_argv() -> None:
         which=_whicher({"7zz": "/usr/bin/7zz"}),
         run=_runner(calls, stdout="7-Zip [64] 26.02 (x64)\n"),
     )
-    assert result == _found(seven_zip, "26.02", Path("/usr/bin/7zz"))
-    assert calls == [("/usr/bin/7zz", "i")]
+    assert result == _found(seven_zip, "26.02", _SEVEN_ZIP)
+    assert calls == [(str(_SEVEN_ZIP), "i")]
 
 
 def test_probe_prefers_an_existing_explicit_location(tmp_path: Path) -> None:
@@ -294,21 +302,21 @@ def test_message_texts_match_the_contract() -> None:
     ready = _found(sops, "3.11.0")
     assert status.meets_minimum(ready)
     assert not status.is_newer(ready)
-    assert status.ready_line(ready) == "sops 3.11.0 ready at /usr/bin/sops"
-    assert status.installed_line(ready) == "sops 3.11.0 installed at /usr/bin/sops"
+    assert status.ready_line(ready) == f"sops 3.11.0 ready at {_SOPS}"
+    assert status.installed_line(ready) == f"sops 3.11.0 installed at {_SOPS}"
     newer = _found(sops, "3.12.2")
     assert status.meets_minimum(newer)
     assert status.is_newer(newer)
     assert status.ready_line(newer) == (
-        "sops 3.12.2 ready at /usr/bin/sops; newer than required 3.11.0"
+        f"sops 3.12.2 ready at {_SOPS}; newer than required 3.11.0"
     )
     assert status.installed_line(newer) == (
-        "sops 3.12.2 installed at /usr/bin/sops; newer than required 3.11.0"
+        f"sops 3.12.2 installed at {_SOPS}; newer than required 3.11.0"
     )
     older = _found(sops, "3.10.0")
     assert not status.meets_minimum(older)
     assert status.older_line(older) == (
-        "sops 3.10.0 at /usr/bin/sops; older than required 3.11.0, installing"
+        f"sops 3.10.0 at {_SOPS}; older than required 3.11.0, installing"
     )
     assert status.missing_line(status.Missing(sops)) == (
         "sops 3.11.0 missing; installing"
@@ -318,11 +326,11 @@ def test_message_texts_match_the_contract() -> None:
 def test_latest_pin_accepts_any_reported_version_without_annotation() -> None:
     """A ``latest`` pin reports the actual version and never a newer note."""
     seven_zip = status.dependency("7zip", "latest", platform="posix")
-    found = _found(seven_zip, "26.02", Path("/usr/bin/7zz"))
+    found = _found(seven_zip, "26.02", _SEVEN_ZIP)
     assert status.meets_minimum(found)
     assert not status.is_newer(found)
-    assert status.ready_line(found) == "7zip 26.02 ready at /usr/bin/7zz"
-    assert status.installed_line(found) == "7zip 26.02 installed at /usr/bin/7zz"
+    assert status.ready_line(found) == f"7zip 26.02 ready at {_SEVEN_ZIP}"
+    assert status.installed_line(found) == f"7zip 26.02 installed at {_SEVEN_ZIP}"
     assert status.missing_line(status.Missing(seven_zip)) == (
         "7zip latest missing; installing"
     )
@@ -333,8 +341,8 @@ def test_latest_pin_accepts_any_reported_version_without_annotation() -> None:
         scope=None,
         version_argv=("i",),
     )
-    assert status.meets_minimum(_found(none_minimum, "1.00", Path("/usr/bin/7zz")))
-    assert not status.is_newer(_found(none_minimum, "1.00", Path("/usr/bin/7zz")))
+    assert status.meets_minimum(_found(none_minimum, "1.00", _SEVEN_ZIP))
+    assert not status.is_newer(_found(none_minimum, "1.00", _SEVEN_ZIP))
     assert status.missing_line(status.Missing(none_minimum)) == (
         "7zip latest missing; installing"
     )
@@ -361,7 +369,7 @@ def test_converge_present_equal_emits_one_ready_line_and_no_install() -> None:
         return Path("/usr/bin/sops")
 
     status.converge(dependency, result, install, emit=lines.append)
-    assert lines == ["sops 3.11.0 ready at /usr/bin/sops"]
+    assert lines == [f"sops 3.11.0 ready at {_SOPS}"]
     assert installs == []
 
 
@@ -378,7 +386,7 @@ def test_converge_present_newer_emits_one_ready_line_and_no_install() -> None:
         return Path("/usr/bin/sops")
 
     status.converge(dependency, result, install, emit=lines.append)
-    assert lines == ["sops 3.12.2 ready at /usr/bin/sops; newer than required 3.11.0"]
+    assert lines == [f"sops 3.12.2 ready at {_SOPS}; newer than required 3.11.0"]
     assert installs == []
 
 
@@ -410,7 +418,7 @@ def test_converge_missing_emits_before_then_installs_once_then_after() -> None:
         "emit:sops 3.11.0 missing; installing",
         "install",
         "verify",
-        "emit:sops 3.11.0 installed at /usr/bin/sops",
+        f"emit:sops 3.11.0 installed at {_SOPS}",
     ]
 
 
@@ -441,10 +449,10 @@ def test_converge_older_emits_before_then_reinstalls_once() -> None:
         emit=emit,
     )
     assert events == [
-        "emit:sops 3.10.0 at /usr/bin/sops; older than required 3.11.0, installing",
+        f"emit:sops 3.10.0 at {_SOPS}; older than required 3.11.0, installing",
         "install",
         "verify",
-        "emit:sops 3.12.2 installed at /usr/bin/sops; newer than required 3.11.0",
+        f"emit:sops 3.12.2 installed at {_SOPS}; newer than required 3.11.0",
     ]
 
 
@@ -495,7 +503,7 @@ def test_converge_post_install_too_old_is_a_hard_error_without_after_line(
     assert raised.value.code == 1
     assert lines == ["sops 3.11.0 missing; installing"]
     err = capsys.readouterr().err
-    assert "sops 3.10.0 installed at /usr/bin/sops" in err
+    assert f"sops 3.10.0 installed at {_SOPS}" in err
     assert "older than required 3.11.0" in err
 
 
@@ -525,20 +533,20 @@ def test_converge_post_install_missing_is_a_hard_error_without_after_line(
     assert raised.value.code == 1
     assert lines == ["sops 3.11.0 missing; installing"]
     err = capsys.readouterr().err
-    assert "sops missing at /usr/bin/sops after installation" in err
+    assert f"sops missing at {_SOPS} after installation" in err
 
 
 def test_problems_collects_every_probe_failure_and_reports_summary() -> None:
     """Every probe failure becomes one error line, then one summary error."""
     calls: list[tuple[str, ...]] = []
     outputs = {
-        "/bin/sops": process.Completed(
+        str(Path("/bin/sops")): process.Completed(
             argv=(), returncode=2, stdout="", stderr="splat"
         ),
-        "/bin/gpg": process.Completed(
+        str(Path("/bin/gpg")): process.Completed(
             argv=(), returncode=0, stdout="nothing useful", stderr=""
         ),
-        "/bin/ssh-to-age": process.Completed(
+        str(Path("/bin/ssh-to-age")): process.Completed(
             argv=(), returncode=0, stdout="1.3.0", stderr=""
         ),
     }
@@ -679,13 +687,12 @@ def test_probe_modules_annotates_newer_reinstalls_older_and_marks_missing() -> N
     analysis, yaml_module, missing = results
     assert isinstance(analysis, status.Found)
     assert status.ready_line(analysis) == (
-        "PSScriptAnalyzer 1.26.0 ready at /opt/modules/PSScriptAnalyzer; "
-        "newer than required 1.25.0"
+        f"PSScriptAnalyzer 1.26.0 ready at {_ANALYZER}; newer than required 1.25.0"
     )
     assert isinstance(yaml_module, status.Found)
     assert not status.meets_minimum(yaml_module)
     assert status.older_line(yaml_module) == (
-        "powershell-yaml 0.4.11 at /opt/modules/powershell-yaml; "
+        f"powershell-yaml 0.4.11 at {Path('/opt/modules/powershell-yaml')}; "
         "older than required 0.4.12, installing"
     )
     assert isinstance(missing, status.Missing)
@@ -744,7 +751,7 @@ def test_module_older_reinstalls_with_shared_convergence() -> None:
     def install() -> Path:
         """Record the single module reinstall."""
         installs.append("install")
-        return Path("/opt/modules/PSScriptAnalyzer")
+        return _ANALYZER
 
     def verify(dep: status.Dependency, path: Path) -> status.ProbeResult:
         """Report the installed module version."""
@@ -752,7 +759,7 @@ def test_module_older_reinstalls_with_shared_convergence() -> None:
 
     status.converge(
         dependency,
-        _found(dependency, "1.24.0", Path("/opt/modules/PSScriptAnalyzer")),
+        _found(dependency, "1.24.0", _ANALYZER),
         install,
         verify=verify,
         emit=lines.append,
@@ -760,8 +767,8 @@ def test_module_older_reinstalls_with_shared_convergence() -> None:
     assert installs == ["install"]
     assert lines == [
         (
-            "PSScriptAnalyzer 1.24.0 at /opt/modules/PSScriptAnalyzer; "
-            "older than required 1.25.0, installing"
+            f"PSScriptAnalyzer 1.24.0 at {_ANALYZER}; older than required 1.25.0, "
+            "installing"
         ),
-        "PSScriptAnalyzer 1.25.0 installed at /opt/modules/PSScriptAnalyzer",
+        f"PSScriptAnalyzer 1.25.0 installed at {_ANALYZER}",
     ]

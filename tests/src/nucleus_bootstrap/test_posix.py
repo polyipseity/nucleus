@@ -15,6 +15,13 @@ from nucleus_packages import pwsh_module
 """Public API of this test module (empty)."""
 __all__ = ()
 
+"""Put back the variables ``posix.run`` publishes, after every test here.
+
+WHY: the run prepends the Nix profile to ``PATH`` so a ``nix`` it just installed
+resolves, and the shared leak check fails whichever test leaves that behind.
+"""
+pytestmark = pytest.mark.usefixtures("restore_published_environment")
+
 """A representative POSIX provision env file."""
 _PROVISION_FILE = """# POSIX provisioning pins.
 
@@ -506,10 +513,11 @@ def test_pwsh_modules_install_only_a_missing_pin(
     monkeypatch.setattr(pwsh_module, "run", fake_install)
     posix.provision_pwsh_modules(tmp_path)
     out = capsys.readouterr().out
+    analyzer = Path("/opt/PSScriptAnalyzer")
     assert installed == [("/usr/bin/pwsh", "Pester", "5.7.1", "/usr/bin/sudo")]
     assert "bootstrap: Pester 5.7.1 missing; installing" in out
     assert "bootstrap: Pester 5.7.1 installed at" in out
-    assert "bootstrap: PSScriptAnalyzer 1.25.0 ready at /opt/PSScriptAnalyzer" in out
+    assert f"bootstrap: PSScriptAnalyzer 1.25.0 ready at {analyzer}" in out
 
 
 def test_pwsh_module_listing_failure_fails_the_run(
