@@ -16,10 +16,10 @@
  *     with decision `once` | `always` | `reject`.
  *   - prompt injection: `context.session.prompt({ sessionID, text })`.
  *
- * Side split: all surviving behavior (detached external notification, permission
+ * Side split: all surviving behavior (best-effort external notification, permission
  * bridge reply, queued prompt injection) is reachable from the server plugin.
  * `attention.notify` is TUI-only in v2 typings, but in-app attention is not part
- * of the surviving contract; external notification remains the detached
+ * of the surviving contract; external notification remains the
  * `nucleus utils harness send-notification` child. This plugin is therefore server-only.
  *
  * Only *when* to speak is decided here; channel selection and message formatting

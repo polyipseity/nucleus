@@ -17,13 +17,18 @@ export function commandOptions(platform = process.platform) {
 
 export function spawnCommand(command, args, options = {}) {
   const { input, ...spawnOptions } = options;
-  const child = spawn(command, [...args], { ...spawnOptions, ...commandOptions() });
+  // WHY drop detached on Windows: cmd.exe launched with DETACHED_PROCESS breaks
+  // stdio pipe inheritance to external commands, so the shim's Python process
+  // would not receive the stdin payload.
+  const platformOptions =
+    process.platform === "win32" ? { ...spawnOptions, detached: false } : spawnOptions;
+  const child = spawn(command, [...args], { ...platformOptions, ...commandOptions() });
   if (input !== undefined) {
     if (!child.stdin) {
       throw new Error("spawnCommand input requires a piped stdin");
     }
-    // WHY ignore stdin errors: detached notifications are best effort, and the
-    // child may close stdin before the payload is written (EPIPE).
+    // WHY ignore stdin errors: notifications are best effort, and the child may
+    // close stdin before the payload is written (EPIPE).
     child.stdin.on("error", () => {});
     child.stdin.end(input);
   }
