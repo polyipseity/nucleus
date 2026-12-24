@@ -237,6 +237,7 @@ def test_handoff_runs_the_checkout_apply_launcher(
     runs: list[dict[str, object]] = []
 
     def fake_run(command, cwd=None, env=None, check=False, shell=False):
+        """Record the launcher invocation instead of running it."""
         runs.append(
             {
                 "command": tuple(command),
@@ -284,6 +285,7 @@ def test_handoff_preserves_empty_apply_arguments(
     runs: list[tuple[str, ...]] = []
 
     def fake_run(command, cwd=None, env=None, check=False, shell=False):
+        """Record the launcher invocation instead of running it."""
         runs.append(tuple(command))
         return type("Completed", (), {"returncode": 0})()
 

@@ -2,9 +2,10 @@
 
 The env files are the single declaration of bootstrap membership: a tool is a
 bootstrap dependency if and only if it has a key in
-``scripts/bootstrap.posix.env`` or ``scripts/bootstrap.windows.env`` for
-provisioning, or in the shared ``scripts/bootstrap.check.env`` for check-only
-tools. Both the flake and this module derive their lists from the same files,
+``src/bootstrap/bootstrap.posix.env`` or ``bootstrap.windows.env`` for
+provisioning, or in the shared ``bootstrap.check.env`` for check-only tools.
+``scripts/`` carries a symlink to each so the entries read them without a
+second copy. Both the flake and this module derive their lists from the same files,
 so neither installer carries a list of its own.
 """
 

@@ -38,8 +38,8 @@ def _uv_version(path: Path) -> str:
     raise AssertionError(f"NUCLEUS_UV_VERSION missing in {path}")
 
 
-_PINNED_UV = _uv_version(_POSIX_ENV)
 """The minimum uv version both entry scripts must enforce."""
+_PINNED_UV = _uv_version(_POSIX_ENV)
 
 
 def _write_executable(path: Path, content: str) -> Path:

@@ -20,7 +20,7 @@ Stop at the first fit:
 
 ## Internal invocation
 
-Internal code never calls a bare `nucleus-*` PATH command (there is none): use `nucleus.core.command.command_argv`, the package entry module, or the store path `${nucleusApps.nucleus}/bin/nucleus`. `nucleus bootstrap` installs Nix and base deps only, must not assume prior state, and must succeed on a bare machine. It may call apply through `--apply` once the deps exist, but apply is never a bootstrap dependency.
+Internal code never calls a bare `nucleus-*` PATH command (there is none): use `nucleus.core.command.command_argv`, the package entry module, or the store path `${nucleusApps.nucleus}/bin/nucleus`. `nucleus bootstrap` installs Nix and base deps only, must not assume prior state, and must succeed on a bare machine. It hands off to apply through the `apply` subcommand once the deps exist, but apply is never a bootstrap dependency.
 
 ## Windows
 
