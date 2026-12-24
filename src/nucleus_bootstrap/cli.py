@@ -78,7 +78,7 @@ def _refuse_elevated(arguments: Sequence[str]) -> None:
     geteuid = getattr(os, "geteuid", None)
     if geteuid is not None and geteuid() == 0:
         console.error(
-            "this script must not be run as root. Run as a regular user "
+            "this command must not be run as root. Run as a regular user "
             "(sudo is used internally when needed)."
         )
 

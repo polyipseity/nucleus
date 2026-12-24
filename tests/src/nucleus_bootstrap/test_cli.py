@@ -174,7 +174,7 @@ def test_elevated_posix_caller_is_refused(
         cli._refuse_elevated(())
     assert raised.value.code == 1
     assert capsys.readouterr().err == (
-        "bootstrap: error: this script must not be run as root. Run as a regular "
+        "bootstrap: error: this command must not be run as root. Run as a regular "
         "user (sudo is used internally when needed).\n"
     )
 
