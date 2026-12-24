@@ -187,8 +187,10 @@ def install_gnupg(pinned: versions.Versions) -> Path:
     expected = pinned.required("NUCLEUS_GNUPG_INSTALLER_SHA256")
     install_dir = _program_files() / "GnuPG"
     gpg = install_dir / "bin" / "gpg.exe"
-    # WHY before the download: the probe resolves through PATH, and a landed
-    # install whose bin the process PATH lacks is still the pin this host has.
+    # WHY before the download: the probe checks the landed install at its
+    # explicit path because PATH can resolve to another GnuPG (for example
+    # Git's bundled copy), and a landed install absent from the process PATH
+    # is still the pin this host has.
     if _reports_version(gpg, version):
         return gpg
     name = f"gnupg-w32-{version}_{date}.exe"

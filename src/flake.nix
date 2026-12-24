@@ -1182,7 +1182,10 @@
       # WHY the devShell tools are nixpkgs attributes: scripts/bootstrap.posix.env,
       #   scripts/bootstrap.windows.env, and scripts/bootstrap.check.env name the
       #   authoritative bootstrap versions, while the devShell packages resolve
-      #   from the pinned nixpkgs input so no version literal lives here.
+      #   from the pinned nixpkgs input through the shared override overlay in
+      #   src/nucleus_packages/nixpkgs-overrides.nix so no version literal lives
+      #   here. The overlay is the single place nixpkgs-next is named; the
+      #   devShell block itself never reads nixpkgs-next.
       devShells = {
         "${systems.mac}" = {
           default =
