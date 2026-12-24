@@ -180,7 +180,7 @@ def check_flag(flag: str) -> None:
     """Accept one workflow flag or refuse it with usage and the reason.
 
     Raises:
-        VmError: Always, when the flag is not accepted.
+        VmError: When the flag is not accepted.
     """
     if flag in _HELP_FLAGS or any(known == flag for known, _ in STEPS):
         return
@@ -246,7 +246,7 @@ def _refuse(message: str) -> NoReturn:
     """Report a caller mistake with the usage text and abandon the run.
 
     Raises:
-        VmError: Always, with the line already written.
+        VmError: With the line already written.
     """
     console.error_line(message)
     _usage(sys.stderr)
