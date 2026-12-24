@@ -561,10 +561,13 @@
                 };
 
                 gnupg25_pinned = gnupg25.overrideAttrs (_old: rec {
-                  version = "2.5.19";
+                  # WHY from the env pin: bootstrap verifies this package against
+                  # NUCLEUS_GNUPG_VERSION, so one pin decides the POSIX package
+                  # and the Windows installer together.
+                  version = bootstrapPosixValues.NUCLEUS_GNUPG_VERSION;
                   src = prev.fetchurl {
                     url = "mirror://gnupg/gnupg/gnupg-${version}.tar.bz2";
-                    hash = "sha256-ciqopCbdm0Tg0ZS3O/7jo+YX1lZ0zU0dBi5t8p8XiMY=";
+                    hash = "sha256-vxSdAaK5/MDkWJuK6Gl9PVxVfqSO2Vo/pV3TsRh+YDk=";
                   };
 
                   doCheck = false;
