@@ -1,8 +1,10 @@
-"""The Windows bootstrap flow: winget pins, GnuPG, uv, and the apply handoff.
+"""The Windows bootstrap flow: WinGet pins, GnuPG, uv tools, and the apply handoff.
 
-The flow covers the Windows install mappings, the direct GnuPG installer
-workaround, the uv tool route, the module and harness-venv setup, and the
-``GITHUB_PATH`` propagation.
+Windows converges the same per-dependency status sequence POSIX does, one line
+per dependency with an install only when it is missing or older than its pin.
+WinGet and stock Windows PowerShell 5.1 are host prerequisites that bootstrap
+never installs. PowerShell 7 and the pinned modules are check-only, and the
+harness Python environment belongs to apply.
 """
 
 import base64
@@ -12,55 +14,55 @@ import shutil
 import sys
 import tempfile
 import urllib.request
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
 
 from nucleus.core import process, stream
-from nucleus_bootstrap import console, handoff, versions
+from nucleus_bootstrap import console, handoff, status, versions
 from nucleus_bootstrap.console import BootstrapError
 from nucleus_bootstrap.options import Options
-from nucleus_windows import pwsh_module_removal
-from nucleus_windows.setup_harness_python import (
-    HarnessPythonSetupError,
-    setup_harness_python,
-)
+from nucleus_packages import pwsh_module
 
 """Public API of this module."""
 __all__ = (
-    "CHECK_WINGET_IDS",
-    "PROVISION_WINGET_IDS",
     "install_gnupg",
     "install_winget_tool",
+    "provision_pwsh_modules",
     "run",
+    "selected_dependencies",
 )
 
-"""The WinGet id of every PROVISION tool that has one."""
-PROVISION_WINGET_IDS: dict[str, str] = {
+"""The WinGet id of every dependency that has one.
+
+PowerShell 7 is here because it is a check-only dependency on every host, and
+``Microsoft.DSC`` is here because the Windows apply runs DSC before it can
+install anything else.
+"""
+_WINGET_IDS: dict[str, str] = {
     "7zip": "7zip.7zip",
+    "actionlint": "rhysd.actionlint",
     "bun": "Oven-sh.Bun",
     "dsc": "Microsoft.DSC",
     "packer": "Hashicorp.Packer",
-    "sops": "SecretsOPerationS.SOPS",
-}
-
-"""The WinGet id of every CHECK-ONLY tool that has one."""
-CHECK_WINGET_IDS: dict[str, str] = {
-    "actionlint": "rhysd.actionlint",
     "pinact": "suzuki-shunsuke.pinact",
+    "pwsh": "Microsoft.PowerShell",
     "shfmt": "mvdan.shfmt",
+    "sops": "SecretsOPerationS.SOPS",
     "taplo": "tamasfe.taplo",
     "yq": "MikeFarah.yq",
     "zizmor": "zizmor.zizmor",
 }
 
-"""The CHECK-ONLY tools that come from ``uv tool install`` instead of WinGet."""
-UV_TOOLS: frozenset[str] = frozenset({"check-jsonschema", "yamllint"})
+"""The check-only tools that come from ``uv tool install`` instead of WinGet."""
+_UV_TOOLS: frozenset[str] = frozenset({"check-jsonschema", "yamllint"})
 
-"""The tool that is POSIX-only and only carries a shared pin on Windows."""
-_POSIX_ONLY = {
-    "ssh-to-age": "ssh-to-age is POSIX-only; Windows apply uses the PowerShell converter.",
+"""The shared pins that are POSIX-only, with the line that says so."""
+_POSIX_ONLY: Mapping[str, str] = {
     "treefmt": "treefmt is POSIX-only; Windows checks do not use it.",
 }
+
+"""The directory WinGet writes its shims into, below ``%LOCALAPPDATA%``."""
+_WINGET_LINKS = Path("Microsoft") / "WinGet" / "Links"
 
 """The WinGet exit code meaning the package is already present and current.
 
@@ -106,14 +108,15 @@ _GNUPG_ELEVATED_LAUNCH = (
 
 def run(root: Path, options: Options, pinned: versions.Versions) -> int:
     """Run the Windows bootstrap flow and return its exit status."""
-    _require_command("winget", "winget is required but was not found in PATH.")
-    _provision(root, pinned)
-    _provision_modules(root)
-    _refresh_path()
-    venv = _harness_python_venv(root)
-    _export_github_path(venv)
+    _require_prerequisites()
+    dependencies = selected_dependencies(pinned, options.with_check_deps)
+    problems = status.Problems().with_results(status.probe_dependencies(dependencies))
+    problems.report()
+    for dependency in dependencies:
+        _converge(pinned, dependency)
     if options.with_check_deps:
-        _provision_check_tools(pinned)
+        provision_pwsh_modules(root)
+    _export_github_path()
     if options.apply_arguments is not None:
         return handoff.run(root, options.apply_arguments)
     console.say(
@@ -122,21 +125,52 @@ def run(root: Path, options: Options, pinned: versions.Versions) -> int:
     return 0
 
 
+def selected_dependencies(
+    pinned: versions.Versions, with_check_deps: bool
+) -> tuple[status.Dependency, ...]:
+    """Return the dependencies to converge, in install order.
+
+    The platform file's provision keys come first, then the shared check keys
+    when opted in. Entry-owned tools and Nix installer keys carry no package,
+    duplicates keep their first position, and a pin scoped to another platform
+    is skipped.
+    """
+    dependencies: list[status.Dependency] = []
+    names: set[str] = set()
+    sections = ("provision", "check") if with_check_deps else ("provision",)
+    for section in sections:
+        for key in pinned.keys(section):
+            if versions.is_nix_installer_key(key):
+                continue
+            tool = versions.tool_for_key(key)
+            if versions.is_entry_owned_tool(tool) or tool in names:
+                continue
+            scope = versions.tool_scope(pinned, tool)
+            if scope is not None and scope != "windows":
+                continue
+            names.add(tool)
+            dependencies.append(
+                status.dependency(
+                    tool,
+                    pinned.tool_version(tool),
+                    platform="windows",
+                    scope=scope,
+                )
+            )
+    return tuple(dependencies)
+
+
 def install_winget_tool(identifier: str, version: str) -> None:
-    """Install ``identifier`` at ``version``, or fall back to the latest release."""
-    if version == "latest":
-        _winget_install(identifier)
-        return
-    if _winget_install(identifier, version):
-        return
-    console.info(
-        f"Requested version '{version}' for '{identifier}' not available. "
-        "Falling back to latest."
-    )
-    _winget_install(identifier)
+    """Install ``identifier`` at ``version``, where ``latest`` accepts any release.
+
+    An exact pin never falls back to the newest release: the verified
+    post-install version is what proves the pin landed, so a pin WinGet cannot
+    satisfy has to fail rather than silently install something else.
+    """
+    _winget_install(identifier, None if version == "latest" else version)
 
 
-def install_gnupg(pinned: versions.Versions) -> None:
+def install_gnupg(pinned: versions.Versions) -> Path:
     """Install GnuPG from its pinned installer's payload, verified by the tool.
 
     WHY the payload and not the installer: the silent path has no way to skip a
@@ -153,9 +187,10 @@ def install_gnupg(pinned: versions.Versions) -> None:
     expected = pinned.required("NUCLEUS_GNUPG_INSTALLER_SHA256")
     install_dir = _program_files() / "GnuPG"
     gpg = install_dir / "bin" / "gpg.exe"
+    # WHY before the download: the probe resolves through PATH, and a landed
+    # install whose bin the process PATH lacks is still the pin this host has.
     if _reports_version(gpg, version):
-        console.info(f"GnuPG {version} is already installed at {install_dir}.")
-        return
+        return gpg
     name = f"gnupg-w32-{version}_{date}.exe"
     url = f"https://gnupg.org/ftp/gcrypt/binary/{name}"
     with tempfile.TemporaryDirectory(prefix="gnupg-install-") as directory:
@@ -173,60 +208,133 @@ def install_gnupg(pinned: versions.Versions) -> None:
         _install_payload(stage, install_dir)
     if not _reports_version(gpg, version):
         console.error(f"GnuPG {gpg} does not report version {version}")
-    console.info(f"GnuPG {version} installed successfully at {install_dir}")
+    return gpg
 
 
-def _provision(root: Path, pinned: versions.Versions) -> None:
-    """Install every PROVISION tool in the section's declared order."""
-    seen: set[str] = set()
-    for key in pinned.keys("provision"):
-        tool = versions.tool_for_key(key)
-        if tool in seen:
-            continue
-        seen.add(tool)
-        if tool in PROVISION_WINGET_IDS:
-            install_winget_tool(PROVISION_WINGET_IDS[tool], pinned.tool_version(tool))
-        elif tool == "gnupg":
+def provision_pwsh_modules(root: Path) -> None:
+    """Converge every lockfile-pinned PowerShell module, one status line each.
+
+    The install is the ``install-pwsh-module`` verb of ``nucleus packages``, so a
+    module converges the same way it does during activation. The privilege
+    argument is empty because the verb installs at CurrentUser scope, which this
+    account owns; a shadow it cannot remove is reported by that verb, naming the
+    copy that blocks the pin.
+    """
+    pwsh = shutil.which("pwsh")
+    if pwsh is None:
+        console.error("pwsh is required to converge the pinned PowerShell modules")
+    lockfile = root / "src" / "lockfiles" / "lockfile.json"
+    results = status.probe_lockfile_modules(lockfile, _module_listing(pwsh))
+    status.Problems().with_results(results).report()
+
+    def verify(dependency: status.Dependency, _path: Path) -> status.ProbeResult:
+        """Re-list the installed modules and report this module's version."""
+        minimum = dependency.minimum if dependency.minimum is not None else "0"
+        probed = status.probe_modules(
+            ((dependency.name, minimum),), _module_listing(pwsh)
+        )
+        return probed[0]
+
+    for result in results:
+        dependency = result.dependency
+
+        def install(
+            module: status.Dependency = dependency,
+        ) -> Path:
+            """Install one pinned module and return its placeholder location."""
+            code = pwsh_module.run((pwsh, module.name, module.minimum or "0", ""))
+            if code != 0:
+                raise BootstrapError("", code, reported=True)
+            return Path()
+
+        status.converge(dependency, result, install, verify=verify)
+
+
+def _converge(pinned: versions.Versions, dependency: status.Dependency) -> None:
+    """Converge one dependency, or name the shared pin this host does not carry."""
+    skipped = _POSIX_ONLY.get(dependency.name)
+    if skipped is not None:
+        console.info(skipped)
+        return
+    status.converge(
+        dependency, status.probe(dependency), _installer(pinned, dependency)
+    )
+
+
+def _installer(
+    pinned: versions.Versions, dependency: status.Dependency
+) -> Callable[[], Path]:
+    """Return the install step for ``dependency``, which returns its binary path."""
+
+    def install() -> Path:
+        """Install one dependency, then resolve the binary the refresh made visible."""
+        identifier = _WINGET_IDS.get(dependency.name)
+        if dependency.name == "gnupg":
             install_gnupg(pinned)
-        elif tool == "uv":
-            _install_uv()
-        elif tool in _POSIX_ONLY:
-            console.info(_POSIX_ONLY[tool])
+        elif identifier is not None:
+            install_winget_tool(identifier, dependency.minimum or "latest")
+        elif dependency.name in _UV_TOOLS:
+            _install_uv_tool(dependency.name, dependency.minimum or "latest")
         else:
             console.error(
-                f"PROVISION tool '{tool}' has no Windows install mapping in "
-                "nucleus bootstrap"
+                f"dependency '{dependency.name}' has no Windows install mapping "
+                "in nucleus bootstrap"
             )
+        # WHY after every install: WinGet writes PATH in the registry, which no
+        # running child sees until the terminal restarts (winget-cli#549), so the
+        # verification probe needs the refresh to find what was just installed.
+        _refresh_path()
+        return _resolve_binary(dependency)
+
+    return install
 
 
-def _provision_check_tools(pinned: versions.Versions) -> None:
-    """Install every CHECK-ONLY tool in the section's declared order."""
-    for key in pinned.keys("check"):
-        tool = versions.tool_for_key(key)
-        if tool in CHECK_WINGET_IDS:
-            install_winget_tool(CHECK_WINGET_IDS[tool], pinned.tool_version(tool))
-        elif tool in UV_TOOLS:
-            _install_uv_tool(tool, pinned.tool_version(tool))
-        else:
-            console.error(
-                f"CHECK-ONLY tool '{tool}' has no Windows install mapping in "
-                "nucleus bootstrap"
-            )
+def _resolve_binary(dependency: status.Dependency) -> Path:
+    """Return the first installed binary of ``dependency``, or name the missing set."""
+    for binary in dependency.binaries:
+        found = shutil.which(binary)
+        if found is not None:
+            return Path(found)
+    console.error(
+        f"{dependency.name} was installed but none of its binaries "
+        f"({', '.join(dependency.binaries)}) is on PATH"
+    )
 
 
-def _is_winget_no_applicable_upgrade(status: int) -> bool:
-    """Return whether ``status`` is WinGet's no-applicable-upgrade code.
+def _require_prerequisites() -> None:
+    """Report every missing host prerequisite, then one summary error.
+
+    WinGet and stock Windows PowerShell 5.1 are what a fresh Windows machine
+    already carries; bootstrap never installs either, so a missing one has to be
+    named rather than worked around.
+    """
+    required: tuple[tuple[str, str], ...] = (
+        ("winget", "winget is required but was not found in PATH."),
+        (
+            "powershell",
+            "Windows PowerShell 5.1 is required but was not found in PATH.",
+        ),
+    )
+    problems = status.Problems()
+    for name, message in required:
+        if shutil.which(name) is None:
+            problems = problems.with_message(message)
+    problems.report()
+
+
+def _is_winget_no_applicable_upgrade(status_code: int) -> bool:
+    """Return whether ``status_code`` is WinGet's no-applicable-upgrade code.
 
     WHY the mask: Windows reports the status as an unsigned 32-bit value and
     POSIX reports ``-N`` for signal ``N``, so one mask compares the bits both
     ways. The signed spelling of this code masks to the same value, and no
     signal number can produce it.
     """
-    return (status & _EXIT_STATUS_BITS) == _WINGET_NO_APPLICABLE_UPGRADE
+    return (status_code & _EXIT_STATUS_BITS) == _WINGET_NO_APPLICABLE_UPGRADE
 
 
-def _winget_install(identifier: str, version: str | None = None) -> bool:
-    """Run one winget install, returning whether it failed at a withdrawn pin."""
+def _winget_install(identifier: str, version: str | None = None) -> None:
+    """Run one winget install, tolerating only the already-current code."""
     arguments = [
         "install",
         "--accept-package-agreements",
@@ -254,53 +362,18 @@ def _winget_install(identifier: str, version: str | None = None) -> bool:
         )
     _forward(completed)
     if completed.returncode == 0:
-        return True
+        return
     if _is_winget_no_applicable_upgrade(completed.returncode):
         console.info(
             f"Package '{identifier}' is already installed at the requested "
             "version (or newer available version is not applicable)."
         )
-        return True
-    if version is None:
-        console.error(
-            f"Failed to install package '{identifier}' with winget. "
-            f"Exit code: {completed.returncode}"
-        )
-    return False
-
-
-def _install_uv() -> None:
-    """Install uv when it is absent, from the official astral.sh script."""
-    existing = shutil.which("uv")
-    if existing is not None:
-        console.info(f"uv is already available at {existing}")
         return
-    console.info("Installing uv from astral.sh...")
-    with tempfile.TemporaryDirectory(prefix="nucleus-uv-") as directory:
-        installer = Path(directory) / "uv-install.ps1"
-        _download("https://astral.sh/uv/install.ps1", installer)
-        completed = process.run(
-            (
-                _pwsh(),
-                "-NoProfile",
-                "-ExecutionPolicy",
-                "Bypass",
-                "-File",
-                str(installer),
-                "-NoModifyPath",
-            ),
-            check=False,
-        )
-        _forward(completed)
-        if not completed.ok:
-            raise BootstrapError("", completed.returncode, reported=True)
-    directory = Path.home() / ".local" / "bin"
-    _prepend_path(directory)
-    if shutil.which("uv") is None:
-        console.error(
-            f"uv installed but not found on PATH after refresh (expected at {directory})"
-        )
-    console.info(f"uv installed successfully at {directory}")
+    pin = "the latest release" if version is None else f"version {version}"
+    console.error(
+        f"Failed to install package '{identifier}' at {pin} with winget. "
+        f"Exit code: {completed.returncode}"
+    )
 
 
 def _install_uv_tool(name: str, version: str) -> None:
@@ -317,15 +390,6 @@ def _install_uv_tool(name: str, version: str) -> None:
         )
 
 
-def _provision_modules(root: Path) -> None:
-    """Converge every PowerShell module the checkout's lockfile pins."""
-    try:
-        pwsh_module_removal.invoke_powershell_module_setup(repo_root=root)
-    except pwsh_module_removal.PwshModuleRemovalError as error:
-        # the step reported each failure before raising this summary
-        raise BootstrapError(str(error), reported=True) from error
-
-
 def _refresh_path() -> None:
     """Add the machine and user registry ``Path`` values to this process's ``PATH``.
 
@@ -338,7 +402,7 @@ def _refresh_path() -> None:
     """
     completed = process.run(
         (
-            _pwsh(),
+            _windows_powershell(),
             "-NoProfile",
             "-Command",
             (
@@ -376,26 +440,14 @@ def _merge_registry_path(value: str) -> None:
     os.environ["PATH"] = os.pathsep.join(entries)
 
 
-def _harness_python_venv(root: Path) -> Path:
-    """Run the harness Python setup and return the venv's scripts directory."""
-    try:
-        venv = setup_harness_python(
-            lockfile_path=root / "src" / "lockfiles" / "lockfile.json"
-        )
-    except HarnessPythonSetupError as error:
-        # the step reported the line it failed on before raising
-        raise BootstrapError(str(error), reported=True) from error
-    return Path(venv.venv_scripts_dir)
-
-
-def _export_github_path(venv: Path) -> None:
+def _export_github_path() -> None:
     """Append the directories CI needs in later steps to ``GITHUB_PATH``."""
     target = os.environ.get("GITHUB_PATH")
     if not bool(target):
         return
     local = Path(os.environ["LOCALAPPDATA"])
     candidates = (
-        local / "Microsoft" / "WinGet" / "Links",
+        local / _WINGET_LINKS,
         local / "uv",
         Path.home() / ".local" / "bin",
     )
@@ -403,7 +455,19 @@ def _export_github_path(venv: Path) -> None:
         for candidate in candidates:
             if candidate.is_dir():
                 stream.write(f"{candidate}\n")
-        stream.write(f"{venv}\n")
+
+
+def _module_listing(pwsh: str) -> str:
+    """Return the installed-module listing ``pwsh`` reports."""
+    completed = process.run(
+        (pwsh, "-NoProfile", "-Command", status.MODULE_LISTING_COMMAND), check=False
+    )
+    if not completed.ok:
+        console.error(
+            f"failed to list the PowerShell modules: pwsh exited with status "
+            f"{completed.returncode}"
+        )
+    return completed.stdout
 
 
 def _unpack_installer(installer: Path, stage: Path) -> None:
@@ -443,13 +507,13 @@ def _install_payload(stage: Path, install_dir: Path) -> None:
     encoded = base64.b64encode(_GNUPG_ELEVATED_STEP.encode("utf-16-le")).decode("ascii")
     values: Mapping[str, str] = {
         "NUCLEUS_ELEVATED_ENCODED": encoded,
-        "NUCLEUS_ELEVATED_PWSH": _pwsh(),
+        "NUCLEUS_ELEVATED_PWSH": _windows_powershell(),
         "NUCLEUS_GPG_BIN": str(install_dir / "bin"),
         "NUCLEUS_GPG_DIR": str(install_dir),
         "NUCLEUS_GPG_STAGE": str(stage),
     }
     completed = process.run(
-        (_pwsh(), "-NoProfile", "-Command", _GNUPG_ELEVATED_LAUNCH),
+        (_windows_powershell(), "-NoProfile", "-Command", _GNUPG_ELEVATED_LAUNCH),
         env={**os.environ, **values},
         check=False,
     )
@@ -486,9 +550,15 @@ def _download(url: str, destination: Path) -> None:
         console.error(f"Failed to download {url}: {error}")
 
 
-def _pwsh() -> str:
-    """Return the PowerShell executable, or abandon the run naming it."""
-    return _require_command("pwsh", "pwsh is required but was not found in PATH.")
+def _windows_powershell() -> str:
+    """Return stock Windows PowerShell 5.1, or abandon the run naming it.
+
+    WHY not ``pwsh``: PowerShell 7 is a check-only dependency, so a fresh machine
+    has only the stock 5.1 that every prerequisite step here must run under.
+    """
+    return _require_command(
+        "powershell", "Windows PowerShell 5.1 is required but was not found in PATH."
+    )
 
 
 def _require_command(name: str, message: str) -> str:
