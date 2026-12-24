@@ -17,9 +17,9 @@ export function commandOptions(platform = process.platform) {
 
 export function spawnCommand(command, args, options = {}) {
   const { input, ...spawnOptions } = options;
-  // WHY drop detached on Windows: cmd.exe launched with DETACHED_PROCESS breaks
-  // stdio pipe inheritance to external commands, so the shim's Python process
-  // would not receive the stdin payload.
+  // WHY drop detached on Windows: cmd.exe started detached hangs external
+  // commands with piped stdio; detached false lets the `.cmd` shim's Python read
+  // the stdin payload.
   const platformOptions =
     process.platform === "win32" ? { ...spawnOptions, detached: false } : spawnOptions;
   const child = spawn(command, [...args], { ...platformOptions, ...commandOptions() });
