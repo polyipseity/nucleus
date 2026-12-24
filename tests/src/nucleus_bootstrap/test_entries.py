@@ -122,6 +122,46 @@ fi
     return _write_executable(path, body)
 
 
+def _write_ps1_stub(
+    bin_dir: Path, name: str, *, version_line: str, trace: Path | None = None
+) -> Path:
+    """Write a ``uv`` or ``winget`` stub the PowerShell entry can resolve.
+
+    WHY the platform split: ``Get-Command -CommandType Application`` resolves only
+    files the host can execute, so an extensionless shebang script is invisible on
+    Windows and the runner's own tool answers instead.
+    """
+    if sys.platform == "win32":
+        path = bin_dir / f"{name}.cmd"
+        lines = [
+            "@echo off",
+            'if "%~1"=="--version" (',
+            f"  echo {version_line}",
+            "  exit /b 0",
+            ")",
+        ]
+        if trace is not None:
+            lines.extend([f'>>"{trace}" (', "  for %%a in (%*) do echo %%~a", ")"])
+        lines.append("exit /b 0")
+        path.write_text("\r\n".join(lines) + "\r\n", encoding="ascii")
+        return path
+    path = bin_dir / name
+    body = [
+        "#!/usr/bin/env bash",
+        "set -eu",
+        'if [ "${1-}" = "--version" ]; then',
+        f"  printf '%s\\n' '{version_line}'",
+        "  exit 0",
+        "fi",
+    ]
+    if trace is not None:
+        body.append(f'printf \'%s\\n\' "$@" > "{trace}"')
+    body.append("exit 0")
+    path.write_text("\n".join(body) + "\n", encoding="utf-8")
+    path.chmod(0o755)
+    return path
+
+
 def _fake_uv_installer_script(version: str, *, too_old: bool = False) -> str:
     """Return a fake uv installer body that installs a uv shim into $HOME/.local/bin."""
     installed_version = "0.0.1" if too_old else version
@@ -588,24 +628,8 @@ def test_bootstrap_ps1_ready_uv_forwards_args(tmp_path: Path) -> None:
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     args_file = tmp_path / "args.txt"
-    uv = bin_dir / "uv"
-    uv.write_text(
-        "#!/usr/bin/env bash\n"
-        "set -eu\n"
-        'if [ "${1-}" = "--version" ]; then echo "uv 99.0.0"; exit 0; fi\n'
-        f"printf '%s\\n' \"$@\" > {args_file!s}\n"
-        "exit 0\n",
-        encoding="utf-8",
-    )
-    uv.chmod(0o755)
-    winget = bin_dir / "winget"
-    winget.write_text(
-        "#!/usr/bin/env bash\n"
-        'if [ "${1-}" = "--version" ]; then echo "v1.12.350"; exit 0; fi\n'
-        "exit 0\n",
-        encoding="utf-8",
-    )
-    winget.chmod(0o755)
+    _write_ps1_stub(bin_dir, "uv", version_line="uv 99.0.0", trace=args_file)
+    _write_ps1_stub(bin_dir, "winget", version_line="v1.12.350")
 
     env = dict(os.environ)
     env["PATH"] = str(bin_dir) + os.pathsep + env.get("PATH", "")
@@ -648,23 +672,8 @@ def test_bootstrap_ps1_rejects_unreadable_uv_version(tmp_path: Path) -> None:
     pwsh = require_tool("pwsh")
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
-    uv = bin_dir / "uv"
-    uv.write_text(
-        "#!/usr/bin/env bash\n"
-        "set -eu\n"
-        'if [ "${1-}" = "--version" ]; then echo "broken"; exit 0; fi\n'
-        "exit 0\n",
-        encoding="utf-8",
-    )
-    uv.chmod(0o755)
-    winget = bin_dir / "winget"
-    winget.write_text(
-        "#!/usr/bin/env bash\n"
-        'if [ "${1-}" = "--version" ]; then echo "v1.12.350"; exit 0; fi\n'
-        "exit 0\n",
-        encoding="utf-8",
-    )
-    winget.chmod(0o755)
+    _write_ps1_stub(bin_dir, "uv", version_line="broken")
+    _write_ps1_stub(bin_dir, "winget", version_line="v1.12.350")
 
     env = dict(os.environ)
     env["PATH"] = str(bin_dir) + os.pathsep + env.get("PATH", "")
