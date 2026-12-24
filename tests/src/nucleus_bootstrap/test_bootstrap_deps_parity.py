@@ -544,6 +544,18 @@ def test_flake_bootstrap_powershell_satisfies_minimum(system: str) -> None:
 
 @pytest.mark.skipif(sys.platform == "win32", reason="Nix is unavailable on Windows")
 @pytest.mark.parametrize("system", ("x86_64-linux", "aarch64-darwin"))
+def test_flake_bootstrap_gnupg_satisfies_minimum(system: str) -> None:
+    """The POSIX GnuPG package satisfies the NUCLEUS_GNUPG_VERSION bootstrap pin."""
+    ok, value = _nix_eval_json(f"packages.{system}.bootstrap-gnupg.version")
+    if not ok:
+        pytest.fail(f"nix evaluates bootstrap-gnupg version for {system}: {value}")
+    assert isinstance(value, str)
+    minimum = _values(_POSIX_ENV)["NUCLEUS_GNUPG_VERSION"]
+    assert _version_at_least(value, minimum), value
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Nix is unavailable on Windows")
+@pytest.mark.parametrize("system", ("x86_64-linux", "aarch64-darwin"))
 @pytest.mark.parametrize("tool", ("bun", "packer", "treefmt", "pwsh"))
 def test_flake_check_only_bootstrap_tools_resolve(system: str, tool: str) -> None:
     """Check-only bootstrap tools resolve to derivations for POSIX systems."""
