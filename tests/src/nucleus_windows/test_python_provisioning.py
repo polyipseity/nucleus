@@ -17,9 +17,6 @@ _REPO_ROOT = Path(__file__).resolve().parents[3]
 """The WinGet package id that provisions the managed Python 3.14."""
 _PYTHON_PACKAGE = "Python.Python.3.14"
 
-"""The Python 3.14 patch version pinned for Windows provisioning."""
-_PYTHON_VERSION = "3.14.7"
-
 """The Windows DSC document that installs system packages."""
 _PACKAGES_DSC = (
     _REPO_ROOT / "src" / "nucleus_windows" / "host" / "system" / "packages.dsc.yml"
@@ -64,13 +61,20 @@ def test_registry_maps_python_to_the_3_14_winget_package() -> None:
 
 
 def test_lockfile_pins_the_python_3_14_winget_version() -> None:
-    """The lockfile carries the pinned patch version for the 3.14 WinGet id."""
+    """The lockfile carries a 3.14 patch version for the 3.14 WinGet id.
+
+    WHY the shape and not a fixed patch: the lockfile is the source of truth and
+    a routine ``nucleus update winget`` moves it, so a hardcoded patch would fail
+    a test that the update left correct.
+    """
     lockfile = cast(
         "Mapping[str, JSON]",
         jsonio.read(_LOCKFILE),
     )
     section = cast("Mapping[str, JSON]", lockfile["winget"])
-    assert section.get(_PYTHON_PACKAGE) == _PYTHON_VERSION
+    pin = section.get(_PYTHON_PACKAGE)
+    assert isinstance(pin, str)
+    assert re.fullmatch(r"3\.14\.[0-9]+", pin) is not None
     assert "Python.Python.3.13" not in section
 
 

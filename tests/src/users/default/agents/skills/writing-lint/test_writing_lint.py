@@ -500,22 +500,6 @@ def _dependency_artifacts(root: Path) -> tuple[str, ...]:
     return tuple(sorted(artifacts))
 
 
-def _flake_bootstrap_block(text: str, marker: str) -> tuple[str, ...]:
-    """Return lines from the line naming ``marker`` through the closing ``};``."""
-    inside = False
-    lines: list[str] = []
-    for line in text.splitlines():
-        if not inside:
-            if marker in line:
-                inside = True
-                lines.append(line)
-            continue
-        lines.append(line)
-        if "};" in line:
-            break
-    return tuple(lines)
-
-
 def _bootstrap_pin_keys(path: Path) -> tuple[str, ...]:
     """Return a flat bootstrap pin file's keys in file order."""
     keys: list[str] = []
@@ -721,7 +705,12 @@ def test_pep723_pins_are_exact_and_uv_installs_them(
 
 
 def test_bootstrap_provisions_uv() -> None:
-    """Bootstrap pins uv in both provision files and both runners derive it."""
+    """Bootstrap pins uv in both provision files and the entry scripts own it.
+
+    WHY the flake is read as one contract instead of per-platform blocks: the
+    bootstrap packages are per tool and parameterised by platform, so the pins
+    decide membership and the entry scripts install uv themselves.
+    """
     flake_text = (REPO_ROOT / "src/flake.nix").read_text(encoding="utf-8")
     posix_keys = _bootstrap_pin_keys(_BOOTSTRAP_POSIX_ENV)
     windows_keys = _bootstrap_pin_keys(_BOOTSTRAP_WINDOWS_ENV)
@@ -729,27 +718,19 @@ def test_bootstrap_provisions_uv() -> None:
     posix_uv_key = "NUCLEUS_UV_VERSION" in posix_keys
     windows_uv_key = "NUCLEUS_UV_VERSION" in windows_keys
     check_without_uv = "NUCLEUS_UV_VERSION" not in check_keys
-    mac_block = _flake_bootstrap_block(
-        flake_text, "bootstrap-deps = pkgsMac.symlinkJoin"
-    )
-    linux_block = _flake_bootstrap_block(
-        flake_text, "bootstrap-deps = pkgsLinux.symlinkJoin"
-    )
-    mac_derived = any(
-        'bootstrapToolsForPlatform "provision" "darwin"' in line for line in mac_block
-    )
-    linux_derived = any(
-        'bootstrapToolsForPlatform "provision" "linux"' in line for line in linux_block
+    per_tool_package = 'name = "bootstrap-${tool}";' in flake_text
+    platform_parameterised = 'bootstrapToolsForPlatform "provision" platform' in (
+        flake_text
     )
     assert (
         posix_uv_key
         and windows_uv_key
         and check_without_uv
-        and mac_derived
-        and linux_derived
+        and per_tool_package
+        and platform_parameterised
     ), (
         f"posix={posix_uv_key} windows={windows_uv_key} check_absent={check_without_uv} "
-        f"mac={mac_derived} linux={linux_derived}"
+        f"per_tool={per_tool_package} platform_derived={platform_parameterised}"
     )
 
 
