@@ -955,8 +955,18 @@ def clear_last_device() -> None:
 
 
 def _parse_config(text: str) -> dict[str, Any]:
-    """Parse one CamillaDSP config text."""
-    return yaml.safe_load(text) or {}
+    """Parse one CamillaDSP config text.
+
+    WHY an empty document reads as an empty mapping: CamillaDSP accepts a config
+    with no keys, and ``safe_load`` answers ``None`` for it. A document that does
+    not parse still raises, so no failure is masked here.
+    """
+    parsed = yaml.safe_load(text)
+    if parsed is None:
+        return {}
+    if not isinstance(parsed, dict):
+        raise yaml.YAMLError(f"config is {type(parsed).__name__}, not a mapping")
+    return parsed
 
 
 def _load_config(config_file: Path) -> dict[str, Any]:
@@ -1105,7 +1115,7 @@ def target_playback_device(config_file: Path) -> str:
     if not config_file.is_file():
         return ""
     try:
-        config = yaml.safe_load(resolve_playback_device(config_file)) or {}
+        config = _parse_config(resolve_playback_device(config_file))
     except yaml.YAMLError as error:
         _warn(f"resolved config is not valid YAML: {error}")
         return ""
@@ -1241,7 +1251,7 @@ def _live_device(client: CamillaClient) -> str:
     if not isinstance(text, str):
         return ""
     try:
-        config = yaml.safe_load(text) or {}
+        config = _parse_config(text)
     except yaml.YAMLError:
         return ""
     return _device_of(config, "playback")
@@ -1278,7 +1288,7 @@ def push_config(
     else:
         text = resolve_playback_device(config_file)
 
-    parsed = yaml.safe_load(text) or {}
+    parsed = _parse_config(text)
     pushed_device = _device_of(parsed, "playback")
     if is_loopback(parsed):
         # WHY the capture endpoint is the one the tick resolved: resolving it
