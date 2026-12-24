@@ -96,9 +96,9 @@ def run(context: StepContext, paths: tuple[str, ...]) -> int:
     phase's.
 
     POSIX hands the whole job to ``treefmt``, which owns every formatter there.
-    Windows has no ``treefmt`` (``src/nucleus_bootstrap/windows.py`` provisions
-    the individual tools instead), so it runs the same formatters one at a time
-    through :func:`_each_tool`.
+    Windows has no ``treefmt`` (``src/nucleus_bootstrap/windows.py`` installs
+    the individual check-only tools instead), so it runs the same formatters one
+    at a time through :func:`_each_tool`.
     """
     if _treefmt_host():
         code = _treefmt(context, paths)

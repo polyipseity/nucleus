@@ -62,38 +62,38 @@ _SPEC = REPO_ROOT / "src/nucleus_check/completions/nucleus-cli-spec.json"
 """The CI workflow that opts in to check-only dependencies."""
 _CI = REPO_ROOT / ".github/workflows/ci.yml"
 
+"""The lockfile that owns PowerShell and module pins."""
+_LOCKFILE = REPO_ROOT / "src/lockfiles/lockfile.json"
+
 """The tool names the POSIX provision file must declare."""
 _POSIX_PROVISION_TOOLS: tuple[str, ...] = (
-    "bun",
+    "7zip",
     "gnupg",
-    "libnotify",
-    "packer",
     "sops",
     "ssh-to-age",
-    "treefmt",
     "uv",
 )
 
 """The tool names the Windows provision file must declare."""
 _WINDOWS_PROVISION_TOOLS: tuple[str, ...] = (
     "7zip",
-    "bun",
     "dsc",
     "gnupg",
-    "packer",
     "sops",
-    "ssh-to-age",
-    "treefmt",
     "uv",
 )
 
 """The tool names the shared check-only file must declare."""
 _CHECK_TOOLS: tuple[str, ...] = (
     "actionlint",
+    "bun",
     "check-jsonschema",
+    "packer",
     "pinact",
+    "pwsh",
     "shfmt",
     "taplo",
+    "treefmt",
     "yamllint",
     "yq",
     "zizmor",
@@ -278,6 +278,62 @@ def test_check_file_declares_shared_tools() -> None:
     assert _tools(_CHECK_ENV) == _CHECK_TOOLS
 
 
+def test_7zip_pin_is_latest_in_both_provision_files() -> None:
+    """Both provision files pin 7-Zip to latest with the shared policy."""
+    assert _values(_POSIX_ENV)["NUCLEUS_7ZIP_VERSION"] == "latest"
+    assert _values(_WINDOWS_ENV)["NUCLEUS_7ZIP_VERSION"] == "latest"
+
+
+def test_uv_pin_stays_in_both_platform_files_with_same_value() -> None:
+    """uv remains entry-owned in both platform provision files at one value."""
+    posix = _values(_POSIX_ENV)
+    windows = _values(_WINDOWS_ENV)
+    assert posix["NUCLEUS_UV_VERSION"] == windows["NUCLEUS_UV_VERSION"]
+
+
+def test_provision_files_carry_no_check_only_tools() -> None:
+    """Check-only tools are absent from both provision files."""
+    forbidden = {
+        "NUCLEUS_BUN_VERSION",
+        "NUCLEUS_PACKER_VERSION",
+        "NUCLEUS_PWSH_VERSION",
+        "NUCLEUS_TREEFMT_VERSION",
+    }
+    posix = sorted(forbidden & set(_keys(_POSIX_ENV)))
+    windows = sorted(forbidden & set(_keys(_WINDOWS_ENV)))
+    assert not posix and not windows, f"posix={posix} windows={windows}"
+
+
+def test_posix_provision_has_no_libnotify_keys() -> None:
+    """POSIX provisioning declares no libnotify keys."""
+    keys = _keys(_POSIX_ENV)
+    hits = [key for key in keys if key.startswith("NUCLEUS_LIBNOTIFY_")]
+    assert not hits, " ".join(hits)
+
+
+def test_pwsh_version_matches_lockfile_microsoft_powershell() -> None:
+    """The check pwsh pin matches the lockfile Microsoft.PowerShell version."""
+    check = _values(_CHECK_ENV)
+    lockfile = json.loads(_LOCKFILE.read_text(encoding="utf-8"))
+    assert check["NUCLEUS_PWSH_VERSION"] == "7.6.9.0"
+    assert check["NUCLEUS_PWSH_VERSION"] == lockfile["winget"]["Microsoft.PowerShell"]
+
+
+def test_module_versions_come_from_psgallery_not_env_files() -> None:
+    """PowerShell module pins live in psgallery only, not bootstrap env files."""
+    lockfile = json.loads(_LOCKFILE.read_text(encoding="utf-8"))
+    modules = tuple(lockfile["psgallery"])
+    assert modules, "psgallery has no module pins"
+    env_keys = [key for path in _ENV_FILES for key in _keys(path)]
+    hits = [
+        key
+        for key in env_keys
+        for module in modules
+        if module.replace("-", "_").upper() in key
+    ]
+    assert not hits, " ".join(hits)
+
+
 def test_duplicated_keys_across_platforms_have_identical_values() -> None:
     """A key present in both provision files carries one value."""
     posix = _values(_POSIX_ENV)
@@ -326,50 +382,175 @@ def test_windows_provision_has_no_libnotify_keys() -> None:
     assert not hits, " ".join(hits)
 
 
+def _package_tools(path: Path) -> tuple[str, ...]:
+    """Return managed package tool slugs from an env file, excluding entry-owned tools."""
+    return tuple(tool for tool in _tools(path) if tool not in {"uv"})
+
+
+def _expected_bootstrap_package_tools(platform: str) -> tuple[str, ...]:
+    """Return the bootstrap per-tool package names expected for ``platform``."""
+    provision_path = _WINDOWS_ENV if platform == "windows" else _POSIX_ENV
+    provision = _package_tools(provision_path)
+    check = tuple(
+        tool
+        for tool in _package_tools(_CHECK_ENV)
+        if platform != "windows" or tool != "treefmt"
+    )
+    return tuple(sorted(set(provision) | set(check)))
+
+
+@functools.cache
+def _nix_eval_json(expr: str, *, apply: str | None = None) -> tuple[bool, object]:
+    """Evaluate a flake Nix expression and return ``(ok, parsed value or error)``."""
+    try:
+        nix = require_tool("nix")
+    except AssertionError as error:
+        return False, f"EVALFAILED: {error}"
+    command = [
+        nix,
+        "--option",
+        "warn-dirty",
+        "false",
+        "eval",
+        "--json",
+        f"./src#{expr}",
+    ]
+    if apply is not None:
+        command.extend(["--apply", apply])
+    completed = capture(tuple(command), cwd=REPO_ROOT)
+    if completed.returncode != 0:
+        return False, f"EVALFAILED: {completed.stderr[:300]}"
+    try:
+        return True, json.loads(completed.stdout)
+    except json.JSONDecodeError as error:
+        return False, f"EVALFAILED: {error}"
+
+
+@functools.cache
+def _bootstrap_package_attrs(system: str) -> tuple[bool, tuple[str, ...] | str]:
+    """Return the bootstrap package attr names for ``system``."""
+    ok, value = _nix_eval_json(f"packages.{system}", apply="builtins.attrNames")
+    if not ok:
+        return False, str(value)
+    if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
+        return False, f"EVALFAILED: expected string list, got {type(value)!r}"
+    names = tuple(
+        sorted(
+            name
+            for name in value
+            if isinstance(name, str) and name.startswith("bootstrap-")
+        )
+    )
+    return True, names
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="Nix is unavailable on Windows")
 @pytest.mark.parametrize("system", ("x86_64-linux", "aarch64-darwin"))
-@pytest.mark.parametrize(
-    ("attr", "env_file"),
-    (("bootstrap-deps", _POSIX_ENV), ("bootstrap-check-deps", _CHECK_ENV)),
-)
-def test_flake_tool_list_matches_env_file(
-    system: str, attr: str, env_file: Path
-) -> None:
-    """The flake's toolNames list equals the flat env file's tool set both ways."""
-    expected = _tools(env_file)
-    if system == "aarch64-darwin" and attr == "bootstrap-deps":
-        expected = tuple(tool for tool in expected if tool != "libnotify")
-    ok, value = _nix_tools(attr, system)
-    label = f"{attr} {system} matches {env_file.name} keys"
+def test_flake_has_expected_bootstrap_per_tool_packages(system: str) -> None:
+    """Each expected tool has a bootstrap-<tool> package attr for the system."""
+    platform = "darwin" if system == "aarch64-darwin" else "linux"
+    expected = tuple(
+        f"bootstrap-{tool}" for tool in _expected_bootstrap_package_tools(platform)
+    )
+    ok, value = _bootstrap_package_attrs(system)
     if not ok:
-        pytest.fail(f"nix evaluates {attr} {system} tool list: {value[:200]}")
-    _compare_tool_sets(label, expected, value)
-
-
-def test_libnotify_scope_key_declares_linux() -> None:
-    """The libnotify scope pin is exactly linux."""
-    lines = _POSIX_ENV.read_text(encoding="utf-8").splitlines()
-    assert "NUCLEUS_LIBNOTIFY_SCOPE=linux" in lines, (
-        "missing NUCLEUS_LIBNOTIFY_SCOPE=linux in POSIX provision file"
+        pytest.fail(f"nix evaluates bootstrap attrs for {system}: {value}")
+    actual = value
+    missing = sorted(set(expected) - set(actual))
+    extra = sorted(set(actual) - set(expected))
+    assert not missing and not extra, (
+        f"{system}: missing={' '.join(missing)} extra={' '.join(extra)}"
     )
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="Nix is unavailable on Windows")
-def test_bootstrap_deps_mounts_libnotify_only_on_linux() -> None:
-    """Linux bootstrap-deps includes libnotify while macOS omits it."""
-    linux_ok, linux_tools = _nix_tools("bootstrap-deps", "x86_64-linux")
-    mac_ok, mac_tools = _nix_tools("bootstrap-deps", "aarch64-darwin")
-    linux_lines = linux_tools.splitlines() if linux_ok else []
-    mac_lines = mac_tools.splitlines() if mac_ok else []
-    assert (
-        linux_ok
-        and mac_ok
-        and "libnotify" in linux_lines
-        and "libnotify" not in mac_lines
-    ), (
-        "bootstrap-deps mounts libnotify only on Linux: "
-        f"linux=[{' '.join(linux_lines)}] mac=[{' '.join(mac_lines)}]"
-    )
+@pytest.mark.parametrize("system", ("x86_64-linux", "aarch64-darwin"))
+def test_flake_has_no_aggregate_bootstrap_packages(system: str) -> None:
+    """The old aggregate bootstrap package attrs are absent."""
+    ok, value = _bootstrap_package_attrs(system)
+    if not ok:
+        pytest.fail(f"nix evaluates bootstrap attrs for {system}: {value}")
+    forbidden = {"bootstrap-deps", "bootstrap-check-deps"}
+    present = sorted(forbidden & set(value))
+    assert not present, f"{system}: {present}"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Nix is unavailable on Windows")
+@pytest.mark.parametrize("system", ("x86_64-linux", "aarch64-darwin"))
+def test_flake_bootstrap_packages_exclude_uv_and_libnotify(system: str) -> None:
+    """Entry-owned uv and dropped libnotify are absent from bootstrap packages."""
+    ok, value = _bootstrap_package_attrs(system)
+    if not ok:
+        pytest.fail(f"nix evaluates bootstrap attrs for {system}: {value}")
+    forbidden = {"bootstrap-uv", "bootstrap-libnotify"}
+    present = sorted(forbidden & set(value))
+    assert not present, f"{system}: {present}"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Nix is unavailable on Windows")
+@pytest.mark.parametrize("system", ("x86_64-linux", "aarch64-darwin"))
+def test_flake_treefmt_is_posix_scoped_and_kept_separately(system: str) -> None:
+    """treefmt stays as a separate output and bootstrap-treefmt exists on POSIX."""
+    ok, names = _nix_eval_json(f"packages.{system}", apply="builtins.attrNames")
+    if not ok:
+        pytest.fail(f"nix evaluates package attrs for {system}: {names}")
+    assert isinstance(names, list)
+    assert "treefmt" in names, f"{system}: missing treefmt output"
+    assert "bootstrap-treefmt" in names, f"{system}: missing bootstrap-treefmt"
+
+
+def test_windows_bootstrap_packages_exclude_treefmt_by_mapping() -> None:
+    """Treefmt is POSIX-scoped and absent from Windows bootstrap packages."""
+    assert "treefmt" not in _expected_bootstrap_package_tools("windows")
+    assert "treefmt" in _expected_bootstrap_package_tools("linux")
+    assert "treefmt" in _expected_bootstrap_package_tools("darwin")
+
+
+def _version_tuple(text: str) -> tuple[int, ...]:
+    """Return a comparable version tuple from ``text``."""
+    return tuple(int(part) for part in re.findall(r"\d+", text))
+
+
+def _version_at_least(actual: str, minimum: str) -> bool:
+    """Return whether ``actual`` satisfies the ``minimum`` version."""
+    actual_parts = _version_tuple(actual)
+    minimum_parts = _version_tuple(minimum)
+    length = max(len(actual_parts), len(minimum_parts))
+    return actual_parts + (0,) * (length - len(actual_parts)) >= minimum_parts + (
+        0,
+    ) * (length - len(minimum_parts))
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Nix is unavailable on Windows")
+@pytest.mark.parametrize("system", ("x86_64-linux", "aarch64-darwin"))
+def test_flake_7zip_package_maps_to_nixpkgs_7zip(system: str) -> None:
+    """The shared 7zip bootstrap package resolves to the Nixpkgs 7-Zip package."""
+    ok, value = _nix_eval_json(f"packages.{system}.bootstrap-7zip.pname")
+    if not ok:
+        pytest.fail(f"nix evaluates bootstrap-7zip pname for {system}: {value}")
+    assert value == "7zz"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Nix is unavailable on Windows")
+@pytest.mark.parametrize("system", ("x86_64-linux", "aarch64-darwin"))
+def test_flake_bootstrap_powershell_satisfies_minimum(system: str) -> None:
+    """The POSIX PowerShell package satisfies the 7.6.9.0 check minimum."""
+    ok, value = _nix_eval_json(f"packages.{system}.bootstrap-pwsh.version")
+    if not ok:
+        pytest.fail(f"nix evaluates bootstrap-pwsh version for {system}: {value}")
+    assert isinstance(value, str)
+    assert _version_at_least(value, "7.6.9.0"), value
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Nix is unavailable on Windows")
+@pytest.mark.parametrize("system", ("x86_64-linux", "aarch64-darwin"))
+@pytest.mark.parametrize("tool", ("bun", "packer", "treefmt", "pwsh"))
+def test_flake_check_only_bootstrap_tools_resolve(system: str, tool: str) -> None:
+    """Check-only bootstrap tools resolve to derivations for POSIX systems."""
+    ok, value = _nix_eval_json(f"packages.{system}.bootstrap-{tool}.name")
+    if not ok:
+        pytest.fail(f"nix evaluates bootstrap-{tool} name for {system}: {value}")
+    assert isinstance(value, str) and value
 
 
 @pytest.mark.parametrize(
@@ -391,7 +572,7 @@ def test_installers_carry_no_section_marker(installer: Path) -> None:
 def test_bootstrap_sh_hands_its_argument_vector_to_nucleus_bootstrap() -> None:
     """The POSIX wrapper runs locked uv and forwards every argument."""
     text = _POSIX_INSTALLER.read_text(encoding="utf-8")
-    assert "uv run --locked --project" in text
+    assert 'run --locked --project "$SCRIPT_DIR/.."' in text
     assert 'nucleus bootstrap "$@"' in text
     assert "from nucleus_bootstrap import main" not in text
 
@@ -443,11 +624,14 @@ def test_no_key_carries_a_host_token() -> None:
 @pytest.mark.parametrize("tool", _derived_tools())
 def test_core_nix_declares_derived_tool(tool: str) -> None:
     """Each derived tool has a managedPackages entry in core/default.nix."""
-    core_tool = "yq-go" if tool == "yq" else tool
+    core_name = {
+        "pwsh": "powershell",
+        "yq": "yq-go",
+    }.get(tool, tool)
     text = _CORE.read_text(encoding="utf-8")
-    pattern = rf'^    ("{re.escape(core_tool)}"|{re.escape(core_tool)}) = \{{'
+    pattern = rf'^    ("{re.escape(core_name)}"|{re.escape(core_name)}) = \{{'
     assert re.search(pattern, text, re.MULTILINE), (
-        f"no managedPackages entry for {core_tool}"
+        f"no managedPackages entry for {core_name}"
     )
 
 

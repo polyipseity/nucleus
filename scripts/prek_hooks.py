@@ -79,8 +79,8 @@ def run_check(files: list[str], repo_root: Path, scoped: bool = False) -> int:
 
     The hook calls ``nucleus_check`` from the checkout's ``src`` through the
     shared checkout driver. The runtime tools the steps start
-    (treefmt, pwsh, packer, nix) come from PATH via bootstrap-deps, core/default.nix
-    sharedPackages, and the dev shell.
+    (treefmt, pwsh, packer, nix) come from PATH via the bootstrap per-tool
+    packages, core/default.nix sharedPackages, and the dev shell.
 
     Args:
         files: List of file paths (relative or absolute) to check.  May be

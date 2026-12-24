@@ -34,6 +34,13 @@
     # carries 1.5.2.
     pi-coding-agent = nixpkgsNext.legacyPackages.${prev.stdenv.hostPlatform.system}.pi-coding-agent;
 
+    # TEMPORARY: pull PowerShell from nixpkgs-next while the pinned nixpkgs is
+    # below the bootstrap check minimum.
+    # REMOVE WHEN: the pinned nixpkgs provides powershell >= 7.6.9.
+    # WHY: the bootstrap check pin is 7.6.9.0 (matching winget.Microsoft.PowerShell
+    # in src/lockfiles/lockfile.json) and the pinned nixpkgs provides 7.6.6.
+    powershell = nixpkgsNext.legacyPackages.${prev.stdenv.hostPlatform.system}.powershell;
+
     # TEMPORARY: skip openapv check phase on loaded CI runners.
     # REMOVE WHEN: openapv's check phase passes reliably under the CI system
     # config build closure (no decode_qp_C timeout on 4-vCPU ubuntu runners).
