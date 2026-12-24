@@ -138,19 +138,22 @@ function Get-UvVersion {
   $prev = $ErrorActionPreference
   $ErrorActionPreference = "Continue"
   $output = ""
+  $exitCode = 0
   # check-suppress:suppression_doc: probing uv version; a broken uv is reported before install
   try {
     $output = (& $UvPath --version 2>&1 | Out-String).Trim()
+    $exitCode = $LASTEXITCODE
   } catch {
     $output = $_.ToString()
+    $exitCode = 1
   }
   $ErrorActionPreference = $prev
   if (-not $output) {
-    return @{ Version = ""; Output = "uv --version produced no output" }
+    $output = "uv --version produced no output"
   }
   $firstLine = ($output -split "`n")[0].Trim()
   $parts = $firstLine -split '\s+'
-  if ($parts.Length -ge 2 -and $parts[0] -eq "uv") {
+  if ($exitCode -eq 0 -and $parts.Length -ge 2 -and $parts[0] -eq "uv") {
     return @{ Version = $parts[1].Trim(); Output = $firstLine }
   }
   return @{ Version = ""; Output = $firstLine }
