@@ -544,14 +544,23 @@ def test_flake_bootstrap_powershell_satisfies_minimum(system: str) -> None:
 
 @pytest.mark.skipif(sys.platform == "win32", reason="Nix is unavailable on Windows")
 @pytest.mark.parametrize("system", ("x86_64-linux", "aarch64-darwin"))
-def test_flake_bootstrap_gnupg_satisfies_minimum(system: str) -> None:
-    """The POSIX GnuPG package satisfies the NUCLEUS_GNUPG_VERSION bootstrap pin."""
-    ok, value = _nix_eval_json(f"packages.{system}.bootstrap-gnupg.version")
-    if not ok:
-        pytest.fail(f"nix evaluates bootstrap-gnupg version for {system}: {value}")
-    assert isinstance(value, str)
+def test_flake_bootstrap_gnupg_fetches_the_pinned_source(system: str) -> None:
+    """The POSIX GnuPG source URL names the env pin and carries a hash."""
     minimum = _values(_POSIX_ENV)["NUCLEUS_GNUPG_VERSION"]
-    assert _version_at_least(value, minimum), value
+    ok, urls = _nix_eval_json(f"packages.{system}.bootstrap-gnupg.src.urls")
+    if not ok:
+        pytest.fail(f"nix evaluates bootstrap-gnupg src.urls for {system}: {urls}")
+    assert isinstance(urls, list)
+    expected = f"gnupg-{minimum}.tar.bz2"
+    assert any(isinstance(url, str) and expected in url for url in urls), (
+        f"no source URL names {expected}: {urls}"
+    )
+    ok, digest = _nix_eval_json(f"packages.{system}.bootstrap-gnupg.src.outputHash")
+    if not ok:
+        pytest.fail(
+            f"nix evaluates bootstrap-gnupg src.outputHash for {system}: {digest}"
+        )
+    assert isinstance(digest, str) and digest
 
 
 def _bootstrap_version_pins() -> dict[str, str]:
@@ -692,14 +701,22 @@ def test_core_nix_declares_derived_tool(tool: str) -> None:
     )
 
 
-def test_devshell_packages_come_from_pinned_nixpkgs_inputs() -> None:
-    """The devShell packages resolve from the pinned nixpkgs input, not a second source."""
+def test_devshell_packages_come_from_pinned_nixpkgs_through_shared_overrides() -> None:
+    """The devShell packages import pinned nixpkgs plus the shared override overlay.
+
+    nixpkgs-next is named only in src/nucleus_packages/nixpkgs-overrides.nix, which
+    mkDevPkgs applies through its overlay, so the devShell block names no
+    nixpkgs-next input of its own.
+    """
     text = _FLAKE.read_text(encoding="utf-8")
     start = text.index("mkDevPkgs =")
     block = text[start : text.index("pkgsDevMac", start)]
     assert "import nixpkgs {" in block, "mkDevPkgs does not import the pinned nixpkgs"
+    assert "nixpkgsOverrides.overlay" in block, (
+        "mkDevPkgs does not apply the shared nixpkgsOverrides.overlay"
+    )
     assert "nixpkgs-next" not in block, (
-        "mkDevPkgs reads nixpkgs-next instead of nixpkgs"
+        "mkDevPkgs reads nixpkgs-next directly instead of the shared overlay"
     )
     assert "pkgsDevMac = mkDevPkgs systems.mac;" in text
     assert "pkgsDevLinux = mkDevPkgs systems.linux;" in text

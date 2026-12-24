@@ -516,6 +516,19 @@ def test_github_path_gets_the_tool_directories(
     assert all("scripts" not in line.casefold() for line in lines)
 
 
+def test_github_path_requires_localappdata(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A requested GitHub path export fails without LOCALAPPDATA and writes nothing."""
+    target = tmp_path / "github_path"
+    monkeypatch.setenv("GITHUB_PATH", str(target))
+    monkeypatch.delenv("LOCALAPPDATA", raising=False)
+    with pytest.raises(BootstrapError) as raised:
+        windows._export_github_path()
+    assert "LOCALAPPDATA" in str(raised.value)
+    assert not target.exists()
+
+
 """The directory ``_refresh_path`` prepends once the registry values are merged."""
 _LOCAL_BIN = str(Path.home() / ".local" / "bin")
 
