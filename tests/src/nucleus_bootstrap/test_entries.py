@@ -778,12 +778,16 @@ def test_bootstrap_ps1_help_runs_before_prerequisites(
     (
         ("apply", "status", "--help"),
         ("apply", "health-check", "-h"),
+        ("-HELP",),
+        ("--HELP",),
+        ("APPLY", "--help"),
+        ("apply", "--HELP"),
     ),
 )
 def test_bootstrap_ps1_does_not_treat_posix_subcommand_help_as_help(
     args: tuple[str, ...], tmp_path: Path
 ) -> None:
-    """PowerShell handles only the canonical apply help forms."""
+    """PowerShell handles only canonical case-sensitive apply help forms."""
     pwsh = require_tool("pwsh")
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()

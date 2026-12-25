@@ -13,7 +13,7 @@ function Get-BootstrapHelpTarget {
   $index = 0
   while ($index -lt $Arguments.Length) {
     $token = $Arguments[$index]
-    switch ($token) {
+    switch -CaseSensitive ($token) {
       '-h' { $helpSeen = $true }
       '--help' { $helpSeen = $true }
       '-Help' { $helpSeen = $true }
@@ -27,7 +27,7 @@ function Get-BootstrapHelpTarget {
         if ($index + 1 -lt $Arguments.Length) {
           $rest = @($Arguments[($index + 1)..($Arguments.Length - 1)])
         }
-        if ($rest.Length -eq 1 -and ($rest[0] -eq '--help' -or $rest[0] -eq '-h')) {
+        if ($rest.Length -eq 1 -and ($rest[0] -ceq '--help' -or $rest[0] -ceq '-h')) {
           # Only the canonical apply help forms count; nucleus_windows.entry rejects positional tokens.
           return 'apply'
         }
