@@ -33,9 +33,10 @@ def test_store_audit_streams_gc_and_restart_operations(
             return _completed(0)
         return _completed(1)
 
+    monkeypatch.setattr(store.env, "is_root", lambda: False)
     monkeypatch.setattr(store.stream, "run", fake)
     store._gc_roots()
-    store._builder_ready(tmp_path)
+    store._builder_ready(tmp_path, ("sudo", "-n"))
     gc_argv, gc_options = calls[0]
     assert gc_argv == ("nix-store", "--gc", "--print-roots")
     assert gc_options["display"] is stream.Display.LIVE
@@ -45,26 +46,54 @@ def test_store_audit_streams_gc_and_restart_operations(
         assert options["display"] is stream.Display.LIVE
         assert options["label"] == "store"
         assert options["check"] is False
-    assert any("kickstart" in argv for argv, _ in calls)
+    kickstarts = [argv for argv, _ in calls if "kickstart" in argv]
+    assert kickstarts == [
+        (
+            "sudo",
+            "-n",
+            "launchctl",
+            "kickstart",
+            "-k",
+            f"system/{store._BUILDER_LABEL}",
+        )
+    ]
 
 
-def test_store_token_check_is_hidden_background(
+def test_store_privileged_calls_receive_the_session_prefix(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The apply ticket probe stays hidden as background maintenance."""
-    monkeypatch.setattr(store.platform, "system", lambda: "Darwin")
+    """The privileged helper uses the prefix it is given unless already root."""
     monkeypatch.setattr(store.env, "is_root", lambda: False)
-    calls: list[dict[str, object]] = []
+    assert store._privileged(("echo", "x"), ("priv", "-n")) == (
+        "priv",
+        "-n",
+        "echo",
+        "x",
+    )
+    monkeypatch.setattr(store.env, "is_root", lambda: True)
+    assert store._privileged(("echo", "x"), ("priv", "-n")) == ("echo", "x")
+
+
+def test_generations_listing_uses_the_session_prefix(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The privileged generation listing builds its command from the given prefix."""
+    monkeypatch.setattr(store.shutil, "which", lambda name: "/bin/darwin-rebuild")
+    monkeypatch.setattr(store.env, "is_root", lambda: False)
+    seen: list[tuple[str, ...]] = []
 
     def fake(argv: tuple[str, ...], **options: object) -> process.Completed:
-        """Record the token options and answer that the ticket is valid."""
-        del argv
-        calls.append(options)
-        return _completed(0)
+        """Record the privileged argv and answer one generation line."""
+        del options
+        seen.append(tuple(argv))
+        return _completed(0, "1\t2026-01-01 00:00:00\n")
 
     monkeypatch.setattr(store.stream, "run", fake)
-    assert store._acquire_privileges() is None
-    assert calls[0]["display"] is stream.Display.HIDDEN
-    assert calls[0]["reason"] is stream.HiddenReason.BACKGROUND
-    assert calls[0]["label"] == "store"
-    assert calls[0]["check"] is False
+    captured = store._capture_generations(("sudo", "-n"))
+    assert captured is not None
+    assert seen == [("sudo", "-n", "darwin-rebuild", "--list-generations")]
+
+
+def test_audit_has_no_separate_ticket_session() -> None:
+    """Store audit no longer owns an independent keepalive or ticket probe."""
+    assert not hasattr(store, "_acquire_privileges")

@@ -144,7 +144,7 @@ def test_install_host_keys_generates_then_registers(
         lambda root: registered.append(root),
     )
     preflight.install_host_keys(tmp_path)
-    assert seen == [("sudo", "env", "PATH=/usr/bin:/bin", "ssh-keygen", "-A")]
+    assert seen == [("sudo", "-n", "env", "PATH=/usr/bin:/bin", "ssh-keygen", "-A")]
     assert registered == [tmp_path]
     assert "SSH host keys generated successfully." in capsys.readouterr().out
 
@@ -313,7 +313,14 @@ def test_preflight_host_key_generation_streams_and_fails_loudly(
         preflight.install_host_keys(tmp_path)
     assert raised.value.code == 1
     argv, options = seen[0]
-    assert argv == ("sudo", "env", "PATH=/usr/bin:/bin", "ssh-keygen", "-A")
+    assert argv == (
+        "sudo",
+        "-n",
+        "env",
+        "PATH=/usr/bin:/bin",
+        "ssh-keygen",
+        "-A",
+    )
     assert options["display"] is stream.Display.LIVE
     assert options["label"] == "ssh"
     assert options["check"] is False

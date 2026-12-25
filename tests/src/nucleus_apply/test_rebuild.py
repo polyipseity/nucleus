@@ -314,6 +314,7 @@ def test_repo_root_is_recorded_at_the_system_root(
     rebuild.install_repo_root(tmp_path, host)
     assert calls[0] == (
         "sudo",
+        "-n",
         "-H",
         "install",
         "-d",
@@ -321,7 +322,7 @@ def test_repo_root_is_recorded_at_the_system_root(
         "0755",
         str(system_root),
     )
-    assert calls[1] == ("sudo", "-H", "tee", str(system_root / "repo-root"))
+    assert calls[1] == ("sudo", "-n", "-H", "tee", str(system_root / "repo-root"))
 
 
 def test_install_repo_root_announces_tee_and_input_bytes(
@@ -342,6 +343,7 @@ def test_install_repo_root_announces_tee_and_input_bytes(
     tee_argv, tee_options = calls[1]
     assert install_argv == (
         "sudo",
+        "-n",
         "-H",
         "install",
         "-d",
@@ -354,6 +356,7 @@ def test_install_repo_root_announces_tee_and_input_bytes(
     assert install_options["check"] is False
     assert tee_argv == (
         "sudo",
+        "-n",
         "-H",
         "tee",
         str(system_root / "repo-root"),

@@ -145,7 +145,7 @@ def _launchd_loaded(entry: Mapping[str, jsonio.JSON], target: str, scope: str) -
     """Return whether launchd knows ``target``, telling absence from a failed probe."""
     if shutil.which("launchctl") is None:
         console.die(f"launchctl is unavailable; cannot probe {target}", label=_LABEL)
-    prefix: tuple[str, ...] = ("sudo",) if scope == "system" else ()
+    prefix: tuple[str, ...] = ("sudo", "-n") if scope == "system" else ()
     domain = entry.get("launchdDomain")
     resolved = _resolve_target(
         scope,

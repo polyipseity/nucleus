@@ -82,7 +82,14 @@ def install_host_keys(root: Path) -> None:
     if not _HOST_KEY.is_file():
         console.say(f"{_HOST_KEY} not found; generating SSH host keys...", label="SSH")
         completed = stream.run(
-            ("sudo", "env", f"PATH={os.environ['PATH']}", "ssh-keygen", "-A"),
+            (
+                "sudo",
+                "-n",
+                "env",
+                f"PATH={os.environ['PATH']}",
+                "ssh-keygen",
+                "-A",
+            ),
             display=stream.Display.LIVE,
             label="ssh",
             check=False,

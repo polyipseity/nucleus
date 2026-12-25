@@ -172,7 +172,7 @@ def install_repo_root(root: Path, host: str) -> None:
         return
     _require(
         stream.run(
-            ("sudo", "-H", "install", "-d", "-m", "0755", str(directory)),
+            ("sudo", "-n", "-H", "install", "-d", "-m", "0755", str(directory)),
             display=stream.Display.LIVE,
             label="apply",
             check=False,
@@ -180,7 +180,7 @@ def install_repo_root(root: Path, host: str) -> None:
     )
     _require(
         stream.run(
-            ("sudo", "-H", "tee", str(directory / "repo-root")),
+            ("sudo", "-n", "-H", "tee", str(directory / "repo-root")),
             display=stream.Display.LIVE,
             label="apply",
             input=f"{root}\n",

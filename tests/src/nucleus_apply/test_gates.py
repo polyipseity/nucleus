@@ -221,6 +221,23 @@ def test_launchd_reports_an_unexpected_probe_failure(
     assert "launchctl exit 7" in capsys.readouterr().err
 
 
+def test_launchd_system_probe_uses_noninteractive_sudo(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A system-scope launchd probe carries the noninteractive sudo prefix."""
+    monkeypatch.setattr(gates.shutil, "which", lambda name: "/bin/launchctl")
+    monkeypatch.setattr(gates, "_session_uid", lambda: "501")
+    seen: list[tuple[str, ...]] = []
+    monkeypatch.setattr(
+        gates.stream,
+        "run",
+        lambda argv, **options: seen.append(tuple(argv)) or _completed(0),
+    )
+    entry = {"type": "macos-launchctl", "service": "label"}
+    assert gates._launchd_loaded(entry, "label", "system") is True
+    assert seen == [("sudo", "-n", "launchctl", "print", "system/label")]
+
+
 def test_repair_starts_only_the_unloaded_targets(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

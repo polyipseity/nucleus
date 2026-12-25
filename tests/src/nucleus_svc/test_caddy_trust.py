@@ -84,10 +84,16 @@ def test_the_sudo_path_elevates_with_the_live_path(
 
     monkeypatch.setattr(caddy_trust.stream, "run", run)
 
-    assert caddy_trust.trust("sudo", "127.0.0.1:2019", label="caddy-trust")
+    assert caddy_trust.trust(
+        "sudo",
+        "127.0.0.1:2019",
+        label="caddy-trust",
+        sudo_prefix=("sudo", "-n"),
+    )
     assert seen == [
         (
             "sudo",
+            "-n",
             "env",
             f"PATH={os.environ['PATH']}",
             "caddy",
@@ -127,19 +133,61 @@ def test_a_sudo_run_recovers_the_proxy_then_retries(
     monkeypatch.setattr(caddy_trust, "admin_address", lambda: "127.0.0.1:2019")
     attempts: list[str] = []
 
-    def trust(mode: str, _address: str, *, label: str) -> bool:
+    def trust(
+        mode: str,
+        _address: str,
+        *,
+        label: str,
+        sudo_prefix: object = (),
+    ) -> bool:
         """Fail the first time, succeed once the proxy is back."""
         assert label == "caddy-trust"
+        assert sudo_prefix == ("sudo", "-n")
         attempts.append(mode)
         return len(attempts) > 1
 
+    prefixes: list[tuple[str, ...]] = []
+
+    def recover(prefix: tuple[str, ...]) -> bool:
+        """Record the prefix handed to the launchd recovery path."""
+        prefixes.append(prefix)
+        return True
+
     monkeypatch.setattr(caddy_trust, "trust", trust)
-    monkeypatch.setattr(caddy_trust, "_recover", lambda: True)
+    monkeypatch.setattr(caddy_trust, "_recover", recover)
     monkeypatch.setattr(caddy_trust, "SETTLE_SECONDS", 0)
 
-    assert caddy_trust.run(("sudo",)) == 0
+    assert caddy_trust.run(("sudo",), sudo_prefix=("sudo", "-n")) == 0
     assert attempts == ["sudo", "sudo"]
+    assert prefixes == [("sudo", "-n")]
     assert "after service recovery" in capsys.readouterr().out
+
+
+def test_the_recovery_passes_the_session_prefix_to_supervisor_calls(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Bootout and bootstrap both receive the active noninteractive prefix."""
+    seen: list[tuple[str, tuple[str, ...]]] = []
+    monkeypatch.setattr(
+        caddy_trust.supervisor,
+        "bootout_wait",
+        lambda target, prefix: seen.append((f"bootout:{target}", prefix)) or True,
+    )
+    monkeypatch.setattr(
+        caddy_trust.supervisor,
+        "bootstrap_plist",
+        lambda scope, plist, target, prefix: (
+            seen.append((f"bootstrap:{scope}:{plist}:{target}", prefix)) or (True, "")
+        ),
+    )
+    assert caddy_trust._recover(("sudo", "-n")) is True
+    assert seen == [
+        (f"bootout:{caddy_trust.PROXY_TARGET}", ("sudo", "-n")),
+        (
+            f"bootstrap:system:{caddy_trust.PROXY_PLIST}:{caddy_trust.PROXY_TARGET}",
+            ("sudo", "-n"),
+        ),
+    ]
 
 
 def test_a_missing_caddy_is_a_notice_not_a_failure(
