@@ -2,16 +2,46 @@
 
 from collections.abc import Mapping
 from pathlib import Path
+from typing import cast
 
 import pytest
 
 from nucleus import Invocation
 from nucleus.core.jsonio import JSON
+from nucleus.dsc import apply as dsc_apply
+from nucleus.dsc import document as dsc_document
 from nucleus_windows import apply as apply_module
 from nucleus_windows import user_registry
 
 """Public API of this module."""
 __all__: tuple[str, ...] = ()
+
+"""The checkout root, three levels above this test module."""
+_ROOT = Path(__file__).resolve().parents[3]
+
+"""The DSC files that register Windows scheduled tasks, both using the root token."""
+_SCHEDULER_DOCUMENTS = (
+    "system/scheduler.dsc.yml",
+    "system/scheduler-user.dsc.yml",
+)
+
+"""A minimal DSC document whose task action carries the root token in a literal."""
+_ROOT_TOKEN_DOCUMENT = """\
+$schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
+resources:
+  - name: testTask
+    type: Microsoft.Windows/WindowsPowerShell
+    properties:
+      resources:
+        - name: testTaskResource
+          type: Microsoft.Windows.Settings/TaskScheduler
+          properties:
+            TaskPath: \\nucleus\\
+            TaskName: test
+            Action: |
+              $RepoRoot = '__NUCLEUS_REPO_ROOT__'
+            Trigger: Daily
+"""
 
 
 def test_no_arguments_select_every_default():
@@ -238,3 +268,65 @@ def test_wallpapers_decrypts_through_the_shared_plaintext_helper(
     deployed = apply_module._wallpapers(_paths_at(repo), (record,))
     assert deployed == str(tmp_path / "Pictures" / "wallpapers" / "a.png")
     assert seen == [overlay / "encrypted" / "a.png.sops"]
+
+
+def _scheduler_actions(loaded: dsc_document.DscDocument) -> tuple[str, ...]:
+    """Return every TaskScheduler ``Action`` carried by a loaded document."""
+    actions: list[str] = []
+    for resource in loaded.resources:
+        nested = resource.properties.get("resources")
+        if not isinstance(nested, list):
+            continue
+        for raw in cast("list[JSON]", nested):
+            item = cast("Mapping[str, JSON]", raw)
+            properties = item.get("properties")
+            if not isinstance(properties, Mapping):
+                continue
+            action = cast("Mapping[str, JSON]", properties).get("Action")
+            if isinstance(action, str):
+                actions.append(action)
+    return tuple(actions)
+
+
+def test_every_scheduled_task_embeds_the_checkout_root(tmp_path: Path) -> None:
+    """The applied scheduler documents carry the concrete root, not the env var."""
+    host = _ROOT / "src" / "nucleus_windows" / "host"
+    repo_root = r"C:\Users\test\repo"
+    for name in _SCHEDULER_DOCUMENTS:
+        source = host / name
+        resolved = dsc_apply.apply_configuration(
+            source, repo_root=repo_root, temp_dir=tmp_path, run=False
+        )
+        assert resolved != source, name
+        text = resolved.read_text()
+        assert dsc_apply.REPO_ROOT_TOKEN not in text, name
+        actions = _scheduler_actions(dsc_document.load(resolved))
+        assert actions, name
+        for action in actions:
+            assert "$env:NUCLEUS_REPO_ROOT" not in action, name
+            assert "NUCLEUS_REPO_ROOT not set" not in action, name
+            if "python-handover.ps1" in action:
+                assert f"$RepoRoot = '{repo_root}'" in action, name
+
+
+def test_the_root_token_becomes_one_escaped_powershell_literal(
+    tmp_path: Path,
+) -> None:
+    """A checkout path containing an apostrophe stays a valid single-quoted string."""
+    config = tmp_path / "task.dsc.yml"
+    config.write_text(_ROOT_TOKEN_DOCUMENT)
+    resolved = dsc_apply.apply_configuration(
+        config,
+        repo_root=r"C:\Users\O'Brien\repo",
+        temp_dir=tmp_path,
+        run=False,
+    )
+    assert "$RepoRoot = 'C:\\Users\\O''Brien\\repo'" in resolved.read_text()
+
+
+def test_a_root_token_without_a_root_is_an_error(tmp_path: Path) -> None:
+    """The token is never silently substituted with an empty string."""
+    config = tmp_path / "task.dsc.yml"
+    config.write_text(_ROOT_TOKEN_DOCUMENT)
+    with pytest.raises(dsc_apply.ApplyError, match="no repository root"):
+        dsc_apply.apply_configuration(config, temp_dir=tmp_path, run=False)
