@@ -95,6 +95,32 @@ def test_launchd_reads_the_leading_exit_integer(launchd: Recording) -> None:
     assert backend.last_exit("local.redis") == 78
 
 
+def test_system_launchd_reads_carry_the_session_prefix(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Live, generation, and last-exit probes all carry the system sudo prefix."""
+    answers: dict[tuple[str, ...], str] = {
+        ("sudo", "-n", "launchctl", "print", "system/local.redis"): _RUNNING,
+    }
+    recorder = Recording(answers)
+    monkeypatch.setattr(stream, "run", recorder)
+    monkeypatch.setattr(supervisors, "_launchd_plist", lambda _scope, _label: _Plist())
+    monkeypatch.setattr(supervisors.supervisor, "session_uid", lambda: 501)
+    backend = supervisors.adapter(
+        {"type": "macos-launchctl", "service": "local.redis", "scope": "system"},
+        sudo_prefix=("sudo", "-n"),
+    )
+
+    assert backend.live("local.redis") is True
+    assert backend.generation("local.redis") == 4
+    assert backend.last_exit("local.redis") == 78
+    assert recorder.calls == [
+        ("sudo", "-n", "launchctl", "print", "system/local.redis"),
+        ("sudo", "-n", "launchctl", "print", "system/local.redis"),
+        ("sudo", "-n", "launchctl", "print", "system/local.redis"),
+    ]
+
+
 def test_launchd_reads_a_never_exited_job_as_zero(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

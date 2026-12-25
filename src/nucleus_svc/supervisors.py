@@ -214,7 +214,7 @@ def _systemd_enabled(flag: Sequence[str], unit: str) -> bool:
 def _launchctl_print(bound: _Target) -> str:
     """Return ``launchctl print`` output for the bound job."""
     return stream.run(
-        ("launchctl", "print", bound.target),
+        (*bound.prefix, "launchctl", "print", bound.target),
         display=stream.Display.LIVE,
         label="svc",
         out=sys.stderr,
