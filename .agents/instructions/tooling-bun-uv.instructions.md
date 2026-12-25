@@ -19,6 +19,7 @@ applyTo: "pyproject.toml, prek.toml, opencode.jsonc, .commitlintrc.mjs, .github/
     - `uv run --locked ty check`
     - `uv build`
 - Prefer `uv run --locked ...` for Python lint/format/test commands.
+- The workflow's `uv run --locked pytest` is the early pre-provision subset, not the repository test; `nucleus test` is the repository test and its `pytest` step runs the full suite.
 - Python reaches the host through Nix, never through a second entry point: `mkNucleusPackage` (`src/flake.nix`) defines the single `nucleus` package through `writeNucleusShellApplication`, which writes one `$out/bin/nucleus` from a one-line `exec python -c` body dispatching through `nucleus.store`, an `$out/src` symlink to `src/nucleus/config/script-tree.nix` carrying only the packages `pythonModules` names, and the `runtimeInputs` binaries. `src/nucleus/config/python-env.nix` is the one interpreter environment that package uses.
 - Keep commit-message conventions compatible with `.commitlintrc.mjs` (`@commitlint/config-conventional`).
 - When changing dependency config, ensure `uv.lock` stays in sync and `dependabot.yml` remains accurate.

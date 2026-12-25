@@ -18,4 +18,4 @@ applyTo: "tests/**/*.py, .agents/skills/**/tests_*/*.py"
     - `tests/` root only for shared helpers, `tests/fixtures/` and allowlisted cross-repo meta-tests (`tests/test_test_layout.py` enforces the mirrors and root allowlist)
     - `.agents/skills/**/tests_*`
 
-Run test validation with `uv run --locked pytest`.
+The repository test is `nucleus test`, whose `pytest` step runs the full suite. Use `nucleus test --only-steps=pytest` to run that step alone, and `uv run --locked pytest <path>` for focused iteration.

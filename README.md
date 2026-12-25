@@ -29,7 +29,7 @@ Put global flags before the command. Every token after the command belongs to it
 
 `nucleus apply` deploys the current host configuration. In a checkout, run `uv run --locked scripts/apply.py`: it dispatches the host-correct apply through locked `uv`. The installed command is the same flow on every host.
 
-`nucleus check` runs repository checks and collects every failure unless you pass `--fail-fast`. The `nucleus test` command runs repository tests and stops at the first failure unless you pass `--no-fail-fast`. `nucleus svc` manages services, which are persistent daemons by default. The service firing policy lives in `.agents/skills/nucleus-service/references/service-firing-policy.md`.
+`nucleus check` runs repository checks and collects every failure unless you pass `--fail-fast`. `nucleus test` is the repository test command (`repo test`). It runs every step, including `pytest`, and stops at the first failure unless you pass `--no-fail-fast`. `nucleus svc` manages services, which are persistent daemons by default. The service firing policy lives in `.agents/skills/nucleus-service/references/service-firing-policy.md`.
 
 `nucleus bootstrap` converges the pinned dependencies only and never depends on apply. `nucleus bootstrap apply` converges them, then hands off to `scripts/apply.py`, and every token after `apply` belongs to it. The checkout entry points `scripts/bootstrap.sh` and `scripts/bootstrap.ps1` ensure the pinned `uv` and hand over to `src/nucleus_bootstrap/` as soon as it is ready. Tool pins live in `src/bootstrap/bootstrap.posix.env`, `bootstrap.windows.env`, and `bootstrap.check.env`, which `scripts/` symlinks.
 
@@ -143,7 +143,7 @@ Accepted exceptions are not nucleus roots and stay unchanged:
 
 ## Working locally
 
-Run tools and tests from the repository root using locked `uv`. On a new machine, first run `scripts/bootstrap.sh` on POSIX or `scripts/bootstrap.ps1` on Windows. Never create or resync `.venv`; use `uv run --locked`.
+Run tools and tests from the repository root using locked `uv`. On a new machine, first run `scripts/bootstrap.sh` on POSIX or `scripts/bootstrap.ps1` on Windows. Never create or resync `.venv`; use `uv run --locked`. In the block below, `nucleus test` is the repository test; `pytest` is its `pytest` step, and direct `uv run --locked pytest` is only for focused iteration.
 
 ```bash
 env -u VIRTUAL_ENV uv run --locked ruff check .

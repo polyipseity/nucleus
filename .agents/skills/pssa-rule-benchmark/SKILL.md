@@ -88,7 +88,7 @@ The tool is Python (`main.py` plus the `pssa_rule_benchmark/` package). **PSScri
 - **Aggregation**: per rule across the rows recorded for it: `Runs` (the measured row count), `MeanMs`, `MinMs`, `MaxMs`, `StdDevMs` (population stddev), `MedianMs`, `MeanDiagCount`, plus `FailedRuns` and `Failures`. Raw per-run data is always a `RawData` array, and the results file is always a JSON array, with sorted keys and two-space indent.
 - **Resume**: with `--skip-existing`, rules that already have `--runs` rows are not re-run and their entries are carried into the written file unchanged; rules that are re-run replace their own entry, including when the re-run failed to measure.
 - **Incremental output**: raw rows saved to `<ResultsFile>.raw` every 10 tasks; deleted on success. Final aggregated JSON written to `ResultsFile`.
-- **Self-test**: the aggregation and merge self-test is a pytest suite, because the tool is Python and the repository runs its tests that way. `uv run --locked pytest .agents/skills/pssa-rule-benchmark/tests_benchmark` needs neither `git` nor PSScriptAnalyzer.
+- **Self-test**: the aggregation and merge self-test is part of the repository's `pytest` step inside `nucleus test`. Run it focused with `uv run --locked pytest .agents/skills/pssa-rule-benchmark/tests_benchmark`, which needs neither `git` nor PSScriptAnalyzer.
 
 ## File layout
 

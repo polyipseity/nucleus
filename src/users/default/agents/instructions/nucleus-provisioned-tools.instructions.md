@@ -25,7 +25,7 @@ The single `nucleus` executable runs every command as `nucleus <command>`. Insid
 | `nucleus logs` | Append, rotate, query, and label nucleus logs. |
 | `nucleus packages` | Converge managed developer-toolchain packages. |
 | `nucleus svc` | List and control nucleus services. |
-| `nucleus test` | Run the repository test suite. |
+| `nucleus test` | Run repository tests (`repo test`); includes the `pytest` step. |
 | `nucleus update` | Update flake inputs and managed lock state. |
 | `nucleus utils` | Run nucleus utility subcommands. |
 | `nucleus vm` | Provision and manage virtual machines. |

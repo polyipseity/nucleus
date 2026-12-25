@@ -18,7 +18,8 @@ applyTo: "src/**/*.py, tests/**/*.py, scripts/**/*.py, .agents/skills/**/*.py"
 - When validating or fixing Python quality, prefer:
     - `uv run --locked ruff check`
     - `uv run --locked ruff format`
-    - `uv run --locked pytest`
+    - `uv run --locked nucleus test --only-steps=pytest`
+- For focused iteration, run pytest directly on a path with `uv run --locked pytest <path>`.
 - When adding or renaming exported symbols, update `__all__` in the same change.
 
 See `tests/test_module_exports.py` and `tests/test_docstrings.py` for the canonical policy checks.

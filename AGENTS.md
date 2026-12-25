@@ -15,6 +15,7 @@ Inspect the tree before assuming files, tests, or commands. Keep this file short
 ## Build and validation
 
 - Discover commands in the repo. See `tooling-and-validation.instructions.md`.
+- `nucleus test` is the repository test command (`repo test`) and includes the `pytest` step; run `pytest` directly only for focused iteration (`testing.instructions.md`).
 - Instruction byte cap: a hard check limits `AGENTS.md` plus direct regular files under `.agents/instructions/` to 100,000 bytes; the 95 kB soft target is guidance with no check.
 - A missing tool hard-fails and never skips (`tooling-and-validation.instructions.md`).
 - Every JSON and YAML data file needs inline `$schema` pointing at its co-located schema. JSONC with an embedded one is exempt.

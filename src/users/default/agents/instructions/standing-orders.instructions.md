@@ -17,6 +17,7 @@ These override every default in the user-scope and project-scope instruction fil
 | `only research`, `answer only`, `verify only`, `read-only` | Same boundary, narrower deliverable: report only. |
 | `do not touch git`, `no git`, `do not commit`, `do not stage` | Zero git commands, reads included. |
 | `implement`, `fix all`, `do it`, `go ahead`, `continue` | Execute to completion and ask nothing. |
+| `repo test` | Run `nucleus test`, the repository test command, which includes the `pytest` step. |
 | `search online`, `verify online`, `look it up` | Web research is mandatory before any claim or plan step. |
 | `be aggressive`, `do it all`, `keep going` | Finish every reachable item; batch open questions into the final report. |
 
