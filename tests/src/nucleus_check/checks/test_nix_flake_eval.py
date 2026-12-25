@@ -225,12 +225,12 @@ def test_step_03_passes_every_phase_and_reports_its_timings(
 
 
 def _bodies(output: str) -> tuple[str, ...]:
-    """Return the message of every F2 line, without the runner's marker."""
+    """Return the message of every step-labelled line, without the label."""
     bodies = []
     for line in output.splitlines():
-        marker_end = line.find("] ")
-        if line.startswith("[step ") and marker_end != -1:
-            bodies.append(line[marker_end + 2 :])
+        marker_end = line.find("]: ")
+        if line.startswith("check[03 ") and marker_end != -1:
+            bodies.append(line[marker_end + 3 :])
     return tuple(bodies)
 
 
@@ -238,12 +238,12 @@ def _bodies(output: str) -> tuple[str, ...]:
     ("pass_line", "timing_prefix"),
     (
         (
-            "check: generated nucleus app manifest matches its derivation.",
-            "check: nix-flake-eval: nucleus-apps build+cmp: ",
+            "generated nucleus app manifest matches its derivation.",
+            "nix-flake-eval: nucleus-apps build+cmp: ",
         ),
         (
-            "check: generated winget allow-list matches its derivation.",
-            "check: nix-flake-eval: winget-packages build+cmp (aarch64-darwin): ",
+            "generated winget allow-list matches its derivation.",
+            "nix-flake-eval: winget-packages build+cmp (aarch64-darwin): ",
         ),
     ),
 )

@@ -28,8 +28,6 @@ __all__ = (
     "emit",
     "format_done",
     "format_message",
-    "format_section",
-    "format_step_marker",
     "format_usage",
     "palette",
     "write_json",
@@ -194,28 +192,6 @@ def format_message(
         parts.append(f"{marker}{': ' if level in _COLON_MARKERS else ' '}")
     parts.append(_highlight(enabled, message))
     return "".join(parts)
-
-
-def format_section(title: str, *, paint: Palette | None = None) -> str:
-    """Return one F3 header: a bold cyan ``=== <title> ===`` with no prefix.
-
-    Bold and cyan open the line as two escapes, and one reset closes it.
-    """
-    active = paint if paint is not None else palette()
-    return _paint_emphatic(active.stdout_enabled, Style.CYAN, f"=== {title} ===")
-
-
-def format_step_marker(
-    number: int, content: str, *, paint: Palette | None = None
-) -> str:
-    """Return one F2 line: a dim ``[step NN]`` marker then a space and ``content``.
-
-    The number is zero-padded to two digits, and the content stays plain, as the
-    step runner in ``nucleus.core.steps`` writes its marker prefix.
-    """
-    active = paint if paint is not None else palette()
-    marker = _paint(active.stdout_enabled, Style.DIM, f"[step {number:02d}]")
-    return f"{marker} {content}"
 
 
 def emit(

@@ -194,10 +194,10 @@ def test_a_dummy_literal_must_be_registered(
     assert failed
     assert captured.out == ""
     assert captured.err == (
-        "[step 13] check: error: unregistered dummy API key literal "
+        "check[13 Repository policy (data-driven)]: error: unregistered dummy API key literal "
         f"'{_UNREGISTERED}' at notes.md:1 (register it in "
         "src/nucleus_check/dummy-keys.json or use a registered value)\n"
-        "[step 13] check: error: dummy key uniformity check failed with 1 error(s)\n"
+        "check[13 Repository policy (data-driven)]: error: dummy key uniformity check failed with 1 error(s)\n"
     )
 
 
@@ -241,7 +241,10 @@ def test_a_registered_dummy_literal_passes(
 
     captured = capsys.readouterr()
     assert not failed
-    assert captured.out == "[step 13] check: dummy key uniformity policy passed.\n"
+    assert (
+        captured.out
+        == "check[13 Repository policy (data-driven)]: dummy key uniformity policy passed.\n"
+    )
     assert captured.err == ""
 
 
@@ -256,7 +259,7 @@ def test_a_missing_registry_fails_naming_it(
     captured = capsys.readouterr()
     assert failed
     assert captured.err == (
-        "[step 13] check: error: dummy-key registry not found at "
+        "check[13 Repository policy (data-driven)]: error: dummy-key registry not found at "
         "src/nucleus_check/dummy-keys.json\n"
     )
 
@@ -354,8 +357,8 @@ def test_agents_policy_passes_valid_frontmatter_and_links(
     captured = capsys.readouterr()
     assert not failed
     assert captured.out == (
-        "[step 13] check: AGENTS.md instruction links resolve.\n"
-        "[step 13] check: agents policy passed.\n"
+        "check[13 Repository policy (data-driven)]: AGENTS.md instruction links resolve.\n"
+        "check[13 Repository policy (data-driven)]: agents policy passed.\n"
     )
     assert captured.err == ""
 
@@ -373,9 +376,9 @@ def test_agents_policy_reports_a_missing_opener(
     captured = capsys.readouterr()
     assert failed
     assert captured.err == (
-        f"[step 13] check: error: {_INSTRUCTIONS}: missing YAML frontmatter "
+        f"check[13 Repository policy (data-driven)]: error: {_INSTRUCTIONS}: missing YAML frontmatter "
         "opener\n"
-        "[step 13] check: error: agents policy check failed with 1 error(s)\n"
+        "check[13 Repository policy (data-driven)]: error: agents policy check failed with 1 error(s)\n"
     )
 
 
@@ -392,13 +395,13 @@ def test_agents_policy_reports_each_missing_field(
     captured = capsys.readouterr()
     assert failed
     assert captured.err == (
-        f"[step 13] check: error: {_INSTRUCTIONS}: description must start with "
+        f"check[13 Repository policy (data-driven)]: error: {_INSTRUCTIONS}: description must start with "
         '"Use when"\n'
-        f"[step 13] check: error: {_INSTRUCTIONS}: missing name frontmatter "
+        f"check[13 Repository policy (data-driven)]: error: {_INSTRUCTIONS}: missing name frontmatter "
         "field\n"
-        f"[step 13] check: error: {_INSTRUCTIONS}: missing applyTo frontmatter "
+        f"check[13 Repository policy (data-driven)]: error: {_INSTRUCTIONS}: missing applyTo frontmatter "
         "field\n"
-        "[step 13] check: error: agents policy check failed with 3 error(s)\n"
+        "check[13 Repository policy (data-driven)]: error: agents policy check failed with 3 error(s)\n"
     )
 
 
@@ -414,9 +417,9 @@ def test_agents_policy_reports_a_dangling_instruction_link(
     captured = capsys.readouterr()
     assert failed
     assert captured.err == (
-        "[step 13] check: error: AGENTS.md references missing instruction files:\n"
-        "[step 13] check: error:   .agents/instructions/gone.instructions.md\n"
-        "[step 13] check: error: agents policy check failed with 1 error(s)\n"
+        "check[13 Repository policy (data-driven)]: error: AGENTS.md references missing instruction files:\n"
+        "check[13 Repository policy (data-driven)]: error:   .agents/instructions/gone.instructions.md\n"
+        "check[13 Repository policy (data-driven)]: error: agents policy check failed with 1 error(s)\n"
     )
 
 
@@ -433,8 +436,8 @@ def test_agents_policy_reports_a_missing_index(
     assert failed
     assert captured.out == ""
     assert captured.err == (
-        "[step 13] check: error: AGENTS.md: not found\n"
-        "[step 13] check: error: agents policy check failed with 1 error(s)\n"
+        "check[13 Repository policy (data-driven)]: error: AGENTS.md: not found\n"
+        "check[13 Repository policy (data-driven)]: error: agents policy check failed with 1 error(s)\n"
     )
 
 
@@ -470,7 +473,10 @@ def test_the_byte_cap_echoes_the_validator_line(
 
     captured = capsys.readouterr()
     assert not failed
-    assert captured.out == "[step 13] check: instruction byte cap: 81523/100000 bytes\n"
+    assert (
+        captured.out
+        == "check[13 Repository policy (data-driven)]: instruction byte cap: 81523/100000 bytes\n"
+    )
     assert captured.err == ""
 
 
@@ -495,9 +501,9 @@ def test_the_byte_cap_reports_each_validator_line_then_its_summary(
     captured = capsys.readouterr()
     assert failed
     assert captured.err == (
-        "[step 13] check: error: instruction byte cap: 100001 bytes exceeds "
+        "check[13 Repository policy (data-driven)]: error: instruction byte cap: 100001 bytes exceeds "
         "100000 bytes\n"
-        "[step 13] check: error: instruction byte cap failed.\n"
+        "check[13 Repository policy (data-driven)]: error: instruction byte cap failed.\n"
     )
 
 
@@ -822,7 +828,7 @@ def test_the_here_string_rule_advises_extraction(
     assert failed
     assert "here-string with 11 content lines" in captured.err
     assert captured.out == (
-        "[step 13] check:   Extract here-strings above 10 content lines to "
+        "check[13 Repository policy (data-driven)]:   Extract here-strings above 10 content lines to "
         "shared files — see "
         ".agents/instructions/embedded-content.instructions.md.\n"
     )
@@ -877,7 +883,7 @@ def test_a_live_repo_link_verifies(
     captured = capsys.readouterr()
     assert not failed
     assert captured.out == (
-        f"[step 13] check: verified 1 method-1 symlink(s) resolve to live repo "
+        f"check[13 Repository policy (data-driven)]: verified 1 method-1 symlink(s) resolve to live repo "
         f"root ({tree})\n"
     )
     assert captured.err == ""
@@ -903,9 +909,9 @@ def test_a_store_snapshot_link_fails(
     captured = capsys.readouterr()
     assert failed
     assert captured.err == (
-        f"[step 13] check: error: method-1 symlink '{link}' resolves to "
+        f"check[13 Repository policy (data-driven)]: error: method-1 symlink '{link}' resolves to "
         "read-only store snapshot: /nix/store/aaaa-source/src\n"
-        "[step 13] check: error: 1 method-1 symlink(s) resolve to a read-only "
+        "check[13 Repository policy (data-driven)]: error: 1 method-1 symlink(s) resolve to a read-only "
         "store snapshot instead of the live repo root\n"
     )
 
@@ -1009,11 +1015,11 @@ def test_a_non_absolute_manifest_entry_fails(
     captured = capsys.readouterr()
     assert not failed
     assert captured.err == (
-        "[step 13] check: error: method-1 manifest entry 'relative/link' is not "
+        "check[13 Repository policy (data-driven)]: error: method-1 manifest entry 'relative/link' is not "
         "an absolute path\n"
     )
     assert captured.out == (
-        "[step 13] check: 0 deployed method-1 symlinks among the manifest "
+        "check[13 Repository policy (data-driven)]: 0 deployed method-1 symlinks among the manifest "
         "entries — nothing to verify.\n"
     )
 
@@ -1032,7 +1038,7 @@ def test_an_absent_manifest_is_a_clean_no_op(
     captured = capsys.readouterr()
     assert not failed
     assert captured.out == (
-        "[step 13] check: no method-1 symlink manifest found — skipping.\n"
+        "check[13 Repository policy (data-driven)]: no method-1 symlink manifest found — skipping.\n"
     )
 
 
@@ -1050,7 +1056,7 @@ def test_a_comment_only_manifest_reports_nothing_to_verify(
     captured = capsys.readouterr()
     assert not failed
     assert captured.out == (
-        "[step 13] check: 0 deployed method-1 symlinks among the manifest "
+        "check[13 Repository policy (data-driven)]: 0 deployed method-1 symlinks among the manifest "
         "entries — nothing to verify.\n"
     )
 
@@ -1122,10 +1128,10 @@ def test_a_bun_release_age_mismatch_is_reported(
     captured = capsys.readouterr()
     assert failed
     assert captured.err == (
-        "[step 13] check: error: release age mismatch: "
+        "check[13 Repository policy (data-driven)]: error: release age mismatch: "
         "src/users/default/bun/bunfig.toml has minimumReleaseAge=10080, "
         "declaration has 432000\n"
-        "[step 13] check: error: release age mismatch: "
+        "check[13 Repository policy (data-driven)]: error: release age mismatch: "
         "src/users/default/pi/bunfig.toml has minimumReleaseAge=10080, "
         "declaration has 432000\n"
     )
@@ -1143,7 +1149,7 @@ def test_a_uv_release_age_mismatch_is_reported(
     captured = capsys.readouterr()
     assert failed
     assert captured.err == (
-        "[step 13] check: error: release age mismatch: uv.toml has "
+        "check[13 Repository policy (data-driven)]: error: release age mismatch: uv.toml has "
         "exclude-newer=P6D, declaration converts to P5D\n"
     )
 
@@ -1160,7 +1166,7 @@ def test_pi_pins_that_disagree_are_reported(
     captured = capsys.readouterr()
     assert failed
     assert captured.err == (
-        "[step 13] check: error: pi parity: settings.json packages do not match "
+        "check[13 Repository policy (data-driven)]: error: pi parity: settings.json packages do not match "
         "lockfile.json pi pins\n"
     )
 
@@ -1196,7 +1202,7 @@ def test_a_lockfile_pin_with_no_settings_entry_is_reported(
     captured = capsys.readouterr()
     assert failed
     assert captured.err == (
-        "[step 13] check: error: pi parity: settings.json packages do not match "
+        "check[13 Repository policy (data-driven)]: error: pi parity: settings.json packages do not match "
         "lockfile.json pi pins\n"
     )
 
@@ -1226,7 +1232,10 @@ def test_a_missing_release_age_declaration_fails(
 
     captured = capsys.readouterr()
     assert failed
-    assert captured.err == "[step 13] check: error: release-ages.json not found\n"
+    assert (
+        captured.err
+        == "check[13 Repository policy (data-driven)]: error: release-ages.json not found\n"
+    )
 
 
 def test_the_online_probe_reports_what_it_did_not_do(
@@ -1241,7 +1250,7 @@ def test_the_online_probe_reports_what_it_did_not_do(
     captured = capsys.readouterr()
     assert not failed
     assert captured.out == (
-        "[step 13] check: release age pin check (online mode) - skipped: "
+        "check[13 Repository policy (data-driven)]: release age pin check (online mode) - skipped: "
         "requires network access to npm registry\n"
     )
 
@@ -1277,7 +1286,7 @@ def test_a_missing_registry_path_fails_and_names_it(
     captured = capsys.readouterr()
     assert failed
     assert captured.err == (
-        "[step 13] check: error: upstream workarounds registry references "
+        "check[13 Repository policy (data-driven)]: error: upstream workarounds registry references "
         "missing path: src/nucleus/present.nix\n"
     )
 
@@ -1308,7 +1317,7 @@ def test_an_absent_registry_fails_instead_of_passing_vacuously(
     captured = capsys.readouterr()
     assert failed
     assert captured.err == (
-        "[step 13] check: error: upstream workarounds registry not found: "
+        "check[13 Repository policy (data-driven)]: error: upstream workarounds registry not found: "
         f"{_UPSTREAM}\n"
     )
 
@@ -1378,22 +1387,22 @@ def test_the_step_passes_a_clean_tree_in_the_declared_order(
     captured = capsys.readouterr()
     assert code == 0
     assert captured.out == (
-        "[step 13] check: --- dummy key uniformity ---\n"
-        "[step 13] check: dummy key uniformity policy passed.\n"
-        "[step 13] check: --- agents policy ---\n"
-        "[step 13] check: AGENTS.md instruction links resolve.\n"
-        "[step 13] check: agents policy passed.\n"
-        "[step 13] check: --- instruction byte cap ---\n"
-        "[step 13] check: instruction byte cap: 81523/100000 bytes\n"
-        "[step 13] check: --- embedded content enforcement ---\n"
-        "[step 13] check: no embedded-content heredoc violations found.\n"
-        "[step 13] check: --- PowerShell here-string enforcement ---\n"
-        "[step 13] check: no PowerShell here-string violations found.\n"
-        "[step 13] check: --- method-1 symlink resolution ---\n"
-        "[step 13] check: no method-1 symlink manifest found — skipping.\n"
-        "[step 13] check: --- release age uniformity ---\n"
-        "[step 13] check: --- upstream workaround staleness ---\n"
-        "[step 13] check: repository policy (data-driven) passed.\n"
+        "check[13 Repository policy (data-driven)]: --- dummy key uniformity ---\n"
+        "check[13 Repository policy (data-driven)]: dummy key uniformity policy passed.\n"
+        "check[13 Repository policy (data-driven)]: --- agents policy ---\n"
+        "check[13 Repository policy (data-driven)]: AGENTS.md instruction links resolve.\n"
+        "check[13 Repository policy (data-driven)]: agents policy passed.\n"
+        "check[13 Repository policy (data-driven)]: --- instruction byte cap ---\n"
+        "check[13 Repository policy (data-driven)]: instruction byte cap: 81523/100000 bytes\n"
+        "check[13 Repository policy (data-driven)]: --- embedded content enforcement ---\n"
+        "check[13 Repository policy (data-driven)]: no embedded-content heredoc violations found.\n"
+        "check[13 Repository policy (data-driven)]: --- PowerShell here-string enforcement ---\n"
+        "check[13 Repository policy (data-driven)]: no PowerShell here-string violations found.\n"
+        "check[13 Repository policy (data-driven)]: --- method-1 symlink resolution ---\n"
+        "check[13 Repository policy (data-driven)]: no method-1 symlink manifest found — skipping.\n"
+        "check[13 Repository policy (data-driven)]: --- release age uniformity ---\n"
+        "check[13 Repository policy (data-driven)]: --- upstream workaround staleness ---\n"
+        "check[13 Repository policy (data-driven)]: repository policy (data-driven) passed.\n"
     )
     assert captured.err == ""
 
@@ -1417,7 +1426,7 @@ def test_the_step_fails_and_keeps_checking_after_a_rule_fails(
     assert "dummy key uniformity check failed with 1 error(s)" in captured.err
     assert "--- agents policy ---" in captured.out
     assert captured.err.endswith(
-        "[step 13] check: error: repository policy (data-driven) check failed\n"
+        "check[13 Repository policy (data-driven)]: error: repository policy (data-driven) check failed\n"
     )
 
 
@@ -1466,10 +1475,10 @@ def test_the_step_keeps_checking_after_a_rule_cannot_read_a_file(
     captured = capsys.readouterr()
     assert code == 1
     assert (
-        "[step 13] check: error: src/nucleus_check/release-ages.json: cannot be "
+        "check[13 Repository policy (data-driven)]: error: src/nucleus_check/release-ages.json: cannot be "
         "read: permission denied\n" in captured.err
     )
     assert "--- upstream workaround staleness ---" in captured.out
     assert captured.err.endswith(
-        "[step 13] check: error: repository policy (data-driven) check failed\n"
+        "check[13 Repository policy (data-driven)]: error: repository policy (data-driven) check failed\n"
     )

@@ -65,6 +65,7 @@ def _context(tmp_path: Path, *, deadline: float | None = None) -> StepContext:
     """Return a step context under ``tmp_path`` with nothing else set."""
     return StepContext(
         number=1,
+        label="check[01 Code formatting and linting]",
         repo_root=tmp_path,
         wave=tmp_path / "wave",
         nix_config="",

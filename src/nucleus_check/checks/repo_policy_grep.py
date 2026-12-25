@@ -6,7 +6,7 @@ service supervision invariants. The last two are greps with a message attached,
 the suppression audit reads its pattern table from this module, and the first
 scans activation script lines rule by rule.
 
-The section titles, the findings, and the pass lines are the check's public
+The rule titles, the findings, and the pass lines are the check's public
 output. The scanner matches an unquoted heredoc delimiter only when whitespace
 follows it, and a multi-line ``case`` opens a region the scan never leaves. The
 tests pin those blind spots, so widening either one is a deliberate change with

@@ -1,11 +1,12 @@
 """Tests for step 01: the two guard rules, the pin, and the evaluation pass."""
 
 import os
-from dataclasses import replace
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 
+from nucleus.core import stream
 from nucleus.core.process import Completed
 from nucleus_test.checks import nix_tests
 from nucleus_test.registration import RunContext
@@ -38,14 +39,34 @@ _COUNTED = """\
 
 
 def _completed(returncode: int = 0, stdout: str = "", stderr: str = "") -> Completed:
-    """Return a finished child the way ``process.run`` reports one."""
+    """Return a finished child the way ``stream.run`` reports one."""
     return Completed(argv=(), returncode=returncode, stdout=stdout, stderr=stderr)
+
+
+def _stub_children(
+    monkeypatch: pytest.MonkeyPatch, fake: Callable[[tuple[str, ...]], Completed]
+) -> None:
+    """Answer both the hidden pin probe and the live evaluation child."""
+
+    def child_run(
+        _context: RunContext, argv: tuple[str, ...], **_options: object
+    ) -> Completed:
+        """Call the prepared fake with the child's argv."""
+        return fake(tuple(argv))
+
+    def stream_run(argv: tuple[str, ...], **_options: object) -> Completed:
+        """Call the prepared fake with the child's argv."""
+        return fake(tuple(argv))
+
+    monkeypatch.setattr(nix_tests.child, "run", child_run)
+    monkeypatch.setattr(stream, "run", stream_run)
 
 
 def _context(root: Path, files: tuple[str, ...]) -> RunContext:
     """Return the run's context for a tree holding ``files``."""
     return RunContext(
         number=1,
+        label="test[01 nix-tests]",
         repo_root=root,
         wave=root,
         nix_config="",
@@ -75,14 +96,12 @@ def test_a_forcing_file_passes(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) 
     """A file that forces its assertions is evaluated and the step passes."""
     seen: list[tuple[str, ...]] = []
 
-    def fake_call(
-        _context: RunContext, argv: tuple[str, ...], **_options: object
-    ) -> Completed:
+    def fake_call(argv: tuple[str, ...]) -> Completed:
         """Record the child and answer as a passing evaluation does."""
         seen.append(argv)
         return _completed()
 
-    monkeypatch.setattr(nix_tests, "call", fake_call)
+    _stub_children(monkeypatch, fake_call)
     name = _write(tmp_path, "tests/src/nucleus_test/one-tests.nix", _FORCING)
 
     assert nix_tests.run(_context(tmp_path, (name,)), ()) == 0
@@ -93,9 +112,7 @@ def test_a_partial_deep_seq_is_refused(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """A one-argument ``builtins.deepSeq`` never forces the tests."""
-    monkeypatch.setattr(
-        nix_tests, "call", lambda *_args, **_options: pytest.fail("evaluated anyway")
-    )
+    _stub_children(monkeypatch, lambda _argv: pytest.fail("evaluated anyway"))
     name = _write(tmp_path, "tests/src/nucleus_test/one-tests.nix", _DISCARDED)
 
     assert nix_tests.run(_context(tmp_path, (name,)), ()) == 1
@@ -109,9 +126,7 @@ def test_a_counted_file_without_forcing_is_refused(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """Counting assertions without forcing them silently skips every one."""
-    monkeypatch.setattr(
-        nix_tests, "call", lambda *_args, **_options: pytest.fail("evaluated anyway")
-    )
+    _stub_children(monkeypatch, lambda _argv: pytest.fail("evaluated anyway"))
     name = _write(tmp_path, "tests/src/nucleus_test/one-tests.nix", _COUNTED)
 
     assert nix_tests.run(_context(tmp_path, (name,)), ()) == 1
@@ -124,36 +139,40 @@ def test_a_failed_evaluation_is_named(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """An evaluation that exits non-zero fails the step and names the file."""
-    monkeypatch.setattr(
-        nix_tests,
-        "call",
-        lambda *_args, **_options: _completed(returncode=1, stderr="boom\n"),
-    )
+    _stub_children(monkeypatch, lambda _argv: _completed(returncode=1, stderr="boom\n"))
     name = _write(tmp_path, "tests/src/nucleus_test/one-tests.nix", _FORCING)
 
     assert nix_tests.run(_context(tmp_path, (name,)), ()) == 1
 
     captured = capsys.readouterr()
-    assert f"FAIL: {name}" in captured.err
-    assert "test: error: FAILED Nix tests:" in captured.err
-    assert f"{name}\n" in captured.out
-    assert "boom" in captured.out
+    assert f"test[01 nix-tests]: FAIL: {name}\n" in captured.out
+    assert "test[01 nix-tests]: error: FAILED Nix tests:\n" in captured.err
+    assert f"test[01 nix-tests]: {name}\n" in captured.out
 
 
-def test_a_quiet_run_reports_only_the_failure(
+def test_a_quiet_run_still_reports_step_and_child_output(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """``--quiet`` drops the per-file ``Testing`` and ``PASS`` lines."""
-    monkeypatch.setattr(nix_tests, "call", lambda *_args, **_options: _completed())
+    """``--quiet`` suppresses runner progress, never step or child lines."""
+    _stub_children(monkeypatch, lambda _argv: _completed())
     name = _write(tmp_path, "tests/src/nucleus_test/one-tests.nix", _FORCING)
-    context = replace(_context(tmp_path, (name,)), quiet=True)
+    context = RunContext(
+        number=1,
+        label="test[01 nix-tests]",
+        repo_root=tmp_path,
+        wave=tmp_path,
+        nix_config="",
+        quiet=True,
+        deadline=None,
+        nix_files=(name,),
+    )
 
     assert nix_tests.run(context, ()) == 0
 
     out = capsys.readouterr().out
-    assert "Testing:" not in out
-    assert "PASS:" not in out
-    assert "all Nix tests passed." in out
+    assert f"test[01 nix-tests]: Testing: {name}\n" in out
+    assert f"test[01 nix-tests]: PASS: {name}\n" in out
+    assert "test[01 nix-tests]: all Nix tests passed.\n" in out
 
 
 def test_an_unbuildable_pin_names_the_derivation(
@@ -161,11 +180,7 @@ def test_an_unbuildable_pin_names_the_derivation(
 ) -> None:
     """A flake input that cannot be built fails before any file is evaluated."""
     monkeypatch.delenv("NUCLEUS_PINNED_NIXPKGS", raising=False)
-    monkeypatch.setattr(
-        nix_tests,
-        "call",
-        lambda *_args, **_options: _completed(returncode=1, stderr="403\n"),
-    )
+    _stub_children(monkeypatch, lambda _argv: _completed(returncode=1, stderr="403\n"))
     name = _write(tmp_path, "tests/src/nucleus_test/one-tests.nix", _FORCING)
 
     assert nix_tests.run(_context(tmp_path, (name,)), ()) == 1
@@ -186,16 +201,14 @@ def test_a_built_pin_rewrites_nix_path(
     (inputs / "nixpkgs").mkdir(parents=True)
     calls: list[tuple[str, ...]] = []
 
-    def fake_call(
-        _context: RunContext, argv: tuple[str, ...], **_options: object
-    ) -> Completed:
+    def fake_call(argv: tuple[str, ...]) -> Completed:
         """Answer the pin build with the input directory, and pass the evaluation."""
         calls.append(argv)
         if argv[:2] == ("nix", "build"):
             return _completed(stdout=f"{inputs}\n")
         return _completed()
 
-    monkeypatch.setattr(nix_tests, "call", fake_call)
+    _stub_children(monkeypatch, fake_call)
     name = _write(tmp_path, "tests/src/nucleus_test/one-tests.nix", _FORCING)
 
     assert nix_tests.run(_context(tmp_path, (name,)), ()) == 0

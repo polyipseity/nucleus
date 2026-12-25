@@ -108,7 +108,7 @@ def test_a_registered_python_step_runs_and_reports_its_own_lines(
     )
 
     def body(context: StepContext, _paths: tuple[str, ...]) -> int:
-        """Report one F2 line and pass."""
+        """Report one F1 line and pass."""
         report.print_step_message(context, "python step ran.")
         return 0
 
@@ -118,13 +118,11 @@ def test_a_registered_python_step_runs_and_reports_its_own_lines(
         lambda: (Step(number=1, name="Python", run=body),),
     )
 
-    # A passing step's capture is replayed only for a number the caller streams.
-    code = cli.main(_invocation("--verbose=01"))
+    code = cli.main(_invocation())
 
     captured = capsys.readouterr()
     assert code == 0
-    assert "=== [01] Python ===" in captured.out
-    assert "[step 01] check: python step ran." in captured.out
+    assert "check[01 Python]: python step ran." in captured.out
     assert "  step  1  \u2713" in captured.out
     assert captured.err == ""
 
@@ -141,7 +139,6 @@ def test_a_passing_run_returns_zero(
 
     captured = capsys.readouterr()
     assert code == 0
-    assert "=== [01] One ===" in captured.out
     assert "  step  1  ✓" in captured.out
     assert captured.out.endswith("check: all checks passed.\n")
     assert captured.err == ""
@@ -168,8 +165,8 @@ def test_a_failing_step_returns_one(
     assert code == 1
     assert "  step  2  ✗" in captured.out
     assert "boom\n" in captured.out
-    assert "  Failed steps: 2\n" in captured.out
-    assert "some checks failed: steps 2" in captured.err
+    assert "  Failed steps: 02 Two\n" in captured.out
+    assert "some checks failed: steps 02 Two" in captured.err
 
 
 def test_only_steps_runs_the_named_step_and_marks_the_rest_skipped(
@@ -191,8 +188,8 @@ def test_only_steps_runs_the_named_step_and_marks_the_rest_skipped(
 
     captured = capsys.readouterr()
     assert code == 0
-    assert "=== [02] Two ===" in captured.out
-    assert "=== [01] One ===" not in captured.out
+    assert "  step  2  ✓" in captured.out
+    assert "check[01 One]:" not in captured.out
     assert "  step  1  –" in captured.out
     assert "  step  2  ✓" in captured.out
 
@@ -216,8 +213,8 @@ def test_only_steps_accepts_the_equals_form(
 
     captured = capsys.readouterr()
     assert code == 0
-    assert "=== [01] One ===" in captured.out
-    assert "=== [02] Two ===" not in captured.out
+    assert "  step  1  ✓" in captured.out
+    assert "check[02 Two]:" not in captured.out
 
 
 def test_the_global_only_steps_value_is_honoured(
@@ -239,8 +236,8 @@ def test_the_global_only_steps_value_is_honoured(
 
     captured = capsys.readouterr()
     assert code == 0
-    assert "=== [02] Two ===" in captured.out
-    assert "=== [01] One ===" not in captured.out
+    assert "  step  2  ✓" in captured.out
+    assert "check[01 One]:" not in captured.out
 
 
 def test_an_unknown_step_number_exits_two(
@@ -369,7 +366,7 @@ def test_a_scoped_run_skips_a_whole_repository_step(
 
     captured = capsys.readouterr()
     assert code == 0
-    assert "=== [01] One === not applicable (mode: full)" in captured.out
+    assert "check[01 One]: not applicable (mode: full)" in captured.out
     assert "  step  1  –" in captured.out
     assert captured.out.endswith("check: all checks passed.\n")
     assert captured.err == ""
@@ -387,7 +384,7 @@ def test_a_whole_tree_run_runs_a_whole_repository_step(
 
     captured = capsys.readouterr()
     assert code == 0
-    assert "=== [01] One ===\n" in captured.out
+    assert "  step  1  ✓" in captured.out
     assert "not applicable" not in captured.out
     assert "  step  1  ✓" in captured.out
 
@@ -404,7 +401,7 @@ def test_a_whole_tree_run_skips_a_step_that_needs_the_callers_paths(
 
     captured = capsys.readouterr()
     assert code == 0
-    assert "=== [01] One === not applicable (mode: scoped)" in captured.out
+    assert "check[01 One]: not applicable (mode: scoped)" in captured.out
     assert "  step  1  –" in captured.out
 
 
@@ -440,7 +437,7 @@ def test_naming_a_whole_repository_step_runs_it_in_a_scoped_run(
 
     captured = capsys.readouterr()
     assert code == 0
-    assert "=== [01] One ===\n" in captured.out
+    assert "  step  1  ✓" in captured.out
     assert "not applicable" not in captured.out
     assert "  step  1  ✓" in captured.out
 
@@ -477,19 +474,21 @@ def test_the_registry_steps_run_only_when_the_whole_tree_is_in_scope(
     assert scoped == 0
     assert scoped_output.out.count("not applicable (mode: full)") == 2
     assert (
-        "=== [08] Service registry validation === not applicable (mode: full)"
+        "check[08 Service registry validation]: not applicable (mode: full)"
         in scoped_output.out
     )
     assert scoped_output.err == ""
     assert whole == 1
-    # A replayed capture goes to one stream, so the step's diagnostics arrive on
-    # stdout while the verdict stays on stderr.
     assert (
-        f"services.json not found at {Path('src/nucleus_svc/services.json')}"
-        in whole_output.out
+        "check[08 Service registry validation]: error: services.json not found at "
+        f"{Path('src/nucleus_svc/services.json')}" in whole_output.err
     )
-    assert "apps.schema.json" in whole_output.out
-    assert "some checks failed: steps 8 15" in whole_output.err
+    assert "check[15 App auto-start registry validation]: error: " in whole_output.err
+    assert "apps.schema.json" in whole_output.err
+    assert (
+        "some checks failed: steps 08 Service registry validation, "
+        "15 App auto-start registry validation"
+    ) in whole_output.err
 
 
 def test_a_missing_checks_directory_is_one_error_line(
@@ -552,8 +551,8 @@ def test_scoped_is_accepted_in_both_invocation_forms(
         code = cli.main(invocation)
         captured = capsys.readouterr()
         assert code == 0
-        assert "=== [01] One ===" in captured.out
-        assert "=== [02] Two ===" in captured.out
+        assert "  step  1  ✓" in captured.out
+        assert "  step  2  ✓" in captured.out
         assert captured.err == ""
 
 
@@ -655,7 +654,7 @@ def test_a_fired_timeout_fails_the_run(
 
     captured = capsys.readouterr()
     assert code == 1
-    assert "step 01 exceeded its 1s timeout" in captured.out
+    assert "check[01 Slow]: error: step 01 exceeded its 1s timeout" in captured.err
     assert "  step  1  ✗" in captured.out
 
 
@@ -776,99 +775,19 @@ def test_no_fail_fast_keeps_running_after_a_failure(
     assert "  step  3  ✓" in captured.out
 
 
-def test_verbose_streams_a_step_that_would_otherwise_stay_quiet(
+def test_check_verbose_and_no_verbose_are_rejected(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """A passing step's capture is replayed only when the caller names its number."""
-    _prepare_tree(
-        monkeypatch,
-        tmp_path,
-        (
-            _step(1, "One", _emit("quiet by default.")),
-            _step(2, "Two"),
-        ),
-    )
+    """The removed verbose spellings fail as unsupported check arguments."""
+    _prepare_tree(monkeypatch, tmp_path, (_step(1, "One"),))
 
-    first = cli.main(_invocation())
-    plain = capsys.readouterr()
-    second = cli.main(_invocation("--verbose=01"))
-    streamed = capsys.readouterr()
-
-    assert first == 0
-    assert second == 0
-    assert "quiet by default." not in plain.out
-    assert "[step 01] check: quiet by default." in streamed.out
-    assert "  step  2  ✓" in streamed.out
-
-
-def test_a_bare_verbose_streams_every_step(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    """``--verbose`` without a value selects every step."""
-    _prepare_tree(
-        monkeypatch,
-        tmp_path,
-        (
-            _step(1, "One", _emit("first line.")),
-            _step(2, "Two", _emit("second line.")),
-        ),
-    )
-
-    code = cli.main(_invocation("--verbose"))
-
-    captured = capsys.readouterr()
-    assert code == 0
-    assert "[step 01] check: first line." in captured.out
-    assert "[step 02] check: second line." in captured.out
-
-
-def test_no_verbose_after_verbose_silences_again(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    """The tokens after the command apply in the order the caller wrote them."""
-    _prepare_tree(
-        monkeypatch,
-        tmp_path,
-        (_step(1, "One", _emit("should stay hidden.")),),
-    )
-
-    code = cli.main(_invocation("--verbose=01", "--no-verbose"))
-
-    captured = capsys.readouterr()
-    assert code == 0
-    assert "should stay hidden." not in captured.out
-
-
-def test_verbose_changes_nothing_about_the_selection(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    """Streaming narrows the replay, never which steps run."""
-    _prepare_tree(
-        monkeypatch,
-        tmp_path,
-        (
-            _step(1, "One", _emit("unselected.")),
-            _step(2, "Two", _emit("selected.")),
-        ),
-    )
-
-    code = cli.main(_invocation("--only-steps", "02", "--verbose"))
-
-    captured = capsys.readouterr()
-    assert code == 0
-    assert "=== [02] Two ===" in captured.out
-    assert "=== [01] One ===" not in captured.out
-    assert "  step  1  –" in captured.out
-    assert "unselected." not in captured.out
-    assert "[step 02] check: selected." in captured.out
+    for token in ("--verbose", "--verbose=01", "--no-verbose"):
+        code = cli.main(_invocation(token))
+        captured = capsys.readouterr()
+        assert code == 2
+        assert f"unsupported argument '{token}'" in captured.err
 
 
 def test_full_with_paths_forces_a_whole_tree_run(
@@ -887,7 +806,7 @@ def test_full_with_paths_forces_a_whole_tree_run(
 
     captured = capsys.readouterr()
     assert code == 0
-    assert "=== [01] One === not applicable (mode: scoped)" in captured.out
+    assert "check[01 One]: not applicable (mode: scoped)" in captured.out
 
 
 def test_both_scope_flags_exit_two(
@@ -1047,7 +966,7 @@ def test_pwsh_runs_only_the_powershell_step(
     captured = capsys.readouterr()
     assert code == 0
     assert seen == [1]
-    assert "=== [02] Two ===" in captured.out
+    assert "  step  2  ✓" in captured.out
     assert "  step  1  –" in captured.out
 
 

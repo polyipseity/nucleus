@@ -123,9 +123,11 @@ def test_a_clean_tree_passes_every_sub_check(
     assert captured.err == ""
     lines: list[str] = []
     for title, passed in _EXPECTED:
-        lines.append(f"[step 11] check: --- {title} ---")
-        lines.append(f"[step 11] check: {passed}")
-    lines.append("[step 11] check: repository policy (grep-heavy) passed.")
+        lines.append(f"check[11 Repository policy (grep-heavy)]: --- {title} ---")
+        lines.append(f"check[11 Repository policy (grep-heavy)]: {passed}")
+    lines.append(
+        "check[11 Repository policy (grep-heavy)]: repository policy (grep-heavy) passed."
+    )
     assert captured.out == "".join(f"{line}\n" for line in lines)
 
 
@@ -149,11 +151,11 @@ def test_a_finding_fails_the_whole_step(
     captured = capsys.readouterr()
     assert code == 1
     assert captured.err == (
-        "[step 11] check: error: ./src/probe.ps1:1 (-ErrorAction SilentlyContinue)\n"
-        "[step 11] check: error: repository policy (grep-heavy) check failed\n"
+        "check[11 Repository policy (grep-heavy)]: error: ./src/probe.ps1:1 (-ErrorAction SilentlyContinue)\n"
+        "check[11 Repository policy (grep-heavy)]: error: repository policy (grep-heavy) check failed\n"
     )
     assert (
-        "[step 11] check:   add '# check-suppress:suppression_doc: reason' comment "
+        "check[11 Repository policy (grep-heavy)]:   add '# check-suppress:suppression_doc: reason' comment "
         "to explain intentional suppressions.\n" in captured.out
     )
 

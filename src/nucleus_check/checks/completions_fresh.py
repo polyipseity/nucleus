@@ -22,10 +22,11 @@ from dataclasses import replace
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import fs, jsonio, process
+from nucleus.core import fs, jsonio, stream
 from nucleus.core.command import command_argv
 from nucleus.core.jsonio import JSON
 from nucleus.core.process import Completed
+from nucleus.core.steps import child
 from nucleus_check import report
 from nucleus_check.completions import generate
 from nucleus_check.registration import StepContext
@@ -67,6 +68,23 @@ _SHELL_SYNTAX = re.compile(r"[&;<>()`$]")
 # ref: nucleus_check.completions.generate --check prints this line, and
 # exits 1, only in the branch that found differing checked-in files.
 _STALE_REPORT = "generated completions are stale"
+
+
+def _hidden(
+    context: StepContext, argv: Sequence[str], *, input: str | None = None
+) -> Completed:
+    """Run one machine-protocol probe hidden and return its captured result."""
+    return stream.run(
+        argv,
+        display=stream.Display.HIDDEN,
+        label=context.label,
+        reason=stream.HiddenReason.PROTOCOL,
+        cwd=context.repo_root,
+        env=context.environment(),
+        input=input,
+        timeout=context.remaining(),
+        check=False,
+    )
 
 
 def run(context: StepContext, paths: tuple[str, ...]) -> int:
@@ -186,7 +204,8 @@ def _manifest_status(context: StepContext) -> tuple[str, str]:
     manifest = context.repo_root / _MANIFEST
     # WHY a bare nix call: this runner starts one step at a time, and a build
     # that hits the known eval-cache defect fails here loudly.
-    completed = process.run(
+    completed = _hidden(
+        context,
         (
             "nix",
             "build",
@@ -194,13 +213,9 @@ def _manifest_status(context: StepContext) -> tuple[str, str]:
             "--print-out-paths",
             f"{context.repo_root / 'src'}#nucleus-apps",
         ),
-        cwd=context.repo_root,
-        env=context.environment(),
-        timeout=context.remaining(),
-        check=False,
-        new_session=True,
     )
-    report.print_step_output(context, replace(completed, stdout=""))
+    if not completed.ok:
+        report.print_step_output(context, replace(completed, stdout=""))
     out = ""
     if completed.ok:
         out = completed.stdout.strip()
@@ -266,7 +281,8 @@ def _generated_matches(context: StepContext) -> bool:
         )
         return False
     started = time.monotonic()
-    completed = process.run(
+    completed = child.run(
+        context,
         (
             sys.executable,
             "-c",
@@ -277,13 +293,7 @@ def _generated_matches(context: StepContext) -> bool:
             str(context.repo_root / "src"),
             "--check",
         ),
-        cwd=context.repo_root,
-        env=context.environment(),
-        timeout=context.remaining(),
-        check=False,
-        new_session=True,
     )
-    report.print_step_output(context, completed)
     if not completed.ok:
         _generator_failure(context, completed)
         return False
@@ -421,13 +431,8 @@ def _introspection(context: StepContext, commands: tuple[str, ...]) -> bool:
         # own body, so a bare ``-m nucleus`` child cannot import the command
         # there. Only the checkout-installed environment resolves it, which is
         # why this probe passed locally and failed in CI.
-        completed = process.run(
-            command_argv(context.repo_root / "src", command, "--help"),
-            cwd=context.repo_root,
-            env=context.environment(),
-            timeout=context.remaining(),
-            check=False,
-            new_session=True,
+        completed = _hidden(
+            context, command_argv(context.repo_root / "src", command, "--help")
         )
         # WHY flags come from stdout alone: help output is stdout-only per the
         # output-format contract, so stderr carries no flag. It does carry the
@@ -568,15 +573,7 @@ def _run_stages(
     """
     pending: str | None = None
     for stage in stages:
-        completed = process.run(
-            stage,
-            cwd=context.repo_root,
-            env=context.environment(),
-            input=pending,
-            timeout=context.remaining(),
-            check=False,
-            new_session=True,
-        )
+        completed = _hidden(context, stage, input=pending)
         if not completed.ok:
             return completed
         pending = completed.stdout
@@ -619,26 +616,15 @@ def _first_service_with_endpoints(context: StepContext) -> str | None:
     completion provider names the same command.
     """
     source = context.repo_root / "src"
-    listing = process.run(
-        command_argv(source, "svc", "--list-services"),
-        cwd=context.repo_root,
-        env=context.environment(),
-        timeout=context.remaining(),
-        check=False,
-        new_session=True,
-    )
+    listing = _hidden(context, command_argv(source, "svc", "--list-services"))
     if not listing.ok:
         return None
     for name in listing.stdout.splitlines():
         if not name:
             continue
-        probe = process.run(
+        probe = _hidden(
+            context,
             command_argv(source, "svc", "endpoint", "--list-endpoints", name),
-            cwd=context.repo_root,
-            env=context.environment(),
-            timeout=context.remaining(),
-            check=False,
-            new_session=True,
         )
         if probe.ok:
             return name
@@ -737,13 +723,8 @@ def _flag_longs(entries: JSON, platform: str, found: set[str]) -> None:
 
 def _help_flag_errors(context: StepContext, name: str, flags: set[str]) -> list[str]:
     """Return the help/spec flag mismatches for one command's Python help."""
-    completed = process.run(
-        command_argv(context.repo_root / "src", name, "--help"),
-        cwd=context.repo_root,
-        env=context.environment(),
-        timeout=context.remaining(),
-        check=False,
-        new_session=True,
+    completed = _hidden(
+        context, command_argv(context.repo_root / "src", name, "--help")
     )
     if not completed.ok:
         detail = _first_line(completed.stderr)

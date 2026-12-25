@@ -237,7 +237,7 @@ def test_a_python_step_gets_the_paths_and_the_prepared_lists(
     assert seen["has_args"] is True
     assert seen["shell"] == ("a.sh",)
     assert seen["nix"] == ("a.nix", "b.nix")
-    assert captured.out == "[step 07] check: python step ran.\n"
+    assert captured.out == "check[07 Python]: python step ran.\n"
 
 
 def test_a_python_step_that_fails_replays_nothing(
@@ -257,7 +257,7 @@ def test_a_python_step_that_fails_replays_nothing(
     captured = capsys.readouterr()
     assert outcome.status is Status.FAIL
     assert outcome.detail == "exited with status 3"
-    assert captured.out == "[step 08] check: about to fail.\n"
+    assert captured.out == "check[08 Failing]: about to fail.\n"
     assert captured.err == ""
 
 
@@ -280,7 +280,10 @@ def test_a_python_step_that_overruns_its_deadline_fails(
     captured = capsys.readouterr()
     assert outcome.status is Status.FAIL
     assert outcome.detail == "step 09 exceeded its 0.1s timeout"
-    assert captured.out == "step 09 exceeded its 0.1s timeout\n"
+    assert captured.out == ""
+    assert captured.err == (
+        "check[09 Slow]: error: step 09 exceeded its 0.1s timeout\n"
+    )
 
 
 def test_a_python_step_hands_its_context_a_deadline(tmp_path: Path) -> None:

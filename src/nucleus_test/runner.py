@@ -2,34 +2,31 @@
 
 This module is the test command's configuration of the shared runner: the
 prepared file list, the preflight probe for the tools the steps declare, the
-per-step context, and the policy that captures each body for replay. The loop,
-the reporting, and the child policy live in ``nucleus.core.steps``.
+per-step context, and the policy that streams each body live. The loop, the
+reporting, and the child policy live in ``nucleus.core.steps``.
 """
 
 import os
-import re
 import shutil
 import sys
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from nucleus.core import process
+from nucleus.core import stream
 from nucleus.core.steps import (
-    Capture,
-    Headers,
     Order,
     Outcome,
     Policy,
     Reporter,
     RunnerError,
-    Status,
     Step,
     environment,
     nix_config,
     run,
     skip_states,
+    step_label,
     wave,
 )
 from nucleus.core.steps import (
@@ -52,13 +49,11 @@ __all__ = (
 
 
 """The reporter every line ``nucleus test`` writes carries."""
-REPORTER = Reporter("test", marker=False)
+REPORTER = Reporter("test")
 
-"""The policy's fixed knobs: skip headers up front, number order, capture, start and finish lines."""
+"""The policy's fixed knobs: number order, fail-fast, and start and finish lines."""
 _POLICY = Policy(
     order=Order.NUMBER,
-    headers=Headers.UPFRONT,
-    capture=True,
     fail_fast=True,
     progress=True,
     bound_return=False,
@@ -95,14 +90,6 @@ that is the one to ask.
 """
 _PYTHON = sys.executable
 
-"""The no-scope convention's marker in a step's captured output.
-
-A step that emits through ``say`` prefixes its label, so a real line reads
-``test: 0 Nix files in scope``; an unlabelled line starts with the count. The
-pattern matches the count after either a line start or a ``: `` label prefix.
-"""
-_NO_SCOPE = re.compile(r"(^|: )0 .+ in scope")
-
 
 @dataclass(frozen=True, slots=True)
 class Files:
@@ -120,7 +107,6 @@ class Options:
     only: tuple[str, ...] | None
     quiet: bool
     fail_fast: bool
-    verbose_ids: tuple[str, ...]
     timeout: int | None
 
 
@@ -181,12 +167,14 @@ def _required_tools(
 
 def _modules_available() -> bool:
     """Return whether the interpreter can import every module the suites import."""
-    completed = process.run(
+    completed = stream.run(
         (
             _PYTHON,
             "-c",
             "import " + ", ".join(_REQUIRED_MODULES),
         ),
+        display=stream.Display.LIVE,
+        label="test[preflight]",
         check=False,
     )
     return completed.ok
@@ -227,13 +215,12 @@ def execute(
     *,
     timeout: float | None,
     arguments: Sequence[str] = (),
-) -> tuple[Outcome[RunContext], Capture]:
-    """Run ``step``'s body with its streams captured, and return its verdict."""
+) -> Outcome[RunContext]:
+    """Run ``step``'s body live, under its source label, and return its verdict."""
     return execute_step(
         step,
         context,
         timeout=timeout,
-        capture=True,
         reporter=REPORTER,
         arguments=arguments,
         bound_return=False,
@@ -249,15 +236,12 @@ def dispatch(
 ) -> int:
     """Dispatch ``chosen`` and return the run's exit code.
 
-    A step whose mode or prerequisite does not suit the run is skipped with the
-    reason in its header and a dash row, and every such header is printed before
-    the first step starts. An explicitly selected step runs whatever its mode:
-    ``--only-steps`` takes precedence over the mode.
+    A step whose mode or prerequisite does not suit the run is skipped with a
+    labelled line naming the reason and a dash row. An explicitly selected step
+    runs whatever its mode: ``--only-steps`` takes precedence over the mode.
     """
 
-    def run_one(
-        step: Step[RunContext], deadline: float | None
-    ) -> tuple[Outcome[RunContext], Capture]:
+    def run_one(step: Step[RunContext], deadline: float | None) -> Outcome[RunContext]:
         """Run one step with the context its body reads."""
         context = _context(step, repo_root, files, options, deadline)
         return execute(step, context, timeout=deadline)
@@ -270,31 +254,13 @@ def dispatch(
         base_timeout=options.timeout,
         execute=run_one,
         reporter=REPORTER,
-        policy=replace(_POLICY, fail_fast=options.fail_fast),
+        policy=replace(
+            _POLICY,
+            fail_fast=options.fail_fast,
+            quiet=options.quiet,
+        ),
         unmet=prerequisite_unmet,
-        verbose_ids=options.verbose_ids,
-        replay=_replay(options.verbose_ids),
     )
-
-
-def _replay(
-    verbose_ids: Sequence[str],
-) -> Callable[[Outcome[RunContext], Capture], bool]:
-    """Return the rule that decides which captures the summary carries.
-
-    A step's output is replayed when the caller asked to stream its id, when it
-    failed, and when it passed having found nothing in scope.
-    """
-
-    def replay(outcome: Outcome[RunContext], capture: Capture) -> bool:
-        """Return whether this step's capture belongs in the summary."""
-        if outcome.status is Status.FAIL:
-            return True
-        if "*" in verbose_ids or outcome.step.id in verbose_ids:
-            return True
-        return any(_NO_SCOPE.search(line) for line in capture.lines)
-
-    return replay
 
 
 def _context(
@@ -307,6 +273,7 @@ def _context(
     """Return the context ``step`` receives from the run's prepared state."""
     return RunContext(
         number=step.number,
+        label=step_label("test", step.number, step.id),
         repo_root=repo_root,
         wave=files.wave,
         nix_config=files.nix_config,

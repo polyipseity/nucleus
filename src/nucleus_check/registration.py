@@ -23,8 +23,8 @@ __all__ = ("REGISTRY", "StepContext", "StepFn", "prerequisite_unmet", "registere
 class StepContext:
     """Everything one run hands a check step: its identity, inputs, and deadline.
 
-    ``number`` is the step's two-digit position, which the F2 marker prefixes to
-    every line the step writes. ``repo_root`` is the checkout the step operates
+    ``number`` is the step's position in the run, and ``label`` is the F1 source
+    label its lines and children carry. ``repo_root`` is the checkout the step operates
     on, and ``wave`` and ``nix_config`` are the prepared run state. ``has_args``
     says whether the caller scoped the run, by paths or by ``--scoped``, which is
     what tells a whole-tree run from a scoped one; a scoped run that named no
@@ -38,6 +38,7 @@ class StepContext:
     """
 
     number: int
+    label: str
     repo_root: Path
     wave: Path
     nix_config: str

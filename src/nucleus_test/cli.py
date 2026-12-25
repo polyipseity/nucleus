@@ -1,8 +1,7 @@
 """The ``nucleus test`` entry point: flags, discovery, execution, and status.
 
 A caller mistake or a failed step exits 1, and a malformed
-``NUCLEUS_STEP_TIMEOUT`` exits 2. The usage text stays stable for callers that
-script against it, so its bytes do not change.
+``NUCLEUS_STEP_TIMEOUT`` exits 2.
 """
 
 import os
@@ -31,13 +30,9 @@ __all__ = ("main",)
 """The label every line this command writes carries."""
 _COMMAND = "test"
 
-"""The usage line and description printed for ``--help`` and a usage error.
-
-Callers script against this text, so the printed bytes stay fixed: the usage
-line names the command, and the description follows on the next line.
-"""
-_USAGE = """usage: nucleus test [-h|--help] [-q|--quiet] [--fail-fast|--no-fail-fast] [--verbose[=<ids>]] [--no-verbose] [--only-steps=<ids>] [--list-steps]
-  Run the repository test suite. With --quiet, suppress success/progress output across applicable steps (failures always shown). With --verbose, stream all step output (default: headers + summaries only). --verbose=<ids> streams only the specified comma-separated step IDs. --fail-fast exits immediately on first failure (default); --no-fail-fast accumulates all failures. --only-steps=<ids> runs only the steps with the given comma-separated IDs. --list-steps prints registered step IDs.
+"""The usage line and description printed for ``--help`` and a usage error."""
+_USAGE = """usage: nucleus test [-h|--help] [-q|--quiet] [--fail-fast|--no-fail-fast] [--only-steps=<ids>] [--list-steps]
+  Run the repository test suite. With --quiet, suppress step start/finish lines and the passing verdict (failures always shown). --fail-fast exits immediately on first failure (default); --no-fail-fast accumulates all failures. --only-steps=<ids> runs only the steps with the given comma-separated IDs. --list-steps prints registered step IDs.
 """
 
 """The exit code for a caller mistake and for a failed step."""
@@ -62,7 +57,6 @@ class _Options:
     only: tuple[str, ...] | None
     quiet: bool
     fail_fast: bool
-    verbose_ids: tuple[str, ...]
 
 
 def main(invocation: Invocation) -> int:
@@ -121,7 +115,6 @@ def _parse(invocation: Invocation) -> _Options:
     fail_fast = "no-fail-fast" not in invocation.flags
     if "fail-fast" in invocation.flags:
         fail_fast = True
-    verbose_ids = _streaming(invocation)
     index = 0
     while index < len(invocation.args):
         token = invocation.args[index]
@@ -142,7 +135,7 @@ def _parse(invocation: Invocation) -> _Options:
             only = _ids(invocation.args[index])
         elif token.startswith("--only-steps="):
             only = _ids(token.removeprefix("--only-steps="))
-        elif token.startswith("-") and not _is_verbose(token):
+        elif token.startswith("-"):
             raise UsageError(f"unsupported argument '{token}'")
         elif not token.startswith("-"):
             # WHY an error rather than a path: `nucleus test` runs the whole
@@ -155,40 +148,7 @@ def _parse(invocation: Invocation) -> _Options:
         only=only,
         quiet=quiet,
         fail_fast=fail_fast,
-        verbose_ids=verbose_ids,
     )
-
-
-def _is_verbose(token: str) -> bool:
-    """Return whether ``token`` is one of the streaming spellings."""
-    return (
-        token == "--verbose"
-        or token.startswith("--verbose=")
-        or token == "--no-verbose"
-    )
-
-
-def _streaming(invocation: Invocation) -> tuple[str, ...]:
-    """Return the ids to stream, resolving the two spellings in one place.
-
-    A pre-command ``--verbose`` and ``--no-verbose`` arrive as a set, so their
-    order is gone; the positive flag wins that conflict. A token after the
-    command is later than anything dispatch consumed, so the caller's order
-    decides.
-    """
-    ids: tuple[str, ...] = ()
-    if "no-verbose" in invocation.flags:
-        ids = ()
-    if "verbose" in invocation.flags:
-        ids = _ids(invocation.values["verbose"]) or ("*",)
-    for token in invocation.args:
-        if token == "--verbose":
-            ids = ("*",)
-        elif token.startswith("--verbose="):
-            ids = _ids(token.removeprefix("--verbose="))
-        elif token == "--no-verbose":
-            ids = ()
-    return ids
 
 
 def _ids(raw: str) -> tuple[str, ...]:
@@ -249,7 +209,6 @@ def _run(
         only=options.only,
         quiet=options.quiet,
         fail_fast=options.fail_fast,
-        verbose_ids=options.verbose_ids,
         timeout=timeout,
     )
     with tempfile.TemporaryDirectory(prefix="nucleus-test-") as temporary:

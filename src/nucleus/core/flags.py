@@ -6,9 +6,7 @@ packaged with the wheel, so the table lives here in code and
 ``tests/src/nucleus/core/test_flags.py`` proves the two agree.
 
 The spec describes ``--help``, ``--json``, ``--dry-run`` and ``--list-logs``
-with per-command wording, and spells ``--verbose`` with a value for ``check``
-and ``test`` but without one for ``svc``. A single table cannot hold two
-spellings of one flag, so the first declaration in the spec's app order wins.
+with per-command wording, and ``--verbose`` belongs to ``svc`` alone.
 """
 
 from collections.abc import Mapping
@@ -177,7 +175,6 @@ _FLAGS: tuple[Flag, ...] = (
         (),
     ),
     Flag("--no-tool-cache-gc", None, False, "Disable bun/cargo/rustc/uv cache gc", ()),
-    Flag("--no-verbose", None, False, "Suppress step output streaming", ()),
     Flag(
         "--no-vm-data-gc",
         None,
@@ -196,7 +193,7 @@ _FLAGS: tuple[Flag, ...] = (
         "--quiet",
         "-q",
         False,
-        "Suppress success/progress output across applicable steps",
+        "Suppress step start/finish lines and the passing verdict",
         (),
     ),
     Flag("--replica-sync", None, False, "Run replica sync", ()),
@@ -237,7 +234,7 @@ _FLAGS: tuple[Flag, ...] = (
     ),
     Flag("--user", None, False, "Show only user-domain services", ()),
     Flag("--username", None, True, "Username", ()),
-    Flag("--verbose", None, True, "Stream step output; optional step ids", ()),
+    Flag("--verbose", None, False, "Show action result summaries", ()),
     Flag("--vm-data-gc", None, False, "Also GC data/ writable disks during VM gc", ()),
     Flag(
         "--vm-dir-override",
@@ -312,11 +309,9 @@ COMMAND_FLAGS: Mapping[str, frozenset[str]] = MappingProxyType(
                 "help",
                 "list-steps",
                 "no-fail-fast",
-                "no-verbose",
                 "online",
                 "only-steps",
                 "scoped",
-                "verbose",
             }
         ),
         "cloud": frozenset({"help", "list-replicas"}),
@@ -389,10 +384,8 @@ COMMAND_FLAGS: Mapping[str, frozenset[str]] = MappingProxyType(
                 "help",
                 "list-steps",
                 "no-fail-fast",
-                "no-verbose",
                 "only-steps",
                 "quiet",
-                "verbose",
             }
         ),
         "update": frozenset({"help"}),

@@ -8,7 +8,7 @@ violations are repaired while a non-zero exit still fails the step.
 
 import shutil
 
-from nucleus.core import process
+from nucleus.core.steps import child
 from nucleus_check import report
 from nucleus_check.registration import StepContext
 
@@ -39,15 +39,11 @@ def run(context: StepContext, paths: tuple[str, ...]) -> int:
         del environment["VIRTUAL_ENV"]
     # WHY --no-sync: the caller already synced the environment, and a nested sync
     # can replace the running entry point on Windows.
-    completed = process.run(
+    completed = child.run(
+        context,
         ("uv", "run", "--locked", "--no-sync", "ruff", "check", "--fix", *scoped),
-        cwd=context.repo_root,
-        env=environment,
-        timeout=context.remaining(),
-        check=False,
-        new_session=True,
+        environment=environment,
     )
-    report.print_step_output(context, completed)
     if not completed.ok:
         report.print_step_error(
             context, f"ruff check failed with exit code {completed.returncode}"

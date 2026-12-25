@@ -157,8 +157,6 @@ _nucleus_check() {
     '--scoped[Run scoped checks]' \
     '--full[Run full checks]' \
     '--online[Run online checks]' \
-    '--verbose[Stream step output; optional step ids]:verbose:' \
-    '--no-verbose[Suppress step output streaming]' \
     '--only-steps[Run only the specified step IDs]:only steps:->steps' \
     '--list-steps[Print registered step IDs, one per line]' \
     '1:subcommand:->subcmd' \
@@ -589,11 +587,9 @@ _nucleus_svc() {
 _nucleus_test() {
   _arguments \
     '(-h --help)'{--help,-h}'[Show usage]' \
-    '{-q,--quiet}[Suppress success/progress output across applicable steps]' \
+    '{-q,--quiet}[Suppress step start/finish lines and the passing verdict]' \
     '--fail-fast[Exit immediately on first failure]' \
     '--no-fail-fast[Accumulate all failures]' \
-    '--verbose[Stream step output; optional step ids]:verbose:' \
-    '--no-verbose[Suppress step output streaming]' \
     '--only-steps[Run only the specified step IDs]:only steps:->steps' \
     '--list-steps[Print registered step IDs, one per line]'
   case $state in

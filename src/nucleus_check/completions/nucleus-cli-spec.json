@@ -351,17 +351,6 @@
           "description": "Run online checks"
         },
         {
-          "long": "--verbose",
-          "takesValue": true,
-          "valueType": "string",
-          "description": "Stream step output; optional step ids"
-        },
-        {
-          "long": "--no-verbose",
-          "takesValue": false,
-          "description": "Suppress step output streaming"
-        },
-        {
           "long": "--only-steps",
           "takesValue": true,
           "valueType": "string",
@@ -1661,7 +1650,7 @@
           "long": "--quiet",
           "takesValue": false,
           "short": "-q",
-          "description": "Suppress success/progress output across applicable steps",
+          "description": "Suppress step start/finish lines and the passing verdict",
           "platforms": [
             "posix"
           ]
@@ -1675,17 +1664,6 @@
           "long": "--no-fail-fast",
           "takesValue": false,
           "description": "Accumulate all failures"
-        },
-        {
-          "long": "--verbose",
-          "takesValue": true,
-          "valueType": "string",
-          "description": "Stream step output; optional step ids"
-        },
-        {
-          "long": "--no-verbose",
-          "takesValue": false,
-          "description": "Suppress step output streaming"
         },
         {
           "long": "--only-steps",

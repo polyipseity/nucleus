@@ -33,8 +33,8 @@ _COMMAND = "check"
 The shape is ``nucleus test``'s: one usage line, then one indented paragraph that
 names every flag and the default each pair resolves to.
 """
-_USAGE = """usage: nucleus check [-h|--help] [packer|sh|pwsh] [--fail-fast|--no-fail-fast] [--scoped|--full] [--online] [--verbose[=<ids>]] [--no-verbose] [--only-steps=<ids>] [--list-steps] [<path>...]
-  Run repository validation checks. Without a subcommand, run every step: packer validates Packer templates (--validate-only skips the fmt phase), sh lints shell scripts, and pwsh runs the PowerShell step. --scoped limits the run to the given paths, and --full forces a whole-tree run even when paths are given (default: scoped when paths are given, full otherwise). --fail-fast exits on the first failure; --no-fail-fast accumulates every failure (default: accumulate). --verbose streams every step's output, --verbose=<ids> streams only the given comma-separated step numbers, and --no-verbose suppresses streaming (default: replay failed steps and steps that found nothing in scope). --online asks for the network-gated checks, and a step that cannot reach the network says so. --only-steps=<ids> runs only the given comma-separated step numbers. --list-steps prints the registered step numbers and names.
+_USAGE = """usage: nucleus check [-h|--help] [packer|sh|pwsh] [--fail-fast|--no-fail-fast] [--scoped|--full] [--online] [--only-steps=<ids>] [--list-steps] [<path>...]
+  Run repository validation checks. Without a subcommand, run every step: packer validates Packer templates (--validate-only skips the fmt phase), sh lints shell scripts, and pwsh runs the PowerShell step. --scoped limits the run to the given paths, and --full forces a whole-tree run even when paths are given (default: scoped when paths are given, full otherwise). --fail-fast exits on the first failure; --no-fail-fast accumulates every failure (default: accumulate). --online asks for the network-gated checks, and a step that cannot reach the network says so. --only-steps=<ids> runs only the given comma-separated step numbers. --list-steps prints the registered step numbers and names.
 """
 
 """The usage line and description printed for ``nucleus check packer --help``."""
@@ -79,8 +79,6 @@ class _Options:
     ``scoped`` is the run's final scope: true for ``--scoped`` or a named path,
     false for ``--full`` even when paths were given. ``fail_fast`` defaults to
     false, which accumulates every failure rather than stopping at the first.
-    ``verbose_ids`` names the step numbers whose output streams live, with
-    ``("*",)`` for every step and ``()`` for none.
     """
 
     help: bool
@@ -89,7 +87,6 @@ class _Options:
     fail_fast: bool
     online: bool
     scoped: bool
-    verbose_ids: tuple[str, ...]
     paths: tuple[str, ...]
     subcommand: str | None = None
     validate_only: bool = False
@@ -159,7 +156,6 @@ def _parse(invocation: Invocation) -> _Options:
     online = "online" in invocation.flags
     scoped_flag = "scoped" in invocation.flags
     full_flag = "full" in invocation.flags
-    verbose_ids = _pre_verbose(invocation)
     paths: list[str] = []
     index = 0
     while index < len(invocation.args):
@@ -185,8 +181,6 @@ def _parse(invocation: Invocation) -> _Options:
             only = _numbers(invocation.args[index])
         elif token.startswith("--only-steps="):
             only = _numbers(token.removeprefix("--only-steps="))
-        elif _is_verbose(token):
-            verbose_ids = _verbose_token(token, verbose_ids)
         elif token.startswith("-"):
             raise UsageError(f"unsupported argument '{token}'")
         else:
@@ -205,7 +199,6 @@ def _parse(invocation: Invocation) -> _Options:
         fail_fast=fail_fast,
         online=online,
         scoped=scoped_flag or (bool(paths) and not full_flag),
-        verbose_ids=verbose_ids,
         paths=tuple(paths),
     )
 
@@ -244,40 +237,10 @@ def _parse_subcommand(invocation: Invocation) -> _Options:
         fail_fast=False,
         online=False,
         scoped=bool(paths) or scoped,
-        verbose_ids=(),
         paths=paths,
         subcommand=name,
         validate_only=validate_only,
     )
-
-
-def _is_verbose(token: str) -> bool:
-    """Return whether ``token`` is one of the streaming spellings."""
-    return (
-        token == "--verbose"
-        or token.startswith("--verbose=")
-        or token == "--no-verbose"
-    )
-
-
-def _pre_verbose(invocation: Invocation) -> tuple[str, ...]:
-    """Return the ids a pre-command ``--verbose`` names, or ``()`` for none.
-
-    Dispatch records the flags as a set, so their order is gone; the positive
-    flag wins that conflict, and a value-less spelling streams every step.
-    """
-    if "verbose" in invocation.flags:
-        return _numbers(invocation.values.get("verbose", "")) or ("*",)
-    return ()
-
-
-def _verbose_token(token: str, current: tuple[str, ...]) -> tuple[str, ...]:
-    """Return the streaming selection after ``token``, in the caller's order."""
-    if token == "--verbose":
-        return ("*",)
-    if token == "--no-verbose":
-        return ()
-    return _numbers(token.removeprefix("--verbose="))
 
 
 def _numbers(raw: str) -> tuple[str, ...]:
@@ -315,7 +278,6 @@ def _run(options: _Options) -> int:
             scoped=options.scoped,
             explicit=options.only is not None,
             fail_fast=options.fail_fast,
-            verbose_ids=options.verbose_ids,
             online=options.online,
         )
 

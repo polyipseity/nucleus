@@ -41,7 +41,7 @@ Inspect the tree before assuming files, tests, or commands. Keep this file short
 - Prefer preview, beta, or canary; stable needs `# WHY:`.
 - Do not hide meaningful errors (`2>/dev/null`, `|| true`, `-ErrorAction SilentlyContinue`) unless expected, justified, and still checked.
 - Pause below 1% free space or on out-of-space error; search only inside the task target (`resource-boundaries.instructions.md`).
-- Output: `output-handling.instructions.md`. Annotations: `comment-annotations.instructions.md`. Privileges: hard error in `src/`, escalation in `scripts/` (`script-authoring.instructions.md`). Packages: `package-installation-scope.instructions.md`. Host scope: `host-filesystem-scope.instructions.md`. Tests: `testing.instructions.md`. Runner: `step-runner.instructions.md`, whose steps live in `src/nucleus_check/` and `src/nucleus_test/`.
+- Output: `output-handling.instructions.md`. Annotations: `comment-annotations.instructions.md`. Privileges: hard error in `src/`, escalation in `scripts/` (`script-authoring.instructions.md`). Packages: `package-installation-scope.instructions.md`. Host scope: `host-filesystem-scope.instructions.md`. Tests: `testing.instructions.md`. Runner: `step-runner.instructions.md` (live source-labelled streaming), whose steps live in `src/nucleus_check/` and `src/nucleus_test/`.
 - Shared state flows through the immutable step context (`nucleus/core/context.py`), never ambient scope.
 
 ## Directory roots

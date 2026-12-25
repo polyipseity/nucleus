@@ -871,12 +871,10 @@ $nucleusCheckFlags = @(
   '--help',
   '--list-steps',
   '--no-fail-fast',
-  '--no-verbose',
   '--online',
   '--only-steps',
   '--scoped',
-  '--validate-only',
-  '--verbose'
+  '--validate-only'
 )
 
 $nucleusCloudFlags = @(
@@ -978,9 +976,7 @@ $nucleusTestFlags = @(
   '--help',
   '--list-steps',
   '--no-fail-fast',
-  '--no-verbose',
-  '--only-steps',
-  '--verbose'
+  '--only-steps'
 )
 
 $nucleusUpdateFlags = @(
@@ -1275,7 +1271,7 @@ Register-ArgumentCompleter -CommandName nucleus -ScriptBlock {
     }
     'check' {
       $nucleusCheckCommands | Where-Object { $_ -like "$wordToComplete*" }
-      if ($prev -eq '--only-steps' -or $prev -eq '--verbose') {
+      if ($prev -eq '--only-steps') {
         Get-NucleusStepCompletionItemList -Subcommand 'check' -WordToComplete $wordToComplete
       }
       $nucleusCheckFlags | Where-Object { $_ -like "$wordToComplete*" }
@@ -1328,7 +1324,7 @@ Register-ArgumentCompleter -CommandName nucleus -ScriptBlock {
       $nucleusUtilsFlags | Where-Object { $_ -like "$wordToComplete*" }
     }
     'test' {
-      if ($prev -eq '--only-steps' -or $prev -eq '--verbose') {
+      if ($prev -eq '--only-steps') {
         Get-NucleusStepCompletionItemList -Subcommand 'test' -WordToComplete $wordToComplete
       }
       $nucleusTestFlags | Where-Object { $_ -like "$wordToComplete*" }

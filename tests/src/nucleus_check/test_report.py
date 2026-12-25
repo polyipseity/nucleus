@@ -1,11 +1,20 @@
-"""Tests for the F3 header and the F4 summary table."""
+"""Tests for the step label writer and the F4 summary table."""
+
+from pathlib import Path
 
 import pytest
 
+from nucleus.core import output
 from nucleus.core.output import Palette
-from nucleus.core.steps import Outcome, Status, Step
+from nucleus.core.steps import Outcome, Reporter, Status, Step
+from nucleus.core.steps import report as steps_report
+from nucleus_check import cli as check_cli
+from nucleus_check import report as check_report
 from nucleus_check.registration import StepContext
-from nucleus_check.report import print_header, print_summary
+from nucleus_check.report import print_step_message, print_summary
+from nucleus_test import cli as test_cli
+from nucleus_test import report as test_report
+from nucleus_test.registration import RunContext
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -19,31 +28,80 @@ def _pass(_context: StepContext, _paths: tuple[str, ...]) -> int:
     return 0
 
 
-def _step(number: int, name: str) -> Step[StepContext]:
+def _step(number: int, name: str, step_id: str = "") -> Step[StepContext]:
     """Return a step record that names no real file."""
-    return Step(number=number, name=name, run=_pass)
+    return Step(number=number, name=name, run=_pass, id=step_id)
 
 
-def test_the_header_is_a_blank_line_then_a_bold_cyan_section(
-    capsys: pytest.CaptureFixture[str],
+def _context(tmp_path: Path, label: str) -> StepContext:
+    """Return a step context carrying ``label``."""
+    return StepContext(
+        number=1,
+        label=label,
+        repo_root=tmp_path,
+        wave=tmp_path,
+        nix_config="",
+        has_args=False,
+        deadline=None,
+        shell_paths=(),
+        powershell_paths=(),
+        packer_paths=(),
+        nix_paths=(),
+        cached_nix_paths=(),
+        cached_yaml_paths=(),
+        cached_json_paths=(),
+        cached_shell_paths=(),
+    )
+
+
+def _test_context(tmp_path: Path, label: str) -> RunContext:
+    """Return a test step context carrying ``label``."""
+    return RunContext(
+        number=3,
+        label=label,
+        repo_root=tmp_path,
+        wave=tmp_path,
+        nix_config="",
+        quiet=False,
+        deadline=None,
+        nix_files=(),
+    )
+
+
+def test_step_body_line_carries_check_or_test_label(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:
-    """The F3 line carries the number and the name, bold and cyan."""
-    print_header(_step(1, "One"), Palette(stdout_enabled=True, stderr_enabled=False))
+    """A check or test step body line is prefixed with the step's own label."""
+    print_step_message(_context(tmp_path, "check[02 PowerShell syntax]"), "body line")
 
     captured = capsys.readouterr()
-    assert captured.out == "\n\x1b[1m\x1b[36m=== [01] One ===\x1b[0m\n"
+    assert captured.out == "check[02 PowerShell syntax]: body line\n"
+    assert captured.err == ""
+
+    test_report.print_step_message(
+        _test_context(tmp_path, "test[03 pytest]"), "body line"
+    )
+
+    captured = capsys.readouterr()
+    assert captured.out == "test[03 pytest]: body line\n"
     assert captured.err == ""
 
 
-def test_the_header_names_why_a_step_did_not_run(
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    """A skipped step's header carries the runner's reason after the title."""
-    print_header(_step(10, "Completions"), _PLAIN, state="not applicable (mode: full)")
-
-    captured = capsys.readouterr()
-    assert captured.out == ("\n=== [10] Completions === not applicable (mode: full)\n")
-    assert captured.err == ""
+def test_check_and_test_no_longer_have_sections_or_f2_markers() -> None:
+    """The removed section, capture, marker, and verbose APIs are gone everywhere."""
+    for name in ("header", "capture", "marker", "marker_text", "raw", "step_output"):
+        assert not hasattr(Reporter, name)
+    assert not hasattr(steps_report, "Headers")
+    assert not hasattr(steps_report, "section_title")
+    assert not hasattr(output, "format_section")
+    assert not hasattr(output, "format_step_marker")
+    assert not hasattr(output, "section_title")
+    for module in (check_report, test_report):
+        assert not hasattr(module, "print_section")
+        assert not hasattr(module, "print_marker")
+    for usage in (check_cli._USAGE, test_cli._USAGE):
+        assert "--verbose" not in usage
+        assert "--no-verbose" not in usage
 
 
 def test_the_table_aligns_the_verdicts_and_the_durations(
@@ -56,7 +114,7 @@ def test_the_table_aligns_the_verdicts_and_the_durations(
             step=_step(2, "Two"), status=Status.SKIP, detail="not-selected", seconds=0.0
         ),
         Outcome(
-            step=_step(3, "Three"),
+            step=_step(3, "Three", "three"),
             status=Status.FAIL,
             detail="exited with status 3",
             seconds=2.5,
@@ -75,9 +133,9 @@ def test_the_table_aligns_the_verdicts_and_the_durations(
         "  sum of steps:  3.734 s\n"
         "  wall clock:    4.000 s\n"
         "\n"
-        "  Failed steps: 3\n"
+        "  Failed steps: 03 three\n"
     )
-    assert captured.err == "check: error: some checks failed: steps 3\n"
+    assert captured.err == "check: error: some checks failed: steps 03 three\n"
 
 
 def test_a_run_without_a_failure_closes_with_the_success_line(

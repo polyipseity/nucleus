@@ -517,7 +517,7 @@ def _split_lines(buffer: str) -> tuple[list[str], str]:
 
 def _write_line(sink: TextIO, log_handle: TextIO | None, label: str, line: str) -> None:
     """Write one prefixed child line to the terminal sink and optional log atomically."""
-    text = f"{label}: {line}\n"
+    text = f"{label}: {line}\n" if line else f"{label}:\n"
     with _LOCK:
         forward_text(sink, text)
         if log_handle is not None:

@@ -1,7 +1,7 @@
 """The test steps' registry and the context their bodies receive.
 
 ``nucleus test`` names a step by its stable id, so each record carries one and
-``--list-steps``, ``--only-steps``, and ``--verbose=<ids>`` all select by it. A
+``--list-steps`` and ``--only-steps`` select by it. A
 test step may also declare a timeout multiplier, the external tools its body
 starts, and a prepare hook. The context carries the run state each step body
 reads; ``nucleus test`` takes no positional paths, so a whole-tree run is the
@@ -33,10 +33,10 @@ __all__ = (
 
 @dataclass(frozen=True, slots=True)
 class RunContext:
-    """Everything one test run hands a step: its number, inputs, and deadline.
+    """Everything one test run hands a step: its number, label, inputs, and deadline.
 
-    ``number`` is the step's two-digit position, which prefixes its header and
-    its ``[step NN]`` marker. ``wave`` is the run's scratch directory shared by
+    ``number`` is the step's position in the run, and ``label`` is the F1 source
+    label its lines and children carry. ``wave`` is the run's scratch directory shared by
     steps, and ``nix_config`` is the prepared ``NIX_CONFIG`` every nix child
     receives. ``quiet`` is the caller's ``--quiet``. ``nix_files`` is the
     prepared list of ``tests/**/*.nix`` a whole-tree run evaluates, built once
@@ -45,6 +45,7 @@ class RunContext:
     """
 
     number: int
+    label: str
     repo_root: Path
     wave: Path
     nix_config: str

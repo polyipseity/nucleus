@@ -1,5 +1,6 @@
 """Tests for step 04: the secret check, the target table, and the dry run."""
 
+from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
@@ -26,6 +27,7 @@ def _context(root: Path) -> RunContext:
     """Return the run's context for ``root``."""
     return RunContext(
         number=4,
+        label="test[04 system-config-eval]",
         repo_root=root,
         wave=root,
         nix_config="",
@@ -36,7 +38,7 @@ def _context(root: Path) -> RunContext:
 
 
 def _completed(returncode: int = 0, stdout: str = "", stderr: str = "") -> Completed:
-    """Return a finished child the way ``process.run`` reports one."""
+    """Return a finished child the way ``stream.run`` reports one."""
     return Completed(argv=(), returncode=returncode, stdout=stdout, stderr=stderr)
 
 
@@ -74,14 +76,12 @@ def test_a_present_secret_passes_the_check(
     (tmp_path / "src/nucleus_macos/host/alpha.sops.yaml").write_text("ENC\n", "utf-8")
     seen: list[tuple[str, ...]] = []
 
-    def fake_call(
-        _context: RunContext, argv: tuple[str, ...], **_options: object
-    ) -> Completed:
+    def fake_call(argv: Sequence[str], **_options: object) -> Completed:
         """Answer the decrypt with a file holding the declared secret."""
-        seen.append(argv)
+        seen.append(tuple(argv))
         return _completed(stdout="alpha: value\nalpha-other: value\n")
 
-    monkeypatch.setattr(system_config_eval, "call", fake_call)
+    monkeypatch.setattr(system_config_eval.stream, "run", fake_call)
 
     assert system_config_eval._sops_secrets_available(_context(tmp_path), "MacBook")
     assert seen == [
@@ -98,8 +98,8 @@ def test_a_secret_absent_from_the_file_is_reported(
     _host_tree(tmp_path, "alpha.sops.yaml")
     (tmp_path / "src/nucleus_macos/host/alpha.sops.yaml").write_text("ENC\n", "utf-8")
     monkeypatch.setattr(
-        system_config_eval,
-        "call",
+        system_config_eval.stream,
+        "run",
         lambda *_args, **_options: _completed(stdout="beta: value\n"),
     )
 
@@ -117,8 +117,8 @@ def test_macos_evaluates_the_darwin_system(
 ) -> None:
     """The MacBook target is its darwin system derivation."""
     monkeypatch.setattr(
-        system_config_eval,
-        "call",
+        system_config_eval.stream,
+        "run",
         lambda *_args, **_options: pytest.fail("no registry read on macOS"),
     )
 
@@ -184,16 +184,14 @@ def test_the_eval_and_dry_run_ask_for_the_derivation_then_the_graph(
     """Each target is evaluated, then dry-run, and both are named in the output."""
     seen: list[tuple[str, ...]] = []
 
-    def fake_call(
-        _context: RunContext, argv: tuple[str, ...], **_options: object
-    ) -> Completed:
+    def fake_call(argv: Sequence[str], **_options: object) -> Completed:
         """Answer the eval with a derivation and the dry run with a plan."""
-        seen.append(argv)
+        seen.append(tuple(argv))
         if argv[:2] == ("nix", "eval"):
             return _completed(stdout="/nix/store/x.drv")
         return _completed(stdout="these 3 paths would be built")
 
-    monkeypatch.setattr(system_config_eval, "call", fake_call)
+    monkeypatch.setattr(system_config_eval.stream, "run", fake_call)
 
     assert system_config_eval._eval_and_dry_run(
         _context(tmp_path),
@@ -218,8 +216,8 @@ def test_an_empty_derivation_fails_the_target(
 ) -> None:
     """An eval that succeeds with no drvPath is a failure, not an empty success."""
     monkeypatch.setattr(
-        system_config_eval,
-        "call",
+        system_config_eval.stream,
+        "run",
         lambda *_args, **_options: _completed(stdout=""),
     )
 
@@ -304,7 +302,7 @@ def test_a_missing_key_generator_is_a_named_error(
         """Fail the way spawning a program the host does not have fails."""
         raise FileNotFoundError(2, "The system cannot find the file specified")
 
-    monkeypatch.setattr(system_config_eval.process, "run", spawn_fails)
+    monkeypatch.setattr(system_config_eval.stream, "run", spawn_fails)
 
     with pytest.raises(
         RunnerError, match="age-keygen is required but was not found in PATH"

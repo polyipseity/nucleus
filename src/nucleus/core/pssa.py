@@ -28,7 +28,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import jsonio, process
+from nucleus.core import jsonio, stream
 from nucleus.core.jsonio import JSON
 from nucleus.core.steps.child import ChildContext
 from nucleus.core.tree import Tree, TreeError
@@ -394,7 +394,7 @@ def _run_slice(
     failed worker keeps its own words: dropping its stderr would report an
     analyzer that never ran as a clean slice.
     """
-    completed = process.run(
+    completed = stream.run(
         (
             "pwsh",
             "-NoLogo",
@@ -406,11 +406,12 @@ def _run_slice(
             str(settings),
             *(str(target.analyzed) for target in targets),
         ),
+        display=stream.Display.LIVE,
+        label="pssa",
         cwd=context.repo_root,
         env=context.environment(),
         timeout=context.remaining(),
         check=False,
-        new_session=True,
     )
     if not completed.ok:
         detail = completed.stderr.strip()

@@ -16,8 +16,8 @@ from nucleus_test.registration import RunContext
 __all__ = ()
 
 """The usage text the command prints, which callers script against."""
-_USAGE = """usage: nucleus test [-h|--help] [-q|--quiet] [--fail-fast|--no-fail-fast] [--verbose[=<ids>]] [--no-verbose] [--only-steps=<ids>] [--list-steps]
-  Run the repository test suite. With --quiet, suppress success/progress output across applicable steps (failures always shown). With --verbose, stream all step output (default: headers + summaries only). --verbose=<ids> streams only the specified comma-separated step IDs. --fail-fast exits immediately on first failure (default); --no-fail-fast accumulates all failures. --only-steps=<ids> runs only the steps with the given comma-separated IDs. --list-steps prints registered step IDs.
+_USAGE = """usage: nucleus test [-h|--help] [-q|--quiet] [--fail-fast|--no-fail-fast] [--only-steps=<ids>] [--list-steps]
+  Run the repository test suite. With --quiet, suppress step start/finish lines and the passing verdict (failures always shown). --fail-fast exits immediately on first failure (default); --no-fail-fast accumulates all failures. --only-steps=<ids> runs only the steps with the given comma-separated IDs. --list-steps prints registered step IDs.
 """
 
 
@@ -106,29 +106,11 @@ def test_timeout_defaults_when_unset(monkeypatch: pytest.MonkeyPatch) -> None:
     assert cli._timeout() == cli._DEFAULT_TIMEOUT
 
 
-def test_verbose_defaults_to_every_step() -> None:
-    """Bare ``--verbose`` streams every step, which the wildcard spells."""
-    assert cli._parse(_invocation("--verbose")).verbose_ids == ("*",)
-
-
-def test_verbose_with_ids_streams_only_those(monkeypatch: pytest.MonkeyPatch) -> None:
-    """``--verbose=<ids>`` trims and collapses the id list."""
-    monkeypatch.delenv("NUCLEUS_STEP_TIMEOUT", raising=False)
-    assert cli._parse(_invocation("--verbose=nix-tests, , system-config-eval")) == (
-        cli._Options(
-            help=False,
-            list_steps=False,
-            only=None,
-            quiet=False,
-            fail_fast=True,
-            verbose_ids=("nix-tests", "system-config-eval"),
-        )
-    )
-
-
-def test_no_verbose_clears_the_streams() -> None:
-    """``--no-verbose`` after ``--verbose`` leaves nothing streamed."""
-    assert cli._parse(_invocation("--verbose", "--no-verbose")).verbose_ids == ()
+def test_verbose_and_no_verbose_are_rejected() -> None:
+    """The removed verbose spellings fail as unsupported test arguments."""
+    for token in ("--verbose", "--verbose=nix-tests", "--no-verbose"):
+        with pytest.raises(UsageError, match=r"unsupported argument"):
+            cli._parse(_invocation(token))
 
 
 def test_fail_fast_is_the_default_and_the_flag_overrides_it() -> None:
@@ -186,15 +168,8 @@ def test_help_wins_over_a_malformed_timeout(
 
 def test_a_pre_command_conflict_resolves_to_the_positive_flag() -> None:
     """``invocation.flags`` is a set, so the conflict needs one declared winner."""
-    streaming = cli._parse(
-        _invocation(
-            flags=frozenset({"verbose", "no-verbose"}),
-            values={"verbose": "nix-tests"},
-        )
-    )
     fail_fast = cli._parse(_invocation(flags=frozenset({"fail-fast", "no-fail-fast"})))
 
-    assert streaming.verbose_ids == ("nix-tests",)
     assert fail_fast.fail_fast is True
 
 
@@ -206,7 +181,6 @@ def _bare_options() -> cli._Options:
         only=None,
         quiet=False,
         fail_fast=True,
-        verbose_ids=(),
     )
 
 

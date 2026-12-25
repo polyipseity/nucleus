@@ -1,22 +1,18 @@
-"""Running one step: capture, the deadline, and the timeout multiplier.
+"""Running one step: the deadline and the timeout multiplier.
 
 A step runs in this process, so nothing can kill its body from outside; a body
 that shells out gives every child the context's remaining time, and the deadline
-below stays as the backstop for a body that overruns on its own. A command
-chooses whether the body's two streams are captured into one buffer (``test``)
-or reach the console as they are written (``check``).
+below stays as the backstop for a body that overruns on its own. The body writes
+straight to the console under its source label; nothing is captured.
 """
 
-import contextlib
-import io
-import sys
 import time
 from collections.abc import Mapping, Sequence
 from types import MappingProxyType
 
 from nucleus.core.platform_ import Host
 from nucleus.core.steps.registry import Outcome, Scope, Status, Step
-from nucleus.core.steps.report import Capture, Reporter, section_title
+from nucleus.core.steps.report import Reporter, step_label
 
 """Public API of this module."""
 __all__ = ("RunnerError", "effective_timeout", "execute")
@@ -62,70 +58,49 @@ def execute[ContextT](
     context: ContextT,
     *,
     timeout: float | None,
-    capture: bool,
     reporter: Reporter,
     arguments: Sequence[str] = (),
     bound_return: bool = True,
-) -> tuple[Outcome[ContextT], Capture]:
-    """Run ``step``'s body and return its verdict and the output it wrote.
+) -> Outcome[ContextT]:
+    """Run ``step``'s body live and return its verdict.
 
-    ``capture`` redirects both streams into one buffer, which preserves the
-    order they were written; two separate captures would lose the interleaving.
-    Otherwise the body writes straight to the console. A zero exit is a pass and any other exit is a
-    failure. ``arguments`` are the caller's positional paths, which the body
-    receives after its own inputs. ``timeout`` of ``None`` sets no deadline, and
-    ``bound_return`` checks the wall clock once the body returns, which is the
-    only bound an in-process body has.
+    A zero exit is a pass and any other exit is a failure. ``arguments`` are the
+    caller's positional paths, which the body receives after its own inputs.
+    ``timeout`` of ``None`` sets no deadline, and ``bound_return`` checks the
+    wall clock once the body returns, which is the only bound an in-process body
+    has.
     """
-    header = section_title(step)
     started = time.monotonic()
-    buffer = io.StringIO()
     try:
-        if capture:
-            with contextlib.redirect_stdout(buffer), contextlib.redirect_stderr(buffer):
-                code = step.run(context, tuple(arguments))
-        else:
-            code = step.run(context, tuple(arguments))
+        code = step.run(context, tuple(arguments))
     # WHY TimeoutError first: it subclasses OSError, so the broader clause would
     # report an overrun as a step that could not start.
     except TimeoutError:
-        return _overrun(step, timeout, started, header, reporter, capture)
+        return _overrun(step, timeout, started, reporter)
     except OSError as error:
         raise RunnerError(f"cannot run step {step.number:02d}: {error}") from error
     seconds = time.monotonic() - started
     if bound_return and timeout is not None and seconds > timeout:
-        return _overrun(step, timeout, started, header, reporter, capture)
+        return _overrun(step, timeout, started, reporter)
     status = Status.PASS if code == 0 else Status.FAIL
     detail = "" if code == 0 else f"exited with status {code}"
-    lines = tuple(buffer.getvalue().splitlines()) if capture else ()
-    return (
-        Outcome(step=step, status=status, detail=detail, seconds=seconds),
-        Capture(header=header, lines=lines),
-    )
+    return Outcome(step=step, status=status, detail=detail, seconds=seconds)
 
 
 def _overrun[ContextT](
     step: Step[ContextT],
     timeout: float | None,
     started: float,
-    header: str,
     reporter: Reporter,
-    capture: bool,
-) -> tuple[Outcome[ContextT], Capture]:
+) -> Outcome[ContextT]:
     """Return the failure the runner reports for a step past its deadline."""
     seconds = time.monotonic() - started
     message = f"step {step.number:02d} exceeded its {timeout}s timeout"
-    if capture:
-        lines = (f"{reporter.command}: {message}",)
-    else:
-        # WHY stdout: check's step writes its own lines there, so the overrun
-        # message follows the step's output rather than stderr.
-        sys.stdout.write(message + "\n")
-        lines = ()
-    return (
-        Outcome(step=step, status=Status.FAIL, detail=message, seconds=seconds),
-        Capture(header=header, lines=lines),
+    reporter.error(
+        message,
+        label=step_label(reporter.command, step.number, step.id or step.name),
     )
+    return Outcome(step=step, status=Status.FAIL, detail=message, seconds=seconds)
 
 
 def _timeout_applies(scope: Scope, host: Host) -> bool:

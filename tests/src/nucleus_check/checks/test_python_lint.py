@@ -6,6 +6,7 @@ from typing import cast
 
 import pytest
 
+from nucleus.core import stream
 from nucleus_check.checks import python_lint
 from tests.src.nucleus_check.checks._steps import completed, make_context, stub_run
 
@@ -44,7 +45,7 @@ def test_step_04_reports_a_missing_uv_without_starting_a_child(
     assert calls == []
     assert captured.out == ""
     assert captured.err == (
-        "[step 04] check: error: uv is required but was not found in PATH\n"
+        "check[04 Python lint (ruff)]: error: uv is required but was not found in PATH\n"
     )
 
 
@@ -64,7 +65,7 @@ def test_step_04_skips_a_scoped_run_with_no_python_files(
     assert code == 0
     assert calls == []
     assert captured.out == (
-        "[step 04] check: 0 Python files in scope — ruff not run.\n"
+        "check[04 Python lint (ruff)]: 0 Python files in scope — ruff not run.\n"
     )
     assert captured.err == ""
 
@@ -103,7 +104,8 @@ def test_step_04_passes_scoped_python_files_in_order(
     assert options[0]["cwd"] == tmp_path
     assert options[0]["timeout"] is None
     assert options[0]["check"] is False
-    assert options[0]["new_session"] is True
+    assert options[0]["display"] == stream.Display.LIVE
+    assert options[0]["label"] == "check[04 Python lint (ruff)]"
     # WHY the cast: the recorder keeps every option value in one union, so name
     # the shape the step's own ``env`` argument carries and check it at runtime.
     environment = cast("Mapping[str, str]", options[0]["env"])
@@ -111,7 +113,7 @@ def test_step_04_passes_scoped_python_files_in_order(
     assert environment["NUCLEUS_KEEP"] == "kept"
     assert environment["NUCLEUS_REPO_ROOT"] == str(tmp_path)
     assert environment["NIX_CONFIG"] == "run-config"
-    assert captured.out == "[step 04] check: ruff check passed.\n"
+    assert captured.out == "check[04 Python lint (ruff)]: ruff check passed.\n"
     assert captured.err == ""
 
 
@@ -130,15 +132,15 @@ def test_step_04_runs_ruff_over_the_whole_tree_without_paths(
     captured = capsys.readouterr()
     assert code == 0
     assert calls == [("uv", "run", "--locked", "--no-sync", "ruff", "check", "--fix")]
-    assert captured.out == "[step 04] check: ruff check passed.\n"
+    assert captured.out == "check[04 Python lint (ruff)]: ruff check passed.\n"
 
 
-def test_step_04_replays_a_failing_run_and_returns_its_code(
+def test_step_04_streams_a_failing_run_and_returns_its_code(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """A failing ruff prints its streams, an error line, and its own exit code."""
+    """A failing ruff streams its output, then an error line, and returns its code."""
     _found_uv(monkeypatch)
     calls = stub_run(
         monkeypatch,
@@ -151,8 +153,8 @@ def test_step_04_replays_a_failing_run_and_returns_its_code(
     captured = capsys.readouterr()
     assert code == 2
     assert calls == [("uv", "run", "--locked", "--no-sync", "ruff", "check", "--fix")]
-    assert captured.out == "[step 04] one.py:1:1: E501\n"
+    assert captured.out == "check[04 Python lint (ruff)]: one.py:1:1: E501\n"
     assert captured.err == (
-        "[step 04] ruff: failed\n"
-        "[step 04] check: error: ruff check failed with exit code 2\n"
+        "check[04 Python lint (ruff)]: ruff: failed\n"
+        "check[04 Python lint (ruff)]: error: ruff check failed with exit code 2\n"
     )
