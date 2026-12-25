@@ -506,6 +506,18 @@ def test_gc_malformed_env_values_keep_the_defaults(
     assert watched[0].interval == 30
 
 
+@_nix_gc
+def test_gc_negative_deadline_disables_the_bound(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A negative deadline disables the bound instead of failing the watch."""
+    _stub(tmp_path, "nix-collect-garbage", "sleep 1.3\nexit 4")
+    monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
+    monkeypatch.setenv("NUCLEUS_STORE_LOCK_DEADLINE", "-5")
+    assert nixgc.collect_garbage("7d") == 4
+    assert "timed out waiting for the Nix store lock" not in capsys.readouterr().err
+
+
 def test_missing_collect_garbage_binary_is_reported(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

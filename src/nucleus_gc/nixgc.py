@@ -61,8 +61,12 @@ def collect_garbage(expiry: str) -> int:
     its deadline and the child was stopped. Progress names the elapsed wait from
     the lock marker until the child reports finding the collector roots.
     """
-    deadline = _whole_seconds(
-        os.environ.get("NUCLEUS_STORE_LOCK_DEADLINE"), _DEFAULT_DEADLINE
+    # WHY the clamp: a negative deadline disables the bound, matching a zero.
+    deadline = max(
+        0,
+        _whole_seconds(
+            os.environ.get("NUCLEUS_STORE_LOCK_DEADLINE"), _DEFAULT_DEADLINE
+        ),
     )
     interval = _interval(os.environ.get("NUCLEUS_STORE_LOCK_PROGRESS_INTERVAL"))
     binary = os.environ.get("NUCLEUS_NIX_COLLECT_GARBAGE_BIN") or "nix-collect-garbage"
