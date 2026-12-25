@@ -498,6 +498,8 @@ def _dsc(
             wallpaper,
             "--existing-wallpaper",
             "",
+            "--repo-root",
+            str(paths.repo_root),
             "--temp-dir",
             tempfile.gettempdir(),
             "--fallback-wallpaper",

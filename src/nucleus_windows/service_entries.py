@@ -534,13 +534,14 @@ def _repeated(argv: Sequence[str], name: str) -> tuple[str, ...]:
 
 
 def winget_configuration_main(argv: Sequence[str]) -> int:
-    """Render the DSC configuration from ``--config-path`` and the wallpaper."""
+    """Render the DSC configuration from ``--config-path``, wallpaper, and root."""
     parsed = _parse(
         argv,
         (
             "--config-path",
             "--wallpaper-path",
             "--existing-wallpaper",
+            "--repo-root",
             "--temp-dir",
             "--fallback-wallpaper",
         ),
@@ -551,6 +552,7 @@ def winget_configuration_main(argv: Sequence[str]) -> int:
         Path(parsed["--config-path"]),
         wallpaper_path=parsed["--wallpaper-path"],
         existing_wallpaper=parsed["--existing-wallpaper"],
+        repo_root=parsed["--repo-root"],
         temp_dir=Path(parsed["--temp-dir"]),
         fallback_wallpaper=Path(parsed["--fallback-wallpaper"]),
     )
