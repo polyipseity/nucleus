@@ -1,5 +1,6 @@
 """The Windows apply's command line, preflight, and pinning names."""
 
+import re
 from collections.abc import Mapping
 from pathlib import Path
 from typing import cast
@@ -307,6 +308,37 @@ def test_every_scheduled_task_embeds_the_checkout_root(tmp_path: Path) -> None:
             assert "NUCLEUS_REPO_ROOT not set" not in action, name
             if "python-handover.ps1" in action:
                 assert f"$RepoRoot = '{repo_root}'" in action, name
+
+
+"""A checkout root carrying an apostrophe and a space."""
+_APOSTROPHE_ROOT = r"C:\Users\O'Brien\My Repo"
+
+
+def test_nested_powershell_commands_escape_their_literals(tmp_path: Path) -> None:
+    """Nested pwsh -Command strings wrap only escaped values in single quotes."""
+    host = _ROOT / "src" / "nucleus_windows" / "host"
+    escaped_root = _APOSTROPHE_ROOT.replace("'", "''")
+    for name in _SCHEDULER_DOCUMENTS:
+        resolved = dsc_apply.apply_configuration(
+            host / name, repo_root=_APOSTROPHE_ROOT, temp_dir=tmp_path, run=False
+        )
+        actions = _scheduler_actions(dsc_document.load(resolved))
+        assert actions, name
+        for action in actions:
+            assert _APOSTROPHE_ROOT not in action, name
+            if "python-handover.ps1" in action:
+                assert f"$RepoRoot = '{escaped_root}'" in action, name
+            escaped = set(
+                re.findall('\\$(\\w+) = \\$[\\w.]+ -replace "\'", "\'\'"', action)
+            )
+            for line in action.splitlines():
+                if '-Command "' not in line:
+                    continue
+                nested = line.split('-Command "', 1)[1].rsplit('"', 1)[0]
+                interpolated = re.findall("'\\$(\\w+)'", nested)
+                assert interpolated, line
+                for variable in interpolated:
+                    assert variable in escaped, line
 
 
 def test_the_root_token_becomes_one_escaped_powershell_literal(

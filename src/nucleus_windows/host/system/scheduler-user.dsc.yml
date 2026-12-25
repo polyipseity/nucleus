@@ -29,7 +29,11 @@ resources:
               New-Item -Path $LogDir -ItemType Directory -Force -ErrorAction SilentlyContinue
               $StdoutLog = Join-Path $LogDir "stdout.log"
               $StderrLog = Join-Path $LogDir "stderr.log"
-              & pwsh.exe -WindowStyle Hidden -NoLogo -ExecutionPolicy Bypass -NoProfile -Command "& '$CamillaGUIBin' -c '$ConfigPath' 1>> '$StdoutLog' 2>> '$StderrLog'"
+              $CamillaGUIBinLiteral = $CamillaGUIBin -replace "'", "''"
+              $ConfigPathLiteral = $ConfigPath -replace "'", "''"
+              $StdoutLogLiteral = $StdoutLog -replace "'", "''"
+              $StderrLogLiteral = $StderrLog -replace "'", "''"
+              & pwsh.exe -WindowStyle Hidden -NoLogo -ExecutionPolicy Bypass -NoProfile -Command "& '$CamillaGUIBinLiteral' -c '$ConfigPathLiteral' 1>> '$StdoutLogLiteral' 2>> '$StderrLogLiteral'"
             Trigger: AtLogOn
             Enabled: true
             RunWithHighestPrivileges: false
@@ -57,7 +61,10 @@ resources:
               $StderrLog = Join-Path $LogDir "stderr.log"
               $Cmd = Get-Command -Name "discord-music-rpc" -ErrorAction SilentlyContinue
               if ($Cmd) {
-                & pwsh.exe -WindowStyle Hidden -NoLogo -ExecutionPolicy Bypass -NoProfile -Command "& '$($Cmd.Source)' 1>> '$StdoutLog' 2>> '$StderrLog'"
+                $CmdSourceLiteral = $Cmd.Source -replace "'", "''"
+                $StdoutLogLiteral = $StdoutLog -replace "'", "''"
+                $StderrLogLiteral = $StderrLog -replace "'", "''"
+                & pwsh.exe -WindowStyle Hidden -NoLogo -ExecutionPolicy Bypass -NoProfile -Command "& '$CmdSourceLiteral' 1>> '$StdoutLogLiteral' 2>> '$StderrLogLiteral'"
               }
             Trigger: AtLogOn
             Enabled: true
@@ -87,7 +94,9 @@ resources:
                 Write-Output "replica-sync: python handover not found at '$Handover'"
                 exit 1
               }
-              & pwsh.exe -NoLogo -ExecutionPolicy Bypass -Command ". '$Handover'; Invoke-NucleusPythonHandover -Command 'cloud' -Module 'nucleus_cloud' -RepoRoot '$RepoRoot' -Arguments @('sync')"
+              $HandoverLiteral = $Handover -replace "'", "''"
+              $RepoRootLiteral = $RepoRoot -replace "'", "''"
+              & pwsh.exe -NoLogo -ExecutionPolicy Bypass -Command ". '$HandoverLiteral'; Invoke-NucleusPythonHandover -Command 'cloud' -Module 'nucleus_cloud' -RepoRoot '$RepoRootLiteral' -Arguments @('sync')"
             Trigger: Daily
             AtTime: 12:00
             DaysInterval: 1
