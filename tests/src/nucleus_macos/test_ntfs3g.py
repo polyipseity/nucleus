@@ -8,10 +8,13 @@ which these tests must never touch. The stage cases replace the process runner, 
 no compiler, patch, or make ever runs.
 """
 
+import io
 import json
 import os
 import shutil
 import sys
+import threading
+import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -504,3 +507,89 @@ def test_a_failing_stage_stops_the_build_and_records_nothing(
     assert len(stages.calls) == 2
     assert record.read_text(encoding="utf-8") == before
     assert "ntfs-3g: error: BUILD FAILED (exit 3); see " in capsys.readouterr().err
+
+
+def test_exec_drops_inherited_developer_dir_and_serves_eof_without_a_patch(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A build stage drops inherited DEVELOPER_DIR, merges env, and owns stdin."""
+    monkeypatch.setenv("DEVELOPER_DIR", "/wrong/sdk")
+    environment = {
+        name: value for name, value in os.environ.items() if name != "DEVELOPER_DIR"
+    }
+    environment["KEEP"] = "merged"
+    log = tmp_path / "build.log"
+    code = (
+        "import os, sys\n"
+        "print(os.environ.get('DEVELOPER_DIR', 'absent'))\n"
+        "print(os.environ.get('KEEP', 'missing'))\n"
+        "print(repr(sys.stdin.read()))\n"
+    )
+    assert (
+        build_ntfs3g._exec((sys.executable, "-c", code), tmp_path, environment, log)
+        == 0
+    )
+    expected = "ntfs-3g: absent\nntfs-3g: merged\nntfs-3g: ''\n"
+    assert capsys.readouterr().out == expected
+    assert log.read_text(encoding="utf-8") == expected
+
+
+def test_exec_tees_ordered_output_into_the_log_while_the_child_runs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Output reaches the log and terminal live, in order, and survives failure."""
+    ready = tmp_path / "ready"
+    gate = tmp_path / "gate"
+    log = tmp_path / "build.log"
+    code = (
+        "import pathlib, sys, time\n"
+        "sys.stdout.write('out-one\\n')\n"
+        "sys.stdout.flush()\n"
+        "sys.stderr.write('err-two\\n')\n"
+        "sys.stderr.flush()\n"
+        "sys.stdout.write('out-three\\n')\n"
+        "sys.stdout.flush()\n"
+        f"pathlib.Path({str(ready)!r}).write_text('ok', encoding='utf-8')\n"
+        "deadline = time.monotonic() + 5\n"
+        f"while not pathlib.Path({str(gate)!r}).exists() "
+        "and time.monotonic() < deadline:\n"
+        "    time.sleep(0.01)\n"
+        "raise SystemExit(4)\n"
+    )
+    out, err = io.StringIO(), io.StringIO()
+    monkeypatch.setattr(sys, "stdout", out)
+    monkeypatch.setattr(sys, "stderr", err)
+    results: list[int] = []
+    thread = threading.Thread(
+        target=lambda: results.append(
+            build_ntfs3g._exec(
+                (sys.executable, "-c", code), tmp_path, dict(os.environ), log
+            )
+        )
+    )
+    thread.start()
+    expected = "ntfs-3g: out-one\nntfs-3g: err-two\nntfs-3g: out-three\n"
+    try:
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            if (
+                ready.exists()
+                and log.exists()
+                and log.read_text(encoding="utf-8") == expected
+            ):
+                break
+            time.sleep(0.02)
+        assert ready.exists()
+        assert thread.is_alive()
+        assert log.read_text(encoding="utf-8") == expected
+        assert out.getvalue() == expected
+        gate.write_text("release", encoding="utf-8")
+    finally:
+        if thread.is_alive():
+            gate.write_text("release", encoding="utf-8")
+        thread.join(timeout=5)
+    assert not thread.is_alive()
+    assert results == [4]
+    assert log.read_text(encoding="utf-8") == expected

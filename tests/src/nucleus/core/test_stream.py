@@ -278,6 +278,29 @@ def test_live_sets_pythonunbuffered_for_python_children() -> None:
     assert custom_out.getvalue() == "test: custom\n"
 
 
+def test_live_unset_env_removes_inherited_variables_and_merges_overrides(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Named variables are dropped after the parent env and overrides merge."""
+    monkeypatch.setenv("INHERITED_TO_DROP", "parent-value")
+    out, err = io.StringIO(), io.StringIO()
+    argv = _python(
+        "import os; "
+        "print(os.environ.get('INHERITED_TO_DROP', '<absent>')); "
+        "print(os.environ.get('OVERRIDDEN', '<absent>'))"
+    )
+    stream.run(
+        argv,
+        display=stream.Display.LIVE,
+        label="test",
+        env={"OVERRIDDEN": "merged"},
+        unset_env=("INHERITED_TO_DROP",),
+        out=out,
+        err=err,
+    )
+    assert out.getvalue() == "test: <absent>\ntest: merged\n"
+
+
 def test_live_merge_writes_one_ordered_log_and_terminal_copy(
     tmp_path: Path,
 ) -> None:

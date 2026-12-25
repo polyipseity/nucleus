@@ -111,6 +111,7 @@ def run(
     shown_input: str | None = None,
     cwd: Path | None = None,
     env: Mapping[str, str] | None = None,
+    unset_env: Sequence[str] = (),
     input: str | None = None,
     timeout: float | None = None,
     watch: LockWatch | None = None,
@@ -158,6 +159,8 @@ def run(
     child_env = dict(os.environ)
     if env is not None:
         child_env.update(env)
+    for name in unset_env:
+        child_env.pop(name, None)
     if live and stdio is Stdio.PIPE:
         child_env.setdefault("PYTHONUNBUFFERED", "1")
 

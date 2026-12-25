@@ -684,20 +684,19 @@ def test_ntfs3g_gui_env_rosetta_commands_stream(
 ) -> None:
     """NTFS, GUI environment, and Rosetta children all stream live with labels."""
     log = tmp_path / "build.log"
-    with log.open("w", encoding="utf-8") as handle:
-        assert (
-            build_ntfs3g._exec(
-                (sys.executable, "-c", "print('stage-marker')"),
-                tmp_path,
-                dict(os.environ),
-                handle,
-            )
-            == 0
+    assert (
+        build_ntfs3g._exec(
+            (sys.executable, "-c", "print('stage-marker')"),
+            tmp_path,
+            dict(os.environ),
+            log,
         )
+        == 0
+    )
     captured = capsys.readouterr()
     assert "ntfs-3g: running" in captured.err
     assert "ntfs-3g: stage-marker\n" in captured.out
-    assert "stage-marker\n" in log.read_text(encoding="utf-8")
+    assert log.read_text(encoding="utf-8") == "ntfs-3g: stage-marker\n"
 
     assert gui_env.run_all_vars("echo gui-env-marker") is None
     captured = capsys.readouterr()
