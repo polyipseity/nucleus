@@ -5,6 +5,7 @@
 $ErrorActionPreference = "Stop"
 
 $root = Split-Path -Parent $PSScriptRoot
+. (Join-Path $root 'src/nucleus_utils/shell/bootstrap-output.ps1')
 
 function Get-BootstrapHelpTarget {
   param([string[]]$Arguments)
@@ -50,16 +51,6 @@ if ($helpTarget -eq 'bootstrap') {
 if ($helpTarget -eq 'apply') {
   [Console]::Out.Write([System.IO.File]::ReadAllText((Join-Path $root 'src/nucleus_windows/apply-usage.txt')))
   exit 0
-}
-
-function Write-BootstrapError {
-  param([string]$Message)
-  [Console]::Error.WriteLine("bootstrap: error: $Message")
-}
-
-function Write-BootstrapInfo {
-  param([string]$Message)
-  Write-Output "bootstrap: $Message"
 }
 
 function Test-VersionGe {

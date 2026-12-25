@@ -360,11 +360,19 @@ def test_logging_format_guards_every_colour_helper(tmp_path: Path) -> None:
     scanned = repo_policy_pattern._logging_format(_tree(tmp_path), True, ())
 
     assert [finding.message for finding in scanned.report.findings] == [
-        (
-            f"{repo_policy_pattern._PYTHON_COLOR_HELPER} does not read NO_COLOR "
-            "(logging-format self-check)"
-        )
+        f"{path} does not read NO_COLOR (logging-format self-check)"
+        for path, _ in repo_policy_pattern._COLOR_GUARDS
     ]
+
+
+def test_logging_format_allows_only_the_colour_helper_allowlist(
+    tmp_path: Path,
+) -> None:
+    """An allowlisted helper may carry ANSI while a normal script may not."""
+    for path, guard in repo_policy_pattern._COLOR_GUARDS:
+        _write(tmp_path, path, f"# {guard}\nprintf '\\033[31m'\n")
+    scanned = repo_policy_pattern._logging_format(_tree(tmp_path), True, ())
+    assert not scanned.report.findings
 
 
 def test_logging_format_a_mention_in_prose_is_not_the_guard(tmp_path: Path) -> None:

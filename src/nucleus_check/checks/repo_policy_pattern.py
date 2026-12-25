@@ -511,6 +511,8 @@ def _logging_format(tree: Tree, has_args: bool, paths: tuple[str, ...]) -> _Scan
 
 def _logging_messages(path: str, line: str) -> list[str]:
     """Return the logging findings one line carries, in check order."""
+    if path in _COLOR_HELPER_PATHS:
+        return []
     messages: list[str] = []
     if _LOGGING_ANSI.search(line):
         messages.append("raw ANSI escape literal (use shared color helpers)")
@@ -528,11 +530,23 @@ def _logging_messages(path: str, line: str) -> list[str]:
 
 """The colour helpers and the code form of the guard each one must keep.
 
-A bare ``NO_COLOR`` substring is not this check: prose that names the variable
-would satisfy a substring test after the guard itself was deleted. Each entry
-pairs a path with the expression that actually reads the variable.
+The bootstrap-only shell helpers carry the bootstrap ``bootstrap`` prefix and
+error marker styling; the Python helper is ``nucleus.core.output``.
 """
-_COLOR_GUARDS = ((_PYTHON_COLOR_HELPER, 'environ.get("NO_COLOR")'),)
+_COLOR_GUARDS = (
+    (_PYTHON_COLOR_HELPER, 'environ.get("NO_COLOR")'),
+    (
+        "src/nucleus_utils/shell/bootstrap-output.sh",
+        'if [ -n "${NO_COLOR:-}" ]',
+    ),
+    (
+        "src/nucleus_utils/shell/bootstrap-output.ps1",
+        "if (-not [string]::IsNullOrEmpty($env:NO_COLOR))",
+    ),
+)
+
+"""The paths allowed to carry raw colour handling."""
+_COLOR_HELPER_PATHS = frozenset(path for path, _ in _COLOR_GUARDS)
 
 
 def _logging_self_checks(tree: Tree, title: str) -> list[Finding]:

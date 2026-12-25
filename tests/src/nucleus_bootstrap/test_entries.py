@@ -189,10 +189,13 @@ def _posix_env(
     path_value: str,
     trace: Path | None = None,
     curl_trace: Path | None = None,
+    force_color: bool = False,
 ) -> dict[str, str]:
     """Return the environment for a POSIX bootstrap entry test."""
     env = dict(os.environ)
     env.pop("NUCLEUS_BOOTSTRAP_CHECK_DEPS", None)
+    env.pop("NO_COLOR", None)
+    env.pop("CLICOLOR_FORCE", None)
     env.update(
         {
             "HOME": str(home),
@@ -200,6 +203,8 @@ def _posix_env(
             "NUCLEUS_REPO_ROOT": str(REPO_ROOT),
         }
     )
+    if force_color:
+        env["FORCE_COLOR"] = "1"
     if trace is not None:
         env["NUCLEUS_TEST_BOOTSTRAP_TRACE"] = str(trace)
     if curl_trace is not None:
@@ -237,6 +242,12 @@ def test_bootstrap_sh_reports_missing_curl_and_missing_env_file(tmp_path: Path) 
     guard_dir.mkdir(parents=True)
     (guard_dir / "bash-guard.sh").write_text(
         guard_src.read_text(encoding="utf-8"), encoding="utf-8"
+    )
+    (guard_dir / "bootstrap-output.sh").write_text(
+        (REPO_ROOT / "src/nucleus_utils/shell/bootstrap-output.sh").read_text(
+            encoding="utf-8"
+        ),
+        encoding="utf-8",
     )
 
     completed = capture(
@@ -344,11 +355,19 @@ def test_bootstrap_sh_reuses_uv_at_pin(tmp_path: Path) -> None:
     completed = capture(
         (bash, str(_POSIX_INSTALLER), "--with-check-deps"),
         cwd=REPO_ROOT,
-        env=_posix_env(home=home, path_value=_path_with_system(bin_dir), trace=trace),
+        env=_posix_env(
+            home=home,
+            path_value=_path_with_system(bin_dir),
+            trace=trace,
+            force_color=True,
+        ),
     )
     output = completed.stdout + completed.stderr
     assert completed.returncode == 0, f"rc={completed.returncode} output=[{output}]"
-    assert f"bootstrap: uv {_PINNED_UV} ready at {bin_dir}/uv" in completed.stdout
+    assert (
+        f"\x1b[1mbootstrap\x1b[0m: uv {_PINNED_UV} ready at {bin_dir}/uv"
+        in completed.stdout
+    )
     assert "newer than required" not in completed.stdout
     assert "missing; installing" not in completed.stdout
     trace_lines = trace.read_text(encoding="utf-8").splitlines()
@@ -641,6 +660,14 @@ def test_bootstrap_ps1_reports_missing_prereqs_before_summary(tmp_path: Path) ->
     broken_bootstrap.write_text(
         _PS_INSTALLER.read_text(encoding="utf-8"), encoding="utf-8"
     )
+    helper_dir = tmp_path / "src" / "nucleus_utils" / "shell"
+    helper_dir.mkdir(parents=True)
+    (helper_dir / "bootstrap-output.ps1").write_text(
+        (REPO_ROOT / "src/nucleus_utils/shell/bootstrap-output.ps1").read_text(
+            encoding="utf-8"
+        ),
+        encoding="utf-8",
+    )
 
     env = dict(os.environ)
     # No winget on PATH and no env file next to the copied script.
@@ -674,6 +701,9 @@ def test_bootstrap_ps1_ready_uv_forwards_args(tmp_path: Path) -> None:
     _write_ps1_stub(bin_dir, "winget", version_line="v1.12.350")
 
     env = dict(os.environ)
+    env.pop("NO_COLOR", None)
+    env.pop("CLICOLOR_FORCE", None)
+    env["FORCE_COLOR"] = "1"
     env["PATH"] = str(bin_dir) + os.pathsep + env.get("PATH", "")
     env["PSModulePath"] = ""
     completed = capture(
@@ -693,8 +723,8 @@ def test_bootstrap_ps1_ready_uv_forwards_args(tmp_path: Path) -> None:
     )
     output = completed.stdout + completed.stderr
     assert completed.returncode == 0, output
-    assert "bootstrap: uv 99.0.0 ready at " in output
-    assert "; newer than required " in output
+    assert "\x1b[1mbootstrap\x1b[0m: uv 99.0.0 ready at " in completed.stdout
+    assert "; newer than required " in completed.stdout
     assert args_file.exists(), output
     recorded = args_file.read_text(encoding="utf-8").splitlines()
     assert recorded[:4] == ["run", "--locked", "--project", str(REPO_ROOT)]
