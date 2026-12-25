@@ -56,6 +56,21 @@ class _Terminal(io.StringIO):
         return True
 
 
+class _FlushCounting(io.StringIO):
+    """A text buffer that counts each flush."""
+
+    def __init__(self) -> None:
+        """Start with an empty buffer and a zero flush count."""
+        super().__init__()
+        self.flushes = 0
+
+    @override
+    def flush(self) -> None:
+        """Count the flush and clear the buffer."""
+        self.flushes += 1
+        super().flush()
+
+
 @pytest.fixture
 def colours(monkeypatch: pytest.MonkeyPatch) -> None:
     """Clear every variable the colour rules consult."""
@@ -213,6 +228,31 @@ def test_emit_routes_by_level(
     expected = f"apply: {marker}x\n"
     assert err.getvalue() == (expected if to_stderr else "")
     assert out.getvalue() == ("" if to_stderr else expected)
+
+
+def test_emit_flushes_and_printer_done_flushes_under_a_pipe() -> None:
+    """Every emitted line and the closing done line flush their stream."""
+    out, err = _FlushCounting(), _FlushCounting()
+    emit(
+        "apply",
+        "one",
+        palette=PLAIN,
+        stdout=out,
+        stderr=err,
+    )
+    assert out.flushes == 1
+    emit(
+        "apply",
+        "bad",
+        level=Level.ERROR,
+        palette=PLAIN,
+        stdout=out,
+        stderr=err,
+    )
+    assert err.flushes == 1
+    printer = _printer(out, err)
+    printer.done()
+    assert out.flushes == 2
 
 
 def test_emit_writes_one_trailing_newline() -> None:

@@ -156,7 +156,15 @@ class _Steps:
 
     def _logged(self, argv: tuple[str, ...]) -> bool:
         """Run one step whose output also lands in the apply log file."""
-        return stream.tee(argv, log=self._log_file(), env=self._environment()) == 0
+        return stream.run(
+            argv,
+            display=stream.Display.LIVE,
+            label="post-apply",
+            env=self._environment(),
+            log=self._log_file(),
+            merge=True,
+            check=False,
+        ).ok
 
     def _environment(self) -> dict[str, str]:
         """Return this process's environment with the live checkout recorded."""

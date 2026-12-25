@@ -4,11 +4,17 @@ from pathlib import Path
 
 import pytest
 
+from nucleus.core import process, stream
 from nucleus.core.command import command_argv
 from nucleus_apply import console, post_apply
 
 """Public API of this test module (empty)."""
 __all__ = ()
+
+
+def _result(status: int = 0) -> process.Completed:
+    """Return a completed result with the given exit status."""
+    return process.Completed(argv=(), returncode=status, stdout="", stderr="")
 
 
 @pytest.fixture(name="log_root", autouse=True)
@@ -35,12 +41,12 @@ def test_absent_scripts_do_not_skip_a_step(
     monkeypatch.setattr(post_apply.shutil, "which", lambda name: "/usr/bin/tool")
     recorded: list[tuple[str, ...]] = []
 
-    def fake_tee(argv: tuple[str, ...], **options: object) -> int:
+    def fake_run(argv: tuple[str, ...], **options: object) -> process.Completed:
         """Record the delegated argv and succeed."""
         recorded.append(argv)
-        return 0
+        return _result()
 
-    monkeypatch.setattr(post_apply.stream, "tee", fake_tee)
+    monkeypatch.setattr(post_apply.stream, "run", fake_run)
     outcome = post_apply.run(tmp_path)
     assert outcome.ok is True
     assert outcome.failed == ()
@@ -59,7 +65,7 @@ def test_a_failed_step_warns_and_names_its_phase(
 ) -> None:
     """A failing refresh records its phase name and never raises."""
     monkeypatch.setattr(post_apply.shutil, "which", lambda name: "/usr/bin/tool")
-    monkeypatch.setattr(post_apply.stream, "tee", lambda argv, **o: 1)
+    monkeypatch.setattr(post_apply.stream, "run", lambda argv, **o: _result(1))
     outcome = post_apply.run(tmp_path)
     assert outcome.ok is False
     assert outcome.failed == ("ai-sync", "vm", "gc")
@@ -74,12 +80,12 @@ def test_steps_run_in_order(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
     monkeypatch.setattr(post_apply.shutil, "which", lambda name: "/usr/bin/tool")
     recorded: list[tuple[str, ...]] = []
 
-    def fake_tee(argv: tuple[str, ...], **options: object) -> int:
+    def fake_run(argv: tuple[str, ...], **options: object) -> process.Completed:
         """Record which command ran."""
         recorded.append(argv)
-        return 0
+        return _result()
 
-    monkeypatch.setattr(post_apply.stream, "tee", fake_tee)
+    monkeypatch.setattr(post_apply.stream, "run", fake_run)
     outcome = post_apply.run(tmp_path, replica_sync=True)
     assert outcome.ok is True
     assert recorded == [
@@ -96,7 +102,7 @@ def test_vm_setup_replaces_the_sync_step(
     """``--vm-setup`` provisions the VMs and skips the config refresh."""
     seen: list[tuple[str, ...]] = []
     monkeypatch.setattr(
-        post_apply.stream, "tee", lambda argv, **o: seen.append(argv) or 0
+        post_apply.stream, "run", lambda argv, **o: seen.append(argv) or _result()
     )
     post_apply.run(tmp_path, ai_sync=False, vm_setup=True)
     assert seen == [
@@ -123,7 +129,7 @@ def test_missing_tools_skip_the_sync(
     monkeypatch.setattr(post_apply.shutil, "which", lambda name: None)
     recorded: list[tuple[str, ...]] = []
     monkeypatch.setattr(
-        post_apply.stream, "tee", lambda argv, **o: recorded.append(argv) or 0
+        post_apply.stream, "run", lambda argv, **o: recorded.append(argv) or _result()
     )
     outcome = post_apply.run(tmp_path, replica_sync=True)
     assert outcome.ok is True
@@ -147,7 +153,7 @@ def test_a_failed_jellyfin_sync_warns_and_names_its_phase(
 
     monkeypatch.setattr(post_apply.jellyfin, "sync", fail)
     monkeypatch.setattr(post_apply.shutil, "which", lambda name: "/usr/bin/tool")
-    monkeypatch.setattr(post_apply.stream, "tee", lambda argv, **o: 0)
+    monkeypatch.setattr(post_apply.stream, "run", lambda argv, **o: _result())
     outcome = post_apply.run(tmp_path, ai_sync=False, vm_sync=False)
     assert outcome.ok is False
     assert outcome.failed == ("jellyfin-sync",)
@@ -169,8 +175,8 @@ def test_the_jellyfin_sync_runs_first(
     monkeypatch.setattr(post_apply.shutil, "which", lambda name: "/usr/bin/tool")
     monkeypatch.setattr(
         post_apply.stream,
-        "tee",
-        lambda argv, **o: order.append(" ".join(argv[:2])) or 0,
+        "run",
+        lambda argv, **o: order.append(" ".join(argv[:2])) or _result(),
     )
     post_apply.run(tmp_path, ai_sync=False, vm_sync=False)
     assert order[:1] == [f"jellyfin:{tmp_path.name}"]
@@ -194,17 +200,20 @@ def test_one_log_file_serves_every_step(
     """The log name is resolved once, so later steps append to the same file."""
     logs: list[Path] = []
 
-    def fake_tee(argv: tuple[str, ...], **options: object) -> int:
+    def fake_run(argv: tuple[str, ...], **options: object) -> process.Completed:
         """Record the log file each step appended to."""
         log = options["log"]
         assert isinstance(log, Path)
+        assert options["merge"] is True
+        assert options["display"] is stream.Display.LIVE
+        assert options["label"] == "post-apply"
         logs.append(log)
-        return 0
+        return _result()
 
     for name in ("ai.sh", "gc.sh"):
         _script(tmp_path, name)
     monkeypatch.setattr(post_apply.shutil, "which", lambda name: "/usr/bin/tool")
-    monkeypatch.setattr(post_apply.stream, "tee", fake_tee)
+    monkeypatch.setattr(post_apply.stream, "run", fake_run)
     monkeypatch.setenv("NUCLEUS_USER_ROOT", str(tmp_path / "root"))
     post_apply.run(tmp_path)
     assert len(logs) == 3

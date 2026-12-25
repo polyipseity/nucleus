@@ -129,12 +129,12 @@ def end_tree(
 
     WHY the whole tree: a stalled ``nix`` or ``pwsh`` grandchild holds the
     captured pipes open and outlives the direct child, so ending only that
-    child leaves the run waiting on it. WHY the Windows arm: ``subprocess``
-    ignores ``start_new_session`` there, so no process group exists to signal,
-    and ``taskkill /T`` walks the parent chain instead; it forces the end, so
-    there is no graceful step to wait for. WHY silent: the child has already
-    outlived its deadline, so a signal that cannot be delivered must not
-    replace the timeout verdict the caller reports.
+    child leaves the run waiting on it. WHY the Windows arm: Windows has no
+    process group for a negative pid to signal, and ``taskkill /T`` walks the
+    parent chain instead; it forces the end, so there is no graceful step to
+    wait for. WHY silent: the child has already outlived its deadline, so a
+    signal that cannot be delivered must not replace the timeout verdict the
+    caller reports.
     """
     if sys.platform == "win32":
         subprocess.run(
@@ -170,10 +170,10 @@ def _signal_group(
 ) -> None:
     """Signal the child's process group, reaping an exited leader first.
 
-    WHY the poll: ``start_new_session`` makes the child the leader of its group,
-    and Darwin answers EPERM, not ESRCH, when a group signal targets a group
-    whose leader is a zombie, which a SIGTERM-killed leader is. Reaping it makes
-    the signal legal and lets SIGKILL still reach the grandchildren behind it.
+    WHY the poll: the child leads its own process group, and Darwin answers
+    EPERM, not ESRCH, when a group signal targets a group whose leader is a
+    zombie, which a SIGTERM-killed leader is. Reaping it makes the signal legal
+    and lets SIGKILL still reach the grandchildren behind it.
     WHY two attempts and WHY silent: the child has already outlived its deadline,
     so a signal that cannot be delivered must not replace the timeout verdict;
     the step runner suppresses the same failures downstream.

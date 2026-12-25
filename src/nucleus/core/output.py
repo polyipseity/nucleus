@@ -230,6 +230,7 @@ def emit(
     """Write one F1 line to stderr for errors and warnings, and to stdout otherwise."""
     stream = stderr if level in _STDERR_LEVELS else stdout
     stream.write(format_message(command, message, level=level, paint=palette) + "\n")
+    stream.flush()
 
 
 def format_done(command: str, *, paint: Palette | None = None) -> str:
@@ -315,6 +316,7 @@ class Printer:
         """
         resolved, _message = _parse_call(words, label)
         self.stdout.write(format_done(self._label(resolved), paint=self.palette) + "\n")
+        self.stdout.flush()
 
     def die(self, *words: str, label: str | None = None) -> NoReturn:
         """Write one ``error`` line to stderr and exit with status 1.

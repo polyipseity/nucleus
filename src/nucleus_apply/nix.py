@@ -1,13 +1,14 @@
 """Nix invocations for ``nucleus apply``, including the one-shot eval-cache repair.
 
 Every child here is built as an argv sequence and run through
-:func:`nucleus.core.stream.forward`, so a long build keeps printing while its
+:func:`nucleus.core.stream.run`, so a long build keeps printing while its
 stderr stays available for the signature check. The repair's ordering is
 :func:`nucleus.core.nix.run_repairing_eval_cache`, shared with the script-facing
 ``nucleus utils shell run-nix``.
 """
 
 import os
+import shlex
 import subprocess
 from collections.abc import Sequence
 from pathlib import Path
@@ -16,7 +17,7 @@ from typing import NoReturn
 from nucleus.core import nix as eval_cache
 from nucleus.core import process, stream
 from nucleus_apply import env
-from nucleus_apply.console import error, notice, warn
+from nucleus_apply.console import error, warn
 
 """Public API of this module."""
 __all__ = (
@@ -41,10 +42,7 @@ def run(
     arguments: Sequence[str],
     *,
     as_root: bool,
-    deadline: int = 0,
-    interval: int = 30,
-    marker: str | None = None,
-    seen: Path | None = None,
+    watch: stream.LockWatch | None = None,
 ) -> int:
     """Run ``nix arguments`` and return its status, repairing the eval cache once.
 
@@ -59,10 +57,7 @@ def run(
             arguments,
             as_root=as_root,
             repair=repair,
-            deadline=deadline,
-            interval=interval,
-            marker=marker,
-            seen=seen,
+            watch=watch,
         )
 
     return eval_cache.run_repairing_eval_cache(attempt, warn=warn)
@@ -165,10 +160,7 @@ def _attempt(
     *,
     as_root: bool,
     repair: bool,
-    deadline: int = 0,
-    interval: int = 30,
-    marker: str | None = None,
-    seen: Path | None = None,
+    watch: stream.LockWatch | None = None,
 ) -> process.Completed:
     """Run one attempt with the configuration that attempt needs.
 
@@ -180,15 +172,13 @@ def _attempt(
     environment["NIX_CONFIG"] = config
     if not as_root:
         environment["NIX_PATH"] = f"nixpkgs={_nixpkgs(as_root=False)}"
-    return stream.forward(
+    return stream.run(
         argv(root, arguments, as_root=as_root, config=config),
+        display=stream.Display.LIVE,
+        label="apply",
         env=environment,
-        deadline=deadline,
-        interval=interval,
-        marker=marker,
-        seen=seen,
-        notice=notice,
-        expired=_expired,
+        watch=watch,
+        check=False,
     )
 
 
@@ -197,10 +187,11 @@ def _config() -> str:
     return os.environ.get("NIX_CONFIG", "")
 
 
-def _expired(deadline: int) -> NoReturn:
-    """Report the store-lock deadline and end the run with status 124."""
+def _expired(wait: stream.WaitExpired) -> NoReturn:
+    """Report the observed store-lock wait and end the run with status 124."""
     error(
-        f"store lock wait exceeded {deadline}s; aborting the command "
-        "(NUCLEUS_STORE_LOCK_DEADLINE)",
+        f"Nix store lock wait exceeded {wait.deadline}s after {wait.waited}s "
+        f"for {shlex.join(wait.argv)}; last output {wait.last_output_age:.0f}s ago; "
+        "aborting the command (NUCLEUS_STORE_LOCK_DEADLINE)",
         code=124,
     )

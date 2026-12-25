@@ -6,11 +6,11 @@ the same labels so an operator's log reads the same.
 
 import os
 import platform
-import tempfile
 from pathlib import Path
 
-from nucleus.core import process
+from nucleus.core import process, stream
 from nucleus_apply import console, env, nix
+from nucleus_apply.nix import _expired
 
 """Public API of this module."""
 __all__ = (
@@ -204,7 +204,7 @@ def switch(root: Path, *, as_root: bool, app: str, flake: str) -> None:
 
 
 def rebuild(root: Path, *, as_root: bool, app: str, flake: str) -> None:
-    """Switch the host to ``flake`` through ``app`` under the bounded store lock.
+    """Switch the host to ``flake`` through ``app`` under the marker-watched store lock wait.
 
     ``app`` is the flake output activation runs (``darwin-rebuild``,
     ``nixos-rebuild``), and ``flake`` is the host output it switches to.
@@ -215,23 +215,40 @@ def rebuild(root: Path, *, as_root: bool, app: str, flake: str) -> None:
     interval = _whole_seconds(
         "NUCLEUS_STORE_LOCK_PROGRESS_INTERVAL", _DEFAULT_PROGRESS_INTERVAL
     )
-    with tempfile.NamedTemporaryFile(prefix="nucleus-apply-store-lock.") as seen:
-        status = nix.run(
-            root,
-            (
-                "run",
-                f"{root}/src#{app}",
-                "--",
-                "switch",
-                "--flake",
-                f"{root}/src#{flake}",
-            ),
-            as_root=as_root,
-            deadline=deadline,
-            interval=interval,
-            marker=_STORE_LOCK_MARKER,
-            seen=Path(seen.name),
+
+    def waiting(elapsed: int) -> None:
+        """Report an observed lock wait once at the start and every interval."""
+        deadline_text = f"deadline {deadline}s" if deadline > 0 else "no deadline"
+        console.notice(
+            f"waiting for the Nix store lock (elapsed {elapsed}s, {deadline_text})"
         )
+
+    def acquired(elapsed: int) -> None:
+        """Report that an observed lock wait ended."""
+        console.say(f"Nix store lock acquired after {elapsed}s")
+
+    watch = stream.LockWatch(
+        start_marker=_STORE_LOCK_MARKER,
+        end_marker=None,
+        deadline=deadline,
+        interval=interval,
+        on_wait=waiting,
+        on_expire=_expired,
+        on_end=acquired,
+    )
+    status = nix.run(
+        root,
+        (
+            "run",
+            f"{root}/src#{app}",
+            "--",
+            "switch",
+            "--flake",
+            f"{root}/src#{flake}",
+        ),
+        as_root=as_root,
+        watch=watch,
+    )
     _require(status)
 
 

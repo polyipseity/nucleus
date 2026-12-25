@@ -2,10 +2,11 @@
 
 from collections.abc import Mapping
 from pathlib import Path
+from typing import NoReturn
 
 import pytest
 
-from nucleus.core import process
+from nucleus.core import process, stream
 from nucleus_apply import env, nix
 
 """Public API of this test module (empty)."""
@@ -32,9 +33,16 @@ def test_a_clean_run_is_one_attempt(
         return _completed(0)
 
     monkeypatch.setenv(env.PIN_ENV, "/nix/store/pinned-nixpkgs")
-    monkeypatch.setattr(nix.stream, "forward", fake)
+    monkeypatch.setattr(nix.stream, "run", fake)
     assert nix.run(tmp_path, ("build", "./src#probe"), as_root=False) == 0
     assert len(attempts) == 1
+    options = attempts[0]
+    assert options["display"] is stream.Display.LIVE
+    assert options["label"] == "apply"
+    assert isinstance(options["env"], dict)
+    assert options["env"]["NIX_PATH"] == "nixpkgs=/nix/store/pinned-nixpkgs"
+    assert options["watch"] is None
+    assert options["check"] is False
 
 
 def test_an_unrelated_failure_is_not_retried(
@@ -49,7 +57,7 @@ def test_an_unrelated_failure_is_not_retried(
         return _completed(42, "error: something else\n")
 
     monkeypatch.setenv(env.PIN_ENV, "/nix/store/pinned-nixpkgs")
-    monkeypatch.setattr(nix.stream, "forward", fake)
+    monkeypatch.setattr(nix.stream, "run", fake)
     assert nix.run(tmp_path, ("build", "./src#probe"), as_root=False) == 42
     assert len(attempts) == 1
 
@@ -74,7 +82,7 @@ def test_the_signature_gets_exactly_one_repair_attempt(
         return _completed(1, _SIGNATURE) if len(configs) == 1 else _completed(0)
 
     monkeypatch.setenv(env.PIN_ENV, "/nix/store/pinned-nixpkgs")
-    monkeypatch.setattr(nix.stream, "forward", fake)
+    monkeypatch.setattr(nix.stream, "run", fake)
     monkeypatch.setenv("NIX_CONFIG", "max-jobs = 4")
     assert nix.run(tmp_path, ("build", "./src#probe"), as_root=False) == 0
     assert len(configs) == 2
@@ -91,9 +99,39 @@ def test_a_failed_repair_reports_the_original_status(
     """When the retry also fails, the caller sees the first attempt's status."""
     monkeypatch.setenv(env.PIN_ENV, "/nix/store/pinned-nixpkgs")
     monkeypatch.setattr(
-        nix.stream, "forward", lambda argv, **options: _completed(42, _SIGNATURE)
+        nix.stream, "run", lambda argv, **options: _completed(42, _SIGNATURE)
     )
     assert nix.run(tmp_path, ("build", "./src#probe"), as_root=False) == 42
+
+
+def test_the_watch_reaches_the_runner(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The caller's lock watch is handed to the live runner unchanged."""
+
+    def never_expire(wait: stream.WaitExpired) -> NoReturn:
+        """Fail the test if the stub watch ever expires."""
+        raise AssertionError(f"unexpected expiry: {wait}")
+
+    watch = stream.LockWatch(
+        start_marker="waiting for the big garbage collector lock",
+        end_marker=None,
+        deadline=900,
+        interval=45,
+        on_wait=lambda elapsed: None,
+        on_expire=never_expire,
+    )
+    watches: list[object] = []
+
+    def fake(argv: tuple[str, ...], **options: object) -> process.Completed:
+        """Record the watch option and succeed."""
+        watches.append(options["watch"])
+        return _completed(0)
+
+    monkeypatch.setenv(env.PIN_ENV, "/nix/store/pinned-nixpkgs")
+    monkeypatch.setattr(nix.stream, "run", fake)
+    assert nix.run(tmp_path, ("build", "./src#probe"), as_root=False, watch=watch) == 0
+    assert watches == [watch]
 
 
 def test_the_unprivileged_argv_is_nix_with_the_dirty_warning(
