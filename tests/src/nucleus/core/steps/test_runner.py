@@ -310,3 +310,25 @@ def test_test_progress_lines_carry_step_label_and_quiet_hides_only_progress_and_
     assert "step  1" in quiet_out
     assert "sum of steps:" in quiet_out
     assert "wall clock:" in quiet_out
+
+
+def test_quiet_keeps_skip_and_failure_lines(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """``--quiet`` never suppresses skip or failure lines."""
+    steps = (_step(1, "One", mode=Mode.FULL), _step(2, "Two", step_id="two"))
+    code = _dispatch(
+        steps,
+        steps,
+        scoped=True,
+        policy=Policy(progress=True, quiet=True),
+        codes={2: 3},
+    )
+    captured = capsys.readouterr()
+    assert code == 1
+    assert "probe[01 One]: not applicable (mode: full)" in captured.out
+    assert "  step  1  –" in captured.out
+    assert "probe[02 two]: started" not in captured.out
+    assert "probe[02 two]: finished (" not in captured.out
+    assert "probe: error: some checks failed: steps 02 two" in captured.err
+    assert "  Failed steps: 02 two" in captured.out
