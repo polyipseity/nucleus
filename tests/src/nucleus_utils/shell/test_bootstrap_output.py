@@ -10,8 +10,13 @@ from tests.scripts_support import REPO_ROOT, capture, require_tool
 """Public API of this test module (empty)."""
 __all__ = ()
 
+"""Path to the bash output helper under test."""
 _BASH_HELPER = REPO_ROOT / "src/nucleus_utils/shell/bootstrap-output.sh"
+
+"""Path to the PowerShell output helper under test."""
 _PS_HELPER = REPO_ROOT / "src/nucleus_utils/shell/bootstrap-output.ps1"
+
+"""ANSI escape introducer both helpers use for styled output."""
 _ESC = "\x1b"
 
 
@@ -27,6 +32,7 @@ def _bash_env(**extra: str) -> dict[str, str]:
 
 @pytest.mark.skipif(sys.platform == "win32", reason="bash helper is POSIX-only")
 def test_bash_helper_is_plain_without_colour() -> None:
+    """An unforced bash helper writes plain, uncoloured output."""
     bash = require_tool("bash")
     completed = capture(
         (bash, "-c", '. "$1"; bootstrap_say "hello"', "bash", str(_BASH_HELPER)),
@@ -39,6 +45,7 @@ def test_bash_helper_is_plain_without_colour() -> None:
 
 @pytest.mark.skipif(sys.platform == "win32", reason="bash helper is POSIX-only")
 def test_bash_helper_styles_info_and_error_like_python() -> None:
+    """Forced colour makes the bash helper match the Python styling bytes."""
     bash = require_tool("bash")
     completed = capture(
         (
@@ -59,6 +66,7 @@ def test_bash_helper_styles_info_and_error_like_python() -> None:
 
 @pytest.mark.skipif(sys.platform == "win32", reason="bash helper is POSIX-only")
 def test_bash_helper_no_color_beats_force_color() -> None:
+    """``NO_COLOR`` wins over ``FORCE_COLOR`` in the bash helper."""
     bash = require_tool("bash")
     completed = capture(
         (
@@ -74,6 +82,7 @@ def test_bash_helper_no_color_beats_force_color() -> None:
 
 
 def test_powershell_helper_styles_info_and_error_like_python() -> None:
+    """Forced colour makes the PowerShell helper match the Python styling bytes."""
     pwsh = require_tool("pwsh")
     env = _bash_env(FORCE_COLOR="1")
     env["PSModulePath"] = ""
@@ -94,6 +103,7 @@ def test_powershell_helper_styles_info_and_error_like_python() -> None:
 
 
 def test_powershell_helper_no_color_beats_force_color() -> None:
+    """``NO_COLOR`` wins over ``FORCE_COLOR`` in the PowerShell helper."""
     pwsh = require_tool("pwsh")
     env = _bash_env(FORCE_COLOR="1", NO_COLOR="1")
     env["PSModulePath"] = ""

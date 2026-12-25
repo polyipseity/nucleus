@@ -48,8 +48,11 @@ def test_apply_help_hands_off_before_dependency_convergence(
     calls: list[tuple[Path, tuple[str, ...]]] = []
 
     class _Handoff:
+        """Stand-in for the checkout apply handoff module."""
+
         @staticmethod
         def run(root: Path, arguments: Sequence[str]) -> int:
+            """Record the handoff call and return a sentinel status."""
             calls.append((root, tuple(arguments)))
             return 7
 
