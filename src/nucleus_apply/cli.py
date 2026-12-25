@@ -55,6 +55,15 @@ _SUBCOMMANDS = ("health-check", "audit-store", "record", "status")
 """The exit code for a caller mistake, which retrying correctly can fix."""
 _USAGE_EXIT = 2
 
+"""The phase announcement the pre-flight portion opens with."""
+_PREFLIGHT_MESSAGE = "checking pre-flight prerequisites..."
+
+"""The phase announcement the rebuild portion opens with."""
+_REBUILD_MESSAGE = "switching host configuration..."
+
+"""The phase announcement the post-apply portion opens with."""
+_POST_APPLY_MESSAGE = "running post-apply steps..."
+
 """The status a SIGINT reports."""
 _SIGINT_STATUS = 130
 
@@ -403,15 +412,18 @@ def _darwin(run: _HistoryState, options: _Options) -> None:
     keepalive: nix.SudoKeepalive | None = _keepalive()
     started = False
     try:
+        console.say(_PREFLIGHT_MESSAGE, label="preflight")
         preflight.install_host_keys(run.root)
         _pre_rebuild(run, options)
         started = preflight.linux_builder(run.root)
         rebuild.install_repo_root(run.root, run.host)
         cleared = gates.clear(run.root, run.host)
         run.phase = "rebuild"
+        console.say(_REBUILD_MESSAGE, label="rebuild")
         rebuild.rebuild(run.root, as_root=True, app="darwin-rebuild", flake="MacBook")
         gates.repair(run.root, run.host, cleared)
         run.phase = "post-apply"
+        console.say(_POST_APPLY_MESSAGE, label="post-apply")
         _post_rebuild(run, options, "sudo", "MacBook")
     finally:
         if started:
@@ -430,26 +442,32 @@ def _linux(run: _HistoryState, options: _Options) -> None:
             )
         keepalive: nix.SudoKeepalive | None = _keepalive()
         try:
+            console.say(_PREFLIGHT_MESSAGE, label="preflight")
             preflight.install_host_keys(run.root)
             _pre_rebuild(run, options)
             rebuild.install_repo_root(run.root, run.host)
             cleared = gates.clear(run.root, run.host)
             run.phase = "rebuild"
+            console.say(_REBUILD_MESSAGE, label="rebuild")
             rebuild.rebuild(run.root, as_root=True, app="nixos-rebuild", flake="NixOS")
             gates.repair(run.root, run.host, cleared)
             run.phase = "post-apply"
+            console.say(_POST_APPLY_MESSAGE, label="post-apply")
             _post_rebuild(run, options, "sudo", "NixOS")
         finally:
             if keepalive is not None:
                 keepalive.stop()
         return
     user = options.target_user or os.environ.get("NUCLEUS_USERNAME") or run.user
+    console.say(_PREFLIGHT_MESSAGE, label="preflight")
     _pre_rebuild(run, options)
     cleared = gates.clear(run.root, run.host)
     run.phase = "rebuild"
+    console.say(_REBUILD_MESSAGE, label="rebuild")
     rebuild.switch(run.root, as_root=False, app="home-manager", flake=user)
     gates.repair(run.root, run.host, cleared)
     run.phase = "post-apply"
+    console.say(_POST_APPLY_MESSAGE, label="post-apply")
     _post_rebuild(run, options, "user", "NixOS")
 
 

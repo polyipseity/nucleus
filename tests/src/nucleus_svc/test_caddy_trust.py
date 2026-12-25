@@ -4,6 +4,7 @@ import os
 
 import pytest
 
+from nucleus.core import stream
 from nucleus_svc import caddy_trust
 
 """Public API of this test module (empty)."""
@@ -73,13 +74,15 @@ def test_the_sudo_path_elevates_with_the_live_path(
     monkeypatch.setenv("PATH", "/custom/bin")
     seen: list[tuple[str, ...]] = []
 
-    def run(argv: tuple[str, ...], *, check: bool) -> _Completed:
+    def run(argv: tuple[str, ...], **options: object) -> _Completed:
         """Record the invocation and succeed."""
-        assert not check
+        assert options["check"] is False
+        assert options["display"] is stream.Display.LIVE
+        assert options["label"] == "caddy-trust"
         seen.append(argv)
         return _Completed(True)
 
-    monkeypatch.setattr(caddy_trust.process, "run", run)
+    monkeypatch.setattr(caddy_trust.stream, "run", run)
 
     assert caddy_trust.trust("sudo", "127.0.0.1:2019", label="caddy-trust")
     assert seen == [
@@ -102,13 +105,14 @@ def test_the_retry_budget_is_spent_before_reporting_failure(
     _no_sleep(monkeypatch)
     calls: list[str] = []
 
-    def run(_argv: tuple[str, ...], *, check: bool) -> _Completed:
+    def run(_argv: tuple[str, ...], **options: object) -> _Completed:
         """Fail every attempt."""
-        assert not check
+        assert options["check"] is False
+        assert options["display"] is stream.Display.LIVE
         calls.append("try")
         return _Completed(False)
 
-    monkeypatch.setattr(caddy_trust.process, "run", run)
+    monkeypatch.setattr(caddy_trust.stream, "run", run)
 
     assert not caddy_trust.trust("user", "127.0.0.1:2019", label="caddy-trust")
     assert len(calls) == caddy_trust.ATTEMPTS

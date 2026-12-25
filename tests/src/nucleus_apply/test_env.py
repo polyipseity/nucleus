@@ -1,10 +1,12 @@
 """The ``nucleus apply`` log-root expansion for Windows templates."""
 
 import json
+import sys
 from pathlib import Path
 
 import pytest
 
+from nucleus.core import process, stream
 from nucleus_apply import env
 
 """Public API of this test module (empty)."""
@@ -21,6 +23,27 @@ def _checkout(tmp_path: Path, templates: dict[str, str]) -> Path:
         encoding="utf-8",
     )
     return root
+
+
+def test_env_probes_stream_live_to_stderr(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Root and login probes stream live under the env label without polluting stdout."""
+    calls: list[dict[str, object]] = []
+
+    def fake(argv: tuple[str, ...], **options: object) -> process.Completed:
+        """Record the probe options and answer a uid or login name."""
+        del argv
+        calls.append(options)
+        return process.Completed(argv=(), returncode=0, stdout="0\n", stderr="")
+
+    monkeypatch.setattr(env.stream, "run", fake)
+    assert env.is_root() is True
+    assert env.login_name() == "0"
+    for options in calls:
+        assert options["display"] is stream.Display.LIVE
+        assert options["label"] == "env"
+        assert options["check"] is False
+        assert options["out"] is sys.stderr
+        assert options["err"] is sys.stderr
 
 
 def test_the_user_log_dir_expands_percent_variables(

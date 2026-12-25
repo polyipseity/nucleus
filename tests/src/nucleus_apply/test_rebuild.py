@@ -310,7 +310,7 @@ def test_repo_root_is_recorded_at_the_system_root(
         calls.append(argv)
         return _completed()
 
-    monkeypatch.setattr(rebuild.process, "run", fake)
+    monkeypatch.setattr(rebuild.stream, "run", fake)
     rebuild.install_repo_root(tmp_path, host)
     assert calls[0] == (
         "sudo",
@@ -322,3 +322,61 @@ def test_repo_root_is_recorded_at_the_system_root(
         str(system_root),
     )
     assert calls[1] == ("sudo", "-H", "tee", str(system_root / "repo-root"))
+
+
+def test_install_repo_root_announces_tee_and_input_bytes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The tee announcement carries only the repo path as input, not the environment."""
+    calls: list[tuple[tuple[str, ...], dict[str, object]]] = []
+
+    def fake(argv: tuple[str, ...], **options: object) -> process.Completed:
+        """Record the options each installation child received."""
+        calls.append((argv, options))
+        return _completed()
+
+    monkeypatch.setattr(rebuild.stream, "run", fake)
+    rebuild.install_repo_root(tmp_path, "MacBook")
+    install_argv, install_options = calls[0]
+    tee_argv, tee_options = calls[1]
+    assert install_argv == (
+        "sudo",
+        "-H",
+        "install",
+        "-d",
+        "-m",
+        "0755",
+        "/Library/Application Support/nucleus",
+    )
+    assert install_options["display"] is stream.Display.LIVE
+    assert install_options["label"] == "apply"
+    assert install_options["check"] is False
+    assert tee_argv == (
+        "sudo",
+        "-H",
+        "tee",
+        "/Library/Application Support/nucleus/repo-root",
+    )
+    assert tee_options["display"] is stream.Display.LIVE
+    assert tee_options["label"] == "apply"
+    assert tee_options["check"] is False
+    assert tee_options["input"] == f"{tmp_path}\n"
+    assert tee_options["shown_input"] == f"{tmp_path}\n"
+    assert "PATH" not in str(tee_options["shown_input"])
+
+
+def test_login_probe_streams_live(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The login-name probe streams live under the apply label."""
+    calls: list[dict[str, object]] = []
+
+    def fake(argv: tuple[str, ...], **options: object) -> process.Completed:
+        """Record the probe options and answer a login name."""
+        del argv
+        calls.append(options)
+        return _completed(0, "admin\n")
+
+    monkeypatch.setattr(rebuild.stream, "run", fake)
+    assert rebuild._login() == "admin"
+    assert calls[0]["display"] is stream.Display.LIVE
+    assert calls[0]["label"] == "apply"
+    assert calls[0]["check"] is False

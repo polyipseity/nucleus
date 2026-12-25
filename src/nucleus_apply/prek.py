@@ -7,7 +7,7 @@ The apply already holds the repo root, so the whole step is a manifest probe, a
 import shutil
 from pathlib import Path
 
-from nucleus.core import process
+from nucleus.core import stream
 from nucleus_apply import console
 
 """Public API of this module."""
@@ -36,6 +36,12 @@ def install_hooks(root: Path) -> None:
             label=_LABEL,
         )
         return
-    completed = process.run((executable, "install", "--quiet"), cwd=root, check=False)
+    completed = stream.run(
+        (executable, "install", "--quiet"),
+        display=stream.Display.LIVE,
+        label=_LABEL,
+        cwd=root,
+        check=False,
+    )
     if not completed.ok:
         console.error(f"failed to install hooks in {root}", label=_LABEL)

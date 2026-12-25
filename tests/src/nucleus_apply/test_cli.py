@@ -1,12 +1,15 @@
 """Tests for the ``nucleus apply`` entry point: help text, flags, and exit codes."""
 
+import io
 import json
+import sys
 from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
 
 from nucleus import Invocation
+from nucleus.core import stream
 from nucleus.core.flags import COMMAND_FLAGS, FLAGS
 from nucleus_apply import cli, history
 from nucleus_integrations.console import IntegrationError
@@ -85,7 +88,8 @@ def test_unknown_flag_reports_an_error(
 ) -> None:
     """An unsupported argument reports one error line and exit status 1."""
     assert cli.main(_invocation("--nope")) == 1
-    assert capsys.readouterr().err == "apply: error: unsupported argument '--nope'\n"
+    err = capsys.readouterr().err
+    assert err.endswith("apply: error: unsupported argument '--nope'\n")
 
 
 def test_subcommand_help_matches_the_apply_help(
@@ -400,7 +404,7 @@ def test_subcommand_refusals_report_an_error(
 ) -> None:
     """Each refusal is one F1 error line and status 1."""
     assert cli.main(Invocation("apply", args, frozenset(), {})) == 1
-    assert capsys.readouterr().err == f"apply: error: {message}"
+    assert capsys.readouterr().err.endswith(f"apply: error: {message}")
 
 
 def test_record_appends_one_history_entry(
@@ -436,6 +440,68 @@ def test_internal_macos_delegates_to_the_macos_step_dispatcher(
     monkeypatch.setattr(cli.macos_cli, "main", macos_main)
     assert cli.main(_invocation("internal", "macos", "install_rosetta")) == 5
     assert seen == [("install_rosetta",)]
+
+
+def test_apply_phase_announcements(
+    empty_history: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Each long apply phase announces itself under its own label before running."""
+    root = empty_history.parent / "repo"
+    _stub_darwin(monkeypatch, root, empty_history)
+    assert cli.main(_invocation()) == 0
+    out = capsys.readouterr().out
+    preflight_at = out.index("preflight: checking pre-flight prerequisites...")
+    rebuild_at = out.index("rebuild: switching host configuration...")
+    post_apply_at = out.index("post-apply: running post-apply steps...")
+    assert preflight_at < rebuild_at < post_apply_at
+
+
+def test_apply_announces_phases_and_rebuild_argv(
+    empty_history: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The rebuild phase announcement precedes the rebuild child's first line."""
+    root = empty_history.parent / "repo"
+    original = cli.rebuild.rebuild
+    _stub_darwin(monkeypatch, root, empty_history)
+    argv_seen: list[tuple[str, ...]] = []
+
+    def fake_nix(root_arg: Path, arguments: tuple[str, ...], **options: object) -> int:
+        """Record the argv and run one live child through the real runner."""
+        del root_arg, options
+        argv_seen.append(arguments)
+        completed = stream.run(
+            (sys.executable, "-c", "print('rebuild-child')"),
+            display=stream.Display.LIVE,
+            label="apply",
+            check=False,
+        )
+        return completed.returncode
+
+    monkeypatch.setattr(
+        cli.rebuild,
+        "rebuild",
+        lambda root_arg, **options: original(root_arg, **options),
+    )
+    monkeypatch.setattr(cli.rebuild.nix, "run", fake_nix)
+    sink = io.StringIO()
+    monkeypatch.setattr(sys, "stdout", sink)
+    monkeypatch.setattr(sys, "stderr", sink)
+    assert cli.main(_invocation()) == 0
+    written = sink.getvalue()
+    assert written.index("rebuild: switching host configuration...") < written.index(
+        "apply: rebuild-child"
+    )
+    assert argv_seen[-1] == (
+        "run",
+        f"{root}/src#darwin-rebuild",
+        "--",
+        "switch",
+        "--flake",
+        f"{root}/src#MacBook",
+    )
 
 
 def test_internal_hook_still_runs_the_activation_step(

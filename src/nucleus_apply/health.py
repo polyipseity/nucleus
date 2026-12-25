@@ -6,11 +6,12 @@ ends the run with status 1.
 
 import os
 import shutil
+import sys
 from collections.abc import Mapping
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import jsonio, process
+from nucleus.core import jsonio, stream
 from nucleus_apply import console, env
 from nucleus_apply.store import audit
 from nucleus_logs import console as logs_console
@@ -21,6 +22,9 @@ __all__ = ("run",)
 
 """The label every health line carries."""
 _LABEL = "apply"
+
+"""The label every health probe child carries."""
+_STREAM_LABEL = "health"
 
 """The two endpoints the connectivity check requires."""
 _CONNECTIVITY_TARGETS = ("https://github.com", "https://cache.nixos.org")
@@ -51,7 +55,14 @@ def run(
 def _check_disk_space(root: Path, min_free_bytes: int) -> None:
     """Report the repository filesystem free space against the floor, in KiB."""
     required = min_free_bytes // 1024
-    listing = process.run(("df", "-Pk", str(root)), check=False)
+    listing = stream.run(
+        ("df", "-Pk", str(root)),
+        display=stream.Display.LIVE,
+        label=_STREAM_LABEL,
+        check=False,
+        out=sys.stderr,
+        err=sys.stderr,
+    )
     fields = listing.stdout.splitlines()[1].split() if listing.ok else []
     available = int(fields[3]) if len(fields) > 3 and fields[3].isdigit() else 0
     if available < required:
@@ -64,8 +75,13 @@ def _check_disk_space(root: Path, min_free_bytes: int) -> None:
 def _check_connectivity() -> None:
     """Require a successful HTTPS HEAD to both endpoints the rebuild fetches from."""
     for target in _CONNECTIVITY_TARGETS:
-        reachable = process.run(
-            ("curl", "-fsSI", "--max-time", "10", target), check=False
+        reachable = stream.run(
+            ("curl", "-fsSI", "--max-time", "10", target),
+            display=stream.Display.LIVE,
+            label=_STREAM_LABEL,
+            check=False,
+            out=sys.stderr,
+            err=sys.stderr,
         )
         if not reachable.ok:
             console.error(f"connectivity check failed for {target}")
@@ -82,7 +98,13 @@ def _check_secret_health(root: Path) -> None:
     for secret in sorted(secrets_dir.glob("*.yml")):
         if not secret.is_file():
             continue
-        decrypted = process.run(("sops", "-d", str(secret)), check=False)
+        decrypted = stream.run(
+            ("sops", "-d", str(secret)),
+            display=stream.Display.HIDDEN,
+            reason=stream.HiddenReason.SECRET,
+            label=_STREAM_LABEL,
+            check=False,
+        )
         if not decrypted.ok:
             console.error(
                 f"unable to decrypt secret file with current identities: {secret}"

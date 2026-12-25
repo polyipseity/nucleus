@@ -1,11 +1,12 @@
 """Tests for the managed-service gate clearing and repair around a rebuild."""
 
 import json
+import sys
 from pathlib import Path
 
 import pytest
 
-from nucleus.core import jsonio, process
+from nucleus.core import jsonio, process, stream
 from nucleus.core.command import command_argv
 from nucleus_apply import gates
 from nucleus_apply.console import ApplyError
@@ -69,7 +70,7 @@ def test_clear_enables_each_live_target(
         enabled.append(argv)
         return _completed()
 
-    monkeypatch.setattr(gates.process, "run", fake)
+    monkeypatch.setattr(gates.stream, "run", fake)
     assert gates.clear(tmp_path, "MacBook") == ("caddy", "cloud-mount@home")
     assert enabled == [
         command_argv(tmp_path / "src", "svc", "enable", "caddy"),
@@ -85,7 +86,7 @@ def test_clear_skips_a_prefix_row_with_no_live_instance(
     monkeypatch.setattr(
         gates.registry_module.supervisor, "live_instances", lambda entry: ()
     )
-    monkeypatch.setattr(gates.process, "run", lambda *a, **k: _completed())
+    monkeypatch.setattr(gates.stream, "run", lambda *a, **k: _completed())
     assert gates.clear(tmp_path, "MacBook") == ("caddy",)
 
 
@@ -93,7 +94,7 @@ def test_clear_reports_a_failed_listing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """A registry the gate pass cannot read is a hard error, not an empty pass."""
-    monkeypatch.setattr(gates.process, "run", lambda *a, **k: _completed())
+    monkeypatch.setattr(gates.stream, "run", lambda *a, **k: _completed())
     with pytest.raises(ApplyError):
         gates.clear(tmp_path, "MacBook")
     assert (
@@ -110,7 +111,7 @@ def test_clear_reports_a_failed_enable_pass(
     monkeypatch.setattr(
         gates.registry_module.supervisor, "live_instances", lambda entry: ()
     )
-    monkeypatch.setattr(gates.process, "run", lambda *a, **k: _completed(1))
+    monkeypatch.setattr(gates.stream, "run", lambda *a, **k: _completed(1))
     with pytest.raises(ApplyError):
         gates.clear(tmp_path, "MacBook")
     assert (
@@ -169,7 +170,7 @@ def test_systemd_enabled_is_install_information(
     state: str, enabled: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """``is-enabled`` words decide whether the unit could have been installed."""
-    monkeypatch.setattr(gates.process, "run", lambda *a, **k: _completed(0, state))
+    monkeypatch.setattr(gates.stream, "run", lambda *a, **k: _completed(0, state))
     assert gates._systemd_enabled("unit", "--system") is enabled
 
 
@@ -179,7 +180,7 @@ def test_launchd_absence_is_a_failed_probe_not_a_crash(
     """Exit 113 means the job is not loaded, not that the probe broke."""
     monkeypatch.setattr(gates.shutil, "which", lambda name: "/bin/launchctl")
     monkeypatch.setattr(gates, "_session_uid", lambda: "501")
-    monkeypatch.setattr(gates.process, "run", lambda *a, **k: _completed(113))
+    monkeypatch.setattr(gates.stream, "run", lambda *a, **k: _completed(113))
     entry = {"type": "macos-launchctl", "service": "label"}
     assert gates._launchd_loaded(entry, "label", "user") is False
 
@@ -191,7 +192,7 @@ def test_launchd_message_it_could_not_find_the_service(
     monkeypatch.setattr(gates.shutil, "which", lambda name: "/bin/launchctl")
     monkeypatch.setattr(gates, "_session_uid", lambda: "501")
     monkeypatch.setattr(
-        gates.process,
+        gates.stream,
         "run",
         lambda *a, **k: process.Completed(
             argv=(), returncode=2, stdout="", stderr="Could not find service"
@@ -208,7 +209,7 @@ def test_launchd_reports_an_unexpected_probe_failure(
     monkeypatch.setattr(gates.shutil, "which", lambda name: "/bin/launchctl")
     monkeypatch.setattr(gates, "_session_uid", lambda: "501")
     monkeypatch.setattr(
-        gates.process,
+        gates.stream,
         "run",
         lambda *a, **k: process.Completed(
             argv=(), returncode=7, stdout="", stderr="boom"
@@ -232,7 +233,7 @@ def test_repair_starts_only_the_unloaded_targets(
     )
     started: list[tuple[str, ...]] = []
     monkeypatch.setattr(
-        gates.process,
+        gates.stream,
         "run",
         lambda argv, **options: started.append(argv) or _completed(),
     )
@@ -258,10 +259,59 @@ def test_repair_reports_a_failed_start(
     """A start that fails after the rebuild is a hard error naming the target."""
     monkeypatch.setattr(gates, "_registry", lambda root: _registry())
     monkeypatch.setattr(gates, "_loaded", lambda entry, target: False)
-    monkeypatch.setattr(gates.process, "run", lambda argv, **options: _completed(1))
+    monkeypatch.setattr(gates.stream, "run", lambda argv, **options: _completed(1))
     with pytest.raises(ApplyError):
         gates.repair(tmp_path, "MacBook", ("caddy",))
     assert "could not start caddy after rebuild" in capsys.readouterr().err
+
+
+def test_gates_announce_enable_and_start_actions(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Gate clear and repair stream their actions live under the enable label."""
+    _write_registry(tmp_path)
+    monkeypatch.setattr(
+        gates.registry_module.supervisor, "live_instances", lambda entry: ()
+    )
+    calls: list[dict[str, object]] = []
+
+    def fake(argv: tuple[str, ...], **options: object) -> process.Completed:
+        """Record the action options and answer success."""
+        del argv
+        calls.append(options)
+        return _completed()
+
+    monkeypatch.setattr(gates.stream, "run", fake)
+    gates.clear(tmp_path, "MacBook")
+    assert calls[0]["display"] is stream.Display.LIVE
+    assert calls[0]["label"] == "enable"
+    assert calls[0]["check"] is False
+    monkeypatch.setattr(gates, "_registry", lambda root: _registry())
+    monkeypatch.setattr(gates, "_loaded", lambda entry, target: False)
+    calls.clear()
+    gates.repair(tmp_path, "MacBook", ("caddy",))
+    assert calls[0]["display"] is stream.Display.LIVE
+    assert calls[0]["label"] == "enable"
+    assert calls[0]["check"] is False
+
+
+def test_gate_probes_stream_live_to_stderr(monkeypatch: pytest.MonkeyPatch) -> None:
+    """State probes stream live under the gate label without polluting stdout."""
+    calls: list[dict[str, object]] = []
+
+    def fake(argv: tuple[str, ...], **options: object) -> process.Completed:
+        """Record the probe options and answer an enabled unit."""
+        del argv
+        calls.append(options)
+        return _completed(0, "enabled")
+
+    monkeypatch.setattr(gates.stream, "run", fake)
+    gates._systemd_enabled("unit", "--system")
+    assert calls[0]["display"] is stream.Display.LIVE
+    assert calls[0]["label"] == "gate"
+    assert calls[0]["check"] is False
+    assert calls[0]["out"] is sys.stderr
+    assert calls[0]["err"] is sys.stderr
 
 
 def test_registry_reads_the_service_document(tmp_path: Path) -> None:

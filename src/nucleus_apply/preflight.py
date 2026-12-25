@@ -9,7 +9,7 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from nucleus.core import process, sops
+from nucleus.core import sops, stream
 from nucleus.core.command import command_argv
 from nucleus_apply import console, env
 
@@ -81,8 +81,10 @@ def install_host_keys(root: Path) -> None:
     """
     if not _HOST_KEY.is_file():
         console.say(f"{_HOST_KEY} not found; generating SSH host keys...", label="SSH")
-        completed = process.run(
+        completed = stream.run(
             ("sudo", "env", f"PATH={os.environ['PATH']}", "ssh-keygen", "-A"),
+            display=stream.Display.LIVE,
+            label="ssh",
             check=False,
         )
         if not completed.ok:
@@ -102,13 +104,19 @@ def install_host_keys(root: Path) -> None:
 
 def linux_builder(root: Path) -> bool:
     """Start the linux-builder when ``svc`` knows it, returning whether this call did."""
-    if process.run(
-        command_argv(root / "src", "svc", "status", "linux-builder"), check=False
+    if stream.run(
+        command_argv(root / "src", "svc", "status", "linux-builder"),
+        display=stream.Display.LIVE,
+        label="linux-builder",
+        check=False,
     ).ok:
         return False
     console.notice("starting linux-builder (takes ~30-60s)...", label="linux-builder")
-    if process.run(
-        command_argv(root / "src", "svc", "start", "linux-builder"), check=False
+    if stream.run(
+        command_argv(root / "src", "svc", "start", "linux-builder"),
+        display=stream.Display.LIVE,
+        label="linux-builder",
+        check=False,
     ).ok:
         return True
     console.warn(
@@ -119,4 +127,9 @@ def linux_builder(root: Path) -> bool:
 
 def stop_linux_builder(root: Path) -> None:
     """Stop the linux-builder after the apply that started it."""
-    process.run(command_argv(root / "src", "svc", "stop", "linux-builder"), check=False)
+    stream.run(
+        command_argv(root / "src", "svc", "stop", "linux-builder"),
+        display=stream.Display.LIVE,
+        label="linux-builder",
+        check=False,
+    )

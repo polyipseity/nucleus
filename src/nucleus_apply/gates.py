@@ -6,11 +6,12 @@ gate before the rebuild and starts each missing job after it. The probes mirror 
 """
 
 import shutil
+import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import jsonio, process, services
+from nucleus.core import jsonio, process, services, stream
 from nucleus.core.command import command_argv
 from nucleus_apply import console
 from nucleus_apply.console import ApplyError
@@ -22,6 +23,9 @@ __all__ = ("clear", "repair")
 
 """The label every gate line carries."""
 _LABEL = "enable"
+
+"""The label a gate state or session probe carries."""
+_PROBE_LABEL = "gate"
 
 """The systemd ``is-enabled`` answers that mean the unit cannot be started."""
 _DISABLED_STATES = frozenset({"not-found", "disabled", "masked"})
@@ -38,8 +42,11 @@ def clear(root: Path, host: str) -> tuple[str, ...]:
     except SvcError:
         console.die(f"could not list managed service targets for {host}", label=_LABEL)
     for target in targets:
-        enabled = process.run(
-            command_argv(root / "src", "svc", "enable", target), check=False
+        enabled = stream.run(
+            command_argv(root / "src", "svc", "enable", target),
+            display=stream.Display.LIVE,
+            label=_LABEL,
+            check=False,
         )
         if not enabled.ok:
             console.die(
@@ -67,8 +74,11 @@ def repair(root: Path, host: str, targets: Sequence[str]) -> None:
             console.die(f"no registry entry for {target}", label=_LABEL)
         if not _loaded(entry, target):
             console.say(f"starting {target} after rebuild", label=_LABEL)
-            started = process.run(
-                command_argv(root / "src", "svc", "start", target), check=False
+            started = stream.run(
+                command_argv(root / "src", "svc", "start", target),
+                display=stream.Display.LIVE,
+                label=_LABEL,
+                check=False,
             )
             if not started.ok:
                 console.die(f"could not start {target} after rebuild", label=_LABEL)
@@ -142,7 +152,7 @@ def _launchd_loaded(entry: Mapping[str, jsonio.JSON], target: str, scope: str) -
         domain if isinstance(domain, str) else "gui",
         _instance(entry, target),
     )
-    print_probe = process.run((*prefix, "launchctl", "print", resolved), check=False)
+    print_probe = _probe((*prefix, "launchctl", "print", resolved))
     if print_probe.ok:
         return True
     if print_probe.returncode == 113:
@@ -165,9 +175,8 @@ def _systemd_loaded(entry: Mapping[str, jsonio.JSON], target: str, scope: str) -
     unit = _instance(entry, target)
     if not _systemd_enabled(unit, scope_flag):
         return False
-    load_state = process.run(
-        ("systemctl", scope_flag, "show", "-p", "LoadState", "--value", unit),
-        check=False,
+    load_state = _probe(
+        ("systemctl", scope_flag, "show", "-p", "LoadState", "--value", unit)
     )
     if not load_state.ok:
         console.die(f"could not read the load state of {target}", label=_LABEL)
@@ -181,9 +190,7 @@ def _systemd_loaded(entry: Mapping[str, jsonio.JSON], target: str, scope: str) -
 
 def _systemd_enabled(unit: str, scope_flag: str) -> bool:
     """Return whether ``unit`` has install information, as ``service_enabled`` asks."""
-    state = process.run(
-        ("systemctl", scope_flag, "is-enabled", unit), check=False
-    ).stdout.strip()
+    state = _probe(("systemctl", scope_flag, "is-enabled", unit)).stdout.strip()
     return bool(state) and state not in _DISABLED_STATES
 
 
@@ -211,13 +218,25 @@ def _resolve_target(scope: str, domain: str, label: str) -> str:
 
 def _session_uid() -> str:
     """Return the session owner's uid, the console user when this process is root."""
-    uid = process.run(("id", "-u"), check=False).stdout.strip()
+    uid = _probe(("id", "-u")).stdout.strip()
     if uid != "0":
         return uid
     # WHY: /dev/console is unreadable when nobody is logged in, and root is
     # then the only uid left, so an empty reading falls back to "0".
-    console_owner = process.run(("/usr/bin/stat", "-f%u", "/dev/console"), check=False)
+    console_owner = _probe(("/usr/bin/stat", "-f%u", "/dev/console"))
     return console_owner.stdout.strip() or uid
+
+
+def _probe(argv: Sequence[str]) -> process.Completed:
+    """Run one state probe live, keeping its parsed output off parent stdout."""
+    return stream.run(
+        argv,
+        display=stream.Display.LIVE,
+        label=_PROBE_LABEL,
+        check=False,
+        out=sys.stderr,
+        err=sys.stderr,
+    )
 
 
 def _object(value: jsonio.JSON) -> Mapping[str, jsonio.JSON] | None:

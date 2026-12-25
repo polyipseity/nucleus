@@ -12,7 +12,7 @@ import time
 from collections.abc import Mapping, Sequence
 from typing import cast
 
-from nucleus.core import jsonio, process
+from nucleus.core import jsonio, stream
 from nucleus_svc import console, context, supervisor
 
 """Public API of this module."""
@@ -120,7 +120,9 @@ def _attempt(mode: str, address: str) -> bool:
         # WHY env: the elevated child needs the same PATH, or it cannot find caddy.
         argv = ("sudo", "env", f"PATH={os.environ['PATH']}", *argv)
     try:
-        completed = process.run(argv, check=False)
+        completed = stream.run(
+            argv, display=stream.Display.LIVE, label=NAME, check=False
+        )
     except OSError:
         return False
     return completed.ok

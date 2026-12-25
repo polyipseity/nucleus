@@ -8,7 +8,7 @@ import os
 import platform
 from pathlib import Path
 
-from nucleus.core import process, stream
+from nucleus.core import stream
 from nucleus_apply import console, env, nix
 from nucleus_apply.nix import _expired
 
@@ -171,15 +171,20 @@ def install_repo_root(root: Path, host: str) -> None:
     if directory is None:
         return
     _require(
-        process.run(
+        stream.run(
             ("sudo", "-H", "install", "-d", "-m", "0755", str(directory)),
+            display=stream.Display.LIVE,
+            label="apply",
             check=False,
         ).returncode
     )
     _require(
-        process.run(
+        stream.run(
             ("sudo", "-H", "tee", str(directory / "repo-root")),
+            display=stream.Display.LIVE,
+            label="apply",
             input=f"{root}\n",
+            shown_input=f"{root}\n",
             check=False,
         ).returncode
     )
@@ -265,7 +270,12 @@ def _whole_seconds(name: str, default: int) -> int:
 
 def _login() -> str:
     """Return the invoking user's login name, as ``id -un`` reports it."""
-    return process.run(("id", "-un"), check=True).stdout.strip()
+    return stream.run(
+        ("id", "-un"),
+        display=stream.Display.LIVE,
+        label="apply",
+        check=False,
+    ).stdout.strip()
 
 
 def _require(status: int) -> None:

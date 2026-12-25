@@ -1,11 +1,12 @@
 """Tests for the apply history record, its retention, and both renderings."""
 
 import json
+import sys
 from pathlib import Path
 
 import pytest
 
-from nucleus.core import process
+from nucleus.core import process, stream
 from nucleus_apply import history
 
 """Public API of this test module (empty)."""
@@ -152,6 +153,28 @@ def test_git_fields_are_read_from_a_real_checkout(roots: Path, tmp_path: Path) -
     assert entry["detachedHead"] is False
     assert entry["isDirty"] is False
     assert entry["hasUntracked"] is False
+
+
+def test_git_probe_streams_live_to_stderr(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """History git probes stream live under their label without touching stdout."""
+    calls: list[dict[str, object]] = []
+
+    def fake(argv: tuple[str, ...], **options: object) -> process.Completed:
+        """Record the probe options and answer a boolean check."""
+        del argv
+        calls.append(options)
+        return process.Completed(argv=(), returncode=0, stdout="true\n", stderr="")
+
+    monkeypatch.setattr(history.stream, "run", fake)
+    completed = history._git(tmp_path, "rev-parse", "--is-inside-work-tree")
+    assert completed.stdout == "true\n"
+    assert calls[0]["display"] is stream.Display.LIVE
+    assert calls[0]["label"] == "history"
+    assert calls[0]["check"] is False
+    assert calls[0]["out"] is sys.stderr
+    assert calls[0]["err"] is sys.stderr
 
 
 def test_human_rendering_lists_every_field_in_order(roots: Path) -> None:

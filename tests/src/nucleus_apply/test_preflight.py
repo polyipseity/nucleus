@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from nucleus.core import process
+from nucleus.core import process, stream
 from nucleus.core.command import command_argv
 from nucleus_apply import env, preflight, terminal
 from nucleus_apply.console import ApplyError
@@ -136,7 +136,7 @@ def test_install_host_keys_generates_then_registers(
         host_key.write_text("key", encoding="utf-8")
         return _completed()
 
-    monkeypatch.setattr(preflight.process, "run", generate)
+    monkeypatch.setattr(preflight.stream, "run", generate)
     registered: list[Path] = []
     monkeypatch.setattr(
         preflight.sops,
@@ -156,7 +156,7 @@ def test_an_existing_host_key_is_not_regenerated(
     _host_key(tmp_path, monkeypatch, exists=True)
     seen: list[tuple[str, ...]] = []
     monkeypatch.setattr(
-        preflight.process,
+        preflight.stream,
         "run",
         lambda argv, **options: seen.append(argv) or _completed(),
     )
@@ -196,7 +196,7 @@ def test_a_failed_generation_ends_the_run(
 ) -> None:
     """A refused ssh-keygen ends the run before the age registration."""
     _host_key(tmp_path, monkeypatch, exists=False)
-    monkeypatch.setattr(preflight.process, "run", lambda argv, **options: _completed(4))
+    monkeypatch.setattr(preflight.stream, "run", lambda argv, **options: _completed(4))
     registered: list[Path] = []
     monkeypatch.setattr(
         preflight.sops,
@@ -215,7 +215,7 @@ def test_a_generation_that_leaves_no_key_ends_the_run(
 ) -> None:
     """A zero-status generation that creates nothing is still a failure."""
     _host_key(tmp_path, monkeypatch, exists=False)
-    monkeypatch.setattr(preflight.process, "run", lambda argv, **options: _completed())
+    monkeypatch.setattr(preflight.stream, "run", lambda argv, **options: _completed())
     with pytest.raises(ApplyError) as raised:
         preflight.install_host_keys(tmp_path)
     assert raised.value.code == 1
@@ -228,7 +228,7 @@ def test_linux_builder_is_started_only_when_idle(
     """A loaded builder is left alone and reported as not started here."""
     seen: list[tuple[str, ...]] = []
     monkeypatch.setattr(
-        preflight.process,
+        preflight.stream,
         "run",
         lambda argv, **options: seen.append(argv) or _completed(),
     )
@@ -247,7 +247,7 @@ def test_linux_builder_start_is_reported(
         seen.append(argv)
         return _completed(0 if argv[-2] == "start" else 1)
 
-    monkeypatch.setattr(preflight.process, "run", fake)
+    monkeypatch.setattr(preflight.stream, "run", fake)
     assert preflight.linux_builder(tmp_path) is True
     assert seen[0] == command_argv(tmp_path / "src", "svc", "status", "linux-builder")
 
@@ -293,6 +293,56 @@ def test_an_absent_manifest_is_ignored(tmp_path: Path) -> None:
     """A host with no pending activations runs nothing."""
     terminal.run(tmp_path)
     assert sorted(path.name for path in tmp_path.iterdir()) == []
+
+
+def test_preflight_host_key_generation_streams_and_fails_loudly(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Key generation streams live under the ssh label and a failure stays a hard error."""
+    _host_key(tmp_path, monkeypatch, exists=False)
+    monkeypatch.setenv("PATH", "/usr/bin:/bin")
+    seen: list[tuple[tuple[str, ...], dict[str, object]]] = []
+
+    def fail(argv: tuple[str, ...], **options: object) -> process.Completed:
+        """Record the generation options and answer a failure."""
+        seen.append((argv, options))
+        return _completed(1)
+
+    monkeypatch.setattr(preflight.stream, "run", fail)
+    with pytest.raises(ApplyError) as raised:
+        preflight.install_host_keys(tmp_path)
+    assert raised.value.code == 1
+    argv, options = seen[0]
+    assert argv == ("sudo", "env", "PATH=/usr/bin:/bin", "ssh-keygen", "-A")
+    assert options["display"] is stream.Display.LIVE
+    assert options["label"] == "ssh"
+    assert options["check"] is False
+    assert "SSH: error: ssh-keygen -A failed" in capsys.readouterr().err
+
+
+def test_preflight_linux_builder_streams_start_and_stop(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The builder probes, start, and stop all stream live under one label."""
+    calls: list[tuple[tuple[str, ...], dict[str, object]]] = []
+
+    def fake(argv: tuple[str, ...], **options: object) -> process.Completed:
+        """Record the call and script an idle builder that starts successfully."""
+        calls.append((argv, options))
+        return _completed(0 if argv[-2] == "start" else 1)
+
+    monkeypatch.setattr(preflight.stream, "run", fake)
+    assert preflight.linux_builder(tmp_path) is True
+    preflight.stop_linux_builder(tmp_path)
+    assert [argv for argv, _ in calls] == [
+        command_argv(tmp_path / "src", "svc", "status", "linux-builder"),
+        command_argv(tmp_path / "src", "svc", "start", "linux-builder"),
+        command_argv(tmp_path / "src", "svc", "stop", "linux-builder"),
+    ]
+    for _, options in calls:
+        assert options["display"] is stream.Display.LIVE
+        assert options["label"] == "linux-builder"
+        assert options["check"] is False
 
 
 def test_login_name_matches_id_un() -> None:
