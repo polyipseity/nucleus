@@ -1,32 +1,28 @@
 """Nix store children: bounded collection, generation expiry, and duperemove.
 
-The daily ``nucleus-nix-store-gc`` service runs this command, so the Nix GC lock
-wait is a heartbeat with a deadline and the child's output passes through
-unchanged here.
+The daily ``nucleus-nix-store-gc`` service runs this command. The lock wait is
+bounded only after the child reports waiting for the Nix garbage collector lock,
+so a collection that never sees the lock marker runs to completion, and the
+child's output passes through under the ``gc`` label.
 """
 
 import os
 import shutil
-import subprocess
-import sys
-import threading
-import time
 from collections.abc import Sequence
 from pathlib import Path
-from typing import TextIO
+from typing import NoReturn
 
-from nucleus.core import fs, process
+from nucleus.core import fs, process, stream
 from nucleus.core.platform_ import Host, current_host
-from nucleus.core.stream import forward_text
 from nucleus_gc import console, context, runner
 
 """Public API of this module."""
 __all__ = ("collect_garbage", "duperemove", "expire_generations")
 
-"""The default deadline for the whole collect-garbage run, in seconds."""
+"""The default deadline for the Nix GC lock wait, in seconds."""
 _DEFAULT_DEADLINE = 600
 
-"""The default heartbeat interval, in seconds."""
+"""The default progress report interval, in seconds."""
 _DEFAULT_INTERVAL = 30
 
 """The child's line that means it is waiting for the Nix GC lock."""
@@ -34,18 +30,6 @@ _LOCK_MARKER = "waiting for the big garbage collector lock"
 
 """The child's line that means the lock wait ended and the roots are being found."""
 _ROOTS_MARKER = "finding garbage collector roots"
-
-"""How long a child that outlived its deadline gets after SIGTERM, in seconds."""
-_TERM_GRACE = 1.0
-
-"""The poll interval of the supervising loop, in seconds."""
-_POLL = 0.25
-
-"""The signals the deadline sends, named without ``signal.Signals`` lookups."""
-_SIGTERM = 15
-
-"""The forced signal number, which ends everything the deadline caught."""
-_SIGKILL = 9
 
 """The command label for the duperemove step."""
 _DUPEREMOVE_LABEL = "duperemove-store"
@@ -57,50 +41,55 @@ _HASHFILE = Path("/var/lib/duperemove/hashfile")
 _STORE = Path("/nix/store")
 
 
-def collect_garbage(expiry: str) -> int:
-    """Run ``nix-collect-garbage --delete-older-than <expiry>`` with a bound.
+class _LockWaitExpired(Exception):
+    """The observed Nix GC lock wait outlived its deadline."""
 
-    Returns the child's status, or 1 when the deadline expired and the child was
-    stopped. Progress names the elapsed wait once the child is waiting for the
-    Nix GC lock, and stops once it reports finding the collector roots.
+
+def _expired(wait: stream.WaitExpired) -> NoReturn:
+    """Warn about the observed GC lock wait and end this collection with status 1."""
+    console.warn(
+        f"timed out waiting for the Nix store lock after {wait.waited}s "
+        f"(deadline {wait.deadline}s, last output {wait.last_output_age:.0f}s ago)"
+    )
+    raise _LockWaitExpired
+
+
+def collect_garbage(expiry: str) -> int:
+    """Run ``nix-collect-garbage --delete-older-than <expiry>`` with a lock bound.
+
+    Returns the child's status, or 1 when a wait after the lock marker outlived
+    its deadline and the child was stopped. Progress names the elapsed wait from
+    the lock marker until the child reports finding the collector roots.
     """
     deadline = _whole_seconds(
-        os.environ.get("NUCLEUS_GC_LOCK_WAIT_DEADLINE"), _DEFAULT_DEADLINE
+        os.environ.get("NUCLEUS_STORE_LOCK_DEADLINE"), _DEFAULT_DEADLINE
     )
-    interval = _interval(os.environ.get("NUCLEUS_GC_LOCK_WAIT_PROGRESS_INTERVAL"))
+    interval = _interval(os.environ.get("NUCLEUS_STORE_LOCK_PROGRESS_INTERVAL"))
     binary = os.environ.get("NUCLEUS_NIX_COLLECT_GARBAGE_BIN") or "nix-collect-garbage"
-    child = subprocess.Popen(
-        (binary, "--delete-older-than", expiry),
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        start_new_session=True,
+    deadline_text = f"deadline {deadline}s" if deadline > 0 else "no deadline"
+    watch = stream.LockWatch(
+        start_marker=_LOCK_MARKER,
+        end_marker=_ROOTS_MARKER,
+        deadline=deadline,
+        interval=interval,
+        on_wait=lambda elapsed: console.say(
+            f"waiting for the Nix garbage collector lock (elapsed {elapsed}s, "
+            f"{deadline_text})"
+        ),
+        on_expire=_expired,
     )
-    waiting = _Waiting()
-    pump = threading.Thread(target=_pump, args=(child.stdout, waiting), daemon=True)
-    pump.start()
-    started = time.monotonic()
-    next_report = interval
-    while child.poll() is None:
-        elapsed = int(time.monotonic() - started)
-        if waiting.lock and elapsed >= next_report:
-            console.say(
-                f"waiting for the Nix garbage collector lock (elapsed {elapsed}s)"
-            )
-            next_report += interval
-        if deadline > 0 and elapsed >= deadline:
-            console.warn(
-                "timed out waiting for nix-collect-garbage after "
-                f"{elapsed}s (Nix garbage collector lock)"
-            )
-            _stop(child)
-            pump.join()
-            return 1
-        time.sleep(_POLL)
-    pump.join()
-    return child.wait()
+    try:
+        completed = stream.run(
+            (binary, "--delete-older-than", expiry),
+            display=stream.Display.LIVE,
+            label="gc",
+            merge=True,
+            watch=watch,
+            check=False,
+        )
+    except _LockWaitExpired:
+        return 1
+    return completed.returncode
 
 
 def expire_generations(
@@ -203,42 +192,6 @@ def _filesystem(path: Path) -> str:
     return completed.stdout.strip()
 
 
-class _Waiting:
-    """Whether the child is currently blocked on the Nix GC lock."""
-
-    lock: bool = False
-
-
-def _pump(stream: TextIO | None, waiting: _Waiting) -> None:
-    """Forward each merged line and track whether the lock wait is in progress."""
-    if stream is None:
-        return
-    for line in stream:
-        forward_text(sys.stdout, line)
-        if _LOCK_MARKER in line:
-            waiting.lock = True
-        elif _ROOTS_MARKER in line:
-            waiting.lock = False
-
-
-def _stop(child: subprocess.Popen[str]) -> None:
-    """Send SIGTERM to the child's group, then SIGKILL after the grace period."""
-    _signal_group(child, _SIGTERM)
-    time.sleep(_TERM_GRACE)
-    _signal_group(child, _SIGKILL)
-    child.wait()
-
-
-def _signal_group(child: subprocess.Popen[str], number: int) -> None:
-    """Signal the child's process group, treating a vanished group as done."""
-    try:
-        # WHY the negative pid: it is the portable spelling of `killpg`, which
-        # `os` does not expose on Windows.
-        os.kill(-child.pid, number)
-    except ProcessLookupError, PermissionError:
-        return
-
-
 def _nix_env_argv(
     nix_env: str,
     profile: Path,
@@ -272,6 +225,6 @@ def _whole_seconds(raw: str | None, default: int) -> int:
 
 
 def _interval(raw: str | None) -> int:
-    """Return the heartbeat interval, refusing a zero or non-number in favour of the default."""
+    """Return the progress report interval, refusing a zero or non-number in favour of the default."""
     seconds = _whole_seconds(raw, _DEFAULT_INTERVAL)
     return _DEFAULT_INTERVAL if seconds <= 0 else seconds
