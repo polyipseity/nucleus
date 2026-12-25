@@ -6,6 +6,52 @@ $ErrorActionPreference = "Stop"
 
 $root = Split-Path -Parent $PSScriptRoot
 
+function Get-BootstrapHelpTarget {
+  param([string[]]$Arguments)
+  $helpSeen = $false
+  $index = 0
+  while ($index -lt $Arguments.Length) {
+    $token = $Arguments[$index]
+    switch ($token) {
+      '-h' { $helpSeen = $true }
+      '--help' { $helpSeen = $true }
+      '-Help' { $helpSeen = $true }
+      '--with-check-deps' { }
+      '-WithCheckDeps' { }
+      '--force-admin' { }
+      '-ForceAdmin' { }
+      'apply' {
+        if ($helpSeen) { return 'bootstrap' }
+        $rest = @()
+        if ($index + 1 -lt $Arguments.Length) {
+          $rest = @($Arguments[($index + 1)..($Arguments.Length - 1)])
+        }
+        if ($rest.Length -eq 1 -and ($rest[0] -eq '--help' -or $rest[0] -eq '-h')) {
+          return 'apply'
+        }
+        if ($rest.Length -eq 2 -and ($rest[0] -eq 'status' -or $rest[0] -eq 'health-check') -and ($rest[1] -eq '--help' -or $rest[1] -eq '-h')) {
+          return 'apply'
+        }
+        return $null
+      }
+      default { return $null }
+    }
+    $index += 1
+  }
+  if ($helpSeen) { return 'bootstrap' }
+  return $null
+}
+
+$helpTarget = Get-BootstrapHelpTarget -Arguments $args
+if ($helpTarget -eq 'bootstrap') {
+  [Console]::Out.Write([System.IO.File]::ReadAllText((Join-Path $root 'src/nucleus_bootstrap/usage.txt')))
+  exit 0
+}
+if ($helpTarget -eq 'apply') {
+  [Console]::Out.Write([System.IO.File]::ReadAllText((Join-Path $root 'src/nucleus_windows/apply-usage.txt')))
+  exit 0
+}
+
 function Write-BootstrapError {
   param([string]$Message)
   [Console]::Error.WriteLine("bootstrap: error: $Message")

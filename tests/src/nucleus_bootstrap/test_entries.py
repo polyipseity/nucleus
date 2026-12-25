@@ -342,7 +342,7 @@ def test_bootstrap_sh_reuses_uv_at_pin(tmp_path: Path) -> None:
     home.mkdir()
 
     completed = capture(
-        (bash, str(_POSIX_INSTALLER), "--help"),
+        (bash, str(_POSIX_INSTALLER), "--with-check-deps"),
         cwd=REPO_ROOT,
         env=_posix_env(home=home, path_value=_path_with_system(bin_dir), trace=trace),
     )
@@ -352,7 +352,7 @@ def test_bootstrap_sh_reuses_uv_at_pin(tmp_path: Path) -> None:
     assert "newer than required" not in completed.stdout
     assert "missing; installing" not in completed.stdout
     trace_lines = trace.read_text(encoding="utf-8").splitlines()
-    assert trace_lines[-3:] == ["nucleus", "bootstrap", "--help"]
+    assert trace_lines[-3:] == ["nucleus", "bootstrap", "--with-check-deps"]
 
 
 @pytest.mark.skipif(
@@ -369,7 +369,7 @@ def test_bootstrap_sh_reuses_newer_uv_with_annotation(tmp_path: Path) -> None:
     home.mkdir()
 
     completed = capture(
-        (bash, str(_POSIX_INSTALLER), "--help"),
+        (bash, str(_POSIX_INSTALLER), "--with-check-deps"),
         cwd=REPO_ROOT,
         env=_posix_env(home=home, path_value=_path_with_system(bin_dir), trace=trace),
     )
@@ -526,6 +526,48 @@ def test_bootstrap_sh_forwards_help_and_space_args(tmp_path: Path) -> None:
 @pytest.mark.skipif(
     sys.platform == "win32", reason="bootstrap.sh is the POSIX installer"
 )
+@pytest.mark.parametrize(
+    ("args", "usage_name"),
+    (
+        (("--help",), "nucleus_bootstrap/usage.txt"),
+        (("-h",), "nucleus_bootstrap/usage.txt"),
+        (("--with-check-deps", "--help"), "nucleus_bootstrap/usage.txt"),
+        (("apply", "--help"), "nucleus_apply/usage.txt"),
+        (("--with-check-deps", "apply", "-h"), "nucleus_apply/usage.txt"),
+        (("apply", "status", "--help"), "nucleus_apply/usage.txt"),
+        (("apply", "health-check", "-h"), "nucleus_apply/usage.txt"),
+    ),
+)
+def test_bootstrap_sh_help_runs_before_prerequisites(
+    args: tuple[str, ...], usage_name: str, tmp_path: Path
+) -> None:
+    """Help prints the shared usage without touching curl, uv, or env checks."""
+    bash = require_tool("bash")
+    bin_dir = _fake_bash_dir(tmp_path)
+    curl_trace = tmp_path / "curl-trace"
+    _fake_curl(bin_dir / "curl", version_ok=False)
+    _fake_uv(bin_dir / "uv", version="0.0.1")
+    home = tmp_path / "home"
+    home.mkdir()
+    completed = capture(
+        (bash, str(_POSIX_INSTALLER), *args),
+        cwd=REPO_ROOT,
+        env=_posix_env(
+            home=home,
+            path_value=_path_with_system(bin_dir),
+            curl_trace=curl_trace,
+        ),
+    )
+    usage = (REPO_ROOT / "src" / usage_name).read_text(encoding="utf-8")
+    assert completed.returncode == 0, completed.stderr
+    assert completed.stdout == usage
+    assert completed.stderr == ""
+    assert not curl_trace.exists()
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="bootstrap.sh is the POSIX installer"
+)
 def test_bootstrap_sh_guards_bash_before_path_changes() -> None:
     """The bash 3.2 guard runs before the script changes PATH."""
     text = _POSIX_INSTALLER.read_text(encoding="utf-8")
@@ -665,6 +707,40 @@ def test_bootstrap_ps1_ready_uv_forwards_args(tmp_path: Path) -> None:
         "--message",
         "two words",
     ]
+
+
+@pytest.mark.parametrize(
+    ("args", "usage_name"),
+    (
+        (("--help",), "nucleus_bootstrap/usage.txt"),
+        (("-Help",), "nucleus_bootstrap/usage.txt"),
+        (("apply", "--help"), "nucleus_windows/apply-usage.txt"),
+        (("apply", "-h"), "nucleus_windows/apply-usage.txt"),
+    ),
+)
+def test_bootstrap_ps1_help_runs_before_prerequisites(
+    args: tuple[str, ...], usage_name: str, tmp_path: Path
+) -> None:
+    """PowerShell help prints usage without calling winget or uv."""
+    pwsh = require_tool("pwsh")
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    args_file = tmp_path / "args.txt"
+    _write_ps1_stub(bin_dir, "winget", version_line="broken")
+    _write_ps1_stub(bin_dir, "uv", version_line="broken", trace=args_file)
+    env = dict(os.environ)
+    env["PATH"] = str(bin_dir) + os.pathsep + env.get("PATH", "")
+    env["PSModulePath"] = ""
+    completed = capture(
+        (pwsh, "-NoProfile", "-File", str(_PS_INSTALLER), *args),
+        cwd=REPO_ROOT,
+        env=env,
+    )
+    usage = (REPO_ROOT / "src" / usage_name).read_text(encoding="utf-8")
+    assert completed.returncode == 0, completed.stderr
+    assert completed.stdout == usage
+    assert completed.stderr == ""
+    assert not args_file.exists()
 
 
 def test_bootstrap_ps1_rejects_unreadable_uv_version(tmp_path: Path) -> None:

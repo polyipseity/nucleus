@@ -66,6 +66,9 @@ def test_help_answers_the_usage_text(capsys):
     assert "Usage: nucleus apply" in out
     assert "health-check" not in out
     assert "audit-store" not in out
+    assert entry._USAGE == Path(entry.__file__).with_name("apply-usage.txt").read_text(
+        encoding="utf-8"
+    )
 
 
 def test_a_value_flag_without_a_value_is_refused():

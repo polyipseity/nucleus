@@ -1,6 +1,8 @@
 """Tests for the bootstrap flag parser, the elevation guard, and dispatch."""
 
 import sys
+from collections.abc import Sequence
+from pathlib import Path
 
 import pytest
 
@@ -19,12 +21,44 @@ def _invocation(*args: str) -> Invocation:
     return Invocation("bootstrap", args, frozenset(), {})
 
 
-def test_usage_text_matches_the_contract() -> None:
-    """The usage string names only the shared flags and the apply handoff."""
+def test_usage_text_matches_the_shared_resource() -> None:
+    """The usage constant and the package resource are the same bytes."""
+    resource = Path(cli.__file__).with_name("usage.txt")
+    assert cli._USAGE == resource.read_text(encoding="utf-8")
     assert cli._USAGE == (
         "usage: nucleus bootstrap [-h|--help] [--with-check-deps] [--force-admin] [apply [<apply-args>...]]\n"
         "  Installs Nix (if absent) and the Nix-managed bootstrap dependencies. Pass --with-check-deps to add the check-only dependencies, or append 'apply' to also run the apply flow.\n"
     )
+
+
+@pytest.mark.parametrize(
+    "args",
+    (
+        ("apply", "--help"),
+        ("apply", "-h"),
+        ("apply", "status", "--help"),
+        ("apply", "health-check", "-h"),
+    ),
+)
+def test_apply_help_hands_off_before_dependency_convergence(
+    args: tuple[str, ...],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Apply help reaches the child without probing bootstrap dependencies."""
+    calls: list[tuple[Path, tuple[str, ...]]] = []
+
+    class _Handoff:
+        @staticmethod
+        def run(root: Path, arguments: Sequence[str]) -> int:
+            calls.append((root, tuple(arguments)))
+            return 7
+
+    monkeypatch.setattr(cli, "handoff", _Handoff)
+    monkeypatch.setattr(cli, "_repository_root", lambda: Path("/repo"))
+    monkeypatch.setattr(cli.posix, "run", lambda *a, **k: pytest.fail("posix run"))
+    monkeypatch.setattr(cli.windows, "run", lambda *a, **k: pytest.fail("windows run"))
+    assert cli.main(_invocation(*args)) == 7
+    assert calls == [(Path("/repo"), args[1:])]
 
 
 def test_help_prints_the_usage(capsys: pytest.CaptureFixture[str]) -> None:

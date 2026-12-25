@@ -9,6 +9,52 @@ SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 . "$SCRIPT_DIR/../src/nucleus_utils/shell/bash-guard.sh"
 bash_guard_require 3 2 bootstrap
 
+_s6_help_target() {
+  _s6_seen_help=false
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+    -h | --help | -Help) _s6_seen_help=true ;;
+    --with-check-deps | -WithCheckDeps | --force-admin | -ForceAdmin) ;;
+    apply)
+      if [ "$_s6_seen_help" = true ]; then
+        printf '%s\n' bootstrap
+        return 0
+      fi
+      shift
+      if [ "$#" -eq 1 ] && { [ "$1" = --help ] || [ "$1" = -h ]; }; then
+        printf '%s\n' apply
+        return 0
+      fi
+      if [ "$#" -eq 2 ] && { [ "$1" = status ] || [ "$1" = health-check ]; } &&
+        { [ "$2" = --help ] || [ "$2" = -h ]; }; then
+        printf '%s\n' apply
+        return 0
+      fi
+      return 1
+      ;;
+    *) return 1 ;;
+    esac
+    shift
+  done
+  if [ "$_s6_seen_help" = true ]; then
+    printf '%s\n' bootstrap
+    return 0
+  fi
+  return 1
+}
+
+_s6_help=$(_s6_help_target "$@") || _s6_help=''
+case "$_s6_help" in
+bootstrap)
+  cat "$SCRIPT_DIR/../src/nucleus_bootstrap/usage.txt"
+  exit 0
+  ;;
+apply)
+  cat "$SCRIPT_DIR/../src/nucleus_apply/usage.txt"
+  exit 0
+  ;;
+esac
+
 # WHY: escalation belongs to this user-facing script layer, not to the Python
 #   module it hands over to. The flow consumes this resolved command and
 #   hard-errors on a step that needs one when it is empty.
