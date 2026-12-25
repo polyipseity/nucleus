@@ -20,6 +20,7 @@ itself instead of requiring 7 before it can install 7.
 _EXEMPT = frozenset(
     {
         "scripts/bootstrap.ps1",
+        "src/nucleus_utils/shell/bootstrap-output.ps1",
         "src/nucleus_utils/shell/pwsh-guard.ps1",
         "src/nucleus_utils/shell/python-handover.ps1",
     }

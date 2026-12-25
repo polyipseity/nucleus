@@ -72,22 +72,7 @@ _SW_SHOWNORMAL = 1
 _INFINITE = 0xFFFFFFFF
 
 """The usage text ``-h`` and ``--help`` print."""
-_USAGE = """Usage: nucleus apply [options]
-
-Options:
-  --user <name>              configure this user; repeatable, defaults to the session user
-  --config-file <file>       apply this DSC file; repeatable, defaults to the host set
-  --no-optional-parity       skip the secrets, user-state, and system parity groups
-  --no-secrets-parity        skip the per-user secret materialization
-  --no-user-state-parity     skip the per-user home convergence
-  --no-system-parity         skip the machine-level remote-access and power steps
-  --no-ai-sync               skip the post-apply model sync
-  --replica-sync             run the post-apply replica sync now
-  --no-vm-sync               skip the post-apply VM config refresh
-  --vm-setup                 provision the VMs fully in the post-apply
-  --action status            show the apply history instead of applying
-  -h, --help                 show this help
-"""
+_USAGE = Path(__file__).with_name("apply-usage.txt").read_text(encoding="utf-8")
 
 """The flags that take no value, in the order the usage text lists them."""
 _SWITCHES = (

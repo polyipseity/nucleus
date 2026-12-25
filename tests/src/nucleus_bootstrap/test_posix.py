@@ -244,6 +244,9 @@ def test_run_installs_only_the_missing_dependency_with_status_lines(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """A present tool prints one ready line; a missing one installs between lines."""
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    monkeypatch.delenv("CLICOLOR_FORCE", raising=False)
+    monkeypatch.delenv("FORCE_COLOR", raising=False)
     monkeypatch.setattr(posix.sys, "platform", "linux")
     monkeypatch.setattr(posix, "ensure_macos_nix_mount", lambda: None)
     bin_dir = tmp_path / "bin"
@@ -486,6 +489,9 @@ def test_pwsh_modules_install_only_a_missing_pin(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """A missing module installs between its two lines; a present one is ready."""
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    monkeypatch.delenv("CLICOLOR_FORCE", raising=False)
+    monkeypatch.delenv("FORCE_COLOR", raising=False)
     _lockfile(tmp_path, '"Pester": "5.7.1", "PSScriptAnalyzer": "1.25.0"')
     monkeypatch.setattr(
         posix.shutil, "which", lambda name: "/usr/bin/pwsh" if name == "pwsh" else None
@@ -613,3 +619,55 @@ def test_run_nix_forwards_output_an_ascii_console_cannot_carry(
     posix.run_nix(("--version",))
     console.flush()
     assert buffer.getvalue() == b"ok ?\n"
+
+
+def test_profile_add_collision_keeps_nix_output_and_status(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A profile file collision fails verbatim with no extra bootstrap line."""
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    monkeypatch.delenv("CLICOLOR_FORCE", raising=False)
+    monkeypatch.delenv("FORCE_COLOR", raising=False)
+    monkeypatch.setattr(posix.sys, "platform", "linux")
+    monkeypatch.setattr(posix, "ensure_macos_nix_mount", lambda: None)
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    for binary in ("nix", "7zz", "gpg", "ssh-to-age"):
+        (bin_dir / binary).write_bytes(b"")
+    collision = (
+        "error: An existing package already provides the following file:\n\n"
+        "       /nix/store/old-bootstrap-deps/bin/gpgtar\n"
+    )
+
+    def fake_which(name: str) -> str | None:
+        """Report every tool present except sops, which needs the profile add."""
+        return None if name == "sops" else str(bin_dir / name)
+
+    calls: list[tuple[str, ...]] = []
+
+    def fake_run(argv: tuple[str, ...], **_options: bool) -> process.Completed:
+        """Record every call and fail only the profile add with the collision."""
+        calls.append(argv)
+        if "profile" in argv and "add" in argv:
+            return _completed(status=3, stderr=collision)
+        return _completed(stdout="tool 99.0.0\n")
+
+    monkeypatch.setattr(posix.shutil, "which", fake_which)
+    monkeypatch.setattr(posix.process, "run", fake_run)
+    options = posix.Options(
+        with_check_deps=False, force_admin=False, help=False, apply_arguments=None
+    )
+    with pytest.raises(BootstrapError) as raised:
+        posix.run(tmp_path, options, _pinned(tmp_path))
+    assert raised.value.code == 3
+    captured = capsys.readouterr()
+    assert captured.err == collision
+    assert "bootstrap: error" not in captured.err
+    assert "bootstrap: sops 3.11.0 missing; installing" in captured.out
+    nix_calls = [call for call in calls if call[0] == "nix"]
+    assert len(nix_calls) == 1
+    assert nix_calls[0][0] == "nix"
+    assert "profile" in nix_calls[0]
+    assert "add" in nix_calls[0]
+    assert f"{tmp_path}/src#bootstrap-sops" in nix_calls[0]
+    assert all("remove" not in call for call in calls)

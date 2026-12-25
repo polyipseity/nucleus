@@ -13,7 +13,7 @@ from pathlib import Path
 from nucleus import Invocation
 from nucleus.core import repo
 from nucleus.core.platform_ import Host, current_host
-from nucleus_bootstrap import console, posix, versions, windows
+from nucleus_bootstrap import console, handoff, posix, versions, windows
 from nucleus_bootstrap.console import BootstrapError
 from nucleus_bootstrap.options import Options
 
@@ -21,9 +21,7 @@ from nucleus_bootstrap.options import Options
 __all__ = ("main",)
 
 """The usage text this command prints."""
-_USAGE = """usage: nucleus bootstrap [-h|--help] [--with-check-deps] [--force-admin] [apply [<apply-args>...]]
-  Installs Nix (if absent) and the Nix-managed bootstrap dependencies. Pass --with-check-deps to add the check-only dependencies, or append 'apply' to also run the apply flow.
-"""
+_USAGE = Path(__file__).with_name("usage.txt").read_text(encoding="utf-8")
 
 """The PowerShell spellings the Windows shim forwards unchanged."""
 # WHY: the Windows shim (scripts/bootstrap.ps1) forwards these spellings to
@@ -44,6 +42,10 @@ def main(invocation: Invocation) -> int:
         if options.help:
             sys.stdout.write(_USAGE)
             return 0
+        if options.apply_arguments is not None and _apply_help_requested(
+            options.apply_arguments
+        ):
+            return handoff.run(_repository_root(), options.apply_arguments)
         _refuse_elevated(invocation.args)
         root = _repository_root()
         pinned = versions.load(
@@ -144,6 +146,27 @@ def _parse(arguments: Sequence[str]) -> Options:
         force_admin=force_admin,
         help=help_requested,
         apply_arguments=apply_arguments,
+    )
+
+
+def _apply_help_requested(arguments: Sequence[str]) -> bool:
+    """Return whether the forwarded apply arguments request the shared apply usage.
+
+    The canonical ``--help``/``-h`` forms count on every host. The ``status`` and
+    ``health-check`` subcommands belong to ``nucleus_apply``, the POSIX apply
+    parser, so Windows counts only the canonical forms, matching
+    ``nucleus_windows.entry`` and the PowerShell scanner. The grammar is mirrored
+    by the shell scanners ``scripts/bootstrap.sh`` and ``scripts/bootstrap.ps1``,
+    and the checkout apply launcher ``scripts/apply.py``.
+    """
+    if arguments in (("--help",), ("-h",)):
+        return True
+    if current_host() == Host.WINDOWS:
+        return False
+    return (
+        len(arguments) == 2
+        and arguments[0] in ("status", "health-check")
+        and arguments[1] in ("--help", "-h")
     )
 
 

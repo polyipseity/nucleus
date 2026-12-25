@@ -47,48 +47,7 @@ __all__ = ("main",)
 _COMMAND = "apply"
 
 """The usage text ``nucleus apply --help`` prints."""
-_USAGE = """Usage: nucleus apply [subcommand] [options]
-
-Subcommands:
-  apply                     Apply the Nix configuration (default).
-  record --result success|failure [--phase <name>]
-                            Append one history record (used by the Windows apply).
-  status [--history N] [--json]
-                            Show apply history (read-only). Default: newest record.
-                            --history N  show the N newest records, most recent first
-                            --json       emit {"version":1,"entries":[...]}
-  health-check [options]    Run pre-flight health checks.
-                            --min-free-bytes <bytes>
-                                                  minimum free bytes required at the repo filesystem (default: 16000000000)
-                            --secret-health|--no-secret-health
-                                                  enable or disable secret decryption checks (default: on)
-                            --log-health          enable log health checks
-                            --store-audit|--no-store-audit
-                                                  enable or disable the Nix store baseline report
-                            -h, --help            show this help
-  audit-store               Report Nix store baseline.
-  diagnostics <output-file> [failure-message-file]
-                            Collect the evidence for a failed apply into
-                            <output-file>: the nix version and caching keys, the
-                            effective config files, the failing derivation from
-                            the captured message, the newest deriver from the
-                            eval-cache database, the eval-cache listing, and the
-                            process list. Reads nothing and changes nothing.
-
-Apply options:
-  --ai-sync|--no-ai-sync
-  --replica-sync|--no-replica-sync
-  --store-audit|--no-store-audit
-  --health-check|--no-health-check
-                            run or skip pre-rebuild/pre-build health checks (default: on)
-  --min-free-bytes <bytes>
-                            forward the minimum free-bytes threshold to apply-time health checks
-  --target-user=<name>
-  --username=<name>
-  --vm-sync|--no-vm-sync
-  --vm-setup|--no-vm-setup
-  -h, --help                Show this help.
-"""
+_USAGE = Path(__file__).with_name("usage.txt").read_text(encoding="utf-8")
 
 """The subcommands that shift their name before their own flag parse."""
 _SUBCOMMANDS = ("health-check", "audit-store", "record", "status")

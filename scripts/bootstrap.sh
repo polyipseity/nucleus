@@ -8,6 +8,56 @@ SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 # shellcheck source=../src/nucleus_utils/shell/bash-guard.sh
 . "$SCRIPT_DIR/../src/nucleus_utils/shell/bash-guard.sh"
 bash_guard_require 3 2 bootstrap
+# shellcheck source=../src/nucleus_utils/shell/bootstrap-output.sh
+. "$SCRIPT_DIR/../src/nucleus_utils/shell/bootstrap-output.sh"
+
+# Help grammar mirrors: scripts/bootstrap.ps1, src/nucleus_bootstrap/cli.py,
+# and scripts/apply.py.
+_s6_help_target() {
+  _s6_seen_help=false
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+    -h | --help | -Help) _s6_seen_help=true ;;
+    --with-check-deps | -WithCheckDeps | --force-admin | -ForceAdmin) ;;
+    apply)
+      if [ "$_s6_seen_help" = true ]; then
+        printf '%s\n' bootstrap
+        return 0
+      fi
+      shift
+      if [ "$#" -eq 1 ] && { [ "$1" = --help ] || [ "$1" = -h ]; }; then
+        printf '%s\n' apply
+        return 0
+      fi
+      if [ "$#" -eq 2 ] && { [ "$1" = status ] || [ "$1" = health-check ]; } &&
+        { [ "$2" = --help ] || [ "$2" = -h ]; }; then
+        printf '%s\n' apply
+        return 0
+      fi
+      return 1
+      ;;
+    *) return 1 ;;
+    esac
+    shift
+  done
+  if [ "$_s6_seen_help" = true ]; then
+    printf '%s\n' bootstrap
+    return 0
+  fi
+  return 1
+}
+
+_s6_help=$(_s6_help_target "$@") || _s6_help=''
+case "$_s6_help" in
+bootstrap)
+  cat "$SCRIPT_DIR/../src/nucleus_bootstrap/usage.txt"
+  exit 0
+  ;;
+apply)
+  cat "$SCRIPT_DIR/../src/nucleus_apply/usage.txt"
+  exit 0
+  ;;
+esac
 
 # WHY: escalation belongs to this user-facing script layer, not to the Python
 #   module it hands over to. The flow consumes this resolved command and
@@ -21,7 +71,7 @@ export NUCLEUS_PRIVILEGE_COMMAND="$_s6_privilege"
 _s6_problems=0
 
 _s6_problem() {
-  printf '%s\n' "bootstrap: error: $1" >&2
+  bootstrap_error "$1"
   _s6_problems=$((_s6_problems + 1))
 }
 
@@ -85,7 +135,7 @@ else
 fi
 
 if [ "$_s6_problems" -gt 0 ]; then
-  printf '%s\n' "bootstrap: error: bootstrap stopped after $_s6_problems problems" >&2
+  bootstrap_error "bootstrap stopped after $_s6_problems problems"
   exit 1
 fi
 
@@ -104,7 +154,7 @@ _s6_read_uv_version() {
   _s6_uv_version_out="$("$_s6_probe" --version 2>&1)" || _s6_uv_probe_status=$?
   _s6_uv_installed="$(printf '%s\n' "$_s6_uv_version_out" | awk 'NR==1 {print $2}')"
   if [ "$_s6_uv_probe_status" -ne 0 ] || [ -z "$_s6_uv_installed" ]; then
-    printf '%s\n' "bootstrap: error: uv was found at $_s6_probe but its version could not be read: $_s6_uv_version_out" >&2
+    bootstrap_error "uv was found at $_s6_probe but its version could not be read: $_s6_uv_version_out"
     exit 1
   fi
 }
@@ -118,7 +168,7 @@ _s6_install_uv() {
   _s6_installer_url="https://astral.sh/uv/${_s6_uv_version}/install.sh"
   # check-suppress:suppression_doc: uv installer exit code is checked; its own output is the progress report
   if ! "$_s6_curl" -LsSf "$_s6_installer_url" | sh; then
-    printf '%s\n' "bootstrap: error: uv installer failed for $_s6_installer_url" >&2
+    bootstrap_error "uv installer failed for $_s6_installer_url"
     exit 1
   fi
   export PATH="$_s6_uv_bin_dir:$PATH"
@@ -126,10 +176,10 @@ _s6_install_uv() {
 
 _s6_needs_install=false
 if [ -z "$_s6_uv" ]; then
-  printf '%s\n' "bootstrap: uv $_s6_uv_version missing; installing"
+  bootstrap_say "uv $_s6_uv_version missing; installing"
   _s6_needs_install=true
 elif ! _s6_version_ge "$_s6_uv_installed" "$_s6_uv_version"; then
-  printf '%s\n' "bootstrap: uv $_s6_uv_installed at $_s6_uv; older than required $_s6_uv_version, installing"
+  bootstrap_say "uv $_s6_uv_installed at $_s6_uv; older than required $_s6_uv_version, installing"
   _s6_needs_install=true
 fi
 
@@ -141,26 +191,26 @@ if [ "$_s6_needs_install" = true ]; then
     if [ -x "$_s6_uv_bin_dir/uv" ]; then
       _s6_uv="$_s6_uv_bin_dir/uv"
     else
-      printf '%s\n' "bootstrap: error: uv was installed but was not found at $_s6_uv_bin_dir" >&2
+      bootstrap_error "uv was installed but was not found at $_s6_uv_bin_dir"
       exit 1
     fi
   fi
   _s6_read_uv_version "$_s6_uv"
   if ! _s6_version_ge "$_s6_uv_installed" "$_s6_uv_version"; then
-    printf '%s\n' "bootstrap: error: uv $_s6_uv_installed at $_s6_uv is older than required $_s6_uv_version after install" >&2
+    bootstrap_error "uv $_s6_uv_installed at $_s6_uv is older than required $_s6_uv_version after install"
     exit 1
   fi
-  _s6_after="bootstrap: uv $_s6_uv_installed installed at $_s6_uv"
+  _s6_after="uv $_s6_uv_installed installed at $_s6_uv"
   if _s6_version_gt "$_s6_uv_installed" "$_s6_uv_version"; then
     _s6_after="$_s6_after; newer than required $_s6_uv_version"
   fi
-  printf '%s\n' "$_s6_after"
+  bootstrap_say "$_s6_after"
 else
-  _s6_ready="bootstrap: uv $_s6_uv_installed ready at $_s6_uv"
+  _s6_ready="uv $_s6_uv_installed ready at $_s6_uv"
   if _s6_version_gt "$_s6_uv_installed" "$_s6_uv_version"; then
     _s6_ready="$_s6_ready; newer than required $_s6_uv_version"
   fi
-  printf '%s\n' "$_s6_ready"
+  bootstrap_say "$_s6_ready"
 fi
 
 exec "$_s6_uv" run --locked --project "$SCRIPT_DIR/.." nucleus bootstrap "$@"

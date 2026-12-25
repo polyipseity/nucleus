@@ -201,6 +201,7 @@ def test_every_standalone_script_has_a_bash_guard() -> None:
         rel = path.relative_to(REPO_ROOT).as_posix()
         if rel in {
             "src/nucleus_utils/shell/bash-guard.sh",
+            "src/nucleus_utils/shell/bootstrap-output.sh",
             "src/nucleus_utils/shell/safe-delete-shim.sh",
         }:
             continue

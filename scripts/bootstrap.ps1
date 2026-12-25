@@ -5,15 +5,52 @@
 $ErrorActionPreference = "Stop"
 
 $root = Split-Path -Parent $PSScriptRoot
+. (Join-Path $root 'src/nucleus_utils/shell/bootstrap-output.ps1')
 
-function Write-BootstrapError {
-  param([string]$Message)
-  [Console]::Error.WriteLine("bootstrap: error: $Message")
+# Help grammar mirrors: scripts/bootstrap.sh, src/nucleus_bootstrap/cli.py,
+# and scripts/apply.py. PowerShell matching is case-sensitive.
+function Get-BootstrapHelpTarget {
+  param([string[]]$Arguments)
+  $helpSeen = $false
+  $index = 0
+  while ($index -lt $Arguments.Length) {
+    $token = $Arguments[$index]
+    switch -CaseSensitive ($token) {
+      '-h' { $helpSeen = $true }
+      '--help' { $helpSeen = $true }
+      '-Help' { $helpSeen = $true }
+      '--with-check-deps' { }
+      '-WithCheckDeps' { }
+      '--force-admin' { }
+      '-ForceAdmin' { }
+      'apply' {
+        if ($helpSeen) { return 'bootstrap' }
+        $rest = @()
+        if ($index + 1 -lt $Arguments.Length) {
+          $rest = @($Arguments[($index + 1)..($Arguments.Length - 1)])
+        }
+        if ($rest.Length -eq 1 -and ($rest[0] -ceq '--help' -or $rest[0] -ceq '-h')) {
+          # Only the canonical apply help forms count; nucleus_windows.entry rejects positional tokens.
+          return 'apply'
+        }
+        return $null
+      }
+      default { return $null }
+    }
+    $index += 1
+  }
+  if ($helpSeen) { return 'bootstrap' }
+  return $null
 }
 
-function Write-BootstrapInfo {
-  param([string]$Message)
-  Write-Output "bootstrap: $Message"
+$helpTarget = Get-BootstrapHelpTarget -Arguments $args
+if ($helpTarget -eq 'bootstrap') {
+  [Console]::Out.Write([System.IO.File]::ReadAllText((Join-Path $root 'src/nucleus_bootstrap/usage.txt')))
+  exit 0
+}
+if ($helpTarget -eq 'apply') {
+  [Console]::Out.Write([System.IO.File]::ReadAllText((Join-Path $root 'src/nucleus_windows/apply-usage.txt')))
+  exit 0
 }
 
 function Test-VersionGe {

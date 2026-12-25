@@ -70,8 +70,12 @@ def test_help_prints_the_caller_facing_text(capsys: pytest.CaptureFixture[str]) 
     assert capsys.readouterr().out == _USAGE
 
 
-def test_help_text_is_the_module_constant(capsys: pytest.CaptureFixture[str]) -> None:
-    """The printed text is the constant the module carries, not a second copy."""
+def test_help_text_matches_the_shared_resource(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The printed help equals both the module constant and usage.txt."""
+    resource = Path(cli.__file__).with_name("usage.txt")
+    assert cli._USAGE == resource.read_text(encoding="utf-8")
     assert cli.main(_invocation("-h")) == 0
     assert capsys.readouterr().out == cli._USAGE
 

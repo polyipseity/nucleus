@@ -4,4 +4,5 @@
 *.ps1 text eol=crlf
 *.ps1.in text eol=crlf
 *.sh text eol=lf
+*.txt text eol=lf
 # }
