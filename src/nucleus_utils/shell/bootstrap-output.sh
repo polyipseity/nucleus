@@ -5,7 +5,7 @@ _BOOTSTRAP_ESC=$(printf '\033')
 _BOOTSTRAP_RESET="${_BOOTSTRAP_ESC}[0m"
 
 _bootstrap_colour_enabled() {
-  _bootstrap_stream="$1"
+  local _bootstrap_stream="$1"
   if [ -n "${NO_COLOR:-}" ]; then
     return 1
   fi

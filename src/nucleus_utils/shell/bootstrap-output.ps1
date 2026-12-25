@@ -23,9 +23,9 @@ function Test-BootstrapColourEnabled {
 function Write-BootstrapInfo {
   param([string]$Message)
   if (Test-BootstrapColourEnabled -Stream 'stdout') {
-    [Console]::Out.WriteLine("$script:BootstrapEsc[1mbootstrap${script:BootstrapReset}: $Message")
+    Write-Output "$script:BootstrapEsc[1mbootstrap${script:BootstrapReset}: $Message"
   } else {
-    [Console]::Out.WriteLine("bootstrap: $Message")
+    Write-Output "bootstrap: $Message"
   }
 }
 

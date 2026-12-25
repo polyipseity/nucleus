@@ -65,6 +65,21 @@ def test_bash_helper_styles_info_and_error_like_python() -> None:
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="bash helper is POSIX-only")
+def test_bash_helper_stream_scratch_is_local() -> None:
+    """The colour probe does not leak its stream scratch variable into callers."""
+    bash = require_tool("bash")
+    script = (
+        '. "$1"; _bootstrap_stream=""; _bootstrap_colour_enabled stdout || true; '
+        'if [ -n "$_bootstrap_stream" ]; then exit 9; fi'
+    )
+    completed = capture(
+        (bash, "-c", script, "bash", str(_BASH_HELPER)),
+        env=_bash_env(),
+    )
+    assert completed.returncode == 0, completed.stderr
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="bash helper is POSIX-only")
 def test_bash_helper_no_color_beats_force_color() -> None:
     """``NO_COLOR`` wins over ``FORCE_COLOR`` in the bash helper."""
     bash = require_tool("bash")
@@ -100,6 +115,28 @@ def test_powershell_helper_styles_info_and_error_like_python() -> None:
     assert completed.stderr == (
         f"{_ESC}[1mbootstrap{_ESC}[0m: {_ESC}[1m{_ESC}[31merror{_ESC}[0m: bad\n"
     )
+
+
+def test_powershell_helper_info_reaches_pipeline() -> None:
+    """``Write-BootstrapInfo`` emits on the success stream so pipelines capture it."""
+    pwsh = require_tool("pwsh")
+    env = _bash_env(FORCE_COLOR="1")
+    env["PSModulePath"] = ""
+    completed = capture(
+        (
+            pwsh,
+            "-NoProfile",
+            "-Command",
+            (
+                f'. "{_PS_HELPER}"; Write-BootstrapInfo "hello" '
+                '| ForEach-Object { "captured:$($_)" }'
+            ),
+        ),
+        env=env,
+    )
+    assert completed.returncode == 0, completed.stderr
+    assert completed.stdout == f"captured:{_ESC}[1mbootstrap{_ESC}[0m: hello\n"
+    assert completed.stderr == ""
 
 
 def test_powershell_helper_no_color_beats_force_color() -> None:
