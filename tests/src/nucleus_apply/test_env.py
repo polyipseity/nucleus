@@ -41,9 +41,10 @@ def test_env_probes_stream_live_to_stderr(monkeypatch: pytest.MonkeyPatch) -> No
     for options in calls:
         assert options["display"] is stream.Display.LIVE
         assert options["label"] == "env"
-        assert options["check"] is False
         assert options["out"] is sys.stderr
         assert options["err"] is sys.stderr
+    assert calls[0]["check"] is False
+    assert calls[1]["check"] is True
 
 
 def test_the_user_log_dir_expands_percent_variables(

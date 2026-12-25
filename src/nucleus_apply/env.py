@@ -180,7 +180,7 @@ def login_name() -> str:
         ("id", "-un"),
         display=stream.Display.LIVE,
         label=_STREAM_LABEL,
-        check=False,
+        check=True,
         out=sys.stderr,
         err=sys.stderr,
     ).stdout.strip()

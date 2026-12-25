@@ -274,7 +274,7 @@ def _login() -> str:
         ("id", "-un"),
         display=stream.Display.LIVE,
         label="apply",
-        check=False,
+        check=True,
     ).stdout.strip()
 
 

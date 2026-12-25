@@ -337,6 +337,7 @@ def test_install_repo_root_announces_tee_and_input_bytes(
 
     monkeypatch.setattr(rebuild.stream, "run", fake)
     rebuild.install_repo_root(tmp_path, "MacBook")
+    system_root = Path("/Library/Application Support/nucleus")
     install_argv, install_options = calls[0]
     tee_argv, tee_options = calls[1]
     assert install_argv == (
@@ -346,7 +347,7 @@ def test_install_repo_root_announces_tee_and_input_bytes(
         "-d",
         "-m",
         "0755",
-        "/Library/Application Support/nucleus",
+        str(system_root),
     )
     assert install_options["display"] is stream.Display.LIVE
     assert install_options["label"] == "apply"
@@ -355,7 +356,7 @@ def test_install_repo_root_announces_tee_and_input_bytes(
         "sudo",
         "-H",
         "tee",
-        "/Library/Application Support/nucleus/repo-root",
+        str(system_root / "repo-root"),
     )
     assert tee_options["display"] is stream.Display.LIVE
     assert tee_options["label"] == "apply"
@@ -379,4 +380,4 @@ def test_login_probe_streams_live(monkeypatch: pytest.MonkeyPatch) -> None:
     assert rebuild._login() == "admin"
     assert calls[0]["display"] is stream.Display.LIVE
     assert calls[0]["label"] == "apply"
-    assert calls[0]["check"] is False
+    assert calls[0]["check"] is True
