@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import jsonio, output, process
+from nucleus.core import jsonio, output, stream
 from nucleus.core.jsonio import JSON
 from nucleus.core.output import Level
 
@@ -77,7 +77,12 @@ def trust_caddy_local_ca(repo_root: Path, *, enabled: bool, attempts: int = 20) 
         return False
     address = _admin_address(repo_root / "src" / "nucleus_svc" / "services.json")
     for attempt in range(1, attempts + 1):
-        if process.run((binary, "trust", "--address", address), check=False).ok:
+        if stream.run(
+            (binary, "trust", "--address", address),
+            display=stream.Display.LIVE,
+            label=_COMMAND,
+            check=False,
+        ).ok:
             _emit("local CA trusted successfully.")
             return True
         if attempt < attempts:
@@ -188,7 +193,14 @@ def power_policy(system_root: Path, *, enabled: bool) -> tuple[tuple[str, ...], 
     binary = system_root / "System32" / "powercfg.exe"
     if not binary.exists():
         raise FileNotFoundError(f"powercfg executable not found at '{binary}'.")
-    completed = process.run((str(binary), "/getactivescheme"), check=False)
+    completed = stream.run(
+        (str(binary), "/getactivescheme"),
+        display=stream.Display.LIVE,
+        label=_COMMAND,
+        out=sys.stderr,
+        err=sys.stderr,
+        check=False,
+    )
     if not completed.ok:
         raise RuntimeError(
             f"Failed to resolve the active Windows power scheme. Exit code: "
@@ -197,7 +209,12 @@ def power_policy(system_root: Path, *, enabled: bool) -> tuple[tuple[str, ...], 
     scheme = _scheme_of(completed.stdout)
     ran: list[tuple[str, ...]] = []
     for change in _power_changes(scheme, enabled):
-        completed = process.run((str(binary), *change.arguments), check=False)
+        completed = stream.run(
+            (str(binary), *change.arguments),
+            display=stream.Display.LIVE,
+            label=_COMMAND,
+            check=False,
+        )
         if not completed.ok:
             raise RuntimeError(f"{change.failure} Exit code: {completed.returncode}")
         ran.append(change.arguments)
@@ -396,32 +413,56 @@ def _powershell(script: str) -> str:
     """
     # WHY: Windows registry access is a Windows API surface; ``pwsh`` is the
     # callable form and no other host has the keys this writes.
-    completed = process.run(
-        ("pwsh", "-NoProfile", "-NonInteractive", "-Command", script), check=False
+    completed = stream.run(
+        ("pwsh", "-NoProfile", "-NonInteractive", "-Command", script),
+        display=stream.Display.LIVE,
+        label=_COMMAND,
+        out=sys.stderr,
+        err=sys.stderr,
+        check=False,
     )
     return completed.stdout.strip()
 
 
 def _service_known(name: str) -> bool:
     """Return whether ``name`` resolves as a service."""
-    return process.run(("sc.exe", "query", name), check=False).ok
+    return stream.run(
+        ("sc.exe", "query", name),
+        display=stream.Display.LIVE,
+        label=_COMMAND,
+        out=sys.stderr,
+        err=sys.stderr,
+        check=False,
+    ).ok
 
 
 def _service_running(name: str) -> bool:
     """Return whether ``name`` is running."""
-    completed = process.run(("sc.exe", "query", name), check=False)
+    completed = stream.run(
+        ("sc.exe", "query", name),
+        display=stream.Display.LIVE,
+        label=_COMMAND,
+        out=sys.stderr,
+        err=sys.stderr,
+        check=False,
+    )
     return completed.ok and "RUNNING" in completed.stdout
 
 
 def _service(name: str, action: str, *arguments: str) -> None:
     """Start, stop, or reconfigure ``name``."""
-    process.run(("sc.exe", action, name, *arguments), check=False)
+    stream.run(
+        ("sc.exe", action, name, *arguments),
+        display=stream.Display.LIVE,
+        label=_COMMAND,
+        check=False,
+    )
 
 
 def _firewall(name: str, *, enabled: bool) -> None:
     """Enable or disable the built-in firewall rule ``name``."""
     verb = "enable" if enabled else "disable"
-    process.run(
+    stream.run(
         (
             "netsh",
             "advfirewall",
@@ -432,6 +473,8 @@ def _firewall(name: str, *, enabled: bool) -> None:
             "new",
             verb,
         ),
+        display=stream.Display.LIVE,
+        label=_COMMAND,
         check=False,
     )
 

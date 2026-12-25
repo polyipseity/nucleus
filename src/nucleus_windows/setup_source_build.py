@@ -26,7 +26,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import jsonio, output, process
+from nucleus.core import jsonio, output, process, stream
 from nucleus.core.jsonio import JSON
 from nucleus.core.output import Level
 
@@ -252,15 +252,30 @@ def _converge(
     if not cache_dir.exists():
         _emit(_COMMAND, f"cloning {package.id} from {source_url}", None)
         cache_dir.mkdir(parents=True, exist_ok=True)
-        completed = process.run(
-            (_GIT, "clone", source_url, str(cache_dir)), check=False
+        completed = stream.run(
+            (_GIT, "clone", source_url, str(cache_dir)),
+            display=stream.Display.LIVE,
+            label=_COMMAND,
+            check=False,
         )
         if not completed.ok:
             _emit(_COMMAND, f"git clone failed for '{package.id}'", Level.ERROR)
             return
 
-    process.run((_GIT, "fetch", "origin", "+refs/*:refs/*"), cwd=cache_dir, check=False)
-    completed = process.run((_GIT, "checkout", rev), cwd=cache_dir, check=False)
+    stream.run(
+        (_GIT, "fetch", "origin", "+refs/*:refs/*"),
+        display=stream.Display.LIVE,
+        label=_COMMAND,
+        cwd=cache_dir,
+        check=False,
+    )
+    completed = stream.run(
+        (_GIT, "checkout", rev),
+        display=stream.Display.LIVE,
+        label=_COMMAND,
+        cwd=cache_dir,
+        check=False,
+    )
     if not completed.ok:
         _emit(_COMMAND, f"git checkout {rev} failed for '{package.id}'", Level.ERROR)
         return
@@ -277,7 +292,13 @@ def _converge(
             Level.ERROR,
         )
         return
-    completed = process.run((_ZIG, "build"), cwd=cache_dir, check=False)
+    completed = stream.run(
+        (_ZIG, "build"),
+        display=stream.Display.LIVE,
+        label=_COMMAND,
+        cwd=cache_dir,
+        check=False,
+    )
     if not completed.ok:
         _emit(_COMMAND, f"zig build failed for '{package.id}'", Level.ERROR)
         return
@@ -317,7 +338,14 @@ def _already_installed(
     if not binary_path.exists():
         return False
     try:
-        completed = process.run((str(binary_path), *package.check_args), check=False)
+        completed = stream.run(
+            (str(binary_path), *package.check_args),
+            display=stream.Display.LIVE,
+            label=_COMMAND,
+            out=sys.stderr,
+            err=sys.stderr,
+            check=False,
+        )
     except OSError:
         return False
     return (

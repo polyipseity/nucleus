@@ -13,7 +13,7 @@ import socket
 import sys
 from pathlib import Path
 
-from nucleus.core import output, process
+from nucleus.core import output, stream
 from nucleus.core.output import Level
 from nucleus_windows.secrets import ssh_age
 
@@ -118,8 +118,11 @@ def register_host_age_key(
     # dynamic, so the new machine recipient can decrypt them.
     for sops_file in _sops_files(secrets_dir=secrets_dir, repo_root=repo_root):
         _emit(f"sops updatekeys {sops_file}", None)
-        completed = process.run(
-            (str(sops_exe), "updatekeys", "--yes", str(sops_file)), check=False
+        completed = stream.run(
+            (str(sops_exe), "updatekeys", "--yes", str(sops_file)),
+            display=stream.Display.LIVE,
+            label=_COMMAND,
+            check=False,
         )
         if not completed.ok:
             # Surface sops stderr so the operator can diagnose GPG import failures.

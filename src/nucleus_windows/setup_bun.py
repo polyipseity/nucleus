@@ -28,7 +28,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import jsonio, output, platform_registry, process
+from nucleus.core import jsonio, output, platform_registry, process, stream
 from nucleus.core.jsonio import JSON
 from nucleus.core.output import Level
 from nucleus_windows.managed_paths import managed_bin_dir
@@ -148,7 +148,12 @@ def setup_bun(*, repo_root: Path | None = None) -> None:
 
     for package in to_remove:
         _emit(_COMMAND, f"removing {package}", None)
-        completed = process.run((bun, "remove", "-g", package), check=False)
+        completed = stream.run(
+            (bun, "remove", "-g", package),
+            display=stream.Display.LIVE,
+            label=_COMMAND,
+            check=False,
+        )
         if not completed.ok:
             _emit(
                 _COMMAND,
@@ -393,7 +398,12 @@ def _install(
         rev = _field(pin, "rev")
         spec = f"git+{source}#{rev}"
         _emit(_COMMAND, f"installing {package.name} from {spec}", None)
-    completed = process.run((bun, "install", "-g", *_LINKER, spec), check=False)
+    completed = stream.run(
+        (bun, "install", "-g", *_LINKER, spec),
+        display=stream.Display.LIVE,
+        label=_COMMAND,
+        check=False,
+    )
     if not completed.ok:
         _emit(
             _COMMAND,

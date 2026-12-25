@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from nucleus.core import process
+from nucleus.core import process, stream
 from nucleus_windows import setup_source_build
 
 """Public API of this test module (empty)."""
@@ -124,7 +124,7 @@ def _fake_children(
             built.write_bytes(b"built")
         return _completed(returncode)
 
-    monkeypatch.setattr(process, "run", run)
+    monkeypatch.setattr(stream, "run", run)
     monkeypatch.setattr(setup_source_build.shutil, "which", lambda _name: "/zig")
     return calls
 
@@ -135,9 +135,7 @@ def test_a_missing_registry_reports_it_and_stops(
     """No registry is reported on stderr, and nothing is spawned or pruned."""
     home = _home(tmp_path, monkeypatch)
     (home / "source-builds" / "stale").mkdir(parents=True)
-    monkeypatch.setattr(
-        process, "run", lambda *_a, **_o: pytest.fail("nothing may run")
-    )
+    monkeypatch.setattr(stream, "run", lambda *_a, **_o: pytest.fail("nothing may run"))
     setup_source_build.setup_source_build(repo_root=_repo(tmp_path, registry=False))
     assert capsys.readouterr().err == (
         "Invoke-SourceBuild: error: registry not found at "
@@ -170,9 +168,7 @@ def test_an_unpinned_package_is_skipped_with_a_warning(
 ) -> None:
     """A registry package the lockfile does not pin is not built."""
     _home(tmp_path, monkeypatch)
-    monkeypatch.setattr(
-        process, "run", lambda *_a, **_o: pytest.fail("nothing may run")
-    )
+    monkeypatch.setattr(stream, "run", lambda *_a, **_o: pytest.fail("nothing may run"))
     repo = _repo(tmp_path, pins={"other": {"rev": _REV, "source": _SOURCE}})
     setup_source_build.setup_source_build(repo_root=repo)
     captured = capsys.readouterr()
@@ -189,9 +185,7 @@ def test_a_missing_build_dependency_is_skipped_with_a_warning(
     """A dependency that does not resolve stops the package before the clone."""
     _home(tmp_path, monkeypatch)
     monkeypatch.setattr(setup_source_build.shutil, "which", lambda _name: None)
-    monkeypatch.setattr(
-        process, "run", lambda *_a, **_o: pytest.fail("nothing may run")
-    )
+    monkeypatch.setattr(stream, "run", lambda *_a, **_o: pytest.fail("nothing may run"))
     setup_source_build.setup_source_build(repo_root=_repo(tmp_path))
     captured = capsys.readouterr()
     assert captured.out == ""
@@ -430,9 +424,7 @@ def test_an_absent_lockfile_answers_no_pins(
 ) -> None:
     """Without a lockfile every package is skipped as unpinned."""
     _home(tmp_path, monkeypatch)
-    monkeypatch.setattr(
-        process, "run", lambda *_a, **_o: pytest.fail("nothing may run")
-    )
+    monkeypatch.setattr(stream, "run", lambda *_a, **_o: pytest.fail("nothing may run"))
     setup_source_build.setup_source_build(repo_root=_repo(tmp_path, lockfile=False))
     assert capsys.readouterr().err == (
         "Invoke-SourceBuild: warning: no lockfile pin for 'ncdu'; skipping build "

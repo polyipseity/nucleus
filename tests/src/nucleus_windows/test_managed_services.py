@@ -71,7 +71,7 @@ def scripts(monkeypatch: pytest.MonkeyPatch) -> list[str]:
         seen.append(argv[-1])
         return _completed()
 
-    monkeypatch.setattr(managed_services.process, "run", _run)
+    monkeypatch.setattr(managed_services.stream, "run", _run)
     return seen
 
 
@@ -90,7 +90,7 @@ def probe(monkeypatch: pytest.MonkeyPatch) -> _Probe:
             stderr=canned.stdout,
         )
 
-    monkeypatch.setattr(managed_services.process, "run", _run)
+    monkeypatch.setattr(managed_services.stream, "run", _run)
     return canned
 
 
@@ -302,7 +302,7 @@ def test_repair_skips_blank_and_repeated_targets(
         scripts.append(argv[-1])
         return _completed(stdout="Running Automatic\n")
 
-    monkeypatch.setattr(managed_services.process, "run", _run)
+    monkeypatch.setattr(managed_services.stream, "run", _run)
 
     repair_managed_service_set(path, "Windows", ("", " ", "caddy", "caddy"))
 
@@ -350,7 +350,7 @@ def test_repair_starts_a_registered_but_stopped_service(
         seen.append(argv[-1])
         return _completed()
 
-    monkeypatch.setattr(managed_services.process, "run", _run)
+    monkeypatch.setattr(managed_services.stream, "run", _run)
 
     repair_managed_service_set(path, "Windows", ("caddy",))
 
@@ -379,7 +379,7 @@ def test_repair_reads_the_command_line_from_scm(
             )
         return _completed()
 
-    monkeypatch.setattr(managed_services.process, "run", _run)
+    monkeypatch.setattr(managed_services.stream, "run", _run)
     path = _registry(
         tmp_path,
         {"caddy": _entry({"type": "windows-native", "service": "nucleus-caddy"})},
@@ -404,7 +404,7 @@ def test_repair_refuses_to_bootstrap_without_a_command_line(
             )
         return _completed()
 
-    monkeypatch.setattr(managed_services.process, "run", _run)
+    monkeypatch.setattr(managed_services.stream, "run", _run)
     path = _registry(
         tmp_path,
         {"caddy": _entry({"type": "windows-native", "service": "nucleus-caddy"})},
@@ -451,7 +451,7 @@ def test_repair_raises_when_the_command_line_read_fails(
             return _completed(returncode=1, stderr="access denied")
         return _completed(returncode=1, stderr="not found")
 
-    monkeypatch.setattr(managed_services.process, "run", _run)
+    monkeypatch.setattr(managed_services.stream, "run", _run)
     path = _registry(
         tmp_path,
         {"caddy": _entry({"type": "windows-native", "service": "nucleus-caddy"})},
@@ -496,7 +496,7 @@ def test_repair_enables_a_disabled_task(
             return _completed(stdout="False\n")
         return _completed()
 
-    monkeypatch.setattr(managed_services.process, "run", _run)
+    monkeypatch.setattr(managed_services.stream, "run", _run)
     path = _registry(
         tmp_path,
         {
@@ -528,7 +528,7 @@ def test_repair_enables_an_unregistered_task(
             return _completed(stdout="")
         return _completed()
 
-    monkeypatch.setattr(managed_services.process, "run", _run)
+    monkeypatch.setattr(managed_services.stream, "run", _run)
     path = _registry(
         tmp_path,
         {

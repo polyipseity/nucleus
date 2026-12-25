@@ -13,7 +13,7 @@ import sys
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
-from nucleus.core import jsonio, output, process
+from nucleus.core import jsonio, output, process, stream
 from nucleus.core.jsonio import JSON
 
 """Public API of this module."""
@@ -258,7 +258,7 @@ def _home(username: str) -> Path | None:
         return candidate
     # WHY unchecked: a username without a profile record is an expected answer
     # here, so the child failure is not raised.
-    completed = process.run(
+    completed = stream.run(
         (
             process.executable("powershell"),
             "-NoProfile",
@@ -269,6 +269,10 @@ def _home(username: str) -> Path | None:
                 "Select-Object -First 1 -ExpandProperty LocalPath"
             ),
         ),
+        display=stream.Display.LIVE,
+        label=_COMMAND,
+        out=sys.stderr,
+        err=sys.stderr,
         check=False,
     )
     local_path = completed.stdout.strip()

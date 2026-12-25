@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from nucleus.core import process
+from nucleus.core import process, stream
 from nucleus_windows import managed_paths, setup_scoop
 
 """Public API of this test module (empty)."""
@@ -150,7 +150,7 @@ def _fake_children(
             return _completed(returncode, listed)
         return _completed(returncode)
 
-    monkeypatch.setattr(process, "run", run)
+    monkeypatch.setattr(stream, "run", run)
     return calls
 
 
@@ -183,9 +183,7 @@ def test_a_missing_desired_registry_reports_and_returns(
 ) -> None:
     """A registry that was never compiled is reported before anything runs."""
     _home(tmp_path, monkeypatch)
-    monkeypatch.setattr(
-        process, "run", lambda *_a, **_o: pytest.fail("nothing may run")
-    )
+    monkeypatch.setattr(stream, "run", lambda *_a, **_o: pytest.fail("nothing may run"))
     missing = tmp_path / "repo" / "src" / "nucleus_packages" / "desired.json"
     setup_scoop.setup_scoop(repo_root=tmp_path / "repo")
     assert capsys.readouterr().err == (
@@ -198,9 +196,7 @@ def test_a_registry_without_this_host_reports_and_returns(
 ) -> None:
     """A registry carrying no list for this host stops before any install."""
     _home(tmp_path, monkeypatch)
-    monkeypatch.setattr(
-        process, "run", lambda *_a, **_o: pytest.fail("nothing may run")
-    )
+    monkeypatch.setattr(stream, "run", lambda *_a, **_o: pytest.fail("nothing may run"))
     setup_scoop.setup_scoop(repo_root=_repo(tmp_path, host_list=False))
     assert capsys.readouterr().err == (
         "Invoke-ScoopSetup: error: desired package registry has no scoop list for "
@@ -214,9 +210,7 @@ def test_a_missing_scoop_shim_reports_and_returns(
     """The DSC bootstrap not having run is reported, and nothing runs."""
     home = _home(tmp_path, monkeypatch)
     _shims(home).joinpath("scoop.cmd").unlink()
-    monkeypatch.setattr(
-        process, "run", lambda *_a, **_o: pytest.fail("nothing may run")
-    )
+    monkeypatch.setattr(stream, "run", lambda *_a, **_o: pytest.fail("nothing may run"))
     setup_scoop.setup_scoop(repo_root=_repo(tmp_path))
     assert capsys.readouterr().err == (
         "Invoke-ScoopSetup: error: scoop not found at "
@@ -273,7 +267,14 @@ def test_a_bucket_absent_from_a_nonzero_listing_is_added(
     monkeypatch.setattr(
         setup_scoop,
         "_bucket_listing",
-        lambda: process.run(("scoop", "bucket", "list"), check=False).stderr,
+        lambda: (
+            stream.run(
+                ("scoop", "bucket", "list"),
+                display=stream.Display.LIVE,
+                label="scoop",
+                check=False,
+            ).stderr
+        ),
     )
     setup_scoop.setup_scoop(repo_root=_repo(tmp_path))
     assert capsys.readouterr().out.startswith("scoop: adding bucket 'extras'\n")

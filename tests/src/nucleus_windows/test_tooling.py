@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from nucleus.core import jsonio, process
+from nucleus.core import jsonio, process, stream
 from nucleus_windows import tooling
 
 """Public API of this test module (empty)."""
@@ -41,7 +41,7 @@ def _children(
         calls.append(tuple(argv))
         return _completed(stdout)
 
-    monkeypatch.setattr(process, "run", run)
+    monkeypatch.setattr(stream, "run", run)
     return calls
 
 
@@ -129,7 +129,7 @@ def test_a_stop_that_fails_still_deletes_the_cache(
         return process.Completed(argv=tuple(argv), returncode=1, stdout="", stderr="")
 
     monkeypatch.setattr(tooling.shutil, "which", lambda _name: "/bin/sccache")
-    monkeypatch.setattr(process, "run", run)
+    monkeypatch.setattr(stream, "run", run)
     cache = tmp_path / "sccache"
     cache.mkdir()
     (cache / "entry").write_bytes(b"cached")

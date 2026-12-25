@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from nucleus.core import process
+from nucleus.core import process, stream
 from nucleus_windows import small
 
 """Public API of this test module (empty)."""
@@ -39,7 +39,7 @@ def _icacls(
         calls.append(tuple(argv))
         return _completed(0) if ok else _completed(5, "denied")
 
-    monkeypatch.setattr(process, "run", run)
+    monkeypatch.setattr(stream, "run", run)
     return calls
 
 

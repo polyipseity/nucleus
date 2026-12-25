@@ -62,7 +62,7 @@ def test_each_listed_command_runs(
         launched.append(tuple(argv))
         return _completed(tuple(argv))
 
-    monkeypatch.setattr(system_misc.process, "run", run)
+    monkeypatch.setattr(system_misc.stream, "run", run)
     assert system_misc.terminal_activations(tmp_path) == ("first", "second")
     assert [argv[-1] for argv in launched] == ["first", "second"]
     assert not manifest.exists()
@@ -81,7 +81,7 @@ def test_a_failing_activation_is_a_warning_not_an_error(
         """Answer a failure for the first command and success after."""
         return _completed(tuple(argv), 1 if argv[-1] == "fails" else 0)
 
-    monkeypatch.setattr(system_misc.process, "run", run)
+    monkeypatch.setattr(system_misc.stream, "run", run)
     monkeypatch.setattr(
         system_misc,
         "_emit",

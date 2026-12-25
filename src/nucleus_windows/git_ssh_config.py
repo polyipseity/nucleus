@@ -17,7 +17,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from nucleus.core import output, process, user_overlay
+from nucleus.core import output, process, stream, user_overlay
 from nucleus.core.output import Level
 
 """Public API of this module."""
@@ -445,7 +445,7 @@ def enable_agent() -> None:
     Raises:
         GitSshError: When the service exists but cannot be configured.
     """
-    completed = process.run(
+    completed = stream.run(
         (
             process.executable("powershell"),
             "-NoProfile",
@@ -456,6 +456,8 @@ def enable_agent() -> None:
                 "if ($s.Status -ne 'Running') { Start-Service -Name 'ssh-agent' } }"
             ),
         ),
+        display=stream.Display.LIVE,
+        label=_LABEL,
         check=False,
     )
     if not completed.ok:

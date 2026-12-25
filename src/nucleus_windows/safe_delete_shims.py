@@ -18,7 +18,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
-from nucleus.core import fs, jsonio, output, process
+from nucleus.core import fs, jsonio, output, process, stream
 from nucleus.core.jsonio import JSON
 from nucleus.core.output import Level
 from nucleus_windows import managed_paths
@@ -263,8 +263,10 @@ def _append_autorun(entry: str, marker: str) -> None:
         f"$next = if ($current) {{ \"$current & {entry}\" }} else {{ '{entry}' }}; "
         "Set-ItemProperty -Path $key -Name AutoRun -Value $next -Type String }"
     )
-    completed = process.run(
+    completed = stream.run(
         (process.executable("powershell"), "-NoProfile", "-Command", script),
+        display=stream.Display.LIVE,
+        label=_LABEL,
         check=False,
     )
     if not completed.ok:

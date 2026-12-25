@@ -38,7 +38,7 @@ from dataclasses import dataclass
 from pathlib import Path, PureWindowsPath
 from typing import cast
 
-from nucleus.core import jsonio, output, process
+from nucleus.core import jsonio, output, process, stream
 from nucleus.core.jsonio import JSON
 from nucleus.core.output import Level
 
@@ -195,8 +195,10 @@ def enable_module_tree_removal(path: Path) -> None:
     # WHY /A: hand ownership to the Administrators group, which an elevated
     # activation belongs to, rather than to the interactive user, which may be a
     # different account on a shared host.
-    taken = process.run(
+    taken = stream.run(
         (process.executable("takeown"), "/F", str(path), "/A", "/R", "/D", "Y"),
+        display=stream.Display.LIVE,
+        label=_COMMAND,
         check=False,
     )
     if not taken.ok:
@@ -207,7 +209,7 @@ def enable_module_tree_removal(path: Path) -> None:
     # WHY (OI)(CI) and /T: a module is consumed through the files inside its
     # directory, so a grant on the directory entry alone still leaves the
     # contents undeletable.
-    granted = process.run(
+    granted = stream.run(
         (
             process.executable("icacls"),
             str(path),
@@ -215,6 +217,8 @@ def enable_module_tree_removal(path: Path) -> None:
             f"{principal}:(OI)(CI)F",
             "/T",
         ),
+        display=stream.Display.LIVE,
+        label=_COMMAND,
         check=False,
     )
     if not granted.ok:
@@ -246,8 +250,10 @@ def clear_module_tree_read_only_attribute(path: Path) -> None:
 
     # WHY /S /D: the attribute is on the files inside the tree rather than on the
     # directory entry, so clearing the directory alone leaves the delete denied.
-    cleared = process.run(
+    cleared = stream.run(
         (process.executable("attrib"), "-R", str(path), "/S", "/D"),
+        display=stream.Display.LIVE,
+        label=_COMMAND,
         check=False,
     )
     if not cleared.ok:
@@ -573,8 +579,12 @@ def _powershell(script: str) -> process.Completed:
     # inside a PowerShell session, which this process does not have, so the module
     # cmdlets are the Windows-only side effect of the convergence and this is the
     # only place that spawns one.
-    return process.run(
+    return stream.run(
         (process.executable("pwsh"), "-NoProfile", "-Command", script),
+        display=stream.Display.LIVE,
+        label=_COMMAND,
+        out=sys.stderr,
+        err=sys.stderr,
         check=False,
     )
 

@@ -1,19 +1,16 @@
 """Run a validated DSC v3 document through the ``dsc`` engine.
 
 The wrapper locates the ``dsc`` binary on PATH, builds the exact argv for the
-``get``, ``test``, and ``set`` verbs, runs it through
-:mod:`nucleus.core.process`, reports each invocation through the shared
-console helper, and raises :class:`DscEngineError` carrying the captured output
-when the engine exits non-zero.
+``get``, ``test``, and ``set`` verbs, streams it through
+:mod:`nucleus.core.stream`, and raises :class:`DscEngineError` carrying the
+captured output when the engine exits non-zero.
 """
 
 import shutil
-import sys
 from enum import StrEnum
 from pathlib import Path
 
-from nucleus.core import output, process
-from nucleus.core.output import Level
+from nucleus.core import process, stream
 
 """Public API of this module."""
 __all__ = ("DscEngineError", "Verb", "run_config")
@@ -45,9 +42,13 @@ def run_config(verb: Verb, document: Path) -> process.Completed:
             engine exits non-zero; the message carries the captured output.
     """
     _require_engine()
-    _report(_COMMAND, f"Running DSC config {verb.value}: {document}")
     argv = (_COMMAND, "config", verb.value, "--file", str(document))
-    completed = process.run(argv, check=False)
+    completed = stream.run(
+        argv,
+        display=stream.Display.LIVE,
+        label=_COMMAND,
+        check=False,
+    )
     if not completed.ok:
         raise DscEngineError(_failure_message(verb, document, completed))
     return completed
@@ -76,15 +77,3 @@ def _failure_message(verb: Verb, document: Path, completed: process.Completed) -
     if completed.stderr:
         lines.append(f"stderr:\n{completed.stderr.rstrip()}")
     return "\n".join(lines)
-
-
-def _report(command: str, message: str, level: Level | None = None) -> None:
-    """Write one console line for ``message`` at ``level``."""
-    output.emit(
-        command,
-        message,
-        level=level,
-        palette=output.palette(),
-        stdout=sys.stdout,
-        stderr=sys.stderr,
-    )

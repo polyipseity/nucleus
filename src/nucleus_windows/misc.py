@@ -22,7 +22,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, cast
 
-from nucleus.core import jsonio, output, process
+from nucleus.core import jsonio, output, process, stream
 from nucleus.core.jsonio import JSON
 from nucleus.core.output import Level
 
@@ -159,7 +159,14 @@ def _seven_zip_help(seven_zip: str) -> str | None:
     the missing CLI instead.
     """
     try:
-        process.run((seven_zip, "--help"), check=False)
+        stream.run(
+            (seven_zip, "--help"),
+            display=stream.Display.LIVE,
+            label=_ARCHIVING_COMMAND,
+            out=sys.stderr,
+            err=sys.stderr,
+            check=False,
+        )
     except OSError as error:
         return str(error)
     return None
@@ -283,7 +290,12 @@ def _sc(*arguments: str) -> None:
     # WHY one function: ``sc.exe`` is the service control manager's own client,
     # so every service mutation this module performs reaches the host through
     # here and nowhere else.
-    process.run((process.executable("sc"), *arguments), check=False)
+    stream.run(
+        (process.executable("sc"), *arguments),
+        display=stream.Display.LIVE,
+        label="system-service",
+        check=False,
+    )
 
 
 def _powershell(script: str) -> process.Completed:
@@ -291,8 +303,13 @@ def _powershell(script: str) -> process.Completed:
     # WHY one function: Get-Service, Start-Service, and Stop-Service exist only
     # inside a PowerShell session, which this process does not have, so the
     # service cmdlets are the Windows-only side effect and this is their one spawn.
-    return process.run(
-        (process.executable("powershell"), "-NoProfile", "-Command", script)
+    return stream.run(
+        (process.executable("powershell"), "-NoProfile", "-Command", script),
+        display=stream.Display.LIVE,
+        label="system-service",
+        out=sys.stderr,
+        err=sys.stderr,
+        check=True,
     )
 
 

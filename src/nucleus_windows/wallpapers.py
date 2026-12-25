@@ -15,7 +15,7 @@ import sys
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from pathlib import Path
 
-from nucleus.core import output, process
+from nucleus.core import output, process, stream
 from nucleus.core.jsonio import JSON
 from nucleus.core.output import Level
 
@@ -303,7 +303,7 @@ def _protect_symlink(path: Path) -> None:
     """
     if sys.platform != "win32":
         return
-    completed = process.run(
+    completed = stream.run(
         (
             process.executable("icacls"),
             str(path),
@@ -311,6 +311,8 @@ def _protect_symlink(path: Path) -> None:
             "/deny",
             f"{_principal()}:(D)",
         ),
+        display=stream.Display.LIVE,
+        label=_WALLPAPER_COMMAND,
         check=False,
     )
     if not completed.ok:

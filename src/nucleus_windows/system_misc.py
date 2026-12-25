@@ -16,7 +16,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import jsonio, output, process
+from nucleus.core import jsonio, output, stream
 from nucleus.core.jsonio import JSON
 from nucleus.core.output import Level
 from nucleus_svc import log_management
@@ -78,7 +78,12 @@ def terminal_activations(local_app_data: Path) -> tuple[str, ...]:
     _emit(_COMMAND, f"running {len(lines)} terminal-context activation(s)...")
     for line in lines:
         _emit(_COMMAND, line)
-        completed = process.run((*_shell(), "-Command", line), check=False)
+        completed = stream.run(
+            (*_shell(), "-Command", line),
+            display=stream.Display.LIVE,
+            label=_COMMAND,
+            check=False,
+        )
         if not completed.ok:
             _emit(
                 _COMMAND,

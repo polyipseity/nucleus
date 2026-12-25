@@ -17,7 +17,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import fs, jsonio, output, process
+from nucleus.core import fs, jsonio, output, process, stream
 from nucleus.core.jsonio import JSON
 from nucleus.core.output import Level
 from nucleus_windows.config_deploy import Deployment, deploy_user_writable_symlink
@@ -98,7 +98,12 @@ def setup_rustup(*, user: str | None = None, repo_root: Path | None = None) -> N
 
     for toolchain in to_remove:
         _emit(_COMMAND, f"removing toolchain '{toolchain}'", None)
-        completed = process.run((rustup, "toolchain", "remove", toolchain), check=False)
+        completed = stream.run(
+            (rustup, "toolchain", "remove", toolchain),
+            display=stream.Display.LIVE,
+            label=_COMMAND,
+            check=False,
+        )
         if not completed.ok:
             _emit(
                 _COMMAND,
@@ -112,7 +117,12 @@ def setup_rustup(*, user: str | None = None, repo_root: Path | None = None) -> N
     for channel in to_install:
         spec = _channel_spec(channel, pins)
         _emit(_COMMAND, f"installing toolchain '{spec}'", None)
-        completed = process.run((rustup, "toolchain", "install", spec), check=False)
+        completed = stream.run(
+            (rustup, "toolchain", "install", spec),
+            display=stream.Display.LIVE,
+            label=_COMMAND,
+            check=False,
+        )
         if not completed.ok:
             _emit(
                 _COMMAND,
@@ -129,7 +139,12 @@ def setup_rustup(*, user: str | None = None, repo_root: Path | None = None) -> N
     # WHY no default channel: a global default silently masks a missing
     # per-project rust-toolchain.toml and makes the effective compiler opaque.
     _emit(_COMMAND, "setting global default toolchain to none", None)
-    completed = process.run((rustup, "default", "none"), check=False)
+    completed = stream.run(
+        (rustup, "default", "none"),
+        display=stream.Display.LIVE,
+        label=_COMMAND,
+        check=False,
+    )
     if not completed.ok:
         _emit(
             _COMMAND,
@@ -184,7 +199,14 @@ def _installed_toolchains(rustup: str) -> tuple[str, ...]:
     carries a ``(default)`` suffix, so only the first token of each non-blank line
     is a name.
     """
-    completed = process.run((rustup, "toolchain", "list"), check=False)
+    completed = stream.run(
+        (rustup, "toolchain", "list"),
+        display=stream.Display.LIVE,
+        label=_COMMAND,
+        out=sys.stderr,
+        err=sys.stderr,
+        check=False,
+    )
     names: list[str] = []
     for line in (completed.stdout + completed.stderr).splitlines():
         tokens = line.split()

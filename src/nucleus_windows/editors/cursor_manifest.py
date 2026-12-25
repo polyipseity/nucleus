@@ -19,7 +19,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import jsonio, output, process
+from nucleus.core import jsonio, output, process, stream
 from nucleus.core.jsonio import JSON
 from nucleus.core.output import Level
 
@@ -168,7 +168,12 @@ def _install(cli: str, extension_id: str, version: str | None) -> None:
         argv.append("--pre-release")
     argv.append("--force")
     _report_refusal(
-        process.run(argv, check=False),
+        stream.run(
+            argv,
+            display=stream.Display.LIVE,
+            label=_COMMAND,
+            check=False,
+        ),
         f"Cursor extension install failed: {extension_id}",
     )
 
@@ -176,7 +181,12 @@ def _install(cli: str, extension_id: str, version: str | None) -> None:
 def _uninstall(cli: str, extension_id: str) -> None:
     """Remove one managed extension, reporting a refusal without aborting."""
     _report_refusal(
-        process.run([cli, "--uninstall-extension", extension_id], check=False),
+        stream.run(
+            [cli, "--uninstall-extension", extension_id],
+            display=stream.Display.LIVE,
+            label=_COMMAND,
+            check=False,
+        ),
         f"Cursor extension uninstall failed: {extension_id}",
     )
 

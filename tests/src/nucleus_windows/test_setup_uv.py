@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from nucleus.core import process
+from nucleus.core import process, stream
 from nucleus_windows import setup_uv
 
 """Public API of this test module (empty)."""
@@ -104,7 +104,7 @@ def _fake_uv(
             return _completed(returncode, listed, listed_stderr)
         return _completed(returncode)
 
-    monkeypatch.setattr(process, "run", run)
+    monkeypatch.setattr(stream, "run", run)
     monkeypatch.setattr(setup_uv.shutil, "which", lambda _name: "/uv")
     return calls
 
@@ -120,9 +120,7 @@ def test_a_missing_uv_reports_and_returns(
     """No uv on PATH is reported on stderr and spawns nothing."""
     _home(tmp_path, monkeypatch)
     monkeypatch.setattr(setup_uv.shutil, "which", lambda _name: None)
-    monkeypatch.setattr(
-        process, "run", lambda *_a, **_o: pytest.fail("nothing may run")
-    )
+    monkeypatch.setattr(stream, "run", lambda *_a, **_o: pytest.fail("nothing may run"))
     setup_uv.setup_uv(repo_root=_repo(tmp_path))
     assert capsys.readouterr().err == _MISSING_UV
 
@@ -499,9 +497,7 @@ def test_a_malformed_lockfile_raises(
     _home(tmp_path, monkeypatch)
     root = _repo(tmp_path)
     (root / "src" / "lockfiles" / "lockfile.json").write_text("{", encoding="utf-8")
-    monkeypatch.setattr(
-        process, "run", lambda *_a, **_o: pytest.fail("nothing may run")
-    )
+    monkeypatch.setattr(stream, "run", lambda *_a, **_o: pytest.fail("nothing may run"))
     with pytest.raises(ValueError):
         setup_uv.setup_uv(repo_root=root)
 

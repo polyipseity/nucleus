@@ -29,7 +29,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import NoReturn, cast
 
-from nucleus.core import jsonio, output, platform_registry, process
+from nucleus.core import jsonio, output, platform_registry, process, stream
 from nucleus.core.jsonio import JSON
 from nucleus.core.output import Level
 from nucleus_windows.managed_paths import managed_bin_dir
@@ -180,7 +180,12 @@ def setup_pi(*, repo_root: Path | None = None) -> None:
 
     for package in to_remove:
         _emit(_COMMAND, f"removing {package}", None)
-        completed = process.run((pi, "remove", f"npm:{package}"), check=False)
+        completed = stream.run(
+            (pi, "remove", f"npm:{package}"),
+            display=stream.Display.LIVE,
+            label=_COMMAND,
+            check=False,
+        )
         if not completed.ok:
             _fail(
                 _COMMAND,
@@ -191,7 +196,12 @@ def setup_pi(*, repo_root: Path | None = None) -> None:
     for package in to_install:
         spec = _install_spec(package, pins)
         _emit(_COMMAND, f"installing {spec}", None)
-        completed = process.run((pi, "install", spec, _NO_APPROVE), check=False)
+        completed = stream.run(
+            (pi, "install", spec, _NO_APPROVE),
+            display=stream.Display.LIVE,
+            label=_COMMAND,
+            check=False,
+        )
         if not completed.ok:
             _fail(
                 _COMMAND,

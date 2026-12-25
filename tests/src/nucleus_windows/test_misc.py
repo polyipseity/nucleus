@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from nucleus.core import process
+from nucleus.core import process, stream
 from nucleus_windows import misc
 
 """Public API of this test module (empty)."""
@@ -67,7 +67,7 @@ def _children(
             raise spawn_error
         return _completed(stdout=stdout)
 
-    monkeypatch.setattr(process, "run", run)
+    monkeypatch.setattr(stream, "run", run)
     return calls
 
 
@@ -104,7 +104,7 @@ def test_a_missing_cli_and_application_report_both_warnings(
     """Neither 7-Zip component is present, so each reports and the summary follows."""
     _archiving_host(monkeypatch, tmp_path)
     monkeypatch.setattr(
-        process, "run", lambda *_a, **_o: pytest.fail("no child may spawn")
+        stream, "run", lambda *_a, **_o: pytest.fail("no child may spawn")
     )
     assert misc.check_archiving_stack() is False
     assert capsys.readouterr().err == (

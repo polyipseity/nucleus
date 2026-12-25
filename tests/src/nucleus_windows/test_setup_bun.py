@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from nucleus.core import process
+from nucleus.core import process, stream
 from nucleus_windows import setup_bun
 from nucleus_windows.managed_paths import managed_bin_dir
 
@@ -134,7 +134,7 @@ def _fake_children(
             return "/python/python.exe" if python else None
         return None
 
-    monkeypatch.setattr(process, "run", run)
+    monkeypatch.setattr(stream, "run", run)
     monkeypatch.setattr(setup_bun.shutil, "which", which)
     return calls
 
@@ -164,9 +164,7 @@ def test_a_missing_desired_registry_reports_and_returns(
 ) -> None:
     """A registry that was never compiled is reported before anything runs."""
     _home(tmp_path, monkeypatch)
-    monkeypatch.setattr(
-        process, "run", lambda *_a, **_o: pytest.fail("nothing may run")
-    )
+    monkeypatch.setattr(stream, "run", lambda *_a, **_o: pytest.fail("nothing may run"))
     missing = tmp_path / "repo" / "src" / "nucleus_packages" / "desired.json"
     setup_bun.setup_bun(repo_root=tmp_path / "repo")
     assert capsys.readouterr().err == (
@@ -179,9 +177,7 @@ def test_a_registry_without_this_host_reports_and_returns(
 ) -> None:
     """A registry carrying no list for this host stops before any install."""
     _home(tmp_path, monkeypatch)
-    monkeypatch.setattr(
-        process, "run", lambda *_a, **_o: pytest.fail("nothing may run")
-    )
+    monkeypatch.setattr(stream, "run", lambda *_a, **_o: pytest.fail("nothing may run"))
     setup_bun.setup_bun(repo_root=_repo(tmp_path, host_list=False))
     assert capsys.readouterr().err == (
         "Invoke-BunSetup: error: desired package registry has no bun list for host "
@@ -198,9 +194,7 @@ def test_a_malformed_desired_package_list_reports_and_returns(
 ) -> None:
     """A string or object host value is a hard error, not an iterated or empty set."""
     _home(tmp_path, monkeypatch)
-    monkeypatch.setattr(
-        process, "run", lambda *_a, **_o: pytest.fail("nothing may run")
-    )
+    monkeypatch.setattr(stream, "run", lambda *_a, **_o: pytest.fail("nothing may run"))
     monkeypatch.setattr(
         setup_bun.shutil, "which", lambda *_a, **_o: pytest.fail("nothing may probe")
     )

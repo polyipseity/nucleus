@@ -15,7 +15,7 @@ import tempfile
 from collections.abc import Generator
 from pathlib import Path
 
-from nucleus.core import output, process
+from nucleus.core import output, process, stream
 from nucleus.core.output import Level
 from nucleus_windows.secrets import ssh_age
 
@@ -356,8 +356,11 @@ def _run_probe(
     and reported rather than allowed to hang activation.
     """
     try:
-        return process.run(
+        return stream.run(
             (str(ssh_keygen_exe), "-l", "-f", str(probe_link)),
+            display=stream.Display.HIDDEN,
+            label=_COMMAND,
+            reason=stream.HiddenReason.SECRET,
             input="",
             timeout=timeout_seconds,
             check=False,
@@ -407,8 +410,11 @@ def _encrypted_blob(path: Path) -> bool:
 
 def _secret_key_listing(gpg_exe: Path) -> str:
     """Return the merged stdout and stderr of the keyring's secret-key listing."""
-    completed = process.run(
+    completed = stream.run(
         (str(gpg_exe), "--with-colons", "--no-autostart", "--list-secret-keys"),
+        display=stream.Display.HIDDEN,
+        label=_COMMAND,
+        reason=stream.HiddenReason.SECRET,
         check=False,
     )
     return "\n".join(part for part in (completed.stdout, completed.stderr) if part)
@@ -459,7 +465,7 @@ def _profile_record(username: str) -> str:
     the conventional directory, so it is probed without a check and an absent
     record is an expected empty answer.
     """
-    completed = process.run(
+    completed = stream.run(
         (
             process.executable("powershell"),
             "-NoProfile",
@@ -470,6 +476,10 @@ def _profile_record(username: str) -> str:
                 "Select-Object -First 1 -ExpandProperty LocalPath"
             ),
         ),
+        display=stream.Display.LIVE,
+        label=_COMMAND,
+        out=sys.stderr,
+        err=sys.stderr,
         check=False,
     )
     return completed.stdout.strip()

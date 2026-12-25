@@ -26,7 +26,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import jsonio, output, platform_registry, process
+from nucleus.core import jsonio, output, platform_registry, stream
 from nucleus.core.jsonio import JSON
 from nucleus.core.output import Level
 from nucleus_windows import managed_paths, scoop_shim
@@ -159,7 +159,12 @@ def setup_scoop(*, repo_root: Path | None = None) -> None:
 
     for name in to_remove:
         _emit(_COMMAND, f"uninstalling removed package '{name}'", None)
-        completed = process.run((_SCOOP, "uninstall", name), check=False)
+        completed = stream.run(
+            (_SCOOP, "uninstall", name),
+            display=stream.Display.LIVE,
+            label=_COMMAND,
+            check=False,
+        )
         if not completed.ok:
             _emit(
                 _COMMAND,
@@ -172,7 +177,12 @@ def setup_scoop(*, repo_root: Path | None = None) -> None:
     for package in to_install:
         spec = _install_spec(package, _pin(pins, package.name))
         _emit(_COMMAND, f"installing '{spec}'", None)
-        completed = process.run((_SCOOP, "install", spec), check=False)
+        completed = stream.run(
+            (_SCOOP, "install", spec),
+            display=stream.Display.LIVE,
+            label=_COMMAND,
+            check=False,
+        )
         if not completed.ok:
             _emit(
                 _COMMAND,
@@ -190,7 +200,12 @@ def setup_scoop(*, repo_root: Path | None = None) -> None:
         _emit(_COMMAND, f"'{package.name}' installed successfully", None)
 
     for package in packages:
-        process.run((_SCOOP, "hold", package.name), check=False)
+        stream.run(
+            (_SCOOP, "hold", package.name),
+            display=stream.Display.LIVE,
+            label=_COMMAND,
+            check=False,
+        )
 
     if not to_remove and not to_install:
         _emit(_COMMAND, "all managed packages already converged — skipping", None)
@@ -310,7 +325,12 @@ def _add_bucket(bucket: str, url: str | None = None) -> bool:
         if url is None
         else (_SCOOP, "bucket", "add", bucket, url)
     )
-    completed = process.run(argv, check=False)
+    completed = stream.run(
+        argv,
+        display=stream.Display.LIVE,
+        label=_COMMAND,
+        check=False,
+    )
     if not completed.ok:
         _emit(
             _COMMAND,
@@ -323,7 +343,14 @@ def _add_bucket(bucket: str, url: str | None = None) -> bool:
 
 def _bucket_listing() -> str:
     """Return ``scoop bucket list`` output, with both streams contributing."""
-    completed = process.run((_SCOOP, "bucket", "list"), check=False)
+    completed = stream.run(
+        (_SCOOP, "bucket", "list"),
+        display=stream.Display.LIVE,
+        label=_COMMAND,
+        out=sys.stderr,
+        err=sys.stderr,
+        check=False,
+    )
     return completed.stdout + completed.stderr
 
 
@@ -345,7 +372,14 @@ def _installed_versions() -> dict[str, str]:
     WHY casefolded keys: Windows names compare case-insensitively, so a
     differently cased repeat of a name overwrites the version before it.
     """
-    completed = process.run((_SCOOP, "list"), check=False)
+    completed = stream.run(
+        (_SCOOP, "list"),
+        display=stream.Display.LIVE,
+        label=_COMMAND,
+        out=sys.stderr,
+        err=sys.stderr,
+        check=False,
+    )
     versions: dict[str, str] = {}
     for line in (completed.stdout + completed.stderr).splitlines():
         matched = _INSTALLED_APP.match(line)

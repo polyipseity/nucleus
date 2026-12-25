@@ -39,7 +39,7 @@ def _record_run(
         index += 1
         return result
 
-    monkeypatch.setattr(scheduled_tasks.process, "run", run)
+    monkeypatch.setattr(scheduled_tasks.stream, "run", run)
     return seen
 
 
@@ -148,7 +148,7 @@ def test_exists_and_state_answer_none_without_powershell(
         """Fail if a probe tries to spawn PowerShell on this host."""
         raise RuntimeError(f"unexpected spawn: {argv!r}")
 
-    monkeypatch.setattr(scheduled_tasks.process, "run", forbid)
+    monkeypatch.setattr(scheduled_tasks.stream, "run", forbid)
     assert scheduled_tasks.exists("Task") is False
     assert scheduled_tasks.state("Task") is None
 

@@ -22,7 +22,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import NoReturn, cast
 
-from nucleus.core import jsonio, output, process
+from nucleus.core import jsonio, output, stream
 from nucleus.core.jsonio import JSON
 from nucleus.core.output import Level
 from nucleus_windows.managed_paths import harness_python_exe
@@ -104,7 +104,12 @@ def setup_harness_python(
     interpreter = Path(venv_python)
     if not interpreter.is_file():
         Path(venv_dir).parent.mkdir(parents=True, exist_ok=True)
-        completed = process.run((uv, "venv", venv_dir), check=False)
+        completed = stream.run(
+            (uv, "venv", venv_dir),
+            display=stream.Display.LIVE,
+            label=_UV_COMMAND,
+            check=False,
+        )
         if not completed.ok:
             _fail(
                 _UV_COMMAND,
@@ -114,8 +119,11 @@ def setup_harness_python(
             _fail(_COMMAND, f"uv venv did not create '{venv_python}'")
 
     spec = f"{_PACKAGE}=={version}"
-    completed = process.run(
-        (uv, "pip", "install", "--python", venv_python, spec), check=False
+    completed = stream.run(
+        (uv, "pip", "install", "--python", venv_python, spec),
+        display=stream.Display.LIVE,
+        label=_UV_COMMAND,
+        check=False,
     )
     if not completed.ok:
         _fail(
