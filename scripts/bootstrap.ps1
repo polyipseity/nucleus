@@ -28,9 +28,7 @@ function Get-BootstrapHelpTarget {
           $rest = @($Arguments[($index + 1)..($Arguments.Length - 1)])
         }
         if ($rest.Length -eq 1 -and ($rest[0] -eq '--help' -or $rest[0] -eq '-h')) {
-          return 'apply'
-        }
-        if ($rest.Length -eq 2 -and ($rest[0] -eq 'status' -or $rest[0] -eq 'health-check') -and ($rest[1] -eq '--help' -or $rest[1] -eq '-h')) {
+          # Only the canonical apply help forms count; nucleus_windows.entry rejects positional tokens.
           return 'apply'
         }
         return $null

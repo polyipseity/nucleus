@@ -32,16 +32,19 @@ def test_usage_text_matches_the_shared_resource() -> None:
 
 
 @pytest.mark.parametrize(
-    "args",
+    ("args", "host"),
     (
-        ("apply", "--help"),
-        ("apply", "-h"),
-        ("apply", "status", "--help"),
-        ("apply", "health-check", "-h"),
+        (("apply", "--help"), Host.MACOS),
+        (("apply", "-h"), Host.LINUX),
+        (("apply", "--help"), Host.WINDOWS),
+        (("apply", "-h"), Host.WINDOWS),
+        (("apply", "status", "--help"), Host.MACOS),
+        (("apply", "health-check", "-h"), Host.MACOS),
     ),
 )
 def test_apply_help_hands_off_before_dependency_convergence(
     args: tuple[str, ...],
+    host: Host,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Apply help reaches the child without probing bootstrap dependencies."""
@@ -56,12 +59,43 @@ def test_apply_help_hands_off_before_dependency_convergence(
             calls.append((root, tuple(arguments)))
             return 7
 
+    monkeypatch.setattr(cli, "current_host", lambda: host)
     monkeypatch.setattr(cli, "handoff", _Handoff)
     monkeypatch.setattr(cli, "_repository_root", lambda: Path("/repo"))
     monkeypatch.setattr(cli.posix, "run", lambda *a, **k: pytest.fail("posix run"))
     monkeypatch.setattr(cli.windows, "run", lambda *a, **k: pytest.fail("windows run"))
     assert cli.main(_invocation(*args)) == 7
     assert calls == [(Path("/repo"), args[1:])]
+
+
+@pytest.mark.parametrize(
+    "args",
+    (
+        ("apply", "status", "--help"),
+        ("apply", "health-check", "-h"),
+    ),
+)
+def test_windows_apply_help_accepts_only_the_canonical_forms(
+    args: tuple[str, ...],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Windows forwards the POSIX apply subcommand help instead of handling it."""
+    seen: list[tuple[str, ...] | None] = []
+
+    monkeypatch.setattr(cli, "current_host", lambda: Host.WINDOWS)
+    monkeypatch.setattr(cli, "_refuse_elevated", lambda arguments: None)
+    monkeypatch.setattr(cli, "_repository_root", lambda: Path("/repo"))
+    monkeypatch.setattr(cli.versions, "load", lambda directory, platform: object())
+    monkeypatch.setattr(cli.handoff, "run", lambda *a, **k: pytest.fail("handoff run"))
+    monkeypatch.setattr(cli.posix, "run", lambda *a, **k: pytest.fail("posix run"))
+    monkeypatch.setattr(
+        cli.windows,
+        "run",
+        lambda root, options, pinned: seen.append(options.apply_arguments) or 0,
+    )
+
+    assert cli.main(_invocation(*args)) == 0
+    assert seen == [args[1:]]
 
 
 def test_help_prints_the_usage(capsys: pytest.CaptureFixture[str]) -> None:

@@ -152,11 +152,15 @@ def _parse(arguments: Sequence[str]) -> Options:
 def _apply_help_requested(arguments: Sequence[str]) -> bool:
     """Return whether the forwarded apply arguments request the shared apply usage.
 
-    Only the canonical forms the shell entry points also short-circuit count, so
-    both paths make the same decision without importing the apply parser.
+    The canonical ``--help``/``-h`` forms count on every host. The ``status`` and
+    ``health-check`` subcommands belong to ``nucleus_apply``, the POSIX apply
+    parser, so Windows counts only the canonical forms, matching
+    ``nucleus_windows.entry`` and the PowerShell scanner.
     """
     if arguments in (("--help",), ("-h",)):
         return True
+    if current_host() == Host.WINDOWS:
+        return False
     return (
         len(arguments) == 2
         and arguments[0] in ("status", "health-check")

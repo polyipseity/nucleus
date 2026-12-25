@@ -773,6 +773,37 @@ def test_bootstrap_ps1_help_runs_before_prerequisites(
     assert not args_file.exists()
 
 
+@pytest.mark.parametrize(
+    "args",
+    (
+        ("apply", "status", "--help"),
+        ("apply", "health-check", "-h"),
+    ),
+)
+def test_bootstrap_ps1_does_not_treat_posix_subcommand_help_as_help(
+    args: tuple[str, ...], tmp_path: Path
+) -> None:
+    """PowerShell handles only the canonical apply help forms."""
+    pwsh = require_tool("pwsh")
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    env = dict(os.environ)
+    env["PATH"] = str(bin_dir)
+    env["PSModulePath"] = ""
+    completed = capture(
+        (pwsh, "-NoProfile", "-File", str(_PS_INSTALLER), *args),
+        cwd=REPO_ROOT,
+        env=env,
+    )
+    output = completed.stdout + completed.stderr
+    assert completed.returncode != 0, output
+    assert completed.stdout == ""
+    assert (
+        "bootstrap: error: winget is required but was not found on PATH"
+        in completed.stderr
+    )
+
+
 def test_bootstrap_ps1_rejects_unreadable_uv_version(tmp_path: Path) -> None:
     """A uv binary with an unreadable version is a hard error."""
     pwsh = require_tool("pwsh")
