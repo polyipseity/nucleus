@@ -62,6 +62,9 @@ def test_apply_help_hands_off_before_dependency_convergence(
     monkeypatch.setattr(cli, "current_host", lambda: host)
     monkeypatch.setattr(cli, "handoff", _Handoff)
     monkeypatch.setattr(cli, "_repository_root", lambda: Path("/repo"))
+    monkeypatch.setattr(
+        cli, "_refuse_elevated", lambda arguments: pytest.fail("elevation refusal")
+    )
     monkeypatch.setattr(cli.posix, "run", lambda *a, **k: pytest.fail("posix run"))
     monkeypatch.setattr(cli.windows, "run", lambda *a, **k: pytest.fail("windows run"))
     assert cli.main(_invocation(*args)) == 7

@@ -196,6 +196,7 @@ def _posix_env(
     env.pop("NUCLEUS_BOOTSTRAP_CHECK_DEPS", None)
     env.pop("NO_COLOR", None)
     env.pop("CLICOLOR_FORCE", None)
+    env.pop("FORCE_COLOR", None)
     env.update(
         {
             "HOME": str(home),
@@ -215,6 +216,23 @@ def _posix_env(
 def _path_with_system(bin_dir: Path) -> str:
     """Return a PATH that prefers fake shims but keeps standard POSIX tools."""
     return str(bin_dir) + os.pathsep + "/usr/bin:/bin"
+
+
+def test_posix_env_scrubs_inherited_color_controls(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Inherited color variables are scrubbed and force_color sets only FORCE_COLOR."""
+    monkeypatch.setenv("NO_COLOR", "1")
+    monkeypatch.setenv("CLICOLOR_FORCE", "1")
+    monkeypatch.setenv("FORCE_COLOR", "1")
+    scrubbed = _posix_env(home=tmp_path, path_value="/bin")
+    assert "NO_COLOR" not in scrubbed
+    assert "CLICOLOR_FORCE" not in scrubbed
+    assert "FORCE_COLOR" not in scrubbed
+    forced = _posix_env(home=tmp_path, path_value="/bin", force_color=True)
+    assert "NO_COLOR" not in forced
+    assert "CLICOLOR_FORCE" not in forced
+    assert forced["FORCE_COLOR"] == "1"
 
 
 @pytest.mark.skipif(
@@ -609,20 +627,25 @@ def test_bootstrap_ps1_has_no_ps7_guard_or_handover() -> None:
 
 
 def test_bootstrap_ps1_uses_ps5_compatible_syntax() -> None:
-    """The Windows entry avoids PS7-only operators and classes."""
-    text = _PS_INSTALLER.read_text(encoding="utf-8")
-    for token in ("??", "?."):
-        assert token not in text, token
-    # No PowerShell class declarations (PS7-only in this codebase's policy).
-    assert not any(
-        line.lstrip().lower().startswith("class ")
-        for line in text.splitlines()
-        if not line.lstrip().startswith("#")
-    )
+    """The Windows entry and its output helper avoid PS7-only operators and classes."""
+    installer = _PS_INSTALLER.read_text(encoding="utf-8")
+    for path in (
+        _PS_INSTALLER,
+        REPO_ROOT / "src/nucleus_utils/shell/bootstrap-output.ps1",
+    ):
+        text = path.read_text(encoding="utf-8")
+        for token in ("??", "?."):
+            assert token not in text, f"{path}: {token}"
+        # No PowerShell class declarations (PS7-only in this codebase's policy).
+        assert not any(
+            line.lstrip().lower().startswith("class ")
+            for line in text.splitlines()
+            if not line.lstrip().startswith("#")
+        ), path
     # Must enable TLS 1.2 for PS5 downloads.
-    assert "Tls12" in text
+    assert "Tls12" in installer
     # Uses Get-Command / command discovery compatible with Windows PowerShell.
-    assert "Get-Command" in text
+    assert "Get-Command" in installer
 
 
 def test_bootstrap_ps1_reads_windows_uv_pin_and_uses_locked_uv_run() -> None:
@@ -670,6 +693,9 @@ def test_bootstrap_ps1_reports_missing_prereqs_before_summary(tmp_path: Path) ->
     )
 
     env = dict(os.environ)
+    env.pop("NO_COLOR", None)
+    env.pop("CLICOLOR_FORCE", None)
+    env.pop("FORCE_COLOR", None)
     # No winget on PATH and no env file next to the copied script.
     env["PATH"] = str(tmp_path / "empty-bin")
     (tmp_path / "empty-bin").mkdir()
@@ -703,6 +729,7 @@ def test_bootstrap_ps1_ready_uv_forwards_args(tmp_path: Path) -> None:
     env = dict(os.environ)
     env.pop("NO_COLOR", None)
     env.pop("CLICOLOR_FORCE", None)
+    env.pop("FORCE_COLOR", None)
     env["FORCE_COLOR"] = "1"
     env["PATH"] = str(bin_dir) + os.pathsep + env.get("PATH", "")
     env["PSModulePath"] = ""
@@ -743,15 +770,18 @@ def test_bootstrap_ps1_ready_uv_forwards_args(tmp_path: Path) -> None:
     ("args", "usage_name"),
     (
         (("--help",), "nucleus_bootstrap/usage.txt"),
+        (("-h",), "nucleus_bootstrap/usage.txt"),
         (("-Help",), "nucleus_bootstrap/usage.txt"),
+        (("--with-check-deps", "--help"), "nucleus_bootstrap/usage.txt"),
         (("apply", "--help"), "nucleus_windows/apply-usage.txt"),
         (("apply", "-h"), "nucleus_windows/apply-usage.txt"),
+        (("--with-check-deps", "apply", "-h"), "nucleus_windows/apply-usage.txt"),
     ),
 )
 def test_bootstrap_ps1_help_runs_before_prerequisites(
     args: tuple[str, ...], usage_name: str, tmp_path: Path
 ) -> None:
-    """PowerShell help prints usage without calling winget or uv."""
+    """PowerShell help prints usage before the winget and uv probes."""
     pwsh = require_tool("pwsh")
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
@@ -759,6 +789,9 @@ def test_bootstrap_ps1_help_runs_before_prerequisites(
     _write_ps1_stub(bin_dir, "winget", version_line="broken")
     _write_ps1_stub(bin_dir, "uv", version_line="broken", trace=args_file)
     env = dict(os.environ)
+    env.pop("NO_COLOR", None)
+    env.pop("CLICOLOR_FORCE", None)
+    env.pop("FORCE_COLOR", None)
     env["PATH"] = str(bin_dir) + os.pathsep + env.get("PATH", "")
     env["PSModulePath"] = ""
     completed = capture(
@@ -782,6 +815,7 @@ def test_bootstrap_ps1_help_runs_before_prerequisites(
         ("--HELP",),
         ("APPLY", "--help"),
         ("apply", "--HELP"),
+        ("apply", "--help", "extra"),
     ),
 )
 def test_bootstrap_ps1_does_not_treat_posix_subcommand_help_as_help(
@@ -792,6 +826,9 @@ def test_bootstrap_ps1_does_not_treat_posix_subcommand_help_as_help(
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     env = dict(os.environ)
+    env.pop("NO_COLOR", None)
+    env.pop("CLICOLOR_FORCE", None)
+    env.pop("FORCE_COLOR", None)
     env["PATH"] = str(bin_dir)
     env["PSModulePath"] = ""
     completed = capture(
@@ -817,6 +854,9 @@ def test_bootstrap_ps1_rejects_unreadable_uv_version(tmp_path: Path) -> None:
     _write_ps1_stub(bin_dir, "winget", version_line="v1.12.350")
 
     env = dict(os.environ)
+    env.pop("NO_COLOR", None)
+    env.pop("CLICOLOR_FORCE", None)
+    env.pop("FORCE_COLOR", None)
     env["PATH"] = str(bin_dir) + os.pathsep + env.get("PATH", "")
     env["PSModulePath"] = ""
     completed = capture(
