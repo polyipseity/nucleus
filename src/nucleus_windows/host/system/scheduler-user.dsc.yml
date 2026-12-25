@@ -23,7 +23,6 @@ resources:
             TaskName: NucleusCamillaGUI
             TaskDescriptionLiteral: CamillaGUI web backend for CamillaDSP
             Action: |
-              $RepoRoot = $env:NUCLEUS_REPO_ROOT
               $CamillaGUIBin = Join-Path $HOME ".local\bin\camillagui_backend\camillagui_backend.exe"
               $ConfigPath = Join-Path $HOME ".config\camillagui-backend\config.yml"
               $LogDir = Join-Path $env:LOCALAPPDATA "nucleus\log\camillagui-backend"
@@ -82,11 +81,7 @@ resources:
             TaskName: NucleusReplicaSyncDaily
             TaskDescriptionLiteral: Daily nucleus replica fallback sync
             Action: |
-              $RepoRoot = $env:NUCLEUS_REPO_ROOT
-              if (-not $RepoRoot) {
-                Write-Output "replica-sync: NUCLEUS_REPO_ROOT not set; run via nucleus apply"
-                exit 1
-              }
+              $RepoRoot = '__NUCLEUS_REPO_ROOT__'
               $Handover = Join-Path $RepoRoot "src\nucleus_utils\shell\python-handover.ps1"
               if (-not (Test-Path $Handover)) {
                 Write-Output "replica-sync: python handover not found at '$Handover'"
