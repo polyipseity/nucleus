@@ -11,6 +11,8 @@ bash_guard_require 3 2 bootstrap
 # shellcheck source=../src/nucleus_utils/shell/bootstrap-output.sh
 . "$SCRIPT_DIR/../src/nucleus_utils/shell/bootstrap-output.sh"
 
+# Help grammar mirrors: scripts/bootstrap.ps1, src/nucleus_bootstrap/cli.py,
+# and scripts/apply.py.
 _s6_help_target() {
   _s6_seen_help=false
   while [ "$#" -gt 0 ]; do

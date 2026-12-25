@@ -7,6 +7,8 @@ $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 . (Join-Path $root 'src/nucleus_utils/shell/bootstrap-output.ps1')
 
+# Help grammar mirrors: scripts/bootstrap.sh, src/nucleus_bootstrap/cli.py,
+# and scripts/apply.py. PowerShell matching is case-sensitive.
 function Get-BootstrapHelpTarget {
   param([string[]]$Arguments)
   $helpSeen = $false

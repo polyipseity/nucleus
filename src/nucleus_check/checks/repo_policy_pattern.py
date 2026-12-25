@@ -531,7 +531,9 @@ def _logging_messages(path: str, line: str) -> list[str]:
 """The colour helpers and the code form of the guard each one must keep.
 
 The bootstrap-only shell helpers carry the bootstrap ``bootstrap`` prefix and
-error marker styling; the Python helper is ``nucleus.core.output``.
+error marker styling; the Python helper is ``nucleus.core.output``. The exact
+guard expression is checked, not the bare ``NO_COLOR`` substring, because a
+substring can occur in comments or documentation.
 """
 _COLOR_GUARDS = (
     (_PYTHON_COLOR_HELPER, 'environ.get("NO_COLOR")'),

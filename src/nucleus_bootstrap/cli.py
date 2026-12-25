@@ -155,7 +155,9 @@ def _apply_help_requested(arguments: Sequence[str]) -> bool:
     The canonical ``--help``/``-h`` forms count on every host. The ``status`` and
     ``health-check`` subcommands belong to ``nucleus_apply``, the POSIX apply
     parser, so Windows counts only the canonical forms, matching
-    ``nucleus_windows.entry`` and the PowerShell scanner.
+    ``nucleus_windows.entry`` and the PowerShell scanner. The grammar is mirrored
+    by the shell scanners ``scripts/bootstrap.sh`` and ``scripts/bootstrap.ps1``,
+    and the checkout apply launcher ``scripts/apply.py``.
     """
     if arguments in (("--help",), ("-h",)):
         return True
