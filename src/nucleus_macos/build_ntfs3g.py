@@ -27,15 +27,14 @@ import json
 import os
 import shlex
 import shutil
-import subprocess
 import tempfile
 from collections.abc import Mapping, Sequence
-from contextlib import ExitStack
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import BinaryIO, TextIO
+from typing import TextIO
 
+from nucleus.core import stream
 from nucleus_macos import _support
 
 """Public API of this module."""
@@ -489,22 +488,22 @@ def _exec(
     *,
     stdin: Path | None = None,
 ) -> int:
-    """Run one stage in ``cwd`` with both streams appended to the log."""
-    with ExitStack() as stack:
-        source: int | BinaryIO = (
-            subprocess.DEVNULL
-            if stdin is None
-            else stack.enter_context(stdin.open("rb"))
-        )
-        completed = subprocess.run(
-            list(argv),
-            cwd=cwd,
-            env=dict(environment),
-            stdin=source,
-            stdout=log,
-            stderr=subprocess.STDOUT,
-            check=False,
-        )
+    """Run one stage in ``cwd`` live and append both streams to the log."""
+    input_text = stdin.read_text(encoding="utf-8") if stdin is not None else None
+    completed = stream.run(
+        tuple(argv),
+        display=stream.Display.LIVE,
+        label=_LABEL,
+        cwd=cwd,
+        env=environment,
+        input=input_text,
+        check=False,
+    )
+    if completed.stdout:
+        log.write(completed.stdout)
+    if completed.stderr:
+        log.write(completed.stderr)
+    log.flush()
     return completed.returncode
 
 

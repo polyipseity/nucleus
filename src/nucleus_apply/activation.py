@@ -15,7 +15,7 @@ from types import MappingProxyType
 from typing import cast
 
 from nucleus import Invocation
-from nucleus.core import fs, jsonio, output, process, roots, stream
+from nucleus.core import fs, jsonio, output, roots, stream
 from nucleus.core.jsonio import JSON
 from nucleus.core.output import Level
 from nucleus.core.platform_ import Host
@@ -233,12 +233,12 @@ class ActivationPaths:
 type Step = Callable[[ActivationPaths], int]
 
 
-def run(hook: str, paths: Path) -> int:
+def run(hook: str, paths: Path, *, label: str = "activation") -> int:
     """Run ``hook``'s steps in order, stopping at the first non-zero exit code.
 
-    ``paths`` is the JSON document the activation trampoline passed. An unknown
-    hook is a hard error naming the hook and the known hooks, never a silent
-    success.
+    ``paths`` is the JSON document the activation trampoline passed. Each step
+    is announced through ``label`` before it runs. An unknown hook is a hard
+    error naming the hook and the known hooks, never a silent success.
     """
     steps = _HOOKS.get(hook)
     if steps is None:
@@ -251,6 +251,7 @@ def run(hook: str, paths: Path) -> int:
         _error(f"cannot read activation paths {paths}: {error}")
         return 1
     for name in steps:
+        macos_support.say(label, f"running {name}...")
         step = _STEPS[name]
         try:
             code = step(resolved)
@@ -345,11 +346,12 @@ def configure_xcode_select(paths: ActivationPaths) -> int:
     apple-sdk-enhanced shim must be selected before homebrew activation runs.
     """
     sdk = _required(paths.apple_sdk_enhanced, "appleSdkEnhanced")
-    completed = process.run((_XCODE_SELECT, "--switch", str(sdk)), check=False)
-    if completed.stdout:
-        stream.forward_text(sys.stdout, completed.stdout)
-    if completed.stderr:
-        stream.forward_text(sys.stderr, completed.stderr)
+    completed = stream.run(
+        (_XCODE_SELECT, "--switch", str(sdk)),
+        display=stream.Display.LIVE,
+        label="activation",
+        check=False,
+    )
     return completed.returncode
 
 
@@ -460,21 +462,22 @@ def configure_ssh_access(_paths: ActivationPaths) -> int:
     as success; every other non-zero result forwards its stderr and propagates
     its status so permission and node failures are not masked as absence.
     """
-    completed = process.run(
-        (_DSEDITGROUP, "-o", "delete", "-q", _SSH_ACCESS_GROUP), check=False
+    completed = stream.run(
+        (_DSEDITGROUP, "-o", "delete", "-q", _SSH_ACCESS_GROUP),
+        display=stream.Display.LIVE,
+        label="activation",
+        check=False,
     )
     if completed.returncode == 0:
-        sys.stdout.write(f"{_SSH_REMOVED}\n")
+        print(_SSH_REMOVED, flush=True)
         return 0
     if (
         completed.returncode == _DSEDITGROUP_ABSENT_STATUS
         and completed.stdout == ""
         and completed.stderr.rstrip() == _DSEDITGROUP_ABSENT_DIAGNOSTIC
     ):
-        sys.stderr.write(f"{_SSH_ABSENT}\n")
+        print(_SSH_ABSENT, file=sys.stderr, flush=True)
         return 0
-    if completed.stderr:
-        stream.forward_text(sys.stderr, completed.stderr)
     return completed.returncode
 
 
@@ -516,11 +519,12 @@ def configure_monitor_color_profile(_paths: ActivationPaths) -> int:
     """
     if not _COLOR_SYNC_PLIST.is_file():
         return 0
-    completed = process.run((_DEFAULTS, "delete", _COLOR_SYNC_DOMAIN), check=False)
-    if completed.stdout:
-        stream.forward_text(sys.stdout, completed.stdout)
-    if completed.stderr:
-        stream.forward_text(sys.stderr, completed.stderr)
+    completed = stream.run(
+        (_DEFAULTS, "delete", _COLOR_SYNC_DOMAIN),
+        display=stream.Display.LIVE,
+        label="activation",
+        check=False,
+    )
     return completed.returncode
 
 

@@ -1,10 +1,10 @@
 """Write the GUI launchd environment for the login agent and activation."""
 
 import os
-import subprocess
 from collections.abc import Sequence
 from pathlib import Path
 
+from nucleus.core import stream
 from nucleus_macos import _support
 
 """Public API of this module."""
@@ -42,8 +42,11 @@ def run_all_vars(block: str) -> None:
     """Evaluate the generated ``launchctl setenv`` block through ``/bin/bash``."""
     if not block:
         return
-    completed = subprocess.run(
-        ["/bin/bash", "-c", block], capture_output=True, text=True, check=False
+    completed = stream.run(
+        ("/bin/bash", "-c", block),
+        display=stream.Display.LIVE,
+        label="gui-env",
+        check=False,
     )
     if completed.returncode != 0:
         _support.fail(

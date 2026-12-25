@@ -1,12 +1,16 @@
 """The shared activation helpers and the host re-exports of one implementation."""
 
 import os
+import subprocess
 import sys
+import threading
+import time
 from collections.abc import Sequence
+from pathlib import Path
 
 import pytest
 
-from nucleus.core import activation
+from nucleus.core import activation, process
 from nucleus_macos import _support as macos_support
 from nucleus_nixos import _support as nixos_support
 
@@ -117,18 +121,96 @@ def test_entry_lets_other_failures_propagate() -> None:
         activation.entry(broken, ())
 
 
-def test_run_captures_output_and_honors_the_environment() -> None:
-    """The shared runner captures both streams and passes the supplied env."""
+def test_core_activation_run_returns_completed_and_streams(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The shared runner streams both streams live and passes the supplied env."""
     environment = {**os.environ, "NUCLEUS_ACTIVATION_TEST": "value"}
     completed = activation.run(
         (
             sys.executable,
             "-c",
-            "import os, sys; print(os.environ['NUCLEUS_ACTIVATION_TEST'], sys.argv[1])",
-            "arg",
+            (
+                "import os, sys; print(os.environ['NUCLEUS_ACTIVATION_TEST']); "
+                "print('problem', file=sys.stderr)"
+            ),
         ),
         environment,
     )
+    assert isinstance(completed, process.Completed)
     assert completed.returncode == 0
-    assert completed.stdout == "value arg\n"
-    assert completed.stderr == ""
+    assert completed.stdout == "value\n"
+    assert completed.stderr == "problem\n"
+    label = Path(sys.executable).name
+    captured = capsys.readouterr()
+    assert captured.out == f"{label}: value\n"
+    assert f"{label}: running " in captured.err
+    assert f"{label}: problem\n" in captured.err
+
+
+def test_core_activation_writers_flush_under_a_pipe(tmp_path: Path) -> None:
+    """The activation writers flush each line before a piped child exits."""
+    ready = tmp_path / "ready"
+    gate = tmp_path / "gate"
+    repo_src = str(Path(__file__).resolve().parents[4] / "src")
+    environment = {
+        **os.environ,
+        "PYTHONPATH": os.pathsep.join(
+            path for path in (repo_src, os.environ.get("PYTHONPATH", "")) if path
+        ),
+    }
+    code = (
+        "import pathlib, time\n"
+        "from nucleus.core import activation\n"
+        "activation.say('lbl', 'one')\n"
+        "activation.notice('lbl', 'two')\n"
+        "activation.warn('lbl', 'three')\n"
+        "activation.error('lbl', 'four')\n"
+        f"pathlib.Path({str(ready)!r}).write_text('ok', encoding='utf-8')\n"
+        "deadline = time.monotonic() + 5\n"
+        f"while not pathlib.Path({str(gate)!r}).exists() "
+        "and time.monotonic() < deadline:\n"
+        "    time.sleep(0.01)\n"
+    )
+    child = subprocess.Popen(
+        (sys.executable, "-c", code),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        env=environment,
+    )
+    out: list[str] = []
+    err: list[str] = []
+    assert child.stdout is not None and child.stderr is not None
+    stdout = child.stdout
+    stderr = child.stderr
+    readers = (
+        threading.Thread(target=lambda: out.extend(stdout), daemon=True),
+        threading.Thread(target=lambda: err.extend(stderr), daemon=True),
+    )
+    for reader in readers:
+        reader.start()
+    try:
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            if (
+                ready.exists()
+                and out == ["lbl: one\n", "lbl: [notice] two\n"]
+                and err == ["lbl: warning: three\n", "lbl: error: four\n"]
+            ):
+                break
+            time.sleep(0.02)
+        assert ready.exists()
+        assert out == ["lbl: one\n", "lbl: [notice] two\n"]
+        assert err == ["lbl: warning: three\n", "lbl: error: four\n"]
+        assert child.poll() is None
+        gate.write_text("release", encoding="utf-8")
+    finally:
+        if child.poll() is None:
+            gate.write_text("release", encoding="utf-8")
+        child.wait(timeout=5)
+        for reader in readers:
+            reader.join(timeout=5)
+        child.stdout.close()
+        child.stderr.close()
+    assert child.returncode == 0

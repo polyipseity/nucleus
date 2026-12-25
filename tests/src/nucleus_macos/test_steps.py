@@ -1,22 +1,27 @@
 """One behavioural test per macOS activation step."""
 
 import json
+import os
 import re
 import shutil
 import subprocess
 import sys
+import time
 from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
 
+from nucleus.core import process, stream
 from nucleus_macos import (
     _support,
+    build_ntfs3g,
     charge_limit,
     finder_sidebar,
     gui_env,
     icloud_exclusions,
     input_config,
+    install_rosetta,
     launch_services,
     linearmouse,
     passwords_defaults,
@@ -597,32 +602,122 @@ def test_charge_limit_reports_a_missing_tool(
 def test_charge_limit_runs_maintain_as_the_console_user(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The helper runs as the console user with -H and no inherited stdin."""
+    """The helper runs as the console user with -H and an inherited terminal."""
     cli = tmp_path / "battery"
     cli.write_text("", encoding="utf-8")
     monkeypatch.setattr(
         _support, "console_user", lambda: _support.ConsoleUser("501", "someone")
     )
     monkeypatch.setattr(charge_limit, "_battery_cli", lambda: cli)
-    recorded: list[tuple[str, ...]] = []
+    recorded: list[tuple[tuple[str, ...], dict[str, object]]] = []
 
-    def fake_run(
-        argv: Sequence[str], **_kwargs: object
-    ) -> subprocess.CompletedProcess[str]:
+    def fake_run(argv: Sequence[str], **options: object) -> process.Completed:
         """Record one child invocation and report success."""
-        recorded.append(tuple(argv))
-        return answer(argv, 0, "")
+        recorded.append((tuple(argv), options))
+        return process.Completed(argv=tuple(argv), returncode=0, stdout="", stderr="")
 
-    monkeypatch.setattr(subprocess, "run", fake_run)
+    monkeypatch.setattr(charge_limit.stream, "run", fake_run)
     assert charge_limit.run(()) == 0
-    assert recorded == [
-        (
-            "/usr/bin/sudo",
-            "-H",
-            "-u",
-            "someone",
-            str(cli),
-            "maintain",
-            "80",
+    assert len(recorded) == 1
+    argv, options = recorded[0]
+    assert argv == (
+        "/usr/bin/sudo",
+        "-H",
+        "-u",
+        "someone",
+        str(cli),
+        "maintain",
+        "80",
+    )
+    assert options["display"] is stream.Display.LIVE
+    assert options["label"] == "charge-limit"
+    assert options["stdio"] is stream.Stdio.INHERIT
+    assert options["check"] is False
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="The daemon-forking pipe regression uses POSIX process groups and signals.",
+)
+def test_charge_limit_grandchild_does_not_hang_return(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A daemon grandchild holding the terminal pipe cannot hang the return."""
+    cli = tmp_path / "charge-limit"
+    cli.write_text(
+        "#!/bin/sh\n(sleep 30) &\nexit 0\n",
+        encoding="utf-8",
+    )
+    cli.chmod(0o755)
+    monkeypatch.setattr(
+        _support, "console_user", lambda: _support.ConsoleUser("501", "someone")
+    )
+    monkeypatch.setattr(charge_limit, "_battery_cli", lambda: cli)
+    real_run = charge_limit.stream.run
+
+    def strip_sudo(argv: Sequence[str], **options: object) -> process.Completed:
+        """Drop the sudo hop so the real nohup script runs as this test user."""
+        assert argv[:5] == ("/usr/bin/sudo", "-H", "-u", "someone", str(cli))
+        assert options == {
+            "display": stream.Display.LIVE,
+            "label": "charge-limit",
+            "stdio": stream.Stdio.INHERIT,
+            "check": False,
+        }
+        return real_run(
+            argv[4:],
+            display=stream.Display.LIVE,
+            label="charge-limit",
+            stdio=stream.Stdio.INHERIT,
+            check=False,
         )
-    ]
+
+    monkeypatch.setattr(charge_limit.stream, "run", strip_sudo)
+    started = time.monotonic()
+    assert charge_limit.run(()) == 0
+    elapsed = time.monotonic() - started
+    assert elapsed < 10.0, f"charge-limit waited {elapsed:.1f}s on the grandchild"
+
+
+def test_ntfs3g_gui_env_rosetta_commands_stream(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """NTFS, GUI environment, and Rosetta children all stream live with labels."""
+    log = tmp_path / "build.log"
+    with log.open("w", encoding="utf-8") as handle:
+        assert (
+            build_ntfs3g._exec(
+                (sys.executable, "-c", "print('stage-marker')"),
+                tmp_path,
+                dict(os.environ),
+                handle,
+            )
+            == 0
+        )
+    captured = capsys.readouterr()
+    assert "ntfs-3g: running" in captured.err
+    assert "ntfs-3g: stage-marker\n" in captured.out
+    assert "stage-marker\n" in log.read_text(encoding="utf-8")
+
+    assert gui_env.run_all_vars("echo gui-env-marker") is None
+    captured = capsys.readouterr()
+    assert "gui-env: running" in captured.err
+    assert "gui-env: gui-env-marker\n" in captured.out
+
+    softwareupdate = tmp_path / "softwareupdate"
+    softwareupdate.write_text(
+        "#!/bin/sh\nprintf 'rosetta-marker\\n'\n", encoding="utf-8"
+    )
+    softwareupdate.chmod(0o755)
+    monkeypatch.setattr(install_rosetta, "SOFTWAREUPDATE", str(softwareupdate))
+    monkeypatch.setattr(
+        install_rosetta._support,
+        "run",
+        lambda _argv, **_options: process.Completed(
+            argv=("/usr/sbin/pkgutil",), returncode=1, stdout="", stderr="No receipt"
+        ),
+    )
+    assert install_rosetta.run(()) == 0
+    captured = capsys.readouterr()
+    assert f"rosetta: running {softwareupdate}" in captured.err
+    assert "rosetta: rosetta-marker\n" in captured.out

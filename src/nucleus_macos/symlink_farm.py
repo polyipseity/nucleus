@@ -130,7 +130,9 @@ def _converge(
             link.symlink_to(target)
         except OSError as cause:
             _support.fail(_LABEL, f"failed to link {name} → {target} ({cause})")
-        _log(log_file, f"{name} → {target}")
+        message = f"{name} → {target}"
+        _log(log_file, message)
+        _support.say(_LABEL, message)
         active += 1
     return active, broken
 
@@ -146,7 +148,9 @@ def _sweep(entries: Sequence[tuple[str, str]], farm: Path, log_file: Path) -> in
         if not target.startswith(_STORE_PREFIX) or link.name in managed:
             continue
         _remove(link)
-        _log(log_file, f"GC removed {link.name} → {target}")
+        message = f"GC removed {link.name} → {target}"
+        _log(log_file, message)
+        _support.say(_LABEL, message)
         collected += 1
     return collected
 

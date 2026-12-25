@@ -1,14 +1,17 @@
 """Shared activation-step helpers for the host packages.
 
-Every host activation step captures child output, writes F1 lines, and turns a
-reported failure into status 1. Those rules live here once so the NixOS and
-macOS packages expose one implementation instead of each carrying its own.
+Every host activation step observes child output live, writes F1 lines, and
+turns a reported failure into status 1. Those rules live here once so the
+NixOS and macOS packages expose one implementation instead of each carrying its
+own.
 """
 
-import subprocess
 import sys
 from collections.abc import Callable, Mapping, Sequence
+from pathlib import Path
 from typing import NoReturn
+
+from nucleus.core import process, stream
 
 """Public API of this module."""
 __all__ = (
@@ -36,17 +39,24 @@ def entry(main: Callable[[Sequence[str]], int], argv: Sequence[str]) -> int:
 
 
 def run(
-    argv: Sequence[str], env: Mapping[str, str] | None = None
-) -> subprocess.CompletedProcess[str]:
-    """Run ``argv`` without a shell and return its captured result."""
-    return subprocess.run(
-        list(argv), capture_output=True, text=True, env=env, check=False
+    argv: Sequence[str],
+    env: Mapping[str, str] | None = None,
+    *,
+    label: str | None = None,
+) -> process.Completed:
+    """Run ``argv`` with live announcements and capture its two streams."""
+    return stream.run(
+        argv,
+        display=stream.Display.LIVE,
+        label=label or Path(argv[0]).name,
+        env=env,
+        check=False,
     )
 
 
 def say(label: str, message: str) -> None:
     """Write one stdout line in the F1 prefix form."""
-    print(f"{label}: {message}")
+    print(f"{label}: {message}", flush=True)
 
 
 def notice(label: str, message: str) -> None:
@@ -56,17 +66,17 @@ def notice(label: str, message: str) -> None:
     ``nucleus.core.output`` renders for every other command, so one notice reads
     the same whichever host or command printed it.
     """
-    print(f"{label}: [notice] {message}")
+    print(f"{label}: [notice] {message}", flush=True)
 
 
 def warn(label: str, message: str) -> None:
     """Write one stderr warning line in the F1 prefix form."""
-    print(f"{label}: warning: {message}", file=sys.stderr)
+    print(f"{label}: warning: {message}", file=sys.stderr, flush=True)
 
 
 def error(label: str, message: str) -> None:
     """Write one stderr error line in the F1 prefix form."""
-    print(f"{label}: error: {message}", file=sys.stderr)
+    print(f"{label}: error: {message}", file=sys.stderr, flush=True)
 
 
 def fail(label: str, message: str) -> NoReturn:

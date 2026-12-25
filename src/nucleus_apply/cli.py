@@ -162,7 +162,7 @@ def _internal(arguments: Sequence[str]) -> int:
     if len(arguments) != 2:
         console.error("internal requires <hook> <paths-json>")
     hook, document = arguments
-    return activation.run(hook, Path(document))
+    return activation.run(hook, Path(document), label="activation")
 
 
 def _dispatch(invocation: Invocation) -> int:
