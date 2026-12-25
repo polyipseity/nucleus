@@ -7,10 +7,10 @@
 
 Runs the ``check`` command from ``src/nucleus_check`` through the shared checkout
 child driver. The test hook runs ``nucleus test``, the repository test command,
-which runs the full suite including the ``pytest`` step: through the same driver
-for ``nucleus_test`` on Windows, where no Nix is available, and through
-``nix run ./src#nucleus -- test`` everywhere else, where the store carries the
-tools.
+which runs the full suite including the ``pytest`` step and accepts no file
+arguments. The hook uses the same driver for ``nucleus_test`` on Windows, where
+no Nix is available, and ``nix run ./src#nucleus -- test`` everywhere else,
+where the store carries the tools.
 """
 
 import argparse

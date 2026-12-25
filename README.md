@@ -143,7 +143,7 @@ Accepted exceptions are not nucleus roots and stay unchanged:
 
 ## Working locally
 
-Run tools and tests from the repository root using locked `uv`. On a new machine, first run `scripts/bootstrap.sh` on POSIX or `scripts/bootstrap.ps1` on Windows. Never create or resync `.venv`; use `uv run --locked`. In the block below, `nucleus test` is the repository test; `pytest` is its `pytest` step, and direct `uv run --locked pytest` is only for focused iteration.
+Run tools and tests from the repository root using locked `uv`. On a new machine, first run `scripts/bootstrap.sh` on POSIX or `scripts/bootstrap.ps1` on Windows. Never create or resync `.venv`; use `uv run --locked`. In the block below, `nucleus test` is the repository test and `pytest` is its `pytest` step. The direct `uv run --locked pytest` line runs only the Python suite and is not the repository test; use `uv run --locked pytest <path>` for focused iteration.
 
 ```bash
 env -u VIRTUAL_ENV uv run --locked ruff check .
