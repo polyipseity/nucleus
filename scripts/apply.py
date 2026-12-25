@@ -39,9 +39,37 @@ def _command(argv: Sequence[str]) -> tuple[str, ...]:
     )
 
 
+def _usage_path() -> Path:
+    """Return the shared apply usage resource for this host."""
+    if sys.platform == "win32":
+        return _CHECKOUT_ROOT / "src" / "nucleus_windows" / "apply-usage.txt"
+    return _CHECKOUT_ROOT / "src" / "nucleus_apply" / "usage.txt"
+
+
+def _apply_help_requested(arguments: Sequence[str]) -> bool:
+    """Return whether ``arguments`` request the shared apply usage.
+
+    The grammar stays aligned with ``_apply_help_requested`` in
+    ``src/nucleus_bootstrap/cli.py`` and the help scanners in
+    ``scripts/bootstrap.sh`` and ``scripts/bootstrap.ps1``.
+    """
+    if arguments in (("--help",), ("-h",)):
+        return True
+    if sys.platform == "win32":
+        return False
+    return (
+        len(arguments) == 2
+        and arguments[0] in ("status", "health-check")
+        and arguments[1] in ("--help", "-h")
+    )
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the checkout's ``nucleus apply`` with ``argv`` and return its exit status."""
     arguments = tuple(sys.argv[1:] if argv is None else argv)
+    if _apply_help_requested(arguments):
+        sys.stdout.write(_usage_path().read_text(encoding="utf-8"))
+        return 0
     environment = os.environ.copy()
     environment.pop("VIRTUAL_ENV", None)
     completed = subprocess.run(
