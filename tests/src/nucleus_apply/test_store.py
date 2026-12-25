@@ -1,5 +1,6 @@
 """Tests for the read-only Nix store audit."""
 
+import inspect
 from pathlib import Path
 
 import pytest
@@ -97,3 +98,45 @@ def test_generations_listing_uses_the_session_prefix(
 def test_audit_has_no_separate_ticket_session() -> None:
     """Store audit no longer owns an independent keepalive or ticket probe."""
     assert not hasattr(store, "_acquire_privileges")
+
+
+def test_audit_requires_an_explicit_prefix_and_forwards_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Audit has no hidden default and hands its explicit prefix to every section."""
+    assert (
+        inspect.signature(store.audit).parameters["sudo_prefix"].default
+        is inspect.Parameter.empty
+    )
+    calls: list[tuple[str, object]] = []
+    monkeypatch.setattr(store, "_closures", lambda: calls.append(("closures", None)))
+    monkeypatch.setattr(
+        store,
+        "_generations",
+        lambda prefix: calls.append(("generations", tuple(prefix))),
+    )
+    monkeypatch.setattr(
+        store,
+        "_reclaim_hint",
+        lambda prefix: calls.append(("reclaim", tuple(prefix))),
+    )
+    monkeypatch.setattr(store, "_gc_roots", lambda: calls.append(("roots", None)))
+    monkeypatch.setattr(
+        store,
+        "_stale_results",
+        lambda root: calls.append(("stale", root)),
+    )
+    monkeypatch.setattr(
+        store,
+        "_builder_store",
+        lambda root, prefix: calls.append(("builder", tuple(prefix))),
+    )
+    store.audit(Path("/repo"), sudo_prefix=("priv", "-n"))
+    assert calls == [
+        ("closures", None),
+        ("generations", ("priv", "-n")),
+        ("reclaim", ("priv", "-n")),
+        ("roots", None),
+        ("stale", Path("/repo")),
+        ("builder", ("priv", "-n")),
+    ]

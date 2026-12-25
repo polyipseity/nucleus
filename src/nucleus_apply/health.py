@@ -5,13 +5,14 @@ ends the run with status 1.
 """
 
 import os
+import platform
 import shutil
 import sys
 from collections.abc import Mapping
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import jsonio, stream
+from nucleus.core import jsonio, stream, sudo
 from nucleus_apply import console, env
 from nucleus_apply.store import audit
 from nucleus_logs import console as logs_console
@@ -49,7 +50,22 @@ def run(
     if log_health:
         _check_log_health(root)
     if store_audit and shutil.which("nix") is not None:
-        audit(root)
+        _run_store_audit(root)
+
+
+def _run_store_audit(root: Path) -> None:
+    """Run the store audit with a sudo session only where its commands elevate."""
+    if platform.system() != "Darwin":
+        audit(root, sudo_prefix=())
+        return
+    try:
+        session = sudo.SudoSession(interactive=sudo.is_interactive()).start()
+    except sudo.SudoAuthError as cause:
+        console.error(str(cause))
+    try:
+        audit(root, sudo_prefix=session.prefix)
+    finally:
+        session.stop()
 
 
 def _check_disk_space(root: Path, min_free_bytes: int) -> None:

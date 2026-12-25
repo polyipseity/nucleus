@@ -63,7 +63,7 @@ _BUILDER_REMOTE = (
 )
 
 
-def audit(root: Path, *, sudo_prefix: Sequence[str] = ("sudo", "-n")) -> None:
+def audit(root: Path, *, sudo_prefix: Sequence[str]) -> None:
     """Print the whole store baseline report, stopping at the first failed section."""
     _closures()
     _generations(sudo_prefix)

@@ -407,10 +407,10 @@ def test_caddy_trust_receives_the_session_prefix(
     assert seen == [(("sudo",), ("sudo", "-n"))]
 
 
-def test_audit_store_uses_one_session_prefix(
+def test_audit_store_uses_one_session_prefix_on_darwin(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The standalone audit-store run starts one session and passes its prefix."""
+    """The Darwin audit-store run starts one session and passes its prefix."""
     order: list[str] = []
     _stub_sudo(monkeypatch, order)
     seen: list[tuple[Path, Sequence[str]]] = []
@@ -420,11 +420,59 @@ def test_audit_store_uses_one_session_prefix(
         seen.append((root, sudo_prefix))
         order.append("audit")
 
+    monkeypatch.setattr(cli.platform, "system", lambda: "Darwin")
     monkeypatch.setattr(cli.env, "repository_root", lambda: Path("/repo"))
     monkeypatch.setattr(cli.store, "audit", fake_audit)
     assert cli._audit_store() == 0
     assert seen == [(Path("/repo"), ("sudo", "-n"))]
     assert order == ["sudo-start", "audit", "sudo-stop"]
+
+
+def test_audit_store_skips_the_session_on_non_darwin(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A non-Darwin audit-store run passes an empty prefix without a session."""
+    order: list[str] = []
+    _stub_sudo(monkeypatch, order)
+    seen: list[tuple[Path, Sequence[str]]] = []
+
+    def fake_audit(root: Path, *, sudo_prefix: Sequence[str]) -> None:
+        """Record the audit root and prefix in the session lifecycle order."""
+        seen.append((root, sudo_prefix))
+        order.append("audit")
+
+    monkeypatch.setattr(cli.platform, "system", lambda: "Linux")
+    monkeypatch.setattr(cli.env, "repository_root", lambda: Path("/repo"))
+    monkeypatch.setattr(cli.store, "audit", fake_audit)
+    assert cli._audit_store() == 0
+    assert seen == [(Path("/repo"), ())]
+    assert order == ["audit"]
+
+
+def test_health_check_store_audit_auth_failure_is_an_apply_error(
+    empty_history: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A health-check SudoAuthError ends as the normal apply error, not a traceback."""
+    root = empty_history.parent / "repo"
+    order: list[str] = []
+    _stub_sudo(
+        monkeypatch,
+        order,
+        failure="sudo authentication failed with status 1",
+    )
+    monkeypatch.setattr(cli.env, "repository_root", lambda: root)
+    monkeypatch.setattr(cli.health.platform, "system", lambda: "Darwin")
+    monkeypatch.setattr(cli.health.shutil, "which", lambda name: "/bin/nix")
+    monkeypatch.setattr(cli.health, "_check_disk_space", lambda *args, **options: None)
+    monkeypatch.setattr(cli.health, "_check_connectivity", lambda: None)
+    monkeypatch.setattr(cli.health, "_check_secret_health", lambda root: None)
+    assert cli.main(_invocation("health-check", "--store-audit")) == 1
+    assert order == []
+    err = capsys.readouterr().err
+    assert "Traceback" not in err
+    assert err.endswith("apply: error: sudo authentication failed with status 1\n")
 
 
 def test_an_integration_error_returns_status_one(

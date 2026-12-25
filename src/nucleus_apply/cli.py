@@ -237,11 +237,15 @@ def _health_check(arguments: Sequence[str]) -> int:
 
 def _audit_store() -> int:
     """Report the Nix store baseline without touching anything."""
-    session = _sudo_session()
-    try:
-        store.audit(env.repository_root(), sudo_prefix=session.prefix)
-    finally:
-        session.stop()
+    root = env.repository_root()
+    if platform.system() == "Darwin":
+        session = _sudo_session()
+        try:
+            store.audit(root, sudo_prefix=session.prefix)
+        finally:
+            session.stop()
+    else:
+        store.audit(root, sudo_prefix=())
     console.done()
     return 0
 
