@@ -76,7 +76,8 @@ hooks = [{ id = "ruff-format" }]
 [[repos]]
 repo = "local"
 hooks = [
-  # Repository check and test entry points run through scripts/prek_hooks.py
+  # `repo-check` runs `nucleus check`; `repo-test` is the repository test hook
+  # and runs `nucleus test`, which includes the `pytest` step.
   { id = "repo-check", name = "repository checks", language = "python", always_run = true, require_serial = true, entry = "python scripts/prek_hooks.py check", args = [
     "--scoped",
   ], additional_dependencies = [

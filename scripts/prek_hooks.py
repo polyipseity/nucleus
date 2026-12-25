@@ -6,9 +6,11 @@
 """Cross-platform Python wrapper for prek hooks.
 
 Runs the ``check`` command from ``src/nucleus_check`` through the shared checkout
-child driver, and the test suite through the same driver for ``nucleus_test`` on
-Windows, where no Nix is available, and through ``nix run ./src#nucleus -- test``
-everywhere else, where the store carries the tools.
+child driver. The test hook runs ``nucleus test``, the repository test command,
+which runs the full suite including the ``pytest`` step and accepts no file
+arguments. The hook uses the same driver for ``nucleus_test`` on Windows, where
+no Nix is available, and ``nix run ./src#nucleus -- test`` everywhere else,
+where the store carries the tools.
 """
 
 import argparse
@@ -119,18 +121,20 @@ def run_check(files: list[str], repo_root: Path, scoped: bool = False) -> int:
 
 
 def run_test(files: list[str], repo_root: Path) -> int:
-    """Run the test suite.
+    """Run the repository test.
 
-    On POSIX, delegates to ``nix run ./src#nucleus -- test``.  On Windows, runs
-    ``nucleus_test`` through the shared checkout driver, so the hook needs nothing
-    beyond the interpreter it already runs under: a clean checkout can push
-    before any dependency is installed.
+    Runs ``nucleus test``, the repository test command, which runs the full suite
+    including the ``pytest`` step. On POSIX, delegates to
+    ``nix run ./src#nucleus -- test``. On Windows, runs ``nucleus_test`` through
+    the shared checkout driver, so the hook needs nothing beyond the interpreter
+    it already runs under: a clean checkout can push before any dependency is
+    installed.
 
-    The test suite runs the full suite and does not accept file arguments —
-    the ``files`` parameter is accepted for API consistency but ignored.
+    ``nucleus test`` accepts no file arguments; the ``files`` parameter is
+    accepted for API consistency but ignored.
 
     Args:
-        files: Ignored (test suite does not scope by file).
+        files: Ignored (``nucleus test`` does not scope by file).
         repo_root: Absolute path to the repository root.
 
     Returns:

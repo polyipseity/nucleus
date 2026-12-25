@@ -1,7 +1,8 @@
-"""Step 03: the Python test suite runs through uv and reports its output.
+"""Step 03: the ``pytest`` step inside ``nucleus test``.
 
-A failing run always prints the child's capture before the error line, and a
-passing run prints it unless the caller asked for quiet output.
+The step runs pytest through uv and reports its output. A failing run always
+prints the child's capture before the error line, and a passing run prints it
+unless the caller asked for quiet output.
 """
 
 import shutil
@@ -26,7 +27,8 @@ _NAME = "Python tests (pytest)"
 def run(context: RunContext, paths: tuple[str, ...]) -> int:
     """Run pytest through uv and return its exit code.
 
-    ``paths`` is unused: ``nucleus test`` takes no positional argument.
+    This is the ``pytest`` step inside ``nucleus test``. ``paths`` is unused:
+    ``nucleus test`` takes no positional argument.
     """
     del paths
     if shutil.which("uv") is None:

@@ -34,7 +34,7 @@ Guarded POSIX scripts enforce their bash baseline through `src/nucleus_utils/she
 - `nixf-tidy < file` reads stdin; the positional form hangs. Run it before Nix test edits.
 - In tests, every deadnix finding is real (lazy evaluation). Remove the binding or force it with `builtins.seq (builtins.deepSeq { ... } null)`. `deepSeq` takes two arguments; one argument is a partial lambda and yields dead assertions.
 - Commit validation is commitlint through `prek.toml`, with the upstream type preset. Pre-validate from a temp dir with `bun install`, because bare `bun x` cannot resolve the config's `extends` deps. Remove the temp artifacts afterwards.
-- prek installs always and stays idempotent. It refuses an external `core.hooksPath` with exit 2. `repo-check` and `repo-test` carry `require_serial = true` to avoid cache races. Warm the cache from the git real path, not a symlink, since those use different cache databases. Never `treefmt --no-cache`. Subagents never commit or push.
+- prek installs always and stays idempotent. It refuses an external `core.hooksPath` with exit 2. `repo-check` and `repo-test` carry `require_serial = true` to avoid cache races. `repo-test` runs `nucleus test`, the repository test, including the `pytest` step; the workflow's early direct `pytest` step is a pre-provision subset rather than `nucleus test`. Warm the cache from the git real path, not a symlink, since those use different cache databases. Never `treefmt --no-cache`. Subagents never commit or push.
 - No new checks or tests go into `ci.yml`; route them into the repo check or test steps.
 
 Validate every changed file type, and cite a source inline for any identifier nothing validates. When no runnable validation exists, say so and name the files needed.
