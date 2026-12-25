@@ -5,6 +5,7 @@ files it appends to, the values it publishes, and the status a task scheduler
 records.
 """
 
+import ctypes
 import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -515,12 +516,90 @@ def test_litellm_fails_when_the_secrets_directory_has_no_program_data(
         )
 
 
+class _FakeFunction:
+    """A fake Windows kernel function carrying the ctypes calling convention."""
+
+    def __init__(self, result: object) -> None:
+        """Hold the canned answer and the assigned restype and argtypes."""
+        self.result = result
+        self.restype: object = None
+        self.argtypes: tuple[object, ...] = ()
+        self.calls: list[tuple[object, ...]] = []
+
+    def __call__(self, *arguments: object) -> object:
+        """Record one call and answer the canned result."""
+        self.calls.append(arguments)
+        return self.result
+
+
+class _FakeKernel32:
+    """The kernel32 functions the job-object enrolment calls."""
+
+    def __init__(self) -> None:
+        """Create one fake function per kernel32 entry point."""
+        self.CreateJobObjectW = _FakeFunction(123)
+        self.SetInformationJobObject = _FakeFunction(1)
+        self.AssignProcessToJobObject = _FakeFunction(0)
+        self.GetCurrentProcess = _FakeFunction(456)
+        self.CloseHandle = _FakeFunction(1)
+
+
+class _FakeWindll:
+    """A fake ctypes.windll exposing the fake kernel32 module."""
+
+    def __init__(self, kernel32: _FakeKernel32) -> None:
+        """Expose the fake kernel32 under its Windows attribute name."""
+        self.kernel32 = kernel32
+
+
 def test_the_job_enrolment_performs_nothing_off_windows(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A host without a job object must not reach for the Windows kernel API."""
     monkeypatch.setattr(script_entries.sys, "platform", "linux")
     script_entries._enrol_in_job()
+
+
+def test_the_job_enrolment_prototypes_the_kernel_handles(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A 64-bit handle survives every kernel32 call through explicit ctypes types."""
+    monkeypatch.setattr(script_entries.sys, "platform", "win32")
+    kernel32 = _FakeKernel32()
+    monkeypatch.setattr(
+        script_entries.ctypes, "windll", _FakeWindll(kernel32), raising=False
+    )
+    script_entries._enrol_in_job()
+    create = kernel32.CreateJobObjectW
+    set_information = kernel32.SetInformationJobObject
+    assign = kernel32.AssignProcessToJobObject
+    get_current = kernel32.GetCurrentProcess
+    close = kernel32.CloseHandle
+    assert create.restype is ctypes.c_void_p
+    assert create.argtypes == (ctypes.c_void_p, ctypes.c_wchar_p)
+    assert set_information.restype is ctypes.c_int
+    assert set_information.argtypes == (
+        ctypes.c_void_p,
+        ctypes.c_int,
+        ctypes.c_void_p,
+        ctypes.c_uint,
+    )
+    assert assign.restype is ctypes.c_int
+    assert assign.argtypes == (ctypes.c_void_p, ctypes.c_void_p)
+    assert get_current.restype is ctypes.c_void_p
+    assert get_current.argtypes == ()
+    assert close.restype is ctypes.c_int
+    assert close.argtypes == (ctypes.c_void_p,)
+    assert create.calls == [(None, None)]
+    assert len(set_information.calls) == 1
+    information = set_information.calls[0]
+    assert information[0] == 123
+    assert information[1] == script_entries._JOB_OBJECT_EXTENDED_LIMIT_INFORMATION
+    assert isinstance(information[2], ctypes.c_void_p)
+    assert information[3] == script_entries._JOB_OBJECT_LIMITS_BYTES
+    assert get_current.calls == [()]
+    assert assign.calls == [(123, 456)]
+    assert close.calls == [(123,)]
 
 
 def test_autoconfig_reports_a_port_that_is_not_a_number(

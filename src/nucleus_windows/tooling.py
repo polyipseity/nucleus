@@ -231,8 +231,8 @@ def _stop_server(sccache: str) -> None:
     WHY one function: the server is a per-user process holding the cache open, so
     it has to go before the delete, and every stop this module performs is here.
 
-    WHY both streams and the exit are dropped: the server need not be running and
-    a refused stop leaves the same state as no server at all.
+    WHY the exit is ignored: the server need not be running and a refused stop
+    leaves the same state as no server at all.
     """
     stream.run(
         (sccache, "--stop-server"),

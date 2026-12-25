@@ -282,10 +282,10 @@ def _change_service_state(name: str, *, starting: bool) -> None:
 
 
 def _sc(*arguments: str) -> None:
-    """Run one ``sc.exe`` invocation, discarding both its streams.
+    """Run one ``sc.exe`` invocation, streaming both streams live under its label.
 
-    Both streams are discarded and the exit status is never read, so a refusal
-    is left to the ``Get-Service`` read that follows rather than reported here.
+    The exit status is never read, so a refusal is left to the ``Get-Service``
+    read that follows rather than reported here.
     """
     # WHY one function: ``sc.exe`` is the service control manager's own client,
     # so every service mutation this module performs reaches the host through

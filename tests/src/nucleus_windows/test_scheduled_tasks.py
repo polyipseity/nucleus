@@ -27,7 +27,7 @@ def _completed(
 def _record_run(
     monkeypatch: pytest.MonkeyPatch, *results: process.Completed
 ) -> list[tuple[str, ...]]:
-    """Replace ``process.run`` with a recorder answering ``results`` in order."""
+    """Replace ``stream.run`` with a recorder answering ``results`` in order."""
     seen: list[tuple[str, ...]] = []
     index = 0
 

@@ -1467,7 +1467,7 @@ def _verifier_tree(
     }
 
 
-"""A canned child runner: an argv sequence and any ``process.run`` option."""
+"""A canned child runner: an argv sequence and any ``stream.run`` option."""
 type _Runner = Callable[..., process.Completed]
 
 

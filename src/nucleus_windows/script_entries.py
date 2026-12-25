@@ -590,25 +590,43 @@ def _enrol_in_job() -> None:
     if sys.platform != "win32":
         return
     kernel32 = ctypes.windll.kernel32  # ty: ignore[possibly-missing-attribute] - Windows-only ctypes attribute
-    job = kernel32.CreateJobObjectW(None, None)
+    create_job = kernel32.CreateJobObjectW
+    create_job.restype = ctypes.c_void_p
+    create_job.argtypes = (ctypes.c_void_p, ctypes.c_wchar_p)
+    set_information = kernel32.SetInformationJobObject
+    set_information.restype = ctypes.c_int
+    set_information.argtypes = (
+        ctypes.c_void_p,
+        ctypes.c_int,
+        ctypes.c_void_p,
+        ctypes.c_uint,
+    )
+    assign_process = kernel32.AssignProcessToJobObject
+    assign_process.restype = ctypes.c_int
+    assign_process.argtypes = (ctypes.c_void_p, ctypes.c_void_p)
+    get_current_process = kernel32.GetCurrentProcess
+    get_current_process.restype = ctypes.c_void_p
+    get_current_process.argtypes = ()
+    close_handle = kernel32.CloseHandle
+    close_handle.restype = ctypes.c_int
+    close_handle.argtypes = (ctypes.c_void_p,)
+    job = create_job(None, None)
     if not job:
         return
     limits = ctypes.create_string_buffer(_JOB_OBJECT_LIMITS_BYTES)
     flag = _KILL_ON_JOB_CLOSE.to_bytes(4, sys.byteorder)
     limits[_JOB_OBJECT_LIMIT_FLAGS_OFFSET : _JOB_OBJECT_LIMIT_FLAGS_OFFSET + 4] = flag
-    configured = kernel32.SetInformationJobObject(
+    configured = set_information(
         job,
         _JOB_OBJECT_EXTENDED_LIMIT_INFORMATION,
-        limits,
+        ctypes.cast(limits, ctypes.c_void_p),
         _JOB_OBJECT_LIMITS_BYTES,
     )
     # WHY the current process: the stream runner does not expose the child
     # handle, and a job assigned before the spawn covers every child it starts
     # until this wrapper exits, closing the last handle.
-    if not configured or not kernel32.AssignProcessToJobObject(
-        job, kernel32.GetCurrentProcess()
-    ):
-        kernel32.CloseHandle(job)
+    if not configured or not assign_process(job, get_current_process()):
+        close_handle(job)
 
 
 def _replica_command_available() -> bool:

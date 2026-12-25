@@ -379,7 +379,9 @@ def _bootstrap(
         "ALTER DATABASE litellm OWNER TO litellm;\n"
     )
     try:
-        completed = _run(
+        # WHY hidden secret: a failing psql can echo the SQL, which carries the
+        # plaintext litellm role password; the exit status alone is reported.
+        completed = stream.run(
             (
                 psql,
                 "-h",
@@ -394,7 +396,11 @@ def _bootstrap(
                 "ON_ERROR_STOP=1",
                 "-f",
                 str(script),
-            )
+            ),
+            display=stream.Display.HIDDEN,
+            reason=stream.HiddenReason.SECRET,
+            label=_LABEL,
+            check=False,
         )
         if not completed.ok:
             raise RuntimeError(

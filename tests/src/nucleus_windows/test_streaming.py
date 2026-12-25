@@ -67,13 +67,18 @@ def _child(
     *,
     out_lines: Sequence[str] = (),
     err_lines: Sequence[str] = (),
+    env_names: Sequence[str] = (),
 ) -> tuple[str, ...]:
     """Build a child command that writes a ready file, prints lines, and waits."""
     code = [
-        "import pathlib, sys, time",
+        "import os, pathlib, sys, time",
         f"pathlib.Path({str(ready)!r}).write_text('ready', encoding='utf-8')",
     ]
     code.extend(f"print({line!r}, flush=True)" for line in out_lines)
+    code.extend(
+        f"print({name!r} + '=' + os.environ.get({name!r}, 'absent'), flush=True)"
+        for name in env_names
+    )
     code.extend(f"sys.stderr.write({(line + chr(10))!r})" for line in err_lines)
     if err_lines:
         code.append("sys.stderr.flush()")
@@ -102,6 +107,7 @@ def _spy(
     *,
     out_lines: Sequence[str],
     err_lines: Sequence[str] = (),
+    env_names: Sequence[str] = (),
 ) -> tuple[list[_Seen], list[process.Completed]]:
     """Replace the stream runner with a real gated child and record its options."""
     seen: list[_Seen] = []
@@ -145,7 +151,13 @@ def _spy(
         )
         seen.append(record)
         result = _REAL_RUN(
-            _child(gate, ready, out_lines=out_lines, err_lines=err_lines),
+            _child(
+                gate,
+                ready,
+                out_lines=out_lines,
+                err_lines=err_lines,
+                env_names=env_names,
+            ),
             display=record.display,
             label=record.label,
             reason=record.reason,
@@ -285,12 +297,15 @@ def test_windows_secret_decrypt_is_hidden_secret(
     gate = tmp_path / "secret-gate"
     ready = tmp_path / "secret.ready"
     marker = "secret-plaintext-marker"
+    monkeypatch.setenv("SOPS_AGE_KEY_FILE", "secret-age-key-path")
+    monkeypatch.setenv("SOPS_AGE_SSH_PRIVATE_KEY_FILE", "secret-age-ssh-path")
     seen, completed = _spy(
         monkeypatch,
         gate,
         ready,
         out_lines=(marker,),
         err_lines=(marker,),
+        env_names=("SOPS_AGE_KEY_FILE", "SOPS_AGE_SSH_PRIVATE_KEY_FILE"),
     )
     outcome: list[process.Completed] = []
     errors_seen: list[BaseException] = []
@@ -326,8 +341,14 @@ def test_windows_secret_decrypt_is_hidden_secret(
     assert seen[0].env is not None
     assert "SOPS_AGE_KEY_FILE" not in seen[0].env
     assert "SOPS_AGE_SSH_PRIVATE_KEY_FILE" not in seen[0].env
-    assert outcome[0].stdout == marker + "\n"
+    assert "SOPS_AGE_KEY_FILE" in seen[0].unset_env
+    assert "SOPS_AGE_SSH_PRIVATE_KEY_FILE" in seen[0].unset_env
+    assert outcome[0].stdout == (
+        marker + "\nSOPS_AGE_KEY_FILE=absent\nSOPS_AGE_SSH_PRIVATE_KEY_FILE=absent\n"
+    )
     assert outcome[0].stderr == marker + "\n"
+    assert "secret-age-key-path" not in out_buf.getvalue() + err_buf.getvalue()
+    assert "secret-age-ssh-path" not in out_buf.getvalue() + err_buf.getvalue()
     assert completed == outcome
     assert marker not in out_buf.getvalue() + err_buf.getvalue()
     assert marker not in caplog.text
