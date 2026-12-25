@@ -1,11 +1,13 @@
 """Tests for the flat bootstrap env-file reader and its key derivation."""
 
+import json
 from pathlib import Path
 
 import pytest
 
 from nucleus_bootstrap import versions
 from nucleus_bootstrap.console import BootstrapError
+from tests.scripts_support import REPO_ROOT
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -240,3 +242,89 @@ def test_missing_check_pin_names_the_check_file(tmp_path: Path) -> None:
     with pytest.raises(BootstrapError) as raised:
         pinned.tool_version("yq")
     assert str(raised.value) == f"NUCLEUS_YQ_VERSION missing in {pinned.check_path}"
+
+
+def test_tool_for_key_maps_all_pin_keys() -> None:
+    """Every pin key kind maps to its tool name, including entry-owned keys."""
+    assert versions.tool_for_key("NUCLEUS_UV_VERSION") == "uv"
+    assert versions.tool_for_key("NUCLEUS_NIX_INSTALLER_URL") == "nix"
+    assert versions.tool_for_key("NUCLEUS_PWSH_VERSION") == "pwsh"
+    assert versions.tool_for_key("NUCLEUS_7ZIP_VERSION") == "7zip"
+
+
+def test_managed_tool_version_pairs_ignore_entry_owned_uv_and_nix_installer_keys(
+    tmp_path: Path,
+) -> None:
+    """Managed tool pairs skip entry-owned uv and Nix installer keys."""
+    (tmp_path / "bootstrap.posix.env").write_text(
+        "# pins\n"
+        "NUCLEUS_7ZIP_VERSION=latest\n"
+        "NUCLEUS_NIX_INSTALLER_SHA256=abc\n"
+        "NUCLEUS_NIX_INSTALLER_URL=https://example.invalid/install\n"
+        "NUCLEUS_SOPS_VERSION=3.11.0\n"
+        "NUCLEUS_UV_VERSION=0.12.17\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "bootstrap.check.env").write_text(
+        "# pins\nNUCLEUS_PWSH_VERSION=7.6.9.0\n",
+        encoding="utf-8",
+    )
+    pinned = versions.load(tmp_path, "posix")
+    assert versions.managed_tool_version_pairs(pinned, "provision") == (
+        ("7zip", "latest"),
+        ("sops", "3.11.0"),
+    )
+    assert versions.managed_tool_version_pairs(pinned, "check") == (
+        ("pwsh", "7.6.9.0"),
+    )
+
+
+def test_real_managed_tool_pairs_are_deterministic() -> None:
+    """The real env files produce deterministic managed tool/version pairs."""
+    posix = versions.load(REPO_ROOT / "scripts", "posix")
+    windows = versions.load(REPO_ROOT / "scripts", "windows")
+    assert versions.managed_tool_version_pairs(posix, "provision") == (
+        ("7zip", "latest"),
+        ("gnupg", "2.5.24"),
+        ("sops", "3.11.0"),
+        ("ssh-to-age", "1.3.0"),
+    )
+    assert versions.managed_tool_version_pairs(windows, "provision") == (
+        ("7zip", "latest"),
+        ("dsc", "3.3.0"),
+        ("gnupg", "2.5.24"),
+        ("sops", "3.11.0"),
+    )
+    expected_check = (
+        ("actionlint", "1.7.12"),
+        ("bun", "1.4.4"),
+        ("check-jsonschema", "0.38.0"),
+        ("packer", "1.16.0"),
+        ("pinact", "4.1.1"),
+        ("pwsh", "7.6.9.0"),
+        ("shfmt", "3.14.1"),
+        ("taplo", "0.10.0"),
+        ("treefmt", "2.6.0"),
+        ("yamllint", "1.37.1"),
+        ("yq", "4.53.3"),
+        ("zizmor", "1.30.1"),
+    )
+    assert versions.managed_tool_version_pairs(posix, "check") == expected_check
+    assert versions.managed_tool_version_pairs(windows, "check") == expected_check
+
+
+def test_pwsh_and_module_minimums_resolve_from_stated_sources() -> None:
+    """PowerShell comes from check env and modules come from psgallery lockfile."""
+    pinned = versions.load(REPO_ROOT / "scripts", "posix")
+    lockfile = REPO_ROOT / "src/lockfiles/lockfile.json"
+    lock = json.loads(lockfile.read_text(encoding="utf-8"))
+    assert pinned.tool_version("pwsh") == lock["winget"]["Microsoft.PowerShell"]
+    assert versions.psgallery_minimums(lockfile) == tuple(
+        sorted(
+            (
+                name,
+                entry["version"] if isinstance(entry, dict) else entry,
+            )
+            for name, entry in lock["psgallery"].items()
+        )
+    )

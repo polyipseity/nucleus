@@ -57,7 +57,6 @@ _FLAGS: tuple[Flag, ...] = (
     ),
     Flag("--ai-sync", None, False, "Run AI sync", ()),
     Flag("--allow-shrink", None, False, "Allow shrinking during resize", ()),
-    Flag("--apply", None, False, "Also run the apply flow", ()),
     Flag("--disable", None, False, "With stop: disable auto-start after stopping", ()),
     Flag("--dry-run", None, False, "Print actions without executing", ()),
     Flag("--duperemove-gc", None, False, "Control btrfs duperemove on /nix/store", ()),
@@ -133,7 +132,6 @@ _FLAGS: tuple[Flag, ...] = (
     Flag("--nix-gc", None, False, "Control nix-collect-garbage", ()),
     Flag("--no-accept-gsi-license", None, False, "Do not accept the GSI license", ()),
     Flag("--no-ai-sync", None, False, "Skip AI sync", ()),
-    Flag("--no-apply", None, False, "Install dependencies only", ()),
     Flag("--no-dry-run", None, False, "Execute actions", ()),
     Flag(
         "--no-duperemove-gc", None, False, "Disable btrfs duperemove on /nix/store", ()
@@ -302,15 +300,8 @@ COMMAND_FLAGS: Mapping[str, frozenset[str]] = MappingProxyType(
         ),
         "bootstrap": frozenset(
             {
-                "ai-sync",
-                "apply",
                 "force-admin",
                 "help",
-                "no-ai-sync",
-                "no-apply",
-                "no-replica-sync",
-                "replica-sync",
-                "target-user",
                 "with-check-deps",
             }
         ),

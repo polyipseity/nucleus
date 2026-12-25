@@ -561,10 +561,13 @@
                 };
 
                 gnupg25_pinned = gnupg25.overrideAttrs (_old: rec {
-                  version = "2.5.19";
+                  # WHY from the env pin: bootstrap verifies this package against
+                  # NUCLEUS_GNUPG_VERSION, so one pin decides the POSIX package
+                  # and the Windows installer together.
+                  version = bootstrapPosixValues.NUCLEUS_GNUPG_VERSION;
                   src = prev.fetchurl {
                     url = "mirror://gnupg/gnupg/gnupg-${version}.tar.bz2";
-                    hash = "sha256-ciqopCbdm0Tg0ZS3O/7jo+YX1lZ0zU0dBi5t8p8XiMY=";
+                    hash = "sha256-vxSdAaK5/MDkWJuK6Gl9PVxVfqSO2Vo/pV3TsRh+YDk=";
                   };
 
                   doCheck = false;
@@ -720,11 +723,14 @@
           ) [ ] entries;
         in
         builtins.deepSeq uniqueNames (builtins.listToAttrs entries);
-      bootstrapCheckValues = readBootstrapEnv ../scripts/bootstrap.check.env;
+      # WHY under src/: path flake evaluation copies only src/, so these files
+      # must live inside the flake source; scripts/bootstrap.*.env are symlinks
+      # to the same content.
+      bootstrapCheckValues = readBootstrapEnv ./bootstrap/bootstrap.check.env;
       bootstrapRejectOverlap =
         platformFile: platformValues:
         let
-          checkFile = ../scripts/bootstrap.check.env;
+          checkFile = ./bootstrap/bootstrap.check.env;
           overlap = builtins.filter (key: builtins.hasAttr key bootstrapCheckValues) (
             builtins.attrNames platformValues
           );
@@ -733,11 +739,11 @@
           throw "bootstrap env ${toString platformFile}: bootstrap pin key ${builtins.head overlap} is also declared in ${toString checkFile}"
         else
           platformValues;
-      bootstrapPosixValues = bootstrapRejectOverlap ../scripts/bootstrap.posix.env (
-        readBootstrapEnv ../scripts/bootstrap.posix.env
+      bootstrapPosixValues = bootstrapRejectOverlap ./bootstrap/bootstrap.posix.env (
+        readBootstrapEnv ./bootstrap/bootstrap.posix.env
       );
-      bootstrapWindowsValues = bootstrapRejectOverlap ../scripts/bootstrap.windows.env (
-        readBootstrapEnv ../scripts/bootstrap.windows.env
+      bootstrapWindowsValues = bootstrapRejectOverlap ./bootstrap/bootstrap.windows.env (
+        readBootstrapEnv ./bootstrap/bootstrap.windows.env
       );
       bootstrapToolFromKey =
         key:
@@ -759,6 +765,9 @@
       bootstrapUnique = builtins.foldl' (
         acc: tool: if builtins.elem tool acc then acc else acc ++ [ tool ]
       ) [ ];
+      # WHY explicit: treefmt is POSIX-scoped because the wrapper is only
+      # produced for POSIX systems and Windows bootstrap provisions no treefmt.
+      bootstrapExplicitScope = tool: if tool == "treefmt" then "posix" else null;
       bootstrapToolScope =
         platform: tool:
         let
@@ -768,30 +777,59 @@
             else
               bootstrapPosixValues // bootstrapCheckValues;
           key = "NUCLEUS_${builtins.replaceStrings [ "-" ] [ "_" ] (nixpkgs.lib.strings.toUpper tool)}_SCOPE";
+          declared = if builtins.hasAttr key values then builtins.getAttr key values else null;
+          explicit = bootstrapExplicitScope tool;
         in
-        if builtins.hasAttr key values then builtins.getAttr key values else null;
+        if explicit != null then explicit else declared;
       bootstrapToolsForPlatform =
         section: platform:
         let
           platformValues = if platform == "windows" then bootstrapWindowsValues else bootstrapPosixValues;
           selectedValues = if section == "check" then bootstrapCheckValues else platformValues;
+          posixPlatform = platform == "darwin" || platform == "linux";
         in
         builtins.filter (
           tool:
           tool != "nix"
+          # WHY: uv is entry-owned by bootstrap.sh/bootstrap.ps1; the flake does
+          # not expose it as a bootstrap package.
+          && tool != "uv"
           && (
             let
               scope = bootstrapToolScope platform tool;
             in
-            scope == null || scope == platform
+            scope == null || scope == platform || (scope == "posix" && posixPlatform)
           )
         ) (bootstrapUnique (map bootstrapToolFromKey (builtins.attrNames selectedValues)));
-      # WHY yq is the go implementation in nixpkgs; other tools keep their
-      # env-file name as the attr name.
-      bootstrapNixpkgsAttr = tool: if tool == "yq" then "yq-go" else tool;
+      bootstrapNixpkgsAttr =
+        tool:
+        # WHY: Nixpkgs names the 7-Zip package _7zz and the PowerShell package
+        # powershell, while the go implementation of yq is yq-go.
+        if tool == "7zip" then
+          "_7zz"
+        else if tool == "pwsh" then
+          "powershell"
+        else if tool == "yq" then
+          "yq-go"
+        else
+          tool;
       bootstrapToolPath =
         system: pkgs: tool:
         if tool == "treefmt" then mkTreefmtWrapper system pkgs else pkgs.${bootstrapNixpkgsAttr tool};
+      bootstrapToolPackages =
+        system: pkgs: platform:
+        builtins.listToAttrs (
+          map
+            (tool: {
+              name = "bootstrap-${tool}";
+              value = bootstrapToolPath system pkgs tool;
+            })
+            (
+              bootstrapUnique (
+                (bootstrapToolsForPlatform "provision" platform) ++ (bootstrapToolsForPlatform "check" platform)
+              )
+            )
+        );
 
       # Single registration surface: the one nucleus package carries every
       # command as a subcommand, its Python packages in one script tree, and
@@ -1078,20 +1116,9 @@
           in
           {
             treefmt = mkTreefmtWrapper systems.mac pkgsMac;
-            bootstrap-deps = pkgsMac.symlinkJoin {
-              name = "bootstrap-deps";
-              paths = map (bootstrapToolPath systems.mac pkgsMac) (
-                bootstrapToolsForPlatform "provision" "darwin"
-              );
-              passthru.toolNames = bootstrapToolsForPlatform "provision" "darwin";
-            };
-            bootstrap-check-deps = pkgsMac.symlinkJoin {
-              name = "bootstrap-check-deps";
-              paths = map (bootstrapToolPath systems.mac pkgsMac) (bootstrapToolsForPlatform "check" "darwin");
-              passthru.toolNames = bootstrapToolsForPlatform "check" "darwin";
-            };
             nucleus-apps = nucleusAppsJson;
           }
+          // (bootstrapToolPackages systems.mac pkgsMac "darwin")
           // nucleusAppsMac
           // {
             flakeInputs = mkFlakeInputsPkg pkgsMac flakeInputsMac;
@@ -1107,20 +1134,9 @@
           in
           {
             treefmt = mkTreefmtWrapper systems.linux pkgsLinux;
-            bootstrap-deps = pkgsLinux.symlinkJoin {
-              name = "bootstrap-deps";
-              paths = map (bootstrapToolPath systems.linux pkgsLinux) (
-                bootstrapToolsForPlatform "provision" "linux"
-              );
-              passthru.toolNames = bootstrapToolsForPlatform "provision" "linux";
-            };
-            bootstrap-check-deps = pkgsLinux.symlinkJoin {
-              name = "bootstrap-check-deps";
-              paths = map (bootstrapToolPath systems.linux pkgsLinux) (bootstrapToolsForPlatform "check" "linux");
-              passthru.toolNames = bootstrapToolsForPlatform "check" "linux";
-            };
             nucleus-apps = nucleusAppsJson;
           }
+          // (bootstrapToolPackages systems.linux pkgsLinux "linux")
           // nucleusAppsLinux
           // {
             flakeInputs = mkFlakeInputsPkg pkgsLinux flakeInputsLinux;
@@ -1166,7 +1182,10 @@
       # WHY the devShell tools are nixpkgs attributes: scripts/bootstrap.posix.env,
       #   scripts/bootstrap.windows.env, and scripts/bootstrap.check.env name the
       #   authoritative bootstrap versions, while the devShell packages resolve
-      #   from the pinned nixpkgs input so no version literal lives here.
+      #   from the pinned nixpkgs input through the shared override overlay in
+      #   src/nucleus_packages/nixpkgs-overrides.nix so no version literal lives
+      #   here. The overlay is the single place nixpkgs-next is named; the
+      #   devShell block itself never reads nixpkgs-next.
       devShells = {
         "${systems.mac}" = {
           default =

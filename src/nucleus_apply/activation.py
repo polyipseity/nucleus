@@ -123,10 +123,19 @@ _GCC16_NAME = "gcc-16"
 """The tool that removes the restrictive SSH group."""
 _DSEDITGROUP = "/usr/sbin/dseditgroup"
 
-"""The exit status dseditgroup returns when the target group is absent."""
+"""The exit status dseditgroup returns when the target group is absent.
+
+# ref: /usr/sbin/dseditgroup on macOS 27.3.1 -- a missing group exits 64, whether
+# the read or the delete operation asked for it
+"""
 _DSEDITGROUP_ABSENT_STATUS = 64
 
-"""The exact stderr text dseditgroup prints when the target group is absent."""
+"""The exact stderr text dseditgroup prints when the target group is absent.
+
+# ref: /usr/sbin/dseditgroup on macOS 27.3.1 -- a host whose directory node does
+# not resolve reports ``getNodeRef failed to obtain a node reference`` instead, so
+# this text names the node-resolving host the absent check was written against
+"""
 _DSEDITGROUP_ABSENT_DIAGNOSTIC = "Group not found."
 
 """The SSH access group whose absence lets every user connect."""

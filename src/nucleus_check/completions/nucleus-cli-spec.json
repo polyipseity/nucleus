@@ -289,56 +289,31 @@
           "description": "Show usage"
         },
         {
-          "long": "--apply",
-          "takesValue": false,
-          "description": "Also run the apply flow"
-        },
-        {
-          "long": "--no-apply",
-          "takesValue": false,
-          "description": "Install dependencies only"
-        },
-        {
           "long": "--with-check-deps",
           "takesValue": false,
           "description": "Also install check-only dependencies"
         },
         {
-          "long": "--ai-sync",
-          "takesValue": false,
-          "description": "Run AI sync"
-        },
-        {
-          "long": "--no-ai-sync",
-          "takesValue": false,
-          "description": "Skip AI sync"
-        },
-        {
-          "long": "--replica-sync",
-          "takesValue": false,
-          "description": "Run replica sync"
-        },
-        {
-          "long": "--no-replica-sync",
-          "takesValue": false,
-          "description": "Skip replica sync"
-        },
-        {
           "long": "--force-admin",
           "takesValue": false,
           "description": "Force admin mode"
-        },
-        {
-          "long": "--target-user",
-          "takesValue": true,
-          "valueType": "string",
-          "description": "Target user",
-          "platforms": [
-            "posix"
-          ]
         }
       ],
-      "subcommands": []
+      "subcommands": [
+        {
+          "name": "apply",
+          "description": "Bootstrap dependencies, then run the apply flow.",
+          "flags": [],
+          "positionals": [
+            {
+              "name": "apply-args",
+              "required": false,
+              "variadic": true,
+              "description": "Arguments forwarded to nucleus apply"
+            }
+          ]
+        }
+      ]
     },
     {
       "name": "check",

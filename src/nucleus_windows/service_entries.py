@@ -1001,10 +1001,13 @@ def camilladsp_heartbeat_main(argv: Sequence[str]) -> int:
     if port is None:
         return 2
     try:
-        home = managed_paths.host_path(managed_paths.profile_dir(os.environ))
-        config = parsed.get("--config-file") or str(
-            home / ".config" / "camilladsp" / "configs" / "config.yml"
-        )
+        # WHY the profile is resolved only for the default: a caller that names
+        # its config file does not need the managed profile, and resolving it
+        # would refuse a host that has a config but no profile variables.
+        config = parsed.get("--config-file")
+        if config is None:
+            home = managed_paths.host_path(managed_paths.profile_dir(os.environ))
+            config = str(home / ".config" / "camilladsp" / "configs" / "config.yml")
         logs = _log_root(parsed) / _HEARTBEAT_LOG
         user_services.camilladsp_heartbeat_service(
             enabled=_flag(parsed["--enabled"]),
@@ -1230,8 +1233,13 @@ def app_shim_main(argv: Sequence[str]) -> int:
     environ = dict(os.environ)
     # WHY outside the convergence's own tolerance: the managed bin directory is
     # resolved before the guarded convergence, so an undefined profile is a hard
-    # failure rather than a warning.
-    shim_dir = Path(managed_paths.managed_bin_dir("local", environ))
+    # failure rather than a warning. It is still reported as one F1 error line,
+    # because a direct step invocation must not end in a traceback.
+    try:
+        shim_dir = Path(managed_paths.managed_bin_dir("local", environ))
+    except managed_paths.ManagedPathError as error:
+        _error(str(error))
+        return 1
     app_shim.converge(shim_dir, repo_root, enabled=enabled, environ=environ)
     return 0
 

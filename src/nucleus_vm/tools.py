@@ -16,7 +16,7 @@ def require(name: str) -> None:
     """Abandon the run when ``name`` is not on ``PATH``.
 
     Raises:
-        VmError: Always when the tool is absent, so callers never branch on a
+        VmError: When the tool is absent, so callers never branch on a
             half-available tool.
     """
     if shutil.which(name) is None:

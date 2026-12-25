@@ -137,7 +137,7 @@ build {
   # Bootstrap the nucleus configuration (apply mode).
   provisioner "shell" {
     inline = [
-      "cd ~/dev/nucleus && ./scripts/bootstrap.sh --apply",
+      "cd ~/dev/nucleus && ./scripts/bootstrap.sh apply",
     ]
   }
 }

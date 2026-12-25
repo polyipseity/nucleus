@@ -10,25 +10,37 @@ import pytest
 from nucleus.core import process
 from nucleus_bootstrap import posix, versions
 from nucleus_bootstrap.console import BootstrapError
-from nucleus_bootstrap.options import Options
 from nucleus_packages import pwsh_module
 
 """Public API of this test module (empty)."""
 __all__ = ()
 
+"""Put back the variables ``posix.run`` publishes, after every test here.
+
+WHY: the run prepends the Nix profile to ``PATH`` so a ``nix`` it just installed
+resolves, and the shared leak check fails whichever test leaves that behind.
+"""
+pytestmark = pytest.mark.usefixtures("restore_published_environment")
+
 """A representative POSIX provision env file."""
 _PROVISION_FILE = """# POSIX provisioning pins.
 
-NUCLEUS_BUN_VERSION=1.4.4
-NUCLEUS_GNUPG_VERSION=2.5.21
-NUCLEUS_LIBNOTIFY_SCOPE=linux
+NUCLEUS_7ZIP_VERSION=latest
+NUCLEUS_GNUPG_INSTALLER_DATE=20260923
+NUCLEUS_GNUPG_INSTALLER_SHA256=GPG
+NUCLEUS_GNUPG_VERSION=2.5.24
 NUCLEUS_NIX_INSTALLER_SHA256=SHA
-NUCLEUS_NIX_INSTALLER_URL=https://example.invalid/install
+NUCLEUS_NIX_INSTALLER_URL=https://releases.nixos.org/nix/nix-2.34.6/install
+NUCLEUS_SOPS_VERSION=3.11.0
+NUCLEUS_SSH_TO_AGE_VERSION=1.3.0
+NUCLEUS_UV_VERSION=0.12.17
 """
 
 """A representative shared check-only env file."""
 _CHECK_FILE = """# Shared check-only pins.
 
+NUCLEUS_PWSH_VERSION=7.6.9.0
+NUCLEUS_TREEFMT_VERSION=2.6.0
 NUCLEUS_YQ_VERSION=4.53.3
 """
 
@@ -98,28 +110,13 @@ def test_macos_mount_without_sudo_is_a_hard_error(
     assert "sudo is required to write /etc/synthetic.conf" in capsys.readouterr().err
 
 
-def test_install_is_skipped_when_nix_is_present(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """An installed ``nix`` means no download at all."""
-    monkeypatch.setattr(posix.shutil, "which", lambda name: f"/usr/bin/{name}")
-    calls: list[object] = []
-    monkeypatch.setattr(posix.process, "run", lambda *a, **k: calls.append(a))
-    posix.install_nix_if_missing(_pinned(tmp_path))
-    assert calls == []
-
-
 def test_install_downloads_verifies_and_runs_the_installer(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The pinned URL is downloaded, its digest checked, and ``sh`` runs it."""
     payload = b"installer"
     sha = hashlib.sha256(payload).hexdigest()
-    monkeypatch.setattr(
-        posix.shutil,
-        "which",
-        lambda name: None if name == "nix" else f"/usr/bin/{name}",
-    )
+    monkeypatch.setattr(posix.shutil, "which", lambda name: "/nix/bin/nix")
     monkeypatch.setattr(posix, "_activate_nix_profile", lambda: None)
     monkeypatch.setattr(posix, "_require_command", lambda name: None)
     calls: list[tuple[str, ...]] = []
@@ -132,11 +129,11 @@ def test_install_downloads_verifies_and_runs_the_installer(
         return _completed()
 
     monkeypatch.setattr(posix.process, "run", fake_run)
-    posix.install_nix_if_missing(_pinned(tmp_path, sha))
+    assert posix.install_nix(_pinned(tmp_path, sha)) == Path("/nix/bin/nix")
     assert calls[0] == (
         "curl",
         "-fsSL",
-        "https://example.invalid/install",
+        "https://releases.nixos.org/nix/nix-2.34.6/install",
         "-o",
         calls[0][-1],
     )
@@ -154,11 +151,7 @@ def test_install_accepts_an_upper_case_pin(
     """
     payload = b"installer"
     sha = hashlib.sha256(payload).hexdigest().upper()
-    monkeypatch.setattr(
-        posix.shutil,
-        "which",
-        lambda name: None if name == "nix" else f"/usr/bin/{name}",
-    )
+    monkeypatch.setattr(posix.shutil, "which", lambda name: "/nix/bin/nix")
     monkeypatch.setattr(posix, "_activate_nix_profile", lambda: None)
     monkeypatch.setattr(posix, "_require_command", lambda name: None)
     calls: list[tuple[str, ...]] = []
@@ -171,7 +164,7 @@ def test_install_accepts_an_upper_case_pin(
         return _completed()
 
     monkeypatch.setattr(posix.process, "run", fake_run)
-    posix.install_nix_if_missing(_pinned(tmp_path, sha))
+    posix.install_nix(_pinned(tmp_path, sha))
     assert calls[1][1] == calls[0][-1]
 
 
@@ -193,189 +186,348 @@ def test_install_rejects_a_checksum_mismatch(
 
     monkeypatch.setattr(posix.process, "run", fake_run)
     with pytest.raises(BootstrapError):
-        posix.install_nix_if_missing(_pinned(tmp_path, "deadbeef"))
+        posix.install_nix(_pinned(tmp_path, "deadbeef"))
     assert "Nix installer checksum mismatch" in capsys.readouterr().err
 
 
-@pytest.mark.parametrize(
-    ("listing", "present"),
-    (
-        (
-            (
-                "Name:               bootstrap-deps\n"
-                "Flake attribute:    packages.aarch64-darwin.bootstrap-deps\n"
-            ),
-            True,
-        ),
-        ("Flake attribute:    packages.aarch64-darwin.bootstrap-deps-extra\n", False),
-        ("", False),
-    ),
-)
-def test_profile_add_only_runs_when_the_attribute_is_absent(
-    listing: str,
-    present: bool,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
+def test_selected_dependencies_lead_with_nix_and_skip_entry_owned_uv(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Only a whole attribute entry counts, so a longer name is not present."""
-    calls: list[tuple[str, ...]] = []
-
-    def fake_nix(arguments: tuple[str, ...], **options: bool) -> process.Completed:
-        """Answer the profile probe with ``listing`` and record the add."""
-        calls.append(arguments)
-        return _completed(stdout=listing)
-
-    monkeypatch.setattr(posix, "run_nix", fake_nix)
-    posix._install_profile(
-        tmp_path,
-        posix.PROVISION_DEPS,
-        "Installing bootstrap-managed dependencies...",
-        "Bootstrap dependencies already present, skipping installation.",
-    )
-    captured = capsys.readouterr().out
-    assert ("Bootstrap dependencies already present" in captured) is present
-    assert len(calls) == (1 if present else 2)
-    assert (
-        ("profile", "add", f"{tmp_path}/src#bootstrap-deps") in calls
-    ) is not present
-
-
-def test_verify_deps_names_the_first_missing_binary(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """Every selected section is checked, and the missing binary is named."""
-    # WHY the platform: the flow is the POSIX one, and its platform decides which
-    # pins are in scope, so the suite supplies it rather than the host.
+    """Nix comes first, uv carries no package, and the check set needs the flag."""
     monkeypatch.setattr(posix.sys, "platform", "linux")
-    monkeypatch.setattr(posix, "_add_profile_to_path", lambda: None)
-    monkeypatch.setattr(
-        posix.shutil, "which", lambda name: None if name == "bun" else f"/bin/{name}"
+    pinned = _pinned(tmp_path)
+    assert [
+        dependency.name for dependency in posix.selected_dependencies(pinned, False)
+    ] == [
+        "nix",
+        "7zip",
+        "gnupg",
+        "sops",
+        "ssh-to-age",
+    ]
+    assert [
+        dependency.name for dependency in posix.selected_dependencies(pinned, True)
+    ] == ["nix", "7zip", "gnupg", "sops", "ssh-to-age", "pwsh", "treefmt", "yq"]
+
+
+def test_selected_dependencies_skip_a_tool_scoped_to_another_platform(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A pin scoped to another platform is not converged on this host."""
+    text = (
+        _PROVISION_FILE
+        + "NUCLEUS_LIBNOTIFY_SCOPE=windows\nNUCLEUS_LIBNOTIFY_VERSION=0.8.0\n"
     )
-    with pytest.raises(BootstrapError):
-        posix.verify_deps(tmp_path, _pinned(tmp_path), with_check_deps=False)
-    assert "missing from PATH after profile add: bun" in capsys.readouterr().err
+    (tmp_path / "bootstrap.posix.env").write_text(text, encoding="utf-8")
+    (tmp_path / "bootstrap.check.env").write_text(_CHECK_FILE, encoding="utf-8")
+    monkeypatch.setattr(posix.sys, "platform", "linux")
+    names = [
+        dependency.name
+        for dependency in posix.selected_dependencies(
+            versions.load(tmp_path, "posix"), False
+        )
+    ]
+    assert "libnotify" not in names
 
 
-def test_verify_deps_refuses_an_unsupported_platform(
+def test_selected_dependencies_refuse_an_unsupported_platform(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """A host that is neither macOS nor Linux is named rather than read as Linux."""
-    monkeypatch.setattr(posix, "_add_profile_to_path", lambda: None)
     monkeypatch.setattr(posix.sys, "platform", "freebsd15")
     with pytest.raises(BootstrapError):
-        posix.verify_deps(tmp_path, _pinned(tmp_path), with_check_deps=False)
+        posix.selected_dependencies(_pinned(tmp_path), False)
     assert "freebsd15" in capsys.readouterr().err
 
 
-def test_verify_deps_reports_success(
+def test_run_installs_only_the_missing_dependency_with_status_lines(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A complete PATH prints the verification line."""
-    # WHY the platform: see ``test_verify_deps_names_the_first_missing_binary``.
+    """A present tool prints one ready line; a missing one installs between lines."""
     monkeypatch.setattr(posix.sys, "platform", "linux")
-    monkeypatch.setattr(posix, "_add_profile_to_path", lambda: None)
-    monkeypatch.setattr(posix.shutil, "which", lambda name: f"/bin/{name}")
-    posix.verify_deps(tmp_path, _pinned(tmp_path), with_check_deps=True)
-    assert capsys.readouterr().out == (
-        "bootstrap: Bootstrap dependency binaries verified from "
-        f"{tmp_path / 'bootstrap.posix.env'} and "
-        f"{tmp_path / 'bootstrap.check.env'}.\n"
+    monkeypatch.setattr(posix, "ensure_macos_nix_mount", lambda: None)
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    for binary in ("nix", "7zz", "gpg", "ssh-to-age"):
+        (bin_dir / binary).write_bytes(b"")
+    (bin_dir / "sops").write_bytes(b"")
+    installed: set[str] = set()
+
+    def fake_which(name: str) -> str | None:
+        """Report every tool present except sops until it is installed."""
+        if name == "sops":
+            return str(bin_dir / "sops") if "sops" in installed else None
+        return str(bin_dir / name)
+
+    adds: list[tuple[str, ...]] = []
+
+    def fake_nix(arguments: tuple[str, ...], **options: bool) -> process.Completed:
+        """Record the profile add and mark its tool installed."""
+        adds.append(arguments)
+        installed.add("sops")
+        return _completed()
+
+    def fake_run(argv: tuple[str, ...], **options: bool) -> process.Completed:
+        """Report a version far above every pin."""
+        return _completed(stdout="tool 99.0.0\n")
+
+    monkeypatch.setattr(posix.shutil, "which", fake_which)
+    monkeypatch.setattr(posix, "run_nix", fake_nix)
+    monkeypatch.setattr(posix.process, "run", fake_run)
+    options = posix.Options(
+        with_check_deps=False, force_admin=False, help=False, apply_arguments=None
     )
+    assert posix.run(tmp_path, options, _pinned(tmp_path)) == 0
+    out = capsys.readouterr().out
+    assert adds == [("profile", "add", f"{tmp_path}/src#bootstrap-sops")]
+    assert "bootstrap: sops 3.11.0 missing; installing" in out
+    assert (
+        f"bootstrap: sops 99.0.0 installed at {bin_dir / 'sops'}; "
+        "newer than required 3.11.0"
+    ) in out
+    assert "bootstrap: 7zip 99.0.0 ready at" in out
+    assert "newer than required latest" not in out
+    assert "Installing bootstrap-managed dependencies" not in out
+    assert "already present, skipping installation" not in out
 
 
-def test_verify_deps_skips_a_tool_scoped_to_another_platform(
+def test_run_collects_every_broken_probe_before_stopping(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A linux-scoped pin is not required on macOS, and is required on Linux."""
-    monkeypatch.setattr(posix, "_add_profile_to_path", lambda: None)
+    """Two unreadable versions are both reported, then one summary error."""
+    monkeypatch.setattr(posix.sys, "platform", "linux")
+    monkeypatch.setattr(posix, "ensure_macos_nix_mount", lambda: None)
+    monkeypatch.setattr(posix.shutil, "which", lambda name: f"/bin/{name}")
+    monkeypatch.setattr(
+        posix.process,
+        "run",
+        lambda *_args, **_options: _completed(status=3, stderr="boom"),
+    )
+    adds: list[tuple[str, ...]] = []
+    monkeypatch.setattr(
+        posix, "run_nix", lambda *a, **k: adds.append(a) or _completed()
+    )
+    options = posix.Options(
+        with_check_deps=False, force_admin=False, help=False, apply_arguments=None
+    )
+    with pytest.raises(BootstrapError):
+        posix.run(tmp_path, options, _pinned(tmp_path))
+    err = capsys.readouterr().err
+    assert err.count("version command exited with status 3") == 5
+    assert "bootstrap stopped after 5 problems" in err
+    assert adds == []
+
+
+def test_run_skips_check_tools_and_modules_without_the_flag(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A default run converges neither the check tools nor the pinned modules."""
+    monkeypatch.setattr(posix.sys, "platform", "linux")
+    monkeypatch.setattr(posix, "ensure_macos_nix_mount", lambda: None)
+    monkeypatch.setattr(posix.shutil, "which", lambda name: f"/bin/{name}")
+    monkeypatch.setattr(
+        posix.process,
+        "run",
+        lambda *_args, **_options: _completed(stdout="tool 99.0.0\n"),
+    )
+    adds: list[tuple[str, ...]] = []
+    monkeypatch.setattr(
+        posix, "run_nix", lambda *a, **k: adds.append(a) or _completed()
+    )
+    modules: list[Path] = []
+    monkeypatch.setattr(posix, "provision_pwsh_modules", modules.append)
+    options = posix.Options(
+        with_check_deps=False, force_admin=False, help=False, apply_arguments=None
+    )
+    assert posix.run(tmp_path, options, _pinned(tmp_path)) == 0
+    assert modules == []
+    assert all("bootstrap-pwsh" not in "#".join(arguments) for arguments in adds)
+    assert all("bootstrap-yq" not in "#".join(arguments) for arguments in adds)
+
+
+def _lockfile(tmp_path: Path, pins: str) -> Path:
+    """Write a lockfile carrying ``pins`` as its psgallery section."""
+    lockfile = tmp_path / "src" / "lockfiles" / "lockfile.json"
+    lockfile.parent.mkdir(parents=True, exist_ok=True)
+    lockfile.write_text('{"psgallery": {' + pins + "}}", encoding="utf-8")
+    return lockfile
+
+
+def test_run_installs_the_check_packages_and_converges_the_modules(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``--with-check-deps`` adds one check package per tool, then each module pin."""
+    monkeypatch.setattr(posix.sys, "platform", "linux")
+    monkeypatch.setattr(posix, "ensure_macos_nix_mount", lambda: None)
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    present: set[str] = set()
+    for binary in ("nix", "7zz", "gpg", "sops", "ssh-to-age"):
+        (bin_dir / binary).write_bytes(b"")
+        present.add(binary)
+
+    def fake_which(name: str) -> str | None:
+        """Report the provision tools and any check tool already added."""
+        return str(bin_dir / name) if name in present else None
+
+    adds: list[tuple[str, ...]] = []
+
+    def fake_nix(arguments: tuple[str, ...], **options: bool) -> process.Completed:
+        """Record the profile add and make its tool resolvable."""
+        adds.append(arguments)
+        tool = arguments[2].rsplit("#bootstrap-", 1)[-1]
+        (bin_dir / tool).write_bytes(b"")
+        present.add(tool)
+        return _completed()
+
+    order: list[str] = []
+
+    def fake_modules(root: Path) -> None:
+        """Record that the modules converge after every dependency."""
+        order.append(f"modules after {len(adds)} installs")
+
+    monkeypatch.setattr(posix.shutil, "which", fake_which)
+    monkeypatch.setattr(posix, "run_nix", fake_nix)
+    monkeypatch.setattr(
+        posix.process,
+        "run",
+        lambda *_args, **_options: _completed(stdout="tool 99.0.0\n"),
+    )
+    monkeypatch.setattr(posix, "provision_pwsh_modules", fake_modules)
+    options = posix.Options(
+        with_check_deps=True, force_admin=False, help=False, apply_arguments=None
+    )
+    assert posix.run(tmp_path, options, _pinned(tmp_path)) == 0
+    added = [arguments[2].rsplit("#", 1)[-1] for arguments in adds]
+    assert added == [
+        "bootstrap-pwsh",
+        "bootstrap-treefmt",
+        "bootstrap-yq",
+    ]
+    assert order == ["modules after 3 installs"]
+
+
+def test_run_hands_apply_to_the_launcher_after_the_dependencies(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``bootstrap apply`` runs the Python launcher and prints no hint."""
+    monkeypatch.setattr(posix.sys, "platform", "linux")
+    monkeypatch.setattr(posix, "ensure_macos_nix_mount", lambda: None)
+    monkeypatch.setattr(posix.shutil, "which", lambda name: f"/bin/{name}")
+    monkeypatch.setattr(
+        posix.process,
+        "run",
+        lambda *_args, **_options: _completed(stdout="tool 99.0.0\n"),
+    )
+    monkeypatch.setattr(posix, "run_nix", lambda *a, **k: _completed())
+    monkeypatch.setattr(
+        posix,
+        "provision_pwsh_modules",
+        lambda root: pytest.fail("modules without flag"),
+    )
+    calls: list[tuple[Path, tuple[str, ...]]] = []
+    monkeypatch.setattr(
+        posix,
+        "handoff",
+        type(
+            "Handoff",
+            (),
+            {"run": staticmethod(lambda root, args: calls.append((root, args)) or 5)},
+        ),
+    )
+    options = posix.Options(
+        with_check_deps=False,
+        force_admin=False,
+        help=False,
+        apply_arguments=("--no-ai-sync",),
+    )
+    assert posix.run(tmp_path, options, _pinned(tmp_path)) == 5
+    assert calls == [(tmp_path, ("--no-ai-sync",))]
+    assert "dependencies ready" not in capsys.readouterr().out
+
+
+def test_run_never_reaches_apply_when_a_dependency_is_missing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A failed install ends the run before the launcher can configure the host."""
+    monkeypatch.setattr(posix.sys, "platform", "linux")
+    monkeypatch.setattr(posix, "ensure_macos_nix_mount", lambda: None)
     monkeypatch.setattr(
         posix.shutil,
         "which",
-        lambda name: None if name == "notify-send" else f"/bin/{name}",
+        lambda name: None if name == "sops" else f"/bin/{name}",
     )
-    monkeypatch.setattr(posix.sys, "platform", "darwin")
-    posix.verify_deps(tmp_path, _pinned(tmp_path), with_check_deps=False)
-    assert "notify-send" not in capsys.readouterr().out
-    monkeypatch.setattr(posix.sys, "platform", "linux")
-    with pytest.raises(BootstrapError):
-        posix.verify_deps(tmp_path, _pinned(tmp_path), with_check_deps=False)
-    assert "notify-send" in capsys.readouterr().err
-
-
-def test_handoff_forwards_every_selected_flag(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The apply argv follows the flag order: sync flags, target user, passthrough."""
-    calls: list[tuple[str, ...]] = []
-    monkeypatch.setattr(posix, "run_nix", lambda arguments: calls.append(arguments))
-    options = Options(
-        apply=True,
-        ai_sync=False,
-        replica_sync=True,
-        target_user="guest",
-        passthrough=("--store-audit", "two words"),
-    )
-    posix._hand_off(tmp_path, options)
-    assert calls[0] == (
+    monkeypatch.setattr(
+        posix.process,
         "run",
-        f"{tmp_path}/src#nucleus",
-        "--",
-        "apply",
-        "--no-ai-sync",
-        "--replica-sync",
-        "--target-user",
-        "guest",
-        "--store-audit",
-        "two words",
+        lambda *_args, **_options: _completed(stdout="tool 99.0.0\n"),
     )
+    monkeypatch.setattr(posix, "run_nix", lambda *a, **k: _completed(status=1))
+    monkeypatch.setattr(
+        posix,
+        "handoff",
+        type(
+            "Handoff",
+            (),
+            {"run": staticmethod(lambda *a: pytest.fail("applied"))},
+        ),
+    )
+    options = posix.Options(
+        with_check_deps=False,
+        force_admin=False,
+        help=False,
+        apply_arguments=(),
+    )
+    with pytest.raises(BootstrapError):
+        posix.run(tmp_path, options, _pinned(tmp_path))
 
 
-def test_pwsh_modules_install_each_lockfile_pin(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def test_pwsh_modules_install_only_a_missing_pin(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Each ``name|version`` line reaches the ``nucleus packages`` verb."""
-    lockfile = tmp_path / "src" / "lockfiles" / "lockfile.json"
-    lockfile.parent.mkdir(parents=True)
-    lockfile.write_text("{}", encoding="utf-8")
+    """A missing module installs between its two lines; a present one is ready."""
+    _lockfile(tmp_path, '"Pester": "5.7.1", "PSScriptAnalyzer": "1.25.0"')
     monkeypatch.setattr(
         posix.shutil, "which", lambda name: "/usr/bin/pwsh" if name == "pwsh" else None
     )
     monkeypatch.setenv("NUCLEUS_PRIVILEGE_COMMAND", "/usr/bin/sudo")
-    listed: list[tuple[str, ...]] = []
+    listings: list[str] = []
     installed: list[tuple[str, ...]] = []
 
-    def fake_listing(argv: tuple[str, ...], **options: bool) -> process.Completed:
-        """Answer the pwsh listing with two pins and record that it ran alone."""
-        listed.append(argv)
-        return _completed(stdout="Pester|5.7.1\nPSScriptAnalyzer|1.25.0\n")
+    def fake_run(argv: tuple[str, ...], **options: bool) -> process.Completed:
+        """Answer the module listing, adding Pester once it is installed."""
+        module = argv[argv.index("-Command") + 1]
+        assert "Get-Module" in module
+        listings.append(module)
+        rows = "PSScriptAnalyzer|1.25.0|/opt/PSScriptAnalyzer\n"
+        if installed:
+            rows += "Pester|5.7.1|/opt/Pester\n"
+        return _completed(stdout=rows)
 
     def fake_install(argv: Sequence[str]) -> int:
         """Record the verb's positionals and report success."""
         installed.append(tuple(argv))
         return 0
 
-    monkeypatch.setattr(posix.process, "run", fake_listing)
+    monkeypatch.setattr(posix.process, "run", fake_run)
     monkeypatch.setattr(pwsh_module, "run", fake_install)
     posix.provision_pwsh_modules(tmp_path)
-    assert len(listed) == 1
-    assert installed == [
-        ("/usr/bin/pwsh", "Pester", "5.7.1", "/usr/bin/sudo"),
-        ("/usr/bin/pwsh", "PSScriptAnalyzer", "1.25.0", "/usr/bin/sudo"),
-    ]
+    out = capsys.readouterr().out
+    analyzer = Path("/opt/PSScriptAnalyzer")
+    assert installed == [("/usr/bin/pwsh", "Pester", "5.7.1", "/usr/bin/sudo")]
+    assert "bootstrap: Pester 5.7.1 missing; installing" in out
+    assert "bootstrap: Pester 5.7.1 installed at" in out
+    assert f"bootstrap: PSScriptAnalyzer 1.25.0 ready at {analyzer}" in out
 
 
 def test_pwsh_module_listing_failure_fails_the_run(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """A failed listing is a named error, never a silent success with no install."""
-    lockfile = tmp_path / "src" / "lockfiles" / "lockfile.json"
-    lockfile.parent.mkdir(parents=True)
-    lockfile.write_text("{}", encoding="utf-8")
+    _lockfile(tmp_path, '"Pester": "5.7.1"')
     monkeypatch.setattr(
         posix.shutil, "which", lambda name: "/usr/bin/pwsh" if name == "pwsh" else None
     )
-    monkeypatch.setenv("NUCLEUS_PRIVILEGE_COMMAND", "/usr/bin/sudo")
     calls: list[tuple[str, ...]] = []
 
     def fake_run(argv: tuple[str, ...], **options: bool) -> process.Completed:
@@ -387,9 +539,7 @@ def test_pwsh_module_listing_failure_fails_the_run(
     with pytest.raises(BootstrapError) as raised:
         posix.provision_pwsh_modules(tmp_path)
     assert raised.value.code == 1
-    assert f"failed to list the PowerShell module pins from {lockfile}" in (
-        capsys.readouterr().err
-    )
+    assert "failed to list the PowerShell modules" in capsys.readouterr().err
     assert len(calls) == 1
 
 
@@ -397,20 +547,17 @@ def test_pwsh_module_provisioning_without_sudo_is_a_hard_error(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """A pin that needs installing without a privilege command stops the run."""
-    lockfile = tmp_path / "src" / "lockfiles" / "lockfile.json"
-    lockfile.parent.mkdir(parents=True)
-    lockfile.write_text("{}", encoding="utf-8")
+    _lockfile(tmp_path, '"Pester": "5.7.1"')
     monkeypatch.setattr(
         posix.shutil, "which", lambda name: "/usr/bin/pwsh" if name == "pwsh" else None
     )
     monkeypatch.delenv("NUCLEUS_PRIVILEGE_COMMAND", raising=False)
+    monkeypatch.setattr(posix, "process", posix.process)
     calls: list[tuple[str, ...]] = []
 
     def fake_run(argv: tuple[str, ...], **options: bool) -> process.Completed:
-        """Answer the listing with one pin, then record any helper call."""
+        """Answer the listing with no installed modules."""
         calls.append(argv)
-        if argv[0] == "/usr/bin/pwsh":
-            return _completed(stdout="Pester|5.7.1\n")
         return _completed()
 
     monkeypatch.setattr(posix.process, "run", fake_run)
@@ -418,16 +565,13 @@ def test_pwsh_module_provisioning_without_sudo_is_a_hard_error(
         posix.provision_pwsh_modules(tmp_path)
     assert raised.value.code == 1
     assert "sudo is required" in capsys.readouterr().err
-    assert len(calls) == 1
 
 
 def test_pwsh_module_provisioning_without_pins_needs_no_privilege(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A listing with nothing to install never demands a privilege command."""
-    lockfile = tmp_path / "src" / "lockfiles" / "lockfile.json"
-    lockfile.parent.mkdir(parents=True)
-    lockfile.write_text("{}", encoding="utf-8")
+    """A lockfile with nothing pinned never demands a privilege command."""
+    _lockfile(tmp_path, "")
     monkeypatch.setattr(
         posix.shutil, "which", lambda name: "/usr/bin/pwsh" if name == "pwsh" else None
     )
@@ -435,7 +579,7 @@ def test_pwsh_module_provisioning_without_pins_needs_no_privilege(
     calls: list[tuple[str, ...]] = []
 
     def fake_run(argv: tuple[str, ...], **options: bool) -> process.Completed:
-        """Answer the listing with no pins."""
+        """Answer the listing with no installed modules."""
         calls.append(argv)
         return _completed()
 
@@ -444,12 +588,14 @@ def test_pwsh_module_provisioning_without_pins_needs_no_privilege(
     assert len(calls) == 1
 
 
-def test_pwsh_module_provisioning_is_skipped_without_pwsh(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def test_pwsh_module_provisioning_without_pwsh_is_a_hard_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """No ``pwsh`` means no module work at all."""
+    """No ``pwsh`` means the pinned modules cannot converge, which is an error."""
     monkeypatch.setattr(posix.shutil, "which", lambda name: None)
-    posix.provision_pwsh_modules(tmp_path)
+    with pytest.raises(BootstrapError):
+        posix.provision_pwsh_modules(tmp_path)
+    assert "pwsh is required" in capsys.readouterr().err
 
 
 def test_run_nix_forwards_output_an_ascii_console_cannot_carry(

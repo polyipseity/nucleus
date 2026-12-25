@@ -118,7 +118,7 @@ jobs:
       # the checks in the next steps need the check-only tools at bootstrap time.
       - name: Provision bootstrap dependencies (POSIX)
         if: runner.os != 'Windows'
-        run: bash scripts/bootstrap.sh --no-apply --no-ai-sync --force-admin --with-check-deps
+        run: bash scripts/bootstrap.sh --force-admin --with-check-deps
 
       - name: Provision bootstrap dependencies (Windows)
         if: runner.os == 'Windows'

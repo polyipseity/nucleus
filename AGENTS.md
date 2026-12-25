@@ -21,7 +21,7 @@ Inspect the tree before assuming files, tests, or commands. Keep this file short
 - `cargo-nextest` is the managed Rust runner; limits in `src/users/default/nextest/config.toml`.
 - One `nucleus` package (`mkNucleusPackage` in `src/flake.nix`) carries every command, and `src/nucleus_check/completions/nucleus-apps.json` holds `["nucleus"]`; checks compare it byte-for-byte. There is no per-command package or flake app.
 - `nucleus <command>` dispatches through `nucleus.commands` entry points (`pyproject.toml`, `src/nucleus/__init__.py`), with flag metadata in `src/nucleus/core/flags.py`. Global flags come before the command, every token after it belongs to the command, and an undeclared flag is a usage error (exit 2). Add a subcommand inside an existing package or register a new `src/nucleus_<name>/` package and regenerate completions.
-- `nucleus bootstrap` installs Nix and base deps only and never depends on apply; it may call apply via `--apply` after deps exist.
+- `nucleus bootstrap` converges the pinned deps only and never depends on apply; `nucleus bootstrap apply` converges them, then hands off to `scripts/apply.py`. Tokens after `apply` belong to it.
 - Never filter or truncate `nucleus apply` output: capture stdout and stderr, ignore the direnv dump at the end, and on non-zero exit read the last activation step instead of rerunning.
 - Nix is unavailable on Windows: keep Nix changes small and isolated, lean on CI.
 - Temporary nixpkgs overrides use `nixpkgs-next` or a local recipe in `src/nucleus_packages/nixpkgs-overrides.nix`; see `nixpkgs-overrides.instructions.md`.

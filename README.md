@@ -27,11 +27,11 @@ Each `nucleus` subcommand runs on macOS, NixOS and Windows.
 
 Put global flags before the command. Every token after the command belongs to it. An undeclared flag is a usage error; the command exits with code 2.
 
-`nucleus apply` deploys the current host configuration. On macOS and NixOS, run `nix run ./src#nucleus -- apply`. On Windows, run `nucleus apply`. In a checkout, `scripts/apply.py` runs `nucleus apply` using locked `uv`.
+`nucleus apply` deploys the current host configuration. In a checkout, run `uv run --locked scripts/apply.py`: it dispatches the host-correct apply through locked `uv`. The installed command is the same flow on every host.
 
 `nucleus check` runs repository checks and collects every failure unless you pass `--fail-fast`. The `nucleus test` command runs repository tests and stops at the first failure unless you pass `--no-fail-fast`. `nucleus svc` manages services, which are persistent daemons by default. The service firing policy lives in `.agents/skills/nucleus-service/references/service-firing-policy.md`.
 
-`nucleus bootstrap` installs Nix and the base dependencies only, and never depends on apply. Once they are installed, `--apply` makes it run apply. The checkout entry points `scripts/bootstrap.sh` and `scripts/bootstrap.ps1` hand over to `src/nucleus_bootstrap/` as soon as an interpreter is ready. Tool pins live in `scripts/bootstrap.posix.env`, `scripts/bootstrap.windows.env` and `scripts/bootstrap.check.env`.
+`nucleus bootstrap` converges the pinned dependencies only and never depends on apply. `nucleus bootstrap apply` converges them, then hands off to `scripts/apply.py`, and every token after `apply` belongs to it. The checkout entry points `scripts/bootstrap.sh` and `scripts/bootstrap.ps1` ensure the pinned `uv` and hand over to `src/nucleus_bootstrap/` as soon as it is ready. Tool pins live in `src/bootstrap/bootstrap.posix.env`, `bootstrap.windows.env`, and `bootstrap.check.env`, which `scripts/` symlinks.
 
 A command that calls another nucleus command uses `command_argv` in `src/nucleus/core/command.py`. That starts the same interpreter with the checkout's `src` on `sys.path`. The child process keeps the parent's streams and reports its own exit status, so output still streams and failures stay loud. Do not use a shell wrapper for this.
 
@@ -62,16 +62,16 @@ Command logic is Python. `src/flake.nix` builds one package and exposes one `nuc
 
 ### Scripts directory
 
-`scripts/` stays nearly empty by design. It holds the bootstrap pair, the payload that bootstrap needs before a checkout can run Python, two analyzer settings files, and the pre-commit hook helper. `apply.py` is the Python launcher for the live checkout. It runs `nucleus apply` using locked `uv`.
+`scripts/` stays nearly empty by design. It holds the bootstrap pair, the payload that bootstrap needs before a checkout can run Python, two analyzer settings files, and the pre-commit hook helper. `apply.py` is the launcher a checkout hands apply to; it dispatches the host-correct apply through locked `uv`.
 
 | File | Why it is here |
 | --- | --- |
-| `bootstrap.sh` | Bootstraps a machine that has no Nix and no managed interpreter yet. |
-| `bootstrap.ps1` | The Windows bootstrap entry point. |
-| `bootstrap.posix.env` | POSIX tool version pins read by `src/nucleus_bootstrap/` and `src/flake.nix`. A data file, not an entry point. |
-| `bootstrap.windows.env` | Windows tool version pins read by `src/nucleus_bootstrap/` and `src/flake.nix`. A data file, not an entry point. |
-| `bootstrap.check.env` | Shared check-only tool version pins read by `src/nucleus_bootstrap/` and `src/flake.nix`. A data file, not an entry point. |
-| `apply.py` | The Python launcher for the live checkout that runs `nucleus apply` through locked uv. |
+| `bootstrap.sh` | Ensures the pinned `uv`, then hands the checkout to `nucleus bootstrap`. |
+| `bootstrap.ps1` | The same handover on Windows, under stock PowerShell 5.1. |
+| `bootstrap.posix.env` | Symlink to the POSIX pins in `src/bootstrap/`, which are read by `src/nucleus_bootstrap/` and `src/flake.nix`. A data file, not an entry point. |
+| `bootstrap.windows.env` | Symlink to the Windows pins in `src/bootstrap/`, which are read by `src/nucleus_bootstrap/` and `src/flake.nix`. A data file, not an entry point. |
+| `bootstrap.check.env` | Symlink to the shared check-only pins in `src/bootstrap/`, which are read by `src/nucleus_bootstrap/` and `src/flake.nix`. A data file, not an entry point. |
+| `apply.py` | The launcher a checkout hands apply to; it dispatches the host-correct apply through locked `uv`. |
 | `check-PSScriptAnalyzerSettings.psd1` | Settings consumed by `nucleus check pwsh`. |
 | `test-PSScriptAnalyzerSettings.psd1` | Settings consumed by the test runner's lint step. |
 | `prek_hooks.py` | Pre-commit hook helper. |

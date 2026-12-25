@@ -1,44 +1,37 @@
 """The POSIX bootstrap flow: Nix first, then the pinned dependencies.
 
-The flow order: the macOS synthetic mount, the official Nix installer when Nix
-is absent, the two profile additions, the PATH verification, the PowerShell
-modules, and the optional ``--apply`` handoff. Every child runs through
-:func:`nucleus.core.process.run`, never a shell string.
+The flow order: the macOS synthetic mount, the Nix installer when Nix is absent,
+then one status line per dependency with an install only when it is missing or
+older than its pin. Every child runs through :func:`nucleus.core.process.run`,
+never a shell string.
 """
 
 import hashlib
 import os
+import re
 import shutil
 import sys
 import tempfile
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 from nucleus.core import nixconf, process, stream
-from nucleus_bootstrap import console, versions
+from nucleus_bootstrap import console, handoff, status, versions
 from nucleus_bootstrap.console import BootstrapError
 from nucleus_bootstrap.options import Options
 from nucleus_packages import pwsh_module
 
 """Public API of this module."""
 __all__ = (
-    "CHECK_DEPS",
-    "PROVISION_DEPS",
     "ensure_macos_nix_mount",
-    "install_nix_if_missing",
+    "install_nix",
     "load_environment",
     "merge_nix_config",
     "provision_pwsh_modules",
     "run",
     "run_nix",
-    "verify_deps",
+    "selected_dependencies",
 )
-
-"""The flake attribute that carries the PROVISION dependency set."""
-PROVISION_DEPS = "bootstrap-deps"
-
-"""The flake attribute that carries the CHECK-ONLY dependency set."""
-CHECK_DEPS = "bootstrap-check-deps"
 
 """The Nix installer placeholder that skips checksum verification."""
 _PLACEHOLDER_SHA256 = "REPLACE_WITH_NIX_INSTALLER_SHA256"
@@ -46,8 +39,8 @@ _PLACEHOLDER_SHA256 = "REPLACE_WITH_NIX_INSTALLER_SHA256"
 """The Nix path the installer expects the flake registry to resolve."""
 _NIX_PATH = "nixpkgs=flake:nixpkgs"
 
-"""The tools whose binary name differs from the env-file name."""
-_BINARY_NAMES = {"gnupg": "gpg", "libnotify": "notify-send"}
+"""The version in a pinned Nix installer URL such as ``nix-2.34.6/install``."""
+_NIX_URL_VERSION = re.compile(r"nix-([0-9]+(?:\.[0-9]+)+)/")
 
 """The environment variable through which the shim supplies a resolved ``sudo``."""
 _PRIVILEGE_ENVIRONMENT = "NUCLEUS_PRIVILEGE_COMMAND"
@@ -61,27 +54,22 @@ def run(
     """Run the POSIX bootstrap flow and return its exit status."""
     load_environment(pinned)
     ensure_macos_nix_mount()
-    install_nix_if_missing(pinned)
-    _install_profile(
-        root,
-        PROVISION_DEPS,
-        "Installing bootstrap-managed dependencies...",
-        "Bootstrap dependencies already present, skipping installation.",
-    )
-    if options.with_check_deps:
-        _install_profile(
-            root,
-            CHECK_DEPS,
-            "Installing check-only bootstrap dependencies...",
-            "Check-only bootstrap dependencies already present, skipping installation.",
+    _add_profile_to_path()
+    dependencies = selected_dependencies(pinned, options.with_check_deps)
+    problems = status.Problems().with_results(status.probe_dependencies(dependencies))
+    problems.report()
+    for dependency in dependencies:
+        status.converge(
+            dependency,
+            status.probe(dependency),
+            _installer(root, pinned, dependency),
         )
-    verify_deps(root, pinned, options.with_check_deps)
-    provision_pwsh_modules(root)
-    if options.apply:
-        _hand_off(root, options)
-        return 0
+    if options.with_check_deps:
+        provision_pwsh_modules(root)
+    if options.apply_arguments is not None:
+        return handoff.run(root, options.apply_arguments)
     console.say(
-        "Bootstrap complete. Run 'nix run ./src#nucleus -- apply' to configure this host."
+        "dependencies ready. Run 'uv run --locked scripts/apply.py' to configure this host."
     )
     return 0
 
@@ -129,41 +117,44 @@ def run_nix(
     return completed
 
 
-def ensure_macos_nix_mount() -> None:
-    """Declare ``/nix`` in ``/etc/synthetic.conf`` and stop until the reboot.
+def selected_dependencies(
+    pinned: versions.Versions, with_check_deps: bool
+) -> tuple[status.Dependency, ...]:
+    """Return the dependencies to converge, in install order.
 
-    macOS seals the root volume, so a top-level ``/nix`` cannot be created. It
-    has to be declared and materialised by ``apfs.util`` at boot, which means a
-    reboot before the install can continue.
+    Nix leads, then the platform file's provision keys, then the shared check
+    keys when opted in. Entry-owned tools and Nix installer keys carry no
+    package, duplicates keep their first position, and a pin scoped to another
+    platform is skipped.
     """
-    if sys.platform != "darwin" or _nix_mount_present():
-        return
-    console.say("macOS requires /nix before Nix installation can proceed.")
-    if not _synthetic_conf_declares_nix():
-        privilege = _privilege_command("write /etc/synthetic.conf on macOS")
-        console.say("Adding 'nix' to /etc/synthetic.conf (sudo may prompt).")
-        completed = process.run(
-            (privilege, "tee", "-a", "/etc/synthetic.conf"),
-            input="nix\n",
-            check=False,
-        )
-        if not completed.ok:
-            raise BootstrapError("", completed.returncode, reported=True)
-    console.error(
-        "Reboot once to materialize /nix, then re-run bootstrap.sh. "
-        "See src/nucleus_macos/host/MANUAL.md."
-    )
+    _platform_scope()
+    dependencies: list[status.Dependency] = [_nix_dependency(pinned)]
+    sections = ("provision", "check") if with_check_deps else ("provision",)
+    names = {"nix"}
+    for section in sections:
+        for key in pinned.keys(section):
+            if versions.is_nix_installer_key(key):
+                continue
+            tool = versions.tool_for_key(key)
+            if versions.is_entry_owned_tool(tool) or tool in names:
+                continue
+            scope = versions.tool_scope(pinned, tool)
+            if not _in_scope(scope):
+                continue
+            names.add(tool)
+            dependencies.append(
+                status.dependency(tool, pinned.tool_version(tool), scope=scope)
+            )
+    return tuple(dependencies)
 
 
-def install_nix_if_missing(pinned: versions.Versions) -> None:
-    """Run the pinned official installer when ``nix`` is absent.
+def install_nix(pinned: versions.Versions) -> Path:
+    """Run the pinned official installer and return the installed ``nix``.
 
     The digest is verified unless the file still carries its development
     placeholder. ``curl`` is the only downloader a stock machine is expected
     to have.
     """
-    if shutil.which("nix") is not None:
-        return
     _require_command("curl")
     url = pinned.required("NUCLEUS_NIX_INSTALLER_URL")
     expected = pinned.required("NUCLEUS_NIX_INSTALLER_SHA256")
@@ -192,108 +183,134 @@ def install_nix_if_missing(pinned: versions.Versions) -> None:
         if not installed.ok:
             raise BootstrapError("", installed.returncode, reported=True)
     _activate_nix_profile()
-    _require_command("nix")
+    found = shutil.which("nix")
+    if found is None:
+        console.error("nix was installed but was not found on PATH")
+    return Path(found)
 
 
-def verify_deps(root: Path, pinned: versions.Versions, with_check_deps: bool) -> None:
-    """Prove every declared binary for the selected sections resolves on ``PATH``."""
-    platform = _platform_scope()
-    sections = ("provision", "check") if with_check_deps else ("provision",)
-    _add_profile_to_path()
-    missing: list[str] = []
-    for section in sections:
-        for key in pinned.keys(section):
-            if key.startswith("NUCLEUS_NIX_INSTALLER_"):
-                continue
-            tool = versions.tool_for_key(key)
-            scope = versions.tool_scope(pinned, tool)
-            if scope is not None and scope != platform:
-                continue
-            binary = _BINARY_NAMES.get(tool, tool)
-            if binary in missing:
-                continue
-            if shutil.which(binary) is None:
-                missing.append(binary)
-    if missing:
-        console.error(
-            "bootstrap dependencies missing from PATH after profile add:"
-            + "".join(f" {name}" for name in missing)
+def ensure_macos_nix_mount() -> None:
+    """Declare ``/nix`` in ``/etc/synthetic.conf`` and stop until the reboot.
+
+    macOS seals the root volume, so a top-level ``/nix`` cannot be created. It
+    has to be declared and materialised by ``apfs.util`` at boot, which means a
+    reboot before the install can continue.
+    """
+    if sys.platform != "darwin" or _nix_mount_present():
+        return
+    console.say("macOS requires /nix before Nix installation can proceed.")
+    if not _synthetic_conf_declares_nix():
+        privilege = _privilege_command("write /etc/synthetic.conf on macOS")
+        console.say("Adding 'nix' to /etc/synthetic.conf (sudo may prompt).")
+        completed = process.run(
+            (privilege, "tee", "-a", "/etc/synthetic.conf"),
+            input="nix\n",
+            check=False,
         )
-    console.say(
-        f"Bootstrap dependency binaries verified from {pinned.path} and "
-        f"{pinned.check_path}."
-    )
+        if not completed.ok:
+            raise BootstrapError("", completed.returncode, reported=True)
+    console.error(status.NIX_REBOOT_MESSAGE)
 
 
 def provision_pwsh_modules(root: Path) -> None:
-    """Install the lockfile-pinned PowerShell modules when ``pwsh`` exists.
+    """Converge every lockfile-pinned PowerShell module, one status line each.
 
-    Reads the ``psgallery`` section and installs each module at its pinned
-    version. A pin is either a version string or a ``{version, hash}`` object;
-    only the version is passed on, since ``Install-Module`` cannot verify a
-    nupkg hash. The install is the ``install-pwsh-module`` verb of
-    ``nucleus packages``, which Nix activation runs through the same module, so
-    the two cannot converge a module differently.
+    A pin is either a version string or a ``{version, hash}`` object; only the
+    version is passed on, since ``Install-Module`` cannot verify a nupkg hash.
+    The install is the ``install-pwsh-module`` verb of ``nucleus packages``,
+    which Nix activation runs through the same module, so the two cannot
+    converge a module differently.
     """
     pwsh = shutil.which("pwsh")
     if pwsh is None:
-        return
+        console.error("pwsh is required to converge the pinned PowerShell modules")
     lockfile = root / "src" / "lockfiles" / "lockfile.json"
-    if not lockfile.is_file():
-        return
-    command = _PWSh_MODULE_LIST.replace("__LOCKFILE__", _quote_pwsh(str(lockfile)))
-    listed = process.run((pwsh, "-NoProfile", "-Command", command), check=False)
-    if not listed.ok:
-        console.error(
-            f"failed to list the PowerShell module pins from {lockfile}: "
-            f"pwsh exited with status {listed.returncode}"
-        )
-    privilege = ""
-    for line in listed.stdout.splitlines():
-        name, separator, version = line.partition("|")
-        if not separator or not name:
-            continue
-        # WHY: resolved only once a module is actually installed, so a host with
-        # nothing to install never needs a privilege command.
+    results = status.probe_lockfile_modules(lockfile, _module_listing(pwsh))
+    status.Problems().with_results(results).report()
+    privilege: list[str] = []
+
+    def privilege_command() -> str:
+        """Resolve the privilege command once, and only when a module installs."""
         if not privilege:
-            privilege = _privilege_command("install the pinned PowerShell modules")
-        # WHY in process: the verb sits in this checkout beside the bootstrap,
-        # so a second interpreter would add a spawn and a PATH probe for nothing.
-        status = pwsh_module.run((pwsh, name, version, privilege))
-        if status != 0:
-            raise BootstrapError("", status, reported=True)
+            privilege.append(
+                _privilege_command("install the pinned PowerShell modules")
+            )
+        return privilege[0]
+
+    def verify(dependency: status.Dependency, _path: Path) -> status.ProbeResult:
+        """Re-list the installed modules and report this module's version."""
+        minimum = dependency.minimum if dependency.minimum is not None else "0"
+        probed = status.probe_modules(
+            ((dependency.name, minimum),), _module_listing(pwsh)
+        )
+        return probed[0]
+
+    for result in results:
+        dependency = result.dependency
+
+        def install(
+            module: status.Dependency = dependency,
+        ) -> Path:
+            """Install one pinned module and return its placeholder location."""
+            code = pwsh_module.run(
+                (pwsh, module.name, module.minimum or "0", privilege_command())
+            )
+            if code != 0:
+                raise BootstrapError("", code, reported=True)
+            return Path()
+
+        status.converge(dependency, result, install, verify=verify)
 
 
-def _install_profile(root: Path, attribute: str, installing: str, present: str) -> None:
-    """Add ``attribute`` to the profile, or say it is already present."""
-    listed = run_nix(("profile", "list"), forward=False, check=False)
-    if _profile_has_attribute(listed.stdout, attribute):
-        console.say(present)
-        return
-    console.say(installing)
-    run_nix(("profile", "add", f"{root}/src#{attribute}"))
+def _module_listing(pwsh: str) -> str:
+    """Return the installed-module listing ``pwsh`` reports."""
+    completed = process.run(
+        (pwsh, "-NoProfile", "-Command", status.MODULE_LISTING_COMMAND), check=False
+    )
+    if not completed.ok:
+        console.error(
+            f"failed to list the PowerShell modules: pwsh exited with status "
+            f"{completed.returncode}"
+        )
+    return completed.stdout
 
 
-def _profile_has_attribute(listed: str, attribute: str) -> bool:
-    """Return whether a ``nix profile list`` entry names ``attribute`` exactly.
-
-    WHY the entry and not the text: matching the text would read an installed
-    ``bootstrap-deps-extra`` as ``bootstrap-deps`` present and skip the add it
-    needed.
-    """
-    for line in listed.splitlines():
-        for field in line.partition(":")[2].split():
-            if _attribute_name(field) == attribute:
-                return True
-    return False
+def _nix_dependency(pinned: versions.Versions) -> status.Dependency:
+    """Return the Nix dependency, with its minimum read from the installer URL."""
+    url = pinned.required("NUCLEUS_NIX_INSTALLER_URL")
+    match = _NIX_URL_VERSION.search(url)
+    if match is None:
+        console.error(f"cannot read the Nix version from {url}")
+    return status.dependency("nix", match.group(1))
 
 
-def _attribute_name(field: str) -> str:
-    """Return the attribute name ``field`` ends with, or empty when it is no entry."""
-    if "/" in field:
-        return ""
-    _, _, fragment = field.rpartition("#")
-    return fragment.rpartition(".")[2]
+def _installer(
+    root: Path, pinned: versions.Versions, dependency: status.Dependency
+) -> Callable[[], Path]:
+    """Return the install step for ``dependency``, which returns its binary path."""
+
+    def install() -> Path:
+        """Install one dependency and return the executable the pin resolves to."""
+        if dependency.name == "nix":
+            return install_nix(pinned)
+        run_nix(("profile", "add", f"{root}/src#bootstrap-{dependency.name}"))
+        for binary in dependency.binaries:
+            found = shutil.which(binary)
+            if found is not None:
+                return Path(found)
+        console.error(
+            f"{dependency.name} was installed but none of its binaries "
+            f"({', '.join(dependency.binaries)}) is on PATH"
+        )
+
+    return install
+
+
+def _in_scope(scope: str | None) -> bool:
+    """Return whether a pin ``scope`` applies to this host."""
+    if scope is None:
+        return True
+    return scope in ("posix", _platform_scope())
 
 
 def _platform_scope() -> str:
@@ -327,20 +344,6 @@ def _privilege_command(purpose: str) -> str:
             f"in {_PRIVILEGE_ENVIRONMENT}; run scripts/bootstrap.sh, which resolves it"
         )
     return command
-
-
-def _hand_off(root: Path, options: Options) -> None:
-    """Build the apply argv and run the apply flow."""
-    console.say("Running apply flow via src#nucleus -- apply...")
-    arguments: list[str] = []
-    if not options.ai_sync:
-        arguments.append("--no-ai-sync")
-    if options.replica_sync:
-        arguments.append("--replica-sync")
-    if options.target_user:
-        arguments.extend(("--target-user", options.target_user))
-    arguments.extend(options.passthrough)
-    run_nix(("run", f"{root}/src#nucleus", "--", "apply", *arguments))
 
 
 def _activate_nix_profile() -> None:
@@ -389,21 +392,3 @@ def _synthetic_conf_declares_nix() -> bool:
     if not path.is_file():
         return False
     return any(line == "nix" for line in path.read_text(encoding="utf-8").splitlines())
-
-
-def _quote_pwsh(value: str) -> str:
-    """Quote ``value`` for a single-quoted PowerShell string."""
-    return "'" + value.replace("'", "''") + "'"
-
-
-"""The PowerShell that lists the lockfile's psgallery modules as ``name|version``."""
-_PWSh_MODULE_LIST = """
-$lf = Get-Content -Raw __LOCKFILE__ | ConvertFrom-Json
-if ($lf.psgallery) {
-  $lf.psgallery.PSObject.Properties | ForEach-Object {
-    $v = $_.Value
-    if ($v -isnot [string]) { $v = $v.version }
-    Write-Output \"$($_.Name)|$v\"
-  }
-}
-"""

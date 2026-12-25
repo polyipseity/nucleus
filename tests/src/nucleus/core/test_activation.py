@@ -38,7 +38,7 @@ def test_notice_uses_the_f1_level_shape(capsys: pytest.CaptureFixture[str]) -> N
     """A notice prints the label, the level, and the message on stdout."""
     activation.notice("repo-root", "check this")
     captured = capsys.readouterr()
-    assert captured.out == "repo-root: notice: check this\n"
+    assert captured.out == "repo-root: [notice] check this\n"
     assert captured.err == ""
 
 
@@ -48,7 +48,9 @@ def test_both_host_notices_print_the_same_f1_line(
     """The host packages align notice output on the same F1 level line."""
     macos_support.notice("label", "message")
     nixos_support.notice("label", "message")
-    assert capsys.readouterr().out == "label: notice: message\nlabel: notice: message\n"
+    assert (
+        capsys.readouterr().out == "label: [notice] message\nlabel: [notice] message\n"
+    )
 
 
 def test_say_prints_an_unlevelled_stdout_line(
